@@ -70,7 +70,8 @@ const scenario = async (name: string, act: () => Promise<void>) => {
   const state = await page.evaluate(`({mounted:document.querySelectorAll('[data-jav-world] [data-jav-id]').length,selectionBoxes:document.querySelectorAll('div[class*="border-[1.5px]"]').length})`);
   const expected = name === "select-subset" ? selected! : count;
   if (["select-all", "select-subset", "marquee"].includes(name) && state.selectionBoxes !== expected + 5) throw new Error(`${name}: selección incompleta (${state.selectionBoxes} cajas, se esperaban ${expected + 5})`);
-  results[name] = { wallMs: Math.round(wallMs), cpuMs: Math.round((after.TaskDuration! - before.TaskDuration!) * 1000), scriptMs: Math.round((after.ScriptDuration! - before.ScriptDuration!) * 1000), layoutMs: Math.round((after.LayoutDuration! - before.LayoutDuration!) * 1000), heapMB: Math.round(after.JSHeapUsedSize! / 1048576), maxFrameMs: Math.round(Math.max(...frames)), framesOver33: frames.filter(f => f > 33).length, ...state, hot };
+  const selectionIds = (await session.rpc("getState", { detail: "concise" })).selection;
+  results[name] = { wallMs: Math.round(wallMs), cpuMs: Math.round((after.TaskDuration! - before.TaskDuration!) * 1000), scriptMs: Math.round((after.ScriptDuration! - before.ScriptDuration!) * 1000), layoutMs: Math.round((after.LayoutDuration! - before.LayoutDuration!) * 1000), heapMB: Math.round(after.JSHeapUsedSize! / 1048576), maxFrameMs: Math.round(Math.max(...frames)), framesOver33: frames.filter(f => f > 33).length, frameSamples: frames.length, selectionIds, ...state, hot };
   console.log(name, JSON.stringify(results[name]));
 };
 try {

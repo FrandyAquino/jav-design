@@ -1087,6 +1087,27 @@ async function busyThread(runner: TestRunner, over: Partial<Parameters<TestRunne
   return thread;
 }
 
+test('diagnóstico de envío: texto idéntico en cola conserva ref del envío original', async () => {
+  await withRunner(async runner => {
+    runner.keepRunning = true;
+    const first = await runner.submit({ provider: 'claude', prompt: 'igual' }, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+    const second = await runner.submit({ provider: 'claude', threadId: first.thread.id, prompt: 'igual' }, 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
+    const other = await runner.submit({ provider: 'claude', prompt: 'igual' }, 'cccccccc-cccc-4ccc-8ccc-cccccccccccc');
+    assert.ok(second.queueId);
+    assert.equal(first.thread.turnDiagnostics!.length, 1);
+    assert.equal(first.thread.turnDiagnostics![0]!.sendRef, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+    assert.equal(other.thread.turnDiagnostics![0]!.sendRef, 'cccccccc-cccc-4ccc-8ccc-cccccccccccc');
+    await runner.end(first.thread.id);
+    const latest = first.thread.turnDiagnostics!.at(-1)!;
+    assert.equal(latest.sendRef, 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
+    assert.ok(latest.queueWaitMs! >= 0);
+    assert.ok(latest.preparationMs! >= 0);
+    assert.equal(latest.firstResponseMs, null);
+    await assert.rejects(runner.submit({ provider: 'claude', prompt: '' }, 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'));
+    assert.equal(first.thread.turnDiagnostics!.length, 2);
+  });
+});
+
 test("cola: con el hilo trabajando encola sin lanzar; el sexto da error; al terminar sale el primero con lo guardado", async () => {
   await withRunner(async (runner) => {
     const thread = await busyThread(runner);

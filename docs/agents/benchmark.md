@@ -4,6 +4,8 @@
 
 ## Qué ejecuta
 
+`--set skills` añade los contratos `skill-copy` y `skill-review`. `--skills on|off` permite enviar el mismo brief con o sin el nombre real de la skill en `agent:send`. El catálogo de modelos del preflight sale de `capabilities` del servidor; `providers` conserva aliases de compatibilidad y no es ese catálogo canónico.
+
 - Servidor, documentos, `JAV_PRIVATE_DIR` y Chrome aislados (`scripts/benchmark/harness.ts`). El editor solo hace de puente para las capturas.
 - Un documento sembrado idéntico por repetición, con frames vacíos para creación y contenido existente para edición. El encargo nombra su frame y prohíbe tocar el resto:
 
@@ -58,6 +60,10 @@ Por encargo se puntúa:
 Al final se imprime una tabla con una fila por encargo y un total.
 
 ## Comparar ejecuciones
+
+Para un experimento de skills, ejecutar cada caso por separado con `--only skill-copy` o `--only skill-review`, `--concurrency 1`, `--repeat 3` y parámetros idénticos; cambiar únicamente `--skills off` por `--skills on`. Comparar con `--compare antes.json después.json --compare-skills`: exige misma semilla, casos, fuentes del servidor y evaluador, modelo y demás ajustes. No se interpreta una pequeña diferencia de nota como mejora demostrada.
+
+`summary.acceptance` separa ejecución completa, capturas, contratos incumplidos y errores del editor. El proceso devuelve código 1 ante muestras incompletas, falta de captura o edición incumplida, aunque el proveedor haya terminado sin error. Las notas subjetivas y avisos de auditoría se informan por separado. En un caso aislado se comprueba también el resto del documento; con casos compartidos solo los frames atribuibles. Las huellas incluyen skills, guía de decks y contratos de ejemplo. El esfuerzo nulo conserva la política de diseño del servidor; no significa que el CLI vaya a recibir necesariamente esfuerzo bajo o automático.
 
 ```sh
 npx tsx scripts/bench-design.ts --compare .factory/bench/design-A/summary.json .factory/bench/design-B/summary.json

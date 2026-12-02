@@ -17,7 +17,7 @@ export function liveInitScript(prefs: Record<string, unknown>): string {
 const keep=(tid,items)=>{for(const i of items||[]){if(i&&i.kind==='assistant'&&i.role==='critic'){const m=(window.__rawCritic[tid]??={});if(!m[i.id]||String(i.text).length>m[i.id].length)m[i.id]=String(i.text);}}};
 window.WebSocket=class extends Native{constructor(...args){super(...args);if(String(args[0]).endsWith('/ws')){window.__liveSocket=this;this.addEventListener('message',event=>{const message=JSON.parse(event.data);
 if(message.type.startsWith('agent:')&&message.type!=='agent:thread'&&message.type!=='agent:thread-delta')window.__liveEvents.push({type:message.type,ref:message.ref,threadId:message.threadId,message:message.message,at:Date.now()});
-if(message.type==='agents')window.__liveProviders=message.providers;
+if(message.type==='agents'){window.__liveProviders=message.providers;window.__liveCapabilities=message.capabilities;}
 if(message.type==='agent:thread'){window.__liveThreads[message.thread.id]=message.thread;keep(message.thread.id,message.thread.items);}
 if(message.type==='agent:thread-delta')keep(message.id,message.delta&&message.delta.items);
 if(message.type==='agent:started')(window.__liveStarted??={})[message.ref]=message.threadId;});}}};

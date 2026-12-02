@@ -14,6 +14,7 @@ import {
   sendToAgent,
 } from "../../../src/editor/services/net.ts";
 import { useEditor } from "../../../src/editor/state/store.ts";
+import { sendDiagnostics } from '../../../src/editor/services/sendDiagnostics.ts';
 
 /** WebSocket falso: guarda lo enviado y deja inyectar mensajes del servidor. */
 class FakeSocket {
@@ -58,6 +59,16 @@ afterEach(() => {
 });
 
 const base = { threadId: "t1", provider: "claude" as const, settings: {} as never, prompt: "hola", role: "designer" as const, review: 0, withSelection: true };
+
+test('diagnóstico WS: ACK real por ref, rechazo tardío no revoca aceptación', () => {
+  const first = sendToAgent(base), second = sendToAgent(base);
+  ws().receive({ type: 'agent:queued', ref: second, threadId: 't1', queueId: 'q1' });
+  ws().receive({ type: 'agent:started', ref: first, threadId: 't1' });
+  ws().receive({ type: 'agent:error', ref: first, message: 'SECRETO' });
+  assert.equal(sendDiagnostics.snapshot().find(x => x.ref === first)!.status, 'accepted');
+  assert.equal(sendDiagnostics.snapshot().find(x => x.ref === second)!.status, 'queued');
+  assert.doesNotMatch(JSON.stringify(sendDiagnostics.snapshot()), /SECRETO|hola/);
+});
 
 test("recuperación se confirma por referencia y no se reenvía al reconectar", async () => {
   const resumed = confirmGroupRecovery("gabc", "resume");

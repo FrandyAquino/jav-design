@@ -9,6 +9,7 @@ import { flattenLayers, ROW_HEIGHT, TREE_PAD } from "../src/editor/features/laye
 import { findBinary } from "../src/server/agents/cli.ts";
 import { startSession, until, sleep } from "./benchmark/harness.ts";
 import { assertSafePorts } from "./safePorts.ts";
+import { validatePromptDiagnostics } from "./benchmark/performanceGate.ts";
 
 const arg = (name: string) => { const i = process.argv.indexOf(`--${name}`); return i < 0 ? undefined : process.argv[i + 1]; };
 if (process.env.JAV_BENCH_DESKTOP) throw new Error("Esta prueba usa Node aislado: Electron recompone PATH y podría lanzar un proveedor real");
@@ -103,10 +104,18 @@ try {
     assert.ok(measured.ack && !measured.error, "envío confirmado por el servidor");
     if (!process.argv.includes("--allow-missing-capture")) assert.equal(measured.attachments, capture ? 1 : 0, "la mejora no debe consistir en omitir la captura");
   }
+  if (process.argv.includes("--require-diagnostics") && !changeSelection) {
+    const diagnostics = await until(() => page.evaluate<Record<string, unknown> | null>(`(()=>{const d=window.javSendDiagnostics?.snapshot().find(d=>d.ref===window.__sendBench.ref);return d?.responseObservedMs!=null&&d?.server?.firstResponseMs!=null?d:null})()`), 5000);
+    validatePromptDiagnostics(diagnostics, measured.ref, capture);
+    measured.diagnostics = diagnostics;
+  }
   if (process.argv.includes("--save-image") && measured.attachmentId) {
     const response = await fetch(`http://127.0.0.1:${session.port}${attachmentUrl({ id: String(measured.attachmentId), type: "png" })}`);
     assert.ok(response.ok && response.headers.get("content-type")?.includes("image/png"));
-    await writeFile(/\.json$/.test(out) ? out.replace(/\.json$/, ".png") : `${out}.png`, Buffer.from(await response.arrayBuffer()));
+    const png = Buffer.from(await response.arrayBuffer());
+    assert.ok(png.length >= 24 && png.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])), "captura PNG válida");
+    measured.captureImage = { bytes: png.length, width: png.readUInt32BE(16), height: png.readUInt32BE(20) };
+    await writeFile(/\.json$/.test(out) ? out.replace(/\.json$/, ".png") : `${out}.png`, png);
   }
   const delta = (name: string) => Math.round(((after.find(m => m.name === name)?.value ?? 0) - (before.find(m => m.name === name)?.value ?? 0)) * 1000);
   result = { ...measured, clickToSendMs: measured.sent === null ? null : Number(measured.sent) - Number(measured.click), clickToAckMs: measured.ack === null ? null : Number(measured.ack) - Number(measured.click), cpuMs: delta("TaskDuration"), scriptMs: delta("ScriptDuration"), layoutMs: delta("LayoutDuration"), fakeInvocations: invocations.length };

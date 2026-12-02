@@ -4,6 +4,8 @@ Documento autoritativo de esta área, movido desde `AGENTS.md` (que conserva el 
 
 ## Rendimiento de edición y agentes · 2026-11-20
 
+- CI interactiva: `.github/workflows/performance.yml` instala Chrome fijo y ejecuta `check-interactive-performance.ts` con presupuestos de `scripts/benchmark/interactiveBudgets.json`. Fixture sintético, selecciones 5/10/20, recuadro, arrastre temporal y envío con captura/proveedor falso. Un reporte incompleto o sin diagnósticos correlacionados falla. Mantener separado este job de la suite que oculta Chrome; detalle en `docs/qa/interactive-performance-ci.md`.
+
 - Consolidación de `perf/p99-baseline`: `scripts/bench/{core,server,editor,baseline,fixtures,stats}.ts` conserva suites de percentiles interpolados y correlación con GC. p99 exige 1000 observaciones y p99.9 exige 10000; una corrida corta solo es smoke. Los scripts de servidor/editor aíslan `JAV_PRIVATE_DIR`, verifican puertos y abren `?view=editor`. El renderer y las capas mantienen su implementación posterior con culling, filas memoizadas y etiquetas por raíz montada; no se restaura el árbol recursivo antiguo.
 
 - Envío con selección (2026-12-01): la serialización genérica de estilos computados bloqueaba el editor antes del WS `agent:send`. La captura automática usa `selectionRaster` y PNG asíncrono; no quitar imagen/IDs para acreditar rapidez. `benchmark-prompt-send.ts` mide selección, clic→envío, clic→ack, tareas largas y presencia de imagen, con un CLI local falso y guardas contra grupos/proveedores reales. El ack no acredita respuesta de un modelo real. Diagnóstico, comparación y límites en `docs/optimize/2026-12-01-prompt-send.md`.

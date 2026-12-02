@@ -4,8 +4,12 @@ import { applyOps } from "../../../src/core/operations/ops.ts";
 import { auditDesign } from "../../../src/core/agents/designAudit.ts";
 import { auditEvidence } from "../../../src/core/agents/designEvidence.ts";
 import { CONTEXTUAL_BRIEFS, scope } from "../../../scripts/benchmark/briefs.ts";
-import { aggregateSamples, benchmarkMetadata, checkEditContract, seedDocument, comparableConfig } from "../../../scripts/benchmark/designReport.ts";
+import { aggregateSamples, benchmarkMetadata, checkEditContract, seedDocument, comparableConfig, comparableSkillTreatment, designAcceptance } from "../../../scripts/benchmark/designReport.ts";
 import { resolve } from "node:path";
+import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 
 test("semillas de edición: el cambio exacto pasa y un rediseño ajeno falla", () => {
   for (const brief of CONTEXTUAL_BRIEFS) {
@@ -44,6 +48,18 @@ test("contrato de edición detecta altas, bajas y cambios de orden", () => {
   assert.ok(checkEditContract(before, changed, brief)!.violations.includes("intruso"));
 });
 
+test("edición aislada también detecta raíces nuevas y cambios globales fuera del encargo", () => {
+  const brief = CONTEXTUAL_BRIEFS[1]!;
+  const before = seedDocument([brief]);
+  const correct = applyOps(before, brief.edits!.map(edit => ({ op: "update" as const, id: edit.id, props: edit.props }))).doc;
+  assert.deepEqual(checkEditContract(before, correct, brief, true), { violations: [], unmet: [] });
+  const extra = applyOps(correct, [{ op: "insert", node: { id: "outside-frame", type: "frame", width: 50, height: 50 } }]).doc;
+  assert.ok(checkEditContract(before, extra, brief, true)!.violations.includes("$document"));
+  const renamed = structuredClone(correct);
+  renamed.name = "Otro documento";
+  assert.ok(checkEditContract(before, renamed, brief, true)!.violations.includes("$document"));
+});
+
 test("semilla idéntica entre repeticiones e independiente de mutaciones anteriores", () => {
   const first = seedDocument(CONTEXTUAL_BRIEFS);
   const second = seedDocument(CONTEXTUAL_BRIEFS);
@@ -62,4 +78,34 @@ test("metadata distingue el checkout servido del evaluador local y conserva la c
   assert.match(report.evaluatorSources["src/core/agents/designEvidence.ts"]!, /^[a-f0-9]{64}$/);
   assert.match(report.harnessSources["scripts/bench-design.ts"]!, /^[a-f0-9]{64}$/);
   assert.deepEqual(report.settings, settings);
+});
+
+test("comparación de skills permite solo activar la skill, sin cambiar modelo ni otra configuración", () => {
+  const off = { model: "claude-sonnet-5-5", rounds: 1, skills: "off" };
+  assert.equal(comparableSkillTreatment(off, { ...off, skills: "on" }), true);
+  assert.equal(comparableSkillTreatment(off, { ...off, skills: "on", rounds: 2 }), false);
+  assert.equal(comparableSkillTreatment(off, { ...off, skills: "on", model: "otro" }), false);
+  assert.equal(comparableSkillTreatment(off, { ...off }), false);
+});
+
+test("aceptación de evaluación no confunde proceso terminado con muestra completa o edición correcta", () => {
+  const good = { status: "ok", configurationValid: true, editContract: { violations: [], unmet: [] }, screenshots: ["frame.png"], expectedScreenshots: 1 };
+  assert.equal(designAcceptance([good], 1, []).accepted, true);
+  for (const row of [{ ...good, status: "error" }, { ...good, configurationValid: false }, { ...good, screenshots: [] },
+    { ...good, editContract: { violations: ["sibling"], unmet: [] } }, { ...good, editContract: { violations: [], unmet: ["requested"] } }]) {
+    assert.equal(designAcceptance([row], 1, []).accepted, false);
+  }
+  assert.equal(designAcceptance([good], 2, []).accepted, false);
+  assert.equal(designAcceptance([good], 1, ["renderer error"]).accepted, false);
+});
+
+test("CLI compare-skills rechaza cambios del harness aunque el resto de huellas coincida", async () => {
+  const dir = await mkdtemp(resolve(tmpdir(), "jav-skill-compare-"));
+  try {
+    const metadata = { schemaVersion: 2, casesHash: "same", seedHash: "same", serverSources: {}, evaluatorSources: {}, harnessSources: { runner: "before" }, settings: { skills: "off" } };
+    const before = resolve(dir, "before.json"), after = resolve(dir, "after.json");
+    await writeFile(before, JSON.stringify({ metadata, results: [] }));
+    await writeFile(after, JSON.stringify({ metadata: { ...metadata, settings: { skills: "on" }, harnessSources: { runner: "changed" } }, results: [] }));
+    await assert.rejects(promisify(execFile)(process.execPath, ["--import", "tsx", "scripts/bench-design.ts", "--compare", before, after, "--compare-skills"], { cwd: resolve(import.meta.dirname, "../../..") }), /harness/i);
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });

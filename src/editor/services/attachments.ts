@@ -26,6 +26,7 @@ import { sendOps, showError, uploadAttachment } from "./net.ts";
 import { pushToast } from "../state/toasts.ts";
 import type { CaptureBlob, SelectionCaptureTarget } from "./screenshot.ts";
 import { selectionCaptureTask } from "./selectionCaptureTask.ts";
+import { sendDiagnostics } from './sendDiagnostics.ts';
 import { useEditor } from "../state/store.ts";
 
 export const ACCEPT = "image/png,image/jpeg,image/webp,image/gif";
@@ -332,7 +333,7 @@ export function selectionCaptureName(layer: string | undefined): string {
  * Devuelve `null` sin hacer nada si `selectionCaptureSkip` lo descarta (bandeja `tray`, por defecto la activa);
  * si la captura o la subida fallan o pasan de 4 s, `null` y el aviso info «No se pudo capturar la selección…».
  */
-export async function captureForSend(tray = useTray.getState().current, timeoutMs = SELECTION_CAPTURE_MS): Promise<ChatAttachment | null> {
+export async function captureForSend(tray = useTray.getState().current, timeoutMs = SELECTION_CAPTURE_MS, sendRef?: string): Promise<ChatAttachment | null> {
   const { doc, docId, selection, pageId } = useEditor.getState();
   const onPage = doc ? selection.filter((id) => pageOf(doc, id)?.id === pageId) : [];
   if (!doc || selectionCaptureSkip(trayOf(tray), onPage.length)) return null;
@@ -342,16 +343,22 @@ export async function captureForSend(tray = useTray.getState().current, timeoutM
   try {
     const attachment = await selectionCaptureTask(
       async signal => {
+        if (sendRef) sendDiagnostics.stage(sendRef, 'capture');
         const { captureSelectionContext } = await import("./screenshot.ts");
         signal.throwIfAborted();
         return captureSelectionContext(signal, target);
       },
-      (shot, signal) => uploadAttachment(shot.blob, name, "selection", "png", signal),
+      (shot, signal) => {
+        if (sendRef) sendDiagnostics.stage(sendRef, 'upload');
+        return uploadAttachment(shot.blob, name, "selection", "png", signal);
+      },
       timeoutMs,
     );
     if (attachment) return attachment;
   } catch (err) {
     console.warn("[jav] captura de la selección:", err);
+  } finally {
+    if (sendRef) sendDiagnostics.stage(sendRef, 'preparation');
   }
   pushToast({ message: SELECTION_CAPTURE_FAILED, tone: "info", actions: [], duration: 6000, group: "selection-capture" });
   return null;

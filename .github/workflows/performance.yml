@@ -1,0 +1,52 @@
+name: Interactive performance
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: interactive-performance-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browser:
+    name: Chrome · selection · drag · prompt
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.22.2
+          cache: npm
+      - run: npm ci
+      - name: Instalar Chrome for Testing fijo
+        shell: bash
+        run: |
+          version=143.0.7499.40
+          curl --fail --silent --show-error --location "https://storage.googleapis.com/chrome-for-testing-public/$version/linux64/chrome-linux64.zip" -o "$RUNNER_TEMP/chrome.zip"
+          unzip -q "$RUNNER_TEMP/chrome.zip" -d "$RUNNER_TEMP/chrome"
+          chrome="$RUNNER_TEMP/chrome/chrome-linux64/chrome"
+          test -x "$chrome"
+          "$chrome" --version
+          echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"
+      - run: npm run build
+      - name: Comprobar evidencia y presupuestos de latencia
+        run: node --import tsx scripts/check-interactive-performance.ts --budgets scripts/benchmark/interactiveBudgets.json --out .factory/interactive-performance-ci
+      - name: Conservar métricas y capturas sintéticas
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: interactive-performance-${{ github.run_id }}
+          path: .factory/interactive-performance-ci/
+          if-no-files-found: error
+          retention-days: 14

@@ -22,6 +22,14 @@ export interface TurnDiagnostic {
   observedEffort?: string;
   startedAt: string;
   durationMs?: number;
+  /** Ref WS validado, solo para el primer turno del envío; no se recupera tras reiniciar. */
+  sendRef?: string;
+  preparationMs?: number;
+  queueWaitMs?: number;
+  /** Desde begin hasta init observado; null si el proveedor no lo informa. */
+  providerStartupMs?: number | null;
+  /** Desde begin hasta texto no vacío o actividad de herramienta, nunca init/ACK. */
+  firstResponseMs?: number | null;
   outcome: 'running' | 'success' | 'error' | 'stopped' | 'unknown';
   toolCalls: number;
   toolErrors: number;

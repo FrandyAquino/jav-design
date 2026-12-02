@@ -21,7 +21,9 @@ import { threadCost } from "../src/core/agents/usage.ts";
 import { DESIGN_CRITERIA_VERSION } from "../src/core/agents/contextualDesign.ts";
 import { auditEvidence } from "../src/core/agents/designEvidence.ts";
 import { CAPABILITIES } from "../src/core/agents/settings.ts";
-import { aggregateSamples, benchmarkMetadata, checkEditContract, comparableConfig, seedDocument } from "./benchmark/designReport.ts";
+import { aggregateSamples, benchmarkMetadata, checkEditContract, comparableConfig, comparableSkillTreatment, designAcceptance, seedDocument } from "./benchmark/designReport.ts";
+import { BUILTIN_SKILLS_VERSION } from "../src/core/agents/skills.ts";
+import { SKILL_CONTRACT_VERSION } from "../src/core/agents/skillContracts.ts";
 import type { JavDocument } from "../src/core/model/types.ts";
 import { chainOf, countTool, liveInitScript, providersReady, rawCriticTexts, resolvedOf, sendAgent, toolsOf, waitThread } from "./benchmark/criticHarness.ts";
 import { ROOT, sleep, startSession, type Session } from "./benchmark/harness.ts";
@@ -33,7 +35,7 @@ const opt = (name: string) => {
   return i < 0 ? undefined : argv[i + 1];
 };
 
-import { ALL_BRIEFS, BRIEFS, EXTENDED_BRIEFS, CONTEXTUAL_BRIEFS, scope, type Brief } from "./benchmark/briefs.ts";
+import { ALL_BRIEFS, BRIEFS, EXTENDED_BRIEFS, CONTEXTUAL_BRIEFS, SKILL_BRIEFS, scope, type Brief } from "./benchmark/briefs.ts";
 
 /* ───────── resultado ───────── */
 
@@ -62,6 +64,9 @@ interface BriefResult {
   durationMs: { total: number; designer: number; critic: number; fix: number };
   habits: { firstTools: string[]; batches: number; screenshots: number; audits: number; getNodes: number; guidelines: number; textFit: number; criticTools: string[] };
   screenshots: string[];
+  expectedScreenshots?: number;
+  skill?: string;
+  editScope?: "document" | "frames";
 }
 
 const avg = (s: Record<string, number> | undefined) => (s ? Math.round((CRITERIA.reduce((a, k) => a + (s[k] ?? 0), 0) / CRITERIA.length) * 10) / 10 : undefined);
@@ -145,14 +150,18 @@ async function compare(oldPath: string, newPath: string) {
   const load = async (p: string) => JSON.parse(await readFile(p, "utf8")) as Saved;
   const [a, b] = await Promise.all([load(oldPath), load(newPath)]);
   if (a.metadata?.schemaVersion !== 2 || b.metadata?.schemaVersion !== 2) throw new Error("Comparación no reproducible: faltan metadatos v2; vuelve a ejecutar ambos conjuntos.");
-  if (a.metadata.casesHash !== b.metadata.casesHash || a.metadata.seedHash !== b.metadata.seedHash || !comparableConfig(a.metadata.settings, b.metadata.settings)) {
+  const skillExperiment = argv.includes("--compare-skills");
+  const sameSettings = skillExperiment ? comparableSkillTreatment(a.metadata.settings, b.metadata.settings) : comparableConfig(a.metadata.settings, b.metadata.settings);
+  if (a.metadata.casesHash !== b.metadata.casesHash || a.metadata.seedHash !== b.metadata.seedHash || !sameSettings) {
     throw new Error("Ejecuciones no comparables: cambiaron encargos, semillas o configuración de modelos/rondas/concurrencia.");
   }
   if (!comparableConfig(a.metadata.evaluatorSources, b.metadata.evaluatorSources)) throw new Error("Cambió el evaluador estático: vuelve a auditar ambos documentos con la misma versión antes de compararlos.");
+  if (skillExperiment && !comparableConfig(a.metadata.serverSources, b.metadata.serverSources)) throw new Error("El experimento de skills requiere las mismas fuentes del servidor; solo puede cambiar la activación de la skill.");
+  if (skillExperiment && !comparableConfig(a.metadata.harnessSources, b.metadata.harnessSources)) throw new Error("El experimento de skills requiere el mismo harness de envío y evaluación.");
   console.log(`antes: ${oldPath}\ndespués: ${newPath}\n`);
   console.log("Defectos estáticos y cumplimiento de edición separados de heurísticas y notas subjetivas. Menos avisos no certifica mejor diseño.");
   console.log("Las notas del Crítico son muestras; un modelo observado desconocido impide atribuir causalidad a un cambio de prompt.");
-  console.log(JSON.stringify({ before: aggregates(a.results), after: aggregates(b.results), sourceChanges: Object.keys(b.metadata.serverSources).filter((key) => a.metadata!.serverSources[key] !== b.metadata!.serverSources[key]) }, null, 2));
+  console.log(JSON.stringify({ experiment: skillExperiment ? "skill-off/on" : "same-configuration", before: aggregates(a.results), after: aggregates(b.results), sourceChanges: Object.keys(b.metadata.serverSources).filter((key) => a.metadata!.serverSources[key] !== b.metadata!.serverSources[key]) }, null, 2));
 }
 
 /* ───────── ejecución ───────── */
@@ -163,7 +172,8 @@ async function runBrief(s: Session, brief: Brief, cfg: Config, spent: () => numb
   const base: BriefResult = {
     id: brief.id, title: brief.title, status: "error", criticProvider: "?", audit: { error: "sin ejecutar" }, rounds: 0, approved: false, scores: {},
     findings: { alta: 0, media: 0, baja: 0 }, structured: false, costUsd: null, costCoverage: "reported-only", tokens: { input: 0, cached: 0, output: 0 },
-    durationMs: { total: 0, designer: 0, critic: 0, fix: 0 }, habits: habitsOf([], []), screenshots: [],
+    durationMs: { total: 0, designer: 0, critic: 0, fix: 0 }, habits: habitsOf([], []), screenshots: [], expectedScreenshots: ids.length,
+    ...(brief.skill && cfg.skills === "on" ? { skill: brief.skill } : {}),
   };
   const started = Date.now();
   let thread: ChatThread | undefined;
@@ -171,6 +181,7 @@ async function runBrief(s: Session, brief: Brief, cfg: Config, spent: () => numb
     const threadId = await sendAgent(p, {
       ref: `bench-${brief.id}`, provider: "claude", model: cfg.model, settings: cfg.settings, role: "designer", review: cfg.rounds, withSelection: false,
       prompt: `${brief.prompt}\n\n${scope(ids, !!brief.edits)}`,
+      ...(base.skill ? { skill: base.skill } : {}),
     });
     base.threadId = threadId;
     console.log(`[${brief.id}] hilo ${threadId}`);
@@ -232,7 +243,9 @@ async function runBrief(s: Session, brief: Brief, cfg: Config, spent: () => numb
   await sleep(1500); // el DocStore escribe con retardo
   const doc = JSON.parse(await readFile(join(s.docsDir, "bench.jav"), "utf8")) as JavDocument;
   base.audit = auditOf(doc, ids);
-  base.editContract = checkEditContract(initial, doc, brief);
+  const isolated = cfg.concurrency === 1 && initial.pages.length === 1 && initial.pages[0]!.children.length === brief.frames.length;
+  base.editScope = isolated ? "document" : "frames";
+  base.editContract = checkEditContract(initial, doc, brief, isolated);
   for (const id of ids) {
     try {
       const shot = (await s.rpc("screenshot", { id, scale: 1 })) as { data?: string };
@@ -256,6 +269,7 @@ interface Config {
   timeoutMs: number;
   concurrency: number;
   settings: Record<string, unknown>;
+  skills: "on" | "off";
 }
 
 async function main() {
@@ -271,8 +285,8 @@ async function main() {
   if (critic !== "other" && critic !== "same") throw new Error("--critic debe ser other o same");
   const only = opt("--only")?.split(",").map((x) => x.trim());
   const set = opt("--set") ?? "core";
-  if (!["core", "extended", "contextual", "all"].includes(set)) throw new Error("--set debe ser core, extended, contextual o all");
-  const pool = set === "core" ? BRIEFS : set === "extended" ? EXTENDED_BRIEFS : set === "contextual" ? CONTEXTUAL_BRIEFS : ALL_BRIEFS;
+  if (!["core", "extended", "contextual", "skills", "all"].includes(set)) throw new Error("--set debe ser core, extended, contextual, skills o all");
+  const pool = set === "core" ? BRIEFS : set === "extended" ? EXTENDED_BRIEFS : set === "contextual" ? CONTEXTUAL_BRIEFS : set === "skills" ? SKILL_BRIEFS : ALL_BRIEFS;
   const briefs = only ? ALL_BRIEFS.filter((b) => only.includes(b.id)) : pool;
   if (!briefs.length) throw new Error(`--only sin encargos conocidos (${ALL_BRIEFS.map((b) => b.id).join(", ")})`);
   if (only?.some((id) => !ALL_BRIEFS.some((b) => b.id === id))) throw new Error("--only contiene encargos desconocidos");
@@ -286,8 +300,10 @@ async function main() {
   const effort = opt("--effort") ?? null;
   if (effort && !CAPABILITIES.claude.efforts.some((e) => e.id === effort)) throw new Error(`Esfuerzo desconocido: ${effort}`);
   const budgetUsd = Number(opt("--budget") ?? 1);
+  const skills = opt("--skills") ?? "on";
+  if (skills !== "on" && skills !== "off") throw new Error("--skills debe ser on o off");
   const cfg: Config = {
-    model, rounds: Number(opt("--rounds") ?? 1), critic,
+    model, rounds: Number(opt("--rounds") ?? 1), critic, skills,
     maxUsd: Number(opt("--max-usd") ?? 10), timeoutMs: Number(opt("--timeout-min") ?? 20) * 60_000,
     concurrency: Number(opt("--concurrency") ?? 2),
     settings: { model, effort, plan: false, permissions: { level: "design", export: false, remoteImages: false }, budgetUsd, criticProvider: critic },
@@ -296,12 +312,13 @@ async function main() {
     if (!Number.isFinite(value) || value < 0 || (name !== "rounds" && value === 0)) throw new Error(`Configuración numérica inválida: ${name}`);
   }
   if (!Number.isInteger(cfg.rounds) || cfg.rounds > 3 || !Number.isInteger(cfg.concurrency) || cfg.concurrency > 3) throw new Error("--rounds debe ser 0–3 y --concurrency 1–3, enteros");
-  const metadata = await benchmarkMetadata(resolve(serverRoot ?? ROOT), ROOT, briefs, { ...cfg.settings, rounds: cfg.rounds, concurrency: cfg.concurrency, timeoutMs: cfg.timeoutMs, maxUsd: cfg.maxUsd });
+  const metadata = await benchmarkMetadata(resolve(serverRoot ?? ROOT), ROOT, briefs, { ...cfg.settings, skills, rounds: cfg.rounds, concurrency: cfg.concurrency, timeoutMs: cfg.timeoutMs, maxUsd: cfg.maxUsd });
   assertSafePorts({ server: port, cdp: port + 1 });
   if (!live) {
     console.log([
       "bench-design (simulacro: no se lanza nada ni se gasta dinero).",
       `Criterio ${DESIGN_CRITERIA_VERSION} · ${repeats} repetición(es) con documentos/sesiones nuevos · semilla ${metadata.seedHash}.`,
+      `Skills ${skills} · catálogo ${BUILTIN_SKILLS_VERSION} · contratos ${SKILL_CONTRACT_VERSION}.`,
       `Con --live: servidor aislado en 127.0.0.1:${port} y Chrome por CDP en ${port + 1}, documentos y JAV_PRIVATE_DIR temporales.`,
       `Diseñador claude/${model}${effort ? ` (esfuerzo ${effort})` : ""} (${budgetUsd} USD/turno), ${cfg.rounds} ronda(s) de crítica, Crítico ${critic === "other" ? "de la otra familia (Codex)" : "del mismo proveedor"}.`,
       `Concurrencia ${cfg.concurrency}, tope de USD informados ${money(cfg.maxUsd)} (Codex no informa USD) (se paran los hilos al superarlo), ${cfg.timeoutMs / 60_000} min por encargo.`,
@@ -331,7 +348,7 @@ async function main() {
         await s.open(liveInitScript({ provider: "claude", role: "designer", review: cfg.rounds, withSelection: false, captureSelection: false, notify: false, settings: { claude: cfg.settings } }));
         const providers = await providersReady(s.page);
         if (!providers.some((x) => x.id === "claude" && x.available)) throw new Error("Claude no está disponible en el servidor aislado");
-        const models = await s.page.evaluate<string[]>("window.__liveProviders.find(p=>p.id==='claude').models.map(m=>m.id)");
+        const models = await s.page.evaluate<string[]>("(window.__liveCapabilities?.claude?.models??[]).map(m=>m.id)");
         if (!models.includes(model)) throw new Error("El servidor no ofrece el modelo solicitado; no se permite fallback");
         if (cfg.rounds > 0 && critic === "other" && !providers.some((x) => x.id === "codex" && x.available)) throw new Error("Codex no está disponible: no se permite cambiar de Crítico silenciosamente; usa --critic same explícitamente");
         const queue = [...briefs];
@@ -365,11 +382,13 @@ async function main() {
       results.push({ id: brief.id, title: brief.title, repetition, status: "aborted", error: "sin resultado: preflight, interrupción o tope de gasto", criticProvider: "—", audit: { error: "sin ejecutar" }, rounds: 0, approved: false, scores: {}, findings: { alta: 0, media: 0, baja: 0 }, structured: false, costUsd: null, costCoverage: "reported-only", tokens: { input: 0, cached: 0, output: 0 }, durationMs: { total: 0, designer: 0, critic: 0, fix: 0 }, habits: habitsOf([], []), screenshots: [] });
     }
     results.sort((a, b) => (a.repetition ?? 0) - (b.repetition ?? 0) || briefs.findIndex((x) => x.id === a.id) - briefs.findIndex((x) => x.id === b.id));
-    const summary = { startedAt: stamp, metadata, config: { ...cfg, repeats, runtimes, serverRoot: serverRoot ?? null, set }, totals: totals(results), aggregates: aggregates(results), results, editorErrors };
+    const acceptance = designAcceptance(results, repeats * briefs.length, editorErrors);
+    const summary = { startedAt: stamp, metadata, skillVersions: { catalog: BUILTIN_SKILLS_VERSION, contracts: SKILL_CONTRACT_VERSION }, config: { ...cfg, repeats, runtimes, serverRoot: serverRoot ?? null, set }, acceptance, totals: totals(results), aggregates: aggregates(results), results, editorErrors };
     await writeFile(join(outDir, "summary.json"), JSON.stringify(summary, null, 2));
     console.log(`\n${table(results)}\n`);
     console.log(`resumen: ${join(outDir, "summary.json")}`);
     console.log("USD = solo costes informados, no coste total. Notas subjetivas ≠ defectos medidos. Repeticiones: consultar n/missing y min/max en aggregates.");
+    if (!acceptance.accepted) process.exitCode = 1;
   }
 }
 

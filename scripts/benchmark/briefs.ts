@@ -1,11 +1,14 @@
 /** Encargos fijos del benchmark de diseño (`bench-design.ts`) y del juez por pares (`bench-judge.ts`). */
 import type { JavNode } from "../../src/core/model/types.ts";
+import { SKILL_EDIT_CASES } from "../../src/core/agents/skillContracts.ts";
+import type { BuiltinSkillName } from "../../src/core/agents/skills.ts";
 
 export interface Brief {
   id: string;
   title: string;
   frames: { id: string; width: number; height: number; children?: JavNode[] }[];
   prompt: string;
+  skill?: BuiltinSkillName;
   /** En ediciones puntuales, solo estas propiedades pueden cambiar; las demás se comparan con la semilla. */
   edits?: { id: string; props: Partial<JavNode> }[];
 }
@@ -78,4 +81,5 @@ export const CONTEXTUAL_BRIEFS: Brief[] = [
     edits: [{ id: "brand-date", props: { text: "21 de mayo · 18:00" } }],
   },
 ];
-export const ALL_BRIEFS = [...BRIEFS, ...EXTENDED_BRIEFS, ...CONTEXTUAL_BRIEFS];
+export const SKILL_BRIEFS: Brief[] = SKILL_EDIT_CASES;
+export const ALL_BRIEFS = [...BRIEFS, ...EXTENDED_BRIEFS, ...CONTEXTUAL_BRIEFS, ...SKILL_BRIEFS];

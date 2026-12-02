@@ -147,6 +147,8 @@ const API_TEXT_THROTTLE_MS = 120;
 export class AgentRunner extends EventEmitter {
   private delivery = new DeliveryRecorder();
   private diagnostics = new TurnDiagnostics();
+  /** Identidad efímera del envío: sigue al objeto en cola y nunca se recupera por texto. */
+  private sendTimings = new WeakMap<QueuedMessage, { sendRef: string; preparationMs: number; waitingSince: number; queueWaitMs: number }>();
   private editorContexts = new WeakMap<object, EditorContextScope>();
   threads = new Map<string, Thread>();
   /** Turnos de plan en curso (solo lectura): al terminar quedan esperando aprobación. */
@@ -256,7 +258,8 @@ export class AgentRunner extends EventEmitter {
    * que un envío normal y queda en cola (`queueId`) o, con `delivery: "interrupt"`, corta el turno en curso y se
    * envía en la misma sesión al cerrarse. Sin hilo trabajando, `delivery` se ignora.
    */
-  async submit(input: SendInput): Promise<SubmitResult> {
+  async submit(input: SendInput, sendRef?: string): Promise<SubmitResult> {
+    const preparingAt = performance.now();
     const prompt = String(input.prompt ?? "").trim();
     const requested = input.attachments ?? [];
     if (!Array.isArray(requested)) throw new Error("adjuntos inválidos");
@@ -302,6 +305,8 @@ export class AgentRunner extends EventEmitter {
 
     const scope = input[EDITOR_CONTEXT];
     if (scope) this.editorContexts.set(msg, { ...scope, selection: [...scope.selection] });
+    // El protocolo antiguo admite refs libres; el diagnóstico solo retiene UUIDs opacos del compositor actual.
+    if (sendRef && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(sendRef)) this.sendTimings.set(msg, { sendRef, preparationMs: performance.now() - preparingAt, waitingSince: 0, queueWaitMs: 0 });
 
     if (thread) {
       if (this.threads.get(thread.id) !== thread) throw new Error("la conversación ya no existe");
@@ -313,6 +318,8 @@ export class AgentRunner extends EventEmitter {
           thread.queueInFlight = msg;
           try { writeHistorySync(this.file, this.list()); } catch (err) { delete thread.queueInFlight; throw err; }
           this.interrupting.set(thread.id, msg);
+          const timing = this.sendTimings.get(msg);
+          if (timing) { timing.preparationMs = performance.now() - preparingAt; timing.waitingSince = performance.now(); }
           this.halt(thread.id);
           this.touch(thread);
           return { thread };
@@ -325,6 +332,8 @@ export class AgentRunner extends EventEmitter {
         if (this.threads.get(thread.id) !== thread) throw new Error("la conversación ya no existe");
         if ((thread.queue?.length ?? 0) >= MAX_QUEUE) throw new Error(QUEUE_FULL_ERROR);
         (thread.queue ??= []).push(msg);
+        const timing = this.sendTimings.get(msg);
+        if (timing) { timing.preparationMs = performance.now() - preparingAt; timing.waitingSince = performance.now(); }
         try { writeHistorySync(this.file, this.list()); } catch (err) { takeQueued(thread, msg.id); throw err; }
         this.touch(thread);
         if (!this.busy(thread)) void this.drain(thread);
@@ -337,6 +346,8 @@ export class AgentRunner extends EventEmitter {
       this.prune();
     }
     thread.agentName ??= this.freeName(input.agentNames);
+    const timing = this.sendTimings.get(msg);
+    if (timing) timing.preparationMs = performance.now() - preparingAt;
     await this.run(thread, msg, { body, images });
     return { thread };
   }
@@ -346,6 +357,8 @@ export class AgentRunner extends EventEmitter {
    * Con el hilo de grupo y el tope de trabajando lleno lanza `GroupCapError` sin tocar nada.
    */
   private async run(thread: Thread, msg: QueuedMessage, o: RunOptions) {
+    const runAt = performance.now();
+    const timing = this.sendTimings.get(msg);
     if (thread.group || thread.judge) assertGroupRoom(this.threads.values());
     this.starting.add(thread.id);
     try {
@@ -383,14 +396,14 @@ export class AgentRunner extends EventEmitter {
         if (msg.skill) this.planSkills.set(thread.id, msg.skill);
         else this.planSkills.delete(thread.id);
         push(thread, { kind: "status", text: "Planificando · sin cambios hasta que apruebes", role });
-        await this.turn(thread, role, message, true, images);
+        await this.turn(thread, role, message, true, images, false, thread.provider, timing ? { sendRef: timing.sendRef, preparationMs: timing.preparationMs + performance.now() - runAt, queueWaitMs: timing.queueWaitMs } : undefined);
         return;
       }
       this.planSkills.delete(thread.id);
       this.setPlan(thread.id, reviewPlan(role, prompt, rounds, criticAttachments(attachments), msg.skill));
       thread.reviewLeft = rounds || undefined;
       openCheckpoint(this.opts.checkpoints, thread, item.id);
-      await this.turn(thread, role, message, false, images);
+      await this.turn(thread, role, message, false, images, false, thread.provider, timing ? { sendRef: timing.sendRef, preparationMs: timing.preparationMs + performance.now() - runAt, queueWaitMs: timing.queueWaitMs } : undefined);
     } finally {
       this.starting.delete(thread.id);
     }
@@ -754,7 +767,8 @@ export class AgentRunner extends EventEmitter {
    * Lanza un turno de un rol dentro de la conversación (planning = solo lectura, termina en plan). `chain` = turno
    * siguiente de la cadena de crítica: si entre medias se pidió parar o interrumpir, no se lanza y el encargo acaba.
    */
-  private async turn(thread: Thread, role: AgentRole, prompt: string, planning = false, images: readonly TurnImage[] = [], chain = false, provider: AgentProvider = thread.provider) {
+  private async turn(thread: Thread, role: AgentRole, prompt: string, planning = false, images: readonly TurnImage[] = [], chain = false, provider: AgentProvider = thread.provider, timing?: { sendRef: string; preparationMs: number; queueWaitMs: number }) {
+    const turnAt = performance.now();
     if ((thread.team || [...this.threads.values()].some(t=>t.team && t.status === "running")) && [...this.threads.values()].filter(t=>t.status === "running" && t.id !== thread.id).length >= 6) throw new GroupCapError(groups.groupCapMessage(6));
     if (chain && this.stopped.delete(thread.id)) return this.haltBetweenTurns(thread, role);
     // Un encargo nuevo arranca con el hilo parado: una parada que no llegó a consumirse no es para él.
@@ -793,7 +807,7 @@ export class AgentRunner extends EventEmitter {
         tools: api.tools,
         mcpEnv: api.mcpEnv,
       };
-      this.diagnostics.begin(thread, role, provider, input.settings, [api.system, prompt, ...images.map(i => i.data ?? "")]);
+      this.diagnostics.begin(thread, role, provider, input.settings, [api.system, prompt, ...images.map(i => i.data ?? "")], timing ? { ...timing, preparationMs: timing.preparationMs + performance.now() - turnAt } : undefined);
       if (planning) this.planning.add(thread.id);
       else this.planning.delete(thread.id);
       this.turnRoles.set(thread.id, role);
@@ -809,7 +823,7 @@ export class AgentRunner extends EventEmitter {
         ? buildClaudeArgs({ ...input, images: images.map((i) => ({ mediaType: ATTACHMENT_MIME[i.attachment.type], data: i.data ?? "" })) })
         : buildCodexArgs({ ...input, images: images.map((i) => i.path) });
     const systemIndex = args.indexOf("--append-system-prompt");
-    this.diagnostics.begin(thread, role, provider, input.settings, [systemIndex >= 0 ? args[systemIndex + 1]! : "", stdin]);
+    this.diagnostics.begin(thread, role, provider, input.settings, [systemIndex >= 0 ? args[systemIndex + 1]! : "", stdin], timing ? { ...timing, preparationMs: timing.preparationMs + performance.now() - turnAt } : undefined);
     if (planning) this.planning.add(thread.id);
     else this.planning.delete(thread.id);
     this.turnRoles.set(thread.id, role);
@@ -1043,6 +1057,12 @@ export class AgentRunner extends EventEmitter {
    * no cabe por el tope de 6 trabajando, vuelve al principio y la cola se pausa; otro fallo → error en el hilo y pausa.
    */
   private async runQueued(thread: Thread, msg: QueuedMessage, interrupted: boolean) {
+    const preparingAt = performance.now();
+    const timing = this.sendTimings.get(msg);
+    if (timing && timing.waitingSince) {
+      timing.queueWaitMs += preparingAt - timing.waitingSince;
+      timing.waitingSince = 0;
+    }
     this.starting.add(thread.id);
     const wasQueued = thread.queue?.some(item => item.id === msg.id) === true;
     let consumed = false;
@@ -1060,11 +1080,13 @@ export class AgentRunner extends EventEmitter {
         requeueFront(thread, msg);
         throw err;
       }
+      if (timing) timing.preparationMs += performance.now() - preparingAt;
       await this.run(thread, msg, { body, images, interrupted });
       delete thread.queueInFlight;
       await this.save();
     } catch (err) {
       if (this.threads.get(thread.id) !== thread) return;
+      if (timing) timing.waitingSince = performance.now();
       if (err instanceof GroupCapError) {
         delete thread.queueInFlight;
         requeueFront(thread, msg);

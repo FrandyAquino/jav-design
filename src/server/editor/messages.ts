@@ -878,7 +878,7 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
           const input = sendInputOf(msg, attachments);
           const context = await hub.humanContext?.(ws);
           if (context) input[EDITOR_CONTEXT] = context;
-          result = await agents.submit(input);
+          result = await agents.submit(input, ref ?? undefined);
         } catch (err) {
           // Con su `ref`, para que el compositor que lo envió (y solo ese) recupere texto y adjuntos.
           // El `throw` mantiene el aviso visible de siempre (`{type:"error"}`).

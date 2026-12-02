@@ -17,6 +17,32 @@ export function canonical(value: unknown): string {
 export const digest = (value: unknown) => createHash("sha256").update(canonical(value)).digest("hex");
 export const comparableConfig = (a: unknown, b: unknown) => canonical(a) === canonical(b);
 
+/** Experimento explícito: activar la skill es la única diferencia permitida entre configuraciones. */
+export function comparableSkillTreatment(a: unknown, b: unknown): boolean {
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  const { skills: before, ...restA } = a as Record<string, unknown>;
+  const { skills: after, ...restB } = b as Record<string, unknown>;
+  return before === "off" && after === "on" && comparableConfig(restA, restB);
+}
+
+interface DesignSample {
+  status: string;
+  configurationValid?: boolean;
+  editContract?: { violations: string[]; unmet: string[] };
+  screenshots: string[];
+  expectedScreenshots?: number;
+}
+
+/** Acredita ejecución y contratos; las notas estéticas y los defectos de auditoría se informan aparte. */
+export function designAcceptance(samples: readonly DesignSample[], expected: number, editorErrors: readonly string[]) {
+  const incomplete = samples.filter(s => s.status !== "ok" || s.configurationValid !== true).length + Math.max(0, expected - samples.length);
+  const missingCaptures = samples.reduce((n, s) => n + Math.max(0, (s.expectedScreenshots ?? 1) - s.screenshots.length), 0);
+  const violations = samples.reduce((n, s) => n + (s.editContract?.violations.length ?? 0), 0);
+  const unmet = samples.reduce((n, s) => n + (s.editContract?.unmet.length ?? 0), 0);
+  return { accepted: expected > 0 && samples.length === expected && !incomplete && !missingCaptures && !violations && !unmet && !editorErrors.length,
+    expected, completed: samples.filter(s => s.status === "ok").length, incomplete, missingCaptures, violations, unmet, editorErrors: editorErrors.length };
+}
+
 export function seedDocument(briefs: readonly Brief[]): JavDocument {
   const doc = blankDocument("Benchmark de diseño");
   // Identidad estable: una repetición comienza con exactamente el mismo documento.
@@ -38,7 +64,7 @@ function nodes(doc: JavDocument, roots: Set<string>) {
 }
 
 /** Contrato de los casos de edición: conserva propiedades, orden, identidad y presencia de capas. */
-export function checkEditContract(before: JavDocument, after: JavDocument, brief: Brief) {
+export function checkEditContract(before: JavDocument, after: JavDocument, brief: Brief, wholeDocument = false) {
   if (!brief.edits) return undefined;
   const roots = new Set(brief.frames.map((f) => f.id));
   const a = nodes(before, roots), b = nodes(after, roots);
@@ -50,6 +76,11 @@ export function checkEditContract(before: JavDocument, after: JavDocument, brief
     const old = a.get(id), next = b.get(id);
     return !old || !next || canonical(stable(old)) !== canonical(stable(next));
   });
+  if (wholeDocument) {
+    const outside = (doc: JavDocument) => ({ ...doc, meta: { ...doc.meta, updatedAt: undefined },
+      pages: doc.pages.map(page => ({ ...page, children: page.children.map(root => roots.has(root.id) ? root.id : root) })) });
+    if (canonical(outside(before)) !== canonical(outside(after))) violations.push("$document");
+  }
   const unmet = brief.edits.filter((edit) => {
     const node = b.get(edit.id);
     return !node || Object.entries(edit.props).some(([key, value]) => canonical(node[key as keyof JavNode]) !== canonical(value));
@@ -71,8 +102,9 @@ const SERVER_SOURCES = [
   "src/server/agents/prompts.ts", "src/core/agents/contextualDesign.ts", "src/core/agents/critique.ts",
   "src/core/agents/designScale.ts", "src/server/agents/cli.ts", "src/core/agents/settings.ts",
   "src/server/api/guidelines.ts", "src/core/agents/tools.ts", "src/core/agents/designAudit.ts",
+  "src/core/agents/skills.ts", "src/core/agents/deckGuide.ts", "src/server/agents/skills.ts",
 ];
-const HARNESS_SOURCES = ["scripts/bench-design.ts", "scripts/benchmark/briefs.ts", "scripts/benchmark/designReport.ts", "scripts/benchmark/harness.ts", "scripts/benchmark/criticHarness.ts"];
+const HARNESS_SOURCES = ["scripts/bench-design.ts", "scripts/benchmark/briefs.ts", "scripts/benchmark/designReport.ts", "scripts/benchmark/harness.ts", "scripts/benchmark/criticHarness.ts", "src/core/agents/skillContracts.ts"];
 const EVALUATOR_SOURCES = ["src/core/agents/designEvidence.ts", "src/core/agents/designAudit.ts", "src/core/agents/designAuditRules.ts", "src/core/agents/designAuditCraft.ts", "src/core/agents/designAuditModes.ts", "src/core/agents/designScale.ts"];
 
 /** Huellas del checkout servido y del evaluador por separado: --server-root no etiqueta fuentes locales como remotas. */

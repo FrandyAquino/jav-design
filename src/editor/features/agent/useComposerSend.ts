@@ -20,6 +20,7 @@ import type { useGroupLaunch } from "./useGroupLaunch.ts";
 import type { LaunchDraft } from "./launchModel.ts";
 import type { ComposerThread } from './composerThread.ts';
 import { sendContextProblem } from "./sendContext.ts";
+import { sendDiagnostics } from '../../services/sendDiagnostics.ts';
 
 import { deliveries, holdDelivery } from "./deliveries.ts";
 import { useSkillChips, setSkillChip as setChip } from "./skillChips.ts";
@@ -148,6 +149,8 @@ export function useComposerSend(o: {
     if (multi) return launch();
     if (!state.enabled) return;
     if (deliveries.getSnapshot().some(entry => entry.tray === trayKey && entry.status === 'pending')) return;
+    const sendRef = crypto.randomUUID();
+    sendDiagnostics.begin(sendRef, thread?.id);
     const destination = { ...captureAgentReplyFocus(), pageId: useEditor.getState().pageId, selection: [...useEditor.getState().selection] };
     const threadId = thread?.id ?? null;
     const prompt = text;
@@ -157,6 +160,7 @@ export function useComposerSend(o: {
     setDraft("", sent.tray);
     setChip(sent.tray, null);
     const preserveUnsent = (message: string) => {
+      sendDiagnostics.cancel(sendRef);
       const ref = `unsent-${crypto.randomUUID()}`;
       holdDelivery({ ref, tray: sent.tray, threadId: threadId ?? undefined, payload: { text: prompt, skill: chip, items: sent.items } });
       deliveries.reject(ref, message);
@@ -168,7 +172,7 @@ export function useComposerSend(o: {
         await paintSendFeedback();
         const problem = sendContextProblem(destination, useEditor.getState(), prefs.withSelection);
         if (problem) { preserveUnsent(problem); return; }
-        shot = await captureForSend(sent.tray, SELECTION_CAPTURE_MS);
+        shot = await captureForSend(sent.tray, SELECTION_CAPTURE_MS, sendRef);
       } finally {
         setCapturingTray(null);
       }
@@ -187,7 +191,7 @@ export function useComposerSend(o: {
       agentNames: parseAgentNames(prefs.agentNames),
       ...(deck ? { skill: "deck" } : chip ? { skill: chip } : {}),
       ...(running ? { delivery: delivery ?? "queue" } : {}),
-    }, destination);
+    }, destination, sendRef);
     holdDelivery({ ref, ...(threadId ? { threadId } : {}), tray: sent.tray, payload: { text: prompt, ...(deck ? { skill: "deck", deck } : chip ? { skill: chip } : {}), items: shot ? [...sent.items, { key: `selection-${ref}`, name: shot.name, attachment: shot, source: shot.source }] : sent.items } });
   };
 

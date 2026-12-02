@@ -9,6 +9,9 @@ import { DECK_GUIDE } from "./deckGuide.ts";
  */
 
 export type SkillSource = "jav" | "user";
+/** Versión del texto de las siete skills integradas; no versiona archivos de la persona. */
+export const BUILTIN_SKILLS_VERSION = "2";
+export type BuiltinSkillName = "estados" | "movil" | "accesible" | "copy" | "variables" | "revisar-rapido" | "deck";
 
 /** Lo que ve el editor (nunca el cuerpo). */
 export interface SkillInfo {
@@ -18,6 +21,7 @@ export interface SkillInfo {
 }
 
 export interface BuiltinSkill extends SkillInfo {
+  name: BuiltinSkillName;
   source: "jav";
   body: string;
 }
@@ -60,13 +64,15 @@ const BUILTINS: readonly BuiltinSkill[] = [
     source: "jav",
     description: "Añade vacío, carga, error y lleno a la selección",
     body: [
-      "Diseña los cuatro estados de la pantalla o componente seleccionado: vacío, cargando, error y lleno.",
+      "Aplica: explorar vacío, carga, error y lleno de la pantalla o componente seleccionado.",
+      "No aplica: si el encargo pide un único estado o corregir un texto, limita el trabajo a eso; no generes cuatro pantallas por defecto.",
       "",
       "1. Mira la selección con jav_get_state, jav_get_nodes y una jav_screenshot antes de tocar nada.",
-      "2. Busca hueco con jav_find_space y crea una copia por estado junto al original, con nombres «Nombre · Vacío», «Nombre · Cargando», «Nombre · Error» y «Nombre · Lleno».",
+      "2. Conserva el original y los vecinos. Busca hueco con jav_find_space y crea solo las copias pedidas, con nombres «Nombre · Vacío», «Nombre · Cargando», «Nombre · Error» y «Nombre · Lleno».",
       "3. Vacío: explica qué falta y ofrece la acción principal para empezar. Cargando: esqueletos con la misma estructura que el contenido real, sin textos inventados. Error: qué pasó en lenguaje claro, cómo arreglarlo y un botón para reintentar. Lleno: contenido realista y largo (nombres largos, listas con muchos elementos) para ver cómo se corta.",
       "4. Reutiliza los componentes y variables del documento (jav_get_variables); no inventes colores nuevos.",
-      "5. Termina con una jav_screenshot de los cuatro y corrige lo que se vea roto.",
+      "5. Termina con jav_screenshot de los estados creados y corrige lo que se vea roto dentro del encargo.",
+      "Ejemplo: «Estados de Pedidos» crea cuatro copias; «solo error de Pedidos» crea una copia de error con «No pudimos cargar los pedidos» y «Reintentar», sin cambiar la navegación ni el original. No presentes datos de muestra como hechos reales.",
     ].join("\n"),
   },
   {
@@ -74,14 +80,16 @@ const BUILTINS: readonly BuiltinSkill[] = [
     source: "jav",
     description: "Adapta la selección a un móvil de 390 px",
     body: [
-      "Crea la versión móvil (390 px de ancho) de la pantalla seleccionada, sin modificar el original.",
+      "Aplica: crear una versión móvil de la selección; usa el ancho del encargo o 390 px si no lo fija, sin modificar el original.",
+      "No aplica: no conviertas en móvil una tabla de escritorio ni rediseñes una pantalla ya móvil cuando solo se pide corregir un dato.",
       "",
       "1. Revisa la selección con jav_get_nodes y jav_screenshot.",
-      "2. Haz una copia junto al original (jav_find_space) llamada «Nombre · Móvil», de 390 px de ancho y alto según el contenido.",
-      "3. Pasa a una columna lo que hoy va en filas, con márgenes laterales de 16 a 20 px. Navegación compacta arriba o barra inferior si hay varias secciones.",
-      "4. Objetivos táctiles de al menos 44 × 44 px; textos de cuerpo de 15 a 17 px; nada de texto por debajo de 12 px.",
+      "2. Haz una copia junto al original (jav_find_space) llamada «Nombre · Móvil», con el ancho acordado y alto según el contenido. Conserva textos, datos, identidad y vecinos.",
+      "3. Reorganiza solo donde el ancho lo exija. Una columna y márgenes de 16 a 20 px son un punto de partida; conserva navegación y patrones existentes cuando funcionen.",
+      "4. Para uso táctil procura objetivos de 44 × 44 px y cuerpo de 15 a 17 px; comprueba legibilidad real y el sistema existente. No impongas esas medidas al original de escritorio.",
       "5. Quita lo decorativo que no quepa antes que lo importante; no escondas acciones principales.",
-      "6. Usa auto layout para que nada dependa de posiciones fijas, y comprueba con jav_screenshot que no hay desbordes ni textos cortados.",
+      "6. Prefiere auto layout cuando el contenido deba fluir; conserva posiciones justificadas por el diseño. Comprueba con jav_screenshot que no hay desbordes ni textos cortados.",
+      "Ejemplo: «Perfil a 390 px» conserva Perfil a 1280 px y crea «Perfil · Móvil» a 390 px con los mismos campos y acción Guardar; no inventa una barra inferior.",
     ].join("\n"),
   },
   {
@@ -89,14 +97,15 @@ const BUILTINS: readonly BuiltinSkill[] = [
     source: "jav",
     description: "Revisa contraste AA, tamaños táctiles, foco y orden",
     body: [
-      "Revisa y arregla la accesibilidad de la selección.",
+      "Aplica: revisar y corregir accesibilidad visual de la selección dentro del alcance pedido.",
+      "No aplica: una captura no certifica teclado, lector de pantalla ni WCAG completo. No rediseñes marca, densidad o geometría ajenas al defecto encargado.",
       "",
       "1. Contraste WCAG AA: 4,5:1 en texto normal y 3:1 en texto grande (24 px, o 18,7 px en negrita) y en iconos o bordes que dan información. Comprueba los colores reales con jav_get_variables y jav_get_nodes, en todos los temas del documento.",
-      "2. Tamaños táctiles: controles de al menos 44 × 44 px (24 px como mínimo absoluto con espacio alrededor).",
-      "3. Foco: cada control interactivo necesita un estado de foco visible y distinto del hover. Si falta, diséñalo junto al componente.",
-      "4. Orden: el orden de las capas debe seguir el orden de lectura; agrupa lo que va junto.",
+      "2. Distingue móvil táctil de escritorio con ratón/teclado. 44 × 44 px es una recomendación táctil; WCAG 2.2 AA admite 24 × 24 px y excepciones. No agrandes automáticamente una tabla densa de escritorio.",
+      "3. Revisa foco visible y orden de lectura. Si falta un estado, propónlo; créalo solo si está dentro del encargo. Las capas no prueban el orden de foco en ejecución.",
       "5. No transmitas información solo con color: añade texto o icono a errores y estados.",
       "6. Arregla con jav_batch_design, usando variables existentes cuando las haya, y muestra el antes y el después con jav_screenshot. Resume lo que cambiaste y lo que no pudiste arreglar.",
+      "Ejemplo: «Corrige solo el contraste de Aviso sobre blanco» cambia #aaaaaa a #595959 si cumple el sistema; conserva texto, posición y tamaño de 13 px. No cambia una variable global con usos fuera de la selección.",
     ].join("\n"),
   },
   {
@@ -104,15 +113,17 @@ const BUILTINS: readonly BuiltinSkill[] = [
     source: "jav",
     description: "Pule los textos en español claro",
     body: [
-      "Reescribe los textos de la selección en español claro y natural.",
+      "Aplica: pulir el texto solicitado en español claro, conservando significado, datos y tono del producto.",
+      "No aplica: no traduzcas marcas, cambies cifras, fechas o términos legales ni reescribas textos vecinos cuando se pide un único botón.",
       "",
       "1. Lee todos los textos con jav_get_nodes (o jav_search_nodes) antes de cambiar nada.",
-      "2. Frases cortas, voz activa y tuteo. Una idea por frase. Sin tecnicismos si hay una palabra corriente.",
+      "2. Frases cortas y voz activa; conserva el trato existente (tú/usted) y el vocabulario del público. Una idea por frase, sin tecnicismos innecesarios.",
       "3. Botones con verbo y resultado («Guardar cambios», no «OK»). Títulos en mayúscula solo al principio.",
       "4. Mensajes de error que digan qué pasó y qué hacer; nada de culpar a la persona.",
       "5. Mantén el mismo término para la misma cosa en toda la pantalla.",
-      "6. Respeta la longitud aproximada para no romper el diseño; si un texto crece, comprueba con jav_screenshot que no se corta.",
+      "6. Conserva ids, orden, fuentes, color, geometría e interacciones. Si el texto crece, comprueba con jav_screenshot; prueba una redacción más corta antes de proponer cambios de layout fuera del encargo.",
       "7. Cambia los textos con jav_batch_design y termina con una lista breve de antes → después.",
+      "Ejemplo: «Solo aclara el botón OK para guardar el perfil» → «Guardar perfil». Cambia únicamente su text; conserva el título «Mi perfil», el email y los estilos.",
     ].join("\n"),
   },
   {
@@ -120,14 +131,16 @@ const BUILTINS: readonly BuiltinSkill[] = [
     source: "jav",
     description: "Pasa colores, radios y espacios repetidos a variables",
     body: [
-      "Convierte en variables los valores repetidos de la selección.",
+      "Aplica: extraer valores repetidos de la selección a variables sin cambiar su aspecto ni otros diseños.",
+      "No aplica: no crees tokens por cada valor aislado ni normalices valores parecidos sin un encargo explícito. No cambies definiciones compartidas para arreglar una sola selección.",
       "",
       "1. Mira las variables que ya existen con jav_get_variables y recorre la selección con jav_get_nodes.",
-      "2. Busca colores, radios, espacios y tamaños de texto que se repiten. Si un valor ya tiene variable, usa esa; no dupliques.",
+      "2. Busca colores, radios, espacios y tamaños de texto repetidos. Reutiliza una variable solo si tipo, función y valores coinciden en todos los modos usados; revisa alias y herencia, no solo el tema visible.",
       "3. Crea solo las que falten con jav_set_variables, con nombres por función (color.texto.suave, radio.tarjeta, espacio.4), no por valor (gris-3).",
       "4. Sustituye los valores fijos por $variable con jav_batch_design, en lotes pequeños.",
-      "5. Valores casi iguales (#1F1F1F y #202020): únelos en una sola variable y dilo en el resumen.",
+      "5. Conserva valores exactos: #1F1F1F y #202020 siguen distintos. Cambia solo referencias dentro de la selección; conserva temas, variables existentes y nodos ajenos.",
       "6. Comprueba con jav_screenshot que el aspecto no cambió y resume qué variables creaste y cuántos usos sustituiste.",
+      "Ejemplo: dos tarjetas con radius: 8 pasan a radius: $radio.tarjeta, variable number de valor 8. Una tarjeta vecina con radius: 10 y los modos existentes quedan intactos.",
     ].join("\n"),
   },
   {
@@ -135,13 +148,15 @@ const BUILTINS: readonly BuiltinSkill[] = [
     source: "jav",
     description: "Autocrítica con capturas antes de terminar",
     body: [
-      "Antes de dar el encargo por terminado, haz una revisión rápida de tu propio trabajo.",
+      "Aplica: revisar lo trabajado antes de entregar y corregir defectos verificables dentro del encargo.",
+      "No aplica: no es una autorización para rediseñar el documento. Si el turno es de solo lectura, informa hallazgos sin escribir; preferencias estéticas y problemas ajenos se proponen, no se corrigen automáticamente.",
       "",
       "1. Toma una jav_screenshot de cada pantalla o componente que tocaste.",
       "2. Repasa: alineación y espaciado consistentes, jerarquía clara (qué se lee primero), textos cortados o desbordados, contraste suficiente, componentes y variables del documento en vez de valores sueltos.",
       "3. Busca restos: capas vacías, nombres por defecto, elementos fuera de su contenedor (jav_search_nodes ayuda).",
-      "4. Arregla lo que encuentres con jav_batch_design y vuelve a capturar.",
+      "4. Contrasta cada hallazgo con el encargo y el contexto (móvil táctil o escritorio denso). Arregla solo lo autorizado con jav_batch_design, conserva ids, contenido y vecinos y vuelve a capturar la revisión actual.",
       "5. Termina con un resumen de dos o tres líneas: qué hiciste y qué queda pendiente, si algo.",
+      "Ejemplo: «Revisa y corrige solo el ancho de Fecha a 240 px» permite width: 240 en Fecha. Conserva el resto del cartel, sus dos acentos y sus fuentes; no conviertas una preferencia por un solo color en un defecto.",
     ].join("\n"),
   },
   { name: "deck", source: "jav", description: "Arma diapositivas editables desde un brief", body: DECK_GUIDE },

@@ -1,0 +1,17 @@
+{
+  "prompt.5.clickToSendMs": 500,
+  "prompt.10.clickToSendMs": 600,
+  "prompt.20.clickToSendMs": 750,
+  "selection.5.select-subset.cpuMs": 500,
+  "selection.10.select-subset.cpuMs": 800,
+  "selection.20.select-subset.cpuMs": 1500,
+  "selection.5.select-subset.maxFrameMs": 150,
+  "selection.10.select-subset.maxFrameMs": 150,
+  "selection.20.select-subset.maxFrameMs": 150,
+  "selection.5.marquee.scriptMs": 250,
+  "selection.10.marquee.scriptMs": 250,
+  "selection.20.marquee.scriptMs": 250,
+  "selection.5.marquee.maxFrameMs": 150,
+  "selection.10.marquee.maxFrameMs": 150,
+  "selection.20.marquee.maxFrameMs": 150
+}

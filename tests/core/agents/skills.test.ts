@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { READ_TOOLS, SPAWN_TOOLS } from "../../../src/core/agents/tools.ts";
+import * as skillCatalog from "../../../src/core/agents/skills.ts";
 import {
   BUILTIN_SKILLS,
   builtinSkill,
@@ -84,6 +85,18 @@ test("builtinSkill: búsqueda sin prototipo", () => {
 });
 
 // ── Skills de Jav ────────────────────────────────────────────────────
+
+test("el corpus contextual se identifica para comparar evaluaciones", () => {
+  assert.equal(Reflect.get(skillCatalog, "BUILTIN_SKILLS_VERSION"), "2");
+});
+
+test("cada skill declara aplicación, límite y ejemplo sin ampliar el catálogo", () => {
+  for (const skill of BUILTIN_SKILLS) {
+    for (const section of ["Aplica:", "No aplica:", "Ejemplo:"]) {
+      assert.ok(skill.body.includes(section), `${skill.name}: falta ${section}`);
+    }
+  }
+});
 
 test("BUILTIN_SKILLS: las 7 de las specs, válidas, ≤ 2 000 caracteres", () => {
   assert.deepEqual(

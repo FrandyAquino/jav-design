@@ -36,6 +36,7 @@ import type { ConflictItem } from "../state/pasteConflicts.ts";
 import type { LibrariesReply, LibraryActionInput, LibraryDone, LibraryEntry, LibraryUnitsReply } from "../state/libraries.ts";
 import { createPendingRequests } from "./pendingRequests.ts";
 import { mayFocusAgentReply, type AgentReplyFocus } from '../lib/agentReplyFocus.ts';
+import { sendDiagnostics } from './sendDiagnostics.ts';
 
 type ServerMessage = TeamResponse | TeamStateEvent | {type:'team:archived';id:string}
   | ({ type: "plugin:result" | "branch:result" | "registry:result"; ref: string } & Record<string, unknown>)
@@ -859,15 +860,17 @@ export function sendToAgent(input: {
   /** Skill elegida con `/` (solo el nombre: el servidor lee el cuerpo al enviar). Spec 022 · D4. */
   skill?: string;
   delivery?: Delivery;
-}, focusOwner: AgentReplyFocus = captureAgentReplyFocus()): string {
-  const ref = Math.random().toString(36).slice(2);
+}, focusOwner: AgentReplyFocus = captureAgentReplyFocus(), ref: string = crypto.randomUUID()): string {
+  sendDiagnostics.begin(ref, input.threadId);
   pendingRef = input.threadId === null ? ref : '';
   pendingFocusOwner = focusOwner;
   // Del adjunto solo viajan id, nombre y origen: tipo y medidas los deriva el servidor del disco.
   const attachments = input.attachments?.length
     ? input.attachments.map((a) => ({ id: a.id, name: a.name, source: a.source }))
     : undefined;
+  sendDiagnostics.sent(ref);
   send({ type: "agent:send", ref, ...input, threadId: input.threadId ?? undefined, attachments });
+  if (socket?.readyState !== WebSocket.OPEN) sendDiagnostics.connectionLost();
   return ref;
 }
 
@@ -1198,6 +1201,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       return;
     }
     case "agents":
+      for (const thread of msg.threads) sendDiagnostics.observe(thread);
       threadRevisions.clear();
       threadResyncs.clear();
       for (const [id, revision] of Object.entries(msg.threadRevisions ?? {})) if (validThreadRevision(revision)) threadRevisions.set(id, revision);
@@ -1208,6 +1212,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       });
       return;
     case "agent:thread":
+      sendDiagnostics.observe(msg.thread);
       threadResyncs.delete(msg.thread.id);
       if (validThreadRevision(msg.revision)) threadRevisions.set(msg.thread.id, msg.revision);
       else threadRevisions.delete(msg.thread.id);
@@ -1220,6 +1225,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
         if (!previous || !validThreadRevision(msg.revision) || msg.revision !== msg.baseRevision + 1 || threadRevisions.get(msg.id) !== msg.baseRevision)
           throw new Error("Revisión de conversación perdida");
         const thread = applyThreadDelta(previous, msg.delta);
+        sendDiagnostics.observe(thread);
         threadRevisions.set(msg.id, msg.revision);
         useEditor.setState({ threads: { ...state.threads, [msg.id]: thread } });
       } catch {
@@ -1236,6 +1242,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       return;
     }
     case "agent:started":
+      sendDiagnostics.ack(msg.ref, 'accepted', msg.threadId);
       if (msg.ref === pendingRef) {
         pendingRef = '';
         if (mayFocusAgentReply(pendingFocusOwner, captureAgentReplyFocus())) useEditor.setState({ activeThread: msg.threadId });
@@ -1257,6 +1264,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       } });
       return;
     case "agent:error":
+      sendDiagnostics.reject(msg.ref);
       for (const kind of ["judge", "pick", "revert"] as const) {
         requests.settle(msg.ref, { ok: false, error: new Error(typeof msg.message === "string" && msg.message ? msg.message : "El servidor rechazó la petición.") }, `variant:${kind}`);
       }
@@ -1280,6 +1288,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
     }
     case "agent:queued":
       if (!isText(msg.ref) || !isText(msg.threadId) || !isText(msg.queueId)) return;
+      sendDiagnostics.ack(msg.ref, 'queued', msg.threadId);
       for (const listener of agentQueuedListeners) listener(msg.ref, msg.threadId, msg.queueId);
       return;
     case "agent:skills":
@@ -1487,6 +1496,7 @@ export function connect() {
     };
     ws.onclose = () => {
       if (stopped || socket !== ws) return;
+      sendDiagnostics.connectionLost();
       endCanvasGesture();
       clearHumanCursor();
       useHumanPresence.setState({ self: null, peers: [] });
@@ -1499,6 +1509,7 @@ export function connect() {
     };
   };
   const dispose = () => {
+    sendDiagnostics.connectionLost();
     stopped = true;
     clearTimeout(retry);
     clearTimeout(errorTimer);

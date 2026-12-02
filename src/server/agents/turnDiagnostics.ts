@@ -32,15 +32,18 @@ export function cumulativeTokenDelta(before: SessionTokens | undefined, after: S
 /** Metadatos locales del turno real lanzado; los cuerpos solo se usan para la huella y no se guardan aquí. */
 export class TurnDiagnostics {
   private active = new WeakMap<ChatThread, Active>();
+  constructor(private clock = () => performance.now()) {}
 
-  begin(thread: ChatThread, role: AgentRole, provider: AgentProvider, settings: AgentSettings, promptParts: readonly string[]) {
-    const started = Date.now();
+  begin(thread: ChatThread, role: AgentRole, provider: AgentProvider, settings: AgentSettings, promptParts: readonly string[], timing?: { sendRef: string; preparationMs: number; queueWaitMs: number }) {
+    const started = this.clock();
     const record: TurnDiagnostic = {
       id: randomUUID(), role, provider,
       promptHash: createHash('sha256').update(JSON.stringify(promptParts)).digest('hex'),
       criteriaVersion: DESIGN_CRITERIA_VERSION,
       requestedModel: settings.model.slice(0, 100), requestedEffort: settings.effort,
-      startedAt: new Date(started).toISOString(), outcome: 'running', toolCalls: 0, toolErrors: 0, tokenStatus: 'unknown',
+      startedAt: new Date().toISOString(), outcome: 'running', toolCalls: 0, toolErrors: 0, tokenStatus: 'unknown',
+      providerStartupMs: null, firstResponseMs: null,
+      ...(timing ? { sendRef: timing.sendRef, preparationMs: Math.round(timing.preparationMs), queueWaitMs: Math.round(timing.queueWaitMs) } : {}),
     };
     thread.turnDiagnostics = [...(thread.turnDiagnostics ?? []).slice(-(MAX_TURN_DIAGNOSTICS - 1)), record];
     const initialSession = sessionId(thread.sessions[role]);
@@ -52,6 +55,15 @@ export class TurnDiagnostics {
     const active = this.active.get(thread), ev = object(raw);
     if (!active || !ev) return;
     const record = active.record, item = object(ev.item), message = object(ev.message);
+    const elapsed = () => Math.max(0, Math.round(this.clock() - active.started));
+    // session de API es identidad local, no confirma que el proveedor esté listo.
+    if (record.providerStartupMs === null && (ev.type === 'thread.started' || (ev.type === 'system' && ev.subtype === 'init'))) record.providerStartupMs = elapsed();
+    const text = (value: unknown) => typeof value === 'string' && value.trim().length > 0;
+    const blocks = ev.type === 'assistant' && Array.isArray(message?.content) ? message.content : [];
+    const content = (ev.type === 'text' && text(ev.text)) || ev.type === 'tool_start'
+      || ((ev.type === 'item.started' || ev.type === 'item.updated' || ev.type === 'item.completed') && (item?.type === 'mcp_tool_call' || (item?.type === 'agent_message' && text(item.text))))
+      || blocks.some(raw => { const block = object(raw); return block?.type === 'tool_use' || (block?.type === 'text' && text(block.text)); });
+    if (record.firstResponseMs === null && content) record.firstResponseMs = elapsed();
     if (ev.type === 'thread.started') active.session = sessionId(ev.thread_id);
     if (ev.type === 'system' && ev.subtype === 'init') active.session = sessionId(ev.session_id);
     if (ev.type === 'session') active.session = sessionId(ev.id);
@@ -114,7 +126,7 @@ export class TurnDiagnostics {
   finish(thread: ChatThread, outcome: Exclude<TurnDiagnostic['outcome'], 'running' | 'unknown'>) {
     const active = this.active.get(thread);
     if (!active) return;
-    active.record.durationMs = Math.max(0, Date.now() - active.started);
+    active.record.durationMs = Math.max(0, Math.round(this.clock() - active.started));
     active.record.outcome = outcome;
     active.record.verification = thread.deliveryVerification?.status;
     this.active.delete(thread);
@@ -139,6 +151,10 @@ export function restoreDeliveryMetadata(thread: ChatThread) {
       tokenStatus: value.tokenStatus === 'reset' ? 'reset' : 'unknown',
     };
     if (number(value.durationMs) !== undefined) record.durationMs = value.durationMs as number;
+    for (const key of ['preparationMs', 'queueWaitMs', 'providerStartupMs', 'firstResponseMs'] as const) {
+      if (number(value[key]) !== undefined) record[key] = value[key] as number;
+      else if ((key === 'providerStartupMs' || key === 'firstResponseMs') && value[key] === null) record[key] = null;
+    }
     if (value.toolCountsTruncated === true) record.toolCountsTruncated = true;
     const model = label(value.observedModel), effort = label(value.observedEffort);
     if (model) record.observedModel = model;

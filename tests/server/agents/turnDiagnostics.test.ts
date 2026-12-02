@@ -9,6 +9,45 @@ const thread = (): ChatThread => ({ id: 'test', provider: 'codex', model: '', ti
 const settings = parseSettings('codex', { model: 'gpt-6.1-sol', effort: 'medium' });
 const done = (input: number, cached: number, output: number) => ({ type: 'turn.completed', usage: { input_tokens: input, cached_input_tokens: cached, output_tokens: output } });
 
+test('un tipo de evento JSON malformado no interrumpe el diagnóstico ni inventa una respuesta', () => {
+  const recorder = new TurnDiagnostics(), t = thread();
+  recorder.begin(t, 'designer', 'codex', settings, []);
+  assert.doesNotThrow(() => recorder.observe(t, JSON.parse('{"type":{"toString":0,"valueOf":0}}')));
+  assert.equal(t.turnDiagnostics![0]!.firstResponseMs, null);
+  recorder.observe(t, { type: 'item.completed', item: { type: 'agent_message', text: 'Listo' } });
+  assert.equal(typeof t.turnDiagnostics![0]!.firstResponseMs, 'number');
+});
+
+test('etapas: init no es respuesta; texto y herramientas sí, con reloj monotónico', () => {
+  let now = 10; const recorder = new TurnDiagnostics(() => now), t = thread();
+  recorder.begin(t, 'designer', 'codex', settings, ['texto'], { sendRef: 'send-1', preparationMs: 8, queueWaitMs: 0 });
+  now = 20; recorder.observe(t, { type: 'thread.started', thread_id: 'session' });
+  assert.equal(t.turnDiagnostics![0]!.firstResponseMs, null);
+  now = 40; recorder.observe(t, { type: 'item.completed', item: { type: 'agent_message', text: 'respuesta' } });
+  now = 60; recorder.finish(t, 'success');
+  assert.equal(t.turnDiagnostics![0]!.providerStartupMs, 10);
+  assert.equal(t.turnDiagnostics![0]!.firstResponseMs, 30);
+  assert.equal(t.turnDiagnostics![0]!.durationMs, 50);
+  assert.equal(t.turnDiagnostics![0]!.sendRef, 'send-1');
+  recorder.begin(t, 'designer', 'codex', settings, ['texto']); recorder.finish(t, 'error');
+  assert.equal(t.turnDiagnostics![1]!.firstResponseMs, null);
+  assert.equal(t.turnDiagnostics![1]!.sendRef, undefined);
+});
+
+test('primera respuesta: herramientas Claude/API cuentan; sesión, uso y errores no', () => {
+  let now = 0; const recorder = new TurnDiagnostics(() => now), t = thread();
+  for (const provider of ['claude', 'api', 'codex'] as const) {
+    recorder.begin(t, 'designer', provider, settings, ['texto']);
+    now += 10;
+    for (const ev of [{ type: 'session', id: 'local' }, { type: 'usage' }, { type: 'error' }, { type: 'text', text: '   ' }, { type: 'item.completed', item: { type: 'agent_message', text: '' } }]) recorder.observe(t, ev);
+    assert.equal(t.turnDiagnostics!.at(-1)!.firstResponseMs, null);
+    recorder.observe(t, provider === 'claude' ? { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'a' }] } } : provider === 'api' ? { type: 'tool_start', ref: 'a' } : { type: 'item.started', item: { type: 'mcp_tool_call', id: 'a' } });
+    assert.equal(t.turnDiagnostics!.at(-1)!.firstResponseMs, 10);
+    assert.equal(t.turnDiagnostics!.at(-1)!.providerStartupMs, null);
+    recorder.finish(t, 'stopped');
+  }
+});
+
 test('diagnóstico: hash del prompt real, modelo pedido separado del observado, coste desconocido', () => {
   const t = thread(), recorder = new TurnDiagnostics();
   recorder.begin(t, 'designer', 'codex', settings, ['sistema', 'PROMPT SECRETO']);
