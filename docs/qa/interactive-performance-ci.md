@@ -36,6 +36,8 @@ La primera medición local completa (macOS arm64, Chrome 158) registró envíos 
 
 La primera corrida de Ubuntu completó las fases de selección y envío: 267/214/312 ms de envío y 506/1031/2488 ms de CPU acumulada durante 5/10/20 clics separados. Se fijó una política de CPU específica del runner (1000/1800/4000 ms), conservando los límites de envío, cuadros y recuadro; los límites locales no cambian. Esa corrida falló en arrastre y no acredita la suite completa. El harness ahora espera geometría estable/selección visible antes de comenzar el siguiente gesto y conserva el reporte geométrico sintético incluso en rojo para diagnosticarlo.
 
+La segunda corrida completó también arrastre (13/13) y detectó una única infracción temporal: 317 ms de JavaScript acumulado del recuadro frente a 192–218 ms en la primera corrida. El presupuesto de ese trabajo acumulado en Ubuntu queda en 500 ms; envío y cuadros mantienen sus límites. El local sigue en 250 ms. Las dos corridas de calibración se conservan como fallidas en `docs/agents/evidence/2026-12-02/ci-first.json` y `ci-second.json`; no se reetiquetan como pases. La CI general reserva 4 GiB solo para lint, cuya ejecución anterior agotaba el heap de 2 GiB; no cambia memoria ni límites del producto.
+
 ## Pruebas del gate
 
 ```sh
