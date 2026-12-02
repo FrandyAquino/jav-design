@@ -16,7 +16,7 @@ Lista viva de lo que falta, sacada de comparar el código de Jav con la document
 
 ## Rendimiento transversal · 2026-11-20
 
-Inicio visual con miniaturas reales y carga acotada implementado localmente: [galería](docs/design/home-gallery.md). Inicio principal y cabecera de cinco accesos, sin commit: [evidencia](docs/design/workspace-verification.md). Refinamiento de marca, herramientas y chat de 2026-11-28 en [chrome-polish](docs/design/chrome-polish.md), sin commit. Adopción Arc previa: [sistema](DESIGN.md), [entrega y límites](docs/design/arc-research/delivery.md), [matriz de aceptación](docs/design/arc-research/acceptance-matrix.md). La primera iteración permanece como registro histórico. Los once fallos de runtime Chrome fueron corregidos conservando el aislamiento; la suite posterior pasó 4353/4353 sin omisiones. No equivale a aceptación completa de cada plataforma o flujo.
+Inicio visual con miniaturas reales y carga acotada implementado localmente: [galería](docs/design/home-gallery.md). Inicio principal y cabecera de cinco accesos, integrados en main (`72f04c7`): [evidencia](docs/design/workspace-verification.md). Refinamiento de marca, herramientas y chat de 2026-11-28 en [chrome-polish](docs/design/chrome-polish.md), integrado en main (`72f04c7`). Adopción Arc previa: [sistema](DESIGN.md), [entrega y límites](docs/design/arc-research/delivery.md), [matriz de aceptación](docs/design/arc-research/acceptance-matrix.md). La primera iteración permanece como registro histórico. Los once fallos de runtime Chrome fueron corregidos conservando el aislamiento; la suite posterior pasó 4353/4353 sin omisiones. No equivale a aceptación completa de cada plataforma o flujo.
 
 - [x] Diferir kits del arranque y reducir trabajo en lotes, proyección responsive, capas y selectores del chat (44ec3f0). [Mediciones, validación y límites](docs/optimize/app-performance-report.md).
 - [x] Reconectar observadores al reemplazar el mundo de una página; detectar tablas diferidas y limpiar listeners anteriores (44ec3f0).
@@ -204,8 +204,8 @@ Inicio visual con miniaturas reales y carga acotada implementado localmente: [ga
 - [x] Conjuntos de variantes (Tamaño, Estado…) con selector en la instancia (spec 031).
 - [x] Props booleanas (mostrar/ocultar), de texto y de intercambio de instancia (spec 031).
 - [x] Exportación React con esas props (spec 031).
-- [x] Resuelto localmente, sin commit (spec 035): índice y resultados de ciclos reutilizados por exportación de propiedades; sin caché entre documentos editados.
-- [x] Resuelto localmente, sin commit (spec 035): `Switch compact` compartido en `ui/fields.tsx`; propiedades deja de duplicar la pista.
+- [x] Integrado en main (`72f04c7`, spec 035): índice y resultados de ciclos reutilizados por exportación de propiedades; sin caché entre documentos editados.
+- [x] Integrado en main (`72f04c7`, spec 035): `Switch compact` compartido en `ui/fields.tsx`; propiedades deja de duplicar la pista.
 - [x] Estado histórico verificado el 2026-11-04: `20261103-133112-c56a` terminó CANCELLED (eventos 98–99), después de BLOCKED; último hallazgo corregido en 99ad12f. Registro conservado, sin entrega de fábrica; no corresponde `grant` ni se marca COMPLETED (spec 035).
 
 ### 5.3 Librerías compartidas · `core` `server` `editor` · hecho en 99126d9, spec 032
@@ -213,7 +213,7 @@ Inicio visual con miniaturas reales y carga acotada implementado localmente: [ga
 - [x] Propagar cambios del origen y reconectar si se mueve (spec 032).
 - [x] Resolver conflictos de variables al pegar entre documentos (spec 032).
 - [x] Estado histórico verificado el 2026-11-04: `20261103-171503-a4c9` terminó CANCELLED (eventos 53–54), después de BLOCKED; hallazgos restantes corregidos en 99126d9. Registro conservado, sin entrega de fábrica; no corresponde `grant` ni se marca COMPLETED (spec 035).
-- [x] Resuelto localmente, sin commit (spec 035): apertura por id solo de archivos regulares, `O_NOFOLLOW`, descriptor validado y lectura acotada a 50 MB incluso si crece el archivo.
+- [x] Integrado en main (`72f04c7`, spec 035): apertura por id solo de archivos regulares, `O_NOFOLLOW`, descriptor validado y lectura acotada a 50 MB incluso si crece el archivo.
 
 ### 5.4 Kits más grandes · `core`
 - [x] Ampliar shadcn a la colección completa con claro/oscuro (63 componentes; 1d27b82).
@@ -594,6 +594,15 @@ Verificación: typecheck, 4743 pruebas aprobadas, lint sin errores (157 adverten
 - [x] Eliminar el bloqueo al enviar prompts con diez frames: captura DOM/CSS compartida, PNG asíncrono, plazo cancelable y protección del borrador/contexto (`befb989`). 4775 pruebas y typecheck aprobados; comparación controlada 2572,7 → 249,2 ms conservando imagen, captura nativa 172,7 ms. Evidencia y límites en `docs/optimize/2026-12-01-prompt-send.md`.
 
 - [x] Investigar con tres agentes y perfilar selección/recuadro en copia privada del documento real; eliminar DFS repetidos, reutilizar expansiones inmutables y compartir la comprobación de ciclos por consulta (`506c68b`). Revisión independiente y 4758 pruebas aprobadas; typecheck, lint sin errores, bundle y regresiones de arrastre/cancelación pasan. Comparación y límites en `docs/optimize/2026-12-01-multi-selection.md`.
+
+## Calidad continua y diagnóstico · 2026-12-02
+
+- [x] CI interactiva separada con Chrome fijo, fixture sintético y límites de selección/recuadro/envío; proveedores falsos y captura obligatoria (`7eba03c`).
+- [x] Diagnóstico local por UUID desde preparación/captura/subida hasta ACK y primera respuesta, con tiempos del servidor separados y sin contenido privado (`7eba03c`).
+- [x] Corpus de siete skills versión 2, ejemplos ejecutables, contratos de preservación y comparación controlada con 18 muestras reales completas (`7eba03c`). No se declara superioridad estética a partir de estas muestras.
+- [x] Arrastre nativo del paquete: 13/13, 48 cuadros con movimiento y contorno sin desviación; actualización de notas de integración antiguas (`7eba03c`).
+
+TypeScript, 4812 pruebas, lint sin errores, bundle y QA visual local aprobados. Revisión independiente completada y hallazgo corregido. Evidencia y límites: `docs/agents/quality-readiness-2026-12-02.md`.
 
 ## Ideas sin priorizar
 

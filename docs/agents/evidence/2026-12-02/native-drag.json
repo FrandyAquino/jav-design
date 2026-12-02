@@ -1,0 +1,81 @@
+{
+  "ok": true,
+  "completed": true,
+  "runtime": {
+    "kind": "electron",
+    "packaged": true,
+    "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) JavDesign/0.1.0 Chrome/152.0.7977.169 Electron/44.10.0 Safari/537.36",
+    "platform": "darwin",
+    "arch": "arm64",
+    "viewport": {
+      "width": 1440,
+      "height": 900,
+      "devicePixelRatio": 2
+    }
+  },
+  "checks": [
+    {
+      "name": "preserva el frame al presionar sobre su contenido",
+      "passed": true
+    },
+    {
+      "name": "observa al menos diez cuadros en movimiento",
+      "passed": true
+    },
+    {
+      "name": "borde alineado antes de pintar cada cuadro del arrastre",
+      "passed": true
+    },
+    {
+      "name": "mueve el frame completo",
+      "passed": true
+    },
+    {
+      "name": "contorno y frame permanecen unidos",
+      "passed": true
+    },
+    {
+      "name": "un clic sin arrastrar sigue eligiendo el hijo",
+      "passed": true
+    },
+    {
+      "name": "revisión ajena conserva la posición provisional",
+      "passed": true
+    },
+    {
+      "name": "soltar después del cambio ajeno guarda el movimiento",
+      "passed": true
+    },
+    {
+      "name": "un deshacer revierte solo el movimiento",
+      "passed": true
+    },
+    {
+      "name": "deshacer conserva el cambio ajeno",
+      "passed": true
+    },
+    {
+      "name": "Escape cancela sin guardar",
+      "passed": true
+    },
+    {
+      "name": "sin errores JavaScript",
+      "passed": true
+    },
+    {
+      "name": "sin advertencias de sincronización React",
+      "passed": true
+    }
+  ],
+  "motionSamples": 97,
+  "movingSamples": 48,
+  "maxOutlineError": 0,
+  "errors": [],
+  "buildId": "733e9e02dd7b8e6bdba3b3985d20b17765adb95b369204ba0d91ba43d822450e",
+  "sourceHash": "f68d3648937bcd6ebb202e9ecbddab2d45ab25001d6274a65d6a65d8b52388f4",
+  "resourceHashes": {
+    "main": "c4adf4d6e4b587f7b98d70add4eaaede2d4f21de10844991d4793c828e0e26a6",
+    "server": "1681b5122579f01e33cd381ad62afa35152dbae60c9f567a019dc151937bbaa4",
+    "editor": "ebda031eaf562b4805749ffb891123a593961d41f51a6b5daa2404251b2d2e39"
+  }
+}

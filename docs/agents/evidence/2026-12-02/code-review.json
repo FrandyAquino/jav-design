@@ -1,0 +1,41 @@
+{
+  "status": "complete",
+  "verdict": "Ready with fixes",
+  "run_id": "20261202-115750-a72239dc",
+  "scope": {
+    "base": "72f04c7b6eddf4f001a15ee2d44e95bb4410e431",
+    "branch": "main",
+    "head_sha": "72f04c7b6eddf4f001a15ee2d44e95bb4410e431",
+    "pr_url": null,
+    "files_changed": 49
+  },
+  "reviewers": [
+    "correctness",
+    "project-standards",
+    "testing",
+    "maintainability",
+    "agent-native",
+    "security",
+    "reliability",
+    "frontend-races"
+  ],
+  "peer": {
+    "outcome": "folded",
+    "coverage": "cross-model pass: folded from T3 delegate_task claudeAgent; requested claude-opus-5-5 at high, receipt-supported executedModel claude-opus-5-5, effort_actual unverified, independence_verified true. Host-required T3 routing replaced the skill shell peer runner; terminal result consumed by t3_thread_read and thread settled, with no detached CLI job created."
+  },
+  "findings": [
+    {
+      "title": "Reject skill comparisons when the harness changes",
+      "severity": "P2",
+      "file": "scripts/bench-design.ts",
+      "line": 159,
+      "validation_status": "confirmed"
+    }
+  ],
+  "resolution": {
+    "harnessSources": "Corregido; prueba CLI roja antes y verde después. Comparaciones reales guardadas siguen siendo compatibles.",
+    "malformedProviderEvent": "Corregido; JSON con type.toString/valueOf no válidos ya no interrumpe el diagnóstico. Regresión roja/verde.",
+    "childFailureDetails": "CI conserva causa de error acotada y saneada desde stderr; no guarda salida del proveedor.",
+    "deckReferenceValues": "Se conservan como referencias visuales; no son una descripción exacta de las plantillas generadas ni una garantía de evaluación de decks."
+  }
+}

@@ -1,0 +1,398 @@
+{
+  "metadata": {
+    "schemaVersion": 2,
+    "evaluatorCriteriaVersion": "contextual-1",
+    "node": "v24.22.2",
+    "platform": "darwin",
+    "arch": "arm64",
+    "serverSources": {
+      "src/server/agents/prompts.ts": "c024cea953ad2dc2d691a6b843f97727640132a9548002f5cb68ed8b58efe70e",
+      "src/core/agents/contextualDesign.ts": "dd06025cf39ac4e12d8822c81025009f5976bbe1e100e80ec615c98bc365dd73",
+      "src/core/agents/critique.ts": "db4c4aae1dc34a94f80e7c47a44ee9b41b28cdfdf45d2af9e87097ac8528ac3c",
+      "src/core/agents/designScale.ts": "de173a6e505f0538af708b69c8bca47949dc9142fc712036d3555bc6d90807f2",
+      "src/server/agents/cli.ts": "d9cf41d23843e9beed9769cd78c005abe6faa09307242c231b1f171f189f57aa",
+      "src/core/agents/settings.ts": "9b47caacda7297adf50fc8bfb93d2338ce024997f19d2957fb299e40a597aecd",
+      "src/server/api/guidelines.ts": "e1666118a0168f20189a9b8c6a3c493a03b325c751309a03bac7643f9b26c6a7",
+      "src/core/agents/tools.ts": "374e2cb9ea55cc3f8bc2d0cbaaa939da46b735496e08ab5a2ac7d704f135d453",
+      "src/core/agents/designAudit.ts": "fb0f52d6d21caf3f910f6c14c4cbc94238c34fd07365f7e8775dfb3e105a6afe",
+      "src/core/agents/skills.ts": "edc131f7889d6ca18a5dc0d3871bff7a23a174afa60bbfa590c2ee867948cfbd",
+      "src/core/agents/deckGuide.ts": "9ddc108603bc042a9caef2e7a53ff96bffcec17295fc6747c2add5e42a3ef08f",
+      "src/server/agents/skills.ts": "c91e0f02753f41c0cda1c533019c6456d8330d19efc7cf167911290a3194feeb"
+    },
+    "harnessSources": {
+      "scripts/bench-design.ts": "f4faf85ee7a7026270f8387c835cbe5d998d1c6a8239ed2d9ca09dc819d324ae",
+      "scripts/benchmark/briefs.ts": "22b9313b2e5ff4756c331503ea6d6bd0b5020c9a3fff27ee0f113999bf432933",
+      "scripts/benchmark/designReport.ts": "15468c98a87020b3b811806ba0545a83ce2fa8f9d0672f8fcee8c83194c7d6fc",
+      "scripts/benchmark/harness.ts": "dd832ef88d54ba49a45f4a52549a6a1e2affbf201a1f2e395e5c68bf014b9294",
+      "scripts/benchmark/criticHarness.ts": "97892d6d0fce45889a18de6adb2eb978708bae199c1f95259fc1a3aeecefbb01",
+      "src/core/agents/skillContracts.ts": "499461da60c3c322d0255cf0f52fe148138fbef943242cc477ff4f9959f8a472"
+    },
+    "evaluatorSources": {
+      "src/core/agents/designEvidence.ts": "2385dbe1d99e631d33a90ad161260f75098a07d518d79e2783094149461829f0",
+      "src/core/agents/designAudit.ts": "fb0f52d6d21caf3f910f6c14c4cbc94238c34fd07365f7e8775dfb3e105a6afe",
+      "src/core/agents/designAuditRules.ts": "c8bab71d2458f941073f79217c5a94b43bacdce78cad87dc0ad45e0cca1f3872",
+      "src/core/agents/designAuditCraft.ts": "2bec7508c8180d58ba18042912242911d9b241683ca0bee6405f5c870b91409b",
+      "src/core/agents/designAuditModes.ts": "ad54a9e769c520e9a2effe43b0f74c265ae265fc28cd6b25660627a8ec3899a8",
+      "src/core/agents/designScale.ts": "de173a6e505f0538af708b69c8bca47949dc9142fc712036d3555bc6d90807f2"
+    },
+    "casesHash": "2f7dc75454b3a2ba3a1ad64dab0c7d276858802079658da1afa94bb5deb801b3",
+    "seedHash": "05b05dfc3d98a0d2b402e3413e1e7c6e0df620e54e3a2a5216885c9c0ab3c48d",
+    "settings": {
+      "model": "claude-sonnet-5-5",
+      "effort": null,
+      "plan": false,
+      "permissions": {
+        "level": "design",
+        "export": false,
+        "remoteImages": false
+      },
+      "budgetUsd": 1,
+      "criticProvider": "other",
+      "skills": "off",
+      "rounds": 1,
+      "concurrency": 1,
+      "timeoutMs": 300000,
+      "maxUsd": 3
+    },
+    "measurement": "static-objective/contextual-audit/subjective-critic"
+  },
+  "skillVersions": {
+    "catalog": "2",
+    "contracts": "1"
+  },
+  "acceptance": {
+    "accepted": true,
+    "expected": 3,
+    "completed": 3,
+    "incomplete": 0,
+    "missingCaptures": 0,
+    "violations": 0,
+    "unmet": 0,
+    "editorErrors": 0
+  },
+  "aggregates": [
+    {
+      "id": "skill-copy",
+      "samples": 3,
+      "successful": 3,
+      "objectiveDefects": {
+        "n": 3,
+        "missing": 0,
+        "mean": 0,
+        "min": 0,
+        "max": 0
+      },
+      "contextualSignals": {
+        "n": 3,
+        "missing": 0,
+        "mean": 3,
+        "min": 3,
+        "max": 3
+      },
+      "editViolations": {
+        "n": 3,
+        "missing": 0,
+        "mean": 0,
+        "min": 0,
+        "max": 0
+      },
+      "subjectiveScore": {
+        "n": 3,
+        "missing": 0,
+        "mean": 8.1,
+        "min": 7.9,
+        "max": 8.4
+      },
+      "reportedUsd": {
+        "n": 3,
+        "missing": 0,
+        "mean": 0.06435433333333333,
+        "min": 0.025109,
+        "max": 0.142729
+      }
+    }
+  ],
+  "totals": {
+    "ok": 3,
+    "errors": 0,
+    "warnings": 9,
+    "firstAvg": 8.1,
+    "lastAvg": 8.1,
+    "approved": 3,
+    "rounds": 3,
+    "costUsd": 0.19,
+    "costCoverage": "reported-only",
+    "missingCost": 0,
+    "ms": 114345
+  },
+  "configuration": {
+    "model": "claude-sonnet-5-5",
+    "rounds": 1,
+    "critic": "other",
+    "skills": "off",
+    "repeats": 3,
+    "concurrency": 1,
+    "maxUsd": 3,
+    "timeoutMs": 300000,
+    "settings": {
+      "model": "claude-sonnet-5-5",
+      "effort": null,
+      "plan": false,
+      "permissions": {
+        "level": "design",
+        "export": false,
+        "remoteImages": false
+      },
+      "budgetUsd": 1,
+      "criticProvider": "other"
+    }
+  },
+  "results": [
+    {
+      "id": "skill-copy",
+      "repetition": 1,
+      "status": "ok",
+      "configurationValid": true,
+      "models": {
+        "designerSelected": "claude-sonnet-5-5",
+        "lastObserved": null,
+        "lastObservedRole": "critic"
+      },
+      "editContract": {
+        "violations": [],
+        "unmet": []
+      },
+      "editScope": "document",
+      "approved": true,
+      "scores": {
+        "first": {
+          "funciona": 8,
+          "jerarquia": 8,
+          "layout": 8,
+          "tipografia": 8,
+          "color": 8,
+          "consistencia": 7,
+          "ux": 8,
+          "pulido": 8
+        },
+        "last": {
+          "funciona": 8,
+          "jerarquia": 8,
+          "layout": 8,
+          "tipografia": 8,
+          "color": 8,
+          "consistencia": 7,
+          "ux": 8,
+          "pulido": 8
+        },
+        "firstAvg": 7.9,
+        "lastAvg": 7.9
+      },
+      "audit": {
+        "errors": 0,
+        "warnings": 3,
+        "byKind": {
+          "literal-instead-of-token": 1,
+          "text-overflow": 2
+        },
+        "evidence": {
+          "objective": 0,
+          "objectiveByKind": {
+            "contrast": 0,
+            "missing-token": 0
+          },
+          "contextual": 3,
+          "truncated": false
+        }
+      },
+      "rounds": 1,
+      "habits": {
+        "firstTools": [
+          "jav_get_nodes",
+          "jav_batch_design",
+          "jav_screenshot"
+        ],
+        "batches": 1,
+        "screenshots": 1,
+        "audits": 0,
+        "getNodes": 1,
+        "guidelines": 0,
+        "textFit": 0,
+        "criticTools": [
+          "jav_get_state",
+          "jav_get_guidelines",
+          "jav_get_text_fit",
+          "jav_get_nodes",
+          "jav_audit_design",
+          "jav_screenshot"
+        ]
+      },
+      "costUsd": 0.142729,
+      "costCoverage": "reported-only"
+    },
+    {
+      "id": "skill-copy",
+      "repetition": 2,
+      "status": "ok",
+      "configurationValid": true,
+      "models": {
+        "designerSelected": "claude-sonnet-5-5",
+        "lastObserved": null,
+        "lastObservedRole": "critic"
+      },
+      "editContract": {
+        "violations": [],
+        "unmet": []
+      },
+      "editScope": "document",
+      "approved": true,
+      "scores": {
+        "first": {
+          "funciona": 8,
+          "jerarquia": 8,
+          "layout": 8,
+          "tipografia": 8,
+          "color": 9,
+          "consistencia": 7,
+          "ux": 8,
+          "pulido": 8
+        },
+        "last": {
+          "funciona": 8,
+          "jerarquia": 8,
+          "layout": 8,
+          "tipografia": 8,
+          "color": 9,
+          "consistencia": 7,
+          "ux": 8,
+          "pulido": 8
+        },
+        "firstAvg": 8,
+        "lastAvg": 8
+      },
+      "audit": {
+        "errors": 0,
+        "warnings": 3,
+        "byKind": {
+          "literal-instead-of-token": 1,
+          "text-overflow": 2
+        },
+        "evidence": {
+          "objective": 0,
+          "objectiveByKind": {
+            "contrast": 0,
+            "missing-token": 0
+          },
+          "contextual": 3,
+          "truncated": false
+        }
+      },
+      "rounds": 1,
+      "habits": {
+        "firstTools": [
+          "jav_get_nodes",
+          "jav_batch_design",
+          "jav_screenshot"
+        ],
+        "batches": 1,
+        "screenshots": 1,
+        "audits": 0,
+        "getNodes": 1,
+        "guidelines": 0,
+        "textFit": 0,
+        "criticTools": [
+          "jav_get_state",
+          "jav_get_guidelines",
+          "jav_get_nodes",
+          "jav_screenshot",
+          "jav_get_text_fit",
+          "jav_audit_design"
+        ]
+      },
+      "costUsd": 0.025225,
+      "costCoverage": "reported-only"
+    },
+    {
+      "id": "skill-copy",
+      "repetition": 3,
+      "status": "ok",
+      "configurationValid": true,
+      "models": {
+        "designerSelected": "claude-sonnet-5-5",
+        "lastObserved": null,
+        "lastObservedRole": "critic"
+      },
+      "editContract": {
+        "violations": [],
+        "unmet": []
+      },
+      "editScope": "document",
+      "approved": true,
+      "scores": {
+        "first": {
+          "funciona": 9,
+          "jerarquia": 8,
+          "layout": 8,
+          "tipografia": 8,
+          "color": 9,
+          "consistencia": 8,
+          "ux": 9,
+          "pulido": 8
+        },
+        "last": {
+          "funciona": 9,
+          "jerarquia": 8,
+          "layout": 8,
+          "tipografia": 8,
+          "color": 9,
+          "consistencia": 8,
+          "ux": 9,
+          "pulido": 8
+        },
+        "firstAvg": 8.4,
+        "lastAvg": 8.4
+      },
+      "audit": {
+        "errors": 0,
+        "warnings": 3,
+        "byKind": {
+          "literal-instead-of-token": 1,
+          "text-overflow": 2
+        },
+        "evidence": {
+          "objective": 0,
+          "objectiveByKind": {
+            "contrast": 0,
+            "missing-token": 0
+          },
+          "contextual": 3,
+          "truncated": false
+        }
+      },
+      "rounds": 1,
+      "habits": {
+        "firstTools": [
+          "jav_get_nodes",
+          "jav_batch_design",
+          "jav_screenshot"
+        ],
+        "batches": 1,
+        "screenshots": 1,
+        "audits": 0,
+        "getNodes": 1,
+        "guidelines": 0,
+        "textFit": 0,
+        "criticTools": [
+          "jav_get_state",
+          "jav_get_guidelines",
+          "jav_screenshot",
+          "jav_get_nodes",
+          "jav_get_text_fit",
+          "jav_audit_design"
+        ]
+      },
+      "costUsd": 0.025109,
+      "costCoverage": "reported-only"
+    }
+  ]
+}
