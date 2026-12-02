@@ -41,7 +41,7 @@ jobs:
           echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"
       - run: npm run build
       - name: Comprobar evidencia y presupuestos de latencia
-        run: node --import tsx scripts/check-interactive-performance.ts --budgets scripts/benchmark/interactiveBudgets.json --out .factory/interactive-performance-ci
+        run: node --import tsx scripts/check-interactive-performance.ts --budgets scripts/benchmark/interactiveBudgets.ci.json --out .factory/interactive-performance-ci
       - name: Conservar métricas y capturas sintéticas
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

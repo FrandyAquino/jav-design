@@ -28,11 +28,13 @@ Para comparar con un bundle anterior sin diagnóstico, el benchmark individual `
 
 ## Presupuestos de tiempo y alcance
 
-El workflow exige las invariantes anteriores y los límites versionados de `scripts/benchmark/interactiveBudgets.json`, con `timingPolicy: explicit-budgets`. Son presupuestos conservadores de regresión para este fixture, no una promesa de 60 FPS universales: envío con captura en 500/600/750 ms para 5/10/20 frames; cuadros de selección/recuadro hasta 150 ms; CPU de selección y script del recuadro acotados por separado. Chrome headless no certifica Electron empaquetado, GPU interactiva ni proveedores reales.
+El workflow exige las invariantes anteriores y los límites versionados de `scripts/benchmark/interactiveBudgets.ci.json`; la ejecución local usa `interactiveBudgets.json`, ambas con `timingPolicy: explicit-budgets`. Son presupuestos conservadores de regresión para este fixture, no una promesa de 60 FPS universales: envío con captura en 500/600/750 ms para 5/10/20 frames; cuadros de selección/recuadro hasta 150 ms; CPU de selección y script del recuadro acotados por separado. Chrome headless no certifica Electron empaquetado, GPU interactiva ni proveedores reales.
 
 Para activar límites se pasa `--budgets archivo.json`, un objeto de claves exactas de `report.json.metrics` y máximos en milisegundos. Por ejemplo, las claves incluyen `selection.20.marquee.cpuMs`, `prompt.20.clickToAckMs`, `prompt.20.editor.captureMs` y `prompt.20.server.firstResponseMs`. Una clave ausente, un límite no positivo o una medida inválida falla. Los límites deben venir de corridas previas del mismo entorno, nunca calcularse desde la corrida que se está aceptando.
 
 La primera medición local completa (macOS arm64, Chrome 158) registró envíos de 99/98/135 ms y cuadros máximos de selección/recuadro entre 19 y 29 ms. Una segunda ejecución con presupuestos obligatorios pasó. Esto acredita margen local, no el rendimiento de Ubuntu: la primera corrida del workflow debe confirmar también los límites en su propio entorno. Nunca elevarlos automáticamente a partir de una corrida fallida; investigar su causa y registrar por separado los resultados locales y de CI. La suite conserva tiempos por fase y capturas durante 14 días. Omitir `--budgets` solo sirve para diagnóstico local; no equivale al gate de CI.
+
+La primera corrida de Ubuntu completó las fases de selección y envío: 267/214/312 ms de envío y 506/1031/2488 ms de CPU acumulada durante 5/10/20 clics separados. Se fijó una política de CPU específica del runner (1000/1800/4000 ms), conservando los límites de envío, cuadros y recuadro; los límites locales no cambian. Esa corrida falló en arrastre y no acredita la suite completa. El harness ahora espera geometría estable/selección visible antes de comenzar el siguiente gesto y conserva el reporte geométrico sintético incluso en rojo para diagnosticarlo.
 
 ## Pruebas del gate
 

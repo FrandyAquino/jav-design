@@ -58,7 +58,18 @@ try {
     phases.push(`prompt-${selected}`);
   }
   const dragOut = join(temporary, 'drag');
-  await run('qa-canvas-drag.ts', ['--motion', '--zoom', '1', '--cpu', '1', '--out', dragOut]);
+  try {
+    await run('qa-canvas-drag.ts', ['--motion', '--zoom', '1', '--cpu', '1', '--out', dragOut]);
+  } finally {
+    // El fixture es sintético; conservar geometría/checks incluso en rojo, sin rutas de procesos ni consola.
+    const raw = await report(join(dragOut, 'report.json')).catch(() => null) as Record<string, unknown> | null;
+    if (raw) {
+      const runtime = raw.runtime as Record<string, unknown>;
+      await writeFile(join(out, 'drag-report.json'), JSON.stringify({ completed: raw.completed, ok: raw.ok, targetZoom: raw.targetZoom, cpuRate: raw.cpuRate,
+        checks: raw.checks, states: raw.states, motionSamples: raw.motionSamples,
+        runtime: { kind: runtime.kind, version: runtime.version, platform: runtime.platform, arch: runtime.arch, viewport: runtime.viewport } }, null, 2));
+    }
+  }
   validateDragReport(await report(join(dragOut, 'report.json')));
   await copyFile(join(dragOut, 'arrastre-concurrente.png'), join(out, 'drag.png'));
   phases.push('drag-motion');

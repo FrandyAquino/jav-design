@@ -35,7 +35,17 @@ const key = async (key: string, code: string, windowsVirtualKeyCode: number, mod
 };
 const measure = () => session.page.evaluate<View>(`(()=>{const box=e=>{if(!e)return null;const r=e.getBoundingClientRect();return{x:r.x,y:r.y,w:r.width,h:r.height}};return{selection:[...document.querySelectorAll('[role="treeitem"][aria-selected="true"]')].map(e=>e.getAttribute('data-layer-id')),root:box(document.querySelector('[data-jav-world] [data-jav-id="drag-root"]')),child:box(document.querySelector('[data-jav-world] [data-jav-id="drag-child"]')),overlay:box(document.querySelector('[data-jav-handle="se"]')?.parentElement),zoom:new DOMMatrix(document.querySelector('[data-jav-world]').style.transform).a}})()`);
 const click = async (selector: string) => { const p = await point(selector); await mouse("mouseMoved", p); await mouse("mousePressed", p, true); await mouse("mouseReleased", p); await sleep(100); };
-const selectRoot = () => click('[data-jav-label="drag-root"]');
+const selectRoot = async () => {
+  let previous = '', stable = 0;
+  await until(async () => {
+    const current = await session.page.evaluate<{ key: string; hit: boolean }>(`(()=>{const el=document.querySelector('[data-jav-label="drag-root"]');if(!el)return{key:'',hit:false};const r=el.getBoundingClientRect();const target=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return{key:[r.x,r.y,r.width,r.height].join(','),hit:!!target&&el.contains(target)}})()`);
+    stable = current.hit && current.key === previous ? stable + 1 : 0;
+    previous = current.key;
+    return stable >= 3;
+  }, 5000);
+  await click('[data-jav-label="drag-root"]');
+  await until(async () => { const state = await measure(); return state.selection.join() === 'drag-root' && !!state.overlay; }, 5000);
+};
 const capture = async (name: string) => { const shot = await session.page.send("Page.captureScreenshot", { format: "png" }); await writeFile(join(out, `${name}.png`), Buffer.from(shot.data, "base64")); };
 const reset = async () => { await session.rpc("batch", { ops: [{ op: "update", id: "drag-root", props: { x: 0, y: 0 } }, { op: "update", id: "drag-child", props: { x: 40, y: 50 } }] }); await sleep(120); await selectRoot(); };
 const rootPosition = async () => (await session.rpc("getNodes", { ids: ["drag-root"], depth: 0 })).nodes[0] as { x: number; y: number };
@@ -46,6 +56,7 @@ try {
   await session.open("localStorage.setItem('jav.canvas.snap','0');localStorage.setItem('jav.canvas.pixel','0')");
   await session.page.send("Emulation.setCPUThrottlingRate", { rate: cpuRate });
   await until(() => session.page.evaluate("!!document.querySelector('[data-jav-label=\"drag-root\"]')"));
+  states.initial = await measure();
   await selectRoot();
   if (targetZoom !== 1) {
     await key("@", "Digit2", 50, 8);

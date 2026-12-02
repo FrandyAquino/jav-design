@@ -48,3 +48,6 @@ jobs:
       - run: npm run eval:design
       - run: npx tsx scripts/check-bundle.ts
       - run: npm run lint
+        env:
+          # El programa de tipos de todo el repo supera el heap de 2 GiB del runner; no cambia los límites de la app.
+          NODE_OPTIONS: --max-old-space-size=4096
