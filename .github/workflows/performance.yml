@@ -40,6 +40,19 @@ jobs:
           "$chrome" --version
           echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"
       - run: npm run build
+      # npm test (ci.yml) oculta Chrome y el sandbox de la fábrica no puede lanzarlo: estas suites solo prueban de
+      # verdad aquí. Falla si alguna prueba se salta por no tener Chrome (no vale como evidencia una suite saltada).
+      - name: Pruebas con Chrome real (CLI, código, plugins, registros e importar web v2)
+        run: |
+          set -o pipefail
+          node --import tsx --import ./tests/helpers/freezeSharedRoots.ts --test --test-reporter=spec \
+            tests/server/cli/e2e.test.ts tests/server/code/runtime.test.ts tests/server/plugins/runtime.test.ts \
+            tests/server/registries/converter.test.ts tests/server/web/extract.secret.test.ts \
+            tests/server/web/extract.compat.test.ts tests/server/web/topLayer.chrome.test.ts tests/server/web/snapshot.test.ts \
+            2>&1 | tee "$RUNNER_TEMP/chrome-tests.log"
+          if grep -E "# (sin Chrome|sin CHROME_PATH|Chrome no arranca)" "$RUNNER_TEMP/chrome-tests.log"; then
+            echo "::error::hay pruebas de Chrome saltadas en el job con Chrome"; exit 1
+          fi
       - name: Comprobar evidencia y presupuestos de latencia
         run: node --import tsx scripts/check-interactive-performance.ts --budgets scripts/benchmark/interactiveBudgets.ci.json --out .factory/interactive-performance-ci
       - name: Conservar métricas y capturas sintéticas

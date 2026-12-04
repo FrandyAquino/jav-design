@@ -128,3 +128,11 @@ test("de verdad (macOS): sin escribir en ~ ni en .git/.factory, sin leer credenc
     rmSync(outside, { force: true });
   }
 });
+
+test("ninguna regla sin filtros: con el repo en /repo y sin ancestros no sale un (allow file-read* ) que lo abra todo", () => {
+  for (const tools of ["", "/usr/bin"]) {
+    const profile = seatbeltProfile("/repo", { home: "/Users/ana", tmp: "/tmp", path: tools });
+    for (const line of profile.split("\n").filter((l) => l !== "(allow default)")) assert.doesNotMatch(line, /^\(allow [\w*-]+\s*\)$/, line);
+    assert.doesNotMatch(profile, /\(allow file-read\*\s*\)/);
+  }
+});

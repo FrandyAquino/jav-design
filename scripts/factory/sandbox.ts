@@ -114,11 +114,11 @@ export function seatbeltProfile(root: string, opts: ProfileOptions = {}): string
     `(deny file-read* (subpath "/Users") (subpath "/Volumes") (subpath "/private/var/root") (subpath "/private/tmp") (subpath "/private/var/folders") (subpath ${quote(home)}))`,
     `(allow file-read* (literal "/Users") (literal ${quote(home)}) ${sub(roots)} ${sub(tmps)} ${sub(tools)})`,
     // realpath hace lstat de cada carpeta intermedia (~/.local, ~/.local/share…): solo sus metadatos.
-    `(allow file-read-metadata ${[...ancestors([...roots, ...tools], home), ...ancestors(tmps, "")].map((p) => `(literal ${quote(p)})`).join(" ")})`,
+    literalRule("allow file-read-metadata", [...ancestors([...roots, ...tools], home), ...ancestors(tmps, "")]),
     // Los resolvedores (esbuild, Node) sondean node_modules y package.json de cada ancestro del repositorio y
     // con EPERM fallan en vez de seguir (ENOENT sí lo toleran): solo esas rutas literales; del node_modules ajeno se
     // ve el listado, nunca lo que hay dentro.
-    `(allow file-read* ${probeLiterals(roots).map((p) => `(literal ${quote(p)})`).join(" ")})`,
+    literalRule("allow file-read*", probeLiterals(roots)),
     `(deny file-read* ${sub(SECRET_DIRS.map((d) => join(home, d)))} ${SECRET_FILES.map((f) => `(literal ${quote(join(home, f))})`).join(" ")} ${sub(inRoot([".factory"]))} ${inRoot([".git/config"]).map((p) => `(literal ${quote(p)})`).join(" ")} ${roots.map((r) => `(regex #"^${r.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/(.*/)?\\.env(\\..*)?$")`).join(" ")})`,
     // Escritura: repositorio y temporal propio, pero ni .git (hooks que correrían fuera), ni .factory (el
     // registro), ni node_modules (código que luego corre sin sandbox en ui-shots o en tu día a día).
@@ -133,7 +133,17 @@ export function seatbeltProfile(root: string, opts: ProfileOptions = {}): string
     `(deny network-outbound ${(opts.ports ?? javPorts()).map((p) => `(remote ip "localhost:${p}")`).join(" ")})`,
     `(deny process-exec ${BLOCKED_EXEC.map((b) => `(literal ${quote(b)})`).join(" ")})`,
     `(deny mach-lookup ${BLOCKED_MACH.map((n) => `(global-name "${n}")`).join(" ")})`,
-  ].join("\n");
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+/**
+ * Regla con filtros literales, o nada. En SBPL una regla sin filtros vale para TODO: `(allow file-read* )` con
+ * una lista vacía (repo en `/repo`, sin ancestros) devolvería la lectura que se vetó antes.
+ */
+function literalRule(head: string, paths: string[]): string {
+  return paths.length === 0 ? "" : `(${head} ${paths.map((p) => `(literal ${quote(p)})`).join(" ")})`;
 }
 
 /** ¿Funciona sandbox-exec aquí? Dentro de otro sandbox no (no se anidan): entonces no se finge. */
@@ -145,7 +155,7 @@ export function sandboxUsable(): boolean {
 
 /** Lo que el sandbox deja sin probar, para el recibo: nunca se finge una cobertura que no hubo. */
 export const SANDBOX_CHROME_NOTE =
-  "pruebas con Chrome real saltadas (JAV_FACTORY_SANDBOX=1: Chrome no arranca dentro de sandbox-exec); se acreditan en CI («Chrome · selection · drag · prompt») y performance.yml";
+  "pruebas con Chrome real saltadas (JAV_FACTORY_SANDBOX=1: Chrome no arranca dentro de sandbox-exec); se ejecutan en el paso «Pruebas con Chrome real» de performance.yml, que falla si alguna se salta";
 
 export type Sandboxed = { bin: string; args: string[]; mode: SandboxMode; reason?: string; note?: string; env?: Record<string, string> };
 
