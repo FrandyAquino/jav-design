@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { locate, walk } from "../../../src/core/model/tree.ts";
 import { isExternalOnly } from "../../../src/core/agents/tools.ts";
+import { isValidatedWebTree, parseWebTree } from "../../../src/core/web/webTree.ts";
 import { guidelines, GUIDELINE_TOPICS } from "../../../src/server/api/guidelines.ts";
 import { createRpc, type EditorBridge, type Rpc } from "../../../src/server/api/rpc.ts";
 import { READ_ONLY_MESSAGE } from "../../../src/server/api/guards.ts";
@@ -241,6 +242,20 @@ test("un solo commit «Importar web» firmado, a la derecha de lo que hay; un �
   assert.deepEqual(await rootIds(), [...roots, res.id]);
   assert.equal(store.undo(store.active, "Tú"), true);
   assert.deepEqual(await rootIds(), roots);
+});
+
+test("árbol ya validado por el importador: se usa sin repetir parseWebTree; uno sin la marca se revalida", async () => {
+  // Validado de verdad (marca de `parseWebTree`): `tree` puede ser cualquier cosa, no se vuelve a leer.
+  const validated = parseWebTree(textTree);
+  const ok = await make(fakeImporter({ tree: "{roto", parsed: validated })).runWebImport({ url: "localhost:3000", agent: "Claude Code" }, {});
+  const texts: string[] = [];
+  walk((await store.get()).pages[0]!.children, (n) => void (n.type === "text" && typeof n.text === "string" && texts.push(n.text)));
+  assert.ok(ok.id);
+  assert.ok(texts.includes("Hola"), texts.join("|"));
+  // Un objeto con la forma de un árbol pero sin la marca (copia, JSON, importador ajeno) no se acepta: manda `tree`.
+  const forged = JSON.parse(JSON.stringify(validated)) as WebCapture["parsed"];
+  assert.equal(isValidatedWebTree(forged), false);
+  await rejects(() => make(fakeImporter({ tree: "{roto", ...(forged ? { parsed: forged } : {}) })).runWebImport({ url: "localhost:3000", agent: "Claude Code" }, {}), /demasiado compleja/);
 });
 
 test("con parentId no se busca sitio; x/y explícitos se respetan; el selector nombra el frame (una línea, ≤ 40)", async () => {

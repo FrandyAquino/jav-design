@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contacto · Ficha</title>
+<style>
+  /* Fuente determinista (spec 066 · D14): Inter servida por el servidor de fixtures, la misma que empaqueta Jav. */
+  @font-face { font-family: "Inter"; src: url("fonts/inter.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: block; }
+  button, input, select, textarea { font-family: inherit; }
+  :root { color-scheme: light; --bg: #f6f7f9; --panel: #fff; --line: #e3e6eb; --fg: #1c2330; --muted: #5d6675; --accent: #2f6fde; --ok: #1f8a5b; --warn: #b7791f; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { font: 14px/1.45 Inter, sans-serif; color: var(--fg); background: var(--bg); }
+  main { max-width: 960px; margin: 0 auto; padding: 28px 32px; display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  h1 { grid-column: 1 / -1; font-size: 22px; margin: 0; }
+  h2 { font-size: 15px; margin: 0 0 10px; }
+  /* Texto generado: estrella, flecha y comillas que solo existen en ::before / ::after. */
+  .favorito::before { content: "★"; color: #e0a100; margin-right: 6px; font-size: 16px; }
+  .nivel::after { content: " · VIP"; color: var(--accent); font-weight: 700; }
+  .cita::before { content: "«"; color: var(--muted); font-size: 22px; line-height: 0; margin-right: 2px; }
+  .cita::after { content: "»"; color: var(--muted); font-size: 22px; line-height: 0; margin-left: 2px; }
+  /* Pseudo-elementos sin texto: fondos y formas. */
+  .estado { position: relative; padding-left: 16px; }
+  .estado::before { content: ""; position: absolute; left: 0; top: 50%; width: 9px; height: 9px; margin-top: -4.5px; border-radius: 50%; background: var(--ok); }
+  .estado.pausa::before { background: var(--warn); }
+  .progreso { position: relative; height: 8px; border-radius: 999px; background: #eef1f5; margin: 6px 0 14px; }
+  .progreso::after { content: ""; position: absolute; inset: 0 35% 0 0; border-radius: inherit; background: linear-gradient(90deg, #2f6fde, #5b8ef0); }
+  .insignia { position: relative; display: inline-block; padding: 4px 12px 4px 22px; border-radius: 999px; background: #eaf1fd; color: var(--accent); font-weight: 600; font-size: 12px; }
+  .insignia::before { content: "✓"; position: absolute; left: 9px; }
+  /* Marcadores de lista. */
+  ol, ul { margin: 0; padding-left: 22px; }
+  li { padding: 3px 0; }
+  ul.tareas li::marker { content: "▸ "; color: var(--accent); }
+  ol li::marker { color: var(--muted); font-weight: 700; }
+  .historial li::marker { content: "— "; }
+</style>
+</head>
+<body>
+<main>
+  <h1 class="favorito">Lucía Fernández</h1>
+  <section class="panel" data-capture-region="ficha">
+    <h2 class="favorito nivel">Ferretería Norte</h2>
+    <p class="estado">Cuenta activa</p>
+    <p class="estado pausa">Pago pendiente</p>
+    <p class="cita">Queremos todo listo antes de enero.</p>
+    <div class="progreso" role="img" aria-label="Avance 65 %"></div>
+    <span class="insignia">Verificado</span>
+  </section>
+  <section class="panel" data-capture-region="listas">
+    <h2>Próximos pasos</h2>
+    <ul class="tareas">
+      <li>Enviar propuesta revisada</li>
+      <li>Demo con el equipo de compras</li>
+      <li>Firmar antes del 15/12 · CANARIO-066</li>
+    </ul>
+    <h2 style="margin-top: 14px">Orden de prioridad</h2>
+    <ol>
+      <li>Licencias</li>
+      <li>Formación</li>
+      <li>Soporte</li>
+    </ol>
+  </section>
+  <section class="panel" data-capture-region="historial" style="grid-column: 1 / -1">
+    <h2>Historial</h2>
+    <ul class="historial" id="historial"></ul>
+  </section>
+</main>
+<script>
+  // Estado vivo: el historial se construye al cargar (lista con marcadores generados) y se marca otro favorito.
+  (function () {
+    var entradas = ["Llamada · 12 nov", "Correo con propuesta · 9 nov", "Reunión inicial · 2 nov"];
+    var lista = document.getElementById("historial");
+    for (var i = 0; i < entradas.length; i++) {
+      var li = document.createElement("li");
+      li.textContent = entradas[i];
+      lista.appendChild(li);
+    }
+    lista.firstChild.classList.add("favorito");
+    // Lista solo con Inter cargada: nunca se captura con la fuente de reserva.
+    document.fonts.load('400 14px "Inter"').then(function (caras) {
+      if (!caras.length) console.error("fixture: Inter no cargó");
+      document.documentElement.dataset.captureReady = "1";
+    }, function () {
+      console.error("fixture: Inter no cargó");
+      document.documentElement.dataset.captureReady = "1";
+    });
+  })();
+</script>
+</body>
+</html>

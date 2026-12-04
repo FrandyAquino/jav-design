@@ -1,0 +1,141 @@
+{
+  "version": 1,
+  "$comment": "Local, presupuestos v2 (spec 066 · F1-T10), calibrados el 2026-12-04 con 3 corridas de `check-web-capture.ts --extractor v2` (darwin-arm64, Apple M5, Chrome 158.0.8127.107, árbol sin commit sobre 8f3f28b): puntuación −0,5 (total) y −1 (región) sobre la mínima de las 3 (idénticas en las 3), ms = máximo de 3 ×1,5 redondeado a 50 y nodos = máximo ×1,1. Más nodos que en la línea v1 porque v2 importa más contenido real (Shadow DOM, ::before/::after, campos con su valor, ::backdrop). Cubren también `auto`, que en `tabla` (2000 filas, 20 024 elementos) usa v1 por `preferV1`: v1 queda dentro (88,91 frente a mínimo 88,4; ≈1300 ms). Recalibrados el 2026-12-04 tras corregir campos nativos (accent-color, padding de textarea/input/select, flecha del select) y el medio interlineado de los textos, con la misma regla y 3 corridas idénticas de `--extractor v1,v2`: solo suben mínimos de puntuación (ninguno baja); ms y nodos sin cambios (los de las 3 corridas caben). v2 ≥ v1 en todos los fixtures y cada región objetivo estrictamente mejor (formulario 96,19 frente a 95,28; pseudo · historial 98,14 frente a 97,65).",
+  "fixtures": {
+    "dialogo": {
+      "minScore": 98.3,
+      "minRegionScore": {
+        "fondo": 95.7,
+        "lista": 96.5,
+        "dialogo": 95.7,
+        "menu-resultado": 93.3
+      },
+      "maxTotalMs": 1850,
+      "maxNodes": 104,
+      "maxStageMs": {
+        "editorImport": 1900
+      }
+    },
+    "popover": {
+      "minScore": 98.2,
+      "minRegionScore": {
+        "barra": 95.1,
+        "tablero": 95.5,
+        "popover": 95.9,
+        "aviso": 85.4
+      },
+      "maxTotalMs": 1850,
+      "maxNodes": 71,
+      "maxStageMs": {
+        "editorImport": 1800
+      }
+    },
+    "shadow": {
+      "minScore": 98.4,
+      "minRegionScore": {
+        "cabecera": 91.7,
+        "tarjetas": 91.9,
+        "sombra": 92.2
+      },
+      "maxTotalMs": 1750,
+      "maxNodes": 38,
+      "maxStageMs": {
+        "editorImport": 1950
+      }
+    },
+    "pseudo": {
+      "minScore": 98.2,
+      "minRegionScore": {
+        "ficha": 94.1,
+        "listas": 94.2,
+        "historial": 97.1
+      },
+      "maxTotalMs": 1800,
+      "maxNodes": 54,
+      "maxStageMs": {
+        "editorImport": 1900
+      }
+    },
+    "grid": {
+      "minScore": 98.5,
+      "minRegionScore": {
+        "rejilla": 97.1,
+        "tarjeta-alta": 97.9,
+        "leyenda": 91.6
+      },
+      "maxTotalMs": 1800,
+      "maxNodes": 43,
+      "maxStageMs": {
+        "editorImport": 1850
+      }
+    },
+    "transform": {
+      "minScore": 98.1,
+      "minRegionScore": {
+        "mesa": 96.0,
+        "giro-12": 93.0,
+        "giro-30": 96.3,
+        "escala": 90.1
+      },
+      "maxTotalMs": 1800,
+      "maxNodes": 32,
+      "maxStageMs": {
+        "editorImport": 1800
+      }
+    },
+    "tabla": {
+      "minScore": 88.4,
+      "minRegionScore": {
+        "cabecera": 94.0,
+        "tabla": 87.3
+      },
+      "maxTotalMs": 2450,
+      "maxNodes": 1557,
+      "maxStageMs": {
+        "editorImport": 2500
+      }
+    },
+    "formulario": {
+      "minScore": 95.6,
+      "minRegionScore": {
+        "datos": 94.6,
+        "preferencias": 93.4,
+        "acceso": 96.1
+      },
+      "maxTotalMs": 1850,
+      "maxNodes": 56,
+      "maxStageMs": {
+        "editorImport": 1900
+      }
+    },
+    "fuente-propia": {
+      "minScore": 96.8,
+      "minRegionScore": {
+        "titular": 86.4,
+        "precios": 93.5,
+        "parrafos": 91.3
+      },
+      "maxTotalMs": 1800,
+      "maxNodes": 50,
+      "maxStageMs": {
+        "editorImport": 1900
+      }
+    },
+    "estado-vivo": {
+      "minScore": 97.9,
+      "minRegionScore": {
+        "campos": 97.8,
+        "actividad": 96.1,
+        "grafico": 84.3,
+        "sombra": 97.8,
+        "dialogo": 92.4,
+        "popover": 89.1
+      },
+      "maxTotalMs": 1850,
+      "maxNodes": 105,
+      "maxStageMs": {
+        "editorImport": 1950
+      }
+    }
+  }
+}

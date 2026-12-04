@@ -2,6 +2,7 @@
 // consume (`api/webRpc.ts`, con un importador falso en pruebas): cambiarlo rompe a los dos.
 import { type WebImportStep } from "../../core/editorProtocol.ts";
 import type { WebDevice } from "../../core/web/devices.ts";
+import type { WebTree } from "../../core/web/webTree.ts";
 
 
 export interface WebCaptureRequest {
@@ -27,6 +28,11 @@ export interface CapturedFont {
 export interface WebCapture {
   /** JSON crudo de la extracción (≤ 4 MB); lo valida `parseWebTree`. */
   tree: string;
+  /**
+   * El mismo árbol ya validado por `parseWebTree` en el importador (ausente si no pasó: quien lo use vuelve a
+   * validar `tree` para dar el error). Solo vale si `isValidatedWebTree` lo reconoce.
+   */
+  parsed?: WebTree;
   /** Por índice de `tree.images`, solo lo que la página cargó (o `data:` decodificado). */
   images: Map<number, CapturedImage>;
   origin: string;

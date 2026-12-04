@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nuevo contacto</title>
+<style>
+  /* Fuente determinista (spec 066 · D14): Inter servida por el servidor de fixtures, la misma que empaqueta Jav. */
+  @font-face { font-family: "Inter"; src: url("fonts/inter.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: block; }
+  button, input, select, textarea { font-family: inherit; }
+  :root { color-scheme: light; --bg: #f6f7f9; --panel: #fff; --line: #e3e6eb; --fg: #1c2330; --muted: #5d6675; --accent: #2f6fde; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { font: 15px/1.45 Inter, sans-serif; color: var(--fg); background: var(--bg); }
+  main { max-width: 520px; margin: 0 auto; padding: 20px 16px 40px; }
+  h1 { font-size: 21px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 16px; font-size: 13px; }
+  form { display: grid; gap: 14px; }
+  .bloque { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: grid; gap: 12px; }
+  .bloque h2 { margin: 0; font-size: 14px; }
+  label.campo { display: grid; gap: 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  input[type="text"], input[type="email"], input[type="password"], select, textarea { font: inherit; font-size: 15px; font-weight: 400; color: var(--fg); background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; width: 100%; }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgb(47 111 222 / 0.18); }
+  .pin { -webkit-text-security: disc; letter-spacing: 0.1em; }
+  textarea { min-height: 84px; resize: vertical; }
+  .opcion { display: flex; gap: 10px; align-items: center; font-size: 14px; padding: 2px 0; }
+  .opcion input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+  .radios { display: flex; gap: 18px; }
+  .acciones { display: flex; gap: 8px; justify-content: flex-end; }
+  .btn { font: inherit; font-size: 14px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); border-radius: 8px; height: 40px; padding: 0 16px; }
+  .btn.primario { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Nuevo contacto</h1>
+  <p class="sub">Alta desde el móvil · Ref. CANARIO-066</p>
+  <form autocomplete="off" onsubmit="return false">
+    <section class="bloque" data-capture-region="datos">
+      <h2>Datos</h2>
+      <label class="campo">Nombre<input id="nombre" type="text" placeholder="Nombre y apellidos"></label>
+      <label class="campo">Correo<input id="correo" type="email" placeholder="nombre@empresa.test"></label>
+      <label class="campo">Etapa
+        <select id="etapa">
+          <option>Nuevo</option>
+          <option>Calificado</option>
+          <option>Propuesta</option>
+          <option>Negociación</option>
+        </select>
+      </label>
+      <label class="campo">Notas<textarea id="notas" placeholder="Contexto de la primera conversación"></textarea></label>
+    </section>
+    <section class="bloque" data-capture-region="preferencias">
+      <h2>Preferencias</h2>
+      <label class="opcion"><input id="boletin" type="checkbox">Recibir el boletín mensual</label>
+      <label class="opcion"><input id="llamadas" type="checkbox">Acepta llamadas comerciales</label>
+      <div class="radios" role="radiogroup" aria-label="Canal preferido">
+        <label class="opcion"><input type="radio" name="canal" value="correo">Correo</label>
+        <label class="opcion"><input id="canal-telefono" type="radio" name="canal" value="telefono">Teléfono</label>
+        <label class="opcion"><input type="radio" name="canal" value="whatsapp">WhatsApp</label>
+      </div>
+    </section>
+    <section class="bloque" data-capture-region="acceso">
+      <h2>Acceso al portal</h2>
+      <label class="campo">Contraseña<input id="clave" type="password" placeholder="Mínimo 12 caracteres"></label>
+      <label class="campo">PIN de soporte<input id="pin" class="pin" type="text" inputmode="numeric" placeholder="4 a 8 cifras"></label>
+    </section>
+    <div class="acciones"><button class="btn" type="button">Cancelar</button><button class="btn primario" type="submit">Guardar contacto</button></div>
+  </form>
+</main>
+<script>
+  // Estado vivo: todo lo que la persona «escribió» vive solo en propiedades, no en atributos.
+  // Los dos secretos llevan el canario: no deben salir nunca de la captura (spec 066 · C2).
+  (function () {
+    document.getElementById("nombre").value = "Juan Pérez";
+    document.getElementById("correo").value = "juan.perez@ferreterianorte.test";
+    document.getElementById("etapa").selectedIndex = 2;
+    document.getElementById("notas").value = "Conocido en la feria de Valencia. Interesado en 40 licencias.";
+    document.getElementById("boletin").checked = true;
+    document.getElementById("canal-telefono").checked = true;
+    document.getElementById("clave").value = "CANARIO-066-CLAVE";
+    document.getElementById("pin").value = "CANARIO-066-PIN";
+    // Lista solo con Inter cargada: nunca se captura con la fuente de reserva.
+    document.fonts.load('400 14px "Inter"').then(function (caras) {
+      if (!caras.length) console.error("fixture: Inter no cargó");
+      document.documentElement.dataset.captureReady = "1";
+    }, function () {
+      console.error("fixture: Inter no cargó");
+      document.documentElement.dataset.captureReady = "1";
+    });
+  })();
+</script>
+</body>
+</html>

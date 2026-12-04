@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lucía Fernández · Ficha de contacto</title>
+<style>
+  /* Fuente determinista (spec 066 · D14): Inter servida por el servidor de fixtures, la misma que empaqueta Jav. */
+  @font-face { font-family: "Inter"; src: url("fonts/inter.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: block; }
+  button, input, select, textarea { font-family: inherit; }
+  :root { color-scheme: light; --bg: #f6f7f9; --panel: #fff; --line: #e3e6eb; --fg: #1c2330; --muted: #5d6675; --accent: #2f6fde; --ok: #1f8a5b; --warn: #b7791f; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { font: 14px/1.45 Inter, sans-serif; color: var(--fg); background: var(--bg); }
+  .top { height: 56px; display: flex; align-items: center; gap: 14px; padding: 0 28px; background: #101826; color: #fff; }
+  .top strong { font-size: 15px; }
+  .top span { color: #9aa6b8; }
+  /* Relleno inferior generoso: la página debe poder bajar 500 px en una ventana de 900. */
+  main { max-width: 1180px; margin: 0 auto; padding: 24px 28px 640px; display: grid; grid-template-columns: 1fr 360px; gap: 20px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  h1 { font-size: 22px; margin: 0; }
+  h2 { font-size: 15px; margin: 0 0 10px; }
+  .portada { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; }
+  .portada p { margin: 2px 0 0; color: var(--muted); }
+  .resumen { height: 420px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .resumen div { border-radius: 10px; background: #eef1f5; padding: 14px; }
+  .resumen b { display: block; font-size: 26px; }
+  .actividad { max-height: 240px; overflow: auto; margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 10px; }
+  .actividad li { padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  .actividad li::before { content: "★"; color: #e0a100; margin-right: 8px; }
+  .actividad li.normal::before { content: "•"; color: var(--muted); }
+  label.campo { display: grid; gap: 4px; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 10px; }
+  input[type="text"], select { font: inherit; font-size: 14px; font-weight: 400; color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; background: #fff; width: 100%; }
+  .opcion { display: flex; gap: 8px; align-items: center; font-weight: 400; color: var(--fg); font-size: 14px; }
+  .opcion input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+  canvas { display: block; width: 100%; height: 160px; border-radius: 8px; background: #fafbfc; }
+  x-tarjeta { display: block; }
+  dialog { width: 380px; padding: 0; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 24px 60px rgb(15 23 42 / 0.28); color: var(--fg); }
+  dialog::backdrop { background: rgb(15 23 42 / 0.35); }
+  dialog header { padding: 16px 18px 4px; font-weight: 700; font-size: 16px; }
+  dialog p { margin: 0; padding: 0 18px 12px; color: var(--muted); }
+  dialog footer { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px 16px; border-top: 1px solid var(--line); }
+  .btn { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--fg); border-radius: 8px; height: 34px; padding: 0 14px; }
+  .btn.primario { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  [popover] { margin: 0; inset: auto 24px 24px auto; position: fixed; width: 260px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; color: var(--fg); box-shadow: 0 16px 40px rgb(15 23 42 / 0.2); }
+  .portal { position: fixed; left: 24px; bottom: 24px; width: 280px; background: #101826; color: #fff; border-radius: 10px; padding: 10px 14px; font-size: 13px; box-shadow: 0 10px 30px rgb(15 23 42 / 0.25); }
+</style>
+</head>
+<body>
+<div class="top"><strong>Atlas CRM</strong><span>Contactos / Lucía Fernández</span></div>
+<main>
+  <section class="panel portada">
+    <div><h1>Lucía Fernández</h1><p>Compras · Ferretería Norte · Ref. CANARIO-066</p></div>
+    <button class="btn primario" type="button">Registrar llamada</button>
+  </section>
+  <section class="panel">
+    <h2>Resumen de la cuenta</h2>
+    <div class="resumen">
+      <div><small>Valor abierto</small><b>18 400 €</b></div>
+      <div><small>Probabilidad</small><b>60 %</b></div>
+      <div><small>Días en etapa</small><b>9</b></div>
+    </div>
+  </section>
+  <aside class="panel" data-capture-region="campos">
+    <h2>Editar contacto</h2>
+    <label class="campo">Nombre<input id="nombre" type="text" placeholder="Nombre y apellidos"></label>
+    <label class="campo">Etapa
+      <select id="etapa"><option>Nuevo</option><option>Calificado</option><option>Propuesta</option><option>Negociación</option></select>
+    </label>
+    <label class="opcion"><input id="vip" type="checkbox">Cuenta prioritaria</label>
+  </aside>
+  <section class="panel" data-capture-region="actividad">
+    <h2>Actividad reciente</h2>
+    <ul class="actividad" id="actividad"></ul>
+  </section>
+  <aside class="panel" data-capture-region="grafico">
+    <h2>Llamadas por semana</h2>
+    <canvas id="grafico" width="640" height="320" aria-label="Gráfico de llamadas"></canvas>
+  </aside>
+  <section class="panel" data-capture-region="sombra">
+    <h2>Cuenta</h2>
+    <x-tarjeta><span slot="nombre">Ferretería Norte</span></x-tarjeta>
+  </section>
+</main>
+
+<dialog id="confirmar" data-capture-region="dialogo">
+  <header>¿Guardar los cambios?</header>
+  <p>Lucía Fernández pasará a «Propuesta» y se marcará como cuenta prioritaria.</p>
+  <footer><button class="btn" type="button">Descartar</button><button class="btn primario" type="button" autofocus>Guardar</button></footer>
+</dialog>
+
+<div popover="manual" id="ayuda" data-capture-region="popover">
+  <b>Atajo</b><br>Pulsa G para registrar otra llamada sin salir de la ficha.
+</div>
+
+<template id="plantilla-tarjeta">
+  <style>
+    .t { display: flex; justify-content: space-between; align-items: center; border: 1px solid #e3e6eb; border-radius: 10px; padding: 10px 12px; }
+    .n { font-weight: 700; }
+    .s { font-size: 12px; font-weight: 600; color: #1f8a5b; background: #e6f4ec; border-radius: 999px; padding: 2px 9px; }
+  </style>
+  <div class="t"><span class="n"><slot name="nombre">Sin cuenta</slot></span><span class="s" id="s"></span></div>
+</template>
+
+<script>
+  // Estado vivo de la investigación § 3.2, aplicado en un orden fijo.
+  (function () {
+    // Campos que la persona tocó (solo propiedades, nunca atributos).
+    document.getElementById("nombre").value = "Juan Pérez";
+    document.getElementById("etapa").selectedIndex = 2;
+    document.getElementById("vip").checked = true;
+
+    // Lista larga con scroll interno de 180 px y ::before en cada fila.
+    var lista = document.getElementById("actividad");
+    for (var i = 1; i <= 24; i++) {
+      var li = document.createElement("li");
+      li.className = i % 3 === 0 ? "" : "normal";
+      li.textContent = i === 7 ? "Nota interna · CANARIO-066" : "Llamada n.º " + i + " · " + (i * 3) + " min";
+      lista.appendChild(li);
+    }
+
+    // Shadow DOM abierto con texto escrito por el componente.
+    var plantilla = document.getElementById("plantilla-tarjeta");
+    customElements.define("x-tarjeta", class extends HTMLElement {
+      constructor() {
+        super();
+        this.attachShadow({ mode: "open" }).appendChild(plantilla.content.cloneNode(true));
+        this.shadowRoot.getElementById("s").textContent = "Activa";
+      }
+    });
+
+    // Canvas pintado: barras fijas (su contenido no existe en el DOM).
+    var lienzo = document.getElementById("grafico");
+    var ctx = lienzo.getContext("2d");
+    var valores = [12, 18, 9, 22, 27, 15, 30];
+    ctx.fillStyle = "#e3e6eb";
+    ctx.fillRect(0, 290, 640, 2);
+    for (var v = 0; v < valores.length; v++) {
+      ctx.fillStyle = v === valores.length - 1 ? "#2f6fde" : "#a9c2f2";
+      ctx.fillRect(30 + v * 86, 290 - valores[v] * 9, 56, valores[v] * 9);
+    }
+
+    // Portal: un aviso fijo añadido al final de <body>, fuera del árbol de la ficha.
+    var portal = document.createElement("div");
+    portal.className = "portal";
+    portal.setAttribute("role", "status");
+    portal.textContent = "Cambios sin guardar en la ficha";
+    document.body.appendChild(portal);
+
+    // Capa superior: diálogo modal y popover manual.
+    document.getElementById("confirmar").showModal();
+    document.getElementById("ayuda").showPopover();
+
+    // Scrolls al final, cuando el layout ya es definitivo.
+    lista.scrollTop = 180;
+    window.scrollTo(0, 500);
+    // Lista solo con Inter cargada: nunca se captura con la fuente de reserva.
+    document.fonts.load('400 14px "Inter"').then(function (caras) {
+      if (!caras.length) console.error("fixture: Inter no cargó");
+      document.documentElement.dataset.captureReady = "1";
+    }, function () {
+      console.error("fixture: Inter no cargó");
+      document.documentElement.dataset.captureReady = "1";
+    });
+  })();
+</script>
+</body>
+</html>

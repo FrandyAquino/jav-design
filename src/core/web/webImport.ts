@@ -12,6 +12,7 @@ import { isSafeColor, isSafeFont } from "../model/safe.ts";
 import type { NodeInput } from "../model/schema.ts";
 import type { Shadow, Stroke, StrokeSide } from "../model/types.ts";
 import { MAX_BLUR } from "../model/paints.ts";
+import { apply, composeTransform, nodeMatrix } from "../model/transform.ts";
 import { MAX_COORD } from "../model/vector.ts";
 import { MAX_CREATED_PER_BATCH } from "../operations/limits.ts";
 import type { Op } from "../operations/ops.ts";
@@ -61,6 +62,24 @@ const MAX_LAYOUT_RETRIES = 64;
 const GRAY = "#e5e7eb";
 const PLACEHOLDER_STROKE = "#9ca3af";
 const PLACEHOLDER_TEXT = "#9ca3af";
+/**
+ * Casilla y opción (v2), como las pinta Chrome en claro: del tamaño medido (13 px de serie; fuera de 8–64 px,
+ * 16), borde gris sin marcar y, marcadas, el `accent-color` de la página o el azul de serie.
+ */
+const CONTROL_SIZE = 16;
+const CONTROL_MIN = 8;
+const CONTROL_MAX = 64;
+const CONTROL_FILL = "#ffffff";
+const CONTROL_STROKE = "#767676";
+const CONTROL_ACCENT = "#0075ff";
+/** Diámetro del punto de una opción marcada respecto a su tamaño (medido en Chrome 158: 11 px de 18). */
+const CONTROL_DOT_RATIO = 0.6;
+/** Flecha del `<select>` (v2): icono `chevron-down` de Lucide, del tamaño relativo a la letra que dibuja Chrome. */
+const SELECT_ARROW_EM = 1.2;
+const SELECT_ARROW_MIN = 10;
+const SELECT_ARROW_MAX = 40;
+/** Sangría extra del texto de un `<select>` nativo (Chrome la añade dentro del padding). */
+const SELECT_TEXT_INDENT = 4;
 const NAME_MAX = 120;
 
 // ── Avisos (D10) ─────────────────────────────────────────────────────────────────────────────
@@ -178,9 +197,51 @@ function pickFamily(families: string[], own?: ReadonlyMap<string, string>): { fa
   return { family: null, unknown, own: false };
 }
 
+/**
+ * Marco girado (solo v2): giro absoluto del frame que contiene a los hijos, su centro en la página y la mitad
+ * de su caja sin girar. Los hijos se colocan en su sistema local (spec 013: la rotación va desde el centro).
+ */
+interface Turn {
+  rot: number;
+  cx: number;
+  cy: number;
+  hw: number;
+  hh: number;
+}
 interface Origin {
   x: number;
   y: number;
+  turn?: Turn;
+}
+/** Caja relativa al padre y, si la hay, rotación de Jav relativa al marco que la contiene. */
+interface Placed {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rot?: number;
+}
+
+/** Centro de `box` en el sistema local de `origin` (sin girar, con (0, 0) en su esquina). */
+function localCenter(box: WebBox, origin: Origin): { x: number; y: number } {
+  const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
+  const t = origin.turn;
+  if (!t) return { x: cx - origin.x, y: cy - origin.y };
+  const d = apply(nodeMatrix({ rotation: -t.rot }), { x: cx - t.cx, y: cy - t.cy });
+  return { x: d.x + t.hw, y: d.y + t.hh };
+}
+
+/** Origen para los hijos de un frame: plano si el frame no gira respecto a la página (v1 siempre). */
+function originOf(n: WebNode): Origin {
+  const b = n.box;
+  if (n.rot === undefined) return { x: b.x, y: b.y };
+  return { x: b.x, y: b.y, turn: { rot: n.rot, cx: b.x + b.w / 2, cy: b.y + b.h / 2, hw: b.w / 2, hh: b.h / 2 } };
+}
+
+/** Rotación de Jav en `p` (si la hay). */
+function turnNode(node: NodeInput, p: Placed): NodeInput {
+  if (p.rot !== undefined) node.rotation = p.rot;
+  return node;
 }
 
 class Converter {
@@ -216,11 +277,24 @@ class Converter {
     return true;
   }
 
-  /** Caja relativa al padre; `null` si no es representable o queda entera bajo el corte de alto. */
-  private place(box: WebBox, origin: Origin): { x: number; y: number; w: number; h: number } | null {
-    const x = box.x - origin.x, y = box.y - origin.y;
+  /**
+   * Caja relativa al padre; `null` si no es representable o queda entera bajo el corte de alto. `rot` (v2) es
+   * el giro absoluto del nodo: sale como rotación relativa al marco del padre.
+   */
+  private place(box: WebBox, origin: Origin, rot?: number): Placed | null {
+    if (rot === undefined && origin.turn === undefined) {
+      const x = box.x - origin.x, y = box.y - origin.y;
+      if (!inCoord(x) || !inCoord(y) || !inCoord(box.w) || !inCoord(box.h) || box.y >= this.maxY) return null;
+      return { x: r2(x), y: r2(y), w: r2(Math.max(0, box.w)), h: r2(Math.max(0, Math.min(box.h, this.maxY - box.y))) };
+    }
+    // Girado (v2): se coloca por el centro; la caja no se recorta por el alto (deformaría el giro).
+    const c = localCenter(box, origin);
+    const x = c.x - box.w / 2, y = c.y - box.h / 2;
     if (!inCoord(x) || !inCoord(y) || !inCoord(box.w) || !inCoord(box.h) || box.y >= this.maxY) return null;
-    return { x: r2(x), y: r2(y), w: r2(Math.max(0, box.w)), h: r2(Math.max(0, Math.min(box.h, this.maxY - box.y))) };
+    const placed: Placed = { x: r2(x), y: r2(y), w: r2(Math.max(0, box.w)), h: r2(Math.max(0, box.h)) };
+    const rotation = composeTransform({ rotation: -(origin.turn?.rot ?? 0) }, { rotation: rot ?? 0 }).rotation;
+    if (rotation !== undefined) placed.rot = rotation;
+    return placed;
   }
 
   children(list: WebNode[], origin: Origin, depth: number): NodeInput[] {
@@ -245,7 +319,7 @@ class Converter {
       case "image":
         return this.image(n, origin);
       case "svg":
-        return this.inlineSvg(n.box, this.tree.svgs[n.svg] ?? "", origin);
+        return this.inlineSvg(n.box, this.tree.svgs[n.svg] ?? "", origin, n.rot);
       case "placeholder":
         return this.placeholder(n, origin);
       case "field":
@@ -322,7 +396,7 @@ class Converter {
   }
 
   private box(n: Extract<WebNode, { k: "box" }>, origin: Origin, depth: number, item = false, free = false): NodeInput[] {
-    const p = this.place(n.box, origin);
+    const p = this.place(n.box, origin, n.rot);
     if (!p) return this.skip();
     const saved = this.snapshot();
     const s = n.style;
@@ -331,9 +405,12 @@ class Converter {
       (s.shadows?.length ?? 0) > 0 || (s.radius?.some((v) => v > 0) ?? false) || s.clipsContent === true ||
       (s.opacity !== undefined && s.opacity < 1) || !!s.blur || !!s.backdropBlur;
     const flow = n.children.filter((c) => !c.abs);
+    const inside = originOf(n);
     const layout =
       !free && this.retries < MAX_LAYOUT_RETRIES && n.flex && depth < MAX_WEB_OUTPUT_DEPTH && flow.length > 0 && p.h >= n.box.h - 0.01
-        ? inferWebLayout(n.box, n.flex, flow.map((c) => c.box))
+        ? inside.turn
+          ? inferWebLayout({ x: 0, y: 0, w: n.box.w, h: n.box.h }, n.flex, flow.map((c) => localBox(c.box, inside)))
+          : inferWebLayout(n.box, n.flex, flow.map((c) => c.box))
         : null;
     if (!painted && !layout && !item) {
       // Sin pintura propia: se aplana (sus hijos suben al padre con coordenadas recalculadas).
@@ -342,7 +419,7 @@ class Converter {
     }
     if (p.w <= 0 && p.h <= 0 && n.children.length === 0) return this.skip();
     if (!this.take(1)) return this.skip();
-    const frame: NodeInput = { type: "frame", x: p.x, y: p.y, width: p.w, height: p.h };
+    const frame: NodeInput = turnNode({ type: "frame", x: p.x, y: p.y, width: p.w, height: p.h }, p);
     const name = webLayerName(n.tag);
     if (name) frame.name = name;
     const { bgSvg } = this.paint(s, p.w, p.h, frame);
@@ -354,7 +431,7 @@ class Converter {
       return [frame, ...this.children(n.children, origin, depth)];
     }
     if (layout && bgSvg === null) {
-      const kids = this.layoutChildren(n.children, { x: n.box.x, y: n.box.y }, depth + 1);
+      const kids = this.layoutChildren(n.children, inside, depth + 1);
       if (!kids) {
         // Algún hijo no da exactamente un nodo: se deshace el intento y el frame sale libre, como sin flex.
         this.restore(saved);
@@ -371,7 +448,7 @@ class Converter {
       if (kids.length > 0) frame.children = kids;
       return [frame];
     }
-    inner.push(...this.children(n.children, { x: n.box.x, y: n.box.y }, depth + 1));
+    inner.push(...this.children(n.children, inside, depth + 1));
     if (inner.length > 0) frame.children = inner;
     return [frame];
   }
@@ -414,12 +491,12 @@ class Converter {
   }
 
   private text(n: Extract<WebNode, { k: "text" }>, origin: Origin, item = false): NodeInput[] {
-    const p = this.place(n.box, origin);
+    const p = this.place(n.box, origin, n.rot);
     if (!p || n.text.trim().length === 0) return this.skip();
     if (!this.take(1)) return this.skip();
     // El Chrome importador mide con la fuente de la página (o una de reserva) y Jav pinta con la elegida
     // (Google o Inter), que puede ser más ancha: un ancho fijo al medido parte textos de una línea.
-    const node: NodeInput = { type: "text", text: n.text, x: p.x, y: p.y, width: Math.min(MAX_COORD, Math.ceil(p.w) + 1), height: "hug" };
+    const node: NodeInput = turnNode({ type: "text", text: n.text, x: p.x, y: p.y, width: Math.min(MAX_COORD, Math.ceil(p.w) + 1), height: "hug" }, p);
     if (singleLine(n.text, n.box.h, n.font)) {
       // En un auto layout el ancla la pone el layout: hug sin margen.
       if (item) node.width = "hug";
@@ -445,7 +522,7 @@ class Converter {
    * pinte con otra fuente que la que midió el navegador; el espacio entre tramos va al final del texto (hug = `pre`).
    */
   private runs(n: Extract<WebNode, { k: "text" }>, runs: WebRun[], origin: Origin): NodeInput[] {
-    const p = this.place(n.box, origin);
+    const p = this.place(n.box, origin, n.rot);
     if (!p) return this.skip();
     const list = runs.filter((r) => r.text.trim().length > 0 && this.place(r.box, n.box) !== null);
     if (list.length === 0) return this.skip();
@@ -480,15 +557,15 @@ class Converter {
       };
     });
     this.texts += list.length;
-    return [{ type: "frame", name: webLayerName(n.tag) ?? "Texto", x: p.x, y: p.y, width: p.w, height: p.h, children }];
+    return [turnNode({ type: "frame", name: webLayerName(n.tag) ?? "Texto", x: p.x, y: p.y, width: p.w, height: p.h, children }, p)];
   }
 
-  private gray(p: { x: number; y: number; w: number; h: number }, name: string): NodeInput {
-    return { type: "rect", name, x: p.x, y: p.y, width: p.w, height: p.h, fill: GRAY };
+  private gray(p: Placed, name: string): NodeInput {
+    return turnNode({ type: "rect", name, x: p.x, y: p.y, width: p.w, height: p.h, fill: GRAY }, p);
   }
 
   private image(n: Extract<WebNode, { k: "image" }>, origin: Origin): NodeInput[] {
-    const p = this.place(n.box, origin);
+    const p = this.place(n.box, origin, n.rot);
     if (!p || p.w <= 0 || p.h <= 0) return this.skip();
     const ref = n.image >= 0 ? this.refs.get(n.image) : undefined;
     if (ref && "svg" in ref) return this.svgNode(p, ref.svg);
@@ -497,21 +574,21 @@ class Converter {
       this.missingImages++;
       return [this.gray(p, "Imagen no disponible")];
     }
-    const node: NodeInput = { type: "image", name: "Imagen", src: ref.src, fit: n.fit, x: p.x, y: p.y, width: p.w, height: p.h };
+    const node: NodeInput = turnNode({ type: "image", name: "Imagen", src: ref.src, fit: n.fit, x: p.x, y: p.y, width: p.w, height: p.h }, p);
     // Sin imagen de fondo ni fondo sobre la imagen: solo borde, radio, sombras, opacidad y desenfoques.
     this.paint({ ...n.style, bg: undefined, bgImage: undefined, gradientStops: undefined, clipsContent: undefined }, p.w, p.h, node);
     this.images++;
     return [node];
   }
 
-  private inlineSvg(box: WebBox, text: string, origin: Origin): NodeInput[] {
-    const p = this.place(box, origin);
+  private inlineSvg(box: WebBox, text: string, origin: Origin, rot?: number): NodeInput[] {
+    const p = this.place(box, origin, rot);
     if (!p || p.w <= 0 || p.h <= 0) return this.skip();
     return this.svgNode(p, text);
   }
 
   /** SVG → frame de vectores escalado a su caja (`svgToNode`); si no se puede, rectángulo gris (aviso). */
-  private svgNode(p: { x: number; y: number; w: number; h: number }, text: string): NodeInput[] {
+  private svgNode(p: Placed, text: string): NodeInput[] {
     if (this.full) return this.skip();
     let converted: { node: NodeInput; nodes: number } | null = null;
     if (text.length > 0 && text.length <= WEB_LIMITS.maxSvgChars) {
@@ -536,7 +613,7 @@ class Converter {
     const s = w0 > 0 && h0 > 0 ? Math.min(p.w / w0, p.h / h0) : 1;
     const dx = (p.w - w0 * s) / 2, dy = (p.h - h0 * s) / 2;
     const scaled = Math.abs(s - 1) < 1e-3 && Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01 ? kids : kids.map((k) => scaleNode(k, s, dx, dy));
-    const frame: NodeInput = { type: "frame", name: "SVG", x: p.x, y: p.y, width: p.w, height: p.h, clip: true };
+    const frame: NodeInput = turnNode({ type: "frame", name: "SVG", x: p.x, y: p.y, width: p.w, height: p.h, clip: true }, p);
     if (converted.node.opacity !== undefined) frame.opacity = converted.node.opacity;
     if (scaled.length > 0) frame.children = scaled;
     this.svgs++;
@@ -544,12 +621,12 @@ class Converter {
   }
 
   private placeholder(n: Extract<WebNode, { k: "placeholder" }>, origin: Origin): NodeInput[] {
-    const p = this.place(n.box, origin);
+    const p = this.place(n.box, origin, n.rot);
     if (!p || p.w <= 0 || p.h <= 0) return this.skip();
     if (!this.take(1)) return this.skip();
     this.placeholders++;
     return [
-      {
+      turnNode({
         type: "rect",
         name: PLACEHOLDER_NAMES[n.tag],
         x: p.x,
@@ -558,17 +635,21 @@ class Converter {
         height: p.h,
         fill: GRAY,
         stroke: { color: PLACEHOLDER_STROKE, width: 1, align: "inside", style: "dashed" },
-      },
+      }, p),
     ];
   }
 
   private field(n: Extract<WebNode, { k: "field" }>, origin: Origin): NodeInput[] {
-    const p = this.place(n.box, origin);
+    const p = this.place(n.box, origin, n.rot);
     if (!p || p.w <= 0 || p.h <= 0) return this.skip();
+    if (n.control) return this.control(n, p);
     const text = n.text.trim().length > 0 ? n.text : "";
-    // Campo + su texto, o nada: no se queda a medias.
-    if (!this.take(text ? 2 : 1)) return this.skip();
-    const frame: NodeInput = {
+    const arrow = n.arrow === true && n.tag === "select";
+    // Campo + su texto (+ la flecha), o nada: no se queda a medias.
+    if (!this.take(1 + (text ? 1 : 0) + (arrow ? 1 : 0))) return this.skip();
+    // Un `<textarea>` con su padding medido (v2) escribe desde arriba, como el navegador; lo demás, centrado.
+    const top = n.tag === "textarea" && n.pad !== undefined;
+    const frame: NodeInput = turnNode({
       type: "frame",
       name: webLayerName(n.tag) ?? "Campo",
       x: p.x,
@@ -576,21 +657,105 @@ class Converter {
       width: p.w,
       height: p.h,
       clip: true,
-      layout: "horizontal",
-      align: "center",
-      padding: [0, 8],
-    };
+      layout: top ? "vertical" : "horizontal",
+      align: top ? "start" : "center",
+      padding: n.pad ? fieldPadding(n.pad, p.w, p.h, arrow ? SELECT_TEXT_INDENT : 0) : [0, 8],
+    }, p);
     if (n.tag === "button") frame.justify = "center";
     this.paint(n.style, p.w, p.h, frame);
+    const kids: NodeInput[] = [];
     if (text) {
       const label: NodeInput = { type: "text", text, width: n.tag === "button" ? "hug" : "fill", height: "hug" };
       this.textProps(n.font, label);
       if (n.placeholder) label.color = PLACEHOLDER_TEXT;
-      frame.children = [label];
+      kids.push(label);
       this.texts++;
+    }
+    if (arrow) kids.push(selectArrow(n.font, p.w, p.h));
+    if (kids.length > 0) frame.children = kids;
+    return [frame];
+  }
+
+  /**
+   * Casilla u opción (v2), centrada en la caja medida y de su tamaño. Sin marcar: fondo blanco y borde gris.
+   * Casilla marcada: rellena del acento con el icono `check` de Lucide en blanco. Opción marcada: borde del acento
+   * y un punto del acento. Sin texto: el valor de un `input` así no se ve.
+   */
+  private control(n: Extract<WebNode, { k: "field" }>, p: Placed): NodeInput[] {
+    if (!this.take(n.checked ? 2 : 1)) return this.skip();
+    const radio = n.control === "radio";
+    const accent = safeHex(n.accent) ?? CONTROL_ACCENT;
+    const measured = Math.min(p.w, p.h);
+    const size = measured >= CONTROL_MIN && measured <= CONTROL_MAX ? r2(measured) : CONTROL_SIZE;
+    const frame: NodeInput = turnNode({
+      type: "frame",
+      name: radio ? "Opción" : "Casilla",
+      x: r2(p.x + (p.w - size) / 2),
+      y: r2(p.y + (p.h - size) / 2),
+      width: size,
+      height: size,
+      radius: radio ? r2(size / 2) : r2(Math.max(2, size / 8)),
+      fill: CONTROL_FILL,
+      stroke: { color: CONTROL_STROKE, width: 1, align: "inside" },
+    }, p);
+    if (n.style.opacity !== undefined && n.style.opacity < 1) frame.opacity = r3(clamp(n.style.opacity, 0, 1));
+    if (n.checked) {
+      if (radio) {
+        const dot = r2(size * CONTROL_DOT_RATIO);
+        const inset = r2((size - dot) / 2);
+        frame.stroke = { color: accent, width: r2(Math.max(1, size / 13)), align: "inside" };
+        frame.children = [{ type: "ellipse", name: "Marca", x: inset, y: inset, width: dot, height: dot, fill: accent }];
+      } else {
+        frame.fill = accent;
+        delete frame.stroke;
+        const inset = r2(size / 8);
+        frame.children = [{ type: "icon", name: "Marca", icon: "check", x: inset, y: inset, width: r2(size - 2 * inset), height: r2(size - 2 * inset), color: CONTROL_FILL }];
+      }
     }
     return [frame];
   }
+}
+
+/**
+ * Padding de un campo v2 a partir de su padding + borde medidos (t, r, b, l), más `indent` a la izquierda. Cada
+ * eje se reparte en proporción si no cabe en la caja (nunca padding mayor que el campo).
+ */
+function fieldPadding(pad: readonly [number, number, number, number], w: number, h: number, indent: number): [number, number, number, number] {
+  const [t, r, b, l0] = pad;
+  const l = l0 + indent;
+  const fit = (a: number, c: number, side: number) => (a + c > side && a + c > 0 ? Math.max(0, side) / (a + c) : 1);
+  const fx = fit(l, r, w), fy = fit(t, b, h);
+  // Hacia abajo: redondear no puede volver a pasarse de la caja.
+  const down = (v: number) => Math.floor(v * 100) / 100;
+  return [down(t * fy), down(r * fx), down(b * fy), down(l * fx)];
+}
+
+/**
+ * Flecha de un `<select>` nativo: icono `chevron-down` (Lucide, vector de Jav: nada de imágenes) del color del
+ * texto, fuera del auto layout y centrado donde la dibuja Chrome, cerca del borde derecho.
+ */
+function selectArrow(font: WebFont, w: number, h: number): NodeInput {
+  const size = r2(clamp(font.size * SELECT_ARROW_EM, SELECT_ARROW_MIN, SELECT_ARROW_MAX));
+  // Chrome: centro de la flecha a ~0,42 de su tamaño del borde derecho y 1 px por encima del centro (medido).
+  // El trazo de `chevron-down` ocupa la mitad central del icono: el centro se acota para que se vea entero.
+  const cx = clamp(w - size * 0.42, size / 4, Math.max(size / 4, w - size / 4)), cy = h / 2 - size / 18;
+  return {
+    type: "icon",
+    name: "Flecha",
+    icon: "chevron-down",
+    absolute: true,
+    x: r2(cx - size / 2),
+    y: r2(cy - size / 2),
+    width: size,
+    height: size,
+    color: safeHex(font.color) ?? CONTROL_STROKE,
+  };
+}
+
+/** Caja sin girar de un hijo en el sistema local de un marco girado (para inferir el auto layout). */
+function localBox(box: WebBox, origin: Origin): WebBox {
+  const c = localCenter(box, origin);
+  return { x: c.x - box.w / 2, y: c.y - box.h / 2, w: box.w, h: box.h };
 }
 
 /** Borde de una caja: uniforme → un `stroke`; por lados → uno por (color, ancho) con `sides`. */

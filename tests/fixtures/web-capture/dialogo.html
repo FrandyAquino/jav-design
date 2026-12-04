@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contactos · Registrar llamada</title>
+<style>
+  /* Fuente determinista (spec 066 · D14): Inter servida por el servidor de fixtures, la misma que empaqueta Jav. */
+  @font-face { font-family: "Inter"; src: url("fonts/inter.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: block; }
+  button, input, select, textarea { font-family: inherit; }
+  :root { color-scheme: light; --bg: #f6f7f9; --panel: #ffffff; --line: #e3e6eb; --fg: #1c2330; --muted: #5d6675; --accent: #2f6fde; --ok: #1f8a5b; --warn: #b7791f; --danger: #c2413b; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { font: 14px/1.45 Inter, sans-serif; color: var(--fg); background: var(--bg); }
+  .app { display: grid; grid-template-columns: 220px 1fr; min-height: 100vh; }
+  .nav { background: #101826; color: #c8d0dc; padding: 20px 14px; }
+  .nav strong { display: block; color: #fff; font-size: 15px; margin: 0 6px 18px; }
+  .nav a { display: block; padding: 7px 8px; border-radius: 6px; color: inherit; text-decoration: none; }
+  .nav a.activo { background: #1f2a3c; color: #fff; }
+  main { padding: 24px 32px; }
+  .cabecera { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+  .cabecera h1 { font-size: 22px; margin: 0; }
+  .cabecera p { margin: 2px 0 0; color: var(--muted); }
+  .btn { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--fg); border-radius: 8px; height: 34px; padding: 0 14px; }
+  .btn.primario { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  th { font-size: 12px; color: var(--muted); font-weight: 600; background: #fafbfc; }
+  .etapa { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; background: #eaf1fd; color: var(--accent); }
+  dialog { width: 480px; padding: 0; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 24px 60px rgb(15 23 42 / 0.28); color: var(--fg); overflow: visible; }
+  dialog::backdrop { background: rgb(15 23 42 / 0.45); }
+  .d-cab { padding: 18px 20px 6px; }
+  .d-cab h2 { margin: 0; font-size: 18px; }
+  .d-cab p { margin: 4px 0 0; color: var(--muted); }
+  .d-cuerpo { padding: 12px 20px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .d-cuerpo .ancho { grid-column: 1 / -1; }
+  label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); font-weight: 600; }
+  input, textarea, .selector { font: inherit; font-size: 14px; color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; background: #fff; font-weight: 400; }
+  textarea { min-height: 72px; resize: none; }
+  .resultado { position: relative; }
+  .selector { width: 100%; text-align: left; display: flex; justify-content: space-between; align-items: center; height: 36px; }
+  .selector[aria-expanded="true"] { border-color: var(--accent); box-shadow: 0 0 0 3px rgb(47 111 222 / 0.18); }
+  .menu { position: absolute; z-index: 2; left: 0; right: 0; top: calc(100% + 4px); margin: 0; padding: 4px; list-style: none; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 30px rgb(15 23 42 / 0.16); }
+  .menu[hidden] { display: none; }
+  .menu li { padding: 7px 10px; border-radius: 6px; display: flex; gap: 8px; align-items: center; color: var(--fg); font-weight: 400; }
+  .menu li[aria-selected="true"] { background: #eaf1fd; color: var(--accent); font-weight: 600; }
+  .punto { width: 8px; height: 8px; border-radius: 50%; }
+  .d-pie { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px 18px; border-top: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="nav">
+    <strong>Atlas CRM</strong>
+    <a href="#">Inicio</a>
+    <a class="activo" href="#">Contactos</a>
+    <a href="#">Oportunidades</a>
+    <a href="#">Actividades</a>
+    <a href="#">Informes</a>
+  </nav>
+  <main>
+    <header class="cabecera" data-capture-region="fondo">
+      <div>
+        <h1>Contactos</h1>
+        <p>128 contactos · Ref. CANARIO-066</p>
+      </div>
+      <button class="btn primario" type="button" id="abrir">Registrar llamada</button>
+    </header>
+    <table data-capture-region="lista">
+      <thead><tr><th>Nombre</th><th>Empresa</th><th>Etapa</th><th>Última llamada</th></tr></thead>
+      <tbody>
+        <tr><td>Lucía Fernández</td><td>Ferretería Norte</td><td><span class="etapa">Propuesta</span></td><td>12 nov</td></tr>
+        <tr><td>Marcos Ibáñez</td><td>Clínica Arcos</td><td><span class="etapa">Calificado</span></td><td>10 nov</td></tr>
+        <tr><td>Rosa Quintero</td><td>Hotel Mirador</td><td><span class="etapa">Negociación</span></td><td>8 nov</td></tr>
+        <tr><td>Tomás Herrera</td><td>Talleres Sur</td><td><span class="etapa">Nuevo</span></td><td>5 nov</td></tr>
+      </tbody>
+    </table>
+  </main>
+</div>
+
+<dialog id="llamada" aria-labelledby="titulo-llamada" data-capture-region="dialogo">
+  <div class="d-cab">
+    <h2 id="titulo-llamada">Registrar llamada</h2>
+    <p>Lucía Fernández · Ferretería Norte</p>
+  </div>
+  <div class="d-cuerpo">
+    <label>Fecha<input id="fecha" type="text" placeholder="dd/mm/aaaa"></label>
+    <label>Duración<input id="duracion" type="text" placeholder="min"></label>
+    <div class="ancho resultado" data-capture-region="menu-resultado">
+      <label for="resultado-btn">Resultado</label>
+      <button class="selector" id="resultado-btn" type="button" aria-haspopup="listbox" aria-expanded="false">
+        <span id="resultado-texto">Elige un resultado</span><span aria-hidden="true">▾</span>
+      </button>
+      <ul class="menu" id="resultado-menu" role="listbox" hidden>
+        <li role="option" aria-selected="false"><span class="punto" style="background: var(--ok)"></span>Interesado</li>
+        <li role="option" aria-selected="false"><span class="punto" style="background: var(--accent)"></span>Volver a llamar</li>
+        <li role="option" aria-selected="false"><span class="punto" style="background: var(--warn)"></span>Sin respuesta</li>
+        <li role="option" aria-selected="false"><span class="punto" style="background: var(--danger)"></span>No interesado</li>
+      </ul>
+    </div>
+    <label class="ancho">Notas<textarea id="notas" placeholder="Resumen de la conversación"></textarea></label>
+  </div>
+  <div class="d-pie">
+    <button class="btn" type="button">Cancelar</button>
+    <button class="btn primario" type="button">Guardar llamada</button>
+  </div>
+</dialog>
+
+<script>
+  // Estado vivo determinista: diálogo modal abierto, campos escritos y el menú «Resultado» desplegado.
+  (function () {
+    var dialogo = document.getElementById("llamada");
+    dialogo.showModal();
+    document.getElementById("fecha").value = "18/11/2026";
+    document.getElementById("duracion").value = "12";
+    document.getElementById("notas").value = "Pide presupuesto para 40 puestos. Volver a llamar el martes.";
+    var boton = document.getElementById("resultado-btn");
+    var menu = document.getElementById("resultado-menu");
+    var opciones = menu.querySelectorAll("li");
+    opciones[1].setAttribute("aria-selected", "true");
+    document.getElementById("resultado-texto").textContent = "Volver a llamar";
+    boton.setAttribute("aria-expanded", "true");
+    menu.hidden = false;
+    boton.blur();
+    // Lista solo con Inter cargada: nunca se captura con la fuente de reserva.
+    document.fonts.load('400 14px "Inter"').then(function (caras) {
+      if (!caras.length) console.error("fixture: Inter no cargó");
+      document.documentElement.dataset.captureReady = "1";
+    }, function () {
+      console.error("fixture: Inter no cargó");
+      document.documentElement.dataset.captureReady = "1";
+    });
+  })();
+</script>
+</body>
+</html>

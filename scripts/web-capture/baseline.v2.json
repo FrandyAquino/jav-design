@@ -1,0 +1,522 @@
+{
+  "version": 1,
+  "extractor": "v2",
+  "createdAt": "2026-12-04T14:26:50.692Z",
+  "tolerance": 16,
+  "environment": {
+    "chrome": "158.0.8127.107",
+    "cpu": "Apple M5",
+    "cores": 10,
+    "memGB": 24,
+    "node": "v24.22.2",
+    "platform": "darwin-arm64",
+    "commit": "8f3f28b"
+  },
+  "fixtures": {
+    "dialogo": {
+      "score": 98.87777777777778,
+      "regions": [
+        {
+          "name": "fondo",
+          "box": {
+            "x": 252,
+            "y": 24,
+            "width": 1156,
+            "height": 55
+          },
+          "pixels": 63580,
+          "different": 2082,
+          "score": 96.7253853413023,
+          "empty": false
+        },
+        {
+          "name": "lista",
+          "box": {
+            "x": 252,
+            "y": 96,
+            "width": 1156,
+            "height": 210
+          },
+          "pixels": 242760,
+          "different": 5890,
+          "score": 97.57373537650355,
+          "empty": false
+        },
+        {
+          "name": "dialogo",
+          "box": {
+            "x": 480,
+            "y": 253,
+            "width": 480,
+            "height": 394
+          },
+          "pixels": 189120,
+          "different": 6157,
+          "score": 96.74439509306261,
+          "empty": false
+        },
+        {
+          "name": "menu-resultado",
+          "box": {
+            "x": 501,
+            "y": 410,
+            "width": 438,
+            "height": 54
+          },
+          "pixels": 23652,
+          "different": 1335,
+          "score": 94.3556570268899,
+          "empty": false
+        }
+      ]
+    },
+    "popover": {
+      "score": 98.7954475308642,
+      "regions": [
+        {
+          "name": "barra",
+          "box": {
+            "x": 192,
+            "y": 75,
+            "width": 1056,
+            "height": 57
+          },
+          "pixels": 60192,
+          "different": 2338,
+          "score": 96.11576289207868,
+          "empty": false
+        },
+        {
+          "name": "tablero",
+          "box": {
+            "x": 192,
+            "y": 149,
+            "width": 1056,
+            "height": 284
+          },
+          "pixels": 299904,
+          "different": 10402,
+          "score": 96.53155676483142,
+          "empty": false
+        },
+        {
+          "name": "popover",
+          "box": {
+            "x": 810,
+            "y": 127,
+            "width": 300,
+            "height": 331
+          },
+          "pixels": 99300,
+          "different": 3020,
+          "score": 96.95871097683786,
+          "empty": false
+        },
+        {
+          "name": "aviso",
+          "box": {
+            "x": 1148,
+            "y": 837,
+            "width": 268,
+            "height": 39
+          },
+          "pixels": 10452,
+          "different": 1412,
+          "score": 86.49062380405664,
+          "empty": false
+        }
+      ]
+    },
+    "shadow": {
+      "score": 98.92253086419754,
+      "regions": [
+        {
+          "name": "cabecera",
+          "box": {
+            "x": 192,
+            "y": 28,
+            "width": 1056,
+            "height": 32
+          },
+          "pixels": 33792,
+          "different": 2452,
+          "score": 92.7438446969697,
+          "empty": false
+        },
+        {
+          "name": "tarjetas",
+          "box": {
+            "x": 192,
+            "y": 77,
+            "width": 1056,
+            "height": 154
+          },
+          "pixels": 162624,
+          "different": 11512,
+          "score": 92.9210940574577,
+          "empty": false
+        },
+        {
+          "name": "sombra",
+          "box": {
+            "x": 548,
+            "y": 77,
+            "width": 340,
+            "height": 154
+          },
+          "pixels": 52360,
+          "different": 3511,
+          "score": 93.29449961802902,
+          "empty": false
+        }
+      ]
+    },
+    "pseudo": {
+      "score": 98.77993827160493,
+      "regions": [
+        {
+          "name": "ficha",
+          "box": {
+            "x": 272,
+            "y": 77,
+            "width": 439,
+            "height": 271
+          },
+          "pixels": 118969,
+          "different": 5793,
+          "score": 95.13066429069758,
+          "empty": false
+        },
+        {
+          "name": "listas",
+          "box": {
+            "x": 729,
+            "y": 77,
+            "width": 439,
+            "height": 271
+          },
+          "pixels": 118969,
+          "different": 5650,
+          "score": 95.25086367036792,
+          "empty": false
+        },
+        {
+          "name": "historial",
+          "box": {
+            "x": 272,
+            "y": 365,
+            "width": 896,
+            "height": 148
+          },
+          "pixels": 132608,
+          "different": 2471,
+          "score": 98.13661317567568,
+          "empty": false
+        }
+      ]
+    },
+    "grid": {
+      "score": 99.04845679012345,
+      "regions": [
+        {
+          "name": "rejilla",
+          "box": {
+            "x": 192,
+            "y": 77,
+            "width": 1056,
+            "height": 429
+          },
+          "pixels": 453024,
+          "different": 8353,
+          "score": 98.15616832662288,
+          "empty": false
+        },
+        {
+          "name": "tarjeta-alta",
+          "box": {
+            "x": 909,
+            "y": 77,
+            "width": 339,
+            "height": 281
+          },
+          "pixels": 95259,
+          "different": 977,
+          "score": 98.97437512466014,
+          "empty": false
+        },
+        {
+          "name": "leyenda",
+          "box": {
+            "x": 192,
+            "y": 523,
+            "width": 420,
+            "height": 43
+          },
+          "pixels": 18060,
+          "different": 1326,
+          "score": 92.65780730897009,
+          "empty": false
+        }
+      ]
+    },
+    "transform": {
+      "score": 98.69853395061729,
+      "regions": [
+        {
+          "name": "mesa",
+          "box": {
+            "x": 192,
+            "y": 114,
+            "width": 1056,
+            "height": 421
+          },
+          "pixels": 444576,
+          "different": 13033,
+          "score": 97.06844274094868,
+          "empty": false
+        },
+        {
+          "name": "giro-12",
+          "box": {
+            "x": 242,
+            "y": 153,
+            "width": 242,
+            "height": 166
+          },
+          "pixels": 40172,
+          "different": 2372,
+          "score": 94.09538982375784,
+          "empty": false
+        },
+        {
+          "name": "giro-30",
+          "box": {
+            "x": 512,
+            "y": 156,
+            "width": 242,
+            "height": 199
+          },
+          "pixels": 48158,
+          "different": 1280,
+          "score": 97.34208231238838,
+          "empty": false
+        },
+        {
+          "name": "escala",
+          "box": {
+            "x": 813,
+            "y": 185,
+            "width": 275,
+            "height": 127
+          },
+          "pixels": 34925,
+          "different": 3106,
+          "score": 91.10665712240515,
+          "empty": false
+        }
+      ]
+    },
+    "tabla": {
+      "score": 88.92777777777778,
+      "regions": [
+        {
+          "name": "cabecera",
+          "box": {
+            "x": 8,
+            "y": 6,
+            "width": 344,
+            "height": 7
+          },
+          "pixels": 2408,
+          "different": 118,
+          "score": 95.09966777408638,
+          "empty": false
+        },
+        {
+          "name": "tabla",
+          "box": {
+            "x": 8,
+            "y": 16,
+            "width": 344,
+            "height": 3984
+          },
+          "pixels": 1370496,
+          "different": 159322,
+          "score": 88.37486574203793,
+          "empty": false
+        }
+      ]
+    },
+    "formulario": {
+      "score": 96.18499880182124,
+      "regions": [
+        {
+          "name": "datos",
+          "box": {
+            "x": 16,
+            "y": 89,
+            "width": 358,
+            "height": 393
+          },
+          "pixels": 140694,
+          "different": 6060,
+          "score": 95.69278007590943,
+          "empty": false
+        },
+        {
+          "name": "preferencias",
+          "box": {
+            "x": 16,
+            "y": 495,
+            "width": 358,
+            "height": 160
+          },
+          "pixels": 57280,
+          "different": 3163,
+          "score": 94.47800279329608,
+          "empty": false
+        },
+        {
+          "name": "acceso",
+          "box": {
+            "x": 16,
+            "y": 668,
+            "width": 358,
+            "height": 202
+          },
+          "pixels": 72316,
+          "different": 2030,
+          "score": 97.19287571215222,
+          "empty": false
+        }
+      ]
+    },
+    "fuente-propia": {
+      "score": 97.38078703703704,
+      "regions": [
+        {
+          "name": "titular",
+          "box": {
+            "x": 232,
+            "y": 32,
+            "width": 976,
+            "height": 75
+          },
+          "pixels": 73200,
+          "different": 9168,
+          "score": 87.47540983606558,
+          "empty": false
+        },
+        {
+          "name": "precios",
+          "box": {
+            "x": 232,
+            "y": 133,
+            "width": 976,
+            "height": 257
+          },
+          "pixels": 250832,
+          "different": 13568,
+          "score": 94.59080181157108,
+          "empty": false
+        },
+        {
+          "name": "parrafos",
+          "box": {
+            "x": 232,
+            "y": 418,
+            "width": 976,
+            "height": 150
+          },
+          "pixels": 146400,
+          "different": 11209,
+          "score": 92.34357923497268,
+          "empty": false
+        }
+      ]
+    },
+    "estado-vivo": {
+      "score": 98.44619527667861,
+      "regions": [
+        {
+          "name": "campos",
+          "box": {
+            "x": 922,
+            "y": 188,
+            "width": 360,
+            "height": 486
+          },
+          "pixels": 174960,
+          "different": 1994,
+          "score": 98.86031092821216,
+          "empty": false
+        },
+        {
+          "name": "actividad",
+          "box": {
+            "x": 158,
+            "y": 693,
+            "width": 744,
+            "height": 307
+          },
+          "pixels": 228408,
+          "different": 6463,
+          "score": 97.17041434625757,
+          "empty": false
+        },
+        {
+          "name": "grafico",
+          "box": {
+            "x": 922,
+            "y": 693,
+            "width": 360,
+            "height": 307
+          },
+          "pixels": 110520,
+          "different": 16235,
+          "score": 85.31035106768006,
+          "empty": false
+        },
+        {
+          "name": "sombra",
+          "box": {
+            "x": 158,
+            "y": 1019,
+            "width": 744,
+            "height": 110
+          },
+          "pixels": 81840,
+          "different": 957,
+          "score": 98.83064516129032,
+          "empty": false
+        },
+        {
+          "name": "dialogo",
+          "box": {
+            "x": 530,
+            "y": 369,
+            "width": 380,
+            "height": 162
+          },
+          "pixels": 61560,
+          "different": 4041,
+          "score": 93.43567251461988,
+          "empty": false
+        },
+        {
+          "name": "popover",
+          "box": {
+            "x": 1156,
+            "y": 789,
+            "width": 260,
+            "height": 87
+          },
+          "pixels": 22620,
+          "different": 2231,
+          "score": 90.13704686118479,
+          "empty": false
+        }
+      ]
+    }
+  }
+}

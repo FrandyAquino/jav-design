@@ -1,0 +1,75 @@
+{
+  "dialogo": {
+    "file": "dialogo.html",
+    "device": "desktop",
+    "regions": ["fondo", "lista", "dialogo", "menu-resultado"],
+    "target": [],
+    "canary": true
+  },
+  "popover": {
+    "file": "popover.html",
+    "device": "desktop",
+    "regions": ["barra", "tablero", "popover", "aviso"],
+    "target": [],
+    "canary": true
+  },
+  "shadow": {
+    "file": "shadow.html",
+    "device": "desktop",
+    "regions": ["cabecera", "tarjetas", "sombra"],
+    "target": ["tarjetas", "sombra"],
+    "canary": true
+  },
+  "pseudo": {
+    "file": "pseudo.html",
+    "device": "desktop",
+    "regions": ["ficha", "listas", "historial"],
+    "target": ["ficha", "historial"],
+    "canary": true
+  },
+  "grid": {
+    "file": "grid.html",
+    "device": "desktop",
+    "regions": ["rejilla", "tarjeta-alta", "leyenda"],
+    "target": [],
+    "canary": true
+  },
+  "transform": {
+    "file": "transform.html",
+    "device": "desktop",
+    "regions": ["mesa", "giro-12", "giro-30", "escala"],
+    "target": ["giro-12", "giro-30"],
+    "canary": true
+  },
+  "tabla": {
+    "file": "tabla.html",
+    "device": "desktop",
+    "query": "?filas=2000",
+    "regions": ["cabecera", "tabla"],
+    "target": [],
+    "canary": true
+  },
+  "formulario": {
+    "file": "formulario.html",
+    "device": "mobile",
+    "regions": ["datos", "preferencias", "acceso"],
+    "target": ["datos", "preferencias", "acceso"],
+    "canary": true,
+    "secrets": ["CANARIO-066-CLAVE", "CANARIO-066-PIN"]
+  },
+  "fuente-propia": {
+    "file": "fuente-propia.html",
+    "device": "desktop",
+    "regions": ["titular", "precios", "parrafos"],
+    "target": [],
+    "canary": true,
+    "font": { "family": "Propia Fixture", "path": "fonts/propia.woff2", "source": "Inter (node_modules), servida con otro nombre" }
+  },
+  "estado-vivo": {
+    "file": "estado-vivo.html",
+    "device": "desktop",
+    "regions": ["campos", "actividad", "grafico", "sombra", "dialogo", "popover"],
+    "target": ["campos", "actividad", "sombra"],
+    "canary": true
+  }
+}

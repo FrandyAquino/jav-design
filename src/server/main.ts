@@ -60,7 +60,8 @@ import { AttachmentStore } from "./storage/attachments.ts";
 import { DocStore, COMMITTED_EVENT, type CommittedEvent } from "./storage/documents.ts";
 import { LibraryIndex } from "./storage/libraries.ts";
 import { GoogleFontCache } from "./storage/fontCache.ts";
-import { createWebImporter } from "./web/importer.ts";
+import { createDecoderPool } from "./web/decoderPool.ts";
+import { createWebImporter, extractorModeOf } from "./web/importer.ts";
 import { createNetPolicy } from "./web/netPolicy.ts";
 
 export const JAV_PORT = Number(process.env.JAV_PORT ?? 4573);
@@ -202,7 +203,14 @@ const webPorts = (): number[] => {
   return address && typeof address === "object" ? [...CONFIGURED_PORTS, address.port] : [...CONFIGURED_PORTS];
 };
 const webPolicy = createNetPolicy({ javPorts: webPorts, allowPrivate: process.env.JAV_WEB_IMPORT_PRIVATE === "1" });
-const webImporter = createWebImporter({ policy: webPolicy, chromePath: process.env.CHROME_PATH });
+// Spec 066 · D5: `JAV_WEB_EXTRACTOR=v1|v2|auto` (desconocido = `auto`) también solo de aquí; `v1` apaga v2 sin
+// desplegar nada. El pool arranca un hilo de decodificación por importación (D4), nunca uno compartido.
+const webImporter = createWebImporter({
+  policy: webPolicy,
+  chromePath: process.env.CHROME_PATH,
+  extractor: extractorModeOf(process.env.JAV_WEB_EXTRACTOR),
+  decoderPool: createDecoderPool(),
+});
 // Solo `POST /api/rpc` (`importWeb`) y el WS (`web:import`, firmado «Tú»); nunca `baseRpc`.
 const webRpc = createWebRpc({
   importer: webImporter,

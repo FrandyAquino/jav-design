@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Banco · iconos SVG</title>
+<style>
+  body { margin: 24px; font: 14px/1.4 system-ui, sans-serif; color: #1f2937; background: #f8fafc; }
+  .rejilla { display: flex; flex-wrap: wrap; gap: 12px; }
+  .rejilla svg { width: 120px; height: 120px; background: #fff; border-radius: 8px; }
+  .rejilla path:nth-child(3n) { fill: #2563eb; }
+</style>
+</head>
+<body>
+  <h1>Iconos</h1>
+  <p>Banco de rendimiento (spec 066 · #5): 35 SVG en línea de 475 trazados cada uno, dentro de los topes de importar web.</p>
+  <div class="rejilla" id="rejilla"></div>
+  <script>
+    // Determinista: mismo XML en cada carga (sin red ni azar).
+    (function () {
+      var NS = "http://www.w3.org/2000/svg";
+      var rejilla = document.getElementById("rejilla");
+      for (var s = 0; s < 35; s++) {
+        var svg = document.createElementNS(NS, "svg");
+        svg.setAttribute("viewBox", "0 0 120 120");
+        for (var p = 0; p < 475; p++) {
+          var x = (p * 7 + s * 3) % 110, y = (p * 13 + s) % 110;
+          var path = document.createElementNS(NS, "path");
+          path.setAttribute("d", "M" + x + " " + y + "h6v4h-6z");
+          path.setAttribute("fill", p % 2 ? "#0f766e" : "#f59e0b");
+          svg.appendChild(path);
+        }
+        rejilla.appendChild(svg);
+      }
+    })();
+  </script>
+</body>
+</html>

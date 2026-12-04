@@ -8,9 +8,15 @@
  * a hex (`cssColorToHex`) y lo comprueba con `isSafeColor`, y recorta textos, nodos, profundidad e índices.
  * Un nodo con forma inválida se descarta con su subárbol (cuenta en `counts.invalid`); solo una forma
  * global inválida (o una cadena > 4 MB) lanza `WebTreeError`.
+ *
+ * `v: 2` (spec 066 · D3) es una ampliación compatible con el mismo validador: campos opcionales `rot`,
+ * `control`/`checked`/`accent`, `pad`, `arrow` y `secret`. En un árbol `v: 1` esas claves ni se leen: el resultado
+ * es el de siempre.
  */
 import { isSafeColor, RESERVED_KEYS } from "../model/safe.ts";
+import { normalizeRotation } from "../model/transform.ts";
 import { parseSvgColor, toHex, type Rgba } from "../operations/svgStyle.ts";
+import { cleanWebSvg, isCleanWebSvg } from "./webSvg.ts";
 
 export const WEB_LIMITS = {
   maxJsonChars: 4_000_000, // cadena devuelta por la extracción
@@ -81,16 +87,52 @@ export interface WebFlex {
 export interface WebRun { text: string; font: WebFont; box: WebBox }
 export type WebPlaceholderTag = "iframe" | "video" | "canvas" | "embed" | "object";
 export type WebFieldTag = "input" | "textarea" | "select" | "button";
-/** `abs`: fuera del flujo de su padre (position absolute/fixed): solo lo marca la extracción en hijos de un flex. */
+/** Solo v2: `input` de tipo casilla u opción (se dibuja con nodos de Jav, no con el texto). */
+export type WebControl = "checkbox" | "radio";
+export const WEB_CONTROLS: readonly WebControl[] = ["checkbox", "radio"];
+/** Lo único que puede llevar un campo `secret` además de su placeholder (spec 066 · D3, C2). */
+export const WEB_SECRET_MASK = "••••••••";
+/**
+ * `abs`: fuera del flujo de su padre (position absolute/fixed): solo lo marca la extracción en hijos de un flex.
+ *
+ * `rot` (solo v2): giro **absoluto** en la página, en grados (−180, 180] y |rot| ≥ 0,01. Con `rot`, `box` es la
+ * caja SIN girar centrada en el centro visual del elemento (spec 013). Los descendientes de un elemento girado
+ * llevan su propio `rot` absoluto (el acumulado) y su propia caja sin girar; los `runs` de un texto girado van
+ * en el sistema de su `box`. Quien convierte resta el giro del marco que lo contiene.
+ */
 export type WebNode = (
   | { k: "box"; tag: string; box: WebBox; style: WebStyle; children: WebNode[]; flex?: WebFlex }
   | { k: "text"; tag: string; box: WebBox; text: string; font: WebFont; mixed: boolean; runs?: WebRun[] }
   | { k: "image"; tag: string; box: WebBox; style: WebStyle; image: number; fit: "cover" | "contain" | "stretch" }
   | { k: "svg"; box: WebBox; svg: number } // índice en tree.svgs (XML ya serializado)
   | { k: "placeholder"; tag: WebPlaceholderTag; box: WebBox }
-  | { k: "field"; tag: WebFieldTag; box: WebBox; style: WebStyle; text: string; font: WebFont; placeholder: boolean }
-) & { abs?: true };
+  | {
+      k: "field";
+      tag: WebFieldTag;
+      box: WebBox;
+      style: WebStyle;
+      text: string;
+      font: WebFont;
+      placeholder: boolean;
+      /** Solo v2 y solo con `tag: "input"`. */
+      control?: WebControl;
+      /** Solo v2 y solo con `control`. */
+      checked?: boolean;
+      /** Solo v2 y solo con `control`: `accent-color` de la página (hex opaco). Sin él, el azul de serie de Chrome. */
+      accent?: string;
+      /**
+       * Solo v2 y solo sin `control`: padding + borde por lado (t, r, b, l), donde empieza el texto. Sin él, el
+       * relleno fijo de siempre.
+       */
+      pad?: [top: number, right: number, bottom: number, left: number];
+      /** Solo v2 y solo en `select`: Chrome dibuja su flecha (`appearance` ≠ `none`). */
+      arrow?: true;
+      /** Solo v2: contraseña o `-webkit-text-security` ≠ none. `text` es «••••••••», el placeholder o "". */
+      secret?: true;
+    }
+) & { abs?: true; rot?: number };
 export interface WebCounts {
+  /** v1: pseudo-elementos vistos (ninguno se importa). v2: solo los ignorados (los demás llegan como nodos). */
   pseudo: number;
   mixed: number;
   transformed: number;
@@ -105,7 +147,7 @@ export interface WebCounts {
   cut: { nodes: boolean; depth: boolean; height: boolean; text: boolean };
 }
 export interface WebTree {
-  v: 1;
+  v: 1 | 2;
   viewport: { w: number; h: number };
   page: { w: number; h: number; measuredH: number; bg: string };
   root: WebNode;
@@ -315,6 +357,10 @@ interface Ctx {
   svgs: number;
   textLeft: number;
   cut: WebCounts["cut"];
+  /** Árbol v2: solo entonces se leen `rot`, `control`, `checked`, `accent`, `pad`, `arrow` y `secret`. */
+  v2: boolean;
+  /** Nodos que se conservan corregidos (un `secret` con otro texto): suman a `counts.invalid`. */
+  fixed: number;
 }
 
 function styleOf(v: unknown, ctx: Ctx): WebStyle | null {
@@ -415,6 +461,39 @@ function textOf(v: unknown, ctx: Ctx): string | null {
 const FLEX_DIRS = ["row", "column", "row-reverse", "column-reverse"] as const;
 const KEYWORD = /^[a-z-]{1,24}$/;
 
+/**
+ * Chrome reciente serializa `flex-start`/`flex-end` computados como `flow-start`/`flow-end`, tanto en
+ * `getComputedStyle` (v1) como en el snapshot (v2); `inferWebLayout` conoce los nombres de siempre.
+ */
+export const WEB_FLEX_ALIASES: Readonly<Record<string, string>> = Object.freeze(
+  Object.assign(Object.create(null) as Record<string, string>, { "flow-start": "flex-start", "flow-end": "flex-end" }),
+);
+
+/** Palabra clave de alineación flex: alias de Chrome normalizado; cualquier cosa rara, `normal`. */
+export function webFlexKeyword(v: unknown): string {
+  return typeof v === "string" && KEYWORD.test(v) ? (WEB_FLEX_ALIASES[v] ?? v) : "normal";
+}
+
+/**
+ * Texto de un bloque con tramos. Lo normal es unir los tramos con un espacio; si el extractor manda el texto
+ * del bloque (`source`) y solo difiere de los tramos en blancos, se conserva ese texto para no perder los saltos
+ * de línea (`<br>`, `\n` en `white-space: pre`/`pre-line`). Los espacios seguidos se colapsan y no puede haber
+ * más de una línea vacía seguida: el resultado nunca tiene más caracteres visibles que los tramos.
+ */
+export function webRunsText(runs: readonly { text: string }[], source?: unknown): string {
+  const joined = runs.map((r) => r.text).join(" ");
+  if (typeof source !== "string" || source.length > WEB_LIMITS.maxJsonChars) return joined.slice(0, WEB_LIMITS.maxText);
+  const text = source
+    .replace(/\r\n?/g, "\n")
+    .replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, " ")
+    .replace(/[^\S\n]+/g, " ")
+    .replace(/ ?\n ?/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  const visible = (t: string) => t.replace(/\s+/g, "");
+  return (text.includes("\n") && visible(text) === visible(joined) ? text : joined).slice(0, WEB_LIMITS.maxText);
+}
+
 function flexOf(v: unknown): WebFlex | undefined {
   const o = rec(v);
   if (!o) return undefined;
@@ -423,10 +502,7 @@ function flexOf(v: unknown): WebFlex | undefined {
   const pad = quad(own(o, "pad"), 0, WEB_MAX_COORD);
   const g = Array.isArray(gap) && gap.length === 2 ? gap.map((n) => num(n, 0, WEB_MAX_COORD)) : null;
   if (!(FLEX_DIRS as readonly unknown[]).includes(dir) || !pad || !g || g.some((n) => n === null)) return undefined;
-  const keyword = (k: string) => {
-    const x = own(o, k);
-    return typeof x === "string" && KEYWORD.test(x) ? x : "normal";
-  };
+  const keyword = (k: string) => webFlexKeyword(own(o, k));
   const flex = blank<WebFlex>();
   flex.dir = dir as WebFlex["dir"];
   flex.wrap = bool(own(o, "wrap"));
@@ -464,7 +540,7 @@ type ParsedNode = WebNode | "skip";
  * Un nodo sin sus hijos (`box.children` vacío: los rellena el recorrido). `"skip"` = nodo que no se importa
  * (etiqueta prohibida, invisible); `null` = forma inválida.
  */
-function nodeOf(o: Rec, ctx: Ctx): ParsedNode | null {
+function baseNodeOf(o: Rec, ctx: Ctx): ParsedNode | null {
   const k = own(o, "k");
   const box = boxOf(own(o, "box"));
   if (!box) return null;
@@ -485,7 +561,16 @@ function nodeOf(o: Rec, ctx: Ctx): ParsedNode | null {
       if (!font) return null;
       // Con tramos válidos, el texto del bloque es el de los tramos: el tope de texto se cobra una sola vez.
       const runs = own(o, "runs") !== undefined ? runsOf(own(o, "runs"), ctx) : undefined;
-      if (runs) return { k: "text", tag, box, text: runs.map((r) => r.text).join(" ").slice(0, WEB_LIMITS.maxText), font, mixed: false, runs };
+      if (runs) {
+        // Con `\n` el texto puede tener algún carácter más que la unión con espacios: ese exceso sí se cobra.
+        let text = webRunsText(runs, own(o, "text"));
+        const extra = text.length - Math.min(WEB_LIMITS.maxText, runs.reduce((n, r) => n + r.text.length, Math.max(0, runs.length - 1)));
+        if (extra > 0) {
+          if (extra > ctx.textLeft) text = webRunsText(runs);
+          else ctx.textLeft -= extra;
+        }
+        return { k: "text", tag, box, text, font, mixed: false, runs };
+      }
       const text = textOf(own(o, "text"), ctx);
       if (text === null) return null;
       if (text.trim().length === 0) return "skip";
@@ -517,13 +602,76 @@ function nodeOf(o: Rec, ctx: Ctx): ParsedNode | null {
       if (!(FIELD_TAGS as readonly unknown[]).includes(tag)) return null;
       const style = styleOf(own(o, "style"), ctx);
       const font = fontOf(own(o, "font"));
-      const text = font ? textOf(own(o, "text") ?? "", ctx) : null;
+      const placeholder = bool(own(o, "placeholder"));
+      const secret = ctx.v2 && isSecret(own(o, "secret"));
+      let rawText = own(o, "text") ?? "";
+      // Un campo secreto solo puede traer la máscara, su placeholder o nada: cualquier otra cosa se enmascara
+      // antes de medir o cobrar el texto, para que el valor no llegue a ningún sitio.
+      if (secret && !placeholder && rawText !== "" && rawText !== WEB_SECRET_MASK) {
+        rawText = WEB_SECRET_MASK;
+        ctx.fixed++;
+      }
+      const text = font ? textOf(rawText, ctx) : null;
       if (!style || !font || text === null) return null;
-      return { k: "field", tag: tag as WebFieldTag, box, style, text, font, placeholder: bool(own(o, "placeholder")) };
+      const field: WebNode = { k: "field", tag: tag as WebFieldTag, box, style, text, font, placeholder };
+      if (secret) field.secret = true;
+      return field;
     }
     default:
       return null;
   }
+}
+
+/** Cualquier valor presente que no sea `false` cuenta como secreto: ante la duda, se enmascara. */
+const isSecret = (v: unknown) => v !== undefined && v !== false;
+
+/** Campos v2 comunes (`rot`) y de campo (`control`, `checked`). `false` = forma inválida (se descarta). */
+function v2Of(o: Rec, node: WebNode): boolean {
+  const rawRot = own(o, "rot");
+  if (rawRot !== undefined) {
+    // Acotado antes de normalizar: el decodificador da (−180, 180]; ±360 deja margen y corta 1e308.
+    const deg = num(rawRot, -360, 360);
+    if (deg === null) return false;
+    const rot = normalizeRotation(deg);
+    if (rot !== 0) node.rot = rot; // normalizeRotation redondea a 0,01: |rot| < 0,01 ya es 0
+  }
+  // `control`/`checked`/`accent`/`pad`/`arrow` solo existen en un campo; en otro nodo son claves desconocidas y no se leen.
+  if (node.k !== "field") return true;
+  const control = own(o, "control");
+  const checked = own(o, "checked");
+  const accent = own(o, "accent");
+  const pad = own(o, "pad");
+  const arrow = own(o, "arrow");
+  if (arrow !== undefined) {
+    if (arrow !== true || node.tag !== "select") return false;
+    node.arrow = true;
+  }
+  if (control === undefined) {
+    if (checked !== undefined || accent !== undefined) return false;
+    if (pad !== undefined) {
+      const p = quad(pad, 0, WEB_MAX_COORD);
+      if (!p) return false;
+      node.pad = p;
+    }
+    return true;
+  }
+  if (pad !== undefined || node.tag !== "input" || !(WEB_CONTROLS as readonly unknown[]).includes(control)) return false;
+  if (checked !== undefined && typeof checked !== "boolean") return false;
+  node.control = control as WebControl;
+  if (checked === true) node.checked = true;
+  if (accent !== undefined) {
+    // Solo un hex opaco: el color se pinta tal cual en la casilla.
+    const hex = typeof accent === "string" ? visibleColor(accent) : undefined;
+    if (!hex || hex.length !== 7) return false;
+    node.accent = hex;
+  }
+  return true;
+}
+
+function nodeOf(o: Rec, ctx: Ctx): ParsedNode | null {
+  const node = baseNodeOf(o, ctx);
+  if (!ctx.v2 || node === null || node === "skip") return node;
+  return v2Of(o, node) ? node : null;
 }
 
 function countOf(v: unknown): number {
@@ -541,6 +689,17 @@ const HTTP_URL = /^https?:\/\/[^\s"'`<>\\{}]+$/;
 const isImageRef = (s: string) => (s.length <= MAX_IMAGE_URL && HTTP_URL.test(s)) || (s.length <= WEB_LIMITS.maxJsonChars && DATA_RASTER.test(s));
 
 /**
+ * Árboles salidos de `parseWebTree` en este proceso. Pertenecer al conjunto no se puede falsificar con datos (ni
+ * con JSON ni con un objeto de la forma correcta): solo lo concede el validador.
+ */
+const VALIDATED = new WeakSet<WebTree>();
+
+/** ¿Es un árbol que ya devolvió `parseWebTree` (y no hace falta volver a validarlo)? */
+export function isValidatedWebTree(v: unknown): v is WebTree {
+  return typeof v === "object" && v !== null && VALIDATED.has(v as WebTree);
+}
+
+/**
  * Valida el resultado de la extracción. `raw` es la cadena JSON (lo normal: se mide antes de parsear) o un
  * valor ya parseado. Lanza `WebTreeError` si la forma global no sirve; lo demás se recorta o se descarta.
  */
@@ -555,7 +714,8 @@ export function parseWebTree(raw: unknown): WebTree {
     }
   }
   const top = rec(data);
-  if (!top || own(top, "v") !== 1) throw new WebTreeError("invalid", "el árbol de la página no tiene la versión esperada");
+  const version = top ? own(top, "v") : undefined;
+  if (!top || (version !== 1 && version !== 2)) throw new WebTreeError("invalid", "el árbol de la página no tiene la versión esperada");
 
   const vp = rec(own(top, "viewport"));
   const vw = vp && num(own(vp, "w"), 1, WEB_MAX_COORD), vh = vp && num(own(vp, "h"), 1, WEB_MAX_COORD);
@@ -567,7 +727,16 @@ export function parseWebTree(raw: unknown): WebTree {
   }
 
   const images = stringList(own(top, "images"), WEB_LIMITS.maxImages, isImageRef);
-  const svgs = stringList(own(top, "svgs"), WEB_LIMITS.maxSvgs, (s) => s.length <= WEB_LIMITS.maxSvgChars && /^\s*<svg[\s>]/i.test(s));
+  // Lista blanca otra vez (C2, defensa en profundidad): solo lo que consume `svgToNode`; lo demás, fuera. Lo que ya
+  // llega limpio (la copia de la página en v1, `cleanWebSvg` en el worker en v2) solo se comprueba, en lineal y sin
+  // reescribir (`isCleanWebSvg`, spec 066 · #5: reescribir 1,8 M de XML bloqueaba el hilo ≈ 20 ms); cualquier otra
+  // forma se reescribe con `cleanWebSvg` como antes.
+  const svgs = stringList(own(top, "svgs"), WEB_LIMITS.maxSvgs, (s) => s.length <= WEB_LIMITS.maxSvgChars && /^\s*<svg[\s>]/i.test(s)).map((s) => {
+    if (!s) return "";
+    if (isCleanWebSvg(s)) return s;
+    const clean = cleanWebSvg(s);
+    return clean.length <= WEB_LIMITS.maxSvgChars ? clean : "";
+  });
 
   const rawCounts = rec(own(top, "counts")) ?? blank<Rec>();
   const rawCut = rec(own(rawCounts, "cut")) ?? blank<Rec>();
@@ -577,7 +746,7 @@ export function parseWebTree(raw: unknown): WebTree {
   cut.height = bool(own(rawCut, "height")) || pm > WEB_LIMITS.maxPageHeight;
   cut.text = bool(own(rawCut, "text"));
 
-  const ctx: Ctx = { images: images.length, svgs: svgs.length, textLeft: WEB_LIMITS.maxTotalText, cut };
+  const ctx: Ctx = { images: images.length, svgs: svgs.length, textLeft: WEB_LIMITS.maxTotalText, cut, v2: version === 2, fixed: 0 };
   const rawRoot = rec(own(top, "root"));
   const root = rawRoot ? nodeOf(rawRoot, ctx) : null;
   if (!root || root === "skip") throw new WebTreeError("invalid", "el árbol de la página no tiene una raíz válida");
@@ -627,11 +796,11 @@ export function parseWebTree(raw: unknown): WebTree {
   counts.gradients = countOf(own(rawCounts, "gradients"));
   counts.placeholders = countOf(own(rawCounts, "placeholders"));
   counts.lazy = countOf(own(rawCounts, "lazy"));
-  counts.invalid = invalid;
+  counts.invalid = invalid + ctx.fixed;
   counts.cut = cut;
 
   const tree = blank<WebTree>();
-  tree.v = 1;
+  tree.v = version;
   tree.viewport = Object.assign(blank<WebTree["viewport"]>(), { w: vw, h: vh });
   tree.page = Object.assign(blank<WebTree["page"]>(), {
     w: pw,
@@ -643,5 +812,6 @@ export function parseWebTree(raw: unknown): WebTree {
   tree.images = images;
   tree.svgs = svgs;
   tree.counts = counts;
+  VALIDATED.add(tree);
   return tree;
 }

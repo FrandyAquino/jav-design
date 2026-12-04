@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cuentas · Tarjetas</title>
+<style>
+  /* Fuente determinista (spec 066 · D14): Inter servida por el servidor de fixtures, la misma que empaqueta Jav. */
+  @font-face { font-family: "Inter"; src: url("fonts/inter.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: block; }
+  button, input, select, textarea { font-family: inherit; }
+  :root { color-scheme: light; --bg: #f6f7f9; --line: #e3e6eb; --fg: #1c2330; --muted: #5d6675; --accent: #2f6fde; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { font: 14px/1.45 Inter, sans-serif; color: var(--fg); background: var(--bg); }
+  main { max-width: 1120px; margin: 0 auto; padding: 28px 32px; }
+  header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 18px; }
+  h1 { font-size: 22px; margin: 0; }
+  header p { margin: 0; color: var(--muted); }
+  .rejilla { display: flex; flex-wrap: wrap; gap: 16px; }
+  x-card { display: block; width: 340px; }
+  .luz { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <header data-capture-region="cabecera">
+    <h1>Cuentas clave</h1>
+    <p>Componentes con Shadow DOM abierto</p>
+  </header>
+  <section class="rejilla" data-capture-region="tarjetas">
+    <x-card tono="azul">
+      <span slot="titulo">Ferretería Norte</span>
+      <span slot="etiqueta">Cliente</span>
+      <p>Renovación de 40 puestos en curso. Contacto principal: Lucía Fernández.</p>
+      <span slot="pie">Valor anual · 18 400 €</span>
+    </x-card>
+    <x-card tono="verde" data-capture-region="sombra">
+      <span slot="titulo">Clínica Arcos</span>
+      <span slot="etiqueta">Piloto</span>
+      <p>Piloto de 3 meses aprobado. Ref. interna CANARIO-066.</p>
+      <span slot="pie">Valor anual · 6 200 €</span>
+    </x-card>
+    <x-card tono="ambar">
+      <span slot="titulo">Hotel Mirador</span>
+      <p class="luz">Sin etiqueta: el slot conserva su contenido por defecto.</p>
+    </x-card>
+  </section>
+</main>
+
+<template id="plantilla-card">
+  <style>
+    :host { --tono: #2f6fde; --suave: #eaf1fd; }
+    :host([tono="verde"]) { --tono: #1f8a5b; --suave: #e6f4ec; }
+    :host([tono="ambar"]) { --tono: #b7791f; --suave: #fbf1df; }
+    .card { background: #fff; border: 1px solid #e3e6eb; border-top: 4px solid var(--tono); border-radius: 12px; padding: 14px 16px; box-shadow: 0 2px 6px rgb(15 23 42 / 0.06); }
+    .cab { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .titulo { font-size: 16px; font-weight: 700; }
+    .etiqueta { font-size: 12px; font-weight: 600; color: var(--tono); background: var(--suave); border-radius: 999px; padding: 2px 9px; }
+    .cuerpo { margin: 8px 0 12px; color: #1c2330; }
+    .pie { border-top: 1px dashed #e3e6eb; padding-top: 8px; font-size: 13px; color: #5d6675; display: flex; justify-content: space-between; }
+    .estado { color: var(--tono); font-weight: 600; }
+  </style>
+  <article class="card" part="card">
+    <div class="cab">
+      <span class="titulo"><slot name="titulo">Sin nombre</slot></span>
+      <span class="etiqueta"><slot name="etiqueta">Prospecto</slot></span>
+    </div>
+    <div class="cuerpo"><slot></slot></div>
+    <div class="pie"><slot name="pie">Sin valor estimado</slot><span class="estado" id="estado"></span></div>
+  </article>
+</template>
+
+<script>
+  // Estado vivo: el componente se define al cargar y escribe en su sombra un texto que no está en el HTML.
+  (function () {
+    var plantilla = document.getElementById("plantilla-card");
+    customElements.define("x-card", class extends HTMLElement {
+      constructor() {
+        super();
+        var raiz = this.attachShadow({ mode: "open" });
+        raiz.appendChild(plantilla.content.cloneNode(true));
+      }
+      connectedCallback() {
+        var estados = { azul: "Activa", verde: "En piloto", ambar: "En riesgo" };
+        this.shadowRoot.getElementById("estado").textContent = estados[this.getAttribute("tono")] || "";
+      }
+    });
+    // Lista solo con Inter cargada: nunca se captura con la fuente de reserva.
+    document.fonts.load('400 14px "Inter"').then(function (caras) {
+      if (!caras.length) console.error("fixture: Inter no cargó");
+      document.documentElement.dataset.captureReady = "1";
+    }, function () {
+      console.error("fixture: Inter no cargó");
+      document.documentElement.dataset.captureReady = "1";
+    });
+  })();
+</script>
+</body>
+</html>

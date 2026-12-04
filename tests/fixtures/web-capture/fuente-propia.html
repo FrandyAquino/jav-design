@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Planes y precios</title>
+<style>
+  /* Fuente determinista (spec 066 · D14): Inter servida por el servidor de fixtures, la misma que empaqueta Jav. */
+  @font-face { font-family: "Inter"; src: url("fonts/inter.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: block; }
+  button, input, select, textarea { font-family: inherit; }
+  /* «Propia Fixture» es Inter servida con otro nombre por el servidor de fixtures (ruta relativa a esta página). */
+  @font-face { font-family: "Propia Fixture"; src: url("fonts/propia.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: block; }
+  :root { color-scheme: light; --bg: #f6f7f9; --panel: #fff; --line: #e3e6eb; --fg: #1c2330; --muted: #5d6675; --accent: #2f6fde; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { font: 14px/1.5 Inter, sans-serif; color: var(--fg); background: var(--bg); }
+  main { max-width: 1040px; margin: 0 auto; padding: 32px; }
+  .propia { font-family: "Propia Fixture", sans-serif; }
+  .intro { text-align: center; margin-bottom: 26px; }
+  .intro h1 { font-size: 30px; margin: 0 0 6px; font-weight: 700; letter-spacing: -0.02em; }
+  .intro p { margin: 0 auto; max-width: 560px; color: var(--muted); font-size: 16px; }
+  .planes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  .plan { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px; display: grid; gap: 10px; align-content: start; }
+  .plan.destacado { border-color: var(--accent); box-shadow: 0 0 0 3px rgb(47 111 222 / 0.15); }
+  .plan h2 { margin: 0; font-size: 16px; }
+  .precio { font-size: 40px; font-weight: 800; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+  .precio small { font-size: 14px; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+  .plan ul { margin: 0; padding-left: 18px; color: var(--fg); }
+  .btn { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--fg); border-radius: 8px; height: 38px; padding: 0 14px; }
+  .destacado .btn { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .faq { margin-top: 28px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px 22px; }
+  .faq h2 { margin: 0 0 6px; font-size: 16px; }
+  .faq p { margin: 0 0 10px; }
+  .faq .documento { font-family: Inter, sans-serif; color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <header class="intro propia" data-capture-region="titular">
+    <h1>Planes para equipos comerciales</h1>
+    <p>Sin permanencia. Cambia de plan cuando quieras.</p>
+  </header>
+  <section class="planes propia" data-capture-region="precios">
+    <article class="plan"><h2>Básico</h2><div class="precio" data-precio="12">— <small>/ usuario · mes</small></div><ul><li>Contactos ilimitados</li><li>Registro de llamadas</li></ul><button class="btn" type="button">Empezar</button></article>
+    <article class="plan destacado"><h2>Equipo</h2><div class="precio" data-precio="29">— <small>/ usuario · mes</small></div><ul><li>Embudos y previsiones</li><li>Automatizaciones</li><li>Informes</li></ul><button class="btn" type="button">Probar 14 días</button></article>
+    <article class="plan"><h2>Empresa</h2><div class="precio" data-precio="54">— <small>/ usuario · mes</small></div><ul><li>Permisos por equipo</li><li>Auditoría</li></ul><button class="btn" type="button">Hablar con ventas</button></article>
+  </section>
+  <section class="faq" data-capture-region="parrafos">
+    <h2 class="propia">¿Puedo pagar al año?</h2>
+    <p class="propia">Sí: el pago anual tiene dos meses gratis y se factura por adelantado. Puedes añadir usuarios a mitad de periodo y solo pagas la parte proporcional.</p>
+    <p class="documento">Este párrafo usa Inter, la fuente del documento, para comparar · Ref. CANARIO-066</p>
+  </section>
+</main>
+<script>
+  // Estado vivo: los precios se escriben al cargar y la página se marca lista cuando Inter y la fuente propia han
+  // cargado (o han fallado, con un error de JS que deja la corrida incompleta: la captura no debe quedarse esperando).
+  (function () {
+    var precios = document.querySelectorAll("[data-precio]");
+    for (var i = 0; i < precios.length; i++) {
+      precios[i].firstChild.textContent = precios[i].getAttribute("data-precio") + " € ";
+    }
+    Promise.all([document.fonts.load('400 14px "Inter"'), document.fonts.load('700 16px "Propia Fixture"')]).then(function (caras) {
+      if (!caras[0].length || !caras[1].length) console.error("fixture: una fuente no cargó");
+      document.documentElement.dataset.captureReady = "1";
+    }, function () {
+      console.error("fixture: una fuente no cargó");
+      document.documentElement.dataset.captureReady = "1";
+    });
+  })();
+</script>
+</body>
+</html>

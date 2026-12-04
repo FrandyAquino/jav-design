@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contactos · Tabla</title>
+<style>
+  /* Fuente determinista (spec 066 · D14): Inter servida por el servidor de fixtures, la misma que empaqueta Jav. */
+  @font-face { font-family: "Inter"; src: url("fonts/inter.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: block; }
+  button, input, select, textarea { font-family: inherit; }
+  :root { color-scheme: light; --bg: #f6f7f9; --panel: #fff; --line: #e3e6eb; --fg: #1c2330; --muted: #5d6675; --accent: #2f6fde; --ok: #1f8a5b; --warn: #b7791f; --danger: #c2413b; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { font: 13px/1.4 Inter, sans-serif; color: var(--fg); background: var(--bg); }
+  main { padding: 24px 32px; }
+  header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+  h1 { font-size: 20px; margin: 0; }
+  header p { margin: 0; color: var(--muted); }
+  table { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+  th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { position: sticky; top: 0; background: #fafbfc; font-size: 12px; color: var(--muted); font-weight: 600; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .etapa { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; }
+  .e0 { background: #eef1f5; color: var(--muted); }
+  .e1 { background: #eaf1fd; color: var(--accent); }
+  .e2 { background: #fbf1df; color: #8a5a12; }
+  .e3 { background: #e6f4ec; color: var(--ok); }
+  .e4 { background: #fdeceb; color: var(--danger); }
+  .avatar { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #dbe8fd; color: var(--accent); font-size: 11px; font-weight: 700; margin-right: 8px; vertical-align: middle; }
+</style>
+</head>
+<body>
+<main>
+  <header data-capture-region="cabecera">
+    <h1>Contactos</h1>
+    <p><span id="total">0</span> filas · Ref. CANARIO-066</p>
+  </header>
+  <table data-capture-region="tabla">
+    <thead>
+      <tr><th>Nombre</th><th>Empresa</th><th>Correo</th><th>Teléfono</th><th>Etapa</th><th>Valor</th><th>Última actividad</th></tr>
+    </thead>
+    <tbody id="filas"></tbody>
+  </table>
+</main>
+<script>
+  // Estado vivo: N filas generadas de forma determinista (?filas=N, 2000 por defecto, entre 1 y 50 000).
+  (function () {
+    var parametro = Number(new URLSearchParams(location.search).get("filas"));
+    var n = Number.isInteger(parametro) && parametro > 0 ? Math.min(parametro, 50000) : 2000;
+    var nombres = ["Lucía", "Marcos", "Rosa", "Tomás", "Elena", "Diego", "Carmen", "Andrés", "Paula", "Javier", "Inés", "Raúl"];
+    var apellidos = ["Fernández", "Ibáñez", "Quintero", "Herrera", "Soto", "Molina", "Ruiz", "Vidal", "Campos", "Navarro", "Gil"];
+    var empresas = ["Ferretería Norte", "Clínica Arcos", "Hotel Mirador", "Talleres Sur", "Gestoría Delta", "Panadería Sol", "Óptica Centro"];
+    var etapas = ["Nuevo", "Calificado", "Propuesta", "Ganado", "Perdido"];
+    var meses = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+    // Generador congruencial de 32 bits (Math.imul, sin perder precisión): misma tabla en cada carga.
+    var semilla = 66;
+    function azar(max) { semilla = (Math.imul(semilla, 1664525) + 1013904223) >>> 0; return (semilla >>> 8) % max; }
+    var cuerpo = document.getElementById("filas");
+    var trozo = document.createDocumentFragment();
+    for (var i = 0; i < n; i++) {
+      var nombre = nombres[azar(nombres.length)];
+      var apellido = apellidos[azar(apellidos.length)];
+      var empresa = empresas[azar(empresas.length)];
+      var etapa = azar(etapas.length);
+      var tr = document.createElement("tr");
+      var celdas = [
+        null,
+        empresa,
+        nombre.toLowerCase() + "." + apellido.toLowerCase() + "@ejemplo.test",
+        "+34 6" + String(10000000 + azar(89999999)).slice(0, 8),
+        null,
+        (1000 + azar(49000)).toLocaleString("es-ES") + " €",
+        (1 + azar(28)) + " " + meses[azar(12)]
+      ];
+      for (var c = 0; c < celdas.length; c++) {
+        var td = document.createElement("td");
+        if (c === 0) {
+          var av = document.createElement("span");
+          av.className = "avatar";
+          av.textContent = nombre[0] + apellido[0];
+          td.appendChild(av);
+          td.appendChild(document.createTextNode(nombre + " " + apellido));
+        } else if (c === 4) {
+          var et = document.createElement("span");
+          et.className = "etapa e" + etapa;
+          et.textContent = etapas[etapa];
+          td.appendChild(et);
+        } else {
+          td.textContent = celdas[c];
+          if (c === 5) td.className = "num";
+        }
+        tr.appendChild(td);
+      }
+      trozo.appendChild(tr);
+    }
+    cuerpo.appendChild(trozo);
+    document.getElementById("total").textContent = n.toLocaleString("es-ES");
+    // Lista solo con Inter cargada: nunca se captura con la fuente de reserva.
+    document.fonts.load('400 14px "Inter"').then(function (caras) {
+      if (!caras.length) console.error("fixture: Inter no cargó");
+      document.documentElement.dataset.captureReady = "1";
+    }, function () {
+      console.error("fixture: Inter no cargó");
+      document.documentElement.dataset.captureReady = "1";
+    });
+  })();
+</script>
+</body>
+</html>

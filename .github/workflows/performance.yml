@@ -50,3 +50,22 @@ jobs:
           path: .factory/interactive-performance-ci/
           if-no-files-found: error
           retention-days: 14
+      # La integridad es obligatoria (importación o render fallidos, canario en la respuesta, reserva a v1 inesperada,
+      # peticiones fuera de loopback, etapas o regiones que faltan, medida de v1 que falta para comparar: el paso sale
+      # con 1). `v1,auto` corre v1 primero y compara `auto` (el modo del producto, con su `preferV1` en tabla) con ese
+      # v1 de la misma corrida: total ≥ v1 y regiones objetivo estrictamente mejores. Solo los umbrales de
+      # `budgets.ci.json` (tiempos, nodos, píxeles y v2 frente a v1) son informativos con `--informational-budgets`
+      # hasta calibrarlos en este runner (Chrome for Testing 143, ubuntu-22.04): sus números salen de los locales
+      # (macOS, Chrome 158). Quitar la bandera al calibrar.
+      - name: Comprobar fidelidad y tiempos de la captura web (spec 066, umbrales informativos)
+        if: always()
+        run: node --import tsx scripts/check-web-capture.ts --extractor v1,auto --budgets scripts/web-capture/budgets.ci.json --out .factory/web-capture-ci --informational-budgets
+      - name: Conservar informe y diferencias de la captura web
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: web-capture-${{ github.run_id }}
+          path: .factory/web-capture-ci/
+          if-no-files-found: warn
+          retention-days: 14

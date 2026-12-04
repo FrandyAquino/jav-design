@@ -10,7 +10,7 @@ import { MAX_CANVAS_BATCH_BYTES, MAX_CANVAS_IMAGE_BYTES } from "../../core/agent
 import { isWebDevice, MAX_WEB_WIDTH, MIN_WEB_WIDTH, WEB_DEVICES, type WebDevice } from "../../core/web/devices.ts";
 import { JAV_FIXED_PORTS, MAX_URL_CHARS, normalizeUrlInput, parseWebUrl, WebUrlError, type WebTarget } from "../../core/web/urlPolicy.ts";
 import { webImportOp, type WebImageRef } from "../../core/web/webImport.ts";
-import { parseWebTree, WEB_LIMITS, WebTreeError, type WebTree } from "../../core/web/webTree.ts";
+import { isValidatedWebTree, parseWebTree, WEB_LIMITS, WebTreeError, type WebTree } from "../../core/web/webTree.ts";
 import { READ_ONLY_MESSAGE } from "./guards.ts";
 import { FONT_CAPTURE_LIMITS } from "../web/fonts.ts";
 import { WebImportError, type WebCapture, type WebCaptureRequest, type WebImporter } from "../web/types.ts";
@@ -315,7 +315,9 @@ export function createWebRpc(deps: WebRpcDeps) {
 
     let tree: WebTree;
     try {
-      tree = parseWebTree(capture.tree);
+      // El importador ya validó el árbol; solo se acepta si lo sacó `parseWebTree` (marca imposible de falsificar
+      // con datos). Cualquier otra cosa, incluido un importador que no lo mande, se valida aquí.
+      tree = isValidatedWebTree(capture.parsed) ? capture.parsed : parseWebTree(capture.tree);
     } catch (e) {
       if (e instanceof WebTreeError) throw new Error(prefixed(e.code === "empty" ? EMPTY : TOO_COMPLEX));
       throw new Error(prefixed(TOO_COMPLEX));

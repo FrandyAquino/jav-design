@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Oportunidades · Filtros</title>
+<style>
+  /* Fuente determinista (spec 066 · D14): Inter servida por el servidor de fixtures, la misma que empaqueta Jav. */
+  @font-face { font-family: "Inter"; src: url("fonts/inter.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: block; }
+  button, input, select, textarea { font-family: inherit; }
+  :root { color-scheme: light; --bg: #f6f7f9; --panel: #ffffff; --line: #e3e6eb; --fg: #1c2330; --muted: #5d6675; --accent: #2f6fde; --ok: #1f8a5b; --warn: #b7791f; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { font: 14px/1.45 Inter, sans-serif; color: var(--fg); background: var(--bg); }
+  main { max-width: 1120px; margin: 0 auto; padding: 28px 32px; }
+  h1 { font-size: 22px; margin: 0 0 16px; }
+  .barra { display: flex; gap: 8px; align-items: center; padding: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+  .buscar { flex: 1; height: 34px; border: 1px solid var(--line); border-radius: 8px; padding: 0 12px; display: flex; align-items: center; color: var(--muted); }
+  .btn { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--fg); border-radius: 8px; height: 34px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px; }
+  .btn[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); background: #f2f6fe; }
+  .contador { background: var(--accent); color: #fff; border-radius: 999px; font-size: 11px; padding: 0 6px; line-height: 18px; }
+  .tablero { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 18px; }
+  .col { background: #eef1f5; border-radius: 12px; padding: 12px; }
+  .col h2 { font-size: 13px; margin: 0 0 10px; color: var(--muted); }
+  .op { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 10px; }
+  .op b { display: block; }
+  .op span { color: var(--muted); font-size: 13px; }
+  [popover] { margin: 0; padding: 0; inset: auto; position: fixed; width: 300px; border: 1px solid var(--line); border-radius: 12px; background: #fff; color: var(--fg); box-shadow: 0 16px 40px rgb(15 23 42 / 0.2); }
+  .p-cab { padding: 12px 14px; border-bottom: 1px solid var(--line); font-weight: 600; display: flex; justify-content: space-between; }
+  .p-cab small { font-weight: 400; color: var(--muted); }
+  fieldset { border: 0; margin: 0; padding: 10px 14px; }
+  legend { font-size: 12px; font-weight: 600; color: var(--muted); padding: 0; margin-bottom: 6px; }
+  .opcion { display: flex; gap: 8px; align-items: center; padding: 4px 0; }
+  .opcion input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+  .p-pie { display: flex; justify-content: space-between; padding: 10px 14px; border-top: 1px solid var(--line); }
+  .btn.primario { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .aviso { position: fixed; right: 24px; bottom: 24px; background: #101826; color: #fff; border-radius: 10px; padding: 10px 14px; font-size: 13px; box-shadow: 0 10px 30px rgb(15 23 42 / 0.25); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Oportunidades</h1>
+  <div class="barra" data-capture-region="barra">
+    <div class="buscar">Buscar oportunidad, empresa o contacto</div>
+    <button class="btn" type="button" id="filtrar" aria-expanded="false" popovertarget="filtros">Filtrar <span class="contador" id="contador">0</span></button>
+    <button class="btn" type="button">Ordenar: valor</button>
+  </div>
+  <section class="tablero" data-capture-region="tablero">
+    <div class="col"><h2>Calificado · 3</h2>
+      <div class="op"><b>Renovación 40 puestos</b><span>Ferretería Norte · 18 400 €</span></div>
+      <div class="op"><b>Piloto clínica</b><span>Clínica Arcos · 6 200 €</span></div>
+      <div class="op"><b>Ampliación módulo stock</b><span>Talleres Sur · 3 900 €</span></div>
+    </div>
+    <div class="col"><h2>Propuesta · 2</h2>
+      <div class="op"><b>Recepción digital</b><span>Hotel Mirador · 12 750 €</span></div>
+      <div class="op"><b>Licencias anuales</b><span>Ref. CANARIO-066 · 9 100 €</span></div>
+    </div>
+    <div class="col"><h2>Negociación · 1</h2>
+      <div class="op"><b>Integración contable</b><span>Gestoría Delta · 21 000 €</span></div>
+    </div>
+  </section>
+</main>
+
+<div popover="manual" id="filtros" role="dialog" aria-label="Filtros" data-capture-region="popover">
+  <div class="p-cab">Filtros <small id="resumen">Sin filtros</small></div>
+  <fieldset>
+    <legend>Etapa</legend>
+    <label class="opcion"><input type="checkbox" name="etapa" value="calificado">Calificado</label>
+    <label class="opcion"><input type="checkbox" name="etapa" value="propuesta">Propuesta</label>
+    <label class="opcion"><input type="checkbox" name="etapa" value="negociacion">Negociación</label>
+  </fieldset>
+  <fieldset>
+    <legend>Responsable</legend>
+    <label class="opcion"><input type="radio" name="resp" value="todos">Todos</label>
+    <label class="opcion"><input type="radio" name="resp" value="yo">Solo mías</label>
+  </fieldset>
+  <div class="p-pie"><button class="btn" type="button">Limpiar</button><button class="btn primario" type="button">Aplicar</button></div>
+</div>
+
+<div class="aviso" role="status" data-capture-region="aviso">3 filtros guardados como «Mi pipeline»</div>
+
+<script>
+  // Estado vivo: popover abierto y anclado bajo «Filtrar» (posición calculada una vez, fija), casillas marcadas.
+  (function () {
+    var boton = document.getElementById("filtrar");
+    var pop = document.getElementById("filtros");
+    var caja = boton.getBoundingClientRect();
+    pop.style.top = Math.round(caja.bottom + 6) + "px";
+    pop.style.left = Math.round(caja.right - 300) + "px";
+    pop.showPopover();
+    boton.setAttribute("aria-expanded", "true");
+    var casillas = pop.querySelectorAll('input[name="etapa"]');
+    casillas[0].checked = true;
+    casillas[1].checked = true;
+    pop.querySelector('input[value="yo"]').checked = true;
+    document.getElementById("contador").textContent = "3";
+    document.getElementById("resumen").textContent = "3 activos";
+    // Lista solo con Inter cargada: nunca se captura con la fuente de reserva.
+    document.fonts.load('400 14px "Inter"').then(function (caras) {
+      if (!caras.length) console.error("fixture: Inter no cargó");
+      document.documentElement.dataset.captureReady = "1";
+    }, function () {
+      console.error("fixture: Inter no cargó");
+      document.documentElement.dataset.captureReady = "1";
+    });
+  })();
+</script>
+</body>
+</html>

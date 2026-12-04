@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Campañas · Tablero</title>
+<style>
+  /* Fuente determinista (spec 066 · D14): Inter servida por el servidor de fixtures, la misma que empaqueta Jav. */
+  @font-face { font-family: "Inter"; src: url("fonts/inter.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: block; }
+  button, input, select, textarea { font-family: inherit; }
+  :root { color-scheme: light; --bg: #f6f7f9; --panel: #fff; --line: #e3e6eb; --fg: #1c2330; --muted: #5d6675; --accent: #2f6fde; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { font: 14px/1.45 Inter, sans-serif; color: var(--fg); background: var(--bg); }
+  main { max-width: 1120px; margin: 0 auto; padding: 28px 32px; }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  .mesa { position: relative; height: 420px; background: #eef1f5; border-radius: 16px; border: 1px solid var(--line); }
+  .nota { position: absolute; width: 220px; padding: 14px 16px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 6px 18px rgb(15 23 42 / 0.12); }
+  .nota b { display: block; font-size: 15px; }
+  .nota span { color: var(--muted); font-size: 13px; }
+  .nota em { display: inline-block; margin-top: 8px; font-style: normal; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; }
+  .giro-12 { left: 60px; top: 60px; transform: rotate(12deg); background: #fffbea; }
+  .giro-12 em { background: #fbf1df; color: #8a5a12; }
+  .giro-30 { left: 330px; top: 90px; transform: rotate(-30deg); background: #eef6ff; }
+  .giro-30 em { background: #dbe8fd; color: var(--accent); }
+  .escala { left: 620px; top: 70px; transform: scale(1.25); transform-origin: top left; background: #effaf3; }
+  .escala em { background: #d6f0e1; color: #1f6d48; }
+  .sesgo { left: 380px; top: 270px; transform: skewX(-14deg); background: #fdf0ef; }
+  .sesgo em { background: #f8dcda; color: #9e2f2a; }
+  .recta { left: 70px; top: 270px; }
+  .recta em { background: #eef1f5; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Campañas de diciembre</h1>
+  <p class="sub">Notas del equipo sobre la mesa de planificación</p>
+  <section class="mesa" data-capture-region="mesa">
+    <article class="nota giro-12" data-capture-region="giro-12"><b>Correo navideño</b><span>Envío el 1/12 a 4 200 contactos</span><br><em>Girada 12°</em></article>
+    <article class="nota giro-30" data-capture-region="giro-30"><b>Webinar producto</b><span>Inscritos: <span id="inscritos">0</span></span><br><em>Girada −30°</em></article>
+    <article class="nota escala" data-capture-region="escala"><b>Oferta anual</b><span>Descuento del 15 %</span><br><em>Escalada 1,25</em></article>
+    <article class="nota sesgo"><b>Encuesta NPS</b><span>Ref. CANARIO-066</span><br><em>Sesgada −14°</em></article>
+    <article class="nota recta"><b>Caso de éxito</b><span>Ferretería Norte</span><br><em>Sin transformar</em></article>
+  </section>
+</main>
+<script>
+  // Estado vivo: el contador se escribe al cargar; las transformaciones ya están fijas en CSS.
+  (function () {
+    document.getElementById("inscritos").textContent = "236";
+    // Lista solo con Inter cargada: nunca se captura con la fuente de reserva.
+    document.fonts.load('400 14px "Inter"').then(function (caras) {
+      if (!caras.length) console.error("fixture: Inter no cargó");
+      document.documentElement.dataset.captureReady = "1";
+    }, function () {
+      console.error("fixture: Inter no cargó");
+      document.documentElement.dataset.captureReady = "1";
+    });
+  })();
+</script>
+</body>
+</html>

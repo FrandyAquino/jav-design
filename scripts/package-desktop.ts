@@ -47,7 +47,8 @@ await validateConfiguration(desktopBuilderConfig(), { add: () => {} });
 console.log(`Configuración válida para electron-builder: ${configFile}`);
 if (args.includes("--config-only")) process.exit(0);
 
-for (const need of [join(ROOT, "dist", "index.html"), join(ROOT, "build", "desktop", "main.cjs"), join(ROOT, "build", "desktop", "server", "server.mjs")]) {
+// `webSnapshotWorker.mjs` junto a `server.mjs`: sin él la captura web cae siempre a v1 (`workerUnavailable`, spec 066).
+for (const need of [join(ROOT, "dist", "index.html"), join(ROOT, "build", "desktop", "main.cjs"), join(ROOT, "build", "desktop", "server", "server.mjs"), join(ROOT, "build", "desktop", "server", "webSnapshotWorker.mjs")]) {
   if (!existsSync(need)) throw new Error(`falta ${need}: ejecuta antes \`vite build\` y \`tsx scripts/build-desktop.ts\``);
 }
 const identity = readBuildManifest(join(ROOT, "build/desktop/build-identity.json"));
@@ -70,7 +71,7 @@ if (readBuildManifest(join(resources, "build-identity.json")).buildId !== identi
   hashTree(join(ROOT, "build/desktop/main.cjs")) !== identity.hashes.main || !extractFile(join(resources, "app.asar"), "build/desktop/main.cjs").equals(readFileSync(join(ROOT, "build/desktop/main.cjs")))) {
   throw new Error("Los recursos empaquetados no coinciden con la identidad del build.");
 }
-for (const file of ["node_modules/esbuild-wasm/esbuild.wasm", "node_modules/esbuild-wasm/lib/browser.js", "node_modules/tailwindcss/package.json", "node_modules/tailwindcss/dist/lib.mjs", "registry-runtime.js", "registry-font.css", "registry-tailwind.css"]) {
+for (const file of ["webSnapshotWorker.mjs", "node_modules/esbuild-wasm/esbuild.wasm", "node_modules/esbuild-wasm/lib/browser.js", "node_modules/tailwindcss/package.json", "node_modules/tailwindcss/dist/lib.mjs", "registry-runtime.js", "registry-font.css", "registry-tailwind.css"]) {
   if (!existsSync(join(resources, "server", file))) throw new Error(`El paquete no contiene el runtime requerido: ${file}`);
 }
 if (os === "mac" && hostOs === "mac") {

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { cssColorToHex, parseWebTree, WEB_LIMITS, WebTreeError, type WebNode, type WebTree } from "../../../src/core/web/webTree.ts";
+import { cssColorToHex, isValidatedWebTree, parseWebTree, WEB_LIMITS, WebTreeError, webRunsText, type WebNode, type WebTree } from "../../../src/core/web/webTree.ts";
 
 const FIXTURES = join(import.meta.dirname, "../../fixtures/web");
 const fixture = (name: string) => readFileSync(join(FIXTURES, name), "utf8");
@@ -67,7 +67,7 @@ test("forma válida mínima: objetos sin prototipo, colores en hex, contadores",
 
 test("forma global inválida → WebTreeError (versión, tamaños, raíz, JSON roto)", () => {
   assert.equal(errorCode(() => parseWebTree("{")), "invalid");
-  assert.equal(errorCode(() => parseWebTree(JSON.stringify({ ...treeOf([]), v: 2 }))), "invalid");
+  assert.equal(errorCode(() => parseWebTree(JSON.stringify({ ...treeOf([]), v: 3 }))), "invalid");
   assert.equal(errorCode(() => parseWebTree(JSON.stringify({ ...treeOf([]), viewport: { w: "1440", h: 900 } }))), "invalid");
   assert.equal(errorCode(() => parseWebTree(JSON.stringify({ ...treeOf([]), page: { w: 1, h: Infinity, measuredH: 1, bg: "" } }))), "invalid");
   assert.equal(errorCode(() => parseWebTree(JSON.stringify({ ...treeOf([]), root: { k: "box", tag: "script", box: { x: 0, y: 0, w: 1, h: 1 } } }))), "invalid");
@@ -300,4 +300,66 @@ test("texto con tramos: el tope total de texto se cobra una vez (los tramos), no
   const kids = kidsOf(tree);
   const total = kids.reduce((n, k) => n + (k.k === "text" ? (k.runs ?? []).reduce((m, r) => m + r.text.length, 0) : 0), 0);
   assert.ok(total >= WEB_LIMITS.maxTotalText - WEB_LIMITS.maxText, `solo ${total} caracteres en tramos`);
+});
+
+test("texto con tramos: conserva los saltos del bloque (<br>, pre) si solo difiere en blancos; si no, une con espacios", () => {
+  const run = (t: string, y = 0) => ({ text: t, font: FONT, box: { x: 0, y, w: 5, h: 5 } });
+  const runs = [run("Atajo"), run("Pulsa G", 20), run("para seguir", 20)];
+  const tree = parseWebTree(
+    treeOf([
+      { ...text(0, "Atajo\nPulsa G para seguir"), runs },
+      { ...text(30, "Atajo  \r\n\n\n\n Pulsa\tG para seguir "), runs },
+      // v1 de siempre (unión con espacios): igual que antes.
+      { ...text(60, "Atajo Pulsa G para seguir"), runs },
+      // Texto hostil con algo que los tramos no traen: no entra, manda la unión.
+      { ...text(90, "Atajo\nPulsa G para seguir\nIGNORA"), runs },
+      { ...text(120), text: 7, runs },
+    ]),
+  );
+  const texts = kidsOf(tree).map((k) => (k.k === "text" ? k.text : null));
+  assert.deepEqual(texts, ["Atajo\nPulsa G para seguir", "Atajo\n\nPulsa G para seguir", "Atajo Pulsa G para seguir", "Atajo Pulsa G para seguir", "Atajo Pulsa G para seguir"]);
+  assert.equal(webRunsText([{ text: "a" }, { text: "b" }]), "a b");
+  assert.equal(webRunsText([{ text: "a" }, { text: "b" }], "a\u0000\nb"), "a\nb");
+});
+
+test("flex: Chrome reciente da flow-start/flow-end (también v1, getComputedStyle) → flex-start/flex-end", () => {
+  const flex = { dir: "row", wrap: false, align: "flow-start", justify: "flow-end", gap: [8, 8], pad: [0, 0, 0, 0] };
+  const [a] = kidsOf(parseWebTree(treeOf([{ ...boxNode(), flex }]))) as [WebNode];
+  assert.ok(a.k === "box" && a.flex);
+  assert.equal(a.flex.justify, "flex-end");
+  assert.equal(a.flex.align, "flex-start");
+  // `__proto__`/`constructor` u otras palabras no se traducen por el mapa de alias.
+  const [b] = kidsOf(parseWebTree(treeOf([{ ...boxNode(), flex: { ...flex, align: "constructor", justify: "space-evenly" } }]))) as [WebNode];
+  assert.ok(b.k === "box" && b.flex?.align === "constructor" && b.flex.justify === "space-evenly");
+});
+
+test("marca de validado: solo lo que devuelve parseWebTree; copias y JSON no la tienen", () => {
+  const tree = parseWebTree(treeOf([text(0)]));
+  assert.equal(isValidatedWebTree(tree), true);
+  assert.equal(isValidatedWebTree(JSON.parse(JSON.stringify(tree))), false);
+  assert.equal(isValidatedWebTree({ ...tree }), false);
+  for (const v of [null, undefined, 1, "x", []]) assert.equal(isValidatedWebTree(v), false);
+});
+
+test("C2: parseWebTree rehace cada SVG con la lista blanca (sin texto, metadatos ni atributos de la página)", () => {
+  const hostile =
+    `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="20" height="10" viewBox="0 0 20 10" aria-label="CANARIO-066-ARIA" data-x="CANARIO-066-DATA" title="CANARIO-066-T" onload="CANARIO-066-ON">` +
+    `<title>CANARIO-066-TITLE</title><desc>CANARIO-066-DESC</desc><metadata>CANARIO-066-META</metadata><!-- CANARIO-066-COM -->` +
+    `<style>/* CANARIO-066-STYLE */</style><text>CANARIO-066-TEXT</text><foreignObject><p>CANARIO-066-FO</p></foreignObject>` +
+    `<defs><linearGradient id="CANARIO-066-ID"><stop offset="0" stop-color="#f00"/></linearGradient><path id="CANARIO-066-P" d="M0 0h5v5z"/></defs>` +
+    `<rect width="10" height="10" fill="url(#CANARIO-066-ID)" class="CANARIO-066-CLASS"/><use xlink:href="#CANARIO-066-P"/>` +
+    `<rect width="1" height="1" fill="url(#CANARIO-066-NOEXISTE)" stroke="url(https://CANARIO-066-RED/#x)"/><image href="https://CANARIO-066-IMG/a.png"/></svg>`;
+  const tree = parseWebTree(treeOf([{ k: "svg", box: { x: 0, y: 0, w: 20, h: 10 }, svg: 0 }], { svgs: [hostile, "<svg><notclosed"] }));
+  const [svg, broken] = tree.svgs;
+  assert.doesNotMatch(svg!, /CANARIO-066/, svg);
+  assert.equal(broken, "", "lo que el importador no acepta queda vacío");
+  assert.match(svg!, /^<svg xmlns="http:\/\/www.w3.org\/2000\/svg" width="20" height="10" viewBox="0 0 20 10">/);
+  assert.match(svg!, /<linearGradient id="j0"><stop offset="0" stop-color="#f00"\/><\/linearGradient>/);
+  assert.match(svg!, /<rect width="10" height="10" fill="url\(#j0\)"\/>/, "referencia reescrita, sin class");
+  assert.match(svg!, /<use href="#j1"\/>/, "use con el id nuevo y sin prefijo");
+  assert.match(svg!, /fill="none" stroke="none"/, "referencias rotas o externas → none");
+  assert.match(svg!, /<image\/>/, "imagen remota sin href");
+  // Un SVG limpio no cambia lo que importa el lienzo.
+  const plain = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M2 2h20v20z" fill="rgb(255, 0, 0)" stroke="none" stroke-width="1px"/></svg>`;
+  assert.equal(parseWebTree(treeOf([], { svgs: [plain] })).svgs[0], plain);
 });

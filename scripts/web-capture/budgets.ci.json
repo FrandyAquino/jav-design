@@ -1,0 +1,144 @@
+{
+  "version": 1,
+  "$comment": "NO CALIBRADO EN CI. Derivado mecánicamente de budgets.json (v2 local, F1-T10, 2026-12-04) con la regla inicial de F0 (spec 066 · D14, D15): ms ×2, puntuaciones −2 (mínimo 0) y los mismos nodos. En esta máquina no hay Chrome for Testing de Linux: ninguno de estos números se ha medido en `performance.yml` (Chrome for Testing 143.0.7499.40, ubuntu-22.04). Mientras tanto el paso de `performance.yml` es informativo (`continue-on-error: true`); al calibrar con la primera corrida de CI de v2, escribir aquí la evidencia y quitar `continue-on-error`. Nunca relajar sin ella. `defaults.requireTargetsImproved` (M6): cada región `target` estrictamente mejor que v1; CI corre `--extractor v1,auto` y la compara con el v1 de la misma corrida. Que no mejore es umbral (informativo mientras no esté calibrado); que falte la medida de un lado es integridad. Un fixture servido por v1 en `auto` por `preferV1` (tabla) cuenta como igual a v1.",
+  "defaults": {
+    "requireTargetsImproved": true
+  },
+  "fixtures": {
+    "dialogo": {
+      "minScore": 96.0,
+      "minRegionScore": {
+        "fondo": 92.7,
+        "lista": 93.8,
+        "dialogo": 93.2,
+        "menu-resultado": 91.3
+      },
+      "maxTotalMs": 3700,
+      "maxNodes": 104,
+      "maxStageMs": {
+        "editorImport": 3800
+      }
+    },
+    "popover": {
+      "minScore": 96.1,
+      "minRegionScore": {
+        "barra": 92.6,
+        "tablero": 92.9,
+        "popover": 93.3,
+        "aviso": 83.4
+      },
+      "maxTotalMs": 3700,
+      "maxNodes": 71,
+      "maxStageMs": {
+        "editorImport": 3600
+      }
+    },
+    "shadow": {
+      "minScore": 96.2,
+      "minRegionScore": {
+        "cabecera": 87.9,
+        "tarjetas": 89.0,
+        "sombra": 89.4
+      },
+      "maxTotalMs": 3500,
+      "maxNodes": 38,
+      "maxStageMs": {
+        "editorImport": 3900
+      }
+    },
+    "pseudo": {
+      "minScore": 96.1,
+      "minRegionScore": {
+        "ficha": 91.8,
+        "listas": 91.2,
+        "historial": 94.6
+      },
+      "maxTotalMs": 3600,
+      "maxNodes": 54,
+      "maxStageMs": {
+        "editorImport": 3800
+      }
+    },
+    "grid": {
+      "minScore": 96.4,
+      "minRegionScore": {
+        "rejilla": 95.1,
+        "tarjeta-alta": 95.9,
+        "leyenda": 89.6
+      },
+      "maxTotalMs": 3600,
+      "maxNodes": 43,
+      "maxStageMs": {
+        "editorImport": 3700
+      }
+    },
+    "transform": {
+      "minScore": 96.1,
+      "minRegionScore": {
+        "mesa": 94.0,
+        "giro-12": 91.0,
+        "giro-30": 94.3,
+        "escala": 88.1
+      },
+      "maxTotalMs": 3600,
+      "maxNodes": 32,
+      "maxStageMs": {
+        "editorImport": 3600
+      }
+    },
+    "tabla": {
+      "minScore": 86.4,
+      "minRegionScore": {
+        "cabecera": 92.0,
+        "tabla": 85.3
+      },
+      "maxTotalMs": 4900,
+      "maxNodes": 1557,
+      "maxStageMs": {
+        "editorImport": 5000
+      }
+    },
+    "formulario": {
+      "minScore": 92.1,
+      "minRegionScore": {
+        "datos": 91.0,
+        "preferencias": 87.5,
+        "acceso": 93.2
+      },
+      "maxTotalMs": 3700,
+      "maxNodes": 56,
+      "maxStageMs": {
+        "editorImport": 3800
+      }
+    },
+    "fuente-propia": {
+      "minScore": 94.8,
+      "minRegionScore": {
+        "titular": 84.0,
+        "precios": 91.5,
+        "parrafos": 89.1
+      },
+      "maxTotalMs": 3600,
+      "maxNodes": 50,
+      "maxStageMs": {
+        "editorImport": 3800
+      }
+    },
+    "estado-vivo": {
+      "minScore": 95.8,
+      "minRegionScore": {
+        "campos": 95.5,
+        "actividad": 94.1,
+        "grafico": 82.3,
+        "sombra": 95.8,
+        "dialogo": 88.9,
+        "popover": 87.1
+      },
+      "maxTotalMs": 3700,
+      "maxNodes": 105,
+      "maxStageMs": {
+        "editorImport": 3900
+      }
+    }
+  }
+}

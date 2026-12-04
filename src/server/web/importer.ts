@@ -2,14 +2,22 @@
 // servidor; reloj total de 45 s; cada petición del navegador se pausa (`Fetch.requestPaused`), la decide la
 // política, la carga el servidor (`fetcher`) y se entrega con `Fetch.fulfillRequest`. Pase lo que pase (éxito,
 // error, cancelación, tiempo agotado o apagado), el `finally` mata el grupo de procesos y borra el perfil.
+//
+// Spec 066 · D5 (F1-T9): `extractor` elige cómo se extrae la página ya cargada. `auto` (por defecto) prueba v2
+// (`extractV2.ts`: snapshot + worker, con el hilo precalentado en `launch`) y, ante cualquier `V2FallbackReason`,
+// ejecuta v1 (`extractExpression`) en la misma pestaña, dentro del mismo reloj. `v2` no tiene reserva (bancos);
+// `v1` es el camino de 025 tal cual (sin hilo, sin sondeo, sin snapshot). El contrato `WebCapture` no cambia.
 import { type WebImportStep } from "../../core/editorProtocol.ts";
 import { oneLine } from "../../core/model/text.ts";
 import { CUSTOM_WEB_HEIGHT, MAX_WEB_WIDTH, MIN_WEB_WIDTH, WEB_DEVICES, webUserAgent } from "../../core/web/devices.ts";
 import { type WebUrlProblem, WebUrlError, webUrlMessage } from "../../core/web/urlPolicy.ts";
-import { WEB_LIMITS } from "../../core/web/webTree.ts";
-import { type CdpClient, type CdpParams, CdpClosedError, createCdp } from "./cdp.ts";
+import { parseWebTree, WEB_LIMITS, type WebTree } from "../../core/web/webTree.ts";
+import { type ExtractorMode, DEFAULT_EXTRACTOR_MODE, EXTRACTOR_MODES, type V2FallbackReason } from "./captureSource.ts";
+import { type CdpParams, CdpClosedError, createRawCdp, type RawCdpClient } from "./cdp.ts";
 import { type ChromeProcess, CHROME_MISSING_MESSAGE, type LaunchOptions, findChrome, launchChrome } from "./chrome.ts";
 import { eagerExpression, extractExpression, probeExpression, type SelectorProbe } from "./extract.ts";
+import { createDecoderPool, type DecoderPool, type SnapshotDecoderJob } from "./decoderPool.ts";
+import { extractV2, fallbackReasonOf, V2_AUTO_MAX_ELEMENTS, type V2Stage } from "./extractV2.ts";
 import { type FetchBlockReason, createFetchBudget, createFetcher } from "./fetcher.ts";
 import { type FaceSource, FONT_CAPTURE_LIMITS, resolveFonts } from "./fonts.ts";
 import type { NetPolicy, PageState } from "./netPolicy.ts";
@@ -34,6 +42,10 @@ export const IMPORTER_LIMITS = {
   selectorMs: 5000,
   selectorPollMs: 200,
   extractMs: 5000,
+  /** Toda la secuencia v2 (sondeo, snapshot, ayudante y worker); al pasarse, reserva a v1 (`cdpError`). */
+  v2Ms: 10_000,
+  /** Menos tiempo que esto para v2 (tras reservar `extractMs` + 1 s para v1) → v2 no se intenta (`disabled`). */
+  v2MinMs: 1000,
   /** Cuánto espera una importación nueva a que termine de limpiarse la anterior ya cancelada. */
   cancelWaitMs: 5000,
   /** Bytes de imágenes guardadas en memoria (respuestas `Image` y `data:` decodificadas). */
@@ -56,7 +68,39 @@ export interface WebImporterOptions {
   tmpRoot?: string;
   limits?: Partial<ImporterLimits>;
   launch?: (options: LaunchOptions) => Promise<ChromeProcess>;
+  /** Spec 066 · D5. Lo fija `main.ts` desde `JAV_WEB_EXTRACTOR` (solo el entorno del servidor). Por defecto `auto`. */
+  extractor?: ExtractorMode;
+  /** Hilos del decodificador v2 (uno por importación). Por defecto `createDecoderPool()`. */
+  decoderPool?: DecoderPool;
+  /** Informe por importación (bancos y pruebas): solo códigos y números, nunca texto de la página. */
+  onReport?: (report: WebExtractReport) => void;
+  /** Consola del servidor para el motivo de la reserva (solo el código). Por defecto `console.warn`. */
+  log?: (line: string) => void;
 }
+
+/** Lo que pasó en la extracción de una importación (spec 066 · D5, D14). Sin texto de la página. */
+export interface WebExtractReport {
+  mode: ExtractorMode;
+  /** Extractor que produjo `WebCapture.tree` (`null` si la importación falló antes o durante la extracción). */
+  extractor: "v1" | "v2" | null;
+  /** Motivo de la reserva a v1 (o del fallo de v2 en modo `v2`); `null` si v2 no falló o no se intentó. */
+  fallback: V2FallbackReason | null;
+  /** Respuestas de `sendRaw` que llegaron por el camino normal (D6). */
+  rawFallback: number;
+  ms: Partial<Record<V2Stage | "v1", number>>;
+  snapshotBytes: number | null;
+  elements: number | null;
+  workerStartupMs: number | null;
+}
+
+/** `JAV_WEB_EXTRACTOR` → modo; un valor desconocido o vacío es `auto` (D5). */
+export function extractorModeOf(value: string | undefined): ExtractorMode {
+  const v = (value ?? "").trim().toLowerCase();
+  return (EXTRACTOR_MODES as readonly string[]).includes(v) ? (v as ExtractorMode) : DEFAULT_EXTRACTOR_MODE;
+}
+
+/** Margen que se deja a v1 además de `extractMs` cuando v2 falla. */
+const V1_MARGIN_MS = 1000;
 
 const HTML_TYPES = new Set(["text/html", "application/xhtml+xml"]);
 
@@ -154,6 +198,9 @@ export function createWebImporter(options: WebImporterOptions): WebImporter {
         process.platform,
       ));
   const launch = options.launch ?? launchChrome;
+  const mode: ExtractorMode = options.extractor ?? DEFAULT_EXTRACTOR_MODE;
+  const pool: DecoderPool | null = mode === "v1" ? null : (options.decoderPool ?? createDecoderPool());
+  const log = options.log ?? ((line: string) => console.warn(line));
   let running = false;
   let disposed = false;
   let current: { done: Promise<unknown>; abort: (e: WebImportError) => void; aborted: () => boolean; idle: Promise<void> } | null = null;
@@ -177,6 +224,7 @@ export function createWebImporter(options: WebImporterOptions): WebImporter {
     ctrl: AbortController,
     aborted: Promise<never>,
     abortWith: (e: WebImportError) => void,
+    deadline: number,
   ): Promise<WebCapture> {
     const guard = <T>(p: Promise<T>): Promise<T> => Promise.race([p, aborted]);
     const within = <T>(p: Promise<T>, ms: number, onTimeout: () => WebImportError): Promise<T> => {
@@ -209,11 +257,21 @@ export function createWebImporter(options: WebImporterOptions): WebImporter {
     const shownSelector = selector ? oneLine(selector, 40) : "";
 
     let chrome: ChromeProcess | null = null;
-    let cdp: CdpClient | null = null;
+    let cdp: RawCdpClient | null = null;
     let finished = false;
     let launching: Promise<ChromeProcess> | null = null;
+    let job: SnapshotDecoderJob | null = null;
+    const report: WebExtractReport = { mode, extractor: null, fallback: null, rawFallback: 0, ms: {}, snapshotBytes: null, elements: null, workerStartupMs: null };
     try {
       step("launch");
+      if (pool) {
+        // Precalentado (D4): el hilo arranca en paralelo con Chrome. Cancelar (`ctrl.signal`) lo termina.
+        try {
+          job = pool.start(ctrl.signal);
+        } catch {
+          job = null;
+        }
+      }
       launching = launch({ chromePath, size: { width: device.width, height: device.height }, ...(options.tmpRoot ? { tmpRoot: options.tmpRoot } : {}) });
       // Si se aborta mientras arranca, el proceso que llegue tarde también se mata (y su perfil se borra).
       launching.then((c) => (finished ? void c.kill() : undefined), () => {});
@@ -222,7 +280,7 @@ export function createWebImporter(options: WebImporterOptions): WebImporter {
       void proc.exited.then(() => {
         if (!finished) abortWith(crashed());
       });
-      const client = createCdp(proc.input, proc.output, {
+      const client = createRawCdp(proc.input, proc.output, {
         onFatal: (e: CdpClosedError) => {
           if (!finished) abortWith(e.reason === "tooBig" ? tooComplex() : crashed());
         },
@@ -410,17 +468,86 @@ export function createWebImporter(options: WebImporterOptions): WebImporter {
 
       step("extract");
       frozen = true;
-      const value = await evaluate(extractExpression(selector), limits.extractMs);
+      let value: unknown;
+      /** Árbol que v2 ya validó (`extractV2` corre `parseWebTree`): no se valida otra vez abajo. */
+      let v2Tree: WebTree | undefined;
+      /** `images`/`faces` del mismo `JSON.parse` de `extractV2`: el árbol v2 (≤ 4 MB) no se vuelve a parsear aquí. */
+      let v2Extras: { images: unknown; faces: unknown } | undefined;
+      let reason: V2FallbackReason | null = null;
+      if (mode !== "v1") {
+        // D5: v2 solo si queda tiempo para él y, después, para la reserva v1 dentro del reloj total.
+        const budgetMs = Math.min(limits.v2Ms, deadline - Date.now() - limits.extractMs - V1_MARGIN_MS);
+        if (budgetMs < limits.v2MinMs) {
+          reason = "disabled";
+          await job?.close().catch(() => {});
+        } else {
+          try {
+            const out = await extractV2({
+              client,
+              target: { sessionId, contextId },
+              job,
+              selector,
+              viewport: { w: device.width, h: device.height },
+              // F1-T10: en `auto`, una página grande va directa a v1 (`preferV1`); `v2` forzado no tiene ese corte.
+              ...(mode === "auto" ? { preferV1Above: V2_AUTO_MAX_ELEMENTS } : {}),
+              budgetMs,
+              guard,
+              ms: report.ms,
+            });
+            value = out.json;
+            v2Tree = out.tree;
+            v2Extras = out.extras;
+            report.extractor = "v2";
+            report.elements = out.elements;
+            report.snapshotBytes = out.snapshotBytes;
+          } catch (e) {
+            reason = fallbackReasonOf(e);
+            if (reason === null) throw e;
+          }
+        }
+        report.workerStartupMs = job?.startupMs ?? null;
+        report.rawFallback = client.rawStats().rawFallback;
+        if (reason !== null) {
+          report.fallback = reason;
+          // Solo el código del catálogo y contadores: nunca texto de la página (C2, C3).
+          log(`[importar web] extractor v2 → ${mode === "v2" ? "fallo sin reserva" : "reserva v1"}: ${reason} (rawFallback=${report.rawFallback})`);
+          if (mode === "v2") throw tooComplex();
+        } else if (report.rawFallback > 0) {
+          log(`[importar web] extractor v2: rawFallback=${report.rawFallback}`);
+        }
+      }
+      if (report.extractor === null) {
+        const t0 = performance.now();
+        value = await evaluate(extractExpression(selector), limits.extractMs);
+        report.ms.v1 = Math.round((performance.now() - t0) * 10) / 10;
+        report.extractor = "v1";
+      }
       if (typeof value !== "string" || value.length > WEB_LIMITS.maxJsonChars) throw tooComplex();
       let parsed: CdpParams;
-      try {
-        parsed = rec(JSON.parse(value));
-      } catch {
-        throw tooComplex();
+      if (v2Tree && v2Extras) {
+        // v2 nunca trae `error` (el selector ya se resolvió) y su árbol ya está parseado y validado.
+        parsed = { images: v2Extras.images, faces: v2Extras.faces };
+      } else {
+        try {
+          parsed = rec(JSON.parse(value));
+        } catch {
+          throw tooComplex();
+        }
       }
       if (parsed.error === "selectorInvalid") throw err("selectorInvalid", `el selector «${shownSelector}» no es válido`);
       if (parsed.error === "selectorMissing") throw err("selectorMissing", `ningún elemento coincide con «${shownSelector}»`);
       if (parsed.error === "selectorEmpty") throw err("selectorEmpty", `el elemento «${shownSelector}» no se ve (mide 0 × 0)`);
+      // Una sola validación del árbol por importación, sobre el JSON ya parseado: `webRpc` usa `parsed` sin repetirla
+      // (antes: `JSON.parse` aquí y `parseWebTree` entero otra vez allí). Si no pasa, `webRpc` revalida `tree` y da
+      // su error de siempre («nada que importar» / «demasiado compleja»).
+      let tree: WebTree | undefined = v2Tree;
+      if (!tree) {
+        try {
+          tree = parseWebTree(parsed);
+        } catch {
+          tree = undefined;
+        }
+      }
 
       // ── Imágenes: solo lo que la página cargó (o venía en `data:`), nunca una petición nueva ────────
       step("images");
@@ -448,19 +575,26 @@ export function createWebImporter(options: WebImporterOptions): WebImporter {
       }
       const fonts = resolveFonts([...faces, ...fontSheets], fontFiles);
 
-      return { tree: value, images, origin: page.origin, blocked, ...(fonts.length > 0 ? { fonts } : {}) };
+      return { tree: value, ...(tree ? { parsed: tree } : {}), images, origin: page.origin, blocked, ...(fonts.length > 0 ? { fonts } : {}) };
     } catch (e) {
       // Errores de CDP, de spawn o del disco no llevan nada de la página, pero tampoco tienen copy: «se cerró».
       if (!(e instanceof WebImportError)) throw crashed();
       throw e;
     } finally {
       finished = true;
+      // El hilo del decodificador muere siempre (éxito, error, cancelación o tiempo), antes que Chrome.
+      await job?.close().catch(() => {});
       cdp?.close();
       // Abortada mientras arrancaba: se espera (con tope) al proceso que llegue tarde y se mata aquí, para que
       // `done` no se resuelva con un Chrome vivo y la siguiente importación nunca conviva con él.
       const late = chrome ?? (launching ? await Promise.race([launching.catch(() => null), delay(limits.launchMs).then(() => null)]) : null);
       // Un fallo al matarlo no debe tapar el motivo real de la importación.
       await late?.kill().catch(() => {});
+      try {
+        options.onReport?.(report);
+      } catch {
+        /* un oyente roto no cambia el resultado */
+      }
     }
   }
 
@@ -491,7 +625,7 @@ export function createWebImporter(options: WebImporterOptions): WebImporter {
       const timer = setTimeout(() => abortWith(err("timeout", "la importación superó el tiempo máximo (45 s)")), limits.totalMs);
       if (hooks.signal?.aborted) cancel();
       hooks.signal?.addEventListener("abort", cancel, { once: true });
-      const done = run(req, hooks, ctrl, aborted, abortWith);
+      const done = run(req, hooks, ctrl, aborted, abortWith, Date.now() + limits.totalMs);
       current = { done, abort: abortWith, aborted: () => abortError !== null, idle };
       try {
         const result = await done;

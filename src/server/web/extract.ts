@@ -3,8 +3,10 @@
 // sustituir `getComputedStyle`, `getBoundingClientRect` ni prototipos. Por eso no usan imports, ni nada de
 // fuera de su propio cuerpo, y son síncronas (instantánea atómica: la página no intercala código a mitad).
 // El resultado vuelve como cadena JSON y el servidor lo trata como dato hostil (`parseWebTree`).
+import { WEB_SVG_ATTRS, WEB_SVG_ELEMENTS } from "../../core/web/webSvg.ts";
 import { WEB_LIMITS } from "../../core/web/webTree.ts";
 import { FONT_CAPTURE_LIMITS } from "./fonts.ts";
+import { type CleanSvgCopy, cleanSvgCopy } from "./svgCopy.ts";
 
 export interface ExtractOptions {
   selector: string | null;
@@ -23,6 +25,9 @@ export interface ExtractOptions {
   maxFaceChars: number;
   /** Caracteres máximos de una imagen `data:` (las mayores quedan como rectángulo gris). */
   maxDataUrl: number;
+  /** Lista blanca de la copia del SVG (`core/web/webSvg.ts`, C2), la misma que v2. */
+  svgElements: readonly string[];
+  svgAttrs: readonly string[];
 }
 
 export type SelectorProbe = "ok" | "invalid" | "missing" | "empty";
@@ -44,6 +49,8 @@ export function extractOptions(selector: string | null): ExtractOptions {
     maxFaceRules: FONT_CAPTURE_LIMITS.maxPageRules,
     maxFaceChars: FONT_CAPTURE_LIMITS.maxPageRuleChars,
     maxDataUrl: 1_500_000,
+    svgElements: WEB_SVG_ELEMENTS,
+    svgAttrs: WEB_SVG_ATTRS,
   };
 }
 
@@ -53,7 +60,7 @@ const PRELUDE = "var __name = function (f) { return f; };";
 
 /** Expresión para `Runtime.evaluate` que devuelve el árbol como cadena JSON. */
 export function extractExpression(selector: string | null): string {
-  return `(function () { ${PRELUDE} return (${extractPage.toString()})(${JSON.stringify(extractOptions(selector))}); })()`;
+  return `(function () { ${PRELUDE} return (${extractPage.toString()})(${JSON.stringify(extractOptions(selector))}, (${cleanSvgCopy.toString()})); })()`;
 }
 
 /** Expresión que comprueba el selector: "ok" | "invalid" | "missing" | "empty". */
@@ -91,7 +98,7 @@ export function eagerImages(): number {
   return n;
 }
 
-export function extractPage(o: ExtractOptions): string {
+export function extractPage(o: ExtractOptions, cleanSvg: CleanSvgCopy): string {
   type Box = { x: number; y: number; w: number; h: number };
   type Out = Record<string, unknown>;
   const SKIP: Record<string, true> = { script: true, style: true, template: true, noscript: true, head: true, meta: true, link: true, title: true, base: true };
@@ -279,13 +286,21 @@ export function extractPage(o: ExtractOptions): string {
     return raw.replace(/[ \t\n\f\r]+/g, " ").replace(/ ?\u2028 ?/g, "\n").trim();
   }
 
-  function rawText(node: Node): string {
+  /**
+   * Texto de `node` con `<br>` como `br`. Cada nodo de texto que se pinta con símbolos (`-webkit-text-security`
+   * efectivo en su elemento, C2) entra como una sola máscara fija: lo público de alrededor se conserva y del
+   * protegido no sale ni el contenido ni la longitud.
+   */
+  function rawText(node: Node, br = "\u2028"): string {
     let out = "";
     const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
     let n: Node | null = walker.nextNode();
     while (n) {
-      if (n.nodeType === 3) out += (n as Text).data;
-      else if ((n as Element).tagName === "BR") out += "\u2028";
+      if (n.nodeType === 3) {
+        const data = (n as Text).data;
+        const parent = n.parentElement;
+        out += parent && secured(getComputedStyle(parent)) ? mask(data) : data;
+      } else if ((n as Element).tagName === "BR") out += br;
       n = walker.nextNode();
     }
     return out;
@@ -349,6 +364,7 @@ export function extractPage(o: ExtractOptions): string {
     return {
       dir: cs.flexDirection,
       wrap: cs.flexWrap !== "nowrap",
+      // Chrome reciente da `flow-start`/`flow-end`: los normaliza `parseWebTree` (`webFlexKeyword`), igual que en v2.
       align: cs.alignItems,
       justify: cs.justifyContent,
       gap: [gap(cs.rowGap), gap(cs.columnGap)],
@@ -382,6 +398,7 @@ export function extractPage(o: ExtractOptions): string {
       const pcs = getComputedStyle(parent);
       if (pcs.visibility === "hidden") continue;
       const font = fontOf(pcs);
+      const hide = secured(pcs);
       const re = /\S+/g;
       let m: RegExpExecArray | null;
       while ((m = re.exec(n.data))) {
@@ -397,12 +414,13 @@ export function extractPage(o: ExtractOptions): string {
         if (!q) continue;
         const c = cur as Cur | null;
         if (c && c.node === n && Math.abs(q.top - c.t) < 1 && q.left >= c.l) {
-          c.text += " " + m[0];
+          // Un texto secreto es una sola máscara por tramo: añadir una por palabra revelaría cuántas hay.
+          if (!hide) c.text += " " + m[0];
           c.r = Math.max(c.r, q.right);
           c.b = Math.max(c.b, q.bottom);
         } else {
           flush();
-          cur = { node: n, font, text: m[0], l: q.left, t: q.top, r: q.right, b: q.bottom };
+          cur = { node: n, font, text: hide ? mask(m[0]) : m[0], l: q.left, t: q.top, r: q.right, b: q.bottom };
         }
       }
       flush();
@@ -411,45 +429,61 @@ export function extractPage(o: ExtractOptions): string {
     return out.length >= o.maxRuns ? null : out;
   }
 
-  function fieldText(el: Element, tag: string): { text: string; placeholder: boolean } {
+  /**
+   * ¿Pinta este estilo el texto con símbolos? (`-webkit-text-security` distinto de `none`, C2). Es heredado: el
+   * estilo de un elemento ya cubre el texto suelto de sus hijos que no lo anulen.
+   */
+  function secured(cs: CSSStyleDeclaration): boolean {
+    const v = cs.getPropertyValue("-webkit-text-security");
+    return v !== "" && v !== "none";
+  }
+
+  /**
+   * Texto que se ve con símbolos: ni su contenido ni su longitud salen (C2). Máscara fija (`WEB_SECRET_MASK`, la de
+   * los campos y la de v2) en lugar de lo que no es espacio; los espacios de los bordes se conservan.
+   */
+  function mask(t: string): string {
+    return /\S/u.test(t) ? t.replace(/^(\s*)[\s\S]*?(\s*)$/u, "$1••••••••$2") : t;
+  }
+
+  function fieldText(el: Element, tag: string, cs: CSSStyleDeclaration): { text: string; placeholder: boolean } {
+    // Campo secreto (C2): contraseña o `<input>`/`<textarea>` con `-webkit-text-security`. Solo se mira si hay valor.
+    const secret = (tag === "input" || tag === "textarea") && secured(cs);
     if (tag === "input") {
       const input = el as HTMLInputElement;
       const type = (input.getAttribute("type") || "text").toLowerCase();
       if (type === "checkbox" || type === "radio" || type === "range" || type === "color" || type === "file") return { text: "", placeholder: false };
       // Solo el atributo de la página (nadie escribe). Una contraseña nunca sale: se enmascara.
       const value = input.getAttribute("value") || "";
-      if (type === "password") return value ? { text: "••••••••", placeholder: false } : { text: input.getAttribute("placeholder") || "", placeholder: true };
+      if (type === "password" || secret) return value ? { text: "••••••••", placeholder: false } : { text: input.getAttribute("placeholder") || "", placeholder: true };
       if (type === "submit" || type === "button" || type === "reset") return { text: value || (type === "reset" ? "Reset" : "Enviar"), placeholder: false };
       return value ? { text: value, placeholder: false } : { text: input.getAttribute("placeholder") || "", placeholder: true };
     }
     if (tag === "textarea") {
       const value = el.textContent || "";
+      if (secret) return value ? { text: "••••••••", placeholder: false } : { text: el.getAttribute("placeholder") || "", placeholder: true };
       return value ? { text: value, placeholder: false } : { text: el.getAttribute("placeholder") || "", placeholder: true };
     }
     if (tag === "select") {
       const sel = el as HTMLSelectElement;
       const opt = sel.options[sel.selectedIndex] || sel.options[0];
-      return { text: opt ? opt.textContent || "" : "", placeholder: false };
+      // La opción elegida se pinta con el estilo del select (o el suyo): protegida, sale solo la máscara (C2).
+      const label = opt ? rawText(opt, "") : "";
+      return { text: secured(cs) || (opt && secured(getComputedStyle(opt))) ? mask(label) : label, placeholder: false };
     }
-    return { text: el.textContent || "", placeholder: false };
+    // <button>: su texto con cada tramo protegido ya enmascarado (C2), sin saltos de `<br>` (como `textContent`).
+    return { text: rawText(el, ""), placeholder: false };
   }
 
   function serializeSvg(el: SVGSVGElement, box: Box): number {
     if (svgs.length >= o.maxSvgs) return -1;
     const copy = el.cloneNode(true) as SVGSVGElement;
     const src = [el as Element].concat(Array.prototype.slice.call(el.querySelectorAll("*")));
-    const dst = [copy as Element].concat(Array.prototype.slice.call(copy.querySelectorAll("*")));
-    for (let i = 0; i < src.length && i < dst.length; i++) {
-      const cs = getComputedStyle(src[i]);
-      const d = dst[i];
-      d.setAttribute("fill", cs.fill);
-      d.setAttribute("stroke", cs.stroke);
-      d.setAttribute("stroke-width", cs.strokeWidth);
-      if (cs.opacity !== "1") d.setAttribute("opacity", cs.opacity);
-      d.setAttribute("color", cs.color);
-      d.removeAttribute("class");
-      d.removeAttribute("style");
-    }
+    // Estilo computado materializado en la copia (pintura, `display`, `visibility`…: sin `<style>` ni `class` sus
+    // reglas ya no aplicarían) y lista blanca (C2): fuera `title`, `desc`, `metadata`, `text`, `foreignObject`,
+    // `script`, `style`, todo texto y los atributos que no son geometría, pintura o referencia interna; ids
+    // renombrados. Misma función que v2 (`svgCopy.ts`), emparejando original y copia por posición.
+    cleanSvg(copy, o, src);
     copy.setAttribute("width", String(box.w));
     copy.setAttribute("height", String(box.h));
     if (!copy.getAttribute("xmlns")) copy.setAttribute("xmlns", "http://www.w3.org/2000/svg");
@@ -513,7 +547,7 @@ export function extractPage(o: ExtractOptions): string {
         return;
       }
       if (FIELD[tag]) {
-        const f = fieldText(el, tag);
+        const f = fieldText(el, tag, cs);
         const s = styleOf(el, cs, box);
         nodes++;
         out.push({ k: "field", tag, box, style: s.style, text: clipText(collapse(f.text, tag === "textarea" ? "pre-wrap" : "normal")), font: fontOf(cs), placeholder: f.placeholder });
@@ -523,17 +557,20 @@ export function extractPage(o: ExtractOptions): string {
     if (tag === "svg" || PLACEHOLDER[tag] || FIELD[tag] || tag === "img") return;
 
     const s = hidden ? { style: {}, painted: false } : styleOf(el, cs, box);
-    const text = !hidden && inlineOnly(el) ? collapse(rawText(el), cs.whiteSpace) : "";
+    const plain = !hidden && inlineOnly(el) ? collapse(rawText(el), cs.whiteSpace) : "";
+    // `rawText` ya enmascara cada nodo de texto protegido (C2).
+    const text = plain;
     if (text) {
       const tbox = rangeBox(el) || box;
       const mixed = mixedStyle(el, cs);
       const runs = mixed && nodes < o.maxNodes - o.maxRuns ? runsOf(el) : null;
       let node: Out;
       if (runs && runs.length > 0) {
-        // El texto del bloque sale de los tramos: el tope de texto se cobra una sola vez.
+        // El tope de texto se cobra una sola vez, en los tramos. `text` es el del bloque (con sus saltos de línea)
+        // sin cobrar: `parseWebTree` (`webRunsText`) lo usa solo si coincide con los tramos.
         nodes += runs.length;
         for (const r of runs) r.text = clipText(r.text as string);
-        node = { k: "text", tag: short, box: tbox, text: runs.map((r) => r.text).join(" "), font: fontOf(cs), mixed: false, runs };
+        node = { k: "text", tag: short, box: tbox, text: text.slice(0, o.maxText), font: fontOf(cs), mixed: false, runs };
       } else {
         if (mixed) counts.mixed++;
         node = { k: "text", tag: short, box: tbox, text: clipText(text), font: fontOf(cs), mixed };
@@ -561,7 +598,8 @@ export function extractPage(o: ExtractOptions): string {
       }
       else if (n.nodeType === 3 && !hidden && (n as Text).data.trim()) {
         // Texto suelto entre bloques: un nodo de texto con el estilo del padre.
-        const t = collapse((n as Text).data, cs.whiteSpace);
+        const loose = collapse((n as Text).data, cs.whiteSpace);
+        const t = secured(cs) ? mask(loose) : loose;
         const tbox = t ? rangeBox(n) : null;
         if (t && tbox && nodes < o.maxNodes) {
           nodes++;

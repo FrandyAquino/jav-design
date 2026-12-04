@@ -1,0 +1,536 @@
+/**
+ * Orquestador del extractor v2 (spec 066 · D2–D5, § Fase 1; F1-T8). Puro: sin Node ni DOM. Corre en el worker
+ * (`server/web/snapshotWorker.ts`), nunca en el hilo principal.
+ *
+ * Dos fases, porque en medio el servidor llama al ayudante del mundo aislado:
+ *
+ * 1. `planDecode(rawOrView, opts) → PlannedDecode { plan, state }`: lee el snapshot (si llega crudo, con
+ *    `readSnapshot`), compone el árbol (`composeTree`) y devuelve los objetivos del ayudante (`plan`: SVG en línea y
+ *    capa superior por `backendNodeId`). Lanza `SnapshotError` `empty` si no hay nada visible o el selector no
+ *    está en el snapshot (la reserva v1 da entonces el mensaje de siempre), además de lo que lance el lector.
+ * 2. `finishDecode(planned, helperJson | null) → string`: une árbol + geometría + estilos + texto + campos + la
+ *    respuesta del ayudante en un `WebTree v2` con la **forma exacta de v1** (`server/web/extract.ts`):
+ *    `{ v: 2, viewport, page, root, images, svgs, counts, faces }`. Devuelve el JSON (≤ `WEB_LIMITS.maxJsonChars`,
+ *    si no `SnapshotError` `tooBig`). `finishDecode` es repetible: no muta `state`.
+ *
+ * `state` contiene la vista y el árbol compuesto (mapas, `Int32Array`, referencias cruzadas): **no es
+ * serializable** ni hace falta: vive en el worker entre los mensajes `decode` y `helper` y muere con él.
+ *
+ * Sin ayudante (`null`, o una respuesta inservible): los SVG salen como **marcadores** (una caja `tag: "svg"` sin
+ * pintura, para no romper la inferencia de auto layout de su contenedor), los `::backdrop` no salen y `faces`
+ * queda vacío. Con ayudante, un SVG que no volvió también queda como marcador.
+ *
+ * Capa superior: `planDecode` compone con la heurística (`position: fixed`). Si el ayudante enumeró la capa superior
+ * real (`topKnown`) y no coincide con la del plan, `finishDecode` vuelve a componer el árbol con ella
+ * (`composeTree · topLayer`): así un modal `absolute` sube con su `backdrop` desde el marco de la raíz (sin el giro ni
+ * el recorte de sus ancestros DOM, aunque uno de ellos se pode) y un `<dialog open>` no modal se recorta como
+ * cualquier otro elemento. El estado del plan no se toca (`finishDecode` sigue siendo repetible). Los SVG dentro de
+ * candidatos a capa superior (`<dialog open>`, `[popover]`) van al plan aunque el primer árbol los pode, así que un
+ * modal recuperado conserva sus iconos; un desplegable dentro de él sí sale enmascarado (no estaba en el plan). Sin
+ * raíz pero con candidatos sin subir, `planDecode` no declara `empty`: lo decide `finishDecode` tras el ayudante.
+ *
+ * Topes de v1 (`WEB_LIMITS`): `maxNodes` (en orden previo, los tramos cuentan como en v1), `maxText` y
+ * `maxTotalText` (con «…»), `maxRuns`, `maxSvgs`, `maxImages`; `maxVisited`, `maxDepth` y `maxPageHeight` los
+ * aplica `composeTree`. Además, los `data:` de imágenes y el XML de los SVG comparten un presupuesto
+ * (`ASSET_CHARS`) para que el JSON quepa en 4 MB: lo que no cabe queda como imagen no disponible o marcador.
+ *
+ * Texto como en v1: un elemento cuyos hijos son todos «en línea» (texto, elementos `display: inline` sin hojas,
+ * pseudo-elementos en línea sin pintura) es **un** bloque de texto (`textBlockOf`, tramos de `textBoxes`); si el
+ * elemento pinta algo, sale una caja con el texto dentro. El texto suelto entre bloques sale con la etiqueta de su
+ * padre. Los índices excluidos (C2: dentro de campos, sombras `user-agent`) nunca dan nodos de texto. Las cajas de
+ * los textos de fijos y capa superior se desplazan con su `dx`/`dy`; las de un texto girado pasan al sistema de su
+ * caja sin girar (D3).
+ */
+import { readSnapshot } from "./snapshotRead.ts";
+import { type HelperData, readHelper } from "./snapshotDecodeHelper.ts";
+import { lineTopShift, placeText } from "./snapshotDecodeText.ts";
+import { createWebImageList, webFieldLookOf, webFitOf, webFlexOf, webFontOf, webImageOf, webPageBgOf, webStyleOf, type WebImageList } from "./snapshotStyle.ts";
+import { domChildrenOf, isTextExcluded, selectNeedsHelper, textBlockOf, textLeavesOf, webFieldOf } from "./snapshotText.ts";
+import { type ComposedNode, type ComposedTree, composeTree } from "./snapshotTree.ts";
+import { SNAPSHOT_LIMITS, SNAPSHOT_NODE_TYPE, SnapshotError, type SnapshotHelperPlan, type SnapshotView, snapshotStyle } from "./snapshotTypes.ts";
+import { WEB_LIMITS, WEB_MAX_COORD, webRunsText, type WebCounts, type WebNode, type WebPlaceholderTag, type WebStyle } from "../webTree.ts";
+
+// ─── API ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Opciones de `decode` (D4); compatibles con `SnapshotDecodeOptions` del worker. */
+export interface DecodeOptions {
+  readonly viewport: { readonly w: number; readonly h: number };
+  /** `backendNodeId` del elemento del selector; sin él, la página entera desde `body`. */
+  readonly selectorBackendId?: number;
+  /** Corte por alto (px); `WEB_LIMITS.maxPageHeight` por defecto. */
+  readonly maxPageHeight?: number;
+}
+
+/** Estado entre las dos fases. Opaco para quien llama; no serializable (se queda en el worker). */
+export interface DecodeState {
+  readonly view: SnapshotView;
+  readonly tree: ComposedTree;
+  readonly opts: DecodeOptions;
+}
+
+export interface PlannedDecode {
+  /** Objetivos del ayudante (D4 `plan`): ≤ `maxSvgTargets` SVG y ≤ `maxTopLayerTargets` de la capa superior. */
+  readonly plan: SnapshotHelperPlan;
+  readonly state: DecodeState;
+}
+
+/** Presupuesto de caracteres (ya en JSON) para `data:` de imágenes y XML de SVG juntos. */
+export const ASSET_CHARS = 2_000_000;
+
+/** ¿Es ya una vista validada? (Una respuesta cruda de CDP nunca trae `Int32Array`.) */
+function isView(v: unknown): v is SnapshotView {
+  if (v === null || typeof v !== "object" || Array.isArray(v)) return false;
+  const docs = (v as { documents?: unknown }).documents;
+  if (!Array.isArray(docs) || docs.length === 0) return false;
+  const first = docs[0] as { nodes?: { parent?: unknown } } | null;
+  return !!first && typeof first === "object" && first.nodes?.parent instanceof Int32Array;
+}
+
+/**
+ * Fase 1: snapshot (crudo de CDP ya parseado, dato hostil, o `SnapshotView` validada) → plan del ayudante.
+ * Lanza `SnapshotError` (`contract`/`tooBig` del lector, `empty` si no hay raíz).
+ */
+export function planDecode(input: unknown, opts: DecodeOptions): PlannedDecode {
+  const view = isView(input) ? input : readSnapshot(input);
+  const tree = composeTree(view, {
+    viewport: opts.viewport,
+    selectorBackendId: opts.selectorBackendId,
+    maxPageHeight: opts.maxPageHeight ?? WEB_LIMITS.maxPageHeight,
+  });
+  if (tree.selector === "missing") throw new SnapshotError("empty", "decodificar: el selector no está en el snapshot");
+  // Sin raíz, pero con un candidato a capa superior sin subir (modal `absolute` bajo un ancestro con `opacity: 0`): aún
+  // no es `empty`, lo decide `finishDecode` cuando el ayudante enumere la capa superior real.
+  if (!tree.root && !tree.maybeTop) throw new SnapshotError("empty", "decodificar: nada visible");
+  return { plan: { ...tree.targets, select: selectTargets(tree) }, state: { view, tree, opts } };
+}
+
+/**
+ * Desplegables del árbol cuya etiqueta tiene que leer el ayudante (`selectNeedsHelper`, C2), en orden previo y como
+ * mucho `maxSelectTargets`; los demás salen enmascarados.
+ */
+function selectTargets(tree: ComposedTree): number[] {
+  const out: number[] = [];
+  const stack: ComposedNode[] = tree.root ? [tree.root] : [];
+  while (stack.length > 0 && out.length < SNAPSHOT_LIMITS.maxSelectTargets) {
+    const n = stack.pop() as ComposedNode;
+    if (n.leaf === "field" && selectNeedsHelper(tree.doc, n.node)) {
+      const id = tree.doc.nodes.backendId[n.node]!;
+      if (id > 0 && !out.includes(id)) out.push(id);
+    }
+    for (let i = n.children.length - 1; i >= 0; i--) stack.push(n.children[i]!);
+  }
+  return out;
+}
+
+/**
+ * Fase 2: une el árbol con la respuesta del ayudante (`null` = sin ayudante) y devuelve el JSON del `WebTree v2`.
+ * Lanza `SnapshotError` `empty` (nada que importar) o `tooBig` (> 4 MB aun sin fuentes).
+ */
+export function finishDecode(planned: PlannedDecode, helperJson: string | null): string {
+  const { view, opts } = planned.state;
+  let tree = planned.state.tree;
+  const helper = readHelper(helperJson, planned.plan);
+  if (helper?.topKnown && !sameIds(tree.top, helper.top)) {
+    // Lineal, como el primero; solo cuando la heurística no acertó.
+    tree = composeTree(view, { viewport: opts.viewport, selectorBackendId: opts.selectorBackendId, maxPageHeight: opts.maxPageHeight ?? WEB_LIMITS.maxPageHeight, topLayer: helper.top });
+    if (!tree.root) throw new SnapshotError("empty", "decodificar: nada visible");
+  }
+  const out = new Decoder(tree, helper).run(opts);
+  let json = JSON.stringify(out);
+  if (json.length > SNAPSHOT_LIMITS.maxTreeChars && out.faces.length > 0) {
+    // Las fuentes son lo único prescindible sin perder capas.
+    out.faces = [];
+    json = JSON.stringify(out);
+  }
+  if (json.length > SNAPSHOT_LIMITS.maxTreeChars) throw new SnapshotError("tooBig", "decodificar: el árbol pasa de 4 MB");
+  return json;
+}
+
+function sameIds(a: readonly number[], b: ReadonlySet<number>): boolean {
+  return a.length === b.size && a.every((id) => b.has(id));
+}
+
+// ─── Conversión ───────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Salida con la forma de v1 (`extract.ts`) y `v: 2`. */
+interface DecodedTree {
+  v: 2;
+  viewport: { w: number; h: number };
+  page: { w: number; h: number; measuredH: number; bg: string };
+  root: WebNode;
+  images: string[];
+  svgs: string[];
+  counts: Omit<WebCounts, "invalid">;
+  faces: { css: string; base: string }[];
+}
+
+const r2 = (n: number) => Math.round(Math.max(-WEB_MAX_COORD, Math.min(WEB_MAX_COORD, n)) * 100) / 100 || 0;
+const PLACEHOLDER_TAG: Readonly<Record<string, WebPlaceholderTag>> = { iframe: "iframe", frame: "iframe", video: "video", canvas: "canvas", embed: "embed", object: "object" };
+const isBr = (doc: ComposedTree["doc"], i: number) => doc.nodes.type[i] === SNAPSHOT_NODE_TYPE.element && doc.nodes.name[i] === "BR";
+
+class Decoder {
+  private readonly doc: ComposedTree["doc"];
+  private readonly images: WebImageList;
+  private readonly svgs: string[] = [];
+  private readonly counts: DecodedTree["counts"];
+  private nodes = 0;
+  private textLeft: number = WEB_LIMITS.maxTotalText;
+  private assetLeft = ASSET_CHARS;
+  /** Nodo del snapshot → su nodo compuesto (para los hijos del árbol compuesto en `textLeavesOf`). */
+  private readonly byNode = new Map<number, ComposedNode>();
+  private readonly inline = new Map<ComposedNode, boolean>();
+  private readonly painted = new Map<ComposedNode, boolean>();
+
+  constructor(
+    private readonly tree: ComposedTree,
+    private readonly helper: HelperData | null,
+  ) {
+    this.doc = tree.doc;
+    const c = tree.counts;
+    this.counts = { pseudo: c.pseudo, mixed: 0, transformed: 0, gradients: 0, placeholders: 0, lazy: 0, cut: { nodes: c.cut.nodes, depth: c.cut.depth, height: c.cut.height, text: false } };
+    this.images = this.budgetedImages(createWebImageList(WEB_LIMITS.maxImages));
+    const stack: ComposedNode[] = tree.root ? [tree.root] : [];
+    while (stack.length > 0) {
+      const n = stack.pop() as ComposedNode;
+      if (n.kind !== "backdrop" && !this.byNode.has(n.node)) this.byNode.set(n.node, n);
+      for (const k of n.children) stack.push(k);
+    }
+  }
+
+  run(opts: DecodeOptions): DecodedTree {
+    const root = this.tree.root;
+    if (!root) throw new SnapshotError("empty", "decodificar: nada visible");
+    let top = this.rootNode(root, opts.selectorBackendId === undefined);
+    if (!top) throw new SnapshotError("empty", "decodificar: nada que importar");
+    if (top.k === "box" && top.children.length === 0 && Object.keys(top.style).length === 0) throw new SnapshotError("empty", "decodificar: nada que importar");
+    const page = this.tree.page;
+    if (opts.selectorBackendId === undefined && top.k !== "box") top = { k: "box", tag: "body", box: { x: 0, y: 0, w: page.w, h: page.h }, style: {}, children: [top] };
+    return {
+      v: 2,
+      viewport: { w: r2(opts.viewport.w), h: r2(opts.viewport.h) },
+      page: { w: page.w, h: page.h, measuredH: page.measuredH, bg: webPageBgOf(this.doc) },
+      root: top,
+      images: this.images.urls.slice(),
+      svgs: this.svgs,
+      counts: this.counts,
+      faces: this.helper ? this.helper.faces.map((f) => ({ css: f.css, base: f.base })) : [],
+    };
+  }
+
+  // ── Presupuestos ──
+
+  private take(n: number): boolean {
+    if (this.nodes + n > WEB_LIMITS.maxNodes) {
+      this.counts.cut.nodes = true;
+      return false;
+    }
+    this.nodes += n;
+    return true;
+  }
+
+  /** Como `clipText` de v1: tope por texto y total, con «…». */
+  private clipText(t: string): string {
+    if (t.length > WEB_LIMITS.maxText) {
+      t = t.slice(0, WEB_LIMITS.maxText - 1) + "…";
+      this.counts.cut.text = true;
+    }
+    if (t.length > this.textLeft) {
+      t = this.textLeft > 1 ? t.slice(0, this.textLeft - 1) + "…" : "";
+      this.counts.cut.text = true;
+    }
+    this.textLeft -= t.length;
+    return t;
+  }
+
+  /** La lista de imágenes con el presupuesto de `data:` (una URL ya admitida no vuelve a cobrar). */
+  private budgetedImages(inner: WebImageList): WebImageList {
+    const known = new Set<string>();
+    return {
+      urls: inner.urls,
+      add: (url: string): number => {
+        if (typeof url !== "string") return -1;
+        if (!known.has(url) && /^data:/i.test(url)) {
+          const cost = url.length + 2;
+          if (cost > this.assetLeft) return -1;
+          const idx = inner.add(url);
+          if (idx >= 0 && !known.has(url)) {
+            known.add(url);
+            this.assetLeft -= cost;
+          }
+          return idx;
+        }
+        const idx = inner.add(url);
+        if (idx >= 0) known.add(url);
+        return idx;
+      },
+    };
+  }
+
+  // ── Clasificación ──
+
+  private style(n: ComposedNode): { style: WebStyle; painted: boolean } {
+    if (n.layout < 0) return { style: {}, painted: false };
+    const s = webStyleOf(this.doc, n.layout, { images: this.images, box: n.box });
+    if (s.gradient) this.counts.gradients++;
+    if (n.transformed) s.style.transformed = true;
+    return { style: s.style, painted: s.painted };
+  }
+
+  /** ¿Pinta algo propio? Sin cobrar imágenes ni contadores (solo para clasificar). */
+  private paints(n: ComposedNode): boolean {
+    let p = this.painted.get(n);
+    if (p === undefined) {
+      p = n.layout >= 0 && webStyleOf(this.doc, n.layout, { box: n.box }).painted;
+      this.painted.set(n, p);
+    }
+    return p;
+  }
+
+  private display(n: ComposedNode): string {
+    return n.layout >= 0 ? snapshotStyle(this.doc.layout, n.layout, "display") : "";
+  }
+
+  /** Hijo que va dentro de un bloque de texto de su padre (v1 `inlineOnly`, más pseudo en línea sin pintura). */
+  private inlineChild(k: ComposedNode): boolean {
+    if (k.kind === "text") return !k.abs && !isTextExcluded(this.doc, k.node);
+    if (k.kind === "backdrop" || k.leaf || k.abs || k.layer || k.group) return false;
+    if (this.display(k) !== "inline") return false;
+    if (k.kind === "pseudo") return !this.paints(k);
+    return this.inlineOnly(k);
+  }
+
+  private inlineOnly(n: ComposedNode): boolean {
+    let v = this.inline.get(n);
+    if (v === undefined) {
+      v = n.children.every((k) => this.inlineChild(k));
+      this.inline.set(n, v);
+    }
+    return v;
+  }
+
+  /** Hijos del árbol compuesto para `textLeavesOf`, con los `<br>` del DOM en su sitio (el árbol no los conserva). */
+  private readonly composedChildren = (i: number): readonly number[] => {
+    const c = this.byNode.get(i);
+    if (!c) return [];
+    const kids: number[] = [];
+    for (const k of c.children) if (k.kind !== "backdrop") kids.push(k.node);
+    const dom = domChildrenOf(this.doc, i);
+    if (!dom.some((d) => isBr(this.doc, d))) return kids;
+    const domSet = new Set(dom);
+    // Forma con fragmento (hijos que no son del DOM del anfitrión): orden compuesto, sin `<br>`.
+    if (!kids.every((k) => domSet.has(k))) return kids;
+    const set = new Set(kids);
+    return dom.filter((d) => set.has(d) || isBr(this.doc, d));
+  };
+
+  // ── Nodos ──
+
+  private rootNode(root: ComposedNode, page: boolean): WebNode | null {
+    if (!page) return this.node(root, "div");
+    // La raíz de la página siempre es una caja con la caja de la página (como v1).
+    if (root.kind !== "element" || root.leaf) return this.node(root, "body");
+    if (!this.take(1)) return null;
+    const { style } = root.hidden ? { style: {} } : this.style(root);
+    const children = this.childrenOf(root);
+    const node: WebNode = { k: "box", tag: root.tag, box: root.box, style, children };
+    const flex = root.hidden ? undefined : this.flex(root);
+    if (flex) node.flex = flex;
+    if (root.rot) node.rot = root.rot;
+    return node;
+  }
+
+  /** Hijos de una caja: texto en línea como un solo bloque o cada hijo por su cuenta. */
+  private childrenOf(n: ComposedNode): WebNode[] {
+    if (!n.hidden && n.children.length > 0 && this.inlineOnly(n)) {
+      const text = this.textNode(n, n.tag);
+      if (text) return [text];
+    }
+    return this.eachChild(n);
+  }
+
+  private eachChild(n: ComposedNode): WebNode[] {
+    const out: WebNode[] = [];
+    for (const k of n.children) {
+      const child = this.node(k, n.tag);
+      if (child) out.push(child);
+    }
+    return out;
+  }
+
+  private flex(n: ComposedNode) {
+    return n.layout >= 0 ? webFlexOf(this.doc, n.layout) : undefined;
+  }
+
+  private mark<T extends WebNode>(n: ComposedNode, node: T): T {
+    if (n.abs) node.abs = true;
+    if (n.rot) node.rot = n.rot;
+    if (n.transformed) this.counts.transformed++;
+    return node;
+  }
+
+  private node(n: ComposedNode, parentTag: string): WebNode | null {
+    if (n.kind === "backdrop") return this.backdrop(n);
+    if (n.kind === "text") {
+      const text = isTextExcluded(this.doc, n.node) ? null : this.textNode(n, parentTag);
+      // Texto de un intermedio descartado por el recorte: fuera del flujo de su nuevo padre.
+      if (text && n.abs) text.abs = true;
+      return text;
+    }
+    if (n.leaf) return this.leaf(n);
+    if (n.group) return this.group(n);
+    if (n.hidden) {
+      if (!this.take(1)) return null;
+      const children = this.childrenOf(n);
+      if (children.length === 0) {
+        this.nodes--;
+        return null;
+      }
+      return this.mark(n, { k: "box", tag: n.tag, box: n.box, style: {}, children });
+    }
+    // Pseudo-elemento: su propio texto (en los layouts del mismo nodo) o una caja con pintura.
+    const textOnly = n.kind === "pseudo" ? n.children.length === 0 : n.children.length > 0 && this.inlineOnly(n);
+    if (!this.take(1)) return null;
+    const { style, painted } = this.style(n);
+    if (textOnly) {
+      const text = this.textNode(n, n.tag);
+      if (text) {
+        if (!painted) {
+          this.nodes--;
+          if (n.abs) text.abs = true;
+          return text;
+        }
+        return this.mark(n, { k: "box", tag: n.tag, box: n.box, style, children: [text] });
+      }
+    }
+    // Sin texto visible: un pseudo no tiene más; un elemento en línea, sus hijos uno a uno (spans con pintura).
+    const children = textOnly ? (n.kind === "pseudo" ? [] : this.eachChild(n)) : this.childrenOf(n);
+    if ((n.box.w <= 0 || n.box.h <= 0) && children.length === 0) {
+      this.nodes--;
+      return null;
+    }
+    if (!painted && children.length === 0 && !style.clipsContent) {
+      this.nodes--;
+      return null;
+    }
+    const box: WebNode = { k: "box", tag: n.tag, box: n.box, style, children };
+    const flex = this.flex(n);
+    if (flex) box.flex = flex;
+    return this.mark(n, box);
+  }
+
+  /** Envoltorio de grupo (`snapshotTree`): solo opacidad y desenfoque, sin pintura propia ni auto layout. */
+  private group(n: ComposedNode): WebNode | null {
+    if (!this.take(1)) return null;
+    const children = this.eachChild(n);
+    if (children.length === 0) {
+      this.nodes--;
+      return null;
+    }
+    const s = n.layout >= 0 ? webStyleOf(this.doc, n.layout, { box: n.box }).style : {};
+    const style: WebStyle = {};
+    if (s.opacity !== undefined) style.opacity = s.opacity;
+    if (s.blur !== undefined) style.blur = s.blur;
+    return this.mark(n, { k: "box", tag: n.tag, box: n.box, style, children });
+  }
+
+  private backdrop(n: ComposedNode): WebNode | null {
+    const color = this.helper?.backdrop.get(this.doc.nodes.backendId[n.node]!);
+    if (!color || !this.take(1)) return null;
+    return { k: "box", tag: "backdrop", box: n.box, style: { bg: color }, children: [], abs: true };
+  }
+
+  private leaf(n: ComposedNode): WebNode | null {
+    const doc = this.doc;
+    if (n.leaf === "image") {
+      if (!this.take(1)) return null;
+      if (!doc.nodes.currentSourceURL.get(n.node)) this.counts.lazy++;
+      const image = webImageOf(doc, n.node, this.images);
+      return this.mark(n, { k: "image", tag: n.tag, box: n.box, style: this.style(n).style, image, fit: webFitOf(doc, n.layout) });
+    }
+    if (n.leaf === "placeholder") {
+      if (!this.take(1)) return null;
+      this.counts.placeholders++;
+      return this.mark(n, { k: "placeholder", tag: PLACEHOLDER_TAG[n.tag] ?? "iframe", box: n.box });
+    }
+    if (n.leaf === "svg") return this.svg(n);
+    // Desplegable: la etiqueta que el ayudante leyó de este select por identidad; sin ella, máscara (C2).
+    const label = this.helper?.select.get(doc.nodes.backendId[n.node]!);
+    const f = webFieldOf(doc, n.node, label ? { selectLabel: label } : {});
+    if (!f || !this.take(1)) return null;
+    let text: string;
+    if (f.secret) {
+      // La máscara o el placeholder nunca se recortan a medias: un «…» haría que el validador lo volviera a tapar.
+      text = f.text.length <= this.textLeft ? f.text : "";
+      this.textLeft -= text.length;
+    } else text = this.clipText(f.text);
+    const field: WebNode = { k: "field", tag: f.tag, box: n.box, style: this.style(n).style, text, font: webFontOf(doc, n.layout), placeholder: f.placeholder };
+    const look = webFieldLookOf(doc, n.layout);
+    if (f.control) {
+      // Con `appearance: none` la casilla la pinta la página (fondo, borde, radio): queda como un campo sin texto.
+      if (look.native) {
+        field.control = f.control;
+        if (f.checked) field.checked = true;
+        if (look.accent) field.accent = look.accent;
+      }
+    } else if (f.tag !== "button") {
+      field.pad = look.pad;
+      if (f.tag === "select" && look.native) field.arrow = true;
+    }
+    if (f.secret) field.secret = true;
+    return this.mark(n, field);
+  }
+
+  private svg(n: ComposedNode): WebNode | null {
+    if (!this.take(1)) return null;
+    const got = this.helper?.svg.get(this.doc.nodes.backendId[n.node]!);
+    const cost = got ? JSON.stringify(got.xml).length : 0;
+    if (!got || this.svgs.length >= WEB_LIMITS.maxSvgs || cost > this.assetLeft) {
+      // Marcador: ocupa su sitio (auto layout) sin pintar nada.
+      return this.mark(n, { k: "box", tag: "svg", box: n.box, style: {}, children: [] });
+    }
+    this.assetLeft -= cost;
+    this.svgs.push(got.xml);
+    let box = n.box;
+    // Con giro, el tamaño CSS del ayudante es más fiable que el despejado del AABB (un SVG no trae `offsetRects`).
+    if (n.rot && got.size) {
+      const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
+      box = { x: r2(cx - got.size.w / 2), y: r2(cy - got.size.h / 2), w: r2(got.size.w), h: r2(got.size.h) };
+    }
+    return this.mark(n, { k: "svg", box, svg: this.svgs.length - 1 });
+  }
+
+  // ── Texto ──
+
+  /** Bloque de texto de `n` (sus hojas en el árbol compuesto) como nodo `text`; `null` si no hay nada visible. */
+  private textNode(n: ComposedNode, tag: string): Extract<WebNode, { k: "text" }> | null {
+    const doc = this.doc;
+    const leaves = textLeavesOf(doc, n.node, this.composedChildren);
+    if (leaves.length === 0) return null;
+    const font = n.layout >= 0 ? webFontOf(doc, n.layout) : undefined;
+    const block = textBlockOf(doc, leaves, { font, maxRuns: WEB_LIMITS.maxRuns, maxText: WEB_LIMITS.maxText });
+    if (!block) return null;
+    const placed = placeText(block, n);
+    let runs = placed.runs;
+    let mixed = block.mixed;
+    if (runs && !this.take(1 + runs.length)) {
+      // Sin sitio para los tramos: un solo estilo, como v1.
+      runs = undefined;
+      mixed = true;
+    }
+    if (!runs && !this.take(1)) return null;
+    if (mixed) this.counts.mixed++;
+    if (placed.transformed) this.counts.transformed++;
+    let node: Extract<WebNode, { k: "text" }>;
+    if (runs) {
+      for (const r of runs) r.text = this.clipText(r.text);
+      node = { k: "text", tag, box: placed.box, text: webRunsText(runs, block.text), font: block.font, mixed: false, runs };
+    } else {
+      // Sin giro: el redondeo del medio interlineado de Jav no puede dejar la letra 1 px por debajo de la página.
+      const up = placed.rot ? 0 : lineTopShift(placed.box.h, block.font.lineHeight);
+      const box = up > 0 ? { ...placed.box, y: Math.round((placed.box.y - up) * 100) / 100 } : placed.box;
+      node = { k: "text", tag, box, text: this.clipText(block.text), font: block.font, mixed };
+    }
+    if (placed.rot) node.rot = placed.rot;
+    return node;
+  }
+}
