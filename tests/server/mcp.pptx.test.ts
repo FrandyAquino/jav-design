@@ -10,6 +10,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { toolsFor } from "../../src/core/agents/settings.ts";
 import { serializePptx } from "../../src/server/export/pptx.ts";
+import { tsxChildEnv } from "../helpers/childEnv.ts";
 
 // MCP stdio real, HTTP de fixture y HOME temporal; ningún proveedor ni directorio del usuario.
 test("MCP PPTX: permiso, schema, formato, extensión incompatible y escritura sandbox", { timeout: 20000 }, async (t) => {
@@ -34,7 +35,7 @@ test("MCP PPTX: permiso, schema, formato, extensión incompatible y escritura sa
   const permitted = toolsFor({ level: "design", export: true, remoteImages: false }, "designer", false);
   assert.ok(permitted.includes("jav_export_presentation"));
   assert.ok(!toolsFor({ level: "design", export: false, remoteImages: false }, "designer", false).includes("jav_export_presentation"));
-  const transport = new StdioClientTransport({ command: process.execPath, args: [fileURLToPath(import.meta.resolve("tsx/cli")), fileURLToPath(new URL("../../src/server/mcp.ts", import.meta.url))], env: { HOME: dir, JAV_PORT: String((server.address() as AddressInfo).port), JAV_MCP_AUTOSTART: "0", JAV_ALLOWED_TOOLS: "jav_export_presentation", JAV_AGENT_NAME: "Prueba" }, stderr: "pipe" });
+  const transport = new StdioClientTransport({ command: process.execPath, args: [fileURLToPath(import.meta.resolve("tsx/cli")), fileURLToPath(new URL("../../src/server/mcp.ts", import.meta.url))], env: { ...tsxChildEnv(), HOME: dir, JAV_PORT: String((server.address() as AddressInfo).port), JAV_MCP_AUTOSTART: "0", JAV_ALLOWED_TOOLS: "jav_export_presentation", JAV_AGENT_NAME: "Prueba" }, stderr: "pipe" });
   await client.connect(transport);
   const listed = (await client.listTools()).tools;
   assert.deepEqual(listed.map((tool) => tool.name), ["jav_export_presentation"]);

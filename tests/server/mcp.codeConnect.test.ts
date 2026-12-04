@@ -10,6 +10,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { DocStore } from '../../src/server/storage/documents.ts';
 import { AttachmentStore } from '../../src/server/storage/attachments.ts';
 import { createRpc } from '../../src/server/api/rpc.ts';
+import { tsxChildEnv } from '../helpers/childEnv.ts';
 
 test('MCP React entrega avisos Code Connect tanto inline como al escribir archivos',{timeout:30000},async()=>{
   const dir=await mkdtemp(join(tmpdir(),'jav-mcp-handoff-')),store=new DocStore(join(dir,'docs'));
@@ -31,7 +32,7 @@ test('MCP React entrega avisos Code Connect tanto inline como al escribir archiv
     ]});
     await new Promise<void>(r=>http.listen(0,'127.0.0.1',r));
     const address=http.address();assert.ok(address&&typeof address!=='string');
-    await client.connect(new StdioClientTransport({command:process.execPath,args:[fileURLToPath(import.meta.resolve('tsx/cli')),fileURLToPath(new URL('../../src/server/mcp.ts',import.meta.url))],env:{JAV_PORT:String(address.port),JAV_ALLOWED_TOOLS:'jav_export_react',JAV_AGENT_NAME:'QA'},stderr:'pipe'}));
+    await client.connect(new StdioClientTransport({command:process.execPath,args:[fileURLToPath(import.meta.resolve('tsx/cli')),fileURLToPath(new URL('../../src/server/mcp.ts',import.meta.url))],env:{...tsxChildEnv(),JAV_PORT:String(address.port),JAV_ALLOWED_TOOLS:'jav_export_react',JAV_AGENT_NAME:'QA'},stderr:'pipe'}));
     for(const extra of [{},{dir:join(dir,'out')}]) {
       const result=await client.callTool({name:'jav_export_react',arguments:{id:'instance',...extra}});
       assert.notEqual(result.isError,true);

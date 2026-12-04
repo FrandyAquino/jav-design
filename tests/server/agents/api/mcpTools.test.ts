@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { createMcpToolSession, toolOutcome, TOOL_LIMITS } from "../../../../src/server/agents/api/mcpTools.ts";
+import { tsxChildEnv } from "../../../helpers/childEnv.ts";
 
 const fixture = fileURLToPath(new URL("../../../fixtures/api/fakeMcp.ts", import.meta.url));
 const tsx = fileURLToPath(import.meta.resolve("tsx/cli"));
@@ -11,7 +12,7 @@ test("MCP por stdio: solo las herramientas del turno, entorno mínimo y el proce
   try {
     const session = await createMcpToolSession({
       mcp: { command: process.execPath, args: [tsx, fixture] },
-      env: { JAV_ALLOWED_TOOLS: "jav_get_state,jav_env,jav_calls,shell" },
+      env: { ...tsxChildEnv(), JAV_ALLOWED_TOOLS: "jav_get_state,jav_env,jav_calls,shell" },
       allowed: ["jav_get_state", "jav_env", "jav_calls", "shell"],
       cwd: process.cwd(),
     });
@@ -30,7 +31,7 @@ test("MCP por stdio: solo las herramientas del turno, entorno mínimo y el proce
 });
 
 test("MCP: una herramienta fuera de la lista se rechaza sin ejecutarse", { timeout: 30_000 }, async () => {
-  const session = await createMcpToolSession({ mcp: { command: process.execPath, args: [tsx, fixture] }, env: {}, allowed: ["jav_calls"], cwd: process.cwd() });
+  const session = await createMcpToolSession({ mcp: { command: process.execPath, args: [tsx, fixture] }, env: tsxChildEnv(), allowed: ["jav_calls"], cwd: process.cwd() });
   try {
     const refused = await session.call("jav_get_state", {}, new AbortController().signal);
     assert.equal(refused.ok, false);
@@ -42,7 +43,7 @@ test("MCP: una herramienta fuera de la lista se rechaza sin ejecutarse", { timeo
 });
 
 test("MCP: cerrar mata el proceso hijo", { timeout: 30_000 }, async () => {
-  const session = await createMcpToolSession({ mcp: { command: process.execPath, args: [tsx, fixture] }, env: {}, allowed: ["jav_calls"], cwd: process.cwd() });
+  const session = await createMcpToolSession({ mcp: { command: process.execPath, args: [tsx, fixture] }, env: tsxChildEnv(), allowed: ["jav_calls"], cwd: process.cwd() });
   const pid = session.pid!;
   assert.ok(pid > 0);
   process.kill(pid, 0);

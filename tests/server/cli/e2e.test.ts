@@ -11,12 +11,12 @@ import { fileURLToPath } from "node:url";
 import { after, before, test } from "node:test";
 import { blankDocument } from "../../../src/core/library/starter.ts";
 import { sha256 } from "../../../src/server/cli/files.ts";
-import { findChrome } from "../../../src/server/web/chrome.ts";
+import { realChrome } from "../../helpers/realChrome.ts";
 
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 const BIN = join(ROOT, "bin", "jav.mjs");
 const FIXTURE = fileURLToPath(new URL("./fixtures/fake-agent.mjs", import.meta.url));
-const CHROME = findChrome(process.env, process.platform);
+const { skip: NO_CHROME } = realChrome();
 const HAS_EDITOR = existsSync(join(ROOT, "dist", "index.html"));
 const POSIX = process.platform !== "win32";
 
@@ -206,7 +206,7 @@ test("SIGTERM durante el trabajo: código 143 y limpieza", { skip: !POSIX && "se
 
 test(
   "render real con Chrome headless (solo imagen, sin agente): PNG, JPEG, WebP y PDF válidos",
-  { skip: (!CHROME && "sin Chrome") || (!HAS_EDITOR && "sin dist/ (npm run build)") },
+  { skip: NO_CHROME || (!HAS_EDITOR && "sin dist/ (npm run build)") },
   async () => {
     const before = await tempsNow();
     for (const [ext, magic] of [
@@ -236,7 +236,7 @@ test(
 
 test(
   "FIXTURE agente + imagen real: el render refleja el cambio del agente",
-  { skip: (!POSIX && "fixture POSIX") || (!CHROME && "sin Chrome") || (!HAS_EDITOR && "sin dist/") },
+  { skip: (!POSIX && "fixture POSIX") || NO_CHROME || (!HAS_EDITOR && "sin dist/") },
   async () => {
     const r = await jav(["-i", input, "-o", join(dir, "both.jav"), "--image", join(dir, "both.png"), "-p", "x", "--json", "--offline-fonts"], { FAKE_AGENT_MODE: "edit" });
     assert.equal(r.code, 0, r.stderr);

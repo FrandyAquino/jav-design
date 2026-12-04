@@ -14,6 +14,7 @@ import { DocStore } from "../../src/server/storage/documents.ts";
 import { AttachmentStore } from "../../src/server/storage/attachments.ts";
 import { createHttpHandler } from "../../src/server/http/router.ts";
 import { createAccessPolicy } from "../../src/server/http/access.ts";
+import { tsxChildEnv } from "../helpers/childEnv.ts";
 
 test("deck: MCP stdio real → HTTP → RPC → commit y permisos del catálogo, sin proveedor", { timeout: 20_000 }, async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "jav-deck-mcp-"));
@@ -44,7 +45,7 @@ test("deck: MCP stdio real → HTTP → RPC → commit y permisos del catálogo,
   assert.ok(!toolsFor({ level: "design", export: false, remoteImages: false }, "designer", true).includes("jav_create_deck"));
   const client = new Client({ name: "deck-test", version: "1.0.0" });
   const transport = new StdioClientTransport({ command: process.execPath, args: [tsx, mcp], env: {
-    JAV_PORT: String(port), JAV_ALLOWED_TOOLS: allowed.join(","), JAV_AGENT_NAME: "Nova · Diseñador", JAV_MCP_AUTOSTART: "0",
+    ...tsxChildEnv(), JAV_PORT: String(port), JAV_ALLOWED_TOOLS: allowed.join(","), JAV_AGENT_NAME: "Nova · Diseñador", JAV_MCP_AUTOSTART: "0",
   }, stderr: "pipe" });
   closeClient = () => client.close();
   await client.connect(transport);

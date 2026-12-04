@@ -25,6 +25,7 @@ import { createHttpHandler } from "../../src/server/http/router.ts";
 import { AttachmentStore } from "../../src/server/storage/attachments.ts";
 import { DocStore } from "../../src/server/storage/documents.ts";
 import type { GoogleFontCache } from "../../src/server/storage/fontCache.ts";
+import { tsxChildEnv } from "../helpers/childEnv.ts";
 
 const MCP = fileURLToPath(new URL("../../src/server/mcp.ts", import.meta.url));
 const TSX = fileURLToPath(import.meta.resolve("tsx/cli"));
@@ -90,7 +91,7 @@ async function startServer(dir: string, port = 0): Promise<Env> {
 async function connect(t: TestContext, env: Record<string, string>): Promise<Client> {
   const client = new Client({ name: "documents-test", version: "1.0.0" });
   // Sin heredar process.env: ni CI, ni ELECTRON_RUN_AS_NODE, ni claves.
-  const transport = new StdioClientTransport({ command: process.execPath, args: [TSX, MCP], env, stderr: "pipe" });
+  const transport = new StdioClientTransport({ command: process.execPath, args: [TSX, MCP], env: { ...tsxChildEnv(), ...env }, stderr: "pipe" });
   t.after(() => client.close());
   await client.connect(transport);
   return client;

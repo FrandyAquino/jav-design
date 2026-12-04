@@ -89,6 +89,11 @@ export function ancestors(paths: string[], home: string): string[] {
   return [...out];
 }
 
+/** `node_modules` y `package.json` de cada carpeta por encima de las raíces (hasta /, sin incluirla). */
+export function probeLiterals(roots: string[]): string[] {
+  return [...new Set(ancestors(roots, "").flatMap((d) => [join(d, "node_modules"), join(d, "package.json")]))];
+}
+
 export type ProfileOptions = { home?: string; tmp?: string; path?: string; ports?: number[] };
 
 /**
@@ -110,6 +115,10 @@ export function seatbeltProfile(root: string, opts: ProfileOptions = {}): string
     `(allow file-read* (literal "/Users") (literal ${quote(home)}) ${sub(roots)} ${sub(tmps)} ${sub(tools)})`,
     // realpath hace lstat de cada carpeta intermedia (~/.local, ~/.local/share…): solo sus metadatos.
     `(allow file-read-metadata ${[...ancestors([...roots, ...tools], home), ...ancestors(tmps, "")].map((p) => `(literal ${quote(p)})`).join(" ")})`,
+    // Los resolvedores (esbuild, Node) sondean node_modules y package.json de cada ancestro del repositorio y
+    // con EPERM fallan en vez de seguir (ENOENT sí lo toleran): solo esas rutas literales; del node_modules ajeno se
+    // ve el listado, nunca lo que hay dentro.
+    `(allow file-read* ${probeLiterals(roots).map((p) => `(literal ${quote(p)})`).join(" ")})`,
     `(deny file-read* ${sub(SECRET_DIRS.map((d) => join(home, d)))} ${SECRET_FILES.map((f) => `(literal ${quote(join(home, f))})`).join(" ")} ${sub(inRoot([".factory"]))} ${inRoot([".git/config"]).map((p) => `(literal ${quote(p)})`).join(" ")} ${roots.map((r) => `(regex #"^${r.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/(.*/)?\\.env(\\..*)?$")`).join(" ")})`,
     // Escritura: repositorio y temporal propio, pero ni .git (hooks que correrían fuera), ni .factory (el
     // registro), ni node_modules (código que luego corre sin sandbox en ui-shots o en tu día a día).
@@ -134,7 +143,11 @@ export function sandboxUsable(): boolean {
   return usable;
 }
 
-export type Sandboxed = { bin: string; args: string[]; mode: SandboxMode; reason?: string; env?: Record<string, string> };
+/** Lo que el sandbox deja sin probar, para el recibo: nunca se finge una cobertura que no hubo. */
+export const SANDBOX_CHROME_NOTE =
+  "pruebas con Chrome real saltadas (JAV_FACTORY_SANDBOX=1: Chrome no arranca dentro de sandbox-exec); se acreditan en CI («Chrome · selection · drag · prompt») y performance.yml";
+
+export type Sandboxed = { bin: string; args: string[]; mode: SandboxMode; reason?: string; note?: string; env?: Record<string, string> };
 
 /**
  * Cómo lanzar una comprobación: dentro del sandbox si se puede y se quiere; si no, sin él y con el motivo.
@@ -153,7 +166,9 @@ export function sandboxed(
     args: ["-p", seatbeltProfile(opts.root, { tmp: opts.tmp, ...(opts.ports ? { ports: opts.ports } : {}) }), bin, ...args],
     mode: "macos-seatbelt",
     // HOME, temporal y caché de npm propios (lo que se prueba crea ~/.jav-design en su HOME, no en el tuyo);
-    // git sin tu configuración global (está vetada).
-    env: { HOME: opts.tmp, TMPDIR: opts.tmp, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", npm_config_cache: join(opts.tmp, "npm-cache") },
+    // git sin tu configuración global (está vetada). JAV_FACTORY_SANDBOX=1 declara a las pruebas que Chrome no
+    // puede arrancar aquí (aborta con LaunchServices vetado): las de Chrome real se saltan con ese motivo.
+    env: { HOME: opts.tmp, TMPDIR: opts.tmp, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", npm_config_cache: join(opts.tmp, "npm-cache"), JAV_FACTORY_SANDBOX: "1" },
+    note: SANDBOX_CHROME_NOTE,
   };
 }

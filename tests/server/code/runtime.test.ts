@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
 import { createCodeRuntime, validateGeneratedNodes } from '../../../src/server/code/runtime.ts';
-import { findChrome } from '../../../src/server/web/chrome.ts';
-const chromePath = findChrome(process.env, process.platform);
-test('Chrome: React hooks/click produce new PNG; generator native output; cleanup', { skip: !chromePath }, async () => {
+import { realChrome } from '../../helpers/realChrome.ts';
+const { path: chromePath, skip: noChrome } = realChrome();
+test('Chrome: React hooks/click produce new PNG; generator native output; cleanup', { skip: noChrome }, async () => {
   const tmpRoot = await mkdtemp(join(tmpdir(), 'jav-code-test-'));
   const runtime = createCodeRuntime({ chromePath: chromePath!, tmpRoot });
   try {
@@ -21,7 +21,7 @@ test('Chrome: React hooks/click produce new PNG; generator native output; cleanu
     assert.deepEqual(await readdir(tmpRoot), []);
   } finally { await runtime.dispose(); await rm(tmpRoot,{recursive:true,force:true}); }
 });
-test('Chrome: network, file, parent/top access blocked; infinite loop terminates and slot recovers', { skip: !chromePath, timeout: 30000 }, async () => {
+test('Chrome: network, file, parent/top access blocked; infinite loop terminates and slot recovers', { skip: noChrome, timeout: 30000 }, async () => {
   let hits=0;
   const server=createServer((_req,res)=>{hits++;res.end('SECRET')});
   await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -47,7 +47,7 @@ test('generator accepts 32 node levels and literal text beginning with a currenc
  for(let i=1;i<32;i++)node={type:'frame',children:[node]};
  assert.doesNotThrow(()=>validateGeneratedNodes([node]));
 });
-test('Chrome: abort pending launch/input releases process and slot; navigation aborts', { skip: !chromePath, timeout: 25000 }, async()=>{
+test('Chrome: abort pending launch/input releases process and slot; navigation aborts', { skip: noChrome, timeout: 25000 }, async()=>{
  const tmpRoot=await mkdtemp(join(tmpdir(),'jav-code-cancel-'));
  const runtime=createCodeRuntime({chromePath:chromePath!,tmpRoot});
  try{

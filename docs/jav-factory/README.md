@@ -43,6 +43,17 @@ hace la fábrica; `advance` no puede forzarlas.
   otro puerto libre, ese no está vetado. Y `ui-shots` compila y arranca la app del candidato sin sandbox
   (por eso pide persona). `ui-shots` usa el puerto 4590; con varios worktrees comprobando a la vez, da a
   cada uno el suyo con `JAV_FACTORY_SHOTS_PORT=48xx`.
+- **`npm test` dentro del sandbox.** Pasa entero sin aflojar el perfil. Tres ajustes estrechos:
+  (1) los resolvedores (esbuild, Node) sondean `node_modules` y `package.json` de cada ancestro del repositorio
+  y con EPERM fallan («Cannot read directory "../node_modules"»): solo esas rutas literales son legibles
+  (`probeLiterals`; del `node_modules` ajeno se ve el listado, nunca su contenido). (2) Los hijos con entorno
+  mínimo que arrancan `tsx/cli` (MCP por stdio) abrían su IPC en `/tmp/tsx-<uid>` (EPERM → «Connection
+  closed»): las pruebas les pasan solo el `TMPDIR` del padre (`tests/helpers/childEnv.ts`); el hilo del
+  decodificador usa `TSX_DISABLE_CACHE=1`. (3) Chrome aborta (SIGABRT) con LaunchServices vetado, también con
+  `--no-sandbox`: el sandbox pone `JAV_FACTORY_SANDBOX=1` y las pruebas con Chrome real se saltan con ese
+  motivo (`tests/helpers/realChrome.ts`), igual que en CI sin Chrome; fuera del sandbox un fallo de Chrome
+  sigue siendo un fallo. El recibo de `test` lo declara en `sandboxNote`; se acreditan en el job de CI
+  «Chrome · selection · drag · prompt» y en `performance.yml`.
 - **Recibos auténticos.** Solo `typecheck`, `test`, `build`, `ui-shots` (catálogo cerrado), sin shell; log
   redactado con sha256 en `.factory/jobs/<id>/logs/`. Un `skipped` o un recibo de otro candidato no cuenta.
 - **La fábrica lanza a los revisores.** `review-run <id>` ejecuta en paralelo los carriles pendientes con su

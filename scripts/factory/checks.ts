@@ -141,7 +141,7 @@ async function runCheckIn(root: string, jobId: string, name: CheckName, signal: 
   const logSha256 = createHash("sha256").update(text).digest("hex");
 
   const after = currentCandidate(root);
-  const base = { name, exitCode, candidate: cand, durationMs, log: relative(root, logPath), logSha256, sandbox: run.mode, ...(run.reason ? { sandboxReason: run.reason } : {}) };
+  const base = { name, exitCode, candidate: cand, durationMs, log: relative(root, logPath), logSha256, sandbox: run.mode, ...(run.reason ? { sandboxReason: run.reason } : {}), ...(run.note && name === "test" ? { sandboxNote: run.note } : {}) };
   if (signal.aborted) return { ...base, status: "cancelled", reason: "cancelado" };
   if (after !== cand) return { ...base, status: "invalid", reason: `el árbol cambió durante la comprobación (${cand} → ${after})` };
   if (exitCode === null && durationMs >= timeoutOf(name)) return { ...base, status: "failed", reason: "tiempo agotado" };

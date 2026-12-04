@@ -274,7 +274,7 @@ async function checks(snap: JobSnapshot) {
       process.stdout.write(`· ${name}… `);
       const receipt = await runCheck(ROOT, snap.id, name, abort.signal, { sandbox: !noSandbox, testFiles });
       append(ROOT, snap.id, FACTORY, { type: "check.recorded", data: receipt }, `check:${runId}:${name}`);
-      console.log(`${receipt.status}${receipt.exitCode !== null ? ` (código ${receipt.exitCode})` : ""}${receipt.reason ? ` — ${receipt.reason}` : ""} · sandbox: ${receipt.sandbox ?? "none"} · ${receipt.log}`);
+      console.log(`${receipt.status}${receipt.exitCode !== null ? ` (código ${receipt.exitCode})` : ""}${receipt.reason ? ` — ${receipt.reason}` : ""} · sandbox: ${receipt.sandbox ?? "none"}${receipt.sandboxNote ? ` (${receipt.sandboxNote})` : ""} · ${receipt.log}`);
       if (receipt.status === "failed") failed = true;
       else if (receipt.status !== "passed") inconclusive = true;
     }

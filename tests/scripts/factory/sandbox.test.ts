@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { ancestors, javPorts, SANDBOX_EXEC, sandboxed, sandboxUsable, seatbeltProfile, toolPrefixes } from "../../../scripts/factory/sandbox.ts";
+import { ancestors, javPorts, probeLiterals, SANDBOX_CHROME_NOTE, SANDBOX_EXEC, sandboxed, sandboxUsable, seatbeltProfile, toolPrefixes } from "../../../scripts/factory/sandbox.ts";
 
 test("perfil de lista blanca: lee repo y herramientas, veta credenciales, .git, .factory y la red externa", () => {
   const profile = seatbeltProfile("/repo", { home: "/Users/ana", tmp: "/tmp", path: "/Users/ana/.local/share/mise/installs/node/24/bin:/usr/bin" });
@@ -40,6 +40,22 @@ test("de las carpetas intermedias solo se permiten metadatos (realpath), no su c
   assert.match(seatbeltProfile("/Users/ana/p/repo", { home: "/Users/ana", tmp: "/tmp", path: "" }), /\(allow file-read-metadata \(literal "\/Users\/ana\/p"\)/);
 });
 
+test("sondeos de los resolvedores: node_modules y package.json de los ancestros, solo literales y nunca de ~ entera", () => {
+  assert.deepEqual(probeLiterals(["/Users/ana/p/repo"]).sort(), [
+    "/Users/ana/node_modules",
+    "/Users/ana/p/node_modules",
+    "/Users/ana/p/package.json",
+    "/Users/ana/package.json",
+    "/Users/node_modules",
+    "/Users/package.json",
+  ]);
+  const profile = seatbeltProfile("/Users/ana/p/repo", { home: "/Users/ana", tmp: "/tmp", path: "" });
+  assert.match(profile, /\(allow file-read\* \(literal "\/Users\/ana\/p\/node_modules"\).*\(literal "\/Users\/ana\/node_modules"\)/);
+  assert.ok(!profile.includes('(subpath "/Users/ana/node_modules")'), "el contenido del node_modules ajeno no");
+  // Los vetos de credenciales siguen después de los sondeos: mandan.
+  assert.ok(profile.indexOf('(subpath "/Users/ana/.ssh")') > profile.indexOf('(literal "/Users/ana/node_modules")'));
+});
+
 test("sin sandbox disponible, o pedido sin él, se declara con su motivo en vez de fingir", () => {
   const base = { root: "/r", tmp: "/tmp/c" };
   assert.match(sandboxed("npm", ["test"], { ...base, want: true, platform: "linux", available: false }).reason!, /linux/);
@@ -49,6 +65,10 @@ test("sin sandbox disponible, o pedido sin él, se declara con su motivo en vez 
   assert.deepEqual(mac.args.slice(-2), ["npm", "test"]);
   assert.equal(mac.env?.TMPDIR, "/tmp/c");
   assert.equal(mac.env?.npm_config_cache, "/tmp/c/npm-cache");
+  // Las pruebas con Chrome real se saltan con motivo dentro (Chrome no arranca) y el recibo lo dice.
+  assert.equal(mac.env?.JAV_FACTORY_SANDBOX, "1");
+  assert.equal(mac.note, SANDBOX_CHROME_NOTE);
+  assert.equal(sandboxed("npm", ["test"], { ...base, want: false }).env, undefined);
 });
 
 // Dentro de otro sandbox (p. ej. esta suite corriendo como comprobación de la fábrica) no se puede anidar.
@@ -79,6 +99,18 @@ test("de verdad (macOS): sin escribir en ~ ni en .git/.factory, sin leer credenc
     assert.notEqual(run("/usr/bin/security list-keychains").status, 0);
     // Temporales ajenos, no; el propio, sí.
     assert.notEqual(run("ls /private/var/folders").status, 0);
+    // node_modules de un ancestro: se ve el listado (los resolvedores lo sondean), nunca lo que hay dentro.
+    const nested = join(repo, "dentro");
+    mkdirSync(join(repo, "node_modules", "pkg"), { recursive: true });
+    writeFileSync(join(repo, "node_modules", "pkg", "index.js"), "secreto");
+    mkdirSync(nested);
+    const runIn = (cmd: string) => {
+      const s = sandboxed("/bin/sh", ["-c", cmd], { root: nested, want: true, tmp: own });
+      return spawnSync(s.bin, s.args, { cwd: nested, encoding: "utf8", env: { ...process.env, ...s.env } });
+    };
+    assert.equal(runIn("ls ../node_modules").status, 0);
+    assert.notEqual(runIn("cat ../node_modules/pkg/index.js").status, 0);
+    assert.notEqual(runIn("ls ..").status, 0);
     const dns = run('require("dns").lookup("example.com", (e) => console.log(e ? "DNS-BLOQUEADO" : "DNS-SALIO"))', process.execPath);
     assert.match(dns.stdout, /DNS-BLOQUEADO/);
     const net = run('fetch("https://example.com").then(() => console.log("SALIO")).catch(() => console.log("BLOQUEADA"))', process.execPath);

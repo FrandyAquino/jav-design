@@ -103,6 +103,8 @@ export type Receipt = {
   /** Si el código del candidato corrió aislado (macOS seatbelt) o sin aislamiento, y por qué. */
   sandbox?: "macos-seatbelt" | "none";
   sandboxReason?: string;
+  /** Lo que el sandbox dejó sin probar (p. ej. las pruebas con Chrome real, que se saltan dentro). */
+  sandboxNote?: string;
 };
 
 export type Lane = { lane: string; agent: string; required: boolean; reason: string };

@@ -12,6 +12,7 @@ import { DocStore } from '../../src/server/storage/documents.ts';
 import { AttachmentStore } from '../../src/server/storage/attachments.ts';
 import { createHttpHandler } from '../../src/server/http/router.ts';
 import { createAccessPolicy } from '../../src/server/http/access.ts';
+import { tsxChildEnv } from '../helpers/childEnv.ts';
 
 test('agente API descubre guía y lee datos paginados por MCP real sin recorte', { timeout: 20000 }, async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'jav-data-mcp-'));
@@ -32,7 +33,7 @@ test('agente API descubre guía y lee datos paginados por MCP real sin recorte',
   const allowed = ['jav_get_nodes', 'jav_get_guidelines', 'jav_batch_design'];
   const session = await createMcpToolSession({
     mcp: { command: process.execPath, args: [fileURLToPath(import.meta.resolve('tsx/cli')), fileURLToPath(new URL('../../src/server/mcp.ts', import.meta.url))] },
-    env: { JAV_PORT: String(port), JAV_ALLOWED_TOOLS: allowed.join(','), JAV_MCP_AUTOSTART: '0', JAV_AGENT_NAME: 'Datos' },
+    env: { ...tsxChildEnv(), JAV_PORT: String(port), JAV_ALLOWED_TOOLS: allowed.join(','), JAV_MCP_AUTOSTART: '0', JAV_AGENT_NAME: 'Datos' },
     allowed, cwd: fileURLToPath(new URL('../..', import.meta.url)),
   });
   closeClient = () => session.close();

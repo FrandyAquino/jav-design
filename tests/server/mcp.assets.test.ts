@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { toolsFor } from "../../src/core/agents/settings.ts";
+import { tsxChildEnv } from "../helpers/childEnv.ts";
 
 const MCP = fileURLToPath(new URL("../../src/server/mcp.ts", import.meta.url));
 const TSX = fileURLToPath(import.meta.resolve("tsx/cli"));
@@ -38,7 +39,7 @@ test("assets MCP por stdio: lista cerrada por rol y llamadas firmadas sin salir 
     const transport = new StdioClientTransport({
       command: process.execPath,
       args: [TSX, MCP],
-      env: { ...env, ...(allowed === undefined ? {} : { JAV_ALLOWED_TOOLS: allowed.join(",") }) },
+      env: { ...tsxChildEnv(), ...env, ...(allowed === undefined ? {} : { JAV_ALLOWED_TOOLS: allowed.join(",") }) },
       stderr: "pipe",
     });
     t.after(() => client.close());
