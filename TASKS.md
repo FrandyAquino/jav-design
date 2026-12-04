@@ -604,15 +604,15 @@ Verificación: typecheck, 4743 pruebas aprobadas, lint sin errores (157 adverten
 
 TypeScript, 4812 pruebas, lint sin errores, bundle y QA visual local aprobados. Revisión independiente completada y hallazgo corregido. Evidencia y límites: `docs/agents/quality-readiness-2026-12-02.md`.
 
-## Captura web en vivo · spec 066 fases 0 y 1 (2026-12-04, sin commit)
+## Captura web en vivo · spec 066 fases 0 y 1 (2026-12-04, 401e622)
 
 Spec `docs/specs/066-captura-web-en-vivo.md`; números en `docs/sprints/performance.md` › «Captura web (spec 066)».
 
-- [x] F0-T1…F0-T5: diez fixtures con regiones y canario, puntuación de píxeles, arnés aislado en 127.0.0.1, `bench/web-capture.ts`, `check-web-capture.ts`, `baseline.v1.json` y paso de `performance.yml` (sin commit).
-- [x] F1-T1…F1-T9: contratos, lector hostil, árbol compuesto, estilo/texto, `WebTree v2`, `sendRaw` y ayudante, hilo de decodificación, orquestador e integración con reserva a v1 (sin commit).
-- [x] F1-T10: `--extractor v1,v2,auto` en runner/banco/check, hilo calentado (`snapshotWarmup.ts`), `preferV1` en `auto` por encima de 6000 elementos, una sola validación del árbol v2, `baseline.v2.json` y `budgets.json` v2 calibrados en local (sin commit).
+- [x] F0-T1…F0-T5: diez fixtures con regiones y canario, puntuación de píxeles, arnés aislado en 127.0.0.1, `bench/web-capture.ts`, `check-web-capture.ts`, `baseline.v1.json` y paso de `performance.yml` (401e622).
+- [x] F1-T1…F1-T9: contratos, lector hostil, árbol compuesto, estilo/texto, `WebTree v2`, `sendRaw` y ayudante, hilo de decodificación, orquestador e integración con reserva a v1 (401e622).
+- [x] F1-T10: `--extractor v1,v2,auto` en runner/banco/check, hilo calentado (`snapshotWarmup.ts`), `preferV1` en `auto` por encima de 6000 elementos, una sola validación del árbol v2, `baseline.v2.json` y `budgets.json` v2 calibrados en local (401e622).
 - [ ] `budgets.ci.json` sin calibrar: derivado de los locales; falta la primera corrida de v2 en `performance.yml`. Hasta entonces su paso es informativo (`continue-on-error: true`); quitarlo al calibrar.
-- [x] Fidelidad: `formulario` puntuaba por debajo de v1 (94,69 frente a 95,28: casillas/radios sin `accent-color`, textarea y `select`) y la región objetivo `pseudo.historial` no mejoraba (97,649 frente a 97,655). Ahora 96,19 frente a 95,28 y 98,137 frente a 97,655 (accent-color, padding y flecha de campos nativos, medio interlineado de los textos; sin commit).
+- [x] Fidelidad: `formulario` puntuaba por debajo de v1 (94,69 frente a 95,28: casillas/radios sin `accent-color`, textarea y `select`) y la región objetivo `pseudo.historial` no mejoraba (97,649 frente a 97,655). Ahora 96,19 frente a 95,28 y 98,137 frente a 97,655 (accent-color, padding y flecha de campos nativos, medio interlineado de los textos; 401e622).
 - [ ] Criterios aún sin acreditar en esta tarea: `cli:build`/`desktop:build` con `webSnapshotWorker.mjs` y una importación empaquetada en v2, y los estados de `ui-shots` de 025 con v2.
 
 ## Ideas sin priorizar
