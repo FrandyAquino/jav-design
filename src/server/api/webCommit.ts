@@ -1,0 +1,302 @@
+import { createHash } from "node:crypto";
+import { MAX_CANVAS_BATCH_BYTES, MAX_CANVAS_IMAGE_BYTES } from "../../core/agents/chat.ts";
+import { encodeBase64, sniffFont } from "../../core/model/fontInfo.ts";
+import type { FontInput } from "../../core/model/fontsPatch.ts";
+import { sniffImage } from "../../core/model/imageInfo.ts";
+import { isSafeFont, isSafeFontFile } from "../../core/model/safe.ts";
+import type { WebDevice } from "../../core/web/devices.ts";
+import { webImportOp, type WebImageRef } from "../../core/web/webImport.ts";
+import { isValidatedWebTree, parseWebTree, WEB_LIMITS, WebTreeError, type WebTree } from "../../core/web/webTree.ts";
+import { FONT_CAPTURE_LIMITS } from "../web/fonts.ts";
+import type { CapturedFont, CapturedImage } from "../web/types.ts";
+import type { ImportWebResult, WebRpcDeps } from "./webRpc.ts";
+
+/**
+ * Lo común a «Importar web» (`webRpc.ts`) y «Capturar web» (`captureRpc.ts`), spec 066 · F2-T8: imágenes
+ * (`sniffImage`, topes, adjuntos), fuentes propias (`setFonts`, retirada si el lote no llega) y el `batch` con su
+ * etiqueta (un commit, un ⌘Z). Extraído de `webRpc.ts` sin cambiar su contrato: mismos textos de error, mismas
+ * comprobaciones de cancelación y el mismo resumen (D10: cifras, nunca texto de la página).
+ *
+ * Diferencias con el código original: antes de `attachments.save` se deduplica por SHA-256 (una imagen repetida
+ * se guarda una vez y reutiliza su adjunto), y el tope total cuenta **cada aparición**, como lo cuenta el lote
+ * (`resolveAttachmentSources`): antes se contaban adjuntos distintos y una página con imágenes repetidas que
+ * pasaba de 12 MB hacía fallar el lote entero; ahora las que no caben quedan como marcadores.
+ */
+
+type Params = Record<string, unknown>;
+
+/** Topes de imágenes (S7, S9): ≤ 40, ≤ 3 MB cada una, ≤ 12 MB en total (como un lote del canvas). */
+export const WEB_IMAGE_LIMITS = { count: WEB_LIMITS.maxImages, each: MAX_CANVAS_IMAGE_BYTES, total: MAX_CANVAS_BATCH_BYTES, svgChars: WEB_LIMITS.maxSvgChars } as const;
+
+export const WEB_ERROR_PREFIX = "No se pudo importar la web: ";
+export const WEB_TOO_COMPLEX = "la página es demasiado compleja para importarla";
+export const WEB_EMPTY = "la página no tiene nada que importar";
+const BATCH_FAILED = "no se pudieron crear las capas en el documento";
+const ALIAS = "web";
+
+export const prefixedWebError = (cause: string) => `${WEB_ERROR_PREFIX}${cause}`;
+
+/**
+ * Fallo del lote compartido con su motivo, para que la captura lo traduzca a su texto fijo (`convert`/`batch`).
+ * `message` es el mismo texto que devolvía `webRpc.ts` antes de la extracción (las pruebas de 025 lo fijan).
+ */
+export type WebCommitErrorCode = "convert" | "batch";
+export class WebCommitError extends Error {
+  readonly code: WebCommitErrorCode;
+  constructor(code: WebCommitErrorCode, message: string) {
+    super(message);
+    this.name = "WebCommitError";
+    this.code = code;
+  }
+}
+
+export interface CommitInput {
+  /** Árbol ya validado por `parseWebTree` (si no lleva la marca, se revalida aquí). */
+  tree: WebTree;
+  images: Map<number, CapturedImage>;
+  fonts?: CapturedFont[];
+  /** Lo construye Jav (D10), nunca la página. */
+  name: string;
+  label: "Importar web" | "Capturar web";
+  /**
+   * Dónde cae el frame. `x`/`y` ausentes = los decide el lote (importar con `parentId` y sin coordenadas); `page`
+   * fija la página del documento (la captura la fija al empezar; la importación usa la activa).
+   */
+  placement: { docId?: string; page?: string; parentId: string | null; x?: number; y?: number };
+  agent: string;
+  /** Subir las fuentes propias de la página (solo cuando importa la persona desde el editor). */
+  embedFonts: boolean;
+  /** Origen ya saneado (sin ruta ni query). */
+  origin: string;
+  blocked: number;
+  device: WebDevice;
+  /** Avisos fijos del llamador (catálogo cerrado, sin texto de la página); van después de los de la conversión. */
+  extraWarnings?: string[];
+  /** `true`: la raíz es el elemento de un selector; `false`: página; ausente: lo deduce `webImportOp`. */
+  element?: boolean;
+  /** Ancho del frame si la conversión no lo diera (el pedido por la persona o el del dispositivo). */
+  width?: number;
+}
+
+export interface CommitHooks {
+  signal?: AbortSignal;
+  /** Justo antes de copiar las imágenes (paso `images`). */
+  onImages?(): void;
+  /** Justo antes de convertir e insertar (paso `insert`). */
+  onInsert?(): void;
+}
+
+export type WebCommitDeps = Pick<WebRpcDeps, "batch" | "attachments" | "setFonts" | "fontIds">;
+export type WebCommit = (input: CommitInput, hooks: CommitHooks) => Promise<ImportWebResult>;
+
+const isSvgText = (text: string) => {
+  const head = text.trimStart().slice(0, 512).toLowerCase();
+  return head.startsWith("<svg") || (head.startsWith("<?xml") && head.includes("<svg"));
+};
+
+const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+
+/**
+ * Imágenes que cargó la página → mapa para la conversión. SVG por contenido (nunca por tipo declarado) → vectores;
+ * lo demás solo si `sniffImage` lo reconoce y cabe en los topes; `attachments.save` vuelve a validar. Lo que no
+ * entra queda ausente del mapa (rectángulo gris con aviso). Una imagen repetida (mismo SHA-256) reutiliza su
+ * adjunto sin volver a guardarse; en el total cuenta cada aparición, igual que en el lote.
+ */
+async function imagesOf(tree: WebTree, images: Map<number, CapturedImage>, attachments: WebCommitDeps["attachments"]): Promise<Map<number, WebImageRef>> {
+  const out = new Map<number, WebImageRef>();
+  const seen = new Map<string, WebImageRef | null>();
+  let total = 0;
+  let used = 0;
+  const count = Math.min(tree.images.length, WEB_IMAGE_LIMITS.count);
+  for (let i = 0; i < count; i++) {
+    const img = images instanceof Map ? images.get(i) : undefined;
+    if (!img || !(img.bytes instanceof Uint8Array) || img.bytes.byteLength === 0) continue;
+    if (used >= WEB_IMAGE_LIMITS.count) break;
+    const bytes = img.bytes;
+    if (bytes.byteLength <= WEB_IMAGE_LIMITS.svgChars * 4 && !sniffImage(bytes)) {
+      let text: string;
+      try {
+        text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      } catch {
+        continue;
+      }
+      if (text.length <= WEB_IMAGE_LIMITS.svgChars && isSvgText(text)) {
+        out.set(i, { svg: text });
+        used++;
+      }
+      continue;
+    }
+    if (bytes.byteLength > WEB_IMAGE_LIMITS.each) continue;
+    const hash = sha256(bytes);
+    const known = seen.get(hash);
+    if (known !== undefined) {
+      // Ya vista: mismo adjunto (o el mismo rechazo) sin tocar el disco; el lote la vuelve a contar en el total.
+      if (known && total + bytes.byteLength <= WEB_IMAGE_LIMITS.total) {
+        total += bytes.byteLength;
+        out.set(i, known);
+        used++;
+      }
+      continue;
+    }
+    const info = sniffImage(bytes);
+    if (!info) {
+      seen.set(hash, null);
+      continue;
+    }
+    // Si no cabe en el total, no se guarda: no deja adjuntos huérfanos.
+    if (total + bytes.byteLength > WEB_IMAGE_LIMITS.total) continue;
+    let saved: { id: string; width: number; height: number };
+    try {
+      saved = await attachments.save(bytes);
+    } catch {
+      seen.set(hash, null);
+      continue;
+    }
+    total += bytes.byteLength;
+    const ref: WebImageRef = { src: `attachment:${saved.id}`, width: saved.width, height: saved.height };
+    seen.set(hash, ref);
+    out.set(i, ref);
+    used++;
+  }
+  return out;
+}
+
+/** Cadenas de los nodos creados (≥ 3 caracteres): si un error del lote las cita, no se devuelve tal cual. */
+function stringsOf(value: unknown, out: Set<string>, depth = 0): Set<string> {
+  if (depth > 80) return out;
+  if (typeof value === "string") {
+    if (value.length >= 3) out.add(value);
+  } else if (Array.isArray(value)) {
+    for (const v of value) stringsOf(v, out, depth + 1);
+  } else if (value && typeof value === "object") {
+    for (const v of Object.values(value)) stringsOf(v, out, depth + 1);
+  }
+  return out;
+}
+
+const FONT_EXT = { ttf: "ttf", otf: "otf", woff: "woff", woff2: "woff2" } as const;
+
+/** Fuentes capturadas válidas → familias disponibles (minúsculas → nombre) y sus caras, aún sin codificar. */
+function ownFontsOf(fonts: unknown): { families: Map<string, string>; faces: (Omit<FontInput, "data"> & { bytes: Uint8Array })[] } {
+  const families = new Map<string, string>();
+  const faces: (Omit<FontInput, "data"> & { bytes: Uint8Array })[] = [];
+  for (const f of Array.isArray(fonts) ? (fonts as CapturedFont[]).slice(0, FONT_CAPTURE_LIMITS.maxFaces) : []) {
+    if (!f || typeof f.family !== "string" || !isSafeFont(f.family) || f.family.startsWith("$") || !(f.bytes instanceof Uint8Array)) continue;
+    if (!Number.isInteger(f.weight) || f.weight < 1 || f.weight > 1000 || (f.style !== "normal" && f.style !== "italic")) continue;
+    const info = sniffFont(f.bytes);
+    if (info === "invalid" || info === "collection") continue;
+    const key = f.family.toLowerCase();
+    const family = families.get(key) ?? f.family;
+    families.set(key, family);
+    const file = `${family}-${f.weight}${f.style === "italic" ? "-italic" : ""}.${FONT_EXT[info.format]}`;
+    faces.push({ family, weight: f.weight, style: f.style, file: isSafeFontFile(file) ? file : `fuente.${FONT_EXT[info.format]}`, bytes: f.bytes });
+  }
+  return { families, faces };
+}
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+const convertError = (e: unknown) => new WebCommitError("convert", prefixedWebError(e instanceof WebTreeError && e.code === "empty" ? WEB_EMPTY : WEB_TOO_COMPLEX));
+
+export function createWebCommit(deps: WebCommitDeps): WebCommit {
+  const { batch, attachments } = deps;
+
+  return async function commit(input: CommitInput, hooks: CommitHooks = {}): Promise<ImportWebResult> {
+    const { name, label, agent, placement, device } = input;
+    const { docId, page, parentId: parent, x, y } = placement;
+    const at: Params = { ...(docId ? { docId } : {}), ...(page ? { page } : {}) };
+    const call = (fn?: () => void) => {
+      try {
+        fn?.();
+      } catch {
+        // Un fallo al avisar del progreso no para la importación.
+      }
+    };
+
+    let tree: WebTree;
+    try {
+      tree = isValidatedWebTree(input.tree) ? input.tree : parseWebTree(input.tree);
+    } catch (e) {
+      throw convertError(e);
+    }
+
+    call(hooks.onImages);
+    const images = await imagesOf(tree, input.images, attachments);
+    hooks.signal?.throwIfAborted();
+
+    call(hooks.onInsert);
+    const blocked = Number.isInteger(input.blocked) && input.blocked > 0 ? input.blocked : 0;
+    const convert = (fonts?: ReadonlyMap<string, string>): ReturnType<typeof webImportOp> => {
+      try {
+        const options = { name, images, ...(input.element !== undefined ? { element: input.element } : {}), blocked, ...(x !== undefined ? { x } : {}), ...(y !== undefined ? { y } : {}), ...(fonts ? { fonts } : {}) };
+        return webImportOp(tree, options, parent);
+      } catch (e) {
+        throw convertError(e);
+      }
+    };
+    const own = input.embedFonts === true && deps.setFonts && deps.fontIds ? ownFontsOf(input.fonts) : null;
+    let converted = own && own.faces.length > 0 ? convert(own.families) : convert();
+    const used = new Set(converted.fonts.map((f) => f.toLowerCase()));
+    const add: FontInput[] = (own?.faces ?? [])
+      .filter((f) => used.has(f.family.toLowerCase()))
+      .map(({ bytes, ...f }) => ({ ...f, data: encodeBase64(bytes) }));
+    /** Caras que esta importación añadió al documento: si no llega a insertar las capas, se quitan. */
+    let added: string[] = [];
+    if (add.length > 0) {
+      hooks.signal?.throwIfAborted();
+      try {
+        // Antes que las capas (así ⌘Z quita el frame y los textos llegan con su fuente). Si no caben (topes del
+        // documento, una cara igual con otro archivo), sigue con Inter y el aviso de siempre.
+        const before = new Set(await deps.fontIds!(docId));
+        const res = (await deps.setFonts!({ add, agent, ...(docId ? { docId } : {}) })) as { ids?: unknown };
+        added = Array.isArray(res?.ids) ? res.ids.filter((i): i is string => typeof i === "string" && !before.has(i)) : [];
+      } catch {
+        converted = convert();
+      }
+    }
+    const rollback = async () => {
+      if (added.length === 0) return;
+      await deps.setFonts!({ remove: added, agent, ...(docId ? { docId } : {}) }).catch(() => {});
+    };
+    const { op, warnings, stats } = converted;
+    if (op.op !== "insert") throw new WebCommitError("convert", "webImportOp no devolvió un insert");
+
+    // Solo lo que el lote entiende: firma, documento, página y etiqueta. Nada de la página viaja fuera de `ops`.
+    const params: Params = { ops: [{ ...op, as: ALIAS }], intent: label, agent, ...at };
+    let result: { bindings?: Record<string, string> };
+    try {
+      // Cancelada durante la conversión o la subida de fuentes: nada se queda en el documento.
+      hooks.signal?.throwIfAborted();
+      result = (await batch(params)) as { bindings?: Record<string, string> };
+    } catch (e) {
+      await rollback();
+      if (hooks.signal?.aborted) throw e;
+      // S10: un error de validación podría citar un valor del nodo (texto de la página): entonces, genérico.
+      const message = errorMessage(e);
+      const leaks = [...stringsOf(op.node, new Set())].some((s) => message.includes(s));
+      throw new WebCommitError("batch", prefixedWebError(leaks ? BATCH_FAILED : message));
+    }
+    const id = result?.bindings?.[ALIAS];
+    if (typeof id !== "string") throw new WebCommitError("batch", "el lote no devolvió el id del frame importado");
+
+    const node = op.node as { width?: unknown; height?: unknown };
+    const extra = (input.extraWarnings ?? []).filter((w) => typeof w === "string");
+    return {
+      id,
+      name,
+      origin: input.origin,
+      device,
+      width: typeof node.width === "number" ? node.width : input.width ?? tree.viewport.w,
+      height: typeof node.height === "number" ? node.height : 0,
+      nodes: stats.nodes,
+      texts: stats.texts,
+      images: stats.images,
+      svgs: stats.svgs,
+      placeholders: stats.placeholders,
+      blocked,
+      warnings: [...warnings.filter((w) => typeof w === "string"), ...extra].slice(0, 8),
+    };
+  };
+}

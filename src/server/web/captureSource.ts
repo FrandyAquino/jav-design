@@ -1,5 +1,6 @@
 /**
- * Contrato de las fuentes de captura (spec 066 · D1, D5; F1-T1). Solo tipos y constantes: ninguna lógica.
+ * Contrato de las fuentes de captura (spec 066 · D1, D5; F1-T1) y de las sesiones vivas (fase 2, F2-T1). Tipos y
+ * constantes, más la tabla pura `liveErrorOf` (motivo de reserva → error en vivo).
  *
  * Una `CaptureSource` controla un navegador y devuelve los bytes crudos de una captura (`RawCapture`); el resto del
  * pipeline (worker → `parseWebTree` → `webImportOp` → imágenes → fuentes → un `batch`) es el mismo para todas las
@@ -9,7 +10,16 @@
  * Todo lo que trae una `RawCapture` es **dato hostil** (lo produce un navegador que ejecuta una página que no
  * controlamos): ni el snapshot ni la respuesta del ayudante se escriben en disco ni en el registro (C2).
  */
+import type { CaptureBlockKind, CaptureBrowserState, CaptureErrorCode, CaptureRegionKind, CaptureStep } from "../../core/editorProtocol.ts";
+import { captureCopyOf, type CaptureWarningCode } from "../../core/web/captureCopy.ts";
 import { SNAPSHOT_LIMITS } from "../../core/web/snapshot/snapshotTypes.ts";
+import type { WebTree } from "../../core/web/webTree.ts";
+import { CHROME_MISSING_MESSAGE } from "./chrome.ts";
+import type { V2Output } from "./extractV2.ts";
+import type { CapturedFont, CapturedImage } from "./types.ts";
+
+/** El mismo tipo que el núcleo: el editor no puede importar `server/` y los dos lados validan contra `CAPTURE_STEPS`. */
+export type { CaptureStep } from "../../core/editorProtocol.ts";
 
 export type CaptureSourceKind = "headless" | "headed" | "desktop" | "extension";
 
@@ -20,16 +30,16 @@ export type CaptureRegion =
   | { selector: string }
   | { rect: { x: number; y: number; w: number; h: number } };
 
-export interface LiveCaptureRequest {
+/**
+ * Petición genérica de una `CaptureSource` (diseño de la fase 1, sin usuarios). En la fase 2 la cuenta atrás la
+ * lleva `captureRpc` y la congelación de animaciones es siempre (`liveExtract`): la sesión viva recibe
+ * `LiveCaptureRequest` (abajo).
+ */
+export interface CaptureSourceRequest {
   region: CaptureRegion;
-  /** Cuenta atrás para capturar hover y foco (fase 2). */
   delayMs?: 0 | 3000 | 5000;
-  /** `Animation.setPlaybackRate 0` durante la captura (fase 2). */
   freezeAnimations?: boolean;
 }
-
-/** Pasos de la captura en vivo (fase 2). El importador por URL sigue con `WEB_IMPORT_STEPS` de 025. */
-export type CaptureStep = "snapshot" | "convert" | "images" | "insert";
 
 export interface RawCapture {
   /** Bytes crudos de la respuesta de `DOMSnapshot.captureSnapshot` (≤ `SNAPSHOT_LIMITS.maxBytes`). Se transfieren al worker. */
@@ -45,7 +55,7 @@ export interface RawCapture {
 
 export interface CaptureSource {
   readonly kind: CaptureSourceKind;
-  capture(req: LiveCaptureRequest, hooks: { onStep?: (s: CaptureStep) => void; signal?: AbortSignal }): Promise<RawCapture>;
+  capture(req: CaptureSourceRequest, hooks: { onStep?: (s: CaptureStep) => void; signal?: AbortSignal }): Promise<RawCapture>;
 }
 
 /** Extractor del importador (D5). `auto` = v2 con reserva a v1 en la misma pestaña; `v2` sin reserva (bancos). */
@@ -100,3 +110,100 @@ export const V2_FALLBACK_REASONS: readonly V2FallbackReason[] = Object.freeze([
 
 /** Tope de la respuesta del ayudante en `RawCapture.helper` (el mismo que la salida del worker). */
 export const RAW_HELPER_MAX_CHARS = SNAPSHOT_LIMITS.maxHelperChars;
+
+// ── Sesiones vivas (fase 2, F2-T1): contrato antes que sus usuarios (F2-T4, F2-T7, F2-T8). ──
+
+/** Lo que ve la barra del dueño. `url` = host + ruta (≤ `LIVE_CAPTURE_LIMITS.urlChars`), nunca query ni fragmento. */
+export interface CaptureView {
+  state: CaptureBrowserState;
+  url: string | null;
+  blocked?: CaptureBlockKind;
+}
+
+export interface LiveCaptureRequest {
+  region: CaptureRegionKind;
+  // La fase 4 añade `backendNodeId` («Elegir elemento»).
+}
+
+export interface LiveCaptureHooks {
+  signal: AbortSignal;
+  onStep(step: CaptureStep): void;
+  /** JPEG de la región visible (`jpeg`), su tamaño en píxeles (`w`, `h`) y en px CSS (`cssW`, `cssH`). */
+  onGhost(ghost: { jpeg: Uint8Array; w: number; h: number; cssW: number; cssH: number }): void;
+}
+
+export interface LiveCaptureResult {
+  /** Ya validado por `parseWebTree` (`V2Output.tree`). */
+  tree: WebTree;
+  extras: V2Output["extras"];
+  /** Por índice de `tree.images`, de lo que la página ya cargó (`liveResources`). */
+  images: Map<number, CapturedImage>;
+  fonts: CapturedFont[];
+  /** Host de la pestaña (para el nombre y `origin`); nunca el título. */
+  host: string;
+  viewport: { w: number; h: number; dpr: number };
+  blocked: number;
+  notes: CaptureWarningCode[];
+}
+
+/** Un navegador vivo por servidor con un socket dueño (`owner`). Implementaciones: `headedSource.ts` (F2-T7), escritorio (F4). */
+export interface LiveCaptureSession {
+  readonly kind: "headed" | "desktop";
+  view(): CaptureView;
+  owner(): symbol | null;
+  open(owner: symbol): Promise<void>;
+  close(owner: symbol): Promise<void>;
+  /** Socket muerto: cierra el navegador si era el dueño. Idempotente. */
+  release(owner: symbol): Promise<void>;
+  take(owner: symbol, req: LiveCaptureRequest, hooks: LiveCaptureHooks): Promise<LiveCaptureResult>;
+  clearData(owner: symbol | null): Promise<void>;
+  onView(fn: (v: CaptureView) => void): () => void;
+  dispose(): Promise<void>;
+}
+
+/**
+ * Error de la captura en vivo con su código del catálogo cerrado. Su `message` es **siempre** el texto fijo del
+ * código (nunca un texto de Chrome, del worker ni de la página): quien lo reenvíe al editor no puede filtrar nada.
+ */
+/**
+ * `message` de un `CaptureError("notOwner")`. `notOwner` no se enseña en la barra (`captureErrorMessage` → `null`),
+ * pero el `message` de un error nunca es el código crudo: si algo lo registra o lo reenvía, lleva este texto neutro.
+ */
+export const NOT_OWNER_MESSAGE = "Esta ventana no controla el navegador de captura.";
+
+export class CaptureError extends Error {
+  readonly code: CaptureErrorCode;
+  constructor(code: CaptureErrorCode) {
+    super(captureErrorMessage(code) ?? NOT_OWNER_MESSAGE);
+    this.name = "CaptureError";
+    this.code = code;
+  }
+}
+
+/** Texto fijo para el editor: el de `captureCopy`, o `CHROME_MISSING_MESSAGE`; `null` para `notOwner` (no se enseña). */
+export function captureErrorMessage(code: CaptureErrorCode): string | null {
+  return code === "chromeMissing" ? CHROME_MISSING_MESSAGE : captureCopyOf(code);
+}
+
+/**
+ * Motivo de reserva de v2 → error en vivo (en vivo no hay reserva a v1: `extract.ts` mueve el scroll). `disabled`
+ * y `preferV1` no pueden ocurrir en vivo (`preferV1Above` sin definir) y caen a `convert`.
+ */
+export function liveErrorOf(reason: V2FallbackReason, region: CaptureRegionKind): CaptureErrorCode {
+  switch (reason) {
+    case "tooManyElements":
+      return region === "page" ? "pageTooBig" : "tooComplex";
+    case "tooBig":
+    case "workerMemory":
+    case "workerTimeout":
+      return "tooComplex";
+    case "cdpError":
+    case "contract":
+    case "treeInvalid":
+    case "workerUnavailable":
+    case "selectorMap":
+    case "disabled":
+    case "preferV1":
+      return "convert";
+  }
+}

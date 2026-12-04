@@ -59,6 +59,13 @@
  * - **Topes**. `maxVisited` elementos con layout (los transparentes no cuentan), `maxDepth` niveles y corte por
  *   alto (`maxPageHeight`). Al llegar a un tope se dejan de abrir nodos, pero los ya abiertos se cierran bien.
  * - **Geometría** con `snapshotGeometry`: `rot` absoluto y caja sin girar, o `transformed`.
+ * - **Región** (`crop`, spec 066 · F2-T4, captura en vivo de «Lo visible»). Un rectángulo en coordenadas de documento:
+ *   la raíz pasa a tener su tamaño y las cajas en flujo salen relativas a su esquina (`dx`/`dy` = −esquina), así que el
+ *   scroll previo de la página no cambia el resultado. Los fijos de viewport (y la capa superior) se colocan respecto
+ *   al recorte como si fuera el viewport (sus cajas ya van «como con scroll 0»). Todos los sistemas de coordenadas
+ *   ven la región como `{0, 0, w, h}`: es el recorte inicial de todos los contextos, también el de los fijos. Un
+ *   subárbol entero fuera de ella se descarta **sin contar** en `maxVisited` ni en `invalid` (una página desplazada
+ *   con miles de elementos por encima no agota el tope) y el corte por alto se mide desde su borde superior.
  *
  * Recorrido con pila explícita (una página profunda no desborda nada) y lineal en nodos + layouts.
  */
@@ -115,7 +122,8 @@ export interface ComposedNode {
   /** `fixed`: portal de viewport subido a la raíz; `top`: capa superior (y su `backdrop`). */
   layer?: "fixed" | "top";
   /**
-   * Desplazamiento aplicado a las cajas de este nodo (−scroll de la página, solo en fijos y capa superior).
+   * Desplazamiento aplicado a las cajas de este nodo (−scroll de la página en fijos y capa superior; −esquina de la
+   * región en el resto si hay `crop`).
    * Quien lea `textBoxes` de este nodo tiene que sumarlo también.
    */
   dx?: number;
@@ -142,6 +150,16 @@ export interface ComposeOptions {
    * `position: fixed`; con ella también, pero solo dentro de sombras cerradas (ver cabecera).
    */
   readonly topLayer?: ReadonlySet<number>;
+  /** Región en coordenadas de documento (px CSS, `w`/`h` > 0). Ver «Región» en la cabecera. */
+  readonly crop?: ComposeCrop;
+}
+
+/** Recorte de una captura en vivo (F2-T4): px CSS de documento. */
+export interface ComposeCrop {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
 }
 
 export interface ComposeCounts {
@@ -414,9 +432,17 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
   }
   if (opts.selectorBackendId === undefined) rootIndex = bodyIndex !== -1 ? bodyIndex : htmlIndex;
 
+  // Región: en todos los marcos de coordenadas (flujo relativo a su esquina, fijos relativos al viewport) es
+  // `{0, 0, w, h}`. Sin región, nada cambia (`cx`/`cy` = 0, sin recorte inicial).
+  const crop = opts.crop;
+  const clip = crop && crop.w > 0 && crop.h > 0 ? crop : null;
+  const cx = clip ? clip.x : 0;
+  const cy = clip ? clip.y : 0;
+  const region: Rect | null = clip ? { x: 0, y: 0, w: clip.w, h: clip.h } : null;
+
   const heightOf = (i: number): number => (i >= 0 && layout.firstOfNode[i] >= 0 ? layout.bounds[layout.firstOfNode[i]].h : 0);
-  const measuredH = Math.round(Math.max(doc.content.h, heightOf(htmlIndex), heightOf(bodyIndex)));
-  const pageW = opts.viewport.w > 0 ? opts.viewport.w : doc.content.w;
+  const measuredH = clip ? Math.round(clip.h) : Math.round(Math.max(doc.content.h, heightOf(htmlIndex), heightOf(bodyIndex)));
+  const pageW = clip ? clip.w : opts.viewport.w > 0 ? opts.viewport.w : doc.content.w;
   const page = { w: r2(pageW), h: r2(Math.min(measuredH, maxPageHeight)), measuredH };
   if (measuredH > maxPageHeight) counts.cut.height = true;
 
@@ -486,7 +512,7 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
   const stack: Item[] = [];
   let stopped = false;
 
-  const base: Ctx = { out: rootList, depth: 0, dx: 0, dy: 0, bound: null, geo: ROOT_FRAME, flexParent: false, inHoist: false, fixedCB: false, lifted: false, onlyTop: false };
+  const base: Ctx = { out: rootList, depth: 0, dx: cx ? -cx : 0, dy: cy ? -cy : 0, bound: region, geo: ROOT_FRAME, flexParent: false, inHoist: false, fixedCB: false, lifted: false, onlyTop: false };
   stack.push({ exit: false, i: rootIndex, ctx: base });
 
   // Unión de cajas del subárbol del DOM de un nodo y si dentro hay algo que escapa a los recortes de sus ancestros
@@ -594,6 +620,8 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
     }
     if (!Number.isFinite(x0) || x1 - x0 <= 0 || y1 - y0 <= 0) return;
     const r: Rect = { x: x0 + ctx.dx, y: y0 + ctx.dy, w: x1 - x0, h: y1 - y0 };
+    // Fuera de la región: no es un descarte por recorte de la página, no cuenta.
+    if (region && outside(r, region)) return;
     if (ctx.bound && outside(r, ctx.bound)) {
       counts.invalid++;
       return;
@@ -640,13 +668,33 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
       pushChildren(i, ctx);
       return;
     }
+    const isTop = isTopNode[i] === 1;
+    const position = style(first, "position");
+    const isRoot = i === rootIndex;
+    const viewportFixed = isTop || (position === "fixed" && !ctx.fixedCB && !ctx.inHoist);
+    const hoist = !isRoot && (isTop || (viewportFixed && !ctx.inHoist));
+    // Un fijo de viewport (también la raíz del selector) se coloca como con scroll 0; un `absolute` de la capa superior,
+    // en coordenadas de documento (bloque contenedor inicial, relativas a la región si la hay). Ninguno hereda recorte
+    // ni giro de sus ancestros DOM; la región sí los recorta.
+    const shift = position === "fixed" || !isTop;
+    const fdx = shift ? (sx ? -sx : 0) : cx ? -cx : 0;
+    const fdy = shift ? (sy ? -sy : 0) : cy ? -cy : 0;
+    const from: Ctx = viewportFixed
+      ? { out: ctx.out, depth: hoist ? 1 : ctx.depth, dx: fdx, dy: fdy, bound: region, geo: ROOT_FRAME, flexParent: false, inHoist: true, fixedCB: false, lifted: false, onlyTop: false }
+      : ctx;
+    const b = layout.bounds[first];
+    const r: Rect = { x: b.x + from.dx, y: b.y + from.dy, w: b.w, h: b.h };
+    // Subárbol entero fuera de la región: se descarta antes de contar (ni `maxVisited` ni `invalid`).
+    if (region && outside(r, region) && (pseudo !== undefined || leafOf(name) !== null || webClipsOverflow(doc, first) || !subtreeVisible(i, from.dx, from.dy, region))) {
+      if (holdsTop[i]) pushChildren(i, { ...ctx, onlyTop: true });
+      return;
+    }
     if (counts.visited >= maxVisited) {
       counts.cut.nodes = true;
       stopped = true;
       return;
     }
     counts.visited++;
-    const isTop = isTopNode[i] === 1;
     const opacity = parseFloat(style(first, "opacity"));
     if (opacity === 0) {
       // La capa superior no hereda la opacidad: se sigue buscando por debajo.
@@ -654,24 +702,12 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
       return;
     }
 
-    const position = style(first, "position");
-    const isRoot = i === rootIndex;
-    const viewportFixed = isTop || (position === "fixed" && !ctx.fixedCB && !ctx.inHoist);
-    const hoist = !isRoot && (isTop || (viewportFixed && !ctx.inHoist));
-    // Un fijo de viewport (también la raíz del selector) se coloca como con scroll 0; un `absolute` de la capa superior,
-    // en coordenadas de documento (bloque contenedor inicial). Ninguno hereda recorte ni giro de sus ancestros DOM.
-    const shift = position === "fixed" || !isTop;
-    const from: Ctx = viewportFixed
-      ? { out: ctx.out, depth: hoist ? 1 : ctx.depth, dx: shift && sx ? -sx : 0, dy: shift && sy ? -sy : 0, bound: null, geo: ROOT_FRAME, flexParent: false, inHoist: true, fixedCB: false, lifted: false, onlyTop: false }
-      : ctx;
     const depth = from.depth + 1;
     if (depth > maxDepth) {
       counts.cut.depth = true;
       return;
     }
 
-    const b = layout.bounds[first];
-    const r: Rect = { x: b.x + from.dx, y: b.y + from.dy, w: b.w, h: b.h };
     // Fuera del recorte heredado: se descarta; sus descendientes solo si él recorta o nada de ellos puede verse.
     let drop = false;
     if (from.bound && outside(r, from.bound)) {
@@ -757,7 +793,9 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
   }
 
   function backdropOf(i: number, paint: number): ComposedNode {
-    return { kind: "backdrop", node: i, layout: -1, tag: "backdrop", box: { x: 0, y: 0, w: r2(opts.viewport.w), h: r2(opts.viewport.h) }, abs: true, layer: "top", paint, paintKey: paint, children: [] };
+    const vw = clip ? clip.w : opts.viewport.w;
+    const vh = clip ? clip.h : opts.viewport.h;
+    return { kind: "backdrop", node: i, layout: -1, tag: "backdrop", box: { x: 0, y: 0, w: r2(vw), h: r2(vh) }, abs: true, layer: "top", paint, paintKey: paint, children: [] };
   }
 
   function place(node: ComposedNode, ctx: Ctx, hoist: boolean, top: boolean, backdrop: ComposedNode | null): void {
@@ -822,6 +860,10 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
     // Un `body` en blanco (sin hijos, sin subidos y sin estilo propio) no importa nada: `empty` ya en el plan, con la
     // misma regla que `Decoder.run` aplica a la raíz (caja sin hijos y con estilo vacío).
     if (root && root.children.length === 0 && tail.length === 0 && blankRoot(root)) root = null;
+  } else if (clip) {
+    // Selector con región: la raíz es la región (sintética), con lo que el selector deja dentro.
+    root = rootList.length + tail.length > 0 ? synthetic(rootIndex, "div", rootList) : null;
+    if (root) root.box = { x: 0, y: 0, w: page.w, h: page.h };
   } else if (rootList.length === 1 && rootList[0].kind === "element") {
     root = rootList[0];
   } else if (rootList.length + tail.length > 0) {

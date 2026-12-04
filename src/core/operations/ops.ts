@@ -8,7 +8,7 @@ import { codeLayerExpected, codeLayerProblem } from "../model/codeLayer.ts";
 import { prototypeBatchProblem, remapPrototype } from "../model/prototype.ts";
 import { slideTransitionProblem } from "../model/slideTransition.ts";
 import { OP_NAMES } from "./opNames.ts";
-import { MAX_CREATED_PER_BATCH, MAX_OPS_PER_BATCH, MAX_REPEAT } from "./limits.ts";
+import { MAX_CREATED_IMPORT_LANE, MAX_CREATED_PER_BATCH, MAX_OPS_PER_BATCH, MAX_REPEAT } from "./limits.ts";
 import { libraryLockProblem } from "../library/shared.ts";
 import { BOOLEAN_OPERATIONS, booleanNode, type BooleanOperation } from "./boolean.ts";
 import { countNodes, labelOf, type NodeLabel, type OpEntry, type PageLabel } from "./batchReport.ts";
@@ -72,6 +72,11 @@ export type Op =
 export interface ApplyOptions {
   /** Página por defecto de los `insert` sin `parent` ni `page`: id o nombre. Sin ella, la primera. */
   page?: string;
+  /**
+   * Nodos que puede crear el lote (spec 066 · D7). Sin él, `MAX_CREATED_PER_BATCH`. Solo lo pasa el servidor para el
+   * carril de importación; un entero fuera de 1…`MAX_CREATED_IMPORT_LANE` es un error, nunca un tope mayor.
+   */
+  maxCreated?: number;
 }
 
 export interface BatchResult {
@@ -107,6 +112,7 @@ export function pageNotFoundMessage(ref: unknown): string {
 }
 
 export function applyOps(source: JavDocument, ops: Op[], opts: ApplyOptions = {}): BatchResult {
+  const maxCreated = maxCreatedOf(opts.maxCreated);
   if (!Array.isArray(ops) || ops.length === 0) throw new JavValidationError("ops debe ser un arreglo no vacío");
   if (ops.length > MAX_OPS_PER_BATCH) {
     throw new JavValidationError(`máximo ${MAX_OPS_PER_BATCH} operaciones por lote; divide el trabajo`);
@@ -138,6 +144,7 @@ export function applyOps(source: JavDocument, ops: Op[], opts: ApplyOptions = {}
     refs: [],
     entries: [],
     created: 0,
+    maxCreated,
     opIndex: 0,
     defaultPage: start.id,
     pages: [],
@@ -225,8 +232,10 @@ interface Ctx {
   iconChecks: IconCheck[];
   refs: { ref: string; opIndex: number }[];
   entries: OpEntry[];
-  /** Nodos creados en el lote, para MAX_CREATED_PER_BATCH. */
+  /** Nodos creados en el lote, para `maxCreated`. */
   created: number;
+  /** Tope de nodos creados del lote: `MAX_CREATED_PER_BATCH` o el del carril de importación. */
+  maxCreated: number;
   opIndex: number;
   /** Id de la página por defecto del lote (opts.page o la primera). */
   defaultPage: string;
@@ -318,10 +327,19 @@ function ref(ctx: Ctx, id: string): string {
   return bound;
 }
 
+/** Tope pedido por el llamador: un valor raro no se interpreta (ni se recorta) como otro tope, se rechaza. */
+function maxCreatedOf(value: number | undefined): number {
+  if (value === undefined) return MAX_CREATED_PER_BATCH;
+  if (!Number.isInteger(value) || value < 1 || value > MAX_CREATED_IMPORT_LANE) {
+    throw new JavValidationError(`maxCreated debe ser un entero entre 1 y ${MAX_CREATED_IMPORT_LANE}`);
+  }
+  return value;
+}
+
 function countCreated(ctx: Ctx) {
   ctx.created++;
-  if (ctx.created > MAX_CREATED_PER_BATCH) {
-    throw new BatchLimitError(`el lote crea más de ${MAX_CREATED_PER_BATCH} nodos; divídelo en varios`);
+  if (ctx.created > ctx.maxCreated) {
+    throw new BatchLimitError(`el lote crea más de ${ctx.maxCreated} nodos; divídelo en varios`);
   }
 }
 

@@ -46,7 +46,7 @@ import { type HelperData, readHelper } from "./snapshotDecodeHelper.ts";
 import { lineTopShift, placeText } from "./snapshotDecodeText.ts";
 import { createWebImageList, webFieldLookOf, webFitOf, webFlexOf, webFontOf, webImageOf, webPageBgOf, webStyleOf, type WebImageList } from "./snapshotStyle.ts";
 import { domChildrenOf, isTextExcluded, selectNeedsHelper, textBlockOf, textLeavesOf, webFieldOf } from "./snapshotText.ts";
-import { type ComposedNode, type ComposedTree, composeTree } from "./snapshotTree.ts";
+import { type ComposeCrop, type ComposedNode, type ComposedTree, type ComposeOptions, composeTree } from "./snapshotTree.ts";
 import { SNAPSHOT_LIMITS, SNAPSHOT_NODE_TYPE, SnapshotError, type SnapshotHelperPlan, type SnapshotView, snapshotStyle } from "./snapshotTypes.ts";
 import { WEB_LIMITS, WEB_MAX_COORD, webRunsText, type WebCounts, type WebNode, type WebPlaceholderTag, type WebStyle } from "../webTree.ts";
 
@@ -57,8 +57,14 @@ export interface DecodeOptions {
   readonly viewport: { readonly w: number; readonly h: number };
   /** `backendNodeId` del elemento del selector; sin él, la página entera desde `body`. */
   readonly selectorBackendId?: number;
-  /** Corte por alto (px); `WEB_LIMITS.maxPageHeight` por defecto. */
+  /** Corte por alto (px); `WEB_LIMITS.maxPageHeight` por defecto. Con `crop`, medido desde `crop.y`. */
   readonly maxPageHeight?: number;
+  /**
+   * Región en coordenadas de documento (captura en vivo, F2-T4): raíz del tamaño del recorte con `clipsContent`,
+   * posiciones relativas a su esquina (el scroll previo no cambia el resultado) y lo que queda entero fuera, descartado
+   * sin contar en los topes (`composeTree`, «Región»).
+   */
+  readonly crop?: ComposeCrop;
 }
 
 /** Estado entre las dos fases. Opaco para quien llama; no serializable (se queda en el worker). */
@@ -92,11 +98,7 @@ function isView(v: unknown): v is SnapshotView {
  */
 export function planDecode(input: unknown, opts: DecodeOptions): PlannedDecode {
   const view = isView(input) ? input : readSnapshot(input);
-  const tree = composeTree(view, {
-    viewport: opts.viewport,
-    selectorBackendId: opts.selectorBackendId,
-    maxPageHeight: opts.maxPageHeight ?? WEB_LIMITS.maxPageHeight,
-  });
+  const tree = composeTree(view, composeOptions(opts));
   if (tree.selector === "missing") throw new SnapshotError("empty", "decodificar: el selector no está en el snapshot");
   // Sin raíz, pero con un candidato a capa superior sin subir (modal `absolute` bajo un ancestro con `opacity: 0`): aún
   // no es `empty`, lo decide `finishDecode` cuando el ayudante enumere la capa superior real.
@@ -132,7 +134,7 @@ export function finishDecode(planned: PlannedDecode, helperJson: string | null):
   const helper = readHelper(helperJson, planned.plan);
   if (helper?.topKnown && !sameIds(tree.top, helper.top)) {
     // Lineal, como el primero; solo cuando la heurística no acertó.
-    tree = composeTree(view, { viewport: opts.viewport, selectorBackendId: opts.selectorBackendId, maxPageHeight: opts.maxPageHeight ?? WEB_LIMITS.maxPageHeight, topLayer: helper.top });
+    tree = composeTree(view, composeOptions(opts, helper.top));
     if (!tree.root) throw new SnapshotError("empty", "decodificar: nada visible");
   }
   const out = new Decoder(tree, helper).run(opts);
@@ -144,6 +146,17 @@ export function finishDecode(planned: PlannedDecode, helperJson: string | null):
   }
   if (json.length > SNAPSHOT_LIMITS.maxTreeChars) throw new SnapshotError("tooBig", "decodificar: el árbol pasa de 4 MB");
   return json;
+}
+
+/** Opciones de `composeTree` a partir de las de `decode` (las mismas en el primer pase y al recomponer). */
+function composeOptions(opts: DecodeOptions, topLayer?: ReadonlySet<number>): ComposeOptions {
+  return {
+    viewport: opts.viewport,
+    selectorBackendId: opts.selectorBackendId,
+    maxPageHeight: opts.maxPageHeight ?? WEB_LIMITS.maxPageHeight,
+    ...(opts.crop ? { crop: opts.crop } : {}),
+    ...(topLayer ? { topLayer } : {}),
+  };
 }
 
 function sameIds(a: readonly number[], b: ReadonlySet<number>): boolean {
@@ -205,6 +218,8 @@ class Decoder {
     if (top.k === "box" && top.children.length === 0 && Object.keys(top.style).length === 0) throw new SnapshotError("empty", "decodificar: nada que importar");
     const page = this.tree.page;
     if (opts.selectorBackendId === undefined && top.k !== "box") top = { k: "box", tag: "body", box: { x: 0, y: 0, w: page.w, h: page.h }, style: {}, children: [top] };
+    // Región: lo que la corta queda recortado por la raíz (del tamaño del recorte).
+    if (opts.crop && top.k === "box") top.style = { ...top.style, clipsContent: true };
     return {
       v: 2,
       viewport: { w: r2(opts.viewport.w), h: r2(opts.viewport.h) },

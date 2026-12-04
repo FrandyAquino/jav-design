@@ -112,6 +112,9 @@ function defaultSelfAddresses(): string[] {
   return Object.values(networkInterfaces()).flatMap((list) => (list ?? []).map((i) => i.address));
 }
 
+/** IPs propias de la máquina, leídas en cada llamada (spec 066 · F2-T5: `ownIps` de la red en vivo). */
+export const selfAddresses = defaultSelfAddresses;
+
 const defaultResolve: ResolveFn = (host) => lookup(host, { all: true, verbatim: true });
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {

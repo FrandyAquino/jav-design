@@ -35,6 +35,7 @@ import { pushToast } from "../state/toasts.ts";
 import type { ConflictItem } from "../state/pasteConflicts.ts";
 import type { LibrariesReply, LibraryActionInput, LibraryDone, LibraryEntry, LibraryUnitsReply } from "../state/libraries.ts";
 import { createPendingRequests } from "./pendingRequests.ts";
+import { createCaptureClient, type CaptureServerType } from "./captureClient.ts";
 import { mayFocusAgentReply, type AgentReplyFocus } from '../lib/agentReplyFocus.ts';
 import { sendDiagnostics } from './sendDiagnostics.ts';
 
@@ -84,7 +85,8 @@ type ServerMessage = TeamResponse | TeamStateEvent | {type:'team:archived';id:st
   | ({ type: "library:done"; ref: string; ok?: unknown; error?: unknown } & Record<string, unknown>)
   | { type: "library:changed"; id?: unknown; docId?: unknown }
   | ({ type: AssetServerType } & Record<string, unknown>)
-  | ({ type: "assets:run"; reqId: number } & Record<string, unknown>);
+  | ({ type: "assets:run"; reqId: number } & Record<string, unknown>)
+  | ({ type: CaptureServerType } & Record<string, unknown>);
 
 let socket: WebSocket | null = null;
 let errorTimer: ReturnType<typeof setTimeout> | undefined;
@@ -97,6 +99,18 @@ const captureControllers = new Map<number, AbortController>();
 const requests = createPendingRequests();
 const OFFLINE = "Sin conexión con el servidor Jav";
 const LATE = "El servidor no respondió a tiempo.";
+
+/** Navegador de captura (spec 066 · F2-T10): mismo registro de peticiones y el socket vigente. */
+export const captureClient = createCaptureClient({
+  requests,
+  isOpen: () => socket?.readyState === WebSocket.OPEN,
+  send: (message) => {
+    const ws = socket;
+    if (ws?.readyState !== WebSocket.OPEN) return false;
+    ws.send(JSON.stringify(message));
+    return true;
+  },
+});
 
 /** Manda `{type, ref, ...body}` por el socket abierto o rechaza con `offline` sin registrar nada. */
 function request<T>(type: string, body: Record<string, unknown>, options: Omit<Parameters<typeof requests.start>[0], "kind"> & { kind?: string; offline: () => Error }): Promise<T> {
@@ -1116,6 +1130,7 @@ function rejectPending() {
   for (const controller of captureControllers.values()) controller.abort();
   // Las generaciones viven en el servidor: al perder el socket no llegará su `assets:done` a este editor.
   emitAssets({ type: "assets:disconnected" });
+  captureClient.disconnected();
 }
 
 function openThread(threadId: string | undefined) {
@@ -1408,6 +1423,17 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       return;
     case "assets:run":
       handleAssetRun(msg, ws);
+      return;
+    case "capture:opened":
+    case "capture:closed":
+    case "capture:countdown":
+    case "capture:ghost":
+    case "capture:progress":
+    case "capture:done":
+    case "capture:settings":
+    case "capture:cleared":
+    case "capture:state":
+      captureClient.receive(msg);
       return;
     case "error":
       // Si falló el cambio de página (el servidor cita su id) no llegará su eco; otros errores no lo tocan.

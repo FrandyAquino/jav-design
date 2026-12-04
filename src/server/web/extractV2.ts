@@ -53,6 +53,16 @@ export interface V2Input {
   selector: string | null;
   viewport: { w: number; h: number };
   /**
+   * Región en px CSS de documento (captura en vivo «Lo visible», F2-T4): el worker compone solo lo que cae dentro,
+   * relativo a su esquina. Sin ella, la página entera como en la fase 1.
+   */
+  crop?: { x: number; y: number; w: number; h: number };
+  /**
+   * `backendNodeId` ya conocido de la raíz (fase 4, «Elegir elemento»): sustituye a `selector` sin resolverlo. Entero
+   * positivo; lo fija quien llama, nunca la página.
+   */
+  rootBackendId?: number;
+  /**
    * Con un número, más elementos comparables en el sondeo → `preferV1` sin pedir el snapshot (el importador pasa
    * `V2_AUTO_MAX_ELEMENTS` en `auto`). Sin él (modo `v2`), solo el tope de seguridad `SNAPSHOT_LIMITS.maxElements`.
    */
@@ -126,7 +136,12 @@ export async function extractV2(input: V2Input): Promise<V2Output> {
     if (input.preferV1Above !== undefined && comparable > input.preferV1Above) {
       throw new SnapshotCaptureError("preferV1", "v2: página grande, v1 es más rápido");
     }
-    const selectorBackendId = input.selector ? await timed("selector", () => selectorBackendNodeId(channel, target, input.selector!)) : undefined;
+    const selectorBackendId =
+      input.rootBackendId !== undefined
+        ? input.rootBackendId
+        : input.selector
+          ? await timed("selector", () => selectorBackendNodeId(channel, target, input.selector!))
+          : undefined;
 
     // D6: solo la petición del snapshot usa 32 MB. El tope de la sesión vuelve a 16 MB en el `finally` pase lo
     // que pase (también con `cdpError`/`contract`/`tooBig`), así que la reserva v1 nunca hereda el tope alto. Si se
@@ -139,7 +154,14 @@ export async function extractV2(input: V2Input): Promise<V2Output> {
 
     // Los bytes se transfieren al hilo: a partir de aquí `bytes` queda desprendido y nadie lo vuelve a leer.
     const plan = await timed("plan", () =>
-      within(job.plan(bytes, { viewport: input.viewport, maxPageHeight: WEB_LIMITS.maxPageHeight, ...(selectorBackendId !== undefined ? { selectorBackendId } : {}) })),
+      within(
+        job.plan(bytes, {
+          viewport: input.viewport,
+          maxPageHeight: WEB_LIMITS.maxPageHeight,
+          ...(selectorBackendId !== undefined ? { selectorBackendId } : {}),
+          ...(input.crop ? { crop: input.crop } : {}),
+        }),
+      ),
     );
     const helper = await timed("helper", () => runSnapshotHelper(channel, target, plan));
     const json = await timed("tree", () => within(job.tree(helper.json)));

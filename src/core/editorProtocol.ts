@@ -46,3 +46,49 @@ export const ASSET_PROCESS_KINDS: readonly AssetProcessKind[] = ["removeBackgrou
 /** Pasos de `web:progress` al importar una web, en orden. */
 export type WebImportStep = "launch" | "load" | "settle" | "extract" | "images" | "insert";
 export const WEB_IMPORT_STEPS: readonly WebImportStep[] = ["launch", "load", "settle", "extract", "images", "insert"];
+
+// ── Captura en vivo (spec 066 · fase 2, F2-T1). Solo por el WS del editor (`capture:*`); nunca RPC ni MCP (D12). ──
+
+/** Pasos de `capture:progress`, en orden. */
+export type CaptureStep = "snapshot" | "convert" | "images" | "insert";
+export const CAPTURE_STEPS: readonly CaptureStep[] = Object.freeze(["snapshot", "convert", "images", "insert"]);
+
+/** Región de `capture:take`: «Lo visible» o «Página entera» (D7; «Elemento» llega en la fase 4). */
+export type CaptureRegionKind = "viewport" | "page";
+export const CAPTURE_REGIONS: readonly CaptureRegionKind[] = Object.freeze(["viewport", "page"]);
+
+/** Retardo de `capture:take` en ms (D9: al instante, 3 s, 5 s). */
+export type CaptureDelay = 0 | 3000 | 5000;
+export const CAPTURE_DELAYS: readonly CaptureDelay[] = Object.freeze([0, 3000, 5000]);
+
+export type CaptureBrowserState = "closed" | "opening" | "open" | "crashed";
+export const CAPTURE_BROWSER_STATES: readonly CaptureBrowserState[] = Object.freeze(["closed", "opening", "open", "crashed"]);
+
+/** Aviso de bloqueo de red (D11): `jav` = un puerto del propio Jav; `other` = cualquier otra dirección no permitida. */
+export type CaptureBlockKind = "jav" | "other";
+export const CAPTURE_BLOCK_KINDS: readonly CaptureBlockKind[] = Object.freeze(["jav", "other"]);
+
+/** Códigos de error de la captura. Al editor solo llegan como los textos fijos de `core/web/captureCopy.ts`. */
+export type CaptureErrorCode =
+  | "disabled" | "chromeMissing" | "noPage" | "notHttp" | "pageTooBig" | "closedDuring" | "busy"
+  | "notOwner" | "otherOwner" | "profileLocked" | "convert" | "tooComplex" | "batch" | "canceled" | "disconnected";
+export const CAPTURE_ERROR_CODES: readonly CaptureErrorCode[] = Object.freeze([
+  "disabled", "chromeMissing", "noPage", "notHttp", "pageTooBig", "closedDuring", "busy",
+  "notOwner", "otherOwner", "profileLocked", "convert", "tooComplex", "batch", "canceled", "disconnected",
+]);
+
+// `CAPTURE_LIMITS` ya existe en core/agents/toolLimits.ts (topes de jav_screenshot): este se llama distinto.
+export const LIVE_CAPTURE_LIMITS = Object.freeze({
+  /** `host + ruta` que se enseña en la barra; nunca query ni fragmento (pueden llevar tokens). */
+  urlChars: 512,
+  /** Fantasma: JPEG calidad 70, lado mayor ≤ 1280 px, ≤ 1,5 MiB en base64. */
+  ghostMaxPx: 1280,
+  ghostQuality: 70,
+  ghostChars: 1.5 * MiB,
+  /** `capture:state` al dueño, como mucho 4 por segundo (se agrupan). */
+  stateMinMs: 250,
+  /** `capture.json` y `capture-last.json` leídos. */
+  settingsBytes: 4096,
+  /** «Página entera»: espera acotada a las imágenes diferidas forzadas a `eager`. */
+  eagerWaitMs: 2000,
+});

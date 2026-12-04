@@ -18,7 +18,7 @@ import { exportPrototypeHtml } from "../../core/export/prototypeHtml.ts";
 import { isNodeIdParam } from "../../core/model/safe.ts";
 import { createDeckRpc } from "./decksRpc.ts";
 import { foldText } from "../../core/model/text.ts";
-import { BATCH_GUARD, BATCH_RESULT_GUARD } from "./batchGuard.ts";
+import { BATCH_GUARD, BATCH_LANE, BATCH_RESULT_GUARD, LANE_PARAM_MESSAGE, laneMaxCreated, type BatchLane } from "./batchGuard.ts";
 import { createHash } from "node:crypto";
 import { createHomePreviewRpc } from "./homePreview.ts";
 import { exportHtml } from "../../core/export/exportHtml.ts";
@@ -106,7 +106,7 @@ export interface ScreenshotRequest {
 /** Aviso cuando `expand: true` no aplica (sin `id` o con `context`); el editor no lo ve porque no se le reenvía. */
 export const EXPAND_IGNORED = "expand solo se aplica con id y context 0; se ignoró";
 
-type Params = Record<string, unknown> & { [EDITOR_CONTEXT]?: EditorContextScope; [BATCH_GUARD]?: (doc: JavDocument) => void; [BATCH_RESULT_GUARD]?: (before:JavDocument, after:JavDocument) => Promise<void> | void; [PPTX_ABORT]?: AbortSignal; [CODE_ABORT]?: AbortSignal };
+type Params = Record<string, unknown> & { [EDITOR_CONTEXT]?: EditorContextScope; [BATCH_GUARD]?: (doc: JavDocument) => void; [BATCH_RESULT_GUARD]?: (before:JavDocument, after:JavDocument) => Promise<void> | void; [BATCH_LANE]?: BatchLane; [PPTX_ABORT]?: AbortSignal; [CODE_ABORT]?: AbortSignal };
 type Handler = (params: Params) => Promise<unknown>;
 
 const str = (v: unknown, name: string): string => {
@@ -602,7 +602,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
   };
 
   /** Misma validación atómica para confirmar o previsualizar; no escribe en el store. */
-  const prepareBatch = (before: JavDocument, ops: Op[], p: Params, id: string, agent: string) => {
+  const prepareBatch = (before: JavDocument, ops: Op[], p: Params, id: string, agent: string, maxCreated?: number) => {
     let doc = before;
     // Variables y temas del mismo lote (crear una variable y usarla, un eje y ponerlo en un frame):
     // un solo commit, un solo paso de deshacer. Mismas reglas que setVariables (alias, ciclos, ejes).
@@ -623,7 +623,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     // Un intercambio de tokens puede cambiar solo variables/temas; conserva el mismo commit y candado.
     const result: BatchResult = patch && Array.isArray(ops) && ops.length === 0
       ? {doc, bindings:{}, changed:[], warnings:[], entries:[], pages:[]}
-      : applyOps(doc, ops, { page: page.id });
+      : applyOps(doc, ops, { page: page.id, ...(maxCreated !== undefined ? { maxCreated } : {}) });
     if (zone) {
       // Se compara con el documento de antes de todo el lote (variables incluidas); sin commit si algo se sale.
       const violators = zoneViolations(before, result.doc, result.changed, zone.zoneId);
@@ -860,6 +860,9 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     },
 
     async batch(p) {
+      // Spec 066 · D7: el carril solo llega como símbolo (llamadas internas); la clave de texto nunca lo activa.
+      if (Object.hasOwn(p, "lane")) throw new Error(LANE_PARAM_MESSAGE);
+      const maxCreated = laneMaxCreated(p[BATCH_LANE]);
       refuseReadOnly(p);
       const id = docId(p);
       const agent = signatureOf(p);
@@ -875,7 +878,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
         p[BATCH_GUARD]?.(before);
         if (p.expectedVariables !== undefined && (typeof p.expectedVariables !== 'string' || p.expectedVariables !== JSON.stringify(before.variables))) throw new Error('Las variables cambiaron. Vuelve a preparar la sincronización.');
         if (p.expectedThemes !== undefined && (typeof p.expectedThemes !== 'string' || p.expectedThemes !== JSON.stringify(before.themes ?? {}))) throw new Error('Los temas cambiaron. Vuelve a preparar la sincronización.');
-        const { result, page, varWarnings } = prepareBatch(before, ops, p, id, agent);
+        const { result, page, varWarnings } = prepareBatch(before, ops, p, id, agent, maxCreated);
         await p[BATCH_RESULT_GUARD]?.(before, result.doc);
         const intent = typeof p.intent === "string" && p.intent ? `${p.intent} · ` : "";
         const { summary, created } = describeBatch(result.doc, result.entries, result.bindings);

@@ -24,6 +24,7 @@ import { isMainThread, parentPort, workerData } from "node:worker_threads";
 import { finishDecode, planDecode } from "../../core/web/snapshot/snapshotDecode.ts";
 import { readSnapshot } from "../../core/web/snapshot/snapshotRead.ts";
 import { warmDecoder } from "../../core/web/snapshot/snapshotWarmup.ts";
+import { WEB_MAX_COORD } from "../../core/web/webTree.ts";
 import { isCleanWebSvg } from "../../core/web/webSvg.ts";
 import {
   SNAPSHOT_LIMITS,
@@ -41,6 +42,11 @@ export interface SnapshotDecodeOptions {
   selectorBackendId?: number;
   viewport: { w: number; h: number };
   maxPageHeight: number;
+  /**
+   * Región en px CSS de documento (captura en vivo, F2-T4). La fija el servidor a partir de `Page.getLayoutMetrics`;
+   * aquí se revalida: números finitos, `|x|`, `|y|` ≤ `WEB_MAX_COORD` y `w`, `h` en (0, `WEB_MAX_COORD`].
+   */
+  crop?: { x: number; y: number; w: number; h: number };
 }
 
 export type DecoderRequest =
@@ -84,6 +90,16 @@ const utf8 = new TextDecoder("utf-8", { fatal: true });
 
 const isPosInt = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v > 0 && v <= 0x7fffffff;
 const isPosNum = (v: unknown, max: number): v is number => typeof v === "number" && Number.isFinite(v) && v > 0 && v <= max;
+const isCoord = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= WEB_MAX_COORD;
+
+/** Región revalidada; `null` si no tiene la forma exacta (solo `x`, `y`, `w`, `h`). */
+function readCrop(v: unknown): { x: number; y: number; w: number; h: number } | null {
+  const c = rec(v);
+  if (!c) return null;
+  if (Object.keys(c).some((k) => k !== "x" && k !== "y" && k !== "w" && k !== "h")) return null;
+  if (!isCoord(c.x) || !isCoord(c.y) || !isPosNum(c.w, WEB_MAX_COORD) || !isPosNum(c.h, WEB_MAX_COORD)) return null;
+  return { x: c.x, y: c.y, w: c.w, h: c.h };
+}
 
 function rec(v: unknown): Record<string, unknown> | null {
   return v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
@@ -99,6 +115,11 @@ function readOptions(v: unknown): SnapshotDecodeOptions | null {
   if (o.selectorBackendId !== undefined && !isPosInt(o.selectorBackendId)) return null;
   const out: SnapshotDecodeOptions = { viewport: { w: vp.w, h: vp.h }, maxPageHeight: o.maxPageHeight };
   if (o.selectorBackendId !== undefined) out.selectorBackendId = o.selectorBackendId;
+  if (o.crop !== undefined) {
+    const crop = readCrop(o.crop);
+    if (!crop) return null;
+    out.crop = crop;
+  }
   return out;
 }
 

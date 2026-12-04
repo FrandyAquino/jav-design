@@ -178,7 +178,8 @@ export interface ChromeProcess {
 
 const EXIT_WAIT_MS = 2000;
 
-function killGroup(child: ChildProcess, platform: NodeJS.Platform): void {
+/** Mata el grupo de procesos del hijo (líder por `detached`); en Windows, el árbol con `taskkill`. */
+export function killGroup(child: ChildProcess, platform: NodeJS.Platform): void {
   if (child.pid === undefined) return;
   if (platform === "win32") {
     try {
