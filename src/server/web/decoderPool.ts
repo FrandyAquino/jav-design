@@ -238,7 +238,9 @@ function startJob(cfg: JobConfig, signal?: AbortSignal): SnapshotDecoderJob {
       const options: WorkerOptions = {
         name: "jav-web-snapshot",
         workerData: SNAPSHOT_WORKER_TAG,
-        env: {},
+        // Empaquetado: entorno vacío. Desde el código fuente (pruebas y `npm run dev`), tsx necesita una caché en
+        // TMPDIR y con `env: {}` caería en /tmp (prohibido en el sandbox de la fábrica): sin caché, sin rutas ni claves.
+        env: cfg.fromSource ? { TSX_DISABLE_CACHE: "1" } : {},
         resourceLimits: { ...cfg.resourceLimits },
         stdout: true,
         stderr: true,

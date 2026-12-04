@@ -101,11 +101,19 @@ test("camino feliz: plan con objetivos limpios, árbol y el hilo termina siempre
 });
 
 test("el hilo arranca con env vacío, resourceLimits de la spec, la marca y la salida estándar capturada", async () => {
+  // Empaquetado (`.mjs`): entorno vacío del todo.
+  const packed = fakePool(FAKE.echo);
+  const packedJob = createDecoderPool({ ...packed, workerUrl: new URL("file:///app/server/webSnapshotWorker.mjs") }).start();
+  await packedJob.ready;
+  assert.deepEqual(packed.options[0]!.env, {});
+  await packedJob.close();
+  await packed.exited[0];
+  // Desde el código fuente (tsx): solo TSX_DISABLE_CACHE, para que tsx no escriba en /tmp (sandbox de la fábrica).
   const f = fakePool(FAKE.echo);
   const job = createDecoderPool(f).start();
   await job.ready;
   const o = f.options[0]!;
-  assert.deepEqual(o.env, {});
+  assert.deepEqual(o.env, { TSX_DISABLE_CACHE: "1" });
   assert.deepEqual(o.resourceLimits, { maxOldGenerationSizeMb: 512, maxYoungGenerationSizeMb: 64, stackSizeMb: 4 });
   assert.deepEqual(o.resourceLimits, { ...DECODER_RESOURCE_LIMITS });
   assert.equal(o.workerData, SNAPSHOT_WORKER_TAG);

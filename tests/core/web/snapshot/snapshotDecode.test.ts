@@ -284,7 +284,7 @@ function raw(body: S[], page: { w: number; h: number } = { w: 1000, h: 800 }): u
     nodes.nodeValue.push(isText ? s(n.text ?? "") : empty);
     nodes.backendNodeId.push(n.id ?? i + 1);
     nodes.attributes.push(Object.entries(n.attrs ?? {}).flatMap(([k, v]) => [s(k), s(v)]));
-    if (n.src) (nodes.currentSourceURL.index.push(i), nodes.currentSourceURL.value.push(s(n.src)));
+    if (n.src) { nodes.currentSourceURL.index.push(i); nodes.currentSourceURL.value.push(s(n.src)); }
     if (n.b) {
       const l = layout.nodeIndex.length;
       layout.nodeIndex.push(i);

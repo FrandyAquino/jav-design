@@ -135,7 +135,7 @@ export function warmupSnapshot(rows: number = WARMUP_ROWS): unknown {
     nodes.nodeValue.push(isText ? s(n.text ?? "") : empty);
     nodes.backendNodeId.push(i + 1);
     nodes.attributes.push(Object.entries(n.attrs ?? {}).flatMap(([k, v]) => [s(k), s(v)]));
-    if (n.tag === "input") (nodes.inputValue.index.push(i), nodes.inputValue.value.push(s(n.attrs?.value ?? "")));
+    if (n.tag === "input") { nodes.inputValue.index.push(i); nodes.inputValue.value.push(s(n.attrs?.value ?? "")); }
     if (n.b) {
       const l = layout.nodeIndex.length;
       layout.nodeIndex.push(i);

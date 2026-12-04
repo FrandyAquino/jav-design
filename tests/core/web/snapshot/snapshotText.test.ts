@@ -78,10 +78,10 @@ function view(nodes: N[]): SnapshotDocument {
   const rb = () => ({ index: [] as number[] });
   const rare = { shadowRootType: rs(), textValue: rs(), inputValue: rs(), pseudoType: rs(), inputChecked: rb(), optionSelected: rb() };
   all.forEach((n, i) => {
-    if (n.shadow) (rare.shadowRootType.index.push(i), rare.shadowRootType.value.push(s(n.shadow)));
-    if (n.pseudo) (rare.pseudoType.index.push(i), rare.pseudoType.value.push(s(n.pseudo)));
-    if (n.inputValue !== undefined) (rare.inputValue.index.push(i), rare.inputValue.value.push(s(n.inputValue)));
-    if (n.textValue !== undefined) (rare.textValue.index.push(i), rare.textValue.value.push(s(n.textValue)));
+    if (n.shadow) { rare.shadowRootType.index.push(i); rare.shadowRootType.value.push(s(n.shadow)); }
+    if (n.pseudo) { rare.pseudoType.index.push(i); rare.pseudoType.value.push(s(n.pseudo)); }
+    if (n.inputValue !== undefined) { rare.inputValue.index.push(i); rare.inputValue.value.push(s(n.inputValue)); }
+    if (n.textValue !== undefined) { rare.textValue.index.push(i); rare.textValue.value.push(s(n.textValue)); }
     if (n.checked) rare.inputChecked.index.push(i);
     if (n.selected) rare.optionSelected.index.push(i);
     for (const l of n.layouts ?? []) {
