@@ -53,6 +53,35 @@ test("cada capa solo importa de las capas que tiene permitidas", () => {
   assert.deepEqual(violations, []);
 });
 
+// desktop/ (proceso principal de Electron): importa core y servidor (main.ts ya usa server/agents y server/storage),
+// nunca el editor (hablan por HTTP/WS como cualquier cliente), scripts/ ni tests/. Y nada de src/ importa desktop/.
+const DESKTOP = join(ROOT, "desktop");
+const DESKTOP_ALLOWED = [DESKTOP, join(SRC, "core"), join(SRC, "server")];
+const inside = (dir: string, file: string) => file === dir || file.startsWith(dir + "/");
+
+test("desktop/ solo importa desktop/, src/core y src/server", () => {
+  const violations: string[] = [];
+  const files = sources(DESKTOP);
+  assert.ok(files.some((f) => f.endsWith("/main.ts")), "desktop/main.ts existe y se revisa");
+  for (const file of files) {
+    for (const [, spec] of readFileSync(file, "utf8").matchAll(IMPORT)) {
+      const target = resolve(dirname(file), spec!);
+      if (!DESKTOP_ALLOWED.some((dir) => inside(dir, target))) violations.push(`${relative(ROOT, file)} → ${relative(ROOT, target)}`);
+    }
+  }
+  assert.deepEqual(violations, []);
+});
+
+test("src/ no importa desktop/", () => {
+  const violations: string[] = [];
+  for (const file of sources(SRC)) {
+    for (const [, spec] of readFileSync(file, "utf8").matchAll(IMPORT)) {
+      if (inside(DESKTOP, resolve(dirname(file), spec!))) violations.push(relative(ROOT, file));
+    }
+  }
+  assert.deepEqual(violations, []);
+});
+
 test("core no depende de Node, del DOM ni de React", () => {
   const offenders = sources(join(SRC, "core")).filter((file) =>
     // Solo imports reales (inicio de línea): el export React genera `import … from "lucide-react"` como texto.

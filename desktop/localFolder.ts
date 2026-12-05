@@ -7,7 +7,11 @@
  *   documentos o el perfil de captura (`folderProblem`);
  * - cada ruta se decodifica una sola vez y por segmentos: `..`, `.`, `\`, `%2f`, NUL y segmentos vacíos se rechazan;
  * - sin enlaces: la ruta real tiene que ser idéntica a la pedida (un enlace dentro de la carpeta también se rechaza);
- * - solo archivos regulares de ≤ 50 MB, abiertos con `O_NOFOLLOW`/`O_NONBLOCK` y con la misma identidad que el `lstat`;
+ * - solo archivos regulares de ≤ 50 MB, abiertos con `O_NOFOLLOW`/`O_NONBLOCK` y con la misma identidad (`dev`/`ino`)
+ *   que el `lstat`; con un solo enlace duro (`nlink` = 1): un enlace duro hacia un archivo de fuera no se distingue del
+ *   original, así que todo archivo con más de un nombre es 404 (falla cerrado; p. ej. el almacén de pnpm);
+ * - la ruta se compara tal cual: en un disco insensible a mayúsculas (macOS, Windows), `/INDEX.html` cuando el archivo
+ *   es `index.html` da 404, porque `realpath` devuelve el nombre real y no coincide (falla cerrado);
  * - sin listado: un directorio es 404 aunque tenga `index.html` (este se pide explícitamente);
  * - `content-type` de lista blanca, `nosniff` y ninguna cabecera de CORS. Todo rechazo es un 404 sin cuerpo ni motivo.
  *
@@ -53,6 +57,26 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
 };
 const OPAQUE = "application/octet-stream";
 
+/**
+ * Subcarpetas de la personal con credenciales o datos de otras aplicaciones: ni ellas ni nada dentro se sirve, aunque
+ * la carpeta elegida sea más concreta (`~/.ssh/claves`). Las que contendrían a estas ya se rechazan por contener la
+ * personal o por ser ella.
+ */
+export const SENSITIVE_HOME_DIRS: readonly string[] = Object.freeze([
+  ".ssh",
+  ".aws",
+  ".gnupg",
+  ".config",
+  ".kube",
+  ".docker",
+  ".claude",
+  ".codex",
+  join("Library", "Keychains"),
+  join("Library", "Cookies"),
+  join("Library", "Application Support"),
+  join(".jav-design", "private"),
+]);
+
 export function contentTypeFor(path: string): string {
   return CONTENT_TYPES[extname(path).toLowerCase()] ?? OPAQUE;
 }
@@ -62,7 +86,10 @@ export function contentTypeFor(path: string): string {
 export interface FolderLimits {
   /** Carpeta personal (ruta real). */
   home: string;
-  /** Rutas reales que la carpeta no puede contener ni ser: `JAV_PRIVATE_DIR`, documentos, perfil de captura. */
+  /**
+   * Rutas reales que la carpeta no puede contener ni ser: `JAV_PRIVATE_DIR` (quien llama la lee del entorno y la pone
+   * aquí, esté o no dentro de la personal), documentos, perfil de captura.
+   */
   forbidden: readonly string[];
   /** macOS y Windows comparan sin mayúsculas (sistemas de archivos insensibles por defecto). */
   caseInsensitive?: boolean;
@@ -71,7 +98,7 @@ export interface FolderLimits {
 /**
  * ¿Sirve esta carpeta? `real` es la ruta real (ya pasada por `realpath`). Devuelve el texto del aviso o `null`.
  * Rechaza la raíz, sus hijas directas (`/Users`, `/Volumes`, `C:\Windows`…), la carpeta personal y sus ancestros,
- * y toda carpeta que contenga una prohibida o esté dentro de ella.
+ * toda carpeta que contenga una prohibida o esté dentro de ella y toda carpeta dentro de `SENSITIVE_HOME_DIRS`.
  */
 export function folderProblem(real: string, limits: FolderLimits): string | null {
   if (!real || !isAbsolute(real) || real.includes("\0")) return FOLDER_PROBLEM_TEXT;
@@ -84,7 +111,13 @@ export function folderProblem(real: string, limits: FolderLimits): string | null
   if (target === root) return FOLDER_PROBLEM_TEXT;
   // Hija directa de la raíz: demasiado amplia (contiene las carpetas de otras personas, discos montados, el sistema).
   if (!target.slice(root.length).includes(sep)) return FOLDER_PROBLEM_TEXT;
-  if (limits.home && contains(target, norm(limits.home))) return FOLDER_PROBLEM_TEXT;
+  if (limits.home) {
+    const home = norm(limits.home);
+    if (contains(target, home)) return FOLDER_PROBLEM_TEXT;
+    for (const rel of SENSITIVE_HOME_DIRS) {
+      if (contains(norm(join(limits.home, rel)), target)) return FOLDER_PROBLEM_TEXT;
+    }
+  }
   for (const f of limits.forbidden) {
     if (!f) continue;
     const bad = norm(f);
@@ -186,7 +219,10 @@ export async function resolveLocalPath(rootReal: string, urlPath: string): Promi
   try {
     const info = await lstat(path, { bigint: true });
     if (info.isSymbolicLink() || !info.isFile()) return null;
+    if (info.nlink !== 1n) return null;
     if (info.size > BigInt(MAX_LOCAL_FILE)) return null;
+    // Sin enlaces en ningún tramo y con el nombre exacto: en un disco insensible a mayúsculas, `realpath` devuelve el
+    // nombre real (`index.html`) y `/INDEX.html` deja de coincidir → 404.
     if ((await realpath(path)) !== path) return null;
     return { path, size: Number(info.size), dev: info.dev, ino: info.ino };
   } catch {
@@ -194,8 +230,12 @@ export async function resolveLocalPath(rootReal: string, urlPath: string): Promi
   }
 }
 
-/** Lee el archivo resuelto, comprobando en el descriptor que sigue siendo el mismo archivo regular y acotado. */
-async function readLocalFile(ref: LocalFileRef): Promise<Uint8Array<ArrayBuffer> | null> {
+/**
+ * Lee el archivo resuelto, comprobando en el descriptor que sigue siendo el mismo archivo regular, acotado y con un
+ * solo nombre: si entre `resolveLocalPath` y la apertura alguien lo sustituye (renombrar otro encima, enlace), `dev`/`ino`
+ * no coinciden → `null`.
+ */
+export async function readLocalFile(ref: LocalFileRef): Promise<Uint8Array<ArrayBuffer> | null> {
   let file;
   try {
     file = await open(ref.path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
@@ -204,7 +244,7 @@ async function readLocalFile(ref: LocalFileRef): Promise<Uint8Array<ArrayBuffer>
   }
   try {
     const info = await file.stat({ bigint: true });
-    if (!info.isFile() || info.dev !== ref.dev || info.ino !== ref.ino) return null;
+    if (!info.isFile() || info.dev !== ref.dev || info.ino !== ref.ino || info.nlink !== 1n) return null;
     if (info.size > BigInt(MAX_LOCAL_FILE)) return null;
     // Lectura acotada aunque el archivo crezca después del `fstat`.
     const buf = new Uint8Array(Number(info.size));

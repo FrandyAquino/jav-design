@@ -319,3 +319,17 @@ test("installCaptureNet: un anuncio caducado no vale", async () => {
     net.dispose();
   }
 });
+
+// Revisión de la ola 4A: el `window.open` que F4-T3 carga en la misma vista llega como navegación del marco principal
+// sin `initiatorOrigin` ni anuncio. No hereda la clase del documento que se va (loopback): falla cerrado como `public`.
+test("window.open cargado sin anuncio: cuenta como public, no como el documento que lo abre", () => {
+  const opener = frame("http://localhost:3000/app");
+  const open = (url: string, dns: Record<string, string[]> = {}) =>
+    decideRequest({ id: 9, url, resourceType: "mainFrame", frame: opener }, ctx({}, dns));
+  assert.deepEqual(open("http://localhost:3001/"), OTHER, "loopback desde una página loopback: bloqueado");
+  assert.deepEqual(open("http://192.168.1.10:8080/"), OTHER, "red privada: bloqueada");
+  assert.deepEqual(open("http://127.0.0.1:4573/"), JAVB);
+  assert.deepEqual(open("https://ejemplo.com/", { "ejemplo.com": ["93.184.216.34"] }), ALLOW, "pública: permitida");
+  // Con el anuncio de la persona la misma URL sí pasa: la diferencia es solo quién la pidió.
+  assert.deepEqual(userNav("http://localhost:3001/"), ALLOW);
+});

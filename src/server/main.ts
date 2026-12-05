@@ -15,7 +15,7 @@ import { editorAgentContext } from "./collaboration/context.ts";
 import { createBranchesRpc, BranchStore, defaultBranchesDir } from "./api/branchesRpc.ts";
 import { createPluginsRpc } from "./api/pluginsRpc.ts";
 import { createCodeRuntime } from "./code/runtime.ts";
-import { shellPathMessage } from "./desktopIpc.ts";
+import { captureTokenMessage, shellPathMessage } from "./desktopIpc.ts";
 // Raíz de composición del servidor de Jav Design: crea los servicios, los conecta y arranca HTTP + WebSocket.
 import { MAX_WS_MESSAGE_BYTES, NATIVE_RENDERER_QUERY, nativeRendererId } from "../core/editorProtocol.ts";
 import { randomInt } from "node:crypto";
@@ -71,6 +71,8 @@ import { createCaptureSettingsFile, createLiveCaptureSettings } from "./web/capt
 import { findChrome } from "./web/chrome.ts";
 import { createHeadedCaptureSession } from "./web/headedSource.ts";
 import { livePorts } from "./web/livePorts.ts";
+import { createDesktopBridge, routeUpgrades } from "./web/desktopBridge.ts";
+import { createDesktopCaptureSession } from "./web/desktopSource.ts";
 
 export const JAV_PORT = Number(process.env.JAV_PORT ?? 4573);
 /** Puerto de Vite: solo se admite con `npm run dev` (JAV_DEV=1). */
@@ -298,24 +300,45 @@ const captureSession = captureSettings
       log: (code) => console.warn(`[jav] captura: ${code}`),
     })
   : null;
+// Spec 066 · F4-T4 (D13, C9): vista integrada del escritorio. Solo con canal IPC (lanzado por la app de escritorio):
+// el token del puente llega por IPC (`jav:captureToken`), nunca por el entorno. Sin IPC (servidor reutilizado o
+// `npm run dev`/`npm start`) no hay puente y `/desktop-capture` responde como cualquier ruta desconocida.
+const desktopBridge = captureSettings && process.send
+  ? createDesktopBridge({ isAllowedHost: (host) => access.isAllowedHost(host), log: (code) => console.warn(`[jav] captura: ${code}`) })
+  : null;
+const desktopCapture = desktopBridge
+  ? createDesktopCaptureSession({
+      bridge: desktopBridge,
+      decoderPool,
+      javPorts: liveJavPorts,
+      ownIps: () => new Set(selfAddresses()),
+      lookup: async (host) => (await dnsLookup(host, { all: true, verbatim: true })).map((a) => a.address),
+      log: (code) => console.warn(`[jav] captura: ${code}`),
+    })
+  : null;
+// Una orquestación por fuente (Chrome con ventana y, con puente, la vista integrada); las dos con el mismo tramo.
+const captureRpcFor = (session: Parameters<typeof createCaptureRpc>[0]["session"]) =>
+  createCaptureRpc({
+    session,
+    // El mismo tramo común que «Importar web» (imágenes → fuentes → un lote), con el `batch` de `baseRpc`.
+    commit: createWebCommit({
+      batch: (p) => baseRpc.batch!(p),
+      attachments,
+      setFonts: (p) => baseRpc.setFonts!(p),
+      fontIds: async (id) => Object.keys((await store.get(id)).fonts ?? {}),
+      // Spec 066 · F3-T6: solo lectura (ids para componentizar sin choques y nombres de página del carril).
+      docOf: (id) => store.get(id),
+    }),
+    findSpace: (p) => baseRpc.findSpace!(p),
+    enabled: captureEnabled,
+    log: (code) => console.warn(`[jav] captura: ${code}`),
+  });
 const captureMessages = captureSession && captureSettings
   ? createCaptureMessageHandler({
-      capture: createCaptureRpc({
-        session: captureSession,
-        // El mismo tramo común que «Importar web» (imágenes → fuentes → un lote), con el `batch` de `baseRpc`.
-        commit: createWebCommit({
-          batch: (p) => baseRpc.batch!(p),
-          attachments,
-          setFonts: (p) => baseRpc.setFonts!(p),
-          fontIds: async (id) => Object.keys((await store.get(id)).fonts ?? {}),
-          // Spec 066 · F3-T6: solo lectura (ids para componentizar sin choques y nombres de página del carril).
-          docOf: (id) => store.get(id),
-        }),
-        findSpace: (p) => baseRpc.findSpace!(p),
-        enabled: captureEnabled,
-        log: (code) => console.warn(`[jav] captura: ${code}`),
-      }),
+      capture: captureRpcFor(captureSession),
       session: captureSession,
+      // Solo el socket del renderer nativo (`hub.isNativeEditor`) controla la vista integrada.
+      ...(desktopCapture ? { desktop: { session: desktopCapture, capture: captureRpcFor(desktopCapture), isNative: (ws) => hub.isNativeEditor(ws) } } : {}),
       settings: captureSettings,
       // Documento activo y la página de este socket (o la activa), fijados en el momento de `take`.
       async targetOf(ws) {
@@ -403,7 +426,11 @@ const server = createServer(
   }),
 );
 
-const wss = new WebSocketServer({ server, path: "/ws", maxPayload: MAX_WS_MESSAGE_BYTES });
+// Spec 066 · F4-T4 (cambio no aditivo declarado): `/ws` pasa de `{server, path}` a `noServer` con un solo enrutado de
+// `upgrade` (`routeUpgrades`) que añade `/desktop-capture`. El propio `ws` sigue rechazando las rutas desconocidas con
+// el mismo 400 y aplicando `maxPayload`; Host y Origin se comprueban igual en `connection` (prueba en desktopBridge.test.ts).
+const wss = new WebSocketServer({ noServer: true, path: "/ws", maxPayload: MAX_WS_MESSAGE_BYTES });
+routeUpgrades(server, { editor: wss, desktop: desktopBridge });
 const nativeRenderer = nativeRendererId(process.env.JAV_NATIVE_RENDERER_ID);
 wss.on("error", (err) => console.error("[jav] WebSocket:", err.message));
 wss.on("connection", (ws, req) => {
@@ -470,6 +497,8 @@ async function shutdown(reason: string) {
     await webImporter.dispose().catch(() => {});
     // Cierra el navegador de captura (y su grupo de procesos) y guarda o borra `capture-last.json`.
     await captureSession?.dispose().catch(() => {});
+    await desktopCapture?.dispose().catch(() => {});
+    desktopBridge?.dispose();
     registries.dispose();
     await plugins.dispose().catch(() => {});
     await codeRuntime.dispose().catch(() => {});
@@ -494,6 +523,9 @@ if (process.send) {
       shellPathReceived = true;
       process.env.PATH = path;
     }
+    // Spec 066 · F4-T4: token del puente de captura (uno por intento). Solo vive en el puente; nunca en `process.env`.
+    const token = captureTokenMessage(message);
+    if (token !== null) desktopBridge?.setToken(token);
   });
   process.on("disconnect", () => void shutdown("disconnect"));
 }

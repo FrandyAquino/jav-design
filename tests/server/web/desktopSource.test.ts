@@ -1,0 +1,396 @@
+// Sesión de la vista integrada (spec 066 · F4-T4) con un escritorio FALSO por el puente real (cliente `ws` en
+// 127.0.0.1): la captura pasa por `extractV2` y da el mismo `WebTree` que el cliente CDP falso en proceso con el mismo
+// snapshot grabado; «Elegir elemento» solo deja la etiqueta; navegación de la barra decidida con `decideLive`;
+// dispositivo, rectángulo agrupado, carpeta, DevTools y puente perdido. Sin Electron, Chrome ni red.
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import { WebSocket, WebSocketServer } from "ws";
+import { DESKTOP_CAPTURE_LIMITS } from "../../../src/core/editorProtocol.ts";
+import { CaptureError, type LiveCaptureHooks } from "../../../src/server/web/captureSource.ts";
+import { CdpError, type CdpParams, type RawCdpClient } from "../../../src/server/web/cdp.ts";
+import { createDecoderPool } from "../../../src/server/web/decoderPool.ts";
+import { createDesktopBridge, DESKTOP_CAPTURE_PATH, DESKTOP_CAPTURE_TOKEN_HEADER, type DesktopBridge, routeUpgrades } from "../../../src/server/web/desktopBridge.ts";
+import { createDesktopCaptureSession, desktopSchemeOf, desktopViewUrlOf, pickedLabel, viewRectOf } from "../../../src/server/web/desktopSource.ts";
+import { captureLive } from "../../../src/server/web/liveExtract.ts";
+
+const CANARY = "CANARIO-066-F4T4-VISTA";
+const FORMULARIO = join(import.meta.dirname, "../../fixtures/web-capture/snapshots/formulario.json");
+const recording = JSON.parse(readFileSync(FORMULARIO, "utf8")) as { snapshot: unknown };
+const SNAPSHOT = Buffer.from(JSON.stringify(recording.snapshot), "utf8");
+/** `backendNodeId` del `<form>` del snapshot grabado. */
+const FORM_ID = 5;
+const EMPTY_HELPER = JSON.stringify({ v: 1, svg: [], backdrop: [], faces: [], missing: 0 });
+const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString("base64");
+
+/** Respuestas CDP comunes al escritorio falso y al cliente en proceso. `"raw"` = bytes del snapshot. */
+function reply(method: string, params: CdpParams): CdpParams | "raw" {
+  switch (method) {
+    case "Page.getFrameTree":
+      return { frameTree: { frame: { id: "F1", url: `https://example.com/form?token=${CANARY}` } } };
+    case "Page.createIsolatedWorld":
+      return { executionContextId: 7 };
+    case "Page.getLayoutMetrics":
+      return { cssVisualViewport: { pageX: 0, pageY: 0, clientWidth: 390, clientHeight: 844 }, visualViewport: { clientWidth: 390 } };
+    case "Page.captureScreenshot":
+      return { data: JPEG };
+    case "Runtime.evaluate":
+      return { result: { value: [120, 100] } };
+    case "Runtime.callFunctionOn": {
+      // Búsqueda de la capa superior: sin ella (heurística). Medida del elegido. Ayudante vacío y válido.
+      if (params.returnByValue === false) throw new CdpError(method, "sin capa superior");
+      // Medida del elegido: la única llamada sobre un objeto (el ayudante va por `executionContextId`).
+      if (params.objectId !== undefined) return { result: { value: [120.4, 30.6] } };
+      return { result: { value: EMPTY_HELPER } };
+    }
+    case "DOM.resolveNode":
+      return { object: { objectId: "nodo-1" } };
+    case "DOM.describeNode":
+      return { node: { backendNodeId: params.backendNodeId, localName: "form", nodeName: "FORM", nodeValue: CANARY, attributes: ["id", CANARY, "class", CANARY, "aria-label", CANARY] } };
+    case "DOMSnapshot.captureSnapshot":
+      return "raw";
+    default:
+      return {};
+  }
+}
+
+const servers: Server[] = [];
+const sessions: Array<{ dispose(): Promise<void> }> = [];
+const bridges: DesktopBridge[] = [];
+const sockets: WebSocket[] = [];
+after(async () => {
+  for (const s of sessions) await s.dispose().catch(() => {});
+  for (const b of bridges) b.dispose();
+  for (const w of sockets) w.terminate();
+  for (const s of servers) {
+    s.closeAllConnections?.();
+    await new Promise<void>((r) => s.close(() => r()));
+  }
+});
+
+async function waitFor(fn: () => boolean, ms = 3000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!fn()) {
+    if (Date.now() > end) throw new Error("tiempo agotado esperando la condición");
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
+
+interface Desktop {
+  ws: WebSocket;
+  cmds: Record<string, unknown>[];
+  views: Record<string, unknown>[];
+  sendView(patch: Record<string, unknown>): void;
+}
+
+/** Escritorio falso: contesta CDP con `reply` y aplica las órdenes de vista. */
+async function desktop(port: number, bridge: DesktopBridge, opts: { url?: string; failOpen?: boolean } = {}): Promise<Desktop> {
+  const token = randomBytes(32).toString("base64url");
+  bridge.setToken(token);
+  const ws = new WebSocket(`ws://127.0.0.1:${port}${DESKTOP_CAPTURE_PATH}`, { headers: { [DESKTOP_CAPTURE_TOKEN_HEADER]: token } });
+  ws.on("error", () => {});
+  sockets.push(ws);
+  await new Promise<void>((r) => ws.once("open", () => r()));
+  const cmds: Record<string, unknown>[] = [];
+  const views: Record<string, unknown>[] = [];
+  let state: Record<string, unknown> = { t: "view", state: "closed", url: null, canBack: false, canForward: false, devtools: false };
+  const sendView = (patch: Record<string, unknown>) => {
+    state = { ...state, ...patch };
+    ws.send(JSON.stringify(state));
+  };
+  ws.on("message", (data, isBinary) => {
+    if (isBinary) return;
+    const msg = JSON.parse(String(data)) as Record<string, unknown>;
+    if (msg.t === "view") {
+      views.push(msg);
+      if (msg.op === "open") sendView(opts.failOpen ? { state: "crashed" } : { state: "open", url: opts.url ?? `https://example.com/form?token=${CANARY}` });
+      if (msg.op === "close") sendView({ state: "closed", url: null });
+      if (msg.op === "openFolder") ws.send(JSON.stringify({ t: "folder", ok: true, label: "proyecto" }));
+      return;
+    }
+    if (msg.t !== "cmd") return;
+    cmds.push(msg);
+    const method = String(msg.method);
+    const params = (msg.params ?? {}) as CdpParams;
+    let out: CdpParams | "raw";
+    try {
+      out = reply(method, params);
+    } catch (e) {
+      ws.send(JSON.stringify({ t: "res", id: msg.id, error: (e as Error).message }));
+      return;
+    }
+    if (out === "raw") {
+      const head = Buffer.alloc(4);
+      head.writeUInt32BE(msg.id as number, 0);
+      ws.send(Buffer.concat([head, SNAPSHOT]), { binary: true });
+    } else ws.send(JSON.stringify({ t: "res", id: msg.id, result: out }));
+    // El escritorio marca el nodo al hacer clic con «Elegir elemento».
+    if (method === "Overlay.setInspectMode" && params.mode === "searchForNode") {
+      setTimeout(() => ws.send(JSON.stringify({ t: "evt", method: "Overlay.inspectNodeRequested", params: { backendNodeId: FORM_ID } })), 5);
+    }
+  });
+  return { ws, cmds, views, sendView };
+}
+
+async function harness(extra: { lookup?: (h: string) => Promise<string[]> } = {}) {
+  const server = createServer();
+  servers.push(server);
+  const editor = new WebSocketServer({ noServer: true, path: "/ws" });
+  const bridge = createDesktopBridge({ isAllowedHost: () => true });
+  bridges.push(bridge);
+  routeUpgrades(server, { editor, desktop: bridge });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+  const port = (server.address() as { port: number }).port;
+  const logs: string[] = [];
+  const session = createDesktopCaptureSession({
+    bridge,
+    decoderPool: createDecoderPool(),
+    javPorts: new Set([4573, port]),
+    ownIps: () => new Set<string>(),
+    lookup: extra.lookup ?? (async () => ["93.184.216.34"]),
+    log: (c) => logs.push(c),
+    limits: { openMs: 2000, pickMs: 2000, folderMs: 2000, lookupMs: 200 },
+  });
+  sessions.push(session);
+  const states: unknown[] = [];
+  session.onView((v) => states.push(v));
+  return { port, bridge, session, logs, states };
+}
+
+function hooks(signal = new AbortController().signal): LiveCaptureHooks & { steps: string[]; ghosts: number } {
+  const h = { signal, steps: [] as string[], ghosts: 0, onStep: (s: string) => void h.steps.push(s), onGhost: () => void (h.ghosts += 1) };
+  return h as LiveCaptureHooks & { steps: string[]; ghosts: number };
+}
+const isCode = (code: string) => (e: unknown) => e instanceof CaptureError && e.code === code;
+
+/** Cliente CDP en proceso con las mismas respuestas (el «Chrome falso» de `liveExtract.test.ts`). */
+function inProcessClient(): RawCdpClient {
+  return {
+    send: async (method, params = {}) => {
+      const out = reply(method, params);
+      if (out === "raw") throw new CdpError(method, "solo crudo");
+      return out;
+    },
+    sendRaw: async () => new Uint8Array(SNAPSHOT),
+    on: () => () => {},
+    close: () => {},
+    closed: () => false,
+    setSessionMaxMessage: () => {},
+    rawStats: () => ({ raw: 0, rawFallback: 0 }),
+  };
+}
+
+test("puras: esquema y URL de la vista (sin query ni el token de la carpeta), rectángulo y etiqueta", () => {
+  assert.equal(desktopSchemeOf(null), "blank");
+  assert.equal(desktopSchemeOf("about:blank"), "blank");
+  assert.equal(desktopSchemeOf("https://x.es/a"), "http");
+  assert.equal(desktopSchemeOf("jav-local://TOKENSECRETO/index.html"), "local");
+  assert.equal(desktopSchemeOf("file:///etc/passwd"), "other");
+  assert.equal(desktopViewUrlOf(`https://x.es/a?q=${CANARY}#f`), "x.es/a");
+  assert.equal(desktopViewUrlOf("jav-local://TOKENSECRETO/sub/index.html?x=1"), "local/sub/index.html");
+  assert.equal(desktopViewUrlOf("chrome://settings"), null);
+  assert.deepEqual(viewRectOf({ x: 10.4, y: 0, w: 720.6, h: 500 }), { x: 10, y: 0, w: 721, h: 500 });
+  for (const bad of [null, { x: -1, y: 0, w: 1, h: 1 }, { x: 0, y: 0, w: Infinity, h: 1 }, { x: 0, y: 0, w: DESKTOP_CAPTURE_LIMITS.viewRectMax + 1, h: 1 }, { x: "1", y: 0, w: 1, h: 1 }]) {
+    assert.equal(viewRectOf(bad), null, JSON.stringify(bad));
+  }
+  assert.equal(pickedLabel("div", 120.4, 30.6), "div · 120×31");
+  assert.equal(pickedLabel("mi-componente", 1, 1), "mi-componente · 1×1");
+  assert.equal(pickedLabel(`div class="${CANARY}"`, 1, 1), "elemento · 1×1");
+  assert.equal(pickedLabel("x".repeat(33), 1, 1), "elemento · 1×1");
+});
+
+test("captura por el puente: pasa por extractV2 y da el mismo WebTree que el cliente en proceso con el mismo snapshot", async () => {
+  const pool = createDecoderPool();
+  const direct = await captureLive(inProcessClient(), { sessionId: "PAGE", contextId: 7 }, pool.start(), { region: "viewport" }, { signal: new AbortController().signal, onGhost: () => {}, log: () => {} });
+
+  const { port, bridge, session, logs, states } = await harness();
+  const d = await desktop(port, bridge);
+  const who = Symbol("dueño");
+  await session.open(who);
+  assert.equal(session.view().state, "open");
+  assert.equal(session.view().url, "example.com/form", "sin query (lleva el canario)");
+  await waitFor(() => d.cmds.some((c) => c.method === "Network.enable"));
+  const h = hooks();
+  const out = await session.take(who, { region: "viewport" }, h);
+  assert.deepEqual(out.tree, direct.v2.tree, "mismo árbol que el Chrome falso en proceso");
+  assert.equal(out.host, "example.com");
+  assert.deepEqual(h.steps, ["snapshot", "convert"]);
+  assert.equal(h.ghosts, 1);
+  const methods = d.cmds.map((c) => c.method);
+  assert.ok(methods.includes("DOMSnapshot.captureSnapshot"));
+  assert.equal(d.cmds.find((c) => c.method === "DOMSnapshot.captureSnapshot")!.raw, true, "el snapshot sale crudo");
+  // La evaluación y el ayudante corren en el mundo que creó el puente (7), nunca en el principal.
+  for (const c of d.cmds) {
+    const p = (c.params ?? {}) as CdpParams;
+    if (c.method === "Runtime.evaluate") assert.equal(p.contextId, 7);
+    if (c.method === "DOM.resolveNode") assert.equal(p.executionContextId, 7);
+    assert.notEqual(c.method, "Fetch.enable", "la red la decide el escritorio, no Fetch");
+  }
+  const text = JSON.stringify([logs, states, session.view()]);
+  assert.ok(!text.includes(CANARY), "ni registro ni vista llevan el canario");
+  d.ws.close();
+});
+
+test("«Elegir elemento»: solo etiqueta y tamaño (sin id, clase ni texto) y la región `element` usa su backendNodeId", async () => {
+  const { port, bridge, session, logs, states } = await harness();
+  const d = await desktop(port, bridge);
+  const who = Symbol("dueño");
+  await session.open(who);
+  await assert.rejects(session.take(who, { region: "element" }, hooks()), isCode("convert"), "sin elegir nada");
+  const label = await session.pick(who, new AbortController().signal);
+  assert.equal(label, "form · 120×31");
+  assert.equal(session.view().picked, true);
+  assert.ok(!JSON.stringify([label, logs, states]).includes(CANARY));
+  const inspect = d.cmds.filter((c) => c.method === "Overlay.setInspectMode").map((c) => (c.params as CdpParams).mode);
+  assert.deepEqual(inspect.slice(0, 1), ["searchForNode"]);
+  await waitFor(() => d.cmds.filter((c) => c.method === "Overlay.setInspectMode").length === 2);
+  assert.equal((d.cmds.filter((c) => c.method === "Overlay.setInspectMode")[1]!.params as CdpParams).mode, "none");
+  assert.ok(d.views.some((v) => v.op === "pick"));
+  assert.ok(!d.views.some((v) => v.op === "pickCancel"), "elegido: no se cancela");
+  const out = await session.take(who, { region: "element" }, hooks());
+  // Mismo árbol que el extractor en proceso con raíz en el <form> (y distinto del de la página entera).
+  const pool = createDecoderPool();
+  const live = (req: Parameters<typeof captureLive>[3]) => captureLive(inProcessClient(), { sessionId: "PAGE", contextId: 7 }, pool.start(), req, { signal: new AbortController().signal, onGhost: () => {}, log: () => {} });
+  const element = await live({ region: "element", backendNodeId: FORM_ID });
+  const page = await live({ region: "page" });
+  assert.notDeepEqual(element.v2.tree.root, page.v2.tree.root);
+  assert.deepEqual(out.tree, element.v2.tree, "la raíz es el elemento elegido");
+  // Navegar a otra página olvida lo elegido.
+  d.sendView({ url: "https://example.com/otra" });
+  await waitFor(() => session.view().picked === false);
+  d.ws.close();
+});
+
+test("«Elegir elemento» cancelado: rechaza con `canceled` y manda `pickCancel`", async () => {
+  const { port, bridge, session } = await harness();
+  const d = await desktop(port, bridge);
+  d.ws.removeAllListeners("message");
+  // Escritorio que no marca ningún nodo (la persona no hace clic): responde vacío a todo.
+  d.ws.on("message", (data, isBinary) => {
+    if (isBinary) return;
+    const msg = JSON.parse(String(data)) as Record<string, unknown>;
+    if (msg.t === "view") {
+      d.views.push(msg);
+      if (msg.op === "open") d.sendView({ state: "open", url: "https://example.com/" });
+    } else if (msg.t === "cmd") d.ws.send(JSON.stringify({ t: "res", id: msg.id, result: {} }));
+  });
+  const who = Symbol("dueño");
+  await session.open(who);
+  const ctrl = new AbortController();
+  const picking = session.pick(who, ctrl.signal);
+  await waitFor(() => d.views.some((v) => v.op === "pick"));
+  await assert.rejects(session.pick(who, new AbortController().signal), isCode("busy"));
+  ctrl.abort(new CaptureError("canceled"));
+  await assert.rejects(picking, isCode("canceled"));
+  await waitFor(() => d.views.some((v) => v.op === "pickCancel"));
+  d.ws.close();
+});
+
+test("navegación de la barra: puertos de Jav y nombres que resuelven a loopback bloqueados sin llegar al escritorio; una pública pasa", async () => {
+  const { port, bridge, session } = await harness({ lookup: async (h) => (h === "rebind.example" ? ["127.0.0.1"] : ["93.184.216.34"]) });
+  const d = await desktop(port, bridge);
+  const who = Symbol("dueño");
+  await session.open(who);
+  for (const url of [`http://127.0.0.1:${port}/`, "http://localhost:4573/ws", `http://rebind.example:${port}/`]) {
+    assert.deepEqual(await session.navigate(who, url), { ok: false, blocked: "jav" }, url);
+  }
+  for (const url of ["file:///etc/passwd", "javascript:alert(1)", "http://169.254.169.254/", "jav-local://otro/x.html"]) {
+    assert.deepEqual(await session.navigate(who, url), { ok: false, blocked: "other" }, url);
+  }
+  assert.equal(session.view().blocked, "other");
+  assert.ok(!d.views.some((v) => v.op === "navigate"), "nada bloqueado llega al escritorio");
+  assert.deepEqual(await session.navigate(who, "https://example.com/a b"), { ok: true });
+  await waitFor(() => d.views.some((v) => v.op === "navigate"));
+  assert.deepEqual(d.views.filter((v) => v.op === "navigate").map((v) => v.url), ["https://example.com/a%20b"]);
+  assert.equal(session.view().blocked, undefined);
+  // Solo el dueño.
+  await assert.rejects(session.navigate(Symbol("otro"), "https://example.com/"), isCode("notOwner"));
+  d.ws.close();
+});
+
+test("dispositivo, atrás/adelante, rectángulo agrupado (el último cada 16 ms) y carpeta", async () => {
+  const { port, bridge, session } = await harness();
+  const d = await desktop(port, bridge);
+  const who = Symbol("dueño");
+  await session.open(who);
+  await session.device(who, "mobile");
+  const metrics = d.cmds.find((c) => c.method === "Emulation.setDeviceMetricsOverride")!.params as CdpParams;
+  assert.deepEqual(metrics, { width: 390, height: 844, deviceScaleFactor: 0, mobile: true });
+  await waitFor(() => d.views.some((v) => v.op === "device" && v.device === "mobile"));
+  await assert.rejects(session.device(who, "tv" as never), isCode("convert"));
+  session.nav(who, "back");
+  await waitFor(() => d.views.some((v) => v.op === "back"));
+  for (let i = 1; i <= 6; i++) session.viewRect(who, { x: i, y: 0, w: 700, h: 500 });
+  session.viewRect(Symbol("otro"), { x: 99, y: 0, w: 1, h: 1 });
+  await new Promise((r) => setTimeout(r, 60));
+  const bounds = d.views.filter((v) => v.op === "bounds").map((v) => (v.rect as { x: number }).x);
+  assert.deepEqual(bounds, [1, 6], "el primero al momento y el último al vencer la ventana");
+  assert.deepEqual(await session.openFolder(who), { ok: true, label: "proyecto" });
+  d.ws.close();
+});
+
+test("DevTools abiertas: sin capturar (`noPage`); al cerrarlas se vuelve a preparar la pestaña", async () => {
+  const { port, bridge, session } = await harness();
+  const d = await desktop(port, bridge);
+  const who = Symbol("dueño");
+  await session.open(who);
+  await waitFor(() => d.cmds.filter((c) => c.method === "Network.enable").length === 1);
+  d.sendView({ devtools: true });
+  await waitFor(() => session.view().devtools === true);
+  await assert.rejects(session.take(who, { region: "viewport" }, hooks()), isCode("noPage"));
+  d.sendView({ devtools: false });
+  await waitFor(() => d.cmds.filter((c) => c.method === "Network.enable").length === 2);
+  assert.equal(session.view().devtools, false);
+  d.ws.close();
+});
+
+test("puente perdido: la vista pasa a `crashed`, el dueño se conserva y abrir sin puente falla sin quedarse dueño", async () => {
+  const { port, bridge, session } = await harness();
+  const d = await desktop(port, bridge);
+  const who = Symbol("dueño");
+  await session.open(who);
+  assert.equal(session.available(), true);
+  d.ws.close();
+  await waitFor(() => session.view().state === "crashed");
+  assert.equal(session.owner(), who);
+  assert.equal(session.available(), false);
+  await assert.rejects(session.open(who), isCode("closedDuring"));
+  const other = Symbol("otro");
+  await session.release(who);
+  assert.equal(session.owner(), null);
+  await assert.rejects(session.open(other), isCode("closedDuring"));
+  assert.equal(session.owner(), null, "sin puente no se queda dueño");
+  // El escritorio vuelve con token nuevo: se abre otra vez.
+  const d2 = await desktop(port, bridge);
+  await session.open(other);
+  assert.equal(session.view().state, "open");
+  await assert.rejects(session.open(Symbol("tercero")), isCode("otherOwner"));
+  d2.ws.close();
+});
+
+test("vista que no abre (`crashed`) → `closedDuring` y sin dueño", async () => {
+  const { port, bridge, session } = await harness();
+  const d = await desktop(port, bridge, { failOpen: true });
+  const who = Symbol("dueño");
+  await assert.rejects(session.open(who), isCode("closedDuring"));
+  assert.equal(session.owner(), null);
+  d.ws.close();
+});
+
+test("carpeta local: la URL de la barra y el host del nombre nunca llevan el token de `jav-local`", async () => {
+  const { port, bridge, session } = await harness();
+  const d = await desktop(port, bridge, { url: "jav-local://TOKENSECRETO123/index.html" });
+  const who = Symbol("dueño");
+  await session.open(who);
+  assert.equal(session.view().url, "local/index.html");
+  const out = await session.take(who, { region: "viewport" }, hooks());
+  assert.equal(out.host, "local");
+  assert.ok(!JSON.stringify(session.view()).includes("TOKENSECRETO123"));
+  d.sendView({ url: "chrome://settings" });
+  await waitFor(() => session.view().url === null);
+  await assert.rejects(session.take(who, { region: "viewport" }, hooks()), isCode("notHttp"));
+  d.ws.close();
+});

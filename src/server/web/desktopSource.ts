@@ -1,0 +1,705 @@
+// Sesión de la vista de captura integrada del escritorio (spec 066 · D13, C9; F4-T4): `LiveCaptureSession` de tipo
+// `desktop` sobre el puente (`desktopBridge.ts`).
+//
+// Reutiliza tal cual el extractor en vivo (`liveExtract.captureLive` → `extractV2`) y la recogida de recursos
+// (`liveResources`) con el `RawCdpClient` del puente: el documento de la vista es `DESKTOP_MAIN_SESSION`. La red de
+// la vista **no** pasa por `Fetch` (eso es de Chrome con ventana): la decide el escritorio (`desktop/captureNet.ts`).
+// Aquí solo se decide (con `decideLive`) la navegación que pide la persona desde la barra antes de mandarla.
+//
+// - «Elegir elemento»: `Overlay.setInspectMode {mode: "searchForNode"}` → `backendNodeId` (por
+//   `Overlay.inspectNodeRequested` o por `{t: "picked"}` del escritorio) + etiqueta «{etiqueta} · {w}×{h}» con solo el
+//   nombre de la etiqueta HTML y su tamaño (nunca id, clase ni texto de la página). La región `element` usa ese id
+//   como raíz (`rootBackendId`).
+// - «Dispositivo»: `Emulation.setDeviceMetricsOverride` con `WEB_DEVICES`, que se vuelve a aplicar al reconectar.
+// - Un solo dueño por servidor (como `headedSource`); sin puente no hay vista (`available() === false`).
+//
+// Lo que llega del escritorio es dato hostil: el registro (`log`) solo recibe códigos, nunca URLs ni texto.
+import { type CaptureBlockKind, type CaptureBrowserState, type CaptureNavOp, DESKTOP_CAPTURE_LIMITS, LIVE_CAPTURE_LIMITS } from "../../core/editorProtocol.ts";
+import type { CaptureWarningCode } from "../../core/web/captureCopy.ts";
+import { isWebDevice, WEB_DEVICES, type WebDevice } from "../../core/web/devices.ts";
+import { decideLive, decideResolved, type LiveContext, type LiveDecision, type LiveRequest } from "../../core/web/livePolicy.ts";
+import { WEB_MAX_COORD } from "../../core/web/webTree.ts";
+import { type CaptureView, CaptureError, type LiveCaptureHooks, type LiveCaptureRequest, type LiveCaptureResult, type LiveCaptureSession } from "./captureSource.ts";
+import { hostOf, viewUrlOf } from "./captureTabs.ts";
+import { type CdpParams, CdpClosedError } from "./cdp.ts";
+import type { DecoderPool, SnapshotDecoderJob } from "./decoderPool.ts";
+import { DESKTOP_MAIN_SESSION, type DesktopBridge, type DesktopConnection, type DesktopNotice } from "./desktopBridge.ts";
+import { captureLive } from "./liveExtract.ts";
+import { collectLiveResources, createResourceCollector, type ResourceCollector } from "./liveResources.ts";
+
+export const DESKTOP_SESSION_LIMITS = Object.freeze({
+  /** Desde `view open` hasta que el escritorio dice `open`. */
+  openMs: 10_000,
+  /** «Elegir elemento»: lo que se espera al clic de la persona. */
+  pickMs: 120_000,
+  /** «Abrir carpeta…»: el diálogo nativo lo maneja la persona. */
+  folderMs: 600_000,
+  /** DNS de la navegación de la barra. */
+  lookupMs: 3000,
+});
+
+/** Mundo aislado de la extracción y de la medida del elemento elegido (el mismo nombre que `headedSource`). */
+const CAPTURE_WORLD = "jav-capture";
+const PICK_GROUP = "jav-pick";
+/** Host de una página de la carpeta local: nunca el token de `jav-local://<token>/` (se fija aquí). */
+export const LOCAL_HOST = "local";
+const LOCAL_SCHEME = "jav-local:";
+const TAG_RE = new RegExp(`^[a-z][a-z0-9-]{0,${DESKTOP_CAPTURE_LIMITS.tagChars - 1}}$`);
+/** Tamaño del elemento elegido (mundo aislado: comparte el DOM, no las globales de la página). */
+const SIZE_FN = "function () { var r = this.getBoundingClientRect(); return [r.width, r.height]; }";
+const HIGHLIGHT = Object.freeze({
+  showInfo: false,
+  showStyles: false,
+  contentColor: { r: 80, g: 140, b: 255, a: 0.25 },
+  borderColor: { r: 80, g: 140, b: 255, a: 0.9 },
+});
+
+export interface DesktopSessionOptions {
+  bridge: Pick<DesktopBridge, "connection" | "onConnection">;
+  decoderPool: DecoderPool;
+  javPorts: ReadonlySet<number>;
+  /** Se relee en cada decisión de red. */
+  ownIps: () => ReadonlySet<string>;
+  /** DNS inyectado (en pruebas, falso). */
+  lookup: (host: string) => Promise<string[]>;
+  /** Solo códigos fijos. */
+  log: (code: string) => void;
+  /** Tiempos (las pruebas los bajan). */
+  limits?: Partial<Record<keyof typeof DESKTOP_SESSION_LIMITS, number>>;
+}
+
+export interface ViewRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface DesktopCaptureSession extends LiveCaptureSession {
+  readonly kind: "desktop";
+  /** Hay puente conectado (si no, la vista integrada no está disponible). */
+  available(): boolean;
+  navigate(owner: symbol, url: string): Promise<{ ok: true } | { ok: false; blocked: CaptureBlockKind }>;
+  nav(owner: symbol, op: CaptureNavOp): void;
+  /** Rectángulo de la vista; se reenvía el último cada `DESKTOP_CAPTURE_LIMITS.viewRectMs`. */
+  viewRect(owner: symbol, rect: ViewRect): void;
+  /** «Elegir elemento»: resuelve con la etiqueta (sin texto de la página) o rechaza con un `CaptureError`. */
+  pick(owner: symbol, signal: AbortSignal): Promise<string>;
+  device(owner: symbol, device: WebDevice): Promise<void>;
+  openFolder(owner: symbol): Promise<{ ok: boolean; label?: string }>;
+}
+
+const rec = (v: unknown): CdpParams => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as CdpParams) : {});
+const isBackendId = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n > 0 && n <= 0x7fffffff;
+
+/** Rectángulo de `capture:viewRect` saneado (enteros ≥ 0 y con tope), o `null`. */
+export function viewRectOf(raw: unknown): ViewRect | null {
+  const r = rec(raw);
+  const out: number[] = [];
+  for (const k of ["x", "y", "w", "h"] as const) {
+    const v = r[k];
+    if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > DESKTOP_CAPTURE_LIMITS.viewRectMax) return null;
+    out.push(Math.round(v));
+  }
+  const [x, y, w, h] = out as [number, number, number, number];
+  return { x, y, w, h };
+}
+
+type DesktopScheme = "blank" | "http" | "local" | "other";
+
+function parseUrl(raw: string | null): URL | null {
+  if (typeof raw !== "string" || !raw || raw.length > 8192) return null;
+  try {
+    return new URL(raw);
+  } catch {
+    return null;
+  }
+}
+
+/** Esquema de la página de la vista: `jav-local:` cuenta aparte (carpeta local, clase pública). */
+export function desktopSchemeOf(raw: string | null): DesktopScheme {
+  if (raw === null || raw === "" || raw === "about:blank") return "blank";
+  const url = parseUrl(raw);
+  if (!url) return "other";
+  if (url.protocol === "http:" || url.protocol === "https:") return "http";
+  return url.protocol === LOCAL_SCHEME ? "local" : "other";
+}
+
+/** URL para la barra: `host + ruta` en http(s); `local + ruta` en la carpeta (nunca el token); `null` si no. */
+export function desktopViewUrlOf(raw: string | null): string | null {
+  const scheme = desktopSchemeOf(raw);
+  if (scheme === "http") return viewUrlOf(raw!);
+  if (scheme !== "local") return null;
+  return `${LOCAL_HOST}${parseUrl(raw)!.pathname}`.slice(0, LIVE_CAPTURE_LIMITS.urlChars);
+}
+
+/** Etiqueta del elemento elegido: solo el nombre de la etiqueta HTML y su tamaño (se fija aquí). */
+export function pickedLabel(tag: string, w: number, h: number): string {
+  const name = TAG_RE.test(tag) ? tag : "elemento";
+  const n = (v: number) => (Number.isFinite(v) && v > 0 ? Math.min(Math.round(v), WEB_MAX_COORD) : 0);
+  return `${name} · ${n(w)}×${n(h)}`;
+}
+
+export function createDesktopCaptureSession(options: DesktopSessionOptions): DesktopCaptureSession {
+  const limits: Record<keyof typeof DESKTOP_SESSION_LIMITS, number> = { ...DESKTOP_SESSION_LIMITS, ...options.limits };
+  const { decoderPool } = options;
+  const log = (code: string) => {
+    try {
+      options.log(code);
+    } catch {
+      // El registro nunca para la sesión.
+    }
+  };
+  const net: LiveContext = { javPorts: options.javPorts, ownIps: options.ownIps };
+
+  let owner: symbol | null = null;
+  let state: CaptureBrowserState = "closed";
+  let rawUrl: string | null = null;
+  let canBack = false;
+  let canForward = false;
+  let devtools = false;
+  let blocked: CaptureBlockKind | undefined;
+  let picked: { backendNodeId: number; label: string } | null = null;
+  let device: WebDevice | null = null;
+  let disposed = false;
+  let conn: DesktopConnection | null = null;
+  let offNotice: (() => void) | null = null;
+  let collector: Promise<ResourceCollector | null> | null = null;
+  let running: { ctrl: AbortController; died: boolean } | null = null;
+  let picking: AbortController | null = null;
+  const viewers = new Set<(v: CaptureView) => void>();
+  /** Esperas de `open` y `openFolder`: reciben cada aviso del escritorio y la pérdida del puente (`null`). */
+  const waiters = new Set<(n: DesktopNotice | null) => void>();
+  let lastView = "";
+
+  const view = (): CaptureView => {
+    const open = state === "open";
+    return {
+      state,
+      url: open ? desktopViewUrlOf(rawUrl) : null,
+      ...(open && blocked ? { blocked } : {}),
+      canBack: open && canBack,
+      canForward: open && canForward,
+      picked: open && picked !== null,
+      devtools: open && devtools,
+    };
+  };
+  const emit = () => {
+    const v = view();
+    const key = JSON.stringify(v);
+    if (key === lastView) return;
+    lastView = key;
+    for (const fn of [...viewers]) {
+      try {
+        fn({ ...v });
+      } catch {
+        // Un oyente que falla no para la sesión.
+      }
+    }
+  };
+
+  const dropCollector = () => {
+    const c = collector;
+    collector = null;
+    void c?.then((x) => x?.dispose());
+  };
+
+  /** Dominios, foco emulado, dispositivo y búfer de red del documento de la vista (al abrir y al reconectar). */
+  const prepare = (c: DesktopConnection) => {
+    dropCollector();
+    const send = (method: string, params: CdpParams = {}) => c.cdp.send(method, params, DESKTOP_MAIN_SESSION).catch(() => log(`escritorio:${method}`));
+    void send("Page.enable");
+    void send("Runtime.enable");
+    // Como en Chrome con ventana: al hacer clic en el editor, la página no recibe `blur` y no cierra sus menús.
+    void send("Emulation.setFocusEmulationEnabled", { enabled: true });
+    if (device) void applyDevice(c, device).catch(() => log("escritorio:device"));
+    collector = createResourceCollector(c.cdp, DESKTOP_MAIN_SESSION).catch(() => {
+      log("escritorio:network");
+      return null;
+    });
+  };
+
+  const onNotice = (c: DesktopConnection, n: DesktopNotice) => {
+    if (n.t === "view") {
+      const wasOpen = state === "open";
+      const hadDevtools = devtools;
+      if (n.url !== rawUrl) {
+        // Otra página: el elemento elegido y el aviso de bloqueo ya no valen.
+        picked = null;
+        blocked = undefined;
+      }
+      state = n.state;
+      rawUrl = n.url;
+      canBack = n.canBack;
+      canForward = n.canForward;
+      devtools = n.devtools;
+      if (state !== "open") {
+        picked = null;
+        blocked = undefined;
+        dropCollector();
+        if (running) {
+          running.died = true;
+          running.ctrl.abort(new CaptureError("closedDuring"));
+        }
+        picking?.abort(new CaptureError("closedDuring"));
+      } else if (devtools) {
+        // Con DevTools abiertas el depurador está desconectado: nada de CDP hasta que se cierren.
+        dropCollector();
+        picking?.abort(new CaptureError("noPage"));
+      } else if (!wasOpen || hadDevtools) prepare(c);
+      emit();
+    }
+    for (const fn of [...waiters]) fn(n);
+  };
+
+  const attach = (c: DesktopConnection | null) => {
+    offNotice?.();
+    offNotice = null;
+    conn = c;
+    dropCollector();
+    if (c) {
+      offNotice = c.onNotice((n) => onNotice(c, n));
+      return;
+    }
+    // Puente perdido: el escritorio cierra la vista (D13). Quien era dueño lo sigue siendo («Abrir de nuevo»).
+    if (running) {
+      running.died = true;
+      running.ctrl.abort(new CaptureError("closedDuring"));
+    }
+    picking?.abort(new CaptureError("closedDuring"));
+    picked = null;
+    blocked = undefined;
+    devtools = false;
+    if (state === "open" || state === "opening") state = "crashed";
+    for (const fn of [...waiters]) fn(null);
+    emit();
+  };
+  const offConnection = options.bridge.onConnection(attach);
+  attach(options.bridge.connection());
+
+  const requireOwner = (who: symbol) => {
+    if (owner === null || owner !== who) throw new CaptureError("notOwner");
+  };
+  /** Conexión con la vista abierta y el depurador conectado. */
+  const requireView = (): DesktopConnection => {
+    const c = conn;
+    if (!c || c.closed() || state !== "open" || devtools) throw new CaptureError("noPage");
+    return c;
+  };
+
+  const applyDevice = async (c: DesktopConnection, d: WebDevice) => {
+    const spec = WEB_DEVICES[d];
+    await c.cdp.send("Emulation.setDeviceMetricsOverride", { width: spec.width, height: spec.height, deviceScaleFactor: 0, mobile: spec.mobile }, DESKTOP_MAIN_SESSION);
+  };
+
+  /** Espera a un aviso del escritorio (`match` → valor, `undefined` = sigue esperando) con su tope. */
+  const waitNotice = <T>(match: (n: DesktopNotice | null) => T | undefined, ms: number, onTimeout: () => Error): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        waiters.delete(fn);
+        reject(onTimeout());
+      }, ms);
+      timer.unref?.();
+      const fn = (n: DesktopNotice | null) => {
+        let out: T | undefined;
+        try {
+          out = match(n);
+        } catch (e) {
+          clearTimeout(timer);
+          waiters.delete(fn);
+          return reject(e);
+        }
+        if (out === undefined) return;
+        clearTimeout(timer);
+        waiters.delete(fn);
+        resolve(out);
+      };
+      waiters.add(fn);
+    });
+
+  // ── Rectángulo de la vista: el último, como mucho uno cada `viewRectMs` ──
+  let rectPending: ViewRect | null = null;
+  let rectTimer: ReturnType<typeof setTimeout> | null = null;
+  let rectLast = -Infinity;
+  const flushRect = () => {
+    rectTimer = null;
+    const r = rectPending;
+    rectPending = null;
+    if (!r || !conn) return;
+    rectLast = performance.now();
+    conn.view({ t: "view", op: "bounds", rect: r });
+  };
+
+  async function open(who: symbol): Promise<void> {
+    if (disposed) throw new CaptureError("closedDuring");
+    if (owner !== null && owner !== who) throw new CaptureError("otherOwner");
+    const fresh = owner === null;
+    owner = who;
+    const c = conn;
+    if (!c || c.closed()) {
+      if (fresh) owner = null;
+      throw new CaptureError("closedDuring");
+    }
+    if (state === "open") return;
+    state = "opening";
+    emit();
+    const opened = waitNotice<boolean>(
+      (n) => {
+        if (n === null) throw new CaptureError("closedDuring");
+        if (n.t !== "view") return undefined;
+        if (n.state === "open") return true;
+        return n.state === "crashed" ? false : undefined;
+      },
+      limits.openMs,
+      () => new CaptureError("closedDuring"),
+    );
+    c.view({ t: "view", op: "open" });
+    try {
+      if (!(await opened)) throw new CaptureError("closedDuring");
+      if (owner !== who || disposed) {
+        c.view({ t: "view", op: "close" });
+        throw new CaptureError("closedDuring");
+      }
+    } catch (e) {
+      if (fresh && owner === who) owner = null;
+      if (state === "opening") {
+        state = "crashed";
+        emit();
+      }
+      throw e instanceof CaptureError ? e : new CaptureError("closedDuring");
+    }
+  }
+
+  function shut(): void {
+    picking?.abort(new CaptureError("closedDuring"));
+    if (running) running.ctrl.abort(new CaptureError("closedDuring"));
+    picked = null;
+    blocked = undefined;
+    dropCollector();
+    conn?.view({ t: "view", op: "close" });
+    if (state !== "closed") {
+      state = "closed";
+      emit();
+    }
+  }
+
+  async function take(who: symbol, req: LiveCaptureRequest, hooks: LiveCaptureHooks): Promise<LiveCaptureResult> {
+    requireOwner(who);
+    if (running) throw new CaptureError("busy");
+    const c = requireView();
+    const scheme = desktopSchemeOf(rawUrl);
+    if (scheme === "blank") throw new CaptureError("noPage");
+    if (scheme === "other") throw new CaptureError("notHttp");
+    // «Elemento» solo con algo elegido: la raíz la pone la sesión, nunca el cliente.
+    const root = req.region === "element" ? picked?.backendNodeId : undefined;
+    if (req.region === "element" && root === undefined) throw new CaptureError("convert");
+    hooks.signal.throwIfAborted();
+    const host = scheme === "local" ? LOCAL_HOST : hostOf(rawUrl!);
+    const tabCollector = collector;
+
+    const ctrl = new AbortController();
+    const run = { ctrl, died: false };
+    running = run;
+    const onAbort = () => ctrl.abort(hooks.signal.reason ?? new CaptureError("canceled"));
+    hooks.signal.addEventListener("abort", onAbort, { once: true });
+    let job: SnapshotDecoderJob | null = null;
+    try {
+      try {
+        job = decoderPool.start(ctrl.signal);
+      } catch {
+        job = null;
+      }
+      const client = c.cdp;
+      const sid = DESKTOP_MAIN_SESSION;
+      const guard = <T>(p: Promise<T>): Promise<T> =>
+        new Promise<T>((resolve, reject) => {
+          p.catch(() => {});
+          if (ctrl.signal.aborted) return reject(ctrl.signal.reason);
+          const stopIt = () => reject(ctrl.signal.reason);
+          ctrl.signal.addEventListener("abort", stopIt, { once: true });
+          p.then(
+            (v) => (ctrl.signal.removeEventListener("abort", stopIt), resolve(v)),
+            (e: unknown) => (ctrl.signal.removeEventListener("abort", stopIt), reject(e)),
+          );
+        });
+      const frames = await guard(client.send("Page.getFrameTree", {}, sid));
+      const frameId = rec(rec(rec(frames).frameTree).frame).id;
+      if (typeof frameId !== "string" || !frameId) throw new CaptureError("convert");
+      const world = await guard(client.send("Page.createIsolatedWorld", { frameId, worldName: CAPTURE_WORLD, grantUniveralAccess: false }, sid));
+      const contextId = typeof world.executionContextId === "number" ? world.executionContextId : 0;
+      if (!contextId) throw new CaptureError("convert");
+
+      const liveReq: LiveCaptureRequest = root !== undefined ? { region: "element", backendNodeId: root } : { region: req.region };
+      const live = await captureLive(client, { sessionId: sid, contextId }, job, liveReq, {
+        signal: ctrl.signal,
+        onGhost: hooks.onGhost,
+        onStep: hooks.onStep,
+        log,
+      });
+      hooks.onStep("convert");
+      const col = tabCollector ? await guard(tabCollector) : null;
+      const res = col
+        ? await collectLiveResources(col, live.v2.extras, { signal: ctrl.signal })
+        : { images: new Map(), fonts: [], notes: [] as CaptureWarningCode[] };
+      ctrl.signal.throwIfAborted();
+      return {
+        tree: live.v2.tree,
+        extras: live.v2.extras,
+        images: res.images,
+        fonts: res.fonts,
+        host,
+        viewport: live.viewport,
+        // La red la bloquea el escritorio (`captureNet`): aquí no se cuenta.
+        blocked: 0,
+        notes: [...new Set([...live.notes, ...res.notes])],
+      };
+    } catch (e) {
+      if (run.died || (e instanceof CdpClosedError && e.reason !== "tooBig")) throw new CaptureError("closedDuring");
+      if (hooks.signal.aborted) throw hooks.signal.reason ?? new CaptureError("canceled");
+      if (e instanceof CaptureError) throw e;
+      if (e instanceof CdpClosedError) throw new CaptureError("tooComplex");
+      log("escritorio:take");
+      throw new CaptureError("convert");
+    } finally {
+      hooks.signal.removeEventListener("abort", onAbort);
+      if (running === run) running = null;
+      await job?.close().catch(() => {});
+    }
+  }
+
+  /** Etiqueta del elemento: `localName` de `DOM.describeNode` y su tamaño medido en el mundo aislado. */
+  async function labelOf(c: DesktopConnection, backendNodeId: number): Promise<string> {
+    const sid = DESKTOP_MAIN_SESSION;
+    const described = await c.cdp.send("DOM.describeNode", { backendNodeId }, sid);
+    const node = rec(described.node);
+    const tag = typeof node.localName === "string" && node.localName ? node.localName : typeof node.nodeName === "string" ? node.nodeName.toLowerCase() : "";
+    let w = 0;
+    let h = 0;
+    try {
+      const frames = await c.cdp.send("Page.getFrameTree", {}, sid);
+      const frameId = rec(rec(frames.frameTree).frame).id;
+      if (typeof frameId === "string" && frameId) {
+        const world = await c.cdp.send("Page.createIsolatedWorld", { frameId, worldName: CAPTURE_WORLD, grantUniveralAccess: false }, sid);
+        const resolved = await c.cdp.send("DOM.resolveNode", { backendNodeId, executionContextId: world.executionContextId, objectGroup: PICK_GROUP }, sid);
+        const objectId = rec(resolved.object).objectId;
+        if (typeof objectId === "string" && objectId) {
+          const out = await c.cdp.send("Runtime.callFunctionOn", { objectId, functionDeclaration: SIZE_FN, returnByValue: true, silent: true }, sid);
+          const value = rec(out.result).value;
+          if (!out.exceptionDetails && Array.isArray(value) && value.length === 2) {
+            w = typeof value[0] === "number" ? value[0] : 0;
+            h = typeof value[1] === "number" ? value[1] : 0;
+          }
+        }
+      }
+    } catch (e) {
+      if (e instanceof CdpClosedError) throw e;
+      // Sin tamaño (nodo en otro marco, página que cambió): la etiqueta sigue valiendo.
+      log("escritorio:pickSize");
+    } finally {
+      if (!c.closed()) await c.cdp.send("Runtime.releaseObjectGroup", { objectGroup: PICK_GROUP }, sid).catch(() => {});
+    }
+    return pickedLabel(tag, w, h);
+  }
+
+  async function pick(who: symbol, signal: AbortSignal): Promise<string> {
+    requireOwner(who);
+    if (picking || running) throw new CaptureError("busy");
+    const c = requireView();
+    const ctrl = new AbortController();
+    picking = ctrl;
+    const onAbort = () => ctrl.abort(signal.reason ?? new CaptureError("canceled"));
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+    const sid = DESKTOP_MAIN_SESSION;
+    const offs: Array<() => void> = [];
+    let ok = false;
+    try {
+      ctrl.signal.throwIfAborted();
+      // Lo elegido antes deja de valer mientras se elige otro.
+      if (picked) {
+        picked = null;
+        emit();
+      }
+      const chosen = new Promise<number>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new CaptureError("canceled")), limits.pickMs);
+        timer.unref?.();
+        const stop = () => {
+          clearTimeout(timer);
+          reject(ctrl.signal.reason ?? new CaptureError("canceled"));
+        };
+        if (ctrl.signal.aborted) return stop();
+        ctrl.signal.addEventListener("abort", stop, { once: true });
+        const done = (id: number) => {
+          clearTimeout(timer);
+          ctrl.signal.removeEventListener("abort", stop);
+          resolve(id);
+        };
+        offs.push(
+          c.cdp.on("Overlay.inspectNodeRequested", (p, s) => {
+            if (s === sid && isBackendId(p.backendNodeId)) done(p.backendNodeId);
+          }),
+          c.onNotice((n) => {
+            if (n.t === "picked") done(n.backendNodeId);
+          }),
+        );
+      });
+      chosen.catch(() => {});
+      c.view({ t: "view", op: "pick" });
+      await c.cdp.send("DOM.enable", {}, sid);
+      await c.cdp.send("Overlay.enable", {}, sid);
+      await c.cdp.send("Overlay.setInspectMode", { mode: "searchForNode", highlightConfig: HIGHLIGHT }, sid);
+      const id = await chosen;
+      ctrl.signal.throwIfAborted();
+      const label = await labelOf(c, id);
+      ctrl.signal.throwIfAborted();
+      picked = { backendNodeId: id, label };
+      ok = true;
+      emit();
+      return label;
+    } catch (e) {
+      if (e instanceof CaptureError) throw e;
+      if (ctrl.signal.aborted) {
+        const reason: unknown = ctrl.signal.reason;
+        throw reason instanceof CaptureError ? reason : new CaptureError("canceled");
+      }
+      if (e instanceof CdpClosedError) throw new CaptureError("closedDuring");
+      log("escritorio:pick");
+      throw new CaptureError("convert");
+    } finally {
+      signal.removeEventListener("abort", onAbort);
+      for (const off of offs) off();
+      if (picking === ctrl) picking = null;
+      if (!c.closed()) {
+        void c.cdp.send("Overlay.setInspectMode", { mode: "none", highlightConfig: HIGHLIGHT }, sid).catch(() => {});
+        if (!ok) c.view({ t: "view", op: "pickCancel" });
+      }
+    }
+  }
+
+  const session: DesktopCaptureSession = {
+    kind: "desktop",
+    available: () => conn !== null && !conn.closed(),
+    view,
+    owner: () => owner,
+    open,
+    async close(who) {
+      requireOwner(who);
+      owner = null;
+      shut();
+    },
+    async release(who) {
+      if (owner === null || owner !== who) return;
+      owner = null;
+      shut();
+    },
+    take,
+    async clearData(who) {
+      if (owner !== null && owner !== who) throw new CaptureError("otherOwner");
+      // La partición de la vista la borra el escritorio al cerrar (F4-T5); aquí solo se cierra.
+      shut();
+      if (who !== null && owner === who) owner = null;
+    },
+    onView(fn) {
+      viewers.add(fn);
+      return () => viewers.delete(fn);
+    },
+    async dispose() {
+      disposed = true;
+      owner = null;
+      shut();
+      if (rectTimer) clearTimeout(rectTimer);
+      rectTimer = null;
+      offConnection();
+      offNotice?.();
+      offNotice = null;
+      viewers.clear();
+      waiters.clear();
+    },
+    async navigate(who, url) {
+      requireOwner(who);
+      const c = requireView();
+      if (typeof url !== "string" || url.length === 0 || url.length > DESKTOP_CAPTURE_LIMITS.urlChars) throw new CaptureError("convert");
+      // La navegación la inicia la persona (`initiator: null`): pública, localhost o privada, pero nunca Jav.
+      const req: LiveRequest = { url, kind: "navigation", initiator: null };
+      let d: LiveDecision = decideLive(req, net);
+      if ("resolve" in d) {
+        let addresses: string[];
+        try {
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const cap = new Promise<string[]>((r) => {
+            timer = setTimeout(() => r([]), limits.lookupMs);
+            timer.unref?.();
+          });
+          addresses = await Promise.race([options.lookup(d.resolve), cap]).finally(() => clearTimeout(timer));
+        } catch {
+          addresses = [];
+        }
+        d = decideResolved(req, Array.isArray(addresses) ? addresses : [], net);
+      }
+      if ("resolve" in d || !d.allow) {
+        const reason: CaptureBlockKind = "resolve" in d ? "other" : d.reason;
+        blocked = reason;
+        emit();
+        return { ok: false, blocked: reason };
+      }
+      let href: string;
+      try {
+        href = new URL(url).href;
+      } catch {
+        throw new CaptureError("convert");
+      }
+      blocked = undefined;
+      emit();
+      c.view({ t: "view", op: "navigate", url: href });
+      return { ok: true };
+    },
+    nav(who, op) {
+      requireOwner(who);
+      const c = requireView();
+      if (op !== "back" && op !== "forward" && op !== "reload") throw new CaptureError("convert");
+      c.view({ t: "view", op });
+    },
+    viewRect(who, rect) {
+      if (owner === null || owner !== who || !conn) return;
+      const r = viewRectOf(rect);
+      if (!r) return;
+      rectPending = r;
+      if (rectTimer) return;
+      const wait = rectLast + DESKTOP_CAPTURE_LIMITS.viewRectMs - performance.now();
+      if (wait <= 0) return flushRect();
+      rectTimer = setTimeout(flushRect, wait);
+      rectTimer.unref?.();
+    },
+    pick,
+    async device(who, d) {
+      requireOwner(who);
+      const c = requireView();
+      if (!isWebDevice(d)) throw new CaptureError("convert");
+      try {
+        await applyDevice(c, d);
+      } catch (e) {
+        if (e instanceof CdpClosedError) throw new CaptureError("closedDuring");
+        log("escritorio:device");
+        throw new CaptureError("convert");
+      }
+      device = d;
+      c.view({ t: "view", op: "device", device: d });
+    },
+    async openFolder(who) {
+      requireOwner(who);
+      const c = conn;
+      if (!c || c.closed() || state !== "open") throw new CaptureError("noPage");
+      const result = waitNotice<{ ok: boolean; label?: string }>(
+        (n) => {
+          if (n === null) throw new CaptureError("closedDuring");
+          return n.t === "folder" ? { ok: n.ok, ...(n.label !== undefined ? { label: n.label } : {}) } : undefined;
+        },
+        limits.folderMs,
+        () => new CaptureError("canceled"),
+      );
+      c.view({ t: "view", op: "openFolder" });
+      return result;
+    },
+  };
+  return session;
+}

@@ -25,7 +25,7 @@ function closedList<T>(list: readonly T[], want: readonly T[]): void {
 
 test("listas cerradas de capture:*", () => {
   closedList<CaptureStep>(CAPTURE_STEPS, ["snapshot", "convert", "images", "insert"]);
-  closedList<CaptureRegionKind>(CAPTURE_REGIONS, ["viewport", "page"]);
+  closedList<CaptureRegionKind>(CAPTURE_REGIONS, ["viewport", "page", "element"]);
   // D9: al instante, 3 s y 5 s.
   closedList<CaptureDelay>(CAPTURE_DELAYS, [0, 3000, 5000]);
   closedList<CaptureBrowserState>(CAPTURE_BROWSER_STATES, ["closed", "opening", "open", "crashed"]);

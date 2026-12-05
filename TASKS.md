@@ -637,6 +637,13 @@ Números en `docs/sprints/performance.md` › «Escalado de la captura (spec 066
 - [ ] **Criterio de 10 000 nodos pendiente:** `IMPORT_LANE_ENABLED = false` (F3-T4 sin veredicto aprobado). Sin carril no hay captura de 10 000 nodos ni página nueva, así que la comprobación de tareas largas > 50 ms (`PerformanceObserver` `longtask`) en el editor del arnés no se ha medido.
 - [ ] Presupuestos v2 sin cambios: nodos y puntuaciones medidos idénticos a `baseline.v2.json`. Con carga 5–13, cada corrida del check deja un tiempo distinto fuera de presupuesto (`dialogo` · `editorImport` 1992,9 > 1900 ms y `estado-vivo` 1964,8 > 1850 ms en la primera; `tabla` 3510,1 > 2450 ms en la segunda): no se relajan; repetir `check-web-capture.ts --extractor v2` con la máquina en reposo.
 
+## Captura web · spec 066 fase 4 · endurecimientos de la revisión de 4A (2026-12-04, sin commit)
+
+- [x] `captureNet.ts`: el comentario de `window.open` dice la verdad (sin anuncio → `public`, falla cerrado) y una prueba lo fija; límite de DNS rebinding documentado en C9 de `jav-security` (defensa: 421 por Host y Origin exacto).
+- [x] `localFolder.ts`: rechazo de archivos con `nlink` > 1 (enlaces duros), prueba de la guarda `dev`/`ino` entre `lstat` y `fstat`, subcarpetas sensibles de la personal (`SENSITIVE_HOME_DIRS`) y sus descendientes, y 404 documentado y probado para otras mayúsculas en macOS.
+- [x] `tests/architecture.test.ts`: `desktop/` solo importa `desktop/`, `src/core` y `src/server`; `src/` no importa `desktop/`.
+- [ ] F4-T3: resolver la clase del documento que hace `window.open` y pasarla a `captureNet` (hoy `public`).
+
 ## Ideas sin priorizar
 
 (Vacía: las ideas anteriores pasaron a los sprints 9, 10, 11 y 12.)

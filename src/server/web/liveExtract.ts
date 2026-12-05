@@ -241,6 +241,8 @@ export async function captureLive(
         selector: null,
         viewport: { w: visible.w, h: visible.h },
         ...(region === "viewport" ? { crop: visible } : {}),
+        // Fase 4 · «Elemento» (F4-T4): la raíz es el elemento elegido, sin selector.
+        ...(region === "element" && req.backendNodeId !== undefined ? { rootBackendId: req.backendNodeId } : {}),
         // Sin `preferV1Above` y sin reserva: en vivo siempre v2.
         budgetMs: hooks.budgetMs ?? LIVE_V2_BUDGET_MS,
         guard,

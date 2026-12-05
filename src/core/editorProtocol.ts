@@ -53,9 +53,12 @@ export const WEB_IMPORT_STEPS: readonly WebImportStep[] = ["launch", "load", "se
 export type CaptureStep = "snapshot" | "convert" | "images" | "insert";
 export const CAPTURE_STEPS: readonly CaptureStep[] = Object.freeze(["snapshot", "convert", "images", "insert"]);
 
-/** Región de `capture:take`: «Lo visible» o «Página entera» (D7; «Elemento» llega en la fase 4). */
-export type CaptureRegionKind = "viewport" | "page";
-export const CAPTURE_REGIONS: readonly CaptureRegionKind[] = Object.freeze(["viewport", "page"]);
+/**
+ * Región de `capture:take`: «Lo visible», «Página entera» (D7) o «Elemento» (fase 4, F4-T4: solo en la vista
+ * integrada del escritorio y con algo elegido; el servidor rechaza `element` sin elemento).
+ */
+export type CaptureRegionKind = "viewport" | "page" | "element";
+export const CAPTURE_REGIONS: readonly CaptureRegionKind[] = Object.freeze(["viewport", "page", "element"]);
 
 /** Retardo de `capture:take` en ms (D9: al instante, 3 s, 5 s). */
 export type CaptureDelay = 0 | 3000 | 5000;
@@ -97,4 +100,41 @@ export const LIVE_CAPTURE_LIMITS = Object.freeze({
   settingsBytes: 4096,
   /** «Página entera»: espera acotada a las imágenes diferidas forzadas a `eager`. */
   eagerWaitMs: 2000,
+});
+
+// ── Vista integrada del escritorio (spec 066 · fase 4, F4-T4). Solo por el WS del editor y solo para el socket del
+// renderer nativo; nunca RPC ni MCP (D12, C9). ──
+//
+//   capture:viewRect {x, y, w, h}                 sin respuesta (≤ 1 por fotograma en el editor; el servidor reenvía
+//                                                 el último cada `viewRectMs`; w = h = 0 → vista oculta)
+//   capture:navigate {ref, url} · capture:nav {ref, op}   → capture:navigated {ref, ok, blocked?} (se fija aquí)
+//   capture:pick {ref}                            → capture:picked {ref, ok, label?: "{etiqueta} · {w}×{h}"};
+//                                                   `capture:cancel {ref}` con el mismo `ref` cancela la elección
+//   capture:device {ref, device}                  → capture:deviceChanged {ref, ok} (se fija aquí)
+//   capture:openFolder {ref}                      → capture:folder {ref, ok, label?}
+//   capture:state gana {source, embedded, canBack, canForward, picked, devtools} cuando el servidor tiene puente
+//   capture:opened gana `notice` (texto fijo) si el renderer nativo no tiene vista integrada
+
+/** Fuente del navegador de captura de un socket. */
+export type CaptureSourceName = "headed" | "desktop";
+export const CAPTURE_SOURCES: readonly CaptureSourceName[] = Object.freeze(["headed", "desktop"]);
+
+/** Atrás, adelante y recargar de la vista integrada. */
+export type CaptureNavOp = "back" | "forward" | "reload";
+export const CAPTURE_NAV_OPS: readonly CaptureNavOp[] = Object.freeze(["back", "forward", "reload"]);
+
+/** Aviso de `capture:opened` cuando el renderer nativo no tiene puente y se usa Chrome con ventana (se fija aquí). */
+export const CAPTURE_EMBED_UNAVAILABLE = "La vista integrada no está disponible; se usará una ventana de Chrome.";
+
+export const DESKTOP_CAPTURE_LIMITS = Object.freeze({
+  /** Reenvío del último `capture:viewRect` al escritorio. */
+  viewRectMs: 16,
+  /** Coordenadas del rectángulo de la vista (px CSS del editor). */
+  viewRectMax: 100_000,
+  /** URL de `capture:navigate`. */
+  urlChars: 2048,
+  /** Etiqueta HTML del elemento elegido (`[a-z0-9-]`). */
+  tagChars: 32,
+  /** Nombre de la carpeta abierta (una línea). */
+  folderLabelChars: 60,
 });

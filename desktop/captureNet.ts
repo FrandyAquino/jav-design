@@ -8,8 +8,11 @@
 //   proceso principal anunció con `userNavigation(url)` (un solo uso, 10 s, sin `initiatorOrigin`: el navegador la
 //   empezó él). Lo demás lleva la clase del documento que lo pide, la más estricta de lo que se sepa
 //   (`initiatorOrigin`, el marco y, en una redirección, el destino anterior). Sin datos, `public`.
-//   `setWindowOpenHandler` (F4-T3) carga el `window.open` en la misma vista **sin** anunciarlo: cuenta como del
-//   documento que lo abrió.
+//   `setWindowOpenHandler` (F4-T3) carga el `window.open` en la misma vista: es una navegación del marco principal
+//   sin `initiatorOrigin` (la empieza `loadURL`) y el `frame.url` que se va no cuenta. Por eso la vista la anuncia
+//   con `openedNavigation(url, openers)`: un solo uso, 10 s, con los orígenes de **todos** los marcos de la vista
+//   (`framesInSubtree[].origin`; el que llamó a `window.open` es uno de ellos, y no se sabe cuál). Cuenta la clase
+//   más estricta de esos orígenes; sin anuncio o sin orígenes, **`public`** (falla cerrado).
 // - Una página `jav-local://` es de clase **`public`** (la más estricta): sus subrecursos no llegan a loopback ni a
 //   la red privada. `jav-local://` solo vale con el token de la carpeta abierta y pedido por la persona o por una
 //   página de esa misma carpeta. `file:` siempre bloqueado.
@@ -27,8 +30,10 @@ export const CAPTURE_NET_LIMITS = Object.freeze({
   lookupMs: 2000,
   dnsTtlMs: 60_000,
   dnsMaxNames: 512,
-  /** Vida del anuncio de una navegación de la persona. */
+  /** Vida del anuncio de una navegación de la persona (y del de un `window.open` cargado en la vista). */
   userNavMs: 10_000,
+  /** Orígenes distintos de un anuncio de `window.open`; con más, el anuncio cuenta como `public`. */
+  maxOpeners: 64,
   /** Navegaciones cuya clase se recuerda para sus redirecciones (las más antiguas se olvidan). */
   maxRedirects: 2000,
   /** Nombres que se resuelven para decidir una sola petición (documento y destino). */
@@ -75,8 +80,19 @@ export interface CaptureNetContext {
   userNavigation: string | null;
   /** Clase del destino anterior si esta petición es una redirección de una navegación ya permitida. */
   redirectClass?: AddressClass;
+  /**
+   * `window.open` que la vista carga en sí misma (F4-T3) y que esta petición consume: URL (sin fragmento) y orígenes
+   * de los marcos que pudieron abrirla. `null`/ausente si no hay.
+   */
+  openedNavigation?: OpenedNavigation | null;
   /** Direcciones ya conocidas de un nombre (caché o esta petición); `[]` = no resolvió; `null` = falta resolverlo. */
   addressesOf(host: string): readonly string[] | null;
+}
+
+export interface OpenedNavigation {
+  url: string;
+  /** Orígenes serializados (`frame.origin`; `"null"` = opaco). Vacío = nadie conocido → `public`. */
+  openers: readonly string[];
 }
 
 export type CaptureNetDecision = { allow: true } | { allow: false; reason: CaptureBlockKind } | { resolve: string };
@@ -93,6 +109,12 @@ export interface CaptureNet {
   /** La persona pidió esta URL (barra de direcciones, «Abrir carpeta», última página): la próxima navegación del marco principal a ella es suya. */
   userNavigation(url: string): void;
   setFolderToken(token: string | null): void;
+  /**
+   * La vista carga en sí misma un `window.open` (F4-T3): la próxima navegación del marco principal a `url` sin
+   * `initiatorOrigin` lleva la clase más estricta de `openers` (orígenes de los marcos de la vista). Un solo uso, 10 s;
+   * un anuncio nuevo sustituye al anterior.
+   */
+  openedNavigation(url: string, openers: readonly string[]): void;
   /** Quita el oyente. Las peticiones en curso terminan con su decisión. */
   dispose(): void;
 }
@@ -240,6 +262,26 @@ export function isUserNavigation(details: CaptureRequestDetails, ctx: Pick<Captu
   );
 }
 
+/** ¿Es el `window.open` anunciado? Mismas condiciones que la de la persona, con su propio anuncio. */
+export function isOpenedNavigation(details: CaptureRequestDetails, ctx: Pick<CaptureNetContext, "openedNavigation" | "redirectClass">): boolean {
+  const opened = ctx.openedNavigation;
+  return (
+    details.resourceType === "mainFrame" &&
+    details.initiatorOrigin === undefined &&
+    ctx.redirectClass === undefined &&
+    opened !== null &&
+    opened !== undefined &&
+    stripHash(details.url) === opened.url
+  );
+}
+
+/** Orígenes del anuncio que cuentan; demasiados o con forma rara → `["null"]` (opaco = `public`, falla cerrado). */
+function openersOf(opened: OpenedNavigation): string[] {
+  const list = Array.isArray(opened.openers) ? opened.openers : [];
+  if (list.length > CAPTURE_NET_LIMITS.maxOpeners || list.some((o) => typeof o !== "string" || o.length > 2048)) return ["null"];
+  return [...list];
+}
+
 /**
  * Clase del que pide (`null` = la persona). La más estricta de lo que se sepa; sin nada, `public`.
  * Un nombre sin resolver del documento → `{resolve}`.
@@ -249,7 +291,11 @@ function initiatorOf(details: CaptureRequestDetails, ctx: CaptureNetContext): Ad
   const candidates: string[] = [];
   const origin = details.initiatorOrigin;
   if (typeof origin === "string") candidates.push(origin === "null" ? "data:" : origin);
+  // `window.open` cargado en la vista: cualquiera de sus marcos pudo abrirlo, cuenta el más estricto.
+  if (isOpenedNavigation(details, ctx)) for (const o of openersOf(ctx.openedNavigation!)) candidates.push(o === "null" ? "data:" : o);
   // En el marco principal, `frame.url` es el documento que se va: solo cuenta si no es una navegación del navegador.
+  // Una navegación del navegador no anunciada (p. ej. el `window.open` que F4-T3 carga con `loadURL`) se queda sin
+  // candidatos y sale `public`: falla cerrado, nunca la clase del documento que se va.
   if (details.resourceType !== "mainFrame" || typeof origin === "string") {
     const doc = requestingDocument(details);
     if (doc !== null) candidates.push(doc);
@@ -276,6 +322,11 @@ export function decideRequest(details: CaptureRequestDetails, ctx: CaptureNetCon
     if (!tokenMatches(url, ctx.folderToken)) return BLOCK_OTHER;
     // Solo la persona («Abrir carpeta») o una página de la misma carpeta: una web no lee la carpeta aunque sepa el token.
     if (isUserNavigation(details, ctx)) return ALLOW;
+    // Un `window.open` de la carpeta a la carpeta: solo si todos los marcos de la vista son de esa carpeta.
+    if (isOpenedNavigation(details, ctx)) {
+      const openers = openersOf(ctx.openedNavigation!);
+      return openers.length > 0 && openers.every((o) => tokenMatches(o, ctx.folderToken)) ? ALLOW : BLOCK_OTHER;
+    }
     const origin = details.initiatorOrigin;
     if (typeof origin !== "string" || !tokenMatches(origin, ctx.folderToken)) return BLOCK_OTHER;
     const doc = details.resourceType === "mainFrame" ? null : requestingDocument(details);
@@ -315,6 +366,7 @@ export function installCaptureNet(session: CaptureNetSession, ctx: { live: LiveC
   let disposed = false;
   let folderToken: string | null = null;
   let pendingNav: { url: string; at: number } | null = null;
+  let pendingOpen: { nav: OpenedNavigation; at: number } | null = null;
   const redirects = new Map<number, AddressClass>();
 
   const log = (code: string) => {
@@ -420,18 +472,29 @@ export function installCaptureNet(session: CaptureNetSession, ctx: { live: LiveC
       userNavigation = pendingNav.url;
       pendingNav = null;
     }
+    let openedNavigation: OpenedNavigation | null = null;
+    if (pendingOpen && now() - pendingOpen.at > CAPTURE_NET_LIMITS.userNavMs) pendingOpen = null;
+    if (userNavigation === null && pendingOpen && isOpenedNavigation(details, { openedNavigation: pendingOpen.nav, redirectClass })) {
+      openedNavigation = pendingOpen.nav;
+      pendingOpen = null;
+    }
     const ctxNow = (): CaptureNetContext => ({
       live: ctx.live,
       editorOrigin: ctx.editorOrigin,
       folderToken,
       userNavigation,
       redirectClass,
+      openedNavigation,
       addressesOf: (host) => local.get(host) ?? cached(host),
     });
     for (let round = 0; round <= CAPTURE_NET_LIMITS.maxRounds; round++) {
       const c = ctxNow();
       const d = decideRequest(details, c);
       if ("resolve" in d) {
+        // Límite conocido (C9 en jav-security): esta resolución es nuestra; Chromium vuelve a resolver el nombre al
+        // conectar y un DNS con rebinding puede darle otra dirección (127.0.0.1). La defensa de Jav no depende de
+        // esta caché: el servidor responde 421 a un `Host` que no es el suyo y exige el `Origin` exacto del editor
+        // (`server/http/access.ts`), así que un nombre ajeno que acabe en loopback no habla con Jav.
         if (round === CAPTURE_NET_LIMITS.maxRounds || local.has(d.resolve)) break;
         local.set(d.resolve, await resolve(d.resolve));
         continue;
@@ -480,6 +543,14 @@ export function installCaptureNet(session: CaptureNetSession, ctx: { live: LiveC
     },
     setFolderToken(token: string | null) {
       folderToken = typeof token === "string" && token ? token : null;
+    },
+    openedNavigation(url: string, openers: readonly string[]) {
+      if (typeof url !== "string" || !url) {
+        pendingOpen = null;
+        return;
+      }
+      const list = Array.isArray(openers) ? [...new Set(openers)] : [];
+      pendingOpen = { nav: { url: stripHash(url), openers: list }, at: now() };
     },
     dispose() {
       if (disposed) return;

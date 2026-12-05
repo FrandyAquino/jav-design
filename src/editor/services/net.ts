@@ -1433,6 +1433,10 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
     case "capture:settings":
     case "capture:cleared":
     case "capture:state":
+    case "capture:navigated":
+    case "capture:picked":
+    case "capture:deviceChanged":
+    case "capture:folder":
       captureClient.receive(msg);
       return;
     case "error":

@@ -234,7 +234,7 @@ test("apagada → disabled sin llamar a la sesión; región o retardo fuera de l
   const off = make(session, { enabled: false });
   await assert.rejects(async () => off.take(OWNER, { region: "viewport", delayMs: 0 }, await targetNow(), { signal: noSignal() }), (e: unknown) => e instanceof CaptureError && e.code === "disabled");
   const on = make(session);
-  await assert.rejects(async () => on.take(OWNER, { region: "element" as never, delayMs: 0 }, { docId: "x", pageId: "y" }, { signal: noSignal() }), CaptureError);
+  await assert.rejects(async () => on.take(OWNER, { region: "selector" as never, delayMs: 0 }, { docId: "x", pageId: "y" }, { signal: noSignal() }), CaptureError);
   await assert.rejects(async () => on.take(OWNER, { region: "viewport", delayMs: 1000 as never }, { docId: "x", pageId: "y" }, { signal: noSignal() }), CaptureError);
   assert.equal(calls.length, 0);
 });

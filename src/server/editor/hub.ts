@@ -155,6 +155,11 @@ export class EditorHub {
     },
   };
 
+  /** Spec 066 · F4-T4: ¿es el socket del renderer nativo del escritorio (`JAV_NATIVE_RENDERER_ID`)? */
+  isNativeEditor(ws: WebSocket): boolean {
+    return this.nativeEditors.has(ws);
+  }
+
   add(ws: WebSocket, nativeRenderer = false) {
     this.editors.add(ws);
     if (nativeRenderer) this.nativeEditors.add(ws);

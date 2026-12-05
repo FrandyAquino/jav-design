@@ -23,18 +23,18 @@ test("CaptureStep del servidor = el del núcleo", () => {
 
 test("liveErrorOf cubre los 11 motivos con la tabla de la spec", () => {
   assert.equal(V2_FALLBACK_REASONS.length, 11);
-  const want: Record<V2FallbackReason, { viewport: string; page: string }> = {
-    tooManyElements: { viewport: "tooComplex", page: "pageTooBig" },
-    tooBig: { viewport: "tooComplex", page: "tooComplex" },
-    workerMemory: { viewport: "tooComplex", page: "tooComplex" },
-    workerTimeout: { viewport: "tooComplex", page: "tooComplex" },
-    cdpError: { viewport: "convert", page: "convert" },
-    contract: { viewport: "convert", page: "convert" },
-    treeInvalid: { viewport: "convert", page: "convert" },
-    workerUnavailable: { viewport: "convert", page: "convert" },
-    selectorMap: { viewport: "convert", page: "convert" },
-    disabled: { viewport: "convert", page: "convert" },
-    preferV1: { viewport: "convert", page: "convert" },
+  const want: Record<V2FallbackReason, { viewport: string; page: string; element: string }> = {
+    tooManyElements: { viewport: "tooComplex", page: "pageTooBig", element: "tooComplex" },
+    tooBig: { viewport: "tooComplex", page: "tooComplex", element: "tooComplex" },
+    workerMemory: { viewport: "tooComplex", page: "tooComplex", element: "tooComplex" },
+    workerTimeout: { viewport: "tooComplex", page: "tooComplex", element: "tooComplex" },
+    cdpError: { viewport: "convert", page: "convert", element: "convert" },
+    contract: { viewport: "convert", page: "convert", element: "convert" },
+    treeInvalid: { viewport: "convert", page: "convert", element: "convert" },
+    workerUnavailable: { viewport: "convert", page: "convert", element: "convert" },
+    selectorMap: { viewport: "convert", page: "convert", element: "convert" },
+    disabled: { viewport: "convert", page: "convert", element: "convert" },
+    preferV1: { viewport: "convert", page: "convert", element: "convert" },
   };
   assert.deepEqual(Object.keys(want).sort(), [...V2_FALLBACK_REASONS].sort());
   for (const reason of V2_FALLBACK_REASONS) {

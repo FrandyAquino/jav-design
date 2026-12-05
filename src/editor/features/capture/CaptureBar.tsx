@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
-import { AppWindow, Check, ChevronDown, CircleAlert, Loader2, Monitor, MoreHorizontal, ScrollText, SlidersHorizontal, Timer, X } from "lucide-react";
+import { AppWindow, Check, ChevronDown, CircleAlert, Loader2, Monitor, MoreHorizontal, MousePointerClick, ScrollText, SlidersHorizontal, Timer, X } from "lucide-react";
 import type { CaptureDelay, CaptureRegionKind } from "../../../core/editorProtocol.ts";
 import { Button } from "../../ui/arc/button/button.tsx";
 import { Segmented } from "../../ui/fields.tsx";
@@ -49,7 +49,7 @@ const DOT: Record<CaptureStatusTone, string> = {
   off: "bg-muted",
 };
 
-const REGION_ICONS = { viewport: Monitor, page: ScrollText } as const;
+const REGION_ICONS = { viewport: Monitor, page: ScrollText, element: MousePointerClick } as const;
 
 /**
  * Clases de «Capturar» por aspecto. El CSS del Button de Arc no está en capas y gana a las utilidades: los colores

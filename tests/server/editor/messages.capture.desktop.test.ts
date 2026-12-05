@@ -1,0 +1,265 @@
+// Vista integrada por el WS del editor (spec 066 · F4-T4, C9) con sesiones FALSAS: la fuente se elige por socket
+// (solo el renderer nativo y con puente usa la vista integrada; el resto, Chrome con ventana), mensajes nuevos campo
+// a campo y solo para el dueño, «Elemento» solo con algo elegido, `capture:picked` sin texto de la página y la fase 2
+// sin cambios cuando no hay puente. Sin Electron, Chrome ni red.
+import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import { test } from "node:test";
+import type { WebSocket } from "ws";
+import { CAPTURE_EMBED_UNAVAILABLE } from "../../../src/core/editorProtocol.ts";
+import type { CaptureResult, CaptureTakeRequest } from "../../../src/server/api/captureRpc.ts";
+import {
+  captureDisabledReply,
+  createCaptureMessageHandler,
+  DESKTOP_CAPTURE_MESSAGE_TYPES,
+  type CaptureMessageDeps,
+  type DesktopCaptureDeps,
+} from "../../../src/server/editor/captureMessages.ts";
+import { CaptureError, type CaptureView } from "../../../src/server/web/captureSource.ts";
+
+type Sent = Record<string, unknown>;
+const CANARY = "CANARIO-066-F4T4-WS";
+
+function socket() {
+  const sent: Sent[] = [];
+  const emitter = new EventEmitter();
+  const ws = Object.assign(emitter, { readyState: 1, OPEN: 1, send: (s: string) => sent.push(JSON.parse(s) as Sent) }) as unknown as WebSocket;
+  return { ws, sent, close: () => emitter.emit("close"), of: (type: string) => sent.filter((m) => m.type === type) };
+}
+const tick = () => new Promise((r) => setImmediate(r));
+
+/** Sesión falsa común (Chrome con ventana o vista integrada). */
+function fakeSession(kind: "headed" | "desktop") {
+  let owner: symbol | null = null;
+  let view: CaptureView = { state: "closed", url: null };
+  const listeners = new Set<(v: CaptureView) => void>();
+  const calls: Record<string, unknown[]> = { open: [], release: [], navigate: [], nav: [], viewRect: [], pick: [], device: [], openFolder: [] };
+  let available = true;
+  const emit = (v: CaptureView) => {
+    view = v;
+    for (const fn of listeners) fn(v);
+  };
+  const session = {
+    view: () => view,
+    owner: () => owner,
+    async open(who: symbol) {
+      calls.open!.push(who);
+      if (owner !== null && owner !== who) throw new CaptureError("otherOwner");
+      owner = who;
+      emit(kind === "desktop" ? { state: "open", url: "example.com/a", canBack: true, canForward: false, picked: false, devtools: false } : { state: "open", url: "example.com/a" });
+    },
+    async close(who: symbol) {
+      if (owner === who) owner = null;
+    },
+    async release(who: symbol) {
+      calls.release!.push(who);
+      if (owner === who) owner = null;
+    },
+    async clearData() {},
+    onView(fn: (v: CaptureView) => void) {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+    available: () => available,
+    async navigate(who: symbol, url: string) {
+      calls.navigate!.push({ who, url });
+      return url.includes("4573") ? ({ ok: false, blocked: "jav" } as const) : ({ ok: true } as const);
+    },
+    nav(who: symbol, op: string) {
+      calls.nav!.push(op);
+    },
+    viewRect(who: symbol, rect: unknown) {
+      calls.viewRect!.push(rect);
+    },
+    async pick(who: symbol, signal: AbortSignal) {
+      calls.pick!.push(who);
+      if (pickHang) {
+        await new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+      }
+      emit({ ...view, picked: true });
+      // La sesión real solo deja «{etiqueta} · {w}×{h}».
+      return "form · 120×31";
+    },
+    async device(who: symbol, d: string) {
+      calls.device!.push(d);
+    },
+    async openFolder() {
+      calls.openFolder!.push(1);
+      return { ok: true, label: "proyecto" };
+    },
+  };
+  let pickHang = false;
+  return { session, calls, emit, setAvailable: (v: boolean) => (available = v), hangPick: () => (pickHang = true) };
+}
+
+function fakeCapture() {
+  const reqs: CaptureTakeRequest[] = [];
+  const capture: CaptureMessageDeps["capture"] = {
+    async take(_owner, req) {
+      reqs.push(req);
+      return { id: "c1", name: "x", components: 0 } as unknown as CaptureResult;
+    },
+  };
+  return { capture, reqs };
+}
+
+function make(opts: { desktop?: boolean } = {}) {
+  const headed = fakeSession("headed");
+  const desk = fakeSession("desktop");
+  const headedCapture = fakeCapture();
+  const deskCapture = fakeCapture();
+  const natives = new Set<WebSocket>();
+  const desktop: DesktopCaptureDeps | undefined =
+    opts.desktop === false ? undefined : { session: desk.session, capture: deskCapture.capture, isNative: (ws) => natives.has(ws) };
+  const handler = createCaptureMessageHandler({
+    capture: headedCapture.capture,
+    session: headed.session,
+    settings: { get: () => ({ remember: false }) as never, update: async () => ({ remember: false }) as never },
+    targetOf: () => ({ docId: "d", pageId: "p" }),
+    setTimer: (fn) => {
+      fn();
+      return 0;
+    },
+    clearTimer: () => {},
+    ...(desktop ? { desktop } : {}),
+  });
+  return { handler, headed, desk, headedCapture, deskCapture, natives };
+}
+
+test("la fuente se elige por socket: renderer nativo con puente → vista integrada; una pestaña del navegador → Chrome con ventana", async () => {
+  const h = make();
+  const native = socket();
+  const tab = socket();
+  h.natives.add(native.ws);
+  await h.handler(native.ws, { type: "capture:open", ref: "o1" });
+  assert.equal(h.desk.calls.open!.length, 1);
+  assert.equal(h.headed.calls.open!.length, 0);
+  assert.deepEqual(native.of("capture:opened")[0], { type: "capture:opened", ref: "o1", ok: true });
+  assert.deepEqual(native.of("capture:state").at(-1), { type: "capture:state", state: "open", url: "example.com/a", source: "desktop", embedded: true, canBack: true, canForward: false, picked: false, devtools: false });
+
+  await h.handler(tab.ws, { type: "capture:open", ref: "o2" });
+  assert.equal(h.headed.calls.open!.length, 1, "la pestaña de localhost:4573 nunca controla la vista integrada");
+  assert.equal(h.desk.calls.open!.length, 1);
+  assert.deepEqual(tab.of("capture:state").at(-1), { type: "capture:state", state: "open", url: "example.com/a", source: "headed", embedded: false, canBack: false, canForward: false, picked: false, devtools: false });
+  // El estado de una fuente solo va a su dueño.
+  assert.ok(native.of("capture:state").every((m) => m.source === "desktop"));
+
+  await h.handler(native.ws, { type: "capture:take", ref: "t1", region: "viewport", delayMs: 0 });
+  await h.handler(tab.ws, { type: "capture:take", ref: "t2", region: "viewport", delayMs: 0 });
+  assert.equal(h.deskCapture.reqs.length, 1);
+  assert.equal(h.headedCapture.reqs.length, 1);
+});
+
+test("renderer nativo sin puente → Chrome con ventana con el aviso fijo", async () => {
+  const h = make();
+  const native = socket();
+  h.natives.add(native.ws);
+  h.desk.setAvailable(false);
+  await h.handler(native.ws, { type: "capture:open", ref: "o1" });
+  assert.equal(h.headed.calls.open!.length, 1);
+  assert.deepEqual(native.of("capture:opened")[0], { type: "capture:opened", ref: "o1", ok: true, notice: CAPTURE_EMBED_UNAVAILABLE });
+  assert.equal(CAPTURE_EMBED_UNAVAILABLE, "La vista integrada no está disponible; se usará una ventana de Chrome.");
+});
+
+test("sin vista integrada (sin puente en el servidor), capture:state y capture:opened son los de la fase 2", async () => {
+  const h = make({ desktop: false });
+  const a = socket();
+  h.natives.add(a.ws);
+  await h.handler(a.ws, { type: "capture:open", ref: "o1" });
+  assert.deepEqual(a.of("capture:opened")[0], { type: "capture:opened", ref: "o1", ok: true });
+  assert.deepEqual(a.of("capture:state").at(-1), { type: "capture:state", state: "open", url: "example.com/a" });
+  await h.handler(a.ws, { type: "capture:navigate", ref: "n1", url: "https://x.es/" });
+  assert.equal(a.of("capture:navigated")[0]!.ok, false);
+  assert.equal(a.of("capture:navigated")[0]!.code, "notOwner");
+});
+
+test("mensajes de la vista integrada: solo el dueño; campo a campo (url, op, device), sin campos del cliente", async () => {
+  const h = make();
+  const native = socket();
+  const tab = socket();
+  h.natives.add(native.ws);
+  await h.handler(tab.ws, { type: "capture:open", ref: "o0" });
+  for (const msg of [{ type: "capture:navigate", ref: "n", url: "https://x.es/" }, { type: "capture:pick", ref: "p" }, { type: "capture:device", ref: "d", device: "mobile" }, { type: "capture:openFolder", ref: "f" }, { type: "capture:nav", ref: "b", op: "back" }]) {
+    await h.handler(tab.ws, msg);
+  }
+  await h.handler(tab.ws, { type: "capture:viewRect", x: 1, y: 1, w: 1, h: 1 });
+  for (const t of ["capture:navigated", "capture:picked", "capture:deviceChanged", "capture:folder"]) assert.ok(tab.of(t).every((m) => m.ok === false && m.code === "notOwner"), t);
+  assert.deepEqual(Object.values(h.desk.calls).map((c) => c.length), [0, 0, 0, 0, 0, 0, 0, 0], "la pestaña no toca la vista integrada");
+
+  await h.handler(native.ws, { type: "capture:open", ref: "o1" });
+  await h.handler(native.ws, { type: "capture:navigate", ref: "n1", url: "https://x.es/", agent: "Nova", docId: "otro" });
+  await h.handler(native.ws, { type: "capture:navigate", ref: "n2", url: "http://127.0.0.1:4573/" });
+  await h.handler(native.ws, { type: "capture:navigate", ref: "n3", url: 42 });
+  assert.deepEqual(native.of("capture:navigated").map((m) => [m.ref, m.ok, m.blocked ?? m.code ?? null]), [["n1", true, null], ["n2", false, "jav"], ["n3", false, "convert"]]);
+  assert.equal(h.desk.calls.navigate!.length, 2);
+  await h.handler(native.ws, { type: "capture:nav", ref: "b1", op: "back" });
+  await h.handler(native.ws, { type: "capture:nav", ref: "b2", op: "eval" });
+  assert.deepEqual(h.desk.calls.nav, ["back"]);
+  await h.handler(native.ws, { type: "capture:device", ref: "d1", device: "tablet" });
+  await h.handler(native.ws, { type: "capture:device", ref: "d2", device: "tv" });
+  assert.deepEqual(h.desk.calls.device, ["tablet"]);
+  assert.deepEqual(native.of("capture:deviceChanged").map((m) => m.ok), [true, false]);
+  await h.handler(native.ws, { type: "capture:viewRect", ref: "r", x: 1, y: 2, w: 3, h: 4, extra: CANARY });
+  assert.deepEqual(h.desk.calls.viewRect, [{ x: 1, y: 2, w: 3, h: 4 }]);
+  assert.equal(native.sent.filter((m) => m.ref === "r").length, 0, "viewRect no responde");
+  await h.handler(native.ws, { type: "capture:openFolder", ref: "f1" });
+  assert.deepEqual(native.of("capture:folder").at(-1), { type: "capture:folder", ref: "f1", ok: true, label: "proyecto" });
+});
+
+test("«Elegir elemento»: capture:picked solo con la etiqueta; «Elemento» solo con algo elegido; cancelar con su ref", async () => {
+  const h = make();
+  const native = socket();
+  h.natives.add(native.ws);
+  await h.handler(native.ws, { type: "capture:open", ref: "o1" });
+  await h.handler(native.ws, { type: "capture:take", ref: "t0", region: "element", delayMs: 0 });
+  assert.equal(native.of("capture:done")[0]!.code, "convert", "sin elegir nada");
+  assert.equal(h.deskCapture.reqs.length, 0);
+  await h.handler(native.ws, { type: "capture:pick", ref: "p1" });
+  const picked = native.of("capture:picked")[0]!;
+  assert.deepEqual(picked, { type: "capture:picked", ref: "p1", ok: true, label: "form · 120×31" });
+  assert.ok(!JSON.stringify(native.sent).includes(CANARY));
+  assert.equal(native.of("capture:state").at(-1)!.picked, true);
+  await h.handler(native.ws, { type: "capture:take", ref: "t1", region: "element", delayMs: 0, backendNodeId: 999 });
+  assert.deepEqual(h.deskCapture.reqs, [{ region: "element", delayMs: 0, componentize: true }], "el id lo pone la sesión, no el cliente");
+
+  // «Elemento» nunca con Chrome con ventana.
+  const tab = socket();
+  const h2 = make();
+  await h2.handler(tab.ws, { type: "capture:open", ref: "o" });
+  await h2.handler(tab.ws, { type: "capture:take", ref: "t", region: "element", delayMs: 0 });
+  assert.equal(tab.of("capture:done")[0]!.code, "convert");
+  assert.equal(h2.headedCapture.reqs.length, 0);
+
+  // Cancelar una elección en curso con `capture:cancel` del mismo ref.
+  h.desk.hangPick();
+  const pending = h.handler(native.ws, { type: "capture:pick", ref: "p2" });
+  await tick();
+  await h.handler(native.ws, { type: "capture:pick", ref: "p3" });
+  assert.equal(native.of("capture:picked").find((m) => m.ref === "p3")!.code, "busy");
+  await h.handler(native.ws, { type: "capture:cancel", ref: "p2" });
+  await pending;
+  assert.deepEqual(native.of("capture:picked").find((m) => m.ref === "p2"), { type: "capture:picked", ref: "p2", ok: false, error: "Se canceló la captura.", code: "canceled" });
+});
+
+test("cerrar el socket suelta las dos fuentes; los mensajes nuevos sin captura responden `disabled`", async () => {
+  const h = make();
+  const native = socket();
+  h.natives.add(native.ws);
+  await h.handler(native.ws, { type: "capture:open", ref: "o1" });
+  native.close();
+  await tick();
+  await tick();
+  assert.equal(h.desk.calls.release!.length, 1);
+  assert.equal(h.headed.calls.release!.length, 1);
+  assert.equal(h.desk.session.owner(), null);
+
+  const a = socket();
+  for (const type of DESKTOP_CAPTURE_MESSAGE_TYPES) captureDisabledReply(a.ws, { type, ref: "x" });
+  assert.deepEqual(a.sent.map((m) => [m.type, m.code]), [
+    ["capture:navigated", "disabled"],
+    ["capture:navigated", "disabled"],
+    ["capture:picked", "disabled"],
+    ["capture:deviceChanged", "disabled"],
+    ["capture:folder", "disabled"],
+  ]);
+});

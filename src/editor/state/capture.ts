@@ -4,26 +4,34 @@ import {
   type CaptureBrowserState,
   type CaptureDelay,
   type CaptureErrorCode,
+  type CaptureNavOp,
   type CaptureRegionKind,
+  type CaptureSourceName,
   type CaptureStep,
 } from "../../core/editorProtocol.ts";
 import { CAPTURE_ERROR_MESSAGES } from "../../core/web/captureCopy.ts";
+import { isWebDevice, type WebDevice } from "../../core/web/devices.ts";
+import { normalizeUrlInput } from "../../core/web/urlPolicy.ts";
 import { locate } from "../../core/model/tree.ts";
 import {
   CaptureCanceled,
   CaptureRequestError,
+  createViewRectPublisher,
   isCaptureDelay,
   isCaptureRegion,
   type CaptureGhost,
+  type CapturePickHandle,
   type CapturePush,
   type CaptureResult,
   type CaptureTakeEvent,
   type CaptureTakeHandle,
   type CaptureView,
+  type CaptureViewRect,
 } from "../services/captureClient.ts";
 import { captureClient } from "../services/net.ts";
 import { useEditor } from "./store.ts";
 import { pushToast } from "./toasts.ts";
+import { editorJavPorts, webImportProblem } from "./webImport.ts";
 
 /**
  * Navegador de captura (spec 066 · fase 2, F2-T10). Estado externo (como `webImport.ts`, sin tocar store.ts) que
@@ -63,13 +71,35 @@ export interface CaptureState {
   settings: { remember: boolean } | null;
   /** «Recordar sesiones» cambiado con el navegador abierto: vale en la próxima apertura (la ayuda lo dice). */
   pendingRemember: boolean | null;
+  // ── Vista integrada del escritorio (spec 066 · fase 4, F4-T6) ──
+  /** Fuente del navegador de este editor: `desktop` solo en el renderer nativo con puente (lo decide el servidor). */
+  source: CaptureSourceName;
+  embedded: boolean;
+  canBack: boolean;
+  canForward: boolean;
+  /** DevTools abiertas en la vista: no se captura hasta cerrarlas. */
+  devtools: boolean;
+  /** Etiqueta «{etiqueta} · {w}×{h}» del elemento elegido; null sin elemento (la región «Elemento» exige uno). */
+  picked: string | null;
+  /** «Elegir elemento» en curso (Esc lo cancela sin cerrar la barra). */
+  picking: boolean;
+  device: WebDevice;
+  /** Nombre de la carpeta abierta con «Abrir carpeta…» (una línea, ≤ 60). */
+  folderLabel: string | null;
+  /** Borrador del campo «Dirección»; null = el campo enseña `url`. */
+  address: string | null;
+  /** Problema local del borrador (texto de 025, con mayúscula), o null. */
+  addressProblem: string | null;
+  navigating: boolean;
+  /** Aviso fijo de `capture:opened` (vista integrada no disponible → Chrome con ventana). */
+  notice: string | null;
 }
 
 export type CaptureEvent =
   | { type: "show" }
   | { type: "hide" }
   | { type: "opening" }
-  | { type: "opened" }
+  | { type: "opened"; notice?: string | null }
   | { type: "openFailed"; error: string; code: CaptureErrorCode | null }
   | { type: "closed" }
   | { type: "view"; view: CaptureView }
@@ -84,7 +114,18 @@ export type CaptureEvent =
   | { type: "disconnected" }
   | { type: "docChanged"; docId: string }
   | { type: "settings"; remember: boolean; browserOpen: boolean; saved?: boolean }
-  | { type: "cleared" };
+  | { type: "cleared" }
+  | { type: "pickStart" }
+  | { type: "pickDone"; label: string }
+  | { type: "pickEnd"; error?: string; code?: CaptureErrorCode | null }
+  | { type: "address"; value: string }
+  | { type: "addressDiscard" }
+  | { type: "addressProblem"; url: string; message: string }
+  | { type: "navigateStart"; url?: string }
+  | { type: "navigated"; blocked: CaptureBlockKind | null }
+  | { type: "navFailed"; error: string; code: CaptureErrorCode | null }
+  | { type: "device"; device: unknown }
+  | { type: "folder"; label: string | null };
 
 export const CAPTURE_EVENT = "jav:capture-web";
 export const CAPTURE_TOAST_GROUP = "web-capture";
@@ -108,40 +149,95 @@ export const INITIAL_CAPTURE_STATE: CaptureState = Object.freeze({
   blocked: null,
   settings: null,
   pendingRemember: null,
+  source: "headed",
+  embedded: false,
+  canBack: false,
+  canForward: false,
+  devtools: false,
+  picked: null,
+  picking: false,
+  device: "desktop",
+  folderLabel: null,
+  address: null,
+  addressProblem: null,
+  navigating: false,
+  notice: null,
 });
+
+/** Lo que vive mientras vive la vista integrada: se borra al cerrar el navegador, al perder el socket o al borrar datos. */
+const NO_EMBED = {
+  source: "headed",
+  embedded: false,
+  canBack: false,
+  canForward: false,
+  devtools: false,
+  picked: null,
+  picking: false,
+  device: "desktop",
+  folderLabel: null,
+  address: null,
+  addressProblem: null,
+  navigating: false,
+} as const;
+
+/** La región «Elemento» solo vale en la vista integrada abierta y con un elemento elegido. */
+export const canUseElement = (s: Pick<CaptureState, "embedded" | "browser" | "picked">): boolean => s.embedded && s.browser === "open" && s.picked !== null;
 
 const IDLE = { phase: "idle", step: null, startedAt: null, seconds: null, target: null, ghost: null } as const;
 const busy = (s: CaptureState) => s.phase !== "idle";
 
 /** Transiciones puras del navegador de captura. Un evento que no aplica devuelve el mismo objeto. */
 export function reduceCapture(s: CaptureState, e: CaptureEvent): CaptureState {
+  const next = step(s, e);
+  // Sin elemento elegido (o sin vista integrada) «Elemento» vuelve a «Lo visible»; nunca a mitad de una captura.
+  return next !== s && next.region === "element" && !busy(next) && !canUseElement(next) ? { ...next, region: "viewport" } : next;
+}
+
+function step(s: CaptureState, e: CaptureEvent): CaptureState {
   switch (e.type) {
     case "show":
       return { ...s, bar: "shown" };
     case "hide":
-      return { ...s, ...IDLE, bar: "hidden", error: null, errorCode: null, blocked: null };
+      return { ...s, ...IDLE, bar: "hidden", error: null, errorCode: null, blocked: null, picking: false, address: null, addressProblem: null, notice: null };
     case "opening":
-      return { ...s, browser: "opening", error: null, errorCode: null, pendingRemember: null };
+      return { ...s, browser: "opening", error: null, errorCode: null, pendingRemember: null, notice: null };
     case "opened":
-      return s.browser === "opening" ? { ...s, browser: "open" } : s;
+      return s.browser === "opening" ? { ...s, browser: "open", notice: e.notice ?? null } : s;
     case "openFailed":
-      return { ...s, browser: "closed", url: null, error: e.error, errorCode: e.code };
+      return { ...s, ...NO_EMBED, browser: "closed", url: null, error: e.error, errorCode: e.code };
     case "closed":
-      return { ...s, ...IDLE, browser: "closed", url: null, blocked: null };
+      return { ...s, ...IDLE, ...NO_EMBED, browser: "closed", url: null, blocked: null };
     case "view": {
-      const next: CaptureState = { ...s, browser: e.view.state, url: e.view.state === "open" ? e.view.url : null, blocked: e.view.blocked ?? s.blocked };
+      const v = e.view;
+      const open = v.state === "open";
+      const embedded = open && v.source === "desktop" && v.embedded === true;
+      const next: CaptureState = {
+        ...s,
+        browser: v.state,
+        url: open ? v.url : null,
+        blocked: v.blocked ?? s.blocked,
+        source: v.source === "desktop" ? "desktop" : "headed",
+        embedded,
+        canBack: embedded && v.canBack === true,
+        canForward: embedded && v.canForward === true,
+        devtools: embedded && v.devtools === true,
+        // El servidor dice si sigue habiendo elemento (navegar lo suelta); la etiqueta es la de la última elección.
+        picked: embedded && v.picked === true ? s.picked : null,
+        picking: embedded && s.picking,
+        ...(embedded ? {} : { folderLabel: null, navigating: false }),
+      };
       // El navegador cerrado no deja una captura a medias en la barra (el servidor contesta `closedDuring`).
-      return e.view.state === "closed" || e.view.state === "crashed" ? { ...next, ghost: null } : next;
+      return v.state === "closed" || v.state === "crashed" ? { ...next, ...NO_EMBED, ghost: null } : next;
     }
     case "field": {
       if (busy(s)) return s;
-      const region = isCaptureRegion(e.region) ? e.region : s.region;
+      const region = isCaptureRegion(e.region) && (e.region !== "element" || canUseElement(s)) ? e.region : s.region;
       const delayMs = isCaptureDelay(e.delayMs) ? e.delayMs : s.delayMs;
       const componentize = typeof e.componentize === "boolean" ? e.componentize : s.componentize;
       return region === s.region && delayMs === s.delayMs && componentize === s.componentize ? s : { ...s, region, delayMs, componentize };
     }
     case "take":
-      if (busy(s)) return s;
+      if (busy(s) || s.picking) return s;
       return s.delayMs > 0
         ? { ...s, phase: "countdown", step: null, startedAt: null, seconds: s.delayMs / 1000, target: e.target, ghost: null, error: null, errorCode: null }
         : { ...s, phase: "running", step: "snapshot", startedAt: e.now, seconds: null, target: e.target, ghost: null, error: null, errorCode: null };
@@ -166,6 +262,7 @@ export function reduceCapture(s: CaptureState, e: CaptureEvent): CaptureState {
       return {
         ...s,
         ...IDLE,
+        ...NO_EMBED,
         browser: "closed",
         url: null,
         blocked: null,
@@ -181,8 +278,54 @@ export function reduceCapture(s: CaptureState, e: CaptureEvent): CaptureState {
         pendingRemember: e.saved && e.browserOpen ? e.remember : e.browserOpen ? s.pendingRemember : null,
       };
     case "cleared":
-      return { ...s, ...IDLE, browser: "closed", url: null, blocked: null, pendingRemember: null };
+      return { ...s, ...IDLE, ...NO_EMBED, browser: "closed", url: null, blocked: null, pendingRemember: null };
+    case "pickStart":
+      return s.embedded && s.browser === "open" && !busy(s) && !s.picking ? { ...s, picking: true, error: null, errorCode: null } : s;
+    case "pickDone":
+      // Elegir rellena la región: «Elemento» queda seleccionada.
+      return s.picking ? { ...s, picking: false, picked: e.label, ...(busy(s) ? {} : { region: "element" as const }) } : s;
+    case "pickEnd":
+      if (!s.picking) return s;
+      return { ...s, picking: false, ...(e.error ? { error: e.error, errorCode: e.code ?? null } : {}) };
+    case "address":
+      return s.address === e.value && s.addressProblem === null ? s : { ...s, address: e.value, addressProblem: null };
+    case "addressDiscard":
+      return s.address === null && s.addressProblem === null ? s : { ...s, address: null, addressProblem: null };
+    case "addressProblem":
+      return { ...s, address: e.url, addressProblem: e.message };
+    case "navigateStart":
+      if (!s.embedded || s.browser !== "open" || busy(s)) return s;
+      return { ...s, navigating: true, error: null, errorCode: null, ...(e.url !== undefined ? { address: e.url, addressProblem: null } : {}) };
+    case "navigated":
+      if (!s.navigating) return s;
+      // Bloqueada: el campo conserva lo escrito y la barra enseña el aviso de bloqueo.
+      return e.blocked ? { ...s, navigating: false, blocked: e.blocked } : { ...s, navigating: false, address: null, addressProblem: null };
+    case "navFailed":
+      return s.navigating ? { ...s, navigating: false, error: e.error, errorCode: e.code } : s;
+    case "device":
+      return isWebDevice(e.device) && e.device !== s.device && s.embedded ? { ...s, device: e.device } : s;
+    case "folder":
+      return e.label === s.folderLabel ? s : { ...s, folderLabel: e.label };
   }
+}
+
+/**
+ * Esc sube un nivel: primero cancela «Elegir elemento», después descarta el borrador de «Dirección» y solo entonces
+ * cierra la barra (como hasta ahora).
+ */
+export function captureEscapeAction(s: Pick<CaptureState, "picking" | "address" | "addressProblem">): "cancelPick" | "discardAddress" | "close" {
+  if (s.picking) return "cancelPick";
+  if (s.address !== null || s.addressProblem !== null) return "discardAddress";
+  return "close";
+}
+
+/**
+ * Problema local de lo escrito en «Dirección», con el mismo `normalizeUrlInput` y los mismos textos de 025 (puerto
+ * de Jav en local, esquema, credenciales…). Devuelve la URL normalizada y el problema (o null).
+ */
+export function captureAddressProblem(raw: string, javPorts: ReadonlySet<number>): { url: string; problem: string | null } {
+  const url = normalizeUrlInput(raw);
+  return { url, problem: webImportProblem({ url }, javPorts)?.message ?? null };
 }
 
 /**
@@ -247,11 +390,29 @@ function saveComponentize(value: boolean): void {
 let state: CaptureState = { ...INITIAL_CAPTURE_STATE, componentize: loadComponentize(browserStorage()) };
 const listeners = new Set<() => void>();
 let job: CaptureTakeHandle | null = null;
+let pickJob: CapturePickHandle | null = null;
+/** `capture:viewRect` uno por fotograma como mucho, y solo con la vista integrada abierta. */
+const viewRects = createViewRectPublisher(
+  (rect) => captureClient.viewRect(rect),
+  () => state.embedded && state.browser === "open",
+);
 
 function dispatch(event: CaptureEvent): void {
   const next = reduceCapture(state, event);
   if (next === state) return;
+  const before = state;
   state = next;
+  // La vista integrada aparece: el escritorio no sabe aún dónde ponerla (se manda el último rectángulo); desaparece:
+  // nada pendiente.
+  const live = (x: CaptureState) => x.embedded && x.browser === "open";
+  if (live(next) && !live(before)) viewRects.resend();
+  else if (!live(next) && live(before)) viewRects.reset();
+  if (before.picking && !next.picking && pickJob) {
+    // La barra dejó de elegir por otro motivo (cerrada, socket perdido): el servidor también deja de esperar.
+    const current = pickJob;
+    pickJob = null;
+    current.cancel();
+  }
   listeners.forEach((fn) => fn());
 }
 
@@ -275,7 +436,7 @@ function requestOpen(): void {
   }
   dispatch({ type: "opening" });
   captureClient.open().then(
-    () => dispatch({ type: "opened" }),
+    (reply) => dispatch({ type: "opened", notice: reply?.notice ?? null }),
     (err: unknown) => dispatch({ type: "openFailed", error: errorText(err), code: errorCode(err) }),
   );
 }
@@ -293,6 +454,7 @@ export function reopenBrowser(): void {
 
 /** X «Cerrar navegador de captura» (o Escape): cancela lo que esté en curso, cierra Chrome y oculta la barra. */
 export function closeCapture(): void {
+  cancelCapturePick();
   cancelCapture();
   const wasOpen = state.browser === "open" || state.browser === "opening";
   dispatch({ type: "hide" });
@@ -314,6 +476,8 @@ export function setCaptureField(patch: { region?: CaptureRegionKind; delayMs?: C
 export function takeCapture(): boolean {
   const editor = useEditor.getState();
   if (state.phase !== "idle" || state.browser !== "open" || !state.url || !editor.connected || !editor.docId) return false;
+  // Vista integrada: ni con DevTools abiertas, ni eligiendo, ni «Elemento» sin elemento (el servidor también lo rechaza).
+  if (state.picking || (state.embedded && state.devtools) || (state.region === "element" && !canUseElement(state))) return false;
   const target = { docId: editor.docId, pageId: editor.pageId };
   const handle = captureClient.take({ region: state.region, delayMs: state.delayMs, componentize: state.componentize }, (event: CaptureTakeEvent) => {
     if (job !== handle) return;
@@ -355,6 +519,135 @@ export function cancelCapture(): void {
   job = null;
   current?.cancel();
   dispatch({ type: "canceled" });
+}
+
+// ── Vista integrada del escritorio (F4-T6) ─────────────────────────────────────────────────────────────
+
+/** Rectángulo de la zona de la vista (px CSS); `w = h = 0` la oculta. Se agrupa a uno por fotograma. */
+export function publishCaptureViewRect(rect: CaptureViewRect): void {
+  viewRects.publish(rect);
+}
+
+/** «Elegir elemento»: el elemento que la persona pulse en la vista rellena la región «Elemento». */
+export function pickCaptureElement(): boolean {
+  if (!useEditor.getState().connected) return false;
+  const before = state;
+  dispatch({ type: "pickStart" });
+  if (state === before) return false;
+  const handle = captureClient.pick();
+  if (!handle.ref) {
+    handle.promise.catch(() => {});
+    dispatch({ type: "pickEnd" });
+    return false;
+  }
+  pickJob = handle;
+  handle.promise.then(
+    (label) => {
+      if (pickJob !== handle) return;
+      pickJob = null;
+      dispatch({ type: "pickDone", label });
+    },
+    (err: unknown) => {
+      if (pickJob !== handle) return;
+      pickJob = null;
+      if (err instanceof CaptureCanceled || errorCode(err) === "canceled") dispatch({ type: "pickEnd" });
+      else if (errorCode(err) === "disconnected") dispatch({ type: "disconnected" });
+      else dispatch({ type: "pickEnd", error: errorText(err), code: errorCode(err) });
+    },
+  );
+  return true;
+}
+
+/** Esc o «Elegir elemento» otra vez durante la elección: la cancela sin cerrar la barra. */
+export function cancelCapturePick(): void {
+  const current = pickJob;
+  pickJob = null;
+  current?.cancel();
+  dispatch({ type: "pickEnd" });
+}
+
+/** Esc en la barra: sube un nivel (elección → borrador de «Dirección» → cerrar). */
+export function escapeCapture(): void {
+  const action = captureEscapeAction(state);
+  if (action === "cancelPick") cancelCapturePick();
+  else if (action === "discardAddress") dispatch({ type: "addressDiscard" });
+  else closeCapture();
+}
+
+/** Escribir en «Dirección»: solo el borrador (no navega). */
+export function setCaptureAddress(value: string): void {
+  dispatch({ type: "address", value });
+}
+
+/** Puertos de Jav que conoce este editor (los fijos y el suyo), como el diálogo de 025. */
+function javPortsHere(): ReadonlySet<number> {
+  return editorJavPorts(typeof location === "undefined" ? undefined : location);
+}
+
+/**
+ * Enter en «Dirección». Normaliza como 025 y, con problema local, lo deja bajo el campo sin mandar nada; si no, pide
+ * la navegación (el servidor vuelve a decidir con `decideLive`). Devuelve false si no se envió.
+ */
+export function submitCaptureAddress(javPorts: ReadonlySet<number> = javPortsHere()): boolean {
+  if (!state.embedded || state.browser !== "open" || busy(state) || state.navigating) return false;
+  const raw = state.address ?? "";
+  if (!raw.trim()) return false;
+  const { url, problem } = captureAddressProblem(raw, javPorts);
+  if (problem) {
+    dispatch({ type: "addressProblem", url, message: problem });
+    return false;
+  }
+  if (!useEditor.getState().connected) return false;
+  dispatch({ type: "navigateStart", url });
+  captureClient.navigate(url).then(
+    (reply) => dispatch({ type: "navigated", blocked: reply.blocked }),
+    (err: unknown) => (errorCode(err) === "disconnected" ? dispatch({ type: "disconnected" }) : dispatch({ type: "navFailed", error: errorText(err), code: errorCode(err) })),
+  );
+  return true;
+}
+
+/** Atrás, Adelante y Recargar de la vista integrada. */
+export function navigateCapture(op: CaptureNavOp): boolean {
+  if (!state.embedded || state.browser !== "open" || busy(state) || state.navigating) return false;
+  if ((op === "back" && !state.canBack) || (op === "forward" && !state.canForward)) return false;
+  if (!useEditor.getState().connected) return false;
+  dispatch({ type: "navigateStart" });
+  captureClient.nav(op).then(
+    () => dispatch({ type: "navigated", blocked: null }),
+    (err: unknown) => (errorCode(err) === "disconnected" ? dispatch({ type: "disconnected" }) : dispatch({ type: "navFailed", error: errorText(err), code: errorCode(err) })),
+  );
+  return true;
+}
+
+/** Selector «Dispositivo» de la vista integrada. El estado cambia al confirmarlo el servidor. */
+export function setCaptureDevice(device: WebDevice): Promise<boolean> {
+  if (!isWebDevice(device) || !state.embedded || state.browser !== "open" || busy(state) || device === state.device) return Promise.resolve(false);
+  return captureClient.device(device).then(
+    () => {
+      dispatch({ type: "device", device });
+      return true;
+    },
+    (err: unknown) => {
+      if (errorCode(err) === "disconnected") dispatch({ type: "disconnected" });
+      return false;
+    },
+  );
+}
+
+/** «Abrir carpeta…»: diálogo nativo del escritorio; el nombre de la carpeta queda en la barra. */
+export function openCaptureFolder(): Promise<boolean> {
+  if (!state.embedded || state.browser !== "open" || busy(state)) return Promise.resolve(false);
+  return captureClient.openFolder().then(
+    (reply) => {
+      if (reply.label === null) return false;
+      dispatch({ type: "folder", label: reply.label });
+      return true;
+    },
+    (err: unknown) => {
+      if (errorCode(err) === "disconnected") dispatch({ type: "disconnected" });
+      return false;
+    },
+  );
 }
 
 /** Ajustes › General: lee «Recordar sesiones». */
@@ -422,6 +715,8 @@ if (import.meta.hot) import.meta.hot.dispose(() => wiring.forEach((stop) => stop
 
 export function resetCaptureForTests(): void {
   job = null;
+  pickJob = null;
+  viewRects.reset();
   state = INITIAL_CAPTURE_STATE;
   listeners.forEach((fn) => fn());
 }

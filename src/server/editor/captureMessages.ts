@@ -3,17 +3,23 @@ import {
   CAPTURE_BLOCK_KINDS,
   CAPTURE_BROWSER_STATES,
   CAPTURE_DELAYS,
+  CAPTURE_EMBED_UNAVAILABLE,
+  CAPTURE_NAV_OPS,
   CAPTURE_REGIONS,
   LIVE_CAPTURE_LIMITS,
   CAPTURE_COMPONENTIZE_DEFAULT,
   refOf,
   type CaptureDelay,
   type CaptureErrorCode,
+  type CaptureNavOp,
   type CaptureRegionKind,
+  type CaptureSourceName,
 } from "../../core/editorProtocol.ts";
+import { isWebDevice } from "../../core/web/devices.ts";
 import { CAPTURE_RESULT_KEYS, captureFailureOf, type CaptureRpc, type CaptureTarget } from "../api/captureRpc.ts";
 import { CAPTURE_SETTINGS_INVALID, CAPTURE_SETTINGS_SAVE_FAILED, CaptureSettingsError, type LiveCaptureSettings } from "../web/captureSettings.ts";
 import { CaptureError, type CaptureView, type LiveCaptureSession } from "../web/captureSource.ts";
+import type { DesktopCaptureSession } from "../web/desktopSource.ts";
 
 /**
  * «Capturar web» por el WS del editor (spec 066 · fase 2, F2-T9; C8). Único canal de la captura en vivo: no hay
@@ -54,6 +60,42 @@ const REPLY_TYPE: Readonly<Record<CaptureMessageType, string | null>> = Object.f
 export const isCaptureMessageType = (t: unknown): t is CaptureMessageType =>
   typeof t === "string" && (CAPTURE_MESSAGE_TYPES as readonly string[]).includes(t);
 
+/**
+ * Vista integrada del escritorio (spec 066 · fase 4, F4-T4; contrato en `core/editorProtocol.ts`). Aparte de
+ * `CAPTURE_MESSAGE_TYPES` (la tabla de la fase 2 no cambia). Solo hacen algo para el socket del renderer nativo que
+ * abrió la vista integrada; a cualquier otro se le responde `notOwner`.
+ */
+export const DESKTOP_CAPTURE_MESSAGE_TYPES = Object.freeze([
+  "capture:viewRect",
+  "capture:navigate",
+  "capture:nav",
+  "capture:pick",
+  "capture:device",
+  "capture:openFolder",
+] as const);
+export type DesktopCaptureMessageType = (typeof DESKTOP_CAPTURE_MESSAGE_TYPES)[number];
+
+/** Respuesta de cada mensaje de la vista integrada (`capture:viewRect` no responde). Se fija aquí. */
+const DESKTOP_REPLY_TYPE: Readonly<Record<DesktopCaptureMessageType, string | null>> = Object.freeze({
+  "capture:viewRect": null,
+  "capture:navigate": "capture:navigated",
+  "capture:nav": "capture:navigated",
+  "capture:pick": "capture:picked",
+  "capture:device": "capture:deviceChanged",
+  "capture:openFolder": "capture:folder",
+});
+
+export const isDesktopCaptureMessageType = (t: unknown): t is DesktopCaptureMessageType =>
+  typeof t === "string" && (DESKTOP_CAPTURE_MESSAGE_TYPES as readonly string[]).includes(t);
+
+/** Lo que el manejador usa de la vista integrada (sesión, su `captureRpc` y quién es el renderer nativo). */
+export interface DesktopCaptureDeps {
+  session: Pick<DesktopCaptureSession, "view" | "owner" | "open" | "close" | "release" | "clearData" | "onView" | "available" | "navigate" | "nav" | "viewRect" | "pick" | "device" | "openFolder">;
+  capture: Pick<CaptureRpc, "take">;
+  /** `hub.isNativeEditor(ws)`: solo el renderer nativo controla la vista integrada. */
+  isNative(ws: WebSocket): boolean;
+}
+
 export interface CaptureMessageDeps {
   /** `createCaptureRpc(...)`. */
   capture: Pick<CaptureRpc, "take">;
@@ -65,6 +107,12 @@ export interface CaptureMessageDeps {
   now?: () => number;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (t: unknown) => void;
+  /**
+   * Vista integrada del escritorio (F4-T4). Sin ella todo es como en la fase 2. Con ella, `capture:open` elige por
+   * socket: la vista integrada si hay puente **y** el socket es el renderer nativo; si no, Chrome con ventana (al
+   * renderer nativo, con el aviso `CAPTURE_EMBED_UNAVAILABLE`).
+   */
+  desktop?: DesktopCaptureDeps;
 }
 
 type Msg = Record<string, unknown>;
@@ -85,7 +133,7 @@ const failure = (code: CaptureErrorCode) => captureFailureOf(new CaptureError(co
 
 /** Respuesta a un `capture:*` sin captura (`JAV_WEB_IMPORT=0` o sin sesión): `disabled` con su texto fijo. */
 export function captureDisabledReply(ws: WebSocket, msg: Msg): void {
-  const type = isCaptureMessageType(msg.type) ? REPLY_TYPE[msg.type] : null;
+  const type = isCaptureMessageType(msg.type) ? REPLY_TYPE[msg.type] : isDesktopCaptureMessageType(msg.type) ? DESKTOP_REPLY_TYPE[msg.type] : null;
   if (type) send(ws, { type, ref: refOf(msg.ref), ok: false, ...failure("disabled") });
 }
 
@@ -101,6 +149,23 @@ export function captureStateMessage(v: CaptureView): Body {
   return { type: "capture:state", state, url, ...(blocked ? { blocked } : {}) };
 }
 
+/**
+ * `capture:state` con la fuente (F4-T4): lo de `captureStateMessage` más `source`, `embedded`, `canBack`,
+ * `canForward`, `picked` y `devtools` (booleanos estrictos). Solo lo usa el manejador cuando el servidor tiene puente.
+ */
+export function captureStateMessageFor(v: CaptureView, source: CaptureSourceName): Body {
+  const desktop = source === "desktop";
+  return {
+    ...captureStateMessage(v),
+    source: desktop ? "desktop" : "headed",
+    embedded: desktop,
+    canBack: desktop && v?.canBack === true,
+    canForward: desktop && v?.canForward === true,
+    picked: desktop && v?.picked === true,
+    devtools: desktop && v?.devtools === true,
+  };
+}
+
 /** Resumen de `capture:done`: exactamente `CAPTURE_RESULT_KEYS` (cifras y nombres de Jav, sin texto de la página). */
 function summaryOf(result: unknown): Body {
   const src = (result ?? {}) as Record<string, unknown>;
@@ -112,7 +177,7 @@ function summaryOf(result: unknown): Body {
 const settingsError = (err: unknown) => (err instanceof CaptureSettingsError ? err.message : CAPTURE_SETTINGS_SAVE_FAILED);
 
 export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
-  const { capture, session, settings, targetOf } = deps;
+  const { settings, targetOf } = deps;
   const now = deps.now ?? Date.now;
   const setTimer = deps.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
   const clearTimer = deps.clearTimer ?? ((t: unknown) => clearTimeout(t as ReturnType<typeof setTimeout>));
@@ -128,6 +193,20 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
    */
   type Running = { ref: string | null; controller: AbortController; done: Promise<void> };
   const running = new Map<WebSocket, Running>();
+  /** «Elegir elemento» en curso por socket (F4-T4): `capture:cancel` con su `ref` lo cancela. */
+  const picks = new Map<WebSocket, { ref: string | null; controller: AbortController }>();
+
+  // ── Fuentes (F4-T4): Chrome con ventana siempre; la vista integrada, solo con puente y para el renderer nativo ──
+  type Lane = { name: CaptureSourceName; session: CaptureMessageDeps["session"]; capture: Pick<CaptureRpc, "take">; desktop: DesktopCaptureDeps["session"] | null };
+  const headedLane: Lane = { name: "headed", session: deps.session, capture: deps.capture, desktop: null };
+  const desktopLane: Lane | null = deps.desktop ? { name: "desktop", session: deps.desktop.session, capture: deps.desktop.capture, desktop: deps.desktop.session } : null;
+  const lanes: Lane[] = desktopLane ? [headedLane, desktopLane] : [headedLane];
+  /** Fuente fijada por `capture:open` para cada socket. */
+  const chosen = new WeakMap<WebSocket, Lane>();
+  const isNative = (ws: WebSocket) => deps.desktop?.isNative(ws) === true;
+  const pickLane = (ws: WebSocket): Lane => (desktopLane && isNative(ws) && deps.desktop!.session.available() ? desktopLane : headedLane);
+  const laneOf = (ws: WebSocket): Lane => chosen.get(ws) ?? pickLane(ws);
+  const stateBody = (lane: Lane, v: CaptureView): Body => (desktopLane ? captureStateMessageFor(v, lane.name) : captureStateMessage(v));
 
   // ── `capture:state` solo al dueño, ≤ 4/s ──
   type Throttle = { last: number; timer: unknown; pending: Body | null; lastKey: string };
@@ -139,13 +218,13 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
     const body = t.pending;
     t.pending = null;
     // Entre que se agrupó y se envía, el socket pudo dejar de ser el dueño: entonces no recibe nada.
-    if (!ws || session.owner() !== who) return;
+    if (!ws || laneOf(ws).session.owner() !== who) return;
     t.last = now();
     t.lastKey = JSON.stringify(body);
     send(ws, body);
   };
-  const pushState = (who: symbol, view: CaptureView) => {
-    const body = captureStateMessage(view);
+  const pushState = (who: symbol, view: CaptureView, lane: Lane) => {
+    const body = stateBody(lane, view);
     let t = throttles.get(who);
     if (!t) {
       t = { last: -Infinity, timer: null, pending: null, lastKey: "" };
@@ -168,11 +247,16 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
     throttles.delete(who);
   };
 
-  // Un único oyente de la sesión: lo que entrega (con la URL de la pestaña) se filtra aquí por dueño.
-  session.onView((v) => {
-    const who = session.owner();
-    if (who !== null && sockets.has(who)) pushState(who, v);
-  });
+  // Un único oyente por sesión: lo que entrega (con la URL de la pestaña) se filtra aquí por dueño y por la fuente
+  // que ese socket eligió.
+  for (const lane of lanes) {
+    lane.session.onView((v) => {
+      const who = lane.session.owner();
+      if (who === null) return;
+      const ws = sockets.get(who);
+      if (ws && laneOf(ws) === lane) pushState(who, v, lane);
+    });
+  }
 
   function identityOf(ws: WebSocket): symbol {
     let who = owners.get(ws);
@@ -186,16 +270,21 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
       dropThrottle(id);
       // Solo aborta: el `finally` de `take` borra la entrada cuando la sesión termina de verdad.
       running.get(ws)?.controller.abort(new CaptureError("disconnected"));
-      // Socket muerto: si era el dueño, el servidor cierra el navegador (idempotente).
-      void Promise.resolve()
-        .then(() => session.release(id))
-        .catch(() => {});
+      picks.get(ws)?.controller.abort(new CaptureError("disconnected"));
+      // Socket muerto: si era el dueño, el servidor cierra el navegador (idempotente; en cada fuente).
+      for (const lane of lanes) {
+        void Promise.resolve()
+          .then(() => lane.session.release(id))
+          .catch(() => {});
+      }
     });
     return who;
   }
 
   async function take(ws: WebSocket, who: symbol, msg: Msg, ref: string | null) {
     const reply = (body: Body) => send(ws, { type: "capture:done", ref, ...body });
+    const lane = laneOf(ws);
+    const session = lane.session;
     const region = msg.region as CaptureRegionKind;
     const delayMs = msg.delayMs as CaptureDelay;
     // F3-T6: booleano o ausente (= true, D7); cualquier otra cosa se rechaza como una región fuera de lista.
@@ -204,6 +293,8 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
     if (session.owner() !== who) return;
     // Fuera de las listas: rechazo sin tocar la sesión ni el documento.
     if (!CAPTURE_REGIONS.includes(region) || !CAPTURE_DELAYS.includes(delayMs) || typeof componentize !== "boolean") return reply({ ok: false, ...failure("convert") });
+    // «Elemento» (F4-T4): solo en la vista integrada y con algo elegido; la raíz la pone la sesión, nunca el cliente.
+    if (region === "element" && (lane.desktop === null || session.view().picked !== true)) return reply({ ok: false, ...failure("convert") });
     // Una captura viva (no cancelada) en este socket: `busy`.
     const prev = running.get(ws);
     if (prev && !prev.controller.signal.aborted) return reply({ ok: false, ...failure("busy") });
@@ -224,7 +315,7 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
       if (!sockets.has(who) || session.owner() !== who) return;
       // Destino fijado ahora (documento y página del socket dueño) y para toda la captura.
       const target = await targetOf(ws);
-      const result = await capture.take(who, { region, delayMs, componentize }, { docId: target.docId, pageId: target.pageId }, {
+      const result = await lane.capture.take(who, { region, delayMs, componentize }, { docId: target.docId, pageId: target.pageId }, {
         signal,
         onCountdown: (seconds) => {
           if (live()) send(ws, { type: "capture:countdown", ref, seconds });
@@ -246,12 +337,79 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
     reply(body);
   }
 
+  /** Mensajes de la vista integrada (F4-T4): campo a campo, solo para el dueño de la vista integrada. */
+  async function handleDesktop(ws: WebSocket, who: symbol, msg: Msg & { type: DesktopCaptureMessageType }, ref: string | null): Promise<void> {
+    const lane = laneOf(ws);
+    const d = lane.desktop;
+    const owns = d !== null && lane.session.owner() === who;
+    if (msg.type === "capture:viewRect") {
+      if (owns) d!.viewRect(who, { x: msg.x as number, y: msg.y as number, w: msg.w as number, h: msg.h as number });
+      return;
+    }
+    const type = DESKTOP_REPLY_TYPE[msg.type]!;
+    if (!owns) return send(ws, { type, ref, ok: false, ...failure("notOwner") });
+    const view = d!;
+    let controller: AbortController | null = null;
+    let body: Body;
+    try {
+      switch (msg.type) {
+        case "capture:navigate": {
+          if (typeof msg.url !== "string") throw new CaptureError("convert");
+          const r = await view.navigate(who, msg.url);
+          body = r.ok ? { ok: true } : { ok: false, blocked: r.blocked };
+          break;
+        }
+        case "capture:nav": {
+          if (!CAPTURE_NAV_OPS.includes(msg.op as CaptureNavOp)) throw new CaptureError("convert");
+          view.nav(who, msg.op as CaptureNavOp);
+          body = { ok: true };
+          break;
+        }
+        case "capture:pick": {
+          const prev = picks.get(ws);
+          if (prev && !prev.controller.signal.aborted) throw new CaptureError("busy");
+          controller = new AbortController();
+          const entry = { ref, controller };
+          picks.set(ws, entry);
+          try {
+            const label = await view.pick(who, controller.signal);
+            body = { ok: true, label };
+          } finally {
+            if (picks.get(ws) === entry) picks.delete(ws);
+          }
+          break;
+        }
+        case "capture:device": {
+          if (!isWebDevice(msg.device)) throw new CaptureError("convert");
+          await view.device(who, msg.device);
+          body = { ok: true };
+          break;
+        }
+        case "capture:openFolder": {
+          const r = await view.openFolder(who);
+          body = { ok: r.ok === true, ...(r.ok === true && typeof r.label === "string" ? { label: r.label } : {}) };
+          break;
+        }
+      }
+    } catch (err) {
+      body = { ok: false, ...captureFailureOf(err, controller?.signal.aborted === true) };
+    }
+    send(ws, { type, ref, ...body });
+  }
+
   return async function handleCapture(ws: WebSocket, msg: Msg): Promise<void> {
+    if (isDesktopCaptureMessageType(msg.type)) return handleDesktop(ws, identityOf(ws), msg as Msg & { type: DesktopCaptureMessageType }, refOf(msg.ref));
     if (!isCaptureMessageType(msg.type)) return;
     const ref = refOf(msg.ref);
     const who = identityOf(ws);
+    const lane = msg.type === "capture:open" ? pickLane(ws) : laneOf(ws);
+    const session = lane.session;
     switch (msg.type) {
       case "capture:open": {
+        // La fuente se fija al abrir: si antes este socket era dueño en la otra, la suelta.
+        const prev = chosen.get(ws);
+        if (prev && prev !== lane && prev.session.owner() === who) await prev.session.release(who).catch(() => {});
+        if (desktopLane) chosen.set(ws, lane);
         let body: Body;
         try {
           await session.open(who);
@@ -259,9 +417,11 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
         } catch (err) {
           body = { ok: false, ...captureFailureOf(err) };
         }
-        send(ws, { type: "capture:opened", ref, ...body });
+        // El renderer nativo sin vista integrada (sin puente) usa Chrome con ventana, con aviso.
+        const notice = body.ok && desktopLane && lane === headedLane && isNative(ws) ? { notice: CAPTURE_EMBED_UNAVAILABLE } : {};
+        send(ws, { type: "capture:opened", ref, ...body, ...notice });
         // Primer estado al nuevo dueño sin esperar al siguiente cambio de la sesión.
-        if (body.ok && session.owner() === who) pushState(who, session.view());
+        if (body.ok && session.owner() === who) pushState(who, session.view(), lane);
         return;
       }
       case "capture:close": {
@@ -279,6 +439,9 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
       case "capture:take":
         return take(ws, who, msg, ref);
       case "capture:cancel": {
+        // También cancela «Elegir elemento» (F4-T4) con su `ref`.
+        const pickEntry = picks.get(ws);
+        if (pickEntry && pickEntry.ref === ref) pickEntry.controller.abort(new CaptureError("canceled"));
         const entry = running.get(ws);
         if (!entry || entry.ref !== ref) return;
         // Solo aborta: la entrada la borra el `finally` de `take` cuando la sesión termina.

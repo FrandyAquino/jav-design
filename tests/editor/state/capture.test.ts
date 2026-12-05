@@ -83,7 +83,7 @@ test("cambio de documento durante la captura → fantasma fuera y la captura sig
 });
 
 test("región y retardo solo de las listas; no cambian durante la captura", () => {
-  assert.equal(reduceCapture(open, { type: "field", region: "element" }), open);
+  assert.equal(reduceCapture(open, { type: "field", region: "selector" as never }), open);
   assert.equal(reduceCapture(open, { type: "field", delayMs: 1000 }), open);
   const s = reduceCapture(open, { type: "field", region: "page", delayMs: 5000 });
   assert.equal(s.region, "page");

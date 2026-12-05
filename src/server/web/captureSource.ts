@@ -118,11 +118,20 @@ export interface CaptureView {
   state: CaptureBrowserState;
   url: string | null;
   blocked?: CaptureBlockKind;
+  /** Vista integrada (fase 4, F4-T4): navegación, elemento elegido y DevTools abiertas (sin depurador). */
+  canBack?: boolean;
+  canForward?: boolean;
+  picked?: boolean;
+  devtools?: boolean;
 }
 
 export interface LiveCaptureRequest {
   region: CaptureRegionKind;
-  // La fase 4 añade `backendNodeId` («Elegir elemento»).
+  /**
+   * Fase 4 («Elegir elemento», F4-T4): raíz de la región `element`. Solo la pone la sesión del escritorio con el
+   * elemento que eligió la persona; nunca el cliente.
+   */
+  backendNodeId?: number;
 }
 
 export interface LiveCaptureHooks {

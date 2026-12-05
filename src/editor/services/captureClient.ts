@@ -8,17 +8,23 @@ import {
   CAPTURE_COMPONENTIZE_DEFAULT,
   CAPTURE_BROWSER_STATES,
   CAPTURE_DELAYS,
+  CAPTURE_EMBED_UNAVAILABLE,
   CAPTURE_ERROR_CODES,
+  CAPTURE_NAV_OPS,
   CAPTURE_REGIONS,
   CAPTURE_STEPS,
+  DESKTOP_CAPTURE_LIMITS,
   LIVE_CAPTURE_LIMITS,
   type CaptureBlockKind,
   type CaptureBrowserState,
   type CaptureDelay,
   type CaptureErrorCode,
+  type CaptureNavOp,
   type CaptureRegionKind,
+  type CaptureSourceName,
   type CaptureStep,
 } from "../../core/editorProtocol.ts";
+import { isWebDevice, type WebDevice } from "../../core/web/devices.ts";
 import { CAPTURE_ERROR_MESSAGES, captureCopyOf } from "../../core/web/captureCopy.ts";
 import type { ImportWebResult } from "./net.ts";
 import type { createPendingRequests } from "./pendingRequests.ts";
@@ -34,6 +40,11 @@ export const CAPTURE_SERVER_TYPES = Object.freeze([
   "capture:settings",
   "capture:cleared",
   "capture:state",
+  // Vista integrada del escritorio (spec 066 · fase 4, F4-T6): respuestas con `ref`.
+  "capture:navigated",
+  "capture:picked",
+  "capture:deviceChanged",
+  "capture:folder",
 ] as const);
 export type CaptureServerType = (typeof CAPTURE_SERVER_TYPES)[number];
 
@@ -71,6 +82,39 @@ export interface CaptureView {
   /** Host + ruta (sin query ni fragmento), ≤ `LIVE_CAPTURE_LIMITS.urlChars`. */
   url: string | null;
   blocked: CaptureBlockKind | null;
+  /**
+   * Fuente del navegador (F4-T4): `desktop` = vista integrada del escritorio. `captureViewOf` los rellena cuando el
+   * servidor manda `source` (tiene puente); ausentes valen `headed`/false.
+   */
+  source?: CaptureSourceName;
+  embedded?: boolean;
+  canBack?: boolean;
+  canForward?: boolean;
+  /** Hay un elemento elegido con «Elegir elemento» (la región «Elemento» solo vale con esto). */
+  picked?: boolean;
+  /** DevTools abiertas en la vista integrada: no se puede capturar hasta cerrarlas. */
+  devtools?: boolean;
+}
+
+/** Respuesta de `capture:open`: el aviso fijo si el renderer nativo no tiene vista integrada (nunca otro texto). */
+export interface CaptureOpenReply {
+  notice: typeof CAPTURE_EMBED_UNAVAILABLE | null;
+}
+
+/** Rectángulo de la vista integrada en px CSS del editor; `w = h = 0` → vista oculta. */
+export interface CaptureViewRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface CapturePickHandle {
+  ref: string;
+  /** Etiqueta «{etiqueta} · {w}×{h}» ya comprobada. */
+  promise: Promise<string>;
+  /** `capture:cancel` con el mismo `ref` y rechazo con `CaptureCanceled`. */
+  cancel(): void;
 }
 
 export interface CaptureSettingsReply {
@@ -129,6 +173,12 @@ export const CAPTURE_CLIENT_TIMEOUTS = Object.freeze({
   take: 90_000,
   settings: 10_000,
   clearData: 30_000,
+  /** Vista integrada (F4-T6): el servidor espera ≤ 3 s al DNS y ≤ 120 s al clic de «Elegir elemento». */
+  navigate: 20_000,
+  pick: 125_000,
+  device: 15_000,
+  /** «Abrir carpeta…»: el diálogo nativo lo maneja la persona (el servidor espera 10 min). */
+  openFolder: 610_000,
 });
 
 const OFFLINE_TEXT = CAPTURE_ERROR_MESSAGES.disconnected;
@@ -174,13 +224,116 @@ function errorOf(msg: Record<string, unknown>): CaptureRequestError {
   return new CaptureRequestError(captureErrorText(code, msg.error), code);
 }
 
-/** `capture:state` con forma comprobada, o null. */
+/**
+ * `capture:state` con forma comprobada, o null. Los campos de la vista integrada son booleanos estrictos y solo
+ * valen con `source: "desktop"`: cualquier otra cosa (o un servidor sin puente) es Chrome con ventana.
+ */
 export function captureViewOf(msg: Record<string, unknown>): CaptureView | null {
   if (!CAPTURE_BROWSER_STATES.includes(msg.state as CaptureBrowserState)) return null;
   const url = typeof msg.url === "string" && msg.url.length <= LIVE_CAPTURE_LIMITS.urlChars && !CONTROL.test(msg.url) && msg.url ? msg.url : null;
   const blocked = CAPTURE_BLOCK_KINDS.includes(msg.blocked as CaptureBlockKind) ? (msg.blocked as CaptureBlockKind) : null;
-  return { state: msg.state as CaptureBrowserState, url, blocked };
+  // Servidor sin puente: la forma de la fase 2, sin los campos de la vista integrada (valen `headed`/false).
+  if (msg.source === undefined) return { state: msg.state as CaptureBrowserState, url, blocked };
+  const desktop = msg.source === "desktop" && msg.embedded === true;
+  const flag = (x: unknown) => desktop && x === true;
+  return {
+    state: msg.state as CaptureBrowserState,
+    url,
+    blocked,
+    source: desktop ? "desktop" : "headed",
+    embedded: desktop,
+    canBack: flag(msg.canBack),
+    canForward: flag(msg.canForward),
+    picked: flag(msg.picked),
+    devtools: flag(msg.devtools),
+  };
 }
+
+/** Etiqueta de `capture:picked`: solo «{etiqueta HTML} · {w}×{h}» (sin id, clase ni texto de la página), o null. */
+const PICK_LABEL = new RegExp(`^[a-z0-9-]{1,${DESKTOP_CAPTURE_LIMITS.tagChars}} · \\d{1,6}×\\d{1,6}$`);
+export function capturePickLabelOf(x: unknown): string | null {
+  return typeof x === "string" && PICK_LABEL.test(x) ? x : null;
+}
+
+/** Nombre de la carpeta de `capture:folder`: una línea, sin controles, ≤ `folderLabelChars`; si no, null. */
+export function captureFolderLabelOf(x: unknown): string | null {
+  if (typeof x !== "string" || !x.trim() || CONTROL.test(x) || x.length > DESKTOP_CAPTURE_LIMITS.folderLabelChars) return null;
+  return x.trim();
+}
+
+/**
+ * Rectángulo saneado para `capture:viewRect`: enteros dentro de `viewRectMax`, tamaños ≥ 0; un lado vacío (o un
+ * número que no es finito) oculta la vista (`w = h = 0`). Nunca sale un número fuera de lo que valida el servidor.
+ */
+export function captureViewRectOf(rect: CaptureViewRect): CaptureViewRect {
+  const max = DESKTOP_CAPTURE_LIMITS.viewRectMax;
+  const int = (n: number, min: number) => (Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : NaN);
+  const x = int(rect.x, -max);
+  const y = int(rect.y, -max);
+  const w = int(rect.w, 0);
+  const h = int(rect.h, 0);
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !(w > 0) || !(h > 0)) return { x: Number.isFinite(x) ? x : 0, y: Number.isFinite(y) ? y : 0, w: 0, h: 0 };
+  return { x, y, w, h };
+}
+
+const sameRect = (a: CaptureViewRect | null, b: CaptureViewRect) => !!a && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
+
+export interface FrameScheduler {
+  request(fn: () => void): unknown;
+  cancel(handle: unknown): void;
+}
+
+/** `requestAnimationFrame` si existe (editor); si no, un temporizador de ~1 fotograma (Node, pruebas sin DOM). */
+export function animationFrames(): FrameScheduler {
+  const g = globalThis as { requestAnimationFrame?: (fn: () => void) => number; cancelAnimationFrame?: (h: number) => void };
+  if (typeof g.requestAnimationFrame === "function" && typeof g.cancelAnimationFrame === "function") {
+    const raf = g.requestAnimationFrame.bind(globalThis);
+    const caf = g.cancelAnimationFrame.bind(globalThis);
+    return { request: (fn) => raf(fn), cancel: (h) => caf(h as number) };
+  }
+  return { request: (fn) => setTimeout(fn, 16), cancel: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) };
+}
+
+/**
+ * Publicador de `capture:viewRect` (D13): guarda el último rectángulo y lo manda **como mucho una vez por
+ * fotograma**, desde el propio fotograma, y solo si cambió respecto al último enviado. Mientras `enabled()` es false
+ * (sin vista integrada) no se programa nada, pero el último rectángulo se conserva: `resend()` lo vuelve a mandar en
+ * el próximo fotograma (al aparecer la vista o tras reconectar, cuando el escritorio no sabe dónde está).
+ */
+export function createViewRectPublisher(send: (rect: CaptureViewRect) => boolean, enabled: () => boolean, frames: FrameScheduler = animationFrames()) {
+  let latest: CaptureViewRect | null = null;
+  let sent: CaptureViewRect | null = null;
+  let frame: unknown = null;
+  const flush = () => {
+    frame = null;
+    if (!latest || !enabled() || sameRect(sent, latest)) return;
+    if (send(latest)) sent = latest;
+  };
+  const schedule = () => {
+    if (frame === null && enabled()) frame = frames.request(flush);
+  };
+  return {
+    publish(rect: CaptureViewRect): void {
+      latest = captureViewRectOf(rect);
+      schedule();
+    },
+    resend(): void {
+      sent = null;
+      schedule();
+    },
+    /** Al perder la vista o el socket: nada pendiente y el próximo rectángulo se manda aunque sea el mismo. */
+    reset(): void {
+      if (frame !== null) frames.cancel(frame);
+      frame = null;
+      sent = null;
+    },
+    last(): CaptureViewRect | null {
+      return latest;
+    },
+  };
+}
+
+export type CaptureViewRectPublisher = ReturnType<typeof createViewRectPublisher>;
 
 /** `capture:ghost` con forma comprobada (JPEG en base64 ≤ `ghostChars`), o null. */
 export function captureGhostOf(msg: Record<string, unknown>): CaptureGhost | null {
@@ -225,7 +378,13 @@ const KIND = {
   take: "capture:take",
   settings: "capture:settings",
   clearData: "capture:clearData",
+  navigate: "capture:navigate",
+  pick: "capture:pick",
+  device: "capture:device",
+  openFolder: "capture:openFolder",
 } as const;
+
+const rejected = <T>() => Promise.reject<T>(new CaptureRequestError(FALLBACK_TEXT, null));
 
 export function createCaptureClient(transport: CaptureTransport) {
   const { requests } = transport;
@@ -244,8 +403,8 @@ export function createCaptureClient(transport: CaptureTransport) {
 
   return {
     /** `capture:open`: abre (o reabre) el navegador; este socket pasa a ser el dueño. */
-    open(): Promise<void> {
-      return start<void>("capture:open", KIND.open, {}, CAPTURE_CLIENT_TIMEOUTS.open).promise;
+    open(): Promise<CaptureOpenReply> {
+      return start<CaptureOpenReply>("capture:open", KIND.open, {}, CAPTURE_CLIENT_TIMEOUTS.open).promise;
     },
     close(): Promise<void> {
       return start<void>("capture:close", KIND.close, {}, CAPTURE_CLIENT_TIMEOUTS.close).promise;
@@ -292,6 +451,52 @@ export function createCaptureClient(transport: CaptureTransport) {
     clearData(): Promise<void> {
       return start<void>("capture:clearData", KIND.clearData, {}, CAPTURE_CLIENT_TIMEOUTS.clearData).promise;
     },
+    /**
+     * Campo «Dirección» de la vista integrada: la URL ya normalizada y comprobada en el editor; el servidor la vuelve a
+     * pasar por `decideLive`. Resuelve `blocked` si la red de la captura la bloqueó (no es un error de la barra).
+     */
+    navigate(url: string): Promise<{ blocked: CaptureBlockKind | null }> {
+      if (typeof url !== "string" || !url || url.length > DESKTOP_CAPTURE_LIMITS.urlChars || CONTROL.test(url)) return rejected();
+      return start<{ blocked: CaptureBlockKind | null }>("capture:navigate", KIND.navigate, { url }, CAPTURE_CLIENT_TIMEOUTS.navigate).promise;
+    },
+    /** Atrás, Adelante y Recargar (misma respuesta `capture:navigated`). */
+    nav(op: CaptureNavOp): Promise<void> {
+      if (!CAPTURE_NAV_OPS.includes(op)) return rejected();
+      return start<{ blocked: CaptureBlockKind | null }>("capture:nav", KIND.navigate, { op }, CAPTURE_CLIENT_TIMEOUTS.navigate).promise.then(() => undefined);
+    },
+    /** «Elegir elemento»: espera al clic en la vista; `cancel()` (Esc) manda `capture:cancel` con el mismo `ref`. */
+    pick(): CapturePickHandle {
+      let ref = "";
+      const cancelOnServer = () => void transport.send({ type: "capture:cancel", ref });
+      const started = start<string>("capture:pick", KIND.pick, {}, CAPTURE_CLIENT_TIMEOUTS.pick, { onTimeout: cancelOnServer });
+      ref = started.ref;
+      return {
+        ref,
+        promise: started.promise,
+        cancel: () => {
+          if (!ref || !requests.has(ref, KIND.pick)) return;
+          cancelOnServer();
+          requests.settle(ref, { ok: false, error: new CaptureCanceled() }, KIND.pick);
+        },
+      };
+    },
+    device(device: WebDevice): Promise<void> {
+      if (!isWebDevice(device)) return rejected();
+      return start<void>("capture:device", KIND.device, { device }, CAPTURE_CLIENT_TIMEOUTS.device).promise;
+    },
+    /** «Abrir carpeta…»: `label` null si la persona cerró el diálogo o la carpeta no valía (lo dice el escritorio). */
+    openFolder(): Promise<{ label: string | null }> {
+      return start<{ label: string | null }>("capture:openFolder", KIND.openFolder, {}, CAPTURE_CLIENT_TIMEOUTS.openFolder).promise;
+    },
+    /**
+     * `capture:viewRect` sin respuesta (el servidor ignora a quien no es dueño de la vista integrada). Llamarlo solo
+     * desde `createViewRectPublisher`: ese es el que garantiza uno por fotograma como mucho.
+     */
+    viewRect(rect: CaptureViewRect): boolean {
+      if (!transport.isOpen()) return false;
+      const r = captureViewRectOf(rect);
+      return transport.send({ type: "capture:viewRect", x: r.x, y: r.y, w: r.w, h: r.h });
+    },
     /** Suscripción a `capture:state` y a la conexión perdida. */
     onPush(fn: (push: CapturePush) => void): () => void {
       listeners.add(fn);
@@ -308,7 +513,8 @@ export function createCaptureClient(transport: CaptureTransport) {
         requests.settle(ref, ok ? { ok: true, value } : { ok: false, error: errorOf(msg) }, kind);
       switch (msg.type) {
         case "capture:opened":
-          return reply(KIND.open, msg.ok === true, undefined);
+          // El aviso solo si es el texto fijo del núcleo: ningún otro texto del servidor llega a la barra.
+          return reply(KIND.open, msg.ok === true, { notice: msg.notice === CAPTURE_EMBED_UNAVAILABLE ? CAPTURE_EMBED_UNAVAILABLE : null });
         case "capture:closed":
           return reply(KIND.close, msg.ok === true, undefined);
         case "capture:cleared":
@@ -331,6 +537,23 @@ export function createCaptureClient(transport: CaptureTransport) {
           if (!event) return false;
           onEvent(event);
           return true;
+        }
+        case "capture:navigated": {
+          // Bloqueada por la red de la captura: respuesta válida con su tipo (la barra muestra el aviso de bloqueo).
+          const blocked = CAPTURE_BLOCK_KINDS.includes(msg.blocked as CaptureBlockKind) ? (msg.blocked as CaptureBlockKind) : null;
+          if (msg.ok !== true && blocked) return requests.settle(ref, { ok: true, value: { blocked } }, KIND.navigate);
+          return reply(KIND.navigate, msg.ok === true, { blocked: null });
+        }
+        case "capture:picked": {
+          const label = msg.ok === true ? capturePickLabelOf(msg.label) : null;
+          return reply(KIND.pick, label !== null, label);
+        }
+        case "capture:deviceChanged":
+          return reply(KIND.device, msg.ok === true, undefined);
+        case "capture:folder": {
+          // `ok: false` sin código = diálogo cerrado o carpeta rechazada por el escritorio: no es un error de la barra.
+          if (msg.ok !== true && !captureCodeOf(msg.code)) return requests.settle(ref, { ok: true, value: { label: null } }, KIND.openFolder);
+          return reply(KIND.openFolder, msg.ok === true, { label: captureFolderLabelOf(msg.label) });
         }
         case "capture:state": {
           const view = captureViewOf(msg);

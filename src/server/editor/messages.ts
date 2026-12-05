@@ -174,6 +174,8 @@ export type EditorMessage =
    * Responden solo a este socket; `capture:state` va solo al socket dueño del navegador de captura.
    */
   | ({ type: "capture:open" | "capture:close" | "capture:take" | "capture:cancel" | "capture:settings" | "capture:saveSettings" | "capture:clearData"; ref: string } & Record<string, unknown>)
+  /** Vista integrada del escritorio (spec 066 · F4-T4): mismo manejador; solo para el socket del renderer nativo. */
+  | ({ type: "capture:viewRect" | "capture:navigate" | "capture:nav" | "capture:pick" | "capture:device" | "capture:openFolder"; ref?: string } & Record<string, unknown>)
   | { type: "result"; reqId: number; ok: boolean; data?: unknown; error?: string };
 
 interface Deps {
@@ -639,6 +641,12 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
       case "capture:settings":
       case "capture:saveSettings":
       case "capture:clearData":
+      case "capture:viewRect":
+      case "capture:navigate":
+      case "capture:nav":
+      case "capture:pick":
+      case "capture:device":
+      case "capture:openFolder":
         return capture ? capture(ws, msg as unknown as Record<string, unknown>) : captureDisabledReply(ws, msg as unknown as Record<string, unknown>);
       case "branch:request": {
         const body = branches ? await handleBranchRequest(branches, msg) : { ok: false, error: 'Ramas no disponibles.' };

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, realpath, rm, symlink, truncate, writeFile } from "node:fs/promises";
+import { link, mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -8,11 +8,13 @@ import {
   FOLDER_PROBLEM_TEXT,
   LOCAL_SCHEME,
   MAX_LOCAL_FILE,
+  SENSITIVE_HOME_DIRS,
   checkFolder,
   contentTypeFor,
   folderProblem,
   localResponse,
   parseLocalPath,
+  readLocalFile,
   registerLocalFolder,
   resolveLocalPath,
   type LocalFolderSession,
@@ -237,4 +239,102 @@ test("registerLocalFolder: token aleatorio por carpeta, un manejador y sustituci
   b.close();
   assert.equal(session.protocol.isProtocolHandled(LOCAL_SCHEME), false);
   await assert.rejects(registerLocalFolder(session, join(root, "index.html")));
+});
+
+// ── Revisión de la ola 4A ──────────────────────────────────────────────────────────────────────────────────────
+
+test("lstat → fstat: si el archivo cambia entre resolveLocalPath y la lectura (dev/ino), rechazo", async () => {
+  const path = join(root, "cambia.html");
+  const other = join(root, "cambia.tmp");
+  await writeFile(path, "ORIGINAL");
+  try {
+    const ref = await resolveLocalPath(root, "/cambia.html");
+    assert.ok(ref);
+    assert.equal(new TextDecoder().decode((await readLocalFile(ref))!), "ORIGINAL", "sin cambios se lee");
+    // Otro archivo (otro inodo) ocupa el nombre después de resolverlo.
+    await writeFile(other, "SUSTITUTO");
+    await rename(other, path);
+    assert.equal(await readLocalFile(ref), null);
+    // Borrado entre medias: tampoco se lee nada.
+    await rm(path);
+    assert.equal(await readLocalFile(ref), null);
+  } finally {
+    await rm(path, { force: true });
+    await rm(other, { force: true });
+  }
+});
+
+test("enlace duro (nlink > 1) hacia un archivo de fuera → 404, y también el original", { skip: WIN ? "enlaces duros con semántica distinta en Windows" : false }, async () => {
+  const outsideFile = join(outside, "duro-secreto.txt");
+  const inside = join(root, "duro.txt");
+  await writeFile(outsideFile, "SECRETO-DURO");
+  await link(outsideFile, inside);
+  try {
+    assert.equal(await resolveLocalPath(root, "/duro.txt"), null);
+    const res = await localResponse(root, TOKEN, get("/duro.txt"));
+    assert.equal(res.status, 404);
+    assert.equal(await res.text(), "");
+    // Un archivo de un solo nombre al que se añade un enlace después de resolverlo tampoco se lee.
+    const solo = join(root, "solo.txt");
+    await writeFile(solo, "x");
+    try {
+      const ref = await resolveLocalPath(root, "/solo.txt");
+      assert.ok(ref);
+      await link(solo, join(outside, "otro-nombre.txt"));
+      assert.equal(await readLocalFile(ref), null);
+    } finally {
+      await rm(solo, { force: true });
+      await rm(join(outside, "otro-nombre.txt"), { force: true });
+    }
+  } finally {
+    await rm(inside, { force: true });
+    await rm(outsideFile, { force: true });
+  }
+});
+
+test("mayúsculas distintas en la ruta → 404 (falla cerrado en discos insensibles como el de macOS)", async () => {
+  // En macOS (APFS insensible) `lstat` encuentra INDEX.html pero `realpath` devuelve `index.html`; en un disco
+  // sensible ni siquiera existe. En ambos casos, 404.
+  for (const p of ["/INDEX.html", "/Index.HTML", "/CSS/app.css", "/css/APP.css"]) {
+    assert.equal(await resolveLocalPath(root, p), null, p);
+    assert.equal((await localResponse(root, TOKEN, get(p))).status, 404, p);
+  }
+  assert.equal((await localResponse(root, TOKEN, get("/index.html"))).status, 200, "el nombre exacto sí");
+  assert.match(await readFile(join(root, "index.html"), "utf8"), /hola/);
+});
+
+test("folderProblem: subcarpetas sensibles de la personal y sus descendientes → rechazo", () => {
+  const home = "/Users/ana";
+  const limits = { home, forbidden: ["/srv/jav-private"], caseInsensitive: false };
+  for (const rel of SENSITIVE_HOME_DIRS) {
+    assert.equal(folderProblem(join(home, rel), limits), FOLDER_PROBLEM_TEXT, rel);
+    assert.equal(folderProblem(join(home, rel, "sub", "dir"), limits), FOLDER_PROBLEM_TEXT, `${rel}/sub/dir`);
+  }
+  for (const bad of [
+    "/Users/ana/.ssh", "/Users/ana/.aws/sso", "/Users/ana/.gnupg", "/Users/ana/.config/gh", "/Users/ana/.kube",
+    "/Users/ana/.docker", "/Users/ana/.claude/projects", "/Users/ana/.codex", "/Users/ana/Library/Keychains",
+    "/Users/ana/Library/Cookies", "/Users/ana/Library/Application Support/Google/Chrome",
+    "/Users/ana/.jav-design/private/capture-profile",
+    // JAV_PRIVATE_DIR fuera de la personal: llega en `forbidden`.
+    "/srv/jav-private", "/srv/jav-private/assets",
+  ]) {
+    assert.equal(folderProblem(bad, limits), FOLDER_PROBLEM_TEXT, bad);
+  }
+  for (const ok of ["/Users/ana/.sshx", "/Users/ana/Library/Application Supports", "/Users/ana/Library/Developer/web", "/Users/ana/sitio/.config-demo", "/srv/web"]) {
+    assert.equal(folderProblem(ok, limits), null, ok);
+  }
+  // Insensible a mayúsculas: ~/library/application support también se rechaza.
+  assert.equal(folderProblem("/Users/ana/library/APPLICATION SUPPORT/x", { ...limits, caseInsensitive: true }), FOLDER_PROBLEM_TEXT);
+  assert.equal(folderProblem("/Users/ana/.SSH", { ...limits, caseInsensitive: true }), FOLDER_PROBLEM_TEXT);
+});
+
+test("checkFolder: subcarpeta sensible real de la personal → rechazo", async () => {
+  const fakeHome = join(base, "home-sensible");
+  await mkdir(join(fakeHome, ".ssh", "claves"), { recursive: true });
+  await mkdir(join(fakeHome, "Library", "Application Support", "App"), { recursive: true });
+  await mkdir(join(fakeHome, "web"), { recursive: true });
+  const limits = { home: fakeHome, forbidden: [] };
+  assert.equal((await checkFolder(join(fakeHome, ".ssh", "claves"), limits)).ok, false);
+  assert.equal((await checkFolder(join(fakeHome, "Library", "Application Support", "App"), limits)).ok, false);
+  assert.equal((await checkFolder(join(fakeHome, "web"), limits)).ok, true);
 });
