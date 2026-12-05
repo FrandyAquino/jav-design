@@ -3,7 +3,16 @@
  *
  *   npx tsx scripts/check-web-capture.ts [--fixture a,b] [--port 4880] [--server-port N] [--budgets archivo.json]
  *     [--out .factory/web-capture] [--dist dist] [--extractor auto|v1|v2|v1,v2] [--update-baseline]
- *     [--informational-budgets]
+ *     [--informational-budgets] [--simplify on|off|on,off] [--componentize on|off]
+ *
+ * Escalado (spec 066 · F3-T8): `--simplify on,off` repite cada extractor v2/auto sin aplanar (servidor aislado y hilo
+ * del runner con `noSimplifyHooks.ts`; v1 no aplana y solo corre una vez) en `<out>/<extractor>-sin-aplanar/` y exige
+ * que aplanar no baje la puntuación más de 0,5 puntos (`scaleReport.ts · compareSimplify`); la corrida sin aplanar no
+ * se compara con presupuestos ni con v1 ni graba línea base (solo integridad). `--componentize on` convierte en el
+ * runner como la captura en vivo y exige paridad de lo que se pinta (`componentParity.ts`; «Importar web…» por el WS
+ * no componentiza, así que los píxeles no pueden medirlo). `--fixture envoltorios` añade el fixture del banco con
+ * envoltorios típicos de framework (`bench/web-capture.ts · BENCH_ONLY_FIXTURES`): sin presupuesto propio, solo
+ * integridad y los criterios de escalado.
  *
  * Extractor (D5): el render pasa por el servidor real, así que el extractor se elige con `JAV_WEB_EXTRACTOR` del
  * servidor aislado; el runner en el mismo proceso usa el mismo modo. Por defecto `auto` (lo que usa el producto).
@@ -38,7 +47,7 @@
  * comprobados con `safePorts`, documentos, `JAV_PRIVATE_DIR`, perfiles y caché de fuentes temporales y sin red real.
  */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { cpus, totalmem } from "node:os";
+import { cpus, loadavg, totalmem } from "node:os";
 import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { assertSafePorts } from "./safePorts.ts";
@@ -46,7 +55,10 @@ import { ROOT } from "./benchmark/harness.ts";
 import { FIXTURE_FONT_ROUTES, FIXTURE_PORT_RANGE, FIXTURE_ROOT, fixturePortProblem, startFixtureServer } from "./web-capture/fixtureServer.ts";
 import { captureReference, type ReferenceCapture } from "./web-capture/reference.ts";
 import { startRenderSession, type RenderResult } from "./web-capture/render.ts";
-import { parseFixtureManifest, runCapture, RUNNER_EXTRACTORS, type ManifestFixture, type RunnerExtractor, type RunResult } from "./web-capture/runner.ts";
+import { parseFixtureManifest, runCapture, RUNNER_EXTRACTORS, type ManifestFixture, type RunnerExtractor, type RunResult, type RunnerScale } from "./web-capture/runner.ts";
+import { BENCH_ONLY_FIXTURES } from "./bench/web-capture.ts";
+import { noSimplifyExecArgv } from "./web-capture/noSimplifyHooks.ts";
+import { compareSimplify, MAX_SCORE_LOSS, parityFailures, type SimplifyComparison, type SimplifySide } from "./web-capture/scaleReport.ts";
 import { decodePng, encodePng, type RgbaImage } from "./web-capture/png.ts";
 import { DEFAULT_TOLERANCE, diffImages, type Region } from "./web-capture/pixelDiff.ts";
 import {
@@ -61,7 +73,7 @@ const DEFAULT_BUDGETS = join(HERE, "budgets.json");
 
 // ── Argumentos ──────────────────────────────────────────────────────────────
 
-const FLAGS = new Set(["--fixture", "--port", "--server-port", "--budgets", "--out", "--dist", "--extractor"]);
+const FLAGS = new Set(["--fixture", "--port", "--server-port", "--budgets", "--out", "--dist", "--extractor", "--simplify", "--componentize"]);
 const args = new Map<string, string>();
 let updateBaseline = false;
 let informationalBudgets = false;
@@ -77,7 +89,7 @@ for (let i = 2; i < process.argv.length; i++) {
   }
   const value = process.argv[i + 1];
   if (!FLAGS.has(key) || value === undefined || value.startsWith("--") || args.has(key)) {
-    console.error("Opciones: [--fixture a,b] [--port 4880] [--server-port N] [--budgets archivo.json] [--out carpeta] [--dist carpeta] [--extractor auto|v1|v2|v1,v2] [--update-baseline] [--informational-budgets]");
+    console.error("Opciones: [--fixture a,b] [--port 4880] [--server-port N] [--budgets archivo.json] [--out carpeta] [--dist carpeta] [--extractor auto|v1|v2|v1,v2] [--update-baseline] [--informational-budgets] [--simplify on|off|on,off] [--componentize on|off]");
     process.exit(2);
   }
   args.set(key, value);
@@ -105,14 +117,31 @@ if (
 }
 // v1 primero: así v2/auto se comparan con el v1 de la misma corrida.
 const extractors = [...extractorList].sort((a, b) => (a === "v1" ? -1 : b === "v1" ? 1 : 0)) as RunnerExtractor[];
+const simplifyList = (args.get("--simplify") ?? "on").split(",").map((s) => s.trim());
+if (!simplifyList.length || simplifyList.some((v) => v !== "on" && v !== "off") || new Set(simplifyList).size !== simplifyList.length) {
+  console.error("--simplify: on, off u on,off");
+  process.exit(2);
+}
+// Con aplanado primero: es la corrida del producto (presupuestos, v1, línea base).
+const simplifyModes = [true, false].filter((v) => simplifyList.includes(v ? "on" : "off"));
+const componentizeArg = args.get("--componentize") ?? "off";
+if (componentizeArg !== "on" && componentizeArg !== "off") {
+  console.error("--componentize: on u off");
+  process.exit(2);
+}
+const componentize = componentizeArg === "on";
 
 // ── Manifiesto, presupuestos y línea base ──────────────────────────────────
 
 const rawManifest: unknown = JSON.parse(await readFile(join(FIXTURE_ROOT, "manifest.json"), "utf8"));
 // Spec 066 · F2-T14: los fixtures `liveOnly` necesitan la sesión del navegador en vivo (cookies); headless fallarían.
 // Los mide `check-live-capture.ts`; aquí no existen.
-const all = parseFixtureManifest(rawManifest).filter((f) => !f.liveOnly);
+const manifestFixtures = parseFixtureManifest(rawManifest).filter((f) => !f.liveOnly);
 const wanted = args.get("--fixture")?.split(",").map((s) => s.trim()).filter(Boolean);
+// Fixtures del banco con regiones (F3-T8: `envoltorios`): solo si se piden por nombre; sin presupuesto propio.
+const extraFixtures = BENCH_ONLY_FIXTURES.filter((f) => f.regions.length >= 2 && !manifestFixtures.some((m) => m.name === f.name));
+const extraNames = new Set(extraFixtures.filter((f) => wanted?.includes(f.name)).map((f) => f.name));
+const all = [...manifestFixtures, ...extraFixtures.filter((f) => extraNames.has(f.name))];
 const list = wanted ? all.filter((f) => wanted.includes(f.name) || wanted.includes(f.file)) : all;
 if (!list.length || (wanted && list.length !== wanted.length)) {
   console.error(`--fixture: ninguno o alguno no coincide (${wanted?.join(", ") ?? ""}); hay ${all.map((f) => f.name).join(", ")}`);
@@ -195,6 +224,10 @@ function environment(chrome: string): Record<string, string | number> {
 type CheckFixtureReport = FixtureReport & {
   /** Modo pedido (`JAV_WEB_EXTRACTOR`); `extractor` es el que produjo el árbol del runner. */
   mode: RunnerExtractor;
+  /** Aplanado del decodificador de v2 (F3-T8): `false` = servidor e hilo con `noSimplifyHooks.ts`. */
+  simplify: boolean;
+  /** Escalado medido por el runner (nodos del árbol, envoltorios por aplanar, componentizar y su paridad). */
+  scale?: RunnerScale;
   /** Motivo de reserva que el servidor aislado escribió en su consola al importar por el WS (D5). */
   renderFallback: string | null;
   /** v2/auto frente a v1 de la misma corrida (o la línea base v1): puntuación total. */
@@ -246,9 +279,10 @@ function boxDownscale(image: RgbaImage, k: number): RgbaImage {
 const round = (v: number) => Math.round(v * 1000) / 1000;
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 300);
 
-function emptyReport(fixture: ManifestFixture, mode: RunnerExtractor): CheckFixtureReport {
+function emptyReport(fixture: ManifestFixture, mode: RunnerExtractor, simplify: boolean): CheckFixtureReport {
   return {
     mode,
+    simplify,
     renderFallback: null,
     notes: [],
     fixture: fixture.name,
@@ -275,27 +309,29 @@ function emptyReport(fixture: ManifestFixture, mode: RunnerExtractor): CheckFixt
 /** Puntuación de un fixture de una corrida anterior de esta misma invocación (v1 primero). */
 const byExtractor = new Map<RunnerExtractor, CheckFixtureReport[]>();
 
-async function runExtractor(mode: RunnerExtractor, dirOut: string): Promise<{ reports: CheckFixtureReport[]; chrome: string }> {
+async function runExtractor(mode: RunnerExtractor, simplify: boolean, dirOut: string): Promise<{ reports: CheckFixtureReport[]; chrome: string }> {
   await mkdir(dirOut, { recursive: true });
   const reports: CheckFixtureReport[] = [];
   const sameRunV1 = mode === "v1" ? undefined : byExtractor.get("v1");
+  const tag = simplify ? mode : `${mode} · sin aplanar`;
   let session: Awaited<ReturnType<typeof startRenderSession>> | null = null;
   let chromeVersion = "";
   const server = await startFixtureServer({ port: fixturePort });
   try {
     session = await startRenderSession({
       extractor: mode,
+      ...(simplify ? {} : { serverExecArgv: noSimplifyExecArgv() }),
       ...(serverPort ? { serverPort } : {}),
       ...(args.has("--dist") ? { distDir: resolve(args.get("--dist")!) } : {}),
     });
     chromeVersion = session.chromeVersion;
     for (const fixture of list) {
-      const report = emptyReport(fixture, mode);
+      const report = emptyReport(fixture, mode, simplify);
       reports.push(report);
       const dir = join(dirOut, fixture.name);
       await mkdir(dir, { recursive: true });
       const since = server.mark();
-      console.log(`· ${fixture.name} · ${mode}`);
+      console.log(`· ${fixture.name} · ${tag}`);
 
       let reference: ReferenceCapture | null = null;
       let render: RenderResult | null = null;
@@ -334,7 +370,8 @@ async function runExtractor(mode: RunnerExtractor, dirOut: string): Promise<{ re
         report.errors.push(`render: ${message(e)}`);
       }
       try {
-        run = await runCapture({ server, fixture, extractor: mode });
+        run = await runCapture({ server, fixture, extractor: mode, simplify, componentize });
+        report.scale = run.scale;
         for (const [stage, ms] of Object.entries(run.stages)) if (typeof ms === "number") report.stagesMs[stage] = ms;
         report.stagesMs.mainThreadMaxGap = run.mainThread.maxGapMs;
         report.stagesMs.mainThreadMaxGapToConvert = run.mainThread.maxGapToConvertMs;
@@ -394,13 +431,18 @@ async function runExtractor(mode: RunnerExtractor, dirOut: string): Promise<{ re
           // Regiones objetivo: contra el v1 de esta corrida si lo hay; si no, contra la línea base v1.
           const v1 = sameRunV1?.find((r) => r.fixture === fixture.name);
           report.target = compareTargets(report.regions, fixture.target, v1 && v1.score !== null ? v1.regions : baseline?.fixtures[fixture.name]?.regions);
-          if (mode !== "v1") {
+          if (mode !== "v1" && simplify) {
             const v1Score = v1 && v1.score !== null ? v1.score : baseline?.fixtures[fixture.name]?.score ?? null;
             report.vsV1 = { score: report.score, v1: v1Score, source: v1 && v1.score !== null ? "corrida" : "baseline.v1" };
           }
         } catch (e) {
           report.errors.push(`puntuación: ${message(e)}`);
         }
+      }
+      const sc = report.scale;
+      if (sc) {
+        const comp = sc.componentize ? ` · ${sc.componentize.components} comp. + ${sc.componentize.instances} inst. · paridad ${sc.componentize.parity.mismatches}/${sc.componentize.parity.checked} (< 1 px: ${sc.componentize.parity.subpixel})` : "";
+        console.log(`  árbol ${sc.treeNodes} nodos · por aplanar ${sc.flattenable}${comp}`);
       }
       const regionLine = report.regions.map((r) => `${r.name} ${r.score.toFixed(2)}`).join(" · ");
       const vs = report.vsV1 && report.vsV1.v1 !== null ? ` | v1 ${report.vsV1.v1.toFixed(2)}` : "";
@@ -412,37 +454,49 @@ async function runExtractor(mode: RunnerExtractor, dirOut: string): Promise<{ re
     await session?.close().catch(() => {});
     await server.close().catch(() => {});
   }
-  byExtractor.set(mode, reports);
+  if (simplify) byExtractor.set(mode, reports);
   return { reports, chrome: chromeVersion };
 }
 
 let exitCode: 0 | 1 = 0;
-for (const mode of extractors) {
-  const dirOut = extractors.length > 1 ? join(out, mode) : out;
-  const { reports, chrome } = await runExtractor(mode, dirOut);
+const runs: { mode: RunnerExtractor; simplify: boolean }[] = extractors.flatMap((mode) => (mode === "v1" ? [true] : simplifyModes).map((simplify) => ({ mode, simplify })));
+/** Corridas por extractor con y sin aplanar, para `compareSimplify` (F3-T8). */
+const bySimplify = new Map<string, CheckFixtureReport[]>();
+for (const { mode, simplify } of runs) {
+  const label = simplify ? mode : `${mode}-sin-aplanar`;
+  const dirOut = runs.length > 1 ? join(out, label) : out;
+  const { reports, chrome } = await runExtractor(mode, simplify, dirOut);
+  bySimplify.set(`${mode}\0${simplify}`, reports);
   const report: WebCaptureReport = {
     version: REPORT_VERSION,
     createdAt: new Date().toISOString(),
     tolerance: DEFAULT_TOLERANCE,
-    environment: { ...environment(chrome), extractor: mode },
+    environment: { ...environment(chrome), extractor: mode, simplify, componentize, loadAvg: loadavg().map((v) => Math.round(v * 100) / 100).join(" ") },
     fixtures: reports,
   };
   await writeFile(join(dirOut, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
 
   const incomplete = reports.flatMap((r) => incompleteReasons(r).map((reason) => `${r.fixture}: corrida incompleta: ${reason}`));
   // Los presupuestos versionados son los del camino por defecto (v2): una corrida v1 solo tiene que estar completa.
-  const useBudgets = budgets !== null && mode !== "v1";
+  // Sin aplanar (F3-T8) y los fixtures del banco (sin presupuesto propio) tampoco: solo integridad.
+  const useBudgets = budgets !== null && mode !== "v1" && simplify;
+  const budgeted = reports.filter((r) => !extraNames.has(r.fixture));
+  const integrityOnly = (list: readonly CheckFixtureReport[]): BudgetFailure[] =>
+    list.flatMap((r) => incompleteReasons(r).map((reason) => ({ fixture: r.fixture, kind: "integrity" as const, check: "incomplete", message: `${r.fixture}: corrida incompleta: ${reason}` })));
   const failures: BudgetFailure[] = useBudgets
-    ? checkBudgets(report, budgets!, { requireAllBudgeted: !wanted })
-    : reports.flatMap((r) => incompleteReasons(r).map((reason) => ({ fixture: r.fixture, kind: "integrity" as const, check: "incomplete", message: `${r.fixture}: corrida incompleta: ${reason}` })));
+    ? [...(budgeted.length ? checkBudgets({ ...report, fixtures: budgeted }, budgets!, { requireAllBudgeted: !wanted }) : []), ...integrityOnly(reports.filter((r) => extraNames.has(r.fixture)))]
+    : integrityOnly(reports);
+  if (componentize) failures.push(...parityFailures(reports.map((r) => ({ fixture: r.fixture, parity: r.scale?.componentize?.parity ?? null })), label));
   // v2/auto frente al v1 de esta corrida (`compareWithV1`). Una región objetivo que ya marcó el presupuesto
   // (`requireTargetsImproved`, `target:<región>`) no se repite como `vsV1:<región>`: es la misma comparación.
   const budgetTargets = new Set(failures.filter((f) => f.check.startsWith("target:")).map((f) => `${f.fixture}\0${f.check.slice(7)}`));
-  const vsV1 = compareWithV1(mode === "v1" ? [] : reports, mode !== "v1" && byExtractor.has("v1"))
+  const vsV1 = compareWithV1(mode === "v1" || !simplify ? [] : budgeted, mode !== "v1" && byExtractor.has("v1"))
     .filter((f) => !(f.check.startsWith("vsV1:") && budgetTargets.has(`${f.fixture}\0${f.check.slice(5)}`)));
   const problems = [...failures, ...vsV1];
 
-  if (updateBaseline) {
+  if (updateBaseline && !simplify) {
+    console.log(`No se graba línea base sin aplanar (${label}): la línea base es la del producto.`);
+  } else if (updateBaseline) {
     if (incomplete.length) {
       console.error(`No se graba la línea base ${mode}: la corrida está incompleta.`);
     } else {
@@ -451,14 +505,14 @@ for (const mode of extractors) {
       const old = v === "v1" ? baseline : baselineV2;
       const prev = old && !wanted ? null : old;
       const fixtures: Record<string, BaselineFixture> = { ...(prev?.fixtures ?? {}) };
-      for (const r of reports) fixtures[r.fixture] = { score: r.score, regions: r.regions };
+      for (const r of budgeted) fixtures[r.fixture] = { score: r.score, regions: r.regions };
       const next: Baseline = { version: 1, extractor: v, createdAt: report.createdAt, tolerance: DEFAULT_TOLERANCE, environment: environment(chrome), fixtures };
       await writeFile(path, `${JSON.stringify(next, null, 2)}\n`);
       console.log(`Línea base ${v} grabada en ${path}`);
     }
   }
 
-  console.log(`Informe ${mode}: ${join(dirOut, "report.json")}`);
+  console.log(`Informe ${label}: ${join(dirOut, "report.json")}`);
   const integrity = problems.filter((p) => p.kind === "integrity");
   const thresholds = problems.filter((p) => p.kind === "threshold");
   if (integrity.length) console.error(integrity.map((p) => `✗ [integridad] ${p.message}`).join("\n"));
@@ -467,17 +521,43 @@ for (const mode of extractors) {
     console.error(thresholds.map((p) => `${informationalBudgets ? "!" : "✗"} [${tag}] ${p.message}`).join("\n"));
     // Anotación visible en el resumen de GitHub Actions aunque el paso salga con 0.
     if (informationalBudgets && process.env.GITHUB_ACTIONS === "true") {
-      console.log(`::warning title=Captura web (${mode})::${thresholds.length} umbral(es) sin cumplir (informativo hasta calibrar budgets.ci.json)`);
+      console.log(`::warning title=Captura web (${label})::${thresholds.length} umbral(es) sin cumplir (informativo hasta calibrar budgets.ci.json)`);
     }
   }
   const code = exitCodeFor(problems, informationalBudgets);
   if (code) exitCode = 1;
   console.log(
     integrity.length
-      ? `✗ Fidelidad medida (${mode}): fallos de integridad.`
+      ? `✗ Fidelidad medida (${label}): fallos de integridad.`
       : thresholds.length
-        ? `${code ? "✗" : "!"} Fidelidad medida (${mode}): integridad en orden; ${thresholds.length} umbral(es) sin cumplir${code ? "" : " (informativo)"}.`
-        : `✓ Fidelidad medida (${mode}): todo en orden.`,
+        ? `${code ? "✗" : "!"} Fidelidad medida (${label}): integridad en orden; ${thresholds.length} umbral(es) sin cumplir${code ? "" : " (informativo)"}.`
+        : `✓ Fidelidad medida (${label}): todo en orden.`,
   );
+}
+
+// ── Escalado: con aplanado frente a sin aplanar (F3-T8) ──────────────────────
+
+const sideOf = (r: CheckFixtureReport): SimplifySide => ({ fixture: r.fixture, score: r.score, nodes: r.nodes, treeNodes: r.scale?.treeNodes ?? null, regions: r.regions });
+const pct = (v: number | null) => (v === null ? "—" : `${v.toFixed(1)} %`);
+for (const mode of extractors) {
+  const on = bySimplify.get(`${mode}\0true`);
+  const off = bySimplify.get(`${mode}\0false`);
+  if (!on || !off) continue;
+  const { rows, failures } = compareSimplify(on.map(sideOf), off.map(sideOf), mode);
+  const scaleOut = join(out, `escalado-${mode}.json`);
+  await writeFile(scaleOut, `${JSON.stringify({ createdAt: new Date().toISOString(), maxScoreLoss: MAX_SCORE_LOSS, loadAvg: loadavg(), rows }, null, 2)}\n`);
+  console.log(`\nEscalado ${mode} (aplanar frente a sin aplanar; pérdida máx. ${MAX_SCORE_LOSS}):`);
+  for (const r of rows as SimplifyComparison[]) {
+    const worst = r.worstRegion ? ` · peor región ${r.worstRegion.name} ${r.worstRegion.delta >= 0 ? "+" : ""}${r.worstRegion.delta.toFixed(3)}` : "";
+    console.log(
+      `  ${r.fixture.padEnd(14)} puntuación ${r.scoreOff?.toFixed(3) ?? "—"} → ${r.scoreOn?.toFixed(3) ?? "—"} (${r.scoreDelta === null ? "—" : `${r.scoreDelta >= 0 ? "+" : ""}${r.scoreDelta.toFixed(3)}`})${worst} · árbol ${r.treeNodesOff ?? "—"} → ${r.treeNodesOn ?? "—"} (−${pct(r.treeReductionPct)}) · documento ${r.nodesOff} → ${r.nodesOn} (−${pct(r.nodesReductionPct)})`,
+    );
+  }
+  console.log(`  ${scaleOut}`);
+  const integrity = failures.filter((p) => p.kind === "integrity");
+  const thresholds = failures.filter((p) => p.kind === "threshold");
+  if (integrity.length) console.error(integrity.map((p) => `✗ [integridad] ${p.message}`).join("\n"));
+  if (thresholds.length) console.error(thresholds.map((p) => `${informationalBudgets ? "!" : "✗"} [umbral${informationalBudgets ? ", informativo" : ""}] ${p.message}`).join("\n"));
+  if (exitCodeFor(failures, informationalBudgets)) exitCode = 1;
 }
 process.exit(exitCode);

@@ -94,3 +94,43 @@ Medido el 2026-12-04 en local (darwin-arm64, Apple M5 10 núcleos, 24 GB, Chrome
 - **Recursos (cerrado):** `liveResources.ts` toma el mayor entre lo declarado (`Content-Length`, `encodedDataLength`) y la suma de `dataReceived`, nunca la suma de los dos: la imagen de 3000 KiB ya entra.
 - `tabla` sigue con el tope de nodos de siempre (1415 capas, máx. 1500): el carril de importación no está cableado en `liveExtract` y `IMPORT_LANE_ENABLED` sigue apagado hasta F3-T4 (pendiente en `TASKS.md`).
 - `--headed` (ventana, occlusion, foco y cifrado de cookies con ventana) es manual y aún no se ha corrido: hueco de verificación, no aprobado. CI: paso informativo en `performance.yml` (`--informational-budgets`; la integridad sí cuenta).
+
+## Escalado de la captura (spec 066 · fase 3)
+
+Medido el 2026-12-04 en local (darwin-arm64, Apple M5 10 núcleos, 24 GB, Chrome 158.0.8127.107, Node 24.22, árbol sin commit sobre `b95b798`, **carga de la máquina 11–13** por otros procesos: compara los tiempos solo con corridas de carga parecida). Carril de importación **apagado** (`IMPORT_LANE_ENABLED = false`, F3-T4 sin veredicto aprobado): topes de 1500 nodos de árbol y 2000 creados por lote.
+
+**Cómo se mide sin aplanar.** D7 deja el aplanado siempre encendido en v2 y el producto no tiene interruptor. `scripts/web-capture/noSimplifyHooks.ts` es un gancho de carga de módulos (`--import`, solo herramientas de desarrollo) que cambia en carga la única expresión que decide el aplanado (`opts.simplify !== false` en `snapshotDecode.ts`) y falla si no la encuentra exactamente una vez. Lo cargan el servidor aislado de `render.ts` (`serverExecArgv`) y el hilo del decodificador del runner (`noSimplifyPool`, que solo hereda las banderas de carga); `NODE_OPTIONS` no sirve porque el hilo arranca con `env: {}`. Prueba sin navegador: `tests/scripts/webCapture/noSimplifyHooks.test.ts` (el hilo real deja el envoltorio de `estado-vivo` que el de siempre quita). Componentizar no se puede medir en píxeles: «Importar web…» por el WS (el camino de `render.ts`) no componentiza, solo la captura en vivo. Se mide la **paridad de lo que se pinta**: cada instancia se expande con `expandInstance` (lo mismo que el render) y se compara nodo a nodo con la importación sin agrupar (`componentParity.ts`; sin discrepancias, el render es el mismo por construcción). Las diferencias de menos de 1 px, que la firma redondeada a 1 px admite, se cuentan aparte.
+
+**Fixture de envoltorios.** Los fixtures del manifiesto casi no tienen envoltorios (la spec lo preveía), así que el objetivo de D7 se mide en `tests/fixtures/web-capture/bench/envoltorios.html`: marcado típico de una app de React/Next (raíz `#__next`, proveedor de tema, contenedores centrados, columnas de rejilla y `<div><div>…</div></div>` alrededor de botones, textos y bloques, sin pintura), 12 tarjetas y 24 filas. Es de banco (`BENCH_ONLY_FIXTURES`, con regiones): `check-web-capture.ts --fixture envoltorios` lo puntúa sin presupuesto propio (solo integridad y los criterios de escalado).
+
+**Fidelidad** (`check-web-capture.ts --extractor v2 --simplify on,off --componentize on --fixture <los 10>,envoltorios --port 0 --server-port 4900`, informe en `.factory/web-capture-f3t8/`, comparación en `escalado-v2.json`):
+
+| Fixture | Puntuación sin → con aplanar | Árbol web sin → con | Capas del documento | Componentizar (paridad) |
+|---|---|---|---|---|
+| dialogo | 98,878 → 98,878 | 102 → 101 (−1,0 %) | 94 → 94 | — (0/94) |
+| shadow | 98,923 → 98,923 | 39 → 36 (−7,7 %) | 31 → 31 | — (0/31) |
+| estado-vivo | 98,446 → 98,446 | 70 → 69 (−1,4 %) | 95 → 95 | — (0/95) |
+| tabla (2000 filas, cortada en 1500 nodos) | 88,928 → 88,928 | 1500 → 1500 (0 %) | 1415 → 1415 | 14 comp. + 550 inst. → 659 capas (0/1415; 62 < 1 px) |
+| envoltorios | 98,805 → 98,805 | **311 → 178 (−42,8 %)** | 162 → 162 | 1 comp. + 11 inst. → 129 capas (0/162) |
+| popover, pseudo, grid, transform, formulario, fuente-propia | iguales (Δ 0,000) | iguales | iguales | — (0 discrepancias) |
+
+- **Aplanar no cuesta fidelidad**: Δ 0,000 en los 11 fixtures y en todas sus regiones (pérdida máx. permitida 0,5; `scaleReport.ts · compareSimplify`). Las puntuaciones coinciden con `baseline.v2.json` (grabada antes de que existiera el aplanado).
+- **Qué reduce**: el **árbol web** (lo que cuenta para `maxNodes` = 1500 y para `maxDepth`): −42,8 % en `envoltorios`, dentro del objetivo de D7 (30–60 %). Las **capas del documento** no cambian (0 %): `webImportOp` ya fundía las cajas sin pintura al convertir. El beneficio real es que una página con envoltorios llega más lejos antes de cortarse por nodos o profundidad, y un JSON del árbol más pequeño. En `estado-vivo` y `tabla` la reducción es 1,4 % y 0 % porque no tienen envoltorios: el ≥ 30 % de § Criterios solo se cumple con envoltorios reales (`envoltorios`), y así queda anotado.
+- **Componentizar no cambia lo que se pinta** (0 discrepancias). En `tabla` 62 nodos quedan desplazados menos de 1 px (máx. 0,66 px en la grabación, `tests/scripts/webCapture/scaleMeasure.test.ts`). Reduce capas del documento: `tabla` 1415 → 659 (−53 %), `envoltorios` 162 → 129 (−20 %).
+- **No cumple «`tabla` con 600 filas → 1 + 599»**: sin carril el árbol se corta en 1500 nodos y no caben 600 filas, y las filas de `tabla` no comparten firma (estado de cada fila y textos de anchura distinta): 14 componentes + 550 instancias. En `envoltorios` las 24 filas tampoco se agrupan: su texto en línea tiene anchura propia y la firma incluye las cajas de los hijos. Pendiente en `TASKS.md`.
+- **Tiempos del check** (una corrida por fixture, sensibles a la carga): en la corrida con aplanado de la tabla (carga 11–13) dos superaron su presupuesto (`dialogo` · `editorImport` 1992,9 > 1900 ms; `estado-vivo` total 1964,8 > 1850 ms); la corrida sin aplanar, justo después, habría cabido en todos (no se le aplican presupuestos; 1200–1785 ms). Repetida solo con aplanado (`check-web-capture.ts --extractor v2`, los 10 fixtures con sus presupuestos, carga 4,6–7,5, `.factory/web-capture-f3t8-on/`): mismas puntuaciones, `dialogo` y `estado-vivo` dentro (1510,7 y 1396,4 ms) y esta vez `tabla` fuera (total del runner 3510,1 > 2450 ms; en la corrida anterior, 2111,2). El fallo cambia de fixture entre corridas y el banco (10 corridas) no muestra coste del aplanado en el total: se atribuye a la carga. No se relajan: repetir con la máquina en reposo.
+- **Sin medir (carril apagado)**: captura de 10 000 nodos, página nueva «Captura · {host}» y tareas largas > 50 ms en el editor del arnés durante esa captura. Pendiente explícito en `TASKS.md`.
+- Presupuestos (`budgets.json`, `budgets.ci.json`) y `baseline.v2.json` **sin cambios**: nodos y puntuaciones idénticos a los calibrados.
+
+**Tiempos** (`bench/web-capture.ts --fixture envoltorios,estado-vivo,tabla --rows 600,2000 --extractor v2 --simplify on,off --componentize off,on --iterations 10 --warmup 1`, `.factory/perf/web-capture-f3t8.json`; carga 10,1 al empezar y 6,1 al terminar; un `eslint .` coincidió con las corridas de `estado-vivo`). p50 de 10 corridas, ms; «decode» = plan + tree en el hilo del decodificador (no bloquea el principal):
+
+| Caso | decode sin → con aplanar | convert sin → con componentizar | applyOps sin → con componentizar | Bloqueo del hilo ≤ convert p50 / máx (con aplanar, sin comp.) | Total p50 (con aplanar, sin comp.) |
+|---|---|---|---|---|---|
+| envoltorios | 10,3 → 12,6 | 0,39 → 0,82 | 1,9 → 1,5 | 2,3 / 5,6 | 1170 |
+| estado-vivo | 4,4 → 6,8 | 0,28 → 0,48 | 1,7 → 1,1 | 2,5 / 3,7 | 1176 |
+| tabla@600 | 34,3 → 46,6 | 1,23 → 3,92 | 7,9 → 5,3 | 4,9 / 6,4 | 1343 |
+| tabla@2000 (v2 forzado) | 128,3 → 94,8 (ruido) | 0,95 → 7,57 | 8,4 → 9,7 | 5,5 / 7,3 | 1715 (sin aplanar 2395: ruido de carga) |
+
+- Aplanar cuesta unos milisegundos **en el hilo del decodificador** (`tabla@600`: +12 ms p50, porque antes del corte decodifica hasta `PRE_NODES_FACTOR` × `maxNodes` nodos y `PRE_DEPTH_FACTOR` × `maxDepth` niveles); el hilo principal no lo nota (bloqueo hasta `convert` 2–5,5 ms p50, dentro de los 16 ms de D15). `tabla@2000` con v2 forzado tiene demasiada dispersión con esta carga para atribuir diferencias (el total sin aplanar 2395 frente a 1715 con aplanar no se explica por el aplanado; `auto` lo manda a v1 por `preferV1`).
+- Componentizar mueve trabajo de `applyOps` a `convert` (menos nodos que validar, más trabajo de firma): en `tabla@600` 1,2 → 3,9 ms de `convert` y 7,9 → 5,3 ms de `applyOps`. Sin cambio apreciable en el total.
+- Límites: Chrome headless del sistema en el mismo proceso, no el escritorio empaquetado ni webs reales; los fixtures son locales y sintéticos.

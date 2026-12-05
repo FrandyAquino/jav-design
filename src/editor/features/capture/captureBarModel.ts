@@ -23,6 +23,11 @@ export const REOPEN_LABEL = "Abrir de nuevo";
 export const REGION_LABEL = "Región";
 export const DELAY_LABEL = "Retardo";
 export const OPTIONS_LABEL = "Opciones de captura";
+/** Menú «Más opciones» (F3-T7): ajustes de la conversión que no hace falta ver en la fila. */
+export const MORE_LABEL = "Más opciones";
+export const COMPONENTIZE_LABEL = "Agrupar repeticiones en componentes";
+/** (se fija aquí) Qué hace, en la segunda línea de la opción y sin texto de la página. */
+export const COMPONENTIZE_HINT = "8 o más elementos iguales seguidos pasan a un componente con instancias";
 export const OPENING_TEXT = "Abriendo el navegador…";
 export const NO_PAGE_TEXT = "Sin página abierta";
 export const OFFLINE_TEXT = "Sin conexión con el servidor Jav";
@@ -186,6 +191,9 @@ export const delayTriggerName = (delayMs: CaptureDelay): string => `${DELAY_LABE
 
 /** Tooltip del menú «Opciones de captura»: el nombre y, tras un punto, lo elegido (el estado se lee sin abrirlo). */
 export const optionsTip = (region: CaptureRegionKind, delayMs: CaptureDelay): string => `${OPTIONS_LABEL}. ${regionLabel(region)} · ${delayLabel(delayMs)}`;
+
+/** Tooltip de «Más opciones»: el nombre y, tras un punto, si agrupa (el estado se lee sin abrir el menú). */
+export const moreTip = (componentize: boolean): string => `${MORE_LABEL}. ${componentize ? "Agrupa repeticiones" : "Sin agrupar repeticiones"}`;
 
 /**
  * Aspecto de «Capturar»: `hidden` con el navegador cerrado (el primario es «Abrir de nuevo»), `busy` en la cuenta

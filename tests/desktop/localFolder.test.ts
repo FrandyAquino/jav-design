@@ -1,0 +1,240 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, realpath, rm, symlink, truncate, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import {
+  FOLDER_PROBLEM_TEXT,
+  LOCAL_SCHEME,
+  MAX_LOCAL_FILE,
+  checkFolder,
+  contentTypeFor,
+  folderProblem,
+  localResponse,
+  parseLocalPath,
+  registerLocalFolder,
+  resolveLocalPath,
+  type LocalFolderSession,
+  type LocalRequest,
+} from "../../desktop/localFolder.ts";
+
+const WIN = process.platform === "win32";
+const NO_FIFO = WIN ? "mkfifo no existe en Windows" : false;
+const TOKEN = "a".repeat(48);
+
+let base = "";
+let root = "";
+let outside = "";
+
+before(async () => {
+  base = await realpath(await mkdtemp(join(tmpdir(), "jav-localfolder-")));
+  root = join(base, "site");
+  outside = join(base, "fuera");
+  await mkdir(join(root, "css"), { recursive: true });
+  await mkdir(join(root, "con-index"), { recursive: true });
+  await mkdir(join(root, "vacia"), { recursive: true });
+  await mkdir(outside, { recursive: true });
+  await writeFile(join(root, "index.html"), "<!doctype html><title>hola</title><img src='jav-local://x/../secreto.txt'>");
+  await writeFile(join(root, "css", "app.css"), "body{}");
+  await writeFile(join(root, "con-index", "index.html"), "<p>dentro</p>");
+  await writeFile(join(root, "datos.bin"), "x");
+  await writeFile(join(outside, "secreto.txt"), "SECRETO");
+  await writeFile(join(base, "secreto.txt"), "SECRETO");
+  if (!WIN) {
+    await symlink(join(outside, "secreto.txt"), join(root, "fuga.txt"));
+    await symlink(join(root, "index.html"), join(root, "alias.html"));
+    await symlink(outside, join(root, "dir-fuga"));
+    await symlink(join(root, "css"), join(root, "css-alias"));
+  }
+});
+
+after(async () => {
+  if (base) await rm(base, { recursive: true, force: true });
+});
+
+const get = (path: string, method = "GET"): LocalRequest => ({ url: `${LOCAL_SCHEME}://${TOKEN}${path}`, method });
+
+test("parseLocalPath: decodifica una vez y rechaza escapes", () => {
+  assert.deepEqual(parseLocalPath("/index.html"), ["index.html"]);
+  assert.deepEqual(parseLocalPath("/css/app%20x.css"), ["css", "app x.css"]);
+  // Doble codificación: se decodifica una sola vez y queda como nombre literal.
+  assert.deepEqual(parseLocalPath("/%252e%252e/x"), ["%2e%2e", "x"]);
+  for (const bad of [
+    "/../x", "/%2e%2e/x", "/%2E%2E/x", "/./x", "/a/%2e/x", "/a%2fb", "/a%2Fb", "/a%5cb", "/a\\b", "/a%00b",
+    "//etc/passwd", "/", "/css/", "", "x", "/%zz", "/a//b",
+  ]) {
+    assert.equal(parseLocalPath(bad), null, bad);
+  }
+  assert.equal(parseLocalPath("/C:/x", "win32"), null);
+  assert.equal(parseLocalPath("/a:stream", "win32"), null);
+  assert.equal(parseLocalPath("/" + "a".repeat(5000)), null);
+});
+
+test("resolveLocalPath: archivos regulares dentro de la carpeta", async () => {
+  const ok = await resolveLocalPath(root, "/index.html");
+  assert.equal(ok?.path, join(root, "index.html"));
+  assert.equal((await resolveLocalPath(root, "/css/app.css"))?.path, join(root, "css", "app.css"));
+});
+
+test("resolveLocalPath: ../, %2e%2e/ y rutas absolutas → rechazo", async () => {
+  for (const p of ["/../secreto.txt", "/%2e%2e/secreto.txt", "/css/../../secreto.txt", "/%2fetc%2fpasswd", "//etc/passwd"]) {
+    assert.equal(await resolveLocalPath(root, p), null, p);
+  }
+});
+
+test("resolveLocalPath: enlaces simbólicos, también dentro de la carpeta → rechazo", { skip: WIN ? "symlink exige privilegios en Windows" : false }, async () => {
+  assert.equal(await resolveLocalPath(root, "/fuga.txt"), null, "enlace que sale");
+  assert.equal(await resolveLocalPath(root, "/alias.html"), null, "enlace dentro hacia otro archivo de dentro");
+  assert.equal(await resolveLocalPath(root, "/dir-fuga/secreto.txt"), null, "directorio enlazado que sale");
+  assert.equal(await resolveLocalPath(root, "/css-alias/app.css"), null, "directorio enlazado dentro");
+});
+
+test("resolveLocalPath: FIFO → rechazo sin bloquear", { skip: NO_FIFO }, async () => {
+  const fifo = join(root, "tubo.html");
+  execFileSync("mkfifo", [fifo]);
+  try {
+    assert.equal(await resolveLocalPath(root, "/tubo.html"), null);
+    const res = await localResponse(root, TOKEN, get("/tubo.html"));
+    assert.equal(res.status, 404);
+  } finally {
+    await rm(fifo, { force: true });
+  }
+});
+
+test("tamaño: 50 MB exactos sirven; 50 MB + 1 → rechazo", async () => {
+  const big = join(root, "grande.bin");
+  await writeFile(big, "");
+  try {
+    await truncate(big, MAX_LOCAL_FILE);
+    const head = await localResponse(root, TOKEN, get("/grande.bin", "HEAD"));
+    assert.equal(head.status, 200);
+    assert.equal(head.headers.get("content-length"), String(MAX_LOCAL_FILE));
+    await truncate(big, MAX_LOCAL_FILE + 1);
+    assert.equal(await resolveLocalPath(root, "/grande.bin"), null);
+    assert.equal((await localResponse(root, TOKEN, get("/grande.bin"))).status, 404);
+  } finally {
+    await rm(big, { force: true });
+  }
+});
+
+test("sin listado: directorios → 404 (con o sin index.html); index.html explícito sí", async () => {
+  for (const p of ["/", "/vacia", "/vacia/", "/con-index", "/con-index/", "/css"]) {
+    const res = await localResponse(root, TOKEN, get(p));
+    assert.equal(res.status, 404, p);
+    assert.equal(await res.text(), "", p);
+  }
+  const res = await localResponse(root, TOKEN, get("/con-index/index.html"));
+  assert.equal(res.status, 200);
+  assert.equal(await res.text(), "<p>dentro</p>");
+});
+
+test("respuesta: tipo de lista blanca, nosniff y sin cabeceras de CORS", async () => {
+  const res = await localResponse(root, TOKEN, get("/index.html"));
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("content-type"), "text/html; charset=utf-8");
+  assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+  for (const [name] of res.headers) assert.ok(!name.startsWith("access-control-"), name);
+  assert.match(await res.text(), /<title>hola<\/title>/);
+  const bin = await localResponse(root, TOKEN, get("/datos.bin"));
+  assert.equal(bin.headers.get("content-type"), "application/octet-stream");
+  assert.equal(contentTypeFor("x.CSS"), "text/css; charset=utf-8");
+  assert.equal(contentTypeFor("x.exe"), "application/octet-stream");
+});
+
+test("HTML local que pide jav-local://<token>/../x → 404 (también con %2e%2e, otro token u otro método)", async () => {
+  for (const url of [
+    `${LOCAL_SCHEME}://${TOKEN}/../secreto.txt`,
+    `${LOCAL_SCHEME}://${TOKEN}/%2e%2e/secreto.txt`,
+    `${LOCAL_SCHEME}://${TOKEN}/css/..%2f..%2fsecreto.txt`,
+    `${LOCAL_SCHEME}://${"b".repeat(48)}/index.html`,
+    `${LOCAL_SCHEME}://user:pw@${TOKEN}/index.html`,
+    `${LOCAL_SCHEME}://${TOKEN}:99/index.html`,
+    `file://${TOKEN}/index.html`,
+    "no es una url",
+  ]) {
+    const res = await localResponse(root, TOKEN, { url, method: "GET" });
+    assert.equal(res.status, 404, url);
+    assert.ok(!(await res.text()).includes("SECRETO"), url);
+  }
+  assert.equal((await localResponse(root, TOKEN, get("/index.html", "POST"))).status, 405);
+});
+
+test("folderProblem: raíz, personal, ancestros y carpetas con datos privados → rechazo", () => {
+  const home = "/Users/ana";
+  const limits = {
+    home,
+    forbidden: ["/Users/ana/.jav-design/private", "/Users/ana/Documentos Jav", "/Users/ana/.jav-design/capture-profile"],
+    caseInsensitive: false,
+  };
+  for (const bad of [
+    "/", "/Users", "/Volumes", "/tmp", home, "/Users/ana/", "/Users/ana/.jav-design", "/Users/ana/.jav-design/private",
+    "/Users/ana/.jav-design/private/sub", "/Users/ana/Documentos Jav", "/Users/ana/.jav-design/capture-profile/Default",
+    "relativa/x", "",
+  ]) {
+    assert.equal(folderProblem(bad, limits), FOLDER_PROBLEM_TEXT, bad);
+  }
+  assert.equal(folderProblem("/Users/ana/proyectos/web", limits), null);
+  assert.equal(folderProblem("/Users/ana/Documentos Jav-otra", limits), null, "prefijo de nombre no es contención");
+  // Insensible a mayúsculas (macOS/Windows por defecto).
+  assert.equal(folderProblem("/users/ANA", { ...limits, caseInsensitive: true }), FOLDER_PROBLEM_TEXT);
+  assert.equal(folderProblem("/Users/ana/.JAV-DESIGN", { ...limits, caseInsensitive: true }), FOLDER_PROBLEM_TEXT);
+});
+
+test("checkFolder con carpetas reales: privada, documentos, perfil y personal temporales", async () => {
+  const fakeHome = join(base, "home");
+  const priv = join(fakeHome, "app", "private");
+  const docs = join(base, "docs");
+  const profile = join(base, "perfiles", "captura");
+  await mkdir(priv, { recursive: true });
+  await mkdir(docs, { recursive: true });
+  await mkdir(join(fakeHome, "proyectos", "web"), { recursive: true });
+  const limits = { home: fakeHome, forbidden: [priv, docs, profile] };
+  for (const bad of [base, fakeHome, join(fakeHome, "app"), priv, docs, join(base, "perfiles"), "/", join(base, "no-existe")]) {
+    const r = await checkFolder(bad, limits);
+    assert.equal(r.ok, false, bad);
+    if (!r.ok) assert.equal(r.problem, FOLDER_PROBLEM_TEXT);
+  }
+  // El perfil aún no existe: su ancestro existente se resuelve y la carpeta que lo contendría se rechaza.
+  assert.equal((await checkFolder(join(base, "perfiles"), limits)).ok, false);
+  const good = await checkFolder(join(fakeHome, "proyectos", "web"), limits);
+  assert.deepEqual(good, { ok: true, real: join(fakeHome, "proyectos", "web") });
+  // Un archivo no es una carpeta.
+  assert.equal((await checkFolder(join(root, "index.html"), { home: fakeHome, forbidden: [] })).ok, false);
+});
+
+test("registerLocalFolder: token aleatorio por carpeta, un manejador y sustitución limpia", async () => {
+  const handlers = new Map<string, (r: LocalRequest) => Response | Promise<Response>>();
+  let handles = 0;
+  const session: LocalFolderSession = {
+    protocol: {
+      handle(scheme, handler) {
+        if (handlers.has(scheme)) throw new Error("ya registrado");
+        handles++;
+        handlers.set(scheme, handler);
+      },
+      unhandle(scheme) {
+        handlers.delete(scheme);
+      },
+      isProtocolHandled(scheme) {
+        return handlers.has(scheme);
+      },
+    },
+  };
+  const a = await registerLocalFolder(session, root);
+  assert.match(a.token, /^[0-9a-f]{48}$/);
+  assert.equal(a.baseUrl, `jav-local://${a.token}/`);
+  const call = (url: string) => Promise.resolve(handlers.get(LOCAL_SCHEME)!({ url, method: "GET" }));
+  assert.equal((await call(`${a.baseUrl}index.html`)).status, 200);
+
+  const b = await registerLocalFolder(session, join(root, "con-index"));
+  assert.notEqual(a.token, b.token);
+  assert.equal(handles, 2);
+  assert.equal((await call(`${a.baseUrl}index.html`)).status, 404, "el token anterior deja de valer");
+  assert.equal((await call(`${b.baseUrl}index.html`)).status, 200);
+  a.close();
+  assert.ok(session.protocol.isProtocolHandled(LOCAL_SCHEME), "cerrar la antigua no quita la nueva");
+  b.close();
+  assert.equal(session.protocol.isProtocolHandled(LOCAL_SCHEME), false);
+  await assert.rejects(registerLocalFolder(session, join(root, "index.html")));
+});

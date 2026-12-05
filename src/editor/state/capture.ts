@@ -1,4 +1,12 @@
-import type { CaptureBlockKind, CaptureBrowserState, CaptureDelay, CaptureErrorCode, CaptureRegionKind, CaptureStep } from "../../core/editorProtocol.ts";
+import {
+  CAPTURE_COMPONENTIZE_DEFAULT,
+  type CaptureBlockKind,
+  type CaptureBrowserState,
+  type CaptureDelay,
+  type CaptureErrorCode,
+  type CaptureRegionKind,
+  type CaptureStep,
+} from "../../core/editorProtocol.ts";
 import { CAPTURE_ERROR_MESSAGES } from "../../core/web/captureCopy.ts";
 import { locate } from "../../core/model/tree.ts";
 import {
@@ -35,6 +43,8 @@ export interface CaptureState {
   url: string | null;
   region: CaptureRegionKind;
   delayMs: CaptureDelay;
+  /** «Agrupar repeticiones en componentes» (D7, F3-T7): preferencia del editor, recordada en este equipo. */
+  componentize: boolean;
   phase: "idle" | "countdown" | "running";
   step: CaptureStep | null;
   /** Inicio de la captura (para los segundos del paso); null en cuenta atrás. */
@@ -63,7 +73,7 @@ export type CaptureEvent =
   | { type: "openFailed"; error: string; code: CaptureErrorCode | null }
   | { type: "closed" }
   | { type: "view"; view: CaptureView }
-  | { type: "field"; region?: unknown; delayMs?: unknown }
+  | { type: "field"; region?: unknown; delayMs?: unknown; componentize?: unknown }
   | { type: "take"; target: CaptureTarget; now: number }
   | { type: "countdown"; seconds: number }
   | { type: "ghost"; ghost: CaptureGhost }
@@ -86,6 +96,7 @@ export const INITIAL_CAPTURE_STATE: CaptureState = Object.freeze({
   url: null,
   region: "viewport",
   delayMs: 0,
+  componentize: CAPTURE_COMPONENTIZE_DEFAULT,
   phase: "idle",
   step: null,
   startedAt: null,
@@ -126,7 +137,8 @@ export function reduceCapture(s: CaptureState, e: CaptureEvent): CaptureState {
       if (busy(s)) return s;
       const region = isCaptureRegion(e.region) ? e.region : s.region;
       const delayMs = isCaptureDelay(e.delayMs) ? e.delayMs : s.delayMs;
-      return region === s.region && delayMs === s.delayMs ? s : { ...s, region, delayMs };
+      const componentize = typeof e.componentize === "boolean" ? e.componentize : s.componentize;
+      return region === s.region && delayMs === s.delayMs && componentize === s.componentize ? s : { ...s, region, delayMs, componentize };
     }
     case "take":
       if (busy(s)) return s;
@@ -173,18 +185,66 @@ export function reduceCapture(s: CaptureState, e: CaptureEvent): CaptureState {
   }
 }
 
-/** Aviso de éxito: «Captura creada: «{nombre}» · {n} capas» (+ « · {n} avisos», lista en el `tip`). */
-export function captureSuccessToast(result: Pick<CaptureResult, "name" | "nodes" | "warnings">): { message: string; tip?: string; duration: number } {
+/**
+ * Aviso `components` del catálogo (`WEB_WARNINGS.components` de `core/web/webImport.ts`, que es del servidor y no entra
+ * en el bundle del editor): el mensaje del aviso ya lo dice, así que no se cuenta dos veces. La prueba del modelo
+ * comprueba que esta forma casa con el catálogo.
+ */
+export const COMPONENTS_NOTICE = /^\d[\d.\u00a0\u202f ]* repetici(?:ón|ones) se agrup(?:ó|aron) como componentes?\.$/u;
+
+/** « · {k} repeticiones como componentes» (§ Experiencia, fase 3); vacío sin repeticiones agrupadas. */
+export const componentsSuffix = (k: number): string =>
+  !Number.isSafeInteger(k) || k <= 0 ? "" : k === 1 ? " · 1 repetición como componente" : ` · ${k} repeticiones como componentes`;
+
+/**
+ * Aviso de éxito: «Captura creada: «{nombre}» · {n} capas» (+ « · {k} repeticiones como componentes» y « · {n} avisos»,
+ * lista en el `tip`). El aviso `components` del catálogo ya lo dice el mensaje: no cuenta como aviso aparte.
+ */
+export function captureSuccessToast(
+  result: Pick<CaptureResult, "name" | "nodes" | "warnings"> & Partial<Pick<CaptureResult, "components">>,
+): { message: string; tip?: string; duration: number } {
   const layers = result.nodes === 1 ? "1 capa" : `${result.nodes} capas`;
-  const head = `Captura creada: «${result.name}» · ${layers}`;
-  const n = result.warnings.length;
-  if (n === 0) return { message: head, duration: 4000 };
-  return { message: `${head} · ${n === 1 ? "1 aviso" : `${n} avisos`}`, tip: result.warnings.join("\n"), duration: 8000 };
+  const k = result.components ?? 0;
+  const suffix = componentsSuffix(k);
+  const warnings = suffix ? result.warnings.filter((w) => !COMPONENTS_NOTICE.test(w)) : result.warnings;
+  const head = `Captura creada: «${result.name}» · ${layers}${suffix}`;
+  const n = warnings.length;
+  if (n === 0) return { message: head, duration: suffix ? 6000 : 4000 };
+  return { message: `${head} · ${n === 1 ? "1 aviso" : `${n} avisos`}`, tip: warnings.join("\n"), duration: 8000 };
+}
+
+/** Clave de la preferencia «Agrupar repeticiones en componentes» (por equipo, como las demás `jav.*` del lienzo). */
+export const COMPONENTIZE_KEY = "jav.capture.componentize";
+
+/** Lee la preferencia guardada; sin almacenamiento o sin valor, `CAPTURE_COMPONENTIZE_DEFAULT`. */
+export function loadComponentize(storage: Pick<Storage, "getItem"> | null): boolean {
+  try {
+    const v = storage?.getItem(COMPONENTIZE_KEY);
+    return v === "0" ? false : v === "1" ? true : CAPTURE_COMPONENTIZE_DEFAULT;
+  } catch {
+    return CAPTURE_COMPONENTIZE_DEFAULT;
+  }
+}
+
+function browserStorage(): Storage | null {
+  try {
+    return typeof localStorage === "undefined" ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function saveComponentize(value: boolean): void {
+  try {
+    browserStorage()?.setItem(COMPONENTIZE_KEY, value ? "1" : "0");
+  } catch {
+    // Almacenamiento lleno o bloqueado: vale para esta sesión.
+  }
 }
 
 // ── Almacén externo ───────────────────────────────────────────────────────────────────────────────
 
-let state: CaptureState = INITIAL_CAPTURE_STATE;
+let state: CaptureState = { ...INITIAL_CAPTURE_STATE, componentize: loadComponentize(browserStorage()) };
 const listeners = new Set<() => void>();
 let job: CaptureTakeHandle | null = null;
 
@@ -240,8 +300,11 @@ export function closeCapture(): void {
   if (wasOpen) captureClient.close().catch(() => {});
 }
 
-export function setCaptureField(patch: { region?: CaptureRegionKind; delayMs?: CaptureDelay }): void {
+export function setCaptureField(patch: { region?: CaptureRegionKind; delayMs?: CaptureDelay; componentize?: boolean }): void {
+  const before = state.componentize;
   dispatch({ type: "field", ...patch });
+  // Solo se recuerda lo que el estado aceptó (en curso, el cambio se ignora y no se guarda).
+  if (state.componentize !== before) saveComponentize(state.componentize);
 }
 
 /**
@@ -252,7 +315,7 @@ export function takeCapture(): boolean {
   const editor = useEditor.getState();
   if (state.phase !== "idle" || state.browser !== "open" || !state.url || !editor.connected || !editor.docId) return false;
   const target = { docId: editor.docId, pageId: editor.pageId };
-  const handle = captureClient.take({ region: state.region, delayMs: state.delayMs }, (event: CaptureTakeEvent) => {
+  const handle = captureClient.take({ region: state.region, delayMs: state.delayMs, componentize: state.componentize }, (event: CaptureTakeEvent) => {
     if (job !== handle) return;
     if (event.type === "countdown") dispatch({ type: "countdown", seconds: event.seconds });
     else if (event.type === "progress") dispatch({ type: "progress", step: event.step, now: Date.now() });

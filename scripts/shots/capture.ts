@@ -21,7 +21,9 @@ const LONG_URL = "tienda.ejemplo-de-comercio-muy-largo.com/catalogo/categorias/h
 const PREFS = "jav.editorPrefs";
 
 /** Estados que dejan foco o un menú abierto a propósito (un blur lo quitaría). */
-export const CAPTURE_KEEP_FOCUS = ["capture-bar-idle", "capture-menu", "capture-palette"];
+export const CAPTURE_KEEP_FOCUS = ["capture-bar-idle", "capture-menu", "capture-palette", "capture-components"];
+/** Preferencia «Agrupar repeticiones en componentes» (F3-T7, `state/capture.ts`). */
+const COMPONENTIZE_KEY = "jav.capture.componentize";
 
 interface HookCfg {
   /** `ok` contesta abierto + `capture:state`; `hold` deja la apertura pendiente; `fail` contesta con `openCode`. */
@@ -51,7 +53,7 @@ export const CAPTURE_HOOK = `(() => {
   (window.__javSendFilters ??= []).push((m) => {
     if (!window.__javCaptureOn || !m || typeof m.type !== "string" || !m.type.startsWith("capture:")) return false;
     const cfg = window.__javCaptureCfg;
-    window.__javCaptureLog.sent.push({ type: m.type, ref: m.ref ?? null, region: m.region, delayMs: m.delayMs, remember: m.remember });
+    window.__javCaptureLog.sent.push({ type: m.type, ref: m.ref ?? null, region: m.region, delayMs: m.delayMs, remember: m.remember, componentize: m.componentize });
     switch (m.type) {
       case "capture:open":
         if (cfg.open === "hold") window.__javCaptureHeld.open = m.ref;
@@ -146,7 +148,7 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
   const bar = (p: Page) => p.eval<BarInfo | null>(BAR_INFO);
   const inject = (p: Page, msg: Record<string, unknown>) => p.eval<boolean>(`window.__javInject?.(${JSON.stringify(msg)}) ?? false`);
   const held = (p: Page, kind: "open" | "take") => p.eval<string | null>(`window.__javCaptureHeld?.${kind} ?? null`);
-  const log = (p: Page) => p.eval<{ sent: { type: string; ref: string | null; region?: string; delayMs?: number; remember?: boolean }[]; fromServer: string[] }>(`window.__javCaptureLog ?? { sent: [], fromServer: [] }`);
+  const log = (p: Page) => p.eval<{ sent: { type: string; ref: string | null; region?: string; delayMs?: number; remember?: boolean; componentize?: boolean }[]; fromServer: string[] }>(`window.__javCaptureLog ?? { sent: [], fromServer: [] }`);
   const clickBarButton = (p: Page, text: string) =>
     p.eval<boolean>(`(() => { const el = [...(${BAR}?.querySelectorAll("button") ?? [])].find((b) => b.textContent.trim() === ${JSON.stringify(text)} || b.getAttribute("aria-label") === ${JSON.stringify(text)}); if (!el) return false; ${CLICK} return true; })()`);
 
@@ -538,6 +540,106 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
       expect(NAME, b?.tip === LONG_URL, `tip: ${b?.tip}`);
       expect(NAME, !b?.overflow, "desborde con URL larga");
     }),
+
+    "capture-components": {
+      about:
+        "Spec 066 · F3-T7 · «Más opciones» (MoreHorizontal) con menuitemcheckbox «Agrupar repeticiones en componentes» encendido; apagarlo se recuerda y viaja como componentize:false; con él, el aviso de éxito dice « · 600 repeticiones como componentes» (`-toast`); en curso queda aria-disabled; menú abierto en la captura",
+      timeout: 90_000,
+      run: async (p) => {
+        const NAME = "capture-components";
+        await p.eval(`(localStorage.removeItem(${JSON.stringify(COMPONENTIZE_KEY)}), true)`);
+        await begin(p, {});
+        await openBar(p, NAME);
+        const MORE = `${BAR}?.querySelector('button[aria-label="Más opciones"]')`;
+        const ITEM = `document.querySelector('[role="menu"][aria-label="Más opciones"] [role="menuitemcheckbox"]')`;
+        const openMore = async () => {
+          await p.eval(`(() => { const el = ${MORE}; if (!el) return false; ${CLICK} return true; })()`);
+          return until(p, `!!${ITEM}`, 1500);
+        };
+        const item = () =>
+          p.eval<{ checked: string | null; text: string; desc: string | null; disabled: string | null; tip: string | null } | null>(
+            `(() => { const el = ${ITEM}; return el ? { checked: el.getAttribute("aria-checked"), text: el.querySelector("span span")?.textContent.trim() ?? "", desc: el.getAttribute("aria-description"), disabled: el.getAttribute("aria-disabled"), tip: el.getAttribute("data-tip") } : null; })()`,
+          );
+        const trigger = await p.eval<{ tip: string | null; icon: boolean; haspopup: string | null } | null>(`(() => { const el = ${MORE}; return el ? { tip: el.getAttribute("data-tip"), icon: !!el.querySelector("svg.lucide-ellipsis, svg.lucide-more-horizontal"), haspopup: el.getAttribute("aria-haspopup") } : null; })()`);
+        expect(NAME, trigger?.tip === "Más opciones. Agrupa repeticiones" && trigger.icon, `disparador: ${JSON.stringify(trigger)}`);
+
+        // Encendido por defecto.
+        expect(NAME, await openMore(), "«Más opciones» no abrió su menú");
+        let it = await item();
+        expect(NAME, it?.checked === "true" && it.text === "Agrupar repeticiones en componentes" && !!it.desc && it.disabled === null, `opción: ${JSON.stringify(it)}`);
+
+        // Apagar: cierra el menú, se recuerda y la siguiente captura lo manda.
+        await p.eval(`(() => { const el = ${ITEM}; if (!el) return false; ${CLICK} return true; })()`);
+        await p.wait(250);
+        const offTip = await p.eval<string | null>(`${MORE}?.getAttribute("data-tip") ?? null`);
+        const stored = await p.eval<string | null>(`localStorage.getItem(${JSON.stringify(COMPONENTIZE_KEY)})`);
+        expect(NAME, offTip === "Más opciones. Sin agrupar repeticiones" && stored === "0", `apagado: tip «${offTip}», guardado ${stored}`);
+        let ref = await take(p, NAME);
+        let sent = (await log(p)).sent.filter((m) => m.type === "capture:take").at(-1);
+        expect(NAME, sent?.componentize === false, `capture:take apagado: ${JSON.stringify(sent)}`);
+
+        // En curso: la opción queda aria-disabled con el motivo y no cambia nada.
+        expect(NAME, await openMore(), "«Más opciones» no abrió en curso");
+        it = await item();
+        expect(NAME, it?.disabled === "true" && it.tip === "Ya hay una captura en curso; espera a que termine." && it.checked === "false", `en curso: ${JSON.stringify(it)}`);
+        await p.eval(`(() => { const el = ${ITEM}; if (!el) return false; ${CLICK} return true; })()`);
+        await p.wait(150);
+        it = await item();
+        expect(NAME, it?.checked === "false", `en curso cambió: ${JSON.stringify(it)}`);
+        await p.key("Escape", "Escape", 27);
+        await p.wait(200);
+        await inject(p, { type: "capture:done", ref, ok: false, code: "canceled" });
+        await clickBarButton(p, "Cancelar");
+        await p.wait(250);
+
+        // Encender de nuevo: la captura no manda la clave (ausente = predeterminado) y el aviso cuenta las repeticiones.
+        expect(NAME, await openMore(), "«Más opciones» no volvió a abrir");
+        await p.eval(`(() => { const el = ${ITEM}; if (!el) return false; ${CLICK} return true; })()`);
+        await p.wait(250);
+        await p.eval(`(window.__javCaptureHeld.take = null, true)`);
+        ref = await take(p, NAME);
+        sent = (await log(p)).sent.filter((m) => m.type === "capture:take").at(-1);
+        expect(NAME, !!sent && sent.componentize === undefined && (await p.eval<string | null>(`localStorage.getItem(${JSON.stringify(COMPONENTIZE_KEY)})`)) === "1", `capture:take encendido: ${JSON.stringify(sent)}`);
+        await inject(p, {
+          type: "capture:done",
+          ref,
+          ok: true,
+          id: "captura-qa",
+          name: "brisa-cafe.com · Captura 1440×900",
+          origin: "brisa-cafe.com",
+          nodes: 1834,
+          texts: 640,
+          images: 12,
+          warnings: ["600 repeticiones se agruparon como componentes."],
+          components: 600,
+        });
+        const toast = "Captura creada: «brisa-cafe.com · Captura 1440×900» · 1834 capas · 600 repeticiones como componentes";
+        const shown = await until(p, `[...document.querySelectorAll('[role="region"][aria-label="Avisos"] *')].some((e) => e.children.length === 0 && e.textContent.trim() === ${JSON.stringify(toast)})`, 2000);
+        expect(NAME, shown, "el aviso de éxito no dice las repeticiones (o cuenta el aviso dos veces)");
+        await p.move(4, 4);
+        await p.wait(250);
+        await shotAs(p, `${NAME}-toast`);
+
+        // Para la captura principal: el menú abierto con la opción encendida.
+        await p.wait(300);
+        expect(NAME, await openMore(), "«Más opciones» no abrió para la captura");
+        it = await item();
+        expect(NAME, it?.checked === "true" && it.disabled === null, `opción final: ${JSON.stringify(it)}`);
+        const box = await p.eval<{ menu: { left: number; right: number; top: number; bottom: number }; vw: number; cut: boolean } | null>(`(() => { const m = document.querySelector('[role="menu"][aria-label="Más opciones"]'); if (!m) return null; const r = m.getBoundingClientRect(); const spans = [...m.querySelectorAll("span")]; return { menu: { left: r.left, right: r.right, top: r.top, bottom: r.bottom }, vw: innerWidth, cut: spans.some((s) => s.scrollWidth > s.clientWidth + 0.5) }; })()`);
+        expect(NAME, !!box && box.menu.left >= 0 && box.menu.right <= box.vw && !box.cut, `menú: ${JSON.stringify(box)}`);
+        await noServer(p, NAME);
+        notes[NAME] = `disparador ${JSON.stringify(trigger)} · menú ${JSON.stringify(box?.menu)}`;
+      },
+      after: async (p) => {
+        const NAME = "capture-components";
+        await lightShot(p, NAME);
+        await p.key("Escape", "Escape", 27);
+        await p.wait(200);
+        await p.eval(`(localStorage.removeItem(${JSON.stringify(COMPONENTIZE_KEY)}), true)`);
+        await noServer(p, NAME);
+        await end(p);
+      },
+    },
 
     ...settingsState("capture-settings-idle", "Spec 066 · Ajustes › General › «Navegador de captura»: «Recordar sesiones» encendido (leído por capture:settings tragado) y «Cerrar sesión y borrar datos»", 0),
     ...settingsState("capture-settings-confirm", "Spec 066 · con el navegador abierto: ayuda «Se cerrará el navegador de captura.»; primer clic → «Confirmar borrado» y «Pulsa otra vez para borrar…»; no manda nada", 1),

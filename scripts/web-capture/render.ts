@@ -38,6 +38,11 @@ export interface RenderSessionOptions {
   height?: number;
   /** `JAV_WEB_EXTRACTOR` del servidor aislado. */
   extractor?: "v1" | "v2" | "auto";
+  /**
+   * Argumentos de Node extra del servidor aislado, después de `--import tsx` (spec 066 · F3-T8: `noSimplifyExecArgv()`
+   * para medir sin aplanar). Su hilo de decodificación los hereda. Sin ellos, el servidor de siempre.
+   */
+  serverExecArgv?: readonly string[];
 }
 
 /** Resumen de `web:imported` (solo cifras y nombres de Jav, D10). */
@@ -176,7 +181,7 @@ export async function startRenderSession(options: RenderSessionOptions = {}): Pr
     };
     delete env.JAV_WEB_IMPORT_PRIVATE;
     if (options.extractor) env.JAV_WEB_EXTRACTOR = options.extractor;
-    const server = spawn(process.execPath, ["--import", "tsx", "src/server/main.ts"], { cwd: ROOT, env, stdio: ["ignore", "ignore", "pipe"], detached: process.platform !== "win32" });
+    const server = spawn(process.execPath, ["--import", "tsx", ...(options.serverExecArgv ?? []), "src/server/main.ts"], { cwd: ROOT, env, stdio: ["ignore", "ignore", "pipe"], detached: process.platform !== "win32" });
     children.push(server);
     // Solo se buscan las líneas del importador (`[importar web] extractor v2 → …: <código>`); el resto se descarta.
     const fallbacks: string[] = [];

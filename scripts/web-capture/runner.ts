@@ -10,8 +10,15 @@
  * `127.0.0.1:<puerto del fixture>`; el DNS está desactivado (cualquier nombre falla) y no hay IPs propias. Además
  * el registro del servidor de fixtures permite comprobar que todas las peticiones fueron de loopback.
  *
+ * Escalado (spec 066 · F3-T8): `simplify: false` decodifica sin aplanar (`noSimplifyPool`: el hilo de siempre con
+ * los ganchos de `noSimplifyHooks.ts`, porque el producto no tiene interruptor) y `componentize: true` convierte como la
+ * captura en vivo (`webImportOp` con `componentize`) y, fuera de la ventana medida, comprueba la paridad de lo que se
+ * pinta (`componentParity.ts`). `flattenable` cuenta, también fuera de la ventana, los envoltorios que el aplanado
+ * quitaría del árbol recibido: 0 con aplanado (comprobación de que estaba encendido) y > 0 sin él si la página los tiene.
+ *
  * Solo herramientas de desarrollo; nada de aquí entra en el producto.
  */
+import { Worker } from "node:worker_threads";
 import { resolve as resolvePath } from "node:path";
 import { monitorEventLoopDelay, performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
@@ -25,12 +32,17 @@ import { WEB_DEVICES, type WebDevice } from "../../src/core/web/devices.ts";
 import { JAV_FIXED_PORTS, WebUrlError } from "../../src/core/web/urlPolicy.ts";
 import { isValidatedWebTree, parseWebTree, type WebTree } from "../../src/core/web/webTree.ts";
 import { webImportOp, type WebImageRef } from "../../src/core/web/webImport.ts";
+import { simplifyWebTree } from "../../src/core/web/webSimplify.ts";
+import type { WebNode } from "../../src/core/web/webTree.ts";
+import { createDecoderPool, decoderWorkerUrl, type DecoderPool } from "../../src/server/web/decoderPool.ts";
 import { createWebImporter, type ImporterLimits, type WebExtractReport } from "../../src/server/web/importer.ts";
 import { EXTRACTOR_MODES, type ExtractorMode } from "../../src/server/web/captureSource.ts";
 import { createNetPolicy, type NetPolicy, type NetSession } from "../../src/server/web/netPolicy.ts";
 import type { WebCapture } from "../../src/server/web/types.ts";
 import { findChrome } from "../benchmark/chrome.ts";
+import { componentParity, type ComponentParity } from "./componentParity.ts";
 import { FIXTURE_HOST, type FixtureRequestLog, type FixtureServer } from "./fixtureServer.ts";
+import { noSimplifyExecArgv } from "./noSimplifyHooks.ts";
 
 /**
  * Extractores (spec 066 · D5): los mismos modos que `JAV_WEB_EXTRACTOR`. `v2` sin reserva (falla si v2 falla),
@@ -88,6 +100,47 @@ export interface RunOptions {
   tmpRoot?: string;
   limits?: Partial<ImporterLimits>;
   signal?: AbortSignal;
+  /** Aplanar envoltorios en el decodificador de v2 (por defecto `true`, como el producto). v1 nunca aplana. */
+  simplify?: boolean;
+  /** Agrupar repeticiones como la captura en vivo (por defecto `false`, como «Importar web…»). */
+  componentize?: boolean;
+}
+
+/**
+ * Pool del decodificador que no aplana: el mismo hilo (`decoderWorkerUrl()`) con los ganchos de `noSimplifyHooks.ts`
+ * en `execArgv`. Exportado para el banco y el check (spec 066 · F3-T8).
+ */
+export function noSimplifyPool(): DecoderPool {
+  return createDecoderPool({ spawn: (options) => new Worker(decoderWorkerUrl(), { ...options, execArgv: [...loaderExecArgv(process.execArgv), ...noSimplifyExecArgv()] }) });
+}
+
+/**
+ * Solo las banderas de carga de módulos (`--import`, `--require`, `--loader`, `--experimental-loader`) de `argv`: un
+ * hilo no admite banderas de proceso como las de `node --test`, y sin las de `tsx` no podría cargar el `.ts` del hilo.
+ */
+export function loaderExecArgv(argv: readonly string[]): string[] {
+  const flags = ["--import", "--require", "-r", "--loader", "--experimental-loader"];
+  const out: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (flags.includes(a) && i + 1 < argv.length) {
+      out.push(a, argv[++i]!);
+    } else if (flags.some((f) => f.startsWith("--") && a.startsWith(`${f}=`))) {
+      out.push(a);
+    }
+  }
+  return out;
+}
+
+/** Escalado de una corrida (spec 066 · F3-T8). */
+export interface RunnerScale {
+  simplify: boolean;
+  /** Nodos del árbol web recibido (cajas, textos, imágenes, SVG, marcadores y campos). */
+  treeNodes: number;
+  /** Envoltorios que `simplifyWebTree` quitaría del árbol recibido (fuera de la ventana medida). */
+  flattenable: number;
+  /** Con `componentize`: componentes, instancias y paridad de lo que se pinta frente a la misma importación sin agrupar. */
+  componentize: { components: number; instances: number; nodesPlain: number; parity: ComponentParity } | null;
 }
 
 export interface MainThreadBlock {
@@ -130,6 +183,7 @@ export interface RunResult {
   warnings: string[];
   blocked: number;
   mainThread: MainThreadBlock;
+  scale: RunnerScale;
   /** Peticiones que vio el servidor de fixtures durante la corrida. */
   requests: { count: number; rejected: number; onlyLoopback: boolean; log: FixtureRequestLog[] };
 }
@@ -245,6 +299,17 @@ export function treeOfCapture(capture: Pick<WebCapture, "tree" | "parsed">): Web
   return isValidatedWebTree(capture.parsed) ? capture.parsed : parseWebTree(capture.tree);
 }
 
+function countWebNodes(root: WebNode): number {
+  let n = 0;
+  const stack: WebNode[] = [root];
+  while (stack.length > 0) {
+    const x = stack.pop()!;
+    n += 1;
+    if (x.k === "box") for (const c of x.children) stack.push(c);
+  }
+  return n;
+}
+
 function countNodes(node: JavNode): number {
   let n = 0;
   walk([node], () => {
@@ -261,11 +326,14 @@ export async function runCapture(options: RunOptions): Promise<RunResult> {
   if (!(fixture.device in WEB_DEVICES)) throw new Error(`dispositivo desconocido: ${String(fixture.device)}`);
   const url = server.url(fixture.file, fixture.query);
   const chromePath = options.chromePath ?? findChrome();
+  const simplify = options.simplify !== false;
+  const componentize = options.componentize === true;
   let extractReport: WebExtractReport | null = null;
   const importer = createWebImporter({
     policy: fixtureOnlyPolicy(server.port),
     findChrome: () => chromePath,
     extractor,
+    ...(simplify || extractor === "v1" ? {} : { decoderPool: noSimplifyPool() }),
     onReport: (r) => {
       extractReport = r;
     },
@@ -317,7 +385,8 @@ export async function runCapture(options: RunOptions): Promise<RunResult> {
 
     t = performance.now();
     const name = `${FIXTURE_HOST} · ${fixture.name ?? fixture.file}`;
-    const converted = webImportOp(tree, { name, images: refs, blocked: capture.blocked }, null);
+    const importOptions = { name, images: refs, blocked: capture.blocked };
+    const converted = webImportOp(tree, importOptions, null, componentize ? { componentize: true } : {});
     stages.convert = round(performance.now() - t);
     monitor.checkpoint();
 
@@ -330,6 +399,17 @@ export async function runCapture(options: RunOptions): Promise<RunResult> {
     const id = result.bindings.web;
     const inserted = id ? locate(result.doc, id)?.node : undefined;
     const log = server.requests(since);
+    // Fuera de la ventana medida: comprobaciones del escalado.
+    let grouped: RunnerScale["componentize"] = null;
+    if (componentize) {
+      const plain = webImportOp(tree, importOptions, null);
+      const parity = componentParity(plain.op, converted.op);
+      const plainDoc = applyOps(blankDocument("Sin agrupar"), [plain.op]);
+      const plainId = plainDoc.bindings.web;
+      const plainNode = plainId ? locate(plainDoc.doc, plainId)?.node : undefined;
+      grouped = { ...converted.components, nodesPlain: plainNode ? countNodes(plainNode) : 0, parity };
+    }
+    const scale: RunnerScale = { simplify, treeNodes: countWebNodes(tree.root), flattenable: simplifyWebTree(tree).flattened, componentize: grouped };
     return {
       fixture: fixture.name ?? fixture.file,
       device: fixture.device,
@@ -352,6 +432,7 @@ export async function runCapture(options: RunOptions): Promise<RunResult> {
       warnings: converted.warnings,
       blocked: capture.blocked,
       mainThread,
+      scale,
       requests: { count: log.length, rejected: log.filter((r) => r.rejected !== null).length, onlyLoopback: server.onlyLoopback(since), log },
     };
   } finally {
@@ -446,7 +527,8 @@ export function parseFixtureManifest(raw: unknown): ManifestFixture[] {
 }
 
 // ── Uso suelto ──────────────────────────────────────────────────────────────
-// `npx tsx scripts/web-capture/runner.ts [--fixture dialogo,tabla] [--port 4880] [--query filas=100] [--extractor v1|v2|auto]`
+// `npx tsx scripts/web-capture/runner.ts [--fixture dialogo,tabla] [--port 4880] [--query filas=100] [--extractor v1|v2|auto]
+//    [--simplify on|off] [--componentize on|off]`
 if (process.argv[1] && resolvePath(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { readFile } = await import("node:fs/promises");
   const { join } = await import("node:path");
@@ -477,13 +559,30 @@ if (process.argv[1] && resolvePath(process.argv[1]) === fileURLToPath(import.met
       process.exit(2);
     }
   }
+  const onOff = (flag: string): boolean | null => {
+    const v = arg(flag);
+    if (v === undefined) return null;
+    if (v !== "on" && v !== "off") {
+      console.error(`${flag} ${v}: on u off.`);
+      process.exit(2);
+    }
+    return v === "on";
+  };
+  const simplify = onOff("--simplify");
+  const componentize = onOff("--componentize");
   const query = arg("--query");
   const server = await startFixtureServer({ port });
   let failed = 0;
   try {
     for (const fixture of list) {
       try {
-        const r = await runCapture({ server, fixture: query ? { ...fixture, query } : fixture, extractor });
+        const r = await runCapture({
+          server,
+          fixture: query ? { ...fixture, query } : fixture,
+          extractor,
+          ...(simplify === null ? {} : { simplify }),
+          ...(componentize === null ? {} : { componentize }),
+        });
         const { log: _log, ...requests } = r.requests;
         console.log(JSON.stringify({ ...r, requests }, null, 2));
       } catch (e) {

@@ -626,6 +626,17 @@ Spec `docs/specs/066-captura-web-en-vivo.md`; números en `docs/sprints/performa
 - [ ] C6 en `check-live-capture.ts`: en una de cuatro corridas completas del 2026-12-04 el servidor de Jav simulado (4890) recibió 1 petición sin atribuir (los dos `fetch` de la página fallaron con `TypeError` y el registro solo tenía `liveNet:block:jav`); no se repitió en las tres siguientes ni en dos corridas de solo C6 (4890 y 4897). El informe guarda ahora método, Host y user-agent de cada petición (`c6.hits`) para atribuirla si vuelve.
 - [ ] `--headed` manual en macOS y Linux (occlusion, foco, cookies cifradas) sin correr; calibrar los umbrales del paso de CI y quitar `--informational-budgets`.
 
+## Captura web · spec 066 fase 3 · F3-T8 medida del escalado (2026-12-04, sin commit)
+
+Números en `docs/sprints/performance.md` › «Escalado de la captura (spec 066 · fase 3)».
+
+- [x] `--simplify on,off` en `runner.ts`, `bench/web-capture.ts` y `check-web-capture.ts` (sin aplanar = servidor aislado e hilo del decodificador con `scripts/web-capture/noSimplifyHooks.ts`, sin superficie en el producto), `--componentize on` con paridad de lo que se pinta (`componentParity.ts`) y fixture de banco `bench/envoltorios.html` (marcado de framework con envoltorios de un solo hijo, 12 tarjetas y 24 filas) (sin commit).
+- [x] Aplanar no cambia ninguna puntuación de píxeles (11 fixtures, Δ 0,000 con y sin aplanar; pérdida máx. 0,5) y reduce el árbol web un 42,8 % en `envoltorios` (311 → 178 nodos); en el documento no cambia nada (162 → 162: la conversión ya funde las cajas sin pintura). En `estado-vivo` y `tabla` el árbol baja 1,4 % y 0 %: no tienen envoltorios (la spec ya lo preveía); el ≥ 30 % se cumple solo en la página con envoltorios reales.
+- [x] Componentizar no cambia lo que se pinta: 0 discrepancias en los 11 fixtures; en `tabla` 62 nodos difieren < 1 px (firma redondeada a 1 px, máx. 0,66 px en la grabación). `envoltorios`: 1 componente + 11 instancias (162 → 129 nodos); `tabla@2000`: 14 componentes + 550 instancias (1415 → 659).
+- [ ] **«`tabla` con 600 filas → 1 + 599» no se cumple:** con el carril apagado el árbol se corta en 1500 nodos (no caben 600 filas) y las filas de `tabla` no comparten firma (estado y textos de anchura distinta): 14 componentes + 550 instancias. Tampoco se agrupan las 24 filas de `envoltorios` (el texto en línea tiene anchura propia). Revisar la firma (texto en línea sin su ancho) antes de dar el criterio por cumplido.
+- [ ] **Criterio de 10 000 nodos pendiente:** `IMPORT_LANE_ENABLED = false` (F3-T4 sin veredicto aprobado). Sin carril no hay captura de 10 000 nodos ni página nueva, así que la comprobación de tareas largas > 50 ms (`PerformanceObserver` `longtask`) en el editor del arnés no se ha medido.
+- [ ] Presupuestos v2 sin cambios: nodos y puntuaciones medidos idénticos a `baseline.v2.json`. Con carga 5–13, cada corrida del check deja un tiempo distinto fuera de presupuesto (`dialogo` · `editorImport` 1992,9 > 1900 ms y `estado-vivo` 1964,8 > 1850 ms en la primera; `tabla` 3510,1 > 2450 ms en la segunda): no se relajan; repetir `check-web-capture.ts --extractor v2` con la máquina en reposo.
+
 ## Ideas sin priorizar
 
 (Vacía: las ideas anteriores pasaron a los sprints 9, 10, 11 y 12.)

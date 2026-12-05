@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
-import { AppWindow, Check, ChevronDown, CircleAlert, Loader2, Monitor, ScrollText, SlidersHorizontal, Timer, X } from "lucide-react";
+import { AppWindow, Check, ChevronDown, CircleAlert, Loader2, Monitor, MoreHorizontal, ScrollText, SlidersHorizontal, Timer, X } from "lucide-react";
 import type { CaptureDelay, CaptureRegionKind } from "../../../core/editorProtocol.ts";
 import { Button } from "../../ui/arc/button/button.tsx";
 import { Segmented } from "../../ui/fields.tsx";
@@ -18,6 +18,8 @@ import {
   captureButtonLook,
   captureStatus,
   CLOSE_LABEL,
+  COMPONENTIZE_HINT,
+  COMPONENTIZE_LABEL,
   countdownAnnouncement,
   DELAY_LABEL,
   DELAY_OPTIONS,
@@ -25,6 +27,8 @@ import {
   delayTriggerName,
   elapsedSeconds,
   errorBlock,
+  MORE_LABEL,
+  moreTip,
   OPTIONS_LABEL,
   optionsTip,
   REGION_LABEL,
@@ -185,11 +189,13 @@ function Bar() {
               {REOPEN_LABEL}
             </Button>
           ) : layout === "menu" ? (
-            <OptionsMenu region={s.region} delay={s.delayMs} disabled={busy} />
+            // < 400 px: un solo menú (región, retardo y agrupar) para que el estado conserve su sitio.
+            <OptionsMenu region={s.region} delay={s.delayMs} componentize={s.componentize} disabled={busy} />
           ) : (
             <>
               <RegionControl value={s.region} narrow={layout === "icons"} disabled={busy} />
               <DelayMenu value={s.delayMs} narrow={layout === "icons"} disabled={busy} />
+              <MoreMenu componentize={s.componentize} disabled={busy} />
             </>
           )}
 
@@ -314,14 +320,81 @@ function RadioItem({ label, on, disabled, onPick }: { label: string; on: boolean
   );
 }
 
-/** Por debajo de 400 px: región y retardo en un solo menú, con lo elegido en el tooltip del disparador. */
-function OptionsMenu({ region, delay, disabled }: { region: CaptureRegionKind; delay: CaptureDelay; disabled: boolean }) {
+/**
+ * «Agrupar repeticiones en componentes» (F3-T7): `menuitemcheckbox` de dos líneas con check. En curso queda
+ * `aria-disabled` con el motivo (vale para la próxima captura; la actual ya salió con su valor).
+ */
+function ComponentizeItem({ on, disabled, onToggle }: { on: boolean; disabled: boolean; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      role="menuitemcheckbox"
+      aria-checked={on}
+      aria-disabled={disabled ? true : undefined}
+      aria-description={COMPONENTIZE_HINT}
+      data-tip={disabled ? BUSY_REASON : undefined}
+      onClick={() => {
+        if (!disabled) onToggle();
+      }}
+      className={`flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left transition-colors duration-150 focus-visible:outline-offset-[-2px] motion-reduce:transition-none ${
+        disabled ? "cursor-not-allowed opacity-50" : "hover:bg-field"
+      }`}
+    >
+      <span className="min-w-0 flex-1">
+        <span className="block text-[12px] text-fg">{COMPONENTIZE_LABEL}</span>
+        <span aria-hidden className="block text-[11px] leading-snug text-muted">{COMPONENTIZE_HINT}</span>
+      </span>
+      {/* Hueco fijo: el texto no salta al marcar o desmarcar. */}
+      <span aria-hidden className="mt-0.5 flex size-3 shrink-0 items-center justify-center">
+        {on && <Check size={12} className="text-accent-soft" />}
+      </span>
+    </button>
+  );
+}
+
+const toggleComponentize = (on: boolean) => setCaptureField({ componentize: !on });
+
+/** «Más opciones» (`MoreHorizontal`): ajustes de la conversión; lo elegido va en el tooltip del disparador. */
+function MoreMenu({ componentize, disabled }: { componentize: boolean; disabled: boolean }) {
+  const tip = moreTip(componentize);
+  return (
+    <Popover
+      align="right"
+      label={MORE_LABEL}
+      className="w-[264px]"
+      trigger={() => (
+        <button
+          type="button"
+          aria-label={MORE_LABEL}
+          data-tip={disabled ? `${tip}. ${BUSY_REASON}` : tip}
+          className="flex size-[var(--control-height-md)] shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-control)] text-fg transition-colors duration-150 hover:bg-panel-hi aria-expanded:bg-panel-hi motion-reduce:transition-none"
+        >
+          <MoreHorizontal size={14} aria-hidden />
+        </button>
+      )}
+    >
+      {(close) => (
+        <ComponentizeItem
+          on={componentize}
+          disabled={disabled}
+          onToggle={() => {
+            close();
+            toggleComponentize(componentize);
+          }}
+        />
+      )}
+    </Popover>
+  );
+}
+
+/** Por debajo de 400 px: región, retardo y agrupar en un solo menú, con lo elegido en el tooltip del disparador. */
+function OptionsMenu({ region, delay, componentize, disabled }: { region: CaptureRegionKind; delay: CaptureDelay; componentize: boolean; disabled: boolean }) {
   const tip = optionsTip(region, delay);
   return (
     <Popover
       align="right"
       label={OPTIONS_LABEL}
-      className="min-w-[180px]"
+      className="w-[264px]"
       trigger={() => (
         <button
           type="button"
@@ -354,6 +427,15 @@ function OptionsMenu({ region, delay, disabled }: { region: CaptureRegionKind; d
               }} />
             ))}
           </div>
+          <div role="separator" className="my-1 h-px bg-line" />
+          <ComponentizeItem
+            on={componentize}
+            disabled={disabled}
+            onToggle={() => {
+              close();
+              toggleComponentize(componentize);
+            }}
+          />
         </>
       )}
     </Popover>

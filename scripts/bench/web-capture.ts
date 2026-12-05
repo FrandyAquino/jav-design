@@ -5,10 +5,15 @@
  *
  *   npx tsx scripts/bench/web-capture.ts [--fixture a,b|iconos] [--iterations N] [--rows 100,2000,10000]
  *                                        [--extractor v1,v2,auto] [--warmup N] [--port 0|4880-4889] [--out x.json]
+ *                                        [--simplify on,off] [--componentize on,off]
  *
  * - `--extractor v1,v2`: cada caso corre con cada extractor en el mismo proceso, uno detrás de otro (no se mezclan
  *   corridas de dos extractores en paralelo). La tabla final compara v2 con v1 por caso (p50 de `total` y de
  *   `extract`→`applyOps`) y cuenta las reservas por motivo (`auto`) o los fallos de v2 (`v2`).
+ * - Escalado (spec 066 · F3-T8): `--simplify on,off` corre cada caso de v2/auto con y sin aplanar (sin aplanar = el
+ *   hilo del decodificador con `noSimplifyHooks.ts`; v1 nunca aplana, así que solo corre `on`) y `--componentize on`
+ *   convierte como la captura en vivo y comprueba la paridad de lo que se pinta (`componentParity.ts`). La tabla
+ *   `escalado` compara nodos del árbol y del documento de cada caso con su `simplify off`.
  * - Sin red real: el servidor de fixtures escucha en 127.0.0.1 y la política del runner solo deja pasar su puerto;
  *   si el registro del servidor ve una petición que no viene de loopback, el banco sale con 1.
  * - Temporales: perfiles de Chrome y `JAV_PRIVATE_DIR` en una carpeta propia que se borra al terminar.
@@ -49,6 +54,13 @@ const MAX_ITERATIONS = 1000;
  */
 export const BENCH_ONLY_FIXTURES: readonly ManifestFixture[] = Object.freeze([
   { name: "iconos", file: "bench/iconos.html", device: "desktop", regions: [], target: [], canary: false },
+  /**
+   * `envoltorios` (spec 066 · F3-T8): marcado típico de una app de React/Next con envoltorios de un solo hijo sin
+   * pintura (raíz de la app, contenedores, columnas, `<div><div>…`), 12 tarjetas y 24 filas repetidas. Es la página con
+   * la que se mide el objetivo de D7 (30–60 % menos nodos) y la paridad de componentizar; los fixtures del manifiesto
+   * casi no tienen envoltorios. Regiones para `check-web-capture.ts --fixture envoltorios` (sin presupuesto propio).
+   */
+  { name: "envoltorios", file: "bench/envoltorios.html", device: "desktop", regions: ["cabecera", "tarjetas", "lista"], target: [], canary: true },
 ]);
 const MAX_WARMUP = 20;
 
@@ -59,6 +71,10 @@ export interface BenchArgs {
   rows: number[] | null;
   /** v1/v2/auto en el mismo proceso (spec 066 · F1-T10). */
   extractors: RunnerExtractor[];
+  /** Aplanado del decodificador de v2 (spec 066 · F3-T8): `[true]` por defecto. */
+  simplify: boolean[];
+  /** Agrupar repeticiones como la captura en vivo (F3-T8): `[false]` por defecto. */
+  componentize: boolean[];
   port: number;
   out: string | null;
   help: boolean;
@@ -66,7 +82,7 @@ export interface BenchArgs {
 
 export class ArgError extends Error {}
 
-const FLAGS = ["--fixture", "--iterations", "--warmup", "--rows", "--extractor", "--port", "--out"] as const;
+const FLAGS = ["--fixture", "--iterations", "--warmup", "--rows", "--extractor", "--port", "--out", "--simplify", "--componentize"] as const;
 type Flag = (typeof FLAGS)[number];
 
 function intIn(flag: string, raw: string, min: number, max: number): number {
@@ -74,6 +90,14 @@ function intIn(flag: string, raw: string, min: number, max: number): number {
   const n = Number(raw);
   if (n < min || n > max) throw new ArgError(`${flag} ${n} está fuera de ${min}–${max}.`);
   return n;
+}
+
+/** `on,off` → `[true, false]` (en ese orden, sin repetir). */
+function onOffList(flag: string, raw: string): boolean[] {
+  return list(flag, raw).map((v) => {
+    if (v !== "on" && v !== "off") throw new ArgError(`${flag} «${v}»: usa on, off u on,off.`);
+    return v === "on";
+  });
 }
 
 function list(flag: string, raw: string): string[] {
@@ -124,6 +148,8 @@ export function parseArgs(argv: readonly string[]): BenchArgs {
     warmup: intIn("--warmup", get("--warmup") ?? "1", 0, MAX_WARMUP),
     rows,
     extractors,
+    simplify: onOffList("--simplify", get("--simplify") ?? "on"),
+    componentize: onOffList("--componentize", get("--componentize") ?? "off"),
     port,
     out: get("--out") ?? null,
     help,
@@ -136,6 +162,8 @@ const USAGE = `Uso: npx tsx scripts/bench/web-capture.ts [opciones]
   --warmup N            corridas descartadas antes de medir (0–${MAX_WARMUP}; 1 por defecto)
   --rows 100,2000       tamaños de «${ROWS_FIXTURE}» (${ROWS_RANGE.min}–${ROWS_RANGE.max}; por defecto ${DEFAULT_ROWS.join(",")})
   --extractor v1,v2     extractores a comparar (${RUNNER_EXTRACTORS.join(", ")}; v1 por defecto)
+  --simplify on,off     aplanar envoltorios en v2/auto (on por defecto; off = hilo sin aplanar, solo bancos)
+  --componentize on,off agrupar repeticiones como la captura en vivo y comprobar la paridad (off por defecto)
   --port 0              puerto del servidor de fixtures (0 o 4880–4889)
   --out x.json          JSON del resultado (por defecto .factory/perf/web-capture-<fecha>.json)`;
 
@@ -188,6 +216,8 @@ export interface CaseReport {
   fixture: string;
   rows: number | null;
   extractor: RunnerExtractor;
+  simplify: boolean;
+  componentize: boolean;
   device: string;
   iterations: number;
   failures: { iteration: number; code: string }[];
@@ -203,6 +233,12 @@ export interface CaseReport {
   gc: { samplesWithGc: number; gcPauses: number; gcTotalMs: number };
   requests: { total: number; rejected: number; onlyLoopback: boolean };
   warnings: string[];
+  /** Escalado (F3-T8): nodos del árbol web, envoltorios que quedarían por aplanar y, con `componentize`, la paridad. */
+  scale: {
+    treeNodes: Summary;
+    flattenable: Summary;
+    componentize: { components: Summary; instances: Summary; nodesPlain: Summary; parityMismatches: number; parityChecked: number; paritySubpixel: number; parityMaxSubpixel: number } | null;
+  };
 }
 
 const round = (v: number) => Math.round(v * 1000) / 1000;
@@ -217,9 +253,11 @@ const errorCode = (e: unknown) =>
 async function runCase(
   c: BenchCase,
   extractor: RunnerExtractor,
+  scale: { simplify: boolean; componentize: boolean },
   opts: { server: Awaited<ReturnType<typeof startFixtureServer>>; chromePath: string; tmpRoot: string; iterations: number; warmup: number; signal: AbortSignal },
 ): Promise<CaseReport> {
-  const run = () => runCapture({ server: opts.server, fixture: c.fixture, extractor, chromePath: opts.chromePath, tmpRoot: opts.tmpRoot, signal: opts.signal });
+  const run = () =>
+    runCapture({ server: opts.server, fixture: c.fixture, extractor, chromePath: opts.chromePath, tmpRoot: opts.tmpRoot, signal: opts.signal, simplify: scale.simplify, componentize: scale.componentize });
   const failures: CaseReport["failures"] = [];
   for (let i = 0; i < opts.warmup; i++) {
     try {
@@ -260,6 +298,8 @@ async function runCase(
     fixture: c.fixture.name,
     rows: c.rows,
     extractor,
+    simplify: scale.simplify,
+    componentize: scale.componentize,
     device: c.fixture.device,
     iterations: opts.iterations,
     failures,
@@ -291,7 +331,27 @@ async function runCase(
     },
     // Avisos del conversor: códigos fijos de `webImportOp`, sin texto de la página.
     warnings: [...new Set(results.flatMap((r) => r.warnings))],
+    scale: {
+      treeNodes: summarize(results.map((r) => r.scale.treeNodes)),
+      flattenable: summarize(results.map((r) => r.scale.flattenable)),
+      componentize: scale.componentize
+        ? {
+            components: summarize(results.map((r) => r.scale.componentize?.components ?? 0)),
+            instances: summarize(results.map((r) => r.scale.componentize?.instances ?? 0)),
+            nodesPlain: summarize(results.map((r) => r.scale.componentize?.nodesPlain ?? 0)),
+            parityMismatches: results.reduce((s, r) => s + (r.scale.componentize?.parity.mismatches ?? 0), 0),
+            parityChecked: results.reduce((s, r) => s + (r.scale.componentize?.parity.checked ?? 0), 0),
+            paritySubpixel: results.reduce((s, r) => s + (r.scale.componentize?.parity.subpixel ?? 0), 0),
+            parityMaxSubpixel: results.reduce((m, r) => Math.max(m, r.scale.componentize?.parity.maxSubpixel ?? 0), 0),
+          }
+        : null,
+    },
   };
+}
+
+/** Etiqueta de un informe: `tabla@2000 · v2` más `sin aplanar`/`componentes` cuando no son los de por defecto. */
+export function reportLabel(r: Pick<CaseReport, "case" | "extractor" | "simplify" | "componentize">): string {
+  return `${r.case} · ${r.extractor}${r.simplify ? "" : " · sin aplanar"}${r.componentize ? " · comp." : ""}`;
 }
 
 /** Filas para `printTable`: etapas, total y bloqueo del hilo. `gc%` es por corrida completa, no por etapa. */
@@ -299,7 +359,7 @@ export function tableRows(reports: readonly CaseReport[]): BenchResult[] {
   const rows: BenchResult[] = [];
   for (const r of reports) {
     const gc = { samplesWithGc: r.gc.samplesWithGc, gcPauses: r.gc.gcPauses, gcTotalMs: r.gc.gcTotalMs, p99WithoutGc: "insuficiente" as const };
-    const prefix = `${r.case} · ${r.extractor}`;
+    const prefix = reportLabel(r);
     const push = (name: string, s: Summary) => {
       if (s.n) rows.push({ name: `${prefix} · ${name}`, ...s, gc });
     };
@@ -319,7 +379,7 @@ function printSizes(reports: readonly CaseReport[]) {
     const produced = Object.entries(r.extract.produced).map(([k, v]) => `${k}×${v}`).join(" ");
     const fallbacks = Object.entries(r.extract.fallbacks).map(([k, v]) => `${k}×${v}`).join(" ");
     console.log(
-      `${`${r.case} · ${r.extractor}`.slice(0, 26).padEnd(26)} ${pad(s.snapshotBytes.p50, 11)} ${pad(s.treeChars.p50, 13)} ${pad(s.nodesCreated.p50, 7)} ${pad(s.images.p50, 9)} ${pad(s.docJsonChars.p50, 11)} ${pad(r.mainThread.maxGapToConvertMs.p50, 14)} ${pad(r.mainThread.maxGapToConvertMs.max, 7)} ${pad(r.failures.length, 7)}  ${produced}${fallbacks ? ` / ${fallbacks}` : ""}`,
+      `${reportLabel(r).slice(0, 26).padEnd(26)} ${pad(s.snapshotBytes.p50, 11)} ${pad(s.treeChars.p50, 13)} ${pad(s.nodesCreated.p50, 7)} ${pad(s.images.p50, 9)} ${pad(s.docJsonChars.p50, 11)} ${pad(r.mainThread.maxGapToConvertMs.p50, 14)} ${pad(r.mainThread.maxGapToConvertMs.max, 7)} ${pad(r.failures.length, 7)}  ${produced}${fallbacks ? ` / ${fallbacks}` : ""}`,
     );
   }
 }
@@ -335,6 +395,7 @@ const workP50 = (r: CaseReport): number | null => {
 export interface ExtractorComparison {
   case: string;
   extractor: RunnerExtractor;
+  componentize: boolean;
   totalP50: number;
   totalV1P50: number;
   /** (total / total v1 − 1) × 100. Criterio de la fase 1: ≤ 10. */
@@ -347,12 +408,13 @@ export interface ExtractorComparison {
 export function compareWithV1(reports: readonly CaseReport[]): ExtractorComparison[] {
   const out: ExtractorComparison[] = [];
   for (const r of reports) {
-    if (r.extractor === "v1" || !r.totalMs.n) continue;
-    const base = reports.find((b) => b.case === r.case && b.extractor === "v1" && b.totalMs.n);
+    if (r.extractor === "v1" || !r.totalMs.n || !r.simplify) continue;
+    const base = reports.find((b) => b.case === r.case && b.extractor === "v1" && b.componentize === r.componentize && b.totalMs.n);
     if (!base) continue;
     out.push({
       case: r.case,
       extractor: r.extractor,
+      componentize: r.componentize,
       totalP50: r.totalMs.p50,
       totalV1P50: base.totalMs.p50,
       totalDeltaPct: round((r.totalMs.p50 / base.totalMs.p50 - 1) * 100),
@@ -363,15 +425,85 @@ export function compareWithV1(reports: readonly CaseReport[]): ExtractorComparis
   return out;
 }
 
+export interface ScaleComparison {
+  case: string;
+  extractor: RunnerExtractor;
+  componentize: boolean;
+  /** p50 de nodos del árbol web sin y con aplanado y reducción (%). */
+  treeNodesOff: number;
+  treeNodesOn: number;
+  treeReductionPct: number;
+  /** p50 de nodos del documento sin y con aplanado y reducción (%). */
+  docNodesOff: number;
+  docNodesOn: number;
+  docReductionPct: number;
+  /** p50 de `total` sin y con aplanado (ms). */
+  totalOffP50: number;
+  totalOnP50: number;
+}
+
+/** Puro: cada caso de v2/auto con aplanado frente al mismo sin aplanar (p50; mismo `componentize`). */
+export function compareSimplify(reports: readonly CaseReport[]): ScaleComparison[] {
+  const out: ScaleComparison[] = [];
+  const pct = (off: number, on: number) => (off > 0 ? round((1 - on / off) * 100) : 0);
+  for (const on of reports) {
+    if (!on.simplify || on.extractor === "v1" || !on.totalMs.n) continue;
+    const off = reports.find((b) => b.case === on.case && b.extractor === on.extractor && b.componentize === on.componentize && !b.simplify && b.totalMs.n);
+    if (!off) continue;
+    out.push({
+      case: on.case,
+      extractor: on.extractor,
+      componentize: on.componentize,
+      treeNodesOff: off.scale.treeNodes.p50,
+      treeNodesOn: on.scale.treeNodes.p50,
+      treeReductionPct: pct(off.scale.treeNodes.p50, on.scale.treeNodes.p50),
+      docNodesOff: off.sizes.nodesCreated.p50,
+      docNodesOn: on.sizes.nodesCreated.p50,
+      docReductionPct: pct(off.sizes.nodesCreated.p50, on.sizes.nodesCreated.p50),
+      totalOffP50: off.totalMs.p50,
+      totalOnP50: on.totalMs.p50,
+    });
+  }
+  return out;
+}
+
+function printScale(reports: readonly CaseReport[], rows: readonly ScaleComparison[]) {
+  const pad = (v: unknown, w: number) => String(v ?? "—").padStart(w);
+  if (rows.length) {
+    console.log(`\n${"escalado (aplanar)".padEnd(30)} ${pad("árbol off", 10)} ${pad("on", 7)} ${pad("−%", 7)} ${pad("doc off", 8)} ${pad("on", 7)} ${pad("−%", 7)} ${pad("total off", 10)} ${pad("on", 8)}`);
+    for (const c of rows) {
+      console.log(
+        `${`${c.case} · ${c.extractor}${c.componentize ? " · comp." : ""}`.slice(0, 30).padEnd(30)} ${pad(c.treeNodesOff, 10)} ${pad(c.treeNodesOn, 7)} ${pad(c.treeReductionPct, 7)} ${pad(c.docNodesOff, 8)} ${pad(c.docNodesOn, 7)} ${pad(c.docReductionPct, 7)} ${pad(c.totalOffP50, 10)} ${pad(c.totalOnP50, 8)}`,
+      );
+    }
+  }
+  const grouped = reports.filter((r) => r.scale.componentize);
+  if (grouped.length) {
+    console.log(`\n${"componentizar".padEnd(30)} ${pad("componentes", 12)} ${pad("instancias", 11)} ${pad("doc sin agrupar", 16)} ${pad("doc", 7)} ${pad("paridad (distintos/comparados)", 31)} ${pad("< 1 px (máx.)", 16)}`);
+    for (const r of grouped) {
+      const g = r.scale.componentize!;
+      console.log(
+        `${reportLabel(r).slice(0, 30).padEnd(30)} ${pad(g.components.p50, 12)} ${pad(g.instances.p50, 11)} ${pad(g.nodesPlain.p50, 16)} ${pad(r.sizes.nodesCreated.p50, 7)} ${pad(`${g.parityMismatches}/${g.parityChecked}`, 31)} ${pad(`${g.paritySubpixel} (${g.parityMaxSubpixel})`, 16)}`,
+      );
+    }
+  }
+}
+
 function printComparison(rows: readonly ExtractorComparison[]) {
   if (!rows.length) return;
   const pad = (v: unknown, w: number) => String(v ?? "—").padStart(w);
   console.log(`\n${"caso".padEnd(26)} ${pad("total p50", 10)} ${pad("v1 p50", 10)} ${pad("Δ %", 8)} ${pad("extract→applyOps", 17)} ${pad("v1", 8)}  ≤ v1 + 10 %`);
   for (const c of rows) {
     console.log(
-      `${`${c.case} · ${c.extractor}`.slice(0, 26).padEnd(26)} ${pad(c.totalP50, 10)} ${pad(c.totalV1P50, 10)} ${pad(c.totalDeltaPct, 8)} ${pad(c.workP50, 17)} ${pad(c.workV1P50, 8)}  ${c.totalDeltaPct <= 10 ? "sí" : "NO"}`,
+      `${`${c.case} · ${c.extractor}${c.componentize ? " · comp." : ""}`.slice(0, 26).padEnd(26)} ${pad(c.totalP50, 10)} ${pad(c.totalV1P50, 10)} ${pad(c.totalDeltaPct, 8)} ${pad(c.workP50, 17)} ${pad(c.workV1P50, 8)}  ${c.totalDeltaPct <= 10 ? "sí" : "NO"}`,
     );
   }
+}
+
+/** Puro: combinaciones de escalado de un extractor. v1 no aplana: solo `simplify: true` (el árbol es el mismo). */
+export function scaleVariants(extractor: RunnerExtractor, args: Pick<BenchArgs, "simplify" | "componentize">): { simplify: boolean; componentize: boolean }[] {
+  const simplify = extractor === "v1" ? [true] : args.simplify;
+  return simplify.flatMap((s) => args.componentize.map((c) => ({ simplify: s, componentize: c })));
 }
 
 // ── Principal ───────────────────────────────────────────────────────────────
@@ -419,9 +551,11 @@ async function main(): Promise<number> {
   try {
     for (const c of cases) {
       for (const extractor of args.extractors) {
-        process.stderr.write(`▶ ${c.label} · ${extractor} `);
-        reports.push(await runCase(c, extractor, { server, chromePath, tmpRoot, iterations: args.iterations, warmup: args.warmup, signal: controller.signal }));
-        process.stderr.write("\n");
+        for (const scale of scaleVariants(extractor, args)) {
+          process.stderr.write(`▶ ${reportLabel({ case: c.label, extractor, ...scale })} `);
+          reports.push(await runCase(c, extractor, scale, { server, chromePath, tmpRoot, iterations: args.iterations, warmup: args.warmup, signal: controller.signal }));
+          process.stderr.write("\n");
+        }
       }
     }
   } catch (e) {
@@ -443,6 +577,9 @@ async function main(): Promise<number> {
   printSizes(reports);
   const comparison = compareWithV1(reports);
   printComparison(comparison);
+  const scaleComparison = compareSimplify(reports);
+  printScale(reports, scaleComparison);
+  const parityMismatches = reports.reduce((s, r) => s + (r.scale.componentize?.parityMismatches ?? 0), 0);
 
   const failures = reports.reduce((s, r) => s + r.failures.length, 0);
   const offLoopback = reports.filter((r) => !r.requests.onlyLoopback).map((r) => r.case);
@@ -452,9 +589,10 @@ async function main(): Promise<number> {
     JSON.stringify(
       {
         env: { ...env, chrome },
-        config: { iterations: args.iterations, warmup: args.warmup, extractors: args.extractors, cases: cases.map((c) => c.label), port: args.port, interrupted },
+        config: { iterations: args.iterations, warmup: args.warmup, extractors: args.extractors, simplify: args.simplify, componentize: args.componentize, cases: cases.map((c) => c.label), port: args.port, interrupted },
         results: reports,
         comparison,
+        scaleComparison,
       },
       null,
       2,
@@ -463,7 +601,8 @@ async function main(): Promise<number> {
   console.log(`\n${out}`);
   if (offLoopback.length) console.error(`peticiones fuera de loopback en: ${offLoopback.join(", ")}`);
   if (failures) console.error(`${failures} corridas fallidas (ver «failures» en el JSON).`);
-  return interrupted || failures || offLoopback.length ? 1 : 0;
+  if (parityMismatches) console.error(`componentizar: ${parityMismatches} nodo(s) se pintarían distinto (ver «scale.componentize» en el JSON).`);
+  return interrupted || failures || offLoopback.length || parityMismatches ? 1 : 0;
 }
 
 // Solo al ejecutarlo: las pruebas importan `planCases` sin lanzar el banco.

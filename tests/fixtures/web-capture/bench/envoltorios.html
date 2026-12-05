@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Banco · envoltorios de framework</title>
+<style>
+  /*
+   * Banco de escalado (spec 066 · F3-T8). Marcado típico de una app de React/Next con utilidades: raíz de la app
+   * (`#__next`, proveedor de tema), contenedores centrados, columnas de rejilla y envoltorios de un solo hijo alrededor
+   * de botones, textos y bloques (`<div><div>…</div></div>` de componentes compuestos, portales y `Slot`). Sin estilos
+   * que pinten en esos envoltorios: el relleno y el ancho máximo no se ven. Las tarjetas, la lista y la cabecera sí
+   * pintan. Determinista (sin red ni azar). Fuente: Inter del servidor de fixtures (D14).
+   */
+  @font-face { font-family: "Inter"; src: url("../fonts/inter.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: block; }
+  button, input, select, textarea { font-family: inherit; }
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { font: 14px/1.45 Inter, sans-serif; color: #1c2330; background: #f6f7f9; }
+  .contenedor { max-width: 1180px; margin: 0 auto; padding: 0 28px; }
+  .cabecera { background: #101826; color: #fff; }
+  .fila { height: 56px; display: flex; align-items: center; justify-content: space-between; }
+  .marca { color: #fff; font-weight: 700; text-decoration: none; }
+  nav ul { display: flex; gap: 18px; margin: 0; padding: 0; list-style: none; }
+  nav a { color: #9aa6b8; text-decoration: none; }
+  .boton { font-size: 13px; color: #fff; background: #2f6fde; border: 0; border-radius: 8px; padding: 7px 14px; }
+  main { padding: 24px 0 40px; }
+  .pila > * + * { margin-top: 20px; }
+  h1 { font-size: 22px; margin: 0; }
+  .subtitulo { margin: 4px 0 0; color: #5d6675; }
+  .rejilla { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+  .tarjeta { height: 132px; background: #fff; border: 1px solid #e3e6eb; border-radius: 12px; }
+  .tarjeta-cuerpo { padding: 14px 16px; }
+  .tarjeta h3 { font-size: 15px; margin: 0; }
+  .tarjeta p { margin: 4px 0 8px; color: #5d6675; }
+  .meta { font-size: 12px; color: #1f8a5b; }
+  .lista { background: #fff; border: 1px solid #e3e6eb; border-radius: 12px; padding: 6px 0; }
+  .item-inner { padding: 0 16px; }
+  .item-fila { height: 44px; display: flex; align-items: center; gap: 12px; }
+  .avatar { width: 28px; height: 28px; border-radius: 50%; background: #dbe5f8; }
+  .item-texto { color: #1c2330; }
+  .pie { color: #5d6675; font-size: 12px; padding: 16px 0 32px; }
+</style>
+</head>
+<body>
+  <div id="__next">
+    <div data-tema="claro">
+      <div class="app">
+        <header class="cabecera" data-capture-region="cabecera">
+          <div class="contenedor">
+            <div class="fila">
+              <div><div><a class="marca" href="#">Panel</a></div></div>
+              <nav><ul id="menu"></ul></nav>
+              <div><div><div><button class="boton" type="button">Nuevo informe</button></div></div></div>
+            </div>
+          </div>
+        </header>
+        <main>
+          <div class="contenedor">
+            <div class="pila">
+              <div><div><div><h1>Proyectos activos</h1><p class="subtitulo">Resumen de la semana</p></div></div></div>
+              <div class="rejilla" id="rejilla" data-capture-region="tarjetas"></div>
+              <div><div><div class="lista" id="lista" data-capture-region="lista"></div></div></div>
+            </div>
+          </div>
+        </main>
+        <div class="contenedor"><div><div><p class="pie">Ref. CANARIO-066 · Datos de ejemplo del banco</p></div></div></div>
+      </div>
+    </div>
+  </div>
+<script>
+  (function () {
+    // `<div><div>…</div></div>`: envoltorios de un solo hijo, como los que dejan los componentes compuestos.
+    function envolver(el, niveles) {
+      for (var i = 0; i < niveles; i++) {
+        var d = document.createElement("div");
+        d.appendChild(el);
+        el = d;
+      }
+      return el;
+    }
+    function texto(etiqueta, clase, contenido) {
+      var el = document.createElement(etiqueta);
+      if (clase) el.className = clase;
+      el.textContent = contenido;
+      return el;
+    }
+    var menu = document.getElementById("menu");
+    ["Inicio", "Proyectos", "Equipo", "Informes"].forEach(function (n) {
+      var li = document.createElement("li");
+      var a = texto("a", "", n);
+      a.href = "#";
+      li.appendChild(a);
+      menu.appendChild(li);
+    });
+    var nombres = ["Atlas", "Brisa", "Cobalto", "Delta", "Eco", "Faro", "Gema", "Halo", "Iris", "Jade", "Kilo", "Luna"];
+    var rejilla = document.getElementById("rejilla");
+    nombres.forEach(function (n, i) {
+      var cuerpo = document.createElement("div");
+      cuerpo.className = "tarjeta-cuerpo";
+      var pila = document.createElement("div");
+      pila.appendChild(texto("h3", "", "Proyecto " + n));
+      pila.appendChild(texto("p", "", (3 + i) + " tareas abiertas"));
+      pila.appendChild(envolver(texto("span", "meta", "Al día"), 2));
+      cuerpo.appendChild(pila);
+      var tarjeta = document.createElement("div");
+      tarjeta.className = "tarjeta";
+      tarjeta.appendChild(cuerpo);
+      rejilla.appendChild(envolver(tarjeta, 2));
+    });
+    var lista = document.getElementById("lista");
+    for (var i = 0; i < 24; i++) {
+      var fila = document.createElement("div");
+      fila.className = "item-fila";
+      var avatar = document.createElement("div");
+      avatar.className = "avatar";
+      fila.appendChild(avatar);
+      fila.appendChild(envolver(texto("span", "item-texto", "Revisión " + (i + 1) + " · " + nombres[i % nombres.length]), 2));
+      var interior = document.createElement("div");
+      interior.className = "item-inner";
+      interior.appendChild(fila);
+      var item = envolver(interior, 1);
+      item.setAttribute("role", "listitem");
+      lista.appendChild(envolver(item, 1));
+    }
+    // Lista solo con Inter cargada: nunca se captura con la fuente de reserva.
+    document.fonts.load('400 14px "Inter"').then(function (caras) {
+      if (!caras.length) console.error("fixture: Inter no cargó");
+      document.documentElement.dataset.captureReady = "1";
+    }, function () {
+      console.error("fixture: Inter no cargó");
+      document.documentElement.dataset.captureReady = "1";
+    });
+  })();
+</script>
+</body>
+</html>

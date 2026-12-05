@@ -5,6 +5,7 @@
 // `net.ts` en tiempo de ejecución: `net.ts` crea la instancia con su transporte.
 import {
   CAPTURE_BLOCK_KINDS,
+  CAPTURE_COMPONENTIZE_DEFAULT,
   CAPTURE_BROWSER_STATES,
   CAPTURE_DELAYS,
   CAPTURE_ERROR_CODES,
@@ -48,6 +49,11 @@ export interface CaptureResult extends ImportWebResult {
   svgs: number;
   placeholders: number;
   blocked: number;
+  /**
+   * Repeticiones agrupadas en componentes (spec 066 · D7, F3-T6/F3-T7: componentes principales + instancias). Solo
+   * una cifra; ausente si el mensaje no la trae o no es un entero ≥ 0 (se lee como 0).
+   */
+  components?: number;
 }
 
 /** Fantasma (D9): captura JPEG en coordenadas del mundo, en el sitio donde caerá el lote. */
@@ -202,6 +208,7 @@ export function captureResultOf(msg: Record<string, unknown>): CaptureResult | n
     svgs: count(msg.svgs),
     placeholders: count(msg.placeholders),
     blocked: count(msg.blocked),
+    ...(typeof msg.components === "number" && Number.isSafeInteger(msg.components) && msg.components >= 0 ? { components: msg.components } : {}),
     warnings,
   };
 }
@@ -243,9 +250,12 @@ export function createCaptureClient(transport: CaptureTransport) {
     close(): Promise<void> {
       return start<void>("capture:close", KIND.close, {}, CAPTURE_CLIENT_TIMEOUTS.close).promise;
     },
-    /** Campo a campo: el servidor fija documento, página, firma y sitio (nada de eso sale de aquí). */
-    take(input: { region: CaptureRegionKind; delayMs: CaptureDelay }, onEvent: (event: CaptureTakeEvent) => void): CaptureTakeHandle {
-      if (!isCaptureRegion(input.region) || !isCaptureDelay(input.delayMs)) {
+    /**
+     * Campo a campo: el servidor fija documento, página, firma y sitio (nada de eso sale de aquí). `componentize`
+     * (F3-T7) solo viaja si difiere de `CAPTURE_COMPONENTIZE_DEFAULT`: ausente vale lo mismo en el servidor.
+     */
+    take(input: { region: CaptureRegionKind; delayMs: CaptureDelay; componentize?: boolean }, onEvent: (event: CaptureTakeEvent) => void): CaptureTakeHandle {
+      if (!isCaptureRegion(input.region) || !isCaptureDelay(input.delayMs) || (input.componentize !== undefined && typeof input.componentize !== "boolean")) {
         return { ref: "", promise: Promise.reject(new CaptureRequestError(FALLBACK_TEXT, null)), cancel: () => {} };
       }
       let ref = "";
@@ -253,7 +263,11 @@ export function createCaptureClient(transport: CaptureTransport) {
       const started = start<CaptureResult>(
         "capture:take",
         KIND.take,
-        { region: input.region, delayMs: input.delayMs },
+        {
+          region: input.region,
+          delayMs: input.delayMs,
+          ...(input.componentize !== undefined && input.componentize !== CAPTURE_COMPONENTIZE_DEFAULT ? { componentize: input.componentize } : {}),
+        },
         CAPTURE_CLIENT_TIMEOUTS.take + input.delayMs,
         { data: onEvent, onTimeout: cancelOnServer },
       );
