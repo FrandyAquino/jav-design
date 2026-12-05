@@ -36,6 +36,8 @@ export const DESKTOP_SESSION_LIMITS = Object.freeze({
   folderMs: 600_000,
   /** DNS de la navegación de la barra. */
   lookupMs: 3000,
+  /** «Cerrar sesión y borrar datos»: hasta que el escritorio confirma que vació la partición (F4-T5). */
+  clearMs: 15_000,
 });
 
 /** Mundo aislado de la extracción y de la medida del elemento elegido (el mismo nombre que `headedSource`). */
@@ -164,6 +166,8 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
   let disposed = false;
   let conn: DesktopConnection | null = null;
   let offNotice: (() => void) | null = null;
+  /** Oyente de `Page.frameNavigated` de la conexión vigente. */
+  let offFrame: (() => void) | null = null;
   let collector: Promise<ResourceCollector | null> | null = null;
   let running: { ctrl: AbortController; died: boolean } | null = null;
   let picking: AbortController | null = null;
@@ -252,13 +256,27 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     for (const fn of [...waiters]) fn(n);
   };
 
+  /**
+   * El marco principal navegó (también dentro de la misma URL: recargar, un formulario que vuelve a sí mismo o una
+   * SPA que reemplaza el documento): el `backendNodeId` elegido ya no apunta al mismo elemento.
+   */
+  const onFrameNavigated = (params: CdpParams, sessionId?: string) => {
+    if (sessionId !== DESKTOP_MAIN_SESSION || rec(params.frame).parentId !== undefined) return;
+    if (!picked) return;
+    picked = null;
+    emit();
+  };
+
   const attach = (c: DesktopConnection | null) => {
     offNotice?.();
     offNotice = null;
+    offFrame?.();
+    offFrame = null;
     conn = c;
     dropCollector();
     if (c) {
       offNotice = c.onNotice((n) => onNotice(c, n));
+      offFrame = c.cdp.on("Page.frameNavigated", onFrameNavigated);
       return;
     }
     // Puente perdido: el escritorio cierra la vista (D13). Quien era dueño lo sigue siendo («Abrir de nuevo»).
@@ -595,9 +613,28 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     take,
     async clearData(who) {
       if (owner !== null && owner !== who) throw new CaptureError("otherOwner");
-      // La partición de la vista la borra el escritorio al cerrar (F4-T5); aquí solo se cierra.
+      // Primero se cierra la vista; luego el escritorio vacía `persist:jav-capture` y lo confirma (F4-T5). Sin
+      // puente o sin confirmación no se puede afirmar que se borró: falla (la persona ve `ok: false`).
       shut();
       if (who !== null && owner === who) owner = null;
+      const c = conn;
+      if (!c || c.closed()) {
+        log("escritorio:clearSinPuente");
+        throw new CaptureError("convert");
+      }
+      const cleared = waitNotice<boolean>(
+        (n) => {
+          if (n === null) throw new CaptureError("convert");
+          return n.t === "cleared" ? n.ok : undefined;
+        },
+        limits.clearMs,
+        () => new CaptureError("convert"),
+      );
+      c.view({ t: "view", op: "clearData" });
+      if (!(await cleared)) {
+        log("escritorio:clearFallo");
+        throw new CaptureError("convert");
+      }
     },
     onView(fn) {
       viewers.add(fn);
@@ -612,6 +649,8 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       offConnection();
       offNotice?.();
       offNotice = null;
+      offFrame?.();
+      offFrame = null;
       viewers.clear();
       waiters.clear();
     },

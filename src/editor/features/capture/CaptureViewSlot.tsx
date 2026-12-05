@@ -1,0 +1,126 @@
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { AppWindow, Loader2, TriangleAlert } from "lucide-react";
+import { ResizeHandle, usePanelWidth } from "../../ui/ResizeHandle.tsx";
+import { getCapture, publishCaptureViewRect, subscribeCapture } from "../../state/capture.ts";
+import {
+  DEVTOOLS_TEXT,
+  HIDDEN_VIEW_RECT,
+  slotWidthFor,
+  urlLabel,
+  VIEW_HIDDEN_TEXT,
+  VIEW_LOADING_TEXT,
+  VIEW_OVERLAY_SELECTOR,
+  VIEW_RESIZE_LABEL,
+  VIEW_SLOT_LABEL,
+  viewRectFor,
+  type SlotRect,
+} from "./captureBarModel.ts";
+
+/**
+ * Zona de la vista integrada del escritorio (spec 066 · fase 4, F4-T7), dividida a la izquierda del lienzo. El
+ * escritorio pinta su `WebContentsView` encima de este hueco con el rectángulo que publica aquí (como mucho uno
+ * por fotograma, `publishCaptureViewRect`). La vista nativa se pinta encima de todo el DOM: mientras un diálogo,
+ * menú, popover, la paleta ⌘K o un aviso cruza la zona se publica `w = h = 0` (vista oculta) y el hueco explica por
+ * qué. En el navegador no hay vista: el hueco es lo que se ve.
+ */
+export function CaptureViewSlot() {
+  const s = useSyncExternalStore(subscribeCapture, getCapture);
+  if (s.bar !== "shown" || !s.embedded || s.browser !== "open") return null;
+  return <Slot devtools={s.devtools} navigating={s.navigating} url={s.url} />;
+}
+
+const toRect = (r: DOMRect): SlotRect => ({ x: r.left, y: r.top, w: r.width, h: r.height });
+
+function overlayRects(): SlotRect[] {
+  return [...document.querySelectorAll<HTMLElement>(VIEW_OVERLAY_SELECTOR)].map((el) => toRect(el.getBoundingClientRect()));
+}
+
+function Slot({ devtools, navigating, url }: { devtools: boolean; navigating: boolean; url: string | null }) {
+  const panel = usePanelWidth("capture-view", 720, 360, 1400);
+  const root = useRef<HTMLElement>(null);
+  const area = useRef<HTMLDivElement>(null);
+  const [available, setAvailable] = useState(0);
+  const [hidden, setHidden] = useState(false);
+  const width = slotWidthFor(panel.width, available);
+
+  // Espacio para la zona y el lienzo: la fila sin los paneles laterales. El lienzo nunca baja de `CANVAS_MIN_PX`.
+  useLayoutEffect(() => {
+    const el = root.current;
+    const row = el?.parentElement;
+    if (!el || !row) return;
+    const measure = () => {
+      let others = 0;
+      for (const child of row.children) if (child !== el && child.tagName !== "MAIN") others += (child as HTMLElement).offsetWidth;
+      setAvailable(row.clientWidth - others);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(row);
+    for (const child of row.children) if (child !== el) ro.observe(child);
+    return () => ro.disconnect();
+  }, []);
+
+  // Rectángulo de la vista: tras cada cambio de tamaño o de capas abiertas, en el siguiente fotograma.
+  useEffect(() => {
+    const el = area.current;
+    if (!el) return;
+    let frame = 0;
+    const check = () => {
+      frame = 0;
+      const slot = toRect(el.getBoundingClientRect());
+      const rect = viewRectFor(slot, overlayRects());
+      setHidden(rect.w === 0 && slot.w > 0 && slot.h > 0);
+      publishCaptureViewRect(rect);
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(check);
+    };
+    schedule();
+    const ro = new ResizeObserver(schedule);
+    ro.observe(el);
+    const row = root.current?.parentElement;
+    if (row) for (const child of row.children) ro.observe(child);
+    // Portales de menús, diálogos y avisos: aparecen como nodos nuevos o cambian `role`/`aria-hidden` al abrirse.
+    const mo = new MutationObserver(schedule);
+    mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["role", "aria-hidden", "aria-modal", "open"] });
+    window.addEventListener("resize", schedule);
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      ro.disconnect();
+      mo.disconnect();
+      window.removeEventListener("resize", schedule);
+      // Sin zona no hay vista: el escritorio la oculta.
+      publishCaptureViewRect(HIDDEN_VIEW_RECT);
+    };
+  }, [devtools]);
+
+  const page = url ? urlLabel(url) : null;
+  return (
+    <section
+      ref={root}
+      aria-label={VIEW_SLOT_LABEL}
+      data-capture-view=""
+      data-view-hidden={hidden ? "" : undefined}
+      className="relative flex shrink-0 flex-col border-r border-line bg-panel"
+      style={{ width }}
+    >
+      {devtools && (
+        // Fuera del rectángulo de la vista: la vista nativa no lo tapa.
+        <p role="status" className="flex min-w-0 shrink-0 items-start gap-1.5 border-b border-line px-3 py-2 text-[12px] text-fg">
+          <TriangleAlert size={13} aria-hidden className="mt-[2px] shrink-0 text-danger" />
+          <span className="min-w-0 break-words">{DEVTOOLS_TEXT}</span>
+        </p>
+      )}
+      <div ref={area} data-capture-view-area="" className="relative min-h-0 flex-1 bg-canvas">
+        {/* Debajo de la vista nativa: solo se ve cuando está oculta (o en el navegador, donde no hay vista). */}
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center">
+          {navigating ? <Loader2 size={16} aria-hidden className="animate-spin text-muted" /> : <AppWindow size={16} aria-hidden className="text-muted" />}
+          <p className="max-w-full truncate text-[12px] text-muted" data-tip={hidden ? undefined : page?.tip}>
+            {hidden ? VIEW_HIDDEN_TEXT : navigating ? VIEW_LOADING_TEXT : (page?.text ?? VIEW_SLOT_LABEL)}
+          </p>
+        </div>
+      </div>
+      <ResizeHandle panel={{ ...panel, width }} edge="right" label={VIEW_RESIZE_LABEL} />
+    </section>
+  );
+}

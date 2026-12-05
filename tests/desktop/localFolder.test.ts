@@ -338,3 +338,29 @@ test("checkFolder: subcarpeta sensible real de la personal → rechazo", async (
   assert.equal((await checkFolder(join(fakeHome, "Library", "Application Support", "App"), limits)).ok, false);
   assert.equal((await checkFolder(join(fakeHome, "web"), limits)).ok, true);
 });
+
+test("folderProblem: correo, mensajes, Safari, contenedores y credenciales de nubes y gestores → rechazo (revisión de la parte 1)", () => {
+  const home = "/Users/ana";
+  const limits = { home, forbidden: [], caseInsensitive: false };
+  const added = [
+    join("Library", "Mail"), join("Library", "Messages"), join("Library", "Safari"), join("Library", "Containers"),
+    join("Library", "Group Containers"), ".gcloud", ".azure", ".password-store", ".local",
+  ];
+  for (const rel of added) {
+    assert.ok(SENSITIVE_HOME_DIRS.includes(rel), `${rel} está en la lista`);
+    assert.equal(folderProblem(join(home, rel), limits), FOLDER_PROBLEM_TEXT, rel);
+    assert.equal(folderProblem(join(home, rel, "sub"), limits), FOLDER_PROBLEM_TEXT, `${rel}/sub`);
+  }
+  for (const bad of [
+    "/Users/ana/Library/Mail/V10", "/Users/ana/Library/Messages/Attachments", "/Users/ana/Library/Safari",
+    "/Users/ana/Library/Containers/com.apple.mail/Data", "/Users/ana/Library/Group Containers/group.com.apple.notes",
+    "/Users/ana/.gcloud/legacy_credentials", "/Users/ana/.azure", "/Users/ana/.password-store/web",
+    "/Users/ana/.local/share/keyrings",
+  ]) {
+    assert.equal(folderProblem(bad, limits), FOLDER_PROBLEM_TEXT, bad);
+  }
+  // Nombres parecidos que no son esas carpetas siguen valiendo.
+  for (const ok of ["/Users/ana/Library/Mailbox-web", "/Users/ana/.localsite", "/Users/ana/sitio/.local-demo", "/Users/ana/web/.azure-demo"]) {
+    assert.equal(folderProblem(ok, limits), null, ok);
+  }
+});

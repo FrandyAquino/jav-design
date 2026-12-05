@@ -511,9 +511,40 @@ export function createCaptureView<V extends CaptureViewInstance, S extends Captu
   return api;
 }
 
-/** «Cerrar sesión y borrar datos» (D10) en el escritorio: vacía la partición persistente de la vista. */
-export async function clearCaptureData(electron: { session: { fromPartition(partition: string): Pick<CaptureSession, "clearStorageData" | "clearCache"> } }): Promise<void> {
+/**
+ * Lo que usa «Cerrar sesión y borrar datos» de la sesión persistente (subconjunto de `Session`; los opcionales
+ * siempre existen en Electron, que es lo que se pasa en `main.ts`).
+ */
+export interface CaptureClearSession extends Pick<CaptureSession, "clearStorageData" | "clearCache"> {
+  /** Credenciales HTTP (Basic/Digest) y certificados de cliente recordados: también son «sesión». */
+  clearAuthCache?(): Promise<void>;
+  /** Caché de V8 de los scripts de las páginas. */
+  clearCodeCaches?(options: { urls?: string[] }): Promise<void>;
+  /** Caché de DNS de la sesión. */
+  clearHostResolverCache?(): Promise<void>;
+}
+
+/**
+ * «Cerrar sesión y borrar datos» (D10) en el escritorio: vacía la partición persistente de la vista (cookies,
+ * almacenamiento, IndexedDB, service workers, Cache Storage, credenciales HTTP, caché HTTP y de código). Lo intenta
+ * todo y, si algo falla, lanza al final: quien llama responde `ok: false` (F4-T5).
+ */
+export async function clearCaptureData(electron: { session: { fromPartition(partition: string): CaptureClearSession } }): Promise<void> {
   const ses = electron.session.fromPartition(capturePartition(true));
-  await ses.clearStorageData();
-  await ses.clearCache();
+  const steps: (() => Promise<void>)[] = [
+    () => ses.clearStorageData(),
+    async () => ses.clearAuthCache?.(),
+    () => ses.clearCache(),
+    async () => ses.clearCodeCaches?.({}),
+    async () => ses.clearHostResolverCache?.(),
+  ];
+  let failed = false;
+  for (const step of steps) {
+    try {
+      await step();
+    } catch {
+      failed = true;
+    }
+  }
+  if (failed) throw new Error("no se pudieron borrar los datos de la vista de captura");
 }

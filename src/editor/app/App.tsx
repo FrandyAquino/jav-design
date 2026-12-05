@@ -9,6 +9,7 @@ import { CommandPalette } from "../features/commands/CommandPalette.tsx";
 import { PasteConflictDialog } from "../features/libraries/PasteConflictDialog.tsx";
 import { GeneralSettingsDialog } from "../features/settings/GeneralSettingsDialog.tsx";
 import { CaptureStage } from "../features/canvas/CaptureStage.tsx";
+import { CaptureViewSlot } from "../features/capture/CaptureViewSlot.tsx";
 import { Inspector } from "../features/inspector/Inspector.tsx";
 import { PanelToggle } from "../ui/PanelToggle.tsx";
 import { LayersPanel } from "../features/layers/LayersPanel.tsx";
@@ -131,6 +132,8 @@ export function App() {
       <TopBar homeOpen={homeOpen} onHome={openHome} />
       <div className="flex min-h-0 flex-1">
         <LayersPanel />
+        {/* Spec 066 · F4-T7: vista integrada del navegador de captura (escritorio), a la izquierda del lienzo. */}
+        <CaptureViewSlot />
         <main className="relative min-w-0 flex-1">
           <Canvas />
           <CaptureStage />

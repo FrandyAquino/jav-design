@@ -16,6 +16,7 @@ import { CdpError } from "../../../src/server/web/cdp.ts";
 import {
   createDesktopBridge,
   createWorldGuard,
+  DESKTOP_BRIDGE_LIMITS,
   DESKTOP_CAPTURE_PATH,
   DESKTOP_CAPTURE_TOKEN_HEADER,
   DESKTOP_EVENTS,
@@ -77,13 +78,13 @@ async function oldSetup(maxPayload: number) {
 }
 
 /** Como en `main.ts` tras F4-T4: `noServer` + `routeUpgrades`, con o sin puente. */
-async function newSetup(maxPayload: number, opts: { bridge?: boolean; pingMs?: number } = {}) {
+async function newSetup(maxPayload: number, opts: { bridge?: boolean; pingMs?: number; tokenTtlMs?: number } = {}) {
   const server = createServer((_, res) => res.end("http"));
   const wss = new WebSocketServer({ noServer: true, path: "/ws", maxPayload });
   let port = 0;
   editorConnection(wss, () => port);
   const logs: string[] = [];
-  const bridge = opts.bridge === false ? null : createDesktopBridge({ isAllowedHost: (h) => createAccessPolicy(port, null).isAllowedHost(h), log: (c) => logs.push(c), ...(opts.pingMs ? { pingMs: opts.pingMs } : {}) });
+  const bridge = opts.bridge === false ? null : createDesktopBridge({ isAllowedHost: (h) => createAccessPolicy(port, null).isAllowedHost(h), log: (c) => logs.push(c), ...(opts.pingMs ? { pingMs: opts.pingMs } : {}), ...(opts.tokenTtlMs ? { tokenTtlMs: opts.tokenTtlMs } : {}) });
   routeUpgrades(server, { editor: wss, desktop: bridge });
   port = await listen(server);
   return { port, bridge, logs };
@@ -491,4 +492,39 @@ test("puente: cerrar el escritorio rechaza lo pendiente con canal cerrado y avis
   assert.equal(changes[1], null);
   assert.equal(conn.closed(), true);
   await assert.rejects(conn.cdp.send("Page.getLayoutMetrics", {}, DESKTOP_MAIN_SESSION));
+});
+
+// ── Revisión de seguridad de la parte 1 (F4-T5) ──
+
+test("puente: un token sin usar caduca (30 s por defecto); uno nuevo sustituye al anterior y reinicia el plazo", async () => {
+  assert.equal(DESKTOP_BRIDGE_LIMITS.tokenTtlMs, 30_000);
+  const { port, bridge, logs } = await newSetup(1024, { tokenTtlMs: 60 });
+  const stale = newToken();
+  bridge!.setToken(stale);
+  await new Promise((r) => setTimeout(r, 120));
+  const late = await tryWs(bridgeUrl(port), withToken(stale));
+  assert.equal(late.open ? "abierto" : late.status, 401, "caducado");
+  assert.ok(logs.includes("puente:tokenCaducado"));
+  assert.ok(!logs.some((l) => l.includes(stale)), "el registro nunca lleva el token");
+  // El temporizador del anterior no borra al nuevo.
+  const first = newToken();
+  bridge!.setToken(first);
+  await new Promise((r) => setTimeout(r, 40));
+  const fresh = newToken();
+  bridge!.setToken(fresh);
+  await new Promise((r) => setTimeout(r, 40));
+  const replaced = await tryWs(bridgeUrl(port), withToken(first));
+  assert.equal(replaced.open ? "abierto" : replaced.status, 401, "sustituido");
+  const ok = new WebSocket(bridgeUrl(port), withToken(fresh));
+  await new Promise<void>((r) => ok.once("open", () => r()));
+  await waitFor(() => bridge!.connected());
+  ok.close();
+});
+
+test("lista blanca: `Animation.disable` (la pareja de `Animation.enable` que cierra `liveExtract`) se permite; `cleared` del escritorio con forma comprobada", () => {
+  assert.ok(DESKTOP_METHODS.includes("Animation.disable"));
+  assert.equal(createWorldGuard().check("Animation.disable", {}, DESKTOP_MAIN_SESSION), null);
+  assert.deepEqual(parseDesktopMessage({ t: "cleared", ok: true }), { t: "cleared", ok: true });
+  assert.deepEqual(parseDesktopMessage({ t: "cleared", ok: false, extra: CANARY }), { t: "cleared", ok: false });
+  assert.equal(parseDesktopMessage({ t: "cleared", ok: "sí" }), null);
 });

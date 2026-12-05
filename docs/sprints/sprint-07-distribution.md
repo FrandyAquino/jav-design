@@ -74,3 +74,54 @@ Un timeout no cierra la app ni desbloquea diálogos automáticamente. `server.lo
 pertenecen exclusivamente al harness existente, no al comando de apertura normal. Pruebas unitarias/HTTP temporales
 en `tests/desktop/startup.test.ts` y `tests/scripts/desktopRebuild.test.ts`; las pruebas sintéticas no sustituyen
 una apertura nativa del artefacto firmado.
+
+### Vista de captura integrada · acreditación nativa (spec 066 · F4-T8)
+
+`npx tsx scripts/check-desktop-capture.ts` (manual, nunca en CI; macOS). Dos partes con el Electron de
+`node_modules/electron`, todo en carpetas temporales y puertos 4910–4919: una **sonda** (`scripts/desktop-capture/probe.ts`,
+proceso principal de Electron con los módulos reales `createCaptureView`, `captureNet`, `localFolder` y
+`clearCaptureData`; solo envuelve `onBeforeRequest` y permisos para observar) y la **app real** (`electron .` con
+`build/desktop/main.cjs`, servidor hijo con canal IPC). En la app, el WebSocket del renderer nativo se envuelve por CDP
+(`--remote-debugging-port`, solo en desarrollo) para mandar `capture:*` por él: dos saltos de verdad (editor → servidor →
+escritorio). `--skip-build` evita `vite build` + `build-desktop.ts`; `--probe-only`/`--app-only` corren una parte.
+
+Resultado del 2026-12-05 (Electron 44.10.0 · Chromium 152.0.7977.169, Apple M5 · 10 núcleos · 24 GB, macOS, pantalla con `devicePixelRatio` 2, base `bbde4f0` con cambios sin commit):
+**99/102** comprobaciones. Números: arranque de la app 2,1 s; `capture:open` → abierta 96 ms; navegar → estado 229 ms;
+`viewRect` → `setBounds` visible en la página **p50 2,5 ms · p95 5,0 ms · máx. 5,8 ms** (20 iteraciones, presupuesto
+33 ms); `capture:take` «Lo visible» p50 282 ms (3), «Página entera» 280 ms, «Elemento» 264 ms; «Cerrar sesión y borrar
+datos» 30 ms en la app (26 ms en la sonda); DevTools: cerrar → CDP de nuevo 7 ms, reconexión tras un `detach` 5 ms.
+
+Lo que la sonda verificó de verdad (lo que `captureNet` asume):
+- `loadURL` (navegación de la persona) y el `window.open` que la vista carga en sí misma llegan a `onBeforeRequest` como
+  `mainFrame` **sin `initiatorOrigin`**; los subrecursos y los iframes llevan el origen del documento que los pide y su
+  `frame.url`. Una página `jav-local` lleva `initiatorOrigin` `jav-local://<token>`.
+- Redirecciones: el segundo tramo **repite `details.id`** (subrecurso y marco principal), con el mismo `initiatorOrigin`.
+- `ws:` llega como `resourceType: "webSocket"`: `ws://127.0.0.1:{puerto de Jav}/ws`, `ws://localhost:{puerto}` y
+  `ws://169.254.169.254/` se cancelan; http a puertos de Jav, `0.0.0.0`, `169.254.169.254`, `[fe80::1]` y `file:` también,
+  y el servidor de Jav simulado recibe 0 peticiones.
+- Permisos (notificaciones, geolocalización, cámara, leer el portapapeles, pantalla completa, MIDI) denegados; descarga
+  cancelada sin archivo; `window.open` nunca crea ventanas (a Jav y link-local, bloqueado con aviso).
+- OOPIF: `Target.setAutoAttach` con `flatten` adjunta el iframe de otro sitio y `captureSnapshot` en su sesión pasa
+  `readSnapshot`. Snapshot: `documents[].textBoxes` con `bounds/layoutIndex/length/start` y 57 columnas de estilo.
+- `jav-local://`: `..`, `%2e%2e`, `..%2f`, `..%5c`, `%00`, enlaces (también dentro de la carpeta) y directorios sin
+  `index.html` no sirven nada; otro token y una web que conoce el token, cancelados; sus subrecursos a loopback y a Jav,
+  cancelados (clase pública). `fetch()` al propio esquema falla (sin `supportFetchAPI`, como fija D13): una página local
+  carga sus recursos con etiquetas, no con `fetch`.
+- Token: ausente de `ps eww` del servidor (con un canario en el entorno del escritorio como control);
+  `/desktop-capture` responde 401 sin token o con uno malo y 403 con `Origin`.
+
+Hallazgos:
+- **Arreglado · DevTools en blanco**: la interfaz de DevTools de la vista comparte su sesión y `captureNet` cancelaba
+  `devtools://devtools/…` (`ERR_BLOCKED_BY_CLIENT`). Ahora permite solo esa interfaz (`isDevtoolsFrontend`: carga del
+  navegador sin iniciador ni anuncio, y lo que pide `devtools://devtools`); prueba en `tests/desktop/captureNet.test.ts`.
+- **D13 no se cumple tal cual en Electron 44**: abrir DevTools **no** suelta `webContents.debugger`; el CDP de la captura
+  sigue funcionando con DevTools abiertas (no hay reconexión que hacer). La ruta de reconexión sí funciona cuando el
+  depurador se suelta (forzado en la sonda: `devtools: true` → al cerrarlas se vuelve a adjuntar en 5 ms).
+- **Abierto · escala en pantallas Retina**: con `devicePixelRatio` 2, `DOMSnapshot.captureSnapshot` devuelve
+  `layout.bounds` en **px de dispositivo** (h1: snapshot 1968×74 frente a 984×37 del DOM; emular `deviceScaleFactor: 1`
+  no lo cambia). El árbol capturado sale al doble: «Página entera» mide 3538 de alto para un documento de 1769 px CSS,
+  «Lo visible» recorta con un rectángulo CSS sobre un árbol al doble y «Elemento» no coincide con la caja elegida
+  (h2 406×22 → 267,2×36). No es de los archivos de la fase 4 (decodificación de `core/web/snapshot/*` / `extractV2`):
+  hay que normalizar la geometría del snapshot por el cociente que ya calcula `readLayoutMetrics` (`dpr`). Chrome
+  headless (CI, `dpr` 1) no lo ve; falta comprobar si el Chrome con ventana de la fase 2 en una pantalla Retina tiene el
+  mismo problema.

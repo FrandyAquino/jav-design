@@ -152,7 +152,7 @@ async function harness(extra: { lookup?: (h: string) => Promise<string[]> } = {}
     ownIps: () => new Set<string>(),
     lookup: extra.lookup ?? (async () => ["93.184.216.34"]),
     log: (c) => logs.push(c),
-    limits: { openMs: 2000, pickMs: 2000, folderMs: 2000, lookupMs: 200 },
+    limits: { openMs: 2000, pickMs: 2000, folderMs: 2000, lookupMs: 200, clearMs: 300 },
   });
   sessions.push(session);
   const states: unknown[] = [];
@@ -393,4 +393,84 @@ test("carpeta local: la URL de la barra y el host del nombre nunca llevan el tok
   await waitFor(() => session.view().url === null);
   await assert.rejects(session.take(who, { region: "viewport" }, hooks()), isCode("notHttp"));
   d.ws.close();
+});
+
+// ── Revisión de seguridad de la parte 1 (F4-T5) ──
+
+test("lo elegido se descarta con `Page.frameNavigated` del marco principal aunque la URL no cambie; un marco hijo no", async () => {
+  const { port, bridge, session } = await harness();
+  const d = await desktop(port, bridge);
+  const who = Symbol("dueño");
+  await session.open(who);
+  await session.pick(who, new AbortController().signal);
+  assert.equal(session.view().picked, true);
+  // Un iframe que navega no cambia el documento del elemento elegido.
+  d.ws.send(JSON.stringify({ t: "evt", method: "Page.frameNavigated", params: { frame: { id: "F2", parentId: "F1", url: "https://example.com/anuncio" } } }));
+  // Un objetivo hijo (OOPIF) tampoco: solo cuenta la sesión principal.
+  d.ws.send(JSON.stringify({ t: "evt", method: "Page.frameNavigated", sessionId: "OOPIF-1", params: { frame: { id: "F3", url: "https://otro.example/" } } }));
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(session.view().picked, true, "marco hijo: sigue elegido");
+  // Recarga de la misma URL (el escritorio no manda una `url` distinta): el marco principal navega.
+  d.ws.send(JSON.stringify({ t: "evt", method: "Page.frameNavigated", params: { frame: { id: "F1", url: `https://example.com/form?token=${CANARY}` } } }));
+  await waitFor(() => session.view().picked === false);
+  await assert.rejects(session.take(who, { region: "element" }, hooks()), isCode("convert"), "sin elemento ya no hay región «Elemento»");
+  d.ws.close();
+});
+
+/** El escritorio falso contesta `clearData` con `cleared` (o nada con `ok: null`). */
+function answerClear(d: Desktop, ok: boolean | null) {
+  d.ws.on("message", (data, isBinary) => {
+    if (isBinary) return;
+    const msg = JSON.parse(String(data)) as Record<string, unknown>;
+    if (msg.t === "view" && msg.op === "clearData" && ok !== null) d.ws.send(JSON.stringify({ t: "cleared", ok }));
+  });
+}
+
+test("clearData: cierra la vista, pide al escritorio vaciar la partición y espera su confirmación", async () => {
+  const { port, bridge, session } = await harness();
+  const d = await desktop(port, bridge);
+  answerClear(d, true);
+  const who = Symbol("dueño");
+  await session.open(who);
+  await assert.rejects(session.clearData(Symbol("otro")), isCode("otherOwner"));
+  await session.clearData(who);
+  const ops = d.views.map((v) => v.op);
+  assert.ok(ops.indexOf("close") !== -1 && ops.indexOf("close") < ops.indexOf("clearData"), "primero se cierra, luego se borra");
+  assert.equal(session.owner(), null);
+  assert.equal(session.view().state, "closed");
+  // Sin dueño también (botón de Ajustes con el navegador cerrado).
+  await session.clearData(null);
+  assert.equal(d.views.filter((v) => v.op === "clearData").length, 2);
+  d.ws.close();
+});
+
+test("clearData: el escritorio dice que falló, no contesta o no hay puente → `convert` (nunca un «ok» sin borrar)", async () => {
+  {
+    const { port, bridge, session } = await harness();
+    const d = await desktop(port, bridge);
+    answerClear(d, false);
+    await assert.rejects(session.clearData(null), isCode("convert"), "fallo confirmado");
+    d.ws.close();
+  }
+  {
+    const { port, bridge, session } = await harness();
+    const d = await desktop(port, bridge);
+    answerClear(d, null);
+    await assert.rejects(session.clearData(null), isCode("convert"), "sin confirmación en su plazo");
+    d.ws.close();
+  }
+  {
+    const { session } = await harness();
+    await assert.rejects(session.clearData(null), isCode("convert"), "sin puente");
+  }
+  {
+    // El puente se corta mientras espera la confirmación.
+    const { port, bridge, session } = await harness();
+    const d = await desktop(port, bridge);
+    d.ws.on("message", (data) => {
+      const msg = JSON.parse(String(data)) as Record<string, unknown>;
+      if (msg.t === "view" && msg.op === "clearData") d.ws.terminate();
+    });
+    await assert.rejects(session.clearData(null), isCode("convert"), "puente perdido");
+  }
 });

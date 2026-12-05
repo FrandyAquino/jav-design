@@ -42,6 +42,7 @@ Stack: TypeScript estricto · React 19 · Tailwind v4 · zustand · Vite · Node
 | `npx tsx scripts/gen-google-fonts.ts` | Regenera el catálogo de Google Fonts embebido (`src/core/render/googleFonts.gen.ts`). |
 | `npx tsx scripts/doc-to-kit.ts <doc> --id x --prefix x-` | Convierte un documento `.jav` (una raíz con componentes y otra con la demo) en un kit de `src/core/library/generated/`. `--check` solo valida. |
 | `npm run cli -- -i in.jav -o out.jav -p "…"` · `cli:build` · `cli:smoke` | CLI de Sprint 7 (`docs/sprints/sprint-07-distribution.md`). |
+| `npx tsx scripts/check-desktop-capture.ts [--iterations 20] [--takes 3] [--skip-build] [--probe-only\|--app-only]` | Acreditación **manual** con Electron real de la vista de captura integrada (spec 066 · F4-T8; nunca en CI). Sonda con los módulos reales (`captureView`/`captureNet`/`localFolder`/`clearCaptureData`) y la app real (`electron .`, `vite build` + `build-desktop.ts` salvo `--skip-build`) con documentos, `userData`, `JAV_PRIVATE_DIR` y llavero simulado temporales, puertos 4910–4919. Comprueba snapshot/OOPIF, red (puertos de Jav, link-local, `ws:`), permisos/descargas/`window.open`, DevTools, `jav-local://`, token fuera de `ps eww`, borrado de datos y `viewRect` → `setBounds` (p50 ≤ 33 ms). Informe en `.factory/desktop-capture/report.json`; sale con 1 si falla una comprobación. |
 | `npm run desktop:matrix` · `npx tsx scripts/build-extension.ts --vsix` | Matriz de escritorio (soporte declarado ≠ validación nativa) y extensión VSIX (`scripts/smoke-extension.ts`). |
 
 Variables del servidor para fuentes: `JAV_FONTS_CACHE_DIR` (caché de hojas y woff2 de Google; por defecto `~/.jav-design/fonts`) y `JAV_FONTS_OFFLINE=1` (no pide nada a la red; solo sirve lo que ya está en caché).
@@ -111,6 +112,8 @@ Diagnóstico del envío: `window.javSendDiagnostics.snapshot()` expone solo meta
 ### Escritorio
 
 `desktop/main.ts` arranca el servidor empaquetado como proceso hijo (`ELECTRON_RUN_AS_NODE`) o reutiliza uno sano en 4573 (`JAV_INSTANCE_ID`), con `contextIsolation` + `sandbox` y sin preload. `desktop/permissions.ts` (decisión pura) concede permisos del navegador solo `notifications` y `clipboard-sanitized-write`, y solo al origen exacto del editor; todo lo demás se deniega. `scripts/build-desktop.ts` empaqueta main, servidor y MCP con esbuild; el servidor recibe `JAV_DIST_DIR` y `JAV_MCP_BUNDLE`.
+
+Vista de captura integrada (spec 066 · D13, C9): `desktop/captureView.ts` + `captureNet.ts` (único oyente de red de su sesión; también ve las peticiones de la interfaz de DevTools de la vista, que comparte sesión) + `captureBridge.ts` (puente con token por IPC) + `localFolder.ts`. Soporte declarado ≠ validación nativa: la acreditación con Electron real es `scripts/check-desktop-capture.ts` (manual) y sus resultados están en `docs/sprints/sprint-07-distribution.md`.
 
 ## Patrones
 - **Raíz de composición** (`server/main.ts`): instancia y conecta; ningún otro módulo crea servicios globales.

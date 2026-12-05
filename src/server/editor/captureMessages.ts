@@ -472,15 +472,22 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
         }
       }
       case "capture:clearData": {
-        const current = session.owner();
-        // Con un dueño vivo que no es este socket, no se borra nada.
-        if (current !== null && current !== who && sockets.has(current)) return send(ws, { type: "capture:cleared", ref, ok: false, ...failure("otherOwner") });
-        let body: Body;
-        try {
-          await session.clearData(current === who ? who : null);
-          body = { ok: true };
-        } catch (err) {
-          body = { ok: false, ...captureFailureOf(err) };
+        // «Cerrar sesión y borrar datos» borra las DOS fuentes (revisión de seguridad de la parte 1): el perfil de
+        // Chrome con ventana (+ `capture-last.json`) y, con puente, la partición de la vista integrada. Con un dueño
+        // vivo que no es este socket en cualquiera de ellas, no se borra nada.
+        for (const l of lanes) {
+          const current = l.session.owner();
+          if (current !== null && current !== who && sockets.has(current)) return send(ws, { type: "capture:cleared", ref, ok: false, ...failure("otherOwner") });
+        }
+        // Se intentan todas aunque una falle; si alguna falla, `ok: false` con el primer error.
+        let body: Body = { ok: true };
+        for (const l of lanes) {
+          const current = l.session.owner();
+          try {
+            await l.session.clearData(current === who ? who : null);
+          } catch (err) {
+            if (body.ok === true) body = { ok: false, ...captureFailureOf(err) };
+          }
         }
         return send(ws, { type: "capture:cleared", ref, ...body });
       }

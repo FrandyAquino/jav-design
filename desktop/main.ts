@@ -12,10 +12,18 @@ import { copyFile, lstat, mkdir, readFile, readdir } from "node:fs/promises";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join } from "node:path";
-import { app, BrowserWindow, dialog, Menu, session, shell, type WebContents } from "electron";
+import { lookup as dnsLookup } from "node:dns/promises";
+import { app, BrowserWindow, dialog, Menu, protocol, session, shell, type WebContents, WebContentsView } from "electron";
 import { killProcessTree } from "../src/server/agents/process.ts";
 import { exportTarget, writeGenerated } from "../src/server/storage/exports.ts";
+import { privateDirOf } from "../src/server/assets/settings.ts";
+import { captureProfileDir } from "../src/server/web/captureProfile.ts";
+import { createCaptureSettingsFile } from "../src/server/web/captureSettings.ts";
+import { selfAddresses } from "../src/server/web/netPolicy.ts";
 import { allowAudienceWindow, audienceWindowOptions, createAudienceRegistry } from "./audience.ts";
+import { bridgeUrl, type CaptureBridge, captureSchemes, captureTokenIpc, childServerEnv, createCaptureBridge, wsConnect } from "./captureBridge.ts";
+import { clearCaptureData, createCaptureView } from "./captureView.ts";
+import { checkFolder } from "./localFolder.ts";
 import { readJavFile } from "./files.ts";
 import { NATIVE_EDIT_SCOPE } from "./editScope.ts";
 import { NATIVE_RENDERER_QUERY } from "../src/core/editorProtocol.ts";
@@ -78,6 +86,9 @@ function reportStartup(phase: DesktopStartup["phase"], error?: string) {
 }
 
 app.setName("Jav Design");
+// Spec 066 · D13 (F4-T5): la carpeta local de la vista de captura (`jav-local://<token>/`) es un esquema estándar y
+// seguro, sin CORS, sin relajar la CSP, sin `fetch` privilegiado ni service workers. Tiene que ser antes de `ready`.
+protocol.registerSchemesAsPrivileged(captureSchemes());
 // Windows agrupa la barra de tareas y atribuye las notificaciones por este id: el mismo que `appId` del instalador.
 if (platform === "win32") app.setAppUserModelId(APP_ID);
 
@@ -157,8 +168,8 @@ async function startServer() {
   if (state !== "none") port = await freePort();
 
   const resources = process.resourcesPath;
-  const env = {
-    ...process.env,
+  // Spec 066 · F4-T5: el token del puente de captura va por IPC (`captureBridge`), nunca por el entorno del hijo.
+  const env = childServerEnv(process.env, {
     JAV_PORT: String(port),
     JAV_INSTANCE_ID: instanceId,
     JAV_BUILD_ID,
@@ -169,12 +180,13 @@ async function startServer() {
     ...(dev ? {} : { JAV_MCP_BUNDLE: join(resources, "server", "mcp.mjs"), ELECTRON_RUN_AS_NODE: "1" }),
     // Fase 5 · caché de compilación de V8 para `server.mjs` (≈ 50 ms menos al arrancar). Node la lee al iniciar; el
     // servidor la quita de su entorno para que no la hereden agentes, Chrome ni plugins.
-  };
+  });
   const log = dev ? undefined : serverLog();
   // Windows no tiene SIGTERM (matar = TerminateProcess, sin guardar): se pide el cierre por un canal IPC. macOS y
   // Linux empaquetados también lo abren para pasar el PATH de la shell cuando llega (`sendShellPath`).
-  const ipc = platform === "win32" || wantsShellPath(platform, !dev);
-  const stdio: StdioOptions = dev ? ["inherit", "inherit", "inherit", ...(ipc ? ["ipc" as const] : [])] : ["ignore", log!, log!, ...(ipc ? ["ipc" as const] : [])];
+  // Spec 066 · F4-T5: ahora siempre (también en desarrollo y en macOS/Linux sin empaquetar), además, para entregar el
+  // token del puente de la vista de captura (D13). Sin canal no hay puente: el servidor solo lo crea con `process.send`.
+  const stdio: StdioOptions = dev ? ["inherit", "inherit", "inherit", "ipc"] : ["ignore", log!, log!, "ipc"];
   const group = { detached: platform !== "win32", windowsHide: true };
   try {
     server = dev
@@ -210,6 +222,74 @@ async function startServer() {
 function sendShellPath() {
   if (!wantsShellPath(platform, !dev) || !server?.connected) return;
   server.send({ type: "jav:path", path: process.env.PATH ?? "" });
+}
+
+// ── Vista de captura integrada (spec 066 · D13, C9; F4-T5) ───────────
+
+/** Puente con el servidor que lanzó esta app; `null` si se reutiliza uno ajeno (sin token ni puente). */
+let captureBridge: CaptureBridge | null = null;
+
+/** Puertos de Jav (como el servidor: el real, el por defecto y el de Vite) que la vista nunca puede abrir. */
+const captureJavPorts = (): ReadonlySet<number> =>
+  new Set([port, DEFAULT_PORT, Number(process.env.JAV_DEV_PORT ?? 5173)].filter((n) => Number.isInteger(n) && n > 0));
+
+/** «Abrir carpeta…»: diálogo nativo y `checkFolder` (ni la carpeta personal, ni la privada de Jav, ni perfiles). */
+async function chooseCaptureFolder(): Promise<string | null> {
+  const parent = win && !win.isDestroyed() ? win : null;
+  const options: Electron.OpenDialogOptions = { title: "Abrir carpeta en el navegador de captura", properties: ["openDirectory"] };
+  const res = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options);
+  const picked = res.canceled ? undefined : res.filePaths[0];
+  if (!picked) return null;
+  const privateDir = privateDirOf(process.env);
+  const checked = await checkFolder(picked, {
+    home: homedir(),
+    // `userData` guarda la partición persistente de la vista (cookies de la persona), el registro y la ventana.
+    forbidden: [privateDir, captureProfileDir(privateDir), docsDir, app.getPath("userData")],
+  });
+  if (!checked.ok) {
+    void dialog.showMessageBox({ type: "warning", message: "No se puede abrir esa carpeta", detail: checked.problem });
+    return null;
+  }
+  return checked.real;
+}
+
+/**
+ * Solo si esta app lanzó el servidor y tiene su canal IPC: un token nuevo por intento (IPC, nunca el entorno) y
+ * conexión al instante. La vista solo la crea una orden del puente y vive en la ventana del editor.
+ */
+function startCaptureBridge() {
+  if (captureBridge || !server?.connected) return;
+  const child = server;
+  captureBridge = createCaptureBridge({
+    url: () => (server === child && child.connected ? bridgeUrl(port) : null),
+    sendToken: (token) => {
+      if (server !== child || !child.connected) return false;
+      return child.send(captureTokenIpc(token));
+    },
+    connect: wsConnect,
+    createView: ({ remember, onState }) => {
+      const window = win;
+      if (!window || window.isDestroyed()) throw new Error("sin ventana");
+      return createCaptureView<Electron.WebContentsView, Electron.Session>(
+        {
+          window,
+          remember,
+          onState,
+          live: { javPorts: captureJavPorts(), ownIps: () => new Set(selfAddresses()) },
+          editorOrigin: origin(),
+          lookup: async (host) => (await dnsLookup(host, { all: true, verbatim: true })).map((a) => a.address),
+          log: (code) => console.warn(`[jav] captura: ${code}`),
+          zoomFactor: () => (window.isDestroyed() ? 1 : window.webContents.getZoomFactor()),
+        },
+        { WebContentsView, session },
+      );
+    },
+    remember: async () => (await createCaptureSettingsFile(privateDirOf(process.env), () => {}).load()).remember,
+    chooseFolder: chooseCaptureFolder,
+    clearData: () => clearCaptureData({ session }),
+    log: (code) => console.warn(`[jav] captura: ${code}`),
+  });
+  captureBridge.start();
 }
 
 /** Registro del servidor en la app empaquetada: `server.log` en `userData` (macOS ~/Library/Application Support/Jav Design, Windows %APPDATA%\\Jav Design, Linux ~/.config/Jav Design). */
@@ -379,6 +459,8 @@ async function createWindow() {
   });
   window.on("closed", () => {
     if (win === window) win = null;
+    // La vista de captura vive en esta ventana: se cierra con ella (el puente sigue para la siguiente).
+    captureBridge?.closeView();
     rendererLoaded = false;
     reportStartup("server-ready");
     // Sin menú de app en Windows/Linux no hay forma de volver al editor: los snapshots se cierran con él y la app sale.
@@ -607,6 +689,7 @@ if (!app.requestSingleInstanceLock({ ...secondInstanceData(process.argv, process
       reportStartup("server-ready");
       buildMenu();
       await createWindow();
+      startCaptureBridge();
       if (pendingFiles.length) await openFiles(pendingFiles.splice(0));
     } catch (err) {
       reportStartup("failed", err instanceof Error ? err.message : String(err));
@@ -631,6 +714,7 @@ if (!app.requestSingleInstanceLock({ ...secondInstanceData(process.argv, process
       return;
     }
     quitting = true;
+    captureBridge?.stop();
     const child = server;
     if (!child?.pid) return;
     event.preventDefault();

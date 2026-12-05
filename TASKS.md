@@ -644,6 +644,16 @@ Números en `docs/sprints/performance.md` › «Escalado de la captura (spec 066
 - [x] `tests/architecture.test.ts`: `desktop/` solo importa `desktop/`, `src/core` y `src/server`; `src/` no importa `desktop/`.
 - [ ] F4-T3: resolver la clase del documento que hace `window.open` y pasarla a `captureNet` (hoy `public`).
 
+## Captura web · spec 066 fase 4 · F4-T8 acreditación con Electron real (2026-12-05, sin commit)
+
+Resultados y números en `docs/sprints/sprint-07-distribution.md` › «Vista de captura integrada · acreditación nativa».
+
+- [x] `scripts/check-desktop-capture.ts` + `scripts/desktop-capture/probe.ts`: sonda con los módulos reales y la app real (`electron .`) aisladas (documentos, `userData`, `JAV_PRIVATE_DIR`, llavero simulado, puertos 4910–4919); 99/102 comprobaciones; `viewRect` → `setBounds` p50 2,5 ms (presupuesto 33 ms) (sin commit).
+- [x] DevTools de la vista en blanco: `captureNet` cancelaba su interfaz (`devtools://devtools/…`, misma sesión). Permitida solo esa interfaz (`isDevtoolsFrontend`), con prueba en `tests/desktop/captureNet.test.ts` (sin commit).
+- [ ] **Escala en pantallas Retina (bloquea la aceptación de la fase 4):** con `devicePixelRatio` 2, `DOMSnapshot.captureSnapshot` da `layout.bounds` en px de dispositivo y el árbol sale al doble («Página entera» 3538 para un documento de 1769; «Elemento» h2 406×22 → 267,2×36; «Lo visible» recorta en CSS un árbol al doble). Normalizar la geometría del snapshot con el `dpr` de `readLayoutMetrics` en `extractV2`/`core/web/snapshot/*` (no son archivos de la fase 4) y comprobar el Chrome con ventana de la fase 2 en Retina.
+- [ ] D13 asume que abrir DevTools suelta el depurador: en Electron 44 no lo suelta (la captura sigue funcionando con DevTools abiertas). La reconexión tras un `detach` real funciona (5 ms). Decidir si la UI debe avisar igualmente con DevTools abiertas (hoy no se entera).
+- [ ] Sin acreditar aquí: «Abrir carpeta…» de punta a punta en la app (diálogo nativo; `jav-local` sí, en la sonda), captura de una página `jav-local` en la app, y el artefacto empaquetado firmado (`desktop:build`; la acreditación usa `electron .`).
+
 ## Ideas sin priorizar
 
 (Vacía: las ideas anteriores pasaron a los sprints 9, 10, 11 y 12.)

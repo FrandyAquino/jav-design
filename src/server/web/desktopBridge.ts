@@ -57,6 +57,8 @@ export const DESKTOP_BRIDGE_LIMITS = Object.freeze({
   folderLabelChars: 60,
   /** Objetos remotos recordados por el guardián del mundo aislado. */
   maxObjects: 20_000,
+  /** Un token sin usar caduca: el escritorio pide otro en cada intento (revisión de seguridad de la parte 1). */
+  tokenTtlMs: 30_000,
 });
 
 /**
@@ -87,6 +89,9 @@ export const DESKTOP_METHODS: readonly string[] = Object.freeze([
   "Emulation.setDeviceMetricsOverride",
   "Animation.enable",
   "Animation.setPlaybackRate",
+  // Desviación declarada (F4-T5): `liveExtract` la llama en su `finally` para dejar la página como estaba; es la
+  // pareja de `Animation.enable`, no lee nada de la página y la comparte con Chrome con ventana.
+  "Animation.disable",
   "Overlay.enable",
   "Overlay.setInspectMode",
   "Target.setAutoAttach",
@@ -114,7 +119,8 @@ export const DESKTOP_EVENTS: readonly string[] = Object.freeze([
 
 // ── Contrato de mensajes (fase 4) ─────────────────────────────────────────────────────────────────────────────
 
-export type ViewOp = "open" | "close" | "back" | "forward" | "reload" | "pick" | "pickCancel" | "openFolder";
+/** `clearData` (se fija aquí, F4-T5): cierra la vista y vacía `persist:jav-capture`; el escritorio responde `cleared`. */
+export type ViewOp = "open" | "close" | "back" | "forward" | "reload" | "pick" | "pickCancel" | "openFolder" | "clearData";
 export type BridgeViewCommand =
   | { t: "view"; op: ViewOp }
   | { t: "view"; op: "navigate"; url: string }
@@ -132,7 +138,11 @@ export interface DesktopViewState {
   canForward: boolean;
   devtools: boolean;
 }
-export type DesktopNotice = DesktopViewState | { t: "folder"; ok: boolean; label?: string } | { t: "picked"; backendNodeId: number };
+export type DesktopNotice =
+  | DesktopViewState
+  | { t: "folder"; ok: boolean; label?: string }
+  | { t: "picked"; backendNodeId: number }
+  | { t: "cleared"; ok: boolean };
 export type DesktopToBridge =
   | { t: "res"; id: number; result?: unknown; error?: string }
   | { t: "evt"; method: string; params: unknown; sessionId?: string }
@@ -313,6 +323,8 @@ export function parseDesktopMessage(raw: unknown): DesktopToBridge | null {
     }
     case "picked":
       return isBackendId(m.backendNodeId) ? { t: "picked", backendNodeId: m.backendNodeId } : null;
+    case "cleared":
+      return typeof m.ok === "boolean" ? { t: "cleared", ok: m.ok } : null;
     default:
       return null;
   }
@@ -595,6 +607,8 @@ export interface DesktopBridgeOptions {
   log?: (code: string) => void;
   /** Por defecto `DESKTOP_BRIDGE_LIMITS.pingMs` (las pruebas lo bajan). */
   pingMs?: number;
+  /** Por defecto `DESKTOP_BRIDGE_LIMITS.tokenTtlMs` (las pruebas lo bajan). */
+  tokenTtlMs?: number;
 }
 
 export interface DesktopBridge {
@@ -633,6 +647,13 @@ export function createDesktopBridge(options: DesktopBridgeOptions): DesktopBridg
   const wss = new WebSocketServer({ noServer: true, path: DESKTOP_CAPTURE_PATH, maxPayload: DESKTOP_BRIDGE_LIMITS.maxPayload, perMessageDeflate: false, clientTracking: false });
   wss.on("error", () => log("puente:servidor"));
   let token: string | null = null;
+  let tokenTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Olvida el token vigente (gastado, caducado, sustituido o al cerrar). */
+  const dropToken = () => {
+    token = null;
+    if (tokenTimer !== null) clearTimeout(tokenTimer);
+    tokenTimer = null;
+  };
   let current: DesktopConnection | null = null;
   /** Entre el token aceptado y la conexión abierta: otro intento recibe 409. */
   let connecting = false;
@@ -651,7 +672,16 @@ export function createDesktopBridge(options: DesktopBridgeOptions): DesktopBridg
   return {
     setToken(next) {
       if (disposed || !isCaptureToken(next)) return;
+      dropToken();
       token = next;
+      // Sin conexión en ese plazo, caduca: un token olvidado no queda válido para siempre.
+      tokenTimer = setTimeout(() => {
+        tokenTimer = null;
+        if (token !== next) return;
+        token = null;
+        log("puente:tokenCaducado");
+      }, options.tokenTtlMs ?? DESKTOP_BRIDGE_LIMITS.tokenTtlMs);
+      tokenTimer.unref?.();
     },
     handleUpgrade(req, socket, head) {
       if (disposed) return refuse(socket, 503);
@@ -665,7 +695,7 @@ export function createDesktopBridge(options: DesktopBridgeOptions): DesktopBridg
         return refuse(socket, 401);
       }
       // Se gasta al usarse: una conexión por token, también si la conexión no llega a abrirse.
-      token = null;
+      dropToken();
       if (connecting || (current !== null && !current.closed())) return refuse(socket, 409);
       connecting = true;
       try {
@@ -697,7 +727,7 @@ export function createDesktopBridge(options: DesktopBridgeOptions): DesktopBridg
     },
     dispose() {
       disposed = true;
-      token = null;
+      dropToken();
       current?.close();
       current = null;
       watchers.clear();

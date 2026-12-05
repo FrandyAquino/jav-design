@@ -74,6 +74,17 @@ export const SENSITIVE_HOME_DIRS: readonly string[] = Object.freeze([
   join("Library", "Keychains"),
   join("Library", "Cookies"),
   join("Library", "Application Support"),
+  // Revisión de seguridad de la parte 1: correo, mensajes, historial de Safari, datos de apps en sandbox y
+  // credenciales de nubes y gestores (también `~/.local`, que guarda claves y datos de muchas herramientas).
+  join("Library", "Mail"),
+  join("Library", "Messages"),
+  join("Library", "Safari"),
+  join("Library", "Containers"),
+  join("Library", "Group Containers"),
+  ".gcloud",
+  ".azure",
+  ".password-store",
+  ".local",
   join(".jav-design", "private"),
 ]);
 

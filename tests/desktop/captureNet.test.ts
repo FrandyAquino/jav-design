@@ -175,6 +175,23 @@ test("esquemas que no son red y URLs rotas", () => {
   assert.deepEqual(sub("data:image/png;base64,AAAA", PUB_PAGE), ALLOW);
 });
 
+test("DevTools de la vista (F4-T8): su interfaz carga en la misma sesión; nada más usa devtools:", () => {
+  const FRONT = "devtools://devtools/bundled/devtools_app.html?remoteBase=x&experiments=true";
+  // La carga que empieza el navegador en el `webContents` de DevTools: sin `initiatorOrigin` ni anuncio.
+  assert.deepEqual(decideRequest({ id: 7, url: FRONT, resourceType: "mainFrame", frame: frame("") }, ctx()), ALLOW);
+  // Lo que pide la propia interfaz.
+  assert.deepEqual(decideRequest({ id: 8, url: "devtools://devtools/bundled/entrypoints/main/main.js", resourceType: "script", initiatorOrigin: "devtools://devtools" }, ctx()), ALLOW);
+  // Una página nunca: ni como subrecurso, ni como iframe, ni como redirección, ni por un window.open anunciado.
+  assert.deepEqual(sub(FRONT, PUB_PAGE, "subFrame"), OTHER);
+  assert.deepEqual(sub("devtools://devtools/bundled/x.js", "http://127.0.0.1:3000/", "script"), OTHER);
+  assert.deepEqual(decideRequest({ id: 7, url: FRONT, resourceType: "mainFrame" }, ctx({ redirectClass: "public" })), OTHER);
+  assert.deepEqual(decideRequest({ id: 7, url: FRONT, resourceType: "mainFrame", initiatorOrigin: "null" }, ctx()), OTHER);
+  assert.deepEqual(decideRequest({ id: 7, url: FRONT, resourceType: "mainFrame" }, ctx({ openedNavigation: { url: FRONT, openers: [PUB_PAGE] } })), OTHER);
+  // Otro host del esquema y otro iniciador con el mismo aspecto: bloqueados.
+  assert.deepEqual(decideRequest({ id: 9, url: "devtools://theme/colors.css", resourceType: "mainFrame" }, ctx()), OTHER);
+  assert.deepEqual(decideRequest({ id: 9, url: "devtools://devtools/x.js", resourceType: "script", initiatorOrigin: "devtools://devtools.evil" }, ctx()), OTHER);
+});
+
 // ── installCaptureNet con una sesión falsa ────────────────────────────────────────────────────────────────
 
 function fakeSession() {

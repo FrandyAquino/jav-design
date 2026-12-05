@@ -275,6 +275,23 @@ export function isOpenedNavigation(details: CaptureRequestDetails, ctx: Pick<Cap
   );
 }
 
+/**
+ * La interfaz de DevTools de la vista (F4-T8, medido con Electron 44). DevTools se abre en su propio `webContents`,
+ * pero **en la misma sesión** que la vista: sus peticiones pasan por este oyente. Sin esto, la interfaz se cancelaba
+ * (`ERR_BLOCKED_BY_CLIENT`), quedaba en blanco y la reconexión tras cerrarla (D13) nunca se daba.
+ * Solo `devtools://devtools/…`: la carga del marco principal que empieza el navegador (sin `initiatorOrigin`, sin
+ * redirección y sin ser un anuncio de la persona ni de un `window.open`: la vista solo navega a http(s) y
+ * `jav-local`) y lo que pide la propia interfaz (`initiatorOrigin` `devtools://devtools`). Una página no puede
+ * iniciar nada con ese origen ni navegar a `devtools:` (Chromium lo prohíbe y su petición llevaría su origen).
+ */
+export function isDevtoolsFrontend(details: CaptureRequestDetails, ctx: Pick<CaptureNetContext, "userNavigation" | "redirectClass" | "openedNavigation">): boolean {
+  if (!/^devtools:\/\/devtools\//i.test(typeof details.url === "string" ? details.url : "")) return false;
+  if (details.resourceType === "mainFrame") {
+    return details.initiatorOrigin === undefined && ctx.redirectClass === undefined && !isUserNavigation(details, ctx) && !isOpenedNavigation(details, ctx);
+  }
+  return details.initiatorOrigin === "devtools://devtools";
+}
+
 /** Orígenes del anuncio que cuentan; demasiados o con forma rara → `["null"]` (opaco = `public`, falla cerrado). */
 function openersOf(opened: OpenedNavigation): string[] {
   const list = Array.isArray(opened.openers) ? opened.openers : [];
@@ -333,6 +350,7 @@ export function decideRequest(details: CaptureRequestDetails, ctx: CaptureNetCon
     return doc === null || tokenMatches(doc, ctx.folderToken) ? ALLOW : BLOCK_OTHER;
   }
   if (scheme === "file") return BLOCK_OTHER;
+  if (scheme === "devtools") return isDevtoolsFrontend(details, ctx) ? ALLOW : BLOCK_OTHER;
 
   // El origen del editor, también por `ws:`/`blob:` (misma máquina, mismo puerto).
   const target = /^blob:/i.test(url) ? url.slice(5) : url;

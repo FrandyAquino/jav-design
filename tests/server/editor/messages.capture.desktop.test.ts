@@ -263,3 +263,63 @@ test("cerrar el socket suelta las dos fuentes; los mensajes nuevos sin captura r
     ["capture:folder", "disabled"],
   ]);
 });
+
+// ── Revisión de seguridad de la parte 1 (F4-T5) ──
+
+test("capture:clearData borra LAS DOS fuentes (vista integrada y Chrome con ventana); si una falla, ok:false", async () => {
+  const h = make();
+  const log: unknown[][] = [];
+  let failDesk = false;
+  let failHeaded = false;
+  h.headed.session.clearData = async (...args: unknown[]) => {
+    log.push(["headed", ...args]);
+    if (failHeaded) throw new CaptureError("convert");
+  };
+  h.desk.session.clearData = async (...args: unknown[]) => {
+    log.push(["desktop", ...args]);
+    if (failDesk) throw new Error(`fallo interno ${CANARY}`);
+  };
+  const native = socket();
+  h.natives.add(native.ws);
+  await h.handler(native.ws, { type: "capture:open", ref: "o" });
+  // El dueño de la vista integrada borra: la suya con su identidad, la de Chrome sin dueño.
+  await h.handler(native.ws, { type: "capture:clearData", ref: "c1" });
+  assert.deepEqual(native.of("capture:cleared").at(-1), { type: "capture:cleared", ref: "c1", ok: true });
+  assert.deepEqual(log.map((l) => l[0]).sort(), ["desktop", "headed"]);
+  assert.equal(log.find((l) => l[0] === "headed")![1], null);
+  assert.equal(typeof log.find((l) => l[0] === "desktop")![1], "symbol");
+
+  // Falla la vista integrada: ok:false con texto fijo (nunca el mensaje interno) y aun así se intentó Chrome.
+  log.length = 0;
+  failDesk = true;
+  await h.handler(native.ws, { type: "capture:clearData", ref: "c2" });
+  const fail = native.of("capture:cleared").at(-1)!;
+  assert.equal(fail.ok, false);
+  assert.equal(typeof fail.error, "string");
+  assert.ok(!JSON.stringify(fail).includes(CANARY));
+  assert.deepEqual(log.map((l) => l[0]).sort(), ["desktop", "headed"]);
+
+  // Falla Chrome con ventana (perfil o capture-last.json): también ok:false, y se intentó la vista integrada.
+  log.length = 0;
+  failDesk = false;
+  failHeaded = true;
+  await h.handler(native.ws, { type: "capture:clearData", ref: "c3" });
+  assert.equal(native.of("capture:cleared").at(-1)!.ok, false);
+  assert.deepEqual(log.map((l) => l[0]).sort(), ["desktop", "headed"]);
+});
+
+test("capture:clearData desde otro socket con un dueño vivo en cualquiera de las dos fuentes → otherOwner sin borrar nada", async () => {
+  const h = make();
+  const calls: string[] = [];
+  h.headed.session.clearData = async () => void calls.push("headed");
+  h.desk.session.clearData = async () => void calls.push("desktop");
+  const native = socket();
+  const tab = socket();
+  h.natives.add(native.ws);
+  await h.handler(native.ws, { type: "capture:open", ref: "o" });
+  // La pestaña no es dueña de ninguna, pero la vista integrada tiene dueño vivo.
+  await h.handler(tab.ws, { type: "capture:clearData", ref: "x" });
+  assert.equal(tab.of("capture:cleared").at(-1)!.ok, false);
+  assert.equal(tab.of("capture:cleared").at(-1)!.code, "otherOwner");
+  assert.deepEqual(calls, []);
+});

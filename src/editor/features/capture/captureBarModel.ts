@@ -1,5 +1,6 @@
 import type { CaptureBlockKind, CaptureDelay, CaptureErrorCode, CaptureRegionKind, CaptureStep } from "../../../core/editorProtocol.ts";
 import { CAPTURE_BLOCK_MESSAGES, CAPTURE_CLOSED_MESSAGE, CAPTURE_CRASHED_MESSAGE, CAPTURE_ERROR_MESSAGES } from "../../../core/web/captureCopy.ts";
+import { WEB_DEVICE_IDS, WEB_DEVICES, type WebDevice } from "../../../core/web/devices.ts";
 import type { CaptureState } from "../../state/capture.ts";
 
 /**
@@ -69,7 +70,7 @@ export function barLayout(canvasWidth: number): BarLayout {
   return isNarrow(canvasWidth) ? "icons" : "full";
 }
 
-export const regionLabel = (region: CaptureRegionKind): string => REGION_OPTIONS.find((o) => o.value === region)?.label ?? REGION_OPTIONS[0]!.label;
+export const regionLabel = (region: CaptureRegionKind): string => region === "element" ? ELEMENT_LABEL : REGION_OPTIONS.find((o) => o.value === region)?.label ?? REGION_OPTIONS[0]!.label;
 export const delayLabel = (delayMs: CaptureDelay): string => DELAY_OPTIONS.find((o) => o.value === delayMs)?.label ?? DELAY_OPTIONS[0]!.label;
 
 /**
@@ -220,11 +221,175 @@ export function ghostScreenRect(g: { x: number; y: number; w: number; h: number 
 export const ghostVisibleHere = (g: { docId: string; pageId: string } | null, here: { docId: string; pageId: string }): boolean =>
   !!g && g.docId === here.docId && g.pageId === here.pageId;
 
-/** Teclas de la barra: Enter captura (salvo en botones y menús, que ya tienen su Enter); Escape cierra. */
-export function barKeyAction(key: string, target: { role: string | null; tag: string }): "capture" | "close" | null {
+/**
+ * Teclas de la barra: Enter captura (salvo en botones y menús, que ya tienen su Enter; en «Dirección» navega) y
+ * Escape sube un nivel (`escapeCapture`: elección → borrador de la dirección → cerrar).
+ */
+export function barKeyAction(key: string, target: { role: string | null; tag: string; address?: boolean }): "capture" | "close" | "navigate" | null {
   if (key === "Escape") return "close";
   if (key !== "Enter") return null;
+  if (target.address) return "navigate";
   if (target.tag === "BUTTON" && target.role !== "radio") return null;
   if (target.role?.startsWith("menuitem")) return null;
   return "capture";
+}
+
+// ── Vista integrada del escritorio (spec 066 · fase 4, F4-T7) ─────────────────────────────────────────────
+
+export const BACK_LABEL = "Atrás";
+export const FORWARD_LABEL = "Adelante";
+export const RELOAD_LABEL = "Recargar";
+export const ADDRESS_LABEL = "Dirección";
+// (se fija aquí) Placeholder y motivos de los controles de la vista integrada.
+export const ADDRESS_PLACEHOLDER = "Escribe una dirección";
+export const NO_BACK_REASON = "No hay página anterior";
+export const NO_FORWARD_REASON = "No hay página siguiente";
+export const NAVIGATING_REASON = "Cargando la página…";
+export const PICK_LABEL = "Elegir elemento";
+export const PICKING_TIP = "Pulsa un elemento en la vista. Esc cancela";
+export const PICKING_REASON = "Termina de elegir el elemento o pulsa Esc";
+export const OPEN_FOLDER_LABEL = "Abrir carpeta…";
+export const DEVICE_LABEL = "Dispositivo";
+export const ELEMENT_LABEL = "Elemento";
+/** Con DevTools abiertas el depurador está desconectado: no se captura hasta cerrarlas (se fija aquí, F4-T7). */
+export const DEVTOOLS_TEXT = "Cierra las herramientas de desarrollo para capturar.";
+export const VIEW_SLOT_LABEL = "Vista del navegador de captura";
+export const VIEW_RESIZE_LABEL = "Ancho de la vista de captura";
+export const VIEW_HIDDEN_TEXT = "La vista vuelve al cerrar el menú o el diálogo.";
+export const VIEW_LOADING_TEXT = "Cargando la página…";
+
+/** «Escritorio · 1440», «Tablet · 768», «Móvil · 390» (los dispositivos de 025). */
+export const DEVICE_OPTIONS: readonly { value: WebDevice; label: string }[] = WEB_DEVICE_IDS.map((id) => ({ value: id, label: `${WEB_DEVICES[id].label} · ${WEB_DEVICES[id].width}` }));
+export const deviceLabel = (device: WebDevice): string => DEVICE_OPTIONS.find((o) => o.value === device)?.label ?? DEVICE_OPTIONS[0]!.label;
+/** Nombre accesible del disparador: «Dispositivo: Tablet · 768». */
+export const deviceTriggerName = (device: WebDevice): string => `${DEVICE_LABEL}: ${deviceLabel(device)}`;
+
+/** Opciones de «Región»: «Elemento» solo con algo elegido en la vista integrada (el estado lo exige igual). */
+export function regionOptions(s: Pick<CaptureState, "embedded" | "browser" | "picked">): readonly { value: CaptureRegionKind; label: string }[] {
+  // Misma regla que `canUseElement` de `state/capture.ts` (sin importar el módulo con estado: el modelo es puro).
+  return s.embedded && s.browser === "open" && s.picked !== null ? [...REGION_OPTIONS, { value: "element", label: ELEMENT_LABEL }] : REGION_OPTIONS;
+}
+
+/** Tooltip de «Elemento»: la etiqueta elegida («div · 320×200»), nunca texto de la página. */
+export const elementTip = (picked: string | null): string => (picked ? `${ELEMENT_LABEL}: ${picked}` : ELEMENT_LABEL);
+
+/**
+ * Disposición de la barra integrada según el ancho del lienzo (prioridad al estrecharse). Lo último en ceder es lo
+ * que se usa en cada captura: «Capturar», X, navegación y «Elegir elemento» nunca se esconden, y «Capturar» nunca
+ * encoge.
+ *  - `full` (≥ 1160): región, retardo, dispositivo y carpeta con texto.
+ *  - `icons` (≥ 720): región, retardo y dispositivo como iconos; la carpeta, solo icono (nombre en `data-tip`).
+ *  - `menu` (≥ 500): región, retardo, dispositivo, carpeta y agrupar dentro de «Opciones de captura».
+ *  - `stacked` (< 500): como `menu`, en dos filas (navegación arriba, captura abajo) para que la dirección se lea.
+ * Umbrales medidos con el peor caso (tres regiones, «Escritorio · 1440», carpeta con nombre) en `capture-embedded*`.
+ */
+export type EmbeddedLayout = "full" | "icons" | "menu" | "stacked";
+export const EMBED_FULL_PX = 1160;
+export const EMBED_ICONS_PX = 720;
+export const EMBED_MENU_PX = 500;
+export function embeddedBarLayout(canvasWidth: number): EmbeddedLayout {
+  if (!(canvasWidth > 0) || canvasWidth >= EMBED_FULL_PX) return "full";
+  if (canvasWidth >= EMBED_ICONS_PX) return "icons";
+  return canvasWidth >= EMBED_MENU_PX ? "menu" : "stacked";
+}
+
+/** Controles que nunca salen de la fila de la barra integrada, en todos los anchos. */
+export const EMBED_FIXED = Object.freeze(["back", "forward", "reload", "address", "pick", "capture", "close"] as const);
+export type EmbeddedControl = (typeof EMBED_FIXED)[number] | "folder" | "region" | "delay" | "device" | "more" | "options";
+
+/** Qué pinta la barra integrada en cada disposición (la barra no decide nada por su cuenta). */
+export interface EmbeddedControls {
+  /** Dos filas: navegación arriba, captura abajo. */
+  rows: 1 | 2;
+  /** Controles visibles en la fila, en orden. «Capturar» siempre está y nunca encoge (`shrink-0`). */
+  row: readonly EmbeddedControl[];
+  /** Región, retardo y dispositivo como iconos (nombre en `aria-label`/`data-tip`). */
+  icons: boolean;
+  /** Nombre de la carpeta abierta visible junto al icono (si no, solo en `data-tip`). */
+  folderName: boolean;
+}
+export function embeddedControls(layout: EmbeddedLayout): EmbeddedControls {
+  const nav = ["back", "forward", "reload", "address"] as const;
+  if (layout === "full" || layout === "icons") {
+    return { rows: 1, row: [...nav, "pick", "folder", "region", "delay", "device", "more", "capture", "close"], icons: layout === "icons", folderName: layout === "full" };
+  }
+  return { rows: layout === "stacked" ? 2 : 1, row: [...nav, "pick", "options", "capture", "close"], icons: true, folderName: false };
+}
+
+type NavInput = Pick<CaptureState, "canBack" | "canForward" | "navigating" | "phase">;
+
+/** Motivo por el que Atrás, Adelante o Recargar no hacen nada, o null. */
+export function navBlocker(op: "back" | "forward" | "reload", s: NavInput): string | null {
+  if (s.phase !== "idle") return BUSY_REASON;
+  if (s.navigating) return NAVIGATING_REASON;
+  if (op === "back" && !s.canBack) return NO_BACK_REASON;
+  if (op === "forward" && !s.canForward) return NO_FORWARD_REASON;
+  return null;
+}
+
+/** «Atrás» o «Atrás. No hay página anterior»: el nombre y, tras un punto, el motivo. */
+export const navTip = (label: string, blocker: string | null): string => (blocker ? `${label}. ${blocker}` : label);
+
+/** Tooltip de «Elegir elemento»: qué hacer mientras se elige; lo elegido si ya hay algo. */
+export function pickTip(s: Pick<CaptureState, "picking" | "picked" | "phase">): string {
+  if (s.picking) return `${PICK_LABEL}. ${PICKING_TIP}`;
+  if (s.phase !== "idle") return `${PICK_LABEL}. ${BUSY_REASON}`;
+  return s.picked ? `${PICK_LABEL}. Elegido: ${s.picked}` : PICK_LABEL;
+}
+
+/** Tooltip de «Abrir carpeta…»: con carpeta abierta, su nombre completo (el visible se trunca). */
+export const folderTip = (label: string | null): string => (label ? `${OPEN_FOLDER_LABEL} Abierta: ${label}` : OPEN_FOLDER_LABEL);
+
+/** Tooltip de «Opciones de captura» en la barra integrada: también el dispositivo. */
+export const embeddedOptionsTip = (region: CaptureRegionKind, delayMs: CaptureDelay, device: WebDevice): string =>
+  `${OPTIONS_LABEL}. ${regionLabel(region)} · ${delayLabel(delayMs)} · ${deviceLabel(device)}`;
+
+/** Lo que bloquea «Capturar» además de `captureBlocker`: DevTools abiertas o una elección en curso. */
+export function embeddedBlocker(s: Pick<CaptureState, "embedded" | "devtools" | "picking">): string | null {
+  if (!s.embedded) return null;
+  if (s.devtools) return DEVTOOLS_TEXT;
+  return s.picking ? PICKING_REASON : null;
+}
+
+// ── Zona de la vista: rectángulo publicado y ancho ──
+
+export interface SlotRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+export const HIDDEN_VIEW_RECT: Readonly<SlotRect> = Object.freeze({ x: 0, y: 0, w: 0, h: 0 });
+
+/**
+ * Capas que tapan la vista nativa (que se pinta encima de todo el DOM): diálogos, menús y popovers abiertos (el
+ * `Popover` solo pone `role` mientras está abierto), la paleta ⌘K y cada aviso.
+ */
+export const VIEW_OVERLAY_SELECTOR = [
+  '[role="dialog"]',
+  '[role="alertdialog"]',
+  '[role="menu"]',
+  '[aria-modal="true"]',
+  "[data-jav-commands]",
+  '[role="region"][aria-label="Avisos"] > :not([role="status"])',
+].join(", ");
+
+/** ¿Se cruzan dos rectángulos con área (tocarse por el borde no cuenta)? */
+export const rectsCross = (a: SlotRect, b: SlotRect): boolean =>
+  a.w > 0 && a.h > 0 && b.w > 0 && b.h > 0 && a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/** Rectángulo que se publica: el de la zona, o `w = h = 0` (vista oculta) si una capa abierta la cruza. */
+export function viewRectFor(slot: SlotRect | null, layers: readonly SlotRect[]): SlotRect {
+  if (!slot || !(slot.w > 0) || !(slot.h > 0)) return HIDDEN_VIEW_RECT;
+  return layers.some((l) => rectsCross(slot, l)) ? HIDDEN_VIEW_RECT : slot;
+}
+
+/** Ancho mínimo que la zona deja al lienzo, y el mínimo de la propia zona cuando la ventana no da más. */
+export const CANVAS_MIN_PX = 320;
+export const SLOT_FLOOR_PX = 240;
+
+/** Ancho efectivo de la zona: el recordado, sin dejar el lienzo por debajo de `CANVAS_MIN_PX`. */
+export function slotWidthFor(preferred: number, available: number): number {
+  if (!(available > 0)) return preferred;
+  return Math.max(SLOT_FLOOR_PX, Math.min(preferred, Math.floor(available - CANVAS_MIN_PX)));
 }
