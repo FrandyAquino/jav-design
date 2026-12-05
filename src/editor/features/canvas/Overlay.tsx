@@ -15,6 +15,8 @@ import { PathEditLayer, usePathEditEntry } from "./PathEditLayer.tsx";
 import { CropLayer, useCropEntry } from "./CropLayer.tsx";
 import { useRevealSelection } from "./useRevealSelection.ts";
 import { AssetPlaceholders } from "../assets/AssetPlaceholders.tsx";
+import { CaptureBar } from "../capture/CaptureBar.tsx";
+import { CaptureGhost } from "../capture/CaptureGhost.tsx";
 import { RULER_SIZE } from "./rulerModel.ts";
 import { FrameLabels, type FrameLabel } from "./FrameLabels.tsx";
 import type { LabelOrigin } from "./frameLabelLayout.ts";
@@ -205,8 +207,12 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
 
       {/* Spec 034 · D8: generaciones en curso (chrome respaldado por `assets:jobs`, nunca nodos del documento). */}
       <AssetPlaceholders viewportRef={viewportRef} />
+      {/* Spec 066 · F2-T11: fantasma de la captura en vivo (chrome en coordenadas del mundo, sin puntero). */}
+      <CaptureGhost viewportRef={viewportRef} />
 
       {interact && <InteractBar />}
+      {/* Spec 066 · F2-T11: barra del navegador de captura (se pinta sola cuando el estado la muestra). */}
+      <CaptureBar />
 
       <PathEditLayer viewportRef={viewportRef} />
       <CropLayer viewportRef={viewportRef} />

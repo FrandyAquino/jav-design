@@ -13,7 +13,7 @@ import { CAPTURE_WARNING_CODES, CAPTURE_WARNINGS } from "../../core/web/captureC
 import { WEB_LIMITS } from "../../core/web/webTree.ts";
 import { CaptureError, captureErrorMessage, NOT_OWNER_MESSAGE, type LiveCaptureResult, type LiveCaptureSession } from "../web/captureSource.ts";
 import { WebCommitError, type WebCommit } from "./webCommit.ts";
-import type { ImportWebResult } from "./webRpc.ts";
+import { IMPORT_WEB_RESULT_KEYS, type ImportWebResult } from "./webRpc.ts";
 
 /**
  * «Capturar web» (spec 066 · fase 2, F2-T8): orquesta una captura del navegador en vivo hasta el lote. Solo la usa
@@ -24,6 +24,10 @@ import type { ImportWebResult } from "./webRpc.ts";
  *
  * Errores: siempre un `CaptureError` con su texto fijo (`captureCopy`); nunca el `message` de Chrome, del worker,
  * de la sesión ni del lote (podría citar texto de la página).
+ *
+ * Escalado (spec 066 · D7, F3-T6): la captura pide el carril de importación (`lane`, efectivo solo con el carril
+ * encendido) y, salvo que la persona lo apague (`componentize: false`), agrupa repeticiones en componentes; el
+ * resultado añade `components` (`CAPTURE_RESULT_KEYS`). `IMPORT_WEB_RESULT_KEYS` y `web:imported` no cambian.
  */
 
 type Params = Record<string, unknown>;
@@ -38,7 +42,16 @@ const MAX_HOST_CHARS = 253 + 6;
 export interface CaptureTakeRequest {
   region: CaptureRegionKind;
   delayMs: CaptureDelay;
+  /** Agrupar repeticiones en componentes (F3-T6). Ausente = `true` (D7: activado por defecto). */
+  componentize?: boolean;
 }
+
+/**
+ * Claves del resumen de `capture:done` (F3-T6): las de «Importar web» más `components` (repeticiones agrupadas:
+ * componentes + instancias; 0 si no hubo). Vive aquí y no en `core`: `IMPORT_WEB_RESULT_KEYS` es de `server/api`.
+ */
+export const CAPTURE_RESULT_KEYS = Object.freeze([...IMPORT_WEB_RESULT_KEYS, "components"] as const);
+export type CaptureResult = ImportWebResult & { components: number };
 
 /** Documento y página fijados para toda la captura. */
 export interface CaptureTarget {
@@ -154,10 +167,12 @@ export function createCaptureRpc(deps: CaptureRpcDeps) {
     }
   };
 
-  async function run(owner: symbol, req: CaptureTakeRequest, target: CaptureTarget, hooks: CaptureTakeHooks): Promise<ImportWebResult> {
+  async function run(owner: symbol, req: CaptureTakeRequest, target: CaptureTarget, hooks: CaptureTakeHooks): Promise<CaptureResult> {
     const { signal } = hooks;
     if (!enabled) throw new CaptureError("disabled");
     if (!CAPTURE_REGIONS.includes(req?.region) || !CAPTURE_DELAYS.includes(req?.delayMs)) throw new CaptureError("convert");
+    if (req.componentize !== undefined && typeof req.componentize !== "boolean") throw new CaptureError("convert");
+    const componentize = req.componentize !== false;
     if (typeof target?.docId !== "string" || !target.docId || typeof target.pageId !== "string" || !target.pageId) throw new CaptureError("convert");
     const { docId, pageId } = target;
     const region = req.region;
@@ -234,7 +249,8 @@ export function createCaptureRpc(deps: CaptureRpcDeps) {
     const h = region === "page" && finite(tree?.page?.h) ? Math.min(tree.page.h, WEB_LIMITS.maxPageHeight) : finite(tree?.viewport?.h) ? tree.viewport.h : result.viewport?.h ?? 0;
     const notes = Array.isArray(result.notes) ? [...new Set(result.notes)].filter((n) => CAPTURE_WARNING_CODES.includes(n)) : [];
 
-    return commit(
+    let components = 0;
+    const summary = await commit(
       {
         tree,
         images: result.images instanceof Map ? result.images : new Map(),
@@ -248,17 +264,28 @@ export function createCaptureRpc(deps: CaptureRpcDeps) {
         blocked: Number.isInteger(result.blocked) && result.blocked > 0 ? result.blocked : 0,
         device: "desktop",
         extraWarnings: notes.map((n) => CAPTURE_WARNINGS[n]),
+        lane: true,
+        componentize,
+        host,
       },
-      { signal, onImages: () => step("images"), onInsert: () => step("insert") },
+      {
+        signal,
+        onImages: () => step("images"),
+        onInsert: () => step("insert"),
+        onComponents: (k) => {
+          components = Number.isInteger(k) && k > 0 ? k : 0;
+        },
+      },
     );
+    return { ...summary, components };
   }
 
   return {
     /**
-     * Una captura completa. Resuelve con el resumen (`IMPORT_WEB_RESULT_KEYS`) o rechaza **siempre** con un
+     * Una captura completa. Resuelve con el resumen (`CAPTURE_RESULT_KEYS`) o rechaza **siempre** con un
      * `CaptureError` de texto fijo.
      */
-    async take(owner: symbol, req: CaptureTakeRequest, target: CaptureTarget, hooks: CaptureTakeHooks): Promise<ImportWebResult> {
+    async take(owner: symbol, req: CaptureTakeRequest, target: CaptureTarget, hooks: CaptureTakeHooks): Promise<CaptureResult> {
       try {
         return await run(owner, req, target, hooks);
       } catch (e) {

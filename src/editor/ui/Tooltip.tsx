@@ -17,7 +17,8 @@ import { isMac, keepSuppressed, placeTooltip, suppressedAfterBlur, tipDescribes,
  * Atajo: `aria-keyshortcuts` (formato ARIA: "Shift+Meta+Z") se muestra como chip («⇧⌘Z» en Mac, «Ctrl+Mayús+Z»
  * fuera). `data-tip-key="↵"` para atajos que solo valen en contexto (Enter en un campo) y no deben anunciarse
  * como atajo del botón. `data-tip-off` en un elemento o ancestro lo excluye. `data-tip-side="bottom"` cambia el
- * lado preferido (arriba por defecto; si no cabe, el contrario).
+ * lado preferido (arriba por defecto; si no cabe, el contrario). `data-tip-side="right"` lo saca a la derecha,
+ * centrado en vertical (opciones de menú cuyo tooltip taparía a sus vecinas); si no cabe, vuelve a arriba/abajo.
  *
  * Comportamiento: 400 ms de hover; si había uno visible hace < 300 ms, el siguiente sale al instante y sin
  * animación (warm-up). Con foco de teclado (:focus-visible) sale sin esperar. Clic, cualquier tecla, scroll,
@@ -30,9 +31,25 @@ import { isMac, keepSuppressed, placeTooltip, suppressedAfterBlur, tipDescribes,
  */
 
 const DELAY = 400;
+
+const sideOf = (attr: string | null): Side => (attr === "bottom" || attr === "right" ? attr : "top");
 const WARM = 300;
 
-type Tip = { el: HTMLElement; text: string; kbd: string; animate: boolean; prefer: TipSide };
+/** Lado del tooltip: arriba/abajo (`placeTooltip`) o a la derecha, solo si se pide con `data-tip-side="right"`. */
+type Side = TipSide | "right";
+type Tip = { el: HTMLElement; text: string; kbd: string; animate: boolean; prefer: Side };
+
+const GAP = 8;
+const MARGIN = 8;
+
+/** A la derecha del elemento y centrado en vertical, o null si no cabe en el viewport. */
+function placeRight(anchor: DOMRect, size: { width: number; height: number }, viewport: { width: number; height: number }) {
+  const x = anchor.right + GAP;
+  if (x + size.width > viewport.width - MARGIN) return null;
+  const rawY = anchor.top + anchor.height / 2 - size.height / 2;
+  const y = Math.min(Math.max(rawY, MARGIN), Math.max(MARGIN, viewport.height - MARGIN - size.height));
+  return { x: Math.round(x), y: Math.round(y), side: "right" as const };
+}
 
 let hideImpl: ((suppress?: HTMLElement | null) => void) | null = null;
 
@@ -157,7 +174,7 @@ export function TooltipLayer() {
       }
       link(el, text);
       // Al actualizar el texto de uno visible no se repite la entrada.
-      setTip({ el, text, kbd, animate: !again && !warm, prefer: el.getAttribute("data-tip-side") === "bottom" ? "bottom" : "top" });
+      setTip({ el, text, kbd, animate: !again && !warm, prefer: sideOf(el.getAttribute("data-tip-side")) });
     };
 
     const arm = (el: HTMLElement, how: "hover" | "focus") => {
@@ -268,12 +285,14 @@ export function TooltipLayer() {
     };
   }, [id]);
 
-  const [side, setSide] = useState<TipSide>("top");
+  const [side, setSide] = useState<Side>("top");
   useLayoutEffect(() => {
     const node = box.current;
     if (!tip || !node) return;
     const r = tip.el.getBoundingClientRect();
-    const p = placeTooltip(r, { width: node.offsetWidth, height: node.offsetHeight }, { width: window.innerWidth, height: window.innerHeight }, tip.prefer);
+    const size = { width: node.offsetWidth, height: node.offsetHeight };
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    const p = (tip.prefer === "right" ? placeRight(r, size, viewport) : null) ?? placeTooltip(r, size, viewport, tip.prefer === "bottom" ? "bottom" : "top");
     node.style.transform = `translate(${p.x}px, ${p.y}px)`;
     node.style.visibility = "visible";
     setSide(p.side);
@@ -288,7 +307,7 @@ export function TooltipLayer() {
         role="tooltip"
         key={`${tip.text}-${side}`}
         className={`jav-tooltip flex max-w-[240px] items-center gap-2 px-2 py-1 text-[12px] leading-4 text-fg ${
-          tip.animate ? (side === "top" ? "origin-bottom animate-pop-in" : "origin-top animate-pop-in-down") : ""
+          tip.animate ? (side === "right" ? "origin-left animate-fade-in" : side === "top" ? "origin-bottom animate-pop-in" : "origin-top animate-pop-in-down") : ""
         } motion-reduce:animate-none`}
       >
         <span className="min-w-0 break-words">{tip.text}</span>

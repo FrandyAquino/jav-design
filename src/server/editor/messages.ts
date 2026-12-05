@@ -4,6 +4,7 @@ import { handleBranchRequest, type BranchesRpc } from "../api/branchesRpc.ts";
 import type { PluginsRpc } from "../api/pluginsRpc.ts";
 import { EDITOR_SIGNATURE } from "../../core/agents/signature.ts";
 import { createCodeMessageHandler } from "./codeMessages.ts";
+import { captureDisabledReply, type CaptureMessageHandler } from "./captureMessages.ts";
 import { refOf, ASSET_PROCESS_KINDS, DELIVERIES, DOCUMENT_ACTIONS, MAX_IMPORT_DROPPED, MAX_IMPORT_MESSAGE_BYTES, QUEUE_ACTIONS, GROUP_RECOVERY_ACTIONS, type GroupRecoveryAction } from "../../core/editorProtocol.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { WebSocket } from "ws";
@@ -168,6 +169,11 @@ export type EditorMessage =
   | { type: "assets:settings"; ref: string }
   | { type: "assets:saveSettings"; ref: string; openaiKey?: unknown; unsplashKey?: unknown; localUrl?: unknown }
   | ({ type: "registry:request"; ref: string; action: string } & Record<string, unknown>)
+  /**
+   * «Capturar web» (spec 066 · fase 2, F2-T9): solo este canal, campo a campo y firmado «Tú» (`captureMessages.ts`).
+   * Responden solo a este socket; `capture:state` va solo al socket dueño del navegador de captura.
+   */
+  | ({ type: "capture:open" | "capture:close" | "capture:take" | "capture:cancel" | "capture:settings" | "capture:saveSettings" | "capture:clearData"; ref: string } & Record<string, unknown>)
   | { type: "result"; reqId: number; ok: boolean; data?: unknown; error?: string };
 
 interface Deps {
@@ -196,6 +202,8 @@ interface Deps {
   branches?: BranchesRpc;
   share?: ShareRpc;
   apiProfiles?: Pick<ProfileStore, "list" | "save" | "remove">;
+  /** «Capturar web» (spec 066 · F2-T9). Sin él (`JAV_WEB_IMPORT=0`), los `capture:*` responden `disabled`. */
+  capture?: CaptureMessageHandler;
 }
 
 /** Lo que el WS usa del RPC de assets (nunca su objeto `http`). */
@@ -603,7 +611,7 @@ const WEB_UNAVAILABLE = "La importación de webs está desactivada (JAV_WEB_IMPO
 const WEB_RUNNING = "Ya hay una importación de web en curso; espera a que termine.";
 const WEB_CANCELED = "Importación cancelada";
 
-export function createEditorMessageHandler({ hub, rpc, teams, store, agents, launcher, skills, checkpoints, web, assets, assetSettings, documents, versions, apiProfiles, share, plugins, branches, registries }: Deps) {
+export function createEditorMessageHandler({ hub, rpc, teams, store, agents, launcher, skills, checkpoints, web, assets, assetSettings, documents, versions, apiProfiles, share, plugins, branches, registries, capture }: Deps) {
   const codeMessage = createCodeMessageHandler(rpc);
   /** Importación de web en curso por socket (con su `ref`): `web:cancel` y el cierre del socket la cancelan. */
   const webImports = new Map<WebSocket, { ref: string | null; controller: AbortController }>();
@@ -624,6 +632,14 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
       case "code:request":
       case "code:cancel":
         return codeMessage(ws, msg);
+      case "capture:open":
+      case "capture:close":
+      case "capture:take":
+      case "capture:cancel":
+      case "capture:settings":
+      case "capture:saveSettings":
+      case "capture:clearData":
+        return capture ? capture(ws, msg as unknown as Record<string, unknown>) : captureDisabledReply(ws, msg as unknown as Record<string, unknown>);
       case "branch:request": {
         const body = branches ? await handleBranchRequest(branches, msg) : { ok: false, error: 'Ramas no disponibles.' };
         if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'branch:result', ref: refOf(msg.ref), ...body }));

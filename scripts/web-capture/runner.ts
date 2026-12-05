@@ -177,8 +177,8 @@ export function fixtureOnlyPolicy(port: number): NetPolicy {
   };
 }
 
-/** Bloqueo del hilo principal entre `start()` y `stop()`. */
-function blockMonitor() {
+/** Bloqueo del hilo principal entre `start()` y `stop()`. Exportado para `check-live-capture.ts` (F2-T14). */
+export function blockMonitor() {
   const hist = monitorEventLoopDelay({ resolution: 1 });
   let timer: ReturnType<typeof setInterval> | null = null;
   let last = 0;
@@ -400,6 +400,11 @@ export interface ManifestFixture extends RunnerFixture {
   canary: boolean;
   /** Fuente propia del fixture: ruta relativa que el servidor sirve como ruta virtual (`FIXTURE_FONT_ROUTES`). */
   font?: { family: string; path: string };
+  /**
+   * Solo para la captura en vivo (spec 066 · F2-T14): necesita cookies de la sesión del navegador, así que el
+   * importador headless (`check-web-capture.ts`, bancos, grabador) lo salta. Lo mide `check-live-capture.ts`.
+   */
+  liveOnly?: boolean;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -416,7 +421,17 @@ function fixtureOf(name: string | undefined, raw: unknown): ManifestFixture {
   const query = typeof raw.query === "string" ? raw.query.replace(/^\?/, "") : undefined;
   const id = typeof raw.name === "string" ? raw.name : typeof raw.id === "string" ? raw.id : name ?? file.replace(/\.html$/, "");
   const f = isRecord(raw.font) && typeof raw.font.family === "string" && typeof raw.font.path === "string" ? { family: raw.font.family, path: raw.font.path } : undefined;
-  return { name: id, file, device, ...(query ? { query } : {}), ...(f ? { font: f } : {}), regions: strings(raw.regions), target: strings(raw.target), canary: raw.canary === true };
+  return {
+    name: id,
+    file,
+    device,
+    ...(query ? { query } : {}),
+    ...(f ? { font: f } : {}),
+    regions: strings(raw.regions),
+    target: strings(raw.target),
+    canary: raw.canary === true,
+    ...(raw.liveOnly === true ? { liveOnly: true } : {}),
+  };
 }
 
 /**
@@ -450,7 +465,8 @@ if (process.argv[1] && resolvePath(process.argv[1]) === fileURLToPath(import.met
   }
   const all = parseFixtureManifest(JSON.parse(await readFile(join(FIXTURE_ROOT, "manifest.json"), "utf8")));
   const wanted = arg("--fixture")?.split(",").filter(Boolean);
-  const list = wanted ? all.filter((f) => wanted.includes(f.name) || wanted.includes(f.file)) : all;
+  // `liveOnly` (sesión con cookies) no se puede importar headless: solo si se pide por nombre.
+  const list = wanted ? all.filter((f) => wanted.includes(f.name) || wanted.includes(f.file)) : all.filter((f) => !f.liveOnly);
   if (!list.length) {
     console.error("ningún fixture coincide");
     process.exit(2);

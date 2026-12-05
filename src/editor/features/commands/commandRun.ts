@@ -14,7 +14,9 @@ import { downloadPresentationPdf } from "../../state/exportImage.ts";
 import { isImportingDocuments } from "../../state/importDocuments.ts";
 import { startPresentation } from "../../state/presentation.ts";
 import { useEditor } from "../../state/store.ts";
+import { getCapture, openCapture } from "../../state/capture.ts";
 import { BUSY_REASON, OFFLINE_REASON, getWebImport, openWebImport } from "../../state/webImport.ts";
+import { captureBlockedReason } from "../capture/captureSettingsModel.ts";
 import { insertMenuOptions, processReasons } from "../assets/assetsModel.ts";
 import { runMenuAction } from "../canvas/menuActions.ts";
 import { visiblePages } from "../libraries/sharedLibrariesModel.ts";
@@ -58,6 +60,7 @@ export function currentContext(): CommandContext {
     rootCount: pageRoots(doc, s.pageId).length,
     importBlocked: !s.connected ? "Sin conexión con el servidor Jav" : isImportingDocuments() ? "Ya se está importando un documento" : null,
     webBlocked: !s.connected ? OFFLINE_REASON : webRunning ? BUSY_REASON : null,
+    captureBlocked: captureBlockedReason(s.connected, getCapture().phase),
   };
 }
 
@@ -140,6 +143,7 @@ const APP: Record<AppAction, () => void> = {
   // Sigue dentro del gesto (Enter o clic) de la paleta: el selector de archivos necesita esa activación.
   importDocuments: () => clickTopBar('input[data-jav-import="jav"]'),
   importWeb: () => openWebImport(),
+  captureWeb: () => openCapture(),
   exportReact: () => download("react"),
   exportTheme: () => download("theme"),
   exportHtml: () => download("html"),

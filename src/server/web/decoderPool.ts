@@ -22,7 +22,7 @@
  * `./webSnapshotWorker.mjs` (junto a `server.mjs`) cuando está empaquetado; lo decide `import.meta.url`.
  */
 import { type ResourceLimits, Worker, type WorkerOptions } from "node:worker_threads";
-import { SNAPSHOT_LIMITS, type SnapshotErrorCode, type SnapshotHelperPlan } from "../../core/web/snapshot/snapshotTypes.ts";
+import { SNAPSHOT_LIMITS, snapshotTreeChars, type SnapshotErrorCode, type SnapshotHelperPlan } from "../../core/web/snapshot/snapshotTypes.ts";
 import type { V2FallbackReason } from "./captureSource.ts";
 import { DECODER_ERROR_CODES, type DecoderReply, type SnapshotDecodeOptions, SNAPSHOT_WORKER_TAG } from "./snapshotWorker.ts";
 
@@ -97,7 +97,10 @@ export interface SnapshotDecoderJob {
   readonly startupMs: number | null;
   /** Transfiere los bytes del snapshot y devuelve los objetivos del ayudante. */
   plan(bytes: Uint8Array, opts: SnapshotDecodeOptions): Promise<SnapshotHelperPlan>;
-  /** Respuesta del ayudante → JSON del `WebTree v2` (≤ `SNAPSHOT_LIMITS.maxTreeChars`). Termina el hilo. */
+  /**
+   * Respuesta del ayudante → JSON del `WebTree v2` (≤ `SNAPSHOT_LIMITS.maxTreeChars`; ≤ 16 MiB solo si `plan` se pidió
+   * con `lane: true`, F3-T6). Termina el hilo.
+   */
   tree(helperJson: string): Promise<string>;
   /**
    * Termina el hilo (idempotente). Lo pendiente rechaza con `workerUnavailable`. Resuelve cuando el hilo ha
@@ -182,6 +185,8 @@ function startJob(cfg: JobConfig, signal?: AbortSignal): SnapshotDecoderJob {
   let failure: unknown = null; // primer motivo de fin: lo heredan las llamadas posteriores
   let stage: "plan" | "tree" | "done" = "plan";
   let pending: Pending | null = null;
+  /** Tope de la salida `tree` de este trabajo (lo fija `plan`). */
+  let maxTree: number = SNAPSHOT_LIMITS.maxTreeChars;
   let budget = cfg.timeoutMs; // trabajo restante del hilo
   let busySince = 0;
   let clock: NodeJS.Timeout | null = null;
@@ -279,7 +284,7 @@ function startJob(cfg: JobConfig, signal?: AbortSignal): SnapshotDecoderJob {
     if (!reply) return finish(new DecoderError("contract"));
     if (reply.type === "error") return finish(new DecoderError(REASON_OF_CODE[reply.code], reply.code));
     if (reply.type !== p.expect) return finish(new DecoderError("contract"));
-    if (reply.type === "tree" && reply.json.length > SNAPSHOT_LIMITS.maxTreeChars) return finish(new DecoderError("tooBig"));
+    if (reply.type === "tree" && reply.json.length > maxTree) return finish(new DecoderError("tooBig"));
     pending = null;
     p.resolve(reply);
     if (reply.type === "tree") finish(new DecoderError("workerUnavailable")); // trabajo hecho: el hilo muere siempre
@@ -324,6 +329,8 @@ function startJob(cfg: JobConfig, signal?: AbortSignal): SnapshotDecoderJob {
         if (failure === null && stage === "plan" && !pending) finish(new DecoderError("tooBig"));
         throw failure ?? new DecoderError("tooBig");
       }
+      // El tope de salida lo fija lo que se pidió aquí (C4: 4 MB; 16 MiB solo con el carril), no lo que diga el hilo.
+      maxTree = snapshotTreeChars(opts?.lane);
       const reply = await request("plan", (w) => {
         // Transferir sin copia si el `Uint8Array` es dueño de todo su `ArrayBuffer`; si no, copiar solo su vista.
         const whole = bytes.buffer instanceof ArrayBuffer && bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength;

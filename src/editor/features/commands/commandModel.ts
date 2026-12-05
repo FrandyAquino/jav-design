@@ -49,6 +49,7 @@ export type AppAction =
   | "newDocument"
   | "importDocuments"
   | "importWeb"
+  | "captureWeb"
   | "exportReact"
   | "exportTheme"
   | "exportHtml"
@@ -113,6 +114,8 @@ export interface CommandContext {
   rootCount: number;
   importBlocked: string | null;
   webBlocked: string | null;
+  /** «Capturar web…» (spec 066): sin conexión o con una captura en curso. */
+  captureBlocked: string | null;
 }
 
 /** Herramientas de la barra inferior (mismos nombres y teclas que `Toolbar.tsx` y `useShortcuts`). */
@@ -285,6 +288,7 @@ function documentCommands(ctx: CommandContext): Command[] {
     { id: "app:newDocument", label: "Nuevo documento…", group: "Documento", keywords: "crear proyecto plantilla kit", disabled: offline, run: { kind: "app", action: "newDocument" } },
     { id: "app:importDocuments", label: "Importar documento (.jav, .fig)…", group: "Documento", keywords: "abrir archivo figma subir", disabled: ctx.importBlocked ?? undefined, run: { kind: "app", action: "importDocuments" } },
     { id: "app:importWeb", label: "Importar web…", group: "Documento", keywords: "url página sitio capturar", disabled: ctx.webBlocked ?? undefined, run: { kind: "app", action: "importWeb" } },
+    { id: "app:captureWeb", label: "Capturar web…", group: "Documento", keywords: "capturar navegador web página sesión", disabled: ctx.captureBlocked ?? undefined, run: { kind: "app", action: "captureWeb" } },
     ...ctx.documents.map((d): Command => ({
       id: `doc:${d.id}`,
       label: `Abrir documento «${d.name}»`,

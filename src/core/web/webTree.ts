@@ -33,6 +33,16 @@ export const WEB_LIMITS = {
   maxRuns: 200, // tramos de un texto con estilos mezclados (más: un solo estilo, con aviso)
 } as const;
 
+/**
+ * Topes del carril de importación (spec 066 · D7, F3-T5): los mismos que `WEB_LIMITS` salvo nodos, elementos
+ * recorridos y tamaño del JSON. Solo los pide el servidor para la captura en vivo y el «Importar web…» de la persona
+ * (F3-T6); `jav_import_web` (MCP) sigue con `WEB_LIMITS`.
+ */
+export const WEB_LIMITS_LANE = { ...WEB_LIMITS, maxNodes: 10_000, maxVisited: 30_000, maxJsonChars: 16 * 1024 * 1024 } as const;
+
+/** Topes que acepta `parseWebTree` (y el decodificador v2). */
+export type WebTreeLimits = typeof WEB_LIMITS | typeof WEB_LIMITS_LANE;
+
 /** Tope de cualquier coordenada o medida del árbol (como `MAX_COORD` de los vectores). */
 export const WEB_MAX_COORD = 100_000;
 /** Familias por texto y caracteres por familia. */
@@ -693,6 +703,11 @@ const isImageRef = (s: string) => (s.length <= MAX_IMAGE_URL && HTTP_URL.test(s)
  * con JSON ni con un objeto de la forma correcta): solo lo concede el validador.
  */
 const VALIDATED = new WeakSet<WebTree>();
+/**
+ * Árboles que `parseWebTree` cortó por `maxNodes` o `maxVisited` (él mismo o la extracción, que lo declara en
+ * `cut.nodes` sin distinguir entre los dos topes).
+ */
+const CUT_BY_NODES = new WeakSet<WebTree>();
 
 /** ¿Es un árbol que ya devolvió `parseWebTree` (y no hace falta volver a validarlo)? */
 export function isValidatedWebTree(v: unknown): v is WebTree {
@@ -700,13 +715,29 @@ export function isValidatedWebTree(v: unknown): v is WebTree {
 }
 
 /**
+ * ¿La página tenía más nodos de los que caben? `true` si el árbol salió de `parseWebTree` cortado por `maxNodes` o por
+ * `maxVisited` (elementos recorridos, también los inválidos), lo cortara el propio validador o la extracción (que lo
+ * declara en `counts.cut.nodes`, sin distinguir los dos topes). Con `WEB_LIMITS_LANE`, es la
+ * señal de «no cabía» del carril (F3-T6: página nueva). Un árbol que no viene del validador da `false`.
+ */
+export function webTreeCutByNodes(tree: WebTree): boolean {
+  return CUT_BY_NODES.has(tree);
+}
+
+export interface ParseWebTreeOptions {
+  /** `WEB_LIMITS` por defecto; `WEB_LIMITS_LANE` solo cuando lo pide el carril de importación. */
+  limits?: WebTreeLimits;
+}
+
+/**
  * Valida el resultado de la extracción. `raw` es la cadena JSON (lo normal: se mide antes de parsear) o un
  * valor ya parseado. Lanza `WebTreeError` si la forma global no sirve; lo demás se recorta o se descarta.
  */
-export function parseWebTree(raw: unknown): WebTree {
+export function parseWebTree(raw: unknown, opts: ParseWebTreeOptions = {}): WebTree {
+  const limits: WebTreeLimits = opts.limits === WEB_LIMITS_LANE ? WEB_LIMITS_LANE : WEB_LIMITS;
   let data: unknown = raw;
   if (typeof raw === "string") {
-    if (raw.length > WEB_LIMITS.maxJsonChars) throw new WebTreeError("tooBig", "el árbol de la página pasa de 4 MB");
+    if (raw.length > limits.maxJsonChars) throw new WebTreeError("tooBig", limits === WEB_LIMITS_LANE ? "el árbol de la página pasa de 16 MB" : "el árbol de la página pasa de 4 MB");
     try {
       data = JSON.parse(raw);
     } catch {
@@ -766,12 +797,12 @@ export function parseWebTree(raw: unknown): WebTree {
       continue;
     }
     const item = rec(frame.raw[frame.i++]);
-    if (nodes >= WEB_LIMITS.maxNodes || visited >= WEB_LIMITS.maxVisited) {
+    if (nodes >= limits.maxNodes || visited >= limits.maxVisited) {
       cut.nodes = true;
       break;
     }
     visited++;
-    if (frame.depth > WEB_LIMITS.maxDepth) {
+    if (frame.depth > limits.maxDepth) {
       cut.depth = true;
       continue;
     }
@@ -813,5 +844,6 @@ export function parseWebTree(raw: unknown): WebTree {
   tree.svgs = svgs;
   tree.counts = counts;
   VALIDATED.add(tree);
+  if (cut.nodes) CUT_BY_NODES.add(tree);
   return tree;
 }

@@ -153,7 +153,8 @@ const snap = (r: Json) => r.snapshot as { documents: Json[]; strings: string[] }
 const meta = (r: Json) => r.meta as Json;
 
 test("hay una grabación por fixture del manifiesto (más estado-vivo.origen)", () => {
-  const expected = [...Object.keys(manifest).filter((k) => !k.startsWith("$")), "estado-vivo.origen"].map((n) => `${n}.json`).sort();
+  // `liveOnly` (spec 066 · F2-T14) necesita la sesión del navegador en vivo: el grabador headless no lo graba.
+  const expected = [...Object.keys(manifest).filter((k) => !k.startsWith("$") && manifest[k]?.liveOnly !== true), "estado-vivo.origen"].map((n) => `${n}.json`).sort();
   assert.deepEqual(FILES, expected);
 });
 

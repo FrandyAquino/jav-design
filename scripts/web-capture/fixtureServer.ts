@@ -23,6 +23,7 @@ import type { AddressInfo, Socket } from "node:net";
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertSafePorts, unsafePort } from "../safePorts.ts";
+import { crc32, encodePng } from "./png.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = resolve(HERE, "..", "..");
@@ -72,7 +73,62 @@ export const FIXTURE_LIMITS = {
 } as const;
 
 export type FixtureRejection =
-  | "method" | "url" | "traversal" | "encoding" | "hidden" | "mime" | "outside" | "symlink" | "notFile" | "missing" | "tooBig" | "host";
+  | "method" | "url" | "traversal" | "encoding" | "hidden" | "mime" | "outside" | "symlink" | "notFile" | "missing" | "tooBig" | "host"
+  /** `sesion/imagen.png` sin la cookie que pone `sesion-imagen.html` (spec 066 · F2-T14). */
+  | "session";
+
+/**
+ * Imagen con sesión de `sesion-imagen.html` (spec 066 · F2-T14): un PNG generado aquí que **solo** se sirve si la
+ * petición trae la cookie que pone la propia página (`document.cookie`). Headless sin esa cookie → 403 `session`.
+ * `?kib=N` (1…`maxKib`) la rellena con un bloque auxiliar hasta ~N KiB, para medir un cuerpo grande por
+ * `getResponseBody` (8 MiB = `kib=8192`); sin `kib`, ~unos pocos KiB.
+ */
+export const FIXTURE_SESSION = Object.freeze({
+  path: "sesion/imagen.png",
+  cookie: "jav_fixture_sesion",
+  value: "abierta-066",
+  maxKib: 8192,
+});
+
+/** ¿Trae la cabecera `Cookie` la sesión del fixture? Puro. */
+export function hasFixtureSession(cookieHeader: string | string[] | undefined): boolean {
+  const raw = Array.isArray(cookieHeader) ? cookieHeader.join("; ") : cookieHeader ?? "";
+  return raw.split(";").some((part) => part.trim() === `${FIXTURE_SESSION.cookie}=${FIXTURE_SESSION.value}`);
+}
+
+/** `kib` de la query de la imagen con sesión: entero 1…`maxKib`, o null (sin relleno). Puro. */
+export function sessionImageKib(query: string): number | null {
+  const m = /(?:^|&)kib=(\d{1,5})(?:&|$)/.exec(query);
+  if (!m) return null;
+  const n = Number(m[1]);
+  return n >= 1 && n <= FIXTURE_SESSION.maxKib ? n : null;
+}
+
+/** PNG de 300 × 300 (degradado determinista), relleno con un bloque auxiliar `jvPd` hasta ~`kib` KiB. Puro. */
+export function sessionImagePng(kib: number | null): Buffer {
+  const size = 300;
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const i = (y * size + x) * 4;
+      data[i] = 40 + Math.round((x / size) * 120);
+      data[i + 1] = 90 + Math.round((y / size) * 100);
+      data[i + 2] = 200;
+      data[i + 3] = 255;
+    }
+  }
+  const png = Buffer.from(encodePng({ width: size, height: size, data }, { rgb: true }));
+  if (kib === null) return png;
+  const pad = Math.max(0, kib * 1024 - png.length - 12);
+  if (pad === 0) return png;
+  // Bloque auxiliar privado (primera letra minúscula: los decodificadores lo ignoran) justo antes de IEND.
+  const iend = png.length - 12;
+  const chunk = Buffer.alloc(12 + pad);
+  chunk.writeUInt32BE(pad, 0);
+  chunk.write("jvPd", 4, "latin1");
+  chunk.writeUInt32BE(crc32(chunk, 4, 8 + pad) >>> 0, 8 + pad);
+  return Buffer.concat([png.subarray(0, iend), chunk, png.subarray(iend)]);
+}
 
 export interface FixtureRequestLog {
   /** `performance.timeOrigin`-relativo no sirve entre procesos: milisegundos de época. */
@@ -308,6 +364,10 @@ export async function startFixtureServer(options: FixtureServerOptions = {}): Pr
       entry.path = relPath;
       // Chrome lo pide solo en cada página: 404 honesto, no cuenta como rechazo de seguridad.
       if (relPath === "favicon.ico") return send(404, "404\n");
+      if (relPath === FIXTURE_SESSION.path) {
+        if (!hasFixtureSession(req.headers.cookie)) return reject("session", 403);
+        return send(200, sessionImagePng(sessionImageKib(parsed.query)), FIXTURE_MIME[".png"]);
+      }
       const type = FIXTURE_MIME[extname(relPath).toLowerCase()];
       if (!type) return reject("mime", 404);
       let body: Buffer;

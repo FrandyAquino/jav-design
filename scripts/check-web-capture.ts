@@ -109,7 +109,9 @@ const extractors = [...extractorList].sort((a, b) => (a === "v1" ? -1 : b === "v
 // ── Manifiesto, presupuestos y línea base ──────────────────────────────────
 
 const rawManifest: unknown = JSON.parse(await readFile(join(FIXTURE_ROOT, "manifest.json"), "utf8"));
-const all = parseFixtureManifest(rawManifest);
+// Spec 066 · F2-T14: los fixtures `liveOnly` necesitan la sesión del navegador en vivo (cookies); headless fallarían.
+// Los mide `check-live-capture.ts`; aquí no existen.
+const all = parseFixtureManifest(rawManifest).filter((f) => !f.liveOnly);
 const wanted = args.get("--fixture")?.split(",").map((s) => s.trim()).filter(Boolean);
 const list = wanted ? all.filter((f) => wanted.includes(f.name) || wanted.includes(f.file)) : all;
 if (!list.length || (wanted && list.length !== wanted.length)) {

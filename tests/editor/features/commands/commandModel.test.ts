@@ -41,6 +41,7 @@ function ctx(over: Partial<CommandContext> = {}): CommandContext {
     rootCount: 3,
     importBlocked: null,
     webBlocked: null,
+    captureBlocked: null,
     ...over,
   };
 }
@@ -356,4 +357,16 @@ test("«Editar texto» con una nota adhesiva elegida apunta a su texto", async (
   assert.equal(edit?.disabled, undefined);
   const locked = applyOps(doc, [{ op: "update", id: ids.text, props: { locked: true } }]).doc;
   assert.ok(byId(buildCommands(ctx({ doc: locked, selection: [ids.frame] })), "app:editText")?.disabled);
+});
+
+test("capturar web: va en «Documento» justo tras importar web y hereda su motivo de bloqueo", () => {
+  const all = buildCommands(ctx());
+  const ids = all.map((c) => c.id);
+  assert.equal(ids.indexOf("app:captureWeb"), ids.indexOf("app:importWeb") + 1);
+  const cmd = byId(all, "app:captureWeb")!;
+  assert.equal(cmd.group, "Documento");
+  assert.equal(cmd.disabled, undefined);
+  assert.equal(searchCommands(all, "navegador")[0]?.id, "app:captureWeb");
+  const blocked = buildCommands(ctx({ captureBlocked: "Ya hay una captura en curso" }));
+  assert.equal(byId(blocked, "app:captureWeb")!.disabled, "Ya hay una captura en curso");
 });

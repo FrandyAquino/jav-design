@@ -71,5 +71,14 @@
     "regions": ["campos", "actividad", "grafico", "sombra", "dialogo", "popover"],
     "target": ["campos", "actividad", "sombra"],
     "canary": true
+  },
+  "sesion-imagen": {
+    "file": "sesion-imagen.html",
+    "device": "desktop",
+    "regions": ["perfil", "datos"],
+    "target": [],
+    "canary": true,
+    "secrets": ["CANARIO-066-SESION-CLAVE"],
+    "liveOnly": true
   }
 }

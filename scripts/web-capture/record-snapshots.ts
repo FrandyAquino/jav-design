@@ -337,11 +337,20 @@ export interface RecordOptions {
   chromePath?: string;
 }
 
+/**
+ * Puro: los fixtures que graba el grabador headless. Los `liveOnly` (spec 066 · F2-T14) necesitan las cookies de la
+ * sesión en vivo y nunca se graban, aunque se pidan por nombre.
+ */
+export function chooseRecordFixtures(all: readonly ManifestFixture[], wanted?: readonly string[]): ManifestFixture[] {
+  const recordable = all.filter((f) => !f.liveOnly);
+  return wanted?.length ? recordable.filter((f) => wanted.includes(f.name)) : recordable;
+}
+
 export async function recordSnapshots(options: RecordOptions = {}): Promise<{ file: string; bytes: number }[]> {
   const manifestRaw: unknown = JSON.parse(await readFile(join(FIXTURE_ROOT, "manifest.json"), "utf8"));
   const all = parseFixtureManifest(manifestRaw);
   const secrets = Object.values(rec(manifestRaw)).flatMap((e) => (Array.isArray(rec(e).secrets) ? (rec(e).secrets as unknown[]).filter((s): s is string => typeof s === "string" && s.length > 0) : []));
-  const chosen = options.fixtures?.length ? all.filter((f) => options.fixtures!.includes(f.name)) : all;
+  const chosen = chooseRecordFixtures(all, options.fixtures);
   if (!chosen.length) throw new Error("grabador: ningún fixture coincide");
   const outDir = options.outDir ?? SNAPSHOT_RECORDING_DIR;
   const chromePath = options.chromePath ?? findChrome();

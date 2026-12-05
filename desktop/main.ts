@@ -532,6 +532,8 @@ function buildMenu() {
     open: run(openDialog),
     // Cadena fija, nada del usuario; sin preload ni IPC: el editor escucha el evento y abre su diálogo (spec 025 · D11).
     importWeb: () => void win?.webContents.executeJavaScript('window.dispatchEvent(new CustomEvent("jav:import-web"))').catch(() => {}),
+    // Igual: cadena fija, sin preload ni IPC (spec 066 · F2-T12).
+    captureWeb: () => void win?.webContents.executeJavaScript('window.dispatchEvent(new CustomEvent("jav:capture-web"))').catch(() => {}),
     revealDocuments: () => void shell.openPath(docsDir),
     exportReact: run(exportReactToFolder),
     exportHtml: run(exportHtmlFile),

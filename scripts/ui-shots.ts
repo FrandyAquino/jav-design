@@ -5,6 +5,7 @@ import { BUILTIN_SKILLS } from "../src/core/agents/skills.ts";
 import { clickHeaderAction } from "./shots/headerActions.ts";
 import { statesSprint15 } from './shots/sprint15.ts';
 import { statesSprint16 } from "./shots/sprint16.ts";
+import { CAPTURE_KEEP_FOCUS, statesCapture } from "./shots/capture.ts";
 import { statesSprint14Review } from "./shots/sprint14Review.ts";
 import { statesUiRefactor } from "./shots/uiRefactor.ts";
 import { statesSprint14 } from "./shots/sprint14.ts";
@@ -14499,6 +14500,8 @@ Object.assign(STATES, statesSprint9States({ rpc, expect, shotAs, notes, watchOps
 Object.assign(STATES, statesSprint11Handoff({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 Object.assign(STATES, statesSprint15({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 Object.assign(STATES, statesSprint16({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
+// Spec 066 · navegador de captura sin Chrome de captura: gancho que se traga `capture:*` (scripts/shots/capture.ts).
+Object.assign(STATES, statesCapture({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 Object.assign(STATES, statesSprint14({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 Object.assign(STATES, statesSprint14Review({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 Object.assign(STATES, statesUiRefactor({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
@@ -14589,6 +14592,7 @@ for (const s of S6C_KEEP_FOCUS) KEEP_FOCUS.add(s);
 for (const s of S7_KEEP_FOCUS) KEEP_FOCUS.add(s);
 for (const s of S7_DIRTY) DIRTY.add(s);
 for (const s of S8_KEEP_FOCUS) KEEP_FOCUS.add(s);
+for (const s of CAPTURE_KEEP_FOCUS) KEEP_FOCUS.add(s);
 for (const s of S8_DIRTY) DIRTY.add(s);
 for (const s of S6C_DIRTY) DIRTY.add(s);
 // Spec 034: menús abiertos y diálogos con el campo enfocado.

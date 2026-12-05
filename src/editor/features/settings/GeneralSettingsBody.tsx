@@ -1,4 +1,4 @@
-import { Cable, ImagePlus, MousePointer2, Palette, RotateCcw, Waves } from "lucide-react";
+import { AppWindow, Cable, ImagePlus, MousePointer2, Palette, RotateCcw, Waves } from "lucide-react";
 import { lazy, Suspense, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { motion } from "motion/react";
 import { foldText } from "../../../core/model/text.ts";
@@ -13,7 +13,9 @@ import { motionTokens } from "../../ui/arc/lib/motion-tokens.ts";
 import { useReducedMotion } from "../../ui/useReducedMotion.ts";
 import arcLayout from "../../ui/arc/blocks/settings-command/settings-command.module.css";
 import styles from "./GeneralSettings.module.css";
-import { formatNudge, INVERT_ZOOM_LABEL, INVERT_ZOOM_NOTE, MOTION_OPTIONS, motionStatus, NUDGE_LABEL, NUDGE_NOTE, NUDGE_SHIFT_LABEL, RESET_LABEL, RESET_TIP, saveStatus, THEME_NOTE, THEME_OPTIONS } from "./generalSettingsModel.ts";
+import { CaptureSettings } from "../capture/CaptureSettings.tsx";
+import { CAPTURE_SECTION_DESCRIPTION, CAPTURE_SECTION_TERMS, CAPTURE_SECTION_TITLE } from "../capture/captureSettingsModel.ts";
+import { formatNudge, INVERT_ZOOM_LABEL, INVERT_ZOOM_NOTE, MOTION_OPTIONS, motionStatus, NUDGE_LABEL, NUDGE_NOTE, NUDGE_SHIFT_LABEL, RESET_LABEL, RESET_TIP, saveStatus, sectionInView, THEME_NOTE, THEME_OPTIONS } from "./generalSettingsModel.ts";
 
 const RegistrySettings = lazy(() => import("../registries/RegistrySettings.tsx"));
 const SECTIONS = [
@@ -21,6 +23,7 @@ const SECTIONS = [
   { id: "motion", title: "Movimiento", icon: Waves, terms: "reducir animaciones sistema accesibilidad" },
   { id: "canvas", title: "Lienzo", icon: MousePointer2, terms: "zoom invertir direccion flechas mayus desplazamiento pasos teclado" },
   { id: "connections", title: "Conexiones", icon: Cable, terms: "registries shadcn arc pro origenes tokens proveedores imagenes openai unsplash" },
+  { id: "capture", title: CAPTURE_SECTION_TITLE, icon: AppWindow, terms: CAPTURE_SECTION_TERMS },
 ] as const;
 type SectionId = typeof SECTIONS[number]["id"];
 
@@ -60,19 +63,45 @@ export function GeneralSettingsBody() {
   const isDefault = (Object.keys(PREFERENCE_DEFAULTS) as (keyof typeof PREFERENCE_DEFAULTS)[]).every(k => prefs[k] === PREFERENCE_DEFAULTS[k]);
   const term = foldText(query.trim());
   const shown = new Set(SECTIONS.filter(section => !term || foldText(`${section.title} ${section.terms}`).includes(term)).map(section => section.id));
+  // Sección pedida desde la navegación: se respeta hasta que acaba ese scroll o la persona toca el área (al final del
+  // scroll, «Conexiones» no llega al tercio superior y el cálculo marcaría la última).
+  const pinned = useRef<SectionId | null>(null);
   useEffect(() => {
     const root = scroll.current;
     if (!root) return;
-    const observer = new IntersectionObserver(entries => {
-      const visible = entries.find(entry => entry.isIntersecting);
-      const id = (visible?.target as HTMLElement | undefined)?.dataset.settingsSection;
-      if (SECTIONS.some(section => section.id === id)) setCurrent(id as SectionId);
-    }, { root, rootMargin: "-8% 0px -70% 0px" });
-    for (const element of root.querySelectorAll<HTMLElement>("[data-settings-section]:not([hidden])")) observer.observe(element);
-    return () => observer.disconnect();
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      if (pinned.current) return;
+      const top = root.getBoundingClientRect().top;
+      const heads = [...root.querySelectorAll<HTMLElement>("[data-settings-section]:not([hidden])")].flatMap(section => {
+        const id = SECTIONS.find(s => s.id === section.dataset.settingsSection)?.id;
+        const head = section.querySelector("header") ?? section;
+        return id ? [{ id, top: head.getBoundingClientRect().top - top }] : [];
+      });
+      const id = sectionInView(heads, { height: root.clientHeight, scrollTop: root.scrollTop, scrollHeight: root.scrollHeight });
+      if (id) setCurrent(id);
+    };
+    const onScroll = () => { if (!frame) frame = requestAnimationFrame(measure); };
+    const onScrollEnd = () => { pinned.current = null; };
+    const release = () => { pinned.current = null; };
+    root.addEventListener("scroll", onScroll, { passive: true });
+    root.addEventListener("scrollend", onScrollEnd);
+    root.addEventListener("wheel", release, { passive: true });
+    root.addEventListener("pointerdown", release);
+    root.addEventListener("keydown", release);
+    measure();
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      root.removeEventListener("scroll", onScroll);
+      root.removeEventListener("scrollend", onScrollEnd);
+      root.removeEventListener("wheel", release);
+      root.removeEventListener("pointerdown", release);
+      root.removeEventListener("keydown", release);
+    };
   }, [query]);
   const goTo = (id: SectionId) => {
-    setQuery(""); setCurrent(id);
+    setQuery(""); setCurrent(id); pinned.current = id;
     requestAnimationFrame(() => document.getElementById(`general-settings-${id}`)?.scrollIntoView({ block: "start", behavior: reduced ? "instant" : "smooth" }));
   };
   return <>
@@ -101,6 +130,9 @@ export function GeneralSettingsBody() {
           <div className={styles.row}><div><h4>Proveedores de imágenes</h4><p>Claves privadas y generador local.</p></div><Button size="sm" variant="secondary" disabled={!connected} onClick={() => { closeGeneralSettings(); requestAnimationFrame(() => openProviderSettings(document.querySelector<HTMLElement>("[data-jav-settings-trigger]"))); }}><ImagePlus size={14} aria-hidden />Configurar proveedores</Button></div>
           <div className={styles.row}><div><h4>Registries de componentes</h4><p>Arc UI, shadcn y otros orígenes autorizados.</p></div><Button size="sm" variant="secondary" aria-expanded={registriesOpen} aria-controls="general-settings-registry-content" onClick={() => setRegistriesOpen(value => !value)}>Orígenes y tokens privados…</Button></div>
           <div id="general-settings-registry-content" hidden={!registriesOpen}>{registriesOpen && <Suspense fallback={<p role="status" className={styles.note}>Cargando orígenes…</p>}><RegistrySettings /></Suspense>}</div>
+        </Group>
+        <Group id="capture" title={CAPTURE_SECTION_TITLE} description={CAPTURE_SECTION_DESCRIPTION} hidden={!shown.has("capture")}>
+          <CaptureSettings />
         </Group>
         {!shown.size && <p role="status" className={styles.empty}>No hay ajustes que coincidan con «{query.trim()}». Prueba con tema, zoom o conexiones.</p>}
       </div>

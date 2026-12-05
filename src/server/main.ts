@@ -62,7 +62,15 @@ import { LibraryIndex } from "./storage/libraries.ts";
 import { GoogleFontCache } from "./storage/fontCache.ts";
 import { createDecoderPool } from "./web/decoderPool.ts";
 import { createWebImporter, extractorModeOf } from "./web/importer.ts";
-import { createNetPolicy } from "./web/netPolicy.ts";
+import { createNetPolicy, selfAddresses } from "./web/netPolicy.ts";
+import { lookup as dnsLookup } from "node:dns/promises";
+import { createCaptureRpc } from "./api/captureRpc.ts";
+import { createWebCommit } from "./api/webCommit.ts";
+import { createCaptureMessageHandler } from "./editor/captureMessages.ts";
+import { createCaptureSettingsFile, createLiveCaptureSettings } from "./web/captureSettings.ts";
+import { findChrome } from "./web/chrome.ts";
+import { createHeadedCaptureSession } from "./web/headedSource.ts";
+import { livePorts } from "./web/livePorts.ts";
 
 export const JAV_PORT = Number(process.env.JAV_PORT ?? 4573);
 /** Puerto de Vite: solo se admite con `npm run dev` (JAV_DEV=1). */
@@ -205,11 +213,14 @@ const webPorts = (): number[] => {
 const webPolicy = createNetPolicy({ javPorts: webPorts, allowPrivate: process.env.JAV_WEB_IMPORT_PRIVATE === "1" });
 // Spec 066 · D5: `JAV_WEB_EXTRACTOR=v1|v2|auto` (desconocido = `auto`) también solo de aquí; `v1` apaga v2 sin
 // desplegar nada. El pool arranca un hilo de decodificación por importación (D4), nunca uno compartido.
+// Spec 066 · F2-T9 (cambio no aditivo declarado): un solo pool para el importador y la captura en vivo; sigue
+// arrancando un hilo por trabajo (el pool no comparte hilos entre trabajos).
+const decoderPool = createDecoderPool();
 const webImporter = createWebImporter({
   policy: webPolicy,
   chromePath: process.env.CHROME_PATH,
   extractor: extractorModeOf(process.env.JAV_WEB_EXTRACTOR),
-  decoderPool: createDecoderPool(),
+  decoderPool,
 });
 // Solo `POST /api/rpc` (`importWeb`) y el WS (`web:import`, firmado «Tú»); nunca `baseRpc`.
 const webRpc = createWebRpc({
@@ -222,6 +233,8 @@ const webRpc = createWebRpc({
   javPorts: webPorts,
   setFonts: (p) => baseRpc.setFonts!(p),
   fontIds: async (id) => Object.keys((await store.get(id)).fonts ?? {}),
+  // Spec 066 · F3-T6: solo lectura (nombres de página del carril).
+  docOf: (id) => store.get(id),
 });
 // Assets con IA (spec 034): proveedores con destinos fijos (D2), trabajos = placeholders difundidos a todos los
 // editores sin dueño ni prompt (D8) y el RPC con las guardas (S2). El WS usa `assets` firmado «Tú»; `assets.http`
@@ -264,6 +277,57 @@ const assets = createAssetsRpc({
 // `jav_import_svg` con `jobId` (D7): el del RPC HTTP sabe de encargos de icono; el de `baseRpc` (WS) los rechaza.
 const svgWithIcons = createSvgRpc({ batch: (p) => baseRpc.batch!(p), iconJobs: assets.iconJobs });
 
+// «Capturar web» (spec 066 · fase 2, F2-T9; D12, C8): solo el WS del editor (`capture:*`, firmado «Tú»); nada de
+// esto entra en `rpc`, `baseRpc` ni el MCP. `JAV_WEB_IMPORT=0` también la apaga (`disabled`). Los puertos de Jav
+// se leen en cada decisión (el real se conoce al escuchar); las IPs propias, también (VPN, wifi).
+const captureEnabled = process.env.JAV_WEB_IMPORT !== "0";
+// Vista viva de los puertos (`livePorts`): cada miembro se resuelve contra lo que `webPorts()` da en ese momento.
+const liveJavPorts = livePorts(webPorts);
+const captureSettings = captureEnabled ? await createLiveCaptureSettings(createCaptureSettingsFile(privateDirOf(process.env))) : null;
+const captureSession = captureSettings
+  ? createHeadedCaptureSession({
+      chromePath: findChrome(process.env, process.platform),
+      privateDir: privateDirOf(process.env),
+      settings: captureSettings,
+      javPorts: liveJavPorts,
+      ownIps: () => new Set(selfAddresses()),
+      lookup: async (host) => (await dnsLookup(host, { all: true, verbatim: true })).map((a) => a.address),
+      decoderPool,
+      instanceId: process.env.JAV_INSTANCE_ID ?? null,
+      // Solo códigos fijos del catálogo; nunca texto de la página.
+      log: (code) => console.warn(`[jav] captura: ${code}`),
+    })
+  : null;
+const captureMessages = captureSession && captureSettings
+  ? createCaptureMessageHandler({
+      capture: createCaptureRpc({
+        session: captureSession,
+        // El mismo tramo común que «Importar web» (imágenes → fuentes → un lote), con el `batch` de `baseRpc`.
+        commit: createWebCommit({
+          batch: (p) => baseRpc.batch!(p),
+          attachments,
+          setFonts: (p) => baseRpc.setFonts!(p),
+          fontIds: async (id) => Object.keys((await store.get(id)).fonts ?? {}),
+          // Spec 066 · F3-T6: solo lectura (ids para componentizar sin choques y nombres de página del carril).
+          docOf: (id) => store.get(id),
+        }),
+        findSpace: (p) => baseRpc.findSpace!(p),
+        enabled: captureEnabled,
+        log: (code) => console.warn(`[jav] captura: ${code}`),
+      }),
+      session: captureSession,
+      settings: captureSettings,
+      // Documento activo y la página de este socket (o la activa), fijados en el momento de `take`.
+      async targetOf(ws) {
+        const docId = store.active;
+        const doc = await store.get(docId);
+        const peer = hub.humans.get(ws);
+        const own = peer?.docId === docId && typeof peer.pageId === "string" && doc.pages.some((p) => p.id === peer.pageId) ? peer.pageId : null;
+        return { docId, pageId: own ?? store.activePage(docId) };
+      },
+    })
+  : undefined;
+
 // Solo `POST /api/rpc` ve spawnAgents/agentsStatus/stopAgents/pickVariant (D9 · 2); el WebSocket usa `baseRpc` y lanza,
 // puntúa y elige con `agent:launch`/`agent:judge`/`agent:pickVariant`.
 const registrySettings = await createRegistrySettings({ dir: join(privateDirOf(process.env), 'registry-settings') });
@@ -304,7 +368,7 @@ const branchStore = new BranchStore({ dir: defaultBranchesDir(store.dir) });
 await branchStore.init();
 const branches = createBranchesRpc({ store, branches: branchStore, exclusive: docLocks, inUse: busyOf });
 const plugins = await createPluginsRpc({ store, exclusive: docLocks, batch: baseRpc.batch!, directory: join(privateDirOf(process.env), "plugins") });
-const onEditorMessage = createEditorMessageHandler({ hub, rpc: baseRpc, teams: teamsRpc, store, agents, launcher, skills: skillStore, checkpoints, web: webRpc, assets, assetSettings, documents, versions, apiProfiles, share: shareRpc, plugins, branches, registries });
+const onEditorMessage = createEditorMessageHandler({ hub, rpc: baseRpc, teams: teamsRpc, store, agents, launcher, skills: skillStore, checkpoints, web: webRpc, assets, assetSettings, documents, versions, apiProfiles, share: shareRpc, plugins, branches, registries, capture: captureMessages });
 
 store.on("activity", (entry) => hub.broadcast({ type: "activity", entry }));
 store.on("history", (docId: string) => hub.broadcast({ type: "history:changed", docId }));
@@ -404,6 +468,8 @@ async function shutdown(reason: string) {
     libraryChanges.dispose();
     // Mata el Chrome de una importación en curso y borra su perfil temporal.
     await webImporter.dispose().catch(() => {});
+    // Cierra el navegador de captura (y su grupo de procesos) y guarda o borra `capture-last.json`.
+    await captureSession?.dispose().catch(() => {});
     registries.dispose();
     await plugins.dispose().catch(() => {});
     await codeRuntime.dispose().catch(() => {});

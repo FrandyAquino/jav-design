@@ -82,3 +82,19 @@ jobs:
           path: .factory/web-capture-ci/
           if-no-files-found: warn
           retention-days: 14
+      # Spec 066 · F2-T14: «Capturar web» en vivo en el mismo proceso (`headlessForTests` como parámetro; `--headed` es
+      # manual y nunca corre aquí). La integridad (scroll/foco intactos, cero peticiones nuevas tras el clic, C6, canario,
+      # cookie con «Recordar sesiones») es obligatoria; los umbrales de tiempo son informativos hasta calibrarlos en este
+      # runner. Quitar `--informational-budgets` al calibrar.
+      - name: Comprobar la captura en vivo (spec 066, umbrales informativos)
+        if: always()
+        run: node --import tsx scripts/check-live-capture.ts --informational-budgets --out .factory/live-capture-ci
+      - name: Conservar informe de la captura en vivo
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: live-capture-${{ github.run_id }}
+          path: .factory/live-capture-ci/
+          if-no-files-found: warn
+          retention-days: 14

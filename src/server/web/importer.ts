@@ -11,7 +11,7 @@ import { type WebImportStep } from "../../core/editorProtocol.ts";
 import { oneLine } from "../../core/model/text.ts";
 import { CUSTOM_WEB_HEIGHT, MAX_WEB_WIDTH, MIN_WEB_WIDTH, WEB_DEVICES, webUserAgent } from "../../core/web/devices.ts";
 import { type WebUrlProblem, WebUrlError, webUrlMessage } from "../../core/web/urlPolicy.ts";
-import { parseWebTree, WEB_LIMITS, type WebTree } from "../../core/web/webTree.ts";
+import { parseWebTree, WEB_LIMITS, WEB_LIMITS_LANE, type WebTree } from "../../core/web/webTree.ts";
 import { type ExtractorMode, DEFAULT_EXTRACTOR_MODE, EXTRACTOR_MODES, type V2FallbackReason } from "./captureSource.ts";
 import { type CdpParams, CdpClosedError, createRawCdp, type RawCdpClient } from "./cdp.ts";
 import { type ChromeProcess, CHROME_MISSING_MESSAGE, type LaunchOptions, findChrome, launchChrome } from "./chrome.ts";
@@ -57,6 +57,16 @@ export const IMPORTER_LIMITS = {
 export type ImporterLimits = { -readonly [K in keyof typeof IMPORTER_LIMITS]: number };
 
 export const WEB_BUSY_ERROR = "Ya hay una importación de web en curso; espera a que termine.";
+
+/**
+ * Petición con el carril de importación (spec 066 · D7, F3-T6). `lane: true` solo lo pone `webRpc` para «Importar
+ * web» de la persona (WS, firma «Tú») con el carril encendido; nunca el MCP. Solo cambia el camino v2: el worker y
+ * `parseWebTree` usan `WEB_LIMITS_LANE` y el JSON admite 16 MiB. El corte `preferV1` de `auto` no cambia: una página
+ * con más de `V2_AUTO_MAX_ELEMENTS` elementos sigue yendo a v1, con los topes de siempre.
+ */
+export interface WebLaneCaptureRequest extends WebCaptureRequest {
+  lane?: boolean;
+}
 
 export interface WebImporterOptions {
   policy: NetPolicy;
@@ -253,6 +263,7 @@ export function createWebImporter(options: WebImporterOptions): WebImporter {
     if (!chromePath) throw err("chromeMissing", CHROME_MISSING_MESSAGE);
 
     const device = deviceOf(req);
+    const lane = (req as WebLaneCaptureRequest).lane === true;
     const selector = typeof req.selector === "string" && req.selector.trim() ? req.selector.trim() : null;
     const shownSelector = selector ? oneLine(selector, 40) : "";
 
@@ -490,6 +501,7 @@ export function createWebImporter(options: WebImporterOptions): WebImporter {
               viewport: { w: device.width, h: device.height },
               // F1-T10: en `auto`, una página grande va directa a v1 (`preferV1`); `v2` forzado no tiene ese corte.
               ...(mode === "auto" ? { preferV1Above: V2_AUTO_MAX_ELEMENTS } : {}),
+              ...(lane ? { lane: true } : {}),
               budgetMs,
               guard,
               ms: report.ms,
@@ -522,7 +534,9 @@ export function createWebImporter(options: WebImporterOptions): WebImporter {
         report.ms.v1 = Math.round((performance.now() - t0) * 10) / 10;
         report.extractor = "v1";
       }
-      if (typeof value !== "string" || value.length > WEB_LIMITS.maxJsonChars) throw tooComplex();
+      // El árbol v2 del carril puede llegar a 16 MiB (ya medido y validado en `extractV2`); v1, siempre 4 MB.
+      const maxJson = lane && v2Tree ? WEB_LIMITS_LANE.maxJsonChars : WEB_LIMITS.maxJsonChars;
+      if (typeof value !== "string" || value.length > maxJson) throw tooComplex();
       let parsed: CdpParams;
       if (v2Tree && v2Extras) {
         // v2 nunca trae `error` (el selector ya se resolvió) y su árbol ya está parseado y validado.

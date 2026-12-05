@@ -3,12 +3,18 @@ import { MAX_CANVAS_BATCH_BYTES, MAX_CANVAS_IMAGE_BYTES } from "../../core/agent
 import { encodeBase64, sniffFont } from "../../core/model/fontInfo.ts";
 import type { FontInput } from "../../core/model/fontsPatch.ts";
 import { sniffImage } from "../../core/model/imageInfo.ts";
+import { MAX_PAGES, PAGE_NAME_MAX, pageNameError } from "../../core/model/pages.ts";
 import { isSafeFont, isSafeFontFile } from "../../core/model/safe.ts";
+import { collectIds } from "../../core/model/tree.ts";
+import type { JavDocument } from "../../core/model/types.ts";
+import type { Op } from "../../core/operations/ops.ts";
 import type { WebDevice } from "../../core/web/devices.ts";
-import { webImportOp, type WebImageRef } from "../../core/web/webImport.ts";
-import { isValidatedWebTree, parseWebTree, WEB_LIMITS, WebTreeError, type WebTree } from "../../core/web/webTree.ts";
+import { capturePageName, MAX_WEB_WARNINGS, WEB_WARNINGS, webImportOp, type WebImageRef } from "../../core/web/webImport.ts";
+import { isValidatedWebTree, parseWebTree, WEB_LIMITS, WEB_LIMITS_LANE, webTreeCutByNodes, WebTreeError, type WebTree } from "../../core/web/webTree.ts";
+import { isLaneTree, markLaneTree } from "../web/extractV2.ts";
 import { FONT_CAPTURE_LIMITS } from "../web/fonts.ts";
 import type { CapturedFont, CapturedImage } from "../web/types.ts";
+import { BATCH_LANE, IMPORT_LANE_ENABLED } from "./batchGuard.ts";
 import type { ImportWebResult, WebRpcDeps } from "./webRpc.ts";
 
 /**
@@ -21,6 +27,16 @@ import type { ImportWebResult, WebRpcDeps } from "./webRpc.ts";
  * se guarda una vez y reutiliza su adjunto), y el tope total cuenta **cada aparición**, como lo cuenta el lote
  * (`resolveAttachmentSources`): antes se contaban adjuntos distintos y una página con imágenes repetidas que
  * pasaba de 12 MB hacía fallar el lote entero; ahora las que no caben quedan como marcadores.
+ *
+ * Escalado (spec 066 · D7, F3-T6), solo cuando lo pide el llamador del servidor:
+ * - `lane`: carril de importación (`BATCH_LANE` en el lote, conversión con `MAX_WEB_CREATED_LANE`). Lo piden la
+ *   captura en vivo y «Importar web» de la persona; nunca `importWeb` del MCP. Además necesita el carril encendido
+ *   (`IMPORT_LANE_ENABLED`, tras el veredicto de F3-T4): apagado, todo sigue con los topes de siempre.
+ * - Página nueva: si el árbol se validó con `WEB_LIMITS_LANE` (`isLaneTree`) y aun así se cortó por nodos
+ *   (`webTreeCutByNodes`), el frame va a una página nueva «Captura · {host}» creada en el **mismo** lote (`addPage` +
+ *   `insert`, un ⌘Z) con el aviso `page`. Sin corte, a la página fijada.
+ * - `componentize`: repeticiones → componente + instancias (`componentizeImport`), con los ids del documento de
+ *   destino (`collectIds`) para que los `web-c{n}` no choquen. Lo pide solo la captura en vivo.
  */
 
 type Params = Record<string, unknown>;
@@ -76,6 +92,12 @@ export interface CommitInput {
   element?: boolean;
   /** Ancho del frame si la conversión no lo diera (el pedido por la persona o el del dispositivo). */
   width?: number;
+  /** Carril de importación (F3-T6): solo la captura en vivo y «Importar web» de la persona; nunca el MCP. */
+  lane?: boolean;
+  /** Agrupar repeticiones en componentes (F3-T6): solo la captura en vivo. Por defecto `false`. */
+  componentize?: boolean;
+  /** Host saneado para el nombre de la página nueva del carril (nunca texto de la página). Por defecto «web». */
+  host?: string;
 }
 
 export interface CommitHooks {
@@ -84,9 +106,14 @@ export interface CommitHooks {
   onImages?(): void;
   /** Justo antes de convertir e insertar (paso `insert`). */
   onInsert?(): void;
+  /**
+   * Repeticiones agrupadas como componentes (componentes + instancias; 0 si no hubo), tras confirmar el lote. El resumen
+   * (`ImportWebResult`) no cambia: la captura lo añade a su propio resultado (`CAPTURE_RESULT_KEYS`).
+   */
+  onComponents?(count: number): void;
 }
 
-export type WebCommitDeps = Pick<WebRpcDeps, "batch" | "attachments" | "setFonts" | "fontIds">;
+export type WebCommitDeps = Pick<WebRpcDeps, "batch" | "attachments" | "setFonts" | "fontIds" | "docOf" | "importLane">;
 export type WebCommit = (input: CommitInput, hooks: CommitHooks) => Promise<ImportWebResult>;
 
 const isSvgText = (text: string) => {
@@ -198,10 +225,37 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+/** Alias de la página nueva del carril dentro del lote. */
+const PAGE_ALIAS = "capturePage";
+
+/**
+ * Etiqueta de host para la página nueva: el nombre «Captura · {etiqueta}» cabe en los topes de página y no repite uno
+ * que ya exista (« 2», « 3»…). `null` si el documento ya no admite páginas o no se pudo leer (sin sus páginas no se
+ * puede asegurar un nombre único): entonces no hay página nueva y el frame va a la página fijada.
+ */
+export function capturePageLabel(doc: Pick<JavDocument, "pages"> | null, host: string): string | null {
+  if (!doc || !Array.isArray(doc.pages)) return null;
+  const { pages } = doc;
+  if (pages.length >= MAX_PAGES) return null;
+  const base = typeof host === "string" && host ? host : "web";
+  const prefix = capturePageName("x").length - 1;
+  const check = { pages } as unknown as JavDocument;
+  for (let n = 1; n <= MAX_PAGES + 1; n++) {
+    const suffix = n === 1 ? "" : ` ${n}`;
+    // El nombre de página admite `PAGE_NAME_MAX` caracteres: el host se recorta para que quepan prefijo y sufijo.
+    const room = PAGE_NAME_MAX - prefix - suffix.length;
+    const label = `${base.length > room ? base.slice(0, room) : base}${suffix}`;
+    if (pageNameError(capturePageName(label), check) === null) return label;
+  }
+  return null;
+}
+
 const convertError = (e: unknown) => new WebCommitError("convert", prefixedWebError(e instanceof WebTreeError && e.code === "empty" ? WEB_EMPTY : WEB_TOO_COMPLEX));
 
 export function createWebCommit(deps: WebCommitDeps): WebCommit {
   const { batch, attachments } = deps;
+  /** El carril solo existe si está encendido (veredicto de F3-T4); inyectable en pruebas. */
+  const laneOn = deps.importLane ?? IMPORT_LANE_ENABLED;
 
   return async function commit(input: CommitInput, hooks: CommitHooks = {}): Promise<ImportWebResult> {
     const { name, label, agent, placement, device } = input;
@@ -215,12 +269,27 @@ export function createWebCommit(deps: WebCommitDeps): WebCommit {
       }
     };
 
+    const lane = laneOn && input.lane === true;
     let tree: WebTree;
     try {
-      tree = isValidatedWebTree(input.tree) ? input.tree : parseWebTree(input.tree);
+      if (isValidatedWebTree(input.tree)) tree = input.tree;
+      else tree = lane ? markLaneTree(parseWebTree(input.tree, { limits: WEB_LIMITS_LANE })) : parseWebTree(input.tree);
     } catch (e) {
       throw convertError(e);
     }
+    const componentize = input.componentize === true;
+    /** El documento de destino, solo si hace falta (ids para componentizar, nombres para la página nueva). */
+    const wantsNewPage = lane && isLaneTree(tree) && webTreeCutByNodes(tree);
+    let target: JavDocument | null = null;
+    if ((componentize || wantsNewPage) && deps.docOf) {
+      try {
+        target = await deps.docOf(docId);
+      } catch {
+        target = null; // el lote dirá si el destino existe
+      }
+    }
+    const pageLabel = wantsNewPage ? capturePageLabel(target, typeof input.host === "string" ? input.host : "web") : null;
+    const newPage = pageLabel !== null;
 
     call(hooks.onImages);
     const images = await imagesOf(tree, input.images, attachments);
@@ -230,8 +299,11 @@ export function createWebCommit(deps: WebCommitDeps): WebCommit {
     const blocked = Number.isInteger(input.blocked) && input.blocked > 0 ? input.blocked : 0;
     const convert = (fonts?: ReadonlyMap<string, string>): ReturnType<typeof webImportOp> => {
       try {
-        const options = { name, images, ...(input.element !== undefined ? { element: input.element } : {}), blocked, ...(x !== undefined ? { x } : {}), ...(y !== undefined ? { y } : {}), ...(fonts ? { fonts } : {}) };
-        return webImportOp(tree, options, parent);
+        // En la página nueva, el frame va a su origen (la página está vacía).
+        const at = newPage ? { x: 0, y: 0 } : { ...(x !== undefined ? { x } : {}), ...(y !== undefined ? { y } : {}) };
+        const options = { name, images, ...(input.element !== undefined ? { element: input.element } : {}), blocked, ...at, ...(fonts ? { fonts } : {}), ...(lane ? { lane: true } : {}) };
+        const scale = componentize ? { componentize: true, ...(target ? { taken: collectIds(target) } : {}) } : {};
+        return webImportOp(tree, options, newPage ? null : parent, scale);
       } catch (e) {
         throw convertError(e);
       }
@@ -260,13 +332,29 @@ export function createWebCommit(deps: WebCommitDeps): WebCommit {
       if (added.length === 0) return;
       await deps.setFonts!({ remove: added, agent, ...(docId ? { docId } : {}) }).catch(() => {});
     };
-    const { op, warnings, stats } = converted;
+    const { op, stats, components } = converted;
+    let warnings = converted.warnings;
     if (op.op !== "insert") throw new WebCommitError("convert", "webImportOp no devolvió un insert");
 
     // Solo lo que el lote entiende: firma, documento, página y etiqueta. Nada de la página viaja fuera de `ops`.
-    const params: Params = { ops: [{ ...op, as: ALIAS }], intent: label, agent, ...at };
+    // Con la página nueva, `addPage` + `insert` en esa página, en el mismo lote (un commit, un ⌘Z).
+    const ops: Op[] = newPage
+      ? [{ op: "addPage", name: capturePageName(pageLabel!), as: PAGE_ALIAS }, { ...op, parent: null, page: `@${PAGE_ALIAS}`, as: ALIAS }]
+      : [{ ...op, as: ALIAS }];
+    if (newPage) {
+      // Primero de los avisos (explica dónde está el resultado), dentro del máximo.
+      warnings = [WEB_WARNINGS.page(pageLabel!), ...warnings].slice(0, MAX_WEB_WARNINGS);
+    }
+    const params: Params = { ops, intent: label, agent, ...at };
+    // El carril va como símbolo (imposible por JSON); `rpc.batch` lo lee y sube el tope de nodos creados.
+    if (lane) (params as Record<PropertyKey, unknown>)[BATCH_LANE] = "import";
     let result: { bindings?: Record<string, string> };
     try {
+      // Un turno del bucle entre convertir y aplicar el lote (D15 · ≤ 16 ms por tramo): sin él, `webImportOp` y la
+      // parte síncrona de `applyOps` corren en el mismo tramo (`tabla?filas=2000`, «Página entera»: 17,6 ms p50).
+      // `setTimeout` y no `setImmediate`: desde la fase de E/S, un `setImmediate` vuelve antes de los temporizadores
+      // y el bucle no llega a atender a nadie más (WS de los editores, RPC) entre los dos tramos.
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
       // Cancelada durante la conversión o la subida de fuentes: nada se queda en el documento.
       hooks.signal?.throwIfAborted();
       result = (await batch(params)) as { bindings?: Record<string, string> };
@@ -280,6 +368,7 @@ export function createWebCommit(deps: WebCommitDeps): WebCommit {
     }
     const id = result?.bindings?.[ALIAS];
     if (typeof id !== "string") throw new WebCommitError("batch", "el lote no devolvió el id del frame importado");
+    call(() => hooks.onComponents?.(components.components + components.instances));
 
     const node = op.node as { width?: unknown; height?: unknown };
     const extra = (input.extraWarnings ?? []).filter((w) => typeof w === "string");

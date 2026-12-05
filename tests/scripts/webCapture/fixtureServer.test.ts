@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { request } from "node:http";
+import { decodePng } from "../../../scripts/web-capture/png.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -9,8 +10,12 @@ import {
   FIXTURE_FONT_ROUTES,
   FIXTURE_INTER_FILE,
   type FixtureServer,
+  FIXTURE_SESSION,
   fixturePortProblem,
+  hasFixtureSession,
   parseFixturePath,
+  sessionImageKib,
+  sessionImagePng,
   startFixtureServer,
 } from "../../../scripts/web-capture/fixtureServer.ts";
 
@@ -21,10 +26,12 @@ interface Reply {
 }
 
 /** Petición cruda: `path` sale tal cual (sin normalizar `..` ni descodificar), como la mandaría un atacante. */
-function get(server: FixtureServer, path: string, opts: { method?: string; host?: string } = {}): Promise<Reply> {
+function get(server: FixtureServer, path: string, opts: { method?: string; host?: string; cookie?: string } = {}): Promise<Reply> {
   return new Promise((resolve, reject) => {
+    const headers: Record<string, string> = { host: opts.host ?? `127.0.0.1:${server.port}` };
+    if (opts.cookie !== undefined) headers.cookie = opts.cookie;
     const req = request(
-      { host: "127.0.0.1", port: server.port, path, method: opts.method ?? "GET", headers: { host: opts.host ?? `127.0.0.1:${server.port}` } },
+      { host: "127.0.0.1", port: server.port, path, method: opts.method ?? "GET", headers },
       (res) => {
         const chunks: Buffer[] = [];
         res.on("data", (c: Buffer) => chunks.push(c));
@@ -240,4 +247,66 @@ test("la política del runner solo deja pasar 127.0.0.1:<puerto del fixture>, si
     const d = await session.decide({ url, method: "GET", resourceType: "Image", frame: "main" }, loaded);
     assert.equal(d.allow, false, url);
   }
+});
+
+// ── Imagen con sesión (spec 066 · F2-T14) ──────────────────────────────────
+
+/** Como `get`, pero con el cuerpo en bytes (la imagen es binaria). */
+function getBytes(server: FixtureServer, path: string, cookie?: string): Promise<{ status: number; type: string; body: Buffer }> {
+  return new Promise((resolve, reject) => {
+    const headers: Record<string, string> = { host: `127.0.0.1:${server.port}` };
+    if (cookie !== undefined) headers.cookie = cookie;
+    const req = request({ host: "127.0.0.1", port: server.port, path, method: "GET", headers }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on("data", (c: Buffer) => chunks.push(c));
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, type: String(res.headers["content-type"] ?? ""), body: Buffer.concat(chunks) }));
+    });
+    req.on("error", reject);
+    req.end();
+  });
+}
+
+const SESSION_COOKIE = `${FIXTURE_SESSION.cookie}=${FIXTURE_SESSION.value}`;
+
+test("sesion/imagen.png solo se sirve con la cookie de la página; sin ella, 403 «session» registrado", async () => {
+  const since = server.mark();
+  const sin = await getBytes(server, `/${FIXTURE_SESSION.path}`);
+  assert.equal(sin.status, 403);
+  const otra = await getBytes(server, `/${FIXTURE_SESSION.path}`, `${FIXTURE_SESSION.cookie}=otra`);
+  assert.equal(otra.status, 403);
+  const con = await getBytes(server, `/${FIXTURE_SESSION.path}`, `otra=1; ${SESSION_COOKIE}; mas=2`);
+  assert.equal(con.status, 200);
+  assert.equal(con.type, "image/png");
+  const img = decodePng(new Uint8Array(con.body));
+  assert.equal(img.width, 300);
+  assert.equal(img.height, 300);
+  const log = server.requests(since);
+  assert.deepEqual(log.map((e) => [e.status, e.rejected]), [[403, "session"], [403, "session"], [200, null]]);
+  // El valor de la cookie nunca entra al registro (solo método, ruta, query y estado).
+  assert.equal(JSON.stringify(log).includes(FIXTURE_SESSION.value), false);
+});
+
+test("sesion/imagen.png?kib=N rellena hasta ~N KiB con un bloque auxiliar y sigue siendo un PNG válido", async () => {
+  const r = await getBytes(server, `/${FIXTURE_SESSION.path}?kib=512`, SESSION_COOKIE);
+  assert.equal(r.status, 200);
+  assert.equal(r.body.length, 512 * 1024);
+  assert.equal(decodePng(new Uint8Array(r.body)).width, 300);
+  const big = sessionImagePng(FIXTURE_SESSION.maxKib);
+  assert.equal(big.length, 8 * 1024 * 1024);
+  assert.equal(decodePng(new Uint8Array(big)).height, 300);
+});
+
+test("hasFixtureSession y sessionImageKib son estrictos", () => {
+  assert.equal(hasFixtureSession(undefined), false);
+  assert.equal(hasFixtureSession(""), false);
+  assert.equal(hasFixtureSession(`x${SESSION_COOKIE}`), false);
+  assert.equal(hasFixtureSession(`${SESSION_COOKIE}x`), false);
+  assert.equal(hasFixtureSession([`a=1`, SESSION_COOKIE]), true);
+  assert.equal(sessionImageKib(""), null);
+  assert.equal(sessionImageKib("kib=0"), null);
+  assert.equal(sessionImageKib("kib=8193"), null);
+  assert.equal(sessionImageKib("kib=-1"), null);
+  assert.equal(sessionImageKib("kib=12x"), null);
+  assert.equal(sessionImageKib("a=1&kib=64"), 64);
+  assert.equal(sessionImageKib("kib=8192"), 8192);
 });

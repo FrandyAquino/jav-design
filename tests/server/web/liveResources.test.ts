@@ -185,6 +185,24 @@ test("imagen de 3 MiB + 1 → ausente con imageTooLarge, sin pedirla; 3 MiB just
   assert.ok(!f.sent.some((s) => s.params.url === "https://x.test/big.png"), "la grande ni se pide");
 });
 
+test("tamaño contado una vez: content-length + trozos de dataReceived de 3000 KiB → copiada (no 6000 KiB)", async () => {
+  const size = 3000 * 1024;
+  const img = png(size, 9);
+  const f = fakeClient(new Map([["https://x.test/b.png", { content: raw("content", img) }]]));
+  const c = await createResourceCollector(f.client, SID);
+  // Como Chrome: cabecera con el tamaño, el cuerpo en trozos y `loadingFinished` con lo transferido (+ cabeceras).
+  f.emit("Network.responseReceived", {
+    requestId: "RB",
+    frameId: FRAME,
+    response: { url: "https://x.test/b.png", mimeType: "image/png", headers: { "Content-Length": String(size) }, encodedDataLength: 300 },
+  });
+  for (let i = 0; i < 3; i++) f.emit("Network.dataReceived", { requestId: "RB", dataLength: size / 3, encodedDataLength: size / 3 });
+  f.emit("Network.loadingFinished", { requestId: "RB", encodedDataLength: size + 300 });
+  const out = await collectLiveResources(c, { images: ["https://x.test/b.png"], faces: [] });
+  assert.equal(out.images.get(0)?.bytes.byteLength, size);
+  assert.deepEqual(out.notes, []);
+});
+
 test("tope total de imágenes (12 MiB) y como mucho 4 en vuelo", async () => {
   const served = new Map<string, Served>();
   const f = fakeClient(served);

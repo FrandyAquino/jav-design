@@ -78,6 +78,11 @@ export const SHOT_THREADS = new Map<string, Record<string, unknown>>();
  * Gancho del WebSocket (antes de cargar la página): guarda los sockets (`__javSockets`), los mensajes `agent:*`
  * enviados (`__javAgentSent`) y los recibidos (`__javReceived`), y deja simular mensajes del servidor con
  * `__javInject(msg)` (agent:thread «trabajando», agent:group del MCP) sin lanzar ningún agente.
+ *
+ * Ganchos compuestos (spec 066 · F2-T13): la guarda `__javShots` impide instalar dos veces la subclase, así que otros
+ * estados se enganchan sin otra subclase. `window.__javSendFilters` (lista de `(msg, socket) => boolean`) se consulta
+ * en cada envío: si uno devuelve `true`, el mensaje no sale al servidor. `window.__javMessageTaps` (lista de
+ * `(msg) => void`) ve cada mensaje real del servidor (no los de `__javInject`). Sin listas, todo sigue igual.
  */
 export const WS_HOOK = `(() => {
   const Native = window.WebSocket;
@@ -86,10 +91,18 @@ export const WS_HOOK = `(() => {
     constructor(...a) {
       super(...a);
       (window.__javSockets ??= []).push(this);
-      this.addEventListener("message", (e) => { try { const m = JSON.parse(String(e.data)); if (typeof m.type === "string" && m.type.startsWith("agent")) (window.__javReceived ??= []).push(m); } catch {} });
+      this.addEventListener("message", (e) => {
+        try {
+          const m = JSON.parse(String(e.data));
+          if (typeof m.type === "string" && m.type.startsWith("agent")) (window.__javReceived ??= []).push(m);
+          for (const tap of window.__javMessageTaps ?? []) { try { tap(m); } catch {} }
+        } catch {}
+      });
     }
     send(d) {
-      try { const m = JSON.parse(String(d)); if (typeof m.type === "string" && m.type.startsWith("agent:")) (window.__javAgentSent ??= []).push(m); } catch {}
+      let m = null;
+      try { m = JSON.parse(String(d)); if (typeof m.type === "string" && m.type.startsWith("agent:")) (window.__javAgentSent ??= []).push(m); } catch {}
+      for (const filter of window.__javSendFilters ?? []) { try { if (filter(m, this) === true) return; } catch {} }
       return super.send(d);
     }
   }

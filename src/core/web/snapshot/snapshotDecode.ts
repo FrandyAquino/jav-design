@@ -34,6 +34,15 @@
  * aplica `composeTree`. Además, los `data:` de imágenes y el XML de los SVG comparten un presupuesto
  * (`ASSET_CHARS`) para que el JSON quepa en 4 MB: lo que no cabe queda como imagen no disponible o marcador.
  *
+ * Aplanado (spec 066 · D7, F3-T5): con `simplify` (por defecto), `finishDecode` aplica `simplifyWebTree` **antes** del
+ * corte por profundidad y por nodos, que es el único sitio donde se aplana (ni `webImportOp` ni v1 lo hacen). Para que
+ * el corte vea el árbol ya aplanado, `composeTree` recorre hasta `PRE_DEPTH_FACTOR × maxDepth` niveles y el
+ * decodificador admite `PRE_NODES_FACTOR × maxNodes` nodos; tras aplanar, `cutDecoded` aplica `maxDepth` y `maxNodes` en
+ * preorden (como `parseWebTree`, los tramos de un texto cuentan como nodos y, si no caben, el texto queda con un solo
+ * estilo) y, si cortó algo, compacta `images` y `svgs` a lo que sigue en el árbol. Sin cortes, el resultado es
+ * exactamente el aplanado del de `simplify: false`. Topes del carril (`limits: WEB_LIMITS_LANE`): `maxNodes`,
+ * `maxVisited` y `maxJsonChars` del carril; solo cuando el llamador los pide.
+ *
  * Texto como en v1: un elemento cuyos hijos son todos «en línea» (texto, elementos `display: inline` sin hojas,
  * pseudo-elementos en línea sin pintura) es **un** bloque de texto (`textBlockOf`, tramos de `textBoxes`); si el
  * elemento pinta algo, sale una caja con el texto dentro. El texto suelto entre bloques sale con la etiqueta de su
@@ -48,7 +57,8 @@ import { createWebImageList, webFieldLookOf, webFitOf, webFlexOf, webFontOf, web
 import { domChildrenOf, isTextExcluded, selectNeedsHelper, textBlockOf, textLeavesOf, webFieldOf } from "./snapshotText.ts";
 import { type ComposeCrop, type ComposedNode, type ComposedTree, type ComposeOptions, composeTree } from "./snapshotTree.ts";
 import { SNAPSHOT_LIMITS, SNAPSHOT_NODE_TYPE, SnapshotError, type SnapshotHelperPlan, type SnapshotView, snapshotStyle } from "./snapshotTypes.ts";
-import { WEB_LIMITS, WEB_MAX_COORD, webRunsText, type WebCounts, type WebNode, type WebPlaceholderTag, type WebStyle } from "../webTree.ts";
+import { simplifyWebTree } from "../webSimplify.ts";
+import { WEB_LIMITS, WEB_LIMITS_LANE, WEB_MAX_COORD, webRunsText, type WebCounts, type WebNode, type WebPlaceholderTag, type WebStyle, type WebTreeLimits } from "../webTree.ts";
 
 // ─── API ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -65,7 +75,23 @@ export interface DecodeOptions {
    * sin contar en los topes (`composeTree`, «Región»).
    */
   readonly crop?: ComposeCrop;
+  /**
+   * Aplanar envoltorios sin efecto (`simplifyWebTree`) antes de los cortes por profundidad y nodos (F3-T5). Por defecto
+   * `true`; `false` solo lo pasan los bancos que miden con y sin aplanado (F3-T8).
+   */
+  readonly simplify?: boolean;
+  /** Topes del árbol: `WEB_LIMITS` por defecto; `WEB_LIMITS_LANE` solo para el carril de importación (F3-T6). */
+  readonly limits?: WebTreeLimits;
 }
+
+/** Con aplanado, niveles del árbol compuesto que se recorren antes del corte real por `maxDepth` (× `maxDepth`). */
+export const PRE_DEPTH_FACTOR = 4;
+/** Con aplanado, nodos que admite el decodificador antes del corte real por `maxNodes` (× `maxNodes`). */
+export const PRE_NODES_FACTOR = 2;
+
+/** Topes efectivos de unas opciones (solo `WEB_LIMITS_LANE` por identidad activa el carril). */
+const limitsOf = (opts: DecodeOptions): WebTreeLimits => (opts.limits === WEB_LIMITS_LANE ? WEB_LIMITS_LANE : WEB_LIMITS);
+const simplifies = (opts: DecodeOptions): boolean => opts.simplify !== false;
 
 /** Estado entre las dos fases. Opaco para quien llama; no serializable (se queda en el worker). */
 export interface DecodeState {
@@ -137,23 +163,33 @@ export function finishDecode(planned: PlannedDecode, helperJson: string | null):
     tree = composeTree(view, composeOptions(opts, helper.top));
     if (!tree.root) throw new SnapshotError("empty", "decodificar: nada visible");
   }
-  const out = new Decoder(tree, helper).run(opts);
+  const limits = limitsOf(opts);
+  const out = new Decoder(tree, helper, simplifies(opts) ? limits.maxNodes * PRE_NODES_FACTOR : limits.maxNodes).run(opts);
+  if (simplifies(opts)) {
+    out.root = simplifyWebTree(out).tree.root;
+    cutDecoded(out, limits);
+  }
+  const maxChars = limits === WEB_LIMITS_LANE ? limits.maxJsonChars : SNAPSHOT_LIMITS.maxTreeChars;
   let json = JSON.stringify(out);
-  if (json.length > SNAPSHOT_LIMITS.maxTreeChars && out.faces.length > 0) {
+  if (json.length > maxChars && out.faces.length > 0) {
     // Las fuentes son lo único prescindible sin perder capas.
     out.faces = [];
     json = JSON.stringify(out);
   }
-  if (json.length > SNAPSHOT_LIMITS.maxTreeChars) throw new SnapshotError("tooBig", "decodificar: el árbol pasa de 4 MB");
+  if (json.length > maxChars) throw new SnapshotError("tooBig", `decodificar: el árbol pasa de ${limits === WEB_LIMITS_LANE ? 16 : 4} MB`);
   return json;
 }
 
 /** Opciones de `composeTree` a partir de las de `decode` (las mismas en el primer pase y al recomponer). */
 function composeOptions(opts: DecodeOptions, topLayer?: ReadonlySet<number>): ComposeOptions {
+  const limits = limitsOf(opts);
   return {
     viewport: opts.viewport,
     selectorBackendId: opts.selectorBackendId,
     maxPageHeight: opts.maxPageHeight ?? WEB_LIMITS.maxPageHeight,
+    // Sin carril, los de siempre (`SNAPSHOT_LIMITS.maxVisited` y `WEB_LIMITS.maxDepth` por defecto en `composeTree`).
+    ...(limits === WEB_LIMITS_LANE ? { maxVisited: limits.maxVisited } : {}),
+    ...(simplifies(opts) ? { maxDepth: limits.maxDepth * PRE_DEPTH_FACTOR } : {}),
     ...(opts.crop ? { crop: opts.crop } : {}),
     ...(topLayer ? { topLayer } : {}),
   };
@@ -197,6 +233,8 @@ class Decoder {
   constructor(
     private readonly tree: ComposedTree,
     private readonly helper: HelperData | null,
+    /** Nodos que admite (`maxNodes`, o más si después se aplana y se corta). */
+    private readonly maxNodes: number = WEB_LIMITS.maxNodes,
   ) {
     this.doc = tree.doc;
     const c = tree.counts;
@@ -235,7 +273,7 @@ class Decoder {
   // ── Presupuestos ──
 
   private take(n: number): boolean {
-    if (this.nodes + n > WEB_LIMITS.maxNodes) {
+    if (this.nodes + n > this.maxNodes) {
       this.counts.cut.nodes = true;
       return false;
     }
@@ -548,4 +586,98 @@ class Decoder {
     if (placed.rot) node.rot = placed.rot;
     return node;
   }
+}
+
+// ─── Corte tras el aplanado ───────────────────────────────────────────────────────────────────────────────────
+
+type BoxNode = Extract<WebNode, { k: "box" }>;
+type TextNode = Extract<WebNode, { k: "text" }>;
+
+/** Lo que cobra un nodo del tope (como `take` del decodificador: un texto con tramos, 1 + tramos). */
+const weightOf = (n: WebNode): number => (n.k === "text" && n.runs ? 1 + n.runs.length : 1);
+
+/**
+ * `maxDepth` y `maxNodes` sobre el árbol ya aplanado, en preorden (como `parseWebTree`: la raíz es el nivel 1). Un
+ * subárbol más hondo que `maxDepth` se descarta (`cut.depth`); al llegar a `maxNodes` se para (`cut.nodes`), salvo un
+ * texto con tramos que aún cabe con un solo estilo. Si no hay nada que cortar, no copia el árbol. En los dos casos
+ * compacta `images` y `svgs` (el decodificador registra URL de cajas que luego descarta). Pila explícita.
+ */
+function cutDecoded(out: DecodedTree, limits: WebTreeLimits): void {
+  // Medida primero: lo normal es que quepa y no haga falta copiar nada.
+  let total = 0, deep = false;
+  const probe: [WebNode, number][] = [[out.root, 1]];
+  while (probe.length > 0) {
+    const [n, depth] = probe.pop()!;
+    total += weightOf(n);
+    if (depth > limits.maxDepth) deep = true;
+    if (n.k === "box") for (const k of n.children) probe.push([k, depth + 1]);
+  }
+  if (total <= limits.maxNodes && !deep) return compactAssets(out);
+
+  const root = out.root.k === "box" ? { ...out.root, children: [] as WebNode[] } : out.root;
+  let nodes = weightOf(root);
+  const stack: { src: readonly WebNode[]; i: number; into: WebNode[]; depth: number }[] = [];
+  if (out.root.k === "box" && root.k === "box") stack.push({ src: out.root.children, i: 0, into: root.children, depth: 2 });
+  while (stack.length > 0) {
+    const frame = stack[stack.length - 1]!;
+    if (frame.i >= frame.src.length) {
+      stack.pop();
+      continue;
+    }
+    let child = frame.src[frame.i++]!;
+    if (frame.depth > limits.maxDepth) {
+      out.counts.cut.depth = true;
+      continue;
+    }
+    let w = weightOf(child);
+    if (nodes + w > limits.maxNodes && child.k === "text" && child.runs && nodes + 1 <= limits.maxNodes) {
+      // Sin sitio para los tramos: un solo estilo, como el decodificador.
+      const { runs: _runs, ...single } = child;
+      child = { ...(single as TextNode), mixed: true };
+      out.counts.mixed++;
+      w = 1;
+    }
+    if (nodes + w > limits.maxNodes) {
+      out.counts.cut.nodes = true;
+      break;
+    }
+    nodes += w;
+    if (child.k === "box") {
+      const copy: BoxNode = { ...child, children: [] };
+      frame.into.push(copy);
+      if (child.children.length > 0) stack.push({ src: child.children, i: 0, into: copy.children, depth: frame.depth + 1 });
+    } else frame.into.push(child);
+  }
+  out.root = root;
+  compactAssets(out);
+}
+
+/** Tras aplanar (y cortar): `images` y `svgs` solo con lo que el árbol sigue usando (índices renumerados en orden). */
+function compactAssets(out: DecodedTree): void {
+  const images = new Map<number, number>(), svgs = new Map<number, number>();
+  const keepImage = (i: number): number => {
+    if (i < 0 || i >= out.images.length) return i;
+    let j = images.get(i);
+    if (j === undefined) images.set(i, (j = images.size));
+    return j;
+  };
+  const restyle = (style: WebStyle): WebStyle => (style.bgImage === undefined ? style : { ...style, bgImage: keepImage(style.bgImage) });
+  const stack: WebNode[] = [out.root];
+  while (stack.length > 0) {
+    const n = stack.pop()!;
+    if (n.k === "box") {
+      n.style = restyle(n.style);
+      for (let i = n.children.length - 1; i >= 0; i--) stack.push(n.children[i]!);
+    } else if (n.k === "image") {
+      n.style = restyle(n.style);
+      n.image = keepImage(n.image);
+    } else if (n.k === "field") n.style = restyle(n.style);
+    else if (n.k === "svg") {
+      let j = svgs.get(n.svg);
+      if (j === undefined) svgs.set(n.svg, (j = svgs.size));
+      n.svg = j;
+    }
+  }
+  out.images = [...images.keys()].map((i) => out.images[i]!);
+  out.svgs = [...svgs.keys()].map((i) => out.svgs[i]!);
 }

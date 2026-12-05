@@ -12,7 +12,7 @@
  *   principal → hilo  { type: "decode", bytes: ArrayBuffer (transferido), opts }
  *   hilo → principal  { type: "plan", targets: { svg, topLayer, select } } | { type: "error", code }
  *   principal → hilo  { type: "helper", json }                             (respuesta del ayudante, ≤ 4 MB)
- *   hilo → principal  { type: "tree", json }  (WebTree v2, ≤ 4 MB)        | { type: "error", code }
+ *   hilo → principal  { type: "tree", json }  (WebTree v2, ≤ 4 MB; 16 MB con `opts.lane`) | { type: "error", code }
  * Tras `tree` o `error` el hilo ya no acepta nada (el pool lo termina siempre).
  *
  * El decodificador se inyecta (`SnapshotDecoder`): las pruebas usan uno falso y el de producción es el orquestador
@@ -24,10 +24,11 @@ import { isMainThread, parentPort, workerData } from "node:worker_threads";
 import { finishDecode, planDecode } from "../../core/web/snapshot/snapshotDecode.ts";
 import { readSnapshot } from "../../core/web/snapshot/snapshotRead.ts";
 import { warmDecoder } from "../../core/web/snapshot/snapshotWarmup.ts";
-import { WEB_MAX_COORD } from "../../core/web/webTree.ts";
+import { WEB_LIMITS_LANE, WEB_MAX_COORD } from "../../core/web/webTree.ts";
 import { isCleanWebSvg } from "../../core/web/webSvg.ts";
 import {
   SNAPSHOT_LIMITS,
+  snapshotTreeChars,
   SnapshotError,
   type SnapshotErrorCode,
   type SnapshotHelperPlan,
@@ -47,6 +48,11 @@ export interface SnapshotDecodeOptions {
    * aquí se revalida: números finitos, `|x|`, `|y|` ≤ `WEB_MAX_COORD` y `w`, `h` en (0, `WEB_MAX_COORD`].
    */
   crop?: { x: number; y: number; w: number; h: number };
+  /**
+   * Carril de importación (spec 066 · D7, F3-T6): decodifica con `WEB_LIMITS_LANE` y admite una salida de hasta
+   * 16 MiB (`snapshotTreeChars`). Solo `true` o ausente; lo pone el servidor cuando el llamador lo pide.
+   */
+  lane?: true;
 }
 
 export type DecoderRequest =
@@ -80,7 +86,8 @@ export type SnapshotDecoder = (view: SnapshotView, opts: SnapshotDecodeOptions) 
  * (`planDecode` la reconoce y no vuelve a leerla); el estado entre fases se queda en el hilo.
  */
 export const DEFAULT_DECODER: SnapshotDecoder = (view, opts) => {
-  const planned = planDecode(view, opts);
+  const { lane, ...rest } = opts;
+  const planned = planDecode(view, lane === true ? { ...rest, limits: WEB_LIMITS_LANE } : rest);
   return { plan: planned.plan, finish: (helperJson) => finishDecode(planned, helperJson) };
 };
 
@@ -120,6 +127,10 @@ function readOptions(v: unknown): SnapshotDecodeOptions | null {
     if (!crop) return null;
     out.crop = crop;
   }
+  if (o.lane !== undefined) {
+    if (o.lane !== true) return null;
+    out.lane = true;
+  }
   return out;
 }
 
@@ -152,6 +163,8 @@ export function createDecoderSession(deps: DecoderSessionDeps): { handle(msg: un
   const read = deps.read ?? ((raw: unknown) => readSnapshot(raw));
   let stage: "decode" | "helper" | "done" = "decode";
   let session: SnapshotDecodeSession | null = null;
+  /** Tope de la salida de este trabajo: 4 MB salvo con el carril (`opts.lane`), 16 MiB. */
+  let maxTree: number = SNAPSHOT_LIMITS.maxTreeChars;
   const fail = (code: SnapshotErrorCode): DecoderReply => {
     stage = "done";
     session = null;
@@ -177,6 +190,7 @@ export function createDecoderSession(deps: DecoderSessionDeps): { handle(msg: un
       return fail(codeOf(err, "contract"));
     }
     raw = null;
+    maxTree = snapshotTreeChars(opts.lane);
     try {
       session = deps.decoder(view, opts);
       const plan = rec(session.plan);
@@ -203,7 +217,7 @@ export function createDecoderSession(deps: DecoderSessionDeps): { handle(msg: un
     try {
       const tree = current.finish(json);
       if (typeof tree !== "string") return fail("invalid");
-      if (tree.length > SNAPSHOT_LIMITS.maxTreeChars) return fail("tooBig");
+      if (tree.length > maxTree) return fail("tooBig");
       stage = "done";
       session = null;
       return { type: "tree", json: tree };

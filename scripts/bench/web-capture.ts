@@ -21,6 +21,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
+import { fileURLToPath } from "node:url";
 import { chromeVersion, findChrome } from "../benchmark/chrome.ts";
 import { FIXTURE_ROOT, fixturePortProblem, startFixtureServer } from "../web-capture/fixtureServer.ts";
 import {
@@ -147,8 +148,16 @@ export interface BenchCase {
   rows: number | null;
 }
 
-/** Puro: fixtures del manifiesto × tamaños de `tabla`. Rechaza nombres que no existen y `--rows` sin `tabla`. */
-export function planCases(manifest: readonly ManifestFixture[], args: Pick<BenchArgs, "fixtures" | "rows">): BenchCase[] {
+/**
+ * Puro: fixtures del manifiesto × tamaños de `tabla`. Rechaza nombres que no existen y `--rows` sin `tabla`. Los
+ * `liveOnly` (spec 066 · F2-T14: necesitan las cookies de la sesión en vivo) quedan fuera: headless fallarían; pedirlos
+ * por nombre es un error de argumentos (los mide `check-live-capture.ts`).
+ */
+export function planCases(fullManifest: readonly ManifestFixture[], args: Pick<BenchArgs, "fixtures" | "rows">): BenchCase[] {
+  const live = fullManifest.filter((f) => f.liveOnly).map((f) => f.name);
+  const asked = (args.fixtures ?? []).filter((n) => live.includes(n));
+  if (asked.length) throw new ArgError(`--fixture: ${asked.map((n) => `«${n}»`).join(", ")} solo se mide en vivo (check-live-capture.ts).`);
+  const manifest = fullManifest.filter((f) => !f.liveOnly);
   const names = manifest.map((f) => f.name);
   const wanted = args.fixtures ?? names;
   const all = [...manifest, ...BENCH_ONLY_FIXTURES.filter((b) => !names.includes(b.name))];
@@ -457,4 +466,5 @@ async function main(): Promise<number> {
   return interrupted || failures || offLoopback.length ? 1 : 0;
 }
 
-process.exitCode = await main();
+// Solo al ejecutarlo: las pruebas importan `planCases` sin lanzar el banco.
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = await main();

@@ -61,6 +61,12 @@ export const CAPTURE_REGIONS: readonly CaptureRegionKind[] = Object.freeze(["vie
 export type CaptureDelay = 0 | 3000 | 5000;
 export const CAPTURE_DELAYS: readonly CaptureDelay[] = Object.freeze([0, 3000, 5000]);
 
+/**
+ * `capture:take` lleva además `componentize: boolean` (spec 066 · D7, F3-T6): agrupar repeticiones en componentes.
+ * Ausente = este valor; cualquier cosa que no sea booleana se rechaza. `capture:done` añade `components`.
+ */
+export const CAPTURE_COMPONENTIZE_DEFAULT = true;
+
 export type CaptureBrowserState = "closed" | "opening" | "open" | "crashed";
 export const CAPTURE_BROWSER_STATES: readonly CaptureBrowserState[] = Object.freeze(["closed", "opening", "open", "crashed"]);
 

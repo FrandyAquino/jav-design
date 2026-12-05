@@ -44,3 +44,24 @@ export const RESET_TIP = "Volver a Oscuro, animaciones según el sistema, zoom n
 
 /** Valor de un paso para el campo: coma decimal, sin ceros sobrantes. */
 export const formatNudge = (n: number): string => String(n).replace(".", ",");
+
+/** Cabecera de una sección visible: `top` relativo al borde superior del área con scroll (negativo si ya pasó). */
+export interface SectionHead<T extends string> { id: T; top: number }
+
+/**
+ * Scroll-spy de Ajustes: marca la última sección cuya cabecera ya cruzó el tercio superior del área. Al llegar al
+ * final del scroll, las últimas secciones no pueden subir hasta esa línea: ahí gana la última cabecera visible, para
+ * que la sección final también se pueda marcar. Sin scroll (todo cabe) solo cuenta la línea del tercio.
+ * `heads` en orden del documento; null si no hay ninguna.
+ */
+export function sectionInView<T extends string>(heads: readonly SectionHead<T>[], view: { height: number; scrollTop: number; scrollHeight: number }): T | null {
+  if (!heads.length) return null;
+  const scrollable = view.scrollHeight - view.height > 1;
+  if (scrollable && view.scrollTop > 0 && view.scrollTop + view.height >= view.scrollHeight - 1) {
+    for (let i = heads.length - 1; i >= 0; i--) if (heads[i]!.top < view.height) return heads[i]!.id;
+  }
+  const line = view.height / 3;
+  let current = heads[0]!.id;
+  for (const head of heads) if (head.top <= line) current = head.id;
+  return current;
+}

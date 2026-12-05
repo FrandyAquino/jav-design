@@ -9,8 +9,8 @@
 // (`fallbackReasonOf`): el importador cae a v1 en la misma pestaña. El canal roto (`CdpClosedError`), la cancelación
 // (`signal.reason` del pool) y los errores del importador (reloj de 45 s, aborto) se propagan tal cual: no son reserva.
 // Nada de lo que pasa por aquí (snapshot, ayudante, árbol) se escribe en disco ni en el registro (C2).
-import { SNAPSHOT_LIMITS } from "../../core/web/snapshot/snapshotTypes.ts";
-import { parseWebTree, WEB_LIMITS, type WebTree, WebTreeError } from "../../core/web/webTree.ts";
+import { snapshotTreeChars } from "../../core/web/snapshot/snapshotTypes.ts";
+import { parseWebTree, WEB_LIMITS, WEB_LIMITS_LANE, type WebTree, WebTreeError } from "../../core/web/webTree.ts";
 import type { V2FallbackReason } from "./captureSource.ts";
 import type { CdpParams, RawCdpClient } from "./cdp.ts";
 import { DecoderError, type SnapshotDecoderJob } from "./decoderPool.ts";
@@ -41,6 +41,20 @@ import {
  */
 export const V2_AUTO_MAX_ELEMENTS = WEB_LIMITS.maxVisited;
 
+/**
+ * Árboles validados con `WEB_LIMITS_LANE` (F3-T6). Solo los marca este servidor (`markLaneTree`) justo después de
+ * `parseWebTree` con los topes del carril: `webCommit` solo abre la página nueva «Captura · {host}» cuando el árbol
+ * salió de aquí **y** se cortó por nodos (`webTreeCutByNodes`). Un árbol cortado con los topes de siempre nunca la abre.
+ */
+const LANE_TREES = new WeakSet<WebTree>();
+export function markLaneTree(tree: WebTree): WebTree {
+  LANE_TREES.add(tree);
+  return tree;
+}
+export function isLaneTree(tree: unknown): boolean {
+  return typeof tree === "object" && tree !== null && LANE_TREES.has(tree as WebTree);
+}
+
 /** Etapas medidas de v2 (ms, reloj monotónico). Solo números: van a los informes de `bench`/`check`. */
 export type V2Stage = "probe" | "selector" | "snapshot" | "plan" | "helper" | "tree" | "parse";
 
@@ -67,6 +81,12 @@ export interface V2Input {
    * `V2_AUTO_MAX_ELEMENTS` en `auto`). Sin él (modo `v2`), solo el tope de seguridad `SNAPSHOT_LIMITS.maxElements`.
    */
   preferV1Above?: number;
+  /**
+   * Carril de importación (spec 066 · D7, F3-T6): el worker decodifica con `WEB_LIMITS_LANE` (hasta 10 000 nodos,
+   * 30 000 elementos recorridos), su salida admite 16 MiB y `parseWebTree` valida con los mismos topes. Solo lo pide
+   * el llamador (`importer.ts` con `lane`); no cambia `preferV1Above` ni ningún otro tope.
+   */
+  lane?: boolean;
   /** Tiempo máximo de toda la secuencia; al pasarse, `cdpError` (Chrome no respondió a tiempo) y reserva. */
   budgetMs: number;
   /** Carrera con el aborto del importador (cancelación, reloj de 45 s, Chrome caído). */
@@ -76,7 +96,7 @@ export interface V2Input {
 }
 
 export interface V2Output {
-  /** JSON del `WebTree v2` (≤ 4 MB) que ya pasó `parseWebTree`. */
+  /** JSON del `WebTree v2` (≤ 4 MB; ≤ 16 MB con `lane`) que ya pasó `parseWebTree`. */
   json: string;
   /** El mismo árbol ya validado por `parseWebTree` (el importador lo reutiliza: una sola validación por importación). */
   tree: WebTree;
@@ -105,6 +125,7 @@ const budgetExceeded = () => new SnapshotCaptureError("cdpError", "v2: tiempo ag
 
 export async function extractV2(input: V2Input): Promise<V2Output> {
   const { client, target, job, guard, ms } = input;
+  const lane = input.lane === true;
   if (!job) throw new DecoderError("workerUnavailable");
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<never>((_, reject) => {
@@ -160,6 +181,7 @@ export async function extractV2(input: V2Input): Promise<V2Output> {
           maxPageHeight: WEB_LIMITS.maxPageHeight,
           ...(selectorBackendId !== undefined ? { selectorBackendId } : {}),
           ...(input.crop ? { crop: input.crop } : {}),
+          ...(lane ? { lane: true as const } : {}),
         }),
       ),
     );
@@ -168,9 +190,10 @@ export async function extractV2(input: V2Input): Promise<V2Output> {
 
     // El árbol sale de código nuestro, pero derivado de dato hostil: si no pasa el validador que usará `webRpc`,
     // aquí todavía hay reserva; allí ya no. El resultado viaja en `tree` y el importador no lo vuelve a validar.
-    // Un solo `JSON.parse` del árbol (≤ 4 MB) en el hilo principal: de él salen el árbol validado y los `extras`.
+    // Un solo `JSON.parse` del árbol (≤ 4 MB; 16 MB con el carril) en el hilo principal: de él salen el árbol validado
+    // y los `extras`. Con el carril, `parseWebTree` usa `WEB_LIMITS_LANE` (y deja dicho si cortó por nodos).
     const { tree, extras } = await timed("parse", async () => {
-      if (json.length > SNAPSHOT_LIMITS.maxTreeChars) throw new SnapshotCaptureError("tooBig", "v2: árbol demasiado grande");
+      if (json.length > snapshotTreeChars(lane)) throw new SnapshotCaptureError("tooBig", "v2: árbol demasiado grande");
       let data: unknown;
       try {
         data = JSON.parse(json);
@@ -178,8 +201,9 @@ export async function extractV2(input: V2Input): Promise<V2Output> {
         throw new SnapshotCaptureError("treeInvalid", "v2: el árbol no es JSON");
       }
       try {
-        const parsed = parseWebTree(data);
+        const parsed = parseWebTree(data, lane ? { limits: WEB_LIMITS_LANE } : {});
         if (parsed.v !== 2) throw new SnapshotCaptureError("treeInvalid", "v2: versión inesperada");
+        if (lane) markLaneTree(parsed);
         const top = data as Record<string, unknown>;
         return { tree: parsed, extras: { images: Object.hasOwn(top, "images") ? top.images : undefined, faces: Object.hasOwn(top, "faces") ? top.faces : undefined } };
       } catch (e) {

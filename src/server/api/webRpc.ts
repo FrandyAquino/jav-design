@@ -1,13 +1,16 @@
 import { type WebImportStep } from "../../core/editorProtocol.ts";
 import { coordParam, docIdParam } from "./params.ts";
 import { oneLine } from "../../core/model/text.ts";
-import { anyForm, isChatCaller, signatureOf } from "../../core/agents/signature.ts";
+import { anyForm, EDITOR_SIGNATURE, isChatCaller, signatureOf } from "../../core/agents/signature.ts";
+import type { JavDocument } from "../../core/model/types.ts";
 import { isNodeIdParam } from "../../core/model/safe.ts";
 import { isWebDevice, MAX_WEB_WIDTH, MIN_WEB_WIDTH, WEB_DEVICES, type WebDevice } from "../../core/web/devices.ts";
 import { JAV_FIXED_PORTS, MAX_URL_CHARS, normalizeUrlInput, parseWebUrl, WebUrlError, type WebTarget } from "../../core/web/urlPolicy.ts";
 import { isValidatedWebTree, parseWebTree, WebTreeError, type WebTree } from "../../core/web/webTree.ts";
 import { READ_ONLY_MESSAGE } from "./guards.ts";
-import { WebImportError, type WebCapture, type WebCaptureRequest, type WebImporter } from "../web/types.ts";
+import { WebImportError, type WebCapture, type WebImporter } from "../web/types.ts";
+import type { WebLaneCaptureRequest } from "../web/importer.ts";
+import { IMPORT_LANE_ENABLED } from "./batchGuard.ts";
 import { createWebCommit, prefixedWebError, WEB_EMPTY, WEB_IMAGE_LIMITS, WEB_TOO_COMPLEX } from "./webCommit.ts";
 
 /**
@@ -41,6 +44,13 @@ export interface WebRpcDeps {
   setFonts?: (p: Params) => Promise<unknown>;
   /** Ids de las fuentes que ya tiene el documento (para quitar solo las que añadió una importación que no termina). */
   fontIds?: (docId?: string) => Promise<string[]>;
+  /**
+   * Documento de destino (spec 066 · F3-T6): ids para componentizar sin choques y nombres de página para la página nueva
+   * del carril. Solo se lee; sin él, los ids de componentes solo son únicos dentro de la importación.
+   */
+  docOf?: (docId?: string) => Promise<JavDocument>;
+  /** Carril de importación encendido (por defecto `IMPORT_LANE_ENABLED`, veredicto de F3-T4). Inyectable en pruebas. */
+  importLane?: boolean;
 }
 
 export interface ImportWebResult {
@@ -200,7 +210,10 @@ export function createWebRpc(deps: WebRpcDeps) {
       }
     };
 
-    const req: WebCaptureRequest = { url: target.href, device, ...(customWidth !== undefined ? { width: customWidth } : {}), ...(selector ? { selector } : {}) };
+    // F3-T6: el carril solo para «Importar web» de la persona (WS: `embedFonts` y firma «Tú»), con el carril encendido.
+    // `importWeb` del MCP nunca pasa `embedFonts`: sin carril, topes de siempre.
+    const lane = (deps.importLane ?? IMPORT_LANE_ENABLED) && input.embedFonts === true && agent === EDITOR_SIGNATURE;
+    const req: WebLaneCaptureRequest = { url: target.href, device, ...(customWidth !== undefined ? { width: customWidth } : {}), ...(selector ? { selector } : {}), ...(lane ? { lane: true } : {}) };
     let capture: WebCapture;
     try {
       capture = await importer.capture(req, { onStep: step, ...(hooks.signal ? { signal: hooks.signal } : {}) });
@@ -249,6 +262,7 @@ export function createWebRpc(deps: WebRpcDeps) {
         device,
         element: !!selector,
         width,
+        ...(lane ? { lane: true, host: target.host } : {}),
       },
       { ...(hooks.signal ? { signal: hooks.signal } : {}), onImages: () => step("images"), onInsert: () => step("insert") },
     );

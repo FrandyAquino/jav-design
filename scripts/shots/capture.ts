@@ -1,0 +1,701 @@
+/**
+ * Spec 066 · F2-T13 · capturas del navegador de captura (barra, fantasma, ajustes, menú y paleta) sin navegador real.
+ *
+ * El servidor de `ui-shots` hereda `CHROME_PATH`: un `capture:open` real abriría un Chrome con ventana. Por eso cada
+ * estado activa un gancho propio (`CAPTURE_HOOK`, encadenado a `WS_HOOK` por `__javSendFilters`) que se traga
+ * todo `capture:*` saliente (nunca llega al servidor) y contesta con inyecciones (`__javInject`). Cada estado
+ * comprueba además que el servidor no mandó ningún `capture:*` (`__javMessageTaps`). Fuera de `npm test`.
+ *
+ * El gancho nace apagado en cada documento: los demás estados de `ui-shots` siguen hablando con el servidor real.
+ * Captura principal en oscuro (el tema por defecto) y `-light` en claro.
+ */
+import { clickHeaderAction } from "./headerActions.ts";
+import { WS_HOOK } from "./agentGroups.ts";
+import type { Page } from "./page.ts";
+import type { S8Ctx, S8State } from "./sprint8Present.ts";
+
+const BAR = `document.querySelector('[role="group"][aria-label="Navegador de captura"]')`;
+const CLICK = `el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));`;
+const SHORT_URL = "brisa-cafe.com/menu";
+const LONG_URL = "tienda.ejemplo-de-comercio-muy-largo.com/catalogo/categorias/hogar-y-jardin/iluminacion/lamparas-de-pie/modelo-escandinavo-roble";
+const PREFS = "jav.editorPrefs";
+
+/** Estados que dejan foco o un menú abierto a propósito (un blur lo quitaría). */
+export const CAPTURE_KEEP_FOCUS = ["capture-bar-idle", "capture-menu", "capture-palette"];
+
+interface HookCfg {
+  /** `ok` contesta abierto + `capture:state`; `hold` deja la apertura pendiente; `fail` contesta con `openCode`. */
+  open?: "ok" | "hold" | "fail";
+  openCode?: string;
+  url?: string | null;
+  remember?: boolean;
+  browserOpen?: boolean;
+  clearMs?: number;
+}
+
+/**
+ * Gancho de la captura: filtro de envío (se traga `capture:*` y contesta) y escucha de lo que manda el servidor.
+ * Apagado por defecto (`__javCaptureOn`); `begin` lo enciende en el documento actual.
+ */
+export const CAPTURE_HOOK = `(() => {
+  if (window.__javCaptureHooked) return;
+  window.__javCaptureHooked = true;
+  window.__javCaptureOn = false;
+  window.__javCaptureLog = { sent: [], fromServer: [] };
+  window.__javCaptureHeld = {};
+  window.__javCaptureCfg = {};
+  const later = (msg, ms) => setTimeout(() => window.__javInject && window.__javInject(msg), ms ?? 40);
+  (window.__javMessageTaps ??= []).push((m) => {
+    if (window.__javCaptureOn && m && typeof m.type === "string" && m.type.startsWith("capture:")) window.__javCaptureLog.fromServer.push(m.type);
+  });
+  (window.__javSendFilters ??= []).push((m) => {
+    if (!window.__javCaptureOn || !m || typeof m.type !== "string" || !m.type.startsWith("capture:")) return false;
+    const cfg = window.__javCaptureCfg;
+    window.__javCaptureLog.sent.push({ type: m.type, ref: m.ref ?? null, region: m.region, delayMs: m.delayMs, remember: m.remember });
+    switch (m.type) {
+      case "capture:open":
+        if (cfg.open === "hold") window.__javCaptureHeld.open = m.ref;
+        else if (cfg.open === "fail") later({ type: "capture:opened", ref: m.ref, ok: false, code: cfg.openCode || "convert" });
+        else {
+          cfg.browserOpen = true;
+          later({ type: "capture:opened", ref: m.ref, ok: true });
+          later({ type: "capture:state", state: "open", url: cfg.url ?? null, blocked: null }, 80);
+        }
+        break;
+      case "capture:close":
+        cfg.browserOpen = false;
+        later({ type: "capture:closed", ref: m.ref, ok: true });
+        break;
+      case "capture:saveSettings":
+        cfg.remember = m.remember === true;
+        later({ type: "capture:settings", ref: m.ref, ok: true, settings: { remember: cfg.remember }, browserOpen: cfg.browserOpen === true });
+        break;
+      case "capture:settings":
+        later({ type: "capture:settings", ref: m.ref, ok: true, settings: { remember: cfg.remember !== false }, browserOpen: cfg.browserOpen === true });
+        break;
+      case "capture:clearData":
+        cfg.browserOpen = false;
+        later({ type: "capture:cleared", ref: m.ref, ok: true }, cfg.clearMs ?? 300);
+        break;
+      case "capture:take":
+        window.__javCaptureHeld.take = m.ref;
+        break;
+    }
+    return true;
+  });
+})()`;
+
+interface BarInfo {
+  status: string;
+  /** Contador de la cuenta atrás (fuera del texto truncable) y si está cortado. */
+  counter: { text: string; cut: boolean } | null;
+  tip: string | null;
+  buttons: { text: string; label: string | null; disabled: string | null; tip: string | null; keys: string | null }[];
+  region: string[];
+  regionChecked: string | null;
+  delay: string | null;
+  alert: string | null;
+  live: string;
+  footer: string | null;
+  rect: { left: number; right: number; top: number; width: number };
+  canvas: { left: number; right: number; width: number };
+  overflow: boolean;
+  anim: string;
+}
+
+const BAR_INFO = `(() => {
+  const g = ${BAR};
+  if (!g) return null;
+  const row = g.firstElementChild;
+  const status = row?.querySelector('[data-tip] .truncate');
+  const statusWrap = row?.querySelector(':scope > span[data-tip]');
+  const r = g.getBoundingClientRect();
+  const c = g.parentElement.getBoundingClientRect();
+  const radios = [...g.querySelectorAll('[role="radiogroup"][aria-label="Región"] [role="radio"]')];
+  return {
+    status: status?.textContent.trim() ?? "",
+    counter: (() => { const c = row?.querySelector('[data-capture-counter]'); return c ? { text: c.textContent.trim(), cut: c.scrollWidth > c.clientWidth + 0.5 } : null; })(),
+    tip: statusWrap?.getAttribute("data-tip") ?? null,
+    buttons: [...g.querySelectorAll("button")].filter((b) => !b.closest('[role="radiogroup"]')).map((b) => ({ text: b.textContent.trim(), label: b.getAttribute("aria-label"), disabled: b.getAttribute("aria-disabled"), tip: b.getAttribute("data-tip"), keys: b.getAttribute("aria-keyshortcuts") })),
+    region: radios.map((b) => b.textContent.trim() || b.getAttribute("aria-label") || ""),
+    regionChecked: radios.find((b) => b.getAttribute("aria-checked") === "true")?.getAttribute("data-value") ?? null,
+    delay: g.querySelector('button[aria-label^="Retardo: "]')?.getAttribute("aria-label") ?? null,
+    alert: g.querySelector('[role="alert"]')?.textContent.trim() ?? null,
+    live: g.querySelector('[role="status"][aria-live="polite"]')?.textContent.trim() ?? "",
+    footer: g.querySelector(".border-t")?.textContent.trim() ?? null,
+    rect: { left: r.left, right: r.right, top: r.top, width: r.width },
+    canvas: { left: c.left, right: c.right, width: c.width },
+    overflow: [...g.querySelectorAll("*")].some((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && (b.right > r.right + 0.5 || b.left < r.left - 0.5); }) || r.right > c.right + 0.5 || r.left < c.left - 0.5,
+    anim: getComputedStyle(g).animationName,
+  };
+})()`;
+
+export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
+  const { expect, shotAs, notes } = ctx;
+  let registered = false;
+  let savedPrefs: string | null = null;
+
+  const until = async (p: Page, expr: string, ms = 4000) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      if (await p.eval<boolean>(`(() => { try { return !!(${expr}); } catch { return false; } })()`)) return true;
+      await p.wait(80);
+    }
+    return false;
+  };
+  const bar = (p: Page) => p.eval<BarInfo | null>(BAR_INFO);
+  const inject = (p: Page, msg: Record<string, unknown>) => p.eval<boolean>(`window.__javInject?.(${JSON.stringify(msg)}) ?? false`);
+  const held = (p: Page, kind: "open" | "take") => p.eval<string | null>(`window.__javCaptureHeld?.${kind} ?? null`);
+  const log = (p: Page) => p.eval<{ sent: { type: string; ref: string | null; region?: string; delayMs?: number; remember?: boolean }[]; fromServer: string[] }>(`window.__javCaptureLog ?? { sent: [], fromServer: [] }`);
+  const clickBarButton = (p: Page, text: string) =>
+    p.eval<boolean>(`(() => { const el = [...(${BAR}?.querySelectorAll("button") ?? [])].find((b) => b.textContent.trim() === ${JSON.stringify(text)} || b.getAttribute("aria-label") === ${JSON.stringify(text)}); if (!el) return false; ${CLICK} return true; })()`);
+
+  /** Enciende el gancho en el documento actual (registra y recarga la primera vez) con una configuración nueva. */
+  async function begin(p: Page, cfg: HookCfg) {
+    if (!registered) {
+      await p.send("Page.enable", {});
+      for (const source of [WS_HOOK, CAPTURE_HOOK]) {
+        const r = (await p.send("Page.addScriptToEvaluateOnNewDocument", { source })) as { result?: { identifier?: string } };
+        if (!r.result?.identifier) throw new Error("no pude instalar el gancho del WebSocket de la captura");
+      }
+      registered = true;
+    }
+    if (!(await p.eval<boolean>(`!!window.__javCaptureHooked && !!window.WebSocket.__javShots`))) {
+      await p.reload();
+      if (!(await until(p, `(window.__javSockets ?? []).some((s) => s.readyState === 1)`, 8000))) throw new Error("el editor no conectó tras instalar el gancho");
+    }
+    await p.eval(`(() => { window.__javCaptureCfg = ${JSON.stringify({ open: "ok", url: SHORT_URL, remember: true, browserOpen: false, ...cfg })}; window.__javCaptureLog = { sent: [], fromServer: [] }; window.__javCaptureHeld = {}; window.__javCaptureOn = true; return true; })()`);
+    await closeBar(p);
+    await p.eval(`(() => { window.__javCaptureLog = { sent: [], fromServer: [] }; window.__javCaptureHeld = {}; return true; })()`);
+  }
+
+  /** Cierra la barra con su X (el gancho contesta) y libera una apertura retenida sin efecto en el estado. */
+  async function closeBar(p: Page) {
+    if (await p.eval<boolean>(`!!${BAR}`)) {
+      await clickBarButton(p, "Cerrar navegador de captura");
+      await p.wait(150);
+    }
+    const ref = await held(p, "open");
+    if (ref) {
+      // La barra ya está cerrada: «opened» solo vale en `opening`, así que la respuesta tardía no cambia nada.
+      await inject(p, { type: "capture:opened", ref, ok: true });
+      await p.eval(`(window.__javCaptureHeld.open = null, true)`);
+    }
+  }
+
+  /** Comprobación común: ningún `capture:*` llegó al servidor ni volvió de él. */
+  async function noServer(p: Page, name: string) {
+    const l = await log(p);
+    expect(name, l.fromServer.length === 0, `el servidor mandó capture:*: ${JSON.stringify(l.fromServer)}`);
+    return l;
+  }
+
+  async function end(p: Page) {
+    await closeBar(p);
+    await p.eval(`(window.__javCaptureOn = false, true)`);
+  }
+
+  async function setTheme(p: Page, theme: "light" | "dark" | null) {
+    if (theme === null) {
+      await p.eval(`(() => { const v = ${JSON.stringify(savedPrefs)}; if (v === null) localStorage.removeItem("${PREFS}"); else localStorage.setItem("${PREFS}", v); window.dispatchEvent(new StorageEvent("storage", { key: "${PREFS}" })); return true; })()`);
+      savedPrefs = null;
+    } else {
+      if (savedPrefs === null) savedPrefs = await p.eval<string | null>(`localStorage.getItem("${PREFS}")`);
+      await p.eval(`(() => { const prev = JSON.parse(localStorage.getItem("${PREFS}") ?? "{}") || {}; localStorage.setItem("${PREFS}", JSON.stringify({ v: 1, motion: "system", ...prev, theme: ${JSON.stringify(theme)} })); window.dispatchEvent(new StorageEvent("storage", { key: "${PREFS}" })); return true; })()`);
+    }
+    await p.wait(250);
+  }
+
+  /** Captura `-light` del mismo estado y vuelve al tema de antes. */
+  async function lightShot(p: Page, name: string) {
+    await setTheme(p, "light");
+    const ok = await p.eval<boolean>(`document.body.dataset.javTheme === "light"`);
+    expect(name, ok, "el tema claro no se aplicó");
+    await shotAs(p, `${name}-light`);
+    await setTheme(p, null);
+  }
+
+  /** Abre la barra como lo hace Archivo › «Capturar web…» (evento fijo) y espera a su estado. */
+  async function openBar(p: Page, name: string, wait: string | null = "Abrir") {
+    await p.eval(`(window.dispatchEvent(new Event("jav:capture-web")), true)`);
+    const shown = await until(p, `!!${BAR}`, 3000);
+    expect(name, shown, "la barra no apareció tras «Capturar web…»");
+    if (wait === "Abrir") await until(p, `${BAR}?.querySelector('[data-tip] .truncate')?.textContent.trim() !== "Abriendo el navegador…"`, 3000);
+    await p.wait(150);
+  }
+
+  async function setDelay(p: Page, label: "Al instante" | "En 3 s" | "En 5 s") {
+    const name = `Retardo: ${label}`;
+    if (await p.eval<boolean>(`!!${BAR}?.querySelector('button[aria-label=${JSON.stringify(name)}]')`)) return;
+    await p.eval(`(() => { const el = ${BAR}?.querySelector('button[aria-label^="Retardo: "]'); if (!el) return false; ${CLICK} return true; })()`);
+    await p.wait(200);
+    await p.eval(`(() => { const el = [...document.querySelectorAll('[role="menuitemradio"]')].find((b) => b.textContent.trim() === ${JSON.stringify(label)}); if (!el) return false; ${CLICK} return true; })()`);
+    await p.wait(200);
+  }
+
+  /** «Capturar» con la página abierta: devuelve el `ref` de `capture:take` que se tragó el gancho. */
+  async function take(p: Page, name: string) {
+    const clicked = await clickBarButton(p, "Capturar");
+    expect(name, clicked, "no encontré «Capturar»");
+    await until(p, `!!window.__javCaptureHeld?.take`, 2000);
+    const ref = await held(p, "take");
+    expect(name, !!ref, "«Capturar» no mandó capture:take");
+    return ref ?? "";
+  }
+
+  /** JPEG real dibujado en la página (una web inventada), en base64 sin prefijo. */
+  const GHOST_JPEG = `(() => {
+    const c = document.createElement("canvas"); c.width = 720; c.height = 450;
+    const g = c.getContext("2d");
+    g.fillStyle = "#f7f3ee"; g.fillRect(0, 0, 720, 450);
+    g.fillStyle = "#2b2118"; g.fillRect(0, 0, 720, 48);
+    g.fillStyle = "#f7f3ee"; g.font = "600 18px sans-serif"; g.fillText("Brisa Café", 24, 30);
+    g.fillStyle = "#2b2118"; g.font = "700 38px serif"; g.fillText("Café de especialidad", 48, 150);
+    g.font = "16px sans-serif"; g.fillStyle = "#6b5b4d"; g.fillText("Tostado cada semana en el barrio.", 48, 186);
+    g.fillStyle = "#c2410c"; g.fillRect(48, 214, 150, 40);
+    g.fillStyle = "#fff"; g.font = "600 15px sans-serif"; g.fillText("Ver la carta", 78, 239);
+    g.fillStyle = "#d6c7b6"; g.fillRect(420, 90, 250, 200);
+    for (let i = 0; i < 3; i++) { g.fillStyle = "#ece3d8"; g.fillRect(48 + i * 216, 320, 192, 100); }
+    return c.toDataURL("image/jpeg", 0.7).split(",")[1];
+  })()`;
+
+  /** Fantasma centrado en el lienzo, en coordenadas del mundo; devuelve los fotogramas hasta que se pinta. */
+  async function injectGhost(p: Page, ref: string) {
+    return p.eval<{ frames: number; rect: { x: number; y: number; w: number; h: number } } | null>(`(async () => {
+      const world = document.querySelector("[data-jav-world]");
+      // El envoltorio de la barra solo mide lo que la barra: el lienzo es su contenedor posicionado.
+      const vp = ${BAR}?.parentElement?.offsetParent;
+      if (!world || !vp) return null;
+      const zoom = new DOMMatrix(getComputedStyle(world).transform).a || 1;
+      const wr = world.getBoundingClientRect(), vr = vp.getBoundingClientRect();
+      const sw = vr.width * 0.5, sh = sw * 900 / 1440;
+      const sx = vr.left + (vr.width - sw) / 2, sy = vr.top + Math.max(120, (vr.height - sh) / 2);
+      const rect = { x: Math.round((sx - wr.left) / zoom), y: Math.round((sy - wr.top) / zoom), w: Math.round(sw / zoom), h: Math.round(sh / zoom) };
+      const data = ${GHOST_JPEG};
+      window.__javInject({ type: "capture:ghost", ref: ${JSON.stringify(ref)}, ...rect, data });
+      let frames = 0;
+      return await new Promise((done) => {
+        const tick = () => { frames++; if (document.querySelector("[data-jav-capture-ghost] img")) done({ frames, rect }); else if (frames > 30) done({ frames: -1, rect }); else requestAnimationFrame(tick); };
+        requestAnimationFrame(tick);
+      });
+    })()`);
+  }
+
+  /** Ancho del lienzo (el contenedor de la barra); ajusta el viewport hasta acercarse a `target`. */
+  async function canvasTo(p: Page, target: number) {
+    let vw = await p.eval<number>(`window.innerWidth`);
+    for (let i = 0; i < 4; i++) {
+      const w = await p.eval<number>(`${BAR}?.parentElement.getBoundingClientRect().width ?? 0`);
+      if (Math.abs(w - target) <= 2) return w;
+      vw = Math.max(360, Math.round(vw + (target - w)));
+      await p.viewport(vw, 1000);
+      await p.wait(300);
+    }
+    return p.eval<number>(`${BAR}?.parentElement.getBoundingClientRect().width ?? 0`);
+  }
+
+  const barState = (name: string, about: string, run: (p: Page, NAME: string) => Promise<void>, cleanup?: (p: Page) => Promise<void>): Record<string, S8State> => ({
+    [name]: {
+      about,
+      timeout: 90_000,
+      run: async (p) => {
+        await run(p, name);
+        await noServer(p, name);
+      },
+      after: async (p) => {
+        await lightShot(p, name);
+        await cleanup?.(p);
+        await noServer(p, name);
+        await end(p);
+      },
+    },
+  });
+
+  return {
+    ...barState("capture-bar-idle", "Spec 066 · barra con página abierta: URL, «Lo visible»/«Página entera», «Al instante», «Capturar» habilitado con foco visible, X con Escape; sin ningún capture:* en el servidor", async (p, NAME) => {
+      await begin(p, {});
+      await openBar(p, NAME);
+      const b = await bar(p);
+      expect(NAME, !!b, "sin barra");
+      if (!b) return;
+      expect(NAME, b.status === SHORT_URL && b.tip === SHORT_URL, `estado: «${b.status}» tip ${b.tip}`);
+      expect(NAME, b.region.join("|") === "Lo visible|Página entera" && b.regionChecked === "viewport", `región: ${JSON.stringify(b.region)} ${b.regionChecked}`);
+      expect(NAME, b.delay === "Retardo: Al instante", `retardo: ${b.delay}`);
+      const cap = b.buttons.find((x) => x.text === "Capturar");
+      expect(NAME, !!cap && cap.disabled === null && cap.tip === null, `«Capturar»: ${JSON.stringify(cap)}`);
+      const x = b.buttons.find((x) => x.label === "Cerrar navegador de captura");
+      expect(NAME, x?.keys === "Escape" && x.tip === "Cerrar navegador de captura", `X: ${JSON.stringify(x)}`);
+      expect(NAME, !b.overflow && b.anim === "jav-fade-in", `desborde ${b.overflow}, animación ${b.anim}`);
+      const sent = (await log(p)).sent.map((m) => m.type);
+      expect(NAME, sent.join(",") === "capture:open", `enviados (tragados): ${JSON.stringify(sent)}`);
+      const focus = await p.eval<{ visible: boolean; ring: string }>(`(() => { const el = [...${BAR}.querySelectorAll("button")].find((b) => b.textContent.trim() === "Capturar"); el.focus({ focusVisible: true }); const s = getComputedStyle(el); return { visible: el.matches(":focus-visible"), ring: s.outlineStyle !== "none" && s.outlineWidth !== "0px" ? "outline " + s.outlineWidth : s.boxShadow }; })()`);
+      expect(NAME, focus.visible && focus.ring !== "none" && focus.ring !== "", `foco visible en «Capturar»: ${JSON.stringify(focus)}`);
+      notes[NAME] = `estado «${b.status}» · foco ${focus.ring}`;
+    }),
+
+    ...barState("capture-bar-opening", "Spec 066 · abriendo: spinner + «Abriendo el navegador…», «Capturar» aria-disabled con el mismo motivo", async (p, NAME) => {
+      await begin(p, { open: "hold" });
+      await openBar(p, NAME, null);
+      await p.wait(200);
+      const b = await bar(p);
+      expect(NAME, b?.status === "Abriendo el navegador…", `estado: «${b?.status}»`);
+      const cap = b?.buttons.find((x) => x.text === "Capturar");
+      expect(NAME, cap?.disabled === "true" && cap.tip === "Abriendo el navegador…", `«Capturar»: ${JSON.stringify(cap)}`);
+      expect(NAME, await p.eval<boolean>(`!!${BAR}?.querySelector("svg.animate-spin")`), "sin spinner");
+    }),
+
+    ...barState("capture-bar-nopage", "Spec 066 · navegador abierto sin página: «Sin página abierta» y «Capturar» aria-disabled «Abre una página en el navegador de captura»", async (p, NAME) => {
+      await begin(p, { url: null });
+      await openBar(p, NAME);
+      const b = await bar(p);
+      expect(NAME, b?.status === "Sin página abierta", `estado: «${b?.status}»`);
+      const cap = b?.buttons.find((x) => x.text === "Capturar");
+      expect(NAME, cap?.disabled === "true" && cap.tip === "Abre una página en el navegador de captura", `«Capturar»: ${JSON.stringify(cap)}`);
+      // Atenuado al 60 % (no 40): el texto sigue legible (≥ 4,5:1 en ambos temas).
+      const op = await p.eval<string>(`(() => { const b = [...(${BAR}?.querySelectorAll("button") ?? [])].find((x) => x.textContent.trim() === "Capturar"); return b ? getComputedStyle(b).opacity : ""; })()`);
+      expect(NAME, Math.abs(Number(op) - 0.6) < 0.01, `opacidad de «Capturar» deshabilitado: ${op}`);
+      await clickBarButton(p, "Capturar");
+      await p.wait(200);
+      const sent = (await log(p)).sent.map((m) => m.type);
+      expect(NAME, !sent.includes("capture:take"), `«Capturar» deshabilitado mandó: ${JSON.stringify(sent)}`);
+    }),
+
+    ...barState(
+      "capture-bar-countdown",
+      "Spec 066 · «En 3 s» + «Capturar»: host truncable + «Capturando en 2…» sin cortar (shrink-0), «Cancelar», controles en curso y aria-live anunciado una vez",
+      async (p, NAME) => {
+        await begin(p, {});
+        await openBar(p, NAME);
+        await setDelay(p, "En 3 s");
+        const ref = await take(p, NAME);
+        const sent = (await log(p)).sent.find((m) => m.type === "capture:take");
+        expect(NAME, sent?.delayMs === 3000 && sent.region === "viewport", `capture:take: ${JSON.stringify(sent)}`);
+        await until(p, `${BAR}?.querySelector('[role="status"][aria-live="polite"]')?.textContent.trim() === "Capturando en 3…"`, 1500);
+        const live = (await bar(p))?.live;
+        await inject(p, { type: "capture:countdown", ref, seconds: 2 });
+        await p.wait(200);
+        const b = await bar(p);
+        // El contador va aparte y nunca se corta; lo truncable es el host.
+        expect(NAME, b?.counter?.text === "Capturando en 2…" && !b.counter.cut, `contador: ${JSON.stringify(b?.counter)}`);
+        expect(NAME, b?.status === SHORT_URL && b.tip === `${SHORT_URL} · Capturando en 2…`, `estado: «${b?.status}» tip «${b?.tip}»`);
+        expect(NAME, !b?.overflow, "desborde en la cuenta atrás");
+        expect(NAME, live === "Capturando en 3…" && b?.live === "Capturando en 3…", `aria-live: «${live}» → «${b?.live}»`);
+        expect(NAME, !!b?.buttons.some((x) => x.text === "Cancelar") && b.buttons.find((x) => x.text === "Capturar")?.disabled === "true", `botones: ${JSON.stringify(b?.buttons)}`);
+        expect(NAME, b?.delay === "Retardo: En 3 s", `retardo: ${b?.delay}`);
+      },
+      async (p) => {
+        await clickBarButton(p, "Cancelar");
+        await p.wait(150);
+        await setDelay(p, "Al instante");
+      },
+    ),
+
+    ...barState("capture-bar-running", "Spec 066 · capturando: «Capturando…» deshabilitado, «Cancelar», pie con spinner «Convirtiendo…»; `-reduced` con movimiento reducido: la barra sin animación y el spinner girando", async (p, NAME) => {
+      await begin(p, {});
+      await openBar(p, NAME);
+      const ref = await take(p, NAME);
+      await inject(p, { type: "capture:progress", ref, step: "convert" });
+      await p.wait(1200);
+      const b = await bar(p);
+      const cap = b?.buttons.find((x) => x.text === "Capturando…");
+      expect(NAME, cap?.disabled === "true", `«Capturando…»: ${JSON.stringify(cap)}`);
+      // En curso no se atenúa: superficie de campo, texto fg y spinner dentro del botón.
+      const look = await p.eval<{ op: string; spin: boolean } | null>(`(() => { const b = [...(${BAR}?.querySelectorAll("button") ?? [])].find((x) => x.textContent.trim() === "Capturando…"); return b ? { op: getComputedStyle(b).opacity, spin: !!b.querySelector("svg.animate-spin") } : null; })()`);
+      expect(NAME, look?.op === "1" && look.spin, `aspecto de «Capturando…»: ${JSON.stringify(look)}`);
+      expect(NAME, !!b?.buttons.some((x) => x.text === "Cancelar"), "sin «Cancelar»");
+      expect(NAME, /^Convirtiendo…( · \d+ s)?$/.test(b?.footer ?? ""), `pie: «${b?.footer}»`);
+      await p.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+      await p.wait(200);
+      const m = await p.eval<{ bar: string; spin: string }>(`(() => ({ bar: getComputedStyle(${BAR}).animationName, spin: getComputedStyle(${BAR}.querySelector(".border-t svg")).animationName }))()`);
+      expect(NAME, m.bar === "none" && m.spin !== "none", `movimiento reducido: ${JSON.stringify(m)}`);
+      await shotAs(p, `${NAME}-reduced`);
+      await p.send("Emulation.setEmulatedMedia", { features: [] });
+      notes[NAME] = `pie «${b?.footer}» · reducido ${JSON.stringify(m)}`;
+    }),
+
+    ...barState("capture-ghost", "Spec 066 · fantasma: capture:ghost tras «Capturar» se pinta en ≤ 2 fotogramas, imagen al 60 %, borde discontinuo de acento, «Capturando…», sin puntero y fuera del mundo exportable", async (p, NAME) => {
+      await begin(p, {});
+      await openBar(p, NAME);
+      const ref = await take(p, NAME);
+      await inject(p, { type: "capture:progress", ref, step: "convert" });
+      const g = await injectGhost(p, ref);
+      expect(NAME, !!g && g.frames > 0 && g.frames <= 2, `fotogramas hasta pintar el fantasma: ${JSON.stringify(g)}`);
+      await p.wait(300);
+      const s = await p.eval<{ pe: string; border: string; opacity: string; label: string; inWorld: boolean; w: number; loaded: boolean } | null>(`(() => { const el = document.querySelector("[data-jav-capture-ghost]"); if (!el) return null; const img = el.querySelector("img"); const cs = getComputedStyle(el); return { pe: cs.pointerEvents, border: cs.borderTopStyle, opacity: getComputedStyle(img).opacity, label: el.querySelector("span")?.textContent.trim() ?? "", inWorld: !!el.closest("[data-jav-world]"), w: el.getBoundingClientRect().width, loaded: img.complete && img.naturalWidth > 0 }; })()`);
+      expect(NAME, !!s && s.pe === "none" && s.border === "dashed" && s.opacity === "0.6" && s.label === "Capturando…" && !s.inWorld && s.loaded, `fantasma: ${JSON.stringify(s)}`);
+      notes[NAME] = `${g?.frames} fotogramas · ${JSON.stringify(s)}`;
+    }),
+
+    ...barState("capture-bar-error", "Spec 066 · capture:done con error: bloque role=alert con el texto fijo (≤ 2 líneas, break-words) y la barra vuelve a «Capturar»", async (p, NAME) => {
+      await begin(p, {});
+      await openBar(p, NAME);
+      await p.eval(`(() => { const el = ${BAR}?.querySelector('[role="radio"][data-value="page"]'); if (!el) return false; ${CLICK} return true; })()`);
+      await p.wait(200);
+      const ref = await take(p, NAME);
+      await inject(p, { type: "capture:done", ref, ok: false, code: "pageTooBig", error: "texto del servidor que no debe verse" });
+      await p.wait(250);
+      const b = await bar(p);
+      expect(NAME, b?.alert === "La página es demasiado grande para capturarla entera; captura lo visible.", `alerta: «${b?.alert}»`);
+      expect(NAME, b?.buttons.find((x) => x.text === "Capturar")?.disabled === null, "«Capturar» no volvió a estar disponible");
+      const lines = await p.eval<number>(`(() => { const a = ${BAR}.querySelector('[role="alert"]'); return Math.round(a.getBoundingClientRect().height / parseFloat(getComputedStyle(a).lineHeight)); })()`);
+      expect(NAME, lines <= 2 && !b?.overflow, `líneas ${lines}, desborde ${b?.overflow}`);
+    }, async (p) => {
+      await p.eval(`(() => { const el = ${BAR}?.querySelector('[role="radio"][data-value="viewport"]'); if (!el) return false; ${CLICK} return true; })()`);
+    }),
+
+    ...barState("capture-bar-closed", "Spec 066 · el navegador se cerró (capture:state closed): «El navegador se cerró» + «Abrir de nuevo», sin región ni retardo; «Abrir de nuevo» vuelve a mandar capture:open", async (p, NAME) => {
+      await begin(p, {});
+      await openBar(p, NAME);
+      await inject(p, { type: "capture:state", state: "closed", url: null });
+      await p.wait(200);
+      const b = await bar(p);
+      expect(NAME, b?.status === "El navegador se cerró", `estado: «${b?.status}»`);
+      expect(NAME, !!b?.buttons.some((x) => x.text === "Abrir de nuevo") && b.region.length === 0 && b.delay === null, `controles: ${JSON.stringify(b)}`);
+      // Con el navegador cerrado, «Abrir de nuevo» es el primario y «Capturar» no se muestra (§ Estados).
+      expect(NAME, !b?.buttons.some((x) => x.text === "Capturar"), "«Capturar» visible con el navegador cerrado");
+    }, async (p) => {
+      await p.eval(`(window.__javCaptureLog.sent = [], true)`);
+      await clickBarButton(p, "Abrir de nuevo");
+      await until(p, `${BAR}?.querySelector('[data-tip] .truncate')?.textContent.trim() === ${JSON.stringify(SHORT_URL)}`, 2000);
+      const sent = (await log(p)).sent.map((m) => m.type);
+      expect("capture-bar-closed", sent.join(",") === "capture:open", `«Abrir de nuevo» mandó: ${JSON.stringify(sent)}`);
+    }),
+
+    ...barState("capture-bar-crashed", "Spec 066 · el navegador murió (capture:state crashed): texto de cierre inesperado + «Abrir de nuevo»", async (p, NAME) => {
+      await begin(p, {});
+      await openBar(p, NAME);
+      await inject(p, { type: "capture:state", state: "crashed", url: null });
+      await p.wait(200);
+      const b = await bar(p);
+      expect(NAME, b?.status === "El navegador de captura se cerró de forma inesperada.", `estado: «${b?.status}»`);
+      expect(NAME, !!b?.buttons.some((x) => x.text === "Abrir de nuevo") && !b.overflow, `botones: ${JSON.stringify(b?.buttons)} desborde ${b?.overflow}`);
+      expect(NAME, !b?.buttons.some((x) => x.text === "Capturar"), "«Capturar» visible con el navegador caído");
+    }),
+
+    ...barState(
+      "capture-bar-offline",
+      "Spec 066 · sin conexión: la barra baja bajo la banda y solo dice «Sin conexión» (la banda ya lo explica; la frase completa en data-tip), «Capturar» aria-disabled con el motivo completo",
+      async (p, NAME) => {
+        await begin(p, {});
+        await openBar(p, NAME);
+        const top0 = (await bar(p))?.rect.top ?? 0;
+        await p.send("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+        await p.eval(`((window.__javSockets ?? []).filter((s) => s.readyState === 1).forEach((s) => s.close()), true)`);
+        const off = await until(p, `${BAR}?.querySelector('[data-tip] .truncate')?.textContent.trim() === "Sin conexión"`, 4000);
+        await p.wait(400);
+        const b = await bar(p);
+        expect(NAME, off && b?.tip === "Sin conexión con el servidor Jav", `estado: «${b?.status}» tip «${b?.tip}»`);
+        const cap = b?.buttons.find((x) => x.text === "Capturar");
+        expect(NAME, cap?.disabled === "true" && cap.tip === "Sin conexión con el servidor Jav", `«Capturar»: ${JSON.stringify(cap)}`);
+        expect(NAME, (b?.rect.top ?? 0) >= top0 + 24, `la barra no bajó: ${top0} → ${b?.rect.top}`);
+        // Sin captura en curso basta el estado: el error de conexión perdida solo sale si cortó una captura.
+        expect(NAME, b?.alert === null, `alerta: «${b?.alert}»`);
+      },
+      async (p) => {
+        await p.send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+        const back = await until(p, `(window.__javSockets ?? []).some((s) => s.readyState === 1)`, 8000);
+        expect("capture-bar-offline", back, "el editor no volvió a conectar");
+        await p.wait(500);
+      },
+    ),
+
+    ...barState(
+      "capture-bar-narrow-480",
+      "Spec 066 · lienzo de 480 px: región y retardo como iconos con nombre accesible, sin desborde; `-320` a 320 px de lienzo sin salirse",
+      async (p, NAME) => {
+        await begin(p, {});
+        await openBar(p, NAME);
+        const w = await canvasTo(p, 480);
+        await p.wait(200);
+        const b = await bar(p);
+        expect(NAME, Math.abs(w - 480) <= 2, `ancho de lienzo ${w}`);
+        const icons = await p.eval<{ regionText: string; regionNames: string[]; delayText: string; delayIcon: boolean }>(`(() => { const g = ${BAR}; const radios = [...g.querySelectorAll('[role="radio"]')]; const d = g.querySelector('button[aria-label^="Retardo: "]'); return { regionText: radios.map((r) => r.textContent.trim()).join(""), regionNames: radios.map((r) => r.getAttribute("aria-label") ?? ""), delayText: d?.textContent.trim() ?? "", delayIcon: !!d?.querySelector("svg.lucide-timer") }; })()`);
+        expect(NAME, icons.regionText === "" && icons.regionNames.join("|") === "Lo visible|Página entera" && icons.delayText === "" && icons.delayIcon, `modo estrecho: ${JSON.stringify(icons)}`);
+        expect(NAME, !b?.overflow, `desborde a 480: ${JSON.stringify(b?.rect)} en ${JSON.stringify(b?.canvas)}`);
+        notes[NAME] = `lienzo ${w} · barra ${b?.rect.width}`;
+      },
+      async (p) => {
+        const NAME = "capture-bar-narrow-480";
+        const w = await canvasTo(p, 320);
+        await p.wait(200);
+        const b = await bar(p);
+        expect(NAME, !b?.overflow, `a ${w} px de lienzo la barra se sale: ${JSON.stringify(b?.rect)} en ${JSON.stringify(b?.canvas)}`);
+        // < 400 px: región y retardo en el menú «Opciones de captura»; el estado conserva sitio y «Capturar» no encoge.
+        const c = await p.eval<{ radios: number; delay: boolean; options: string | null; statusW: number; dotW: number; tip: string | null; capCut: boolean } | null>(`(() => { const g = ${BAR}; if (!g) return null; const o = g.querySelector('button[aria-label="Opciones de captura"]'); const st = g.firstElementChild.querySelector(':scope > span[data-tip]'); const dot = st?.querySelector('span[aria-hidden]'); const cap = [...g.querySelectorAll("button")].find((x) => x.textContent.trim() === "Capturar"); return { radios: g.querySelectorAll('[role="radio"]').length, delay: !!g.querySelector('button[aria-label^="Retardo: "]'), options: o?.getAttribute("data-tip") ?? null, statusW: st?.getBoundingClientRect().width ?? 0, dotW: dot?.getBoundingClientRect().width ?? 0, tip: st?.getAttribute("data-tip") ?? null, capCut: !cap || cap.scrollWidth > cap.clientWidth + 0.5 }; })()`);
+        expect(NAME, !!c && c.radios === 0 && !c.delay && c.options === "Opciones de captura. Lo visible · Al instante", `menú de opciones a ${w}: ${JSON.stringify(c)}`);
+        expect(NAME, !!c && c.statusW >= 60 && c.dotW >= 7 && c.tip === SHORT_URL && !c.capCut, `estado/«Capturar» a ${w}: ${JSON.stringify(c)}`);
+        await shotAs(p, `${NAME}-320`);
+        notes[NAME] += ` · a ${w}: barra ${b?.rect.width}`;
+        await p.viewport();
+      },
+    ),
+
+    ...barState("capture-bar-long-url", "Spec 066 · URL larga: cortada por el medio con «…» (host + final de la ruta), la completa en data-tip; sin desborde", async (p, NAME) => {
+      await begin(p, { url: LONG_URL });
+      await openBar(p, NAME);
+      const b = await bar(p);
+      expect(NAME, !!b && b.status.includes("…") && b.status.startsWith("tienda.ejemplo-de-comercio-muy-largo.com") && b.status.endsWith("roble") && b.status.length <= 56, `estado: «${b?.status}»`);
+      expect(NAME, b?.tip === LONG_URL, `tip: ${b?.tip}`);
+      expect(NAME, !b?.overflow, "desborde con URL larga");
+    }),
+
+    ...settingsState("capture-settings-idle", "Spec 066 · Ajustes › General › «Navegador de captura»: «Recordar sesiones» encendido (leído por capture:settings tragado) y «Cerrar sesión y borrar datos»", 0),
+    ...settingsState("capture-settings-confirm", "Spec 066 · con el navegador abierto: ayuda «Se cerrará el navegador de captura.»; primer clic → «Confirmar borrado» y «Pulsa otra vez para borrar…»; no manda nada", 1),
+    ...settingsState("capture-settings-done", "Spec 066 · segundo clic → capture:clearData (tragado) → «Datos borrados» en el mismo sitio", 2),
+
+    "capture-menu": {
+      about: "Spec 066 · «Documentos» › «Capturar web…» justo debajo de «Importar web…» (AppWindow 14, data-tip); al pulsarlo se abre la barra y sale capture:open (tragado)",
+      timeout: 90_000,
+      run: async (p) => {
+        const NAME = "capture-menu";
+        await begin(p, {});
+        await p.click('header button[aria-label^="Documento: "]');
+        await p.wait(300);
+        const m = await p.eval<{ texts: string[]; tip: string | null; disabled: string | null; icon: string; size: string | null; trunc: boolean } | null>(`(() => { const items = [...document.querySelectorAll('[role="menu"][aria-label="Documentos"] [role="menuitem"]')]; const b = items.find((x) => x.textContent.trim() === "Capturar web…"); if (!b) return null; const s = b.querySelector("svg"); const t = b.querySelector("span"); return { texts: items.map((x) => x.textContent.trim()), tip: b.getAttribute("data-tip"), disabled: b.getAttribute("aria-disabled"), icon: s?.getAttribute("class") ?? "", size: s?.getAttribute("width") ?? null, trunc: !!t && t.scrollWidth > t.clientWidth }; })()`);
+        expect(NAME, !!m, "no está «Capturar web…» en «Documentos»");
+        if (!m) return;
+        const i = m.texts.indexOf("Capturar web…");
+        expect(NAME, i > 0 && m.texts[i - 1] === "Importar web…", `orden: ${JSON.stringify(m.texts)}`);
+        expect(NAME, m.tip === "Abre un navegador para capturar lo que ves como capas" && m.disabled === null, `ítem: ${JSON.stringify(m)}`);
+        expect(NAME, /lucide-app-window/.test(m.icon) && m.size === "14" && !m.trunc, `icono: ${JSON.stringify(m)}`);
+        await p.eval(`(() => { const b = [...document.querySelectorAll('[role="menu"][aria-label="Documentos"] [role="menuitem"]')].find((x) => x.textContent.trim() === "Capturar web…"); b?.setAttribute("data-capture-qa", ""); return true; })()`);
+        await p.hover("[data-capture-qa]");
+        await p.wait(250);
+        // El tooltip sale a la derecha: arriba taparía «Importar…» e «Importar web…».
+        await until(p, `!!document.querySelector('[role="tooltip"]')`, 1500);
+        const tipBox = await p.eval<{ left: number; itemRight: number; overlap: boolean } | null>(`(() => { const t = document.querySelector('[role="tooltip"]'); const it = document.querySelector("[data-capture-qa]"); if (!t || !it) return null; const r = t.getBoundingClientRect(); const items = [...document.querySelectorAll('[role="menu"][aria-label="Documentos"] [role="menuitem"]')].filter((x) => x !== it).map((x) => x.getBoundingClientRect()); return { left: r.left, itemRight: it.getBoundingClientRect().right, overlap: items.some((b) => b.right > r.left && b.left < r.right && b.bottom > r.top && b.top < r.bottom) }; })()`);
+        expect(NAME, !!tipBox && tipBox.left >= tipBox.itemRight && !tipBox.overlap, `tooltip: ${JSON.stringify(tipBox)}`);
+        await noServer(p, NAME);
+      },
+      after: async (p) => {
+        const NAME = "capture-menu";
+        await lightShot(p, NAME);
+        await p.eval(`(() => { const el = document.querySelector("[data-capture-qa]"); if (!el) return false; ${CLICK} return true; })()`);
+        const shown = await until(p, `!!${BAR}`, 2000);
+        await p.wait(250);
+        const sent = (await log(p)).sent.map((x) => x.type);
+        expect(NAME, shown && sent.join(",") === "capture:open", `al pulsar: barra ${shown}, enviados ${JSON.stringify(sent)}`);
+        await p.move(4, 4);
+        await noServer(p, NAME);
+        await end(p);
+      },
+    },
+
+    "capture-palette": {
+      about: "Spec 066 · ⌘K «capturar»: «Capturar web…» en el grupo «Documento», habilitado; teclear no cambia de herramienta",
+      timeout: 90_000,
+      run: async (p) => {
+        const NAME = "capture-palette";
+        await begin(p, {});
+        await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+        await p.keyMod("k", "KeyK", 75, 4);
+        const open = await until(p, `!!document.querySelector('[role="dialog"][data-jav-commands]')`, 2000);
+        expect(NAME, open, "⌘K no abrió la paleta");
+        for (const ch of "capturar") {
+          await p.send("Input.dispatchKeyEvent", { type: "keyDown", key: ch, code: `Key${ch.toUpperCase()}`, text: ch, windowsVirtualKeyCode: ch.toUpperCase().charCodeAt(0) });
+          await p.send("Input.dispatchKeyEvent", { type: "keyUp", key: ch, code: `Key${ch.toUpperCase()}`, windowsVirtualKeyCode: ch.toUpperCase().charCodeAt(0) });
+        }
+        await p.wait(300);
+        const o = await p.eval<{ id: string; label: string; disabled: string | null; group: string } | null>(`(() => { const o = document.querySelector('[role="dialog"][data-jav-commands] [role="option"][data-command="app:captureWeb"]'); if (!o) return null; const g = o.closest('[role="group"]'); const id = g?.getAttribute("aria-labelledby"); return { id: o.getAttribute("data-command"), label: o.textContent.trim(), disabled: o.getAttribute("aria-disabled"), group: (id && document.getElementById(id)?.textContent.trim()) || "" }; })()`);
+        expect(NAME, !!o && o.label.startsWith("Capturar web…") && o.disabled !== "true" && o.group === "Documento", `opción: ${JSON.stringify(o)}`);
+        await noServer(p, NAME);
+      },
+      after: async (p) => {
+        await lightShot(p, "capture-palette");
+        await p.key("Escape", "Escape", 27);
+        await end(p);
+      },
+    },
+  };
+
+  /** `step`: 0 solo leer, 1 primer clic (con el navegador abierto), 2 borrar. */
+  function settingsState(name: string, about: string, step: 0 | 1 | 2): Record<string, S8State> {
+    const ROW = `document.querySelector('[data-jav-setting="captureClear"]')`;
+    return {
+      [name]: {
+        about,
+        timeout: 90_000,
+        run: async (p) => {
+          await begin(p, { remember: true });
+          if (step === 1) await openBar(p, name);
+          await clickHeaderAction(p, "Ajustes", "Ajustes generales");
+          await until(p, `!!document.querySelector('nav[aria-label="Secciones de ajustes"]')`, 3000);
+          await p.eval(`(() => { const el = [...document.querySelectorAll('nav[aria-label="Secciones de ajustes"] button')].find((b) => b.textContent.trim() === "Navegador de captura"); if (!el) return false; ${CLICK} return true; })()`);
+          await p.wait(500);
+          const loaded = await until(p, `!!document.querySelector('[data-jav-setting="captureRemember"] [role="switch"]')`, 3000);
+          const sw = await p.eval<{ checked: string | null; tip: string | null } | null>(`(() => { const s = document.querySelector('[data-jav-setting="captureRemember"] [role="switch"]'); return s ? { checked: s.getAttribute("aria-checked"), tip: s.getAttribute("data-tip") ?? s.closest("[data-tip]")?.getAttribute("data-tip") ?? null } : null; })()`);
+          expect(name, loaded && sw?.checked === "true", `«Recordar sesiones»: ${JSON.stringify(sw)}`);
+          const help = await p.eval<string>(`[...document.querySelectorAll('[data-jav-setting="captureRemember"] p')].map((x) => x.textContent.trim()).join(" | ")`);
+          expect(name, help === "Al apagarlo no se borra lo guardado.", `ayuda: «${help}»`);
+          // «Recordar sesiones» una sola vez: la etiqueta del Switch, sin título repetido.
+          const titles = await p.eval<number>(`[...document.querySelectorAll('[data-jav-setting="captureRemember"] h4, [data-jav-setting="captureRemember"] *')].filter((x) => x.children.length === 0 && x.textContent.trim() === "Recordar sesiones").length`);
+          expect(name, titles === 1, `«Recordar sesiones» aparece ${titles} veces`);
+          const row = () => p.eval<{ label: string; help: string; status: string }>(`(() => { const r = ${ROW}; return { label: r?.querySelector("button")?.textContent.trim() ?? "", help: r?.querySelector("div p")?.textContent.trim() ?? "", status: r?.querySelector('[role="status"]')?.textContent.trim() ?? "" }; })()`);
+          let r = await row();
+          expect(name, r.label === "Cerrar sesión y borrar datos", `botón: ${JSON.stringify(r)}`);
+          expect(name, r.help === (step === 1 ? "Borra cookies y sesiones guardadas del navegador de captura. Se cerrará el navegador de captura." : "Borra cookies y sesiones guardadas del navegador de captura."), `ayuda del borrado: «${r.help}»`);
+          if (step >= 1) {
+            await p.eval(`(() => { const el = ${ROW}?.querySelector("button"); if (!el) return false; ${CLICK} return true; })()`);
+            await p.wait(200);
+            r = await row();
+            expect(name, r.label === "Confirmar borrado" && r.status === "Pulsa otra vez para borrar. No se puede deshacer.", `primer clic: ${JSON.stringify(r)}`);
+          }
+          if (step === 2) {
+            await p.eval(`(() => { const el = ${ROW}?.querySelector("button"); if (!el) return false; ${CLICK} return true; })()`);
+            const done = await until(p, `${ROW}?.querySelector('[role="status"]')?.textContent.trim() === "Datos borrados"`, 2500);
+            // La etiqueta del botón cambia con una salida animada: se lee cuando termina.
+            await until(p, `${ROW}?.querySelector("button")?.textContent.trim() === "Cerrar sesión y borrar datos"`, 1500);
+            r = await row();
+            expect(name, done && r.label === "Cerrar sesión y borrar datos", `tras borrar: ${JSON.stringify(r)}`);
+          }
+          const sent = (await log(p)).sent.map((m) => m.type).filter((t) => t !== "capture:open");
+          const want = step === 2 ? ["capture:settings", "capture:clearData"] : ["capture:settings"];
+          expect(name, JSON.stringify(sent) === JSON.stringify(want), `enviados (tragados): ${JSON.stringify(sent)}`);
+          const focus = await p.eval<boolean>(`(() => { const el = ${ROW}?.querySelector("button"); el?.focus({ focusVisible: true }); const ok = !!el && el.matches(":focus-visible"); el?.blur(); return ok; })()`);
+          expect(name, focus, "el botón de borrado no muestra foco visible");
+          // Scroll-spy (revisión F2): con «Navegador de captura» a la vista al final del scroll, la navegación la marca
+          // (antes se quedaba en «Conexiones»); arriba del todo, «Apariencia».
+          const spy = await p.eval<{ top: string; bottom: string; mid: string }>(`(async () => {
+            const root = document.querySelector("[data-settings-section]").parentElement;
+            const cur = () => document.querySelector('nav[aria-label="Secciones de ajustes"] [aria-current]')?.textContent.trim() ?? "";
+            const settle = () => new Promise((r) => setTimeout(r, 250));
+            root.dispatchEvent(new WheelEvent("wheel", { deltaY: 1 }));
+            root.scrollTop = 0; await settle(); const top = cur();
+            const conn = document.getElementById("general-settings-connections");
+            root.scrollTop = conn.offsetTop - root.offsetTop - 8; await settle(); const mid = cur();
+            root.scrollTop = root.scrollHeight; await settle(); const bottom = cur();
+            return { top, mid, bottom };
+          })()`);
+          expect(name, spy.top === "Apariencia" && spy.bottom === "Navegador de captura", `scroll-spy: ${JSON.stringify(spy)}`);
+          // Separación entre secciones igual para todas (la de captura no añade hueco) y la ayuda del Switch al ritmo de las demás filas.
+          const space = await p.eval<{ gaps: number[]; help: number | null; ref: number | null }>(`(() => {
+            const secs = [...document.querySelectorAll("[data-settings-section]:not([hidden])")];
+            const gaps = secs.slice(1).map((s, i) => Math.round(s.querySelector("header").getBoundingClientRect().top - secs[i].getBoundingClientRect().bottom));
+            const row = document.querySelector('[data-jav-setting="captureRemember"]');
+            const label = row?.querySelector('[role="switch"] > span:last-child');
+            const help = row?.querySelector("p");
+            const mid = (e) => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; };
+            const clear = document.querySelector('[data-jav-setting="captureClear"]');
+            const ref = clear && Math.round(mid(clear.querySelector("p")) - mid(clear.querySelector("h4")));
+            return { gaps, help: label && help ? Math.round(mid(help) - mid(label)) : null, ref };
+          })()`);
+          expect(name, space.gaps.length >= 4 && Math.max(...space.gaps) - Math.min(...space.gaps) <= 1, `huecos entre secciones: ${JSON.stringify(space.gaps)}`);
+          // Etiqueta del Switch → su ayuda, al mismo ritmo que título → ayuda en «Datos del navegador» (antes 27 frente a 22).
+          expect(name, space.help !== null && space.ref !== null && Math.abs(space.help - space.ref) <= 1, `etiqueta → ayuda: ${space.help} px (título → ayuda: ${space.ref})`);
+          const spyNote = `spy ${JSON.stringify(spy)} · huecos ${JSON.stringify(space.gaps)} · etiqueta→ayuda ${space.help} (ref ${space.ref})`;
+          await p.eval(`(() => { const el = document.querySelector('[data-jav-setting="captureRemember"]'); el?.scrollIntoView({ block: "center" }); return true; })()`);
+          await p.wait(200);
+          await noServer(p, name);
+          notes[name] = `${help} · ${JSON.stringify(r)} · ${spyNote}`;
+        },
+        after: async (p) => {
+          await lightShot(p, name);
+          await p.key("Escape", "Escape", 27);
+          await p.wait(250);
+          await noServer(p, name);
+          await end(p);
+        },
+      },
+    };
+  }
+}

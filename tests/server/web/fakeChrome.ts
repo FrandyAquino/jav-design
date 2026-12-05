@@ -1,7 +1,7 @@
 // «Chrome» falso para las pruebas del importador (spec 025 · T3): un script de Node que habla CDP por los
 // descriptores 3 y 4 con marcos `\0`, como `--remote-debugging-pipe`. El entorno del hijo es mínimo (no se le
 // pueden pasar opciones por variables), así que el escenario va escrito dentro del propio script.
-import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export interface FakeSubresource {
@@ -49,11 +49,51 @@ export interface FakeScenario {
   helperSize?: number;
   /** `backendNodeId` del elemento del selector (`DOM.describeNode`); sin él, el selector no tiene nodo. */
   selectorBackendId?: number;
+  /** Escenario «con ventana» (spec 066 · F2-T7): pestañas, auto-attach del navegador y órdenes de la prueba. */
+  headed?: FakeHeaded;
+}
+
+/** Pestaña del escenario con ventana. */
+export interface FakeTab {
+  targetId: string;
+  sessionId: string;
+  url: string;
+}
+
+/**
+ * Órdenes que la prueba añade (una línea JSON cada una) al archivo `control`; el falso las lee cada 15 ms:
+ * - `newTab`: `Target.targetCreated` + `Target.attachedToTarget` (pausada) de una pestaña nueva.
+ * - `worker`: `Target.attachedToTarget` de un worker dentro de la sesión `parent`.
+ * - `navigate`: `Target.targetInfoChanged` con la URL nueva.
+ * - `focus`: `Runtime.bindingCalled` del aviso de foco en esa sesión.
+ * - `destroy`: `Target.detachedFromTarget` + `Target.targetDestroyed`.
+ * - `exit`: el proceso sale con ese código.
+ */
+export type FakeControl =
+  | { do: "newTab"; targetId: string; sessionId: string; url?: string }
+  | { do: "worker"; parent: string; targetId: string; sessionId: string; url?: string }
+  | { do: "navigate"; targetId: string; url: string }
+  | { do: "focus"; sessionId: string; name?: string }
+  | { do: "destroy"; targetId: string; sessionId: string }
+  | { do: "exit"; code: number };
+
+export interface FakeHeaded {
+  /** Archivo de órdenes (ver `FakeControl`); `sendControl` lo escribe. */
+  control: string;
+  /** Pestañas abiertas al arrancar (por defecto una: `T1`/`S1` en `about:blank`). */
+  tabs?: FakeTab[];
+  /** Al recibir este método, el proceso sale con `exitCode` (salida a mitad de captura). */
+  exitOnMethod?: string;
+  exitCode?: number;
+  /** Recursos que la pestaña «ya cargó»: se anuncian con `Network.responseReceived` al hacer `Network.enable`. */
+  resources?: Array<{ url: string; mimeType: string; base64: string }>;
 }
 
 export interface FakeLogEntry {
   start?: { argv: string[]; env: Record<string, string>; pid: number };
   grandchild?: number;
+  /** Orden de `control` ejecutada (escenario con ventana). */
+  control?: string;
   method?: string;
   params?: Record<string, unknown>;
   sessionId?: string;
@@ -62,6 +102,7 @@ export interface FakeLogEntry {
 const SOURCE = String.raw`
 import fs from "node:fs";
 import { spawn } from "node:child_process";
+import net from "node:net";
 const cfg = __CFG__;
 const log = (o) => fs.appendFileSync(cfg.log, JSON.stringify(o) + "\n");
 log({ start: { argv: process.argv.slice(2), env: process.env, pid: process.pid } });
@@ -70,10 +111,106 @@ if (cfg.grandchild) {
   const g = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
   log({ grandchild: g.pid });
 }
-const out = fs.createWriteStream(null, { fd: 4 });
-const inp = fs.createReadStream(null, { fd: 3 });
+// Con ventana, los pipes van por net.Socket (no bloquean el pool de hilos): así el proceso puede salir con su código.
+const out = cfg.headed ? new net.Socket({ fd: 4, readable: false, writable: true }) : fs.createWriteStream(null, { fd: 4 });
+const inp = cfg.headed ? new net.Socket({ fd: 3, readable: true, writable: false }) : fs.createReadStream(null, { fd: 3 });
 if (cfg.huge) out.write(Buffer.alloc(17 * 1024 * 1024, 0x61));
 const send = (o) => out.write(JSON.stringify(o) + "\0");
+const H = cfg.headed || null;
+const tabs = H ? (H.tabs || [{ targetId: "T1", sessionId: "S1", url: "about:blank" }]).map((t) => ({ ...t })) : [];
+const tabBySession = (sid) => tabs.find((t) => t.sessionId === sid);
+const pageInfo = (t) => ({ targetId: t.targetId, type: "page", url: t.url, title: "", attached: true, browserContextId: "B1" });
+// Un JPEG mínimo (SOI + EOI): el fantasma solo comprueba base64 y tamaño.
+const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString("base64");
+if (H) {
+  let offset = 0;
+  setInterval(() => {
+    let text = "";
+    try { text = fs.readFileSync(H.control, "utf8"); } catch { return; }
+    if (text.length <= offset) return;
+    const lines = text.slice(offset).split("\n");
+    const rest = lines.pop();
+    offset = text.length - rest.length;
+    for (const line of lines) if (line.trim()) control(JSON.parse(line));
+  }, 15);
+}
+function control(c) {
+  log({ control: c.do });
+  if (c.do === "newTab") {
+    const t = { targetId: c.targetId, sessionId: c.sessionId, url: c.url || "about:blank" };
+    tabs.push(t);
+    send({ method: "Target.targetCreated", params: { targetInfo: pageInfo(t) } });
+    send({ method: "Target.attachedToTarget", params: { sessionId: t.sessionId, targetInfo: pageInfo(t), waitingForDebugger: true } });
+  } else if (c.do === "worker") {
+    send({ method: "Target.attachedToTarget", sessionId: c.parent, params: { sessionId: c.sessionId, targetInfo: { targetId: c.targetId, type: "worker", url: c.url || "https://example.com/w.js", attached: true }, waitingForDebugger: true } });
+  } else if (c.do === "navigate") {
+    const t = tabs.find((x) => x.targetId === c.targetId);
+    if (t) { t.url = c.url; send({ method: "Target.targetInfoChanged", params: { targetInfo: pageInfo(t) } }); }
+  } else if (c.do === "focus") {
+    send({ method: "Runtime.bindingCalled", sessionId: c.sessionId, params: { name: c.name || "__javCaptureFocus", payload: "", executionContextId: 9 } });
+  } else if (c.do === "destroy") {
+    const i = tabs.findIndex((x) => x.targetId === c.targetId);
+    if (i >= 0) tabs.splice(i, 1);
+    send({ method: "Target.detachedFromTarget", params: { sessionId: c.sessionId, targetId: c.targetId } });
+    send({ method: "Target.targetDestroyed", params: { targetId: c.targetId } });
+  } else if (c.do === "exit") {
+    process.exit(c.code);
+  }
+}
+function headed(m) {
+  const p = m.params || {};
+  if (H.exitOnMethod && m.method === H.exitOnMethod) process.exit(typeof H.exitCode === "number" ? H.exitCode : 1);
+  const t = m.sessionId ? tabBySession(m.sessionId) : null;
+  switch (m.method) {
+    case "Target.setDiscoverTargets":
+      for (const x of tabs) send({ method: "Target.targetCreated", params: { targetInfo: pageInfo(x) } });
+      reply(m, {});
+      return true;
+    case "Target.setAutoAttach":
+      // Chrome anuncia los destinos que ya existían antes de responder.
+      if (!m.sessionId) for (const x of tabs) send({ method: "Target.attachedToTarget", params: { sessionId: x.sessionId, targetInfo: pageInfo(x), waitingForDebugger: true } });
+      reply(m, {});
+      return true;
+    case "Target.createTarget": {
+      const x = { targetId: "T" + (tabs.length + 100), sessionId: "S" + (tabs.length + 100), url: p.url || "about:blank" };
+      tabs.push(x);
+      reply(m, { targetId: x.targetId });
+      send({ method: "Target.attachedToTarget", params: { sessionId: x.sessionId, targetInfo: pageInfo(x), waitingForDebugger: true } });
+      return true;
+    }
+    case "Page.getFrameTree":
+      reply(m, { frameTree: { frame: { id: t ? t.targetId : "F1", url: t ? t.url : "about:blank" } } });
+      return true;
+    case "Page.navigate":
+      if (t) { t.url = p.url; send({ method: "Target.targetInfoChanged", params: { targetInfo: pageInfo(t) } }); }
+      reply(m, { frameId: t ? t.targetId : "F1", loaderId: "L1" });
+      return true;
+    case "Page.addScriptToEvaluateOnNewDocument":
+      reply(m, { identifier: "1" });
+      return true;
+    case "Page.getLayoutMetrics":
+      reply(m, { cssVisualViewport: { pageX: 0, pageY: 0, clientWidth: 1440, clientHeight: 900 }, visualViewport: { clientWidth: 1440, clientHeight: 900 } });
+      return true;
+    case "Page.captureScreenshot":
+      reply(m, { data: JPEG });
+      return true;
+    case "Network.enable":
+      reply(m, {});
+      (H.resources || []).forEach((r, i) => {
+        const requestId = "net-" + i;
+        send({ method: "Network.responseReceived", sessionId: m.sessionId, params: { requestId, frameId: t ? t.targetId : "F1", response: { url: r.url, mimeType: r.mimeType, headers: {}, encodedDataLength: Buffer.from(r.base64, "base64").length } } });
+        send({ method: "Network.loadingFinished", sessionId: m.sessionId, params: { requestId, encodedDataLength: Buffer.from(r.base64, "base64").length } });
+      });
+      return true;
+    case "Page.getResourceContent": {
+      const r = (H.resources || []).find((x) => x.url === p.url);
+      if (!r) { send({ id: m.id, error: { code: -32000, message: "sin recurso" }, ...(m.sessionId ? { sessionId: m.sessionId } : {}) }); return true; }
+      reply(m, { content: r.base64, base64Encoded: true });
+      return true;
+    }
+  }
+  return false;
+}
 const reply = (m, result) => send({ id: m.id, result, ...(m.sessionId ? { sessionId: m.sessionId } : {}) });
 const waiting = new Map();
 let hung = null;
@@ -99,6 +236,7 @@ async function handle(m, replay) {
   const p = m.params || {};
   const brief = m.method === "Fetch.fulfillRequest" ? { requestId: p.requestId, responseCode: p.responseCode, responseHeaders: p.responseHeaders, bodyLength: (p.body || "").length } : m.method === "Runtime.evaluate" ? { expression: String(p.expression).slice(0, 60), count: String(p.expression).includes("countElements"), extract: String(p.expression).includes("extractPage") } : m.method === "Runtime.callFunctionOn" ? { kind: String(p.functionDeclaration).includes("findSelector") ? "selector" : String(p.functionDeclaration).includes("findTopLayer") ? "top" : "helper", args: (p.arguments || []).length } : m.method === "DOMSnapshot.captureSnapshot" ? { styles: (p.computedStyles || []).length } : p;
   if (!replay) log({ method: m.method, params: brief, sessionId: m.sessionId });
+  if (H && headed(m)) return;
   switch (m.method) {
     case "Browser.getVersion": return reply(m, { product: "HeadlessChrome/131.0.6778.0" });
     case "Target.getTargets": return reply(m, { targetInfos: [{ targetId: "T1", type: "page", url: "about:blank" }] });
@@ -191,6 +329,11 @@ export function writeFakeChrome(dir: string, scenario: FakeScenario, name = "fak
   writeFileSync(path, `#!${process.execPath}\n${SOURCE.replace("__CFG__", JSON.stringify(scenario))}`);
   chmodSync(path, 0o755);
   return path;
+}
+
+/** Añade una orden al archivo de control del escenario con ventana. */
+export function sendControl(headed: FakeHeaded, command: FakeControl): void {
+  appendFileSync(headed.control, `${JSON.stringify(command)}\n`);
 }
 
 export function readFakeLog(path: string): FakeLogEntry[] {

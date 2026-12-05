@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import { LIVE_CAPTURE_LIMITS } from "../../../src/core/editorProtocol.ts";
 import { CAPTURE_ERROR_MESSAGES } from "../../../src/core/web/captureCopy.ts";
 import {
+  CAPTURE_CLIENT_TIMEOUTS,
   CaptureCanceled,
   CaptureRequestError,
   captureErrorText,
@@ -148,4 +149,33 @@ test("resultado: claves del resumen, cifras saneadas y avisos acotados", () => {
   assert.equal(r.warnings.length, 8);
   assert.equal(r.warnings[0], "uno");
   assert.equal(captureResultOf({ name: "sin id" }), null);
+});
+
+test("take sin respuesta (p. ej. desde un socket que no es el dueño): tope de tiempo, rechazo y cancel al servidor", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const { client, sent, requests } = setup();
+    const handle = client.take({ region: "viewport", delayMs: 3000 }, () => {});
+    let settled = false;
+    const outcome = handle.promise.then(
+      () => "ok",
+      (e: unknown) => e,
+    );
+    void outcome.then(() => (settled = true));
+    mock.timers.tick(CAPTURE_CLIENT_TIMEOUTS.take + 3000 - 1);
+    await Promise.resolve();
+    assert.equal(settled, false, "no rechaza antes del tope (más el retardo)");
+    mock.timers.tick(1);
+    const err = await outcome;
+    // `CaptureRequestError` sin código de cancelación: la barra lo trata como `failed` y vuelve a reposo.
+    assert.ok(err instanceof CaptureRequestError);
+    assert.equal(err.code, null);
+    assert.ok(!(err instanceof CaptureCanceled));
+    assert.equal(requests.has(handle.ref, "capture:take"), false, "ya no queda pendiente");
+    assert.deepEqual(sent.at(-1), { type: "capture:cancel", ref: handle.ref });
+    // Una respuesta tardía se ignora.
+    assert.equal(client.receive({ type: "capture:done", ref: handle.ref, ok: true, id: "x" }), false);
+  } finally {
+    mock.timers.reset();
+  }
 });

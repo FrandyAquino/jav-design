@@ -239,6 +239,7 @@ export interface WebTree { v: 1 | 2; /* resto igual */ }
 
 - En la fase 1 cuentan las tres primeras filas y la última, sin captura de pantalla: el headless no la necesita. `applyOps` y el commit del lote se miden pero quedan **fuera** de la fila de los 16 ms en la fase 1, porque ya están medidos (14–21 ms con 1500 nodos) y no cambian. La fase 3 los revisa con el carril.
 - Presupuestos de CI = locales con un margen calibrado en la primera corrida de `performance.yml` (el patrón de `interactiveBudgets.ci.json`). Nunca se relajan sin evidencia escrita.
+- Fase 2 (medido el 2026-12-04, `check-live-capture.ts`): la captura en vivo **sí** cuenta el commit (`webImportOp` + `applyOps`) en la fila de los 16 ms, porque va en el mismo mensaje. `tabla?filas=2000` con «Página entera» bloqueaba 17,6 ms p50 (carga 20) y 12,6 ms p50 (carga ≈ 4,5) con los dos en un solo tramo. `webCommit.ts` cede un turno del bucle (`setTimeout(0)`) entre convertir y el lote: 7,3–9,8 ms p50 en seis corridas (máx 12,3–19,5). Sin desviación del presupuesto; números y perfil en `docs/sprints/performance.md` › «Captura en vivo». Con el carril (F3-T4, 10 000 nodos) `applyOps` crece: se vuelve a medir al encenderlo.
 
 ### D16 · Extensión (fase 6, abierta)
 
@@ -299,6 +300,7 @@ La misma barra, con la vista embebida en el área del lienzo (dividida a la izqu
 ## Diseño visual y movimiento (fase 2+)
 
 - **Barra** (`features/capture/CaptureBar.tsx`): flotante arriba y en el centro del lienzo, como `InteractBar`/`PenBar`. Superficie `--surface`, borde `--border`, radio `--radius-panel`, sombra de panel, alto de control `--control-height-medium` (34 px). Usa las primitivas Arc/Jav: `Segmented` (`ui/fields.tsx`) para la región, `Popover role="menu"` con `menuitemradio` para el retardo y `ui/arc` Button (primario en «Capturar», secundario en «Cancelar»). Punto de estado + texto (el estado nunca depende solo del color). Todo botón de solo icono lleva `aria-label` y `data-tip`.
+- **Convivencia con Interactuar**: con la herramienta Interactuar activa, `InteractBar` ocupa la franja superior y la barra de captura baja una fila (`top-15`; `top-23` sin conexión) para no taparla; durante la captura la región queda inerte (`aria-disabled`, atenuada al 40 %) y «Capturar» con `aria-disabled` se ve igual de apagado.
 - **Fantasma** (`features/capture/CaptureGhost.tsx`): overlay en coordenadas del mundo, imagen al 60 % de opacidad, borde discontinuo de 1 px con el acento y etiqueta «Capturando…» (11 px, `text-muted-hi` sobre `--surface-muted`). No captura el puntero.
 - **Movimiento**: la barra entra con `animate-fade-in motion-reduce:animate-none` y sale al instante. El menú de retardo usa el `Popover` estándar. Hover con `transition-colors duration-150 motion-reduce:transition-none`. **Nada se anima en el lienzo**: el fantasma y su sustitución por las capas son instantáneos. El spinner se mantiene con movimiento reducido (es estado). Duraciones de `ui/arc/motion-tokens.ts`. Sin tokens nuevos.
 

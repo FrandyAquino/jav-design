@@ -19,7 +19,7 @@
  * propiedad exige volver a grabarlos con `scripts/web-capture/record-snapshots.ts` (que comprueba que Chrome la
  * acepta) y pasar `tests/core/web/snapshot/snapshotTypes.test.ts`.
  */
-import { WEB_LIMITS, WEB_MAX_COORD } from "../webTree.ts";
+import { WEB_LIMITS, WEB_LIMITS_LANE, WEB_MAX_COORD } from "../webTree.ts";
 
 // ─── Petición ──────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -419,6 +419,20 @@ export const SNAPSHOT_LIMITS = {
 } as const;
 
 export type SnapshotLimits = { -readonly [K in keyof typeof SNAPSHOT_LIMITS]: number };
+
+/**
+ * Topes del carril de importación (spec 066 · D7, F3-T6): los de `WEB_LIMITS_LANE` para los elementos del árbol
+ * compuesto que se recorren y para la salida del worker (16 MiB). Solo cuando el llamador pide el carril (`lane`);
+ * sin él, `SNAPSHOT_LIMITS` (C4: salida de 4 MB). El resto de topes (snapshot, ayudante, worker) no cambia.
+ */
+export const SNAPSHOT_LIMITS_LANE = {
+  maxVisited: WEB_LIMITS_LANE.maxVisited,
+  maxTreeChars: WEB_LIMITS_LANE.maxJsonChars,
+} as const;
+
+/** Caracteres máximos del árbol que sale del worker: 16 MiB solo con el carril (`lane === true`), si no 4 MB. */
+export const snapshotTreeChars = (lane: boolean | undefined): number =>
+  lane === true ? SNAPSHOT_LIMITS_LANE.maxTreeChars : SNAPSHOT_LIMITS.maxTreeChars;
 
 // ─── Ayudante ─────────────────────────────────────────────────────────────────────────────────────────────────
 

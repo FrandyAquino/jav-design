@@ -34,8 +34,9 @@ test("CI: corre v1 y auto en la misma invocación para comparar v2 frente a v1 (
 });
 
 test("cada fixture del manifiesto tiene presupuesto propio en local y en CI (los defaults no lo sustituyen)", () => {
-  const manifest = JSON.parse(readFileSync(join(ROOT, "tests/fixtures/web-capture/manifest.json"), "utf8")) as Record<string, unknown>;
-  const names = Object.keys(manifest).filter((k) => !k.startsWith("$")).sort();
+  const manifest = JSON.parse(readFileSync(join(ROOT, "tests/fixtures/web-capture/manifest.json"), "utf8")) as Record<string, { liveOnly?: unknown }>;
+  // `liveOnly` (spec 066 · F2-T14) no pasa por check-web-capture: sin presupuesto de importación headless.
+  const names = Object.keys(manifest).filter((k) => !k.startsWith("$") && manifest[k]?.liveOnly !== true).sort();
   for (const file of ["scripts/web-capture/budgets.json", "scripts/web-capture/budgets.ci.json"]) {
     const b = JSON.parse(readFileSync(join(ROOT, file), "utf8")) as { fixtures: Record<string, unknown> };
     assert.deepEqual(Object.keys(b.fixtures).sort(), names, file);

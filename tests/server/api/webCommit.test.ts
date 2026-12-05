@@ -197,3 +197,19 @@ test("cancelada antes del lote: no se llama al lote", async () => {
   await assert.rejects(() => commit(input(), { signal: ac.signal, onInsert: () => ac.abort() }), (e: unknown) => e instanceof Error && e.name === "AbortError");
   assert.equal(batches, 0);
 });
+
+test("D15: convertir y aplicar el lote van en tramos distintos del bucle (un temporizador de onInsert llega antes del lote)", async () => {
+  let turned = false;
+  let sawTurn: boolean | null = null;
+  const commit = createWebCommit(deps({ batch: (p) => ((sawTurn = turned), rpc.batch!(p)) }));
+  await commit(input(), { onInsert: () => void setTimeout(() => (turned = true), 0) });
+  assert.equal(sawTurn, true, "webImportOp y applyOps corrieron en el mismo tramo del hilo principal");
+});
+
+test("D15: cancelada durante el turno entre convertir y el lote → no se llama al lote", async () => {
+  const ctrl = new AbortController();
+  let calls = 0;
+  const commit = createWebCommit(deps({ batch: (p) => (calls++, rpc.batch!(p)) }));
+  await assert.rejects(commit(input(), { signal: ctrl.signal, onInsert: () => void setTimeout(() => ctrl.abort(new Error("cancelada")), 0) }));
+  assert.equal(calls, 0);
+});

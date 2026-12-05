@@ -21,7 +21,9 @@ const EXPECTED = [
   "fuente-propia",
   "estado-vivo",
 ] as const;
-const ENTRY_KEYS = new Set(["file", "device", "query", "regions", "target", "canary", "secrets", "font"]);
+/** Fixtures solo de la captura en vivo (spec 066 · F2-T14): `liveOnly`, fuera de `check-web-capture.ts`. */
+const LIVE_ONLY = ["sesion-imagen"] as const;
+const ENTRY_KEYS = new Set(["file", "device", "query", "regions", "target", "canary", "secrets", "font", "liveOnly"]);
 const REGION_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 interface FixtureEntry {
@@ -35,6 +37,8 @@ interface FixtureEntry {
   secrets?: string[];
   /** Fuente propia servida por el servidor de fixtures, ruta relativa a la página. */
   font?: { family: string; path: string; source: string };
+  /** Solo captura en vivo: necesita la sesión (cookies) del navegador. */
+  liveOnly?: true;
 }
 
 const isStringList = (value: unknown): value is string[] =>
@@ -53,6 +57,7 @@ function parseEntry(name: string, raw: unknown): FixtureEntry {
   assert.ok(isStringList(entry.target), `${name}: target`);
   assert.equal(entry.canary, true, `${name}: canary`);
   if (entry.secrets !== undefined) assert.ok(isStringList(entry.secrets), `${name}: secrets`);
+  if (entry.liveOnly !== undefined) assert.equal(entry.liveOnly, true, `${name}: liveOnly solo puede ser true`);
   if (entry.font !== undefined) {
     const font = entry.font as Record<string, unknown>;
     assert.ok(typeof font.family === "string" && typeof font.path === "string" && typeof font.source === "string");
@@ -73,8 +78,9 @@ const html = (entry: FixtureEntry): string => readFileSync(join(DIR, entry.file)
 const declaredRegions = (source: string): string[] =>
   [...source.matchAll(/data-capture-region="([^"]*)"/g)].map((match) => match[1]);
 
-test("el manifiesto declara exactamente los diez fixtures de la fase 0", () => {
-  assert.deepEqual([...manifest.keys()].sort(), [...EXPECTED].sort());
+test("el manifiesto declara exactamente los diez fixtures de la fase 0 (más los `liveOnly` de la fase 2)", () => {
+  assert.deepEqual([...manifest.keys()].filter((k) => !manifest.get(k)?.liveOnly).sort(), [...EXPECTED].sort());
+  assert.deepEqual([...manifest.keys()].filter((k) => manifest.get(k)?.liveOnly).sort(), [...LIVE_ONLY].sort());
 });
 
 test("cada fixture existe, pesa ≤ 64 KB y es HTML completo con su script de estado vivo", () => {
@@ -219,4 +225,43 @@ test("estado-vivo aplica los estados de la investigación § 3.2", () => {
   ]) {
     assert.ok(source.includes(needle), `estado-vivo: falta ${needle}`);
   }
+});
+
+test("sesion-imagen (F2-T14): liveOnly, cookie puesta por la propia página y foto pedida solo después", async () => {
+  const entry = manifest.get("sesion-imagen");
+  assert.ok(entry);
+  assert.equal(entry.liveOnly, true);
+  const { FIXTURE_SESSION } = await import("../../../scripts/web-capture/fixtureServer.ts");
+  const source = html(entry);
+  const script = source.slice(source.lastIndexOf("<script>"));
+  const cookieAt = script.indexOf(`document.cookie = COOKIE + "; Max-Age=`);
+  const srcAt = script.indexOf(`foto.src = "${FIXTURE_SESSION.path}"`);
+  assert.ok(script.includes(`var COOKIE = "${FIXTURE_SESSION.cookie}=${FIXTURE_SESSION.value}";`), "la cookie es la que espera el servidor");
+  assert.ok(cookieAt !== -1 && srcAt !== -1 && cookieAt < srcAt, "la foto se pide después de poner la cookie");
+  // Persistente (Max-Age): sobrevive a cerrar el navegador solo si el perfil se conserva.
+  assert.match(script, /Max-Age=\d+; Path=\/; SameSite=Lax/);
+  // La foto no está en el HTML (sin `src` en la etiqueta): solo la pide el script, con la cookie ya puesta.
+  assert.match(source, /<img class="foto" id="foto" alt="[^"]+" width="300" height="300">/);
+  // El secreto solo entra como `.value` (C2) y el canario común está en un texto visible.
+  for (const secret of entry.secrets ?? []) {
+    assert.ok(secret.includes(CANARY));
+    assert.equal(source.split(secret).length - 1, 1, `${secret}: una sola vez`);
+    assert.match(source, new RegExp(`\\.value = "${secret}";`));
+  }
+});
+
+test("solo los fixtures `liveOnly` usan cookies", () => {
+  for (const [name, entry] of manifest) {
+    if (entry.liveOnly) continue;
+    assert.doesNotMatch(html(entry), /document\.cookie/, `${name}: cookies solo en fixtures liveOnly`);
+  }
+});
+
+test("parseFixtureManifest lee `liveOnly` y check-web-capture salta esos fixtures", async () => {
+  const { parseFixtureManifest } = await import("../../../scripts/web-capture/runner.ts");
+  const parsed = parseFixtureManifest(JSON.parse(readFileSync(join(DIR, "manifest.json"), "utf8")));
+  assert.deepEqual(parsed.filter((f) => f.liveOnly).map((f) => f.name), [...LIVE_ONLY]);
+  assert.ok(parsed.filter((f) => !f.liveOnly).every((f) => !("liveOnly" in f)), "sin `liveOnly` no aparece la clave");
+  const check = readFileSync(join(DIR, "../../../scripts/check-web-capture.ts"), "utf8");
+  assert.match(check, /parseFixtureManifest\(rawManifest\)\.filter\(\(f\) => !f\.liveOnly\)/);
 });

@@ -11,6 +11,8 @@ export interface MenuActions {
   newDocument: () => void;
   open: () => void;
   importWeb: () => void;
+  /** Archivo › «Capturar web…» (spec 066). Opcional para no romper a quien construye el menú sin ella. */
+  captureWeb?: () => void;
   revealDocuments: () => void;
   exportReact: () => void;
   exportHtml: () => void;
@@ -47,6 +49,8 @@ export function menuTemplate(platform: NodeJS.Platform, dev: boolean, actions: M
         { label: "Nuevo documento", accelerator: "CmdOrCtrl+N", click: actions.newDocument },
         { label: "Abrir…", accelerator: "CmdOrCtrl+O", click: actions.open },
         { label: "Importar web…", click: actions.importWeb },
+        // Sin acción, sin entrada: nunca un elemento de menú que no hace nada.
+        ...(actions.captureWeb ? [{ label: "Capturar web…", click: actions.captureWeb }] : []),
         { label: revealFolderLabel(platform), click: actions.revealDocuments },
         { type: "separator" },
         { label: "Exportar selección a React…", accelerator: "Shift+CmdOrCtrl+E", click: actions.exportReact },

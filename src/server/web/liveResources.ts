@@ -80,10 +80,19 @@ interface Entry {
   requestId: string;
   frameId: string;
   mimeType: string;
-  /** Mayor tamaño conocido (decodificado o transferido); 0 = desconocido. */
-  bytes: number;
+  /**
+   * Mayor tamaño **declarado** (`content-length`, `encodedDataLength` de `loadingFinished`); 0 = desconocido.
+   * Cada fuente mide el mismo cuerpo: se toma el máximo, nunca la suma (sumar la cabecera y los trozos duplicaba
+   * el tamaño y una imagen de 3000 KiB salía como «demasiado grande»).
+   */
+  declared: number;
+  /** Suma de los `dataLength` de `dataReceived` (bytes decodificados recibidos, contados una sola vez). */
+  received: number;
   finished: boolean;
 }
+
+/** Tamaño del cuerpo: el mayor de lo declarado y lo recibido; 0 = desconocido. */
+const sizeOf = (e: Entry): number => Math.max(e.declared, e.received);
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const rec = (v: unknown): CdpParams => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as CdpParams) : {});
@@ -226,7 +235,8 @@ export async function createResourceCollector(client: RawCdpClient, sessionId: s
         requestId,
         frameId: str(p.frameId),
         mimeType: str(response.mimeType).slice(0, 100),
-        bytes: Math.max(length, num(response.encodedDataLength)),
+        declared: Math.max(length, num(response.encodedDataLength)),
+        received: 0,
         finished: false,
       });
       byRequest.set(requestId, url);
@@ -235,14 +245,14 @@ export async function createResourceCollector(client: RawCdpClient, sessionId: s
     client.on("Network.dataReceived", (p, sid) => {
       if (sid !== sessionId || disposed) return;
       const e = entryOf(str(p.requestId));
-      if (e) e.bytes += num(p.dataLength);
+      if (e) e.received += num(p.dataLength);
     }),
     client.on("Network.loadingFinished", (p, sid) => {
       if (sid !== sessionId || disposed) return;
       const e = entryOf(str(p.requestId));
       if (!e) return;
       e.finished = true;
-      e.bytes = Math.max(e.bytes, num(p.encodedDataLength));
+      e.declared = Math.max(e.declared, num(p.encodedDataLength));
     }),
   ];
 
@@ -356,8 +366,9 @@ export async function createResourceCollector(client: RawCdpClient, sessionId: s
       // URL desconocida o sin terminar de cargar: falta, sin pedir nada.
       if (!found || !found.entry.finished) continue;
       // Sin tamaño conocido no se pide: una respuesta mayor que el tope del canal CDP lo mataría.
-      if (found.entry.bytes <= 0) continue;
-      if (found.entry.bytes > each[req.kind]) {
+      const size = sizeOf(found.entry);
+      if (size <= 0) continue;
+      if (size > each[req.kind]) {
         if (req.kind === "image") tooLarge.add(key);
         continue;
       }

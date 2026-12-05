@@ -132,9 +132,9 @@ test("en la página fijada, no en la activa", async () => {
   assert.ok(!after.pages[0]!.children.some((n) => n.id === res.id));
 });
 
-test("resumen: claves = IMPORT_WEB_RESULT_KEYS, nombre «{host} · Captura {w}×{h}» y sin canario (texto, value, alt, fuente, host raro)", async () => {
+test("resumen: claves = CAPTURE_RESULT_KEYS (IMPORT_WEB_RESULT_KEYS + components), nombre «{host} · Captura {w}×{h}» y sin canario (texto, value, alt, fuente, host raro)", async () => {
   const res = await make(fakeSession().session).take(OWNER, { region: "viewport", delayMs: 0 }, await targetNow(), { signal: noSignal() });
-  assert.deepEqual(Object.keys(res).sort(), [...IMPORT_WEB_RESULT_KEYS].sort());
+  assert.deepEqual(Object.keys(res).sort(), [...IMPORT_WEB_RESULT_KEYS, "components"].sort());
   assert.equal(res.name, "ejemplo.test · Captura 1440×900");
   assert.equal(res.device, "desktop");
   const json = JSON.stringify(res);

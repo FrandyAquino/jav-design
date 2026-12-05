@@ -6,6 +6,11 @@
  * `isSafeColor`, imágenes solo `attachment:<id>` o `data:` raster (nunca `http(s)` ni `data:image/svg+xml`),
  * SVG solo por `svgToNode` (vectores, sin HTML), ningún `href` y ningún nombre de capa sacado de la página:
  * los nombres salen del catálogo por etiqueta. Los avisos son un catálogo cerrado con cifras.
+ *
+ * Escalado (spec 066 · D7, F3-T5): aquí **no** se aplana (lo hace el decodificador v2, un solo sitio). `webImportOp`
+ * con `componentize` agrupa las repeticiones (`componentizeImport`) y avisa; con `lane` (solo el carril de
+ * importación del servidor, F3-T6) la conversión admite hasta `MAX_WEB_CREATED_LANE` nodos. Sin esas opciones, el
+ * resultado es el de siempre.
  */
 import { oneLine } from "../model/text.ts";
 import { isSafeColor, isSafeFont } from "../model/safe.ts";
@@ -14,12 +19,13 @@ import type { Shadow, Stroke, StrokeSide } from "../model/types.ts";
 import { MAX_BLUR } from "../model/paints.ts";
 import { apply, composeTransform, nodeMatrix } from "../model/transform.ts";
 import { MAX_COORD } from "../model/vector.ts";
-import { MAX_CREATED_PER_BATCH } from "../operations/limits.ts";
+import { MAX_CREATED_IMPORT_LANE, MAX_CREATED_PER_BATCH } from "../operations/limits.ts";
 import type { Op } from "../operations/ops.ts";
 import { svgToNode } from "../operations/svgImport.ts";
 import { googleFont } from "../render/googleFonts.ts";
 import { compactPadding, inferWebLayout } from "./webLayout.ts";
-import { WEB_LIMITS, WebTreeError, type WebBox, type WebFont, type WebNode, type WebRun, type WebStyle, type WebTree } from "./webTree.ts";
+import { componentizeImport } from "./webComponentize.ts";
+import { WEB_LIMITS, WEB_LIMITS_LANE, WebTreeError, type WebBox, type WebFont, type WebNode, type WebRun, type WebStyle, type WebTree } from "./webTree.ts";
 
 /** `src` = `"attachment:<id>"` (lo que guarda el servidor) o `data:image/{png,jpeg,gif,webp};base64,…`. */
 export type WebImageRef = { src: string; width: number; height: number } | { svg: string };
@@ -40,6 +46,18 @@ export interface WebImportOptions {
    * pone el servidor cuando importa la persona desde el editor; sin ellas, lo que no es de Google pasa a Inter.
    */
   fonts?: ReadonlyMap<string, string>;
+  /**
+   * Carril de importación (spec 066 · D7, F3-T6): hasta `MAX_WEB_CREATED_LANE` nodos creados y el aviso `nodes` con el
+   * tope del carril. Solo lo pone el servidor junto con `BATCH_LANE`; sin él, `MAX_WEB_CREATED`.
+   */
+  lane?: boolean;
+}
+/** Opciones de escalado de `webImportOp` (F3-T5). Sin ellas, el resultado de siempre. */
+export interface WebImportScaleOptions {
+  /** Agrupar repeticiones en componentes (`componentizeImport`). Por defecto `false` aquí: lo decide quien llama. */
+  componentize?: boolean;
+  /** Ids que ya existen en el documento de destino (los `web-c{n}` nuevos no chocan con ellos). */
+  taken?: ReadonlySet<string>;
 }
 export interface WebImportResult {
   node: NodeInput; // frame raíz, sin ids
@@ -51,6 +69,8 @@ export interface WebImportResult {
 
 /** Nodos que puede crear una importación (el lote admite `MAX_CREATED_PER_BATCH`; margen de 100). */
 export const MAX_WEB_CREATED = MAX_CREATED_PER_BATCH - 100;
+/** Lo mismo en el carril de importación (`MAX_CREATED_IMPORT_LANE`, con el mismo margen). */
+export const MAX_WEB_CREATED_LANE = MAX_CREATED_IMPORT_LANE - 100;
 /**
  * Niveles de anidamiento del resultado. El `batch` resuelve `attachment:` recorriendo como mucho 64 niveles
  * de objeto (`RESOLVE_MAX_DEPTH`): un nodo de nivel L está a 2 + 2L y su relleno de imagen a 4 + 2L. Con 24 hay
@@ -91,10 +111,11 @@ const thousands = (n: number) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!
 /** Catálogo cerrado de avisos: solo cifras, nunca texto de la página. */
 export const WEB_WARNINGS = {
   height: (px: number) => `La página medía ${thousands(px)} px de alto; se importaron los primeros ${thousands(WEB_LIMITS.maxPageHeight)}.`,
-  nodes: (n: number) =>
+  /** `max`: el tope que cortó (`WEB_LIMITS.maxNodes`, o el del carril). */
+  nodes: (n: number, max: number = WEB_LIMITS.maxNodes) =>
     n === 1
-      ? `Se importó 1 capa; el resto de la página no entró (máx. ${thousands(WEB_LIMITS.maxNodes)}).`
-      : `Se importaron ${thousands(n)} capas; el resto de la página no entró (máx. ${thousands(WEB_LIMITS.maxNodes)}).`,
+      ? `Se importó 1 capa; el resto de la página no entró (máx. ${thousands(max)}).`
+      : `Se importaron ${thousands(n)} capas; el resto de la página no entró (máx. ${thousands(max)}).`,
   images: (n: number) =>
     n === 1
       ? "1 imagen no se pudo cargar o no es compatible: queda como un rectángulo gris."
@@ -117,7 +138,15 @@ export const WEB_WARNINGS = {
     n === 1
       ? "Se bloqueó 1 petición de la página (otros orígenes, conexiones o direcciones no permitidas)."
       : `Se bloquearon ${thousands(n)} peticiones de la página (otros orígenes, conexiones o direcciones no permitidas).`,
+  /** D7 (F3-T5): repeticiones agrupadas (componentes + instancias). */
+  components: (k: number) => (k === 1 ? "1 repetición se agrupó como componente." : `${thousands(k)} repeticiones se agruparon como componentes.`),
+  /** D7 (F3-T5): la captura no cabía en la página fijada. `host` lo pone el servidor (de la URL), nunca la página. */
+  page: (host: string) => `La captura no cabía en esta página: se creó «${capturePageName(host)}».`,
 } as const;
+
+const HOST_MAX = 80;
+/** Nombre de la página nueva del carril (F3-T6 la crea con este nombre): «Captura · {host}», una línea y acotado. */
+export const capturePageName = (host: string): string => `Captura · ${oneLine(typeof host === "string" ? host : "", HOST_MAX) || "web"}`;
 
 // ── Nombres de capa (D3): solo del catálogo, nunca de la página ──────────────────────────────
 
@@ -265,11 +294,12 @@ class Converter {
     private refs: ReadonlyMap<number, WebImageRef>,
     private maxY: number,
     private own?: ReadonlyMap<string, string>,
+    private maxCreated: number = MAX_WEB_CREATED,
   ) {}
 
   /** ¿Caben `n` nodos más? Si no, se corta aquí (orden de documento) y no se crea nada a medias. */
   private take(n: number): boolean {
-    if (this.full || this.nodes + n > MAX_WEB_CREATED) {
+    if (this.full || this.nodes + n > this.maxCreated) {
       this.full = true;
       return false;
     }
@@ -846,7 +876,8 @@ export function webTreeToNode(tree: WebTree, options: WebImportOptions): WebImpo
   const origin = element ? { x: root.box.x, y: root.box.y } : { x: 0, y: 0 };
   const width = element ? root.box.w : tree.viewport.w;
   const height = element ? Math.min(root.box.h, WEB_LIMITS.maxPageHeight) : pageH;
-  const conv = new Converter(tree, options.images, origin.y + height, options.fonts);
+  const lane = options.lane === true;
+  const conv = new Converter(tree, options.images, origin.y + height, options.fonts, lane ? MAX_WEB_CREATED_LANE : MAX_WEB_CREATED);
 
   let children: NodeInput[];
   const bg = safeHex(tree.page.bg) ?? "#ffffff";
@@ -875,7 +906,7 @@ export function webTreeToNode(tree: WebTree, options: WebImportOptions): WebImpo
   const cutNodes = tree.counts.cut.nodes || conv.full;
   const warnings: string[] = [];
   if (tree.counts.cut.height && tree.page.measuredH > WEB_LIMITS.maxPageHeight) warnings.push(WEB_WARNINGS.height(tree.page.measuredH));
-  if (cutNodes) warnings.push(WEB_WARNINGS.nodes(conv.nodes));
+  if (cutNodes) warnings.push(WEB_WARNINGS.nodes(conv.nodes, lane ? WEB_LIMITS_LANE.maxNodes : WEB_LIMITS.maxNodes));
   if (conv.missingImages > 0) warnings.push(WEB_WARNINGS.images(conv.missingImages));
   if (conv.unknownFonts.size > 0) warnings.push(WEB_WARNINGS.fonts(conv.unknownFonts.size));
   if (conv.gradients > 0) warnings.push(WEB_WARNINGS.gradients(conv.gradients));
@@ -901,12 +932,30 @@ export function webTreeToNode(tree: WebTree, options: WebImportOptions): WebImpo
   };
 }
 
-/** Op `insert` del frame importado (un lote, un ⌘Z) en `parent` (o la raíz de la página con `null`), alias `web`. */
+/**
+ * Op `insert` del frame importado (un lote, un ⌘Z) en `parent` (o la raíz de la página con `null`), alias `web`.
+ * Con `scale.componentize`, las repeticiones pasan a componente + instancias y se avisa (`components`); `stats` sigue
+ * contando la conversión (antes de agrupar). Sin `scale`, lo de siempre y `components` a cero.
+ */
 export function webImportOp(
   tree: WebTree,
   options: WebImportOptions,
   parent: string | null,
-): { op: Op; warnings: string[]; fonts: string[]; stats: WebImportResult["stats"] } {
-  const { node, warnings, fonts, stats } = webTreeToNode(tree, options);
-  return { op: { op: "insert", parent, node, as: "web" }, warnings, fonts, stats };
+  scale: WebImportScaleOptions = {},
+): { op: Op; warnings: string[]; fonts: string[]; stats: WebImportResult["stats"]; components: { components: number; instances: number } } {
+  const converted = webTreeToNode(tree, options);
+  let { node, warnings } = converted;
+  const components = { components: 0, instances: 0 };
+  if (scale.componentize === true) {
+    const c = componentizeImport(node, scale.taken ? { taken: scale.taken } : {});
+    if (c.components > 0) {
+      node = c.root;
+      components.components = c.components;
+      components.instances = c.instances;
+      // Dentro del máximo: si ya estaba lleno, este aviso sustituye al último (es el que explica el resultado).
+      const notice = WEB_WARNINGS.components(c.components + c.instances);
+      warnings = warnings.length < MAX_WEB_WARNINGS ? [...warnings, notice] : [...warnings.slice(0, MAX_WEB_WARNINGS - 1), notice];
+    }
+  }
+  return { op: { op: "insert", parent, node, as: "web" }, warnings, fonts: converted.fonts, stats: converted.stats, components };
 }

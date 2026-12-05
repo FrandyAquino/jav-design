@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mi cuenta · Panel con sesión</title>
+<style>
+  /* Fuente determinista (spec 066 · D14): Inter servida por el servidor de fixtures, la misma que empaqueta Jav. */
+  @font-face { font-family: "Inter"; src: url("fonts/inter.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: block; }
+  button, input, select, textarea { font-family: inherit; }
+  :root { color-scheme: light; --bg: #f4f5f8; --panel: #ffffff; --line: #e1e4ea; --fg: #1b2230; --muted: #5c6574; --accent: #3361d8; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { font: 14px/1.45 Inter, sans-serif; color: var(--fg); background: var(--bg); }
+  .barra { display: flex; align-items: center; justify-content: space-between; padding: 14px 28px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .barra strong { font-size: 16px; }
+  .estado { font-size: 12px; color: var(--muted); }
+  main { display: grid; grid-template-columns: 340px 1fr; gap: 24px; padding: 24px 28px; }
+  .tarjeta { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; }
+  .tarjeta h2 { margin: 0 0 10px; font-size: 16px; }
+  .foto { display: block; width: 300px; height: 300px; border-radius: 10px; background: #dfe3ea; object-fit: cover; }
+  label { display: grid; gap: 4px; margin-top: 12px; font-size: 12px; color: var(--muted); font-weight: 600; }
+  input { font-size: 14px; color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; background: #fff; font-weight: 400; }
+  .btn { margin-top: 14px; border: 1px solid var(--accent); background: var(--accent); color: #fff; border-radius: 8px; height: 34px; padding: 0 14px; font-weight: 600; }
+  dl { display: grid; grid-template-columns: 120px 1fr; gap: 8px 12px; margin: 0; }
+  dt { color: var(--muted); }
+  dd { margin: 0; }
+</style>
+</head>
+<body>
+<header class="barra">
+  <strong>Portal de clientes</strong>
+  <span class="estado" id="estado">Sesión iniciada · Ref. CANARIO-066</span>
+</header>
+<main>
+  <section class="tarjeta" data-capture-region="perfil">
+    <h2>Foto de perfil</h2>
+    <img class="foto" id="foto" alt="Foto de perfil de la cuenta" width="300" height="300">
+    <label>Contraseña actual<input id="clave" type="password" autocomplete="off"></label>
+    <button class="btn" type="button">Guardar cambios</button>
+  </section>
+  <section class="tarjeta" data-capture-region="datos">
+    <h2>Datos de la cuenta</h2>
+    <dl>
+      <dt>Titular</dt><dd>Inés Robledo Marín</dd>
+      <dt>Plan</dt><dd>Profesional · anual</dd>
+      <dt>Renovación</dt><dd>3 de marzo de 2027</dd>
+      <dt>Facturas</dt><dd>12 emitidas · 0 pendientes</dd>
+    </dl>
+  </section>
+</main>
+<script>
+  // Sesión del fixture (spec 066 · F2-T14): la propia página pone una cookie persistente y solo después pide la foto;
+  // el servidor de fixtures solo sirve `sesion/imagen.png` con esa cookie. Sin ella (Chrome headless sin cookies,
+  // perfil temporal recién abierto) la foto falla y se marca en `data-sesion-foto`.
+  (function () {
+    var raiz = document.documentElement;
+    var COOKIE = "jav_fixture_sesion=abierta-066";
+    raiz.dataset.sesion = document.cookie.split("; ").indexOf(COOKIE) !== -1 ? "previa" : "nueva";
+    document.cookie = COOKIE + "; Max-Age=86400; Path=/; SameSite=Lax";
+    document.getElementById("clave").value = "CANARIO-066-SESION-CLAVE";
+    var kib = new URLSearchParams(location.search).get("kib");
+    var foto = document.getElementById("foto");
+    // Lista solo con Inter cargada: nunca se captura con la fuente de reserva.
+    var fuente = document.fonts.load('400 14px "Inter"').then(function (caras) {
+      if (!caras.length) console.error("fixture: Inter no cargó");
+    }, function () {
+      console.error("fixture: Inter no cargó");
+    });
+    var cargaFoto = new Promise(function (listo) {
+      foto.onload = function () { raiz.dataset.sesionFoto = "cargada"; listo(); };
+      foto.onerror = function () { raiz.dataset.sesionFoto = "sin-cookie"; listo(); };
+    });
+    foto.src = "sesion/imagen.png" + (kib && /^\d{1,5}$/.test(kib) ? "?kib=" + kib : "");
+    Promise.all([fuente, cargaFoto]).then(function () {
+      raiz.dataset.captureReady = "1";
+    });
+  })();
+</script>
+</body>
+</html>

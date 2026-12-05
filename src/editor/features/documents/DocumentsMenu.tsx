@@ -1,11 +1,13 @@
-import { Check, ChevronDown, Copy, FileUp, Globe, Loader2, PencilLine, Trash2 } from "lucide-react";
+import { AppWindow, Check, ChevronDown, Copy, FileUp, Globe, Loader2, PencilLine, Trash2 } from "lucide-react";
 import { useRef, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import { openDocument } from "../../services/net.ts";
 import { duplicateDocument, getDocumentsUi, openDeleteDocument, openRenameDocument, subscribeDocumentsUi } from "../../state/documents.ts";
 import { importDocumentFiles, isImportingDocuments, onImportingDocuments } from "../../state/importDocuments.ts";
 import { useEditor } from "../../state/store.ts";
+import { getCapture, openCapture, subscribeCapture } from "../../state/capture.ts";
 import { BUSY_REASON, OFFLINE_REASON, getWebImport, openWebImport, subscribeWebImport } from "../../state/webImport.ts";
 import { Popover, popoverTriggerOf } from "../../ui/Popover.tsx";
+import { CAPTURE_MENU_LABEL, CAPTURE_MENU_TIP, captureBlockedReason } from "../capture/captureSettingsModel.ts";
 import { DocumentDialog } from "./DocumentDialog.tsx";
 
 const ITEM = "flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-left text-[12px] focus-visible:outline-offset-[-2px]";
@@ -55,6 +57,8 @@ export function DocumentsMenu() {
   const importBlocked = !connected ? "Sin conexión con el servidor Jav" : importing ? "Ya se está importando un documento" : null;
   const webRunning = useSyncExternalStore(subscribeWebImport, getWebImport).phase === "running";
   const webBlocked = !connected ? OFFLINE_REASON : webRunning ? BUSY_REASON : null;
+  const capturePhase = useSyncExternalStore(subscribeCapture, getCapture).phase;
+  const captureBlocked = captureBlockedReason(connected, capturePhase);
   const docsUi = useSyncExternalStore(subscribeDocumentsUi, getDocumentsUi);
   const manageBlocked = !connected ? OFFLINE_REASON : !hasCurrent ? "No hay ningún documento abierto" : null;
   const duplicateBlocked = manageBlocked ?? (docsUi.duplicating ? "Ya se está duplicando un documento" : null);
@@ -168,6 +172,25 @@ export function DocumentsMenu() {
             >
               <Globe size={14} className="shrink-0 text-muted-hi" />
               <span className="min-w-0 flex-1 truncate">Importar web…</span>
+            </button>
+            <button
+              role="menuitem"
+              aria-disabled={captureBlocked ? "true" : undefined}
+              data-tip={captureBlocked ?? CAPTURE_MENU_TIP}
+              // A la derecha: arriba taparía «Importar…» e «Importar web…», justo encima.
+              data-tip-side="right"
+              onClick={(e) => {
+                if (captureBlocked) {
+                  e.preventDefault();
+                  return;
+                }
+                close();
+                openCapture();
+              }}
+              className={`${ITEM} text-fg ${captureBlocked ? DISABLED : ENABLED}`}
+            >
+              <AppWindow size={14} className="shrink-0 text-muted-hi" />
+              <span className="min-w-0 flex-1 truncate">{CAPTURE_MENU_LABEL}</span>
             </button>
           </div>
         )}

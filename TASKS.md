@@ -615,6 +615,17 @@ Spec `docs/specs/066-captura-web-en-vivo.md`; números en `docs/sprints/performa
 - [x] Fidelidad: `formulario` puntuaba por debajo de v1 (94,69 frente a 95,28: casillas/radios sin `accent-color`, textarea y `select`) y la región objetivo `pseudo.historial` no mejoraba (97,649 frente a 97,655). Ahora 96,19 frente a 95,28 y 98,137 frente a 97,655 (accent-color, padding y flecha de campos nativos, medio interlineado de los textos; 401e622).
 - [ ] Criterios aún sin acreditar en esta tarea: `cli:build`/`desktop:build` con `webSnapshotWorker.mjs` y una importación empaquetada en v2, y los estados de `ui-shots` de 025 con v2.
 
+## Captura web en vivo · spec 066 fase 2 · F2-T14 (2026-12-04, sin commit)
+
+- [x] `scripts/check-live-capture.ts`: captura en vivo en el mismo proceso (`headlessForTests` como parámetro), fantasma, captura, bloqueo del hilo, scroll/foco, peticiones, C6, canario y cookie con «Recordar sesiones»; fixture `liveOnly` `sesion-imagen.html` (imagen solo con la cookie de la página), `liveOnly` en `runner.ts`/`check-web-capture.ts`, paso informativo en `performance.yml`. Números en `docs/sprints/performance.md` › «Captura en vivo (spec 066 · fase 2)».
+- [x] Cookie persistente perdida al cerrar: `headedSource.ts` envía `Browser.close` y espera la salida (≤ 2 s, `BROWSER_CLOSE_MS`) antes del `kill` de respaldo en `close`/`release`/`clearData`/`dispose` y al quedarse sin pestañas. `check-live-capture.ts` cierra justo después de la primera visita (sin la espera de 35 s) y la cookie sobrevive; `Cookies` cifrado (sin commit).
+- [x] `liveResources.ts` contaba dos veces los bytes (`Content-Length` + cada `dataReceived`): ahora el mayor entre lo declarado y lo recibido. `imagen-3mib` entra por `getResponseBody` (sin commit).
+- [x] `tabla` con «Página entera»: el commit cede un turno del bucle (`setTimeout`) entre `webImportOp` y el lote; bloqueo del hilo 12,6 → 7,4 ms p50 con la misma carga (sin commit). Números en `docs/sprints/performance.md`.
+- [x] `bench/web-capture.ts` y `record-snapshots.ts` excluyen los fixtures `liveOnly`; `webCommit.capturePageLabel(null)` = sin página nueva (sin commit).
+- [ ] **Carril y página nueva sin cablear en la captura en vivo:** `liveExtract.ts` no extrae con los topes del carril y `IMPORT_LANE_ENABLED` sigue en `false` hasta la firma de F3-T4 (`docs/optimize/AAAA-MM-DD-web-import-lane.md`). Hoy `captureRpc` pide `lane: true`, pero `webCommit` lo ignora con el carril apagado: ni topes de 10 000 nodos ni página «Captura · host». Al encenderlo: cablear el carril en `liveExtract`, repetir la revisión de rendimiento (lote + delta ≤ 400 ms, persistencia, memoria del historial y el bloqueo del hilo de D15 con `applyOps` del carril) y la revisión de código de `webCommit` (página nueva, `capturePageLabel`).
+- [ ] C6 en `check-live-capture.ts`: en una de cuatro corridas completas del 2026-12-04 el servidor de Jav simulado (4890) recibió 1 petición sin atribuir (los dos `fetch` de la página fallaron con `TypeError` y el registro solo tenía `liveNet:block:jav`); no se repitió en las tres siguientes ni en dos corridas de solo C6 (4890 y 4897). El informe guarda ahora método, Host y user-agent de cada petición (`c6.hits`) para atribuirla si vuelve.
+- [ ] `--headed` manual en macOS y Linux (occlusion, foco, cookies cifradas) sin correr; calibrar los umbrales del paso de CI y quitar `--informational-budgets`.
+
 ## Ideas sin priorizar
 
 (Vacía: las ideas anteriores pasaron a los sprints 9, 10, 11 y 12.)
