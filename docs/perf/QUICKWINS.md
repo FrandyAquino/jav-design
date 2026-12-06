@@ -84,3 +84,12 @@ con texto e instancia). Eso es S1/LOD, no F3. **Objetivo «fit a 10k ≤ 50 ms»
 
 Pruebas: `tests/editor/features/canvas/fitBoxes.test.ts` (reparto exacto/girada/medida/hug/texto/oculta/interior) e
 `instanceExpansion.test.ts` · «F3: la expansión del editor busca componentes por índice y da el mismo árbol que locate».
+
+Perfil del encuadre a 10k con Q1+Q2 (`evidence/quickwins/attr-q2-10000-zoom-to-fit.txt`, sourcemaps del mismo
+código): de 1548 ms muestreados, 80 % reposo; `(program)` (estilo, layout y pintura nativos) 155 ms; JS de la app
+~70 ms, casi todo montar `NodeView` (React `setValueForStyle`, `useRenderNodeState`, `VectorView`). `locate` y
+`querySelector`, el 39 % y 22 % de F3, ya no aparecen. Lo que queda es montar y pintar las 1000 tarjetas que entran en
+la vista a zoom 0,05: coste del DOM (S1 o el spike LOD), no del encuadre.
+
+**Parada (regla del encargo):** la ganancia propia de Q2 a 10k es 411 → 289 ms (−122 ms) frente a los −440 ms que
+esperaba el informe; menos de la mitad. Q3, Q4 y Q6 están escritos pero no se aplican ni se miden hasta decidir.
