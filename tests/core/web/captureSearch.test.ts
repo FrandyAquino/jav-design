@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { DESKTOP_CAPTURE_LIMITS } from "../../../src/core/editorProtocol.ts";
+import { normalizeUrlInput } from "../../../src/core/web/urlPolicy.ts";
 import {
   addressIntent,
   CAPTURE_SEARCH_ENGINES,
@@ -151,4 +153,16 @@ test("isSearchResultsPage y historyVisitLabel", () => {
   assert.equal(isSearchResultsPage("https://www.google.com/maps"), false);
   assert.equal(historyVisitLabel("https://e.com/"), "e.com");
   assert.equal(historyVisitLabel("http://e.com/a/"), "e.com/a/");
+});
+
+test("revisión: IDN en punycode y Unicode se tratan igual; `@` y `\\` se buscan; CJK largo cabe en la navegación", () => {
+  assert.equal(addressIntent("ejemplo.xn--p1ai/manual").kind, "url");
+  assert.equal(addressIntent("ejemplo.рф/manual").kind, "url");
+  assert.deepEqual(addressIntent("ejemplo。com"), { kind: "url", url: normalizeUrlInput("ejemplo。com") });
+  assert.equal(addressIntent("ana@ejemplo.com").kind, "search");
+  assert.equal(addressIntent("evil.com\\@good.com").kind, "search");
+  assert.equal(addressIntent("C:\\Users\\x").kind, "search");
+  const url = searchUrl("duckduckgo", "漢".repeat(256))!;
+  assert.ok(url.length <= DESKTOP_CAPTURE_LIMITS.urlChars, String(url.length));
+  assert.ok(new URL(url).searchParams.get("q")!.length > 0);
 });

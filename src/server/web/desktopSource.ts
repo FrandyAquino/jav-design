@@ -179,6 +179,8 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
   let loadError: CaptureLoadError | null = null;
   /** Hay un resaltado del elegido en la página (se quita antes de capturar). */
   let highlighted = false;
+  /** «Elemento padre» en curso (excluye capturar y elegir a la vez). */
+  let parenting = false;
   let blocked: CaptureBlockKind | undefined;
   let picked: { backendNodeId: number; label: string } | null = null;
   let device: WebDevice | null = null;
@@ -428,7 +430,8 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
 
   async function take(who: symbol, req: LiveCaptureRequest, hooks: LiveCaptureHooks): Promise<LiveCaptureResult> {
     requireOwner(who);
-    if (running) throw new CaptureError("busy");
+    // «Elemento padre» en curso podría volver a resaltar en mitad de la captura: una cosa a la vez.
+    if (running || parenting) throw new CaptureError("busy");
     const c = requireView();
     const scheme = desktopSchemeOf(rawUrl);
     if (scheme === "blank") throw new CaptureError("noPage");
@@ -437,8 +440,6 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     const root = req.region === "element" ? picked?.backendNodeId : undefined;
     if (req.region === "element" && root === undefined) throw new CaptureError("convert");
     hooks.signal.throwIfAborted();
-    // El resaltado del elegido se pintaría en la captura de pantalla (fantasma y recortes): fuera antes de empezar.
-    await unhighlight(c);
     const host = scheme === "local" ? LOCAL_HOST : hostOf(rawUrl!);
     const tabCollector = collector;
 
@@ -467,6 +468,9 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
             (e: unknown) => (ctrl.signal.removeEventListener("abort", stopIt), reject(e)),
           );
         });
+      // El resaltado del elegido se pintaría en la captura de pantalla (fantasma y recortes, también «Página entera»):
+      // fuera y confirmado antes de pedir nada; si no se puede quitar, no se captura. Ya con la cancelación registrada.
+      await guard(unhighlight(c));
       const frames = await guard(client.send("Page.getFrameTree", {}, sid));
       const frameId = rec(rec(rec(frames).frameTree).frame).id;
       if (typeof frameId !== "string" || !frameId) throw new CaptureError("convert");
@@ -522,10 +526,16 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       log("escritorio:resaltar");
     }
   }
+  /** Quita el resaltado y lo confirma; lanza si el escritorio no lo quitó (el llamante decide). */
   async function unhighlight(c: DesktopConnection): Promise<void> {
     if (!highlighted) return;
+    try {
+      await c.cdp.send("Overlay.hideHighlight", {}, DESKTOP_MAIN_SESSION);
+    } catch (e) {
+      log("escritorio:quitarResaltado");
+      throw e instanceof CdpClosedError ? e : new CaptureError("convert");
+    }
     highlighted = false;
-    await c.cdp.send("Overlay.hideHighlight", {}, DESKTOP_MAIN_SESSION).catch(() => log("escritorio:quitarResaltado"));
   }
 
   /** Mundo aislado del documento de la vista (para resolver nodos sin tocar las globales de la página). */
@@ -560,10 +570,11 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
 
   async function pickParent(who: symbol): Promise<string> {
     requireOwner(who);
-    if (picking || running) throw new CaptureError("busy");
+    if (picking || running || parenting) throw new CaptureError("busy");
     const c = requireView();
     const current = picked;
     if (!current) throw new CaptureError("noPage");
+    parenting = true;
     try {
       await c.cdp.send("DOM.enable", {}, DESKTOP_MAIN_SESSION);
       const parent = await parentOf(c, current.backendNodeId);
@@ -584,6 +595,8 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       if (e instanceof CdpClosedError) throw new CaptureError("closedDuring");
       log("escritorio:padre");
       throw new CaptureError("convert");
+    } finally {
+      parenting = false;
     }
   }
 
@@ -668,9 +681,17 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       });
       chosen.catch(() => {});
       c.view({ t: "view", op: "pick" });
-      await c.cdp.send("DOM.enable", {}, sid);
-      await c.cdp.send("Overlay.enable", {}, sid);
-      await c.cdp.send("Overlay.setInspectMode", { mode: "searchForNode", highlightConfig: HIGHLIGHT }, sid);
+      // Cancelar quita al momento la trampa de Esc del escritorio, aunque una orden de preparación siga pendiente.
+      const cancelView = () => {
+        if (!c.closed()) c.view({ t: "view", op: "pickCancel" });
+      };
+      ctrl.signal.addEventListener("abort", cancelView, { once: true });
+      offs.push(() => ctrl.signal.removeEventListener("abort", cancelView));
+      // Preparación acotada por la cancelación (una orden colgada no retiene la elección).
+      const prep = (method: string, params: CdpParams) => Promise.race([c.cdp.send(method, params, sid), chosen.then(() => ({}) as CdpParams)]);
+      await prep("DOM.enable", {});
+      await prep("Overlay.enable", {});
+      await prep("Overlay.setInspectMode", { mode: "searchForNode", highlightConfig: HIGHLIGHT });
       const id = await chosen;
       ctrl.signal.throwIfAborted();
       const label = await labelOf(c, id);

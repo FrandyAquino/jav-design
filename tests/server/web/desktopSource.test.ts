@@ -23,6 +23,8 @@ const recording = JSON.parse(readFileSync(FORMULARIO, "utf8")) as { snapshot: un
 const SNAPSHOT = Buffer.from(JSON.stringify(recording.snapshot), "utf8");
 /** `backendNodeId` del `<form>` del snapshot grabado. */
 const FORM_ID = 5;
+/** El escritorio no quita el resaltado (prueba de la revisión). */
+let failHide = false;
 /** Padre del `<form>` para «Elemento padre». */
 const PARENT_ID = 3;
 const PARENT_OBJECT = "padre-1";
@@ -59,6 +61,9 @@ function reply(method: string, params: CdpParams): CdpParams | "raw" {
       return { node: { backendNodeId: params.backendNodeId, localName: "form", nodeName: "FORM", nodeValue: CANARY, attributes: ["id", CANARY, "class", CANARY, "aria-label", CANARY] } };
     case "DOMSnapshot.captureSnapshot":
       return "raw";
+    case "Overlay.hideHighlight":
+      if (failHide) throw new CdpError(method, "no se pudo");
+      return {};
     default:
       return {};
   }
@@ -502,7 +507,8 @@ test("navegador integrado: el elegido queda resaltado, «Elemento padre» sube u
   await session.take(who, { region: "element" }, hooks());
   const order = d.cmds.map((c) => c.method);
   const hide = order.indexOf("Overlay.hideHighlight");
-  assert.ok(hide >= 0 && hide < order.indexOf("DOMSnapshot.captureSnapshot"), "sin resaltado en la captura");
+  const shot = order.indexOf("Page.captureScreenshot");
+  assert.ok(hide >= 0 && shot > hide && hide < order.indexOf("DOMSnapshot.captureSnapshot"), `sin resaltado en el fantasma ni en la captura: ${order.join(",")}`);
   d.ws.close();
 });
 
@@ -529,5 +535,47 @@ test("navegador integrado: Esc en la página (`pickEscape`) cancela la elección
   await waitFor(() => session.view().loading === true);
   d.sendView({ loading: false, loadError: "offline" });
   await waitFor(() => session.view().loadError === "offline");
+  d.ws.close();
+});
+
+test("revisión: si el resaltado no se puede quitar no se captura (ni fantasma ni snapshot)", async () => {
+  const { port, bridge, session } = await harness();
+  const d = await desktop(port, bridge);
+  const who = Symbol("dueño");
+  await session.open(who);
+  await session.pick(who, new AbortController().signal);
+  failHide = true;
+  try {
+    await assert.rejects(session.take(who, { region: "page" }, hooks()), isCode("convert"));
+  } finally {
+    failHide = false;
+  }
+  const order = d.cmds.map((c) => c.method);
+  assert.equal(order.includes("Page.captureScreenshot"), false);
+  assert.equal(order.includes("DOMSnapshot.captureSnapshot"), false);
+  d.ws.close();
+});
+
+test("revisión: cancelar la elección manda `pickCancel` al momento aunque la preparación siga colgada", async () => {
+  const { port, bridge, session } = await harness();
+  const d = await desktop(port, bridge);
+  d.ws.removeAllListeners("message");
+  // Escritorio que nunca contesta a `DOM.enable` (preparación colgada).
+  d.ws.on("message", (data, isBinary) => {
+    if (isBinary) return;
+    const msg = JSON.parse(String(data)) as Record<string, unknown>;
+    if (msg.t === "view") {
+      d.views.push(msg);
+      if (msg.op === "open") d.sendView({ state: "open", url: "https://example.com/" });
+    } else if (msg.t === "cmd" && msg.method !== "DOM.enable") d.ws.send(JSON.stringify({ t: "res", id: msg.id, result: {} }));
+  });
+  const who = Symbol("dueño");
+  await session.open(who);
+  const ctrl = new AbortController();
+  const picking = session.pick(who, ctrl.signal);
+  await waitFor(() => d.views.some((v) => v.op === "pick"));
+  ctrl.abort(new CaptureError("canceled"));
+  await assert.rejects(picking, isCode("canceled"));
+  await waitFor(() => d.views.some((v) => v.op === "pickCancel"), 500);
   d.ws.close();
 });

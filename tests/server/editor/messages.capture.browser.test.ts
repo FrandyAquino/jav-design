@@ -226,3 +226,17 @@ test("sin captura (JAV_WEB_IMPORT=0): los mensajes nuevos responden `disabled` c
     assert.equal(s.sent[0]!.code, "disabled");
   }
 });
+
+test("revisión: la misma página no se vuelve a registrar al cambiar otro campo del estado (elegir, cargar)", async () => {
+  const m = make();
+  const s = await openNative(m);
+  assert.deepEqual(m.h.visits, ["https://example.com/a"]);
+  m.desk.emit({ state: "open", url: "example.com/a", href: "https://example.com/a", picked: true, loading: true });
+  m.desk.emit({ state: "open", url: "example.com/a", href: "https://example.com/a", picked: false });
+  assert.deepEqual(m.h.visits, ["https://example.com/a"]);
+  m.desk.emit({ state: "open", url: "example.com/b", href: "https://example.com/b" });
+  m.desk.emit({ state: "closed", url: null });
+  m.desk.emit({ state: "open", url: "example.com/b", href: "https://example.com/b" });
+  assert.deepEqual(m.h.visits, ["https://example.com/a", "https://example.com/b", "https://example.com/b"]);
+  void s;
+});

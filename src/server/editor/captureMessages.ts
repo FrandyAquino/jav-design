@@ -6,6 +6,7 @@ import {
   CAPTURE_EMBED_UNAVAILABLE,
   CAPTURE_LOAD_ERRORS,
   CAPTURE_NAV_OPS,
+  DESKTOP_CAPTURE_LIMITS,
   CAPTURE_REGIONS,
   LIVE_CAPTURE_LIMITS,
   CAPTURE_COMPONENTIZE_DEFAULT,
@@ -286,6 +287,8 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
     throttles.delete(who);
   };
 
+  /** Última página registrada en el historial por fuente (se registra al cambiar, no en cada estado). */
+  const lastVisit = new Map<Lane, string | null>();
   // Un único oyente por sesión: lo que entrega (con la URL de la pestaña) se filtra aquí por dueño y por la fuente
   // que ese socket eligió.
   for (const lane of lanes) {
@@ -294,8 +297,14 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
       if (who === null) return;
       const ws = sockets.get(who);
       if (!ws || laneOf(ws) !== lane) return;
-      // Historial: solo `origen + ruta` de páginas http(s) que la persona tiene abiertas (nunca query ni fragmento).
-      if (v?.state === "open" && v.href) history?.addVisit(v.href);
+      // Historial: solo `origen + ruta` de páginas http(s) que la persona tiene abiertas (nunca query ni fragmento), y
+      // solo al cambiar de página: otros cambios de estado (elegir, cargar, DevTools) no vuelven a registrar la misma
+      // visita, que pudo borrarse o ser de cuando «Recordar sesiones» estaba apagado.
+      const href = v?.state === "open" && typeof v.href === "string" ? v.href : null;
+      if (href !== lastVisit.get(lane)) {
+        lastVisit.set(lane, href);
+        if (href) history?.addVisit(href);
+      }
       pushState(who, v, lane);
     });
   }
@@ -468,7 +477,8 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
         if (!query) throw new CaptureError("convert");
         // La URL la construye el servidor con el buscador de los ajustes: el cliente solo manda el texto.
         const url = searchUrl(settings.get().engine, query);
-        if (!url) throw new CaptureError("convert");
+        // `searchUrl` ya recorta el texto para que la URL quepa; nunca se registra algo que no se puede abrir.
+        if (!url || url.length > DESKTOP_CAPTURE_LIMITS.urlChars) throw new CaptureError("convert");
         history?.addSearch(query);
         const r = await view.navigate(who, url);
         body = r.ok ? { ok: true } : { ok: false, blocked: r.blocked };

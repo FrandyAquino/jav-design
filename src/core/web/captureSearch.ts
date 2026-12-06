@@ -2,6 +2,7 @@
 // busca, buscador configurable e historial de búsquedas y páginas. Puro (sin Node, DOM ni React): lo comparten el
 // servidor (que construye la URL de búsqueda y guarda el historial) y el editor (que decide qué es la entrada,
 // valida lo que llega y filtra las sugerencias).
+import { DESKTOP_CAPTURE_LIMITS } from "../editorProtocol.ts";
 import { foldText } from "../model/text.ts";
 import { isLocalhostName, normalizeUrlInput } from "./urlPolicy.ts";
 
@@ -57,12 +58,21 @@ export function cleanQuery(raw: unknown): string {
 
 /** URL de búsqueda del buscador elegido, o null si no hay texto. Nunca plantillas: origen fijo + un parámetro. */
 export function searchUrl(engine: CaptureSearchEngine, raw: unknown): string | null {
-  const query = cleanQuery(raw);
+  let query = cleanQuery(raw);
   if (!query) return null;
   const spec = ENGINES[isSearchEngine(engine) ? engine : DEFAULT_SEARCH_ENGINE];
-  const url = new URL(spec.path, spec.origin);
-  url.searchParams.set(spec.param, query);
-  return url.href;
+  const build = (q: string) => {
+    const url = new URL(spec.path, spec.origin);
+    url.searchParams.set(spec.param, q);
+    return url.href;
+  };
+  let href = build(query);
+  // Codificado (CJK, emoji) puede pasar del tope de navegación: se recorta el texto por caracteres hasta que quepa.
+  while (href.length > DESKTOP_CAPTURE_LIMITS.urlChars && query.length > 0) {
+    query = [...query].slice(0, -Math.max(1, Math.ceil([...query].length / 16))).join("").trim();
+    href = build(query);
+  }
+  return query ? href : null;
 }
 
 /** `origen + ruta` de la página de resultados de un buscador (para no llenar el historial de visitas con ellas). */
@@ -76,7 +86,7 @@ export type AddressIntent = { kind: "empty" } | { kind: "url"; url: string } | {
 
 const IPV4 = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 /** Nombre de host con al menos un punto y un dominio final de letras (también IDN). */
-const HOSTNAME = /^(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,62}[\p{L}\p{N}])?\.)+[\p{L}]{2,63}\.?$/u;
+const HOSTNAME = /^(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,62}[\p{L}\p{N}])?\.)+(?:[\p{L}]{2,63}|xn--[a-z0-9-]{1,59})\.?$/u;
 
 /**
  * ¿Lo escrito es una dirección o un texto que buscar? Una dirección es `http(s)://…`, `localhost`, una IP o un
@@ -96,8 +106,20 @@ export function addressIntent(raw: unknown): AddressIntent {
   // Otro esquema (`javascript:`, `data:`, `file:`, `about:`, `mailto:`…) se busca como texto. `host:puerto` no es un
   // esquema.
   if (/^[a-z][a-z0-9+.-]*:(?!\d)/i.test(s)) return search();
+  const authority = /^[^/?#]*/.exec(s)![0];
+  // `usuario@host` o barras invertidas: ambiguo (un correo, una ruta de Windows); se busca, nunca se abre.
+  if (authority.includes("@") || s.includes("\\")) return search();
   const host = /^(\[[^\]]*\]|[^/:?#]*)/.exec(s)![1]!;
-  const looksLikeHost = isLocalhostName(host) || IPV4.test(host) || (host.startsWith("[") && host.endsWith("]")) || HOSTNAME.test(host);
+  // El nombre se canoniza como lo haría el navegador (IDN → punycode, separadores Unicode → «.»): `ejemplo.рф` y
+  // `ejemplo.xn--p1ai` se tratan igual. La IP se mira en lo escrito (`1.5` no es una IP aunque `URL` la complete).
+  let canonical = "";
+  try {
+    canonical = new URL(`http://${host}`).hostname;
+  } catch {
+    return search();
+  }
+  const looksLikeHost =
+    isLocalhostName(canonical) || IPV4.test(host) || (host.startsWith("[") && host.endsWith("]")) || HOSTNAME.test(canonical);
   return looksLikeHost ? { kind: "url", url: normalizeUrlInput(s) } : search();
 }
 

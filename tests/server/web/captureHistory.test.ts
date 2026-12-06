@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -164,4 +164,80 @@ test("carpeta privada como enlace: quitar falla con texto fijo y no escribe fuer
   await assert.rejects(h.remove(id), (e: unknown) => e instanceof CaptureHistoryError && !e.message.includes(dir));
   await h.flush();
   assert.deepEqual(readdirSync(outside), []);
+});
+
+// ── Revisión cruzada (Codex) ──────────────────────────────────────────────────────────────────────────────
+
+test("carpeta privada como enlace: ni se lee el archivo del destino ni `clear` lo borra", async () => {
+  const outside = mkdtempSync(join(root, "fuera-"));
+  writeFileSync(join(outside, CAPTURE_HISTORY_FILE), JSON.stringify({ v: 1, entries: [{ id: "0123456789abcdef", kind: "search", text: "ajeno", at: 1 }] }));
+  const dir = fresh();
+  symlinkSync(outside, dir);
+  const h = await createCaptureHistory({ dir, remember: () => true, log: quiet });
+  assert.deepEqual(h.list(), []);
+  await assert.rejects(h.clear(), (e: unknown) => e instanceof CaptureHistoryError);
+  assert.ok(existsSync(join(outside, CAPTURE_HISTORY_FILE)), "el archivo del destino sigue ahí");
+});
+
+test("borrar que falla queda pendiente: el reintento vuelve a fallar en vez de dar un «ok» sin escribir", async () => {
+  const dir = fresh();
+  const h = await createCaptureHistory({ dir, remember: () => true, log: quiet, writeDelayMs: 0 });
+  h.addSearch("secreta");
+  await h.flush();
+  const id = h.list()[0]!.id;
+  // La carpeta pasa a no ser escribible (y su archivo tampoco se puede sustituir).
+  chmodSync(dir, 0o500);
+  try {
+    await assert.rejects(h.remove(id));
+    await assert.rejects(h.remove(id), "el segundo intento no puede decir que borró");
+  } finally {
+    chmodSync(dir, 0o700);
+  }
+  await h.remove(id);
+  assert.doesNotMatch(existsSync(join(dir, CAPTURE_HISTORY_FILE)) ? readFileSync(join(dir, CAPTURE_HISTORY_FILE), "utf8") : "", /secreta/);
+});
+
+test("lo efímero nunca desaloja lo guardado ni crea archivo al quitarlo", async () => {
+  const dir = fresh();
+  const m = make(dir);
+  const h = await m.history;
+  for (let i = 0; i < CAPTURE_SEARCH_LIMITS.historyEntries; i++) h.addSearch(`g${i}`);
+  await h.flush();
+  m.setRemember(false);
+  h.addSearch("privada");
+  await h.flush();
+  assert.equal(fileOf(dir).entries.length, CAPTURE_SEARCH_LIMITS.historyEntries);
+  assert.ok(fileOf(dir).entries.some((e) => e.text === "g0"));
+  const fresh2 = fresh();
+  const m2 = make(fresh2);
+  m2.setRemember(false);
+  const h2 = await m2.history;
+  h2.addSearch("solo memoria");
+  await h2.remove(h2.list()[0]!.id);
+  assert.equal(existsSync(fresh2), false);
+});
+
+test("dos procesos con la misma carpeta: lo que uno vacía no lo repone el otro", async () => {
+  const dir = fresh();
+  const a = await createCaptureHistory({ dir, remember: () => true, log: quiet, writeDelayMs: 0 });
+  a.addSearch("vieja");
+  await a.flush();
+  const b = await createCaptureHistory({ dir, remember: () => true, log: quiet, writeDelayMs: 0 });
+  assert.equal(b.list().length, 1);
+  await a.clear();
+  b.addSearch("nueva");
+  await b.flush();
+  assert.deepEqual(fileOf(dir).entries.map((e) => e.text), ["nueva"]);
+});
+
+test("tope de bytes al escribir: el archivo siempre lo puede volver a leer", async () => {
+  const dir = fresh();
+  const h = await make(dir).history;
+  // Texto que el JSON escapa (comillas y barras): más bytes en disco que caracteres.
+  for (let i = 0; i < CAPTURE_SEARCH_LIMITS.historyEntries; i++) h.addSearch(`${i} ${'\\"'.repeat(120)}`);
+  await h.flush();
+  const size = statSync(join(dir, CAPTURE_HISTORY_FILE)).size;
+  assert.ok(size <= CAPTURE_SEARCH_LIMITS.historyBytes, `${size}`);
+  const again = await createCaptureHistory({ dir, remember: () => true, log: quiet });
+  assert.ok(again.list().length > 0);
 });

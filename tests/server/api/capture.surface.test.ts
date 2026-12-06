@@ -8,7 +8,7 @@ import type { AgentRole } from "../../../src/core/agents/chat.ts";
 import { toolsFor, type AgentPermissions, type PermissionLevel } from "../../../src/core/agents/settings.ts";
 import { TOOL_NAMES, TOOLS } from "../../../src/core/agents/tools.ts";
 import { createRpc, type EditorBridge } from "../../../src/server/api/rpc.ts";
-import { CAPTURE_MESSAGE_TYPES } from "../../../src/server/editor/captureMessages.ts";
+import { BROWSER_CAPTURE_MESSAGE_TYPES, CAPTURE_MESSAGE_TYPES, DESKTOP_CAPTURE_MESSAGE_TYPES } from "../../../src/server/editor/captureMessages.ts";
 import { AttachmentStore } from "../../../src/server/storage/attachments.ts";
 import { DocStore } from "../../../src/server/storage/documents.ts";
 
@@ -34,6 +34,19 @@ const NEW_NAMES = [
   "jav_take_capture",
   "jav_live_capture",
   ...CAPTURE_MESSAGE_TYPES,
+  // Vista integrada (fase 4) y navegador integrado (C11): tampoco por RPC ni MCP.
+  ...DESKTOP_CAPTURE_MESSAGE_TYPES,
+  ...BROWSER_CAPTURE_MESSAGE_TYPES,
+  "captureSearch",
+  "searchCapture",
+  "captureHistory",
+  "captureHistoryDelete",
+  "captureParent",
+  "pickParent",
+  "jav_capture_search",
+  "jav_capture_history",
+  "jav_search_web",
+  "jav_browse",
 ] as const;
 
 const MCP_SOURCE = readFileSync(new URL("../../../src/server/mcp.ts", import.meta.url), "utf8");
