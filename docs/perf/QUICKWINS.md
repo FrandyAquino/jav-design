@@ -93,3 +93,26 @@ la vista a zoom 0,05: coste del DOM (S1 o el spike LOD), no del encuadre.
 
 **Parada (regla del encargo):** la ganancia propia de Q2 a 10k es 411 → 289 ms (−122 ms) frente a los −440 ms que
 esperaba el informe; menos de la mitad. Q3, Q4 y Q6 están escritos pero no se aplican ni se miden hasta decidir.
+
+## Q3 · F7 — sin animación de etiqueta tras commits del documento
+
+Botón aislado con `scripts/perf/diagnose.ts` (descriptor con la etiqueta del botón): es «Agentes» de la barra de
+herramientas. Un RPC externo reciente (8 s) enciende el punto de estado «Persona trabajando»; el punto entraba y salía
+del árbol, la clave de la etiqueta de `Button` (`labelKey`: texto + nombres de elementos) cambiaba y Button hacía el
+fundido y el muelle de anchura. Cambio: el punto queda siempre montado con `hidden` cuando no hay agente (mismo árbol de
+accesibilidad: `hidden` lo quita, y la etiqueta solo existe mientras trabaja). `labelKey` pasa a un módulo puro
+(`ui/arc/button/labelKey.ts`) para probarlo: `tests/editor/ui/arc/buttonLabelKey.test.ts`.
+
+Medida (`diagnose.ts --mutations-only`, 1k, app Q2 frente a Q3, load 3,3): `evidence/diagnose/q3-ab-before/` y `q3-after/`.
+
+| cadena | antes: mutaciones / última (ms) | después |
+|---|---|---|
+| confirmar texto, 1.ª (punto encendido) | 73 / 379,9 (6 en «Agentes», `data-motion-pop-id`) | 65 / 31,6 (4 en «Agentes»: `hidden`/`aria-label`, sin animación) |
+| confirmar texto, 2.ª y 3.ª | 47 / 22,5 · 47 / 18,9 | 47 / 22,4 · 47 / 19,0 |
+| flecha, 1.ª | 60 / 765,3 | 60 / 762,9 |
+| flechas, 2.ª y 3.ª | 53 / 16,1 · 52 / 19,3 | 53 / 15,9 · 52 / 16,2 |
+
+Lectura: esperado 370 → ~31 ms asentado; medido 380 → 32. La cola de la primera flecha no era F7: es un `div` del lienzo
+que se quita a los 750 ms (aviso temporizado), igual antes y después; no se toca (sería cambio de comportamiento).
+El A/B del arnés (`evidence/quickwins/q3-{before,q3}/`, con capturas y RPC saltados) no enciende el punto en ninguna de
+las dos apps: confirmar texto asienta en 28–36 ms en ambas, sin diferencia.

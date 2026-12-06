@@ -1,0 +1,850 @@
+{
+  "nodes": 1000,
+  "textCommitChains": [
+    {
+      "total": 73,
+      "lastAt": 379.9,
+      "groups": [
+        {
+          "k": "attributes[aria-disabled] button ⊂ Buscar acciones",
+          "first": 4.5,
+          "last": 4.5,
+          "n": 1
+        },
+        {
+          "k": "attributes[data-tip] button ⊂ Buscar acciones",
+          "first": 4.5,
+          "last": 4.5,
+          "n": 1,
+          "values": [
+            "Paleta de comandos"
+          ]
+        },
+        {
+          "k": "childList capa:c2-card div ⊂ mundo",
+          "first": 4.5,
+          "last": 4.5,
+          "n": 2
+        },
+        {
+          "k": "childList div ⊂ Canvas de diseño",
+          "first": 4.5,
+          "last": 23.9,
+          "n": 3
+        },
+        {
+          "k": "attributes[data-jav-containment] div ⊂ mundo",
+          "first": 4.5,
+          "last": 32.4,
+          "n": 2
+        },
+        {
+          "k": "childList div ⊂ treeitem",
+          "first": 19.9,
+          "last": 19.9,
+          "n": 1
+        },
+        {
+          "k": "attributes[aria-hidden] span ⊂ botón «Agentes» ⊂ Agentes",
+          "first": 21.3,
+          "last": 21.3,
+          "n": 1
+        },
+        {
+          "k": "attributes[data-motion-pop-id] span ⊂ botón «Agentes» ⊂ Agentes",
+          "first": 21.3,
+          "last": 21.3,
+          "n": 1
+        },
+        {
+          "k": "childList head",
+          "first": 21.3,
+          "last": 126.2,
+          "n": 2
+        },
+        {
+          "k": "childList span ⊂ botón «Agentes» ⊂ Agentes",
+          "first": 21.3,
+          "last": 126.2,
+          "n": 2
+        },
+        {
+          "k": "attributes[aria-description] button ⊂ Agentes",
+          "first": 21.3,
+          "last": 21.3,
+          "n": 1,
+          "values": [
+            "Persona: Persona trabajando"
+          ]
+        },
+        {
+          "k": "attributes[data-tip] button ⊂ Agentes",
+          "first": 21.3,
+          "last": 21.3,
+          "n": 1,
+          "values": [
+            "Agentes · Persona: Persona trabajando"
+          ]
+        },
+        {
+          "k": "attributes[name] input ⊂ Documentos y espacio de trabajo",
+          "first": 31.5,
+          "last": 31.5,
+          "n": 2
+        },
+        {
+          "k": "attributes[type] input ⊂ Documentos y espacio de trabajo",
+          "first": 31.5,
+          "last": 31.5,
+          "n": 1
+        },
+        {
+          "k": "attributes[name] input ⊂ Buscar capas",
+          "first": 31.5,
+          "last": 31.5,
+          "n": 2
+        },
+        {
+          "k": "attributes[type] input ⊂ Buscar capas",
+          "first": 31.5,
+          "last": 31.5,
+          "n": 1
+        },
+        {
+          "k": "attributes[aria-label] button ⊂ Desplegar «Título 2 x0»",
+          "first": 31.5,
+          "last": 31.5,
+          "n": 1,
+          "values": [
+            "Desplegar «Título 2 x0»"
+          ]
+        },
+        {
+          "k": "characterData span ⊂ treeitem",
+          "first": 31.5,
+          "last": 31.5,
+          "n": 1
+        },
+        {
+          "k": "attributes[data-tip] span ⊂ treeitem",
+          "first": 31.5,
+          "last": 31.5,
+          "n": 1,
+          "values": [
+            "Título 2 x0"
+          ]
+        },
+        {
+          "k": "attributes[aria-label] button ⊂ Bloquear «Título 2 x0»",
+          "first": 31.5,
+          "last": 31.5,
+          "n": 1,
+          "values": [
+            "Bloquear «Título 2 x0»"
+          ]
+        },
+        {
+          "k": "attributes[aria-label] button ⊂ Ocultar «Título 2 x0»",
+          "first": 31.5,
+          "last": 31.5,
+          "n": 1,
+          "values": [
+            "Ocultar «Título 2 x0»"
+          ]
+        },
+        {
+          "k": "characterData capa:c2-title div ⊂ mundo",
+          "first": 31.5,
+          "last": 31.5,
+          "n": 1
+        },
+        {
+          "k": "attributes[name] input ⊂ tabpanel",
+          "first": 31.5,
+          "last": 31.5,
+          "n": 18
+        },
+        {
+          "k": "attributes[name] input ⊂ Rotación",
+          "first": 31.5,
+          "last": 31.5,
+          "n": 2
+        },
+        {
+          "k": "attributes[name] input ⊂ Elegir color",
+          "first": 31.5,
+          "last": 31.5,
+          "n": 2
+        },
+        {
+          "k": "attributes[type] input ⊂ Elegir color",
+          "first": 31.5,
+          "last": 31.5,
+          "n": 1
+        },
+        {
+          "k": "childList svg ⊂ Minimapa",
+          "first": 31.5,
+          "last": 32.4,
+          "n": 2
+        },
+        {
+          "k": "attributes[y] rect ⊂ Minimapa",
+          "first": 31.5,
+          "last": 31.5,
+          "n": 14
+        },
+        {
+          "k": "attributes[style] span ⊂ botón «Agentes» ⊂ Agentes",
+          "first": 122.5,
+          "last": 379.9,
+          "n": 3
+        },
+        {
+          "k": "attributes[data-motion-pop-id] span",
+          "first": 126.2,
+          "last": 126.2,
+          "n": 1
+        }
+      ]
+    },
+    {
+      "total": 47,
+      "lastAt": 22.5,
+      "groups": [
+        {
+          "k": "attributes[aria-disabled] button ⊂ Buscar acciones",
+          "first": 2.9,
+          "last": 2.9,
+          "n": 1
+        },
+        {
+          "k": "attributes[data-tip] button ⊂ Buscar acciones",
+          "first": 2.9,
+          "last": 2.9,
+          "n": 1,
+          "values": [
+            "Paleta de comandos"
+          ]
+        },
+        {
+          "k": "childList capa:c2-card div ⊂ mundo",
+          "first": 2.9,
+          "last": 2.9,
+          "n": 2
+        },
+        {
+          "k": "childList div ⊂ Canvas de diseño",
+          "first": 2.9,
+          "last": 2.9,
+          "n": 2
+        },
+        {
+          "k": "attributes[data-jav-containment] div ⊂ mundo",
+          "first": 2.9,
+          "last": 22.5,
+          "n": 3
+        },
+        {
+          "k": "attributes[name] input ⊂ Documentos y espacio de trabajo",
+          "first": 21.8,
+          "last": 21.8,
+          "n": 2
+        },
+        {
+          "k": "attributes[type] input ⊂ Documentos y espacio de trabajo",
+          "first": 21.8,
+          "last": 21.8,
+          "n": 1
+        },
+        {
+          "k": "attributes[name] input ⊂ Buscar capas",
+          "first": 21.8,
+          "last": 21.8,
+          "n": 2
+        },
+        {
+          "k": "attributes[type] input ⊂ Buscar capas",
+          "first": 21.8,
+          "last": 21.8,
+          "n": 1
+        },
+        {
+          "k": "attributes[aria-label] button ⊂ Desplegar «Título 2 x0 x1»",
+          "first": 21.8,
+          "last": 21.8,
+          "n": 1,
+          "values": [
+            "Desplegar «Título 2 x0 x1»"
+          ]
+        },
+        {
+          "k": "characterData span ⊂ treeitem",
+          "first": 21.8,
+          "last": 21.8,
+          "n": 1
+        },
+        {
+          "k": "attributes[data-tip] span ⊂ treeitem",
+          "first": 21.8,
+          "last": 21.8,
+          "n": 1,
+          "values": [
+            "Título 2 x0 x1"
+          ]
+        },
+        {
+          "k": "attributes[aria-label] button ⊂ Bloquear «Título 2 x0 x1»",
+          "first": 21.8,
+          "last": 21.8,
+          "n": 1,
+          "values": [
+            "Bloquear «Título 2 x0 x1»"
+          ]
+        },
+        {
+          "k": "attributes[aria-label] button ⊂ Ocultar «Título 2 x0 x1»",
+          "first": 21.8,
+          "last": 21.8,
+          "n": 1,
+          "values": [
+            "Ocultar «Título 2 x0 x1»"
+          ]
+        },
+        {
+          "k": "characterData capa:c2-title div ⊂ mundo",
+          "first": 21.8,
+          "last": 21.8,
+          "n": 1
+        },
+        {
+          "k": "attributes[name] input ⊂ tabpanel",
+          "first": 21.8,
+          "last": 21.8,
+          "n": 18
+        },
+        {
+          "k": "attributes[name] input ⊂ Rotación",
+          "first": 21.8,
+          "last": 21.8,
+          "n": 2
+        },
+        {
+          "k": "attributes[name] input ⊂ Elegir color",
+          "first": 21.8,
+          "last": 21.8,
+          "n": 2
+        },
+        {
+          "k": "attributes[type] input ⊂ Elegir color",
+          "first": 21.8,
+          "last": 21.8,
+          "n": 1
+        },
+        {
+          "k": "childList svg ⊂ Minimapa",
+          "first": 21.8,
+          "last": 22.5,
+          "n": 2
+        },
+        {
+          "k": "childList textarea ⊂ tabpanel",
+          "first": 21.8,
+          "last": 21.8,
+          "n": 1
+        }
+      ]
+    },
+    {
+      "total": 47,
+      "lastAt": 18.9,
+      "groups": [
+        {
+          "k": "attributes[aria-disabled] button ⊂ Buscar acciones",
+          "first": 3.4,
+          "last": 3.4,
+          "n": 1
+        },
+        {
+          "k": "attributes[data-tip] button ⊂ Buscar acciones",
+          "first": 3.4,
+          "last": 3.4,
+          "n": 1,
+          "values": [
+            "Paleta de comandos"
+          ]
+        },
+        {
+          "k": "childList capa:c2-card div ⊂ mundo",
+          "first": 3.4,
+          "last": 3.4,
+          "n": 2
+        },
+        {
+          "k": "childList div ⊂ Canvas de diseño",
+          "first": 3.4,
+          "last": 3.4,
+          "n": 2
+        },
+        {
+          "k": "attributes[data-jav-containment] div ⊂ mundo",
+          "first": 3.4,
+          "last": 18.9,
+          "n": 3
+        },
+        {
+          "k": "attributes[name] input ⊂ Documentos y espacio de trabajo",
+          "first": 18.1,
+          "last": 18.1,
+          "n": 2
+        },
+        {
+          "k": "attributes[type] input ⊂ Documentos y espacio de trabajo",
+          "first": 18.1,
+          "last": 18.1,
+          "n": 1
+        },
+        {
+          "k": "attributes[name] input ⊂ Buscar capas",
+          "first": 18.1,
+          "last": 18.1,
+          "n": 2
+        },
+        {
+          "k": "attributes[type] input ⊂ Buscar capas",
+          "first": 18.1,
+          "last": 18.1,
+          "n": 1
+        },
+        {
+          "k": "attributes[aria-label] button ⊂ Desplegar «Título 2 x0 x1 x2»",
+          "first": 18.1,
+          "last": 18.1,
+          "n": 1,
+          "values": [
+            "Desplegar «Título 2 x0 x1 x2»"
+          ]
+        },
+        {
+          "k": "characterData span ⊂ treeitem",
+          "first": 18.1,
+          "last": 18.1,
+          "n": 1
+        },
+        {
+          "k": "attributes[data-tip] span ⊂ treeitem",
+          "first": 18.1,
+          "last": 18.1,
+          "n": 1,
+          "values": [
+            "Título 2 x0 x1 x2"
+          ]
+        },
+        {
+          "k": "attributes[aria-label] button ⊂ Bloquear «Título 2 x0 x1 x2»",
+          "first": 18.1,
+          "last": 18.1,
+          "n": 1,
+          "values": [
+            "Bloquear «Título 2 x0 x1 x2»"
+          ]
+        },
+        {
+          "k": "attributes[aria-label] button ⊂ Ocultar «Título 2 x0 x1 x2»",
+          "first": 18.1,
+          "last": 18.1,
+          "n": 1,
+          "values": [
+            "Ocultar «Título 2 x0 x1 x2»"
+          ]
+        },
+        {
+          "k": "characterData capa:c2-title div ⊂ mundo",
+          "first": 18.1,
+          "last": 18.1,
+          "n": 1
+        },
+        {
+          "k": "attributes[name] input ⊂ tabpanel",
+          "first": 18.1,
+          "last": 18.1,
+          "n": 18
+        },
+        {
+          "k": "attributes[name] input ⊂ Rotación",
+          "first": 18.1,
+          "last": 18.1,
+          "n": 2
+        },
+        {
+          "k": "attributes[name] input ⊂ Elegir color",
+          "first": 18.1,
+          "last": 18.1,
+          "n": 2
+        },
+        {
+          "k": "attributes[type] input ⊂ Elegir color",
+          "first": 18.1,
+          "last": 18.1,
+          "n": 1
+        },
+        {
+          "k": "childList svg ⊂ Minimapa",
+          "first": 18.1,
+          "last": 18.9,
+          "n": 2
+        },
+        {
+          "k": "childList textarea ⊂ tabpanel",
+          "first": 18.1,
+          "last": 18.1,
+          "n": 1
+        }
+      ]
+    }
+  ],
+  "arrowChains": [
+    {
+      "total": 60,
+      "lastAt": 765.3,
+      "groups": [
+        {
+          "k": "childList div ⊂ treeitem",
+          "first": 5.8,
+          "last": 5.8,
+          "n": 1
+        },
+        {
+          "k": "childList div ⊂ Canvas de diseño",
+          "first": 7.2,
+          "last": 765.3,
+          "n": 2
+        },
+        {
+          "k": "attributes[name] input ⊂ Documentos y espacio de trabajo",
+          "first": 19.2,
+          "last": 19.2,
+          "n": 2
+        },
+        {
+          "k": "attributes[type] input ⊂ Documentos y espacio de trabajo",
+          "first": 19.2,
+          "last": 19.2,
+          "n": 1
+        },
+        {
+          "k": "attributes[name] input ⊂ Buscar capas",
+          "first": 19.2,
+          "last": 19.2,
+          "n": 2
+        },
+        {
+          "k": "attributes[type] input ⊂ Buscar capas",
+          "first": 19.2,
+          "last": 19.2,
+          "n": 1
+        },
+        {
+          "k": "attributes[style] capa:c1-card div ⊂ mundo",
+          "first": 19.2,
+          "last": 19.2,
+          "n": 1
+        },
+        {
+          "k": "attributes[name] input ⊂ tabpanel",
+          "first": 19.2,
+          "last": 19.2,
+          "n": 20
+        },
+        {
+          "k": "attributes[name] input ⊂ Rotación",
+          "first": 19.2,
+          "last": 19.2,
+          "n": 2
+        },
+        {
+          "k": "attributes[name] input ⊂ Color del relleno",
+          "first": 19.2,
+          "last": 19.2,
+          "n": 2
+        },
+        {
+          "k": "attributes[name] input ⊂ Opacidad del relleno",
+          "first": 19.2,
+          "last": 19.2,
+          "n": 2
+        },
+        {
+          "k": "attributes[name] input ⊂ Elegir color",
+          "first": 19.2,
+          "last": 19.2,
+          "n": 2
+        },
+        {
+          "k": "attributes[type] input ⊂ Elegir color",
+          "first": 19.2,
+          "last": 19.2,
+          "n": 1
+        },
+        {
+          "k": "attributes[name] input ⊂ Borde",
+          "first": 19.2,
+          "last": 19.2,
+          "n": 4
+        },
+        {
+          "k": "childList svg ⊂ Minimapa",
+          "first": 19.2,
+          "last": 20.1,
+          "n": 10
+        },
+        {
+          "k": "attributes[y] rect ⊂ Minimapa",
+          "first": 19.2,
+          "last": 19.2,
+          "n": 1
+        },
+        {
+          "k": "attributes[data-jav-containment] div ⊂ mundo",
+          "first": 20.1,
+          "last": 20.1,
+          "n": 1
+        },
+        {
+          "k": "attributes[style] div ⊂ etiqueta",
+          "first": 20.9,
+          "last": 20.9,
+          "n": 1
+        },
+        {
+          "k": "attributes[style] div ⊂ Canvas de diseño",
+          "first": 20.9,
+          "last": 20.9,
+          "n": 4
+        }
+      ]
+    },
+    {
+      "total": 53,
+      "lastAt": 16.1,
+      "groups": [
+        {
+          "k": "childList div ⊂ treeitem",
+          "first": 4.9,
+          "last": 4.9,
+          "n": 1
+        },
+        {
+          "k": "attributes[name] input ⊂ Documentos y espacio de trabajo",
+          "first": 14,
+          "last": 14,
+          "n": 2
+        },
+        {
+          "k": "attributes[type] input ⊂ Documentos y espacio de trabajo",
+          "first": 14,
+          "last": 14,
+          "n": 1
+        },
+        {
+          "k": "attributes[name] input ⊂ Buscar capas",
+          "first": 14,
+          "last": 14,
+          "n": 2
+        },
+        {
+          "k": "attributes[type] input ⊂ Buscar capas",
+          "first": 14,
+          "last": 14,
+          "n": 1
+        },
+        {
+          "k": "attributes[style] capa:c1-card div ⊂ mundo",
+          "first": 14,
+          "last": 14,
+          "n": 1
+        },
+        {
+          "k": "attributes[name] input ⊂ tabpanel",
+          "first": 14,
+          "last": 14,
+          "n": 22
+        },
+        {
+          "k": "attributes[name] input ⊂ Rotación",
+          "first": 14,
+          "last": 14,
+          "n": 2
+        },
+        {
+          "k": "attributes[name] input ⊂ Color del relleno",
+          "first": 14,
+          "last": 14,
+          "n": 2
+        },
+        {
+          "k": "attributes[name] input ⊂ Opacidad del relleno",
+          "first": 14,
+          "last": 14,
+          "n": 2
+        },
+        {
+          "k": "attributes[name] input ⊂ Elegir color",
+          "first": 14,
+          "last": 14,
+          "n": 2
+        },
+        {
+          "k": "attributes[type] input ⊂ Elegir color",
+          "first": 14,
+          "last": 14,
+          "n": 1
+        },
+        {
+          "k": "attributes[name] input ⊂ Borde",
+          "first": 14,
+          "last": 14,
+          "n": 4
+        },
+        {
+          "k": "childList svg ⊂ Minimapa",
+          "first": 14,
+          "last": 14.9,
+          "n": 2
+        },
+        {
+          "k": "attributes[value] input ⊂ tabpanel",
+          "first": 14,
+          "last": 14,
+          "n": 1
+        },
+        {
+          "k": "attributes[data-jav-containment] div ⊂ mundo",
+          "first": 14,
+          "last": 14.9,
+          "n": 2
+        },
+        {
+          "k": "attributes[style] div ⊂ etiqueta",
+          "first": 16.1,
+          "last": 16.1,
+          "n": 1
+        },
+        {
+          "k": "attributes[style] div ⊂ Canvas de diseño",
+          "first": 16.1,
+          "last": 16.1,
+          "n": 4
+        }
+      ]
+    },
+    {
+      "total": 52,
+      "lastAt": 19.3,
+      "groups": [
+        {
+          "k": "attributes[name] input ⊂ Documentos y espacio de trabajo",
+          "first": 17,
+          "last": 17,
+          "n": 2
+        },
+        {
+          "k": "attributes[type] input ⊂ Documentos y espacio de trabajo",
+          "first": 17,
+          "last": 17,
+          "n": 1
+        },
+        {
+          "k": "attributes[name] input ⊂ Buscar capas",
+          "first": 17,
+          "last": 17,
+          "n": 2
+        },
+        {
+          "k": "attributes[type] input ⊂ Buscar capas",
+          "first": 17,
+          "last": 17,
+          "n": 1
+        },
+        {
+          "k": "attributes[style] capa:c1-card div ⊂ mundo",
+          "first": 17,
+          "last": 17,
+          "n": 1
+        },
+        {
+          "k": "attributes[name] input ⊂ tabpanel",
+          "first": 17,
+          "last": 17,
+          "n": 22
+        },
+        {
+          "k": "attributes[name] input ⊂ Rotación",
+          "first": 17,
+          "last": 17,
+          "n": 2
+        },
+        {
+          "k": "attributes[name] input ⊂ Color del relleno",
+          "first": 17,
+          "last": 17,
+          "n": 2
+        },
+        {
+          "k": "attributes[name] input ⊂ Opacidad del relleno",
+          "first": 17,
+          "last": 17,
+          "n": 2
+        },
+        {
+          "k": "attributes[name] input ⊂ Elegir color",
+          "first": 17,
+          "last": 17,
+          "n": 2
+        },
+        {
+          "k": "attributes[type] input ⊂ Elegir color",
+          "first": 17,
+          "last": 17,
+          "n": 1
+        },
+        {
+          "k": "attributes[name] input ⊂ Borde",
+          "first": 17,
+          "last": 17,
+          "n": 4
+        },
+        {
+          "k": "childList svg ⊂ Minimapa",
+          "first": 17,
+          "last": 18,
+          "n": 2
+        },
+        {
+          "k": "attributes[value] input ⊂ tabpanel",
+          "first": 17,
+          "last": 17,
+          "n": 1
+        },
+        {
+          "k": "attributes[data-jav-containment] div ⊂ mundo",
+          "first": 17,
+          "last": 18,
+          "n": 2
+        },
+        {
+          "k": "attributes[style] div ⊂ etiqueta",
+          "first": 19.3,
+          "last": 19.3,
+          "n": 1
+        },
+        {
+          "k": "attributes[style] div ⊂ Canvas de diseño",
+          "first": 19.3,
+          "last": 19.3,
+          "n": 4
+        }
+      ]
+    }
+  ]
+}
