@@ -947,8 +947,22 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
         const busy = await embeddedInfo(p);
         expect(NAME, !!busy && !busy.overflow && !busy.captureCut, `capturando a 240 px: ${JSON.stringify({ overflow: busy?.overflow, cut: busy?.captureCut })}`);
         await shotAs(p, `${NAME}-240-running`);
+        // Cuenta atrás a 240 px: el contador baja a su línea y no pisa ningún botón de la fila.
         await clickBarButton(p, "Cancelar");
         await p.wait(200);
+        await pickMenuItem(p, `${BAR}?.querySelector('button[aria-label="Opciones de captura"]')`, "En 3 s");
+        await p.eval(`(window.__javCaptureHeld.take = null, true)`);
+        await clickBarButton(p, "Capturar");
+        await until(p, `!!window.__javCaptureHeld?.take`, 2000);
+        await inject(p, { type: "capture:countdown", ref: await held(p, "take"), seconds: 3 });
+        await p.wait(250);
+        const clash = await p.eval<{ counter: string | null; overlaps: string[] }>(`(() => { const c = ${BAR}?.querySelector("[data-capture-counter]"); if (!c) return { counter: null, overlaps: [] }; const r = c.getBoundingClientRect(); const hit = (b) => { const q = b.getBoundingClientRect(); return q.width > 0 && r.left < q.right && r.right > q.left && r.top < q.bottom && r.bottom > q.top; }; return { counter: c.textContent.trim(), overlaps: [...${BAR}.querySelectorAll("button")].filter(hit).map((b) => b.getAttribute("aria-label") ?? b.textContent.trim()) }; })()`);
+        const counting = await embeddedInfo(p);
+        expect(NAME, clash.counter === "Capturando en 3…" && clash.overlaps.length === 0 && !!counting && !counting.overflow, `cuenta atrás a 240 px: ${JSON.stringify({ clash, overflow: counting?.overflow })}`);
+        await shotAs(p, `${NAME}-240-countdown`);
+        await clickBarButton(p, "Cancelar");
+        await p.wait(200);
+        await pickMenuItem(p, `${BAR}?.querySelector('button[aria-label="Opciones de captura"]')`, "Al instante");
         notes[NAME] += ` · ${e?.canvas} px → ${e?.layout}`;
       },
       async (p) => {

@@ -102,12 +102,13 @@ export function CaptureNav({ s, counter, grow }: { s: NavState; counter: string 
   };
 
   return (
-    <div className={`flex min-w-0 items-center gap-0.5 ${grow ? "flex-1" : "flex-[1_1_360px]"}`}>
+    <div className={`flex min-w-0 items-center gap-0.5 @max-[300px]:flex-wrap ${grow ? "flex-1" : "flex-[1_1_360px]"}`}>
       <NavButton icon={ArrowLeft} label={BACK_LABEL} blocker={navBlocker("back", s)} onClick={() => navigateCapture("back")} />
       <NavButton icon={ArrowRight} label={FORWARD_LABEL} blocker={navBlocker("forward", s)} onClick={() => navigateCapture("forward")} />
       <NavButton icon={RotateCw} label={RELOAD_LABEL} blocker={navBlocker("reload", s)} onClick={() => navigateCapture("reload")} spin={s.navigating || s.loading} />
       {counter ? (
-        <span className="ml-1 flex min-w-24 flex-1 items-center @max-[300px]:min-w-12 gap-1.5 text-[12px] tabular-nums" data-tip={page ? `${page.tip} · ${counter}` : counter}>
+        // Panel estrecho: la cuenta atrás baja a su propia línea (nunca se corta ni pisa los botones).
+        <span className="ml-1 flex min-w-24 flex-1 items-center gap-1.5 text-[12px] tabular-nums @max-[300px]:order-last @max-[300px]:ml-0 @max-[300px]:basis-full @max-[300px]:px-1" data-tip={page ? `${page.tip} · ${counter}` : counter}>
           {page && <span className="min-w-0 truncate text-muted">{page.text}</span>}
           {page && <span aria-hidden className="shrink-0 text-muted">·</span>}
           <span data-capture-counter="" className="shrink-0 whitespace-nowrap text-fg">{counter}</span>

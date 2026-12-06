@@ -310,7 +310,8 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
       const wasActive = busy(s) || s.browser !== "closed";
       return {
         ...s,
-        interrupted: busy(s),
+        // Un segundo aviso (el reintento de conexión también falla) no borra el primero.
+        interrupted: s.interrupted || busy(s),
         ...IDLE,
         ...NO_EMBED,
         browser: "closed",

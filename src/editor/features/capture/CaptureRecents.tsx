@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { FolderOpen, Globe, Loader2, X } from "lucide-react";
 import { deleteCaptureHistory, loadCaptureHistory, openCaptureFolder, openCaptureHistoryEntry, type CaptureState } from "../../state/capture.ts";
-import { OPEN_FOLDER_LABEL, RECENTS_DELETE_FAILED_TEXT, RECENTS_FOLDER_TIP, BUSY_REASON, HISTORY_FAILED_TEXT, HISTORY_LOADING_TEXT, HISTORY_REMOVE_LABEL, historyEntryText, historyWhen, RECENTS_EMPTY_TEXT, RECENTS_HINT, RECENTS_LABEL, recentParts, recentVisits } from "./captureBarModel.ts";
+import { OPEN_FOLDER_LABEL, RECENTS_DELETE_FAILED_TEXT, RECENTS_FOLDER_TIP, BUSY_REASON, HISTORY_FAILED_TEXT, HISTORY_LOADING_TEXT, HISTORY_REMOVE_LABEL, historyWhen, RECENTS_EMPTY_TEXT, RECENTS_HINT, RECENTS_LABEL, recentParts, recentVisits } from "./captureBarModel.ts";
 
 /**
  * Portada del panel del navegador sin página abierta: «Webs recientes» con un clic para volver a abrirlas. La vista
@@ -87,7 +87,7 @@ export function CaptureRecents({ s }: { s: Pick<CaptureState, "history" | "phase
                   </button>
                   <button
                     type="button"
-                    aria-label={`${HISTORY_REMOVE_LABEL}: ${historyEntryText(entry).text}`}
+                    aria-label={`${HISTORY_REMOVE_LABEL}: ${entry.text}`}
                     data-tip={HISTORY_REMOVE_LABEL}
                     onClick={() => {
                       setDeleteFailed(false);

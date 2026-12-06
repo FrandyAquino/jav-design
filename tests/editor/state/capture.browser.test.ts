@@ -77,6 +77,7 @@ test("conexión perdida: `interrupted` solo si cortó una captura; se borra al c
   assert.notEqual(s.phase, "idle");
   s = reduceCapture(s, { type: "disconnected" });
   assert.equal(s.interrupted, true);
+  assert.equal(reduceCapture(s, { type: "disconnected" }).interrupted, true, "el reintento fallido no lo borra");
   assert.equal(reduceCapture(s, { type: "hide" }).interrupted, false);
   assert.equal(reduceCapture(s, { type: "opening" }).interrupted, false);
 });
