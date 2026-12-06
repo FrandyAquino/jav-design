@@ -21,7 +21,7 @@
 import { randomBytes } from "node:crypto";
 import { basename } from "node:path";
 import { WebSocket } from "ws";
-import { CAPTURE_BROWSER_STATES, type CaptureBrowserState, DESKTOP_CAPTURE_LIMITS } from "../src/core/editorProtocol.ts";
+import { CAPTURE_BROWSER_STATES, CAPTURE_LOAD_ERRORS, type CaptureBrowserState, type CaptureLoadError, DESKTOP_CAPTURE_LIMITS } from "../src/core/editorProtocol.ts";
 import { isWebDevice } from "../src/core/web/devices.ts";
 import { MAX_CDP_SESSION_MESSAGE } from "../src/server/web/cdp.ts";
 import {
@@ -166,6 +166,8 @@ export interface BridgeView {
   openFolder(root: string): Promise<unknown>;
   send(method: string, params?: Record<string, unknown>, sessionId?: string): Promise<unknown>;
   onCdpEvent(listener: (method: string, params: unknown, sessionId?: string) => void): () => void;
+  /** «Elegir elemento» en curso: Esc en la página la cancela (`onEscape` de `createView`). */
+  setEscapeTrap(on: boolean): void;
   close(): void;
 }
 
@@ -176,7 +178,7 @@ export interface CaptureBridgeDeps {
   sendToken(token: string): boolean;
   connect: BridgeConnect;
   /** Crea la vista en la ventana del editor (lanza si no hay ventana). */
-  createView(options: { remember: boolean; onState(state: CaptureViewState): void }): BridgeView;
+  createView(options: { remember: boolean; onState(state: CaptureViewState): void; onEscape(): void }): BridgeView;
   /** «Recordar sesiones» (D10) leído de los ajustes de captura. */
   remember(): Promise<boolean>;
   /** Diálogo nativo + `checkFolder`: ruta real de la carpeta aceptada, o `null` (cancelada o rechazada con aviso). */
@@ -217,7 +219,7 @@ const ERR = Object.freeze({
   tooBig: "respuesta demasiado grande",
 });
 
-const CLOSED_STATE: CaptureViewState = Object.freeze({ state: "closed", url: null, canBack: false, canForward: false, devtools: false });
+const CLOSED_STATE: CaptureViewState = Object.freeze({ state: "closed", url: null, canBack: false, canForward: false, devtools: false, loading: false, loadError: null });
 
 export function createCaptureBridge(deps: CaptureBridgeDeps): CaptureBridge {
   const log = (code: string) => {
@@ -277,14 +279,25 @@ export function createCaptureBridge(deps: CaptureBridgeDeps): CaptureBridge {
     const state: CaptureBrowserState = CAPTURE_BROWSER_STATES.includes(s.state) ? s.state : "crashed";
     // Una URL que el servidor rechazaría por larga se manda como ninguna (sin descartar el resto del estado).
     const url = typeof s.url === "string" && s.url.length <= DESKTOP_BRIDGE_LIMITS.urlChars ? s.url : null;
-    sendText({ t: "view", state, url, canBack: s.canBack === true, canForward: s.canForward === true, devtools: s.devtools === true });
+    const loadError = CAPTURE_LOAD_ERRORS.includes(s.loadError as CaptureLoadError) ? s.loadError : null;
+    sendText({ t: "view", state, url, canBack: s.canBack === true, canForward: s.canForward === true, devtools: s.devtools === true, loading: s.loading === true, loadError });
+  };
+
+  /** «Elegir elemento» en curso: también pone o quita la trampa de Esc de la vista. */
+  const setPicking = (on: boolean) => {
+    picking = on;
+    try {
+      view?.setEscapeTrap(on);
+    } catch {
+      log("puente:esc");
+    }
   };
 
   const onViewState = (s: CaptureViewState) => {
     // DevTools sueltan el depurador; al volver a adjuntarlo los mundos y objetos de antes ya no valen.
     if (s.devtools !== lastDevtools || s.state !== "open") guard.reset();
     lastDevtools = s.devtools;
-    if (s.state !== "open") picking = false;
+    if (s.state !== "open") setPicking(false);
     sendState(s);
   };
 
@@ -318,7 +331,7 @@ export function createCaptureBridge(deps: CaptureBridgeDeps): CaptureBridge {
     if (picking && method === "Overlay.inspectNodeRequested" && session === undefined) {
       const id = p.backendNodeId;
       if (typeof id === "number" && Number.isSafeInteger(id) && id > 0 && id <= 0x7fffffff) {
-        picking = false;
+        setPicking(false);
         sendText({ t: "picked", backendNodeId: id });
       }
     }
@@ -348,9 +361,18 @@ export function createCaptureBridge(deps: CaptureBridgeDeps): CaptureBridge {
     if (opening !== token || stopped || !authed) return;
     opening = null;
     try {
-      const v = deps.createView({ remember, onState: (s) => {
-        if (view === null || view === v) onViewState(s);
-      } });
+      const v = deps.createView({
+        remember,
+        onState: (s) => {
+          if (view === null || view === v) onViewState(s);
+        },
+        // Esc en la página durante «Elegir elemento»: el servidor cancela la elección (la barra vuelve a su estado).
+        onEscape: () => {
+          if (view !== v || !picking) return;
+          setPicking(false);
+          sendText({ t: "pickEscape" });
+        },
+      });
       view = v;
       offEvents = v.onCdpEvent(onCdpEvent);
       onViewState(v.state());
@@ -470,10 +492,10 @@ export function createCaptureBridge(deps: CaptureBridgeDeps): CaptureBridge {
       case "reload":
         return view?.reload();
       case "pick":
-        picking = view !== null;
+        setPicking(view !== null);
         return;
       case "pickCancel":
-        picking = false;
+        setPicking(false);
         return;
       case "openFolder": {
         const v = view;

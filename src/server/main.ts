@@ -68,6 +68,7 @@ import { createCaptureRpc } from "./api/captureRpc.ts";
 import { createWebCommit } from "./api/webCommit.ts";
 import { createCaptureMessageHandler } from "./editor/captureMessages.ts";
 import { createCaptureSettingsFile, createLiveCaptureSettings } from "./web/captureSettings.ts";
+import { createCaptureHistory } from "./web/captureHistory.ts";
 import { findChrome } from "./web/chrome.ts";
 import { createHeadedCaptureSession } from "./web/headedSource.ts";
 import { livePorts } from "./web/livePorts.ts";
@@ -286,6 +287,9 @@ const captureEnabled = process.env.JAV_WEB_IMPORT !== "0";
 // Vista viva de los puertos (`livePorts`): cada miembro se resuelve contra lo que `webPorts()` da en ese momento.
 const liveJavPorts = livePorts(webPorts);
 const captureSettings = captureEnabled ? await createLiveCaptureSettings(createCaptureSettingsFile(privateDirOf(process.env))) : null;
+// Navegador integrado: historial de búsquedas y páginas solo en memoria (nunca en disco). Solo lo usan los `capture:*`
+// del WS del editor.
+const captureHistory = captureSettings ? createCaptureHistory() : null;
 const captureSession = captureSettings
   ? createHeadedCaptureSession({
       chromePath: findChrome(process.env, process.platform),
@@ -340,6 +344,7 @@ const captureMessages = captureSession && captureSettings
       // Solo el socket del renderer nativo (`hub.isNativeEditor`) controla la vista integrada.
       ...(desktopCapture ? { desktop: { session: desktopCapture, capture: captureRpcFor(desktopCapture), isNative: (ws) => hub.isNativeEditor(ws) } } : {}),
       settings: captureSettings,
+      ...(captureHistory ? { history: captureHistory } : {}),
       // Documento activo y la página de este socket (o la activa), fijados en el momento de `take`.
       async targetOf(ws) {
         const docId = store.active;

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
-import { AppWindow, CircleAlert, FolderOpen, Loader2, MousePointerClick, X } from "lucide-react";
+import { AppWindow, ArrowUpToLine, CircleAlert, FolderOpen, Loader2, MousePointerClick, X } from "lucide-react";
 import { Button } from "../../ui/arc/button/button.tsx";
 import {
   cancelCapture,
@@ -9,6 +9,7 @@ import {
   getCapture,
   openCaptureFolder,
   pickCaptureElement,
+  pickCaptureParent,
   reopenBrowser,
   submitCaptureAddress,
   subscribeCapture,
@@ -36,7 +37,11 @@ import {
   embeddedOptionsTip,
   errorBlock,
   folderTip,
+  loadErrorText,
   OPEN_FOLDER_LABEL,
+  PARENT_LABEL,
+  PARENT_TIP,
+  parentBlocker,
   optionsTip,
   PICK_LABEL,
   pickTip,
@@ -147,6 +152,7 @@ function Bar() {
   const blocker = captureBlocker(s, { connected, hasDoc }) ?? embeddedBlocker(s);
   const error = errorBlock(s, status, busy || hadCapture.current);
   const blocked = s.browser === "open" ? blockedText(s.blocked) : null;
+  const loadFailed = embedded ? loadErrorText(s.loadError) : null;
   const look = captureButtonLook(s.phase, status, blocker);
 
   const capture = () => {
@@ -269,6 +275,7 @@ function Bar() {
         {embedded && s.addressProblem && !error && <ErrorLine id={ADDRESS_PROBLEM_ID} text={s.addressProblem} />}
         {error && <ErrorLine text={error} />}
         {blocked && !error && <Note text={blocked} />}
+        {loadFailed && !error && !blocked && <ErrorLine text={loadFailed} />}
         {!embedded && s.notice && !error && !blocked && <Note text={s.notice} />}
 
         <span role="status" aria-live="polite" className="sr-only">
@@ -311,6 +318,23 @@ function EmbeddedRows({ s, layout, counter, busy, tail }: { s: CaptureState; lay
       <MousePointerClick size={14} aria-hidden />
     </button>
   );
+  // «Elemento padre»: solo con algo elegido (y sin elegir otro); sube un nivel cada vez.
+  const parentReason = parentBlocker(s);
+  const parent = s.picked !== null && !s.picking && (
+    <button
+      type="button"
+      aria-label={PARENT_LABEL}
+      aria-disabled={parentReason ? true : undefined}
+      aria-busy={s.parenting || undefined}
+      data-tip={parentReason ? `${PARENT_LABEL}. ${parentReason}` : `${PARENT_LABEL}. ${PARENT_TIP}`}
+      onClick={() => {
+        if (!parentReason) pickCaptureParent();
+      }}
+      className={`${ICON_BUTTON} px-0`}
+    >
+      {s.parenting ? <Loader2 size={14} aria-hidden className="animate-spin" /> : <ArrowUpToLine size={14} aria-hidden />}
+    </button>
+  );
   const options =
     show.row.includes("region") ? (
       <>
@@ -350,6 +374,7 @@ function EmbeddedRows({ s, layout, counter, busy, tail }: { s: CaptureState; lay
         <div className="flex min-w-0 items-center gap-1 p-1">{nav}</div>
         <div className="flex min-w-0 items-center gap-1.5 border-t border-line p-1">
           {pick}
+          {parent}
           {options}
           <span className="flex-1" />
           {tail}
@@ -361,6 +386,7 @@ function EmbeddedRows({ s, layout, counter, busy, tail }: { s: CaptureState; lay
     <div className="flex min-w-0 items-center gap-1.5 p-1">
       {nav}
       {pick}
+      {parent}
       {options}
       {tail}
     </div>

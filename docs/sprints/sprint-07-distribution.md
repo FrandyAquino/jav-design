@@ -125,3 +125,15 @@ Hallazgos:
   hay que normalizar la geometría del snapshot por el cociente que ya calcula `readLayoutMetrics` (`dpr`). Chrome
   headless (CI, `dpr` 1) no lo ve; falta comprobar si el Chrome con ventana de la fase 2 en una pantalla Retina tiene el
   mismo problema.
+
+#### Navegador integrado (2026-12-05, rama `feat/066-navegador-integrado`, `2ce3f69`)
+
+`npx tsx scripts/check-desktop-capture.ts --skip-build` sobre el build nativo de esa rama (Electron 44.10.0, Chromium
+152.0.7977.169, macOS arm64, pantalla Retina): **99/102**. Las tres fallas son la escala en Retina de arriba, idénticas
+(snapshot 1968×74 frente a 984×37; «Página entera» 3538 frente a 1769; «Elemento» h2 406×22 → 267,2×36): ni el extractor
+ni la decodificación cambian en esa rama. Pasan, con la app real: `capture:open` → vista integrada, `capture:navigate` y
+bloqueo del origen de Jav, «Elegir elemento» con solo etiqueta y tamaño, «Lo visible» 3/3 (p50 253 ms), dispositivo,
+borrar datos, token fuera de `ps eww` y `viewRect` → `setBounds` (p50 2,2 ms). DevTools: la sonda corregida comprueba
+que abrirlas se anuncia (`devtools: true`) y bloquea el CDP **aunque Electron 44 no suelte el depurador** (178 ms,
+«depurador adjunto»), y que al cerrarlas vuelve el CDP (7 ms). La búsqueda, el historial, «Elemento padre», Esc dentro de
+la página y los estados de carga no tienen comprobación propia en el script (sí en `npm test` con puente simulado).

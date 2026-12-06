@@ -267,7 +267,7 @@ function startCaptureBridge() {
       return child.send(captureTokenIpc(token));
     },
     connect: wsConnect,
-    createView: ({ remember, onState }) => {
+    createView: ({ remember, onState, onEscape }) => {
       const window = win;
       if (!window || window.isDestroyed()) throw new Error("sin ventana");
       return createCaptureView<Electron.WebContentsView, Electron.Session>(
@@ -275,6 +275,7 @@ function startCaptureBridge() {
           window,
           remember,
           onState,
+          onEscape,
           live: { javPorts: captureJavPorts(), ownIps: () => new Set(selfAddresses()) },
           editorOrigin: origin(),
           lookup: async (host) => (await dnsLookup(host, { all: true, verbatim: true })).map((a) => a.address),

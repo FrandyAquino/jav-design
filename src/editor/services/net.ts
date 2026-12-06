@@ -1437,6 +1437,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
     case "capture:picked":
     case "capture:deviceChanged":
     case "capture:folder":
+    case "capture:history":
       captureClient.receive(msg);
       return;
     case "error":

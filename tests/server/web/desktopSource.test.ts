@@ -23,6 +23,11 @@ const recording = JSON.parse(readFileSync(FORMULARIO, "utf8")) as { snapshot: un
 const SNAPSHOT = Buffer.from(JSON.stringify(recording.snapshot), "utf8");
 /** `backendNodeId` del `<form>` del snapshot grabado. */
 const FORM_ID = 5;
+/** El escritorio no quita el resaltado (prueba de la revisión). */
+let failHide = false;
+/** Padre del `<form>` para «Elemento padre». */
+const PARENT_ID = 3;
+const PARENT_OBJECT = "padre-1";
 const EMPTY_HELPER = JSON.stringify({ v: 1, svg: [], backdrop: [], faces: [], missing: 0 });
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString("base64");
 
@@ -40,6 +45,8 @@ function reply(method: string, params: CdpParams): CdpParams | "raw" {
     case "Runtime.evaluate":
       return { result: { value: [120, 100] } };
     case "Runtime.callFunctionOn": {
+      // «Elemento padre» (navegador integrado): devuelve el padre como objeto del mundo aislado.
+      if (String(params.functionDeclaration).includes("p !== document.documentElement")) return { result: { objectId: PARENT_OBJECT } };
       // Búsqueda de la capa superior: sin ella (heurística). Medida del elegido. Ayudante vacío y válido.
       if (params.returnByValue === false) throw new CdpError(method, "sin capa superior");
       // Medida del elegido: la única llamada sobre un objeto (el ayudante va por `executionContextId`).
@@ -49,9 +56,14 @@ function reply(method: string, params: CdpParams): CdpParams | "raw" {
     case "DOM.resolveNode":
       return { object: { objectId: "nodo-1" } };
     case "DOM.describeNode":
+      if (params.objectId === PARENT_OBJECT) return { node: { backendNodeId: PARENT_ID, localName: "section", nodeValue: CANARY } };
+      if (params.backendNodeId === PARENT_ID) return { node: { backendNodeId: PARENT_ID, localName: "section", nodeName: "SECTION", attributes: ["id", CANARY] } };
       return { node: { backendNodeId: params.backendNodeId, localName: "form", nodeName: "FORM", nodeValue: CANARY, attributes: ["id", CANARY, "class", CANARY, "aria-label", CANARY] } };
     case "DOMSnapshot.captureSnapshot":
       return "raw";
+    case "Overlay.hideHighlight":
+      if (failHide) throw new CdpError(method, "no se pudo");
+      return {};
     default:
       return {};
   }
@@ -135,7 +147,7 @@ async function desktop(port: number, bridge: DesktopBridge, opts: { url?: string
   return { ws, cmds, views, sendView };
 }
 
-async function harness(extra: { lookup?: (h: string) => Promise<string[]> } = {}) {
+async function harness(extra: { lookup?: (h: string) => Promise<string[]>; limits?: Record<string, number> } = {}) {
   const server = createServer();
   servers.push(server);
   const editor = new WebSocketServer({ noServer: true, path: "/ws" });
@@ -152,7 +164,7 @@ async function harness(extra: { lookup?: (h: string) => Promise<string[]> } = {}
     ownIps: () => new Set<string>(),
     lookup: extra.lookup ?? (async () => ["93.184.216.34"]),
     log: (c) => logs.push(c),
-    limits: { openMs: 2000, pickMs: 2000, folderMs: 2000, lookupMs: 200, clearMs: 300 },
+    limits: { openMs: 2000, pickMs: 2000, folderMs: 2000, lookupMs: 200, clearMs: 300, ...extra.limits },
   });
   sessions.push(session);
   const states: unknown[] = [];
@@ -473,4 +485,388 @@ test("clearData: el escritorio dice que falló, no contesta o no hay puente → 
     });
     await assert.rejects(session.clearData(null), isCode("convert"), "puente perdido");
   }
+});
+
+test("navegador integrado: el elegido queda resaltado, «Elemento padre» sube un nivel y el resaltado se quita antes de capturar", async () => {
+  const { port, bridge, session, logs, states } = await harness();
+  const d = await desktop(port, bridge);
+  const who = Symbol("dueño");
+  await session.open(who);
+  await assert.rejects(session.pickParent(who), isCode("noPage"), "sin elegido");
+  await assert.rejects(session.pickParent(Symbol("otro")), isCode("notOwner"));
+  await session.pick(who, new AbortController().signal);
+  const highlights = () => d.cmds.filter((c) => c.method === "Overlay.highlightNode").map((c) => (c.params as CdpParams).backendNodeId);
+  assert.deepEqual(highlights(), [FORM_ID]);
+  const label = await session.pickParent(who);
+  assert.equal(label, "section · 120×31");
+  assert.deepEqual(highlights(), [FORM_ID, PARENT_ID]);
+  assert.ok(!JSON.stringify([label, logs, states]).includes(CANARY));
+  // El padre se busca en el mundo aislado (nunca en el de la página).
+  const resolve = d.cmds.find((c) => c.method === "DOM.resolveNode" && (c.params as CdpParams).backendNodeId === FORM_ID && String((c.params as CdpParams).objectGroup).startsWith("jav-pick-"));
+  assert.equal((resolve!.params as CdpParams).executionContextId, 7);
+  await session.take(who, { region: "element" }, hooks());
+  const order = d.cmds.map((c) => c.method);
+  const hide = order.indexOf("Overlay.hideHighlight");
+  const shot = order.indexOf("Page.captureScreenshot");
+  assert.ok(hide >= 0 && shot > hide && hide < order.indexOf("DOMSnapshot.captureSnapshot"), `sin resaltado en el fantasma ni en la captura: ${order.join(",")}`);
+  d.ws.close();
+});
+
+test("navegador integrado: Esc en la página (`pickEscape`) cancela la elección; carga y fallo de carga llegan al estado", async () => {
+  const { port, bridge, session } = await harness();
+  const d = await desktop(port, bridge);
+  d.ws.removeAllListeners("message");
+  d.ws.on("message", (data, isBinary) => {
+    if (isBinary) return;
+    const msg = JSON.parse(String(data)) as Record<string, unknown>;
+    if (msg.t === "view") {
+      d.views.push(msg);
+      if (msg.op === "open") d.sendView({ state: "open", url: "https://example.com/a?token=x" });
+    } else if (msg.t === "cmd") d.ws.send(JSON.stringify({ t: "res", id: msg.id, result: {} }));
+  });
+  const who = Symbol("dueño");
+  await session.open(who);
+  assert.equal(session.view().href, "https://example.com/a");
+  const picking = session.pick(who, new AbortController().signal);
+  await waitFor(() => d.views.some((v) => v.op === "pick"));
+  d.ws.send(JSON.stringify({ t: "pickEscape" }));
+  await assert.rejects(picking, isCode("canceled"));
+  d.sendView({ loading: true, loadError: null });
+  await waitFor(() => session.view().loading === true);
+  d.sendView({ loading: false, loadError: "offline" });
+  await waitFor(() => session.view().loadError === "offline");
+  d.ws.close();
+});
+
+test("revisión: si el resaltado no se puede quitar no se captura (ni fantasma ni snapshot)", async () => {
+  const { port, bridge, session } = await harness();
+  const d = await desktop(port, bridge);
+  const who = Symbol("dueño");
+  await session.open(who);
+  await session.pick(who, new AbortController().signal);
+  failHide = true;
+  try {
+    await assert.rejects(session.take(who, { region: "page" }, hooks()), isCode("convert"));
+  } finally {
+    failHide = false;
+  }
+  const order = d.cmds.map((c) => c.method);
+  assert.equal(order.includes("Page.captureScreenshot"), false);
+  assert.equal(order.includes("DOMSnapshot.captureSnapshot"), false);
+  d.ws.close();
+});
+
+test("revisión: cancelar la elección manda `pickCancel` al momento aunque la preparación siga colgada", async () => {
+  const { port, bridge, session } = await harness();
+  const d = await desktop(port, bridge);
+  d.ws.removeAllListeners("message");
+  // Escritorio que nunca contesta a `DOM.enable` (preparación colgada).
+  d.ws.on("message", (data, isBinary) => {
+    if (isBinary) return;
+    const msg = JSON.parse(String(data)) as Record<string, unknown>;
+    if (msg.t === "view") {
+      d.views.push(msg);
+      if (msg.op === "open") d.sendView({ state: "open", url: "https://example.com/" });
+    } else if (msg.t === "cmd" && msg.method !== "DOM.enable") d.ws.send(JSON.stringify({ t: "res", id: msg.id, result: {} }));
+  });
+  const who = Symbol("dueño");
+  await session.open(who);
+  const ctrl = new AbortController();
+  const picking = session.pick(who, ctrl.signal);
+  await waitFor(() => d.views.some((v) => v.op === "pick"));
+  ctrl.abort(new CaptureError("canceled"));
+  await assert.rejects(picking, isCode("canceled"));
+  await waitFor(() => d.views.some((v) => v.op === "pickCancel"), 500);
+  d.ws.close();
+});
+
+test("recomprobación: elegir, «Elemento padre» y capturar se excluyen; cancelar mientras se resalta no confirma la elección", async () => {
+  const { port, bridge, session } = await harness();
+  const d = await desktop(port, bridge);
+  d.ws.removeAllListeners("message");
+  let holdHighlight: (() => void) | null = null;
+  d.ws.on("message", (data, isBinary) => {
+    if (isBinary) return;
+    const msg = JSON.parse(String(data)) as Record<string, unknown>;
+    if (msg.t === "view") {
+      d.views.push(msg);
+      if (msg.op === "open") d.sendView({ state: "open", url: "https://example.com/" });
+      return;
+    }
+    if (msg.t !== "cmd") return;
+    d.cmds.push(msg);
+    const method = String(msg.method);
+    const answer = () => d.ws.send(JSON.stringify({ t: "res", id: msg.id, result: reply(method, (msg.params ?? {}) as CdpParams) === "raw" ? {} : reply(method, (msg.params ?? {}) as CdpParams) }));
+    // El resaltado queda colgado hasta soltarlo.
+    if (method === "Overlay.highlightNode") holdHighlight = answer;
+    else answer();
+    if (method === "Overlay.setInspectMode" && (msg.params as CdpParams).mode === "searchForNode") {
+      setTimeout(() => d.ws.send(JSON.stringify({ t: "evt", method: "Overlay.inspectNodeRequested", params: { backendNodeId: FORM_ID } })), 5);
+    }
+  });
+  const who = Symbol("dueño");
+  await session.open(who);
+  const ctrl = new AbortController();
+  const picking = session.pick(who, ctrl.signal);
+  await waitFor(() => holdHighlight !== null);
+  // Mientras se resalta: ni capturar ni subir al padre.
+  await assert.rejects(session.take(who, { region: "viewport" }, hooks()), isCode("busy"));
+  await assert.rejects(session.pickParent(who), isCode("busy"));
+  ctrl.abort(new CaptureError("canceled"));
+  holdHighlight!();
+  await assert.rejects(picking, isCode("canceled"));
+  assert.equal(session.view().picked, false);
+  d.ws.close();
+});
+
+test("tercera revisión: navegar mientras se resalta no confirma un nodo de la página anterior; un resaltado colgado se cancela", async () => {
+  const { port, bridge, session } = await harness();
+  const d = await desktop(port, bridge);
+  d.ws.removeAllListeners("message");
+  let held: (() => void) | null = null;
+  d.ws.on("message", (data, isBinary) => {
+    if (isBinary) return;
+    const msg = JSON.parse(String(data)) as Record<string, unknown>;
+    if (msg.t === "view") {
+      d.views.push(msg);
+      if (msg.op === "open") d.sendView({ state: "open", url: "https://example.com/" });
+      return;
+    }
+    if (msg.t !== "cmd") return;
+    d.cmds.push(msg);
+    const method = String(msg.method);
+    const out = reply(method, (msg.params ?? {}) as CdpParams);
+    const answer = () => d.ws.send(JSON.stringify({ t: "res", id: msg.id, result: out === "raw" ? {} : out }));
+    if (method === "Overlay.highlightNode") held = answer;
+    else answer();
+    if (method === "Overlay.setInspectMode" && (msg.params as CdpParams).mode === "searchForNode") {
+      setTimeout(() => d.ws.send(JSON.stringify({ t: "evt", method: "Overlay.inspectNodeRequested", params: { backendNodeId: FORM_ID } })), 5);
+    }
+  });
+  const who = Symbol("dueño");
+  await session.open(who);
+  // 1) Navegación del marco principal mientras se resalta.
+  const first = session.pick(who, new AbortController().signal);
+  await waitFor(() => held !== null);
+  d.ws.send(JSON.stringify({ t: "evt", method: "Page.frameNavigated", params: { frame: { id: "F1" } } }));
+  await new Promise((r) => setTimeout(r, 30));
+  held!();
+  await assert.rejects(first, isCode("canceled"));
+  assert.equal(session.view().picked, false);
+  // 2) Resaltado que nunca responde: cancelar libera la sesión (capturar ya no da `busy`).
+  held = null;
+  const ctrl = new AbortController();
+  const second = session.pick(who, ctrl.signal);
+  await waitFor(() => held !== null);
+  ctrl.abort(new CaptureError("canceled"));
+  await assert.rejects(second, isCode("canceled"));
+  await assert.rejects(session.take(who, { region: "element" }, hooks()), (e: unknown) => e instanceof CaptureError && e.code !== "busy");
+  d.ws.close();
+});
+
+/** Escritorio falso configurable: `hold` retiene la respuesta de esos métodos (se sueltan con `release`). */
+async function heldDesktop(port: number, bridge: DesktopBridge, hold: Set<string>, opts: { clickEarly?: boolean } = {}) {
+  const d = await desktop(port, bridge);
+  d.ws.removeAllListeners("message");
+  const held = new Map<string, Array<() => void>>();
+  d.ws.on("message", (data, isBinary) => {
+    if (isBinary) return;
+    const msg = JSON.parse(String(data)) as Record<string, unknown>;
+    if (msg.t === "view") {
+      d.views.push(msg);
+      if (msg.op === "open") d.sendView({ state: "open", url: "https://example.com/" });
+      // Clic antes de que acabe la preparación.
+      if (msg.op === "pick" && opts.clickEarly) d.ws.send(JSON.stringify({ t: "picked", backendNodeId: FORM_ID }));
+      return;
+    }
+    if (msg.t !== "cmd") return;
+    d.cmds.push(msg);
+    const method = String(msg.method);
+    const out = reply(method, (msg.params ?? {}) as CdpParams);
+    const answer = () => d.ws.send(JSON.stringify({ t: "res", id: msg.id, result: out === "raw" ? {} : out }));
+    if (hold.has(method)) held.set(method, [...(held.get(method) ?? []), answer]);
+    else answer();
+    if (!opts.clickEarly && method === "Overlay.setInspectMode" && (msg.params as CdpParams).mode === "searchForNode") {
+      setTimeout(() => d.ws.send(JSON.stringify({ t: "evt", method: "Overlay.inspectNodeRequested", params: { backendNodeId: FORM_ID } })), 5);
+    }
+  });
+  const release = (method: string) => {
+    for (const fn of held.get(method) ?? []) fn();
+    held.delete(method);
+  };
+  return { d, held, release };
+}
+
+test("cuarta revisión: el plazo sigue vivo tras el clic; un resaltado colgado no deja `take` ocupado", async () => {
+  const { port, bridge, session } = await harness({ limits: { pickMs: 60 } });
+  const { d } = await heldDesktop(port, bridge, new Set(["Overlay.highlightNode"]));
+  const who = Symbol("dueño");
+  await session.open(who);
+  await assert.rejects(session.pick(who, new AbortController().signal), isCode("canceled"));
+  // Libre para capturar; y como el resaltado pudo pintarse, se quita (y se confirma) antes de la captura de pantalla.
+  await session.take(who, { region: "viewport" }, hooks()).catch(() => {});
+  const order = d.cmds.map((c) => c.method);
+  const hide = order.indexOf("Overlay.hideHighlight");
+  const shot = order.indexOf("Page.captureScreenshot");
+  assert.ok(hide >= 0 && (shot === -1 || hide < shot), order.join(","));
+  d.ws.close();
+});
+
+test("cuarta revisión: un clic anterior al fin de la preparación seguido de una recarga no confirma el nodo", async () => {
+  const { port, bridge, session } = await harness();
+  const { d, release } = await heldDesktop(port, bridge, new Set(["Overlay.setInspectMode"]), { clickEarly: true });
+  const who = Symbol("dueño");
+  await session.open(who);
+  const picking = session.pick(who, new AbortController().signal);
+  await waitFor(() => d.cmds.some((c) => c.method === "Overlay.setInspectMode"));
+  // Recarga de la misma URL antes del acuse de la preparación.
+  d.ws.send(JSON.stringify({ t: "evt", method: "Page.frameNavigated", params: { frame: { id: "F1" } } }));
+  await new Promise((r) => setTimeout(r, 30));
+  release("Overlay.setInspectMode");
+  await assert.rejects(picking, isCode("canceled"));
+  assert.equal(session.view().picked, false);
+  d.ws.close();
+});
+
+test("cuarta revisión: «Elemento padre» no confirma tras navegar y su plazo libera la sesión", async () => {
+  const { port, bridge, session } = await harness({ limits: { parentMs: 80 } });
+  const hold = new Set<string>();
+  const { d, release } = await heldDesktop(port, bridge, hold);
+  const who = Symbol("dueño");
+  await session.open(who);
+  await session.pick(who, new AbortController().signal);
+  // 1) Navegación mientras se resalta el padre: no se confirma una etiqueta caducada.
+  hold.add("Overlay.highlightNode");
+  const parent = session.pickParent(who);
+  await waitFor(() => d.cmds.filter((c) => c.method === "Overlay.highlightNode").length === 2);
+  d.ws.send(JSON.stringify({ t: "evt", method: "Page.frameNavigated", params: { frame: { id: "F1" } } }));
+  await new Promise((r) => setTimeout(r, 20));
+  release("Overlay.highlightNode");
+  await assert.rejects(parent, isCode("canceled"));
+  assert.equal(session.view().picked, false);
+  // 2) Sin respuesta: el plazo la cancela y capturar ya no da `busy`.
+  hold.delete("Overlay.highlightNode");
+  await session.pick(who, new AbortController().signal);
+  assert.equal(session.view().picked, true);
+  hold.add("DOM.resolveNode");
+  await assert.rejects(session.pickParent(who), isCode("canceled"));
+  hold.delete("DOM.resolveNode");
+  release("DOM.resolveNode");
+  const out = await session.take(who, { region: "viewport" }, hooks()).then(() => "ok", (e: unknown) => (e instanceof CaptureError ? e.code : "otro"));
+  assert.notEqual(out, "busy");
+  d.ws.close();
+});
+
+test("quinta revisión: «Elemento padre» no confirma si se abren DevTools durante el último paso", async () => {
+  const { port, bridge, session } = await harness();
+  const hold = new Set<string>();
+  const { d, release } = await heldDesktop(port, bridge, hold);
+  const who = Symbol("dueño");
+  await session.open(who);
+  await session.pick(who, new AbortController().signal);
+  hold.add("Overlay.highlightNode");
+  const parent = session.pickParent(who);
+  await waitFor(() => d.cmds.filter((c) => c.method === "Overlay.highlightNode").length === 2);
+  d.sendView({ devtools: true });
+  await waitFor(() => session.view().devtools === true);
+  release("Overlay.highlightNode");
+  await assert.rejects(parent, isCode("canceled"));
+  d.ws.close();
+});
+
+test("quinta revisión: un acuse tardío de quitar el resaltado no borra la obligación de un resaltado posterior", async () => {
+  const { port, bridge, session } = await harness();
+  const hold = new Set<string>();
+  const { d, release } = await heldDesktop(port, bridge, hold);
+  const who = Symbol("dueño");
+  await session.open(who);
+  await session.pick(who, new AbortController().signal);
+  // Captura que se cancela con la retirada del resaltado aún sin acuse.
+  hold.add("Overlay.hideHighlight");
+  const ctrl = new AbortController();
+  const first = session.take(who, { region: "viewport" }, hooks(ctrl.signal));
+  await waitFor(() => d.cmds.some((c) => c.method === "Overlay.hideHighlight"));
+  ctrl.abort(new CaptureError("canceled"));
+  await assert.rejects(first);
+  // Nueva elección (resalta otra vez) y llega el acuse viejo.
+  hold.delete("Overlay.hideHighlight");
+  await session.pick(who, new AbortController().signal);
+  release("Overlay.hideHighlight");
+  await new Promise((r) => setTimeout(r, 20));
+  const before = d.cmds.length;
+  await session.take(who, { region: "viewport" }, hooks()).catch(() => {});
+  const order = d.cmds.slice(before).map((c) => c.method);
+  const hide = order.indexOf("Overlay.hideHighlight");
+  const shot = order.indexOf("Page.captureScreenshot");
+  assert.ok(hide >= 0 && (shot === -1 || hide < shot), order.join(","));
+  d.ws.close();
+});
+
+test("quinta revisión: cada operación usa su propio grupo de objetos CDP", async () => {
+  const { port, bridge, session } = await harness();
+  const { d } = await heldDesktop(port, bridge, new Set());
+  const who = Symbol("dueño");
+  await session.open(who);
+  await session.pick(who, new AbortController().signal);
+  await session.pickParent(who);
+  const groups = new Set(d.cmds.filter((c) => c.method === "DOM.resolveNode").map((c) => String((c.params as CdpParams).objectGroup)));
+  assert.ok(groups.size >= 2, [...groups].join(","));
+  for (const g of groups) assert.match(g, /^jav-pick-\d+$/);
+  d.ws.close();
+});
+
+test("revisión final: elegir sale del modo de inspección antes de resaltar; nada lo borra después", async () => {
+  const { port, bridge, session } = await harness();
+  const { d } = await heldDesktop(port, bridge, new Set());
+  const who = Symbol("dueño");
+  await session.open(who);
+  await session.pick(who, new AbortController().signal);
+  await new Promise((r) => setTimeout(r, 20));
+  const order = d.cmds.map((c) => `${c.method}${c.method === "Overlay.setInspectMode" ? `:${(c.params as CdpParams).mode}` : ""}`);
+  const lastHighlight = order.lastIndexOf("Overlay.highlightNode");
+  const none = order.lastIndexOf("Overlay.setInspectMode:none");
+  assert.ok(none >= 0 && none < lastHighlight, order.join(","));
+  assert.deepEqual(order.slice(lastHighlight + 1).filter((m) => m.startsWith("Overlay.")), [], "nada borra el resaltado al terminar");
+  d.ws.close();
+});
+
+test("revisión final: una captura cancelada con la salida de inspección pendiente no oculta el resaltado de un padre nuevo", async () => {
+  const { port, bridge, session } = await harness();
+  const hold = new Set<string>();
+  const { d, release } = await heldDesktop(port, bridge, hold);
+  const who = Symbol("dueño");
+  await session.open(who);
+  await session.pick(who, new AbortController().signal);
+  hold.add("Overlay.setInspectMode");
+  const ctrl = new AbortController();
+  const take = session.take(who, { region: "viewport" }, hooks(ctrl.signal));
+  await waitFor(() => d.cmds.filter((c) => c.method === "Overlay.setInspectMode").length >= 3);
+  ctrl.abort(new CaptureError("canceled"));
+  await assert.rejects(take);
+  hold.delete("Overlay.setInspectMode");
+  await session.pickParent(who);
+  const before = d.cmds.length;
+  release("Overlay.setInspectMode");
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(d.cmds.slice(before).some((c) => c.method === "Overlay.hideHighlight"), false, "la captura cancelada no manda hideHighlight");
+  d.ws.close();
+});
+
+test("revisión final: DevTools abiertas y cerradas antes del acuse invalidan «Elemento padre»", async () => {
+  const { port, bridge, session } = await harness();
+  const hold = new Set<string>();
+  const { d, release } = await heldDesktop(port, bridge, hold);
+  const who = Symbol("dueño");
+  await session.open(who);
+  await session.pick(who, new AbortController().signal);
+  hold.add("Overlay.highlightNode");
+  const parent = session.pickParent(who);
+  await waitFor(() => d.cmds.filter((c) => c.method === "Overlay.highlightNode").length === 2);
+  d.sendView({ devtools: true });
+  await waitFor(() => session.view().devtools === true);
+  d.sendView({ devtools: false });
+  await waitFor(() => session.view().devtools === false);
+  release("Overlay.highlightNode");
+  await assert.rejects(parent, isCode("canceled"));
+  d.ws.close();
 });

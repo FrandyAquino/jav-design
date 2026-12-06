@@ -3,6 +3,7 @@
 // tests/editor/features/capture/captureSettingsModel.test.ts.
 import type { CaptureBrowserState } from "../../../core/editorProtocol.ts";
 import { CaptureRequestError } from "../../services/captureClient.ts";
+import { CAPTURE_SEARCH_ENGINES, searchEngineLabel, type CaptureSearchEngine } from "../../../core/web/captureSearch.ts";
 
 export const CAPTURE_MENU_LABEL = "Capturar web…";
 export const CAPTURE_MENU_TIP = "Abre un navegador para capturar lo que ves como capas";
@@ -86,3 +87,9 @@ export function clearLabel(phase: ClearPhase): string {
 
 /** ¿Hay un plazo de 4 s corriendo en esta fase? (la vista arma un único temporizador por fase). */
 export const clearHasTimer = (phase: ClearPhase): boolean => phase === "confirm" || phase === "done";
+
+// ── Navegador integrado: buscador de la barra ──
+export const ENGINE_TITLE = "Buscador";
+export const ENGINE_HELP = "Lo que escribas en la barra del navegador de captura y no sea una dirección se busca aquí.";
+/** Opciones del selector (lista cerrada de `core/web/captureSearch.ts`). */
+export const ENGINE_OPTIONS: readonly { value: CaptureSearchEngine; label: string }[] = CAPTURE_SEARCH_ENGINES.map((value) => ({ value, label: searchEngineLabel(value) }));

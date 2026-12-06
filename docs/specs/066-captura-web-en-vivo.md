@@ -908,6 +908,18 @@ export function rasterTargets(tree: WebTree, input: RasterInput): RasterTarget[]
 ### Fase 6 · Extensión
 - [ ] No se implementa sin una decisión nueva de la persona con datos de uso (D16).
 
+## Navegador integrado (tras la fase 4)
+
+La vista integrada pasa a ser un navegador de verdad. Se fija aquí:
+
+- **Barra**: placeholder «Busca o escribe una dirección». `core/web/captureSearch.ts · addressIntent`: dirección = `http(s)://…`, `localhost`, IP o nombre con punto (con puerto y ruta); todo lo demás (también `javascript:`, `data:`, `file:`, `about:` y cualquier texto con espacios o controles) se busca como texto. Las direcciones siguen la comprobación local de 025 y `decideLive` en el servidor.
+- **Búsqueda**: `capture:search {ref, query}` → `capture:navigated`. Solo viaja el texto (`cleanQuery`); el servidor construye la URL con `searchUrl(engine, query)`: origen https fijo por buscador (DuckDuckGo por defecto, Google, Bing, Brave Search) y un único parámetro `q` con `URLSearchParams`. Ajustes › General › «Navegador de captura» › «Buscador» (`capture.json · engine`).
+- **Historial**: solo en memoria del servidor (≤ 200 entradas; se pierde al cerrar Jav; nunca en disco). Se decidió así tras cinco revisiones cruzadas: guardarlo en `JAV_PRIVATE_DIR` con varios servidores que comparten la carpeta daba carreras entre procesos que Node no puede cerrar sin un candado del sistema. Visitas = `origen + ruta` de páginas http(s) que la persona tiene abiertas, registradas solo al cambiar de página (las de resultados de los buscadores no cuentan); búsquedas = el texto. `capture:history` / `capture:historyDelete {id | all}` → `capture:history {entries}`; «Cerrar sesión y borrar datos» también lo vacía. En el editor: sugerencias bajo la barra (`combobox` + `listbox`, ↑/↓, Enter, Esc, Mayús+Supr quita) y el panel «Historial» (reabrir, quitar, «Borrar historial» con confirmación en dos clics; pie «Solo en esta sesión: se borra al cerrar Jav Design.»).
+- **Elegir elemento**: el resaltado al pasar el puntero muestra etiqueta y tamaño (lo pinta Chromium en la vista; no viaja). Esc con el foco en la página cancela (`before-input-event` → `{t: "pickEscape"}`). El elegido queda resaltado (`Overlay.highlightNode`, añadido a la lista blanca con `Overlay.hideHighlight`) y se quita antes de capturar. «Elemento padre» (`ArrowUpToLine`) → `capture:parent` → `capture:picked {label}`: el padre (`parentElement`, sin subir a `<html>`) se resuelve en el mundo aislado.
+- **Carga**: `capture:state` gana `loading` y `loadError` (`CAPTURE_LOAD_ERRORS`: `offline` | `failed`); Recargar gira mientras carga y la barra dice «Sin conexión a internet. Comprueba la red y recarga.» o «No se pudo cargar la página. Comprueba la dirección y recarga.».
+- **Exportar**: elemento, lo visible o página entera entran como capas por el camino de siempre (`webCommit`, un lote, un ⌘Z, «Tú»). PNG/HTML desde la barra: fuera de este ciclo.
+- **Chrome con ventana**: sin barra de dirección propia (usa la de Chrome); sus visitas sí entran en el historial.
+
 ## Preguntas abiertas
 
 Ninguna bloquea las fases 2–5. Decididas arriba de forma reversible:

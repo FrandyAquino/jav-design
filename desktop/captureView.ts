@@ -13,7 +13,7 @@
 //
 // Sin `electron` en tiempo de ejecución: las clases (`WebContentsView`, `session`) llegan inyectadas y los tipos son
 // estructurales (subconjunto de los de Electron; `tests/desktop/captureView.test.ts` comprueba que los reales encajan).
-import type { CaptureBlockKind, CaptureBrowserState } from "../src/core/editorProtocol.ts";
+import type { CaptureBlockKind, CaptureBrowserState, CaptureLoadError } from "../src/core/editorProtocol.ts";
 import type { LiveContext } from "../src/core/web/livePolicy.ts";
 import { type CaptureNet, type CaptureNetSession, installCaptureNet, stripHash } from "./captureNet.ts";
 import { type LocalFolder, type LocalFolderSession, registerLocalFolder } from "./localFolder.ts";
@@ -25,6 +25,8 @@ import {
   capturePartition,
   capturePreferences,
   detachedByDevtools,
+  isEscapeDown,
+  loadErrorOf,
   navigationDecision,
   openDecision,
   openerOrigins,
@@ -80,8 +82,14 @@ export interface CaptureContents {
   on(event: "did-navigate-in-page", listener: () => void): unknown;
   on(event: "did-finish-load", listener: () => void): unknown;
   on(event: "render-process-gone", listener: () => void): unknown;
+  on(event: "devtools-opened", listener: () => void): unknown;
   on(event: "devtools-closed", listener: () => void): unknown;
   on(event: "destroyed", listener: () => void): unknown;
+  // Navegador integrado: carga, fallo de carga y Esc durante «Elegir elemento».
+  on(event: "did-start-loading", listener: () => void): unknown;
+  on(event: "did-stop-loading", listener: () => void): unknown;
+  on(event: "did-fail-load", listener: (event: unknown, errorCode: number, errorDescription: string, validatedURL: string, isMainFrame: boolean) => void): unknown;
+  on(event: "before-input-event", listener: (event: PreventableEvent, input: { type: string; key: string; isAutoRepeat?: boolean }) => void): unknown;
 }
 
 export interface CaptureViewInstance {
@@ -125,6 +133,10 @@ export interface CaptureViewState {
   canBack: boolean;
   canForward: boolean;
   devtools: boolean;
+  /** La página está cargando (navegador integrado). */
+  loading: boolean;
+  /** El marco principal no cargó (`did-fail-load`): sin conexión u otro fallo. Se borra al empezar otra carga. */
+  loadError: CaptureLoadError | null;
 }
 
 export interface CaptureViewOptions<V> {
@@ -145,6 +157,8 @@ export interface CaptureViewOptions<V> {
   zoomFactor?(): number;
   /** Partición aleatoria en pruebas. */
   random?(): string;
+  /** Esc pulsado en la página mientras la trampa está puesta (`setEscapeTrap`): no llega a la página. */
+  onEscape?(): void;
 }
 
 export interface CaptureView {
@@ -162,6 +176,11 @@ export interface CaptureView {
   /** CDP por el depurador de la vista (la lista blanca y el mundo aislado los aplica el puente, F4-T5). */
   send(method: string, params?: Record<string, unknown>, sessionId?: string): Promise<unknown>;
   onCdpEvent(listener: (method: string, params: unknown, sessionId?: string) => void): () => void;
+  /**
+   * «Elegir elemento» en curso: Esc en la página (que tiene el foco del teclado) cancela la elección en vez de
+   * llegarle a la página (`onEscape`).
+   */
+  setEscapeTrap(on: boolean): void;
   /** Cierra la vista (idempotente). Con partición en memoria, borra además lo que guardó. */
   close(): void;
 }
@@ -216,6 +235,9 @@ export function createCaptureView<V extends CaptureViewInstance, S extends Captu
 
   let state: CaptureBrowserState = "opening";
   let devtools = false;
+  let loading = false;
+  let loadError: CaptureLoadError | null = null;
+  let escapeTrap = false;
   let closed = false;
   let lastKey = "";
   const cdpListeners = new Set<(method: string, params: unknown, sessionId?: string) => void>();
@@ -234,7 +256,8 @@ export function createCaptureView<V extends CaptureViewInstance, S extends Captu
         // `webContents` a medio destruir: sin URL ni historial.
       }
     }
-    return { state, url, canBack, canForward, devtools: state === "open" && devtools };
+    const open = state === "open";
+    return { state, url, canBack, canForward, devtools: open && devtools, loading: open && loading, loadError: open ? loadError : null };
   };
   const emit = () => {
     const s = snapshot();
@@ -296,6 +319,33 @@ export function createCaptureView<V extends CaptureViewInstance, S extends Captu
   contents.on("did-navigate", emit);
   contents.on("did-navigate-in-page", emit);
   contents.on("did-finish-load", emit);
+  contents.on("did-start-loading", () => {
+    loading = true;
+    loadError = null;
+    emit();
+  });
+  contents.on("did-stop-loading", () => {
+    loading = false;
+    emit();
+  });
+  contents.on("did-fail-load", (_event, errorCode, _description, _url, isMainFrame) => {
+    // Nunca la descripción ni la URL: solo la clase del fallo (y un código fijo en el registro).
+    const kind = loadErrorOf(errorCode, isMainFrame);
+    if (!kind) return;
+    loadError = kind;
+    log(`captureView:loadError:${kind}`);
+    emit();
+  });
+  contents.on("before-input-event", (event, input) => {
+    if (!escapeTrap || closed || !isEscapeDown(input)) return;
+    event.preventDefault();
+    escapeTrap = false;
+    try {
+      options.onEscape?.();
+    } catch {
+      log("captureView:onEscape");
+    }
+  });
   contents.on("render-process-gone", () => {
     if (closed) return;
     log("captureView:crashed");
@@ -350,6 +400,14 @@ export function createCaptureView<V extends CaptureViewInstance, S extends Captu
       emit();
     }
   });
+  // En Electron 44 abrir DevTools no suelta el depurador (sprint-07 › acreditación): se avisa igual, para que lo que
+  // esté en curso (elegir, «Elemento padre») se invalide y no se capture con DevTools abiertas (D13).
+  contents.on("devtools-opened", () => {
+    if (!alive() || devtools) return;
+    log("captureView:devtools");
+    devtools = true;
+    emit();
+  });
   contents.on("devtools-closed", () => {
     if (!alive() || !devtools) return;
     if (attach()) devtools = false;
@@ -386,6 +444,9 @@ export function createCaptureView<V extends CaptureViewInstance, S extends Captu
     closed = true;
     state = "closed";
     devtools = false;
+    loading = false;
+    loadError = null;
+    escapeTrap = false;
     cdpListeners.clear();
     try {
       net.dispose();
@@ -426,6 +487,9 @@ export function createCaptureView<V extends CaptureViewInstance, S extends Captu
   const api: CaptureView = {
     partition,
     state: snapshot,
+    setEscapeTrap(on) {
+      escapeTrap = on === true && !closed;
+    },
     navigate(url) {
       if (!requireOpen() || typeof url !== "string") return false;
       let href: string;

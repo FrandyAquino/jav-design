@@ -68,6 +68,8 @@ test("capture:state con fuente: solo `desktop` + `embedded` estrictos activan la
     canForward: false,
     picked: false,
     devtools: true,
+    loading: false,
+    loadError: null,
   });
   // Servidor sin puente: la forma de la fase 2, sin campos de la vista integrada.
   assert.deepEqual(captureViewOf({ state: "open", url: "a.com/", embedded: true, picked: true }), { state: "open", url: "a.com/", blocked: null });

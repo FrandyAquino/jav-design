@@ -4,7 +4,9 @@ import {
   CAPTURE_BROWSER_STATES,
   CAPTURE_DELAYS,
   CAPTURE_EMBED_UNAVAILABLE,
+  CAPTURE_LOAD_ERRORS,
   CAPTURE_NAV_OPS,
+  DESKTOP_CAPTURE_LIMITS,
   CAPTURE_REGIONS,
   LIVE_CAPTURE_LIMITS,
   CAPTURE_COMPONENTIZE_DEFAULT,
@@ -16,6 +18,8 @@ import {
   type CaptureSourceName,
 } from "../../core/editorProtocol.ts";
 import { isWebDevice } from "../../core/web/devices.ts";
+import { CAPTURE_SEARCH_LIMITS, cleanQuery, isSearchEngine, searchUrl } from "../../core/web/captureSearch.ts";
+import type { CaptureHistory } from "../web/captureHistory.ts";
 import { CAPTURE_RESULT_KEYS, captureFailureOf, type CaptureRpc, type CaptureTarget } from "../api/captureRpc.ts";
 import { CAPTURE_SETTINGS_INVALID, CAPTURE_SETTINGS_SAVE_FAILED, CaptureSettingsError, type LiveCaptureSettings } from "../web/captureSettings.ts";
 import { CaptureError, type CaptureView, type LiveCaptureSession } from "../web/captureSource.ts";
@@ -88,9 +92,29 @@ const DESKTOP_REPLY_TYPE: Readonly<Record<DesktopCaptureMessageType, string | nu
 export const isDesktopCaptureMessageType = (t: unknown): t is DesktopCaptureMessageType =>
   typeof t === "string" && (DESKTOP_CAPTURE_MESSAGE_TYPES as readonly string[]).includes(t);
 
+/**
+ * Navegador integrado (contrato en `core/editorProtocol.ts`). `capture:search` y `capture:parent` solo para el dueño
+ * de la vista integrada (como `capture:navigate` y `capture:pick`); el historial, para cualquier socket del editor
+ * (es dato de la persona, no del navegador abierto), nunca para el RPC ni el MCP.
+ */
+export const BROWSER_CAPTURE_MESSAGE_TYPES = Object.freeze(["capture:search", "capture:parent", "capture:history", "capture:historyDelete"] as const);
+export type BrowserCaptureMessageType = (typeof BROWSER_CAPTURE_MESSAGE_TYPES)[number];
+
+const BROWSER_REPLY_TYPE: Readonly<Record<BrowserCaptureMessageType, string>> = Object.freeze({
+  "capture:search": "capture:navigated",
+  "capture:parent": "capture:picked",
+  "capture:history": "capture:history",
+  "capture:historyDelete": "capture:history",
+});
+
+export const isBrowserCaptureMessageType = (t: unknown): t is BrowserCaptureMessageType =>
+  typeof t === "string" && (BROWSER_CAPTURE_MESSAGE_TYPES as readonly string[]).includes(t);
+
+const HISTORY_ID = new RegExp(`^[a-f0-9]{8,${CAPTURE_SEARCH_LIMITS.idChars}}$`);
+
 /** Lo que el manejador usa de la vista integrada (sesión, su `captureRpc` y quién es el renderer nativo). */
 export interface DesktopCaptureDeps {
-  session: Pick<DesktopCaptureSession, "view" | "owner" | "open" | "close" | "release" | "clearData" | "onView" | "available" | "navigate" | "nav" | "viewRect" | "pick" | "device" | "openFolder">;
+  session: Pick<DesktopCaptureSession, "view" | "owner" | "open" | "close" | "release" | "clearData" | "onView" | "available" | "navigate" | "nav" | "viewRect" | "pick" | "pickParent" | "device" | "openFolder">;
   capture: Pick<CaptureRpc, "take">;
   /** `hub.isNativeEditor(ws)`: solo el renderer nativo controla la vista integrada. */
   isNative(ws: WebSocket): boolean;
@@ -107,6 +131,11 @@ export interface CaptureMessageDeps {
   now?: () => number;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (t: unknown) => void;
+  /**
+   * Historial del navegador integrado (búsquedas y páginas visitadas, dato privado). Sin él, `capture:history*`
+   * responde una lista vacía y no se guarda nada.
+   */
+  history?: Pick<CaptureHistory, "list" | "addVisit" | "addSearch" | "remove" | "clear">;
   /**
    * Vista integrada del escritorio (F4-T4). Sin ella todo es como en la fase 2. Con ella, `capture:open` elige por
    * socket: la vista integrada si hay puente **y** el socket es el renderer nativo; si no, Chrome con ventana (al
@@ -133,7 +162,13 @@ const failure = (code: CaptureErrorCode) => captureFailureOf(new CaptureError(co
 
 /** Respuesta a un `capture:*` sin captura (`JAV_WEB_IMPORT=0` o sin sesión): `disabled` con su texto fijo. */
 export function captureDisabledReply(ws: WebSocket, msg: Msg): void {
-  const type = isCaptureMessageType(msg.type) ? REPLY_TYPE[msg.type] : isDesktopCaptureMessageType(msg.type) ? DESKTOP_REPLY_TYPE[msg.type] : null;
+  const type = isCaptureMessageType(msg.type)
+    ? REPLY_TYPE[msg.type]
+    : isDesktopCaptureMessageType(msg.type)
+      ? DESKTOP_REPLY_TYPE[msg.type]
+      : isBrowserCaptureMessageType(msg.type)
+        ? BROWSER_REPLY_TYPE[msg.type]
+        : null;
   if (type) send(ws, { type, ref: refOf(msg.ref), ok: false, ...failure("disabled") });
 }
 
@@ -163,6 +198,8 @@ export function captureStateMessageFor(v: CaptureView, source: CaptureSourceName
     canForward: desktop && v?.canForward === true,
     picked: desktop && v?.picked === true,
     devtools: desktop && v?.devtools === true,
+    loading: desktop && v?.loading === true,
+    loadError: desktop && v?.loadError !== undefined && v.loadError !== null && CAPTURE_LOAD_ERRORS.includes(v.loadError) ? v.loadError : null,
   };
 }
 
@@ -176,8 +213,11 @@ function summaryOf(result: unknown): Body {
 
 const settingsError = (err: unknown) => (err instanceof CaptureSettingsError ? err.message : CAPTURE_SETTINGS_SAVE_FAILED);
 
+/** Ajustes tal como los ve el editor: «Recordar sesiones» y el buscador (lista cerrada). */
+const settingsBody = (v: { remember?: unknown; engine?: unknown }) => ({ remember: v.remember === true, engine: isSearchEngine(v.engine) ? v.engine : "duckduckgo" });
+
 export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
-  const { settings, targetOf } = deps;
+  const { settings, targetOf, history } = deps;
   const now = deps.now ?? Date.now;
   const setTimer = deps.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
   const clearTimer = deps.clearTimer ?? ((t: unknown) => clearTimeout(t as ReturnType<typeof setTimeout>));
@@ -247,6 +287,8 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
     throttles.delete(who);
   };
 
+  /** Última página registrada en el historial por fuente (se registra al cambiar, no en cada estado). */
+  const lastVisit = new Map<Lane, string | null>();
   // Un único oyente por sesión: lo que entrega (con la URL de la pestaña) se filtra aquí por dueño y por la fuente
   // que ese socket eligió.
   for (const lane of lanes) {
@@ -254,7 +296,16 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
       const who = lane.session.owner();
       if (who === null) return;
       const ws = sockets.get(who);
-      if (ws && laneOf(ws) === lane) pushState(who, v, lane);
+      if (!ws || laneOf(ws) !== lane) return;
+      // Historial: solo `origen + ruta` de páginas http(s) que la persona tiene abiertas (nunca query ni fragmento), y
+      // solo al cambiar de página: otros cambios de estado (elegir, cargar, DevTools) no vuelven a registrar la misma
+      // visita, que la persona pudo haber quitado del historial.
+      const href = v?.state === "open" && typeof v.href === "string" ? v.href : null;
+      if (href !== lastVisit.get(lane)) {
+        lastVisit.set(lane, href);
+        if (href) history?.addVisit(href);
+      }
+      pushState(who, v, lane);
     });
   }
 
@@ -397,7 +448,46 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
     send(ws, { type, ref, ...body });
   }
 
+  /** Navegador integrado: búsqueda, «Elemento padre» e historial (campo a campo). */
+  async function handleBrowser(ws: WebSocket, who: symbol, msg: Msg & { type: BrowserCaptureMessageType }, ref: string | null): Promise<void> {
+    const type = BROWSER_REPLY_TYPE[msg.type];
+    const entries = () => history?.list() ?? [];
+    if (msg.type === "capture:history") return send(ws, { type, ref, ok: true, entries: entries() });
+    if (msg.type === "capture:historyDelete") {
+      const all = msg.all === true;
+      const id = msg.id;
+      if (!all && (typeof id !== "string" || !HISTORY_ID.test(id))) return send(ws, { type, ref, ok: false, ...failure("convert"), entries: entries() });
+      if (all) history?.clear();
+      else history?.remove(id as string);
+      return send(ws, { type, ref, ok: true, entries: entries() });
+    }
+    const lane = laneOf(ws);
+    const view = lane.desktop;
+    if (view === null || lane.session.owner() !== who) return send(ws, { type, ref, ok: false, ...failure("notOwner") });
+    let body: Body;
+    try {
+      if (msg.type === "capture:search") {
+        const query = cleanQuery(msg.query);
+        if (!query) throw new CaptureError("convert");
+        // La URL la construye el servidor con el buscador de los ajustes: el cliente solo manda el texto.
+        const url = searchUrl(settings.get().engine, query);
+        // `searchUrl` ya recorta el texto para que la URL quepa; nunca se registra algo que no se puede abrir.
+        if (!url || url.length > DESKTOP_CAPTURE_LIMITS.urlChars) throw new CaptureError("convert");
+        history?.addSearch(query);
+        const r = await view.navigate(who, url);
+        body = r.ok ? { ok: true } : { ok: false, blocked: r.blocked };
+      } else {
+        const label = await view.pickParent(who);
+        body = { ok: true, label };
+      }
+    } catch (err) {
+      body = { ok: false, ...captureFailureOf(err) };
+    }
+    send(ws, { type, ref, ...body });
+  }
+
   return async function handleCapture(ws: WebSocket, msg: Msg): Promise<void> {
+    if (isBrowserCaptureMessageType(msg.type)) return handleBrowser(ws, identityOf(ws), msg as Msg & { type: BrowserCaptureMessageType }, refOf(msg.ref));
     if (isDesktopCaptureMessageType(msg.type)) return handleDesktop(ws, identityOf(ws), msg as Msg & { type: DesktopCaptureMessageType }, refOf(msg.ref));
     if (!isCaptureMessageType(msg.type)) return;
     const ref = refOf(msg.ref);
@@ -454,19 +544,28 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
           type: "capture:settings",
           ref,
           ok: true,
-          settings: { remember: settings.get().remember === true },
+          settings: settingsBody(settings.get()),
           browserOpen: v.state === "open" || v.state === "opening",
         });
       }
       case "capture:saveSettings": {
-        const remember = msg.remember;
         const v = session.view();
         const browserOpen = v.state === "open" || v.state === "opening";
-        const current = () => ({ remember: settings.get().remember === true });
-        if (typeof remember !== "boolean") return send(ws, { type: "capture:settings", ref, ok: false, error: CAPTURE_SETTINGS_INVALID, settings: current(), browserOpen });
+        const current = () => settingsBody(settings.get());
+        // Campo a campo: `remember` booleano y `engine` de la lista cerrada; al menos uno.
+        const patch: { remember?: boolean; engine?: string } = {};
+        if (msg.remember !== undefined) {
+          if (typeof msg.remember !== "boolean") return send(ws, { type: "capture:settings", ref, ok: false, error: CAPTURE_SETTINGS_INVALID, settings: current(), browserOpen });
+          patch.remember = msg.remember;
+        }
+        if (msg.engine !== undefined) {
+          if (!isSearchEngine(msg.engine)) return send(ws, { type: "capture:settings", ref, ok: false, error: CAPTURE_SETTINGS_INVALID, settings: current(), browserOpen });
+          patch.engine = msg.engine;
+        }
+        if (patch.remember === undefined && patch.engine === undefined) return send(ws, { type: "capture:settings", ref, ok: false, error: CAPTURE_SETTINGS_INVALID, settings: current(), browserOpen });
         try {
-          const saved = await settings.update({ remember });
-          return send(ws, { type: "capture:settings", ref, ok: true, settings: { remember: saved.remember === true }, browserOpen });
+          const saved = await settings.update(patch);
+          return send(ws, { type: "capture:settings", ref, ok: true, settings: settingsBody(saved), browserOpen });
         } catch (err) {
           return send(ws, { type: "capture:settings", ref, ok: false, error: settingsError(err), settings: current(), browserOpen });
         }
@@ -489,6 +588,8 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
             if (body.ok === true) body = { ok: false, ...captureFailureOf(err) };
           }
         }
+        // El historial del navegador integrado también es dato del navegador de captura: se borra con lo demás.
+        history?.clear();
         return send(ws, { type: "capture:cleared", ref, ...body });
       }
     }

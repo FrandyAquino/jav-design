@@ -56,10 +56,11 @@ function fakeConnector() {
 
 /** Vista falsa con un depurador falso detrás (`send`). */
 function fakeView(answer: (method: string, params: Record<string, unknown>, sessionId?: string) => unknown = () => ({})) {
-  let state: CaptureViewState = { state: "open", url: "https://example.com/", canBack: false, canForward: false, devtools: false };
+  let state: CaptureViewState = { state: "open", url: "https://example.com/", canBack: false, canForward: false, devtools: false, loading: false, loadError: null };
   const cdp: { method: string; params: Record<string, unknown>; sessionId?: string }[] = [];
   const rects: unknown[] = [];
   const folders: string[] = [];
+  const traps: boolean[] = [];
   const listeners = new Set<(method: string, params: unknown, sessionId?: string) => void>();
   let onState: (s: CaptureViewState) => void = () => {};
   let closed = 0;
@@ -79,6 +80,7 @@ function fakeView(answer: (method: string, params: Record<string, unknown>, sess
       listeners.add(fn);
       return () => listeners.delete(fn);
     },
+    setEscapeTrap: (on) => void traps.push(on),
     close: () => {
       closed += 1;
       state = { ...state, state: "closed", url: null };
@@ -89,6 +91,7 @@ function fakeView(answer: (method: string, params: Record<string, unknown>, sess
     cdp,
     rects,
     folders,
+    traps,
     closed: () => closed,
     event: (method: string, params: unknown, sessionId?: string) => {
       for (const fn of [...listeners]) fn(method, params, sessionId);
@@ -133,6 +136,7 @@ function make(opts: { answer?: Parameters<typeof fakeView>[0]; ipc?: () => boole
   const ipc: string[] = [];
   const logs: string[] = [];
   const created: { remember: boolean }[] = [];
+  let escape: () => void = () => {};
   const bridge = createCaptureBridge({
     url: opts.url ?? (() => bridgeUrl(4910)),
     sendToken: (token) => {
@@ -140,9 +144,10 @@ function make(opts: { answer?: Parameters<typeof fakeView>[0]; ipc?: () => boole
       return opts.ipc ? opts.ipc() : true;
     },
     connect: net.connect,
-    createView: ({ remember, onState }) => {
+    createView: ({ remember, onState, onEscape }) => {
       created.push({ remember });
       v.bind(onState);
+      escape = onEscape;
       return v.view;
     },
     remember: async () => false,
@@ -160,7 +165,7 @@ function make(opts: { answer?: Parameters<typeof fakeView>[0]; ipc?: () => boole
     net.deliver({ t: "view", op: "open" });
     await flush();
   };
-  return { bridge, net, v, timers, ipc, logs, created, ready };
+  return { bridge, net, v, timers, ipc, logs, created, ready, escape: () => escape() };
 }
 
 const cmd = (id: number, method: string, params: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) => ({ t: "cmd", id, method, params, ...extra });
@@ -364,7 +369,7 @@ test("vista: se crea con «Recordar sesiones» de los ajustes, sube su estado y 
   await ready();
   assert.deepEqual(created, [{ remember: false }]);
   const states = net.texts().filter((m) => m.t === "view");
-  assert.deepEqual(states.at(-1), { t: "view", state: "open", url: "https://example.com/", canBack: false, canForward: false, devtools: false });
+  assert.deepEqual(states.at(-1), { t: "view", state: "open", url: "https://example.com/", canBack: false, canForward: false, devtools: false, loading: false, loadError: null });
   v.event("Network.responseReceived", { requestId: "1" });
   v.event("Runtime.consoleAPICalled", { args: [{ value: CANARY }] });
   v.event("Network.webSocketFrameReceived", { response: { payloadData: CANARY } });
@@ -506,5 +511,47 @@ test("vista caída por su cuenta: `open` crea otra en vez de quedarse con la mue
   await flush();
   assert.equal(created.length, 2);
   assert.equal(v.closed(), 1, "la anterior se soltó");
+  bridge.stop();
+});
+
+test("navegador integrado: «Elegir elemento» pone la trampa de Esc; Esc en la página sube `pickEscape` una vez y la quita", async () => {
+  const { bridge, net, v, ready, escape } = make();
+  await ready();
+  // Sin elección en curso, Esc no sube nada.
+  escape();
+  await flush();
+  assert.equal(net.texts().filter((m) => m.t === "pickEscape").length, 0);
+  net.deliver({ t: "view", op: "pick" });
+  await flush();
+  assert.equal(v.traps.at(-1), true);
+  escape();
+  escape();
+  await flush();
+  assert.deepEqual(net.texts().filter((m) => m.t === "pickEscape"), [{ t: "pickEscape" }]);
+  assert.equal(v.traps.at(-1), false);
+  // Tras Esc, un clic tardío ya no cuenta como elección.
+  v.event("Overlay.inspectNodeRequested", { backendNodeId: 9 });
+  await flush();
+  assert.equal(net.texts().filter((m) => m.t === "picked").length, 0);
+  // `pickCancel` también la quita.
+  net.deliver({ t: "view", op: "pick" });
+  await flush();
+  net.deliver({ t: "view", op: "pickCancel" });
+  await flush();
+  assert.equal(v.traps.at(-1), false);
+  bridge.stop();
+});
+
+test("navegador integrado: el estado sube `loading` y `loadError` saneados (nunca otro texto)", async () => {
+  const { bridge, net, v, ready } = make();
+  await ready();
+  v.setState({ loading: true, loadError: "offline" });
+  await flush();
+  const last = net.texts().filter((m) => m.t === "view").at(-1)!;
+  assert.equal(last.loading, true);
+  assert.equal(last.loadError, "offline");
+  v.setState({ loading: false, loadError: "net::ERR_NAME_NOT_RESOLVED canario" as never });
+  await flush();
+  assert.equal(net.texts().filter((m) => m.t === "view").at(-1)!.loadError, null);
   bridge.stop();
 });

@@ -24,7 +24,7 @@ import { timingSafeEqual } from "node:crypto";
 import { STATUS_CODES, type IncomingMessage, type Server } from "node:http";
 import type { Duplex } from "node:stream";
 import { type RawData, type WebSocket, WebSocketServer } from "ws";
-import { CAPTURE_BROWSER_STATES, type CaptureBrowserState } from "../../core/editorProtocol.ts";
+import { CAPTURE_BROWSER_STATES, CAPTURE_LOAD_ERRORS, type CaptureBrowserState, type CaptureLoadError } from "../../core/editorProtocol.ts";
 import type { WebDevice } from "../../core/web/devices.ts";
 import { isCaptureToken } from "../desktopIpc.ts";
 import { CdpClosedError, CdpError, type CdpListener, type CdpParams, MAX_CDP_MESSAGE, MAX_CDP_SESSION_MESSAGE, type RawCdpClient, type RawCdpStats } from "./cdp.ts";
@@ -94,6 +94,10 @@ export const DESKTOP_METHODS: readonly string[] = Object.freeze([
   "Animation.disable",
   "Overlay.enable",
   "Overlay.setInspectMode",
+  // Navegador integrado: resaltar el elemento elegido (y su padre con «Elemento padre») y quitar el resaltado antes de
+  // capturar. Solo pintan encima de la página; no leen nada de ella.
+  "Overlay.highlightNode",
+  "Overlay.hideHighlight",
   "Target.setAutoAttach",
 ]);
 
@@ -137,11 +141,16 @@ export interface DesktopViewState {
   canBack: boolean;
   canForward: boolean;
   devtools: boolean;
+  /** Navegador integrado: cargando y fallo de carga del marco principal (ausentes en un escritorio anterior). */
+  loading: boolean;
+  loadError: CaptureLoadError | null;
 }
 export type DesktopNotice =
   | DesktopViewState
   | { t: "folder"; ok: boolean; label?: string }
   | { t: "picked"; backendNodeId: number }
+  /** Esc en la página durante «Elegir elemento» (navegador integrado): cancela la elección. */
+  | { t: "pickEscape" }
   | { t: "cleared"; ok: boolean };
 export type DesktopToBridge =
   | { t: "res"; id: number; result?: unknown; error?: string }
@@ -219,6 +228,7 @@ export function createWorldGuard(maxObjects: number = DESKTOP_BRIDGE_LIMITS.maxO
         case "Runtime.getProperties":
           return known(sessionId, params.objectId) ? null : "objeto ajeno";
         case "DOM.describeNode":
+        case "Overlay.highlightNode":
           return params.objectId === undefined || known(sessionId, params.objectId) ? null : "objeto ajeno";
         default:
           return null;
@@ -312,7 +322,19 @@ export function parseDesktopMessage(raw: unknown): DesktopToBridge | null {
       if (!CAPTURE_BROWSER_STATES.includes(m.state as CaptureBrowserState)) return null;
       if (m.url !== null && (typeof m.url !== "string" || m.url.length > DESKTOP_BRIDGE_LIMITS.urlChars)) return null;
       if (typeof m.canBack !== "boolean" || typeof m.canForward !== "boolean" || typeof m.devtools !== "boolean") return null;
-      return { t: "view", state: m.state as CaptureBrowserState, url: m.url as string | null, canBack: m.canBack, canForward: m.canForward, devtools: m.devtools };
+      // Navegador integrado: opcionales (un escritorio anterior no los manda); presentes, con su forma exacta.
+      if (m.loading !== undefined && typeof m.loading !== "boolean") return null;
+      if (m.loadError !== undefined && m.loadError !== null && !CAPTURE_LOAD_ERRORS.includes(m.loadError as CaptureLoadError)) return null;
+      return {
+        t: "view",
+        state: m.state as CaptureBrowserState,
+        url: m.url as string | null,
+        canBack: m.canBack,
+        canForward: m.canForward,
+        devtools: m.devtools,
+        loading: m.loading === true,
+        loadError: (m.loadError as CaptureLoadError | null | undefined) ?? null,
+      };
     }
     case "folder": {
       if (typeof m.ok !== "boolean") return null;
@@ -323,6 +345,8 @@ export function parseDesktopMessage(raw: unknown): DesktopToBridge | null {
     }
     case "picked":
       return isBackendId(m.backendNodeId) ? { t: "picked", backendNodeId: m.backendNodeId } : null;
+    case "pickEscape":
+      return { t: "pickEscape" };
     case "cleared":
       return typeof m.ok === "boolean" ? { t: "cleared", ok: m.ok } : null;
     default:

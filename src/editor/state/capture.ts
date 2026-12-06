@@ -4,6 +4,7 @@ import {
   type CaptureBrowserState,
   type CaptureDelay,
   type CaptureErrorCode,
+  type CaptureLoadError,
   type CaptureNavOp,
   type CaptureRegionKind,
   type CaptureSourceName,
@@ -12,6 +13,14 @@ import {
 import { CAPTURE_ERROR_MESSAGES } from "../../core/web/captureCopy.ts";
 import { isWebDevice, type WebDevice } from "../../core/web/devices.ts";
 import { normalizeUrlInput } from "../../core/web/urlPolicy.ts";
+import {
+  addressIntent,
+  DEFAULT_SEARCH_ENGINE,
+  historySuggestions,
+  isSearchEngine,
+  type CaptureHistoryEntry,
+  type CaptureSearchEngine,
+} from "../../core/web/captureSearch.ts";
 import { locate } from "../../core/model/tree.ts";
 import {
   CaptureCanceled,
@@ -68,7 +77,7 @@ export interface CaptureState {
   errorCode: CaptureErrorCode | null;
   /** Último aviso de bloqueo de red del navegador. */
   blocked: CaptureBlockKind | null;
-  settings: { remember: boolean } | null;
+  settings: { remember: boolean; engine: CaptureSearchEngine } | null;
   /** «Recordar sesiones» cambiado con el navegador abierto: vale en la próxima apertura (la ayuda lo dice). */
   pendingRemember: boolean | null;
   // ── Vista integrada del escritorio (spec 066 · fase 4, F4-T6) ──
@@ -93,6 +102,18 @@ export interface CaptureState {
   navigating: boolean;
   /** Aviso fijo de `capture:opened` (vista integrada no disponible → Chrome con ventana). */
   notice: string | null;
+  // ── Navegador integrado ──
+  /** La página de la vista integrada carga (lo dice el escritorio). */
+  loading: boolean;
+  /** La página no cargó: sin conexión a internet o cualquier otro fallo. */
+  loadError: CaptureLoadError | null;
+  /** Historial (más recientes primero); null hasta pedirlo. Dato privado: solo del servidor por el WS. */
+  history: CaptureHistoryEntry[] | null;
+  /** Sugerencias bajo «Dirección» abiertas y la activa (−1 = ninguna). */
+  suggestOpen: boolean;
+  suggestActive: number;
+  /** «Elemento padre» en curso. */
+  parenting: boolean;
 }
 
 export type CaptureEvent =
@@ -113,7 +134,7 @@ export type CaptureEvent =
   | { type: "canceled" }
   | { type: "disconnected" }
   | { type: "docChanged"; docId: string }
-  | { type: "settings"; remember: boolean; browserOpen: boolean; saved?: boolean }
+  | { type: "settings"; remember: boolean; engine?: CaptureSearchEngine; browserOpen: boolean; saved?: boolean }
   | { type: "cleared" }
   | { type: "pickStart" }
   | { type: "pickDone"; label: string }
@@ -125,7 +146,12 @@ export type CaptureEvent =
   | { type: "navigated"; blocked: CaptureBlockKind | null }
   | { type: "navFailed"; error: string; code: CaptureErrorCode | null }
   | { type: "device"; device: unknown }
-  | { type: "folder"; label: string | null };
+  | { type: "folder"; label: string | null }
+  | { type: "history"; entries: CaptureHistoryEntry[] }
+  | { type: "suggest"; open?: boolean; active?: number }
+  | { type: "parentStart" }
+  | { type: "parentDone"; label: string }
+  | { type: "parentEnd"; error?: string; code?: CaptureErrorCode | null };
 
 export const CAPTURE_EVENT = "jav:capture-web";
 export const CAPTURE_TOAST_GROUP = "web-capture";
@@ -162,6 +188,12 @@ export const INITIAL_CAPTURE_STATE: CaptureState = Object.freeze({
   addressProblem: null,
   navigating: false,
   notice: null,
+  loading: false,
+  loadError: null,
+  history: null,
+  suggestOpen: false,
+  suggestActive: -1,
+  parenting: false,
 });
 
 /** Lo que vive mientras vive la vista integrada: se borra al cerrar el navegador, al perder el socket o al borrar datos. */
@@ -178,6 +210,11 @@ const NO_EMBED = {
   address: null,
   addressProblem: null,
   navigating: false,
+  loading: false,
+  loadError: null,
+  suggestOpen: false,
+  suggestActive: -1,
+  parenting: false,
 } as const;
 
 /** La región «Elemento» solo vale en la vista integrada abierta y con un elemento elegido. */
@@ -198,7 +235,7 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
     case "show":
       return { ...s, bar: "shown" };
     case "hide":
-      return { ...s, ...IDLE, bar: "hidden", error: null, errorCode: null, blocked: null, picking: false, address: null, addressProblem: null, notice: null };
+      return { ...s, ...IDLE, bar: "hidden", error: null, errorCode: null, blocked: null, picking: false, address: null, addressProblem: null, notice: null, suggestOpen: false, suggestActive: -1 };
     case "opening":
       return { ...s, browser: "opening", error: null, errorCode: null, pendingRemember: null, notice: null };
     case "opened":
@@ -224,7 +261,9 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
         // El servidor dice si sigue habiendo elemento (navegar lo suelta); la etiqueta es la de la última elección.
         picked: embedded && v.picked === true ? s.picked : null,
         picking: embedded && s.picking,
-        ...(embedded ? {} : { folderLabel: null, navigating: false }),
+        loading: embedded && v.loading === true,
+        loadError: embedded ? (v.loadError ?? null) : null,
+        ...(embedded ? {} : { folderLabel: null, navigating: false, suggestOpen: false, suggestActive: -1, parenting: false }),
       };
       // El navegador cerrado no deja una captura a medias en la barra (el servidor contesta `closedDuring`).
       return v.state === "closed" || v.state === "crashed" ? { ...next, ...NO_EMBED, ghost: null } : next;
@@ -266,6 +305,8 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
         browser: "closed",
         url: null,
         blocked: null,
+        // El historial es de la conexión perdida (otro servidor al volver): se pide otra vez a la nueva.
+        history: null,
         ...(wasActive ? { error: CAPTURE_ERROR_MESSAGES.disconnected, errorCode: "disconnected" as const } : {}),
       };
     }
@@ -274,11 +315,12 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
     case "settings":
       return {
         ...s,
-        settings: { remember: e.remember },
+        settings: { remember: e.remember, engine: isSearchEngine(e.engine) ? e.engine : DEFAULT_SEARCH_ENGINE },
         pendingRemember: e.saved && e.browserOpen ? e.remember : e.browserOpen ? s.pendingRemember : null,
       };
     case "cleared":
-      return { ...s, ...IDLE, ...NO_EMBED, browser: "closed", url: null, blocked: null, pendingRemember: null };
+      // Borrar datos también vacía el historial (el servidor lo borra con lo demás).
+      return { ...s, ...IDLE, ...NO_EMBED, browser: "closed", url: null, blocked: null, pendingRemember: null, history: [] };
     case "pickStart":
       return s.embedded && s.browser === "open" && !busy(s) && !s.picking ? { ...s, picking: true, error: null, errorCode: null } : s;
     case "pickDone":
@@ -288,14 +330,17 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
       if (!s.picking) return s;
       return { ...s, picking: false, ...(e.error ? { error: e.error, errorCode: e.code ?? null } : {}) };
     case "address":
-      return s.address === e.value && s.addressProblem === null ? s : { ...s, address: e.value, addressProblem: null };
+      // Escribir abre las sugerencias sin ninguna activa (Enter usa lo escrito).
+      return s.address === e.value && s.addressProblem === null && s.suggestOpen && s.suggestActive === -1
+        ? s
+        : { ...s, address: e.value, addressProblem: null, suggestOpen: true, suggestActive: -1 };
     case "addressDiscard":
-      return s.address === null && s.addressProblem === null ? s : { ...s, address: null, addressProblem: null };
+      return s.address === null && s.addressProblem === null && !s.suggestOpen ? s : { ...s, address: null, addressProblem: null, suggestOpen: false, suggestActive: -1 };
     case "addressProblem":
       return { ...s, address: e.url, addressProblem: e.message };
     case "navigateStart":
       if (!s.embedded || s.browser !== "open" || busy(s)) return s;
-      return { ...s, navigating: true, error: null, errorCode: null, ...(e.url !== undefined ? { address: e.url, addressProblem: null } : {}) };
+      return { ...s, navigating: true, error: null, errorCode: null, loadError: null, suggestOpen: false, suggestActive: -1, ...(e.url !== undefined ? { address: e.url, addressProblem: null } : {}) };
     case "navigated":
       if (!s.navigating) return s;
       // Bloqueada: el campo conserva lo escrito y la barra enseña el aviso de bloqueo.
@@ -306,6 +351,23 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
       return isWebDevice(e.device) && e.device !== s.device && s.embedded ? { ...s, device: e.device } : s;
     case "folder":
       return e.label === s.folderLabel ? s : { ...s, folderLabel: e.label };
+    case "history": {
+      const active = Math.min(s.suggestActive, captureSuggestions({ ...s, history: e.entries }).length - 1);
+      return { ...s, history: e.entries, suggestActive: active };
+    }
+    case "suggest": {
+      const open = e.open ?? s.suggestOpen;
+      const n = captureSuggestions(s).length;
+      const want = typeof e.active === "number" && Number.isInteger(e.active) ? e.active : s.suggestActive;
+      const active = !open || want < 0 || want >= n ? -1 : want;
+      return open === s.suggestOpen && active === s.suggestActive ? s : { ...s, suggestOpen: open, suggestActive: active };
+    }
+    case "parentStart":
+      return s.embedded && s.browser === "open" && !busy(s) && !s.picking && !s.parenting && s.picked !== null ? { ...s, parenting: true, error: null, errorCode: null } : s;
+    case "parentDone":
+      return s.parenting ? { ...s, parenting: false, picked: e.label, ...(busy(s) ? {} : { region: "element" as const }) } : s;
+    case "parentEnd":
+      return s.parenting ? { ...s, parenting: false, ...(e.error ? { error: e.error, errorCode: e.code ?? null } : {}) } : s;
   }
 }
 
@@ -313,10 +375,30 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
  * Esc sube un nivel: primero cancela «Elegir elemento», después descarta el borrador de «Dirección» y solo entonces
  * cierra la barra (como hasta ahora).
  */
-export function captureEscapeAction(s: Pick<CaptureState, "picking" | "address" | "addressProblem">): "cancelPick" | "discardAddress" | "close" {
+export function captureEscapeAction(
+  s: Pick<CaptureState, "picking" | "address" | "addressProblem"> & { suggestions?: number },
+): "cancelPick" | "closeSuggestions" | "discardAddress" | "close" {
   if (s.picking) return "cancelPick";
+  // Solo cuenta como nivel si hay sugerencias a la vista (abiertas pero vacías no se ven).
+  if ((s.suggestions ?? 0) > 0) return "closeSuggestions";
   if (s.address !== null || s.addressProblem !== null) return "discardAddress";
   return "close";
+}
+
+/** Flechas en las sugerencias: de la última a «ninguna» (−1, lo escrito) y vuelta a la primera. */
+export function nextSuggestion(active: number, count: number, dir: 1 | -1): number {
+  if (count <= 0) return -1;
+  const slots = count + 1; // −1 = lo escrito
+  return ((active + 1 + dir + slots) % slots) - 1;
+}
+
+/**
+ * Sugerencias bajo «Dirección» (navegador integrado): entradas del historial que contienen lo escrito. Solo con la
+ * vista integrada abierta, sin captura en curso y con historial cargado.
+ */
+export function captureSuggestions(s: Pick<CaptureState, "history" | "address" | "embedded" | "browser" | "phase">): CaptureHistoryEntry[] {
+  if (!s.history || !s.embedded || s.browser !== "open" || s.phase !== "idle") return [];
+  return historySuggestions(s.history, s.address ?? "");
 }
 
 /**
@@ -568,8 +650,9 @@ export function cancelCapturePick(): void {
 
 /** Esc en la barra: sube un nivel (elección → borrador de «Dirección» → cerrar). */
 export function escapeCapture(): void {
-  const action = captureEscapeAction(state);
+  const action = captureEscapeAction({ ...state, suggestions: state.suggestOpen ? captureSuggestions(state).length : 0 });
   if (action === "cancelPick") cancelCapturePick();
+  else if (action === "closeSuggestions") dispatch({ type: "suggest", open: false });
   else if (action === "discardAddress") dispatch({ type: "addressDiscard" });
   else closeCapture();
 }
@@ -584,14 +667,21 @@ function javPortsHere(): ReadonlySet<number> {
   return editorJavPorts(typeof location === "undefined" ? undefined : location);
 }
 
-/**
- * Enter en «Dirección». Normaliza como 025 y, con problema local, lo deja bajo el campo sin mandar nada; si no, pide
- * la navegación (el servidor vuelve a decidir con `decideLive`). Devuelve false si no se envió.
- */
-export function submitCaptureAddress(javPorts: ReadonlySet<number> = javPortsHere()): boolean {
-  if (!state.embedded || state.browser !== "open" || busy(state) || state.navigating) return false;
-  const raw = state.address ?? "";
-  if (!raw.trim()) return false;
+/** Respuesta de una navegación pedida desde la barra (dirección, búsqueda o historial). */
+function navigationReply(promise: Promise<{ blocked: CaptureBlockKind | null }>, refreshHistory: boolean): void {
+  promise.then(
+    (reply) => {
+      dispatch({ type: "navigated", blocked: reply.blocked });
+      if (refreshHistory) void loadCaptureHistory().catch(() => {});
+    },
+    (err: unknown) => (errorCode(err) === "disconnected" ? dispatch({ type: "disconnected" }) : dispatch({ type: "navFailed", error: errorText(err), code: errorCode(err) })),
+  );
+}
+
+const canNavigate = () => state.embedded && state.browser === "open" && !busy(state) && !state.navigating;
+
+/** Abre una dirección (ya normalizada o no) con la comprobación local de 025. Devuelve false si no se envió. */
+function navigateTo(raw: string, javPorts: ReadonlySet<number>): boolean {
   const { url, problem } = captureAddressProblem(raw, javPorts);
   if (problem) {
     dispatch({ type: "addressProblem", url, message: problem });
@@ -599,11 +689,75 @@ export function submitCaptureAddress(javPorts: ReadonlySet<number> = javPortsHer
   }
   if (!useEditor.getState().connected) return false;
   dispatch({ type: "navigateStart", url });
-  captureClient.navigate(url).then(
-    (reply) => dispatch({ type: "navigated", blocked: reply.blocked }),
-    (err: unknown) => (errorCode(err) === "disconnected" ? dispatch({ type: "disconnected" }) : dispatch({ type: "navFailed", error: errorText(err), code: errorCode(err) })),
+  navigationReply(captureClient.navigate(url), false);
+  return true;
+}
+
+/** Busca el texto con el buscador de los ajustes (la URL la construye el servidor). */
+function searchFor(query: string): boolean {
+  if (!useEditor.getState().connected) return false;
+  dispatch({ type: "navigateStart", url: query });
+  navigationReply(captureClient.search(query), true);
+  return true;
+}
+
+/**
+ * Enter en «Dirección». Con una sugerencia activa, la abre. Si lo escrito es una dirección, la normaliza como 025 y,
+ * con problema local, lo deja bajo el campo sin mandar nada; si es texto, lo busca. El servidor vuelve a decidir
+ * todo (`decideLive`, buscador de los ajustes). Devuelve false si no se envió.
+ */
+export function submitCaptureAddress(javPorts: ReadonlySet<number> = javPortsHere()): boolean {
+  if (!canNavigate()) return false;
+  const suggestion = state.suggestOpen && state.suggestActive >= 0 ? captureSuggestions(state)[state.suggestActive] : undefined;
+  if (suggestion) return openCaptureHistoryEntry(suggestion, javPorts);
+  const intent = addressIntent(state.address ?? "");
+  if (intent.kind === "empty") return false;
+  return intent.kind === "url" ? navigateTo(intent.url, javPorts) : searchFor(intent.query);
+}
+
+/** Reabre una entrada del historial: la página (`origen + ruta`) o la misma búsqueda. */
+export function openCaptureHistoryEntry(entry: CaptureHistoryEntry, javPorts: ReadonlySet<number> = javPortsHere()): boolean {
+  if (!canNavigate()) return false;
+  return entry.kind === "visit" ? navigateTo(entry.text, javPorts) : searchFor(entry.text);
+}
+
+/** Sugerencias: abrir/cerrar y cuál está activa (flechas). */
+export function setCaptureSuggest(patch: { open?: boolean; active?: number }): void {
+  dispatch({ type: "suggest", ...patch });
+}
+
+/** Pide el historial al servidor (al enfocar «Dirección» o abrir «Historial»). */
+export function loadCaptureHistory(): Promise<void> {
+  if (!useEditor.getState().connected) return Promise.resolve();
+  return captureClient.history().then((entries) => dispatch({ type: "history", entries }));
+}
+
+/** Quita una entrada (`id`) o todo el historial (`"all"`). Rechaza con texto fijo. */
+export function deleteCaptureHistory(target: string | "all"): Promise<void> {
+  return captureClient.historyDelete(target).then((entries) => dispatch({ type: "history", entries }));
+}
+
+/** «Elemento padre»: el padre del elegido pasa a ser el elegido (y la región «Elemento»). */
+export function pickCaptureParent(): boolean {
+  if (!useEditor.getState().connected) return false;
+  const before = state;
+  dispatch({ type: "parentStart" });
+  if (state === before) return false;
+  captureClient.parent().then(
+    (label) => dispatch({ type: "parentDone", label }),
+    (err: unknown) => {
+      if (errorCode(err) === "disconnected") dispatch({ type: "disconnected" });
+      else if (errorCode(err) === "canceled") dispatch({ type: "parentEnd" });
+      else dispatch({ type: "parentEnd", error: errorText(err), code: errorCode(err) });
+    },
   );
   return true;
+}
+
+/** Ajustes › «Buscador». Rechaza con texto fijo. */
+export function saveCaptureEngine(engine: CaptureSearchEngine): Promise<void> {
+  // Sin `saved`: el aviso de «vale en la próxima apertura» es solo de «Recordar sesiones».
+  return captureClient.saveSettings({ engine }).then((reply) => dispatch({ type: "settings", ...reply }));
 }
 
 /** Atrás, Adelante y Recargar de la vista integrada. */
@@ -612,10 +766,7 @@ export function navigateCapture(op: CaptureNavOp): boolean {
   if ((op === "back" && !state.canBack) || (op === "forward" && !state.canForward)) return false;
   if (!useEditor.getState().connected) return false;
   dispatch({ type: "navigateStart" });
-  captureClient.nav(op).then(
-    () => dispatch({ type: "navigated", blocked: null }),
-    (err: unknown) => (errorCode(err) === "disconnected" ? dispatch({ type: "disconnected" }) : dispatch({ type: "navFailed", error: errorText(err), code: errorCode(err) })),
-  );
+  navigationReply(captureClient.nav(op).then(() => ({ blocked: null })), false);
   return true;
 }
 

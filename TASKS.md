@@ -654,6 +654,18 @@ Resultados y números en `docs/sprints/sprint-07-distribution.md` › «Vista de
 - [ ] D13 asume que abrir DevTools suelta el depurador: en Electron 44 no lo suelta (la captura sigue funcionando con DevTools abiertas). La reconexión tras un `detach` real funciona (5 ms). Decidir si la UI debe avisar igualmente con DevTools abiertas (hoy no se entera).
 - [ ] Sin acreditar aquí: «Abrir carpeta…» de punta a punta en la app (diálogo nativo; `jav-local` sí, en la sonda), captura de una página `jav-local` en la app, y el artefacto empaquetado firmado (`desktop:build`; la acreditación usa `electron .`).
 
+## Captura web · spec 066 · navegador integrado (2026-12-05, rama `feat/066-navegador-integrado`)
+
+- [x] Barra «Busca o escribe una dirección»: dirección o búsqueda (`addressIntent`), buscador en Ajustes (DuckDuckGo por defecto; Google, Bing, Brave Search), URL construida en el servidor (`capture:search`).
+- [x] Historial privado solo en memoria (búsquedas y páginas, `origen + ruta`; nunca en disco, decisión tras la revisión cruzada): sugerencias bajo la barra (combobox, ↑/↓, Mayús+Supr), panel «Historial» con quitar y «Borrar historial» en dos clics; «Cerrar sesión y borrar datos» lo vacía.
+- [ ] Historial persistente entre sesiones: descartado por ahora (carreras entre servidores con la misma carpeta privada sin candado del sistema); retomarlo solo con exclusión ligada al proceso.
+- [x] «Elegir elemento»: resaltado con tamaño (overlay de Chromium), Esc en la página cancela (`pickEscape`), el elegido queda resaltado (se quita antes de capturar) y «Elemento padre» sube un nivel (`capture:parent`).
+- [x] Estados de carga y fallo de carga de la vista (`loading`/`loadError`: «Sin conexión a internet…», «No se pudo cargar la página…»).
+- [ ] Modo navegador (Chrome con ventana): sin barra de dirección/búsqueda propia (su omnibox es el de Chrome); el historial sí registra sus visitas.
+- [ ] Exportar como PNG o HTML desde la barra (opcional): no hecho; la captura entra como capas (elemento, lo visible o página entera) por el camino de siempre.
+- [x] Acreditación nativa (`check-desktop-capture.ts`) con el build de la rama: 99/102; las 3 fallas son la escala en Retina ya abierta (no de esta rama). DevTools anunciadas y CDP bloqueado aunque Electron 44 no suelte el depurador. Resultados en `docs/sprints/sprint-07-distribution.md`.
+- [ ] `check-desktop-capture.ts` sin comprobaciones propias de búsqueda, historial, «Elemento padre», Esc en la página y estados de carga (cubiertas en `npm test` con puente simulado).
+
 ## Ideas sin priorizar
 
 (Vacía: las ideas anteriores pasaron a los sprints 9, 10, 11 y 12.)

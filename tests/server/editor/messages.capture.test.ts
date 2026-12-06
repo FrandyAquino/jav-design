@@ -483,10 +483,10 @@ test("capture:saveSettings: remember no booleano → rechazo; booleano → guard
   const a = socket();
   await h.send(a.ws, { type: "capture:saveSettings", ref: "s1", remember: "true" });
   const bad = a.of("capture:settings")[0]!;
-  assert.deepEqual([bad.ok, bad.error, bad.settings], [false, CAPTURE_SETTINGS_INVALID, { remember: false }]);
+  assert.deepEqual([bad.ok, bad.error, bad.settings], [false, CAPTURE_SETTINGS_INVALID, { remember: false, engine: "duckduckgo" }]);
   await h.send(a.ws, { type: "capture:saveSettings", ref: "s2", remember: true });
   const good = a.of("capture:settings")[1]!;
-  assert.deepEqual([good.ok, good.settings], [true, { remember: true }]);
+  assert.deepEqual([good.ok, good.settings], [true, { remember: true, engine: "duckduckgo" }]);
 });
 
 test("messages.ts: sin captura, cada capture:* con respuesta responde disabled; con ella, delega", async () => {

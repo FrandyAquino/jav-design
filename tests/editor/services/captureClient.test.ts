@@ -97,7 +97,7 @@ test("open/close/settings/clearData por ref; sin conexión rechaza sin enviar", 
   const saved = client.saveSettings(false);
   assert.deepEqual(sent[1], { type: "capture:saveSettings", ref: sent[1]!.ref, remember: false });
   client.receive({ type: "capture:settings", ref: sent[1]!.ref, ok: true, settings: { remember: false }, browserOpen: true });
-  assert.deepEqual(await saved, { remember: false, browserOpen: true });
+  assert.deepEqual(await saved, { remember: false, engine: "duckduckgo", browserOpen: true });
   const cleared = client.clearData();
   client.receive({ type: "capture:cleared", ref: sent[2]!.ref, ok: true });
   await cleared;

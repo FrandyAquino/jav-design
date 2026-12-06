@@ -10,11 +10,16 @@
 //   `Overlay.inspectNodeRequested` o por `{t: "picked"}` del escritorio) + etiqueta «{etiqueta} · {w}×{h}» con solo el
 //   nombre de la etiqueta HTML y su tamaño (nunca id, clase ni texto de la página). La región `element` usa ese id
 //   como raíz (`rootBackendId`).
+// - Navegador integrado: el elegido queda resaltado (`Overlay.highlightNode`, quitado antes de capturar), «Elemento
+//   padre» sube por `parentElement` en el mundo aislado, Esc en la página cancela la elección (`{t: "pickEscape"}`) y
+//   el estado lleva `loading`/`loadError` del escritorio y `href` (`origen + ruta`) para el historial, que nunca sale
+//   hacia el editor.
 // - «Dispositivo»: `Emulation.setDeviceMetricsOverride` con `WEB_DEVICES`, que se vuelve a aplicar al reconectar.
 // - Un solo dueño por servidor (como `headedSource`); sin puente no hay vista (`available() === false`).
 //
 // Lo que llega del escritorio es dato hostil: el registro (`log`) solo recibe códigos, nunca URLs ni texto.
-import { type CaptureBlockKind, type CaptureBrowserState, type CaptureNavOp, DESKTOP_CAPTURE_LIMITS, LIVE_CAPTURE_LIMITS } from "../../core/editorProtocol.ts";
+import { type CaptureBlockKind, type CaptureBrowserState, type CaptureLoadError, type CaptureNavOp, DESKTOP_CAPTURE_LIMITS, LIVE_CAPTURE_LIMITS } from "../../core/editorProtocol.ts";
+import { historyVisitOf } from "../../core/web/captureSearch.ts";
 import type { CaptureWarningCode } from "../../core/web/captureCopy.ts";
 import { isWebDevice, WEB_DEVICES, type WebDevice } from "../../core/web/devices.ts";
 import { decideLive, decideResolved, type LiveContext, type LiveDecision, type LiveRequest } from "../../core/web/livePolicy.ts";
@@ -32,6 +37,8 @@ export const DESKTOP_SESSION_LIMITS = Object.freeze({
   openMs: 10_000,
   /** «Elegir elemento»: lo que se espera al clic de la persona. */
   pickMs: 120_000,
+  /** «Elemento padre»: unas pocas órdenes CDP (el cliente espera 15 s). */
+  parentMs: 10_000,
   /** «Abrir carpeta…»: el diálogo nativo lo maneja la persona. */
   folderMs: 600_000,
   /** DNS de la navegación de la barra. */
@@ -42,16 +49,25 @@ export const DESKTOP_SESSION_LIMITS = Object.freeze({
 
 /** Mundo aislado de la extracción y de la medida del elemento elegido (el mismo nombre que `headedSource`). */
 const CAPTURE_WORLD = "jav-capture";
-const PICK_GROUP = "jav-pick";
+/** Prefijo de los grupos de objetos de elegir y «Elemento padre» (uno por operación). */
+const PICK_GROUP_PREFIX = "jav-pick-";
 /** Host de una página de la carpeta local: nunca el token de `jav-local://<token>/` (se fija aquí). */
 export const LOCAL_HOST = "local";
 const LOCAL_SCHEME = "jav-local:";
 const TAG_RE = new RegExp(`^[a-z][a-z0-9-]{0,${DESKTOP_CAPTURE_LIMITS.tagChars - 1}}$`);
 /** Tamaño del elemento elegido (mundo aislado: comparte el DOM, no las globales de la página). */
 const SIZE_FN = "function () { var r = this.getBoundingClientRect(); return [r.width, r.height]; }";
+/** Padre del elemento elegido (mundo aislado), sin subir a `<html>`; null si no hay. */
+const PARENT_FN = "function () { var p = this.parentElement; return p && p !== document.documentElement ? p : null; }";
+/**
+ * Resaltado al elegir: el recuadro y la etiqueta con el tamaño los pinta Chromium dentro de la vista (solo los ve la
+ * persona); nada de eso viaja al servidor ni al editor.
+ */
 const HIGHLIGHT = Object.freeze({
-  showInfo: false,
+  showInfo: true,
   showStyles: false,
+  showRulers: false,
+  showExtensionLines: false,
   contentColor: { r: 80, g: 140, b: 255, a: 0.25 },
   borderColor: { r: 80, g: 140, b: 255, a: 0.9 },
 });
@@ -87,6 +103,8 @@ export interface DesktopCaptureSession extends LiveCaptureSession {
   viewRect(owner: symbol, rect: ViewRect): void;
   /** «Elegir elemento»: resuelve con la etiqueta (sin texto de la página) o rechaza con un `CaptureError`. */
   pick(owner: symbol, signal: AbortSignal): Promise<string>;
+  /** «Elemento padre»: el padre del elegido pasa a ser el elegido (etiqueta nueva); sin padre, la misma. */
+  pickParent(owner: symbol): Promise<string>;
   device(owner: symbol, device: WebDevice): Promise<void>;
   openFolder(owner: symbol): Promise<{ ok: boolean; label?: string }>;
 }
@@ -160,6 +178,21 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
   let canBack = false;
   let canForward = false;
   let devtools = false;
+  let loading = false;
+  let loadError: CaptureLoadError | null = null;
+  /** Hay un resaltado del elegido en la página (se quita antes de capturar). */
+  let highlighted = false;
+  /** «Elemento padre» en curso (excluye capturar y elegir a la vez). */
+  let parenting = false;
+  /** Sube con cada navegación del marco principal o cambio de página: un nodo elegido antes ya no vale. */
+  let pageEpoch = 0;
+  let groupSeq = 0;
+  const nextGroup = () => `${PICK_GROUP_PREFIX}${++groupSeq}`;
+  /**
+   * Cada vez que algo puede pintar encima de la página (resaltado del elegido, modo de inspección) sube; quitarlo solo
+   * cuenta si ningún pintado nuevo llegó mientras tanto (un acuse tardío no borra la obligación de otro).
+   */
+  let overlayGen = 0;
   let blocked: CaptureBlockKind | undefined;
   let picked: { backendNodeId: number; label: string } | null = null;
   let device: WebDevice | null = null;
@@ -186,6 +219,9 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       canForward: open && canForward,
       picked: open && picked !== null,
       devtools: open && devtools,
+      loading: open && loading,
+      loadError: open ? loadError : null,
+      href: open ? historyVisitOf(rawUrl) : null,
     };
   };
   const emit = () => {
@@ -227,6 +263,8 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     if (n.t === "view") {
       const wasOpen = state === "open";
       const hadDevtools = devtools;
+      // Otra página, vista cerrada o DevTools que cambian (el depurador se suelta y vuelve): lo de antes ya no vale.
+      if (n.url !== rawUrl || n.state !== "open" || n.devtools !== devtools) pageEpoch += 1;
       if (n.url !== rawUrl) {
         // Otra página: el elemento elegido y el aviso de bloqueo ya no valen.
         picked = null;
@@ -237,6 +275,8 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       canBack = n.canBack;
       canForward = n.canForward;
       devtools = n.devtools;
+      loading = n.loading === true;
+      loadError = n.loadError ?? null;
       if (state !== "open") {
         picked = null;
         blocked = undefined;
@@ -262,6 +302,8 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
    */
   const onFrameNavigated = (params: CdpParams, sessionId?: string) => {
     if (sessionId !== DESKTOP_MAIN_SESSION || rec(params.frame).parentId !== undefined) return;
+    // El modo de inspección puede seguir activo tras navegar: la obligación de limpiar no se borra aquí.
+    pageEpoch += 1;
     if (!picked) return;
     picked = null;
     emit();
@@ -403,7 +445,8 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
 
   async function take(who: symbol, req: LiveCaptureRequest, hooks: LiveCaptureHooks): Promise<LiveCaptureResult> {
     requireOwner(who);
-    if (running) throw new CaptureError("busy");
+    // «Elemento padre» en curso podría volver a resaltar en mitad de la captura: una cosa a la vez.
+    if (running || parenting || picking) throw new CaptureError("busy");
     const c = requireView();
     const scheme = desktopSchemeOf(rawUrl);
     if (scheme === "blank") throw new CaptureError("noPage");
@@ -440,6 +483,9 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
             (e: unknown) => (ctrl.signal.removeEventListener("abort", stopIt), reject(e)),
           );
         });
+      // El resaltado del elegido se pintaría en la captura de pantalla (fantasma y recortes, también «Página entera»):
+      // fuera y confirmado antes de pedir nada; si no se puede quitar, no se captura. Ya con la cancelación registrada.
+      await guard(unhighlight(c, ctrl.signal));
       const frames = await guard(client.send("Page.getFrameTree", {}, sid));
       const frameId = rec(rec(rec(frames).frameTree).frame).id;
       if (typeof frameId !== "string" || !frameId) throw new CaptureError("convert");
@@ -485,9 +531,123 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     }
   }
 
+  /** Resalta el elegido (sin esperar a nada más: si falla, solo se pierde el recuadro). */
+  async function highlight(c: DesktopConnection, backendNodeId: number): Promise<void> {
+    // Al enviarlo ya puede estar pintado (aunque el acuse no llegue): la próxima captura lo quita y lo confirma.
+    highlighted = true;
+    overlayGen += 1;
+    try {
+      await c.cdp.send("Overlay.highlightNode", { backendNodeId, highlightConfig: HIGHLIGHT }, DESKTOP_MAIN_SESSION);
+    } catch (e) {
+      if (e instanceof CdpClosedError) throw e;
+      log("escritorio:resaltar");
+    }
+  }
+  /** Quita el resaltado y lo confirma; lanza si el escritorio no lo quitó (el llamante decide). */
+  async function unhighlight(c: DesktopConnection, signal: AbortSignal): Promise<void> {
+    if (!highlighted) return;
+    const gen = overlayGen;
+    // Entre una orden y otra: una captura ya cancelada, o un resaltado nuevo (de otra operación), no se toca.
+    const stale = () => signal.aborted || overlayGen !== gen;
+    try {
+      // Sale del modo de inspección (por si una elección cancelada no llegó a confirmarlo) y quita el resaltado.
+      await c.cdp.send("Overlay.setInspectMode", { mode: "none", highlightConfig: HIGHLIGHT }, DESKTOP_MAIN_SESSION);
+      if (stale()) return;
+      await c.cdp.send("Overlay.hideHighlight", {}, DESKTOP_MAIN_SESSION);
+    } catch (e) {
+      log("escritorio:quitarResaltado");
+      throw e instanceof CdpClosedError ? e : new CaptureError("convert");
+    }
+    if (overlayGen === gen) highlighted = false;
+  }
+
+  /** Mundo aislado del documento de la vista (para resolver nodos sin tocar las globales de la página). */
+  async function isolatedWorld(c: DesktopConnection): Promise<number | null> {
+    const sid = DESKTOP_MAIN_SESSION;
+    const frames = await c.cdp.send("Page.getFrameTree", {}, sid);
+    const frameId = rec(rec(frames.frameTree).frame).id;
+    if (typeof frameId !== "string" || !frameId) return null;
+    const world = await c.cdp.send("Page.createIsolatedWorld", { frameId, worldName: CAPTURE_WORLD, grantUniveralAccess: false }, sid);
+    return typeof world.executionContextId === "number" ? world.executionContextId : null;
+  }
+
+  /** `backendNodeId` del padre del elemento (sin subir a `<html>`), o null. */
+  async function parentOf(c: DesktopConnection, backendNodeId: number): Promise<number | null> {
+    const sid = DESKTOP_MAIN_SESSION;
+    // Grupo propio de esta operación: la limpieza tardía de una vencida no libera los objetos de la siguiente.
+    const PICK_GROUP = nextGroup();
+    try {
+      const ctx = await isolatedWorld(c);
+      if (ctx === null) return null;
+      const resolved = await c.cdp.send("DOM.resolveNode", { backendNodeId, executionContextId: ctx, objectGroup: PICK_GROUP }, sid);
+      const objectId = rec(resolved.object).objectId;
+      if (typeof objectId !== "string" || !objectId) return null;
+      const out = await c.cdp.send("Runtime.callFunctionOn", { objectId, functionDeclaration: PARENT_FN, returnByValue: false, silent: true, objectGroup: PICK_GROUP }, sid);
+      const parentId = rec(out.result).objectId;
+      if (out.exceptionDetails || typeof parentId !== "string" || !parentId) return null;
+      const described = await c.cdp.send("DOM.describeNode", { objectId: parentId }, sid);
+      const id = rec(described.node).backendNodeId;
+      return isBackendId(id) ? id : null;
+    } finally {
+      if (!c.closed()) await c.cdp.send("Runtime.releaseObjectGroup", { objectGroup: PICK_GROUP }, sid).catch(() => {});
+    }
+  }
+
+  async function pickParent(who: symbol): Promise<string> {
+    requireOwner(who);
+    if (picking || running || parenting) throw new CaptureError("busy");
+    const c = requireView();
+    const current = picked;
+    if (!current) throw new CaptureError("noPage");
+    parenting = true;
+    const epoch = pageEpoch;
+    // Plazo propio: una orden sin respuesta no deja la sesión ocupada (capturar daría `busy`).
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(new CaptureError("canceled")), limits.parentMs);
+    timer.unref?.();
+    const abortable = <T>(p: Promise<T>) =>
+      new Promise<T>((resolve, reject) => {
+        p.catch(() => {});
+        if (ctrl.signal.aborted) return reject(ctrl.signal.reason);
+        const stop = () => reject(ctrl.signal.reason);
+        ctrl.signal.addEventListener("abort", stop, { once: true });
+        p.then(
+          (v) => (ctrl.signal.removeEventListener("abort", stop), resolve(v)),
+          (e: unknown) => (ctrl.signal.removeEventListener("abort", stop), reject(e)),
+        );
+      });
+    // Sigue valiendo lo de antes: misma página, misma elección y la vista conectada.
+    const current_ = () => picked === current && pageEpoch === epoch && conn === c && !c.closed() && state === "open" && !devtools;
+    try {
+      await abortable(c.cdp.send("DOM.enable", {}, DESKTOP_MAIN_SESSION));
+      const parent = await abortable(parentOf(c, current.backendNodeId));
+      if (!current_()) throw new CaptureError("canceled");
+      const target = parent ?? current.backendNodeId;
+      const label = parent === null ? current.label : await abortable(labelOf(c, parent));
+      if (!current_()) throw new CaptureError("canceled");
+      await abortable(highlight(c, target));
+      // Después del último `await`: si algo cambió, no se confirma una etiqueta caducada.
+      if (!current_()) throw new CaptureError("canceled");
+      if (parent !== null) {
+        picked = { backendNodeId: parent, label };
+        emit();
+      }
+      return label;
+    } catch (e) {
+      if (e instanceof CaptureError) throw e;
+      if (e instanceof CdpClosedError) throw new CaptureError("closedDuring");
+      log("escritorio:padre");
+      throw new CaptureError("convert");
+    } finally {
+      clearTimeout(timer);
+      parenting = false;
+    }
+  }
+
   /** Etiqueta del elemento: `localName` de `DOM.describeNode` y su tamaño medido en el mundo aislado. */
   async function labelOf(c: DesktopConnection, backendNodeId: number): Promise<string> {
     const sid = DESKTOP_MAIN_SESSION;
+    const PICK_GROUP = nextGroup();
     const described = await c.cdp.send("DOM.describeNode", { backendNodeId }, sid);
     const node = rec(described.node);
     const tag = typeof node.localName === "string" && node.localName ? node.localName : typeof node.nodeName === "string" ? node.nodeName.toLowerCase() : "";
@@ -521,7 +681,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
 
   async function pick(who: symbol, signal: AbortSignal): Promise<string> {
     requireOwner(who);
-    if (picking || running) throw new CaptureError("busy");
+    if (picking || running || parenting) throw new CaptureError("busy");
     const c = requireView();
     const ctrl = new AbortController();
     picking = ctrl;
@@ -533,22 +693,30 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     let ok = false;
     try {
       ctrl.signal.throwIfAborted();
-      // Lo elegido antes deja de valer mientras se elige otro.
+      // Lo elegido antes deja de valer mientras se elige otro. El modo de inspección pinta encima de la página: la
+      // próxima captura tiene que salir de él y confirmarlo (aunque esta elección se cancele a medias).
+      highlighted = true;
+      overlayGen += 1;
       if (picked) {
         picked = null;
         emit();
       }
+      let pickTimer: ReturnType<typeof setTimeout> | null = null;
+      offs.push(() => {
+        if (pickTimer) clearTimeout(pickTimer);
+      });
+      /** `pageEpoch` en el instante del clic (no al terminar la preparación). */
+      let clickEpoch: number | null = null;
       const chosen = new Promise<number>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new CaptureError("canceled")), limits.pickMs);
-        timer.unref?.();
-        const stop = () => {
-          clearTimeout(timer);
-          reject(ctrl.signal.reason ?? new CaptureError("canceled"));
-        };
+        // El plazo cancela toda la elección (también una orden de preparación colgada), no solo la espera del clic.
+        pickTimer = setTimeout(() => ctrl.abort(new CaptureError("canceled")), limits.pickMs);
+        pickTimer.unref?.();
+        const stop = () => reject(ctrl.signal.reason ?? new CaptureError("canceled"));
         if (ctrl.signal.aborted) return stop();
         ctrl.signal.addEventListener("abort", stop, { once: true });
+        // El plazo sigue vivo después del clic (medir y resaltar también caben en él); se guarda la página del clic.
         const done = (id: number) => {
-          clearTimeout(timer);
+          if (clickEpoch === null) clickEpoch = pageEpoch;
           ctrl.signal.removeEventListener("abort", stop);
           resolve(id);
         };
@@ -558,18 +726,49 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
           }),
           c.onNotice((n) => {
             if (n.t === "picked") done(n.backendNodeId);
+            // Esc en la página (el teclado lo tiene la vista): se cancela como el Esc de la barra.
+            else if (n.t === "pickEscape") ctrl.abort(new CaptureError("canceled"));
           }),
         );
       });
       chosen.catch(() => {});
       c.view({ t: "view", op: "pick" });
-      await c.cdp.send("DOM.enable", {}, sid);
-      await c.cdp.send("Overlay.enable", {}, sid);
-      await c.cdp.send("Overlay.setInspectMode", { mode: "searchForNode", highlightConfig: HIGHLIGHT }, sid);
+      // Cancelar quita al momento la trampa de Esc del escritorio, aunque una orden de preparación siga pendiente.
+      const cancelView = () => {
+        if (!c.closed()) c.view({ t: "view", op: "pickCancel" });
+      };
+      ctrl.signal.addEventListener("abort", cancelView, { once: true });
+      offs.push(() => ctrl.signal.removeEventListener("abort", cancelView));
+      // Cada orden espera su propia respuesta o la cancelación: una orden colgada (preparación, medida, resaltado) no
+      // retiene la elección, y un `picked` temprano no salta un fallo de la preparación.
+      const abortable = <T>(p: Promise<T>) =>
+        new Promise<T>((resolve, reject) => {
+          p.catch(() => {});
+          if (ctrl.signal.aborted) return reject(ctrl.signal.reason);
+          const stop = () => reject(ctrl.signal.reason);
+          ctrl.signal.addEventListener("abort", stop, { once: true });
+          p.then(
+            (v) => (ctrl.signal.removeEventListener("abort", stop), resolve(v)),
+            (e: unknown) => (ctrl.signal.removeEventListener("abort", stop), reject(e)),
+          );
+        });
+      await abortable(c.cdp.send("DOM.enable", {}, sid));
+      await abortable(c.cdp.send("Overlay.enable", {}, sid));
+      await abortable(c.cdp.send("Overlay.setInspectMode", { mode: "searchForNode", highlightConfig: HIGHLIGHT }, sid));
       const id = await chosen;
       ctrl.signal.throwIfAborted();
-      const label = await labelOf(c, id);
+      // La página en la que se hizo clic: si navegó desde entonces, el nodo ya no es de la página que se ve.
+      const epoch = clickEpoch ?? pageEpoch;
+      if (pageEpoch !== epoch) throw new CaptureError("canceled");
+      const label = await abortable(labelOf(c, id));
       ctrl.signal.throwIfAborted();
+      // Primero se sale del modo de inspección (y se espera su acuse): salir después borraría el resaltado del elegido.
+      await abortable(c.cdp.send("Overlay.setInspectMode", { mode: "none", highlightConfig: HIGHLIGHT }, sid));
+      await abortable(highlight(c, id));
+      // Cancelada o con otra página mientras se resaltaba: no se confirma (el resaltado lo quita la próxima captura o
+      // la navegación).
+      ctrl.signal.throwIfAborted();
+      if (pageEpoch !== epoch || devtools || conn !== c || c.closed() || state !== "open") throw new CaptureError("canceled");
       picked = { backendNodeId: id, label };
       ok = true;
       emit();
@@ -587,9 +786,11 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       signal.removeEventListener("abort", onAbort);
       for (const off of offs) off();
       if (picking === ctrl) picking = null;
-      if (!c.closed()) {
+      // Elegida: ya salió del modo de inspección antes de resaltar. Si no, se sale aquí (sin esperar: la próxima captura
+      // vuelve a salir y lo confirma, porque la obligación de limpiar sigue en pie).
+      if (!c.closed() && !ok) {
         void c.cdp.send("Overlay.setInspectMode", { mode: "none", highlightConfig: HIGHLIGHT }, sid).catch(() => {});
-        if (!ok) c.view({ t: "view", op: "pickCancel" });
+        c.view({ t: "view", op: "pickCancel" });
       }
     }
   }
@@ -710,6 +911,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       rectTimer.unref?.();
     },
     pick,
+    pickParent,
     async device(who, d) {
       requireOwner(who);
       const c = requireView();
