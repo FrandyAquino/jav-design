@@ -1081,7 +1081,7 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
 
     ...barState(
       "capture-history",
-      "Navegador integrado · «Historial»: búsquedas y páginas (más recientes primero, sin https://), hora corta, X para quitar una y «Borrar historial» en dos clics; con «Recordar sesiones» apagado el pie lo dice",
+      "Navegador integrado · «Historial»: búsquedas y páginas (más recientes primero, sin https://), hora corta, X para quitar una y «Borrar historial» en dos clics; el pie dice que solo dura la sesión",
       async (p, NAME) => {
         await p.eval(`(localStorage.removeItem(${JSON.stringify(SLOT_KEY)}), true)`);
         await p.viewport(2100, 1000);
@@ -1099,7 +1099,7 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
         await p.eval(`(() => { const el = [...document.querySelectorAll('[role="dialog"][aria-label="Historial"] button')].find((b) => b.textContent.trim() === "Borrar historial"); if (!el) return false; ${CLICK} return true; })()`);
         await p.wait(150);
         const info = await p.eval<{ confirm: boolean; note: string; rows: string[] }>(`(() => { const d = document.querySelector('[role="dialog"][aria-label="Historial"]'); return { confirm: [...(d?.querySelectorAll("button") ?? [])].some((b) => b.textContent.trim() === "Confirmar borrado"), note: d?.querySelector(".border-t p")?.textContent.trim() ?? "", rows: [...(d?.querySelectorAll("li button[aria-label]") ?? [])].filter((b) => !b.getAttribute("aria-label").startsWith("Quitar")).map((b) => b.getAttribute("aria-label")) }; })()`);
-        expect(NAME, info.confirm && info.note.includes("Recordar sesiones") && info.rows[0] === "Búsqueda: pan de masa madre", `panel: ${JSON.stringify(info)}`);
+        expect(NAME, info.confirm && info.note.includes("al cerrar Jav Design") && info.rows[0] === "Búsqueda: pan de masa madre", `panel: ${JSON.stringify(info)}`);
         expect(NAME, (await log(p)).sent.every((m) => !(m.type === "capture:historyDelete" && m.all)), "el primer clic ya borró");
         notes[NAME] = JSON.stringify(info);
       },

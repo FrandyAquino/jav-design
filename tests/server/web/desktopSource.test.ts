@@ -502,7 +502,7 @@ test("navegador integrado: el elegido queda resaltado, «Elemento padre» sube u
   assert.deepEqual(highlights(), [FORM_ID, PARENT_ID]);
   assert.ok(!JSON.stringify([label, logs, states]).includes(CANARY));
   // El padre se busca en el mundo aislado (nunca en el de la página).
-  const resolve = d.cmds.find((c) => c.method === "DOM.resolveNode" && (c.params as CdpParams).backendNodeId === FORM_ID && String((c.params as CdpParams).objectGroup) === "jav-pick");
+  const resolve = d.cmds.find((c) => c.method === "DOM.resolveNode" && (c.params as CdpParams).backendNodeId === FORM_ID && String((c.params as CdpParams).objectGroup).startsWith("jav-pick-"));
   assert.equal((resolve!.params as CdpParams).executionContextId, 7);
   await session.take(who, { region: "element" }, hooks());
   const order = d.cmds.map((c) => c.method);
@@ -754,5 +754,63 @@ test("cuarta revisión: «Elemento padre» no confirma tras navegar y su plazo l
   release("DOM.resolveNode");
   const out = await session.take(who, { region: "viewport" }, hooks()).then(() => "ok", (e: unknown) => (e instanceof CaptureError ? e.code : "otro"));
   assert.notEqual(out, "busy");
+  d.ws.close();
+});
+
+test("quinta revisión: «Elemento padre» no confirma si se abren DevTools durante el último paso", async () => {
+  const { port, bridge, session } = await harness();
+  const hold = new Set<string>();
+  const { d, release } = await heldDesktop(port, bridge, hold);
+  const who = Symbol("dueño");
+  await session.open(who);
+  await session.pick(who, new AbortController().signal);
+  hold.add("Overlay.highlightNode");
+  const parent = session.pickParent(who);
+  await waitFor(() => d.cmds.filter((c) => c.method === "Overlay.highlightNode").length === 2);
+  d.sendView({ devtools: true });
+  await waitFor(() => session.view().devtools === true);
+  release("Overlay.highlightNode");
+  await assert.rejects(parent, isCode("canceled"));
+  d.ws.close();
+});
+
+test("quinta revisión: un acuse tardío de quitar el resaltado no borra la obligación de un resaltado posterior", async () => {
+  const { port, bridge, session } = await harness();
+  const hold = new Set<string>();
+  const { d, release } = await heldDesktop(port, bridge, hold);
+  const who = Symbol("dueño");
+  await session.open(who);
+  await session.pick(who, new AbortController().signal);
+  // Captura que se cancela con la retirada del resaltado aún sin acuse.
+  hold.add("Overlay.hideHighlight");
+  const ctrl = new AbortController();
+  const first = session.take(who, { region: "viewport" }, hooks(ctrl.signal));
+  await waitFor(() => d.cmds.some((c) => c.method === "Overlay.hideHighlight"));
+  ctrl.abort(new CaptureError("canceled"));
+  await assert.rejects(first);
+  // Nueva elección (resalta otra vez) y llega el acuse viejo.
+  hold.delete("Overlay.hideHighlight");
+  await session.pick(who, new AbortController().signal);
+  release("Overlay.hideHighlight");
+  await new Promise((r) => setTimeout(r, 20));
+  const before = d.cmds.length;
+  await session.take(who, { region: "viewport" }, hooks()).catch(() => {});
+  const order = d.cmds.slice(before).map((c) => c.method);
+  const hide = order.indexOf("Overlay.hideHighlight");
+  const shot = order.indexOf("Page.captureScreenshot");
+  assert.ok(hide >= 0 && (shot === -1 || hide < shot), order.join(","));
+  d.ws.close();
+});
+
+test("quinta revisión: cada operación usa su propio grupo de objetos CDP", async () => {
+  const { port, bridge, session } = await harness();
+  const { d } = await heldDesktop(port, bridge, new Set());
+  const who = Symbol("dueño");
+  await session.open(who);
+  await session.pick(who, new AbortController().signal);
+  await session.pickParent(who);
+  const groups = new Set(d.cmds.filter((c) => c.method === "DOM.resolveNode").map((c) => String((c.params as CdpParams).objectGroup)));
+  assert.ok(groups.size >= 2, [...groups].join(","));
+  for (const g of groups) assert.match(g, /^jav-pick-\d+$/);
   d.ws.close();
 });

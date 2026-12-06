@@ -410,8 +410,8 @@ export const HISTORY_FAILED_TEXT = "No se pudo leer el historial.";
 export const HISTORY_REMOVE_LABEL = "Quitar del historial";
 export const HISTORY_CLEAR_LABEL = "Borrar historial";
 export const HISTORY_CLEAR_CONFIRM = "Confirmar borrado";
-/** Con «Recordar sesiones» apagado, lo nuevo no se guarda en el equipo (lo dice el pie del historial). */
-export const HISTORY_EPHEMERAL_NOTE = "«Recordar sesiones» está apagado: lo nuevo no se guarda en este equipo.";
+/** El historial vive solo en memoria del servidor (nunca en disco): lo dice el pie del panel. */
+export const HISTORY_EPHEMERAL_NOTE = "Solo en esta sesión: se borra al cerrar Jav Design.";
 export const PARENT_LABEL = "Elemento padre";
 export const PARENT_TIP = "Sube al elemento que contiene al elegido";
 export const LOAD_OFFLINE_TEXT = "Sin conexión a internet. Comprueba la red y recarga.";

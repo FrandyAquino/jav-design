@@ -49,7 +49,8 @@ export const DESKTOP_SESSION_LIMITS = Object.freeze({
 
 /** Mundo aislado de la extracción y de la medida del elemento elegido (el mismo nombre que `headedSource`). */
 const CAPTURE_WORLD = "jav-capture";
-const PICK_GROUP = "jav-pick";
+/** Prefijo de los grupos de objetos de elegir y «Elemento padre» (uno por operación). */
+const PICK_GROUP_PREFIX = "jav-pick-";
 /** Host de una página de la carpeta local: nunca el token de `jav-local://<token>/` (se fija aquí). */
 export const LOCAL_HOST = "local";
 const LOCAL_SCHEME = "jav-local:";
@@ -185,6 +186,13 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
   let parenting = false;
   /** Sube con cada navegación del marco principal o cambio de página: un nodo elegido antes ya no vale. */
   let pageEpoch = 0;
+  let groupSeq = 0;
+  const nextGroup = () => `${PICK_GROUP_PREFIX}${++groupSeq}`;
+  /**
+   * Cada vez que algo puede pintar encima de la página (resaltado del elegido, modo de inspección) sube; quitarlo solo
+   * cuenta si ningún pintado nuevo llegó mientras tanto (un acuse tardío no borra la obligación de otro).
+   */
+  let overlayGen = 0;
   let blocked: CaptureBlockKind | undefined;
   let picked: { backendNodeId: number; label: string } | null = null;
   let device: WebDevice | null = null;
@@ -293,7 +301,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
    */
   const onFrameNavigated = (params: CdpParams, sessionId?: string) => {
     if (sessionId !== DESKTOP_MAIN_SESSION || rec(params.frame).parentId !== undefined) return;
-    highlighted = false;
+    // El modo de inspección puede seguir activo tras navegar: la obligación de limpiar no se borra aquí.
     pageEpoch += 1;
     if (!picked) return;
     picked = null;
@@ -526,6 +534,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
   async function highlight(c: DesktopConnection, backendNodeId: number): Promise<void> {
     // Al enviarlo ya puede estar pintado (aunque el acuse no llegue): la próxima captura lo quita y lo confirma.
     highlighted = true;
+    overlayGen += 1;
     try {
       await c.cdp.send("Overlay.highlightNode", { backendNodeId, highlightConfig: HIGHLIGHT }, DESKTOP_MAIN_SESSION);
     } catch (e) {
@@ -536,13 +545,16 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
   /** Quita el resaltado y lo confirma; lanza si el escritorio no lo quitó (el llamante decide). */
   async function unhighlight(c: DesktopConnection): Promise<void> {
     if (!highlighted) return;
+    const gen = overlayGen;
     try {
+      // Sale del modo de inspección (por si una elección cancelada no llegó a confirmarlo) y quita el resaltado.
+      await c.cdp.send("Overlay.setInspectMode", { mode: "none", highlightConfig: HIGHLIGHT }, DESKTOP_MAIN_SESSION);
       await c.cdp.send("Overlay.hideHighlight", {}, DESKTOP_MAIN_SESSION);
     } catch (e) {
       log("escritorio:quitarResaltado");
       throw e instanceof CdpClosedError ? e : new CaptureError("convert");
     }
-    highlighted = false;
+    if (overlayGen === gen) highlighted = false;
   }
 
   /** Mundo aislado del documento de la vista (para resolver nodos sin tocar las globales de la página). */
@@ -558,6 +570,8 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
   /** `backendNodeId` del padre del elemento (sin subir a `<html>`), o null. */
   async function parentOf(c: DesktopConnection, backendNodeId: number): Promise<number | null> {
     const sid = DESKTOP_MAIN_SESSION;
+    // Grupo propio de esta operación: la limpieza tardía de una vencida no libera los objetos de la siguiente.
+    const PICK_GROUP = nextGroup();
     try {
       const ctx = await isolatedWorld(c);
       if (ctx === null) return null;
@@ -599,7 +613,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
         );
       });
     // Sigue valiendo lo de antes: misma página, misma elección y la vista conectada.
-    const current_ = () => picked === current && pageEpoch === epoch && conn === c && !c.closed() && state === "open";
+    const current_ = () => picked === current && pageEpoch === epoch && conn === c && !c.closed() && state === "open" && !devtools;
     try {
       await abortable(c.cdp.send("DOM.enable", {}, DESKTOP_MAIN_SESSION));
       const parent = await abortable(parentOf(c, current.backendNodeId));
@@ -629,6 +643,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
   /** Etiqueta del elemento: `localName` de `DOM.describeNode` y su tamaño medido en el mundo aislado. */
   async function labelOf(c: DesktopConnection, backendNodeId: number): Promise<string> {
     const sid = DESKTOP_MAIN_SESSION;
+    const PICK_GROUP = nextGroup();
     const described = await c.cdp.send("DOM.describeNode", { backendNodeId }, sid);
     const node = rec(described.node);
     const tag = typeof node.localName === "string" && node.localName ? node.localName : typeof node.nodeName === "string" ? node.nodeName.toLowerCase() : "";
@@ -674,8 +689,10 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     let ok = false;
     try {
       ctrl.signal.throwIfAborted();
-      // Lo elegido antes deja de valer mientras se elige otro (el modo de inspección quita su resaltado).
-      highlighted = false;
+      // Lo elegido antes deja de valer mientras se elige otro. El modo de inspección pinta encima de la página: la
+      // próxima captura tiene que salir de él y confirmarlo (aunque esta elección se cancele a medias).
+      highlighted = true;
+      overlayGen += 1;
       if (picked) {
         picked = null;
         emit();
@@ -745,7 +762,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       // Cancelada o con otra página mientras se resaltaba: no se confirma (el resaltado lo quita la próxima captura o
       // la navegación).
       ctrl.signal.throwIfAborted();
-      if (pageEpoch !== epoch) throw new CaptureError("canceled");
+      if (pageEpoch !== epoch || devtools || conn !== c || c.closed() || state !== "open") throw new CaptureError("canceled");
       picked = { backendNodeId: id, label };
       ok = true;
       emit();

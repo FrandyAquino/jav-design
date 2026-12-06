@@ -19,7 +19,7 @@ import {
 } from "../../core/editorProtocol.ts";
 import { isWebDevice } from "../../core/web/devices.ts";
 import { CAPTURE_SEARCH_LIMITS, cleanQuery, isSearchEngine, searchUrl } from "../../core/web/captureSearch.ts";
-import { CaptureHistoryError, type CaptureHistory } from "../web/captureHistory.ts";
+import type { CaptureHistory } from "../web/captureHistory.ts";
 import { CAPTURE_RESULT_KEYS, captureFailureOf, type CaptureRpc, type CaptureTarget } from "../api/captureRpc.ts";
 import { CAPTURE_SETTINGS_INVALID, CAPTURE_SETTINGS_SAVE_FAILED, CaptureSettingsError, type LiveCaptureSettings } from "../web/captureSettings.ts";
 import { CaptureError, type CaptureView, type LiveCaptureSession } from "../web/captureSource.ts";
@@ -457,15 +457,9 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
       const all = msg.all === true;
       const id = msg.id;
       if (!all && (typeof id !== "string" || !HISTORY_ID.test(id))) return send(ws, { type, ref, ok: false, ...failure("convert"), entries: entries() });
-      try {
-        if (all) await history?.clear();
-        else await history?.remove(id as string);
-        return send(ws, { type, ref, ok: true, entries: entries() });
-      } catch (err) {
-        // Texto fijo del historial (nunca rutas); el código del catálogo para que el editor lo trate como error.
-        const error = err instanceof CaptureHistoryError ? err.message : undefined;
-        return send(ws, { type, ref, ok: false, ...failure("convert"), ...(error ? { error } : {}), entries: entries() });
-      }
+      if (all) history?.clear();
+      else history?.remove(id as string);
+      return send(ws, { type, ref, ok: true, entries: entries() });
     }
     const lane = laneOf(ws);
     const view = lane.desktop;
@@ -595,11 +589,7 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
           }
         }
         // El historial del navegador integrado también es dato del navegador de captura: se borra con lo demás.
-        try {
-          await history?.clear();
-        } catch {
-          if (body.ok === true) body = { ok: false, ...failure("convert") };
-        }
+        history?.clear();
         return send(ws, { type: "capture:cleared", ref, ...body });
       }
     }

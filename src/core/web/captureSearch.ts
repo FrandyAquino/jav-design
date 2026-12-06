@@ -40,8 +40,6 @@ export const CAPTURE_SEARCH_LIMITS = Object.freeze({
   historyEntries: 200,
   /** Texto de una entrada de página: `origen + ruta`. */
   visitChars: 512,
-  /** `capture-history.json` leído. */
-  historyBytes: 256 * 1024,
   /** Sugerencias bajo la barra. */
   suggestions: 8,
   /** Id de una entrada (hexadecimal). */

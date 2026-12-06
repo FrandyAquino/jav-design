@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Globe, History, Loader2, Search, X } from "lucide-react";
 import { Popover } from "../../ui/Popover.tsx";
-import { deleteCaptureHistory, loadCaptureHistory, loadCaptureSettings, openCaptureHistoryEntry, type CaptureState } from "../../state/capture.ts";
+import { deleteCaptureHistory, loadCaptureHistory, openCaptureHistoryEntry, type CaptureState } from "../../state/capture.ts";
 import {
   BUSY_REASON,
   HISTORY_CLEAR_CONFIRM,
@@ -29,7 +29,8 @@ type HistoryState = Pick<CaptureState, "history" | "phase" | "settings">;
 /**
  * «Historial» del navegador integrado: búsquedas y páginas visitadas, más recientes primero. Cada fila reabre la
  * página o repite la búsqueda; la X la quita. «Borrar historial» pide confirmación en dos clics en el mismo sitio.
- * El historial es dato privado del servidor: se pide al abrir el panel (nada se guarda en el editor).
+ * El historial es dato privado del servidor, solo en su memoria: se pide al abrir el panel (nada se guarda en el
+ * editor ni en disco).
  */
 export function HistoryMenu({ s }: { s: HistoryState }) {
   const busy = s.phase !== "idle";
@@ -59,13 +60,10 @@ function HistoryPanel({ s, busy, close }: { s: HistoryState; busy: boolean; clos
   useEffect(() => {
     let live = true;
     loadCaptureHistory().catch(() => live && setFailed(true));
-    // El pie dice si lo nuevo se guarda: hace falta «Recordar sesiones».
-    if (!s.settings) loadCaptureSettings().catch(() => {});
     return () => {
       live = false;
     };
     // Una vez al abrir el panel.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -137,7 +135,7 @@ function HistoryPanel({ s, busy, close }: { s: HistoryState; busy: boolean; clos
         )}
       </div>
       <div className="flex items-center gap-2 border-t border-line px-2 py-1.5">
-        <p className="min-w-0 flex-1 text-[11px] text-muted">{s.settings && !s.settings.remember ? HISTORY_EPHEMERAL_NOTE : failed && entries !== null ? HISTORY_FAILED_TEXT : ""}</p>
+        <p className="min-w-0 flex-1 text-[11px] text-muted">{failed && entries !== null ? HISTORY_FAILED_TEXT : HISTORY_EPHEMERAL_NOTE}</p>
         <button
           type="button"
           aria-disabled={!entries?.length || clearing ? true : undefined}

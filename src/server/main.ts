@@ -287,11 +287,9 @@ const captureEnabled = process.env.JAV_WEB_IMPORT !== "0";
 // Vista viva de los puertos (`livePorts`): cada miembro se resuelve contra lo que `webPorts()` da en ese momento.
 const liveJavPorts = livePorts(webPorts);
 const captureSettings = captureEnabled ? await createLiveCaptureSettings(createCaptureSettingsFile(privateDirOf(process.env))) : null;
-// Navegador integrado: historial de búsquedas y páginas en `JAV_PRIVATE_DIR` (0700/0600). Con «Recordar sesiones»
-// apagado, lo nuevo vive solo en memoria. Solo lo usan los `capture:*` del WS del editor.
-const captureHistory = captureSettings
-  ? await createCaptureHistory({ dir: privateDirOf(process.env), remember: () => captureSettings.get().remember === true })
-  : null;
+// Navegador integrado: historial de búsquedas y páginas solo en memoria (nunca en disco). Solo lo usan los `capture:*`
+// del WS del editor.
+const captureHistory = captureSettings ? createCaptureHistory() : null;
 const captureSession = captureSettings
   ? createHeadedCaptureSession({
       chromePath: findChrome(process.env, process.platform),
@@ -506,7 +504,6 @@ async function shutdown(reason: string) {
     await captureSession?.dispose().catch(() => {});
     await desktopCapture?.dispose().catch(() => {});
     desktopBridge?.dispose();
-    await captureHistory?.close().catch(() => {});
     registries.dispose();
     await plugins.dispose().catch(() => {});
     await codeRuntime.dispose().catch(() => {});

@@ -14,7 +14,6 @@ import {
   createCaptureMessageHandler,
   type CaptureMessageDeps,
 } from "../../../src/server/editor/captureMessages.ts";
-import { CaptureHistoryError } from "../../../src/server/web/captureHistory.ts";
 import { CaptureError, type CaptureView } from "../../../src/server/web/captureSource.ts";
 
 type Sent = Record<string, unknown>;
@@ -84,21 +83,19 @@ function fakeHistory() {
   const visits: unknown[] = [];
   const searches: unknown[] = [];
   let entries: CaptureHistoryEntry[] = [{ id: "0123456789abcdef", kind: "search", text: "hola", at: 1 }];
-  let failRemove = false;
   const history: NonNullable<CaptureMessageDeps["history"]> = {
     list: () => entries,
     addVisit: (u) => void visits.push(u),
     addSearch: (q) => void searches.push(q),
-    async remove(id) {
-      if (failRemove) throw new CaptureHistoryError("No se pudo borrar el historial del navegador de captura.");
+    remove(id) {
       entries = entries.filter((e) => e.id !== id);
       return entries;
     },
-    async clear() {
+    clear() {
       entries = [];
     },
   };
-  return { history, visits, searches, entries: () => entries, failRemove: () => (failRemove = true) };
+  return { history, visits, searches, entries: () => entries };
 }
 
 function make(engine: CaptureSearchEngine = "duckduckgo") {
@@ -179,7 +176,7 @@ test("historial: visitas desde el estado de la vista (origen + ruta) y nunca `hr
   assert.equal("href" in captureStateMessageFor({ state: "open", url: "e.com/", href: "https://e.com/" }, "desktop"), false);
 });
 
-test("capture:history y capture:historyDelete: cualquier socket del editor; id con forma exacta; error con texto fijo", async () => {
+test("capture:history y capture:historyDelete: cualquier socket del editor; id con forma exacta", async () => {
   const m = make();
   const a = socket();
   await m.handler(a.ws, { type: "capture:history", ref: "h1" });
@@ -187,11 +184,6 @@ test("capture:history y capture:historyDelete: cualquier socket del editor; id c
   for (const id of ["../x", "ZZZZZZZZ", 42, "", "0123"]) await m.handler(a.ws, { type: "capture:historyDelete", ref: "d", id });
   assert.ok(a.of("capture:history").slice(1).every((r) => r.ok === false && r.code === "convert"));
   assert.equal(m.h.entries().length, 1);
-  m.h.failRemove();
-  await m.handler(a.ws, { type: "capture:historyDelete", ref: "d2", id: "0123456789abcdef" });
-  const failed = a.of("capture:history").at(-1)!;
-  assert.equal(failed.ok, false);
-  assert.doesNotMatch(String(failed.error), /\//);
   await m.handler(a.ws, { type: "capture:historyDelete", ref: "d3", all: true });
   assert.deepEqual(a.of("capture:history").at(-1), { type: "capture:history", ref: "d3", ok: true, entries: [] });
 });

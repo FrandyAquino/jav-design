@@ -657,7 +657,8 @@ Resultados y números en `docs/sprints/sprint-07-distribution.md` › «Vista de
 ## Captura web · spec 066 · navegador integrado (2026-12-05, rama `feat/066-navegador-integrado`)
 
 - [x] Barra «Busca o escribe una dirección»: dirección o búsqueda (`addressIntent`), buscador en Ajustes (DuckDuckGo por defecto; Google, Bing, Brave Search), URL construida en el servidor (`capture:search`).
-- [x] Historial privado (búsquedas y páginas, `origen + ruta`): sugerencias bajo la barra (combobox, ↑/↓, Mayús+Supr), panel «Historial» con quitar y «Borrar historial» en dos clics; efímero con «Recordar sesiones» apagado; «Cerrar sesión y borrar datos» lo vacía.
+- [x] Historial privado solo en memoria (búsquedas y páginas, `origen + ruta`; nunca en disco, decisión tras la revisión cruzada): sugerencias bajo la barra (combobox, ↑/↓, Mayús+Supr), panel «Historial» con quitar y «Borrar historial» en dos clics; «Cerrar sesión y borrar datos» lo vacía.
+- [ ] Historial persistente entre sesiones: descartado por ahora (carreras entre servidores con la misma carpeta privada sin candado del sistema); retomarlo solo con exclusión ligada al proceso.
 - [x] «Elegir elemento»: resaltado con tamaño (overlay de Chromium), Esc en la página cancela (`pickEscape`), el elegido queda resaltado (se quita antes de capturar) y «Elemento padre» sube un nivel (`capture:parent`).
 - [x] Estados de carga y fallo de carga de la vista (`loading`/`loadError`: «Sin conexión a internet…», «No se pudo cargar la página…»).
 - [ ] Modo navegador (Chrome con ventana): sin barra de dirección/búsqueda propia (su omnibox es el de Chrome); el historial sí registra sus visitas.
