@@ -148,8 +148,8 @@ test("selectorBackendNodeId: sin nodo, excepción, id inválido o error de CDP �
 
 // ─── Objetivos del ayudante ──────────────────────────────────────────────────────────────────────────────────────
 
-test("sanitizePlan: enteros positivos, sin repetir y con los topes de 40 + 8", () => {
-  const svg = [3, 3, -1, 0, 1.5, Number.NaN, 2 ** 40, ...Array.from({ length: 60 }, (_, i) => 100 + i)];
+test("sanitizePlan: enteros positivos, sin repetir y con sus topes (SVG + capa superior)", () => {
+  const svg = [3, 3, -1, 0, 1.5, Number.NaN, 2 ** 40, ...Array.from({ length: SNAPSHOT_LIMITS.maxSvgTargets + 20 }, (_, i) => 100 + i)];
   const plan = sanitizePlan({ svg: svg as number[], topLayer: Array.from({ length: 20 }, (_, i) => i + 1) });
   assert.equal(plan.svg.length, SNAPSHOT_LIMITS.maxSvgTargets);
   assert.equal(plan.svg[0], 3);

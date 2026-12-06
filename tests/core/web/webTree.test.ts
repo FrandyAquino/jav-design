@@ -201,15 +201,15 @@ test("texto de 3000 se corta con «…»; el total de texto tiene tope", () => {
 
 test("índices de imagen y SVG fuera de rango; listas recortadas a sus topes", () => {
   const images = Array.from({ length: 50 }, (_, i) => `https://ejemplo.com/${i}.png`);
-  const svgs = Array.from({ length: 50 }, () => "<svg></svg>");
+  const svgs = Array.from({ length: WEB_LIMITS.maxSvgs + 10 }, () => "<svg></svg>");
   const tree = parseWebTree(
     treeOf(
       [
         { k: "image", tag: "img", box: { x: 0, y: 0, w: 10, h: 10 }, style: {}, image: 45, fit: "cover" },
         { k: "image", tag: "img", box: { x: 0, y: 0, w: 10, h: 10 }, style: {}, image: 1.5, fit: "cover" },
         { k: "image", tag: "img", box: { x: 0, y: 0, w: 10, h: 10 }, style: { bgImage: 99 }, image: 3, fit: "zoom" },
-        { k: "svg", box: { x: 0, y: 0, w: 10, h: 10 }, svg: 39 },
-        { k: "svg", box: { x: 0, y: 0, w: 10, h: 10 }, svg: 40 },
+        { k: "svg", box: { x: 0, y: 0, w: 10, h: 10 }, svg: WEB_LIMITS.maxSvgs - 1 },
+        { k: "svg", box: { x: 0, y: 0, w: 10, h: 10 }, svg: WEB_LIMITS.maxSvgs },
       ],
       { images, svgs },
     ),
@@ -217,7 +217,7 @@ test("índices de imagen y SVG fuera de rango; listas recortadas a sus topes", (
   assert.equal(tree.images.length, WEB_LIMITS.maxImages);
   assert.equal(tree.svgs.length, WEB_LIMITS.maxSvgs);
   const kids = kidsOf(tree);
-  assert.deepEqual(kids.map((k) => (k.k === "image" ? k.image : k.k === "svg" ? k.svg : null)), [-1, -1, 3, 39]);
+  assert.deepEqual(kids.map((k) => (k.k === "image" ? k.image : k.k === "svg" ? k.svg : null)), [-1, -1, 3, WEB_LIMITS.maxSvgs - 1]);
   const third = kids[2]!;
   assert.equal(third.k === "image" && third.fit, "cover");
   assert.equal(third.k === "image" && third.style.bgImage, undefined);

@@ -53,7 +53,7 @@ export const WEB_LIMITS = {
   maxDepth: 48,
   maxText: 2000,            // caracteres por texto (se corta con «…»)
   maxTotalText: 100_000,
-  maxSvgs: 40, maxSvgChars: 200_000,
+  maxSvgs: 300, maxSvgChars: 200_000, // 40 hasta 2026-12 (los iconos de una interfaz real no cabían)
   maxImages: 40,
   maxPageHeight: 16_000,    // px; lo de debajo no se importa (aviso)
   maxShadows: 4,
@@ -421,7 +421,7 @@ export const WEB_IMPORT_TIMEOUT_MS = 45_000;
 - [ ] **S4 DNS rebinding**: la IP se fija en la primera resolución y se valida en la conexión; un resolvedor que cambia a 127.0.0.1 en la segunda vuelta no consigue conectar; un nombre con una sola IP prohibida entre varias se rechaza.
 - [ ] **S5 Red del navegador**: proxy sumidero + `<-loopback>` + `MAP * ~NOTFOUND`; WebSocket, `sendBeacon`, XHR a otro origen, iframes y popups de la página fixture hostil no llegan a ningún servidor (registro del fixture vacío).
 - [ ] **S6 Métodos y cabeceras**: solo GET/HEAD; nunca `Cookie`, `Authorization`, `Referer`, `Origin` hacia fuera; nunca `set-cookie` hacia Chrome.
-- [ ] **S7 Topes**: 45 s total, 20 s navegación, 10 s por petición, 400 peticiones, 8 MB por respuesta descomprimida (bomba gzip), 5 MB documento, 40 MB total, 12 MB imágenes, 16 MB por mensaje CDP, 4 MB de árbol, 1500 nodos, 48 niveles, 40 imágenes, 40 SVG, 16 000 px de alto.
+- [ ] **S7 Topes**: 45 s total, 20 s navegación, 10 s por petición, 400 peticiones, 8 MB por respuesta descomprimida (bomba gzip), 5 MB documento, 40 MB total, 12 MB imágenes, 16 MB por mensaje CDP, 4 MB de árbol, 1500 nodos, 48 niveles, 40 imágenes, 40 SVG (300 desde 2026-12), 16 000 px de alto.
 - [ ] **S8 Proceso**: perfil temporal 0700 borrado siempre (incluido tiempo agotado y apagado); grupo de procesos muerto; env mínimo sin variables del servidor; argumentos fijos sin `--no-sandbox` ni puerto de depuración; descargas denegadas; diálogos rechazados; popups cerrados; una importación a la vez.
 - [ ] **S9 Documento sin ejecutables ni remotos**: ningún nodo creado lleva `href`, `src` http(s), `data:image/svg+xml`, texto en `name` sacado de la página ni HTML; imágenes solo por `attachment:` validado (`sniffImage`), resueltas a `data:` raster por el `batch`; todo pasa `applyOps` + `safe.ts`.
 - [ ] **S10 Datos, no instrucciones**: la respuesta del RPC/MCP/WS no contiene ningún texto de la página (prueba con un canario en el texto, el título, una fuente, la ruta de una redirección y un `alt`); avisos solo del catálogo; la guía `web` y la descripción de la herramienta lo dicen.

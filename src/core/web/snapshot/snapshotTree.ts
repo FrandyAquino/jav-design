@@ -724,7 +724,9 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
     }
     counts.visited++;
     const opacity = parseFloat(style(first, "opacity"));
-    if (opacity === 0) {
+    // Oculto a la vista (`sr-only`: caja ≤ 1×1 px que recorta): su texto solo existe para lectores de pantalla y, sin
+    // el recorte de 1 px, aparecería encima de su campo. Se poda igual que con opacidad 0.
+    if (opacity === 0 || (pseudo === undefined && r.w <= 1 && r.h <= 1 && webClipsOverflow(doc, first))) {
       // La capa superior no hereda la opacidad: se sigue buscando por debajo.
       if (holdsTop[i]) pushChildren(i, { ...ctx, onlyTop: true });
       return;

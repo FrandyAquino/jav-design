@@ -25,7 +25,9 @@ export const WEB_LIMITS = {
   maxDepth: 48,
   maxText: 2000, // caracteres por texto (se corta con «…»)
   maxTotalText: 100_000,
-  maxSvgs: 40,
+  // Interfaces reales llevan decenas de iconos: el tope de nodos del lote (`take`) y el presupuesto de bytes de
+  // assets acotan el coste; 40 dejaba sin iconos la mitad de una barra de herramientas.
+  maxSvgs: 300,
   maxSvgChars: 200_000,
   maxImages: 40,
   maxPageHeight: 16_000, // px; lo de debajo no se importa (aviso)

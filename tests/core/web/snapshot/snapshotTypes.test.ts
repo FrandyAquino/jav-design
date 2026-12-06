@@ -116,7 +116,8 @@ test("SNAPSHOT_LIMITS: los topes de la spec (C1, C4, D2, D6)", () => {
   assert.ok(SNAPSHOT_LIMITS.maxStringChars <= 1024 * 1024);
   assert.equal(SNAPSHOT_LIMITS.maxCoord, WEB_MAX_COORD);
   assert.equal(SNAPSHOT_LIMITS.maxVisited, WEB_LIMITS.maxVisited);
-  assert.equal(SNAPSHOT_LIMITS.maxSvgTargets, 40);
+  assert.equal(SNAPSHOT_LIMITS.maxSvgTargets, WEB_LIMITS.maxSvgs);
+  assert.equal(WEB_LIMITS.maxSvgs, 300);
   assert.equal(SNAPSHOT_LIMITS.maxTopLayerTargets, 8);
   assert.equal(SNAPSHOT_LIMITS.maxHelperChars, 4_000_000);
   assert.ok(SNAPSHOT_LIMITS.maxTreeChars <= 4_000_000);

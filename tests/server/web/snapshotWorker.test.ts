@@ -173,7 +173,7 @@ test("errores del lector y del decodificador salen como código, nunca con su te
 });
 
 test("el plan sale limpio: enteros positivos, sin repetir y con sus topes", () => {
-  const svg = [1, 1, -2, 0, 2.5, "3", Number.NaN, 2 ** 40, ...Array.from({ length: 100 }, (_, i) => i + 10)];
+  const svg = [1, 1, -2, 0, 2.5, "3", Number.NaN, 2 ** 40, ...Array.from({ length: SNAPSHOT_LIMITS.maxSvgTargets + 20 }, (_, i) => i + 10)];
   const { decoder } = fakeDecoder({ plan: { svg, topLayer: Array.from({ length: 20 }, (_, i) => i + 1), select: [7, 7, -1, ...Array.from({ length: 100 }, (_, i) => i + 200)] } });
   const reply = createDecoderSession({ decoder, read: () => FAKE_VIEW }).handle({ type: "decode", bytes: bytesOf({}), opts: OPTS });
   assert.equal(reply.type, "plan");

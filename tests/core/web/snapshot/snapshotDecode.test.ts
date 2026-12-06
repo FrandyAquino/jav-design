@@ -310,20 +310,21 @@ const VP = { viewport: { w: 1000, h: 800 } };
 
 test("SVG: con ayudante, por id y con su tamaño; sin él, marcadores sin pintura; nunca más de maxSvgs", () => {
   const icons: S[] = [];
-  for (let k = 0; k < 45; k++) icons.push({ tag: "svg", b: [k * 20, 10, 16, 16], id: 1000 + k });
+  const MAX = SNAPSHOT_LIMITS.maxSvgTargets;
+  for (let k = 0; k < MAX + 5; k++) icons.push({ tag: "svg", b: [k * 3, 10, 2, 2], id: 1000 + k });
   const snap = raw([{ tag: "div", b: [0, 0, 1000, 40], style: { display: "flex" }, kids: icons }]);
   const planned = planDecode(snap, VP);
   assert.equal(planned.plan.svg.length, SNAPSHOT_LIMITS.maxSvgTargets);
   const withHelper = parseWebTree(finishDecode(planned, goodHelper(planned.plan)));
   const row = (withHelper.root as Extract<WebNode, { k: "box" }>).children[0] as Extract<WebNode, { k: "box" }>;
-  assert.equal(row.children.length, 45, "cada SVG ocupa su sitio");
-  assert.equal(row.children.filter((c) => c.k === "svg").length, 40);
-  assert.equal(withHelper.svgs.length, 40);
-  assert.ok(row.children.slice(40).every((c) => c.k === "box" && c.tag === "svg" && Object.keys(c.style).length === 0));
+  assert.equal(row.children.length, MAX + 5, "cada SVG ocupa su sitio");
+  assert.equal(row.children.filter((c) => c.k === "svg").length, MAX);
+  assert.equal(withHelper.svgs.length, MAX);
+  assert.ok(row.children.slice(MAX).every((c) => c.k === "box" && c.tag === "svg" && Object.keys(c.style).length === 0));
   const bare = parseWebTree(finishDecode(planned, null));
   assert.equal(bare.svgs.length, 0);
   const bareRow = (bare.root as Extract<WebNode, { k: "box" }>).children[0] as Extract<WebNode, { k: "box" }>;
-  assert.equal(bareRow.children.length, 45);
+  assert.equal(bareRow.children.length, MAX + 5);
   assert.ok(bareRow.children.every((c) => c.k === "box" && c.tag === "svg"));
 });
 

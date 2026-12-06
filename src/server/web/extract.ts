@@ -533,6 +533,8 @@ export function extractPage(o: ExtractOptions, cleanSvg: CleanSvgCopy): string {
     if (parseFloat(cs.opacity) === 0) return;
     const hidden = cs.visibility === "hidden" || cs.visibility === "collapse";
     const box = boxOfRect(el.getBoundingClientRect());
+    // `sr-only` (caja ≤ 1×1 px que recorta): solo para lectores de pantalla; como v2 (`snapshotTree`), se poda.
+    if (box.w <= 1 && box.h <= 1 && (cs.overflowX !== "visible" || cs.overflowY !== "visible")) return;
     if (box.y >= o.maxPageHeight) {
       counts.cut.height = true;
       return;

@@ -740,3 +740,15 @@ test("<button> con elementos dentro (icono, interruptor) es contenedor; solo con
   assert.equal(rich!.children[0]!.leaf, "svg");
   assert.equal(plain!.leaf, "field");
 });
+
+test("sr-only (caja de 1×1 px que recorta) se poda con su texto; una caja de 1 px sin recorte no", () => {
+  const t = composeTree(
+    view([
+      { tag: "label", b: [10, 10, 1, 1], style: { position: "absolute", "overflow-x": "hidden", "overflow-y": "hidden" }, kids: [T("Buscar documentos", [10, 10, 120, 16])] },
+      { tag: "span", attrs: { id: "punto" }, b: [20, 20, 1, 1] },
+      { tag: "p", b: [0, 40, 200, 20], kids: [T("Visible", [0, 40, 60, 20])] },
+    ]),
+    VP,
+  );
+  assert.deepEqual(shape(t), ["body", "span#punto", ["p", "#Visible"]]);
+});
