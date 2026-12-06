@@ -1,0 +1,83 @@
+Perfil: .factory/perf/ultrareview/baseline-b/cpu-10000-remote-commit.cpuprofile
+Total muestreado: 476.6 ms · mapas: 15/16
+
+## Tiempo propio (top 25)
+   223.8 ms   47.0%  (program) ((program)):0
+    62.9 ms   13.2%  depsValid src/editor/features/canvas/cullModel.ts:322
+    22.9 ms    4.8%  get ready (get ready):0
+    21.1 ms    4.4%  (idle) ((idle)):0
+     7.7 ms    1.6%  getBoundingClientRect (getBoundingClientRect):0
+     5.5 ms    1.2%  (garbage collector) ((garbage collector)):0
+     5.5 ms    1.2%  applyDocumentDelta src/core/operations/documentDelta.ts:185
+     5.1 ms    1.1%  getHostSibling node_modules/react-dom/cjs/react-dom-client.production.js:9236
+     4.8 ms    1.0%  visit src/editor/features/canvas/instanceExpansion.ts:12
+     4.2 ms    0.9%  (anónima) src/editor/state/renderStore.ts:19
+     4.1 ms    0.9%  checkIfSnapshotChanged node_modules/react-dom/cjs/react-dom-client.production.js:5041
+     3.4 ms    0.7%  vp src/editor/features/canvas/Overlay.tsx:86
+     3.2 ms    0.7%  insertBefore (insertBefore):0
+     3.2 ms    0.7%  walk src/core/model/tree.ts:11
+     3.1 ms    0.7%  cullGeometry src/editor/features/canvas/cullModel.ts:361
+     2.9 ms    0.6%  getState src/editor/state/renderStore.ts:47
+     2.9 ms    0.6%  (anónima) src/editor/features/canvas/instanceExpansion.ts:62
+     2.7 ms    0.6%  propagateParentContextChanges node_modules/react-dom/cjs/react-dom-client.production.js:3223
+     2.7 ms    0.6%  buildLucideIconNode node_modules/lucide-react/dist/esm/shared/src/build/buildLucideIconNode.mjs:14
+     2.5 ms    0.5%  (anónima) src/editor/lib/pageStyles.ts:64
+     2.3 ms    0.5%  updateElement node_modules/react-dom/cjs/react-dom-client.production.js:3644
+     2.3 ms    0.5%  (anónima) node_modules/zustand/esm/react.mjs:8
+     2.3 ms    0.5%  commitHostUpdate node_modules/react-dom/cjs/react-dom-client.production.js:9218
+     2.1 ms    0.4%  (anónima) src/editor/features/canvas/FrameLabels.tsx:32
+     2.1 ms    0.4%  reconcileChildrenArray node_modules/react-dom/cjs/react-dom-client.production.js:3905
+
+## Tiempo total por función de src/ (inclusivo)
+    63.1 ms   13.2%  depsValid src/editor/features/canvas/cullModel.ts:322
+    46.1 ms    9.7%  Canvas src/editor/features/canvas/Canvas.tsx:48
+    44.5 ms    9.3%  useRootCulling src/editor/features/canvas/useRootCulling.ts:40
+    42.5 ms    8.9%  cullGeometry src/editor/features/canvas/cullModel.ts:361
+    42.5 ms    8.9%  useMemo src/editor/features/canvas/useRootCulling.ts:143
+    37.9 ms    7.9%  e.onmessage src/editor/services/net.ts:1523
+    37.5 ms    7.9%  onMessage src/editor/services/net.ts:1152
+    29.2 ms    6.1%  (anónima) src/editor/state/renderStore.ts:19
+    25.1 ms    5.3%  (anónima) src/editor/state/renderStore.ts:23
+    23.1 ms    4.9%  (anónima) src/editor/features/overview/DocumentOverview.tsx:38
+    20.9 ms    4.4%  (anónima) src/editor/features/canvas/useRootCulling.ts:227
+    20.4 ms    4.3%  (anónima) src/editor/features/canvas/useRootCulling.ts:236
+    14.0 ms    2.9%  (anónima) src/editor/features/canvas/observeCanvas.ts:13
+    10.3 ms    2.2%  (anónima) src/editor/features/canvas/observeCanvas.ts:20
+     8.9 ms    1.9%  vp src/editor/features/canvas/Overlay.tsx:86
+     8.8 ms    1.8%  (anónima) src/editor/features/canvas/instanceExpansion.ts:62
+     7.5 ms    1.6%  walk src/core/model/tree.ts:11
+     6.8 ms    1.4%  applyDocumentDelta src/core/operations/documentDelta.ts:185
+     6.5 ms    1.4%  LayersTree src/editor/features/layers/LayersTree.tsx:14
+     5.7 ms    1.2%  run src/editor/features/canvas/useRootCulling.ts:180
+     4.9 ms    1.0%  componentIndex src/editor/features/canvas/instanceExpansion.ts:8
+     4.8 ms    1.0%  visit src/editor/features/canvas/instanceExpansion.ts:12
+     4.2 ms    0.9%  pageColors src/editor/lib/pageStyles.ts:58
+     4.2 ms    0.9%  useMemo src/editor/features/inspector/PagePanel.tsx:111
+     4.2 ms    0.9%  ColorsSection src/editor/features/inspector/PagePanel.tsx:107
+
+## Tiempo total por archivo de src/ (inclusivo)
+    71.1 ms   14.9%  src/editor/features/canvas/useRootCulling.ts
+    67.9 ms   14.3%  src/editor/features/canvas/cullModel.ts
+    46.2 ms    9.7%  src/editor/features/canvas/Canvas.tsx
+    37.9 ms    7.9%  src/editor/services/net.ts
+    30.0 ms    6.3%  src/editor/state/renderStore.ts
+    26.1 ms    5.5%  src/editor/features/overview/DocumentOverview.tsx
+    14.0 ms    2.9%  src/editor/features/canvas/observeCanvas.ts
+     9.0 ms    1.9%  src/editor/features/canvas/Overlay.tsx
+     8.8 ms    1.8%  src/editor/features/canvas/instanceExpansion.ts
+     8.0 ms    1.7%  src/editor/features/inspector/PagePanel.tsx
+     7.5 ms    1.6%  src/core/model/tree.ts
+     6.8 ms    1.4%  src/core/operations/documentDelta.ts
+     6.7 ms    1.4%  src/editor/features/layers/LayersTree.tsx
+     6.2 ms    1.3%  src/editor/lib/pageStyles.ts
+     5.4 ms    1.1%  src/editor/features/canvas/NodeView.tsx
+     4.2 ms    0.9%  src/editor/features/layers/layerWindow.ts
+     4.0 ms    0.8%  src/editor/lib/dom.ts
+     2.4 ms    0.5%  src/editor/lib/fontFaces.ts
+     2.4 ms    0.5%  src/editor/services/fonts.ts
+     2.4 ms    0.5%  src/editor/features/canvas/DocumentFonts.tsx
+     2.4 ms    0.5%  src/editor/features/canvas/FrameLabels.tsx
+     1.6 ms    0.3%  src/editor/lib/renderResources.ts
+     1.6 ms    0.3%  src/editor/features/canvas/themeModes.tsx
+     1.2 ms    0.2%  src/editor/features/layers/LayerRow.tsx
+     1.1 ms    0.2%  src/editor/app/TopBar.tsx

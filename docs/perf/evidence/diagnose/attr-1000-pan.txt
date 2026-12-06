@@ -1,0 +1,83 @@
+Perfil: .factory/perf/diagnose/1000/pan.cpuprofile
+Total muestreado: 1029.5 ms · mapas: 9/9
+
+## Tiempo propio (top 25)
+   875.5 ms   85.0%  (idle) ((idle)):0
+   113.4 ms   11.0%  (program) ((program)):0
+     9.1 ms    0.9%  getBoundingClientRect (getBoundingClientRect):0
+     1.8 ms    0.2%  vp src/editor/features/canvas/Overlay.tsx:86
+     1.7 ms    0.2%  (garbage collector) ((garbage collector)):0
+     1.1 ms    0.1%  setState node_modules/zustand/esm/vanilla.mjs:4
+     1.1 ms    0.1%  setValueForStyle node_modules/react-dom/cjs/react-dom-client.production.js:1439
+     0.9 ms    0.1%  setAttribute (setAttribute):0
+     0.8 ms    0.1%  setProp node_modules/react-dom/cjs/react-dom-client.production.js:14406
+     0.7 ms    0.1%  onAway src/editor/ui/Tooltip.tsx:254
+     0.6 ms    0.1%  (anónima) node_modules/zustand/esm/react.mjs:8
+     0.6 ms    0.1%  mountedRoots src/editor/features/canvas/cullModel.ts:407
+     0.6 ms    0.1%  requestAnimationFrame (requestAnimationFrame):0
+     0.5 ms    0.0%  depsValid src/editor/features/canvas/cullModel.ts:322
+     0.5 ms    0.0%  bubbleProperties node_modules/react-dom/cjs/react-dom-client.production.js:8335
+     0.5 ms    0.0%  performWorkOnRoot node_modules/react-dom/cjs/react-dom-client.production.js:12069
+     0.5 ms    0.0%  (anónima) src/editor/features/layers/LayerRow.tsx:81
+     0.5 ms    0.0%  reconcileChildrenArray node_modules/react-dom/cjs/react-dom-client.production.js:3905
+     0.5 ms    0.0%  postMessage (postMessage):0
+     0.5 ms    0.0%  (anónima) node_modules/zustand/esm/vanilla.mjs:9
+     0.5 ms    0.0%  reconcileChildFibersImpl node_modules/react-dom/cjs/react-dom-client.production.js:4078
+     0.5 ms    0.0%  useStore node_modules/zustand/esm/react.mjs:5
+     0.5 ms    0.0%  HumanOverlay src/editor/features/collaboration/HumanOverlay.tsx:11
+     0.5 ms    0.0%  shallowEqual node_modules/react-dom/cjs/react-dom-client.production.js:2281
+     0.4 ms    0.0%  updateCallback node_modules/react-dom/cjs/react-dom-client.production.js:5445
+
+## Tiempo total por función de src/ (inclusivo)
+    15.8 ms    1.5%  (anónima) src/editor/features/canvas/observeCanvas.ts:13
+    12.4 ms    1.2%  (anónima) src/editor/features/canvas/observeCanvas.ts:20
+     8.1 ms    0.8%  vp src/editor/features/canvas/CanvasAids.tsx:32
+     5.7 ms    0.6%  i src/editor/features/canvas/useCanvasWheel.ts:34
+     5.3 ms    0.5%  setCamera src/editor/state/store.ts:366
+     3.8 ms    0.4%  vp src/editor/features/canvas/Overlay.tsx:86
+     2.3 ms    0.2%  Canvas src/editor/features/canvas/Canvas.tsx:48
+     1.3 ms    0.1%  rectIn src/editor/lib/dom.ts:193
+     1.1 ms    0.1%  useRootCulling src/editor/features/canvas/useRootCulling.ts:40
+     1.0 ms    0.1%  onAway src/editor/ui/Tooltip.tsx:254
+     1.0 ms    0.1%  (anónima) src/editor/features/canvas/useRootCulling.ts:227
+     0.8 ms    0.1%  depsValid src/editor/features/canvas/cullModel.ts:322
+     0.8 ms    0.1%  (anónima) src/editor/features/canvas/useRootCulling.ts:236
+     0.8 ms    0.1%  useMemo src/editor/features/canvas/useRootCulling.ts:153
+     0.6 ms    0.1%  mountedRoots src/editor/features/canvas/cullModel.ts:407
+     0.6 ms    0.1%  invalidate src/editor/features/canvas/observeCanvas.ts:11
+     0.6 ms    0.1%  (anónima) src/editor/features/canvas/observeCanvas.ts:52
+     0.6 ms    0.1%  HumanOverlay src/editor/features/collaboration/HumanOverlay.tsx:11
+     0.6 ms    0.1%  Handles src/editor/features/canvas/Overlay.tsx:249
+     0.5 ms    0.0%  FrameLabels src/editor/features/canvas/FrameLabels.tsx:27
+     0.5 ms    0.0%  (anónima) src/editor/features/layers/LayerRow.tsx:81
+     0.5 ms    0.0%  Overlay src/editor/features/canvas/Overlay.tsx:60
+     0.4 ms    0.0%  AssetPlaceholders src/editor/features/assets/AssetPlaceholders.tsx:53
+     0.4 ms    0.0%  HA src/editor/ui/Tooltip.tsx:65
+     0.4 ms    0.0%  UA src/editor/ui/Tooltip.tsx:68
+
+## Tiempo total por archivo de src/ (inclusivo)
+    16.4 ms    1.6%  src/editor/features/canvas/observeCanvas.ts
+     8.4 ms    0.8%  src/editor/features/canvas/CanvasAids.tsx
+     5.7 ms    0.6%  src/editor/features/canvas/useCanvasWheel.ts
+     5.3 ms    0.5%  src/editor/state/store.ts
+     4.9 ms    0.5%  src/editor/features/canvas/Overlay.tsx
+     2.5 ms    0.2%  src/editor/features/canvas/Canvas.tsx
+     2.0 ms    0.2%  src/editor/features/canvas/useRootCulling.ts
+     1.4 ms    0.1%  src/editor/features/canvas/cullModel.ts
+     1.4 ms    0.1%  src/editor/lib/dom.ts
+     1.4 ms    0.1%  src/editor/ui/Tooltip.tsx
+     0.8 ms    0.1%  src/editor/features/collaboration/HumanOverlay.tsx
+     0.7 ms    0.1%  src/editor/features/layers/LayerRow.tsx
+     0.7 ms    0.1%  src/editor/features/canvas/FrameLabels.tsx
+     0.4 ms    0.0%  src/editor/features/assets/AssetPlaceholders.tsx
+     0.3 ms    0.0%  src/editor/features/canvas/SlotOverlay.tsx
+     0.3 ms    0.0%  src/editor/features/layers/PagesPanel.tsx
+     0.3 ms    0.0%  src/editor/lib/documentLookup.ts
+     0.3 ms    0.0%  src/editor/features/canvas/canvasBackdrop.ts
+     0.3 ms    0.0%  src/editor/features/canvas/Rulers.tsx
+     0.3 ms    0.0%  src/editor/features/overview/DocumentOverview.tsx
+     0.2 ms    0.0%  src/editor/lib/editorPreferences.ts
+     0.2 ms    0.0%  src/editor/features/canvas/AgentPresence.tsx
+     0.2 ms    0.0%  src/editor/features/assets/InsertImageMenu.tsx
+     0.2 ms    0.0%  src/editor/features/canvas/CaptureStage.tsx
+     0.2 ms    0.0%  src/editor/features/capture/CaptureBar.tsx

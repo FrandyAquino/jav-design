@@ -1,0 +1,3922 @@
+{
+  "env": {
+    "cpu": "Apple M5",
+    "cores": 10,
+    "memGB": 24,
+    "os": "macOS 27.0.1 (26A434)",
+    "displays": [
+      "Chipset Model: Apple M5",
+      "Display Type: Built-in Liquid Retina XDR Display",
+      "Resolution: 3024 x 1964 Retina"
+    ],
+    "node": "v24.22.2",
+    "commit": "02a32dc233518023d465f0243887df313c208461",
+    "branch": "perf/investigation",
+    "dirty": true,
+    "app": "/Users/frandyaquino/jav-design/release/mac-arm64/Jav Design.app/Contents/MacOS/Jav Design",
+    "receipt": {
+      "commit": "02a32dc233518023d465f0243887df313c208461",
+      "dirty": false,
+      "builtAt": "2026-12-06T18:31:13.615Z",
+      "electron": "44.10.0",
+      "buildId": "1a5046a87491dedb884e50fdf5ab34bc56594cf4e7812c8220ba1baf51060e36"
+    },
+    "loadAvgStart": [
+      9.7,
+      9.7,
+      9.5
+    ],
+    "date": "2026-12-06T19:35:17.627Z",
+    "loadAvgEnd": [
+      4.5,
+      5.6,
+      7.1
+    ]
+  },
+  "raw": "/Users/frandyaquino/jav-design/.factory/perf/ultrareview/baseline-a-50k",
+  "config": {
+    "sizes": [
+      50000
+    ],
+    "runs": 3,
+    "cold": 0,
+    "profile": [
+      50000
+    ],
+    "heap": [],
+    "trace": true
+  },
+  "cold": [],
+  "sizes": {
+    "50000": [
+      {
+        "meta": {
+          "nodes": 50000,
+          "run": 0,
+          "docBytes": 6027459,
+          "sessionStartMs": 8696,
+          "open": {
+            "harnessWallMs": 6667.5,
+            "open": 4312.6,
+            "dcl": 569,
+            "responseEnd": 2,
+            "docMsg": {
+              "at": 598.1999998092651,
+              "bytes": 6027619,
+              "sync": 11.400000095367432,
+              "frame": 3717.100000143051,
+              "kind": "doc"
+            },
+            "msgKinds": [
+              "doc:6027619"
+            ]
+          },
+          "mountedAfterOpen": {
+            "roots": 3920,
+            "nodes": 47040,
+            "allElements": 87210,
+            "zoom": 0.05000000074505806
+          },
+          "freeCanvas": {
+            "left": 248,
+            "right": 1091
+          },
+          "workingView": {
+            "roots": 2480,
+            "nodes": 29760,
+            "allElements": 58130,
+            "zoom": 0.05000000074505806
+          },
+          "visibleCards": 0,
+          "mountedAfterFit": {
+            "roots": 3920,
+            "nodes": 47040,
+            "allElements": 87434,
+            "zoom": 0.05000000074505806
+          },
+          "errors": [],
+          "loadAvgEnd": [
+            14.1,
+            10,
+            9.2
+          ]
+        },
+        "runtime": {
+          "kind": "electron",
+          "executable": "/Users/frandyaquino/jav-design/release/mac-arm64/Jav Design.app/Contents/MacOS/Jav Design",
+          "editorDir": "/Users/frandyaquino/jav-design/release/mac-arm64/Jav Design.app/Contents/Resources/editor",
+          "packaged": true,
+          "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) JavDesign/0.1.0 Chrome/152.0.7977.169 Electron/44.10.0 Safari/537.36",
+          "platform": "darwin",
+          "arch": "arm64",
+          "binaryArchitectures": [
+            "arm64"
+          ],
+          "viewport": {
+            "width": 1440,
+            "height": 897,
+            "devicePixelRatio": 2
+          },
+          "processIds": {
+            "app": 26244,
+            "server": 26320
+          }
+        },
+        "memory": {
+          "home": {
+            "main": 188.5,
+            "utility": 209.5,
+            "renderer": 1333.1,
+            "server": 217.7,
+            "total": 1948.8
+          },
+          "afterOpen": {
+            "rss": {
+              "main": 189.5,
+              "utility": 233.2,
+              "renderer": 2437.3,
+              "server": 218.7,
+              "total": 3078.7
+            },
+            "heap": {
+              "usedSize": 887456788,
+              "totalSize": 940179456,
+              "embedderHeapUsedSize": 1034692472,
+              "backingStorageSize": 10326446
+            },
+            "dom": {
+              "documents": 4,
+              "nodes": 261317,
+              "jsEventListeners": 1362
+            }
+          },
+          "rendererByScenario": {
+            "fit-pan": 2968.5,
+            "fit-zoom": 2419.9,
+            "pan": 1698.6,
+            "zoom": 1842,
+            "hover": 1828.3,
+            "select": 1828.3,
+            "select-root": 1817.6,
+            "shift-select": 1817.6,
+            "marquee": 1725.8,
+            "drag": 1725.8,
+            "nudge": 1725.8,
+            "undo": 1193.1,
+            "redo": 1191.9,
+            "text-enter-edit": 1193.9,
+            "text-type": 1193.9,
+            "text-commit": 1193.9,
+            "palette-open": 1212,
+            "palette-type": 1213.8,
+            "remote-commit": 1415.4,
+            "screenshot-card": 1480.5,
+            "screenshot-page": 1535.6,
+            "search-rpc": 1884.1,
+            "zoom-to-fit": 2332.6
+          },
+          "afterScenarios": {
+            "rss": {
+              "main": 129.3,
+              "utility": 163.9,
+              "renderer": 1810.9,
+              "server": 65.8,
+              "total": 2169.9
+            },
+            "heap": {
+              "usedSize": 437968768,
+              "totalSize": 505905152,
+              "embedderHeapUsedSize": 1135382944,
+              "backingStorageSize": 4496652
+            },
+            "dom": {
+              "documents": 16,
+              "nodes": 199115,
+              "jsEventListeners": 629
+            }
+          },
+          "leakCycle": {
+            "paletteCycles": 10,
+            "before": {
+              "heap": {
+                "usedSize": 353617692,
+                "totalSize": 374439936,
+                "embedderHeapUsedSize": 294236336,
+                "backingStorageSize": 4186258
+              },
+              "dom": {
+                "documents": 2,
+                "nodes": 109579,
+                "jsEventListeners": 622
+              }
+            },
+            "after": {
+              "heap": {
+                "usedSize": 353576812,
+                "totalSize": 357924864,
+                "embedderHeapUsedSize": 294358776,
+                "backingStorageSize": 4186272
+              },
+              "dom": {
+                "documents": 2,
+                "nodes": 109579,
+                "jsEventListeners": 619
+              }
+            }
+          }
+        },
+        "results": {
+          "fit-pan": {
+            "kind": "continuous",
+            "events": 120,
+            "frameLatency": {
+              "n": 120,
+              "p50": 308.8,
+              "p95": 377.4,
+              "max": 537.1
+            },
+            "handler": {
+              "n": 120,
+              "p50": 157.1,
+              "p95": 194.2,
+              "max": 215.1
+            },
+            "queue": {
+              "n": 120,
+              "p50": 92,
+              "p95": 125.3,
+              "max": 217.8
+            },
+            "frames": {
+              "n": 453,
+              "p50": 16.7,
+              "p95": 237.8,
+              "max": 349.6,
+              "over8_3": 288,
+              "over16_7": 216,
+              "over33": 155
+            },
+            "longTasks": 120,
+            "longTaskMax": 347,
+            "loafTop": [
+              {
+                "d": 249,
+                "blocking": 191,
+                "render": 25.5,
+                "style": 14.5,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "i",
+                    "inv": "DIV.onwheel",
+                    "d": 214.8,
+                    "pos": 290392,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 5.2,
+                    "pos": 325862,
+                    "forced": 4.3
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 5.4,
+                    "pos": 325862,
+                    "forced": 0
+                  }
+                ]
+              },
+              {
+                "d": 249,
+                "blocking": 188.8,
+                "render": 27,
+                "style": 15,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "i",
+                    "inv": "DIV.onwheel",
+                    "d": 203.5,
+                    "pos": 290392,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 5.3,
+                    "pos": 325862,
+                    "forced": 4.4
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 6,
+                    "pos": 325862,
+                    "forced": 0
+                  }
+                ]
+              },
+              {
+                "d": 242,
+                "blocking": 187,
+                "render": 15,
+                "style": 4.9,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "i",
+                    "inv": "DIV.onwheel",
+                    "d": 213.1,
+                    "pos": 290392,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 7.7,
+                    "pos": 325862,
+                    "forced": 0
+                  }
+                ]
+              }
+            ]
+          },
+          "fit-zoom": {
+            "kind": "continuous",
+            "events": 60,
+            "frameLatency": {
+              "n": 60,
+              "p50": 334.3,
+              "p95": 521.1,
+              "max": 578.4
+            },
+            "handler": {
+              "n": 60,
+              "p50": 173.9,
+              "p95": 261.3,
+              "max": 300.9
+            },
+            "queue": {
+              "n": 60,
+              "p50": 90.4,
+              "p95": 155.8,
+              "max": 174.9
+            },
+            "frames": {
+              "n": 235,
+              "p50": 10,
+              "p95": 283.1,
+              "max": 406.8,
+              "over8_3": 131,
+              "over16_7": 90,
+              "over33": 70
+            },
+            "longTasks": 60,
+            "longTaskMax": 403,
+            "loafTop": [
+              {
+                "d": 365.7,
+                "blocking": 307.9,
+                "render": 56.6,
+                "style": 23.3,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "i",
+                    "inv": "DIV.onwheel",
+                    "d": 300.7,
+                    "pos": 290392,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 27.2,
+                    "pos": 325862,
+                    "forced": 26.6
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 5.8,
+                    "pos": 325862,
+                    "forced": 0
+                  }
+                ]
+              },
+              {
+                "d": 363.1,
+                "blocking": 305.4,
+                "render": 73.8,
+                "style": 30.8,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "i",
+                    "inv": "DIV.onwheel",
+                    "d": 281.2,
+                    "pos": 290392,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 35.4,
+                    "pos": 325862,
+                    "forced": 34.6
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 7.1,
+                    "pos": 325862,
+                    "forced": 0
+                  }
+                ]
+              },
+              {
+                "d": 330.4,
+                "blocking": 274.2,
+                "render": 63.4,
+                "style": 26.8,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "i",
+                    "inv": "DIV.onwheel",
+                    "d": 260.2,
+                    "pos": 290392,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 29.4,
+                    "pos": 325862,
+                    "forced": 28.8
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 6.8,
+                    "pos": 325862,
+                    "forced": 0
+                  }
+                ]
+              }
+            ]
+          },
+          "pan": {
+            "kind": "continuous",
+            "events": 120,
+            "frameLatency": {
+              "n": 120,
+              "p50": 286.9,
+              "p95": 383.9,
+              "max": 531.3
+            },
+            "handler": {
+              "n": 120,
+              "p50": 174.1,
+              "p95": 211.3,
+              "max": 216.9
+            },
+            "queue": {
+              "n": 120,
+              "p50": 57.6,
+              "p95": 117.9,
+              "max": 134.6
+            },
+            "frames": {
+              "n": 420,
+              "p50": 12.7,
+              "p95": 258.3,
+              "max": 298.4,
+              "over8_3": 242,
+              "over16_7": 183,
+              "over33": 130
+            },
+            "longTasks": 120,
+            "longTaskMax": 293,
+            "loafTop": [
+              {
+                "d": 252.5,
+                "blocking": 193.6,
+                "render": 20.8,
+                "style": 11.4,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "i",
+                    "inv": "DIV.onwheel",
+                    "d": 214.4,
+                    "pos": 290392,
+                    "forced": 0
+                  }
+                ]
+              },
+              {
+                "d": 249.8,
+                "blocking": 192.5,
+                "render": 21.9,
+                "style": 12.3,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "i",
+                    "inv": "DIV.onwheel",
+                    "d": 212.3,
+                    "pos": 290392,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 5.6,
+                    "pos": 325862,
+                    "forced": 0
+                  }
+                ]
+              },
+              {
+                "d": 246,
+                "blocking": 187,
+                "render": 17.5,
+                "style": 9.4,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "i",
+                    "inv": "DIV.onwheel",
+                    "d": 211.3,
+                    "pos": 290392,
+                    "forced": 0
+                  }
+                ]
+              }
+            ]
+          },
+          "zoom": {
+            "kind": "continuous",
+            "events": 60,
+            "frameLatency": {
+              "n": 60,
+              "p50": 341.2,
+              "p95": 446.8,
+              "max": 497.6
+            },
+            "handler": {
+              "n": 60,
+              "p50": 206.5,
+              "p95": 246.3,
+              "max": 304.5
+            },
+            "queue": {
+              "n": 60,
+              "p50": 79.9,
+              "p95": 130.8,
+              "max": 151.3
+            },
+            "frames": {
+              "n": 247,
+              "p50": 9.1,
+              "p95": 291.6,
+              "max": 350,
+              "over8_3": 129,
+              "over16_7": 83,
+              "over33": 65
+            },
+            "longTasks": 60,
+            "longTaskMax": 359,
+            "loafTop": [
+              {
+                "d": 348.5,
+                "blocking": 290.5,
+                "render": 33.3,
+                "style": 12,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "i",
+                    "inv": "DIV.onwheel",
+                    "d": 304.4,
+                    "pos": 290392,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 18.7,
+                    "pos": 325862,
+                    "forced": 18.1
+                  }
+                ]
+              },
+              {
+                "d": 309,
+                "blocking": 255.3,
+                "render": 51,
+                "style": 22.8,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "i",
+                    "inv": "DIV.onwheel",
+                    "d": 253.7,
+                    "pos": 290392,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 23.3,
+                    "pos": 325862,
+                    "forced": 22.4
+                  }
+                ]
+              },
+              {
+                "d": 299.8,
+                "blocking": 240.8,
+                "render": 44.5,
+                "style": 20,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "i",
+                    "inv": "DIV.onwheel",
+                    "d": 245.8,
+                    "pos": 290392,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 20,
+                    "pos": 325862,
+                    "forced": 19.3
+                  }
+                ]
+              }
+            ]
+          },
+          "hover": {
+            "kind": "continuous",
+            "events": 120,
+            "frameLatency": {
+              "n": 120,
+              "p50": 228.5,
+              "p95": 273.9,
+              "max": 286.7
+            },
+            "handler": {
+              "n": 118,
+              "p50": 163.8,
+              "p95": 208.4,
+              "max": 209.6
+            },
+            "queue": {
+              "n": 120,
+              "p50": 19.9,
+              "p95": 35,
+              "max": 43.1
+            },
+            "frames": {
+              "n": 216,
+              "p50": 8.4,
+              "p95": 249.9,
+              "max": 258.7,
+              "over8_3": 100,
+              "over16_7": 65,
+              "over33": 64
+            },
+            "longTasks": 64,
+            "longTaskMax": 251,
+            "loafTop": [
+              {
+                "d": 225.5,
+                "blocking": 175.1,
+                "render": 11.1,
+                "style": 1.2,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "wh",
+                    "inv": "DIV#root.onpointermove",
+                    "d": 206,
+                    "pos": 207130,
+                    "forced": 0
+                  }
+                ]
+              },
+              {
+                "d": 219.9,
+                "blocking": 167,
+                "render": 6.7,
+                "style": 1.1,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "wh",
+                    "inv": "DIV#root.onpointermove",
+                    "d": 209.4,
+                    "pos": 207130,
+                    "forced": 0
+                  }
+                ]
+              },
+              {
+                "d": 219.8,
+                "blocking": 161.5,
+                "render": 5.9,
+                "style": 1.2,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "wh",
+                    "inv": "DIV#root.onpointermove",
+                    "d": 199.8,
+                    "pos": 207130,
+                    "forced": 0
+                  }
+                ]
+              }
+            ]
+          },
+          "marquee": {
+            "kind": "continuous",
+            "events": 93,
+            "frameLatency": {
+              "n": 93,
+              "p50": 304,
+              "p95": 971.2,
+              "max": 1452.6
+            },
+            "handler": {
+              "n": 93,
+              "p50": 212.5,
+              "p95": 232.6,
+              "max": 713.9
+            },
+            "queue": {
+              "n": 93,
+              "p50": 30.7,
+              "p95": 225.1,
+              "max": 230.8
+            },
+            "frames": {
+              "n": 168,
+              "p50": 199.7,
+              "p95": 430,
+              "max": 726.7,
+              "over8_3": 115,
+              "over16_7": 100,
+              "over33": 94
+            },
+            "longTasks": 97,
+            "longTaskMax": 720,
+            "loafTop": [
+              {
+                "d": 720.5,
+                "blocking": 670.4,
+                "render": 0.4,
+                "style": 0.4,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "wh",
+                    "inv": "DIV#root.onpointermove",
+                    "d": 713.8,
+                    "pos": 207130,
+                    "forced": 0
+                  }
+                ]
+              },
+              {
+                "d": 455.2,
+                "blocking": 355,
+                "render": 10,
+                "style": 0.6,
+                "scripts": [
+                  {
+                    "src": "",
+                    "fn": "",
+                    "inv": "DOMWebSocket.onmessage",
+                    "d": 206.4,
+                    "pos": -1,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "wh",
+                    "inv": "DIV#root.onpointermove",
+                    "d": 237,
+                    "pos": 207130,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 5.3,
+                    "pos": 325862,
+                    "forced": 0
+                  }
+                ]
+              },
+              {
+                "d": 450,
+                "blocking": 349.9,
+                "render": 10.1,
+                "style": 0.6,
+                "scripts": [
+                  {
+                    "src": "",
+                    "fn": "",
+                    "inv": "DOMWebSocket.onmessage",
+                    "d": 209.7,
+                    "pos": -1,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "wh",
+                    "inv": "DIV#root.onpointermove",
+                    "d": 228.6,
+                    "pos": 207130,
+                    "forced": 0
+                  }
+                ]
+              }
+            ]
+          },
+          "undo": {
+            "kind": "discrete",
+            "reps": 8,
+            "firstFrame": {
+              "n": 0,
+              "p50": null,
+              "p95": null,
+              "max": null
+            },
+            "settled": {
+              "n": 0,
+              "p50": null,
+              "p95": null,
+              "max": null
+            },
+            "handler": {
+              "n": 8,
+              "p50": 6.5,
+              "p95": 7.2,
+              "max": 7.3
+            },
+            "queue": {
+              "n": 8,
+              "p50": 0.2,
+              "p95": 2.1,
+              "max": 3.1
+            },
+            "missing": 8,
+            "longTasks": 0,
+            "longTaskMax": null,
+            "loafTop": [
+              {
+                "d": 67.7,
+                "blocking": 0,
+                "render": 0.5,
+                "style": 0.4,
+                "scripts": []
+              }
+            ]
+          },
+          "redo": {
+            "kind": "discrete",
+            "reps": 8,
+            "firstFrame": {
+              "n": 0,
+              "p50": null,
+              "p95": null,
+              "max": null
+            },
+            "settled": {
+              "n": 0,
+              "p50": null,
+              "p95": null,
+              "max": null
+            },
+            "handler": {
+              "n": 8,
+              "p50": 6.6,
+              "p95": 7.1,
+              "max": 7.2
+            },
+            "queue": {
+              "n": 8,
+              "p50": 0.2,
+              "p95": 0.3,
+              "max": 0.3
+            },
+            "missing": 8,
+            "longTasks": 0,
+            "longTaskMax": null,
+            "loafTop": []
+          },
+          "palette-open": {
+            "kind": "discrete",
+            "reps": 5,
+            "firstFrame": {
+              "n": 5,
+              "p50": 247.2,
+              "p95": 540.4,
+              "max": 613.5
+            },
+            "settled": {
+              "n": 5,
+              "p50": 247.2,
+              "p95": 540.7,
+              "max": 613.9
+            },
+            "handler": {
+              "n": 5,
+              "p50": 2.5,
+              "p95": 3.5,
+              "max": 3.5
+            },
+            "queue": {
+              "n": 5,
+              "p50": 0.1,
+              "p95": 0.2,
+              "max": 0.2
+            },
+            "missing": 0,
+            "longTasks": 7,
+            "longTaskMax": 195,
+            "loafTop": [
+              {
+                "d": 195.4,
+                "blocking": 145.4,
+                "render": 0.4,
+                "style": 0.3,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "D",
+                    "inv": "MessagePort.onmessage",
+                    "d": 194.9,
+                    "pos": 9520,
+                    "forced": 0
+                  }
+                ]
+              },
+              {
+                "d": 186.7,
+                "blocking": 135,
+                "render": 1.6,
+                "style": 1.1,
+                "scripts": [
+                  {
+                    "src": "",
+                    "fn": "",
+                    "inv": "DOMWebSocket.onmessage",
+                    "d": 183.3,
+                    "pos": -1,
+                    "forced": 0
+                  }
+                ]
+              },
+              {
+                "d": 167.7,
+                "blocking": 117.3,
+                "render": 2.6,
+                "style": 0.3,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "e",
+                    "inv": "DOMWindow.onkeydown",
+                    "d": 160.4,
+                    "pos": 1250919,
+                    "forced": 6.8
+                  }
+                ]
+              }
+            ]
+          },
+          "palette-type": {
+            "kind": "discrete",
+            "reps": 10,
+            "firstFrame": {
+              "n": 10,
+              "p50": 34,
+              "p95": 36.6,
+              "max": 37
+            },
+            "settled": {
+              "n": 10,
+              "p50": 34,
+              "p95": 36.6,
+              "max": 37
+            },
+            "handler": {
+              "n": 0,
+              "p50": null,
+              "p95": null,
+              "max": null
+            },
+            "queue": {
+              "n": 10,
+              "p50": 0.1,
+              "p95": 1.5,
+              "max": 2.6
+            },
+            "missing": 0,
+            "longTasks": 0,
+            "longTaskMax": null,
+            "loafTop": [],
+            "extra": {
+              "results": 2
+            }
+          },
+          "remote-commit": {
+            "kind": "wall",
+            "reps": 20,
+            "wall": {
+              "n": 20,
+              "p50": 21.2,
+              "p95": 43.5,
+              "max": 198.8
+            },
+            "extra": {
+              "clientSyncMs": {
+                "n": 20,
+                "p50": 12.8,
+                "p95": 17,
+                "max": 18.8
+              },
+              "clientToFrameMs": {
+                "n": 20,
+                "p50": 436.8,
+                "p95": 676.2,
+                "max": 767.3
+              },
+              "msgBytes": {
+                "n": 20,
+                "p50": 372,
+                "p95": 414,
+                "max": 414
+              },
+              "kinds": [
+                "doc:delta"
+              ],
+              "longTasks": 45,
+              "loafTop": [
+                {
+                  "d": 462.9,
+                  "blocking": 410.1,
+                  "render": 53.9,
+                  "style": 9.7,
+                  "scripts": [
+                    {
+                      "src": "",
+                      "fn": "",
+                      "inv": "DOMWebSocket.onmessage",
+                      "d": 406.3,
+                      "pos": -1,
+                      "forced": 0
+                    },
+                    {
+                      "src": "index-dWFfENWW.js",
+                      "fn": "",
+                      "inv": "FrameRequestCallback",
+                      "d": 37,
+                      "pos": 325862,
+                      "forced": 0
+                    }
+                  ]
+                },
+                {
+                  "d": 460.9,
+                  "blocking": 407.9,
+                  "render": 52,
+                  "style": 10,
+                  "scripts": [
+                    {
+                      "src": "",
+                      "fn": "",
+                      "inv": "DOMWebSocket.onmessage",
+                      "d": 406.1,
+                      "pos": -1,
+                      "forced": 0
+                    },
+                    {
+                      "src": "index-dWFfENWW.js",
+                      "fn": "",
+                      "inv": "FrameRequestCallback",
+                      "d": 34.2,
+                      "pos": 325862,
+                      "forced": 0
+                    }
+                  ]
+                },
+                {
+                  "d": 403.1,
+                  "blocking": 349.9,
+                  "render": 56,
+                  "style": 9.9,
+                  "scripts": [
+                    {
+                      "src": "",
+                      "fn": "",
+                      "inv": "DOMWebSocket.onmessage",
+                      "d": 343.9,
+                      "pos": -1,
+                      "forced": 0
+                    },
+                    {
+                      "src": "index-dWFfENWW.js",
+                      "fn": "",
+                      "inv": "FrameRequestCallback",
+                      "d": 38,
+                      "pos": 325862,
+                      "forced": 0
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "screenshot-card": {
+            "kind": "wall",
+            "reps": 5,
+            "wall": {
+              "n": 5,
+              "p50": 468.3,
+              "p95": 515.7,
+              "max": 523.8
+            },
+            "extra": {
+              "keys": [
+                "data",
+                "mimeType",
+                "width",
+                "height",
+                "context",
+                "nodeRect"
+              ]
+            }
+          },
+          "screenshot-page": {
+            "kind": "wall",
+            "reps": 1,
+            "wall": {
+              "n": 1,
+              "p50": 66330.1,
+              "p95": 66330.1,
+              "max": 66330.1
+            },
+            "extra": {
+              "width": 163,
+              "height": 1568,
+              "bytes": 643340
+            }
+          },
+          "search-rpc": {
+            "kind": "wall",
+            "reps": 10,
+            "wall": {
+              "n": 10,
+              "p50": 9.3,
+              "p95": 13.6,
+              "max": 15.7
+            },
+            "extra": {
+              "hits": 50
+            }
+          },
+          "zoom-to-fit": {
+            "kind": "discrete",
+            "reps": 1,
+            "firstFrame": {
+              "n": 1,
+              "p50": 4644.5,
+              "p95": 4644.5,
+              "max": 4644.5
+            },
+            "settled": {
+              "n": 1,
+              "p50": 4657.8,
+              "p95": 4657.8,
+              "max": 4657.8
+            },
+            "handler": {
+              "n": 1,
+              "p50": 6.7,
+              "p95": 6.7,
+              "max": 6.7
+            },
+            "queue": {
+              "n": 1,
+              "p50": 4.2,
+              "p95": 4.2,
+              "max": 4.2
+            },
+            "missing": 0,
+            "longTasks": 3,
+            "longTaskMax": 4307,
+            "loafTop": [
+              {
+                "d": 4223.3,
+                "blocking": 4173.2,
+                "render": 4223.1,
+                "style": 113.5,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 4109.5,
+                    "pos": 755116,
+                    "forced": 170.6
+                  }
+                ]
+              },
+              {
+                "d": 203.3,
+                "blocking": 142.9,
+                "render": 0.7,
+                "style": 0.5,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "t",
+                    "inv": "DOMWindow.onkeydown",
+                    "d": 6.2,
+                    "pos": 753244,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "e",
+                    "inv": "DOMWindow.onkeydown",
+                    "d": 180.9,
+                    "pos": 1250919,
+                    "forced": 0
+                  }
+                ]
+              },
+              {
+                "d": 81.8,
+                "blocking": 31.6,
+                "render": 81.5,
+                "style": 41.8,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 28.1,
+                    "pos": 325862,
+                    "forced": 0
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "traces": {
+          "fit-pan": {
+            "rendererMainPhasesMs": {
+              "script": 20709,
+              "layerize": 2995.1,
+              "paint": 1008.5,
+              "hitTest": 663.1,
+              "commit": 282.6,
+              "layout": 241.5,
+              "prePaint": 166.6,
+              "style": 69.8,
+              "gc": 63.5
+            },
+            "threadTaskMs": {
+              "CrRendererMain": 23058.8,
+              "CrGpuMain": 6754.7,
+              "Compositor": 722.9,
+              "VizCompositorThread": 286.8,
+              "CrBrowserMain": 39,
+              "PerfettoTrace": 38.4,
+              "Chrome_ChildIOThread": 16,
+              "Chrome_DevToolsHandlerThread": 5.4,
+              "ThreadPoolServiceThread": 0.4,
+              "Chrome_IOThread": 0.2
+            }
+          },
+          "fit-zoom": {
+            "rendererMainPhasesMs": {
+              "script": 39798.3,
+              "layerize": 2853.4,
+              "paint": 1606.3,
+              "style": 1169.9,
+              "layout": 675.8,
+              "prePaint": 513.8,
+              "hitTest": 304.3,
+              "gc": 277.4,
+              "commit": 87.9
+            },
+            "threadTaskMs": {
+              "CrRendererMain": 38301.3,
+              "CrGpuMain": 4950.6,
+              "Compositor": 845.5,
+              "VizCompositorThread": 437.2,
+              "PerfettoTrace": 98.3,
+              "CrBrowserMain": 65.8,
+              "Chrome_ChildIOThread": 13.9,
+              "Chrome_DevToolsHandlerThread": 12,
+              "Chrome_IOThread": 0.2
+            }
+          },
+          "remote-commit": {
+            "rendererMainPhasesMs": {
+              "script": 945.9,
+              "layerize": 213.5,
+              "paint": 183.1,
+              "style": 75.2,
+              "gc": 15.5,
+              "layout": 13.8,
+              "prePaint": 10.2,
+              "commit": 1.7,
+              "hitTest": 1.2
+            },
+            "threadTaskMs": {
+              "CrRendererMain": 1800.9,
+              "CrGpuMain": 133.9,
+              "Compositor": 40.6,
+              "CrBrowserMain": 37.7,
+              "VizCompositorThread": 36.9,
+              "PerfettoTrace": 11.4,
+              "Chrome_DevToolsHandlerThread": 0.3,
+              "Chrome_ChildIOThread": 0.3
+            }
+          }
+        },
+        "profiles": [
+          "/Users/frandyaquino/jav-design/.factory/perf/ultrareview/baseline-a-50k/cpu-50000-fit-pan.cpuprofile",
+          "/Users/frandyaquino/jav-design/.factory/perf/ultrareview/baseline-a-50k/cpu-50000-fit-zoom.cpuprofile",
+          "/Users/frandyaquino/jav-design/.factory/perf/ultrareview/baseline-a-50k/cpu-50000-remote-commit.cpuprofile"
+        ]
+      },
+      {
+        "meta": {
+          "nodes": 50000,
+          "run": 1,
+          "docBytes": 6027459,
+          "sessionStartMs": 11615.4,
+          "open": {
+            "harnessWallMs": 8187.4,
+            "open": 5475,
+            "dcl": 119.4,
+            "responseEnd": 3.2,
+            "docMsg": {
+              "at": 180.60000014305115,
+              "bytes": 6027619,
+              "sync": 15.399999856948853,
+              "frame": 5294.399999856949,
+              "kind": "doc"
+            },
+            "msgKinds": [
+              "doc:6027619"
+            ]
+          },
+          "mountedAfterOpen": {
+            "roots": 3920,
+            "nodes": 47040,
+            "allElements": 87210,
+            "zoom": 0.05000000074505806
+          },
+          "freeCanvas": {
+            "left": 248,
+            "right": 1091
+          },
+          "workingView": {
+            "roots": 2480,
+            "nodes": 29760,
+            "allElements": 58130,
+            "zoom": 0.05000000074505806
+          },
+          "visibleCards": 0,
+          "mountedAfterFit": {
+            "roots": 3920,
+            "nodes": 47040,
+            "allElements": 87434,
+            "zoom": 0.05000000074505806
+          },
+          "errors": [],
+          "loadAvgEnd": [
+            4.1,
+            6.7,
+            8
+          ]
+        },
+        "runtime": {
+          "kind": "electron",
+          "executable": "/Users/frandyaquino/jav-design/release/mac-arm64/Jav Design.app/Contents/MacOS/Jav Design",
+          "editorDir": "/Users/frandyaquino/jav-design/release/mac-arm64/Jav Design.app/Contents/Resources/editor",
+          "packaged": true,
+          "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) JavDesign/0.1.0 Chrome/152.0.7977.169 Electron/44.10.0 Safari/537.36",
+          "platform": "darwin",
+          "arch": "arm64",
+          "binaryArchitectures": [
+            "arm64"
+          ],
+          "viewport": {
+            "width": 1440,
+            "height": 897,
+            "devicePixelRatio": 2
+          },
+          "processIds": {
+            "app": 28989,
+            "server": 29040
+          }
+        },
+        "memory": {
+          "home": {
+            "main": 142.7,
+            "utility": 173.1,
+            "renderer": 904.2,
+            "server": 86.2,
+            "total": 1306.2
+          },
+          "afterOpen": {
+            "rss": {
+              "main": 132.2,
+              "utility": 165.7,
+              "renderer": 1096,
+              "server": 67.2,
+              "total": 1461.1
+            },
+            "heap": {
+              "usedSize": 875677924,
+              "totalSize": 940195840,
+              "embedderHeapUsedSize": 1036196368,
+              "backingStorageSize": 10323586
+            },
+            "dom": {
+              "documents": 4,
+              "nodes": 261492,
+              "jsEventListeners": 1371
+            }
+          },
+          "rendererByScenario": {
+            "fit-pan": 1262.1,
+            "fit-zoom": 3595.9,
+            "pan": 2470.7,
+            "zoom": 2513.1,
+            "hover": 2512.1,
+            "select": 2512.1,
+            "select-root": 2500.9,
+            "shift-select": 2500.9,
+            "marquee": 2443.7,
+            "drag": 2443.7,
+            "nudge": 2443.7,
+            "undo": 1051.5,
+            "redo": 1052.1,
+            "text-enter-edit": 1054.3,
+            "text-type": 1054.3,
+            "text-commit": 1054.3,
+            "palette-open": 1071.7,
+            "palette-type": 1073.8,
+            "remote-commit": 1345.5,
+            "screenshot-card": 1403.4,
+            "screenshot-page": 8485.9,
+            "search-rpc": 8475.1,
+            "zoom-to-fit": 8223.1
+          },
+          "afterScenarios": {
+            "rss": {
+              "main": 149.3,
+              "utility": 182,
+              "renderer": 7438.7,
+              "server": 146.5,
+              "total": 7916.5
+            },
+            "heap": {
+              "usedSize": 437714960,
+              "totalSize": 505643008,
+              "embedderHeapUsedSize": 988488008,
+              "backingStorageSize": 3948233
+            },
+            "dom": {
+              "documents": 5,
+              "nodes": 167983,
+              "jsEventListeners": 629
+            }
+          },
+          "leakCycle": {
+            "paletteCycles": 10,
+            "before": {
+              "heap": {
+                "usedSize": 353705360,
+                "totalSize": 371818496,
+                "embedderHeapUsedSize": 294339808,
+                "backingStorageSize": 3830999
+              },
+              "dom": {
+                "documents": 2,
+                "nodes": 109579,
+                "jsEventListeners": 622
+              }
+            },
+            "after": {
+              "heap": {
+                "usedSize": 353656776,
+                "totalSize": 358187008,
+                "embedderHeapUsedSize": 294162112,
+                "backingStorageSize": 3830995
+              },
+              "dom": {
+                "documents": 2,
+                "nodes": 109579,
+                "jsEventListeners": 619
+              }
+            }
+          }
+        },
+        "results": {
+          "fit-pan": {
+            "kind": "continuous",
+            "events": 120,
+            "frameLatency": {
+              "n": 120,
+              "p50": 358.5,
+              "p95": 481.7,
+              "max": 996.3
+            },
+            "handler": {
+              "n": 120,
+              "p50": 186.5,
+              "p95": 231.5,
+              "max": 432.9
+            },
+            "queue": {
+              "n": 120,
+              "p50": 107.4,
+              "p95": 168.2,
+              "max": 483.3
+            },
+            "frames": {
+              "n": 444,
+              "p50": 23.4,
+              "p95": 283.4,
+              "max": 566.6,
+              "over8_3": 286,
+              "over16_7": 230,
+              "over33": 173
+            },
+            "longTasks": 123,
+            "longTaskMax": 592,
+            "loafTop": [
+              {
+                "d": 472.1,
+                "blocking": 418.8,
+                "render": 26.8,
+                "style": 9.2,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "i",
+                    "inv": "DIV.onwheel",
+                    "d": 432.9,
+                    "pos": 290392,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 13.4,
+                    "pos": 325862,
+                    "forced": 0
+                  }
+                ]
+              },
+              {
+                "d": 319,
+                "blocking": 258.7,
+                "render": 31.6,
+                "style": 16.2,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "i",
+                    "inv": "DIV.onwheel",
+                    "d": 266.2,
+                    "pos": 290392,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 7.6,
+                    "pos": 325862,
+                    "forced": 6.5
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 7.2,
+                    "pos": 325862,
+                    "forced": 0
+                  }
+                ]
+              },
+              {
+                "d": 299.9,
+                "blocking": 243.1,
+                "render": 41.4,
+                "style": 26.5,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "i",
+                    "inv": "DIV.onwheel",
+                    "d": 239.9,
+                    "pos": 290392,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 6.4,
+                    "pos": 325862,
+                    "forced": 5.2
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 7.5,
+                    "pos": 325862,
+                    "forced": 0
+                  }
+                ]
+              }
+            ]
+          },
+          "fit-zoom": {
+            "kind": "continuous",
+            "events": 60,
+            "frameLatency": {
+              "n": 60,
+              "p50": 369.9,
+              "p95": 518.2,
+              "max": 617.8
+            },
+            "handler": {
+              "n": 60,
+              "p50": 206.3,
+              "p95": 250.3,
+              "max": 318.9
+            },
+            "queue": {
+              "n": 60,
+              "p50": 95.2,
+              "p95": 169.7,
+              "max": 207.2
+            },
+            "frames": {
+              "n": 222,
+              "p50": 10.4,
+              "p95": 316,
+              "max": 450,
+              "over8_3": 131,
+              "over16_7": 95,
+              "over33": 70
+            },
+            "longTasks": 61,
+            "longTaskMax": 441,
+            "loafTop": [
+              {
+                "d": 378.4,
+                "blocking": 318.4,
+                "render": 72,
+                "style": 30.2,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "i",
+                    "inv": "DIV.onwheel",
+                    "d": 296,
+                    "pos": 290392,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 34.7,
+                    "pos": 325862,
+                    "forced": 33.5
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 6.8,
+                    "pos": 325862,
+                    "forced": 0
+                  }
+                ]
+              },
+              {
+                "d": 337.2,
+                "blocking": 282.2,
+                "render": 63,
+                "style": 26.7,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "i",
+                    "inv": "DIV.onwheel",
+                    "d": 268.8,
+                    "pos": 290392,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 30,
+                    "pos": 325862,
+                    "forced": 28.9
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 6.1,
+                    "pos": 325862,
+                    "forced": 0
+                  }
+                ]
+              },
+              {
+                "d": 320.9,
+                "blocking": 265.9,
+                "render": 66.3,
+                "style": 28.3,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "i",
+                    "inv": "DIV.onwheel",
+                    "d": 249.3,
+                    "pos": 290392,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 31.6,
+                    "pos": 325862,
+                    "forced": 30.6
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 6,
+                    "pos": 325862,
+                    "forced": 0
+                  }
+                ]
+              }
+            ]
+          },
+          "pan": {
+            "kind": "continuous",
+            "events": 120,
+            "frameLatency": {
+              "n": 120,
+              "p50": 290,
+              "p95": 382.1,
+              "max": 526.3
+            },
+            "handler": {
+              "n": 120,
+              "p50": 179.2,
+              "p95": 216,
+              "max": 224.2
+            },
+            "queue": {
+              "n": 120,
+              "p50": 58.8,
+              "p95": 120.1,
+              "max": 129.1
+            },
+            "frames": {
+              "n": 412,
+              "p50": 15.7,
+              "p95": 249.9,
+              "max": 283.4,
+              "over8_3": 266,
+              "over16_7": 177,
+              "over33": 137
+            },
+            "longTasks": 120,
+            "longTaskMax": 297,
+            "loafTop": [
+              {
+                "d": 248.1,
+                "blocking": 188.2,
+                "render": 11.9,
+                "style": 5.2,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "i",
+                    "inv": "DIV.onwheel",
+                    "d": 218.4,
+                    "pos": 290392,
+                    "forced": 0
+                  }
+                ]
+              },
+              {
+                "d": 245.8,
+                "blocking": 195.8,
+                "render": 12.5,
+                "style": 5.2,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "i",
+                    "inv": "DIV.onwheel",
+                    "d": 224.2,
+                    "pos": 290392,
+                    "forced": 0
+                  }
+                ]
+              },
+              {
+                "d": 245,
+                "blocking": 185.9,
+                "render": 10.4,
+                "style": 4,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "i",
+                    "inv": "DIV.onwheel",
+                    "d": 217.8,
+                    "pos": 290392,
+                    "forced": 0
+                  }
+                ]
+              }
+            ]
+          },
+          "zoom": {
+            "kind": "continuous",
+            "events": 60,
+            "frameLatency": {
+              "n": 60,
+              "p50": 320.6,
+              "p95": 425.1,
+              "max": 494.6
+            },
+            "handler": {
+              "n": 60,
+              "p50": 177.4,
+              "p95": 223.5,
+              "max": 247.2
+            },
+            "queue": {
+              "n": 60,
+              "p50": 81.4,
+              "p95": 130.4,
+              "max": 150.2
+            },
+            "frames": {
+              "n": 252,
+              "p50": 8.7,
+              "p95": 267.5,
+              "max": 316.7,
+              "over8_3": 128,
+              "over16_7": 81,
+              "over33": 64
+            },
+            "longTasks": 60,
+            "longTaskMax": 326,
+            "loafTop": [
+              {
+                "d": 288.9,
+                "blocking": 232.7,
+                "render": 50.2,
+                "style": 22,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "i",
+                    "inv": "DIV.onwheel",
+                    "d": 232.1,
+                    "pos": 290392,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 22.7,
+                    "pos": 325862,
+                    "forced": 21.8
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 5.1,
+                    "pos": 325862,
+                    "forced": 0
+                  }
+                ]
+              },
+              {
+                "d": 288.8,
+                "blocking": 230.8,
+                "render": 31.2,
+                "style": 11.1,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "i",
+                    "inv": "DIV.onwheel",
+                    "d": 247.2,
+                    "pos": 290392,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 17.4,
+                    "pos": 325862,
+                    "forced": 17
+                  }
+                ]
+              },
+              {
+                "d": 266.4,
+                "blocking": 208.5,
+                "render": 31.6,
+                "style": 13,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "i",
+                    "inv": "DIV.onwheel",
+                    "d": 223.1,
+                    "pos": 290392,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 15.4,
+                    "pos": 325862,
+                    "forced": 14.8
+                  }
+                ]
+              }
+            ]
+          },
+          "hover": {
+            "kind": "continuous",
+            "events": 120,
+            "frameLatency": {
+              "n": 120,
+              "p50": 211,
+              "p95": 257.4,
+              "max": 275.8
+            },
+            "handler": {
+              "n": 118,
+              "p50": 155.9,
+              "p95": 186.9,
+              "max": 203.5
+            },
+            "queue": {
+              "n": 120,
+              "p50": 19.9,
+              "p95": 34.7,
+              "max": 42.1
+            },
+            "frames": {
+              "n": 216,
+              "p50": 8.9,
+              "p95": 224.8,
+              "max": 250.1,
+              "over8_3": 120,
+              "over16_7": 64,
+              "over33": 64
+            },
+            "longTasks": 64,
+            "longTaskMax": 239,
+            "loafTop": [
+              {
+                "d": 211.6,
+                "blocking": 160.5,
+                "render": 6.8,
+                "style": 1.1,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "wh",
+                    "inv": "DIV#root.onpointermove",
+                    "d": 202.8,
+                    "pos": 207130,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 5.1,
+                    "pos": 325862,
+                    "forced": 0
+                  }
+                ]
+              },
+              {
+                "d": 210.1,
+                "blocking": 159.7,
+                "render": 5.7,
+                "style": 1.3,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "wh",
+                    "inv": "DIV#root.onpointermove",
+                    "d": 203.3,
+                    "pos": 207130,
+                    "forced": 0
+                  }
+                ]
+              },
+              {
+                "d": 205.7,
+                "blocking": 155.5,
+                "render": 5.1,
+                "style": 1.2,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "wh",
+                    "inv": "DIV#root.onpointermove",
+                    "d": 199.6,
+                    "pos": 207130,
+                    "forced": 0
+                  }
+                ]
+              }
+            ]
+          },
+          "marquee": {
+            "kind": "continuous",
+            "events": 93,
+            "frameLatency": {
+              "n": 93,
+              "p50": 281,
+              "p95": 1171.8,
+              "max": 1388.4
+            },
+            "handler": {
+              "n": 93,
+              "p50": 182.1,
+              "p95": 209.2,
+              "max": 727.9
+            },
+            "queue": {
+              "n": 93,
+              "p50": 32.6,
+              "p95": 199.1,
+              "max": 224.9
+            },
+            "frames": {
+              "n": 168,
+              "p50": 179.1,
+              "p95": 376.2,
+              "max": 741.2,
+              "over8_3": 110,
+              "over16_7": 100,
+              "over33": 97
+            },
+            "longTasks": 97,
+            "longTaskMax": 741,
+            "loafTop": [
+              {
+                "d": 728.5,
+                "blocking": 678.5,
+                "render": 0.4,
+                "style": 0.3,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "wh",
+                    "inv": "DIV#root.onpointermove",
+                    "d": 727.9,
+                    "pos": 207130,
+                    "forced": 0
+                  }
+                ]
+              },
+              {
+                "d": 409.2,
+                "blocking": 309.1,
+                "render": 10.4,
+                "style": 0.6,
+                "scripts": [
+                  {
+                    "src": "",
+                    "fn": "",
+                    "inv": "DOMWebSocket.onmessage",
+                    "d": 208.1,
+                    "pos": -1,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "wh",
+                    "inv": "DIV#root.onpointermove",
+                    "d": 188.9,
+                    "pos": 207130,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 5.1,
+                    "pos": 325862,
+                    "forced": 0
+                  }
+                ]
+              },
+              {
+                "d": 387.2,
+                "blocking": 287.1,
+                "render": 11.9,
+                "style": 0.7,
+                "scripts": [
+                  {
+                    "src": "",
+                    "fn": "",
+                    "inv": "DOMWebSocket.onmessage",
+                    "d": 189.2,
+                    "pos": -1,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "wh",
+                    "inv": "DIV#root.onpointermove",
+                    "d": 184.3,
+                    "pos": 207130,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 5.5,
+                    "pos": 325862,
+                    "forced": 0
+                  }
+                ]
+              }
+            ]
+          },
+          "undo": {
+            "kind": "discrete",
+            "reps": 8,
+            "firstFrame": {
+              "n": 0,
+              "p50": null,
+              "p95": null,
+              "max": null
+            },
+            "settled": {
+              "n": 0,
+              "p50": null,
+              "p95": null,
+              "max": null
+            },
+            "handler": {
+              "n": 8,
+              "p50": 6.6,
+              "p95": 6.8,
+              "max": 6.9
+            },
+            "queue": {
+              "n": 8,
+              "p50": 0.2,
+              "p95": 0.4,
+              "max": 0.4
+            },
+            "missing": 8,
+            "longTasks": 0,
+            "longTaskMax": null,
+            "loafTop": [
+              {
+                "d": 69.5,
+                "blocking": 0,
+                "render": 0.4,
+                "style": 0.4,
+                "scripts": []
+              },
+              {
+                "d": 60.7,
+                "blocking": 0,
+                "render": 0.5,
+                "style": 0.4,
+                "scripts": []
+              }
+            ]
+          },
+          "redo": {
+            "kind": "discrete",
+            "reps": 8,
+            "firstFrame": {
+              "n": 0,
+              "p50": null,
+              "p95": null,
+              "max": null
+            },
+            "settled": {
+              "n": 0,
+              "p50": null,
+              "p95": null,
+              "max": null
+            },
+            "handler": {
+              "n": 8,
+              "p50": 6.7,
+              "p95": 7.2,
+              "max": 7.3
+            },
+            "queue": {
+              "n": 8,
+              "p50": 0.1,
+              "p95": 0.3,
+              "max": 0.3
+            },
+            "missing": 8,
+            "longTasks": 0,
+            "longTaskMax": null,
+            "loafTop": []
+          },
+          "palette-open": {
+            "kind": "discrete",
+            "reps": 5,
+            "firstFrame": {
+              "n": 5,
+              "p50": 241.6,
+              "p95": 600.9,
+              "max": 682.5
+            },
+            "settled": {
+              "n": 5,
+              "p50": 241.6,
+              "p95": 601.2,
+              "max": 682.8
+            },
+            "handler": {
+              "n": 5,
+              "p50": 3.1,
+              "p95": 3.4,
+              "max": 3.5
+            },
+            "queue": {
+              "n": 5,
+              "p50": 0.1,
+              "p95": 0.2,
+              "max": 0.2
+            },
+            "missing": 0,
+            "longTasks": 7,
+            "longTaskMax": 219,
+            "loafTop": [
+              {
+                "d": 213.6,
+                "blocking": 163.1,
+                "render": 5.6,
+                "style": 0.4,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "e",
+                    "inv": "DOMWindow.onkeydown",
+                    "d": 202.5,
+                    "pos": 1250919,
+                    "forced": 3.5
+                  }
+                ]
+              },
+              {
+                "d": 207.6,
+                "blocking": 155.8,
+                "render": 1.7,
+                "style": 1.2,
+                "scripts": [
+                  {
+                    "src": "",
+                    "fn": "",
+                    "inv": "DOMWebSocket.onmessage",
+                    "d": 203.9,
+                    "pos": -1,
+                    "forced": 0
+                  }
+                ]
+              },
+              {
+                "d": 198,
+                "blocking": 147.9,
+                "render": 0.5,
+                "style": 0.4,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "D",
+                    "inv": "MessagePort.onmessage",
+                    "d": 197.5,
+                    "pos": 9520,
+                    "forced": 0
+                  }
+                ]
+              }
+            ]
+          },
+          "palette-type": {
+            "kind": "discrete",
+            "reps": 10,
+            "firstFrame": {
+              "n": 10,
+              "p50": 32,
+              "p95": 36.6,
+              "max": 36.9
+            },
+            "settled": {
+              "n": 10,
+              "p50": 32,
+              "p95": 36.6,
+              "max": 36.9
+            },
+            "handler": {
+              "n": 0,
+              "p50": null,
+              "p95": null,
+              "max": null
+            },
+            "queue": {
+              "n": 10,
+              "p50": 0.1,
+              "p95": 0.2,
+              "max": 0.2
+            },
+            "missing": 0,
+            "longTasks": 0,
+            "longTaskMax": null,
+            "loafTop": [],
+            "extra": {
+              "results": 2
+            }
+          },
+          "remote-commit": {
+            "kind": "wall",
+            "reps": 20,
+            "wall": {
+              "n": 20,
+              "p50": 19.7,
+              "p95": 96,
+              "max": 157.6
+            },
+            "extra": {
+              "clientSyncMs": {
+                "n": 20,
+                "p50": 13.3,
+                "p95": 15.6,
+                "max": 17.6
+              },
+              "clientToFrameMs": {
+                "n": 20,
+                "p50": 301.1,
+                "p95": 573.3,
+                "max": 590.2
+              },
+              "msgBytes": {
+                "n": 20,
+                "p50": 372,
+                "p95": 414,
+                "max": 414
+              },
+              "kinds": [
+                "doc:delta"
+              ],
+              "longTasks": 45,
+              "loafTop": [
+                {
+                  "d": 483.3,
+                  "blocking": 430.4,
+                  "render": 53,
+                  "style": 9.7,
+                  "scripts": [
+                    {
+                      "src": "",
+                      "fn": "",
+                      "inv": "DOMWebSocket.onmessage",
+                      "d": 427.5,
+                      "pos": -1,
+                      "forced": 0
+                    },
+                    {
+                      "src": "index-dWFfENWW.js",
+                      "fn": "",
+                      "inv": "FrameRequestCallback",
+                      "d": 35.2,
+                      "pos": 325862,
+                      "forced": 0
+                    }
+                  ]
+                },
+                {
+                  "d": 476.1,
+                  "blocking": 423.3,
+                  "render": 58.9,
+                  "style": 12.7,
+                  "scripts": [
+                    {
+                      "src": "",
+                      "fn": "",
+                      "inv": "DOMWebSocket.onmessage",
+                      "d": 414.3,
+                      "pos": -1,
+                      "forced": 0
+                    },
+                    {
+                      "src": "index-dWFfENWW.js",
+                      "fn": "",
+                      "inv": "FrameRequestCallback",
+                      "d": 36.7,
+                      "pos": 325862,
+                      "forced": 0
+                    }
+                  ]
+                },
+                {
+                  "d": 453.5,
+                  "blocking": 400.7,
+                  "render": 50.2,
+                  "style": 9.9,
+                  "scripts": [
+                    {
+                      "src": "",
+                      "fn": "",
+                      "inv": "DOMWebSocket.onmessage",
+                      "d": 400.5,
+                      "pos": -1,
+                      "forced": 0
+                    },
+                    {
+                      "src": "index-dWFfENWW.js",
+                      "fn": "",
+                      "inv": "FrameRequestCallback",
+                      "d": 32.8,
+                      "pos": 325862,
+                      "forced": 0
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "screenshot-card": {
+            "kind": "wall",
+            "reps": 5,
+            "wall": {
+              "n": 5,
+              "p50": 501.2,
+              "p95": 558.6,
+              "max": 566.9
+            },
+            "extra": {
+              "keys": [
+                "data",
+                "mimeType",
+                "width",
+                "height",
+                "context",
+                "nodeRect"
+              ]
+            }
+          },
+          "screenshot-page": {
+            "kind": "wall",
+            "reps": 1,
+            "wall": {
+              "n": 1,
+              "p50": 59766.4,
+              "p95": 59766.4,
+              "max": 59766.4
+            },
+            "extra": {
+              "width": 163,
+              "height": 1568,
+              "bytes": 643340
+            }
+          },
+          "search-rpc": {
+            "kind": "wall",
+            "reps": 10,
+            "wall": {
+              "n": 10,
+              "p50": 4.5,
+              "p95": 10.3,
+              "max": 12.4
+            },
+            "extra": {
+              "hits": 50
+            }
+          },
+          "zoom-to-fit": {
+            "kind": "discrete",
+            "reps": 1,
+            "firstFrame": {
+              "n": 1,
+              "p50": 3773.8,
+              "p95": 3773.8,
+              "max": 3773.8
+            },
+            "settled": {
+              "n": 1,
+              "p50": 3775.8,
+              "p95": 3775.8,
+              "max": 3775.8
+            },
+            "handler": {
+              "n": 1,
+              "p50": 8.7,
+              "p95": 8.7,
+              "max": 8.7
+            },
+            "queue": {
+              "n": 1,
+              "p50": 0.2,
+              "p95": 0.2,
+              "max": 0.2
+            },
+            "missing": 0,
+            "longTasks": 3,
+            "longTaskMax": 3478,
+            "loafTop": [
+              {
+                "d": 3415.9,
+                "blocking": 3365.7,
+                "render": 3415.7,
+                "style": 100.3,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 3315.4,
+                    "pos": 755116,
+                    "forced": 138.4
+                  }
+                ]
+              },
+              {
+                "d": 207.9,
+                "blocking": 157.4,
+                "render": 0.7,
+                "style": 0.6,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "t",
+                    "inv": "DOMWindow.onkeydown",
+                    "d": 8.6,
+                    "pos": 753244,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "e",
+                    "inv": "DOMWindow.onkeydown",
+                    "d": 5.6,
+                    "pos": 752934,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "e",
+                    "inv": "DOMWindow.onkeydown",
+                    "d": 192.4,
+                    "pos": 1250919,
+                    "forced": 0
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "traces": {},
+        "profiles": []
+      },
+      {
+        "meta": {
+          "nodes": 50000,
+          "run": 2,
+          "docBytes": 6027459,
+          "sessionStartMs": 1097.9,
+          "open": {
+            "harnessWallMs": 7025.6,
+            "open": 3611,
+            "dcl": 42.1,
+            "responseEnd": 3.9,
+            "docMsg": {
+              "at": 90.59999990463257,
+              "bytes": 6027619,
+              "sync": 13,
+              "frame": 5659.200000047684,
+              "kind": "doc"
+            },
+            "msgKinds": [
+              "doc:6027619"
+            ]
+          },
+          "mountedAfterOpen": {
+            "roots": 3920,
+            "nodes": 47040,
+            "allElements": 87210,
+            "zoom": 0.05000000074505806
+          },
+          "freeCanvas": {
+            "left": 248,
+            "right": 1091
+          },
+          "workingView": {
+            "roots": 2480,
+            "nodes": 29760,
+            "allElements": 58130,
+            "zoom": 0.05000000074505806
+          },
+          "visibleCards": 0,
+          "mountedAfterFit": {
+            "roots": 3920,
+            "nodes": 47040,
+            "allElements": 87434,
+            "zoom": 0.05000000074505806
+          },
+          "errors": [],
+          "loadAvgEnd": [
+            4.5,
+            5.6,
+            7.1
+          ]
+        },
+        "runtime": {
+          "kind": "electron",
+          "executable": "/Users/frandyaquino/jav-design/release/mac-arm64/Jav Design.app/Contents/MacOS/Jav Design",
+          "editorDir": "/Users/frandyaquino/jav-design/release/mac-arm64/Jav Design.app/Contents/Resources/editor",
+          "packaged": true,
+          "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) JavDesign/0.1.0 Chrome/152.0.7977.169 Electron/44.10.0 Safari/537.36",
+          "platform": "darwin",
+          "arch": "arm64",
+          "binaryArchitectures": [
+            "arm64"
+          ],
+          "viewport": {
+            "width": 1440,
+            "height": 900,
+            "devicePixelRatio": 2
+          },
+          "processIds": {
+            "app": 31178,
+            "server": 31228
+          }
+        },
+        "memory": {
+          "home": {
+            "main": 174.6,
+            "utility": 119.2,
+            "renderer": 115.9,
+            "server": 196.4,
+            "total": 606.1
+          },
+          "afterOpen": {
+            "rss": {
+              "main": 186,
+              "utility": 218.2,
+              "renderer": 1373,
+              "server": 217.3,
+              "total": 1994.5
+            },
+            "heap": {
+              "usedSize": 454411236,
+              "totalSize": 506740736,
+              "embedderHeapUsedSize": 572734440,
+              "backingStorageSize": 9491894
+            },
+            "dom": {
+              "documents": 1,
+              "nodes": 130572,
+              "jsEventListeners": 632
+            }
+          },
+          "rendererByScenario": {
+            "fit-pan": 1831,
+            "fit-zoom": 1943.8,
+            "pan": 1746.1,
+            "zoom": 1894,
+            "hover": 1840.3,
+            "select": 1840.3,
+            "select-root": 1828,
+            "shift-select": 1828,
+            "marquee": 1802.1,
+            "drag": 1802.1,
+            "nudge": 1802.1,
+            "undo": 1073.1,
+            "redo": 1071.9,
+            "text-enter-edit": 1073.8,
+            "text-type": 1073.8,
+            "text-commit": 1073.8,
+            "palette-open": 1090.9,
+            "palette-type": 1093.5,
+            "remote-commit": 1296.4,
+            "screenshot-card": 1359.4,
+            "screenshot-page": 8789.7,
+            "search-rpc": 8326.8,
+            "zoom-to-fit": 7923.9
+          },
+          "afterScenarios": {
+            "rss": {
+              "main": 141,
+              "utility": 165.2,
+              "renderer": 7800.6,
+              "server": 97.6,
+              "total": 8204.4
+            },
+            "heap": {
+              "usedSize": 446320360,
+              "totalSize": 493600768,
+              "embedderHeapUsedSize": 857124184,
+              "backingStorageSize": 4492917
+            },
+            "dom": {
+              "documents": 4,
+              "nodes": 177580,
+              "jsEventListeners": 629
+            }
+          },
+          "leakCycle": {
+            "paletteCycles": 10,
+            "before": {
+              "heap": {
+                "usedSize": 353732388,
+                "totalSize": 374964224,
+                "embedderHeapUsedSize": 294316352,
+                "backingStorageSize": 4183543
+              },
+              "dom": {
+                "documents": 2,
+                "nodes": 109579,
+                "jsEventListeners": 622
+              }
+            },
+            "after": {
+              "heap": {
+                "usedSize": 353686892,
+                "totalSize": 357924864,
+                "embedderHeapUsedSize": 294363640,
+                "backingStorageSize": 4183557
+              },
+              "dom": {
+                "documents": 2,
+                "nodes": 109579,
+                "jsEventListeners": 619
+              }
+            }
+          }
+        },
+        "results": {
+          "fit-pan": {
+            "kind": "continuous",
+            "events": 138,
+            "frameLatency": {
+              "n": 138,
+              "p50": 381.5,
+              "p95": 3384.7,
+              "max": 4249
+            },
+            "handler": {
+              "n": 138,
+              "p50": 199,
+              "p95": 222.6,
+              "max": 252.8
+            },
+            "queue": {
+              "n": 138,
+              "p50": 110.5,
+              "p95": 3091.8,
+              "max": 4025.7
+            },
+            "frames": {
+              "n": 452,
+              "p50": 23.7,
+              "p95": 284.1,
+              "max": 1941.6,
+              "over8_3": 288,
+              "over16_7": 229,
+              "over33": 185
+            },
+            "longTasks": 147,
+            "longTaskMax": 1851,
+            "loafTop": [
+              {
+                "d": 1890.4,
+                "blocking": 1831.2,
+                "render": 30,
+                "style": 20.2,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "Ch",
+                    "inv": "DIV#root.onclick",
+                    "d": 1661.1,
+                    "pos": 207034,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "y",
+                    "inv": "#document.onpointerout",
+                    "d": 6.1,
+                    "pos": 582628,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 9.4,
+                    "pos": 325862,
+                    "forced": 0
+                  }
+                ]
+              },
+              {
+                "d": 531.7,
+                "blocking": 481.6,
+                "render": 20.8,
+                "style": 13,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "Ch",
+                    "inv": "DIV#root.onclick",
+                    "d": 472.7,
+                    "pos": 207034,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 7.3,
+                    "pos": 325862,
+                    "forced": 0
+                  }
+                ]
+              },
+              {
+                "d": 442.7,
+                "blocking": 342.6,
+                "render": 17.4,
+                "style": 1.4,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "i",
+                    "inv": "DIV.onwheel",
+                    "d": 200.4,
+                    "pos": 290392,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "i",
+                    "inv": "DIV.onwheel",
+                    "d": 203.8,
+                    "pos": 290392,
+                    "forced": 0
+                  }
+                ]
+              }
+            ]
+          },
+          "fit-zoom": {
+            "kind": "continuous",
+            "events": 60,
+            "frameLatency": {
+              "n": 60,
+              "p50": 343.8,
+              "p95": 724.5,
+              "max": 1023.2
+            },
+            "handler": {
+              "n": 60,
+              "p50": 183.4,
+              "p95": 271.3,
+              "max": 305.5
+            },
+            "queue": {
+              "n": 60,
+              "p50": 83,
+              "p95": 204.6,
+              "max": 475.3
+            },
+            "frames": {
+              "n": 238,
+              "p50": 8.4,
+              "p95": 325,
+              "max": 433.2,
+              "over8_3": 113,
+              "over16_7": 89,
+              "over33": 72
+            },
+            "longTasks": 65,
+            "longTaskMax": 429,
+            "loafTop": [
+              {
+                "d": 401.4,
+                "blocking": 346.1,
+                "render": 16.8,
+                "style": 10.6,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "i",
+                    "inv": "DIV.onwheel",
+                    "d": 181.6,
+                    "pos": 290392,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "wh",
+                    "inv": "DIV#root.onpointermove",
+                    "d": 164.6,
+                    "pos": 207130,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 5.6,
+                    "pos": 325862,
+                    "forced": 0
+                  }
+                ]
+              },
+              {
+                "d": 363.1,
+                "blocking": 305.4,
+                "render": 49.5,
+                "style": 20.7,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "i",
+                    "inv": "DIV.onwheel",
+                    "d": 305.4,
+                    "pos": 290392,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 24.5,
+                    "pos": 325862,
+                    "forced": 23.9
+                  }
+                ]
+              },
+              {
+                "d": 354.6,
+                "blocking": 297,
+                "render": 74.3,
+                "style": 33,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "i",
+                    "inv": "DIV.onwheel",
+                    "d": 272.3,
+                    "pos": 290392,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 34.9,
+                    "pos": 325862,
+                    "forced": 34.1
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 6.1,
+                    "pos": 325862,
+                    "forced": 0
+                  }
+                ]
+              }
+            ]
+          },
+          "pan": {
+            "kind": "continuous",
+            "events": 120,
+            "frameLatency": {
+              "n": 120,
+              "p50": 312.7,
+              "p95": 413.1,
+              "max": 772.5
+            },
+            "handler": {
+              "n": 120,
+              "p50": 210.4,
+              "p95": 226.9,
+              "max": 243.2
+            },
+            "queue": {
+              "n": 120,
+              "p50": 63.3,
+              "p95": 123.1,
+              "max": 269
+            },
+            "frames": {
+              "n": 413,
+              "p50": 16.6,
+              "p95": 266.7,
+              "max": 458.4,
+              "over8_3": 238,
+              "over16_7": 179,
+              "over33": 133
+            },
+            "longTasks": 121,
+            "longTaskMax": 460,
+            "loafTop": [
+              {
+                "d": 441.1,
+                "blocking": 391.1,
+                "render": 222,
+                "style": 3.5,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "i",
+                    "inv": "DIV.onwheel",
+                    "d": 210,
+                    "pos": 290392,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 218.1,
+                    "pos": 325862,
+                    "forced": 0
+                  }
+                ]
+              },
+              {
+                "d": 270.1,
+                "blocking": 212.4,
+                "render": 11.9,
+                "style": 5.1,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "i",
+                    "inv": "DIV.onwheel",
+                    "d": 243.1,
+                    "pos": 290392,
+                    "forced": 0
+                  }
+                ]
+              },
+              {
+                "d": 260.6,
+                "blocking": 206.6,
+                "render": 15.9,
+                "style": 7.8,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "i",
+                    "inv": "DIV.onwheel",
+                    "d": 231.6,
+                    "pos": 290392,
+                    "forced": 0
+                  }
+                ]
+              }
+            ]
+          },
+          "zoom": {
+            "kind": "continuous",
+            "events": 60,
+            "frameLatency": {
+              "n": 60,
+              "p50": 309.4,
+              "p95": 449.7,
+              "max": 510.1
+            },
+            "handler": {
+              "n": 60,
+              "p50": 176.5,
+              "p95": 214.3,
+              "max": 246.2
+            },
+            "queue": {
+              "n": 60,
+              "p50": 77.9,
+              "p95": 142.4,
+              "max": 148.9
+            },
+            "frames": {
+              "n": 234,
+              "p50": 9.1,
+              "p95": 269.6,
+              "max": 324,
+              "over8_3": 120,
+              "over16_7": 80,
+              "over33": 66
+            },
+            "longTasks": 61,
+            "longTaskMax": 320,
+            "loafTop": [
+              {
+                "d": 292.1,
+                "blocking": 234.1,
+                "render": 54.3,
+                "style": 23.1,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "i",
+                    "inv": "DIV.onwheel",
+                    "d": 229.5,
+                    "pos": 290392,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 22,
+                    "pos": 325862,
+                    "forced": 21.3
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 9,
+                    "pos": 325862,
+                    "forced": 0
+                  }
+                ]
+              },
+              {
+                "d": 288.3,
+                "blocking": 230.1,
+                "render": 31.3,
+                "style": 10.9,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "i",
+                    "inv": "DIV.onwheel",
+                    "d": 246.1,
+                    "pos": 290392,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 18.1,
+                    "pos": 325862,
+                    "forced": 17.6
+                  }
+                ]
+              },
+              {
+                "d": 273.7,
+                "blocking": 216.2,
+                "render": 51.1,
+                "style": 22.7,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "i",
+                    "inv": "DIV.onwheel",
+                    "d": 214.7,
+                    "pos": 290392,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 23,
+                    "pos": 325862,
+                    "forced": 22.3
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 5.2,
+                    "pos": 325862,
+                    "forced": 0
+                  }
+                ]
+              }
+            ]
+          },
+          "hover": {
+            "kind": "continuous",
+            "events": 120,
+            "frameLatency": {
+              "n": 120,
+              "p50": 206.9,
+              "p95": 260.5,
+              "max": 281.6
+            },
+            "handler": {
+              "n": 118,
+              "p50": 152,
+              "p95": 195.3,
+              "max": 210.8
+            },
+            "queue": {
+              "n": 120,
+              "p50": 20.5,
+              "p95": 34.6,
+              "max": 41.9
+            },
+            "frames": {
+              "n": 190,
+              "p50": 8.4,
+              "p95": 225,
+              "max": 250,
+              "over8_3": 73,
+              "over16_7": 64,
+              "over33": 64
+            },
+            "longTasks": 64,
+            "longTaskMax": 249,
+            "loafTop": [
+              {
+                "d": 223.3,
+                "blocking": 167.5,
+                "render": 5.9,
+                "style": 1.6,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "wh",
+                    "inv": "DIV#root.onpointermove",
+                    "d": 210.6,
+                    "pos": 207130,
+                    "forced": 0
+                  }
+                ]
+              },
+              {
+                "d": 209,
+                "blocking": 158.7,
+                "render": 5.8,
+                "style": 1,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "wh",
+                    "inv": "DIV#root.onpointermove",
+                    "d": 202.1,
+                    "pos": 207130,
+                    "forced": 0
+                  }
+                ]
+              },
+              {
+                "d": 207.5,
+                "blocking": 157.2,
+                "render": 7.1,
+                "style": 1.5,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "wh",
+                    "inv": "DIV#root.onpointermove",
+                    "d": 199.2,
+                    "pos": 207130,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 5.1,
+                    "pos": 325862,
+                    "forced": 0
+                  }
+                ]
+              }
+            ]
+          },
+          "marquee": {
+            "kind": "continuous",
+            "events": 93,
+            "frameLatency": {
+              "n": 93,
+              "p50": 278.2,
+              "p95": 1026.4,
+              "max": 1492.4
+            },
+            "handler": {
+              "n": 93,
+              "p50": 179.8,
+              "p95": 207.1,
+              "max": 687.8
+            },
+            "queue": {
+              "n": 93,
+              "p50": 33.7,
+              "p95": 183.9,
+              "max": 199.1
+            },
+            "frames": {
+              "n": 168,
+              "p50": 199.8,
+              "p95": 380.4,
+              "max": 700,
+              "over8_3": 115,
+              "over16_7": 100,
+              "over33": 97
+            },
+            "longTasks": 102,
+            "longTaskMax": 694,
+            "loafTop": [
+              {
+                "d": 694.1,
+                "blocking": 644.1,
+                "render": 0.3,
+                "style": 0.3,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "wh",
+                    "inv": "DIV#root.onpointermove",
+                    "d": 687.8,
+                    "pos": 207130,
+                    "forced": 0
+                  }
+                ]
+              },
+              {
+                "d": 379.4,
+                "blocking": 279.2,
+                "render": 11.9,
+                "style": 0.7,
+                "scripts": [
+                  {
+                    "src": "",
+                    "fn": "",
+                    "inv": "DOMWebSocket.onmessage",
+                    "d": 157.3,
+                    "pos": -1,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "wh",
+                    "inv": "DIV#root.onpointermove",
+                    "d": 208.3,
+                    "pos": 207130,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 6.1,
+                    "pos": 325862,
+                    "forced": 0
+                  }
+                ]
+              },
+              {
+                "d": 378.3,
+                "blocking": 278.2,
+                "render": 10.7,
+                "style": 0.6,
+                "scripts": [
+                  {
+                    "src": "",
+                    "fn": "",
+                    "inv": "DOMWebSocket.onmessage",
+                    "d": 179.3,
+                    "pos": -1,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "wh",
+                    "inv": "DIV#root.onpointermove",
+                    "d": 186.6,
+                    "pos": 207130,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 5,
+                    "pos": 325862,
+                    "forced": 0
+                  }
+                ]
+              }
+            ]
+          },
+          "undo": {
+            "kind": "discrete",
+            "reps": 8,
+            "firstFrame": {
+              "n": 0,
+              "p50": null,
+              "p95": null,
+              "max": null
+            },
+            "settled": {
+              "n": 0,
+              "p50": null,
+              "p95": null,
+              "max": null
+            },
+            "handler": {
+              "n": 8,
+              "p50": 6.4,
+              "p95": 6.6,
+              "max": 6.6
+            },
+            "queue": {
+              "n": 8,
+              "p50": 0.2,
+              "p95": 0.3,
+              "max": 0.3
+            },
+            "missing": 8,
+            "longTasks": 0,
+            "longTaskMax": null,
+            "loafTop": [
+              {
+                "d": 58,
+                "blocking": 0,
+                "render": 0.5,
+                "style": 0.4,
+                "scripts": []
+              }
+            ]
+          },
+          "redo": {
+            "kind": "discrete",
+            "reps": 8,
+            "firstFrame": {
+              "n": 0,
+              "p50": null,
+              "p95": null,
+              "max": null
+            },
+            "settled": {
+              "n": 0,
+              "p50": null,
+              "p95": null,
+              "max": null
+            },
+            "handler": {
+              "n": 8,
+              "p50": 6.5,
+              "p95": 7.2,
+              "max": 7.4
+            },
+            "queue": {
+              "n": 8,
+              "p50": 0.1,
+              "p95": 0.3,
+              "max": 0.3
+            },
+            "missing": 8,
+            "longTasks": 0,
+            "longTaskMax": null,
+            "loafTop": []
+          },
+          "palette-open": {
+            "kind": "discrete",
+            "reps": 5,
+            "firstFrame": {
+              "n": 5,
+              "p50": 229,
+              "p95": 514.7,
+              "max": 579.3
+            },
+            "settled": {
+              "n": 5,
+              "p50": 229,
+              "p95": 515,
+              "max": 579.6
+            },
+            "handler": {
+              "n": 5,
+              "p50": 3.5,
+              "p95": 6.3,
+              "max": 6.8
+            },
+            "queue": {
+              "n": 5,
+              "p50": 0.1,
+              "p95": 0.3,
+              "max": 0.3
+            },
+            "missing": 0,
+            "longTasks": 7,
+            "longTaskMax": 205,
+            "loafTop": [
+              {
+                "d": 187,
+                "blocking": 136.2,
+                "render": 2.6,
+                "style": 0.3,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "t",
+                    "inv": "DOMWindow.onkeydown",
+                    "d": 6.8,
+                    "pos": 753244,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "e",
+                    "inv": "DOMWindow.onkeydown",
+                    "d": 172.7,
+                    "pos": 1250919,
+                    "forced": 7.6
+                  }
+                ]
+              },
+              {
+                "d": 176,
+                "blocking": 124.3,
+                "render": 1,
+                "style": 0.5,
+                "scripts": [
+                  {
+                    "src": "",
+                    "fn": "",
+                    "inv": "DOMWebSocket.onmessage",
+                    "d": 173.4,
+                    "pos": -1,
+                    "forced": 0
+                  }
+                ]
+              },
+              {
+                "d": 153.6,
+                "blocking": 103.6,
+                "render": 0.4,
+                "style": 0.4,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "D",
+                    "inv": "MessagePort.onmessage",
+                    "d": 153.2,
+                    "pos": 9520,
+                    "forced": 0
+                  }
+                ]
+              }
+            ]
+          },
+          "palette-type": {
+            "kind": "discrete",
+            "reps": 10,
+            "firstFrame": {
+              "n": 10,
+              "p50": 31.8,
+              "p95": 34.3,
+              "max": 34.5
+            },
+            "settled": {
+              "n": 10,
+              "p50": 31.8,
+              "p95": 34.3,
+              "max": 34.5
+            },
+            "handler": {
+              "n": 0,
+              "p50": null,
+              "p95": null,
+              "max": null
+            },
+            "queue": {
+              "n": 10,
+              "p50": 0.1,
+              "p95": 0.2,
+              "max": 0.2
+            },
+            "missing": 0,
+            "longTasks": 0,
+            "longTaskMax": null,
+            "loafTop": [],
+            "extra": {
+              "results": 2
+            }
+          },
+          "remote-commit": {
+            "kind": "wall",
+            "reps": 20,
+            "wall": {
+              "n": 20,
+              "p50": 14.5,
+              "p95": 34.8,
+              "max": 148.7
+            },
+            "extra": {
+              "clientSyncMs": {
+                "n": 20,
+                "p50": 11.3,
+                "p95": 15.7,
+                "max": 16.2
+              },
+              "clientToFrameMs": {
+                "n": 20,
+                "p50": 357.2,
+                "p95": 590.1,
+                "max": 613.8
+              },
+              "msgBytes": {
+                "n": 20,
+                "p50": 372,
+                "p95": 414,
+                "max": 414
+              },
+              "kinds": [
+                "doc:delta"
+              ],
+              "longTasks": 43,
+              "loafTop": [
+                {
+                  "d": 508,
+                  "blocking": 450.9,
+                  "render": 79.2,
+                  "style": 11.8,
+                  "scripts": [
+                    {
+                      "src": "",
+                      "fn": "",
+                      "inv": "DOMWebSocket.onmessage",
+                      "d": 421.6,
+                      "pos": -1,
+                      "forced": 0
+                    },
+                    {
+                      "src": "index-dWFfENWW.js",
+                      "fn": "",
+                      "inv": "FrameRequestCallback",
+                      "d": 60.1,
+                      "pos": 325862,
+                      "forced": 0
+                    }
+                  ]
+                },
+                {
+                  "d": 483.1,
+                  "blocking": 426.7,
+                  "render": 73.8,
+                  "style": 9.6,
+                  "scripts": [
+                    {
+                      "src": "",
+                      "fn": "",
+                      "inv": "DOMWebSocket.onmessage",
+                      "d": 402.7,
+                      "pos": -1,
+                      "forced": 0
+                    },
+                    {
+                      "src": "index-dWFfENWW.js",
+                      "fn": "",
+                      "inv": "FrameRequestCallback",
+                      "d": 56.8,
+                      "pos": 325862,
+                      "forced": 0
+                    }
+                  ]
+                },
+                {
+                  "d": 481.6,
+                  "blocking": 429,
+                  "render": 74.6,
+                  "style": 11.6,
+                  "scripts": [
+                    {
+                      "src": "",
+                      "fn": "",
+                      "inv": "DOMWebSocket.onmessage",
+                      "d": 404.4,
+                      "pos": -1,
+                      "forced": 0
+                    },
+                    {
+                      "src": "index-dWFfENWW.js",
+                      "fn": "",
+                      "inv": "FrameRequestCallback",
+                      "d": 55.9,
+                      "pos": 325862,
+                      "forced": 0
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "screenshot-card": {
+            "kind": "wall",
+            "reps": 5,
+            "wall": {
+              "n": 5,
+              "p50": 513.9,
+              "p95": 526.5,
+              "max": 529.3
+            },
+            "extra": {
+              "keys": [
+                "data",
+                "mimeType",
+                "width",
+                "height",
+                "context",
+                "nodeRect"
+              ]
+            }
+          },
+          "screenshot-page": {
+            "kind": "wall",
+            "reps": 1,
+            "wall": {
+              "n": 1,
+              "p50": 61121.5,
+              "p95": 61121.5,
+              "max": 61121.5
+            },
+            "extra": {
+              "width": 163,
+              "height": 1568,
+              "bytes": 643340
+            }
+          },
+          "search-rpc": {
+            "kind": "wall",
+            "reps": 10,
+            "wall": {
+              "n": 10,
+              "p50": 4,
+              "p95": 6,
+              "max": 7.3
+            },
+            "extra": {
+              "hits": 50
+            }
+          },
+          "zoom-to-fit": {
+            "kind": "discrete",
+            "reps": 1,
+            "firstFrame": {
+              "n": 1,
+              "p50": 4111.5,
+              "p95": 4111.5,
+              "max": 4111.5
+            },
+            "settled": {
+              "n": 1,
+              "p50": 4113.5,
+              "p95": 4113.5,
+              "max": 4113.5
+            },
+            "handler": {
+              "n": 1,
+              "p50": 8.1,
+              "p95": 8.1,
+              "max": 8.1
+            },
+            "queue": {
+              "n": 1,
+              "p50": 0.3,
+              "p95": 0.3,
+              "max": 0.3
+            },
+            "missing": 0,
+            "longTasks": 3,
+            "longTaskMax": 3806,
+            "loafTop": [
+              {
+                "d": 3740.1,
+                "blocking": 3689.9,
+                "render": 3740,
+                "style": 105.1,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "",
+                    "inv": "FrameRequestCallback",
+                    "d": 3634.8,
+                    "pos": 755116,
+                    "forced": 141.2
+                  }
+                ]
+              },
+              {
+                "d": 209,
+                "blocking": 158.4,
+                "render": 0.8,
+                "style": 0.7,
+                "scripts": [
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "t",
+                    "inv": "DOMWindow.onkeydown",
+                    "d": 7.8,
+                    "pos": 753244,
+                    "forced": 0
+                  },
+                  {
+                    "src": "index-dWFfENWW.js",
+                    "fn": "e",
+                    "inv": "DOMWindow.onkeydown",
+                    "d": 196.6,
+                    "pos": 1250919,
+                    "forced": 0
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "traces": {},
+        "profiles": []
+      }
+    ]
+  }
+}

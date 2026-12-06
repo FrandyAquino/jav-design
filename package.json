@@ -29,6 +29,7 @@
     "desktop:smoke": "tsx scripts/smoke-desktop-packaged.ts",
     "desktop:matrix": "tsx scripts/desktop-matrix.ts",
     "factory:eval": "tsx scripts/factory-eval.ts",
+    "perf:ultrareview": "tsx scripts/perf/ultrareview.ts",
     "ci": "npm run typecheck && npm run build && npm test && npm run eval:design && tsx scripts/check-bundle.ts && npm run lint"
   },
   "dependencies": {
