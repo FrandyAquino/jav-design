@@ -10206,6 +10206,7 @@ const pillOf = (p: Page) => p.eval<string>(`[...document.querySelectorAll('.tabu
 async function shotAs(p: Page, name: string) {
   const r = (await p.send("Page.captureScreenshot", { format: "png" })) as { result?: { data?: string } };
   writeFileSync(join(OUT, `${name}.png`), Buffer.from(String(r.result?.data), "base64"));
+  if (FREEZE_HTML) writeFileSync(join(OUT, `${name}.html`), await p.eval<string>(FREEZE_DOM));
 }
 /** Pulsa o suelta una tecla modificadora sin mover el puntero (`mods` = modificadores activos tras el evento). */
 const modKey = (p: Page, type: "rawKeyDown" | "keyUp", key: "Shift" | "Alt", mods: number) =>
