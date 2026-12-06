@@ -10,7 +10,7 @@
  * Todo lo que trae una `RawCapture` es **dato hostil** (lo produce un navegador que ejecuta una página que no
  * controlamos): ni el snapshot ni la respuesta del ayudante se escriben en disco ni en el registro (C2).
  */
-import type { CaptureBlockKind, CaptureBrowserState, CaptureErrorCode, CaptureRegionKind, CaptureStep } from "../../core/editorProtocol.ts";
+import type { CaptureBlockKind, CaptureBrowserState, CaptureErrorCode, CaptureLoadError, CaptureRegionKind, CaptureStep } from "../../core/editorProtocol.ts";
 import { captureCopyOf, type CaptureWarningCode } from "../../core/web/captureCopy.ts";
 import { SNAPSHOT_LIMITS } from "../../core/web/snapshot/snapshotTypes.ts";
 import type { WebTree } from "../../core/web/webTree.ts";
@@ -123,6 +123,14 @@ export interface CaptureView {
   canForward?: boolean;
   picked?: boolean;
   devtools?: boolean;
+  /** Navegador integrado: la página carga, o no cargó (sin conexión u otro fallo). */
+  loading?: boolean;
+  loadError?: CaptureLoadError | null;
+  /**
+   * `origen + ruta` (http(s), sin query, fragmento ni credenciales) para el historial del servidor. Nunca sale hacia
+   * el editor: `captureStateMessage*` solo copia sus campos.
+   */
+  href?: string | null;
 }
 
 export interface LiveCaptureRequest {

@@ -22,9 +22,17 @@ const PREFS = "jav.editorPrefs";
 /** Ancho recordado de la zona de la vista integrada (`usePanelWidth("capture-view", …)`). */
 const SLOT_KEY = "jav.panel.capture-view";
 const PICK_CANARY = "CANARIO_PAGINA_p1ck";
+/** Historial de ejemplo (navegador integrado), más recientes primero. */
+const HISTORY_NOW = Date.now();
+const HISTORY = [
+  { id: "00000001", kind: "search", text: "pan de masa madre", at: HISTORY_NOW - 60_000 },
+  { id: "00000002", kind: "visit", text: "https://panaderia-brisa.es/pedidos", at: HISTORY_NOW - 3_600_000 },
+  { id: "00000003", kind: "visit", text: "https://brisa-cafe.com/menu", at: HISTORY_NOW - 7_200_000 },
+  { id: "00000004", kind: "visit", text: "https://otra-tienda.com/", at: HISTORY_NOW - 90_000_000 },
+] as const;
 
 /** Estados que dejan foco o un menú abierto a propósito (un blur lo quitaría). */
-export const CAPTURE_KEEP_FOCUS = ["capture-bar-idle", "capture-menu", "capture-palette", "capture-components", "capture-embedded-menu", "capture-pick"];
+export const CAPTURE_KEEP_FOCUS = ["capture-bar-idle", "capture-menu", "capture-palette", "capture-components", "capture-embedded-menu", "capture-pick", "capture-search", "capture-history"];
 /** Preferencia «Agrupar repeticiones en componentes» (F3-T7, `state/capture.ts`). */
 const COMPONENTIZE_KEY = "jav.capture.componentize";
 
@@ -40,6 +48,10 @@ interface HookCfg {
   embedded?: boolean;
   canBack?: boolean;
   canForward?: boolean;
+  /** Navegador integrado: historial que contesta `capture:history` y etiqueta de «Elemento padre». */
+  history?: readonly { id: string; kind: "visit" | "search"; text: string; at: number }[];
+  parentLabel?: string;
+  engine?: string;
 }
 
 /**
@@ -60,7 +72,7 @@ export const CAPTURE_HOOK = `(() => {
   (window.__javSendFilters ??= []).push((m) => {
     if (!window.__javCaptureOn || !m || typeof m.type !== "string" || !m.type.startsWith("capture:")) return false;
     const cfg = window.__javCaptureCfg;
-    window.__javCaptureLog.sent.push({ type: m.type, ref: m.ref ?? null, region: m.region, delayMs: m.delayMs, remember: m.remember, componentize: m.componentize, x: m.x, y: m.y, w: m.w, h: m.h, device: m.device, op: m.op, url: m.url });
+    window.__javCaptureLog.sent.push({ type: m.type, ref: m.ref ?? null, region: m.region, delayMs: m.delayMs, remember: m.remember, componentize: m.componentize, x: m.x, y: m.y, w: m.w, h: m.h, device: m.device, op: m.op, url: m.url, query: m.query, id: m.id, all: m.all, engine: m.engine });
     const view = () => cfg.embedded ? { source: "desktop", embedded: true, canBack: cfg.canBack === true, canForward: cfg.canForward === true, picked: cfg.picked === true, devtools: false } : {};
     switch (m.type) {
       case "capture:open":
@@ -77,11 +89,26 @@ export const CAPTURE_HOOK = `(() => {
         later({ type: "capture:closed", ref: m.ref, ok: true });
         break;
       case "capture:saveSettings":
-        cfg.remember = m.remember === true;
-        later({ type: "capture:settings", ref: m.ref, ok: true, settings: { remember: cfg.remember }, browserOpen: cfg.browserOpen === true });
+        if (typeof m.remember === "boolean") cfg.remember = m.remember;
+        if (typeof m.engine === "string") cfg.engine = m.engine;
+        later({ type: "capture:settings", ref: m.ref, ok: true, settings: { remember: cfg.remember !== false, engine: cfg.engine ?? "duckduckgo" }, browserOpen: cfg.browserOpen === true });
         break;
       case "capture:settings":
-        later({ type: "capture:settings", ref: m.ref, ok: true, settings: { remember: cfg.remember !== false }, browserOpen: cfg.browserOpen === true });
+        later({ type: "capture:settings", ref: m.ref, ok: true, settings: { remember: cfg.remember !== false, engine: cfg.engine ?? "duckduckgo" }, browserOpen: cfg.browserOpen === true });
+        break;
+      // Navegador integrado: búsqueda (como navegar), historial y «Elemento padre».
+      case "capture:search":
+        later({ type: "capture:navigated", ref: m.ref, ok: true });
+        break;
+      case "capture:history":
+        later({ type: "capture:history", ref: m.ref, ok: true, entries: cfg.history ?? [] }, 20);
+        break;
+      case "capture:historyDelete":
+        cfg.history = m.all === true ? [] : (cfg.history ?? []).filter((e) => e.id !== m.id);
+        later({ type: "capture:history", ref: m.ref, ok: true, entries: cfg.history }, 20);
+        break;
+      case "capture:parent":
+        later({ type: "capture:picked", ref: m.ref, ok: true, label: cfg.parentLabel ?? "section · 1200×640" });
         break;
       case "capture:clearData":
         cfg.browserOpen = false;
@@ -170,7 +197,7 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
   const bar = (p: Page) => p.eval<BarInfo | null>(BAR_INFO);
   const inject = (p: Page, msg: Record<string, unknown>) => p.eval<boolean>(`window.__javInject?.(${JSON.stringify(msg)}) ?? false`);
   const held = (p: Page, kind: "open" | "take" | "pick") => p.eval<string | null>(`window.__javCaptureHeld?.${kind} ?? null`);
-  type Sent = { type: string; ref: string | null; region?: string; delayMs?: number; remember?: boolean; componentize?: boolean; x?: number; y?: number; w?: number; h?: number; device?: string; op?: string; url?: string };
+  type Sent = { type: string; ref: string | null; region?: string; delayMs?: number; remember?: boolean; componentize?: boolean; x?: number; y?: number; w?: number; h?: number; device?: string; op?: string; url?: string; query?: string; id?: string; all?: boolean; engine?: string };
   const log = (p: Page) => p.eval<{ sent: Sent[]; fromServer: string[] }>(`window.__javCaptureLog ?? { sent: [], fromServer: [] }`);
   const clickBarButton = (p: Page, text: string) =>
     p.eval<boolean>(`(() => { const el = [...(${BAR}?.querySelectorAll("button") ?? [])].find((b) => b.textContent.trim() === ${JSON.stringify(text)} || b.getAttribute("aria-label") === ${JSON.stringify(text)}); if (!el) return false; ${CLICK} return true; })()`);
@@ -1011,6 +1038,136 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
       },
     ),
 
+    // ── Navegador integrado: búsqueda con sugerencias, historial, «Elemento padre» y fallo de carga ──
+    ...barState(
+      "capture-search",
+      "Navegador integrado · «Dirección» acepta dirección o búsqueda: al escribir «pan» salen sugerencias del historial (listbox, la vista se oculta si la cruza); ↓ marca una; Esc las cierra sin cerrar la barra; Enter con texto manda capture:search {query} (nunca una URL ni el buscador)",
+      async (p, NAME) => {
+        await p.eval(`(localStorage.removeItem(${JSON.stringify(SLOT_KEY)}), true)`);
+        await p.viewport(2100, 1000);
+        await begin(p, { embedded: true, history: HISTORY });
+        await openEmbedded(p, NAME);
+        const field = `${BAR}?.querySelector('input[data-capture-address]')`;
+        await p.eval(`(() => { const el = ${field}; if (!el) return false; el.focus({ focusVisible: true }); return true; })()`);
+        await until(p, `(window.__javCaptureLog?.sent ?? []).some((m) => m.type === "capture:history")`, 2000);
+        await p.send("Input.insertText", { text: "pan" });
+        const shown = await until(p, `document.querySelectorAll('[data-capture-suggestions] [role="option"]').length === 2`, 2000);
+        expect(NAME, shown, `no aparecieron las dos sugerencias de «pan»: ${await p.eval<string>(`[...document.querySelectorAll('[data-capture-suggestions]')].map((l) => l.outerHTML.slice(0, 600)).join(" | ")`)}`);
+        await p.key("ArrowDown", "ArrowDown", 40);
+        await p.wait(150);
+        const info = await p.eval<{ expanded: string | null; active: string | null; selected: string | null; role: string | null }>(`(() => { const el = ${field}; const sel = document.querySelector('[data-capture-suggestions] [role="option"][aria-selected="true"]'); return { expanded: el?.getAttribute("aria-expanded") ?? null, active: el?.getAttribute("aria-activedescendant") ?? null, selected: sel?.getAttribute("aria-label") ?? null, role: el?.getAttribute("role") ?? null }; })()`);
+        expect(NAME, info.role === "combobox" && info.expanded === "true" && !!info.active && info.selected === "Búsqueda: pan de masa madre", `combobox: ${JSON.stringify(info)}`);
+        const rect = await lastRect(p);
+        notes[NAME] = `sugerencias ${JSON.stringify(info)} · vista ${JSON.stringify(rect)}`;
+      },
+      async (p) => {
+        const NAME = "capture-search";
+        // Esc cierra primero las sugerencias (la barra sigue abierta) y luego Enter busca el texto.
+        await p.key("Escape", "Escape", 27);
+        await p.wait(150);
+        const closed = await p.eval<boolean>(`!document.querySelector('[data-capture-suggestions]') && !!${BAR}`);
+        expect(NAME, closed, "Esc no cerró solo las sugerencias");
+        await p.send("Input.insertText", { text: " de centeno" });
+        await p.key("Enter", "Enter", 13);
+        await until(p, `(window.__javCaptureLog?.sent ?? []).some((m) => m.type === "capture:search")`, 2000);
+        const sent = (await log(p)).sent.filter((m) => m.type === "capture:search" || m.type === "capture:navigate");
+        expect(NAME, sent.length === 1 && sent[0]!.type === "capture:search" && sent[0]!.query === "pan de centeno" && sent[0]!.url === undefined, `envío: ${JSON.stringify(sent)}`);
+      },
+      async (p) => {
+        await p.viewport();
+        await p.eval(`(localStorage.removeItem(${JSON.stringify(SLOT_KEY)}), true)`);
+      },
+    ),
+
+    ...barState(
+      "capture-history",
+      "Navegador integrado · «Historial»: búsquedas y páginas (más recientes primero, sin https://), hora corta, X para quitar una y «Borrar historial» en dos clics; con «Recordar sesiones» apagado el pie lo dice",
+      async (p, NAME) => {
+        await p.eval(`(localStorage.removeItem(${JSON.stringify(SLOT_KEY)}), true)`);
+        await p.viewport(2100, 1000);
+        await begin(p, { embedded: true, history: HISTORY, remember: false });
+        await openEmbedded(p, NAME);
+        await clickBarButton(p, "Historial");
+        const shown = await until(p, `document.querySelectorAll('[role="dialog"][aria-label="Historial"] li').length === ${HISTORY.length}`, 2000);
+        expect(NAME, shown, "el panel no listó el historial");
+        // Quitar una entrada: capture:historyDelete {id} y la lista se actualiza.
+        await p.eval(`(() => { const el = document.querySelector('[role="dialog"][aria-label="Historial"] button[aria-label^="Quitar del historial: otra-tienda"]'); if (!el) return false; ${CLICK} return true; })()`);
+        await until(p, `document.querySelectorAll('[role="dialog"][aria-label="Historial"] li').length === ${HISTORY.length - 1}`, 2000);
+        const del = (await log(p)).sent.filter((m) => m.type === "capture:historyDelete");
+        expect(NAME, del.length === 1 && del[0]!.id === "00000004" && del[0]!.all === undefined, `borrar: ${JSON.stringify(del)}`);
+        // Primer clic de «Borrar historial»: solo confirma.
+        await p.eval(`(() => { const el = [...document.querySelectorAll('[role="dialog"][aria-label="Historial"] button')].find((b) => b.textContent.trim() === "Borrar historial"); if (!el) return false; ${CLICK} return true; })()`);
+        await p.wait(150);
+        const info = await p.eval<{ confirm: boolean; note: string; rows: string[] }>(`(() => { const d = document.querySelector('[role="dialog"][aria-label="Historial"]'); return { confirm: [...(d?.querySelectorAll("button") ?? [])].some((b) => b.textContent.trim() === "Confirmar borrado"), note: d?.querySelector(".border-t p")?.textContent.trim() ?? "", rows: [...(d?.querySelectorAll("li button[aria-label]") ?? [])].filter((b) => !b.getAttribute("aria-label").startsWith("Quitar")).map((b) => b.getAttribute("aria-label")) }; })()`);
+        expect(NAME, info.confirm && info.note.includes("Recordar sesiones") && info.rows[0] === "Búsqueda: pan de masa madre", `panel: ${JSON.stringify(info)}`);
+        expect(NAME, (await log(p)).sent.every((m) => !(m.type === "capture:historyDelete" && m.all)), "el primer clic ya borró");
+        notes[NAME] = JSON.stringify(info);
+      },
+      undefined,
+      async (p) => {
+        await p.viewport();
+        await p.eval(`(localStorage.removeItem(${JSON.stringify(SLOT_KEY)}), true)`);
+      },
+    ),
+
+    ...barState(
+      "capture-pick-parent",
+      "Navegador integrado · con un elemento elegido aparece «Elemento padre» (ArrowUpToLine): manda capture:parent y la etiqueta nueva queda en «Elemento»",
+      async (p, NAME) => {
+        await p.eval(`(localStorage.removeItem(${JSON.stringify(SLOT_KEY)}), true)`);
+        await p.viewport(2100, 1000);
+        await begin(p, { embedded: true, parentLabel: "main · 1440×2310" });
+        await openEmbedded(p, NAME);
+        const parent = `${BAR}?.querySelector('button[aria-label="Elemento padre"]')`;
+        expect(NAME, !(await p.eval<boolean>(`!!${parent}`)), "«Elemento padre» sin nada elegido");
+        await clickBarButton(p, "Elegir elemento");
+        await until(p, `!!window.__javCaptureHeld?.pick`, 2000);
+        await inject(p, { type: "capture:picked", ref: await held(p, "pick"), ok: true, label: "section · 1200×640" });
+        await injectView(p, { picked: true });
+        await until(p, `!!${parent}`, 2000);
+        await clickBarButton(p, "Elemento padre");
+        await until(p, `(window.__javCaptureLog?.sent ?? []).some((m) => m.type === "capture:parent")`, 2000);
+        await p.wait(300);
+        const info = await p.eval<{ tip: string | null; parentTip: string | null; checked: string | null }>(`(() => { const radios = [...(${BAR}?.querySelectorAll('[role="radio"]') ?? [])]; return { tip: ${BAR}?.querySelector('button[aria-label="Elegir elemento"]')?.getAttribute("data-tip") ?? null, parentTip: ${parent}?.getAttribute("data-tip") ?? null, checked: radios.find((r) => r.getAttribute("aria-checked") === "true")?.getAttribute("data-value") ?? null }; })()`);
+        expect(NAME, info.tip === "Elegir elemento. Elegido: main · 1440×2310" && info.checked === "element", `padre: ${JSON.stringify(info)}`);
+        await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+        await p.move(4, 400);
+        notes[NAME] = JSON.stringify(info);
+      },
+      undefined,
+      async (p) => {
+        await p.viewport();
+        await p.eval(`(localStorage.removeItem(${JSON.stringify(SLOT_KEY)}), true)`);
+      },
+    ),
+
+    ...barState(
+      "capture-load-error",
+      "Navegador integrado · la página no cargó: «Sin conexión a internet…» como alerta (texto fijo), Recargar con spinner mientras carga",
+      async (p, NAME) => {
+        await p.eval(`(localStorage.removeItem(${JSON.stringify(SLOT_KEY)}), true)`);
+        await p.viewport(2100, 1000);
+        await begin(p, { embedded: true });
+        await openEmbedded(p, NAME);
+        await injectView(p, { loading: false, loadError: "offline" });
+        await p.wait(300);
+        const b = await bar(p);
+        expect(NAME, b?.alert === "Sin conexión a internet. Comprueba la red y recarga.", `alerta: ${JSON.stringify(b?.alert)}`);
+        await injectView(p, { loading: true, loadError: null });
+        await p.wait(200);
+        const spin = await p.eval<boolean>(`!!${BAR}?.querySelector('button[aria-label="Recargar"] .animate-spin')`);
+        expect(NAME, spin, "Recargar sin spinner mientras carga");
+        await injectView(p, { loading: false, loadError: "offline" });
+        await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
+        await p.move(4, 400);
+        await p.wait(200);
+      },
+      undefined,
+      async (p) => {
+        await p.viewport();
+        await p.eval(`(localStorage.removeItem(${JSON.stringify(SLOT_KEY)}), true)`);
+      },
+    ),
     ...settingsState("capture-settings-idle", "Spec 066 · Ajustes › General › «Navegador de captura»: «Recordar sesiones» encendido (leído por capture:settings tragado) y «Cerrar sesión y borrar datos»", 0),
     ...settingsState("capture-settings-confirm", "Spec 066 · con el navegador abierto: ayuda «Se cerrará el navegador de captura.»; primer clic → «Confirmar borrado» y «Pulsa otra vez para borrar…»; no manda nada", 1),
     ...settingsState("capture-settings-done", "Spec 066 · segundo clic → capture:clearData (tragado) → «Datos borrados» en el mismo sitio", 2),

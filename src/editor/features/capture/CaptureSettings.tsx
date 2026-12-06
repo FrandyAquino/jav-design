@@ -1,8 +1,9 @@
 import { useEffect, useReducer, useState, useSyncExternalStore } from "react";
-import { clearCaptureData, getCapture, loadCaptureSettings, saveCaptureSettings, subscribeCapture } from "../../state/capture.ts";
+import { clearCaptureData, getCapture, loadCaptureSettings, saveCaptureEngine, saveCaptureSettings, subscribeCapture } from "../../state/capture.ts";
+import type { CaptureSearchEngine } from "../../../core/web/captureSearch.ts";
 import { useEditor } from "../../state/store.ts";
 import { Button } from "../../ui/arc/button/button.tsx";
-import { Switch } from "../../ui/fields.tsx";
+import { SelectInput, Switch } from "../../ui/fields.tsx";
 import styles from "../settings/GeneralSettings.module.css";
 import {
   CLEAR_BUSY_LABEL,
@@ -11,6 +12,9 @@ import {
   CLEAR_FAILED,
   CLEAR_TITLE,
   CLEAR_WINDOW_MS,
+  ENGINE_HELP,
+  ENGINE_OPTIONS,
+  ENGINE_TITLE,
   REMEMBER_TIP,
   REMEMBER_TITLE,
   RETRY_LABEL,
@@ -37,6 +41,8 @@ export function CaptureSettings() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [optimistic, setOptimistic] = useState<boolean | null>(null);
+  const [engineDraft, setEngineDraft] = useState<CaptureSearchEngine | null>(null);
+  const [engineError, setEngineError] = useState<string | null>(null);
   const [clearError, setClearError] = useState<string | null>(null);
   const [phase, send] = useReducer(reduceClear, "idle");
   const [attempt, retry] = useReducer((n: number) => n + 1, 0);
@@ -64,6 +70,14 @@ export function CaptureSettings() {
     saveCaptureSettings(value)
       .catch((err: unknown) => setSaveError(settingsErrorText(err, SETTINGS_SAVE_FAILED)))
       .finally(() => setOptimistic(null));
+  };
+
+  const changeEngine = (engine: CaptureSearchEngine) => {
+    setEngineDraft(engine);
+    setEngineError(null);
+    saveCaptureEngine(engine)
+      .catch((err: unknown) => setEngineError(settingsErrorText(err, SETTINGS_SAVE_FAILED)))
+      .finally(() => setEngineDraft(null));
   };
 
   const pressClear = () => {
@@ -113,6 +127,16 @@ export function CaptureSettings() {
           </>
         )}
       </div>
+      {loaded && (
+        <div className={styles.row} data-jav-setting="captureEngine">
+          <div>
+            <h4>{ENGINE_TITLE}</h4>
+            <p>{ENGINE_HELP}</p>
+            {engineError && <p role="alert" className={styles.warning}>{engineError}</p>}
+          </div>
+          <SelectInput<CaptureSearchEngine> label={ENGINE_TITLE} value={engineDraft ?? capture.settings?.engine ?? "duckduckgo"} options={ENGINE_OPTIONS} onChange={changeEngine} />
+        </div>
+      )}
       <div className={styles.row} data-jav-setting="captureClear">
         <div>
           <h4>{CLEAR_TITLE}</h4>

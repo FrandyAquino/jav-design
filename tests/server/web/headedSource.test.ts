@@ -52,7 +52,7 @@ function setup(scenario: Omit<FakeScenario, "log" | "headed"> & { headed?: Omit<
   const session = createHeadedCaptureSession({
     chromePath: path,
     privateDir,
-    settings: { get: () => ({ remember }) },
+    settings: { get: () => ({ remember, engine: "duckduckgo" as const }) },
     javPorts: new Set([4573]),
     ownIps: () => new Set<string>(),
     lookup: async () => ["93.184.216.34"],

@@ -80,6 +80,11 @@ function fakeSession(kind: "headed" | "desktop") {
       // La sesión real solo deja «{etiqueta} · {w}×{h}».
       return "form · 120×31";
     },
+    async pickParent(who: symbol) {
+      calls.parent = calls.parent ?? [];
+      calls.parent.push(who);
+      return "section · 640×480";
+    },
     async device(who: symbol, d: string) {
       calls.device!.push(d);
     },
@@ -135,12 +140,12 @@ test("la fuente se elige por socket: renderer nativo con puente → vista integr
   assert.equal(h.desk.calls.open!.length, 1);
   assert.equal(h.headed.calls.open!.length, 0);
   assert.deepEqual(native.of("capture:opened")[0], { type: "capture:opened", ref: "o1", ok: true });
-  assert.deepEqual(native.of("capture:state").at(-1), { type: "capture:state", state: "open", url: "example.com/a", source: "desktop", embedded: true, canBack: true, canForward: false, picked: false, devtools: false });
+  assert.deepEqual(native.of("capture:state").at(-1), { type: "capture:state", state: "open", url: "example.com/a", source: "desktop", embedded: true, canBack: true, canForward: false, picked: false, devtools: false, loading: false, loadError: null });
 
   await h.handler(tab.ws, { type: "capture:open", ref: "o2" });
   assert.equal(h.headed.calls.open!.length, 1, "la pestaña de localhost:4573 nunca controla la vista integrada");
   assert.equal(h.desk.calls.open!.length, 1);
-  assert.deepEqual(tab.of("capture:state").at(-1), { type: "capture:state", state: "open", url: "example.com/a", source: "headed", embedded: false, canBack: false, canForward: false, picked: false, devtools: false });
+  assert.deepEqual(tab.of("capture:state").at(-1), { type: "capture:state", state: "open", url: "example.com/a", source: "headed", embedded: false, canBack: false, canForward: false, picked: false, devtools: false, loading: false, loadError: null });
   // El estado de una fuente solo va a su dueño.
   assert.ok(native.of("capture:state").every((m) => m.source === "desktop"));
 

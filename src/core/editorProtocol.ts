@@ -115,6 +115,21 @@ export const LIVE_CAPTURE_LIMITS = Object.freeze({
 //   capture:state gana {source, embedded, canBack, canForward, picked, devtools} cuando el servidor tiene puente
 //   capture:opened gana `notice` (texto fijo) si el renderer nativo no tiene vista integrada
 
+// ── Navegador integrado (spec 066 · «Navegador integrado», tras la fase 4). Mismo canal y mismas reglas: solo el WS
+// del editor, campo a campo, firmado «Tú»; nunca RPC, MCP ni `ImportWebResult` (C8). ──
+//
+//   capture:search {ref, query}                   → capture:navigated {ref, ok, blocked?}. El servidor construye la URL
+//                                                   con el buscador de los ajustes (`core/web/captureSearch.ts`).
+//   capture:history {ref}                         → capture:history {ref, ok, entries: CaptureHistoryEntry[]}
+//   capture:historyDelete {ref, id} | {ref, all: true} → capture:history {ref, ok, entries}
+//   capture:parent {ref}                          → capture:picked {ref, ok, label?}: sube al elemento padre del elegido
+//   capture:saveSettings gana `engine` (lista cerrada) y `capture:settings` lo devuelve en `settings.engine`
+//   capture:state gana {loading, loadError} con la vista integrada (`loadError` de `CAPTURE_LOAD_ERRORS` o null)
+
+/** Fallo al cargar la página de la vista integrada: sin conexión a internet o cualquier otro. */
+export type CaptureLoadError = "offline" | "failed";
+export const CAPTURE_LOAD_ERRORS: readonly CaptureLoadError[] = Object.freeze(["offline", "failed"]);
+
 /** Fuente del navegador de captura de un socket. */
 export type CaptureSourceName = "headed" | "desktop";
 export const CAPTURE_SOURCES: readonly CaptureSourceName[] = Object.freeze(["headed", "desktop"]);

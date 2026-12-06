@@ -10,6 +10,7 @@ import {
   CAPTURE_DELAYS,
   CAPTURE_EMBED_UNAVAILABLE,
   CAPTURE_ERROR_CODES,
+  CAPTURE_LOAD_ERRORS,
   CAPTURE_NAV_OPS,
   CAPTURE_REGIONS,
   CAPTURE_STEPS,
@@ -19,12 +20,14 @@ import {
   type CaptureBrowserState,
   type CaptureDelay,
   type CaptureErrorCode,
+  type CaptureLoadError,
   type CaptureNavOp,
   type CaptureRegionKind,
   type CaptureSourceName,
   type CaptureStep,
 } from "../../core/editorProtocol.ts";
 import { isWebDevice, type WebDevice } from "../../core/web/devices.ts";
+import { cleanQuery, DEFAULT_SEARCH_ENGINE, historyListOf, isSearchEngine, type CaptureHistoryEntry, type CaptureSearchEngine } from "../../core/web/captureSearch.ts";
 import { CAPTURE_ERROR_MESSAGES, captureCopyOf } from "../../core/web/captureCopy.ts";
 import type { ImportWebResult } from "./net.ts";
 import type { createPendingRequests } from "./pendingRequests.ts";
@@ -45,6 +48,8 @@ export const CAPTURE_SERVER_TYPES = Object.freeze([
   "capture:picked",
   "capture:deviceChanged",
   "capture:folder",
+  // Navegador integrado: historial (búsqueda y «Elemento padre» responden con `capture:navigated` y `capture:picked`).
+  "capture:history",
 ] as const);
 export type CaptureServerType = (typeof CAPTURE_SERVER_TYPES)[number];
 
@@ -94,6 +99,9 @@ export interface CaptureView {
   picked?: boolean;
   /** DevTools abiertas en la vista integrada: no se puede capturar hasta cerrarlas. */
   devtools?: boolean;
+  /** Navegador integrado: la página carga, o no cargó (sin conexión u otro fallo). */
+  loading?: boolean;
+  loadError?: CaptureLoadError | null;
 }
 
 /** Respuesta de `capture:open`: el aviso fijo si el renderer nativo no tiene vista integrada (nunca otro texto). */
@@ -119,6 +127,8 @@ export interface CapturePickHandle {
 
 export interface CaptureSettingsReply {
   remember: boolean;
+  /** Buscador de la barra (lista cerrada); un servidor anterior sin él vale DuckDuckGo. */
+  engine: CaptureSearchEngine;
   browserOpen: boolean;
 }
 
@@ -179,6 +189,10 @@ export const CAPTURE_CLIENT_TIMEOUTS = Object.freeze({
   device: 15_000,
   /** «Abrir carpeta…»: el diálogo nativo lo maneja la persona (el servidor espera 10 min). */
   openFolder: 610_000,
+  /** Navegador integrado: historial (lectura y borrado en la carpeta privada). */
+  history: 10_000,
+  /** «Elemento padre»: unas pocas órdenes CDP. */
+  parent: 15_000,
 });
 
 const OFFLINE_TEXT = CAPTURE_ERROR_MESSAGES.disconnected;
@@ -246,6 +260,8 @@ export function captureViewOf(msg: Record<string, unknown>): CaptureView | null 
     canForward: flag(msg.canForward),
     picked: flag(msg.picked),
     devtools: flag(msg.devtools),
+    loading: flag(msg.loading),
+    loadError: desktop && CAPTURE_LOAD_ERRORS.includes(msg.loadError as CaptureLoadError) ? (msg.loadError as CaptureLoadError) : null,
   };
 }
 
@@ -367,9 +383,10 @@ export function captureResultOf(msg: Record<string, unknown>): CaptureResult | n
 }
 
 function settingsOf(msg: Record<string, unknown>): CaptureSettingsReply | null {
-  const settings = msg.settings as { remember?: unknown } | null | undefined;
+  const settings = msg.settings as { remember?: unknown; engine?: unknown } | null | undefined;
   if (!settings || typeof settings !== "object" || typeof settings.remember !== "boolean") return null;
-  return { remember: settings.remember, browserOpen: msg.browserOpen === true };
+  const engine = isSearchEngine(settings.engine) ? settings.engine : DEFAULT_SEARCH_ENGINE;
+  return { remember: settings.remember, engine, browserOpen: msg.browserOpen === true };
 }
 
 const KIND = {
@@ -382,6 +399,7 @@ const KIND = {
   pick: "capture:pick",
   device: "capture:device",
   openFolder: "capture:openFolder",
+  history: "capture:history",
 } as const;
 
 const rejected = <T>() => Promise.reject<T>(new CaptureRequestError(FALLBACK_TEXT, null));
@@ -444,9 +462,11 @@ export function createCaptureClient(transport: CaptureTransport) {
     settings(): Promise<CaptureSettingsReply> {
       return start<CaptureSettingsReply>("capture:settings", KIND.settings, {}, CAPTURE_CLIENT_TIMEOUTS.settings).promise;
     },
-    saveSettings(remember: boolean): Promise<CaptureSettingsReply> {
-      if (typeof remember !== "boolean") return Promise.reject(new CaptureRequestError(FALLBACK_TEXT, null));
-      return start<CaptureSettingsReply>("capture:saveSettings", KIND.settings, { remember }, CAPTURE_CLIENT_TIMEOUTS.settings).promise;
+    /** «Recordar sesiones» (booleano) o el buscador (`{engine}`), campo a campo. */
+    saveSettings(patch: boolean | { engine: CaptureSearchEngine }): Promise<CaptureSettingsReply> {
+      if (typeof patch === "boolean") return start<CaptureSettingsReply>("capture:saveSettings", KIND.settings, { remember: patch }, CAPTURE_CLIENT_TIMEOUTS.settings).promise;
+      if (!patch || !isSearchEngine(patch.engine)) return Promise.reject(new CaptureRequestError(FALLBACK_TEXT, null));
+      return start<CaptureSettingsReply>("capture:saveSettings", KIND.settings, { engine: patch.engine }, CAPTURE_CLIENT_TIMEOUTS.settings).promise;
     },
     clearData(): Promise<void> {
       return start<void>("capture:clearData", KIND.clearData, {}, CAPTURE_CLIENT_TIMEOUTS.clearData).promise;
@@ -458,6 +478,29 @@ export function createCaptureClient(transport: CaptureTransport) {
     navigate(url: string): Promise<{ blocked: CaptureBlockKind | null }> {
       if (typeof url !== "string" || !url || url.length > DESKTOP_CAPTURE_LIMITS.urlChars || CONTROL.test(url)) return rejected();
       return start<{ blocked: CaptureBlockKind | null }>("capture:navigate", KIND.navigate, { url }, CAPTURE_CLIENT_TIMEOUTS.navigate).promise;
+    },
+    /**
+     * Texto de la barra que no es una dirección: el servidor construye la URL con el buscador de los ajustes (aquí solo
+     * viaja el texto, en una línea y con tope). Misma respuesta que `navigate`.
+     */
+    search(raw: string): Promise<{ blocked: CaptureBlockKind | null }> {
+      const query = cleanQuery(raw);
+      if (!query) return rejected();
+      return start<{ blocked: CaptureBlockKind | null }>("capture:search", KIND.navigate, { query }, CAPTURE_CLIENT_TIMEOUTS.navigate).promise;
+    },
+    /** «Elemento padre»: el padre del elegido pasa a ser el elegido; resuelve con su etiqueta. */
+    parent(): Promise<string> {
+      return start<string>("capture:parent", KIND.pick, {}, CAPTURE_CLIENT_TIMEOUTS.parent).promise;
+    },
+    /** Historial (más recientes primero). */
+    history(): Promise<CaptureHistoryEntry[]> {
+      return start<CaptureHistoryEntry[]>("capture:history", KIND.history, {}, CAPTURE_CLIENT_TIMEOUTS.history).promise;
+    },
+    /** Quita una entrada (`id`) o todo (`"all"`); resuelve con la lista que queda. */
+    historyDelete(target: string | "all"): Promise<CaptureHistoryEntry[]> {
+      if (typeof target !== "string" || !target) return rejected();
+      const body = target === "all" ? { all: true } : { id: target };
+      return start<CaptureHistoryEntry[]>("capture:historyDelete", KIND.history, body, CAPTURE_CLIENT_TIMEOUTS.history).promise;
     },
     /** Atrás, Adelante y Recargar (misma respuesta `capture:navigated`). */
     nav(op: CaptureNavOp): Promise<void> {
@@ -555,6 +598,8 @@ export function createCaptureClient(transport: CaptureTransport) {
           if (msg.ok !== true && !captureCodeOf(msg.code)) return requests.settle(ref, { ok: true, value: { label: null } }, KIND.openFolder);
           return reply(KIND.openFolder, msg.ok === true, { label: captureFolderLabelOf(msg.label) });
         }
+        case "capture:history":
+          return reply(KIND.history, msg.ok === true, historyListOf(msg.entries));
         case "capture:state": {
           const view = captureViewOf(msg);
           if (!view) return false;

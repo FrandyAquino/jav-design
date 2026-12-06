@@ -19,6 +19,7 @@ import { lstat, open, rename, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { type CaptureBlockKind, type CaptureBrowserState, LIVE_CAPTURE_LIMITS } from "../../core/editorProtocol.ts";
 import type { CaptureWarningCode } from "../../core/web/captureCopy.ts";
+import { historyVisitOf } from "../../core/web/captureSearch.ts";
 import { clearProfile, ensureProfile, lockProfile, type ProfileLock, tempProfile } from "./captureProfile.ts";
 import { type CaptureView, CaptureError, type LiveCaptureHooks, type LiveCaptureRequest, type LiveCaptureResult, type LiveCaptureSession } from "./captureSource.ts";
 import type { CaptureSettings } from "./captureSettings.ts";
@@ -205,7 +206,8 @@ export function createHeadedCaptureSession(options: HeadedSessionOptions): Heade
 
   const view = (): CaptureView => {
     const tab = state === "open" ? tabs.target() : null;
-    return { state, url: tab ? viewUrlOf(tab.url) : null, ...(blocked ? { blocked } : {}) };
+    // `href` (origen + ruta) solo para el historial del servidor: nunca sale hacia el editor.
+    return { state, url: tab ? viewUrlOf(tab.url) : null, ...(blocked ? { blocked } : {}), href: tab ? historyVisitOf(tab.url) : null };
   };
   const emit = () => {
     const v = view();

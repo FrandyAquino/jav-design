@@ -68,6 +68,7 @@ import { createCaptureRpc } from "./api/captureRpc.ts";
 import { createWebCommit } from "./api/webCommit.ts";
 import { createCaptureMessageHandler } from "./editor/captureMessages.ts";
 import { createCaptureSettingsFile, createLiveCaptureSettings } from "./web/captureSettings.ts";
+import { createCaptureHistory } from "./web/captureHistory.ts";
 import { findChrome } from "./web/chrome.ts";
 import { createHeadedCaptureSession } from "./web/headedSource.ts";
 import { livePorts } from "./web/livePorts.ts";
@@ -286,6 +287,11 @@ const captureEnabled = process.env.JAV_WEB_IMPORT !== "0";
 // Vista viva de los puertos (`livePorts`): cada miembro se resuelve contra lo que `webPorts()` da en ese momento.
 const liveJavPorts = livePorts(webPorts);
 const captureSettings = captureEnabled ? await createLiveCaptureSettings(createCaptureSettingsFile(privateDirOf(process.env))) : null;
+// Navegador integrado: historial de búsquedas y páginas en `JAV_PRIVATE_DIR` (0700/0600). Con «Recordar sesiones»
+// apagado, lo nuevo vive solo en memoria. Solo lo usan los `capture:*` del WS del editor.
+const captureHistory = captureSettings
+  ? await createCaptureHistory({ dir: privateDirOf(process.env), remember: () => captureSettings.get().remember === true })
+  : null;
 const captureSession = captureSettings
   ? createHeadedCaptureSession({
       chromePath: findChrome(process.env, process.platform),
@@ -340,6 +346,7 @@ const captureMessages = captureSession && captureSettings
       // Solo el socket del renderer nativo (`hub.isNativeEditor`) controla la vista integrada.
       ...(desktopCapture ? { desktop: { session: desktopCapture, capture: captureRpcFor(desktopCapture), isNative: (ws) => hub.isNativeEditor(ws) } } : {}),
       settings: captureSettings,
+      ...(captureHistory ? { history: captureHistory } : {}),
       // Documento activo y la página de este socket (o la activa), fijados en el momento de `take`.
       async targetOf(ws) {
         const docId = store.active;
@@ -499,6 +506,7 @@ async function shutdown(reason: string) {
     await captureSession?.dispose().catch(() => {});
     await desktopCapture?.dispose().catch(() => {});
     desktopBridge?.dispose();
+    await captureHistory?.flush().catch(() => {});
     registries.dispose();
     await plugins.dispose().catch(() => {});
     await codeRuntime.dispose().catch(() => {});

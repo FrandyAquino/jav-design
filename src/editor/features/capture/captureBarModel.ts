@@ -1,6 +1,7 @@
 import type { CaptureBlockKind, CaptureDelay, CaptureErrorCode, CaptureRegionKind, CaptureStep } from "../../../core/editorProtocol.ts";
 import { CAPTURE_BLOCK_MESSAGES, CAPTURE_CLOSED_MESSAGE, CAPTURE_CRASHED_MESSAGE, CAPTURE_ERROR_MESSAGES } from "../../../core/web/captureCopy.ts";
 import { WEB_DEVICE_IDS, WEB_DEVICES, type WebDevice } from "../../../core/web/devices.ts";
+import { historyVisitLabel } from "../../../core/web/captureSearch.ts";
 import type { CaptureState } from "../../state/capture.ts";
 
 /**
@@ -369,6 +370,9 @@ export const VIEW_OVERLAY_SELECTOR = [
   '[role="dialog"]',
   '[role="alertdialog"]',
   '[role="menu"]',
+  // Sugerencias de «Dirección» (navegador integrado): se pintan bajo la barra y pueden caer sobre la vista. Solo esa
+  // lista: otras `listbox` del editor (Páginas) están siempre montadas.
+  "[data-capture-suggestions]",
   '[aria-modal="true"]',
   "[data-jav-commands]",
   '[role="region"][aria-label="Avisos"] > :not([role="status"])',
@@ -393,3 +397,54 @@ export function slotWidthFor(preferred: number, available: number): number {
   if (!(available > 0)) return preferred;
   return Math.max(SLOT_FLOOR_PX, Math.min(preferred, Math.floor(available - CANVAS_MIN_PX)));
 }
+
+// ── Navegador integrado: búsqueda, historial, «Elemento padre» y estado de carga ─────────────────────────────
+
+/** (se fija aquí) La barra acepta una dirección o un texto que se busca. */
+export const SEARCH_PLACEHOLDER = "Busca o escribe una dirección";
+export const SUGGESTIONS_LABEL = "Sugerencias del historial";
+export const HISTORY_LABEL = "Historial";
+export const HISTORY_EMPTY_TEXT = "Aún no hay búsquedas ni páginas visitadas.";
+export const HISTORY_LOADING_TEXT = "Cargando el historial…";
+export const HISTORY_FAILED_TEXT = "No se pudo leer el historial.";
+export const HISTORY_REMOVE_LABEL = "Quitar del historial";
+export const HISTORY_CLEAR_LABEL = "Borrar historial";
+export const HISTORY_CLEAR_CONFIRM = "Confirmar borrado";
+/** Con «Recordar sesiones» apagado, lo nuevo no se guarda en el equipo (lo dice el pie del historial). */
+export const HISTORY_EPHEMERAL_NOTE = "«Recordar sesiones» está apagado: lo nuevo no se guarda en este equipo.";
+export const PARENT_LABEL = "Elemento padre";
+export const PARENT_TIP = "Sube al elemento que contiene al elegido";
+export const LOAD_OFFLINE_TEXT = "Sin conexión a internet. Comprueba la red y recarga.";
+export const LOAD_FAILED_TEXT = "No se pudo cargar la página. Comprueba la dirección y recarga.";
+
+/** Aviso fijo de un fallo de carga de la vista integrada (nunca el texto de Chromium ni la URL). */
+export const loadErrorText = (e: CaptureState["loadError"]): string | null => (e === "offline" ? LOAD_OFFLINE_TEXT : e === "failed" ? LOAD_FAILED_TEXT : null);
+
+/** Texto de una entrada: la página sin `https://` o el texto buscado. Nombre accesible con el tipo delante. */
+export function historyEntryText(e: { kind: "visit" | "search"; text: string }): { text: string; name: string } {
+  const text = e.kind === "visit" ? historyVisitLabel(e.text) : e.text;
+  return { text, name: e.kind === "visit" ? `Página: ${text}` : `Búsqueda: ${text}` };
+}
+
+/** Hora corta de una entrada: «hoy, 14:05», «ayer» o la fecha. */
+export function historyWhen(at: number, now: number): string {
+  const d = new Date(at);
+  const today = new Date(now);
+  const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  const time = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  if (sameDay(d, today)) return `hoy, ${time}`;
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (sameDay(d, yesterday)) return `ayer, ${time}`;
+  return `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
+}
+
+/** Motivo por el que «Elemento padre» no hace nada, o null. */
+export function parentBlocker(s: Pick<CaptureState, "picked" | "picking" | "parenting" | "phase" | "devtools">): string | null {
+  if (s.phase !== "idle") return BUSY_REASON;
+  if (s.devtools) return DEVTOOLS_TEXT;
+  if (s.picking) return PICKING_REASON;
+  if (s.parenting) return NAVIGATING_REASON_PARENT;
+  return s.picked ? null : "Elige antes un elemento";
+}
+const NAVIGATING_REASON_PARENT = "Buscando el elemento padre…";

@@ -414,7 +414,7 @@ test("puente: solo suben los eventos de la lista blanca, con la sesión principa
   await new Promise((r) => setTimeout(r, 30));
   assert.deepEqual(seen, [`Overlay.inspectNodeRequested|${DESKTOP_MAIN_SESSION}|{"backendNodeId":5}`, `Network.responseReceived|OOPIF-2|{"requestId":"r"}`]);
   assert.deepEqual(notices, [
-    { t: "view", state: "open", url: `https://x.es/?q=${CANARY}`, canBack: true, canForward: false, devtools: false },
+    { t: "view", state: "open", url: `https://x.es/?q=${CANARY}`, canBack: true, canForward: false, devtools: false, loading: false, loadError: null },
     { t: "folder", ok: true },
   ]);
   assert.ok(!logs.join(" ").includes(CANARY), "el registro solo lleva códigos");

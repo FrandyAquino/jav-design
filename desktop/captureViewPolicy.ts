@@ -6,7 +6,7 @@
 // nunca va a pasar, y para cortar en `will-navigate`/`will-redirect` lo que no es red: otros esquemas, el origen del
 // editor, `file:`. Es permisiva con lo que no sabe sin DNS (un nombre): eso lo decide `captureNet` con su DNS.
 import { randomBytes } from "node:crypto";
-import type { CaptureBlockKind } from "../src/core/editorProtocol.ts";
+import type { CaptureBlockKind, CaptureLoadError } from "../src/core/editorProtocol.ts";
 import { decideLive, type LiveContext } from "../src/core/web/livePolicy.ts";
 import type { AddressClass } from "../src/core/web/urlPolicy.ts";
 import { CAPTURE_NET_LIMITS, documentClass, JAV_LOCAL_SCHEME, stripHash } from "./captureNet.ts";
@@ -245,4 +245,21 @@ export function stateUrl(url: unknown): string | null {
   if (typeof url !== "string" || !url) return null;
   const u = stripHash(url);
   return u.length <= CAPTURE_STATE_URL_CHARS ? u : null;
+}
+
+/**
+ * Fallo de carga del marco principal (`did-fail-load`) → aviso de la barra (navegador integrado). Códigos de red de
+ * Chromium: -3 (`ABORTED`: otra navegación lo sustituyó) y -20 (`BLOCKED_BY_CLIENT`: lo bloqueó `captureNet`, que ya
+ * avisa con su propio texto) no son fallos; -106 (`INTERNET_DISCONNECTED`) es «sin conexión»; el resto, «no cargó».
+ */
+export function loadErrorOf(errorCode: unknown, isMainFrame: unknown): CaptureLoadError | null {
+  if (isMainFrame !== true || typeof errorCode !== "number" || !Number.isInteger(errorCode) || errorCode >= 0) return null;
+  if (errorCode === -3 || errorCode === -20) return null;
+  return errorCode === -106 ? "offline" : "failed";
+}
+
+/** ¿La tecla es Esc al pulsarse (no al soltarse ni repetida)? `before-input-event` de Electron. */
+export function isEscapeDown(input: unknown): boolean {
+  const i = input && typeof input === "object" ? (input as { type?: unknown; key?: unknown; isAutoRepeat?: unknown }) : {};
+  return i.type === "keyDown" && i.key === "Escape" && i.isAutoRepeat !== true;
 }

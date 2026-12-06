@@ -23,6 +23,9 @@ const recording = JSON.parse(readFileSync(FORMULARIO, "utf8")) as { snapshot: un
 const SNAPSHOT = Buffer.from(JSON.stringify(recording.snapshot), "utf8");
 /** `backendNodeId` del `<form>` del snapshot grabado. */
 const FORM_ID = 5;
+/** Padre del `<form>` para «Elemento padre». */
+const PARENT_ID = 3;
+const PARENT_OBJECT = "padre-1";
 const EMPTY_HELPER = JSON.stringify({ v: 1, svg: [], backdrop: [], faces: [], missing: 0 });
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString("base64");
 
@@ -40,6 +43,8 @@ function reply(method: string, params: CdpParams): CdpParams | "raw" {
     case "Runtime.evaluate":
       return { result: { value: [120, 100] } };
     case "Runtime.callFunctionOn": {
+      // «Elemento padre» (navegador integrado): devuelve el padre como objeto del mundo aislado.
+      if (String(params.functionDeclaration).includes("p !== document.documentElement")) return { result: { objectId: PARENT_OBJECT } };
       // Búsqueda de la capa superior: sin ella (heurística). Medida del elegido. Ayudante vacío y válido.
       if (params.returnByValue === false) throw new CdpError(method, "sin capa superior");
       // Medida del elegido: la única llamada sobre un objeto (el ayudante va por `executionContextId`).
@@ -49,6 +54,8 @@ function reply(method: string, params: CdpParams): CdpParams | "raw" {
     case "DOM.resolveNode":
       return { object: { objectId: "nodo-1" } };
     case "DOM.describeNode":
+      if (params.objectId === PARENT_OBJECT) return { node: { backendNodeId: PARENT_ID, localName: "section", nodeValue: CANARY } };
+      if (params.backendNodeId === PARENT_ID) return { node: { backendNodeId: PARENT_ID, localName: "section", nodeName: "SECTION", attributes: ["id", CANARY] } };
       return { node: { backendNodeId: params.backendNodeId, localName: "form", nodeName: "FORM", nodeValue: CANARY, attributes: ["id", CANARY, "class", CANARY, "aria-label", CANARY] } };
     case "DOMSnapshot.captureSnapshot":
       return "raw";
@@ -473,4 +480,54 @@ test("clearData: el escritorio dice que falló, no contesta o no hay puente → 
     });
     await assert.rejects(session.clearData(null), isCode("convert"), "puente perdido");
   }
+});
+
+test("navegador integrado: el elegido queda resaltado, «Elemento padre» sube un nivel y el resaltado se quita antes de capturar", async () => {
+  const { port, bridge, session, logs, states } = await harness();
+  const d = await desktop(port, bridge);
+  const who = Symbol("dueño");
+  await session.open(who);
+  await assert.rejects(session.pickParent(who), isCode("noPage"), "sin elegido");
+  await assert.rejects(session.pickParent(Symbol("otro")), isCode("notOwner"));
+  await session.pick(who, new AbortController().signal);
+  const highlights = () => d.cmds.filter((c) => c.method === "Overlay.highlightNode").map((c) => (c.params as CdpParams).backendNodeId);
+  assert.deepEqual(highlights(), [FORM_ID]);
+  const label = await session.pickParent(who);
+  assert.equal(label, "section · 120×31");
+  assert.deepEqual(highlights(), [FORM_ID, PARENT_ID]);
+  assert.ok(!JSON.stringify([label, logs, states]).includes(CANARY));
+  // El padre se busca en el mundo aislado (nunca en el de la página).
+  const resolve = d.cmds.find((c) => c.method === "DOM.resolveNode" && (c.params as CdpParams).backendNodeId === FORM_ID && String((c.params as CdpParams).objectGroup) === "jav-pick");
+  assert.equal((resolve!.params as CdpParams).executionContextId, 7);
+  await session.take(who, { region: "element" }, hooks());
+  const order = d.cmds.map((c) => c.method);
+  const hide = order.indexOf("Overlay.hideHighlight");
+  assert.ok(hide >= 0 && hide < order.indexOf("DOMSnapshot.captureSnapshot"), "sin resaltado en la captura");
+  d.ws.close();
+});
+
+test("navegador integrado: Esc en la página (`pickEscape`) cancela la elección; carga y fallo de carga llegan al estado", async () => {
+  const { port, bridge, session } = await harness();
+  const d = await desktop(port, bridge);
+  d.ws.removeAllListeners("message");
+  d.ws.on("message", (data, isBinary) => {
+    if (isBinary) return;
+    const msg = JSON.parse(String(data)) as Record<string, unknown>;
+    if (msg.t === "view") {
+      d.views.push(msg);
+      if (msg.op === "open") d.sendView({ state: "open", url: "https://example.com/a?token=x" });
+    } else if (msg.t === "cmd") d.ws.send(JSON.stringify({ t: "res", id: msg.id, result: {} }));
+  });
+  const who = Symbol("dueño");
+  await session.open(who);
+  assert.equal(session.view().href, "https://example.com/a");
+  const picking = session.pick(who, new AbortController().signal);
+  await waitFor(() => d.views.some((v) => v.op === "pick"));
+  d.ws.send(JSON.stringify({ t: "pickEscape" }));
+  await assert.rejects(picking, isCode("canceled"));
+  d.sendView({ loading: true, loadError: null });
+  await waitFor(() => session.view().loading === true);
+  d.sendView({ loading: false, loadError: "offline" });
+  await waitFor(() => session.view().loadError === "offline");
+  d.ws.close();
 });
