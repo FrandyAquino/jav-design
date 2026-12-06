@@ -16,6 +16,7 @@ import { boundsOf } from "../../lib/dom.ts";
 import { locateInEditor } from "../../lib/documentLookup.ts";
 import { sendOps, showError } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
+import { useDeferredSelection } from "../../state/deferredSelection.ts";
 
 const ALIGN_ACTIONS: { mode: AlignMode; label: string; Icon: LucideIcon }[] = [
   { mode: "left", label: "Alinear a la izquierda", Icon: AlignStartVertical },
@@ -34,7 +35,7 @@ const DISTRIBUTE_ACTIONS: { axis: DistributeAxis; label: string; Icon: LucideIco
 /** Alinear y distribuir la selección múltiple (solo hermanos libres; ver `alignBlocker`). */
 export function AlignRow() {
   const doc = useEditor((s) => s.doc);
-  const selection = useEditor((s) => s.selection);
+  const selection = useDeferredSelection();
   const blocker = useMemo(() => (doc ? alignBlocker(doc, selection, locateInEditor) : "Sin documento"), [doc, selection]);
   const count = selection.filter((id) => !id.includes("/")).length;
   const reasonId = useId();

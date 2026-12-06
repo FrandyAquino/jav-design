@@ -116,3 +116,32 @@ Lectura: esperado 370 → ~31 ms asentado; medido 380 → 32. La cola de la prim
 que se quita a los 750 ms (aviso temporizado), igual antes y después; no se toca (sería cambio de comportamiento).
 El A/B del arnés (`evidence/quickwins/q3-{before,q3}/`, con capturas y RPC saltados) no enciende el punto en ninguna de
 las dos apps: confirmar texto asienta en 28–36 ms en ambas, sin diferencia.
+
+## Q4 · F6 — contorno primero, inspector un frame después; sin layout forzado en `SegmentedControl`
+
+Cambio: `state/deferredSelection.ts` publica la selección para los paneles en el siguiente `requestAnimationFrame`
+(una vez por ráfaga; reserva de 100 ms con la ventana oculta; sin `requestAnimationFrame`, al momento). La usan
+`DesignTab` (Inspector), `AlignRow` y `BooleanRow`; las acciones siguen leyendo la selección viva con `getState()` y
+`DesignTab` sigue filtrando ids que ya no existen en el documento. `SegmentedControl` deja de leer `scrollWidth` dentro
+del commit: con `ResizeObserver`, la primera llamada del observador (tras el layout, antes de pintar) hace lo mismo.
+Prueba: `tests/editor/state/deferredSelection.test.ts` (el clic no publica; un frame por ráfaga; trae la última).
+
+Evidencia: `evidence/quickwins/q4-{before,q4}/` (antes = app Q3) · load 3,9 → 4,3 (antes), 4,3 → 3,6 (Q4).
+
+| tamaño | escenario | síncrono p50 antes → después | latencia p50 antes → después | asentado p50 antes → después |
+|---|---|---|---|---|
+| 1000 | select | 9.6 → 3.0 | 19.6 → 20.1 | 22.6 → 23.2 |
+| 1000 | select-root | 12.2 → 2.8 | 22.1 → 21.5 | 24.4 → 25.6 |
+| 1000 | shift-select | 4.2 → 2.7 | 17.5 → 18.1 | 23.1 → 23.1 |
+| 10000 | select | 9.7 → 3.0 | 21.6 → 21.5 | 26.6 → 26.9 |
+| 10000 | select-root | 12.3 → 3.8 | 24.9 → 25.2 | 31.6 → 31.8 |
+| 10000 | shift-select | 4.6 → 3.2 | 18.8 → 17.9 | 24.4 → 24.4 |
+| 50000 | select | 9.3 → 4.2 | 24.1 → 29.4 | 29.7 → 35.2 |
+| 50000 | select-root | 10.3 → 6.2 | 25.1 → 30.8 | 31.6 → 36.8 |
+| 50000 | shift-select | 4.8 → 4.0 | 20.5 → 23.6 | 25.1 → 29.1 |
+
+Lectura: esperado 9–12 → ≤ 2 ms síncronos. Medido 9,6–12,3 → 2,8–3,8 hasta 10k: más de la mitad del recorrido, sin
+llegar al objetivo de 2 ms (lo que queda es el resto de suscriptores síncronos de `selection`: árbol de capas, overlay,
+barra superior…). Latencia al primer frame y asentado no cambian a 1k/10k: el inspector llega dentro del mismo
+asentado, como mucho un frame después. A 50k la latencia sube ~5 ms (24 → 29): el inspector se pinta en un frame
+propio; dentro del ruido de carga de esta máquina, pero se anota.

@@ -16,6 +16,7 @@ import { nodeEl } from "../../lib/dom.ts";
 import { sendOps, showError, updateNode } from "../../services/net.ts";
 import { commitSize, setAbsolute } from "../../state/constraintActions.ts";
 import { useEditor, type InspectorTab } from "../../state/store.ts";
+import { useDeferredSelection } from "../../state/deferredSelection.ts";
 import { enterPathEdit } from "../../state/vectorActions.ts";
 import { cropProblem, enterCrop, removeCrop } from "../../state/cropActions.ts";
 import { ROLE_DOT, runningRole } from "../agent/roles.ts";
@@ -128,7 +129,7 @@ export function Inspector() {
 
 function DesignTab() {
   const doc = useEditor((s) => s.doc);
-  const rawSelection = useEditor((s) => s.selection);
+  const rawSelection = useDeferredSelection();
   // Tras deshacer (o un borrado de otro lado) la selección puede apuntar a capas que ya no existen: se ignoran
   // y, si no queda ninguna, se muestra el panel de la página en vez de un Inspector en blanco.
   const selection = useMemo(() => (doc ? rawSelection.filter((id) => locateInEditor(doc, id) || findResolvedInEditor(doc, id)) : rawSelection), [doc, rawSelection]);
