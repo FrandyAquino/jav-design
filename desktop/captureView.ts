@@ -82,6 +82,7 @@ export interface CaptureContents {
   on(event: "did-navigate-in-page", listener: () => void): unknown;
   on(event: "did-finish-load", listener: () => void): unknown;
   on(event: "render-process-gone", listener: () => void): unknown;
+  on(event: "devtools-opened", listener: () => void): unknown;
   on(event: "devtools-closed", listener: () => void): unknown;
   on(event: "destroyed", listener: () => void): unknown;
   // Navegador integrado: carga, fallo de carga y Esc durante «Elegir elemento».
@@ -398,6 +399,14 @@ export function createCaptureView<V extends CaptureViewInstance, S extends Captu
       state = "crashed";
       emit();
     }
+  });
+  // En Electron 44 abrir DevTools no suelta el depurador (sprint-07 › acreditación): se avisa igual, para que lo que
+  // esté en curso (elegir, «Elemento padre») se invalide y no se capture con DevTools abiertas (D13).
+  contents.on("devtools-opened", () => {
+    if (!alive() || devtools) return;
+    log("captureView:devtools");
+    devtools = true;
+    emit();
   });
   contents.on("devtools-closed", () => {
     if (!alive() || !devtools) return;

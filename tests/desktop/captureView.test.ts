@@ -748,3 +748,23 @@ test("vista: con `folder` la abre al terminar de abrirse", async () => {
   assert.match(t.c.loads.at(-1)!, /^jav-local:\/\/[0-9a-f]{48}\/index\.html$/);
   t.view.close();
 });
+
+test("vista: DevTools abiertas sin soltar el depurador (Electron 44) también se anuncian al abrir y al cerrar", async () => {
+  const t = open();
+  await tick();
+  const dbg = t.c.debugger;
+  const before = t.states.length;
+  // Se abren sin `detach`.
+  t.c.devtoolsOpen = true;
+  t.c.emit("devtools-opened");
+  assert.equal(t.view.state().devtools, true);
+  assert.equal(t.states.at(-1)!.devtools, true);
+  // Se cierran: sigue adjunto (no se vuelve a adjuntar dos veces) y deja de estar en DevTools.
+  t.c.devtoolsOpen = false;
+  t.c.emit("devtools-closed");
+  assert.equal(t.view.state().devtools, false);
+  assert.equal(t.view.state().state, "open");
+  assert.ok(t.states.length >= before + 2, "dos avisos: abrir y cerrar");
+  assert.equal(dbg.attaches.length, 1);
+  t.view.close();
+});
