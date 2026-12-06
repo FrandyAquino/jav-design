@@ -332,6 +332,25 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
 
   const lower = (i: number): string => nodes.name[i].toLowerCase();
   const isFragment = (i: number): boolean => nodes.type[i] === SNAPSHOT_NODE_TYPE.fragment;
+  // Un `<button>` con un icono (`svg`/`img`) o una caja pintada dentro (pista de un interruptor, chip), hasta 3 niveles,
+  // se compone como contenedor: como hoja solo quedaría su texto centrado y se perderían. Texto con tramos sin pintura
+  // propia sigue siendo campo de una etiqueta, como antes (v1 aplica la misma regla en `extract.ts · richButton`).
+  const painted = (l: number): boolean => {
+    const bg = style(l, "background-color");
+    return (bg !== "" && bg !== "transparent" && !/^rgba\([^)]*,\s*0\)$/.test(bg)) || (style(l, "background-image") || "none") !== "none";
+  };
+  const richButton = (i: number, depth: number): boolean => {
+    for (let c = firstChild[i]; c !== -1; c = nextSibling[c]) {
+      if (nodes.type[c] !== SNAPSHOT_NODE_TYPE.element) continue;
+      const kid = lower(c);
+      if (kid === "svg" || kid === "img") return true;
+      const l = layout.firstOfNode[c];
+      if (l >= 0 && painted(l)) return true;
+      if (depth < 3 && richButton(c, depth + 1)) return true;
+    }
+    return false;
+  };
+  const leafAt = (tag: string, i: number): ComposedLeaf | null => (tag === "button" && richButton(i, 1) ? null : leafOf(tag));
   const style = (l: number, p: Parameters<typeof snapshotStyle>[2]): string => snapshotStyle(layout, l, p);
 
   /** ¿Algún layout del nodo tiene texto visible? (pseudo con `content`, nodos de texto). */
@@ -685,7 +704,7 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
     const b = layout.bounds[first];
     const r: Rect = { x: b.x + from.dx, y: b.y + from.dy, w: b.w, h: b.h };
     // Subárbol entero fuera de la región: se descarta antes de contar (ni `maxVisited` ni `invalid`).
-    if (region && outside(r, region) && (pseudo !== undefined || leafOf(name) !== null || webClipsOverflow(doc, first) || !subtreeVisible(i, from.dx, from.dy, region))) {
+    if (region && outside(r, region) && (pseudo !== undefined || leafAt(name, i) !== null || webClipsOverflow(doc, first) || !subtreeVisible(i, from.dx, from.dy, region))) {
       if (holdsTop[i]) pushChildren(i, { ...ctx, onlyTop: true });
       return;
     }
@@ -712,7 +731,7 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
     let drop = false;
     if (from.bound && outside(r, from.bound)) {
       counts.invalid++;
-      if (pseudo !== undefined || leafOf(name) !== null || webClipsOverflow(doc, first) || !subtreeVisible(i, from.dx, from.dy, from.bound)) {
+      if (pseudo !== undefined || leafAt(name, i) !== null || webClipsOverflow(doc, first) || !subtreeVisible(i, from.dx, from.dy, from.bound)) {
         // Su recorte no alcanza a la capa superior que lleve dentro.
         if (holdsTop[i]) pushChildren(i, { ...ctx, onlyTop: true });
         return;
@@ -748,7 +767,7 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
     const own = positioned ? (z < 0 ? -1 : paint) : -Infinity;
 
     // Hojas: como v1, solo si se ven y tienen tamaño (un `<button popover>` abierto también va a la capa superior).
-    const leaf = pseudo === undefined ? leafOf(name) : null;
+    const leaf = pseudo === undefined ? leafAt(name, i) : null;
     if (leaf) {
       if (hidden || r.w <= 0 || r.h <= 0) return;
       node.leaf = leaf;

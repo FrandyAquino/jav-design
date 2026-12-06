@@ -104,6 +104,20 @@ export function extractPage(o: ExtractOptions, cleanSvg: CleanSvgCopy): string {
   const SKIP: Record<string, true> = { script: true, style: true, template: true, noscript: true, head: true, meta: true, link: true, title: true, base: true };
   const PLACEHOLDER: Record<string, true> = { iframe: true, video: true, canvas: true, embed: true, object: true };
   const FIELD: Record<string, true> = { input: true, textarea: true, select: true, button: true };
+  // Un <button> con un icono o una caja pintada dentro (pista de un interruptor), hasta 3 niveles, se recorre como
+  // contenedor; texto con tramos sin pintura propia sigue siendo campo (misma regla que v2, `snapshotTree · leafAt`).
+  const richButton = (el: Element, depth: number): boolean => {
+    for (let i = 0; i < el.children.length; i++) {
+      const k = el.children[i];
+      const t = k.tagName.toLowerCase();
+      if (t === "svg" || t === "img") return true;
+      const cs = getComputedStyle(k);
+      if (!/^rgba\([^)]*,\s*0\)$|^transparent$/.test(cs.backgroundColor) || cs.backgroundImage !== "none") return true;
+      if (depth < 3 && richButton(k, depth + 1)) return true;
+    }
+    return false;
+  };
+  const fieldLeaf = (tag: string, el: Element): boolean => FIELD[tag] === true && !(tag === "button" && richButton(el, 1));
   const MAX = 100000;
   const images: string[] = [];
   const svgs: string[] = [];
@@ -546,7 +560,7 @@ export function extractPage(o: ExtractOptions, cleanSvg: CleanSvgCopy): string {
         out.push({ k: "placeholder", tag, box });
         return;
       }
-      if (FIELD[tag]) {
+      if (fieldLeaf(tag, el)) {
         const f = fieldText(el, tag, cs);
         const s = styleOf(el, cs, box);
         nodes++;
@@ -554,7 +568,7 @@ export function extractPage(o: ExtractOptions, cleanSvg: CleanSvgCopy): string {
         return;
       }
     }
-    if (tag === "svg" || PLACEHOLDER[tag] || FIELD[tag] || tag === "img") return;
+    if (tag === "svg" || PLACEHOLDER[tag] || fieldLeaf(tag, el) || tag === "img") return;
 
     const s = hidden ? { style: {}, painted: false } : styleOf(el, cs, box);
     const plain = !hidden && inlineOnly(el) ? collapse(rawText(el), cs.whiteSpace) : "";

@@ -698,3 +698,32 @@ test("rendimiento orientativo: tabla de 2000 filas en un contenedor con scroll (
   assert.equal(box.children.length, 20, "solo las 20 filas visibles");
   assert.equal(t?.counts.invalid, 1980);
 });
+
+test("<button> con elementos dentro (icono, interruptor) es contenedor; solo con texto sigue siendo campo", () => {
+  const t = composeTree(
+    view([
+      { tag: "button", b: [0, 0, 120, 30], kids: [
+        { tag: "svg", b: [8, 8, 14, 14] },
+        { tag: "span", attrs: { id: "pista" }, b: [30, 3, 42, 24], kids: [{ tag: "span", b: [33, 6, 18, 18] }] },
+        { tag: "span", b: [80, 8, 40, 14], kids: [T("Imanes", [80, 8, 40, 14])] },
+      ] },
+      { tag: "button", b: [0, 40, 120, 30], kids: [T("Exportar", [10, 48, 60, 14])] },
+      // Interruptor sin icono: la pista pintada basta; tramos sin pintura (`▾`) siguen en una sola etiqueta.
+      { tag: "button", b: [0, 80, 120, 30], kids: [
+        { tag: "span", attrs: { id: "pista2" }, style: { "background-color": "rgb(80, 70, 230)" }, b: [0, 83, 42, 24], kids: [{ tag: "span", b: [3, 86, 18, 18] }] },
+        { tag: "span", b: [50, 88, 40, 14], kids: [T("Rejilla", [50, 88, 40, 14])] },
+      ] },
+      { tag: "button", b: [0, 120, 120, 30], kids: [
+        { tag: "span", style: { "background-color": "rgba(0, 0, 0, 0)" }, b: [4, 128, 60, 14], kids: [T("Elige", [4, 128, 60, 14])] },
+        { tag: "span", b: [70, 128, 10, 14], kids: [T("▾", [70, 128, 10, 14])] },
+      ] },
+    ]),
+    VP,
+  );
+  assert.deepEqual(shape(t), ["body", ["button", "svg", ["span#pista", "span"], ["span", "#Imanes"]], "button", ["button", ["span#pista2", "span"], ["span", "#Rejilla"]], "button"]);
+  const [rich, plain, , inline] = t.root!.children as ComposedNode[];
+  assert.equal(inline!.leaf, "field");
+  assert.equal(rich!.leaf, undefined);
+  assert.equal(rich!.children[0]!.leaf, "svg");
+  assert.equal(plain!.leaf, "field");
+});

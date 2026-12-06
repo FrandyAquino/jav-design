@@ -58,6 +58,37 @@ const PORT = Number(flag("port", "4590"));
 const DEBUG_PORT = PORT + 1000;
 // El servidor, Chrome y el segundo servidor de los estados de Sprint 6 (`shots/sprint6.ts`).
 assertSafePorts({ "--port": PORT, "el puerto de depuración de Chrome": DEBUG_PORT, "el segundo servidor (Sprint 6)": PORT + 2000 });
+// --html: además del PNG, guarda <estado>.html con el DOM congelado (sin scripts, CSS en línea, rutas de assets
+// absolutas) para reimportarlo como capas editables con «Importar web» desde un servidor estático que sirva dist/.
+const FREEZE_HTML = args.includes("--html");
+const FREEZE_DOM = `(() => {
+  const abs = (u, base) => { try { const x = new URL(u, base); return x.origin === location.origin ? x.pathname + x.search : x.href; } catch { return u; } };
+  const sheets = [...document.styleSheets, ...(document.adoptedStyleSheets || [])];
+  let css = "";
+  for (const s of sheets) {
+    let rules; try { rules = s.cssRules; } catch { continue; }
+    const base = s.href || location.href;
+    for (const r of rules) css += r.cssText.replace(/url\\((['"]?)([^'")]+)\\1\\)/g, (m, q, u) => u.startsWith("data:") ? m : "url(" + q + abs(u, base) + q + ")") + "\\n";
+  }
+  const clone = document.documentElement.cloneNode(true);
+  const live = document.querySelectorAll("input, textarea, select");
+  const copies = clone.querySelectorAll("input, textarea, select");
+  live.forEach((el, i) => {
+    const c = copies[i]; if (!c) return;
+    if (el instanceof HTMLTextAreaElement) c.textContent = el.value;
+    else if (el instanceof HTMLSelectElement) [...c.options].forEach((o, j) => o.toggleAttribute("selected", j === el.selectedIndex));
+    else if (el.type === "checkbox" || el.type === "radio") c.toggleAttribute("checked", el.checked);
+    else c.setAttribute("value", el.value);
+  });
+  // Se replica la interfaz, no el documento de prueba: el mundo del lienzo va vacío (está escalado y gasta el tope de capas).
+  clone.querySelectorAll("[data-jav-world]").forEach(n => n.replaceChildren());
+  clone.querySelectorAll("script, noscript, link[rel=stylesheet], link[rel=modulepreload], link[rel=preload], style").forEach(n => n.remove());
+  clone.querySelectorAll("[src]").forEach(n => n.setAttribute("src", abs(n.getAttribute("src"), location.href)));
+  const style = document.createElement("style");
+  style.textContent = css + "html,body{width:" + innerWidth + "px;height:" + innerHeight + "px;overflow:hidden}";
+  clone.querySelector("head").appendChild(style);
+  return "<!doctype html>\\n" + clone.outerHTML;
+})()`;
 const WIDTH = Number(flag("width", "1600"));
 const HEIGHT = Number(flag("height", "1000"));
 const stamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
@@ -14996,6 +15027,7 @@ for (const name of wanted) {
   const shot = await send("Page.captureScreenshot", { format: "png", ...(CLIP ? { clip: { ...CLIP, scale: 2 } } : {}) });
   const file = join(OUT, `${name}.png`);
   writeFileSync(file, Buffer.from(String(shot.result?.data), "base64"));
+  if (FREEZE_HTML) writeFileSync(join(OUT, `${name}.html`), await page.eval<string>(FREEZE_DOM));
   report.push({ state: name, about: STATES[name]!.about, file });
   // El fondo de página se guarda en el documento aislado: se quita para no teñir los estados siguientes.
   if (name === "page-background" && backgroundPage) await rpcBatch([{ op: "updatePage", page: backgroundPage, props: { background: null } }]);

@@ -178,77 +178,6 @@ export class WebTreeError extends Error {
   }
 }
 
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-
-/** Números de una función de color moderna (`oklch(0.7 0.1 250 / 50%)`): 3 canales + alfa opcional. */
-function modernArgs(body: string): { v: number; pct: boolean }[] | null {
-  const parts = body.trim().split(/\s*\/\s*|\s+/);
-  if (parts.length < 3 || parts.length > 4) return null;
-  const out: { v: number; pct: boolean }[] = [];
-  for (const p of parts) {
-    if (p === "none") {
-      out.push({ v: 0, pct: false });
-      continue;
-    }
-    const m = /^(-?(?:\d+\.?\d*|\.\d+)(?:e-?\d+)?)(%|deg)?$/i.exec(p);
-    if (!m) return null;
-    const v = Number(m[1]);
-    if (!Number.isFinite(v)) return null;
-    out.push({ v, pct: m[2] === "%" });
-  }
-  return out;
-}
-
-/** sRGB lineal → 0…255 con gamma. */
-const gamma = (c: number) => 255 * clamp(c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055, 0, 1);
-
-function oklabToRgb(L: number, a: number, b: number): [number, number, number] {
-  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
-  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
-  const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
-  return [
-    gamma(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s),
-    gamma(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s),
-    gamma(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s),
-  ];
-}
-
-/** Colores que da `getComputedStyle` en Chrome que `parseSvgColor` no conoce: `oklab`, `oklch` y `color(srgb …)`. */
-function modernColor(v: string): Rgba | null {
-  const open = v.indexOf("(");
-  if (open <= 0 || !v.endsWith(")")) return null;
-  const fn = v.slice(0, open).trim();
-  let body = v.slice(open + 1, -1);
-  let space = "";
-  if (fn === "color") {
-    const m = /^\s*(srgb|srgb-linear)\s+(.*)$/.exec(body);
-    if (!m) return null;
-    space = m[1]!;
-    body = m[2]!;
-  } else if (fn !== "oklab" && fn !== "oklch") return null;
-  const args = modernArgs(body);
-  if (!args) return null;
-  const alpha = args[3] ? clamp(args[3].pct ? args[3].v / 100 : args[3].v, 0, 1) : 1;
-  const ch = (i: number, pctScale: number) => (args[i]!.pct ? (args[i]!.v / 100) * pctScale : args[i]!.v);
-  if (fn === "color") {
-    const c = [ch(0, 1), ch(1, 1), ch(2, 1)].map((x) => (space === "srgb" ? clamp(x, 0, 1) * 255 : gamma(x)));
-    return [c[0]!, c[1]!, c[2]!, alpha];
-  }
-  const L = ch(0, 1);
-  let a: number, b: number;
-  if (fn === "oklab") {
-    a = ch(1, 0.4);
-    b = ch(2, 0.4);
-  } else {
-    const C = ch(1, 0.4);
-    const h = (args[2]!.v * Math.PI) / 180;
-    a = C * Math.cos(h);
-    b = C * Math.sin(h);
-  }
-  const [r, g, bl] = oklabToRgb(L, a, b);
-  return [r, g, bl, alpha];
-}
-
 /**
  * Color CSS computado → `#rrggbb` (opaco) o `#rrggbbaa`. Acepta lo que da `getComputedStyle`
  * (`rgb()`/`rgba()`, `transparent`, `oklab()`, `oklch()`, `color(srgb …)`) además de hex, `hsl()` y nombres.
@@ -259,7 +188,7 @@ export function cssColorToHex(raw: string): string | null {
   if (typeof raw !== "string" || raw.length === 0 || raw.length > 100) return null;
   const v = raw.trim().toLowerCase();
   if (/url\(|var\(|expression|javascript:/.test(v)) return null;
-  const rgba = parseSvgColor(v) ?? modernColor(v);
+  const rgba = parseSvgColor(v);
   if (!rgba || !rgba.every((n) => Number.isFinite(n))) return null;
   const hex = (rgba[3] <= 0 ? toHex([rgba[0], rgba[1], rgba[2], 1], 1) + "00" : toHex(rgba, 1)).toLowerCase();
   return isSafeColor(hex) ? hex : null;
