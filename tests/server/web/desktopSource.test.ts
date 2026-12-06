@@ -46,7 +46,9 @@ function reply(method: string, params: CdpParams): CdpParams | "raw" {
       return { result: { value: [120, 100] } };
     case "Runtime.callFunctionOn": {
       // «Elemento padre» (navegador integrado): devuelve el padre como objeto del mundo aislado.
-      if (String(params.functionDeclaration).includes("p !== document.documentElement")) return { result: { objectId: PARENT_OBJECT } };
+      if (String(params.functionDeclaration).includes("p === document.documentElement")) return { result: { objectId: PARENT_OBJECT } };
+      // Ruta del elegido (miga de pan): nombres de etiqueta; uno hostil que la sesión sanea.
+      if (String(params.functionDeclaration).includes("out.unshift")) return { result: { value: ["body", "main", `x${CANARY}`, "form"] } };
       // Búsqueda de la capa superior: sin ella (heurística). Medida del elegido. Ayudante vacío y válido.
       if (params.returnByValue === false) throw new CdpError(method, "sin capa superior");
       // Medida del elegido: la única llamada sobre un objeto (el ayudante va por `executionContextId`).
@@ -497,9 +499,17 @@ test("navegador integrado: el elegido queda resaltado, «Elemento padre» sube u
   await session.pick(who, new AbortController().signal);
   const highlights = () => d.cmds.filter((c) => c.method === "Overlay.highlightNode").map((c) => (c.params as CdpParams).backendNodeId);
   assert.deepEqual(highlights(), [FORM_ID]);
+  assert.deepEqual(session.pickedPath(), ["body", "main", "elemento", "form"], "ruta saneada: solo etiquetas válidas");
   const label = await session.pickParent(who);
   assert.equal(label, "section · 120×31");
   assert.deepEqual(highlights(), [FORM_ID, PARENT_ID]);
+  // Un nivel por defecto; `levels` viaja como argumento de la función del mundo aislado.
+  const ancestorCalls = () => d.cmds.filter((c) => c.method === "Runtime.callFunctionOn" && String((c.params as CdpParams).functionDeclaration).includes("p === document.documentElement"));
+  assert.deepEqual((ancestorCalls().at(-1)!.params as CdpParams).arguments, [{ value: 1 }]);
+  for (const bad of [0, -1, 1.5, 33, Number.NaN]) await assert.rejects(session.pickParent(who, bad), isCode("convert"), String(bad));
+  await session.pickParent(who, 3);
+  assert.deepEqual((ancestorCalls().at(-1)!.params as CdpParams).arguments, [{ value: 3 }]);
+  assert.ok(!JSON.stringify(session.pickedPath()).includes(CANARY));
   assert.ok(!JSON.stringify([label, logs, states]).includes(CANARY));
   // El padre se busca en el mundo aislado (nunca en el de la página).
   const resolve = d.cmds.find((c) => c.method === "DOM.resolveNode" && (c.params as CdpParams).backendNodeId === FORM_ID && String((c.params as CdpParams).objectGroup).startsWith("jav-pick-"));

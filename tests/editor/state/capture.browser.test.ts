@@ -72,12 +72,14 @@ test("«Elemento padre»: solo con algo elegido; la etiqueta nueva pasa a «Elem
   let s = open();
   assert.equal(reduceCapture(s, { type: "parentStart" }), s, "sin elegido no hace nada");
   s = reduceCapture(s, { type: "pickStart" });
-  s = reduceCapture(s, { type: "pickDone", label: "a · 10×10" });
+  s = reduceCapture(s, { type: "pickDone", label: "a · 10×10", path: ["body", "section", "a"] });
+  assert.deepEqual(s.pickedPath, ["body", "section", "a"]);
   s = reduceCapture(s, { type: "parentStart" });
   assert.equal(s.parenting, true);
   assert.equal(reduceCapture(s, { type: "parentStart" }), s, "uno a la vez");
-  const done = reduceCapture(s, { type: "parentDone", label: "section · 640×480" });
+  const done = reduceCapture(s, { type: "parentDone", label: "section · 640×480", path: ["body", "section"] });
   assert.equal(done.picked, "section · 640×480");
+  assert.deepEqual(done.pickedPath, ["body", "section"]);
   assert.equal(done.region, "element");
   assert.equal(done.parenting, false);
   const failed = reduceCapture(s, { type: "parentEnd", error: "x", code: "convert" });

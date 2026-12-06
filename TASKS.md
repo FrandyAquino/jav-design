@@ -666,6 +666,15 @@ Resultados y números en `docs/sprints/sprint-07-distribution.md` › «Vista de
 - [x] Acreditación nativa (`check-desktop-capture.ts`) con el build de la rama: 99/102; las 3 fallas son la escala en Retina ya abierta (no de esta rama). DevTools anunciadas y CDP bloqueado aunque Electron 44 no suelte el depurador. Resultados en `docs/sprints/sprint-07-distribution.md`.
 - [ ] `check-desktop-capture.ts` sin comprobaciones propias de búsqueda, historial, «Elemento padre», Esc en la página y estados de carga (cubiertas en `npm test` con puente simulado).
 
+## Captura web · spec 066 · panel lateral del navegador (2026-12-06, rama `feat/navegador-panel`)
+
+- [x] Icono «Navegador web» (globo) en la barra de herramientas del lienzo: abre/cierra el navegador.
+- [x] Controles de la vista integrada arriba del panel lateral (dirección e historial; elegir, ruta, opciones y «Capturar»); la barra flotante queda para Chrome con ventana.
+- [x] «Webs recientes» como portada sin página (vista nativa oculta).
+- [x] Ruta de jerarquía del elegido (`capture:picked.path`, `capture:parent {levels}`), en lugar de «Elemento padre».
+- [x] Rol y nombre accesible en el recuadro de Chromium al elegir (`showAccessibilityInfo`).
+- [ ] Acreditación con Electron real de la ruta (`PATH_FN`/`ANCESTOR_FN` en una página real) y de la portada de recientes: pendiente; cubiertas con CDP simulado y `ui-shots` (`capture-breadcrumb`, `capture-recents`).
+
 ## Ideas sin priorizar
 
 (Vacía: las ideas anteriores pasaron a los sprints 9, 10, 11 y 12.)

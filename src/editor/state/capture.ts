@@ -90,6 +90,8 @@ export interface CaptureState {
   devtools: boolean;
   /** Etiqueta «{etiqueta} · {w}×{h}» del elemento elegido; null sin elemento (la región «Elemento» exige uno). */
   picked: string | null;
+  /** Ruta del elegido (`body` … elegido, solo etiquetas HTML) para la miga de pan; vacía sin elegido. */
+  pickedPath: readonly string[];
   /** «Elegir elemento» en curso (Esc lo cancela sin cerrar la barra). */
   picking: boolean;
   device: WebDevice;
@@ -137,7 +139,7 @@ export type CaptureEvent =
   | { type: "settings"; remember: boolean; engine?: CaptureSearchEngine; browserOpen: boolean; saved?: boolean }
   | { type: "cleared" }
   | { type: "pickStart" }
-  | { type: "pickDone"; label: string }
+  | { type: "pickDone"; label: string; path: readonly string[] }
   | { type: "pickEnd"; error?: string; code?: CaptureErrorCode | null }
   | { type: "address"; value: string }
   | { type: "addressDiscard" }
@@ -150,7 +152,7 @@ export type CaptureEvent =
   | { type: "history"; entries: CaptureHistoryEntry[] }
   | { type: "suggest"; open?: boolean; active?: number }
   | { type: "parentStart" }
-  | { type: "parentDone"; label: string }
+  | { type: "parentDone"; label: string; path: readonly string[] }
   | { type: "parentEnd"; error?: string; code?: CaptureErrorCode | null };
 
 export const CAPTURE_EVENT = "jav:capture-web";
@@ -181,6 +183,7 @@ export const INITIAL_CAPTURE_STATE: CaptureState = Object.freeze({
   canForward: false,
   devtools: false,
   picked: null,
+  pickedPath: [],
   picking: false,
   device: "desktop",
   folderLabel: null,
@@ -204,6 +207,7 @@ const NO_EMBED = {
   canForward: false,
   devtools: false,
   picked: null,
+  pickedPath: [],
   picking: false,
   device: "desktop",
   folderLabel: null,
@@ -260,6 +264,7 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
         devtools: embedded && v.devtools === true,
         // El servidor dice si sigue habiendo elemento (navegar lo suelta); la etiqueta es la de la última elección.
         picked: embedded && v.picked === true ? s.picked : null,
+        pickedPath: embedded && v.picked === true ? s.pickedPath : [],
         picking: embedded && s.picking,
         loading: embedded && v.loading === true,
         loadError: embedded ? (v.loadError ?? null) : null,
@@ -325,7 +330,7 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
       return s.embedded && s.browser === "open" && !busy(s) && !s.picking ? { ...s, picking: true, error: null, errorCode: null } : s;
     case "pickDone":
       // Elegir rellena la región: «Elemento» queda seleccionada.
-      return s.picking ? { ...s, picking: false, picked: e.label, ...(busy(s) ? {} : { region: "element" as const }) } : s;
+      return s.picking ? { ...s, picking: false, picked: e.label, pickedPath: e.path, ...(busy(s) ? {} : { region: "element" as const }) } : s;
     case "pickEnd":
       if (!s.picking) return s;
       return { ...s, picking: false, ...(e.error ? { error: e.error, errorCode: e.code ?? null } : {}) };
@@ -365,7 +370,7 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
     case "parentStart":
       return s.embedded && s.browser === "open" && !busy(s) && !s.picking && !s.parenting && s.picked !== null ? { ...s, parenting: true, error: null, errorCode: null } : s;
     case "parentDone":
-      return s.parenting ? { ...s, parenting: false, picked: e.label, ...(busy(s) ? {} : { region: "element" as const }) } : s;
+      return s.parenting ? { ...s, parenting: false, picked: e.label, pickedPath: e.path, ...(busy(s) ? {} : { region: "element" as const }) } : s;
     case "parentEnd":
       return s.parenting ? { ...s, parenting: false, ...(e.error ? { error: e.error, errorCode: e.code ?? null } : {}) } : s;
   }
@@ -624,10 +629,10 @@ export function pickCaptureElement(): boolean {
   }
   pickJob = handle;
   handle.promise.then(
-    (label) => {
+    ({ label, path }) => {
       if (pickJob !== handle) return;
       pickJob = null;
-      dispatch({ type: "pickDone", label });
+      dispatch({ type: "pickDone", label, path });
     },
     (err: unknown) => {
       if (pickJob !== handle) return;
@@ -737,14 +742,17 @@ export function deleteCaptureHistory(target: string | "all"): Promise<void> {
   return captureClient.historyDelete(target).then((entries) => dispatch({ type: "history", entries }));
 }
 
-/** «Elemento padre»: el padre del elegido pasa a ser el elegido (y la región «Elemento»). */
-export function pickCaptureParent(): boolean {
+/**
+ * «Elemento padre» y miga de pan: el antepasado `levels` niveles arriba del elegido pasa a ser el elegido (y la región
+ * «Elemento»). 1 = el padre.
+ */
+export function pickCaptureParent(levels = 1): boolean {
   if (!useEditor.getState().connected) return false;
   const before = state;
   dispatch({ type: "parentStart" });
   if (state === before) return false;
-  captureClient.parent().then(
-    (label) => dispatch({ type: "parentDone", label }),
+  captureClient.parent(levels).then(
+    ({ label, path }) => dispatch({ type: "parentDone", label, path }),
     (err: unknown) => {
       if (errorCode(err) === "disconnected") dispatch({ type: "disconnected" });
       else if (errorCode(err) === "canceled") dispatch({ type: "parentEnd" });

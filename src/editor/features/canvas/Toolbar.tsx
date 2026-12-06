@@ -1,7 +1,7 @@
 import { useDrawing } from "../../state/drawing.ts";
 import { EDITOR_SIGNATURE } from "../../../core/agents/signature.ts";
-import { Bot, Brush, ChartColumn, Check, ChevronDown, ChevronUp, Circle, Frame, Hand, MousePointer2, MoveUpRight, Pencil, PenTool, Pentagon, Plus, Pointer, Scaling, ScanEye, Slash, Square, Star, StickyNote, Table2, Type, ZoomIn, type LucideIcon } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Bot, Brush, Globe, ChartColumn, Check, ChevronDown, ChevronUp, Circle, Frame, Hand, MousePointer2, MoveUpRight, Pencil, PenTool, Pentagon, Plus, Pointer, Scaling, ScanEye, Slash, Square, Star, StickyNote, Table2, Type, ZoomIn, type LucideIcon } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ROLES } from "../../../core/agents/chat.ts";
 import { useEditor, type ShapeTool, type Tool } from "../../state/store.ts";
 import { Popover } from "../../ui/Popover.tsx";
@@ -13,6 +13,9 @@ import { WhiteboardToggle } from "../whiteboard/WhiteboardToggle.tsx";
 import { PanelsToggle } from "./PanelsToggle.tsx";
 import { Button as ArcButton } from "../../ui/arc/button/button.tsx";
 import styles from "./Toolbar.module.css";
+import { closeCapture, getCapture, openCapture, subscribeCapture } from "../../state/capture.ts";
+import { captureBlockedReason } from "../capture/captureSettingsModel.ts";
+import { BROWSER_TOOL_CLOSE_TIP, BROWSER_TOOL_LABEL, BROWSER_TOOL_OPEN_TIP } from "../capture/captureBarModel.ts";
 import { RULER_SIZE } from "./rulerModel.ts";
 
 type ToolDef = { id: Tool; icon: LucideIcon; label: string; key?: string };
@@ -147,6 +150,22 @@ function AgentGroup() {
   </ToolGroup>;
 }
 
+/** Navegador web (spec 066): abre o cierra el panel lateral del navegador de captura, como «Capturar web…». */
+function BrowserButton() {
+  const capture = useSyncExternalStore(subscribeCapture, getCapture);
+  const connected = useEditor(s => s.connected);
+  const open = capture.bar === "shown";
+  const blocked = open ? null : captureBlockedReason(connected, capture.phase);
+  const tip = blocked ? `${BROWSER_TOOL_LABEL}. ${blocked}` : open ? BROWSER_TOOL_CLOSE_TIP : BROWSER_TOOL_OPEN_TIP;
+  return <ArcButton variant="ghost" size="sm" className={styles.tool}
+    data-tip={tip} aria-label={BROWSER_TOOL_LABEL} aria-pressed={open} data-active={open || undefined}
+    aria-disabled={blocked ? true : undefined}
+    onClick={() => {
+      if (open) closeCapture();
+      else if (!blocked) openCapture();
+    }}><Globe size={17} aria-hidden /></ArcButton>;
+}
+
 export function Toolbar() {
   const board = useWhiteboard();
   const rulers = useEditor(state => state.showRulers);
@@ -186,6 +205,7 @@ export function Toolbar() {
       <div className={styles.divider} role="separator" />
       <ToolsGroup label="Navegación" tools={NAVIGATION} />
       <AgentGroup />
+      <BrowserButton />
     </div>
     {overflow && <button type="button" aria-label={atEnd ? "Ver herramientas superiores" : "Ver herramientas inferiores"}
       data-tip={atEnd ? "Ver herramientas superiores" : "Ver herramientas inferiores"}

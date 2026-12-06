@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AppWindow, Loader2, TriangleAlert } from "lucide-react";
 import { ResizeHandle, usePanelWidth } from "../../ui/ResizeHandle.tsx";
-import { getCapture, publishCaptureViewRect, subscribeCapture } from "../../state/capture.ts";
+import { getCapture, publishCaptureViewRect, subscribeCapture, type CaptureState } from "../../state/capture.ts";
+import { CaptureDockedBar } from "./CaptureBar.tsx";
+import { CaptureRecents } from "./CaptureRecents.tsx";
 import {
   DEVTOOLS_TEXT,
   HIDDEN_VIEW_RECT,
@@ -26,7 +28,7 @@ import {
 export function CaptureViewSlot() {
   const s = useSyncExternalStore(subscribeCapture, getCapture);
   if (s.bar !== "shown" || !s.embedded || s.browser !== "open") return null;
-  return <Slot devtools={s.devtools} navigating={s.navigating} url={s.url} />;
+  return <Slot devtools={s.devtools} navigating={s.navigating} url={s.url} recents={s} />;
 }
 
 const toRect = (r: DOMRect): SlotRect => ({ x: r.left, y: r.top, w: r.width, h: r.height });
@@ -35,7 +37,9 @@ function overlayRects(): SlotRect[] {
   return [...document.querySelectorAll<HTMLElement>(VIEW_OVERLAY_SELECTOR)].map((el) => toRect(el.getBoundingClientRect()));
 }
 
-function Slot({ devtools, navigating, url }: { devtools: boolean; navigating: boolean; url: string | null }) {
+function Slot({ devtools, navigating, url, recents }: { devtools: boolean; navigating: boolean; url: string | null; recents: Pick<CaptureState, "history" | "phase" | "navigating"> }) {
+  // Sin página (`about:blank`): la vista nativa se oculta y se ven las webs recientes.
+  const blank = url === null;
   const panel = usePanelWidth("capture-view", 720, 360, 1400);
   const root = useRef<HTMLElement>(null);
   const area = useRef<HTMLDivElement>(null);
@@ -68,8 +72,8 @@ function Slot({ devtools, navigating, url }: { devtools: boolean; navigating: bo
     const check = () => {
       frame = 0;
       const slot = toRect(el.getBoundingClientRect());
-      const rect = viewRectFor(slot, overlayRects());
-      setHidden(rect.w === 0 && slot.w > 0 && slot.h > 0);
+      const rect = blank ? HIDDEN_VIEW_RECT : viewRectFor(slot, overlayRects());
+      setHidden(!blank && rect.w === 0 && slot.w > 0 && slot.h > 0);
       publishCaptureViewRect(rect);
     };
     const schedule = () => {
@@ -92,7 +96,7 @@ function Slot({ devtools, navigating, url }: { devtools: boolean; navigating: bo
       // Sin zona no hay vista: el escritorio la oculta.
       publishCaptureViewRect(HIDDEN_VIEW_RECT);
     };
-  }, [devtools]);
+  }, [devtools, blank]);
 
   const page = url ? urlLabel(url) : null;
   return (
@@ -104,6 +108,7 @@ function Slot({ devtools, navigating, url }: { devtools: boolean; navigating: bo
       className="relative flex shrink-0 flex-col border-r border-line bg-panel"
       style={{ width }}
     >
+      <CaptureDockedBar />
       {devtools && (
         // Fuera del rectángulo de la vista: la vista nativa no lo tapa.
         <p role="status" className="flex min-w-0 shrink-0 items-start gap-1.5 border-b border-line px-3 py-2 text-[12px] text-fg">
@@ -112,13 +117,17 @@ function Slot({ devtools, navigating, url }: { devtools: boolean; navigating: bo
         </p>
       )}
       <div ref={area} data-capture-view-area="" className="relative min-h-0 flex-1 bg-canvas">
-        {/* Debajo de la vista nativa: solo se ve cuando está oculta (o en el navegador, donde no hay vista). */}
+        {blank && !navigating ? (
+          <CaptureRecents s={recents} />
+        ) : (
+        /* Debajo de la vista nativa: solo se ve cuando está oculta (o en el navegador, donde no hay vista). */
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center">
           {navigating ? <Loader2 size={16} aria-hidden className="animate-spin text-muted" /> : <AppWindow size={16} aria-hidden className="text-muted" />}
           <p className="max-w-full truncate text-[12px] text-muted" data-tip={hidden ? undefined : page?.tip}>
             {hidden ? VIEW_HIDDEN_TEXT : navigating ? VIEW_LOADING_TEXT : (page?.text ?? VIEW_SLOT_LABEL)}
           </p>
         </div>
+        )}
       </div>
       <ResizeHandle panel={{ ...panel, width }} edge="right" label={VIEW_RESIZE_LABEL} />
     </section>

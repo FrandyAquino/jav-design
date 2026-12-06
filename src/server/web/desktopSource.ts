@@ -57,14 +57,23 @@ const LOCAL_SCHEME = "jav-local:";
 const TAG_RE = new RegExp(`^[a-z][a-z0-9-]{0,${DESKTOP_CAPTURE_LIMITS.tagChars - 1}}$`);
 /** Tamaño del elemento elegido (mundo aislado: comparte el DOM, no las globales de la página). */
 const SIZE_FN = "function () { var r = this.getBoundingClientRect(); return [r.width, r.height]; }";
-/** Padre del elemento elegido (mundo aislado), sin subir a `<html>`; null si no hay. */
-const PARENT_FN = "function () { var p = this.parentElement; return p && p !== document.documentElement ? p : null; }";
+/** Antepasado `k` niveles arriba del elemento elegido (mundo aislado), sin subir a `<html>`; null si no hay. */
+const ANCESTOR_FN =
+  "function (k) { var n = this; for (var i = 0; i < k; i++) { var p = n.parentElement; if (!p || p === document.documentElement) break; n = p; } return n === this ? null : n; }";
+/**
+ * Ruta del elemento (mundo aislado): `localName` de cada antepasado hasta `<body>` (sin `<html>`), del más lejano al
+ * elegido. Solo nombres de etiqueta; como mucho `pathDepth` (los más cercanos).
+ */
+const PATH_FN = `function () { var out = []; var n = this; while (n && n.nodeType === 1 && n !== document.documentElement && out.length < ${DESKTOP_CAPTURE_LIMITS.pathDepth}) { out.unshift(String(n.localName)); n = n.parentElement; } return out; }`;
 /**
  * Resaltado al elegir: el recuadro y la etiqueta con el tamaño los pinta Chromium dentro de la vista (solo los ve la
  * persona); nada de eso viaja al servidor ni al editor.
  */
 const HIGHLIGHT = Object.freeze({
   showInfo: true,
+  // Rol y nombre accesible en la etiqueta del recuadro: dice qué es cada elemento («Sección», «Botón «Comprar»»…).
+  // Lo pinta Chromium dentro de la vista; no sale de ella.
+  showAccessibilityInfo: true,
   showStyles: false,
   showRulers: false,
   showExtensionLines: false,
@@ -103,8 +112,13 @@ export interface DesktopCaptureSession extends LiveCaptureSession {
   viewRect(owner: symbol, rect: ViewRect): void;
   /** «Elegir elemento»: resuelve con la etiqueta (sin texto de la página) o rechaza con un `CaptureError`. */
   pick(owner: symbol, signal: AbortSignal): Promise<string>;
-  /** «Elemento padre»: el padre del elegido pasa a ser el elegido (etiqueta nueva); sin padre, la misma. */
-  pickParent(owner: symbol): Promise<string>;
+  /**
+   * «Elemento padre» / ruta: el antepasado `levels` niveles arriba (1 por defecto, sin pasar de `<body>`) pasa a ser el
+   * elegido (etiqueta nueva); sin antepasado, la misma.
+   */
+  pickParent(owner: symbol, levels?: number): Promise<string>;
+  /** Ruta del elegido (`<body>` … elegido), o vacía sin elegido. Solo nombres de etiqueta. */
+  pickedPath(): string[];
   device(owner: symbol, device: WebDevice): Promise<void>;
   openFolder(owner: symbol): Promise<{ ok: boolean; label?: string }>;
 }
@@ -154,6 +168,12 @@ export function desktopViewUrlOf(raw: string | null): string | null {
 }
 
 /** Etiqueta del elemento elegido: solo el nombre de la etiqueta HTML y su tamaño (se fija aquí). */
+/** Ruta saneada: solo etiquetas válidas (una no válida pasa a «elemento»), como mucho `pathDepth`. */
+export function pickedPathOf(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(-DESKTOP_CAPTURE_LIMITS.pathDepth).map((t) => (typeof t === "string" && TAG_RE.test(t) ? t : "elemento"));
+}
+
 export function pickedLabel(tag: string, w: number, h: number): string {
   const name = TAG_RE.test(tag) ? tag : "elemento";
   const n = (v: number) => (Number.isFinite(v) && v > 0 ? Math.min(Math.round(v), WEB_MAX_COORD) : 0);
@@ -194,7 +214,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
    */
   let overlayGen = 0;
   let blocked: CaptureBlockKind | undefined;
-  let picked: { backendNodeId: number; label: string } | null = null;
+  let picked: { backendNodeId: number; label: string; path: string[] } | null = null;
   let device: WebDevice | null = null;
   let disposed = false;
   let conn: DesktopConnection | null = null;
@@ -571,8 +591,8 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     return typeof world.executionContextId === "number" ? world.executionContextId : null;
   }
 
-  /** `backendNodeId` del padre del elemento (sin subir a `<html>`), o null. */
-  async function parentOf(c: DesktopConnection, backendNodeId: number): Promise<number | null> {
+  /** `backendNodeId` del antepasado `levels` niveles arriba (sin subir a `<html>`), o null. */
+  async function ancestorOf(c: DesktopConnection, backendNodeId: number, levels: number): Promise<number | null> {
     const sid = DESKTOP_MAIN_SESSION;
     // Grupo propio de esta operación: la limpieza tardía de una vencida no libera los objetos de la siguiente.
     const PICK_GROUP = nextGroup();
@@ -582,7 +602,11 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       const resolved = await c.cdp.send("DOM.resolveNode", { backendNodeId, executionContextId: ctx, objectGroup: PICK_GROUP }, sid);
       const objectId = rec(resolved.object).objectId;
       if (typeof objectId !== "string" || !objectId) return null;
-      const out = await c.cdp.send("Runtime.callFunctionOn", { objectId, functionDeclaration: PARENT_FN, returnByValue: false, silent: true, objectGroup: PICK_GROUP }, sid);
+      const out = await c.cdp.send(
+        "Runtime.callFunctionOn",
+        { objectId, functionDeclaration: ANCESTOR_FN, arguments: [{ value: levels }], returnByValue: false, silent: true, objectGroup: PICK_GROUP },
+        sid,
+      );
       const parentId = rec(out.result).objectId;
       if (out.exceptionDetails || typeof parentId !== "string" || !parentId) return null;
       const described = await c.cdp.send("DOM.describeNode", { objectId: parentId }, sid);
@@ -593,8 +617,33 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     }
   }
 
-  async function pickParent(who: symbol): Promise<string> {
+  /** Ruta del elemento (ver `PATH_FN`); si no se puede medir, solo su propia etiqueta. */
+  async function pathOf(c: DesktopConnection, backendNodeId: number, label: string): Promise<string[]> {
+    const sid = DESKTOP_MAIN_SESSION;
+    const PICK_GROUP = nextGroup();
+    const own = [label.split(" · ")[0] ?? "elemento"];
+    try {
+      const ctx = await isolatedWorld(c);
+      if (ctx === null) return own;
+      const resolved = await c.cdp.send("DOM.resolveNode", { backendNodeId, executionContextId: ctx, objectGroup: PICK_GROUP }, sid);
+      const objectId = rec(resolved.object).objectId;
+      if (typeof objectId !== "string" || !objectId) return own;
+      const out = await c.cdp.send("Runtime.callFunctionOn", { objectId, functionDeclaration: PATH_FN, returnByValue: true, silent: true }, sid);
+      const path = out.exceptionDetails ? [] : pickedPathOf(rec(out.result).value);
+      return path.length ? path : own;
+    } catch (e) {
+      if (e instanceof CdpClosedError) throw e;
+      // Sin ruta (nodo en otro marco, página que cambió): la elección sigue valiendo con su etiqueta.
+      log("escritorio:pickPath");
+      return own;
+    } finally {
+      if (!c.closed()) await c.cdp.send("Runtime.releaseObjectGroup", { objectGroup: PICK_GROUP }, sid).catch(() => {});
+    }
+  }
+
+  async function pickParent(who: symbol, levels = 1): Promise<string> {
     requireOwner(who);
+    if (!Number.isSafeInteger(levels) || levels < 1 || levels > DESKTOP_CAPTURE_LIMITS.pathDepth) throw new CaptureError("convert");
     if (picking || running || parenting) throw new CaptureError("busy");
     const c = requireView();
     const current = picked;
@@ -620,16 +669,18 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     const current_ = () => picked === current && pageEpoch === epoch && conn === c && !c.closed() && state === "open" && !devtools;
     try {
       await abortable(c.cdp.send("DOM.enable", {}, DESKTOP_MAIN_SESSION));
-      const parent = await abortable(parentOf(c, current.backendNodeId));
+      const parent = await abortable(ancestorOf(c, current.backendNodeId, levels));
       if (!current_()) throw new CaptureError("canceled");
       const target = parent ?? current.backendNodeId;
       const label = parent === null ? current.label : await abortable(labelOf(c, parent));
+      if (!current_()) throw new CaptureError("canceled");
+      const path = parent === null ? current.path : await abortable(pathOf(c, parent, label));
       if (!current_()) throw new CaptureError("canceled");
       await abortable(highlight(c, target));
       // Después del último `await`: si algo cambió, no se confirma una etiqueta caducada.
       if (!current_()) throw new CaptureError("canceled");
       if (parent !== null) {
-        picked = { backendNodeId: parent, label };
+        picked = { backendNodeId: parent, label, path };
         emit();
       }
       return label;
@@ -762,6 +813,8 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       if (pageEpoch !== epoch) throw new CaptureError("canceled");
       const label = await abortable(labelOf(c, id));
       ctrl.signal.throwIfAborted();
+      const path = await abortable(pathOf(c, id, label));
+      ctrl.signal.throwIfAborted();
       // Primero se sale del modo de inspección (y se espera su acuse): salir después borraría el resaltado del elegido.
       await abortable(c.cdp.send("Overlay.setInspectMode", { mode: "none", highlightConfig: HIGHLIGHT }, sid));
       await abortable(highlight(c, id));
@@ -769,7 +822,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       // la navegación).
       ctrl.signal.throwIfAborted();
       if (pageEpoch !== epoch || devtools || conn !== c || c.closed() || state !== "open") throw new CaptureError("canceled");
-      picked = { backendNodeId: id, label };
+      picked = { backendNodeId: id, label, path };
       ok = true;
       emit();
       return label;
@@ -812,6 +865,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       shut();
     },
     take,
+    pickedPath: () => (state === "open" && picked ? [...picked.path] : []),
     async clearData(who) {
       if (owner !== null && owner !== who) throw new CaptureError("otherOwner");
       // Primero se cierra la vista; luego el escritorio vacía `persist:jav-capture` y lo confirma (F4-T5). Sin

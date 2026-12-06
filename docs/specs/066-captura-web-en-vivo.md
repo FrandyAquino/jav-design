@@ -920,6 +920,14 @@ La vista integrada pasa a ser un navegador de verdad. Se fija aquí:
 - **Exportar**: elemento, lo visible o página entera entran como capas por el camino de siempre (`webCommit`, un lote, un ⌘Z, «Tú»). PNG/HTML desde la barra: fuera de este ciclo.
 - **Chrome con ventana**: sin barra de dirección propia (usa la de Chrome); sus visitas sí entran en el historial.
 
+### Panel lateral del navegador (2026-12-06)
+
+- **Entrada**: icono «Navegador web» (`Globe`) en la barra de herramientas del lienzo, debajo de Agentes. Abre o cierra el navegador como «Capturar web…» (`aria-pressed` mientras está abierto; bloqueado con el mismo motivo que el menú: sin conexión o con una captura en curso).
+- **Controles dentro del panel**: con la vista integrada abierta, la barra deja de flotar sobre el lienzo y pasa arriba del panel (`CaptureDockedBar`). Fila 1: Atrás, Adelante, Recargar, «Dirección» (con sugerencias), «Historial» y cerrar. Fila 2 (solo con página): «Elegir elemento», ruta de jerarquía, «Opciones de captura» (región, retardo, dispositivo, carpeta y agrupar) y «Capturar». Chrome con ventana conserva la barra flotante.
+- **Webs recientes**: sin página (`about:blank`, `url` null) la vista nativa se oculta (`capture:viewRect` 0×0) y el panel enseña las visitas del historial (sin repetir, ≤ 12; host como título y ruta debajo). Pulsar una la reabre (`capture:navigate`); la X la quita del historial. El historial sigue siendo solo de la memoria del servidor.
+- **Ruta de jerarquía** (sustituye a «Elemento padre»): `capture:picked` gana `path`, las etiquetas HTML desde `<body>` hasta el elegido (`DESKTOP_CAPTURE_LIMITS.pathDepth` = 32 como mucho, los más cercanos). Se calcula en el mundo aislado (`localName` de cada `parentElement`, sin `<html>`) y se sanea en el servidor (`pickedPathOf`: etiqueta no válida → «elemento») y en el editor (`capturePickPathOf`: cualquier paso no válido deja solo la etiqueta del elegido). Nunca clases, ids, atributos ni texto. En el editor cada paso lleva un nombre legible (`elementName`: «Sección», «Botón», «Título 2»…); pulsar uno manda `capture:parent {levels}` (entero 1–32, validado en cliente, manejador y sesión) y ese antepasado pasa a ser el elegido.
+- **Al pasar el puntero**: el recuadro de Chromium muestra etiqueta, clases, tamaño y rol/nombre accesible (`showAccessibilityInfo`); se pinta dentro de la vista y no viaja al servidor ni al editor. La fila del panel explica cómo leerlo mientras se elige.
+
 ## Preguntas abiertas
 
 Ninguna bloquea las fases 2–5. Decididas arriba de forma reversible:

@@ -448,3 +448,124 @@ export function parentBlocker(s: Pick<CaptureState, "picked" | "picking" | "pare
   return s.picked ? null : "Elige antes un elemento";
 }
 const NAVIGATING_REASON_PARENT = "Buscando el elemento padre…";
+
+// ── Panel lateral del navegador (icono en la barra de herramientas, ruta de jerarquía y webs recientes) ──
+
+export const BROWSER_TOOL_LABEL = "Navegador web";
+export const BROWSER_TOOL_OPEN_TIP = "Abrir el navegador web para importar diseños";
+export const BROWSER_TOOL_CLOSE_TIP = "Cerrar el navegador web";
+export const BREADCRUMB_LABEL = "Jerarquía del elemento elegido";
+export const BREADCRUMB_EMPTY_TEXT = "Elige un elemento para ver su jerarquía";
+export const PICK_HINT_TEXT = "Pasa el ratón para ver qué es cada elemento · clic para elegir · Esc cancela";
+export const RECENTS_LABEL = "Webs recientes";
+export const RECENTS_EMPTY_TEXT = "Aún no has abierto ninguna web. Escribe una dirección o busca arriba.";
+export const RECENTS_HINT = "Escribe una dirección o busca arriba, o vuelve a una web reciente.";
+
+/** Nombre legible de una etiqueta HTML (solo la etiqueta: nunca clase, id ni texto de la página). */
+const ELEMENT_NAMES: Readonly<Record<string, string>> = Object.freeze({
+  body: "Página",
+  header: "Cabecera",
+  nav: "Navegación",
+  main: "Contenido principal",
+  section: "Sección",
+  article: "Artículo",
+  aside: "Lateral",
+  footer: "Pie",
+  div: "Bloque",
+  span: "Texto",
+  p: "Párrafo",
+  a: "Enlace",
+  button: "Botón",
+  img: "Imagen",
+  picture: "Imagen",
+  svg: "Icono",
+  video: "Vídeo",
+  canvas: "Lienzo",
+  ul: "Lista",
+  ol: "Lista",
+  li: "Elemento de lista",
+  form: "Formulario",
+  input: "Campo",
+  textarea: "Campo de texto",
+  select: "Selector",
+  label: "Etiqueta",
+  table: "Tabla",
+  thead: "Cabecera de tabla",
+  tbody: "Cuerpo de tabla",
+  tr: "Fila",
+  td: "Celda",
+  th: "Celda de cabecera",
+  figure: "Figura",
+  figcaption: "Pie de figura",
+  blockquote: "Cita",
+  dialog: "Diálogo",
+  iframe: "Marco",
+  hgroup: "Grupo de títulos",
+  strong: "Texto",
+  em: "Texto",
+  small: "Texto",
+  code: "Código",
+  pre: "Código",
+  hr: "Separador",
+  details: "Desplegable",
+  summary: "Resumen",
+});
+
+export function elementName(tag: string): string {
+  const heading = /^h([1-6])$/.exec(tag);
+  if (heading) return `Título ${heading[1]}`;
+  if (Object.hasOwn(ELEMENT_NAMES, tag)) return ELEMENT_NAMES[tag]!;
+  // Elementos personalizados (`<mi-boton>`): siempre llevan guion.
+  return tag.includes("-") ? "Componente" : "Elemento";
+}
+
+/** Tamaño de la etiqueta de `capture:picked` («section · 640×480» → «640×480»), o null. */
+export function pickedSize(label: string | null): string | null {
+  const size = label?.split(" · ")[1];
+  return size && /^\d+×\d+$/.test(size) ? size : null;
+}
+
+/** Paso de la ruta de jerarquía: nombre legible, etiqueta y cuántos niveles sube elegirlo (0 = el elegido). */
+export interface CrumbItem {
+  tag: string;
+  name: string;
+  levels: number;
+}
+
+export function crumbItems(path: readonly string[]): CrumbItem[] {
+  return path.map((tag, i) => ({ tag, name: elementName(tag), levels: path.length - 1 - i }));
+}
+
+/** Tooltip de un paso: «Sección · <section>», y si se puede subir, cómo. */
+export function crumbTip(item: CrumbItem, blocker: string | null): string {
+  const base = `${item.name} · <${item.tag}>`;
+  if (item.levels === 0) return `${base} · Elegido`;
+  return blocker ? `${base}. ${blocker}` : `${base}. Clic para elegir este elemento`;
+}
+
+/** Entrada de «Webs recientes»: título (host o texto buscado) y detalle (ruta o «Búsqueda»). */
+export function recentParts(e: { kind: "visit" | "search"; text: string }): { title: string; detail: string; name: string } {
+  const { text, name } = historyEntryText(e);
+  if (e.kind === "search") return { title: text, detail: "Búsqueda", name };
+  const slash = text.indexOf("/");
+  const host = slash === -1 ? text : text.slice(0, slash);
+  const path = slash === -1 ? "" : text.slice(slash);
+  return { title: host.replace(/^www\./, ""), detail: path && path !== "/" ? path : host, name };
+}
+
+/** Webs que caben en la portada del panel (el historial completo sigue en «Historial»). */
+export const RECENTS_VISIBLE = 12;
+
+/** Visitas más recientes primero, sin repetir la misma página; null mientras no ha llegado el historial. */
+export function recentVisits<E extends { kind: "visit" | "search"; text: string }>(entries: readonly E[] | null, max = RECENTS_VISIBLE): E[] | null {
+  if (entries === null) return null;
+  const seen = new Set<string>();
+  const out: E[] = [];
+  for (const e of entries) {
+    if (e.kind !== "visit" || seen.has(e.text)) continue;
+    seen.add(e.text);
+    out.push(e);
+    if (out.length >= max) break;
+  }
+  return out;
+}

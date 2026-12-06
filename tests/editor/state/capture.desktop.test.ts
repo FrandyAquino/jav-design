@@ -96,7 +96,7 @@ test("elegir → picked → región «Elemento»; sin elemento la región no se 
   assert.equal(s.picking, true);
   // Eligiendo no se captura.
   assert.equal(reduceCapture(s, { type: "take", target: { docId: "d", pageId: "p" }, now: 1 }), s);
-  s = reduceCapture(s, { type: "pickDone", label: "section · 1200×640" });
+  s = reduceCapture(s, { type: "pickDone", label: "section · 1200×640", path: ["body", "section"] });
   assert.equal(s.picking, false);
   assert.equal(s.picked, "section · 1200×640");
   assert.equal(s.region, "element");

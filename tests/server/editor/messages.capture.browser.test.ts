@@ -31,6 +31,7 @@ function fakeSession(kind: "headed" | "desktop") {
   const listeners = new Set<(v: CaptureView) => void>();
   const navigations: string[] = [];
   const parents: symbol[] = [];
+  const levelsSeen: number[] = [];
   let cleared = 0;
   const emit = (v: CaptureView) => {
     view = v;
@@ -67,16 +68,18 @@ function fakeSession(kind: "headed" | "desktop") {
     async pick() {
       return "div · 1×1";
     },
-    async pickParent(who: symbol) {
+    async pickParent(who: symbol, levels = 1) {
       parents.push(who);
+      levelsSeen.push(levels);
       return "section · 640×480";
     },
+    pickedPath: () => ["body", "main", "section"],
     async device() {},
     async openFolder() {
       return { ok: false };
     },
   };
-  return { session, navigations, parents, emit, cleared: () => cleared };
+  return { session, navigations, parents, levelsSeen, emit, cleared: () => cleared };
 }
 
 function fakeHistory() {
@@ -164,8 +167,22 @@ test("capture:parent: responde con la etiqueta de la sesión (sin texto de la p�
   const m = make();
   const s = await openNative(m);
   await m.handler(s.ws, { type: "capture:parent", ref: "p1", backendNodeId: 7 });
-  assert.deepEqual(s.of("capture:picked").at(-1), { type: "capture:picked", ref: "p1", ok: true, label: "section · 640×480" });
+  assert.deepEqual(s.of("capture:picked").at(-1), { type: "capture:picked", ref: "p1", ok: true, label: "section · 640×480", path: ["body", "main", "section"] });
   assert.equal(m.desk.parents.length, 1);
+  assert.deepEqual(m.desk.levelsSeen, [1], "sin `levels`, un nivel");
+});
+
+test("capture:parent con `levels`: entero de 1 a `pathDepth`; cualquier otra cosa se rechaza sin tocar la sesión", async () => {
+  const m = make();
+  const s = await openNative(m);
+  await m.handler(s.ws, { type: "capture:parent", ref: "p1", levels: 3 });
+  assert.equal(s.of("capture:picked").at(-1)!.ok, true);
+  assert.deepEqual(m.desk.levelsSeen, [3]);
+  for (const levels of [0, -1, 1.5, 33, "2", null, Number.NaN]) {
+    await m.handler(s.ws, { type: "capture:parent", ref: "bad", levels });
+    assert.equal(s.of("capture:picked").at(-1)!.ok, false, String(levels));
+  }
+  assert.deepEqual(m.desk.levelsSeen, [3], "ningún `levels` inválido llega a la sesión");
 });
 
 test("historial: visitas desde el estado de la vista (origen + ruta) y nunca `href` hacia el editor", async () => {
