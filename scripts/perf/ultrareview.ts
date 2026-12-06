@@ -5,7 +5,7 @@
  *   npm run perf:ultrareview                                   → todo con los valores por defecto
  *   npx tsx scripts/perf/ultrareview.ts [--sizes 100,1000,10000,50000] [--runs 3] [--cold 6]
  *     [--app "/ruta/Jav Design.app/Contents/MacOS/Jav Design"] [--out docs/perf/evidence/<id>]
- *     [--skip-cold] [--no-trace] [--profile 10000,50000] [--heap 10000] [--startup-trace]
+ *     [--skip-cold] [--no-trace] [--profile 10000,50000] [--heap 10000] [--startup-trace] [--skip escenario,…]
  *
  * Por tamaño y corrida: abrir documento, pan, zoom, seleccionar, shift-seleccionar, recuadro, arrastrar, mover con
  * flechas (+ guardado en disco), deshacer/rehacer, editar texto, paleta ⌘K, lote remoto (agente), capturas, encajar
@@ -37,6 +37,8 @@ const COLD = flag("skip-cold") ? 0 : Number(arg("cold") ?? 6);
 const PROFILE_SIZES = list(arg("profile"), [10_000, 50_000]);
 const HEAP_SIZES = list(arg("heap"), []);
 const TRACE = !flag("no-trace");
+/** Escenarios que no se miden (comparaciones A/B rápidas): `--skip screenshot-page,undo,redo`. */
+const SKIP = new Set((arg("skip") ?? "").split(",").filter(Boolean));
 const WORK_ZOOM = Number(arg("zoom") ?? 0.6);
 const APP = resolve(arg("app") ?? join(ROOT, "release/mac-arm64/Jav Design.app/Contents/MacOS/Jav Design"));
 const STAMP = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
@@ -488,6 +490,7 @@ async function suite(nodes: number, run: number) {
     await focusCanvas();
 
     const scenario = async (name: string, fn: () => Promise<Result | null>) => {
+      if (SKIP.has(name)) return log(`  ${nodes}#${run} ${name}: saltado (--skip)`);
       try {
         const r = await fn();
         if (r) results[name] = r;

@@ -4,7 +4,7 @@
  *   1. Cadena de mutaciones del DOM tras confirmar un texto (qué cambia y cuándo, hasta 1 s).
  *   2. Perfiles de CPU (`.cpuprofile`, 100 µs) de seleccionar, mover con flechas, abrir ⌘K, confirmar texto y encajar.
  *
- *   npx tsx scripts/perf/diagnose.ts [--nodes 1000] [--out .factory/perf/diagnose/<id>]
+ *   npx tsx scripts/perf/diagnose.ts [--nodes 1000] [--out .factory/perf/diagnose/<id>] [--app <ejecutable>] [--mutations-only]
  *   npx tsx scripts/perf/attribute.ts <out>/<escenario>.cpuprofile <build-con-sourcemaps>
  */
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -33,13 +33,16 @@ const INIT = String.raw`(() => {
     const layer = el.closest("[data-jav-id]");
     const area = el.closest("[aria-label],[role],[data-jav-world],[data-jav-label]");
     const tag = el.tagName.toLowerCase();
+    const button = el.closest("button");
     return (layer ? "capa:" + layer.getAttribute("data-jav-id") + " " : "") + tag +
+      (button && button !== el ? " ⊂ botón «" + (button.getAttribute("aria-label") || button.textContent.trim().slice(0, 30)) + "»" : "") +
       (area ? " ⊂ " + (area.getAttribute("aria-label") || area.getAttribute("role") || (area.hasAttribute("data-jav-world") ? "mundo" : "etiqueta")) : "");
   };
   new MutationObserver((records) => {
     if (!D.on) return;
     const at = performance.now() - D.t0;
-    for (const r of records.slice(0, 50)) D.muts.push({ at: Math.round(at * 10) / 10, type: r.type, attr: r.attributeName || "", target: who(r.target), added: r.addedNodes.length, removed: r.removedNodes.length });
+    for (const r of records.slice(0, 50)) D.muts.push({ at: Math.round(at * 10) / 10, type: r.type, attr: r.attributeName || "", target: who(r.target), added: r.addedNodes.length, removed: r.removedNodes.length,
+      value: r.type === "attributes" && /^(aria-description|data-tip|aria-label)$/.test(r.attributeName) ? String(r.target.getAttribute(r.attributeName) ?? "∅").slice(0, 60) : undefined });
   }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
   D.start = () => { D.muts = []; D.t0 = performance.now(); D.on = true; };
   D.stop = () => { D.on = false; return D.muts; };
@@ -107,6 +110,18 @@ try {
     log(`${name}: perfil ${Math.round(wall)} ms de reloj`);
   };
 
+  const group = (muts: Json[]) => {
+    const buckets = new Map<string, { first: number; last: number; n: number; values: string[] }>();
+    for (const m of muts) {
+      const key = `${m.type}${m.attr ? `[${m.attr}]` : ""} ${m.target}`;
+      const b = buckets.get(key) ?? { first: m.at, last: m.at, n: 0, values: [] as string[] };
+      b.last = m.at; b.n++;
+      if (m.value !== undefined && b.values.length < 3) b.values.push(String(m.value));
+      buckets.set(key, b);
+    }
+    return { total: muts.length, lastAt: muts.at(-1)?.at ?? null, groups: [...buckets].map(([k, v]) => ({ k, ...v, values: v.values.length ? v.values : undefined })).sort((x, y) => x.first - y.first).slice(0, 40) };
+  };
+
   // 1) Cadena de mutaciones al confirmar texto (tarjeta c2), tres veces.
   const chains: Json[] = [];
   for (let k = 0; k < 3; k++) {
@@ -121,19 +136,29 @@ try {
     await page.evaluate("__diag.start()");
     await io.escape();
     await sleep(1000);
-    const muts = await page.evaluate<Json[]>("__diag.stop()");
-    const buckets = new Map<string, { first: number; last: number; n: number }>();
-    for (const m of muts) {
-      const key = `${m.type}${m.attr ? `[${m.attr}]` : ""} ${m.target}`;
-      const b = buckets.get(key) ?? { first: m.at, last: m.at, n: 0 };
-      b.last = m.at; b.n++; buckets.set(key, b);
-    }
-    chains.push({ total: muts.length, lastAt: muts.at(-1)?.at ?? null, groups: [...buckets].map(([k, v]) => ({ k, ...v })).sort((x, y) => x.first - y.first).slice(0, 40) });
+    chains.push(group(await page.evaluate<Json[]>("__diag.stop()")));
     await io.escape(); await sleep(400); await focusCanvas();
   }
   summary.textCommitChains = chains;
   writeFileSync(join(OUT, "text-commit-mutations.json"), JSON.stringify(chains, null, 2));
 
+  // 1b) Cadena de mutaciones de una flecha (mover la tarjeta c1 1 px), tres veces.
+  const arrows: Json[] = [];
+  const l1 = await labelPoint("c1-card");
+  if (l1) {
+    await io.click(l1.x, l1.y); await sleep(400);
+    for (let k = 0; k < 3; k++) {
+      await page.evaluate("__diag.start()");
+      await io.key(k % 2 ? "ArrowLeft" : "ArrowRight", k % 2 ? "ArrowLeft" : "ArrowRight", k % 2 ? 37 : 39);
+      await sleep(1000);
+      arrows.push(group(await page.evaluate<Json[]>("__diag.stop()")));
+    }
+    await io.escape(); await sleep(300); await focusCanvas();
+  } else log("sin etiqueta de c1-card: no se graba la cadena de las flechas");
+  summary.arrowChains = arrows;
+  writeFileSync(join(OUT, "arrow-mutations.json"), JSON.stringify(arrows, null, 2));
+  // `--mutations-only`: solo las cadenas de mutaciones, sin perfiles.
+  if (!argv.includes("--mutations-only")) {
   // 2) Perfiles.
   const cards = ["c0", "c1", "c2", "c3"];
   await profile("hover", async () => {
@@ -161,6 +186,7 @@ try {
     }
   });
   await profile("zoom-to-fit", async () => { await io.key("0", "Digit0", 48, MOD.meta); await sleep(1500); });
+  }
   writeFileSync(join(OUT, "summary.json"), JSON.stringify(summary, null, 2));
   log(`listo: ${OUT}`);
 } finally {
