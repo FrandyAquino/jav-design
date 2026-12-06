@@ -940,6 +940,15 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
         const tiny = await embeddedInfo(p);
         expect(NAME, floor?.width === 240 && !!tiny && !tiny.overflow && !tiny.captureCut, `a 240 px: ${JSON.stringify({ width: floor?.width, overflow: tiny?.overflow, cut: tiny?.captureCut })}`);
         await shotAs(p, `${NAME}-240`);
+        // Capturando a 240 px: «Capturando…» y «Cancelar» bajan de fila si no caben; nada se sale.
+        await clickBarButton(p, "Capturar");
+        await until(p, `!!window.__javCaptureHeld?.take`, 2000);
+        await p.wait(200);
+        const busy = await embeddedInfo(p);
+        expect(NAME, !!busy && !busy.overflow && !busy.captureCut, `capturando a 240 px: ${JSON.stringify({ overflow: busy?.overflow, cut: busy?.captureCut })}`);
+        await shotAs(p, `${NAME}-240-running`);
+        await clickBarButton(p, "Cancelar");
+        await p.wait(200);
         notes[NAME] += ` · ${e?.canvas} px → ${e?.layout}`;
       },
       async (p) => {

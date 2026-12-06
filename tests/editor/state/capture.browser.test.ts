@@ -68,6 +68,19 @@ test("navegar cierra las sugerencias y borra el fallo de carga anterior", () => 
   assert.equal(s.navigating, true);
 });
 
+test("conexión perdida: `interrupted` solo si cortó una captura; se borra al cerrar o al volver a abrir", () => {
+  let s = open();
+  s = reduceCapture(s, { type: "disconnected" });
+  assert.equal(s.interrupted, false, "sin captura en curso");
+  s = open();
+  s = reduceCapture(s, { type: "take", target: { docId: "d", pageId: "p" }, now: 1 });
+  assert.notEqual(s.phase, "idle");
+  s = reduceCapture(s, { type: "disconnected" });
+  assert.equal(s.interrupted, true);
+  assert.equal(reduceCapture(s, { type: "hide" }).interrupted, false);
+  assert.equal(reduceCapture(s, { type: "opening" }).interrupted, false);
+});
+
 test("ruta de jerarquía: si el servidor suelta el elegido (navegó) con una subida en curso, la subida deja de valer", () => {
   let s = open();
   s = reduceCapture(s, { type: "pickStart" });

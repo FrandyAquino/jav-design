@@ -24,14 +24,14 @@ export function CaptureBreadcrumb({ s }: { s: CrumbState }) {
 
   if (s.picking || items.length === 0) {
     return (
-      <p className="min-w-0 flex-1 truncate px-1 text-[12px] text-muted" data-tip={s.picking ? PICK_HINT_TEXT : BREADCRUMB_EMPTY_TEXT} role={s.picking ? "status" : undefined}>
+      <p className="min-w-20 flex-1 truncate px-1 text-[12px] text-muted" data-tip={s.picking ? PICK_HINT_TEXT : BREADCRUMB_EMPTY_TEXT} role={s.picking ? "status" : undefined}>
         {s.picking ? PICK_HINT_TEXT : BREADCRUMB_EMPTY_TEXT}
       </p>
     );
   }
 
   return (
-    <nav aria-label={BREADCRUMB_LABEL} aria-busy={s.parenting || undefined} className="flex min-w-0 flex-1 items-center gap-1">
+    <nav aria-label={BREADCRUMB_LABEL} aria-busy={s.parenting || undefined} className="flex min-w-20 flex-1 items-center gap-1">
       <ol ref={scroller} className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {items.map((item, i) => {
           const last = item.levels === 0;

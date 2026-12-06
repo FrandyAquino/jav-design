@@ -22,7 +22,7 @@ const VISIBLE = 50;
 const CONFIRM_MS = 4000;
 
 const ICON_TRIGGER =
-  "flex size-[var(--control-height-md)] shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-control)] text-fg transition-colors duration-150 hover:bg-panel-hi aria-disabled:cursor-not-allowed aria-disabled:text-muted aria-disabled:hover:bg-transparent aria-expanded:bg-panel-hi motion-reduce:transition-none";
+  "flex size-[var(--control-height-md)] @max-[300px]:size-7 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-control)] text-fg transition-colors duration-150 hover:bg-panel-hi aria-disabled:cursor-not-allowed aria-disabled:text-muted aria-disabled:hover:bg-transparent aria-expanded:bg-panel-hi motion-reduce:transition-none";
 
 type HistoryState = Pick<CaptureState, "history" | "phase" | "settings">;
 

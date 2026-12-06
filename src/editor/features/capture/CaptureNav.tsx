@@ -61,7 +61,7 @@ function NavButton({ icon: Icon, label, blocker, onClick, spin }: { icon: Lucide
       onClick={() => {
         if (!blocker) onClick();
       }}
-      className="flex size-[var(--control-height-md)] shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-control)] text-fg transition-colors duration-150 hover:bg-panel-hi aria-disabled:cursor-not-allowed aria-disabled:text-muted aria-disabled:hover:bg-transparent motion-reduce:transition-none"
+      className="flex size-[var(--control-height-md)] shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-control)] text-fg transition-colors @max-[300px]:size-7 duration-150 hover:bg-panel-hi aria-disabled:cursor-not-allowed aria-disabled:text-muted aria-disabled:hover:bg-transparent motion-reduce:transition-none"
     >
       {/* El spinner es estado (cargando): se mantiene con movimiento reducido. */}
       {spin ? <Loader2 size={14} aria-hidden className="animate-spin" /> : <Icon size={14} aria-hidden />}
@@ -148,10 +148,7 @@ export function CaptureNav({ s, counter, grow }: { s: NavState; counter: string 
           {expanded && <Suggestions id={listId} entries={suggestions} active={s.suggestActive} optionId={optionId} />}
         </div>
       )}
-      {/* Panel muy estrecho: el historial sigue en las sugerencias del campo; el botón cede su sitio. */}
-      <span className="contents @max-[300px]:hidden">
-        <HistoryMenu s={s} />
-      </span>
+      <HistoryMenu s={s} />
     </div>
   );
 }

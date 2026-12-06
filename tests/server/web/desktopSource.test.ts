@@ -48,7 +48,13 @@ function reply(method: string, params: CdpParams): CdpParams | "raw" {
       return { result: { value: [120, 100] } };
     case "Runtime.callFunctionOn": {
       // «Elemento padre» (navegador integrado): devuelve el padre como objeto del mundo aislado.
-      if (String(params.functionDeclaration).includes("p === top")) return { result: { objectId: PARENT_OBJECT } };
+      if (String(params.functionDeclaration).includes("p === top")) {
+        // Comprobación síncrona de la jerarquía: si la ruta esperada no es la de ahora, no sube.
+        const expected = (params.arguments as { value?: unknown }[] | undefined)?.[1]?.value;
+        const now = params.objectId === `nodo-${PARENT_ID}` ? ["body", "section"] : formPath;
+        if (expected && JSON.stringify(expected) !== JSON.stringify(now)) return { result: { type: "string", value: "stale" } };
+        return { result: { objectId: PARENT_OBJECT } };
+      }
       // Ruta del elegido (miga de pan): nombres de etiqueta; uno hostil que la sesión sanea.
       if (String(params.functionDeclaration).includes("out.unshift")) return { result: { value: params.objectId === `nodo-${PARENT_ID}` ? ["body", "section"] : formPath } };
       // Búsqueda de la capa superior: sin ella (heurística). Medida del elegido. Ayudante vacío y válido.
@@ -502,12 +508,17 @@ test("ruta de jerarquía: si la página cambió la jerarquía, se refresca la ru
     assert.deepEqual(session.pickedPath(), ["body", "main", "form"]);
     // La página mete un envoltorio: `levels` de la ruta vieja apuntaría a otro antepasado.
     formPath = ["body", "main", "div", "form"];
-    const ancestorCalls = () => d.cmds.filter((c) => c.method === "Runtime.callFunctionOn" && String((c.params as CdpParams).functionDeclaration).includes("p === top")).length;
-    const before = ancestorCalls();
+    const ancestorCalls = () => d.cmds.filter((c) => c.method === "Runtime.callFunctionOn" && String((c.params as CdpParams).functionDeclaration).includes("p === top"));
+    const highlights = () => d.cmds.filter((c) => c.method === "Overlay.highlightNode").length;
+    const lit = highlights();
     const label = await session.pickParent(who, 2);
     assert.equal(label, "form · 120×31", "sigue elegido el mismo");
     assert.deepEqual(session.pickedPath(), ["body", "main", "div", "form"], "ruta refrescada");
-    assert.equal(ancestorCalls(), before, "no se subió con la ruta vieja");
+    // La comprobación va dentro de la misma llamada que sube (con la ruta en bruto que vio la persona).
+    assert.deepEqual((ancestorCalls().at(-1)!.params as CdpParams).arguments, [{ value: 2 }, { value: ["body", "main", "form"] }]);
+    assert.equal(highlights(), lit, "no se resaltó otro antepasado");
+    // Con la ruta refrescada, subir ya vale.
+    assert.equal(await session.pickParent(who, 2), "section · 120×31");
     // Una ruta que no acaba en la etiqueta del elegido: solo la etiqueta.
     formPath = ["body", "main", "section"];
     await session.pick(who, new AbortController().signal);
@@ -534,12 +545,13 @@ test("navegador integrado: el elegido queda resaltado, «Elemento padre» sube u
   assert.deepEqual(highlights(), [FORM_ID, PARENT_ID]);
   // Un nivel por defecto; `levels` viaja como argumento de la función del mundo aislado.
   const ancestorCalls = () => d.cmds.filter((c) => c.method === "Runtime.callFunctionOn" && String((c.params as CdpParams).functionDeclaration).includes("p === top"));
-  assert.deepEqual((ancestorCalls().at(-1)!.params as CdpParams).arguments, [{ value: 1 }]);
+  // Un nivel por defecto; la ruta en bruto viaja solo de vuelta a la página (nunca al editor ni al registro).
+  assert.deepEqual(((ancestorCalls().at(-1)!.params as CdpParams).arguments as unknown[])[0], { value: 1 });
   // La ruta es la del padre (no la del elegido anterior) y acaba en su etiqueta.
   assert.deepEqual(session.pickedPath(), ["body", "section"]);
   for (const bad of [0, -1, 1.5, 33, Number.NaN]) await assert.rejects(session.pickParent(who, bad), isCode("convert"), String(bad));
   await session.pickParent(who, 3);
-  assert.deepEqual((ancestorCalls().at(-1)!.params as CdpParams).arguments, [{ value: 3 }]);
+  assert.deepEqual(((ancestorCalls().at(-1)!.params as CdpParams).arguments as unknown[])[0], { value: 3 });
   assert.ok(!JSON.stringify(session.pickedPath()).includes(CANARY));
   assert.ok(!JSON.stringify([label, logs, states]).includes(CANARY));
   // El padre se busca en el mundo aislado (nunca en el de la página).

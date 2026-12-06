@@ -48,12 +48,6 @@ import { DelayMenu, MoreMenu, OptionsMenu, RegionControl } from "./CaptureMenus.
 import { ADDRESS_PROBLEM_ID, CaptureNav } from "./CaptureNav.tsx";
 import { CaptureBreadcrumb } from "./CaptureBreadcrumb.tsx";
 
-/**
- * ¿Cortó la conexión perdida una captura? Fuera del componente: al desconectarse, el panel lateral se desmonta y la
- * barra flotante se monta de nuevo; el dato tiene que sobrevivir a ese cambio para enseñar «captura interrumpida».
- */
-const hadCapture = { current: false };
-
 /** Punto de estado: acompaña al texto, nunca lo sustituye. */
 const DOT: Record<CaptureStatusTone, string> = {
   ok: "bg-ok",
@@ -146,16 +140,13 @@ function Bar({ docked }: { docked: boolean }) {
     // El retardo no cambia mientras dura la cuenta atrás (el estado ignora cambios en curso): se anuncia una vez.
   }, [counting, s.delayMs]);
 
-  // ¿Había una captura en curso? La conexión perdida solo se cuenta como error si cortó una (si no, basta el estado).
+  // La conexión perdida solo se cuenta como error si cortó una captura (`interrupted`, en el estado: sobrevive al
+  // cambio del panel lateral a la barra flotante); si no, basta el estado.
   const busy = s.phase !== "idle";
-  useEffect(() => {
-    if (busy) hadCapture.current = true;
-    else if (s.errorCode !== "disconnected") hadCapture.current = false;
-  }, [busy, s.errorCode]);
 
   const status = captureStatus(s, connected);
   const blocker = captureBlocker(s, { connected, hasDoc }) ?? embeddedBlocker(s);
-  const error = errorBlock(s, status, busy || hadCapture.current);
+  const error = errorBlock(s, status, busy || s.interrupted);
   const blocked = s.browser === "open" ? blockedText(s.blocked) : null;
   const loadFailed = embedded ? loadErrorText(s.loadError) : null;
   const look = captureButtonLook(s.phase, status, blocker);
@@ -208,7 +199,7 @@ function Bar({ docked }: { docked: boolean }) {
         type="button"
         size="md"
         variant="ghost"
-        className="w-[var(--control-height-md)] shrink-0 px-0!"
+        className="w-[var(--control-height-md)] shrink-0 px-0! @max-[300px]:w-7!"
         aria-label={CLOSE_LABEL}
         data-tip={CLOSE_LABEL}
         aria-keyshortcuts="Escape"
@@ -330,7 +321,7 @@ function EmbeddedRows({ s, counter, busy, actions, close }: { s: CaptureState; c
       </div>
       {/* Sin página (portada de «Webs recientes») no hay nada que elegir ni capturar: solo la dirección. */}
       {s.url !== null && (
-      <div className="flex min-w-0 items-center gap-1.5 border-t border-line px-1.5 py-1">
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5 border-t border-line px-1.5 py-1">
         <button
           type="button"
           aria-label={PICK_LABEL}

@@ -162,8 +162,10 @@ function BrowserButton() {
     data-tip={tip} aria-label={BROWSER_TOOL_LABEL} aria-pressed={open} data-active={open || undefined}
     aria-disabled={blocked ? true : undefined}
     onClick={() => {
+      // `aria-disabled` no frena el clic: sin esto, cerrar cancelaría la captura en curso.
+      if (blocked) return;
       if (open) closeCapture();
-      else if (!blocked) openCapture();
+      else openCapture();
     }}><Globe size={17} aria-hidden /></ArcButton>;
 }
 

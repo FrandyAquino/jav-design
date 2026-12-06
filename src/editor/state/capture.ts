@@ -116,6 +116,8 @@ export interface CaptureState {
   suggestActive: number;
   /** «Elemento padre» en curso. */
   parenting: boolean;
+  /** La conexión se perdió con una captura en curso: el aviso lo dice (sobrevive al cambio de panel a barra). */
+  interrupted: boolean;
 }
 
 export type CaptureEvent =
@@ -197,6 +199,7 @@ export const INITIAL_CAPTURE_STATE: CaptureState = Object.freeze({
   suggestOpen: false,
   suggestActive: -1,
   parenting: false,
+  interrupted: false,
 });
 
 /** Lo que vive mientras vive la vista integrada: se borra al cerrar el navegador, al perder el socket o al borrar datos. */
@@ -239,9 +242,9 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
     case "show":
       return { ...s, bar: "shown" };
     case "hide":
-      return { ...s, ...IDLE, bar: "hidden", error: null, errorCode: null, blocked: null, picking: false, address: null, addressProblem: null, notice: null, suggestOpen: false, suggestActive: -1 };
+      return { ...s, ...IDLE, bar: "hidden", interrupted: false, error: null, errorCode: null, blocked: null, picking: false, address: null, addressProblem: null, notice: null, suggestOpen: false, suggestActive: -1 };
     case "opening":
-      return { ...s, browser: "opening", error: null, errorCode: null, pendingRemember: null, notice: null };
+      return { ...s, browser: "opening", interrupted: false, error: null, errorCode: null, pendingRemember: null, notice: null };
     case "opened":
       return s.browser === "opening" ? { ...s, browser: "open", notice: e.notice ?? null } : s;
     case "openFailed":
@@ -307,6 +310,7 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
       const wasActive = busy(s) || s.browser !== "closed";
       return {
         ...s,
+        interrupted: busy(s),
         ...IDLE,
         ...NO_EMBED,
         browser: "closed",

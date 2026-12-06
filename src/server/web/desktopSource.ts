@@ -64,12 +64,19 @@ const SIZE_FN = "function () { var r = this.getBoundingClientRect(); return [r.w
  */
 const DOM_GETTERS =
   "var g = function (o, k) { return Object.getOwnPropertyDescriptor(o, k).get; }; var up = g(Node.prototype, 'parentElement'); var kind = g(Node.prototype, 'nodeType'); var name = g(Element.prototype, 'localName'); var owner = g(Node.prototype, 'ownerDocument'); var root = g(Document.prototype, 'documentElement'); var top = root.call(owner.call(this));";
-export const ANCESTOR_FN = `function (k) { ${DOM_GETTERS} var n = this; for (var i = 0; i < k; i++) { var p = up.call(n); if (!p || p === top) break; n = p; } return n === this ? null : n; }`;
+/** Ruta en bruto (`localName` cortado) del nodo `this` hasta `<body>`, en `out`; la usan `PATH_FN` y `ANCESTOR_FN`. */
+const PATH_BODY = `var out = []; var n = this; while (n && kind.call(n) === 1 && n !== top && out.length < ${DESKTOP_CAPTURE_LIMITS.pathDepth}) { out.unshift(String(name.call(n)).slice(0, ${DESKTOP_CAPTURE_LIMITS.tagChars + 1})); n = up.call(n); }`;
+/**
+ * Antepasado `k` niveles arriba, sin pasar de `<html>`. Con `expected` (la ruta en bruto que vio la persona), primero
+ * comprueba en el mismo paso síncrono que la jerarquía no cambió: si cambió devuelve `"stale"` y no sube (entre
+ * comprobar y subir la página no puede ejecutar nada).
+ */
+export const ANCESTOR_FN = `function (k, expected) { ${DOM_GETTERS} if (expected) { ${PATH_BODY} if (out.length !== expected.length) return "stale"; for (var j = 0; j < out.length; j++) if (out[j] !== expected[j]) return "stale"; } var n = this; for (var i = 0; i < k; i++) { var p = up.call(n); if (!p || p === top) break; n = p; } return n === this ? null : n; }`;
 /**
  * Ruta del elemento (mundo aislado): `localName` de cada antepasado hasta `<body>` (sin `<html>`), del más lejano al
  * elegido. Solo nombres de etiqueta; como mucho `pathDepth` (los más cercanos).
  */
-export const PATH_FN = `function () { ${DOM_GETTERS} var out = []; var n = this; while (n && kind.call(n) === 1 && n !== top && out.length < ${DESKTOP_CAPTURE_LIMITS.pathDepth}) { out.unshift(String(name.call(n)).slice(0, ${DESKTOP_CAPTURE_LIMITS.tagChars + 1})); n = up.call(n); } return out; }`;
+export const PATH_FN = `function () { ${DOM_GETTERS} ${PATH_BODY} return out; }`;
 /**
  * Resaltado al elegir: el recuadro y la etiqueta con el tamaño los pinta Chromium dentro de la vista (solo los ve la
  * persona); nada de eso viaja al servidor ni al editor.
@@ -174,6 +181,12 @@ export function desktopViewUrlOf(raw: string | null): string | null {
 
 /** Etiqueta del elemento elegido: solo el nombre de la etiqueta HTML y su tamaño (se fija aquí). */
 /** Ruta saneada: solo etiquetas válidas (una no válida pasa a «elemento»), como mucho `pathDepth`. */
+/** Ruta en bruto tal como la devolvió la página (para comprobar la jerarquía al subir), o null si no es válida. */
+export function rawPathOf(raw: unknown): string[] | null {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > DESKTOP_CAPTURE_LIMITS.pathDepth) return null;
+  return raw.every((t) => typeof t === "string" && t.length <= DESKTOP_CAPTURE_LIMITS.tagChars + 1) ? (raw as string[]) : null;
+}
+
 export function pickedPathOf(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
   return raw.slice(-DESKTOP_CAPTURE_LIMITS.pathDepth).map((t) => (typeof t === "string" && TAG_RE.test(t) ? t : "elemento"));
@@ -219,7 +232,8 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
    */
   let overlayGen = 0;
   let blocked: CaptureBlockKind | undefined;
-  let picked: { backendNodeId: number; label: string; path: string[] } | null = null;
+  /** `raw`: ruta en bruto (solo en memoria del servidor; nunca sale) para comprobar la jerarquía al subir. */
+  let picked: { backendNodeId: number; label: string; path: string[]; raw: string[] | null } | null = null;
   let device: WebDevice | null = null;
   let disposed = false;
   let conn: DesktopConnection | null = null;
@@ -597,7 +611,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
   }
 
   /** `backendNodeId` del antepasado `levels` niveles arriba (sin subir a `<html>`), o null. */
-  async function ancestorOf(c: DesktopConnection, backendNodeId: number, levels: number): Promise<number | null> {
+  async function ancestorOf(c: DesktopConnection, backendNodeId: number, levels: number, expected: string[] | null): Promise<number | null | "stale"> {
     const sid = DESKTOP_MAIN_SESSION;
     // Grupo propio de esta operación: la limpieza tardía de una vencida no libera los objetos de la siguiente.
     const PICK_GROUP = nextGroup();
@@ -609,9 +623,10 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       if (typeof objectId !== "string" || !objectId) return null;
       const out = await c.cdp.send(
         "Runtime.callFunctionOn",
-        { objectId, functionDeclaration: ANCESTOR_FN, arguments: [{ value: levels }], returnByValue: false, silent: true, objectGroup: PICK_GROUP },
+        { objectId, functionDeclaration: ANCESTOR_FN, arguments: [{ value: levels }, { value: expected }], returnByValue: false, silent: true, objectGroup: PICK_GROUP },
         sid,
       );
+      if (!out.exceptionDetails && rec(out.result).value === "stale") return "stale";
       const parentId = rec(out.result).objectId;
       if (out.exceptionDetails || typeof parentId !== "string" || !parentId) return null;
       const described = await c.cdp.send("DOM.describeNode", { objectId: parentId }, sid);
@@ -623,10 +638,10 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
   }
 
   /** Ruta del elemento (ver `PATH_FN`); si no se puede medir, solo su propia etiqueta. */
-  async function pathOf(c: DesktopConnection, backendNodeId: number, label: string): Promise<string[]> {
+  async function pathOf(c: DesktopConnection, backendNodeId: number, label: string): Promise<{ path: string[]; raw: string[] | null }> {
     const sid = DESKTOP_MAIN_SESSION;
     const PICK_GROUP = nextGroup();
-    const own = [label.split(" · ")[0] ?? "elemento"];
+    const own = { path: [label.split(" · ")[0] ?? "elemento"], raw: null };
     try {
       const ctx = await isolatedWorld(c);
       if (ctx === null) return own;
@@ -634,9 +649,10 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       const objectId = rec(resolved.object).objectId;
       if (typeof objectId !== "string" || !objectId) return own;
       const out = await c.cdp.send("Runtime.callFunctionOn", { objectId, functionDeclaration: PATH_FN, returnByValue: true, silent: true }, sid);
-      const path = out.exceptionDetails ? [] : pickedPathOf(rec(out.result).value);
+      const value = out.exceptionDetails ? null : rec(out.result).value;
+      const path = pickedPathOf(value);
       // La ruta acaba siempre en el elegido: si no coincide con su etiqueta, solo la etiqueta.
-      return path.length && path[path.length - 1] === own[0] ? path : own;
+      return path.length && path[path.length - 1] === own.path[0] ? { path, raw: rawPathOf(value) } : own;
     } catch (e) {
       if (e instanceof CdpClosedError) throw e;
       // Sin ruta (nodo en otro marco, página que cambió): la elección sigue valiendo con su etiqueta.
@@ -676,26 +692,28 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     try {
       await abortable(c.cdp.send("DOM.enable", {}, DESKTOP_MAIN_SESSION));
       // La página pudo cambiar la jerarquía desde que se eligió (un envoltorio nuevo, por ejemplo): con la ruta
-      // vieja, `levels` apuntaría a otro antepasado. Se refresca la ruta y no se sube; la persona ve la nueva.
-      const fresh = await abortable(pathOf(c, current.backendNodeId, current.label));
+      // vieja, `levels` apuntaría a otro antepasado. Comprobar y subir van en la misma llamada síncrona; si cambió,
+      // se refresca la ruta y no se sube (la persona ve la nueva).
+      const parent = await abortable(ancestorOf(c, current.backendNodeId, levels, current.raw));
       if (!current_()) throw new CaptureError("canceled");
-      if (fresh.length !== current.path.length || fresh.some((t, i) => t !== current.path[i])) {
-        picked = { ...current, path: fresh };
+      if (parent === "stale") {
+        const fresh = await abortable(pathOf(c, current.backendNodeId, current.label));
+        if (!current_()) throw new CaptureError("canceled");
+        picked = { ...current, ...fresh };
         emit();
         return current.label;
       }
-      const parent = await abortable(ancestorOf(c, current.backendNodeId, levels));
       if (!current_()) throw new CaptureError("canceled");
       const target = parent ?? current.backendNodeId;
       const label = parent === null ? current.label : await abortable(labelOf(c, parent));
       if (!current_()) throw new CaptureError("canceled");
-      const path = parent === null ? current.path : await abortable(pathOf(c, parent, label));
+      const next = parent === null ? { path: current.path, raw: current.raw } : await abortable(pathOf(c, parent, label));
       if (!current_()) throw new CaptureError("canceled");
       await abortable(highlight(c, target));
       // Después del último `await`: si algo cambió, no se confirma una etiqueta caducada.
       if (!current_()) throw new CaptureError("canceled");
       if (parent !== null) {
-        picked = { backendNodeId: parent, label, path };
+        picked = { backendNodeId: parent, label, ...next };
         emit();
       }
       return label;
@@ -828,7 +846,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       if (pageEpoch !== epoch) throw new CaptureError("canceled");
       const label = await abortable(labelOf(c, id));
       ctrl.signal.throwIfAborted();
-      const path = await abortable(pathOf(c, id, label));
+      const trail = await abortable(pathOf(c, id, label));
       ctrl.signal.throwIfAborted();
       // Primero se sale del modo de inspección (y se espera su acuse): salir después borraría el resaltado del elegido.
       await abortable(c.cdp.send("Overlay.setInspectMode", { mode: "none", highlightConfig: HIGHLIGHT }, sid));
@@ -837,7 +855,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       // la navegación).
       ctrl.signal.throwIfAborted();
       if (pageEpoch !== epoch || devtools || conn !== c || c.closed() || state !== "open") throw new CaptureError("canceled");
-      picked = { backendNodeId: id, label, path };
+      picked = { backendNodeId: id, label, ...trail };
       ok = true;
       emit();
       return label;
