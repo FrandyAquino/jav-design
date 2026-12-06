@@ -28,6 +28,8 @@ let failHide = false;
 /** Padre del `<form>` para «Elemento padre». */
 const PARENT_ID = 3;
 const PARENT_OBJECT = "padre-1";
+/** Ruta que la página devuelve para el `<form>` (una etiqueta hostil que la sesión sanea); la prueba la cambia. */
+let formPath: unknown[] = ["body", "main", `x${CANARY}`, "form"];
 const EMPTY_HELPER = JSON.stringify({ v: 1, svg: [], backdrop: [], faces: [], missing: 0 });
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString("base64");
 
@@ -46,9 +48,9 @@ function reply(method: string, params: CdpParams): CdpParams | "raw" {
       return { result: { value: [120, 100] } };
     case "Runtime.callFunctionOn": {
       // «Elemento padre» (navegador integrado): devuelve el padre como objeto del mundo aislado.
-      if (String(params.functionDeclaration).includes("p === document.documentElement")) return { result: { objectId: PARENT_OBJECT } };
+      if (String(params.functionDeclaration).includes("p === top")) return { result: { objectId: PARENT_OBJECT } };
       // Ruta del elegido (miga de pan): nombres de etiqueta; uno hostil que la sesión sanea.
-      if (String(params.functionDeclaration).includes("out.unshift")) return { result: { value: ["body", "main", `x${CANARY}`, "form"] } };
+      if (String(params.functionDeclaration).includes("out.unshift")) return { result: { value: params.objectId === `nodo-${PARENT_ID}` ? ["body", "section"] : formPath } };
       // Búsqueda de la capa superior: sin ella (heurística). Medida del elegido. Ayudante vacío y válido.
       if (params.returnByValue === false) throw new CdpError(method, "sin capa superior");
       // Medida del elegido: la única llamada sobre un objeto (el ayudante va por `executionContextId`).
@@ -56,7 +58,7 @@ function reply(method: string, params: CdpParams): CdpParams | "raw" {
       return { result: { value: EMPTY_HELPER } };
     }
     case "DOM.resolveNode":
-      return { object: { objectId: "nodo-1" } };
+      return { object: { objectId: `nodo-${String(params.backendNodeId ?? 1)}` } };
     case "DOM.describeNode":
       if (params.objectId === PARENT_OBJECT) return { node: { backendNodeId: PARENT_ID, localName: "section", nodeValue: CANARY } };
       if (params.backendNodeId === PARENT_ID) return { node: { backendNodeId: PARENT_ID, localName: "section", nodeName: "SECTION", attributes: ["id", CANARY] } };
@@ -489,6 +491,33 @@ test("clearData: el escritorio dice que falló, no contesta o no hay puente → 
   }
 });
 
+test("ruta de jerarquía: si la página cambió la jerarquía, se refresca la ruta y no se sube; una ruta que no acaba en el elegido no se usa", async () => {
+  const { port, bridge, session } = await harness();
+  const d = await desktop(port, bridge);
+  const who = Symbol("dueño");
+  try {
+    await session.open(who);
+    formPath = ["body", "main", "form"];
+    await session.pick(who, new AbortController().signal);
+    assert.deepEqual(session.pickedPath(), ["body", "main", "form"]);
+    // La página mete un envoltorio: `levels` de la ruta vieja apuntaría a otro antepasado.
+    formPath = ["body", "main", "div", "form"];
+    const ancestorCalls = () => d.cmds.filter((c) => c.method === "Runtime.callFunctionOn" && String((c.params as CdpParams).functionDeclaration).includes("p === top")).length;
+    const before = ancestorCalls();
+    const label = await session.pickParent(who, 2);
+    assert.equal(label, "form · 120×31", "sigue elegido el mismo");
+    assert.deepEqual(session.pickedPath(), ["body", "main", "div", "form"], "ruta refrescada");
+    assert.equal(ancestorCalls(), before, "no se subió con la ruta vieja");
+    // Una ruta que no acaba en la etiqueta del elegido: solo la etiqueta.
+    formPath = ["body", "main", "section"];
+    await session.pick(who, new AbortController().signal);
+    assert.deepEqual(session.pickedPath(), ["form"]);
+  } finally {
+    formPath = ["body", "main", `x${CANARY}`, "form"];
+    d.ws.close();
+  }
+});
+
 test("navegador integrado: el elegido queda resaltado, «Elemento padre» sube un nivel y el resaltado se quita antes de capturar", async () => {
   const { port, bridge, session, logs, states } = await harness();
   const d = await desktop(port, bridge);
@@ -504,8 +533,10 @@ test("navegador integrado: el elegido queda resaltado, «Elemento padre» sube u
   assert.equal(label, "section · 120×31");
   assert.deepEqual(highlights(), [FORM_ID, PARENT_ID]);
   // Un nivel por defecto; `levels` viaja como argumento de la función del mundo aislado.
-  const ancestorCalls = () => d.cmds.filter((c) => c.method === "Runtime.callFunctionOn" && String((c.params as CdpParams).functionDeclaration).includes("p === document.documentElement"));
+  const ancestorCalls = () => d.cmds.filter((c) => c.method === "Runtime.callFunctionOn" && String((c.params as CdpParams).functionDeclaration).includes("p === top"));
   assert.deepEqual((ancestorCalls().at(-1)!.params as CdpParams).arguments, [{ value: 1 }]);
+  // La ruta es la del padre (no la del elegido anterior) y acaba en su etiqueta.
+  assert.deepEqual(session.pickedPath(), ["body", "section"]);
   for (const bad of [0, -1, 1.5, 33, Number.NaN]) await assert.rejects(session.pickParent(who, bad), isCode("convert"), String(bad));
   await session.pickParent(who, 3);
   assert.deepEqual((ancestorCalls().at(-1)!.params as CdpParams).arguments, [{ value: 3 }]);

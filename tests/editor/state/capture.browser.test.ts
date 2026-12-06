@@ -68,6 +68,20 @@ test("navegar cierra las sugerencias y borra el fallo de carga anterior", () => 
   assert.equal(s.navigating, true);
 });
 
+test("ruta de jerarquía: si el servidor suelta el elegido (navegó) con una subida en curso, la subida deja de valer", () => {
+  let s = open();
+  s = reduceCapture(s, { type: "pickStart" });
+  s = reduceCapture(s, { type: "pickDone", label: "a · 10×10", path: ["body", "section", "a"] });
+  s = reduceCapture(s, { type: "parentStart" });
+  assert.equal(s.parenting, true);
+  s = reduceCapture(s, { type: "view", view: { state: "open", url: "otra.com/", source: "desktop", embedded: true, picked: false } as never });
+  assert.equal(s.picked, null);
+  assert.deepEqual(s.pickedPath, []);
+  assert.equal(s.parenting, false, "la subida pendiente se suelta");
+  const late = reduceCapture(s, { type: "parentDone", label: "section · 640×480", path: ["body", "section"] });
+  assert.equal(late, s, "una respuesta tardía no restaura el elegido viejo");
+});
+
 test("«Elemento padre»: solo con algo elegido; la etiqueta nueva pasa a «Elemento»; un fallo deja el error fijo", () => {
   let s = open();
   assert.equal(reduceCapture(s, { type: "parentStart" }), s, "sin elegido no hace nada");

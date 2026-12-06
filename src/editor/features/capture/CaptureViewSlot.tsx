@@ -105,7 +105,7 @@ function Slot({ devtools, navigating, url, recents }: { devtools: boolean; navig
       aria-label={VIEW_SLOT_LABEL}
       data-capture-view=""
       data-view-hidden={hidden ? "" : undefined}
-      className="relative flex shrink-0 flex-col border-r border-line bg-panel"
+      className="@container relative flex shrink-0 flex-col border-r border-line bg-panel"
       style={{ width }}
     >
       <CaptureDockedBar />

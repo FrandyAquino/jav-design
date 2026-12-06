@@ -155,7 +155,8 @@ function BrowserButton() {
   const capture = useSyncExternalStore(subscribeCapture, getCapture);
   const connected = useEditor(s => s.connected);
   const open = capture.bar === "shown";
-  const blocked = open ? null : captureBlockedReason(connected, capture.phase);
+  // Cerrar también cancelaría una captura en curso: mismo bloqueo que el menú (cerrar sin conexión sí se puede).
+  const blocked = captureBlockedReason(open || connected, capture.phase);
   const tip = blocked ? `${BROWSER_TOOL_LABEL}. ${blocked}` : open ? BROWSER_TOOL_CLOSE_TIP : BROWSER_TOOL_OPEN_TIP;
   return <ArcButton variant="ghost" size="sm" className={styles.tool}
     data-tip={tip} aria-label={BROWSER_TOOL_LABEL} aria-pressed={open} data-active={open || undefined}

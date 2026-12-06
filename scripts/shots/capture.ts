@@ -932,6 +932,14 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
         const e = await embeddedInfo(p);
         expect(NAME, e?.layout === "docked" && e.rows === 2 && !e.overflow && !e.captureCut, `a ${e?.canvas} px: ${JSON.stringify({ layout: e?.layout, rows: e?.rows, overflow: e?.overflow, cut: e?.captureCut })}`);
         await shotAs(p, `${NAME}-560`);
+        // Suelo de la zona (240 px): la fila de navegación cabe sin desbordar.
+        // Con poco sitio la zona baja hasta su suelo para dejar 320 px de lienzo.
+        await p.viewport(1060, 1000);
+        await p.wait(300);
+        const floor = await slotInfo(p);
+        const tiny = await embeddedInfo(p);
+        expect(NAME, floor?.width === 240 && !!tiny && !tiny.overflow && !tiny.captureCut, `a 240 px: ${JSON.stringify({ width: floor?.width, overflow: tiny?.overflow, cut: tiny?.captureCut })}`);
+        await shotAs(p, `${NAME}-240`);
         notes[NAME] += ` · ${e?.canvas} px → ${e?.layout}`;
       },
       async (p) => {
@@ -1173,6 +1181,10 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
         expect(NAME, listed && rows[0] === "Página: panaderia-brisa.es/pedidos" && !rows.some((r) => r.startsWith("Búsqueda")), `recientes: ${JSON.stringify(rows)}`);
         const rect = await lastRect(p);
         expect(NAME, rect?.w === 0 && rect.h === 0, `la vista nativa no se ocultó: ${JSON.stringify(rect)}`);
+        // Una carpeta local se abre sin pasar antes por ninguna web.
+        await p.eval(`(() => { const el = [...document.querySelectorAll("[data-capture-view] button")].find((b) => b.textContent.trim() === "Abrir carpeta…"); if (!el) return false; ${CLICK} return true; })()`);
+        await until(p, `(window.__javCaptureLog?.sent ?? []).some((m) => m.type === "capture:openFolder")`, 2000);
+        expect(NAME, (await log(p)).sent.some((m) => m.type === "capture:openFolder"), "«Abrir carpeta…» de la portada no mandó capture:openFolder");
         notes[NAME] = JSON.stringify(rows);
       },
       async (p) => {

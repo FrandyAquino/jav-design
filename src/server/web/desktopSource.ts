@@ -58,13 +58,18 @@ const TAG_RE = new RegExp(`^[a-z][a-z0-9-]{0,${DESKTOP_CAPTURE_LIMITS.tagChars -
 /** Tamaño del elemento elegido (mundo aislado: comparte el DOM, no las globales de la página). */
 const SIZE_FN = "function () { var r = this.getBoundingClientRect(); return [r.width, r.height]; }";
 /** Antepasado `k` niveles arriba del elemento elegido (mundo aislado), sin subir a `<html>`; null si no hay. */
-const ANCESTOR_FN =
-  "function (k) { var n = this; for (var i = 0; i < k; i++) { var p = n.parentElement; if (!p || p === document.documentElement) break; n = p; } return n === this ? null : n; }";
+/**
+ * Getters nativos del mundo aislado: una página no puede cambiarlos, y llamarlos así evita que una propiedad con nombre
+ * (`<input name="parentElement">` dentro de un `<form>`, `<img name="documentElement">`) suplante al nodo real.
+ */
+const DOM_GETTERS =
+  "var g = function (o, k) { return Object.getOwnPropertyDescriptor(o, k).get; }; var up = g(Node.prototype, 'parentElement'); var kind = g(Node.prototype, 'nodeType'); var name = g(Element.prototype, 'localName'); var owner = g(Node.prototype, 'ownerDocument'); var root = g(Document.prototype, 'documentElement'); var top = root.call(owner.call(this));";
+export const ANCESTOR_FN = `function (k) { ${DOM_GETTERS} var n = this; for (var i = 0; i < k; i++) { var p = up.call(n); if (!p || p === top) break; n = p; } return n === this ? null : n; }`;
 /**
  * Ruta del elemento (mundo aislado): `localName` de cada antepasado hasta `<body>` (sin `<html>`), del más lejano al
  * elegido. Solo nombres de etiqueta; como mucho `pathDepth` (los más cercanos).
  */
-const PATH_FN = `function () { var out = []; var n = this; while (n && n.nodeType === 1 && n !== document.documentElement && out.length < ${DESKTOP_CAPTURE_LIMITS.pathDepth}) { out.unshift(String(n.localName)); n = n.parentElement; } return out; }`;
+export const PATH_FN = `function () { ${DOM_GETTERS} var out = []; var n = this; while (n && kind.call(n) === 1 && n !== top && out.length < ${DESKTOP_CAPTURE_LIMITS.pathDepth}) { out.unshift(String(name.call(n)).slice(0, ${DESKTOP_CAPTURE_LIMITS.tagChars + 1})); n = up.call(n); } return out; }`;
 /**
  * Resaltado al elegir: el recuadro y la etiqueta con el tamaño los pinta Chromium dentro de la vista (solo los ve la
  * persona); nada de eso viaja al servidor ni al editor.
@@ -630,7 +635,8 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       if (typeof objectId !== "string" || !objectId) return own;
       const out = await c.cdp.send("Runtime.callFunctionOn", { objectId, functionDeclaration: PATH_FN, returnByValue: true, silent: true }, sid);
       const path = out.exceptionDetails ? [] : pickedPathOf(rec(out.result).value);
-      return path.length ? path : own;
+      // La ruta acaba siempre en el elegido: si no coincide con su etiqueta, solo la etiqueta.
+      return path.length && path[path.length - 1] === own[0] ? path : own;
     } catch (e) {
       if (e instanceof CdpClosedError) throw e;
       // Sin ruta (nodo en otro marco, página que cambió): la elección sigue valiendo con su etiqueta.
@@ -669,6 +675,15 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     const current_ = () => picked === current && pageEpoch === epoch && conn === c && !c.closed() && state === "open" && !devtools;
     try {
       await abortable(c.cdp.send("DOM.enable", {}, DESKTOP_MAIN_SESSION));
+      // La página pudo cambiar la jerarquía desde que se eligió (un envoltorio nuevo, por ejemplo): con la ruta
+      // vieja, `levels` apuntaría a otro antepasado. Se refresca la ruta y no se sube; la persona ve la nueva.
+      const fresh = await abortable(pathOf(c, current.backendNodeId, current.label));
+      if (!current_()) throw new CaptureError("canceled");
+      if (fresh.length !== current.path.length || fresh.some((t, i) => t !== current.path[i])) {
+        picked = { ...current, path: fresh };
+        emit();
+        return current.label;
+      }
       const parent = await abortable(ancestorOf(c, current.backendNodeId, levels));
       if (!current_()) throw new CaptureError("canceled");
       const target = parent ?? current.backendNodeId;

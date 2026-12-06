@@ -48,6 +48,12 @@ import { DelayMenu, MoreMenu, OptionsMenu, RegionControl } from "./CaptureMenus.
 import { ADDRESS_PROBLEM_ID, CaptureNav } from "./CaptureNav.tsx";
 import { CaptureBreadcrumb } from "./CaptureBreadcrumb.tsx";
 
+/**
+ * ¿Cortó la conexión perdida una captura? Fuera del componente: al desconectarse, el panel lateral se desmonta y la
+ * barra flotante se monta de nuevo; el dato tiene que sobrevivir a ese cambio para enseñar «captura interrumpida».
+ */
+const hadCapture = { current: false };
+
 /** Punto de estado: acompaña al texto, nunca lo sustituye. */
 const DOT: Record<CaptureStatusTone, string> = {
   ok: "bg-ok",
@@ -142,7 +148,6 @@ function Bar({ docked }: { docked: boolean }) {
 
   // ¿Había una captura en curso? La conexión perdida solo se cuenta como error si cortó una (si no, basta el estado).
   const busy = s.phase !== "idle";
-  const hadCapture = useRef(false);
   useEffect(() => {
     if (busy) hadCapture.current = true;
     else if (s.errorCode !== "disconnected") hadCapture.current = false;

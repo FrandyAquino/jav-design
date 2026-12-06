@@ -285,6 +285,8 @@ export function capturePickPathOf(x: unknown, label: string): string[] {
   const own = [label.split(" · ")[0]!];
   if (!Array.isArray(x) || x.length === 0 || x.length > DESKTOP_CAPTURE_LIMITS.pathDepth) return own;
   if (!x.every((t) => typeof t === "string" && PATH_TAG.test(t))) return own;
+  // La ruta acaba en el elegido: una que no coincide con la etiqueta no se enseña.
+  if (x[x.length - 1] !== own[0]) return own;
   return x as string[];
 }
 

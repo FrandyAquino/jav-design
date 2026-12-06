@@ -459,6 +459,8 @@ export const BREADCRUMB_EMPTY_TEXT = "Elige un elemento para ver su jerarquía";
 export const PICK_HINT_TEXT = "Pasa el ratón para ver qué es cada elemento · clic para elegir · Esc cancela";
 export const RECENTS_LABEL = "Webs recientes";
 export const RECENTS_EMPTY_TEXT = "Aún no has abierto ninguna web. Escribe una dirección o busca arriba.";
+export const RECENTS_DELETE_FAILED_TEXT = "No se pudo quitar del historial. Inténtalo de nuevo.";
+export const RECENTS_FOLDER_TIP = "Abre una carpeta de tu equipo con una web local (por ejemplo, un proyecto con index.html)";
 export const RECENTS_HINT = "Escribe una dirección o busca arriba, o vuelve a una web reciente.";
 
 /** Nombre legible de una etiqueta HTML (solo la etiqueta: nunca clase, id ni texto de la página). */

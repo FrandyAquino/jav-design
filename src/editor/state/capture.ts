@@ -269,6 +269,8 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
         loading: embedded && v.loading === true,
         loadError: embedded ? (v.loadError ?? null) : null,
         ...(embedded ? {} : { folderLabel: null, navigating: false, suggestOpen: false, suggestActive: -1, parenting: false }),
+        // Sin elegido (navegó, otra página): una subida pendiente ya no vale; su respuesta tardía se ignora.
+        ...(embedded && v.picked !== true ? { parenting: false } : {}),
       };
       // El navegador cerrado no deja una captura a medias en la barra (el servidor contesta `closedDuring`).
       return v.state === "closed" || v.state === "crashed" ? { ...next, ...NO_EMBED, ghost: null } : next;
@@ -478,6 +480,8 @@ let state: CaptureState = { ...INITIAL_CAPTURE_STATE, componentize: loadComponen
 const listeners = new Set<() => void>();
 let job: CaptureTakeHandle | null = null;
 let pickJob: CapturePickHandle | null = null;
+/** Turno de la última subida por la ruta: una respuesta de una anterior (o de antes de soltar el elegido) no cuenta. */
+let parentSeq = 0;
 /** `capture:viewRect` uno por fotograma como mucho, y solo con la vista integrada abierta. */
 const viewRects = createViewRectPublisher(
   (rect) => captureClient.viewRect(rect),
@@ -751,9 +755,14 @@ export function pickCaptureParent(levels = 1): boolean {
   const before = state;
   dispatch({ type: "parentStart" });
   if (state === before) return false;
+  const seq = ++parentSeq;
+  const live = () => seq === parentSeq && state.parenting;
   captureClient.parent(levels).then(
-    ({ label, path }) => dispatch({ type: "parentDone", label, path }),
+    ({ label, path }) => {
+      if (live()) dispatch({ type: "parentDone", label, path });
+    },
     (err: unknown) => {
+      if (!live()) return;
       if (errorCode(err) === "disconnected") dispatch({ type: "disconnected" });
       else if (errorCode(err) === "canceled") dispatch({ type: "parentEnd" });
       else dispatch({ type: "parentEnd", error: errorText(err), code: errorCode(err) });

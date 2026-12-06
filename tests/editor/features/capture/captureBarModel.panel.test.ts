@@ -60,5 +60,6 @@ test("capturePickPathOf: solo etiquetas válidas y con tope; si no, la etiqueta 
   assert.deepEqual(capturePickPathOf([], "a · 10×10"), ["a"]);
   assert.deepEqual(capturePickPathOf(["body", "div class=x"], "a · 10×10"), ["a"], "una etiqueta con texto invalida la ruta entera");
   assert.deepEqual(capturePickPathOf(["body", 3], "a · 10×10"), ["a"]);
+  assert.deepEqual(capturePickPathOf(["body", "form"], "section · 120×31"), ["section"], "la ruta tiene que acabar en el elegido");
   assert.deepEqual(capturePickPathOf(Array.from({ length: 33 }, () => "div"), "div · 1×1"), ["div"], "más de `pathDepth`");
 });

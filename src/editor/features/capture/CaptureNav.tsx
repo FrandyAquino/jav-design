@@ -107,13 +107,13 @@ export function CaptureNav({ s, counter, grow }: { s: NavState; counter: string 
       <NavButton icon={ArrowRight} label={FORWARD_LABEL} blocker={navBlocker("forward", s)} onClick={() => navigateCapture("forward")} />
       <NavButton icon={RotateCw} label={RELOAD_LABEL} blocker={navBlocker("reload", s)} onClick={() => navigateCapture("reload")} spin={s.navigating || s.loading} />
       {counter ? (
-        <span className="ml-1 flex min-w-24 flex-1 items-center gap-1.5 text-[12px] tabular-nums" data-tip={page ? `${page.tip} · ${counter}` : counter}>
+        <span className="ml-1 flex min-w-24 flex-1 items-center @max-[300px]:min-w-12 gap-1.5 text-[12px] tabular-nums" data-tip={page ? `${page.tip} · ${counter}` : counter}>
           {page && <span className="min-w-0 truncate text-muted">{page.text}</span>}
           {page && <span aria-hidden className="shrink-0 text-muted">·</span>}
           <span data-capture-counter="" className="shrink-0 whitespace-nowrap text-fg">{counter}</span>
         </span>
       ) : (
-        <div className="relative ml-1 flex min-w-24 flex-1">
+        <div className="relative ml-1 flex min-w-24 flex-1 @max-[300px]:min-w-12">
           <input
             type="text"
             inputMode="url"
@@ -143,12 +143,15 @@ export function CaptureNav({ s, counter, grow }: { s: NavState; counter: string 
               setCaptureSuggest({ open: true, active: -1 });
             }}
             onBlur={() => setCaptureSuggest({ open: false })}
-            className={`${inputStyles.input} jav-field h-[var(--control-height-md)] min-w-24 flex-1 truncate px-2! text-[12px]! motion-reduce:transition-none`}
+            className={`${inputStyles.input} jav-field h-[var(--control-height-md)] min-w-24 flex-1 truncate px-2! text-[12px]! motion-reduce:transition-none @max-[300px]:min-w-12`}
           />
           {expanded && <Suggestions id={listId} entries={suggestions} active={s.suggestActive} optionId={optionId} />}
         </div>
       )}
-      <HistoryMenu s={s} />
+      {/* Panel muy estrecho: el historial sigue en las sugerencias del campo; el botón cede su sitio. */}
+      <span className="contents @max-[300px]:hidden">
+        <HistoryMenu s={s} />
+      </span>
     </div>
   );
 }
