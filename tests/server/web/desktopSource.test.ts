@@ -579,3 +579,42 @@ test("revisión: cancelar la elección manda `pickCancel` al momento aunque la p
   await waitFor(() => d.views.some((v) => v.op === "pickCancel"), 500);
   d.ws.close();
 });
+
+test("recomprobación: elegir, «Elemento padre» y capturar se excluyen; cancelar mientras se resalta no confirma la elección", async () => {
+  const { port, bridge, session } = await harness();
+  const d = await desktop(port, bridge);
+  d.ws.removeAllListeners("message");
+  let holdHighlight: (() => void) | null = null;
+  d.ws.on("message", (data, isBinary) => {
+    if (isBinary) return;
+    const msg = JSON.parse(String(data)) as Record<string, unknown>;
+    if (msg.t === "view") {
+      d.views.push(msg);
+      if (msg.op === "open") d.sendView({ state: "open", url: "https://example.com/" });
+      return;
+    }
+    if (msg.t !== "cmd") return;
+    d.cmds.push(msg);
+    const method = String(msg.method);
+    const answer = () => d.ws.send(JSON.stringify({ t: "res", id: msg.id, result: reply(method, (msg.params ?? {}) as CdpParams) === "raw" ? {} : reply(method, (msg.params ?? {}) as CdpParams) }));
+    // El resaltado queda colgado hasta soltarlo.
+    if (method === "Overlay.highlightNode") holdHighlight = answer;
+    else answer();
+    if (method === "Overlay.setInspectMode" && (msg.params as CdpParams).mode === "searchForNode") {
+      setTimeout(() => d.ws.send(JSON.stringify({ t: "evt", method: "Overlay.inspectNodeRequested", params: { backendNodeId: FORM_ID } })), 5);
+    }
+  });
+  const who = Symbol("dueño");
+  await session.open(who);
+  const ctrl = new AbortController();
+  const picking = session.pick(who, ctrl.signal);
+  await waitFor(() => holdHighlight !== null);
+  // Mientras se resalta: ni capturar ni subir al padre.
+  await assert.rejects(session.take(who, { region: "viewport" }, hooks()), isCode("busy"));
+  await assert.rejects(session.pickParent(who), isCode("busy"));
+  ctrl.abort(new CaptureError("canceled"));
+  holdHighlight!();
+  await assert.rejects(picking, isCode("canceled"));
+  assert.equal(session.view().picked, false);
+  d.ws.close();
+});

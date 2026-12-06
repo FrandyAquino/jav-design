@@ -166,3 +166,9 @@ test("revisión: IDN en punycode y Unicode se tratan igual; `@` y `\\` se buscan
   assert.ok(url.length <= DESKTOP_CAPTURE_LIMITS.urlChars, String(url.length));
   assert.ok(new URL(url).searchParams.get("q")!.length > 0);
 });
+
+test("recomprobación: `\\` en la ruta (no en la autoridad) es dirección; un host local con separador Unicode va por http", () => {
+  assert.deepEqual(addressIntent("localhost:3000/docs\\manual"), { kind: "url", url: "http://localhost:3000/docs/manual" });
+  assert.deepEqual(addressIntent("equipo。localhost:3000"), addressIntent("equipo.localhost:3000"));
+  assert.equal((addressIntent("equipo.localhost:3000") as { url: string }).url, "http://equipo.localhost:3000/");
+});

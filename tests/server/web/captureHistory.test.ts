@@ -241,3 +241,83 @@ test("tope de bytes al escribir: el archivo siempre lo puede volver a leer", asy
   const again = await createCaptureHistory({ dir, remember: () => true, log: quiet });
   assert.ok(again.list().length > 0);
 });
+
+// ── Recomprobación (Codex) ────────────────────────────────────────────────────────────────────────────────
+
+test("lo que llega mientras se escribe no se da por escrito: un borrado concurrente sigue pendiente y llega al disco", async () => {
+  const dir = fresh();
+  const h = await createCaptureHistory({ dir, remember: () => true, log: quiet, writeDelayMs: 0 });
+  h.addSearch("uno");
+  h.addSearch("dos");
+  await h.flush();
+  const id = h.list().find((e) => e.text === "uno")!.id;
+  h.addSearch("tres");
+  // Escritura de «tres» en marcha; el borrado y otra alta llegan durante ella.
+  const writing = h.flush();
+  const removing = h.remove(id);
+  h.addSearch("cuatro");
+  await writing;
+  await removing;
+  await h.flush();
+  assert.deepEqual(fileOf(dir).entries.map((e) => e.text).sort(), ["cuatro", "dos", "tres"]);
+});
+
+test("una lectura fallida al escribir no vacía el historial: el borrado falla y el archivo sigue igual", async () => {
+  const dir = fresh();
+  const h = await createCaptureHistory({ dir, remember: () => true, log: quiet, writeDelayMs: 0 });
+  h.addSearch("a");
+  h.addSearch("b");
+  await h.flush();
+  const before = readFileSync(join(dir, CAPTURE_HISTORY_FILE), "utf8");
+  // El archivo pasa a no poder leerse (EACCES): no se sabe qué contiene.
+  chmodSync(join(dir, CAPTURE_HISTORY_FILE), 0o000);
+  try {
+    await assert.rejects(h.remove(h.list()[0]!.id), (e: unknown) => e instanceof CaptureHistoryError);
+  } finally {
+    chmodSync(join(dir, CAPTURE_HISTORY_FILE), 0o600);
+  }
+  assert.equal(readFileSync(join(dir, CAPTURE_HISTORY_FILE), "utf8"), before);
+});
+
+test("dos procesos solapados: el vaciado de uno no lo repone la escritura del otro (candado entre procesos)", async () => {
+  const dir = fresh();
+  const a = await createCaptureHistory({ dir, remember: () => true, log: quiet, writeDelayMs: 0 });
+  a.addSearch("vieja");
+  await a.flush();
+  const b = await createCaptureHistory({ dir, remember: () => true, log: quiet, writeDelayMs: 0 });
+  b.addSearch("nueva");
+  // Las dos a la vez.
+  await Promise.all([a.clear(), b.flush()]);
+  const left = existsSync(join(dir, CAPTURE_HISTORY_FILE)) ? fileOf(dir).entries.map((e) => e.text) : [];
+  assert.equal(left.includes("vieja"), false, JSON.stringify(left));
+  assert.equal(existsSync(join(dir, "capture-history.lock")), false, "el candado se suelta");
+});
+
+test("carpeta privada como enlace con separador final: tampoco se lee ni se borra el destino", async () => {
+  const outside = mkdtempSync(join(root, "fuera-"));
+  writeFileSync(join(outside, CAPTURE_HISTORY_FILE), JSON.stringify({ v: 1, entries: [{ id: "0123456789abcdef", kind: "search", text: "ajeno", at: 1 }] }));
+  const dir = fresh();
+  symlinkSync(outside, dir);
+  const h = await createCaptureHistory({ dir: `${dir}/`, remember: () => true, log: quiet });
+  assert.deepEqual(h.list(), []);
+  await assert.rejects(h.clear());
+  assert.ok(existsSync(join(outside, CAPTURE_HISTORY_FILE)));
+});
+
+test("con el disco fallando lo pendiente no crece sin tope y, al volver, se escribe lo último", async () => {
+  const dir = fresh();
+  const h = await createCaptureHistory({ dir, remember: () => true, log: quiet, writeDelayMs: 0 });
+  h.addSearch("base");
+  await h.flush();
+  chmodSync(dir, 0o500);
+  try {
+    for (let i = 0; i < 2000; i++) h.addSearch(`q${i % 50}`);
+    await h.flush();
+  } finally {
+    chmodSync(dir, 0o700);
+  }
+  await h.flush();
+  const texts = fileOf(dir).entries.map((e) => e.text);
+  assert.equal(texts.length, 51);
+  assert.equal(texts[0], "q49");
+});

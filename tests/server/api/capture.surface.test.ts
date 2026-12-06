@@ -89,7 +89,7 @@ test("ningún nombre nuevo está en el catálogo de herramientas ni en el MCP", 
     assert.equal(registered.includes(name), false, `el MCP no registra ${name}`);
   }
   // El MCP tampoco habla del canal ni de su manejador.
-  for (const s of [...CAPTURE_MESSAGE_TYPES, "captureMessages", "createCaptureRpc", "createCaptureMessageHandler", "headedSource"]) {
+  for (const s of [...CAPTURE_MESSAGE_TYPES, ...DESKTOP_CAPTURE_MESSAGE_TYPES, ...BROWSER_CAPTURE_MESSAGE_TYPES, "captureMessages", "captureHistory", "createCaptureRpc", "createCaptureMessageHandler", "headedSource"]) {
     assert.equal(MCP_SOURCE.includes(s), false, `mcp.ts no menciona ${s}`);
   }
 });

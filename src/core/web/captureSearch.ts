@@ -108,7 +108,7 @@ export function addressIntent(raw: unknown): AddressIntent {
   if (/^[a-z][a-z0-9+.-]*:(?!\d)/i.test(s)) return search();
   const authority = /^[^/?#]*/.exec(s)![0];
   // `usuario@host` o barras invertidas: ambiguo (un correo, una ruta de Windows); se busca, nunca se abre.
-  if (authority.includes("@") || s.includes("\\")) return search();
+  if (authority.includes("@") || authority.includes("\\")) return search();
   const host = /^(\[[^\]]*\]|[^/:?#]*)/.exec(s)![1]!;
   // El nombre se canoniza como lo haría el navegador (IDN → punycode, separadores Unicode → «.»): `ejemplo.рф` y
   // `ejemplo.xn--p1ai` se tratan igual. La IP se mira en lo escrito (`1.5` no es una IP aunque `URL` la complete).
@@ -120,7 +120,9 @@ export function addressIntent(raw: unknown): AddressIntent {
   }
   const looksLikeHost =
     isLocalhostName(canonical) || IPV4.test(host) || (host.startsWith("[") && host.endsWith("]")) || HOSTNAME.test(canonical);
-  return looksLikeHost ? { kind: "url", url: normalizeUrlInput(s) } : search();
+  if (!looksLikeHost) return search();
+  // Con el host canónico (`equipo。localhost` = `equipo.localhost`: mismo protocolo); IPv6 tal cual.
+  return { kind: "url", url: normalizeUrlInput(`${host.startsWith("[") ? host : canonical}${s.slice(host.length)}`) };
 }
 
 // ── Historial ───────────────────────────────────────────────────────────────────────────────────────────────

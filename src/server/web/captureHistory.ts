@@ -14,7 +14,7 @@
 import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
 import { chmod, lstat, mkdir, open, rename, unlink } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import {
   CAPTURE_SEARCH_LIMITS,
   cleanQuery,
@@ -81,7 +81,12 @@ async function checkDir(dir: string): Promise<boolean> {
   return true;
 }
 
-async function readFile(dir: string, log: (m: string) => void): Promise<Entry[]> {
+/**
+ * Lee el archivo. `strict` (para escribir encima): un fallo de E/S o de la carpeta lanza en vez de leerse como vacío
+ * (si no, una lectura fallida acabaría sustituyendo el historial por la lista vacía). Ausente o ilegible por su forma
+ * (enorme, JSON roto, otra versión) sí cuenta como vacío: no se puede cargar nunca.
+ */
+async function readFile(dir: string, log: (m: string) => void, strict = false): Promise<Entry[]> {
   const max = CAPTURE_SEARCH_LIMITS.historyBytes;
   let handle;
   try {
@@ -104,10 +109,51 @@ async function readFile(dir: string, log: (m: string) => void): Promise<Entry[]>
     const r = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
     return r.v === 1 ? historyListOf(r.entries).sort((a, b) => b.at - a.at) : [];
   } catch (e) {
-    if (errCode(e) !== "ENOENT") log(`[captura] historial ignorado (${e instanceof SyntaxError ? "JSON no válido" : errCode(e)})`);
+    if (errCode(e) === "ENOENT") return [];
+    if (strict && !(e instanceof SyntaxError)) throw e;
+    log(`[captura] historial ignorado (${e instanceof SyntaxError ? "JSON no válido" : errCode(e)})`);
     return [];
   } finally {
     await handle?.close().catch(() => {});
+  }
+}
+
+export const CAPTURE_HISTORY_LOCK = "capture-history.lock";
+/** Candado entre procesos: plazo para conseguirlo y edad a partir de la cual uno abandonado se retira. */
+const LOCK_WAIT_MS = 3000;
+const LOCK_STALE_MS = 15_000;
+
+/**
+ * Exclusión entre procesos de leer → aplicar → sustituir (otro servidor con la misma carpeta privada): un archivo
+ * creado con `O_EXCL`. Uno más viejo que `LOCK_STALE_MS` (proceso muerto) se retira. Sin candado no se escribe.
+ */
+async function withLock<T>(dir: string, fn: () => Promise<T>): Promise<T> {
+  if (!(await checkDir(dir))) {
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    await checkDir(dir);
+  }
+  const path = join(dir, CAPTURE_HISTORY_LOCK);
+  const end = Date.now() + LOCK_WAIT_MS;
+  for (;;) {
+    try {
+      const h = await open(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+      await h.close();
+      break;
+    } catch (e) {
+      if (errCode(e) !== "EEXIST") throw e;
+      const st = await lstat(path).catch(() => null);
+      if (st && Date.now() - st.mtimeMs > LOCK_STALE_MS) {
+        await unlink(path).catch(() => {});
+        continue;
+      }
+      if (Date.now() > end) throw Object.assign(new Error("candado"), { code: "EBUSY" });
+      await new Promise((r) => setTimeout(r, 25));
+    }
+  }
+  try {
+    return await fn();
+  } finally {
+    await unlink(path).catch(() => {});
   }
 }
 
@@ -166,7 +212,8 @@ function applyOps(base: readonly Entry[], ops: readonly Op[]): Entry[] {
 }
 
 export async function createCaptureHistory(options: CaptureHistoryOptions): Promise<CaptureHistory> {
-  const { dir } = options;
+  // Sin separador final: con «/» al final, `lstat` miraría el destino de un enlace en vez del enlace.
+  const dir = resolve(options.dir);
   const log = (m: string) => {
     try {
       (options.log ?? ((x: string) => console.warn(x)))(m);
@@ -191,13 +238,17 @@ export async function createCaptureHistory(options: CaptureHistoryOptions): Prom
     timer = null;
     const run = queue.then(async () => {
       if (pending.length === 0) return;
-      const ops = pending;
-      const latest = await readFile(dir, log);
-      const next = applyOps(latest, ops);
-      if (next.length === 0) await removeFile(dir);
-      else await writeFile(dir, next);
-      // Solo lo escrito sale de pendientes (lo que llegó mientras tanto se queda).
-      pending = pending.filter((op) => !ops.includes(op));
+      // Lote fijo: lo que llegue mientras se escribe se queda para la siguiente vez (nunca se da por escrito).
+      const ops = [...pending];
+      const next = await withLock(dir, async () => {
+        const latest = await readFile(dir, log, true);
+        const out = applyOps(latest, ops);
+        if (out.length === 0) await removeFile(dir);
+        else await writeFile(dir, out);
+        return out;
+      });
+      const written = new Set(ops);
+      pending = pending.filter((op) => !written.has(op));
       persisted = applyOps(next, pending);
     });
     queue = run.catch(() => {});
@@ -212,10 +263,25 @@ export async function createCaptureHistory(options: CaptureHistoryOptions): Prom
     timer.unref?.();
   };
 
+  /**
+   * Con el disco fallando, lo pendiente no crece sin tope: se queda lo posterior al último «vaciar» y, de cada entrada,
+   * solo su última operación (en su orden). Las operaciones conservadas son los mismos objetos (el lote en curso se
+   * sigue reconociendo).
+   */
+  const compact = () => {
+    if (pending.length <= CAPTURE_SEARCH_LIMITS.historyEntries * 2) return;
+    const lastClear = pending.map((op) => op.t).lastIndexOf("clear");
+    const tail = lastClear >= 0 ? pending.slice(lastClear) : pending;
+    const lastOf = new Map<string, Op>();
+    for (const op of tail) if (op.t !== "clear") lastOf.set(op.t === "add" ? keyOf(op.e) : keyOf(op), op);
+    pending = tail.filter((op) => op.t === "clear" || lastOf.get(op.t === "add" ? keyOf(op.e) : keyOf(op)) === op);
+  };
+
   const add = (kind: CaptureHistoryKind, text: string) => {
     const e: Entry = { id: randomBytes(8).toString("hex"), kind, text, at: now() };
     if (options.remember()) {
       pending.push({ t: "add", e });
+      compact();
       persisted = applyOps(persisted, [{ t: "add", e }]);
       schedule();
     } else {
@@ -258,6 +324,7 @@ export async function createCaptureHistory(options: CaptureHistoryOptions): Prom
         ephemeral = ephemeral.filter((e) => keyOf(e) !== keyOf(target));
         if (persisted.some((e) => keyOf(e) === keyOf(target))) {
           pending.push({ t: "remove", kind: target.kind, text: target.text });
+          compact();
           persisted = applyOps(persisted, [{ t: "remove", kind: target.kind, text: target.text }]);
         }
       }

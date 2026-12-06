@@ -431,7 +431,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
   async function take(who: symbol, req: LiveCaptureRequest, hooks: LiveCaptureHooks): Promise<LiveCaptureResult> {
     requireOwner(who);
     // «Elemento padre» en curso podría volver a resaltar en mitad de la captura: una cosa a la vez.
-    if (running || parenting) throw new CaptureError("busy");
+    if (running || parenting || picking) throw new CaptureError("busy");
     const c = requireView();
     const scheme = desktopSchemeOf(rawUrl);
     if (scheme === "blank") throw new CaptureError("noPage");
@@ -636,7 +636,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
 
   async function pick(who: symbol, signal: AbortSignal): Promise<string> {
     requireOwner(who);
-    if (picking || running) throw new CaptureError("busy");
+    if (picking || running || parenting) throw new CaptureError("busy");
     const c = requireView();
     const ctrl = new AbortController();
     picking = ctrl;
@@ -687,8 +687,18 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       };
       ctrl.signal.addEventListener("abort", cancelView, { once: true });
       offs.push(() => ctrl.signal.removeEventListener("abort", cancelView));
-      // Preparación acotada por la cancelación (una orden colgada no retiene la elección).
-      const prep = (method: string, params: CdpParams) => Promise.race([c.cdp.send(method, params, sid), chosen.then(() => ({}) as CdpParams)]);
+      // Cada orden de preparación espera su propia respuesta, o la cancelación (una orden colgada no retiene la elección;
+      // un `picked` temprano no salta un fallo de la preparación).
+      const prep = (method: string, params: CdpParams) =>
+        new Promise<CdpParams>((resolve, reject) => {
+          if (ctrl.signal.aborted) return reject(ctrl.signal.reason);
+          const stop = () => reject(ctrl.signal.reason);
+          ctrl.signal.addEventListener("abort", stop, { once: true });
+          c.cdp.send(method, params, sid).then(
+            (v) => (ctrl.signal.removeEventListener("abort", stop), resolve(v)),
+            (e: unknown) => (ctrl.signal.removeEventListener("abort", stop), reject(e)),
+          );
+        });
       await prep("DOM.enable", {});
       await prep("Overlay.enable", {});
       await prep("Overlay.setInspectMode", { mode: "searchForNode", highlightConfig: HIGHLIGHT });
@@ -696,9 +706,11 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       ctrl.signal.throwIfAborted();
       const label = await labelOf(c, id);
       ctrl.signal.throwIfAborted();
+      await highlight(c, id);
+      // Cancelada mientras se resaltaba: no se confirma (el resaltado lo quita la próxima captura o la navegación).
+      ctrl.signal.throwIfAborted();
       picked = { backendNodeId: id, label };
       ok = true;
-      await highlight(c, id);
       emit();
       return label;
     } catch (e) {
