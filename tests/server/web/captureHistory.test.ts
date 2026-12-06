@@ -366,3 +366,83 @@ test("con el disco fallando la memoria no crece: el tope es el de la lista (sin 
   assert.equal(fileOf(dir).entries.length, CAPTURE_SEARCH_LIMITS.historyEntries);
   assert.equal(fileOf(dir).entries[0]!.text, "distinta 1499");
 });
+
+// ── Cuarta revisión ───────────────────────────────────────────────────────────────────────────────────────
+
+test("un lector al que se le rechazó borrar no borra ni escribe al cerrar, aunque el dueño ya haya cerrado", async () => {
+  const dir = fresh();
+  const a = await createCaptureHistory({ dir, remember: () => true, log: quiet, writeDelayMs: 0 });
+  a.addSearch("de a");
+  await a.flush();
+  let remember = false;
+  const b = await createCaptureHistory({ dir, remember: () => remember, log: quiet, writeDelayMs: 0 });
+  b.addSearch("efímera de b");
+  await assert.rejects(b.clear(), (e: unknown) => e instanceof CaptureHistoryError);
+  remember = true;
+  b.addSearch("de b");
+  await a.close();
+  await b.close();
+  assert.deepEqual(fileOf(dir).entries.map((e) => e.text), ["de a"]);
+});
+
+test("quien abre después de un vaciado no repone su copia del arranque: guarda solo lo suyo sobre el disco de ahora", async () => {
+  const dir = fresh();
+  const a = await createCaptureHistory({ dir, remember: () => true, log: quiet, writeDelayMs: 60_000 });
+  a.addSearch("vieja");
+  await a.flush();
+  const b = await createCaptureHistory({ dir, remember: () => true, log: quiet, writeDelayMs: 60_000 });
+  b.addSearch("de b");
+  await a.clear();
+  await a.close();
+  await b.close();
+  assert.deepEqual(fileOf(dir).entries.map((e) => e.text), ["de b"]);
+});
+
+test("dos `remove` seguidos durante una escritura que falla: ninguno devuelve «ok» sin haber llegado al disco", async () => {
+  const dir = fresh();
+  const h = await createCaptureHistory({ dir, remember: () => true, log: quiet, writeDelayMs: 0 });
+  h.addSearch("secreta");
+  h.addSearch("otra");
+  await h.flush();
+  const id = h.list().find((e) => e.text === "secreta")!.id;
+  chmodSync(dir, 0o500);
+  try {
+    const results = await Promise.allSettled([h.remove(id), h.remove(id)]);
+    assert.deepEqual(results.map((r) => r.status), ["rejected", "rejected"]);
+  } finally {
+    chmodSync(dir, 0o700);
+  }
+  await h.remove(id);
+  assert.deepEqual(fileOf(dir).entries.map((e) => e.text), ["otra"]);
+});
+
+test("un archivo ilegible al arrancar no se sustituye: al guardar se vuelve a leer y se conserva", async () => {
+  const dir = fresh();
+  const a = await createCaptureHistory({ dir, remember: () => true, log: quiet, writeDelayMs: 0 });
+  a.addSearch("valiosa");
+  await a.close();
+  chmodSync(join(dir, CAPTURE_HISTORY_FILE), 0o000);
+  const b = await createCaptureHistory({ dir, remember: () => true, log: quiet, writeDelayMs: 0 });
+  assert.deepEqual(b.list(), []);
+  b.addSearch("nueva");
+  // Aún ilegible: no se escribe encima.
+  await b.flush();
+  chmodSync(join(dir, CAPTURE_HISTORY_FILE), 0o600);
+  assert.deepEqual(fileOf(dir).entries.map((e) => e.text), ["valiosa"]);
+  // Legible otra vez: se carga y se le añade lo nuevo.
+  b.addSearch("nueva 2");
+  await b.flush();
+  assert.deepEqual(fileOf(dir).entries.map((e) => e.text).sort(), ["nueva", "nueva 2", "valiosa"]);
+  await b.close();
+});
+
+test("un candado que otro aspirante sustituyó deja de ser nuestro: no se escribe", async () => {
+  const dir = fresh();
+  const h = await createCaptureHistory({ dir, remember: () => true, log: quiet, writeDelayMs: 0 });
+  h.addSearch("uno");
+  await h.flush();
+  writeFileSync(join(dir, CAPTURE_HISTORY_LOCK), JSON.stringify({ pid: 4242, token: "otro" }));
+  h.addSearch("dos");
+  await h.flush();
+  assert.deepEqual(fileOf(dir).entries.map((e) => e.text), ["uno"]);
+});

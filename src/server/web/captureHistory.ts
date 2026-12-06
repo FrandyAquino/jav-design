@@ -89,8 +89,21 @@ async function checkDir(dir: string): Promise<boolean> {
   return true;
 }
 
-/** Lee el archivo al arrancar; ausente, ilegible o sin forma cuenta como vacío (y se registra el código). */
-async function readFile(dir: string, log: (m: string) => void): Promise<Entry[]> {
+/**
+ * Lee el archivo. `ok: false` = no se pudo leer (E/S, permisos, carpeta que no vale): su contenido es desconocido y
+ * nunca se sustituye por otro. Ausente o sin forma (enorme, JSON roto, otra versión) es `ok` y vacío: no se podrá
+ * cargar nunca.
+ */
+async function readFile(dir: string, log: (m: string) => void): Promise<{ ok: boolean; entries: Entry[] }> {
+  try {
+    return { ok: true, entries: await readEntries(dir, log) };
+  } catch (e) {
+    log(`[captura] historial ilegible (${errCode(e)})`);
+    return { ok: false, entries: [] };
+  }
+}
+
+async function readEntries(dir: string, log: (m: string) => void): Promise<Entry[]> {
   const max = CAPTURE_SEARCH_LIMITS.historyBytes;
   let handle;
   try {
@@ -114,7 +127,8 @@ async function readFile(dir: string, log: (m: string) => void): Promise<Entry[]>
     return r.v === 1 ? historyListOf(r.entries).sort((a, b) => b.at - a.at) : [];
   } catch (e) {
     if (errCode(e) === "ENOENT") return [];
-    log(`[captura] historial ignorado (${e instanceof SyntaxError ? "JSON no válido" : errCode(e)})`);
+    if (!(e instanceof SyntaxError)) throw e;
+    log("[captura] historial ignorado (JSON no válido)");
     return [];
   } finally {
     await handle?.close().catch(() => {});
@@ -209,7 +223,8 @@ async function acquireOwnership(dir: string, token: string, alive: (pid: number)
       } finally {
         await h.close();
       }
-      return true;
+      // Otro aspirante pudo retirar este candado creyéndolo huérfano: solo vale si sigue siendo el nuestro.
+      return (await readLock(path))?.token === token;
     } catch (e) {
       if (errCode(e) !== "EEXIST") throw e;
     }
@@ -232,6 +247,11 @@ async function releaseOwnership(dir: string, token: string): Promise<void> {
   if (lock?.token === token) await unlink(path).catch(() => {});
 }
 
+/** ¿Sigue siendo nuestro el candado? (se comprueba antes de cada escritura). */
+async function stillOwner(dir: string, token: string): Promise<boolean> {
+  return (await readLock(join(dir, CAPTURE_HISTORY_LOCK)))?.token === token;
+}
+
 export async function createCaptureHistory(options: CaptureHistoryOptions): Promise<CaptureHistory> {
   // Sin separador final: con «/» al final, `lstat` miraría el destino de un enlace en vez del enlace.
   const dir = resolve(options.dir);
@@ -247,59 +267,105 @@ export async function createCaptureHistory(options: CaptureHistoryOptions): Prom
   const alive = options.alive ?? processAlive;
   const token = randomBytes(16).toString("hex");
 
-  /** Lo guardado (la memoria del dueño es la verdad) y lo efímero, aparte. */
-  let persisted: Entry[] = await readFile(dir, log);
+  // Lectura de arranque: solo para enseñar. Lo que se escribe se carga otra vez bajo la propiedad.
+  const initial = await readFile(dir, log);
+  /** Lo guardado tal como lo ve esta instancia (la del dueño, cargada bajo la propiedad, es la verdad). */
+  let persisted: Entry[] = initial.entries;
+  /** Lo añadido aquí para guardar antes de ser dueño (se aplica sobre lo que haya en disco al serlo). */
+  let mine: Entry[] = [];
   let ephemeral: Entry[] = [];
-  /** `persisted` difiere del disco. */
-  let dirty = false;
-  /** null = aún no se intentó; true = dueño; false = otra instancia lo es. */
+  /**
+   * Propiedad: `null` = aún no se decidió; `true` = dueño; `false` = otra instancia (para siempre en este proceso: un
+   * lector nunca pasa a escribir más tarde con su copia vieja).
+   */
   let owner: boolean | null = null;
+  /** El dueño tiene en memoria el contenido real del disco (cargado bajo la propiedad). */
+  let loaded = false;
+  /** Versión de lo guardado en memoria y la última que llegó al disco. */
+  let version = 0;
+  let written = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
-  let queue: Promise<unknown> = Promise.resolve();
+  /** Cadena de escrituras; `next` = la siguiente aún sin empezar (se comparte: nunca crece la cola). */
+  let chain: Promise<void> = Promise.resolve();
+  let next: Promise<void> | null = null;
 
-  const ensureOwner = async (): Promise<boolean> => {
-    if (owner === true) return true;
-    owner = await acquireOwnership(dir, token, alive);
-    if (!owner) log("[captura] historial: otra instancia es la dueña; lo nuevo queda en memoria");
-    return owner;
+  const mergeMine = (base: readonly Entry[]) => {
+    let out = [...base];
+    for (const e of [...mine].reverse()) out = [e, ...out.filter((x) => keyOf(x) !== keyOf(e))];
+    return out.sort((a, b) => b.at - a.at).slice(0, CAPTURE_SEARCH_LIMITS.historyEntries);
   };
 
-  /** Sustituye el archivo con la memoria. Lanza si falla (sigue `dirty`) o si otra instancia es la dueña. */
+  /** Decide la propiedad una vez. Al serlo, carga el disco (estricto) y le aplica lo añadido antes. */
+  const ensureOwner = async (): Promise<boolean> => {
+    if (owner === false) return false;
+    if (owner === null) {
+      owner = await acquireOwnership(dir, token, alive).catch(() => false);
+      if (!owner) {
+        log("[captura] historial: otra instancia es la dueña; lo nuevo queda en memoria");
+        // Lo que se iba a guardar pasa a ser solo de memoria.
+        ephemeral = [...mine, ...ephemeral].slice(0, CAPTURE_SEARCH_LIMITS.historyEntries);
+        mine = [];
+        persisted = initial.entries;
+        return false;
+      }
+    }
+    if (!loaded) {
+      const disk = await readFile(dir, log);
+      // Ilegible: su contenido es desconocido y no se sustituye (se reintenta en la siguiente escritura).
+      if (!disk.ok) throw new CaptureHistoryError(CAPTURE_HISTORY_FAILED);
+      persisted = mergeMine(disk.entries);
+      mine = [];
+      loaded = true;
+      version += 1;
+    }
+    return true;
+  };
+
+  /** Una escritura que refleja la versión de ahora (o una posterior). Lanza si no llegó al disco. */
+  const writeNow = async (): Promise<void> => {
+    // Nada nuevo que guardar: no se toma la propiedad ni se toca la carpeta.
+    if (written === version) return;
+    if (!(await ensureOwner())) throw new CaptureHistoryError(CAPTURE_HISTORY_NOT_OWNER);
+    if (written === version) return;
+    if (!(await stillOwner(dir, token))) {
+      owner = false;
+      log("[captura] historial: la propiedad pasó a otra instancia; no se escribe");
+      throw new CaptureHistoryError(CAPTURE_HISTORY_NOT_OWNER);
+    }
+    const target = version;
+    const snapshot = persisted;
+    if (snapshot.length === 0) await removeFile(dir);
+    else await writeFile(dir, snapshot);
+    written = Math.max(written, target);
+  };
+  /** Escritura compartida: quien llega mientras otra espera, espera esa misma (con la versión que haya al empezar). */
   const flushNow = (): Promise<void> => {
     if (timer) clearTimeout(timer);
     timer = null;
-    const run = queue.then(async () => {
-      if (!dirty) return;
-      if (!(await ensureOwner())) throw new CaptureHistoryError(CAPTURE_HISTORY_NOT_OWNER);
-      // Lo que cambie durante la escritura vuelve a marcar `dirty` (se escribe la siguiente vez).
-      dirty = false;
-      const snapshot = persisted;
-      try {
-        if (snapshot.length === 0) await removeFile(dir);
-        else await writeFile(dir, snapshot);
-      } catch (e) {
-        dirty = true;
-        throw e;
-      }
+    if (next) return next;
+    const run = chain.catch(() => {}).then(() => {
+      next = null;
+      return writeNow();
     });
-    queue = run.catch(() => {});
+    next = run;
+    chain = run;
     return run;
   };
   const schedule = () => {
     if (timer) return;
     timer = setTimeout(() => {
       timer = null;
-      flushNow().catch((e: unknown) => log(`[captura] no se pudo guardar el historial (${errCode(e)})`));
+      flushNow().catch((e: unknown) => log(`[captura] no se pudo guardar el historial (${e instanceof CaptureHistoryError ? "rechazado" : errCode(e)})`));
     }, delay);
     timer.unref?.();
   };
 
   const add = (kind: CaptureHistoryKind, text: string) => {
     const e: Entry = { id: randomBytes(8).toString("hex"), kind, text, at: now() };
-    // Sin propiedad del historial (otra instancia), lo nuevo también se queda en memoria.
     if (options.remember() && owner !== false) {
+      if (!loaded) mine = [e, ...mine.filter((x) => keyOf(x) !== keyOf(e))].slice(0, CAPTURE_SEARCH_LIMITS.historyEntries);
       persisted = [e, ...persisted.filter((x) => keyOf(x) !== keyOf(e))].slice(0, CAPTURE_SEARCH_LIMITS.historyEntries);
-      dirty = true;
+      version += 1;
       schedule();
     } else {
       // Efímero: nunca toca lo guardado (ni su hora ni su sitio en el tope).
@@ -325,8 +391,7 @@ export async function createCaptureHistory(options: CaptureHistoryOptions): Prom
     log(`[captura] no se pudo ${what} el historial (${errCode(e)})`);
     throw new CaptureHistoryError(CAPTURE_HISTORY_FAILED);
   };
-
-  const flush = () => flushNow().catch((e: unknown) => log(`[captura] no se pudo guardar el historial (${e instanceof CaptureHistoryError ? "otraInstancia" : errCode(e)})`));
+  const flush = () => flushNow().catch((e: unknown) => log(`[captura] no se pudo guardar el historial (${e instanceof CaptureHistoryError ? "rechazado" : errCode(e)})`));
 
   return {
     list,
@@ -340,33 +405,53 @@ export async function createCaptureHistory(options: CaptureHistoryOptions): Prom
     },
     async remove(id) {
       const target = [...ephemeral, ...persisted].find((e) => e.id === id);
+      const saved = target !== undefined && persisted.some((e) => keyOf(e) === keyOf(target));
+      // La propiedad se decide antes de tocar nada guardado.
+      if (saved && !(await ensureOwner().catch((e: unknown) => failed(e, "borrar del")))) throw new CaptureHistoryError(CAPTURE_HISTORY_NOT_OWNER);
       if (target) {
         ephemeral = ephemeral.filter((e) => keyOf(e) !== keyOf(target));
-        if (persisted.some((e) => keyOf(e) === keyOf(target))) {
-          if (owner === false) throw new CaptureHistoryError(CAPTURE_HISTORY_NOT_OWNER);
+        if (saved) {
           persisted = persisted.filter((e) => keyOf(e) !== keyOf(target));
-          dirty = true;
+          mine = mine.filter((e) => keyOf(e) !== keyOf(target));
+          version += 1;
         }
       }
-      // También sin objetivo: una eliminación anterior que falló se vuelve a escribir (nunca un «ok» sin escribir).
-      if (dirty) await flushNow().catch((e: unknown) => failed(e, "borrar del"));
+      // Siempre que haya algo sin escribir (esta eliminación u otra anterior que falló o sigue en curso), se espera a
+      // la escritura que lo contiene: nunca un «ok» antes de llegar al disco.
+      if (owner === true && written !== version) await flushNow().catch((e: unknown) => failed(e, "borrar del"));
       return list();
     },
     async clear() {
       ephemeral = [];
-      // Sin nada guardado ni archivo que tocar, no hace falta ser dueño (otra instancia no pierde nada).
-      const exists = await fileExists().catch((e: unknown) => failed(e, "borrar"));
-      if (persisted.length === 0 && !dirty && owner !== true && !exists) return;
-      if (owner === false) throw new CaptureHistoryError(CAPTURE_HISTORY_NOT_OWNER);
+      if (owner === false) {
+        // Un lector no borra lo del dueño; sin nada guardado que ver, no hay nada que hacer.
+        if (persisted.length > 0) throw new CaptureHistoryError(CAPTURE_HISTORY_NOT_OWNER);
+        return;
+      }
+      if (owner === null && persisted.length === 0 && mine.length === 0 && !(await fileExists().catch((e: unknown) => failed(e, "borrar")))) return;
+      if (owner === null) {
+        owner = await acquireOwnership(dir, token, alive).catch((e: unknown) => failed(e, "borrar"));
+        if (!owner) {
+          persisted = initial.entries;
+          mine = [];
+          throw new CaptureHistoryError(CAPTURE_HISTORY_NOT_OWNER);
+        }
+      }
+      // Vaciar no necesita leer el archivo: el resultado es vacío sea cual sea su contenido.
       persisted = [];
-      dirty = true;
+      mine = [];
+      loaded = true;
+      version += 1;
       await flushNow().catch((e: unknown) => failed(e, "borrar"));
     },
     flush,
     async close() {
-      await flush();
+      // Lo pendiente se guarda (tomando la propiedad si aún no se decidió: carga el disco de ahora y le aplica solo lo
+      // añadido aquí, nunca la copia del arranque). Un lector (`false`) no escribe nada.
+      if (owner !== false) await flush();
+      // Un lector descarta su memoria al cerrar: nunca escribe su copia.
       if (owner === true) await releaseOwnership(dir, token).catch(() => {});
-      owner = null;
+      owner = false;
     },
   };
 

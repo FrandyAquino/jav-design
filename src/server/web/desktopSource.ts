@@ -37,6 +37,8 @@ export const DESKTOP_SESSION_LIMITS = Object.freeze({
   openMs: 10_000,
   /** «Elegir elemento»: lo que se espera al clic de la persona. */
   pickMs: 120_000,
+  /** «Elemento padre»: unas pocas órdenes CDP (el cliente espera 15 s). */
+  parentMs: 10_000,
   /** «Abrir carpeta…»: el diálogo nativo lo maneja la persona. */
   folderMs: 600_000,
   /** DNS de la navegación de la barra. */
@@ -522,9 +524,10 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
 
   /** Resalta el elegido (sin esperar a nada más: si falla, solo se pierde el recuadro). */
   async function highlight(c: DesktopConnection, backendNodeId: number): Promise<void> {
+    // Al enviarlo ya puede estar pintado (aunque el acuse no llegue): la próxima captura lo quita y lo confirma.
+    highlighted = true;
     try {
       await c.cdp.send("Overlay.highlightNode", { backendNodeId, highlightConfig: HIGHLIGHT }, DESKTOP_MAIN_SESSION);
-      highlighted = true;
     } catch (e) {
       if (e instanceof CdpClosedError) throw e;
       log("escritorio:resaltar");
@@ -580,20 +583,37 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     if (!current) throw new CaptureError("noPage");
     parenting = true;
     const epoch = pageEpoch;
+    // Plazo propio: una orden sin respuesta no deja la sesión ocupada (capturar daría `busy`).
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(new CaptureError("canceled")), limits.parentMs);
+    timer.unref?.();
+    const abortable = <T>(p: Promise<T>) =>
+      new Promise<T>((resolve, reject) => {
+        p.catch(() => {});
+        if (ctrl.signal.aborted) return reject(ctrl.signal.reason);
+        const stop = () => reject(ctrl.signal.reason);
+        ctrl.signal.addEventListener("abort", stop, { once: true });
+        p.then(
+          (v) => (ctrl.signal.removeEventListener("abort", stop), resolve(v)),
+          (e: unknown) => (ctrl.signal.removeEventListener("abort", stop), reject(e)),
+        );
+      });
+    // Sigue valiendo lo de antes: misma página, misma elección y la vista conectada.
+    const current_ = () => picked === current && pageEpoch === epoch && conn === c && !c.closed() && state === "open";
     try {
-      await c.cdp.send("DOM.enable", {}, DESKTOP_MAIN_SESSION);
-      const parent = await parentOf(c, current.backendNodeId);
-      // La página cambió mientras tanto (otra elección, navegación): lo de ahora manda.
-      if (picked !== current) throw new CaptureError("canceled");
-      if (parent === null) {
-        await highlight(c, current.backendNodeId);
-        return current.label;
+      await abortable(c.cdp.send("DOM.enable", {}, DESKTOP_MAIN_SESSION));
+      const parent = await abortable(parentOf(c, current.backendNodeId));
+      if (!current_()) throw new CaptureError("canceled");
+      const target = parent ?? current.backendNodeId;
+      const label = parent === null ? current.label : await abortable(labelOf(c, parent));
+      if (!current_()) throw new CaptureError("canceled");
+      await abortable(highlight(c, target));
+      // Después del último `await`: si algo cambió, no se confirma una etiqueta caducada.
+      if (!current_()) throw new CaptureError("canceled");
+      if (parent !== null) {
+        picked = { backendNodeId: parent, label };
+        emit();
       }
-      const label = await labelOf(c, parent);
-      if (picked !== current || pageEpoch !== epoch) throw new CaptureError("canceled");
-      picked = { backendNodeId: parent, label };
-      await highlight(c, parent);
-      emit();
       return label;
     } catch (e) {
       if (e instanceof CaptureError) throw e;
@@ -601,6 +621,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       log("escritorio:padre");
       throw new CaptureError("convert");
     } finally {
+      clearTimeout(timer);
       parenting = false;
     }
   }
@@ -659,18 +680,22 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
         picked = null;
         emit();
       }
+      let pickTimer: ReturnType<typeof setTimeout> | null = null;
+      offs.push(() => {
+        if (pickTimer) clearTimeout(pickTimer);
+      });
+      /** `pageEpoch` en el instante del clic (no al terminar la preparación). */
+      let clickEpoch: number | null = null;
       const chosen = new Promise<number>((resolve, reject) => {
         // El plazo cancela toda la elección (también una orden de preparación colgada), no solo la espera del clic.
-        const timer = setTimeout(() => ctrl.abort(new CaptureError("canceled")), limits.pickMs);
-        timer.unref?.();
-        const stop = () => {
-          clearTimeout(timer);
-          reject(ctrl.signal.reason ?? new CaptureError("canceled"));
-        };
+        pickTimer = setTimeout(() => ctrl.abort(new CaptureError("canceled")), limits.pickMs);
+        pickTimer.unref?.();
+        const stop = () => reject(ctrl.signal.reason ?? new CaptureError("canceled"));
         if (ctrl.signal.aborted) return stop();
         ctrl.signal.addEventListener("abort", stop, { once: true });
+        // El plazo sigue vivo después del clic (medir y resaltar también caben en él); se guarda la página del clic.
         const done = (id: number) => {
-          clearTimeout(timer);
+          if (clickEpoch === null) clickEpoch = pageEpoch;
           ctrl.signal.removeEventListener("abort", stop);
           resolve(id);
         };
@@ -711,8 +736,9 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       await abortable(c.cdp.send("Overlay.setInspectMode", { mode: "searchForNode", highlightConfig: HIGHLIGHT }, sid));
       const id = await chosen;
       ctrl.signal.throwIfAborted();
-      // La página en la que se hizo clic: si navega antes de confirmar, el nodo ya no es de la página que se ve.
-      const epoch = pageEpoch;
+      // La página en la que se hizo clic: si navegó desde entonces, el nodo ya no es de la página que se ve.
+      const epoch = clickEpoch ?? pageEpoch;
+      if (pageEpoch !== epoch) throw new CaptureError("canceled");
       const label = await abortable(labelOf(c, id));
       ctrl.signal.throwIfAborted();
       await abortable(highlight(c, id));

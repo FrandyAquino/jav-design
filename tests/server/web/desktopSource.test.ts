@@ -147,7 +147,7 @@ async function desktop(port: number, bridge: DesktopBridge, opts: { url?: string
   return { ws, cmds, views, sendView };
 }
 
-async function harness(extra: { lookup?: (h: string) => Promise<string[]> } = {}) {
+async function harness(extra: { lookup?: (h: string) => Promise<string[]>; limits?: Record<string, number> } = {}) {
   const server = createServer();
   servers.push(server);
   const editor = new WebSocketServer({ noServer: true, path: "/ws" });
@@ -164,7 +164,7 @@ async function harness(extra: { lookup?: (h: string) => Promise<string[]> } = {}
     ownIps: () => new Set<string>(),
     lookup: extra.lookup ?? (async () => ["93.184.216.34"]),
     log: (c) => logs.push(c),
-    limits: { openMs: 2000, pickMs: 2000, folderMs: 2000, lookupMs: 200, clearMs: 300 },
+    limits: { openMs: 2000, pickMs: 2000, folderMs: 2000, lookupMs: 200, clearMs: 300, ...extra.limits },
   });
   sessions.push(session);
   const states: unknown[] = [];
@@ -661,5 +661,98 @@ test("tercera revisión: navegar mientras se resalta no confirma un nodo de la p
   ctrl.abort(new CaptureError("canceled"));
   await assert.rejects(second, isCode("canceled"));
   await assert.rejects(session.take(who, { region: "element" }, hooks()), (e: unknown) => e instanceof CaptureError && e.code !== "busy");
+  d.ws.close();
+});
+
+/** Escritorio falso configurable: `hold` retiene la respuesta de esos métodos (se sueltan con `release`). */
+async function heldDesktop(port: number, bridge: DesktopBridge, hold: Set<string>, opts: { clickEarly?: boolean } = {}) {
+  const d = await desktop(port, bridge);
+  d.ws.removeAllListeners("message");
+  const held = new Map<string, Array<() => void>>();
+  d.ws.on("message", (data, isBinary) => {
+    if (isBinary) return;
+    const msg = JSON.parse(String(data)) as Record<string, unknown>;
+    if (msg.t === "view") {
+      d.views.push(msg);
+      if (msg.op === "open") d.sendView({ state: "open", url: "https://example.com/" });
+      // Clic antes de que acabe la preparación.
+      if (msg.op === "pick" && opts.clickEarly) d.ws.send(JSON.stringify({ t: "picked", backendNodeId: FORM_ID }));
+      return;
+    }
+    if (msg.t !== "cmd") return;
+    d.cmds.push(msg);
+    const method = String(msg.method);
+    const out = reply(method, (msg.params ?? {}) as CdpParams);
+    const answer = () => d.ws.send(JSON.stringify({ t: "res", id: msg.id, result: out === "raw" ? {} : out }));
+    if (hold.has(method)) held.set(method, [...(held.get(method) ?? []), answer]);
+    else answer();
+    if (!opts.clickEarly && method === "Overlay.setInspectMode" && (msg.params as CdpParams).mode === "searchForNode") {
+      setTimeout(() => d.ws.send(JSON.stringify({ t: "evt", method: "Overlay.inspectNodeRequested", params: { backendNodeId: FORM_ID } })), 5);
+    }
+  });
+  const release = (method: string) => {
+    for (const fn of held.get(method) ?? []) fn();
+    held.delete(method);
+  };
+  return { d, held, release };
+}
+
+test("cuarta revisión: el plazo sigue vivo tras el clic; un resaltado colgado no deja `take` ocupado", async () => {
+  const { port, bridge, session } = await harness({ limits: { pickMs: 60 } });
+  const { d } = await heldDesktop(port, bridge, new Set(["Overlay.highlightNode"]));
+  const who = Symbol("dueño");
+  await session.open(who);
+  await assert.rejects(session.pick(who, new AbortController().signal), isCode("canceled"));
+  // Libre para capturar; y como el resaltado pudo pintarse, se quita (y se confirma) antes de la captura de pantalla.
+  await session.take(who, { region: "viewport" }, hooks()).catch(() => {});
+  const order = d.cmds.map((c) => c.method);
+  const hide = order.indexOf("Overlay.hideHighlight");
+  const shot = order.indexOf("Page.captureScreenshot");
+  assert.ok(hide >= 0 && (shot === -1 || hide < shot), order.join(","));
+  d.ws.close();
+});
+
+test("cuarta revisión: un clic anterior al fin de la preparación seguido de una recarga no confirma el nodo", async () => {
+  const { port, bridge, session } = await harness();
+  const { d, release } = await heldDesktop(port, bridge, new Set(["Overlay.setInspectMode"]), { clickEarly: true });
+  const who = Symbol("dueño");
+  await session.open(who);
+  const picking = session.pick(who, new AbortController().signal);
+  await waitFor(() => d.cmds.some((c) => c.method === "Overlay.setInspectMode"));
+  // Recarga de la misma URL antes del acuse de la preparación.
+  d.ws.send(JSON.stringify({ t: "evt", method: "Page.frameNavigated", params: { frame: { id: "F1" } } }));
+  await new Promise((r) => setTimeout(r, 30));
+  release("Overlay.setInspectMode");
+  await assert.rejects(picking, isCode("canceled"));
+  assert.equal(session.view().picked, false);
+  d.ws.close();
+});
+
+test("cuarta revisión: «Elemento padre» no confirma tras navegar y su plazo libera la sesión", async () => {
+  const { port, bridge, session } = await harness({ limits: { parentMs: 80 } });
+  const hold = new Set<string>();
+  const { d, release } = await heldDesktop(port, bridge, hold);
+  const who = Symbol("dueño");
+  await session.open(who);
+  await session.pick(who, new AbortController().signal);
+  // 1) Navegación mientras se resalta el padre: no se confirma una etiqueta caducada.
+  hold.add("Overlay.highlightNode");
+  const parent = session.pickParent(who);
+  await waitFor(() => d.cmds.filter((c) => c.method === "Overlay.highlightNode").length === 2);
+  d.ws.send(JSON.stringify({ t: "evt", method: "Page.frameNavigated", params: { frame: { id: "F1" } } }));
+  await new Promise((r) => setTimeout(r, 20));
+  release("Overlay.highlightNode");
+  await assert.rejects(parent, isCode("canceled"));
+  assert.equal(session.view().picked, false);
+  // 2) Sin respuesta: el plazo la cancela y capturar ya no da `busy`.
+  hold.delete("Overlay.highlightNode");
+  await session.pick(who, new AbortController().signal);
+  assert.equal(session.view().picked, true);
+  hold.add("DOM.resolveNode");
+  await assert.rejects(session.pickParent(who), isCode("canceled"));
+  hold.delete("DOM.resolveNode");
+  release("DOM.resolveNode");
+  const out = await session.take(who, { region: "viewport" }, hooks()).then(() => "ok", (e: unknown) => (e instanceof CaptureError ? e.code : "otro"));
+  assert.notEqual(out, "busy");
   d.ws.close();
 });
