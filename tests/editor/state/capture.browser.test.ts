@@ -174,3 +174,9 @@ test("textos del historial: sin esquema, con el tipo en el nombre accesible y ho
   assert.equal(historyWhen(new Date(2026, 11, 4, 22, 30).getTime(), now), "ayer, 22:30");
   assert.equal(historyWhen(new Date(2026, 0, 2).getTime(), now), "2/1/2026");
 });
+
+test("revisión final: perder la conexión vacía el historial del editor (es de la conexión anterior)", () => {
+  const s = reduceCapture({ ...open(), history: entries }, { type: "disconnected" });
+  assert.equal(s.history, null);
+  assert.deepEqual(captureSuggestions({ ...s, embedded: true, browser: "open" }), []);
+});

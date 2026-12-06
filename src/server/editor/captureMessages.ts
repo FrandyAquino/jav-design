@@ -299,7 +299,7 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
       if (!ws || laneOf(ws) !== lane) return;
       // Historial: solo `origen + ruta` de páginas http(s) que la persona tiene abiertas (nunca query ni fragmento), y
       // solo al cambiar de página: otros cambios de estado (elegir, cargar, DevTools) no vuelven a registrar la misma
-      // visita, que pudo borrarse o ser de cuando «Recordar sesiones» estaba apagado.
+      // visita, que la persona pudo haber quitado del historial.
       const href = v?.state === "open" && typeof v.href === "string" ? v.href : null;
       if (href !== lastVisit.get(lane)) {
         lastVisit.set(lane, href);

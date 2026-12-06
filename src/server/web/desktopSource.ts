@@ -263,7 +263,8 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     if (n.t === "view") {
       const wasOpen = state === "open";
       const hadDevtools = devtools;
-      if (n.url !== rawUrl || n.state !== "open") pageEpoch += 1;
+      // Otra página, vista cerrada o DevTools que cambian (el depurador se suelta y vuelve): lo de antes ya no vale.
+      if (n.url !== rawUrl || n.state !== "open" || n.devtools !== devtools) pageEpoch += 1;
       if (n.url !== rawUrl) {
         // Otra página: el elemento elegido y el aviso de bloqueo ya no valen.
         picked = null;
@@ -484,7 +485,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
         });
       // El resaltado del elegido se pintaría en la captura de pantalla (fantasma y recortes, también «Página entera»):
       // fuera y confirmado antes de pedir nada; si no se puede quitar, no se captura. Ya con la cancelación registrada.
-      await guard(unhighlight(c));
+      await guard(unhighlight(c, ctrl.signal));
       const frames = await guard(client.send("Page.getFrameTree", {}, sid));
       const frameId = rec(rec(rec(frames).frameTree).frame).id;
       if (typeof frameId !== "string" || !frameId) throw new CaptureError("convert");
@@ -543,12 +544,15 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     }
   }
   /** Quita el resaltado y lo confirma; lanza si el escritorio no lo quitó (el llamante decide). */
-  async function unhighlight(c: DesktopConnection): Promise<void> {
+  async function unhighlight(c: DesktopConnection, signal: AbortSignal): Promise<void> {
     if (!highlighted) return;
     const gen = overlayGen;
+    // Entre una orden y otra: una captura ya cancelada, o un resaltado nuevo (de otra operación), no se toca.
+    const stale = () => signal.aborted || overlayGen !== gen;
     try {
       // Sale del modo de inspección (por si una elección cancelada no llegó a confirmarlo) y quita el resaltado.
       await c.cdp.send("Overlay.setInspectMode", { mode: "none", highlightConfig: HIGHLIGHT }, DESKTOP_MAIN_SESSION);
+      if (stale()) return;
       await c.cdp.send("Overlay.hideHighlight", {}, DESKTOP_MAIN_SESSION);
     } catch (e) {
       log("escritorio:quitarResaltado");
@@ -758,6 +762,8 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       if (pageEpoch !== epoch) throw new CaptureError("canceled");
       const label = await abortable(labelOf(c, id));
       ctrl.signal.throwIfAborted();
+      // Primero se sale del modo de inspección (y se espera su acuse): salir después borraría el resaltado del elegido.
+      await abortable(c.cdp.send("Overlay.setInspectMode", { mode: "none", highlightConfig: HIGHLIGHT }, sid));
       await abortable(highlight(c, id));
       // Cancelada o con otra página mientras se resaltaba: no se confirma (el resaltado lo quita la próxima captura o
       // la navegación).
@@ -780,9 +786,11 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       signal.removeEventListener("abort", onAbort);
       for (const off of offs) off();
       if (picking === ctrl) picking = null;
-      if (!c.closed()) {
+      // Elegida: ya salió del modo de inspección antes de resaltar. Si no, se sale aquí (sin esperar: la próxima captura
+      // vuelve a salir y lo confirma, porque la obligación de limpiar sigue en pie).
+      if (!c.closed() && !ok) {
         void c.cdp.send("Overlay.setInspectMode", { mode: "none", highlightConfig: HIGHLIGHT }, sid).catch(() => {});
-        if (!ok) c.view({ t: "view", op: "pickCancel" });
+        c.view({ t: "view", op: "pickCancel" });
       }
     }
   }

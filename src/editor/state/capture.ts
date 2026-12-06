@@ -305,6 +305,8 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
         browser: "closed",
         url: null,
         blocked: null,
+        // El historial es de la conexión perdida (otro servidor al volver): se pide otra vez a la nueva.
+        history: null,
         ...(wasActive ? { error: CAPTURE_ERROR_MESSAGES.disconnected, errorCode: "disconnected" as const } : {}),
       };
     }

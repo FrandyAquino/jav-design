@@ -814,3 +814,59 @@ test("quinta revisión: cada operación usa su propio grupo de objetos CDP", asy
   for (const g of groups) assert.match(g, /^jav-pick-\d+$/);
   d.ws.close();
 });
+
+test("revisión final: elegir sale del modo de inspección antes de resaltar; nada lo borra después", async () => {
+  const { port, bridge, session } = await harness();
+  const { d } = await heldDesktop(port, bridge, new Set());
+  const who = Symbol("dueño");
+  await session.open(who);
+  await session.pick(who, new AbortController().signal);
+  await new Promise((r) => setTimeout(r, 20));
+  const order = d.cmds.map((c) => `${c.method}${c.method === "Overlay.setInspectMode" ? `:${(c.params as CdpParams).mode}` : ""}`);
+  const lastHighlight = order.lastIndexOf("Overlay.highlightNode");
+  const none = order.lastIndexOf("Overlay.setInspectMode:none");
+  assert.ok(none >= 0 && none < lastHighlight, order.join(","));
+  assert.deepEqual(order.slice(lastHighlight + 1).filter((m) => m.startsWith("Overlay.")), [], "nada borra el resaltado al terminar");
+  d.ws.close();
+});
+
+test("revisión final: una captura cancelada con la salida de inspección pendiente no oculta el resaltado de un padre nuevo", async () => {
+  const { port, bridge, session } = await harness();
+  const hold = new Set<string>();
+  const { d, release } = await heldDesktop(port, bridge, hold);
+  const who = Symbol("dueño");
+  await session.open(who);
+  await session.pick(who, new AbortController().signal);
+  hold.add("Overlay.setInspectMode");
+  const ctrl = new AbortController();
+  const take = session.take(who, { region: "viewport" }, hooks(ctrl.signal));
+  await waitFor(() => d.cmds.filter((c) => c.method === "Overlay.setInspectMode").length >= 3);
+  ctrl.abort(new CaptureError("canceled"));
+  await assert.rejects(take);
+  hold.delete("Overlay.setInspectMode");
+  await session.pickParent(who);
+  const before = d.cmds.length;
+  release("Overlay.setInspectMode");
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(d.cmds.slice(before).some((c) => c.method === "Overlay.hideHighlight"), false, "la captura cancelada no manda hideHighlight");
+  d.ws.close();
+});
+
+test("revisión final: DevTools abiertas y cerradas antes del acuse invalidan «Elemento padre»", async () => {
+  const { port, bridge, session } = await harness();
+  const hold = new Set<string>();
+  const { d, release } = await heldDesktop(port, bridge, hold);
+  const who = Symbol("dueño");
+  await session.open(who);
+  await session.pick(who, new AbortController().signal);
+  hold.add("Overlay.highlightNode");
+  const parent = session.pickParent(who);
+  await waitFor(() => d.cmds.filter((c) => c.method === "Overlay.highlightNode").length === 2);
+  d.sendView({ devtools: true });
+  await waitFor(() => session.view().devtools === true);
+  d.sendView({ devtools: false });
+  await waitFor(() => session.view().devtools === false);
+  release("Overlay.highlightNode");
+  await assert.rejects(parent, isCode("canceled"));
+  d.ws.close();
+});

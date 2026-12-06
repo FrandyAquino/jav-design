@@ -36,7 +36,7 @@ export const CAPTURE_SEARCH_LIMITS = Object.freeze({
   queryChars: 256,
   /** Entrada de la barra antes de decidir (lo que pase de aquí se corta). */
   inputChars: 2048,
-  /** Entradas del historial (en memoria y en disco). */
+  /** Entradas del historial (solo en memoria del servidor). */
   historyEntries: 200,
   /** Texto de una entrada de página: `origen + ruta`. */
   visitChars: 512,
@@ -161,7 +161,7 @@ export function historyVisitOf(raw: unknown): string | null {
   return out.length <= CAPTURE_SEARCH_LIMITS.visitChars ? out : null;
 }
 
-/** Entrada con forma comprobada (al leer el archivo y al recibirla el editor), o null. */
+/** Entrada con forma comprobada (al recibirla el editor), o null. */
 export function historyEntryOf(x: unknown): CaptureHistoryEntry | null {
   if (!x || typeof x !== "object" || Array.isArray(x)) return null;
   const r = x as Record<string, unknown>;
