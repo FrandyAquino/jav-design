@@ -196,7 +196,9 @@ test("dialogo: diálogo y su fondo al final de la raíz; el menú «Resultado» 
   assert.equal(dialog!.abs, true);
   const order = textsOf(dialog!);
   assert.ok(order.indexOf("Interesado") > order.indexOf("Notas"), "el menú desplegado pinta después de «Notas»");
-  assert.ok(order.includes("Volver a llamar ▾"));
+  // El selector reparte etiqueta y flecha (justify-content: space-between): se importa como contenedor con dos piezas.
+  const at = order.indexOf("Volver a llamar");
+  assert.ok(at >= 0 && order[at + 1] === "▾", JSON.stringify(order));
   // Sin ayudante: no hay fondo y el diálogo sigue siendo el último.
   const bare = decode("dialogo", null).tree.root as Extract<WebNode, { k: "box" }>;
   assert.equal(bare.children.at(-1)!.k === "box" && (bare.children.at(-1) as { tag: string }).tag, "dialog");
@@ -382,7 +384,8 @@ test("dialogo modal con position: absolute: la capa superior real del ayudante (
   assert.deepEqual({ ...backdrop!.box }, { x: 0, y: 0, w: 1440, h: 900 });
   assert.equal(dlg!.tag, "dialog");
   assert.equal(dlg!.abs, true);
-  assert.ok(textsOf(dlg!).includes("Volver a llamar ▾"));
+  const texts = textsOf(dlg!);
+  assert.ok(texts.includes("Volver a llamar") && texts.includes("▾"), JSON.stringify(texts));
   assert.equal([...walk(up)].filter((n) => n.k === "box" && n.tag === "dialog").length, 1, "una sola vez");
 
   // Sin la capa superior enumerada (`topKnown` falso: solo cuentan los ids del plan) o enumerada sin él: no sube.

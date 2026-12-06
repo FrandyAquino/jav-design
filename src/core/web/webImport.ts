@@ -691,7 +691,8 @@ class Converter {
       align: top ? "start" : "center",
       padding: n.pad ? fieldPadding(n.pad, p.w, p.h, arrow ? SELECT_TEXT_INDENT : 0) : [0, 8],
     }, p);
-    if (n.tag === "button") frame.justify = "center";
+    // Botón de solo texto: su `text-align` (los del navegador centran; una fila de menú alinea a la izquierda).
+    if (n.tag === "button") frame.justify = n.font.align === "left" ? "start" : n.font.align === "right" ? "end" : "center";
     this.paint(n.style, p.w, p.h, frame);
     const kids: NodeInput[] = [];
     if (text) {

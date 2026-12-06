@@ -82,6 +82,7 @@ const FREEZE_DOM = `(() => {
   });
   // Se replica la interfaz, no el documento de prueba: el mundo del lienzo va vacío (está escalado y gasta el tope de capas).
   clone.querySelectorAll("[data-jav-world]").forEach(n => n.replaceChildren());
+  clone.querySelectorAll("[data-jav-label]").forEach(n => n.remove());
   clone.querySelectorAll("script, noscript, link[rel=stylesheet], link[rel=modulepreload], link[rel=preload], style").forEach(n => n.remove());
   clone.querySelectorAll("[src]").forEach(n => n.setAttribute("src", abs(n.getAttribute("src"), location.href)));
   const style = document.createElement("style");

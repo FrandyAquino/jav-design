@@ -215,6 +215,8 @@ const KEPT_PSEUDO: ReadonlySet<string> = new Set(SNAPSHOT_KEPT_PSEUDO);
 const PSEUDO_SLOT: Readonly<Record<string, number>> = { marker: 0, before: 1, after: 3 };
 
 const TAG_RE = /^[a-z0-9-]{1,16}$/;
+/** Hueco horizontal entre hijos de un `<button>` a partir del cual son piezas separadas, no una etiqueta. */
+const BUTTON_SPLIT_GAP = 24;
 /** `filter` con desenfoque: el único efecto de `filter` que Jav representa (`WebStyle.blur`). */
 const BLUR_RE = /\bblur\(/;
 const NON_SPACE = /\S/;
@@ -332,21 +334,28 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
 
   const lower = (i: number): string => nodes.name[i].toLowerCase();
   const isFragment = (i: number): boolean => nodes.type[i] === SNAPSHOT_NODE_TYPE.fragment;
-  // Un `<button>` con un icono (`svg`/`img`) o una caja pintada dentro (pista de un interruptor, chip), hasta 3 niveles,
-  // se compone como contenedor: como hoja solo quedaría su texto centrado y se perderían. Texto con tramos sin pintura
-  // propia sigue siendo campo de una etiqueta, como antes (v1 aplica la misma regla en `extract.ts · richButton`).
+  // Un `<button>` se compone como contenedor (no como hoja de una etiqueta centrada) cuando dentro lleva un icono
+  // (`svg`/`img`) o una caja pintada (pista de un interruptor, chip) hasta 6 niveles —los botones envuelven el icono en
+  // varios spans— o hijos separados (> 24 px: etiqueta a la izquierda y recuento a la derecha). Texto con tramos juntos
+  // y sin pintura (`Elige ▾`) sigue siendo campo de una etiqueta. v1 aplica la misma regla (`extract.ts · richButton`).
   const painted = (l: number): boolean => {
     const bg = style(l, "background-color");
     return (bg !== "" && bg !== "transparent" && !/^rgba\([^)]*,\s*0\)$/.test(bg)) || (style(l, "background-image") || "none") !== "none";
   };
   const richButton = (i: number, depth: number): boolean => {
+    let prevRight = Number.NaN;
     for (let c = firstChild[i]; c !== -1; c = nextSibling[c]) {
       if (nodes.type[c] !== SNAPSHOT_NODE_TYPE.element) continue;
       const kid = lower(c);
       if (kid === "svg" || kid === "img") return true;
       const l = layout.firstOfNode[c];
-      if (l >= 0 && painted(l)) return true;
-      if (depth < 3 && richButton(c, depth + 1)) return true;
+      if (l >= 0) {
+        if (painted(l)) return true;
+        const b = layout.bounds[l];
+        if (b.w > 0 && b.x - prevRight > BUTTON_SPLIT_GAP) return true;
+        if (b.w > 0) prevRight = b.x + b.w;
+      }
+      if (depth < 6 && richButton(c, depth + 1)) return true;
     }
     return false;
   };

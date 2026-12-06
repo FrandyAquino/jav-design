@@ -104,16 +104,20 @@ export function extractPage(o: ExtractOptions, cleanSvg: CleanSvgCopy): string {
   const SKIP: Record<string, true> = { script: true, style: true, template: true, noscript: true, head: true, meta: true, link: true, title: true, base: true };
   const PLACEHOLDER: Record<string, true> = { iframe: true, video: true, canvas: true, embed: true, object: true };
   const FIELD: Record<string, true> = { input: true, textarea: true, select: true, button: true };
-  // Un <button> con un icono o una caja pintada dentro (pista de un interruptor), hasta 3 niveles, se recorre como
-  // contenedor; texto con tramos sin pintura propia sigue siendo campo (misma regla que v2, `snapshotTree · leafAt`).
+  // Un <button> es contenedor con un icono, una caja pintada (hasta 6 niveles) o hijos separados > 24 px; texto con tramos
+  // juntos y sin pintura sigue siendo campo (misma regla que v2, `snapshotTree · richButton`).
   const richButton = (el: Element, depth: number): boolean => {
+    let prevRight = Number.NaN;
     for (let i = 0; i < el.children.length; i++) {
       const k = el.children[i];
       const t = k.tagName.toLowerCase();
       if (t === "svg" || t === "img") return true;
       const cs = getComputedStyle(k);
       if (!/^rgba\([^)]*,\s*0\)$|^transparent$/.test(cs.backgroundColor) || cs.backgroundImage !== "none") return true;
-      if (depth < 3 && richButton(k, depth + 1)) return true;
+      const r = k.getBoundingClientRect();
+      if (r.width > 0 && r.left - prevRight > 24) return true;
+      if (r.width > 0) prevRight = r.right;
+      if (depth < 6 && richButton(k, depth + 1)) return true;
     }
     return false;
   };

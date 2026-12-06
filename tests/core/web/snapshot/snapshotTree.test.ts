@@ -723,6 +723,19 @@ test("<button> con elementos dentro (icono, interruptor) es contenedor; solo con
   assert.deepEqual(shape(t), ["body", ["button", "svg", ["span#pista", "span"], ["span", "#Imanes"]], "button", ["button", ["span#pista2", "span"], ["span", "#Rejilla"]], "button"]);
   const [rich, plain, , inline] = t.root!.children as ComposedNode[];
   assert.equal(inline!.leaf, "field");
+
+  // Icono envuelto en tres spans (botón con fase de etiqueta) y fila con etiqueta y recuento separados: contenedores.
+  const deep = composeTree(
+    view([
+      { tag: "button", b: [0, 0, 40, 40], kids: [{ tag: "span", b: [0, 0, 40, 40], kids: [{ tag: "span", b: [0, 0, 40, 40], kids: [{ tag: "span", b: [0, 0, 40, 40], kids: [{ tag: "svg", b: [11, 11, 17, 17] }] }] }] }] },
+      { tag: "button", b: [0, 50, 300, 28], kids: [
+        { tag: "span", b: [8, 56, 120, 16], kids: [T("Aa Inter · 14 / 400", [8, 56, 120, 16])] },
+        { tag: "span", b: [270, 56, 22, 16], kids: [T("156", [270, 56, 22, 16])] },
+      ] },
+    ]),
+    VP,
+  );
+  assert.deepEqual(deep.root!.children.map((c) => c.leaf), [undefined, undefined]);
   assert.equal(rich!.leaf, undefined);
   assert.equal(rich!.children[0]!.leaf, "svg");
   assert.equal(plain!.leaf, "field");

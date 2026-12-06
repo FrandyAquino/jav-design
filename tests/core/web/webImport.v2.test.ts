@@ -153,13 +153,14 @@ test("casilla y opción se dibujan con nodos de Jav (tamaño medido, borde gris 
 
 test("campos v2 con padding medido: textarea arriba, input centrado, select con flecha", () => {
   const PAD = [10, 12, 10, 12];
-  const [area, input, select, plain, button] = kidsOf(
+  const [area, input, select, plain, button, menuRow] = kidsOf(
     treeOf([
       field({ tag: "textarea", text: "Una nota larga", box: { x: 0, y: 0, w: 328, h: 84 }, pad: PAD }),
       field({ text: "Juan", box: { x: 0, y: 100, w: 328, h: 42 }, pad: PAD }),
       field({ tag: "select", text: "Propuesta", box: { x: 0, y: 160, w: 328, h: 41 }, pad: PAD, arrow: true, font: { ...FONT, size: 15 } }),
       field({ tag: "select", text: "Sin flecha", box: { x: 0, y: 220, w: 328, h: 41 }, pad: PAD }),
-      field({ tag: "button", text: "Guardar", box: { x: 0, y: 280, w: 120, h: 40 } }),
+      field({ tag: "button", text: "Guardar", box: { x: 0, y: 280, w: 120, h: 40 }, font: { ...FONT, align: "center" } }),
+      field({ tag: "button", text: "Fila de menú", box: { x: 0, y: 330, w: 220, h: 32 } }),
     ]),
   );
   assert.equal(area?.layout, "vertical");
@@ -182,6 +183,7 @@ test("campos v2 con padding medido: textarea arriba, input centrado, select con 
   assert.equal(plain?.children?.length, 1, "appearance: none, sin flecha");
   assert.deepEqual(button?.padding, [0, 8], "un botón no cambia");
   assert.equal(button?.justify, "center");
+  assert.equal(menuRow?.justify, "start", "un botón con text-align: left no centra su etiqueta");
   // Lo que se aplica al documento: un nodo más por flecha y padding nunca mayor que el campo.
   const out = webImportOp(treeOf([field({ tag: "select", text: "X", box: { x: 0, y: 0, w: 20, h: 10 }, pad: [8, 30, 8, 30], arrow: true })]), opts, null);
   assert.equal(out.stats.nodes, 1 + 3);
