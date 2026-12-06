@@ -49,3 +49,38 @@ Lectura:
 - Prueba de regresión: `tests/editor/features/canvas/cullModel.test.ts` · «F1: buscar y validar una raíz no escala con
   el número de raíces» cuenta las lecturas de `Map` con 10 y con 2000 raíces; otras dos cubren «gana el último», ids que
   reaparecen y la memoización por versión.
+
+## Q2 · F3 — encajar sin montar la página; instancias por índice
+
+Cambio: `fitBoxes` reparte lo que se encuadra: raíces visibles con caja exacta del modelo o medida y vigente
+(`measuredRootBox`) no tocan el DOM; solo se montan (`materialize({ ids })`, ya no `{ full: true }`) y miden las demás
+(hug sin medir, ocultas, capas interiores, otras páginas), con el mismo código de antes. La expansión de instancias del
+editor busca el componente con `locateInEditor` (índice del snapshot) mediante la opción nueva `component` de
+`expandInstance`; sin ella sigue `locate` (exportación, servidor y MCP no cambian).
+
+Evidencia: `docs/perf/evidence/quickwins/q2-{before,q2}/` (antes = app previa a Q1; incluye Q1) · load 2,5 → 4,8 (antes),
+4,8 → 3,6 (Q2). Q1 solo, en la tabla anterior: fit a 10k 411 ms asentado; Q2 lo lleva a 289.
+
+| tamaño | escenario | síncrono p50 antes → después | latencia p50 antes → después | asentado p50 antes → después |
+|---|---|---|---|---|
+| 1000 | zoom-to-fit | 0.7 → 0.9 | 49.8 → 47.3 | 56.2 → 58.9 |
+| 10000 | zoom-to-fit | 0.8 → 1.0 | 423.4 → 244.2 | 470.9 → 288.5 |
+| 50000 | zoom-to-fit | 1.5 → 2.4 | 5259.9 → 602.9 | 5826.4 → 673.8 |
+
+Abrir (`meta.open.open`, ms hasta pintar mundo y capas): 1k 99–107 → 100; 10k 434–439 → 318–323; 50k 4469–4970 →
+1389–2380.
+
+Paridad de cámara (`scripts/perf/fit-parity.ts`, JSON en `evidence/quickwins/fit-parity/`): mismo resultado con ⌘0 al
+abrir, tras desplazarse con raíces desmontadas y repetido, y con ⇧2 sobre una raíz girada, una hug y varias (exacta,
+volteada, texto, instancia, grupo). Diferencias ≤ 0,2 px (redondeo de `getBoundingClientRect` de la app antigua en la
+girada); con el documento del arnés a 10k (zoom sin topar) la cámara es idéntica. Única diferencia observada: el
+encuadre **automático al abrir** a 10k daba zoom 0,052543 en la app antigua y 0,052466 en la nueva; el ⌘0 posterior
+de la app antigua da 0,052466, así que la nueva llega antes al valor estable (≈ 1,6 px en el borde a esa escala).
+
+Lectura: esperado 488 → ~10–50 ms a 10k. Medido 471 → 289 asentado (−39 %, por encima de la mitad del recorrido
+hacia el objetivo pero lejos de ≤ 50 ms). El resto es pintar el documento entero tras cambiar el zoom: con las cajas
+conocidas el encuadre en sí cuesta ~1 ms síncrono, pero a zoom 0,05 todo entra en la vista y se monta (1000 tarjetas
+con texto e instancia). Eso es S1/LOD, no F3. **Objetivo «fit a 10k ≤ 50 ms»: no alcanzado** con Q2 solo.
+
+Pruebas: `tests/editor/features/canvas/fitBoxes.test.ts` (reparto exacto/girada/medida/hug/texto/oculta/interior) e
+`instanceExpansion.test.ts` · «F3: la expansión del editor busca componentes por índice y da el mismo árbol que locate».

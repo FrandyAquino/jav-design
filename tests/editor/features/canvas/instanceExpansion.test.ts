@@ -109,3 +109,19 @@ test('un componente introducido por intercambio incluye sus propios intercambios
   assert.deepEqual(expanded, expandInstance(changed, instance));
   assert.equal(expanded?.children?.[0]?.children?.[0]?.children?.[0]?.text, 'Después');
 });
+
+test('F3: la expansión del editor busca componentes por índice y da el mismo árbol que locate', () => {
+  const { doc, instance } = fixture();
+  doc.pages[0]!.children[2]!.children!.push({ id: 'nested', type: 'instance', ref: 'nested-component' });
+  // Muchas raíces delante del componente: con locate cada instancia recorría todas.
+  const filler: JavNode[] = Array.from({ length: 2000 }, (_, i) => ({ id: `r${i}`, type: 'frame', width: 10, height: 10, children: [{ id: `r${i}-t`, type: 'text', text: 'x' }] }));
+  doc.pages.unshift({ id: 'before', name: 'Antes', children: filler });
+  const ids: string[] = [];
+  const lookup = (id: string) => {
+    ids.push(id);
+    return doc.pages.flatMap((p) => p.children).find((n) => n.id === id);
+  };
+  assert.deepEqual(expandInstance(doc, instance, 0, { component: lookup }), expandInstance(doc, instance));
+  assert.deepEqual(ids, ['component', 'nested-component'], 'una búsqueda por componente, anidados incluidos');
+  assert.deepEqual(createInstanceExpansionSelector(instance)({ doc }), expandInstance(doc, instance));
+});

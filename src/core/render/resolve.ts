@@ -106,6 +106,11 @@ export interface ExpansionOptions {
   profile?: ResponsiveProfile;
   prepare?: (instance: JavNode, path: string) => JavNode;
   expanded?: (instance: JavNode, root: JavNode, path: string) => void;
+  /**
+   * Búsqueda del componente por id, equivalente a `locate` (primera aparición en orden de documento). El editor la
+   * da con el índice de su snapshot inmutable: `locate` recorre el documento por instancia (F3). Sin ella, `locate`.
+   */
+  component?: (id: string) => JavNode | undefined;
 }
 
 /**
@@ -130,7 +135,7 @@ export function expandInstance(doc: JavDocument, inst: JavNode, depth = 0, optio
 function expand(doc: JavDocument, original: JavNode, depth: number, budget: ExpandBudget, path: string): JavNode | null {
   const inst = budget.options?.prepare?.(original, path) ?? original;
   if (depth > MAX_INSTANCE_DEPTH || !inst.ref) return null;
-  const comp = locate(doc, inst.ref)?.node;
+  const comp = budget.options?.component ? budget.options.component(inst.ref) : locate(doc, inst.ref)?.node;
   if (!comp || !comp.reusable) return null;
   if (budget.chain.has(comp.id) || budget.left <= 0) return null;
 
@@ -175,7 +180,8 @@ function expand(doc: JavDocument, original: JavNode, depth: number, budget: Expa
       const n = nodes[i];
       if (n.type === "instance") {
         const blocked = depth + 1 > MAX_INSTANCE_DEPTH || budget.left <= 0 || (n.ref !== undefined && budget.chain.has(n.ref));
-        const nestedPath = budget.options ? `${path}/${layerPath(root, n.id) ?? n.id}` : n.id;
+        // El camino solo lo leen `prepare`/`expanded`: sin ellos no se calcula.
+        const nestedPath = budget.options?.prepare || budget.options?.expanded ? `${path}/${layerPath(root, n.id) ?? n.id}` : n.id;
         const expanded = blocked ? null : expand(doc, { ...n }, depth + 1, budget, nestedPath);
         if (expanded) nodes[i] = expanded;
         else if (blocked) nodes[i] = inertInstance(n);

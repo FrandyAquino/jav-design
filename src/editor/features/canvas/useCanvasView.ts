@@ -1,10 +1,11 @@
 import { useCallback, useEffect, type RefObject } from "react";
 import { pageRoots } from "../../lib/doc.ts";
-import { materialize } from "../../lib/canvasMount.ts";
+import { materialize, measuredRootBox } from "../../lib/canvasMount.ts";
 import { nodeEl } from "../../lib/dom.ts";
 import { useEditor } from "../../state/store.ts";
 import { clampZoom } from "../../lib/camera.ts";
 import type { Point } from "./canvasDrag.ts";
+import { fitBoxes } from "./fitBoxes.ts";
 import { unionRect } from "./groupDrag.ts";
 import type { WorldRect } from "./snap.ts";
 
@@ -46,15 +47,21 @@ export function useCanvasView(viewportRef: RefObject<HTMLDivElement | null>) {
     // Página vacía: vista por defecto (no se hereda la cámara de la página anterior).
     if (kids.length === 0) return s.setCamera({ x: 80, y: 80, zoom: 0.6 });
     const ids = fitTarget ?? kids.map((n) => n.id);
-    // Las raíces lejanas pueden estar desmontadas (culling): se montan para medirlas y se sueltan después.
-    const release = await materialize(fitTarget ? { ids } : { full: true });
+    // Solo se montan y miden las raíces sin caja conocida: antes se montaba la página entera (488 ms con 10.000 nodos, F3).
+    const { known, measure } = fitBoxes(ids, kids, measuredRootBox);
     let box: WorldRect | null;
-    try {
-      // Mientras se montaba pudo llegar otra petición de encuadre o cambiar de página: gana la última.
-      if (useEditor.getState().fitRequest !== request || useEditor.getState().pageId !== s.pageId) return;
-      box = unionRect(ids.map((id) => nodeEl(id)).filter((el) => !!el).map(worldRectOf));
-    } finally {
-      release();
+    if (measure.length) {
+      // Las raíces lejanas pueden estar desmontadas (culling): se montan para medirlas y se sueltan después.
+      const release = await materialize({ ids: measure });
+      try {
+        // Mientras se montaba pudo llegar otra petición de encuadre o cambiar de página: gana la última.
+        if (useEditor.getState().fitRequest !== request || useEditor.getState().pageId !== s.pageId) return;
+        box = unionRect([...known, ...measure.map((id) => nodeEl(id)).filter((el) => !!el).map(worldRectOf)]);
+      } finally {
+        release();
+      }
+    } else {
+      box = unionRect(known);
     }
     if (!box) return;
     const r = vp.getBoundingClientRect();
