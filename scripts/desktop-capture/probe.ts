@@ -406,25 +406,26 @@ async function main(cfg: ProbeConfig): Promise<void> {
   );
   check("window.open nunca crea ventanas", BrowserWindow.getAllWindows().length === winsBefore && windowsCreated === createdBefore, `${BrowserWindow.getAllWindows().length - winsBefore} ventanas nuevas`);
 
-  // ── 8. DevTools. D13 supone que abrirlas suelta el depurador (→ `devtools: true` y reconexión al cerrarlas). Se mide
-  // lo que hace Electron de verdad: si lo suelta, la reconexión; si no, que el CDP de la captura sigue funcionando
-  // con DevTools abiertas y tras cerrarlas (sin reconexión que hacer).
+  // ── 8. DevTools. Abrirlas siempre se anuncia (`devtools: true`) y bloquea las órdenes CDP, se suelte o no el
+  // depurador (Electron 44 no lo suelta); al cerrarlas, la vista vuelve con el CDP funcionando (y se vuelve a
+  // adjuntar si se soltó).
   const c1 = v1.contents();
   const devtoolsFront = () => report.requests.filter((r) => r.url.startsWith("devtools://devtools/"));
   t = performance.now();
   c1.openDevTools({ mode: "detach", activate: false });
   const frontLoaded = await waitFor("interfaz de DevTools", () => devtoolsFront().some((r) => r.resourceType === "mainFrame" && r.cancel === false) && c1.isDevToolsOpened(), 8000).then(() => true, () => false);
   check("DevTools: su interfaz carga (misma sesión, permitida por captureNet)", frontLoaded && devtoolsFront().every((r) => r.cancel === false), `${devtoolsFront().length} peticiones devtools://`);
-  const detached = await waitFor("devtools: true", () => lastState()?.devtools === true, 3000).then(() => true, () => false);
-  report.metrics.devtoolsDetaches = detached ? 1 : 0;
-  if (detached) {
-    report.metrics.devtoolsDetectMs = Math.round(performance.now() - t);
-    const sendBlocked = await v1.view.send("Runtime.evaluate", { expression: "1", returnByValue: true }).then(() => false, () => true);
-    check("DevTools abiertas → devtools: true y el puente no manda órdenes", sendBlocked, `${report.metrics.devtoolsDetectMs} ms`);
-  } else {
-    const during = (await v1.view.send("Runtime.evaluate", { expression: "2+2", returnByValue: true }).catch(() => null)) as { result?: { value?: unknown } } | null;
-    check("DevTools abiertas: el depurador sigue adjunto (Electron 44 no lo suelta) y el CDP de la captura funciona", during?.result?.value === 4 && lastState()?.devtools === false, JSON.stringify(lastState()));
-  }
+  // La vista anuncia DevTools abiertas siempre (también si Electron no suelta el depurador, como en la 44) y desde ese
+  // momento no se manda ninguna orden CDP. Aparte se mide si el depurador se soltó de verdad (evento real, no el estado).
+  const announced = await waitFor("devtools: true", () => lastState()?.devtools === true, 3000).then(() => true, () => false);
+  report.metrics.devtoolsDetaches = c1.debugger.isAttached() ? 0 : 1;
+  report.metrics.devtoolsDetectMs = Math.round(performance.now() - t);
+  const sendBlocked = await v1.view.send("Runtime.evaluate", { expression: "1", returnByValue: true }).then(() => false, () => true);
+  check(
+    "DevTools abiertas → devtools: true y el puente no manda órdenes (se suelte o no el depurador)",
+    announced && sendBlocked,
+    `${report.metrics.devtoolsDetectMs} ms · depurador ${report.metrics.devtoolsDetaches ? "suelto" : "adjunto"}`,
+  );
   t = performance.now();
   c1.closeDevTools();
   const dtClosed = await waitFor("devtools: false", () => !c1.isDevToolsOpened() && lastState()?.devtools === false && lastState()?.state === "open", 8000).then(() => true, () => false);

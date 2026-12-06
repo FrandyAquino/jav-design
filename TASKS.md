@@ -663,7 +663,8 @@ Resultados y números en `docs/sprints/sprint-07-distribution.md` › «Vista de
 - [x] Estados de carga y fallo de carga de la vista (`loading`/`loadError`: «Sin conexión a internet…», «No se pudo cargar la página…»).
 - [ ] Modo navegador (Chrome con ventana): sin barra de dirección/búsqueda propia (su omnibox es el de Chrome); el historial sí registra sus visitas.
 - [ ] Exportar como PNG o HTML desde la barra (opcional): no hecho; la captura entra como capas (elemento, lo visible o página entera) por el camino de siempre.
-- [ ] Acreditación nativa (`check-desktop-capture.ts`) del navegador integrado: pendiente (manual, Electron real).
+- [x] Acreditación nativa (`check-desktop-capture.ts`) con el build de la rama: 99/102; las 3 fallas son la escala en Retina ya abierta (no de esta rama). DevTools anunciadas y CDP bloqueado aunque Electron 44 no suelte el depurador. Resultados en `docs/sprints/sprint-07-distribution.md`.
+- [ ] `check-desktop-capture.ts` sin comprobaciones propias de búsqueda, historial, «Elemento padre», Esc en la página y estados de carga (cubiertas en `npm test` con puente simulado).
 
 ## Ideas sin priorizar
 
