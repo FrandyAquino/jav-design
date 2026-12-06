@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, utimesSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { CAPTURE_SEARCH_LIMITS } from "../../../src/core/web/captureSearch.ts";
-import { CAPTURE_HISTORY_FILE, CaptureHistoryError, createCaptureHistory, type CaptureHistoryOptions } from "../../../src/server/web/captureHistory.ts";
+import { CAPTURE_HISTORY_FILE, CAPTURE_HISTORY_LOCK, CAPTURE_HISTORY_NOT_OWNER, CaptureHistoryError, createCaptureHistory, type CaptureHistoryOptions } from "../../../src/server/web/captureHistory.ts";
 
 const root = mkdtempSync(join(tmpdir(), "jav-capture-history-"));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -41,7 +41,8 @@ test("guarda búsquedas y páginas (origen + ruta) en 0600 dentro de una carpeta
   assert.deepEqual(file.entries.map((e) => [e.kind, e.text]), [["search", "recetas de pan"], ["visit", "https://ejemplo.com/a"]]);
   assert.equal(statSync(join(dir, CAPTURE_HISTORY_FILE)).mode & 0o777, 0o600);
   assert.equal(statSync(dir).mode & 0o777, 0o700);
-  assert.deepEqual(readdirSync(dir), [CAPTURE_HISTORY_FILE]);
+  // El archivo y el candado de propiedad (sin temporales).
+  assert.deepEqual(readdirSync(dir).sort(), [CAPTURE_HISTORY_FILE, CAPTURE_HISTORY_LOCK].sort());
   // Nada de la query ni del fragmento llega al disco.
   assert.doesNotMatch(readFileSync(join(dir, CAPTURE_HISTORY_FILE), "utf8"), /secreto|frag/);
   // Al volver a abrir se lee lo guardado.
@@ -217,19 +218,6 @@ test("lo efímero nunca desaloja lo guardado ni crea archivo al quitarlo", async
   assert.equal(existsSync(fresh2), false);
 });
 
-test("dos procesos con la misma carpeta: lo que uno vacía no lo repone el otro", async () => {
-  const dir = fresh();
-  const a = await createCaptureHistory({ dir, remember: () => true, log: quiet, writeDelayMs: 0 });
-  a.addSearch("vieja");
-  await a.flush();
-  const b = await createCaptureHistory({ dir, remember: () => true, log: quiet, writeDelayMs: 0 });
-  assert.equal(b.list().length, 1);
-  await a.clear();
-  b.addSearch("nueva");
-  await b.flush();
-  assert.deepEqual(fileOf(dir).entries.map((e) => e.text), ["nueva"]);
-});
-
 test("tope de bytes al escribir: el archivo siempre lo puede volver a leer", async () => {
   const dir = fresh();
   const h = await make(dir).history;
@@ -262,37 +250,6 @@ test("lo que llega mientras se escribe no se da por escrito: un borrado concurre
   assert.deepEqual(fileOf(dir).entries.map((e) => e.text).sort(), ["cuatro", "dos", "tres"]);
 });
 
-test("una lectura fallida al escribir no vacía el historial: el borrado falla y el archivo sigue igual", async () => {
-  const dir = fresh();
-  const h = await createCaptureHistory({ dir, remember: () => true, log: quiet, writeDelayMs: 0 });
-  h.addSearch("a");
-  h.addSearch("b");
-  await h.flush();
-  const before = readFileSync(join(dir, CAPTURE_HISTORY_FILE), "utf8");
-  // El archivo pasa a no poder leerse (EACCES): no se sabe qué contiene.
-  chmodSync(join(dir, CAPTURE_HISTORY_FILE), 0o000);
-  try {
-    await assert.rejects(h.remove(h.list()[0]!.id), (e: unknown) => e instanceof CaptureHistoryError);
-  } finally {
-    chmodSync(join(dir, CAPTURE_HISTORY_FILE), 0o600);
-  }
-  assert.equal(readFileSync(join(dir, CAPTURE_HISTORY_FILE), "utf8"), before);
-});
-
-test("dos procesos solapados: el vaciado de uno no lo repone la escritura del otro (candado entre procesos)", async () => {
-  const dir = fresh();
-  const a = await createCaptureHistory({ dir, remember: () => true, log: quiet, writeDelayMs: 0 });
-  a.addSearch("vieja");
-  await a.flush();
-  const b = await createCaptureHistory({ dir, remember: () => true, log: quiet, writeDelayMs: 0 });
-  b.addSearch("nueva");
-  // Las dos a la vez.
-  await Promise.all([a.clear(), b.flush()]);
-  const left = existsSync(join(dir, CAPTURE_HISTORY_FILE)) ? fileOf(dir).entries.map((e) => e.text) : [];
-  assert.equal(left.includes("vieja"), false, JSON.stringify(left));
-  assert.equal(existsSync(join(dir, "capture-history.lock")), false, "el candado se suelta");
-});
-
 test("carpeta privada como enlace con separador final: tampoco se lee ni se borra el destino", async () => {
   const outside = mkdtempSync(join(root, "fuera-"));
   writeFileSync(join(outside, CAPTURE_HISTORY_FILE), JSON.stringify({ v: 1, entries: [{ id: "0123456789abcdef", kind: "search", text: "ajeno", at: 1 }] }));
@@ -320,4 +277,92 @@ test("con el disco fallando lo pendiente no crece sin tope y, al volver, se escr
   const texts = fileOf(dir).entries.map((e) => e.text);
   assert.equal(texts.length, 51);
   assert.equal(texts[0], "q49");
+});
+
+// ── Tercera revisión: un solo escritor por carpeta privada ─────────────────────────────────────────────────
+
+test("otra instancia con la misma carpeta lee pero no escribe: lo suyo queda en memoria y no puede borrar lo guardado", async () => {
+  const dir = fresh();
+  const a = await createCaptureHistory({ dir, remember: () => true, log: quiet, writeDelayMs: 0 });
+  a.addSearch("de a");
+  await a.flush();
+  const b = await createCaptureHistory({ dir, remember: () => true, log: quiet, writeDelayMs: 0 });
+  assert.deepEqual(b.list().map((e) => e.text), ["de a"]);
+  b.addSearch("de b");
+  await b.flush();
+  assert.deepEqual(fileOf(dir).entries.map((e) => e.text), ["de a"], "b nunca escribe");
+  await assert.rejects(b.clear(), (e: unknown) => e instanceof CaptureHistoryError && e.message === CAPTURE_HISTORY_NOT_OWNER);
+  await assert.rejects(b.remove(b.list().find((e) => e.text === "de a")!.id), (e: unknown) => e instanceof CaptureHistoryError);
+  // Lo de b se queda en su memoria (y nunca en disco).
+  b.addSearch("de b otra");
+  assert.ok(b.list().some((e) => e.text === "de b otra"));
+  // El dueño vacía; b no lo repone después.
+  await a.clear();
+  b.addSearch("tarde");
+  await b.flush();
+  assert.equal(existsSync(join(dir, CAPTURE_HISTORY_FILE)), false);
+  await a.close();
+  assert.equal(existsSync(join(dir, CAPTURE_HISTORY_LOCK)), false, "el dueño suelta el candado al cerrar");
+});
+
+test("candado de un proceso muerto se retira; uno vivo nunca por antigüedad; solo lo suelta su dueño", async () => {
+  const dir = fresh();
+  mkdirSync(dir, { mode: 0o700 });
+  writeFileSync(join(dir, CAPTURE_HISTORY_LOCK), JSON.stringify({ pid: 999_999, token: "muerto" }));
+  const dead = await createCaptureHistory({ dir, remember: () => true, log: quiet, writeDelayMs: 0, alive: () => false });
+  dead.addSearch("hola");
+  await dead.flush();
+  assert.deepEqual(fileOf(dir).entries.map((e) => e.text), ["hola"]);
+  await dead.close();
+
+  const dir2 = fresh();
+  mkdirSync(dir2, { mode: 0o700 });
+  const lockPath = join(dir2, CAPTURE_HISTORY_LOCK);
+  writeFileSync(lockPath, JSON.stringify({ pid: 4242, token: "vivo" }));
+  // Viejo, pero su proceso vive: sigue siendo suyo.
+  const old = new Date(Date.now() - 3_600_000);
+  utimesSync(lockPath, old, old);
+  const other = await createCaptureHistory({ dir: dir2, remember: () => true, log: quiet, writeDelayMs: 0, alive: () => true });
+  other.addSearch("x");
+  await other.flush();
+  assert.equal(existsSync(join(dir2, CAPTURE_HISTORY_FILE)), false);
+  await other.close();
+  assert.equal(JSON.parse(readFileSync(lockPath, "utf8")).token, "vivo", "no suelta un candado ajeno");
+});
+
+test("el dueño vacía aunque el archivo no se pueda leer (no hace falta leerlo para borrarlo)", async () => {
+  const dir = fresh();
+  const h = await createCaptureHistory({ dir, remember: () => true, log: quiet, writeDelayMs: 0 });
+  h.addSearch("a");
+  h.addSearch("b");
+  await h.flush();
+  chmodSync(join(dir, CAPTURE_HISTORY_FILE), 0o000);
+  await h.clear();
+  assert.equal(existsSync(join(dir, CAPTURE_HISTORY_FILE)), false);
+  // Quitar una entrada tampoco lee: escribe la memoria del dueño.
+  h.addSearch("c");
+  h.addSearch("d");
+  await h.flush();
+  chmodSync(join(dir, CAPTURE_HISTORY_FILE), 0o000);
+  await h.remove(h.list().find((e) => e.text === "c")!.id);
+  chmodSync(join(dir, CAPTURE_HISTORY_FILE), 0o600);
+  assert.deepEqual(fileOf(dir).entries.map((e) => e.text), ["d"]);
+});
+
+test("con el disco fallando la memoria no crece: el tope es el de la lista (sin cola de operaciones)", async () => {
+  const dir = fresh();
+  const h = await createCaptureHistory({ dir, remember: () => true, log: quiet, writeDelayMs: 0 });
+  h.addSearch("base");
+  await h.flush();
+  chmodSync(dir, 0o500);
+  try {
+    for (let i = 0; i < 1500; i++) h.addSearch(`distinta ${i}`);
+    await h.flush();
+    assert.equal(h.list().length, CAPTURE_SEARCH_LIMITS.historyEntries);
+  } finally {
+    chmodSync(dir, 0o700);
+  }
+  await h.flush();
+  assert.equal(fileOf(dir).entries.length, CAPTURE_SEARCH_LIMITS.historyEntries);
+  assert.equal(fileOf(dir).entries[0]!.text, "distinta 1499");
 });

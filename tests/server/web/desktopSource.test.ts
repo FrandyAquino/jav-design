@@ -618,3 +618,48 @@ test("recomprobación: elegir, «Elemento padre» y capturar se excluyen; cancel
   assert.equal(session.view().picked, false);
   d.ws.close();
 });
+
+test("tercera revisión: navegar mientras se resalta no confirma un nodo de la página anterior; un resaltado colgado se cancela", async () => {
+  const { port, bridge, session } = await harness();
+  const d = await desktop(port, bridge);
+  d.ws.removeAllListeners("message");
+  let held: (() => void) | null = null;
+  d.ws.on("message", (data, isBinary) => {
+    if (isBinary) return;
+    const msg = JSON.parse(String(data)) as Record<string, unknown>;
+    if (msg.t === "view") {
+      d.views.push(msg);
+      if (msg.op === "open") d.sendView({ state: "open", url: "https://example.com/" });
+      return;
+    }
+    if (msg.t !== "cmd") return;
+    d.cmds.push(msg);
+    const method = String(msg.method);
+    const out = reply(method, (msg.params ?? {}) as CdpParams);
+    const answer = () => d.ws.send(JSON.stringify({ t: "res", id: msg.id, result: out === "raw" ? {} : out }));
+    if (method === "Overlay.highlightNode") held = answer;
+    else answer();
+    if (method === "Overlay.setInspectMode" && (msg.params as CdpParams).mode === "searchForNode") {
+      setTimeout(() => d.ws.send(JSON.stringify({ t: "evt", method: "Overlay.inspectNodeRequested", params: { backendNodeId: FORM_ID } })), 5);
+    }
+  });
+  const who = Symbol("dueño");
+  await session.open(who);
+  // 1) Navegación del marco principal mientras se resalta.
+  const first = session.pick(who, new AbortController().signal);
+  await waitFor(() => held !== null);
+  d.ws.send(JSON.stringify({ t: "evt", method: "Page.frameNavigated", params: { frame: { id: "F1" } } }));
+  await new Promise((r) => setTimeout(r, 30));
+  held!();
+  await assert.rejects(first, isCode("canceled"));
+  assert.equal(session.view().picked, false);
+  // 2) Resaltado que nunca responde: cancelar libera la sesión (capturar ya no da `busy`).
+  held = null;
+  const ctrl = new AbortController();
+  const second = session.pick(who, ctrl.signal);
+  await waitFor(() => held !== null);
+  ctrl.abort(new CaptureError("canceled"));
+  await assert.rejects(second, isCode("canceled"));
+  await assert.rejects(session.take(who, { region: "element" }, hooks()), (e: unknown) => e instanceof CaptureError && e.code !== "busy");
+  d.ws.close();
+});

@@ -172,3 +172,9 @@ test("recomprobación: `\\` en la ruta (no en la autoridad) es dirección; un ho
   assert.deepEqual(addressIntent("equipo。localhost:3000"), addressIntent("equipo.localhost:3000"));
   assert.equal((addressIntent("equipo.localhost:3000") as { url: string }).url, "http://equipo.localhost:3000/");
 });
+
+test("tercera revisión: un puerto con letras se busca, también con IDN", () => {
+  assert.equal(addressIntent("español.es:abc").kind, "search");
+  assert.equal(addressIntent("xn--espaol-zwa.es:abc").kind, "search");
+  assert.equal(addressIntent("español.es:8080").kind, "url");
+});

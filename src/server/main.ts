@@ -506,7 +506,7 @@ async function shutdown(reason: string) {
     await captureSession?.dispose().catch(() => {});
     await desktopCapture?.dispose().catch(() => {});
     desktopBridge?.dispose();
-    await captureHistory?.flush().catch(() => {});
+    await captureHistory?.close().catch(() => {});
     registries.dispose();
     await plugins.dispose().catch(() => {});
     await codeRuntime.dispose().catch(() => {});

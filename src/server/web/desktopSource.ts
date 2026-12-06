@@ -181,6 +181,8 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
   let highlighted = false;
   /** «Elemento padre» en curso (excluye capturar y elegir a la vez). */
   let parenting = false;
+  /** Sube con cada navegación del marco principal o cambio de página: un nodo elegido antes ya no vale. */
+  let pageEpoch = 0;
   let blocked: CaptureBlockKind | undefined;
   let picked: { backendNodeId: number; label: string } | null = null;
   let device: WebDevice | null = null;
@@ -251,6 +253,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     if (n.t === "view") {
       const wasOpen = state === "open";
       const hadDevtools = devtools;
+      if (n.url !== rawUrl || n.state !== "open") pageEpoch += 1;
       if (n.url !== rawUrl) {
         // Otra página: el elemento elegido y el aviso de bloqueo ya no valen.
         picked = null;
@@ -289,6 +292,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
   const onFrameNavigated = (params: CdpParams, sessionId?: string) => {
     if (sessionId !== DESKTOP_MAIN_SESSION || rec(params.frame).parentId !== undefined) return;
     highlighted = false;
+    pageEpoch += 1;
     if (!picked) return;
     picked = null;
     emit();
@@ -575,6 +579,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     const current = picked;
     if (!current) throw new CaptureError("noPage");
     parenting = true;
+    const epoch = pageEpoch;
     try {
       await c.cdp.send("DOM.enable", {}, DESKTOP_MAIN_SESSION);
       const parent = await parentOf(c, current.backendNodeId);
@@ -585,7 +590,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
         return current.label;
       }
       const label = await labelOf(c, parent);
-      if (picked !== current) throw new CaptureError("canceled");
+      if (picked !== current || pageEpoch !== epoch) throw new CaptureError("canceled");
       picked = { backendNodeId: parent, label };
       await highlight(c, parent);
       emit();
@@ -655,7 +660,8 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
         emit();
       }
       const chosen = new Promise<number>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new CaptureError("canceled")), limits.pickMs);
+        // El plazo cancela toda la elección (también una orden de preparación colgada), no solo la espera del clic.
+        const timer = setTimeout(() => ctrl.abort(new CaptureError("canceled")), limits.pickMs);
         timer.unref?.();
         const stop = () => {
           clearTimeout(timer);
@@ -687,28 +693,33 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       };
       ctrl.signal.addEventListener("abort", cancelView, { once: true });
       offs.push(() => ctrl.signal.removeEventListener("abort", cancelView));
-      // Cada orden de preparación espera su propia respuesta, o la cancelación (una orden colgada no retiene la elección;
-      // un `picked` temprano no salta un fallo de la preparación).
-      const prep = (method: string, params: CdpParams) =>
-        new Promise<CdpParams>((resolve, reject) => {
+      // Cada orden espera su propia respuesta o la cancelación: una orden colgada (preparación, medida, resaltado) no
+      // retiene la elección, y un `picked` temprano no salta un fallo de la preparación.
+      const abortable = <T>(p: Promise<T>) =>
+        new Promise<T>((resolve, reject) => {
+          p.catch(() => {});
           if (ctrl.signal.aborted) return reject(ctrl.signal.reason);
           const stop = () => reject(ctrl.signal.reason);
           ctrl.signal.addEventListener("abort", stop, { once: true });
-          c.cdp.send(method, params, sid).then(
+          p.then(
             (v) => (ctrl.signal.removeEventListener("abort", stop), resolve(v)),
             (e: unknown) => (ctrl.signal.removeEventListener("abort", stop), reject(e)),
           );
         });
-      await prep("DOM.enable", {});
-      await prep("Overlay.enable", {});
-      await prep("Overlay.setInspectMode", { mode: "searchForNode", highlightConfig: HIGHLIGHT });
+      await abortable(c.cdp.send("DOM.enable", {}, sid));
+      await abortable(c.cdp.send("Overlay.enable", {}, sid));
+      await abortable(c.cdp.send("Overlay.setInspectMode", { mode: "searchForNode", highlightConfig: HIGHLIGHT }, sid));
       const id = await chosen;
       ctrl.signal.throwIfAborted();
-      const label = await labelOf(c, id);
+      // La página en la que se hizo clic: si navega antes de confirmar, el nodo ya no es de la página que se ve.
+      const epoch = pageEpoch;
+      const label = await abortable(labelOf(c, id));
       ctrl.signal.throwIfAborted();
-      await highlight(c, id);
-      // Cancelada mientras se resaltaba: no se confirma (el resaltado lo quita la próxima captura o la navegación).
+      await abortable(highlight(c, id));
+      // Cancelada o con otra página mientras se resaltaba: no se confirma (el resaltado lo quita la próxima captura o
+      // la navegación).
       ctrl.signal.throwIfAborted();
+      if (pageEpoch !== epoch) throw new CaptureError("canceled");
       picked = { backendNodeId: id, label };
       ok = true;
       emit();

@@ -122,7 +122,15 @@ export function addressIntent(raw: unknown): AddressIntent {
     isLocalhostName(canonical) || IPV4.test(host) || (host.startsWith("[") && host.endsWith("]")) || HOSTNAME.test(canonical);
   if (!looksLikeHost) return search();
   // Con el host canónico (`equipo。localhost` = `equipo.localhost`: mismo protocolo); IPv6 tal cual.
-  return { kind: "url", url: normalizeUrlInput(`${host.startsWith("[") ? host : canonical}${s.slice(host.length)}`) };
+  const url = normalizeUrlInput(`${host.startsWith("[") ? host : canonical}${s.slice(host.length)}`);
+  // Solo una URL http(s) completa y válida (un puerto con letras, `host:abc`, se busca como texto).
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return search();
+  } catch {
+    return search();
+  }
+  return { kind: "url", url };
 }
 
 // ── Historial ───────────────────────────────────────────────────────────────────────────────────────────────

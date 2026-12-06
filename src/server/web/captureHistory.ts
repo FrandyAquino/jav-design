@@ -4,13 +4,15 @@
 // cambian los mensajes `capture:*` del WS del editor: nunca el RPC, el MCP ni los agentes.
 //
 // «Recordar sesiones» apagado: lo nuevo vive solo en memoria (entradas efímeras, aparte) y nunca llega al disco, tampoco
-// cuando la opción se vuelve a encender, ni desaloja lo guardado. Borrar sí escribe (solo quita).
+// cuando la opción se vuelve a encender, ni desaloja lo guardado.
 //
-// Cada escritura relee el archivo y le aplica las operaciones pendientes de este proceso (añadir, quitar, vaciar): otro
-// servidor con la misma carpeta privada no repone lo que este borró ni pierde lo que añadió (sin candado entre procesos:
-// la ventana es la de una lectura + `rename`). Una eliminación solo se da por hecha cuando llegó al disco; si falla,
-// queda pendiente y el siguiente intento la vuelve a escribir. La carpeta se comprueba antes de leer, escribir o borrar
-// (directorio propio, no un enlace); los componentes de más arriba son responsabilidad de quien fija `JAV_PRIVATE_DIR`.
+// Un solo escritor por carpeta privada: la primera vez que hace falta escribir, el servidor toma la propiedad del
+// historial (`capture-history.lock` con su pid y un token, creado con `O_EXCL`); otro servidor con la misma carpeta lo
+// lee al arrancar pero no escribe (lo suyo queda en memoria y borrar lo guardado se rechaza con un texto fijo). Un
+// candado solo se retira si su proceso ya no existe (nunca por antigüedad), y solo lo suelta quien tiene su token. La
+// memoria del dueño es la verdad: cada escritura sustituye el archivo con ella; una eliminación solo se da por hecha
+// cuando llegó al disco. La carpeta se normaliza y se comprueba (directorio propio, no un enlace) antes de leer,
+// escribir o borrar; los componentes de más arriba son responsabilidad de quien fija `JAV_PRIVATE_DIR`.
 import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
 import { chmod, lstat, mkdir, open, rename, unlink } from "node:fs/promises";
@@ -26,8 +28,11 @@ import {
 } from "../../core/web/captureSearch.ts";
 
 export const CAPTURE_HISTORY_FILE = "capture-history.json";
+export const CAPTURE_HISTORY_LOCK = "capture-history.lock";
 /** Texto fijo de un fallo al borrar (nunca rutas ni detalles del sistema). */
 export const CAPTURE_HISTORY_FAILED = "No se pudo borrar el historial del navegador de captura. Revisa los permisos de la carpeta privada de Jav.";
+/** Otra instancia de Jav Design con la misma carpeta privada es la dueña del historial. */
+export const CAPTURE_HISTORY_NOT_OWNER = "El historial del navegador de captura lo gestiona otra instancia de Jav Design.";
 
 export class CaptureHistoryError extends Error {
   constructor(message: string) {
@@ -44,6 +49,8 @@ export interface CaptureHistoryOptions {
   now?(): number;
   /** Espera antes de escribir lo nuevo (agrupa visitas seguidas). */
   writeDelayMs?: number;
+  /** ¿Vive el proceso? (inyectable en pruebas). */
+  alive?(pid: number): boolean;
 }
 
 export interface CaptureHistory {
@@ -59,10 +66,11 @@ export interface CaptureHistory {
   clear(): Promise<void>;
   /** Escribe lo pendiente (al cerrar el servidor). */
   flush(): Promise<void>;
+  /** Escribe lo pendiente y suelta la propiedad del historial (al cerrar el servidor). */
+  close(): Promise<void>;
 }
 
 type Entry = CaptureHistoryEntry;
-type Op = { t: "add"; e: Entry } | { t: "remove"; kind: CaptureHistoryKind; text: string } | { t: "clear" };
 
 const errCode = (e: unknown) => (typeof (e as { code?: unknown })?.code === "string" ? (e as { code: string }).code : "desconocido");
 const keyOf = (e: { kind: CaptureHistoryKind; text: string }) => `${e.kind}\0${e.text}`;
@@ -81,12 +89,8 @@ async function checkDir(dir: string): Promise<boolean> {
   return true;
 }
 
-/**
- * Lee el archivo. `strict` (para escribir encima): un fallo de E/S o de la carpeta lanza en vez de leerse como vacío
- * (si no, una lectura fallida acabaría sustituyendo el historial por la lista vacía). Ausente o ilegible por su forma
- * (enorme, JSON roto, otra versión) sí cuenta como vacío: no se puede cargar nunca.
- */
-async function readFile(dir: string, log: (m: string) => void, strict = false): Promise<Entry[]> {
+/** Lee el archivo al arrancar; ausente, ilegible o sin forma cuenta como vacío (y se registra el código). */
+async function readFile(dir: string, log: (m: string) => void): Promise<Entry[]> {
   const max = CAPTURE_SEARCH_LIMITS.historyBytes;
   let handle;
   try {
@@ -110,50 +114,10 @@ async function readFile(dir: string, log: (m: string) => void, strict = false): 
     return r.v === 1 ? historyListOf(r.entries).sort((a, b) => b.at - a.at) : [];
   } catch (e) {
     if (errCode(e) === "ENOENT") return [];
-    if (strict && !(e instanceof SyntaxError)) throw e;
     log(`[captura] historial ignorado (${e instanceof SyntaxError ? "JSON no válido" : errCode(e)})`);
     return [];
   } finally {
     await handle?.close().catch(() => {});
-  }
-}
-
-export const CAPTURE_HISTORY_LOCK = "capture-history.lock";
-/** Candado entre procesos: plazo para conseguirlo y edad a partir de la cual uno abandonado se retira. */
-const LOCK_WAIT_MS = 3000;
-const LOCK_STALE_MS = 15_000;
-
-/**
- * Exclusión entre procesos de leer → aplicar → sustituir (otro servidor con la misma carpeta privada): un archivo
- * creado con `O_EXCL`. Uno más viejo que `LOCK_STALE_MS` (proceso muerto) se retira. Sin candado no se escribe.
- */
-async function withLock<T>(dir: string, fn: () => Promise<T>): Promise<T> {
-  if (!(await checkDir(dir))) {
-    await mkdir(dir, { recursive: true, mode: 0o700 });
-    await checkDir(dir);
-  }
-  const path = join(dir, CAPTURE_HISTORY_LOCK);
-  const end = Date.now() + LOCK_WAIT_MS;
-  for (;;) {
-    try {
-      const h = await open(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
-      await h.close();
-      break;
-    } catch (e) {
-      if (errCode(e) !== "EEXIST") throw e;
-      const st = await lstat(path).catch(() => null);
-      if (st && Date.now() - st.mtimeMs > LOCK_STALE_MS) {
-        await unlink(path).catch(() => {});
-        continue;
-      }
-      if (Date.now() > end) throw Object.assign(new Error("candado"), { code: "EBUSY" });
-      await new Promise((r) => setTimeout(r, 25));
-    }
-  }
-  try {
-    return await fn();
-  } finally {
-    await unlink(path).catch(() => {});
   }
 }
 
@@ -200,15 +164,72 @@ async function removeFile(dir: string): Promise<void> {
   });
 }
 
-/** Aplica las operaciones a una lista (más recientes primero, sin repetidos). */
-function applyOps(base: readonly Entry[], ops: readonly Op[]): Entry[] {
-  let out = [...base];
-  for (const op of ops) {
-    if (op.t === "clear") out = [];
-    else if (op.t === "remove") out = out.filter((e) => !(e.kind === op.kind && e.text === op.text));
-    else out = [op.e, ...out.filter((e) => keyOf(e) !== keyOf(op.e))];
+
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return errCode(e) === "EPERM";
   }
-  return out.sort((a, b) => b.at - a.at).slice(0, CAPTURE_SEARCH_LIMITS.historyEntries);
+}
+
+/** Lee el candado (pequeño, sin seguir enlaces): `{pid, token}` o null si no tiene forma. */
+async function readLock(path: string): Promise<{ pid: number; token: string } | null> {
+  let handle;
+  try {
+    handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const st = await handle.stat();
+    if (!st.isFile() || st.size > 256) return null;
+    const raw = JSON.parse((await handle.readFile()).toString("utf8")) as { pid?: unknown; token?: unknown };
+    return typeof raw.pid === "number" && Number.isSafeInteger(raw.pid) && raw.pid > 0 && typeof raw.token === "string" ? { pid: raw.pid, token: raw.token } : null;
+  } catch {
+    return null;
+  } finally {
+    await handle?.close().catch(() => {});
+  }
+}
+
+/**
+ * Intenta ser el dueño del historial: crea el candado con `O_EXCL`. Si existe y su proceso ya no vive, se retira y se
+ * vuelve a intentar una vez. Un candado sin forma reciente (otro proceso escribiéndolo ahora) cuenta como ajeno.
+ */
+async function acquireOwnership(dir: string, token: string, alive: (pid: number) => boolean): Promise<boolean> {
+  if (!(await checkDir(dir))) {
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    await checkDir(dir);
+  }
+  const path = join(dir, CAPTURE_HISTORY_LOCK);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const h = await open(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+      try {
+        await h.writeFile(JSON.stringify({ pid: process.pid, token }), "utf8");
+        await h.sync();
+      } finally {
+        await h.close();
+      }
+      return true;
+    } catch (e) {
+      if (errCode(e) !== "EEXIST") throw e;
+    }
+    const lock = await readLock(path);
+    if (lock === null) {
+      const st = await lstat(path).catch(() => null);
+      // Recién creado por otro (aún sin contenido): suyo. Viejo y sin forma: restos de un proceso muerto.
+      if (!st || Date.now() - st.mtimeMs < 5000) return false;
+    } else if (lock.token === token) return true;
+    else if (alive(lock.pid)) return false;
+    await unlink(path).catch(() => {});
+  }
+  return false;
+}
+
+/** Suelta el candado solo si sigue siendo el nuestro. */
+async function releaseOwnership(dir: string, token: string): Promise<void> {
+  const path = join(dir, CAPTURE_HISTORY_LOCK);
+  const lock = await readLock(path);
+  if (lock?.token === token) await unlink(path).catch(() => {});
 }
 
 export async function createCaptureHistory(options: CaptureHistoryOptions): Promise<CaptureHistory> {
@@ -223,33 +244,43 @@ export async function createCaptureHistory(options: CaptureHistoryOptions): Prom
   };
   const now = options.now ?? Date.now;
   const delay = options.writeDelayMs ?? 1000;
+  const alive = options.alive ?? processAlive;
+  const token = randomBytes(16).toString("hex");
 
-  /** Lo guardado (última lectura + lo pendiente de este proceso) y lo efímero, aparte. */
+  /** Lo guardado (la memoria del dueño es la verdad) y lo efímero, aparte. */
   let persisted: Entry[] = await readFile(dir, log);
   let ephemeral: Entry[] = [];
-  /** Operaciones de este proceso que aún no están en disco. */
-  let pending: Op[] = [];
+  /** `persisted` difiere del disco. */
+  let dirty = false;
+  /** null = aún no se intentó; true = dueño; false = otra instancia lo es. */
+  let owner: boolean | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let queue: Promise<unknown> = Promise.resolve();
 
-  /** Escribe lo pendiente sobre la última versión del archivo. Lanza si falla (lo pendiente se conserva). */
+  const ensureOwner = async (): Promise<boolean> => {
+    if (owner === true) return true;
+    owner = await acquireOwnership(dir, token, alive);
+    if (!owner) log("[captura] historial: otra instancia es la dueña; lo nuevo queda en memoria");
+    return owner;
+  };
+
+  /** Sustituye el archivo con la memoria. Lanza si falla (sigue `dirty`) o si otra instancia es la dueña. */
   const flushNow = (): Promise<void> => {
     if (timer) clearTimeout(timer);
     timer = null;
     const run = queue.then(async () => {
-      if (pending.length === 0) return;
-      // Lote fijo: lo que llegue mientras se escribe se queda para la siguiente vez (nunca se da por escrito).
-      const ops = [...pending];
-      const next = await withLock(dir, async () => {
-        const latest = await readFile(dir, log, true);
-        const out = applyOps(latest, ops);
-        if (out.length === 0) await removeFile(dir);
-        else await writeFile(dir, out);
-        return out;
-      });
-      const written = new Set(ops);
-      pending = pending.filter((op) => !written.has(op));
-      persisted = applyOps(next, pending);
+      if (!dirty) return;
+      if (!(await ensureOwner())) throw new CaptureHistoryError(CAPTURE_HISTORY_NOT_OWNER);
+      // Lo que cambie durante la escritura vuelve a marcar `dirty` (se escribe la siguiente vez).
+      dirty = false;
+      const snapshot = persisted;
+      try {
+        if (snapshot.length === 0) await removeFile(dir);
+        else await writeFile(dir, snapshot);
+      } catch (e) {
+        dirty = true;
+        throw e;
+      }
     });
     queue = run.catch(() => {});
     return run;
@@ -263,26 +294,12 @@ export async function createCaptureHistory(options: CaptureHistoryOptions): Prom
     timer.unref?.();
   };
 
-  /**
-   * Con el disco fallando, lo pendiente no crece sin tope: se queda lo posterior al último «vaciar» y, de cada entrada,
-   * solo su última operación (en su orden). Las operaciones conservadas son los mismos objetos (el lote en curso se
-   * sigue reconociendo).
-   */
-  const compact = () => {
-    if (pending.length <= CAPTURE_SEARCH_LIMITS.historyEntries * 2) return;
-    const lastClear = pending.map((op) => op.t).lastIndexOf("clear");
-    const tail = lastClear >= 0 ? pending.slice(lastClear) : pending;
-    const lastOf = new Map<string, Op>();
-    for (const op of tail) if (op.t !== "clear") lastOf.set(op.t === "add" ? keyOf(op.e) : keyOf(op), op);
-    pending = tail.filter((op) => op.t === "clear" || lastOf.get(op.t === "add" ? keyOf(op.e) : keyOf(op)) === op);
-  };
-
   const add = (kind: CaptureHistoryKind, text: string) => {
     const e: Entry = { id: randomBytes(8).toString("hex"), kind, text, at: now() };
-    if (options.remember()) {
-      pending.push({ t: "add", e });
-      compact();
-      persisted = applyOps(persisted, [{ t: "add", e }]);
+    // Sin propiedad del historial (otra instancia), lo nuevo también se queda en memoria.
+    if (options.remember() && owner !== false) {
+      persisted = [e, ...persisted.filter((x) => keyOf(x) !== keyOf(e))].slice(0, CAPTURE_SEARCH_LIMITS.historyEntries);
+      dirty = true;
       schedule();
     } else {
       // Efímero: nunca toca lo guardado (ni su hora ni su sitio en el tope).
@@ -304,9 +321,12 @@ export async function createCaptureHistory(options: CaptureHistoryOptions): Prom
   };
 
   const failed = (e: unknown, what: string): never => {
+    if (e instanceof CaptureHistoryError) throw e;
     log(`[captura] no se pudo ${what} el historial (${errCode(e)})`);
     throw new CaptureHistoryError(CAPTURE_HISTORY_FAILED);
   };
+
+  const flush = () => flushNow().catch((e: unknown) => log(`[captura] no se pudo guardar el historial (${e instanceof CaptureHistoryError ? "otraInstancia" : errCode(e)})`));
 
   return {
     list,
@@ -323,23 +343,41 @@ export async function createCaptureHistory(options: CaptureHistoryOptions): Prom
       if (target) {
         ephemeral = ephemeral.filter((e) => keyOf(e) !== keyOf(target));
         if (persisted.some((e) => keyOf(e) === keyOf(target))) {
-          pending.push({ t: "remove", kind: target.kind, text: target.text });
-          compact();
-          persisted = applyOps(persisted, [{ t: "remove", kind: target.kind, text: target.text }]);
+          if (owner === false) throw new CaptureHistoryError(CAPTURE_HISTORY_NOT_OWNER);
+          persisted = persisted.filter((e) => keyOf(e) !== keyOf(target));
+          dirty = true;
         }
       }
-      // También sin objetivo: una eliminación anterior que falló se vuelve a intentar (nunca un «ok» sin escribir).
-      if (pending.some((op) => op.t !== "add")) await flushNow().catch((e: unknown) => failed(e, "borrar del"));
+      // También sin objetivo: una eliminación anterior que falló se vuelve a escribir (nunca un «ok» sin escribir).
+      if (dirty) await flushNow().catch((e: unknown) => failed(e, "borrar del"));
       return list();
     },
     async clear() {
       ephemeral = [];
+      // Sin nada guardado ni archivo que tocar, no hace falta ser dueño (otra instancia no pierde nada).
+      const exists = await fileExists().catch((e: unknown) => failed(e, "borrar"));
+      if (persisted.length === 0 && !dirty && owner !== true && !exists) return;
+      if (owner === false) throw new CaptureHistoryError(CAPTURE_HISTORY_NOT_OWNER);
       persisted = [];
-      pending = [{ t: "clear" }];
+      dirty = true;
       await flushNow().catch((e: unknown) => failed(e, "borrar"));
     },
-    async flush() {
-      await flushNow().catch((e: unknown) => log(`[captura] no se pudo guardar el historial (${errCode(e)})`));
+    flush,
+    async close() {
+      await flush();
+      if (owner === true) await releaseOwnership(dir, token).catch(() => {});
+      owner = null;
     },
   };
+
+  async function fileExists(): Promise<boolean> {
+    try {
+      if (!(await checkDir(dir))) return false;
+      await lstat(join(dir, CAPTURE_HISTORY_FILE));
+      return true;
+    } catch (e) {
+      if (errCode(e) === "ENOENT") return false;
+      throw e;
+    }
+  }
 }
