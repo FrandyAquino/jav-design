@@ -34,6 +34,8 @@ import { useCanvasKeys } from "./useCanvasKeys.ts";
 import { useCanvasView } from "./useCanvasView.ts";
 import { useCanvasWheel } from "./useCanvasWheel.ts";
 import { useRootCulling } from "./useRootCulling.ts";
+import { LodLayer } from "./lod/LodLayer.tsx";
+import { useLod } from "./lod/useLod.ts";
 const DocumentOverview = lazy(() => import("../overview/DocumentOverview.tsx"));
 const DrawingOverlay = lazy(() => import("../drawing/DrawingOverlay.tsx"));
 const TeamPresenceOverlay = lazy(() => import("../teams/TeamPresenceOverlay.tsx"));
@@ -92,7 +94,9 @@ export function Canvas() {
   const [line, setLine] = useState<{ a: Point; b: Point } | null>(null);
   const view = useCanvasView(viewportRef);
   // Culling (Sprint 7 · requisito 8): solo las raíces que pueden verse, más las que una interacción necesita.
-  const mounted = useRootCulling(viewportRef, roots);
+  // Spike LOD: con zoom alejado, las raíces sin interacción se pintan desde mapas de bits.
+  const lod = useLod(viewportRef, roots);
+  const mounted = useRootCulling(viewportRef, roots, lod);
   const { space, alt } = useCanvasKeys(ctlRef);
 
   const ctl: CanvasCtl = {
@@ -148,6 +152,7 @@ export function Canvas() {
       {...libraryDropHandlers(ctl)}
     >
       <Suspense fallback={null}><HumanOverlay /></Suspense>
+      <LodLayer lod={lod} roots={roots} camera={camera} mounted={mounted} />
       <div
         key={pageId}
         data-jav-world=""

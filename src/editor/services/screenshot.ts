@@ -539,6 +539,16 @@ function isVisiblePage(world: HTMLElement | null, rootIds: string[]) {
  * sin `id`, la página `page` entera. Si el nodo o la página no es la visible, se monta en
  * `CaptureStage` fuera de pantalla, sin mover la vista de la persona. Sin overlays ni cursores.
  */
+/**
+ * Spike LOD (docs/perf/ULTRAREVIEW.md · §6): una región del mundo con lo que está montado, por la captura rápida
+ * (`selectionRasterCanvas`, sin copiar estilos computados), con fondo transparente. Devuelve la escala real.
+ */
+export async function rasterWorldRegion(region: WorldRect, scale: number, signal?: AbortSignal): Promise<{ canvas: HTMLCanvasElement; scale: number }> {
+  const world = worldEl();
+  if (!world) throw new Error("No hay lienzo que rasterizar");
+  return regionCanvas(world, zoomOf(world), region, scale, "transparent", signal, MAX_SIDE, true);
+}
+
 export async function screenshot(req: ScreenshotRequest, signal?: AbortSignal): Promise<ScreenshotResult> {
   signal?.throwIfAborted();
   const scale = clampScale(req.scale);

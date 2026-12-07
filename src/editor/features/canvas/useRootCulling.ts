@@ -7,6 +7,7 @@ import { useEditor } from "../../state/store.ts";
 import { createGroupZonesSelector } from "./agentColors.ts";
 import { LIVE_MS } from "./AgentPresence.tsx";
 import { measureRoot } from "./cullMeasure.ts";
+import { LOD_MOUNT_BUDGET } from "./lod/lodModel.ts";
 import {
   createValidity,
   cullGeometry,
@@ -38,7 +39,12 @@ const fontsSettled = () => typeof document === "undefined" || !document.fonts ||
  * Raíces de la página que se montan (Sprint 7 · requisito 8). `null` = todas (culling apagado). Las montadas sin
  * caja válida se miden tras pintar; las fijadas por una interacción, la presencia o una captura no se desmontan.
  */
-export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, roots: readonly JavNode[]): ReadonlySet<string> | null {
+export function useRootCulling(
+  viewportRef: RefObject<HTMLDivElement | null>,
+  roots: readonly JavNode[],
+  /** Spike LOD: raíces pintadas desde su mapa de bits (se desmontan si nada las fija) y la que está bajo el puntero. */
+  lod?: { covered: ReadonlySet<string>; hover: string | null; low: boolean },
+): ReadonlySet<string> | null {
   const enabled = useMemo(virtualizationEnabled, []);
   const doc = useEditor((s) => s.doc);
   const docId = useEditor((s) => s.docId);
@@ -68,6 +74,7 @@ export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, ro
   const cacheVersion = useRef(0);
   const invalidRoots = useMemo(createValidity, []);
   const previous = useRef<ReadonlySet<string>>(new Set());
+  const deferredMount = useRef(false);
 
   useLayoutEffect(() => attachCanvas(), []);
 
@@ -135,8 +142,9 @@ export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, ro
       add(j.parentId);
     }
     request.ids.forEach(add);
+    add(lod?.hover);
     return out;
-  }, [rootOf, selection, hover, editingText, cropId, pathEditId, patches, presence, presenceClock, zones, docId, assets, request]);
+  }, [rootOf, selection, hover, editingText, cropId, pathEditId, patches, presence, presenceClock, zones, docId, assets, request, lod?.hover]);
 
   // Reloj de la presencia: avanza cuando caduca la próxima viva (una nueva llega con `at` posterior: ya está viva).
   useLayoutEffect(() => {
@@ -159,14 +167,37 @@ export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, ro
 
   const mounted = useMemo((): ReadonlySet<string> | null => {
     if (!enabled || !doc || request.full || size.w === 0 || size.h === 0) return null;
-    return mountedRoots({
+    const result = mountedRoots({
       roots, bounds: geometry.bounds, keep: geometry.keep, pinned,
       inner: viewBox(camera, size.w, size.h, INNER_MARGIN),
       outer: viewBox(camera, size.w, size.h, OUTER_MARGIN),
       regions: request.regions,
       previous: previous.current,
     });
-  }, [enabled, doc, roots, geometry, pinned, camera, size, request]);
+    const covered = lod?.covered;
+    if (!covered?.size) return result;
+    const requested = (id: string) => {
+      if (pinned.has(id)) return true;
+      const b = geometry.bounds.get(id);
+      return !!b && b !== "empty" && request.regions.some((r) => r.x < b.x + b.w && b.x < r.x + r.w && r.y < b.y + b.h && b.y < r.y + r.h);
+    };
+    const out = new Set(result);
+    if (lod?.low) {
+      // Lo que pinta el mapa de bits no necesita DOM, salvo que algo lo fije o una captura pida su región.
+      for (const id of covered) if (!requested(id)) out.delete(id);
+      return out;
+    }
+    // Al acercarse: el DOM de las raíces con mapa de bits entra por tandas; mientras tanto se ve su mapa de bits.
+    let budget = LOD_MOUNT_BUDGET;
+    let deferred = false;
+    for (const id of result) {
+      if (previous.current.has(id) || !covered.has(id) || requested(id)) continue;
+      if (budget > 0) budget--;
+      else { out.delete(id); deferred = true; }
+    }
+    deferredMount.current = deferred;
+    return out;
+  }, [enabled, doc, roots, geometry, pinned, camera, size, request, lod?.covered, lod?.low, tick]);
 
   // Lo último pintado: la medida diferida lee esto, nunca el estado de un render todavía sin confirmar.
   const latest = useRef({ doc, roots, byId, rootOf, patches, previewRoot });
@@ -257,6 +288,11 @@ export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, ro
       if (stale) measureLater();
     }
     reportMounted(request.version);
+    // Spike LOD: quedan raíces por montar; la siguiente tanda en el próximo frame.
+    if (deferredMount.current) {
+      const raf = requestAnimationFrame(() => setTick((t) => t + 1));
+      return () => cancelAnimationFrame(raf);
+    }
   });
 
   return mounted;

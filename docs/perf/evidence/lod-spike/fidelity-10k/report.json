@@ -1,0 +1,97 @@
+{
+  "nodes": 10000,
+  "fidelity": {
+    "fit": {
+      "camera": {
+        "x": 252.13900756835938,
+        "y": 80,
+        "zoom": 0.05246639996767044
+      },
+      "cameraOff": {
+        "x": 252.13900756835938,
+        "y": 80,
+        "zoom": 0.05246639996767044
+      },
+      "mountedRootsWithLod": 0,
+      "mountedRootsDom": 1000,
+      "lod": {
+        "ready": true,
+        "covered": 1000,
+        "slices": 1000,
+        "batches": 9,
+        "rasterMs": 665.9999997615814,
+        "lastBatchAt": 1591
+      },
+      "w": 1480,
+      "h": 1450,
+      "sameSize": true,
+      "pixels": 2146000,
+      "anyPct": 36.4347,
+      "over32Pct": 23.6378,
+      "meanDelta": 20.9094,
+      "maxDelta": 211
+    },
+    "0.12": {
+      "camera": {
+        "x": 40,
+        "y": 40,
+        "zoom": 0.11999999731779099
+      },
+      "cameraOff": {
+        "x": 40,
+        "y": 40,
+        "zoom": 0.11999999731779099
+      },
+      "mountedRootsWithLod": 0,
+      "mountedRootsDom": 1000,
+      "lod": {
+        "ready": true,
+        "covered": 1000,
+        "slices": 1000,
+        "batches": 9,
+        "rasterMs": 644.400000333786,
+        "lastBatchAt": 1406.2000000476837
+      },
+      "w": 1480,
+      "h": 1452,
+      "sameSize": true,
+      "pixels": 2148960,
+      "anyPct": 41.3633,
+      "over32Pct": 18.2746,
+      "meanDelta": 15.094899999999999,
+      "maxDelta": 238
+    }
+  },
+  "invalidation": {
+    "on": {
+      "deltaFrame": {
+        "n": 10,
+        "p50": 13,
+        "max": 18.4
+      },
+      "deltaSync": {
+        "n": 10,
+        "p50": 0.8,
+        "max": 2
+      },
+      "bitmapBack": {
+        "n": 10,
+        "p50": 35.3,
+        "max": 48.3
+      }
+    },
+    "off": {
+      "deltaFrame": {
+        "n": 10,
+        "p50": 37,
+        "max": 46
+      },
+      "deltaSync": {
+        "n": 10,
+        "p50": 4.1,
+        "max": 6.8
+      }
+    }
+  },
+  "errors": []
+}

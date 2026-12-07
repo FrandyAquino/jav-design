@@ -40,6 +40,9 @@ const TRACE = !flag("no-trace");
 /** Escenarios que no se miden (comparaciones A/B rápidas): `--skip screenshot-page,undo,redo`. */
 const SKIP = new Set((arg("skip") ?? "").split(",").filter(Boolean));
 const WORK_ZOOM = Number(arg("zoom") ?? 0.6);
+/** Spike LOD: esperar a que termine de rasterizar antes de los escenarios con todo encajado / apagarlo (mismo build). */
+const WAIT_LOD = flag("wait-lod");
+const LOD_OFF = flag("lod-off");
 const APP = resolve(arg("app") ?? join(ROOT, "release/mac-arm64/Jav Design.app/Contents/MacOS/Jav Design"));
 const STAMP = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
 const OUT = resolve(arg("out") ?? join(ROOT, "docs/perf/evidence", STAMP));
@@ -464,13 +467,18 @@ async function suite(nodes: number, run: number) {
     memory.home = rssByRole(pids.app, pids.server);
     // Abrir documento: navegación al editor con el script de medida (página nueva, caché de código V8 caliente).
     const tNav = performance.now();
-    await session.open(INIT);
+    await session.open((LOD_OFF ? `try{localStorage.setItem("jav.lod","off")}catch{};` : `try{localStorage.removeItem("jav.lod")}catch{};`) + INIT);
     await until(() => page.evaluate<boolean>("__perf.open !== null"), 300_000, 20);
     const openInfo = await page.evaluate<Json>(`(()=>{const nav=performance.getEntriesByType('navigation')[0];const m=__perf.msgs;const doc=m.find(x=>x.kind==='doc'||x.kind==='doc:snapshot')||m[0];
       return {open:__perf.open,dcl:nav.domContentLoadedEventEnd,responseEnd:nav.responseEnd,docMsg:doc?{at:doc.at,bytes:doc.bytes,sync:doc.sync,frame:doc.frame,kind:doc.kind}:null,msgKinds:m.map(x=>x.kind+':'+x.bytes).slice(0,6)}})()`);
     meta.open = { harnessWallMs: r1(performance.now() - tNav), ...Object.fromEntries(Object.entries(openInfo).map(([k, v]) => [k, typeof v === "number" ? r1(v) : v])) };
     await until(() => page.evaluate(`!document.querySelector('[data-jav-icon-pending]') && document.fonts.status === 'loaded'`), 120_000);
     await sleep(1200);
+    if (WAIT_LOD && !LOD_OFF) {
+      const lod = await until(() => page.evaluate<Json>(`window.__javLod?.ready ? {...window.__javLod, now: performance.now()} : null`), 300_000, 50);
+      meta.lod = { ...lod, readyAfterOpenMs: r1(lod.lastBatchAt - (meta.open.open as number)), rasterMs: r1(lod.rasterMs), lastBatchAt: r1(lod.lastBatchAt), now: r1(lod.now) };
+      await sleep(500);
+    }
     meta.mountedAfterOpen = await page.evaluate(`(()=>{const w=document.querySelector('[data-jav-world]');return {roots:w.children.length,nodes:w.querySelectorAll('[data-jav-id]').length,allElements:document.getElementsByTagName('*').length,zoom:new DOMMatrix(w.style.transform).a}})()`);
     memory.afterOpen = { rss: rssByRole(pids.app, pids.server), heap: await page.send("Runtime.getHeapUsage"), dom: await page.send("Memory.getDOMCounters") };
     if (session.debugPort) side = await sideChannel(session.debugPort);
@@ -517,6 +525,19 @@ async function suite(nodes: number, run: number) {
     // 1) Estado al abrir: el editor encaja todo el documento (todo montado y visible). Peor caso de un lienzo DOM.
     await scenario("fit-pan", pan);
     await scenario("fit-zoom", zoom);
+    // Traza de los gestos con todo encajado justo después (al final la cámara ya no está encajada).
+    if (flag("trace-fit") && side) {
+      for (const [name, fn] of [["fit-pan", pan], ["fit-zoom", zoom]] as const) {
+        await side.traceStart();
+        await fn();
+        traces[`${name}@fit`] = await side.traceStop(join(RAW, `trace-${nodes}-${name}-fit.json`));
+      }
+      await page.send("Profiler.enable");
+      await page.send("Profiler.setSamplingInterval", { interval: 100 });
+      await page.send("Profiler.start"); await zoom();
+      const { profile } = await page.send("Profiler.stop");
+      const file = join(RAW, `cpu-${nodes}-fit-zoom-fit.cpuprofile`); writeFileSync(file, JSON.stringify(profile)); profiles.push(file);
+    }
 
     // 2) Zoom de trabajo (0,6: con los paneles abiertos el lienzo libre mide ≈ 840 px y caben ≥ 4 tarjetas) sobre la
     //    primera tarjeta, con ctrl+rueda como una persona.
