@@ -19,6 +19,12 @@ export type MoveDrag = {
   snap: SnapTargets | null;
   /** Hermanos visibles y no bloqueados: el espaciado inteligente (Sprint 6 · C) mide contra ellos. */
   peers: WorldRect[];
+  /**
+   * Ids cuyos imanes (`snap`/`peers`) aún no se han calculado. Recorrer los hermanos (todas las raíces de la página
+   * al mover una raíz) costaba ~0,8 ms a 10k y ~4 ms a 50k dentro del clic de seleccionar (F6); se calculan al
+   * empezar a mover de verdad, con el mismo DOM, porque un clic sin arrastre no los usa.
+   */
+  snapPending?: string[];
 };
 
 export type Drag = (

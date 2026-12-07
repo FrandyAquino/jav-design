@@ -6,7 +6,7 @@ import { useEditor } from "../../state/store.ts";
 import { isCanvasGestureCurrent } from "../../state/canvasGesture.ts";
 import { cancelGesture } from "./canvasPointerUp.ts";
 import { isZoomDrag } from "../../lib/camera.ts";
-import { activeRound, previewTransform, reorderTarget, screenGuides, type CanvasCtl } from "./canvasController.ts";
+import { activeRound, previewTransform, reorderTarget, screenGuides, snapContext, type CanvasCtl } from "./canvasController.ts";
 import { isTransformDrag, modsOf, type MoveDrag } from "./canvasDrag.ts";
 import { pick } from "./canvasNodes.ts";
 import { unionRect } from "./groupDrag.ts";
@@ -41,12 +41,25 @@ const sameSegments = (a: MeasureSegment[], b: MeasureSegment[]) =>
 const sameGaps = (a: WorldGap[], b: WorldGap[]) =>
   a.length === b.length && a.every((g, i) => g.axis === b[i]!.axis && g.from === b[i]!.from && g.to === b[i]!.to && g.cross === b[i]!.cross);
 
+/** Calcula una vez los imanes de un arrastre de mover que los dejó pendientes (`MoveDrag.snapPending`). */
+export function resolveMoveSnap(ctl: CanvasCtl, d: MoveDrag) {
+  const ids = d.snapPending;
+  const doc = useEditor.getState().doc;
+  if (!ids || !doc) return;
+  d.snapPending = undefined;
+  const snap = snapContext(ctl, doc, ids);
+  d.snap = snap.targets;
+  d.peers = snap.peers;
+}
+
 function moveSelection(ctl: CanvasCtl, d: MoveDrag, world: { x: number; y: number }, e: ReactPointerEvent) {
   const state = useEditor.getState();
   const rawX = world.x - d.start.x;
   const rawY = world.y - d.start.y;
   if (!d.moved && Math.abs(rawX) + Math.abs(rawY) < 2) return;
   d.moved = true;
+  // Al empezar a mover, antes de aplicar ningún patch: el mismo DOM que veía el clic.
+  resolveMoveSnap(ctl, d);
   const round = activeRound();
   let dx = rawX;
   let dy = rawY;

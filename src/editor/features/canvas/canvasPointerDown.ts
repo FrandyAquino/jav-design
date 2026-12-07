@@ -144,8 +144,8 @@ function beginPointerDown(ctl: CanvasCtl, e: ReactPointerEvent<HTMLDivElement>) 
       return { id, x: state.patches[id]?.x ?? n.x ?? 0, y: state.patches[id]?.y ?? n.y ?? 0 };
     });
     const box = unionRect(movable.map((id) => nodeEl(id)).filter((el) => !!el).map(ctl.worldRectOf));
-    const snap = snapContext(ctl, state.doc, movable);
-    ctl.drag.current = { kind: "move", start: world, items, moved: false, box, snap: snap.targets, peers: snap.peers, ...(choice.clickTarget ? { clickTarget: choice.clickTarget } : {}) };
+    // Imanes al primer movimiento real (`snapPending`): un clic de seleccionar no los usa.
+    ctl.drag.current = { kind: "move", start: world, items, moved: false, box, snap: null, peers: [], snapPending: movable, ...(choice.clickTarget ? { clickTarget: choice.clickTarget } : {}) };
     return;
   }
   // Hijo de un auto-layout: arrastrar lo reordena.
