@@ -58,7 +58,7 @@ function moveSelection(ctl: CanvasCtl, d: MoveDrag, world: { x: number; y: numbe
   const rawY = world.y - d.start.y;
   if (!d.moved && Math.abs(rawX) + Math.abs(rawY) < 2) return;
   d.moved = true;
-  // Al empezar a mover, antes de aplicar ningún patch: el mismo DOM que veía el clic.
+  // Al empezar a mover, antes de aplicar ningún patch de este gesto: documento y DOM del primer movimiento.
   resolveMoveSnap(ctl, d);
   const round = activeRound();
   let dx = rawX;
