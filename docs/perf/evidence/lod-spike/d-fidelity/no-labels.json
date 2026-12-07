@@ -1,0 +1,153 @@
+{
+  "bench10k-z0.1": {
+    "diff": {
+      "w": 860,
+      "h": 761,
+      "same": true,
+      "diffPct": 44.87,
+      "visiblePct": 4.71,
+      "maxDelta": 131,
+      "meanDelta": 7.1
+    },
+    "dom": {
+      "info": {
+        "lod": null,
+        "layer": false,
+        "tiles": 0,
+        "roots": 1001,
+        "nodes": 10849,
+        "zoom": 0.10000000149011612,
+        "dpr": 1
+      },
+      "readyMs": 2421,
+      "edit": {
+        "frames": 125,
+        "p50": 16.7,
+        "p95": 16.7,
+        "max": 16.7,
+        "over16": 30,
+        "over33": 0,
+        "lodAfter": null
+      }
+    },
+    "lod": {
+      "info": {
+        "lod": {
+          "ready": true,
+          "covered": 1001,
+          "slices": 1001,
+          "batches": 9,
+          "rasterMs": 693.2999999523163,
+          "lastBatchAt": 1578.1999998092651
+        },
+        "layer": true,
+        "tiles": 9,
+        "roots": 0,
+        "nodes": 0,
+        "zoom": 0.10000000149011612,
+        "dpr": 1
+      },
+      "readyMs": 2380,
+      "edit": {
+        "frames": 125,
+        "p50": 16.7,
+        "p95": 16.7,
+        "max": 16.8,
+        "over16": 34,
+        "over33": 0,
+        "lodAfter": {
+          "ready": true,
+          "covered": 1001,
+          "slices": 1001,
+          "batches": 10,
+          "rasterMs": 713.1999998092651,
+          "lastBatchAt": 2711.199999809265
+        }
+      }
+    }
+  },
+  "bench10k-z0.05": {
+    "diff": {
+      "w": 860,
+      "h": 761,
+      "same": true,
+      "diffPct": 8.97,
+      "visiblePct": 3.53,
+      "maxDelta": 134,
+      "meanDelta": 17.2
+    },
+    "dom": {
+      "info": {
+        "lod": null,
+        "layer": false,
+        "tiles": 0,
+        "roots": 1001,
+        "nodes": 10849,
+        "zoom": 0.05000000074505806,
+        "dpr": 1
+      },
+      "readyMs": 2314
+    },
+    "lod": {
+      "info": {
+        "lod": {
+          "ready": true,
+          "covered": 1001,
+          "slices": 1001,
+          "batches": 9,
+          "rasterMs": 647.7999999523163,
+          "lastBatchAt": 1460.7999999523163
+        },
+        "layer": true,
+        "tiles": 9,
+        "roots": 0,
+        "nodes": 0,
+        "zoom": 0.05000000074505806,
+        "dpr": 1
+      },
+      "readyMs": 2312
+    }
+  },
+  "cases-z0.1": {
+    "diff": {
+      "w": 860,
+      "h": 761,
+      "same": true,
+      "diffPct": 0.4,
+      "visiblePct": 0.04,
+      "maxDelta": 122,
+      "meanDelta": 7.7
+    },
+    "dom": {
+      "info": {
+        "lod": null,
+        "layer": false,
+        "tiles": 0,
+        "roots": 8,
+        "nodes": 21,
+        "zoom": 0.10000000149011612,
+        "dpr": 1
+      },
+      "readyMs": 2010
+    },
+    "lod": {
+      "info": {
+        "lod": {
+          "ready": true,
+          "covered": 7,
+          "slices": 7,
+          "batches": 1,
+          "rasterMs": 26.700000047683716,
+          "lastBatchAt": 228.90000009536743
+        },
+        "layer": true,
+        "tiles": 9,
+        "roots": 1,
+        "nodes": 6,
+        "zoom": 0.10000000149011612,
+        "dpr": 1
+      },
+      "readyMs": 2009
+    }
+  }
+}
