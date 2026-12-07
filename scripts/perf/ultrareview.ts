@@ -6,6 +6,7 @@
  *   npx tsx scripts/perf/ultrareview.ts [--sizes 100,1000,10000,50000] [--runs 3] [--cold 6]
  *     [--app "/ruta/Jav Design.app/Contents/MacOS/Jav Design"] [--out docs/perf/evidence/<id>]
  *     [--skip-cold] [--no-trace] [--profile 10000,50000] [--heap 10000] [--startup-trace] [--skip escenario,…]
+ *     [--text-commits N]
  *
  * Por tamaño y corrida: abrir documento, pan, zoom, seleccionar, shift-seleccionar, recuadro, arrastrar, mover con
  * flechas (+ guardado en disco), deshacer/rehacer, editar texto, paleta ⌘K, lote remoto (agente), capturas, encajar
@@ -40,6 +41,8 @@ const TRACE = !flag("no-trace");
 /** Escenarios que no se miden (comparaciones A/B rápidas): `--skip screenshot-page,undo,redo`. */
 const SKIP = new Set((arg("skip") ?? "").split(",").filter(Boolean));
 const WORK_ZOOM = Number(arg("zoom") ?? 0.6);
+/** Muestras extra de «confirmar texto» por corrida (`text-commit-repeat`, docs/perf/HISTORY.md); 0 = no se mide. */
+const TEXT_COMMITS = Number(arg("text-commits") ?? 0);
 /** Hoja CSS de prueba inyectada tras abrir (spikes de pintado: mide el techo de una regla sin tocar el editor). */
 const INJECT_CSS = arg("inject-css") ? readFileSync(resolve(arg("inject-css")!), "utf8") : undefined;
 const APP = resolve(arg("app") ?? join(ROOT, "release/mac-arm64/Jav Design.app/Contents/MacOS/Jav Design"));
@@ -652,6 +655,25 @@ async function suite(nodes: number, run: number) {
       return discrete(page, 1, () => escape(), { quietMs: 200 });
     });
     await escape(); await escape(); await sleep(200); await focusCanvas();
+    // Confirmar texto N veces (una muestra por corrida es poco): doble clic en un título, teclear y Escape medido.
+    if (TEXT_COMMITS > 0) await scenario("text-commit-repeat", async () => {
+      const enter = async (i: number) => {
+        const id = cards[3 + (i % 4)] ?? cards[3];
+        const p = id ? await pointOf(`${id}-title`) : null;
+        if (!p) throw new Error(`sin título visible para editar (${id})`);
+        await io.mouse("mouseMoved", p.x, p.y);
+        await io.mouse("mousePressed", p.x, p.y, { button: "left", buttons: 1, clickCount: 1 }); await io.mouse("mouseReleased", p.x, p.y, { button: "left", clickCount: 1 });
+        await io.mouse("mousePressed", p.x, p.y, { button: "left", buttons: 1, clickCount: 2 }); await io.mouse("mouseReleased", p.x, p.y, { button: "left", clickCount: 2 });
+        await sleep(300);
+        if (!(await page.evaluate<boolean>(`document.activeElement?.isContentEditable===true`))) throw new Error("no entró en edición de texto");
+        await io.key("End", "End", 35); await io.char("x"); await sleep(200);
+      };
+      await enter(0);
+      return discrete(page, TEXT_COMMITS, () => escape(), { quietMs: 200, between: async (i) => {
+        await sleep(400); await escape(); await sleep(200); await focusCanvas();
+        if (i + 1 < TEXT_COMMITS) await enter(i + 1);
+      } });
+    });
     await scenario("palette-open", () => discrete(page, 5, () => io.key("k", "KeyK", 75, MOD.meta), { between: async () => { await escape(); await sleep(200); await focusCanvas(); } }));
     await scenario("palette-type", async () => {
       await io.key("k", "KeyK", 75, MOD.meta); await sleep(300);

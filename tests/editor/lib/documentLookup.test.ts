@@ -175,3 +175,20 @@ test("las expansiones quedan ligadas al snapshot completo de overrides, propieda
   assert.equal(findResolvedInEditor(snapshots[0]!, "instance/label")?.text, "Override");
   assert.equal(findResolvedInEditor(snapshots[0]!, "other-instance/label")?.text, "Propiedad inicial");
 });
+
+test("muchos hermanos: la posición sale de una tabla por lista, no de recorrer los hermanos en cada consulta", () => {
+  // Hallazgo de la revisión cruzada (docs/perf/HISTORY.md): `indexOf` por consulta hacía O(N²) al ubicar una
+  // selección grande de raíces tras cada snapshot.
+  const doc = blankDocument("Hermanos");
+  const roots: JavNode[] = Array.from({ length: 3000 }, (_, i) => ({ id: `r${i}`, type: "rect", width: 1, height: 1 }));
+  let scans = 0;
+  Object.defineProperty(roots, "indexOf", { value: (...args: Parameters<JavNode[]["indexOf"]>) => { scans++; return Array.prototype.indexOf.apply(roots, args); } });
+  doc.pages[0]!.children = roots;
+  for (let i = 0; i < roots.length; i++) {
+    const at = locateInEditor(doc, `r${i}`)!;
+    assert.equal(at.index, i);
+    assert.equal(at.siblings, roots);
+    assert.equal(at.node, roots[i]);
+  }
+  assert.equal(scans, 0);
+});

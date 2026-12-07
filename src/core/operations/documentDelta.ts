@@ -1,5 +1,6 @@
 import { sameGuides } from "../model/canvasGuides.ts";
 import type { JavDocument, JavNode, JavPage, NodeType, PageGuide } from "../model/types.ts";
+import { deriveTreeIndex, PAGE_OWNER, treeIndex } from "../model/treeIndex.ts";
 
 /** Transport patches describe authoritative document data, not commands to replay.
  * Child order is an ID list, so moving/inserting nodes never retransmits sibling images.
@@ -52,30 +53,7 @@ function diff(a: unknown, b: unknown, path: string[], changes: ValueChange[]) {
 }
 
 /** Dueño de una lista de hijos: el id del nodo padre o `PAGE + id` de la página. */
-const PAGE = "\u0000page:";
-/** Nodos por id (en orden de recorrido) y el dueño de la lista que contiene a cada uno. */
-interface TreeState {
-  nodes: Map<string, JavNode>;
-  parent: Map<string, string>;
-}
-/** Un documento confirmado es inmutable: se indexa una vez por objeto, o se deriva del anterior al aplicar un delta. */
-const trees = new WeakMap<JavDocument, TreeState>();
-function treeOf(doc: JavDocument): TreeState {
-  let out = trees.get(doc);
-  if (out) return out;
-  const nodes = new Map<string, JavNode>();
-  const parent = new Map<string, string>();
-  const visit = (node: JavNode, owner: string) => {
-    if (nodes.has(node.id)) throw new Error("id de nodo duplicado");
-    nodes.set(node.id, node);
-    parent.set(node.id, owner);
-    node.children?.forEach((c) => visit(c, node.id));
-  };
-  for (const page of doc.pages) page.children.forEach((n) => visit(n, PAGE + page.id));
-  trees.set(doc, (out = { nodes, parent }));
-  return out;
-}
-const nodeMap = (doc: JavDocument) => treeOf(doc).nodes;
+const PAGE = PAGE_OWNER;
 
 const recordOf = (node: JavNode): RecordValue => {
   const { children, ...props } = node;
@@ -119,18 +97,88 @@ function sameNode(a: JavNode, b: JavNode): boolean {
 /** El servidor pide el mismo delta para publicar y para el punto de control de un encargo: se calcula una vez. */
 const lastDelta = new WeakMap<JavDocument, { after: JavDocument; delta: DocumentDelta }>();
 
+const pageRecords = new WeakMap<JavPage, RecordValue>();
+/** Registro de página (hijos por id), cacheado por identidad: una página intacta no se vuelve a convertir. */
+const pageRecord = (page: JavPage): RecordValue => {
+  let out = pageRecords.get(page);
+  if (!out) pageRecords.set(page, (out = { ...page, children: page.children.map((n) => n.id) }));
+  return out;
+};
+const rootOf = (doc: JavDocument): RecordValue => ({ ...doc, pages: doc.pages.map(pageRecord) });
+const uniquePages = (doc: JavDocument) => new Set(doc.pages.map((p) => p.id)).size === doc.pages.length;
+
 /**
- * Delta autoritativo entre dos documentos. Compara todos los nodos (no se fía de qué dice haber cambiado un lote),
- * pero solo construye registros y recorre en profundidad los que difieren (plan de rendimiento 2026-11-28 · C4).
+ * Delta autoritativo entre dos snapshots inmutables. No se fía de qué dice haber cambiado un lote: compara por
+ * identidad, que en un snapshot inmutable es exacta. Un nodo que es el mismo objeto que el del mismo id en `before`
+ * tiene el mismo contenido y el mismo subárbol, así que no se recorre; el resto pasa por `sameNode`/`diff` como
+ * siempre. Así el coste es O(lo que cambió) y no O(documento) (docs/perf/HISTORY.md). Deja derivado el índice de
+ * `after` para el próximo delta. Misma salida que `createDocumentDeltaFull` (salvo el orden de `removed`, que es un
+ * conjunto para quien lo aplica): `documentDeltaParity.test.ts` lo compara.
  * Quien lo reciba no debe mutarlo: puede ser el mismo objeto para dos llamadas con la misma pareja.
  */
 export function createDocumentDelta(before: JavDocument, after: JavDocument): DocumentDelta {
   const memo = lastDelta.get(before);
   if (memo?.after === after) return memo.delta;
-  const prev = nodeMap(before);
-  const next = nodeMap(after);
+  if (!uniquePages(before) || !uniquePages(after)) {
+    const delta = createDocumentDeltaFull(before, after);
+    lastDelta.set(before, { after, delta });
+    return delta;
+  }
+  const prev = treeIndex(before);
   const delta: DocumentDelta = { root: [], nodes: [], removed: [] };
-  const rootOf = (doc: JavDocument) => ({ ...doc, pages: doc.pages.map((p) => ({ ...p, children: p.children.map((n) => n.id) })) });
+  diff(rootOf(before), rootOf(after), [], delta.root);
+  const nodes = new Map<string, JavNode | null>();
+  const owners = new Map<string, string | null>();
+  /** Ids presentes en `after` que se han visitado (los intactos que no se visitan no pueden haberse borrado). */
+  const seen = new Set<string>();
+  /** Versiones antiguas de lo que cambió: sus hijos antiguos son los únicos candidatos a borrado. */
+  const changedOld: { children?: JavNode[] }[] = [];
+  const visit = (node: JavNode, owner: string) => {
+    if (seen.has(node.id)) throw new Error("id de nodo duplicado");
+    seen.add(node.id);
+    if (prev.owner(node.id) !== owner) owners.set(node.id, owner);
+    const old = prev.node(node.id);
+    if (old === node) return;
+    nodes.set(node.id, node);
+    if (!old || !sameNode(old, node)) {
+      const changes: ValueChange[] = [];
+      diff(old ? recordOf(old) : undefined, recordOf(node), [], changes);
+      if (changes.length) delta.nodes.push({ id: node.id, changes });
+    }
+    if (old) changedOld.push(old);
+    const children = node.children;
+    if (children) for (let i = 0; i < children.length; i++) visit(children[i]!, node.id);
+  };
+  const oldPages = new Map(before.pages.map((p) => [p.id, p]));
+  for (const page of after.pages) {
+    const old = oldPages.get(page.id);
+    oldPages.delete(page.id);
+    if (old === page) continue;
+    if (old) changedOld.push(old);
+    for (const node of page.children) visit(node, PAGE + page.id);
+  }
+  for (const old of oldPages.values()) changedOld.push(old);
+  // Un nodo antiguo que no aparece: su dueño antiguo cambió (o también se borró). Lo visitado sigue vivo; lo que
+  // cuelga de un nodo visitado lo revisa ese nodo si cambió, y si no cambió está intacto.
+  const sweep = (node: JavNode) => {
+    if (seen.has(node.id)) return;
+    delta.removed.push(node.id);
+    nodes.set(node.id, null);
+    owners.set(node.id, null);
+    if (node.children) for (const child of node.children) sweep(child);
+  };
+  for (const old of changedOld) if (old.children) for (const child of old.children) sweep(child);
+  deriveTreeIndex(after, prev, nodes, owners);
+  lastDelta.set(before, { after, delta });
+  return delta;
+}
+
+/** Algoritmo completo (compara todos los nodos de ambos documentos): respaldo con ids de página repetidos y
+ * referencia de las pruebas de paridad. */
+export function createDocumentDeltaFull(before: JavDocument, after: JavDocument): DocumentDelta {
+  const prev = index(before).originals;
+  const next = index(after).originals;
+  const delta: DocumentDelta = { root: [], nodes: [], removed: [] };
   diff(rootOf(before), rootOf(after), [], delta.root);
   for (const [id, node] of next) {
     const old = prev.get(id);
@@ -140,7 +188,6 @@ export function createDocumentDelta(before: JavDocument, after: JavDocument): Do
     if (changes.length) delta.nodes.push({ id, changes });
   }
   for (const id of prev.keys()) if (!next.has(id)) delta.removed.push(id);
-  lastDelta.set(before, { after, delta });
   return delta;
 }
 
@@ -171,7 +218,6 @@ function patch(value: unknown, changes: ValueChange[]): RecordValue {
 }
 
 const invalidTree = () => new Error("árbol de documento inválido");
-const rootRecord = (doc: JavDocument): RecordValue => ({ ...doc, pages: doc.pages.map((p) => ({ ...p, children: p.children.map((n) => n.id) })) });
 
 /**
  * Aplicación atómica e inmutable: los subárboles intactos conservan su identidad (el lienzo no los vuelve a pintar).
@@ -184,20 +230,20 @@ const rootRecord = (doc: JavDocument): RecordValue => ({ ...doc, pages: doc.page
  */
 export function applyDocumentDelta(source: JavDocument, delta: DocumentDelta): JavDocument {
   if (new Set(source.pages.map((p) => p.id)).size !== source.pages.length) return applyDocumentDeltaFull(source, delta);
-  const src = treeOf(source);
-  const root = patch(rootRecord(source), delta.root);
+  const src = treeIndex(source);
+  const root = patch(rootOf(source), delta.root);
   const removed = new Set<string>();
   for (const id of delta.removed) {
-    if (!src.nodes.has(id) || removed.has(id)) throw new Error("nodo eliminado desconocido");
+    if (src.node(id) === undefined || removed.has(id)) throw new Error("nodo eliminado desconocido");
     removed.add(id);
   }
   const records = new Map<string, RecordValue>();
   for (const entry of delta.nodes) {
-    const known = records.get(entry.id) ?? (removed.has(entry.id) ? undefined : src.nodes.get(entry.id));
+    const known = records.get(entry.id) ?? (removed.has(entry.id) ? undefined : src.node(entry.id));
     const base = records.has(entry.id) || !known ? known : recordOf(known as JavNode);
     records.set(entry.id, patch(base, entry.changes));
   }
-  const alive = (id: string) => records.has(id) || (src.nodes.has(id) && !removed.has(id));
+  const alive = (id: string) => records.has(id) || (src.node(id) !== undefined && !removed.has(id));
   const idList = (ids: unknown): string[] => {
     if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string")) throw new Error("lista de nodos inválida");
     return ids as string[];
@@ -229,7 +275,7 @@ export function applyDocumentDelta(source: JavDocument, delta: DocumentDelta): J
   for (const page of source.pages) if (!newPages.has(page.id)) changed.add(PAGE + page.id);
 
   // Un borrado (sin volver a crearse) tiene que salir de su lista: si esa lista no cambia, seguiría apuntándolo.
-  for (const id of removed) if (!records.has(id) && !changed.has(src.parent.get(id)!)) throw invalidTree();
+  for (const id of removed) if (!records.has(id) && !changed.has(src.owner(id)!)) throw invalidTree();
   // Cada hijo de una lista que cambia: vivo y en una sola lista.
   const listedBy = new Map<string, string>();
   for (const [owner, ids] of lists) {
@@ -242,19 +288,19 @@ export function applyDocumentDelta(source: JavDocument, delta: DocumentDelta): J
   const affected = new Set<string>([...listedBy.keys(), ...records.keys()]);
   for (const owner of changed) {
     if (owner.startsWith(PAGE)) oldPages.get(owner.slice(PAGE.length))?.children.forEach((n) => affected.add(n.id));
-    else src.nodes.get(owner)?.children?.forEach((n) => affected.add(n.id));
+    else src.node(owner)?.children?.forEach((n) => affected.add(n.id));
   }
   // Padre nuevo de un nodo vivo: su lista nueva, o la de siempre si esa lista no cambia.
   const parentOf = (id: string): string | undefined => {
     const listed = listedBy.get(id);
     if (listed !== undefined) return listed;
-    const old = src.parent.get(id);
+    const old = src.owner(id);
     return old !== undefined && !changed.has(old) ? old : undefined;
   };
   for (const id of affected) {
     if (!alive(id)) continue;
     const listed = listedBy.get(id);
-    const old = src.parent.get(id);
+    const old = src.owner(id);
     const stays = old !== undefined && !changed.has(old);
     // En dos listas (la nueva y la de siempre) o en ninguna: inválido.
     if (listed !== undefined && stays && old !== listed) throw invalidTree();
@@ -285,7 +331,7 @@ export function applyDocumentDelta(source: JavDocument, delta: DocumentDelta): J
 
   const built = new Map<string, JavNode>();
   const build = (id: string): JavNode => {
-    const old = src.nodes.get(id);
+    const old = src.node(id);
     if (!dirty.has(id)) {
       if (!old || removed.has(id)) throw invalidTree();
       return old;
@@ -311,16 +357,17 @@ export function applyDocumentDelta(source: JavDocument, delta: DocumentDelta): J
     (root.fonts !== undefined && !object(root.fonts))) throw new Error("documento incremental inválido");
   const result = { ...root, pages } as unknown as JavDocument;
 
-  // Índice del resultado derivado del de partida: el próximo delta no vuelve a recorrer el documento.
-  const nodes = new Map(src.nodes);
-  const parent = new Map(src.parent);
+  // Índice del resultado derivado del de partida (una capa con lo que cambió): el próximo delta y los índices del
+  // editor no vuelven a recorrer ni a copiar el documento.
+  const nodes = new Map<string, JavNode | null>();
+  const owners = new Map<string, string | null>();
   for (const id of removed) if (!records.has(id)) {
-    nodes.delete(id);
-    parent.delete(id);
+    nodes.set(id, null);
+    owners.set(id, null);
   }
   for (const [id, node] of built) nodes.set(id, node);
-  for (const [id, owner] of listedBy) parent.set(id, owner);
-  trees.set(result, { nodes, parent });
+  for (const [id, owner] of listedBy) if (src.owner(id) !== owner) owners.set(id, owner);
+  deriveTreeIndex(result, src, nodes, owners);
   return result;
 }
 
