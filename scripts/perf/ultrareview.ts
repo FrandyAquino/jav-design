@@ -673,6 +673,16 @@ async function suite(nodes: number, run: number) {
     });
     await scenario("screenshot-card", () => wall(5, async () => { const r = await session.rpc("screenshot", { id: "c0-card" }); return { keys: Object.keys(r ?? {}).slice(0, 6) }; }));
     await scenario("screenshot-page", () => wall(nodes >= 50_000 ? 1 : 2, async () => { const r = await session.rpc("screenshot", {}); return { width: r?.width, height: r?.height, bytes: typeof r?.data === "string" ? r.data.length : null }; }));
+    // Perfil de CPU de una captura de página (S1): `--profile-capture`.
+    if (flag("profile-capture") && run === 0) {
+      await page.send("Profiler.enable");
+      await page.send("Profiler.setSamplingInterval", { interval: 200 });
+      await page.send("Profiler.start");
+      await session.rpc("screenshot", {});
+      const { profile } = await page.send("Profiler.stop");
+      const file = join(RAW, `cpu-${nodes}-screenshot-page.cpuprofile`); writeFileSync(file, JSON.stringify(profile)); profiles.push(file);
+      log(`  perfil: ${file}`);
+    }
     await scenario("search-rpc", () => wall(10, async () => { const r = await session.rpc("searchNodes", { query: "Tarjeta 49" }); return { hits: Array.isArray(r?.results) ? r.results.length : Array.isArray(r) ? r.length : null }; }));
 
     // 3) Volver a encajar todo (⌘0): remonta el documento entero.

@@ -43,7 +43,11 @@ export function loadImage(url: string): Promise<HTMLImageElement> {
       const timer = setTimeout(finish, DECODE_WAIT_MS);
       img.decode().then(finish, finish);
     };
-    img.onerror = reject;
+    // El rechazo sigue siendo el `Event` (lo reconoce `isRasterFailure`); la imagen fallida no se queda con la URL.
+    img.onerror = (event) => {
+      releaseImage(img);
+      reject(event);
+    };
     img.crossOrigin = "anonymous";
     img.decoding = "async";
     img.src = url;
@@ -97,7 +101,7 @@ export function releaseCanvas(canvas: HTMLCanvasElement) {
  * el documento interno del SVG (un clon de la página) y su decodificado; quitar solo el atributo `src` los dejaba vivos.
  * Medido a 10k tras GC: +620 → +320 MB retenidos en el renderer por captura de página (docs/perf/QUICKWINS.md · Q6).
  */
-function releaseImage(img: HTMLImageElement) {
+export function releaseImage(img: HTMLImageElement) {
   img.onload = null;
   img.onerror = null;
   img.src = "data:,";

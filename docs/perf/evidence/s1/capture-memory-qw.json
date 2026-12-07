@@ -1,0 +1,42 @@
+[
+  {
+    "label": "abierto",
+    "rendererMB": 493,
+    "heapMB": 92,
+    "embedderMB": 63,
+    "documents": 1,
+    "nodes": 29381
+  },
+  {
+    "label": "tras captura 1",
+    "rendererMB": 806,
+    "heapMB": 92,
+    "embedderMB": 60,
+    "documents": 1,
+    "nodes": 29385
+  },
+  {
+    "label": "tras captura 2",
+    "rendererMB": 778,
+    "heapMB": 92,
+    "embedderMB": 60,
+    "documents": 1,
+    "nodes": 29385
+  },
+  {
+    "label": "tras captura 3",
+    "rendererMB": 722,
+    "heapMB": 92,
+    "embedderMB": 60,
+    "documents": 1,
+    "nodes": 29385
+  },
+  {
+    "label": "presión crítica",
+    "rendererMB": 722,
+    "heapMB": 92,
+    "embedderMB": 60,
+    "documents": 1,
+    "nodes": 29385
+  }
+]

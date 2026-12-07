@@ -1,0 +1,927 @@
+{
+  "distDir": "/private/tmp/claude-501/s/309353510675/scratchpad/s1-dist",
+  "baselineDir": "/private/tmp/claude-501/s/309353510675/scratchpad/qw-maps",
+  "date": "2026-12-07T02:42:22.770Z",
+  "timings": {
+    "png": 3216,
+    "jpeg": 2620,
+    "webp": 3447,
+    "pdf": 2086
+  },
+  "fastVsCanonical": [
+    {
+      "shot": "pagePng",
+      "ms": 81,
+      "canonicalMs": 434,
+      "sameSize": true,
+      "diffFraction": 0.020765402025471842,
+      "maxDelta": 171,
+      "coarseMax": 13,
+      "coarseFrac": 0
+    },
+    {
+      "shot": "pagePng125",
+      "ms": 60,
+      "canonicalMs": 270,
+      "sameSize": true,
+      "diffFraction": 0.020765402025471842,
+      "maxDelta": 171,
+      "coarseMax": 13,
+      "coarseFrac": 0
+    },
+    {
+      "shot": "pagePngHalf",
+      "ms": 48,
+      "canonicalMs": 279,
+      "sameSize": true,
+      "diffFraction": 0.02362105263157895,
+      "maxDelta": 161,
+      "coarseMax": 7,
+      "coarseFrac": 0
+    },
+    {
+      "shot": "pageJpeg",
+      "ms": 40,
+      "canonicalMs": 421,
+      "sameSize": true,
+      "diffFraction": 0.06834473684210526,
+      "maxDelta": 204,
+      "coarseMax": 25,
+      "coarseFrac": 0.000012004801920768307
+    },
+    {
+      "shot": "pageWebp",
+      "ms": 160,
+      "canonicalMs": 395,
+      "sameSize": true,
+      "diffFraction": 0.0767298872180451,
+      "maxDelta": 196,
+      "coarseMax": 26,
+      "coarseFrac": 0.000024009603841536614
+    },
+    {
+      "shot": "context",
+      "ms": 43,
+      "canonicalMs": 182,
+      "sameSize": true,
+      "diffFraction": 0.036125,
+      "maxDelta": 204,
+      "coarseMax": 17,
+      "coarseFrac": 0
+    },
+    {
+      "shot": "context2x",
+      "ms": 62,
+      "canonicalMs": 205,
+      "sameSize": true,
+      "diffFraction": 0.024489112260524425,
+      "maxDelta": 204,
+      "coarseMax": 47,
+      "coarseFrac": 0.0006222000995520159
+    },
+    {
+      "shot": "nodeRot",
+      "ms": 42,
+      "canonicalMs": 41,
+      "sameSize": true,
+      "diffFraction": 0.01293322539957454,
+      "maxDelta": 155,
+      "coarseMax": 21,
+      "coarseFrac": 0
+    },
+    {
+      "shot": "nodeImg",
+      "ms": 49,
+      "canonicalMs": 45,
+      "sameSize": true,
+      "diffFraction": 0,
+      "maxDelta": 0,
+      "coarseMax": 0,
+      "coarseFrac": 0
+    },
+    {
+      "shot": "nodeJpeg",
+      "ms": 20,
+      "canonicalMs": 17,
+      "sameSize": true,
+      "diffFraction": 0.10432209930537689,
+      "maxDelta": 194,
+      "coarseMax": 11,
+      "coarseFrac": 0
+    },
+    {
+      "shot": "nodeExpand",
+      "ms": 46,
+      "canonicalMs": 40,
+      "sameSize": true,
+      "diffFraction": 0.15194658944658945,
+      "maxDelta": 197,
+      "coarseMax": 28,
+      "coarseFrac": 0.00101010101010101
+    }
+  ],
+  "results": [
+    {
+      "name": "fondo translúcido: los tramos no acumulan opacidad",
+      "ok": true,
+      "detail": {
+        "wa": 100,
+        "ha": 100,
+        "wb": 100,
+        "hb": 100,
+        "diff": 0,
+        "maxDelta": 0,
+        "coarseMax": 0,
+        "coarseFrac": 0
+      }
+    },
+    {
+      "name": "escena rica: todas las capas especiales se pintan en el editor",
+      "ok": true,
+      "detail": {
+        "rx-shadow": true,
+        "rx-rot": true,
+        "rx-img": true,
+        "rx-path": true,
+        "rx-inst": true,
+        "rx-blend": true,
+        "rx-glass": true,
+        "rx-late": true,
+        "rx-group": true
+      }
+    },
+    {
+      "name": "escena rica «pagePng»: rápida ≈ canónica (mismo tamaño; ≤ 20 % de píxeles; a 1/8, Δ ≤ 64 y ≤ 0,5 % de celdas con Δ > 24)",
+      "ok": true,
+      "detail": {
+        "wa": 1568,
+        "ha": 1064,
+        "wb": 1568,
+        "hb": 1064,
+        "diff": 34644,
+        "maxDelta": 171,
+        "coarseMax": 13,
+        "coarseFrac": 0
+      }
+    },
+    {
+      "name": "escena rica «pagePng»: tramos (tope 40) ≈ una pasada (≤ 0.2 % de píxeles, Δ ≤ 32)",
+      "ok": true,
+      "detail": {
+        "wa": 1568,
+        "ha": 1064,
+        "wb": 1568,
+        "hb": 1064,
+        "diff": 1968,
+        "maxDelta": 30,
+        "coarseMax": 2,
+        "coarseFrac": 0,
+        "fraction": 0.001179607181218352,
+        "msSingle": 434,
+        "msTiled": 614
+      }
+    },
+    {
+      "name": "escena rica «pagePng125»: rápida ≈ canónica (mismo tamaño; ≤ 20 % de píxeles; a 1/8, Δ ≤ 64 y ≤ 0,5 % de celdas con Δ > 24)",
+      "ok": true,
+      "detail": {
+        "wa": 1568,
+        "ha": 1064,
+        "wb": 1568,
+        "hb": 1064,
+        "diff": 34644,
+        "maxDelta": 171,
+        "coarseMax": 13,
+        "coarseFrac": 0
+      }
+    },
+    {
+      "name": "escena rica «pagePng125»: tramos (tope 40) ≈ una pasada (≤ 0.2 % de píxeles, Δ ≤ 32)",
+      "ok": true,
+      "detail": {
+        "wa": 1568,
+        "ha": 1064,
+        "wb": 1568,
+        "hb": 1064,
+        "diff": 1968,
+        "maxDelta": 30,
+        "coarseMax": 2,
+        "coarseFrac": 0,
+        "fraction": 0.001179607181218352,
+        "msSingle": 270,
+        "msTiled": 552
+      }
+    },
+    {
+      "name": "escena rica «pagePngHalf»: rápida ≈ canónica (mismo tamaño; ≤ 20 % de píxeles; a 1/8, Δ ≤ 64 y ≤ 0,5 % de celdas con Δ > 24)",
+      "ok": true,
+      "detail": {
+        "wa": 1400,
+        "ha": 950,
+        "wb": 1400,
+        "hb": 950,
+        "diff": 31416,
+        "maxDelta": 161,
+        "coarseMax": 7,
+        "coarseFrac": 0
+      }
+    },
+    {
+      "name": "escena rica «pagePngHalf»: tramos (tope 40) ≈ una pasada (≤ 0.2 % de píxeles, Δ ≤ 32)",
+      "ok": true,
+      "detail": {
+        "wa": 1400,
+        "ha": 950,
+        "wb": 1400,
+        "hb": 950,
+        "diff": 900,
+        "maxDelta": 15,
+        "coarseMax": 1,
+        "coarseFrac": 0,
+        "fraction": 0.0006766917293233082,
+        "msSingle": 279,
+        "msTiled": 597
+      }
+    },
+    {
+      "name": "escena rica «pageJpeg»: rápida ≈ canónica (mismo tamaño; ≤ 20 % de píxeles; a 1/8, Δ ≤ 64 y ≤ 0,5 % de celdas con Δ > 24)",
+      "ok": true,
+      "detail": {
+        "wa": 2800,
+        "ha": 1900,
+        "wb": 2800,
+        "hb": 1900,
+        "diff": 363594,
+        "maxDelta": 204,
+        "coarseMax": 25,
+        "coarseFrac": 0.000012004801920768307
+      }
+    },
+    {
+      "name": "escena rica «pageJpeg»: tramos (tope 40) ≈ una pasada (≤ 2 % de píxeles, Δ ≤ 32)",
+      "ok": true,
+      "detail": {
+        "wa": 2800,
+        "ha": 1900,
+        "wb": 2800,
+        "hb": 1900,
+        "diff": 9673,
+        "maxDelta": 19,
+        "coarseMax": 2,
+        "coarseFrac": 0,
+        "fraction": 0.0018182330827067668,
+        "msSingle": 421,
+        "msTiled": 782
+      }
+    },
+    {
+      "name": "escena rica «pageWebp»: rápida ≈ canónica (mismo tamaño; ≤ 20 % de píxeles; a 1/8, Δ ≤ 64 y ≤ 0,5 % de celdas con Δ > 24)",
+      "ok": true,
+      "detail": {
+        "wa": 2800,
+        "ha": 1900,
+        "wb": 2800,
+        "hb": 1900,
+        "diff": 408203,
+        "maxDelta": 196,
+        "coarseMax": 26,
+        "coarseFrac": 0.000024009603841536614
+      }
+    },
+    {
+      "name": "escena rica «pageWebp»: tramos (tope 40) ≈ una pasada (≤ 2 % de píxeles, Δ ≤ 32)",
+      "ok": false,
+      "detail": {
+        "wa": 2800,
+        "ha": 1900,
+        "wb": 2800,
+        "hb": 1900,
+        "diff": 156418,
+        "maxDelta": 20,
+        "coarseMax": 5,
+        "coarseFrac": 0,
+        "fraction": 0.02940187969924812,
+        "msSingle": 395,
+        "msTiled": 601
+      }
+    },
+    {
+      "name": "escena rica «context»: rápida ≈ canónica (mismo tamaño; ≤ 20 % de píxeles; a 1/8, Δ ≤ 64 y ≤ 0,5 % de celdas con Δ > 24)",
+      "ok": true,
+      "detail": {
+        "wa": 960,
+        "ha": 800,
+        "wb": 960,
+        "hb": 800,
+        "diff": 27744,
+        "maxDelta": 204,
+        "coarseMax": 17,
+        "coarseFrac": 0
+      }
+    },
+    {
+      "name": "escena rica «context»: tramos (tope 40) ≈ una pasada (≤ 0.2 % de píxeles, Δ ≤ 32)",
+      "ok": true,
+      "detail": {
+        "wa": 960,
+        "ha": 800,
+        "wb": 960,
+        "hb": 800,
+        "diff": 50,
+        "maxDelta": 1,
+        "coarseMax": 0,
+        "coarseFrac": 0,
+        "fraction": 0.00006510416666666667,
+        "msSingle": 182,
+        "msTiled": 236
+      }
+    },
+    {
+      "name": "escena rica «context2x»: rápida ≈ canónica (mismo tamaño; ≤ 20 % de píxeles; a 1/8, Δ ≤ 64 y ≤ 0,5 % de celdas con Δ > 24)",
+      "ok": true,
+      "detail": {
+        "wa": 1568,
+        "ha": 1306,
+        "wb": 1568,
+        "hb": 1306,
+        "diff": 50149,
+        "maxDelta": 204,
+        "coarseMax": 47,
+        "coarseFrac": 0.0006222000995520159
+      }
+    },
+    {
+      "name": "escena rica «context2x»: tramos (tope 40) ≈ una pasada (≤ 0.2 % de píxeles, Δ ≤ 32)",
+      "ok": false,
+      "detail": {
+        "wa": 1568,
+        "ha": 1306,
+        "wb": 1568,
+        "hb": 1306,
+        "diff": 279859,
+        "maxDelta": 212,
+        "coarseMax": 43,
+        "coarseFrac": 0.0031421105027376805,
+        "fraction": 0.13666271447323186,
+        "msSingle": 205,
+        "msTiled": 268
+      }
+    },
+    {
+      "name": "escena rica «nodeRot»: rápida ≈ canónica (mismo tamaño; ≤ 20 % de píxeles; a 1/8, Δ ≤ 64 y ≤ 0,5 % de celdas con Δ > 24)",
+      "ok": true,
+      "detail": {
+        "wa": 439,
+        "ha": 363,
+        "wb": 439,
+        "hb": 363,
+        "diff": 2061,
+        "maxDelta": 155,
+        "coarseMax": 21,
+        "coarseFrac": 0
+      }
+    },
+    {
+      "name": "escena rica «nodeRot»: tramos (tope 40) ≈ una pasada (≤ 0.2 % de píxeles, Δ ≤ 32)",
+      "ok": true,
+      "detail": {
+        "wa": 439,
+        "ha": 363,
+        "wb": 439,
+        "hb": 363,
+        "diff": 0,
+        "maxDelta": 0,
+        "coarseMax": 0,
+        "coarseFrac": 0,
+        "fraction": 0,
+        "msSingle": 41,
+        "msTiled": 31
+      }
+    },
+    {
+      "name": "escena rica «nodeImg»: rápida ≈ canónica (mismo tamaño; ≤ 20 % de píxeles; a 1/8, Δ ≤ 64 y ≤ 0,5 % de celdas con Δ > 24)",
+      "ok": true,
+      "detail": {
+        "wa": 320,
+        "ha": 320,
+        "wb": 320,
+        "hb": 320,
+        "diff": 0,
+        "maxDelta": 0,
+        "coarseMax": 0,
+        "coarseFrac": 0
+      }
+    },
+    {
+      "name": "escena rica «nodeImg»: tramos (tope 40) ≈ una pasada (≤ 0.2 % de píxeles, Δ ≤ 32)",
+      "ok": true,
+      "detail": {
+        "wa": 320,
+        "ha": 320,
+        "wb": 320,
+        "hb": 320,
+        "diff": 0,
+        "maxDelta": 0,
+        "coarseMax": 0,
+        "coarseFrac": 0,
+        "fraction": 0,
+        "msSingle": 45,
+        "msTiled": 46
+      }
+    },
+    {
+      "name": "escena rica «nodeJpeg»: rápida ≈ canónica (mismo tamaño; ≤ 20 % de píxeles; a 1/8, Δ ≤ 64 y ≤ 0,5 % de celdas con Δ > 24)",
+      "ok": true,
+      "detail": {
+        "wa": 169,
+        "ha": 92,
+        "wb": 169,
+        "hb": 92,
+        "diff": 1622,
+        "maxDelta": 194,
+        "coarseMax": 11,
+        "coarseFrac": 0
+      }
+    },
+    {
+      "name": "escena rica «nodeJpeg»: tramos (tope 40) ≈ una pasada (≤ 2 % de píxeles, Δ ≤ 32)",
+      "ok": true,
+      "detail": {
+        "wa": 169,
+        "ha": 92,
+        "wb": 169,
+        "hb": 92,
+        "diff": 0,
+        "maxDelta": 0,
+        "coarseMax": 0,
+        "coarseFrac": 0,
+        "fraction": 0,
+        "msSingle": 17,
+        "msTiled": 16
+      }
+    },
+    {
+      "name": "escena rica «nodeExpand»: rápida ≈ canónica (mismo tamaño; ≤ 20 % de píxeles; a 1/8, Δ ≤ 64 y ≤ 0,5 % de celdas con Δ > 24)",
+      "ok": true,
+      "detail": {
+        "wa": 240,
+        "ha": 259,
+        "wb": 240,
+        "hb": 259,
+        "diff": 9445,
+        "maxDelta": 197,
+        "coarseMax": 28,
+        "coarseFrac": 0.00101010101010101
+      }
+    },
+    {
+      "name": "escena rica «nodeExpand»: tramos (tope 40) ≈ una pasada (≤ 0.2 % de píxeles, Δ ≤ 32)",
+      "ok": true,
+      "detail": {
+        "wa": 240,
+        "ha": 259,
+        "wb": 240,
+        "hb": 259,
+        "diff": 0,
+        "maxDelta": 0,
+        "coarseMax": 0,
+        "coarseFrac": 0,
+        "fraction": 0,
+        "msSingle": 40,
+        "msTiled": 40
+      }
+    },
+    {
+      "name": "nodo PNG: esquina redondeada transparente",
+      "ok": true,
+      "detail": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "nodo JPEG: esquina con fondo blanco",
+      "ok": true,
+      "detail": [
+        255,
+        255,
+        255,
+        255
+      ]
+    },
+    {
+      "name": "escena rica: la captura rápida se ejecutó (página, contexto, nodo girado y expand difieren de la canónica)",
+      "ok": true,
+      "detail": [
+        "pagePng",
+        "pagePng125",
+        "pagePngHalf",
+        "pageJpeg",
+        "pageWebp",
+        "context",
+        "context2x",
+        "nodeRot",
+        "nodeJpeg",
+        "nodeExpand"
+      ]
+    },
+    {
+      "name": "escena rica: la captura rápida nunca cayó al camino canónico",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "sin errores de JS (escena rica)",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "escena rica «pagePng»: camino canónico = editor anterior (píxeles)",
+      "ok": true,
+      "detail": {
+        "wa": 1568,
+        "ha": 1064,
+        "wb": 1568,
+        "hb": 1064,
+        "diff": 0,
+        "maxDelta": 0,
+        "coarseMax": 0,
+        "coarseFrac": 0
+      }
+    },
+    {
+      "name": "escena rica «pagePng125»: camino canónico = editor anterior (píxeles)",
+      "ok": true,
+      "detail": {
+        "wa": 1568,
+        "ha": 1064,
+        "wb": 1568,
+        "hb": 1064,
+        "diff": 0,
+        "maxDelta": 0,
+        "coarseMax": 0,
+        "coarseFrac": 0
+      }
+    },
+    {
+      "name": "escena rica «pagePngHalf»: camino canónico = editor anterior (píxeles)",
+      "ok": true,
+      "detail": {
+        "wa": 1400,
+        "ha": 950,
+        "wb": 1400,
+        "hb": 950,
+        "diff": 0,
+        "maxDelta": 0,
+        "coarseMax": 0,
+        "coarseFrac": 0
+      }
+    },
+    {
+      "name": "escena rica «pageJpeg»: camino canónico = editor anterior (píxeles)",
+      "ok": true,
+      "detail": {
+        "wa": 2800,
+        "ha": 1900,
+        "wb": 2800,
+        "hb": 1900,
+        "diff": 0,
+        "maxDelta": 0,
+        "coarseMax": 0,
+        "coarseFrac": 0
+      }
+    },
+    {
+      "name": "escena rica «pageWebp»: camino canónico = editor anterior (píxeles)",
+      "ok": true,
+      "detail": {
+        "wa": 2800,
+        "ha": 1900,
+        "wb": 2800,
+        "hb": 1900,
+        "diff": 0,
+        "maxDelta": 0,
+        "coarseMax": 0,
+        "coarseFrac": 0
+      }
+    },
+    {
+      "name": "escena rica «context»: camino canónico = editor anterior (píxeles)",
+      "ok": true,
+      "detail": {
+        "wa": 960,
+        "ha": 800,
+        "wb": 960,
+        "hb": 800,
+        "diff": 0,
+        "maxDelta": 0,
+        "coarseMax": 0,
+        "coarseFrac": 0
+      }
+    },
+    {
+      "name": "escena rica «context2x»: camino canónico = editor anterior (píxeles)",
+      "ok": true,
+      "detail": {
+        "wa": 1568,
+        "ha": 1306,
+        "wb": 1568,
+        "hb": 1306,
+        "diff": 0,
+        "maxDelta": 0,
+        "coarseMax": 0,
+        "coarseFrac": 0
+      }
+    },
+    {
+      "name": "escena rica «nodeRot»: camino canónico = editor anterior (píxeles)",
+      "ok": true,
+      "detail": {
+        "wa": 439,
+        "ha": 363,
+        "wb": 439,
+        "hb": 363,
+        "diff": 0,
+        "maxDelta": 0,
+        "coarseMax": 0,
+        "coarseFrac": 0
+      }
+    },
+    {
+      "name": "escena rica «nodeImg»: camino canónico = editor anterior (píxeles)",
+      "ok": true,
+      "detail": {
+        "wa": 320,
+        "ha": 320,
+        "wb": 320,
+        "hb": 320,
+        "diff": 0,
+        "maxDelta": 0,
+        "coarseMax": 0,
+        "coarseFrac": 0
+      }
+    },
+    {
+      "name": "escena rica «nodeJpeg»: camino canónico = editor anterior (píxeles)",
+      "ok": true,
+      "detail": {
+        "wa": 169,
+        "ha": 92,
+        "wb": 169,
+        "hb": 92,
+        "diff": 0,
+        "maxDelta": 0,
+        "coarseMax": 0,
+        "coarseFrac": 0
+      }
+    },
+    {
+      "name": "escena rica «nodeExpand»: camino canónico = editor anterior (píxeles)",
+      "ok": true,
+      "detail": {
+        "wa": 240,
+        "ha": 259,
+        "wb": 240,
+        "hb": 259,
+        "diff": 0,
+        "maxDelta": 0,
+        "coarseMax": 0,
+        "coarseFrac": 0
+      }
+    },
+    {
+      "name": "50k: documento con el hash fijado",
+      "ok": false,
+      "detail": "f55f0751d81c90a6efc602204c501c2df64790c4b8adca77dd1560c7cb179c07"
+    },
+    {
+      "name": "50k: exportar página png",
+      "ok": true,
+      "detail": {
+        "width": 1568,
+        "height": 1568,
+        "scale": 0.09004795844326918,
+        "ms": 3216,
+        "bytes": 2486704
+      }
+    },
+    {
+      "name": "50k png: «frame-0» pinta su relleno en su sitio",
+      "ok": true,
+      "detail": {
+        "id": "frame-0",
+        "match": 0.8557692307692307,
+        "background": 0,
+        "samples": 104
+      }
+    },
+    {
+      "name": "50k png: «frame-2507» pinta su relleno en su sitio",
+      "ok": true,
+      "detail": {
+        "id": "frame-2507",
+        "match": 0.7788461538461539,
+        "background": 0,
+        "samples": 104
+      }
+    },
+    {
+      "name": "50k png: «frame-4992» pinta su relleno en su sitio",
+      "ok": true,
+      "detail": {
+        "id": "frame-4992",
+        "match": 0.7788461538461539,
+        "background": 0,
+        "samples": 104
+      }
+    },
+    {
+      "name": "50k png: la última raíz «frame-4999» pinta su columna en su sitio",
+      "ok": true,
+      "detail": {
+        "id": "frame-4999",
+        "match": 0.5769230769230769,
+        "background": 0,
+        "samples": 104
+      }
+    },
+    {
+      "name": "50k: exportar página jpeg",
+      "ok": true,
+      "detail": {
+        "width": 4000,
+        "height": 4000,
+        "scale": 0.2297141797022173,
+        "ms": 2620,
+        "bytes": 5442017
+      }
+    },
+    {
+      "name": "50k jpeg: «frame-0» pinta su relleno en su sitio",
+      "ok": true,
+      "detail": {
+        "id": "frame-0",
+        "match": 0.9144736842105263,
+        "background": 0,
+        "samples": 608
+      }
+    },
+    {
+      "name": "50k jpeg: «frame-2507» pinta su relleno en su sitio",
+      "ok": true,
+      "detail": {
+        "id": "frame-2507",
+        "match": 0.8634868421052632,
+        "background": 0,
+        "samples": 608
+      }
+    },
+    {
+      "name": "50k jpeg: «frame-4992» pinta su relleno en su sitio",
+      "ok": true,
+      "detail": {
+        "id": "frame-4992",
+        "match": 0.8453947368421053,
+        "background": 0,
+        "samples": 608
+      }
+    },
+    {
+      "name": "50k jpeg: la última raíz «frame-4999» pinta su columna en su sitio",
+      "ok": true,
+      "detail": {
+        "id": "frame-4999",
+        "match": 0.6726973684210527,
+        "background": 0.003289473684210526,
+        "samples": 608
+      }
+    },
+    {
+      "name": "50k: exportar página webp",
+      "ok": true,
+      "detail": {
+        "width": 4000,
+        "height": 4000,
+        "scale": 0.2297141797022173,
+        "ms": 3447,
+        "bytes": 3446308
+      }
+    },
+    {
+      "name": "50k webp: «frame-0» pinta su relleno en su sitio",
+      "ok": true,
+      "detail": {
+        "id": "frame-0",
+        "match": 0.9111842105263158,
+        "background": 0,
+        "samples": 608
+      }
+    },
+    {
+      "name": "50k webp: «frame-2507» pinta su relleno en su sitio",
+      "ok": true,
+      "detail": {
+        "id": "frame-2507",
+        "match": 0.8618421052631579,
+        "background": 0,
+        "samples": 608
+      }
+    },
+    {
+      "name": "50k webp: «frame-4992» pinta su relleno en su sitio",
+      "ok": true,
+      "detail": {
+        "id": "frame-4992",
+        "match": 0.8470394736842105,
+        "background": 0,
+        "samples": 608
+      }
+    },
+    {
+      "name": "50k webp: la última raíz «frame-4999» pinta su columna en su sitio",
+      "ok": true,
+      "detail": {
+        "id": "frame-4999",
+        "match": 0.6726973684210527,
+        "background": 0.003289473684210526,
+        "samples": 608
+      }
+    },
+    {
+      "name": "50k: PDF de página generado con su JPEG",
+      "ok": true,
+      "detail": {
+        "width": 4000,
+        "height": 4000,
+        "bytes": 5442732,
+        "ms": 2086
+      }
+    },
+    {
+      "name": "50k: exportar página pdf",
+      "ok": true,
+      "detail": {
+        "width": 4000,
+        "height": 4000,
+        "scale": 0.2297141797022173,
+        "ms": 2086,
+        "bytes": 5442017
+      }
+    },
+    {
+      "name": "50k pdf: «frame-0» pinta su relleno en su sitio",
+      "ok": true,
+      "detail": {
+        "id": "frame-0",
+        "match": 0.9144736842105263,
+        "background": 0,
+        "samples": 608
+      }
+    },
+    {
+      "name": "50k pdf: «frame-2507» pinta su relleno en su sitio",
+      "ok": true,
+      "detail": {
+        "id": "frame-2507",
+        "match": 0.8634868421052632,
+        "background": 0,
+        "samples": 608
+      }
+    },
+    {
+      "name": "50k pdf: «frame-4992» pinta su relleno en su sitio",
+      "ok": true,
+      "detail": {
+        "id": "frame-4992",
+        "match": 0.8453947368421053,
+        "background": 0,
+        "samples": 608
+      }
+    },
+    {
+      "name": "50k pdf: la última raíz «frame-4999» pinta su columna en su sitio",
+      "ok": true,
+      "detail": {
+        "id": "frame-4999",
+        "match": 0.6726973684210527,
+        "background": 0.003289473684210526,
+        "samples": 608
+      }
+    },
+    {
+      "name": "50k: tras exportar se restaura el culling",
+      "ok": true,
+      "detail": {
+        "mountedBefore": 57,
+        "mountedAfter": 57
+      }
+    },
+    {
+      "name": "sin errores de JS (50k)",
+      "ok": true,
+      "detail": []
+    }
+  ]
+}

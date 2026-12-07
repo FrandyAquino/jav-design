@@ -225,6 +225,45 @@ async function encode(target: HTMLElement, opts: EncodeOptions, format: RasterFo
   }
 }
 
+/**
+ * Captura rápida (docs/perf/S1-CAPTURE.md): hojas de estilo compartidas en vez de copiar el estilo calculado de cada
+ * elemento, que era ~70 % del tiempo de una página grande. Contenido que no admite (controles vivos, canvas, shadow
+ * DOM, `<use>` externos, `@import`) o un SVG que el navegador no decodifica vuelven al camino canónico.
+ */
+/** QA: `localStorage["jav.captureFast"] = "off"` fuerza el camino canónico (las pruebas de tramos lo ejercitan). */
+function fastCapture(): boolean {
+  try {
+    return globalThis.localStorage?.getItem("jav.captureFast") !== "off";
+  } catch {
+    return true;
+  }
+}
+
+export const fastCaptureFallback = (error: unknown) => error instanceof SelectionRasterUnsupportedError || isRasterFailure(error);
+
+function warnFallback(error: unknown) {
+  console.warn(`[jav] captura rápida → camino canónico: ${error instanceof Error ? error.message : "el navegador no decodificó la imagen"}`);
+}
+
+async function encodeFast(target: HTMLElement, opts: EncodeOptions, format: RasterFormat, signal?: AbortSignal): Promise<string> {
+  if (!fastCapture()) return encode(target, opts, format);
+  let canvas: HTMLCanvasElement;
+  try {
+    canvas = await selectionRasterCanvas(target, { ...(format === "jpeg" ? { ...opts, backgroundColor: opts.backgroundColor ?? "#ffffff" } : opts), signal });
+  } catch (error) {
+    // Cancelada: nunca un segundo render por el camino canónico.
+    signal?.throwIfAborted();
+    if (!fastCaptureFallback(error)) throw error;
+    warnFallback(error);
+    return encode(target, opts, format);
+  }
+  try {
+    return encodeCanvas(canvas, format);
+  } finally {
+    releaseCanvas(canvas);
+  }
+}
+
 /** Lienzo ya pintado → data URL en `format` (PNG como `toPng`; JPEG y WebP a 0,92). */
 function encodeCanvas(canvas: HTMLCanvasElement, format: RasterFormat): string {
   if (format === "png") return canvas.toDataURL();
@@ -257,7 +296,7 @@ async function settle(root: HTMLElement, label: string): Promise<string | null> 
  * Nodo aislado en el origen (context = 0). Con `expand`, los frames con scroll del clon se despliegan y el
  * tamaño se mide tras el relayout, recortado a `EXPAND_CAP` por eje (`capped`).
  */
-async function captureNode(el: HTMLElement, scale: number, expand = false, format: RasterFormat = "png", maxSide: number = MAX_SIDE): Promise<ScreenshotResult & { capped?: boolean }> {
+async function captureNode(el: HTMLElement, scale: number, expand = false, format: RasterFormat = "png", maxSide: number = MAX_SIDE, signal?: AbortSignal): Promise<ScreenshotResult & { capped?: boolean }> {
   const m = linearMatrixOf(el);
   const own = { w: el.offsetWidth, h: el.offsetHeight };
   // Copia fuera de pantalla en el origen: el original depende de su posición en el canvas y del
@@ -295,7 +334,7 @@ async function captureNode(el: HTMLElement, scale: number, expand = false, forma
       Object.assign(target.style, { width: `${width}px`, height: `${height}px` });
     }
     const s = fitScale(width, height, scale, maxSide);
-    const url = await encode(target, { pixelRatio: s, width, height, cacheBust: true }, format);
+    const url = await encodeFast(target, { pixelRatio: s, width, height, cacheBust: true }, format, signal);
     const w = Math.round(width * s);
     const h = Math.round(height * s);
     return { data: base64(url), mimeType: EXPORT_MIME[format], width: w, height: h, context: 0, nodeRect: { x: 0, y: 0, width: w, height: h }, scale: s, ...(capped ? { capped } : {}) };
@@ -324,7 +363,7 @@ async function captureRegion(world: HTMLElement, zoom: number, region: WorldRect
   }
 }
 
-async function regionCanvas(world: HTMLElement, zoom: number, region: WorldRect, scale: number, background: string, signal?: AbortSignal, maxSide: number = MAX_SIDE, selectionFast = false) {
+async function regionCanvas(world: HTMLElement, zoom: number, region: WorldRect, scale: number, background: string, signal?: AbortSignal, maxSide: number = MAX_SIDE, fast = fastCapture()) {
   signal?.throwIfAborted();
   const toWorld = worldMapper(world, zoom);
   const s = fitScale(region.w, region.h, scale, maxSide);
@@ -362,15 +401,16 @@ async function regionCanvas(world: HTMLElement, zoom: number, region: WorldRect,
     return box;
   };
   try {
-    if (selectionFast) {
+    if (fast) {
       try {
         const canvas = await selectionRasterCanvas(stage(region, clones, null), { pixelRatio: s, width: region.w, height: region.h, backgroundColor: background, cacheBust: true, signal });
         signal?.throwIfAborted();
         return { canvas, scale: s };
       } catch (error) {
         signal?.throwIfAborted();
-        // Controles vivos, hojas opacas o referencias SVG externas conservan la captura canónica completa.
-        if (!(error instanceof SelectionRasterUnsupportedError)) throw error;
+        // Controles vivos, hojas opacas, referencias SVG externas o un SVG que no decodifica: camino canónico (por tramos).
+        if (!fastCaptureFallback(error)) throw error;
+        warnFallback(error);
       }
     }
     const items = clones.map(layerItemOf);
@@ -561,7 +601,7 @@ export async function screenshot(req: ScreenshotRequest, signal?: AbortSignal): 
       if (!el) throw new Error(`el nodo "${id}" no está renderizado en el editor`);
       // Con contexto entran también los vecinos: se espera a todo el mundo.
       const warning = await settle(context > 0 ? w : el, `"${id}"`);
-      const { capped, ...shot }: ScreenshotResult & { capped?: boolean } = await (context > 0 ? captureWithContext(el, w, context, scale, background, format, signal, maxSide) : captureNode(el, scale, expand, format, maxSide));
+      const { capped, ...shot }: ScreenshotResult & { capped?: boolean } = await (context > 0 ? captureWithContext(el, w, context, scale, background, format, signal, maxSide) : captureNode(el, scale, expand, format, maxSide, signal));
       // Medido en el original (su sitio del lienzo); con `expand` el clon se relayouta y las cajas ya no valen.
       if (req.layout === true && !expand && shot.nodeRect) shot.layout = measureCaptureLayout(el, shot.nodeRect);
       // Solo el nodo suelto pierde lo que hay detrás (sondeo T2 de la spec 012).

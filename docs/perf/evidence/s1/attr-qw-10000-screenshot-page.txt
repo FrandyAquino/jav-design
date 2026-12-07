@@ -1,0 +1,93 @@
+Perfil: .factory/perf/ultrareview/2026-12-07T02-14-59/cpu-10000-screenshot-page.cpuprofile
+Total muestreado: 10667.3 ms · mapas: 10/11
+
+## Tiempo propio (top 30)
+  2509.0 ms   23.5%  isInstanceOfElement node_modules/html-to-image/es/util.js:184
+  2342.9 ms   22.0%  (program) ((program)):0
+  2175.2 ms   20.4%  setProperty (setProperty):0
+  1385.7 ms   13.0%  serializeToString (serializeToString):0
+  1310.6 ms   12.3%  getPropertyValue (getPropertyValue):0
+   176.3 ms    1.7%  (anónima) node_modules/html-to-image/es/clone-node.js:93
+   114.8 ms    1.1%  cloneCSSStyle node_modules/html-to-image/es/clone-node.js:82
+   102.5 ms    1.0%  getPropertyPriority (getPropertyPriority):0
+    57.8 ms    0.5%  toDataURL (toDataURL):0
+    41.8 ms    0.4%  cloneNode (cloneNode):0
+    36.7 ms    0.3%  drawImage (drawImage):0
+    36.0 ms    0.3%  querySelectorAll (querySelectorAll):0
+    33.4 ms    0.3%  (anónima) src/editor/services/rasterize.ts:32
+    32.5 ms    0.3%  (garbage collector) ((garbage collector)):0
+    30.7 ms    0.3%  waitForFonts src/editor/services/fonts.ts:285
+    23.6 ms    0.2%  setValueForStyles node_modules/react-dom/cjs/react-dom-client.production.js:1457
+    17.5 ms    0.2%  get ready (get ready):0
+    17.0 ms    0.2%  stripMotion src/editor/services/screenshot.ts:201
+    16.6 ms    0.2%  traverse node_modules/html-to-image/es/embed-webfonts.js:160
+    16.4 ms    0.2%  (idle) ((idle)):0
+    14.5 ms    0.1%  (anónima) node_modules/html-to-image/es/clone-node.js:181
+     9.9 ms    0.1%  getComputedStyle (getComputedStyle):0
+     7.8 ms    0.1%  appendChild (appendChild):0
+     7.6 ms    0.1%  embedChildren node_modules/html-to-image/es/embed-images.js:61
+     7.4 ms    0.1%  (anónima) src/editor/features/canvas/NodeView.tsx:26
+     5.4 ms    0.1%  replaceChildren (replaceChildren):0
+     5.1 ms    0.0%  useRenderNodeState src/editor/state/renderStore.ts:65
+     4.6 ms    0.0%  commitPassiveUnmountEffectsInsideOfDeletedTree_begin node_modules/react-dom/cjs/react-dom-client.production.js:11912
+     4.6 ms    0.0%  value src/core/export/pptxScene.ts:30
+     4.1 ms    0.0%  removeChild (removeChild):0
+
+## Tiempo total por función de src/ (inclusivo)
+   125.9 ms    1.2%  v src/editor/services/screenshot.ts:558
+    92.7 ms    0.9%  captureRegion src/editor/services/screenshot.ts:317
+    75.9 ms    0.7%  capturePage src/editor/services/screenshot.ts:505
+    75.6 ms    0.7%  regionCanvas src/editor/services/screenshot.ts:327
+    70.6 ms    0.7%  rasterCanvas src/editor/services/rasterize.ts:53
+    49.2 ms    0.5%  withMaterialized src/editor/lib/canvasMount.ts:110
+    49.0 ms    0.5%  settle src/editor/services/screenshot.ts:248
+    49.0 ms    0.5%  (anónima) src/editor/services/screenshot.ts:594
+    48.7 ms    0.5%  waitForFonts src/editor/services/fonts.ts:285
+    46.8 ms    0.4%  paintLayers src/editor/services/screenshot.ts:455
+    35.8 ms    0.3%  (anónima) src/editor/features/canvas/NodeView.tsx:26
+    34.0 ms    0.3%  layerItemOf src/editor/services/screenshot.ts:405
+    33.4 ms    0.3%  (anónima) src/editor/services/rasterize.ts:32
+    33.4 ms    0.3%  loadImage src/editor/services/rasterize.ts:31
+    18.1 ms    0.2%  encodeCanvas src/editor/services/screenshot.ts:229
+    17.8 ms    0.2%  stripMotion src/editor/services/screenshot.ts:201
+    12.4 ms    0.1%  (anónima) src/editor/services/net.ts:1464
+    12.2 ms    0.1%  captureVersioned src/editor/services/captureRequest.ts:9
+    11.7 ms    0.1%  captureRequest src/editor/services/captureRequest.ts:47
+     9.7 ms    0.1%  useRenderNodeState src/editor/state/renderStore.ts:65
+     9.4 ms    0.1%  E src/core/export/pptxScene.ts:30
+     7.3 ms    0.1%  VectorView src/editor/features/canvas/NodeView.tsx:194
+     6.8 ms    0.1%  vectorRender src/core/render/vector.ts:160
+     6.8 ms    0.1%  useMemo src/editor/features/canvas/NodeView.tsx:196
+     6.6 ms    0.1%  stage src/editor/services/screenshot.ts:346
+     5.9 ms    0.1%  nodeStyle src/core/render/style.ts:86
+     5.3 ms    0.0%  value src/core/export/pptxScene.ts:30
+     4.8 ms    0.0%  (anónima) src/editor/features/canvas/NodeView.tsx:37
+     4.1 ms    0.0%  (anónima) src/editor/lib/renderResources.ts:38
+     3.3 ms    0.0%  useInheritedModes src/editor/features/canvas/themeModes.tsx:16
+
+## Tiempo total por archivo de src/ (inclusivo)
+   191.2 ms    1.8%  src/editor/services/screenshot.ts
+    70.8 ms    0.7%  src/editor/services/rasterize.ts
+    49.2 ms    0.5%  src/editor/lib/canvasMount.ts
+    48.7 ms    0.5%  src/editor/services/fonts.ts
+    48.7 ms    0.5%  src/editor/features/canvas/NodeView.tsx
+    17.0 ms    0.2%  src/editor/state/renderStore.ts
+    12.7 ms    0.1%  src/editor/services/net.ts
+    12.2 ms    0.1%  src/editor/services/captureRequest.ts
+     9.4 ms    0.1%  src/core/export/pptxScene.ts
+     6.8 ms    0.1%  src/core/render/vector.ts
+     6.4 ms    0.1%  src/editor/lib/renderResources.ts
+     5.9 ms    0.1%  src/core/render/style.ts
+     3.6 ms    0.0%  src/editor/features/canvas/themeModes.tsx
+     3.3 ms    0.0%  src/editor/features/canvas/observeCanvas.ts
+     3.0 ms    0.0%  src/core/model/path.ts
+     2.5 ms    0.0%  src/core/render/resolve.ts
+     2.5 ms    0.0%  src/core/model/shapes.ts
+     2.0 ms    0.0%  src/editor/features/canvas/Overlay.tsx
+     1.8 ms    0.0%  src/editor/features/canvas/instanceExpansion.ts
+     1.0 ms    0.0%  src/editor/lib/canvasIcons.ts
+     0.8 ms    0.0%  src/editor/lib/dom.ts
+     0.3 ms    0.0%  src/editor/features/canvas/useRootCulling.ts
+     0.3 ms    0.0%  src/core/model/tree.ts
+     0.3 ms    0.0%  src/core/render/paint.ts
+     0.3 ms    0.0%  src/editor/features/canvas/CanvasAids.tsx

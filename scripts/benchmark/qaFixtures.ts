@@ -77,6 +77,9 @@ export function richExportDocument(): JavDocument {
       { id: "rx-group-a", type: "rect", name: "A", x: 0, y: 0, width: 80, height: 80, fill: "#EF4444" },
       { id: "rx-group-b", type: "text", name: "B", x: -700, y: 900, text: "Hijo lejano del grupo", fontSize: 18, color: "#F8FAFC" },
     ] } as JavNode,
+    // Frame con scroll para `expand` (docs/perf/S1-CAPTURE.md): el contenido mide más que la caja.
+    { id: "rx-scroll", type: "frame", name: "Con scroll", x: 1500, y: -450, width: 240, height: 140, fill: "#334155", overflow: "scroll-y", layout: "vertical", gap: 8, padding: 12,
+      children: Array.from({ length: 8 }, (_, i) => ({ id: `rx-scroll-${i}`, type: "text", name: `Línea ${i}`, text: `Línea desplegada ${i}`, fontSize: 16, color: "#F8FAFC" }) as JavNode) } as JavNode,
   ];
   // Lámina de fondo sin girar que encierra todo: la región de la página es entera (2800 × 1700) y la captura de una
   // pasada y la de tramos tienen la misma geometría de salida.
