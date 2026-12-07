@@ -92,7 +92,7 @@ código): de 1548 ms muestreados, 80 % reposo; `(program)` (estilo, layout y pin
 la vista a zoom 0,05: coste del DOM (S1 o el spike LOD), no del encuadre.
 
 **Parada (regla del encargo):** la ganancia propia de Q2 a 10k es 411 → 289 ms (−122 ms) frente a los −440 ms que
-esperaba el informe; menos de la mitad. Q3, Q4 y Q6 están escritos pero no se aplican ni se miden hasta decidir.
+esperaba el informe; menos de la mitad. Q3, Q4 y Q6 están escritos pero no se aplican ni se miden hasta decidir. Decisión (2026-12-06): seguir con Q3, Q4 y Q6.
 
 ## Q3 · F7 — sin animación de etiqueta tras commits del documento
 
@@ -176,3 +176,86 @@ Lectura: el informe esperaba acotar los +3,4 GB «retenidos». Medido: casi todo
 (+620 MB), que Q6 baja a +320 MB. Objetivo «RSS del renderer tras capturar 10k a ≤ 500 MB de antes»: **cumplido tras
 GC** (+310–325 MB), **no** en el pico inmediato, que solo baja con F2 estructural (rasterizar con el compositor, sin
 reserializar el DOM).
+
+## Revisión cruzada (Codex) y arreglos
+
+Revisión de solo lectura por Codex (rol Performance & Code Reviewer, vía `codex:codex-rescue`; el MCP de T3 no está en
+esta sesión, así que no se pudo fijar modelo/esfuerzo del registro) sobre `c7c2dd3..303a97e`, y un recheck de los
+arreglos. Sin hallazgos en Q1, Q3 ni Q6. Hallazgos aplicados (`8d1ea89`, `dd67a11`), con pruebas:
+- **Q4 (mayor):** un campo del inspector con el foco confirma al perderlo con el `id` que pintó; con la selección
+  diferida podía editar la capa anterior. Ahora la selección se publica al momento si el foco está en un campo de texto
+  fuera del lienzo (o entra en él con un frame pendiente): mismo camino que antes de Q4.
+- **Q2 (mayor):** la raíz en vista previa responsive (otro ancho) y, durante un gesto o una edición de texto, todas las
+  raíces se miden en el DOM como antes (`domOnly`).
+- **Q2 (menor):** tras esperar al montaje, las cajas se recalculan con el snapshot de ahora y se monta lo que haga falta.
+Límites que señaló el recheck y quedan abiertos: las pruebas nuevas son unitarias (sin React ni eventos reales de
+foco/blur ni orquestación de `materialize`); la paridad de cámara con vista previa responsive no está automatizada.
+
+## Resultado final (arnés completo, mismas opciones que la baseline)
+
+`npm run perf:ultrareview -- --sizes 1000,10000,50000` (3 corridas, arranques en frío, trazas): antes =
+`evidence/before-quickwins/`, después = `evidence/after-quickwins/` (HEAD tras los arreglos, load 5,4 → 1,9; la
+baseline tuvo load 3–9,5). Medianas de las p50.
+
+| tamaño | escenario | síncrono p50 antes → después | latencia p50 antes → después | asentado p50 antes → después |
+|---|---|---|---|---|
+| 1000 | pan | 0.8 → 0.6 | 18.6 → 17 | — |
+| 1000 | hover | 0.7 → 0.7 | 8.8 → 8.1 | — |
+| 1000 | select | 8.8 → 3.7 | 19.4 → 25 | 23.5 → 31.1 |
+| 1000 | select-root | 11.9 → 3.2 | 21.5 → 25.1 | 23.9 → 32.5 |
+| 1000 | shift-select | 4.2 → 2.9 | 18 → 20.1 | 23.6 → 23.1 |
+| 1000 | drag | 0.9 → 0.8 | 9.7 → 8.4 | — |
+| 1000 | nudge | 0.7 → 0.9 | 20.3 → 22.8 | 23.8 → 23.8 |
+| 1000 | undo | 0.5 → 0.8 | 19.8 → 23.2 | 23 → 23.7 |
+| 1000 | text-commit | None → None | 11.6 → 14 | 377.4 → 30.8 |
+| 1000 | zoom-to-fit | 0.5 → 1 | 10.4 → 13.2 | 49.7 → 57.3 |
+| 10000 | pan | 4.6 → 0.8 | 18.6 → 18.4 | — |
+| 10000 | hover | 4.2 → 0.8 | 8.8 → 8.7 | — |
+| 10000 | select | 8.9 → 3.9 | 21.6 → 28.4 | 25.4 → 31.1 |
+| 10000 | select-root | 9.9 → 4.1 | 23.6 → 26.2 | 28.3 → 32.4 |
+| 10000 | shift-select | 6.2 → 3.8 | 19.6 → 21 | 22.6 → 24.3 |
+| 10000 | drag | 4.6 → 1.1 | 9.1 → 8.9 | — |
+| 10000 | nudge | 0.4 → 0.6 | 23.8 → 20.8 | 25.5 → 24.7 |
+| 10000 | undo | 0.6 → 0.9 | 25 → 27.3 | 25.7 → 27.5 |
+| 10000 | text-commit | None → None | 20.7 → 12 | 375.4 → 44.9 |
+| 10000 | zoom-to-fit | 1 → 1.4 | 393.7 → 17.8 | 438.6 → 269.9 |
+| 50000 | pan | 177.2 → 1.2 | 197.9 → 20.3 | — |
+| 50000 | hover | 164.9 → 1.3 | 171.9 → 9.3 | — |
+| 50000 | select | 175 → 5.1 | 364.4 → 31.7 | 366.8 → 38 |
+| 50000 | select-root | 168.7 → 6.9 | 353.1 → 31.1 | 355.3 → 39.9 |
+| 50000 | shift-select | 162.9 → 5.1 | 333 → 26.3 | 338.1 → 33.3 |
+| 50000 | drag | 164.3 → 1.9 | 172.2 → 9.3 | — |
+| 50000 | nudge | 1 → 0.8 | 213.6 → 48.8 | 219.8 → 48.9 |
+| 50000 | undo | 0.9 → 1.4 | 213.9 → 40.5 | 216.2 → 40.6 |
+| 50000 | text-commit | None → None | 190.2 → 15.7 | 460.1 → 129.3 |
+| 50000 | zoom-to-fit | 1.8 → 2.5 | 5040.4 → 64.7 | 5042.2 → 702.3 |
+
+Captura de página (`screenshot-page`, reloj p50): 10k 11,2 s → 10,0–10,2 s; 50k 55–85 s → 51,5–51,9 s. Abrir
+(`meta.open.open`): 10k 405–459 → 304–315 ms; 50k 5,66–5,76 s → 1,34–1,44 s.
+
+Objetivos del encargo:
+
+| objetivo | resultado | |
+|---|---|---|
+| 50k hover/select/pan/drag ≤ 5 ms síncronos | pan 1,2 · hover 1,3 · drag 1,9 · select 5,1 (raíz 6,9) | cumplido salvo seleccionar, en el límite |
+| Encajar a 10k ≤ 50 ms | primer frame 17,8 ms; asentado 270 ms | no: el resto es montar y pintar ~1000 tarjetas (S2/LOD) |
+| Confirmar texto asentado ≤ 50 ms | 1k 30,8 · 10k 44,9 · 50k 129 | cumplido hasta 10k; 50k no |
+| Seleccionar ≤ 2 ms síncronos hasta 10k | 3,2–4,1 | no: quedan los demás suscriptores síncronos de `selection` |
+| RSS del renderer tras capturar 10k a ≤ 500 MB de antes | +310–325 MB con GC; pico sin GC +1,7–3,4 GB | cumplido tras GC; el pico es basura de html-to-image (S1) |
+
+Observaciones:
+- Seleccionar a 1k/10k: latencia al primer frame 19–22 → 25–28 ms y asentado +6–8 ms en esta corrida; el A/B
+  intercalado de Q4 (mismo rato, misma carga) no mostró diferencia (19,6 → 20,1). Sin aislar; el inspector llega en
+  su propio frame.
+- 50k: el renderer queda en ~3,6–4,0 GB de RSS tras abrir y hacer zoom (antes bajaba a 0,7 GB al desplazarse). Con GC
+  forzado tras abrir es igual que antes (`capture-memory.ts --nodes 50000 --captures 0`: 1135 MB antes, 1158 MB
+  después; heap 325/330 MB): no es retención, es más basura transitoria al abrir (heap 852 frente a 423 MB, el doble de
+  nodos DOM sin recolectar). Pendiente de explicar.
+- Comprobaciones de píxeles: `qa-virtualization.ts` 50/50; `qa-large-export.ts` con `--baseline` (editor de antes):
+  una pasada = editor anterior píxel a píxel en las 7 escenas; los 2 fallos («context2x» por tramos ≈ una pasada:
+  279 859 píxeles, y el hash fijado del documento de 50k) fallan igual en la base (`c7c2dd3`) y no dependen del editor.
+- Paridad de cámara final (`evidence/quickwins/fit-parity/*-final.json`): idéntica a la app anterior a Q1 (≤ 0,2 px en
+  la raíz girada). `fit-parity.ts` ahora espera a que Inicio cargue: navegar durante la carga inicial dejaba
+  `Page.navigate` sin respuesta a veces, también con la app anterior a Q1.
+- `npm test`: 5708 pruebas, 5692 pasan, 0 fallan (16 omitidas). Typecheck limpio. Lint sin errores; un aviso
+  preexistente (`pageId` sin usar en `useRootCulling.ts`, igual en la base).
