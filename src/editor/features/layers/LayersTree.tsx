@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { locate } from "../../../core/model/tree.ts";
 import { pageRoots } from "../../lib/doc.ts";
 import { useEditor } from "../../state/store.ts";
+import { useDeferredSelection } from "../../state/deferredSelection.ts";
 import { filterLayers } from "./layerFilter.ts";
 import { LayerRow, type RowNav } from "./LayerRow.tsx";
 import { LayerSearch } from "./LayerSearch.tsx";
@@ -18,7 +19,9 @@ export function LayersTree() {
   const focusId = useTreeFocus((t) => t.focusId);
   const open = useTreeFocus((t) => t.open);
   const query = useLayerQuery((s) => s.query);
-  const selection = useEditor((s) => s.selection);
+  // Revelar la fila y la fila tabulable siguen a la selección un frame después del contorno (F6); el resaltado de
+  // cada fila (`LayerRow`) sigue siendo inmediato.
+  const selection = useDeferredSelection();
   const prevVisible = useRef<string[]>([]);
   const hadFocus = useRef(false);
   const docId = useEditor((s) => s.docId);

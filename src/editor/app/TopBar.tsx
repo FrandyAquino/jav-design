@@ -11,6 +11,7 @@ import { downloadPresentationPdf, downloadSelectionImages } from "../state/expor
 import { presentationBlocked, presentationDetail, selectionExportDetail } from "../state/exportImageModel.ts";
 import { locateInEditor } from "../lib/documentLookup.ts";
 import { useEditor } from "../state/store.ts";
+import { useDeferredSelection } from "../state/deferredSelection.ts";
 import { Popover } from "../ui/Popover.tsx";
 import { CommandsButton } from "../features/commands/CommandsButton.tsx";
 import { DocumentsMenu } from "../features/documents/DocumentsMenu.tsx";
@@ -72,7 +73,8 @@ export function TopBar({ homeOpen = false, onHome }: { homeOpen?: boolean; onHom
     });
   }, []);
   const connected = useEditor((s) => s.connected);
-  const selection = useEditor((s) => s.selection);
+  // Como el inspector: la cabecera se pone al día un frame después del contorno (F6); la imagen lee la selección viva.
+  const selection = useDeferredSelection();
   const doc = useEditor((s) => s.doc);
   const selected = selection.length === 1 && !selection[0].includes("/") ? selection[0] : null;
   const selectedName = selected && doc ? (locate(doc, selected)?.node.name ?? selected) : null;

@@ -11,6 +11,7 @@ import { hideTooltip } from "../../ui/Tooltip.tsx";
 
 const MARGIN = 8;
 const SUB_WIDTH = 232;
+const NO_SELECTION: string[] = [];
 /** Opciones de un nivel: las del menú principal o las de un submenú, nunca mezcladas. */
 const LEVEL_ITEMS = ':scope > [role="group"] > [role="menuitem"]';
 
@@ -23,7 +24,8 @@ const LEVEL_ITEMS = ':scope > [role="group"] > [role="menuitem"]';
 export function ContextMenu() {
   const menu = useEditor((s) => s.contextMenu);
   const doc = useEditor((s) => s.doc);
-  const selection = useEditor((s) => s.selection);
+  // Cerrado no pinta nada: seleccionar no lo vuelve a renderizar (F6). Abierto lee la selección viva.
+  const selection = useEditor((s) => (s.contextMenu ? s.selection : NO_SELECTION));
   const panels = useEditor((s) => s.panels);
   const threads = useEditor((s) => s.threads);
   const docId = useEditor((s) => s.docId);

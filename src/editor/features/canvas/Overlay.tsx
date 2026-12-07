@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { memo, useEffect, useMemo, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { nodeEl, orientedRect, rectIn, type Mat2, type OrientedRect, type ScreenRect } from "../../lib/dom.ts";
 import { isNoteNode } from "../../../core/model/note.ts";
 import { isAbsolute, layerName, pageRoots } from "../../lib/doc.ts";
@@ -54,6 +54,18 @@ interface OverlayProps {
 const SCROLL_PILL: Record<string, string> = { y: " · Scroll vertical", x: " · Scroll horizontal", both: " · Scroll" };
 
 const IDENTITY: Mat2 = [1, 0, 0, 1];
+
+/*
+ * Capas que solo reciben el viewport (una ref estable) y se suscriben a lo suyo. Seleccionar vuelve a renderizar el
+ * Overlay; sin `memo` las renderizaba todas dentro del mismo clic sin que nada suyo cambiara (F6).
+ */
+const SlotOverlayLayer = memo(SlotOverlay);
+const AgentCursorsLayer = memo(AgentCursors);
+const AssetPlaceholdersLayer = memo(AssetPlaceholders);
+const CaptureGhostLayer = memo(CaptureGhost);
+const CaptureBarLayer = memo(CaptureBar);
+const PathEditLayerMemo = memo(PathEditLayer);
+const CropLayerMemo = memo(CropLayer);
 const SIDES: readonly Side[] = ["n", "e", "s", "w"];
 const isCorner = (h: Handle): h is Corner => h.length === 2;
 
@@ -163,8 +175,8 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
   return (
     <div className="pointer-events-none absolute inset-0">
       {/* Debajo de todo: los slots son una pista del lienzo; selección, hover y agentes van encima (spec 030 · D7). */}
-      <SlotOverlay viewportRef={viewportRef} />
-      <AgentCursors viewportRef={viewportRef} />
+      <SlotOverlayLayer viewportRef={viewportRef} />
+      <AgentCursorsLayer viewportRef={viewportRef} />
       <FrameLabels labels={m.labels} origin={m.labelOrigin} viewportWidth={m.viewportWidth} topInset={topInset} selection={selection} interact={interact} />
 
       {!interact && m.entered.map((g) => (
@@ -206,16 +218,16 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
       )}
 
       {/* Spec 034 · D8: generaciones en curso (chrome respaldado por `assets:jobs`, nunca nodos del documento). */}
-      <AssetPlaceholders viewportRef={viewportRef} />
+      <AssetPlaceholdersLayer viewportRef={viewportRef} />
       {/* Spec 066 · F2-T11: fantasma de la captura en vivo (chrome en coordenadas del mundo, sin puntero). */}
-      <CaptureGhost viewportRef={viewportRef} />
+      <CaptureGhostLayer viewportRef={viewportRef} />
 
       {interact && <InteractBar />}
       {/* Spec 066 · F2-T11: barra del navegador de captura (se pinta sola cuando el estado la muestra). */}
-      <CaptureBar />
+      <CaptureBarLayer />
 
-      <PathEditLayer viewportRef={viewportRef} />
-      <CropLayer viewportRef={viewportRef} />
+      <PathEditLayerMemo viewportRef={viewportRef} />
+      <CropLayerMemo viewportRef={viewportRef} />
 
       {box && (
         <Box
