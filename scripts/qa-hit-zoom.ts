@@ -4,7 +4,7 @@
  * El trazo invisible del hit-test de un vector mide 8 px de pantalla (o su borde, si es mayor) a cualquier zoom
  * (spec 020 · D12), ahora que `--jav-zoom` no se hereda desde el mundo (`features/canvas/hitZoom.ts`). Abre un
  * documento sintético con servidor y Chrome aislados, cambia el zoom con ctrl+rueda y comprueba el ancho calculado
- * y que un clic a 3 px de pantalla del trazo selecciona el vector.
+ * y que un clic a 3 px de pantalla del trazo selecciona el vector aunque el trazo esté oculto (`visibility: hidden`).
  */
 import assert from 'node:assert/strict';
 import { blankDocument } from '../src/core/library/starter.ts';
@@ -36,6 +36,8 @@ try {
     }
   }
   assert.ok(checked.some((c) => c.zoom < 0.5) && checked.some((c) => c.zoom > 2), 'debe recorrer zooms bajos y altos');
+  // El trazo no se pinta (`visibility: hidden`), pero `pointer-events: stroke` lo sigue haciendo clicable.
+  assert.equal(await page.evaluate<string>(`getComputedStyle(document.querySelector('[data-jav-world] [data-jav-hit]')).visibility`), 'hidden');
   // Clic a 3 px de pantalla del trazo: dentro de los 8 px del hit-test, el vector queda seleccionado.
   const at = await page.evaluate<{ x: number; y: number }>(`(()=>{const r=document.querySelector('[data-jav-world] [data-jav-hit]').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2+3}})()`);
   await mouse('mousePressed', at.x, at.y, { button: 'left', clickCount: 1, buttons: 1 });

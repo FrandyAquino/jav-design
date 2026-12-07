@@ -40,6 +40,8 @@ const TRACE = !flag("no-trace");
 /** Escenarios que no se miden (comparaciones A/B rápidas): `--skip screenshot-page,undo,redo`. */
 const SKIP = new Set((arg("skip") ?? "").split(",").filter(Boolean));
 const WORK_ZOOM = Number(arg("zoom") ?? 0.6);
+/** Hoja CSS de prueba inyectada tras abrir (spikes de pintado: mide el techo de una regla sin tocar el editor). */
+const INJECT_CSS = arg("inject-css") ? readFileSync(resolve(arg("inject-css")!), "utf8") : undefined;
 const APP = resolve(arg("app") ?? join(ROOT, "release/mac-arm64/Jav Design.app/Contents/MacOS/Jav Design"));
 const STAMP = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
 const OUT = resolve(arg("out") ?? join(ROOT, "docs/perf/evidence", STAMP));
@@ -470,6 +472,10 @@ async function suite(nodes: number, run: number) {
       return {open:__perf.open,dcl:nav.domContentLoadedEventEnd,responseEnd:nav.responseEnd,docMsg:doc?{at:doc.at,bytes:doc.bytes,sync:doc.sync,frame:doc.frame,kind:doc.kind}:null,msgKinds:m.map(x=>x.kind+':'+x.bytes).slice(0,6)}})()`);
     meta.open = { harnessWallMs: r1(performance.now() - tNav), ...Object.fromEntries(Object.entries(openInfo).map(([k, v]) => [k, typeof v === "number" ? r1(v) : v])) };
     await until(() => page.evaluate(`!document.querySelector('[data-jav-icon-pending]') && document.fonts.status === 'loaded'`), 120_000);
+    if (INJECT_CSS !== undefined) {
+      await page.evaluate(`(()=>{const s=document.createElement('style');s.dataset.perfInject='';s.textContent=${JSON.stringify(INJECT_CSS)};document.head.append(s)})()`);
+      meta.injectCss = INJECT_CSS;
+    }
     await sleep(1200);
     meta.mountedAfterOpen = await page.evaluate(`(()=>{const w=document.querySelector('[data-jav-world]');return {roots:w.children.length,nodes:w.querySelectorAll('[data-jav-id]').length,allElements:document.getElementsByTagName('*').length,zoom:new DOMMatrix(w.style.transform).a}})()`);
     memory.afterOpen = { rss: rssByRole(pids.app, pids.server), heap: await page.send("Runtime.getHeapUsage"), dom: await page.send("Memory.getDOMCounters") };

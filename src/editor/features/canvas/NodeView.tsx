@@ -245,7 +245,10 @@ function VectorView({ attrs, doc, node, modes }: { attrs: Record<string, unknown
               strokeLinecap="round"
               strokeLinejoin="round"
               data-jav-hit=""
-              style={{ pointerEvents: "stroke", strokeWidth: hitStroke(v.hitWidth) }}
+              // Oculto: es transparente y `pointer-events: stroke` capta igual (SVG 2 ignora `visibility` con ese
+              // valor). Visible, Chromium lo pinta y su ancho (8 px de pantalla, cientos de unidades a zoom alejado)
+              // agranda el área de pintura de cada vector.
+              style={{ pointerEvents: "stroke", visibility: "hidden", strokeWidth: hitStroke(v.hitWidth) }}
             />
           ))}
         </svg>
