@@ -1,0 +1,55 @@
+{
+  "env": {
+    "cpu": "Apple M5",
+    "cores": 10,
+    "memGB": 24,
+    "os": "macOS 27.0.1 (26A434)",
+    "displays": [
+      "Chipset Model: Apple M5",
+      "Display Type: Built-in Liquid Retina XDR Display",
+      "Resolution: 3024 x 1964 Retina"
+    ],
+    "node": "v24.22.2",
+    "commit": "31f979dc622d9eba9dce16ddaaa2844720f7eadd",
+    "branch": "claude/laughing-driscoll-2df8f7",
+    "dirty": true,
+    "app": "/private/tmp/claude-501/s/144034033388/scratchpad/apps/final.app/Contents/MacOS/Jav Design",
+    "receipt": {
+      "commit": "725fd637c63318bb74438e5122c629cc7150652f",
+      "dirty": false,
+      "builtAt": "2026-12-07T16:36:03.551Z",
+      "electron": "44.10.0",
+      "buildId": "7e62fac8cad0a5125c570e1db3a9e0a22cc7384bd47a8242ddc3118398777480"
+    },
+    "loadAvgStart": [
+      39.2,
+      21.4,
+      22
+    ],
+    "date": "2026-12-07T16:48:39.488Z",
+    "loadAvgEnd": [
+      15.7,
+      20.1,
+      21.6
+    ]
+  },
+  "raw": "/private/tmp/claude-501/s/144034033388/scratchpad/raw/final-branch-r1-10000",
+  "config": {
+    "sizes": [
+      10000
+    ],
+    "runs": 1,
+    "cold": 0,
+    "profile": [],
+    "heap": [],
+    "trace": false
+  },
+  "cold": [],
+  "sizes": {
+    "10000": [
+      {
+        "error": "Error: CDP timeout: Page.navigate\n    at Timeout._onTimeout (/Users/frandyaquino/jav-design/.claude/worktrees/laughing-driscoll-2df8f7/scripts/benchmark/desktopSession.ts:63:61)\n    at listOnTimeout (node:internal/timers:685:17)\n    at process.processTimers (node:internal/timers:618:7)"
+      }
+    ]
+  }
+}

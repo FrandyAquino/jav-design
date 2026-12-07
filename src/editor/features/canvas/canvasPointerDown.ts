@@ -38,8 +38,9 @@ function beginPointerDown(ctl: CanvasCtl, e: ReactPointerEvent<HTMLDivElement>) 
   if (e.button === 2 || (e.button === 0 && e.ctrlKey && !e.metaKey && isMac())) return;
   if (state.editingText) state.setEditingText(null);
   state.setHover(null);
-  // Las medidas con Alt se ocultan en cuanto empieza un gesto.
-  ctl.setMeasure([]);
+  // Las medidas con Alt se ocultan en cuanto empieza un gesto. Sin medidas, el mismo estado: un array nuevo volvía a
+  // renderizar el lienzo entero en cada clic (F6).
+  ctl.setMeasure((m) => (m.length ? [] : m));
   // Interactuar: la barra de scroll nativa de un frame se arrastra sola; arrastrar en otro sitio mueve el lienzo (D4).
   if (state.tool === "interact" && e.button === 0 && !ctl.space && pointerOnScrollbar(e.clientX, e.clientY, state.camera.zoom)) return;
   ctl.viewportRef.current!.setPointerCapture(e.pointerId);
@@ -143,8 +144,8 @@ function beginPointerDown(ctl: CanvasCtl, e: ReactPointerEvent<HTMLDivElement>) 
       return { id, x: state.patches[id]?.x ?? n.x ?? 0, y: state.patches[id]?.y ?? n.y ?? 0 };
     });
     const box = unionRect(movable.map((id) => nodeEl(id)).filter((el) => !!el).map(ctl.worldRectOf));
-    const snap = snapContext(ctl, state.doc, movable);
-    ctl.drag.current = { kind: "move", start: world, items, moved: false, box, snap: snap.targets, peers: snap.peers, ...(choice.clickTarget ? { clickTarget: choice.clickTarget } : {}) };
+    // Imanes al primer movimiento real (`snapPending`): un clic de seleccionar no los usa.
+    ctl.drag.current = { kind: "move", start: world, items, moved: false, box, snap: null, peers: [], snapPending: movable, ...(choice.clickTarget ? { clickTarget: choice.clickTarget } : {}) };
     return;
   }
   // Hijo de un auto-layout: arrastrar lo reordena.

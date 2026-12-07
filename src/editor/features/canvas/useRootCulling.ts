@@ -8,11 +8,13 @@ import { createGroupZonesSelector } from "./agentColors.ts";
 import { LIVE_MS } from "./AgentPresence.tsx";
 import { measureRoot } from "./cullMeasure.ts";
 import {
+  createInteractionPins,
   createValidity,
   cullGeometry,
   depsFor,
   depsValid,
   INNER_MARGIN,
+  interactionPinIds,
   modelPaintBounds,
   mountedRoots,
   nodesById,
@@ -45,8 +47,6 @@ export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, ro
   const docId = useEditor((s) => s.docId);
   const pageId = useEditor((s) => s.pageId);
   const camera = useEditor((s) => s.camera);
-  const selection = useEditor((s) => s.selection);
-  const hover = useEditor((s) => s.hover);
   const editingText = useEditor((s) => s.editingText);
   const cropId = useEditor((s) => s.crop?.id ?? null);
   const pathEditId = useEditor((s) => s.pathEdit?.id ?? null);
@@ -115,15 +115,14 @@ export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, ro
   const byId = useMemo((): NodeLookup => (doc ? nodesById(doc) : new Map()), [doc]);
   const rootOf = useMemo(() => rootIndex(roots), [roots]);
 
-  // Raíces que una interacción, la presencia, un trabajo de assets o una medida puntual necesitan en el DOM.
-  const pinned = useMemo(() => {
+  // Raíces que una edición, la presencia, un trabajo de assets o una medida puntual necesitan en el DOM. La selección
+  // y el hover van aparte (`interactionKey`, abajo): solo cuentan las que no se montarían solas.
+  const basePinned = useMemo(() => {
     const out = new Set<string>();
     const add = (id: string | null | undefined) => {
       const r = id ? rootIdOf(rootOf, id) : undefined;
       if (r) out.add(r);
     };
-    selection.forEach(add);
-    add(hover);
     add(editingText);
     add(cropId);
     add(pathEditId);
@@ -137,7 +136,7 @@ export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, ro
     }
     request.ids.forEach(add);
     return out;
-  }, [rootOf, selection, hover, editingText, cropId, pathEditId, patches, presence, presenceClock, zones, docId, assets, request]);
+  }, [rootOf, editingText, cropId, pathEditId, patches, presence, presenceClock, zones, docId, assets, request]);
 
   // Reloj de la presencia: avanza cuando caduca la próxima viva (una nueva llega con `at` posterior: ya está viva).
   useLayoutEffect(() => {
@@ -158,16 +157,24 @@ export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, ro
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, doc, roots, byId, settled, tick, previewRoot]);
 
+  const inner = useMemo(() => viewBox(camera, size.w, size.h, INNER_MARGIN), [camera, size]);
+  // Seleccionar o pasar por encima de lo que ya se ve no cambia el montaje: el lienzo no vuelve a renderizar (F6).
+  const interactionPins = useMemo(createInteractionPins, []);
+  const interactionKey = useEditor((s) => (enabled && doc ? interactionPins(s.selection, s.hover, rootOf, geometry.bounds, geometry.keep, inner) : ""));
+  const pinned = useMemo(() => {
+    const ids = interactionPinIds(interactionKey);
+    return ids.length ? new Set([...basePinned, ...ids]) : basePinned;
+  }, [basePinned, interactionKey]);
+
   const mounted = useMemo((): ReadonlySet<string> | null => {
     if (!enabled || !doc || request.full || size.w === 0 || size.h === 0) return null;
     return mountedRoots({
-      roots, bounds: geometry.bounds, keep: geometry.keep, pinned,
-      inner: viewBox(camera, size.w, size.h, INNER_MARGIN),
+      roots, bounds: geometry.bounds, keep: geometry.keep, pinned, inner,
       outer: viewBox(camera, size.w, size.h, OUTER_MARGIN),
       regions: request.regions,
       previous: previous.current,
     });
-  }, [enabled, doc, roots, geometry, pinned, camera, size, request]);
+  }, [enabled, doc, roots, geometry, pinned, inner, camera, size, request]);
 
   // Lo último pintado: la medida diferida lee esto, nunca el estado de un render todavía sin confirmar.
   const latest = useRef({ doc, roots, byId, rootOf, patches, previewRoot });

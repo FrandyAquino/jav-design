@@ -1,0 +1,299 @@
+# select (24 clics, 398 muestras)
+despacho p50 1.88 · p95 2.29 · media 1.93 ms
+JS por clic 1.43 ms · nativo por clic {}
+
+## Inclusivo por archivo (ms por clic)
+   0.317 ms  src/editor/features/canvas/Canvas.tsx
+   0.174 ms  src/editor/features/canvas/canvasPointerDown.ts
+   0.127 ms  src/editor/state/store.ts
+   0.110 ms  src/editor/features/canvas/useRootCulling.ts
+   0.079 ms  src/editor/app/TopBar.tsx
+   0.078 ms  src/editor/features/canvas/cullModel.ts
+   0.064 ms  src/editor/features/import/WebImportDialog.tsx
+   0.059 ms  src/core/model/safe.ts
+   0.059 ms  src/editor/state/exportImageModel.ts
+   0.058 ms  src/core/web/urlPolicy.ts
+   0.058 ms  src/editor/state/webImport.ts
+   0.048 ms  src/editor/features/layers/LayersTree.tsx
+   0.046 ms  src/editor/features/canvas/Overlay.tsx
+   0.034 ms  src/editor/ui/arc/button/button.tsx
+   0.032 ms  src/editor/features/layers/LayerRow.tsx
+   0.027 ms  src/editor/features/layers/layerTreeModel.ts
+   0.021 ms  src/editor/features/overview/DocumentOverview.tsx
+   0.021 ms  src/editor/features/canvas/handleModel.ts
+   0.017 ms  src/editor/state/editorPreferences.ts
+   0.017 ms  src/editor/ui/useReducedMotion.ts
+   0.017 ms  src/editor/ui/arc/dialog/dialog.tsx
+   0.014 ms  src/editor/features/canvas/ContextMenu.tsx
+   0.013 ms  src/editor/lib/doc.ts
+   0.013 ms  src/editor/features/collaboration/HumanOverlay.tsx
+   0.011 ms  src/editor/ui/Tooltip.tsx
+   0.010 ms  src/editor/lib/dom.ts
+   0.010 ms  src/editor/features/canvas/useCanvasView.ts
+   0.008 ms  src/editor/features/canvas/canvasNodes.ts
+   0.008 ms  src/editor/features/commands/CommandsButton.tsx
+   0.008 ms  src/editor/features/canvas/useRevealSelection.ts
+
+## Inclusivo por función
+   0.174 ms  canvasPointerDown src/editor/features/canvas/canvasPointerDown.ts:18
+   0.168 ms  onPointerDown src/editor/features/canvas/Canvas.tsx:127
+   0.163 ms  beginPointerDown src/editor/features/canvas/canvasPointerDown.ts:32
+   0.148 ms  Canvas src/editor/features/canvas/Canvas.tsx:48
+   0.101 ms  useRootCulling src/editor/features/canvas/useRootCulling.ts:41
+   0.092 ms  setHover src/editor/state/store.ts:350
+   0.085 ms  useMemo src/editor/features/canvas/useRootCulling.ts:160
+   0.079 ms  TopBar src/editor/app/TopBar.tsx:64
+   0.073 ms  mountedRoots src/editor/features/canvas/cullModel.ts:445
+   0.064 ms  WebImportDialog src/editor/features/import/WebImportDialog.tsx:53
+   0.059 ms  safeBaseName src/core/model/safe.ts:146
+   0.059 ms  exportFileName src/core/model/safe.ts:162
+   0.059 ms  exportPlan src/editor/state/exportImageModel.ts:48
+   0.059 ms  (anónima) src/editor/state/exportImageModel.ts:61
+   0.059 ms  selectionExportDetail src/editor/state/exportImageModel.ts:59
+   0.059 ms  useMemo src/editor/app/TopBar.tsx:82
+   0.058 ms  O src/core/web/urlPolicy.ts:46
+   0.058 ms  submitBlocker src/editor/state/webImport.ts:121
+   0.046 ms  LayersTree src/editor/features/layers/LayersTree.tsx:14
+   0.035 ms  setSelection src/editor/state/store.ts:348
+   0.034 ms  (anónima) src/editor/ui/arc/button/button.tsx:72
+   0.026 ms  tabbableRowId src/editor/features/layers/layerTreeModel.ts:56
+   0.025 ms  Overlay src/editor/features/canvas/Overlay.tsx:60
+   0.021 ms  DocumentOverview src/editor/features/overview/DocumentOverview.tsx:15
+   0.021 ms  Handles src/editor/features/canvas/Overlay.tsx:249
+   0.017 ms  systemReducesMotion src/editor/state/editorPreferences.ts:38
+   0.017 ms  prefersReducedMotion src/editor/state/editorPreferences.ts:41
+   0.017 ms  useReducedMotion src/editor/ui/useReducedMotion.ts:24
+   0.015 ms  (anónima) src/editor/features/layers/LayerRow.tsx:79
+   0.013 ms  HumanOverlay src/editor/features/collaboration/HumanOverlay.tsx:11
+
+## Propio
+   0.500 ms  (program)
+   0.073 ms  mountedRoots src/editor/features/canvas/cullModel.ts:445
+   0.063 ms  isValidMotionProp node_modules/framer-motion/dist/es/motion/utils/valid-prop.mjs:49
+   0.058 ms  O src/core/web/urlPolicy.ts:46
+   0.053 ms  safeBaseName src/core/model/safe.ts:146
+   0.051 ms  AnimatePresence node_modules/framer-motion/dist/es/components/AnimatePresence/index.mjs:44
+   0.037 ms  Canvas src/editor/features/canvas/Canvas.tsx:48
+   0.036 ms  setState node_modules/zustand/esm/vanilla.mjs:4
+   0.031 ms  (anónima) node_modules/@radix-ui/react-slot/dist/index.mjs:9
+   0.028 ms  renderWithHooks node_modules/react-dom/cjs/react-dom-client.production.js:4627
+   0.026 ms  updateForwardRef node_modules/react-dom/cjs/react-dom-client.production.js:6425
+   0.025 ms  useStore node_modules/zustand/esm/react.mjs:5
+   0.024 ms  updateProperties node_modules/react-dom/cjs/react-dom-client.production.js:15035
+   0.024 ms  setAttribute (setAttribute):NaN
+   0.024 ms  (anónima) node_modules/@radix-ui/react-primitive/dist/index.mjs:31
+   0.022 ms  buildLucideIconNode node_modules/lucide-react/dist/esm/shared/src/build/buildLucideIconNode.mjs:14
+   0.021 ms  useComposedRefs node_modules/@radix-ui/react-compose-refs/dist/index.mjs:39
+   0.021 ms  reconcileChildFibersImpl node_modules/react-dom/cjs/react-dom-client.production.js:4078
+   0.021 ms  checkScheduledUpdateOrContext node_modules/react-dom/cjs/react-dom-client.production.js:7653
+   0.020 ms  updateSlot node_modules/react-dom/cjs/react-dom-client.production.js:3786
+   0.019 ms  tabbableRowId src/editor/features/layers/layerTreeModel.ts:56
+   0.019 ms  updateElement node_modules/react-dom/cjs/react-dom-client.production.js:3644
+   0.018 ms  updateWorkInProgressHook node_modules/react-dom/cjs/react-dom-client.production.js:4749
+   0.018 ms  beginWork node_modules/react-dom/cjs/react-dom-client.production.js:7768
+   0.017 ms  commitMutationEffectsOnFiber node_modules/react-dom/cjs/react-dom-client.production.js:10497
+   0.017 ms  systemReducesMotion src/editor/state/editorPreferences.ts:38
+   0.017 ms  (anónima) src/editor/ui/arc/button/button.tsx:72
+   0.017 ms  (anónima) node_modules/zustand/esm/react.mjs:8
+   0.016 ms  bubbleProperties node_modules/react-dom/cjs/react-dom-client.production.js:8335
+   0.016 ms  setProp node_modules/react-dom/cjs/react-dom-client.production.js:14406
+
+# select-root (24 clics, 391 muestras)
+despacho p50 2.38 · p95 3.36 · media 2.6 ms
+JS por clic 1.68 ms · nativo por clic {}
+
+## Inclusivo por archivo (ms por clic)
+   0.826 ms  src/editor/features/canvas/Canvas.tsx
+   0.723 ms  src/editor/features/canvas/canvasPointerDown.ts
+   0.441 ms  src/editor/features/canvas/canvasController.ts
+   0.199 ms  src/editor/state/store.ts
+   0.190 ms  src/editor/lib/dom.ts
+   0.099 ms  src/editor/features/canvas/useRootCulling.ts
+   0.094 ms  src/editor/features/canvas/snap.ts
+   0.083 ms  src/editor/ui/tooltipModel.ts
+   0.083 ms  src/editor/features/commands/CommandsButton.tsx
+   0.072 ms  src/editor/features/canvas/cullModel.ts
+   0.047 ms  src/editor/features/canvas/Toolbar.tsx
+   0.036 ms  src/editor/lib/canvasMount.ts
+   0.025 ms  src/editor/features/layers/LayerRow.tsx
+   0.025 ms  src/editor/lib/documentLookup.ts
+   0.025 ms  src/editor/lib/doc.ts
+   0.020 ms  src/editor/features/canvas/useCanvasView.ts
+   0.019 ms  src/editor/ui/useReducedMotion.ts
+   0.019 ms  src/editor/ui/arc/button/button.tsx
+   0.018 ms  src/editor/features/import/WebImportDialog.tsx
+   0.017 ms  src/editor/app/TopBar.tsx
+   0.017 ms  src/editor/features/canvas/Overlay.tsx
+   0.016 ms  src/editor/features/overview/DocumentOverview.tsx
+   0.015 ms  src/editor/state/webImport.ts
+   0.015 ms  src/editor/features/layers/LayersTree.tsx
+   0.012 ms  src/editor/state/editorPreferences.ts
+   0.011 ms  src/editor/features/canvas/canvasNodes.ts
+   0.011 ms  src/editor/state/deferredSelection.ts
+   0.011 ms  src/core/web/urlPolicy.ts
+   0.006 ms  src/editor/app/HeaderActions.tsx
+   0.006 ms  src/editor/ui/Popover.tsx
+
+## Inclusivo por función
+   0.723 ms  beginPointerDown src/editor/features/canvas/canvasPointerDown.ts:32
+   0.723 ms  canvasPointerDown src/editor/features/canvas/canvasPointerDown.ts:18
+   0.723 ms  onPointerDown src/editor/features/canvas/Canvas.tsx:127
+   0.441 ms  snapContext src/editor/features/canvas/canvasController.ts:67
+   0.273 ms  (anónima) src/editor/features/canvas/canvasController.ts:77
+   0.185 ms  nodeEl src/editor/lib/dom.ts:37
+   0.123 ms  setHover src/editor/state/store.ts:350
+   0.103 ms  Canvas src/editor/features/canvas/Canvas.tsx:48
+   0.097 ms  useRootCulling src/editor/features/canvas/useRootCulling.ts:41
+   0.091 ms  snapTargetsFrom src/editor/features/canvas/snap.ts:19
+   0.083 ms  CommandsButton src/editor/features/commands/CommandsButton.tsx:7
+   0.078 ms  formatShortcut src/editor/ui/tooltipModel.ts:30
+   0.077 ms  setSelection src/editor/state/store.ts:348
+   0.057 ms  worldEl src/editor/lib/dom.ts:24
+   0.057 ms  mountedRoots src/editor/features/canvas/cullModel.ts:445
+   0.057 ms  useMemo src/editor/features/canvas/useRootCulling.ts:160
+   0.036 ms  measuredRootBox src/editor/lib/canvasMount.ts:141
+   0.035 ms  (anónima) src/editor/features/canvas/Toolbar.tsx:80
+   0.027 ms  (anónima) src/editor/features/canvas/snap.ts:21
+   0.025 ms  (anónima) src/editor/features/canvas/canvasPointerDown.ts:141
+   0.025 ms  isLockedInEditor src/editor/lib/documentLookup.ts:54
+   0.025 ms  isLocked src/editor/lib/doc.ts:66
+   0.025 ms  (anónima) src/editor/features/canvas/canvasController.ts:86
+   0.020 ms  (anónima) src/editor/features/layers/LayerRow.tsx:79
+   0.020 ms  (anónima) src/editor/features/canvas/useCanvasView.ts:37
+   0.019 ms  useReducedMotion src/editor/ui/useReducedMotion.ts:24
+   0.019 ms  (anónima) src/editor/ui/arc/button/button.tsx:72
+   0.018 ms  WebImportDialog src/editor/features/import/WebImportDialog.tsx:53
+   0.017 ms  TopBar src/editor/app/TopBar.tsx:64
+   0.017 ms  Handles src/editor/features/canvas/Overlay.tsx:249
+
+## Propio
+   0.814 ms  (program)
+   0.078 ms  formatShortcut src/editor/ui/tooltipModel.ts:30
+   0.076 ms  querySelector (querySelector):NaN
+   0.061 ms  updateForwardRef node_modules/react-dom/cjs/react-dom-client.production.js:6425
+   0.057 ms  worldEl src/editor/lib/dom.ts:24
+   0.055 ms  (anónima) node_modules/zustand/esm/react.mjs:8
+   0.049 ms  snapContext src/editor/features/canvas/canvasController.ts:67
+   0.049 ms  snapTargetsFrom src/editor/features/canvas/snap.ts:19
+   0.042 ms  mountedRoots src/editor/features/canvas/cullModel.ts:445
+   0.040 ms  buildLucideIconNode node_modules/lucide-react/dist/esm/shared/src/build/buildLucideIconNode.mjs:14
+   0.039 ms  takeRecords (takeRecords):NaN
+   0.037 ms  beginPointerDown src/editor/features/canvas/canvasPointerDown.ts:32
+   0.036 ms  measuredRootBox src/editor/lib/canvasMount.ts:141
+   0.035 ms  (anónima) src/editor/features/canvas/Toolbar.tsx:80
+   0.034 ms  useRootCulling src/editor/features/canvas/useRootCulling.ts:41
+   0.033 ms  setAttribute (setAttribute):NaN
+   0.030 ms  (anónima) node_modules/zustand/esm/vanilla.mjs:9
+   0.030 ms  commitMutationEffectsOnFiber node_modules/react-dom/cjs/react-dom-client.production.js:10497
+   0.030 ms  (anónima) src/editor/features/canvas/canvasController.ts:77
+   0.027 ms  (anónima) src/editor/features/canvas/snap.ts:21
+   0.025 ms  setState node_modules/zustand/esm/vanilla.mjs:4
+   0.025 ms  (anónima) src/editor/features/canvas/canvasPointerDown.ts:141
+   0.024 ms  renderWithHooksAgain node_modules/react-dom/cjs/react-dom-client.production.js:4673
+   0.022 ms  (anónima) node_modules/@radix-ui/react-popover/dist/index.mjs:36
+   0.022 ms  isLockedInEditor src/editor/lib/documentLookup.ts:54
+   0.020 ms  setProp node_modules/react-dom/cjs/react-dom-client.production.js:14406
+   0.020 ms  reconcileChildrenArray node_modules/react-dom/cjs/react-dom-client.production.js:3905
+   0.020 ms  e.cloneElement node_modules/react/cjs/react.production.js:413
+   0.020 ms  jsxProd node_modules/react/cjs/react-jsx-runtime.production.js:14
+   0.020 ms  (anónima) src/editor/features/layers/LayerRow.tsx:79
+
+# shift-select (24 clics, 529 muestras)
+despacho p50 2.28 · p95 2.78 · media 2.2 ms
+JS por clic 1.89 ms · nativo por clic {}
+
+## Inclusivo por archivo (ms por clic)
+   0.814 ms  src/editor/features/canvas/Canvas.tsx
+   0.635 ms  src/editor/features/canvas/canvasPointerDown.ts
+   0.446 ms  src/editor/features/canvas/canvasController.ts
+   0.153 ms  src/editor/features/canvas/snap.ts
+   0.148 ms  src/editor/state/store.ts
+   0.142 ms  src/editor/features/canvas/useRootCulling.ts
+   0.139 ms  src/editor/features/canvas/cullModel.ts
+   0.094 ms  src/editor/lib/dom.ts
+   0.047 ms  src/editor/features/layers/LayersTree.tsx
+   0.042 ms  src/editor/ui/Popover.tsx
+   0.041 ms  src/editor/app/TopBar.tsx
+   0.032 ms  src/editor/lib/canvasMount.ts
+   0.032 ms  src/editor/features/documents/DocumentsMenu.tsx
+   0.032 ms  src/editor/ui/arc/button/button.tsx
+   0.030 ms  src/editor/features/canvas/Overlay.tsx
+   0.024 ms  src/editor/lib/documentLookup.ts
+   0.024 ms  src/editor/lib/doc.ts
+   0.023 ms  src/editor/state/webImport.ts
+   0.023 ms  src/editor/features/import/WebImportDialog.tsx
+   0.022 ms  src/core/model/tree.ts
+   0.022 ms  src/editor/features/canvas/canvasNodes.ts
+   0.020 ms  src/editor/state/deferredSelection.ts
+   0.017 ms  src/editor/features/overview/DocumentOverview.tsx
+   0.016 ms  src/editor/features/canvas/groupDrag.ts
+   0.016 ms  src/editor/state/exportImageModel.ts
+   0.015 ms  src/editor/features/canvas/ContextMenu.tsx
+   0.014 ms  src/core/model/note.ts
+   0.013 ms  src/core/web/urlPolicy.ts
+   0.013 ms  src/editor/features/commands/CommandsButton.tsx
+   0.012 ms  src/editor/ui/tooltipModel.ts
+
+## Inclusivo por función
+   0.635 ms  beginPointerDown src/editor/features/canvas/canvasPointerDown.ts:32
+   0.635 ms  canvasPointerDown src/editor/features/canvas/canvasPointerDown.ts:18
+   0.635 ms  onPointerDown src/editor/features/canvas/Canvas.tsx:127
+   0.446 ms  snapContext src/editor/features/canvas/canvasController.ts:67
+   0.179 ms  Canvas src/editor/features/canvas/Canvas.tsx:48
+   0.178 ms  (anónima) src/editor/features/canvas/canvasController.ts:77
+   0.146 ms  snapTargetsFrom src/editor/features/canvas/snap.ts:19
+   0.139 ms  useRootCulling src/editor/features/canvas/useRootCulling.ts:41
+   0.089 ms  setHover src/editor/state/store.ts:350
+   0.086 ms  nodeEl src/editor/lib/dom.ts:37
+   0.072 ms  t src/editor/features/canvas/useRootCulling.ts:120
+   0.072 ms  useMemo src/editor/features/canvas/useRootCulling.ts:118
+   0.067 ms  mountedRoots src/editor/features/canvas/cullModel.ts:445
+   0.067 ms  useMemo src/editor/features/canvas/useRootCulling.ts:160
+   0.067 ms  lookupIn src/editor/features/canvas/cullModel.ts:220
+   0.067 ms  rootIdOf src/editor/features/canvas/cullModel.ts:465
+   0.058 ms  setSelection src/editor/state/store.ts:348
+   0.045 ms  LayersTree src/editor/features/layers/LayersTree.tsx:14
+   0.044 ms  worldEl src/editor/lib/dom.ts:24
+   0.042 ms  (anónima) src/editor/features/canvas/snap.ts:21
+   0.042 ms  Popover src/editor/ui/Popover.tsx:14
+   0.041 ms  TopBar src/editor/app/TopBar.tsx:64
+   0.038 ms  (anónima) src/editor/features/canvas/canvasController.ts:86
+   0.038 ms  (anónima) src/editor/features/canvas/snap.ts:22
+   0.032 ms  measuredRootBox src/editor/lib/canvasMount.ts:141
+   0.032 ms  (anónima) src/editor/ui/arc/button/button.tsx:72
+   0.024 ms  isLockedInEditor src/editor/lib/documentLookup.ts:54
+   0.024 ms  isLocked src/editor/lib/doc.ts:66
+   0.023 ms  WebImportDialog src/editor/features/import/WebImportDialog.tsx:53
+   0.022 ms  locate src/core/model/tree.ts:24
+
+## Propio
+   0.283 ms  (program)
+   0.067 ms  lookupIn src/editor/features/canvas/cullModel.ts:220
+   0.066 ms  snapTargetsFrom src/editor/features/canvas/snap.ts:19
+   0.062 ms  mountedRoots src/editor/features/canvas/cullModel.ts:445
+   0.059 ms  snapContext src/editor/features/canvas/canvasController.ts:67
+   0.055 ms  renderWithHooks node_modules/react-dom/cjs/react-dom-client.production.js:4627
+   0.050 ms  (anónima) node_modules/zustand/esm/react.mjs:8
+   0.049 ms  (anónima) src/editor/features/canvas/canvasController.ts:77
+   0.044 ms  worldEl src/editor/lib/dom.ts:24
+   0.042 ms  (anónima) src/editor/features/canvas/snap.ts:21
+   0.040 ms  commitMutationEffectsOnFiber node_modules/react-dom/cjs/react-dom-client.production.js:10497
+   0.039 ms  MotionDOMComponent node_modules/framer-motion/dist/es/motion/index.mjs:40
+   0.038 ms  (anónima) src/editor/features/canvas/snap.ts:22
+   0.032 ms  measuredRootBox src/editor/lib/canvasMount.ts:141
+   0.032 ms  nodeEl src/editor/lib/dom.ts:37
+   0.031 ms  reconcileChildrenArray node_modules/react-dom/cjs/react-dom-client.production.js:3905
+   0.029 ms  mergeProps node_modules/@radix-ui/react-slot/dist/index.mjs:78
+   0.028 ms  LayersTree src/editor/features/layers/LayersTree.tsx:14
+   0.028 ms  updateWorkInProgressHook node_modules/react-dom/cjs/react-dom-client.production.js:4749
+   0.028 ms  (garbage collector)
+   0.027 ms  createWorkInProgress node_modules/react-dom/cjs/react-dom-client.production.js:2668
+   0.024 ms  Canvas src/editor/features/canvas/Canvas.tsx:48
+   0.024 ms  updateMemo node_modules/react-dom/cjs/react-dom-client.production.js:5454
+   0.022 ms  setState node_modules/zustand/esm/vanilla.mjs:4
+   0.022 ms  setAttribute (setAttribute):NaN
+   0.022 ms  set webkitSpeechRecognitionEvent (set webkitSpeechRecognitionEvent):NaN
+   0.022 ms  isLockedInEditor src/editor/lib/documentLookup.ts:54
+   0.021 ms  children src/editor/features/documents/DocumentsMenu.tsx:84
+   0.021 ms  updateInput node_modules/react-dom/cjs/react-dom-client.production.js:1269
+   0.020 ms  updateFeatures node_modules/motion-dom/dist/es/render/VisualElement.mjs:332
