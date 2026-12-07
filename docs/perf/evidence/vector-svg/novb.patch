@@ -1,0 +1,12 @@
+diff --git a/src/editor/features/canvas/NodeView.tsx b/src/editor/features/canvas/NodeView.tsx
+index 500b69a..6d7d1f0 100644
+--- a/src/editor/features/canvas/NodeView.tsx
++++ b/src/editor/features/canvas/NodeView.tsx
+@@ -206,7 +206,6 @@ function VectorView({ attrs, doc, node, modes }: { attrs: Record<string, unknown
+           aria-hidden="true"
+           width={v.svgWidth}
+           height={v.svgHeight}
+-          viewBox={`0 0 ${v.svgWidth} ${v.svgHeight}`}
+           fill="none"
+           style={{ ...(VECTOR_SVG_BASE as CSSProperties), pointerEvents: "none" }}
+         >

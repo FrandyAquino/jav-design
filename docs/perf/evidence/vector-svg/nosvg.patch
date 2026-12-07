@@ -1,0 +1,20 @@
+diff --git a/src/editor/features/canvas/NodeView.tsx b/src/editor/features/canvas/NodeView.tsx
+index 500b69a..3d2d19e 100644
+--- a/src/editor/features/canvas/NodeView.tsx
++++ b/src/editor/features/canvas/NodeView.tsx
+@@ -196,12 +196,14 @@ function VectorView({ attrs, doc, node, modes }: { attrs: Record<string, unknown
+   const v = useMemo(() => vectorRender(doc, node, modes), [doc, node, modes]);
+   if (!v) return <div {...attrs} />;
+   const fills = v.layers ?? (v.fill ? [v.fill] : []);
++  // EXPERIMENTO (perf/vector-svg): sin `<svg>` en formas cerradas rellenas sin borde, remates ni texto.
++  const svgless = fills.length > 0 && !v.text && v.strokes.length === 0 && v.arrows.length === 0 && v.hitPaths.every((d) => d.endsWith("Z"));
+   return (
+     <div {...attrs}>
+       {fills.map((css, i) => (
+         <div key={i} aria-hidden="true" data-jav-paint="" style={{ ...(css as CSSProperties), pointerEvents: "auto" }} />
+       ))}
+-      {v.d && (
++      {v.d && !svgless && (
+         <svg
+           aria-hidden="true"
+           width={v.svgWidth}
