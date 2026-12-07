@@ -1,0 +1,57 @@
+Perfil: .factory/perf/ultrareview/2026-12-07T02-52-36/cpu-50000-fit-zoom.cpuprofile
+Total muestreado: 1805.7 ms · mapas: 15/16
+
+## Tiempo propio (top 15)
+  1195.0 ms   66.2%  (idle) ((idle)):0
+   385.9 ms   21.4%  (program) ((program)):0
+   105.4 ms    5.8%  getBoundingClientRect (getBoundingClientRect):0
+    29.4 ms    1.6%  mountedRoots src/editor/features/canvas/cullModel.ts:445
+     5.8 ms    0.3%  (anónima) src/editor/features/canvas/Canvas.tsx:158
+     3.4 ms    0.2%  setValueForStyles node_modules/react-dom/cjs/react-dom-client.production.js:1457
+     2.9 ms    0.2%  post (post):3
+     2.4 ms    0.1%  vp src/editor/features/canvas/Overlay.tsx:86
+     2.4 ms    0.1%  bubbleProperties node_modules/react-dom/cjs/react-dom-client.production.js:8335
+     2.3 ms    0.1%  (garbage collector) ((garbage collector)):0
+     1.8 ms    0.1%  MessageChannel (MessageChannel):0
+     1.6 ms    0.1%  requestAnimationFrame (requestAnimationFrame):0
+     1.3 ms    0.1%  Canvas src/editor/features/canvas/Canvas.tsx:48
+     1.3 ms    0.1%  reconcileChildrenArray node_modules/react-dom/cjs/react-dom-client.production.js:3905
+     1.2 ms    0.1%  renderWithHooks node_modules/react-dom/cjs/react-dom-client.production.js:4627
+
+## Tiempo total por función de src/ (inclusivo)
+   116.6 ms    6.5%  (anónima) src/editor/features/canvas/observeCanvas.ts:13
+   104.7 ms    5.8%  vp src/editor/features/canvas/CanvasAids.tsx:32
+    39.6 ms    2.2%  Canvas src/editor/features/canvas/Canvas.tsx:48
+    31.2 ms    1.7%  useRootCulling src/editor/features/canvas/useRootCulling.ts:41
+    30.1 ms    1.7%  useMemo src/editor/features/canvas/useRootCulling.ts:160
+    29.4 ms    1.6%  mountedRoots src/editor/features/canvas/cullModel.ts:445
+     7.5 ms    0.4%  i src/editor/features/canvas/useCanvasWheel.ts:34
+     6.7 ms    0.4%  setCamera src/editor/state/store.ts:366
+     5.8 ms    0.3%  (anónima) src/editor/features/canvas/Canvas.tsx:158
+     4.5 ms    0.2%  vp src/editor/features/canvas/Overlay.tsx:86
+     1.5 ms    0.1%  (anónima) src/editor/features/canvas/NodeView.tsx:26
+     1.4 ms    0.1%  (anónima) src/editor/ui/arc/button/button.tsx:72
+     1.4 ms    0.1%  rectIn src/editor/lib/dom.ts:193
+     1.4 ms    0.1%  hide src/editor/ui/Tooltip.tsx:140
+     1.4 ms    0.1%  onAway src/editor/ui/Tooltip.tsx:254
+
+## Tiempo total por archivo de src/ (inclusivo)
+   117.8 ms    6.5%  src/editor/features/canvas/observeCanvas.ts
+   105.0 ms    5.8%  src/editor/features/canvas/CanvasAids.tsx
+    41.1 ms    2.3%  src/editor/features/canvas/Canvas.tsx
+    32.1 ms    1.8%  src/editor/features/canvas/useRootCulling.ts
+    29.4 ms    1.6%  src/editor/features/canvas/cullModel.ts
+     8.0 ms    0.4%  src/editor/features/canvas/useCanvasWheel.ts
+     6.7 ms    0.4%  src/editor/state/store.ts
+     5.8 ms    0.3%  src/editor/features/canvas/Overlay.tsx
+     2.2 ms    0.1%  src/editor/ui/Tooltip.tsx
+     1.8 ms    0.1%  src/editor/features/canvas/NodeView.tsx
+     1.6 ms    0.1%  src/editor/features/layers/LayerRow.tsx
+     1.4 ms    0.1%  src/editor/ui/arc/button/button.tsx
+     1.4 ms    0.1%  src/editor/lib/dom.ts
+     0.8 ms    0.0%  src/editor/features/canvas/Rulers.tsx
+     0.8 ms    0.0%  src/editor/features/collaboration/HumanOverlay.tsx
+
+## Lecturas de layout (tiempo nativo ← primer llamador de src/)
+   104.2 ms    5.8%  getBoundingClientRect ← vp src/editor/features/canvas/CanvasAids.tsx:32
+     1.2 ms    0.1%  getBoundingClientRect ← rectIn src/editor/lib/dom.ts:193

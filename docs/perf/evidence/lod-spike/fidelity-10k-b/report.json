@@ -1,0 +1,95 @@
+{
+  "nodes": 10000,
+  "fidelity": {
+    "fit": {
+      "camera": {
+        "x": 252.13900756835938,
+        "y": 80,
+        "zoom": 0.05246639996767044
+      },
+      "cameraOff": {
+        "x": 252.13900756835938,
+        "y": 80,
+        "zoom": 0.05246639996767044
+      },
+      "mountedRootsWithLod": 0,
+      "mountedRootsDom": 1000,
+      "labelsWithLod": 0,
+      "labelsDom": 1000,
+      "lod": {
+        "ready": true,
+        "covered": 1000,
+        "slices": 1000,
+        "batches": 9,
+        "rasterMs": 697.9000000953674,
+        "lastBatchAt": 1717.5999999046326
+      },
+      "withLabels": {
+        "w": 1480,
+        "h": 1450,
+        "sameSize": true,
+        "pixels": 2146000,
+        "anyPct": 36.4347,
+        "over32Pct": 23.6378,
+        "meanDelta": 20.9094,
+        "maxDelta": 211
+      },
+      "contentOnly": {
+        "w": 1480,
+        "h": 1450,
+        "sameSize": true,
+        "pixels": 2146000,
+        "anyPct": 18.3459,
+        "over32Pct": 3.1406,
+        "meanDelta": 3.231,
+        "maxDelta": 211
+      }
+    },
+    "0.12": {
+      "camera": {
+        "x": 40,
+        "y": 40,
+        "zoom": 0.11999999731779099
+      },
+      "cameraOff": {
+        "x": 40,
+        "y": 40,
+        "zoom": 0.11999999731779099
+      },
+      "mountedRootsWithLod": 0,
+      "mountedRootsDom": 1000,
+      "labelsWithLod": 0,
+      "labelsDom": 540,
+      "lod": {
+        "ready": true,
+        "covered": 1000,
+        "slices": 1000,
+        "batches": 9,
+        "rasterMs": 621.4000005722046,
+        "lastBatchAt": 1342.9000000953674
+      },
+      "withLabels": {
+        "w": 1480,
+        "h": 1452,
+        "sameSize": true,
+        "pixels": 2148960,
+        "anyPct": 41.3633,
+        "over32Pct": 18.2746,
+        "meanDelta": 15.094899999999999,
+        "maxDelta": 238
+      },
+      "contentOnly": {
+        "w": 1480,
+        "h": 1452,
+        "sameSize": true,
+        "pixels": 2148960,
+        "anyPct": 33.261,
+        "over32Pct": 10.251299999999999,
+        "meanDelta": 9.353,
+        "maxDelta": 238
+      }
+    }
+  },
+  "invalidation": {},
+  "errors": []
+}

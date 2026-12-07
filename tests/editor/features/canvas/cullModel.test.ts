@@ -5,6 +5,7 @@ import { applyDocumentDelta, createDocumentDelta } from "../../../../src/core/op
 import {
   clipsChildren,
   componentDeps,
+  createValidity,
   cullGeometry,
   depsFor,
   depsValid,
@@ -252,4 +253,79 @@ test("cullGeometry: una raíz hug solo se desmonta con medida vigente y fuentes 
   const preview = cullGeometry({ ...base, cache, live: new Set(["txt"]) });
   assert.deepEqual(mount(preview), ["txt"]);
   assert.equal(preview.boxes.has("txt"), false);
+});
+
+/** Cuenta las lecturas de `Map` durante `fn`: el coste de buscar, sin depender del reloj. */
+function mapGets(fn: () => void): number {
+  const original = Map.prototype.get;
+  let calls = 0;
+  Map.prototype.get = function (this: Map<unknown, unknown>, key: unknown) {
+    calls++;
+    return original.call(this, key);
+  };
+  try {
+    fn();
+  } finally {
+    Map.prototype.get = original;
+  }
+  return calls;
+}
+
+/** Documento con `cards` raíces; cada una con una instancia cuyos overrides traen texto (cadenas que no son ids). */
+function cardsDoc(cards: number): { doc: JavDocument; roots: JavNode[] } {
+  const comp: JavNode = { id: "comp", type: "frame", reusable: true, width: 10, height: 10, children: [{ id: "label", type: "text", text: "x" }] };
+  const roots = Array.from({ length: cards }, (_, i): JavNode => ({
+    id: `card-${i}`, type: "frame", width: "hug", height: "hug", layout: "vertical",
+    children: [{ id: `inst-${i}`, type: "instance", ref: "comp", overrides: { label: { text: `Etiqueta ${i}` } } } as JavNode],
+  }));
+  const doc = { format: "jav", version: 2, name: "d", variables: {}, pages: [{ id: "p", name: "P", children: roots }, { id: "kit", name: "Kit", children: [comp] }], meta: {} } as unknown as JavDocument;
+  return { doc, roots };
+}
+
+test("F1: buscar y validar una raíz no escala con el número de raíces", () => {
+  const cost = (cards: number) => {
+    const { doc, roots } = cardsDoc(cards);
+    const byId = nodesById(doc);
+    const deps = depsFor(doc, roots[0]!, byId);
+    assert.deepEqual([...deps.components.keys()], ["comp"], "solo ids reales como componentes");
+    assert.deepEqual(deps.missing, ["Etiqueta 0"], "el texto queda aparte");
+    return {
+      miss: mapGets(() => byId.get("no-existe")),
+      valid: mapGets(() => assert.equal(depsValid(deps, doc, roots[0]!, byId), true)),
+    };
+  };
+  assert.deepEqual(cost(2000), cost(10));
+});
+
+test("F1: el índice plano conserva «gana el último» y los ids que aparecen invalidan", () => {
+  const first: JavNode = { id: "dup", type: "rect", width: 1, height: 1 };
+  const last: JavNode = { id: "dup", type: "rect", width: 2, height: 2 };
+  const doc = { format: "jav", version: 2, name: "d", variables: {}, pages: [{ id: "p", name: "P", children: [first] }, { id: "q", name: "Q", children: [{ id: "f", type: "frame", children: [last] } as JavNode] }], meta: {} } as unknown as JavDocument;
+  assert.equal(nodesById(doc).get("dup"), last);
+  assert.equal(nodesById(doc), nodesById(doc), "un índice por snapshot");
+
+  // Instancia hacia un componente borrado: al reaparecer (deshacer), la medida caduca como antes.
+  const inst: JavNode = { id: "root", type: "frame", children: [{ id: "i", type: "instance", ref: "gone" } as JavNode] };
+  const without = { format: "jav", version: 2, name: "d", variables: {}, pages: [{ id: "p", name: "P", children: [inst] }], meta: {} } as unknown as JavDocument;
+  const deps = depsFor(without, inst, nodesById(without));
+  assert.deepEqual(deps.missing, ["gone"]);
+  const back = { ...without, pages: [{ id: "p", name: "P", children: [inst, { id: "gone", type: "frame", reusable: true } as JavNode] }] } as JavDocument;
+  assert.equal(depsValid(deps, without, inst, nodesById(without)), true);
+  assert.equal(depsValid(deps, back, inst, nodesById(back)), false);
+});
+
+test("F1: las raíces sin medida vigente se calculan una vez por documento y versión de la caché", () => {
+  const { doc, roots } = cardsDoc(50);
+  const byId = nodesById(doc);
+  const cache = new Map<string, CacheEntry>(roots.slice(0, 40).map((r) => [r.id, { deps: depsFor(doc, r, byId), bounds: { x: 0, y: 0, w: 1, h: 1 }, box: null, families: new Set(), keep: false }]));
+  const invalid = createValidity();
+  const first = invalid(doc, roots, byId, cache, 0);
+  assert.deepEqual([...first], roots.slice(40).map((r) => r.id));
+  assert.equal(mapGets(() => assert.equal(invalid(doc, roots, byId, cache, 0), first)), 0, "mismo frame lógico: sin trabajo");
+  cache.delete("card-0");
+  assert.equal(invalid(doc, roots, byId, cache, 1).has("card-0"), true, "la versión nueva recalcula");
+  const edited = { ...roots[1]!, width: 50 } as JavNode;
+  const roots2 = [roots[0]!, edited, ...roots.slice(2)];
+  const doc2 = { ...doc, pages: [{ ...doc.pages[0]!, children: roots2 }, doc.pages[1]!] } as JavDocument;
+  assert.equal(invalid(doc2, roots2, nodesById(doc2), cache, 1).has("card-1"), true, "un commit recalcula");
 });

@@ -1,0 +1,83 @@
+Perfil: .factory/perf/diagnose/1000/palette-open.cpuprofile
+Total muestreado: 2604.5 ms · mapas: 9/9
+
+## Tiempo propio (top 25)
+  2323.3 ms   89.2%  (idle) ((idle)):0
+   229.8 ms    8.8%  (program) ((program)):0
+    16.8 ms    0.6%  (garbage collector) ((garbage collector)):0
+    11.8 ms    0.5%  scrollIntoView (scrollIntoView):0
+     2.2 ms    0.1%  querySelectorAll (querySelectorAll):0
+     1.9 ms    0.1%  focus (focus):0
+     0.9 ms    0.0%  HA src/editor/ui/Tooltip.tsx:65
+     0.8 ms    0.0%  setAttribute (setAttribute):0
+     0.7 ms    0.0%  removeChild (removeChild):0
+     0.7 ms    0.0%  getClosestInstanceFromNode node_modules/react-dom/cjs/react-dom-client.production.js:1025
+     0.7 ms    0.0%  batchedUpdates$1 node_modules/react-dom/cjs/react-dom-client.production.js:1663
+     0.6 ms    0.0%  setProp node_modules/react-dom/cjs/react-dom-client.production.js:14406
+     0.5 ms    0.0%  updateSlot node_modules/react-dom/cjs/react-dom-client.production.js:3786
+     0.5 ms    0.0%  completeWork node_modules/react-dom/cjs/react-dom-client.production.js:8359
+     0.5 ms    0.0%  (anónima) src/editor/features/commands/CommandPalette.tsx:156
+     0.5 ms    0.0%  SyntheticBaseEvent node_modules/react-dom/cjs/react-dom-client.production.js:1784
+     0.5 ms    0.0%  buildCommands src/editor/features/commands/commandModel.ts:318
+     0.5 ms    0.0%  querySelector (querySelector):0
+     0.4 ms    0.0%  areHookInputsEqual node_modules/react-dom/cjs/react-dom-client.production.js:4621
+     0.4 ms    0.0%  getListener node_modules/react-dom/cjs/react-dom-client.production.js:1686
+     0.3 ms    0.0%  renderWithHooks node_modules/react-dom/cjs/react-dom-client.production.js:4627
+     0.3 ms    0.0%  (anónima) node_modules/react-dom/cjs/react-dom-client.production.js:13931
+     0.3 ms    0.0%  e.useCallback node_modules/react/cjs/react.production.js:508
+     0.3 ms    0.0%  (anónima) src/editor/features/commands/CommandPalette.tsx:161
+     0.3 ms    0.0%  appendChild (appendChild):0
+
+## Tiempo total por función de src/ (inclusivo)
+    12.0 ms    0.5%  (anónima) src/editor/features/commands/CommandPalette.tsx:73
+     2.5 ms    0.1%  Palette src/editor/features/commands/CommandPalette.tsx:18
+     2.4 ms    0.1%  hasForegroundLayer src/editor/lib/keyboardScope.ts:2
+     1.8 ms    0.1%  close src/editor/features/commands/CommandPalette.tsx:51
+     1.8 ms    0.1%  e src/editor/features/commands/CommandPalette.tsx:61
+     1.8 ms    0.1%  t src/editor/features/canvas/useCanvasKeys.ts:56
+     1.1 ms    0.0%  (anónima) src/editor/features/commands/CommandPalette.tsx:56
+     0.9 ms    0.0%  (anónima) src/editor/features/commands/CommandPalette.tsx:156
+     0.9 ms    0.0%  HA src/editor/ui/Tooltip.tsx:65
+     0.9 ms    0.0%  UA src/editor/ui/Tooltip.tsx:68
+     0.9 ms    0.0%  findTarget src/editor/ui/Tooltip.tsx:85
+     0.9 ms    0.0%  currentCommands src/editor/features/commands/commandRun.ts:67
+     0.7 ms    0.0%  e src/editor/app/useShortcuts.ts:57
+     0.6 ms    0.0%  buildCommands src/editor/features/commands/commandModel.ts:318
+     0.6 ms    0.0%  v src/editor/ui/Tooltip.tsx:201
+     0.5 ms    0.0%  Canvas src/editor/features/canvas/Canvas.tsx:48
+     0.5 ms    0.0%  b src/editor/ui/Tooltip.tsx:216
+     0.5 ms    0.0%  (anónima) src/editor/features/commands/CommandPalette.tsx:161
+     0.4 ms    0.0%  CommandsButton src/editor/features/commands/CommandsButton.tsx:7
+     0.3 ms    0.0%  (anónima) src/editor/features/canvas/observeCanvas.ts:13
+     0.3 ms    0.0%  hide src/editor/ui/Tooltip.tsx:140
+     0.3 ms    0.0%  S src/editor/ui/Tooltip.tsx:244
+     0.3 ms    0.0%  e src/editor/features/canvas/useCanvasKeys.ts:38
+     0.3 ms    0.0%  Rulers src/editor/features/canvas/Rulers.tsx:52
+     0.3 ms    0.0%  visibleResults src/editor/features/commands/commandModel.ts:385
+
+## Tiempo total por archivo de src/ (inclusivo)
+    17.6 ms    0.7%  src/editor/features/commands/CommandPalette.tsx
+     2.4 ms    0.1%  src/editor/lib/keyboardScope.ts
+     2.1 ms    0.1%  src/editor/features/canvas/useCanvasKeys.ts
+     1.4 ms    0.1%  src/editor/ui/Tooltip.tsx
+     0.9 ms    0.0%  src/editor/features/commands/commandModel.ts
+     0.9 ms    0.0%  src/editor/features/commands/commandRun.ts
+     0.7 ms    0.0%  src/editor/app/useShortcuts.ts
+     0.7 ms    0.0%  src/editor/features/canvas/Canvas.tsx
+     0.4 ms    0.0%  src/editor/features/commands/CommandsButton.tsx
+     0.3 ms    0.0%  src/editor/features/canvas/observeCanvas.ts
+     0.3 ms    0.0%  src/editor/features/canvas/Overlay.tsx
+     0.3 ms    0.0%  src/editor/features/canvas/Rulers.tsx
+     0.3 ms    0.0%  src/editor/services/net.ts
+     0.2 ms    0.0%  src/editor/features/canvas/cullModel.ts
+     0.2 ms    0.0%  src/editor/features/canvas/useRootCulling.ts
+     0.2 ms    0.0%  src/editor/features/canvas/useCanvasView.ts
+     0.2 ms    0.0%  src/editor/features/collaboration/HumanOverlay.tsx
+     0.2 ms    0.0%  src/editor/state/store.ts
+     0.2 ms    0.0%  src/editor/features/capture/CaptureGhost.tsx
+     0.2 ms    0.0%  src/editor/ui/tooltipModel.ts
+     0.2 ms    0.0%  src/editor/features/layers/PagesPanel.tsx
+     0.2 ms    0.0%  src/editor/features/inspector/Inspector.tsx
+     0.2 ms    0.0%  src/editor/features/canvas/FrameLabels.tsx
+     0.2 ms    0.0%  src/editor/state/importDocuments.ts
+     0.1 ms    0.0%  src/editor/lib/doc.ts

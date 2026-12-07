@@ -2,6 +2,7 @@ import { statesAgentRecovery } from "./shots/agentRecovery.ts";
 import { writeFakeClis } from "./shots/agentCliFixtures.ts";
 import { GROUP_A, GROUP_B, GROUP_C, GROUP_ZONES, SHOT_THREADS, WS_HOOK, groupThreads, resetGroupThreads, setMultiPrefs, openLauncher, fillLauncher, launcherInfo, multiItem, openGroupThread, groupBarInfo } from "./shots/agentGroups.ts";
 import { BUILTIN_SKILLS } from "../src/core/agents/skills.ts";
+import { hitZoomStep } from "../src/editor/features/canvas/hitZoom.ts";
 import { clickHeaderAction } from "./shots/headerActions.ts";
 import { statesSprint15 } from './shots/sprint15.ts';
 import { statesSprint16 } from "./shots/sprint16.ts";
@@ -5698,9 +5699,10 @@ const STATES: Record<string, ShotState> = {
       for (let i = 0; i < 12 && (await zoomOf(p)) > 0.25; i++) await p.keyMod("-", "Minus", 189, META);
       const z = await zoomOf(p);
       // `--jav-zoom` vive solo en los trazos de hit-test (`hitZoom.ts`), no en el mundo: heredado recalcularía todo.
+      // Va por escalones redondeados hacia abajo: el trazo nunca mide menos de 8 px de pantalla.
       const css = await p.eval<string>(`getComputedStyle(document.querySelector('[data-jav-world] [data-jav-hit]')).getPropertyValue("--jav-zoom").trim()`);
       const world = await p.eval<string>(`getComputedStyle(document.querySelector('[data-jav-world]')).getPropertyValue("--jav-zoom").trim()`);
-      expect(NAME, z <= 0.25 && Math.abs(Number(css) - z) < 1e-6 && world === "", `zoom ${z}, --jav-zoom del hit-test «${css}», del mundo «${world}»`);
+      expect(NAME, z <= 0.25 && Math.abs(Number(css) - hitZoomStep(z)) < 1e-9 && Number(css) <= z && world === "", `zoom ${z}, --jav-zoom del hit-test «${css}» (escalón ${hitZoomStep(z)}), del mundo «${world}»`);
       await p.key("Escape", "Escape", 27);
       const l = await screenRect(p, L);
       await click20(p, { x: l.x + l.w / 2, y: l.y + 3 });

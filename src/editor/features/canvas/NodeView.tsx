@@ -182,7 +182,7 @@ function IconView({ attrs, set, name }: { attrs: Record<string, unknown>; set: I
   );
 }
 
-/** Ancho del trazo invisible del hit-test: el del borde o 8 px de pantalla, lo que sea mayor (`--jav-zoom` lo pone `hitZoom.ts` en el lienzo y el contenedor en Presentar). */
+/** Ancho del trazo invisible del hit-test: el del borde o al menos 8 px de pantalla, lo que sea mayor (`--jav-zoom` lo pone `hitZoom.ts` en el lienzo, por escalones: 8–11,3 px; el contenedor en Presentar, exacto). */
 const hitStroke = (width: number) => `max(${width}px, calc(8px / var(--jav-zoom, 1)))`;
 
 /**
@@ -245,7 +245,10 @@ function VectorView({ attrs, doc, node, modes }: { attrs: Record<string, unknown
               strokeLinecap="round"
               strokeLinejoin="round"
               data-jav-hit=""
-              style={{ pointerEvents: "stroke", strokeWidth: hitStroke(v.hitWidth) }}
+              // Oculto: es transparente y `pointer-events: stroke` capta igual (SVG 2 ignora `visibility` con ese
+              // valor). Visible, Chromium lo pinta y su ancho (8 px de pantalla, cientos de unidades a zoom alejado)
+              // agranda el área de pintura de cada vector.
+              style={{ pointerEvents: "stroke", visibility: "hidden", strokeWidth: hitStroke(v.hitWidth) }}
             />
           ))}
         </svg>

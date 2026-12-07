@@ -8,6 +8,7 @@ import { createGroupZonesSelector } from "./agentColors.ts";
 import { LIVE_MS } from "./AgentPresence.tsx";
 import { measureRoot } from "./cullMeasure.ts";
 import {
+  createValidity,
   cullGeometry,
   depsFor,
   depsValid,
@@ -63,6 +64,9 @@ export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, ro
   // La presencia de un agente fija su raíz mientras se pinta (LIVE_MS desde su última llamada); luego caduca.
   const [presenceClock, setPresenceClock] = useState(() => Date.now());
   const cache = useRef(new Map<string, CacheEntry>());
+  // Sube con cada `set`/`delete` de la caché: invalida el cálculo memoizado de raíces sin medida vigente.
+  const cacheVersion = useRef(0);
+  const invalidRoots = useMemo(createValidity, []);
   const previous = useRef<ReadonlySet<string>>(new Set());
 
   useLayoutEffect(() => attachCanvas(), []);
@@ -89,7 +93,10 @@ export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, ro
           changed = true;
         }
       }
-      if (changed) setTick((t) => t + 1);
+      if (changed) {
+        cacheVersion.current++;
+        setTick((t) => t + 1);
+      }
       setSettled(fontsSettled());
     };
     const onState = () => setSettled(fontsSettled());
@@ -104,7 +111,7 @@ export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, ro
     };
   }, []);
 
-  const byId = useMemo(() => (doc ? nodesById(doc) : new Map<string, JavNode>()), [doc]);
+  const byId = useMemo((): ReadonlyMap<string, JavNode> => (doc ? nodesById(doc) : new Map()), [doc]);
   const rootOf = useMemo(() => rootIndex(roots), [roots]);
 
   // Raíces que una interacción, la presencia, un trabajo de assets o una medida puntual necesitan en el DOM.
@@ -204,10 +211,14 @@ export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, ro
           continue;
         }
         cache.current.set(root.id, { deps: depsFor(doc, root, byId), bounds: m.bounds, box: m.box, families: m.families, keep: m.keep });
+        cacheVersion.current++;
         measured = true;
       }
       // Raíces que ya no están en la página: fuera de la caché.
-      if (cache.current.size > roots.length * 2) for (const id of cache.current.keys()) if (!byRoot.has(id)) cache.current.delete(id);
+      if (cache.current.size > roots.length * 2) {
+        for (const id of cache.current.keys()) if (!byRoot.has(id)) cache.current.delete(id);
+        cacheVersion.current++;
+      }
       if (measured) setTick((t) => t + 1);
       if (pending) retry.current ??= setTimeout(() => {
         retry.current = null;
@@ -233,10 +244,16 @@ export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, ro
     latest.current = { doc, roots, byId, rootOf, patches, previewRoot };
     publishMeasuredBoxes(geometry.boxes);
     if (enabled && doc && world) {
-      const stale = roots.some((r) => {
-        const entry = cache.current.get(r.id);
-        return r.id !== previewRoot && (!entry || !depsValid(entry.deps, doc, r, byId)) && (mounted === null || mounted.has(r.id));
-      });
+      // Mismo criterio que antes (montada, sin medida vigente, no es la vista previa), sin revalidar en cada frame.
+      const invalid = invalidRoots(doc, roots, byId, cache.current, cacheVersion.current);
+      const candidates = mounted === null || invalid.size < mounted.size ? invalid : mounted;
+      let stale = false;
+      for (const id of candidates) {
+        if (id !== previewRoot && invalid.has(id) && (mounted === null || mounted.has(id))) {
+          stale = true;
+          break;
+        }
+      }
       if (stale) measureLater();
     }
     reportMounted(request.version);

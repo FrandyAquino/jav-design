@@ -143,7 +143,10 @@ function AgentGroup() {
     { id: "chat", icon: Bot, label: "Abrir chat con agentes", onSelect: () => { useDrawing.getState().setMode(null); useEditor.getState().setTab("agent"); } },
     { id: "follow", icon: ScanEye, label: "Seguir al agente", kind: "checkbox", active: follow, onSelect: () => { useDrawing.getState().setMode(null); useEditor.getState().setFollow(!follow); } },
   ]}>
-    {busyAgent && <span className={`${styles.agentStatus} ${tone}`} role="img" aria-label={`${busyAgent} trabajando`} />}
+    {/* Siempre montado: si el punto entrara y saliera, la etiqueta del botón cambiaría y Button la animaría (fundido y
+        muelle de anchura, ~250 ms tras cada commit; docs/perf/ULTRAREVIEW.md · F7). `hidden` lo quita también del árbol
+        de accesibilidad, como antes. */}
+    <span className={`${styles.agentStatus} ${tone}`} role="img" aria-label={busyAgent ? `${busyAgent} trabajando` : undefined} hidden={!busyAgent} />
   </ToolGroup>;
 }
 

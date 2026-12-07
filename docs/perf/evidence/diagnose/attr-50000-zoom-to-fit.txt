@@ -1,0 +1,83 @@
+Perfil: .factory/perf/diagnose/50000/zoom-to-fit.cpuprofile
+Total muestreado: 5300.4 ms · mapas: 16/17
+
+## Tiempo propio (top 25)
+  1945.4 ms   36.7%  visit src/core/model/tree.ts:26
+  1167.5 ms   22.0%  querySelector (querySelector):0
+   433.7 ms    8.2%  depsValid src/editor/features/canvas/cullModel.ts:322
+   315.0 ms    5.9%  (program) ((program)):0
+   313.6 ms    5.9%  getBoundingClientRect (getBoundingClientRect):0
+   171.1 ms    3.2%  locate src/core/model/tree.ts:24
+   162.4 ms    3.1%  (garbage collector) ((garbage collector)):0
+   134.3 ms    2.5%  setValueForStyle node_modules/react-dom/cjs/react-dom-client.production.js:1439
+    46.2 ms    0.9%  getHostSibling node_modules/react-dom/cjs/react-dom-client.production.js:9236
+    40.5 ms    0.8%  useStore node_modules/zustand/esm/react.mjs:5
+    32.9 ms    0.6%  (anónima) src/editor/features/canvas/NodeView.tsx:26
+    32.8 ms    0.6%  removeChild (removeChild):0
+    25.3 ms    0.5%  setAttribute (setAttribute):0
+    22.2 ms    0.4%  appendChild (appendChild):0
+    22.1 ms    0.4%  (anónima) src/editor/features/canvas/useRootCulling.ts:236
+    20.4 ms    0.4%  (anónima) src/editor/lib/renderResources.ts:38
+    19.0 ms    0.4%  pathD src/core/model/path.ts:321
+    18.4 ms    0.3%  nodeStyle src/core/render/style.ts:86
+    17.0 ms    0.3%  commitHookEffectListUnmount node_modules/react-dom/cjs/react-dom-client.production.js:9033
+    14.0 ms    0.3%  subscribe src/editor/state/renderStore.ts:55
+    13.7 ms    0.3%  renderWithHooks node_modules/react-dom/cjs/react-dom-client.production.js:4627
+    13.5 ms    0.3%  useInheritedModes src/editor/features/canvas/themeModes.tsx:16
+    13.3 ms    0.3%  (anónima) src/editor/features/canvas/NodeView.tsx:27
+    12.9 ms    0.2%  createNodeResourcesSelector src/editor/lib/renderResources.ts:27
+    12.1 ms    0.2%  recursivelyTraversePassiveMountEffects node_modules/react-dom/cjs/react-dom-client.production.js:11392
+
+## Tiempo total por función de src/ (inclusivo)
+  2101.2 ms   39.6%  InstanceView src/editor/features/canvas/NodeView.tsx:108
+  2094.8 ms   39.5%  (anónima) src/editor/features/canvas/instanceExpansion.ts:62
+  2091.3 ms   39.5%  expandInstance src/core/render/resolve.ts:126
+  2088.8 ms   39.4%  expand src/core/render/resolve.ts:130
+  2080.8 ms   39.3%  locate src/core/model/tree.ts:24
+  1945.4 ms   36.7%  visit src/core/model/tree.ts:26
+  1488.4 ms   28.1%  (anónima) src/editor/features/canvas/useCanvasView.ts:39
+  1173.7 ms   22.1%  (anónima) src/editor/features/canvas/useCanvasView.ts:55
+  1173.6 ms   22.1%  nodeEl src/editor/lib/dom.ts:37
+   456.7 ms    8.6%  (anónima) src/editor/features/canvas/useRootCulling.ts:227
+   455.8 ms    8.6%  (anónima) src/editor/features/canvas/useRootCulling.ts:236
+   433.7 ms    8.2%  depsValid src/editor/features/canvas/cullModel.ts:322
+   313.9 ms    5.9%  (anónima) src/editor/features/canvas/useCanvasView.ts:25
+   213.3 ms    4.0%  (anónima) src/editor/features/canvas/NodeView.tsx:26
+    58.2 ms    1.1%  useRenderNodeState src/editor/state/renderStore.ts:65
+    38.7 ms    0.7%  VectorView src/editor/features/canvas/NodeView.tsx:194
+    38.5 ms    0.7%  useRenderDocumentState src/editor/state/renderStore.ts:64
+    36.2 ms    0.7%  useMemo src/editor/features/canvas/NodeView.tsx:196
+    35.1 ms    0.7%  vectorRender src/core/render/vector.ts:160
+    35.0 ms    0.7%  nodeStyle src/core/render/style.ts:86
+    27.4 ms    0.5%  (anónima) src/editor/features/canvas/NodeView.tsx:37
+    20.9 ms    0.4%  createNodeResourcesSelector src/editor/lib/renderResources.ts:27
+    20.6 ms    0.4%  useMemo src/editor/features/canvas/NodeView.tsx:36
+    20.5 ms    0.4%  pathD src/core/model/path.ts:321
+    20.4 ms    0.4%  (anónima) src/editor/lib/renderResources.ts:38
+
+## Tiempo total por archivo de src/ (inclusivo)
+  2369.1 ms   44.7%  src/editor/features/canvas/NodeView.tsx
+  2117.7 ms   40.0%  src/core/model/tree.ts
+  2099.2 ms   39.6%  src/core/render/resolve.ts
+  2094.9 ms   39.5%  src/editor/features/canvas/instanceExpansion.ts
+  1488.6 ms   28.1%  src/editor/features/canvas/useCanvasView.ts
+  1173.6 ms   22.1%  src/editor/lib/dom.ts
+   456.8 ms    8.6%  src/editor/features/canvas/useRootCulling.ts
+   433.9 ms    8.2%  src/editor/features/canvas/cullModel.ts
+   128.3 ms    2.4%  src/editor/state/renderStore.ts
+    41.4 ms    0.8%  src/editor/lib/renderResources.ts
+    36.0 ms    0.7%  src/core/render/style.ts
+    35.1 ms    0.7%  src/core/render/vector.ts
+    20.5 ms    0.4%  src/core/model/path.ts
+    16.1 ms    0.3%  src/editor/features/canvas/themeModes.tsx
+    13.6 ms    0.3%  src/editor/features/canvas/observeCanvas.ts
+     6.3 ms    0.1%  src/core/model/shapes.ts
+     3.5 ms    0.1%  src/editor/lib/canvasIcons.ts
+     2.4 ms    0.0%  src/core/model/safe.ts
+     1.7 ms    0.0%  src/core/render/paint.ts
+     1.6 ms    0.0%  src/editor/features/overview/DocumentOverview.tsx
+     1.5 ms    0.0%  src/core/model/vector.ts
+     1.2 ms    0.0%  src/editor/lib/keyboardScope.ts
+     1.2 ms    0.0%  src/core/render/theme.ts
+     1.2 ms    0.0%  src/core/model/transform.ts
+     1.1 ms    0.0%  src/editor/features/canvas/useCanvasKeys.ts

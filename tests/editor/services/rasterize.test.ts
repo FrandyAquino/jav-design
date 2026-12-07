@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { canvasPngBlob } from "../../../src/editor/services/rasterize.ts";
+import { canvasPngBlob, loadImage } from "../../../src/editor/services/rasterize.ts";
 
 test("PNG asíncrono no usa base64 y conserva el blob del navegador", async () => {
   const expected = new Blob(["png"], { type: "image/png" });
@@ -22,4 +22,28 @@ test("abortar la codificación rechaza inmediatamente y descarta el callback tar
 test("un PNG ausente o un canvas contaminado conserva el error", async () => {
   await assert.rejects(canvasPngBlob({ toBlob(fn: BlobCallback) { fn(null); } } as HTMLCanvasElement), /codificar/);
   await assert.rejects(canvasPngBlob({ toBlob() { throw new Error("tainted"); } } as unknown as HTMLCanvasElement), /tainted/);
+});
+
+test("una imagen que no carga rechaza con su evento y suelta la URL", async () => {
+  class FakeImage {
+    src = "";
+    crossOrigin = "";
+    decoding = "";
+    onload: (() => void) | null = null;
+    onerror: ((event: unknown) => void) | null = null;
+  }
+  const original = globalThis.Image;
+  let img!: FakeImage;
+  globalThis.Image = function () { img = new FakeImage(); return img; } as unknown as typeof Image;
+  try {
+    const pending = loadImage("data:image/svg+xml,<svg/>");
+    const event = { type: "error" };
+    img.onerror!(event);
+    await assert.rejects(pending, (error) => error === event);
+    assert.equal(img.src, "data:,");
+    assert.equal(img.onload, null);
+    assert.equal(img.onerror, null);
+  } finally {
+    globalThis.Image = original;
+  }
 });

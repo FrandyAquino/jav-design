@@ -4,6 +4,7 @@ import { locate } from "../../../core/model/tree.ts";
 import type { JavDocument } from "../../../core/model/types.ts";
 import { SHAPE_TYPES, booleanProblem, type BooleanOperation } from "../../../core/operations/booleanCheck.ts";
 import { useEditor } from "../../state/store.ts";
+import { useDeferredSelection } from "../../state/deferredSelection.ts";
 import { booleanSelection } from "../../state/vectorActions.ts";
 
 const ACTIONS: { op: BooleanOperation; label: string; keys: string; Icon: LucideIcon }[] = [
@@ -26,7 +27,7 @@ export function hasBooleanShapes(doc: JavDocument, ids: readonly string[], locat
  */
 export function BooleanRow() {
   const doc = useEditor((s) => s.doc);
-  const selection = useEditor((s) => s.selection);
+  const selection = useDeferredSelection();
   const problem = useMemo(() => (doc ? booleanProblem(doc, selection) : "Sin documento"), [doc, selection]);
 
   return (

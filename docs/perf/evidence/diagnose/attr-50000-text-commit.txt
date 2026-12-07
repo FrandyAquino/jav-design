@@ -1,0 +1,83 @@
+Perfil: .factory/perf/diagnose/50000/text-commit.cpuprofile
+Total muestreado: 8975.6 ms · mapas: 16/17
+
+## Tiempo propio (top 25)
+  2863.2 ms   31.9%  depsValid src/editor/features/canvas/cullModel.ts:322
+  2612.0 ms   29.1%  (idle) ((idle)):0
+  2312.1 ms   25.8%  lookupIn src/editor/features/canvas/cullModel.ts:220
+   579.7 ms    6.5%  (program) ((program)):0
+   110.7 ms    1.2%  (anónima) src/editor/features/canvas/useRootCulling.ts:227
+   107.1 ms    1.2%  (anónima) src/editor/features/canvas/useRootCulling.ts:236
+    57.4 ms    0.6%  (garbage collector) ((garbage collector)):0
+    48.0 ms    0.5%  cullGeometry src/editor/features/canvas/cullModel.ts:361
+    33.0 ms    0.4%  querySelector (querySelector):0
+    28.2 ms    0.3%  getHostSibling node_modules/react-dom/cjs/react-dom-client.production.js:9236
+    13.2 ms    0.1%  visit src/editor/lib/documentLookup.ts:18
+    12.9 ms    0.1%  mountedRoots src/editor/features/canvas/cullModel.ts:407
+    12.1 ms    0.1%  edges src/editor/ui/arc/segmented-control/segmented-control.tsx:33
+    11.9 ms    0.1%  get ready (get ready):0
+     9.7 ms    0.1%  applyDocumentDelta src/core/operations/documentDelta.ts:185
+     8.5 ms    0.1%  querySelectorAll (querySelectorAll):0
+     6.9 ms    0.1%  visit src/editor/features/canvas/instanceExpansion.ts:12
+     5.7 ms    0.1%  isOpen src/editor/features/layers/layerTreeModel.ts:5
+     5.1 ms    0.1%  useMemo src/editor/features/layers/LayersTree.tsx:71
+     4.8 ms    0.1%  escape (escape):0
+     4.1 ms    0.0%  updateProperties node_modules/react-dom/cjs/react-dom-client.production.js:15035
+     4.0 ms    0.0%  (anónima) src/core/model/codeLayer.ts:77
+     4.0 ms    0.0%  insertBefore (insertBefore):0
+     3.9 ms    0.0%  measureDocumentScroll node_modules/motion-dom/dist/es/projection/utils/measure.mjs:16
+     3.3 ms    0.0%  (anónima) src/editor/features/layers/layerWindow.ts:49
+
+## Tiempo total por función de src/ (inclusivo)
+  5172.9 ms   57.6%  depsValid src/editor/features/canvas/cullModel.ts:322
+  4477.7 ms   49.9%  (anónima) src/editor/features/canvas/useRootCulling.ts:227
+  4366.3 ms   48.6%  (anónima) src/editor/features/canvas/useRootCulling.ts:236
+  2312.2 ms   25.8%  lookupIn src/editor/features/canvas/cullModel.ts:220
+  2309.4 ms   25.7%  get src/editor/features/canvas/cullModel.ts:231
+   977.9 ms   10.9%  Canvas src/editor/features/canvas/Canvas.tsx:48
+   972.6 ms   10.8%  useRootCulling src/editor/features/canvas/useRootCulling.ts:40
+   955.7 ms   10.6%  cullGeometry src/editor/features/canvas/cullModel.ts:361
+   955.7 ms   10.6%  useMemo src/editor/features/canvas/useRootCulling.ts:143
+    47.6 ms    0.5%  beginPointerDown src/editor/features/canvas/canvasPointerDown.ts:32
+    47.6 ms    0.5%  canvasPointerDown src/editor/features/canvas/canvasPointerDown.ts:18
+    47.6 ms    0.5%  onPointerDown src/editor/features/canvas/Canvas.tsx:127
+    46.3 ms    0.5%  snapContext src/editor/features/canvas/canvasController.ts:67
+    40.0 ms    0.4%  (anónima) src/editor/features/canvas/canvasController.ts:77
+    39.2 ms    0.4%  nodeEl src/editor/lib/dom.ts:37
+    20.9 ms    0.2%  e.onmessage src/editor/services/net.ts:1523
+    20.8 ms    0.2%  onMessage src/editor/services/net.ts:1152
+    17.8 ms    0.2%  LayersTree src/editor/features/layers/LayersTree.tsx:14
+    14.8 ms    0.2%  TopBar src/editor/app/TopBar.tsx:64
+    13.7 ms    0.2%  exportPlan src/editor/state/exportImageModel.ts:48
+    13.7 ms    0.2%  (anónima) src/editor/state/exportImageModel.ts:61
+    13.7 ms    0.2%  selectionExportDetail src/editor/state/exportImageModel.ts:59
+    13.7 ms    0.2%  useMemo src/editor/app/TopBar.tsx:82
+    13.7 ms    0.2%  lookup src/editor/lib/documentLookup.ts:14
+    13.7 ms    0.2%  locateInEditor src/editor/lib/documentLookup.ts:33
+
+## Tiempo total por archivo de src/ (inclusivo)
+  5458.4 ms   60.8%  src/editor/features/canvas/useRootCulling.ts
+  5237.3 ms   58.4%  src/editor/features/canvas/cullModel.ts
+  1027.7 ms   11.4%  src/editor/features/canvas/Canvas.tsx
+    47.6 ms    0.5%  src/editor/features/canvas/canvasPointerDown.ts
+    46.3 ms    0.5%  src/editor/features/canvas/canvasController.ts
+    40.8 ms    0.5%  src/editor/lib/dom.ts
+    21.2 ms    0.2%  src/editor/services/net.ts
+    19.3 ms    0.2%  src/editor/features/layers/LayersTree.tsx
+    15.9 ms    0.2%  src/editor/features/overview/DocumentOverview.tsx
+    15.1 ms    0.2%  src/editor/app/TopBar.tsx
+    14.2 ms    0.2%  src/editor/lib/documentLookup.ts
+    13.7 ms    0.2%  src/editor/state/exportImageModel.ts
+    13.5 ms    0.1%  src/editor/features/canvas/observeCanvas.ts
+    12.3 ms    0.1%  src/editor/ui/arc/segmented-control/segmented-control.tsx
+    11.7 ms    0.1%  src/core/operations/documentDelta.ts
+    11.0 ms    0.1%  src/editor/features/layers/layerWindow.ts
+     8.6 ms    0.1%  src/editor/state/renderStore.ts
+     8.3 ms    0.1%  src/editor/lib/keyboardScope.ts
+     8.0 ms    0.1%  src/editor/features/canvas/useCanvasKeys.ts
+     7.7 ms    0.1%  src/editor/features/canvas/instanceExpansion.ts
+     6.4 ms    0.1%  src/editor/features/canvas/Overlay.tsx
+     6.0 ms    0.1%  src/editor/features/layers/layerTreeModel.ts
+     4.8 ms    0.1%  src/editor/features/codeLayers/CodeLayerSection.tsx
+     4.2 ms    0.0%  src/core/model/codeLayer.ts
+     3.7 ms    0.0%  src/editor/features/canvas/CanvasAids.tsx

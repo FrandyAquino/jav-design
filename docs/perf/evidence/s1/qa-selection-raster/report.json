@@ -1,0 +1,321 @@
+{
+  "completed": true,
+  "ok": true,
+  "checks": [
+    {
+      "name": "synthetic: dimensiones iguales y no vacías",
+      "passed": true
+    },
+    {
+      "name": "synthetic: alfa preservada frente al canónico",
+      "passed": true
+    },
+    {
+      "name": "synthetic: alfa preservada frente al DOM",
+      "passed": true
+    },
+    {
+      "name": "synthetic: error medio frente al DOM ≤0,5/255",
+      "passed": true
+    },
+    {
+      "name": "synthetic: fidelidad de title",
+      "passed": true
+    },
+    {
+      "name": "synthetic: fidelidad de body",
+      "passed": true
+    },
+    {
+      "name": "synthetic: fidelidad de icon",
+      "passed": true
+    },
+    {
+      "name": "synthetic: fidelidad de image",
+      "passed": true
+    },
+    {
+      "name": "synthetic: fidelidad de gradient",
+      "passed": true
+    },
+    {
+      "name": "synthetic: fidelidad de rotated",
+      "passed": true
+    },
+    {
+      "name": "synthetic: fidelidad de mask-group",
+      "passed": true
+    },
+    {
+      "name": "guard: abortBefore",
+      "passed": true
+    },
+    {
+      "name": "guard: externalUseFallback",
+      "passed": true
+    },
+    {
+      "name": "guard: layerImportFallback",
+      "passed": true
+    },
+    {
+      "name": "guard: inactiveSheetIgnored",
+      "passed": true
+    },
+    {
+      "name": "guard: classesAndPseudos",
+      "passed": true
+    },
+    {
+      "name": "guard: nestedDeclarationsPresent",
+      "passed": true
+    },
+    {
+      "name": "guard: nestingSource",
+      "passed": true
+    },
+    {
+      "name": "guard: nestingAndLaterDeclarations",
+      "passed": true
+    },
+    {
+      "name": "guard: abortDuring",
+      "passed": true
+    },
+    {
+      "name": "guard: aborto durante espera en menos de 1 s",
+      "passed": true
+    },
+    {
+      "name": "synthetic: sin errores JavaScript",
+      "passed": true
+    },
+    {
+      "name": "synthetic: sin errores de consola",
+      "passed": true
+    }
+  ],
+  "reports": [
+    {
+      "name": "synthetic",
+      "selected": 1,
+      "fastFirst": true,
+      "runtime": {
+        "kind": "chrome",
+        "executable": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "editorDir": "/var/folders/1j/hv4ptltn1kv8mfn9cptl4b200000gn/T/jav-selection-raster-PLmIZQ/dist",
+        "packaged": false,
+        "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+        "platform": "darwin",
+        "arch": "arm64",
+        "viewport": {
+          "width": 1440,
+          "height": 813,
+          "devicePixelRatio": 1
+        }
+      },
+      "fastMs": 85.80000019073486,
+      "legacyMs": 78.59999990463257,
+      "width": 712,
+      "height": 532,
+      "elements": 15,
+      "legacyDiff": {
+        "whole": {
+          "differentPixels": 5502,
+          "totalPixels": 378784,
+          "meanAbs": 0.5875894969164485,
+          "max": 222,
+          "alpha": 0
+        },
+        "regions": {}
+      },
+      "reference": {
+        "fast": {
+          "whole": {
+            "differentPixels": 0,
+            "totalPixels": 378784,
+            "meanAbs": 0,
+            "max": 0,
+            "alpha": 0
+          },
+          "regions": {
+            "title": {
+              "differentPixels": 0,
+              "totalPixels": 25200,
+              "meanAbs": 0,
+              "max": 0,
+              "alpha": 0
+            },
+            "body": {
+              "differentPixels": 0,
+              "totalPixels": 24080,
+              "meanAbs": 0,
+              "max": 0,
+              "alpha": 0
+            },
+            "icon": {
+              "differentPixels": 0,
+              "totalPixels": 2304,
+              "meanAbs": 0,
+              "max": 0,
+              "alpha": 0
+            },
+            "image": {
+              "differentPixels": 0,
+              "totalPixels": 16900,
+              "meanAbs": 0,
+              "max": 0,
+              "alpha": 0
+            },
+            "gradient": {
+              "differentPixels": 0,
+              "totalPixels": 35376,
+              "meanAbs": 0,
+              "max": 0,
+              "alpha": 0
+            },
+            "rotated": {
+              "differentPixels": 0,
+              "totalPixels": 37080,
+              "meanAbs": 0,
+              "max": 0,
+              "alpha": 0
+            },
+            "mask-group": {
+              "differentPixels": 0,
+              "totalPixels": 10000,
+              "meanAbs": 0,
+              "max": 0,
+              "alpha": 0
+            }
+          }
+        },
+        "legacy": {
+          "whole": {
+            "differentPixels": 5502,
+            "totalPixels": 378784,
+            "meanAbs": 0.5875894969164485,
+            "max": 222,
+            "alpha": 0
+          },
+          "regions": {
+            "title": {
+              "differentPixels": 2099,
+              "totalPixels": 25200,
+              "meanAbs": 3.3345833333333332,
+              "max": 222,
+              "alpha": 0
+            },
+            "body": {
+              "differentPixels": 2646,
+              "totalPixels": 24080,
+              "meanAbs": 5.339576411960133,
+              "max": 180,
+              "alpha": 0
+            },
+            "icon": {
+              "differentPixels": 0,
+              "totalPixels": 2304,
+              "meanAbs": 0,
+              "max": 0,
+              "alpha": 0
+            },
+            "image": {
+              "differentPixels": 0,
+              "totalPixels": 16900,
+              "meanAbs": 0,
+              "max": 0,
+              "alpha": 0
+            },
+            "gradient": {
+              "differentPixels": 0,
+              "totalPixels": 35376,
+              "meanAbs": 0,
+              "max": 0,
+              "alpha": 0
+            },
+            "rotated": {
+              "differentPixels": 757,
+              "totalPixels": 37080,
+              "meanAbs": 0.26863538295577133,
+              "max": 136,
+              "alpha": 0
+            },
+            "mask-group": {
+              "differentPixels": 0,
+              "totalPixels": 10000,
+              "meanAbs": 0,
+              "max": 0,
+              "alpha": 0
+            }
+          }
+        }
+      },
+      "regions": [
+        {
+          "name": "title",
+          "x": 40,
+          "y": 36,
+          "w": 600,
+          "h": 42
+        },
+        {
+          "name": "body",
+          "x": 40,
+          "y": 94,
+          "w": 280,
+          "h": 86
+        },
+        {
+          "name": "icon",
+          "x": 341,
+          "y": 96,
+          "w": 48,
+          "h": 48
+        },
+        {
+          "name": "image",
+          "x": 436,
+          "y": 91,
+          "w": 130,
+          "h": 130
+        },
+        {
+          "name": "gradient",
+          "x": 28,
+          "y": 204,
+          "w": 264,
+          "h": 134
+        },
+        {
+          "name": "rotated",
+          "x": 368.9444274902344,
+          "y": 266.6146545410156,
+          "w": 204.11111450195312,
+          "h": 178.77069091796875
+        },
+        {
+          "name": "mask-group",
+          "x": 44,
+          "y": 366,
+          "w": 100,
+          "h": 100
+        }
+      ],
+      "guards": {
+        "abortBefore": true,
+        "externalUseFallback": true,
+        "layerImportFallback": true,
+        "inactiveSheetIgnored": true,
+        "classesAndPseudos": true,
+        "nestedDeclarationsPresent": true,
+        "nestingSource": true,
+        "nestingAndLaterDeclarations": true,
+        "abortDuring": true,
+        "abortMs": 29.200000047683716
+      },
+      "errors": [],
+      "console": []
+    }
+  ]
+}

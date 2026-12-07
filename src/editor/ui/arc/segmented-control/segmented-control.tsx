@@ -35,10 +35,12 @@ export default function SegmentedControl({ options, value, onValueChange, label,
       node.toggleAttribute("data-fade-start", node.scrollLeft > 1);
       node.toggleAttribute("data-fade-end", rest > 1);
     };
-    edges();
     node.addEventListener("scroll", edges, { passive: true });
+    // ResizeObserver avisa al observar, tras el layout y antes de pintar: leer `scrollWidth` aquí, dentro del commit,
+    // forzaba un layout síncrono en cada selección del lienzo (docs/perf/ULTRAREVIEW.md · F6).
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(edges);
-    observer?.observe(node);
+    if (observer) observer.observe(node);
+    else edges();
     return () => { node.removeEventListener("scroll", edges); observer?.disconnect(); };
   }, [options.length]);
 

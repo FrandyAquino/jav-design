@@ -1,0 +1,28 @@
+    329.5 ms   1570  RunTask
+    325.7 ms   1564  ThreadControllerImpl::RunTask
+    305.1 ms    197  ProxyMain::BeginMainFrame
+    131.2 ms    197  WebFrameWidgetImpl::UpdateLifecycle
+    127.0 ms   2290  FunctionCall
+    100.9 ms    197  LocalFrameView::RunPaintLifecyclePhase
+     86.6 ms    197  WebFrameWidgetImpl::BeginMainFrame
+     75.6 ms    197  Blink.Animate.UpdateTime
+     75.1 ms    197  PageAnimator::serviceScriptedAnimations
+     74.6 ms   1219  AsyncTask Run
+     71.2 ms    197  FrameRequestCallbackCollection::ExecuteFrameCallbacks
+     70.9 ms    749  FireAnimationFrame
+     67.1 ms   1296  LocalFrameView::UpdateStyleAndLayout
+     62.6 ms    136  EventDispatch
+     53.9 ms   2754  Document::UpdateStyleAndLayout
+     53.7 ms   1895  Paint
+     52.5 ms   2022  Blink.ForcedStyleAndLayout.UpdateTime
+     50.2 ms    197  LocalFrameView::pushPaintArtifactToCompositor
+     50.1 ms    192  Blink.CompositingCommit.UpdateTime
+     50.0 ms    166  Layerize
+     49.6 ms    177  Blink.Style.UpdateTime
+     49.3 ms    177  UpdateLayoutTree
+     46.7 ms    128  RunMicrotasks
+     46.6 ms    197  Blink.Paint.UpdateTime
+     44.5 ms     62  PaintArtifactCompositor::Update
+Layout total 120 11.4 forced 0 0.0
+[((26, 1026, False), 12), ((11, 2459, False), 11), ((20, 1020, False), 11), ((42, 1042, False), 7), ((11, 2387, False), 7), ((14, 1014, False), 6), ((14, 2660, False), 5), ((62, 1062, False), 3), ((14, 2900, False), 3), ((11, 2651, False), 3)]
+UpdateLayoutTree 177 49.3 [(3, 36), (7, 26), (2, 24), (10, 14), (15, 13), (13, 11), (23, 9), (14, 6)]

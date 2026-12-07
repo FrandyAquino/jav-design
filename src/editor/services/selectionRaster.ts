@@ -2,7 +2,7 @@ import { getFontEmbedCSS } from "html-to-image";
 import { embedImages } from "html-to-image/es/embed-images.js";
 import { embedResources } from "html-to-image/es/embed-resources.js";
 import { checkCanvasDimensions } from "html-to-image/es/util.js";
-import { loadImage, type RasterOptions } from "./rasterize.ts";
+import { loadImage, releaseCanvas, releaseImage, type RasterOptions } from "./rasterize.ts";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const HTML_NS = "http://www.w3.org/1999/xhtml";
@@ -142,15 +142,32 @@ export async function selectionRasterCanvas(node: HTMLElement, options: Selectio
   body.append(style, clone); foreign.append(body); svg.append(foreign);
   const xml = new XMLSerializer().serializeToString(svg);
   signal?.throwIfAborted();
-  const image = await abortable(loadImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(xml)}`), signal);
-  signal?.throwIfAborted();
+  // Una imagen que llega tras cancelar también se suelta: nadie la va a pintar.
+  const loading = loadImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(xml)}`);
+  let image: HTMLImageElement;
+  try {
+    image = await abortable(loading, signal);
+  } catch (error) {
+    loading.then(releaseImage, () => {});
+    throw error;
+  }
+  // Pintada o no, se suelta el documento interno del SVG y su decodificado (docs/perf/QUICKWINS.md · Q6); el lienzo,
+  // solo si no se entrega.
   const canvas = doc.createElement("canvas");
-  canvas.width = (options.canvasWidth ?? options.width) * options.pixelRatio;
-  canvas.height = (options.canvasHeight ?? options.height) * options.pixelRatio;
-  checkCanvasDimensions(canvas);
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("No se pudo preparar el lienzo de la captura");
-  if (options.backgroundColor) { context.fillStyle = options.backgroundColor; context.fillRect(0, 0, canvas.width, canvas.height); }
-  context.drawImage(image, 0, 0, canvas.width, canvas.height);
-  return canvas;
+  try {
+    signal?.throwIfAborted();
+    canvas.width = (options.canvasWidth ?? options.width) * options.pixelRatio;
+    canvas.height = (options.canvasHeight ?? options.height) * options.pixelRatio;
+    checkCanvasDimensions(canvas);
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("No se pudo preparar el lienzo de la captura");
+    if (options.backgroundColor) { context.fillStyle = options.backgroundColor; context.fillRect(0, 0, canvas.width, canvas.height); }
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return canvas;
+  } catch (error) {
+    releaseCanvas(canvas);
+    throw error;
+  } finally {
+    releaseImage(image);
+  }
 }

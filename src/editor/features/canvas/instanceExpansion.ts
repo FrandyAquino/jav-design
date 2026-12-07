@@ -1,5 +1,6 @@
 import type { JavDocument, JavNode, NodeProps } from '../../../core/model/types.ts';
 import { expandInstance } from '../../../core/render/resolve.ts';
+import { locateInEditor } from '../../lib/documentLookup.ts';
 
 interface Located { node: JavNode; props: JavNode['componentProps'] }
 const indices = new WeakMap<JavDocument, ReadonlyMap<string, Located>>();
@@ -68,7 +69,7 @@ export function createInstanceExpansionSelector(node: JavNode): (state: { doc: J
       const now = index.get(id);
       return now?.node === old?.node && now?.props === old?.props;
     })) return expanded;
-    expanded = expandInstance(doc, node);
+    expanded = expandInstance(doc, node, 0, { component: (id) => locateInEditor(doc, id)?.node });
     refs = dependencies(node, index);
     return expanded;
   };

@@ -1,0 +1,655 @@
+{
+  "env": {
+    "cpu": "Apple M5",
+    "cores": 10,
+    "memGB": 24,
+    "os": "macOS 27.0.1 (26A434)",
+    "displays": [
+      "Chipset Model: Apple M5",
+      "Display Type: Built-in Liquid Retina XDR Display",
+      "Resolution: 3024 x 1964 Retina"
+    ],
+    "node": "v24.22.2",
+    "commit": "e7608b882c4b1b93dabdb28e09c9b9385095a487",
+    "branch": "perf/s1-capture",
+    "dirty": true,
+    "app": "/private/tmp/claude-501/s/309353510675/scratchpad/qw-app/Jav Design.app/Contents/MacOS/Jav Design",
+    "receipt": {
+      "commit": "e7608b882c4b1b93dabdb28e09c9b9385095a487",
+      "dirty": true,
+      "builtAt": "2026-12-07T02:23:49.871Z",
+      "electron": "44.10.0",
+      "buildId": "e462c442ff664f53ab92a62c7f0c6b2f26b7b391f585a6f46d3b2a67d64400dc"
+    },
+    "loadAvgStart": [
+      4.3,
+      3.3,
+      4
+    ],
+    "date": "2026-12-07T02:24:02.607Z",
+    "loadAvgEnd": [
+      6.8,
+      4.4,
+      4.4
+    ]
+  },
+  "raw": "/Users/frandyaquino/jav-design/.factory/perf/ultrareview/2026-12-07T02-24-02",
+  "config": {
+    "sizes": [
+      1000,
+      10000,
+      50000
+    ],
+    "runs": 1,
+    "cold": 0,
+    "profile": [],
+    "heap": [],
+    "trace": false
+  },
+  "cold": [],
+  "sizes": {
+    "1000": [
+      {
+        "meta": {
+          "nodes": 1000,
+          "run": 0,
+          "docBytes": 132181,
+          "sessionStartMs": 1038.2,
+          "open": {
+            "harnessWallMs": 125.7,
+            "open": 101.9,
+            "dcl": 34.5,
+            "responseEnd": 2,
+            "docMsg": {
+              "at": 53.200000047683716,
+              "bytes": 132340,
+              "sync": 1,
+              "frame": 48.799999952316284,
+              "kind": "doc"
+            },
+            "msgKinds": [
+              "doc:132340"
+            ]
+          },
+          "mountedAfterOpen": {
+            "roots": 100,
+            "nodes": 1200,
+            "allElements": 3392,
+            "zoom": 0.10324499756097794
+          },
+          "zoomFallbackSteps": 0,
+          "freeCanvas": {
+            "left": 248,
+            "right": 1091
+          },
+          "workingView": {
+            "roots": 35,
+            "nodes": 420,
+            "allElements": 1924,
+            "zoom": 0.7628819942474365
+          },
+          "visibleCards": 9,
+          "mountedAfterFit": {
+            "roots": 35,
+            "nodes": 420,
+            "allElements": 1928,
+            "zoom": 0.7628819942474365
+          },
+          "errors": [],
+          "loadAvgEnd": [
+            4.4,
+            3.3,
+            4
+          ]
+        },
+        "runtime": {
+          "kind": "electron",
+          "executable": "/private/tmp/claude-501/s/309353510675/scratchpad/qw-app/Jav Design.app/Contents/MacOS/Jav Design",
+          "editorDir": "/private/tmp/claude-501/s/309353510675/scratchpad/qw-app/Jav Design.app/Contents/Resources/editor",
+          "packaged": true,
+          "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) JavDesign/0.1.0 Chrome/152.0.7977.169 Electron/44.10.0 Safari/537.36",
+          "platform": "darwin",
+          "arch": "arm64",
+          "binaryArchitectures": [
+            "arm64"
+          ],
+          "viewport": {
+            "width": 1440,
+            "height": 897,
+            "devicePixelRatio": 2
+          },
+          "processIds": {
+            "app": 35895,
+            "server": 35976
+          }
+        },
+        "memory": {
+          "home": {
+            "main": 180.3,
+            "gpu": 106.2,
+            "utility": 54.6,
+            "renderer": 213.3,
+            "server": 159.6,
+            "total": 714
+          },
+          "afterOpen": {
+            "rss": {
+              "main": 180.6,
+              "gpu": 106.7,
+              "utility": 55,
+              "renderer": 262.4,
+              "server": 160.1,
+              "total": 764.8
+            },
+            "heap": {
+              "usedSize": 43115360,
+              "totalSize": 65273856,
+              "embedderHeapUsedSize": 27315056,
+              "backingStorageSize": 2358805
+            },
+            "dom": {
+              "documents": 3,
+              "nodes": 8854,
+              "jsEventListeners": 1169
+            }
+          },
+          "rendererByScenario": {
+            "screenshot-card": 317,
+            "screenshot-page": 613.6
+          },
+          "afterScenarios": {
+            "rss": {
+              "main": 184.4,
+              "gpu": 111.3,
+              "utility": 55.8,
+              "renderer": 613.6,
+              "server": 165.6,
+              "total": 1130.7
+            },
+            "heap": {
+              "usedSize": 60370228,
+              "totalSize": 104087552,
+              "embedderHeapUsedSize": 190804232,
+              "backingStorageSize": 20393856
+            },
+            "dom": {
+              "documents": 14,
+              "nodes": 13659,
+              "jsEventListeners": 451
+            }
+          },
+          "leakCycle": {
+            "paletteCycles": 10,
+            "before": {
+              "heap": {
+                "usedSize": 16112328,
+                "totalSize": 16777216,
+                "embedderHeapUsedSize": 6785728,
+                "backingStorageSize": 2514315
+              },
+              "dom": {
+                "documents": 1,
+                "nodes": 2373,
+                "jsEventListeners": 437
+              }
+            },
+            "after": {
+              "heap": {
+                "usedSize": 16408220,
+                "totalSize": 17301504,
+                "embedderHeapUsedSize": 6683328,
+                "backingStorageSize": 2518050
+              },
+              "dom": {
+                "documents": 1,
+                "nodes": 2373,
+                "jsEventListeners": 437
+              }
+            }
+          }
+        },
+        "results": {
+          "screenshot-card": {
+            "kind": "wall",
+            "reps": 5,
+            "wall": {
+              "n": 5,
+              "p50": 32.7,
+              "p95": 61,
+              "max": 67.9
+            },
+            "extra": {
+              "keys": [
+                "data",
+                "mimeType",
+                "width",
+                "height",
+                "context",
+                "nodeRect"
+              ]
+            }
+          },
+          "screenshot-page": {
+            "kind": "wall",
+            "reps": 2,
+            "wall": {
+              "n": 2,
+              "p50": 1012.4,
+              "p95": 1036,
+              "max": 1038.6
+            },
+            "extra": {
+              "width": 1568,
+              "height": 313,
+              "bytes": 166160
+            }
+          }
+        },
+        "traces": {},
+        "profiles": []
+      }
+    ],
+    "10000": [
+      {
+        "meta": {
+          "nodes": 10000,
+          "run": 0,
+          "docBytes": 1204872,
+          "sessionStartMs": 1273.5,
+          "open": {
+            "harnessWallMs": 450.4,
+            "open": 323.9,
+            "dcl": 40.2,
+            "responseEnd": 1.8,
+            "docMsg": {
+              "at": 66.29999995231628,
+              "bytes": 1205032,
+              "sync": 2.4000000953674316,
+              "frame": 257.60000014305115,
+              "kind": "doc"
+            },
+            "msgKinds": [
+              "doc:1205032"
+            ]
+          },
+          "mountedAfterOpen": {
+            "roots": 1000,
+            "nodes": 12000,
+            "allElements": 24092,
+            "zoom": 0.052542999386787415
+          },
+          "zoomFallbackSteps": 0,
+          "freeCanvas": {
+            "left": 248,
+            "right": 1091
+          },
+          "workingView": {
+            "roots": 40,
+            "nodes": 480,
+            "allElements": 2916,
+            "zoom": 0.8640509843826294
+          },
+          "visibleCards": 9,
+          "mountedAfterFit": {
+            "roots": 48,
+            "nodes": 576,
+            "allElements": 3080,
+            "zoom": 0.8640509843826294
+          },
+          "errors": [],
+          "loadAvgEnd": [
+            5.2,
+            3.7,
+            4.2
+          ]
+        },
+        "runtime": {
+          "kind": "electron",
+          "executable": "/private/tmp/claude-501/s/309353510675/scratchpad/qw-app/Jav Design.app/Contents/MacOS/Jav Design",
+          "editorDir": "/private/tmp/claude-501/s/309353510675/scratchpad/qw-app/Jav Design.app/Contents/Resources/editor",
+          "packaged": true,
+          "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) JavDesign/0.1.0 Chrome/152.0.7977.169 Electron/44.10.0 Safari/537.36",
+          "platform": "darwin",
+          "arch": "arm64",
+          "binaryArchitectures": [
+            "arm64"
+          ],
+          "viewport": {
+            "width": 1440,
+            "height": 898,
+            "devicePixelRatio": 2
+          },
+          "processIds": {
+            "app": 36389,
+            "server": 36444
+          }
+        },
+        "memory": {
+          "home": {
+            "main": 187.8,
+            "gpu": 146.2,
+            "utility": 55.3,
+            "renderer": 517.5,
+            "server": 184.6,
+            "total": 1091.4
+          },
+          "afterOpen": {
+            "rss": {
+              "main": 188.5,
+              "gpu": 152.1,
+              "utility": 55.5,
+              "renderer": 785.8,
+              "server": 187.1,
+              "total": 1369
+            },
+            "heap": {
+              "usedSize": 206194172,
+              "totalSize": 261046272,
+              "embedderHeapUsedSize": 256159920,
+              "backingStorageSize": 3849293
+            },
+            "dom": {
+              "documents": 4,
+              "nodes": 59267,
+              "jsEventListeners": 1402
+            }
+          },
+          "rendererByScenario": {
+            "screenshot-card": 866.7,
+            "screenshot-page": 4736.1
+          },
+          "afterScenarios": {
+            "rss": {
+              "main": 154.6,
+              "gpu": 121.4,
+              "utility": 47,
+              "renderer": 4536.6,
+              "server": 136.2,
+              "total": 4995.8
+            },
+            "heap": {
+              "usedSize": 349706556,
+              "totalSize": 477249536,
+              "embedderHeapUsedSize": 1915841944,
+              "backingStorageSize": 108489060
+            },
+            "dom": {
+              "documents": 17,
+              "nodes": 103447,
+              "jsEventListeners": 451
+            }
+          },
+          "leakCycle": {
+            "paletteCycles": 10,
+            "before": {
+              "heap": {
+                "usedSize": 23082848,
+                "totalSize": 24215552,
+                "embedderHeapUsedSize": 11668632,
+                "backingStorageSize": 3233222
+              },
+              "dom": {
+                "documents": 1,
+                "nodes": 3573,
+                "jsEventListeners": 437
+              }
+            },
+            "after": {
+              "heap": {
+                "usedSize": 23164716,
+                "totalSize": 24215552,
+                "embedderHeapUsedSize": 9839744,
+                "backingStorageSize": 2726079
+              },
+              "dom": {
+                "documents": 1,
+                "nodes": 3573,
+                "jsEventListeners": 437
+              }
+            }
+          }
+        },
+        "results": {
+          "screenshot-card": {
+            "kind": "wall",
+            "reps": 5,
+            "wall": {
+              "n": 5,
+              "p50": 44.8,
+              "p95": 110.1,
+              "max": 123.2
+            },
+            "extra": {
+              "keys": [
+                "data",
+                "mimeType",
+                "width",
+                "height",
+                "context",
+                "nodeRect"
+              ]
+            }
+          },
+          "screenshot-page": {
+            "kind": "wall",
+            "reps": 2,
+            "wall": {
+              "n": 2,
+              "p50": 10341,
+              "p95": 10698.1,
+              "max": 10737.8
+            },
+            "extra": {
+              "width": 814,
+              "height": 1568,
+              "bytes": 694600
+            }
+          }
+        },
+        "traces": {},
+        "profiles": []
+      }
+    ],
+    "50000": [
+      {
+        "meta": {
+          "nodes": 50000,
+          "run": 0,
+          "docBytes": 6027459,
+          "sessionStartMs": 817.6,
+          "open": {
+            "harnessWallMs": 5829,
+            "open": 3022.2,
+            "dcl": 1763.6,
+            "responseEnd": 2.3,
+            "docMsg": {
+              "at": 1795.0999999046326,
+              "bytes": 6027619,
+              "sync": 13.600000143051147,
+              "frame": 2580.300000190735,
+              "kind": "doc"
+            },
+            "msgKinds": [
+              "doc:6027619"
+            ]
+          },
+          "mountedAfterOpen": {
+            "roots": 3920,
+            "nodes": 47040,
+            "allElements": 87212,
+            "zoom": 0.05000000074505806
+          },
+          "zoomFallbackSteps": 12,
+          "freeCanvas": {
+            "left": 248,
+            "right": 1091
+          },
+          "workingView": {
+            "roots": 35,
+            "nodes": 420,
+            "allElements": 6832,
+            "zoom": 0.7275959849357605
+          },
+          "visibleCards": 9,
+          "mountedAfterFit": {
+            "roots": 63,
+            "nodes": 756,
+            "allElements": 7396,
+            "zoom": 0.7275959849357605
+          },
+          "errors": [],
+          "loadAvgEnd": [
+            6.8,
+            4.4,
+            4.4
+          ]
+        },
+        "runtime": {
+          "kind": "electron",
+          "executable": "/private/tmp/claude-501/s/309353510675/scratchpad/qw-app/Jav Design.app/Contents/MacOS/Jav Design",
+          "editorDir": "/private/tmp/claude-501/s/309353510675/scratchpad/qw-app/Jav Design.app/Contents/Resources/editor",
+          "packaged": true,
+          "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) JavDesign/0.1.0 Chrome/152.0.7977.169 Electron/44.10.0 Safari/537.36",
+          "platform": "darwin",
+          "arch": "arm64",
+          "binaryArchitectures": [
+            "arm64"
+          ],
+          "viewport": {
+            "width": 1440,
+            "height": 897,
+            "devicePixelRatio": 2
+          },
+          "processIds": {
+            "app": 38258,
+            "server": 38313
+          }
+        },
+        "memory": {
+          "home": {
+            "main": 181.2,
+            "gpu": 93.5,
+            "utility": 54.8,
+            "renderer": 179.2,
+            "server": 215.8,
+            "total": 724.5
+          },
+          "afterOpen": {
+            "rss": {
+              "main": 186.5,
+              "gpu": 164.2,
+              "utility": 55.3,
+              "renderer": 2176.4,
+              "server": 217.6,
+              "total": 2800
+            },
+            "heap": {
+              "usedSize": 881068160,
+              "totalSize": 927318016,
+              "embedderHeapUsedSize": 896943104,
+              "backingStorageSize": 10266617
+            },
+            "dom": {
+              "documents": 3,
+              "nodes": 231386,
+              "jsEventListeners": 1349
+            }
+          },
+          "rendererByScenario": {
+            "screenshot-card": 2289.4,
+            "screenshot-page": 6747
+          },
+          "afterScenarios": {
+            "rss": {
+              "main": 142.3,
+              "gpu": 101.5,
+              "utility": 45.9,
+              "renderer": 6474.7,
+              "server": 82.6,
+              "total": 6847
+            },
+            "heap": {
+              "usedSize": 589742176,
+              "totalSize": 630964224,
+              "embedderHeapUsedSize": 1054707432,
+              "backingStorageSize": 40401739
+            },
+            "dom": {
+              "documents": 5,
+              "nodes": 275333,
+              "jsEventListeners": 449
+            }
+          },
+          "leakCycle": {
+            "paletteCycles": 10,
+            "before": {
+              "heap": {
+                "usedSize": 49484476,
+                "totalSize": 51576832,
+                "embedderHeapUsedSize": 21159552,
+                "backingStorageSize": 4286295
+              },
+              "dom": {
+                "documents": 1,
+                "nodes": 7957,
+                "jsEventListeners": 437
+              }
+            },
+            "after": {
+              "heap": {
+                "usedSize": 48883200,
+                "totalSize": 50790400,
+                "embedderHeapUsedSize": 20765928,
+                "backingStorageSize": 3671288
+              },
+              "dom": {
+                "documents": 1,
+                "nodes": 7957,
+                "jsEventListeners": 437
+              }
+            }
+          }
+        },
+        "results": {
+          "screenshot-card": {
+            "kind": "wall",
+            "reps": 5,
+            "wall": {
+              "n": 5,
+              "p50": 136.5,
+              "p95": 246.2,
+              "max": 273.5
+            },
+            "extra": {
+              "keys": [
+                "data",
+                "mimeType",
+                "width",
+                "height",
+                "context",
+                "nodeRect"
+              ]
+            }
+          },
+          "screenshot-page": {
+            "kind": "wall",
+            "reps": 1,
+            "wall": {
+              "n": 1,
+              "p50": 57786.7,
+              "p95": 57786.7,
+              "max": 57786.7
+            },
+            "extra": {
+              "width": 163,
+              "height": 1568,
+              "bytes": 643688
+            }
+          }
+        },
+        "traces": {},
+        "profiles": []
+      }
+    ]
+  }
+}

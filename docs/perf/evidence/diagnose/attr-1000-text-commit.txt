@@ -1,0 +1,83 @@
+Perfil: .factory/perf/diagnose/1000/text-commit.cpuprofile
+Total muestreado: 4543.8 ms · mapas: 9/9
+
+## Tiempo propio (top 25)
+  4358.3 ms   95.9%  (idle) ((idle)):0
+   150.9 ms    3.3%  (program) ((program)):0
+     5.7 ms    0.1%  (garbage collector) ((garbage collector)):0
+     3.4 ms    0.1%  querySelectorAll (querySelectorAll):0
+     0.8 ms    0.0%  querySelector (querySelector):0
+     0.7 ms    0.0%  processBatch node_modules/motion-dom/dist/es/frameloop/batcher.mjs:19
+     0.7 ms    0.0%  resolveUpdatePriority node_modules/react-dom/cjs/react-dom-client.production.js:995
+     0.6 ms    0.0%  buildHTMLStyles node_modules/motion-dom/dist/es/render/html/utils/build-styles.mjs:7
+     0.6 ms    0.0%  updateProperties node_modules/react-dom/cjs/react-dom-client.production.js:15035
+     0.5 ms    0.0%  queueMicrotask (queueMicrotask):0
+     0.5 ms    0.0%  labelKey src/editor/ui/arc/button/button.tsx:40
+     0.5 ms    0.0%  (anónima) node_modules/react-dom/cjs/react-dom-client.production.js:13931
+     0.5 ms    0.0%  focus (focus):0
+     0.5 ms    0.0%  commitMutationEffectsOnFiber node_modules/react-dom/cjs/react-dom-client.production.js:10497
+     0.4 ms    0.0%  (anónima) node_modules/motion-dom/dist/es/animation/JSAnimation.mjs:352
+     0.4 ms    0.0%  dispatchEvent node_modules/react-dom/cjs/react-dom-client.production.js:17907
+     0.4 ms    0.0%  build node_modules/motion-dom/dist/es/render/html/HTMLVisualElement.mjs:47
+     0.3 ms    0.0%  dispatchContinuousEvent node_modules/react-dom/cjs/react-dom-client.production.js:17890
+     0.3 ms    0.0%  valuesAt node_modules/motion-dom/dist/es/animation/waapi/transforms/TransformAnimation.mjs:475
+     0.3 ms    0.0%  dispatchSetState node_modules/react-dom/cjs/react-dom-client.production.js:5663
+     0.3 ms    0.0%  triggerCallback node_modules/motion-dom/dist/es/frameloop/render-step.mjs:31
+     0.3 ms    0.0%  getClosestInstanceFromNode node_modules/react-dom/cjs/react-dom-client.production.js:1025
+     0.3 ms    0.0%  useStore node_modules/zustand/esm/react.mjs:5
+     0.3 ms    0.0%  findInstanceBlockingTarget node_modules/react-dom/cjs/react-dom-client.production.js:17997
+     0.3 ms    0.0%  requestAnimationFrame (requestAnimationFrame):0
+
+## Tiempo total por función de src/ (inclusivo)
+     3.4 ms    0.1%  hasForegroundLayer src/editor/lib/keyboardScope.ts:2
+     1.9 ms    0.0%  t src/editor/features/canvas/useCanvasKeys.ts:56
+     1.5 ms    0.0%  e src/editor/app/useShortcuts.ts:57
+     1.4 ms    0.0%  e src/editor/features/canvas/useCanvasKeys.ts:38
+     1.0 ms    0.0%  hide src/editor/ui/Tooltip.tsx:140
+     0.9 ms    0.0%  onAway src/editor/ui/Tooltip.tsx:254
+     0.8 ms    0.0%  setShowGrid src/editor/state/store.ts:401
+     0.8 ms    0.0%  onChange src/editor/features/inspector/PagePanel.tsx:91
+     0.8 ms    0.0%  onCheckedChange src/editor/ui/arc/switch/switch.tsx:54
+     0.8 ms    0.0%  setSelection src/editor/state/store.ts:348
+     0.8 ms    0.0%  selectParent src/editor/state/actions.ts:153
+     0.7 ms    0.0%  (anónima) src/editor/ui/arc/button/button.tsx:81
+     0.7 ms    0.0%  UA src/editor/ui/Tooltip.tsx:68
+     0.7 ms    0.0%  findTarget src/editor/ui/Tooltip.tsx:85
+     0.5 ms    0.0%  labelKey src/editor/ui/arc/button/button.tsx:40
+     0.5 ms    0.0%  (anónima) src/editor/features/canvas/observeCanvas.ts:20
+     0.5 ms    0.0%  (anónima) src/editor/features/canvas/observeCanvas.ts:13
+     0.5 ms    0.0%  b src/editor/ui/Tooltip.tsx:216
+     0.4 ms    0.0%  depsValid src/editor/features/canvas/cullModel.ts:322
+     0.4 ms    0.0%  (anónima) src/editor/features/canvas/useRootCulling.ts:236
+     0.4 ms    0.0%  (anónima) src/editor/features/canvas/useRootCulling.ts:227
+     0.3 ms    0.0%  v src/editor/ui/Tooltip.tsx:201
+     0.3 ms    0.0%  HA src/editor/ui/Tooltip.tsx:65
+     0.3 ms    0.0%  vp src/editor/features/canvas/Overlay.tsx:86
+     0.3 ms    0.0%  lookupIn src/editor/features/canvas/cullModel.ts:220
+
+## Tiempo total por archivo de src/ (inclusivo)
+     3.4 ms    0.1%  src/editor/lib/keyboardScope.ts
+     3.3 ms    0.1%  src/editor/features/canvas/useCanvasKeys.ts
+     1.8 ms    0.0%  src/editor/ui/Tooltip.tsx
+     1.6 ms    0.0%  src/editor/state/store.ts
+     1.5 ms    0.0%  src/editor/app/useShortcuts.ts
+     1.0 ms    0.0%  src/editor/features/inspector/PagePanel.tsx
+     1.0 ms    0.0%  src/editor/ui/arc/switch/switch.tsx
+     0.8 ms    0.0%  src/editor/state/actions.ts
+     0.8 ms    0.0%  src/editor/features/canvas/observeCanvas.ts
+     0.7 ms    0.0%  src/editor/ui/arc/button/button.tsx
+     0.6 ms    0.0%  src/editor/features/canvas/useRootCulling.ts
+     0.5 ms    0.0%  src/editor/features/canvas/Overlay.tsx
+     0.4 ms    0.0%  src/editor/features/canvas/cullModel.ts
+     0.3 ms    0.0%  src/editor/features/collaboration/HumanOverlay.tsx
+     0.2 ms    0.0%  src/editor/features/capture/CaptureGhost.tsx
+     0.2 ms    0.0%  src/editor/features/canvas/AgentPresence.tsx
+     0.2 ms    0.0%  src/editor/ui/useReducedMotion.ts
+     0.2 ms    0.0%  src/editor/features/canvas/Rulers.tsx
+     0.2 ms    0.0%  src/editor/features/layers/PagesPanel.tsx
+     0.2 ms    0.0%  src/editor/features/overview/minimap.ts
+     0.2 ms    0.0%  src/editor/features/overview/DocumentOverview.tsx
+     0.2 ms    0.0%  src/editor/features/canvas/ContextMenu.tsx
+     0.2 ms    0.0%  src/editor/features/canvas/PathEditLayer.tsx
+     0.2 ms    0.0%  src/editor/features/canvas/CropLayer.tsx
+     0.2 ms    0.0%  src/editor/features/canvas/Canvas.tsx

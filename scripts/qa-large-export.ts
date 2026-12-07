@@ -11,7 +11,7 @@
  *    imagen se decodifica y se comprueba que la primera, una del medio y la última raíz pintan su color en su sitio.
  * Un fallo de captura es un fallo del QA (exit 1).
  */
-import { writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { benchmarkDocument, fixtureHash, ROOT_GAP, ROOT_SIZE } from "./benchmark/fixtures.ts";
 import { richExportDocument } from "./benchmark/qaFixtures.ts";
@@ -25,10 +25,14 @@ function arg(name: string): string | undefined {
 const distDir = resolve(arg("dist") ?? join(ROOT, "dist"));
 const baselineDir = arg("baseline") ? resolve(arg("baseline")!) : undefined;
 const out = arg("out");
+/** Con `--shots <dir>`, guarda la pareja de imágenes de cada comparación con el editor anterior que no coincide. */
+const shotsDir = arg("shots") ? resolve(arg("shots")!) : undefined;
 const skip50k = process.argv.includes("--skip-50k");
 const HASH_50K = "08894ad3af2c89652fd1ad48f30b1c14fdb7f918d1e187948a256470379fd80b";
 
 const results: { name: string; ok: boolean; detail?: unknown }[] = [];
+/** Escena rica: captura rápida frente a canónica (tiempos y diferencia de píxeles; informativo). */
+const fastVsCanonical: Record<string, unknown>[] = [];
 function check(name: string, ok: boolean, detail?: unknown) {
   results.push({ name, ok, ...(detail === undefined ? {} : { detail }) });
   process.stderr.write(`${ok ? "✔" : "✖"} ${name}${detail === undefined ? "" : ` — ${JSON.stringify(detail).slice(0, 600)}`}\n`);
@@ -44,9 +48,14 @@ const init = (docId: string, virtualize: "on" | "off") => `
 const setBudget = (s: Session, budget: number | null) =>
   s.page.evaluate(budget === null ? `localStorage.removeItem("jav.captureLayerBudget")` : `localStorage.setItem("jav.captureLayerBudget", "${budget}")`);
 
-/** Píxeles decodificados de dos imágenes (base64): tamaño, nº de píxeles distintos y mayor diferencia por canal. */
+/**
+ * Píxeles decodificados de dos imágenes (base64): tamaño, nº de píxeles distintos y mayor diferencia por canal.
+ * `coarseMax`/`coarseFrac`: lo mismo sobre la media premultiplicada de cada celda de 8×8 (Δ mayor y fracción de celdas
+ * con Δ > 24; se ignoran las del borde con menos de 32 píxeles).
+ * Un desplazamiento subpíxel del texto se diluye en la celda; una forma ausente de ≥ 16 px con contraste, no.
+ */
 const comparePixels = (s: Session, a: string, b: string, mime: string) =>
-  s.page.evaluate<{ wa: number; ha: number; wb: number; hb: number; diff: number; maxDelta: number }>(`(async () => {
+  s.page.evaluate<{ wa: number; ha: number; wb: number; hb: number; diff: number; maxDelta: number; coarseMax: number; coarseFrac: number }>(`(async () => {
     const load = async (d) => { const img = new Image(); img.src = 'data:${mime};base64,' + d; await img.decode(); return img; };
     const [ia, ib] = await Promise.all([load(${JSON.stringify(a)}), load(${JSON.stringify(b)})]);
     const px = (img) => { const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
@@ -57,7 +66,30 @@ const comparePixels = (s: Session, a: string, b: string, mime: string) =>
       const d = Math.max(Math.abs(pa[i]-pb[i]), Math.abs(pa[i+1]-pb[i+1]), Math.abs(pa[i+2]-pb[i+2]), Math.abs(pa[i+3]-pb[i+3]));
       if (d) { diff++; maxDelta = Math.max(maxDelta, d); }
     } else diff = -1;
-    return { wa: ia.naturalWidth, ha: ia.naturalHeight, wb: ib.naturalWidth, hb: ib.naturalHeight, diff, maxDelta };
+    let coarseMax = -1, coarseFrac = 1;
+    if (pa.length === pb.length) {
+      const w = ia.naturalWidth, h = ia.naturalHeight, cw = Math.ceil(w / 8), ch = Math.ceil(h / 8);
+      const sa = new Float64Array(cw * ch * 4), sb = new Float64Array(cw * ch * 4), n = new Uint32Array(cw * ch);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const cell = ((y >> 3) * cw + (x >> 3)), i = (y * w + x) * 4;
+        n[cell]++;
+        // Color premultiplicado: un píxel transparente cuenta igual sea cual sea su RGB.
+        const aa = pa[i + 3] / 255, ab = pb[i + 3] / 255;
+        for (let k = 0; k < 3; k++) { sa[cell * 4 + k] += pa[i + k] * aa; sb[cell * 4 + k] += pb[i + k] * ab; }
+        sa[cell * 4 + 3] += pa[i + 3]; sb[cell * 4 + 3] += pb[i + 3];
+      }
+      let big = 0; coarseMax = 0;
+      for (let c = 0; c < n.length; c++) {
+        // Celdas del borde con menos de media celda: dos filas sueltas no son estructura.
+        if (n[c] < 32) continue;
+        let d = 0;
+        for (let k = 0; k < 4; k++) d = Math.max(d, Math.abs(sa[c * 4 + k] - sb[c * 4 + k]) / n[c]);
+        coarseMax = Math.max(coarseMax, d);
+        if (d > 24) big++;
+      }
+      coarseMax = Math.round(coarseMax); coarseFrac = big / n.length;
+    }
+    return { wa: ia.naturalWidth, ha: ia.naturalHeight, wb: ib.naturalWidth, hb: ib.naturalHeight, diff, maxDelta, coarseMax, coarseFrac };
   })()`, 300_000);
 
 type Shot = { data: string; mime: string; width: number; height: number; scale: number; ms: number; warnings?: string[] };
@@ -71,8 +103,13 @@ async function shoot(s: Session, method: "screenshot" | "exportImage", params: R
   return { data: r.data, mime, width: r.width, height: r.height, scale: r.scale, ms, ...(r.warnings ? { warnings: r.warnings } : {}) };
 }
 
-/** Capturas de la escena rica con el tope de tramo dado (`null` = el normal). */
-async function richShots(s: Session, budget: number | null) {
+/** Camino de captura: rápido (por defecto, docs/perf/S1-CAPTURE.md) o canónico de html-to-image. */
+const setFast = (s: Session, fast: boolean) =>
+  s.page.evaluate(fast ? `localStorage.removeItem("jav.captureFast")` : `localStorage.setItem("jav.captureFast", "off")`);
+
+/** Capturas de la escena rica con el tope de tramo dado (`null` = el normal); `fast: false` = camino canónico. */
+async function richShots(s: Session, budget: number | null, fast = true) {
+  await setFast(s, fast);
   await setBudget(s, budget);
   return {
     pagePng: await shoot(s, "screenshot", { scale: 1 }),
@@ -82,31 +119,64 @@ async function richShots(s: Session, budget: number | null) {
     pageWebp: await shoot(s, "exportImage", { format: "webp", scale: 1 }),
     context: await shoot(s, "screenshot", { id: "rx-glass", scale: 1, context: 300 }),
     context2x: await shoot(s, "screenshot", { id: "rx-glass", scale: 2, context: 300 }),
+    // Nodos aislados (sin contexto): girado, imagen con transparencia, JPEG con fondo blanco y `expand` de un scroll.
+    nodeRot: await shoot(s, "screenshot", { id: "rx-rot", scale: 1 }),
+    nodeImg: await shoot(s, "screenshot", { id: "rx-img", scale: 2 }),
+    nodeJpeg: await shoot(s, "exportImage", { id: "rx-inst", format: "jpeg", scale: 1 }),
+    nodeExpand: await shoot(s, "screenshot", { id: "rx-scroll", scale: 1, expand: true }),
   };
 }
 
 async function richSuite() {
   const doc = richExportDocument();
   const s = await startSession({ docs: { rich: doc }, distDir });
-  let baseline: Awaited<ReturnType<typeof richShots>> | null = null;
+  let baseline: Awaited<ReturnType<typeof richShots>>;
+  let baselineCanonical: Awaited<ReturnType<typeof richShots>>;
   try {
     await s.open(init("rich", "on"));
     await s.page.evaluate(`document.fonts.ready`);
     await sleep(1000);
     const present = await s.page.evaluate<Record<string, boolean>>(`Object.fromEntries(["rx-shadow","rx-rot","rx-img","rx-path","rx-inst","rx-blend","rx-glass","rx-late","rx-group"].map(id => [id, !!document.querySelector('[data-jav-id="' + id + '"]')]))`);
     check("escena rica: todas las capas especiales se pintan en el editor", Object.values(present).every(Boolean), present);
+    // Los tramos son del camino canónico (la captura rápida es una sola pasada): se comparan en canónico.
+    const canonical = await richShots(s, null, false);
+    const tiled = await richShots(s, 40, false);
     const single = await richShots(s, null);
-    const tiled = await richShots(s, 40);
     await setBudget(s, null);
+    const fastRan = new Set<string>();
     for (const k of Object.keys(single) as (keyof typeof single)[]) {
-      const c = await comparePixels(s, single[k].data, tiled[k].data, single[k].mime);
+      // Informativo: la rápida difiere de la canónica en el grosor del texto (la canónica lo engrosaba frente al lienzo).
+      const f = await comparePixels(s, canonical[k].data, single[k].data, single[k].mime);
+      fastVsCanonical.push({ shot: k, ms: single[k].ms, canonicalMs: canonical[k].ms, sameSize: f.wa === f.wb && f.ha === f.hb, diffFraction: f.diff / (f.wa * f.ha), maxDelta: f.maxDelta, coarseMax: f.coarseMax, coarseFrac: f.coarseFrac });
+      process.stderr.write(`ℹ escena rica «${k}»: rápida ${single[k].ms} ms frente a canónica ${canonical[k].ms} ms · ${(100 * f.diff / (f.wa * f.ha)).toFixed(2)} % px distintos (Δ ≤ ${f.maxDelta})\n`);
+      // Obligatorio: mismo tamaño y la misma estructura a 1/8. Píxel a píxel difieren el grosor y la posición subpíxel del
+      // texto (hasta un 15 % de los píxeles en una captura pequeña llena de texto) y el ruido del desenfoque de fondo;
+      // en celdas de 8×8 eso queda en Δ ≤ 47 (medido), y una forma que falte o se mueva pasa de ese tope. El tope fino
+      // (≤ 20 %) caza lo que la media de la celda esconde, p. ej. un patrón reordenado dentro de cada celda.
+      const fine = f.diff / (f.wa * f.ha);
+      check(`escena rica «${k}»: rápida ≈ canónica (mismo tamaño; ≤ 20 % de píxeles; a 1/8, Δ ≤ 64 y ≤ 0,5 % de celdas con Δ > 24)`, f.wa === f.wb && f.ha === f.hb && f.diff >= 0 && fine <= 0.2 && f.coarseMax <= 64 && f.coarseFrac <= 0.005, f);
+      if (f.diff > 0) fastRan.add(k);
+      const c = await comparePixels(s, canonical[k].data, tiled[k].data, single[k].mime);
       // Tolerancia medida, no exactitud: la fusión de una pasada redondea distinto (Δ ≤ 3) y Chrome rasteriza algún
       // borde antialiasado según lo que comparte la pasada (Δ ≤ 29 en ~60 píxeles); ver docs/sprint7-large-export.md.
       // JPEG y WebP parten del mismo lienzo que el PNG: el codificador con pérdida amplía esas diferencias.
       const frac = c.diff / (c.wa * c.ha);
       const maxFrac = single[k].mime === "image/png" ? 0.002 : 0.02;
-      check(`escena rica «${k}»: tramos (tope 40) ≈ una pasada (≤ ${maxFrac * 100} % de píxeles, Δ ≤ 32)`, c.wa === c.wb && c.ha === c.hb && c.diff >= 0 && frac <= maxFrac && c.maxDelta <= 32, { ...c, fraction: frac, msSingle: single[k].ms, msTiled: tiled[k].ms });
+      check(`escena rica «${k}»: tramos (tope 40) ≈ una pasada (≤ ${maxFrac * 100} % de píxeles, Δ ≤ 32)`, c.wa === c.wb && c.ha === c.hb && c.diff >= 0 && frac <= maxFrac && c.maxDelta <= 32, { ...c, fraction: frac, msSingle: canonical[k].ms, msTiled: tiled[k].ms });
     }
+    // Esquina de la imagen redondeada: transparente en PNG; el JPEG del nodo, sin alfa, con fondo blanco en sus esquinas
+    // (la instancia va girada: su AABB deja esquinas vacías).
+    const corner = (shot: Shot) => s.page.evaluate<number[]>(`(async () => { const img = new Image(); img.src = 'data:${shot.mime};base64,' + ${JSON.stringify(shot.data)}; await img.decode();
+      const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight; const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+      return [...g.getImageData(1, 1, 1, 1).data]; })()`);
+    const imgCorner = await corner(single.nodeImg), jpegCorner = await corner(single.nodeJpeg);
+    check("nodo PNG: esquina redondeada transparente", imgCorner[3] === 0, imgCorner);
+    check("nodo JPEG: esquina con fondo blanco", jpegCorner.slice(0, 3).every((v) => v >= 245), jpegCorner);
+    // Si la rápida hubiera caído en silencio al camino canónico, sería idéntica: las capturas con texto deben diferir.
+    check("escena rica: la captura rápida se ejecutó (página, contexto, nodo girado y expand difieren de la canónica)", ["pagePng", "context", "nodeRot", "nodeExpand"].every((k) => fastRan.has(k)), [...fastRan]);
+    // Directo: `encodeFast`/`regionCanvas` avisan en consola cada vez que caen al camino canónico.
+    const fallbacks = s.page.console.filter((line) => line.includes("captura rápida → camino canónico"));
+    check("escena rica: la captura rápida nunca cayó al camino canónico", fallbacks.length === 0, fallbacks);
     check("sin errores de JS (escena rica)", s.page.errors.length === 0, s.page.errors);
     if (baselineDir) {
       const b = await startSession({ docs: { rich: doc }, distDir: baselineDir });
@@ -115,12 +185,23 @@ async function richSuite() {
         await b.page.evaluate(`document.fonts.ready`);
         await sleep(1000);
         baseline = await richShots(b, null);
+        // Un editor anterior a la captura rápida ignora el interruptor: ambas son su camino canónico.
+        baselineCanonical = await richShots(b, null, false);
       } finally {
         await b.close();
       }
       for (const k of Object.keys(baseline) as (keyof typeof baseline)[]) {
+        const k0 = await comparePixels(s, baselineCanonical[k].data, canonical[k].data, single[k].mime);
+        check(`escena rica «${k}»: camino canónico = editor anterior (píxeles)`, k0.wa === k0.wb && k0.ha === k0.hb && k0.diff === 0, k0);
+        // La captura rápida frente al editor anterior es la misma comparación que rápida ≈ canónica (el canónico es idéntico):
+        // aquí solo se guardan las parejas para mirarlas.
         const c = await comparePixels(s, baseline[k].data, single[k].data, single[k].mime);
-        check(`escena rica «${k}»: una pasada = editor anterior (píxeles)`, c.wa === c.wb && c.ha === c.hb && c.diff === 0, c);
+        if (shotsDir && c.diff) {
+          const ext = single[k].mime.split("/")[1];
+          await mkdir(shotsDir, { recursive: true });
+          await writeFile(join(shotsDir, `${k}-anterior.${ext}`), Buffer.from(baseline[k].data, "base64"));
+          await writeFile(join(shotsDir, `${k}-nuevo.${ext}`), Buffer.from(single[k].data, "base64"));
+        }
       }
     }
   } finally {
@@ -240,6 +321,6 @@ try {
   check("QA terminó sin excepción", false, String(err instanceof Error ? err.stack : err));
 }
 const failed = results.filter((r) => !r.ok);
-if (out) await writeFile(resolve(out), JSON.stringify({ distDir, baselineDir, date: new Date().toISOString(), timings, results }, null, 2) + "\n");
+if (out) await writeFile(resolve(out), JSON.stringify({ distDir, baselineDir, date: new Date().toISOString(), timings, fastVsCanonical, results }, null, 2) + "\n");
 console.log(`${results.length - failed.length}/${results.length} comprobaciones OK`);
 if (failed.length) process.exitCode = 1;

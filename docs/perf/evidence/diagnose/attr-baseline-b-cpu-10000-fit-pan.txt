@@ -1,0 +1,83 @@
+Perfil: .factory/perf/ultrareview/baseline-b/cpu-10000-fit-pan.cpuprofile
+Total muestreado: 7782.7 ms · mapas: 12/13
+
+## Tiempo propio (top 25)
+  5813.1 ms   74.7%  (program) ((program)):0
+   921.6 ms   11.8%  (idle) ((idle)):0
+   322.4 ms    4.1%  lookupIn src/editor/features/canvas/cullModel.ts:220
+   193.1 ms    2.5%  getBoundingClientRect (getBoundingClientRect):0
+   136.6 ms    1.8%  depsValid src/editor/features/canvas/cullModel.ts:322
+    81.8 ms    1.1%  vp src/editor/features/canvas/Overlay.tsx:86
+    27.9 ms    0.4%  (garbage collector) ((garbage collector)):0
+    23.8 ms    0.3%  getAttribute (getAttribute):0
+    19.2 ms    0.2%  propagateParentContextChanges node_modules/react-dom/cjs/react-dom-client.production.js:3223
+    16.7 ms    0.2%  updateElement node_modules/react-dom/cjs/react-dom-client.production.js:3644
+    16.2 ms    0.2%  rectIn src/editor/lib/dom.ts:193
+    15.6 ms    0.2%  (anónima) src/editor/features/canvas/useRootCulling.ts:227
+    13.7 ms    0.2%  (anónima) src/editor/features/canvas/useRootCulling.ts:236
+    11.3 ms    0.1%  reconcileChildrenArray node_modules/react-dom/cjs/react-dom-client.production.js:3905
+    11.0 ms    0.1%  (anónima) src/editor/features/canvas/FrameLabels.tsx:32
+     7.8 ms    0.1%  mountedRoots src/editor/features/canvas/cullModel.ts:407
+     7.5 ms    0.1%  bubbleProperties node_modules/react-dom/cjs/react-dom-client.production.js:8335
+     6.3 ms    0.1%  querySelectorAll (querySelectorAll):0
+     5.4 ms    0.1%  setAttribute (setAttribute):0
+     5.3 ms    0.1%  setValueForStyles node_modules/react-dom/cjs/react-dom-client.production.js:1457
+     4.1 ms    0.1%  updateSimpleMemoComponent node_modules/react-dom/cjs/react-dom-client.production.js:6511
+     4.1 ms    0.1%  shallowEqual node_modules/react-dom/cjs/react-dom-client.production.js:2281
+     4.1 ms    0.1%  (anónima) node_modules/react-dom/cjs/react-dom-client.production.js:13931
+     3.5 ms    0.0%  removeChild (removeChild):0
+     3.3 ms    0.0%  (anónima) src/editor/features/canvas/observeCanvas.ts:20
+
+## Tiempo total por función de src/ (inclusivo)
+   489.1 ms    6.3%  (anónima) src/editor/features/canvas/useRootCulling.ts:227
+   472.6 ms    6.1%  (anónima) src/editor/features/canvas/useRootCulling.ts:236
+   459.0 ms    5.9%  depsValid src/editor/features/canvas/cullModel.ts:322
+   379.8 ms    4.9%  (anónima) src/editor/features/canvas/observeCanvas.ts:13
+   322.4 ms    4.1%  lookupIn src/editor/features/canvas/cullModel.ts:220
+   322.4 ms    4.1%  get src/editor/features/canvas/cullModel.ts:231
+   322.4 ms    4.1%  (anónima) src/editor/features/canvas/observeCanvas.ts:20
+   216.7 ms    2.8%  vp src/editor/features/canvas/Overlay.tsx:86
+   109.9 ms    1.4%  rectIn src/editor/lib/dom.ts:193
+    95.3 ms    1.2%  vp src/editor/features/canvas/CanvasAids.tsx:32
+    17.7 ms    0.2%  Canvas src/editor/features/canvas/Canvas.tsx:48
+    15.5 ms    0.2%  FrameLabels src/editor/features/canvas/FrameLabels.tsx:27
+    13.1 ms    0.2%  i src/editor/features/canvas/useCanvasWheel.ts:34
+    12.5 ms    0.2%  (anónima) src/editor/features/canvas/FrameLabels.tsx:32
+    10.5 ms    0.1%  setCamera src/editor/state/store.ts:366
+     9.2 ms    0.1%  useRootCulling src/editor/features/canvas/useRootCulling.ts:40
+     7.8 ms    0.1%  mountedRoots src/editor/features/canvas/cullModel.ts:407
+     7.8 ms    0.1%  useMemo src/editor/features/canvas/useRootCulling.ts:153
+     6.7 ms    0.1%  vp src/editor/features/canvas/SlotOverlay.tsx:34
+     3.5 ms    0.0%  (anónima) src/editor/features/canvas/Canvas.tsx:158
+     2.0 ms    0.0%  DocumentOverview src/editor/features/overview/DocumentOverview.tsx:15
+     2.0 ms    0.0%  Overlay src/editor/features/canvas/Overlay.tsx:60
+     1.6 ms    0.0%  onAway src/editor/ui/Tooltip.tsx:254
+     1.3 ms    0.0%  SlotOverlay src/editor/features/canvas/SlotOverlay.tsx:21
+     1.2 ms    0.0%  (anónima) src/editor/features/canvas/FrameLabels.tsx:23
+
+## Tiempo total por archivo de src/ (inclusivo)
+   499.2 ms    6.4%  src/editor/features/canvas/useRootCulling.ts
+   466.7 ms    6.0%  src/editor/features/canvas/cullModel.ts
+   380.2 ms    4.9%  src/editor/features/canvas/observeCanvas.ts
+   218.9 ms    2.8%  src/editor/features/canvas/Overlay.tsx
+   110.2 ms    1.4%  src/editor/lib/dom.ts
+    96.1 ms    1.2%  src/editor/features/canvas/CanvasAids.tsx
+    18.3 ms    0.2%  src/editor/features/canvas/Canvas.tsx
+    17.6 ms    0.2%  src/editor/features/canvas/FrameLabels.tsx
+    13.1 ms    0.2%  src/editor/features/canvas/useCanvasWheel.ts
+    10.5 ms    0.1%  src/editor/state/store.ts
+     8.0 ms    0.1%  src/editor/features/canvas/SlotOverlay.tsx
+     2.0 ms    0.0%  src/editor/features/overview/DocumentOverview.tsx
+     1.9 ms    0.0%  src/editor/features/assets/AssetPlaceholders.tsx
+     1.7 ms    0.0%  src/editor/features/canvas/AgentPresence.tsx
+     1.6 ms    0.0%  src/editor/ui/Tooltip.tsx
+     1.0 ms    0.0%  src/editor/features/capture/CaptureGhost.tsx
+     0.9 ms    0.0%  src/editor/features/collaboration/HumanOverlay.tsx
+     0.7 ms    0.0%  src/editor/features/canvas/Toolbar.tsx
+     0.7 ms    0.0%  src/editor/features/canvas/CropLayer.tsx
+     0.7 ms    0.0%  src/editor/features/canvas/Rulers.tsx
+     0.5 ms    0.0%  src/editor/features/canvas/frameLabelLayout.ts
+     0.5 ms    0.0%  src/editor/features/overview/minimap.ts
+     0.4 ms    0.0%  src/editor/features/layers/PagesPanel.tsx
+     0.4 ms    0.0%  src/editor/features/assets/InsertImageMenu.tsx
+     0.4 ms    0.0%  src/editor/features/canvas/agentColors.ts

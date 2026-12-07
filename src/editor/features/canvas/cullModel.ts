@@ -193,7 +193,7 @@ export function usesGeometryVariables(value: unknown, key = ""): boolean {
   return false;
 }
 
-/** Búsqueda por id: un `Map` o el índice incremental de `nodesById`. */
+/** Búsqueda por id: un `Map`, como el índice plano de `nodesById`. */
 export interface NodeLookup {
   get(id: string): JavNode | undefined;
 }
@@ -225,10 +225,20 @@ function lookupIn<T>(maps: readonly Map<string, JavNode>[], id: string, pick: (n
   return undefined;
 }
 
-/** Nodos por id de todo el documento (los `ref` de instancias apuntan a cualquier página). */
-export function nodesById(doc: JavDocument): NodeLookup {
-  const maps = doc.pages.flatMap((p) => p.children.map(subtreeIds));
-  return { get: (id) => lookupIn(maps, id, (n) => n) };
+/**
+ * Nodos por id de todo el documento (los `ref` de instancias apuntan a cualquier página), en un índice plano por
+ * snapshot. Antes se buscaba en los subárboles uno a uno: un id ausente recorría todas las raíces y, con 50 000 nodos,
+ * cada frame costaba ~200 ms (docs/perf/ULTRAREVIEW.md · F1). Se copia de los índices por raíz (cacheados por
+ * identidad), así que un commit solo vuelve a recorrer las raíces que cambiaron. Con ids repetidos gana el último.
+ */
+const flatIndexes = new WeakMap<JavDocument, ReadonlyMap<string, JavNode>>();
+export function nodesById(doc: JavDocument): ReadonlyMap<string, JavNode> {
+  let out = flatIndexes.get(doc);
+  if (out) return out;
+  const map = new Map<string, JavNode>();
+  for (const page of doc.pages) for (const root of page.children) for (const [id, n] of subtreeIds(root)) map.set(id, n);
+  flatIndexes.set(doc, (out = map));
+  return out;
 }
 
 /** Componentes de los que depende el subárbol (también anidados): id → nodo actual. */
@@ -266,7 +276,10 @@ function swapRefs(n: JavNode): string[] {
 /** Lo que fija la validez de una caja medida. */
 export interface MeasureDeps {
   node: JavNode;
-  components: Map<string, JavNode | undefined>;
+  /** Ids reales de los que depende (componentes, también anidados) → nodo al medir. */
+  components: Map<string, JavNode>;
+  /** `ref` y cadenas de intercambio sin nodo al medir: si aparece uno con ese id (deshacer un borrado), caduca. */
+  missing: readonly string[];
   /** Solo si el subárbol usa variables en la geometría. */
   variables: unknown;
   themes: unknown;
@@ -285,9 +298,14 @@ export interface CacheEntry {
 }
 
 export function depsFor(doc: JavDocument, root: JavNode, byId: NodeLookup): MeasureDeps {
-  const components = componentDeps(root, byId);
-  const geometryVars = usesGeometryVariables(root) || [...components.values()].some((c) => c && usesGeometryVariables(c));
-  return { node: root, components, variables: geometryVars ? doc.variables : null, themes: geometryVars ? doc.themes : null, fonts: doc.fonts ?? null };
+  const components = new Map<string, JavNode>();
+  const missing: string[] = [];
+  for (const [id, n] of componentDeps(root, byId)) {
+    if (n) components.set(id, n);
+    else missing.push(id);
+  }
+  const geometryVars = usesGeometryVariables(root) || [...components.values()].some((c) => usesGeometryVariables(c));
+  return { node: root, components, missing, variables: geometryVars ? doc.variables : null, themes: geometryVars ? doc.themes : null, fonts: doc.fonts ?? null };
 }
 
 const geometryPairs = new WeakMap<JavNode, WeakMap<JavNode, boolean>>();
@@ -322,8 +340,28 @@ function sameMeasuredGeometry(a: JavNode, b: JavNode): boolean {
 export function depsValid(prev: MeasureDeps, doc: JavDocument, root: JavNode, byId: NodeLookup): boolean {
   if (prev.fonts !== (doc.fonts ?? null) || !sameMeasuredGeometry(prev.node, root)) return false;
   for (const [id, n] of prev.components) if (byId.get(id) !== n) return false;
+  for (const id of prev.missing) if (byId.get(id) !== undefined) return false;
   if (prev.variables !== null && (prev.variables !== doc.variables || prev.themes !== doc.themes)) return false;
   return true;
+}
+
+/**
+ * Raíces sin medida vigente, calculadas una vez por (documento, raíces, índice, versión de la caché). El efecto que
+ * decide si hay que medir corre en cada render (hover, cámara, selección): repetir `depsValid` por raíz ahí costaba
+ * O(raíces) por frame aunque nada hubiera cambiado (F1). Quien muta la caché sube `version`.
+ */
+export function createValidity() {
+  let last: { doc: JavDocument; roots: readonly JavNode[]; byId: NodeLookup; cache: ReadonlyMap<string, CacheEntry>; version: number; invalid: ReadonlySet<string> } | null = null;
+  return (doc: JavDocument, roots: readonly JavNode[], byId: NodeLookup, cache: ReadonlyMap<string, CacheEntry>, version: number): ReadonlySet<string> => {
+    if (last && last.doc === doc && last.roots === roots && last.byId === byId && last.cache === cache && last.version === version) return last.invalid;
+    const invalid = new Set<string>();
+    for (const r of roots) {
+      const entry = cache.get(r.id);
+      if (!entry || !depsValid(entry.deps, doc, r, byId)) invalid.add(r.id);
+    }
+    last = { doc, roots, byId, cache, version, invalid };
+    return invalid;
+  };
 }
 
 /** Normaliza una pila `font-family` de estilo en línea a familias en minúsculas sin comillas. */

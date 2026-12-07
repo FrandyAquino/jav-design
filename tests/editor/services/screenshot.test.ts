@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { SELECTION_MARGIN, selectionRegion, selectionScale, withStage } from "../../../src/editor/services/screenshot.ts";
+import { fastCaptureFallback, SELECTION_MARGIN, selectionRegion, selectionScale, withStage } from "../../../src/editor/services/screenshot.ts";
+import { SelectionRasterUnsupportedError } from "../../../src/editor/services/selectionRaster.ts";
 import { useEditor } from "../../../src/editor/state/store.ts";
 
 test("cancelar una captura colgada libera el escenario y permite la siguiente", async () => {
@@ -59,4 +60,13 @@ test("selectionScale: el lado mayor no pasa de 1 600 px", () => {
   assert.equal(selectionScale({ w: 400, h: 300 }, 2), 2);
   assert.equal(selectionScale({ w: 1200, h: 300 }, 2), 1600 / 1200);
   assert.equal(selectionScale({ w: 100, h: 3200 }, 1), 0.5);
+});
+
+test("captura rápida: solo contenido no admitido o un SVG que no decodifica vuelven al camino canónico", () => {
+  assert.equal(fastCaptureFallback(new SelectionRasterUnsupportedError("canvas")), true);
+  // El navegador rechaza la decodificación con un `Event`, no con un `Error`.
+  assert.equal(fastCaptureFallback(new Event("error")), true);
+  // Cancelar o un fallo real no se disfrazan de reserva: se propagan.
+  assert.equal(fastCaptureFallback(new DOMException("Cancelada", "AbortError")), false);
+  assert.equal(fastCaptureFallback(new Error("el navegador no pudo crear el lienzo de la captura")), false);
 });

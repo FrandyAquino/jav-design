@@ -1,0 +1,344 @@
+[
+  {
+    "total": 60,
+    "lastAt": 762.9,
+    "groups": [
+      {
+        "k": "childList div ⊂ treeitem",
+        "first": 5.4,
+        "last": 5.4,
+        "n": 1
+      },
+      {
+        "k": "childList div ⊂ Canvas de diseño",
+        "first": 6.8,
+        "last": 762.9,
+        "n": 2
+      },
+      {
+        "k": "attributes[name] input ⊂ Documentos y espacio de trabajo",
+        "first": 19.3,
+        "last": 19.3,
+        "n": 2
+      },
+      {
+        "k": "attributes[type] input ⊂ Documentos y espacio de trabajo",
+        "first": 19.3,
+        "last": 19.3,
+        "n": 1
+      },
+      {
+        "k": "attributes[name] input ⊂ Buscar capas",
+        "first": 19.3,
+        "last": 19.3,
+        "n": 2
+      },
+      {
+        "k": "attributes[type] input ⊂ Buscar capas",
+        "first": 19.3,
+        "last": 19.3,
+        "n": 1
+      },
+      {
+        "k": "attributes[style] capa:c1-card div ⊂ mundo",
+        "first": 19.3,
+        "last": 19.3,
+        "n": 1
+      },
+      {
+        "k": "attributes[name] input ⊂ tabpanel",
+        "first": 19.3,
+        "last": 19.3,
+        "n": 20
+      },
+      {
+        "k": "attributes[name] input ⊂ Rotación",
+        "first": 19.3,
+        "last": 19.3,
+        "n": 2
+      },
+      {
+        "k": "attributes[name] input ⊂ Color del relleno",
+        "first": 19.3,
+        "last": 19.3,
+        "n": 2
+      },
+      {
+        "k": "attributes[name] input ⊂ Opacidad del relleno",
+        "first": 19.3,
+        "last": 19.3,
+        "n": 2
+      },
+      {
+        "k": "attributes[name] input ⊂ Elegir color",
+        "first": 19.3,
+        "last": 19.3,
+        "n": 2
+      },
+      {
+        "k": "attributes[type] input ⊂ Elegir color",
+        "first": 19.3,
+        "last": 19.3,
+        "n": 1
+      },
+      {
+        "k": "attributes[name] input ⊂ Borde",
+        "first": 19.3,
+        "last": 19.3,
+        "n": 4
+      },
+      {
+        "k": "childList svg ⊂ Minimapa",
+        "first": 19.3,
+        "last": 20.3,
+        "n": 10
+      },
+      {
+        "k": "attributes[y] rect ⊂ Minimapa",
+        "first": 19.3,
+        "last": 19.3,
+        "n": 1
+      },
+      {
+        "k": "attributes[data-jav-containment] div ⊂ mundo",
+        "first": 20.3,
+        "last": 20.3,
+        "n": 1
+      },
+      {
+        "k": "attributes[style] div ⊂ etiqueta",
+        "first": 21.1,
+        "last": 21.1,
+        "n": 1
+      },
+      {
+        "k": "attributes[style] div ⊂ Canvas de diseño",
+        "first": 21.1,
+        "last": 21.1,
+        "n": 4
+      }
+    ]
+  },
+  {
+    "total": 53,
+    "lastAt": 15.9,
+    "groups": [
+      {
+        "k": "childList div ⊂ treeitem",
+        "first": 4.8,
+        "last": 4.8,
+        "n": 1
+      },
+      {
+        "k": "attributes[name] input ⊂ Documentos y espacio de trabajo",
+        "first": 13.9,
+        "last": 13.9,
+        "n": 2
+      },
+      {
+        "k": "attributes[type] input ⊂ Documentos y espacio de trabajo",
+        "first": 13.9,
+        "last": 13.9,
+        "n": 1
+      },
+      {
+        "k": "attributes[name] input ⊂ Buscar capas",
+        "first": 13.9,
+        "last": 13.9,
+        "n": 2
+      },
+      {
+        "k": "attributes[type] input ⊂ Buscar capas",
+        "first": 13.9,
+        "last": 13.9,
+        "n": 1
+      },
+      {
+        "k": "attributes[style] capa:c1-card div ⊂ mundo",
+        "first": 13.9,
+        "last": 13.9,
+        "n": 1
+      },
+      {
+        "k": "attributes[name] input ⊂ tabpanel",
+        "first": 13.9,
+        "last": 13.9,
+        "n": 22
+      },
+      {
+        "k": "attributes[name] input ⊂ Rotación",
+        "first": 13.9,
+        "last": 13.9,
+        "n": 2
+      },
+      {
+        "k": "attributes[name] input ⊂ Color del relleno",
+        "first": 13.9,
+        "last": 13.9,
+        "n": 2
+      },
+      {
+        "k": "attributes[name] input ⊂ Opacidad del relleno",
+        "first": 13.9,
+        "last": 13.9,
+        "n": 2
+      },
+      {
+        "k": "attributes[name] input ⊂ Elegir color",
+        "first": 13.9,
+        "last": 13.9,
+        "n": 2
+      },
+      {
+        "k": "attributes[type] input ⊂ Elegir color",
+        "first": 13.9,
+        "last": 13.9,
+        "n": 1
+      },
+      {
+        "k": "attributes[name] input ⊂ Borde",
+        "first": 13.9,
+        "last": 13.9,
+        "n": 4
+      },
+      {
+        "k": "childList svg ⊂ Minimapa",
+        "first": 13.9,
+        "last": 14.9,
+        "n": 2
+      },
+      {
+        "k": "attributes[value] input ⊂ tabpanel",
+        "first": 13.9,
+        "last": 13.9,
+        "n": 1
+      },
+      {
+        "k": "attributes[data-jav-containment] div ⊂ mundo",
+        "first": 13.9,
+        "last": 14.9,
+        "n": 2
+      },
+      {
+        "k": "attributes[style] div ⊂ etiqueta",
+        "first": 15.9,
+        "last": 15.9,
+        "n": 1
+      },
+      {
+        "k": "attributes[style] div ⊂ Canvas de diseño",
+        "first": 15.9,
+        "last": 15.9,
+        "n": 4
+      }
+    ]
+  },
+  {
+    "total": 52,
+    "lastAt": 16.2,
+    "groups": [
+      {
+        "k": "attributes[name] input ⊂ Documentos y espacio de trabajo",
+        "first": 14,
+        "last": 14,
+        "n": 2
+      },
+      {
+        "k": "attributes[type] input ⊂ Documentos y espacio de trabajo",
+        "first": 14,
+        "last": 14,
+        "n": 1
+      },
+      {
+        "k": "attributes[name] input ⊂ Buscar capas",
+        "first": 14,
+        "last": 14,
+        "n": 2
+      },
+      {
+        "k": "attributes[type] input ⊂ Buscar capas",
+        "first": 14,
+        "last": 14,
+        "n": 1
+      },
+      {
+        "k": "attributes[style] capa:c1-card div ⊂ mundo",
+        "first": 14,
+        "last": 14,
+        "n": 1
+      },
+      {
+        "k": "attributes[name] input ⊂ tabpanel",
+        "first": 14,
+        "last": 14,
+        "n": 22
+      },
+      {
+        "k": "attributes[name] input ⊂ Rotación",
+        "first": 14,
+        "last": 14,
+        "n": 2
+      },
+      {
+        "k": "attributes[name] input ⊂ Color del relleno",
+        "first": 14,
+        "last": 14,
+        "n": 2
+      },
+      {
+        "k": "attributes[name] input ⊂ Opacidad del relleno",
+        "first": 14,
+        "last": 14,
+        "n": 2
+      },
+      {
+        "k": "attributes[name] input ⊂ Elegir color",
+        "first": 14,
+        "last": 14,
+        "n": 2
+      },
+      {
+        "k": "attributes[type] input ⊂ Elegir color",
+        "first": 14,
+        "last": 14,
+        "n": 1
+      },
+      {
+        "k": "attributes[name] input ⊂ Borde",
+        "first": 14,
+        "last": 14,
+        "n": 4
+      },
+      {
+        "k": "childList svg ⊂ Minimapa",
+        "first": 14,
+        "last": 15.1,
+        "n": 2
+      },
+      {
+        "k": "attributes[value] input ⊂ tabpanel",
+        "first": 14,
+        "last": 14,
+        "n": 1
+      },
+      {
+        "k": "attributes[data-jav-containment] div ⊂ mundo",
+        "first": 14,
+        "last": 15.1,
+        "n": 2
+      },
+      {
+        "k": "attributes[style] div ⊂ etiqueta",
+        "first": 16.2,
+        "last": 16.2,
+        "n": 1
+      },
+      {
+        "k": "attributes[style] div ⊂ Canvas de diseño",
+        "first": 16.2,
+        "last": 16.2,
+        "n": 4
+      }
+    ]
+  }
+]
