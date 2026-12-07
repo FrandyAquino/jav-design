@@ -45,6 +45,12 @@ useEditor.subscribe((state) => {
   fallback = setTimeout(publish, 100);
 });
 
+// El foco entra en un campo con la selección aún pendiente (p. ej. un atajo que selecciona y enfoca): se publica ya,
+// para que el campo nunca edite la capa anterior.
+if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+  document.addEventListener("focusin", () => { if (frame !== null && editingOutsideCanvas()) publish(); }, true);
+}
+
 const subscribe = (l: () => void) => {
   listeners.add(l);
   return () => listeners.delete(l);

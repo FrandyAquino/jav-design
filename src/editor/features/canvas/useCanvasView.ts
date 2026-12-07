@@ -63,16 +63,25 @@ export function useCanvasView(viewportRef: RefObject<HTMLDivElement | null>) {
     let box: WorldRect | null;
     if (measure.length) {
       // Las raíces lejanas pueden estar desmontadas (culling): se montan para medirlas y se sueltan después.
-      const release = await materialize({ ids: measure });
+      const releases = [await materialize({ ids: measure })];
       try {
-        // Mientras se montaba pudo llegar otra petición de encuadre o cambiar de página: gana la última.
-        const now = useEditor.getState();
-        if (now.fitRequest !== request || now.pageId !== s.pageId) return;
-        // El documento pudo cambiar durante la espera: cajas del snapshot de ahora y DOM de ahora, como antes.
-        const after = fitBoxes(ids, pageRoots(now.doc, now.pageId), measuredRootBox, domOnly(now));
+        const mounted = new Set(measure);
+        let after: ReturnType<typeof fitBoxes>;
+        for (;;) {
+          // Mientras se montaba pudo llegar otra petición de encuadre o cambiar de página: gana la última.
+          const now = useEditor.getState();
+          if (now.fitRequest !== request || now.pageId !== s.pageId) return;
+          // El documento (o un gesto) pudo cambiar durante la espera: cajas del snapshot de ahora y DOM de ahora.
+          after = fitBoxes(ids, pageRoots(now.doc, now.pageId), measuredRootBox, domOnly(now));
+          const more = after.measure.filter((id) => !mounted.has(id));
+          if (!more.length) break;
+          // Lo que ahora hay que medir y no se montó (p. ej. empezó un gesto): se monta también.
+          for (const id of more) mounted.add(id);
+          releases.push(await materialize({ ids: more }));
+        }
         box = unionRect([...after.known, ...after.measure.map((id) => nodeEl(id)).filter((el) => !!el).map(worldRectOf)]);
       } finally {
-        release();
+        for (const release of releases) release();
       }
     } else {
       box = unionRect(known);
