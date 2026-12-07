@@ -335,6 +335,21 @@ test("recupera checkpoints abiertos y cerrados sin perder conflictos humanos", a
   await assert.rejects(again.revert("t1", "c1"), /Ya deshiciste/);
 });
 
+test("un punto de control con enlaces de prototipo se recupera al arrancar y se deshace", async () => {
+  // `prototype` es una propiedad de los nodos; el lector del estado privado la rechazaba y el servidor no arrancaba.
+  const recoveryFile = join(dir, ".chat-checkpoints.json");
+  const first = recorder({ recoveryFile });
+  first.open("t1", 1, [NOVA]);
+  await commitAs(NOVA, [{ op: "update", id: "a", props: { prototype: [{ trigger: "click", action: "back" }] } }]);
+  first.dispose();
+  const restored = recorder({ recoveryFile });
+  assert.equal(restored.infos("t1")[0]!.state, "ready");
+  const result = await restored.revert("t1", "c1");
+  assert.equal(result.reverted, 1);
+  assert.equal(node(await s.get(doc), "a")?.prototype, undefined);
+  restored.dispose();
+});
+
 test("un deshacer confirmado no se repite si falla guardar su confirmación", async () => {
   const { mkdir, rename } = await import("node:fs/promises");
   const recoveryFile = join(dir, ".chat-checkpoints.json");

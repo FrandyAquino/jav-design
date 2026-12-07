@@ -14,6 +14,7 @@
  * Todo es puro: devuelve un `ThreadUsage` nuevo y no toca el que recibe.
  */
 import type { AgentRole, ChatThread, SessionTokens, ThreadUsage } from "./chat.ts";
+import { RESERVED_KEYS } from "../model/safe.ts";
 
 /** Clave de `costBySession` con el `costUsd` de un hilo antiguo (sumaba acumulados: se muestra «aprox.»). */
 export const LEGACY_SESSION = "legacy";
@@ -33,7 +34,10 @@ type Json = Record<string, unknown>;
 const isObj = (x: unknown): x is Json => typeof x === "object" && x !== null && !Array.isArray(x);
 /** Número del stream utilizable: finito y ≥ 0; si no, null (el campo se ignora). */
 const num = (x: unknown): number | null => (typeof x === "number" && Number.isFinite(x) && x >= 0 ? x : null);
-const sessionKey = (x: unknown): string => (typeof x === "string" && SESSION_KEY.test(x) ? x : NO_SESSION);
+// Las claves de sesión son claves de objeto en el estado privado del chat, cuyo lector rechaza `constructor` y
+// `__proto__` (`chatRecoveryStorage.ts`): aceptarlas aquí guardaría un historial que luego no deja arrancar.
+const validSessionKey = (x: string): boolean => SESSION_KEY.test(x) && !RESERVED_KEYS.has(x);
+const sessionKey = (x: unknown): string => (typeof x === "string" && validSessionKey(x) ? x : NO_SESSION);
 
 function emptyUsage(): ThreadUsage {
   return { inputTokens: 0, cachedTokens: 0, outputTokens: 0 };
@@ -270,7 +274,7 @@ export function parseUsage(raw: unknown): ThreadUsage | undefined {
     const by: Record<string, SessionTokens> = {};
     for (const [k, v] of Object.entries(raw.bySession)) {
       if (Object.keys(by).length >= MAX_USAGE_SESSIONS) break;
-      if ((k !== NO_SESSION && !SESSION_KEY.test(k)) || !isObj(v)) continue;
+      if ((k !== NO_SESSION && !validSessionKey(k)) || !isObj(v)) continue;
       by[k] = { input: num(v.input) ?? 0, cached: num(v.cached) ?? 0, output: num(v.output) ?? 0 };
     }
     if (Object.keys(by).length) out.bySession = by;
@@ -286,7 +290,7 @@ export function parseUsage(raw: unknown): ThreadUsage | undefined {
     for (const [k, v] of Object.entries(raw.costBySession)) {
       if (Object.keys(cost).length >= MAX_USAGE_SESSIONS) break;
       const n = num(v);
-      if (n !== null && (k === NO_SESSION || SESSION_KEY.test(k))) cost[k] = n;
+      if (n !== null && (k === NO_SESSION || validSessionKey(k))) cost[k] = n;
     }
     if (Object.keys(cost).length) out.costBySession = cost;
   }

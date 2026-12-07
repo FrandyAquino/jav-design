@@ -235,3 +235,16 @@ test("formatUsd", () => {
   assert.equal(formatUsd(12.3), "12,30 US$");
   assert.equal(formatUsd(12_345.5), "12.345,50 US$");
 });
+
+test("una sesión llamada como una clave de Object.prototype no entra como clave (el estado privado no la leería)", () => {
+  const seen = new Set<string>();
+  let u = applyClaudeUsage(undefined, { type: "assistant", session_id: "constructor", message: { id: "m1", usage: { input_tokens: 10, output_tokens: 2 } } }, "designer", seen);
+  u = applyClaudeUsage(u, { type: "result", session_id: "constructor", total_cost_usd: 0.2 }, "designer", seen);
+  assert.ok(u);
+  assert.ok(!Object.hasOwn(u.bySession ?? {}, "constructor"));
+  assert.ok(!Object.hasOwn(u.costBySession ?? {}, "constructor"));
+  assert.equal(threadCost(u), 0.2);
+  const parsed = parseUsage({ inputTokens: 1, cachedTokens: 0, outputTokens: 1, bySession: { constructor: { input: 1, cached: 0, output: 1 } }, costBySession: { constructor: 1 } });
+  assert.ok(!Object.hasOwn(parsed?.bySession ?? {}, "constructor"));
+  assert.ok(!Object.hasOwn(parsed?.costBySession ?? {}, "constructor"));
+});
