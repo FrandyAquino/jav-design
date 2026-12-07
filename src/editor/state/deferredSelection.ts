@@ -12,12 +12,15 @@ let published: string[] = useEditor.getState().selection;
 let pending = false;
 let frame: number | null = null;
 let fallback: ReturnType<typeof setTimeout> | null = null;
+// La tarea que publica tras el frame: se cancela con el resto, o una vieja publicaría antes de tiempo la ráfaga siguiente.
+let afterFrame: ReturnType<typeof setTimeout> | null = null;
 const listeners = new Set<() => void>();
 
 function publish() {
   if (frame !== null && typeof cancelAnimationFrame === "function") cancelAnimationFrame(frame);
   if (fallback !== null) clearTimeout(fallback);
-  frame = fallback = null;
+  if (afterFrame !== null) clearTimeout(afterFrame);
+  frame = fallback = afterFrame = null;
   pending = false;
   const next = useEditor.getState().selection;
   if (next === published) return;
@@ -47,7 +50,7 @@ useEditor.subscribe((state) => {
   // El rAF del clic es el del frame que pinta el contorno; la tarea siguiente corre después de pintarlo.
   frame = requestAnimationFrame(() => {
     frame = null;
-    setTimeout(publish, 0);
+    afterFrame = setTimeout(publish, 0);
   });
   // Ventana oculta: no hay frames; el panel no se queda con la selección vieja.
   fallback = setTimeout(publish, 100);

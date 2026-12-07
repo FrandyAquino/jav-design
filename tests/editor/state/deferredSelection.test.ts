@@ -69,3 +69,34 @@ test("F6: sin frames (ventana oculta) el panel se pone al día por el temporizad
     delete g.cancelAnimationFrame;
   }
 });
+
+test("F6: una publicación anticipada cancela la tarea tras el frame; no adelanta la ráfaga siguiente", async () => {
+  const g = globalThis as Record<string, unknown>;
+  const frames: (() => void)[] = [];
+  const cancelled: number[] = [];
+  g.requestAnimationFrame = (cb: () => void) => frames.push(cb);
+  g.cancelAnimationFrame = (id: number) => { cancelled.push(id); };
+  try {
+    const { useEditor } = await import("../../../src/editor/state/store.ts");
+    const { deferredSelectionSnapshot } = await import("../../../src/editor/state/deferredSelection.ts");
+    useEditor.setState({ selection: ["A"] });
+    frames.splice(0).forEach((f) => f()); // ya pintó: queda la tarea que publica A
+    // Antes de esa tarea, el foco entra en un campo y la selección se publica al momento.
+    g.document = { body: {}, activeElement: { tagName: "INPUT", isContentEditable: false, closest: () => null } };
+    useEditor.setState({ selection: ["A2"] });
+    assert.deepEqual(deferredSelectionSnapshot(), ["A2"]);
+    delete g.document;
+    useEditor.setState({ selection: ["B"] });
+    assert.equal(frames.length, 1, "B espera su frame");
+    await afterPaint();
+    assert.deepEqual(deferredSelectionSnapshot(), ["A2"], "la tarea vieja no publica B antes de pintar su contorno");
+    assert.deepEqual(cancelled, [], "ni cancela el frame de B");
+    frames.splice(0).forEach((f) => f());
+    await afterPaint();
+    assert.deepEqual(deferredSelectionSnapshot(), ["B"]);
+  } finally {
+    delete g.requestAnimationFrame;
+    delete g.cancelAnimationFrame;
+    delete g.document;
+  }
+});
