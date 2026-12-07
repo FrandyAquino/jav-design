@@ -47,6 +47,7 @@ export function documentFamilies(doc: Pick<JavDocument, "fonts">): string[] {
  * Las `$variables` cuentan como sí (resolverlas exige el catálogo de todos modos). Barato y sin el
  * catálogo: decide si `services/fonts.ts` tiene que importarlo.
  */
+const rootNeeds = new WeakMap<JavNode, { key: string; value: boolean }>();
 export function needsGoogleCatalog(doc: JavDocument): boolean {
   const own = documentFamilies(doc);
   const other = (family: unknown) =>
@@ -56,9 +57,17 @@ export function needsGoogleCatalog(doc: JavDocument): boolean {
     if (node.overrides) for (const o of Object.values(node.overrides)) if (o && other(o.fontFamily)) return true;
     return node.children?.some(visit) ?? false;
   };
-  return doc.pages.some((p) => p.children.some(visit));
+  // Se pregunta en cada snapshot mientras el catálogo no está cargado: una raíz intacta (mismo objeto) con las mismas
+  // fuentes propias no se vuelve a recorrer (docs/perf/HISTORY.md).
+  const key = own.join("\n");
+  return doc.pages.some((p) => p.children.some((root) => {
+    const known = rootNeeds.get(root);
+    if (known?.key === key) return known.value;
+    const value = visit(root);
+    rootNeeds.set(root, { key, value });
+    return value;
+  }));
 }
-
 /**
  * Slugs de Google que hay que cargar: familias usadas (`used`, de `usedFonts(doc)`) que son de Google,
  * sin Inter (va empaquetada) ni las que tapa una fuente propia del documento. `isGoogle` devuelve el

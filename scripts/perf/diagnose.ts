@@ -173,6 +173,9 @@ try {
   const p2 = await labelPoint("c2-card");
   if (p2) { await io.click(p2.x, p2.y); await sleep(200); await focusCanvas(); }
   await profile("nudge", async () => { for (let i = 0; i < 20; i++) { await io.key("ArrowRight", "ArrowRight", 39); await sleep(120); } });
+  // Deshacer y rehacer los movimientos de arriba (docs/perf/HISTORY.md), con la tarjeta aún seleccionada.
+  await profile("undo", async () => { for (let i = 0; i < 10; i++) { await focusCanvas(); await io.key("z", "KeyZ", 90, MOD.meta); await sleep(150); } });
+  await profile("redo", async () => { for (let i = 0; i < 10; i++) { await focusCanvas(); await io.key("z", "KeyZ", 90, MOD.meta | MOD.shift); await sleep(150); } });
   await io.escape(); await sleep(200); await focusCanvas();
   await profile("palette-open", async () => { for (let i = 0; i < 5; i++) { await io.key("k", "KeyK", 75, MOD.meta); await sleep(300); await io.escape(); await sleep(200); await focusCanvas(); } });
   await profile("text-commit", async () => {

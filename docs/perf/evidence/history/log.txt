@@ -1,0 +1,19 @@
+ui before 1 start 61.97 40.05 24.32
+ui before 1 end 0 39.51 38.21 25.54
+ui after 1 start 39.51 38.21 25.54
+ui after 1 end 0 41.43 38.73 27.18
+ui before 2 start 41.43 38.73 27.18
+ui before 2 end 0 34.80 38.18 28.37
+ui after 2 start 34.80 38.18 28.37
+ui after 2 end 0 32.24 37.17 29.17
+ui before 3 start 32.24 37.17 29.17
+ui before 3 end 0 24.62 33.80 28.82
+ui after 3 start 24.62 33.80 28.82
+ui after 3 end 0 11.21 27.03 26.71
+srv before 1 end 0 10.09 25.02 25.99
+srv after 1 end 0 8.77 23.06 25.24
+srv before 2 end 0 7.64 21.20 24.47
+srv after 2 end 0 6.41 19.40 23.68
+srv before 3 end 0 13.11 19.43 23.51
+srv after 3 end 0 9.63 17.89 22.78
+ALLDONE

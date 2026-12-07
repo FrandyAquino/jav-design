@@ -1,6 +1,7 @@
 import { overflowOf } from "../../../core/model/overflow.ts";
 import { shadowsOf, strokesOf } from "../../../core/model/paints.ts";
 import { rotatedAabb } from "../../../core/model/transform.ts";
+import { treeIndex } from "../../../core/model/treeIndex.ts";
 import type { JavDocument, JavNode } from "../../../core/model/types.ts";
 import type { WorldBox } from "../../lib/canvasMount.ts";
 
@@ -226,18 +227,26 @@ function lookupIn<T>(maps: readonly Map<string, JavNode>[], id: string, pick: (n
 }
 
 /**
- * Nodos por id de todo el documento (los `ref` de instancias apuntan a cualquier página), en un índice plano por
- * snapshot. Antes se buscaba en los subárboles uno a uno: un id ausente recorría todas las raíces y, con 50 000 nodos,
- * cada frame costaba ~200 ms (docs/perf/ULTRAREVIEW.md · F1). Se copia de los índices por raíz (cacheados por
- * identidad), así que un commit solo vuelve a recorrer las raíces que cambiaron. Con ids repetidos gana el último.
+ * Nodos por id de todo el documento (los `ref` de instancias apuntan a cualquier página). Antes se buscaba en los
+ * subárboles uno a uno: un id ausente recorría todas las raíces y, con 50 000 nodos, cada frame costaba ~200 ms
+ * (docs/perf/ULTRAREVIEW.md · F1). Luego se copiaba en un índice plano por snapshot, que tras cada delta seguía
+ * costando O(documento). Ahora es el índice compartido del snapshot (`core/model/treeIndex.ts`), que un delta deja
+ * derivado del anterior (docs/perf/HISTORY.md). Con ids repetidos (fixtures sin validar), el índice plano de siempre,
+ * donde gana el último.
  */
-const flatIndexes = new WeakMap<JavDocument, ReadonlyMap<string, JavNode>>();
-export function nodesById(doc: JavDocument): ReadonlyMap<string, JavNode> {
+const flatIndexes = new WeakMap<JavDocument, NodeLookup>();
+export function nodesById(doc: JavDocument): NodeLookup {
   let out = flatIndexes.get(doc);
   if (out) return out;
-  const map = new Map<string, JavNode>();
-  for (const page of doc.pages) for (const root of page.children) for (const [id, n] of subtreeIds(root)) map.set(id, n);
-  flatIndexes.set(doc, (out = map));
+  try {
+    const tree = treeIndex(doc);
+    out = { get: (id) => tree.node(id) };
+  } catch {
+    const map = new Map<string, JavNode>();
+    for (const page of doc.pages) for (const root of page.children) for (const [id, n] of subtreeIds(root)) map.set(id, n);
+    out = map;
+  }
+  flatIndexes.set(doc, out);
   return out;
 }
 

@@ -1,0 +1,1446 @@
+{
+  "at": "2026-12-07T16:43:43.747Z",
+  "server": "src (tsx)",
+  "load": {
+    "before": [
+      10.8,
+      17.9,
+      22.7
+    ],
+    "after": [
+      10.4,
+      17.3,
+      22.4
+    ]
+  },
+  "sizes": [
+    {
+      "nodes": 50000,
+      "docBytes": 6027459,
+      "rounds": 20,
+      "kinds": [
+        "doc:delta"
+      ],
+      "roundTripMs": {
+        "nudge": {
+          "n": 20,
+          "p50": 18.3,
+          "p95": 34.8,
+          "max": 95.7
+        },
+        "undo": {
+          "n": 20,
+          "p50": 4.8,
+          "p95": 7.7,
+          "max": 12
+        },
+        "redo": {
+          "n": 20,
+          "p50": 1.3,
+          "p95": 2,
+          "max": 2.3
+        },
+        "text": {
+          "n": 20,
+          "p50": 17,
+          "p95": 24.6,
+          "max": 27
+        }
+      },
+      "messageBytes": {
+        "nudge": {
+          "n": 20,
+          "p50": 326,
+          "p95": 326,
+          "max": 326
+        },
+        "undo": {
+          "n": 20,
+          "p50": 328,
+          "p95": 328,
+          "max": 328
+        },
+        "redo": {
+          "n": 20,
+          "p50": 326,
+          "p95": 326,
+          "max": 326
+        },
+        "text": {
+          "n": 20,
+          "p50": 346,
+          "p95": 346,
+          "max": 346
+        }
+      },
+      "clientParseMs": {
+        "nudge": {
+          "n": 20,
+          "p50": 0,
+          "p95": 0,
+          "max": 0.1
+        },
+        "undo": {
+          "n": 20,
+          "p50": 0,
+          "p95": 0,
+          "max": 0
+        },
+        "redo": {
+          "n": 20,
+          "p50": 0,
+          "p95": 0,
+          "max": 0.1
+        },
+        "text": {
+          "n": 20,
+          "p50": 0,
+          "p95": 0,
+          "max": 0
+        }
+      },
+      "cpu": {
+        "nudge": {
+          "sampledPerStepMs": 23.5,
+          "busyPerStepMs": 23.1,
+          "inclusive": [
+            {
+              "fn": "runMicrotasks :0",
+              "perStepMs": 15.9
+            },
+            {
+              "fn": "processTicksAndRejections process/task_queues:72",
+              "perStepMs": 15.9
+            },
+            {
+              "fn": "(anónima) api/rpc.ts:1",
+              "perStepMs": 13.7
+            },
+            {
+              "fn": "applyOps operations/ops.ts:1",
+              "perStepMs": 13.4
+            },
+            {
+              "fn": "sendDoc editor/hub.ts:1",
+              "perStepMs": 5
+            },
+            {
+              "fn": "createDocumentDelta operations/documentDelta.ts:1",
+              "perStepMs": 4.7
+            },
+            {
+              "fn": "cowDocument operations/cowDocument.ts:1",
+              "perStepMs": 3.3
+            },
+            {
+              "fn": "checkComponentProps model/componentProps.ts:1",
+              "perStepMs": 2.7
+            },
+            {
+              "fn": "(anónima) operations/documentDelta.ts:1",
+              "perStepMs": 2.7
+            },
+            {
+              "fn": "(anónima) model/componentProps.ts:1",
+              "perStepMs": 2.5
+            },
+            {
+              "fn": "(anónima) server/main.ts:1",
+              "perStepMs": 2.3
+            },
+            {
+              "fn": "checkSlots model/slots.ts:1",
+              "perStepMs": 2.3
+            },
+            {
+              "fn": "apply storage/documents.ts:1",
+              "perStepMs": 2.3
+            },
+            {
+              "fn": "commitIf storage/documents.ts:1",
+              "perStepMs": 2.3
+            },
+            {
+              "fn": "emitCommitted storage/documents.ts:1",
+              "perStepMs": 2.2
+            },
+            {
+              "fn": "(anónima) model/slots.ts:1",
+              "perStepMs": 2.1
+            },
+            {
+              "fn": "checkVariantSets model/componentVariants.ts:1",
+              "perStepMs": 1.9
+            },
+            {
+              "fn": "(anónima) model/componentVariants.ts:1",
+              "perStepMs": 1.7
+            },
+            {
+              "fn": "deriveTreeIndex model/treeIndex.ts:1",
+              "perStepMs": 1.6
+            },
+            {
+              "fn": "flatten model/treeIndex.ts:1",
+              "perStepMs": 1.6
+            },
+            {
+              "fn": "componentCycles model/componentCycles.ts:1",
+              "perStepMs": 1.5
+            },
+            {
+              "fn": "(anónima) operations/cowDocument.ts:1",
+              "perStepMs": 1.3
+            },
+            {
+              "fn": "deliverySnapshot agents/deliveryVerification.ts:1",
+              "perStepMs": 1.2
+            },
+            {
+              "fn": "eachNode model/componentCycles.ts:1",
+              "perStepMs": 1
+            },
+            {
+              "fn": "observeDeliveryMutation agents/runner.ts:1",
+              "perStepMs": 0.9
+            },
+            {
+              "fn": "node model/treeIndex.ts:1",
+              "perStepMs": 0.9
+            },
+            {
+              "fn": "mutation agents/deliveryVerification.ts:1",
+              "perStepMs": 0.9
+            },
+            {
+              "fn": "(anónima) agents/deliveryVerification.ts:1",
+              "perStepMs": 0.8
+            },
+            {
+              "fn": "owner model/treeIndex.ts:1",
+              "perStepMs": 0.8
+            },
+            {
+              "fn": "hash agents/deliveryVerification.ts:1",
+              "perStepMs": 0.7
+            },
+            {
+              "fn": "persistSteps storage/documents.ts:1",
+              "perStepMs": 0.6
+            },
+            {
+              "fn": "persistHistory storage/documents.ts:1",
+              "perStepMs": 0.6
+            },
+            {
+              "fn": "(garbage collector) :0",
+              "perStepMs": 0.6
+            },
+            {
+              "fn": "(anónima) storage/docSerializer.ts:18",
+              "perStepMs": 0.6
+            },
+            {
+              "fn": "serialize storage/docSerializer.ts:18",
+              "perStepMs": 0.6
+            },
+            {
+              "fn": "changedSourcePages operations/cowDocument.ts:1",
+              "perStepMs": 0.5
+            },
+            {
+              "fn": "touchedPages operations/cowDocument.ts:1",
+              "perStepMs": 0.2
+            },
+            {
+              "fn": "(anónima) operations/ops.ts:1",
+              "perStepMs": 0.2
+            },
+            {
+              "fn": "diff operations/documentDelta.ts:1",
+              "perStepMs": 0.2
+            },
+            {
+              "fn": "(anónima) model/componentCycles.ts:1",
+              "perStepMs": 0.2
+            },
+            {
+              "fn": "onOwnedRoots operations/cowDocument.ts:1",
+              "perStepMs": 0.2
+            },
+            {
+              "fn": "batchFeatures operations/cowDocument.ts:1",
+              "perStepMs": 0.2
+            },
+            {
+              "fn": "applyOne operations/ops.ts:2",
+              "perStepMs": 0.2
+            },
+            {
+              "fn": "locate model/tree.ts:1",
+              "perStepMs": 0.2
+            },
+            {
+              "fn": "(anónima) model/tree.ts:1",
+              "perStepMs": 0.2
+            }
+          ],
+          "self": [
+            {
+              "fn": "(anónima) model/componentProps.ts:1",
+              "perStepMs": 2.5
+            },
+            {
+              "fn": "cowDocument operations/cowDocument.ts:1",
+              "perStepMs": 2.4
+            },
+            {
+              "fn": "(anónima) model/slots.ts:1",
+              "perStepMs": 2.1
+            },
+            {
+              "fn": "(anónima) model/componentVariants.ts:1",
+              "perStepMs": 1.7
+            },
+            {
+              "fn": "flatten model/treeIndex.ts:1",
+              "perStepMs": 1.6
+            },
+            {
+              "fn": "(anónima) operations/cowDocument.ts:1",
+              "perStepMs": 1.2
+            },
+            {
+              "fn": "node model/treeIndex.ts:1",
+              "perStepMs": 0.9
+            },
+            {
+              "fn": "(anónima) operations/documentDelta.ts:1",
+              "perStepMs": 0.9
+            },
+            {
+              "fn": "mutation agents/deliveryVerification.ts:1",
+              "perStepMs": 0.8
+            },
+            {
+              "fn": "owner model/treeIndex.ts:1",
+              "perStepMs": 0.8
+            },
+            {
+              "fn": "eachNode model/componentCycles.ts:1",
+              "perStepMs": 0.8
+            },
+            {
+              "fn": "(garbage collector) :0",
+              "perStepMs": 0.6
+            },
+            {
+              "fn": "(anónima) storage/docSerializer.ts:18",
+              "perStepMs": 0.5
+            },
+            {
+              "fn": "changedSourcePages operations/cowDocument.ts:1",
+              "perStepMs": 0.5
+            },
+            {
+              "fn": "componentCycles model/componentCycles.ts:1",
+              "perStepMs": 0.5
+            },
+            {
+              "fn": "hash agents/deliveryVerification.ts:1",
+              "perStepMs": 0.5
+            },
+            {
+              "fn": "deliverySnapshot agents/deliveryVerification.ts:1",
+              "perStepMs": 0.4
+            },
+            {
+              "fn": "applyOps operations/ops.ts:1",
+              "perStepMs": 0.4
+            },
+            {
+              "fn": "createDocumentDelta operations/documentDelta.ts:1",
+              "perStepMs": 0.4
+            },
+            {
+              "fn": "checkVariantSets model/componentVariants.ts:1",
+              "perStepMs": 0.2
+            }
+          ]
+        },
+        "undo": {
+          "sampledPerStepMs": 5.9,
+          "busyPerStepMs": 5.4,
+          "inclusive": [
+            {
+              "fn": "sendDoc editor/hub.ts:1",
+              "perStepMs": 3.5
+            },
+            {
+              "fn": "createDocumentDelta operations/documentDelta.ts:1",
+              "perStepMs": 3.1
+            },
+            {
+              "fn": "(anónima) operations/documentDelta.ts:1",
+              "perStepMs": 2.6
+            },
+            {
+              "fn": "(anónima) api/rpc.ts:1",
+              "perStepMs": 1.3
+            },
+            {
+              "fn": "(anónima) server/main.ts:1",
+              "perStepMs": 1.3
+            },
+            {
+              "fn": "travel storage/documents.ts:1",
+              "perStepMs": 1.3
+            },
+            {
+              "fn": "undo storage/documents.ts:1",
+              "perStepMs": 1.3
+            },
+            {
+              "fn": "emitCommitted storage/documents.ts:1",
+              "perStepMs": 1.2
+            },
+            {
+              "fn": "observeDeliveryMutation agents/runner.ts:1",
+              "perStepMs": 1.1
+            },
+            {
+              "fn": "mutation agents/deliveryVerification.ts:1",
+              "perStepMs": 1.1
+            },
+            {
+              "fn": "node model/treeIndex.ts:1",
+              "perStepMs": 1
+            },
+            {
+              "fn": "owner model/treeIndex.ts:1",
+              "perStepMs": 0.7
+            },
+            {
+              "fn": "diff operations/documentDelta.ts:1",
+              "perStepMs": 0.2
+            },
+            {
+              "fn": "processImmediate node:internal/timers:525",
+              "perStepMs": 0.2
+            },
+            {
+              "fn": "(anónima) editor/hub.ts:1",
+              "perStepMs": 0.2
+            },
+            {
+              "fn": "emit node:events:489",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "send lib/sender.js:351",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "send lib/websocket.js:468",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "send editor/hub.ts:1",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "equal operations/documentDelta.ts:1",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "dispatch lib/sender.js:503",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "sendFrame lib/sender.js:563",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "Writable.write streams/writable:506",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "(garbage collector) :0",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "onStreamRead node:internal/stream_base_commons:171",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "addChunk streams/readable:558",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "readableAddChunkPushByteMode streams/readable:471",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "Readable.push streams/readable:395",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "Socket._writeGeneric node:net:1293",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "Socket._writev node:net:1330",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "doWrite streams/writable:589",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "clearBuffer streams/writable:746",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "Writable.uncork streams/writable:522",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "(anónima) agents/deliveryVerification.ts:1",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "startLoop lib/receiver.js:172",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "_write lib/receiver.js:96",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "writeOrBuffer streams/writable:550",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "_write streams/writable:452",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "socketOnData lib/websocket.js:1387",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "writev :0",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "writevGeneric node:internal/stream_base_commons:72",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "dataMessage lib/receiver.js:577",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "getData lib/receiver.js:480",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "broadcast editor/hub.ts:1",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "receiverOnMessage lib/websocket.js:1252",
+              "perStepMs": 0.1
+            }
+          ],
+          "self": [
+            {
+              "fn": "mutation agents/deliveryVerification.ts:1",
+              "perStepMs": 1
+            },
+            {
+              "fn": "node model/treeIndex.ts:1",
+              "perStepMs": 1
+            },
+            {
+              "fn": "(anónima) operations/documentDelta.ts:1",
+              "perStepMs": 0.8
+            },
+            {
+              "fn": "owner model/treeIndex.ts:1",
+              "perStepMs": 0.7
+            },
+            {
+              "fn": "createDocumentDelta operations/documentDelta.ts:1",
+              "perStepMs": 0.4
+            },
+            {
+              "fn": "sendDoc editor/hub.ts:1",
+              "perStepMs": 0.3
+            },
+            {
+              "fn": "equal operations/documentDelta.ts:1",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "(garbage collector) :0",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "(anónima) server/main.ts:1",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "diff operations/documentDelta.ts:1",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "(anónima) agents/deliveryVerification.ts:1",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "writev :0",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "observeDeliveryMutation agents/runner.ts:1",
+              "perStepMs": 0
+            },
+            {
+              "fn": "emit node:events:489",
+              "perStepMs": 0
+            },
+            {
+              "fn": "Writable.write streams/writable:506",
+              "perStepMs": 0
+            },
+            {
+              "fn": "(anónima) api/rpc.ts:1",
+              "perStepMs": 0
+            },
+            {
+              "fn": "anyForm agents/signature.ts:1",
+              "perStepMs": 0
+            },
+            {
+              "fn": "readdir :0",
+              "perStepMs": 0
+            },
+            {
+              "fn": "travel storage/documents.ts:1",
+              "perStepMs": 0
+            },
+            {
+              "fn": "writeIndex storage/historyFiles.ts:1",
+              "perStepMs": 0
+            }
+          ]
+        },
+        "redo": {
+          "sampledPerStepMs": 1.7,
+          "busyPerStepMs": 1.4,
+          "inclusive": [
+            {
+              "fn": "(anónima) api/rpc.ts:1",
+              "perStepMs": 0.9
+            },
+            {
+              "fn": "redo storage/documents.ts:1",
+              "perStepMs": 0.9
+            },
+            {
+              "fn": "(anónima) server/main.ts:1",
+              "perStepMs": 0.9
+            },
+            {
+              "fn": "travel storage/documents.ts:1",
+              "perStepMs": 0.9
+            },
+            {
+              "fn": "observeDeliveryMutation agents/runner.ts:1",
+              "perStepMs": 0.9
+            },
+            {
+              "fn": "emitCommitted storage/documents.ts:1",
+              "perStepMs": 0.9
+            },
+            {
+              "fn": "mutation agents/deliveryVerification.ts:1",
+              "perStepMs": 0.8
+            },
+            {
+              "fn": "emit node:events:489",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "onStreamRead node:internal/stream_base_commons:171",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "Writable.write streams/writable:506",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "addChunk streams/readable:558",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "readableAddChunkPushByteMode streams/readable:471",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "Readable.push streams/readable:395",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "_write streams/writable:452",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "socketOnData lib/websocket.js:1387",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "writeOrBuffer streams/writable:550",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "_write lib/receiver.js:96",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "startLoop lib/receiver.js:172",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "dataMessage lib/receiver.js:577",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "getData lib/receiver.js:480",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "receiverOnMessage lib/websocket.js:1252",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "send lib/sender.js:351",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "send lib/websocket.js:468",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "send editor/hub.ts:1",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "sendDoc editor/hub.ts:1",
+              "perStepMs": 0
+            },
+            {
+              "fn": "handle editor/messages.ts:1",
+              "perStepMs": 0
+            },
+            {
+              "fn": "dispatch lib/sender.js:503",
+              "perStepMs": 0
+            },
+            {
+              "fn": "log storage/documents.ts:1",
+              "perStepMs": 0
+            },
+            {
+              "fn": "(anónima) api/guards.ts:1",
+              "perStepMs": 0
+            },
+            {
+              "fn": "redo api/rpc.ts:1",
+              "perStepMs": 0
+            },
+            {
+              "fn": "sendFrame lib/sender.js:563",
+              "perStepMs": 0
+            },
+            {
+              "fn": "broadcast editor/hub.ts:1",
+              "perStepMs": 0
+            },
+            {
+              "fn": "Writable.uncork streams/writable:522",
+              "perStepMs": 0
+            },
+            {
+              "fn": "clearBuffer streams/writable:746",
+              "perStepMs": 0
+            },
+            {
+              "fn": "signatureForms agents/signature.ts:1",
+              "perStepMs": 0
+            },
+            {
+              "fn": "anyForm agents/signature.ts:1",
+              "perStepMs": 0
+            },
+            {
+              "fn": "refuseReadOnly api/guards.ts:1",
+              "perStepMs": 0
+            },
+            {
+              "fn": "prefetch storage/documents.ts:1",
+              "perStepMs": 0
+            },
+            {
+              "fn": "processTicksAndRejections process/task_queues:72",
+              "perStepMs": 0
+            },
+            {
+              "fn": "assertGroupDoc api/guards.ts:1",
+              "perStepMs": 0
+            },
+            {
+              "fn": "scheduleSave storage/documents.ts:1",
+              "perStepMs": 0
+            },
+            {
+              "fn": "replace storage/documents.ts:1",
+              "perStepMs": 0
+            },
+            {
+              "fn": "writev :0",
+              "perStepMs": 0
+            },
+            {
+              "fn": "writevGeneric node:internal/stream_base_commons:72",
+              "perStepMs": 0
+            },
+            {
+              "fn": "Socket._writeGeneric node:net:1293",
+              "perStepMs": 0
+            }
+          ],
+          "self": [
+            {
+              "fn": "mutation agents/deliveryVerification.ts:1",
+              "perStepMs": 0.8
+            },
+            {
+              "fn": "observeDeliveryMutation agents/runner.ts:1",
+              "perStepMs": 0
+            },
+            {
+              "fn": "dataMessage lib/receiver.js:577",
+              "perStepMs": 0
+            },
+            {
+              "fn": "signatureForms agents/signature.ts:1",
+              "perStepMs": 0
+            },
+            {
+              "fn": "prefetch storage/documents.ts:1",
+              "perStepMs": 0
+            },
+            {
+              "fn": "_write streams/writable:452",
+              "perStepMs": 0
+            },
+            {
+              "fn": "onStreamRead node:internal/stream_base_commons:171",
+              "perStepMs": 0
+            },
+            {
+              "fn": "writev :0",
+              "perStepMs": 0
+            },
+            {
+              "fn": "redo storage/documents.ts:1",
+              "perStepMs": 0
+            },
+            {
+              "fn": "copyObject fs/utils:213",
+              "perStepMs": 0
+            },
+            {
+              "fn": "Stats fs/utils:522",
+              "perStepMs": 0
+            },
+            {
+              "fn": "path storage/documents.ts:1",
+              "perStepMs": 0
+            },
+            {
+              "fn": "openFileHandle :0",
+              "perStepMs": 0
+            },
+            {
+              "fn": "handle editor/messages.ts:1",
+              "perStepMs": 0
+            },
+            {
+              "fn": "firstForm agents/signature.ts:1",
+              "perStepMs": 0
+            },
+            {
+              "fn": "nextTick process/task_queues:113",
+              "perStepMs": 0
+            },
+            {
+              "fn": "(anónima) :0",
+              "perStepMs": 0
+            },
+            {
+              "fn": "(anónima) server/main.ts:1",
+              "perStepMs": 0
+            },
+            {
+              "fn": "_write lib/receiver.js:96",
+              "perStepMs": 0
+            },
+            {
+              "fn": "send lib/sender.js:351",
+              "perStepMs": 0
+            }
+          ]
+        },
+        "text": {
+          "sampledPerStepMs": 17.8,
+          "busyPerStepMs": 17.4,
+          "inclusive": [
+            {
+              "fn": "processTicksAndRejections process/task_queues:72",
+              "perStepMs": 13.7
+            },
+            {
+              "fn": "runMicrotasks :0",
+              "perStepMs": 13.7
+            },
+            {
+              "fn": "(anónima) api/rpc.ts:1",
+              "perStepMs": 12
+            },
+            {
+              "fn": "applyOps operations/ops.ts:1",
+              "perStepMs": 11.8
+            },
+            {
+              "fn": "sendDoc editor/hub.ts:1",
+              "perStepMs": 2.8
+            },
+            {
+              "fn": "createDocumentDelta operations/documentDelta.ts:1",
+              "perStepMs": 2.8
+            },
+            {
+              "fn": "checkComponentProps model/componentProps.ts:1",
+              "perStepMs": 2.5
+            },
+            {
+              "fn": "(anónima) operations/documentDelta.ts:1",
+              "perStepMs": 2.4
+            },
+            {
+              "fn": "cowDocument operations/cowDocument.ts:1",
+              "perStepMs": 2.4
+            },
+            {
+              "fn": "(anónima) model/componentProps.ts:1",
+              "perStepMs": 2.3
+            },
+            {
+              "fn": "checkSlots model/slots.ts:1",
+              "perStepMs": 2.2
+            },
+            {
+              "fn": "(anónima) model/slots.ts:1",
+              "perStepMs": 2.2
+            },
+            {
+              "fn": "checkVariantSets model/componentVariants.ts:1",
+              "perStepMs": 2
+            },
+            {
+              "fn": "(anónima) model/componentVariants.ts:1",
+              "perStepMs": 1.9
+            },
+            {
+              "fn": "(anónima) server/main.ts:1",
+              "perStepMs": 1.7
+            },
+            {
+              "fn": "commitIf storage/documents.ts:1",
+              "perStepMs": 1.7
+            },
+            {
+              "fn": "apply storage/documents.ts:1",
+              "perStepMs": 1.7
+            },
+            {
+              "fn": "emitCommitted storage/documents.ts:1",
+              "perStepMs": 1.6
+            },
+            {
+              "fn": "(anónima) operations/cowDocument.ts:1",
+              "perStepMs": 1.1
+            },
+            {
+              "fn": "componentCycles model/componentCycles.ts:1",
+              "perStepMs": 1.1
+            },
+            {
+              "fn": "node model/treeIndex.ts:1",
+              "perStepMs": 0.9
+            },
+            {
+              "fn": "observeDeliveryMutation agents/runner.ts:1",
+              "perStepMs": 0.8
+            },
+            {
+              "fn": "deliverySnapshot agents/deliveryVerification.ts:1",
+              "perStepMs": 0.8
+            },
+            {
+              "fn": "eachNode model/componentCycles.ts:1",
+              "perStepMs": 0.8
+            },
+            {
+              "fn": "mutation agents/deliveryVerification.ts:1",
+              "perStepMs": 0.8
+            },
+            {
+              "fn": "owner model/treeIndex.ts:1",
+              "perStepMs": 0.7
+            },
+            {
+              "fn": "(anónima) agents/deliveryVerification.ts:1",
+              "perStepMs": 0.4
+            },
+            {
+              "fn": "changedSourcePages operations/cowDocument.ts:1",
+              "perStepMs": 0.3
+            },
+            {
+              "fn": "(anónima) model/componentCycles.ts:1",
+              "perStepMs": 0.3
+            },
+            {
+              "fn": "(anónima) model/tree.ts:1",
+              "perStepMs": 0.3
+            },
+            {
+              "fn": "(anónima) operations/ops.ts:1",
+              "perStepMs": 0.3
+            },
+            {
+              "fn": "locate model/tree.ts:1",
+              "perStepMs": 0.3
+            },
+            {
+              "fn": "onOwnedRoots operations/cowDocument.ts:1",
+              "perStepMs": 0.3
+            },
+            {
+              "fn": "applyOne operations/ops.ts:2",
+              "perStepMs": 0.3
+            },
+            {
+              "fn": "batchFeatures operations/cowDocument.ts:1",
+              "perStepMs": 0.2
+            },
+            {
+              "fn": "hash agents/deliveryVerification.ts:1",
+              "perStepMs": 0.2
+            },
+            {
+              "fn": "touchedPages operations/cowDocument.ts:1",
+              "perStepMs": 0.2
+            },
+            {
+              "fn": "emit node:events:489",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "diff operations/documentDelta.ts:1",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "pageOf model/pages.ts:1",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "feedPage api/rpc.ts:1",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "log storage/documents.ts:1",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "(garbage collector) :0",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "infoOf operations/cowDocument.ts:1",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "onStreamRead node:internal/stream_base_commons:171",
+              "perStepMs": 0.1
+            }
+          ],
+          "self": [
+            {
+              "fn": "(anónima) model/componentProps.ts:1",
+              "perStepMs": 2.3
+            },
+            {
+              "fn": "(anónima) model/slots.ts:1",
+              "perStepMs": 2.2
+            },
+            {
+              "fn": "(anónima) model/componentVariants.ts:1",
+              "perStepMs": 1.9
+            },
+            {
+              "fn": "cowDocument operations/cowDocument.ts:1",
+              "perStepMs": 1.8
+            },
+            {
+              "fn": "(anónima) operations/cowDocument.ts:1",
+              "perStepMs": 1
+            },
+            {
+              "fn": "node model/treeIndex.ts:1",
+              "perStepMs": 0.9
+            },
+            {
+              "fn": "(anónima) operations/documentDelta.ts:1",
+              "perStepMs": 0.8
+            },
+            {
+              "fn": "mutation agents/deliveryVerification.ts:1",
+              "perStepMs": 0.7
+            },
+            {
+              "fn": "owner model/treeIndex.ts:1",
+              "perStepMs": 0.7
+            },
+            {
+              "fn": "eachNode model/componentCycles.ts:1",
+              "perStepMs": 0.5
+            },
+            {
+              "fn": "deliverySnapshot agents/deliveryVerification.ts:1",
+              "perStepMs": 0.4
+            },
+            {
+              "fn": "componentCycles model/componentCycles.ts:1",
+              "perStepMs": 0.3
+            },
+            {
+              "fn": "(anónima) model/componentCycles.ts:1",
+              "perStepMs": 0.3
+            },
+            {
+              "fn": "(anónima) model/tree.ts:1",
+              "perStepMs": 0.3
+            },
+            {
+              "fn": "changedSourcePages operations/cowDocument.ts:1",
+              "perStepMs": 0.3
+            },
+            {
+              "fn": "createDocumentDelta operations/documentDelta.ts:1",
+              "perStepMs": 0.3
+            },
+            {
+              "fn": "batchFeatures operations/cowDocument.ts:1",
+              "perStepMs": 0.2
+            },
+            {
+              "fn": "applyOps operations/ops.ts:1",
+              "perStepMs": 0.2
+            },
+            {
+              "fn": "checkComponentProps model/componentProps.ts:1",
+              "perStepMs": 0.2
+            },
+            {
+              "fn": "(anónima) agents/deliveryVerification.ts:1",
+              "perStepMs": 0.2
+            }
+          ]
+        },
+        "save": {
+          "sampledPerStepMs": 402,
+          "busyPerStepMs": 29.6,
+          "inclusive": [
+            {
+              "fn": "(anónima) storage/docSerializer.ts:18",
+              "perStepMs": 25.4
+            },
+            {
+              "fn": "serialize storage/docSerializer.ts:18",
+              "perStepMs": 25.4
+            },
+            {
+              "fn": "(anónima) storage/documents.ts:1",
+              "perStepMs": 12.8
+            },
+            {
+              "fn": "persistHistory storage/documents.ts:1",
+              "perStepMs": 12.7
+            },
+            {
+              "fn": "persistSteps storage/documents.ts:1",
+              "perStepMs": 12.7
+            },
+            {
+              "fn": "(garbage collector) :0",
+              "perStepMs": 2.5
+            },
+            {
+              "fn": "postMessage node:internal/worker:462",
+              "perStepMs": 1.1
+            },
+            {
+              "fn": "privateDir storage/historyFiles.ts:1",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "lstat fs/promises:1735",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "wrappedFn node:internal/errors:538",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "ensure storage/historyFiles.ts:1",
+              "perStepMs": 0
+            },
+            {
+              "fn": "open fs/promises:1341",
+              "perStepMs": 0
+            },
+            {
+              "fn": "(anónima) per_context/messageport:19",
+              "perStepMs": 0
+            },
+            {
+              "fn": "writeTemp storage/historyFiles.ts:1",
+              "perStepMs": 0
+            },
+            {
+              "fn": "FileHandle fs/promises:194",
+              "perStepMs": 0
+            },
+            {
+              "fn": "syncDir storage/historyFiles.ts:1",
+              "perStepMs": 0
+            },
+            {
+              "fn": "(anónima) node:internal/event_target:814",
+              "perStepMs": 0
+            },
+            {
+              "fn": "fsCall fs/promises:1104",
+              "perStepMs": 0
+            },
+            {
+              "fn": "write fs/promises:1426",
+              "perStepMs": 0
+            },
+            {
+              "fn": "(anónima) node:internal/worker:333",
+              "perStepMs": 0
+            },
+            {
+              "fn": "writeFileDurable storage/historyFiles.ts:1",
+              "perStepMs": 0
+            },
+            {
+              "fn": "handleErrorFromBinding fs/promises:179",
+              "perStepMs": 0
+            },
+            {
+              "fn": "(anónima) fs/utils:724",
+              "perStepMs": 0
+            },
+            {
+              "fn": "mkdir fs/promises:1560",
+              "perStepMs": 0
+            },
+            {
+              "fn": "writeFileHandle fs/promises:1129",
+              "perStepMs": 0
+            },
+            {
+              "fn": "writeFile fs/promises:1949",
+              "perStepMs": 0
+            },
+            {
+              "fn": "writeFile fs/promises:271",
+              "perStepMs": 0
+            },
+            {
+              "fn": "fileSig storage/documents.ts:1",
+              "perStepMs": 0
+            },
+            {
+              "fn": "sync fs/promises:228",
+              "perStepMs": 0
+            },
+            {
+              "fn": "postMessage :0",
+              "perStepMs": 0
+            },
+            {
+              "fn": "putSnapshot storage/historyFiles.ts:1",
+              "perStepMs": 0
+            },
+            {
+              "fn": "(anónima) fs/utils:411",
+              "perStepMs": 0
+            },
+            {
+              "fn": "lstat :0",
+              "perStepMs": 0
+            },
+            {
+              "fn": "getStatsFromBinding fs/utils:550",
+              "perStepMs": 0
+            },
+            {
+              "fn": "(anónima) fs/utils:702",
+              "perStepMs": 0
+            },
+            {
+              "fn": "get passive node:internal/event_target:525",
+              "perStepMs": 0
+            },
+            {
+              "fn": "join node:path:1329",
+              "perStepMs": 0
+            },
+            {
+              "fn": "hasHooks node:internal/async_hooks:479",
+              "perStepMs": 0
+            },
+            {
+              "fn": "emitDestroyScript node:internal/async_hooks:534",
+              "perStepMs": 0
+            },
+            {
+              "fn": "unenroll node:timers:73",
+              "perStepMs": 0
+            },
+            {
+              "fn": "clearTimeout node:timers:144",
+              "perStepMs": 0
+            },
+            {
+              "fn": "next per_context/primordials:377",
+              "perStepMs": 0
+            },
+            {
+              "fn": "writeBuffer :0",
+              "perStepMs": 0
+            },
+            {
+              "fn": "(anónima) storage/historyFiles.ts:1",
+              "perStepMs": 0
+            },
+            {
+              "fn": "fsync fs/promises:1549",
+              "perStepMs": 0
+            }
+          ],
+          "self": [
+            {
+              "fn": "(anónima) storage/docSerializer.ts:18",
+              "perStepMs": 24.3
+            },
+            {
+              "fn": "(garbage collector) :0",
+              "perStepMs": 2.5
+            },
+            {
+              "fn": "postMessage node:internal/worker:462",
+              "perStepMs": 1
+            },
+            {
+              "fn": "wrappedFn node:internal/errors:538",
+              "perStepMs": 0.1
+            },
+            {
+              "fn": "FileHandle fs/promises:194",
+              "perStepMs": 0
+            },
+            {
+              "fn": "persistHistory storage/documents.ts:1",
+              "perStepMs": 0
+            },
+            {
+              "fn": "lstat fs/promises:1735",
+              "perStepMs": 0
+            },
+            {
+              "fn": "privateDir storage/historyFiles.ts:1",
+              "perStepMs": 0
+            },
+            {
+              "fn": "persistSteps storage/documents.ts:1",
+              "perStepMs": 0
+            },
+            {
+              "fn": "handleErrorFromBinding fs/promises:179",
+              "perStepMs": 0
+            },
+            {
+              "fn": "write fs/promises:1426",
+              "perStepMs": 0
+            },
+            {
+              "fn": "(anónima) node:internal/worker:333",
+              "perStepMs": 0
+            },
+            {
+              "fn": "(anónima) storage/documents.ts:1",
+              "perStepMs": 0
+            },
+            {
+              "fn": "fileSig storage/documents.ts:1",
+              "perStepMs": 0
+            },
+            {
+              "fn": "postMessage :0",
+              "perStepMs": 0
+            },
+            {
+              "fn": "(anónima) fs/utils:411",
+              "perStepMs": 0
+            },
+            {
+              "fn": "lstat :0",
+              "perStepMs": 0
+            },
+            {
+              "fn": "getStatsFromBinding fs/utils:550",
+              "perStepMs": 0
+            },
+            {
+              "fn": "(anónima) fs/utils:702",
+              "perStepMs": 0
+            },
+            {
+              "fn": "get passive node:internal/event_target:525",
+              "perStepMs": 0
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

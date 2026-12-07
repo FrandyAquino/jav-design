@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import type { ChatThread } from '../../core/agents/chat.ts';
 import type { DeliveryVerification } from '../../core/agents/deliveryVerification.ts';
-import type { JavDocument } from '../../core/model/types.ts';
-import { components } from '../../core/model/tree.ts';
+import type { JavDocument, JavNode } from '../../core/model/types.ts';
+import { walk } from '../../core/model/tree.ts';
 
 export interface DeliverySnapshot { docId: string; revision: string; roots: Record<string, string> }
 export interface DeliveryMutation { agent: string; before: Pick<DeliverySnapshot, 'docId' | 'roots'>; after: DeliverySnapshot }
@@ -51,17 +51,45 @@ function hash(value: object): string {
   return result;
 }
 
-/** Solo documentos inmutables del store: COW permite reutilizar huellas sin guardar contenido adicional. */
+/** Componentes de una raíz en orden de recorrido, por identidad: `components(doc)` es su concatenación. */
+const rootComponents = new WeakMap<JavNode, JavNode[]>();
+function componentsIn(root: JavNode): JavNode[] {
+  let out = rootComponents.get(root);
+  if (!out) {
+    const found: JavNode[] = [];
+    walk([root], (n) => { if (n.reusable) found.push(n); });
+    rootComponents.set(root, (out = found));
+  }
+  return out;
+}
+/** Huella de una raíz para un contexto (`shared` + página): una raíz intacta en el mismo contexto no se vuelve a firmar. */
+const rootDigests = new WeakMap<JavNode, { context: string; value: string }>();
+
+/**
+ * Solo documentos inmutables del store: COW permite reutilizar huellas sin guardar contenido adicional. Se calcula
+ * en cada commit (oyente de `committed`), así que lo que no cambió sale de cachés por identidad: componentes por raíz
+ * y huella por raíz y contexto (docs/perf/HISTORY.md). Mismo resultado que recorrer y firmar todo.
+ */
 export function deliverySnapshot(docId: string, doc: JavDocument, revision: string): DeliverySnapshot {
   let roots = snapshots.get(doc);
   if (!roots) {
     // Los componentes y tokens pueden alterar una raíz sin cambiar su objeto. No basta su hash local.
-    const shared = digest([hash(doc.variables), doc.themes && hash(doc.themes), doc.fonts && hash(doc.fonts), components(doc).map(hash)]);
+    const all = doc.pages.flatMap((page) => page.children.flatMap(componentsIn));
+    const shared = digest([hash(doc.variables), doc.themes && hash(doc.themes), doc.fonts && hash(doc.fonts), all.map(hash)]);
     roots = Object.create(null) as Record<string, string>;
     for (const page of doc.pages) {
       const { children, ...meta } = page;
       const pageHash = digest(meta);
-      for (const root of children) roots[root.id] = digest([shared, pageHash, hash(root)]);
+      const context = `${shared}:${pageHash}`;
+      for (const root of children) {
+        const known = rootDigests.get(root);
+        if (known?.context === context) roots[root.id] = known.value;
+        else {
+          const value = digest([shared, pageHash, hash(root)]);
+          rootDigests.set(root, { context, value });
+          roots[root.id] = value;
+        }
+      }
     }
     snapshots.set(doc, roots);
   }

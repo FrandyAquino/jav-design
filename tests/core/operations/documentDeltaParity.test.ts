@@ -195,3 +195,131 @@ test("applyDocumentDelta incremental: deltas corrompidos se aceptan o rechazan i
   assert.ok(compared > 200, `solo ${compared} casos`);
   assert.ok(rejected > 40 && compared - rejected > 40, `rechazados ${rejected} de ${compared}: la prueba debe cubrir ambos`);
 });
+
+/*
+ * Delta podado por identidad e índice derivado por capas (docs/perf/HISTORY.md): cadenas largas (más capas que el
+ * tope, así que se aplanan), viajes atrás y adelante como deshacer/rehacer, y el índice de cada snapshot igual al
+ * recién construido.
+ */
+import { createDocumentDeltaFull } from "../../../src/core/operations/documentDelta.ts";
+import { treeIndex } from "../../../src/core/model/treeIndex.ts";
+
+/** `removed` es un conjunto para quien aplica el delta; fuera de los lotes consecutivos se compara sin orden. */
+const asSet = (d: DocumentDelta) => ({ ...d, removed: [...d.removed].sort() });
+
+function nested(): JavDocument {
+  const doc = starterDocument();
+  for (let i = 0; i < 6; i++) {
+    doc.pages[0]!.children.push({
+      id: `g${i}`, type: "frame", x: i * 300, width: 200, height: 200,
+      children: [
+        { id: `g${i}-a`, type: "frame", width: 50, height: 50, children: [{ id: `g${i}-a-r`, type: "rect", width: 5, height: 5 }] },
+        { id: `g${i}-b`, type: "text", text: `b${i}` },
+      ],
+    } as JavNode);
+  }
+  return doc;
+}
+
+/** Índice de `doc` igual al de un documento recién construido con el mismo contenido; y los ids de `gone`, ausentes. */
+function assertIndexMatches(doc: JavDocument, gone: Iterable<string>, label: string) {
+  const fresh = treeIndex(structuredClone(doc));
+  const idx = treeIndex(doc);
+  const live = new Set<string>();
+  for (const page of doc.pages) walk(page.children, (n) => {
+    live.add(n.id);
+    assert.equal(idx.node(n.id), n, `${label}: nodo ${n.id}`);
+    assert.equal(idx.owner(n.id), fresh.owner(n.id), `${label}: dueño de ${n.id}`);
+  });
+  for (const id of gone) if (!live.has(id)) {
+    assert.equal(idx.node(id), undefined, `${label}: ${id} borrado sigue en el índice`);
+    assert.equal(idx.owner(id), undefined, `${label}: ${id} borrado conserva dueño`);
+  }
+}
+
+test("createDocumentDelta podado: cadenas largas, deshacer y rehacer idénticos al algoritmo completo", () => {
+  const random = rng(31);
+  const history: JavDocument[] = [nested()];
+  const everSeen = new Set<string>();
+  let compared = 0;
+  for (let i = 0; i < 90; i++) {
+    const doc = history.at(-1)!;
+    const all: JavNode[] = [];
+    for (const page of doc.pages) walk(page.children, (n) => { all.push(n); everSeen.add(n.id); });
+    const frames = all.filter((n) => n.type === "frame");
+    const pick = all[Math.floor(random() * all.length)]!;
+    const frame = frames[Math.floor(random() * frames.length)];
+    const choice = Math.floor(random() * 8);
+    const ops: Op[] =
+      choice === 0 ? [{ op: "delete", id: pick.id }] :
+      choice === 1 && frame ? [{ op: "insert", parent: frame.id, node: { id: `k-${i}`, type: "frame", width: 9, height: 9, children: [{ id: `k-${i}-r`, type: "rect", width: 1, height: 1 }] } }] :
+      choice === 2 ? [{ op: "duplicate", id: pick.id }] :
+      // Mover un subárbol intacto: mismo objeto, otro dueño.
+      choice === 3 && frame && frame.id !== pick.id ? [{ op: "move", id: pick.id, parent: frame.id, index: 0 }] :
+      choice === 4 ? [{ op: "move", id: pick.id, index: 0 }] :
+      choice === 5 ? [{ op: "update", id: pick.id, props: { name: `n${i}` } }, { op: "delete", id: all[Math.floor(random() * all.length)]!.id }] :
+      choice === 6 ? [{ op: "addPage", name: `P${i}` }] :
+      [{ op: "update", id: pick.id, props: { x: i, opacity: 0.5 } }];
+    let after: JavDocument;
+    try { after = applyOps(doc, ops).doc; } catch { continue; }
+    const fast = createDocumentDelta(doc, after);
+    assert.deepEqual(fast, createDocumentDeltaFull(doc, after), `lote ${i}: ${JSON.stringify(ops)}`);
+    // Deshacer (al anterior) y viajes más largos por el historial, en los dos sentidos.
+    const back = history[Math.max(0, history.length - 1 - Math.floor(random() * 4))]!;
+    assert.deepEqual(asSet(createDocumentDelta(after, back)), asSet(createDocumentDeltaFull(after, back)), `deshacer ${i}`);
+    assert.deepEqual(asSet(createDocumentDelta(back, after)), asSet(createDocumentDeltaFull(back, after)), `rehacer ${i}`);
+    // Y el delta del viaje, aplicado en un cliente, reproduce el destino.
+    assert.deepEqual(applyDocumentDelta(wire(after), wire(createDocumentDelta(after, back))), wire(back), `aplicar deshacer ${i}`);
+    for (const page of after.pages) walk(page.children, (n) => { everSeen.add(n.id); });
+    assertIndexMatches(after, everSeen, `lote ${i}`);
+    history.push(after);
+    compared++;
+  }
+  assert.ok(compared > 50, `solo ${compared} lotes válidos`);
+  // Los snapshots antiguos conservan su propio índice aunque se hayan derivado otros encima.
+  for (const [i, doc] of history.entries()) assertIndexMatches(doc, everSeen, `historial ${i}`);
+});
+
+test("applyDocumentDelta: el índice derivado por capas sigue igual al recién construido tras muchos deltas", () => {
+  const random = rng(5);
+  let server = nested();
+  let client = wire(server);
+  const everSeen = new Set<string>();
+  for (let i = 0; i < 80; i++) {
+    const all: JavNode[] = [];
+    walk(server.pages[0]!.children, (n) => { all.push(n); everSeen.add(n.id); });
+    const pick = all[Math.floor(random() * all.length)]!;
+    const frames = all.filter((n) => n.type === "frame");
+    const frame = frames[Math.floor(random() * frames.length)];
+    const ops: Op[] = random() < 0.3 ? [{ op: "delete", id: pick.id }]
+      : random() < 0.5 && frame && frame.id !== pick.id ? [{ op: "move", id: pick.id, parent: frame.id, index: 0 }]
+      : random() < 0.5 ? [{ op: "insert", node: { id: `t-${i}`, type: "rect", width: 3, height: 3 } }]
+      : [{ op: "update", id: pick.id, props: { name: `m${i}` } }];
+    let after: JavDocument;
+    try { after = applyOps(server, ops).doc; } catch { continue; }
+    client = applyDocumentDelta(client, wire(createDocumentDelta(server, after)));
+    walk(client.pages[0]!.children, (n) => { everSeen.add(n.id); });
+    assertIndexMatches(client, everSeen, `cliente ${i}`);
+    server = after;
+  }
+});
+
+test("createDocumentDelta podado: un subárbol intacto (mismo objeto) que cambia de padre actualiza el índice", () => {
+  const leaf: JavNode = { id: "x", type: "frame", width: 1, height: 1, children: [{ id: "x-r", type: "rect", width: 1, height: 1 }] } as JavNode;
+  const base = nested();
+  const a = { id: "A", type: "frame", width: 10, height: 10, children: [leaf] } as JavNode;
+  const b = { id: "B", type: "frame", width: 10, height: 10, children: [] } as JavNode;
+  const before = { ...base, pages: [{ ...base.pages[0]!, children: [...base.pages[0]!.children, a, b] }] } as JavDocument;
+  const after = { ...before, pages: [{ ...before.pages[0]!, children: [...base.pages[0]!.children, { ...a, children: [] }, { ...b, children: [leaf] }] }] } as JavDocument;
+  const delta = createDocumentDelta(before, after);
+  assert.deepEqual(delta, createDocumentDeltaFull(before, after));
+  assert.equal(treeIndex(after).owner("x"), "B");
+  assert.equal(treeIndex(after).owner("x-r"), "x");
+  // El siguiente delta parte del índice derivado: borrar B borra también x y su hijo.
+  const later = { ...after, pages: [{ ...after.pages[0]!, children: [...base.pages[0]!.children, { ...a, children: [] }] }] } as JavDocument;
+  assert.deepEqual(asSet(createDocumentDelta(after, later)), asSet(createDocumentDeltaFull(after, later)));
+  assert.deepEqual([...createDocumentDelta(after, later).removed].sort(), ["B", "x", "x-r"]);
+  // Y en el cliente: aplicar el delta reutiliza el objeto movido y deja su dueño nuevo en el índice.
+  const client = applyDocumentDelta(before, wire(delta));
+  assert.equal(treeIndex(client).owner("x"), "B");
+});

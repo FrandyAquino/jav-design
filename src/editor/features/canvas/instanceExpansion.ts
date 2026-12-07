@@ -1,27 +1,52 @@
 import type { JavDocument, JavNode, NodeProps } from '../../../core/model/types.ts';
 import { expandInstance } from '../../../core/render/resolve.ts';
 import { locateInEditor } from '../../lib/documentLookup.ts';
+import { PAGE_OWNER, treeIndex } from '../../../core/model/treeIndex.ts';
 
 interface Located { node: JavNode; props: JavNode['componentProps'] }
-const indices = new WeakMap<JavDocument, ReadonlyMap<string, Located>>();
+interface ComponentLookup { get(id: string): Located | undefined }
+const indices = new WeakMap<JavDocument, ComponentLookup>();
 
-/** Solo snapshots inmutables del editor; nunca se usa dentro del documento mutable de applyOps. */
-function componentIndex(doc: JavDocument): ReadonlyMap<string, Located> {
+/**
+ * Solo snapshots inmutables del editor; nunca se usa dentro del documento mutable de applyOps. Por id y bajo demanda
+ * sobre el índice compartido del snapshot (docs/perf/HISTORY.md): un delta no obliga a recorrer el documento.
+ */
+function componentIndex(doc: JavDocument): ComponentLookup {
   const index = indices.get(doc);
   if (index) return index;
-  const next = new Map<string, Located>();
-  const visit = (nodes: readonly JavNode[], parent?: JavNode) => {
-    for (const node of nodes) {
-      next.set(node.id, { node, props: (parent?.variantSet ? parent : node).componentProps });
-      if (node.children) visit(node.children, node);
-    }
-  };
-  for (const page of doc.pages) visit(page.children);
+  let next: ComponentLookup;
+  try {
+    const tree = treeIndex(doc);
+    const memo = new Map<string, Located | null>();
+    next = {
+      get: (id) => {
+        const hit = memo.get(id);
+        if (hit !== undefined) return hit ?? undefined;
+        const node = tree.node(id);
+        const owner = node && tree.owner(id);
+        const parent = owner === undefined || owner.startsWith(PAGE_OWNER) ? undefined : tree.node(owner);
+        const found = node ? { node, props: (parent?.variantSet ? parent : node).componentProps } : null;
+        memo.set(id, found);
+        return found ?? undefined;
+      },
+    };
+  } catch {
+    // Ids repetidos (fixtures sin validar): el recorrido de siempre, donde gana la última aparición.
+    const map = new Map<string, Located>();
+    const visit = (nodes: readonly JavNode[], parent?: JavNode) => {
+      for (const node of nodes) {
+        map.set(node.id, { node, props: (parent?.variantSet ? parent : node).componentProps });
+        if (node.children) visit(node.children, node);
+      }
+    };
+    for (const page of doc.pages) visit(page.children);
+    next = map;
+  }
   indices.set(doc, next);
   return next;
 }
 
-function dependencies(node: JavNode, index: ReadonlyMap<string, Located>) {
+function dependencies(node: JavNode, index: ComponentLookup) {
   const refs = new Map<string, Located | undefined>();
   const stack = [node];
   const visited = new Set<JavNode>();

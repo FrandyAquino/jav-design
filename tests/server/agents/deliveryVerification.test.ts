@@ -119,6 +119,39 @@ test('huellas: COW mantiene raíz ajena; tokens, página y componentes invalidan
   assert.doesNotMatch(JSON.stringify(initial), /Documento|Página|reusable|width|#ff0000/);
 });
 
+test('entrega: las huellas cacheadas por raíz son iguales a las de un documento recién copiado', () => {
+  // Caché por identidad (docs/perf/HISTORY.md): cada snapshot comparte raíces con el anterior; una copia profunda no
+  // comparte nada y se firma desde cero. Ambas deben coincidir en cada paso.
+  let doc: JavDocument = {
+    format: 'jav', version: 2, name: 'Documento', variables: {},
+    pages: [
+      { id: 'p1', name: 'Uno', children: [
+        { id: 'one', type: 'frame', width: 100, height: 100, children: [{ id: 'inner', type: 'frame', width: 5, height: 5, reusable: true }] },
+        { id: 'two', type: 'instance', ref: 'inner' },
+      ] },
+      { id: 'p2', name: 'Dos', children: [{ id: 'three', type: 'frame', width: 10, height: 10 }] },
+    ], meta: { createdWith: 'Jav Design', createdAt: '', updatedAt: '' },
+  } as JavDocument;
+  const mapRoot = (d: JavDocument, id: string, fn: (n: JavDocument['pages'][number]['children'][number]) => typeof n) =>
+    ({ ...d, pages: d.pages.map(p => ({ ...p, children: p.children.map(n => n.id === id ? fn(n) : n) })) });
+  const steps: ((d: JavDocument) => JavDocument)[] = [
+    d => mapRoot(d, 'two', n => ({ ...n, x: 4 })),
+    // Componente anidado en otra raíz: cambia el contexto de todas.
+    d => mapRoot(d, 'one', n => ({ ...n, children: [{ ...n.children![0]!, width: 7 }] })),
+    d => ({ ...d, variables: { a: { type: 'color', value: '#000000' } } }),
+    d => ({ ...d, pages: [{ ...d.pages[0]!, name: 'Uno bis' }, d.pages[1]!] }),
+    d => ({ ...d, pages: [d.pages[0]!, { ...d.pages[1]!, children: [] }] }),
+  ];
+  const history: JavDocument[] = [doc];
+  for (const step of steps) {
+    doc = step(doc);
+    history.push(doc);
+    assert.deepEqual(deliverySnapshot('doc', doc, 'r').roots, deliverySnapshot('doc', structuredClone(doc), 'r').roots);
+  }
+  // Volver a un snapshot anterior (deshacer) da sus huellas de entonces.
+  for (const old of history) assert.deepEqual(deliverySnapshot('doc', old, 'r').roots, deliverySnapshot('doc', structuredClone(old), 'r').roots);
+});
+
 test('entrega: volver al mismo contenido no resucita evidencia anterior ni lectura en vuelo', () => {
   const { t, recorder } = begin();
   const a = snapshot('1', { frame: 'A' }), b = snapshot('2', { frame: 'B' }), back = snapshot('3', { frame: 'A' });

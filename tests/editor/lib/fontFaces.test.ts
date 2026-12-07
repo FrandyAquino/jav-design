@@ -87,6 +87,14 @@ test("googleSlugsToLoad: ignora slugs raros devueltos por isGoogle", () => {
   assert.deepEqual(googleSlugsToLoad({}, () => "../x", ["Roboto"]), []);
 });
 
+test("needsGoogleCatalog: la caché por raíz depende de las fuentes propias del documento", () => {
+  const root = text("a", "Acme Sans");
+  // Misma raíz (mismo objeto) en dos documentos: con la fuente propia no hace falta el catálogo; sin ella, sí.
+  assert.equal(needsGoogleCatalog(doc([root], { "f-000000000001": font("Acme Sans") })), false);
+  assert.equal(needsGoogleCatalog(doc([root])), true);
+  assert.equal(needsGoogleCatalog(doc([root], { "f-000000000001": font("Acme Sans") })), false);
+});
+
 test("needsGoogleCatalog: solo si hay familias que no son Inter ni propias", () => {
   assert.equal(needsGoogleCatalog(doc([text("a"), text("b", "inter")])), false);
   assert.equal(needsGoogleCatalog(doc([text("a", "Acme Sans")], { "f-000000000001": font("Acme Sans") })), false);

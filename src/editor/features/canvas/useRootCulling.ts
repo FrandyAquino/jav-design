@@ -21,6 +21,7 @@ import {
   rootIndex,
   viewBox,
   type CacheEntry,
+  type NodeLookup,
   type PaintBounds,
 } from "./cullModel.ts";
 
@@ -111,7 +112,7 @@ export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, ro
     };
   }, []);
 
-  const byId = useMemo((): ReadonlyMap<string, JavNode> => (doc ? nodesById(doc) : new Map()), [doc]);
+  const byId = useMemo((): NodeLookup => (doc ? nodesById(doc) : new Map()), [doc]);
   const rootOf = useMemo(() => rootIndex(roots), [roots]);
 
   // Raíces que una interacción, la presencia, un trabajo de assets o una medida puntual necesitan en el DOM.
