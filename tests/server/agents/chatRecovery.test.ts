@@ -110,6 +110,16 @@ test("archivos privados: 0600, JSON acotado, versión del consumidor y rechazo d
     assert.throws(() => readRecoveryFile(link));
     await writeFile(file, '{"__proto__":{}}');
     assert.throws(() => readRecoveryFile(file));
+    await writeFile(file, '{"a":{"constructor":{"prototype":{"x":1}}}}');
+    assert.throws(() => readRecoveryFile(file));
+    // `prototype` es una propiedad de los nodos (enlaces de prototipo): un punto de control con un nodo enlazado
+    // tiene que poder leerse al arrancar, o el servidor no arranca.
+    const node = { id: "btn", props: { prototype: [{ trigger: "click", action: "navigate", targetId: "pantalla-2" }] } };
+    writeRecoveryFile(file, { points: [{ rec: { nodes: [["btn", { base: node, last: node }]] } }] });
+    const read = readRecoveryFile(file) as { points: { rec: { nodes: [string, { last: typeof node }][] } }[] };
+    assert.deepEqual(read.points[0]!.rec.nodes[0]![1].last.props.prototype, node.props.prototype);
+    assert.equal(Object.getPrototypeOf(read), Object.prototype);
+    assert.equal(({} as Record<string, unknown>).x, undefined);
     await writeFile(join(dir, ".agents.json"), '{');
     await assert.rejects(make(dir).init());
   } finally { await rm(dir, { recursive: true, force: true }); }

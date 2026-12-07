@@ -9,6 +9,15 @@ export const MAX_CHAT_RECOVERY_BYTES = 32 * 1024 * 1024;
 const generations = new Map<string, number>();
 const unsupportedDirectorySync = (err: unknown) => process.platform === "win32" && ["EINVAL", "ENOTSUP", "EISDIR", "EPERM", "EBADF"].includes((err as NodeJS.ErrnoException).code ?? "");
 
+/**
+ * Claves que el estado privado nunca puede traer: `__proto__` (escrita con `obj[clave]` cambia el prototipo) y
+ * `constructor` (sin ella no hay cadena `constructor.prototype` hacia `Object.prototype`). `prototype` sí entra: es una
+ * propiedad válida de los nodos (enlaces de prototipo, `NodeProps.prototype`) y los puntos de control guardan nodos;
+ * rechazarla impedía arrancar el servidor con cualquier punto de control de un nodo con enlaces. Como dato propio de un
+ * objeto normal no toca ningún prototipo.
+ */
+export const RECOVERY_REJECTED_KEYS: ReadonlySet<string> = new Set([...RESERVED_KEYS].filter((key) => key !== "prototype"));
+
 export function readRecoveryFile(file: string, maxBytes = MAX_CHAT_RECOVERY_BYTES): unknown {
   let fd: number;
   try { fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW); }
@@ -20,7 +29,7 @@ export function readRecoveryFile(file: string, maxBytes = MAX_CHAT_RECOVERY_BYTE
     const bytes = readFileSync(fd);
     if (bytes.length > maxBytes) throw new Error(`El estado guardado creció durante la lectura: ${file}`);
     return JSON.parse(bytes.toString("utf8"), (key, value: unknown) => {
-      if (RESERVED_KEYS.has(key)) throw new Error("Estado privado de chat inválido");
+      if (RECOVERY_REJECTED_KEYS.has(key)) throw new Error("Estado privado de chat inválido");
       return value;
     });
   } finally { closeSync(fd); }
