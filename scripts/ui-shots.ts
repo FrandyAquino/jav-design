@@ -5675,7 +5675,7 @@ const STATES: Record<string, ShotState> = {
     after: closeV20,
   },
   "vector-hit": {
-    about: "Hit-test por forma: clic en la caja de una estrella pero fuera de su forma no la selecciona (atraviesa al frame); dentro sí; una línea de 1 px se selecciona con un clic a 3 px de ella a zoom ≤ 0.25",
+    about: "Hit-test por forma: clic en la caja de una estrella pero fuera de su forma no la selecciona (atraviesa al frame); dentro sí, y también a 3 px fuera de su punta (tolerancia del borde); una línea de 1 px se selecciona con un clic a 3 px de ella a zoom ≤ 0.25",
     run: async (p) => {
       const NAME = "vector-hit";
       const F = `${V20}-hit`;
@@ -5695,6 +5695,11 @@ const STATES: Record<string, ShotState> = {
       expect(NAME, !outside.includes(S), `clic en la esquina vacía de la estrella seleccionó ${JSON.stringify(outside)}`);
       await click20(p, { x: s.x + s.w / 2, y: s.y + s.h / 2 });
       expect(NAME, JSON.stringify(await selection16()) === JSON.stringify([S]), `clic dentro de la estrella: ${JSON.stringify(await selection16())}`);
+      await p.key("Escape", "Escape", 27);
+      // Tolerancia del borde (D12): un clic a 3 px de pantalla FUERA de la punta superior (centro arriba de la caja)
+      // cae en el trazo invisible del hit-test, no en el relleno recortado, y también selecciona la estrella.
+      await click20(p, { x: s.x + s.w / 2, y: s.y - 3 });
+      expect(NAME, JSON.stringify(await selection16()) === JSON.stringify([S]), `clic a 3 px fuera de la punta de la estrella: ${JSON.stringify(await selection16())}`);
       await p.key("Escape", "Escape", 27);
       for (let i = 0; i < 12 && (await zoomOf(p)) > 0.25; i++) await p.keyMod("-", "Minus", 189, META);
       const z = await zoomOf(p);

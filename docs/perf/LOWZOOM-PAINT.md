@@ -33,7 +33,8 @@ abrir el documento (las reglas usadas están en `evidence/lowzoom-paint/*.css`).
   (estilo, layerize), no lo que pintan. Simplificar el pintado no llega a los objetivos de F4 (≤ 20 / 25 ms p95).
 - «Texto + formas» rinde mucho más que «texto». Aislando (10k, 2 corridas): ocultar solo la estrella baja el pan de 59 a
   42 ms y el zoom de 103 a 82; quitarle el `clip-path` o el giro no cambia nada; la elipse, poco. El coste de la estrella
-  está en su `<svg>`.
+  está en su `<svg>`. Seguimiento en `docs/perf/VECTOR-SVG.md`: el `<svg>` explica la mitad y quitarlo cambia la tolerancia
+  del borde de D12; queda como decisión pendiente.
 
 ## El trazo del hit-test
 
