@@ -1,0 +1,383 @@
+{
+  "env": {
+    "cpu": "Apple M5",
+    "cores": 10,
+    "memGB": 24,
+    "os": "macOS 27.0.1 (26A434)",
+    "displays": [
+      "Chipset Model: Apple M5",
+      "Display Type: Built-in Liquid Retina XDR Display",
+      "Resolution: 3024 x 1964 Retina"
+    ],
+    "node": "v24.22.2",
+    "commit": "31f979dc622d9eba9dce16ddaaa2844720f7eadd",
+    "branch": "claude/laughing-driscoll-2df8f7",
+    "dirty": true,
+    "app": "/private/tmp/claude-501/s/144034033388/scratchpad/apps/final.app/Contents/MacOS/Jav Design",
+    "receipt": {
+      "commit": "725fd637c63318bb74438e5122c629cc7150652f",
+      "dirty": false,
+      "builtAt": "2026-12-07T16:36:03.551Z",
+      "electron": "44.10.0",
+      "buildId": "7e62fac8cad0a5125c570e1db3a9e0a22cc7384bd47a8242ddc3118398777480"
+    },
+    "loadAvgStart": [
+      8.4,
+      16.6,
+      20.1
+    ],
+    "date": "2026-12-07T16:52:14.886Z",
+    "loadAvgEnd": [
+      7.1,
+      15.8,
+      19.7
+    ]
+  },
+  "raw": "/private/tmp/claude-501/s/144034033388/scratchpad/raw/final-branch-r2-1000",
+  "config": {
+    "sizes": [
+      1000
+    ],
+    "runs": 1,
+    "cold": 0,
+    "profile": [],
+    "heap": [],
+    "trace": false
+  },
+  "cold": [],
+  "sizes": {
+    "1000": [
+      {
+        "meta": {
+          "nodes": 1000,
+          "run": 0,
+          "docBytes": 132181,
+          "sessionStartMs": 961,
+          "open": {
+            "harnessWallMs": 147.8,
+            "open": 125.1,
+            "dcl": 41.9,
+            "responseEnd": 2.6,
+            "docMsg": {
+              "at": 65.30000019073486,
+              "bytes": 132340,
+              "sync": 1,
+              "frame": 60,
+              "kind": "doc"
+            },
+            "msgKinds": [
+              "doc:132340"
+            ]
+          },
+          "mountedAfterOpen": {
+            "roots": 100,
+            "nodes": 1200,
+            "allElements": 3392,
+            "zoom": 0.10324499756097794
+          },
+          "zoomFallbackSteps": 0,
+          "freeCanvas": {
+            "left": 248,
+            "right": 1091
+          },
+          "workingView": {
+            "roots": 35,
+            "nodes": 420,
+            "allElements": 1924,
+            "zoom": 0.7628819942474365
+          },
+          "visibleCards": 9,
+          "mountedAfterFit": {
+            "roots": 35,
+            "nodes": 420,
+            "allElements": 2054,
+            "zoom": 0.7628819942474365
+          },
+          "errors": [],
+          "loadAvgEnd": [
+            7.1,
+            15.8,
+            19.7
+          ]
+        },
+        "runtime": {
+          "kind": "electron",
+          "executable": "/private/tmp/claude-501/s/144034033388/scratchpad/apps/final.app/Contents/MacOS/Jav Design",
+          "editorDir": "/private/tmp/claude-501/s/144034033388/scratchpad/apps/final.app/Contents/Resources/editor",
+          "packaged": true,
+          "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) JavDesign/0.1.0 Chrome/152.0.7977.169 Electron/44.10.0 Safari/537.36",
+          "platform": "darwin",
+          "arch": "arm64",
+          "binaryArchitectures": [
+            "arm64"
+          ],
+          "viewport": {
+            "width": 1440,
+            "height": 898,
+            "devicePixelRatio": 2
+          },
+          "processIds": {
+            "app": 64331,
+            "server": 64395
+          }
+        },
+        "memory": {
+          "home": {
+            "main": 181.3,
+            "gpu": 106.9,
+            "utility": 54.7,
+            "renderer": 215.3,
+            "server": 159.3,
+            "total": 717.5
+          },
+          "afterOpen": {
+            "rss": {
+              "main": 185.1,
+              "gpu": 110.4,
+              "utility": 55.1,
+              "renderer": 264.8,
+              "server": 159.8,
+              "total": 775.2
+            },
+            "heap": {
+              "usedSize": 43005812,
+              "totalSize": 65798144,
+              "embedderHeapUsedSize": 27544248,
+              "backingStorageSize": 2398714
+            },
+            "dom": {
+              "documents": 3,
+              "nodes": 8854,
+              "jsEventListeners": 1170
+            }
+          },
+          "rendererByScenario": {
+            "hover": 285,
+            "select": 315.2,
+            "select-root": 317.7,
+            "shift-select": 334,
+            "drag": 388.8
+          },
+          "afterScenarios": {
+            "rss": {
+              "main": 186,
+              "gpu": 116,
+              "utility": 55.2,
+              "renderer": 390.2,
+              "server": 161,
+              "total": 908.4
+            },
+            "heap": {
+              "usedSize": 46562112,
+              "totalSize": 94109696,
+              "embedderHeapUsedSize": 90474728,
+              "backingStorageSize": 2354218
+            },
+            "dom": {
+              "documents": 6,
+              "nodes": 24757,
+              "jsEventListeners": 5187
+            }
+          },
+          "leakCycle": {
+            "paletteCycles": 10,
+            "before": {
+              "heap": {
+                "usedSize": 16990304,
+                "totalSize": 19136512,
+                "embedderHeapUsedSize": 7947824,
+                "backingStorageSize": 2081732
+              },
+              "dom": {
+                "documents": 5,
+                "nodes": 2534,
+                "jsEventListeners": 1146
+              }
+            },
+            "after": {
+              "heap": {
+                "usedSize": 17226516,
+                "totalSize": 18350080,
+                "embedderHeapUsedSize": 7517584,
+                "backingStorageSize": 2085751
+              },
+              "dom": {
+                "documents": 5,
+                "nodes": 2534,
+                "jsEventListeners": 465
+              }
+            }
+          }
+        },
+        "results": {
+          "hover": {
+            "kind": "continuous",
+            "events": 120,
+            "frameLatency": {
+              "n": 120,
+              "p50": 7.8,
+              "p95": 10.3,
+              "max": 12.6
+            },
+            "handler": {
+              "n": 118,
+              "p50": 0.3,
+              "p95": 0.6,
+              "max": 1.1
+            },
+            "queue": {
+              "n": 120,
+              "p50": 5.9,
+              "p95": 8.1,
+              "max": 10.4
+            },
+            "frames": {
+              "n": 254,
+              "p50": 8.3,
+              "p95": 9.9,
+              "max": 10.4,
+              "over8_3": 37,
+              "over16_7": 0,
+              "over33": 0
+            },
+            "longTasks": 0,
+            "longTaskMax": null,
+            "loafTop": []
+          },
+          "select": {
+            "kind": "discrete",
+            "reps": 9,
+            "firstFrame": {
+              "n": 9,
+              "p50": 10,
+              "p95": 18.9,
+              "max": 20.8
+            },
+            "settled": {
+              "n": 9,
+              "p50": 32.1,
+              "p95": 38.8,
+              "max": 41.8
+            },
+            "handler": {
+              "n": 9,
+              "p50": 0.8,
+              "p95": 1.8,
+              "max": 2.2
+            },
+            "queue": {
+              "n": 9,
+              "p50": 2.7,
+              "p95": 3,
+              "max": 3
+            },
+            "missing": 0,
+            "longTasks": 0,
+            "longTaskMax": null,
+            "loafTop": []
+          },
+          "select-root": {
+            "kind": "discrete",
+            "reps": 9,
+            "firstFrame": {
+              "n": 9,
+              "p50": 9.9,
+              "p95": 25.9,
+              "max": 30.4
+            },
+            "settled": {
+              "n": 9,
+              "p50": 34,
+              "p95": 38.8,
+              "max": 41.8
+            },
+            "handler": {
+              "n": 9,
+              "p50": 0.4,
+              "p95": 0.9,
+              "max": 0.9
+            },
+            "queue": {
+              "n": 9,
+              "p50": 1.3,
+              "p95": 1.6,
+              "max": 1.6
+            },
+            "missing": 0,
+            "longTasks": 0,
+            "longTaskMax": null,
+            "loafTop": []
+          },
+          "shift-select": {
+            "kind": "discrete",
+            "reps": 8,
+            "firstFrame": {
+              "n": 8,
+              "p50": 9.1,
+              "p95": 10.2,
+              "max": 10.7
+            },
+            "settled": {
+              "n": 8,
+              "p50": 33.2,
+              "p95": 34.6,
+              "max": 34.6
+            },
+            "handler": {
+              "n": 8,
+              "p50": 0.4,
+              "p95": 0.6,
+              "max": 0.6
+            },
+            "queue": {
+              "n": 8,
+              "p50": 1.3,
+              "p95": 1.6,
+              "max": 1.6
+            },
+            "missing": 0,
+            "longTasks": 0,
+            "longTaskMax": null,
+            "loafTop": []
+          },
+          "drag": {
+            "kind": "continuous",
+            "events": 183,
+            "frameLatency": {
+              "n": 183,
+              "p50": 8.1,
+              "p95": 10.6,
+              "max": 19.3
+            },
+            "handler": {
+              "n": 183,
+              "p50": 0.6,
+              "p95": 0.9,
+              "max": 3.9
+            },
+            "queue": {
+              "n": 183,
+              "p50": 5.7,
+              "p95": 8.1,
+              "max": 10.3
+            },
+            "frames": {
+              "n": 446,
+              "p50": 8.3,
+              "p95": 10.1,
+              "max": 10.4,
+              "over8_3": 130,
+              "over16_7": 0,
+              "over33": 0
+            },
+            "longTasks": 0,
+            "longTaskMax": null,
+            "loafTop": []
+          }
+        },
+        "traces": {},
+        "profiles": []
+      }
+    ]
+  }
+}

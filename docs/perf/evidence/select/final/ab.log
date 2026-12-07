@@ -1,0 +1,55 @@
+[ab] carga { 6.01 11.91 19.07 }
+[ab] ronda 1 · 1000 · master · load averages: 6.01 11.91 19.07
+[ab]   exit 0 · load averages: 25.10 15.89 20.30
+[ab] carga { 25.10 15.89 20.30 }
+[ab] ronda 1 · 1000 · branch · load averages: 25.10 15.89 20.30
+[ab]   exit 0 · load averages: 31.06 18.32 21.03
+[ab] carga { 31.06 18.32 21.03 }
+[ab] ronda 1 · 10000 · master · load averages: 31.06 18.32 21.03
+[ab]   exit 0 · load averages: 39.21 21.36 22.03
+[ab] carga { 39.21 21.36 22.03 }
+[ab] ronda 1 · 10000 · branch · load averages: 39.21 21.36 22.03
+[ab]   exit 0 · load averages: 15.73 20.14 21.57
+[ab] carga { 15.73 20.14 21.57 }
+[ab] ronda 1 · 50000 · master · load averages: 15.73 20.14 21.57
+[ab]   exit 0 · load averages: 10.70 18.32 20.84
+[ab] carga { 10.70 18.32 20.84 }
+[ab] ronda 1 · 50000 · branch · load averages: 10.70 18.32 20.84
+[ab]   exit 0 · load averages: 8.44 16.64 20.09
+[ab] carga { 8.44 16.64 20.09 }
+[ab] ronda 2 · 1000 · branch · load averages: 8.44 16.64 20.09
+[ab]   exit 0 · load averages: 7.08 15.81 19.71
+[ab] carga { 7.08 15.81 19.71 }
+[ab] ronda 2 · 1000 · master · load averages: 7.08 15.81 19.71
+[ab]   exit 0 · load averages: 6.66 15.14 19.38
+[ab] carga { 6.66 15.14 19.38 }
+[ab] ronda 2 · 10000 · branch · load averages: 6.66 15.14 19.38
+[ab]   exit 0 · load averages: 8.50 14.90 19.17
+[ab] carga { 8.50 14.90 19.17 }
+[ab] ronda 2 · 10000 · master · load averages: 8.50 14.90 19.17
+[ab]   exit 0 · load averages: 7.46 14.24 18.84
+[ab] carga { 7.46 14.24 18.84 }
+[ab] ronda 2 · 50000 · branch · load averages: 7.46 14.24 18.84
+[ab]   exit 0 · load averages: 10.03 14.19 18.61
+[ab] carga { 10.03 14.19 18.61 }
+[ab] ronda 2 · 50000 · master · load averages: 10.03 14.19 18.61
+[ab]   exit 0 · load averages: 9.75 13.64 18.21
+[ab] carga { 9.75 13.64 18.21 }
+[ab] ronda 3 · 1000 · master · load averages: 9.75 13.64 18.21
+[ab]   exit 0 · load averages: 8.52 13.04 17.86
+[ab] carga { 8.52 13.04 17.86 }
+[ab] ronda 3 · 1000 · branch · load averages: 8.52 13.04 17.86
+[ab]   exit 0 · load averages: 7.97 12.63 17.60
+[ab] carga { 7.97 12.63 17.60 }
+[ab] ronda 3 · 10000 · master · load averages: 7.97 12.63 17.60
+[ab]   exit 0 · load averages: 8.90 12.51 17.44
+[ab] carga { 8.90 12.51 17.44 }
+[ab] ronda 3 · 10000 · branch · load averages: 8.90 12.51 17.44
+[ab]   exit 0 · load averages: 14.06 13.46 17.64
+[ab] carga { 14.06 13.46 17.64 }
+[ab] ronda 3 · 50000 · master · load averages: 14.06 13.46 17.64
+[ab]   exit 0 · load averages: 10.36 12.61 17.11
+[ab] carga { 10.36 12.61 17.11 }
+[ab] ronda 3 · 50000 · branch · load averages: 10.36 12.61 17.11
+[ab]   exit 0 · load averages: 15.86 13.53 17.18
+[ab] listo
