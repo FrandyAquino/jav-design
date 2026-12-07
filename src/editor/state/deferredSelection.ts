@@ -22,10 +22,24 @@ function publish() {
   for (const l of listeners) l();
 }
 
+/**
+ * Un campo del panel (o cualquier texto fuera del lienzo) con el foco confirma al perderlo con el `id` de la selección
+ * que pintó. Si la selección cambia mientras se edita, se publica al momento, como antes de F6: el campo recibe la
+ * nueva selección en el mismo despacho y el borrador sigue el mismo camino que siempre.
+ */
+function editingOutsideCanvas(): boolean {
+  if (typeof document === "undefined") return false;
+  const active = document.activeElement as HTMLElement | null;
+  if (!active || active === document.body) return false;
+  const editable = active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName);
+  return editable && !active.closest("[data-jav-world]");
+}
+
 useEditor.subscribe((state) => {
-  if (state.selection === published || frame !== null) return;
-  // Sin frames (pruebas en Node): al momento, como antes.
-  if (typeof requestAnimationFrame !== "function") return publish();
+  if (state.selection === published) return;
+  // Sin frames (pruebas en Node) o editando un campo: al momento, como antes.
+  if (typeof requestAnimationFrame !== "function" || editingOutsideCanvas()) return publish();
+  if (frame !== null) return;
   frame = requestAnimationFrame(publish);
   // Ventana oculta: no hay frames; el panel no se queda con la selección vieja.
   fallback = setTimeout(publish, 100);

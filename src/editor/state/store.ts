@@ -207,7 +207,7 @@ export interface SkillsState {
   errors: SkillError[];
 }
 
-interface EditorState {
+export interface EditorState {
   connected: boolean;
   docId: string;
   /** Página activa del documento abierto (la comparte el servidor con todas las ventanas). */

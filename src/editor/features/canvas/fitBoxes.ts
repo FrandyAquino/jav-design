@@ -11,14 +11,17 @@ export function fitBoxes(
   ids: readonly string[],
   pageRoots: readonly JavNode[],
   measured: (root: JavNode) => WorldBox | null,
+  /** Raíces que el lienzo pinta distintas del modelo (vista previa responsive, parches de un gesto, texto en edición). */
+  domOnly: ReadonlySet<string> | "all" = new Set(),
 ): { known: WorldBox[]; measure: string[] } {
+  if (domOnly === "all") return { known: [], measure: [...ids] };
   const roots = new Map(pageRoots.map((n) => [n.id, n]));
   const known: WorldBox[] = [];
   const measure: string[] = [];
   for (const id of ids) {
     const root = roots.get(id);
     // Oculta: `display: none` da un rectángulo vacío en el DOM; se conserva ese resultado midiéndola como antes.
-    const box = root && root.visible !== false ? (modelBox(root) ?? measured(root)) : null;
+    const box = root && root.visible !== false && !domOnly.has(id) ? (modelBox(root) ?? measured(root)) : null;
     if (box) known.push(box);
     else measure.push(id);
   }

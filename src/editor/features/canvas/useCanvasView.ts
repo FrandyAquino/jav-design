@@ -2,7 +2,8 @@ import { useCallback, useEffect, type RefObject } from "react";
 import { pageRoots } from "../../lib/doc.ts";
 import { materialize, measuredRootBox } from "../../lib/canvasMount.ts";
 import { nodeEl } from "../../lib/dom.ts";
-import { useEditor } from "../../state/store.ts";
+import { useEditor, type EditorState } from "../../state/store.ts";
+import { useResponsive } from "../../state/responsive.ts";
 import { clampZoom } from "../../lib/camera.ts";
 import type { Point } from "./canvasDrag.ts";
 import { fitBoxes } from "./fitBoxes.ts";
@@ -13,6 +14,16 @@ import type { WorldRect } from "./snap.ts";
  * Conversiones pantalla ↔ mundo con la cámara actual y el encuadre «Ajustar a pantalla» (`requestFit`).
  * Leen la cámara del store al momento: valen dentro de manejadores sin depender del render.
  */
+/**
+ * Raíces que el lienzo pinta distintas del modelo y se miden en el DOM, como antes de F3: la de la vista previa
+ * responsive (otro ancho) y, con un gesto o una edición de texto en curso, todas (parches locales y texto sin confirmar).
+ */
+function domOnly(s: EditorState): ReadonlySet<string> | "all" {
+  if (s.editingText || Object.keys(s.patches).length) return "all";
+  const preview = useResponsive.getState().preview;
+  return preview && preview.docId === s.docId ? new Set([preview.rootId]) : new Set();
+}
+
 export function useCanvasView(viewportRef: RefObject<HTMLDivElement | null>) {
   const fitRequest = useEditor((s) => s.fitRequest);
 
@@ -48,15 +59,18 @@ export function useCanvasView(viewportRef: RefObject<HTMLDivElement | null>) {
     if (kids.length === 0) return s.setCamera({ x: 80, y: 80, zoom: 0.6 });
     const ids = fitTarget ?? kids.map((n) => n.id);
     // Solo se montan y miden las raíces sin caja conocida: antes se montaba la página entera (488 ms con 10.000 nodos, F3).
-    const { known, measure } = fitBoxes(ids, kids, measuredRootBox);
+    const { known, measure } = fitBoxes(ids, kids, measuredRootBox, domOnly(s));
     let box: WorldRect | null;
     if (measure.length) {
       // Las raíces lejanas pueden estar desmontadas (culling): se montan para medirlas y se sueltan después.
       const release = await materialize({ ids: measure });
       try {
         // Mientras se montaba pudo llegar otra petición de encuadre o cambiar de página: gana la última.
-        if (useEditor.getState().fitRequest !== request || useEditor.getState().pageId !== s.pageId) return;
-        box = unionRect([...known, ...measure.map((id) => nodeEl(id)).filter((el) => !!el).map(worldRectOf)]);
+        const now = useEditor.getState();
+        if (now.fitRequest !== request || now.pageId !== s.pageId) return;
+        // El documento pudo cambiar durante la espera: cajas del snapshot de ahora y DOM de ahora, como antes.
+        const after = fitBoxes(ids, pageRoots(now.doc, now.pageId), measuredRootBox, domOnly(now));
+        box = unionRect([...after.known, ...after.measure.map((id) => nodeEl(id)).filter((el) => !!el).map(worldRectOf)]);
       } finally {
         release();
       }

@@ -24,3 +24,16 @@ test("F3: encajar usa la caja del modelo o la medida vigente y solo mide en el D
   assert.deepEqual(selection.known, [{ x: 10, y: 20, w: 100, h: 50 }]);
   assert.deepEqual(selection.measure, ["exact-child"]);
 });
+
+test("F3: lo que el lienzo pinta distinto del modelo se mide en el DOM, como antes", () => {
+  const desktop: JavNode = { id: "desk", type: "frame", x: 0, y: 0, width: 1440, height: 900 };
+  const other: JavNode = { id: "other", type: "frame", x: 2000, y: 0, width: 100, height: 100 };
+  const roots = [desktop, other];
+  // Vista previa responsive: la raíz se pinta con otro ancho; su caja del modelo no vale.
+  const preview = fitBoxes(["desk", "other"], roots, () => null, new Set(["desk"]));
+  assert.deepEqual(preview.known, [{ x: 2000, y: 0, w: 100, h: 100 }]);
+  assert.deepEqual(preview.measure, ["desk"]);
+  // Gesto o texto en edición (parches locales): todo al DOM.
+  const gesture = fitBoxes(["desk", "other"], roots, () => null, "all");
+  assert.deepEqual(gesture, { known: [], measure: ["desk", "other"] });
+});
