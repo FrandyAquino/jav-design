@@ -6,6 +6,8 @@ propuso simplificar lo que se pinta por debajo de un umbral de zoom (p. ej. ocul
 **Resultado:** ocultar contenido por zoom no compensa. La medida señaló en cambio un coste sin valor visual: el trazo
 invisible del hit-test de cada vector. Ocultarlo (`visibility: hidden`) es el cambio que entra; aplazar la actualización
 de su ancho durante el gesto mejora mucho más el zoom, pero cambia el hit-test y queda en una rama aparte para decidir.
+Una tercera vía, actualizarlo por escalones con el ancho redondeado hacia arriba, recupera la mitad de esa mejora sin
+dejar el hit-test viejo (rama `perf/hit-zoom-steps`, sección «Escalones»).
 
 ## Método
 
@@ -70,6 +72,38 @@ zoom por escalones y redondear el ancho hacia arriba: nunca falla un clic, a vec
 hit-test propio desde el modelo. `vector-effect: non-scaling-stroke` no sirve: Chromium ignora la escala CSS del mundo
 (a zoom 0,05 el trazo mide 0,4 px).
 
+## Escalones (rama `perf/hit-zoom-steps`)
+
+`hitZoomStep` cuantiza el zoom por escalones de 2^(1/k) y lo redondea hacia abajo (`q ≤ zoom < q × 2^(1/k)`); la regla
+CSSOM solo se reescribe al cruzar un escalón. El trazo mide entre 8 px y 8 px × 2^(1/k) de pantalla: nunca menos de 8,
+así que todo clic que acertaba sigue acertando, y no hay ventana con el ancho viejo (cada paso de zoom aplica su escalón
+en el mismo layout effect). El precio es la otra cara: un clic algo más lejos del eje (hasta 5,7 px con k = 2 en vez
+de 4) puede caer en un vector fino que está encima de otro nodo en vez de en ese nodo (revisión cruzada, P2 aceptado
+como cambio de especificación de D12). El gesto de rueda del arnés (30 pasos de ×1,062) cruza unos 5 escalones con
+k = 2 en vez de 30 actualizaciones.
+
+A/B de builds empaquetados frente al trazo oculto, 3 rondas intercaladas, mediana de p50 / p95 (ms)
+(`evidence/lowzoom-paint/ab-steps.md`):
+
+| escenario | oculto | k = 2 (8–11,3 px) | k = 4 (8–9,5 px) |
+|---|---|---|---|
+| 10k zoom encajado | 94,6 / 120,0 | 78,6 / 101,8 | 87,3 / 109,3 |
+| 50k zoom encajado | 129,1 / 273,3 | 103,4 / 226,1 | 109,4 / 265,5 |
+| 10k pan encajado | 54,0 / 79,9 | 55,4 / 75,0 | 53,1 / 83,6 |
+| 50k pan encajado | 131,9 / 193,7 | 135,5 / 198,5 | 138,0 / 207,2 |
+
+Con k = 2 el zoom encajado baja un 17 % (10k) y un 20 % (50k), igual en las tres rondas (78,6 · 78,6 · 78,8 a 10k);
+el aplazamiento llegaba a 70 / 86 ms. Pan, zoom de trabajo, hover, select, marquee y arrastre no cambian (el pan no
+toca el zoom; la diferencia de 10k pan, 18,7 → 20,4, es ruido entre rondas: el oculto también dio 20,2). Se elige
+k = 2.
+
+Comprobaciones: `tests/editor/features/canvas/hitZoom.test.ts` (escalón ≤ zoom < escalón × factor en 4000 zooms y
+tres k, escalones exactos, número de cruces de un gesto); `scripts/qa-hit-zoom.ts` (Chrome real: ancho entre 8 y
+8√2 px de pantalla en cada zoom, clic a 3 px selecciona); `ui-shots --states vector-hit` (escalón esperado, clic a
+3 px selecciona y a 12 px no); `npm test` 5713 pruebas, 5697 pasan, 0 fallan (16 omitidas); typecheck y ESLint
+limpios. Revisión cruzada (Codex, solo lectura): sin P1; P2 del área más ancha (aceptado, arriba) y P2 de la aserción
+exacta de `vector-hit` (corregido).
+
 ## Build final
 
 A/B de builds empaquetados, S1 (`s1f`) frente a esta rama, 3 rondas intercaladas, mediana de p50 (ms)
@@ -95,4 +129,4 @@ disponible en esta sesión: la revisión se hizo con el agente Codex local.
 ## Evidencia
 
 `evidence/lowzoom-paint/`: hojas inyectadas, tablas por corrida (`summary-variants.md`), A/B del build de esta rama
-(`ab-hidden.md`) y del build con aplazamiento (`ab-debounce.md`).
+(`ab-hidden.md`), del build con aplazamiento (`ab-debounce.md`) y de los escalones (`ab-steps.md`).

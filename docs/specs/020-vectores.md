@@ -229,6 +229,7 @@ Borrador **local** hasta terminar (un solo lote «Trazado», un solo ⌘Z):
 ### D12 · Hit-test de vectores (canvas)
 - El `div` del nodo vector lleva `pointer-events: none` (también como hijo de un grupo); el `div` del relleno capta el puntero solo dentro de la forma (el `clip-path` recorta el hit-test en Chromium); el `svg` lleva `pointer-events: none` salvo un `<path>` invisible por subtrayecto (`stroke="transparent"`, `pointer-events: stroke`, `stroke-width: max(<hitWidth>px, calc(8px / var(--jav-zoom, 1)))`). Resultado: un clic en la caja fuera de la forma atraviesa la capa (como Figma) y una línea de 1 px se puede pulsar a cualquier zoom.
 - `Canvas.tsx` pone `--jav-zoom` en el mundo (`[data-jav-world]`) con el zoom de la cámara.
+  - Actualización (rendimiento, 2026-12-07): `--jav-zoom` lo pone `canvas/hitZoom.ts` solo en `[data-jav-hit]` y por escalones de √2 redondeados hacia abajo (`hitZoomStep`): el trazo mide entre 8 y 8√2 ≈ 11,3 px de pantalla, nunca menos de 8 (`docs/perf/LOWZOOM-PAINT.md`).
 - El recuadro de selección, los imanes, alinear y la caja de selección siguen usando la caja del nodo.
 
 ### D13 · Inspector
