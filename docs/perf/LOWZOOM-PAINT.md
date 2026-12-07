@@ -5,9 +5,9 @@ propuso simplificar lo que se pinta por debajo de un umbral de zoom (p. ej. ocul
 
 **Resultado:** ocultar contenido por zoom no compensa. La medida señaló en cambio un coste sin valor visual: el trazo
 invisible del hit-test de cada vector. Ocultarlo (`visibility: hidden`) es el cambio que entra; aplazar la actualización
-de su ancho durante el gesto mejora mucho más el zoom, pero cambia el hit-test y queda en una rama aparte para decidir.
-Una tercera vía, actualizarlo por escalones con el ancho redondeado hacia arriba, recupera la mitad de esa mejora sin
-dejar el hit-test viejo (rama `perf/hit-zoom-steps`, sección «Escalones»).
+de su ancho durante el gesto mejora mucho más el zoom, pero deja el hit-test viejo y se descartó. Entra en cambio la
+actualización por escalones con el ancho redondeado hacia arriba: recupera la mitad de esa mejora sin dejar el hit-test
+viejo (rama `perf/hit-zoom-steps`, sección «Escalones»; decisión del 2026-12-07).
 
 ## Método
 
@@ -55,7 +55,7 @@ un clic a 3 px de una línea de 1 px la selecciona. Sin cambio visual (era trans
 
 **Esto es lo que entra** (`NodeView.tsx`). Build final frente a S1: ver «Build final».
 
-## Lo que no entra: aplazar `--jav-zoom` (rama `perf/hit-zoom-debounce`)
+## Descartado: aplazar `--jav-zoom` (commit 7ff5590, rama borrada)
 
 La diferencia entre «oculto» y el techo en el zoom es recalcular el ancho de miles de trazos en cada paso. Con un
 programador que aplica un salto suelto al momento y agrupa los pasos de un gesto hasta 120 ms de calma, el zoom
@@ -67,12 +67,12 @@ un vector a 12 px (ancho viejo 24 px en vez de 4), y uno justo después de aleja
 ruta principal (asentar en captura en `window` y volver a resolver el objetivo con `elementFromPoint`, con prueba real
 en Chrome y control negativo), pero la revisión cruzada siguió encontrando rutas que leen el objetivo antes de poder
 corregirlo (texto en edición que para la propagación, desplazamiento con flechas en Interactuar). Cambia la semántica
-del hit-test; no se fusiona sin tu decisión. Alternativas: aceptar un ancho algo mayor durante el gesto (cuantizar el
+del hit-test; descartado en favor de los escalones (abajo). Alternativas que se valoraron: aceptar un ancho algo mayor durante el gesto (cuantizar el
 zoom por escalones y redondear el ancho hacia arriba: nunca falla un clic, a veces capta un poco más lejos) o un
 hit-test propio desde el modelo. `vector-effect: non-scaling-stroke` no sirve: Chromium ignora la escala CSS del mundo
 (a zoom 0,05 el trazo mide 0,4 px).
 
-## Escalones (rama `perf/hit-zoom-steps`)
+## Escalones (rama `perf/hit-zoom-steps`, lo que entra)
 
 `hitZoomStep` cuantiza el zoom por escalones de 2^(1/k) y lo redondea hacia abajo (`q ≤ zoom < q × 2^(1/k)`); la regla
 CSSOM solo se reescribe al cruzar un escalón. El trazo mide entre 8 px y 8 px × 2^(1/k) de pantalla: nunca menos de 8,
