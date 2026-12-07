@@ -5,12 +5,14 @@ import { applyDocumentDelta, createDocumentDelta } from "../../../../src/core/op
 import {
   clipsChildren,
   componentDeps,
+  createInteractionPins,
   createValidity,
   cullGeometry,
   depsFor,
   depsValid,
   filterExtent,
   fontFamilies,
+  interactionPinIds,
   intersects,
   modelBox,
   modelPaintBounds,
@@ -25,6 +27,7 @@ import {
   viewBox,
   type CacheEntry,
   type PaintBounds,
+  type WorldBox,
 } from "../../../../src/editor/features/canvas/cullModel.ts";
 
 test("viewBox pasa la cámara a unidades del mundo con margen", () => {
@@ -328,4 +331,50 @@ test("F1: las raíces sin medida vigente se calculan una vez por documento y ver
   const roots2 = [roots[0]!, edited, ...roots.slice(2)];
   const doc2 = { ...doc, pages: [{ ...doc.pages[0]!, children: roots2 }, doc.pages[1]!] } as JavDocument;
   assert.equal(invalid(doc2, roots2, nodesById(doc2), cache, 1).has("card-1"), true, "un commit recalcula");
+});
+
+test("F6: la selección y el hover solo fijan raíces que no se montarían solas", () => {
+  const roots: JavNode[] = ["a", "b", "c", "d", "e"].map((id, i) => ({ id, type: "frame", x: i * 1000, y: 0, width: 100, height: 100, children: [{ id: `${id}-hijo`, type: "rect", width: 10, height: 10 }] }) as JavNode);
+  const rootOf = rootIndex(roots);
+  const bounds = new Map<string, PaintBounds>([["a", { x: 0, y: 0, w: 100, h: 100 }], ["b", { x: 1000, y: 0, w: 100, h: 100 }], ["c", "empty"], ["e", { x: 4000, y: 0, w: 100, h: 100 }]]);
+  const keep = new Set(["e"]);
+  const inner: WorldBox = { x: -50, y: -50, w: 600, h: 600 };
+  const pins = createInteractionPins();
+  // «a» se ve: fijarla no cambia nada, el lienzo no tiene por qué volver a renderizar.
+  assert.equal(pins(["a-hijo"], "a", rootOf, bounds, keep, inner), "");
+  // «b» fuera de la vista y «c» vacía sí dependen de la fijación; «d» (caja desconocida) y «e» (keep) se montan igual.
+  const key = pins(["b-hijo", "a", "d", "e"], "c", rootOf, bounds, keep, inner);
+  assert.deepEqual(interactionPinIds(key), ["b", "c"]);
+  assert.equal(pins(["d", "e", "b-hijo", "a"], "c", rootOf, bounds, keep, inner), key, "mismo conjunto, misma clave");
+  assert.deepEqual(interactionPinIds(""), []);
+
+  // Equivalencia con la regla de siempre: fijar todo lo seleccionado o solo lo que dice la clave monta lo mismo.
+  for (const selection of [["a"], ["b"], ["a", "b-hijo"], ["c"], ["d"], ["e"], []]) {
+    for (const hover of [null, "a", "b", "c-hijo"]) {
+      for (const previous of [new Set<string>(), new Set(["b"])]) {
+        const all = new Set([...selection, ...(hover ? [hover] : [])].map((id) => rootIdOf(rootOf, id)!));
+        const some = new Set(interactionPinIds(createInteractionPins()(selection, hover, rootOf, bounds, keep, inner)));
+        const input = { roots, bounds, keep, inner, outer: { x: -500, y: -500, w: 1700, h: 1500 }, regions: [], previous };
+        assert.deepEqual([...mountedRoots({ ...input, pinned: some })], [...mountedRoots({ ...input, pinned: all })], `${selection}/${hover}`);
+      }
+    }
+  }
+});
+
+test("F6: la clave de fijación se memoiza: llamarla en cada cambio del store no busca raíces", () => {
+  const { roots } = cardsDoc(200);
+  let gets = 0;
+  const index = rootIndex(roots);
+  const rootOf = { get: (id: string) => { gets++; return index.get(id); } };
+  const bounds = new Map<string, PaintBounds>(roots.map((r) => [r.id, { x: 0, y: 0, w: 1, h: 1 }]));
+  const keep = new Set<string>();
+  const inner: WorldBox = { x: 0, y: 0, w: 10, h: 10 };
+  const selection = [roots[3]!.id];
+  const pins = createInteractionPins();
+  pins(selection, null, rootOf, bounds, keep, inner);
+  const after = gets;
+  for (let i = 0; i < 50; i++) pins(selection, null, rootOf, bounds, keep, inner);
+  assert.equal(gets, after, "mismas entradas: sin trabajo");
+  pins([...selection], null, rootOf, bounds, keep, inner);
+  assert.ok(gets > after, "una selección nueva se vuelve a calcular");
 });

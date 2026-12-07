@@ -141,7 +141,7 @@ export function Canvas() {
       onPointerLeave={() => {
         if (drag.current) return;
         useEditor.getState().setHover(null);
-        setMeasure([]);
+        setMeasure((m) => (m.length ? [] : m));
       }}
       onDoubleClick={dev || responsiveActive ? undefined : canvasDoubleClick}
       onContextMenu={(e) => canvasContextMenu(ctl, e)}

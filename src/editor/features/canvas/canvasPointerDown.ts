@@ -38,8 +38,9 @@ function beginPointerDown(ctl: CanvasCtl, e: ReactPointerEvent<HTMLDivElement>) 
   if (e.button === 2 || (e.button === 0 && e.ctrlKey && !e.metaKey && isMac())) return;
   if (state.editingText) state.setEditingText(null);
   state.setHover(null);
-  // Las medidas con Alt se ocultan en cuanto empieza un gesto.
-  ctl.setMeasure([]);
+  // Las medidas con Alt se ocultan en cuanto empieza un gesto. Sin medidas, el mismo estado: un array nuevo volvía a
+  // renderizar el lienzo entero en cada clic (F6).
+  ctl.setMeasure((m) => (m.length ? [] : m));
   // Interactuar: la barra de scroll nativa de un frame se arrastra sola; arrastrar en otro sitio mueve el lienzo (D4).
   if (state.tool === "interact" && e.button === 0 && !ctl.space && pointerOnScrollbar(e.clientX, e.clientY, state.camera.zoom)) return;
   ctl.viewportRef.current!.setPointerCapture(e.pointerId);
