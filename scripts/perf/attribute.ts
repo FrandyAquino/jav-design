@@ -43,6 +43,10 @@ const byId = new Map<number, Json>(profile.nodes.map((n) => [n.id, n]));
 const parent = new Map<number, number>();
 for (const n of profile.nodes) for (const c of n.children ?? []) parent.set(c, n.id);
 const self = new Map<string, number>(), totalByFile = new Map<string, number>(), totalByFn = new Map<string, number>();
+// Lecturas de geometría que obligan a calcular estilo y layout: el tiempo cae en la función nativa; aquí va a quien la llama.
+const LAYOUT_READS = new Set(["getBoundingClientRect", "getClientRects", "offsetWidth", "offsetHeight", "offsetLeft", "offsetTop",
+  "clientWidth", "clientHeight", "scrollWidth", "scrollHeight", "scrollTop", "scrollLeft", "getComputedStyle", "elementFromPoint", "elementsFromPoint"]);
+const forced = new Map<string, number>();
 let total = 0;
 profile.samples.forEach((id, i) => {
   const dt = (profile.timeDeltas[i] ?? 0) / 1000;
@@ -50,6 +54,16 @@ profile.samples.forEach((id, i) => {
   const leaf = where(byId.get(id).callFrame);
   const key = `${leaf.fn} ${leaf.loc}`;
   self.set(key, (self.get(key) ?? 0) + dt);
+  const leafFn = String(byId.get(id).callFrame.functionName);
+  if (LAYOUT_READS.has(leafFn)) {
+    let caller = "(sin marco de src/)";
+    for (let at = parent.get(id); at !== undefined; at = parent.get(at)) {
+      const w = where(byId.get(at).callFrame);
+      if (w.file.startsWith("src/")) { caller = `${w.fn} ${w.loc}`; break; }
+    }
+    const k = `${leafFn} ← ${caller}`;
+    forced.set(k, (forced.get(k) ?? 0) + dt);
+  }
   const files = new Set<string>(), fns = new Set<string>();
   for (let at: number | undefined = id; at !== undefined; at = parent.get(at)) {
     const w = where(byId.get(at).callFrame);
@@ -62,4 +76,5 @@ const fmt = (m: Map<string, number>) => [...m].sort((a, b) => b[1] - a[1]).slice
 console.log(`Perfil: ${profilePath}\nTotal muestreado: ${total.toFixed(1)} ms · mapas: ${[...maps].filter(([, m]) => m).length}/${maps.size}\n`);
 console.log(`## Tiempo propio (top ${top})\n${fmt(self)}\n`);
 console.log(`## Tiempo total por función de src/ (inclusivo)\n${fmt(totalByFn)}\n`);
-console.log(`## Tiempo total por archivo de src/ (inclusivo)\n${fmt(totalByFile)}`);
+console.log(`## Tiempo total por archivo de src/ (inclusivo)\n${fmt(totalByFile)}\n`);
+console.log(`## Lecturas de layout (tiempo nativo ← primer llamador de src/)\n${fmt(forced) || "  (ninguna)"}`);
