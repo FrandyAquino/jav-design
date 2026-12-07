@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+const afterPaint = () => new Promise((r) => setTimeout(r, 0));
+
 test("F6: el inspector recibe la selección en el frame siguiente, nunca más tarde", async () => {
   const frames: (() => void)[] = [];
   const g = globalThis as Record<string, unknown>;
@@ -15,7 +17,9 @@ test("F6: el inspector recibe la selección en el frame siguiente, nunca más ta
     useEditor.setState({ selection: ["b"] });
     assert.equal(frames.length, 1, "un solo frame pendiente por ráfaga");
     frames.shift()!();
-    assert.deepEqual(deferredSelectionSnapshot(), ["b"], "el siguiente frame trae la última selección");
+    assert.notDeepEqual(deferredSelectionSnapshot(), ["b"], "dentro del rAF del contorno todavía no: el contorno se pinta primero");
+    await afterPaint();
+    assert.deepEqual(deferredSelectionSnapshot(), ["b"], "justo después de pintar llega la última selección");
     assert.equal(deferredSelectionSnapshot(), useEditor.getState().selection);
   } finally {
     delete g.requestAnimationFrame;
@@ -40,6 +44,7 @@ test("F6: con un campo de texto del panel enfocado la selección se publica al m
     useEditor.setState({ selection: ["lienzo"] });
     assert.deepEqual(deferredSelectionSnapshot(), ["campo"]);
     frames.splice(0).forEach((f) => f());
+    await afterPaint();
     assert.deepEqual(deferredSelectionSnapshot(), ["lienzo"]);
   } finally {
     delete g.requestAnimationFrame;

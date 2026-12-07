@@ -2,20 +2,23 @@ import { useSyncExternalStore } from "react";
 import { useEditor } from "./store.ts";
 
 /**
- * Selección para paneles (inspector): llega en el frame siguiente al del contorno (F6). Seleccionar re-renderizaba
- * el inspector entero dentro del mismo clic (9–12 ms síncronos); así el lienzo pinta el contorno primero y el panel
- * se pone al día en el próximo `requestAnimationFrame`, como mucho un frame después. Las acciones siguen leyendo
- * la selección viva con `useEditor.getState()`.
+ * Selección para paneles (inspector, cabecera, árbol de capas): llega en el frame siguiente al del contorno (F6).
+ * Seleccionar re-renderizaba el inspector entero dentro del mismo clic (9–12 ms síncronos); así el lienzo pinta el
+ * contorno primero y los paneles se ponen al día justo después de pintarlo (rAF y luego una tarea): el contorno no
+ * espera al inspector y el panel llega un frame después. Las acciones siguen leyendo la selección viva con
+ * `useEditor.getState()`.
  */
 let published: string[] = useEditor.getState().selection;
-let frame: ReturnType<typeof setTimeout> | number | null = null;
+let pending = false;
+let frame: number | null = null;
 let fallback: ReturnType<typeof setTimeout> | null = null;
 const listeners = new Set<() => void>();
 
 function publish() {
-  if (frame !== null && typeof cancelAnimationFrame === "function") cancelAnimationFrame(frame as number);
+  if (frame !== null && typeof cancelAnimationFrame === "function") cancelAnimationFrame(frame);
   if (fallback !== null) clearTimeout(fallback);
   frame = fallback = null;
+  pending = false;
   const next = useEditor.getState().selection;
   if (next === published) return;
   published = next;
@@ -39,8 +42,13 @@ useEditor.subscribe((state) => {
   if (state.selection === published) return;
   // Sin frames (pruebas en Node) o editando un campo: al momento, como antes.
   if (typeof requestAnimationFrame !== "function" || editingOutsideCanvas()) return publish();
-  if (frame !== null) return;
-  frame = requestAnimationFrame(publish);
+  if (pending) return;
+  pending = true;
+  // El rAF del clic es el del frame que pinta el contorno; la tarea siguiente corre después de pintarlo.
+  frame = requestAnimationFrame(() => {
+    frame = null;
+    setTimeout(publish, 0);
+  });
   // Ventana oculta: no hay frames; el panel no se queda con la selección vieja.
   fallback = setTimeout(publish, 100);
 });
@@ -48,7 +56,7 @@ useEditor.subscribe((state) => {
 // El foco entra en un campo con la selección aún pendiente (p. ej. un atajo que selecciona y enfoca): se publica ya,
 // para que el campo nunca edite la capa anterior.
 if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
-  document.addEventListener("focusin", () => { if (frame !== null && editingOutsideCanvas()) publish(); }, true);
+  document.addEventListener("focusin", () => { if (pending && editingOutsideCanvas()) publish(); }, true);
 }
 
 const subscribe = (l: () => void) => {
