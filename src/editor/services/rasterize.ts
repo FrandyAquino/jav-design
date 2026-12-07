@@ -70,11 +70,37 @@ export async function rasterCanvas(node: HTMLElement, options: RasterOptions): P
     context.fillRect(0, 0, canvas.width, canvas.height);
   }
   context.drawImage(img, 0, 0, canvas.width, canvas.height);
+  releaseImage(img);
   return canvas;
 }
 
 export async function rasterPng(node: HTMLElement, options: RasterOptions): Promise<string> {
-  return (await rasterCanvas(node, options)).toDataURL();
+  const canvas = await rasterCanvas(node, options);
+  try {
+    return canvas.toDataURL();
+  } finally {
+    releaseCanvas(canvas);
+  }
+}
+
+/**
+ * Suelta ya el búfer de un lienzo que nadie va a volver a leer, sin esperar a que el recolector pase por el elemento
+ * (docs/perf/ULTRAREVIEW.md · F2).
+ */
+export function releaseCanvas(canvas: HTMLCanvasElement) {
+  canvas.width = 0;
+  canvas.height = 0;
+}
+
+/**
+ * La imagen intermedia (el SVG entero de la captura en una data URL) ya está pintada. Apuntarla a una URL vacía suelta
+ * el documento interno del SVG (un clon de la página) y su decodificado; quitar solo el atributo `src` los dejaba vivos.
+ * Medido a 10k tras GC: +620 → +320 MB retenidos en el renderer por captura de página (docs/perf/QUICKWINS.md · Q6).
+ */
+function releaseImage(img: HTMLImageElement) {
+  img.onload = null;
+  img.onerror = null;
+  img.src = "data:,";
 }
 
 /** Adjuntos: codifica fuera de la ruta síncrona y evita crear/decodificar una cadena base64 intermedia. */

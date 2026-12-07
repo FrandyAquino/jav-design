@@ -145,3 +145,34 @@ llegar al objetivo de 2 ms (lo que queda es el resto de suscriptores síncronos 
 barra superior…). Latencia al primer frame y asentado no cambian a 1k/10k: el inspector llega dentro del mismo
 asentado, como mucho un frame después. A 50k la latencia sube ~5 ms (24 → 29): el inspector se pinta en un frame
 propio; dentro del ruido de carga de esta máquina, pero se anota.
+
+## Q6 · F2 (memoria) — soltar la imagen intermedia y los lienzos al terminar una captura
+
+Cambio: `rasterCanvas` apunta la imagen intermedia (el SVG `foreignObject` de la captura en una data URL) a `data:,` en
+cuanto la pinta; `rasterPng`, `encode`, `captureRegion`, el teselado de `paintLayers` y la captura de selección ponen a
+cero los lienzos que ya no se leen (el anterior del teselado solo si el tramo nuevo salió bien, para poder reintentar
+por mitades). Píxeles: se suelta después de `drawImage`/`toDataURL`/`toBlob`, nunca antes.
+
+Nueva herramienta: `scripts/perf/capture-memory.ts` (Electron real, documento temporal): RSS del renderer, heap, nodos
+y documentos tras cada captura de página **con GC forzado y 5 s de espera**, y tras un aviso de presión crítica. Es la
+comprobación de regresión de Q6 (no hay prueba unitaria posible: hace falta Blink).
+
+Medida a 10k (`evidence/quickwins/capture-memory-{before,q6}.json`, app Q4 frente a Q6; tres capturas):
+
+| | abierto | tras 1.ª | tras 2.ª | tras 3.ª | documentos / nodos tras capturar |
+|---|---|---|---|---|---|
+| antes (Q4) | 476 MB | 1092 (+616) | 1107 | 1110 (+634) | 2 / 34 193 |
+| Q6 | 482 MB | 792 (+310) | 805 | 807 (+325) | 1 / 29 385 |
+
+Variantes probadas en el camino: soltar solo lienzos = igual que antes (1091–1109 MB); `removeAttribute("src")` =
+908–945 MB pero +18 nodos por captura (el documento interno del SVG seguía vivo). `src = "data:,"` destruye ese
+documento (de 2 a 1) y no crece.
+
+Sin GC forzado (lo que mide el arnés justo después del escenario, `evidence/quickwins/q6-{before,q6}/`) no cambia nada:
+renderer 3,1–4,5 GB tras `screenshot-page` a 10k en ambas apps; tiempo de captura igual (9,7–10,1 s).
+
+Lectura: el informe esperaba acotar los +3,4 GB «retenidos». Medido: casi todo ese pico es **basura recolectable**
+(clones y cadenas de html-to-image), no retención; lo retenido de verdad era la imagen SVG con su documento interno
+(+620 MB), que Q6 baja a +320 MB. Objetivo «RSS del renderer tras capturar 10k a ≤ 500 MB de antes»: **cumplido tras
+GC** (+310–325 MB), **no** en el pico inmediato, que solo baja con F2 estructural (rasterizar con el compositor, sin
+reserializar el DOM).

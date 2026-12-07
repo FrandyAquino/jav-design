@@ -11,7 +11,7 @@ import { linearMatrixOf, linearOfTransform, worldEl } from "../lib/dom.ts";
 import { bisectLayer, budgetOverride, LAYER_ELEMENT_BUDGET, planLayers, SINGLE_PASS_MAX, splitWindow, type LayerItem } from "./captureLayers.ts";
 import { combinedCaptureWarnings, EXPAND_CAPPED, isolatedCaptureWarnings, scrollHiddenWarnings, type CaptureRootStyle } from "./captureWarnings.ts";
 import { waitForFonts } from "./fonts.ts";
-import { rasterCanvas as toCanvas, rasterPng as toPng, canvasPngBlob } from "./rasterize.ts";
+import { rasterCanvas as toCanvas, rasterPng as toPng, canvasPngBlob, releaseCanvas } from "./rasterize.ts";
 import { selectionRasterCanvas, SelectionRasterUnsupportedError } from "./selectionRaster.ts";
 import { EXPAND_CAP, expandClone, hiddenScrolls } from "./scrollExpand.ts";
 import { useEditor } from "../state/store.ts";
@@ -217,7 +217,12 @@ type EncodeOptions = { pixelRatio: number; width: number; height: number; backgr
  */
 async function encode(target: HTMLElement, opts: EncodeOptions, format: RasterFormat): Promise<string> {
   if (format === "png") return toPng(target, opts);
-  return encodeCanvas(await toCanvas(target, format === "jpeg" ? { ...opts, backgroundColor: opts.backgroundColor ?? "#ffffff" } : opts), format);
+  const canvas = await toCanvas(target, format === "jpeg" ? { ...opts, backgroundColor: opts.backgroundColor ?? "#ffffff" } : opts);
+  try {
+    return encodeCanvas(canvas, format);
+  } finally {
+    releaseCanvas(canvas);
+  }
 }
 
 /** Lienzo ya pintado → data URL en `format` (PNG como `toPng`; JPEG y WebP a 0,92). */
@@ -311,7 +316,12 @@ async function captureNode(el: HTMLElement, scale: number, expand = false, forma
  */
 async function captureRegion(world: HTMLElement, zoom: number, region: WorldRect, scale: number, background: string, format: RasterFormat = "png", signal?: AbortSignal, maxSide: number = MAX_SIDE) {
   const { canvas, scale: actualScale } = await regionCanvas(world, zoom, region, scale, background, signal, maxSide);
-  return { data: base64(encodeCanvas(canvas, format)), mimeType: EXPORT_MIME[format], width: canvas.width, height: canvas.height, scale: actualScale };
+  const { width, height } = canvas;
+  try {
+    return { data: base64(encodeCanvas(canvas, format)), mimeType: EXPORT_MIME[format], width, height, scale: actualScale };
+  } finally {
+    releaseCanvas(canvas);
+  }
 }
 
 async function regionCanvas(world: HTMLElement, zoom: number, region: WorldRect, scale: number, background: string, signal?: AbortSignal, maxSide: number = MAX_SIDE, selectionFast = false) {
@@ -464,7 +474,10 @@ async function paintLayers(
     const range = queue.shift()!;
     try {
       const under: string | null = canvas ? canvas.toDataURL() : null;
-      canvas = await toCanvas(stage(aligned, clones.slice(range[0], range[1]), under), { ...opts, backgroundColor: under ? "transparent" : background });
+      const next = await toCanvas(stage(aligned, clones.slice(range[0], range[1]), under), { ...opts, backgroundColor: under ? "transparent" : background });
+      // Lo anterior ya va dentro del tramo nuevo; si el tramo falla, se conserva para reintentar por mitades.
+      if (canvas) releaseCanvas(canvas);
+      canvas = next;
     } catch (err) {
       const halves = isRasterFailure(err) ? bisectLayer(range, bounds) : null;
       if (!halves) throw rasterError(err, region, s, items.slice(range[0], range[1]));
@@ -772,9 +785,15 @@ export async function captureSelectionContext(signal?: AbortSignal, target?: Sel
       assertCurrent();
       const shot = await regionCanvas(w, zoomOf(w), region, scale, background, signal, MAX_SIDE, true);
       assertCurrent();
-      const blob = await canvasPngBlob(shot.canvas, signal);
+      const { width, height } = shot.canvas;
+      let blob: Blob;
+      try {
+        blob = await canvasPngBlob(shot.canvas, signal);
+      } finally {
+        releaseCanvas(shot.canvas);
+      }
       assertCurrent();
-      if (blob.size <= MAX_BYTES) return { blob, width: shot.canvas.width, height: shot.canvas.height };
+      if (blob.size <= MAX_BYTES) return { blob, width, height };
       scale = shot.scale * Math.sqrt(MAX_BYTES / blob.size) * 0.9;
       if (scale < 0.1) break;
     }
