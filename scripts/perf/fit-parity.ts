@@ -45,6 +45,10 @@ const session = await startSession({ docs: { parity: mixedDoc() } });
 const { page } = session;
 const result: Record<string, { zoom: number; x: number; y: number }> = {};
 try {
+  // Navegar mientras Inicio aún carga (sus vistas previas) a veces deja `Page.navigate` sin respuesta, también en la app
+  // anterior a Q1: se espera a que Inicio termine.
+  await until(() => page.evaluate<boolean>(`document.readyState === 'complete'`), 30_000, 100);
+  await sleep(1000);
   await session.open();
   await until(() => page.evaluate(`!!document.querySelector('[data-jav-world]')?.children.length && document.fonts.status === 'loaded'`), 120_000, 50);
   await sleep(1500);
