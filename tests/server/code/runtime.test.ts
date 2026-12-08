@@ -4,9 +4,21 @@ import { mkdtemp, rm, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
+import { decodePng } from '../../../scripts/web-capture/png.ts';
 import { createCodeRuntime, validateGeneratedNodes } from '../../../src/server/code/runtime.ts';
 import { realChrome } from '../../helpers/realChrome.ts';
 const { path: chromePath, skip: noChrome } = realChrome();
+test('Chrome: una capa de un píxel pinta su contenido en un PNG de un píxel', { skip: noChrome }, async () => {
+  const runtime = createCodeRuntime({ chromePath: chromePath! });
+  try {
+    const session = await runtime.start({
+      kind: 'react', source: 'export default () => <div style={{width:"100vw", height:"100vh", background:"#ff0000"}} />',
+    }, { width: 1, height: 1 }, new AbortController().signal);
+    const png = decodePng(Buffer.from(session.snapshot!.src.split(',')[1]!, 'base64'));
+    assert.deepEqual([png.width, png.height], [1, 1]);
+    assert.deepEqual(Array.from(png.data), [255, 0, 0, 255]);
+  } finally { await runtime.dispose(); }
+});
 test('Chrome: React hooks/click produce new PNG; generator native output; cleanup', { skip: noChrome }, async () => {
   const tmpRoot = await mkdtemp(join(tmpdir(), 'jav-code-test-'));
   const runtime = createCodeRuntime({ chromePath: chromePath!, tmpRoot });

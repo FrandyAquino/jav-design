@@ -87,7 +87,10 @@ export function createCodeRuntime(options: { chromePath?: string; tmpRoot?: stri
         return await operation(async beginExecution => {
           const chromePath = options.chromePath ?? findChrome(process.env, process.platform);
           if (!chromePath) throw new Error("code: instala Google Chrome para ejecutar código");
-          launching = launchChrome({ chromePath, size, tmpRoot: options.tmpRoot });
+          // Una ventana exterior diminuta deja al iframe sin superficie para requestAnimationFrame.
+          // El viewport del diseño se fija por separado con setDeviceMetricsOverride.
+          const windowSize = { width: Math.max(800, size.width), height: Math.max(600, size.height) };
+          launching = launchChrome({ chromePath, size: windowSize, tmpRoot: options.tmpRoot });
           const [compiled, trusted, launched] = await Promise.all([
             compileCode(code.source), code.kind === "react" ? trustedReactBundle() : Promise.resolve(""), launching,
           ]);
