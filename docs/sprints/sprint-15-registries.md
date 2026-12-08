@@ -4,6 +4,8 @@ Documento autoritativo de esta área, movido desde `AGENTS.md` (que conserva el 
 
 ## Sprint 15 · Registries shadcn
 
+El plazo de compilación incluye el arranque del worker. La vigilancia de memoria y CPU toma la primera muestra al recibir `online` y se repite cada 100 ms hasta terminar.
+
 - `core/registries/` valida el contrato remoto y fusiona tres versiones. El kit convertido es un documento publicado mediante las librerías existentes; no introducir un catálogo paralelo. `LibraryLink.registryBase` fija la fuente efectiva recibida por el consumidor, incluidas personalizaciones. IDs/docId de librería tienen precedencia sobre nombres.
 - `server/registries/` separa HTTPS público con DNS fijado, credenciales por origen, compilación WASM en worker, Chrome opaco y persistencia privada. Código remoto nunca se importa en Node. Ejecución y extracción usan mundos distintos; Inter va incorporada, no depende de red. CPU/RSS se vigilan con terminación, no son cuotas duras del SO.
 - Preparar/comprobar produce una vista previa sin escribir diseños. Confirmar usa revisión/CAS e intención durable; no-op conserva undo/redo. Un fallo de confirmación no autoriza replay. Las bases efectivas se guardan al aplicar/usar, no al cancelar previews. Retención: 16 revisiones remotas protegiendo instalada/fijada; hasta 128 bases efectivas protegiendo los vínculos activos.
