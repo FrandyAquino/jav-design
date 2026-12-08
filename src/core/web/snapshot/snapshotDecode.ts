@@ -51,6 +51,7 @@
  * caja sin girar (D3).
  */
 import { readSnapshot } from "./snapshotRead.ts";
+import { normalizeDeviceScale } from "./snapshotScale.ts";
 import { type HelperData, readHelper } from "./snapshotDecodeHelper.ts";
 import { lineTopShift, placeText } from "./snapshotDecodeText.ts";
 import { createWebImageList, webFieldLookOf, webFitOf, webFlexOf, webFontOf, webImageOf, webPageBgOf, webStyleOf, type WebImageList } from "./snapshotStyle.ts";
@@ -123,7 +124,8 @@ function isView(v: unknown): v is SnapshotView {
  * Lanza `SnapshotError` (`contract`/`tooBig` del lector, `empty` si no hay raíz).
  */
 export function planDecode(input: unknown, opts: DecodeOptions): PlannedDecode {
-  const view = isView(input) ? input : readSnapshot(input);
+  // Escritorio (Electron): geometría en píxeles físicos → px CSS antes de componer (`snapshotScale.ts`).
+  const view = normalizeDeviceScale(isView(input) ? input : readSnapshot(input), opts.viewport);
   const tree = composeTree(view, composeOptions(opts));
   if (tree.selector === "missing") throw new SnapshotError("empty", "decodificar: el selector no está en el snapshot");
   // Sin raíz, pero con un candidato a capa superior sin subir (modal `absolute` bajo un ancestro con `opacity: 0`): aún
