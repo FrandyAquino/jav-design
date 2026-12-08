@@ -19,7 +19,12 @@ import { type FakeHeaded, type FakeScenario, alive, readFakeLog, sendControl, wr
 const CANARY = "CANARIO-066-T7";
 const FORMULARIO = join(import.meta.dirname, "../../fixtures/web-capture/snapshots/formulario.json");
 const dir = mkdtempSync(join(tmpdir(), "jav-headed-source-"));
-after(() => rmSync(dir, { recursive: true, force: true }));
+/** Sesiones abiertas: se cierran siempre, aunque una prueba falle antes de su `dispose()` (no deja Chrome vivo). */
+const sessions: { dispose(): Promise<void> }[] = [];
+after(async () => {
+  for (const s of sessions) await s.dispose().catch(() => {});
+  rmSync(dir, { recursive: true, force: true });
+});
 let n = 0;
 
 interface Ctx {
@@ -60,6 +65,7 @@ function setup(scenario: Omit<FakeScenario, "log" | "headed"> & { headed?: Omit<
     log: (code) => logs.push(code),
     ...extra,
   });
+  sessions.push(session);
   session.onView((v) => views.push(v.state));
   return {
     session,

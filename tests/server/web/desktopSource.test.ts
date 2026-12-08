@@ -16,6 +16,7 @@ import { createDecoderPool } from "../../../src/server/web/decoderPool.ts";
 import { createDesktopBridge, DESKTOP_CAPTURE_PATH, DESKTOP_CAPTURE_TOKEN_HEADER, type DesktopBridge, routeUpgrades } from "../../../src/server/web/desktopBridge.ts";
 import { createDesktopCaptureSession, desktopSchemeOf, desktopViewUrlOf, pickedLabel, viewRectOf } from "../../../src/server/web/desktopSource.ts";
 import { captureLive } from "../../../src/server/web/liveExtract.ts";
+import { fakeJpegBase64 } from "../../helpers/jpegFixture.ts";
 
 const CANARY = "CANARIO-066-F4T4-VISTA";
 const FORMULARIO = join(import.meta.dirname, "../../fixtures/web-capture/snapshots/formulario.json");
@@ -31,7 +32,7 @@ const PARENT_OBJECT = "padre-1";
 /** Ruta que la página devuelve para el `<form>` (una etiqueta hostil que la sesión sanea); la prueba la cambia. */
 let formPath: unknown[] = ["body", "main", `x${CANARY}`, "form"];
 const EMPTY_HELPER = JSON.stringify({ v: 1, svg: [], backdrop: [], faces: [], missing: 0 });
-const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString("base64");
+const JPEG = fakeJpegBase64(390, 844);
 
 /** Respuestas CDP comunes al escritorio falso y al cliente en proceso. `"raw"` = bytes del snapshot. */
 function reply(method: string, params: CdpParams): CdpParams | "raw" {

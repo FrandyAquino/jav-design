@@ -120,8 +120,8 @@ const H = cfg.headed || null;
 const tabs = H ? (H.tabs || [{ targetId: "T1", sessionId: "S1", url: "about:blank" }]).map((t) => ({ ...t })) : [];
 const tabBySession = (sid) => tabs.find((t) => t.sessionId === sid);
 const pageInfo = (t) => ({ targetId: t.targetId, type: "page", url: t.url, title: "", attached: true, browserContextId: "B1" });
-// Un JPEG mínimo (SOI + EOI): el fantasma solo comprueba base64 y tamaño.
-const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString("base64");
+// Un JPEG mínimo con SOF0 de 1280×800 (fantasma de 1440×900 a escala 1280/1440): el fantasma lee sus dimensiones.
+const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x03, 0x20, 0x05, 0x00, 0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01, 0xff, 0xd9]).toString("base64");
 if (H) {
   let offset = 0;
   setInterval(() => {

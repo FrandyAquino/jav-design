@@ -67,19 +67,40 @@ export interface LayoutMetrics {
   /** Relación visual física ÷ CSS redondeada (informes; incluye el zoom de pellizco). */
   dpr: number;
   /**
-   * Píxeles físicos por px CSS de la geometría del snapshot y de las capturas de pantalla: `layoutViewport` ÷
-   * `cssLayoutViewport` (la misma métrica en las dos unidades), sin redondear. Escala de pantalla × zoom de página;
-   * el pellizco no la cambia. 1 si falta o sale de `DEVICE_SCALE_RANGE`.
+   * Píxeles físicos por px CSS de la geometría del snapshot y de las capturas de pantalla (escala de pantalla × zoom
+   * de página; el pellizco no la cambia). Ver `deviceScaleOf`. 1 si falta o sale de `DEVICE_SCALE_RANGE`.
    */
   deviceScale: number;
-  /** Origen del viewport de layout en px CSS de documento (con pellizco no coincide con `region`). */
-  layout: { x: number; y: number };
+  /** Zoom de página (`cssVisualViewport.zoom`): px CSS → DIP, la unidad del `clip` de `Page.captureScreenshot`. */
+  zoom: number;
+  /** Viewport de layout en px CSS de documento (con pellizco no coincide con `region`); «Página entera» usa su tamaño. */
+  layout: LiveRegion;
 }
 
 /**
- * `Page.getLayoutMetrics` → región visible (px CSS de documento), escala de dispositivo y origen del viewport de
+ * Escala de dispositivo con las métricas de `Page.getLayoutMetrics`. `layoutViewport` ÷ `cssLayoutViewport` no cambia
+ * con el pellizco, pero CDP da esos anchos redondeados a enteros (con zoom de página, 1602 / 696 = 2,3017 en vez de
+ * 2,3: a 60 000 px de scroll son 45 px de error). `visualViewport` ÷ `cssVisualViewport` sí es fraccionario: se usa
+ * cuando cuadra con el de layout dentro de su error de redondeo; si no (pellizco, campos raros), el de layout.
+ */
+function deviceScaleOf(out: CdpParams, visualCssW: number): number {
+  const visualDevice = finite(rec(out.visualViewport).clientWidth, 1, WEB_MAX_COORD * 16);
+  const layoutCssW = finite(rec(out.cssLayoutViewport).clientWidth, 1, WEB_MAX_COORD);
+  const layoutDevice = finite(rec(out.layoutViewport).clientWidth, 1, WEB_MAX_COORD * 16);
+  const fine = visualDevice !== null ? visualDevice / visualCssW : null;
+  // Sin el par de layout no hay con qué descartar el pellizco: escala 1 (Chrome y Electron siempre lo mandan).
+  if (layoutCssW === null || layoutDevice === null) return 1;
+  const coarse = layoutDevice / layoutCssW;
+  // Error del cociente de dos enteros redondeados (±0,5 cada uno), con margen.
+  const slack = coarse * (1 / layoutCssW + 1 / layoutDevice);
+  const scale = fine !== null && Math.abs(fine - coarse) <= slack ? fine : coarse;
+  return isDeviceScale(scale) ? scale : 1;
+}
+
+/**
+ * `Page.getLayoutMetrics` → región visible (px CSS de documento), escala de dispositivo, zoom de página y viewport de
  * layout. Respuesta sin `cssVisualViewport` utilizable → `convert` (no hay nada fiable que recortar); lo demás que
- * falte o no cuadre cae a valores neutros (escala 1, layout = región).
+ * falte o no cuadre cae a valores neutros (escala y zoom 1, layout = región).
  */
 export function readLayoutMetrics(out: CdpParams): LayoutMetrics {
   const css = rec(out.cssVisualViewport);
@@ -91,37 +112,48 @@ export function readLayoutMetrics(out: CdpParams): LayoutMetrics {
   const device = finite(rec(out.visualViewport).clientWidth, 1, WEB_MAX_COORD * 16);
   const ratio = device !== null ? device / w : 1;
   const dpr = ratio >= 0.5 && ratio <= 8 ? Math.round(ratio * 100) / 100 : 1;
+  const zoom = finite(css.zoom, 0.1, 16) ?? 1;
 
   const cssLayout = rec(out.cssLayoutViewport);
-  const layoutW = finite(cssLayout.clientWidth, 1, WEB_MAX_COORD);
-  const layoutDevice = finite(rec(out.layoutViewport).clientWidth, 1, WEB_MAX_COORD * 16);
-  const scale = layoutW !== null && layoutDevice !== null ? layoutDevice / layoutW : 1;
-  const deviceScale = isDeviceScale(scale) ? scale : 1;
   const lx = finite(cssLayout.pageX, -WEB_MAX_COORD, WEB_MAX_COORD);
   const ly = finite(cssLayout.pageY, -WEB_MAX_COORD, WEB_MAX_COORD);
-  const layout = lx !== null && ly !== null ? { x: lx, y: ly } : { x, y };
-  return { region: { x, y, w, h }, dpr, deviceScale, layout };
+  const lw = finite(cssLayout.clientWidth, 1, WEB_MAX_COORD);
+  const lh = finite(cssLayout.clientHeight, 1, WEB_MAX_COORD);
+  // CDP redondea el viewport de layout a enteros; a menos de un píxel del visual es el mismo origen (sin pellizco) y
+  // se toma el fraccionario, o los fijos saldrían desplazados ese redondeo.
+  const near = (a: number, b: number) => (Math.abs(a - b) < 1 ? b : a);
+  const layout = lx !== null && ly !== null && lw !== null && lh !== null ? { x: near(lx, x), y: near(ly, y), w: near(lw, w), h: near(lh, h) } : { x, y, w, h };
+  return { region: { x, y, w, h }, dpr, deviceScale: deviceScaleOf(out, w), zoom, layout };
 }
 
-/** Ancho y alto de un JPEG (primer marcador SOF), o `null` si no se encuentra. Solo lee cabeceras. */
+/**
+ * Ancho y alto de un JPEG (primer marcador SOF), o `null` si no se encuentra o la cabecera no cuadra. Solo lee
+ * cabeceras y nunca fuera del búfer: cada segmento tiene que caber entero y el SOF medir `8 + 3 × componentes`.
+ */
 export function jpegSize(bytes: Uint8Array): { w: number; h: number } | null {
   if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
   let i = 2;
-  while (i + 9 < bytes.length) {
+  while (i + 4 <= bytes.length) {
     if (bytes[i] !== 0xff) return null;
     const marker = bytes[i + 1]!;
     if (marker === 0xff) {
+      // Relleno entre marcadores.
       i++;
       continue;
     }
+    // Marcadores sin segmento (RSTn, SOI, TEM) no van antes del SOF; EOI o SOS sin SOF → no hay tamaño.
+    if (marker === 0xd9 || marker === 0xda || marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) return null;
     const len = (bytes[i + 2]! << 8) | bytes[i + 3]!;
+    if (len < 2 || i + 2 + len > bytes.length) return null;
     // SOF0–SOF15 salvo DHT (C4), JPG (C8) y DAC (CC).
     if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+      if (len < 8) return null;
+      const components = bytes[i + 9]!;
+      if (components < 1 || len !== 8 + 3 * components) return null;
       const h = (bytes[i + 5]! << 8) | bytes[i + 6]!;
       const w = (bytes[i + 7]! << 8) | bytes[i + 8]!;
       return w > 0 && h > 0 ? { w, h } : null;
     }
-    if (len < 2) return null;
     i += 2 + len;
   }
   return null;
@@ -216,18 +248,20 @@ export async function captureLive(
     frozen = true;
     await send("Animation.setPlaybackRate", { playbackRate: 0 });
 
-    const { region: visible, dpr, deviceScale, layout } = await timed("metrics", async () => readLayoutMetrics(await send("Page.getLayoutMetrics", {})));
+    const { region: visible, dpr, deviceScale, zoom, layout } = await timed("metrics", async () => readLayoutMetrics(await send("Page.getLayoutMetrics", {})));
 
     // Fantasma (D9): la región visible tal cual se ve, sin `captureBeyondViewport` (no relayout ni scroll). Chrome
     // devuelve `clip × scale × deviceScale` píxeles: el tope se calcula con el tamaño físico.
     await timed("ghost", async () => {
-      const scale = Math.min(1, LIVE_CAPTURE_LIMITS.ghostMaxPx / (Math.max(visible.w, visible.h) * deviceScale));
+      // Un píxel de margen: Chrome puede redondear hacia arriba y el JPEG se comprueba contra el tope exacto.
+      const scale = Math.min(1, (LIVE_CAPTURE_LIMITS.ghostMaxPx - 1) / (Math.max(visible.w, visible.h) * deviceScale));
       let shot: CdpParams;
       try {
         shot = await send("Page.captureScreenshot", {
           format: "jpeg",
           quality: LIVE_CAPTURE_LIMITS.ghostQuality,
-          clip: { x: visible.x, y: visible.y, width: visible.w, height: visible.h, scale },
+          // El `clip` va en DIP (px CSS × zoom de página); la imagen sale con `deviceScale` píxeles por px CSS.
+          clip: { x: visible.x * zoom, y: visible.y * zoom, width: visible.w * zoom, height: visible.h * zoom, scale },
         });
       } catch (e) {
         if (signal.aborted || client.closed()) throw e;
@@ -243,7 +277,7 @@ export async function captureLive(
       const jpeg = new Uint8Array(Buffer.from(data, "base64"));
       // El tamaño real del JPEG, no el esperado: si se pasa del tope (escala mal medida), no hay fantasma.
       const size = jpegSize(jpeg);
-      if (!size || Math.max(size.w, size.h) > LIVE_CAPTURE_LIMITS.ghostMaxPx + 1) {
+      if (!size || Math.max(size.w, size.h) > LIVE_CAPTURE_LIMITS.ghostMaxPx) {
         hooks.log("ghostSkipped");
         return;
       }
@@ -294,7 +328,8 @@ export async function captureLive(
         target,
         job,
         selector: null,
-        viewport: { w: visible.w, h: visible.h },
+        // «Página entera» y «Elemento» se maquetan con el viewport de layout (con pellizco, el visual es más pequeño).
+        viewport: region === "viewport" ? { w: visible.w, h: visible.h } : { w: layout.w, h: layout.h },
         ...(region === "viewport" ? { crop: { ...visible, layoutX: layout.x, layoutY: layout.y } } : {}),
         ...(deviceScale !== 1 ? { deviceScale } : {}),
         // Fase 4 · «Elemento» (F4-T4): la raíz es el elemento elegido, sin selector.
