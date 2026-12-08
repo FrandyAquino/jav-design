@@ -155,10 +155,10 @@ function fixtureHandler(origin: string, otherOrigin: string) {
       res.write(": conexión abierta\n\n");
       return;
     }
-    if (navigationCheck && path === "/m2-shell.html") return send(200, "text/html", html('<main></main><script>window.feed = new EventSource("/m2-events")</script>'));
+    if (navigationCheck && path === "/m2-shell.html") return send(200, "text/html", html('<style>body,main{display:contents}</style><main></main><script>window.feed = new EventSource("/m2-events")</script>'));
     if (navigationCheck && path === "/m2-vector.html") return send(200, "text/html", html('<svg width="120" height="80" viewBox="0 0 120 80"><path fill="red" d="M0 0h120v80H0z"/></svg>'));
     if (navigationCheck && path === "/m2-entry") { res.writeHead(302, { location: "/m2-shell.html" }); res.end(); return; }
-    if (navigationCheck && path === "/m2-app.html") return send(200, "text/html", html('<h1>Catálogo</h1><img src="/m2-missing.png" width="80" height="40">'));
+    if (navigationCheck && path === "/m2-app.html") return send(200, "text/html", html('<style>body{display:contents}</style><h1>Catálogo</h1><img src="/m2-missing.png" width="80" height="40">'));
     if (path === "/__hits") return send(200, "application/json", JSON.stringify(hits));
     if (path === "/probe.html")
       return send(200, "text/html; charset=utf-8", html(`<h1>Sonda ${CANARY_PAGE}</h1><p id="t">Texto de prueba</p><img src="/pixel.png" width="8" height="8" alt="x"><iframe src="${otherOrigin}/frame.html" width="300" height="80"></iframe>`));

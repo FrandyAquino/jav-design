@@ -14,17 +14,24 @@ export const READINESS_SAMPLE = String.raw`/* javReadinessSample */ new Promise(
     const body = document.body, root = document.documentElement;
     const decoded = globalThis.__javReadinessImages ??= new WeakMap();
     let decodeBudget = 24;
-    const bounds = body?.getBoundingClientRect();
     let usable = false, pending = document.fonts?.status === 'loading' ? 1 : 0, failed = 0, shape = 0;
-    if (body && bounds && Number.isFinite(bounds.width) && bounds.width > 0) {
+    if (body) {
       const walk = document.createTreeWalker(body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
       for (let i = 0, node; i < 512 && (node = walk.nextNode()); i++) {
         const element = node.nodeType === 1 ? node : node.parentElement;
         if (!element) continue;
         const tag = element.localName;
         if (/^(script|style|noscript|template)$/.test(tag)) continue;
-        const rect = element.getBoundingClientRect();
-        if (!(rect.width > 0 && rect.height > 0 && Number.isFinite(rect.height))) continue;
+        const text = node.nodeType === 3 && /\S/.test(node.data.slice(0, 512));
+        let rect = element.getBoundingClientRect();
+        // El padre con display:contents no tiene caja, pero sus glifos sí.
+        if (text && !rect.width && getComputedStyle(element).display === 'contents') {
+          const range = document.createRange();
+          range.setStart(node, 0);
+          range.setEnd(node, Math.min(node.length, 512));
+          rect = range.getBoundingClientRect();
+        }
+        if (!(rect.width > 0 && rect.height > 0 && Number.isFinite(rect.width) && Number.isFinite(rect.height))) continue;
         const css = getComputedStyle(element);
         if (css.visibility !== 'visible' || css.opacity === '0') continue;
         const image = tag === 'img';
@@ -46,7 +53,7 @@ export const READINESS_SAMPLE = String.raw`/* javReadinessSample */ new Promise(
             }
           }
         }
-        if (node.nodeType === 3 && /\S/.test(node.data.slice(0, 512)) ||
+        if (text ||
             /^(img|svg|canvas|input|button|video|iframe|select|textarea)$/.test(tag) ||
             css.backgroundImage !== 'none' || css.backgroundColor !== 'rgba(0, 0, 0, 0)') usable = true;
         shape = (Math.imul(shape, 31) + Math.round(rect.width) + Math.round(rect.height) + element.childElementCount) >>> 0;

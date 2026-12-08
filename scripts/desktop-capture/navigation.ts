@@ -56,6 +56,7 @@ export async function checkNavigation({ fixture, send, reply, lastState, openPag
   assert.equal((await take()).ok, false);
   const shell = await openPage(fixture + "/m2-shell.html");
   try {
+    assert.equal(await shell.eval("document.body.getBoundingClientRect().width"), 0);
     await shell.eval("document.querySelector('main').textContent = 'Ruta preparada'; true");
     await waitFor("contenido después de hidratar, con SSE abierto", r => r.phase === "ready");
     assert.equal(await shell.eval("window.feed.readyState"), 1);
@@ -71,6 +72,8 @@ export async function checkNavigation({ fixture, send, reply, lastState, openPag
   const partial = await waitFor("página con recurso ausente", r => r.phase === "partial" && r.usable && r.failed > 0);
   const page = await openPage(fixture + "/m2-app.html");
   try {
+    assert.equal(await page.eval("document.body.getBoundingClientRect().width"), 0);
+    assert.ok(await page.eval("document.querySelector('h1').getBoundingClientRect().width > 0"));
     const delayed = await send({ type: "capture:take", operationId: randomUUID(), operationSeq: ++operationSeq, region: "page", delayMs: 3000, expectedGeneration: partial.generation });
     await reply("capture:countdown", delayed.ref);
     await page.eval("history.pushState({}, '', '#segunda')");
