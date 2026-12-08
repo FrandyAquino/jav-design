@@ -682,3 +682,4 @@ Resultados y números en `docs/sprints/sprint-07-distribution.md` › «Vista de
 ## Importación desde el navegador · tarjeta editable
 
 - [x] M1 · Elegir el botón, subir a la tarjeta, importarla con sus fuentes en un único paso de deshacer, editar y descargar el sitio de la revisión confirmada. Acreditación nativa: `scripts/check-desktop-capture.ts --selected-card`. Implementación: `aabbe9d6`.
+- [x] M2 · Distinguir navegación, estabilización y carga parcial; detener, reintentar y recuperar el resultado de la toma sin duplicarla. Prueba nativa: `scripts/check-desktop-capture.ts --navigation`. Implementación: `f60c496d`.
