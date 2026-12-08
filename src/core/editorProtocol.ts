@@ -122,7 +122,11 @@ export const LIVE_CAPTURE_LIMITS = Object.freeze({
 //                                                   con el buscador de los ajustes (`core/web/captureSearch.ts`).
 //   capture:history {ref}                         → capture:history {ref, ok, entries: CaptureHistoryEntry[]}
 //   capture:historyDelete {ref, id} | {ref, all: true} → capture:history {ref, ok, entries}
-//   capture:parent {ref}                          → capture:picked {ref, ok, label?}: sube al elemento padre del elegido
+//   capture:parent {ref, levels?}                 → capture:picked {ref, ok, label?, path?}: sube `levels` niveles
+//                                                   (1 si falta; entero de 1 a `pathDepth`) desde el elegido, sin pasar
+//                                                   de `<body>`
+//   capture:picked gana `path`: etiquetas HTML de `<body>` (o del antepasado más lejano dentro de `pathDepth`) hasta el
+//                                                   elegido, incluido. Solo nombres de etiqueta (`[a-z0-9-]`), como `label`
 //   capture:saveSettings gana `engine` (lista cerrada) y `capture:settings` lo devuelve en `settings.engine`
 //   capture:state gana {loading, loadError} con la vista integrada (`loadError` de `CAPTURE_LOAD_ERRORS` o null)
 
@@ -150,6 +154,8 @@ export const DESKTOP_CAPTURE_LIMITS = Object.freeze({
   urlChars: 2048,
   /** Etiqueta HTML del elemento elegido (`[a-z0-9-]`). */
   tagChars: 32,
+  /** Niveles de la ruta de `capture:picked` (y tope de `levels` de `capture:parent`). */
+  pathDepth: 32,
   /** Nombre de la carpeta abierta (una línea). */
   folderLabelChars: 60,
 });

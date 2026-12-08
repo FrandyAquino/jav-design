@@ -117,10 +117,15 @@ export interface CaptureViewRect {
   h: number;
 }
 
+/** Elemento elegido: etiqueta «{etiqueta} · {w}×{h}» y ruta (`body` … elegido), ambas ya comprobadas. */
+export interface CapturePicked {
+  label: string;
+  path: string[];
+}
+
 export interface CapturePickHandle {
   ref: string;
-  /** Etiqueta «{etiqueta} · {w}×{h}» ya comprobada. */
-  promise: Promise<string>;
+  promise: Promise<CapturePicked>;
   /** `capture:cancel` con el mismo `ref` y rechazo con `CaptureCanceled`. */
   cancel(): void;
 }
@@ -269,6 +274,20 @@ export function captureViewOf(msg: Record<string, unknown>): CaptureView | null 
 const PICK_LABEL = new RegExp(`^[a-z0-9-]{1,${DESKTOP_CAPTURE_LIMITS.tagChars}} · \\d{1,6}×\\d{1,6}$`);
 export function capturePickLabelOf(x: unknown): string | null {
   return typeof x === "string" && PICK_LABEL.test(x) ? x : null;
+}
+
+/**
+ * Ruta de `capture:picked`: solo nombres de etiqueta HTML (`[a-z0-9-]`), como mucho `pathDepth`. Si falta o no es
+ * válida, la etiqueta del elegido sola (la ruta nunca sale vacía con un elegido).
+ */
+const PATH_TAG = new RegExp(`^[a-z][a-z0-9-]{0,${DESKTOP_CAPTURE_LIMITS.tagChars - 1}}$`);
+export function capturePickPathOf(x: unknown, label: string): string[] {
+  const own = [label.split(" · ")[0]!];
+  if (!Array.isArray(x) || x.length === 0 || x.length > DESKTOP_CAPTURE_LIMITS.pathDepth) return own;
+  if (!x.every((t) => typeof t === "string" && PATH_TAG.test(t))) return own;
+  // La ruta acaba en el elegido: una que no coincide con la etiqueta no se enseña.
+  if (x[x.length - 1] !== own[0]) return own;
+  return x as string[];
 }
 
 /** Nombre de la carpeta de `capture:folder`: una línea, sin controles, ≤ `folderLabelChars`; si no, null. */
@@ -488,9 +507,10 @@ export function createCaptureClient(transport: CaptureTransport) {
       if (!query) return rejected();
       return start<{ blocked: CaptureBlockKind | null }>("capture:search", KIND.navigate, { query }, CAPTURE_CLIENT_TIMEOUTS.navigate).promise;
     },
-    /** «Elemento padre»: el padre del elegido pasa a ser el elegido; resuelve con su etiqueta. */
-    parent(): Promise<string> {
-      return start<string>("capture:parent", KIND.pick, {}, CAPTURE_CLIENT_TIMEOUTS.parent).promise;
+    /** «Elemento padre» / ruta: el antepasado `levels` niveles arriba (1 por defecto) pasa a ser el elegido. */
+    parent(levels = 1): Promise<CapturePicked> {
+      if (!Number.isSafeInteger(levels) || levels < 1 || levels > DESKTOP_CAPTURE_LIMITS.pathDepth) return rejected();
+      return start<CapturePicked>("capture:parent", KIND.pick, levels === 1 ? {} : { levels }, CAPTURE_CLIENT_TIMEOUTS.parent).promise;
     },
     /** Historial (más recientes primero). */
     history(): Promise<CaptureHistoryEntry[]> {
@@ -511,7 +531,7 @@ export function createCaptureClient(transport: CaptureTransport) {
     pick(): CapturePickHandle {
       let ref = "";
       const cancelOnServer = () => void transport.send({ type: "capture:cancel", ref });
-      const started = start<string>("capture:pick", KIND.pick, {}, CAPTURE_CLIENT_TIMEOUTS.pick, { onTimeout: cancelOnServer });
+      const started = start<CapturePicked>("capture:pick", KIND.pick, {}, CAPTURE_CLIENT_TIMEOUTS.pick, { onTimeout: cancelOnServer });
       ref = started.ref;
       return {
         ref,
@@ -589,7 +609,7 @@ export function createCaptureClient(transport: CaptureTransport) {
         }
         case "capture:picked": {
           const label = msg.ok === true ? capturePickLabelOf(msg.label) : null;
-          return reply(KIND.pick, label !== null, label);
+          return reply(KIND.pick, label !== null, label === null ? null : { label, path: capturePickPathOf(msg.path, label) });
         }
         case "capture:deviceChanged":
           return reply(KIND.device, msg.ok === true, undefined);

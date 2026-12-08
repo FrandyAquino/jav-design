@@ -51,6 +51,8 @@ interface HookCfg {
   /** Navegador integrado: historial que contesta `capture:history` y etiqueta de «Elemento padre». */
   history?: readonly { id: string; kind: "visit" | "search"; text: string; at: number }[];
   parentLabel?: string;
+  /** Ruta que contesta `capture:parent` (miga de pan). */
+  parentPath?: readonly string[];
   engine?: string;
 }
 
@@ -72,7 +74,7 @@ export const CAPTURE_HOOK = `(() => {
   (window.__javSendFilters ??= []).push((m) => {
     if (!window.__javCaptureOn || !m || typeof m.type !== "string" || !m.type.startsWith("capture:")) return false;
     const cfg = window.__javCaptureCfg;
-    window.__javCaptureLog.sent.push({ type: m.type, ref: m.ref ?? null, region: m.region, delayMs: m.delayMs, remember: m.remember, componentize: m.componentize, x: m.x, y: m.y, w: m.w, h: m.h, device: m.device, op: m.op, url: m.url, query: m.query, id: m.id, all: m.all, engine: m.engine });
+    window.__javCaptureLog.sent.push({ type: m.type, ref: m.ref ?? null, region: m.region, delayMs: m.delayMs, remember: m.remember, componentize: m.componentize, x: m.x, y: m.y, w: m.w, h: m.h, device: m.device, op: m.op, url: m.url, query: m.query, id: m.id, all: m.all, engine: m.engine, levels: m.levels });
     const view = () => cfg.embedded ? { source: "desktop", embedded: true, canBack: cfg.canBack === true, canForward: cfg.canForward === true, picked: cfg.picked === true, devtools: false } : {};
     switch (m.type) {
       case "capture:open":
@@ -108,7 +110,7 @@ export const CAPTURE_HOOK = `(() => {
         later({ type: "capture:history", ref: m.ref, ok: true, entries: cfg.history }, 20);
         break;
       case "capture:parent":
-        later({ type: "capture:picked", ref: m.ref, ok: true, label: cfg.parentLabel ?? "section · 1200×640" });
+        later({ type: "capture:picked", ref: m.ref, ok: true, label: cfg.parentLabel ?? "section · 1200×640", ...(cfg.parentPath ? { path: cfg.parentPath } : {}) });
         break;
       case "capture:clearData":
         cfg.browserOpen = false;
@@ -197,7 +199,7 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
   const bar = (p: Page) => p.eval<BarInfo | null>(BAR_INFO);
   const inject = (p: Page, msg: Record<string, unknown>) => p.eval<boolean>(`window.__javInject?.(${JSON.stringify(msg)}) ?? false`);
   const held = (p: Page, kind: "open" | "take" | "pick") => p.eval<string | null>(`window.__javCaptureHeld?.${kind} ?? null`);
-  type Sent = { type: string; ref: string | null; region?: string; delayMs?: number; remember?: boolean; componentize?: boolean; x?: number; y?: number; w?: number; h?: number; device?: string; op?: string; url?: string; query?: string; id?: string; all?: boolean; engine?: string };
+  type Sent = { type: string; ref: string | null; region?: string; delayMs?: number; remember?: boolean; componentize?: boolean; x?: number; y?: number; w?: number; h?: number; device?: string; op?: string; url?: string; query?: string; id?: string; all?: boolean; engine?: string; levels?: number };
   const log = (p: Page) => p.eval<{ sent: Sent[]; fromServer: string[] }>(`window.__javCaptureLog ?? { sent: [], fromServer: [] }`);
   const clickBarButton = (p: Page, text: string) =>
     p.eval<boolean>(`(() => { const el = [...(${BAR}?.querySelectorAll("button") ?? [])].find((b) => b.textContent.trim() === ${JSON.stringify(text)} || b.getAttribute("aria-label") === ${JSON.stringify(text)}); if (!el) return false; ${CLICK} return true; })()`);
@@ -408,7 +410,7 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
         invalid: input?.getAttribute("aria-invalid") ?? null,
         folderText: folder?.querySelector("span")?.textContent.trim() || null,
         buttons: [...g.querySelectorAll("button")].filter((b) => !b.closest('[role="radiogroup"]')).map((b) => ({ label: b.getAttribute("aria-label"), disabled: b.getAttribute("aria-disabled"), tip: b.getAttribute("data-tip"), pressed: b.getAttribute("aria-pressed") })),
-        overflow: [...g.querySelectorAll("*")].some((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && (b.right > r.right + 0.5 || b.left < r.left - 0.5); }) || r.right > c.right + 0.5 || r.left < c.left - 0.5,
+        overflow: [...g.querySelectorAll("*")].filter((e) => !e.closest(".sr-only, nav ol")).some((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && (b.right > r.right + 0.5 || b.left < r.left - 0.5); }) || r.right > c.right + 0.5 || r.left < c.left - 0.5,
         captureCut: !cap || cap.scrollWidth > cap.clientWidth + 0.5 || cap.getBoundingClientRect().width < 60,
       };
     })()`);
@@ -800,13 +802,15 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
         const sentRect = await lastRect(p);
         expect(NAME, !!slot && !!sentRect && sentRect.w > 0 && sameRect(sentRect, slot.area), `capture:viewRect ${JSON.stringify(sentRect)} frente a la zona ${JSON.stringify(slot?.area)}`);
         const e = await embeddedInfo(p);
-        expect(NAME, e?.layout === "icons", `disposición: ${e?.layout} (lienzo ${e?.canvas})`);
+        expect(NAME, e?.layout === "docked" && e.rows === 2, `disposición: ${e?.layout} · filas ${e?.rows} (panel ${e?.canvas})`);
         expect(NAME, e?.address === SHORT_URL && e.addressLabel === "Dirección", `dirección: ${JSON.stringify(e)}`);
         const nav = (label: string) => e?.buttons.find((b) => b.label === label);
         expect(NAME, nav("Atrás")?.disabled === null && nav("Atrás")?.tip === "Atrás", `Atrás: ${JSON.stringify(nav("Atrás"))}`);
         expect(NAME, nav("Adelante")?.disabled === "true" && nav("Adelante")?.tip === "Adelante. No hay página siguiente", `Adelante: ${JSON.stringify(nav("Adelante"))}`);
         expect(NAME, nav("Recargar")?.disabled === null, `Recargar: ${JSON.stringify(nav("Recargar"))}`);
-        expect(NAME, nav("Elegir elemento")?.pressed === "false" && nav("Abrir carpeta…")?.tip === "Abrir carpeta…", `elegir/carpeta: ${JSON.stringify(e?.buttons)}`);
+        expect(NAME, nav("Elegir elemento")?.pressed === "false" && !!nav("Opciones de captura"), `elegir/opciones: ${JSON.stringify(e?.buttons)}`);
+        const crumbEmpty = await p.eval<string>(`${BAR}?.querySelector("p[data-tip]")?.textContent.trim() ?? ""`);
+        expect(NAME, crumbEmpty === "Elige un elemento para ver su jerarquía", `ruta vacía: ${crumbEmpty}`);
         expect(NAME, !!e && !e.overflow && !e.captureCut, `desborde ${e?.overflow} · «Capturar» cortado ${e?.captureCut}`);
 
         // «Adelante» bloqueado no manda nada; «Atrás» sí (capture:nav back).
@@ -834,16 +838,20 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
         const navigate = (await log(p)).sent.filter((m) => m.type === "capture:navigate").at(-1);
         expect(NAME, navigate?.url === "https://example.com/tienda", `capture:navigate: ${JSON.stringify(navigate)}`);
 
-        // «Dispositivo»: el check cambia cuando el servidor lo confirma (capture:deviceChanged).
-        await pickMenuItem(p, `${BAR}?.querySelector('button[aria-label^="Dispositivo: "]')`, "Tablet · 768");
-        const device = await until(p, `${BAR}?.querySelector('button[aria-label="Dispositivo: Tablet · 768"]')`, 2000);
+        // «Dispositivo» (en «Opciones de captura»): el check cambia cuando el servidor lo confirma (capture:deviceChanged).
+        await pickMenuItem(p, `${BAR}?.querySelector('button[aria-label="Opciones de captura"]')`, "Tablet · 768");
+        const device = await until(p, `(${BAR}?.querySelector('button[aria-label="Opciones de captura"]')?.getAttribute("data-tip") ?? "").includes("Tablet · 768")`, 2000);
         const sentDevice = (await log(p)).sent.filter((m) => m.type === "capture:device").map((m) => m.device);
         expect(NAME, device && JSON.stringify(sentDevice) === '["tablet"]', `dispositivo: ${device} · enviados ${JSON.stringify(sentDevice)}`);
 
-        // «Abrir carpeta…»: el nombre queda en el tooltip (iconos) y se ve con texto en `-full`.
-        await clickLabel(p, "Abrir carpeta…");
-        const folder = await until(p, `${BAR}?.querySelector('button[aria-label="Abrir carpeta… Abierta: landing-local"]')`, 2000);
+        // «Abrir carpeta…» (en «Opciones de captura»): el menú enseña la carpeta abierta.
+        expect(NAME, await openOptions(p), "«Opciones de captura» no abrió");
+        await p.eval(`(() => { const el = [...document.querySelectorAll('[role="menu"][aria-label="Opciones de captura"] [role="menuitem"]')].find((b) => b.textContent.trim().startsWith("Abrir carpeta…")); if (!el) return false; ${CLICK} return true; })()`);
+        await p.wait(250);
+        expect(NAME, await openOptions(p), "«Opciones de captura» no volvió a abrir");
+        const folder = await until(p, `[...document.querySelectorAll('[role="menu"][aria-label="Opciones de captura"] [role="menuitem"]')].some((b) => b.textContent.includes("landing-local"))`, 2000);
         expect(NAME, folder, "«Abrir carpeta…» no muestra la carpeta abierta");
+        await p.key("Escape", "Escape", 27);
         await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
         await p.move(4, 400);
         await p.wait(200);
@@ -855,7 +863,7 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
         await p.viewport(2640, 1000);
         await p.wait(300);
         const full = await embeddedInfo(p);
-        expect(NAME, full?.layout === "full" && !full.overflow && !full.captureCut && full.folderText === "landing-local", `completa: ${JSON.stringify(full)}`);
+        expect(NAME, full?.layout === "docked" && !full.overflow && !full.captureCut, `ancha: ${JSON.stringify(full)}`);
         await shotAs(p, `${NAME}-full`);
         // DevTools abiertas: aviso fuera del rectángulo de la vista y «Capturar» bloqueado con el mismo texto.
         await p.viewport(2100, 1000);
@@ -883,7 +891,7 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
         await begin(p, { embedded: true });
         await openEmbedded(p, NAME);
         const e = await embeddedInfo(p);
-        expect(NAME, e?.layout === "stacked" && e.rows === 2, `disposición: ${JSON.stringify({ layout: e?.layout, rows: e?.rows, canvas: e?.canvas })}`);
+        expect(NAME, e?.layout === "docked" && e.rows === 2, `disposición: ${JSON.stringify({ layout: e?.layout, rows: e?.rows, canvas: e?.canvas })}`);
         expect(NAME, !!e && !e.overflow && !e.captureCut && e.addressWidth >= 96, `desborde ${e?.overflow} · «Capturar» cortado ${e?.captureCut} · dirección ${e?.addressWidth}px`);
         const slot = await slotInfo(p);
         expect(NAME, !!slot && slot.canvasWidth >= 319, `el lienzo bajó de 320 px: ${JSON.stringify(slot)}`);
@@ -922,8 +930,39 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
         await p.viewport(1840, 1000);
         await p.wait(300);
         const e = await embeddedInfo(p);
-        expect(NAME, e?.layout === "menu" && e.rows === 1 && !e.overflow && !e.captureCut, `a ${e?.canvas} px: ${JSON.stringify({ layout: e?.layout, rows: e?.rows, overflow: e?.overflow, cut: e?.captureCut })}`);
+        expect(NAME, e?.layout === "docked" && e.rows === 2 && !e.overflow && !e.captureCut, `a ${e?.canvas} px: ${JSON.stringify({ layout: e?.layout, rows: e?.rows, overflow: e?.overflow, cut: e?.captureCut })}`);
         await shotAs(p, `${NAME}-560`);
+        // Suelo de la zona (240 px): la fila de navegación cabe sin desbordar.
+        // Con poco sitio la zona baja hasta su suelo para dejar 320 px de lienzo.
+        await p.viewport(1060, 1000);
+        await p.wait(300);
+        const floor = await slotInfo(p);
+        const tiny = await embeddedInfo(p);
+        expect(NAME, floor?.width === 240 && !!tiny && !tiny.overflow && !tiny.captureCut, `a 240 px: ${JSON.stringify({ width: floor?.width, overflow: tiny?.overflow, cut: tiny?.captureCut })}`);
+        await shotAs(p, `${NAME}-240`);
+        // Capturando a 240 px: «Capturando…» y «Cancelar» bajan de fila si no caben; nada se sale.
+        await clickBarButton(p, "Capturar");
+        await until(p, `!!window.__javCaptureHeld?.take`, 2000);
+        await p.wait(200);
+        const busy = await embeddedInfo(p);
+        expect(NAME, !!busy && !busy.overflow && !busy.captureCut, `capturando a 240 px: ${JSON.stringify({ overflow: busy?.overflow, cut: busy?.captureCut })}`);
+        await shotAs(p, `${NAME}-240-running`);
+        // Cuenta atrás a 240 px: el contador baja a su línea y no pisa ningún botón de la fila.
+        await clickBarButton(p, "Cancelar");
+        await p.wait(200);
+        await pickMenuItem(p, `${BAR}?.querySelector('button[aria-label="Opciones de captura"]')`, "En 3 s");
+        await p.eval(`(window.__javCaptureHeld.take = null, true)`);
+        await clickBarButton(p, "Capturar");
+        await until(p, `!!window.__javCaptureHeld?.take`, 2000);
+        await inject(p, { type: "capture:countdown", ref: await held(p, "take"), seconds: 3 });
+        await p.wait(250);
+        const clash = await p.eval<{ counter: string | null; overlaps: string[] }>(`(() => { const c = ${BAR}?.querySelector("[data-capture-counter]"); if (!c) return { counter: null, overlaps: [] }; const r = c.getBoundingClientRect(); const hit = (b) => { const q = b.getBoundingClientRect(); return q.width > 0 && r.left < q.right && r.right > q.left && r.top < q.bottom && r.bottom > q.top; }; return { counter: c.textContent.trim(), overlaps: [...${BAR}.querySelectorAll("button")].filter(hit).map((b) => b.getAttribute("aria-label") ?? b.textContent.trim()) }; })()`);
+        const counting = await embeddedInfo(p);
+        expect(NAME, clash.counter === "Capturando en 3…" && clash.overlaps.length === 0 && !!counting && !counting.overflow, `cuenta atrás a 240 px: ${JSON.stringify({ clash, overflow: counting?.overflow })}`);
+        await shotAs(p, `${NAME}-240-countdown`);
+        await clickBarButton(p, "Cancelar");
+        await p.wait(200);
+        await pickMenuItem(p, `${BAR}?.querySelector('button[aria-label="Opciones de captura"]')`, "Al instante");
         notes[NAME] += ` · ${e?.canvas} px → ${e?.layout}`;
       },
       async (p) => {
@@ -1016,11 +1055,11 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
       async (p) => {
         const NAME = "capture-pick";
         const ref = await held(p, "pick");
-        await inject(p, { type: "capture:picked", ref, ok: true, label: "section · 1200×640" });
+        await inject(p, { type: "capture:picked", ref, ok: true, label: "section · 1200×640", path: ["body", "main", "section"] });
         await injectView(p, { picked: true });
         await p.wait(300);
-        const done = await p.eval<{ pressed: string | null; checked: string | null; radios: string[]; tip: string | null }>(`(() => { const el = ${BAR}?.querySelector('button[aria-label="Elegir elemento"]'); const radios = [...(${BAR}?.querySelectorAll('[role="radio"]') ?? [])]; return { pressed: el?.getAttribute("aria-pressed") ?? null, checked: radios.find((r) => r.getAttribute("aria-checked") === "true")?.getAttribute("data-value") ?? null, radios: radios.map((r) => r.getAttribute("data-value") ?? ""), tip: el?.getAttribute("data-tip") ?? null }; })()`);
-        expect(NAME, done.pressed === "false" && done.checked === "element" && done.radios.join("|") === "viewport|page|element" && done.tip === "Elegir elemento. Elegido: section · 1200×640", `elegido: ${JSON.stringify(done)}`);
+        const done = await p.eval<{ pressed: string | null; options: string | null; tip: string | null; current: string | null }>(`(() => { const el = ${BAR}?.querySelector('button[aria-label="Elegir elemento"]'); return { pressed: el?.getAttribute("aria-pressed") ?? null, options: ${BAR}?.querySelector('button[aria-label="Opciones de captura"]')?.getAttribute("data-tip") ?? null, tip: el?.getAttribute("data-tip") ?? null, current: ${BAR}?.querySelector('[aria-current="location"]')?.textContent.trim() ?? null }; })()`);
+        expect(NAME, done.pressed === "false" && !!done.options?.includes("Elemento") && done.tip === "Elegir elemento. Elegido: section · 1200×640" && done.current === "Sección1200×640", `elegido: ${JSON.stringify(done)}`);
         await clickBarButton(p, "Capturar");
         await until(p, `!!window.__javCaptureHeld?.take`, 2000);
         const take = (await log(p)).sent.filter((m) => m.type === "capture:take").at(-1);
@@ -1111,30 +1150,73 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
     ),
 
     ...barState(
-      "capture-pick-parent",
-      "Navegador integrado · con un elemento elegido aparece «Elemento padre» (ArrowUpToLine): manda capture:parent y la etiqueta nueva queda en «Elemento»",
+      "capture-breadcrumb",
+      "Navegador integrado · ruta de jerarquía del elegido (Página › Contenido principal › Sección › Enlace): el último es el elegido (aria-current) con su tamaño; pulsar un paso manda capture:parent {levels} y la ruta se recorta hasta él; sin clases, ids ni texto de la página",
       async (p, NAME) => {
         await p.eval(`(localStorage.removeItem(${JSON.stringify(SLOT_KEY)}), true)`);
         await p.viewport(2100, 1000);
-        await begin(p, { embedded: true, parentLabel: "main · 1440×2310" });
+        await begin(p, { embedded: true, parentLabel: "main · 1440×2310", parentPath: ["body", "main"] });
         await openEmbedded(p, NAME);
-        const parent = `${BAR}?.querySelector('button[aria-label="Elemento padre"]')`;
-        expect(NAME, !(await p.eval<boolean>(`!!${parent}`)), "«Elemento padre» sin nada elegido");
         await clickBarButton(p, "Elegir elemento");
         await until(p, `!!window.__javCaptureHeld?.pick`, 2000);
-        await inject(p, { type: "capture:picked", ref: await held(p, "pick"), ok: true, label: "section · 1200×640" });
+        await inject(p, { type: "capture:picked", ref: await held(p, "pick"), ok: true, label: "a · 96×40", path: ["body", "main", "section", "a"] });
         await injectView(p, { picked: true });
-        await until(p, `!!${parent}`, 2000);
-        await clickBarButton(p, "Elemento padre");
+        const nav = `${BAR}?.querySelector('nav[aria-label="Jerarquía del elemento elegido"]')`;
+        await until(p, `!!${nav}`, 2000);
+        const crumbs = () => p.eval<{ items: string[]; current: string | null }>(`(() => { const n = ${nav}; return { items: [...(n?.querySelectorAll("li:not([aria-hidden])") ?? [])].map((l) => l.textContent.trim()), current: n?.querySelector('[aria-current="location"]')?.textContent.trim() ?? null }; })()`);
+        const before = await crumbs();
+        expect(NAME, before.items.join("|") === "Página|Contenido principal|Sección|Enlace96×40" && before.current === "Enlace96×40", `ruta: ${JSON.stringify(before)}`);
+        // «Contenido principal» está dos niveles arriba del elegido.
+        await p.eval(`(() => { const el = ${nav}?.querySelector('button[aria-label="Contenido principal, etiqueta main"]'); if (!el) return false; ${CLICK} return true; })()`);
         await until(p, `(window.__javCaptureLog?.sent ?? []).some((m) => m.type === "capture:parent")`, 2000);
         await p.wait(300);
-        const info = await p.eval<{ tip: string | null; parentTip: string | null; checked: string | null }>(`(() => { const radios = [...(${BAR}?.querySelectorAll('[role="radio"]') ?? [])]; return { tip: ${BAR}?.querySelector('button[aria-label="Elegir elemento"]')?.getAttribute("data-tip") ?? null, parentTip: ${parent}?.getAttribute("data-tip") ?? null, checked: radios.find((r) => r.getAttribute("aria-checked") === "true")?.getAttribute("data-value") ?? null }; })()`);
-        expect(NAME, info.tip === "Elegir elemento. Elegido: main · 1440×2310" && info.checked === "element", `padre: ${JSON.stringify(info)}`);
+        const sent = (await log(p)).sent.filter((m) => m.type === "capture:parent");
+        const after = await crumbs();
+        expect(NAME, sent.length === 1 && sent[0]!.levels === 2, `capture:parent: ${JSON.stringify(sent)}`);
+        expect(NAME, after.items.join("|") === "Página|Contenido principal1440×2310" && after.current === "Contenido principal1440×2310", `tras subir: ${JSON.stringify(after)}`);
         await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
         await p.move(4, 400);
-        notes[NAME] = JSON.stringify(info);
+        // Captura con la ruta larga: vuelve a elegir el enlace.
+        await clickBarButton(p, "Elegir elemento");
+        await until(p, `(window.__javCaptureLog?.sent ?? []).filter((m) => m.type === "capture:pick").length === 2`, 2000);
+        await inject(p, { type: "capture:picked", ref: (await log(p)).sent.filter((m) => m.type === "capture:pick").at(-1)!.ref, ok: true, label: "a · 96×40", path: ["body", "main", "section", "a"] });
+        await p.wait(300);
+        await p.move(4, 400);
+        notes[NAME] = `${JSON.stringify(before)} → ${JSON.stringify(after)}`;
       },
       undefined,
+      async (p) => {
+        await p.viewport();
+        await p.eval(`(localStorage.removeItem(${JSON.stringify(SLOT_KEY)}), true)`);
+      },
+    ),
+
+    ...barState(
+      "capture-recents",
+      "Navegador integrado · sin página abierta: la vista nativa se oculta (capture:viewRect 0×0) y el panel enseña «Webs recientes» (solo visitas, sin repetir, host como título y ruta debajo); pulsar una manda capture:navigate con su dirección",
+      async (p, NAME) => {
+        await p.eval(`(localStorage.removeItem(${JSON.stringify(SLOT_KEY)}), true)`);
+        await p.viewport(2100, 1000);
+        await begin(p, { embedded: true, url: null, history: HISTORY });
+        await openEmbedded(p, NAME);
+        const listed = await until(p, `document.querySelectorAll('[data-capture-view] ul[aria-label="Webs recientes"] > li').length === 3`, 2000);
+        const rows = await p.eval<string[]>(`[...document.querySelectorAll('[data-capture-view] ul[aria-label="Webs recientes"] > li > button:first-child')].map((b) => b.getAttribute("aria-label") ?? "")`);
+        expect(NAME, listed && rows[0] === "Página: panaderia-brisa.es/pedidos" && !rows.some((r) => r.startsWith("Búsqueda")), `recientes: ${JSON.stringify(rows)}`);
+        const rect = await lastRect(p);
+        expect(NAME, rect?.w === 0 && rect.h === 0, `la vista nativa no se ocultó: ${JSON.stringify(rect)}`);
+        // Una carpeta local se abre sin pasar antes por ninguna web.
+        await p.eval(`(() => { const el = [...document.querySelectorAll("[data-capture-view] button")].find((b) => b.textContent.trim() === "Abrir carpeta…"); if (!el) return false; ${CLICK} return true; })()`);
+        await until(p, `(window.__javCaptureLog?.sent ?? []).some((m) => m.type === "capture:openFolder")`, 2000);
+        expect(NAME, (await log(p)).sent.some((m) => m.type === "capture:openFolder"), "«Abrir carpeta…» de la portada no mandó capture:openFolder");
+        notes[NAME] = JSON.stringify(rows);
+      },
+      async (p) => {
+        const NAME = "capture-recents";
+        await p.eval(`(() => { const el = document.querySelector('[data-capture-view] ul[aria-label="Webs recientes"] button[aria-label="Página: brisa-cafe.com/menu"]'); if (!el) return false; ${CLICK} return true; })()`);
+        await until(p, `(window.__javCaptureLog?.sent ?? []).some((m) => m.type === "capture:navigate")`, 2000);
+        const nav = (await log(p)).sent.filter((m) => m.type === "capture:navigate").at(-1);
+        expect(NAME, nav?.url === "https://brisa-cafe.com/menu", `capture:navigate: ${JSON.stringify(nav)}`);
+      },
       async (p) => {
         await p.viewport();
         await p.eval(`(localStorage.removeItem(${JSON.stringify(SLOT_KEY)}), true)`);

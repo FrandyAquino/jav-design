@@ -61,7 +61,7 @@ function NavButton({ icon: Icon, label, blocker, onClick, spin }: { icon: Lucide
       onClick={() => {
         if (!blocker) onClick();
       }}
-      className="flex size-[var(--control-height-md)] shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-control)] text-fg transition-colors duration-150 hover:bg-panel-hi aria-disabled:cursor-not-allowed aria-disabled:text-muted aria-disabled:hover:bg-transparent motion-reduce:transition-none"
+      className="flex size-[var(--control-height-md)] shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-control)] text-fg transition-colors @max-[300px]:size-7 duration-150 hover:bg-panel-hi aria-disabled:cursor-not-allowed aria-disabled:text-muted aria-disabled:hover:bg-transparent motion-reduce:transition-none"
     >
       {/* El spinner es estado (cargando): se mantiene con movimiento reducido. */}
       {spin ? <Loader2 size={14} aria-hidden className="animate-spin" /> : <Icon size={14} aria-hidden />}
@@ -102,18 +102,19 @@ export function CaptureNav({ s, counter, grow }: { s: NavState; counter: string 
   };
 
   return (
-    <div className={`flex min-w-0 items-center gap-0.5 ${grow ? "flex-1" : "flex-[1_1_360px]"}`}>
+    <div className={`flex min-w-0 items-center gap-0.5 @max-[300px]:flex-wrap ${grow ? "flex-1" : "flex-[1_1_360px]"}`}>
       <NavButton icon={ArrowLeft} label={BACK_LABEL} blocker={navBlocker("back", s)} onClick={() => navigateCapture("back")} />
       <NavButton icon={ArrowRight} label={FORWARD_LABEL} blocker={navBlocker("forward", s)} onClick={() => navigateCapture("forward")} />
       <NavButton icon={RotateCw} label={RELOAD_LABEL} blocker={navBlocker("reload", s)} onClick={() => navigateCapture("reload")} spin={s.navigating || s.loading} />
       {counter ? (
-        <span className="ml-1 flex min-w-24 flex-1 items-center gap-1.5 text-[12px] tabular-nums" data-tip={page ? `${page.tip} · ${counter}` : counter}>
+        // Panel estrecho: la cuenta atrás baja a su propia línea (nunca se corta ni pisa los botones).
+        <span className="ml-1 flex min-w-24 flex-1 items-center gap-1.5 text-[12px] tabular-nums @max-[300px]:order-last @max-[300px]:ml-0 @max-[300px]:basis-full @max-[300px]:px-1" data-tip={page ? `${page.tip} · ${counter}` : counter}>
           {page && <span className="min-w-0 truncate text-muted">{page.text}</span>}
           {page && <span aria-hidden className="shrink-0 text-muted">·</span>}
           <span data-capture-counter="" className="shrink-0 whitespace-nowrap text-fg">{counter}</span>
         </span>
       ) : (
-        <div className="relative ml-1 flex min-w-24 flex-1">
+        <div className="relative ml-1 flex min-w-24 flex-1 @max-[300px]:min-w-12">
           <input
             type="text"
             inputMode="url"
@@ -143,7 +144,7 @@ export function CaptureNav({ s, counter, grow }: { s: NavState; counter: string 
               setCaptureSuggest({ open: true, active: -1 });
             }}
             onBlur={() => setCaptureSuggest({ open: false })}
-            className={`${inputStyles.input} jav-field h-[var(--control-height-md)] min-w-24 flex-1 truncate px-2! text-[12px]! motion-reduce:transition-none`}
+            className={`${inputStyles.input} jav-field h-[var(--control-height-md)] min-w-24 flex-1 truncate px-2! text-[12px]! motion-reduce:transition-none @max-[300px]:min-w-12`}
           />
           {expanded && <Suggestions id={listId} entries={suggestions} active={s.suggestActive} optionId={optionId} />}
         </div>

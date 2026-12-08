@@ -90,6 +90,8 @@ export interface CaptureState {
   devtools: boolean;
   /** Etiqueta «{etiqueta} · {w}×{h}» del elemento elegido; null sin elemento (la región «Elemento» exige uno). */
   picked: string | null;
+  /** Ruta del elegido (`body` … elegido, solo etiquetas HTML) para la miga de pan; vacía sin elegido. */
+  pickedPath: readonly string[];
   /** «Elegir elemento» en curso (Esc lo cancela sin cerrar la barra). */
   picking: boolean;
   device: WebDevice;
@@ -114,6 +116,8 @@ export interface CaptureState {
   suggestActive: number;
   /** «Elemento padre» en curso. */
   parenting: boolean;
+  /** La conexión se perdió con una captura en curso: el aviso lo dice (sobrevive al cambio de panel a barra). */
+  interrupted: boolean;
 }
 
 export type CaptureEvent =
@@ -137,7 +141,7 @@ export type CaptureEvent =
   | { type: "settings"; remember: boolean; engine?: CaptureSearchEngine; browserOpen: boolean; saved?: boolean }
   | { type: "cleared" }
   | { type: "pickStart" }
-  | { type: "pickDone"; label: string }
+  | { type: "pickDone"; label: string; path: readonly string[] }
   | { type: "pickEnd"; error?: string; code?: CaptureErrorCode | null }
   | { type: "address"; value: string }
   | { type: "addressDiscard" }
@@ -150,7 +154,7 @@ export type CaptureEvent =
   | { type: "history"; entries: CaptureHistoryEntry[] }
   | { type: "suggest"; open?: boolean; active?: number }
   | { type: "parentStart" }
-  | { type: "parentDone"; label: string }
+  | { type: "parentDone"; label: string; path: readonly string[] }
   | { type: "parentEnd"; error?: string; code?: CaptureErrorCode | null };
 
 export const CAPTURE_EVENT = "jav:capture-web";
@@ -181,6 +185,7 @@ export const INITIAL_CAPTURE_STATE: CaptureState = Object.freeze({
   canForward: false,
   devtools: false,
   picked: null,
+  pickedPath: [],
   picking: false,
   device: "desktop",
   folderLabel: null,
@@ -194,6 +199,7 @@ export const INITIAL_CAPTURE_STATE: CaptureState = Object.freeze({
   suggestOpen: false,
   suggestActive: -1,
   parenting: false,
+  interrupted: false,
 });
 
 /** Lo que vive mientras vive la vista integrada: se borra al cerrar el navegador, al perder el socket o al borrar datos. */
@@ -204,6 +210,7 @@ const NO_EMBED = {
   canForward: false,
   devtools: false,
   picked: null,
+  pickedPath: [],
   picking: false,
   device: "desktop",
   folderLabel: null,
@@ -235,9 +242,9 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
     case "show":
       return { ...s, bar: "shown" };
     case "hide":
-      return { ...s, ...IDLE, bar: "hidden", error: null, errorCode: null, blocked: null, picking: false, address: null, addressProblem: null, notice: null, suggestOpen: false, suggestActive: -1 };
+      return { ...s, ...IDLE, bar: "hidden", interrupted: false, error: null, errorCode: null, blocked: null, picking: false, address: null, addressProblem: null, notice: null, suggestOpen: false, suggestActive: -1 };
     case "opening":
-      return { ...s, browser: "opening", error: null, errorCode: null, pendingRemember: null, notice: null };
+      return { ...s, browser: "opening", interrupted: false, error: null, errorCode: null, pendingRemember: null, notice: null };
     case "opened":
       return s.browser === "opening" ? { ...s, browser: "open", notice: e.notice ?? null } : s;
     case "openFailed":
@@ -260,10 +267,13 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
         devtools: embedded && v.devtools === true,
         // El servidor dice si sigue habiendo elemento (navegar lo suelta); la etiqueta es la de la última elección.
         picked: embedded && v.picked === true ? s.picked : null,
+        pickedPath: embedded && v.picked === true ? s.pickedPath : [],
         picking: embedded && s.picking,
         loading: embedded && v.loading === true,
         loadError: embedded ? (v.loadError ?? null) : null,
         ...(embedded ? {} : { folderLabel: null, navigating: false, suggestOpen: false, suggestActive: -1, parenting: false }),
+        // Sin elegido (navegó, otra página): una subida pendiente ya no vale; su respuesta tardía se ignora.
+        ...(embedded && v.picked !== true ? { parenting: false } : {}),
       };
       // El navegador cerrado no deja una captura a medias en la barra (el servidor contesta `closedDuring`).
       return v.state === "closed" || v.state === "crashed" ? { ...next, ...NO_EMBED, ghost: null } : next;
@@ -300,6 +310,8 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
       const wasActive = busy(s) || s.browser !== "closed";
       return {
         ...s,
+        // Un segundo aviso (el reintento de conexión también falla) no borra el primero.
+        interrupted: s.interrupted || busy(s),
         ...IDLE,
         ...NO_EMBED,
         browser: "closed",
@@ -325,7 +337,7 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
       return s.embedded && s.browser === "open" && !busy(s) && !s.picking ? { ...s, picking: true, error: null, errorCode: null } : s;
     case "pickDone":
       // Elegir rellena la región: «Elemento» queda seleccionada.
-      return s.picking ? { ...s, picking: false, picked: e.label, ...(busy(s) ? {} : { region: "element" as const }) } : s;
+      return s.picking ? { ...s, picking: false, picked: e.label, pickedPath: e.path, ...(busy(s) ? {} : { region: "element" as const }) } : s;
     case "pickEnd":
       if (!s.picking) return s;
       return { ...s, picking: false, ...(e.error ? { error: e.error, errorCode: e.code ?? null } : {}) };
@@ -365,7 +377,7 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
     case "parentStart":
       return s.embedded && s.browser === "open" && !busy(s) && !s.picking && !s.parenting && s.picked !== null ? { ...s, parenting: true, error: null, errorCode: null } : s;
     case "parentDone":
-      return s.parenting ? { ...s, parenting: false, picked: e.label, ...(busy(s) ? {} : { region: "element" as const }) } : s;
+      return s.parenting ? { ...s, parenting: false, picked: e.label, pickedPath: e.path, ...(busy(s) ? {} : { region: "element" as const }) } : s;
     case "parentEnd":
       return s.parenting ? { ...s, parenting: false, ...(e.error ? { error: e.error, errorCode: e.code ?? null } : {}) } : s;
   }
@@ -473,6 +485,8 @@ let state: CaptureState = { ...INITIAL_CAPTURE_STATE, componentize: loadComponen
 const listeners = new Set<() => void>();
 let job: CaptureTakeHandle | null = null;
 let pickJob: CapturePickHandle | null = null;
+/** Turno de la última subida por la ruta: una respuesta de una anterior (o de antes de soltar el elegido) no cuenta. */
+let parentSeq = 0;
 /** `capture:viewRect` uno por fotograma como mucho, y solo con la vista integrada abierta. */
 const viewRects = createViewRectPublisher(
   (rect) => captureClient.viewRect(rect),
@@ -624,10 +638,10 @@ export function pickCaptureElement(): boolean {
   }
   pickJob = handle;
   handle.promise.then(
-    (label) => {
+    ({ label, path }) => {
       if (pickJob !== handle) return;
       pickJob = null;
-      dispatch({ type: "pickDone", label });
+      dispatch({ type: "pickDone", label, path });
     },
     (err: unknown) => {
       if (pickJob !== handle) return;
@@ -737,15 +751,23 @@ export function deleteCaptureHistory(target: string | "all"): Promise<void> {
   return captureClient.historyDelete(target).then((entries) => dispatch({ type: "history", entries }));
 }
 
-/** «Elemento padre»: el padre del elegido pasa a ser el elegido (y la región «Elemento»). */
-export function pickCaptureParent(): boolean {
+/**
+ * «Elemento padre» y miga de pan: el antepasado `levels` niveles arriba del elegido pasa a ser el elegido (y la región
+ * «Elemento»). 1 = el padre.
+ */
+export function pickCaptureParent(levels = 1): boolean {
   if (!useEditor.getState().connected) return false;
   const before = state;
   dispatch({ type: "parentStart" });
   if (state === before) return false;
-  captureClient.parent().then(
-    (label) => dispatch({ type: "parentDone", label }),
+  const seq = ++parentSeq;
+  const live = () => seq === parentSeq && state.parenting;
+  captureClient.parent(levels).then(
+    ({ label, path }) => {
+      if (live()) dispatch({ type: "parentDone", label, path });
+    },
     (err: unknown) => {
+      if (!live()) return;
       if (errorCode(err) === "disconnected") dispatch({ type: "disconnected" });
       else if (errorCode(err) === "canceled") dispatch({ type: "parentEnd" });
       else dispatch({ type: "parentEnd", error: errorText(err), code: errorCode(err) });

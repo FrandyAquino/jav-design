@@ -68,16 +68,46 @@ test("navegar cierra las sugerencias y borra el fallo de carga anterior", () => 
   assert.equal(s.navigating, true);
 });
 
+test("conexión perdida: `interrupted` solo si cortó una captura; se borra al cerrar o al volver a abrir", () => {
+  let s = open();
+  s = reduceCapture(s, { type: "disconnected" });
+  assert.equal(s.interrupted, false, "sin captura en curso");
+  s = open();
+  s = reduceCapture(s, { type: "take", target: { docId: "d", pageId: "p" }, now: 1 });
+  assert.notEqual(s.phase, "idle");
+  s = reduceCapture(s, { type: "disconnected" });
+  assert.equal(s.interrupted, true);
+  assert.equal(reduceCapture(s, { type: "disconnected" }).interrupted, true, "el reintento fallido no lo borra");
+  assert.equal(reduceCapture(s, { type: "hide" }).interrupted, false);
+  assert.equal(reduceCapture(s, { type: "opening" }).interrupted, false);
+});
+
+test("ruta de jerarquía: si el servidor suelta el elegido (navegó) con una subida en curso, la subida deja de valer", () => {
+  let s = open();
+  s = reduceCapture(s, { type: "pickStart" });
+  s = reduceCapture(s, { type: "pickDone", label: "a · 10×10", path: ["body", "section", "a"] });
+  s = reduceCapture(s, { type: "parentStart" });
+  assert.equal(s.parenting, true);
+  s = reduceCapture(s, { type: "view", view: { state: "open", url: "otra.com/", source: "desktop", embedded: true, picked: false } as never });
+  assert.equal(s.picked, null);
+  assert.deepEqual(s.pickedPath, []);
+  assert.equal(s.parenting, false, "la subida pendiente se suelta");
+  const late = reduceCapture(s, { type: "parentDone", label: "section · 640×480", path: ["body", "section"] });
+  assert.equal(late, s, "una respuesta tardía no restaura el elegido viejo");
+});
+
 test("«Elemento padre»: solo con algo elegido; la etiqueta nueva pasa a «Elemento»; un fallo deja el error fijo", () => {
   let s = open();
   assert.equal(reduceCapture(s, { type: "parentStart" }), s, "sin elegido no hace nada");
   s = reduceCapture(s, { type: "pickStart" });
-  s = reduceCapture(s, { type: "pickDone", label: "a · 10×10" });
+  s = reduceCapture(s, { type: "pickDone", label: "a · 10×10", path: ["body", "section", "a"] });
+  assert.deepEqual(s.pickedPath, ["body", "section", "a"]);
   s = reduceCapture(s, { type: "parentStart" });
   assert.equal(s.parenting, true);
   assert.equal(reduceCapture(s, { type: "parentStart" }), s, "uno a la vez");
-  const done = reduceCapture(s, { type: "parentDone", label: "section · 640×480" });
+  const done = reduceCapture(s, { type: "parentDone", label: "section · 640×480", path: ["body", "section"] });
   assert.equal(done.picked, "section · 640×480");
+  assert.deepEqual(done.pickedPath, ["body", "section"]);
   assert.equal(done.region, "element");
   assert.equal(done.parenting, false);
   const failed = reduceCapture(s, { type: "parentEnd", error: "x", code: "convert" });

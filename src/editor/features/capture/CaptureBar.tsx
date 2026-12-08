@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
-import { AppWindow, ArrowUpToLine, CircleAlert, FolderOpen, Loader2, MousePointerClick, X } from "lucide-react";
+import { AppWindow, CircleAlert, Loader2, MousePointerClick, X } from "lucide-react";
 import { Button } from "../../ui/arc/button/button.tsx";
 import {
   cancelCapture,
@@ -9,7 +9,6 @@ import {
   getCapture,
   openCaptureFolder,
   pickCaptureElement,
-  pickCaptureParent,
   reopenBrowser,
   submitCaptureAddress,
   subscribeCapture,
@@ -30,18 +29,10 @@ import {
   CLOSE_LABEL,
   countdownAnnouncement,
   elapsedSeconds,
-  elementTip,
-  embeddedBarLayout,
   embeddedBlocker,
-  embeddedControls,
   embeddedOptionsTip,
   errorBlock,
-  folderTip,
   loadErrorText,
-  OPEN_FOLDER_LABEL,
-  PARENT_LABEL,
-  PARENT_TIP,
-  parentBlocker,
   optionsTip,
   PICK_LABEL,
   pickTip,
@@ -53,8 +44,9 @@ import {
   type CaptureButtonLook,
   type CaptureStatusTone,
 } from "./captureBarModel.ts";
-import { DelayMenu, DeviceMenu, MoreMenu, OptionsMenu, RegionControl } from "./CaptureMenus.tsx";
+import { DelayMenu, MoreMenu, OptionsMenu, RegionControl } from "./CaptureMenus.tsx";
 import { ADDRESS_PROBLEM_ID, CaptureNav } from "./CaptureNav.tsx";
+import { CaptureBreadcrumb } from "./CaptureBreadcrumb.tsx";
 
 /** Punto de estado: acompaña al texto, nunca lo sustituye. */
 const DOT: Record<CaptureStatusTone, string> = {
@@ -88,10 +80,20 @@ const ICON_BUTTON =
 export function CaptureBar() {
   const s = useSyncExternalStore(subscribeCapture, getCapture);
   if (s.bar !== "shown") return null;
-  return <Bar />;
+  // Con la vista integrada abierta, los controles viven arriba del panel lateral (`CaptureDockedBar`).
+  if (s.embedded && s.browser === "open") return null;
+  return <Bar docked={false} />;
 }
 
-function Bar() {
+/**
+ * Controles del navegador dentro del panel lateral de la vista integrada: dirección y navegación arriba; «Elegir
+ * elemento», la ruta de jerarquía, opciones y «Capturar» debajo. Mismo estado y mismo teclado que la barra flotante.
+ */
+export function CaptureDockedBar() {
+  return <Bar docked />;
+}
+
+function Bar({ docked }: { docked: boolean }) {
   const s = useSyncExternalStore(subscribeCapture, getCapture);
   const connected = useEditor((st) => st.connected);
   const hasDoc = useEditor((st) => !!st.docId);
@@ -103,8 +105,6 @@ function Bar() {
   const [width, setWidth] = useState(0);
   const layout = barLayout(width);
   const embedded = s.embedded && s.browser === "open";
-  const embedLayout = embeddedBarLayout(width);
-  const stacked = embedded && embedLayout === "stacked";
 
   useEffect(() => {
     const el = wrap.current;
@@ -140,17 +140,13 @@ function Bar() {
     // El retardo no cambia mientras dura la cuenta atrás (el estado ignora cambios en curso): se anuncia una vez.
   }, [counting, s.delayMs]);
 
-  // ¿Había una captura en curso? La conexión perdida solo se cuenta como error si cortó una (si no, basta el estado).
+  // La conexión perdida solo se cuenta como error si cortó una captura (`interrupted`, en el estado: sobrevive al
+  // cambio del panel lateral a la barra flotante); si no, basta el estado.
   const busy = s.phase !== "idle";
-  const hadCapture = useRef(false);
-  useEffect(() => {
-    if (busy) hadCapture.current = true;
-    else if (s.errorCode !== "disconnected") hadCapture.current = false;
-  }, [busy, s.errorCode]);
 
   const status = captureStatus(s, connected);
   const blocker = captureBlocker(s, { connected, hasDoc }) ?? embeddedBlocker(s);
-  const error = errorBlock(s, status, busy || hadCapture.current);
+  const error = errorBlock(s, status, busy || s.interrupted);
   const blocked = s.browser === "open" ? blockedText(s.blocked) : null;
   const loadFailed = embedded ? loadErrorText(s.loadError) : null;
   const look = captureButtonLook(s.phase, status, blocker);
@@ -188,7 +184,7 @@ function Bar() {
       {captureButtonLabel(s.phase)}
     </Button>
   );
-  const tail = (
+  const actions = (
     <>
       {captureButton}
       {showCancel(s.phase) && (
@@ -196,11 +192,14 @@ function Bar() {
           {CANCEL_LABEL}
         </Button>
       )}
+    </>
+  );
+  const closeButton = (
       <Button
         type="button"
         size="md"
         variant="ghost"
-        className="w-[var(--control-height-md)] shrink-0 px-0!"
+        className="w-[var(--control-height-md)] shrink-0 px-0! @max-[300px]:w-7!"
         aria-label={CLOSE_LABEL}
         data-tip={CLOSE_LABEL}
         aria-keyshortcuts="Escape"
@@ -209,21 +208,37 @@ function Bar() {
       >
         <X size={14} aria-hidden />
       </Button>
+  );
+  const tail = (
+    <>
+      {actions}
+      {closeButton}
     </>
   );
 
   return (
-    <div ref={wrap} className={`pointer-events-none absolute inset-x-0 flex justify-center px-4 ${offline ? (interact ? "top-23" : "top-11") : interact ? "top-15" : "top-3"}`}>
+    <div
+      ref={wrap}
+      className={
+        docked
+          ? "shrink-0 border-b border-line"
+          : `pointer-events-none absolute inset-x-0 flex justify-center px-4 ${offline ? (interact ? "top-23" : "top-11") : interact ? "top-15" : "top-3"}`
+      }
+    >
       <div
         data-jav-ignore=""
         role="group"
         aria-label={CAPTURE_BAR_LABEL}
-        data-capture-embedded={embedded ? embedLayout : undefined}
+        data-capture-embedded={embedded ? "docked" : undefined}
         onKeyDown={onKeyDown}
-        className={`pointer-events-auto flex max-w-full min-w-0 animate-fade-in flex-col rounded-[var(--radius-panel)] border border-line bg-panel shadow-[var(--jav-elevation-toolbar)] motion-reduce:animate-none ${stacked ? "w-full" : ""}`}
+        className={
+          docked
+            ? "flex min-w-0 flex-col bg-panel"
+            : "pointer-events-auto flex max-w-full min-w-0 animate-fade-in flex-col rounded-[var(--radius-panel)] border border-line bg-panel shadow-[var(--jav-elevation-toolbar)] motion-reduce:animate-none"
+        }
       >
         {embedded ? (
-          <EmbeddedRows s={s} layout={embedLayout} counter={status.counter} busy={busy} tail={tail} />
+          <EmbeddedRows s={s} counter={status.counter} busy={busy} actions={actions} close={closeButton} />
         ) : (
           <div className="flex min-w-0 items-center gap-1.5 p-1 pl-2.5">
             {/* Decorativo: por debajo de 400 px cede su sitio al estado. */}
@@ -287,109 +302,55 @@ function Bar() {
 }
 
 /**
- * Fila(s) de la barra con la vista integrada: navegación + «Elegir elemento» + opciones + «Capturar». Por debajo de
- * 500 px de lienzo, en dos filas (§ `embeddedBarLayout`).
+ * Controles de la vista integrada en el panel lateral: arriba la dirección (con Atrás, Adelante, Recargar e
+ * historial) y cerrar; debajo «Elegir elemento», la ruta de jerarquía del elegido, las opciones y «Capturar».
  */
-function EmbeddedRows({ s, layout, counter, busy, tail }: { s: CaptureState; layout: ReturnType<typeof embeddedBarLayout>; counter: string | null; busy: boolean; tail: ReactNode }) {
+function EmbeddedRows({ s, counter, busy, actions, close }: { s: CaptureState; counter: string | null; busy: boolean; actions: ReactNode; close: ReactNode }) {
   const [folderPending, setFolderPending] = useState(false);
   const openFolder = () => {
     if (folderPending || busy) return;
     setFolderPending(true);
     void openCaptureFolder().finally(() => setFolderPending(false));
   };
-  const regions = regionOptions(s);
-  const show = embeddedControls(layout);
-  const icons = show.icons;
-  const nav = <CaptureNav s={s} counter={counter} grow={layout === "stacked"} />;
   const pickBlocked = !s.picking && (busy || s.devtools);
-  const pick = (
-    <button
-      type="button"
-      aria-label={PICK_LABEL}
-      aria-pressed={s.picking}
-      aria-disabled={pickBlocked ? true : undefined}
-      data-tip={s.devtools && !s.picking ? `${PICK_LABEL}. ${embeddedBlocker(s)}` : pickTip(s)}
-      onClick={() => {
-        if (s.picking) cancelCapturePick();
-        else if (!pickBlocked) pickCaptureElement();
-      }}
-      className={`${ICON_BUTTON} px-0`}
-    >
-      <MousePointerClick size={14} aria-hidden />
-    </button>
-  );
-  // «Elemento padre»: solo con algo elegido (y sin elegir otro); sube un nivel cada vez.
-  const parentReason = parentBlocker(s);
-  const parent = s.picked !== null && !s.picking && (
-    <button
-      type="button"
-      aria-label={PARENT_LABEL}
-      aria-disabled={parentReason ? true : undefined}
-      aria-busy={s.parenting || undefined}
-      data-tip={parentReason ? `${PARENT_LABEL}. ${parentReason}` : `${PARENT_LABEL}. ${PARENT_TIP}`}
-      onClick={() => {
-        if (!parentReason) pickCaptureParent();
-      }}
-      className={`${ICON_BUTTON} px-0`}
-    >
-      {s.parenting ? <Loader2 size={14} aria-hidden className="animate-spin" /> : <ArrowUpToLine size={14} aria-hidden />}
-    </button>
-  );
-  const options =
-    show.row.includes("region") ? (
-      <>
+  return (
+    <>
+      <div className="flex min-w-0 items-center gap-1 p-1.5">
+        <CaptureNav s={s} counter={counter} grow />
+        {close}
+      </div>
+      {/* Sin página (portada de «Webs recientes») no hay nada que elegir ni capturar: solo la dirección. */}
+      {s.url !== null && (
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5 border-t border-line px-1.5 py-1">
         <button
           type="button"
-          aria-label={folderTip(s.folderLabel)}
-          data-tip={busy ? `${OPEN_FOLDER_LABEL} ${s.folderLabel ?? ""}`.trim() : folderTip(s.folderLabel)}
-          aria-disabled={busy || folderPending ? true : undefined}
-          aria-busy={folderPending || undefined}
-          onClick={openFolder}
-          className={`${ICON_BUTTON} ${show.folderName && s.folderLabel ? "max-w-[140px] px-2" : "px-0"}`}
+          aria-label={PICK_LABEL}
+          aria-pressed={s.picking}
+          aria-disabled={pickBlocked ? true : undefined}
+          data-tip={s.devtools && !s.picking ? `${PICK_LABEL}. ${embeddedBlocker(s)}` : pickTip(s)}
+          onClick={() => {
+            if (s.picking) cancelCapturePick();
+            else if (!pickBlocked) pickCaptureElement();
+          }}
+          className={`${ICON_BUTTON} px-0`}
         >
-          <FolderOpen size={14} aria-hidden className="shrink-0" />
-          {show.folderName && s.folderLabel && <span className="min-w-0 truncate text-[12px] font-medium">{s.folderLabel}</span>}
+          <MousePointerClick size={14} aria-hidden />
         </button>
-        <RegionControl value={s.region} options={regions} narrow={icons} disabled={busy} elementTip={elementTip(s.picked)} />
-        <DelayMenu value={s.delayMs} narrow={icons} disabled={busy} />
-        <DeviceMenu value={s.device} narrow={icons} disabled={busy} />
-        <MoreMenu componentize={s.componentize} disabled={busy} />
-      </>
-    ) : (
-      <OptionsMenu
-        region={s.region}
-        regions={regions}
-        delay={s.delayMs}
-        componentize={s.componentize}
-        disabled={busy}
-        tip={embeddedOptionsTip(s.region, s.delayMs, s.device)}
-        device={s.device}
-        folder={{ label: s.folderLabel, onOpen: openFolder }}
-      />
-    );
-
-  if (show.rows === 2) {
-    return (
-      <>
-        <div className="flex min-w-0 items-center gap-1 p-1">{nav}</div>
-        <div className="flex min-w-0 items-center gap-1.5 border-t border-line p-1">
-          {pick}
-          {parent}
-          {options}
-          <span className="flex-1" />
-          {tail}
-        </div>
-      </>
-    );
-  }
-  return (
-    <div className="flex min-w-0 items-center gap-1.5 p-1">
-      {nav}
-      {pick}
-      {parent}
-      {options}
-      {tail}
-    </div>
+        <CaptureBreadcrumb s={s} />
+        <OptionsMenu
+          region={s.region}
+          regions={regionOptions(s)}
+          delay={s.delayMs}
+          componentize={s.componentize}
+          disabled={busy}
+          tip={embeddedOptionsTip(s.region, s.delayMs, s.device)}
+          device={s.device}
+          folder={{ label: s.folderLabel, onOpen: openFolder }}
+        />
+        {actions}
+      </div>
+      )}
+    </>
   );
 }
 

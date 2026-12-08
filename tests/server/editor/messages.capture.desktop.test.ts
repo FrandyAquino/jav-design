@@ -85,6 +85,7 @@ function fakeSession(kind: "headed" | "desktop") {
       calls.parent.push(who);
       return "section · 640×480";
     },
+    pickedPath: () => (view.picked ? ["body", "form"] : []),
     async device(who: symbol, d: string) {
       calls.device!.push(d);
     },
@@ -221,7 +222,7 @@ test("«Elegir elemento»: capture:picked solo con la etiqueta; «Elemento» sol
   assert.equal(h.deskCapture.reqs.length, 0);
   await h.handler(native.ws, { type: "capture:pick", ref: "p1" });
   const picked = native.of("capture:picked")[0]!;
-  assert.deepEqual(picked, { type: "capture:picked", ref: "p1", ok: true, label: "form · 120×31" });
+  assert.deepEqual(picked, { type: "capture:picked", ref: "p1", ok: true, label: "form · 120×31", path: ["body", "form"] });
   assert.ok(!JSON.stringify(native.sent).includes(CANARY));
   assert.equal(native.of("capture:state").at(-1)!.picked, true);
   await h.handler(native.ws, { type: "capture:take", ref: "t1", region: "element", delayMs: 0, backendNodeId: 999 });

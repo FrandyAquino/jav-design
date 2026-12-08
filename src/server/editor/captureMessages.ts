@@ -114,7 +114,7 @@ const HISTORY_ID = new RegExp(`^[a-f0-9]{8,${CAPTURE_SEARCH_LIMITS.idChars}}$`);
 
 /** Lo que el manejador usa de la vista integrada (sesión, su `captureRpc` y quién es el renderer nativo). */
 export interface DesktopCaptureDeps {
-  session: Pick<DesktopCaptureSession, "view" | "owner" | "open" | "close" | "release" | "clearData" | "onView" | "available" | "navigate" | "nav" | "viewRect" | "pick" | "pickParent" | "device" | "openFolder">;
+  session: Pick<DesktopCaptureSession, "view" | "owner" | "open" | "close" | "release" | "clearData" | "onView" | "available" | "navigate" | "nav" | "viewRect" | "pick" | "pickParent" | "pickedPath" | "device" | "openFolder">;
   capture: Pick<CaptureRpc, "take">;
   /** `hub.isNativeEditor(ws)`: solo el renderer nativo controla la vista integrada. */
   isNative(ws: WebSocket): boolean;
@@ -424,7 +424,7 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
           picks.set(ws, entry);
           try {
             const label = await view.pick(who, controller.signal);
-            body = { ok: true, label };
+            body = { ok: true, label, path: view.pickedPath() };
           } finally {
             if (picks.get(ws) === entry) picks.delete(ws);
           }
@@ -477,8 +477,10 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
         const r = await view.navigate(who, url);
         body = r.ok ? { ok: true } : { ok: false, blocked: r.blocked };
       } else {
-        const label = await view.pickParent(who);
-        body = { ok: true, label };
+        const levels = msg.levels === undefined ? 1 : msg.levels;
+        if (typeof levels !== "number" || !Number.isSafeInteger(levels) || levels < 1 || levels > DESKTOP_CAPTURE_LIMITS.pathDepth) throw new CaptureError("convert");
+        const label = await view.pickParent(who, levels);
+        body = { ok: true, label, path: view.pickedPath() };
       }
     } catch (err) {
       body = { ok: false, ...captureFailureOf(err) };
