@@ -678,3 +678,7 @@ Resultados y números en `docs/sprints/sprint-07-distribution.md` › «Vista de
 ## Ideas sin priorizar
 
 (Vacía: las ideas anteriores pasaron a los sprints 9, 10, 11 y 12.)
+
+## Importación desde el navegador · tarjeta editable
+
+- [x] M1 · Elegir el botón, subir a la tarjeta, importarla con sus fuentes en un único paso de deshacer, editar y descargar el sitio de la revisión confirmada. Acreditación nativa: `scripts/check-desktop-capture.ts --selected-card`. Implementación: `aabbe9d6`.
