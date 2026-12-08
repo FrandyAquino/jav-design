@@ -70,7 +70,12 @@ export interface V2Input {
    * Región en px CSS de documento (captura en vivo «Lo visible», F2-T4): el worker compone solo lo que cae dentro,
    * relativo a su esquina. Sin ella, la página entera como en la fase 1.
    */
-  crop?: { x: number; y: number; w: number; h: number };
+  crop?: { x: number; y: number; w: number; h: number; layoutX?: number; layoutY?: number };
+  /**
+   * Píxeles físicos por px CSS de la geometría del snapshot (captura en vivo: `Page.getLayoutMetrics`). Sin él, 1:
+   * el importador lanza Chrome sin escala de dispositivo y la emulación de móvil no la cambia.
+   */
+  deviceScale?: number;
   /**
    * `backendNodeId` ya conocido de la raíz (fase 4, «Elegir elemento»): sustituye a `selector` sin resolverlo. Entero
    * positivo; lo fija quien llama, nunca la página.
@@ -181,6 +186,7 @@ export async function extractV2(input: V2Input): Promise<V2Output> {
           maxPageHeight: WEB_LIMITS.maxPageHeight,
           ...(selectorBackendId !== undefined ? { selectorBackendId } : {}),
           ...(input.crop ? { crop: input.crop } : {}),
+          ...(input.deviceScale !== undefined && input.deviceScale !== 1 ? { deviceScale: input.deviceScale } : {}),
           ...(lane ? { lane: true as const } : {}),
         }),
       ),

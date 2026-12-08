@@ -371,8 +371,25 @@ export class SnapshotError extends Error {
   }
 }
 
-/** Firma del lector hostil (F1-T2, `snapshotRead.ts`). Lanza solo `SnapshotError` (`contract` o `tooBig`). */
-export type ReadSnapshot = (raw: unknown, limits?: SnapshotLimits) => SnapshotView;
+/**
+ * Firma del lector hostil (F1-T2, `snapshotRead.ts`). Lanza solo `SnapshotError` (`contract` o `tooBig`).
+ * `deviceScale` (por defecto 1): píxeles físicos por px CSS de la geometría del snapshot (ver `isDeviceScale`).
+ */
+export type ReadSnapshot = (raw: unknown, limits?: SnapshotLimits, deviceScale?: number) => SnapshotView;
+
+/**
+ * Rango de `deviceScale`. Con escala de dispositivo real (pantalla Retina, `--force-device-scale-factor`, zoom de
+ * página), `DOMSnapshot.captureSnapshot` da `layout.bounds`, `textBoxes.bounds`, `scrollOffset*` y `content*` en
+ * píxeles físicos; estilos, `offsetRects`/`clientRects` y el ayudante siguen en px CSS. La emulación
+ * (`Emulation.setDeviceMetricsOverride`) no la cambia. No se deduce del snapshot: la mide quien llama con
+ * `Page.getLayoutMetrics` (`layoutViewport` ÷ `cssLayoutViewport`, que no cambia con el zoom de pellizco).
+ */
+export const DEVICE_SCALE_RANGE = Object.freeze({ min: 0.1, max: 16 } as const);
+
+/** ¿Escala de dispositivo válida (finita y en `DEVICE_SCALE_RANGE`)? */
+export function isDeviceScale(v: unknown): v is number {
+  return typeof v === "number" && Number.isFinite(v) && v >= DEVICE_SCALE_RANGE.min && v <= DEVICE_SCALE_RANGE.max;
+}
 
 // ─── Topes ────────────────────────────────────────────────────────────────────────────────────────────────────
 

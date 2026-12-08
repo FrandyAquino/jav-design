@@ -22,6 +22,7 @@
  */
 import { RESERVED_KEYS } from "../../model/safe.ts";
 import {
+  isDeviceScale,
   type ReadSnapshot,
   SNAPSHOT_LIMITS,
   SNAPSHOT_SHADOW_TYPES,
@@ -44,6 +45,12 @@ type Rec = Record<string, unknown>;
 interface Ctx {
   readonly strings: readonly string[];
   readonly limits: SnapshotLimits;
+  /**
+   * Escala de dispositivo de la geometría (`deviceScale`): `layout.bounds`, `textBoxes.bounds`, `scrollOffset*` y
+   * `content*` se dividen por ella **antes** de acotar a `±maxCoord`, para que una coordenada CSS válida que llega en
+   * píxeles físicos no se recorte. `1` = ya en px CSS.
+   */
+  readonly scale: number;
   dropped: number;
 }
 
@@ -107,14 +114,19 @@ function sameLength(col: readonly unknown[], n: number, what: string): void {
   if (col.length !== n) contract(`snapshot: ${what} con longitud distinta`);
 }
 
-/** `[x, y, w, h]` finito y acotado. */
-function rectOf(v: unknown, max: number, what: string): SnapshotRect {
+/** Número finito dividido por `k` (escala de dispositivo) y después acotado. */
+function scaledNum(v: unknown, k: number, lo: number, hi: number, what: string): number {
+  if (typeof v !== "number" || !Number.isFinite(v)) contract(`snapshot: ${what} no es un número finito`);
+  return clampNum(k === 1 ? v : v / k, lo, hi, what);
+}
+/** `[x, y, w, h]` finito, en px CSS (÷ `k`) y acotado. */
+function rectOf(v: unknown, max: number, what: string, k = 1): SnapshotRect {
   if (!Array.isArray(v) || v.length !== 4) contract(`snapshot: ${what} no es un rectángulo`);
   return {
-    x: clampNum(v[0], -max, max, what),
-    y: clampNum(v[1], -max, max, what),
-    w: clampNum(v[2], 0, max, what),
-    h: clampNum(v[3], 0, max, what),
+    x: scaledNum(v[0], k, -max, max, what),
+    y: scaledNum(v[1], k, -max, max, what),
+    w: scaledNum(v[2], k, 0, max, what),
+    h: scaledNum(v[3], k, 0, max, what),
   };
 }
 /** Columna de rectángulos de `includeDOMRects`: `null` si no vino; `[]` por layout → `null`. */
@@ -323,7 +335,7 @@ function readLayout(ctx: Ctx, raw: Rec, nodeCount: number): SnapshotLayout {
       for (let k = 0; k < width; k++) s[k] = strAt(ctx, row[k], "layout.styles");
       styles[i] = s;
     }
-    bounds[i] = rectOf(boundsCol[i], max, "layout.bounds");
+    bounds[i] = rectOf(boundsCol[i], max, "layout.bounds", ctx.scale);
     text[i] = strAt(ctx, textCol[i], "layout.text");
   }
 
@@ -374,7 +386,7 @@ function readTextBoxes(ctx: Ctx, raw: Rec, layoutText: readonly string[]): Snaps
     layout[i] = l;
     start[i] = s;
     length[i] = n;
-    bounds[i] = rectOf(boundsCol[i], max, "textBoxes.bounds");
+    bounds[i] = rectOf(boundsCol[i], max, "textBoxes.bounds", ctx.scale);
     const list = byLayout.get(l);
     if (list) list.push(i);
     else byLayout.set(l, [i]);
@@ -382,10 +394,10 @@ function readTextBoxes(ctx: Ctx, raw: Rec, layoutText: readonly string[]): Snaps
   return { count, layout, bounds, start, length, byLayout };
 }
 
-/** Escalar opcional del documento: `0` si no vino; si vino, finito y acotado. */
-function optNum(o: Rec, key: string, lo: number, hi: number): number {
+/** Escalar opcional del documento: `0` si no vino; si vino, finito, en px CSS (÷ `k`) y acotado. */
+function optNum(o: Rec, key: string, lo: number, hi: number, k: number): number {
   const v = own(o, key);
-  return v === undefined ? 0 : clampNum(v, lo, hi, key);
+  return v === undefined ? 0 : scaledNum(v, k, lo, hi, key);
 }
 
 function readDocument(ctx: Ctx, raw: Rec, docIndex: number, claimed: Uint8Array): SnapshotDocument {
@@ -397,8 +409,8 @@ function readDocument(ctx: Ctx, raw: Rec, docIndex: number, claimed: Uint8Array)
     url: strAt(ctx, own(raw, "documentURL"), "documentURL"),
     baseUrl: strAt(ctx, own(raw, "baseURL"), "baseURL"),
     frameId: strAt(ctx, own(raw, "frameId"), "frameId"),
-    scroll: { x: optNum(raw, "scrollOffsetX", -max, max), y: optNum(raw, "scrollOffsetY", -max, max) },
-    content: { w: optNum(raw, "contentWidth", 0, max), h: optNum(raw, "contentHeight", 0, max) },
+    scroll: { x: optNum(raw, "scrollOffsetX", -max, max, ctx.scale), y: optNum(raw, "scrollOffsetY", -max, max, ctx.scale) },
+    content: { w: optNum(raw, "contentWidth", 0, max, ctx.scale), h: optNum(raw, "contentHeight", 0, max, ctx.scale) },
     nodes,
     layout,
     textBoxes,
@@ -412,7 +424,8 @@ function columnLength(doc: Rec, part: string, column: string): number {
   return needArr(needRec(doc, part, part), column, `${part}.${column}`).length;
 }
 
-export const readSnapshot: ReadSnapshot = (raw: unknown, limits: SnapshotLimits = SNAPSHOT_LIMITS): SnapshotView => {
+export const readSnapshot: ReadSnapshot = (raw: unknown, limits: SnapshotLimits = SNAPSHOT_LIMITS, deviceScale = 1): SnapshotView => {
+  if (!isDeviceScale(deviceScale)) contract("snapshot: escala de dispositivo fuera de rango");
   const top = rec(raw) ?? contract("snapshot: la respuesta no es un objeto");
   const docs = needArr(top, "documents", "documents");
   const stringCol = needArr(top, "strings", "strings");
@@ -442,7 +455,7 @@ export const readSnapshot: ReadSnapshot = (raw: unknown, limits: SnapshotLimits 
   }
 
   // Ya comprobado que todas son cadenas: se comparten sin copiar.
-  const ctx: Ctx = { strings: stringCol as string[], limits, dropped: 0 };
+  const ctx: Ctx = { strings: stringCol as string[], limits, scale: deviceScale, dropped: 0 };
   const claimed = new Uint8Array(docs.length);
   const documents = new Array<SnapshotDocument>(docs.length);
   for (let d = 0; d < docs.length; d++) documents[d] = readDocument(ctx, parts[d]!, d, claimed);

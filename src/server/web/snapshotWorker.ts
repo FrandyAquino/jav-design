@@ -27,6 +27,7 @@ import { warmDecoder } from "../../core/web/snapshot/snapshotWarmup.ts";
 import { WEB_LIMITS_LANE, WEB_MAX_COORD } from "../../core/web/webTree.ts";
 import { isCleanWebSvg } from "../../core/web/webSvg.ts";
 import {
+  isDeviceScale,
   SNAPSHOT_LIMITS,
   snapshotTreeChars,
   SnapshotError,
@@ -47,7 +48,12 @@ export interface SnapshotDecodeOptions {
    * Región en px CSS de documento (captura en vivo, F2-T4). La fija el servidor a partir de `Page.getLayoutMetrics`;
    * aquí se revalida: números finitos, `|x|`, `|y|` ≤ `WEB_MAX_COORD` y `w`, `h` en (0, `WEB_MAX_COORD`].
    */
-  crop?: { x: number; y: number; w: number; h: number };
+  crop?: { x: number; y: number; w: number; h: number; layoutX?: number; layoutY?: number };
+  /**
+   * Píxeles físicos por px CSS de la geometría del snapshot (`isDeviceScale`). La mide el servidor con
+   * `Page.getLayoutMetrics` en la captura en vivo; ausente = 1 (importar web: Chrome sin escala de dispositivo).
+   */
+  deviceScale?: number;
   /**
    * Carril de importación (spec 066 · D7, F3-T6): decodifica con `WEB_LIMITS_LANE` y admite una salida de hasta
    * 16 MiB (`snapshotTreeChars`). Solo `true` o ausente; lo pone el servidor cuando el llamador lo pide.
@@ -100,12 +106,21 @@ const isPosNum = (v: unknown, max: number): v is number => typeof v === "number"
 const isCoord = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= WEB_MAX_COORD;
 
 /** Región revalidada; `null` si no tiene la forma exacta (solo `x`, `y`, `w`, `h`). */
-function readCrop(v: unknown): { x: number; y: number; w: number; h: number } | null {
+const CROP_KEYS: readonly string[] = ["x", "y", "w", "h", "layoutX", "layoutY"];
+function readCrop(v: unknown): NonNullable<SnapshotDecodeOptions["crop"]> | null {
   const c = rec(v);
   if (!c) return null;
-  if (Object.keys(c).some((k) => k !== "x" && k !== "y" && k !== "w" && k !== "h")) return null;
+  if (Object.keys(c).some((k) => !CROP_KEYS.includes(k))) return null;
   if (!isCoord(c.x) || !isCoord(c.y) || !isPosNum(c.w, WEB_MAX_COORD) || !isPosNum(c.h, WEB_MAX_COORD)) return null;
-  return { x: c.x, y: c.y, w: c.w, h: c.h };
+  const out: NonNullable<SnapshotDecodeOptions["crop"]> = { x: c.x, y: c.y, w: c.w, h: c.h };
+  // El origen del viewport de layout va en pareja: los dos o ninguno.
+  if ((c.layoutX === undefined) !== (c.layoutY === undefined)) return null;
+  if (c.layoutX !== undefined) {
+    if (!isCoord(c.layoutX) || !isCoord(c.layoutY)) return null;
+    out.layoutX = c.layoutX;
+    out.layoutY = c.layoutY;
+  }
+  return out;
 }
 
 function rec(v: unknown): Record<string, unknown> | null {
@@ -131,6 +146,10 @@ function readOptions(v: unknown): SnapshotDecodeOptions | null {
     if (o.lane !== true) return null;
     out.lane = true;
   }
+  if (o.deviceScale !== undefined) {
+    if (!isDeviceScale(o.deviceScale)) return null;
+    out.deviceScale = o.deviceScale;
+  }
   return out;
 }
 
@@ -151,8 +170,8 @@ const codeOf = (err: unknown, otherwise: SnapshotErrorCode): SnapshotErrorCode =
 
 export interface DecoderSessionDeps {
   decoder: SnapshotDecoder;
-  /** Lector hostil (por defecto `readSnapshot`). */
-  read?: (raw: unknown) => SnapshotView;
+  /** Lector hostil (por defecto `readSnapshot`); `deviceScale` ya validada (1 si no vino). */
+  read?: (raw: unknown, deviceScale: number) => SnapshotView;
 }
 
 /**
@@ -160,7 +179,7 @@ export interface DecoderSessionDeps {
  * forma inesperada es `contract`; tras un `error` o el `tree` todo es `contract`. Nunca lanza.
  */
 export function createDecoderSession(deps: DecoderSessionDeps): { handle(msg: unknown): DecoderReply } {
-  const read = deps.read ?? ((raw: unknown) => readSnapshot(raw));
+  const read = deps.read ?? ((raw: unknown, deviceScale: number) => readSnapshot(raw, SNAPSHOT_LIMITS, deviceScale));
   let stage: "decode" | "helper" | "done" = "decode";
   let session: SnapshotDecodeSession | null = null;
   /** Tope de la salida de este trabajo: 4 MB salvo con el carril (`opts.lane`), 16 MiB. */
@@ -185,7 +204,7 @@ export function createDecoderSession(deps: DecoderSessionDeps): { handle(msg: un
     }
     let view: SnapshotView;
     try {
-      view = read(raw);
+      view = read(raw, opts.deviceScale ?? 1);
     } catch (err) {
       return fail(codeOf(err, "contract"));
     }

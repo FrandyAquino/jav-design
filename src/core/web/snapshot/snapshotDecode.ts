@@ -51,7 +51,6 @@
  * caja sin girar (D3).
  */
 import { readSnapshot } from "./snapshotRead.ts";
-import { normalizeDeviceScale } from "./snapshotScale.ts";
 import { type HelperData, readHelper } from "./snapshotDecodeHelper.ts";
 import { lineTopShift, placeText } from "./snapshotDecodeText.ts";
 import { createWebImageList, webFieldLookOf, webFitOf, webFlexOf, webFontOf, webImageOf, webPageBgOf, webStyleOf, type WebImageList } from "./snapshotStyle.ts";
@@ -83,6 +82,11 @@ export interface DecodeOptions {
   readonly simplify?: boolean;
   /** Topes del árbol: `WEB_LIMITS` por defecto; `WEB_LIMITS_LANE` solo para el carril de importación (F3-T6). */
   readonly limits?: WebTreeLimits;
+  /**
+   * Píxeles físicos por px CSS de la geometría del snapshot crudo (`isDeviceScale`; por defecto 1). Solo se usa al
+   * leer un snapshot crudo; una `SnapshotView` ya leída se toma tal cual.
+   */
+  readonly deviceScale?: number;
 }
 
 /** Con aplanado, niveles del árbol compuesto que se recorren antes del corte real por `maxDepth` (× `maxDepth`). */
@@ -124,8 +128,8 @@ function isView(v: unknown): v is SnapshotView {
  * Lanza `SnapshotError` (`contract`/`tooBig` del lector, `empty` si no hay raíz).
  */
 export function planDecode(input: unknown, opts: DecodeOptions): PlannedDecode {
-  // Escritorio (Electron): geometría en píxeles físicos → px CSS antes de componer (`snapshotScale.ts`).
-  const view = normalizeDeviceScale(isView(input) ? input : readSnapshot(input), opts.viewport);
+  // Una vista ya validada viene en px CSS (el worker la lee con `deviceScale`); el crudo se lee aquí con la suya.
+  const view = isView(input) ? input : readSnapshot(input, SNAPSHOT_LIMITS, opts.deviceScale ?? 1);
   const tree = composeTree(view, composeOptions(opts));
   if (tree.selector === "missing") throw new SnapshotError("empty", "decodificar: el selector no está en el snapshot");
   // Sin raíz, pero con un candidato a capa superior sin subir (modal `absolute` bajo un ancestro con `opacity: 0`): aún

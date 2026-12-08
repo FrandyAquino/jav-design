@@ -4,12 +4,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { finishDecode, planDecode } from "../../../src/core/web/snapshot/snapshotDecode.ts";
-import { SNAPSHOT_STYLES, type SnapshotStyle } from "../../../src/core/web/snapshot/snapshotTypes.ts";
+import { readSnapshot } from "../../../src/core/web/snapshot/snapshotRead.ts";
+import { SNAPSHOT_LIMITS, SNAPSHOT_STYLES, type SnapshotStyle } from "../../../src/core/web/snapshot/snapshotTypes.ts";
 import { WEB_MAX_COORD } from "../../../src/core/web/webTree.ts";
 import { CaptureError } from "../../../src/server/web/captureSource.ts";
 import { CdpError, type CdpParams, type RawCdpClient } from "../../../src/server/web/cdp.ts";
 import type { SnapshotDecodeOptions, SnapshotDecoderJob } from "../../../src/server/web/decoderPool.ts";
-import { captureLive, eagerLiveExpression, readLayoutMetrics } from "../../../src/server/web/liveExtract.ts";
+import { captureLive, eagerLiveExpression, jpegSize, readLayoutMetrics } from "../../../src/server/web/liveExtract.ts";
 import { createDecoderSession, type SnapshotDecodeSession } from "../../../src/server/web/snapshotWorker.ts";
 
 const SID = "PAGE";
@@ -80,6 +81,18 @@ interface FakeOptions {
   failOn?: string;
 }
 
+/** JPEG mínimo con un SOF0 de `w × h` (solo cabeceras: `jpegSize` no decodifica). */
+function fakeJpeg(w: number, h: number): Uint8Array {
+  return new Uint8Array([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, h >> 8, h & 0xff, w >> 8, w & 0xff, 0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01, 0xff, 0xd9]);
+}
+
+/** Lo que devolvería Chrome por `Page.captureScreenshot`: `clip × scale × escala de dispositivo` píxeles. */
+function shotFor(params: CdpParams, deviceScale: number): CdpParams {
+  const clip = params.clip as { width: number; height: number; scale: number };
+  const w = Math.round(clip.width * clip.scale * deviceScale), h = Math.round(clip.height * clip.scale * deviceScale);
+  return { data: Buffer.from(fakeJpeg(w, h)).toString("base64") };
+}
+
 /** Chrome falso en proceso: registra todo lo enviado, en orden. */
 function fakeChrome(o: FakeOptions = {}) {
   const sent: { method: string; params: CdpParams }[] = [];
@@ -90,7 +103,7 @@ function fakeChrome(o: FakeOptions = {}) {
       case "Page.getLayoutMetrics":
         return { cssVisualViewport: { pageX: 0, pageY: 900, clientWidth: 1000, clientHeight: 800 }, visualViewport: { clientWidth: 2000 } };
       case "Page.captureScreenshot":
-        return { data: Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString("base64") };
+        return shotFor(params, 1);
       case "Runtime.evaluate": {
         const expr = String(params.expression);
         if (expr.includes('loading === "lazy"')) {
@@ -183,7 +196,8 @@ test("Lo visible: animaciones → métricas → captura de pantalla (fantasma) �
   assert.deepEqual(shot.clip, { x: 0, y: 900, width: 1000, height: 800, scale: 1 });
   assert.equal(k.ghosts.length, 1);
   assert.deepEqual({ w: k.ghosts[0]!.w, h: k.ghosts[0]!.h, cssW: k.ghosts[0]!.cssW }, { w: 1000, h: 800, cssW: 1000 });
-  assert.deepEqual(job.opts[0]!.crop, { x: 0, y: 900, w: 1000, h: 800 });
+  assert.deepEqual(job.opts[0]!.crop, { x: 0, y: 900, w: 1000, h: 800, layoutX: 0, layoutY: 900 }, "sin cssLayoutViewport, layout = región");
+  assert.equal(job.opts[0]!.deviceScale, undefined, "sin layoutViewport, escala 1 (no se envía)");
   assert.deepEqual(out.viewport, { w: 1000, h: 800, dpr: 2 });
   assert.deepEqual({ ...out.v2.tree.root.box }, { x: 0, y: 0, w: 1000, h: 800 }, "raíz del tamaño del recorte");
   assert.deepEqual(out.notes, []);
@@ -279,7 +293,12 @@ test("fallo de la captura de pantalla: sin fantasma, la captura sigue", async ()
 });
 
 test("readLayoutMetrics: región CSS y dpr; respuesta inservible → convert", () => {
-  assert.deepEqual(readLayoutMetrics({ cssVisualViewport: { pageX: 10, pageY: 20, clientWidth: 800, clientHeight: 600 }, visualViewport: { clientWidth: 1600 } }), { region: { x: 10, y: 20, w: 800, h: 600 }, dpr: 2 });
+  assert.deepEqual(readLayoutMetrics({ cssVisualViewport: { pageX: 10, pageY: 20, clientWidth: 800, clientHeight: 600 }, visualViewport: { clientWidth: 1600 } }), {
+    region: { x: 10, y: 20, w: 800, h: 600 },
+    dpr: 2,
+    deviceScale: 1,
+    layout: { x: 10, y: 20 },
+  });
   assert.equal(readLayoutMetrics({ cssVisualViewport: { pageX: 0, pageY: 0, clientWidth: 800, clientHeight: 600 } }).dpr, 1);
   for (const bad of [{}, { cssVisualViewport: { pageX: Number.NaN, pageY: 0, clientWidth: 800, clientHeight: 600 } }, { cssVisualViewport: { pageX: 0, pageY: 0, clientWidth: 0, clientHeight: 600 } }, { cssVisualViewport: { pageX: 0, pageY: 1e9, clientWidth: 800, clientHeight: 600 } }]) {
     assert.throws(() => readLayoutMetrics(bad as CdpParams), (e: unknown) => e instanceof CaptureError && e.code === "convert");
@@ -305,4 +324,109 @@ test("worker: `crop` revalidado (números finitos, ≤ WEB_MAX_COORD, solo x/y/w
     assert.deepEqual(r, { type: "error", code: "contract" }, JSON.stringify(crop));
   }
   assert.equal(seen.length, 2);
+});
+
+test("worker: `deviceScale` y el origen del viewport de layout se revalidan; el lector recibe la escala", () => {
+  const seen: SnapshotDecodeOptions[] = [];
+  const scales: number[] = [];
+  const decoder = (_v: unknown, opts: SnapshotDecodeOptions): SnapshotDecodeSession => {
+    seen.push(opts);
+    return { plan: { svg: [], topLayer: [] }, finish: () => "{}" };
+  };
+  const read = (rawSnap: unknown, k: number) => {
+    scales.push(k);
+    return readSnapshot(rawSnap, SNAPSHOT_LIMITS, k);
+  };
+  const bytes = () => snapshotBytes().buffer as ArrayBuffer;
+  const base = { viewport: { w: 1000, h: 800 }, maxPageHeight: 16_000 };
+  const crop = { x: 101, y: 121, w: 400, h: 300, layoutX: 0, layoutY: 0 };
+  assert.equal(createDecoderSession({ decoder, read }).handle({ type: "decode", bytes: bytes(), opts: { ...base, deviceScale: 2, crop } }).type, "plan");
+  assert.equal(seen[0]!.deviceScale, 2);
+  assert.deepEqual(seen[0]!.crop, crop);
+  assert.equal(createDecoderSession({ decoder, read }).handle({ type: "decode", bytes: bytes(), opts: base }).type, "plan");
+  assert.deepEqual(scales, [2, 1], "sin deviceScale, el lector lee a escala 1");
+  for (const bad of [{ deviceScale: 0 }, { deviceScale: Number.NaN }, { deviceScale: 100 }, { deviceScale: "2" }, { crop: { x: 0, y: 0, w: 1, h: 1, layoutX: 0 } }, { crop: { x: 0, y: 0, w: 1, h: 1, layoutX: 0, layoutY: Number.NaN } }]) {
+    const r = createDecoderSession({ decoder, read }).handle({ type: "decode", bytes: bytes(), opts: { ...base, ...bad } });
+    assert.deepEqual(r, { type: "error", code: "contract" }, JSON.stringify(bad));
+  }
+  assert.equal(seen.length, 2);
+});
+
+test("readLayoutMetrics: escala de dispositivo = layoutViewport ÷ cssLayoutViewport, sin redondear; el pellizco no la cambia", () => {
+  // Retina (Electron o Chrome con escala real): layout y visual a 2×.
+  const retina = readLayoutMetrics({
+    cssVisualViewport: { pageX: 0, pageY: 300, clientWidth: 958, clientHeight: 751 },
+    visualViewport: { clientWidth: 1916 },
+    cssLayoutViewport: { pageX: 0, pageY: 300, clientWidth: 958, clientHeight: 751 },
+    layoutViewport: { clientWidth: 1916 },
+  });
+  assert.equal(retina.deviceScale, 2);
+  assert.deepEqual(retina.layout, { x: 0, y: 300 });
+  // Pellizco 2× sin escala de dispositivo: el visual encoge, el de layout no; los fijos van respecto al de layout.
+  const pinch = readLayoutMetrics({
+    cssVisualViewport: { pageX: 101, pageY: 121, clientWidth: 400, clientHeight: 300 },
+    visualViewport: { clientWidth: 800 },
+    cssLayoutViewport: { pageX: 0, pageY: 0, clientWidth: 800, clientHeight: 600 },
+    layoutViewport: { clientWidth: 800 },
+  });
+  assert.equal(pinch.deviceScale, 1);
+  assert.deepEqual(pinch.layout, { x: 0, y: 0 });
+  // Zoom de página al 55 % en Retina: 1,1 tal cual (antes se descartaba por redondeo o umbral).
+  assert.equal(readLayoutMetrics({ cssVisualViewport: { pageX: 0, pageY: 0, clientWidth: 1000, clientHeight: 800 }, cssLayoutViewport: { pageX: 0, pageY: 0, clientWidth: 1000 }, layoutViewport: { clientWidth: 1100 } }).deviceScale, 1.1);
+  // Barra de scroll clásica: misma métrica en las dos unidades, el cociente sigue siendo exacto.
+  assert.equal(readLayoutMetrics({ cssVisualViewport: { pageX: 0, pageY: 0, clientWidth: 373, clientHeight: 800 }, cssLayoutViewport: { pageX: 0, pageY: 0, clientWidth: 373 }, layoutViewport: { clientWidth: 746 } }).deviceScale, 2);
+  // Fuera de rango o no finito → 1.
+  for (const lv of [0, 1e9, Number.NaN]) {
+    assert.equal(readLayoutMetrics({ cssVisualViewport: { pageX: 0, pageY: 0, clientWidth: 800, clientHeight: 600 }, cssLayoutViewport: { clientWidth: 800 }, layoutViewport: { clientWidth: lv } }).deviceScale, 1);
+  }
+});
+
+test("jpegSize: lee el SOF; sin SOI o sin SOF → null", () => {
+  assert.deepEqual(jpegSize(fakeJpeg(1916, 1502)), { w: 1916, h: 1502 });
+  assert.equal(jpegSize(new Uint8Array([0xff, 0xd8, 0xff, 0xd9])), null);
+  assert.equal(jpegSize(new Uint8Array([0x89, 0x50, 0x4e, 0x47])), null);
+});
+
+/** Chrome falso con escala de dispositivo: métricas Retina y capturas de pantalla físicas. */
+function retinaChrome(deviceScale: number, css: { w: number; h: number }) {
+  const c = fakeChrome();
+  const orig = c.client.send;
+  c.client.send = (method, params, sid) => {
+    if (method === "Page.getLayoutMetrics") {
+      c.sent.push({ method, params: params ?? {} });
+      const vp = { pageX: 0, pageY: 0, clientWidth: css.w, clientHeight: css.h };
+      return Promise.resolve({ cssVisualViewport: vp, cssLayoutViewport: vp, visualViewport: { clientWidth: css.w * deviceScale }, layoutViewport: { clientWidth: css.w * deviceScale } });
+    }
+    if (method === "Page.captureScreenshot") {
+      c.sent.push({ method, params: params ?? {} });
+      return Promise.resolve(shotFor(params ?? {}, deviceScale));
+    }
+    return orig(method, params, sid);
+  };
+  return c;
+}
+
+test("Retina: el fantasma respeta 1280 px físicos y el worker recibe la escala de dispositivo", async () => {
+  const c = retinaChrome(2, { w: 958, h: 751 });
+  const job = fakeJob();
+  const k = hooks();
+  await captureLive(c.client, TARGET, job, { region: "viewport" }, k.h);
+  const shot = c.sent.find((m) => m.method === "Page.captureScreenshot")!.params as { clip: { scale: number } };
+  assert.ok(Math.abs(shot.clip.scale - 1280 / 1916) < 1e-9);
+  assert.equal(k.ghosts.length, 1);
+  assert.ok(Math.max(k.ghosts[0]!.w, k.ghosts[0]!.h) <= 1280, `fantasma ${k.ghosts[0]!.w}×${k.ghosts[0]!.h}`);
+  assert.deepEqual({ cssW: k.ghosts[0]!.cssW, cssH: k.ghosts[0]!.cssH }, { cssW: 958, cssH: 751 });
+  assert.equal(job.opts[0]!.deviceScale, 2);
+});
+
+test("fantasma más grande que el tope (escala mal medida): se descarta con ghostSkipped y la captura sigue", async () => {
+  const c = fakeChrome();
+  const orig = c.client.send;
+  c.client.send = (method, params, sid) =>
+    method === "Page.captureScreenshot" ? (c.sent.push({ method, params: params ?? {} }), Promise.resolve({ data: Buffer.from(fakeJpeg(2000, 1600)).toString("base64") })) : orig(method, params, sid);
+  const k = hooks();
+  const out = await captureLive(c.client, TARGET, fakeJob(), { region: "viewport" }, k.h);
+  assert.equal(k.ghosts.length, 0);
+  assert.deepEqual(k.logs, ["ghostSkipped"]);
+  assert.ok(out.v2.tree);
 });

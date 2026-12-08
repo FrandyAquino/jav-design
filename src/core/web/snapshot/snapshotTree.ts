@@ -160,6 +160,13 @@ export interface ComposeCrop {
   readonly y: number;
   readonly w: number;
   readonly h: number;
+  /**
+   * Origen del viewport de layout en px CSS de documento (`cssLayoutViewport.pageX/pageY`). Con zoom de pellizco el
+   * recorte (viewport visual) no empieza donde el de layout y los fijos, que se colocan respecto a este, se desplazan
+   * `layout − recorte`. Sin él, se supone que coinciden.
+   */
+  readonly layoutX?: number;
+  readonly layoutY?: number;
 }
 
 export interface ComposeCounts {
@@ -466,6 +473,9 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
   const clip = crop && crop.w > 0 && crop.h > 0 ? crop : null;
   const cx = clip ? clip.x : 0;
   const cy = clip ? clip.y : 0;
+  // Fijos de viewport en el recorte: respecto al viewport de layout, desplazado del visual con zoom de pellizco.
+  const lx = clip && clip.layoutX !== undefined ? clip.layoutX - cx : 0;
+  const ly = clip && clip.layoutY !== undefined ? clip.layoutY - cy : 0;
   const region: Rect | null = clip ? { x: 0, y: 0, w: clip.w, h: clip.h } : null;
 
   const heightOf = (i: number): number => (i >= 0 && layout.firstOfNode[i] >= 0 ? layout.bounds[layout.firstOfNode[i]].h : 0);
@@ -705,8 +715,8 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
     // en coordenadas de documento (bloque contenedor inicial, relativas a la región si la hay). Ninguno hereda recorte
     // ni giro de sus ancestros DOM; la región sí los recorta.
     const shift = position === "fixed" || !isTop;
-    const fdx = shift ? (sx ? -sx : 0) : cx ? -cx : 0;
-    const fdy = shift ? (sy ? -sy : 0) : cy ? -cy : 0;
+    const fdx = shift ? lx - sx : cx ? -cx : 0;
+    const fdy = shift ? ly - sy : cy ? -cy : 0;
     const from: Ctx = viewportFixed
       ? { out: ctx.out, depth: hoist ? 1 : ctx.depth, dx: fdx, dy: fdy, bound: region, geo: ROOT_FRAME, flexParent: false, inHoist: true, fixedCB: false, lifted: false, onlyTop: false }
       : ctx;
