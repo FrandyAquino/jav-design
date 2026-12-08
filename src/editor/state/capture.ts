@@ -6,6 +6,7 @@ import {
   type CaptureErrorCode,
   type CaptureLoadError,
   type CaptureNavOp,
+  type CaptureReadiness,
   type CaptureRegionKind,
   type CaptureSourceName,
   type CaptureStep,
@@ -24,6 +25,7 @@ import {
 import { locate } from "../../core/model/tree.ts";
 import {
   CaptureCanceled,
+  CaptureUnknown,
   CaptureRequestError,
   createViewRectPublisher,
   isCaptureDelay,
@@ -37,7 +39,7 @@ import {
   type CaptureView,
   type CaptureViewRect,
 } from "../services/captureClient.ts";
-import { captureClient } from "../services/net.ts";
+import { captureClient, confirmSiteRevision, hasSynchronizedDocument } from "../services/net.ts";
 import { useEditor } from "./store.ts";
 import { pushToast } from "./toasts.ts";
 import { editorJavPorts, webImportProblem } from "./webImport.ts";
@@ -58,6 +60,11 @@ export interface CaptureState {
   browser: CaptureBrowserState;
   /** Host + ruta de la pestaña (para la barra); nunca query ni fragmento. */
   url: string | null;
+  readiness: CaptureReadiness | null;
+  uncertain: CaptureTarget | null;
+  recovery: "waiting" | "checking" | "review";
+  canceling: boolean;
+  retry: { region: CaptureRegionKind; key?: string; generation?: number; target: CaptureTarget } | null;
   region: CaptureRegionKind;
   delayMs: CaptureDelay;
   /** «Agrupar repeticiones en componentes» (D7, F3-T7): preferencia del editor, recordada en este equipo. */
@@ -137,7 +144,10 @@ export type CaptureEvent =
   | { type: "ghost"; ghost: CaptureGhost }
   | { type: "progress"; step: CaptureStep; now: number }
   | { type: "done" }
-  | { type: "failed"; error: string; code: CaptureErrorCode | null }
+  | { type: "cancelRequested" }
+  | { type: "uncertain"; target: CaptureTarget; recovery: CaptureState["recovery"] }
+  | { type: "reconciled" }
+  | { type: "failed"; error: string; code: CaptureErrorCode | null; stale?: boolean }
   | { type: "canceled" }
   | { type: "disconnected" }
   | { type: "docChanged"; docId: string }
@@ -149,7 +159,7 @@ export type CaptureEvent =
   | { type: "address"; value: string }
   | { type: "addressDiscard" }
   | { type: "addressProblem"; url: string; message: string }
-  | { type: "navigateStart"; url?: string }
+  | { type: "navigateStart"; url?: string; stop?: boolean }
   | { type: "navigated"; blocked: CaptureBlockKind | null }
   | { type: "navFailed"; error: string; code: CaptureErrorCode | null }
   | { type: "device"; device: unknown }
@@ -168,6 +178,11 @@ export const INITIAL_CAPTURE_STATE: CaptureState = Object.freeze({
   bar: "hidden",
   browser: "closed",
   url: null,
+  readiness: null,
+  uncertain: null,
+  recovery: "waiting",
+  canceling: false,
+  retry: null,
   region: "viewport",
   delayMs: 0,
   componentize: CAPTURE_COMPONENTIZE_DEFAULT,
@@ -210,6 +225,8 @@ export const INITIAL_CAPTURE_STATE: CaptureState = Object.freeze({
 
 /** Lo que vive mientras vive la vista integrada: se borra al cerrar el navegador, al perder el socket o al borrar datos. */
 const NO_EMBED = {
+  readiness: null,
+  retry: null,
   source: "headed",
   embedded: false,
   canBack: false,
@@ -236,7 +253,12 @@ const NO_EMBED = {
 /** La región «Elemento» solo vale en la vista integrada abierta y con un elemento elegido. */
 export const canUseElement = (s: Pick<CaptureState, "embedded" | "browser" | "picked">): boolean => s.embedded && s.browser === "open" && s.picked !== null;
 
-const IDLE = { phase: "idle", step: null, startedAt: null, seconds: null, target: null, ghost: null } as const;
+const IDLE = { canceling: false, phase: "idle", step: null, startedAt: null, seconds: null, target: null, ghost: null } as const;
+export function captureSourceBlocked(s: Pick<CaptureState, "readiness" | "navigating" | "loading" | "loadError">): boolean {
+  const r = s.readiness;
+  return s.navigating || (r ? !(r.usable && ["ready", "partial", "stopped"].includes(r.phase)) : s.loading || !!s.loadError);
+}
+
 const busy = (s: CaptureState) => s.phase !== "idle";
 
 /** Transiciones puras del navegador de captura. Un evento que no aplica devuelve el mismo objeto. */
@@ -264,9 +286,12 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
       const v = e.view;
       const open = v.state === "open";
       const embedded = open && v.source === "desktop" && v.embedded === true;
+      const changed = !!v.readiness && s.readiness?.generation !== v.readiness.generation;
       const next: CaptureState = {
         ...s,
         browser: v.state,
+        readiness: open ? v.readiness ?? null : null,
+        retry: changed ? null : s.retry,
         url: open ? v.url : null,
         blocked: v.blocked ?? s.blocked,
         source: v.source === "desktop" ? "desktop" : "headed",
@@ -275,12 +300,12 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
         canForward: embedded && v.canForward === true,
         devtools: embedded && v.devtools === true,
         // El servidor dice si sigue habiendo elemento (navegar lo suelta); la etiqueta es la de la última elección.
-        picked: embedded && v.picked === true ? s.picked : null,
+        picked: embedded && !changed && v.picked === true ? s.picked : null,
         hoverKey: embedded ? v.hoverKey ?? null : null,
         hoverLabel: embedded ? v.hoverLabel ?? null : null,
-        pickedKeys: embedded && v.picked === true ? s.pickedKeys : [],
-        pickedPath: embedded && v.picked === true ? s.pickedPath : [],
-        picking: embedded && s.picking,
+        pickedKeys: embedded && !changed && v.picked === true ? s.pickedKeys : [],
+        pickedPath: embedded && !changed && v.picked === true ? s.pickedPath : [],
+        picking: embedded && !changed && s.picking,
         loading: embedded && v.loading === true,
         loadError: embedded ? (v.loadError ?? null) : null,
         ...(embedded ? {} : { folderLabel: null, navigating: false, suggestOpen: false, suggestActive: -1, parenting: false }),
@@ -298,23 +323,29 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
       return region === s.region && delayMs === s.delayMs && componentize === s.componentize ? s : { ...s, region, delayMs, componentize };
     }
     case "take":
-      if (busy(s) || s.picking) return s;
+      if (busy(s) || s.picking || s.uncertain || captureSourceBlocked(s)) return s;
       return s.delayMs > 0
-        ? { ...s, phase: "countdown", step: null, startedAt: null, seconds: s.delayMs / 1000, target: e.target, ghost: null, error: null, errorCode: null }
-        : { ...s, phase: "running", step: "snapshot", startedAt: e.now, seconds: null, target: e.target, ghost: null, error: null, errorCode: null };
+        ? { ...s, retry: null, phase: "countdown", step: null, startedAt: null, seconds: s.delayMs / 1000, target: e.target, ghost: null, error: null, errorCode: null }
+        : { ...s, retry: null, phase: "running", step: "snapshot", startedAt: e.now, seconds: null, target: e.target, ghost: null, error: null, errorCode: null };
     case "countdown":
       return s.phase === "countdown" ? { ...s, seconds: e.seconds } : s;
     case "ghost":
       // Solo en el documento fijado: si la persona ya cambió, el fantasma no se pinta en otro sitio.
-      if (!busy(s) || !s.target) return s;
+      if (!busy(s) || s.canceling || !s.target) return s;
       return { ...s, ghost: { ...e.ghost, ...s.target } };
     case "progress":
       if (!busy(s)) return s;
       return { ...s, phase: "running", step: e.step, seconds: null, startedAt: s.startedAt ?? e.now };
+    case "uncertain":
+      return { ...s, ...IDLE, uncertain: e.target, recovery: e.recovery, retry: null, error: null, errorCode: null };
+    case "reconciled":
+      return { ...s, uncertain: null, error: null, errorCode: null, interrupted: false };
+    case "cancelRequested":
+      return busy(s) ? { ...s, canceling: true, ghost: null } : s;
     case "done":
       return busy(s) ? { ...s, ...IDLE } : s;
     case "failed":
-      return { ...s, ...IDLE, error: e.error, errorCode: e.code };
+      return { ...s, ...IDLE, error: e.error, errorCode: e.code, retry: s.target && !e.stale ? { region: s.region, key: s.pickedKeys.at(-1), generation: s.readiness?.generation, target: s.target } : null };
     case "canceled":
       return busy(s) ? { ...s, ...IDLE } : s;
     case "disconnected": {
@@ -346,7 +377,7 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
       // Borrar datos también vacía el historial (el servidor lo borra con lo demás).
       return { ...s, ...IDLE, ...NO_EMBED, browser: "closed", url: null, blocked: null, pendingRemember: null, history: [] };
     case "pickStart":
-      return s.embedded && s.browser === "open" && !busy(s) && !s.picking ? { ...s, picking: true, error: null, errorCode: null } : s;
+      return s.embedded && s.browser === "open" && !busy(s) && !s.picking && !captureSourceBlocked(s) ? { ...s, picking: true, error: null, errorCode: null } : s;
     case "pickDone":
       // Elegir rellena la región: «Elemento» queda seleccionada.
       return s.picking ? { ...s, picking: false, picked: e.label, pickedPath: e.path, pickedKeys: e.keys ?? [], hoverLabel: null, hoverKey: null, ...(busy(s) ? {} : { region: "element" as const }) } : s;
@@ -363,8 +394,9 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
     case "addressProblem":
       return { ...s, address: e.url, addressProblem: e.message };
     case "navigateStart":
-      if (!s.embedded || s.browser !== "open" || busy(s)) return s;
-      return { ...s, navigating: true, error: null, errorCode: null, loadError: null, suggestOpen: false, suggestActive: -1, ...(e.url !== undefined ? { address: e.url, addressProblem: null } : {}) };
+      if (!s.embedded || s.browser !== "open") return s;
+      if (e.stop) return { ...s, navigating: true, suggestOpen: false, suggestActive: -1 };
+      return { ...s, retry: null, blocked: null, picking: false, parenting: false, picked: null, pickedPath: [], pickedKeys: [], navigating: true, error: null, errorCode: null, loadError: null, suggestOpen: false, suggestActive: -1, ...(e.url !== undefined ? { address: e.url, addressProblem: null } : {}) };
     case "navigated":
       if (!s.navigating) return s;
       // Bloqueada: el campo conserva lo escrito y la barra enseña el aviso de bloqueo.
@@ -496,6 +528,97 @@ function saveComponentize(value: boolean): void {
 let state: CaptureState = { ...INITIAL_CAPTURE_STATE, componentize: loadComponentize(browserStorage()) };
 const listeners = new Set<() => void>();
 let job: CaptureTakeHandle | null = null;
+type Attempt = { operationId: string; receipt?: string; lookup?: symbol; cancelReason?: "manual" | "source" | "destination"; target: CaptureTarget };
+let attempt: Attempt | null = null;
+let navSequence = 0;
+
+function reportCapture(result: CaptureResult, target: CaptureTarget, cancelRequested = false): void {
+  const toast = captureSuccessToast(result);
+  if (cancelRequested) toast.message += ". La captura se insertó antes de cancelarla.";
+  toast.tip = [toast.tip, "La importación se puede deshacer en un paso."].filter(Boolean).join("\n");
+  pushToast({ ...toast, tone: "info", actions: [], group: CAPTURE_TOAST_GROUP });
+  revealWhenPresent(result.id, target);
+}
+
+function finishCaptureFailure(current: Attempt, err: unknown): void {
+  if (err instanceof CaptureCanceled || errorCode(err) === "canceled") {
+    if (current.cancelReason === "manual") return dispatch({ type: "canceled" });
+    const reason = current.cancelReason === "source" ? "cambió la página de origen" :
+      current.cancelReason === "destination" ? "cambió el documento o la página de destino" : "el origen o el destino dejó de estar disponible";
+    dispatch({ type: "failed", error: `La captura se canceló porque ${reason}. Revisa la selección antes de importar.`, code: null, stale: true });
+    return;
+  }
+  if (errorCode(err) === "disconnected") {
+    dispatch({ type: "failed", error: "La conexión se perdió antes de insertar la captura.", code: null });
+    return;
+  }
+  dispatch({ type: "failed", error: errorText(err), code: errorCode(err) });
+}
+
+function recoverAttempt(): void {
+  const current = attempt;
+  const editor = useEditor.getState();
+  if (!current || !state.uncertain || state.recovery !== "waiting" || !editor.connected ||
+      editor.docId !== current.target.docId || editor.pageId !== current.target.pageId) return;
+  if (!current.receipt) {
+    dispatch({ type: "uncertain", target: current.target, recovery: "review" });
+    return;
+  }
+  const lookup = Symbol();
+  current.lookup = lookup;
+  dispatch({ type: "uncertain", target: current.target, recovery: "checking" });
+  void captureClient.recover(current.operationId, current.receipt).then(
+    result => {
+      if (attempt !== current || current.lookup !== lookup) return;
+      attempt = null;
+      dispatch({ type: "reconciled" });
+      reportCapture(result, current.target, !!current.cancelReason);
+    },
+    (err: unknown) => {
+      if (attempt !== current || current.lookup !== lookup) return;
+      if (err instanceof CaptureUnknown && err.code === "disconnected" && !useEditor.getState().connected) {
+        dispatch({ type: "uncertain", target: current.target, recovery: "waiting" });
+      } else if (err instanceof CaptureUnknown) {
+        dispatch({ type: "uncertain", target: current.target, recovery: "review" });
+      } else {
+        attempt = null;
+        dispatch({ type: "reconciled" });
+        finishCaptureFailure(current, err);
+      }
+    },
+  );
+}
+
+type CaptureReview = "layers" | "missingDocument" | "missingPage";
+
+/** El catálogo pertenece al documento visible. Las páginas de otro documento solo se comprueban al volver a él. */
+export function availableCaptureReview(s: Pick<CaptureState, "uncertain" | "recovery">, editor = useEditor.getState()): CaptureReview | null {
+  const target = s.uncertain;
+  if (!target || !editor.connected || !editor.doc || !hasSynchronizedDocument()) return null;
+  if (editor.docId === target.docId) {
+    if (!editor.doc.pages.some(page => page.id === target.pageId)) return "missingPage";
+    return s.recovery === "review" && editor.pageId === target.pageId ? "layers" : null;
+  }
+  const catalog = editor.documents;
+  return catalog.some(d => d.id === editor.docId) && !catalog.some(d => d.id === target.docId) ? "missingDocument" : null;
+}
+
+export async function confirmCaptureReviewed(review: CaptureReview = "layers"): Promise<void> {
+  const current = attempt;
+  const editor = useEditor.getState();
+  if (!current || availableCaptureReview(state, editor) !== review) return;
+  try {
+    const confirmed = await confirmSiteRevision(editor.docId);
+    confirmed.assertCurrent();
+    if (attempt !== current || availableCaptureReview(state) !== review) return;
+  } catch {
+    if (attempt === current) dispatch({ type: "failed", error: "Espera a que se sincronice el documento y vuelve a confirmar la revisión.", code: null });
+    return;
+  }
+  attempt = null;
+  dispatch({ type: "reconciled" });
+}
+
 let pickJob: CapturePickHandle | null = null;
 /** Turno de la última subida por la ruta: una respuesta de una anterior (o de antes de soltar el elegido) no cuenta. */
 let parentSeq = 0;
@@ -586,10 +709,14 @@ export function takeCapture(): boolean {
   if (state.phase !== "idle" || state.browser !== "open" || !state.url || !editor.connected || !editor.docId) return false;
   // Vista integrada: ni con DevTools abiertas, ni eligiendo, ni «Elemento» sin elemento (el servidor también lo rechaza).
   if (state.picking || state.parenting || (state.embedded && state.devtools) || (state.region === "element" && !canUseElement(state))) return false;
+  if (state.uncertain || attempt || captureSourceBlocked(state)) return false;
   const target = { docId: editor.docId, pageId: editor.pageId };
-  const handle = captureClient.take({ region: state.region, targetKey: state.region === "element" ? state.pickedKeys.at(-1) : undefined, delayMs: state.delayMs, componentize: state.componentize }, (event: CaptureTakeEvent) => {
+  const current: Attempt = { operationId: crypto.randomUUID(), target };
+  const handle = captureClient.take({ operationId: current.operationId, expectedGeneration: state.readiness?.generation, expectedDocId: target.docId, expectedPageId: target.pageId, region: state.region, targetKey: state.region === "element" ? state.pickedKeys.at(-1) : undefined, delayMs: state.delayMs, componentize: state.componentize }, (event: CaptureTakeEvent) => {
     if (job !== handle) return;
-    if (event.type === "countdown") dispatch({ type: "countdown", seconds: event.seconds });
+    if (event.type === "receipt") {
+      if (event.operationId === current.operationId) current.receipt = event.receipt;
+    } else if (event.type === "countdown") dispatch({ type: "countdown", seconds: event.seconds });
     else if (event.type === "progress") dispatch({ type: "progress", step: event.step, now: Date.now() });
     else {
       dispatch({ type: "ghost", ghost: event.ghost });
@@ -601,32 +728,38 @@ export function takeCapture(): boolean {
     return false;
   }
   job = handle;
+  attempt = current;
   dispatch({ type: "take", target, now: Date.now() });
   handle.promise.then(
     (result) => {
       if (job !== handle) return;
       job = null;
+      attempt = null;
       dispatch({ type: "done" });
-      pushToast({ ...captureSuccessToast(result), tone: "info", actions: [], group: CAPTURE_TOAST_GROUP });
-      revealWhenPresent(result.id, target.docId);
+      reportCapture(result, target, !!current.cancelReason);
     },
     (err: unknown) => {
       if (job !== handle) return;
       job = null;
-      if (err instanceof CaptureCanceled || errorCode(err) === "canceled") dispatch({ type: "canceled" });
-      else if (errorCode(err) === "disconnected") dispatch({ type: "disconnected" });
-      else dispatch({ type: "failed", error: errorText(err), code: errorCode(err) });
+      if (err instanceof CaptureUnknown) {
+        dispatch({ type: "uncertain", target, recovery: "waiting" });
+        recoverAttempt();
+        return;
+      }
+      attempt = null;
+      finishCaptureFailure(current, err);
     },
   );
   return true;
 }
 
 /** «Cancelar» en la cuenta atrás o durante la captura. */
-export function cancelCapture(): void {
+export function cancelCapture(reason: NonNullable<Attempt["cancelReason"]> = "manual"): void {
   const current = job;
-  job = null;
-  current?.cancel();
-  dispatch({ type: "canceled" });
+  if (!current || state.canceling) return;
+  if (attempt) attempt.cancelReason = reason;
+  dispatch({ type: "cancelRequested" });
+  current.cancel();
 }
 
 // ── Vista integrada del escritorio (F4-T6) ─────────────────────────────────────────────────────────────
@@ -676,6 +809,7 @@ export function cancelCapturePick(): void {
 
 /** Esc en la barra: sube un nivel (elección → borrador de «Dirección» → cerrar). */
 export function escapeCapture(): void {
+  if (busy(state)) return cancelCapture();
   const action = captureEscapeAction({ ...state, suggestions: state.suggestOpen ? captureSuggestions(state).length : 0 });
   if (action === "cancelPick") cancelCapturePick();
   else if (action === "closeSuggestions") dispatch({ type: "suggest", open: false });
@@ -695,16 +829,20 @@ function javPortsHere(): ReadonlySet<number> {
 
 /** Respuesta de una navegación pedida desde la barra (dirección, búsqueda o historial). */
 function navigationReply(promise: Promise<{ blocked: CaptureBlockKind | null }>, refreshHistory: boolean): void {
+  const seq = ++navSequence;
   promise.then(
     (reply) => {
+      if (seq !== navSequence) return;
       dispatch({ type: "navigated", blocked: reply.blocked });
       if (refreshHistory) void loadCaptureHistory().catch(() => {});
     },
-    (err: unknown) => (errorCode(err) === "disconnected" ? dispatch({ type: "disconnected" }) : dispatch({ type: "navFailed", error: errorText(err), code: errorCode(err) })),
+    (err: unknown) => {
+      if (seq === navSequence) dispatch(errorCode(err) === "disconnected" ? { type: "disconnected" } : { type: "navFailed", error: errorText(err), code: errorCode(err) });
+    },
   );
 }
 
-const canNavigate = () => state.embedded && state.browser === "open" && !busy(state) && !state.navigating;
+const canNavigate = () => state.embedded && state.browser === "open" && !state.navigating;
 
 /** Abre una dirección (ya normalizada o no) con la comprobación local de 025. Devuelve false si no se envió. */
 function navigateTo(raw: string, javPorts: ReadonlySet<number>): boolean {
@@ -714,6 +852,7 @@ function navigateTo(raw: string, javPorts: ReadonlySet<number>): boolean {
     return false;
   }
   if (!useEditor.getState().connected) return false;
+  cancelCapture("source");
   dispatch({ type: "navigateStart", url });
   navigationReply(captureClient.navigate(url), false);
   return true;
@@ -722,6 +861,7 @@ function navigateTo(raw: string, javPorts: ReadonlySet<number>): boolean {
 /** Busca el texto con el buscador de los ajustes (la URL la construye el servidor). */
 function searchFor(query: string): boolean {
   if (!useEditor.getState().connected) return false;
+  cancelCapture("source");
   dispatch({ type: "navigateStart", url: query });
   navigationReply(captureClient.search(query), true);
   return true;
@@ -797,10 +937,13 @@ export function saveCaptureEngine(engine: CaptureSearchEngine): Promise<void> {
 
 /** Atrás, Adelante y Recargar de la vista integrada. */
 export function navigateCapture(op: CaptureNavOp): boolean {
-  if (!state.embedded || state.browser !== "open" || busy(state) || state.navigating) return false;
+  if (!state.embedded || state.browser !== "open" || (state.navigating && op !== "stop")) return false;
+  if (op === "stop" && !(state.navigating || state.loading || state.readiness?.phase === "loading" || state.readiness?.phase === "settling")) return false;
   if ((op === "back" && !state.canBack) || (op === "forward" && !state.canForward)) return false;
   if (!useEditor.getState().connected) return false;
-  dispatch({ type: "navigateStart" });
+  if (op === "reload" && state.readiness?.reason === "policy") return false;
+  if (op !== "stop") cancelCapture("source");
+  dispatch({ type: "navigateStart", stop: op === "stop" });
   navigationReply(captureClient.nav(op).then(() => ({ blocked: null })), false);
   return true;
 }
@@ -853,10 +996,10 @@ export function clearCaptureData(): Promise<void> {
 }
 
 /** El frame llega por `doc:delta` tras `capture:done`: se selecciona y encuadra solo en el documento fijado. */
-function revealWhenPresent(id: string, docId: string): void {
+function revealWhenPresent(id: string, target: CaptureTarget): void {
   const reveal = () => {
     const s = useEditor.getState();
-    if (s.docId !== docId) return true;
+    if (s.docId !== target.docId || s.pageId !== target.pageId) return true;
     if (!s.doc || !locate(s.doc, id)) return false;
     s.setTool("select");
     s.setSelection([id]);
@@ -874,10 +1017,18 @@ function revealWhenPresent(id: string, docId: string): void {
 }
 
 function onPush(push: CapturePush): void {
-  if (push.type === "state") dispatch({ type: "view", view: push.view });
+  if (push.type === "state") {
+    if (push.view.state === "closed" || push.view.state === "crashed") navSequence++;
+    if (job && state.readiness && push.view.readiness && state.readiness.generation !== push.view.readiness.generation) cancelCapture("source");
+    dispatch({ type: "view", view: push.view });
+  }
   else {
-    job = null;
+    navSequence++;
     dispatch({ type: "disconnected" });
+    if (attempt) {
+      attempt.lookup = undefined;
+      dispatch({ type: "uncertain", target: attempt.target, recovery: "waiting" });
+    }
   }
 }
 
@@ -893,6 +1044,8 @@ export function listenCaptureEvent(target: EventTarget): () => void {
 const wiring: (() => void)[] = [
   captureClient.onPush(onPush),
   useEditor.subscribe((s, prev) => {
+    if (s.connected && (s.doc !== prev.doc || s.docId !== prev.docId || s.pageId !== prev.pageId)) recoverAttempt();
+    if ((s.docId !== prev.docId || s.pageId !== prev.pageId) && job) cancelCapture("destination");
     if (s.docId !== prev.docId) dispatch({ type: "docChanged", docId: s.docId });
   }),
 ];
@@ -901,6 +1054,8 @@ if (import.meta.hot) import.meta.hot.dispose(() => wiring.forEach((stop) => stop
 
 export function resetCaptureForTests(): void {
   job = null;
+  attempt = null;
+  navSequence++;
   pickJob = null;
   viewRects.reset();
   state = INITIAL_CAPTURE_STATE;

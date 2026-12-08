@@ -15,6 +15,7 @@ import { parseWebTree, WEB_LIMITS, WEB_LIMITS_LANE, type WebTree } from "../../c
 import { type ExtractorMode, DEFAULT_EXTRACTOR_MODE, EXTRACTOR_MODES, type V2FallbackReason } from "./captureSource.ts";
 import { type CdpParams, CdpClosedError, createRawCdp, type RawCdpClient } from "./cdp.ts";
 import { type ChromeProcess, CHROME_MISSING_MESSAGE, type LaunchOptions, findChrome, launchChrome } from "./chrome.ts";
+import { createNavigationReadiness, decodeReadinessSample, READINESS_SAMPLE } from "./navigationReadiness.ts";
 import { eagerExpression, extractExpression, probeExpression, type SelectorProbe } from "./extract.ts";
 import { createDecoderPool, type DecoderPool, type SnapshotDecoderJob } from "./decoderPool.ts";
 import { extractV2, fallbackReasonOf, V2_AUTO_MAX_ELEMENTS, type V2Stage } from "./extractV2.ts";
@@ -36,9 +37,9 @@ const MB = 1024 * 1024;
 export const IMPORTER_LIMITS = {
   totalMs: WEB_IMPORT_TIMEOUT_MS,
   launchMs: 10_000,
-  navMs: 20_000,
-  idleMs: 800,
-  settleMs: 5000,
+  navMs: 15_000,
+  idleMs: 300,
+  settleMs: 3000,
   selectorMs: 5000,
   selectorPollMs: 200,
   extractMs: 5000,
@@ -350,11 +351,12 @@ export function createWebImporter(options: WebImporterOptions): WebImporter {
       let blocked = 0;
       let pending = 0;
       let idleSince: number | null = Date.now();
+      let assetRequests = 0;
       let frozen = false;
       let docError: WebImportError | null = null;
       const track = (delta: number) => {
         pending += delta;
-        if (pending > 1) idleSince = null;
+        if (pending > 0) idleSince = null;
         else if (idleSince === null || delta > 0) idleSince = Date.now();
       };
 
@@ -372,7 +374,10 @@ export function createWebImporter(options: WebImporterOptions): WebImporter {
         const resourceType = str(p.resourceType) || "Other";
         const frame = str(p.frameId) === mainFrameId ? "main" : "child";
         const isDocument = resourceType === "Document" && frame === "main" && page.origin === null;
-        track(1);
+        const critical = ["Document", "Stylesheet", "Font", "Image", "Script"].includes(resourceType);
+        const requiredAsset = resourceType === "Image" || resourceType === "Font" || resourceType === "Stylesheet";
+        if (requiredAsset) assetRequests++;
+        if (critical) track(1);
         void (async () => {
           try {
             const res = await fetcher.load({ url, method: str(r.method) || "GET", resourceType, frame }, page);
@@ -421,7 +426,8 @@ export function createWebImporter(options: WebImporterOptions): WebImporter {
           } catch {
             /* canal cerrado o petición ya cancelada por Chrome */
           } finally {
-            track(-1);
+            if (requiredAsset) assetRequests--;
+            if (critical) track(-1);
           }
         })();
       });
@@ -430,10 +436,10 @@ export function createWebImporter(options: WebImporterOptions): WebImporter {
       step("load");
       let loaded!: () => void;
       const loadFired = new Promise<void>((r) => (loaded = r));
-      client.on("Page.loadEventFired", (_p, sid) => {
+      client.on("Page.domContentEventFired", (_p, sid) => {
         if (sid === sessionId) loaded();
       });
-      const navTimeout = () => err("navTimeout", "la página tardó más de 20 s en cargar");
+      const navTimeout = () => err("navTimeout", "la página tardó demasiado en iniciar el documento");
       const navStart = Date.now();
       const nav = await within(send("Page.navigate", { url: session.target.href }, sessionId), limits.navMs, navTimeout);
       if (docError) throw docError;
@@ -444,9 +450,9 @@ export function createWebImporter(options: WebImporterOptions): WebImporter {
       const world = await send("Page.createIsolatedWorld", { frameId: mainFrameId, worldName: "jav-import", grantUniveralAccess: false }, sessionId);
       const contextId = typeof world.executionContextId === "number" ? world.executionContextId : 0;
       if (!contextId) throw crashed();
-      const evaluate = async (expression: string, timeout: number): Promise<unknown> => {
+      const evaluate = async (expression: string, timeout: number, awaitPromise = false): Promise<unknown> => {
         const out = await within(
-          send("Runtime.evaluate", { expression, contextId, returnByValue: true, awaitPromise: false, timeout, silent: true }, sessionId),
+          send("Runtime.evaluate", { expression, contextId, returnByValue: true, awaitPromise, timeout, silent: true }, sessionId),
           timeout + 1000,
           tooComplex,
         );
@@ -456,12 +462,28 @@ export function createWebImporter(options: WebImporterOptions): WebImporter {
       await evaluate(eagerExpression(), 1000).catch((e: unknown) => {
         if (!(e instanceof WebImportError) || e.code !== "tooComplex") throw e;
       });
-      const settleStart = Date.now();
-      await guard(delay(Math.min(100, limits.idleMs)));
-      while (Date.now() - settleStart < limits.settleMs) {
-        if (pending <= 1 && idleSince !== null && Date.now() - idleSince >= limits.idleMs) break;
-        await guard(delay(50));
+      const readiness = createNavigationReadiness();
+      const generation = readiness.begin();
+      readiness.commit(generation);
+      const settleEnd = Date.now() + limits.settleMs;
+      while (Date.now() < settleEnd) {
+        const remaining = settleEnd - Date.now();
+        const sample = await evaluate(READINESS_SAMPLE, Math.max(1, Math.min(remaining, 1000)), true)
+          .then(decodeReadinessSample)
+          .catch((e: unknown) => {
+            if (!(e instanceof WebImportError) || e.code !== "tooComplex") throw e;
+            return null;
+          });
+        if (sample) readiness.sample(generation, sample);
+        const phase = readiness.state().phase;
+        if ((phase === "ready" || phase === "partial") && idleSince !== null && Date.now() - idleSince >= limits.idleMs) break;
+        if (Date.now() >= settleEnd) break;
+        await guard(delay(Math.min(100, Math.max(1, limits.idleMs), settleEnd - Date.now())));
       }
+      // Las imágenes de la página entera pueden estar fuera del viewport. Conserva el margen anterior de carga
+      // para los bytes que ya se están obteniendo; conexiones persistentes y telemetría no prolongan esta espera.
+      const assetDeadline = navStart + limits.navMs;
+      while (assetRequests > 0 && Date.now() < assetDeadline) await guard(delay(Math.min(50, assetDeadline - Date.now())));
       if (selector) {
         const selStart = Date.now();
         let probe: SelectorProbe = "missing";

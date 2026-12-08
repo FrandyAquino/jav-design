@@ -22,6 +22,10 @@ before(async () => {
   server = createServer((req, res) => {
     hits.push({ url: req.url ?? "", ...(req.headers.cookie ? { cookie: req.headers.cookie } : {}) });
     if (req.url === "/") return void (res.writeHead(200, { "content-type": "text/html; charset=utf-8", "set-cookie": "s=1" }), res.end("<h1>hola</h1>"));
+    if (req.url === "/slow.png") {
+      setTimeout(() => { res.writeHead(200, { "content-type": "image/png" }); res.end(PNG); }, 450);
+      return;
+    }
     if (req.url === "/img.png") return void (res.writeHead(200, { "content-type": "image/png" }), res.end(PNG));
     if (req.url === "/redir-jav") return void (res.writeHead(302, { location: "http://127.0.0.1:4573/" }), res.end());
     if (req.url === "/redir-ok") return void (res.writeHead(302, { location: "/" }), res.end());
@@ -283,7 +287,7 @@ test("reloj total (45 s, aquí acortado): tiempo agotado mata y borra", async ()
   assertCleaned(ctx);
 });
 
-test("navegación de más de 20 s (acortado) → navTimeout", async () => {
+test("navegación de más de 15 s (acortado) → navTimeout", async () => {
   const ctx = setup({ hangNavigate: true }, { limits: { navMs: 200 } });
   await assert.rejects(ctx.importer.capture({ url: `${base}/`, device: "desktop" }, {}), code("navTimeout"));
   assertCleaned(ctx);
@@ -392,4 +396,12 @@ test("dispose() aborta la importación en curso y limpia", async () => {
   await assert.rejects(run, code("canceled"));
   assertCleaned(ctx);
   await assert.rejects(ctx.importer.capture({ url: `${base}/`, device: "desktop" }, {}), code("busy"));
+});
+
+test("una imagen solicitada antes de DOMContentLoaded llega aunque supere el plazo de estabilización", async () => {
+  const url = base + "/slow.png";
+  const ctx = setup({ tree: treeFor([url]), subresources: [{ url, type: "Image" }] }, { limits: { settleMs: 100 } });
+  const capture = await ctx.importer.capture({ url: base, device: "desktop" }, {});
+  assert.deepEqual(Buffer.from(capture.images.get(0)!.bytes), PNG);
+  assertCleaned(ctx);
 });

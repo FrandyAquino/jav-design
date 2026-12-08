@@ -140,7 +140,7 @@ const SETTINGS = () => {
   return settings;
 };
 
-function make(opts: { session?: ReturnType<typeof fakeSession>; now?: () => number } = {}) {
+function make(opts: { session?: ReturnType<typeof fakeSession>; now?: () => number; target?: CaptureTarget } = {}) {
   const s = opts.session ?? fakeSession();
   const c = fakeCapture();
   const timers: { fn: () => void; ms: number }[] = [];
@@ -151,7 +151,7 @@ function make(opts: { session?: ReturnType<typeof fakeSession>; now?: () => numb
     settings: SETTINGS(),
     targetOf: (ws) => {
       targets.push(ws);
-      return { docId: "doc-activo", pageId: "pagina-1" };
+      return { ...(opts.target ?? { docId: "doc-activo", pageId: "pagina-1" }) };
     },
     now: opts.now ?? (() => 0),
     setTimer: (fn, ms) => {
@@ -184,7 +184,7 @@ test("capture:take: agent/chat/docId/group/parentId/x/y/selector/url del cliente
   const call = h.capture.calls[0]!;
   assert.deepEqual(call.req, { region: "viewport", delayMs: 0, componentize: true });
   assert.deepEqual(call.target, { docId: "doc-activo", pageId: "pagina-1" });
-  assert.deepEqual(Object.keys(call.hooks).sort(), ["onCountdown", "onGhost", "onStep", "signal"]);
+  assert.deepEqual(Object.keys(call.hooks).sort(), ["assertCurrent", "onCountdown", "onGhost", "onStep", "signal"]);
   assert.equal(h.targets[0], a.ws);
   call.release();
   await done;
@@ -511,4 +511,67 @@ test("messages.ts: sin captura, cada capture:* con respuesta responde disabled; 
   await on(b.ws, { type: "capture:open", ref: "o" } as unknown as EditorMessage);
   assert.equal(b.of("capture:opened")[0]!.ok, true);
   assert.equal(h.session.calls.open.length, 1);
+});
+
+test("reenvío durante y después de la toma, y recuperación tras perder el ACK", async () => {
+  let now = 0;
+  const target = { docId: "original", pageId: "p1" };
+  const h = make({ now: () => now, target });
+  const a = socket(), b = socket();
+  await openAs(h, a.ws);
+  const operationId = "738fb8af-f813-491c-b01f-87adc7cf094e";
+  const once = h.send(a.ws, take({ operationId, operationSeq: 1 }));
+  const duplicate = h.send(a.ws, take({ operationId, ref: "t2" }));
+  const receipt = a.of("capture:receipt")[0]!.receipt;
+  assert.match(String(receipt), /^[a-f0-9]{32}$/);
+  assert.equal(h.capture.calls.length, 1);
+  h.capture.calls[0]!.release();
+  await Promise.all([once, duplicate]);
+  await h.send(a.ws, take({ operationId, ref: "t3" }));
+  assert.deepEqual(a.of("capture:done").map(m => m.id), ["c1", "c1", "c1"]);
+  await h.send(b.ws, { type: "capture:recover", ref: "r", operationId, receipt });
+  assert.equal(b.of("capture:done").at(-1)?.unknown, true);
+  a.close();
+  await ticks();
+  const recover = (token: unknown) => h.send(b.ws, { type: "capture:recover", ref: "r", receipt: token, operationId });
+  await recover("incorrecto");
+  assert.equal(b.of("capture:done").at(-1)?.unknown, true);
+  target.pageId = "p2";
+  await recover(receipt);
+  assert.equal(b.of("capture:done").at(-1)?.unknown, true);
+  target.pageId = "p1";
+  await recover(receipt);
+  assert.equal(b.of("capture:done").at(-1)?.id, "c1");
+  now += 5 * 60_000;
+  await recover(receipt);
+  assert.equal(b.of("capture:done").at(-1)?.unknown, true);
+  assert.equal(h.capture.calls.length, 1);
+});
+
+test("el destino esperado se valida al admitir y al confirmar", async () => {
+  const target = { docId: "d", pageId: "p" };
+  const h = make({ target }), a = socket();
+  await openAs(h, a.ws);
+  await h.send(a.ws, take({ expectedDocId: "otro" }));
+  assert.equal(h.capture.calls.length, 0);
+  const pending = h.send(a.ws, take({ expectedDocId: "d", expectedPageId: "p" }));
+  target.pageId = "otra";
+  const call = h.capture.calls[0]!;
+  assert.throws(() => call.hooks.assertCurrent!(), CaptureError);
+  call.fail(new CaptureError("canceled"));
+  await pending;
+});
+
+test("un reenvío tardío tras caducar el recibo nunca vuelve a insertar", async () => {
+  let now = 0;
+  const h = make({ now: () => now }), a = socket();
+  await openAs(h, a.ws);
+  const msg = take({ operationId: "5d6cc13b-a603-44bc-818d-25c14560b280", operationSeq: 1 });
+  const once = h.send(a.ws, msg);
+  h.capture.calls[0]!.release();
+  await once;
+  now += 5 * 60_000;
+  await h.send(a.ws, msg);
+  assert.equal(a.of("capture:done").at(-1)?.unknown, true);
+  assert.equal(h.capture.calls.length, 1);
 });

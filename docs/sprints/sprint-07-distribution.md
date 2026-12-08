@@ -148,3 +148,8 @@ la página y los estados de carga no tienen comprobación propia en el script (s
 `npx tsx scripts/check-desktop-capture.ts --selected-card --out .factory/selected-card` abre el catálogo de prueba en la vista integrada, elige el SVG de un botón, sube al artículo e importa la selección. Compara la identidad y las cajas de puntero, vista previa y frame. Envía los cambios de título y ancho por el socket del editor y pulsa «Descargar sitio estático» en el mismo turno. Tras deshacer la edición, un solo deshacer quita tanto la tarjeta como la fuente propia. Cierra la app y el servidor original y vuelve a abrir el archivo descargado en un perfil nuevo de Chrome con HTTP(S) bloqueado.
 
 En macOS arm64, Electron 44.10.0, pantalla 2×, cinco repeticiones del fixture dieron 95,57 % de coincidencia entre la referencia y el canvas, y 98,27 % entre el canvas editado y el sitio estático (tolerancia RGB 16). El arnés guarda las cuatro imágenes y exige al menos 95 % y 97,7 %, respectivamente, además de los controles estructurales. Son umbrales de este fixture y entorno.
+
+
+### Navegación y cancelación de captura (M2)
+
+`npx tsx scripts/check-desktop-capture.ts --navigation --out .factory/browser-navigation` arranca Electron, un servidor privado y páginas de prueba en loopback. Verifica detener y reintentar una carga retenida, redirección, una aplicación que hidrata su contenido con EventSource abierto, HTTP 404 principal, un recurso ausente y cambio de ruta sin recarga. El arnés pausa el commit de la toma mediante una entrada **solo de pruebas** en el hijo de desarrollo para cambiar de ruta o cancelar antes de aplicar el lote. La toma siguiente debe insertar una sola raíz, también al reenviar el identificador o consultar su recibo.

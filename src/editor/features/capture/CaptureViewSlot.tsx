@@ -1,12 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AppWindow, Loader2, TriangleAlert } from "lucide-react";
+import { Button } from "../../ui/arc/button/button.tsx";
 import { ResizeHandle, usePanelWidth } from "../../ui/ResizeHandle.tsx";
-import { getCapture, publishCaptureViewRect, subscribeCapture, type CaptureState } from "../../state/capture.ts";
+import { getCapture, navigateCapture, publishCaptureViewRect, subscribeCapture, type CaptureState } from "../../state/capture.ts";
 import { CaptureDockedBar } from "./CaptureBar.tsx";
 import { CaptureRecents } from "./CaptureRecents.tsx";
 import {
   DEVTOOLS_TEXT,
   HIDDEN_VIEW_RECT,
+  readinessText,
   slotWidthFor,
   urlLabel,
   VIEW_HIDDEN_TEXT,
@@ -28,7 +30,11 @@ import {
 export function CaptureViewSlot() {
   const s = useSyncExternalStore(subscribeCapture, getCapture);
   if (s.bar !== "shown" || !s.embedded || s.browser !== "open") return null;
-  return <Slot devtools={s.devtools} navigating={s.navigating} url={s.url} recents={s} />;
+  const r = s.readiness;
+  const covered = s.navigating || r?.phase === "loading" || r?.phase === "failed" || (r?.phase === "stopped" && !r.usable);
+  const message = covered ? (s.navigating || !r ? VIEW_LOADING_TEXT : readinessText(r)) : null;
+  const retry = (r?.phase === "failed" && r.reason !== "policy") || (r?.phase === "stopped" && !r.usable);
+  return <Slot retry={retry} message={message} devtools={s.devtools} navigating={s.navigating} url={s.url} recents={s} />;
 }
 
 const toRect = (r: DOMRect): SlotRect => ({ x: r.left, y: r.top, w: r.width, h: r.height });
@@ -37,9 +43,10 @@ function overlayRects(): SlotRect[] {
   return [...document.querySelectorAll<HTMLElement>(VIEW_OVERLAY_SELECTOR)].map((el) => toRect(el.getBoundingClientRect()));
 }
 
-function Slot({ devtools, navigating, url, recents }: { devtools: boolean; navigating: boolean; url: string | null; recents: Pick<CaptureState, "history" | "phase" | "navigating"> }) {
+function Slot({ retry, message, devtools, navigating, url, recents }: { retry: boolean; message: string | null; devtools: boolean; navigating: boolean; url: string | null; recents: Pick<CaptureState, "history" | "phase" | "navigating"> }) {
   // Sin página (`about:blank`): la vista nativa se oculta y se ven las webs recientes.
   const blank = url === null;
+  const suppressView = blank || !!message;
   const panel = usePanelWidth("capture-view", 720, 360, 1400);
   const root = useRef<HTMLElement>(null);
   const area = useRef<HTMLDivElement>(null);
@@ -72,8 +79,8 @@ function Slot({ devtools, navigating, url, recents }: { devtools: boolean; navig
     const check = () => {
       frame = 0;
       const slot = toRect(el.getBoundingClientRect());
-      const rect = blank ? HIDDEN_VIEW_RECT : viewRectFor(slot, overlayRects());
-      setHidden(!blank && rect.w === 0 && slot.w > 0 && slot.h > 0);
+      const rect = suppressView ? HIDDEN_VIEW_RECT : viewRectFor(slot, overlayRects());
+      setHidden(!suppressView && rect.w === 0 && slot.w > 0 && slot.h > 0);
       publishCaptureViewRect(rect);
     };
     const schedule = () => {
@@ -96,7 +103,7 @@ function Slot({ devtools, navigating, url, recents }: { devtools: boolean; navig
       // Sin zona no hay vista: el escritorio la oculta.
       publishCaptureViewRect(HIDDEN_VIEW_RECT);
     };
-  }, [devtools, blank]);
+  }, [devtools, suppressView]);
 
   const page = url ? urlLabel(url) : null;
   return (
@@ -117,15 +124,16 @@ function Slot({ devtools, navigating, url, recents }: { devtools: boolean; navig
         </p>
       )}
       <div ref={area} data-capture-view-area="" className="relative min-h-0 flex-1 bg-canvas">
-        {blank && !navigating ? (
+        {blank && !message && !navigating ? (
           <CaptureRecents s={recents} />
         ) : (
         /* Debajo de la vista nativa: solo se ve cuando está oculta (o en el navegador, donde no hay vista). */
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center">
           {navigating ? <Loader2 size={16} aria-hidden className="animate-spin text-muted" /> : <AppWindow size={16} aria-hidden className="text-muted" />}
           <p className="max-w-full truncate text-[12px] text-muted" data-tip={hidden ? undefined : page?.tip}>
-            {hidden ? VIEW_HIDDEN_TEXT : navigating ? VIEW_LOADING_TEXT : (page?.text ?? VIEW_SLOT_LABEL)}
+            {message ?? (hidden ? VIEW_HIDDEN_TEXT : navigating ? VIEW_LOADING_TEXT : page?.text ?? VIEW_SLOT_LABEL)}
           </p>
+          {retry && !navigating && <Button type="button" size="sm" variant="secondary" onClick={() => navigateCapture("reload")}>Reintentar carga</Button>}
         </div>
         )}
       </div>

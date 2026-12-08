@@ -287,10 +287,11 @@ export class DocStore extends EventEmitter {
   }
 
   /** Página activa del documento: la guardada si existe en él; si no, la primera. "" si el documento no está cargado y no hay nada guardado. */
-  activePage(docId = this.active): string {
+  activePage(docId = this.active, preferred?: string): string {
     const saved = this.pages.get(docId);
     const doc = this.docs.get(docId);
     if (!doc) return saved ?? "";
+    if (preferred && pageById(doc, preferred)) return preferred;
     if (saved && pageById(doc, saved)) return saved;
     return doc.pages[0]?.id ?? "";
   }
@@ -697,11 +698,12 @@ export class DocStore extends EventEmitter {
    * aplicar. La comprobación y el commit van en el mismo tick síncrono, así que ningún otro commit puede
    * colarse entre medias. Devuelve false sin tocar nada si cambió; quien llama recalcula con el actual.
    */
-  async commitIf(id: string, expected: JavDocument, next: JavDocument, info: CommitInfo, signal?: AbortSignal): Promise<boolean> {
+  async commitIf(id: string, expected: JavDocument, next: JavDocument, info: CommitInfo, signal?: AbortSignal, assertCurrent?: () => void): Promise<boolean> {
     await this.get(id);
     signal?.throwIfAborted();
     const current = this.docs.get(id);
     if (!current || current !== expected) return false;
+    assertCurrent?.();
     this.apply(id, current, next, info);
     return true;
   }

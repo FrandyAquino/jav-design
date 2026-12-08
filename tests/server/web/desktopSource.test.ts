@@ -46,6 +46,7 @@ function reply(method: string, params: CdpParams): CdpParams | "raw" {
     case "Page.captureScreenshot":
       return { data: JPEG };
     case "Runtime.evaluate":
+      if (String(params.expression).includes("javReadinessSample")) return { result: { value: { usable: true, pending: 0, failed: 0, signature: "120-100" } } };
       return { result: { value: [120, 100] } };
     case "Runtime.callFunctionOn": {
       if (String(params.functionDeclaration).includes("window.scrollX")) return { result: { value: [15, 30, 120, 31] } };
@@ -111,7 +112,7 @@ interface Desktop {
 }
 
 /** Escritorio falso: contesta CDP con `reply` y aplica las órdenes de vista. */
-async function desktop(port: number, bridge: DesktopBridge, opts: { url?: string; failOpen?: boolean; pointer?: boolean; hit?: () => number | null; zoom?: number } = {}): Promise<Desktop> {
+async function desktop(port: number, bridge: DesktopBridge, opts: { url?: string; failOpen?: boolean; pointer?: boolean; hit?: () => number | null; zoom?: number; sampleShape?: () => string } = {}): Promise<Desktop> {
   const token = randomBytes(32).toString("base64url");
   bridge.setToken(token);
   const ws = new WebSocket(`ws://127.0.0.1:${port}${DESKTOP_CAPTURE_PATH}`, { headers: { [DESKTOP_CAPTURE_TOKEN_HEADER]: token } });
@@ -141,7 +142,9 @@ async function desktop(port: number, bridge: DesktopBridge, opts: { url?: string
     const params = (msg.params ?? {}) as CdpParams;
     let out: CdpParams | "raw";
     try {
-      if (opts.zoom && method === "Page.getLayoutMetrics") out = { cssVisualViewport: { zoom: opts.zoom } };
+      if (opts.sampleShape && method === "Runtime.evaluate" && String(params.expression).includes("javReadinessSample")) {
+        out = { result: { value: { usable: true, pending: 0, failed: 0, signature: opts.sampleShape() } } };
+      } else if (opts.zoom && method === "Page.getLayoutMetrics") out = { cssVisualViewport: { zoom: opts.zoom } };
       else if (opts.pointer && method === "Runtime.callFunctionOn" && String(params.functionDeclaration).includes("Element.prototype.closest")) {
         const id = opts.hit ? opts.hit() : 7;
         out = { result: id ? { objectId: "nodo-" + id } : { value: null } };
@@ -1003,5 +1006,76 @@ test("con zoom del viewport se usa el inspector de Chromium y se libera la tramp
   const modes = d.views.filter(v => v.op === "pick").map(v => v.nativePointer === true);
   assert.deepEqual(modes, [true, false]);
   assert.deepEqual(session.pickedKeys!(), []);
+  d.ws.close();
+});
+
+test("la intención invalida la guarda antes de DNS y descarta el estado tardío de una petición anterior", async () => {
+  let resume!: (addresses: string[]) => void;
+  const { port, bridge, session } = await harness({ lookup: () => new Promise(resolve => { resume = resolve; }), limits: { lookupMs: 3000 } });
+  const d = await desktop(port, bridge);
+  const who = Symbol();
+  await session.open(who);
+  d.sendView({ navigation: { generation: 1, phase: "committed" }, requestId: 0 });
+  await waitFor(() => session.view().readiness?.phase === "ready");
+  const check = session.captureGuard!(who);
+  const first = session.navigate(who, "https://example.test/siguiente");
+  assert.throws(check, isCode("canceled"));
+  assert.equal(session.view().readiness?.phase, "loading");
+  assert.equal(session.view().url, "example.test/siguiente");
+  session.nav(who, "stop");
+  resume(["93.184.216.34"]);
+  await assert.rejects(first, isCode("canceled"));
+  await waitFor(() => d.views.some(op => op.op === "stop"));
+  d.sendView({ navigation: { generation: 1, phase: "committed" }, requestId: 0 });
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal(session.view().readiness?.phase, "stopped");
+  assert.equal(session.view().readiness?.usable, false);
+  assert.throws(() => session.captureGuard!(who), isCode("noPage"));
+  d.ws.close();
+});
+
+test("tras un rechazo de política una navegación nueva de la página sustituye el destino de reintento", async () => {
+  const { port, bridge, session } = await harness();
+  const d = await desktop(port, bridge);
+  const who = Symbol();
+  await session.open(who);
+  d.sendView({ navigation: { generation: 1, phase: "committed" }, requestId: 0 });
+  await waitFor(() => session.view().readiness?.phase === "ready");
+  const denied = await session.navigate(who, "http://127.0.0.1:4573/prohibido");
+  assert.equal(denied.ok, false);
+  assert.throws(() => session.nav(who, "reload"), isCode("noPage"));
+  d.sendView({ navigation: { generation: 1, phase: "committed" } });
+  d.sendView({ url: "https://example.com/nueva", navigation: { generation: 2, phase: "committed" } });
+  await waitFor(() => session.view().readiness?.phase === "ready");
+  assert.equal(session.view().url, "example.com/nueva");
+  assert.equal(session.view().blocked, undefined);
+  session.nav(who, "reload");
+  await waitFor(() => d.views.some(message => message.op === "reload"));
+  assert.equal(d.views.some(message => message.op === "navigate"), false);
+  d.ws.close();
+});
+
+test("la captura conserva la generación durante cambios de geometría y Stop conserva una selección vigente", async () => {
+  const { port, bridge, session } = await harness();
+  let shape = "1";
+  const d = await desktop(port, bridge, { sampleShape: () => shape });
+  const who = Symbol();
+  await session.open(who);
+  d.sendView({ navigation: { generation: 1, phase: "committed" }, requestId: 0 });
+  await waitFor(() => session.view().readiness?.phase === "ready");
+  const check = session.captureGuard!(who);
+  shape = "2";
+  const result = await session.take(who, { region: "page" }, hooks());
+  assert.ok(result.tree);
+  check();
+  await session.pick(who, new AbortController().signal);
+  const path = session.pickedPath();
+  await session.device(who, "mobile");
+  await waitFor(() => session.view().readiness?.phase === "settling" && session.view().readiness?.usable === true);
+  session.nav(who, "stop");
+  assert.equal(session.view().readiness?.phase, "stopped");
+  assert.equal(session.view().picked, true);
+  assert.deepEqual(session.pickedPath(), path);
+  assert.throws(check, isCode("canceled"), "el cambio real de dispositivo invalida la generación anterior");
   d.ws.close();
 });

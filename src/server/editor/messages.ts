@@ -174,7 +174,7 @@ export type EditorMessage =
    * «Capturar web» (spec 066 · fase 2, F2-T9): solo este canal, campo a campo y firmado «Tú» (`captureMessages.ts`).
    * Responden solo a este socket; `capture:state` va solo al socket dueño del navegador de captura.
    */
-  | ({ type: "capture:open" | "capture:close" | "capture:take" | "capture:cancel" | "capture:settings" | "capture:saveSettings" | "capture:clearData"; ref: string } & Record<string, unknown>)
+  | ({ type: "capture:open" | "capture:close" | "capture:take" | "capture:recover" | "capture:cancel" | "capture:settings" | "capture:saveSettings" | "capture:clearData"; ref: string } & Record<string, unknown>)
   /** Vista integrada del escritorio (spec 066 · F4-T4): mismo manejador; solo para el socket del renderer nativo. */
   | ({ type: "capture:viewRect" | "capture:navigate" | "capture:nav" | "capture:pick" | "capture:device" | "capture:openFolder"; ref?: string } & Record<string, unknown>)
   /** Navegador integrado: búsqueda, «Elemento padre» e historial (`captureMessages.ts`). */
@@ -683,6 +683,7 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
       case "capture:open":
       case "capture:close":
       case "capture:take":
+      case "capture:recover":
       case "capture:cancel":
       case "capture:settings":
       case "capture:saveSettings":

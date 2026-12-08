@@ -2,7 +2,7 @@
  * Acreditación con Electron real de la vista de captura integrada (spec 066 · fase 4, F4-T8). **Manual, nunca en CI.**
  *
  *   npx tsx scripts/check-desktop-capture.ts [--iterations 20] [--takes 3] [--out .factory/desktop-capture]
- *     [--skip-build] [--probe-only | --app-only | --selected-card]
+ *     [--skip-build] [--probe-only | --app-only | --selected-card | --navigation]
  *
  * Dos partes, las dos con el Electron de `node_modules/electron` y en carpetas temporales (borradas al salir):
  *
@@ -31,19 +31,21 @@
  */
 import { spawn, spawnSync, type ChildProcess, execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { createRequire } from "node:module";
 import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
+import { parseCaptureReadiness } from "../src/core/editorProtocol.ts";
 import { build } from "esbuild";
 import WebSocket, { WebSocketServer } from "ws";
 import { environment, summarize, type Summary } from "./bench/stats.ts";
 import type { ProbeConfig, ProbeReport } from "./desktop-capture/probe.ts";
 import { assertSafePorts } from "./safePorts.ts";
 import { FIXTURE_INTER_FILE, FIXTURE_ROOT } from "./web-capture/fixtureServer.ts";
+import { checkNavigation } from "./desktop-capture/navigation.ts";
 import { checkSelectedCard, reopenSelectedCard } from "./desktop-capture/selectedCard.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
@@ -57,9 +59,10 @@ const iterations = Number(opt("iterations") ?? 20);
 const takes = Number(opt("takes") ?? 3);
 const outDir = resolve(ROOT, opt("out") ?? ".factory/desktop-capture");
 const selectedCard = flag("selected-card");
-const runProbe = !selectedCard && !flag("app-only");
+const navigationCheck = flag("navigation");
+const runProbe = !navigationCheck && !selectedCard && !flag("app-only");
 const runApp = !flag("probe-only");
-if (selectedCard && !runApp) throw new Error("--selected-card necesita la app");
+if ((selectedCard || navigationCheck) && !runApp) throw new Error("--selected-card necesita la app");
 if (!Number.isInteger(iterations) || iterations < 1 || iterations > 500 || !Number.isInteger(takes) || takes < 1 || takes > 50) {
   console.error("--iterations (1–500) y --takes (1–50) deben ser enteros.");
   process.exit(2);
@@ -130,6 +133,8 @@ const hits = { jav: 0, local: 0, fixture: 0 };
 
 const html = (body: string, title = "Sonda") => `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${title}</title></head><body>${body}</body></html>`;
 
+let slowPageReleased = false;
+let releaseNavigation = () => {};
 function fixtureHandler(origin: string, otherOrigin: string) {
   return async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? "/", origin);
@@ -140,6 +145,20 @@ function fixtureHandler(origin: string, otherOrigin: string) {
       res.end(body);
     };
     const path = url.pathname;
+    if (navigationCheck && path === "/m2-slow.html") {
+      if (!slowPageReleased) await new Promise<void>(resolve => { releaseNavigation = resolve; res.once("close", resolve); });
+      if (!res.destroyed) send(200, "text/html", html("<h1>Lista</h1>"));
+      return;
+    }
+    if (navigationCheck && path === "/m2-events") {
+      res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
+      res.write(": conexión abierta\n\n");
+      return;
+    }
+    if (navigationCheck && path === "/m2-shell.html") return send(200, "text/html", html('<main></main><script>window.feed = new EventSource("/m2-events")</script>'));
+    if (navigationCheck && path === "/m2-vector.html") return send(200, "text/html", html('<svg width="120" height="80" viewBox="0 0 120 80"><path fill="red" d="M0 0h120v80H0z"/></svg>'));
+    if (navigationCheck && path === "/m2-entry") { res.writeHead(302, { location: "/m2-shell.html" }); res.end(); return; }
+    if (navigationCheck && path === "/m2-app.html") return send(200, "text/html", html('<h1>Catálogo</h1><img src="/m2-missing.png" width="80" height="40">'));
     if (path === "/__hits") return send(200, "application/json", JSON.stringify(hits));
     if (path === "/probe.html")
       return send(200, "text/html; charset=utf-8", html(`<h1>Sonda ${CANARY_PAGE}</h1><p id="t">Texto de prueba</p><img src="/pixel.png" width="8" height="8" alt="x"><iframe src="${otherOrigin}/frame.html" width="300" height="80"></iframe>`));
@@ -395,10 +414,19 @@ async function app(tmp: string, metrics: Record<string, unknown>): Promise<void>
     await writeFile(join(dirs.fonts, "files", file), await readFile(FIXTURE_INTER_FILE));
     await writeFile(join(dirs.fonts, "css", "inter.css"), `@font-face { font-family: "Inter"; font-weight: 100 900; font-style: normal; src: url(/api/fonts/google/files/${file}) format("woff2"); }`);
   }
+  // Solo el servidor hijo de este arnés arranca con la barrera de pruebas.
+  const nodeBin = join(dir, "bin");
+  if (navigationCheck) {
+    await mkdir(nodeBin);
+    const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
+    const shim = `#!/bin/sh\nif [ "$3" = ${quote(join(ROOT, "src/server/main.ts"))} ]; then\n  exec ${quote(process.execPath)} --import tsx ${quote(join(ROOT, "scripts/desktop-capture/commitBarrier.ts"))}\nfi\nexec ${quote(process.execPath)} "$@"\n`;
+    await writeFile(join(nodeBin, "node"), shim, { mode: 0o700 });
+  }
   const startupFile = join(dir, "startup.json");
   const origin = `http://127.0.0.1:${PORTS.app}`;
   const env: NodeJS.ProcessEnv = {
     ...baseEnv(tmp),
+    ...(navigationCheck ? { PATH: nodeBin + ":" + process.env.PATH } : {}),
     ...(selectedCard ? { JAV_ALLOW_DEBUG: "1", JAV_SMOKE_DOWNLOAD_DIR: downloads } : {}),
     JAV_PORT: String(PORTS.app),
     JAV_REUSE: "0",
@@ -477,7 +505,7 @@ async function app(tmp: string, metrics: Record<string, unknown>): Promise<void>
     await editor.send("Page.enable");
     await editor.send("Runtime.enable");
     await editor.send("Page.addScriptToEvaluateOnNewDocument", { source: WS_HOOK });
-    if (selectedCard) {
+    if (selectedCard || navigationCheck) {
       const editorUrl = new URL(editorTarget.url);
       editorUrl.searchParams.set("view", "editor");
       await editor.send("Page.navigate", { url: editorUrl.href });
@@ -497,6 +525,30 @@ async function app(tmp: string, metrics: Record<string, unknown>): Promise<void>
       until(`${type} (${ref})`, async () => (await received()).find((x) => x.m.type === type && x.m.ref === ref), ms, 20);
     const lastState = async () => [...(await received())].reverse().find((x) => x.m.type === "capture:state")?.m;
 
+    if (navigationCheck) {
+      metrics.navigation = await checkNavigation({
+        send, reply, lastState,
+        async reconnect() {
+          await ed.eval("window.__f4.previous = window.__f4.ws; window.__f4.ws.close(); true");
+          await until("reconexión del editor", () => ed.eval<boolean>("window.__f4.ws !== window.__f4.previous && window.__f4.ws.readyState === WebSocket.OPEN"));
+        },
+        armCommit: () => writeFile(join(dirs.private, "capture.arm"), ""),
+        waitCommit: () => until("barrera antes de aplicar", () => existsSync(join(dirs.private, "capture.entered"))),
+        async releaseCommit() { await unlink(join(dirs.private, "capture.entered")); await writeFile(join(dirs.private, "capture.release"), ""); },
+        fixture: `http://127.0.0.1:${PORTS.fixtureA}`, releaseNavigation: () => { slowPageReleased = true; releaseNavigation(); },
+        async openPage(url) {
+          const target = await until("vista del fixture", async () => (await targets()).find(t => t.url === url));
+          return Cdp.open(target.webSocketDebuggerUrl);
+        },
+        async roots() {
+          const r = await fetch(origin + "/api/rpc", { method: "POST", headers: { "content-type": "application/json", "x-jav-client": "qa" },
+            body: JSON.stringify({ method: "getNodes", params: { depth: 0 } }) });
+          const body = await r.json() as { result: { nodes: unknown[] } };
+          return body.result.nodes.length;
+        },
+      });
+      return;
+    }
     if (selectedCard) {
       const url = `http://127.0.0.1:${PORTS.fixtureA}/browser-import.html`;
       metrics.selectedCard = await checkSelectedCard({
@@ -563,6 +615,12 @@ async function app(tmp: string, metrics: Record<string, unknown>): Promise<void>
     const zoom = await ed.eval<number>("window.devicePixelRatio");
     const inner = await pg.eval<string>("innerWidth + 'x' + innerHeight");
     appCheck("la vista toma el tamaño del rectángulo (px CSS del editor)", inner === `${900}x${700}` || inner === `${880}x${680}`, `${inner} (dpr editor ${zoom})`);
+
+    const waitCapturable = () => until("vista capturable", async () => {
+      const r = parseCaptureReadiness((await lastState())?.readiness);
+      return r && r.usable && (r.phase === "ready" || r.phase === "partial");
+    });
+    await waitCapturable();
 
     // ── Capturas ──
     const doTake = async (region: string) => {
@@ -647,6 +705,7 @@ async function app(tmp: string, metrics: Record<string, unknown>): Promise<void>
     const sizeOf = (label: string) => /(\d+)×(\d+)$/.exec(label)?.slice(1).map(Number) ?? [NaN, NaN];
     // Elemento normal: se cierra antes el diálogo modal del fixture (si no, el clic cae en la capa superior).
     await pg.eval("(document.querySelector('dialog[open]')?.close(), true)");
+    await waitCapturable();
     const normal = await pickAndTake("main h2, main li, main b, main h1");
     metrics.pickNormal = normal;
     appCheck("«Elegir elemento»: clic → capture:picked con solo la etiqueta y el tamaño", normal.picked?.ok === true && /^[a-z0-9-]{1,32} · \d+×\d+$/.test(normal.label) && !normal.label.includes(CANARY_PAGE), JSON.stringify(normal.picked));
@@ -692,6 +751,10 @@ async function app(tmp: string, metrics: Record<string, unknown>): Promise<void>
     );
     appCheck("el puente sigue conectado tras el intento de la página", !output.split("puente:conectado").slice(1).join("").includes("puente:conectar"));
 
+    // La navegación bloqueada deja la barra en error. Recuperar la página antes de probar su emulación.
+    const valid = await send({ type: "capture:navigate", url: fixtureUrl });
+    await reply("capture:navigated", valid.ref);
+    await waitCapturable();
     // ── Dispositivo ──
     const dev = await send({ type: "capture:device", device: "tablet" });
     const devd = await reply("capture:deviceChanged", dev.ref);

@@ -331,8 +331,7 @@ try {
     const { client, sessionId } = tab();
     await client.send("Page.navigate", { url }, sessionId);
     await waitReady(pathPart);
-    // Un respiro para que el registro de recursos vea terminar las últimas respuestas.
-    await sleep(150);
+    await until(() => Promise.resolve(session!.view().readiness?.usable === true && ["ready", "partial"].includes(session!.view().readiness!.phase)), "página capturable");
   };
   const viewState = () =>
     evaluate<string>(

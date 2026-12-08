@@ -14,6 +14,7 @@
 // Sin `electron` en tiempo de ejecución: las clases (`WebContentsView`, `session`) llegan inyectadas y los tipos son
 // estructurales (subconjunto de los de Electron; `tests/desktop/captureView.test.ts` comprueba que los reales encajan).
 import type { CaptureBlockKind, CaptureBrowserState, CaptureLoadError } from "../src/core/editorProtocol.ts";
+import type { DesktopNavigation } from "../src/server/web/desktopBridge.ts";
 import type { LiveContext } from "../src/core/web/livePolicy.ts";
 import { type CaptureNet, type CaptureNetSession, installCaptureNet, stripHash } from "./captureNet.ts";
 import { type LocalFolder, type LocalFolderSession, registerLocalFolder } from "./localFolder.ts";
@@ -71,6 +72,7 @@ export interface CaptureContents {
   };
   loadURL(url: string): Promise<void>;
   reload(): void;
+  stop?(): void;
   getURL(): string;
   isDestroyed(): boolean;
   isDevToolsOpened(): boolean;
@@ -78,8 +80,9 @@ export interface CaptureContents {
   setWindowOpenHandler(handler: (details: { url: string; postBody?: unknown }) => { action: "deny" }): void;
   on(event: "will-navigate", listener: (event: NavigateEvent) => void): unknown;
   on(event: "will-redirect", listener: (event: NavigateEvent) => void): unknown;
-  on(event: "did-navigate", listener: () => void): unknown;
-  on(event: "did-navigate-in-page", listener: () => void): unknown;
+  on(event: "did-start-navigation", listener: (event: NavigateEvent) => void): unknown;
+  on(event: "did-navigate", listener: (event: unknown, url: string, status: number) => void): unknown;
+  on(event: "did-navigate-in-page", listener: (event: unknown, url: string, main: boolean) => void): unknown;
   on(event: "did-finish-load", listener: () => void): unknown;
   on(event: "render-process-gone", listener: () => void): unknown;
   on(event: "devtools-opened", listener: () => void): unknown;
@@ -128,6 +131,7 @@ export interface CaptureWindow<V> {
 // ── Vista ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 export interface CaptureViewState {
+  navigation?: DesktopNavigation;
   state: CaptureBrowserState;
   /** URL de la página (sin fragmento; `jav-local://<token>/…` tal cual: el servidor la enseña como `local/…`). */
   url: string | null;
@@ -171,6 +175,7 @@ export interface CaptureView {
   back(): void;
   forward(): void;
   reload(): void;
+  stop?(): void;
   /** Rectángulo del editor; vacío o fuera de la ventana → vista oculta. */
   setRect(rect: ViewRect): void;
   /** Sirve `root` por `jav-local://<token>/` y abre su `index.html`. Sustituye a la carpeta anterior. */
@@ -239,6 +244,9 @@ export function createCaptureView<V extends CaptureViewInstance, S extends Captu
   let devtools = false;
   let loading = false;
   let loadError: CaptureLoadError | null = null;
+  let navigation: DesktopNavigation | undefined = { generation: 0, phase: "committed" };
+  let attemptUrl: string | null = null;
+  let pendingStart = false;
   let escapeTrap = false;
   let pointerTrap = false;
   let closed = false;
@@ -252,7 +260,7 @@ export function createCaptureView<V extends CaptureViewInstance, S extends Captu
     let canForward = false;
     if (state === "open" && alive()) {
       try {
-        url = stateUrl(contents.getURL());
+        url = stateUrl(attemptUrl ?? contents.getURL());
         canBack = contents.navigationHistory.canGoBack();
         canForward = contents.navigationHistory.canGoForward();
       } catch {
@@ -260,7 +268,7 @@ export function createCaptureView<V extends CaptureViewInstance, S extends Captu
       }
     }
     const open = state === "open";
-    return { state, url, canBack, canForward, devtools: open && devtools, loading: open && loading, loadError: open ? loadError : null };
+    return { ...(open && navigation ? { navigation } : {}), state, url, canBack, canForward, devtools: open && devtools, loading: open && loading, loadError: open ? loadError : null };
   };
   const emit = () => {
     const s = snapshot();
@@ -282,21 +290,41 @@ export function createCaptureView<V extends CaptureViewInstance, S extends Captu
       // El aviso no cambia la decisión.
     }
   };
+  const begin = (url: string) => {
+    attemptUrl = url;
+    escapeTrap = false;
+    navigation = { generation: (navigation?.generation ?? 0) + 1, phase: "loading" };
+    loading = true;
+    loadError = null;
+    emit();
+  };
   const guard = (event: NavigateEvent) => {
     const d = navigationDecision(event.url, navCtx());
     if (d.allow) return;
     event.preventDefault();
+    if (event.isMainFrame) {
+      if (!navigation || navigation.phase !== "loading") begin(event.url);
+      navigation = { generation: navigation!.generation, phase: "failed", reason: "policy" };
+      attemptUrl = event.url;
+      loading = false;
+      emit();
+    }
     block(d.reason);
     log("captureView:navBlocked");
   };
   contents.on("will-navigate", guard);
-  contents.on("will-redirect", guard);
+  contents.on("will-redirect", (event) => {
+    guard(event);
+    if (event.isMainFrame && navigation?.phase === "loading") attemptUrl = event.url;
+  });
 
   const load = (url: string) => {
     contents.loadURL(url).catch(() => log("captureView:loadFail"));
   };
   /** Navegación del navegador anunciada como de la persona (barra, atrás/adelante, recargar, carpeta). */
   const userLoad = (url: string, go: () => void) => {
+    begin(url);
+    pendingStart = true;
     net.userNavigation(url);
     go();
   };
@@ -319,8 +347,23 @@ export function createCaptureView<V extends CaptureViewInstance, S extends Captu
     return { action: "deny" };
   });
 
-  contents.on("did-navigate", emit);
-  contents.on("did-navigate-in-page", emit);
+  contents.on("did-start-navigation", event => {
+    if (!event.isMainFrame || state !== "open") return;
+    if (!pendingStart || attemptUrl !== event.url) begin(event.url);
+    pendingStart = false;
+  });
+  const committed = (url: string, status: number, sameDocument = false) => {
+    if (!url || state !== "open") return;
+    if (!sameDocument && (navigation?.phase === "stopped" || navigation?.phase === "failed")) return;
+    if (navigation?.phase === "loading" && attemptUrl !== url) return;
+    if (!navigation || navigation.phase !== "loading") begin(url);
+    attemptUrl = url;
+    const generation = navigation!.generation;
+    navigation = status >= 400 && status <= 599 ? { generation, phase: "failed", reason: "http", status } : { generation, phase: "committed" };
+    emit();
+  };
+  contents.on("did-navigate", (_event, url, status) => committed(url, status));
+  contents.on("did-navigate-in-page", (_event, url, main) => { if (main) committed(url, 0, true); });
   contents.on("did-finish-load", emit);
   contents.on("did-start-loading", () => {
     loading = true;
@@ -334,7 +377,14 @@ export function createCaptureView<V extends CaptureViewInstance, S extends Captu
   contents.on("did-fail-load", (_event, errorCode, _description, _url, isMainFrame) => {
     // Nunca la descripción ni la URL: solo la clase del fallo (y un código fijo en el registro).
     const kind = loadErrorOf(errorCode, isMainFrame);
-    if (!kind) return;
+    if (isMainFrame && navigation?.phase === "loading" && (!_url || _url === attemptUrl) && errorCode !== -3) {
+      const reason = errorCode === -20 ? "policy" : [-105,-106,-137].includes(errorCode) ? "offline"
+        : errorCode === -7 || errorCode === -118 ? "timeout" : (errorCode <= -200 && errorCode >= -219 || errorCode === -107) ? "tls" : "network";
+      navigation = { generation: navigation.generation, phase: "failed", reason };
+      loading = false;
+      emit();
+    }
+    if (!kind || navigation?.phase === "stopped" || (attemptUrl && _url && attemptUrl !== _url)) return;
     loadError = kind;
     log(`captureView:loadError:${kind}`);
     emit();
@@ -542,22 +592,28 @@ export function createCaptureView<V extends CaptureViewInstance, S extends Captu
       const h = contents.navigationHistory;
       if (!h.canGoBack()) return;
       const target = h.getEntryAtIndex(h.getActiveIndex() - 1)?.url;
-      if (typeof target === "string" && target) net.userNavigation(target);
-      h.goBack();
+      if (target) userLoad(target, () => h.goBack());
     },
     forward() {
       if (!requireOpen()) return;
       const h = contents.navigationHistory;
       if (!h.canGoForward()) return;
       const target = h.getEntryAtIndex(h.getActiveIndex() + 1)?.url;
-      if (typeof target === "string" && target) net.userNavigation(target);
-      h.goForward();
+      if (target) userLoad(target, () => h.goForward());
     },
     reload() {
       if (!requireOpen()) return;
-      const current = contents.getURL();
-      if (current) net.userNavigation(stripHash(current));
-      contents.reload();
+      const actual = contents.getURL();
+      const current = attemptUrl && stripHash(attemptUrl) !== stripHash(actual) ? attemptUrl : actual;
+      if (current) userLoad(current, () => current === actual ? contents.reload() : load(current));
+    },
+    stop() {
+      if (!requireOpen() || !navigation) return;
+      navigation = { generation: navigation.generation, phase: "stopped" };
+      loading = false;
+      pendingStart = false;
+      contents.stop?.();
+      emit();
     },
     setRect(rect) {
       if (closed || options.window.isDestroyed()) return;

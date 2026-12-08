@@ -10,7 +10,7 @@
  * Todo lo que trae una `RawCapture` es **dato hostil** (lo produce un navegador que ejecuta una página que no
  * controlamos): ni el snapshot ni la respuesta del ayudante se escriben en disco ni en el registro (C2).
  */
-import type { CaptureBlockKind, CaptureBrowserState, CaptureErrorCode, CaptureLoadError, CaptureRegionKind, CaptureStep } from "../../core/editorProtocol.ts";
+import type { CaptureBlockKind, CaptureBrowserState, CaptureErrorCode, CaptureLoadError, CaptureReadiness, CaptureRegionKind, CaptureStep } from "../../core/editorProtocol.ts";
 import { captureCopyOf, type CaptureWarningCode } from "../../core/web/captureCopy.ts";
 import { SNAPSHOT_LIMITS } from "../../core/web/snapshot/snapshotTypes.ts";
 import type { WebTree } from "../../core/web/webTree.ts";
@@ -127,6 +127,7 @@ export interface CaptureView {
   devtools?: boolean;
   /** Navegador integrado: la página carga, o no cargó (sin conexión u otro fallo). */
   loading?: boolean;
+  readiness?: CaptureReadiness;
   loadError?: CaptureLoadError | null;
   /**
    * `origen + ruta` (http(s), sin query, fragmento ni credenciales) para el historial del servidor. Nunca sale hacia
@@ -136,6 +137,7 @@ export interface CaptureView {
 }
 
 export interface LiveCaptureRequest {
+  operationId?: string;
   targetKey?: string;
   region: CaptureRegionKind;
   /**
@@ -171,6 +173,8 @@ export interface LiveCaptureSession {
   readonly kind: "headed" | "desktop";
   view(): CaptureView;
   owner(): symbol | null;
+  /** Fija la generación navegada y comprueba su vigencia sin esperas. */
+  captureGuard?(owner: symbol): () => void;
   open(owner: symbol): Promise<void>;
   close(owner: symbol): Promise<void>;
   /** Socket muerto: cierra el navegador si era el dueño. Idempotente. */

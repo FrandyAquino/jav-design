@@ -275,7 +275,10 @@ function shortRef(x: string): string {
  * `data:image/…;base64`. No muta la entrada. Errores (lanza `AttachmentError`, el lote se descarta):
  * referencia mal formada, adjunto inexistente, adjunto > 3 MB, o más de 12 MB en el lote (cada aparición cuenta).
  */
-export async function resolveAttachmentSources<T>(ops: T, store: AttachmentSource): Promise<T> {
+export async function resolveAttachmentSources<T>(ops: T, store: {
+  info(id: string): Promise<{ bytes: number } | null>;
+  dataUri: AttachmentSource["dataUri"];
+}): Promise<T> {
   // 1) Recoger referencias y validar su forma.
   const refs: string[] = [];
   walkSrc(ops, 0, (src) => {

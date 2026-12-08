@@ -24,7 +24,7 @@ import { timingSafeEqual } from "node:crypto";
 import { STATUS_CODES, type IncomingMessage, type Server } from "node:http";
 import type { Duplex } from "node:stream";
 import { type RawData, type WebSocket, WebSocketServer } from "ws";
-import { CAPTURE_BROWSER_STATES, CAPTURE_LOAD_ERRORS, type CaptureBrowserState, type CaptureLoadError } from "../../core/editorProtocol.ts";
+import { CAPTURE_READINESS_REASONS, type CaptureReadinessReason, CAPTURE_BROWSER_STATES, CAPTURE_LOAD_ERRORS, type CaptureBrowserState, type CaptureLoadError } from "../../core/editorProtocol.ts";
 import type { WebDevice } from "../../core/web/devices.ts";
 import { isCaptureToken } from "../desktopIpc.ts";
 import { CdpClosedError, CdpError, type CdpListener, type CdpParams, MAX_CDP_MESSAGE, MAX_CDP_SESSION_MESSAGE, type RawCdpClient, type RawCdpStats } from "./cdp.ts";
@@ -116,6 +116,7 @@ export const DESKTOP_EVENTS: readonly string[] = Object.freeze([
   "Network.requestWillBeSent",
   "Network.dataReceived",
   "Network.loadingFinished",
+  "Network.loadingFailed",
   "Overlay.inspectNodeRequested",
   "Target.attachedToTarget",
   "Target.detachedFromTarget",
@@ -124,18 +125,35 @@ export const DESKTOP_EVENTS: readonly string[] = Object.freeze([
 // ── Contrato de mensajes (fase 4) ─────────────────────────────────────────────────────────────────────────────
 
 /** `clearData` (se fija aquí, F4-T5): cierra la vista y vacía `persist:jav-capture`; el escritorio responde `cleared`. */
-export type ViewOp = "open" | "close" | "back" | "forward" | "reload" | "pick" | "pickCancel" | "openFolder" | "clearData";
+export type ViewOp = "open" | "close" | "back" | "forward" | "reload" | "stop" | "pick" | "pickCancel" | "openFolder" | "clearData";
 export type BridgeViewCommand =
-  | { t: "view"; op: Exclude<ViewOp, "pick"> }
+  | { t: "view"; op: Exclude<ViewOp, "pick">; requestId?: number }
   | { t: "view"; op: "pick"; nativePointer?: boolean }
-  | { t: "view"; op: "navigate"; url: string }
+  | { t: "view"; op: "navigate"; url: string; requestId?: number }
   | { t: "view"; op: "bounds"; rect: { x: number; y: number; w: number; h: number } }
   | { t: "view"; op: "device"; device: WebDevice };
 export type BridgeToDesktop =
   | { t: "cmd"; id: number; method: string; params?: Record<string, unknown>; sessionId?: string; raw?: true }
   | BridgeViewCommand;
 
+export interface DesktopNavigation {
+  generation: number;
+  phase: "loading" | "committed" | "failed" | "stopped";
+  reason?: CaptureReadinessReason;
+  status?: number;
+}
+export function parseDesktopNavigation(value: unknown): DesktopNavigation | null {
+  const n = rec(value);
+  if (!isId(n.generation) || n.generation < 0 || typeof n.phase !== "string" || !["loading", "committed", "failed", "stopped"].includes(n.phase)) return null;
+  if (n.reason !== undefined && !CAPTURE_READINESS_REASONS.includes(n.reason as CaptureReadinessReason)) return null;
+  if (n.status !== undefined && (!isId(n.status) || n.status < 400 || n.status > 599)) return null;
+  return { generation: n.generation, phase: n.phase as DesktopNavigation["phase"],
+    ...(n.reason !== undefined ? { reason: n.reason as CaptureReadinessReason } : {}),
+    ...(typeof n.status === "number" ? { status: n.status } : {}) };
+}
 export interface DesktopViewState {
+  requestId?: number;
+  navigation?: DesktopNavigation;
   nativePointer?: boolean;
   t: "view";
   state: CaptureBrowserState;
@@ -328,7 +346,12 @@ export function parseDesktopMessage(raw: unknown): DesktopToBridge | null {
       // Navegador integrado: opcionales (un escritorio anterior no los manda); presentes, con su forma exacta.
       if (m.loading !== undefined && typeof m.loading !== "boolean") return null;
       if (m.loadError !== undefined && m.loadError !== null && !CAPTURE_LOAD_ERRORS.includes(m.loadError as CaptureLoadError)) return null;
+      if (m.requestId !== undefined && (!isId(m.requestId) || m.requestId < 0)) return null;
+      const navigation = parseDesktopNavigation(m.navigation);
+      if (m.navigation !== undefined && !navigation) return null;
       return {
+        ...(navigation ? { navigation } : {}),
+        ...(typeof m.requestId === "number" ? { requestId: m.requestId } : {}),
         t: "view",
         state: m.state as CaptureBrowserState,
         url: m.url as string | null,

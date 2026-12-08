@@ -285,3 +285,35 @@ test("captureName redondea y nunca usa texto de la página", () => {
   assert.equal(captureName("Ejemplo.TEST:8080", 1439.6, 899.2), "ejemplo.test:8080 · Captura 1440×899");
   assert.equal(captureName("a/b?c", 10, 10), "web · Captura 10×10");
 });
+
+test("cambiar de generación dentro de commitIf descarta capas, fuentes e imágenes provisionales", async () => {
+  const before = await store.get(), activity = store.activity.length;
+  let generation = 1;
+  const session = fakeSession(async () => result({ images: new Map([[0, {
+    contentType: "image/png",
+    bytes: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64"),
+  }]]) })).session;
+  const capture = make(session, { session: { ...session, captureGuard() {
+    const frozen = generation;
+    return () => { if (generation !== frozen) throw new CaptureError("canceled"); };
+  } } });
+  const commitIf = store.commitIf.bind(store);
+  store.commitIf = (...args) => { generation++; return commitIf(...args); };
+  await assert.rejects(capture.take(OWNER, { region: "viewport", delayMs: 0 }, await targetNow(), { signal: noSignal() }),
+    (e: unknown) => e instanceof CaptureError && e.code === "canceled");
+  assert.equal(await store.get(), before);
+  assert.equal(store.activity.length, activity);
+  assert.equal(await attachments.usage(), 0);
+});
+
+test("una cancelación posterior al commit conserva el frame del recibo y un deshacer", async () => {
+  const controller = new AbortController();
+  store.once("committed", () => controller.abort(new CaptureError("disconnected")));
+  const before = await store.get();
+  const receipt = await make(fakeSession().session).take(OWNER, { region: "viewport", delayMs: 0 }, await targetNow(), { signal: controller.signal });
+  assert.equal(controller.signal.aborted, true);
+  assert.ok(locate(await store.get(), receipt.id));
+  assert.ok(store.undo(store.active, "Tú"));
+  assert.deepEqual((await store.get()).pages, before.pages);
+  assert.equal(store.undo(store.active, "Tú"), false);
+});

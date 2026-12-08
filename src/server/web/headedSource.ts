@@ -37,6 +37,7 @@ import { type CdpParams, CdpClosedError, createRawCdp, type RawCdpClient } from 
 import type { DecoderPool, SnapshotDecoderJob } from "./decoderPool.ts";
 import { type HeadedChromeProcess, type HeadedExit, type HeadedLaunchOptions, launchHeadedChrome } from "./headedChrome.ts";
 import { captureLive } from "./liveExtract.ts";
+import { trackHeadedNavigation } from "./headedNavigation.ts";
 import { attachLiveNet, type LiveNet } from "./liveNet.ts";
 import { collectLiveResources, createResourceCollector, type ResourceCollector } from "./liveResources.ts";
 
@@ -199,6 +200,13 @@ export function createHeadedCaptureSession(options: HeadedSessionOptions): Heade
   /** Última página http(s) visitada (`origen + ruta`), para `capture-last.json`. */
   let lastUrl: string | null = null;
   const tabs = createTabRegistry<ResourceCollector | null>();
+  const navigation = new Map<string, ReturnType<typeof trackHeadedNavigation>>();
+  let sourceGeneration = 0;
+  let activeSession: string | undefined;
+  const invalidate = () => {
+    sourceGeneration++;
+    running?.ctrl.abort(new CaptureError("canceled"));
+  };
   const viewers = new Set<(v: CaptureView) => void>();
   let lastView = "";
   /** Captura en curso: su controlador (para cortarla si Chrome muere) y cuántos bloqueos vio. */
@@ -207,9 +215,17 @@ export function createHeadedCaptureSession(options: HeadedSessionOptions): Heade
   const view = (): CaptureView => {
     const tab = state === "open" ? tabs.target() : null;
     // `href` (origen + ruta) solo para el historial del servidor: nunca sale hacia el editor.
-    return { state, url: tab ? viewUrlOf(tab.url) : null, ...(blocked ? { blocked } : {}), href: tab ? historyVisitOf(tab.url) : null };
+    const readiness = tab && navigation.get(tab.sessionId)?.state();
+    return { state, ...(readiness ? { readiness: { ...readiness, generation: sourceGeneration } } : {}), url: tab ? viewUrlOf(tab.url) : null, ...(blocked ? { blocked } : {}), href: tab ? historyVisitOf(tab.url) : null };
   };
   const emit = () => {
+    const next = tabs.target()?.sessionId;
+    if (activeSession !== next) {
+      if (activeSession) navigation.get(activeSession)?.setActive(false);
+      activeSession = next;
+      invalidate();
+      if (next) navigation.get(next)?.setActive(true);
+    }
     const v = view();
     const key = JSON.stringify(v);
     if (key === lastView) return;
@@ -247,6 +263,9 @@ export function createHeadedCaptureSession(options: HeadedSessionOptions): Heade
       log("captura:network");
       return null;
     });
+    navigation.set(sessionId, trackHeadedNavigation(client, sessionId, str(info.url), emit, () => {
+      if (activeSession === sessionId) invalidate();
+    }));
     tabs.add({ targetId, sessionId, url: str(info.url), collector });
     emit();
   };
@@ -254,6 +273,8 @@ export function createHeadedCaptureSession(options: HeadedSessionOptions): Heade
   const dropTab = (targetId: string) => {
     const tab = tabs.remove(targetId);
     if (!tab) return;
+    navigation.get(tab.sessionId)?.dispose();
+    navigation.delete(tab.sessionId);
     void tab.collector.then((c) => c?.dispose());
     emit();
     // Cero pestañas: el proceso sigue vivo en macOS, así que se mata el grupo.
@@ -299,6 +320,8 @@ export function createHeadedCaptureSession(options: HeadedSessionOptions): Heade
       for (const off of b.off) off();
       b.net?.dispose();
       for (const t of tabs.all()) void t.collector.then((c) => c?.dispose());
+      for (const monitor of navigation.values()) monitor.dispose();
+      navigation.clear();
       tabs.clear();
       // Primero el cierre ordenado (Chrome guarda cookies y estado del perfil); el `kill` queda de respaldo.
       await closeBrowser(b);
@@ -457,6 +480,8 @@ export function createHeadedCaptureSession(options: HeadedSessionOptions): Heade
       for (const off of b.off) off();
       b.net?.dispose();
       for (const t of tabs.all()) void t.collector.then((c) => c?.dispose());
+      for (const monitor of navigation.values()) monitor.dispose();
+      navigation.clear();
       tabs.clear();
       client.close();
       await proc.kill().catch(() => {});
@@ -510,6 +535,24 @@ export function createHeadedCaptureSession(options: HeadedSessionOptions): Heade
     await teardown("closed");
   }
 
+  function captureGuard(who: symbol) {
+    const generation = sourceGeneration;
+    const b = browser;
+    const tab = tabs.target();
+    const verify = () => {
+      if (owner !== who) throw new CaptureError("notOwner");
+      if (state !== "open" || !b || b !== browser || b.ending || !tab) throw new CaptureError("noPage");
+      if (generation !== sourceGeneration || tab !== tabs.target()) throw new CaptureError("canceled");
+      if (schemeOf(tab.url) !== "http") throw new CaptureError(schemeOf(tab.url) === "blank" ? "noPage" : "notHttp");
+      const ready = navigation.get(tab.sessionId)?.state();
+      if (!ready || ready.phase === "failed" || ready.phase === "loading") throw new CaptureError("noPage");
+    };
+    verify();
+    const ready = navigation.get(tab!.sessionId)!.state();
+    if (!ready.usable || !["ready", "partial", "stopped"].includes(ready.phase)) throw new CaptureError("noPage");
+    return verify;
+  }
+
   async function take(who: symbol, req: LiveCaptureRequest, hooks: LiveCaptureHooks): Promise<LiveCaptureResult> {
     if (owner === null || owner !== who) throw new CaptureError("notOwner");
     if (running) throw new CaptureError("busy");
@@ -517,9 +560,7 @@ export function createHeadedCaptureSession(options: HeadedSessionOptions): Heade
     if (!b || state !== "open" || b.ending) throw new CaptureError("noPage");
     const tab = tabs.target();
     if (!tab) throw new CaptureError("noPage");
-    const scheme = schemeOf(tab.url);
-    if (scheme === "blank") throw new CaptureError("noPage");
-    if (scheme === "other") throw new CaptureError("notHttp");
+    const verify = captureGuard(who);
     hooks.signal.throwIfAborted();
 
     const ctrl = new AbortController();
@@ -548,6 +589,8 @@ export function createHeadedCaptureSession(options: HeadedSessionOptions): Heade
             (e: unknown) => (ctrl.signal.removeEventListener("abort", stopIt), reject(e)),
           );
         });
+      if (!(await guard(navigation.get(sid)!.currentSample()))) throw new CaptureError("noPage");
+      verify();
       const frames = await guard(client.send("Page.getFrameTree", {}, sid));
       const frameId = str(rec(rec(frames.frameTree).frame).id);
       if (!frameId) throw new CaptureError("convert");
@@ -567,6 +610,7 @@ export function createHeadedCaptureSession(options: HeadedSessionOptions): Heade
         ? await collectLiveResources(collector, live.v2.extras, { signal: ctrl.signal })
         : { images: new Map(), fonts: [], notes: [] as CaptureWarningCode[] };
       ctrl.signal.throwIfAborted();
+      verify();
       return {
         tree: live.v2.tree,
         extras: live.v2.extras,
@@ -593,6 +637,7 @@ export function createHeadedCaptureSession(options: HeadedSessionOptions): Heade
 
   const session: HeadedCaptureSession = {
     kind: "headed",
+    captureGuard,
     view,
     owner: () => owner,
     open,

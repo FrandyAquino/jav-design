@@ -162,6 +162,7 @@ export interface BridgeView {
   back(): void;
   forward(): void;
   reload(): void;
+  stop?(): void;
   setRect(rect: ViewRect): void;
   openFolder(root: string): Promise<unknown>;
   send(method: string, params?: Record<string, unknown>, sessionId?: string): Promise<unknown>;
@@ -207,7 +208,7 @@ export interface CaptureBridge {
 const rec = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const SESSION_RE = /^[A-Za-z0-9._:-]{1,128}$/;
 const METHOD_RE = /^[A-Za-z]{1,40}\.[A-Za-z]{1,80}$/;
-const VIEW_OPS: readonly string[] = Object.freeze(["open", "close", "back", "forward", "reload", "pick", "pickCancel", "openFolder", "clearData"] satisfies ViewOp[]);
+const VIEW_OPS: readonly string[] = Object.freeze(["open", "close", "back", "forward", "reload", "stop", "pick", "pickCancel", "openFolder", "clearData"] satisfies ViewOp[]);
 const isUint32Id = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0 && v <= 0xffffffff;
 const isCoord = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= DESKTOP_CAPTURE_LIMITS.viewRectMax;
 
@@ -275,12 +276,13 @@ export function createCaptureBridge(deps: CaptureBridgeDeps): CaptureBridge {
   };
   const sendError = (id: number, error: string) => void sendText({ t: "res", id, error });
 
+  let requestId = 0;
   const sendState = (s: CaptureViewState) => {
     const state: CaptureBrowserState = CAPTURE_BROWSER_STATES.includes(s.state) ? s.state : "crashed";
     // Una URL que el servidor rechazaría por larga se manda como ninguna (sin descartar el resto del estado).
     const url = typeof s.url === "string" && s.url.length <= DESKTOP_BRIDGE_LIMITS.urlChars ? s.url : null;
     const loadError = CAPTURE_LOAD_ERRORS.includes(s.loadError as CaptureLoadError) ? s.loadError : null;
-    sendText({ t: "view", state, url, nativePointer: true, canBack: s.canBack === true, canForward: s.canForward === true, devtools: s.devtools === true, loading: s.loading === true, loadError });
+    sendText({ t: "view", state, url, nativePointer: true, ...(s.navigation ? { navigation: s.navigation, requestId } : {}), canBack: s.canBack === true, canForward: s.canForward === true, devtools: s.devtools === true, loading: s.loading === true, loadError });
   };
 
   /** «Elegir elemento» en curso: también pone o quita la trampa de Esc de la vista. */
@@ -338,7 +340,7 @@ export function createCaptureBridge(deps: CaptureBridgeDeps): CaptureBridge {
     if (!DESKTOP_EVENTS.includes(method)) return;
     if (session !== undefined && (!SESSION_RE.test(session) || session === DESKTOP_MAIN_SESSION)) return;
     // Un evento enorme (cabeceras de una respuesta hostil) se descarta: mandarlo cerraría el puente.
-    if (!sendText({ t: "evt", method, params: p, ...(session !== undefined ? { sessionId: session } : {}) })) log("puente:eventoDescartado");
+    if (!sendText({ t: "evt", method, params: method === "Network.loadingFailed" ? { requestId: p.requestId } : p, ...(session !== undefined ? { sessionId: session } : {}) })) log("puente:eventoDescartado");
   };
 
   async function openView(): Promise<void> {
@@ -466,6 +468,10 @@ export function createCaptureBridge(deps: CaptureBridgeDeps): CaptureBridge {
   // ── Órdenes de vista ──
   async function runView(m: Record<string, unknown>): Promise<void> {
     const op = m.op;
+    if (["open", "navigate", "reload", "back", "forward", "stop"].includes(String(op)) && m.requestId !== undefined) {
+      if (typeof m.requestId !== "number" || !Number.isSafeInteger(m.requestId) || m.requestId < 0 || (op !== "open" && m.requestId < requestId)) return;
+      requestId = m.requestId;
+    }
     switch (op) {
       case "navigate": {
         if (typeof m.url !== "string" || m.url.length > DESKTOP_BRIDGE_LIMITS.urlChars) return log("puente:vista");
@@ -492,6 +498,8 @@ export function createCaptureBridge(deps: CaptureBridgeDeps): CaptureBridge {
         return view?.back();
       case "forward":
         return view?.forward();
+      case "stop":
+        return view?.stop?.();
       case "reload":
         return view?.reload();
       case "pick":

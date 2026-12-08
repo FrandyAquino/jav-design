@@ -1,5 +1,5 @@
 import { useId, type KeyboardEvent } from "react";
-import { ArrowLeft, ArrowRight, Globe, Loader2, RotateCw, Search, X, type LucideIcon } from "lucide-react";
+import { ArrowLeft, ArrowRight, Globe, Loader2, RotateCw, Square, Search, X, type LucideIcon } from "lucide-react";
 import inputStyles from "../../ui/arc/input/input.module.css";
 import type { CaptureHistoryEntry } from "../../../core/web/captureSearch.ts";
 import {
@@ -21,6 +21,7 @@ import {
   historyEntryText,
   navBlocker,
   navTip,
+  isWaitingForLoad,
   RELOAD_LABEL,
   SEARCH_PLACEHOLDER,
   SUGGESTIONS_LABEL,
@@ -37,6 +38,8 @@ type NavState = Pick<
   | "address"
   | "addressProblem"
   | "navigating"
+  | "readiness"
+  | "loadError"
   | "loading"
   | "canBack"
   | "canForward"
@@ -78,6 +81,9 @@ function NavButton({ icon: Icon, label, blocker, onClick, spin }: { icon: Lucide
 export function CaptureNav({ s, counter, grow }: { s: NavState; counter: string | null; grow: boolean }) {
   const value = s.address ?? s.url ?? "";
   const page = s.url ? urlLabel(s.url) : null;
+  const stop = isWaitingForLoad(s);
+  const policyBlocked = s.readiness?.reason === "policy";
+  const retry = !policyBlocked && (!!s.loadError || ["failed", "empty", "stopped"].includes(s.readiness?.phase ?? ""));
   const listId = useId();
   const suggestions = s.suggestOpen ? captureSuggestions(s) : [];
   const expanded = suggestions.length > 0;
@@ -105,7 +111,7 @@ export function CaptureNav({ s, counter, grow }: { s: NavState; counter: string 
     <div className={`flex min-w-0 items-center gap-0.5 @max-[300px]:flex-wrap ${grow ? "flex-1" : "flex-[1_1_360px]"}`}>
       <NavButton icon={ArrowLeft} label={BACK_LABEL} blocker={navBlocker("back", s)} onClick={() => navigateCapture("back")} />
       <NavButton icon={ArrowRight} label={FORWARD_LABEL} blocker={navBlocker("forward", s)} onClick={() => navigateCapture("forward")} />
-      <NavButton icon={RotateCw} label={RELOAD_LABEL} blocker={navBlocker("reload", s)} onClick={() => navigateCapture("reload")} spin={s.navigating || s.loading} />
+      <NavButton icon={stop ? Square : RotateCw} label={stop ? "Detener carga" : retry ? "Reintentar carga" : RELOAD_LABEL} blocker={!stop && policyBlocked ? "Introduce una dirección permitida" : stop || retry ? null : !s.url ? "Abre una página" : navBlocker("reload", s)} onClick={() => navigateCapture(stop ? "stop" : "reload")} />
       {counter ? (
         // Panel estrecho: la cuenta atrás baja a su propia línea (nunca se corta ni pisa los botones).
         <span className="ml-1 flex min-w-24 flex-1 items-center gap-1.5 text-[12px] tabular-nums @max-[300px]:order-last @max-[300px]:ml-0 @max-[300px]:basis-full @max-[300px]:px-1" data-tip={page ? `${page.tip} · ${counter}` : counter}>
@@ -133,8 +139,6 @@ export function CaptureNav({ s, counter, grow }: { s: NavState; counter: string 
             aria-describedby={s.addressProblem ? ADDRESS_PROBLEM_ID : undefined}
             placeholder={SEARCH_PLACEHOLDER}
             value={value}
-            // Ocupado: el campo se lee pero no navega (el estado también lo ignora).
-            readOnly={s.phase !== "idle"}
             onChange={(e) => setCaptureAddress(e.target.value)}
             onKeyDown={onKeyDown}
             onFocus={(e) => {

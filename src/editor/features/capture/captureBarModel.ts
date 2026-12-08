@@ -1,4 +1,4 @@
-import type { CaptureBlockKind, CaptureDelay, CaptureErrorCode, CaptureRegionKind, CaptureStep } from "../../../core/editorProtocol.ts";
+import type { CaptureBlockKind, CaptureDelay, CaptureErrorCode, CaptureRegionKind, CaptureReadiness, CaptureStep } from "../../../core/editorProtocol.ts";
 import { CAPTURE_BLOCK_MESSAGES, CAPTURE_CLOSED_MESSAGE, CAPTURE_CRASHED_MESSAGE, CAPTURE_ERROR_MESSAGES } from "../../../core/web/captureCopy.ts";
 import { WEB_DEVICE_IDS, WEB_DEVICES, type WebDevice } from "../../../core/web/devices.ts";
 import { historyVisitLabel } from "../../../core/web/captureSearch.ts";
@@ -149,12 +149,45 @@ export const countdownText = (seconds: number): string => `Capturando en ${Math.
 /** Se anuncia una sola vez, al empezar la cuenta atrás (el número cambia sin animación ni anuncio). */
 export const countdownAnnouncement = (delayMs: CaptureDelay): string => countdownText(delayMs / 1000);
 
+const LOAD_FAILURE = {
+  policy: "La política de red bloqueó la página",
+  offline: "No hay conexión o no se encontró el servidor",
+  tls: "No se pudo verificar la conexión segura",
+  timeout: "Se agotó el tiempo de carga",
+  http: "El servidor devolvió un error HTTP",
+  renderer: "El proceso de la página se cerró",
+  network: "No se pudo cargar la página",
+  resources: "Falló la carga de recursos",
+};
+
+export function readinessText(r: CaptureReadiness): string {
+  const counts = `${r.pending} pendiente${r.pending === 1 ? "" : "s"} · ${r.failed} fallido${r.failed === 1 ? "" : "s"}`;
+  switch (r.phase) {
+    case "loading": return "Cargando la página…";
+    case "settling": return `Esperando a que se estabilice la vista · ${counts}`;
+    case "ready": return "Vista actual disponible";
+    case "partial": return `Vista parcial disponible · ${counts}`;
+    case "failed": return r.reason === "http" && r.status ? `Error HTTP ${r.status}` : LOAD_FAILURE[r.reason ?? "network"];
+    case "empty": return "Esperando contenido. La página sigue vacía.";
+    case "stopped": return r.usable ? `Carga detenida. Vista parcial disponible · ${counts}` : "Carga detenida sin contenido disponible";
+  }
+}
+
+export const isWaitingForLoad = (s: Pick<CaptureState, "navigating" | "loading" | "readiness">) =>
+  s.navigating || (s.readiness ? s.readiness.phase === "loading" || s.readiness.phase === "settling" : s.loading);
+
 /** Motivo por el que «Capturar» no hace nada, o `null` si se puede capturar. */
-export function captureBlocker(s: Pick<CaptureState, "browser" | "url" | "phase">, ctx: { connected: boolean; hasDoc: boolean }): string | null {
+export function captureBlocker(s: Pick<CaptureState, "browser" | "url" | "phase"> & Partial<Pick<CaptureState, "readiness" | "loading" | "loadError" | "navigating" | "uncertain">>, ctx: { connected: boolean; hasDoc: boolean }): string | null {
   if (!ctx.connected) return OFFLINE_TEXT;
   if (s.phase !== "idle") return BUSY_REASON;
   if (s.browser === "opening") return OPENING_REASON;
   if (s.browser !== "open") return CLOSED_REASON;
+  if (s.uncertain) return "Comprueba el resultado de la importación anterior";
+  if (s.navigating) return NAVIGATING_REASON;
+  const r = s.readiness;
+  if (r && !(r.usable && ["ready", "partial", "stopped"].includes(r.phase))) return readinessText(r);
+  if (!r && s.loading) return "Cargando la página…";
+  if (!r && s.loadError) return loadErrorText(s.loadError);
   if (!s.url) return NO_PAGE_REASON;
   if (!ctx.hasDoc) return NO_DOC_REASON;
   return null;
@@ -321,7 +354,6 @@ type NavInput = Pick<CaptureState, "canBack" | "canForward" | "navigating" | "ph
 
 /** Motivo por el que Atrás, Adelante o Recargar no hacen nada, o null. */
 export function navBlocker(op: "back" | "forward" | "reload", s: NavInput): string | null {
-  if (s.phase !== "idle") return BUSY_REASON;
   if (s.navigating) return NAVIGATING_REASON;
   if (op === "back" && !s.canBack) return NO_BACK_REASON;
   if (op === "forward" && !s.canForward) return NO_FORWARD_REASON;

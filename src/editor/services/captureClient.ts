@@ -12,6 +12,8 @@ import {
   CAPTURE_ERROR_CODES,
   CAPTURE_LOAD_ERRORS,
   CAPTURE_NAV_OPS,
+  parseCaptureReadiness,
+  type CaptureReadiness,
   CAPTURE_REGIONS,
   isInspectionKey,
   CAPTURE_STEPS,
@@ -41,6 +43,7 @@ export const CAPTURE_SERVER_TYPES = Object.freeze([
   "capture:ghost",
   "capture:progress",
   "capture:done",
+  "capture:receipt",
   "capture:settings",
   "capture:cleared",
   "capture:state",
@@ -85,6 +88,7 @@ export interface CaptureGhost {
 
 export interface CaptureView {
   state: CaptureBrowserState;
+  readiness?: CaptureReadiness;
   /** Host + ruta (sin query ni fragmento), ≤ `LIVE_CAPTURE_LIMITS.urlChars`. */
   url: string | null;
   blocked: CaptureBlockKind | null;
@@ -143,6 +147,7 @@ export interface CaptureSettingsReply {
 
 /** Empujes de una captura concreta (su `ref`): llegan solo al que la pidió. */
 export type CaptureTakeEvent =
+  | { type: "receipt"; operationId: string; receipt: string }
   | { type: "countdown"; seconds: number }
   | { type: "ghost"; ghost: CaptureGhost }
   | { type: "progress"; step: CaptureStep };
@@ -180,7 +185,7 @@ export interface CaptureTransport {
 export interface CaptureTakeHandle {
   ref: string;
   promise: Promise<CaptureResult>;
-  /** Manda `capture:cancel` y rechaza con `CaptureCanceled`; la respuesta que llegue después se ignora. */
+  /** Con identidad espera el desenlace del servidor, incluso si el lote ganó la carrera con Cancelar. */
   cancel(): void;
 }
 
@@ -213,8 +218,9 @@ const MAX_COORD = 1e7;
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 const CONTROL = /[\p{Cc}\p{Cf}\u2028\u2029]/u;
 
-const lost = () => new CaptureRequestError(OFFLINE_TEXT, "disconnected");
-const late = () => new CaptureRequestError(LATE_TEXT, null);
+export class CaptureUnknown extends CaptureRequestError {}
+const lost = () => new CaptureUnknown(OFFLINE_TEXT, "disconnected");
+const late = () => new CaptureUnknown(LATE_TEXT, null);
 const count = (x: unknown): number => (typeof x === "number" && Number.isSafeInteger(x) && x >= 0 ? x : 0);
 const finite = (x: unknown, min = -MAX_COORD): x is number => typeof x === "number" && Number.isFinite(x) && x >= min && x <= MAX_COORD;
 const oneLine = (x: unknown, max = MAX_TEXT): string | null =>
@@ -256,13 +262,17 @@ export function captureViewOf(msg: Record<string, unknown>): CaptureView | null 
   const url = typeof msg.url === "string" && msg.url.length <= LIVE_CAPTURE_LIMITS.urlChars && !CONTROL.test(msg.url) && msg.url ? msg.url : null;
   const blocked = CAPTURE_BLOCK_KINDS.includes(msg.blocked as CaptureBlockKind) ? (msg.blocked as CaptureBlockKind) : null;
   // Servidor sin puente: la forma de la fase 2, sin los campos de la vista integrada (valen `headed`/false).
-  if (msg.source === undefined) return { state: msg.state as CaptureBrowserState, url, blocked };
+  const readiness = parseCaptureReadiness(msg.readiness);
+  if (msg.readiness !== undefined && !readiness) return null;
+  const observed = readiness ? { readiness } : {};
+  if (msg.source === undefined) return { state: msg.state as CaptureBrowserState, url, blocked, ...observed };
   const desktop = msg.source === "desktop" && msg.embedded === true;
   const flag = (x: unknown) => desktop && x === true;
   return {
     state: msg.state as CaptureBrowserState,
     url,
     blocked,
+    ...observed,
     source: desktop ? "desktop" : "headed",
     embedded: desktop,
     canBack: flag(msg.canBack),
@@ -430,6 +440,7 @@ const rejected = <T>() => Promise.reject<T>(new CaptureRequestError(FALLBACK_TEX
 
 export function createCaptureClient(transport: CaptureTransport) {
   const { requests } = transport;
+  let operationSeq = 0;
   const listeners = new Set<(push: CapturePush) => void>();
   const emit = (push: CapturePush) => {
     for (const fn of listeners) fn(push);
@@ -455,7 +466,7 @@ export function createCaptureClient(transport: CaptureTransport) {
      * Campo a campo: el servidor fija documento, página, firma y sitio (nada de eso sale de aquí). `componentize`
      * (F3-T7) solo viaja si difiere de `CAPTURE_COMPONENTIZE_DEFAULT`: ausente vale lo mismo en el servidor.
      */
-    take(input: { targetKey?: string; region: CaptureRegionKind; delayMs: CaptureDelay; componentize?: boolean }, onEvent: (event: CaptureTakeEvent) => void): CaptureTakeHandle {
+    take(input: { expectedGeneration?: number; operationId?: string; expectedDocId?: string; expectedPageId?: string; targetKey?: string; region: CaptureRegionKind; delayMs: CaptureDelay; componentize?: boolean }, onEvent: (event: CaptureTakeEvent) => void): CaptureTakeHandle {
       if (!isCaptureRegion(input.region) || !isCaptureDelay(input.delayMs) || (input.componentize !== undefined && typeof input.componentize !== "boolean")) {
         return { ref: "", promise: Promise.reject(new CaptureRequestError(FALLBACK_TEXT, null)), cancel: () => {} };
       }
@@ -465,6 +476,7 @@ export function createCaptureClient(transport: CaptureTransport) {
         "capture:take",
         KIND.take,
         {
+          ...(input.operationId ? { operationId: input.operationId, operationSeq: ++operationSeq, expectedGeneration: input.expectedGeneration, expectedDocId: input.expectedDocId, expectedPageId: input.expectedPageId } : {}),
           region: input.region,
           delayMs: input.delayMs,
           ...(input.targetKey ? { targetKey: input.targetKey } : {}),
@@ -480,9 +492,13 @@ export function createCaptureClient(transport: CaptureTransport) {
         cancel: () => {
           if (!ref || !requests.has(ref, KIND.take)) return;
           cancelOnServer();
-          requests.settle(ref, { ok: false, error: new CaptureCanceled() }, KIND.take);
+          // Con identidad, el resultado autoritativo también llega si el commit ganó la cancelación.
+          if (!input.operationId) requests.settle(ref, { ok: false, error: new CaptureCanceled() }, KIND.take);
         },
       };
+    },
+    recover(operationId: string, receipt: string): Promise<CaptureResult> {
+      return start<CaptureResult>("capture:recover", KIND.take, { operationId, receipt }, CAPTURE_CLIENT_TIMEOUTS.take).promise;
     },
     settings(): Promise<CaptureSettingsReply> {
       return start<CaptureSettingsReply>("capture:settings", KIND.settings, {}, CAPTURE_CLIENT_TIMEOUTS.settings).promise;
@@ -592,8 +608,17 @@ export function createCaptureClient(transport: CaptureTransport) {
           const value = msg.ok === true ? settingsOf(msg) : null;
           return reply(KIND.settings, value !== null, value);
         }
+        case "capture:receipt": {
+          const onEvent = requests.data<(event: CaptureTakeEvent) => void>(ref, KIND.take);
+          if (!onEvent || typeof msg.operationId !== "string" || typeof msg.receipt !== "string" || !/^[0-9a-f]{32}$/.test(msg.receipt)) return false;
+          onEvent({ type: "receipt", operationId: msg.operationId, receipt: msg.receipt });
+          return true;
+        }
         case "capture:done": {
           const value = msg.ok === true ? captureResultOf(msg) : null;
+          if (msg.unknown === true || (msg.ok === true && !value)) {
+            return requests.settle(ref, { ok: false, error: new CaptureUnknown(LATE_TEXT, null) }, KIND.take);
+          }
           return reply(KIND.take, value !== null, value);
         }
         case "capture:countdown":

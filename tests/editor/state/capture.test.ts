@@ -14,9 +14,11 @@ const {
   CAPTURE_EVENT,
   CAPTURE_TOAST_GROUP,
   INITIAL_CAPTURE_STATE,
+  availableCaptureReview,
   cancelCapture,
   captureSuccessToast,
   closeCapture,
+  confirmCaptureReviewed,
   getCapture,
   openCapture,
   reduceCapture,
@@ -187,7 +189,7 @@ test("flujo con servidor: abrir, capturar, ref ajeno ignorado, éxito con selecc
   setCaptureField({ region: "page", delayMs: 3000 });
   assert.equal(takeCapture(), true);
   const take = out()[1]!;
-  assert.deepEqual(take, { type: "capture:take", ref: take.ref, region: "page", delayMs: 3000 });
+  assert.deepEqual(take, { type: "capture:take", ref: take.ref, operationId: take.operationId, operationSeq: 1, expectedDocId: "d1", expectedPageId: "p1", region: "page", delayMs: 3000 });
   assert.equal(getCapture().phase, "countdown");
   // Empujes de otra captura (otro ref) no cambian nada.
   ws.reply({ type: "capture:countdown", ref: "ajeno", seconds: 1 });
@@ -208,7 +210,7 @@ test("flujo con servidor: abrir, capturar, ref ajeno ignorado, éxito con selecc
   assert.equal(getCapture().ghost, null);
   const toast = useToasts.getState().toasts.find((x) => x.group === CAPTURE_TOAST_GROUP);
   assert.equal(toast?.message, "Captura creada: «ejemplo.com · Captura 1440×900» · 5 capas · 1 aviso");
-  assert.equal(toast?.tip, "Algo");
+  assert.equal(toast?.tip, "Algo\nLa importación se puede deshacer en un paso.");
   useEditor.setState({ doc: doc(["cap"]) });
   assert.deepEqual(useEditor.getState().selection, ["cap"]);
   assert.equal(useEditor.getState().fitRequest, fitBefore + 1);
@@ -235,13 +237,27 @@ test("flujo con servidor: abrir, capturar, ref ajeno ignorado, éxito con selecc
   await tick();
   assert.equal(getCapture().error, CAPTURE_ERROR_MESSAGES.noPage);
 
+  assert.equal(takeCapture(), true);
+  const moved = out().at(-1)!;
+  useEditor.setState({ pageId: "otra" });
+  assert.equal(out().at(-1)!.type, "capture:cancel");
+  ws.reply({ type: "capture:done", ref: moved.ref, ok: false, code: "canceled" });
+  await tick();
+  assert.match(getCapture().error ?? "", /página de destino/);
+  assert.equal(getCapture().retry, null);
+  useEditor.setState({ pageId: "p1" });
+
   // Cancelar en la cuenta atrás.
   setCaptureField({ delayMs: 5000 });
   assert.equal(takeCapture(), true);
   const fourth = out().at(-1)!;
   cancelCapture();
+  assert.equal(getCapture().canceling, true);
+  ws.reply({ type: "capture:done", ref: fourth.ref, ok: false, code: "canceled" });
+  await tick();
   assert.equal(getCapture().phase, "idle");
   assert.deepEqual(out().at(-1), { type: "capture:cancel", ref: fourth.ref });
+  assert.equal(getCapture().error, null);
 
   // Ajustes con el navegador abierto: valen en la próxima apertura.
   const pending = saveCaptureSettings(false);
@@ -256,6 +272,8 @@ test("flujo con servidor: abrir, capturar, ref ajeno ignorado, éxito con selecc
   useEditor.setState({ docId: "d1" });
   assert.equal(takeCapture(), true);
   const fifth = out().at(-1)!;
+  const receipt = "b".repeat(32);
+  ws.reply({ type: "capture:receipt", ref: fifth.ref, operationId: fifth.operationId, receipt });
   ws.reply({ type: "capture:ghost", ref: fifth.ref, x: 1, y: 2, w: 30, h: 40, data: "QUJD" });
   assert.ok(getCapture().ghost);
   ws.readyState = 3;
@@ -263,6 +281,111 @@ test("flujo con servidor: abrir, capturar, ref ajeno ignorado, éxito con selecc
   await tick();
   assert.equal(getCapture().ghost, null);
   assert.equal(getCapture().phase, "idle");
-  assert.equal(getCapture().errorCode, "disconnected");
+  assert.equal(getCapture().uncertain?.docId, "d1");
   assert.equal(getCapture().browser, "closed");
+  const disconnectAgain = connect();
+  t.after(disconnectAgain);
+  const next = FakeSocket.last!;
+  next.open();
+  assert.equal(takeCapture(), false);
+  next.reply({ type: "doc", id: "d1", page: "p1", revision: 8, doc: doc(["saved"]), documents: [] });
+  const captureMessages = () => next.sent.map(line => JSON.parse(line)).filter(m => m.type.startsWith("capture:"));
+  const [lookup] = captureMessages();
+  assert.equal(lookup.type, "capture:recover");
+  assert.equal(lookup.operationId, fifth.operationId);
+  assert.equal(lookup.receipt, receipt);
+  assert.notEqual(lookup.ref, fifth.ref);
+  assert.equal(getCapture().recovery, "checking");
+  next.reply({ type: "capture:done", ref: lookup.ref, ok: true, id: "saved", nodes: 1, name: "Confirmada" });
+  await tick();
+  assert.equal(getCapture().uncertain, null);
+  assert.deepEqual(useEditor.getState().selection, ["saved"]);
+  assert.equal(captureMessages().filter(m => m.type === "capture:take").length, 0);
+
+  // Sin recibo, la siguiente captura exige revisión humana y confirmación de la revisión del documento.
+  next.reply({ type: "capture:state", state: "open", url: "ejemplo.com/" });
+  assert.equal(takeCapture(), true);
+  const missing = captureMessages().at(-1);
+  next.reply({ type: "capture:done", ref: missing.ref, ok: false, unknown: true });
+  await tick();
+  assert.equal(getCapture().recovery, "review");
+  assert.equal(takeCapture(), false);
+  const reviewed = confirmCaptureReviewed();
+  const confirmation = JSON.parse(next.sent.at(-1)!);
+  assert.equal(confirmation.type, "doc:confirm");
+  next.reply({ type: "doc:confirmed", ref: confirmation.ref, ok: true, sequence: 8, revision: "r8" });
+  await reviewed;
+  assert.equal(getCapture().uncertain, null);
+  assert.equal(captureMessages().filter(m => m.type === "capture:take").length, 1);
+
+  assert.equal(takeCapture(), true);
+  const interrupted = captureMessages().at(-1);
+  next.reply({ type: "capture:receipt", ref: interrupted.ref, operationId: interrupted.operationId, receipt });
+  next.reply({ type: "capture:done", ref: interrupted.ref, ok: false, unknown: true });
+  await tick();
+  const recovering = captureMessages().at(-1);
+  assert.equal(recovering.type, "capture:recover");
+  next.reply({ type: "capture:done", ref: recovering.ref, ok: false, code: "disconnected" });
+  await tick();
+  assert.equal(getCapture().uncertain, null);
+  assert.equal(getCapture().error, "La conexión se perdió antes de insertar la captura.");
+
+  const ready = { phase: "ready", generation: 1, pending: 0, failed: 0, usable: true };
+  next.reply({ type: "capture:state", state: "open", url: "ejemplo.com/", readiness: ready });
+  assert.equal(takeCapture(), true);
+  const superseded = captureMessages().at(-1);
+  next.reply({ type: "capture:state", state: "open", url: "ejemplo.com/", readiness: { ...ready, generation: 2 } });
+  assert.equal(captureMessages().at(-1).type, "capture:cancel");
+  next.reply({ type: "capture:done", ref: superseded.ref, ok: false, code: "canceled" });
+  await tick();
+  assert.match(getCapture().error ?? "", /página de origen/);
+  assert.equal(getCapture().retry, null);
+
+  const loseAcknowledgement = async () => {
+    assert.equal(takeCapture(), true);
+    const last = captureMessages().at(-1);
+    next.reply({ type: "capture:done", ref: last.ref, ok: false, unknown: true });
+    await tick();
+  };
+  const snapshot = (id: string, page: string, revision: number, ids: string[]) => next.reply({
+    type: "doc", id, page, revision, doc: { format: "jav", version: 2, pages: [{ id: page, name: page, children: [] }] },
+    documents: ids.map(id => ({ id, name: id, updatedAt: "" })),
+  });
+  const confirmReview = (sequence: number) => {
+    const request = JSON.parse(next.sent.at(-1)!);
+    assert.equal(request.type, "doc:confirm");
+    assert.equal(request.docId, useEditor.getState().docId);
+    next.reply({ type: "doc:confirmed", ref: request.ref, ok: true, sequence, revision: "r" + sequence });
+  };
+  await loseAcknowledgement();
+  snapshot("d1", "p2", 9, ["d1"]);
+  assert.equal(availableCaptureReview(getCapture()), "missingPage");
+  const restored = confirmCaptureReviewed("missingPage");
+  snapshot("d1", "p1", 10, ["d1"]);
+  confirmReview(10);
+  await restored;
+  assert.ok(getCapture().uncertain, "la página reapareció antes de confirmar");
+  snapshot("d1", "p2", 11, ["d1"]);
+  const pageReview = confirmCaptureReviewed("missingPage");
+  confirmReview(11);
+  await pageReview;
+  assert.equal(getCapture().uncertain, null);
+
+  await loseAcknowledgement();
+  snapshot("d2", "p3", 12, ["d1", "d2"]);
+  assert.equal(availableCaptureReview(getCapture()), null, "hay que volver al destino si todavía existe");
+  snapshot("d2", "p3", 13, ["d2"]);
+  assert.equal(availableCaptureReview(getCapture()), "missingDocument");
+  const oldReview = confirmCaptureReviewed("missingDocument");
+  confirmReview(12);
+  await oldReview;
+  assert.ok(getCapture().uncertain, "una confirmación obsoleta no descarta nada");
+  assert.equal(takeCapture(), false);
+  const takeCount = captureMessages().filter(m => m.type === "capture:take").length;
+  const documentReview = confirmCaptureReviewed("missingDocument");
+  confirmReview(13);
+  await documentReview;
+  assert.equal(getCapture().uncertain, null);
+  assert.equal(captureMessages().filter(m => m.type === "capture:take").length, takeCount);
+
 });
