@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { PassThrough } from "node:stream";
 import { test } from "node:test";
-import { CdpClosedError, CdpError, MAX_CDP_MESSAGE, createCdp } from "../../../src/server/web/cdp.ts";
+import { CdpClosedError, CdpError, MAX_CDP_MESSAGE, isDirectIframeTarget, createCdp } from "../../../src/server/web/cdp.ts";
 
 function pair(options?: Parameters<typeof createCdp>[2]) {
   const input = new PassThrough(); // lo que escribe el cliente (hacia Chrome)
@@ -118,4 +118,16 @@ test("close() sin error rechaza lo pendiente y no avisa como fatal", async () =>
   cdp.close();
   await assert.rejects(p, CdpClosedError);
   assert.equal(fatal.length, 0);
+});
+
+test("el iframe aislado exige el contexto privado y un padre directo comprobado", () => {
+  const target = { type: "iframe", targetId: "child", browserContextId: "ctx" };
+  const accepts = (fields: Record<string, unknown>) => isDirectIframeTarget({ ...target, ...fields }, "ctx", "page", "frame");
+  assert.ok(accepts({ parentFrameId: "frame" }));
+  assert.ok(accepts({ parentId: "page" }));
+  assert.ok(accepts({ parentId: "page", parentFrameId: "frame" }));
+  for (const fields of [{}, { parentId: "other", parentFrameId: "frame" }, { parentId: "page", parentFrameId: "nested" },
+    { parentFrameId: "frame", browserContextId: "other" }, { parentId: "page", type: "page" }, { parentId: "page", targetId: "" }]) {
+    assert.equal(accepts(fields), false);
+  }
 });

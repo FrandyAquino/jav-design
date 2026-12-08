@@ -1,7 +1,7 @@
 import { CodeLayerSchema, CODE_LIMITS } from "../../core/model/codeLayer.ts";
 import { CodeInputSchema } from "../../core/model/codeRuntime.ts";
 import { RESERVED_KEYS } from "../../core/model/safe.ts";
-import { createCdp, type CdpClient, type CdpParams } from "../web/cdp.ts";
+import { createCdp, isDirectIframeTarget, type CdpClient, type CdpParams } from "../web/cdp.ts";
 import { findChrome, launchChrome, type ChromeProcess } from "../web/chrome.ts";
 import { compileCode, trustedReactBundle } from "./compiler.ts";
 import type { CodeExecution, CodeRuntime, CodeSnapshot } from "./types.ts";
@@ -116,7 +116,7 @@ export function createCodeRuntime(options: { chromePath?: string; tmpRoot?: stri
           while (!childTarget) {
             if (stopped) throw new Error("code: cancelado");
             const list = await client.send("Target.getTargets");
-            childTarget = (list.targetInfos as CdpParams[]).find(t => t.type === "iframe" && t.parentId === target.targetId && t.browserContextId === context.browserContextId);
+            childTarget = (list.targetInfos as CdpParams[]).find(t => isDirectIframeTarget(t, context.browserContextId, target.targetId, parentFrame));
             if (!childTarget) await new Promise(resolve => setTimeout(resolve, 10));
           }
           const child = await client.send("Target.attachToTarget", { targetId: childTarget.targetId, flatten: true });

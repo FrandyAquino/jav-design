@@ -1,7 +1,7 @@
 import { registryFontCss } from './runtimeResources.ts';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { createCdp, type CdpClient, type CdpParams } from '../web/cdp.ts';
+import { createCdp, isDirectIframeTarget, type CdpClient, type CdpParams } from '../web/cdp.ts';
 import { findChrome, launchChrome, type ChromeProcess } from '../web/chrome.ts';
 import { extractExpression } from '../web/extract.ts';
 import { parseWebTree, type WebTree } from '../../core/web/webTree.ts';
@@ -50,7 +50,7 @@ export async function renderRegistry(compiled:RegistryCompiled,trusted:string,op
   const childHtml=`<html class="${options.theme==='dark'?'dark':''}"><head><meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'none';style-src 'unsafe-inline';img-src data:;font-src data:;connect-src 'none';frame-src 'none';object-src 'none';form-action 'none';base-uri 'none'"></head><body style="margin:0"><div id="root" style="display:flow-root;min-width:1px;min-height:1px"></div></body></html>`;
   await send('Page.setDocumentContent',{frameId:parentFrame,html:`<html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none';frame-src about:;img-src data:;font-src data:;style-src 'unsafe-inline';form-action 'none';base-uri 'none'"></head><body style="margin:0;overflow:hidden"><iframe sandbox="allow-scripts" style="border:0;width:${size.width}px;height:${size.height}px;display:block" srcdoc="${escape(childHtml)}"></iframe></body></html>`});
   let childTarget:CdpParams|undefined;
-  while(!childTarget){if(stopped)throw Error('Registry: cancelado');const targets=await client.send('Target.getTargets');childTarget=(targets.targetInfos as CdpParams[]).find(t=>t.type==='iframe'&&t.parentId===target.targetId&&t.browserContextId===context.browserContextId);if(!childTarget)await new Promise(r=>setTimeout(r,10));}
+  while(!childTarget){if(stopped)throw Error('Registry: cancelado');const targets=await client.send('Target.getTargets');childTarget=(targets.targetInfos as CdpParams[]).find(t => isDirectIframeTarget(t, context.browserContextId, target.targetId, parentFrame));if(!childTarget)await new Promise(r=>setTimeout(r,10));}
   const child=await client.send('Target.attachToTarget',{targetId:childTarget.targetId,flatten:true});const childSession=String(child.sessionId);
   const childSend=(method:string,params:CdpParams={})=>client.send(method,params,childSession);
   await childSend('Page.enable');await childSend('Runtime.enable');await childSend('Fetch.enable',{patterns:[{urlPattern:'*'}]});

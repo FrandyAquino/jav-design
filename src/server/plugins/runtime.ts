@@ -1,5 +1,5 @@
 import { PluginError, PLUGIN_LIMITS } from "../../core/plugins/plugin.ts";
-import { createCdp, type CdpClient, type CdpParams } from "../web/cdp.ts";
+import { createCdp, isDirectIframeTarget, type CdpClient, type CdpParams } from "../web/cdp.ts";
 import { findChrome, launchChrome, type ChromeProcess } from "../web/chrome.ts";
 const record = (v: unknown): CdpParams => v && typeof v === "object" && !Array.isArray(v) ? v as CdpParams : {};
 const frameId = (tree: CdpParams) => String(record(record(tree.frameTree).frame).id ?? "");
@@ -55,12 +55,13 @@ export function createPluginRuntime(options: { chromePath?: string; tmpRoot?: st
           await send("Page.navigate", { url: "data:text/html,%3C!doctype%20html%3E%3Ctitle%3EJav%20isolated%20runtime%3C/title%3E" });
           await send("Fetch.enable", { patterns: [{ urlPattern: "*" }] });
           const childHtml = '<html><head><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'none\'; connect-src \'none\'; frame-src \'none\'; form-action \'none\'; base-uri \'none\'"></head><body></body></html>';
-          await send("Page.setDocumentContent", { frameId: frameId(await send("Page.getFrameTree")), html: `<html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src about:; form-action 'none'; base-uri 'none'"></head><body><iframe sandbox="allow-scripts" srcdoc="${attr(childHtml)}"></iframe></body></html>` });
+          const parentFrame = frameId(await send("Page.getFrameTree"));
+          await send("Page.setDocumentContent", { frameId: parentFrame, html: `<html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src about:; form-action 'none'; base-uri 'none'"></head><body><iframe sandbox="allow-scripts" srcdoc="${attr(childHtml)}"></iframe></body></html>` });
           let childTarget: CdpParams | undefined;
           while (!childTarget) {
             if (closing) throw new PluginError("Plugin cancelado.");
             const list = await client.send("Target.getTargets");
-            childTarget = (list.targetInfos as CdpParams[]).find(t => t.type === "iframe" && t.parentId === target.targetId && t.browserContextId === context.browserContextId);
+            childTarget = (list.targetInfos as CdpParams[]).find(t => isDirectIframeTarget(t, context.browserContextId, target.targetId, parentFrame));
             if (!childTarget) await new Promise(resolve => setTimeout(resolve, 10));
           }
           const child = await client.send("Target.attachToTarget", { targetId: childTarget.targetId, flatten: true });
