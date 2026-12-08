@@ -89,6 +89,7 @@ export interface CaptureContents {
   on(event: "did-start-loading", listener: () => void): unknown;
   on(event: "did-stop-loading", listener: () => void): unknown;
   on(event: "did-fail-load", listener: (event: unknown, errorCode: number, errorDescription: string, validatedURL: string, isMainFrame: boolean) => void): unknown;
+  on(event: "before-mouse-event", listener: (event: PreventableEvent, mouse: { type: string; x: number; y: number; button?: string }) => void): unknown;
   on(event: "before-input-event", listener: (event: PreventableEvent, input: { type: string; key: string; isAutoRepeat?: boolean }) => void): unknown;
 }
 
@@ -159,6 +160,7 @@ export interface CaptureViewOptions<V> {
   random?(): string;
   /** Esc pulsado en la página mientras la trampa está puesta (`setEscapeTrap`): no llega a la página. */
   onEscape?(): void;
+  onPointer?(phase: "hover" | "lock", x: number, y: number): void;
 }
 
 export interface CaptureView {
@@ -180,7 +182,7 @@ export interface CaptureView {
    * «Elegir elemento» en curso: Esc en la página (que tiene el foco del teclado) cancela la elección en vez de
    * llegarle a la página (`onEscape`).
    */
-  setEscapeTrap(on: boolean): void;
+  setEscapeTrap(on: boolean, pointer?: boolean): void;
   /** Cierra la vista (idempotente). Con partición en memoria, borra además lo que guardó. */
   close(): void;
 }
@@ -238,6 +240,7 @@ export function createCaptureView<V extends CaptureViewInstance, S extends Captu
   let loading = false;
   let loadError: CaptureLoadError | null = null;
   let escapeTrap = false;
+  let pointerTrap = false;
   let closed = false;
   let lastKey = "";
   const cdpListeners = new Set<(method: string, params: unknown, sessionId?: string) => void>();
@@ -336,8 +339,32 @@ export function createCaptureView<V extends CaptureViewInstance, S extends Captu
     log(`captureView:loadError:${kind}`);
     emit();
   });
+  let pendingHover: { x: number; y: number } | null = null;
+  let hoverTimer: ReturnType<typeof setTimeout> | undefined;
+  const clearHover = () => {
+    clearTimeout(hoverTimer);
+    hoverTimer = undefined;
+    pendingHover = null;
+  };
+  contents.on("before-mouse-event", (event, mouse) => {
+    if (!escapeTrap || !pointerTrap || closed || !options.onPointer || mouse.type === "mouseWheel") return;
+    event.preventDefault();
+    if (mouse.type === "mouseUp" && mouse.button === "left") {
+      clearHover();
+      options.onPointer("lock", mouse.x, mouse.y);
+    } else if (mouse.type === "mouseMove") {
+      pendingHover = { x: mouse.x, y: mouse.y };
+      hoverTimer ??= setTimeout(() => {
+        const point = pendingHover;
+        clearHover();
+        if (escapeTrap && !closed && point) options.onPointer?.("hover", point.x, point.y);
+      }, 16);
+    }
+  });
   contents.on("before-input-event", (event, input) => {
-    if (!escapeTrap || closed || !isEscapeDown(input)) return;
+    if (!escapeTrap || closed) return;
+    if (pointerTrap && (input.key === "Enter" || input.key === " ")) event.preventDefault();
+    if (!isEscapeDown(input)) return;
     event.preventDefault();
     escapeTrap = false;
     try {
@@ -447,6 +474,7 @@ export function createCaptureView<V extends CaptureViewInstance, S extends Captu
     loading = false;
     loadError = null;
     escapeTrap = false;
+    clearHover();
     cdpListeners.clear();
     try {
       net.dispose();
@@ -487,8 +515,10 @@ export function createCaptureView<V extends CaptureViewInstance, S extends Captu
   const api: CaptureView = {
     partition,
     state: snapshot,
-    setEscapeTrap(on) {
+    setEscapeTrap(on, pointer = false) {
+      pointerTrap = pointer;
       escapeTrap = on === true && !closed;
+      if (!escapeTrap) clearHover();
     },
     navigate(url) {
       if (!requireOpen() || typeof url !== "string") return false;

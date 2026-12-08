@@ -1,3 +1,4 @@
+import { JavValidationError } from "../../core/model/schema.ts";
 import { createProposalPreviewRpc, type ProposalIdentity, type ProposalRenderer } from "./proposalPreview.ts";
 import { isDeepStrictEqual } from "node:util";
 import { createDocumentDelta } from "../../core/operations/documentDelta.ts";
@@ -18,7 +19,7 @@ import { exportPrototypeHtml } from "../../core/export/prototypeHtml.ts";
 import { isNodeIdParam } from "../../core/model/safe.ts";
 import { createDeckRpc } from "./decksRpc.ts";
 import { foldText } from "../../core/model/text.ts";
-import { BATCH_GUARD, BATCH_LANE, BATCH_RESULT_GUARD, LANE_PARAM_MESSAGE, laneMaxCreated, type BatchLane } from "./batchGuard.ts";
+import { BATCH_WEB_IMPORT, WebFontConflict, BATCH_GUARD, BATCH_LANE, BATCH_RESULT_GUARD, LANE_PARAM_MESSAGE, laneMaxCreated, type BatchLane } from "./batchGuard.ts";
 import { createHash } from "node:crypto";
 import { createHomePreviewRpc } from "./homePreview.ts";
 import { exportHtml } from "../../core/export/exportHtml.ts";
@@ -106,7 +107,7 @@ export interface ScreenshotRequest {
 /** Aviso cuando `expand: true` no aplica (sin `id` o con `context`); el editor no lo ve porque no se le reenvía. */
 export const EXPAND_IGNORED = "expand solo se aplica con id y context 0; se ignoró";
 
-type Params = Record<string, unknown> & { [EDITOR_CONTEXT]?: EditorContextScope; [BATCH_GUARD]?: (doc: JavDocument) => void; [BATCH_RESULT_GUARD]?: (before:JavDocument, after:JavDocument) => Promise<void> | void; [BATCH_LANE]?: BatchLane; [PPTX_ABORT]?: AbortSignal; [CODE_ABORT]?: AbortSignal };
+type Params = Record<string, unknown> & { [EDITOR_CONTEXT]?: EditorContextScope; [BATCH_GUARD]?: (doc: JavDocument) => void; [BATCH_RESULT_GUARD]?: (before:JavDocument, after:JavDocument) => Promise<void> | void; [BATCH_LANE]?: BatchLane; [BATCH_WEB_IMPORT]?: { fonts: FontInput[]; signal?: AbortSignal }; [PPTX_ABORT]?: AbortSignal; [CODE_ABORT]?: AbortSignal };
 type Handler = (params: Params) => Promise<unknown>;
 
 const str = (v: unknown, name: string): string => {
@@ -317,6 +318,25 @@ function fontIds(raw: unknown): string[] {
 
 /** Id de una fuente propia: `f-` + 12 hex del SHA-256 de los bytes (el mismo archivo no se duplica). */
 const fontId = (input: FontInput) => `f-${createHash("sha256").update(Buffer.from(input.data, "base64")).digest("hex").slice(0, 12)}`;
+/** Un archivo previamente subido bajo otra cara no puede anunciarse con los metadatos de la captura. */
+function stageWebFonts(before: JavDocument, fonts: FontInput[]): JavDocument {
+  let patch: ReturnType<typeof applyFontsPatch>;
+  try {
+    patch = applyFontsPatch(before, { add: fonts }, fontId);
+  } catch (err) {
+    if (err instanceof JavValidationError) throw new WebFontConflict();
+    throw err;
+  }
+  for (const [i, id] of patch.ids.entries()) {
+    const actual = patch.doc.fonts![id]!;
+    const requested = fonts[i]!;
+    if (actual.family.toLowerCase() !== requested.family.toLowerCase() || actual.weight !== requested.weight || actual.style !== requested.style) {
+      throw new WebFontConflict();
+    }
+  }
+  return patch.doc;
+}
+
 
 /** Valores de `fontFamily` de un op (nodos, hijos, props, overrides, items de repeat), sin recorrer de más. */
 function fontFamiliesIn(value: unknown, out: Set<string>, depth = 0): void {
@@ -878,7 +898,10 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
         p[BATCH_GUARD]?.(before);
         if (p.expectedVariables !== undefined && (typeof p.expectedVariables !== 'string' || p.expectedVariables !== JSON.stringify(before.variables))) throw new Error('Las variables cambiaron. Vuelve a preparar la sincronización.');
         if (p.expectedThemes !== undefined && (typeof p.expectedThemes !== 'string' || p.expectedThemes !== JSON.stringify(before.themes ?? {}))) throw new Error('Los temas cambiaron. Vuelve a preparar la sincronización.');
-        const { result, page, varWarnings } = prepareBatch(before, ops, p, id, agent, maxCreated);
+        const web = p[BATCH_WEB_IMPORT];
+        web?.signal?.throwIfAborted();
+        const staged = web?.fonts.length ? stageWebFonts(before, web.fonts) : before;
+        const { result, page, varWarnings } = prepareBatch(staged, ops, p, id, agent, maxCreated);
         await p[BATCH_RESULT_GUARD]?.(before, result.doc);
         const intent = typeof p.intent === "string" && p.intent ? `${p.intent} · ` : "";
         const { summary, created } = describeBatch(result.doc, result.entries, result.bindings);
@@ -901,7 +924,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
           summary: intent + feedSummary(result.doc, result.entries, result.bindings),
           nodeIds: effective,
           pageId: feedPage(result.doc, effective, result.pages, page.id),
-        });
+        }, web?.signal);
         if (!committed) throw new Error("El documento cambió antes de confirmar el lote.");
         const warnings = [...varWarnings, ...result.warnings, ...fontWarnings(result.doc, ops), ...fillOnTextWarnings(result.doc, ops)];
         return { summary, created, bindings: result.bindings, changed: result.changed, warnings, pages: result.pages,
@@ -1094,9 +1117,15 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       const frozen = await exclusive(source, async () => {
         if (guards.groupDocFor(agent) || zoneFor(agent, source)) throw new Error("Un agente de grupo no puede publicar sitios.");
         const { doc, revision } = await store.getVersioned(source);
+        if (p.expectedRevision !== undefined && p.expectedRevision !== revision) {
+          throw new Error("Cambió la revisión del documento. Vuelve a descargar el sitio.");
+        }
         return { doc: cloneDocumentData(doc), revision };
       });
       const result = await materializeSite(frozen.doc, nodeId, options.siteFonts);
+      if (p.expectedRevision !== undefined && store.headRevision(source) !== frozen.revision) {
+        throw new Error("Cambió la revisión del documento. Vuelve a descargar el sitio.");
+      }
       return { ...result, revision: frozen.revision };
     },
 

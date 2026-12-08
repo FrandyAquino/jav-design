@@ -2,7 +2,7 @@
  * Acreditación con Electron real de la vista de captura integrada (spec 066 · fase 4, F4-T8). **Manual, nunca en CI.**
  *
  *   npx tsx scripts/check-desktop-capture.ts [--iterations 20] [--takes 3] [--out .factory/desktop-capture]
- *     [--skip-build] [--probe-only | --app-only]
+ *     [--skip-build] [--probe-only | --app-only | --selected-card]
  *
  * Dos partes, las dos con el Electron de `node_modules/electron` y en carpetas temporales (borradas al salir):
  *
@@ -44,6 +44,7 @@ import { environment, summarize, type Summary } from "./bench/stats.ts";
 import type { ProbeConfig, ProbeReport } from "./desktop-capture/probe.ts";
 import { assertSafePorts } from "./safePorts.ts";
 import { FIXTURE_INTER_FILE, FIXTURE_ROOT } from "./web-capture/fixtureServer.ts";
+import { checkSelectedCard, reopenSelectedCard } from "./desktop-capture/selectedCard.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const argv = process.argv.slice(2);
@@ -55,8 +56,10 @@ const flag = (name: string) => argv.includes(`--${name}`);
 const iterations = Number(opt("iterations") ?? 20);
 const takes = Number(opt("takes") ?? 3);
 const outDir = resolve(ROOT, opt("out") ?? ".factory/desktop-capture");
-const runProbe = !flag("app-only");
+const selectedCard = flag("selected-card");
+const runProbe = !selectedCard && !flag("app-only");
 const runApp = !flag("probe-only");
+if (selectedCard && !runApp) throw new Error("--selected-card necesita la app");
 if (!Number.isInteger(iterations) || iterations < 1 || iterations > 500 || !Number.isInteger(takes) || takes < 1 || takes > 50) {
   console.error("--iterations (1–500) y --takes (1–50) deben ser enteros.");
   process.exit(2);
@@ -122,7 +125,7 @@ const appCheck = (name: string, ok: boolean, detail = "") => {
 // ── Servidores locales ────────────────────────────────────────────────────────────────────────────────────────
 
 const PNG_1PX = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
-const FIXTURE_FILES = new Set(["estado-vivo.html", "dialogo.html", "tabla.html"]);
+const FIXTURE_FILES = new Set(["estado-vivo.html", "dialogo.html", "tabla.html", "browser-import.html"]);
 const hits = { jav: 0, local: 0, fixture: 0 };
 
 const html = (body: string, title = "Sonda") => `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${title}</title></head><body>${body}</body></html>`;
@@ -383,10 +386,20 @@ async function app(tmp: string, metrics: Record<string, unknown>): Promise<void>
     string
   >;
   for (const d of Object.values(dirs)) await mkdir(d, { recursive: true });
+  const downloads = join(dir, "downloads");
+  if (selectedCard) {
+    await mkdir(downloads);
+    const file = "a".repeat(32) + ".woff2";
+    await mkdir(join(dirs.fonts, "css"));
+    await mkdir(join(dirs.fonts, "files"));
+    await writeFile(join(dirs.fonts, "files", file), await readFile(FIXTURE_INTER_FILE));
+    await writeFile(join(dirs.fonts, "css", "inter.css"), `@font-face { font-family: "Inter"; font-weight: 100 900; font-style: normal; src: url(/api/fonts/google/files/${file}) format("woff2"); }`);
+  }
   const startupFile = join(dir, "startup.json");
   const origin = `http://127.0.0.1:${PORTS.app}`;
   const env: NodeJS.ProcessEnv = {
     ...baseEnv(tmp),
+    ...(selectedCard ? { JAV_ALLOW_DEBUG: "1", JAV_SMOKE_DOWNLOAD_DIR: downloads } : {}),
     JAV_PORT: String(PORTS.app),
     JAV_REUSE: "0",
     JAV_DOCS_DIR: dirs.docs,
@@ -464,7 +477,11 @@ async function app(tmp: string, metrics: Record<string, unknown>): Promise<void>
     await editor.send("Page.enable");
     await editor.send("Runtime.enable");
     await editor.send("Page.addScriptToEvaluateOnNewDocument", { source: WS_HOOK });
-    await editor.send("Page.reload", { ignoreCache: false });
+    if (selectedCard) {
+      const editorUrl = new URL(editorTarget.url);
+      editorUrl.searchParams.set("view", "editor");
+      await editor.send("Page.navigate", { url: editorUrl.href });
+    } else await editor.send("Page.reload", { ignoreCache: false });
     await until("WS del editor envuelto y abierto", () => editor!.eval<boolean>("!!(window.__f4 && window.__f4.ws && window.__f4.ws.readyState === 1)").catch(() => false), 30_000, 100);
     appCheck("el WS del editor lleva el id del renderer nativo", await editor.eval<boolean>("new URL(window.__f4.ws.url).searchParams.has('nativeRenderer')"));
     let refN = 0;
@@ -479,6 +496,23 @@ async function app(tmp: string, metrics: Record<string, unknown>): Promise<void>
     const reply = (type: string, ref: string, ms = 20_000) =>
       until(`${type} (${ref})`, async () => (await received()).find((x) => x.m.type === type && x.m.ref === ref), ms, 20);
     const lastState = async () => [...(await received())].reverse().find((x) => x.m.type === "capture:state")?.m;
+
+    if (selectedCard) {
+      const url = `http://127.0.0.1:${PORTS.fixtureA}/browser-import.html`;
+      metrics.selectedCard = await checkSelectedCard({
+        editor: ed, origin, downloads, out: outDir,
+        async navigate() {
+          const { ref } = await send({ type: "capture:navigate", url });
+          if (!(await reply("capture:navigated", ref)).m.ok) throw new Error("No se abrió el catálogo");
+        },
+        async openGuest() {
+          const target = await until("catálogo local", async () => (await targets()).find(t => t.url.split("#")[0] === url));
+          await send({ type: "capture:viewRect", x: 80, y: 130, w: 540, h: 600 });
+          return Cdp.open(target.webSocketDebuggerUrl);
+        },
+      });
+      return;
+    }
 
     // ── Abrir la vista integrada ──
     const opening = await send({ type: "capture:open" });
@@ -770,6 +804,10 @@ async function main(): Promise<number> {
     await rm(tmp, { recursive: true, force: true }).catch(() => {});
   }
   const failed = checks.filter((c) => !c.ok);
+  if (selectedCard && !fatal) {
+    try { metrics.roundTrip = await reopenSelectedCard(outDir); }
+    catch (e) { fatal = e instanceof Error ? e.message : String(e); console.error(fatal); }
+  }
   const out = {
     script: "check-desktop-capture",
     electron: ELECTRON_VERSION,

@@ -423,7 +423,7 @@ const textsOf = async () => {
 };
 
 test("desde el editor (embedFonts): la familia usada entra en doc.fonts y el texto la usa; sin aviso de Inter", async () => {
-  const web = make(fakeImporter(acmeCapture), { setFonts: (p) => rpc.setFonts!(p), fontIds: async () => Object.keys((await store.get()).fonts ?? {}) });
+  const web = make(fakeImporter(acmeCapture));
   const result = await web.runWebImport({ url: "localhost:3000", agent: "Tú", embedFonts: true });
   const doc = await store.get();
   const fonts = Object.values(doc.fonts ?? {});
@@ -434,46 +434,34 @@ test("desde el editor (embedFonts): la familia usada entra en doc.fonts y el tex
 });
 
 test("por MCP (sin embedFonts): Inter con aviso y el documento sin fuentes", async () => {
-  let calls = 0;
-  const mcp = make(fakeImporter(acmeCapture), { setFonts: async (p) => (calls++, rpc.setFonts!(p)) });
+  const mcp = make(fakeImporter(acmeCapture));
   const viaMcp = await mcp.http.importWeb({ url: "localhost:3000" });
-  assert.equal(calls, 0);
   assert.ok(viaMcp.warnings.some((w) => w.includes("Google Fonts")));
   assert.equal((await store.get()).fonts, undefined);
   assert.deepEqual((await textsOf()).map((t) => t.fontFamily), ["Inter"]);
 });
 
-const fontIds = async () => Object.keys((await store.get()).fonts ?? {});
-
-test("cancelada o con el lote fallido después de subir las fuentes: se quitan las que añadió", async () => {
-  let calls = 0;
-  const failing = make(fakeImporter(acmeCapture), {
-    setFonts: async (p) => (calls++, rpc.setFonts!(p)),
-    fontIds,
-    batch: async () => Promise.reject(new Error("lote roto")),
-  });
+test("rechazar o cancelar el lote conserva documento e historial", async () => {
+  const doc = await store.get();
+  const history = store.activity.length;
+  const failing = make(fakeImporter(acmeCapture), { batch: async () => { throw new Error("lote roto"); } });
   await rejects(() => failing.runWebImport({ url: "localhost:3000", agent: "Tú", embedFonts: true }), /lote roto/);
-  assert.equal(calls, 2); // subir y quitar
-  assert.equal((await store.get()).fonts, undefined);
   const ctrl = new AbortController();
-  const canceled = make(fakeImporter(acmeCapture), { setFonts: async (p) => { const r = await rpc.setFonts!(p); ctrl.abort(); return r; }, fontIds });
+  const canceled = make(fakeImporter(acmeCapture), { batch: async p => {
+    ctrl.abort();
+    return rpc.batch!(p);
+  } });
   await assert.rejects(() => canceled.runWebImport({ url: "localhost:3000", agent: "Tú", embedFonts: true }, { signal: ctrl.signal }));
-  assert.equal((await store.get()).fonts, undefined);
-  assert.deepEqual(await rootIds(), []);
+  assert.equal(await store.get(), doc);
+  assert.equal(store.activity.length, history);
 });
 
-test("una fuente que ya estaba no se quita aunque la importación falle", async () => {
-  const ok = make(fakeImporter(acmeCapture), { setFonts: (p) => rpc.setFonts!(p), fontIds });
-  await ok.runWebImport({ url: "localhost:3000", agent: "Tú", embedFonts: true });
-  const failing = make(fakeImporter(acmeCapture), { setFonts: (p) => rpc.setFonts!(p), fontIds, batch: async () => Promise.reject(new Error("lote roto")) });
-  await rejects(() => failing.runWebImport({ url: "localhost:3000", agent: "Tú", embedFonts: true }), /lote roto/);
-  assert.equal(Object.keys((await store.get()).fonts ?? {}).length, 1);
-});
-
-test("si setFonts falla: Inter con aviso y sin fuentes", async () => {
-  const broken = make(fakeImporter(acmeCapture), { setFonts: async () => Promise.reject(new Error("Este documento ya tiene 16 archivos")), fontIds });
+test("si los mismos bytes ya se registraron con otra cara, usa Inter y avisa", async () => {
+  await rpc.setFonts!({ add: [{ family: "Previa", weight: 400, style: "normal", file: "Previa.woff2", data: Buffer.from(WOFF2).toString("base64") }] });
+  const before = (await store.get()).fonts;
+  const broken = make(fakeImporter(acmeCapture));
   const result = await broken.runWebImport({ url: "localhost:3000", agent: "Tú", embedFonts: true });
   assert.ok(result.warnings.some((w) => w.includes("Google Fonts")));
-  assert.equal((await store.get()).fonts, undefined);
+  assert.deepEqual((await store.get()).fonts, before);
   assert.deepEqual((await textsOf()).map((t) => t.fontFamily), ["Inter"]);
 });

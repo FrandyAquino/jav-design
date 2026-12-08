@@ -5,7 +5,7 @@ import type { PluginsRpc } from "../api/pluginsRpc.ts";
 import { EDITOR_SIGNATURE } from "../../core/agents/signature.ts";
 import { createCodeMessageHandler } from "./codeMessages.ts";
 import { captureDisabledReply, type CaptureMessageHandler } from "./captureMessages.ts";
-import { refOf, ASSET_PROCESS_KINDS, DELIVERIES, DOCUMENT_ACTIONS, MAX_IMPORT_DROPPED, MAX_IMPORT_MESSAGE_BYTES, QUEUE_ACTIONS, GROUP_RECOVERY_ACTIONS, type GroupRecoveryAction } from "../../core/editorProtocol.ts";
+import { isEditorDocumentEdit, refOf, ASSET_PROCESS_KINDS, DELIVERIES, DOCUMENT_ACTIONS, MAX_IMPORT_DROPPED, MAX_IMPORT_MESSAGE_BYTES, QUEUE_ACTIONS, GROUP_RECOVERY_ACTIONS, type GroupRecoveryAction } from "../../core/editorProtocol.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { WebSocket } from "ws";
 import { isAttachmentSource, type AgentProvider, type AgentRole } from "../../core/agents/chat.ts";
@@ -55,6 +55,7 @@ export type EditorMessage =
   | { type: "agent:resync"; id: string }
   | { type: "doc:subscribe"; protocol: number }
   | { type: "doc:resync" }
+  | { type: "doc:confirm"; docId: string; ref: string }
   | { type: "open"; id: string }
   | { type: "create"; name: string; template?: string }
   | { type: "kit"; kit: string; includeDemo?: boolean }
@@ -472,7 +473,7 @@ function assetDoneBody(r: AssetResult): Record<string, unknown> {
 }
 
 /** `assets:*` → respuestas solo a `ws`. */
-async function handleAsset(ws: WebSocket, msg: Record<string, unknown>, assets: AssetsWs | undefined): Promise<void> {
+async function handleAsset(ws: WebSocket, msg: Record<string, unknown>, assets: AssetsWs | undefined, observe: (body: Record<string, unknown>) => void): Promise<void> {
   const ref = refOf(msg.ref);
   const send = (body: Record<string, unknown>) => ws.send(JSON.stringify(body));
   if (msg.type === "assets:cancel") {
@@ -518,7 +519,10 @@ async function handleAsset(ws: WebSocket, msg: Record<string, unknown>, assets: 
 
   // Trabajos: `assets:started` en cuanto existe el trabajo y un único `assets:done` al final.
   let jobId: string | undefined;
-  const done = (body: Record<string, unknown>) => send({ type: "assets:done", ref, ...(jobId ? { jobId } : {}), ...body });
+  const done = (body: Record<string, unknown>) => {
+    observe(body);
+    send({ type: "assets:done", ref, ...(jobId ? { jobId } : {}), ...body });
+  };
   if (!assets) return done({ ok: false, error: ASSET_DISABLED, code: "disabled" });
   const params = assetParams(msg);
   if (!params) return done({ ok: false, error: "acción desconocida", code: "rejected" });
@@ -587,10 +591,13 @@ const DOCUMENT_FALLBACK = { rename: DOCUMENT_ERRORS.rename, duplicate: DOCUMENT_
  * `doc:rename|duplicate|delete` → `doc:managed` solo a `ws`. Campo a campo (`id`, `name`): firma, `docId`, `chat` o
  * `group` del cliente nunca llegan. Solo el texto de `DocumentActionError` vuelve al editor; lo demás es genérico.
  */
-async function handleDocument(ws: WebSocket, msg: Record<string, unknown>, documents: Deps["documents"]): Promise<void> {
+async function handleDocument(ws: WebSocket, msg: Record<string, unknown>, documents: Deps["documents"], observe: (body: Record<string, unknown>) => void): Promise<void> {
   const ref = refOf(msg.ref);
   const action = DOCUMENT_ACTIONS[msg.type as keyof typeof DOCUMENT_ACTIONS];
-  const send = (body: Record<string, unknown>) => ws.send(JSON.stringify({ type: "doc:managed", ref, action, ...body }));
+  const send = (body: Record<string, unknown>) => {
+    observe(body);
+    ws.send(JSON.stringify({ type: "doc:managed", ref, action, ...body }));
+  };
   if (!documents) return send({ ok: false, error: DOCUMENTS_UNAVAILABLE });
   try {
     if (action === "rename") {
@@ -620,7 +627,44 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
   /** Importación de web en curso por socket (con su `ref`): `web:cancel` y el cierre del socket la cancelan. */
   const webImports = new Map<WebSocket, { ref: string | null; controller: AbortController }>();
 
+  type Edits = { docId: string; pending: Set<Promise<unknown>>; failed: boolean };
+  const edits = new WeakMap<WebSocket, Edits>();
+  function editsFor(ws: WebSocket) {
+    let state = edits.get(ws);
+    if (!state || state.docId !== store.active) {
+      state = { docId: store.active, pending: new Set(), failed: false };
+      edits.set(ws, state);
+    }
+    return state;
+  }
+
   return async function handle(ws: WebSocket, msg: EditorMessage) {
+    if (msg.type === "doc:confirm") {
+      const ref = refOf(msg.ref);
+      try {
+        const state = editsFor(ws);
+        await Promise.allSettled([...state.pending]);
+        if (state.failed) {
+          state.failed = false;
+          throw new Error("Una edición no se guardó. Revisa el documento antes de descargarlo.");
+        }
+        const receipt = await hub.confirmDocument(ws, msg.docId);
+        ws.send(JSON.stringify({ type: "doc:confirmed", ref, ok: true, ...receipt }));
+      } catch (err) {
+        ws.send(JSON.stringify({ type: "doc:confirmed", ref, ok: false, error: errorText(err) }));
+      }
+      return;
+    }
+    if (!isEditorDocumentEdit(msg.type, msg as Record<string, unknown>)) return dispatch(ws, msg);
+    const state = editsFor(ws);
+    const work = dispatch(ws, msg, state).catch(err => { state.failed = true; throw err; });
+    state.pending.add(work);
+    try { return await work; } finally { state.pending.delete(work); }
+  };
+
+  async function dispatch(ws: WebSocket, msg: Exclude<EditorMessage, { type: "doc:confirm" }>, edits?: Edits) {
+    const rejected = () => { if (edits) edits.failed = true; };
+    const observe = (body: Record<string, unknown>) => { if (body.ok === false) rejected(); };
     switch (msg.type) {
       case "team:request": {
         const methods:Record<string,string>={launch:"teamLaunch",status:"teamStatus",correct:"teamCorrect",stop:"teamStop",resume:"teamResume",revert:"teamRevert",archive:"teamArchive"};
@@ -630,12 +674,12 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
           const context=await hub.humanContext?.(ws);
           const result=await teams[method]({[EDITOR_CONTEXT]:context,agent:USER,objective:msg.action==="launch"?spec.objective:msg.objective,target:spec.target,options:spec.options,teamId:msg.teamId,expectedGeneration:msg.expectedGeneration});
           ws.send(JSON.stringify({type:"team:result",ref:refOf(msg.ref),ok:true,result}));
-        }catch(error){ws.send(JSON.stringify({type:"team:result",ref:refOf(msg.ref),ok:false,error:error instanceof Error?error.message:String(error)}));}
+        }catch(error){rejected();ws.send(JSON.stringify({type:"team:result",ref:refOf(msg.ref),ok:false,error:error instanceof Error?error.message:String(error)}));}
         return;
       }
       case "code:request":
       case "code:cancel":
-        return codeMessage(ws, msg);
+        return codeMessage(ws, msg, rejected);
       case "capture:open":
       case "capture:close":
       case "capture:take":
@@ -653,9 +697,12 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
       case "capture:parent":
       case "capture:history":
       case "capture:historyDelete":
-        return capture ? capture(ws, msg as unknown as Record<string, unknown>) : captureDisabledReply(ws, msg as unknown as Record<string, unknown>);
+        if (capture) return capture(ws, msg as unknown as Record<string, unknown>, rejected);
+        rejected();
+        return captureDisabledReply(ws, msg as unknown as Record<string, unknown>);
       case "branch:request": {
         const body = branches ? await handleBranchRequest(branches, msg) : { ok: false, error: 'Ramas no disponibles.' };
+        observe(body);
         if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'branch:result', ref: refOf(msg.ref), ...body }));
         return;
       }
@@ -665,12 +712,14 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
           const result = await registries.editor(ws, { action: msg.action, id: msg.id, url: msg.url, references: msg.references, name: msg.name, settings: msg.settings, jobId: msg.jobId, hash: msg.hash, item: msg.item, token: msg.token, resolutions: msg.resolutions, acceptPartial: msg.acceptPartial, revision: msg.revision, patch: msg.patch });
           if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'registry:result', ref: refOf(msg.ref), ok: true, result }));
         } catch (error) {
+          rejected();
           if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'registry:result', ref: refOf(msg.ref), ok: false, error: error instanceof Error ? error.message : 'No se pudo completar la operación.' }));
         }
         return;
       }
       case "plugin:request": {
         const body = plugins ? await plugins.request(ws, msg) : { ok: false, error: 'Plugins no disponibles.' };
+        observe(body);
         if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'plugin:result', ref: refOf(msg.ref), ...body }));
         return;
       }
@@ -690,6 +739,7 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
         const body = versions
           ? await handleVersionRequest(versions, { action: msg.action, id: msg.id, versionId: msg.versionId, name: msg.name, revision: msg.revision, warningId: msg.warningId })
           : { ok: false, error: "El historial no está disponible en este servidor." };
+        observe(body);
         ws.send(JSON.stringify({ type: "history:result", ref: refOf(msg.ref), ...body }));
         return;
       }
@@ -700,17 +750,20 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
       case "assets:icon":
       case "assets:process":
       case "assets:cancel":
-        return handleAsset(ws, msg as unknown as Record<string, unknown>, assets);
+        return handleAsset(ws, msg as unknown as Record<string, unknown>, assets, observe);
       case "assets:settings":
       case "assets:saveSettings":
         return handleAssetSettings(ws, msg as unknown as Record<string, unknown>, assetSettings);
       case "doc:rename":
       case "doc:duplicate":
       case "doc:delete":
-        return handleDocument(ws, msg as unknown as Record<string, unknown>, documents);
+        return handleDocument(ws, msg as unknown as Record<string, unknown>, documents, observe);
       case "web:import": {
         const ref = refOf(msg.ref);
-        const reply = (body: Record<string, unknown>) => ws.send(JSON.stringify({ type: "web:imported", ref, ...body }));
+        const reply = (body: Record<string, unknown>) => {
+          observe(body);
+          ws.send(JSON.stringify({ type: "web:imported", ref, ...body }));
+        };
         if (!web) return reply({ ok: false, error: WEB_UNAVAILABLE });
         if (webImports.has(ws)) return reply({ ok: false, error: WEB_RUNNING, code: "busy" });
         const controller = new AbortController();
@@ -804,6 +857,7 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
         if (ref) ws.send(JSON.stringify({type:'ops:result',ref,ok:true}));
         return result;
         } catch (err) {
+          if (edits) edits.failed = true;
           if (!ref) throw err;
           ws.send(JSON.stringify({type:'ops:result',ref,ok:false,error:err instanceof Error ? err.message : 'No se pudo guardar.'}));
           return;
@@ -841,7 +895,10 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
       }
       case "doc:import": {
         const ref = refOf(msg.ref);
-        const fail = (error: string) => ws.send(JSON.stringify({ type: "doc:imported", ref, ok: false, error }));
+        const fail = (error: string) => {
+          rejected();
+          ws.send(JSON.stringify({ type: "doc:imported", ref, ok: false, error }));
+        };
         const content: unknown = msg.content;
         if (typeof content !== "string" || !content) return fail(IMPORT_EMPTY);
         if (content.length > MAX_IMPORT_CHARS) return fail(IMPORT_TOO_BIG);
@@ -884,6 +941,7 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
         const ref = refOf(msg.ref);
         const params = libraryActionParams(msg);
         if (!params) {
+          rejected();
           ws.send(JSON.stringify({ type: "library:done", ref, ok: false, error: LIBRARY_ACTION_MESSAGE }));
           return;
         }
@@ -895,6 +953,7 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
           // Sin relanzar: el editor muestra el texto (o el diálogo de conflictos); `{type:"error"}` daría un segundo aviso.
           reply = { type: "library:done", ref, ok: false, error: errorText(err), ...(err instanceof LibraryConflictError ? { conflicts: conflictsOf(err.conflicts) } : {}) };
         }
+        observe(reply);
         ws.send(JSON.stringify(reply));
         return;
       }

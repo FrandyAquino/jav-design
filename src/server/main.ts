@@ -234,8 +234,6 @@ const webRpc = createWebRpc({
   runner: agents,
   enabled: process.env.JAV_WEB_IMPORT !== "0",
   javPorts: webPorts,
-  setFonts: (p) => baseRpc.setFonts!(p),
-  fontIds: async (id) => Object.keys((await store.get(id)).fonts ?? {}),
   // Spec 066 · F3-T6: solo lectura (nombres de página del carril).
   docOf: (id) => store.get(id),
 });
@@ -328,8 +326,6 @@ const captureRpcFor = (session: Parameters<typeof createCaptureRpc>[0]["session"
     commit: createWebCommit({
       batch: (p) => baseRpc.batch!(p),
       attachments,
-      setFonts: (p) => baseRpc.setFonts!(p),
-      fontIds: async (id) => Object.keys((await store.get(id)).fonts ?? {}),
       // Spec 066 · F3-T6: solo lectura (ids para componentizar sin choques y nombres de página del carril).
       docOf: (id) => store.get(id),
     }),

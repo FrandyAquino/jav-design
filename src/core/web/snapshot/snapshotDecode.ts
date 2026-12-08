@@ -385,8 +385,8 @@ class Decoder {
   // ── Nodos ──
 
   private rootNode(root: ComposedNode, page: boolean): WebNode | null {
-    if (!page) return this.node(root, "div");
-    // La raíz de la página siempre es una caja con la caja de la página (como v1).
+    // Un título sin pintura conserva la caja elegida aunque su texto solo ocupe parte del ancho.
+    if (!page && (root.kind !== "element" || root.leaf || root.group)) return this.node(root, "div");
     if (root.kind !== "element" || root.leaf) return this.node(root, "body");
     if (!this.take(1)) return null;
     const { style } = root.hidden ? { style: {} } : this.style(root);

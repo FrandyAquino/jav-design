@@ -304,11 +304,9 @@ test("elemento: frame del tamaño del elemento con sus hijos en (0, 0)", () => {
     svgs: [],
     counts: { pseudo: 0, mixed: 0, transformed: 0, gradients: 0, placeholders: 0, lazy: 0, cut: { nodes: false, depth: false, height: false, text: false } },
   });
-  const { node } = webTreeToNode(tree, { name: "x", images: new Map() });
-  assert.deepEqual([node.width, node.height, node.fill], [390, 300, "#fafafa"]);
-  const inner = node.children![0]!;
-  assert.deepEqual([inner.name, inner.x, inner.y], ["Sección", 0, 0]);
-  assert.deepEqual([inner.children![0]!.x, inner.children![0]!.y], [20, 20]);
+  const { node } = webTreeToNode(tree, { name: "x", images: new Map(), useElementAsFrame: true });
+  assert.deepEqual([node.width, node.height, node.name], [390, 300, "x"]);
+  assert.deepEqual([node.children![0]!.type, node.children![0]!.x, node.children![0]!.y], ["text", 20, 20]);
   // Forzado como página entera, el mismo árbol usa el viewport.
   assert.equal(webTreeToNode(tree, { name: "x", images: new Map(), element: false }).node.width, 390);
 });

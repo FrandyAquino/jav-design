@@ -253,15 +253,34 @@ export async function captureLive(
     // Fantasma (D9): la región visible tal cual se ve, sin `captureBeyondViewport` (no relayout ni scroll). Chrome
     // devuelve `clip × scale × deviceScale` píxeles: el tope se calcula con el tamaño físico.
     await timed("ghost", async () => {
+      let clip = visible;
+      if (region === "element") {
+        const group = "jav-live-ghost";
+        try {
+          const obj = await send("DOM.resolveNode", { backendNodeId: req.backendNodeId, executionContextId: target.contextId, objectGroup: group });
+          const objectId = rec(obj.object).objectId;
+          if (typeof objectId !== "string") return;
+          const measured = await send("Runtime.callFunctionOn", { objectId, functionDeclaration: "function () { const r = Element.prototype.getBoundingClientRect.call(this); return [r.x + window.scrollX, r.y + window.scrollY, r.width, r.height]; }", returnByValue: true, silent: true });
+          const box = rec(measured.result).value;
+          if (!Array.isArray(box) || box.length !== 4 || !box.every(v => finite(v, -WEB_MAX_COORD, WEB_MAX_COORD) !== null) || box[2] <= 0 || box[3] <= 0) return;
+          clip = { x: box[0], y: box[1], w: box[2], h: box[3] };
+        } catch (e) {
+          if (signal.aborted || client.closed()) throw e;
+          hooks.log("ghostSkipped");
+          return;
+        } finally {
+          await send("Runtime.releaseObjectGroup", { objectGroup: group }).catch(() => {});
+        }
+      }
       // Un píxel de margen: Chrome puede redondear hacia arriba y el JPEG se comprueba contra el tope exacto.
-      const scale = Math.min(1, (LIVE_CAPTURE_LIMITS.ghostMaxPx - 1) / (Math.max(visible.w, visible.h) * deviceScale));
+      const scale = Math.min(1, (LIVE_CAPTURE_LIMITS.ghostMaxPx - 1) / (Math.max(clip.w, clip.h) * deviceScale));
       let shot: CdpParams;
       try {
         shot = await send("Page.captureScreenshot", {
           format: "jpeg",
           quality: LIVE_CAPTURE_LIMITS.ghostQuality,
           // El `clip` va en DIP (px CSS × zoom de página); la imagen sale con `deviceScale` píxeles por px CSS.
-          clip: { x: visible.x * zoom, y: visible.y * zoom, width: visible.w * zoom, height: visible.h * zoom, scale },
+          clip: { x: clip.x * zoom, y: clip.y * zoom, width: clip.w * zoom, height: clip.h * zoom, scale },
         });
       } catch (e) {
         if (signal.aborted || client.closed()) throw e;
@@ -281,7 +300,7 @@ export async function captureLive(
         hooks.log("ghostSkipped");
         return;
       }
-      hooks.onGhost({ jpeg, w: size.w, h: size.h, cssW: visible.w, cssH: visible.h });
+      hooks.onGhost({ jpeg, w: size.w, h: size.h, cssW: clip.w, cssH: clip.h });
     });
 
     const channel: SnapshotChannel = {

@@ -87,8 +87,6 @@ function make(tree: () => WebTree, extra: Partial<CaptureRpcDeps> = {}) {
   const commit = createWebCommit({
     batch: (p) => (batches.push(p), rpc.batch!(p)),
     attachments,
-    setFonts: (p) => rpc.setFonts!(p),
-    fontIds: async (id) => Object.keys((await store.get(id)).fonts ?? {}),
     docOf: (id) => store.get(id),
   });
   return createCaptureRpc({ session: session(tree), commit, findSpace: (p) => rpc.findSpace!(p), enabled: true, wait: async () => {}, ...extra });

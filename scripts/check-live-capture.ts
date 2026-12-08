@@ -276,8 +276,6 @@ try {
     commit: createWebCommit({
       batch: (p) => rpc.batch!(p),
       attachments,
-      setFonts: (p) => rpc.setFonts!(p),
-      fontIds: async (id) => Object.keys((await store!.get(id)).fonts ?? {}),
     }),
     findSpace: (p) => rpc.findSpace!(p),
     enabled: true,

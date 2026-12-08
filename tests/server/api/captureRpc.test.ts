@@ -85,7 +85,7 @@ beforeEach(async () => {
   attachments = new AttachmentStore(dir);
   await attachments.init();
   rpc = createRpc(store, bridge, attachments);
-  commit = createWebCommit({ batch: (p) => rpc.batch!(p), attachments, setFonts: (p) => rpc.setFonts!(p), fontIds: async (id) => Object.keys((await store.get(id)).fonts ?? {}) });
+  commit = createWebCommit({ batch: (p) => rpc.batch!(p), attachments });
 });
 
 afterEach(async () => {

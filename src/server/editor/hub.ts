@@ -264,6 +264,15 @@ export class EditorHub {
     if (this.editors.size && (!ws || !this.published)) this.published = { id, revision, doc };
   }
 
+  /** La secuencia del socket identifica lo que ve el editor; la revisión del almacén protege el GET. */
+  async confirmDocument(ws: WebSocket, docId: string) {
+    await this.sendDoc(ws);
+    if (this.store.active !== docId || this.clients.get(ws)?.revision !== this.revision) {
+      throw new Error("El documento cambió durante la confirmación. Vuelve a descargar el sitio.");
+    }
+    return { revision: this.store.headRevision(docId), sequence: this.revision };
+  }
+
   private scheduleDoc() {
     if (this.scheduled || !this.editors.size) return;
     this.scheduled = true;

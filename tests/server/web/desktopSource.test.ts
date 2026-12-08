@@ -48,6 +48,7 @@ function reply(method: string, params: CdpParams): CdpParams | "raw" {
     case "Runtime.evaluate":
       return { result: { value: [120, 100] } };
     case "Runtime.callFunctionOn": {
+      if (String(params.functionDeclaration).includes("window.scrollX")) return { result: { value: [15, 30, 120, 31] } };
       // «Elemento padre» (navegador integrado): devuelve el padre como objeto del mundo aislado.
       if (String(params.functionDeclaration).includes("p === top")) {
         // Comprobación síncrona de la jerarquía: si la ruta esperada no es la de ahora, no sube.
@@ -110,7 +111,7 @@ interface Desktop {
 }
 
 /** Escritorio falso: contesta CDP con `reply` y aplica las órdenes de vista. */
-async function desktop(port: number, bridge: DesktopBridge, opts: { url?: string; failOpen?: boolean } = {}): Promise<Desktop> {
+async function desktop(port: number, bridge: DesktopBridge, opts: { url?: string; failOpen?: boolean; pointer?: boolean; hit?: () => number | null; zoom?: number } = {}): Promise<Desktop> {
   const token = randomBytes(32).toString("base64url");
   bridge.setToken(token);
   const ws = new WebSocket(`ws://127.0.0.1:${port}${DESKTOP_CAPTURE_PATH}`, { headers: { [DESKTOP_CAPTURE_TOKEN_HEADER]: token } });
@@ -129,7 +130,7 @@ async function desktop(port: number, bridge: DesktopBridge, opts: { url?: string
     const msg = JSON.parse(String(data)) as Record<string, unknown>;
     if (msg.t === "view") {
       views.push(msg);
-      if (msg.op === "open") sendView(opts.failOpen ? { state: "crashed" } : { state: "open", url: opts.url ?? `https://example.com/form?token=${CANARY}` });
+      if (msg.op === "open") sendView(opts.failOpen ? { state: "crashed" } : { state: "open", nativePointer: opts.pointer === true, url: opts.url ?? `https://example.com/form?token=${CANARY}` });
       if (msg.op === "close") sendView({ state: "closed", url: null });
       if (msg.op === "openFolder") ws.send(JSON.stringify({ t: "folder", ok: true, label: "proyecto" }));
       return;
@@ -140,7 +141,20 @@ async function desktop(port: number, bridge: DesktopBridge, opts: { url?: string
     const params = (msg.params ?? {}) as CdpParams;
     let out: CdpParams | "raw";
     try {
-      out = reply(method, params);
+      if (opts.zoom && method === "Page.getLayoutMetrics") out = { cssVisualViewport: { zoom: opts.zoom } };
+      else if (opts.pointer && method === "Runtime.callFunctionOn" && String(params.functionDeclaration).includes("Element.prototype.closest")) {
+        const id = opts.hit ? opts.hit() : 7;
+        out = { result: id ? { objectId: "nodo-" + id } : { value: null } };
+      }
+      else if (opts.pointer && method === "Runtime.callFunctionOn" && String(params.functionDeclaration).includes("path.reverse")) out = { result: { objectId: "path-" + params.objectId } };
+      else if (opts.pointer && method === "Runtime.getProperties") {
+        const ids = params.objectId === "path-nodo-7" ? [3, 5, 7] : [3, 5];
+        out = { result: ids.map((id, i) => ({ name: String(i), value: { objectId: "nodo-" + id } })) };
+      } else if (opts.pointer && method === "Runtime.callFunctionOn" && String(params.functionDeclaration).includes("isConnected")) out = { result: { value: true } };
+      else if (opts.pointer && method === "DOM.describeNode") {
+        const id = Number(params.backendNodeId ?? String(params.objectId).split("-")[1]);
+        out = { node: { backendNodeId: id, localName: ({ 3: "body", 5: "article", 7: "button", 11: "path" } as Record<number, string>)[id] } };
+      } else out = reply(method, params);
     } catch (e) {
       ws.send(JSON.stringify({ t: "res", id: msg.id, error: (e as Error).message }));
       return;
@@ -922,5 +936,72 @@ test("revisión final: DevTools abiertas y cerradas antes del acuse invalidan «
   await waitFor(() => session.view().devtools === false);
   release("Overlay.highlightNode");
   await assert.rejects(parent, isCode("canceled"));
+  d.ws.close();
+});
+
+test("puntero nativo: hover y bloqueo del botón, miga exacta del artículo y fantasma con la caja elegida", async () => {
+  const { port, bridge, session } = await harness();
+  const d = await desktop(port, bridge, { pointer: true });
+  const who = Symbol("dueño");
+  await session.open(who);
+  const pick = session.pick(who, new AbortController().signal);
+  await waitFor(() => d.views.some(v => v.op === "pick"));
+  const point = (phase: string) => d.ws.send(JSON.stringify({ t: "pointer", phase, x: 40.25, y: 60.75 }));
+  point("hover");
+  await waitFor(() => session.view().hoverLabel === "button · 120×31");
+  assert.equal(session.view().picked, false);
+  assert.deepEqual((d.cmds.find(c => c.method === "Runtime.callFunctionOn" && String((c.params as CdpParams).functionDeclaration).includes("elementFromPoint"))?.params as CdpParams).arguments, [{ value: 40 }, { value: 61 }]);
+  const hoverKey = session.view().hoverKey;
+  point("lock");
+  assert.equal(await pick, "button · 120×31");
+  assert.deepEqual(session.pickedPath(), ["body", "article", "button"]);
+  assert.equal(d.cmds.filter(c => c.method === "Page.createIsolatedWorld").length, 1);
+  const [body, article, button] = session.pickedKeys!();
+  assert.ok(article && button && body);
+  assert.equal(hoverKey, button);
+  await assert.rejects(session.pickParent(who, 1, body), isCode("canceled"));
+  assert.equal(await session.pickParent(who, 1, article), "article · 120×31");
+  assert.deepEqual(session.pickedKeys!(), [body, article]);
+  await assert.rejects(session.take(who, { region: "element", targetKey: button }, hooks()), isCode("canceled"));
+  await session.take(who, { region: "element", targetKey: article }, hooks());
+  const shot = d.cmds.find(c => c.method === "Page.captureScreenshot");
+  assert.deepEqual((shot?.params as CdpParams).clip, { x: 15, y: 30, width: 120, height: 31, scale: 1 });
+  d.ws.close();
+});
+
+test("un cambio bajo el puntero repinta y espera otro clic; un hit vacío limpia la vista y permite reintentar", async () => {
+  let hit: number | null = 7;
+  const { port, bridge, session } = await harness();
+  const d = await desktop(port, bridge, { pointer: true, hit: () => hit });
+  const who = Symbol();
+  await session.open(who);
+  const picking = session.pick(who, new AbortController().signal);
+  const point = (phase: string) => d.ws.send(JSON.stringify({ t: "pointer", phase, x: 20, y: 40 }));
+  await waitFor(() => d.views.some(v => v.op === "pick"));
+  point("hover");
+  await waitFor(() => session.view().hoverLabel?.startsWith("button") === true);
+  hit = 5;
+  point("lock");
+  await waitFor(() => session.view().hoverLabel?.startsWith("article") === true);
+  assert.equal(session.view().picked, false);
+  hit = null;
+  point("lock");
+  await waitFor(() => session.view().hoverLabel === undefined);
+  assert.ok(d.cmds.some(c => c.method === "Overlay.hideHighlight"));
+  hit = 5;
+  point("lock");
+  assert.match(await picking, /^article/);
+  d.ws.close();
+});
+
+test("con zoom del viewport se usa el inspector de Chromium y se libera la trampa del puntero", async () => {
+  const { port, bridge, session } = await harness();
+  const d = await desktop(port, bridge, { pointer: true, zoom: 1.25 });
+  const who = Symbol();
+  await session.open(who);
+  assert.match(await session.pick(who, new AbortController().signal), /^article/);
+  const modes = d.views.filter(v => v.op === "pick").map(v => v.nativePointer === true);
+  assert.deepEqual(modes, [true, false]);
+  assert.deepEqual(session.pickedKeys!(), []);
   d.ws.close();
 });

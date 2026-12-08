@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<title>Catálogo local</title>
+<style>
+  @font-face { font-family: PruebaLocal; src: url("/fonts/inter.woff2"); }
+  * { box-sizing: border-box }
+  html, body { margin: 0; height: 100%; overflow: hidden }
+  body, button { font: 16px PruebaLocal, sans-serif; color: #283147 }
+  main { height: 100vh; overflow: auto; background: white }
+  header, footer { padding: 12px; background: #234; color: white }
+  section { padding: 12px }
+  .cards { display: grid; grid-template-columns: repeat(2, 410px); gap: 8px }
+  article { height: 160px; background: #eee; border: 2px solid #234; padding: 8px }
+  article::before { content: "★" }
+  h2 { margin: 0 }
+  svg { vertical-align: middle }
+  aside { height: 1500px }
+</style>
+<main>
+  <header>Catálogo</header>
+  <section><h1>Planes</h1></section>
+  <section class="cards">
+    <article><h2>Plan inicial</h2>
+      <button aria-label="Guardar"><svg width="24" height="24" viewBox="0 0 24 24"><path fill="#a32" d="M0 0h24v24H0z"/></svg>Guardar</button>
+      <img src="/pixel.png" width="20" height="20" alt="Muestra">
+    </article>
+    <article>Otro plan</article>
+  </section>
+  <aside></aside>
+  <footer>Fin del catálogo</footer>
+</main>
+<script>
+  history.replaceState({}, "", "#planes");
+  document.querySelector("button").addEventListener("click", () => { document.title = "Activado"; });
+</script>
+</html>

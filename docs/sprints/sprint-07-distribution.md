@@ -75,6 +75,10 @@ pertenecen exclusivamente al harness existente, no al comando de apertura normal
 en `tests/desktop/startup.test.ts` y `tests/scripts/desktopRebuild.test.ts`; las pruebas sintéticas no sustituyen
 una apertura nativa del artefacto firmado.
 
+### Inspector nativo del marco principal (M1)
+
+En Electron, `before-mouse-event` recoge las coordenadas de la vista y consume el clic durante «Elegir elemento». La rueda conserva su función. El puente anuncia `nativePointer` y solo transmite fase y coordenadas acotadas. En esta modalidad se desactiva la búsqueda visual interna de Chromium. El servidor agrupa movimientos pendientes, resuelve el punto del viewport con `document.elementFromPoint` en el mundo aislado y localiza el control interactivo más cercano. Un iframe devuelve su elemento contenedor. Con emulación de dispositivo o zoom del viewport, Chromium conserva la inspección nativa. `inspectionTarget.ts` conserva para la elección las identidades de las migas. El editor recibe claves opacas y etiquetas saneadas. Al capturar, la sesión comprueba la clave del bloqueo y el extractor solicita el fantasma con la caja de ese nodo.
+
 ### Vista de captura integrada · acreditación nativa (spec 066 · F4-T8)
 
 `npx tsx scripts/check-desktop-capture.ts` (manual, nunca en CI; macOS). Dos partes con el Electron de
@@ -137,3 +141,10 @@ borrar datos, token fuera de `ps eww` y `viewRect` → `setBounds` (p50 2,2 ms).
 que abrirlas se anuncia (`devtools: true`) y bloquea el CDP **aunque Electron 44 no suelte el depurador** (178 ms,
 «depurador adjunto»), y que al cerrarlas vuelve el CDP (7 ms). La búsqueda, el historial, «Elemento padre», Esc dentro de
 la página y los estados de carga no tienen comprobación propia en el script (sí en `npm test` con puente simulado).
+
+
+### Tarjeta web editable y descarga sin conexión
+
+`npx tsx scripts/check-desktop-capture.ts --selected-card --out .factory/selected-card` abre el catálogo de prueba en la vista integrada, elige el SVG de un botón, sube al artículo e importa la selección. Compara la identidad y las cajas de puntero, vista previa y frame. Envía los cambios de título y ancho por el socket del editor y pulsa «Descargar sitio estático» en el mismo turno. Tras deshacer la edición, un solo deshacer quita tanto la tarjeta como la fuente propia. Cierra la app y el servidor original y vuelve a abrir el archivo descargado en un perfil nuevo de Chrome con HTTP(S) bloqueado.
+
+En macOS arm64, Electron 44.10.0, pantalla 2×, cinco repeticiones del fixture dieron 95,57 % de coincidencia entre la referencia y el canvas, y 98,27 % entre el canvas editado y el sitio estático (tolerancia RGB 16). El arnés guarda las cuatro imágenes y exige al menos 95 % y 97,7 %, respectivamente, además de los controles estructurales. Son umbrales de este fixture y entorno.

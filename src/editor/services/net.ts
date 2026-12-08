@@ -6,7 +6,7 @@ import type { HumanPeer } from '../../core/collaboration/presence.ts';
 import { locate } from "../../core/model/tree.ts";
 import { responsiveEdit, responsiveRoot } from "../../core/model/responsive.ts";
 import { useResponsive } from "../state/responsive.ts";
-import { MAX_IMPORT_DROPPED, MAX_IMPORT_MESSAGE_BYTES, MAX_PENDING_CAPTURES, WEB_IMPORT_STEPS, NATIVE_RENDERER_QUERY, nativeRendererId, type Delivery, type DocumentAction, type QueueAction, type WebImportStep } from "../../core/editorProtocol.ts";
+import { isEditorDocumentEdit, MAX_IMPORT_DROPPED, MAX_IMPORT_MESSAGE_BYTES, MAX_PENDING_CAPTURES, WEB_IMPORT_STEPS, NATIVE_RENDERER_QUERY, nativeRendererId, type Delivery, type DocumentAction, type QueueAction, type WebImportStep } from "../../core/editorProtocol.ts";
 import type { AgentSettings, ProviderCapabilities } from "../../core/agents/settings.ts";
 import { historyChanged, setHistoryTransport, type HistoryRequest } from "../state/history.ts";
 import { setShareTransport, type ShareRequest } from "../state/share.ts";
@@ -44,6 +44,7 @@ type ServerMessage = TeamResponse | TeamStateEvent | {type:'team:archived';id:st
   | { type: "human:self"; id: string }
   | { type: "human:peers"; peers: HumanPeer[] }
   | ({ type: "code:result"; ref: string } & Record<string, unknown>)
+  | { type: "doc:confirmed"; ref: string; ok: boolean; revision?: string; sequence?: number; error?: string }
   | { type: "ops:result"; ref: string; ok: boolean; error?: string }
   | { type: "screenshot:cancel"; reqId: number }
   | ({ type: "share:result"; ref: string } & Record<string, unknown>)
@@ -105,6 +106,7 @@ export const captureClient = createCaptureClient({
   requests,
   isOpen: () => socket?.readyState === WebSocket.OPEN,
   send: (message) => {
+    noteDocumentEdit(message.type, message);
     const ws = socket;
     if (ws?.readyState !== WebSocket.OPEN) return false;
     ws.send(JSON.stringify(message));
@@ -114,6 +116,7 @@ export const captureClient = createCaptureClient({
 
 /** Manda `{type, ref, ...body}` por el socket abierto o rechaza con `offline` sin registrar nada. */
 function request<T>(type: string, body: Record<string, unknown>, options: Omit<Parameters<typeof requests.start>[0], "kind"> & { kind?: string; offline: () => Error }): Promise<T> {
+  noteDocumentEdit(type, body);
   const ws = socket;
   if (ws?.readyState !== WebSocket.OPEN) return Promise.reject(options.offline());
   return requests.start<T>({ ...options, kind: options.kind ?? type }, (ref) => ws.send(JSON.stringify({ type, ref, ...body }))).promise;
@@ -169,7 +172,36 @@ function requestSnapshot() {
   }, 10_000);
 }
 
-function send(message: unknown) {
+let editGeneration = 0;
+let offlineEditDoc: string | undefined;
+function noteDocumentEdit(type: unknown, body?: Parameters<typeof isEditorDocumentEdit>[1]) {
+  if (!isEditorDocumentEdit(type, body)) return;
+  editGeneration++;
+  if (socket?.readyState !== WebSocket.OPEN) offlineEditDoc = useEditor.getState().docId;
+}
+export async function confirmSiteRevision(docId: string) {
+  const ws = socket;
+  if (offlineEditDoc === docId) {
+    offlineEditDoc = undefined;
+    throw new Error("Una edición se intentó sin conexión. Revisa el documento antes de descargarlo.");
+  }
+  const generation = editGeneration;
+  const { revision, sequence } = await request<{ revision: string; sequence: number }>("doc:confirm", { docId }, {
+    timeoutMs: 30_000, offline: () => new Error(OFFLINE), lost: () => new Error(OFFLINE), late: () => new Error(LATE),
+  });
+  const assertCurrent = () => {
+    const state = useEditor.getState();
+    if (!state.connected || ws !== socket || awaitingSnapshot || state.docId !== docId ||
+        documentRevision !== sequence || generation !== editGeneration || state.editingText || Object.keys(state.patches).length) {
+      throw new Error("Hay cambios sin confirmar o el documento cambió. Vuelve a descargar el sitio.");
+    }
+  };
+  assertCurrent();
+  return { revision, assertCurrent };
+}
+
+function send(message: { type: string; [key: string]: unknown }) {
+  noteDocumentEdit(message.type, message as Record<string, unknown>);
   if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
 }
 
@@ -362,6 +394,7 @@ const REF_SLOT = "00000000-0000-0000-0000-000000000000";
  * (tabla de «Experiencia»): sin conexión, mensaje > 24 MB (sin enviar), `ok:false` del servidor, 60 s, conexión perdida.
  */
 export function importDocumentText(content: string, name: string): Promise<ImportedDocument> {
+  noteDocumentEdit("doc:import");
   const ws = socket;
   if (ws?.readyState !== WebSocket.OPEN) return Promise.reject(new Error("no hay conexión con el servidor"));
   // El tamaño se mide antes de registrar la petición; el `ref` (36 caracteres) ocupa el hueco reservado.
@@ -484,6 +517,7 @@ export function webResultOf(msg: Record<string, unknown>): ImportWebResult | nul
  * un Error cuyo `message` es el motivo: sin conexión, `ok:false` del servidor, 60 s o conexión perdida.
  */
 export function importWeb(input: WebImportInput, onStep: (step: WebImportStep) => void): { promise: Promise<ImportWebResult>; cancel(): void } {
+  noteDocumentEdit("web:import");
   const ws = socket;
   if (ws?.readyState !== WebSocket.OPEN) return { promise: Promise.reject(new Error("no hay conexión con el servidor")), cancel: () => {} };
   let ref = "";
@@ -582,6 +616,7 @@ export function assetWireMessage(m: AssetClientMessage): Record<string, unknown>
 
 /** Envía un `assets:*`. false si no hay conexión (el estado lo enseña como «Sin conexión»). */
 export function sendAssets(m: AssetClientMessage): boolean {
+  noteDocumentEdit(m.type);
   if (socket?.readyState !== WebSocket.OPEN) return false;
   socket.send(JSON.stringify(assetWireMessage(m)));
   return true;
@@ -1359,6 +1394,11 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
     }
     case "code:result":
       requests.settle(msg.ref, msg.ok === true ? { ok: true, value: msg.result } : { ok: false, error: new Error(typeof msg.error === "string" ? msg.error : "No se pudo ejecutar el código.") }, "code");
+      return;
+    case "doc:confirmed":
+      requests.settle(msg.ref, msg.ok && typeof msg.revision === "string" && Number.isSafeInteger(msg.sequence)
+        ? { ok: true, value: { revision: msg.revision, sequence: msg.sequence } }
+        : { ok: false, error: new Error(msg.error || "No se pudo confirmar el documento.") }, "doc:confirm");
       return;
     case 'ops:result':
       requests.settle(msg.ref, msg.ok ? {ok:true, value:undefined} : {ok:false, error:new Error(msg.error ?? 'No se pudo guardar.')}, 'ops');

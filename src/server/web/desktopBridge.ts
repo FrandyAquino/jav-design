@@ -126,7 +126,8 @@ export const DESKTOP_EVENTS: readonly string[] = Object.freeze([
 /** `clearData` (se fija aquí, F4-T5): cierra la vista y vacía `persist:jav-capture`; el escritorio responde `cleared`. */
 export type ViewOp = "open" | "close" | "back" | "forward" | "reload" | "pick" | "pickCancel" | "openFolder" | "clearData";
 export type BridgeViewCommand =
-  | { t: "view"; op: ViewOp }
+  | { t: "view"; op: Exclude<ViewOp, "pick"> }
+  | { t: "view"; op: "pick"; nativePointer?: boolean }
   | { t: "view"; op: "navigate"; url: string }
   | { t: "view"; op: "bounds"; rect: { x: number; y: number; w: number; h: number } }
   | { t: "view"; op: "device"; device: WebDevice };
@@ -135,6 +136,7 @@ export type BridgeToDesktop =
   | BridgeViewCommand;
 
 export interface DesktopViewState {
+  nativePointer?: boolean;
   t: "view";
   state: CaptureBrowserState;
   url: string | null;
@@ -148,6 +150,7 @@ export interface DesktopViewState {
 export type DesktopNotice =
   | DesktopViewState
   | { t: "folder"; ok: boolean; label?: string }
+  | { t: "pointer"; phase: "hover" | "lock"; x: number; y: number }
   | { t: "picked"; backendNodeId: number }
   /** Esc en la página durante «Elegir elemento» (navegador integrado): cancela la elección. */
   | { t: "pickEscape" }
@@ -330,6 +333,7 @@ export function parseDesktopMessage(raw: unknown): DesktopToBridge | null {
         state: m.state as CaptureBrowserState,
         url: m.url as string | null,
         canBack: m.canBack,
+        ...(m.nativePointer === true ? { nativePointer: true } : {}),
         canForward: m.canForward,
         devtools: m.devtools,
         loading: m.loading === true,
@@ -342,6 +346,10 @@ export function parseDesktopMessage(raw: unknown): DesktopToBridge | null {
       // Una línea, sin controles y con tope; lo que no cumple se omite (el resultado sigue valiendo).
       const ok = label !== undefined && label.length > 0 && label.length <= DESKTOP_BRIDGE_LIMITS.folderLabelChars && !/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(label);
       return { t: "folder", ok: m.ok, ...(m.ok && ok ? { label } : {}) };
+    }
+    case "pointer": {
+      const coord = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 100_000;
+      return (m.phase === "hover" || m.phase === "lock") && coord(m.x) && coord(m.y) ? { t: "pointer", phase: m.phase, x: Math.round(m.x), y: Math.round(m.y) } : null;
     }
     case "picked":
       return isBackendId(m.backendNodeId) ? { t: "picked", backendNodeId: m.backendNodeId } : null;

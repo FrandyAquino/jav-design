@@ -17,6 +17,7 @@ import {
   type CaptureSession,
   type CaptureViewElectron,
   type CaptureViewInstance,
+  type CaptureViewOptions,
   type CaptureViewState,
   type CaptureWindow,
   clearCaptureData,
@@ -450,7 +451,7 @@ function fakeElectron() {
 
 const tick = () => new Promise((r) => setImmediate(r));
 
-function open(remember = false, extra: { folder?: string } = {}) {
+function open(remember = false, extra: Pick<CaptureViewOptions<FakeView>, "folder" | "onPointer"> = {}) {
   const f = fakeElectron();
   const states: CaptureViewState[] = [];
   const blocks: string[] = [];
@@ -766,5 +767,29 @@ test("vista: DevTools abiertas sin soltar el depurador (Electron 44) también se
   assert.equal(t.view.state().state, "open");
   assert.ok(t.states.length >= before + 2, "dos avisos: abrir y cerrar");
   assert.equal(dbg.attaches.length, 1);
+  t.view.close();
+});
+
+
+test("inspección nativa: consume el clic, agrupa movimientos y permite la rueda de la página", async () => {
+  const seen: unknown[] = [];
+  const t = open(false, { onPointer: (...p) => seen.push(p) });
+  const mouse = (type: string, x: number) => {
+    let prevented = false;
+    t.c.emit("before-mouse-event", { preventDefault: () => { prevented = true; } }, { type, button: "left", x, y: 31 });
+    return prevented;
+  };
+  assert.equal(mouse("mouseDown", 5), false);
+  t.view.setEscapeTrap(true, true);
+  assert.equal(mouse("mouseMove", 5), true);
+  assert.equal(mouse("mouseMove", 8), true);
+  await new Promise(resolve => setTimeout(resolve, 35));
+  assert.deepEqual(seen, [["hover", 8, 31]]);
+  assert.equal(mouse("mouseWheel", 8), false);
+  assert.equal(mouse("mouseDown", 9), true);
+  assert.equal(mouse("mouseUp", 9), true);
+  assert.deepEqual(seen.at(-1), ["lock", 9, 31]);
+  t.view.setEscapeTrap(false);
+  assert.equal(mouse("mouseUp", 9), false);
   t.view.close();
 });

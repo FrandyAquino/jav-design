@@ -121,3 +121,81 @@ test("undo/redo del WS pasan por el RPC (mismo candado) con el documento activo 
     { method: "redo", params: { docId: "a", agent: "Tú" } },
   ]);
 });
+
+test("la confirmación del sitio espera las ediciones del socket y comunica un lote rechazado", async () => {
+  let resume!: () => void;
+  const wait = new Promise<void>(resolve => { resume = resolve; });
+  let rejectBatch = false;
+  const handle = createEditorMessageHandler({
+    store: { active: "a" } as DocStore,
+    rpc: { batch: async () => { await wait; if (rejectBatch) throw new Error("Inválido"); } },
+    hub: { confirmDocument: async () => ({ revision: "head-2", sequence: 3 }) } as unknown as EditorHub,
+    agents: {} as AgentRunner,
+    launcher: {} as Parameters<typeof createEditorMessageHandler>[0]["launcher"],
+  });
+  const { ws, sent } = socket();
+  const batch = () => handle(ws, msg({ type: "ops", ref: "op", ops: [] }));
+  const confirm = () => handle(ws, msg({ type: "doc:confirm", ref: "export", docId: "a" }));
+  const edit = batch();
+  const receipt = confirm();
+  assert.equal(sent.length, 0);
+  resume();
+  await Promise.all([edit, receipt]);
+  assert.deepEqual(sent.at(-1), { type: "doc:confirmed", ok: true, ref: "export", revision: "head-2", sequence: 3 });
+  rejectBatch = true;
+  await batch();
+  await confirm();
+  assert.equal(sent.at(-1)!.ok, false);
+  assert.match(String(sent.at(-1)!.error), /no se guardó/);
+});
+
+test("restaurar el historial espera el resultado y una lectura de historial en curso permite descargar", async () => {
+  let resume!: () => void;
+  const wait = new Promise<void>(resolve => { resume = resolve; });
+  const handle = createEditorMessageHandler({
+    store: { active: "a" } as DocStore, rpc: {},
+    hub: { confirmDocument: async () => ({ revision: "r", sequence: 1 }) } as unknown as EditorHub,
+    agents: {} as AgentRunner, launcher: {} as Parameters<typeof createEditorMessageHandler>[0]["launcher"],
+    versions: {
+      view: async () => { await wait; return {}; },
+      restore: async () => { await wait; throw new Error("rechazo"); },
+    } as unknown as Parameters<typeof createEditorMessageHandler>[0]["versions"],
+  });
+  const { ws, sent } = socket();
+  const confirm = () => handle(ws, msg({ type: "doc:confirm", ref: "c", docId: "a" }));
+  const read = handle(ws, msg({ type: "history:request", action: "view", ref: "read" }));
+  await confirm();
+  assert.equal(sent.at(-1)?.ok, true);
+  const restore = handle(ws, msg({ type: "history:request", action: "restore", ref: "write" }));
+  const exporting = confirm();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(sent.length, 1);
+  resume();
+  await Promise.all([read, restore, exporting]);
+  assert.equal(sent.at(-1)?.type, "doc:confirmed");
+  assert.equal(sent.at(-1)?.ok, false);
+});
+
+test("el icono pendiente retiene la exportación incluso después de assets:started", async () => {
+  let resume!: () => void;
+  const wait = new Promise<void>(resolve => { resume = resolve; });
+  const handle = createEditorMessageHandler({
+    store: { active: "a" } as DocStore, rpc: {},
+    hub: { confirmDocument: async () => ({ revision: "r", sequence: 1 }) } as unknown as EditorHub,
+    agents: {} as AgentRunner, launcher: {} as Parameters<typeof createEditorMessageHandler>[0]["launcher"],
+    assets: {
+      icon: async () => ({ jobId: "asset-1", threadId: "t" }),
+      settled: async () => { await wait; return { ok: false, code: "canceled" }; },
+    } as unknown as Parameters<typeof createEditorMessageHandler>[0]["assets"],
+  });
+  const { ws, sent } = socket();
+  const job = handle(ws, msg({ type: "assets:icon", ref: "i", prompt: "icono" }));
+  await new Promise<void>(resolve => setImmediate(resolve));
+  const exporting = handle(ws, msg({ type: "doc:confirm", ref: "c", docId: "a" }));
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual(sent.map(m => m.type), ["assets:started"]);
+  resume();
+  await Promise.all([job, exporting]);
+  assert.deepEqual(sent.map(m => m.type), ["assets:started", "assets:done", "doc:confirmed"]);
+  assert.equal(sent.at(-1)?.ok, false);
+});
