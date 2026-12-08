@@ -5,9 +5,9 @@
  */
 import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { benchmarkDocument } from "/Users/frandyaquino/jav-design/scripts/benchmark/fixtures.ts";
-import { casesDocument } from "/Users/frandyaquino/jav-design/scripts/benchmark/qaFixtures.ts";
-import { sleep, startSession, until, type Session } from "/Users/frandyaquino/jav-design/scripts/benchmark/harness.ts";
+import { benchmarkDocument } from "../../../../../scripts/benchmark/fixtures.ts";
+import { casesDocument } from "../../../../../scripts/benchmark/qaFixtures.ts";
+import { sleep, startSession, until, type Session } from "../../../../../scripts/benchmark/harness.ts";
 
 const arg = (n: string) => { const i = process.argv.indexOf(`--${n}`); return i >= 0 ? process.argv[i + 1] : undefined; };
 const distDir = resolve(arg("dist")!);

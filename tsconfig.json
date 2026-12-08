@@ -28,6 +28,7 @@
     "tests",
     "desktop",
     "scripts",
+    "docs/perf/evidence/lod-spike/d-fidelity/lod-fidelity.mts",
     "vite.config.ts"
   ]
 }

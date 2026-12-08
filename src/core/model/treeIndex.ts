@@ -38,19 +38,13 @@ class Layer implements TreeIndex {
   ) {}
 
   node(id: string): JavNode | undefined {
-    for (let layer: Layer | null = this; layer; layer = layer.base) {
-      const found = layer.nodes.get(id);
-      if (found !== undefined) return found ?? undefined;
-    }
-    return undefined;
+    const found = this.nodes.get(id);
+    return found === undefined ? this.base?.node(id) : found ?? undefined;
   }
 
   owner(id: string): string | undefined {
-    for (let layer: Layer | null = this; layer; layer = layer.base) {
-      const found = layer.owners.get(id);
-      if (found !== undefined) return found ?? undefined;
-    }
-    return undefined;
+    const found = this.owners.get(id);
+    return found === undefined ? this.base?.owner(id) : found ?? undefined;
   }
 }
 
