@@ -137,6 +137,7 @@ function make(opts: { answer?: Parameters<typeof fakeView>[0]; ipc?: () => boole
   const logs: string[] = [];
   const created: { remember: boolean }[] = [];
   let escape: () => void = () => {};
+  let pointer: (phase: "hover" | "lock" | "leave", x: number, y: number) => void = () => {};
   const bridge = createCaptureBridge({
     url: opts.url ?? (() => bridgeUrl(4910)),
     sendToken: (token) => {
@@ -144,10 +145,11 @@ function make(opts: { answer?: Parameters<typeof fakeView>[0]; ipc?: () => boole
       return opts.ipc ? opts.ipc() : true;
     },
     connect: net.connect,
-    createView: ({ remember, onState, onEscape }) => {
+    createView: ({ remember, onState, onEscape, onPointer }) => {
       created.push({ remember });
       v.bind(onState);
       escape = onEscape;
+      pointer = onPointer;
       return v.view;
     },
     remember: async () => false,
@@ -165,7 +167,7 @@ function make(opts: { answer?: Parameters<typeof fakeView>[0]; ipc?: () => boole
     net.deliver({ t: "view", op: "open" });
     await flush();
   };
-  return { bridge, net, v, timers, ipc, logs, created, ready, escape: () => escape() };
+  return { bridge, net, v, timers, ipc, logs, created, ready, pointer: (phase: "hover" | "lock" | "leave") => pointer(phase,5,6), escape: () => escape() };
 }
 
 const cmd = (id: number, method: string, params: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) => ({ t: "cmd", id, method, params, ...extra });
@@ -553,5 +555,30 @@ test("navegador integrado: el estado sube `loading` y `loadError` saneados (nunc
   v.setState({ loading: false, loadError: "net::ERR_NAME_NOT_RESOLVED canario" as never });
   await flush();
   assert.equal(net.texts().filter((m) => m.t === "view").at(-1)!.loadError, null);
+  bridge.stop();
+});
+
+test("la vista bloqueada mantiene la trampa, ignora movimientos y no reenvía Esc repetido", async () => {
+  const { bridge, net, v, ready, escape, pointer, timers } = make();
+  await ready();
+  net.deliver({t:"view",op:"pick",nativePointer:true});
+  await flush();
+  pointer("leave");
+  assert.equal(net.texts().at(-1)?.phase,"leave");
+  net.deliver({t:"view",op:"pickLocked"});
+  await flush();
+  pointer("hover");
+  pointer("lock");
+  escape();
+  escape();
+  assert.equal(net.texts().filter(m => m.t === "pointer").length, 1);
+  assert.equal(net.texts().filter(m => m.t === "pickEscape").length, 1);
+  assert.equal(v.traps.at(-1),true);
+  timers.advance(350);
+  escape();
+  assert.equal(net.texts().filter(m => m.t === "pickEscape").length, 2, "un acuse perdido permite reintentar");
+  net.deliver({t:"view",op:"pickCancel"});
+  await flush();
+  assert.equal(v.traps.at(-1),false);
   bridge.stop();
 });

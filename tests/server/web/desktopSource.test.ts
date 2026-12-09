@@ -3,11 +3,13 @@
 // snapshot grabado; «Elegir elemento» solo deja la etiqueta; navegación de la barra decidida con `decideLive`;
 // dispositivo, rectángulo agrupado, carpeta, DevTools y puente perdido. Sin Electron, Chrome ni red.
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { runInNewContext } from "node:vm";
+import { INSPECTION_BOX, INSPECTION_PATH } from "../../../src/server/web/inspectionTarget.ts";
 import { WebSocket, WebSocketServer } from "ws";
 import { DESKTOP_CAPTURE_LIMITS } from "../../../src/core/editorProtocol.ts";
 import { CaptureError, type LiveCaptureHooks } from "../../../src/server/web/captureSource.ts";
@@ -49,7 +51,7 @@ function reply(method: string, params: CdpParams): CdpParams | "raw" {
       if (String(params.expression).includes("javReadinessSample")) return { result: { value: { usable: true, pending: 0, failed: 0, signature: "120-100" } } };
       return { result: { value: [120, 100] } };
     case "Runtime.callFunctionOn": {
-      if (String(params.functionDeclaration).includes("window.scrollX")) return { result: { value: [15, 30, 120, 31] } };
+      if (params.objectId && String(params.functionDeclaration).includes("window.scrollX")) return { result: { value: [15, 30, 120, 31] } };
       // «Elemento padre» (navegador integrado): devuelve el padre como objeto del mundo aislado.
       if (String(params.functionDeclaration).includes("p === top")) {
         // Comprobación síncrona de la jerarquía: si la ruta esperada no es la de ahora, no sube.
@@ -111,8 +113,30 @@ interface Desktop {
   sendView(patch: Record<string, unknown>): void;
 }
 
+/** El mismo programa del mundo aislado sobre una cadena mutada desde la prueba. */
+function deepDom() {
+  const doc: { body?: Link } = {};
+  class Link {
+    constructor(readonly id: number, public parent: Link | null) {}
+    get ownerDocument() { return doc; }
+    get isConnected() { return true; }
+    get parentElement() { return this.parent; }
+    getRootNode() { return {}; }
+  }
+  const nodes = new Map<number,Link>();
+  for (let i = 2; i <= 83; i++) nodes.set(i, new Link(i, nodes.get(i - 1) ?? null));
+  doc.body = nodes.get(3);
+  const createWorld = () => runInNewContext("(" + INSPECTION_PATH + ")", { Node: Link, document: doc }) as (this: Link, scope: string) => Link[] & { gapBefore?: number; lineage?: number; scope?: string };
+  let walk = createWorld();
+  return {
+    path: (id: number) => walk.call(nodes.get(id)!, randomUUID()),
+    changeWorld: () => { walk = createWorld(); },
+    reparent: () => { nodes.get(33)!.parent = new Link(92, nodes.get(31)!); },
+  };
+}
+
 /** Escritorio falso: contesta CDP con `reply` y aplica las órdenes de vista. */
-async function desktop(port: number, bridge: DesktopBridge, opts: { url?: string; failOpen?: boolean; pointer?: boolean; hit?: () => number | null; zoom?: number; sampleShape?: () => string } = {}): Promise<Desktop> {
+async function desktop(port: number, bridge: DesktopBridge, opts: { url?: string; failOpen?: boolean; pointer?: boolean; hit?: () => number | null; zoom?: number; sampleShape?: () => string; detached?: () => boolean; iframe?: boolean; movingBox?: () => number; deep?: ReturnType<typeof deepDom> } = {}): Promise<Desktop> {
   const token = randomBytes(32).toString("base64url");
   bridge.setToken(token);
   const ws = new WebSocket(`ws://127.0.0.1:${port}${DESKTOP_CAPTURE_PATH}`, { headers: { [DESKTOP_CAPTURE_TOKEN_HEADER]: token } });
@@ -145,18 +169,34 @@ async function desktop(port: number, bridge: DesktopBridge, opts: { url?: string
       if (opts.sampleShape && method === "Runtime.evaluate" && String(params.expression).includes("javReadinessSample")) {
         out = { result: { value: { usable: true, pending: 0, failed: 0, signature: opts.sampleShape() } } };
       } else if (opts.zoom && method === "Page.getLayoutMetrics") out = { cssVisualViewport: { zoom: opts.zoom } };
-      else if (opts.pointer && method === "Runtime.callFunctionOn" && String(params.functionDeclaration).includes("Element.prototype.closest")) {
-        const id = opts.hit ? opts.hit() : 7;
+      else if (opts.pointer && method === "Runtime.callFunctionOn" && String(params.functionDeclaration).includes("elementFromPoint")) {
+        const id = opts.hit ? opts.hit() : 11;
         out = { result: id ? { objectId: "nodo-" + id } : { value: null } };
       }
+      else if (opts.pointer && method === "Runtime.callFunctionOn" && String(params.functionDeclaration).includes("r.x,r.y,r.width,r.height")) out = { result:{value:[opts.movingBox?.() ?? 15,30,120,31,120,31]} };
       else if (opts.pointer && method === "Runtime.callFunctionOn" && String(params.functionDeclaration).includes("path.reverse")) out = { result: { objectId: "path-" + params.objectId } };
+      else if (opts.pointer && method === "Runtime.evaluate" && params.expression === "document.body") out = {result:{objectId:"nodo-3"}};
+      else if (opts.pointer && method === "Runtime.callFunctionOn" && String(params.functionDeclaration).includes("assignedElements")) out = {result:{objectId:"children-" + params.objectId}};
       else if (opts.pointer && method === "Runtime.getProperties") {
-        const ids = params.objectId === "path-nodo-7" ? [3, 5, 7] : [3, 5];
-        out = { result: ids.map((id, i) => ({ name: String(i), value: { objectId: "nodo-" + id } })) };
+        const paths: Record<string,number[]> = { "path-nodo-3":[3], "path-nodo-5":[3,5], "path-nodo-7":[3,5,7], "path-nodo-11":[3,5,7,9,11], "children-nodo-3":[5], "children-nodo-5":[7], "children-nodo-7":[9], "children-nodo-9":[11] };
+        if (opts.deep) {
+          const [, , id] = String(params.objectId).split("-");
+          if (String(params.objectId).startsWith("path-")) {
+            const path = opts.deep.path(Number(id));
+            const nodes: CdpParams[] = path.map((n,i) => ({name:String(i),value:{objectId:"nodo-"+n.id}}));
+            if (path.lineage) nodes.push({name:"gapBefore",value:{value:path.gapBefore}}, {name:"lineage",value:{value:path.lineage}}, {name:"scope",value:{value:path.scope}});
+            out = {result:nodes};
+          } else out = { result: [{ name:"0",value:{objectId:"nodo-" + (Number(id) + 1)} }] };
+        } else {
+          const ids = opts.detached?.() && params.objectId === "path-nodo-11" ? [] : paths[String(params.objectId)] ?? [];
+          out = { result: ids.map((id, i) => ({ name: String(i), value: { objectId: "nodo-" + id } })) };
+        }
       } else if (opts.pointer && method === "Runtime.callFunctionOn" && String(params.functionDeclaration).includes("isConnected")) out = { result: { value: true } };
       else if (opts.pointer && method === "DOM.describeNode") {
         const id = Number(params.backendNodeId ?? String(params.objectId).split("-")[1]);
-        out = { node: { backendNodeId: id, localName: ({ 3: "body", 5: "article", 7: "button", 11: "path" } as Record<number, string>)[id] } };
+        if (opts.deep) out = {node:{backendNodeId:id,localName:id === 2 ? "html" : id === 3 ? "body" : "section"}};
+        else if (opts.iframe && id === 11) out = { node:{backendNodeId:id,localName:"iframe",frameId:"child",attributes:["id",CANARY]} };
+        else out = { node: { backendNodeId: id, localName: ({ 3: "body", 5: "article", 7: "button", 9: "svg", 11: "path" } as Record<number, string>)[id] } };
       } else out = reply(method, params);
     } catch (e) {
       ws.send(JSON.stringify({ t: "res", id: msg.id, error: (e as Error).message }));
@@ -957,14 +997,18 @@ test("puntero nativo: hover y bloqueo del botón, miga exacta del artículo y fa
   const hoverKey = session.view().hoverKey;
   point("lock");
   assert.equal(await pick, "button · 120×31");
-  assert.deepEqual(session.pickedPath(), ["body", "article", "button"]);
+  assert.deepEqual(session.pickedPath(), ["body", "article", "button", "svg (icono)", "path (trazo)"]);
   assert.equal(d.cmds.filter(c => c.method === "Page.createIsolatedWorld").length, 1);
   const [body, article, button] = session.pickedKeys!();
   assert.ok(article && button && body);
   assert.equal(hoverKey, button);
-  await assert.rejects(session.pickParent(who, 1, body), isCode("canceled"));
+  assert.match(await session.inspectBody!(who), /^body/);
+  assert.equal(session.pickedKeys!().at(-1), session.view().inspection!.keys.at(-1));
+  assert.equal(session.view().inspection!.path.at(-1),"path (trazo)");
+  assert.equal(await session.pickParent(who, 1, body), "body · 120×31");
   assert.equal(await session.pickParent(who, 1, article), "article · 120×31");
-  assert.deepEqual(session.pickedKeys!(), [body, article]);
+  assert.deepEqual(session.pickedKeys!().slice(0,3), [body, article, button]);
+  assert.equal(session.view().inspection?.activeKey, article);
   await assert.rejects(session.take(who, { region: "element", targetKey: button }, hooks()), isCode("canceled"));
   await session.take(who, { region: "element", targetKey: article }, hooks());
   const shot = d.cmds.find(c => c.method === "Page.captureScreenshot");
@@ -992,6 +1036,8 @@ test("un cambio bajo el puntero repinta y espera otro clic; un hit vacío limpia
   await waitFor(() => session.view().hoverLabel === undefined);
   assert.ok(d.cmds.some(c => c.method === "Overlay.hideHighlight"));
   hit = 5;
+  point("lock");
+  await waitFor(() => session.view().hoverLabel?.startsWith("article") === true);
   point("lock");
   assert.match(await picking, /^article/);
   d.ws.close();
@@ -1077,5 +1123,124 @@ test("la captura conserva la generación durante cambios de geometría y Stop co
   assert.equal(session.view().picked, true);
   assert.deepEqual(session.pickedPath(), path);
   assert.throws(check, isCode("canceled"), "el cambio real de dispositivo invalida la generación anterior");
+  d.ws.close();
+});
+
+test("la ruta conserva la hoja SVG y las claves solo sirven hasta el reemplazo o Escape", async () => {
+  let detached = false;
+  const { port, bridge, session } = await harness();
+  const d = await desktop(port, bridge, { pointer:true, detached:() => detached });
+  const who = Symbol();
+  await session.open(who);
+  const pending = session.pick(who, new AbortController().signal);
+  await waitFor(() => d.views.some(v => v.op === "pick"));
+  d.ws.send(JSON.stringify({t:"pointer",phase:"hover",x:30,y:30}));
+  await waitFor(() => !!session.view().inspection);
+  const projected = session.view().inspection!;
+  assert.equal(projected.path.at(-1), "path (trazo)");
+  assert.equal(projected.activeKey, projected.keys[2]);
+  const pathKey = projected.keys.at(-1)!;
+  assert.match(await session.pickParent(who,1,pathKey), /^path/);
+  assert.match(await pending, /^path/);
+  assert.equal(session.view().inspection?.activeKey, pathKey);
+  await waitFor(() => d.views.some(v => v.op === "pickLocked"));
+  detached = true;
+  await assert.rejects(session.validateSelection!(who,pathKey), isCode("canceled"));
+  assert.equal(session.view().inspectionEnd, "changed");
+  assert.equal(session.view().picked,false);
+  detached = false;
+  await session.inspectBody!(who);
+  const body = session.view().inspection!.activeKey;
+  const [child] = await session.inspectChildren!(who,body);
+  assert.equal(child?.label, "article");
+  assert.match(await session.pickParent(who,1,child!.key), /^article/);
+  let canceled = false;
+  const releaseEscape = session.onTakeEscape!(who, () => { canceled = true; });
+  d.ws.send(JSON.stringify({t:"pickEscape"}));
+  await waitFor(() => canceled);
+  assert.equal(session.view().picked, true, "Escape cancela primero la importación y conserva la selección");
+  releaseEscape();
+  await assert.rejects(session.pickParent(who,1,pathKey), isCode("canceled"));
+  d.ws.send(JSON.stringify({t:"pickEscape"}));
+  await waitFor(() => session.view().inspectionEnd === "escape");
+  assert.equal(session.view().picked,false);
+  d.ws.close();
+});
+
+test("la etiqueta mide el borde CSS sin giro y conserva por separado la caja visual transformada", () => {
+  const rect = { x: 19, y: 31, width: 42, height: 108 };
+  const css = { width:"100px", height:"30px", boxSizing:"content-box", paddingLeft:"3px", paddingRight:"3px", borderLeftWidth:"1px", borderRightWidth:"1px", paddingTop:"5px", paddingBottom:"5px", borderTopWidth:"1px", borderBottomWidth:"1px" };
+  const read = () => Array.from(runInNewContext("(" + INSPECTION_BOX + ").call({})", { Element:{prototype:{getBoundingClientRect:() => rect}}, getComputedStyle:() => css }) as number[]);
+  assert.deepEqual(read(),[19,31,42,108,108,42]);
+  css.boxSizing = "border-box";
+  assert.deepEqual(read(),[19,31,42,108,100,30]);
+});
+
+test("el marco opaco solo entrega el host; navegar ese marco invalida sus claves", async () => {
+  const {port,bridge,session} = await harness();
+  const d = await desktop(port,bridge,{pointer:true,iframe:true});
+  const who = Symbol();
+  await session.open(who);
+  const picking = session.pick(who,new AbortController().signal);
+  await waitFor(() => d.views.some(v => v.op === "pick"));
+  const send = (phase:string) => d.ws.send(JSON.stringify({t:"pointer",phase,x:30,y:25}));
+  send("hover");
+  await waitFor(() => !!session.view().inspection);
+  const hovered = session.view().inspection!;
+  assert.equal(hovered.path.at(-1),"iframe (marco)");
+  assert.ok(!JSON.stringify(hovered).includes(CANARY));
+  send("leave");
+  await waitFor(() => d.cmds.some(c => c.method === "Overlay.hideHighlight"));
+  assert.equal(session.view().inspection?.activeKey,hovered.activeKey);
+  await session.pickParent(who,1,hovered.activeKey);
+  await picking;
+  d.ws.send(JSON.stringify({t:"evt",method:"Page.frameNavigated",params:{frame:{id:"other-child",parentId:"root"}}}));
+  d.ws.send(JSON.stringify({t:"evt",method:"Page.frameNavigated",params:{frame:{id:"child",parentId:"root"}}}));
+  await waitFor(() => session.view().inspectionEnd === "changed");
+  assert.equal(session.view().picked,false);
+  d.ws.close();
+});
+
+test("una ruta profunda fija Body, vuelve a la hoja y baja a un hijo aunque cambie el corte", async () => {
+  const deep = deepDom();
+  let x = 2;
+  const {port,bridge,session} = await harness();
+  const d = await desktop(port,bridge,{pointer:true,deep,hit:()=>82,movingBox:()=>++x});
+  const who = Symbol();
+  await session.open(who);
+  const picking = session.pick(who,new AbortController().signal);
+  await waitFor(() => d.views.some(v => v.op === "pick"));
+  const point = (phase: string) => d.ws.send(JSON.stringify({t:"pointer",phase,x:20,y:30}));
+  point("hover");
+  await waitFor(() => !!session.view().inspection);
+  point("lock");
+  await picking;
+  const first = session.view().inspection!;
+  assert.equal(first.path.length,DESKTOP_CAPTURE_LIMITS.pathDepth);
+  assert.deepEqual(first.path.slice(0,2), ["html","body"]);
+  assert.equal(first.omittedAfter,1);
+  await session.inspectBody!(who);
+  assert.equal(session.view().inspection?.activeKey,first.keys[1]);
+  await session.pickParent(who,1,first.activeKey);
+  const [child] = await session.inspectChildren!(who,first.activeKey);
+  await session.pickParent(who,1,child!.key);
+  const extended = session.view().inspection!;
+  assert.equal(extended.keys.at(-2),first.activeKey);
+  assert.equal(extended.activeKey,child!.key);
+  assert.equal(extended.path.length,DESKTOP_CAPTURE_LIMITS.pathDepth);
+  await session.inspectBody!(who);
+  await session.pickParent(who,1,child!.key);
+  // Conserva el largo, los ids visibles, los anclajes y el contador inicial, pero cambia la rama y el mundo.
+  const oldPath = deep.path(83);
+  deep.reparent();
+  deep.changeWorld();
+  const newPath = deep.path(83);
+  assert.deepEqual(Array.from(oldPath, n => n.id), Array.from(newPath, n => n.id));
+  assert.equal(oldPath.lineage, newPath.lineage, "dos mundos pueden repetir el contador para ramas distintas");
+  assert.notEqual(oldPath.scope, newPath.scope);
+  await assert.rejects(session.validateSelection!(who,child!.key), isCode("canceled"));
+  const prior = d.views.filter(v=>v.op === "pickCancel").length;
+  d.ws.send(JSON.stringify({t:"pickEscape"}));
+  await waitFor(() => d.views.filter(v=>v.op === "pickCancel").length > prior);
   d.ws.close();
 });

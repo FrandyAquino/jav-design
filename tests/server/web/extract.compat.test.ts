@@ -14,12 +14,13 @@ import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { svgToNode } from "../../../src/core/operations/svgImport.ts";
 import { finishDecode, planDecode } from "../../../src/core/web/snapshot/snapshotDecode.ts";
+import { WEB_WARNINGS, webTreeToNode } from "../../../src/core/web/webImport.ts";
 import { isCleanWebSvg } from "../../../src/core/web/webSvg.ts";
 import { parseWebTree, type WebNode } from "../../../src/core/web/webTree.ts";
 import { type CdpParams, createRawCdp } from "../../../src/server/web/cdp.ts";
 import { launchChrome } from "../../../src/server/web/chrome.ts";
 import { extractExpression } from "../../../src/server/web/extract.ts";
-import { captureSnapshotBytes, prepareSnapshotSession, runSnapshotHelper } from "../../../src/server/web/snapshot.ts";
+import { captureSnapshotBytes, prepareSnapshotSession, runSnapshotHelper, selectorBackendNodeId } from "../../../src/server/web/snapshot.ts";
 
 const chromePath = process.env.CHROME_PATH;
 const hasChrome = (() => {
@@ -61,31 +62,21 @@ function constBlock(source: string, name: string): string {
   return m[0];
 }
 
-/**
- * Expresión de extracción del v1 de la base, cargada desde git en una carpeta temporal fuera del repo. Sus dos
- * imports (límites) apuntan a los módulos actuales; antes se comprueba que esos límites son idénticos a los de la
- * base, así que la expresión es la de la base byte a byte. `null` si la base no está en el historial.
- */
+/** Reconstruye la referencia con su propio extractor y sus límites históricos, en una carpeta temporal. */
 async function baseExtractExpression(): Promise<string | null> {
   const extract = git(["show", `${BASE}:src/server/web/extract.ts`]);
   const webTree = git(["show", `${BASE}:src/core/web/webTree.ts`]);
   const fonts = git(["show", `${BASE}:src/server/web/fonts.ts`]);
-  if (extract === null || webTree === null || fonts === null) return null;
-  assert.equal(constBlock(readFileSync(join(ROOT, "src/core/web/webTree.ts"), "utf8"), "WEB_LIMITS"), constBlock(webTree, "WEB_LIMITS"));
-  assert.equal(constBlock(readFileSync(join(ROOT, "src/server/web/fonts.ts"), "utf8"), "FONT_CAPTURE_LIMITS"), constBlock(fonts, "FONT_CAPTURE_LIMITS"));
-  const imports = {
-    '"../../core/web/webTree.ts"': JSON.stringify(pathToFileURL(join(ROOT, "src/core/web/webTree.ts")).href),
-    '"./fonts.ts"': JSON.stringify(pathToFileURL(join(ROOT, "src/server/web/fonts.ts")).href),
-  };
-  let code = extract;
-  for (const [from, to] of Object.entries(imports)) {
-    assert.ok(code.includes(from), `la base importa ${from}`);
-    code = code.replaceAll(from, to);
-  }
+  const fontInfo = git(["show", `${BASE}:src/core/model/fontInfo.ts`]);
+  if (extract === null || webTree === null || fonts === null || fontInfo === null) return null;
+  const fontLimits = /export const MAX_FONT_BYTES = [^;]+;/.exec(fontInfo);
+  assert.ok(fontLimits);
   const dir = mkdtempSync(join(tmpdir(), "jav-v1-base-"));
   try {
     const file = join(dir, "extract.base.ts");
-    writeFileSync(file, code);
+    writeFileSync(join(dir, "webTree.ts"), constBlock(webTree, "WEB_LIMITS"));
+    writeFileSync(join(dir, "fonts.ts"), fontLimits[0] + "\n" + constBlock(fonts, "FONT_CAPTURE_LIMITS"));
+    writeFileSync(file, extract.replace('"../../core/web/webTree.ts"', '"./webTree.ts"'));
     const mod = (await import(pathToFileURL(file).href)) as { extractExpression: (selector: string | null) => string };
     return mod.extractExpression(null);
   } finally {
@@ -313,4 +304,105 @@ test("#4 v2: SVG con <style> por etiqueta y clase por el camino real del ayudant
   assert.doesNotMatch(tree.svgs[0]!, /<style|class=/);
   const leaves = svgLeaves(tree.svgs[0]!);
   assert.deepEqual(leaves.map((l) => l.split(" ")[0]).sort(), [...EXPECTED_SVG].sort(), JSON.stringify(leaves));
+});
+
+test("M3: ruta, icono y sprite elegidos se importan como vectores en su propia caja", { skip: hasChrome ? false : "sin CHROME_PATH", timeout: 60_000 }, async () => {
+  const html = `<style>body { margin: 12px; color: rgb(10, 120, 130) }</style>
+    <svg width="0" height="0"><defs><linearGradient id="ink"><stop stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient>
+    <symbol id="cross" viewBox="0 0 12 12"><path d="M0 0h12v12H0Z" fill="orange"/></symbol></defs></svg>
+    <button style="color:inherit"><svg id="icon" width="48" height="48" viewBox="0 0 24 24">
+    <g transform="translate(2 3)" opacity="0.6"><path id="shape" fill="url(#ink)" stroke="currentColor" d="M2 2h6v8H2Z"/></g>
+    <circle cx="16" cy="16" r="3" fill="lime"/></svg></button>
+    <svg id="sprite" width="24" height="24" viewBox="0 0 12 12"><use href="#cross" width="12" height="12"/></svg>`;
+  await svgPage(html, async (s, ctx) => {
+    const target = { sessionId: ctx.sessionId, contextId: ctx.contextId };
+    const raw = JSON.parse(new TextDecoder().decode(await captureSnapshotBytes(ctx.cdp, ctx.sessionId)));
+    for (const selector of ["#shape", "#icon", "#sprite"]) {
+      const id = await selectorBackendNodeId(ctx.cdp, target, selector);
+      const plan = planDecode(raw, { viewport: { w: 800, h: 600 }, selectorBackendId: id });
+      assert.deepEqual(plan.plan.svg, [id]);
+      const helper = await runSnapshotHelper(ctx.cdp, target, plan.plan, undefined, id);
+      const tree = parseWebTree(finishDecode(plan, helper.json));
+      assert.equal(tree.root.k, "svg");
+      assert.equal(tree.svgs.length, 1);
+      const xml = tree.svgs[0]!;
+      assert.ok(isCleanWebSvg(xml));
+      const leaves = svgLeaves(xml);
+      const imported = webTreeToNode(tree, { name: "Icono", images: new Map(), element: true, useElementAsFrame: true });
+      assert.equal(imported.stats.svgs, 1);
+      assert.equal(imported.stats.placeholders, 0);
+      assert.equal(imported.node.fill, undefined);
+      if (selector === "#sprite") {
+        assert.deepEqual(leaves, ['path@0,0 "#FFA500"']);
+        continue;
+      }
+      assert.match(xml, /<linearGradient/);
+      assert.match(xml, /stroke="rgb\(10, 120, 130\)"/);
+      assert.deepEqual(leaves.length, selector === "#shape" ? 1 : 2);
+      if (selector === "#shape") {
+        const size = rec((await s("Runtime.evaluate", { expression: "JSON.stringify(document.querySelector('#shape').getBoundingClientRect().toJSON())", returnByValue: true })).result);
+        const rect = JSON.parse(String(size.value));
+        assert.deepEqual({ ...tree.root.box }, { x: rect.x, y: rect.y, w: rect.width, h: rect.height });
+        assert.match(leaves[0]!, /^path@0,0 /);
+        assert.equal(imported.node.width, rect.width);
+        assert.equal(imported.node.height, rect.height);
+        const icon = imported.node.children?.[0];
+        assert.equal(icon?.opacity, 0.6);
+        const shape = icon?.children?.[0];
+        assert.equal(shape?.type, "path");
+        assert.match(JSON.stringify(shape?.stroke), /#0A7882/i);
+        assert.match(JSON.stringify(shape?.fill), /#FF0000/i);
+        assert.doesNotMatch(xml, /<circle|<symbol|cross|shape/);
+      }
+    }
+  });
+});
+
+test("M3: una tarjeta conserva su sprite local y una opacidad equivalente al elegir botón, SVG o path", { skip: hasChrome ? false : "sin CHROME_PATH" }, async () => {
+  const html = `<svg width="0" height="0"><defs><symbol id="symbol" viewBox="0 0 10 10"><path d="M0 0h10v10H0Z" fill="orange"/></symbol></defs></svg>
+    <article><button style="opacity:.5"><svg id="icon" width="24" height="24" style="opacity:.8" viewBox="0 0 24 24">
+    <g opacity=".6"><path id="shape" d="M0 0h8v8H0Z" fill="red"/></g>
+    <use href="#symbol" x="12" width="10" height="10"/></svg></button></article>`;
+  await svgPage(html, async (_s, ctx) => {
+    const target = { sessionId: ctx.sessionId, contextId: ctx.contextId };
+    const raw = JSON.parse(new TextDecoder().decode(await captureSnapshotBytes(ctx.cdp, ctx.sessionId)));
+    for (const selector of ["article", "button", "#icon", "#shape"]) {
+      const id = await selectorBackendNodeId(ctx.cdp, target, selector);
+      const plan = planDecode(raw, { viewport: { w: 800, h: 600 }, selectorBackendId: id });
+      const helper = await runSnapshotHelper(ctx.cdp, target, plan.plan, undefined, id);
+      const tree = parseWebTree(finishDecode(plan, helper.json));
+      const { node, warnings } = webTreeToNode(tree, { name: "Selección", images: new Map(), element: true, useElementAsFrame: true });
+      const alphas: number[] = [];
+      function visit(n: typeof node, inherited: number) {
+        const opacity = inherited * (typeof n.opacity === "number" ? n.opacity : 1);
+        if (n.type === "path") alphas.push(opacity);
+        for (const child of n.children ?? []) visit(child, opacity);
+      }
+      visit(node, 1);
+      assert.deepEqual(alphas.map(v => Math.round(v * 100)).sort(), selector === "#shape" ? [24] : [24, 40], selector);
+      assert.doesNotMatch(warnings.join(" "), /SVG perdió/);
+    }
+  });
+});
+
+test("M3: la selección avisa por cada SVG con recursos de pintura sin representación vectorial", { skip: hasChrome ? false : "sin CHROME_PATH" }, async () => {
+  const effects = ["clip-path:url(#clip)", "mask:url(#mask)", "marker-start:url(#marker)", "marker-mid:url(#marker)", "marker-end:url(#marker)", "filter:url(#filter)", "fill:url(#pattern)"];
+  const html = `<svg width="0" height="0"><defs><clipPath id="clip"><rect width="8" height="8"/></clipPath>
+    <mask id="mask"><rect width="8" height="8" fill="white"/></mask><marker id="marker" markerWidth="3" markerHeight="3"><circle r="2"/></marker>
+    <filter id="filter"><feGaussianBlur stdDeviation="1"/></filter><pattern id="pattern" width="1" height="1"><rect width="1" height="1"/></pattern></defs></svg>
+    <article>${effects.map((effect, i) => `<svg id="s${i}" width="12" height="12"><path style="${effect}" stroke="green" d="M1 1h8v8Z"/></svg>`).join("")}</article>`;
+  await svgPage(html, async (_s, ctx) => {
+    const target = { sessionId: ctx.sessionId, contextId: ctx.contextId };
+    const raw = JSON.parse(new TextDecoder().decode(await captureSnapshotBytes(ctx.cdp, ctx.sessionId)));
+    for (const selector of ["article", ...effects.map((_, i) => "#s" + i)]) {
+      const id = await selectorBackendNodeId(ctx.cdp, target, selector);
+      const plan = planDecode(raw, { viewport: { w: 800, h: 600 }, selectorBackendId: id });
+      const helper = await runSnapshotHelper(ctx.cdp, target, plan.plan, undefined, id);
+      const tree = parseWebTree(finishDecode(plan, helper.json));
+      const { warnings } = webTreeToNode(tree, { name: "Prueba", images: new Map(), element: true });
+      const count = selector === "article" ? effects.length : 1;
+      assert.equal(tree.counts.partialSvgs, count, selector);
+      assert.ok(warnings.includes(WEB_WARNINGS.partialSvgs(count)), selector);
+    }
+  });
 });

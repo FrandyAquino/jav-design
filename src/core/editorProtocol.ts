@@ -145,10 +145,12 @@ export const LIVE_CAPTURE_LIMITS = Object.freeze({
 //   capture:history {ref}                         → capture:history {ref, ok, entries: CaptureHistoryEntry[]}
 //   capture:historyDelete {ref, id} | {ref, all: true} → capture:history {ref, ok, entries}
 //   capture:parent {ref, levels?}                 → capture:picked {ref, ok, label?, path?}: sube `levels` niveles
-//                                                   (1 si falta; entero de 1 a `pathDepth`) desde el elegido, sin pasar
-//                                                   de `<body>`
-//   capture:picked gana `path`: etiquetas HTML de `<body>` (o del antepasado más lejano dentro de `pathDepth`) hasta el
-//                                                   elegido, incluido. Solo nombres de etiqueta (`[a-z0-9-]`), como `label`
+//                                                   (1 si falta; entero de 1 a `pathDepth`) desde el elegido, hasta la
+//                                                   primera miga disponible (en el inspector avanzado, `html`)
+//   capture:parent {ref, targetKey} selecciona esa miga o hijo verificado. {action:"body"} elige el body principal.
+//   {action:"children",targetKey} enumera hasta 32 hijos. {action:"clear"} limpia la inspección.
+//   capture:state.inspection y capture:picked conservan la ruta de la hoja y activeKey en la vista nativa.
+//   Sin claves, un adaptador anterior conserva la ruta de etiquetas que acaba en el elegido.
 //   capture:saveSettings gana `engine` (lista cerrada) y `capture:settings` lo devuelve en `settings.engine`
 //   capture:state gana {loading, loadError} con la vista integrada (`loadError` de `CAPTURE_LOAD_ERRORS` o null)
 
@@ -193,6 +195,17 @@ export const CAPTURE_EMBED_UNAVAILABLE = "La vista integrada no está disponible
 
 /** Identidad opaca de una miga del inspector nativo; solo se usa con el socket dueño. */
 export const isInspectionKey = (v: unknown): v is string => typeof v === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v);
+
+/** Proyección efímera, exclusiva del editor dueño; los identificadores del navegador nunca salen de la sesión. */
+export interface CaptureInspection {
+  /** Índice del último ancla antes de los antepasados omitidos de una ruta profunda. */
+  omittedAfter?: number;
+  path: string[];
+  keys: string[];
+  activeKey: string;
+  label: string;
+  locked: boolean;
+}
 
 export const DESKTOP_CAPTURE_LIMITS = Object.freeze({
   /** Reenvío del último `capture:viewRect` al escritorio. */

@@ -293,3 +293,18 @@ test("create, importar y duplicar comparten la elección de id: un nombre sin le
   const copy = await s.duplicate(created);
   assert.equal(copy.id, "copia");
 });
+
+test("commitIf vuelve a comprobar el destino y la cancelación después de validar la selección de origen", async () => {
+  const s = await store();
+  const id = await s.create("Captura");
+  const base = await s.get(id);
+  const info = { agent: "Tú", summary: "captura", nodeIds: [] };
+  const next = withPage(base, "captura", "Captura");
+  const ctrl = new AbortController();
+  await assert.rejects(s.commitIf(id, base, next, info, ctrl.signal, undefined, async () => { ctrl.abort(); }));
+  assert.equal(await s.get(id), base);
+  assert.equal(await s.commitIf(id, base, next, info, undefined, undefined, async () => {
+    await s.commit(id, withPage(base, "otra", "Otra"), info);
+  }), false);
+  assert.equal((await s.get(id)).pages.at(-1)?.id, "otra");
+});

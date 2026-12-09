@@ -81,7 +81,7 @@ export interface CaptureTakeHooks {
 }
 
 export interface CaptureRpcDeps {
-  session: Pick<LiveCaptureSession, "take" | "captureGuard">;
+  session: Pick<LiveCaptureSession, "take" | "captureGuard" | "validateSelection">;
   /** `createWebCommit(...)` con el `batch`, los adjuntos y las fuentes de `createRpc`. */
   commit: WebCommit;
   /** El `findSpace` de `createRpc`. */
@@ -283,6 +283,7 @@ export function createCaptureRpc(deps: CaptureRpcDeps) {
       {
         signal,
         assertCurrent,
+        verifySelection: req.targetKey && session.validateSelection ? () => session.validateSelection!(owner, req.targetKey!) : undefined,
         operationId: req.operationId,
         onImages: () => step("images"),
         onInsert: () => step("insert"),

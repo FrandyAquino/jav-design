@@ -924,7 +924,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
           summary: intent + feedSummary(result.doc, result.entries, result.bindings),
           nodeIds: effective,
           pageId: feedPage(result.doc, effective, result.pages, page.id),
-        }, web?.signal, web?.assertCurrent);
+        }, web?.signal, web?.assertCurrent, web?.verifySelection);
         if (!committed) throw new Error("El documento cambió antes de confirmar el lote.");
         const warnings = [...varWarnings, ...result.warnings, ...fontWarnings(result.doc, ops), ...fillOnTextWarnings(result.doc, ops)];
         return { summary, created, bindings: result.bindings, changed: result.changed, warnings, pages: result.pages,

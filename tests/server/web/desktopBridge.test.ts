@@ -528,3 +528,13 @@ test("lista blanca: `Animation.disable` (la pareja de `Animation.enable` que cie
   assert.deepEqual(parseDesktopMessage({ t: "cleared", ok: false, extra: CANARY }), { t: "cleared", ok: false });
   assert.equal(parseDesktopMessage({ t: "cleared", ok: "sí" }), null);
 });
+
+test("el hit nativo solo admite puntos del viewport y nunca atraviesa sombras internas ni pointer-events", () => {
+  const g = createWorldGuard();
+  const point = {x:10, y:30, includeUserAgentShadowDOM:false, ignorePointerEventsNone:false};
+  assert.equal(g.check("DOM.getNodeForLocation",point,DESKTOP_MAIN_SESSION),null);
+  for (const invalid of [{x:-1}, {y:Infinity}, {x:0.5}, {ignorePointerEventsNone:true}, {includeUserAgentShadowDOM:true}]) {
+    assert.ok(g.check("DOM.getNodeForLocation",{...point,...invalid},DESKTOP_MAIN_SESSION));
+  }
+  assert.deepEqual(parseDesktopMessage({t:"pointer",phase:"leave",x:0,y:0,text:CANARY}),{t:"pointer",phase:"leave",x:0,y:0});
+});

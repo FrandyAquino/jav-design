@@ -49,7 +49,7 @@ jobs:
           node --import tsx --import ./tests/helpers/freezeSharedRoots.ts --test --test-concurrency=1 --test-reporter=spec \
             tests/server/cli/e2e.test.ts tests/server/code/runtime.test.ts tests/server/plugins/runtime.test.ts \
             tests/server/registries/converter.test.ts tests/server/web/extract.secret.test.ts \
-            tests/server/web/extract.compat.test.ts tests/server/web/topLayer.chrome.test.ts tests/server/web/snapshot.test.ts \
+            tests/server/web/inspectionTarget.chrome.test.ts tests/server/web/extract.compat.test.ts tests/server/web/topLayer.chrome.test.ts tests/server/web/snapshot.test.ts \
             2>&1 | tee "$RUNNER_TEMP/chrome-tests.log"
           if grep -E "# (sin Chrome|sin CHROME_PATH|Chrome no arranca)" "$RUNNER_TEMP/chrome-tests.log"; then
             echo "::error::hay pruebas de Chrome saltadas en el job con Chrome"; exit 1

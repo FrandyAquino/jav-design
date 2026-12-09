@@ -1,9 +1,10 @@
 import { Check, ChevronDown, Laptop, Monitor, MoreHorizontal, MousePointerClick, ScrollText, SlidersHorizontal, Smartphone, Tablet, Timer } from "lucide-react";
 import type { CaptureDelay, CaptureRegionKind } from "../../../core/editorProtocol.ts";
-import type { WebDevice } from "../../../core/web/devices.ts";
+import { useSyncExternalStore } from "react";
+import { PREVIEW_ZOOMS, type WebDevice } from "../../../core/web/devices.ts";
 import { Segmented } from "../../ui/fields.tsx";
 import { Popover } from "../../ui/Popover.tsx";
-import { setCaptureDevice, setCaptureField } from "../../state/capture.ts";
+import { getCapture, subscribeCapture, setCaptureZoom, setCaptureDevice, setCaptureField } from "../../state/capture.ts";
 import {
   BUSY_REASON,
   COMPONENTIZE_HINT,
@@ -181,6 +182,17 @@ const Separator = () => <div role="separator" className="my-1 h-px bg-line" />;
  * Un solo menú «Opciones de captura» cuando la fila no da más: región, retardo y agrupar; en la vista integrada
  * también dispositivo y «Abrir carpeta…». Lo elegido va en el tooltip del disparador (`tip`).
  */
+function PreviewZoomOptions({ close, disabled }: { close(): void; disabled: boolean }) {
+  const { preview, devtools } = useSyncExternalStore(subscribeCapture, getCapture);
+  if (!preview) return null;
+  return <div role="group" aria-label="Zoom de la vista previa">
+    <GroupTitle>Zoom de la vista previa</GroupTitle>
+    <p className="px-2 text-[11px] text-muted">Ancho de captura: {preview.width} px</p>
+    {PREVIEW_ZOOMS.map(mode => <RadioItem key={mode} label={mode === "fit" ? "Ajustar al panel" : `${mode} %`}
+      on={preview.mode === mode} disabled={disabled || devtools} onPick={() => { close(); if (mode !== preview.mode) void setCaptureZoom(mode); }} />)}
+  </div>;
+}
+
 export function OptionsMenu({
   region,
   regions,
@@ -244,6 +256,8 @@ export function OptionsMenu({
                   }} />
                 ))}
               </div>
+              <Separator />
+              <PreviewZoomOptions close={close} disabled={disabled} />
             </>
           )}
           <Separator />

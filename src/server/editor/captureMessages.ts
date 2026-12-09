@@ -20,7 +20,7 @@ import {
   type CaptureRegionKind,
   type CaptureSourceName,
 } from "../../core/editorProtocol.ts";
-import { isWebDevice } from "../../core/web/devices.ts";
+import { previewSettingsOf, isPreviewZoom, isWebDevice } from "../../core/web/devices.ts";
 import { CAPTURE_SEARCH_LIMITS, cleanQuery, isSearchEngine, searchUrl } from "../../core/web/captureSearch.ts";
 import type { CaptureHistory } from "../web/captureHistory.ts";
 import { CAPTURE_RESULT_KEYS, captureFailureOf, type CaptureRpc, type CaptureTarget } from "../api/captureRpc.ts";
@@ -79,6 +79,7 @@ export const DESKTOP_CAPTURE_MESSAGE_TYPES = Object.freeze([
   "capture:navigate",
   "capture:nav",
   "capture:pick",
+  "capture:zoom",
   "capture:device",
   "capture:openFolder",
 ] as const);
@@ -90,6 +91,7 @@ const DESKTOP_REPLY_TYPE: Readonly<Record<DesktopCaptureMessageType, string | nu
   "capture:navigate": "capture:navigated",
   "capture:nav": "capture:navigated",
   "capture:pick": "capture:picked",
+  "capture:zoom": "capture:zoomChanged",
   "capture:device": "capture:deviceChanged",
   "capture:openFolder": "capture:folder",
 });
@@ -119,7 +121,7 @@ const HISTORY_ID = new RegExp(`^[a-f0-9]{8,${CAPTURE_SEARCH_LIMITS.idChars}}$`);
 
 /** Lo que el manejador usa de la vista integrada (sesión, su `captureRpc` y quién es el renderer nativo). */
 export interface DesktopCaptureDeps {
-  session: Pick<DesktopCaptureSession, "view" | "owner" | "open" | "close" | "release" | "clearData" | "onView" | "available" | "navigate" | "nav" | "viewRect" | "pick" | "pickParent" | "pickedKeys" | "pickedPath" | "device" | "openFolder">;
+  session: Pick<DesktopCaptureSession, "view" | "owner" | "open" | "close" | "release" | "clearData" | "onView" | "available" | "navigate" | "nav" | "viewRect" | "pick" | "pickParent" | "inspectBody" | "inspectChildren" | "clearInspection" | "onTakeEscape" | "pickedKeys" | "pickedPath" | "device" | "zoom" | "openFolder">;
   capture: Pick<CaptureRpc, "take">;
   /** `hub.isNativeEditor(ws)`: solo el renderer nativo controla la vista integrada. */
   isNative(ws: WebSocket): boolean;
@@ -200,9 +202,12 @@ export function captureStateMessageFor(v: CaptureView, source: CaptureSourceName
     ...captureStateMessage(v),
     source: desktop ? "desktop" : "headed",
     embedded: desktop,
+    ...(desktop && previewSettingsOf(v?.preview) ? { preview: previewSettingsOf(v.preview) } : {}),
     canBack: desktop && v?.canBack === true,
     canForward: desktop && v?.canForward === true,
     picked: desktop && v?.picked === true,
+    ...(desktop && v?.inspection ? { inspection: v.inspection } : {}),
+    ...(desktop && v?.inspectionEnd ? { inspectionEnd: v.inspectionEnd } : {}),
     ...(desktop && v?.hoverLabel && isInspectionKey(v.hoverKey) ? { hoverLabel: v.hoverLabel, hoverKey: v.hoverKey } : {}),
     devtools: desktop && v?.devtools === true,
     loading: desktop && v?.loading === true,
@@ -389,7 +394,8 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
     if (region === "element" && (lane.desktop === null || session.view().picked !== true)) return reply({ ok: false, ...failure("convert") });
     const targetKey = msg.targetKey;
     if (targetKey !== undefined && (region !== "element" || !isInspectionKey(targetKey))) return reply({ ok: false, ...failure("convert") });
-    const selectedKey = region === "element" ? lane.desktop?.pickedKeys?.().at(-1) : undefined;
+    const selectedKey = region === "element" ? (session.view().inspection?.activeKey ?? lane.desktop?.pickedKeys?.().at(-1)) : undefined;
+    const captureKey = targetKey ?? selectedKey;
     const generation = session.view().readiness?.generation;
     if (msg.expectedGeneration !== undefined && generation !== msg.expectedGeneration) return reply({ ok: false, ...failure("canceled") });
     const prev = running.get(ws);
@@ -418,7 +424,9 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
     const { signal } = controller;
     const live = () => !signal.aborted && running.get(ws) === entry;
     let body: Body;
+    let releaseEscape: (() => void) | undefined;
     try {
+      releaseEscape = lane.desktop?.onTakeEscape?.(who, () => controller.abort(new CaptureError("canceled")));
       // La anterior ya cancelada que aún no ha terminado: se espera (sin `busy` falso ni dos `take` a la vez).
       if (prev) await prev.done;
       if (signal.aborted) throw signal.reason;
@@ -428,10 +436,10 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
       const assertCurrent = () => {
         signal.throwIfAborted();
         if (session.owner() !== who || session.view().readiness?.generation !== generation ||
-            (selectedKey && lane.desktop?.pickedKeys?.().at(-1) !== selectedKey) ||
+            (selectedKey && (session.view().inspection?.activeKey ?? lane.desktop?.pickedKeys?.().at(-1)) !== selectedKey) ||
             !sameTarget(targetOf(ws), target)) throw new CaptureError("canceled");
       };
-      const result = await lane.capture.take(who, { region, delayMs, componentize, ...(operationId ? { operationId } : {}), ...(targetKey ? { targetKey } : {}) }, { docId: target.docId, pageId: target.pageId }, {
+      const result = await lane.capture.take(who, { region, delayMs, componentize, ...(operationId ? { operationId } : {}), ...(captureKey ? { targetKey: captureKey } : {}) }, { docId: target.docId, pageId: target.pageId }, {
         signal,
         assertCurrent,
         onCountdown: (seconds) => {
@@ -448,6 +456,7 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
     } catch (err) {
       body = { ok: false, ...captureFailureOf(err, signal.aborted) };
     } finally {
+      releaseEscape?.();
       if (running.get(ws) === entry) running.delete(ws);
       settle();
     }
@@ -492,10 +501,16 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
           try {
             const label = await view.pick(who, controller.signal);
             const keys = view.pickedKeys?.();
-            body = { ok: true, label, path: view.pickedPath(), ...(keys?.length ? { keys } : {}) };
+            body = { ok: true, label, path: view.pickedPath(), ...(keys?.length ? { keys } : {}), ...(view.view().inspection ?? {}) };
           } finally {
             if (picks.get(ws) === entry) picks.delete(ws);
           }
+          break;
+        }
+        case "capture:zoom": {
+          if (!isPreviewZoom(msg.mode) || !view.zoom) throw new CaptureError("convert");
+          await view.zoom(who, msg.mode);
+          body = { ok: true };
           break;
         }
         case "capture:device": {
@@ -544,13 +559,19 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
         history?.addSearch(query);
         const r = await view.navigate(who, url);
         body = r.ok ? { ok: true } : { ok: false, blocked: r.blocked };
+      } else if (msg.action === "clear" && view.clearInspection) {
+        view.clearInspection(who);
+        body = { ok: true, cleared: true };
+      } else if (msg.action === "children" && view.inspectChildren && isInspectionKey(msg.targetKey)) {
+        body = { ok: true, children: await view.inspectChildren(who, msg.targetKey) };
       } else {
+        if (msg.action !== undefined && !(msg.action === "body" && view.inspectBody)) throw new CaptureError("convert");
         const levels = msg.levels === undefined ? 1 : msg.levels;
         if (typeof levels !== "number" || !Number.isSafeInteger(levels) || levels < 1 || levels > DESKTOP_CAPTURE_LIMITS.pathDepth) throw new CaptureError("convert");
         if (msg.targetKey !== undefined && !isInspectionKey(msg.targetKey)) throw new CaptureError("convert");
-        const label = await view.pickParent(who, levels, msg.targetKey);
+        const label = msg.action === "body" ? await view.inspectBody!(who) : await view.pickParent(who, levels, msg.targetKey);
         const keys = view.pickedKeys?.();
-        body = { ok: true, label, path: view.pickedPath(), ...(keys?.length ? { keys } : {}) };
+        body = { ok: true, label, path: view.pickedPath(), ...(keys?.length ? { keys } : {}), ...(view.view().inspection ?? {}) };
       }
     } catch (err) {
       body = { ok: false, ...captureFailureOf(err) };

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  * { box-sizing: border-box }
+  body { margin: 12px; font: 16px sans-serif }
+  main { overflow: auto; height: 270px; width: 380px; border: 2px solid #234 }
+  header { height: 140px }
+  section { padding: 16px; min-height: 360px }
+  article { padding: 18px; background: #eee; width: 300px }
+  svg { vertical-align: middle }
+  button { height: 44px; color: #234 }
+</style>
+<main><header>Catálogo</header><section id="pricing"><article class="plan">
+  <button aria-label="Guardar cambios"><svg width="40" height="20" viewBox="0 0 40 20">
+    <path d="M2 2h14v14H2z" fill="currentColor"/><circle cx="30" cy="10" r="5" fill="#099"/>
+  </svg>Guardar</button>
+  <a href="#destino">Detalles</a>
+</article></section></main>
+<iframe title="Contenido integrado" src="/frame.html" width="120" height="70"></iframe>
+<script>let clicks=0; document.querySelector("button").onclick=()=>clicks++;</script>
+</html>

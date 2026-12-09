@@ -144,3 +144,96 @@ export function cleanSvgCopy(copy: Element, o: SvgCopyLists, src: readonly Eleme
     for (let c = 0; c < kids.length; c++) if (kids[c].nodeType !== 1) d.removeChild(kids[c]);
   }
 }
+
+/** Copia v2, también para una rama SVG sin su viewport. Solo resuelve dependencias del mismo árbol DOM. */
+export function captureSvgCopy(el: Element, inert: XMLDocument, o: SvgCopyLists & { maxSvgElements: number }, clean: CleanSvgCopy, selected: boolean): { copy: Element; partial: boolean } | null {
+  const ns = "http://www.w3.org/2000/svg";
+  const fragment = el.localName !== "svg";
+  const graphics = el as SVGGraphicsElement;
+  const owner = fragment ? graphics.ownerSVGElement : el;
+  if (!owner) return null;
+  const copy = fragment ? inert.createElementNS(ns, "svg") : inert.importNode(el, false);
+  const sources: Element[] = fragment ? [owner] : [];
+  const seen = new Set<Element>();
+  const allowed = new Set(o.svgElements);
+  // El orden de los originales coincide con el preorden de la copia. No se visita el interior de
+  // foreignObject/metadata ni se duplica texto. El límite incluye ramas de definiciones y sus referencias.
+  let visited = sources.length;
+  function append(source: Element, dest: Element, depth: number): boolean {
+    if (++visited > o.maxSvgElements || depth >= 64) return false;
+    if (source.namespaceURI !== ns || !allowed.has(source.localName.toLowerCase())) return true;
+    const child = source === el && !fragment ? copy : inert.importNode(source, false);
+    if (child !== dest) dest.appendChild(child);
+    sources.push(source);
+    seen.add(source);
+    for (let k = source.firstElementChild; k; k = k.nextElementSibling) {
+      if (!append(k, child, depth + 1)) return false;
+    }
+    return true;
+  }
+  if (!append(el, copy, fragment ? 1 : 0)) return null;
+  let defs: Element | null = null;
+  let partial = false;
+  const omitsEffects = (css: CSSStyleDeclaration) => ["clip-path", "mask-image", "marker-start", "marker-mid", "marker-end", "filter"]
+    .some(key => { const value = css.getPropertyValue(key); return value !== "" && value !== "none"; });
+  // La referencia a una pintura puede venir del CSS. Solo fragmentos locales, sin seguir URLs ni leer otros documentos.
+  const scope = el.getRootNode() as Document | ShadowRoot;
+  for (let i = fragment ? 1 : 0; i < sources.length; i++) {
+    const from = sources[i]!;
+    if (i !== 0 && from === owner) continue;
+    const css = getComputedStyle(from);
+    if (omitsEffects(css)) partial = true;
+    const ids: string[] = [];
+    if (["use", "linearGradient", "radialGradient"].includes(from.localName)) {
+      const href = from.getAttribute("href") ?? from.getAttributeNS("http://www.w3.org/1999/xlink", "href");
+      if (href?.startsWith("#")) ids.push(href.slice(1));
+      else if (href) partial = true;
+    }
+    for (const paint of [css.fill, css.stroke]) {
+      const match = /^url\(\s*["']?#([^"')]+)["']?\s*\)$/.exec(paint);
+      if (match) ids.push(match[1]!);
+      else if (paint.includes("url(")) partial = true;
+    }
+    for (const id of ids) {
+      const ref = scope.getElementById(id);
+      if (!ref || ref.namespaceURI !== ns || ref.contains(el) || !allowed.has(ref.localName.toLowerCase())) {
+        partial = true;
+        continue;
+      }
+      if (seen.has(ref)) continue;
+      if (!defs) {
+        defs = inert.createElementNS(ns, "defs");
+        copy.appendChild(defs);
+        sources.push(owner);
+        visited++;
+      }
+      if (!append(ref, defs, 2)) return null;
+    }
+  }
+  clean(copy, o, sources);
+  if (fragment) {
+    // getScreenCTM incluye viewBox, aspecto, grupos y transformaciones CSS. Llevarlo al origen de la caja
+    // elegida evita copiar los hermanos o escalar el trazado a todo el viewport del icono.
+    const matrix = graphics.getScreenCTM();
+    const rect = graphics.getBoundingClientRect();
+    if (!matrix || !rect.width || !rect.height || !copy.firstElementChild) return null;
+    const terms = [matrix.a, matrix.b, matrix.c, matrix.d, matrix.e - rect.left, matrix.f - rect.top];
+    if (!terms.every(Number.isFinite)) return null;
+    copy.firstElementChild.setAttribute("transform", "matrix(" + terms.join(" ") + ")");
+    copy.setAttribute("viewBox", "0 0 " + rect.width + " " + rect.height);
+  }
+  // Solo al aislar la raíz SVG: en una tarjeta el conversor ya conserva la opacidad de sus contenedores.
+  if (selected || fragment) {
+    let opacity = fragment ? 1 : Number(getComputedStyle(el).opacity);
+    let depth = 0;
+    for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+      if (++depth > 64) return null;
+      const css = getComputedStyle(parent);
+      opacity *= Number(css.opacity);
+      if (omitsEffects(css)) partial = true;
+    }
+    if (opacity < 1) copy.setAttribute("opacity", String(opacity));
+    else copy.removeAttribute("opacity");
+  }
+  return { copy, partial };
+}

@@ -164,6 +164,7 @@ export interface BridgeView {
   reload(): void;
   stop?(): void;
   setRect(rect: ViewRect): void;
+  previewSize?(): { width: number; height: number } | null;
   openFolder(root: string): Promise<unknown>;
   send(method: string, params?: Record<string, unknown>, sessionId?: string): Promise<unknown>;
   onCdpEvent(listener: (method: string, params: unknown, sessionId?: string) => void): () => void;
@@ -179,7 +180,7 @@ export interface CaptureBridgeDeps {
   sendToken(token: string): boolean;
   connect: BridgeConnect;
   /** Crea la vista en la ventana del editor (lanza si no hay ventana). */
-  createView(options: { remember: boolean; onState(state: CaptureViewState): void; onEscape(): void; onPointer(phase: "hover" | "lock", x: number, y: number): void }): BridgeView;
+  createView(options: { remember: boolean; onState(state: CaptureViewState): void; onEscape(): void; onPointer(phase: "hover" | "lock" | "leave", x: number, y: number): void }): BridgeView;
   /** «Recordar sesiones» (D10) leído de los ajustes de captura. */
   remember(): Promise<boolean>;
   /** Diálogo nativo + `checkFolder`: ruta real de la carpeta aceptada, o `null` (cancelada o rechazada con aviso). */
@@ -208,7 +209,7 @@ export interface CaptureBridge {
 const rec = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const SESSION_RE = /^[A-Za-z0-9._:-]{1,128}$/;
 const METHOD_RE = /^[A-Za-z]{1,40}\.[A-Za-z]{1,80}$/;
-const VIEW_OPS: readonly string[] = Object.freeze(["open", "close", "back", "forward", "reload", "stop", "pick", "pickCancel", "openFolder", "clearData"] satisfies ViewOp[]);
+const VIEW_OPS: readonly string[] = Object.freeze(["open", "close", "back", "forward", "reload", "stop", "pick", "pickLocked", "pickCancel", "openFolder", "clearData"] satisfies ViewOp[]);
 const isUint32Id = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0 && v <= 0xffffffff;
 const isCoord = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= DESKTOP_CAPTURE_LIMITS.viewRectMax;
 
@@ -253,6 +254,9 @@ export function createCaptureBridge(deps: CaptureBridgeDeps): CaptureBridge {
   /** Apertura en curso (lee los ajustes antes de crear la vista); un `close` la anula. */
   let opening: symbol | null = null;
   let picking = false;
+  let lockInput = false;
+  let nativePicking = false;
+  let escapePendingUntil = 0;
   let lastDevtools = false;
 
   // ── Envío ──
@@ -288,6 +292,9 @@ export function createCaptureBridge(deps: CaptureBridgeDeps): CaptureBridge {
   /** «Elegir elemento» en curso: también pone o quita la trampa de Esc de la vista. */
   const setPicking = (on: boolean, pointer = false) => {
     picking = on;
+    lockInput = false;
+    nativePicking = on && pointer;
+    escapePendingUntil = 0;
     try {
       view?.setEscapeTrap(on, pointer);
     } catch {
@@ -330,7 +337,7 @@ export function createCaptureBridge(deps: CaptureBridgeDeps): CaptureBridge {
     const session = typeof sessionId === "string" && sessionId ? sessionId : undefined;
     const p = rec(params);
     guard.event(method, p, session ?? DESKTOP_MAIN_SESSION);
-    if (picking && method === "Overlay.inspectNodeRequested" && session === undefined) {
+    if (picking && !nativePicking && method === "Overlay.inspectNodeRequested" && session === undefined) {
       const id = p.backendNodeId;
       if (typeof id === "number" && Number.isSafeInteger(id) && id > 0 && id <= 0x7fffffff) {
         setPicking(false);
@@ -370,11 +377,12 @@ export function createCaptureBridge(deps: CaptureBridgeDeps): CaptureBridge {
         },
         // Esc en la página durante «Elegir elemento»: el servidor cancela la elección (la barra vuelve a su estado).
         onPointer: (phase, x, y) => {
-          if (view === v && picking) sendText({ t: "pointer", phase, x, y });
+          if (view === v && picking && !lockInput && now() >= escapePendingUntil) sendText({ t: "pointer", phase, x, y });
         },
         onEscape: () => {
-          if (view !== v || !picking) return;
-          setPicking(false);
+          if (view !== v || !picking || now() < escapePendingUntil) return;
+          if (nativePicking) escapePendingUntil = now() + 300;
+          else setPicking(false);
           sendText({ t: "pickEscape" });
         },
       });
@@ -403,6 +411,8 @@ export function createCaptureBridge(deps: CaptureBridgeDeps): CaptureBridge {
     rectLast = now();
     try {
       view.setRect(r);
+      const size = view.previewSize?.();
+      if (size) sendText({ t: "previewBounds", ...size });
     } catch {
       log("puente:bounds");
     }
@@ -504,6 +514,10 @@ export function createCaptureBridge(deps: CaptureBridgeDeps): CaptureBridge {
         return view?.reload();
       case "pick":
         setPicking(view !== null, m.nativePointer === true);
+        return;
+      case "pickLocked":
+        setPicking(view !== null, true);
+        lockInput = true;
         return;
       case "pickCancel":
         setPicking(false);

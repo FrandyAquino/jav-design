@@ -144,6 +144,7 @@ export type WebNode = (
     }
 ) & { abs?: true; rot?: number };
 export interface WebCounts {
+  partialSvgs?: number;
   /** v1: pseudo-elementos vistos (ninguno se importa). v2: solo los ignorados (los demás llegan como nodos). */
   pseudo: number;
   mixed: number;
@@ -757,6 +758,8 @@ export function parseWebTree(raw: unknown, opts: ParseWebTreeOptions = {}): WebT
   counts.transformed = countOf(own(rawCounts, "transformed"));
   counts.gradients = countOf(own(rawCounts, "gradients"));
   counts.placeholders = countOf(own(rawCounts, "placeholders"));
+  const partialSvgs = countOf(own(rawCounts, "partialSvgs"));
+  if (partialSvgs) counts.partialSvgs = Math.min(partialSvgs, svgs.length);
   counts.lazy = countOf(own(rawCounts, "lazy"));
   counts.invalid = invalid + ctx.fixed;
   counts.cut = cut;

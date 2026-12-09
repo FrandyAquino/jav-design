@@ -7,6 +7,7 @@ export interface WebImportBatch {
   fonts: FontInput[];
   signal?: AbortSignal;
   assertCurrent?(): void;
+  verifySelection?(): Promise<void>;
   operationId?: string;
 }
 export class WebFontConflict extends Error {}

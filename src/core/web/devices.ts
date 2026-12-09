@@ -39,3 +39,15 @@ export function webUserAgent(kind: "desktop" | "mobile", chromeVersion: string):
     ? `Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${version} Mobile Safari/537.36`
     : `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${version} Safari/537.36`;
 }
+
+/** Escala de presentación de la vista integrada, independiente del viewport CSS capturado. */
+export const PREVIEW_ZOOMS = [50, 75, 100, "fit"] as const;
+export type PreviewZoom = typeof PREVIEW_ZOOMS[number];
+export const isPreviewZoom = (value: unknown): value is PreviewZoom => PREVIEW_ZOOMS.some(mode => mode === value);
+export interface PreviewSettings { mode: PreviewZoom; scale: number; width: number }
+export function previewSettingsOf(raw: unknown): PreviewSettings | undefined {
+  if (!raw || typeof raw !== "object") return;
+  const { mode, scale, width } = raw as Partial<PreviewSettings>;
+  if (isPreviewZoom(mode) && typeof scale === "number" && Number.isFinite(scale) && scale > 0 && scale <= 1 &&
+      typeof width === "number" && Number.isInteger(width) && width > 0 && width <= 100_000) return { mode, scale, width };
+}

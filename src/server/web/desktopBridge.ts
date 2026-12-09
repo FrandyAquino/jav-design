@@ -73,6 +73,7 @@ export const DESKTOP_METHODS: readonly string[] = Object.freeze([
   "Network.enable",
   "DOMSnapshot.captureSnapshot",
   "DOM.describeNode",
+  "DOM.getNodeForLocation",
   "DOM.resolveNode",
   "Runtime.evaluate",
   "Runtime.callFunctionOn",
@@ -87,6 +88,7 @@ export const DESKTOP_METHODS: readonly string[] = Object.freeze([
   "Network.getResponseBody",
   "Emulation.setFocusEmulationEnabled",
   "Emulation.setDeviceMetricsOverride",
+  "Emulation.clearDeviceMetricsOverride",
   "Animation.enable",
   "Animation.setPlaybackRate",
   // Desviación declarada (F4-T5): `liveExtract` la llama en su `finally` para dejar la página como estaba; es la
@@ -109,6 +111,8 @@ export const DESKTOP_METHODS: readonly string[] = Object.freeze([
  */
 export const DESKTOP_EVENTS: readonly string[] = Object.freeze([
   "Page.frameNavigated",
+  "Page.frameDetached",
+  "Page.navigatedWithinDocument",
   "Runtime.executionContextCreated",
   "Runtime.executionContextDestroyed",
   "Runtime.executionContextsCleared",
@@ -125,7 +129,7 @@ export const DESKTOP_EVENTS: readonly string[] = Object.freeze([
 // ── Contrato de mensajes (fase 4) ─────────────────────────────────────────────────────────────────────────────
 
 /** `clearData` (se fija aquí, F4-T5): cierra la vista y vacía `persist:jav-capture`; el escritorio responde `cleared`. */
-export type ViewOp = "open" | "close" | "back" | "forward" | "reload" | "stop" | "pick" | "pickCancel" | "openFolder" | "clearData";
+export type ViewOp = "open" | "close" | "back" | "forward" | "reload" | "stop" | "pick" | "pickLocked" | "pickCancel" | "openFolder" | "clearData";
 export type BridgeViewCommand =
   | { t: "view"; op: Exclude<ViewOp, "pick">; requestId?: number }
   | { t: "view"; op: "pick"; nativePointer?: boolean }
@@ -167,8 +171,9 @@ export interface DesktopViewState {
 }
 export type DesktopNotice =
   | DesktopViewState
+  | { t: "previewBounds"; width: number; height: number }
   | { t: "folder"; ok: boolean; label?: string }
-  | { t: "pointer"; phase: "hover" | "lock"; x: number; y: number }
+  | { t: "pointer"; phase: "hover" | "lock" | "leave"; x: number; y: number }
   | { t: "picked"; backendNodeId: number }
   /** Esc en la página durante «Elegir elemento» (navegador integrado): cancela la elección. */
   | { t: "pickEscape" }
@@ -225,6 +230,9 @@ export function createWorldGuard(maxObjects: number = DESKTOP_BRIDGE_LIMITS.maxO
       // `uniqueContextId` elegiría un contexto sin pasar por la regla.
       if (Object.hasOwn(params, "uniqueContextId")) return "contexto no permitido";
       switch (method) {
+        case "DOM.getNodeForLocation":
+          return [params.x, params.y].every(n => typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= 100000) &&
+            params.includeUserAgentShadowDOM === false && params.ignorePointerEventsNone === false ? null : "punto de inspección inválido";
         case "Page.createIsolatedWorld":
           if (params.grantUniveralAccess === true || params.grantUniversalAccess === true) return "mundo con acceso universal";
           return typeof params.frameId === "string" && params.frameId ? null : "marco inválido";
@@ -363,6 +371,10 @@ export function parseDesktopMessage(raw: unknown): DesktopToBridge | null {
         loadError: (m.loadError as CaptureLoadError | null | undefined) ?? null,
       };
     }
+    case "previewBounds": {
+      const side = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v > 0 && v <= 100_000;
+      return side(m.width) && side(m.height) ? { t: "previewBounds", width: m.width, height: m.height } : null;
+    }
     case "folder": {
       if (typeof m.ok !== "boolean") return null;
       const label = typeof m.label === "string" ? m.label : undefined;
@@ -372,7 +384,7 @@ export function parseDesktopMessage(raw: unknown): DesktopToBridge | null {
     }
     case "pointer": {
       const coord = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 100_000;
-      return (m.phase === "hover" || m.phase === "lock") && coord(m.x) && coord(m.y) ? { t: "pointer", phase: m.phase, x: Math.round(m.x), y: Math.round(m.y) } : null;
+      return (m.phase === "hover" || m.phase === "lock" || m.phase === "leave") && coord(m.x) && coord(m.y) ? { t: "pointer", phase: m.phase, x: Math.round(m.x), y: Math.round(m.y) } : null;
     }
     case "picked":
       return isBackendId(m.backendNodeId) ? { t: "picked", backendNodeId: m.backendNodeId } : null;

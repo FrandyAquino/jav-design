@@ -265,6 +265,7 @@ test("cerrar el socket suelta las dos fuentes; los mensajes nuevos sin captura r
     ["capture:navigated", "disabled"],
     ["capture:navigated", "disabled"],
     ["capture:picked", "disabled"],
+    ["capture:zoomChanged", "disabled"],
     ["capture:deviceChanged", "disabled"],
     ["capture:folder", "disabled"],
   ]);

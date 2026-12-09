@@ -106,6 +106,7 @@ export interface CommitInput {
 export interface CommitHooks {
   signal?: AbortSignal;
   assertCurrent?(): void;
+  verifySelection?(): Promise<void>;
   operationId?: string;
   /** Justo antes de copiar las imágenes (paso `images`). */
   onImages?(): void;
@@ -358,7 +359,7 @@ export function createWebCommit(deps: WebCommitDeps): WebCommit {
         // Primero de los avisos (explica dónde está el resultado), dentro del máximo.
         warnings = [WEB_WARNINGS.page(pageLabel!), ...warnings].slice(0, MAX_WEB_WARNINGS);
       }
-      const params: Params = { ops: staged ? await resolveAttachmentSources(ops, staged) : ops, intent: label, agent, ...at, [BATCH_WEB_IMPORT]: { fonts, signal: hooks.signal, assertCurrent: hooks.assertCurrent, operationId: hooks.operationId } };
+      const params: Params = { ops: staged ? await resolveAttachmentSources(ops, staged) : ops, intent: label, agent, ...at, [BATCH_WEB_IMPORT]: { fonts, signal: hooks.signal, assertCurrent: hooks.assertCurrent, verifySelection: hooks.verifySelection, operationId: hooks.operationId } };
       // El carril va como símbolo (imposible por JSON); `rpc.batch` lo lee y sube el tope de nodos creados.
       if (lane) (params as Record<PropertyKey, unknown>)[BATCH_LANE] = "import";
       let result: { bindings?: Record<string, string> };

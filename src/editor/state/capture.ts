@@ -7,12 +7,13 @@ import {
   type CaptureLoadError,
   type CaptureNavOp,
   type CaptureReadiness,
+  type CaptureInspection,
   type CaptureRegionKind,
   type CaptureSourceName,
   type CaptureStep,
 } from "../../core/editorProtocol.ts";
 import { CAPTURE_ERROR_MESSAGES } from "../../core/web/captureCopy.ts";
-import { isWebDevice, type WebDevice } from "../../core/web/devices.ts";
+import { type PreviewZoom, type PreviewSettings, isWebDevice, type WebDevice } from "../../core/web/devices.ts";
 import { normalizeUrlInput } from "../../core/web/urlPolicy.ts";
 import {
   addressIntent,
@@ -31,6 +32,7 @@ import {
   isCaptureDelay,
   isCaptureRegion,
   type CaptureGhost,
+  type CaptureChild,
   type CapturePickHandle,
   type CapturePush,
   type CaptureResult,
@@ -97,13 +99,18 @@ export interface CaptureState {
   devtools: boolean;
   /** Etiqueta «{etiqueta} · {w}×{h}» del elemento elegido; null sin elemento (la región «Elemento» exige uno). */
   picked: string | null;
-  /** Ruta del elegido (`body` … elegido, solo etiquetas HTML) para la miga de pan; vacía sin elegido. */
+  /** Ruta retenida hasta la hoja original; activeKey identifica el segmento que se captura. */
   pickedPath: readonly string[];
   pickedKeys: readonly string[];
+  omittedAfter?: number;
+  activeKey: string | null;
+  candidate: CaptureInspection | null;
+  inspectionEnd?: CaptureView["inspectionEnd"];
   hoverLabel: string | null;
   hoverKey: string | null;
   /** «Elegir elemento» en curso (Esc lo cancela sin cerrar la barra). */
   picking: boolean;
+  preview?: PreviewSettings;
   device: WebDevice;
   /** Nombre de la carpeta abierta con «Abrir carpeta…» (una línea, ≤ 60). */
   folderLabel: string | null;
@@ -153,8 +160,10 @@ export type CaptureEvent =
   | { type: "docChanged"; docId: string }
   | { type: "settings"; remember: boolean; engine?: CaptureSearchEngine; browserOpen: boolean; saved?: boolean }
   | { type: "cleared" }
+  | { type: "inspectionClear" }
+  | { type: "candidateClear"; key: string }
   | { type: "pickStart" }
-  | { type: "pickDone"; label: string; path: readonly string[]; keys?: readonly string[] }
+  | { type: "pickDone"; label: string; path: readonly string[]; keys?: readonly string[]; activeKey?: string; omittedAfter?: number }
   | { type: "pickEnd"; error?: string; code?: CaptureErrorCode | null }
   | { type: "address"; value: string }
   | { type: "addressDiscard" }
@@ -166,8 +175,8 @@ export type CaptureEvent =
   | { type: "folder"; label: string | null }
   | { type: "history"; entries: CaptureHistoryEntry[] }
   | { type: "suggest"; open?: boolean; active?: number }
-  | { type: "parentStart" }
-  | { type: "parentDone"; label: string; path: readonly string[]; keys?: readonly string[] }
+  | { type: "parentStart"; body?: boolean }
+  | { type: "parentDone"; label: string; path: readonly string[]; keys?: readonly string[]; activeKey?: string; omittedAfter?: number }
   | { type: "parentEnd"; error?: string; code?: CaptureErrorCode | null };
 
 export const CAPTURE_EVENT = "jav:capture-web";
@@ -204,10 +213,14 @@ export const INITIAL_CAPTURE_STATE: CaptureState = Object.freeze({
   devtools: false,
   picked: null,
   pickedPath: [],
-  pickedKeys: [],
+  pickedKeys: [], omittedAfter: undefined,
+  activeKey: null,
+  candidate: null,
+  inspectionEnd: undefined,
   hoverLabel: null,
   hoverKey: null,
   picking: false,
+  preview: undefined,
   device: "desktop",
   folderLabel: null,
   address: null,
@@ -234,10 +247,14 @@ const NO_EMBED = {
   devtools: false,
   picked: null,
   pickedPath: [],
-  pickedKeys: [],
+  pickedKeys: [], omittedAfter: undefined,
+  activeKey: null,
+  candidate: null,
+  inspectionEnd: undefined,
   hoverLabel: null,
   hoverKey: null,
   picking: false,
+  preview: undefined,
   device: "desktop",
   folderLabel: null,
   address: null,
@@ -287,6 +304,10 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
       const open = v.state === "open";
       const embedded = open && v.source === "desktop" && v.embedded === true;
       const changed = !!v.readiness && s.readiness?.generation !== v.readiness.generation;
+      const lock = embedded && !changed && v.picked === true && v.inspection?.locked ? v.inspection : null;
+      const ended = embedded && v.inspectionEnd !== s.inspectionEnd ? v.inspectionEnd : undefined;
+      const retain = embedded && !changed && v.picked === true;
+      const candidate = embedded && !changed && s.picking && !v.inspectionEnd && !v.inspection?.locked ? v.inspection ?? null : null;
       const next: CaptureState = {
         ...s,
         browser: v.state,
@@ -296,21 +317,27 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
         blocked: v.blocked ?? s.blocked,
         source: v.source === "desktop" ? "desktop" : "headed",
         embedded,
+        preview: embedded ? v.preview : undefined,
         canBack: embedded && v.canBack === true,
         canForward: embedded && v.canForward === true,
         devtools: embedded && v.devtools === true,
         // El servidor dice si sigue habiendo elemento (navegar lo suelta); la etiqueta es la de la última elección.
-        picked: embedded && !changed && v.picked === true ? s.picked : null,
+        picked: lock?.label ?? (retain ? s.picked : null),
+        inspectionEnd: embedded ? v.inspectionEnd : undefined,
+        activeKey: lock?.activeKey ?? (retain ? s.activeKey : null),
+        candidate,
         hoverKey: embedded ? v.hoverKey ?? null : null,
         hoverLabel: embedded ? v.hoverLabel ?? null : null,
-        pickedKeys: embedded && !changed && v.picked === true ? s.pickedKeys : [],
-        pickedPath: embedded && !changed && v.picked === true ? s.pickedPath : [],
+        omittedAfter: lock ? lock.omittedAfter : retain ? s.omittedAfter : undefined,
+        pickedKeys: lock?.keys ?? (retain ? s.pickedKeys : []),
+        pickedPath: lock?.path ?? (retain ? s.pickedPath : []),
         picking: embedded && !changed && s.picking,
         loading: embedded && v.loading === true,
         loadError: embedded ? (v.loadError ?? null) : null,
         ...(embedded ? {} : { folderLabel: null, navigating: false, suggestOpen: false, suggestActive: -1, parenting: false }),
         // Sin elegido (navegó, otra página): una subida pendiente ya no vale; su respuesta tardía se ignora.
-        ...(embedded && v.picked !== true ? { parenting: false } : {}),
+        ...(embedded && (changed || ended || (v.picked !== true && s.picked && !s.picking)) ? { parenting: false } : {}),
+        ...(!changed && ended === "changed" ? { error: "El elemento cambió. Vuelve a elegirlo.", errorCode: null } : {}),
       };
       // El navegador cerrado no deja una captura a medias en la barra (el servidor contesta `closedDuring`).
       return v.state === "closed" || v.state === "crashed" ? { ...next, ...NO_EMBED, ghost: null } : next;
@@ -345,7 +372,7 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
     case "done":
       return busy(s) ? { ...s, ...IDLE } : s;
     case "failed":
-      return { ...s, ...IDLE, error: e.error, errorCode: e.code, retry: s.target && !e.stale ? { region: s.region, key: s.pickedKeys.at(-1), generation: s.readiness?.generation, target: s.target } : null };
+      return { ...s, ...IDLE, error: e.error, errorCode: e.code, retry: s.target && !e.stale ? { region: s.region, key: s.activeKey ?? undefined, generation: s.readiness?.generation, target: s.target } : null };
     case "canceled":
       return busy(s) ? { ...s, ...IDLE } : s;
     case "disconnected": {
@@ -376,14 +403,18 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
     case "cleared":
       // Borrar datos también vacía el historial (el servidor lo borra con lo demás).
       return { ...s, ...IDLE, ...NO_EMBED, browser: "closed", url: null, blocked: null, pendingRemember: null, history: [] };
+    case "candidateClear":
+      return s.picking && (s.candidate?.activeKey ?? s.hoverKey) === e.key ? { ...s, candidate: null, hoverKey: null, hoverLabel: null } : s;
+    case "inspectionClear":
+      return { ...s, picked: null, activeKey: null, pickedPath: [], pickedKeys: [], omittedAfter: undefined, candidate: null, hoverKey: null, hoverLabel: null, picking: false, parenting: false };
     case "pickStart":
-      return s.embedded && s.browser === "open" && !busy(s) && !s.picking && !captureSourceBlocked(s) ? { ...s, picking: true, error: null, errorCode: null } : s;
+      return s.embedded && s.browser === "open" && !busy(s) && !s.picking && !s.parenting && !s.devtools && !captureSourceBlocked(s) ? { ...s, picked: null, activeKey: null, pickedPath: [], pickedKeys: [], omittedAfter: undefined, candidate: null, hoverLabel: null, hoverKey: null, picking: true, error: null, errorCode: null } : s;
     case "pickDone":
       // Elegir rellena la región: «Elemento» queda seleccionada.
-      return s.picking ? { ...s, picking: false, picked: e.label, pickedPath: e.path, pickedKeys: e.keys ?? [], hoverLabel: null, hoverKey: null, ...(busy(s) ? {} : { region: "element" as const }) } : s;
+      return s.picking ? { ...s, picking: false, picked: e.label, pickedPath: e.path, pickedKeys: e.keys ?? [], omittedAfter: e.omittedAfter, activeKey: e.activeKey ?? e.keys?.at(-1) ?? null, candidate: null, hoverLabel: null, hoverKey: null, ...(busy(s) ? {} : { region: "element" as const }) } : s;
     case "pickEnd":
       if (!s.picking) return s;
-      return { ...s, picking: false, ...(e.error ? { error: e.error, errorCode: e.code ?? null } : {}) };
+      return { ...s, candidate: null, hoverLabel: null, hoverKey: null, picking: false, ...(e.error ? { error: e.error, errorCode: e.code ?? null } : {}) };
     case "address":
       // Escribir abre las sugerencias sin ninguna activa (Enter usa lo escrito).
       return s.address === e.value && s.addressProblem === null && s.suggestOpen && s.suggestActive === -1
@@ -396,7 +427,7 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
     case "navigateStart":
       if (!s.embedded || s.browser !== "open") return s;
       if (e.stop) return { ...s, navigating: true, suggestOpen: false, suggestActive: -1 };
-      return { ...s, retry: null, blocked: null, picking: false, parenting: false, picked: null, pickedPath: [], pickedKeys: [], navigating: true, error: null, errorCode: null, loadError: null, suggestOpen: false, suggestActive: -1, ...(e.url !== undefined ? { address: e.url, addressProblem: null } : {}) };
+      return { ...s, retry: null, blocked: null, picking: false, parenting: false, picked: null, activeKey: null, candidate: null, pickedPath: [], pickedKeys: [], omittedAfter: undefined, navigating: true, error: null, errorCode: null, loadError: null, suggestOpen: false, suggestActive: -1, ...(e.url !== undefined ? { address: e.url, addressProblem: null } : {}) };
     case "navigated":
       if (!s.navigating) return s;
       // Bloqueada: el campo conserva lo escrito y la barra enseña el aviso de bloqueo.
@@ -419,26 +450,27 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
       return open === s.suggestOpen && active === s.suggestActive ? s : { ...s, suggestOpen: open, suggestActive: active };
     }
     case "parentStart":
-      return s.embedded && s.browser === "open" && !busy(s) && !s.picking && !s.parenting && s.picked !== null ? { ...s, parenting: true, error: null, errorCode: null } : s;
+      return s.embedded && s.browser === "open" && !busy(s) && !s.devtools && !s.parenting && !captureSourceBlocked(s) && (s.picked !== null || !!s.candidate || e.body) ? { ...s, parenting: true, error: null, errorCode: null } : s;
     case "parentDone":
-      return s.parenting ? { ...s, parenting: false, picked: e.label, pickedPath: e.path, pickedKeys: e.keys ?? [], hoverLabel: null, hoverKey: null, ...(busy(s) ? {} : { region: "element" as const }) } : s;
+      return s.parenting ? { ...s, picking: false, parenting: false, picked: e.label, pickedPath: e.path, pickedKeys: e.keys ?? [], omittedAfter: e.omittedAfter, activeKey: e.activeKey ?? e.keys?.at(-1) ?? null, candidate: null, hoverLabel: null, hoverKey: null, ...(busy(s) ? {} : { region: "element" as const }) } : s;
     case "parentEnd":
       return s.parenting ? { ...s, parenting: false, ...(e.error ? { error: e.error, errorCode: e.code ?? null } : {}) } : s;
   }
 }
 
-/**
- * Esc sube un nivel: primero cancela «Elegir elemento», después descarta el borrador de «Dirección» y solo entonces
- * cierra la barra (como hasta ahora).
- */
+/** El campo de dirección consume Escape mientras se edita. En los demás controles lo consume antes el inspector. */
 export function captureEscapeAction(
-  s: Pick<CaptureState, "picking" | "address" | "addressProblem"> & { suggestions?: number },
-): "cancelPick" | "closeSuggestions" | "discardAddress" | "close" {
-  if (s.picking) return "cancelPick";
-  // Solo cuenta como nivel si hay sugerencias a la vista (abiertas pero vacías no se ven).
-  if ((s.suggestions ?? 0) > 0) return "closeSuggestions";
-  if (s.address !== null || s.addressProblem !== null) return "discardAddress";
-  return "close";
+  s: Pick<CaptureState, "picking" | "address" | "addressProblem"> &
+    Partial<Pick<CaptureState, "parenting" | "candidate" | "hoverKey" | "picked">> & { suggestions?: number },
+  addressFocused = false,
+): "cancelPick" | "clearCandidate" | "repick" | "leaveInspection" | "keepInspection" | "closeSuggestions" | "discardAddress" | "close" {
+  const addressAction = (s.suggestions ?? 0) > 0 ? "closeSuggestions" : s.address !== null || s.addressProblem !== null ? "discardAddress" : "close";
+  if (addressFocused && addressAction !== "close") return addressAction;
+  if (addressFocused && (s.picking || s.parenting || s.picked)) return "keepInspection";
+  if (s.parenting) return "leaveInspection";
+  if (s.picking) return s.candidate || s.hoverKey ? "clearCandidate" : "cancelPick";
+  if (s.picked) return "repick";
+  return addressAction;
 }
 
 /** Flechas en las sugerencias: de la última a «ninguna» (−1, lo escrito) y vuelta a la primera. */
@@ -712,7 +744,7 @@ export function takeCapture(): boolean {
   if (state.uncertain || attempt || captureSourceBlocked(state)) return false;
   const target = { docId: editor.docId, pageId: editor.pageId };
   const current: Attempt = { operationId: crypto.randomUUID(), target };
-  const handle = captureClient.take({ operationId: current.operationId, expectedGeneration: state.readiness?.generation, expectedDocId: target.docId, expectedPageId: target.pageId, region: state.region, targetKey: state.region === "element" ? state.pickedKeys.at(-1) : undefined, delayMs: state.delayMs, componentize: state.componentize }, (event: CaptureTakeEvent) => {
+  const handle = captureClient.take({ operationId: current.operationId, expectedGeneration: state.readiness?.generation, expectedDocId: target.docId, expectedPageId: target.pageId, region: state.region, targetKey: state.region === "element" ? state.activeKey ?? undefined : undefined, delayMs: state.delayMs, componentize: state.componentize }, (event: CaptureTakeEvent) => {
     if (job !== handle) return;
     if (event.type === "receipt") {
       if (event.operationId === current.operationId) current.receipt = event.receipt;
@@ -783,10 +815,10 @@ export function pickCaptureElement(): boolean {
   }
   pickJob = handle;
   handle.promise.then(
-    ({ label, path, keys }) => {
+    ({ label, path, keys, activeKey, omittedAfter }) => {
       if (pickJob !== handle) return;
       pickJob = null;
-      dispatch({ type: "pickDone", label, path, keys });
+      dispatch({ type: "pickDone", label, path, keys, activeKey, omittedAfter });
     },
     (err: unknown) => {
       if (pickJob !== handle) return;
@@ -807,14 +839,27 @@ export function cancelCapturePick(): void {
   dispatch({ type: "pickEnd" });
 }
 
-/** Esc en la barra: sube un nivel (elección → borrador de «Dirección» → cerrar). */
-export function escapeCapture(): void {
+/** Escape durante una importación siempre cancela primero la operación en curso. */
+export function escapeCapture(addressFocused = false): void {
   if (busy(state)) return cancelCapture();
-  const action = captureEscapeAction({ ...state, suggestions: state.suggestOpen ? captureSuggestions(state).length : 0 });
-  if (action === "cancelPick") cancelCapturePick();
-  else if (action === "closeSuggestions") dispatch({ type: "suggest", open: false });
-  else if (action === "discardAddress") dispatch({ type: "addressDiscard" });
-  else closeCapture();
+  const action = captureEscapeAction({ ...state, suggestions: state.suggestOpen ? captureSuggestions(state).length : 0 }, addressFocused);
+  switch (action) {
+    case "leaveInspection": return leaveCaptureInspection();
+    case "keepInspection": return;
+    case "clearCandidate": {
+      const key = state.candidate?.activeKey ?? state.hoverKey;
+      if (key) void captureClient.clearInspection().then(
+        () => dispatch({ type: "candidateClear", key }),
+        () => {},
+      );
+      return;
+    }
+    case "repick": pickCaptureElement(); return;
+    case "cancelPick": return cancelCapturePick();
+    case "closeSuggestions": return dispatch({ type: "suggest", open: false });
+    case "discardAddress": return dispatch({ type: "addressDiscard" });
+    case "close": return closeCapture();
+  }
 }
 
 /** Escribir en «Dirección»: solo el borrador (no navega). */
@@ -903,21 +948,59 @@ export function deleteCaptureHistory(target: string | "all"): Promise<void> {
   return captureClient.historyDelete(target).then((entries) => dispatch({ type: "history", entries }));
 }
 
-/**
- * «Elemento padre» y miga de pan: el antepasado `levels` niveles arriba del elegido pasa a ser el elegido (y la región
- * «Elemento»). 1 = el padre.
- */
+/** Volver a navegar espera la confirmación nativa antes de liberar un bloqueo. */
+export function leaveCaptureInspection(): void {
+  const seq = ++parentSeq;
+  if (!state.picked && !state.parenting) {
+    cancelCapturePick();
+    dispatch({ type: "inspectionClear" });
+    return;
+  }
+  dispatch({ type: "parentStart" });
+  cancelCapturePick();
+  void captureClient.clearInspection().then(
+    () => { if (seq === parentSeq && state.parenting) dispatch({ type: "inspectionClear" }); },
+    (err: unknown) => { if (seq === parentSeq) dispatch({ type: "parentEnd", error: errorText(err), code: errorCode(err) }); },
+  );
+}
+
+/** La lista de hijos usa el mismo turno nativo que cambiar de segmento. */
+export async function loadCaptureChildren(key: string): Promise<CaptureChild[]> {
+  const before = state;
+  if (!useEditor.getState().connected || !(before.candidate?.keys ?? before.pickedKeys).includes(key)) throw new CaptureCanceled();
+  dispatch({ type: "parentStart" });
+  if (state === before) throw new CaptureCanceled();
+  const seq = ++parentSeq;
+  try {
+    const entries = await captureClient.children(key);
+    if (seq !== parentSeq || !state.parenting) throw new CaptureCanceled();
+    return entries;
+  } finally {
+    if (seq === parentSeq && state.parenting) dispatch({ type: "parentEnd" });
+  }
+}
+
 export function pickCaptureParent(levels = 1): boolean {
+  const current = state.pickedKeys.indexOf(state.activeKey ?? "");
+  return selectCaptureSegment(state.pickedKeys[current - levels], levels);
+}
+
+export function selectCaptureSegment(targetKey: string | undefined, levels = 1, body = false): boolean {
   if (!useEditor.getState().connected) return false;
   const before = state;
-  dispatch({ type: "parentStart" });
+  dispatch({ type: "parentStart", body });
   if (state === before) return false;
   const seq = ++parentSeq;
   const live = () => seq === parentSeq && state.parenting;
-  const targetKey = state.pickedKeys[state.pickedKeys.length - 1 - levels];
-  captureClient.parent(levels, targetKey).then(
-    ({ label, path, keys }) => {
-      if (live()) dispatch({ type: "parentDone", label, path, keys });
+  const request = body ? captureClient.body() : captureClient.parent(levels, targetKey);
+  request.then(
+    ({ label, path, keys, activeKey, omittedAfter }) => {
+      if (!live()) return;
+      if (!body && targetKey && activeKey && activeKey !== targetKey) {
+        dispatch({ type: "parentEnd", error: "El elemento cambió. Vuelve a elegirlo." });
+        return;
+      }
+      dispatch({ type: "parentDone", label, path, keys, activeKey, omittedAfter });
     },
     (err: unknown) => {
       if (!live()) return;
@@ -949,6 +1032,12 @@ export function navigateCapture(op: CaptureNavOp): boolean {
 }
 
 /** Selector «Dispositivo» de la vista integrada. El estado cambia al confirmarlo el servidor. */
+export async function setCaptureZoom(mode: PreviewZoom): Promise<void> {
+  if (!state.preview || !state.embedded || busy(state)) return;
+  try { await captureClient.zoom(mode); }
+  catch (err) { pushToast({ message: errorText(err), tone: "info", duration: 5000, actions: [], group: CAPTURE_TOAST_GROUP }); }
+}
+
 export function setCaptureDevice(device: WebDevice): Promise<boolean> {
   if (!isWebDevice(device) || !state.embedded || state.browser !== "open" || busy(state) || device === state.device) return Promise.resolve(false);
   return captureClient.device(device).then(
@@ -1020,7 +1109,9 @@ function onPush(push: CapturePush): void {
   if (push.type === "state") {
     if (push.view.state === "closed" || push.view.state === "crashed") navSequence++;
     if (job && state.readiness && push.view.readiness && state.readiness.generation !== push.view.readiness.generation) cancelCapture("source");
+    const escapedLock = push.view.inspectionEnd === "escape" && !!state.picked && !state.picking;
     dispatch({ type: "view", view: push.view });
+    if (escapedLock && !state.navigating) pickCaptureElement();
   }
   else {
     navSequence++;
