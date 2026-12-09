@@ -79,9 +79,15 @@ export function gradientCss(p: GradientPaint, fmt: ColorFormat, opacity = 1): st
 
 const FIT_SIZE: Record<string, string> = { cover: "cover", contain: "contain", stretch: "100% 100%" };
 
-function imageLayer(src: string, fit: unknown): string {
+export function imagePositionCss(position: unknown): string {
+  if (!Array.isArray(position) || position.length !== 2) return "center";
+  const [x, y] = pairOf(position, 0, 1);
+  return `${pct(x)} ${pct(y)}`;
+}
+
+function imageLayer(src: string, fit: unknown, position?: [number, number]): string {
   const size = typeof fit === "string" && Object.hasOwn(FIT_SIZE, fit) ? FIT_SIZE[fit] : "cover";
-  return `url("${src.replace(/"/g, "%22")}") center / ${size} no-repeat`;
+  return `url("${src.replace(/"/g, "%22")}") ${imagePositionCss(position)} / ${size} no-repeat`;
 }
 
 /** Capa del `src` de un nodo image con recorte (spec 023 · D6): solo esa parte, estirada a la caja; `fit` no se aplica. */
@@ -112,7 +118,7 @@ export function paintLayerCss(paint: Paint, fmt: ColorFormat, srcOk: (s: string)
       return gradientCss(paint, fmt, o);
     case "image": {
       const src = typeof paint.src === "string" ? srcOk(paint.src) : undefined;
-      return src ? imageLayer(src, paint.fit) : null;
+      return src ? imageLayer(src, paint.fit, paint.position) : null;
     }
     default:
       return null;
@@ -139,7 +145,7 @@ export function fillCss(doc: RenderResources, node: JavNode, modes: ThemeModes |
   const layers: Layer[] = [];
   if (node.type === "image" && typeof node.src === "string") {
     const src = srcOk(node.src);
-    if (src) layers.push({ css: isValidCrop(node.crop) ? croppedImageLayer(src, node.crop) : imageLayer(src, node.fit), blend: null, opacity: 1 });
+    if (src) layers.push({ css: isValidCrop(node.crop) ? croppedImageLayer(src, node.crop) : imageLayer(src, node.fit, node.imagePosition), blend: null, opacity: 1 });
   }
   if (typeof fill === "string") {
     if (layers.length === 0) return fill ? { background: fmt(fill) } : {};
@@ -194,6 +200,26 @@ function sidesOf(stroke: Stroke): StrokeSide[] {
   return sides.length === 4 ? [] : sides;
 }
 
+const isBoxEdge = (s: Stroke) => s.boxEdge === true && (s.align ?? "inside") === "inside";
+
+/** Un borde de caja con los lados que pintan. No altera el tamaño ni el padding del nodo. */
+export function boxEdgeCss(doc: RenderResources, node: JavNode, modes: ThemeModes | undefined, fmt: ColorFormat): Css | null {
+  if (!node.stroke || node.type === "text" || node.type === "icon") return null;
+  const edges: Css = {};
+  const names = { top: "borderTop", right: "borderRight", bottom: "borderBottom", left: "borderLeft" } as const;
+  for (const stroke of strokesOf(paintProps(node).stroke)) {
+    if (!visible(stroke) || !isBoxEdge(stroke) || typeof stroke.color !== "string") continue;
+    const width = resolveNumber(doc, stroke.width, 1, modes);
+    if (!Number.isFinite(width) || width <= 0) continue;
+    const sides = sidesOf(stroke);
+    const value = `${px(width)} ${isDashed(stroke) ? stroke.style : "solid"} ${fmt(stroke.color)}`;
+    for (const side of sides.length ? sides : Object.keys(names) as StrokeSide[]) {
+      edges[names[side]] ??= value;
+    }
+  }
+  return Object.keys(edges).length ? edges : null;
+}
+
 function strokeBoxShadows(stroke: Stroke, w: number, color: string): string[] {
   const sides = sidesOf(stroke);
   const inside = (width: number) =>
@@ -222,7 +248,7 @@ export function boxShadows(doc: RenderResources, node: JavNode, modes: ThemeMode
   const out: string[] = [];
   if (node.type !== "text") {
     for (const stroke of strokesOf(paintProps(node).stroke)) {
-      if (!visible(stroke) || isDashed(stroke) || typeof stroke.color !== "string") continue;
+      if (!visible(stroke) || isBoxEdge(stroke) || isDashed(stroke) || typeof stroke.color !== "string") continue;
       const w = resolveNumber(doc, stroke.width, 1, modes);
       if (!Number.isFinite(w) || w <= 0) continue;
       out.push(...strokeBoxShadows(stroke, w, fmt(stroke.color)));
@@ -237,7 +263,7 @@ export function boxShadows(doc: RenderResources, node: JavNode, modes: ThemeMode
 /** Borde discontinuo o punteado (D4): `outline` con su desplazamiento según la posición. `null` si no hay. */
 export function outlineCss(doc: RenderResources, node: JavNode, modes: ThemeModes | undefined, fmt: ColorFormat): Css | null {
   if (node.type === "text") return null;
-  const stroke = strokesOf(paintProps(node).stroke).find((s) => visible(s) && isDashed(s) && typeof s.color === "string");
+  const stroke = strokesOf(paintProps(node).stroke).find((s) => visible(s) && !isBoxEdge(s) && isDashed(s) && typeof s.color === "string");
   if (!stroke) return null;
   const w = resolveNumber(doc, stroke.width, 1, modes);
   if (!Number.isFinite(w) || w <= 0) return null;

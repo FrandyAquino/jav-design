@@ -1,6 +1,7 @@
 // Contrato del importador de webs (spec 025 · Técnico › Servidor). T3 lo implementa (`importer.ts`) y T4 lo
 // consume (`api/webRpc.ts`, con un importador falso en pruebas): cambiarlo rompe a los dos.
 import { type WebImportStep } from "../../core/editorProtocol.ts";
+import type { DocumentFont } from "../../core/model/types.ts";
 import type { WebDevice } from "../../core/web/devices.ts";
 import type { WebTree } from "../../core/web/webTree.ts";
 
@@ -18,10 +19,7 @@ export interface CapturedImage {
 }
 
 /** Bytes ya reconocidos por `sniffFont`. */
-export interface CapturedFont {
-  family: string;
-  weight: number;
-  style: "normal" | "italic";
+export interface CapturedFont extends Pick<DocumentFont, "family" | "weight" | "weightRange" | "style"> {
   bytes: Uint8Array;
 }
 

@@ -12,7 +12,7 @@ import { commentSafe, isSafeHref } from "../model/safe.ts";
 import { cssText, DEFAULT_FONT, nodeLayers, nodeStyle, parentLayoutOf, textClampStyle } from "../render/style.ts";
 import { locate } from "../model/tree.ts";
 import { applyTheme, defaultModes, modesAt } from "../render/theme.ts";
-import { type JavDocument, type JavNode, type JavPage, type ParentLayout, type ThemeModes } from "../model/types.ts";
+import { STATIC_SEMANTICS, type JavDocument, type JavNode, type JavPage, type ParentLayout, type ThemeModes } from "../model/types.ts";
 import { googleFont } from "../render/googleFonts.ts";
 import { fmt as num } from "../model/path.ts";
 import { VECTOR_SVG_BASE, vectorRender, type VectorRender } from "../render/vector.ts";
@@ -124,6 +124,25 @@ export function iconAttribution(used: ReadonlySet<IconSetId>): string {
 /** `head` con la atribución de iconos delante; sin familias en línea, `head` tal cual (byte a byte). */
 const withIconHead = (head: string, use: IconUse) => [iconAttribution(use.used), head].filter(Boolean).join("\n");
 
+const SEMANTIC_TAGS: ReadonlySet<string> = new Set(STATIC_SEMANTICS);
+export const STATIC_ROLES = ["heading", "paragraph", "list", "listitem", "img"] as const;
+
+/** Las capas compuestas conservan su semántica sin imponer restricciones de anidación del HTML a sus capas. */
+function renderedSemantics(node: JavNode, link: string | null): { tag: string; attrs: string } {
+  if (link) return { tag: "a", attrs: linkAttrs(link) };
+  if (node.alt !== undefined && (node.type === "image" || node.type === "rect" || node.type === "frame")) {
+    return { tag: "div", attrs: node.alt ? ` role="img" aria-label="${escapeHtml(node.alt)}"` : ' aria-hidden="true"' };
+  }
+  const semantic = node.semantic;
+  if (!semantic || !SEMANTIC_TAGS.has(semantic) || node.type !== "text" && node.type !== "frame") return { tag: "div", attrs: "" };
+  if (semantic === "ul" || semantic === "ol") return { tag: "div", attrs: ' role="list"' };
+  if (semantic === "li") return { tag: "div", attrs: ' role="listitem"' };
+  if (node.type === "frame" && semantic === "p") return { tag: "div", attrs: ' role="paragraph"' };
+  const heading = /^h([1-6])$/.exec(semantic);
+  if (node.type === "frame" && heading) return { tag: "div", attrs: ` role="heading" aria-level="${heading[1]}"` };
+  return { tag: semantic, attrs: "" };
+}
+
 /**
  * HTML estático de un nodo. `modes` son los modos heredados del padre: cada nodo se resuelve con sus
  * modos efectivos (los heredados ⊕ su `theme`), igual que en el canvas. `inLink`: ya hay un `<a>` arriba
@@ -148,9 +167,10 @@ function render(doc: JavDocument, node: JavNode, parentLayout: ParentLayout, ind
   // Sin el subrayado ni el azul del navegador: el enlace se ve como en el canvas (Tailwind hace lo mismo en React).
   if (link && css.textDecorationLine === undefined) css.textDecoration = "none";
   if (link && css.color === undefined) css.color = "inherit";
+  const { tag, attrs } = renderedSemantics(concrete, link);
+  if (tag === "p" || /^h[1-6]$/.test(tag)) css.margin = 0;
   const style = cssText(css);
-  const tag = link ? "a" : "div";
-  const open = `<${tag}${link ? linkAttrs(link) : ""} style="${escapeHtml(style)}"${name}>`;
+  const open = `<${tag}${attrs} style="${escapeHtml(style)}"${name}>`;
 
   if (concrete.type === "text") {
     const text = escapeHtml(concrete.text ?? "");

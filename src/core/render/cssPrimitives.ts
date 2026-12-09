@@ -20,7 +20,7 @@ export function legacyEdges(node: JavNode): boolean {
   const { stroke, shadow } = node as { stroke?: unknown; shadow?: unknown };
   const plain = (v: unknown, keys: string[]) =>
     v === undefined || (!!v && typeof v === "object" && !Array.isArray(v) && !keys.some((k) => Object.hasOwn(v, k)));
-  return plain(stroke, ["align", "style", "visible"]) && plain(shadow, ["inset", "visible"]);
+  return plain(stroke, ["align", "style", "visible", "boxEdge"]) && plain(shadow, ["inset", "visible"]);
 }
 
 /** `fill` en su forma simple (un color, un degradado CSS o `$variable`), o undefined si es una capa o una lista. */

@@ -4,17 +4,13 @@ import { expandInstance } from "../render/resolve.ts";
 import { safeFont } from "../render/style.ts";
 import { applyTheme, defaultModes } from "../render/theme.ts";
 import { cloneDocumentData } from "./clone.ts";
-import { decodeBase64, MAX_FONT_BYTES, MAX_FONTS, MAX_FONTS_TOTAL_BYTES, sniffFont } from "./fontInfo.ts";
+import { decodeBase64, fontFaceKey, fontWeightBounds, fontWeightDescriptor, FONT_WEIGHT_RANGE_MESSAGE, isFontWeightRange, MAX_FONT_BYTES, MAX_FONTS, MAX_FONTS_TOTAL_BYTES, sniffFont } from "./fontInfo.ts";
 import { isSafeFont, isSafeFontFile, RESERVED_KEYS } from "./safe.ts";
 import { base64Bytes, FONT_ID, JavValidationError } from "./schema.ts";
 import type { DocumentFont, FontFormat, JavDocument, JavNode, ThemeModes } from "./types.ts";
 
-export interface FontInput {
-  family: string;
-  weight: number;
-  style: "normal" | "italic";
+export interface FontInput extends Pick<DocumentFont, "family" | "weight" | "weightRange" | "style" | "data"> {
   file: string;
-  data: string;
 }
 export interface FontsPatch {
   add?: FontInput[];
@@ -31,7 +27,6 @@ const EXTENSION: Record<string, FontFormat> = { ttf: "ttf", otf: "otf", woff: "w
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 
 const sameFamily = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-const faceKey = (f: Pick<DocumentFont, "family" | "weight" | "style">) => `${f.family.toLowerCase()}|${f.weight}|${f.style}`;
 
 /** Nombre de archivo saneado (≤ 80, sin barras ni control): se guarda para mostrarlo, nunca se usa como ruta. */
 function cleanFileName(file: string): string {
@@ -45,12 +40,15 @@ function checkInput(input: FontInput, where: string): Omit<DocumentFont, "file">
   if (!input || typeof input !== "object") throw new JavValidationError(`${where}: entrada de fuente inválida`);
   const file = typeof input.file === "string" ? cleanFileName(input.file) : "fuente";
   const label = `«${file}»`;
-  const { family, weight, style, data } = input;
+  const { family, weight, weightRange, style, data } = input;
   if (typeof family !== "string" || !isSafeFont(family.trim()) || family.trim().startsWith("$")) {
     throw new JavValidationError(`${label}: Familia: solo letras, números, espacios, puntos, _ y - (máx. 64).`);
   }
   if (typeof weight !== "number" || !Number.isInteger(weight) || weight < 1 || weight > 1000) {
     throw new JavValidationError(`${label}: el peso debe ser un entero entre 1 y 1000`);
+  }
+  if (weightRange !== undefined && !isFontWeightRange(weightRange)) {
+    throw new JavValidationError(`${label}: ${FONT_WEIGHT_RANGE_MESSAGE}`);
   }
   if (style !== "normal" && style !== "italic") throw new JavValidationError(`${label}: style debe ser "normal" o "italic"`);
   if (typeof data !== "string" || !BASE64.test(data)) throw new JavValidationError(`${label}: El archivo no es una fuente válida (TTF, OTF, WOFF o WOFF2).`);
@@ -63,17 +61,21 @@ function checkInput(input: FontInput, where: string): Omit<DocumentFont, "file">
   if (!ext || !Object.hasOwn(EXTENSION, ext) || EXTENSION[ext] !== info.format) {
     throw new JavValidationError(`${label}: La extensión no coincide con el contenido del archivo.`);
   }
-  return { family: family.trim(), weight, style, format: info.format, data, file };
+  return { family: family.trim(), weight, ...(weightRange ? { weightRange: [...weightRange] } : {}), style, format: info.format, data, file };
 }
 
 /** «Acme Sans (400, 700), Beta (400)». */
-function describe(fonts: Pick<DocumentFont, "family" | "weight">[]): string {
-  const byFamily = new Map<string, Set<number>>();
+function describe(fonts: DocumentFont[]): string {
+  const byFamily = new Map<string, DocumentFont[]>();
   for (const f of fonts) {
     const key = [...byFamily.keys()].find((k) => sameFamily(k, f.family)) ?? f.family;
-    byFamily.set(key, (byFamily.get(key) ?? new Set()).add(f.weight));
+    byFamily.set(key, [...(byFamily.get(key) ?? []), f]);
   }
-  return [...byFamily].map(([family, w]) => `${family} (${[...w].sort((a, b) => a - b).join(", ")})`).join(", ");
+  return [...byFamily].map(([family, faces]) => {
+    const labels = faces.sort((a, b) => fontWeightBounds(a)[0] - fontWeightBounds(b)[0])
+      .map((f) => f.weightRange?.join("–") ?? String(f.weight));
+    return `${family} (${[...new Set(labels)].join(", ")})`;
+  }).join(", ");
 }
 
 /**
@@ -109,12 +111,13 @@ export function applyFontsPatch(source: JavDocument, patch: FontsPatch, idsFor: 
     if (Object.hasOwn(fonts, id)) {
       // El mismo archivo subido otra vez: no se duplica.
       const old = fonts[id];
-      warnings.push(`«${font.file}» ya está en el documento como «${old.family}» ${old.weight} ${old.style}.`);
+      warnings.push(`«${font.file}» ya está en el documento como «${old.family}» ${fontWeightDescriptor(old)} ${old.style}.`);
       ids.push(id);
       return;
     }
-    if (Object.values(fonts).some((f) => faceKey(f) === faceKey(font))) {
-      throw new JavValidationError(`«${font.file}»: Ya existe «${font.family}» ${font.weight} ${font.style} en este documento.`);
+    const key = fontFaceKey(font);
+    if (Object.values(fonts).some((f) => fontFaceKey(f) === key)) {
+      throw new JavValidationError(`«${font.file}»: Ya existe «${font.family}» ${fontWeightDescriptor(font)} ${font.style} en este documento.`);
     }
     fonts[id] = font;
     added.push(font);

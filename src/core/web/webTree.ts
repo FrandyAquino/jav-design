@@ -13,6 +13,8 @@
  * `control`/`checked`/`accent`, `pad`, `arrow` y `secret`. En un árbol `v: 1` esas claves ni se leen: el resultado
  * es el de siempre.
  */
+import { BLEND_MODES, type BlendMode, type GradientPaint, type ImageFit, type StrokeStyle } from "../model/types.ts";
+import { MAX_FILLS, MAX_IMAGE_FILLS, MAX_STOPS } from "../model/paints.ts";
 import { isSafeColor, RESERVED_KEYS } from "../model/safe.ts";
 import { normalizeRotation } from "../model/transform.ts";
 import { parseSvgColor, toHex, type Rgba } from "../operations/svgStyle.ts";
@@ -54,16 +56,37 @@ const MAX_FAMILY_CHARS = 80;
 const MAX_IMAGE_URL = 2048;
 const MAX_GRADIENT_STOPS = 16;
 
+export const WEB_SIZE_LIMITS = ["minWidth", "maxWidth", "minHeight", "maxHeight"] as const;
+export type WebSizeLimits = Partial<Record<(typeof WEB_SIZE_LIMITS)[number], number>>;
+
 export interface WebBox { x: number; y: number; w: number; h: number } // px de página, sin girar
-export interface WebBorder { w: [number, number, number, number]; c: [string, string, string, string]; style: "solid" | "dashed" | "dotted" }
+
+export interface WebBorder {
+  w: [number, number, number, number];
+  c: [string, string, string, string];
+  style: StrokeStyle;
+  styles?: [StrokeStyle, StrokeStyle, StrokeStyle, StrokeStyle]; // v2: trazo individual
+}
+export type WebBackground = GradientPaint | { type: "solid"; color: string } | { type: "image"; image: number; fit: ImageFit; position?: [number, number] };
+export const WEB_VISUAL_ISSUES = ["background", "border", "radius", "filter", "filtered", "backdrop", "mask", "clip", "blend", "grid", "image", "pseudo", "svg"] as const;
+export type WebVisualIssue = (typeof WEB_VISUAL_ISSUES)[number];
+/** Texto descriptivo corto. Sin controles ni ubicaciones del recurso. */
+export function webImageAlt(value: unknown): string | undefined {
+  if (typeof value !== "string" || /(?:https?:|blob:|data:|file:)/i.test(value)) return undefined;
+  return value.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").trim().slice(0, 256);
+}
 export interface WebShadow { x: number; y: number; blur: number; spread: number; color: string; inset: boolean }
 export interface WebStyle {
   bg?: string; // color computado rgb()/rgba() (tras parseWebTree: hex)
   bgImage?: number; // índice en tree.images
   bgFit?: "cover" | "contain" | "stretch";
-  gradientStops?: string[]; // solo para el color de reserva
+  gradientStops?: string[]; // v1: color de reserva
+  backgrounds?: WebBackground[]; // v2: pinturas en orden CSS, de arriba abajo
+  issues?: WebVisualIssue[];
+  blendMode?: BlendMode;
   border?: WebBorder;
   radius?: [number, number, number, number];
+  insetClip?: [number, number, number, number]; // inset(0 round …), en px
   shadows?: WebShadow[];
   opacity?: number;
   clipsContent?: boolean; // overflow hidden/clip
@@ -115,7 +138,7 @@ export const WEB_SECRET_MASK = "••••••••";
 export type WebNode = (
   | { k: "box"; tag: string; box: WebBox; style: WebStyle; children: WebNode[]; flex?: WebFlex }
   | { k: "text"; tag: string; box: WebBox; text: string; font: WebFont; mixed: boolean; runs?: WebRun[] }
-  | { k: "image"; tag: string; box: WebBox; style: WebStyle; image: number; fit: "cover" | "contain" | "stretch" }
+  | { k: "image"; tag: string; box: WebBox; style: WebStyle; image: number; fit: ImageFit; position?: [number, number]; alt?: string }
   | { k: "svg"; box: WebBox; svg: number } // índice en tree.svgs (XML ya serializado)
   | { k: "placeholder"; tag: WebPlaceholderTag; box: WebBox }
   | {
@@ -142,7 +165,7 @@ export type WebNode = (
       /** Solo v2: contraseña o `-webkit-text-security` ≠ none. `text` es «••••••••», el placeholder o "". */
       secret?: true;
     }
-) & { abs?: true; rot?: number };
+) & { abs?: true; rot?: number; flipX?: true; partialSvg?: true; flowSize?: "fill" | "fixed"; sizeLimits?: WebSizeLimits };
 export interface WebCounts {
   partialSvgs?: number;
   /** v1: pseudo-elementos vistos (ninguno se importa). v2: solo los ignorados (los demás llegan como nodos). */
@@ -164,7 +187,7 @@ export interface WebTree {
   viewport: { w: number; h: number };
   page: { w: number; h: number; measuredH: number; bg: string };
   root: WebNode;
-  images: string[]; // URL absoluta http(s) o data:image/…;base64 (≤ maxImages); "" = inválida
+  images: string[]; // referencias de sesión validadas (≤ maxImages); "" = inválida
   svgs: string[]; // XML de <svg> en línea (≤ maxSvgs, cada uno ≤ maxSvgChars); "" = inválido
   counts: WebCounts;
 }
@@ -234,6 +257,7 @@ const SKIPPED_TAGS = new Set(["script", "style", "template", "noscript", "head",
 const PLACEHOLDER_TAGS = ["iframe", "video", "canvas", "embed", "object"] as const;
 const FIELD_TAGS = ["input", "textarea", "select", "button"] as const;
 const FITS = ["cover", "contain", "stretch"] as const;
+const STROKE_STYLES = ["solid", "dashed", "dotted"] as const;
 
 /** `tag` válido o `""` (sin nombre de catálogo); `null` = etiqueta que no se importa. */
 function tagOf(v: unknown): string | null {
@@ -273,7 +297,9 @@ function borderOf(v: unknown): WebBorder | undefined {
   const border = blank<WebBorder>();
   border.w = w;
   border.c = colors as [string, string, string, string];
-  border.style = oneOf(own(o, "style"), ["solid", "dashed", "dotted"] as const, "solid");
+  border.style = oneOf(own(o, "style"), STROKE_STYLES, "solid");
+  const styles = own(o, "styles");
+  if (Array.isArray(styles) && styles.length === 4) border.styles = styles.map((s) => oneOf(s, STROKE_STYLES, border.style)) as WebBorder["styles"];
   return border;
 }
 
@@ -305,6 +331,47 @@ interface Ctx {
   fixed: number;
 }
 
+function pair(v: unknown, lo: number, hi: number): [number, number] | undefined {
+  if (!Array.isArray(v) || v.length !== 2) return undefined;
+  const x = num(v[0], lo, hi), y = num(v[1], lo, hi);
+  return x === null || y === null ? undefined : [x, y];
+}
+
+function backgroundOf(value: unknown, ctx: Ctx): WebBackground | null {
+  const o = rec(value);
+  if (!o) return null;
+  const type = own(o, "type");
+  if (type === "solid") {
+    const raw = own(o, "color");
+    const color = typeof raw === "string" ? cssColorToHex(raw) : null;
+    return color === null ? null : { type, color };
+  }
+  if (type === "image") {
+    const image = num(own(o, "image"), 0, ctx.images - 1);
+    if (image === null || !Number.isInteger(image)) return null;
+    const position = pair(own(o, "position"), 0, 1);
+    return { type, image, fit: oneOf(own(o, "fit"), FITS, "cover"), ...(position ? { position } : {}) };
+  }
+  if (type !== "linear" && type !== "radial" && type !== "angular") return null;
+  const rawStops = own(o, "stops");
+  if (!Array.isArray(rawStops) || rawStops.length < 2 || rawStops.length > MAX_STOPS) return null;
+  const stops: { color: string; position: number }[] = [];
+  for (const value of rawStops) {
+    const stop = rec(value);
+    if (!stop) return null;
+    const rawColor = own(stop, "color");
+    const color = typeof rawColor === "string" ? cssColorToHex(rawColor) : null;
+    const position = num(own(stop, "position"), 0, 1);
+    if (color === null || position === null || position < (stops.at(-1)?.position ?? 0)) return null;
+    stops.push({ color, position });
+  }
+  const angle = num(own(o, "angle"), 0, 360);
+  const center = pair(own(o, "center"), 0, 1);
+  const size = pair(own(o, "size"), 0, 4);
+  if (type === "radial" && (!size || size.some((v) => v === 0))) return null;
+  return { type, stops, ...(angle === null ? {} : { angle }), ...(center ? { center } : {}), ...(size ? { size } : {}) };
+}
+
 function styleOf(v: unknown, ctx: Ctx): WebStyle | null {
   const o = rec(v ?? {});
   if (!o) return null;
@@ -321,6 +388,30 @@ function styleOf(v: unknown, ctx: Ctx): WebStyle | null {
       .map((x) => visibleColor(x))
       .filter((x): x is string => !!x);
     if (hex.length > 0) s.gradientStops = hex;
+  }
+  if (ctx.v2) {
+    const inset = quad(own(o, "insetClip"), 0, WEB_MAX_COORD);
+    if (inset) s.insetClip = inset;
+    const raw = own(o, "backgrounds");
+    if (Array.isArray(raw)) {
+      const layers = raw.slice(0, MAX_FILLS - 1).map((layer) => backgroundOf(layer, ctx));
+      let images = 0;
+      const usable = layers.filter((v): v is WebBackground => v !== null && (v.type !== "image" || ++images <= MAX_IMAGE_FILLS));
+      if (usable.length) {
+        s.backgrounds = usable;
+        delete s.bgImage;
+        delete s.bgFit;
+        delete s.gradientStops;
+      }
+      if (usable.length !== raw.length) s.issues = ["background"];
+    }
+    const issues = own(o, "issues");
+    if (Array.isArray(issues)) {
+      const valid = WEB_VISUAL_ISSUES.filter((issue) => issues.slice(0, WEB_VISUAL_ISSUES.length).includes(issue) || s.issues?.includes(issue));
+      if (valid.length) s.issues = valid;
+    }
+    const blend = oneOf(own(o, "blendMode"), BLEND_MODES, "normal");
+    if (blend !== "normal") s.blendMode = blend;
   }
   const border = borderOf(own(o, "border"));
   if (border) s.border = border;
@@ -527,12 +618,14 @@ function baseNodeOf(o: Rec, ctx: Ctx): ParsedNode | null {
       const image = own(o, "image");
       // Índice fuera de rango = imagen no disponible (rectángulo gris), no un error.
       const index = Number.isInteger(image) && (image as number) >= 0 && (image as number) < ctx.images ? (image as number) : -1;
-      return { k: "image", tag, box, style, image: index, fit: oneOf(own(o, "fit"), FITS, "cover") };
+      const position = ctx.v2 ? pair(own(o, "position"), 0, 1) : undefined;
+      const alt = ctx.v2 ? webImageAlt(own(o, "alt")) : undefined;
+      return { k: "image", tag, box, style, image: index, fit: oneOf(own(o, "fit"), FITS, "cover"), ...(position ? { position } : {}), ...(alt === undefined ? {} : { alt }) };
     }
     case "svg": {
       const svg = own(o, "svg");
       if (!Number.isInteger(svg) || (svg as number) < 0 || (svg as number) >= ctx.svgs) return null;
-      return { k: "svg", box, svg: svg as number };
+      return { k: "svg", box, svg: svg as number, ...(ctx.v2 && bool(own(o, "partialSvg")) ? { partialSvg: true } : {}) };
     }
     case "placeholder": {
       const tag = own(o, "tag");
@@ -569,6 +662,19 @@ const isSecret = (v: unknown) => v !== undefined && v !== false;
 
 /** Campos v2 comunes (`rot`) y de campo (`control`, `checked`). `false` = forma inválida (se descarta). */
 function v2Of(o: Rec, node: WebNode): boolean {
+  if (bool(own(o, "flipX"))) node.flipX = true;
+  const flowSize = own(o, "flowSize");
+  if (flowSize === "fill" || flowSize === "fixed") node.flowSize = flowSize;
+  const limits = rec(own(o, "sizeLimits"));
+  if (limits) {
+    const valid: WebSizeLimits = {};
+    for (const key of WEB_SIZE_LIMITS) {
+      const value = num(own(limits, key), 0, WEB_MAX_COORD);
+      const measured = key.endsWith("Width") ? node.box.w : node.box.h;
+      if (value !== null && (key.startsWith("min") ? value <= measured : value >= measured)) valid[key] = value;
+    }
+    if (Object.keys(valid).length) node.sizeLimits = valid;
+  }
   const rawRot = own(o, "rot");
   if (rawRot !== undefined) {
     // Acotado antes de normalizar: el decodificador da (−180, 180]; ±360 deja margen y corta 1e308.
@@ -627,6 +733,13 @@ function stringList(v: unknown, max: number, ok: (s: string) => boolean): string
 
 const DATA_RASTER = /^data:image\/(?:png|jpe?g|gif|webp|avif|bmp|svg\+xml);base64,[A-Za-z0-9+/=]+$/;
 const HTTP_URL = /^https?:\/\/[^\s"'`<>\\{}]+$/;
+const BLOB_IMAGE = /^blob:(?:https?:\/\/[a-z0-9.:[\]_-]+|null)\/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+const INLINE_IMAGE = /^data:image\/(?:png|jpe?g|gif|webp|avif|bmp|svg\+xml)(?:;charset=[a-z0-9_-]{1,32})?,[ -~]+$/i;
+/** Referencia efímera admitida por v2. Solo la sesión dueña puede convertirla en bytes validados. */
+export function isTransientWebImageRef(s: string): boolean {
+  return s.length <= MAX_IMAGE_URL && BLOB_IMAGE.test(s) || s.length <= 1_500_000 && INLINE_IMAGE.test(s);
+}
+
 /** Lo que puede haber en `images`: el servidor lo usa solo para emparejar índices con lo que cargó. */
 const isImageRef = (s: string) => (s.length <= MAX_IMAGE_URL && HTTP_URL.test(s)) || (s.length <= WEB_LIMITS.maxJsonChars && DATA_RASTER.test(s));
 
@@ -689,7 +802,7 @@ export function parseWebTree(raw: unknown, opts: ParseWebTreeOptions = {}): WebT
     throw new WebTreeError("invalid", "el árbol de la página no tiene un tamaño válido");
   }
 
-  const images = stringList(own(top, "images"), WEB_LIMITS.maxImages, isImageRef);
+  const images = stringList(own(top, "images"), WEB_LIMITS.maxImages, (value) => isImageRef(value) || version === 2 && isTransientWebImageRef(value));
   // Lista blanca otra vez (C2, defensa en profundidad): solo lo que consume `svgToNode`; lo demás, fuera. Lo que ya
   // llega limpio (la copia de la página en v1, `cleanWebSvg` en el worker en v2) solo se comprueba, en lineal y sin
   // reescribir (`isCleanWebSvg`, spec 066 · #5: reescribir 1,8 M de XML bloqueaba el hilo ≈ 20 ms); cualquier otra

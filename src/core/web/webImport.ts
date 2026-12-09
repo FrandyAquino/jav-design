@@ -15,23 +15,26 @@
 import { oneLine } from "../model/text.ts";
 import { isSafeColor, isSafeFont } from "../model/safe.ts";
 import type { NodeInput } from "../model/schema.ts";
-import type { Shadow, Stroke, StrokeSide } from "../model/types.ts";
-import { MAX_BLUR } from "../model/paints.ts";
-import { apply, composeTransform, nodeMatrix } from "../model/transform.ts";
+import { STATIC_SEMANTICS, type Paint, type ImageCrop, type Shadow, type StaticSemantic, type Stroke, type StrokeSide } from "../model/types.ts";
+import { isValidCrop } from "../model/crop.ts";
+import { compactFill, MAX_BLUR } from "../model/paints.ts";
+import { apply, composeTransform, invert, nodeMatrix } from "../model/transform.ts";
 import { MAX_COORD } from "../model/vector.ts";
 import { MAX_CREATED_IMPORT_LANE, MAX_CREATED_PER_BATCH } from "../operations/limits.ts";
 import type { Op } from "../operations/ops.ts";
 import { svgToNode } from "../operations/svgImport.ts";
 import { googleFont } from "../render/googleFonts.ts";
-import { compactPadding, inferWebLayout } from "./webLayout.ts";
+import { compactPadding, inferWebLayout, type WebLayout } from "./webLayout.ts";
 import { componentizeImport } from "./webComponentize.ts";
-import { WEB_LIMITS, WEB_LIMITS_LANE, WebTreeError, type WebBox, type WebFont, type WebNode, type WebRun, type WebStyle, type WebTree } from "./webTree.ts";
+import { WEB_LIMITS, WEB_LIMITS_LANE, WebTreeError, type WebBox, type WebFont, type WebNode, type WebRun, type WebStyle, type WebTree, type WebVisualIssue } from "./webTree.ts";
 
 /** `src` = `"attachment:<id>"` (lo que guarda el servidor) o `data:image/{png,jpeg,gif,webp};base64,…`. */
 export type WebImageRef = { src: string; width: number; height: number } | { svg: string };
 export interface WebImportOptions {
   /** Conserva la caja elegida como frame editable en una importación web. */
   useElementAsFrame?: boolean;
+  /** Solo para «Capturar web» con dueño de editor. Importar por URL conserva el contrato que omite alt. */
+  preserveImageAlt?: boolean;
   name: string; // lo pone el servidor (D10), no la página
   x?: number;
   y?: number;
@@ -125,6 +128,12 @@ export const WEB_WARNINGS = {
       : `${thousands(n)} imágenes no se pudieron cargar o no son compatibles: quedan como rectángulos grises.`,
   fonts: (n: number) =>
     n === 1 ? "1 familia de fuente no está en Google Fonts: se usó Inter." : `${thousands(n)} familias de fuente no están en Google Fonts: se usó Inter.`,
+  unavailableFonts: (n: number, usedInter: boolean) => {
+    const unavailable = n === 1 ? "1 familia de fuente declarada no está disponible en Jav." : `${thousands(n)} familias de fuente declaradas no están disponibles en Jav.`;
+    return usedInter ? `${unavailable} Se usó Inter donde faltó una familia compatible.` : unavailable;
+  },
+  visual: (details: string) => `Fidelidad parcial en ${details}. Consulta las capas marcadas.`,
+  layout: (details: string) => `Comportamiento al redimensionar limitado en ${details}.`,
   gradients: (n: number) => (n === 1 ? "1 degradado se importó como color sólido." : `${thousands(n)} degradados se importaron como color sólido.`),
   placeholders: (n: number) =>
     n === 1 ? "1 iframe, vídeo o lienzo queda como rectángulo." : `${thousands(n)} iframes, vídeos o lienzos quedan como rectángulos.`,
@@ -178,8 +187,20 @@ const TAG_NAMES: Readonly<Record<string, string>> = Object.assign(Object.create(
   input: "Campo",
   textarea: "Campo",
   select: "Campo",
+  before: "Antes",
+  after: "Después",
+  marker: "Marcador",
 });
 export const webLayerName = (tag: string): string | undefined => (Object.hasOwn(TAG_NAMES, tag) ? TAG_NAMES[tag] : undefined);
+
+const VISUAL_NAMES: Record<WebVisualIssue | "transform" | "flex" | "runs", string> = {
+  background: "Fondo aproximado", border: "Borde aproximado", radius: "Radio aproximado", filter: "Filtro parcial", filtered: "Filtro no disponible", backdrop: "Desenfoque contextual",
+  mask: "Máscara no disponible", clip: "Recorte aproximado", blend: "Fusión aproximada", grid: "Rejilla fija",
+  image: "Imagen parcial", pseudo: "Contenido generado parcial", svg: "SVG parcial",
+  transform: "Transformación aproximada", flex: "Flex con medidas fijas", runs: "Texto por líneas",
+};
+const LAYOUT_ISSUES = new Set<keyof typeof VISUAL_NAMES>(["flex", "grid", "runs"]);
+const SEMANTICS: ReadonlySet<string> = new Set(STATIC_SEMANTICS);
 
 const PLACEHOLDER_NAMES = { iframe: "Iframe", video: "Vídeo", canvas: "Lienzo", embed: "Contenido incrustado", object: "Contenido incrustado" } as const;
 
@@ -221,9 +242,11 @@ function pickFamily(families: string[], own?: ReadonlyMap<string, string>): { fa
     const key = raw.trim().toLowerCase();
     if (GENERIC_FAMILIES.has(key)) continue;
     const match = googleFont(key);
-    if (match && isSafeFont(match.family)) return { family: match.family, unknown: null, own: false };
+    // Inter del editor ya tiene el eje continuo. Una cara capturada sin rango solo sustituiría uno de sus pesos.
+    if (key === "inter" && match) return { family: match.family, unknown, own: false };
     const mine = own?.get(key);
-    if (mine && isSafeFont(mine)) return { family: mine, unknown: null, own: true };
+    if (mine && isSafeFont(mine)) return { family: mine, unknown, own: true };
+    if (match && isSafeFont(match.family)) return { family: match.family, unknown, own: false };
     unknown ??= key;
   }
   return { family: null, unknown, own: false };
@@ -235,6 +258,7 @@ function pickFamily(families: string[], own?: ReadonlyMap<string, string>): { fa
  */
 interface Turn {
   rot: number;
+  flipX?: true;
   cx: number;
   cy: number;
   hw: number;
@@ -252,6 +276,7 @@ interface Placed {
   w: number;
   h: number;
   rot?: number;
+  flipX?: true;
 }
 
 /** Centro de `box` en el sistema local de `origin` (sin girar, con (0, 0) en su esquina). */
@@ -259,20 +284,21 @@ function localCenter(box: WebBox, origin: Origin): { x: number; y: number } {
   const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
   const t = origin.turn;
   if (!t) return { x: cx - origin.x, y: cy - origin.y };
-  const d = apply(nodeMatrix({ rotation: -t.rot }), { x: cx - t.cx, y: cy - t.cy });
+  const d = apply(invert(nodeMatrix({ rotation: t.rot, flipX: t.flipX })), { x: cx - t.cx, y: cy - t.cy });
   return { x: d.x + t.hw, y: d.y + t.hh };
 }
 
 /** Origen para los hijos de un frame: plano si el frame no gira respecto a la página (v1 siempre). */
 function originOf(n: WebNode): Origin {
   const b = n.box;
-  if (n.rot === undefined) return { x: b.x, y: b.y };
-  return { x: b.x, y: b.y, turn: { rot: n.rot, cx: b.x + b.w / 2, cy: b.y + b.h / 2, hw: b.w / 2, hh: b.h / 2 } };
+  if (n.rot === undefined && !n.flipX) return { x: b.x, y: b.y };
+  return { x: b.x, y: b.y, turn: { rot: n.rot ?? 0, flipX: n.flipX, cx: b.x + b.w / 2, cy: b.y + b.h / 2, hw: b.w / 2, hh: b.h / 2 } };
 }
 
 /** Rotación de Jav en `p` (si la hay). */
 function turnNode(node: NodeInput, p: Placed): NodeInput {
   if (p.rot !== undefined) node.rotation = p.rot;
+  if (p.flipX) node.flipX = true;
   return node;
 }
 
@@ -287,8 +313,11 @@ class Converter {
   gradients = 0;
   mixed = 0;
   transformed = 0;
+  visualIssues = new Map<keyof typeof VISUAL_NAMES, number>();
+  layoutIssues = new Map<keyof typeof VISUAL_NAMES, number>();
   /** Familias sin match (en minúsculas): solo se cuentan, nunca salen. */
   unknownFonts = new Set<string>();
+  usedInter = false;
   ownFonts = new Set<string>();
   full = false;
 
@@ -298,6 +327,7 @@ class Converter {
     private maxY: number,
     private own?: ReadonlyMap<string, string>,
     private maxCreated: number = MAX_WEB_CREATED,
+    private preserveImageAlt = false,
   ) {}
 
   /** ¿Caben `n` nodos más? Si no, se corta aquí (orden de documento) y no se crea nada a medias. */
@@ -314,8 +344,8 @@ class Converter {
    * Caja relativa al padre; `null` si no es representable o queda entera bajo el corte de alto. `rot` (v2) es
    * el giro absoluto del nodo: sale como rotación relativa al marco del padre.
    */
-  private place(box: WebBox, origin: Origin, rot?: number): Placed | null {
-    if (rot === undefined && origin.turn === undefined) {
+  private place(box: WebBox, origin: Origin, rot?: number, flipX?: true): Placed | null {
+    if (rot === undefined && !flipX && origin.turn === undefined) {
       const x = box.x - origin.x, y = box.y - origin.y;
       if (!inCoord(x) || !inCoord(y) || !inCoord(box.w) || !inCoord(box.h) || box.y >= this.maxY) return null;
       return { x: r2(x), y: r2(y), w: r2(Math.max(0, box.w)), h: r2(Math.max(0, Math.min(box.h, this.maxY - box.y))) };
@@ -325,8 +355,10 @@ class Converter {
     const x = c.x - box.w / 2, y = c.y - box.h / 2;
     if (!inCoord(x) || !inCoord(y) || !inCoord(box.w) || !inCoord(box.h) || box.y >= this.maxY) return null;
     const placed: Placed = { x: r2(x), y: r2(y), w: r2(Math.max(0, box.w)), h: r2(Math.max(0, box.h)) };
-    const rotation = composeTransform({ rotation: -(origin.turn?.rot ?? 0) }, { rotation: rot ?? 0 }).rotation;
-    if (rotation !== undefined) placed.rot = rotation;
+    const parent = origin.turn;
+    const local = composeTransform({ rotation: (parent?.rot ?? 0) * (parent?.flipX ? 1 : -1), flipX: parent?.flipX }, { rotation: rot, flipX });
+    if (local.rotation !== undefined) placed.rot = local.rotation;
+    if (local.flipX) placed.flipX = true;
     return placed;
   }
 
@@ -344,6 +376,7 @@ class Converter {
 
   /** `item`: hijo de un auto layout (un nodo por hijo: las cajas sin pintura no se aplanan). */
   node(n: WebNode, origin: Origin, depth: number, item = false): NodeInput[] {
+    if (this.tree.v === 2 && "style" in n && n.style.opacity === 0) return this.skip();
     switch (n.k) {
       case "box":
         return this.box(n, origin, depth, item);
@@ -352,7 +385,7 @@ class Converter {
       case "image":
         return this.image(n, origin);
       case "svg":
-        return this.inlineSvg(n.box, this.tree.svgs[n.svg] ?? "", origin, n.rot);
+        return this.inlineSvg(n.box, this.tree.svgs[n.svg] ?? "", origin, n.rot, n.flipX, n.partialSvg);
       case "placeholder":
         return this.placeholder(n, origin);
       case "field":
@@ -366,6 +399,19 @@ class Converter {
   }
 
   /** Pintura de una caja (fondo, imagen de fondo, borde, radio, sombras, opacidad, recorte, desenfoques). */
+  private semantic(tag: string): StaticSemantic | undefined {
+    return this.tree.v === 2 && SEMANTICS.has(tag) ? tag as StaticSemantic : undefined;
+  }
+
+  private visualLabel(base: string | undefined, issues: readonly (keyof typeof VISUAL_NAMES)[]): string | undefined {
+    const unique = [...new Set(issues)];
+    for (const issue of unique) {
+      const counts = LAYOUT_ISSUES.has(issue) ? this.layoutIssues : this.visualIssues;
+      counts.set(issue, (counts.get(issue) ?? 0) + 1);
+    }
+    return unique.length ? [base, ...unique.map((issue) => VISUAL_NAMES[issue])].filter(Boolean).join(" · ").slice(0, NAME_MAX) : base;
+  }
+
   private paint(style: WebStyle, w: number, h: number, node: NodeInput): { bgSvg: string | null } {
     let bgSvg: string | null = null;
     let color = safeHex(style.bg);
@@ -373,21 +419,29 @@ class Converter {
       this.gradients++;
       color ??= safeHex(style.gradientStops[0]);
     }
-    const layers: (string | { type: "image"; src: string; fit: "cover" | "contain" | "stretch" })[] = [];
-    if (style.bgImage !== undefined) {
-      const ref = this.refs.get(style.bgImage);
-      if (ref && "svg" in ref) bgSvg = ref.svg;
-      else if (ref && isWebImageSrc(ref.src)) layers.push({ type: "image", src: ref.src, fit: style.bgFit ?? "cover" });
+    const layers: Paint[] = [];
+    const addImage = (image: number, fit: "cover" | "contain" | "stretch", position?: [number, number]) => {
+      const ref = this.refs.get(image);
+      if (ref && "svg" in ref && bgSvg === null) bgSvg = ref.svg;
+      else if (ref && "src" in ref && isWebImageSrc(ref.src)) layers.push({ type: "image", src: ref.src, fit, ...(position ? { position } : {}) });
       else this.missingImages++;
+    };
+    if (style.bgImage !== undefined) addImage(style.bgImage, style.bgFit ?? "cover");
+    for (const paint of style.backgrounds ?? []) {
+      if (paint.type === "image") addImage(paint.image, paint.fit, paint.position);
+      else {
+        layers.push(paint);
+        if (paint.type === "solid") this.gradients++;
+      }
     }
-    if (color) layers.push(color);
-    if (layers.length === 1) node.fill = layers[0] as string;
-    else if (layers.length > 1) node.fill = layers as unknown as string;
+    if (color) layers.push({ type: "solid", color });
+    const fill = compactFill(layers);
+    if (fill) node.fill = fill as NodeInput["fill"];
 
-    const stroke = strokeOf(style);
+    const stroke = strokeOf(style, this.tree.v === 2);
     if (stroke) node.stroke = stroke as Stroke;
     if (style.radius) {
-      const max = Math.min(w, h) / 2;
+      const max = this.tree.v === 2 ? Math.min(w, h) : Math.min(w, h) / 2;
       const rad = style.radius.map((v) => r2(clamp(v, 0, Math.max(0, max)))) as [number, number, number, number];
       if (rad.some((v) => v > 0)) node.radius = rad.every((v) => v === rad[0]) ? rad[0] : rad;
     }
@@ -406,7 +460,9 @@ class Converter {
     }
     if (style.opacity !== undefined && style.opacity < 1) node.opacity = r3(clamp(style.opacity, 0, 1));
     if (style.clipsContent) node.clip = true;
+    if (style.insetClip) node.insetClip = style.insetClip;
     if (style.blur) node.blur = r2(clamp(style.blur, 0, MAX_BLUR));
+    if (style.blendMode) node.blendMode = style.blendMode;
     if (style.backdropBlur) node.backdropBlur = r2(clamp(style.backdropBlur, 0, MAX_BLUR));
     if (style.transformed) this.transformed++;
     return { bgSvg };
@@ -420,8 +476,8 @@ class Converter {
 
   /** Contadores de la conversión, para deshacer un intento de auto layout que no sale. */
   private snapshot() {
-    const { nodes, texts, images, svgs, placeholders, skipped, missingImages, gradients, mixed, transformed, full } = this;
-    return { nodes, texts, images, svgs, placeholders, skipped, missingImages, gradients, mixed, transformed, full, unknownFonts: new Set(this.unknownFonts), ownFonts: new Set(this.ownFonts) };
+    const { nodes, texts, images, svgs, placeholders, skipped, missingImages, gradients, mixed, transformed, full, usedInter } = this;
+    return { nodes, texts, images, svgs, placeholders, skipped, missingImages, gradients, mixed, transformed, full, usedInter, visualIssues: new Map(this.visualIssues), layoutIssues: new Map(this.layoutIssues), unknownFonts: new Set(this.unknownFonts), ownFonts: new Set(this.ownFonts) };
   }
 
   private restore(s: ReturnType<Converter["snapshot"]>) {
@@ -429,42 +485,68 @@ class Converter {
   }
 
   private box(n: Extract<WebNode, { k: "box" }>, origin: Origin, depth: number, item = false, free = false): NodeInput[] {
-    const p = this.place(n.box, origin, n.rot);
+    const p = this.place(n.box, origin, n.rot, n.flipX);
     if (!p) return this.skip();
     const saved = this.snapshot();
     const s = n.style;
     const painted =
-      s.bg !== undefined || s.bgImage !== undefined || (s.gradientStops?.length ?? 0) > 0 || strokeOf(s) !== null ||
-      (s.shadows?.length ?? 0) > 0 || (s.radius?.some((v) => v > 0) ?? false) || s.clipsContent === true ||
+      s.bg !== undefined || s.bgImage !== undefined || !!s.backgrounds?.length || !!s.issues?.length || !!s.blendMode || (s.gradientStops?.length ?? 0) > 0 || strokeOf(s) !== null ||
+      (s.shadows?.length ?? 0) > 0 || s.clipsContent === true || !!s.insetClip ||
+      (this.tree.v === 1 && (s.radius?.some((v) => v > 0) ?? false)) ||
       (s.opacity !== undefined && s.opacity < 1) || !!s.blur || !!s.backdropBlur;
     const flow = n.children.filter((c) => !c.abs);
     const inside = originOf(n);
     const layout =
       !free && this.retries < MAX_LAYOUT_RETRIES && n.flex && depth < MAX_WEB_OUTPUT_DEPTH && flow.length > 0 && p.h >= n.box.h - 0.01
         ? inside.turn
-          ? inferWebLayout({ x: 0, y: 0, w: n.box.w, h: n.box.h }, n.flex, flow.map((c) => localBox(c.box, inside)))
-          : inferWebLayout(n.box, n.flex, flow.map((c) => c.box))
+          ? inferWebLayout({ x: 0, y: 0, w: n.box.w, h: n.box.h }, n.flex, flow.map((c) => localBox(c.box, inside)), flow.map((c) => c.flowSize === "fill"))
+          : inferWebLayout(n.box, n.flex, flow.map((c) => c.box), flow.map((c) => c.flowSize === "fill"))
         : null;
-    if (!painted && !layout && !item) {
+    const semantic = this.semantic(n.tag);
+    const transformed = s.transformed === true;
+    const fixedFlex = this.tree.v === 2 && n.flex && flow.length > 0 &&
+      (!layout || flow.some((c, i) => c.flowSize !== undefined && !layout.fillMain?.[i]));
+    if (!painted && !layout && !item && !semantic && !n.sizeLimits && !(this.tree.v === 2 && transformed)) {
       // Sin pintura propia: se aplana (sus hijos suben al padre con coordenadas recalculadas).
       if (s.transformed) this.transformed++;
+      if (fixedFlex) this.visualLabel(undefined, ["flex"]);
       return this.children(n.children, origin, depth);
     }
     if (p.w <= 0 && p.h <= 0 && n.children.length === 0) return this.skip();
     if (!this.take(1)) return this.skip();
-    const frame: NodeInput = turnNode({ type: "frame", x: p.x, y: p.y, width: p.w, height: p.h }, p);
-    const name = webLayerName(n.tag);
-    if (name) frame.name = name;
+    const frame: NodeInput = turnNode({ type: "frame", x: p.x, y: p.y, width: p.w, height: p.h, ...n.sizeLimits }, p);
+    const issues: (keyof typeof VISUAL_NAMES)[] = [...s.issues ?? []];
+    if (this.tree.v === 2 && transformed) issues.push("transform");
+    if (fixedFlex) issues.push("flex");
+    if (issues.includes("mask") || issues.includes("filtered") || issues.includes("svg") || issues.includes("pseudo")) {
+      this.placeholders++;
+      const name = this.visualLabel(webLayerName(n.tag), issues);
+      return [{ ...frame, name, fill: GRAY, stroke: { color: PLACEHOLDER_STROKE, width: 1, align: "inside", style: "dashed" } }];
+    }
+    const missingBefore = this.missingImages;
     const { bgSvg } = this.paint(s, p.w, p.h, frame);
+    if (this.tree.v === 2 && this.missingImages > missingBefore) issues.push("image");
+    if ((issues.includes("image") || issues.includes("background")) && frame.fill === undefined && bgSvg === null) frame.fill = GRAY;
+    if (bgSvg !== null && (s.backgrounds?.length ?? 0) > 1) issues.push("background");
+    const name = this.visualLabel(webLayerName(n.tag), issues);
+    if (name) frame.name = name;
+    if (semantic) frame.semantic = semantic;
     const inner: NodeInput[] = [];
     if (bgSvg !== null) inner.push(...this.svgNode({ x: 0, y: 0, w: p.w, h: p.h }, bgSvg));
     if (depth >= MAX_WEB_OUTPUT_DEPTH) {
+      if (s.insetClip && n.children.length) {
+        // Sacarlos del recorte mostraría contenido que la página pudo ocultar.
+        frame.name = this.visualLabel(name, ["clip"]);
+        this.skipped += n.children.length;
+        if (inner.length > 0) frame.children = inner;
+        return [frame];
+      }
       // Demasiado hondo: el frame conserva su pintura y sus hijos van a su lado (encima, como en la página).
       if (inner.length > 0) frame.children = inner;
       return [frame, ...this.children(n.children, origin, depth)];
     }
-    if (layout && bgSvg === null) {
-      const kids = this.layoutChildren(n.children, inside, depth + 1);
+    if (layout) {
+      const kids = this.layoutChildren(n.children, inside, depth + 1, layout);
       if (!kids) {
         // Algún hijo no da exactamente un nodo: se deshace el intento y el frame sale libre, como sin flex.
         this.restore(saved);
@@ -478,7 +560,8 @@ class Converter {
       if (layout.align !== "start") frame.align = layout.align;
       if (layout.justify !== "start") frame.justify = layout.justify;
       if (layout.wrap) frame.wrap = true;
-      if (kids.length > 0) frame.children = kids;
+      for (const child of inner) child.absolute = true;
+      if (inner.length || kids.length) frame.children = [...inner, ...kids];
       return [frame];
     }
     inner.push(...this.children(n.children, inside, depth + 1));
@@ -490,16 +573,19 @@ class Converter {
    * Hijos de un auto layout: cada hijo en flujo da exactamente un nodo (sin x/y; lo coloca el layout) y los de
    * fuera del flujo van `absolute`. `null` si alguno no da uno solo (cortado, sin caja, sin sitio).
    */
-  private layoutChildren(list: WebNode[], origin: Origin, depth: number): NodeInput[] | null {
+  private layoutChildren(list: WebNode[], origin: Origin, depth: number, layout: WebLayout): NodeInput[] | null {
     const nodes: NodeInput[] = [];
+    let flowIndex = 0;
     for (const child of list) {
       if (this.full) return null;
       const out = this.node(child, origin, depth, !child.abs);
       if (child.abs) out.forEach((o) => (o.absolute = true));
       else if (out.length !== 1) return null;
       else {
-        delete out[0]!.x;
-        delete out[0]!.y;
+        const node = out[0]!;
+        delete node.x;
+        delete node.y;
+        if (layout.fillMain?.[flowIndex++]) node[layout.layout === "horizontal" ? "width" : "height"] = "fill";
       }
       nodes.push(...out);
     }
@@ -509,7 +595,7 @@ class Converter {
   private textProps(font: WebFont, node: NodeInput) {
     const size = r2(clamp(font.size, 1, 1000));
     node.fontSize = size;
-    node.fontWeight = clamp(Math.round(font.weight / 100) * 100, 100, 900);
+    node.fontWeight = this.tree.v === 2 ? clamp(font.weight, 1, 1000) : clamp(Math.round(font.weight / 100) * 100, 100, 900);
     if (font.italic) node.fontStyle = "italic";
     node.color = safeHex(font.color) ?? "#000000";
     if (font.lineHeight !== null && font.lineHeight > 0) node.lineHeight = r3(clamp(font.lineHeight / size, 0.1, 10));
@@ -519,12 +605,15 @@ class Converter {
     if (font.decoration !== "none") node.textDecoration = font.decoration;
     const { family, unknown, own } = pickFamily(font.families, this.own);
     node.fontFamily = family ?? "Inter";
-    if (!family && unknown) this.unknownFonts.add(unknown);
+    if (unknown && (!family || this.tree.v === 2)) {
+      this.unknownFonts.add(unknown);
+      if (!family) this.usedInter = true;
+    }
     if (family && own) this.ownFonts.add(family);
   }
 
   private text(n: Extract<WebNode, { k: "text" }>, origin: Origin, item = false): NodeInput[] {
-    const p = this.place(n.box, origin, n.rot);
+    const p = this.place(n.box, origin, n.rot, n.flipX);
     if (!p || n.text.trim().length === 0) return this.skip();
     if (!this.take(1)) return this.skip();
     // El Chrome importador mide con la fuente de la página (o una de reserva) y Jav pinta con la elegida
@@ -544,6 +633,9 @@ class Converter {
       }
     }
     this.textProps(n.font, node);
+    const semantic = this.semantic(n.tag);
+    if (semantic) node.semantic = semantic;
+    if (n.tag === "before" || n.tag === "after" || n.tag === "marker") node.name = webLayerName(n.tag);
     if (n.mixed) this.mixed++;
     this.texts++;
     return [node];
@@ -555,7 +647,7 @@ class Converter {
    * pinte con otra fuente que la que midió el navegador; el espacio entre tramos va al final del texto (hug = `pre`).
    */
   private runs(n: Extract<WebNode, { k: "text" }>, runs: WebRun[], origin: Origin): NodeInput[] {
-    const p = this.place(n.box, origin, n.rot);
+    const p = this.place(n.box, origin, n.rot, n.flipX);
     if (!p) return this.skip();
     const list = runs.filter((r) => r.text.trim().length > 0 && this.place(r.box, n.box) !== null);
     if (list.length === 0) return this.skip();
@@ -590,7 +682,9 @@ class Converter {
       };
     });
     this.texts += list.length;
-    return [turnNode({ type: "frame", name: webLayerName(n.tag) ?? "Texto", x: p.x, y: p.y, width: p.w, height: p.h, children }, p)];
+    const name = this.visualLabel(webLayerName(n.tag) ?? "Texto", ["runs"]);
+    const semantic = this.semantic(n.tag);
+    return [turnNode({ type: "frame", name, ...(semantic ? { semantic } : {}), x: p.x, y: p.y, width: p.w, height: p.h, children }, p)];
   }
 
   private gray(p: Placed, name: string): NodeInput {
@@ -598,82 +692,102 @@ class Converter {
   }
 
   private image(n: Extract<WebNode, { k: "image" }>, origin: Origin): NodeInput[] {
-    const p = this.place(n.box, origin, n.rot);
+    const p = this.place(n.box, origin, n.rot, n.flipX);
     if (!p || p.w <= 0 || p.h <= 0) return this.skip();
     const ref = n.image >= 0 ? this.refs.get(n.image) : undefined;
-    if (ref && "svg" in ref) return this.svgNode(p, ref.svg);
+    const alt = this.preserveImageAlt ? n.alt : undefined;
+    if (ref && "svg" in ref) {
+      const result = this.svgNode(p, ref.svg);
+      if (result[0]) {
+        if (alt !== undefined) result[0].alt = alt;
+        if (n.style.insetClip) result[0].insetClip = n.style.insetClip;
+        result[0].name = this.visualLabel(result[0].name, n.style.issues ?? []);
+      }
+      return result;
+    }
     if (!this.take(1)) return this.skip();
     if (!ref || !isWebImageSrc(ref.src)) {
       this.missingImages++;
-      return [this.gray(p, "Imagen no disponible")];
+      const placeholder = this.gray(p, "Imagen no disponible");
+      if (alt !== undefined) placeholder.alt = alt;
+      if (this.tree.v === 2) {
+        this.paint({ radius: n.style.radius, insetClip: n.style.insetClip }, p.w, p.h, placeholder);
+        placeholder.stroke = { color: PLACEHOLDER_STROKE, width: 1, align: "inside", style: "dashed" };
+      } else this.paint(n.style, p.w, p.h, placeholder);
+      return [placeholder];
     }
-    const node: NodeInput = turnNode({ type: "image", name: "Imagen", src: ref.src, fit: n.fit, x: p.x, y: p.y, width: p.w, height: p.h }, p);
-    // Sin imagen de fondo ni fondo sobre la imagen: solo borde, radio, sombras, opacidad y desenfoques.
-    this.paint({ ...n.style, bg: undefined, bgImage: undefined, gradientStops: undefined, clipsContent: undefined }, p.w, p.h, node);
+    const node: NodeInput = turnNode({ type: "image", name: this.visualLabel(webLayerName(n.tag) ?? "Imagen", n.style.issues ?? []), src: ref.src, fit: n.fit, x: p.x, y: p.y, width: p.w, height: p.h, ...n.sizeLimits }, p);
+    if (alt !== undefined) node.alt = alt;
+    if (n.position && (n.position[0] !== 0.5 || n.position[1] !== 0.5)) {
+      const crop = n.fit === "cover" ? coverCrop(ref.width, ref.height, p.w, p.h, n.position) : undefined;
+      if (crop) node.crop = crop;
+      else node.imagePosition = n.position;
+    }
+    this.paint(n.style, p.w, p.h, node);
     this.images++;
     return [node];
   }
 
-  private inlineSvg(box: WebBox, text: string, origin: Origin, rot?: number): NodeInput[] {
-    const p = this.place(box, origin, rot);
+  private inlineSvg(box: WebBox, text: string, origin: Origin, rot?: number, flipX?: true, partial?: true): NodeInput[] {
+    const p = this.place(box, origin, rot, flipX);
     if (!p || p.w <= 0 || p.h <= 0) return this.skip();
-    return this.svgNode(p, text);
+    const layers = this.svgNode(p, text);
+    if (layers[0]?.type === "frame" && partial) layers[0].name = this.visualLabel(layers[0].name, ["svg"]);
+    return layers;
   }
 
   /** SVG → frame de vectores escalado a su caja (`svgToNode`); si no se puede, rectángulo gris (aviso). */
   private svgNode(p: Placed, text: string): NodeInput[] {
     if (this.full) return this.skip();
-    let converted: { node: NodeInput; nodes: number } | null = null;
+    let converted: NodeInput | null = null;
     if (text.length > 0 && text.length <= WEB_LIMITS.maxSvgChars) {
       try {
-        const r = svgToNode(text, { name: "SVG", x: 0, y: 0 });
-        converted = { node: r.node, nodes: r.stats.nodes };
+        converted = svgToNode(text, { name: "SVG", x: 0, y: 0 }).node;
       } catch {
         converted = null;
       }
     }
-    if (!converted) {
+    const kids = converted ? sanitizeSvg(converted.children ?? []) : [];
+    if (!converted || kids.length === 0) {
       if (!this.take(1)) return this.skip();
       this.missingImages++;
-      return [this.gray(p, "Imagen no disponible")];
+      return [this.gray(p, this.tree.v === 2 ? "SVG no disponible" : "Imagen no disponible")];
     }
-    const kids = sanitizeSvg(converted.node.children ?? []);
     const count = countNodes(kids) + 1;
     if (!this.take(count)) return this.skip();
-    const w0 = typeof converted.node.width === "number" ? converted.node.width : p.w;
-    const h0 = typeof converted.node.height === "number" ? converted.node.height : p.h;
+    const w0 = typeof converted.width === "number" ? converted.width : p.w;
+    const h0 = typeof converted.height === "number" ? converted.height : p.h;
     // Escala uniforme centrada (lo que hace el navegador con preserveAspectRatio por defecto).
     const s = w0 > 0 && h0 > 0 ? Math.min(p.w / w0, p.h / h0) : 1;
     const dx = (p.w - w0 * s) / 2, dy = (p.h - h0 * s) / 2;
     const scaled = Math.abs(s - 1) < 1e-3 && Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01 ? kids : kids.map((k) => scaleNode(k, s, dx, dy));
     const frame: NodeInput = turnNode({ type: "frame", name: "SVG", x: p.x, y: p.y, width: p.w, height: p.h, clip: true }, p);
-    if (converted.node.opacity !== undefined) frame.opacity = converted.node.opacity;
+    if (converted.opacity !== undefined) frame.opacity = converted.opacity;
     if (scaled.length > 0) frame.children = scaled;
     this.svgs++;
     return [frame];
   }
 
   private placeholder(n: Extract<WebNode, { k: "placeholder" }>, origin: Origin): NodeInput[] {
-    const p = this.place(n.box, origin, n.rot);
+    const p = this.place(n.box, origin, n.rot, n.flipX);
     if (!p || p.w <= 0 || p.h <= 0) return this.skip();
     if (!this.take(1)) return this.skip();
     this.placeholders++;
-    return [
-      turnNode({
+    const node: NodeInput = turnNode({
         type: "rect",
-        name: PLACEHOLDER_NAMES[n.tag],
+        name: this.tree.v === 2 ? `${PLACEHOLDER_NAMES[n.tag]} no disponible` : PLACEHOLDER_NAMES[n.tag],
         x: p.x,
         y: p.y,
         width: p.w,
         height: p.h,
         fill: GRAY,
         stroke: { color: PLACEHOLDER_STROKE, width: 1, align: "inside", style: "dashed" },
-      }, p),
-    ];
+      }, p);
+    return [node];
   }
 
   private field(n: Extract<WebNode, { k: "field" }>, origin: Origin): NodeInput[] {
-    const p = this.place(n.box, origin, n.rot);
+    const p = this.place(n.box, origin, n.rot, n.flipX);
     if (!p || p.w <= 0 || p.h <= 0) return this.skip();
     if (n.control) return this.control(n, p);
     const text = n.text.trim().length > 0 ? n.text : "";
@@ -684,7 +798,7 @@ class Converter {
     const top = n.tag === "textarea" && n.pad !== undefined;
     const frame: NodeInput = turnNode({
       type: "frame",
-      name: webLayerName(n.tag) ?? "Campo",
+      name: this.visualLabel(webLayerName(n.tag) ?? "Campo", n.style.issues ?? []),
       x: p.x,
       y: p.y,
       width: p.w,
@@ -696,8 +810,9 @@ class Converter {
     }, p);
     // Botón de solo texto: su `text-align` (los del navegador centran; una fila de menú alinea a la izquierda).
     if (n.tag === "button") frame.justify = n.font.align === "left" ? "start" : n.font.align === "right" ? "end" : "center";
-    this.paint(n.style, p.w, p.h, frame);
-    const kids: NodeInput[] = [];
+    const { bgSvg } = this.paint(n.style, p.w, p.h, frame);
+    const kids: NodeInput[] = bgSvg === null ? [] : this.svgNode({ x: 0, y: 0, w: p.w, h: p.h }, bgSvg);
+    kids.forEach((child) => child.absolute = true);
     if (text) {
       const label: NodeInput = { type: "text", text, width: n.tag === "button" ? "hug" : "fill", height: "hug" };
       this.textProps(n.font, label);
@@ -792,25 +907,33 @@ function localBox(box: WebBox, origin: Origin): WebBox {
   return { x: c.x - box.w / 2, y: c.y - box.h / 2, w: box.w, h: box.h };
 }
 
+function coverCrop(imageW: number, imageH: number, w: number, h: number, position: [number, number]): ImageCrop | undefined {
+  if (![imageW, imageH, w, h].every((v) => Number.isFinite(v) && v > 0)) return undefined;
+  const scale = Math.max(w / imageW, h / imageH);
+  const visibleW = Math.min(1, w / (imageW * scale)), visibleH = Math.min(1, h / (imageH * scale));
+  const crop = { x: (1 - visibleW) * position[0], y: (1 - visibleH) * position[1], w: visibleW, h: visibleH };
+  return isValidCrop(crop) ? crop : undefined;
+}
+
 /** Borde de una caja: uniforme → un `stroke`; por lados → uno por (color, ancho) con `sides`. */
-function strokeOf(style: WebStyle): Stroke | Stroke[] | null {
+function strokeOf(style: WebStyle, boxEdge = false): Stroke | Stroke[] | null {
   const b = style.border;
   if (!b) return null;
   const SIDES: StrokeSide[] = ["top", "right", "bottom", "left"];
-  const sides = SIDES.map((side, i) => ({ side, w: r2(clamp(b.w[i]!, 0, 1000)), c: safeHex(b.c[i]) }))
+  const sides = SIDES.map((side, i) => ({ side, w: r2(clamp(b.w[i]!, 0, 1000)), c: safeHex(b.c[i]), style: b.styles?.[i] ?? b.style }))
     .filter((s) => s.w > 0 && s.c && !(s.c.length === 9 && s.c.endsWith("00")));
   if (sides.length === 0) return null;
-  if (sides.length === 4 && sides.every((s) => s.w === sides[0]!.w && s.c === sides[0]!.c)) {
-    const stroke: Stroke = { color: sides[0]!.c!, width: sides[0]!.w, align: "inside" };
-    if (b.style !== "solid") stroke.style = b.style;
+  if (sides.length === 4 && sides.every((s) => s.w === sides[0]!.w && s.c === sides[0]!.c && s.style === sides[0]!.style)) {
+    const stroke: Stroke = { color: sides[0]!.c!, width: sides[0]!.w, align: "inside", ...(boxEdge ? { boxEdge: true } : {}) };
+    if (sides[0]!.style !== "solid") stroke.style = sides[0]!.style;
     return stroke;
   }
   const groups = new Map<string, Stroke>();
   for (const s of sides) {
-    const key = `${s.c}|${s.w}`;
+    const key = `${s.c}|${s.w}|${s.style}`;
     const g = groups.get(key);
     if (g) g.sides!.push(s.side);
-    else groups.set(key, { color: s.c!, width: s.w, sides: [s.side], align: "inside" });
+    else groups.set(key, { color: s.c!, width: s.w, sides: [s.side], align: "inside", ...(boxEdge ? { boxEdge: true, ...(s.style === "solid" ? {} : { style: s.style }) } : {}) });
   }
   const list = [...groups.values()];
   return list.length === 1 ? list[0]! : list;
@@ -873,6 +996,9 @@ const PAGE_TAGS = new Set(["html", "body"]);
 /** Convierte el árbol validado (`parseWebTree`) en el frame raíz de la importación. */
 export function webTreeToNode(tree: WebTree, options: WebImportOptions): WebImportResult {
   const root = tree.root;
+  if (tree.v === 2 && root.k === "box" && root.children.length === 0 && Object.keys(root.style).length === 0) {
+    throw new WebTreeError("empty", "la página no tiene nada que importar");
+  }
   const element = options.element ?? !("tag" in root && PAGE_TAGS.has(root.tag));
   const finite = (v: number | undefined) => (typeof v === "number" && Number.isFinite(v) ? clamp(v, -MAX_COORD, MAX_COORD) : 0);
   const pageH = Math.min(tree.page.h, WEB_LIMITS.maxPageHeight);
@@ -881,7 +1007,7 @@ export function webTreeToNode(tree: WebTree, options: WebImportOptions): WebImpo
   const width = element ? root.box.w : tree.viewport.w;
   const height = element ? Math.min(root.box.h, WEB_LIMITS.maxPageHeight) : pageH;
   const lane = options.lane === true;
-  const conv = new Converter(tree, options.images, origin.y + height, options.fonts, lane ? MAX_WEB_CREATED_LANE : MAX_WEB_CREATED);
+  const conv = new Converter(tree, options.images, origin.y + height, options.fonts, lane ? MAX_WEB_CREATED_LANE : MAX_WEB_CREATED, options.preserveImageAlt);
 
   const useElementAsFrame = element && options.useElementAsFrame === true;
   const keepRootBox = useElementAsFrame && root.k === "box";
@@ -916,8 +1042,10 @@ export function webTreeToNode(tree: WebTree, options: WebImportOptions): WebImpo
   if (tree.counts.cut.height && tree.page.measuredH > WEB_LIMITS.maxPageHeight) warnings.push(WEB_WARNINGS.height(tree.page.measuredH));
   if (cutNodes) warnings.push(WEB_WARNINGS.nodes(conv.nodes, lane ? WEB_LIMITS_LANE.maxNodes : WEB_LIMITS.maxNodes));
   if (tree.counts.partialSvgs) warnings.push(WEB_WARNINGS.partialSvgs(tree.counts.partialSvgs));
+  if (conv.visualIssues.size > 0) warnings.push(WEB_WARNINGS.visual([...conv.visualIssues].map(([kind, count]) => `${VISUAL_NAMES[kind].toLowerCase()} (${thousands(count)})`).join(", ")));
+  if (conv.layoutIssues.size > 0) warnings.push(WEB_WARNINGS.layout([...conv.layoutIssues].map(([kind, count]) => `${VISUAL_NAMES[kind].toLowerCase()} (${thousands(count)})`).join(", ")));
   if (conv.missingImages > 0) warnings.push(WEB_WARNINGS.images(conv.missingImages));
-  if (conv.unknownFonts.size > 0) warnings.push(WEB_WARNINGS.fonts(conv.unknownFonts.size));
+  if (conv.unknownFonts.size > 0) warnings.push(tree.v === 2 ? WEB_WARNINGS.unavailableFonts(conv.unknownFonts.size, conv.usedInter) : WEB_WARNINGS.fonts(conv.unknownFonts.size));
   if (conv.gradients > 0) warnings.push(WEB_WARNINGS.gradients(conv.gradients));
   if (conv.placeholders > 0) warnings.push(WEB_WARNINGS.placeholders(conv.placeholders));
   if (conv.mixed > 0) warnings.push(WEB_WARNINGS.mixed(conv.mixed));

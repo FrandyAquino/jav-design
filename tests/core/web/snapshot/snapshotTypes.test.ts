@@ -8,6 +8,7 @@ import {
   SNAPSHOT_LIMITS,
   SNAPSHOT_STYLE_INDEX,
   SNAPSHOT_STYLES,
+  SNAPSHOT_RECORDED_STYLE_COUNT,
   SnapshotError,
   type SnapshotLayout,
   snapshotStyle,
@@ -32,8 +33,8 @@ const LONGHANDS = new Set([
   "border-top-style", "border-right-style", "border-bottom-style", "border-left-style",
   "border-top-color", "border-right-color", "border-bottom-color", "border-left-color",
   "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius",
-  "border-collapse", "border-image-source", "bottom", "box-shadow", "box-sizing", "caret-color", "clip-path",
-  "color", "column-count", "column-gap", "content-visibility", "cursor", "direction", "display", "fill",
+  "border-collapse", "border-image-source", "bottom", "box-shadow", "box-sizing", "caret-color", "clip", "clip-path",
+  "color", "column-count", "column-gap", "content", "content-visibility", "cursor", "direction", "display", "fill",
   "filter", "flex-basis", "flex-direction", "flex-grow", "flex-shrink", "flex-wrap", "float",
   "font-family", "font-feature-settings", "font-kerning", "font-size", "font-stretch", "font-style",
   "font-variant-caps", "font-variant-numeric", "font-variation-settings", "font-weight",
@@ -74,8 +75,8 @@ const SHORTHANDS = new Set([
  */
 const SERIALIZED_SHORTHANDS = new Set(["white-space"]);
 
-test("SNAPSHOT_STYLES: ≤ 60 longhands en minúsculas, sin duplicados, sin `--` ni shorthands", () => {
-  assert.ok(SNAPSHOT_STYLES.length <= 60, `${SNAPSHOT_STYLES.length} propiedades`);
+test("SNAPSHOT_STYLES: ≤ 78 longhands en minúsculas, sin duplicados, sin `--` ni shorthands", () => {
+  assert.ok(SNAPSHOT_STYLES.length <= 78, `${SNAPSHOT_STYLES.length} propiedades`);
   assert.equal(new Set(SNAPSHOT_STYLES).size, SNAPSHOT_STYLES.length, "duplicados");
   for (const p of SNAPSHOT_STYLES) {
     assert.ok(!p.startsWith("--"), `${p}: una variable CSS tumba la llamada`);
@@ -187,7 +188,9 @@ test("las grabaciones tienen la forma cruda esperada (`captureSnapshot` con SNAP
     const r = read(f.replace(/\.json$/, ""));
     assert.equal(r.format, SNAPSHOT_RECORDING_FORMAT, f);
     const m = meta(r);
-    assert.deepEqual(m.params, JSON.parse(JSON.stringify(SNAPSHOT_CAPTURE_PARAMS)), `${f}: params`);
+    const columns = isRec(m.params) ? m.params.computedStyles : undefined;
+    const legacy = Array.isArray(columns) && columns.length === SNAPSHOT_RECORDED_STYLE_COUNT;
+    assert.deepEqual(m.params, { ...SNAPSHOT_CAPTURE_PARAMS, computedStyles: legacy ? SNAPSHOT_STYLES.slice(0, SNAPSHOT_RECORDED_STYLE_COUNT) : SNAPSHOT_STYLES }, `${f}: params`);
     assert.match(String(m.chromeVersion), /^\d+\.\d+\.\d+\.\d+$/, `${f}: versión`);
     assert.equal(m.blocked, 0, `${f}: peticiones bloqueadas`);
     assert.ok(r.helper === null || (typeof r.helper === "string" && r.helper.length <= SNAPSHOT_LIMITS.maxHelperChars), `${f}: helper`);
@@ -207,7 +210,7 @@ test("las grabaciones tienen la forma cruda esperada (`captureSnapshot` con SNAP
       const l = layout.nodeIndex!.length;
       for (const k of ["styles", "bounds", "text", "paintOrders", "offsetRects", "scrollRects", "clientRects"]) assert.equal(layout[k]!.length, l, `${f}: layout.${k}`);
       assert.ok(layout.nodeIndex!.every((i) => Number.isInteger(i) && (i as number) >= 0 && (i as number) < n), `${f}: layout.nodeIndex`);
-      assert.ok(layout.styles!.every((row) => Array.isArray(row) && (row.length === 0 || row.length === SNAPSHOT_STYLES.length) && row.every((s) => inRange(s, S))), `${f}: layout.styles`);
+      assert.ok(layout.styles!.every((row) => Array.isArray(row) && (row.length === 0 || row.length === SNAPSHOT_RECORDED_STYLE_COUNT || row.length === SNAPSHOT_STYLES.length) && row.every((s) => inRange(s, S))), `${f}: layout.styles`);
       assert.ok(layout.bounds!.every(rect) && layout.offsetRects!.every(rect), `${f}: rectángulos`);
       const boxes = d.textBoxes as Record<string, unknown[]>;
       const t = boxes.layoutIndex!.length;

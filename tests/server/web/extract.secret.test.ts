@@ -13,7 +13,8 @@ import { WEB_SECRET_MASK, parseWebTree, type WebNode, type WebTree } from "../..
 import { type CdpParams, type RawCdpClient, createRawCdp } from "../../../src/server/web/cdp.ts";
 import { launchChrome } from "../../../src/server/web/chrome.ts";
 import { extractExpression } from "../../../src/server/web/extract.ts";
-import { captureSnapshotBytes, prepareSnapshotSession, runSnapshotHelper } from "../../../src/server/web/snapshot.ts";
+import { collectLiveResources, createResourceCollector } from "../../../src/server/web/liveResources.ts";
+import { captureSnapshotBytes, prepareSnapshotSession, runSnapshotHelper, selectorBackendNodeId } from "../../../src/server/web/snapshot.ts";
 
 const chromePath = process.env.CHROME_PATH;
 const hasChrome = (() => {
@@ -40,6 +41,7 @@ interface Page {
   cdp: RawCdpClient;
   sessionId: string;
   contextId: number;
+  frameId: string;
 }
 
 /** Abre `html` en un Chrome aislado, con un mundo aislado como el del importador, y lo cierra siempre. */
@@ -56,7 +58,7 @@ async function withPage<T>(html: string, run: (p: Page) => Promise<T>): Promise<
     const frameId = String(rec(rec((await s("Page.getFrameTree")).frameTree).frame).id);
     await s("Page.setDocumentContent", { frameId, html });
     const world = await s("Page.createIsolatedWorld", { frameId, worldName: "jav-prueba", grantUniveralAccess: false });
-    return await run({ cdp, sessionId, contextId: Number(world.executionContextId) });
+    return await run({ cdp, sessionId, contextId: Number(world.executionContextId), frameId });
   } finally {
     cdp.close();
     await chrome.kill();
@@ -70,10 +72,12 @@ async function extractV1(p: Page): Promise<string> {
 }
 
 /** JSON del extractor v2 por el camino real: snapshot → plan → ayudante en el mundo aislado → árbol. */
-async function extractV2Json(p: Page): Promise<string> {
+async function extractV2Json(p: Page, selector?: string): Promise<string> {
+  const target = { sessionId: p.sessionId, contextId: p.contextId };
+  const id = selector ? await selectorBackendNodeId(p.cdp, target, selector) : undefined;
   const bytes = await captureSnapshotBytes(p.cdp, p.sessionId);
-  const planned = planDecode(JSON.parse(new TextDecoder().decode(bytes)), { viewport: { w: 800, h: 600 } });
-  const helper = await runSnapshotHelper(p.cdp, { sessionId: p.sessionId, contextId: p.contextId }, planned.plan);
+  const planned = planDecode(JSON.parse(new TextDecoder().decode(bytes)), { viewport: { w: 800, h: 600 }, ...(id ? { selectorBackendId: id } : {}) });
+  const helper = await runSnapshotHelper(p.cdp, target, planned.plan, undefined, id);
   return finishDecode(planned, helper.json);
 }
 
@@ -244,7 +248,7 @@ function assertSvgMeta(json: string, extractor: string): void {
   assert.doesNotMatch(svg, /aria-|data-|title|desc|metadata|style|onclick|role/i, `${extractor}: sin atributos ni elementos fuera de la lista`);
   const doc = importedDoc(tree);
   assert.doesNotMatch(doc, /CANARIO-066/, `${extractor}: ningún canario en el documento`);
-  assert.ok(JSON.parse(doc) && doc.includes('"SVG"'), `${extractor}: el SVG entra como vectores`);
+  assert.match(doc, /"type":"path"/, `${extractor}: el SVG entra como vectores`);
 }
 
 test("v1: el SVG en línea sale con lista blanca (aria, title, data, desc, metadata, style, ids) (C2)", withChrome, async () => {
@@ -253,6 +257,83 @@ test("v1: el SVG en línea sale con lista blanca (aria, title, data, desc, metad
 
 test("v2: el SVG en línea sale con lista blanca por el camino real del ayudante (C2)", withChrome, async () => {
   assertSvgMeta(await withPage(SVG_META, extractV2Json), "v2");
+});
+
+test("v2: avisa si la pintura de una clase en un símbolo se confunde con la herencia del original", withChrome, async () => {
+  const html = `<!doctype html>
+    <style>.pintura { fill: #224466 }</style>
+    <svg aria-hidden="true" fill="#224466" style="position:absolute;width:0;height:0">
+      <defs><symbol id="sprite" viewBox="0 0 20 20"><path class="pintura" d="M2 2H18V18Z"/></symbol></defs>
+    </svg>
+    <svg id="icon" width="20" height="20" viewBox="0 0 20 20"><use fill="#aa2211" href="#sprite" width="20" height="20"/></svg>`;
+  await withPage(html, async page => {
+    const styles = await page.cdp.send("Runtime.evaluate", {
+      expression: `['.pintura', '#sprite', '#icon use'].map(s => getComputedStyle(document.querySelector(s)).fill)`,
+      returnByValue: true,
+    }, page.sessionId);
+    assert.deepEqual(rec(styles.result).value, ["rgb(34, 68, 102)", "rgb(34, 68, 102)", "rgb(170, 34, 17)"]);
+    for (const selector of [undefined, "#icon"]) {
+      const tree = parseWebTree(await extractV2Json(page, selector));
+      assert.ok([...walk(tree.root)].some(node => node.k === "svg" && node.partialSvg));
+      assert.ok((tree.counts.partialSvgs ?? 0) >= 1);
+      assert.doesNotMatch(tree.svgs.join(), /pintura|sprite/);
+    }
+  });
+});
+
+test("v2: SVG de un sprite local permite editar trazados en la selección y en la página", withChrome, async () => {
+  const html = `<!doctype html>
+    <svg aria-hidden="true" style="position:absolute;width:0;height:0">
+      <defs><symbol id="CANARIO-SPRITE" viewBox="0 0 20 20"><path d="M2 2H18V18Z" fill="currentColor"/></symbol></defs>
+    </svg>
+    <svg id="icon" style="color:#117733" width="20" height="20" viewBox="0 0 20 20"><use href="#CANARIO-SPRITE" width="20" height="20"/></svg>`;
+  await withPage(html, async (page) => {
+    for (const selector of [undefined, "#icon"]) {
+      const json = await extractV2Json(page, selector);
+      assert.doesNotMatch(json, /CANARIO-SPRITE/);
+      const tree = parseWebTree(json);
+      assert.ok(tree.svgs.some((svg) => /<use[^>]*href="#j\d+"/.test(svg) && svg.includes("M2 2H18V18Z")));
+      const doc = importedDoc(tree);
+      assert.match(doc, /"type":"path"/);
+      assert.match(doc, /#117733/i);
+    }
+  });
+});
+
+test("v2: currentSrc de blob y SVG data se materializan sin nuevas peticiones", withChrome, async () => {
+  await withPage("<article><img id='blob' width='30' height='25'><img id='data' width='30' height='25'></article>", async (page) => {
+    const { cdp, sessionId, frameId } = page;
+    const collector = await createResourceCollector(cdp, sessionId);
+    try {
+      let requests = 0;
+      cdp.on("Network.requestWillBeSent", (_p, sid) => { if (sid === sessionId) requests++; });
+      const result = await cdp.send("Runtime.evaluate", {
+        expression: `(async () => {
+          const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M1 1H9V9Z"/></svg>';
+          const blob = document.querySelector('#blob');
+          const data = document.querySelector('#data');
+          const pixels = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jf1sAAAAASUVORK5CYII='), (byte) => byte.charCodeAt(0));
+          blob.src = URL.createObjectURL(new Blob([pixels], { type: 'image/png' }));
+          data.src = 'data:image/svg+xml,' + encodeURIComponent(svg);
+          await Promise.all([blob.decode(), data.decode()]);
+          return [blob.currentSrc, data.currentSrc];
+        })()`,
+        awaitPromise: true, returnByValue: true,
+      }, sessionId);
+      const sources = rec(result.result).value as string[];
+      assert.ok(sources[0]?.startsWith("blob:"));
+      const before = requests;
+      for (const scope of [undefined, "article"]) {
+        const tree = parseWebTree(await extractV2Json(page, scope));
+        const captured = await collectLiveResources(collector, { images: tree.images, faces: [] }, { frameId });
+        assert.deepEqual(sources.map((src) => captured.images.get(tree.images.indexOf(src))?.contentType), ["image/png", "image/svg+xml"]);
+        assert.deepEqual(captured.warnings, []);
+      }
+      assert.equal(requests, before);
+    } finally {
+      collector.dispose();
+    }
+  });
 });
 
 // H1 (recheck): la etiqueta de un desplegable sale del ayudante POR IDENTIDAD, leyendo selección, estilo y texto en la

@@ -11,8 +11,8 @@ import { commentSafe, cssSafe, isSafeFont, isSafeThemeId } from "../model/safe.t
 import { aliasTarget, isDarkMode } from "../model/themes.ts";
 import { applyTheme, defaultModes, modesAt } from "../render/theme.ts";
 import { iconComponent } from "../render/icons.ts";
-import { cssText, DEFAULT_FONT, defaultSize, parentLayoutOf, safeFont, safeSrc, SIDE_OFFSET, strokeShadows, textClampStyle } from "../render/style.ts";
-import { blurPx, boxShadows, fillCss, gradientCss, outlineCss, type ColorFormat } from "../render/paint.ts";
+import { cssText, DEFAULT_FONT, defaultSize, insetClipCss, parentLayoutOf, safeFont, safeSrc, SIDE_OFFSET, strokeShadows, textClampStyle } from "../render/style.ts";
+import { blurPx, boxEdgeCss, boxShadows, fillCss, gradientCss, imagePositionCss, outlineCss, type ColorFormat } from "../render/paint.ts";
 import { isCssGradient, paintsOf, strokesOf } from "../model/paints.ts";
 import { fontSlug } from "../render/googleFonts.ts";
 import { codeRoots, DEFAULT_PAGE_BACKGROUND, escapeHtml, EXTERNAL_LINK_ATTRS, externalizeImages, fontHead, htmlComment, htmlDocument, isExternalHref, layerAttr, linkOf, OMITTED_LINK_NOTE, usesBlend } from "./exportHtml.ts";
@@ -493,7 +493,9 @@ class Builder {
   fill(node: JavNode): FillParts {
     const raw = paintProps(node).fill;
     // Los vectores pintan su relleno en un `div` recortado (`vectorFill`), nunca en la caja.
-    if (raw === undefined || raw === null || typeof raw === "string" || node.type === "text" || node.type === "icon" || node.type === "group" || isVector(node)) return NO_FILL;
+    if (node.type === "text" || node.type === "icon" || node.type === "group" || isVector(node)) return NO_FILL;
+    const edge = boxEdgeCss(this.doc, node, this.modes, this.cssColor);
+    if (!edge && (raw === undefined || raw === null || typeof raw === "string")) return NO_FILL;
     const layered = fillCss(this.doc, node, this.modes, this.cssColor);
     if (layered.layers) {
       const layers = layered.layers.map((l) => {
@@ -505,10 +507,17 @@ class Builder {
       // Las capas van debajo (-z-10) pero encima del `box-shadow` del nodo: lo interior va en una capa arriba.
       const inset = this.edgeShadows(node).filter(isInset);
       if (inset.length) layers.push({ boxShadow: inset.join(", ") });
+      if (edge) layers.push(edge);
       return { classes: ["isolate"], style: null, layers };
     }
+    if (edge) {
+      const style: InlineStyle = {};
+      if (layered.background) style.background = layered.background;
+      if (layered.backgroundBlendMode) style.backgroundBlendMode = layered.backgroundBlendMode;
+      return { classes: ["isolate"], style, layers: [edge] };
+    }
     const own = node.type === "image" ? fillCss(this.doc, { ...node, src: undefined }, this.modes, this.cssColor) : layered;
-    return this.paintParts(raw, own);
+    return raw === undefined || raw === null ? NO_FILL : this.paintParts(raw, own);
   }
 
   /** Un solo sólido o degradado limpio → clase; si no, `background` en línea (lo comparten `fill` y `vectorFill`). */
@@ -556,6 +565,7 @@ class Builder {
     const c: string[] = [];
     const strokes = node.type === "text" ? [] : strokesOf(paintProps(node).stroke);
     const solid = strokes.filter((s) => {
+      if (s.boxEdge && (s.align ?? "inside") === "inside") return false;
       if (s.visible === false || s.style === "dashed" || s.style === "dotted" || typeof s.color !== "string") return false;
       const w = resolveNumber(this.doc, s.width, 1, this.modes);
       return Number.isFinite(w) && w > 0;
@@ -569,7 +579,7 @@ class Builder {
       if (all.length) c.push(`shadow-[${arb(all.join(", "))}]`);
     }
     const outline = outlineCss(this.doc, node, this.modes, this.cssColor);
-    const dashed = strokes.find((s) => s.visible !== false && (s.style === "dashed" || s.style === "dotted") && typeof s.color === "string");
+    const dashed = strokes.find((s) => !(s.boxEdge && (s.align ?? "inside") === "inside") && s.visible !== false && (s.style === "dashed" || s.style === "dotted") && typeof s.color === "string");
     if (outline && dashed) {
       const w = resolveNumber(this.doc, dashed.width, 1, this.modes);
       const offset = Number.parseFloat(String(outline.outlineOffset));
@@ -770,6 +780,7 @@ class Builder {
     if (node.visible === false) c.push("hidden");
     if (node.opacity !== undefined && node.opacity < 1) c.push(`opacity-[${node.opacity}]`);
     c.push(...overflowClasses(node));
+    if (node.insetClip) c.push(`[clip-path:${insetClipCss(node.insetClip).replaceAll(" ", "_")}]`);
 
     if (node.type === "frame") {
       const layout = node.layout ?? "none";
@@ -1223,7 +1234,8 @@ class Generator {
     if (paint.layers && !classes.includes("absolute") && !classes.includes("relative")) classes.push("relative");
     // Grupo de máscara: `clip-path` o `mask-*` en línea (datos, nunca en `className`). Sin máscara, `null`.
     const groupMask = node.type === "group" && node.visible !== false ? maskGroupCss(this.doc, node, own) : null;
-    const style = this.st(groupMask ? { ...(paint.style ?? {}), ...groupMask } : paint.style);
+    const objectPosition = node.type === "image" && node.imagePosition && !isValidCrop(node.crop) ? { objectPosition: imagePositionCss(node.imagePosition) } : null;
+    const style = this.st(groupMask || objectPosition ? { ...(paint.style ?? {}), ...groupMask, ...objectPosition } : paint.style);
     const responsiveLayerCount=this.responsive.ids.has(node.id)?this.responsive.layerCounts.get(node.id)??0:0;
     const layers = responsiveLayerCount ? Array.from({length:responsiveLayerCount},(_,i)=>`${indent}  <div ${this.hidden} ${this.cls([responsiveClass(node.id+'#paint'+i)])}${this.end('div')}`) : (paint.layers ?? []).map((l) => `${indent}  <div ${this.hidden} ${this.cls([LAYER_CLASSES])}${this.st(l)}${this.end("div")}`);
     const label = (node.name && (node.type === "frame" || node.type === "group") ? ` ${this.at("data-name", node.name)}` : "") + mark.attrs;
@@ -1274,10 +1286,10 @@ class Generator {
       // En modo capas la imagen es una capa más (un `<img>` no puede tener hijos).
       if (layers.length) {
         const imgClasses = classes.filter((cl) => !cl.startsWith("object-"));
-        return `${indent}<div role="img" ${this.at("aria-label", node.name ?? "")} ${this.cls(imgClasses)}${mark.attrs}>\n${layers.join("\n")}\n${indent}</div>`;
+        return `${indent}<div role="img" ${this.at("aria-label", node.alt ?? node.name ?? "")} ${this.cls(imgClasses)}${style}${mark.attrs}>\n${layers.join("\n")}\n${indent}</div>`;
       }
       if (isValidCrop(node.crop)) return this.croppedImage(node, node.crop, classes, style, indent, own, mark.attrs);
-      return `${indent}<img ${this.at("src", safeSrc(this.doc, node.src, own) ?? "")} ${this.at("alt", node.name ?? "")} ${this.cls(classes)}${style}${mark.attrs}${this.end("img")}`;
+      return `${indent}<img ${this.at("src", safeSrc(this.doc, node.src, own) ?? "")} ${this.at("alt", node.alt ?? node.name ?? "")} ${this.cls(classes)}${style}${mark.attrs}${this.end("img")}`;
     }
     const tag = link ? "a" : "div";
     // Frame slot del componente que se está escribiendo: dentro va su prop (nunca vacío autocerrado).
@@ -1308,7 +1320,7 @@ class Generator {
     // `absolute` (frame libre) ya es bloque contenedor; `relative` junto a `absolute` ganaría en Tailwind v4.
     if (!boxClasses.includes("absolute") && !boxClasses.includes("relative")) boxClasses.push("relative");
     boxClasses.push("overflow-hidden");
-    const img = `${indent}  <img ${this.at("src", safeSrc(this.doc, node.src, modes) ?? "")} ${this.at("alt", node.name ?? "")} ${this.cls(["absolute max-w-none"])}${this.st(imgStyle)}${this.end("img")}`;
+    const img = `${indent}  <img ${this.at("src", safeSrc(this.doc, node.src, modes) ?? "")} ${this.at("alt", node.alt ?? node.name ?? "")} ${this.cls(["absolute max-w-none"])}${this.st(imgStyle)}${this.end("img")}`;
     return `${indent}<div ${this.cls(boxClasses)}${style}${attrs}>\n${img}\n${indent}</div>`;
   }
 

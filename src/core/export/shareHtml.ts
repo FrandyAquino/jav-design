@@ -5,11 +5,11 @@
 // Al final, `validateShareHtml` revisa el resultado con una lista blanca de etiquetas, atributos, enlaces y `url()`:
 // lo que no encaje no se guarda (defensa en profundidad además del CSP y del sandbox de la respuesta).
 import { cloneDocumentData } from "../model/clone.ts";
-import type { JavDocument, JavNode, JavPage, ThemeModes } from "../model/types.ts";
+import { STATIC_SEMANTICS, type JavDocument, type JavNode, type JavPage, type ThemeModes } from "../model/types.ts";
 import { ICON_PATH_PATTERN, type IconGlyph, type IconResolver } from "../render/iconSets.ts";
 import { resolveColor } from "../render/resolve.ts";
 import { defaultModes } from "../render/theme.ts";
-import { DEFAULT_PAGE_BACKGROUND, escapeHtml, EXTERNAL_LINK_ATTRS, exportHtmlCode, usesBlend } from "./exportHtml.ts";
+import { DEFAULT_PAGE_BACKGROUND, escapeHtml, EXTERNAL_LINK_ATTRS, exportHtmlCode, STATIC_ROLES, usesBlend } from "./exportHtml.ts";
 
 /** Marcador del `<header>` donde la vista del servidor pone el botón de descarga (en el archivo descargado no hay nada). */
 export const SHARE_ACTIONS_MARK = "<!--jav-share-actions-->";
@@ -249,10 +249,11 @@ ${body.html}
 `;
 }
 
-const TAGS = new Set(["html", "head", "meta", "title", "style", "body", "header", "nav", "main", "section", "div", "span", "a", "p", "strong", "small", "svg", "path"]);
+const TAGS = new Set(["html", "head", "meta", "title", "style", "body", "header", "nav", "main", "section", "div", "span", "a", "p", "strong", "small", "svg", "path", ...STATIC_SEMANTICS]);
+const ROLES: ReadonlySet<string> = new Set(STATIC_ROLES);
 const VOID = new Set(["meta"]);
 const ATTRS = new Set([
-  "style", "class", "id", "lang", "charset", "name", "content", "http-equiv", "data-name", "aria-hidden", "aria-label", "href", "rel",
+  "style", "class", "id", "lang", "charset", "name", "content", "http-equiv", "data-name", "aria-hidden", "aria-label", "href", "rel", "role", "aria-level",
   "xmlns", "viewbox", "width", "height", "fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin", "stroke-dasharray", "d",
 ]);
 const IMAGE_URL = /^url\("data:image\/(?:png|jpe?g|gif|webp|avif|svg\+xml|bmp|x-icon|vnd\.microsoft\.icon|tiff|heic|heif);base64,[A-Za-z0-9+/=]+"\)$/i;
@@ -334,6 +335,7 @@ export function validateShareHtml(html: string, options: { responsive?: boolean;
     const attrs = selfClosing ? rawAttrs!.slice(0, -1) : rawAttrs!;
     const ATTR = /\s+([A-Za-z][A-Za-z0-9:-]*)(?:="([^"]*)")?/y;
     let pos = 0;
+    let role = "", headingLevel = "";
     const seen = new Set<string>();
     for (ATTR.lastIndex = 0; pos < attrs.length; ) {
       ATTR.lastIndex = pos;
@@ -359,7 +361,13 @@ export function validateShareHtml(html: string, options: { responsive?: boolean;
       }
       if (attr === "content" && seen.has("http-equiv") && value !== SHARE_META_CSP) check.problems.push("CSP del meta alterada");
       if (attr === "rel" && value !== "noopener noreferrer") check.problems.push("rel no permitido");
+      if (attr === "role") {
+        role = value;
+        if (name !== "div" || !ROLES.has(role)) check.problems.push("rol no permitido");
+      }
+      if (attr === "aria-level") headingLevel = value;
     }
+    if (role === "heading" ? !/^[1-6]$/.test(headingLevel) : seen.has("aria-level")) check.problems.push("nivel de encabezado no permitido");
     if (!selfClosing && !VOID.has(name) && !(options.tables && name === "col")) stack.push(name);
   }
   if (/[<>]/.test(rest.slice(last))) check.problems.push("< o > sueltos al final");

@@ -5,7 +5,9 @@
  * salen familia, peso, estilo y URLs absolutas http(s) (o `data:` de fuente) resueltas contra `base`; quien lo
  * use empareja esas URLs con lo que la página ya cargó (nunca pide nada nuevo).
  */
+import { isFontWeightRange } from "../model/fontInfo.ts";
 import { isSafeFont } from "../model/safe.ts";
+import type { DocumentFont } from "../model/types.ts";
 
 export const WEB_FONT_LIMITS = {
   maxCssChars: 2_000_000,
@@ -14,10 +16,7 @@ export const WEB_FONT_LIMITS = {
   maxUrlChars: 2048,
 } as const;
 
-export interface WebFontFace {
-  family: string; // isSafeFont, sin «$»
-  weight: number; // 1–1000 (de un rango variable, el inicio si 400 no cae dentro)
-  style: "normal" | "italic";
+export interface WebFontFace extends Pick<DocumentFont, "family" | "weight" | "weightRange" | "style"> {
   urls: string[];
 }
 
@@ -30,15 +29,19 @@ export function cleanFontFamily(raw: string): string | null {
   return v;
 }
 
-function weightOf(raw: string | undefined): number {
-  const v = (raw ?? "").trim().toLowerCase();
-  if (!v || v === "normal") return 400;
-  if (v === "bold") return 700;
-  const nums = v.split(/\s+/).map(Number).filter((n) => Number.isFinite(n) && n >= 1 && n <= 1000);
-  if (nums.length === 0) return 400;
-  // Fuente variable («100 900»): 400 si cae dentro (el peso que más se usa), si no el inicio.
-  if (nums.length >= 2) return nums[0]! <= 400 && nums[1]! >= 400 ? 400 : Math.round(nums[0]!);
-  return Math.round(nums[0]!);
+function weightOf(raw: string | undefined): Pick<WebFontFace, "weight" | "weightRange"> {
+  const tokens = (raw ?? "normal").trim().toLowerCase().split(/\s+/, 3);
+  const weights = tokens.map((token) => {
+    if (token === "normal") return 400;
+    if (token === "bold") return 700;
+    return /^[+-]?(?:\d*\.)?\d+(?:e[+-]?\d+)?$/.test(token) ? Number(token) : NaN;
+  });
+  if (isFontWeightRange(weights)) {
+    const [min, max] = weights;
+    return { weight: min <= 400 && max >= 400 ? 400 : Math.round(min), weightRange: weights };
+  }
+  const [first = NaN, last = first] = weights;
+  return { weight: weights.length <= 2 && first === last && first >= 1 && first <= 1000 ? Math.round(first) : 400 };
 }
 
 /** Valor de una propiedad dentro del cuerpo de la regla (la última gana, como en CSS). */
@@ -157,7 +160,7 @@ export function parseFontFaces(css: string, base: string): WebFontFace[] {
     const urls = urlsOf(src, base);
     if (urls.length === 0) continue;
     const style = /^\s*(?:italic|oblique)/i.test(prop(body, "font-style") ?? "") ? "italic" : "normal";
-    out.push({ family, weight: weightOf(prop(body, "font-weight")), style, urls });
+    out.push({ family, ...weightOf(prop(body, "font-weight")), style, urls });
   }
   return out;
 }

@@ -11,7 +11,7 @@ import { WEB_LIMITS } from "../../core/web/webTree.ts";
 import { WEB_SVG_ATTRS, WEB_SVG_ELEMENTS } from "../../core/web/webSvg.ts";
 import { SNAPSHOT_LIMITS } from "../../core/web/snapshot/snapshotTypes.ts";
 import { FONT_CAPTURE_LIMITS } from "./fonts.ts";
-import { type CleanSvgCopy, cleanSvgCopy, captureSvgCopy } from "./svgCopy.ts";
+import { type CleanSvgCopy, cleanSvgCopy, captureSvgCopy, svgLocalReference } from "./svgCopy.ts";
 
 /** Topes del ayudante. Los de `@font-face` son los de 025 (`FONT_CAPTURE_LIMITS`), los de SVG los de v1. */
 export interface SnapshotHelperOptions {
@@ -108,7 +108,7 @@ export function countExpression(max: number): string {
 
 /** Declaración para `Runtime.callFunctionOn`: `(opciones, ...nodos) → JSON`. */
 export function helperDeclaration(): string {
-  return `function () { ${PRELUDE} var a = Array.prototype.slice.call(arguments); return (${snapshotHelper.toString()})(a[0], a.slice(1), (${cleanSvgCopy.toString()}), (${captureSvgCopy.toString()})); }`;
+  return `function () { ${PRELUDE} var a = Array.prototype.slice.call(arguments); return (${snapshotHelper.toString()})(a[0], a.slice(1), (${cleanSvgCopy.toString()}), (${captureSvgCopy.toString()}), (${svgLocalReference.toString()})); }`;
 }
 
 /** Declaración para `Runtime.callFunctionOn`: `(max, maxScan) → Element[]` (sin `returnByValue`; ver `findTopLayer`). */
@@ -224,7 +224,7 @@ export function findTopLayer(max: number, maxScan: number): Element[] {
  * Ayudante (D2.3). `nodes` llega en el orden de `o.svg`, después `o.top` y después `o.select`; un hueco (`null`) es un objetivo que el
  * servidor no pudo resolver. Cada resultado va con su `backendNodeId`: nunca se empareja por orden fuera de aquí.
  */
-export function snapshotHelper(o: SnapshotHelperOptions, nodes: unknown[], clean: CleanSvgCopy, capture: typeof captureSvgCopy): string {
+export function snapshotHelper(o: SnapshotHelperOptions, nodes: unknown[], clean: CleanSvgCopy, capture: typeof captureSvgCopy, localReference: typeof svgLocalReference): string {
   const SVG_NS = "http://www.w3.org/2000/svg";
   const out: SnapshotHelperOutput = { v: 1, svg: [], top: [], backdrop: [], faces: [], missing: 0, select: [], topKnown: o.topKnown === true };
   const r2 = (n: number) => (Number.isFinite(n) ? Math.round(Math.max(0, Math.min(100000, n)) * 100) / 100 : 0);
@@ -243,19 +243,9 @@ export function snapshotHelper(o: SnapshotHelperOptions, nodes: unknown[], clean
     }
     try {
       if (!inert) inert = document.implementation.createDocument(SVG_NS, null, null);
-      let copy: Element;
-      let partial = false;
-      if (el.localName !== "svg" || o.selectedRoot !== undefined) {
-        const scoped = capture(el, inert, o, clean, id === o.selectedRoot);
-        if (!scoped) continue;
-        copy = scoped.copy;
-        partial = scoped.partial;
-      } else {
-        const all = el.querySelectorAll("*");
-        if (all.length + 1 > o.maxSvgElements) continue;
-        copy = inert.importNode(el, true);
-        clean(copy, o, [el, ...all]);
-      }
+      const scoped = capture(el, inert, o, clean, localReference, id === o.selectedRoot);
+      if (!scoped) continue;
+      const { copy, partial } = scoped;
       // Tamaño de la caja CSS sin transformar (no `getBoundingClientRect`, que es la caja girada).
       const cs = getComputedStyle(el);
       let w = parseFloat(cs.width);
@@ -351,19 +341,24 @@ export function snapshotHelper(o: SnapshotHelperOptions, nodes: unknown[], clean
   let faceChars = 0;
   let scanned = 0;
   const sheets: CSSStyleSheet[] = [];
+  const seenSheets = new Set<CSSStyleSheet>();
+  const addSheet = (sheet: CSSStyleSheet) => {
+    if (sheets.length >= o.maxSheets || seenSheets.has(sheet)) return;
+    seenSheets.add(sheet);
+    sheets.push(sheet);
+  };
   const docSheets = document.styleSheets;
-  for (let i = 0; i < docSheets.length && sheets.length < o.maxSheets; i++) sheets.push(docSheets[i]);
+  for (let i = 0; i < docSheets.length && sheets.length < o.maxSheets; i++) addSheet(docSheets[i]);
   const adopted = document.adoptedStyleSheets;
-  if (adopted) for (let i = 0; i < adopted.length && sheets.length < o.maxSheets; i++) sheets.push(adopted[i]);
+  if (adopted) for (let i = 0; i < adopted.length && sheets.length < o.maxSheets; i++) addSheet(adopted[i]);
   for (let i = 0; i < sheets.length && out.faces.length < o.maxFaceRules; i++) {
     const sheet = sheets[i];
-    let base = document.baseURI;
+    const base = sheet.href || document.baseURI;
     const stack: CSSRuleList[] = [];
     try {
-      base = sheet.href || document.baseURI;
       stack.push(sheet.cssRules);
     } catch {
-      continue; // hoja de otro origen: la lee el servidor de la respuesta
+      continue; // La captura en vivo conserva la política de lectura del CSSOM.
     }
     while (stack.length > 0 && out.faces.length < o.maxFaceRules && scanned < o.maxRulesScanned) {
       const rules = stack.pop() as CSSRuleList;
@@ -375,6 +370,11 @@ export function snapshotHelper(o: SnapshotHelperOptions, nodes: unknown[], clean
           if (faceChars + css.length > o.maxFaceChars) continue;
           faceChars += css.length;
           out.faces.push({ css, base });
+          continue;
+        }
+        if (rule.type === 3) {
+          const imported = (rule as CSSImportRule).styleSheet;
+          if (imported) addSheet(imported);
           continue;
         }
         const nested = (rule as CSSGroupingRule).cssRules;

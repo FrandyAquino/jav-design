@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="es">
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Catálogo local</title>
 <style>
   @font-face { font-family: PruebaLocal; src: url("/fonts/inter.woff2"); }
@@ -16,6 +17,16 @@
   h2 { margin: 0 }
   svg { vertical-align: middle }
   aside { height: 1500px }
+  .fidelity article { background: linear-gradient(90deg, #fbdf98 0%, #ed9357 35%, #744f95 100%); border-radius: 12px }
+  .fidelity article p { margin: 4px 0; letter-spacing: .6px }
+  html.whole, .whole body, .whole main { height: auto; overflow: visible }
+  .whole article { box-shadow: inset -2px -3px 0 #532f50 }
+  .whole .details { display: flex; align-items: center; gap: 8px }
+  .whole .details img { width: 40px; height: 24px; background: #eee }
+  .whole .details p { filter: contrast(1.01); clip-path: inset(0 round 4px) }
+  .whole .stamp { display: block; width: 26px; height: 20px; background: #ab4a23; transform: rotate(10deg) scaleX(-1) }
+  .whole .masked { width: 26px; height: 20px; mask-image: linear-gradient(#000,transparent) }
+  .whole .cards { grid-template-columns: minmax(0, 1fr) }
 </style>
 <main>
   <header>Catálogo</header>
@@ -31,7 +42,36 @@
   <footer>Fin del catálogo</footer>
 </main>
 <script>
-  history.replaceState({}, "", "#planes");
+  if (location.search.startsWith("?fidelity")) {
+    document.documentElement.className = location.search === "?fidelity-page" ? "fidelity whole" : "fidelity";
+    document.styleSheets[0].cssRules[0].style.setProperty("font-weight", "100 900");
+    const line = document.createElement("p");
+    line.append("Acceso ");
+    const strong = document.createElement("strong");
+    strong.textContent = "prioritario";
+    line.append(strong);
+    const card = document.querySelector("article");
+    card.append(line);
+    card.querySelector("img").srcset = "/pixel.png?sig=fixture-private-token 1x, /pixel.png?sig=fixture-private-retina 2x";
+    const art = document.createElement("canvas");
+    art.width = 16; art.height = 8;
+    const ctx = art.getContext("2d");
+    ctx.fillStyle = "#136f71"; ctx.fillRect(0, 0, 16, 8);
+    ctx.fillStyle = "#fff"; ctx.fillRect(4, 2, 3, 3);
+    if (document.documentElement.classList.contains("whole")) {
+      const details = document.createElement("section");
+      details.className = "details";
+      details.innerHTML = '<img alt="Recurso ausente" src="/m5-missing.png?sig=fixture-private-missing"><img src="/m5-icon.svg?sig=fixture-private-icon" width="40" height="24" alt="Sello de catálogo"><span class="stamp"></span><div class="masked">Contenido oculto M5</div><canvas width="24" height="16"></canvas><p>Texto contiguo editable</p>';
+      document.querySelector("aside").before(details);
+    }
+    art.toBlob(blob => {
+      const picture = new Image(32, 16);
+      picture.alt = "Muestra bicolor";
+      picture.src = URL.createObjectURL(blob);
+      card.append(picture);
+    });
+  }
+  history.replaceState({}, "", location.search + "#planes");
   document.querySelector("button").addEventListener("click", () => { document.title = "Activado"; });
 </script>
 </html>

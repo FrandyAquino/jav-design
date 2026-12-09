@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { siteBody, siteDocument } from "../../../src/core/export/site.ts";
+import { validateShareHtml } from "../../../src/core/export/shareHtml.ts";
+import { nodeStyle } from "../../../src/core/render/style.ts";
 import { blankDocument } from "../../../src/core/library/starter.ts";
 import type { NodeInput } from "../../../src/core/model/schema.ts";
 import { apply as applyMatrix, nodeMatrix } from "../../../src/core/model/transform.ts";
@@ -13,7 +16,7 @@ const CANARIO = "CANARIO-066-contraseña";
 const FONT = { families: ["Inter"], size: 16, weight: 400, italic: false, lineHeight: null, letterSpacing: 0, color: "rgb(17, 17, 17)", align: "left", transform: "none", decoration: "none" };
 const opts = { name: "localhost · Escritorio 1440", images: new Map() };
 const textAt = (x: number, y: number, w: number, h: number, extra: Record<string, unknown> = {}) => ({ k: "text", tag: "p", box: { x, y, w, h }, text: "Hola", font: FONT, mixed: false, ...extra });
-const card = (box: { x: number; y: number; w: number; h: number }, children: unknown[], extra: Record<string, unknown> = {}) => ({
+const card = <T>(box: { x: number; y: number; w: number; h: number }, children: T[], extra: Record<string, unknown> = {}) => ({
   k: "box", tag: "div", box, style: { bg: "rgb(240, 240, 240)" }, children, ...extra,
 });
 const field = (extra: Record<string, unknown> = {}) => ({
@@ -224,4 +227,132 @@ test("rotaciones de salida siempre válidas para applyOps (−180, 180]", () => 
   assert.equal(frame.rotation, 170);
   for (const k of frame.children ?? []) assert.ok(typeof k.rotation === "number" && k.rotation > -180 && k.rotation <= 180, String(k.rotation));
   assert.deepEqual((frame.children ?? []).map((k) => k.rotation), [20, 9.99]);
+});
+
+test("la captura editable conserva el recorte desplazado y el marcador local del recurso perdido", () => {
+  const image = { k: "image", tag: "img", box: { x: 0, y: 0, w: 80, h: 80 }, style: {}, image: 0, fit: "cover", position: [0.25, 0.5], alt: "Plano" };
+  const tree = treeOf([]);
+  const parsed = parseWebTree({
+    ...tree,
+    images: ["https://example.test/photo.png"],
+    root: { ...tree.root, children: [image, { ...image, box: { ...image.box, x: 90 }, image: -1 }] },
+  });
+  const src = "attachment:0123456789abcdef0123456789abcdef";
+  const options = { ...opts, images: new Map([[0, { src, width: 160, height: 80 }]]) };
+  assert.equal(webTreeToNode(parsed, options).node.children?.[0]?.alt, undefined);
+  const result = webTreeToNode(parsed, { ...options, preserveImageAlt: true });
+  assert.equal(result.node.children?.[0]?.src, src);
+  assert.deepEqual(result.node.children?.[0]?.crop, { x: 0.125, y: 0, w: 0.5, h: 1 });
+  assert.equal(result.node.children?.[0]?.alt, "Plano");
+  assert.equal(result.node.children?.[1]?.name, "Imagen no disponible");
+  assert.equal(result.node.children?.[1]?.width, 80);
+  assert.equal(result.node.children?.[1]?.alt, "Plano");
+});
+
+test("la imagen perdida visible conserva un marcador opaco aunque tuviera fondo, radio y poca opacidad", () => {
+  const image = { k: "image", tag: "img", box: { x: 0, y: 0, w: 60, h: 28 }, style: { bg: "#ffffff", radius: [5, 5, 5, 5], opacity: 0.05 }, image: -1, fit: "cover" };
+  const result = webTreeToNode(treeOf([image, { ...image, style: { opacity: 0 }, alt: "DATO-OCULTO" }]), { ...opts, preserveImageAlt: true });
+  assert.equal(result.node.children?.length, 1);
+  const marker = result.node.children?.[0];
+  assert.equal(marker?.name, "Imagen no disponible");
+  assert.equal(marker?.fill, "#e5e7eb");
+  assert.equal(marker?.stroke?.style, "dashed");
+  assert.equal(marker?.radius, 5);
+  assert.equal(marker?.opacity, undefined);
+  assert.doesNotMatch(JSON.stringify(result), /DATO-OCULTO/);
+});
+
+test("declara la familia ausente sin afirmar que Chromium la pintó ni alterar el nombre", () => {
+  const tree = treeOf([
+    textAt(10, 10, 120, 20, { tag: "h2", text: "Título", font: { ...FONT, families: ["Sistema ausente", "Inter"] } }),
+    textAt(10, 35, 110, 20, { tag: "before", text: "★", font: { ...FONT, families: ["Sistema ausente", "Inter"] } }),
+  ]);
+  const result = webTreeToNode(tree, opts);
+  assert.deepEqual(result.node.children?.map((n) => [n.name, n.text, n.fontFamily]), [[undefined, "Título", "Inter"], ["Antes", "★", "Inter"]]);
+  assert.match(result.warnings.join(" "), /familia de fuente declarada no está disponible/);
+  assert.doesNotMatch(JSON.stringify(result), /Sistema ausente|sustituid|Se usó Inter/);
+  const fallback = webTreeToNode(treeOf([textAt(0, 0, 50, 20, { font: { ...FONT, families: ["Solo origen", "sans-serif"] } })]), opts);
+  assert.equal(fallback.node.children?.[0]?.fontFamily, "Inter");
+  assert.match(fallback.warnings.join(" "), /Se usó Inter donde faltó una familia compatible/);
+});
+
+test("60 flex fallidos sin pintura dejan 120 cajas y el aviso es de redimensionado", () => {
+  const flex = { dir: "row", wrap: false, align: "baseline", justify: "start", gap: [0, 0], pad: [0, 0, 0, 0] };
+  const wrappers = Array.from({ length: 60 }, (_, i) => {
+    const x = i * 110 % 1100, y = Math.floor(i / 10) * 45;
+    return card({ x, y, w: 100, h: 42 }, [
+      card({ x, y, w: 40, h: 20 }, []),
+      card({ x: x + 48, y: y + 5, w: 45, h: 35 }, []),
+    ], { flex, style: {} });
+  });
+  const result = webTreeToNode(treeOf(wrappers), opts);
+  assert.equal(result.stats.nodes, 121, "raíz + 120 cajas pintadas; antes también se creaban los 60 envoltorios");
+  assert.deepEqual(result.node.children?.map((n) => [n.x, n.y]), wrappers.flatMap((n) => n.children.map((c) => [c.box.x, c.box.y])));
+  assert.match(result.warnings.join(" "), /al redimensionar limitado en flex con medidas fijas \(60\)/);
+  assert.doesNotMatch(result.warnings.join(" "), /Fidelidad parcial/);
+});
+
+test("el recorte local y el color de respaldo del degradado se validan y se exportan a HTML", () => {
+  const box = card({ x: 40, y: 40, w: 200, h: 100 }, [textAt(55, 55, 120, 20)], {
+    style: { insetClip: [12, 8, 6, 4], bg: "#ffffff", backgrounds: [{ type: "solid", color: "#e07620" }], issues: ["background"] },
+  });
+  const tree = treeOf([box]);
+  const converted = webImportOp(tree, opts, null);
+  assert.ok(converted.warnings.includes(WEB_WARNINGS.gradients(1)));
+  const doc = apply(converted.op).doc;
+  const root = doc.pages[0]!.children[0]!;
+  const frame = root.children![0]!;
+  assert.equal(nodeStyle(doc, frame, "none").clipPath, "inset(0 round 12px 8px 6px 4px)");
+  const html = siteDocument("Prueba", siteBody(doc, root.id, () => null), []);
+  assert.match(html, /clip-path:inset\(0 round 12px 8px 6px 4px\)/);
+  assert.match(html, /#e07620/);
+  assert.match(html, />Hola<\/p>/);
+});
+
+test("el sitio editable conserva flex certificado, pinturas de lados y estructura accesible", () => {
+  const root = card({ x: 0, y: 0, w: 410, h: 130 }, [
+    card({ x: 20, y: 20, w: 80, h: 90 }, [textAt(27, 26, 60, 20, { tag: "h2", text: "Título" })], { tag: "article" }),
+    card({ x: 110, y: 20, w: 280, h: 90 }, [], { flowSize: "fill", sizeLimits: { minWidth: 145, maxWidth: 300 } }),
+  ], {
+    tag: "main",
+    flex: { dir: "row", wrap: false, align: "start", justify: "start", gap: [10, 10], pad: [20, 20, 20, 20] },
+    style: {
+      backgrounds: [{ type: "linear", angle: 30, stops: [{ color: "#00000000", position: 0 }, { color: "#053050", position: 1 }] }],
+      border: { style: "solid", styles: ["solid", "dashed", "dotted", "solid"], w: [2, 3, 4, 0], c: ["#123456", "#234567", "#345678", "#ffffff"] },
+    },
+    href: "javascript:no-se-exporta",
+  });
+  const tree = parseWebTree({ ...treeOf([]), root });
+  const imported = webImportOp(tree, { ...opts, element: true, useElementAsFrame: true }, null);
+  const added = applyOps(blankDocument("Prueba"), [imported.op]).doc;
+  const id = added.pages[0]!.children[0]!.id;
+  const doc = applyOps(added, [{ op: "update", id, props: { width: 333 } }]).doc;
+  const frame = doc.pages[0]!.children[0]!;
+  assert.equal(frame.width, 333);
+  assert.equal(frame.layout, "horizontal");
+  assert.equal(frame.children?.[0]?.width, 80);
+  assert.equal(frame.children?.[1]?.width, "fill");
+  const flexCss = nodeStyle(doc, frame.children![1]!, "horizontal");
+  assert.match(String(flexCss.flex), /^1 1 0px$/);
+  assert.deepEqual([flexCss.minWidth, flexCss.maxWidth], ["145px", "300px"]);
+  const html = siteDocument("Prueba", siteBody(doc, id, () => null), []);
+  assert.match(html, /<main style="[^"]*width:333px/);
+  assert.match(html, /<article /);
+  assert.match(html, /<h2 style="[^"]*margin:0[^"]*"[^>]*>Título<\/h2>/);
+  assert.match(html, /linear-gradient\(30deg, #00000000 0%, #053050 100%\)/);
+  assert.match(html, /border-right:3px dashed #234567/);
+  assert.match(html, /border-bottom:4px dotted #345678/);
+  assert.doesNotMatch(html, /javascript:|no-se-exporta/);
+  assert.deepEqual(validateShareHtml(html, { responsive: true }), { remote: 0, problems: [] });
+});
+
+test("un volteo del marco conserva los centros y no se aplica dos veces al hijo", () => {
+  const parentBox = { x: 5, y: 15, w: 200, h: 100 };
+  const child = card({ x: 160, y: 25, w: 30, h: 20 }, [], { flipX: true, rot: -20 });
+  const parsed = parseWebTree({ ...treeOf([]), root: card(parentBox, [child], { flipX: true }) });
+  const { node } = webTreeToNode(parsed, { ...opts, element: true, useElementAsFrame: true });
+  assert.equal(node.flipX, true);
+  assert.deepEqual([node.children?.[0]?.x, node.children?.[0]?.y], [15, 10]);
+  assert.equal(node.children?.[0]?.rotation, 20);
+  assert.equal(node.children?.[0]?.flipX, undefined);
 });

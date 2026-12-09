@@ -11,7 +11,7 @@ import { slideTransitionProblem } from "./slideTransition.ts";
 import { z } from "zod";
 import { CommentsSchema } from "./comments.ts";
 import { MAX_PAGES, migrateDocument } from "./pages.ts";
-import { MAX_FONT_BYTES, MAX_FONTS, MAX_FONTS_TOTAL_BYTES, sniffFontHead } from "./fontInfo.ts";
+import { fontFaceKey, fontWeightDescriptor, FONT_WEIGHT_RANGE_MESSAGE, isFontWeightRange, MAX_FONT_BYTES, MAX_FONTS, MAX_FONTS_TOTAL_BYTES, sniffFontHead } from "./fontInfo.ts";
 import { MAX_BLUR, MAX_FILLS, MAX_IMAGE_FILLS, MAX_SHADOWS, MAX_STOPS, MAX_STROKES } from "./paints.ts";
 import { isSafeColor, isSafeFont, isSafeFontFile, isSafeHref, isSafeIdent, isSafePageName, isSafeSrc, isSafeStopColor, isSafeText, isSafeThemeId, isSafeThemeName, RESERVED_KEYS } from "./safe.ts";
 import { disallowedGroupKeys, groupPropProblem } from "./group.ts";
@@ -30,6 +30,7 @@ import { MAX_AXIS_VALUES, MAX_VARIANT_AXES, VARIANT_NAME_MAX } from "./component
 import { MAX_COMPONENT_PROPS, MAX_PROP_TEXT, MAX_SWAP_PREFERRED, PROP_ID, RESERVED_PROP_IDS, repairComponentModel } from "./componentProps.ts";
 import { BLEND_MODES, EXPORT_FORMATS, EXPORT_SCALES } from "./types.ts";
 import { LibrariesSchema, LibraryInfoSchema, LibraryRefSchema, PageLibrarySchema, repairLibraries } from "../library/shared.ts";
+import { STATIC_SEMANTICS } from "./types.ts";
 import type { DocumentFont, JavDocument, JavDocumentV1, JavNode, JavPage, NodeProps, NodeType, StrokeSide, ThemeAxis, Variable } from "./types.ts";
 
 
@@ -133,6 +134,7 @@ const stopColor = z.string().superRefine((v, ctx) => {
 const stopSchema = byShape((v) =>
   typeof v === "string" ? stopColor : z.object({ color: stopColor, position: unit("position") }).strict(),
 );
+const imagePosition = z.tuple([unit("position"), unit("position")]);
 const paintBase = { opacity: unit("opacity").optional(), blendMode: blendMode.optional(), visible: z.boolean().optional() };
 const STOPS_MESSAGE = `entre 2 y ${MAX_STOPS} paradas`;
 const gradientShape = {
@@ -147,7 +149,7 @@ const PAINT_SCHEMAS: Record<string, z.ZodType> = {
   linear: z.object({ ...gradientShape, type: z.literal("linear") }).strict(),
   radial: z.object({ ...gradientShape, type: z.literal("radial") }).strict(),
   angular: z.object({ ...gradientShape, type: z.literal("angular") }).strict(),
-  image: z.object({ ...paintBase, type: z.literal("image"), src, fit: z.enum(["cover", "contain", "stretch"]).optional() }).strict(),
+  image: z.object({ ...paintBase, type: z.literal("image"), src, fit: z.enum(["cover", "contain", "stretch"]).optional(), position: imagePosition.optional() }).strict(),
 };
 const PAINT_TYPE_MESSAGE = "type de relleno inválido: usa solid, linear, radial, angular o image";
 const paintSchema = (v: unknown) => {
@@ -182,17 +184,18 @@ const strokeObject = z
     sides: strokeSides.optional(),
     align: z.enum(["inside", "center", "outside"]).optional(),
     style: z.enum(["solid", "dashed", "dotted"]).optional(),
+    boxEdge: z.literal(true).optional(),
     visible: z.boolean().optional(),
   })
   .strict()
-  .refine((s) => !(isDashed(s) && s.sides !== undefined), "un borde discontinuo o punteado va en los cuatro lados (quita sides)");
+  .refine((s) => !(isDashed(s) && s.sides !== undefined && !s.boxEdge), "un borde discontinuo o punteado va en los cuatro lados (quita sides)");
 const strokeSchema = byShape((v) =>
   kindOf(v) === "array"
     ? z
         .array(strokeObject)
         .min(1, "la lista no puede estar vacía; para quitar el borde usa stroke: null")
         .max(MAX_STROKES, `máximo ${MAX_STROKES} bordes`)
-        .refine((list) => list.filter(isDashed).length <= 1, "solo un borde discontinuo o punteado por capa")
+        .refine((list) => list.filter((s) => isDashed(s) && !s.boxEdge).length <= 1, "solo un borde discontinuo o punteado por capa")
     : strokeObject,
 );
 
@@ -380,6 +383,7 @@ const visualPropsShape = {
   flipX: z.boolean(),
   flipY: z.boolean(),
   clip: z.boolean(),
+  insetClip: z.tuple([coord.nonnegative(), coord.nonnegative(), coord.nonnegative(), coord.nonnegative()]),
   overflow: z.enum(["visible", "hidden", "scroll-x", "scroll-y", "scroll"]),
   layout: z.enum(["none", "horizontal", "vertical"]),
   gap: num,
@@ -401,6 +405,8 @@ const visualPropsShape = {
   verticalAlign: z.enum(["top", "middle", "bottom"]),
   maxLines: z.number().int().min(1).max(20),
   href: z.string().refine(isSafeHref, HREF_MESSAGE),
+  semantic: z.enum(STATIC_SEMANTICS),
+  alt: z.string().max(256).regex(/^[^\u0000-\u001f\u007f-\u009f\u2028\u2029]*$/),
   src,
   fit: z.enum(["cover", "contain", "stretch"]),
   icon: ident("icono"),
@@ -420,6 +426,7 @@ const visualPropsShape = {
   startArrow: arrowHead,
   endArrow: arrowHead,
   // Spec 023 · D6/D8: el tipo lo comprueba cropMaskPropProblem (crop solo en image; mask en formas e imágenes).
+  imagePosition,
   crop: z
     .object({ x: cropNumber, y: cropNumber, w: cropNumber, h: cropNumber }, { error: CROP_RANGE_MESSAGE })
     .strict()
@@ -861,6 +868,7 @@ export const FontSchema = z
       .string()
       .refine((v) => isSafeFont(v) && !v.startsWith("$"), "Familia: solo letras, números, espacios, puntos, _ y - (máx. 64)."),
     weight: z.number().int().min(1).max(1000),
+    weightRange: z.tuple([z.number(), z.number()]).refine(isFontWeightRange, FONT_WEIGHT_RANGE_MESSAGE).optional(),
     style: z.enum(["normal", "italic"]),
     format: z.enum(["ttf", "otf", "woff", "woff2"]),
     data: z
@@ -885,8 +893,6 @@ export const FontsSchema = noReservedKeys(
     }),
 );
 
-const fontKey = (f: Pick<DocumentFont, "family" | "weight" | "style">) => `${f.family.toLowerCase()}|${f.weight}|${f.style}`;
-
 /** Magic bytes del `data` frente al `format` declarado; `null` si cuadran. */
 export function fontDataProblem(font: DocumentFont): string | null {
   const head = sniffFontHead(font.data);
@@ -897,7 +903,7 @@ export function fontDataProblem(font: DocumentFont): string | null {
 
 /**
  * Reglas entre las fuentes de un documento ya validadas una a una: magic bytes, total ≤ 24 MB y
- * `(family, weight, style)` únicos. Devuelve `{ id, message }` del primer problema o `null`.
+ * Descriptores de cara únicos. Devuelve `{ id, message }` del primer problema o `null`.
  */
 export function fontsProblem(fonts: Record<string, DocumentFont>): { id?: string; message: string } | null {
   let total = 0;
@@ -907,8 +913,8 @@ export function fontsProblem(fonts: Record<string, DocumentFont>): { id?: string
     if (data) return { id, message: data };
     total += base64Bytes(font.data);
     if (total > MAX_FONTS_TOTAL_BYTES) return { id, message: "Las fuentes del documento superarían 24 MB." };
-    const key = fontKey(font);
-    if (seen.has(key)) return { id, message: `Ya existe «${font.family}» ${font.weight} ${font.style} en este documento.` };
+    const key = fontFaceKey(font);
+    if (seen.has(key)) return { id, message: `Ya existe «${font.family}» ${fontWeightDescriptor(font)} ${font.style} en este documento.` };
     seen.add(key);
   }
   return null;
@@ -933,7 +939,7 @@ function repairFonts(doc: JavDocument, dropped: string[]) {
     const font = parsed?.success ? parsed.data : null;
     const bytes = font ? base64Bytes(font.data) : 0;
     if (
-      !font || fontDataProblem(font) || seen.has(fontKey(font)) ||
+      !font || fontDataProblem(font) || seen.has(fontFaceKey(font)) ||
       Object.keys(kept).length >= MAX_FONTS || total + bytes > MAX_FONTS_TOTAL_BYTES
     ) {
       dropped.push(`fuente ${id}`);
@@ -941,7 +947,7 @@ function repairFonts(doc: JavDocument, dropped: string[]) {
     }
     kept[id] = font;
     total += bytes;
-    seen.add(fontKey(font));
+    seen.add(fontFaceKey(font));
   }
   if (Object.keys(kept).length === keys.length) return;
   if (Object.keys(kept).length === 0) delete doc.fonts;

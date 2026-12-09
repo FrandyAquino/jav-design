@@ -168,6 +168,9 @@ test("radios en %, elípticos y escalados como CSS cuando se solapan", () => {
   // La caja sin girar (geometría) manda sobre `bounds`.
   const turned = webStyleOf(one({ "border-top-left-radius": "50%" }, [0, 0, 200, 200]), 1, { box: { x: 0, y: 0, w: 60, h: 30 } });
   assert.deepEqual(turned.style.radius, [15, 0, 0, 0]);
+  assert.deepEqual(turned.style.issues, ["radius"]);
+  assert.deepEqual(webStyleOf(one({ "border-top-left-radius": "7px 20px" }, [0, 0, 40, 40]), 1).style.issues, ["radius"]);
+  assert.equal(circle.style.issues, undefined);
   assert.equal(webStyleOf(one({}), 1).style.radius, undefined);
 });
 
@@ -181,7 +184,7 @@ test("bordes por lado: un lado none pesa 0 y un borde transparente no pinta", ()
     }),
     1,
   );
-  assert.deepEqual(r.style.border, { w: [4, 1, 0, 1], c: ["#2f6fde", "#e3e6eb", "#000000", "#e3e6eb"], style: "solid" });
+  assert.deepEqual(r.style.border, { w: [4, 1, 0, 1], c: ["#2f6fde", "#e3e6eb", "#000000", "#e3e6eb"], style: "solid", styles: ["solid", "dashed", "solid", "solid"] });
   assert.equal(r.painted, true);
   const clear = webStyleOf(one({ "border-top-width": "2px", "border-top-style": "solid", "border-top-color": "rgba(0, 0, 0, 0)" }), 1);
   assert.equal(clear.style.border, undefined);
@@ -213,11 +216,42 @@ test("recorte: html y body pasan su overflow al viewport (misma regla que compos
   assert.equal(webClipsOverflow(doc, 99), false);
 });
 
-test("degradado: solo colores de reserva y la marca para counts.gradients", () => {
-  const r = webStyleOf(one({ "background-image": "linear-gradient(90deg, rgb(47, 111, 222), rgb(91, 142, 240))" }), 1);
-  assert.equal(r.gradient, true);
-  assert.deepEqual(r.style.gradientStops, ["#2f6fde", "#5b8ef0"]);
+test("degradado editable: conserva ángulo, transparencia y paradas explícitas", () => {
+  const r = webStyleOf(one({ "background-image": "linear-gradient(90deg, rgba(47, 111, 222, 0) 10%, rgb(91, 142, 240) 80%)" }), 1);
+  assert.equal(r.gradient, false);
+  assert.deepEqual(r.style.backgrounds, [{ type: "linear", angle: 90, stops: [
+    { color: "#2f6fde00", position: 0.1 }, { color: "#5b8ef0", position: 0.8 },
+  ] }]);
   assert.equal(r.painted, true);
+});
+
+test("radial en píxeles, cónico con giro y dirección de esquina en una caja no cuadrada", () => {
+  const paint = (image: string) => webStyleOf(one({ "background-image": image }, [0, 0, 160, 80]), 1).style.backgrounds?.[0];
+  assert.deepEqual(paint("radial-gradient(circle closest-side at 25% 50%, red 20px, blue)"), {
+    type: "radial", center: [0.25, 0.5], size: [0.25, 0.5],
+    stops: [{ color: "#ff0000", position: 0.5 }, { color: "#0000ff", position: 1 }],
+  });
+  assert.deepEqual(paint("conic-gradient(from 0.25turn at right top, red 90deg, blue 1turn)"), {
+    type: "angular", center: [1, 0], angle: 90,
+    stops: [{ color: "#ff0000", position: 0.25 }, { color: "#0000ff", position: 1 }],
+  });
+  const corner = paint("linear-gradient(to top right, red, blue)");
+  assert.equal(corner?.type, "linear");
+  assert.ok(corner?.type === "linear" && Math.abs(corner.angle! - 26.565051) < 0.0001);
+});
+
+test("el degradado repetitivo conserva la primera parada con alfa en su orden de pintura", () => {
+  const result = webStyleOf(one({
+    "background-color": "#17283a",
+    "background-image": "repeating-linear-gradient(45deg, rgba(32, 64, 96, 0.5) 10px, red 20px), linear-gradient(red, blue)",
+  }), 1);
+  assert.equal(result.style.bg, "#17283a");
+  assert.deepEqual(result.style.backgrounds, [
+    { type: "solid", color: "#20406080" },
+    { type: "linear", angle: 180, stops: [{ color: "#ff0000", position: 0 }, { color: "#0000ff", position: 1 }] },
+  ]);
+  assert.deepEqual(result.style.issues, ["background"]);
+  assert.equal(result.gradient, true);
 });
 
 // ─── Imágenes ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -250,20 +284,22 @@ test("fondo con url() e <img> comparten índice; URLs fuera de política descart
   ]);
   const images = createWebImageList();
   const bg = webStyleOf(doc, 1, { images });
-  assert.equal(bg.style.bgImage, 0);
-  assert.equal(bg.style.bgFit, "contain");
-  assert.equal(bg.gradient, false, "la capa con url() gana al degradado");
+  assert.deepEqual(bg.style.backgrounds, [
+    { type: "image", image: 0, fit: "contain" },
+    { type: "linear", angle: 180, stops: [{ color: "#ff0000", position: 0 }, { color: "#0000ff", position: 1 }] },
+  ]);
+  assert.equal(bg.gradient, false);
   assert.equal(webImageOf(doc, 2, images), 0, "misma URL, mismo índice");
   assert.equal(webFitOf(doc, 2), "cover");
   const bad = webStyleOf(doc, 3, { images });
-  assert.equal(bad.style.bgImage, undefined);
-  assert.equal(bad.painted, false);
+  assert.equal(bad.style.backgrounds, undefined);
+  assert.deepEqual(bad.style.issues, ["image"]);
   assert.equal(webImageOf(doc, 4, images), -1, "ni currentSourceURL file: ni src relativo");
   assert.equal(webFitOf(doc, 4), "stretch");
   assert.equal(webImageOf(doc, 5, images), 1, "src absoluto como reserva");
   assert.deepEqual(images.urls, ["https://cdn.test/foto.png", "https://cdn.test/b.png"]);
   // Sin lista de imágenes, el fondo de imagen se ignora.
-  assert.equal(webStyleOf(doc, 1).style.bgImage, undefined);
+  assert.deepEqual(webStyleOf(doc, 1).style.backgrounds?.map((paint) => paint.type), ["linear"]);
 });
 
 test("la lista de imágenes respeta su tope", () => {
@@ -403,8 +439,8 @@ test("pseudo: la insignia (999px) queda como píldora y el ::after del progreso 
   const bar = nodeWhere(doc, (i) => doc.nodes.attrs[i]!.class === "progreso");
   const after = nodeWhere(doc, (i) => doc.nodes.parent[i] === bar && doc.nodes.pseudoType.get(i) === "after");
   const r = webStyleOf(doc, doc.layout.firstOfNode[after]!);
-  assert.equal(r.gradient, true);
-  assert.deepEqual(r.style.gradientStops, ["#2f6fde", "#5b8ef0"]);
+  assert.equal(r.gradient, false);
+  assert.deepEqual(r.style.backgrounds?.[0]?.type, "linear");
 });
 
 test("estado-vivo: sombras reales del diálogo y del portal", () => {

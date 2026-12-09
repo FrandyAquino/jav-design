@@ -1,7 +1,7 @@
 // Tipografía derivada del documento: modo de tamaño del texto, origen de cada familia y fuentes usadas.
 // Importa el catálogo de Google: solo lo cargan el servidor, la exportación y los chunks diferidos del editor.
 import { locate } from "../model/tree.ts";
-import type { JavDocument, JavNode, Size, ThemeModes } from "../model/types.ts";
+import type { DocumentFont, JavDocument, JavNode, Size, ThemeModes } from "../model/types.ts";
 import { googleFont } from "./googleFonts.ts";
 import { expandInstance, findResolved, resolveNumber, resolveValue } from "./resolve.ts";
 import { DEFAULT_FONT, safeFont } from "./style.ts";
@@ -62,11 +62,22 @@ export function fontSource(doc: JavDocument, family: string | undefined): FontSo
 
 const ALL_WEIGHTS = [100, 200, 300, 400, 500, 600, 700, 800, 900];
 
+/** Selección acotada para el editor y los agentes, incluso cuando la cara permite pesos intermedios. */
+export function fontWeightChoices(face: Pick<DocumentFont, "weight" | "weightRange">): number[] {
+  if (!face.weightRange) return [face.weight];
+  const [min, max] = face.weightRange;
+  return [min, ...ALL_WEIGHTS.filter((w) => min < w && w < max), max];
+}
+
 /** Pesos que tiene la familia: archivos propios, catálogo de Google o 100–900 si es del sistema. */
-export function availableWeights(doc: JavDocument, family: string | undefined): number[] {
+export function availableWeights(doc: JavDocument, family: string | undefined, current?: number): number[] {
   const f = resolveFamily(doc, family) ?? DEFAULT_FONT;
   const faces = documentFaces(doc, f);
-  if (faces.length > 0) return [...new Set(faces.map((x) => x.weight))].sort((a, b) => a - b);
+  if (faces.length > 0) {
+    const weights = new Set(faces.flatMap(fontWeightChoices));
+    if (current !== undefined && faces.some((f) => f.weightRange && f.weightRange[0] <= current && current <= f.weightRange[1])) weights.add(current);
+    return [...weights].sort((a, b) => a - b);
+  }
   return googleFont(f)?.weights.slice() ?? ALL_WEIGHTS.slice();
 }
 

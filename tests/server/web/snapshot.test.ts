@@ -391,6 +391,13 @@ class El {
     }
     return this;
   }
+  appendChild(k: El): El {
+    this.add(k);
+    return k;
+  }
+  getRootNode(): El {
+    return this.parent?.getRootNode() ?? this;
+  }
   get firstElementChild(): El | null {
     return this.children[0] ?? null;
   }
@@ -441,11 +448,11 @@ class El {
   }
 }
 
-function copyOf(e: El): El {
+function copyOf(e: El, deep: boolean): El {
   const c = new El(e.localName, e.namespaceURI, e.computed);
   c[FREE] = true;
   for (const [k, v] of e.attrs) c.attrs.set(k, v);
-  for (const k of e.children) c.add(copyOf(k));
+  if (deep) for (const k of e.children) c.add(copyOf(k, true));
   return c;
 }
 
@@ -542,7 +549,7 @@ function fakePage(): FakePage {
   ];
   const inert = {
     [FREE]: true as const,
-    importNode: (node: unknown) => copyOf(unwrap(node) as El),
+    importNode: (node: unknown, deep: boolean) => copyOf(unwrap(node) as El, deep),
   };
   const document = {
     documentElement: html,
@@ -557,7 +564,8 @@ function fakePage(): FakePage {
   const page = guard(document, "document");
   const getComputedStyle = (el: unknown, pseudoEl?: string) => {
     const e = unwrap(el) as El;
-    return guard(pseudoEl ? (e.pseudo[pseudoEl] ?? {}) : e.computed, `style(${e.localName}${pseudoEl ?? ""})`);
+    const values = pseudoEl ? (e.pseudo[pseudoEl] ?? {}) : e.computed;
+    return guard({ ...values, getPropertyValue: (key: string) => values[key] ?? "" }, `style(${e.localName}${pseudoEl ?? ""})`);
   };
   const window = guard({ scrollTo: () => {}, innerWidth: 800, scrollY: 0 }, "window");
   class XMLSerializer {

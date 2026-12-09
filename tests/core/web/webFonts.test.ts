@@ -16,11 +16,23 @@ test("@font-face: familia, peso (también rango variable y palabras), estilo y U
   `;
   const faces = parseFontFaces(css, BASE);
   assert.deepEqual(faces, [
-    { family: "Acme Sans", weight: 400, style: "normal", urls: ["https://example.com/fonts/acme.woff2", "https://example.com/f/acme.woff"] },
+    { family: "Acme Sans", weight: 400, weightRange: [100, 900], style: "normal", urls: ["https://example.com/fonts/acme.woff2", "https://example.com/f/acme.woff"] },
     { family: "Beta", weight: 700, style: "italic", urls: ["https://cdn.example.net/b.ttf"] },
     { family: "Gamma", weight: 400, style: "normal", urls: ["data:font/woff2;base64,AAAA"] },
   ]);
   assert.equal(parseFontFaces("@font-face{font-family:X;font-weight:500 700;src:url(a.woff)}", BASE)[0]!.weight, 500);
+});
+
+test("mantiene los decimales de un rango CSS válido y descarta descriptores mal formados", () => {
+  const face = (weight: string) => parseFontFaces(`@font-face{font-family:X;font-weight:${weight};src:url(a.woff2)}`, BASE)[0]!;
+  assert.deepEqual(face("360.5 801.25").weightRange, [360.5, 801.25]);
+  assert.deepEqual(face("normal bold").weightRange, [400, 700]);
+  for (const invalid of ["0 900", "100 1001", "900 100", "100 900 999", "100 900px", "0x64 900"]) {
+    assert.equal(face(invalid).weightRange, undefined, invalid);
+    assert.equal(face(invalid).weight, 400, invalid);
+  }
+  assert.equal(face("700 700").weightRange, undefined);
+  assert.equal(face("700 700").weight, 700);
 });
 
 test("topes: reglas por hoja y URLs por regla; entradas que no son cadenas no lanzan", () => {

@@ -38,3 +38,9 @@ test("omitFontData: el nombre de la familia no puede cerrar el comentario ni el 
   assert.ok(!text.includes("*/<") && !text.includes("</style>"));
   assert.equal(text.match(/\*\//g)?.length, 1);
 });
+test("omitFontData conserva los dos extremos como metadatos y quita los bytes de la cara variable", () => {
+  const { text, omitted } = omitFontData(`@font-face{font-family:"Variable";font-weight:100 900;src:url(data:font/woff2;base64,${B64});}`);
+  assert.match(text, /«Variable» 100 900 omitida/);
+  assert.ok(!text.includes(B64));
+  assert.deepEqual(omitted, ["Variable"]);
+});

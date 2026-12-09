@@ -94,7 +94,7 @@ export default function TextSection({ id, node, modes }: { id: string; node: Jav
           label="Peso de la fuente"
           value={String(weight)}
           onChange={(v) => commit({ fontWeight: Number(v) })}
-          options={weightOptions(availableWeights(doc, rawFamily), weight)}
+          options={weightOptions(availableWeights(doc, rawFamily, weight), weight)}
         />
         <NumberInput label="LH" title="Interlineado" value={node.lineHeight ?? 1.4} onCommit={(v) => typeof v === "number" && commit({ lineHeight: v })} />
         <NumberInput label="LS" title="Espaciado entre letras" value={node.letterSpacing ?? 0} onCommit={(v) => typeof v === "number" && commit({ letterSpacing: v || null })} />

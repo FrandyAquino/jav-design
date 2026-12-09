@@ -174,6 +174,7 @@ export interface LiveCaptureResult {
   viewport: { w: number; h: number; dpr: number };
   blocked: number;
   notes: CaptureWarningCode[];
+  resourceWarnings?: string[];
   page?: LivePageInfo;
 }
 

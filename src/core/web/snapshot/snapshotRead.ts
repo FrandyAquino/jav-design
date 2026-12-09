@@ -27,6 +27,7 @@ import {
   SNAPSHOT_LIMITS,
   SNAPSHOT_SHADOW_TYPES,
   SNAPSHOT_STYLES,
+  SNAPSHOT_RECORDED_STYLE_COUNT,
   type SnapshotAttrs,
   type SnapshotDocument,
   SnapshotError,
@@ -330,9 +331,9 @@ function readLayout(ctx: Ctx, raw: Rec, nodeCount: number): SnapshotLayout {
     if (!Array.isArray(row)) contract("snapshot: layout.styles con forma inesperada");
     if (row.length === 0) styles[i] = EMPTY_STYLE_ROW;
     else {
-      if (row.length !== width) contract("snapshot: layout.styles con un número de propiedades inesperado");
+      if (row.length !== width && row.length !== SNAPSHOT_RECORDED_STYLE_COUNT) contract("snapshot: layout.styles con un número de propiedades inesperado");
       const s = new Array<string>(width);
-      for (let k = 0; k < width; k++) s[k] = strAt(ctx, row[k], "layout.styles");
+      for (let k = 0; k < width; k++) s[k] = k < row.length ? strAt(ctx, row[k], "layout.styles") : "";
       styles[i] = s;
     }
     bounds[i] = rectOf(boundsCol[i], max, "layout.bounds", ctx.scale);

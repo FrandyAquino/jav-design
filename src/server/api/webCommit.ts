@@ -1,11 +1,13 @@
 import { EDITOR_SIGNATURE } from "../../core/agents/signature.ts";
 import { createHash } from "node:crypto";
 import { MAX_ATTACHMENT_SIDE, MAX_CANVAS_BATCH_BYTES, MAX_CANVAS_IMAGE_BYTES } from "../../core/agents/chat.ts";
-import { encodeBase64, sniffFont } from "../../core/model/fontInfo.ts";
+import { encodeBase64, fontFaceKey, isFontWeightRange, sniffFont } from "../../core/model/fontInfo.ts";
 import type { FontInput } from "../../core/model/fontsPatch.ts";
 import { sniffImage } from "../../core/model/imageInfo.ts";
+import { compactFill, paintsOf } from "../../core/model/paints.ts";
 import { MAX_PAGES, PAGE_NAME_MAX, pageNameError } from "../../core/model/pages.ts";
 import { isSafeFont, isSafeFontFile } from "../../core/model/safe.ts";
+import type { NodeInput } from "../../core/model/schema.ts";
 import { collectIds } from "../../core/model/tree.ts";
 import type { JavDocument } from "../../core/model/types.ts";
 import type { Op } from "../../core/operations/ops.ts";
@@ -14,7 +16,7 @@ import { capturePageName, MAX_WEB_WARNINGS, WEB_WARNINGS, webImportOp, type WebI
 import { isValidatedWebTree, parseWebTree, WEB_LIMITS, WEB_LIMITS_LANE, webTreeCutByNodes, WebTreeError, type WebTree } from "../../core/web/webTree.ts";
 import { isLaneTree, markLaneTree } from "../web/extractV2.ts";
 import { FONT_CAPTURE_LIMITS } from "../web/fonts.ts";
-import { resolveAttachmentSources } from "../storage/attachments.ts";
+import { ATTACHMENT_PREFIX, resolveAttachmentSources } from "../storage/attachments.ts";
 import { CaptureError } from "../web/captureSource.ts";
 import type { CapturedFont, CapturedImage } from "../web/types.ts";
 import { BATCH_WEB_IMPORT, WebFontConflict, BATCH_LANE, IMPORT_LANE_ENABLED } from "./batchGuard.ts";
@@ -86,12 +88,15 @@ export interface CommitInput {
   agent: string;
   /** Subir las fuentes propias de la página (solo cuando importa la persona desde el editor). */
   embedFonts: boolean;
+  preserveImageAlt?: boolean;
   /** Origen ya saneado (sin ruta ni query). */
   origin: string;
   blocked: number;
   device: WebDevice;
   /** Avisos fijos del llamador (catálogo cerrado, sin texto de la página); van después de los de la conversión. */
   extraWarnings?: string[];
+  /** Avisos de recursos de la captura en vivo que deben conservarse al truncar el resumen. */
+  resourceWarnings?: string[];
   /** `true`: la raíz es el elemento de un selector; `false`: página; ausente: lo deduce `webImportOp`. */
   element?: boolean;
   /** Ancho del frame si la conversión no lo diera (el pedido por la persona o el del dispositivo). */
@@ -149,6 +154,53 @@ function stagedImages() {
       const id = sha256(bytes).slice(0, 32);
       entries.set(id, { bytes, type: info.type });
       return { id, width: info.width, height: info.height };
+    },
+    /** Un mismo recurso puede aparecer varias veces en el árbol. Suprimir solo las colocaciones que no caben. */
+    capPlacements(root: NodeInput) {
+      let remaining: number = WEB_IMAGE_LIMITS.total;
+      let omitted = 0;
+      let imagesOmitted = 0;
+      const withinBudget = (src: string | undefined) => {
+        if (!src?.startsWith(ATTACHMENT_PREFIX)) return true;
+        const bytes = entries.get(src.slice(ATTACHMENT_PREFIX.length))?.bytes.byteLength;
+        if (bytes !== undefined && bytes <= remaining) {
+          remaining -= bytes;
+          return true;
+        }
+        omitted++;
+        return false;
+      };
+      const nodes = [root];
+      while (nodes.length) {
+        const node = nodes.pop()!;
+        if (node.type === "image" && !withinBudget(node.src)) {
+          node.type = "rect";
+          node.name = "Imagen no disponible";
+          node.fill = "#e5e7eb";
+          node.stroke = { color: "#9ca3af", width: 1, align: "inside", style: "dashed" };
+          delete node.src;
+          delete node.fit;
+          delete node.imagePosition;
+          delete node.crop;
+          imagesOmitted++;
+        }
+        const fills = paintsOf(node.fill);
+        const kept = fills.filter((paint) => paint.type !== "image" || withinBudget(paint.src));
+        if (kept.length < fills.length) {
+          const fill = compactFill(kept);
+          if (fill === null) delete node.fill;
+          else node.fill = fill as NodeInput["fill"];
+        }
+        for (const props of Object.values(node.overrides ?? {})) {
+          // Un override no puede cambiar el tipo de la capa. Este PNG neutro conserva su caja y se escala como la imagen.
+          if (!withinBudget(props.src)) {
+            props.src = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4+vw1AAVsArjSAflTAAAAAElFTkSuQmCC";
+            imagesOmitted++;
+          }
+        }
+        if (node.children) for (let i = node.children.length - 1; i >= 0; i--) nodes.push(node.children[i]!);
+      }
+      return { omitted, imagesOmitted };
     },
   };
 }
@@ -234,21 +286,37 @@ function stringsOf(value: unknown, out: Set<string>, depth = 0): Set<string> {
 const FONT_EXT = { ttf: "ttf", otf: "otf", woff: "woff", woff2: "woff2" } as const;
 
 /** Fuentes capturadas válidas → familias disponibles (minúsculas → nombre) y sus caras, aún sin codificar. */
-function ownFontsOf(fonts: unknown): { families: Map<string, string>; faces: (Omit<FontInput, "data"> & { bytes: Uint8Array })[] } {
+function ownFontsOf(fonts: unknown): { families: Map<string, string>; faces: (Omit<FontInput, "data"> & { bytes: Uint8Array })[]; omitted: number } {
   const families = new Map<string, string>();
   const faces: (Omit<FontInput, "data"> & { bytes: Uint8Array })[] = [];
+  const digests = new Set<string>();
+  const descriptors = new Set<string>();
+  let omitted = 0;
   for (const f of Array.isArray(fonts) ? (fonts as CapturedFont[]).slice(0, FONT_CAPTURE_LIMITS.maxFaces) : []) {
     if (!f || typeof f.family !== "string" || !isSafeFont(f.family) || f.family.startsWith("$") || !(f.bytes instanceof Uint8Array)) continue;
+    if (f.bytes.byteLength > FONT_CAPTURE_LIMITS.maxFileBytes) continue;
     if (!Number.isInteger(f.weight) || f.weight < 1 || f.weight > 1000 || (f.style !== "normal" && f.style !== "italic")) continue;
+    if (f.weightRange !== undefined && !isFontWeightRange(f.weightRange)) continue;
     const info = sniffFont(f.bytes);
     if (info === "invalid" || info === "collection") continue;
     const key = f.family.toLowerCase();
+    const digest = sha256(f.bytes);
+    const descriptor = fontFaceKey(f);
+    if (descriptors.has(descriptor)) continue;
+    if (digests.has(digest)) {
+      // El documento asigna un único id por contenido. No se deja que un alias conflictivo invalide las otras caras.
+      omitted++;
+      continue;
+    }
+    digests.add(digest);
+    descriptors.add(descriptor);
     const family = families.get(key) ?? f.family;
     families.set(key, family);
     const file = `${family}-${f.weight}${f.style === "italic" ? "-italic" : ""}.${FONT_EXT[info.format]}`;
-    faces.push({ family, weight: f.weight, style: f.style, file: isSafeFontFile(file) ? file : `fuente.${FONT_EXT[info.format]}`, bytes: f.bytes });
+    faces.push({ family, weight: f.weight, ...(f.weightRange ? { weightRange: f.weightRange } : {}), style: f.style,
+      file: isSafeFontFile(file) ? file : `fuente.${FONT_EXT[info.format]}`, bytes: f.bytes });
   }
-  return { families, faces };
+  return { families, faces, omitted };
 }
 
 function errorMessage(err: unknown): string {
@@ -333,7 +401,7 @@ export function createWebCommit(deps: WebCommitDeps): WebCommit {
       try {
         // En la página nueva, el frame va a su origen (la página está vacía).
         const at = newPage ? { x: 0, y: 0 } : { ...(x !== undefined ? { x } : {}), ...(y !== undefined ? { y } : {}) };
-        const options = { name, images, ...(input.element !== undefined ? { element: input.element, useElementAsFrame: input.element } : {}), blocked, ...at, ...(fonts ? { fonts } : {}), ...(lane ? { lane: true } : {}) };
+        const options = { name, images, preserveImageAlt: input.preserveImageAlt === true && agent === EDITOR_SIGNATURE, ...(input.element !== undefined ? { element: input.element, useElementAsFrame: input.element } : {}), blocked, ...at, ...(fonts ? { fonts } : {}), ...(lane ? { lane: true } : {}) };
         const scale = componentize ? { componentize: true, ...(target ? { taken: collectIds(target) } : {}) } : {};
         return webImportOp(tree, options, newPage ? null : parent, scale);
       } catch (e) {
@@ -350,6 +418,7 @@ export function createWebCommit(deps: WebCommitDeps): WebCommit {
       const { op, stats, components } = converted;
       let warnings = converted.warnings;
       if (op.op !== "insert") throw new WebCommitError("convert", "webImportOp no devolvió un insert");
+      const capped = staged?.capPlacements(op.node as NodeInput);
 
       // Solo lo que el lote entiende: firma, documento, página y etiqueta. Nada de la página viaja fuera de `ops`.
       // Con la página nueva, `addPage` + `insert` en esa página, en el mismo lote (un commit, un ⌘Z).
@@ -396,11 +465,17 @@ export function createWebCommit(deps: WebCommitDeps): WebCommit {
         height: typeof node.height === "number" ? node.height : 0,
         nodes: stats.nodes,
         texts: stats.texts,
-        images: stats.images,
+        images: Math.max(0, stats.images - (capped?.imagesOmitted ?? 0)),
         svgs: stats.svgs,
         placeholders: stats.placeholders,
         blocked,
-        warnings: [...warnings.filter((w) => typeof w === "string"), ...extra].slice(0, 8),
+        warnings: [
+          ...(input.resourceWarnings ?? []),
+          ...(own?.omitted ? ["Un archivo de fuente se anunció con varias caras. Se conservó la primera cara compatible."] : []),
+          ...(capped?.omitted ? [`El límite del lote dejó ${capped.omitted} colocaciones de imagen sin su recurso.`] : []),
+          ...warnings.filter((w) => typeof w === "string"),
+          ...extra,
+        ].slice(0, MAX_WEB_WARNINGS),
       };
     }
 

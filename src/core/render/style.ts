@@ -1,6 +1,6 @@
 import type { RenderResources } from "./resources.ts";
 import { blendOf, isInset, legacyEdges, px, simpleFill } from "./cssPrimitives.ts";
-import { boxShadows, effectCss, fillCss, outlineCss, SIDE_OFFSET, type ColorFormat } from "./paint.ts";
+import { boxEdgeCss, boxShadows, effectCss, fillCss, imagePositionCss, outlineCss, SIDE_OFFSET, type ColorFormat } from "./paint.ts";
 import { MISSING_COLOR, resolveColor, resolveNumber, resolveValue } from "./resolve.ts";
 import { applyTheme, defaultModes } from "./theme.ts";
 import { isSafeFont, isSafeSrc } from "../model/safe.ts";
@@ -42,6 +42,10 @@ function overflowCss(node: JavNode): Css {
     default:
       return {};
   }
+}
+
+export function insetClipCss(radii: NonNullable<JavNode["insetClip"]>): string {
+  return radii.every((r) => r === 0) ? "inset(0)" : `inset(0 round ${radii.map((r) => `${r}px`).join(" ")})`;
 }
 
 /**
@@ -143,6 +147,7 @@ export function nodeStyle(doc: RenderResources, node: JavNode, parentLayout: Par
   if (node.visible !== false && isMaskChild(node, parentLayout)) s.visibility = "hidden";
   if (isVector(node)) return vectorBoxStyle(doc, node, s, m);
   Object.assign(s, overflowCss(node));
+  if (node.insetClip) s.clipPath = insetClipCss(node.insetClip);
 
   if (node.type === "frame") {
     const layout = node.layout ?? "none";
@@ -175,7 +180,7 @@ export function nodeStyle(doc: RenderResources, node: JavNode, parentLayout: Par
       // Con recorte (spec 023 · D6), `fit` no se aplica: se ve solo la parte recortada, estirada a la caja.
       const crop = isValidCrop(node.crop) ? cropBackground(node.crop) : null;
       s.backgroundSize = crop ? crop.size : node.fit === "stretch" ? "100% 100%" : (node.fit ?? "cover");
-      s.backgroundPosition = crop ? crop.position : "center";
+      s.backgroundPosition = crop ? crop.position : imagePositionCss(node.imagePosition);
       s.backgroundRepeat = "no-repeat";
     }
   } else {
@@ -192,8 +197,10 @@ export function nodeStyle(doc: RenderResources, node: JavNode, parentLayout: Par
       : px(num(node.radius));
   }
 
-  // En modo capas las sombras interiores van en una capa encima del relleno (ver `nodeLayers`).
-  const shadows = edgeShadows(doc, node, m, fmt).filter((sh) => s.isolation !== "isolate" || !isInset(sh));
+  // Las capas negativas quedan dentro de la caja. Las sombras interiores suben solo si el relleno usa capas.
+  const layeredFill = s.isolation === "isolate";
+  if (boxEdgeCss(doc, node, m, fmt)) s.isolation = "isolate";
+  const shadows = edgeShadows(doc, node, m, fmt).filter((sh) => !layeredFill || !isInset(sh));
   if (shadows.length) s.boxShadow = shadows.join(", ");
   if (!legacyEdges(node)) {
     const outline = outlineCss(doc, node, m, fmt);
@@ -290,15 +297,19 @@ function groupStyle(doc: RenderResources, node: JavNode, s: Css, m: ThemeModes |
 export function nodeLayers(doc: RenderResources, node: JavNode, _parentLayout: ParentLayout, modes?: ThemeModes): Css[] | null {
   // Los vectores pintan sus capas recortadas a la forma (`vectorRender`), no aquí.
   if (node.type === "group" || isVector(node)) return null;
-  if ((node as { fill?: unknown }).fill === undefined || typeof node.fill === "string") return null;
   const m = node.theme ? applyTheme(doc, modes ?? defaultModes(doc), node.theme) : modes;
   const fmt: ColorFormat = (v) => resolveColor(doc, v, m) ?? MISSING_COLOR;
-  const layers = fillCss(doc, node, m, fmt).layers;
-  if (!layers) return null;
-  // Las capas van con z-index -1: un `box-shadow` inset del propio nodo quedaría debajo de ellas.
-  const inset = edgeShadows(doc, node, m, fmt).filter(isInset);
-  if (!inset.length) return layers;
-  return [...layers, { position: "absolute", inset: 0, borderRadius: "inherit", pointerEvents: "none", zIndex: -1, boxShadow: inset.join(", ") }];
+  const fill = (node as { fill?: unknown }).fill;
+  const layers = typeof fill === "object" ? fillCss(doc, node, m, fmt).layers : null;
+  const border = boxEdgeCss(doc, node, m, fmt);
+  if (!layers && !border) return null;
+  const result = [...layers ?? []];
+  const overlay = { position: "absolute", inset: 0, borderRadius: "inherit", pointerEvents: "none", zIndex: -1 };
+  // Las capas van con z-index -1: el inset de la caja quedaría debajo de ellas.
+  const inset = layers ? edgeShadows(doc, node, m, fmt).filter(isInset) : [];
+  if (inset.length) result.push({ ...overlay, boxShadow: inset.join(", ") });
+  if (border) result.push({ ...overlay, ...border, boxSizing: "border-box" });
+  return result;
 }
 
 

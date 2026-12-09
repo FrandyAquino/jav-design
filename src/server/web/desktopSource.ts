@@ -799,8 +799,8 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       hooks.onStep("convert");
       const col = tabCollector ? await guard(tabCollector) : null;
       const res = col
-        ? await collectLiveResources(col, live.v2.extras, { signal: ctrl.signal })
-        : { images: new Map(), fonts: [], notes: [] as CaptureWarningCode[] };
+        ? await collectLiveResources(col, live.v2.extras, { signal: ctrl.signal, frameId, tree: live.v2.tree })
+        : { images: new Map(), fonts: [], notes: [] as CaptureWarningCode[], warnings: [] };
       ctrl.signal.throwIfAborted();
       await checkSelected();
       current();
@@ -814,6 +814,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
         // La red la bloquea el escritorio (`captureNet`): aquí no se cuenta.
         blocked: 0,
         notes: [...new Set([...live.notes, ...res.notes])],
+        ...(res.warnings.length ? { resourceWarnings: res.warnings } : {}),
         ...(live.page ? { page: live.page } : {}),
       };
     } catch (e) {

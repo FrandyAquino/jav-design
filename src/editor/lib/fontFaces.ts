@@ -1,5 +1,6 @@
 // CSS de las fuentes del documento y qué familias de Google hay que cargar (spec 011 · T10).
 // Puro y sin el catálogo de Google: lo usa `services/fonts.ts`, que importa el catálogo solo si hace falta.
+import { fontWeightDescriptor, isFontWeightRange } from "../../core/model/fontInfo.ts";
 import { isSafeFont } from "../../core/model/safe.ts";
 import type { DocumentFont, FontFormat, JavDocument, JavNode } from "../../core/model/types.ts";
 import { DEFAULT_FONT } from "../../core/render/style.ts";
@@ -25,11 +26,12 @@ export function documentFontFaceCss(fonts: Readonly<Record<string, DocumentFont>
     const f = fonts[id];
     if (!f || !plainFamily(f.family)) continue;
     if (!Number.isInteger(f.weight) || f.weight < 1 || f.weight > 1000) continue;
+    if (f.weightRange !== undefined && !isFontWeightRange(f.weightRange)) continue;
     if (f.style !== "normal" && f.style !== "italic") continue;
     if (!Object.hasOwn(CSS_FORMAT, f.format)) continue;
     if (typeof f.data !== "string" || !BASE64.test(f.data)) continue;
     rules.push(
-      `@font-face{font-family:"${f.family}";font-style:${f.style};font-weight:${f.weight};font-display:swap;` +
+      `@font-face{font-family:"${f.family}";font-style:${f.style};font-weight:${fontWeightDescriptor(f)};font-display:swap;` +
         `src:url(data:${MIME[f.format]};base64,${f.data}) format("${CSS_FORMAT[f.format]}");}`,
     );
   }

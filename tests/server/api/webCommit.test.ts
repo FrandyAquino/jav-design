@@ -33,10 +33,10 @@ function png(w: number, h: number, pad = 0, seed = 0): Uint8Array {
 
 const FONT = { families: ["Acme Sans", "sans-serif"], size: 16, weight: 400, italic: false, lineHeight: null, letterSpacing: 0, color: "rgb(0, 0, 0)", align: "left", transform: "none", decoration: "none" };
 const imageNode = (i: number) => ({ k: "image", tag: "img", box: { x: (i % 10) * 50, y: Math.floor(i / 10) * 50, w: 40, h: 40 }, style: {}, image: i, fit: "cover" });
-const treeOf = (children: unknown[], images: string[] = []) =>
+const treeOf = (children: unknown[], images: string[] = [], version = 1) =>
   parseWebTree(
     JSON.stringify({
-      v: 1,
+      v: version,
       viewport: { w: 1440, h: 900 },
       page: { w: 1440, h: 1000, measuredH: 1000, bg: "rgb(255, 255, 255)" },
       root: { k: "box", tag: "body", box: { x: 0, y: 0, w: 1440, h: 1000 }, style: {}, children },
@@ -114,6 +114,39 @@ test("repetidas pequeñas: un solo adjunto para todas", async () => {
   assert.equal(res.images, 3);
 });
 
+test("solo la captura del editor conserva el texto alternativo en la capa", async () => {
+  const alt = "Detalle del producto";
+  const tree = treeOf([{ ...imageNode(0), alt }], ["https://a.test/foto.png"], 2);
+  const images = new Map<number,CapturedImage>([[0,{bytes:png(8,8),contentType:"image/png"}]]);
+  const commit = createWebCommit(deps());
+  for (const [agent, preserveImageAlt, expected] of [
+    ["Tú", true, alt], ["Tú", false, undefined], ["agente", true, undefined],
+  ] as const) {
+    const result = await commit(input({tree, images, agent, preserveImageAlt}), {});
+    let label: string | undefined;
+    const frame = locate(await store.get(),result.id)!.node;
+    walk([frame], node => { if (node.type === "image") label = node.alt; });
+    assert.equal(result.images,1);
+    assert.equal(label,expected);
+    assert.ok(!JSON.stringify(result).includes(alt));
+  }
+});
+
+test("las apariciones del mismo recurso que rebasan el lote dejan marcadores de la misma geometría", async () => {
+  const bytes = png(8, 16, Math.floor(2.9 * 1024 * 1024));
+  const images = new Map<number, CapturedImage>([[0, { bytes, contentType: "image/png" }]]);
+  const repeated = Array.from({ length: 5 }, (_, i) => ({ ...imageNode(0), position: [0.5, 0], box: { x: i * 50, y: 0, w: 40, h: 40 } }));
+  const res = await createWebCommit(deps())(input({ tree: treeOf(repeated, ["https://a.test/i.png"], 2), images }), { assertCurrent() {} });
+  const frame = locate(await store.get(), res.id)!.node;
+  assert.equal(srcsOf(frame).length, 4);
+  const marker = frame.children?.find(({ name }) => name === "Imagen no disponible");
+  assert.deepEqual([marker?.x, marker?.y, marker?.width, marker?.height], [200, 0, 40, 40]);
+  assert.ok(frame.children?.filter(n => n.type === "image").every(n => n.crop?.h === 0.5));
+  assert.equal(marker?.type, "rect");
+  assert.equal(marker?.crop, undefined);
+  assert.match(res.warnings.join(" "), /límite del lote/);
+});
+
 test("una imagen que ya no cabe en el total no se guarda (sin adjuntos huérfanos)", async () => {
   const each = Math.floor(2.9 * 1024 * 1024);
   const images = new Map<number, CapturedImage>();
@@ -154,14 +187,15 @@ test("un solo commit con su etiqueta, en el documento y la página fijados; clav
 
 const captureFonts = [{ family: "Acme Sans", weight: 400, style: "normal" as const, bytes: WOFF2 }];
 
-test("fuente y capas producen un solo commit y un solo deshacer restaura ambos", async () => {
+test("fuente variable y capas producen un solo commit y un solo deshacer restaura ambos", async () => {
   const before = await store.get();
   const history = store.activity.length;
-  const result = await createWebCommit(deps())(input({ fonts: captureFonts, embedFonts: true }), {});
+  const result = await createWebCommit(deps())(input({ fonts: [{ ...captureFonts[0]!, weightRange: [100, 900] }], embedFonts: true }), {});
   const after = await store.get();
   assert.equal(store.activity.length, history + 1);
   assert.ok(locate(after, result.id));
   assert.equal(Object.values(after.fonts ?? {})[0]?.family, "Acme Sans");
+  assert.deepEqual(Object.values(after.fonts ?? {}).map((f) => f.weightRange), [[100, 900]]);
   assert.ok(store.undo(store.active, "Tú"));
   assert.deepEqual((await store.get()).pages, before.pages);
   assert.deepEqual((await store.get()).fonts, before.fonts);
@@ -198,6 +232,19 @@ test("una fuente adoptada mientras se prepara la importación se conserva al des
   assert.ok(store.undo(store.active, "Tú"));
   assert.equal(locate(await store.get(), result.id), null);
   assert.equal(Object.values((await store.get()).fonts ?? {})[0]?.file, "Previa.woff2");
+});
+
+test("el mismo archivo ya guardado como peso fijo conserva su descriptor anterior al importar un rango", async () => {
+  await rpc.setFonts!({ add: [{ family: "Acme Sans", weight: 400, style: "normal", file: "Previa.woff2", data: encodeBase64(WOFF2) }], agent: "Tú" });
+  const before = await store.get();
+  const history = store.activity.length;
+  const result = await createWebCommit(deps())(input({ fonts: [{ ...captureFonts[0]!, weightRange: [100, 900] }], embedFonts: true }), {});
+  const after = await store.get();
+  assert.deepEqual(after.fonts, before.fonts);
+  assert.equal(store.activity.length, history + 1);
+  assert.ok(locate(after, result.id));
+  assert.ok(store.undo(store.active, "Tú"));
+  assert.deepEqual((await store.get()).fonts, before.fonts);
 });
 
 test("un error del lote que cite texto de la página sale genérico; el código es «batch»", async () => {

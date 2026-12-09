@@ -57,7 +57,7 @@ test("rigidRotation/classifyTransform: giro y traslación sí; escala y sesgo no
   assert.deepEqual(classifyTransform("matrix(1, 0, 0, 1, 40, 12)"), { kind: "none" });
   assert.equal(classifyTransform("matrix(1.25, 0, 0, 1.25, 0, 0)").kind, "other");
   assert.equal(classifyTransform("matrix(1, 0, -0.249328, 1, 0, 0)").kind, "other");
-  assert.equal(classifyTransform("matrix(-1, 0, 0, 1, 0, 0)").kind, "other"); // volteo = escala −1
+  assert.deepEqual(classifyTransform("matrix(-1, 0, 0, 1, 0, 0)"), { kind: "flip", deg: 0 });
   // 180° es un giro, no un volteo.
   const r180 = classifyTransform("matrix(-1, 0, 0, -1, 0, 0)");
   assert.deepEqual(r180, { kind: "rotate", deg: 180 });
@@ -126,4 +126,15 @@ test("45° sin tamaño de layout es singular: AABB y transformed; con offsetRect
   near(ok.rot, 45, 0.1, "rot 45");
   near(ok.box.x, 0, 0.5, "x 45");
   near(ok.box.w, 100, 0.5, "w 45");
+});
+
+test("una reflexión rígida conserva el eje invertido y el giro compuesto de los hijos", () => {
+  const parent = elementGeometry({ x: 0, y: 0, w: 200, h: 80 }, "matrix(-1, 0, 0, 1, 0, 0)", null, ROOT_FRAME);
+  assert.equal(parent.flipX, true);
+  const child = elementGeometry(aabbOf(32, 12, 75, 26, -20), rotateMatrix(20), { w: 75, h: 26 }, parent.frame);
+  assert.equal(child.flipX, true);
+  near(child.rot, -20, 0.01, "giro relativo al eje invertido");
+  const back = elementGeometry({ x: 10, y: 10, w: 25, h: 20 }, "matrix(-1, 0, 0, 1, 0, 0)", null, parent.frame);
+  assert.equal(back.flipX, undefined);
+  assert.equal(back.rot, 0);
 });

@@ -11,7 +11,13 @@ export interface SvgCopyLists {
 }
 
 /** Tipo de `cleanSvgCopy` para quien la recibe como argumento. */
-export type CleanSvgCopy = (copy: Element, o: SvgCopyLists, src: readonly Element[]) => void;
+export type CleanSvgCopy = (
+  copy: Element,
+  o: SvgCopyLists,
+  src: readonly Element[],
+  localReference?: typeof svgLocalReference,
+  definitions?: ReadonlySet<Element>,
+) => boolean;
 
 /**
  * Primero **materializa** en la copia el estilo computado del original que lee el conversor (`svgStyle.ts`), porque
@@ -35,7 +41,7 @@ export type CleanSvgCopy = (copy: Element, o: SvgCopyLists, src: readonly Elemen
  * - Los `id` (texto de la página) se renombran a `j0`, `j1`… y se reescriben sus referencias (`href`, `url(#…)` en
  *   `fill`/`stroke`); una referencia a un id que no queda pasa a `none` (o se quita el `href`).
  */
-export function cleanSvgCopy(copy: Element, o: SvgCopyLists, src: readonly Element[]): void {
+export function cleanSvgCopy(copy: Element, o: SvgCopyLists, src: readonly Element[], localReference?: typeof svgLocalReference, definitions?: ReadonlySet<Element>): boolean {
   const SVG_NS = "http://www.w3.org/2000/svg";
   const dstAll = copy.querySelectorAll("*");
   const dst: Element[] = [copy];
@@ -49,18 +55,61 @@ export function cleanSvgCopy(copy: Element, o: SvgCopyLists, src: readonly Eleme
     ["strokeLinejoin", "stroke-linejoin", "miter"],
     ["strokeDasharray", "stroke-dasharray", "none"],
   ];
+  const props = ["fill", "stroke", "strokeWidth", "color"] as const;
+  const reading = (style: CSSStyleDeclaration, prop: string) => str((style as unknown as Record<string, unknown>)[prop]);
+  const usePaint = new Map<string, string | null>();
+  const scope = definitions?.size ? src[0]?.getRootNode() as Document | ShadowRoot | undefined : undefined;
+  const authorSheets = scope && (scope.styleSheets?.length || scope.adoptedStyleSheets?.length ||
+    ("ownerDocument" in scope && scope.ownerDocument?.styleSheets?.length));
+  if (authorSheets) {
+    for (const source of src) {
+      if (source.localName !== "use") continue;
+      const css = getComputedStyle(source);
+      for (const prop of props) {
+        const old = usePaint.get(prop);
+        const value = reading(css, prop);
+        usePaint.set(prop, old === undefined || old === value ? value : null);
+      }
+    }
+  }
+  let partial = false;
   // Visibilidad de cada original ya visto (los padres van antes que sus hijos en orden de documento).
   const shown = new Map<Element, boolean>();
+  const originals = new Map<Element, Element>();
   for (let k = 0; k < src.length && k < dst.length; k++) {
     const cs = getComputedStyle(src[k]);
     const d = dst[k];
+    if (localReference) originals.set(d, src[k]);
     const name = String(d.localName).toLowerCase();
-    d.setAttribute("fill", str(cs.fill));
-    d.setAttribute("stroke", str(cs.stroke));
-    d.setAttribute("stroke-width", str(cs.strokeWidth));
+    const source = src[k];
+    const parent = definitions?.has(source) && source.parentElement ? getComputedStyle(source.parentElement) : null;
+    // Las propiedades sin declaración en una definición se heredan del <use>, no de su original oculto.
+    const inherit = (key: string, attr: string) => {
+      const value = reading(cs, key);
+      if (parent) {
+        const original = (source as SVGElement).style?.getPropertyValue(attr) || source.getAttribute(attr);
+        if (original?.trim().toLowerCase() === "currentcolor" && value === cs.color) {
+          d.setAttribute(attr, "currentColor");
+          return;
+        }
+        if (!original && value === reading(parent, key)) {
+          // El valor computado no distingue un selector con el mismo valor que el padre de una herencia real.
+          // Conservamos la herencia en la copia y avisamos si una instancia puede cambiar esa pintura.
+          const useValue = usePaint.get(key);
+          const useColor = usePaint.get("color");
+          if ((useValue !== undefined && useValue !== value) ||
+            ((key === "fill" || key === "stroke") && value === cs.color && useColor !== undefined && useColor !== cs.color)) partial = true;
+          return;
+        }
+      }
+      d.setAttribute(attr, value);
+    };
+    inherit("fill", "fill");
+    inherit("stroke", "stroke");
+    inherit("strokeWidth", "stroke-width");
     const opacity = str(cs.opacity);
     if (opacity !== "" && opacity !== "1") d.setAttribute("opacity", opacity);
-    d.setAttribute("color", str(cs.color));
+    inherit("color", "color");
     // Paradas: su color computado (una regla CSS por clase no llega a la copia).
     if (name === "stop") {
       d.setAttribute("stop-color", str(cs.stopColor));
@@ -102,10 +151,9 @@ export function cleanSvgCopy(copy: Element, o: SvgCopyLists, src: readonly Eleme
     const id = kept[k].getAttribute("id");
     if (id !== null && !(id in ids)) ids[id] = "j" + next++;
   }
-  const refOf = (v: string): string | null => {
-    const t = v.trim();
-    if (t.charAt(0) !== "#") return null;
-    const to = ids[t.slice(1)];
+  const refOf = (v: string, source: Element | undefined): string | null => {
+    const t = localReference && source ? localReference(source, v) : v.trim().startsWith("#") ? v.trim().slice(1) : null;
+    const to = t === null ? undefined : ids[t];
     return to === undefined ? null : "#" + to;
   };
   const URL_RE = /url\(\s*["']?[^"'#)]*#([^"')]*)["']?\s*\)/i;
@@ -131,10 +179,13 @@ export function cleanSvgCopy(copy: Element, o: SvgCopyLists, src: readonly Eleme
         value = hasId || ids[value] === undefined ? null : ids[value];
         hasId = true;
       } else if (key === "href") {
-        value = refOf(value) ?? (name === "image" && /^\s*data:image\//i.test(value) ? value : null);
+        const embeddedImage = localReference ? /^\s*data:image\/(?:png|jpeg|gif|webp);base64,[a-z\d+/]+={0,2}$/i : /^\s*data:image\//i;
+        value = refOf(value, originals.get(d)) ?? (name === "image" && embeddedImage.test(value) ? value : null);
       } else if (/url\(/i.test(value)) {
-        const m = URL_RE.exec(value);
-        const to = m ? ids[m[1]] : undefined;
+        const source = originals.get(d);
+        const m = localReference && source ? /^url\(\s*["']?([^"')]+?)["']?\s*\)/i.exec(value) : null;
+        const id = localReference && source ? (m ? localReference(source, m[1]!) : null) : URL_RE.exec(value)?.[1];
+        const to = id ? ids[id] : undefined;
         value = to === undefined ? "none" : "url(#" + to + ")";
       }
       if (value !== null) d.setAttribute(key, value);
@@ -143,10 +194,27 @@ export function cleanSvgCopy(copy: Element, o: SvgCopyLists, src: readonly Eleme
     for (let c = 0; c < d.childNodes.length; c++) kids.push(d.childNodes[c]);
     for (let c = 0; c < kids.length; c++) if (kids[c].nodeType !== 1) d.removeChild(kids[c]);
   }
+  return partial;
+}
+
+/** La URL computada puede ser absoluta. Solo cuenta el fragmento del documento de ese elemento. */
+export function svgLocalReference(el: Element, value: string): string | null {
+  const raw = value.trim();
+  if (!raw.includes("#") || raw.length > 4096) return null;
+  try {
+    const url = new URL(raw, el.baseURI);
+    const own = new URL(el.ownerDocument.URL);
+    const id = raw.startsWith("#") ? raw.slice(1) : url.hash.slice(1);
+    url.hash = "";
+    own.hash = "";
+    return id && (raw.startsWith("#") || url.href === own.href) ? decodeURIComponent(id) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Copia v2, también para una rama SVG sin su viewport. Solo resuelve dependencias del mismo árbol DOM. */
-export function captureSvgCopy(el: Element, inert: XMLDocument, o: SvgCopyLists & { maxSvgElements: number }, clean: CleanSvgCopy, selected: boolean): { copy: Element; partial: boolean } | null {
+export function captureSvgCopy(el: Element, inert: XMLDocument, o: SvgCopyLists & { maxSvgElements: number }, clean: CleanSvgCopy, localReference: typeof svgLocalReference, selected: boolean): { copy: Element; partial: boolean } | null {
   const ns = "http://www.w3.org/2000/svg";
   const fragment = el.localName !== "svg";
   const graphics = el as SVGGraphicsElement;
@@ -155,25 +223,32 @@ export function captureSvgCopy(el: Element, inert: XMLDocument, o: SvgCopyLists 
   const copy = fragment ? inert.createElementNS(ns, "svg") : inert.importNode(el, false);
   const sources: Element[] = fragment ? [owner] : [];
   const seen = new Set<Element>();
+  const definitions = new Set<Element>();
   const allowed = new Set(o.svgElements);
+  let partial = false;
   // El orden de los originales coincide con el preorden de la copia. No se visita el interior de
   // foreignObject/metadata ni se duplica texto. El límite incluye ramas de definiciones y sus referencias.
   let visited = sources.length;
-  function append(source: Element, dest: Element, depth: number): boolean {
+  function append(source: Element, dest: Element, depth: number, inDefinition = false): boolean {
     if (++visited > o.maxSvgElements || depth >= 64) return false;
-    if (source.namespaceURI !== ns || !allowed.has(source.localName.toLowerCase())) return true;
+    const name = source.localName.toLowerCase();
+    if (source.namespaceURI !== ns || !allowed.has(name)) {
+      if (name !== "title" && name !== "desc" && name !== "metadata" && name !== "style" && name !== "script") partial = true;
+      return true;
+    }
     const child = source === el && !fragment ? copy : inert.importNode(source, false);
     if (child !== dest) dest.appendChild(child);
     sources.push(source);
     seen.add(source);
+    const definition = inDefinition || name === "symbol" || name === "defs";
+    if (definition) definitions.add(source);
     for (let k = source.firstElementChild; k; k = k.nextElementSibling) {
-      if (!append(k, child, depth + 1)) return false;
+      if (!append(k, child, depth + 1, definition)) return false;
     }
     return true;
   }
   if (!append(el, copy, fragment ? 1 : 0)) return null;
   let defs: Element | null = null;
-  let partial = false;
   const omitsEffects = (css: CSSStyleDeclaration) => ["clip-path", "mask-image", "marker-start", "marker-mid", "marker-end", "filter"]
     .some(key => { const value = css.getPropertyValue(key); return value !== "" && value !== "none"; });
   // La referencia a una pintura puede venir del CSS. Solo fragmentos locales, sin seguir URLs ni leer otros documentos.
@@ -184,14 +259,16 @@ export function captureSvgCopy(el: Element, inert: XMLDocument, o: SvgCopyLists 
     const css = getComputedStyle(from);
     if (omitsEffects(css)) partial = true;
     const ids: string[] = [];
-    if (["use", "linearGradient", "radialGradient"].includes(from.localName)) {
+    if (["use", "linearGradient", "radialGradient", "image"].includes(from.localName)) {
       const href = from.getAttribute("href") ?? from.getAttributeNS("http://www.w3.org/1999/xlink", "href");
-      if (href?.startsWith("#")) ids.push(href.slice(1));
-      else if (href) partial = true;
+      const id = href && localReference(from, href);
+      if (id) ids.push(id);
+      else if (href && !(from.localName === "image" && /^data:image\/(?:png|jpeg|gif|webp);base64,/i.test(href))) partial = true;
     }
     for (const paint of [css.fill, css.stroke]) {
-      const match = /^url\(\s*["']?#([^"')]+)["']?\s*\)$/.exec(paint);
-      if (match) ids.push(match[1]!);
+      const match = /^url\(\s*["']?([^"')]+?)["']?\s*\)/i.exec(paint);
+      const id = match && localReference(from, match[1]!);
+      if (id) ids.push(id);
       else if (paint.includes("url(")) partial = true;
     }
     for (const id of ids) {
@@ -207,10 +284,10 @@ export function captureSvgCopy(el: Element, inert: XMLDocument, o: SvgCopyLists 
         sources.push(owner);
         visited++;
       }
-      if (!append(ref, defs, 2)) return null;
+      if (!append(ref, defs, 2, true)) return null;
     }
   }
-  clean(copy, o, sources);
+  if (clean(copy, o, sources, localReference, definitions)) partial = true;
   if (fragment) {
     // getScreenCTM incluye viewBox, aspecto, grupos y transformaciones CSS. Llevarlo al origen de la caja
     // elegida evita copiar los hermanos o escalar el trazado a todo el viewport del icono.
