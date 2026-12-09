@@ -51,6 +51,7 @@ interface HookCfg {
   /** Navegador integrado: historial que contesta `capture:history` y etiqueta de «Elemento padre». */
   history?: readonly { id: string; kind: "visit" | "search"; text: string; at: number }[];
   parentLabel?: string;
+  inspectionPath?: string[];
   /** Ruta que contesta `capture:parent` (miga de pan). */
   parentPath?: readonly string[];
   engine?: string;
@@ -74,7 +75,7 @@ export const CAPTURE_HOOK = `(() => {
   (window.__javSendFilters ??= []).push((m) => {
     if (!window.__javCaptureOn || !m || typeof m.type !== "string" || !m.type.startsWith("capture:")) return false;
     const cfg = window.__javCaptureCfg;
-    window.__javCaptureLog.sent.push({ type: m.type, ref: m.ref ?? null, region: m.region, delayMs: m.delayMs, remember: m.remember, componentize: m.componentize, x: m.x, y: m.y, w: m.w, h: m.h, device: m.device, op: m.op, url: m.url, query: m.query, id: m.id, all: m.all, engine: m.engine, levels: m.levels });
+    window.__javCaptureLog.sent.push({ type: m.type, ref: m.ref ?? null, region: m.region, delayMs: m.delayMs, remember: m.remember, componentize: m.componentize, x: m.x, y: m.y, w: m.w, h: m.h, device: m.device, op: m.op, url: m.url, query: m.query, id: m.id, all: m.all, engine: m.engine, levels: m.levels, action: m.action, targetKey: m.targetKey });
     const view = () => cfg.embedded ? { source: "desktop", embedded: true, canBack: cfg.canBack === true, canForward: cfg.canForward === true, picked: cfg.picked === true, devtools: false } : {};
     switch (m.type) {
       case "capture:open":
@@ -110,6 +111,21 @@ export const CAPTURE_HOOK = `(() => {
         later({ type: "capture:history", ref: m.ref, ok: true, entries: cfg.history }, 20);
         break;
       case "capture:parent":
+        if (cfg.inspectionPath) {
+          const path = cfg.inspectionPath;
+          const keys = path.map((_, i) => "00000000-0000-4000-8000-" + String(i).padStart(12, "0"));
+          const index = m.action === "body" ? path.indexOf("body") : keys.indexOf(m.targetKey);
+          const reply = body => later({ type: "capture:picked", ref: m.ref, ok: true, ...body });
+          if (cfg.holdChildren && m.action === "children") window.__javCaptureHeld.children = m.ref;
+          else if (cfg.rejectChoice && m.targetKey && !m.action) reply({ ok: false, code: "canceled" });
+          else if (m.action === "children") reply({ children: keys[index+1] ? [{ key: keys[index+1], label: path[index+1] }] : [] });
+          else if (m.action === "clear") reply({ cleared: true });
+          else {
+            cfg.depth = Math.max(index + 1, cfg.depth || 0);
+            reply({ label: path[index] + " · 96×40", activeKey: keys[index], keys: keys.slice(0, cfg.depth), path: path.slice(0, cfg.depth) });
+          }
+          break;
+        }
         later({ type: "capture:picked", ref: m.ref, ok: true, label: cfg.parentLabel ?? "section · 1200×640", ...(cfg.parentPath ? { path: cfg.parentPath } : {}) });
         break;
       case "capture:clearData":
@@ -202,7 +218,7 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
   const bar = (p: Page) => p.eval<BarInfo | null>(BAR_INFO);
   const inject = (p: Page, msg: Record<string, unknown>) => p.eval<boolean>(`window.__javInject?.(${JSON.stringify(msg)}) ?? false`);
   const held = (p: Page, kind: "open" | "take" | "pick") => p.eval<string | null>(`window.__javCaptureHeld?.${kind} ?? null`);
-  type Sent = { type: string; ref: string | null; region?: string; delayMs?: number; remember?: boolean; componentize?: boolean; x?: number; y?: number; w?: number; h?: number; device?: string; op?: string; url?: string; query?: string; id?: string; all?: boolean; engine?: string; levels?: number };
+  type Sent = { type: string; ref: string | null; region?: string; delayMs?: number; remember?: boolean; componentize?: boolean; x?: number; y?: number; w?: number; h?: number; device?: string; op?: string; url?: string; query?: string; id?: string; all?: boolean; engine?: string; levels?: number; targetKey?: string; action?: string };
   const log = (p: Page) => p.eval<{ sent: Sent[]; fromServer: string[] }>(`window.__javCaptureLog ?? { sent: [], fromServer: [] }`);
   const clickBarButton = (p: Page, text: string) =>
     p.eval<boolean>(`(() => { const el = [...(${BAR}?.querySelectorAll("button") ?? [])].find((b) => b.textContent.trim() === ${JSON.stringify(text)} || b.getAttribute("aria-label") === ${JSON.stringify(text)}); if (!el) return false; ${CLICK} return true; })()`);
@@ -1149,6 +1165,93 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
       async (p) => {
         await p.viewport();
         await p.eval(`(localStorage.removeItem(${JSON.stringify(SLOT_KEY)}), true)`);
+      },
+    ),
+
+    ...barState(
+      "capture-inspection-keys",
+      "M3 · De body a un path SVG con teclado, elegir el botón antepasado y recuperar la hoja exacta; importar usa la clave fijada.",
+      async (p, name) => {
+        const path = ["html", "body", "main", "section#pricing", "article.plan", "button", "svg", "path"];
+        const key = (i: number) => "00000000-0000-4000-8000-" + String(i).padStart(12, "0");
+        await begin(p, { embedded: true, inspectionPath: path, history: HISTORY });
+        await openEmbedded(p, name);
+        await p.eval(`${BAR}.querySelector('button[aria-label="Elegir elemento"]').focus()`);
+        const enter = async () => {
+          await p.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
+          await p.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+        };
+        const active = (i: number) => until(p, `document.activeElement?.getAttribute("data-inspection-key") === ${JSON.stringify(key(i))} && document.activeElement?.getAttribute("aria-current") === "location"`, 2000);
+        await enter();
+        expect(name, await active(1), "Enter no fijó body ni le devolvió el foco");
+        const address = `${BAR}.querySelector('[data-capture-address]')`;
+        await p.eval(`${address}.focus()`);
+        await p.send("Input.insertText", { text: "pan" });
+        expect(name, await until(p, `${address}.getAttribute("aria-expanded") === "true"`, 2000), "sin sugerencias al editar la dirección");
+        const lock = `${BAR}.querySelector('[aria-current="location"]')`;
+        await p.key("Escape", "Escape", 27);
+        expect(name, await p.eval<boolean>(`${address}.value === "pan" && ${address}.getAttribute("aria-expanded") === "false" && ${lock}?.dataset.inspectionKey === ${JSON.stringify(key(1))}`), "el primer Escape no conservó el borrador y el bloqueo");
+        await p.key("Escape", "Escape", 27);
+        expect(name, await p.eval<boolean>(`${address}.value === ${JSON.stringify(SHORT_URL)} && document.activeElement === ${address} && ${lock}?.dataset.inspectionKey === ${JSON.stringify(key(1))}`), "descartar la dirección soltó el elemento o el foco");
+        expect(name, !(await log(p)).sent.some(m => m.type === "capture:pick" || m.type === "capture:close" || m.type === "capture:cancel"), "Escape en Dirección alteró la sesión nativa");
+        await p.eval(`${lock}.focus()`);
+        // Un servidor ocupado leyendo hijos no puede atender otra selección hasta liberar ese turno.
+        await p.eval("(window.__javCaptureCfg.holdChildren = true, true)");
+        await p.key("ArrowDown", "ArrowDown", 40);
+        const childRef = await p.eval<string>("window.__javCaptureHeld.children");
+        const html = `${BAR}.querySelector('[data-inspection-key="${key(0)}"]')`;
+        expect(name, await p.eval<boolean>(`${html}.getAttribute("aria-disabled") === "true"`), "las migas siguieron activas mientras se leían hijos");
+        await p.eval(`${html}.click()`);
+        expect(name, !(await log(p)).sent.some(m => m.targetKey === key(0)), "se envió una selección concurrente");
+        await inject(p, { type: "capture:picked", ok: true, ref: childRef, children: [{ key: key(2), label: path[2] }] });
+        await until(p, 'document.activeElement?.textContent === "main"', 2000);
+        await p.eval("(window.__javCaptureCfg.rejectChoice = true, window.__javCaptureCfg.holdChildren = false, true)");
+        await enter();
+        expect(name, await active(1), "elegir un hijo rechazado no devolvió el foco al padre todavía fijado");
+        await p.eval("(window.__javCaptureCfg.rejectChoice = false, true)");
+        expect(name, await p.eval<boolean>(`!!${BAR}.querySelector('[aria-label="Quitar fijación y volver a explorar"]')`), "la acción de explorar no explica el cambio de modo");
+        for (let i = 2; i < path.length; i++) {
+          await p.key("ArrowDown", "ArrowDown", 40);
+          expect(name, await until(p, `document.activeElement?.textContent === ${JSON.stringify(path[i])}`, 2000), "no se enfocó el hijo " + path[i]);
+          await enter();
+          expect(name, await active(i), "no se fijó ni recibió foco el hijo " + path[i]);
+        }
+        const pathList = `${BAR}.querySelector('nav[aria-label="Jerarquía del elemento elegido"]')`;
+        const overflow = `${pathList}.querySelector('button[aria-label^="Mostrar"]')`;
+        await p.eval(`${overflow}.focus()`);
+        await enter();
+        expect(name, await until(p, `document.activeElement?.closest('[aria-label="Niveles de la ruta"]') !== null`, 2000), "no se abrió el menú de niveles");
+        await p.key("Escape", "Escape", 27);
+        await p.eval(`${pathList}.querySelector('[aria-current="location"]').focus()`);
+        await p.key("ArrowLeft", "ArrowLeft", 37);
+        await p.key("ArrowLeft", "ArrowLeft", 37);
+        await enter();
+        expect(name, await active(5), "no regresó al botón exacto");
+        await clickBarButton(p, "Capturar");
+        const take = (await log(p)).sent.filter(m => m.type === "capture:take").at(-1);
+        expect(name, take?.targetKey === key(5), "la captura no usó la clave del botón");
+        await clickBarButton(p, "Cancelar");
+        await p.wait(150);
+        await p.eval(`${pathList}.querySelector('[aria-current="location"]').focus()`);
+        await p.key("End", "End", 35);
+        await enter();
+        expect(name, await active(7), "la hoja original dejó de ser accesible");
+        notes[name] = "Enter en body · 6 hijos sucesivos · menú de niveles con teclado · captura del botón · vuelta al mismo path";
+      },
+      async (p) => {
+        const name = "capture-inspection-keys";
+        const current = `${BAR}.querySelector('[aria-current="location"]')`;
+        await p.eval(`${current}.focus()`);
+        await p.key("Escape", "Escape", 27);
+        expect(name, await until(p, `!!window.__javCaptureHeld?.pick && !${current}`, 2000), "Esc no volvió a explorar");
+        const key = "00000000-0000-4000-8000-000000000010";
+        await injectView(p, { inspection: { keys: [key], path: ["main"], activeKey: key, label: "main · 96×40", locked: false } });
+        await p.eval(`${current}.focus()`);
+        await p.key("Escape", "Escape", 27);
+        expect(name, await until(p, `!${current} && ${BAR}.querySelector('[aria-label="Elegir elemento"]')?.getAttribute("aria-pressed") === "true"`, 2000), "Esc no limpió el candidato manteniendo la exploración");
+        expect(name, await p.eval<boolean>(`document.activeElement?.hasAttribute("data-capture-inspect")`), "el foco no regresó al inspector al limpiar");
+        await p.key("Escape", "Escape", 27);
+        expect(name, await until(p, `${BAR}?.querySelector('[aria-label="Elegir elemento"]')?.getAttribute("aria-pressed") === "false"`, 2000), "Esc no volvió a navegar");
       },
     ),
 

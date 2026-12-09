@@ -467,6 +467,15 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
   }
   if (opts.selectorBackendId === undefined) rootIndex = bodyIndex !== -1 ? bodyIndex : htmlIndex;
 
+  // Solo la geometría SVG elegida es hoja por sí sola. Un <a> HTML o un hijo de foreignObject sigue siendo HTML.
+  let svgFragment = false;
+  if (opts.selectorBackendId !== undefined && rootIndex >= 0 && /^(g|a|use|image|path|rect|circle|ellipse|line|polyline|polygon)$/.test(lower(rootIndex))) {
+    for (let i = nodes.parent[rootIndex]; i >= 0; i = nodes.parent[i]) {
+      if (lower(i) === "foreignobject") break;
+      if (lower(i) === "svg") { svgFragment = true; break; }
+    }
+  }
+
   // Región: en todos los marcos de coordenadas (flujo relativo a su esquina, fijos relativos al viewport) es
   // `{0, 0, w, h}`. Sin región, nada cambia (`cx`/`cy` = 0, sin recorte inicial).
   const crop = opts.crop;
@@ -767,7 +776,7 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
     }
     const offset = layout.offsetRects?.[first] ?? null;
     const transform = style(first, "transform");
-    const g = elementGeometry(r, transform, offset ? { w: offset.w, h: offset.h } : null, from.geo);
+    const g = elementGeometry(r, isRoot && svgFragment ? "none" : transform, offset ? { w: offset.w, h: offset.h } : null, from.geo);
     const vis = style(first, "visibility");
     const hidden = vis === "hidden" || vis === "collapse";
     const tag = pseudo ?? (TAG_RE.test(name) ? name : "div");
@@ -788,7 +797,7 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
     const own = positioned ? (z < 0 ? -1 : paint) : -Infinity;
 
     // Hojas: como v1, solo si se ven y tienen tamaño (un `<button popover>` abierto también va a la capa superior).
-    const leaf = pseudo === undefined ? leafAt(name, i) : null;
+    const leaf = isRoot && svgFragment ? "svg" : pseudo === undefined ? leafAt(name, i) : null;
     if (leaf) {
       if (hidden || r.w <= 0 || r.h <= 0) return;
       node.leaf = leaf;

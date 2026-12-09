@@ -294,7 +294,7 @@ async function discoverTopLayer(ch: SnapshotChannel, target: SnapshotTarget, dea
  *   la reserva v1, que va después en la misma pestaña, no quede en cola detrás de un ayudante colgado.
  * - El grupo de objetos se libera siempre.
  */
-export async function runSnapshotHelper(ch: SnapshotChannel, target: SnapshotTarget, plan: SnapshotHelperPlan, timeoutMs: number = HELPER_TIMEOUT_MS): Promise<SnapshotHelperResult> {
+export async function runSnapshotHelper(ch: SnapshotChannel, target: SnapshotTarget, plan: SnapshotHelperPlan, timeoutMs: number = HELPER_TIMEOUT_MS, selectedRoot?: number): Promise<SnapshotHelperResult> {
   const clean = sanitizePlan(plan);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let expired = false;
@@ -364,7 +364,7 @@ export async function runSnapshotHelper(ch: SnapshotChannel, target: SnapshotTar
         {
           functionDeclaration: helperDeclaration(),
           executionContextId: target.contextId,
-          arguments: [{ value: snapshotHelperOptions({ svg: clean.svg, topLayer: top.ids, select: clean.select }, topKnown) }, ...objects.map((objectId) => (objectId ? { objectId } : { value: null }))],
+          arguments: [{ value: { ...snapshotHelperOptions({ svg: clean.svg, topLayer: top.ids, select: clean.select }, topKnown), selectedRoot } }, ...objects.map((objectId) => (objectId ? { objectId } : { value: null }))],
           returnByValue: true,
           awaitPromise: false,
           silent: true,

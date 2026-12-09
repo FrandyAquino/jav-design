@@ -1479,6 +1479,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
     case "capture:state":
     case "capture:navigated":
     case "capture:picked":
+    case "capture:zoomChanged":
     case "capture:deviceChanged":
     case "capture:folder":
     case "capture:history":

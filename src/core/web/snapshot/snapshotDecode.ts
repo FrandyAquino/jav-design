@@ -549,9 +549,13 @@ class Decoder {
     }
     this.assetLeft -= cost;
     this.svgs.push(got.xml);
+    if (got.partial) this.counts.partialSvgs = (this.counts.partialSvgs ?? 0) + 1;
     let box = n.box;
     // Con giro, el tamaño CSS del ayudante es más fiable que el despejado del AABB (un SVG no trae `offsetRects`).
-    if (n.rot && got.size) {
+    if (n === this.tree.root && n.tag !== "svg" && got.origin && got.size) {
+      // En geometría SVG el snapshot puede incluir tinta del trazo que excede la caja elegida por el inspector.
+      box = { ...got.origin, ...got.size };
+    } else if (n.rot && got.size) {
       const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
       box = { x: r2(cx - got.size.w / 2), y: r2(cy - got.size.h / 2), w: r2(got.size.w), h: r2(got.size.h) };
     }

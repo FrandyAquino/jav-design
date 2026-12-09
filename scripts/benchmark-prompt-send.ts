@@ -47,14 +47,17 @@ const { page } = session;
 let completed = false;
 let result: unknown;
 let selectionResult: unknown;
-const mouse = (type: string, x: number, y: number, down = false, modifiers = 0) => page.send("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" && !down ? "none" : "left", buttons: down ? 1 : 0, clickCount: 1, modifiers });
 const key = async (key: string, code: string, windowsVirtualKeyCode: number, modifiers = 0) => {
   await page.send("Input.dispatchKeyEvent", { type: "keyDown", key, code, windowsVirtualKeyCode, modifiers });
   await page.send("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode, modifiers: 0 });
 };
+async function waitFor<T>(stage: string, read: () => Promise<T>, timeoutMs?: number) {
+  try { return await until(read, timeoutMs); }
+  catch (cause) { throw new Error(`Envío de prueba: tiempo agotado en ${stage}`, { cause }); }
+}
 const showAgent = async () => {
   await page.evaluate(`(()=>{const el=[...document.querySelectorAll('[role="tab"]')].find(el=>el.textContent.trim()==='Agente');if(!el)throw new Error('Falta pestaña Agente');el.click()})()`);
-  await until(() => page.evaluate(`!!document.querySelector('textarea[aria-label="Mensaje para el agente"]')`));
+  await waitFor('abrir compositor', () => page.evaluate(`!!document.querySelector('textarea[aria-label="Mensaje para el agente"]')`));
 };
 const taskMs = async () => ((await page.send("Performance.getMetrics")).metrics as { name: string; value: number }[]).find(metric => metric.name === "TaskDuration")!.value * 1000;
 try {
@@ -66,34 +69,42 @@ try {
   `);
   await page.evaluate(`document.querySelector('[aria-label="Canvas de diseño"]').focus()`);
   for (let i = 0; i < pageIndex; i++) await key("PageDown", "PageDown", 34);
-  await until(async () => (await session.rpc("getState", { detail: "concise" })).activePage.id === activePage.id);
+  await waitFor("cambiar de página", async () => (await session.rpc("getState", { detail: "concise" })).activePage.id === activePage.id);
   if (agentSelection) { await showAgent(); await sleep(200); }
   const rows = flattenLayers(doc, activePage.children, {}, null);
   const ids = activePage.children.slice(0, selected).map(node => node.id);
   const selectionCpuStart = await taskMs(), selectionStart = performance.now();
   for (const [i, id] of ids.entries()) {
     const index = rows.findIndex(row => row.node.id === id);
-    await page.evaluate(`(()=>{const tree=document.querySelector('[role="tree"][aria-label="Capas"]');tree.scrollTop=${TREE_PAD + index * ROW_HEIGHT};tree.dispatchEvent(new Event('scroll'))})()`);
-    await until(() => page.evaluate(`!![...document.querySelectorAll('[data-layer-id]')].find(el=>el.getAttribute('data-layer-id')===${JSON.stringify(id)})`));
-    const p = await page.evaluate<{ x: number; y: number }>(`(()=>{const r=[...document.querySelectorAll('[data-layer-id]')].find(el=>el.getAttribute('data-layer-id')===${JSON.stringify(id)}).getBoundingClientRect();return{x:r.x+120,y:r.y+r.height/2}})()`);
-    await mouse("mousePressed", p.x, p.y, true, i ? 8 : 0); await mouse("mouseReleased", p.x, p.y, false, i ? 8 : 0); await sleep(40);
+    // La lista virtual puede moverse entre dos órdenes CDP. Activa la fila por identidad en el mismo turno.
+    await waitFor(`activar fila ${i + 1} de ${selected}`, () => page.evaluate<boolean>(`(() => {
+      const tree = document.querySelector('[role="tree"][aria-label="Capas"]');
+      tree.scrollTop = ${TREE_PAD + index * ROW_HEIGHT};
+      const row = tree.querySelector('[data-layer-id="' + CSS.escape(${JSON.stringify(id)}) + '"]');
+      if (!row) return false;
+      row.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: ${i > 0} }));
+      return true;
+    })()`));
+    await waitFor(`confirmar selección de ${i + 1} capas`, async () => {
+      const { selection } = await session.rpc("getState", { detail: "concise" });
+      return selection.length === i + 1 && ids.slice(0, i + 1).every(expected => selection.includes(expected));
+    });
   }
-  await until(async () => (await session.rpc("getState", { detail: "concise" })).selection.length === selected);
   selectionResult = { wallMs: Math.round(performance.now() - selectionStart), cpuMs: Math.round(await taskMs() - selectionCpuStart) };
   if (!agentSelection) await showAgent();
   await page.evaluate(`document.querySelector('textarea[aria-label="Mensaje para el agente"]').focus()`);
   await page.send("Input.insertText", { text: "Prueba local de latencia. Responde sin cambiar el documento." });
-  await until(() => page.evaluate(`!!document.querySelector('button[aria-label="Enviar"]:not(:disabled)')`));
+  await waitFor("habilitar envío", () => page.evaluate(`!!document.querySelector('button[aria-label="Enviar"]:not(:disabled)')`));
   await sleep(300);
   const before = (await page.send("Performance.getMetrics")).metrics as { name: string; value: number }[];
   await page.evaluate(`(()=>{const b=window.__sendBench;const style=window.getComputedStyle,clone=Node.prototype.cloneNode,dataUrl=HTMLCanvasElement.prototype.toDataURL;b.canvasEncodeMs=0;HTMLCanvasElement.prototype.toDataURL=function(...args){const start=performance.now();try{return dataUrl.apply(this,args)}finally{b.canvasEncodeMs+=performance.now()-start}};window.getComputedStyle=function(...args){b.styles++;return style.apply(this,args)};Node.prototype.cloneNode=function(...args){b.clones++;return clone.apply(this,args)};const obs=new PerformanceObserver(list=>b.longTasks.push(...list.getEntries().map(e=>({start:e.startTime,duration:e.duration}))));obs.observe({type:'longtask'});let last=performance.now(),frame;const tick=()=>{const now=performance.now();b.frames.push(now-last);last=now;if(b.busyFrame===null&&document.querySelector('button[aria-busy="true"]'))b.busyFrame=now;frame=requestAnimationFrame(tick)};frame=requestAnimationFrame(tick);window.__stopSendBench=()=>{cancelAnimationFrame(frame);obs.disconnect();window.getComputedStyle=style;Node.prototype.cloneNode=clone;HTMLCanvasElement.prototype.toDataURL=dataUrl};b.click=performance.now();if(${changeSelection})setTimeout(()=>{b.selectionChangedAt=performance.now();[...document.querySelectorAll('[data-layer-id]')].find(el=>el.getAttribute('data-layer-id')===${JSON.stringify(ids.at(-1))}).click()},${changeAfterMs});document.querySelector('button[aria-label="Enviar"]').click()})()`);
-  await until(() => page.evaluate(`window.__sendBench.ack!==null || window.__sendBench.error || (${changeSelection} && document.querySelector('textarea[aria-label="Mensaje para el agente"]')?.value === 'Prueba local de latencia. Responde sin cambiar el documento.')`), 45_000);
+  await waitFor("confirmar envío", () => page.evaluate(`window.__sendBench.ack!==null || window.__sendBench.error || (${changeSelection} && document.querySelector('textarea[aria-label="Mensaje para el agente"]')?.value === 'Prueba local de latencia. Responde sin cambiar el documento.')`), 45_000);
   await sleep(1000);
   const after = (await page.send("Performance.getMetrics")).metrics as { name: string; value: number }[];
   const measured = await page.evaluate<Record<string, unknown>>("window.__stopSendBench();window.__sendBench");
   result = measured;
   // El ack precede la salida del proveedor. Comprobar el fixture aparte no amplía la ventana de latencia medida.
-  if (!changeSelection && measured.ack && !measured.error) await until(async () => (await readFile(marker, "utf8")).trim().length > 0, 5000);
+  if (!changeSelection && measured.ack && !measured.error) await waitFor("observar CLI simulado", async () => (await readFile(marker, "utf8")).trim().length > 0, 5000);
   const invocationText = await readFile(marker, "utf8").catch((error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return ""; throw error; });
   const invocations = invocationText.trim().split("\n").filter(Boolean).map(line => JSON.parse(line));
   if (changeSelection) {
@@ -105,7 +116,7 @@ try {
     if (!process.argv.includes("--allow-missing-capture")) assert.equal(measured.attachments, capture ? 1 : 0, "la mejora no debe consistir en omitir la captura");
   }
   if (process.argv.includes("--require-diagnostics") && !changeSelection) {
-    const diagnostics = await until(() => page.evaluate<Record<string, unknown> | null>(`(()=>{const d=window.javSendDiagnostics?.snapshot().find(d=>d.ref===window.__sendBench.ref);return d?.responseObservedMs!=null&&d?.server?.firstResponseMs!=null?d:null})()`), 5000);
+    const diagnostics = await waitFor("recibir diagnóstico del envío", () => page.evaluate<Record<string, unknown> | null>(`(()=>{const d=window.javSendDiagnostics?.snapshot().find(d=>d.ref===window.__sendBench.ref);return d?.responseObservedMs!=null&&d?.server?.firstResponseMs!=null?d:null})()`), 5000);
     validatePromptDiagnostics(diagnostics, measured.ref, capture);
     measured.diagnostics = diagnostics;
   }

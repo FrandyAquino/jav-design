@@ -112,6 +112,7 @@ const thousands = (n: number) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!
 
 /** Catálogo cerrado de avisos: solo cifras, nunca texto de la página. */
 export const WEB_WARNINGS = {
+  partialSvgs: (n: number) => n === 1 ? "1 SVG perdió efectos o referencias al convertirse en vectores." : `${thousands(n)} SVG perdieron efectos o referencias al convertirse en vectores.`,
   height: (px: number) => `La página medía ${thousands(px)} px de alto; se importaron los primeros ${thousands(WEB_LIMITS.maxPageHeight)}.`,
   /** `max`: el tope que cortó (`WEB_LIMITS.maxNodes`, o el del carril). */
   nodes: (n: number, max: number = WEB_LIMITS.maxNodes) =>
@@ -914,6 +915,7 @@ export function webTreeToNode(tree: WebTree, options: WebImportOptions): WebImpo
   const warnings: string[] = [];
   if (tree.counts.cut.height && tree.page.measuredH > WEB_LIMITS.maxPageHeight) warnings.push(WEB_WARNINGS.height(tree.page.measuredH));
   if (cutNodes) warnings.push(WEB_WARNINGS.nodes(conv.nodes, lane ? WEB_LIMITS_LANE.maxNodes : WEB_LIMITS.maxNodes));
+  if (tree.counts.partialSvgs) warnings.push(WEB_WARNINGS.partialSvgs(tree.counts.partialSvgs));
   if (conv.missingImages > 0) warnings.push(WEB_WARNINGS.images(conv.missingImages));
   if (conv.unknownFonts.size > 0) warnings.push(WEB_WARNINGS.fonts(conv.unknownFonts.size));
   if (conv.gradients > 0) warnings.push(WEB_WARNINGS.gradients(conv.gradients));

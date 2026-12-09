@@ -123,6 +123,7 @@ export interface CaptureViewElectron<V extends CaptureViewInstance, S extends Ca
 }
 
 export interface CaptureWindow<V> {
+  readonly webContents?: { focus(): void };
   readonly contentView: { addChildView(view: V): void; removeChildView(view: V): void };
   getContentBounds(): { width: number; height: number };
   isDestroyed(): boolean;
@@ -164,7 +165,7 @@ export interface CaptureViewOptions<V> {
   random?(): string;
   /** Esc pulsado en la página mientras la trampa está puesta (`setEscapeTrap`): no llega a la página. */
   onEscape?(): void;
-  onPointer?(phase: "hover" | "lock", x: number, y: number): void;
+  onPointer?(phase: "hover" | "lock" | "leave", x: number, y: number): void;
 }
 
 export interface CaptureView {
@@ -178,6 +179,7 @@ export interface CaptureView {
   stop?(): void;
   /** Rectángulo del editor; vacío o fuera de la ventana → vista oculta. */
   setRect(rect: ViewRect): void;
+  previewSize?(): { width: number; height: number } | null;
   /** Sirve `root` por `jav-local://<token>/` y abre su `index.html`. Sustituye a la carpeta anterior. */
   openFolder(root: string): Promise<LocalFolder>;
   /** CDP por el depurador de la vista (la lista blanca y el mundo aislado los aplica el puente, F4-T5). */
@@ -244,6 +246,7 @@ export function createCaptureView<V extends CaptureViewInstance, S extends Captu
   let devtools = false;
   let loading = false;
   let loadError: CaptureLoadError | null = null;
+  let previewSize: { width: number; height: number } | null = null;
   let navigation: DesktopNavigation | undefined = { generation: 0, phase: "committed" };
   let attemptUrl: string | null = null;
   let pendingStart = false;
@@ -397,12 +400,17 @@ export function createCaptureView<V extends CaptureViewInstance, S extends Captu
     pendingHover = null;
   };
   contents.on("before-mouse-event", (event, mouse) => {
-    if (!escapeTrap || !pointerTrap || closed || !options.onPointer || mouse.type === "mouseWheel") return;
-    event.preventDefault();
-    if (mouse.type === "mouseUp" && mouse.button === "left") {
+    if (!escapeTrap || !pointerTrap || closed || !options.onPointer) return;
+    // La rueda llega a la página. El siguiente muestreo, agrupado con los movimientos, usa el punto
+    // tras el desplazamiento del contenido, incluso cuando el puntero no se mueve.
+    if (mouse.type !== "mouseWheel") event.preventDefault();
+    if (mouse.type === "mouseLeave") {
+      clearHover();
+      options.onPointer("leave", 0, 0);
+    } else if (mouse.type === "mouseUp" && mouse.button === "left") {
       clearHover();
       options.onPointer("lock", mouse.x, mouse.y);
-    } else if (mouse.type === "mouseMove") {
+    } else if (mouse.type === "mouseMove" || mouse.type === "mouseWheel") {
       pendingHover = { x: mouse.x, y: mouse.y };
       hoverTimer ??= setTimeout(() => {
         const point = pendingHover;
@@ -413,10 +421,13 @@ export function createCaptureView<V extends CaptureViewInstance, S extends Captu
   });
   contents.on("before-input-event", (event, input) => {
     if (!escapeTrap || closed) return;
-    if (pointerTrap && (input.key === "Enter" || input.key === " ")) event.preventDefault();
+    if (pointerTrap && input.key !== "Escape") {
+      event.preventDefault();
+      if (input.key === "Tab" && input.type === "keyDown") options.window.webContents?.focus();
+    }
     if (!isEscapeDown(input)) return;
     event.preventDefault();
-    escapeTrap = false;
+    if (!pointerTrap) escapeTrap = false;
     try {
       options.onEscape?.();
     } catch {
@@ -615,6 +626,7 @@ export function createCaptureView<V extends CaptureViewInstance, S extends Captu
       contents.stop?.();
       emit();
     },
+    previewSize: () => previewSize,
     setRect(rect) {
       if (closed || options.window.isDestroyed()) return;
       let zoom = 1;
@@ -624,6 +636,7 @@ export function createCaptureView<V extends CaptureViewInstance, S extends Captu
         // Sin zoom legible: 1.
       }
       const b = boundsFrom(rect, options.window.getContentBounds(), zoom);
+      previewSize = b ? { width: b.width, height: b.height } : null;
       if (!b) {
         view.setVisible(false);
         return;

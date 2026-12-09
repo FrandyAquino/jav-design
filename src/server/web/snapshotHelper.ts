@@ -11,12 +11,13 @@ import { WEB_LIMITS } from "../../core/web/webTree.ts";
 import { WEB_SVG_ATTRS, WEB_SVG_ELEMENTS } from "../../core/web/webSvg.ts";
 import { SNAPSHOT_LIMITS } from "../../core/web/snapshot/snapshotTypes.ts";
 import { FONT_CAPTURE_LIMITS } from "./fonts.ts";
-import { type CleanSvgCopy, cleanSvgCopy } from "./svgCopy.ts";
+import { type CleanSvgCopy, cleanSvgCopy, captureSvgCopy } from "./svgCopy.ts";
 
 /** Topes del ayudante. Los de `@font-face` son los de 025 (`FONT_CAPTURE_LIMITS`), los de SVG los de v1. */
 export interface SnapshotHelperOptions {
   /** `backendNodeId` de cada argumento SVG, en el orden en que llegan los nodos. */
   svg: number[];
+  selectedRoot?: number;
   /** `backendNodeId` de cada argumento de la capa superior, después de los SVG. */
   top: number[];
   /** `backendNodeId` de cada `<select>` del plan (desplegables), después de la capa superior (C2). */
@@ -50,7 +51,7 @@ export interface SnapshotHelperOptions {
 export interface SnapshotHelperOutput {
   v: 1;
   /** SVG en línea serializados; un objetivo sin entrada no se pudo serializar (tope, nodo ausente o no SVG). */
-  svg: { id: number; xml: string; w: number; h: number }[];
+  svg: { id: number; xml: string; w: number; h: number; x?: number; y?: number; partial?: true }[];
   /** Objetivos de la capa superior que están en ella (`:modal` / `:popover-open`), sea cual sea su `position`. */
   top: number[];
   /** Color computado de `::backdrop` de cada objetivo que está en la capa superior (`:modal` / `:popover-open`). */
@@ -107,7 +108,7 @@ export function countExpression(max: number): string {
 
 /** Declaración para `Runtime.callFunctionOn`: `(opciones, ...nodos) → JSON`. */
 export function helperDeclaration(): string {
-  return `function () { ${PRELUDE} var a = Array.prototype.slice.call(arguments); return (${snapshotHelper.toString()})(a[0], a.slice(1), (${cleanSvgCopy.toString()})); }`;
+  return `function () { ${PRELUDE} var a = Array.prototype.slice.call(arguments); return (${snapshotHelper.toString()})(a[0], a.slice(1), (${cleanSvgCopy.toString()}), (${captureSvgCopy.toString()})); }`;
 }
 
 /** Declaración para `Runtime.callFunctionOn`: `(max, maxScan) → Element[]` (sin `returnByValue`; ver `findTopLayer`). */
@@ -223,7 +224,7 @@ export function findTopLayer(max: number, maxScan: number): Element[] {
  * Ayudante (D2.3). `nodes` llega en el orden de `o.svg`, después `o.top` y después `o.select`; un hueco (`null`) es un objetivo que el
  * servidor no pudo resolver. Cada resultado va con su `backendNodeId`: nunca se empareja por orden fuera de aquí.
  */
-export function snapshotHelper(o: SnapshotHelperOptions, nodes: unknown[], clean: CleanSvgCopy): string {
+export function snapshotHelper(o: SnapshotHelperOptions, nodes: unknown[], clean: CleanSvgCopy, capture: typeof captureSvgCopy): string {
   const SVG_NS = "http://www.w3.org/2000/svg";
   const out: SnapshotHelperOutput = { v: 1, svg: [], top: [], backdrop: [], faces: [], missing: 0, select: [], topKnown: o.topKnown === true };
   const r2 = (n: number) => (Number.isFinite(n) ? Math.round(Math.max(0, Math.min(100000, n)) * 100) / 100 : 0);
@@ -236,24 +237,30 @@ export function snapshotHelper(o: SnapshotHelperOptions, nodes: unknown[], clean
   for (let i = 0; i < o.svg.length; i++) {
     const id = o.svg[i];
     const el = nodes[i];
-    if (!isElement(el) || el.namespaceURI !== SVG_NS || el.localName !== "svg") {
+    if (!isElement(el) || el.namespaceURI !== SVG_NS) {
       out.missing++;
       continue;
     }
     try {
-      const src: Element[] = [el];
-      const all = el.querySelectorAll("*");
-      if (all.length + 1 > o.maxSvgElements) continue;
-      for (let k = 0; k < all.length; k++) src.push(all[k]);
       if (!inert) inert = document.implementation.createDocument(SVG_NS, null, null);
-      const copy = inert.importNode(el, true) as Element;
-      // Estilo computado materializado y lista blanca (C2) en la copia, emparejada por posición (`svgCopy.ts`, como v1).
-      clean(copy, o, src);
+      let copy: Element;
+      let partial = false;
+      if (el.localName !== "svg" || o.selectedRoot !== undefined) {
+        const scoped = capture(el, inert, o, clean, id === o.selectedRoot);
+        if (!scoped) continue;
+        copy = scoped.copy;
+        partial = scoped.partial;
+      } else {
+        const all = el.querySelectorAll("*");
+        if (all.length + 1 > o.maxSvgElements) continue;
+        copy = inert.importNode(el, true);
+        clean(copy, o, [el, ...all]);
+      }
       // Tamaño de la caja CSS sin transformar (no `getBoundingClientRect`, que es la caja girada).
       const cs = getComputedStyle(el);
       let w = parseFloat(cs.width);
       let h = parseFloat(cs.height);
-      if (!Number.isFinite(w) || !Number.isFinite(h)) {
+      if (el.localName !== "svg" || !Number.isFinite(w) || !Number.isFinite(h)) {
         const r = el.getBoundingClientRect();
         w = r.width;
         h = r.height;
@@ -266,7 +273,11 @@ export function snapshotHelper(o: SnapshotHelperOptions, nodes: unknown[], clean
       const xml = new XMLSerializer().serializeToString(copy);
       if (xml.length > o.maxSvgChars || svgChars + xml.length > o.maxSvgTotalChars) continue;
       svgChars += xml.length;
-      out.svg.push({ id, xml, w, h });
+      if (el.localName === "svg") out.svg.push({ id, xml, w, h, ...(partial ? { partial: true } : {}) });
+      else {
+        const rect = el.getBoundingClientRect();
+        out.svg.push({ id, xml, w, h, ...(partial ? { partial: true } : {}), x: Math.round((rect.left + window.scrollX) * 100) / 100, y: Math.round((rect.top + window.scrollY) * 100) / 100 });
+      }
     } catch {
       out.missing++;
     }

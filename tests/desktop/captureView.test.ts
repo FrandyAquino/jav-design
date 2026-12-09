@@ -786,6 +786,13 @@ test("inspección nativa: consume el clic, agrupa movimientos y permite la rueda
   await new Promise(resolve => setTimeout(resolve, 35));
   assert.deepEqual(seen, [["hover", 8, 31]]);
   assert.equal(mouse("mouseWheel", 8), false);
+  assert.equal(mouse("mouseWheel", 9), false);
+  await new Promise(resolve => setTimeout(resolve, 35));
+  assert.deepEqual(seen.slice(1), [["hover", 9, 31]]);
+  assert.equal(mouse("mouseWheel", 9), false);
+  assert.equal(mouse("mouseLeave", 9), true);
+  await new Promise(resolve => setTimeout(resolve, 35));
+  assert.deepEqual(seen.slice(2), [["leave", 0, 0]], "salir cancela el hit de rueda pendiente");
   assert.equal(mouse("mouseDown", 9), true);
   assert.equal(mouse("mouseUp", 9), true);
   assert.deepEqual(seen.at(-1), ["lock", 9, 31]);

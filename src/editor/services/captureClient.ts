@@ -14,6 +14,7 @@ import {
   CAPTURE_NAV_OPS,
   parseCaptureReadiness,
   type CaptureReadiness,
+  type CaptureInspection,
   CAPTURE_REGIONS,
   isInspectionKey,
   CAPTURE_STEPS,
@@ -29,7 +30,7 @@ import {
   type CaptureSourceName,
   type CaptureStep,
 } from "../../core/editorProtocol.ts";
-import { isWebDevice, type WebDevice } from "../../core/web/devices.ts";
+import { previewSettingsOf, isPreviewZoom, type PreviewSettings, type PreviewZoom, isWebDevice, type WebDevice } from "../../core/web/devices.ts";
 import { cleanQuery, DEFAULT_SEARCH_ENGINE, historyListOf, isSearchEngine, type CaptureHistoryEntry, type CaptureSearchEngine } from "../../core/web/captureSearch.ts";
 import { CAPTURE_ERROR_MESSAGES, captureCopyOf } from "../../core/web/captureCopy.ts";
 import type { ImportWebResult } from "./net.ts";
@@ -50,6 +51,7 @@ export const CAPTURE_SERVER_TYPES = Object.freeze([
   // Vista integrada del escritorio (spec 066 · fase 4, F4-T6): respuestas con `ref`.
   "capture:navigated",
   "capture:picked",
+  "capture:zoomChanged",
   "capture:deviceChanged",
   "capture:folder",
   // Navegador integrado: historial (búsqueda y «Elemento padre» responden con `capture:navigated` y `capture:picked`).
@@ -87,6 +89,7 @@ export interface CaptureGhost {
 }
 
 export interface CaptureView {
+  preview?: PreviewSettings;
   state: CaptureBrowserState;
   readiness?: CaptureReadiness;
   /** Host + ruta (sin query ni fragmento), ≤ `LIVE_CAPTURE_LIMITS.urlChars`. */
@@ -104,6 +107,8 @@ export interface CaptureView {
   picked?: boolean;
   hoverLabel?: string;
   hoverKey?: string;
+  inspection?: CaptureInspection;
+  inspectionEnd?: "escape" | "changed";
   /** DevTools abiertas en la vista integrada: no se puede capturar hasta cerrarlas. */
   devtools?: boolean;
   /** Navegador integrado: la página carga, o no cargó (sin conexión u otro fallo). */
@@ -126,9 +131,42 @@ export interface CaptureViewRect {
 
 /** Elemento elegido: etiqueta «{etiqueta} · {w}×{h}» y ruta (`body` … elegido), ambas ya comprobadas. */
 export interface CapturePicked {
+  omittedAfter?: number;
   label: string;
   path: string[];
   keys?: string[];
+  activeKey?: string;
+}
+
+export interface CaptureChild {
+  key: string;
+  label: string;
+}
+
+function inspectionName(x: unknown): x is string {
+  return typeof x === "string" && x.length > 0 && x.length <= 64 && /^[a-z][a-z0-9-]*(?:[.#][a-z][a-z0-9-]*| \((?:[a-z][a-z-]{0,23}|[1-9]\d{0,5})\))?$/.test(x);
+}
+
+export function captureInspectionOf(x: unknown): CaptureInspection | undefined {
+  if (!x || typeof x !== "object") return;
+  const { path, keys, activeKey, label, locked, omittedAfter } = x as Record<string, unknown>;
+  if (!Array.isArray(path) || !path.length || path.length > DESKTOP_CAPTURE_LIMITS.pathDepth || !path.every(inspectionName)) return;
+  if (!Array.isArray(keys) || keys.length !== path.length || !keys.every(isInspectionKey) || new Set(keys).size !== keys.length) return;
+  if (!isInspectionKey(activeKey) || !keys.includes(activeKey) || typeof locked !== "boolean") return;
+  if (typeof label !== "string" || label.length > 82 || CONTROL.test(label) || !/^.{1,64} · \d{1,6}×\d{1,6}$/u.test(label)) return;
+  if (label.split(" · ")[0] !== path[keys.indexOf(activeKey)]) return;
+  if (omittedAfter !== undefined && ((omittedAfter !== 0 && omittedAfter !== 1) || omittedAfter >= path.length - 1)) return;
+  return { path, keys, activeKey, label, locked, ...(omittedAfter === undefined ? {} : { omittedAfter }) };
+}
+
+function inspectionChildrenOf(x: unknown): CaptureChild[] | null {
+  if (!Array.isArray(x) || x.length > 32) return null;
+  const children: CaptureChild[] = [];
+  for (const child of x) {
+    if (!child || !isInspectionKey(child.key) || !inspectionName(child.label) || children.some(c => c.key === child.key)) return null;
+    children.push({ key: child.key, label: child.label });
+  }
+  return children;
 }
 
 export interface CapturePickHandle {
@@ -275,9 +313,12 @@ export function captureViewOf(msg: Record<string, unknown>): CaptureView | null 
     ...observed,
     source: desktop ? "desktop" : "headed",
     embedded: desktop,
+    ...(desktop && previewSettingsOf(msg.preview) ? { preview: previewSettingsOf(msg.preview) } : {}),
     canBack: flag(msg.canBack),
     canForward: flag(msg.canForward),
     picked: flag(msg.picked),
+    ...(desktop && msg.inspection ? { inspection: captureInspectionOf(msg.inspection) } : {}),
+    ...(desktop && (msg.inspectionEnd === "escape" || msg.inspectionEnd === "changed") ? { inspectionEnd: msg.inspectionEnd } : {}),
     ...(desktop && capturePickLabelOf(msg.hoverLabel) && isInspectionKey(msg.hoverKey) ? { hoverLabel: String(msg.hoverLabel), hoverKey: msg.hoverKey } : {}),
     devtools: flag(msg.devtools),
     loading: flag(msg.loading),
@@ -431,6 +472,9 @@ const KIND = {
   clearData: "capture:clearData",
   navigate: "capture:navigate",
   pick: "capture:pick",
+  children: "capture:children",
+  clearInspection: "capture:clearInspection",
+  zoom: "capture:zoom",
   device: "capture:device",
   openFolder: "capture:openFolder",
   history: "capture:history",
@@ -534,6 +578,16 @@ export function createCaptureClient(transport: CaptureTransport) {
       if (!Number.isSafeInteger(levels) || levels < 1 || levels > DESKTOP_CAPTURE_LIMITS.pathDepth) return rejected();
       return start<CapturePicked>("capture:parent", KIND.pick, { ...(levels === 1 ? {} : { levels }), ...(targetKey ? { targetKey } : {}) }, CAPTURE_CLIENT_TIMEOUTS.parent).promise;
     },
+    body(): Promise<CapturePicked> {
+      return start<CapturePicked>("capture:parent", KIND.pick, { action: "body" }, CAPTURE_CLIENT_TIMEOUTS.parent).promise;
+    },
+    children(targetKey: string): Promise<CaptureChild[]> {
+      if (!isInspectionKey(targetKey)) return rejected();
+      return start<CaptureChild[]>("capture:parent", KIND.children, { action: "children", targetKey }, CAPTURE_CLIENT_TIMEOUTS.parent).promise;
+    },
+    clearInspection(): Promise<void> {
+      return start<void>("capture:parent", KIND.clearInspection, { action: "clear" }, CAPTURE_CLIENT_TIMEOUTS.parent).promise;
+    },
     /** Historial (más recientes primero). */
     history(): Promise<CaptureHistoryEntry[]> {
       return start<CaptureHistoryEntry[]>("capture:history", KIND.history, {}, CAPTURE_CLIENT_TIMEOUTS.history).promise;
@@ -564,6 +618,10 @@ export function createCaptureClient(transport: CaptureTransport) {
           requests.settle(ref, { ok: false, error: new CaptureCanceled() }, KIND.pick);
         },
       };
+    },
+    zoom(mode: PreviewZoom): Promise<void> {
+      if (!isPreviewZoom(mode)) return rejected();
+      return start<void>("capture:zoom", KIND.zoom, { mode }, CAPTURE_CLIENT_TIMEOUTS.device).promise;
     },
     device(device: WebDevice): Promise<void> {
       if (!isWebDevice(device)) return rejected();
@@ -639,6 +697,15 @@ export function createCaptureClient(transport: CaptureTransport) {
           return reply(KIND.navigate, msg.ok === true, { blocked: null });
         }
         case "capture:picked": {
+          if (requests.has(ref, KIND.children)) {
+            const children = inspectionChildrenOf(msg.children);
+            return reply(KIND.children, msg.ok === true && children !== null, children);
+          }
+          if (requests.has(ref, KIND.clearInspection)) return reply(KIND.clearInspection, msg.ok === true && msg.cleared === true, undefined);
+          if (msg.activeKey !== undefined) {
+            const choice = captureInspectionOf({ ...msg, locked: true });
+            return reply(KIND.pick, msg.ok === true && !!choice, choice);
+          }
           const label = msg.ok === true ? capturePickLabelOf(msg.label) : null;
           if (label === null) return reply(KIND.pick, false, null);
           const path = capturePickPathOf(msg.path, label);
@@ -646,6 +713,8 @@ export function createCaptureClient(transport: CaptureTransport) {
           if (keys !== undefined && (!Array.isArray(keys) || keys.length !== path.length || !keys.every(isInspectionKey))) return reply(KIND.pick, false, null);
           return reply(KIND.pick, true, { label, path, ...(keys ? { keys } : {}) });
         }
+        case "capture:zoomChanged":
+          return reply(KIND.zoom, msg.ok === true, undefined);
         case "capture:deviceChanged":
           return reply(KIND.device, msg.ok === true, undefined);
         case "capture:folder": {

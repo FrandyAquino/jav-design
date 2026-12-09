@@ -176,7 +176,7 @@ export type EditorMessage =
    */
   | ({ type: "capture:open" | "capture:close" | "capture:take" | "capture:recover" | "capture:cancel" | "capture:settings" | "capture:saveSettings" | "capture:clearData"; ref: string } & Record<string, unknown>)
   /** Vista integrada del escritorio (spec 066 · F4-T4): mismo manejador; solo para el socket del renderer nativo. */
-  | ({ type: "capture:viewRect" | "capture:navigate" | "capture:nav" | "capture:pick" | "capture:device" | "capture:openFolder"; ref?: string } & Record<string, unknown>)
+  | ({ type: "capture:viewRect" | "capture:navigate" | "capture:nav" | "capture:pick" | "capture:zoom" | "capture:device" | "capture:openFolder"; ref?: string } & Record<string, unknown>)
   /** Navegador integrado: búsqueda, «Elemento padre» e historial (`captureMessages.ts`). */
   | ({ type: "capture:search" | "capture:parent" | "capture:history" | "capture:historyDelete"; ref?: string } & Record<string, unknown>)
   | { type: "result"; reqId: number; ok: boolean; data?: unknown; error?: string };
@@ -692,6 +692,7 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
       case "capture:navigate":
       case "capture:nav":
       case "capture:pick":
+      case "capture:zoom":
       case "capture:device":
       case "capture:openFolder":
       case "capture:search":

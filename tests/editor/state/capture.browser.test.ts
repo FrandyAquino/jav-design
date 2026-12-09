@@ -56,6 +56,11 @@ test("Esc sube un nivel: elección → sugerencias → borrador → cerrar", () 
   assert.equal(captureEscapeAction({ ...base, suggestions: 0, address: "x" }), "discardAddress");
   assert.equal(captureEscapeAction({ ...base, address: "x" }), "discardAddress");
   assert.equal(captureEscapeAction(base), "close");
+  const locked = { ...base, picked: "button · 96×40", address: "pan", suggestions: 2 };
+  assert.equal(captureEscapeAction(locked, true), "closeSuggestions");
+  assert.equal(captureEscapeAction({ ...locked, suggestions: 0 }, true), "discardAddress");
+  assert.equal(captureEscapeAction({ ...locked, suggestions: 0, address: null }, true), "keepInspection");
+  assert.equal(captureEscapeAction(locked), "repick");
 });
 
 test("navegar cierra las sugerencias y borra el fallo de carga anterior", () => {
@@ -209,4 +214,51 @@ test("revisión final: perder la conexión vacía el historial del editor (es de
   const s = reduceCapture({ ...open(), history: entries }, { type: "disconnected" });
   assert.equal(s.history, null);
   assert.deepEqual(captureSuggestions({ ...s, embedded: true, browser: "open" }), []);
+});
+
+test("inspección reversible: el candidato conserva la hoja profunda al pasar a la barra, solo la clave fijada permite captura", () => {
+  const keys = Array.from({ length: 4 }, (_, i) => "00000000-0000-4000-8000-" + String(i).padStart(12, "0"));
+  const inspection = { path: ["body", "button.primary", "svg", "path"], keys, activeKey: keys[1]!, locked: false, label: "button.primary · 96×40" };
+  const view = { state: "open" as const, source: "desktop" as const, embedded: true, url: "e.com/", blocked: null };
+  const seeking = reduceCapture(open(), { type: "pickStart" });
+  const hover = reduceCapture(seeking, { type: "view", view: { ...view, inspection } });
+  assert.equal(hover.picked, null);
+  assert.equal(hover.activeKey, null);
+  assert.deepEqual(hover.candidate, inspection);
+  const transfer = reduceCapture(hover, { type: "view", view: { ...view, inspection } });
+  assert.deepEqual(transfer.candidate, inspection);
+  assert.equal(reduceCapture(transfer, { type: "candidateClear", key: keys[2]! }), transfer);
+  const cleared = reduceCapture(transfer, { type: "view", view });
+  assert.equal(cleared.candidate, null);
+  assert.equal(cleared.picking, true);
+  const locked = reduceCapture(transfer, { type: "pickDone", ...inspection });
+  assert.equal(locked.activeKey, keys[1]);
+  assert.equal(locked.pickedPath.at(-1), "path");
+  const pending = reduceCapture(locked, { type: "parentStart" });
+  const leaf = reduceCapture(pending, { type: "parentDone", ...inspection, activeKey: keys[3], label: "path · 16×16" });
+  assert.deepEqual(leaf.pickedKeys, keys);
+  assert.equal(leaf.activeKey, keys[3]);
+  const repick = reduceCapture(leaf, { type: "pickStart" });
+  assert.equal(repick.picked, null);
+  assert.equal(repick.region, "viewport");
+  const stale = reduceCapture(pending, { type: "view", view: { ...view, inspectionEnd: "changed" } });
+  assert.equal(stale.parenting, false);
+  assert.match(stale.error!, /elemento cambió/);
+  assert.equal(reduceCapture(stale, { type: "parentDone", ...inspection }), stale);
+  const retryBody = reduceCapture(stale, { type: "parentStart", body: true });
+  const repeat = reduceCapture(retryBody, { type: "view", view: { ...view, canBack: true, inspectionEnd: "changed" } });
+  assert.equal(repeat.error, null, "otro empuje con el mismo motivo no repone el aviso");
+  assert.equal(repeat.parenting, true, "el motivo anterior no cancela la selección nueva");
+  const fresh = reduceCapture(repeat, { type: "view", view });
+  assert.match(reduceCapture(fresh, { type: "view", view: { ...view, inspectionEnd: "changed" } }).error!, /elemento cambió/);
+});
+
+test("proyección moderna: rechaza claves duplicadas, ajenas, etiquetas sin correspondencia o datos no acotados", () => {
+  const keys = ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"];
+  const inspection = { path: ["body", "iframe (marco)"], keys, activeKey: keys[1], label: "iframe (marco) · 96×40", locked: true };
+  const read = (extra: Record<string, unknown>) => captureViewOf({ state: "open", source: "desktop", embedded: true, inspection: { ...inspection, ...extra } })?.inspection;
+  assert.deepEqual(read({}), inspection);
+  for (const bad of [{ keys: [keys[1], keys[1]] }, { activeKey: "unknown" }, { path: ["body", "iframe?token=foo"] }, { label: "body · 96×40" }, { label: "iframe (marco) · 96×4000000" }]) {
+    assert.equal(read(bad), undefined);
+  }
 });

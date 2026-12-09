@@ -11,6 +11,8 @@ import {
   escapeCapture,
   getCapture,
   openCaptureFolder,
+  leaveCaptureInspection,
+  selectCaptureSegment,
   pickCaptureElement,
   reopenBrowser,
   submitCaptureAddress,
@@ -21,6 +23,7 @@ import {
 import { useEditor } from "../../state/store.ts";
 import {
   barKeyAction,
+  BREADCRUMB_EMPTY_TEXT,
   barLayout,
   blockedText,
   CANCEL_LABEL,
@@ -170,14 +173,19 @@ function Bar({ docked }: { docked: boolean }) {
     if (!action) return;
     e.preventDefault();
     e.stopPropagation();
-    // Esc sube un nivel: cancela «Elegir elemento», descarta el borrador de «Dirección» y solo después cierra.
-    if (action === "close") escapeCapture();
+    // Dirección conserva la elección al cerrar sugerencias o descartar lo escrito.
+    if (action === "close") {
+      if ((s.picking || s.picked) && e.target.closest("[data-capture-path]")) {
+        e.currentTarget.querySelector<HTMLButtonElement>("[data-capture-inspect]")?.focus();
+      }
+      escapeCapture(e.target.hasAttribute("data-capture-address"));
+    }
     else if (action === "navigate") submitCaptureAddress();
     else capture();
   };
 
   const retry = s.retry && !busy && s.retry.region === s.region && s.retry.generation === s.readiness?.generation &&
-    (s.region !== "element" || s.retry.key === s.pickedKeys.at(-1)) && s.retry.target.docId === docId && s.retry.target.pageId === pageId;
+    (s.region !== "element" || s.retry.key === (s.activeKey ?? undefined)) && s.retry.target.docId === docId && s.retry.target.pageId === pageId;
   const review = useEditor(editor => availableCaptureReview(s, editor));
   const missing = review === "missingDocument" || review === "missingPage";
   const captureButton = look !== "hidden" && (
@@ -325,6 +333,8 @@ function Bar({ docked }: { docked: boolean }) {
  * historial) y cerrar; debajo «Elegir elemento», la ruta de jerarquía del elegido, las opciones y «Capturar».
  */
 function EmbeddedRows({ s, counter, busy, actions, close }: { s: CaptureState; counter: string | null; busy: boolean; actions: ReactNode; close: ReactNode }) {
+  const focusBody = useRef(false);
+  const inspectButton = useRef<HTMLButtonElement>(null);
   const [folderPending, setFolderPending] = useState(false);
   const openFolder = () => {
     if (folderPending || busy) return;
@@ -332,7 +342,7 @@ function EmbeddedRows({ s, counter, busy, actions, close }: { s: CaptureState; c
     void openCaptureFolder().finally(() => setFolderPending(false));
   };
   const sourceBlocked = captureSourceBlocked(s);
-  const pickBlocked = !s.picking && (busy || s.devtools || sourceBlocked);
+  const pickBlocked = !s.picking && (busy || s.parenting || s.devtools || sourceBlocked);
   return (
     <>
       <div className="flex min-w-0 items-center gap-1 p-1.5">
@@ -341,13 +351,24 @@ function EmbeddedRows({ s, counter, busy, actions, close }: { s: CaptureState; c
       </div>
       {/* Sin página (portada de «Webs recientes») no hay nada que elegir ni capturar: solo la dirección. */}
       {s.url !== null && (
+      <>
+      <CaptureBreadcrumb s={s} focusBody={focusBody} inspectButton={inspectButton} />
       <div className="flex min-w-0 flex-wrap items-center gap-1.5 border-t border-line px-1.5 py-1">
         <button
           type="button"
-          aria-label={PICK_LABEL}
+          ref={inspectButton}
+          data-capture-inspect=""
+          aria-label={s.picked && s.activeKey ? "Elegir otro elemento" : PICK_LABEL}
           aria-pressed={s.picking}
+          aria-description={s.picked ? "Elegir otro elemento" : "Pulsa Enter para empezar en body con el teclado."}
           aria-disabled={pickBlocked ? true : undefined}
           data-tip={sourceBlocked && !s.picking ? captureBlocker(s, { connected: true, hasDoc: true }) ?? undefined : s.devtools && !s.picking ? `${PICK_LABEL}. ${embeddedBlocker(s)}` : pickTip(s)}
+          onKeyDown={event => {
+            if (event.key !== "Enter" || s.picking || pickBlocked || s.picked) return;
+            event.preventDefault();
+            event.stopPropagation();
+            focusBody.current = selectCaptureSegment(undefined, 1, true);
+          }}
           onClick={() => {
             if (s.picking) cancelCapturePick();
             else if (!pickBlocked) pickCaptureElement();
@@ -355,8 +376,10 @@ function EmbeddedRows({ s, counter, busy, actions, close }: { s: CaptureState; c
           className={`${ICON_BUTTON} px-0`}
         >
           <MousePointerClick size={14} aria-hidden />
+          {s.picked && <span className="px-1 text-xs">Elegir otro</span>}
         </button>
-        <CaptureBreadcrumb s={s} />
+        {!s.picking && !s.picked && !s.parenting && <p className="min-w-16 flex-1 truncate text-xs text-muted" data-tip={BREADCRUMB_EMPTY_TEXT}>{BREADCRUMB_EMPTY_TEXT}</p>}
+        {(s.picking || s.picked) && <button type="button" disabled={busy || s.parenting} className="rounded px-1.5 py-1 text-xs hover:bg-panel-hi" onClick={() => { inspectButton.current?.focus(); leaveCaptureInspection(); }}>Navegar</button>}
         <OptionsMenu
           region={s.region}
           regions={regionOptions(s)}
@@ -370,6 +393,7 @@ function EmbeddedRows({ s, counter, busy, actions, close }: { s: CaptureState; c
         {s.retry?.region === "element" && !s.picked && <span className="text-[12px] text-muted">Vuelve a elegir el elemento para reintentar.</span>}
         {actions}
       </div>
+      </>
       )}
     </>
   );

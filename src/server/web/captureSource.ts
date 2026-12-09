@@ -10,7 +10,7 @@
  * Todo lo que trae una `RawCapture` es **dato hostil** (lo produce un navegador que ejecuta una página que no
  * controlamos): ni el snapshot ni la respuesta del ayudante se escriben en disco ni en el registro (C2).
  */
-import type { CaptureBlockKind, CaptureBrowserState, CaptureErrorCode, CaptureLoadError, CaptureReadiness, CaptureRegionKind, CaptureStep } from "../../core/editorProtocol.ts";
+import type { CaptureBlockKind, CaptureBrowserState, CaptureErrorCode, CaptureInspection, CaptureLoadError, CaptureReadiness, CaptureRegionKind, CaptureStep } from "../../core/editorProtocol.ts";
 import { captureCopyOf, type CaptureWarningCode } from "../../core/web/captureCopy.ts";
 import { SNAPSHOT_LIMITS } from "../../core/web/snapshot/snapshotTypes.ts";
 import type { WebTree } from "../../core/web/webTree.ts";
@@ -115,6 +115,7 @@ export const RAW_HELPER_MAX_CHARS = SNAPSHOT_LIMITS.maxHelperChars;
 
 /** Lo que ve la barra del dueño. `url` = host + ruta (≤ `LIVE_CAPTURE_LIMITS.urlChars`), nunca query ni fragmento. */
 export interface CaptureView {
+  preview?: import("../../core/web/devices.ts").PreviewSettings;
   state: CaptureBrowserState;
   url: string | null;
   blocked?: CaptureBlockKind;
@@ -122,6 +123,8 @@ export interface CaptureView {
   canBack?: boolean;
   canForward?: boolean;
   picked?: boolean;
+  inspection?: CaptureInspection;
+  inspectionEnd?: "escape" | "changed";
   hoverLabel?: string;
   hoverKey?: string;
   devtools?: boolean;
@@ -175,6 +178,7 @@ export interface LiveCaptureSession {
   owner(): symbol | null;
   /** Fija la generación navegada y comprueba su vigencia sin esperas. */
   captureGuard?(owner: symbol): () => void;
+  validateSelection?(owner: symbol, key: string): Promise<void>;
   open(owner: symbol): Promise<void>;
   close(owner: symbol): Promise<void>;
   /** Socket muerto: cierra el navegador si era el dueño. Idempotente. */

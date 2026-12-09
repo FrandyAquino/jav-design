@@ -191,7 +191,7 @@ export async function extractV2(input: V2Input): Promise<V2Output> {
         }),
       ),
     );
-    const helper = await timed("helper", () => runSnapshotHelper(channel, target, plan));
+    const helper = await timed("helper", () => runSnapshotHelper(channel, target, plan, undefined, selectorBackendId));
     const json = await timed("tree", () => within(job.tree(helper.json)));
 
     // El árbol sale de código nuestro, pero derivado de dato hostil: si no pasa el validador que usará `webRpc`,

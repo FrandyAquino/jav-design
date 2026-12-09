@@ -2,7 +2,7 @@
  * Acreditación con Electron real de la vista de captura integrada (spec 066 · fase 4, F4-T8). **Manual, nunca en CI.**
  *
  *   npx tsx scripts/check-desktop-capture.ts [--iterations 20] [--takes 3] [--out .factory/desktop-capture]
- *     [--skip-build] [--probe-only | --app-only | --selected-card | --navigation]
+ *     [--skip-build] [--probe-only | --app-only | --selected-card | --navigation | --inspector]
  *
  * Dos partes, las dos con el Electron de `node_modules/electron` y en carpetas temporales (borradas al salir):
  *
@@ -29,6 +29,7 @@
  * solo pide a los fixtures locales; lo demás debe bloquearse. Sale con 1 si falla una comprobación, 2 si no se puede
  * ejecutar (puertos, Electron ausente). Informe en `<out>/report.json`.
  */
+import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess, execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, symlink, unlink, writeFile } from "node:fs/promises";
@@ -45,6 +46,7 @@ import { environment, summarize, type Summary } from "./bench/stats.ts";
 import type { ProbeConfig, ProbeReport } from "./desktop-capture/probe.ts";
 import { assertSafePorts } from "./safePorts.ts";
 import { FIXTURE_INTER_FILE, FIXTURE_ROOT } from "./web-capture/fixtureServer.ts";
+import { checkInspector } from "./desktop-capture/inspector.ts";
 import { checkNavigation } from "./desktop-capture/navigation.ts";
 import { checkSelectedCard, reopenSelectedCard } from "./desktop-capture/selectedCard.ts";
 
@@ -58,11 +60,12 @@ const flag = (name: string) => argv.includes(`--${name}`);
 const iterations = Number(opt("iterations") ?? 20);
 const takes = Number(opt("takes") ?? 3);
 const outDir = resolve(ROOT, opt("out") ?? ".factory/desktop-capture");
+const inspectorCheck = flag("inspector");
 const selectedCard = flag("selected-card");
 const navigationCheck = flag("navigation");
-const runProbe = !navigationCheck && !selectedCard && !flag("app-only");
+const runProbe = !inspectorCheck && !navigationCheck && !selectedCard && !flag("app-only");
 const runApp = !flag("probe-only");
-if ((selectedCard || navigationCheck) && !runApp) throw new Error("--selected-card necesita la app");
+if ((selectedCard || navigationCheck || inspectorCheck) && !runApp) throw new Error("El escenario seleccionado necesita la app de escritorio");
 if (!Number.isInteger(iterations) || iterations < 1 || iterations > 500 || !Number.isInteger(takes) || takes < 1 || takes > 50) {
   console.error("--iterations (1–500) y --takes (1–50) deben ser enteros.");
   process.exit(2);
@@ -128,7 +131,7 @@ const appCheck = (name: string, ok: boolean, detail = "") => {
 // ── Servidores locales ────────────────────────────────────────────────────────────────────────────────────────
 
 const PNG_1PX = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
-const FIXTURE_FILES = new Set(["estado-vivo.html", "dialogo.html", "tabla.html", "browser-import.html"]);
+const FIXTURE_FILES = new Set(["estado-vivo.html", "dialogo.html", "tabla.html", "browser-import.html", "inspector.html"]);
 const hits = { jav: 0, local: 0, fixture: 0 };
 
 const html = (body: string, title = "Sonda") => `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${title}</title></head><body>${body}</body></html>`;
@@ -505,7 +508,7 @@ async function app(tmp: string, metrics: Record<string, unknown>): Promise<void>
     await editor.send("Page.enable");
     await editor.send("Runtime.enable");
     await editor.send("Page.addScriptToEvaluateOnNewDocument", { source: WS_HOOK });
-    if (selectedCard || navigationCheck) {
+    if (selectedCard || navigationCheck || inspectorCheck) {
       const editorUrl = new URL(editorTarget.url);
       editorUrl.searchParams.set("view", "editor");
       await editor.send("Page.navigate", { url: editorUrl.href });
@@ -525,6 +528,17 @@ async function app(tmp: string, metrics: Record<string, unknown>): Promise<void>
       until(`${type} (${ref})`, async () => (await received()).find((x) => x.m.type === type && x.m.ref === ref), ms, 20);
     const lastState = async () => [...(await received())].reverse().find((x) => x.m.type === "capture:state")?.m;
 
+    if (inspectorCheck) {
+      const url = `http://127.0.0.1:${PORTS.fixtureA}/inspector.html`;
+      metrics.inspector = await checkInspector({
+        editor: ed, url, send, reply, lastState,
+        async openGuest() {
+          const target = await until("fixture de inspección", async () => (await targets()).find(t => t.url === url));
+          return Cdp.open(target.webSocketDebuggerUrl);
+        },
+      });
+      return;
+    }
     if (navigationCheck) {
       metrics.navigation = await checkNavigation({
         send, reply, lastState,
@@ -616,9 +630,9 @@ async function app(tmp: string, metrics: Record<string, unknown>): Promise<void>
     const inner = await pg.eval<string>("innerWidth + 'x' + innerHeight");
     appCheck("la vista toma el tamaño del rectángulo (px CSS del editor)", inner === `${900}x${700}` || inner === `${880}x${680}`, `${inner} (dpr editor ${zoom})`);
 
-    const waitCapturable = () => until("vista capturable", async () => {
+    const waitCapturable = (after = -1) => until("vista capturable", async () => {
       const r = parseCaptureReadiness((await lastState())?.readiness);
-      return r && r.usable && (r.phase === "ready" || r.phase === "partial");
+      return r && r.generation > after && r.usable && (r.phase === "ready" || r.phase === "partial");
     });
     await waitCapturable();
 
@@ -687,13 +701,16 @@ async function app(tmp: string, metrics: Record<string, unknown>): Promise<void>
     /** Elige lo que haya bajo el centro de `selector` y captura «Elemento». */
     const pickAndTake = async (selector: string) => {
       const pick = await send({ type: "capture:pick" });
-      await sleep(300);
       // El primero de `selector` que se vea entero en la vista (el fixture se desplaza solo: estado vivo).
       const box = await pg.eval<{ x: number; y: number; w: number; h: number } | null>(
         `(() => { for (const e of document.querySelectorAll(${JSON.stringify(selector)})) { const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 8 || r.top < 10 || r.left < 10 || r.bottom > innerHeight - 10 || r.right > innerWidth - 10) continue; return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + Math.min(r.height / 2, 12)), w: r.width, h: r.height }; } return null; })()`,
       );
       if (!box) throw new Error(`sin ${selector} en el fixture`);
-      await page!.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: box.x, y: box.y });
+      await until("candidato visible antes de fijarlo", async () => {
+        await page!.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: box.x, y: box.y });
+        const inspection = (await lastState())?.inspection as {locked?: boolean; activeKey?: string} | undefined;
+        return inspection?.locked === false && !!inspection.activeKey;
+      });
       await page!.send("Input.dispatchMouseEvent", { type: "mousePressed", x: box.x, y: box.y, button: "left", clickCount: 1 });
       await page!.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: box.x, y: box.y, button: "left", clickCount: 1 });
       const picked = await reply("capture:picked", pick.ref, 8000).catch(() => null);
@@ -752,9 +769,10 @@ async function app(tmp: string, metrics: Record<string, unknown>): Promise<void>
     appCheck("el puente sigue conectado tras el intento de la página", !output.split("puente:conectado").slice(1).join("").includes("puente:conectar"));
 
     // La navegación bloqueada deja la barra en error. Recuperar la página antes de probar su emulación.
+    const beforeRecovery = parseCaptureReadiness((await lastState())?.readiness)?.generation ?? -1;
     const valid = await send({ type: "capture:navigate", url: fixtureUrl });
-    await reply("capture:navigated", valid.ref);
-    await waitCapturable();
+    assert.equal((await reply("capture:navigated", valid.ref)).m.ok, true);
+    await waitCapturable(beforeRecovery);
     // ── Dispositivo ──
     const dev = await send({ type: "capture:device", device: "tablet" });
     const devd = await reply("capture:deviceChanged", dev.ref);

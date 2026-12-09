@@ -43,6 +43,8 @@ const SVG_START = /^\s*<svg[\s>]/i;
 
 export interface HelperSvg {
   readonly xml: string;
+  readonly partial?: true;
+  readonly origin?: { readonly x: number; readonly y: number };
   /** Tamaño CSS sin transformar que midió el ayudante; `null` si no vino o no es válido. */
   readonly size: { readonly w: number; readonly h: number } | null;
 }
@@ -105,7 +107,10 @@ export function readHelper(json: string | null, plan: SnapshotHelperPlan): Helpe
     const xml = isCleanWebSvg(raw) ? raw : cleanWebSvg(raw);
     if (!xml || xml.length > WEB_LIMITS.maxSvgChars) continue;
     const w = sizeOf(own(o, "w")), h = sizeOf(own(o, "h"));
-    svg.set(id, { xml, size: w !== null && h !== null ? { w, h } : null });
+    const x = own(o, "x"), y = own(o, "y");
+    const validCoord = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= WEB_MAX_COORD;
+    const origin = validCoord(x) && validCoord(y) ? { x, y } : undefined;
+    svg.set(id, { xml, ...(own(o, "partial") === true ? { partial: true } : {}), ...(origin ? { origin } : {}), size: w !== null && h !== null ? { w, h } : null });
   }
 
   const topKnown = own(top, "topKnown") === true;

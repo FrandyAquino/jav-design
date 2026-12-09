@@ -6,23 +6,21 @@
 // la vista **no** pasa por `Fetch` (eso es de Chrome con ventana): la decide el escritorio (`desktop/captureNet.ts`).
 // Aquí solo se decide (con `decideLive`) la navegación que pide la persona desde la barra antes de mandarla.
 //
-// - «Elegir elemento»: `Overlay.setInspectMode {mode: "searchForNode"}` → `backendNodeId` (por
-//   `Overlay.inspectNodeRequested` o por `{t: "picked"}` del escritorio) + etiqueta «{etiqueta} · {w}×{h}» con solo el
-//   nombre de la etiqueta HTML y su tamaño (nunca id, clase ni texto de la página). La región `element` usa ese id
-//   como raíz (`rootBackendId`).
-// - Navegador integrado: el elegido queda resaltado (`Overlay.highlightNode`, quitado antes de capturar), «Elemento
-//   padre» sube por `parentElement` en el mundo aislado, Esc en la página cancela la elección (`{t: "pickEscape"}`) y
-//   el estado lleva `loading`/`loadError` del escritorio y `href` (`origen + ruta`) para el historial, que nunca sale
-//   hacia el editor.
+// - El puntero nativo fija la ruta de la hoja y el candidato promovido. La selección guarda la identidad en el
+//   documento principal, incluidas sombras abiertas, y vuelve a comprobar las aristas antes de tomarla y confirmarla.
+//   Overlay pinta el nombre accesible en la vista. Solo etiquetas, descriptores acotados y claves llegan al editor.
+//   Los clientes anteriores conservan la elección por Overlay.inspectNodeRequested y la ruta de etiquetas.
+// - La inspección se retira para capturar y se repone solo mientras el elegido sigue vigente.
 // - «Dispositivo»: `Emulation.setDeviceMetricsOverride` con `WEB_DEVICES`, que se vuelve a aplicar al reconectar.
 // - Un solo dueño por servidor (como `headedSource`); sin puente no hay vista (`available() === false`).
 //
 // Lo que llega del escritorio es dato hostil: el registro (`log`) solo recibe códigos, nunca URLs ni texto.
-import { randomUUID } from "node:crypto";
+
 import { type CaptureBlockKind, type CaptureBrowserState, type CaptureLoadError, type CaptureNavOp, DESKTOP_CAPTURE_LIMITS, LIVE_CAPTURE_LIMITS } from "../../core/editorProtocol.ts";
 import { historyVisitOf } from "../../core/web/captureSearch.ts";
 import type { CaptureWarningCode } from "../../core/web/captureCopy.ts";
-import { isWebDevice, WEB_DEVICES, type WebDevice } from "../../core/web/devices.ts";
+import { createPreviewZoom } from "./previewZoom.ts";
+import { isPreviewZoom, type PreviewZoom, isWebDevice, WEB_DEVICES, type WebDevice } from "../../core/web/devices.ts";
 import { decideLive, decideResolved, type LiveContext, type LiveDecision, type LiveRequest } from "../../core/web/livePolicy.ts";
 import { WEB_MAX_COORD } from "../../core/web/webTree.ts";
 import { type CaptureView, CaptureError, type LiveCaptureHooks, type LiveCaptureRequest, type LiveCaptureResult, type LiveCaptureSession } from "./captureSource.ts";
@@ -30,7 +28,7 @@ import { hostOf, viewUrlOf } from "./captureTabs.ts";
 import { type CdpParams, CdpClosedError } from "./cdp.ts";
 import type { DecoderPool, SnapshotDecoderJob } from "./decoderPool.ts";
 import { DESKTOP_MAIN_SESSION, type DesktopBridge, type DesktopConnection, type DesktopNotice } from "./desktopBridge.ts";
-import { hitInspectionTarget, inspectionConnected, inspectionPath, type InspectionEntry } from "./inspectionTarget.ts";
+import { inspectionBox, hitInspectionTarget, promotedEntry, inspectionBody, inspectionChildren, inspectionConnected, inspectionPath, type InspectionEntry } from "./inspectionTarget.ts";
 import { createNavigationReadiness, decodeReadinessSample, READINESS_SAMPLE } from "./navigationReadiness.ts";
 import { captureLive } from "./liveExtract.ts";
 import { collectLiveResources, createResourceCollector, type ResourceCollector } from "./liveResources.ts";
@@ -92,7 +90,7 @@ const HIGHLIGHT = Object.freeze({
   showStyles: false,
   showRulers: false,
   showExtensionLines: false,
-  contentColor: { r: 80, g: 140, b: 255, a: 0.25 },
+  contentColor: { r: 80, g: 140, b: 255, a: 0.18 },
   borderColor: { r: 80, g: 140, b: 255, a: 0.9 },
 });
 
@@ -125,17 +123,22 @@ export interface DesktopCaptureSession extends LiveCaptureSession {
   nav(owner: symbol, op: CaptureNavOp): void;
   /** Rectángulo de la vista; se reenvía el último cada `DESKTOP_CAPTURE_LIMITS.viewRectMs`. */
   viewRect(owner: symbol, rect: ViewRect): void;
-  /** «Elegir elemento»: resuelve con la etiqueta (sin texto de la página) o rechaza con un `CaptureError`. */
+  /** Espera clic o elección explícita por teclado y devuelve su nombre acotado y dimensiones. */
   pick(owner: symbol, signal: AbortSignal): Promise<string>;
   /**
    * «Elemento padre» / ruta: el antepasado `levels` niveles arriba (1 por defecto, sin pasar de `<body>`) pasa a ser el
    * elegido (etiqueta nueva); sin antepasado, la misma.
    */
   pickParent(owner: symbol, levels?: number, targetKey?: string): Promise<string>;
-  /** Ruta del elegido (`<body>` … elegido), o vacía sin elegido. Solo nombres de etiqueta. */
+  /** En nativo conserva la ruta completa hasta la hoja, incluso al seleccionar un antepasado. */
   pickedPath(): string[];
   pickedKeys?(): string[];
+  inspectBody?(owner: symbol): Promise<string>;
+  inspectChildren?(owner: symbol, key: string): Promise<{key: string; label: string}[]>;
+  clearInspection?(owner: symbol): void;
+  onTakeEscape?(owner: symbol, cancel: () => void): () => void;
   device(owner: symbol, device: WebDevice): Promise<void>;
+  zoom?(owner: symbol, mode: PreviewZoom): Promise<void>;
   openFolder(owner: symbol): Promise<{ ok: boolean; label?: string }>;
 }
 
@@ -252,9 +255,19 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
   let blocked: CaptureBlockKind | undefined;
   /** `raw`: ruta en bruto (solo en memoria del servidor; nunca sale) para comprobar la jerarquía al subir. */
   let nativePointer = false;
-  let hover: { key: string; backendNodeId: number; label: string } | null = null;
+  let takeEscape: { who: symbol; cancel: () => void } | null = null;
+  let inspectionVersion = 0;
+  let inspectionEnd: CaptureView["inspectionEnd"];
+  let choices: { parent: InspectionEntry; children: InspectionEntry[] } | null = null;
+  let clearHoverDuringPick: (() => void) | null = null;
+  let chooseDuringPick: ((id: number, entries: InspectionEntry[]) => void) | null = null;
+  let pendingPick: Promise<string> | null = null;
+  let hover: { key: string; backendNodeId: number; label: string; entries: InspectionEntry[] } | null = null;
   let picked: { entries?: InspectionEntry[]; backendNodeId: number; label: string; path: string[]; raw: string[] | null } | null = null;
   let device: WebDevice | null = null;
+  let changingDevice = false;
+  const preview = createPreviewZoom();
+  const previewPoint = preview.point;
   let disposed = false;
   let conn: DesktopConnection | null = null;
   let offNotice: (() => void) | null = null;
@@ -268,16 +281,36 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
   const waiters = new Set<(n: DesktopNotice | null) => void>();
   let lastView = "";
 
+  const inspection = () => {
+    const target = picked ?? hover;
+    const entries = target?.entries;
+    const active = entries?.find(e => e.backendNodeId === target?.backendNodeId);
+    const gap = entries?.findIndex(e => e.gapLineage !== undefined) ?? -1;
+    return target && entries && active ? { ...(gap > 0 ? { omittedAfter: gap - 1 } : {}), path: entries.map(e => e.name), keys: entries.map(e => e.key), activeKey: active.key, label: target.label, locked: !!picked } : undefined;
+  };
+  const mergeKeys = (entries: InspectionEntry[], retained?: InspectionEntry[]) => {
+    // Un nodo reubicado conserva su backendNodeId pero pertenece a otra arista: su clave anterior caduca.
+    for (const [i, entry] of entries.entries()) {
+      const old = retained?.[i];
+      if (!old || old.backendNodeId !== entry.backendNodeId || old.gapLineage !== entry.gapLineage) break;
+      entry.key = old.key;
+    }
+    return entries;
+  };
   const view = (): CaptureView => {
     const open = state === "open";
+    const projected = open ? inspection() : undefined;
     return {
       state,
       url: open ? desktopViewUrlOf(retryUrl ?? rawUrl) : null,
       ...(open && blocked ? { blocked } : {}),
       ...(hasNavigation && (open || state === "crashed") ? { readiness: readiness.state() } : {}),
+      ...(open && preview.state(device) ? { preview: preview.state(device) } : {}),
       canBack: open && canBack,
       canForward: open && canForward,
       picked: open && picked !== null,
+      ...(projected ? { inspection: projected } : {}),
+      ...(open && inspectionEnd ? { inspectionEnd } : {}),
       ...(open && hover ? { hoverLabel: hover.label, hoverKey: hover.key } : {}),
       devtools: open && devtools,
       loading: open && loading,
@@ -301,6 +334,9 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
 
   function invalidateSource() {
     pageEpoch++;
+    if (picked?.entries && conn && !conn.closed()) conn.view({ t: "view", op: "pickCancel" });
+    choices = null;
+    inspectionEnd = undefined;
     picked = null;
     hover = null;
     if (hasNavigation) picking?.abort(new CaptureError("canceled"));
@@ -345,7 +381,23 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
         sampling === r.generation || Date.now() < nextSample) return;
     sampling = r.generation;
     nextSample = Date.now() + (r.phase === "settling" ? 120 : 1000);
-    void sampleCurrent(conn, r.generation).catch(() => {
+    const lock = picked;
+    const c = conn;
+    void sampleCurrent(c, r.generation).then(async () => {
+      if (!lock?.entries || !owner || !sampleContext || picked !== lock || parenting || running) return;
+      const ctx = sampleContext;
+      const fresh = await validateTrail(c, ctx, lock.entries).catch(() => null);
+      if (!owner || picked !== lock || c !== conn || devtools || state !== "open") return;
+      if (!fresh) return clearInspection(owner, "changed");
+      if (parenting || running) return;
+      const active = fresh.find(e => e.backendNodeId === lock.backendNodeId)!;
+      const label = await exactLabel(c, active, ctx);
+      if (picked !== lock || parenting || running) return;
+      if (label !== lock.label || fresh.some((e,i) => lock.entries?.[i]?.name !== e.name)) {
+        const entries = mergeKeys(fresh, lock.entries);
+        picked = { ...lock, entries, label, path: entries.map(e => e.name) };
+      }
+    }).catch(() => {
       if (r.generation === readiness.state().generation) sampleContext = null;
     }).finally(() => {
       if (sampling === r.generation) sampling = -1;
@@ -383,7 +435,30 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     });
   };
 
+  // Un resize recibido mientras Chromium aplica el anterior se concilia con el último tamaño medido.
+  function fitLatest(c: DesktopConnection) {
+    if (c !== conn || c.closed() || state !== "open" || preview.changing || changingDevice || !preview.needsFit(device)) return;
+    void preview.apply(c, device, "fit").then(() => { emit(); fitLatest(c); }, () => log("escritorio:zoom"));
+  }
+
   const onNotice = (c: DesktopConnection, n: DesktopNotice) => {
+    if (n.t === "pickEscape" && !picking) {
+      if (!owner || !picked?.entries || state !== "open" || devtools) {
+        // Un Escape tardío también tiene acuse. Invalida una confirmación de teclado todavía en preparación.
+        inspectionVersion++;
+        c.view({ t: "view", op: "pickCancel" });
+      } else if (takeEscape?.who === owner || running) {
+        takeEscape?.cancel();
+        running?.ctrl.abort(new CaptureError("canceled"));
+        c.view({ t: "view", op: "pickLocked" });
+      } else clearInspection(owner, "escape");
+    }
+    if (n.t === "previewBounds") {
+      preview.bounds(n);
+      fitLatest(c);
+      emit();
+      return;
+    }
     if (n.t === "view") {
       if (n.navigation && n.state === "open") {
         const observedId = n.requestId ?? 0;
@@ -457,7 +532,16 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
    * El marco principal navegó (también dentro de la misma URL: recargar, un formulario que vuelve a sí mismo o una
    * SPA que reemplaza el documento): el `backendNodeId` elegido ya no apunta al mismo elemento.
    */
+  const invalidateFrame = (id: unknown) => {
+    if (typeof id !== "string") return;
+    const affected = (picked ?? hover)?.entries?.some(entry => entry.frameId === id);
+    if (affected && owner && state === "open" && !devtools) {
+      running?.ctrl.abort(new CaptureError("canceled"));
+      clearInspection(owner, "changed");
+    }
+  };
   const onFrameNavigated = (params: CdpParams, sessionId?: string) => {
+    invalidateFrame(rec(params.frame).id);
     if (sessionId !== DESKTOP_MAIN_SESSION || rec(params.frame).parentId !== undefined) return;
     // El modo de inspección puede seguir activo tras navegar: la obligación de limpiar no se borra aquí.
     if (!hasNavigation) invalidateSource();
@@ -473,9 +557,14 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     dropCollector();
     if (c) {
       offNotice = c.onNotice((n) => onNotice(c, n));
-      const off = [c.cdp.on("Page.frameNavigated", onFrameNavigated)];
+      const off = [
+        c.cdp.on("Page.frameNavigated", onFrameNavigated),
+        c.cdp.on("Page.frameDetached", p => invalidateFrame(p.frameId)),
+        c.cdp.on("Page.navigatedWithinDocument", p => invalidateFrame(p.frameId)),
+      ];
       for (const method of ["Network.requestWillBeSent", "Network.responseReceived", "Network.loadingFinished", "Network.loadingFailed"]) {
         off.push(c.cdp.on(method, (p, session) => {
+          if (method === "Network.requestWillBeSent" && p.type === "Document") invalidateFrame(p.frameId);
           const id = p.requestId;
           if (session !== DESKTOP_MAIN_SESSION || !hasNavigation || typeof id !== "string" || id.length > 128) return;
           if (method === "Network.requestWillBeSent") {
@@ -523,6 +612,8 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
   };
 
   const applyDevice = async (c: DesktopConnection, d: WebDevice) => {
+    const settings = preview.state(d);
+    if (settings && settings.mode !== 100) return preview.apply(c, d, settings.mode);
     const spec = WEB_DEVICES[d];
     await c.cdp.send("Emulation.setDeviceMetricsOverride", { width: spec.width, height: spec.height, deviceScaleFactor: 0, mobile: spec.mobile }, DESKTOP_MAIN_SESSION);
   };
@@ -577,6 +668,8 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     }
     if (state === "open") return;
     hasNavigation = false;
+    preview.reset();
+    device = null;
     readiness.reset();
     awaitingStart = false;
     retryUrl = null;
@@ -639,7 +732,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     // «Elemento» solo con algo elegido: la raíz la pone la sesión, nunca el cliente.
     const current = captureGuard(who);
     const selection = picked;
-    if (req.targetKey !== undefined && (req.region !== "element" || req.targetKey !== selection?.entries?.at(-1)?.key)) throw new CaptureError("canceled");
+    if (req.targetKey !== undefined && (req.region !== "element" || req.targetKey !== inspection()?.activeKey)) throw new CaptureError("canceled");
     const root = req.region === "element" ? picked?.backendNodeId : undefined;
     if (req.region === "element" && root === undefined) throw new CaptureError("convert");
     hooks.signal.throwIfAborted();
@@ -688,12 +781,9 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       const checkSelected = async () => {
         if (root === undefined || !selection?.entries) return;
         if (picked !== selection) throw new CaptureError("canceled");
-        const connected = await guard(inspectionConnected(c, contextId, root, nextGroup()));
+        const connected = await guard(validateTrail(c, contextId, selection.entries).then(() => true, () => false));
         if (picked !== selection || !connected) {
-          if (picked === selection) {
-            picked = null;
-            emit();
-          }
+          if (picked === selection) clearInspection(who, "changed");
           throw new CaptureError("canceled");
         }
       };
@@ -735,6 +825,9 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       hooks.signal.removeEventListener("abort", onAbort);
       if (running === run) running = null;
       await job?.close().catch(() => {});
+      if (selection?.entries && picked === selection && state === "open" && !devtools && c === conn && !c.closed() && !picking && !parenting && !running)
+        // El acuse es cosmético. La toma siguiente ya exigirá confirmar que se quitó el resaltado.
+        void highlight(c, selection.backendNodeId).catch(() => {});
     }
   }
 
@@ -835,6 +928,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
   async function pickParent(who: symbol, levels = 1, targetKey?: string): Promise<string> {
     requireOwner(who);
     if (!Number.isSafeInteger(levels) || levels < 1 || levels > DESKTOP_CAPTURE_LIMITS.pathDepth) throw new CaptureError("convert");
+    if (targetKey !== undefined && (picked?.entries || hover)) return selectExact(who, targetKey);
     if (picking || running || parenting) throw new CaptureError("busy");
     const c = requireView();
     const current = picked;
@@ -861,21 +955,8 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     try {
       await abortable(c.cdp.send("DOM.enable", {}, DESKTOP_MAIN_SESSION));
       if (current.entries) {
-        const index = Math.max(0, current.entries.length - 1 - levels);
-        const target = current.entries[index]!;
-        if (targetKey !== undefined && targetKey !== target.key) throw new CaptureError("canceled");
-        const ctx = await abortable(isolatedWorld(c));
-        if (!ctx) throw new CaptureError("canceled");
-        const path = await abortable(inspectionPath(c, ctx, current.backendNodeId, nextGroup()));
-        if (!current_() || path.length !== current.entries.length || path[index]?.backendNodeId !== target.backendNodeId) throw new CaptureError("canceled");
-        const label = await abortable(labelOf(c, target.backendNodeId));
-        if (!current_()) throw new CaptureError("canceled");
-        await abortable(highlight(c, target.backendNodeId));
-        if (!current_()) throw new CaptureError("canceled");
-        const entries = current.entries.slice(0, index + 1);
-        picked = { backendNodeId: target.backendNodeId, label, entries, path: entries.map(e => e.tag), raw: null };
-        emit();
-        return label;
+        const index = current.entries.findIndex(e => e.backendNodeId === current.backendNodeId);
+        return await exactOperation(who, current.entries[Math.max(0, index - levels)]!.key);
       }
       if (targetKey !== undefined) throw new CaptureError("canceled");
       // La página pudo cambiar la jerarquía desde que se eligió (un envoltorio nuevo, por ejemplo): con la ruta
@@ -913,6 +994,167 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       clearTimeout(timer);
       parenting = false;
     }
+  }
+
+  const sameTrail = (a: InspectionEntry[], b: InspectionEntry[]) => a.length === b.length && a.every((e,i) => e.backendNodeId === b[i]?.backendNodeId && e.gapLineage === b[i]?.gapLineage);
+
+  async function validateTrail(c: DesktopConnection, ctx: number, entries: InspectionEntry[]) {
+    const fresh = await inspectionPath(c, ctx, entries.at(-1)!.backendNodeId, nextGroup());
+    if (!sameTrail(fresh, entries)) throw new CaptureError("canceled");
+    return fresh;
+  }
+
+  async function exactLabel(c: DesktopConnection, entry: InspectionEntry, ctx: number) {
+    const size = await inspectionBox(c, ctx, entry.backendNodeId, nextGroup());
+    return formatExactLabel(entry, size);
+  }
+
+  function formatExactLabel(entry: InspectionEntry, size: { width: number; height: number }) {
+    const label = pickedLabel(entry.tag, size.width, size.height);
+    return entry.name + label.slice(label.indexOf(" · "));
+  }
+
+  function clearInspection(who: symbol, end?: CaptureView["inspectionEnd"]) {
+    requireOwner(who);
+    if (running && !end) throw new CaptureError("busy");
+    const c = requireView();
+    if (picking && hover && !end && clearHoverDuringPick) {
+      clearHoverDuringPick();
+      return;
+    }
+    picking?.abort(new CaptureError("canceled"));
+    picked = null;
+    hover = null;
+    choices = null;
+    inspectionVersion++;
+    inspectionEnd = end;
+    c.view({ t: "view", op: "pickCancel" });
+    void c.cdp.send("Overlay.hideHighlight", {}, DESKTOP_MAIN_SESSION).catch(() => {});
+    emit();
+  }
+
+  async function inspectWithin<T>(work: (check: () => void) => Promise<T>) {
+    const version = inspectionVersion;
+    let expired = false;
+    const check = () => {
+      if (expired || version !== inspectionVersion) throw new CaptureError("canceled");
+    };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const deadline = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => { expired = true; reject(new CaptureError("canceled")); }, limits.parentMs);
+        timer.unref?.();
+      });
+      return await Promise.race([work(check), deadline]);
+    } finally { clearTimeout(timer); }
+  }
+
+  async function inspectChildren(who: symbol, key: string) {
+    requireOwner(who);
+    if (running || parenting) throw new CaptureError("busy");
+    const c = requireView();
+    const current = picked ?? hover;
+    const parent = current?.entries?.find(e => e.key === key);
+    if (!current || !parent || !current.entries) throw new CaptureError("canceled");
+    const check = captureGuard(who);
+    parenting = true;
+    const trail = current.entries;
+    try {
+      return await inspectWithin(async valid => {
+        const ctx = await isolatedWorld(c);
+        if (!ctx) throw new CaptureError("noPage");
+        await validateTrail(c, ctx, trail);
+        const children = await inspectionChildren(c, ctx, parent.backendNodeId, nextGroup());
+        const retained = trail[trail.indexOf(parent) + 1];
+        const retainedChild = retained && children.find(e => e.backendNodeId === retained.backendNodeId);
+        if (retainedChild) retainedChild.key = retained.key;
+        check();
+        valid();
+        if ((picked ?? hover) !== current) throw new CaptureError("canceled");
+        choices = { parent, children };
+        return children.map(e => ({ key: e.key, label: e.name }));
+      });
+    } finally {
+      parenting = false;
+    }
+  }
+
+  async function selectExact(who: symbol, key?: string) {
+    requireOwner(who);
+    if (running || parenting) throw new CaptureError("busy");
+    parenting = true;
+    try {
+      return await exactOperation(who, key);
+    } finally {
+      parenting = false;
+    }
+  }
+
+  async function exactOperation(who: symbol, key?: string) {
+    const guard = captureGuard(who);
+    return inspectWithin(async valid => {
+      const check = () => { guard(); valid(); };
+      const c = requireView();
+      const current = picked ?? hover;
+      const ctx = await isolatedWorld(c);
+      if (!ctx || !nativePointer) throw new CaptureError("noPage");
+      let entries: InspectionEntry[];
+      let target: InspectionEntry | undefined;
+      if (key === undefined) {
+        const id = await inspectionBody(c, ctx, nextGroup());
+        target = current?.entries?.find(e => e.backendNodeId === id);
+        if (target && current?.entries) {
+          entries = current.entries;
+          await validateTrail(c, ctx, entries);
+        } else {
+          entries = await inspectionPath(c, ctx, id, nextGroup());
+          target = entries.at(-1);
+        }
+      } else {
+        if (!current?.entries) throw new CaptureError("canceled");
+        entries = current.entries;
+        target = entries.find(e => e.key === key);
+        if (!target) {
+          target = choices?.children.find(e => e.key === key);
+          const parent = entries.find(e => e.key === choices?.parent.key);
+          if (!target || !parent) throw new CaptureError("canceled");
+          await validateTrail(c, ctx, entries);
+          const fresh = await inspectionPath(c, ctx, target.backendNodeId, nextGroup());
+          if (fresh.at(-2)?.backendNodeId !== parent.backendNodeId) throw new CaptureError("canceled");
+          // Al descender por una ruta profunda, el corte avanza un nivel. Ambas rutas y la arista
+          // padre→hijo acaban de comprobarse; los nodos comunes siguen teniendo las mismas claves.
+          for (const entry of fresh) {
+            const retained = entries.find(old => old.backendNodeId === entry.backendNodeId);
+            if (retained) entry.key = retained.key;
+          }
+          entries = fresh;
+          entries.at(-1)!.key = target.key;
+          target = entries.at(-1);
+        } else {
+          await validateTrail(c, ctx, entries);
+        }
+      }
+      check();
+      if (current !== (picked ?? hover) || !target) throw new CaptureError("canceled");
+      if (picking && chooseDuringPick && pendingPick) {
+        chooseDuringPick(target.backendNodeId, entries);
+        return pendingPick;
+      }
+      const label = await exactLabel(c, target, ctx);
+      await c.cdp.send("DOM.enable", {}, DESKTOP_MAIN_SESSION);
+      await c.cdp.send("Overlay.enable", {}, DESKTOP_MAIN_SESSION);
+      check();
+      if (current !== (picked ?? hover)) throw new CaptureError("canceled");
+      await highlight(c, target.backendNodeId);
+      check();
+      if (current !== (picked ?? hover)) throw new CaptureError("canceled");
+      c.view({ t: "view", op: "pickLocked" });
+      choices = null;
+      inspectionEnd = undefined;
+      picked = { entries, backendNodeId: target.backendNodeId, label, path: entries.map(e => e.name), raw: null };
+      emit();
+      return label;
+    });
   }
 
   /** Etiqueta del elemento: `localName` de `DOM.describeNode` y su tamaño medido en el mundo aislado. */
@@ -967,6 +1209,8 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       // próxima captura tiene que salir de él y confirmarlo (aunque esta elección se cancele a medias).
       highlighted = true;
       overlayGen += 1;
+      choices = null;
+      inspectionEnd = undefined;
       if (picked) {
         picked = null;
         emit();
@@ -977,7 +1221,8 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       });
       /** `pageEpoch` en el instante del clic (no al terminar la preparación). */
       let clickEpoch: number | null = null;
-      let promotedMode = nativePointer && device === null;
+      let promotedMode = nativePointer;
+      let lockedTrail: InspectionEntry[] | undefined;
       let nativeLock = false;
       let context: { epoch: number; id: number } | null = null;
       const currentWorld = async () => {
@@ -1015,6 +1260,21 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
           ctrl.signal.removeEventListener("abort", stop);
           resolve(id);
         };
+        clearHoverDuringPick = () => {
+          pointerSeq++;
+          pending = null;
+          hover = null;
+          choices = null;
+          emit();
+          void c.cdp.send("Overlay.hideHighlight", {}, sid).catch(() => {});
+          c.view({ t: "view", op: "pick", nativePointer: true });
+        };
+        chooseDuringPick = (id, entries) => {
+          if (clickEpoch !== null || ctrl.signal.aborted) throw new CaptureError("canceled");
+          lockedTrail = entries;
+          nativeLock = true;
+          done(id);
+        };
         processPointer = () => {
           if (!ready || processing || !pending || clickEpoch !== null || ctrl.signal.aborted) return;
           const point = pending;
@@ -1024,11 +1284,16 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
           processing = true;
           const valid = () => !ctrl.signal.aborted && clickEpoch === null && epoch === pageEpoch && seq === pointerSeq;
           void (async () => {
+            if (point.phase === "leave") {
+              if (valid()) await c.cdp.send("Overlay.hideHighlight", {}, sid);
+              return;
+            }
             const ctx = await currentWorld();
             if (!valid() || !ctx) return;
-            const id = await hitInspectionTarget(c, ctx, point.x, point.y, nextGroup());
+            const css = previewPoint(point.x, point.y);
+            const entries = await hitInspectionTarget(c, ctx, css.x, css.y, nextGroup());
             if (!valid()) return;
-            if (!id) {
+            if (!entries?.length) {
               await c.cdp.send("Overlay.hideHighlight", {}, sid);
               if (valid()) {
                 hover = null;
@@ -1036,17 +1301,25 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
               }
               return;
             }
-            if (point.phase === "lock" && (!hover || hover.backendNodeId === id)) {
+            mergeKeys(entries, hover?.entries);
+            const candidate = promotedEntry(entries);
+            const id = candidate.backendNodeId;
+            const box = await inspectionBox(c, ctx, id, nextGroup());
+            if (!valid()) return;
+            // El hit fresco ya comprueba scroll, movimiento y transformaciones. Un control en animación
+            // puede fijarse mientras siga bajo el puntero y conserve la misma identidad y sus antepasados.
+            if (point.phase === "lock" && hover?.key === candidate.key) {
+              lockedTrail = entries;
               nativeLock = true;
               done(id);
               return;
             }
             // Si cambió bajo el puntero, mostramos el candidato actual y esperamos otro clic que lo confirme.
-            const label = await labelOf(c, id, ctx);
+            const label = formatExactLabel(candidate, box);
             if (!valid()) return;
             await highlight(c, id);
             if (valid()) {
-              hover = { backendNodeId: id, label, key: hover?.backendNodeId === id ? hover.key : randomUUID() };
+              hover = { backendNodeId: id, label, key: candidate.key, entries };
               emit();
             }
           })().catch(() => {
@@ -1067,15 +1340,16 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
           }),
           c.onNotice((n) => {
             if (n.t === "pointer" && promotedMode && !locking) {
-              if (n.phase === "lock") {
-                locking = true;
-                pointerSeq++;
-              }
+              if (n.phase === "lock") locking = true;
+              if (n.phase !== "hover") pointerSeq++;
               pending = n;
               processPointer();
             } else if (n.t === "picked" && !promotedMode) done(n.backendNodeId);
             // Esc en la página (el teclado lo tiene la vista): se cancela como el Esc de la barra.
-            else if (n.t === "pickEscape") ctrl.abort(new CaptureError("canceled"));
+            else if (n.t === "pickEscape") {
+              if (hover && clickEpoch === null && clearHoverDuringPick) clearHoverDuringPick();
+              else ctrl.abort(new CaptureError("canceled"));
+            }
           }),
         );
       });
@@ -1119,12 +1393,13 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       const epoch = clickEpoch ?? pageEpoch;
       if (pageEpoch !== epoch) throw new CaptureError("canceled");
       const ctx = nativeLock ? await abortable(currentWorld()) : null;
-      const label = await abortable(labelOf(c, id, ctx ?? undefined));
+      const active = lockedTrail?.find(e => e.backendNodeId === id);
+      const label = active && ctx ? await abortable(exactLabel(c, active, ctx)) : await abortable(labelOf(c, id, ctx ?? undefined));
       ctrl.signal.throwIfAborted();
       if (nativeLock && !ctx) throw new CaptureError("canceled");
-      const entries = ctx ? await abortable(inspectionPath(c, ctx, id, nextGroup())) : undefined;
-      if (entries?.length && hover?.backendNodeId === id) entries[entries.length - 1]!.key = hover.key;
-      const trail = entries ? { path: entries.map(e => e.tag), raw: null } : await abortable(pathOf(c, id, label));
+      const entries = lockedTrail;
+      if (entries && ctx) await abortable(validateTrail(c, ctx, entries));
+      const trail = entries ? { path: entries.map(e => e.name), raw: null } : await abortable(pathOf(c, id, label));
       ctrl.signal.throwIfAborted();
       // Primero se sale del modo de inspección (y se espera su acuse): salir después borraría el resaltado del elegido.
       await abortable(c.cdp.send("Overlay.setInspectMode", { mode: "none", highlightConfig: HIGHLIGHT }, sid));
@@ -1150,13 +1425,16 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     } finally {
       signal.removeEventListener("abort", onAbort);
       for (const off of offs) off();
+      clearHoverDuringPick = null;
+      chooseDuringPick = null;
       if (picking === ctrl) picking = null;
       hover = null;
       emit();
-      if (ok && !c.closed()) c.view({ t: "view", op: "pickCancel" });
+      if (ok && !c.closed()) c.view({ t: "view", op: picked?.entries ? "pickLocked" : "pickCancel" });
       // Elegida: ya salió del modo de inspección antes de resaltar. Si no, se sale aquí (sin esperar: la próxima captura
       // vuelve a salir y lo confirma, porque la obligación de limpiar sigue en pie).
       if (!c.closed() && !ok) {
+        void c.cdp.send("Overlay.hideHighlight", {}, sid).catch(() => {});
         void c.cdp.send("Overlay.setInspectMode", { mode: "none", highlightConfig: HIGHLIGHT }, sid).catch(() => {});
         c.view({ t: "view", op: "pickCancel" });
       }
@@ -1181,6 +1459,26 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     },
     take,
     captureGuard,
+    async validateSelection(who, key) {
+      const check = captureGuard(who);
+      const c = requireView();
+      const current = picked;
+      const entries = current?.entries;
+      if (!entries || inspection()?.activeKey !== key) throw new CaptureError("canceled");
+      try {
+        await inspectWithin(async valid => {
+          const ctx = await isolatedWorld(c);
+          valid();
+          if (!ctx) throw new CaptureError("canceled");
+          await validateTrail(c, ctx, entries);
+        });
+      } catch {
+        if (current === picked && owner === who && !devtools && state === "open") clearInspection(who, "changed");
+        throw new CaptureError("canceled");
+      }
+      check();
+      if (current !== picked) throw new CaptureError("canceled");
+    },
     pickedKeys: () => picked?.entries?.map(e => e.key) ?? [],
     pickedPath: () => (state === "open" && picked ? [...picked.path] : []),
     async clearData(who) {
@@ -1313,13 +1611,37 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       rectTimer = setTimeout(flushRect, wait);
       rectTimer.unref?.();
     },
-    pick,
+    pick(who, signal) {
+      if (picking) return Promise.reject(new CaptureError("busy"));
+      pendingPick = pick(who, signal);
+      return pendingPick;
+    },
     pickParent,
+    inspectBody: who => selectExact(who),
+    inspectChildren,
+    clearInspection,
+    onTakeEscape(who, cancel) {
+      requireOwner(who);
+      const entry = { who, cancel };
+      takeEscape = entry;
+      return () => { if (takeEscape === entry) takeEscape = null; };
+    },
+    async zoom(who, mode) {
+      requireOwner(who);
+      const c = requireView();
+      if (!isPreviewZoom(mode)) throw new CaptureError("convert");
+      if (running || parenting || changingDevice || preview.changing) throw new CaptureError("busy");
+      await preview.apply(c, device, mode);
+      if (owner !== who || conn !== c) throw new CaptureError("canceled");
+      fitLatest(c);
+      emit();
+    },
     async device(who, d) {
       requireOwner(who);
       const c = requireView();
       if (!isWebDevice(d)) throw new CaptureError("convert");
       if (running || picking || parenting) throw new CaptureError("busy");
+      if (changingDevice || preview.changing) throw new CaptureError("busy");
       if (device === d) return;
       if (hasNavigation && nativeGeneration > 0 && !capturable()) throw new CaptureError("noPage");
       if (hasNavigation && capturable()) {
@@ -1330,6 +1652,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
         emit();
       } else pageEpoch++;
       const epoch = pageEpoch;
+      changingDevice = true;
       try {
         await applyDevice(c, d);
         if (owner !== who || conn !== c || pageEpoch !== epoch) throw new CaptureError("canceled");
@@ -1338,8 +1661,15 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
           const world = await isolatedWorld(c);
           const attached = world !== null && await inspectionConnected(c, world, lock.backendNodeId, nextGroup());
           if (pageEpoch !== epoch || picked !== lock) throw new CaptureError("canceled");
-          if (!attached) {
-            picked = null;
+          if (!attached) clearInspection(who, "changed");
+          else {
+            const active = lock.entries!.find(entry => entry.backendNodeId === lock.backendNodeId)!;
+            const label = await exactLabel(c, active, world!);
+            if (pageEpoch !== epoch || picked !== lock) throw new CaptureError("canceled");
+            await highlight(c, active.backendNodeId);
+            if (pageEpoch !== epoch || picked !== lock) throw new CaptureError("canceled");
+            c.view({ t: "view", op: "pickLocked" });
+            picked = { ...lock, label };
             emit();
           }
         }
@@ -1348,8 +1678,10 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
         if (e instanceof CaptureError) throw e;
         log("escritorio:device");
         throw new CaptureError("convert");
-      }
+      } finally { changingDevice = false; }
       device = d;
+      fitLatest(c);
+      emit();
       c.view({ t: "view", op: "device", device: d });
     },
     async openFolder(who) {
