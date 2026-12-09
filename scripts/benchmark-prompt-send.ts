@@ -47,7 +47,6 @@ const { page } = session;
 let completed = false;
 let result: unknown;
 let selectionResult: unknown;
-const mouse = (type: string, x: number, y: number, down = false, modifiers = 0) => page.send("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" && !down ? "none" : "left", buttons: down ? 1 : 0, clickCount: 1, modifiers });
 const key = async (key: string, code: string, windowsVirtualKeyCode: number, modifiers = 0) => {
   await page.send("Input.dispatchKeyEvent", { type: "keyDown", key, code, windowsVirtualKeyCode, modifiers });
   await page.send("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode, modifiers: 0 });
@@ -77,22 +76,20 @@ try {
   const selectionCpuStart = await taskMs(), selectionStart = performance.now();
   for (const [i, id] of ids.entries()) {
     const index = rows.findIndex(row => row.node.id === id);
-    const selector = `'[data-layer-id="' + CSS.escape(${JSON.stringify(id)}) + '"]'`;
-    const p = await waitFor(`localizar fila ${i + 1} de ${selected}`, () => page.evaluate<{ x: number; y: number } | null>(`(() => {
+    // La lista virtual puede moverse entre dos órdenes CDP. Activa la fila por identidad en el mismo turno.
+    await waitFor(`activar fila ${i + 1} de ${selected}`, () => page.evaluate<boolean>(`(() => {
       const tree = document.querySelector('[role="tree"][aria-label="Capas"]');
-      // Revelar la selección anterior puede desplazar la lista después de que se haya montado la fila.
       tree.scrollTop = ${TREE_PAD + index * ROW_HEIGHT};
-      const row = tree.querySelector(${selector});
-      if (!row) return null;
-      const r = row.getBoundingClientRect();
-      const x = r.left + Math.min(120, r.width / 2), y = r.top + r.height / 2;
-      return document.elementFromPoint(x, y)?.closest('[data-layer-id]') === row ? { x, y } : null;
+      const row = tree.querySelector('[data-layer-id="' + CSS.escape(${JSON.stringify(id)}) + '"]');
+      if (!row) return false;
+      row.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: ${i > 0} }));
+      return true;
     })()`));
-    await mouse("mousePressed", p.x, p.y, true, i ? 8 : 0);
-    await mouse("mouseReleased", p.x, p.y, false, i ? 8 : 0);
-    await waitFor(`confirmar fila ${i + 1} de ${selected}`, () => page.evaluate(`document.querySelector(${selector})?.getAttribute('aria-selected') === 'true'`));
+    await waitFor(`confirmar selección de ${i + 1} capas`, async () => {
+      const { selection } = await session.rpc("getState", { detail: "concise" });
+      return selection.length === i + 1 && ids.slice(0, i + 1).every(expected => selection.includes(expected));
+    });
   }
-  await waitFor("sincronizar selección", async () => (await session.rpc("getState", { detail: "concise" })).selection.length === selected);
   selectionResult = { wallMs: Math.round(performance.now() - selectionStart), cpuMs: Math.round(await taskMs() - selectionCpuStart) };
   if (!agentSelection) await showAgent();
   await page.evaluate(`document.querySelector('textarea[aria-label="Mensaje para el agente"]').focus()`);
