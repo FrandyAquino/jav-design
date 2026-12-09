@@ -53,6 +53,10 @@ export const BLEND_MODES = [
   "hard-light", "soft-light", "difference", "exclusion", "hue", "saturation", "color", "luminosity",
 ] as const;
 export type BlendMode = (typeof BLEND_MODES)[number];
+export const STATIC_SEMANTICS = [
+  "header", "nav", "main", "footer", "section", "article", "aside", "ul", "ol", "li", "p", "h1", "h2", "h3", "h4", "h5", "h6",
+] as const;
+export type StaticSemantic = (typeof STATIC_SEMANTICS)[number];
 export type ImageFit = "cover" | "contain" | "stretch";
 /** Parte visible de la imagen en fracción de la imagen original (0–1). w, h ≥ 0.01; x + w ≤ 1; y + h ≤ 1. Spec 023 · D6. */
 export interface ImageCrop { x: number; y: number; w: number; h: number }
@@ -91,6 +95,8 @@ export interface ImagePaint extends PaintBase {
   src: string;
   /** cover = Rellenar, contain = Ajustar, stretch = Estirar. Ausente = cover. */
   fit?: ImageFit;
+  /** Punto de alineación del ajuste, en fracciones de la caja. */
+  position?: [number, number];
 }
 export type Paint = SolidPaint | GradientPaint | ImagePaint;
 /** Forma simple (color / degradado CSS / $variable), una capa o una lista. En listas, el índice 0 es la capa de ARRIBA. */
@@ -106,8 +112,10 @@ export interface Stroke {
   sides?: StrokeSide[];
   /** Ausente = "inside" (todos los bordes anteriores). */
   align?: StrokeAlign;
-  /** Ausente = "solid". dashed/dotted: sin `sides` y como mucho uno por capa. */
+  /** Ausente = "solid". dashed/dotted usa los cuatro lados, salvo en bordes CSS de caja. */
   style?: StrokeStyle;
+  /** Borde CSS recortado al contorno de la caja, sin participar en el layout. */
+  boxEdge?: true;
   visible?: boolean;
 }
 
@@ -183,6 +191,8 @@ export interface NodeProps {
   flipY?: boolean;
   /** Forma canónica de recortar (sin scroll). Léelo con `overflowOf` (core/model/overflow.ts). */
   clip?: boolean;
+  /** Recorte por la caja de borde, con radios en px (sup. izq., sup. der., inf. der., inf. izq.). */
+  insetClip?: [number, number, number, number];
   /**
    * Qué pasa con el contenido que sobresale de un frame. Si está, manda sobre `clip`. Ausente =
    * `clip ? "hidden" : "visible"`. Léelo con `overflowOf` y escríbelo con `overflowPatch`.
@@ -213,6 +223,10 @@ export interface NodeProps {
   maxLines?: number;
   /** Enlace al exportar (texto y frame). En el canvas no navega. */
   href?: string;
+  /** Estructura descriptiva para HTML estático. */
+  semantic?: StaticSemantic;
+  /** Alternativa textual de una imagen o de su marcador. Vacía = decorativa. */
+  alt?: string;
   src?: string;
   fit?: ImageFit;
   icon?: string;
@@ -277,6 +291,7 @@ export interface NodeProps {
   endArrow?: ArrowHead;
   /** Solo image: parte de la imagen que se ve, estirada a la caja. Con crop, `fit` no se aplica. Ausente = sin recorte. */
   crop?: ImageCrop;
+  imagePosition?: [number, number];
   /** Solo rect, ellipse, path, polygon, star e image, y solo como primer hijo (el de ABAJO) de un group: recorta a sus hermanos. */
   mask?: boolean;
   /** Spec 032 · solo raíces de una página de librería: de dónde viene la copia. No va en overrides. */
@@ -384,13 +399,16 @@ export interface JavPage {
 }
 
 export type FontFormat = "ttf" | "otf" | "woff" | "woff2";
+export type FontWeightRange = [min: number, max: number];
 
 /** Archivo de fuente propio guardado dentro del documento. */
 export interface DocumentFont {
   /** isSafeFont, sin "$". */
   family: string;
-  /** Entero 1–1000. */
+  /** Peso fijo entero 1–1000, o referencia para lectores que solo muestran un peso. */
   weight: number;
+  /** Extremos CSS de la cara variable, si la hoja de origen declara un rango. */
+  weightRange?: FontWeightRange;
   style: "normal" | "italic";
   /** Detectado por magic bytes, nunca el que diga el cliente. */
   format: FontFormat;

@@ -76,6 +76,26 @@ test("duplicado → error con copy; el mismo archivo otra vez no se duplica", ()
   assert.match(again.warnings[0], /ya está en el documento como «Acme Sans» 400 normal/);
 });
 
+test("rango variable: se valida, se guarda y se compara por el descriptor completo", () => {
+  const range: NonNullable<FontInput["weightRange"]> = [100, 900];
+  const first = applyFontsPatch(doc(), { add: [input({ weightRange: range })] }, byBytes);
+  const id = first.ids[0]!;
+  const saved = first.doc.fonts![id]!;
+  assert.deepEqual(saved.weightRange, [100, 900]);
+  assert.notEqual(saved.weightRange, range);
+  assert.match(first.summary, /100–900/);
+  assert.deepEqual(validateDocument(JSON.parse(JSON.stringify(first.doc))).fonts![id]!.weightRange, [100, 900]);
+  assert.throws(() => applyFontsPatch(first.doc, { add: [input({ weight: 700, weightRange: range, data: TTF, file: "otra.ttf" })] }, byBytes), /Ya existe «Acme Sans» 100 900 normal/);
+  const fixed = applyFontsPatch(first.doc, { add: [input({ data: TTF, file: "fija.ttf" })] }, byBytes);
+  assert.equal(Object.values(validateDocument(fixed.doc).fonts!).length, 2);
+  const invalid = [[0, 900], [100, 1001], [900, 100], [400, 400], [100, Infinity], [NaN, 900], ["100", 900], [100, 900, 1000], null];
+  for (const value of invalid) {
+    const weightRange = value as FontInput["weightRange"];
+    assert.throws(() => applyFontsPatch(doc(), { add: [input({ weightRange })] }, byBytes), /rango de pesos/);
+    assert.throws(() => validateDocument({ ...first.doc, fonts: { [id]: { ...saved, weightRange } } }));
+  }
+});
+
 test("límites: 16 archivos y 24 MB", () => {
   let d = doc();
   for (let w = 1; w <= 16; w++) d = applyFontsPatch(d, { add: [input({ weight: w * 10 })] }, idsFor).doc;

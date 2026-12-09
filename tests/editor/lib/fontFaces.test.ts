@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DocumentFont, JavDocument, JavNode } from "../../../src/core/model/types.ts";
 import { googleFont } from "../../../src/core/render/googleFonts.ts";
-import { usedFonts } from "../../../src/core/render/typography.ts";
+import { availableWeights, usedFonts } from "../../../src/core/render/typography.ts";
 import {
   documentFamilies,
   documentFontFaceCss,
@@ -57,10 +57,19 @@ test("documentFontFaceCss: descarta lo que no cuadra sin romper el CSS", () => {
     "f-000000000004": { ...font("Ok"), style: "oblique" as DocumentFont["style"] },
     "f-000000000005": { ...font("Ok"), format: "svg" as DocumentFont["format"] },
     "f-000000000006": { ...font("Ok"), data: "abc) ; x" },
+    "f-000000000007": { ...font("Ok"), weightRange: [100, "900; } body {}"] as unknown as DocumentFont["weightRange"] },
   };
   assert.equal(documentFontFaceCss(bad), "");
   assert.equal(documentFontFaceCss(undefined), "");
   assert.equal(documentFontFaceCss({}), "");
+});
+
+test("la cara variable se imprime una vez y el selector incluye su peso intermedio actual", () => {
+  const fonts = { "f-000000000001": { ...font("Acme Sans"), weightRange: [100, 900] as [number, number] } };
+  const css = documentFontFaceCss(fonts);
+  assert.match(css, /font-weight:100 900;/);
+  assert.equal(css.match(/data:font\/woff2/g)?.length, 1);
+  assert.deepEqual(availableWeights(doc([], fonts), "Acme Sans", 450), [100, 200, 300, 400, 450, 500, 600, 700, 800, 900]);
 });
 
 test("documentFamilies: sin repetidos ni distinguir mayúsculas", () => {

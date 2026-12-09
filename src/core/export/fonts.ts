@@ -2,7 +2,7 @@ import { resolveResponsiveTree, responsiveRoot, RESPONSIVE_WIDTHS } from "../mod
 import { walk } from "../model/tree.ts";
 // Fuentes de la exportación (HTML y React): qué familias, pesos y estilos pintan los textos exportados,
 // la URL css2 de Google para las del catálogo y los `@font-face` en `data:` de las propias del documento.
-import { FONT_MIME } from "../model/fontInfo.ts";
+import { FONT_MIME, fontWeightDescriptor, isFontWeightRange } from "../model/fontInfo.ts";
 import { isSafeFont } from "../model/safe.ts";
 import type { DocumentFont, FontFormat, JavDocument, JavNode, ThemeModes } from "../model/types.ts";
 import { css2Url, googleFont, type Css2Entry } from "../render/googleFonts.ts";
@@ -70,6 +70,7 @@ function safeFaces(doc: JavDocument): DocumentFont[] {
       Number.isInteger(f.weight) &&
       f.weight >= 1 &&
       f.weight <= 1000 &&
+      (f.weightRange === undefined || isFontWeightRange(f.weightRange)) &&
       (f.style === "normal" || f.style === "italic") &&
       Object.hasOwn(FONT_MIME, f.format) &&
       typeof f.data === "string" &&
@@ -92,7 +93,7 @@ export function fontFaceCss(doc: JavDocument, families?: Iterable<string>): stri
     .filter((f) => !wanted || wanted.some((w) => sameFamily(w, f.family)))
     .map(
       (f) =>
-        `@font-face { font-family: "${f.family}"; src: url(data:${FONT_MIME[f.format]};base64,${f.data}) format("${CSS_FORMAT[f.format]}"); font-weight: ${f.weight}; font-style: ${f.style}; font-display: swap; }`,
+        `@font-face { font-family: "${f.family}"; src: url(data:${FONT_MIME[f.format]};base64,${f.data}) format("${CSS_FORMAT[f.format]}"); font-weight: ${fontWeightDescriptor(f)}; font-style: ${f.style}; font-display: swap; }`,
     );
 }
 

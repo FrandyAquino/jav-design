@@ -64,7 +64,9 @@ const takes = Number(opt("takes") ?? 3);
 const outDir = resolve(ROOT, opt("out") ?? ".factory/desktop-capture");
 const fullPageCheck = flag("full-page");
 const inspectorCheck = flag("inspector");
-const selectedCard = flag("selected-card");
+const fidelityPage = flag("fidelity-page");
+const fidelity = flag("fidelity") || fidelityPage;
+const selectedCard = flag("selected-card") || fidelity;
 const navigationCheck = flag("navigation");
 const runProbe = !fullPageCheck && !inspectorCheck && !navigationCheck && !selectedCard && !flag("app-only");
 const runApp = !flag("probe-only");
@@ -172,6 +174,7 @@ function fixtureHandler(origin: string, otherOrigin: string) {
     if (path === "/landing.html" || path === "/opened.html") return send(200, "text/html; charset=utf-8", html(`<p>${path}</p>`));
     if (path === "/cookie.html") return send(200, "text/html; charset=utf-8", html("<p>cookie</p>"), { "set-cookie": "jav_srv=1; Max-Age=3600; Path=/" });
     if (path === "/ok.txt") return send(200, "text/plain", "OK");
+    if (path === "/m5-icon.svg") return send(200, "image/svg+xml", '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" viewBox="0 0 20 20"><defs><path id="mark" d="M2 10L8 16L18 3H14L8 11L5 8Z"/></defs><use xlink:href="#mark" fill="#226644"/></svg>');
     if (path === "/pixel.png") return send(200, "image/png", PNG_1PX);
     if (path === "/download.bin") return send(200, "application/octet-stream", Buffer.alloc(64, 1), { "content-disposition": 'attachment; filename="x.bin"' });
     if (path === "/redirect") {
@@ -450,7 +453,8 @@ async function app(tmp: string, metrics: Record<string, unknown>): Promise<void>
   };
   let output = "";
   const launched = performance.now();
-  const child = spawn(ELECTRON, [ROOT, `--remote-debugging-port=${PORTS.debug}`, "--use-mock-keychain"], {
+  // El comparador lee RGB sin aplicar perfiles ICC. Usa el mismo espacio que el PNG del editor.
+  const child = spawn(ELECTRON, [ROOT, `--remote-debugging-port=${PORTS.debug}`, "--use-mock-keychain", ...(fidelity ? ["--force-color-profile=srgb"] : [])], {
     cwd: ROOT,
     env,
     stdio: ["ignore", "pipe", "pipe"],
@@ -580,16 +584,16 @@ async function app(tmp: string, metrics: Record<string, unknown>): Promise<void>
       return;
     }
     if (selectedCard) {
-      const url = `http://127.0.0.1:${PORTS.fixtureA}/browser-import.html`;
+      const url = `http://127.0.0.1:${PORTS.fixtureA}/browser-import.html${fidelityPage ? "?fidelity-page" : fidelity ? "?fidelity" : ""}`;
       metrics.selectedCard = await checkSelectedCard({
-        editor: ed, origin, downloads, out: outDir,
+        editor: ed, origin, downloads, out: outDir, fullPage: fidelityPage, fidelity,
         async navigate() {
           const { ref } = await send({ type: "capture:navigate", url });
           if (!(await reply("capture:navigated", ref)).m.ok) throw new Error("No se abrió el catálogo");
         },
         async openGuest() {
           const target = await until("catálogo local", async () => (await targets()).find(t => t.url.split("#")[0] === url));
-          await send({ type: "capture:viewRect", x: 80, y: 130, w: 540, h: 600 });
+          if (!fidelityPage) await send({ type: "capture:viewRect", x: 80, y: 130, w: 540, h: 600 });
           return Cdp.open(target.webSocketDebuggerUrl);
         },
       });
@@ -902,7 +906,7 @@ async function main(): Promise<number> {
   }
   const failed = checks.filter((c) => !c.ok);
   if (selectedCard && !fatal) {
-    try { metrics.roundTrip = await reopenSelectedCard(outDir); }
+    try { metrics.roundTrip = await reopenSelectedCard(outDir, fidelity, fidelityPage); }
     catch (e) { fatal = e instanceof Error ? e.message : String(e); console.error(fatal); }
   }
   const out = {

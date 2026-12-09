@@ -4,11 +4,29 @@
  * Entradas truncadas o manipuladas devuelven "invalid": nunca lanza ni entra en bucle.
  */
 import { isSafeFont } from "./safe.ts";
-import type { FontFormat } from "./types.ts";
+import type { DocumentFont, FontFormat, FontWeightRange } from "./types.ts";
 
 export const MAX_FONT_BYTES = 4 * 1024 * 1024,
   MAX_FONTS = 16,
   MAX_FONTS_TOTAL_BYTES = 24 * 1024 * 1024;
+
+export const FONT_WEIGHT_RANGE_MESSAGE = "el rango de pesos debe tener dos números crecientes entre 1 y 1000";
+
+export function isFontWeightRange(value: unknown): value is FontWeightRange {
+  if (!Array.isArray(value) || value.length !== 2) return false;
+  const [min, max] = value;
+  return typeof min === "number" && typeof max === "number" && min >= 1 && max <= 1000 && min < max;
+}
+
+type FaceWeight = Pick<DocumentFont, "weight" | "weightRange">;
+
+export const fontWeightBounds = (face: FaceWeight): FontWeightRange => face.weightRange ?? [face.weight, face.weight];
+
+/** Descriptor CSS de una cara validada. */
+export const fontWeightDescriptor = (face: FaceWeight): string => face.weightRange?.join(" ") ?? String(face.weight);
+
+export const fontFaceKey = (face: FaceWeight & Pick<DocumentFont, "family" | "style">): string =>
+  `${face.family.toLowerCase()}|${fontWeightDescriptor(face)}|${face.style}`;
 
 export interface FontInfo {
   format: FontFormat;

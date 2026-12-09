@@ -1,6 +1,6 @@
 // Lógica pura del selector de fuentes y de la subida (spec 011 · B y C). El catálogo llega como parámetro.
 import { foldText } from "../../../core/model/text.ts";
-import { MAX_FONT_BYTES, MAX_FONTS, MAX_FONTS_TOTAL_BYTES, familyFromFileName, type FontInfo, type FontSniffError } from "../../../core/model/fontInfo.ts";
+import { MAX_FONT_BYTES, MAX_FONTS, MAX_FONTS_TOTAL_BYTES, familyFromFileName, fontFaceKey, type FontInfo, type FontSniffError } from "../../../core/model/fontInfo.ts";
 import { isSafeFont } from "../../../core/model/safe.ts";
 import type { DocumentFont, FontFormat } from "../../../core/model/types.ts";
 import type { FontCategory, GoogleFont } from "../../../core/render/googleFonts.ts";
@@ -237,7 +237,8 @@ export function uploadError(entries: readonly UploadEntry[], index: number, exis
   const family = e.family.trim();
   if (!isSafeFont(family) || family.startsWith("$")) return UPLOAD_ERRORS.family;
   const style = e.italic ? "italic" : "normal";
-  const same = (f: { family: string; weight: number; style: string }) => sameFamily(f.family.trim(), family) && f.weight === e.weight && f.style === style;
+  const key = fontFaceKey({ family, weight: e.weight, style });
+  const same = (f: Pick<DocumentFont, "family" | "weight" | "weightRange" | "style">) => fontFaceKey({ ...f, family: f.family.trim() }) === key;
   const earlier = entries.slice(0, index).some((o, i) => !uploadEntryBlocked(entries, i, existing) && same({ family: o.family, weight: o.weight, style: o.italic ? "italic" : "normal" }));
   if (earlier || existing.some(same)) return `Ya existe «${family}» ${e.weight} ${style} en este documento.`;
   return null;
@@ -249,8 +250,8 @@ function uploadEntryBlocked(entries: readonly UploadEntry[], index: number, exis
   if (!e || e.error) return true;
   const family = e.family.trim();
   if (!isSafeFont(family) || family.startsWith("$")) return true;
-  const style = e.italic ? "italic" : "normal";
-  return existing.some((f) => sameFamily(f.family, family) && f.weight === e.weight && f.style === style);
+  const key = fontFaceKey({ family, weight: e.weight, style: e.italic ? "italic" : "normal" });
+  return existing.some((f) => fontFaceKey(f) === key);
 }
 
 /** Error global sobre los botones (límite de archivos o de tamaño total) o `null`. */

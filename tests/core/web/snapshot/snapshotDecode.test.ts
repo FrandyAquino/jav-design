@@ -8,6 +8,7 @@ import { lineTopShift } from "../../../../src/core/web/snapshot/snapshotDecodeTe
 import { readSnapshot } from "../../../../src/core/web/snapshot/snapshotRead.ts";
 import { SNAPSHOT_LIMITS, SNAPSHOT_STYLES, SnapshotError, type SnapshotStyle } from "../../../../src/core/web/snapshot/snapshotTypes.ts";
 import { parseWebTree, WEB_LIMITS, WEB_SECRET_MASK, type WebNode, type WebTree } from "../../../../src/core/web/webTree.ts";
+import { webTreeToNode } from "../../../../src/core/web/webImport.ts";
 
 // Orquestador del extractor v2 (spec 066 · F1-T8): paridad con los snapshots grabados (Chrome 158), ayudante hostil,
 // topes de v1 y tiempos orientativos. Los snapshots grabados tienen `helper: null` (se grabaron antes del ayudante):
@@ -308,7 +309,7 @@ function raw(body: S[], page: { w: number; h: number } = { w: 1000, h: 800 }): u
 const T = (text: string, b: R): S => ({ tag: "#text", text, b });
 const VP = { viewport: { w: 1000, h: 800 } };
 
-test("SVG: con ayudante, por id y con su tamaño; sin él, marcadores sin pintura; nunca más de maxSvgs", () => {
+test("SVG: con ayudante, por id y con su tamaño; sin él, marcadores identificados; nunca más de maxSvgs", () => {
   const icons: S[] = [];
   const MAX = SNAPSHOT_LIMITS.maxSvgTargets;
   for (let k = 0; k < MAX + 5; k++) icons.push({ tag: "svg", b: [k * 3, 10, 2, 2], id: 1000 + k });
@@ -320,7 +321,8 @@ test("SVG: con ayudante, por id y con su tamaño; sin él, marcadores sin pintur
   assert.equal(row.children.length, MAX + 5, "cada SVG ocupa su sitio");
   assert.equal(row.children.filter((c) => c.k === "svg").length, MAX);
   assert.equal(withHelper.svgs.length, MAX);
-  assert.ok(row.children.slice(MAX).every((c) => c.k === "box" && c.tag === "svg" && Object.keys(c.style).length === 0));
+  assert.equal(withHelper.counts.partialSvgs, 5);
+  assert.ok(row.children.slice(MAX).every((c) => c.k === "box" && c.tag === "svg" && c.style.issues?.includes("svg")));
   const bare = parseWebTree(finishDecode(planned, null));
   assert.equal(bare.svgs.length, 0);
   const bareRow = (bare.root as Extract<WebNode, { k: "box" }>).children[0] as Extract<WebNode, { k: "box" }>;
@@ -711,4 +713,178 @@ test("C2 desplegables: etiqueta por identidad; uno protegido no enmascara al pú
   r = fieldsOf(null);
   assert.ok(r.fields.every((f) => f.secret && f.text === WEB_SECRET_MASK), "sin ayudante, todos enmascarados");
   assert.doesNotMatch(r.json, /CANARIO-066/);
+});
+
+test("la máscara omite los descendientes, incluidos los fijos, y una selección interna conserva el marcador", () => {
+  const sample = raw([
+    { tag: "section", b: [20, 20, 250, 100], style: { "clip-path": "inset(0 75% 0 0)" }, kids: [
+      { tag: "div", id: 9001, b: [150, 35, 100, 40], style: { position: "fixed" }, kids: [
+        { tag: "#text", b: [151, 40, 95, 16], text: "DATO-DETRAS-DE-MASCARA" },
+      ] },
+    ] },
+    { tag: "p", b: [20, 140, 180, 20], kids: [{ tag: "#text", b: [20, 140, 100, 16], text: "Texto vecino" }] },
+  ]);
+  const full = finishDecode(planDecode(sample, VP), null);
+  assert.doesNotMatch(full, /DATO-DETRAS-DE-MASCARA/);
+  const fullNodes = [...walk(parseWebTree(full).root)];
+  assert.ok(fullNodes.some((node) => node.k === "box" && node.style.issues?.includes("mask") && node.box.w === 250));
+  assert.ok(fullNodes.some((node) => node.k === "text" && node.text === "Texto vecino"));
+
+  const selection = parseWebTree(finishDecode(planDecode(sample, { ...VP, selectorBackendId: 9001 }), null));
+  assert.equal(selection.root.k, "box");
+  assert.deepEqual(selection.root.k === "box" && selection.root.style.issues, ["mask"]);
+  assert.deepEqual(textsOf(selection.root), []);
+});
+
+test("filtros de color y sombra conservan texto editable en la página y en una selección interior", () => {
+  const sample = raw([
+    { tag: "div", b: [10, 10, 160, 70], style: { filter: "brightness(0.8) drop-shadow(rgba(0, 0, 0, 0.5) 0px 2px 3px) opacity(1)" }, kids: [
+      { tag: "p", id: 9010, b: [20, 20, 100, 25], kids: [T("Editable", [22, 22, 70, 16])] },
+    ] },
+  ]);
+  for (const options of [VP, { ...VP, selectorBackendId: 9010 }]) {
+    const tree = parseWebTree(finishDecode(planDecode(sample, options), null));
+    assert.deepEqual(textsOf(tree.root), ["Editable"]);
+    const issues = [...walk(tree.root)].flatMap((n) => n.k === "box" ? n.style.issues ?? [] : []);
+    assert.deepEqual(issues, ["filter"]);
+    const imported = webTreeToNode(tree, { name: "Filtro", images: new Map() });
+    assert.match(imported.warnings.join(" "), /filtro parcial/);
+  }
+});
+
+test("opacidad y filtros que pueden ocultar protegen texto e imágenes, también con selección interior", () => {
+  for (const [filter, issue] of [["opacity(0.25)", "filtered"], ["grayscale(1) url(\"#filter\")", "filtered"],
+    ["contrast(0%)", "filtered"], ["invert(50%)", "filtered"], ["opacity(0%)", null]] as const) {
+    const source = raw([
+      { tag: "section", b: [0, 0, 180, 80], style: { filter }, kids: [
+        { tag: "div", id: 9011, b: [20, 20, 80, 40], kids: [
+          T("DATO-BAJO-FILTRO", [20, 20, 75, 16]),
+          { tag: "img", b: [20, 40, 15, 15], src: "https://example.test/oculta.png", attrs: { alt: "Imagen oculta" } },
+        ] },
+      ] },
+    ]);
+    for (const options of [VP, { ...VP, selectorBackendId: 9011 }]) {
+      const json = finishDecode(planDecode(source, options), null);
+      assert.doesNotMatch(json, /DATO-BAJO-FILTRO|oculta.png|Imagen oculta|#filter/);
+      const tree = parseWebTree(json);
+      const boxes = [...walk(tree.root)].filter((n) => n.k === "box");
+      if (issue) assert.ok(boxes.some((n) => n.style.issues?.includes(issue)));
+      else {
+        assert.deepEqual(tree.root.k === "box" && { ...tree.root.style }, {}, "árbol inerte, sin reserva que lea el contenido");
+        assert.throws(() => webTreeToNode(tree, { name: "Oculto", images: new Map(), useElementAsFrame: true }), /nada que importar/);
+      }
+    }
+  }
+});
+
+test("recorte de esquinas conserva la caja editable y excluye contenido en la parte recortada", () => {
+  const sample = raw([
+    { tag: "section", id: 9020, b: [10, 10, 140, 100], style: { "clip-path": "inset(0px round 30px 20px)", "background-color": "#369" }, kids: [
+      { tag: "p", id: 9021, b: [35, 35, 90, 25], kids: [T("Centro", [37, 37, 50, 16])] },
+      { tag: "div", id: 9022, b: [10, 10, 10, 10], kids: [T("DATO-EN-ESQUINA", [10, 10, 10, 8])] },
+      { tag: "img", b: [146, 10, 4, 4], src: "https://example.test/esquina.png" },
+    ] },
+    { tag: "span", b: [200, 20, 1, 1], style: { "clip-path": "inset(50%)" }, kids: [T("DATO-SR-PATH", [200, 20, 15, 16])] },
+    { tag: "span", b: [202, 20, 1, 1], style: { position: "absolute", clip: "rect(0px, 0px, 0px, 0px)" }, kids: [T("DATO-SR-CLIP", [202, 20, 15, 16])] },
+  ]);
+  for (const options of [VP, { ...VP, selectorBackendId: 9020 }]) {
+    const json = finishDecode(planDecode(sample, options), null);
+    assert.doesNotMatch(json, /DATO-|esquina.png/);
+    const tree = parseWebTree(json);
+    assert.deepEqual(textsOf(tree.root), ["Centro"]);
+    const box = [...walk(tree.root)].find((n) => n.k === "box" && n.tag === "section");
+    assert.deepEqual(box?.k === "box" && box.style.insetClip, [30, 20, 30, 20]);
+    assert.deepEqual(box?.k === "box" && box.style.issues, ["clip"]);
+    assert.ok(![...walk(tree.root)].some((n) => n.box.w === 1 && n.box.h === 1));
+  }
+  const center = parseWebTree(finishDecode(planDecode(sample, { ...VP, selectorBackendId: 9021 }), null));
+  assert.deepEqual(textsOf(center.root), ["Centro"]);
+  const corner = parseWebTree(finishDecode(planDecode(sample, { ...VP, selectorBackendId: 9022 }), null));
+  assert.deepEqual(textsOf(corner.root), []);
+  assert.equal(corner.root.k === "box" && corner.root.style.issues?.[0], "mask");
+});
+
+test("la imagen que llena un recorte redondeado sigue editable solo con su contenedor", () => {
+  const box: R = [10, 10, 100, 100];
+  const src = "https://example.test/foto.png";
+  const source = raw([{ tag: "section", id: 9050, b: box, style: { "clip-path": "inset(0px round 20px)" }, kids: [
+    { tag: "img", id: 9051, b: box, src },
+    { tag: "img", b: [10, 10, 3, 3], src: "https://example.test/invisible.png" },
+  ] }]);
+  for (const opts of [VP, { ...VP, selectorBackendId: 9050 }]) {
+    const json = finishDecode(planDecode(source, opts), null);
+    assert.doesNotMatch(json, /invisible\.png/);
+    const tree = parseWebTree(json);
+    const section = [...walk(tree.root)].find(n => n.k === "box" && n.tag === "section");
+    assert.ok(section?.k === "box");
+    assert.deepEqual(section.style.insetClip, [20,20,20,20]);
+    assert.deepEqual(section.children.map(n => n.k), ["image"]);
+    assert.deepEqual(tree.images, [src]);
+  }
+  const alone = finishDecode(planDecode(source, { ...VP, selectorBackendId: 9051 }), null);
+  assert.doesNotMatch(alone, /foto\.png|invisible\.png/);
+});
+
+test("la decoración propia atraviesa su caja atómica o posicionada, la del exterior no", () => {
+  const sample = raw([
+    { tag: "p", b: [0, 0, 200, 36], style: { "text-decoration-line": "underline" }, kids: [
+      T("Exterior", [0, 0, 51, 16]),
+      { tag: "span", b: [55, 0, 50, 16], style: { display: "inline-block" }, kids: [T("Atómico", [55, 0, 50, 16])] },
+      { tag: "span", b: [105, 0, 60, 16], style: { display: "inline-block", "text-decoration-line": "line-through" }, kids: [T("Propio", [105, 0, 60, 16])] },
+      { tag: "span", b: [0, 20, 70, 16], style: { position: "absolute", "text-decoration-line": "line-through" }, kids: [
+        { tag: "span", b: [0, 20, 66, 16], style: { display: "inline" }, kids: [T("Posicionado", [0, 20, 66, 16])] },
+      ] },
+    ] },
+  ]);
+  const { root } = parseWebTree(finishDecode(planDecode(sample, VP), null));
+  assert.deepEqual([...walk(root)].flatMap((n) => n.k === "text" ? [[n.text, n.font.decoration]] : []),
+    [["Exterior", "underline"], ["Atómico", "none"], ["Propio", "line-through"], ["Posicionado", "line-through"]]);
+});
+
+test("la caja de línea del párrafo de Browser Import toca las esquinas y conserva su texto", () => {
+  // Cajas de párrafo y texto observadas con DOMSnapshot en browser-import.html?fidelity-page.
+  const line: R = [208, 529.875, 163.78125, 20];
+  const sample = raw([{ tag: "section", b: [0, 515, 570, 48], style: { display: "flex" }, kids: [
+    { tag: "div", b: [110, 530, 26, 20], style: { "mask-image": "linear-gradient(#000,transparent)" }, kids: [
+      T("Contenido oculto M5", [110, 530, 128, 20]),
+    ] },
+    { tag: "p", id: 9030, b: line, style: { "clip-path": "inset(0px round 4px)", filter: "contrast(1.01)" }, kids: [
+      T("Texto contiguo editable", line),
+    ] },
+  ] }]);
+  for (const options of [VP, { ...VP, selectorBackendId: 9030 }]) {
+    const result = finishDecode(planDecode(sample, options), null);
+    assert.doesNotMatch(result, /Contenido oculto M5/);
+    const tree = parseWebTree(result);
+    assert.deepEqual(textsOf(tree.root), ["Texto contiguo editable"]);
+    const p = [...walk(tree.root)].find((n) => n.k === "box" && n.tag === "p");
+    assert.deepEqual(p?.k === "box" && p.style.insetClip, [4, 4, 4, 4]);
+    assert.deepEqual(p?.k === "box" && p.style.issues, ["filter"]);
+  }
+});
+
+test("flex con base porcentual cero y crecimiento cero conserva el tamaño medido sin aviso", () => {
+  const source = raw([{ tag: "section", b: [0, 0, 180, 35], style: { display: "flex" }, kids: [
+    { tag: "div", b: [0, 0, 40, 35], style: { "flex-grow": "0", "flex-basis": "0%", "background-color": "#345" } },
+    { tag: "div", b: [40, 0, 50, 35], style: { "flex-grow": "0", "flex-basis": "50px", "background-color": "#654" } },
+  ] }]);
+  const tree = parseWebTree(finishDecode(planDecode(source, VP), null));
+  const imported = webTreeToNode(tree, { name: "Flex", images: new Map() });
+  assert.equal(imported.node.children?.[0]?.layout, "horizontal");
+  assert.deepEqual(imported.node.children?.[0]?.children?.map((n) => n.width), [40, 50]);
+  assert.doesNotMatch(imported.warnings.join(" "), /flex.*fij/);
+});
+
+test("currentSrc conserva el blob observado y el objeto desplazado, sin rescatar un src de otro candidato", () => {
+  const blob = "blob:https://a.test/4886b52e-5952-4b32-8d13-27d75cca998b";
+  const sample = raw([
+    { tag: "img", b: [0, 0, 90, 35], src: blob, attrs: { src: "https://a.test/otro.png", alt: "Plano de la planta" }, style: { "object-position": "25% 60%", "object-fit": "cover" } },
+    { tag: "img", b: [0, 50, 90, 35], src: "file:///ruta-privada", attrs: { src: "https://a.test/otro.png" } },
+  ]);
+  const json = finishDecode(planDecode(sample, VP), null);
+  const tree = parseWebTree(json);
+  assert.deepEqual(tree.images, [blob]);
+  assert.doesNotMatch(json, /ruta-privada|otro.png/);
+  const images = [...walk(tree.root)].filter((node) => node.k === "image");
+  assert.deepEqual(images.map((node) => [node.image, node.position, node.alt]), [[0, [0.25, 0.6], "Plano de la planta"], [-1, undefined, undefined]]);
 });

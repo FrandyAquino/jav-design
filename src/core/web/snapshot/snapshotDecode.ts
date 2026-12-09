@@ -45,21 +45,23 @@
  *
  * Texto como en v1: un elemento cuyos hijos son todos «en línea» (texto, elementos `display: inline` sin hojas,
  * pseudo-elementos en línea sin pintura) es **un** bloque de texto (`textBlockOf`, tramos de `textBoxes`); si el
- * elemento pinta algo, sale una caja con el texto dentro. El texto suelto entre bloques sale con la etiqueta de su
- * padre. Los índices excluidos (C2: dentro de campos, sombras `user-agent`) nunca dan nodos de texto. Las cajas de
+ * elemento pinta algo, sale una caja con el texto dentro. La etiqueta semántica pertenece al elemento completo,
+ * no al texto interior suelto. Los índices excluidos (C2: dentro de campos, sombras `user-agent`) nunca dan nodos de texto. Las cajas de
  * los textos de fijos y capa superior se desplazan con su `dx`/`dy`; las de un texto girado pasan al sistema de su
  * caja sin girar (D3).
  */
 import { readSnapshot } from "./snapshotRead.ts";
+import { cssPosition } from "./snapshotPaint.ts";
 import { type HelperData, readHelper } from "./snapshotDecodeHelper.ts";
 import { lineTopShift, placeText } from "./snapshotDecodeText.ts";
-import { createWebImageList, webCanvasLayoutOf, webFieldLookOf, webFitOf, webFlexOf, webFontOf, webImageOf, webPageBgOf, webStyleOf, type WebImageList } from "./snapshotStyle.ts";
+import { createWebImageList, webCanvasLayoutOf, webConcealment, webFieldLookOf, webFitOf, webFlexOf, webFontOf, webGeneratedImage, webImageOf, webPageBgOf, webSizeLimitsOf, webStyleOf, type WebImageList } from "./snapshotStyle.ts";
 import { domChildrenOf, isTextExcluded, selectNeedsHelper, textBlockOf, textLeavesOf, webFieldOf } from "./snapshotText.ts";
 import type { PageProjection } from "./pageProjection.ts";
 import { type ComposeCrop, type ComposedNode, type ComposedTree, type ComposeOptions, composeTree } from "./snapshotTree.ts";
 import { SNAPSHOT_LIMITS, SNAPSHOT_NODE_TYPE, SnapshotError, type SnapshotHelperPlan, type SnapshotView, snapshotStyle } from "./snapshotTypes.ts";
+import { STATIC_SEMANTICS } from "../../model/types.ts";
 import { simplifyWebTree } from "../webSimplify.ts";
-import { WEB_LIMITS, WEB_LIMITS_LANE, WEB_MAX_COORD, webRunsText, type WebCounts, type WebNode, type WebPlaceholderTag, type WebStyle, type WebTreeLimits } from "../webTree.ts";
+import { WEB_LIMITS, WEB_LIMITS_LANE, WEB_MAX_COORD, webImageAlt, webRunsText, type WebCounts, type WebNode, type WebPlaceholderTag, type WebStyle, type WebTreeLimits } from "../webTree.ts";
 
 // ─── API ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -223,6 +225,10 @@ interface DecodedTree {
 }
 
 const r2 = (n: number) => Math.round(Math.max(-WEB_MAX_COORD, Math.min(WEB_MAX_COORD, n)) * 100) / 100 || 0;
+// No se incorpora el contenido que la máscara o el recorte no representable podrían ocultar.
+const CONTAINER_SEMANTICS: ReadonlySet<string> = new Set(STATIC_SEMANTICS.filter((tag) => !/^h[1-6]$/.test(tag) && tag !== "p"));
+const concealed = (s: WebStyle): boolean => s.issues?.some((issue) => issue === "mask" || issue === "filtered") === true;
+
 const PLACEHOLDER_TAG: Readonly<Record<string, WebPlaceholderTag>> = { iframe: "iframe", frame: "iframe", video: "video", canvas: "canvas", embed: "embed", object: "object" };
 const isBr = (doc: ComposedTree["doc"], i: number) => doc.nodes.type[i] === SNAPSHOT_NODE_TYPE.element && doc.nodes.name[i] === "BR";
 
@@ -248,7 +254,7 @@ class Decoder {
     this.doc = tree.doc;
     const c = tree.counts;
     this.counts = { pseudo: c.pseudo, mixed: 0, transformed: 0, gradients: 0, placeholders: 0, lazy: 0, cut: { nodes: c.cut.nodes, depth: c.cut.depth, height: c.cut.height, text: false } };
-    this.images = this.budgetedImages(createWebImageList(WEB_LIMITS.maxImages));
+    this.images = this.budgetedImages(createWebImageList(WEB_LIMITS.maxImages, true));
     const stack: ComposedNode[] = tree.root ? [tree.root] : [];
     while (stack.length > 0) {
       const n = stack.pop() as ComposedNode;
@@ -262,19 +268,20 @@ class Decoder {
     if (!root) throw new SnapshotError("empty", "decodificar: nada visible");
     let top = this.rootNode(root, opts.selectorBackendId === undefined);
     if (!top) throw new SnapshotError("empty", "decodificar: nada que importar");
-    if (top.k === "box" && top.children.length === 0 && Object.keys(top.style).length === 0) throw new SnapshotError("empty", "decodificar: nada que importar");
+    if (!root.privacyEmpty && top.k === "box" && top.children.length === 0 && Object.keys(top.style).length === 0) throw new SnapshotError("empty", "decodificar: nada que importar");
     const page = this.tree.page;
     if (opts.selectorBackendId === undefined && top.k !== "box") top = { k: "box", tag: "body", box: { x: 0, y: 0, w: page.w, h: page.h }, style: {}, children: [top] };
     // Región: lo que la corta queda recortado por la raíz (del tamaño del recorte).
-    if (opts.crop && top.k === "box") top.style = { ...top.style, clipsContent: true };
-    const canvas = opts.pageProjection ? webCanvasLayoutOf(this.doc) : undefined;
+    if (opts.crop && !root.privacyEmpty && top.k === "box") top.style = { ...top.style, clipsContent: true };
+    const canvasLayout = opts.pageProjection ? webCanvasLayoutOf(this.doc) : undefined;
+    const canvas = root.privacyEmpty || canvasLayout !== undefined && webConcealment(this.doc, canvasLayout) ? -1 : canvasLayout;
     const canvasImage = canvas === undefined ? "" : snapshotStyle(this.doc.layout, canvas, "background-image");
     if (canvas !== undefined && canvas !== root.layout && canvasImage && canvasImage !== "none" && this.take(1)) {
       const { style, gradient } = webStyleOf(this.doc, canvas, { images: this.images, box: top.box });
       if (gradient) this.counts.gradients++;
-      const { bgImage, bgFit, gradientStops } = style;
-      if (bgImage !== undefined || gradientStops?.length) {
-        top = { k: "box", tag: "body", box: top.box, style: { bgImage, bgFit, gradientStops }, children: [top] };
+      const { backgrounds, issues } = style;
+      if (backgrounds?.length || issues?.length) {
+        top = { k: "box", tag: "body", box: top.box, style: { backgrounds, issues }, children: [top] };
       } else {
         this.nodes--;
       }
@@ -324,7 +331,7 @@ class Decoder {
       add: (url: string): number => {
         if (typeof url !== "string") return -1;
         if (!known.has(url) && /^data:/i.test(url)) {
-          const cost = url.length + 2;
+          const cost = JSON.stringify(url).length;
           if (cost > this.assetLeft) return -1;
           const idx = inner.add(url);
           if (idx >= 0 && !known.has(url)) {
@@ -343,19 +350,25 @@ class Decoder {
   // ── Clasificación ──
 
   private style(n: ComposedNode): { style: WebStyle; painted: boolean } {
+    if (n.concealed) return { style: { issues: [n.concealed] }, painted: true };
     if (n.layout < 0) return { style: n.clips ? { clipsContent: true } : {}, painted: false };
     const s = webStyleOf(this.doc, n.layout, { images: this.images, box: n.box });
     if (s.gradient) this.counts.gradients++;
     if (n.clips) s.style.clipsContent = true;
+    if (n.insetClip) s.style.insetClip = n.insetClip;
+    if (n.clipLoss) (s.style.issues ??= []).push("clip");
+    if (n.filterLoss && !s.style.issues?.includes("filter")) (s.style.issues ??= []).push("filter");
+    if (n.expanded) delete s.style.clipsContent;
     if (n.transformed) s.style.transformed = true;
-    return { style: s.style, painted: s.painted };
+    if (n === this.tree.root && s.style.backdropBlur) (s.style.issues ??= []).push("backdrop");
+    return { style: s.style, painted: s.painted || !!n.insetClip || !!n.clipLoss || !!n.filterLoss };
   }
 
   /** ¿Pinta algo propio? Sin cobrar imágenes ni contadores (solo para clasificar). */
   private paints(n: ComposedNode): boolean {
     let p = this.painted.get(n);
     if (p === undefined) {
-      p = n.layout >= 0 && webStyleOf(this.doc, n.layout, { box: n.box }).painted;
+      p = !!(n.concealed || n.insetClip || n.clipLoss || n.filterLoss) || n.layout >= 0 && webStyleOf(this.doc, n.layout, { box: n.box }).painted;
       this.painted.set(n, p);
     }
     return p;
@@ -370,8 +383,8 @@ class Decoder {
     if (k.kind === "text") return !k.abs && !isTextExcluded(this.doc, k.node);
     if (k.kind === "backdrop" || k.leaf || k.abs || k.layer || k.group) return false;
     if (this.display(k) !== "inline") return false;
-    if (k.kind === "pseudo") return !this.paints(k);
-    return this.inlineOnly(k);
+    if (this.paints(k) || k.kind === "pseudo" && !!webGeneratedImage(this.doc, k.layout)) return false;
+    return k.kind === "pseudo" || this.inlineOnly(k);
   }
 
   private inlineOnly(n: ComposedNode): boolean {
@@ -402,22 +415,23 @@ class Decoder {
 
   private rootNode(root: ComposedNode, page: boolean): WebNode | null {
     // Un título sin pintura conserva la caja elegida aunque su texto solo ocupe parte del ancho.
-    if (!page && (root.kind !== "element" || root.leaf || root.group)) return this.node(root, "div");
-    if (root.kind !== "element" || root.leaf) return this.node(root, "body");
+    if (!page && (root.kind !== "element" || root.leaf || root.group)) return this.node(root);
+    if (root.kind !== "element" || root.leaf) return this.node(root);
     if (!this.take(1)) return null;
-    const { style } = root.hidden ? { style: {} } : this.style(root);
-    const children = this.childrenOf(root);
+    const { style } = root.hidden ? { style: root.insetClip ? { insetClip: root.insetClip } : {} } : this.style(root);
+    const children = concealed(style) ? [] : this.childrenOf(root);
     const node: WebNode = { k: "box", tag: root.tag, box: root.box, style, children };
     const flex = root.hidden ? undefined : this.flex(root);
     if (flex) node.flex = flex;
     if (root.rot) node.rot = root.rot;
-    return node;
+    if (root.flipX) node.flipX = true;
+    return this.flowHint(root, node);
   }
 
   /** Hijos de una caja: texto en línea como un solo bloque o cada hijo por su cuenta. */
   private childrenOf(n: ComposedNode): WebNode[] {
     if (!n.hidden && n.children.length > 0 && this.inlineOnly(n)) {
-      const text = this.textNode(n, n.tag);
+      const text = this.textNode(n, "span");
       if (text) return [text];
     }
     return this.eachChild(n);
@@ -426,7 +440,7 @@ class Decoder {
   private eachChild(n: ComposedNode): WebNode[] {
     const out: WebNode[] = [];
     for (const k of n.children) {
-      const child = this.node(k, n.tag);
+      const child = this.node(k);
       if (child) out.push(child);
     }
     return out;
@@ -439,14 +453,30 @@ class Decoder {
   private mark<T extends WebNode>(n: ComposedNode, node: T): T {
     if (n.abs) node.abs = true;
     if (n.rot) node.rot = n.rot;
+    if (n.flipX) node.flipX = true;
     if (n.transformed) this.counts.transformed++;
+    return this.flowHint(n, node);
+  }
+
+  private flowHint<T extends WebNode>(n: ComposedNode, node: T): T {
+    if (n.layout >= 0) {
+      const grow = Number(snapshotStyle(this.doc.layout, n.layout, "flex-grow"));
+      const basis = snapshotStyle(this.doc.layout, n.layout, "flex-basis");
+      if (grow > 0 || basis.endsWith("%") && parseFloat(basis) !== 0) {
+        const shrink = snapshotStyle(this.doc.layout, n.layout, "flex-shrink");
+        const relativeLimits = (["min-width", "max-width", "min-height", "max-height"] as const).some((prop) => /%|calc\(/.test(snapshotStyle(this.doc.layout, n.layout, prop)));
+        node.flowSize = grow === 1 && shrink === "1" && !relativeLimits && /^(?:0px|0%)$/.test(basis) ? "fill" : "fixed";
+      }
+      const limits = node.k === "text" ? undefined : webSizeLimitsOf(this.doc, n.layout);
+      if (limits) node.sizeLimits = limits;
+    }
     return node;
   }
 
-  private node(n: ComposedNode, parentTag: string): WebNode | null {
+  private node(n: ComposedNode): WebNode | null {
     if (n.kind === "backdrop") return this.backdrop(n);
     if (n.kind === "text") {
-      const text = isTextExcluded(this.doc, n.node) ? null : this.textNode(n, parentTag);
+      const text = isTextExcluded(this.doc, n.node) ? null : this.textNode(n, "span");
       // Texto de un intermedio descartado por el recorte: fuera del flujo de su nuevo padre.
       if (text && n.abs) text.abs = true;
       return text;
@@ -460,20 +490,28 @@ class Decoder {
         this.nodes--;
         return null;
       }
-      return this.mark(n, { k: "box", tag: n.tag, box: n.box, style: {}, children });
+      return this.mark(n, { k: "box", tag: n.tag, box: n.box, style: n.insetClip ? { insetClip: n.insetClip } : {}, children });
     }
     // Pseudo-elemento: su propio texto (en los layouts del mismo nodo) o una caja con pintura.
     const textOnly = n.kind === "pseudo" ? n.children.length === 0 : n.children.length > 0 && this.inlineOnly(n);
     if (!this.take(1)) return null;
     const { style, painted } = this.style(n);
+    if (concealed(style)) return this.mark(n, { k: "box", tag: n.tag, box: n.box, style, children: [] });
+    if (n.kind === "pseudo") {
+      const generated = webGeneratedImage(this.doc, n.layout);
+      if (generated) return this.mark(n, { k: "image", tag: n.tag, box: n.box, style, image: this.images.add(generated), fit: webFitOf(this.doc, n.layout), alt: "" });
+    }
     if (textOnly) {
       const text = this.textNode(n, n.tag);
       if (text) {
-        if (!painted) {
+        if (!painted && !CONTAINER_SEMANTICS.has(n.tag) && !webSizeLimitsOf(this.doc, n.layout)) {
           this.nodes--;
+          // `placeText` decide si el giro del tramo se puede reconstruir.
           if (n.abs) text.abs = true;
-          return text;
+          return this.flowHint(n, text);
         }
+        // La caja pintada representa al elemento; su texto interior es una capa sin otro landmark.
+        text.tag = "span";
         return this.mark(n, { k: "box", tag: n.tag, box: n.box, style, children: [text] });
       }
     }
@@ -484,8 +522,13 @@ class Decoder {
       return null;
     }
     if (!painted && children.length === 0 && !style.clipsContent) {
-      this.nodes--;
-      return null;
+      const content = n.kind === "pseudo" ? snapshotStyle(this.doc.layout, n.layout, "content") : "";
+      if (content.includes("counter(") || content.includes("counters(") || n.tag === "marker" && content === "normal") {
+        (style.issues ??= []).push("pseudo");
+      } else {
+        this.nodes--;
+        return null;
+      }
     }
     const box: WebNode = { k: "box", tag: n.tag, box: n.box, style, children };
     const flex = this.flex(n);
@@ -505,6 +548,7 @@ class Decoder {
     const style: WebStyle = {};
     if (s.opacity !== undefined) style.opacity = s.opacity;
     if (s.blur !== undefined) style.blur = s.blur;
+    if (s.issues?.includes("filter")) style.issues = ["filter"];
     return this.mark(n, { k: "box", tag: n.tag, box: n.box, style, children });
   }
 
@@ -519,8 +563,15 @@ class Decoder {
     if (n.leaf === "image") {
       if (!this.take(1)) return null;
       if (!doc.nodes.currentSourceURL.get(n.node)) this.counts.lazy++;
+      const { style } = this.style(n);
+      if (concealed(style)) return this.mark(n, { k: "box", tag: n.tag, box: n.box, style, children: [] });
       const image = webImageOf(doc, n.node, this.images);
-      return this.mark(n, { k: "image", tag: n.tag, box: n.box, style: this.style(n).style, image, fit: webFitOf(doc, n.layout) });
+      const rawPosition = snapshotStyle(doc.layout, n.layout, "object-position");
+      const position = cssPosition(rawPosition);
+      const rawFit = snapshotStyle(doc.layout, n.layout, "object-fit");
+      if ((rawPosition && !position) || rawFit === "none" || rawFit === "scale-down") (style.issues ??= []).push("image");
+      const alt = webImageAlt(doc.nodes.attrs[n.node]?.alt);
+      return this.mark(n, { k: "image", tag: n.tag, box: n.box, style, image, fit: webFitOf(doc, n.layout), ...(position ? { position } : {}), ...(alt === undefined ? {} : { alt }) });
     }
     if (n.leaf === "placeholder") {
       if (!this.take(1)) return null;
@@ -560,8 +611,8 @@ class Decoder {
     const got = this.helper?.svg.get(this.doc.nodes.backendId[n.node]!);
     const cost = got ? JSON.stringify(got.xml).length : 0;
     if (!got || this.svgs.length >= WEB_LIMITS.maxSvgs || cost > this.assetLeft) {
-      // Marcador: ocupa su sitio (auto layout) sin pintar nada.
-      return this.mark(n, { k: "box", tag: "svg", box: n.box, style: {}, children: [] });
+      this.counts.partialSvgs = (this.counts.partialSvgs ?? 0) + 1;
+      return this.mark(n, { k: "box", tag: "svg", box: n.box, style: { issues: ["svg"] }, children: [] });
     }
     this.assetLeft -= cost;
     this.svgs.push(got.xml);
@@ -575,7 +626,7 @@ class Decoder {
       const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
       box = { x: r2(cx - got.size.w / 2), y: r2(cy - got.size.h / 2), w: r2(got.size.w), h: r2(got.size.h) };
     }
-    return this.mark(n, { k: "svg", box, svg: this.svgs.length - 1 });
+    return this.mark(n, { k: "svg", box, svg: this.svgs.length - 1, ...(got.partial ? { partialSvg: true } : {}) });
   }
 
   // ── Texto ──
@@ -605,11 +656,12 @@ class Decoder {
       node = { k: "text", tag, box: placed.box, text: webRunsText(runs, block.text), font: block.font, mixed: false, runs };
     } else {
       // Sin giro: el redondeo del medio interlineado de Jav no puede dejar la letra 1 px por debajo de la página.
-      const up = placed.rot ? 0 : lineTopShift(placed.box.h, block.font.lineHeight);
+      const up = placed.rot || placed.flipX ? 0 : lineTopShift(placed.box.h, block.font.lineHeight);
       const box = up > 0 ? { ...placed.box, y: Math.round((placed.box.y - up) * 100) / 100 } : placed.box;
       node = { k: "text", tag, box, text: this.clipText(block.text), font: block.font, mixed };
     }
     if (placed.rot) node.rot = placed.rot;
+    if (placed.flipX) node.flipX = true;
     return node;
   }
 }
@@ -687,7 +739,11 @@ function compactAssets(out: DecodedTree): void {
     if (j === undefined) images.set(i, (j = images.size));
     return j;
   };
-  const restyle = (style: WebStyle): WebStyle => (style.bgImage === undefined ? style : { ...style, bgImage: keepImage(style.bgImage) });
+  const restyle = (style: WebStyle): WebStyle => {
+    if (style.bgImage !== undefined) style = { ...style, bgImage: keepImage(style.bgImage) };
+    if (style.backgrounds) style = { ...style, backgrounds: style.backgrounds.map((p) => p.type === "image" ? { ...p, image: keepImage(p.image) } : p) };
+    return style;
+  };
   const stack: WebNode[] = [out.root];
   while (stack.length > 0) {
     const n = stack.pop()!;

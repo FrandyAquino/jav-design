@@ -20,6 +20,7 @@ export interface WebLayout {
   align: Extract<Align, "start" | "center" | "end">;
   justify: Justify;
   wrap: boolean;
+  fillMain?: readonly boolean[];
 }
 
 type MainJustify = Justify | null;
@@ -78,7 +79,7 @@ interface Axis {
  * Auto layout que reproduce `children` (las cajas en flujo, en orden de documento) dentro de `box`, o `null`.
  * Cajas en px de página.
  */
-export function inferWebLayout(box: WebBox, flex: WebFlex, children: readonly WebBox[]): WebLayout | null {
+export function inferWebLayout(box: WebBox, flex: WebFlex, children: readonly WebBox[], fillHints?: readonly boolean[]): WebLayout | null {
   if (flex.dir !== "row" && flex.dir !== "column") return null;
   if (children.length === 0) return null;
   const row = flex.dir === "row";
@@ -157,7 +158,14 @@ export function inferWebLayout(box: WebBox, flex: WebFlex, children: readonly We
   const padding: WebLayout["padding"] = row
     ? [r2(padCStart), r2(padEnd), r2(padCEnd), r2(padStart)]
     : [r2(padStart), r2(padCEnd), r2(padEnd), r2(padCStart)];
-  return { layout: row ? "horizontal" : "vertical", gap: r2(gap), padding, align, justify, wrap: flex.wrap };
+  // Un hijo "fill" de Jav reparte el espacio sobrante en partes iguales con base cero. Certifica también su
+  // tamaño antes de conservar esa intención. Una regla ambigua conserva sus dimensiones medidas.
+  const fillCount = fillHints?.filter(Boolean).length ?? 0;
+  const fillWidth = fillCount && fillHints
+    ? (inner - gap * (n - 1) - kids.reduce((sum, kid, i) => sum + (fillHints[i] ? 0 : kid.size), 0)) / fillCount
+    : 0;
+  const fills = fillCount > 0 && fillWidth >= 0 && !flex.wrap && kids.every((k, i) => !fillHints?.[i] || near(k.size, fillWidth));
+  return { layout: row ? "horizontal" : "vertical", gap: r2(gap), padding, align, justify, wrap: flex.wrap, ...(fills ? { fillMain: fillHints } : {}) };
 }
 
 /** Relleno en su forma más corta (número, [v, h] o 4 lados); `undefined` si es 0. */

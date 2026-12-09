@@ -69,10 +69,10 @@
  *
  * Recorrido con pila explícita (una página profunda no desborda nada) y lineal en nodos + layouts.
  */
-import { WEB_LIMITS, type WebBox } from "../webTree.ts";
+import { WEB_LIMITS, type WebBox, type WebStyle } from "../webTree.ts";
 import { projectPage, type PageProjection } from "./pageProjection.ts";
 import { elementGeometry, type GeometryFrame, ROOT_FRAME } from "./snapshotGeometry.ts";
-import { createWebImageList, webClipsOverflow, webStyleOf } from "./snapshotStyle.ts";
+import { createWebImageList, webClipsOverflow, webConcealment, webFilterEffect, webInsetClip, webStyleOf } from "./snapshotStyle.ts";
 import {
   SNAPSHOT_KEPT_PSEUDO,
   SNAPSHOT_LIMITS,
@@ -106,6 +106,7 @@ export interface ComposedNode {
   box: WebBox;
   /** Giro absoluto en grados, (−180, 180], |rot| ≥ 0,01. */
   rot?: number;
+  flipX?: true;
   /** Escala, sesgo, 3D o giro no reconstruible: `box` es el AABB (aviso de siempre). */
   transformed?: true;
   /** Fuera del flujo del padre: absoluto/fijo hijo de un flex, o subido a la raíz (capa superior, portal). */
@@ -113,6 +114,14 @@ export interface ComposedNode {
   /** `overflow` ≠ `visible`: recorta a sus hijos (que ya vienen en sus coordenadas). */
   clips?: true;
   expanded?: true;
+  /** Región opaca: su contenido puede quedar oculto por una máscara del origen. */
+  concealed?: "mask" | "filtered";
+  privacyEmpty?: true;
+  insetClip?: WebStyle["insetClip"];
+  clipLoss?: true;
+  filterLoss?: true;
+  /** Límite del contexto de pintura de Chromium. */
+  stacking?: true;
   /** `visibility: hidden|collapse`: no pinta, pero tiene hijos visibles. */
   hidden?: true;
   /**
@@ -248,6 +257,50 @@ interface Rect {
   h: number;
 }
 
+interface InsetClip {
+  box: Rect;
+  radii: NonNullable<WebStyle["insetClip"]>;
+  parent?: InsetClip;
+  owner?: ComposedNode;
+}
+
+/** La elipse de cada esquina define una región convexa. Basta comprobar las esquinas de la caja candidata. */
+function insideInset(r: Rect, clip: InsetClip, mode: "contains" | "intersects" = "contains"): boolean {
+  const { box, radii: [tl, tr, br, bl] } = clip;
+  if (mode === "intersects") {
+    r = intersect(box, r);
+    if (r.w <= 0 || r.h <= 0) return false;
+  }
+  const x = r.x - box.x, y = r.y - box.y;
+  const right = box.w - x - r.w, bottom = box.h - y - r.h;
+  if (Math.min(x, y, right, bottom) < 0) return false;
+  const scale = Math.min(1, box.w / (tl + tr), box.w / (br + bl), box.h / (tl + bl), box.h / (tr + br));
+  const corner = (a: number, b: number, rad: number) => {
+    const radius = rad * scale;
+    if (!radius) return true;
+    // Para exigir contención probamos el punto más lejano al centro del arco; para solape, el más cercano.
+    const dx = mode === "intersects" ? a + r.w : a;
+    const dy = mode === "intersects" ? b + r.h : b;
+    const distance = Math.hypot(Math.max(0, radius - dx), Math.max(0, radius - dy));
+    return mode === "intersects" ? distance < radius : distance <= radius;
+  };
+  return corner(x, y, tl) && corner(right, y, tr) && corner(right, bottom, br) && corner(x, bottom, bl);
+}
+
+function visibleInInset(r: Rect, ctx: Ctx, kind: "box" | "leaf" | "text" | "image"): boolean {
+  for (let clip = ctx.inset; clip; clip = clip.parent) {
+    if (kind === "box" && clip.owner || insideInset(r, clip, kind === "image" && clip.owner ? "intersects" : "contains")) continue;
+    if (kind === "text" && clip.owner) {
+      // Chromium mide la caja de línea, que puede tocar las esquinas aunque haya tinta visible. Conservamos
+      // solo líneas dentro de la caja de borde que cruzan de extremo a extremo una franja visible; Jav aplica el recorte.
+      if (insideInset(r, { ...clip, radii: [0, 0, 0, 0] }) && insideInset({ ...r, y: r.y + r.h / 2, h: 0 }, clip)) continue;
+    }
+    if (clip.owner) clip.owner.clipLoss = true;
+    return false;
+  }
+  return true;
+}
+
 const outside = (r: Rect, clip: Rect): boolean => r.x + r.w <= clip.x || r.x >= clip.x + clip.w || r.y + r.h <= clip.y || r.y >= clip.y + clip.h;
 
 function intersect(a: Rect | null, b: Rect): Rect {
@@ -268,6 +321,7 @@ interface Ctx {
   readonly dx: number;
   readonly dy: number;
   readonly bound: Rect | null;
+  readonly inset?: InsetClip;
   readonly geo: GeometryFrame;
   readonly flexParent: boolean;
   /** Dentro de un subárbol ya subido a la raíz: un `fixed` anidado no vuelve a subir. */
@@ -564,8 +618,48 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
   const hoisted: HoistGroup[] = [];
   const stack: Item[] = [];
   let stopped = false;
+  let omittedHidden = false;
 
-  const base: Ctx = { out: rootList, depth: 0, dx: cx ? -cx : 0, dy: cy ? -cy : 0, bound: region, geo: ROOT_FRAME, flexParent: false, inHoist: false, fixedCB: false, lifted: false, onlyTop: false };
+  const isUntransformedBox = (l: number) => {
+    const transform = style(l, "transform");
+    const display = style(l, "display");
+    const b = layout.bounds[l]!;
+    const offset = layout.offsetRects?.[l];
+    return (!transform || transform === "none") && display !== "inline" && b.w > 0 && b.h > 0 &&
+      (!offset || Math.abs(offset.w - b.w) <= 1 && Math.abs(offset.h - b.h) <= 1);
+  };
+  const isTiny = (b: Rect) => b.w <= 1 && b.h <= 1;
+
+  // La selección que ya no incluye el recorte solo es editable si su caja está entera dentro de él.
+  let inheritedMask: ComposedNode["concealed"];
+  let inheritedHidden = false;
+  let inheritedFilter = false;
+  let inset: InsetClip | undefined;
+  const rootLayout = layout.firstOfNode[rootIndex]!;
+  if (!isTopNode[rootIndex]) {
+    for (let i = nodes.parent[rootIndex]; i >= 0; i = nodes.parent[i]) {
+      const l = layout.firstOfNode[i]!;
+      if (l < 0 || style(l, "display") === "contents") continue;
+      const box = layout.bounds[l]!;
+      const radii = opts.selectorBackendId !== undefined && isUntransformedBox(l) ? webInsetClip(doc, l) : undefined;
+      const concealment = webConcealment(doc, l, radii);
+      if (parseFloat(style(l, "opacity")) === 0 || concealment === "hidden" || isTiny(box) && (concealment === "mask" || webClipsOverflow(doc, l))) {
+        inheritedHidden = true;
+        break;
+      }
+      inheritedMask ??= concealment;
+      if (radii) {
+        const clip = { box, radii, parent: inset };
+        if (rootLayout < 0 || !insideInset(layout.bounds[rootLayout]!, clip)) inheritedMask ??= "mask";
+        inset = { ...clip, box: { ...box, x: box.x - cx, y: box.y - cy } };
+      }
+      const filter = style(l, "filter");
+      if (webFilterEffect(filter) === "filter" || BLUR_RE.test(filter)) inheritedFilter = true;
+      if (isTopNode[i]) break;
+    }
+  }
+
+  const base: Ctx = { out: rootList, depth: 0, dx: cx ? -cx : 0, dy: cy ? -cy : 0, bound: region, inset, geo: ROOT_FRAME, flexParent: false, inHoist: false, fixedCB: false, lifted: false, onlyTop: false };
   stack.push({ exit: false, i: rootIndex, ctx: base });
 
   // Unión de cajas del subárbol del DOM de un nodo y si dentro hay algo que escapa a los recortes de sus ancestros
@@ -673,6 +767,7 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
     }
     if (!Number.isFinite(x0) || x1 - x0 <= 0 || y1 - y0 <= 0) return;
     const r: Rect = { x: x0 + ctx.dx, y: y0 + ctx.dy, w: x1 - x0, h: y1 - y0 };
+    if (!visibleInInset(r, ctx, "text")) return;
     // Fuera de la región: no es un descarte por recorte de la página, no cuenta.
     if (region && outside(r, region)) return;
     if (ctx.bound && outside(r, ctx.bound)) {
@@ -686,6 +781,7 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
     const g = elementGeometry(r, "", null, ctx.geo);
     const node: ComposedNode = { kind: "text", node: i, layout: first, tag: "#text", box: g.box, paint: paintOf(first), paintKey: 0, children: [] };
     if (g.rot) node.rot = g.rot;
+    if (g.flipX) node.flipX = true;
     if (g.transformed) node.transformed = true;
     if (ctx.dx || ctx.dy) {
       node.dx = ctx.dx;
@@ -724,7 +820,7 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
     const isTop = isTopNode[i] === 1;
     const position = style(first, "position");
     const isRoot = i === rootIndex;
-    const viewportFixed = isTop || (position === "fixed" && !ctx.fixedCB && !ctx.inHoist);
+    const viewportFixed = isTop || (position === "fixed" && !ctx.fixedCB && !ctx.inHoist && !ctx.inset);
     const hoist = !isRoot && (isTop || (viewportFixed && !ctx.inHoist));
     // Un fijo de viewport (también la raíz del selector) se coloca como con scroll 0; un `absolute` de la capa superior,
     // en coordenadas de documento (bloque contenedor inicial, relativas a la región si la hay). Ninguno hereda recorte
@@ -741,8 +837,14 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
     const b = layout.bounds[first];
     const growth = projection?.grow(i) ?? 0;
     const r: Rect = { x: b.x + from.dx, y: b.y + from.dy, w: b.w, h: b.h + growth };
+    const leaf = isRoot && svgFragment ? "svg" : pseudo === undefined ? leafAt(name, i) : null;
+    const canKeepInset = !growth && projection?.ownerIndex !== i && (!isRoot || opts.selectorBackendId !== undefined) &&
+      from.geo.rigid && !from.geo.rot && !from.geo.flipX &&
+      isUntransformedBox(first) && (leaf === null || leaf === "image") && !svgFragment;
+    const localInset = canKeepInset ? webInsetClip(doc, first) : undefined;
+    const ownConcealment = webConcealment(doc, first, localInset);
     // Subárbol entero fuera de la región: se descarta antes de contar (ni `maxVisited` ni `invalid`).
-    if (region && outside(r, region) && (pseudo !== undefined || leafAt(name, i) !== null || webClipsOverflow(doc, first) || !subtreeVisible(i, from.dx, from.dy, region))) {
+    if (region && outside(r, region) && (pseudo !== undefined || leaf || localInset || webClipsOverflow(doc, first) || !subtreeVisible(i, from.dx, from.dy, region))) {
       if (holdsTop[i]) pushChildren(i, { ...ctx, onlyTop: true });
       return;
     }
@@ -755,11 +857,16 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
     const opacity = parseFloat(style(first, "opacity"));
     // Oculto a la vista (`sr-only`: caja ≤ 1×1 px que recorta): su texto solo existe para lectores de pantalla y, sin
     // el recorte de 1 px, aparecería encima de su campo. Se poda igual que con opacidad 0.
-    if (opacity === 0 || (pseudo === undefined && r.w <= 1 && r.h <= 1 && webClipsOverflow(doc, first))) {
+    const tinyMask = pseudo === undefined && isTiny(r) && ownConcealment === "mask";
+    if (opacity === 0 || ownConcealment === "hidden" || isRoot && inheritedHidden || tinyMask ||
+        pseudo === undefined && isTiny(r) && webClipsOverflow(doc, first)) {
+      omittedHidden ||= ownConcealment === "hidden" || tinyMask;
       // La capa superior no hereda la opacidad: se sigue buscando por debajo.
       if (holdsTop[i]) pushChildren(i, { ...ctx, onlyTop: true });
       return;
     }
+    const insetKind = leaf === "image" ? "image" : leaf !== null || pseudo !== undefined ? "leaf" : "box";
+    if (!(isRoot && inheritedMask) && !visibleInInset(r, from, insetKind)) return;
 
     const depth = from.depth + 1;
     if (depth > maxDepth) {
@@ -771,7 +878,7 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
     let drop = false;
     if (from.bound && outside(r, from.bound)) {
       counts.invalid++;
-      if (pseudo !== undefined || leafAt(name, i) !== null || webClipsOverflow(doc, first) || !subtreeVisible(i, from.dx, from.dy, from.bound)) {
+      if (pseudo !== undefined || leaf || localInset || webClipsOverflow(doc, first) || !subtreeVisible(i, from.dx, from.dy, from.bound)) {
         // Su recorte no alcanza a la capa superior que lleve dentro.
         if (holdsTop[i]) pushChildren(i, { ...ctx, onlyTop: true });
         return;
@@ -793,8 +900,11 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
     const paint = paintOf(first);
     const node: ComposedNode = { kind: pseudo === undefined ? "element" : "pseudo", node: i, layout: first, tag, box: g.box, paint, paintKey: 0, children: [] };
     if (g.rot) node.rot = g.rot;
+    if (g.flipX) node.flipX = true;
     if (g.transformed) node.transformed = true;
     if (hidden) node.hidden = true;
+    if (isRoot && inheritedFilter) node.filterLoss = true;
+    if (localInset) node.insetClip = localInset;
     if (hoist || ctx.lifted || (ctx.flexParent && (position === "absolute" || position === "fixed"))) node.abs = true;
     if (from.dx || from.dy) {
       node.dx = from.dx;
@@ -804,10 +914,20 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
 
     const positioned = position !== "" && position !== "static";
     const z = parseInt(style(first, "z-index"), 10);
-    const own = positioned ? (z < 0 ? -1 : paint) : -Infinity;
+    const stacking = layout.stackingContexts.has(first);
+    const own = positioned || stacking ? (z < 0 ? -1 : paint) : -Infinity;
+    if (stacking) node.stacking = true;
+    const concealed = (isRoot ? inheritedMask : undefined) ?? ownConcealment;
+    if (concealed) {
+      if (!hidden && r.w > 0 && r.h > 0) {
+        node.concealed = concealed;
+        node.paintKey = own === -Infinity ? 0 : own;
+        place(node, ctx, hoist, isTop, null);
+      }
+      return;
+    }
 
     // Hojas: como v1, solo si se ven y tienen tamaño (un `<button popover>` abierto también va a la capa superior).
-    const leaf = isRoot && svgFragment ? "svg" : pseudo === undefined ? leafAt(name, i) : null;
     if (leaf) {
       if (hidden || r.w <= 0 || r.h <= 0) return;
       node.leaf = leaf;
@@ -824,8 +944,8 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
     if (growth || isOwner) node.expanded = true;
     const flex = !node.expanded && (display === "flex" || display === "inline-flex");
     if (drop) {
-      const lifted: Ctx = { out: ctx.out, depth, dx: from.dx, dy: from.dy, bound: from.bound, geo: g.frame, flexParent: ctx.flexParent, inHoist: from.inHoist, fixedCB: from.fixedCB || makesFixedCB, lifted: true, onlyTop: false };
-      if (opacity < 1 || BLUR_RE.test(filter)) {
+      const lifted: Ctx = { out: ctx.out, depth, dx: from.dx, dy: from.dy, bound: from.bound, inset: from.inset, geo: g.frame, flexParent: ctx.flexParent, inHoist: from.inHoist, fixedCB: from.fixedCB || makesFixedCB, lifted: true, onlyTop: false };
+      if (opacity < 1 || BLUR_RE.test(filter) || webFilterEffect(filter) === "filter") {
         // Efectos de grupo: queda como envoltorio sin pintura con los rescatados dentro (si no, saldrían opacos). También
         // si él está oculto: un hijo `visibility: visible` hereda igual su opacidad; sin rescatados, el cierre lo quita.
         node.group = true;
@@ -847,9 +967,10 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
       node.clips = true;
       const cr = layout.clientRects?.[first] ?? null;
       // La caja de relleno solo es fiable sin giro (`clientRects` es local); con giro, el AABB (conservador).
-      bound = intersect(bound, cr && !g.rot ? { x: r.x + cr.x, y: r.y + cr.y, w: cr.w, h: cr.h + growth } : r);
+      bound = intersect(bound, cr && !g.rot && !g.flipX ? { x: r.x + cr.x, y: r.y + cr.y, w: cr.w, h: cr.h + growth } : r);
     }
-    const childCtx: Ctx = { out: node.children, depth, dx: from.dx, dy: from.dy + (projection?.childShift(i) ?? 0), bound, geo: g.frame, flexParent: flex, inHoist: from.inHoist, fixedCB: from.fixedCB || makesFixedCB, lifted: false, onlyTop: false };
+    const inset = localInset ? { box: r, radii: localInset, parent: from.inset, owner: node } : from.inset;
+    const childCtx: Ctx = { out: node.children, depth, dx: from.dx, dy: from.dy + (projection?.childShift(i) ?? 0), bound, inset, geo: g.frame, flexParent: flex, inHoist: from.inHoist, fixedCB: from.fixedCB || makesFixedCB, lifted: false, onlyTop: false };
     stack.push({ exit: true, node, ctx, flex, own, hoist, top: isTop, backdrop });
     pushChildren(i, childCtx);
   }
@@ -892,7 +1013,7 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
       const key = item.flex ? (k: ComposedNode) => (k.abs ? k.paintKey : 0) : (k: ComposedNode) => k.paintKey;
       if (kids.some((k) => key(k) !== 0)) kids.sort((a, b) => key(a) - key(b)); // `sort` es estable.
     }
-    node.paintKey = item.own === -1 ? -1 : max === -Infinity || max < 0 ? 0 : max;
+    node.paintKey = item.own === -1 ? -1 : node.stacking ? node.paint : max === -Infinity || max < 0 ? 0 : max;
     place(node, item.ctx, item.hoist, item.top, item.backdrop);
   }
 
@@ -914,7 +1035,6 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
   for (const g of groups) tail.push(...g.nodes);
 
   let root: ComposedNode | null;
-  const rootLayout = layout.firstOfNode[rootIndex];
   if (opts.selectorBackendId === undefined) {
     const single = rootList.length === 1 && rootList[0].kind === "element" && !rootList[0].leaf ? rootList[0] : null;
     root = single ?? (rootList.length + tail.length > 0 ? synthetic(rootIndex, "body", rootList) : null);
@@ -932,11 +1052,19 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
     root = synthetic(rootIndex, "div", rootList);
     root.box = unionBox(rootList.length > 0 ? rootList : tail, rootLayout >= 0 ? layout.bounds[rootLayout] : null);
   } else root = null;
+  // Un resultado vacío normal activa el extractor de reserva en Importar web. Su política de recorte puede
+  // diferir: una captura vaciada por estas guardas devuelve un árbol inerte y la conversión rechaza el vacío.
+  if (!root && (omittedHidden || inheritedHidden)) {
+    root = synthetic(rootIndex, opts.selectorBackendId === undefined ? "body" : "div", []);
+    root.privacyEmpty = true;
+    root.box = rootLayout >= 0 ? layout.bounds[rootLayout]! : { x: 0, y: 0, w: page.w, h: page.h };
+  }
   if (root && projection && projection.ownerIndex < 0 && page.h + 1 < doc.content.h) root.clips = true;
   if (root && tail.length > 0) root.children.push(...tail);
   return finish(root);
 
   function blankRoot(r: ComposedNode): boolean {
+    if (r.concealed) return false;
     if (r.hidden || r.layout < 0) return true;
     // Con lista de imágenes: un fondo `url()` también es estilo propio (sin ella, `webStyleOf` lo ignora).
     return Object.keys(webStyleOf(mainDoc, r.layout, { box: r.box, images: createWebImageList(1) }).style).length === 0;

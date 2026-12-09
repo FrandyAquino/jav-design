@@ -28,7 +28,7 @@ import type { WebNode, WebTree } from "./webTree.ts";
  */
 export const WEB_NAMED_TAGS: ReadonlySet<string> = new Set([
   "header", "nav", "main", "footer", "section", "article", "aside", "form", "button", "a", "ul", "ol", "li",
-  "h1", "h2", "h3", "h4", "h5", "h6", "img", "picture", "input", "textarea", "select",
+  "h1", "h2", "h3", "h4", "h5", "h6", "img", "picture", "input", "textarea", "select", "before", "after", "marker",
 ]);
 
 export interface SimplifyResult {
@@ -45,6 +45,7 @@ function paints(n: BoxNode): boolean {
   return (
     s.bg !== undefined ||
     s.bgImage !== undefined ||
+    !!s.backgrounds?.length || !!s.issues?.length || !!s.blendMode ||
     (s.gradientStops?.length ?? 0) > 0 ||
     (s.border?.w.some((w) => w > 0) ?? false) ||
     (s.shadows?.length ?? 0) > 0 ||
@@ -65,9 +66,9 @@ function layoutMatters(n: BoxNode): boolean {
 function flattenable(n: WebNode, parent: BoxNode): boolean {
   if (n.k !== "box") return false;
   if (n.children.length !== 1) return false;
-  if (n.rot !== undefined || n.style.transformed || n.style.clipsContent) return false;
+  if (n.rot !== undefined || n.flipX || n.sizeLimits || n.style.transformed || n.style.clipsContent || n.style.insetClip) return false;
   if (paints(n)) return false;
-  if (WEB_NAMED_TAGS.has(n.tag)) return false;
+  if (WEB_NAMED_TAGS.has(n.tag) || n.tag === "p") return false;
   if (parent.flex && !n.abs) return false;
   return !layoutMatters(n);
 }

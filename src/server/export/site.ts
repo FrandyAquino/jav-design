@@ -26,8 +26,9 @@ export async function materializeSite(frozen: JavDocument, id: string, fonts?: E
   const title = frame.name || doc.name;
   validate(siteDocument(title, body, []));
   const own = fontFaceCss(doc, fontUsage(doc, roots).keys());
-  validate(siteDocument(title, body, own));
-  const google = await embeddedGoogleFonts(doc, roots, textChars(body), fonts, SITE_MAX_BYTES - Buffer.byteLength(body + own.join("")), tooBig);
+  const withOwn = siteDocument(title, body, own);
+  validate(withOwn);
+  const google = await embeddedGoogleFonts(doc, roots, textChars(body), fonts, SITE_MAX_BYTES - Buffer.byteLength(withOwn), tooBig, true);
   const html = siteDocument(title, body, [...google, ...own]);
   validate(html);
   return { html, name: title, bytes: Buffer.byteLength(html), warnings: [SITE_SCOPE] };

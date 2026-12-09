@@ -29,7 +29,7 @@ export function omitFontData(text: string): OmitResult {
   };
   let out = text.replace(FACE_RE, (block) => {
     const family = commentSafe(/font-family\s*:\s*["']?([^"';}]*)/i.exec(block)?.[1]?.trim() || "sin nombre");
-    const weight = /font-weight\s*:\s*([0-9]{1,4})/i.exec(block)?.[1];
+    const weight = /font-weight\s*:\s*([0-9]{1,4}(?:\.[0-9]+)?(?: [0-9]{1,4}(?:\.[0-9]+)?)?)\s*;/i.exec(block)?.[1];
     const style = /font-style\s*:\s*(italic|normal)/i.exec(block)?.[1];
     add(family);
     const variant = [weight, style === "italic" ? "italic" : ""].filter(Boolean).join(" ");

@@ -608,8 +608,8 @@ export function createHeadedCaptureSession(options: HeadedSessionOptions): Heade
       hooks.onStep("convert");
       const collector = await guard(tab.collector);
       const res = collector
-        ? await collectLiveResources(collector, live.v2.extras, { signal: ctrl.signal })
-        : { images: new Map(), fonts: [], notes: [] as CaptureWarningCode[] };
+        ? await collectLiveResources(collector, live.v2.extras, { signal: ctrl.signal, frameId, tree: live.v2.tree })
+        : { images: new Map(), fonts: [], notes: [] as CaptureWarningCode[], warnings: [] };
       ctrl.signal.throwIfAborted();
       verify();
       return {
@@ -621,6 +621,7 @@ export function createHeadedCaptureSession(options: HeadedSessionOptions): Heade
         viewport: live.viewport,
         blocked: run.blocks,
         notes: [...new Set([...live.notes, ...res.notes])],
+        ...(res.warnings.length ? { resourceWarnings: res.warnings } : {}),
         ...(live.page ? { page: live.page } : {}),
       };
     } catch (e) {

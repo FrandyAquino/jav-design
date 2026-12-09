@@ -32,11 +32,11 @@ import { pageById, pageOf, resolvePage } from "../../core/model/pages.ts";
 import { parseVariable, reservedKeyMessage, reservedSegment, THEME_ID_MESSAGE, ThemeAxisInputSchema } from "../../core/model/schema.ts";
 import { isSafeThemeId } from "../../core/model/safe.ts";
 import { rotatedAabb } from "../../core/model/transform.ts";
-import { MAX_FONTS } from "../../core/model/fontInfo.ts";
+import { fontFaceKey, MAX_FONTS } from "../../core/model/fontInfo.ts";
 import { applyFontsPatch, fontUses, type FontInput } from "../../core/model/fontsPatch.ts";
 import { CATEGORY_CODES, closestFamily, googleFont, searchGoogleFonts, type FontCategory } from "../../core/render/googleFonts.ts";
 import { safeFont } from "../../core/render/style.ts";
-import { availableWeights, fontSource, hasItalic, usedFonts } from "../../core/render/typography.ts";
+import { availableWeights, fontSource, fontWeightChoices, hasItalic, usedFonts } from "../../core/render/typography.ts";
 import { applyVariablesPatch, type ThemeAxisInput, type VariablesPatch } from "../../core/model/themes.ts";
 import { findResolved } from "../../core/render/resolve.ts";
 import { components, locate, truncate, walk } from "../../core/model/tree.ts";
@@ -288,7 +288,7 @@ function ownFonts(doc: JavDocument): { family: string; weights: number[]; italic
   for (const f of Object.values(doc.fonts ?? {})) {
     const key = f.family.toLowerCase();
     const entry = byFamily.get(key) ?? { family: f.family, weights: new Set<number>(), italic: false };
-    entry.weights.add(f.weight);
+    for (const weight of fontWeightChoices(f)) entry.weights.add(weight);
     if (f.style === "italic") entry.italic = true;
     byFamily.set(key, entry);
   }
@@ -304,7 +304,7 @@ function fontInputs(raw: unknown): FontInput[] {
   if (raw.length > MAX_FONTS) throw new Error(`Este documento ya tiene ${MAX_FONTS} archivos de fuente; quita alguno antes.`);
   return raw.map((f: unknown) => {
     const o = (f && typeof f === "object" ? f : {}) as Record<string, unknown>;
-    return { family: o.family, weight: o.weight, style: o.style, file: o.file, data: o.data } as FontInput;
+    return { family: o.family, weight: o.weight, weightRange: o.weightRange, style: o.style, file: o.file, data: o.data } as FontInput;
   });
 }
 
@@ -330,7 +330,7 @@ function stageWebFonts(before: JavDocument, fonts: FontInput[]): JavDocument {
   for (const [i, id] of patch.ids.entries()) {
     const actual = patch.doc.fonts![id]!;
     const requested = fonts[i]!;
-    if (actual.family.toLowerCase() !== requested.family.toLowerCase() || actual.weight !== requested.weight || actual.style !== requested.style) {
+    if (fontFaceKey(actual) !== fontFaceKey(requested)) {
       throw new WebFontConflict();
     }
   }

@@ -117,12 +117,13 @@ function allowedCode(code: number): boolean {
 }
 
 interface Open {
+  xlink?: boolean;
   el: SvgElement;
   pos: number;
 }
 
 /** Raíz `<svg>`; lanza SvgImportError con el texto de «Experiencia · Errores». */
-export function parseSvgXml(text: string): SvgElement {
+export function parseSvgXml(text: string, options: { externalImage?: boolean } = {}): SvgElement {
   if (typeof text !== "string") throw new SvgImportError("no tiene nada que importar");
   if (text.length > SVG_LIMITS.maxBytes) throw new SvgImportError("pesa más de 1 MB");
   const s = text;
@@ -233,6 +234,7 @@ export function parseSvgXml(text: string): SvgElement {
       const name = localName(qname).toLowerCase();
       const top = stack[stack.length - 1];
       if (!top) invalid(tagPos, `</${qname}> sin abrir`);
+      if (options.externalImage && qname !== name) invalid(tagPos, "nombre no admitido en imagen SVG");
       if (top!.el.name !== name) {
         const opened = stack.some((o) => o.el.name === name);
         invalid(opened ? top!.pos : tagPos, opened ? `falta cerrar <${top!.el.name}>` : `</${qname}> sin abrir`);
@@ -255,6 +257,10 @@ export function parseSvgXml(text: string): SvgElement {
     if (stack.length + 1 > SVG_LIMITS.maxDepth) throw new SvgImportError(`anida más de ${SVG_LIMITS.maxDepth} niveles`);
 
     const attrs = Object.create(null) as Record<string, string>;
+    // Las imágenes externas se interpretan como XML; un nombre local por sí solo no acredita su espacio SVG.
+    if (options.externalImage && qname !== name) invalid(tagPos, "nombre no admitido en imagen SVG");
+    let xlink = stack.at(-1)?.xlink ?? false;
+    let usesXlink = false;
     let attrCount = 0;
     let selfClosing = false;
     while (true) {
@@ -285,6 +291,13 @@ export function parseSvgXml(text: string): SvgElement {
       const end = s.indexOf(quote!, k + 1);
       if (end < 0) invalid(k, `el valor de «${attrQName}» no cierra la comilla`);
       const key = attrKey(attrQName);
+      if (options.externalImage) {
+        if (attrQName === "xlink:href") usesXlink = true;
+        else if (attrQName.includes(":") && attrQName !== "xmlns:xlink" && attrQName !== "xml:space")
+          invalid(tagPos, "prefijo no admitido en imagen SVG");
+        if ((key === "xmlns" && attrQName !== "xmlns") || (key === "xlink" && attrQName !== "xmlns:xlink") || Object.hasOwn(attrs, key))
+          invalid(tagPos, "atributo ambiguo en imagen SVG");
+      }
       // Una imagen incrustada (`href` en base64) solo está acotada por el tope del texto entero.
       if (key !== "href" && end - k - 1 > SVG_LIMITS.maxAttrLength) {
         invalid(k, `«${attrQName}» de <${qname}> pasa de ${formatCount(SVG_LIMITS.maxAttrLength)} caracteres`);
@@ -301,6 +314,15 @@ export function parseSvgXml(text: string): SvgElement {
       attrs[key] = decode(raw, k);
     }
 
+    if (options.externalImage) {
+      if ((!stack.length || attrs.xmlns !== undefined) && attrs.xmlns !== "http://www.w3.org/2000/svg")
+        invalid(tagPos, "espacio SVG ausente o incompatible");
+      if (attrs.xlink !== undefined) {
+        if (attrs.xlink !== "http://www.w3.org/1999/xlink") invalid(tagPos, "espacio XLink incompatible");
+        xlink = true;
+      }
+      if (usesXlink && !xlink) invalid(tagPos, "XLink sin declarar");
+    }
     const el: SvgElement = { name, attrs, children: [] };
     const parent = stack[stack.length - 1];
     if (parent) parent.el.children.push(el);
@@ -308,7 +330,7 @@ export function parseSvgXml(text: string): SvgElement {
     if (selfClosing) {
       if (stack.length === 0) closedRoot = true;
     } else {
-      stack.push({ el, pos: tagPos });
+      stack.push({ el, pos: tagPos, xlink });
     }
     i = k;
   }

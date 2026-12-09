@@ -6,7 +6,7 @@
  * ángulo. Se reconstruyen así:
  *
  * - El ángulo sale de la parte lineal del `transform` computado (`matrix(a, b, c, d, e, f)` o `matrix3d(…)`
- *   afín). Solo se acepta un giro rígido (más traslación): sin escala ni sesgo, con la tolerancia
+ *   afín). Se acepta un giro rígido o reflexión rígida (más traslación), con la tolerancia
  *   `RIGID_TOLERANCE`. Escala, sesgo, perspectiva o una cadena que no se entiende → `transformed` (el aviso de
  *   siempre, la caja se queda alineada como en v1).
  * - El centro de un rectángulo girado coincide con el centro de su AABB, gire alrededor del origen que gire.
@@ -19,7 +19,7 @@
  *   elemento girado también sale girado. Bajo un ancestro con escala o sesgo nada se reconstruye (AABB, sin
  *   `rot`): v1 hacía lo mismo y el aviso ya lo lleva el ancestro.
  */
-import { normalizeRotation } from "../../model/transform.ts";
+import { composeTransform, normalizeRotation } from "../../model/transform.ts";
 import type { WebBox } from "../webTree.ts";
 import type { SnapshotRect } from "./snapshotTypes.ts";
 
@@ -105,14 +105,17 @@ export function rigidRotation(m: Affine2D, tolerance = RIGID_TOLERANCE): number 
 }
 
 /** Resumen de un `transform` computado: sin efecto en la caja, giro rígido de `deg`, u otra cosa. */
-export type TransformClass = { readonly kind: "none" } | { readonly kind: "rotate"; readonly deg: number } | { readonly kind: "other" };
+export type TransformClass = { readonly kind: "none" } | { readonly kind: "rotate" | "flip"; readonly deg: number } | { readonly kind: "other" };
 
 export function classifyTransform(css: string): TransformClass {
   const p = parseTransform(css);
   if (p.kind === "none") return p;
   if (p.kind === "other") return p;
-  const deg = rigidRotation(p.m);
+  const { a, b, c, d } = p.m;
+  const flipped = a * d - b * c < 0;
+  const deg = rigidRotation(flipped ? { ...p.m, a: -a, b: -b } : p.m);
   if (deg === null) return { kind: "other" };
+  if (flipped) return { kind: "flip", deg };
   // Traslación pura: `bounds` ya la incluye, la caja es exacta.
   return Math.abs(deg) < MIN_ROTATION ? { kind: "none" } : { kind: "rotate", deg };
 }
@@ -153,6 +156,7 @@ export function centeredBox(aabb: SnapshotRect, size: { w: number; h: number }):
 export interface GeometryFrame {
   /** Giro absoluto acumulado (grados, (−180, 180]). */
   readonly rot: number;
+  readonly flipX?: true;
   /** `false` si algún ancestro tiene escala, sesgo o 3D: debajo no se reconstruye nada. */
   readonly rigid: boolean;
 }
@@ -164,6 +168,7 @@ export interface ElementGeometry {
   readonly box: WebBox;
   /** Giro absoluto (0 = sin giro). */
   readonly rot: number;
+  readonly flipX?: true;
   /** Escala, sesgo, 3D o giro no reconstruible: la caja es el AABB (el aviso de siempre). */
   readonly transformed: boolean;
   /** Marco para los hijos. */
@@ -181,10 +186,13 @@ export function elementGeometry(aabb: SnapshotRect, transformCss: string, offset
     return { box: rectBox(aabb), rot: 0, transformed: own.kind !== "none", frame: parent };
   }
   if (own.kind === "other") return { box: rectBox(aabb), rot: 0, transformed: true, frame: { rot: 0, rigid: false } };
-  const rot = normalizeRotation(parent.rot + (own.kind === "rotate" ? own.deg : 0));
-  const frame: GeometryFrame = rot === parent.rot ? parent : { rot, rigid: true };
-  if (Math.abs(rot) < MIN_ROTATION) return { box: rectBox(aabb), rot: 0, transformed: false, frame };
+  const turn = own.kind === "rotate" || own.kind === "flip" ? own : null;
+  const orientation = composeTransform({ rotation: parent.rot, flipX: parent.flipX }, { rotation: turn?.deg, flipX: turn?.kind === "flip" });
+  const rot = orientation.rotation ?? 0;
+  const flipX = orientation.flipX ? true : undefined;
+  const frame: GeometryFrame = rot === parent.rot && flipX === parent.flipX ? parent : { rot, flipX, rigid: true };
+  if (Math.abs(rot) < MIN_ROTATION) return { box: rectBox(aabb), rot: 0, flipX, transformed: false, frame };
   const size = offsetSize && offsetSize.w >= 0 && offsetSize.h >= 0 && (offsetSize.w > 0 || offsetSize.h > 0) ? offsetSize : solveUnrotatedSize(aabb, rot);
   if (!size) return { box: rectBox(aabb), rot: 0, transformed: true, frame };
-  return { box: centeredBox(aabb, size), rot, transformed: false, frame };
+  return { box: centeredBox(aabb, size), rot, flipX, transformed: false, frame };
 }

@@ -2,6 +2,7 @@
  * Geometría de los bloques de texto del decodificador v2 (spec 066 · D3; F1-T8). Puro. Separado de
  * `snapshotDecode.ts` solo por tamaño.
  */
+import { apply, invert, nodeMatrix } from "../../model/transform.ts";
 import { WEB_MAX_COORD, type WebBox, type WebRun } from "../webTree.ts";
 import { solveUnrotatedSize } from "./snapshotGeometry.ts";
 import type { WebTextBlock } from "./snapshotText.ts";
@@ -13,6 +14,7 @@ export interface PlacedText {
   box: WebBox;
   runs?: WebRun[];
   rot?: number;
+  flipX?: true;
   transformed?: true;
 }
 
@@ -29,18 +31,17 @@ export function placeText(block: WebTextBlock, n: ComposedNode): PlacedText {
   const dx = n.dx ?? 0, dy = n.dy ?? 0;
   const box = shift(block.box, dx, dy);
   const runs = block.runs?.map((r): WebRun => ({ text: r.text, font: r.font, box: shift(r.box, dx, dy) }));
-  const rot = n.rot;
-  if (!rot) return runs ? { box, runs } : { box };
+  const rot = n.rot ?? 0;
+  if (!rot && !n.flipX) return runs ? { box, runs } : { box };
   const px = n.box.x + n.box.w / 2, py = n.box.y + n.box.h / 2;
-  const rad = (rot * Math.PI) / 180;
-  const cos = Math.cos(rad), sin = Math.sin(rad);
+  const matrix = nodeMatrix({ rotation: rot, flipX: n.flipX });
+  const inverse = invert(matrix);
   const unrot = (b: WebBox): WebBox | null => {
     const size = solveUnrotatedSize(b, rot);
     if (!size) return null;
     const vx = b.x + b.w / 2 - px, vy = b.y + b.h / 2 - py;
-    // R(−θ) con y hacia abajo (el mismo sentido que `rotate()` de CSS).
-    const cx = px + vx * cos + vy * sin, cy = py - vx * sin + vy * cos;
-    return { x: cx - size.w / 2, y: cy - size.h / 2, w: size.w, h: size.h };
+    const center = apply(inverse, { x: vx, y: vy });
+    return { x: px + center.x - size.w / 2, y: py + center.y - size.h / 2, w: size.w, h: size.h };
   };
   const parts = runs ? runs.map((r) => unrot(r.box)) : [unrot(box)];
   if (parts.some((p) => p === null)) return runs ? { box, runs, transformed: true } : { box, transformed: true };
@@ -54,9 +55,9 @@ export function placeText(block: WebTextBlock, n: ComposedNode): PlacedText {
   }
   // Centro de la unión en el marco sin girar → centro visual real (R(θ)); todo se traslada a él.
   const ux = (x0 + x1) / 2 - px, uy = (y0 + y1) / 2 - py;
-  const vx = px + ux * cos - uy * sin, vy = py + ux * sin + uy * cos;
-  const tx = vx - (x0 + x1) / 2, ty = vy - (y0 + y1) / 2;
-  const out: PlacedText = { box: { x: r2(x0 + tx), y: r2(y0 + ty), w: r2(x1 - x0), h: r2(y1 - y0) }, rot };
+  const center = apply(matrix, { x: ux, y: uy });
+  const tx = center.x - ux, ty = center.y - uy;
+  const out: PlacedText = { box: { x: r2(x0 + tx), y: r2(y0 + ty), w: r2(x1 - x0), h: r2(y1 - y0) }, ...(rot ? { rot } : {}), ...(n.flipX ? { flipX: true } : {}) };
   if (runs) out.runs = runs.map((r, i): WebRun => ({ text: r.text, font: r.font, box: shift(list[i]!, tx, ty) }));
   return out;
 }

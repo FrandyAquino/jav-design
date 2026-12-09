@@ -1,7 +1,7 @@
 // Fuentes propias de una página importada (spec 025): reglas `@font-face` (las que leyó la extracción y las de
 // las hojas que cargó el servidor) emparejadas con los archivos que la página ya descargó. Nunca pide nada: una
 // regla cuyo archivo no se cargó (o no es una fuente) se queda fuera y su familia pasa a Inter con aviso.
-import { MAX_FONT_BYTES, MAX_FONTS, MAX_FONTS_TOTAL_BYTES, sniffFont } from "../../core/model/fontInfo.ts";
+import { fontFaceKey, MAX_FONT_BYTES, MAX_FONTS, MAX_FONTS_TOTAL_BYTES, sniffFont } from "../../core/model/fontInfo.ts";
 import { parseFontFaces, type WebFontFace } from "../../core/web/webFonts.ts";
 import type { CapturedFont } from "./types.ts";
 
@@ -33,8 +33,12 @@ function dataFont(url: string): Uint8Array | null {
   return bytes.length > 0 && bytes.length <= FONT_CAPTURE_LIMITS.maxFileBytes ? bytes : null;
 }
 
-/** Fuentes para el documento: una por (familia, peso, estilo), la primera URL que la página cargó, con topes. */
-export function resolveFonts(sources: readonly FaceSource[], files: ReadonlyMap<string, Uint8Array>): CapturedFont[] {
+/** Fuentes para el documento: una por descriptor de cara, la primera URL que la página cargó, con topes. */
+export function resolveFonts(
+  sources: readonly FaceSource[],
+  files: ReadonlyMap<string, Uint8Array>,
+  options: { observedOnly?: boolean; families?: ReadonlySet<string> | undefined } = {},
+): CapturedFont[] {
   const faces: WebFontFace[] = [];
   for (const s of sources) {
     if (typeof s.css !== "string" || typeof s.base !== "string" || !HTTP.test(s.base)) continue;
@@ -45,16 +49,17 @@ export function resolveFonts(sources: readonly FaceSource[], files: ReadonlyMap<
   let total = 0;
   for (const face of faces) {
     if (out.length >= FONT_CAPTURE_LIMITS.maxFaces) break;
-    const key = `${face.family.toLowerCase()}|${face.weight}|${face.style}`;
+    if (options.families && !options.families.has(face.family.toLowerCase())) continue;
+    const key = fontFaceKey(face);
     if (seen.has(key)) continue;
     for (const url of face.urls) {
-      const bytes = /^data:/i.test(url) ? dataFont(url) : (files.get(url) ?? null);
+      const bytes = files.get(url) ?? (!options.observedOnly && /^data:/i.test(url) ? dataFont(url) : null);
       if (!bytes || bytes.byteLength > FONT_CAPTURE_LIMITS.maxFileBytes || total + bytes.byteLength > FONT_CAPTURE_LIMITS.maxTotalBytes) continue;
       const info = sniffFont(bytes);
       if (info === "invalid" || info === "collection") continue;
       seen.add(key);
       total += bytes.byteLength;
-      out.push({ family: face.family, weight: face.weight, style: face.style, bytes });
+      out.push({ family: face.family, weight: face.weight, ...(face.weightRange ? { weightRange: face.weightRange } : {}), style: face.style, bytes });
       break;
     }
   }

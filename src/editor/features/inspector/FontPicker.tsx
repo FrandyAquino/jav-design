@@ -42,7 +42,7 @@ export function FontPicker({ value, weight, onChange }: { value: string | undefi
 
   const choose = (next: string, known?: number[]) => {
     const latest = useEditor.getState().doc ?? doc;
-    const w = nearestWeight(known ?? availableWeights(latest, next), weight);
+    const w = nearestWeight(known ?? availableWeights(latest, next, weight), weight);
     onChange(next, w !== weight ? w : undefined);
   };
 
@@ -75,7 +75,7 @@ export function FontPicker({ value, weight, onChange }: { value: string | undefi
               // Segundo lote «Fuente»: la subida ya es su propio commit. Si la familia ya tenía otros pesos
               // en el documento, también cuentan.
               const latest = useEditor.getState().doc ?? doc;
-              const before = Object.values(latest.fonts ?? {}).filter((f) => f.family.toLowerCase() === added.toLowerCase()).map((f) => f.weight);
+              const before = fontSource(latest, added) === "document" ? availableWeights(latest, added, weight) : [];
               choose(added, [...new Set([...before, ...weights])]);
             }}
             onUnmount={() => setFiles(null)}

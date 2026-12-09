@@ -1,20 +1,21 @@
 /**
  * Estilos computados del snapshot → `WebStyle` / `WebFont` / `WebFlex` del `WebTree v2` (spec 066 · F1-T4). Puro.
  *
- * Produce los **mismos tipos** que el extractor v1 (`server/web/extract.ts · styleOf/fontOf/flexOf`) con más
+ * Comparte el árbol con el extractor v1 (`server/web/extract.ts · styleOf/fontOf/flexOf`) y añade evidencia v2 con más
  * fidelidad: colores ya en hex (`cssColorToHex`), radios en % y solapados escalados como CSS, bordes por lado
  * (un lado `none`/`hidden` pesa 0), varias sombras (≤ `WEB_LIMITS.maxShadows`), `overflow` ≠ `visible` recorta
  * (D2) y fondos con `url()` → índice de `tree.images`, compartido con las `<img>` (`currentSourceURL`).
  *
  * Todo lo que se lee son **datos de la página**: los valores se parsean con expresiones acotadas y nunca se copian
  * tal cual a la salida salvo colores ya validados, familias limpias y URLs que pasan `webImageRef` (las mismas
- * reglas que v1 y que `parseWebTree`). El árbol vuelve a pasar `parseWebTree` en el hilo principal.
+ * reglas que `parseWebTree`, incluidas las referencias efímeras v2). El árbol vuelve a pasar `parseWebTree` en el hilo principal.
  *
  * Fuera de aquí (para F1-T8): `transformed`/`rot` los da `snapshotGeometry` (F1-T3); la visibilidad, el orden y
  * el recorte de descendientes, `snapshotTree`; el texto y los campos, `snapshotText`.
  */
 import {
   cssColorToHex,
+  isTransientWebImageRef,
   WEB_LIMITS,
   WEB_MAX_COORD,
   webFlexKeyword,
@@ -22,8 +23,13 @@ import {
   type WebFlex,
   type WebFont,
   type WebShadow,
+  type WebSizeLimits,
   type WebStyle,
+  type WebVisualIssue,
 } from "../webTree.ts";
+import { MAX_BLUR, MAX_FILLS, MAX_IMAGE_FILLS } from "../../model/paints.ts";
+import { BLEND_MODES } from "../../model/types.ts";
+import { cssGradient, cssGradientFallback, cssPosition, splitCssList } from "./snapshotPaint.ts";
 import { type SnapshotDocument, type SnapshotRect, type SnapshotStyle, snapshotStyle } from "./snapshotTypes.ts";
 
 // ─── Imágenes ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -56,13 +62,13 @@ export interface WebImageList {
   add(url: string): number;
 }
 
-export function createWebImageList(max: number = WEB_LIMITS.maxImages): WebImageList {
+export function createWebImageList(max: number = WEB_LIMITS.maxImages, transient = false): WebImageList {
   const urls: string[] = [];
   const at = new Map<string, number>();
   return {
     urls,
     add(url: string): number {
-      const ok = webImageRef(url);
+      const ok = webImageRef(url) ?? (transient && isTransientWebImageRef(url) ? url : null);
       if (ok === null) return -1;
       const known = at.get(ok);
       if (known !== undefined) return known;
@@ -86,23 +92,9 @@ function px(v: string): number {
 }
 
 /** Divide por comas de nivel superior (fuera de paréntesis): `a(1, 2), b` → `["a(1, 2)", "b"]`. */
-function splitTop(v: string, max: number): string[] {
-  const out: string[] = [];
-  let depth = 0, start = 0;
-  for (let i = 0; i < v.length && out.length < max; i++) {
-    const ch = v.charCodeAt(i);
-    if (ch === 40) depth++;
-    else if (ch === 41) depth = Math.max(0, depth - 1);
-    else if (ch === 44 && depth === 0) {
-      out.push(v.slice(start, i).trim());
-      start = i + 1;
-    }
-  }
-  if (out.length < max) out.push(v.slice(start).trim());
-  return out.filter((s) => s.length > 0);
-}
 
 /** Colores dentro de un valor compuesto (sombras, degradados): funciones de color sin anidar o hex. */
+const SIMPLE_BLUR = /^blur\([\d.]+px\)$/;
 const COLOR_IN = /(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb|color)\([^()]*\)|#[0-9a-f]{3,8}\b/gi;
 
 /** Valor computado de `prop` en el layout `layout` (`""` si no vino). */
@@ -171,6 +163,7 @@ function borderOf(doc: SnapshotDocument, layout: number, fallbackColor: string):
   const w: number[] = [];
   const c: string[] = [];
   let style: WebBorder["style"] | null = null;
+  const styles: WebBorder["style"][] = [];
   let visible = false;
   for (const side of BORDER_SIDES) {
     const kind = st(doc, layout, styleProp(side));
@@ -178,14 +171,16 @@ function borderOf(doc: SnapshotDocument, layout: number, fallbackColor: string):
     const color = cssColorToHex(st(doc, layout, colorProp(side))) ?? fallbackColor;
     w.push(r2(width));
     c.push(color);
+    const stroke = kind === "dashed" || kind === "dotted" ? kind : "solid";
+    styles.push(stroke);
     if (width > 0) {
-      if (style === null) style = kind === "dashed" || kind === "dotted" ? kind : "solid";
+      style ??= stroke;
       if (!(color.length === 9 && color.endsWith("00"))) visible = true;
     }
   }
   // Un borde que solo ocupa sitio (transparente) no se pinta; el sitio ya está en `flex.pad`.
   if (!visible || style === null) return undefined;
-  return { w: w as WebBorder["w"], c: c as WebBorder["c"], style };
+  return { w: w as WebBorder["w"], c: c as WebBorder["c"], style, ...(styles.some((s, i) => w[i]! > 0 && s !== style) ? { styles: styles as WebBorder["styles"] } : {}) };
 }
 
 const CORNERS = [
@@ -214,11 +209,19 @@ function radiusOf(doc: SnapshotDocument, layout: number, box: SnapshotRect): Web
   return r.map((n) => r2(n * Math.max(0, f))) as [number, number, number, number];
 }
 
+function hasEllipticalRadius(doc: SnapshotDocument, layout: number, box: SnapshotRect): boolean {
+  const size = (value: string, reference: number) => value.endsWith("%") ? px(value) * reference / 100 : px(value);
+  return CORNERS.some((prop) => {
+    const [x = "", y = x] = st(doc, layout, prop).trim().split(/\s+/);
+    return Math.abs(size(x, box.w) - size(y, box.h)) >= 0.01;
+  });
+}
+
 /** `box-shadow` computado (`rgba(…) 0px 2px 6px 0px [inset], …`) → ≤ `maxShadows` sombras visibles. */
 export function shadowsOf(raw: string): WebShadow[] {
   if (!raw || raw === "none" || raw.length > 4000) return [];
   const out: WebShadow[] = [];
-  for (const part of splitTop(raw, 16)) {
+  for (const part of splitCssList(raw, 16)) {
     if (out.length >= WEB_LIMITS.maxShadows) break;
     const colorText = part.match(COLOR_IN)?.[0] ?? "";
     const color = colorText ? visibleHex(colorText) : "#000000";
@@ -255,6 +258,90 @@ function firstUrl(raw: string): string {
   return v.replace(/\\(["'\\])/g, "$1");
 }
 
+/** Imagen generada por un pseudo-elemento. Solo URLs computadas que pasan el inventario común. */
+export function webGeneratedImage(doc: SnapshotDocument, layout: number): string {
+  const content = st(doc, layout, "content");
+  return content.startsWith("url(") ? firstUrl(content) : "";
+}
+
+type FilterEffect = "filter" | "filtered" | "hidden";
+const FILTER_FUNCTION = /([a-z-]+)\(/y;
+const FILTER_AMOUNT = /^(\d+(?:\.\d*)?|\.\d+)(%)?$/;
+const COLOR_FILTERS = new Set(["brightness", "contrast", "grayscale", "hue-rotate", "invert", "saturate", "sepia", "drop-shadow"]);
+
+function filterAmount(raw: string): number | undefined {
+  const amount = FILTER_AMOUNT.exec(raw.trim());
+  if (amount) return Number(amount[1]) / (amount[2] ? 100 : 1);
+  return undefined;
+}
+
+/** Un filtro de color normalmente conserva el alfa y la tinta. Un valor degenerado puede uniformar la región. */
+export function webFilterEffect(raw: string): FilterEffect | undefined {
+  if (!raw || raw === "none") return undefined;
+  if (raw.length > 4000 || /url\(|\\/i.test(raw)) return "filtered";
+  if (SIMPLE_BLUR.test(raw)) return blurOf(raw) <= MAX_BLUR ? undefined : "filtered";
+  let opacityReduced = false;
+  let approximated = false;
+  let at = 0;
+  while (at < raw.length) {
+    FILTER_FUNCTION.lastIndex = at;
+    const token = FILTER_FUNCTION.exec(raw);
+    if (!token) return "filtered";
+    const name = token[1]!;
+    const start = FILTER_FUNCTION.lastIndex;
+    let end = start, depth = 1;
+    for (; end < raw.length; end++) {
+      if (raw[end] === "(") depth++;
+      else if (raw[end] === ")" && --depth === 0) break;
+    }
+    if (depth !== 0) return "filtered";
+    const value = raw.slice(start, end);
+    if (name === "opacity") {
+      const opacity = filterAmount(value);
+      if (opacity === undefined) return "filtered";
+      if (opacity === 0) return "hidden";
+      if (opacity < 1) opacityReduced = true;
+    } else {
+      if (!COLOR_FILTERS.has(name) && (name !== "blur" || !SIMPLE_BLUR.test(`blur(${value})`) || px(value) > MAX_BLUR)) return "filtered";
+      if (((name === "brightness" || name === "contrast") && filterAmount(value) === 0) ||
+        (name === "invert" && filterAmount(value) === 0.5)) return "filtered";
+      approximated = true;
+    }
+    at = end + 1;
+    while (raw[at] === " ") at++;
+  }
+  return opacityReduced ? "filtered" : approximated ? "filter" : undefined;
+}
+
+const ZERO_INSET = /^(?:0(?:px|%)?)(?:\s+0(?:px|%)?){0,3}$/;
+const PX_RADIUS = /^(?:0|(?:\d+(?:\.\d*)?|\.\d+)px)$/;
+
+/** Recorte de caja de borde, sin desplazamientos ni radios elípticos. */
+export function webInsetClip(doc: SnapshotDocument, layout: number): WebStyle["insetClip"] {
+  const raw = st(doc, layout, "clip-path");
+  if (raw.length > 120) return undefined;
+  const match = /^inset\(([^()]+)\)(?: border-box)?$/.exec(raw);
+  if (!match) return undefined;
+  const [inset, round = "0", ...extra] = match[1]!.trim().split(/\s+round\s+/);
+  if (extra.length || !ZERO_INSET.test(inset!)) return undefined;
+  const values = round.trim().split(/\s+/);
+  if (values.length > 4 || values.some((v) => !PX_RADIUS.test(v) || px(v) > WEB_MAX_COORD)) return undefined;
+  const [tl, tr = tl, br = tl, bl = tr] = values.map(px);
+  return [tl!, tr!, br!, bl!];
+}
+
+export function webConcealment(doc: SnapshotDocument, layout: number, inset?: WebStyle["insetClip"]): "mask" | "filtered" | "hidden" | undefined {
+  const filter = webFilterEffect(st(doc, layout, "filter"));
+  if (filter === "hidden") return filter;
+  const mask = st(doc, layout, "mask-image");
+  const path = st(doc, layout, "clip-path");
+  const clip = st(doc, layout, "clip");
+  const position = st(doc, layout, "position");
+  if (mask && mask !== "none" || path && path !== "none" && !inset ||
+      clip && clip !== "auto" && (position === "absolute" || position === "fixed")) return "mask";
+  return filter === "filtered" ? filter : undefined;
+}
+
 /**
  * ¿Recorta su contenido? `overflow-x`/`overflow-y` ≠ `visible`, salvo en `html`/`body`, que pasan su `overflow` al
  * viewport (CSS Overflow 3 § 3.3) y no recortan nada dentro de la página. Regla única: la usan `composeTree` (qué
@@ -284,24 +371,61 @@ export function webStyleOf(doc: SnapshotDocument, layout: number, opts: WebStyle
     style.bg = bg;
     painted = true;
   }
+  const issue = (kind: WebVisualIssue) => {
+    const issues = style.issues ??= [];
+    if (!issues.includes(kind)) issues.push(kind);
+  };
+  const has = (prop: SnapshotStyle) => {
+    const value = st(doc, layout, prop);
+    return value !== "" && value !== "none" && value !== "normal";
+  };
   const bgi = st(doc, layout, "background-image");
-  if (bgi && bgi !== "none" && bgi.length <= WEB_LIMITS.maxJsonChars) {
-    // Capas de fondo: la primera con `url()` da la imagen; un degradado, solo los colores de reserva.
-    const url = /url\(/i.test(bgi) ? firstUrl(bgi) : "";
-    const idx = url && opts.images ? opts.images.add(url) : -1;
-    if (idx >= 0) {
-      style.bgImage = idx;
-      const size = st(doc, layout, "background-size").trim();
-      style.bgFit = size === "contain" ? "contain" : size === "100% 100%" ? "stretch" : "cover";
-      painted = true;
-    } else if (/gradient\(/i.test(bgi)) {
-      gradient = true;
-      const stops = (bgi.slice(0, 20_000).match(COLOR_IN) ?? [])
-        .slice(0, 16)
-        .map(visibleHex)
-        .filter((x): x is string => !!x);
-      if (stops.length > 0) {
-        style.gradientStops = stops;
+  if (has("background-image")) {
+    const layers = splitCssList(bgi, MAX_FILLS);
+    const sizes = splitCssList(st(doc, layout, "background-size"), MAX_FILLS);
+    const xs = splitCssList(st(doc, layout, "background-position-x"), MAX_FILLS);
+    const ys = splitCssList(st(doc, layout, "background-position-y"), MAX_FILLS);
+    const repeats = splitCssList(st(doc, layout, "background-repeat"), MAX_FILLS);
+    const origins = splitCssList(st(doc, layout, "background-origin"), MAX_FILLS);
+    const clips = splitCssList(st(doc, layout, "background-clip"), MAX_FILLS);
+    const entry = (list: string[], index: number) => list[index % list.length] ?? "";
+    let imageLayers = 0;
+    if (layers.length >= MAX_FILLS) issue("background");
+    for (const [i, layer] of layers.slice(0, MAX_FILLS - 1).entries()) {
+      if (layer === "none") continue;
+      const size = entry(sizes, i), origin = entry(origins, i), clip = entry(clips, i);
+      const paddedOrigin = origin === "padding-box" && BORDER_SIDES.some((side) => px(st(doc, layout, widthProp(side))) > 0);
+      const clipped = !!clip && clip !== "border-box";
+      const url = /^url\(/i.test(layer) ? firstUrl(layer) : "";
+      if (url) {
+        const x = entry(xs, i), y = entry(ys, i);
+        const pos = x && y ? cssPosition(`${x} ${y}`) : undefined;
+        if ((x && y && !pos) || paddedOrigin || clipped || (size && !["cover", "contain", "100% 100%"].includes(size))) issue("background");
+        if (entry(repeats, i) && entry(repeats, i) !== "no-repeat" && size !== "cover" && size !== "100% 100%") issue("background");
+        const image = imageLayers < MAX_IMAGE_FILLS ? opts.images?.add(url) ?? -1 : -1;
+        if (image >= 0) {
+          imageLayers++;
+          (style.backgrounds ??= []).push({ type: "image", image, fit: size === "contain" ? "contain" : size === "100% 100%" ? "stretch" : "cover", ...(pos ? { position: pos } : {}) });
+        } else if (opts.images) issue("image");
+        // Aunque la URL falte, una caja de fondo no se puede fundir con el texto ni con el padre.
+        painted = true;
+      } else if (/gradient\(/i.test(layer)) {
+        const paint = cssGradient(layer, box);
+        // La pintura generada ocupa toda la caja de Jav. Desvela los orígenes/recortes que cambian la geometría.
+        if (paint) {
+          (style.backgrounds ??= []).push(paint);
+          if ((size && size !== "auto" && size !== "auto auto" && size !== "100% 100%") || paddedOrigin || clipped) issue("background");
+        } else {
+          const color = cssGradientFallback(layer);
+          if (color !== null) {
+            (style.backgrounds ??= []).push({ type: "solid", color });
+            gradient = true;
+          }
+          issue("background");
+        }
+        painted = true;
+      } else {
+        issue("background");
         painted = true;
       }
     }
@@ -315,6 +439,8 @@ export function webStyleOf(doc: SnapshotDocument, layout: number, opts: WebStyle
   }
   const radius = radiusOf(doc, layout, box);
   if (radius) style.radius = radius;
+  if (hasEllipticalRadius(doc, layout, box)) issue("radius");
+  if (border && BORDER_SIDES.some((side) => !noLine(st(doc, layout, styleProp(side))) && !["solid", "dashed", "dotted"].includes(st(doc, layout, styleProp(side))))) issue("border");
   const shadows = shadowsOf(st(doc, layout, "box-shadow"));
   if (shadows.length > 0) {
     style.shadows = shadows;
@@ -322,16 +448,32 @@ export function webStyleOf(doc: SnapshotDocument, layout: number, opts: WebStyle
   }
   const opacityRaw = st(doc, layout, "opacity");
   const opacity = opacityRaw === "" ? 1 : px(opacityRaw);
-  if (opacity < 1) style.opacity = Math.max(0, opacity);
+  if (opacity < 1) {
+    style.opacity = Math.max(0, opacity);
+    painted = true;
+  }
   if (webClipsOverflow(doc, layout)) style.clipsContent = true;
   const blur = blurOf(st(doc, layout, "filter"));
-  if (blur > 0) style.blur = blur;
+  if (blur > 0) {
+    style.blur = blur;
+    painted = true;
+  }
+  if (webFilterEffect(st(doc, layout, "filter")) === "filter" || has("backdrop-filter") && !SIMPLE_BLUR.test(st(doc, layout, "backdrop-filter"))) issue("filter");
+  const ox = st(doc, layout, "overflow-x"), oy = st(doc, layout, "overflow-y");
+  if (style.clipsContent && (ox === "visible" || oy === "visible")) issue("clip");
+  if (has("mix-blend-mode")) {
+    const blend = BLEND_MODES.find((mode) => mode === st(doc, layout, "mix-blend-mode"));
+    if (blend) style.blendMode = blend;
+    else issue("blend");
+  }
+  if (/^(?:grid|inline-grid)$/.test(st(doc, layout, "display"))) issue("grid");
   const backdrop = blurOf(st(doc, layout, "backdrop-filter"));
   if (backdrop > 0) {
     style.backdropBlur = backdrop;
+    if (backdrop > MAX_BLUR) issue("filter");
     painted = true;
   }
-  return { style, painted, gradient };
+  return { style, painted: painted || !!style.issues?.length || !!style.blendMode || !!style.clipsContent, gradient };
 }
 
 /**
@@ -341,8 +483,7 @@ export function webStyleOf(doc: SnapshotDocument, layout: number, opts: WebStyle
 export function webImageOf(doc: SnapshotDocument, node: number, images: WebImageList): number {
   const current = doc.nodes.currentSourceURL.get(node);
   if (current) {
-    const idx = images.add(current);
-    if (idx >= 0) return idx;
+    return images.add(current);
   }
   const src = doc.nodes.attrs[node]?.src;
   return src ? images.add(src) : -1;
@@ -358,7 +499,7 @@ export function webFitOf(doc: SnapshotDocument, layout: number): "cover" | "cont
 
 /** Familias de `font-family` computado, sin comillas ni control, ≤ 8 × 80. */
 function familiesOf(raw: string): string[] {
-  return splitTop(raw.slice(0, 4000), 32)
+  return splitCssList(raw.slice(0, 4000), 32)
     .map((f) =>
       f
         .replace(/^\s*(["'])(.*)\1\s*$/, "$2")
@@ -381,16 +522,17 @@ export function webFontOf(doc: SnapshotDocument, layout: number): WebFont {
   const at = styledLayoutOf(doc, layout);
   const get = (p: SnapshotStyle) => (at >= 0 ? st(doc, at, p) : "");
   const ta = get("text-align");
+  const rtl = get("direction") === "rtl";
   const align: WebFont["align"] =
     ta === "center" || ta === "-webkit-center"
       ? "center"
-      : ta === "right" || ta === "end" || ta === "-webkit-right"
+      : ta === "right" || (ta === "end" && !rtl) || (ta === "start" && rtl) || ta === "-webkit-right"
         ? "right"
         : ta === "justify"
           ? "justify"
           : "left";
   const tt = get("text-transform");
-  const deco = get("text-decoration-line");
+  const deco = decorationOf(doc, at);
   const fs = get("font-style");
   const weight = px(get("font-weight"));
   const lh = get("line-height");
@@ -410,12 +552,48 @@ export function webFontOf(doc: SnapshotDocument, layout: number): WebFont {
   };
 }
 
+/** La caja aporta su propia decoración aunque impida que la de sus ancestros llegue al texto. */
+function decorationOf(doc: SnapshotDocument, at: number): string {
+  for (let l = at, i = at < 0 ? -1 : doc.layout.node[at]!, steps = 0; i >= 0 && steps < 64; i = doc.nodes.parent[i]!, l = i < 0 ? -1 : doc.layout.firstOfNode[i]!, steps++) {
+    if (l < 0) continue;
+    const display = st(doc, l, "display");
+    if (display === "contents") continue;
+    const decoration = st(doc, l, "text-decoration-line");
+    if (decoration && decoration !== "none") return decoration;
+    const position = st(doc, l, "position");
+    const float = st(doc, l, "float");
+    if (position === "absolute" || position === "fixed" || (float && float !== "none") ||
+        /^(?:inline-(?:block|flex|grid|table)|inline (?:flow-root|flex|grid|table))$/.test(display)) break;
+  }
+  return "";
+}
+
 /** Clave de estilo de un tramo: lo que hace que dos tramos se vean distintos (v1 `mixedStyle` + interletraje). */
 export function webFontKey(f: WebFont): string {
-  return [f.families.join(","), f.size, f.weight, f.italic ? 1 : 0, f.color, f.decoration, f.letterSpacing].join("|");
+  return [f.families.join(","), f.size, f.weight, f.italic ? 1 : 0, f.color, f.decoration, f.letterSpacing, f.lineHeight, f.transform].join("|");
 }
 
 // ─── Flex ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+const SIZE_LIMIT_PROPS = [["minWidth", "min-width"], ["maxWidth", "max-width"], ["minHeight", "min-height"], ["maxHeight", "max-height"]] as const;
+
+/** Límites absolutos del CSS, convertidos a la caja de borde que mide el snapshot. */
+export function webSizeLimitsOf(doc: SnapshotDocument, layout: number): WebSizeLimits | undefined {
+  const sizing = st(doc, layout, "box-sizing");
+  if (sizing === "") return undefined;
+  let values: WebSizeLimits | undefined;
+  let insets: WebFlex["pad"] | undefined;
+  for (const [key, prop] of SIZE_LIMIT_PROPS) {
+    const raw = st(doc, layout, prop);
+    if (!/^(?:\d+(?:\.\d+)?|\.\d+)px$/.test(raw)) continue;
+    const n = px(raw);
+    if (n === 0 && key.startsWith("min")) continue;
+    insets ??= sizing === "content-box" ? webFieldLookOf(doc, layout).pad : [0, 0, 0, 0];
+    const padding = key.endsWith("Width") ? insets[1] + insets[3] : insets[0] + insets[2];
+    (values ??= {})[key] = r2(n + padding);
+  }
+  return values;
+}
 
 const FLEX_DIRS = ["row", "column", "row-reverse", "column-reverse"] as const;
 

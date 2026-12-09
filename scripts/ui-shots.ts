@@ -12537,7 +12537,7 @@ const reply025 = (msgs: In025[]) => {
   return m?.raw ? (JSON.parse(m.raw) as Record<string, unknown>) : null;
 };
 
-type WebNode025 = { id: string; type: string; name?: string; x?: number; y?: number; width?: number; height?: number; src?: string; text?: string; layout?: string; fontWeight?: number; children?: WebNode025[] };
+type WebNode025 = { id: string; type: string; fill?: unknown; name?: string; x?: number; y?: number; width?: number; height?: number; src?: string; text?: string; layout?: string; fontWeight?: number; children?: WebNode025[] };
 /**
  * Nodo importado entero (getNodes recorta a 10 niveles: suficiente para la fixture) con cajas absolutas respecto al
  * frame. Con `p`, las cajas salen del canvas pintado (los hijos de un auto layout no guardan x/y: los coloca Jav).
@@ -12981,9 +12981,12 @@ function states025(): Record<string, ShotState> {
       expect(NAME, toast.includes(want) && warnings.length >= 2, `aviso «${toast}» (esperaba «${want}», avisos ${JSON.stringify(warnings)})`);
       const tip = await toastTips23(p);
       expect(NAME, warnings.every((x) => tip.includes(x)), `tip del aviso: «${tip}»`);
-      expect(NAME, warnings.some((x) => /familia de fuente no está en Google Fonts/.test(x)) && warnings.some((x) => /degradado/.test(x)) && !warnings.some((x) => /estilos mezclados/.test(x)), `avisos esperados (fuente, degradado; sin mezclados): ${JSON.stringify(warnings)}`);
+      expect(NAME, warnings.some((x) => /familia de fuente no está en Google Fonts/.test(x)) && !warnings.some((x) => /degradado.*color sólido|estilos mezclados/.test(x)), `avisos de la conversión del hero y su fuente: ${JSON.stringify(warnings)}`);
       // Árbol: capas, imágenes, logo.
       const { root, flat } = await tree025(id, p);
+      const gradient = flat.flatMap(n => fxPaints(n.fill)).find(paint => paint.type === "linear" &&
+        ["#0362f3", "#b98cff"].every(color => JSON.stringify(paint.stops).toLowerCase().includes(color)));
+      expect(NAME, !!gradient, "el hero conserva las dos paradas del degradado editable");
       // Auto layout inferido (cabecera, fotos y precios son flex) y el párrafo con <strong> en tramos con su estilo.
       const layouts = flat.filter((n) => n.layout === "horizontal").map((n) => n.name ?? n.type);
       expect(NAME, layouts.includes("Cabecera") && layouts.length >= 3, `auto layout: ${JSON.stringify(layouts)}`);

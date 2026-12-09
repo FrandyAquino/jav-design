@@ -14,10 +14,8 @@
  *    nunca a consola ni a respuestas).
  * 3. `SNAPSHOT_STYLES` / `SNAPSHOT_CAPTURE_PARAMS` / `SNAPSHOT_LIMITS`: la petición fija y los topes (C1, C4).
  *
- * Estable: cambiar el orden de `SNAPSHOT_STYLES` cambia el significado de `styles[i]` (las columnas van en el
- * orden de la petición) e invalida los snapshots grabados de `tests/fixtures/web-capture/snapshots/`. Añadir una
- * propiedad exige volver a grabarlos con `scripts/web-capture/record-snapshots.ts` (que comprueba que Chrome la
- * acepta) y pasar `tests/core/web/snapshot/snapshotTypes.test.ts`.
+ * Estable: las grabaciones originales corresponden al prefijo de 57 columnas. Las propiedades nuevas se
+ * añaden al final, y el lector reconoce exclusivamente ese prefijo histórico y el contrato actual.
  */
 import { WEB_LIMITS, WEB_LIMITS_LANE, WEB_MAX_COORD } from "../webTree.ts";
 
@@ -26,7 +24,7 @@ import { WEB_LIMITS, WEB_LIMITS_LANE, WEB_MAX_COORD } from "../webTree.ts";
 /**
  * Propiedades computadas que se piden, **todas longhands** (D2). Nunca `--custom` ni shorthands: una propiedad
  * desconocida para el motor hace fallar **toda** la llamada (`captureSnapshot` responde con error). Una variable
- * CSS, si alguna vez hace falta, se lee desde el ayudante. ≤ 60 entradas; la prueba la compara con una lista
+ * CSS, si alguna vez hace falta, se lee desde el ayudante. ≤ 78 entradas; la prueba la compara con una lista
  * blanca de longhands y el grabador comprueba que Chrome la acepta entera.
  */
 export const SNAPSHOT_STYLES = [
@@ -96,7 +94,31 @@ export const SNAPSHOT_STYLES = [
   // (sin ella no hay flecha en un `<select>` ni casilla nativa).
   "accent-color",
   "appearance",
+  // Fidelidad visual. Mantener las columnas históricas arriba en su orden.
+  "object-position",
+  "background-position-x",
+  "background-position-y",
+  "background-repeat",
+  "background-origin",
+  "background-clip",
+  "clip-path",
+  "mask-image",
+  "mix-blend-mode",
+  "flex-grow",
+  "flex-shrink",
+  "flex-basis",
+  "content",
+  "direction",
+  "box-sizing",
+  "min-width",
+  "max-width",
+  "min-height",
+  "max-height",
+  "clip",
+  "float",
 ] as const;
+
+export const SNAPSHOT_RECORDED_STYLE_COUNT = 57;
 
 export type SnapshotStyle = (typeof SNAPSHOT_STYLES)[number];
 
