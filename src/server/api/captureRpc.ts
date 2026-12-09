@@ -40,6 +40,7 @@ const HOST_RE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.(?:[a-z0-9](?:[a-
 const MAX_HOST_CHARS = 253 + 6;
 
 export interface CaptureTakeRequest {
+  operationId?: string;
   targetKey?: string;
   region: CaptureRegionKind;
   delayMs: CaptureDelay;
@@ -73,13 +74,14 @@ export interface CaptureGhost {
 
 export interface CaptureTakeHooks {
   signal: AbortSignal;
+  assertCurrent?(): void;
   onCountdown?(seconds: number): void;
   onGhost?(ghost: CaptureGhost): void;
   onStep?(step: CaptureStep): void;
 }
 
 export interface CaptureRpcDeps {
-  session: Pick<LiveCaptureSession, "take">;
+  session: Pick<LiveCaptureSession, "take" | "captureGuard">;
   /** `createWebCommit(...)` con el `batch`, los adjuntos y las fuentes de `createRpc`. */
   commit: WebCommit;
   /** El `findSpace` de `createRpc`. */
@@ -177,6 +179,13 @@ export function createCaptureRpc(deps: CaptureRpcDeps) {
     if (typeof target?.docId !== "string" || !target.docId || typeof target.pageId !== "string" || !target.pageId) throw new CaptureError("convert");
     const { docId, pageId } = target;
     const region = req.region;
+    const sourceGuard = session.captureGuard?.(owner);
+    const assertCurrent = () => {
+      signal.throwIfAborted();
+      hooks.assertCurrent?.();
+      sourceGuard?.();
+    };
+    assertCurrent();
 
     // Cuenta atrás por segundos: cancelable sin tocar Chrome.
     for (let s = Math.round(req.delayMs / 1000); s > 0; s--) {
@@ -184,7 +193,7 @@ export function createCaptureRpc(deps: CaptureRpcDeps) {
       safe(hooks.onCountdown, s);
       await wait(1000, signal);
     }
-    signal.throwIfAborted();
+    assertCurrent();
 
     let last: CaptureStep | null = null;
     const step = (s: CaptureStep) => {
@@ -226,7 +235,7 @@ export function createCaptureRpc(deps: CaptureRpcDeps) {
     let result: LiveCaptureResult;
     try {
       [result] = await Promise.all([
-        session.take(owner, { region, ...(req.targetKey ? { targetKey: req.targetKey } : {}) }, {
+        session.take(owner, { region, ...(req.operationId ? { operationId: req.operationId } : {}), ...(req.targetKey ? { targetKey: req.targetKey } : {}) }, {
           signal,
           onStep: step,
           onGhost: (g) => {
@@ -242,7 +251,7 @@ export function createCaptureRpc(deps: CaptureRpcDeps) {
       ghostDone = true;
     }
     const at = await spaceP;
-    signal.throwIfAborted();
+    assertCurrent();
 
     const host = captureHostOf(result.host);
     const tree = result.tree;
@@ -273,6 +282,8 @@ export function createCaptureRpc(deps: CaptureRpcDeps) {
       },
       {
         signal,
+        assertCurrent,
+        operationId: req.operationId,
         onImages: () => step("images"),
         onInsert: () => step("insert"),
         onComponents: (k) => {

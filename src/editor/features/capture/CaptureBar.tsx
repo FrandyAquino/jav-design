@@ -5,6 +5,9 @@ import {
   cancelCapture,
   cancelCapturePick,
   closeCapture,
+  confirmCaptureReviewed,
+  availableCaptureReview,
+  captureSourceBlocked,
   escapeCapture,
   getCapture,
   openCaptureFolder,
@@ -38,6 +41,8 @@ import {
   pickTip,
   REGION_OPTIONS,
   regionOptions,
+  readinessText,
+  regionLabel,
   REOPEN_LABEL,
   showCancel,
   stepText,
@@ -96,6 +101,8 @@ export function CaptureDockedBar() {
 function Bar({ docked }: { docked: boolean }) {
   const s = useSyncExternalStore(subscribeCapture, getCapture);
   const connected = useEditor((st) => st.connected);
+  const docId = useEditor((st) => st.docId);
+  const pageId = useEditor((st) => st.pageId);
   const hasDoc = useEditor((st) => !!st.docId);
   // Sin conexión, App pinta una banda de 32 px arriba del canvas: la barra baja como `InteractBar`.
   const offline = useEditor((st) => !st.connected && !!st.doc);
@@ -148,7 +155,7 @@ function Bar({ docked }: { docked: boolean }) {
   const blocker = captureBlocker(s, { connected, hasDoc }) ?? embeddedBlocker(s);
   const error = errorBlock(s, status, busy || s.interrupted);
   const blocked = s.browser === "open" ? blockedText(s.blocked) : null;
-  const loadFailed = embedded ? loadErrorText(s.loadError) : null;
+  const loadFailed = embedded && !s.readiness ? loadErrorText(s.loadError) : null;
   const look = captureButtonLook(s.phase, status, blocker);
 
   const capture = () => {
@@ -169,6 +176,10 @@ function Bar({ docked }: { docked: boolean }) {
     else capture();
   };
 
+  const retry = s.retry && !busy && s.retry.region === s.region && s.retry.generation === s.readiness?.generation &&
+    (s.region !== "element" || s.retry.key === s.pickedKeys.at(-1)) && s.retry.target.docId === docId && s.retry.target.pageId === pageId;
+  const review = useEditor(editor => availableCaptureReview(s, editor));
+  const missing = review === "missingDocument" || review === "missingPage";
   const captureButton = look !== "hidden" && (
     <Button
       type="button"
@@ -181,15 +192,15 @@ function Bar({ docked }: { docked: boolean }) {
       onClick={capture}
     >
       {look === "busy" && <Loader2 size={14} aria-hidden className="shrink-0 animate-spin" />}
-      {captureButtonLabel(s.phase)}
+      {retry ? `Reintentar · ${regionLabel(s.region)}` : captureButtonLabel(s.phase)}
     </Button>
   );
   const actions = (
     <>
       {captureButton}
       {showCancel(s.phase) && (
-        <Button type="button" size="md" variant="secondary" className="shrink-0" onClick={() => cancelCapture()}>
-          {CANCEL_LABEL}
+        <Button type="button" size="md" variant="secondary" className="shrink-0" disabled={s.canceling} onClick={() => cancelCapture()}>
+          {s.canceling ? "Cancelando…" : CANCEL_LABEL}
         </Button>
       )}
     </>
@@ -285,6 +296,14 @@ function Bar({ docked }: { docked: boolean }) {
           </div>
         )}
 
+        {s.browser === "open" && s.readiness && (s.url || s.readiness.phase !== "empty") && (
+          <p role="status" className={embedded && (s.readiness.phase === "loading" || s.readiness.phase === "failed" || (s.readiness.phase === "stopped" && !s.readiness.usable)) ? "sr-only" : "px-2.5 py-1 text-[12px] text-fg"}>{readinessText(s.readiness)}</p>
+        )}
+        {s.uncertain && <div className="flex flex-wrap items-center gap-2 px-2.5 py-1.5 text-[12px] text-fg">
+          <span role="status">{missing ? (review === "missingPage" ? "La página de destino ya no está en el documento." : "El documento de destino ya no aparece en la lista sincronizada.") + " El resultado sigue sin confirmar." : s.recovery === "checking" ? "Comprobando si se insertó la captura…" :
+            "Resultado sin confirmar. Revisa las capas en la página de destino antes de volver a importar."}</span>
+          {(missing || s.recovery === "review") && <Button type="button" size="sm" variant="secondary" disabled={!review} onClick={() => { if (review) void confirmCaptureReviewed(review); }}>{missing ? "Descartar resultado sin confirmar" : "Ya revisé las capas"}</Button>}
+        </div>}
         {running && <StepFooter step={s.step} seconds={elapsedSeconds(s.startedAt, now)} />}
 
         {embedded && s.addressProblem && !error && <ErrorLine id={ADDRESS_PROBLEM_ID} text={s.addressProblem} />}
@@ -312,7 +331,8 @@ function EmbeddedRows({ s, counter, busy, actions, close }: { s: CaptureState; c
     setFolderPending(true);
     void openCaptureFolder().finally(() => setFolderPending(false));
   };
-  const pickBlocked = !s.picking && (busy || s.devtools);
+  const sourceBlocked = captureSourceBlocked(s);
+  const pickBlocked = !s.picking && (busy || s.devtools || sourceBlocked);
   return (
     <>
       <div className="flex min-w-0 items-center gap-1 p-1.5">
@@ -327,7 +347,7 @@ function EmbeddedRows({ s, counter, busy, actions, close }: { s: CaptureState; c
           aria-label={PICK_LABEL}
           aria-pressed={s.picking}
           aria-disabled={pickBlocked ? true : undefined}
-          data-tip={s.devtools && !s.picking ? `${PICK_LABEL}. ${embeddedBlocker(s)}` : pickTip(s)}
+          data-tip={sourceBlocked && !s.picking ? captureBlocker(s, { connected: true, hasDoc: true }) ?? undefined : s.devtools && !s.picking ? `${PICK_LABEL}. ${embeddedBlocker(s)}` : pickTip(s)}
           onClick={() => {
             if (s.picking) cancelCapturePick();
             else if (!pickBlocked) pickCaptureElement();
@@ -347,6 +367,7 @@ function EmbeddedRows({ s, counter, busy, actions, close }: { s: CaptureState; c
           device={s.device}
           folder={{ label: s.folderLabel, onOpen: openFolder }}
         />
+        {s.retry?.region === "element" && !s.picked && <span className="text-[12px] text-muted">Vuelve a elegir el elemento para reintentar.</span>}
         {actions}
       </div>
       )}

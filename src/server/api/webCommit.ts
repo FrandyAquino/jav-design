@@ -1,6 +1,6 @@
 import { EDITOR_SIGNATURE } from "../../core/agents/signature.ts";
 import { createHash } from "node:crypto";
-import { MAX_CANVAS_BATCH_BYTES, MAX_CANVAS_IMAGE_BYTES } from "../../core/agents/chat.ts";
+import { MAX_ATTACHMENT_SIDE, MAX_CANVAS_BATCH_BYTES, MAX_CANVAS_IMAGE_BYTES } from "../../core/agents/chat.ts";
 import { encodeBase64, sniffFont } from "../../core/model/fontInfo.ts";
 import type { FontInput } from "../../core/model/fontsPatch.ts";
 import { sniffImage } from "../../core/model/imageInfo.ts";
@@ -14,6 +14,8 @@ import { capturePageName, MAX_WEB_WARNINGS, WEB_WARNINGS, webImportOp, type WebI
 import { isValidatedWebTree, parseWebTree, WEB_LIMITS, WEB_LIMITS_LANE, webTreeCutByNodes, WebTreeError, type WebTree } from "../../core/web/webTree.ts";
 import { isLaneTree, markLaneTree } from "../web/extractV2.ts";
 import { FONT_CAPTURE_LIMITS } from "../web/fonts.ts";
+import { resolveAttachmentSources } from "../storage/attachments.ts";
+import { CaptureError } from "../web/captureSource.ts";
 import type { CapturedFont, CapturedImage } from "../web/types.ts";
 import { BATCH_WEB_IMPORT, WebFontConflict, BATCH_LANE, IMPORT_LANE_ENABLED } from "./batchGuard.ts";
 import type { ImportWebResult, WebRpcDeps } from "./webRpc.ts";
@@ -103,6 +105,8 @@ export interface CommitInput {
 
 export interface CommitHooks {
   signal?: AbortSignal;
+  assertCurrent?(): void;
+  operationId?: string;
   /** Justo antes de copiar las imágenes (paso `images`). */
   onImages?(): void;
   /** Justo antes de convertir e insertar (paso `insert`). */
@@ -123,6 +127,29 @@ const isSvgText = (text: string) => {
 };
 
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+
+/** Los rásteres de una toma viven solo mientras se prepara su lote. */
+function stagedImages() {
+  const entries = new Map<string, { bytes: Uint8Array; type: string }>();
+  return {
+    async info(id: string) {
+      const entry = entries.get(id);
+      return entry ? { bytes: entry.bytes.byteLength } : null;
+    },
+    async dataUri(id: string, max: number) {
+      const entry = entries.get(id);
+      if (!entry || entry.bytes.byteLength > max) throw new CaptureError("convert");
+      return `data:image/${entry.type};base64,${Buffer.from(entry.bytes).toString("base64")}`;
+    },
+    async save(bytes: Uint8Array) {
+      const info = sniffImage(bytes);
+      if (!info || info.width > MAX_ATTACHMENT_SIDE || info.height > MAX_ATTACHMENT_SIDE) throw new CaptureError("convert");
+      const id = sha256(bytes).slice(0, 32);
+      entries.set(id, { bytes, type: info.type });
+      return { id, width: info.width, height: info.height };
+    },
+  };
+}
 
 /**
  * Imágenes que cargó la página → mapa para la conversión. SVG por contenido (nunca por tipo declarado) → vectores;
@@ -293,7 +320,9 @@ export function createWebCommit(deps: WebCommitDeps): WebCommit {
     const newPage = pageLabel !== null;
 
     call(hooks.onImages);
-    const images = await imagesOf(tree, input.images, attachments);
+    hooks.assertCurrent?.();
+    const staged = hooks.assertCurrent ? stagedImages() : null;
+    const images = await imagesOf(tree, input.images, staged ?? attachments);
     hooks.signal?.throwIfAborted();
 
     call(hooks.onInsert);
@@ -329,7 +358,7 @@ export function createWebCommit(deps: WebCommitDeps): WebCommit {
         // Primero de los avisos (explica dónde está el resultado), dentro del máximo.
         warnings = [WEB_WARNINGS.page(pageLabel!), ...warnings].slice(0, MAX_WEB_WARNINGS);
       }
-      const params: Params = { ops, intent: label, agent, ...at, [BATCH_WEB_IMPORT]: { fonts, signal: hooks.signal } };
+      const params: Params = { ops: staged ? await resolveAttachmentSources(ops, staged) : ops, intent: label, agent, ...at, [BATCH_WEB_IMPORT]: { fonts, signal: hooks.signal, assertCurrent: hooks.assertCurrent, operationId: hooks.operationId } };
       // El carril va como símbolo (imposible por JSON); `rpc.batch` lo lee y sube el tope de nodos creados.
       if (lane) (params as Record<PropertyKey, unknown>)[BATCH_LANE] = "import";
       let result: { bindings?: Record<string, string> };
@@ -343,7 +372,7 @@ export function createWebCommit(deps: WebCommitDeps): WebCommit {
         hooks.signal?.throwIfAborted();
         result = (await batch(params)) as { bindings?: Record<string, string> };
       } catch (e) {
-        if (e instanceof WebFontConflict || hooks.signal?.aborted) throw e;
+        if (e instanceof CaptureError || e instanceof WebFontConflict || hooks.signal?.aborted) throw e;
         // S10: un error de validación podría citar un valor del nodo (texto de la página): entonces, genérico.
         const message = errorMessage(e);
         const leaks = [...stringsOf(op.node, new Set())].some((s) => message.includes(s));

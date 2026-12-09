@@ -130,7 +130,7 @@ test("navegación: motivos de Atrás/Adelante/Recargar y tooltip con el motivo t
   assert.equal(navBlocker("back", { ...s, canBack: false }), NO_BACK_REASON);
   assert.equal(navBlocker("reload", s), null);
   assert.equal(navBlocker("reload", { ...s, navigating: true }), "Cargando la página…");
-  assert.equal(navBlocker("reload", { ...s, phase: "running" }), BUSY_REASON);
+  assert.equal(navBlocker("reload", { ...s, phase: "running" }), null);
   assert.equal(navTip("Adelante", NO_FORWARD_REASON), "Adelante. No hay página siguiente");
   assert.equal(navTip("Atrás", null), "Atrás");
 });

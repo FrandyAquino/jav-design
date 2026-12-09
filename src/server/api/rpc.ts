@@ -19,7 +19,7 @@ import { exportPrototypeHtml } from "../../core/export/prototypeHtml.ts";
 import { isNodeIdParam } from "../../core/model/safe.ts";
 import { createDeckRpc } from "./decksRpc.ts";
 import { foldText } from "../../core/model/text.ts";
-import { BATCH_WEB_IMPORT, WebFontConflict, BATCH_GUARD, BATCH_LANE, BATCH_RESULT_GUARD, LANE_PARAM_MESSAGE, laneMaxCreated, type BatchLane } from "./batchGuard.ts";
+import { BATCH_WEB_IMPORT, WebFontConflict, BATCH_GUARD, BATCH_LANE, BATCH_RESULT_GUARD, LANE_PARAM_MESSAGE, laneMaxCreated, type BatchLane, type WebImportBatch } from "./batchGuard.ts";
 import { createHash } from "node:crypto";
 import { createHomePreviewRpc } from "./homePreview.ts";
 import { exportHtml } from "../../core/export/exportHtml.ts";
@@ -107,7 +107,7 @@ export interface ScreenshotRequest {
 /** Aviso cuando `expand: true` no aplica (sin `id` o con `context`); el editor no lo ve porque no se le reenvía. */
 export const EXPAND_IGNORED = "expand solo se aplica con id y context 0; se ignoró";
 
-type Params = Record<string, unknown> & { [EDITOR_CONTEXT]?: EditorContextScope; [BATCH_GUARD]?: (doc: JavDocument) => void; [BATCH_RESULT_GUARD]?: (before:JavDocument, after:JavDocument) => Promise<void> | void; [BATCH_LANE]?: BatchLane; [BATCH_WEB_IMPORT]?: { fonts: FontInput[]; signal?: AbortSignal }; [PPTX_ABORT]?: AbortSignal; [CODE_ABORT]?: AbortSignal };
+type Params = Record<string, unknown> & { [EDITOR_CONTEXT]?: EditorContextScope; [BATCH_GUARD]?: (doc: JavDocument) => void; [BATCH_RESULT_GUARD]?: (before:JavDocument, after:JavDocument) => Promise<void> | void; [BATCH_LANE]?: BatchLane; [BATCH_WEB_IMPORT]?: WebImportBatch; [PPTX_ABORT]?: AbortSignal; [CODE_ABORT]?: AbortSignal };
 type Handler = (params: Params) => Promise<unknown>;
 
 const str = (v: unknown, name: string): string => {
@@ -924,7 +924,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
           summary: intent + feedSummary(result.doc, result.entries, result.bindings),
           nodeIds: effective,
           pageId: feedPage(result.doc, effective, result.pages, page.id),
-        }, web?.signal);
+        }, web?.signal, web?.assertCurrent);
         if (!committed) throw new Error("El documento cambió antes de confirmar el lote.");
         const warnings = [...varWarnings, ...result.warnings, ...fontWarnings(result.doc, ops), ...fillOnTextWarnings(result.doc, ops)];
         return { summary, created, bindings: result.bindings, changed: result.changed, warnings, pages: result.pages,

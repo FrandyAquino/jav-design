@@ -145,7 +145,7 @@ function control(c) {
     send({ method: "Target.attachedToTarget", sessionId: c.parent, params: { sessionId: c.sessionId, targetInfo: { targetId: c.targetId, type: "worker", url: c.url || "https://example.com/w.js", attached: true }, waitingForDebugger: true } });
   } else if (c.do === "navigate") {
     const t = tabs.find((x) => x.targetId === c.targetId);
-    if (t) { t.url = c.url; send({ method: "Target.targetInfoChanged", params: { targetInfo: pageInfo(t) } }); }
+    if (t) { t.url = c.url; if (/^https?:/.test(t.url)) send({ method:"Page.frameNavigated", sessionId:t.sessionId, params:{frame:{id:t.targetId,url:t.url}} }); send({ method: "Target.targetInfoChanged", params: { targetInfo: pageInfo(t) } }); }
   } else if (c.do === "focus") {
     send({ method: "Runtime.bindingCalled", sessionId: c.sessionId, params: { name: c.name || "__javCaptureFocus", payload: "", executionContextId: 9 } });
   } else if (c.do === "destroy") {
@@ -264,7 +264,9 @@ async function handle(m, replay) {
         break;
       }
       reply(m, { frameId: "F1", loaderId: "L1" });
-      await Promise.all((cfg.subresources || []).map((s) => paused(s.url, s.type, s.frame, s.method)));
+      const assets = Promise.all((cfg.subresources || []).map((s) => paused(s.url, s.type, s.frame, s.method)));
+      send({ method: "Page.domContentEventFired", sessionId: "S1", params: { timestamp: 1 } });
+      await assets;
       send({ method: "Page.loadEventFired", sessionId: "S1", params: { timestamp: 1 } });
       return;
     }
@@ -273,6 +275,7 @@ async function handle(m, replay) {
       // Una evaluación mientras el ayudante sigue colgado queda en cola detrás de él, como en una pestaña real.
       if (hung) return void queued.push(m);
       const e = String(p.expression);
+      if (e.includes("javReadinessSample")) return reply(m, { result: { type: "object", value: { usable: true, signature: "10-20", pending: 0, failed: 0 } } });
       if (e.includes("probeSelector")) return reply(m, { result: { type: "string", value: cfg.probe || "ok" } });
       if (e.includes("extractPage")) return reply(m, { result: { type: "string", value: cfg.treeSize ? "x".repeat(cfg.treeSize) : cfg.tree } });
       if (e.includes("countElements")) {

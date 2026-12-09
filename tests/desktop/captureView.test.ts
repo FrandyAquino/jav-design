@@ -793,3 +793,28 @@ test("inspección nativa: consume el clic, agrupa movimientos y permite la rueda
   assert.equal(mouse("mouseUp", 9), false);
   t.view.close();
 });
+
+test("navegación nativa distingue redirección, error HTTP principal, SPA y detención", async () => {
+  const t = open();
+  await tick();
+  const url = "https://example.com/";
+  assert.equal(t.view.navigate(url), true);
+  const first = t.view.state().navigation!.generation;
+  t.c.emit("did-start-navigation", { isMainFrame: true, url });
+  t.c.emit("will-redirect", { isMainFrame: true, url: url + "fin", preventDefault() {} });
+  t.c.emit("did-navigate", {}, url + "fin", 404);
+  assert.deepEqual(t.view.state().navigation, { generation: first, phase: "failed", reason: "http", status: 404 });
+  t.c.emit("did-start-navigation", { isMainFrame: true, url });
+  t.c.emit("did-navigate", {}, url, 200);
+  t.c.emit("did-navigate-in-page", {}, url + "#1", true);
+  const route = t.view.state().navigation!;
+  assert.equal(route.phase, "committed");
+  assert.equal(route.generation, first + 2);
+  t.c.emit("did-fail-load", {}, -105, "", url, false);
+  assert.equal(t.view.state().navigation, route);
+  t.view.reload();
+  t.view.stop?.();
+  t.c.emit("did-navigate", {}, url + "#1", 200);
+  assert.equal(t.view.state().navigation!.phase, "stopped");
+  t.view.close();
+});

@@ -342,12 +342,11 @@ const captureMessages = captureSession && captureSettings
       settings: captureSettings,
       ...(captureHistory ? { history: captureHistory } : {}),
       // Documento activo y la página de este socket (o la activa), fijados en el momento de `take`.
-      async targetOf(ws) {
+      targetOf(ws) {
         const docId = store.active;
-        const doc = await store.get(docId);
         const peer = hub.humans.get(ws);
-        const own = peer?.docId === docId && typeof peer.pageId === "string" && doc.pages.some((p) => p.id === peer.pageId) ? peer.pageId : null;
-        return { docId, pageId: own ?? store.activePage(docId) };
+        const preferred = peer?.docId === docId ? peer.pageId : undefined;
+        return { docId, pageId: store.activePage(docId, preferred ?? undefined) };
       },
     })
   : undefined;

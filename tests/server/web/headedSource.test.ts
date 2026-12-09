@@ -297,6 +297,7 @@ test("Emulation.setFocusEmulationEnabled al adjuntar cada pestaña (también las
   }
   assert.equal(cmds.some((x) => x.method === "Emulation.setFocusEmulationEnabled" && x.sessionId === "SW1"), false, "un worker no es una pestaña");
   const before = cmds.filter((x) => x.method === "Emulation.setFocusEmulationEnabled").length;
+  await waitFor(() => c.session.view().readiness?.phase === "ready");
   await c.session.take(me, { region: "viewport" }, hooks());
   assert.equal(c.commands().filter((x) => x.method === "Emulation.setFocusEmulationEnabled").length, before, "take no toca el foco");
   await c.session.dispose();
@@ -314,6 +315,7 @@ test("pestaña objetivo = la última activada (foco del mundo aislado), sin mira
   // Un aviso con otro nombre (la página no puede llamar al binding, pero por si acaso) no cuenta.
   sendControl(c.headed, { do: "focus", sessionId: "S2", name: "otraCosa" });
   await new Promise((r) => setTimeout(r, 60));
+  await waitFor(() => c.session.view().readiness?.phase === "ready");
   const result = await c.session.take(me, { region: "viewport" }, hooks());
   assert.equal(result.host, "example.com");
   const snap = c.commands().find((x) => x.method === "DOMSnapshot.captureSnapshot");
@@ -335,6 +337,7 @@ test("pestaña de fondo que navega sola (redirección) con todas «hidden»: no 
   sendControl(c.headed, { do: "navigate", targetId: "T2", url: "https://otra.example/tres" });
   await waitFor(() => c.session.view().url === "otra.example/tres");
   assert.equal(c.session.view().url, "otra.example/tres");
+  await waitFor(() => c.session.view().readiness?.phase === "ready");
   const result = await c.session.take(me, { region: "viewport" }, hooks());
   assert.equal(result.host, "otra.example");
   assert.equal(c.commands().find((x) => x.method === "DOMSnapshot.captureSnapshot")?.sessionId, "S2");
@@ -353,6 +356,7 @@ test("take: resultado sin canario, fantasma antes de convertir y nada del snapsh
   const me = Symbol("a");
   await c.session.open(me);
   const h = hooks();
+  await waitFor(() => c.session.view().readiness?.phase === "ready");
   const result = await c.session.take(me, { region: "viewport" }, h);
   assert.equal(h.ghosts, 1);
   assert.deepEqual(h.steps, ["snapshot", "convert"]);
@@ -377,6 +381,7 @@ test("take: noPage en about:blank, notHttp fuera de http(s) y dos a la vez → b
   sendControl(c.headed, { do: "navigate", targetId: "T1", url: "https://example.com/x" });
   await waitFor(() => c.session.view().url === "example.com/x");
   const ctrl = new AbortController();
+  await waitFor(() => c.session.view().readiness?.phase === "ready");
   const first = c.session.take(me, { region: "viewport" }, hooks(ctrl.signal));
   first.catch(() => {});
   await waitFor(() => c.commands().some((x) => x.method === "DOMSnapshot.captureSnapshot"));
@@ -390,6 +395,7 @@ test("salida de Chrome durante take → closedDuring y estado crashed", async ()
   const c = setup({ headed: { exitOnMethod: "DOMSnapshot.captureSnapshot", exitCode: 9 } });
   const me = Symbol("a");
   await c.session.open(me);
+  await waitFor(() => c.session.view().readiness?.phase === "ready");
   await assert.rejects(c.session.take(me, { region: "viewport" }, hooks()), isCode("closedDuring"));
   await waitFor(() => c.session.view().state === "crashed");
   assert.equal(c.session.view().state, "crashed");
@@ -549,4 +555,17 @@ test("Chrome que no responde a Browser.close: kill de respaldo dentro del tope",
   assert.equal(t.events[0], "kill");
   assert.equal(t.exit()?.signal, "SIGKILL");
   assert.equal(c.session.view().state, "closed");
+});
+
+test("una recarga de la misma URL invalida la captura anterior en Chrome con ventana", async () => {
+  const c = setup();
+  const owner = Symbol("editor");
+  await c.session.open(owner);
+  await waitFor(() => c.session.view().readiness?.phase === "ready");
+  const guard = c.session.captureGuard!(owner);
+  const initial = c.session.view().readiness!.generation;
+  sendControl(c.headed, { do: "navigate", targetId: "T1", url: c.headed.tabs![0]!.url });
+  await waitFor(() => c.session.view().readiness!.generation !== initial);
+  assert.throws(guard, isCode("canceled"));
+  await c.session.dispose();
 });

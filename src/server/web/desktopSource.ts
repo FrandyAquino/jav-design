@@ -31,6 +31,7 @@ import { type CdpParams, CdpClosedError } from "./cdp.ts";
 import type { DecoderPool, SnapshotDecoderJob } from "./decoderPool.ts";
 import { DESKTOP_MAIN_SESSION, type DesktopBridge, type DesktopConnection, type DesktopNotice } from "./desktopBridge.ts";
 import { hitInspectionTarget, inspectionConnected, inspectionPath, type InspectionEntry } from "./inspectionTarget.ts";
+import { createNavigationReadiness, decodeReadinessSample, READINESS_SAMPLE } from "./navigationReadiness.ts";
 import { captureLive } from "./liveExtract.ts";
 import { collectLiveResources, createResourceCollector, type ResourceCollector } from "./liveResources.ts";
 
@@ -227,6 +228,20 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
   let parenting = false;
   /** Sube con cada navegación del marco principal o cambio de página: un nodo elegido antes ya no vale. */
   let pageEpoch = 0;
+  const readiness = createNavigationReadiness();
+  let hasNavigation = false;
+  let nativeGeneration = -1;
+  let requestId = 0;
+  // La última orden efectivamente enviada: un intento rechazado durante DNS nunca llega a la vista.
+  let nativeRequestId = 0;
+  let awaitingStart = false;
+  let retryUrl: string | null = null;
+  let sampleContext: number | null = null;
+  let sampling = -1;
+  let nextSample = 0;
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const requests = new Set<string>();
+  let failedResources = 0;
   let groupSeq = 0;
   const nextGroup = () => `${PICK_GROUP_PREFIX}${++groupSeq}`;
   /**
@@ -257,8 +272,9 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     const open = state === "open";
     return {
       state,
-      url: open ? desktopViewUrlOf(rawUrl) : null,
+      url: open ? desktopViewUrlOf(retryUrl ?? rawUrl) : null,
       ...(open && blocked ? { blocked } : {}),
+      ...(hasNavigation && (open || state === "crashed") ? { readiness: readiness.state() } : {}),
       canBack: open && canBack,
       canForward: open && canForward,
       picked: open && picked !== null,
@@ -266,7 +282,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       devtools: open && devtools,
       loading: open && loading,
       loadError: open ? loadError : null,
-      href: open ? historyVisitOf(rawUrl) : null,
+      href: open && (!hasNavigation || capturable()) ? historyVisitOf(rawUrl) : null,
     };
   };
   const emit = () => {
@@ -283,6 +299,69 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     }
   };
 
+  function invalidateSource() {
+    pageEpoch++;
+    picked = null;
+    hover = null;
+    if (hasNavigation) picking?.abort(new CaptureError("canceled"));
+    running?.ctrl.abort(new CaptureError("canceled"));
+  }
+  function beginNavigation() {
+    invalidateSource();
+    sampleContext = null;
+    sampling = -1;
+    nextSample = 0;
+    requests.clear();
+    failedResources = 0;
+    readiness.begin();
+  }
+  function capturable() {
+    const r = readiness.state();
+    return r.usable && (r.phase === "ready" || r.phase === "partial" || r.phase === "stopped");
+  }
+  async function sampleCurrent(c: DesktopConnection, generation: number) {
+    const contextId = sampleContext ?? await isolatedWorld(c);
+    if (!contextId || conn !== c || readiness.state().generation !== generation) return false;
+    sampleContext = contextId;
+    const result = await c.cdp.send("Runtime.evaluate", {
+      contextId, expression: READINESS_SAMPLE, returnByValue: true, awaitPromise: true, silent: true, timeout: 1500,
+    }, DESKTOP_MAIN_SESSION);
+    const sample = decodeReadinessSample(rec(result.result).value);
+    if (!sample || conn !== c || readiness.state().generation !== generation) return false;
+    readiness.sample(generation, { ...sample, pending: Math.max(requests.size, sample.pending), failed: Math.max(failedResources, sample.failed) });
+    return sample.usable;
+  }
+  function refresh() {
+    if (!hasNavigation || !conn || state !== "open" || devtools) return;
+    const before = readiness.state().phase;
+    readiness.tick();
+    const r = readiness.state();
+    if (before === "loading" && r.phase === "failed" && r.reason === "timeout") {
+      nativeRequestId = requestId;
+      conn.view({ t: "view", op: "stop", requestId });
+    }
+    emit();
+    if (r.phase === "failed" || r.phase === "stopped" || r.phase === "loading" || !r.generation ||
+        sampling === r.generation || Date.now() < nextSample) return;
+    sampling = r.generation;
+    nextSample = Date.now() + (r.phase === "settling" ? 120 : 1000);
+    void sampleCurrent(conn, r.generation).catch(() => {
+      if (r.generation === readiness.state().generation) sampleContext = null;
+    }).finally(() => {
+      if (sampling === r.generation) sampling = -1;
+      emit();
+    });
+  }
+  function captureGuard(who: symbol) {
+    requireOwner(who);
+    const c = requireView();
+    if (hasNavigation && !capturable()) throw new CaptureError("noPage");
+    const epoch = pageEpoch;
+    return () => {
+      if (owner !== who || conn !== c || c.closed() || state !== "open" || devtools || pageEpoch !== epoch ||
+          (hasNavigation && readiness.state().phase === "failed")) throw new CaptureError("canceled");
+    };
+  }
   const dropCollector = () => {
     const c = collector;
     collector = null;
@@ -306,13 +385,41 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
 
   const onNotice = (c: DesktopConnection, n: DesktopNotice) => {
     if (n.t === "view") {
+      if (n.navigation && n.state === "open") {
+        const observedId = n.requestId ?? 0;
+        if (observedId !== nativeRequestId || n.navigation.generation < nativeGeneration) return;
+        // Mientras DNS decide, solo manda la nueva intención. Rechazada, una nueva navegación desde la
+        // página puede reemplazarla, pero un aviso tardío del documento anterior no la reabre.
+        if (requestId !== nativeRequestId && (awaitingStart || (retryUrl && n.navigation.generation === nativeGeneration))) return;
+        const nav = n.navigation;
+        hasNavigation = true;
+        if (nav.generation !== nativeGeneration) {
+          retryUrl = null;
+          blocked = undefined;
+          if (!awaitingStart && nav.generation > 0) beginNavigation();
+          awaitingStart = false;
+          nativeGeneration = nav.generation;
+        }
+        const generation = readiness.state().generation;
+        if (nav.phase === "committed" && nav.generation > 0) readiness.commit(generation);
+        else if (nav.phase === "failed") readiness.fail(generation, nav.reason ?? "network", nav.status);
+        else if (nav.phase === "stopped") readiness.stop();
+        if (!timer) {
+          timer = setInterval(refresh, 120);
+          timer.unref();
+        }
+      }
+      if (n.state === "crashed" && hasNavigation) readiness.fail(readiness.state().generation, "renderer");
       const wasOpen = state === "open";
       const hadDevtools = devtools;
       // Otra página, vista cerrada o DevTools que cambian (el depurador se suelta y vuelve): lo de antes ya no vale.
-      if (n.url !== rawUrl || n.state !== "open" || n.devtools !== devtools) {
-        pageEpoch += 1;
-        hover = null;
-        picked = null;
+      if ((!hasNavigation && n.url !== rawUrl) || n.devtools !== devtools) invalidateSource();
+      if (n.state !== "open") {
+        if (wasOpen) pageEpoch++;
+        clearInterval(timer);
+        timer = undefined;
+        nativeGeneration = -1;
+        sampleContext = null;
       }
       if (n.url !== rawUrl) {
         // Otra página: el elemento elegido y el aviso de bloqueo ya no valen.
@@ -353,9 +460,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
   const onFrameNavigated = (params: CdpParams, sessionId?: string) => {
     if (sessionId !== DESKTOP_MAIN_SESSION || rec(params.frame).parentId !== undefined) return;
     // El modo de inspección puede seguir activo tras navegar: la obligación de limpiar no se borra aquí.
-    pageEpoch += 1;
-    hover = null;
-    picked = null;
+    if (!hasNavigation) invalidateSource();
     emit();
   };
 
@@ -368,9 +473,29 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     dropCollector();
     if (c) {
       offNotice = c.onNotice((n) => onNotice(c, n));
-      offFrame = c.cdp.on("Page.frameNavigated", onFrameNavigated);
+      const off = [c.cdp.on("Page.frameNavigated", onFrameNavigated)];
+      for (const method of ["Network.requestWillBeSent", "Network.responseReceived", "Network.loadingFinished", "Network.loadingFailed"]) {
+        off.push(c.cdp.on(method, (p, session) => {
+          const id = p.requestId;
+          if (session !== DESKTOP_MAIN_SESSION || !hasNavigation || typeof id !== "string" || id.length > 128) return;
+          if (method === "Network.requestWillBeSent") {
+            if (requests.size < 2048 && ["Stylesheet", "Font", "Image", "Script"].includes(String(p.type))) requests.add(id);
+          } else if (requests.has(id)) {
+            const status = rec(p.response).status;
+            if (method === "Network.loadingFailed" || (typeof status === "number" && status >= 400)) {
+              failedResources = Math.min(65535, failedResources + 1);
+              requests.delete(id);
+            } else if (method === "Network.loadingFinished") requests.delete(id);
+          }
+        }));
+      }
+      offFrame = () => off.forEach(fn => fn());
       return;
     }
+    clearInterval(timer);
+    timer = undefined;
+    nativeGeneration = -1;
+    if (hasNavigation) readiness.fail(readiness.state().generation, "renderer");
     // Puente perdido: el escritorio cierra la vista (D13). Quien era dueño lo sigue siendo («Abrir de nuevo»).
     if (running) {
       running.died = true;
@@ -451,6 +576,11 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       throw new CaptureError("closedDuring");
     }
     if (state === "open") return;
+    hasNavigation = false;
+    readiness.reset();
+    awaitingStart = false;
+    retryUrl = null;
+    nativeGeneration = -1;
     state = "opening";
     emit();
     const opened = waitNotice<boolean>(
@@ -463,7 +593,8 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       limits.openMs,
       () => new CaptureError("closedDuring"),
     );
-    c.view({ t: "view", op: "open" });
+    nativeRequestId = requestId;
+    c.view({ t: "view", op: "open", requestId });
     try {
       if (!(await opened)) throw new CaptureError("closedDuring");
       if (owner !== who || disposed) {
@@ -481,6 +612,10 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
   }
 
   function shut(): void {
+    clearInterval(timer);
+    timer = undefined;
+    requestId++;
+    pageEpoch++;
     picking?.abort(new CaptureError("closedDuring"));
     if (running) running.ctrl.abort(new CaptureError("closedDuring"));
     picked = null;
@@ -502,6 +637,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     if (scheme === "blank") throw new CaptureError("noPage");
     if (scheme === "other") throw new CaptureError("notHttp");
     // «Elemento» solo con algo elegido: la raíz la pone la sesión, nunca el cliente.
+    const current = captureGuard(who);
     const selection = picked;
     if (req.targetKey !== undefined && (req.region !== "element" || req.targetKey !== selection?.entries?.at(-1)?.key)) throw new CaptureError("canceled");
     const root = req.region === "element" ? picked?.backendNodeId : undefined;
@@ -537,6 +673,10 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
         });
       // El resaltado del elegido se pintaría en la captura de pantalla (fantasma y recortes, también «Página entera»):
       // fuera y confirmado antes de pedir nada; si no se puede quitar, no se captura. Ya con la cancelación registrada.
+      if (hasNavigation) {
+        if (!await guard(sampleCurrent(c, readiness.state().generation))) throw new CaptureError("noPage");
+        current();
+      }
       await guard(unhighlight(c, ctrl.signal));
       const frames = await guard(client.send("Page.getFrameTree", {}, sid));
       const frameId = rec(rec(rec(frames).frameTree).frame).id;
@@ -572,6 +712,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
         : { images: new Map(), fonts: [], notes: [] as CaptureWarningCode[] };
       ctrl.signal.throwIfAborted();
       await checkSelected();
+      current();
       return {
         tree: live.v2.tree,
         extras: live.v2.extras,
@@ -811,6 +952,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     requireOwner(who);
     if (picking || running || parenting) throw new CaptureError("busy");
     const c = requireView();
+    if (hasNavigation && !capturable()) throw new CaptureError("noPage");
     const ctrl = new AbortController();
     picking = ctrl;
     const onAbort = () => ctrl.abort(signal.reason ?? new CaptureError("canceled"));
@@ -1038,6 +1180,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       shut();
     },
     take,
+    captureGuard,
     pickedKeys: () => picked?.entries?.map(e => e.key) ?? [],
     pickedPath: () => (state === "open" && picked ? [...picked.path] : []),
     async clearData(who) {
@@ -1088,23 +1231,33 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       const c = requireView();
       if (typeof url !== "string" || url.length === 0 || url.length > DESKTOP_CAPTURE_LIMITS.urlChars) throw new CaptureError("convert");
       // La navegación la inicia la persona (`initiator: null`): pública, localhost o privada, pero nunca Jav.
+      const intent = ++requestId;
+      retryUrl = url;
+      beginNavigation();
+      awaitingStart = true;
+      emit();
       const req: LiveRequest = { url, kind: "navigation", initiator: null };
+      let refusal: "offline" | "timeout" | "policy" = "policy";
       let d: LiveDecision = decideLive(req, net);
       if ("resolve" in d) {
         let addresses: string[];
         try {
           let timer: ReturnType<typeof setTimeout> | undefined;
           const cap = new Promise<string[]>((r) => {
-            timer = setTimeout(() => r([]), limits.lookupMs);
+            timer = setTimeout(() => { refusal = "timeout"; r([]); }, limits.lookupMs);
             timer.unref?.();
           });
           addresses = await Promise.race([options.lookup(d.resolve), cap]).finally(() => clearTimeout(timer));
         } catch {
           addresses = [];
         }
+        if ((!Array.isArray(addresses) || !addresses.length) && refusal === "policy") refusal = "offline";
         d = decideResolved(req, Array.isArray(addresses) ? addresses : [], net);
       }
+      if (intent !== requestId || owner !== who || c !== conn || state !== "open") throw new CaptureError("canceled");
       if ("resolve" in d || !d.allow) {
+        awaitingStart = false;
+        readiness.fail(readiness.state().generation, refusal);
         const reason: CaptureBlockKind = "resolve" in d ? "other" : d.reason;
         blocked = reason;
         emit();
@@ -1118,14 +1271,36 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       }
       blocked = undefined;
       emit();
-      c.view({ t: "view", op: "navigate", url: href });
+      nativeRequestId = intent;
+      c.view({ t: "view", op: "navigate", url: href, requestId: intent });
       return { ok: true };
     },
     nav(who, op) {
       requireOwner(who);
       const c = requireView();
-      if (op !== "back" && op !== "forward" && op !== "reload") throw new CaptureError("convert");
-      c.view({ t: "view", op });
+      if (op !== "back" && op !== "forward" && op !== "reload" && op !== "stop") throw new CaptureError("convert");
+      if (op === "reload" && readiness.state().reason === "policy") throw new CaptureError("noPage");
+      if (op === "reload" && retryUrl) {
+        void session.navigate(who, retryUrl).catch(() => {});
+        return;
+      }
+      if (hasNavigation && ((op === "back" && !canBack) || (op === "forward" && !canForward))) return;
+      if (op === "stop") {
+        if (hasNavigation && !["loading","settling"].includes(readiness.state().phase)) return;
+        readiness.stop();
+        if (!readiness.state().usable) {
+          picked = null;
+          hover = null;
+        }
+        awaitingStart = false;
+      } else {
+        beginNavigation();
+        awaitingStart = true;
+        retryUrl = null;
+      }
+      nativeRequestId = ++requestId;
+      c.view({ t: "view", op, requestId });
+      emit();
     },
     viewRect(who, rect) {
       if (owner === null || owner !== who || !conn) return;
@@ -1144,10 +1319,33 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       requireOwner(who);
       const c = requireView();
       if (!isWebDevice(d)) throw new CaptureError("convert");
+      if (running || picking || parenting) throw new CaptureError("busy");
+      if (device === d) return;
+      if (hasNavigation && nativeGeneration > 0 && !capturable()) throw new CaptureError("noPage");
+      if (hasNavigation && capturable()) {
+        const lock = picked;
+        beginNavigation();
+        picked = lock;
+        readiness.commit(readiness.state().generation);
+        emit();
+      } else pageEpoch++;
+      const epoch = pageEpoch;
       try {
         await applyDevice(c, d);
+        if (owner !== who || conn !== c || pageEpoch !== epoch) throw new CaptureError("canceled");
+        if (picked?.entries && hasNavigation) {
+          const lock = picked;
+          const world = await isolatedWorld(c);
+          const attached = world !== null && await inspectionConnected(c, world, lock.backendNodeId, nextGroup());
+          if (pageEpoch !== epoch || picked !== lock) throw new CaptureError("canceled");
+          if (!attached) {
+            picked = null;
+            emit();
+          }
+        }
       } catch (e) {
         if (e instanceof CdpClosedError) throw new CaptureError("closedDuring");
+        if (e instanceof CaptureError) throw e;
         log("escritorio:device");
         throw new CaptureError("convert");
       }

@@ -1,7 +1,14 @@
+import type { FontInput } from "../../core/model/fontsPatch.ts";
 import { MAX_CREATED_IMPORT_LANE } from "../../core/operations/limits.ts";
 
 /** Datos internos de la captura; ni los bytes de fuentes ni la señal llegan por JSON. */
 export const BATCH_WEB_IMPORT = Symbol("batchWebImport");
+export interface WebImportBatch {
+  fonts: FontInput[];
+  signal?: AbortSignal;
+  assertCurrent?(): void;
+  operationId?: string;
+}
 export class WebFontConflict extends Error {}
 
 /** Guarda interna, imposible de enviar por JSON; se ejecuta bajo el candado del lote. */

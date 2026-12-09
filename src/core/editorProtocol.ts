@@ -161,8 +161,32 @@ export type CaptureSourceName = "headed" | "desktop";
 export const CAPTURE_SOURCES: readonly CaptureSourceName[] = Object.freeze(["headed", "desktop"]);
 
 /** Atrás, adelante y recargar de la vista integrada. */
-export type CaptureNavOp = "back" | "forward" | "reload";
-export const CAPTURE_NAV_OPS: readonly CaptureNavOp[] = Object.freeze(["back", "forward", "reload"]);
+export const CAPTURE_READINESS_PHASES = ["loading", "settling", "ready", "partial", "failed", "stopped", "empty"] as const;
+export const CAPTURE_READINESS_REASONS = ["policy", "offline", "tls", "timeout", "http", "renderer", "network", "resources"] as const;
+export type CaptureReadinessReason = typeof CAPTURE_READINESS_REASONS[number];
+export interface CaptureReadiness {
+  phase: typeof CAPTURE_READINESS_PHASES[number];
+  generation: number;
+  usable: boolean;
+  pending: number;
+  failed: number;
+  reason?: CaptureReadinessReason;
+  status?: number;
+}
+
+export function parseCaptureReadiness(value: unknown): CaptureReadiness | null {
+  if (!value || typeof value !== "object") return null;
+  const r = value as Record<string, unknown>;
+  const count = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+  if (!CAPTURE_READINESS_PHASES.includes(r.phase as CaptureReadiness["phase"]) || typeof r.usable !== "boolean" ||
+      !count(r.generation) || !count(r.pending) || r.pending > 65535 || !count(r.failed) || r.failed > 65535 ||
+      (r.reason !== undefined && !CAPTURE_READINESS_REASONS.includes(r.reason as CaptureReadinessReason)) ||
+      (r.status !== undefined && (!count(r.status) || r.status < 400 || r.status > 599))) return null;
+  return { phase: r.phase as CaptureReadiness["phase"], generation: r.generation, usable: r.usable, pending: r.pending, failed: r.failed,
+    ...(r.reason !== undefined ? { reason: r.reason as CaptureReadinessReason } : {}), ...(r.status !== undefined ? { status: r.status } : {}) };
+}
+export type CaptureNavOp = "back" | "forward" | "reload" | "stop";
+export const CAPTURE_NAV_OPS: readonly CaptureNavOp[] = Object.freeze(["back", "forward", "reload", "stop"]);
 
 /** Aviso de `capture:opened` cuando el renderer nativo no tiene puente y se usa Chrome con ventana (se fija aquí). */
 export const CAPTURE_EMBED_UNAVAILABLE = "La vista integrada no está disponible; se usará una ventana de Chrome.";

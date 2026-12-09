@@ -327,6 +327,12 @@ test("flujo con servidor: aviso de vista no disponible, elegir/cancelar con Esc,
   ws.reply({ type: "capture:done", ref: take.ref, ok: false, code: "canceled" });
   await tick();
 
+  assert.match(getCapture().error ?? "", /origen o el destino/);
+  assert.equal(getCapture().retry, null);
+  ws.reply({ type: "capture:state", ...embeddedView({ readiness: { phase: "failed", reason: "policy", generation: 1, usable: false, pending: 0, failed: 0 }, canBack: true }) });
+  const sentBeforePolicy = out().length;
+  assert.equal(navigateCapture("reload"), false);
+  assert.equal(out().length, sentBeforePolicy);
   // Dirección: puerto de Jav en local → problema y nada enviado; una válida → `capture:navigate` normalizada.
   const before = out().length;
   setCaptureAddress("localhost:4573");
@@ -353,6 +359,7 @@ test("flujo con servidor: aviso de vista no disponible, elegir/cancelar con Esc,
   const back = out().at(-1)!;
   assert.deepEqual(back, { type: "capture:nav", ref: back.ref, op: "back" });
   ws.reply({ type: "capture:navigated", ref: back.ref, ok: true });
+  ws.reply({ type: "capture:state", ...embeddedView({ readiness: { phase: "ready", generation: 2, usable: true, pending: 0, failed: 0 } }) });
   await tick();
   assert.equal(getCapture().navigating, false);
 
@@ -393,4 +400,35 @@ test("flujo con servidor: aviso de vista no disponible, elegir/cancelar con Esc,
   setCaptureField({ region: "element" });
   ws.reply({ type: "capture:state", state: "open", url: "ejemplo.com/otra", source: "desktop", embedded: true, picked: false });
   assert.equal(getCapture().region, "viewport");
+});
+
+test("la preparación gobierna captura y elección, incluso al recargar la misma dirección", () => {
+  const readiness = { phase: "ready", generation: 1, pending: 0, failed: 0, usable: true } as const;
+  const s = reduceCapture(embedded, { type: "view", view: embeddedView({ readiness }) });
+  const picking = reduceCapture(s, { type: "pickStart" });
+  assert.equal(picking.picking, true);
+  const next = reduceCapture(picking, { type: "view", view: embeddedView({ readiness: { ...readiness, phase: "loading", generation: 2, usable: false } }) });
+  assert.equal(next.picking, false);
+  assert.equal(reduceCapture(next, { type: "pickDone", label: "button · 1×1", path: ["button"] }), next);
+  for (const phase of ["loading", "settling", "failed", "empty", "stopped", "partial", "ready"] as const) {
+    for (const usable of [true, false]) {
+      const current = reduceCapture(s, { type: "view", view: embeddedView({ readiness: { ...readiness, phase, usable } }) });
+      const allowed = usable && ["ready", "partial", "stopped"].includes(phase);
+      assert.equal(reduceCapture(current, { type: "take", target: { docId: "d", pageId: "p" }, now: 1 }) !== current, allowed, phase);
+      assert.equal(reduceCapture(current, { type: "pickStart" }).picking, allowed, phase);
+    }
+  }
+});
+
+test("Detener conserva el elemento confirmado mientras la generación y el bloqueo nativos siguen vigentes", () => {
+  const r = { phase: "settling", generation: 4, pending: 1, failed: 0, usable: true } as const;
+  const picked = { ...embedded, region: "element" as const, picked: "button · 4×5", pickedKeys: ["k"], pickedPath: ["button"], readiness: r };
+  const stopping = reduceCapture(picked, { type: "navigateStart", stop: true });
+  const stopped = reduceCapture(stopping, { type: "view", view: embeddedView({ picked: true, readiness: { ...r, phase: "stopped" } }) });
+  assert.equal(stopped.region, "element");
+  assert.equal(stopped.picked, picked.picked);
+  assert.deepEqual(stopped.pickedKeys, ["k"]);
+  const cleared = reduceCapture(stopped, { type: "view", view: embeddedView({ picked: false, readiness: { ...r, phase: "stopped", usable: false } }) });
+  assert.equal(cleared.picked, null);
+  assert.equal(cleared.region, "viewport");
 });

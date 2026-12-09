@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import type { WebSocket } from "ws";
 import {
   CAPTURE_BLOCK_KINDS,
@@ -9,6 +10,7 @@ import {
   DESKTOP_CAPTURE_LIMITS,
   CAPTURE_REGIONS,
   isInspectionKey,
+  parseCaptureReadiness,
   LIVE_CAPTURE_LIMITS,
   CAPTURE_COMPONENTIZE_DEFAULT,
   refOf,
@@ -44,6 +46,7 @@ export const CAPTURE_MESSAGE_TYPES = Object.freeze([
   "capture:open",
   "capture:close",
   "capture:take",
+  "capture:recover",
   "capture:cancel",
   "capture:settings",
   "capture:saveSettings",
@@ -56,6 +59,7 @@ const REPLY_TYPE: Readonly<Record<CaptureMessageType, string | null>> = Object.f
   "capture:open": "capture:opened",
   "capture:close": "capture:closed",
   "capture:take": "capture:done",
+  "capture:recover": "capture:done",
   "capture:cancel": null,
   "capture:settings": "capture:settings",
   "capture:saveSettings": "capture:settings",
@@ -127,7 +131,7 @@ export interface CaptureMessageDeps {
   session: Pick<LiveCaptureSession, "view" | "owner" | "open" | "close" | "release" | "clearData" | "onView">;
   settings: Pick<LiveCaptureSettings, "get" | "update">;
   /** Documento y página del socket en el momento de `take` (`store.active` y su página en `hub.humans`, o la activa). */
-  targetOf(ws: WebSocket): CaptureTarget | Promise<CaptureTarget>;
+  targetOf(ws: WebSocket): CaptureTarget;
   /** Reloj y temporizador del agrupado de `capture:state` (inyectables en pruebas). */
   now?: () => number;
   setTimer?: (fn: () => void, ms: number) => unknown;
@@ -170,7 +174,7 @@ export function captureDisabledReply(ws: WebSocket, msg: Msg): void {
       : isBrowserCaptureMessageType(msg.type)
         ? BROWSER_REPLY_TYPE[msg.type]
         : null;
-  if (type) send(ws, { type, ref: refOf(msg.ref), ok: false, ...failure("disabled") });
+  if (type) send(ws, { type, ref: refOf(msg.ref), ok: false, ...(msg.type === "capture:recover" ? { unknown: true } : failure("disabled")) });
 }
 
 /** `CaptureView` → `capture:state` saneado: estado y bloqueo de sus listas, URL sin query ni fragmento y con tope. */
@@ -182,7 +186,8 @@ export function captureStateMessage(v: CaptureView): Body {
     url = cut ? cut.slice(0, LIVE_CAPTURE_LIMITS.urlChars) : null;
   }
   const blocked = v?.blocked !== undefined && CAPTURE_BLOCK_KINDS.includes(v.blocked) ? v.blocked : undefined;
-  return { type: "capture:state", state, url, ...(blocked ? { blocked } : {}) };
+  const readiness = parseCaptureReadiness(v?.readiness);
+  return { type: "capture:state", state, url, ...(readiness ? { readiness } : {}), ...(blocked ? { blocked } : {}) };
 }
 
 /**
@@ -235,6 +240,18 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
    */
   type Running = { ref: string | null; controller: AbortController; done: Promise<void> };
   const running = new Map<WebSocket, Running>();
+  type Receipt = { owner: symbol; token: string; target: CaptureTarget; outcome: Promise<Body>; expires: number };
+  // Solo el titular recibe el secreto. La recuperación nunca abre una sesión ni vuelve a ejecutar la toma.
+  const receipts = new Map<string, Receipt>();
+  const lastOperation = new WeakMap<WebSocket, number>();
+  const receiptMs = 5 * 60_000;
+  const pruneReceipts = () => {
+    for (const [id, entry] of receipts) if (entry.expires <= now()) receipts.delete(id);
+  };
+  const sameTarget = (a: CaptureTarget, b: CaptureTarget) => a.docId === b.docId && a.pageId === b.pageId;
+  const unknown = () => ({ ok: false, unknown: true });
+  const validOperation = isInspectionKey; // Tanto el identificador de la toma como las claves del inspector son UUID v4.
+
   /** «Elegir elemento» en curso por socket (F4-T4): `capture:cancel` con su `ref` lo cancela. */
   const picks = new Map<WebSocket, { ref: string | null; controller: AbortController }>();
 
@@ -347,17 +364,53 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
     const componentize = msg.componentize === undefined ? CAPTURE_COMPONENTIZE_DEFAULT : msg.componentize;
     // Solo el dueño captura (C8): desde otro socket no hace nada, ni responde (su barra no tiene navegador).
     if (session.owner() !== who) return;
+    pruneReceipts();
+    const operationId = msg.operationId;
+    if (operationId !== undefined && !validOperation(operationId)) return reply({ ok: false, ...failure("convert") });
+    const target = targetOf(ws);
+    const existing = operationId && receipts.get(operationId);
+    if (existing) {
+      if (existing.owner !== who || !sameTarget(existing.target, target)) return reply(unknown());
+      send(ws, { type: "capture:receipt", ref, operationId, receipt: existing.token });
+      const outcome = await existing.outcome;
+      return reply(sameTarget(targetOf(ws), target) ? outcome : unknown());
+    }
+    const sequence = msg.operationSeq;
+    if (operationId || sequence !== undefined) {
+      if (!operationId || typeof sequence !== "number" || !Number.isSafeInteger(sequence) || sequence <= 0) return reply({ ok: false, ...failure("convert") });
+      // Ya admitida, pero su recibo caducó. Un reenvío tardío nunca vuelve a insertar.
+      if (sequence <= (lastOperation.get(ws) ?? 0)) return reply(unknown());
+    }
+    if ((msg.expectedDocId !== undefined && msg.expectedDocId !== target.docId) ||
+      (msg.expectedPageId !== undefined && msg.expectedPageId !== target.pageId)) return reply({ ok: false, ...failure("canceled") });
     // Fuera de las listas: rechazo sin tocar la sesión ni el documento.
     if (!CAPTURE_REGIONS.includes(region) || !CAPTURE_DELAYS.includes(delayMs) || typeof componentize !== "boolean") return reply({ ok: false, ...failure("convert") });
     // «Elemento» (F4-T4): solo en la vista integrada y con algo elegido; la raíz la pone la sesión, nunca el cliente.
     if (region === "element" && (lane.desktop === null || session.view().picked !== true)) return reply({ ok: false, ...failure("convert") });
-    // Una captura viva (no cancelada) en este socket: `busy`.
     const targetKey = msg.targetKey;
     if (targetKey !== undefined && (region !== "element" || !isInspectionKey(targetKey))) return reply({ ok: false, ...failure("convert") });
+    const selectedKey = region === "element" ? lane.desktop?.pickedKeys?.().at(-1) : undefined;
+    const generation = session.view().readiness?.generation;
+    if (msg.expectedGeneration !== undefined && generation !== msg.expectedGeneration) return reply({ ok: false, ...failure("canceled") });
     const prev = running.get(ws);
     if (prev && !prev.controller.signal.aborted) return reply({ ok: false, ...failure("busy") });
     // Se registra ya, antes de esperar a la anterior cancelada: así `capture:cancel` con este ref (o cerrar el socket)
     // la encuentra y la aborta durante la espera, y otra `take` del mismo socket responde `busy`.
+    if (operationId && receipts.size >= 256) return reply({ ok: false, ...failure("busy") });
+    let finishReceipt: ((body: Body) => void) | undefined;
+    if (operationId) {
+      const token = randomBytes(16).toString("hex");
+      let resolveOutcome!: (body: Body) => void;
+      const outcome = new Promise<Body>(resolve => { resolveOutcome = resolve; });
+      const receipt: Receipt = { owner: who, token, target, expires: Infinity, outcome };
+      finishReceipt = (body) => {
+        receipt.expires = now() + receiptMs;
+        resolveOutcome(body);
+      };
+      receipts.set(operationId, receipt);
+      if (typeof sequence === "number") lastOperation.set(ws, sequence);
+      send(ws, { type: "capture:receipt", ref, operationId, receipt: token });
+    }
     const controller = new AbortController();
     let settle: () => void = () => {};
     const entry: Running = { ref, controller, done: new Promise<void>((r) => (settle = r)) };
@@ -369,12 +422,18 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
       // La anterior ya cancelada que aún no ha terminado: se espera (sin `busy` falso ni dos `take` a la vez).
       if (prev) await prev.done;
       if (signal.aborted) throw signal.reason;
-      // Mientras se esperaba, el socket pudo cerrarse o dejar de ser el dueño: sin respuesta.
-      if (!sockets.has(who) || session.owner() !== who) return;
-      // Destino fijado ahora (documento y página del socket dueño) y para toda la captura.
-      const target = await targetOf(ws);
-      const result = await lane.capture.take(who, { region, delayMs, componentize, ...(targetKey ? { targetKey } : {}) }, { docId: target.docId, pageId: target.pageId }, {
+      // Un cierre durante la espera también deja un resultado terminal en el recibo.
+      if (!sockets.has(who) || session.owner() !== who) throw new CaptureError("disconnected");
+      // Las comprobaciones no esperan: también se ejecutan en el mismo tick que la escritura.
+      const assertCurrent = () => {
+        signal.throwIfAborted();
+        if (session.owner() !== who || session.view().readiness?.generation !== generation ||
+            (selectedKey && lane.desktop?.pickedKeys?.().at(-1) !== selectedKey) ||
+            !sameTarget(targetOf(ws), target)) throw new CaptureError("canceled");
+      };
+      const result = await lane.capture.take(who, { region, delayMs, componentize, ...(operationId ? { operationId } : {}), ...(targetKey ? { targetKey } : {}) }, { docId: target.docId, pageId: target.pageId }, {
         signal,
+        assertCurrent,
         onCountdown: (seconds) => {
           if (live()) send(ws, { type: "capture:countdown", ref, seconds });
         },
@@ -392,6 +451,7 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
       if (running.get(ws) === entry) running.delete(ws);
       settle();
     }
+    finishReceipt?.(body);
     reply(body);
   }
 
@@ -531,12 +591,23 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
         if (session.owner() !== who) return send(ws, { type: "capture:closed", ref, ok: false, ...failure("notOwner") });
         let body: Body;
         try {
+          running.get(ws)?.controller.abort(new CaptureError("canceled"));
           await session.close(who);
           body = { ok: true };
         } catch (err) {
           body = { ok: false, ...captureFailureOf(err) };
         }
         return send(ws, { type: "capture:closed", ref, ...body });
+      }
+      case "capture:recover": {
+        pruneReceipts();
+        const entry = validOperation(msg.operationId) ? receipts.get(msg.operationId) : undefined;
+        let result: Body = unknown();
+        if (entry && (entry.owner === who || !sockets.has(entry.owner)) && entry.token === msg.receipt && sameTarget(targetOf(ws), entry.target)) {
+          const outcome = await entry.outcome;
+          if (sameTarget(targetOf(ws), entry.target)) result = outcome;
+        }
+        return send(ws, { type: "capture:done", ref, ...result });
       }
       case "capture:take":
         return take(ws, who, msg, ref, rejected);
@@ -590,6 +661,8 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
           const current = l.session.owner();
           if (current !== null && current !== who && sockets.has(current)) return send(ws, { type: "capture:cleared", ref, ok: false, ...failure("otherOwner") });
         }
+        running.get(ws)?.controller.abort(new CaptureError("canceled"));
+        receipts.clear();
         // Se intentan todas aunque una falle; si alguna falla, `ok: false` con el primer error.
         let body: Body = { ok: true };
         for (const l of lanes) {

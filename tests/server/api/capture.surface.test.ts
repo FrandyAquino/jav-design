@@ -57,6 +57,7 @@ test("los tipos de mensaje de la captura son exactamente los de la tabla de la s
     "capture:open",
     "capture:close",
     "capture:take",
+    "capture:recover",
     "capture:cancel",
     "capture:settings",
     "capture:saveSettings",

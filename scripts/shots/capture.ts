@@ -116,6 +116,9 @@ export const CAPTURE_HOOK = `(() => {
         cfg.browserOpen = false;
         later({ type: "capture:cleared", ref: m.ref, ok: true }, cfg.clearMs ?? 300);
         break;
+      case "capture:cancel":
+        if (m.ref === window.__javCaptureHeld.take) later({ type: "capture:done", ref: m.ref, ok: false, code: "canceled" });
+        break;
       case "capture:take":
         window.__javCaptureHeld.take = m.ref;
         break;
@@ -574,7 +577,7 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
       notes[NAME] = `${g?.frames} fotogramas · ${JSON.stringify(s)}`;
     }),
 
-    ...barState("capture-bar-error", "Spec 066 · capture:done con error: bloque role=alert con el texto fijo (≤ 2 líneas, break-words) y la barra vuelve a «Capturar»", async (p, NAME) => {
+    ...barState("capture-bar-error", "Spec 066 · capture:done con error: bloque role=alert con el texto fijo y reintento explícito de la página entera", async (p, NAME) => {
       await begin(p, {});
       await openBar(p, NAME);
       await p.eval(`(() => { const el = ${BAR}?.querySelector('[role="radio"][data-value="page"]'); if (!el) return false; ${CLICK} return true; })()`);
@@ -584,7 +587,7 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
       await p.wait(250);
       const b = await bar(p);
       expect(NAME, b?.alert === "La página es demasiado grande para capturarla entera; captura lo visible.", `alerta: «${b?.alert}»`);
-      expect(NAME, b?.buttons.find((x) => x.text === "Capturar")?.disabled === null, "«Capturar» no volvió a estar disponible");
+      expect(NAME, b?.buttons.find((x) => x.text === "Reintentar · Página entera")?.disabled === null, "No se ofreció reintentar la página entera");
       const lines = await p.eval<number>(`(() => { const a = ${BAR}.querySelector('[role="alert"]'); return Math.round(a.getBoundingClientRect().height / parseFloat(getComputedStyle(a).lineHeight)); })()`);
       expect(NAME, lines <= 2 && !b?.overflow, `líneas ${lines}, desborde ${b?.overflow}`);
     }, async (p) => {
@@ -1225,21 +1228,34 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
 
     ...barState(
       "capture-load-error",
-      "Navegador integrado · la página no cargó: «Sin conexión a internet…» como alerta (texto fijo), Recargar con spinner mientras carga",
+      "Navegador integrado · carga, detención, error HTTP y vista parcial con contadores",
       async (p, NAME) => {
         await p.eval(`(localStorage.removeItem(${JSON.stringify(SLOT_KEY)}), true)`);
         await p.viewport(2100, 1000);
         await begin(p, { embedded: true });
         await openEmbedded(p, NAME);
-        await injectView(p, { loading: false, loadError: "offline" });
-        await p.wait(300);
-        const b = await bar(p);
-        expect(NAME, b?.alert === "Sin conexión a internet. Comprueba la red y recarga.", `alerta: ${JSON.stringify(b?.alert)}`);
-        await injectView(p, { loading: true, loadError: null });
+        const readiness = { phase: "loading", generation: 1, usable: false, pending: 0, failed: 0 };
+        await injectView(p, { readiness });
         await p.wait(200);
-        const spin = await p.eval<boolean>(`!!${BAR}?.querySelector('button[aria-label="Recargar"] .animate-spin')`);
-        expect(NAME, spin, "Recargar sin spinner mientras carga");
-        await injectView(p, { loading: false, loadError: "offline" });
+        expect(NAME, (await bar(p))?.buttons.some(b => b.label === "Detener carga") === true, "Falta Detener carga");
+        await clickLabel(p, "Detener carga");
+        expect(NAME, (await log(p)).sent.some(m => m.op === "stop"), "No se envió Detener");
+        await injectView(p, { readiness: { ...readiness, phase: "failed", reason: "policy" } });
+        await p.wait(200);
+        expect(NAME, await p.eval<boolean>(`!!${BAR}?.querySelector('button[aria-label="Recargar"][aria-disabled="true"]') && ![...document.querySelectorAll("[data-capture-view] button")].some(b => b.textContent.trim() === "Reintentar carga")`), "Un bloqueo por política ofreció reintentar la dirección");
+        await injectView(p, { readiness: { ...readiness, phase: "failed", reason: "http", status: 503 } });
+        await p.wait(250);
+        const b = await bar(p);
+        expect(NAME, b?.buttons.find(x => x.text === "Capturar")?.tip === "Error HTTP 503" && !!b.buttons.find(x => x.label === "Reintentar carga"), "Faltan motivo HTTP y reintento");
+        expect(NAME, (await lastRect(p))?.w === 0, "La vista anterior sigue visible tras el error");
+        await shotAs(p, NAME + "-http");
+        await clickLabel(p, "Reintentar carga");
+        expect(NAME, (await log(p)).sent.some(m => m.op === "reload"), "No se envió el reintento explícito");
+        await injectView(p, { readiness: { ...readiness, phase: "partial", generation: 2, usable: true, pending: 2, failed: 1 } });
+        await p.wait(250);
+        const partial = await bar(p);
+        expect(NAME, partial?.buttons.find(x => x.text === "Capturar")?.disabled === null, "No se habilitó la vista parcial");
+        expect(NAME, await p.eval<boolean>(`(${BAR}?.textContent ?? "").includes("Vista parcial disponible · 2 pendientes · 1 fallido")`), "Faltan los contadores");
         await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
         await p.move(4, 400);
         await p.wait(200);

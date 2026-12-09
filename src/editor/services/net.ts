@@ -179,6 +179,9 @@ function noteDocumentEdit(type: unknown, body?: Parameters<typeof isEditorDocume
   editGeneration++;
   if (socket?.readyState !== WebSocket.OPEN) offlineEditDoc = useEditor.getState().docId;
 }
+/** El catálogo y las páginas provienen del mismo snapshot o delta confirmado de este socket. */
+export const hasSynchronizedDocument = () => documentRevision !== null && !awaitingSnapshot && useEditor.getState().connected;
+
 export async function confirmSiteRevision(docId: string) {
   const ws = socket;
   if (offlineEditDoc === docId) {
@@ -1469,6 +1472,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
     case "capture:countdown":
     case "capture:ghost":
     case "capture:progress":
+    case "capture:receipt":
     case "capture:done":
     case "capture:settings":
     case "capture:cleared":
