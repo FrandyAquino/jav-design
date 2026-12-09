@@ -689,3 +689,4 @@ Resultados y números en `docs/sprints/sprint-07-distribution.md` › «Vista de
 - [x] M6 · Calificación de Browser Import por etapa y región. En macOS arm64, 19/19 recorridos y 5888 pruebas con Chrome pasaron sobre `05af79bd`. Reproducir con `node --import tsx scripts/check-browser-import.ts`. [Alcance nativo](docs/sprints/sprint-07-distribution.md#calificación-integrada-del-navegador-m6).
 - [x] Cerrar procesos y perfiles al interrumpir el verificador de captura web. Probado en macOS arm64 con SIGINT y SIGTERM en las cuatro etapas. Implementación en `3639b937`.
 - [x] Cerrar los procesos y perfiles del verificador de Electron ante SIGINT o SIGTERM, incluido el arranque temprano y la reapertura sin conexión. Implementación en `3b0d6fe9`.
+- [x] Capturar tarjetas de dashboard con sus métricas y vectores editables, y proyectar el panel principal cuando cabe en la carcasa. Implementación en `7016d58e`.
