@@ -1473,6 +1473,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
     case "capture:ghost":
     case "capture:progress":
     case "capture:receipt":
+    case "capture:proposalClosed":
     case "capture:done":
     case "capture:settings":
     case "capture:cleared":

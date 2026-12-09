@@ -23,8 +23,16 @@ export const CAPTURE_ERROR_MESSAGES: Readonly<Record<CaptureCopyErrorCode, strin
   batch: "No se pudieron crear las capas en el documento.",
   // La spec no fija texto para `canceled` (se fija aquí): la barra lo muestra como estado, no como alerta.
   canceled: "Se canceló la captura.",
+  // Plazo del servidor agotado (distinto de «Cancelar»: la persona no la pidió).
+  timeout: "La captura tardó demasiado y se detuvo. Vuelve a intentarlo o captura lo visible.",
+  // La vista, el destino o la página cambiaron mientras se capturaba: nada se insertó (no es una cancelación de la persona).
+  stale: "La captura se detuvo porque la página de origen o el destino cambió. Revisa la selección antes de importar.",
   disconnected: "Se perdió la conexión con el servidor; la captura se canceló.",
 });
+
+/** Propuesta de página parcial cerrada por el servidor (se fija aquí). */
+export const CAPTURE_PROPOSAL_EXPIRED = "El tiempo para decidir terminó y no se importó nada. Vuelve a importar la página.";
+export const CAPTURE_PROPOSAL_STALE = "La página de origen o el destino cambió y no se importó nada. Revisa la selección y vuelve a importar.";
 
 /** Texto fijo de un código, o `null` si no se enseña (`notOwner`) o lo pone el servidor (`chromeMissing`). */
 export function captureCopyOf(code: CaptureErrorCode): string | null {

@@ -3,6 +3,7 @@
 // todas las demás: perder el socket las rechaza juntas); los empujes del servidor (`capture:state`, `ghost`,
 // `progress`, `countdown`) se validan aquí campo a campo antes de llegar al estado. No importa `server/` ni
 // `net.ts` en tiempo de ejecución: `net.ts` crea la instancia con su transporte.
+import { PAGE_COMMIT_MS, PAGE_DECISION_MS, readPageCoverage, readPagePreparation, type PagePreparationProgress, type PageProposal } from "../../core/web/pageCoverage.ts";
 import {
   CAPTURE_BLOCK_KINDS,
   CAPTURE_COMPONENTIZE_DEFAULT,
@@ -10,6 +11,8 @@ import {
   CAPTURE_DELAYS,
   CAPTURE_EMBED_UNAVAILABLE,
   CAPTURE_ERROR_CODES,
+  CAPTURE_PROPOSAL_CLOSE_REASONS,
+  type CaptureProposalCloseReason,
   CAPTURE_LOAD_ERRORS,
   CAPTURE_NAV_OPS,
   parseCaptureReadiness,
@@ -45,6 +48,7 @@ export const CAPTURE_SERVER_TYPES = Object.freeze([
   "capture:progress",
   "capture:done",
   "capture:receipt",
+  "capture:proposalClosed",
   "capture:settings",
   "capture:cleared",
   "capture:state",
@@ -188,10 +192,10 @@ export type CaptureTakeEvent =
   | { type: "receipt"; operationId: string; receipt: string }
   | { type: "countdown"; seconds: number }
   | { type: "ghost"; ghost: CaptureGhost }
-  | { type: "progress"; step: CaptureStep };
+  | { type: "progress"; step: CaptureStep; preparation?: PagePreparationProgress };
 
 /** Empujes sin `ref`: el estado del navegador del dueño y la conexión perdida (aviso local). */
-export type CapturePush = { type: "state"; view: CaptureView } | { type: "disconnected" };
+export type CapturePush = { type: "state"; view: CaptureView } | { type: "disconnected" } | { type: "proposalClosed"; id: string; reason: CaptureProposalCloseReason };
 
 /** Rechazo con código del catálogo; `message` es siempre un texto fijo (o el de Chrome ausente del servidor). */
 export class CaptureRequestError extends Error {
@@ -222,7 +226,7 @@ export interface CaptureTransport {
 
 export interface CaptureTakeHandle {
   ref: string;
-  promise: Promise<CaptureResult>;
+  promise: Promise<CaptureResult | PageProposal>;
   /** Con identidad espera el desenlace del servidor, incluso si el lote ganó la carrera con Cancelar. */
   cancel(): void;
 }
@@ -510,19 +514,21 @@ export function createCaptureClient(transport: CaptureTransport) {
      * Campo a campo: el servidor fija documento, página, firma y sitio (nada de eso sale de aquí). `componentize`
      * (F3-T7) solo viaja si difiere de `CAPTURE_COMPONENTIZE_DEFAULT`: ausente vale lo mismo en el servidor.
      */
-    take(input: { expectedGeneration?: number; operationId?: string; expectedDocId?: string; expectedPageId?: string; targetKey?: string; region: CaptureRegionKind; delayMs: CaptureDelay; componentize?: boolean }, onEvent: (event: CaptureTakeEvent) => void): CaptureTakeHandle {
+    take(input: { expectedGeneration?: number; operationId?: string; expectedDocId?: string; expectedPageId?: string; targetKey?: string; prepareOffscreen?: boolean; pane?: number; proposalId?: string; region: CaptureRegionKind; delayMs: CaptureDelay; componentize?: boolean }, onEvent: (event: CaptureTakeEvent) => void): CaptureTakeHandle {
       if (!isCaptureRegion(input.region) || !isCaptureDelay(input.delayMs) || (input.componentize !== undefined && typeof input.componentize !== "boolean")) {
         return { ref: "", promise: Promise.reject(new CaptureRequestError(FALLBACK_TEXT, null)), cancel: () => {} };
       }
       let ref = "";
       const cancelOnServer = () => void transport.send({ type: "capture:cancel", ref });
-      const started = start<CaptureResult>(
+      const started = start<CaptureResult | PageProposal>(
         "capture:take",
         KIND.take,
         {
           ...(input.operationId ? { operationId: input.operationId, operationSeq: ++operationSeq, expectedGeneration: input.expectedGeneration, expectedDocId: input.expectedDocId, expectedPageId: input.expectedPageId } : {}),
           region: input.region,
           delayMs: input.delayMs,
+          ...(input.prepareOffscreen ? { prepareOffscreen: true } : {}),
+          ...(input.pane !== undefined ? { pane: input.pane, proposalId: input.proposalId } : {}),
           ...(input.targetKey ? { targetKey: input.targetKey } : {}),
           ...(input.componentize !== undefined && input.componentize !== CAPTURE_COMPONENTIZE_DEFAULT ? { componentize: input.componentize } : {}),
         },
@@ -540,6 +546,13 @@ export function createCaptureClient(transport: CaptureTransport) {
           if (!input.operationId) requests.settle(ref, { ok: false, error: new CaptureCanceled() }, KIND.take);
         },
       };
+    },
+    decidePage(id: string, accept: boolean, onEvent?: (event: CaptureTakeEvent) => void): CaptureTakeHandle {
+      let ref = "";
+      const cancel = () => void transport.send({ type: "capture:cancel", ref });
+      const started = start<CaptureResult>("capture:decide", KIND.take, { id, accept }, PAGE_COMMIT_MS + 5000, { data: onEvent, onTimeout: cancel });
+      ref = started.ref;
+      return { ref, promise: started.promise, cancel };
     },
     recover(operationId: string, receipt: string): Promise<CaptureResult> {
       return start<CaptureResult>("capture:recover", KIND.take, { operationId, receipt }, CAPTURE_CLIENT_TIMEOUTS.take).promise;
@@ -672,7 +685,18 @@ export function createCaptureClient(transport: CaptureTransport) {
           onEvent({ type: "receipt", operationId: msg.operationId, receipt: msg.receipt });
           return true;
         }
+        case "capture:proposalClosed":
+          if (typeof msg.id !== "string" || !/^[0-9a-f]{32}$/.test(msg.id) || !CAPTURE_PROPOSAL_CLOSE_REASONS.includes(msg.reason as CaptureProposalCloseReason)) return false;
+          emit({ type: "proposalClosed", id: msg.id, reason: msg.reason as CaptureProposalCloseReason });
+          return true;
         case "capture:done": {
+          if (msg.ok === true && msg.proposal && typeof msg.proposal === "object") {
+            const p = msg.proposal as Record<string, unknown>;
+            const coverage = readPageCoverage(p.coverage);
+            if (coverage && typeof p.id === "string" && /^[0-9a-f]{32}$/.test(p.id) &&
+                typeof p.decisionMs === "number" && Number.isInteger(p.decisionMs) && p.decisionMs >= 0 && p.decisionMs <= PAGE_DECISION_MS)
+              return reply(KIND.take, true, { id: p.id, decisionMs: p.decisionMs, coverage } satisfies PageProposal);
+          }
           const value = msg.ok === true ? captureResultOf(msg) : null;
           if (msg.unknown === true || (msg.ok === true && !value)) {
             return requests.settle(ref, { ok: false, error: new CaptureUnknown(LATE_TEXT, null) }, KIND.take);
@@ -744,7 +768,9 @@ function takeEventOf(msg: { type: string } & Record<string, unknown>): CaptureTa
   }
   if (msg.type === "capture:progress") {
     const step = CAPTURE_STEPS.find((s) => s === msg.step);
-    return step ? { type: "progress", step } : null;
+    if (!step) return null;
+    const preparation = step === "prepare" ? readPagePreparation(msg.preparation) : null;
+    return { type: "progress", step, ...(preparation ? { preparation } : {}) };
   }
   const ghost = captureGhostOf(msg);
   return ghost ? { type: "ghost", ghost } : null;

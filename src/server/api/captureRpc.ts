@@ -1,3 +1,4 @@
+import { PAGE_PARTIAL_REASONS, type PageCoverage, type PagePreparationProgress } from "../../core/web/pageCoverage.ts";
 import { EDITOR_SIGNATURE } from "../../core/agents/signature.ts";
 import {
   CAPTURE_DELAYS,
@@ -10,7 +11,7 @@ import {
   type CaptureStep,
 } from "../../core/editorProtocol.ts";
 import { CAPTURE_WARNING_CODES, CAPTURE_WARNINGS } from "../../core/web/captureCopy.ts";
-import { WEB_LIMITS } from "../../core/web/webTree.ts";
+import { WEB_LIMITS, type WebNode } from "../../core/web/webTree.ts";
 import { CaptureError, captureErrorMessage, NOT_OWNER_MESSAGE, type LiveCaptureResult, type LiveCaptureSession } from "../web/captureSource.ts";
 import { WebCommitError, type WebCommit } from "./webCommit.ts";
 import { IMPORT_WEB_RESULT_KEYS, type ImportWebResult } from "./webRpc.ts";
@@ -42,6 +43,8 @@ const MAX_HOST_CHARS = 253 + 6;
 export interface CaptureTakeRequest {
   operationId?: string;
   targetKey?: string;
+  paneId?: number;
+  prepareOffscreen?: boolean;
   region: CaptureRegionKind;
   delayMs: CaptureDelay;
   /** Agrupar repeticiones en componentes (F3-T6). Ausente = `true` (D7: activado por defecto). */
@@ -78,6 +81,16 @@ export interface CaptureTakeHooks {
   onCountdown?(seconds: number): void;
   onGhost?(ghost: CaptureGhost): void;
   onStep?(step: CaptureStep): void;
+  onPageProgress?(progress: PagePreparationProgress): void;
+}
+
+/** La toma ya terminó. Solo el WS dueño puede decidir sobre estos datos ya capturados. */
+export class CapturePagePartial extends Error {
+  constructor(
+    readonly coverage: PageCoverage,
+    readonly paneIds: readonly number[],
+    readonly accept: (hooks: CaptureTakeHooks) => Promise<CaptureResult>,
+  ) { super("Página disponible en parte"); }
 }
 
 export interface CaptureRpcDeps {
@@ -235,9 +248,10 @@ export function createCaptureRpc(deps: CaptureRpcDeps) {
     let result: LiveCaptureResult;
     try {
       [result] = await Promise.all([
-        session.take(owner, { region, ...(req.operationId ? { operationId: req.operationId } : {}), ...(req.targetKey ? { targetKey: req.targetKey } : {}) }, {
+        session.take(owner, { region, paneId: req.paneId, prepareOffscreen: req.prepareOffscreen, ...(req.operationId ? { operationId: req.operationId } : {}), ...(req.targetKey ? { targetKey: req.targetKey } : {}) }, {
           signal,
           onStep: step,
+          onPageProgress: progress => safe(hooks.onPageProgress, progress),
           onGhost: (g) => {
             if (ghostDone || shot) return;
             shot = { jpeg: g.jpeg, cssW: g.cssW, cssH: g.cssH };
@@ -260,39 +274,76 @@ export function createCaptureRpc(deps: CaptureRpcDeps) {
     const h = region === "page" && finite(tree?.page?.h) ? Math.min(tree.page.h, WEB_LIMITS.maxPageHeight) : finite(extent?.h) ? extent.h : result.viewport?.h ?? 0;
     const notes = Array.isArray(result.notes) ? [...new Set(result.notes)].filter((n) => CAPTURE_WARNING_CODES.includes(n)) : [];
 
-    let components = 0;
-    const summary = await commit(
-      {
-        tree,
-        images: result.images instanceof Map ? result.images : new Map(),
-        fonts: Array.isArray(result.fonts) ? result.fonts : [],
-        name: captureName(host, w, h),
-        label: CAPTURE_WEB_LABEL,
-        element: region === "element",
-        placement: { docId, page: pageId, parentId: null, x: at.x, y: at.y },
-        agent: EDITOR_SIGNATURE,
-        embedFonts: true,
-        origin: host,
-        blocked: Number.isInteger(result.blocked) && result.blocked > 0 ? result.blocked : 0,
-        device: "desktop",
-        extraWarnings: notes.map((n) => CAPTURE_WARNINGS[n]),
-        lane: true,
-        componentize,
-        host,
-      },
-      {
-        signal,
-        assertCurrent,
-        verifySelection: req.targetKey && session.validateSelection ? () => session.validateSelection!(owner, req.targetKey!) : undefined,
-        operationId: req.operationId,
-        onImages: () => step("images"),
-        onInsert: () => step("insert"),
-        onComponents: (k) => {
-          components = Number.isInteger(k) && k > 0 ? k : 0;
+    const page = region === "page" ? result.page : undefined;
+    const images = result.images instanceof Map ? result.images : new Map();
+    let coverage: PageCoverage | undefined;
+    if (page) {
+      const reasons = new Set(page.coverage.reasons);
+      let unavailable = 0;
+      const stack: WebNode[] = [tree.root];
+      while (stack.length) {
+        const node = stack.pop()!;
+        if (node.k === "box") stack.push(...node.children);
+        if (node.k === "image" && !images.has(node.image)) unavailable++;
+        if ("style" in node && node.style.bgImage !== undefined && !images.has(node.style.bgImage)) unavailable++;
+      }
+      const missingImages = Math.max(page.coverage.missingImages, unavailable - page.coverage.pendingImages);
+      if (missingImages || page.coverage.pendingImages) reasons.add("images");
+      if (Object.values(tree.counts.cut).some(Boolean)) reasons.add("limit");
+      coverage = { ...page.coverage, missingImages, reasons: [...reasons] };
+    }
+
+    async function insert(commitHooks: CaptureTakeHooks): Promise<CaptureResult> {
+      const assertCommitCurrent = () => {
+        commitHooks.signal.throwIfAborted();
+        commitHooks.assertCurrent?.();
+        sourceGuard?.();
+      };
+      assertCommitCurrent();
+      let placement = at;
+      if (commitHooks !== hooks) {
+        const spot = await findSpace({ docId, page: pageId }).catch(() => null) as { x?: unknown; y?: unknown } | null;
+        if (finite(spot?.x) && finite(spot?.y)) placement = { x: spot.x, y: spot.y };
+        assertCommitCurrent();
+      }
+      let components = 0;
+      const summary = await commit(
+        {
+          tree,
+          images,
+          fonts: Array.isArray(result.fonts) ? result.fonts : [],
+          name: page ? `${host.slice(0, 90)} · ${coverage?.reasons.length ? "Página parcial" : "Página entera"}` : captureName(host, w, h),
+          fullPage: !!page,
+          label: CAPTURE_WEB_LABEL,
+          element: region === "element",
+          placement: { docId, page: pageId, parentId: null, x: placement.x, y: placement.y },
+          agent: EDITOR_SIGNATURE,
+          embedFonts: true,
+          origin: host,
+          blocked: Number.isInteger(result.blocked) && result.blocked > 0 ? result.blocked : 0,
+          device: "desktop",
+          extraWarnings: [...(coverage?.reasons.map(reason => PAGE_PARTIAL_REASONS[reason]) ?? []), ...notes.map((n) => CAPTURE_WARNINGS[n])],
+          lane: true,
+          componentize,
+          host,
         },
-      },
-    );
-    return { ...summary, components };
+        {
+          signal: commitHooks.signal,
+          assertCurrent: assertCommitCurrent,
+          verifySelection: req.targetKey && session.validateSelection ? () => session.validateSelection!(owner, req.targetKey!) : undefined,
+          operationId: req.operationId,
+          onImages: () => commitHooks.onStep?.("images"),
+          onInsert: () => commitHooks.onStep?.("insert"),
+          onComponents: (k) => {
+            components = Number.isInteger(k) && k > 0 ? k : 0;
+          },
+        },
+      );
+      return { ...summary, components };
+    }
+
+    if (page && coverage?.reasons.length) throw new CapturePagePartial(coverage, page.paneIds, insert);
+    return insert(hooks);
   }
 
   return {
@@ -304,6 +355,7 @@ export function createCaptureRpc(deps: CaptureRpcDeps) {
       try {
         return await run(owner, req, target, hooks);
       } catch (e) {
+        if (e instanceof CapturePagePartial) throw e;
         const err = captureErrorOf(e, hooks.signal.aborted);
         if (!(e instanceof CaptureError)) log(`capture:${err.code}`);
         throw err;

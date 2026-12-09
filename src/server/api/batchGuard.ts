@@ -9,6 +9,7 @@ export interface WebImportBatch {
   assertCurrent?(): void;
   verifySelection?(): Promise<void>;
   operationId?: string;
+  onRootName?(name: string): void;
 }
 export class WebFontConflict extends Error {}
 

@@ -174,7 +174,7 @@ export type EditorMessage =
    * «Capturar web» (spec 066 · fase 2, F2-T9): solo este canal, campo a campo y firmado «Tú» (`captureMessages.ts`).
    * Responden solo a este socket; `capture:state` va solo al socket dueño del navegador de captura.
    */
-  | ({ type: "capture:open" | "capture:close" | "capture:take" | "capture:recover" | "capture:cancel" | "capture:settings" | "capture:saveSettings" | "capture:clearData"; ref: string } & Record<string, unknown>)
+  | ({ type: "capture:open" | "capture:close" | "capture:take" | "capture:recover" | "capture:decide" | "capture:cancel" | "capture:settings" | "capture:saveSettings" | "capture:clearData"; ref: string } & Record<string, unknown>)
   /** Vista integrada del escritorio (spec 066 · F4-T4): mismo manejador; solo para el socket del renderer nativo. */
   | ({ type: "capture:viewRect" | "capture:navigate" | "capture:nav" | "capture:pick" | "capture:zoom" | "capture:device" | "capture:openFolder"; ref?: string } & Record<string, unknown>)
   /** Navegador integrado: búsqueda, «Elemento padre» e historial (`captureMessages.ts`). */
@@ -684,6 +684,7 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
       case "capture:close":
       case "capture:take":
       case "capture:recover":
+      case "capture:decide":
       case "capture:cancel":
       case "capture:settings":
       case "capture:saveSettings":
@@ -832,14 +833,22 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
         return hub.subscribe(ws, msg.protocol);
       case "doc:resync":
         return hub.resync(ws);
-      case "open":
-        return rpc.openDocument({ id: msg.id });
-      case "create":
-        return rpc.createDocument({ name: msg.name, template: msg.template });
-      case "page":
+      case "open": {
+        const result = await rpc.openDocument({ id: msg.id });
+        capture?.targetChanged();
+        return result;
+      }
+      case "create": {
+        const result = await rpc.createDocument({ name: msg.name, template: msg.template });
+        capture?.targetChanged();
+        return result;
+      }
+      case "page": {
         if (typeof msg.id !== "string" || !msg.id) throw new Error("falta el id de la página");
-        if (hub.humans?.get(ws)) return hub.humanPage(ws, msg.id, msg.docId);
-        return store.setActivePage(store.active, msg.id);
+        const result = await (hub.humans?.get(ws) ? hub.humanPage(ws, msg.id, msg.docId) : store.setActivePage(store.active, msg.id));
+        capture?.targetChanged();
+        return result;
+      }
       case "ops": {
         const ref = typeof msg.ref === 'string' ? refOf(msg.ref) : undefined;
         try {

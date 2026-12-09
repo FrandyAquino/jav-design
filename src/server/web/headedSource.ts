@@ -602,6 +602,7 @@ export function createHeadedCaptureSession(options: HeadedSessionOptions): Heade
         signal: ctrl.signal,
         onGhost: hooks.onGhost,
         onStep: hooks.onStep,
+        onPageProgress: hooks.onPageProgress,
         log,
       });
       hooks.onStep("convert");
@@ -620,6 +621,7 @@ export function createHeadedCaptureSession(options: HeadedSessionOptions): Heade
         viewport: live.viewport,
         blocked: run.blocks,
         notes: [...new Set([...live.notes, ...res.notes])],
+        ...(live.page ? { page: live.page } : {}),
       };
     } catch (e) {
       if (run.died || (e instanceof CdpClosedError && e.reason !== "tooBig")) throw new CaptureError("closedDuring");

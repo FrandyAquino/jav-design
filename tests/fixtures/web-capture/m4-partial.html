@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="es" style="scroll-behavior: auto; scroll-snap-type: none">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Preparación de página completa</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; color: #172554; background: #eff6ff; font: 16px sans-serif; overflow-anchor: none; }
+  h1, h2, p { margin: 0; }
+  header, footer, section, article { padding: 12px; }
+  header { background: #dbeafe; }
+  footer { background: #bfdbfe; }
+  article:nth-child(even), section:nth-child(even) { background: #e0f2fe; }
+  main { min-width: 0; }
+  body[data-mode="panes"] { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100dvh; overflow: hidden; }
+  .panes { display: grid; grid-template-columns: 1fr 1fr; min-height: 0; }
+  .panes > * { min-width: 0; overflow: auto; }
+  .panes article { height: 144px; }
+  .lazy { height: 288px; border-bottom: 1px solid #93c5fd; }
+  .virtual { position: relative; height: 8640px; }
+  .row { position: absolute; left: 0; right: 0; height: 72px; }
+  .sticky { position: sticky; top: 0; z-index: 1; height: 40px; background: #bae6fd; }
+  .feed article { height: 180px; }
+  .sentinel { height: 2px; }
+</style>
+<header>
+  <h1>Cabecera M4</h1>
+  <button id="focus" type="button">Punto de foco M4</button>
+</header>
+<main id="content"></main>
+<script>
+  const mode = new URLSearchParams(location.search).get("mode") || "lazy";
+  const content = document.querySelector("#content");
+  document.body.dataset.mode = mode;
+  const focus = document.querySelector("#focus");
+  const scrollOwner = document.scrollingElement;
+  const label = (number) => String(number).padStart(3, "0");
+  let growth = 0;
+  let materialized = 0;
+  let maxScroll = 0;
+  const hydrated = new Set();
+  const scrollPositions = [];
+  const watch = (event) => {
+    const owner = event.target === document ? scrollOwner : event.target;
+    if (owner !== scrollOwner && !owner.matches?.("[data-pane]")) return;
+    if (owner === scrollOwner) maxScroll = Math.max(maxScroll, owner.scrollTop);
+    if (scrollPositions.length < 100) scrollPositions.push([owner.id, owner.scrollTop]);
+  };
+  addEventListener("scroll", watch, true);
+
+  if (mode === "panes") {
+    content.className = "panes";
+    content.innerHTML = ["izquierdo", "derecho"].map((name) =>
+      '<section id="' + name + '" data-pane aria-label="Panel ' + name + '"><h2>Panel ' + name + '</h2>' +
+      Array.from({ length: 18 }, (_, i) => '<article>Panel ' + name + ' ' + label(i) + '</article>').join("") +
+      '</section>'
+    ).join("");
+  } else if (mode === "virtual") {
+    content.innerHTML = '<header class="sticky">Cabecera virtual M4</header><div class="virtual" role="table" aria-rowcount="120"></div>' +
+      '<footer>Pie virtual M4</footer>';
+    const canvas = content.querySelector(".virtual");
+    const pool = Array.from({ length: 12 }, () => {
+      const row = document.createElement("article");
+      row.className = "row";
+      row.setAttribute("role", "row");
+      canvas.append(row);
+      return row;
+    });
+    const mount = () => {
+      const first = Math.min(108, Math.max(0, Math.floor(-canvas.getBoundingClientRect().top / 72) - 1));
+      pool.forEach((row, index) => {
+        const logicalIndex = first + index;
+        row.style.top = logicalIndex * 72 + "px";
+        row.dataset.row = label(logicalIndex);
+        row.setAttribute("aria-rowindex", String(logicalIndex + 1));
+        row.textContent = "Fila virtual " + label(logicalIndex);
+      });
+    };
+    addEventListener("scroll", mount);
+    mount();
+  } else if (mode === "infinite") {
+    content.className = "feed";
+    content.setAttribute("role", "feed");
+    const sentinel = document.createElement("div");
+    sentinel.className = "sentinel";
+    const append = () => {
+      const start = materialized;
+      for (let i = start; i < start + 8; i++) {
+        const row = document.createElement("article");
+        row.textContent = "Entrada continua " + label(i);
+        content.insertBefore(row, sentinel);
+        materialized++;
+      }
+    };
+    content.append(sentinel);
+    append();
+    const grow = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      growth++;
+      append();
+    }, { threshold: 0.5 });
+    grow.observe(sentinel);
+  } else {
+    const hydrate = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        const id = entry.target.dataset.lazy;
+        entry.target.querySelector("p").textContent = "Contenido diferido " + id;
+        hydrated.add(id);
+        hydrate.unobserve(entry.target);
+      }
+    }, { threshold: 0.2 });
+    for (let i = 0; i < 7; i++) {
+      const section = document.createElement("section");
+      section.className = "lazy";
+      section.dataset.lazy = label(i);
+      section.innerHTML = '<h2>Sección ' + label(i) + '</h2><p>Contenido pendiente</p>';
+      content.append(section);
+      hydrate.observe(section);
+    }
+    content.lastElementChild.insertAdjacentHTML("beforeend",
+      '<img id="native-lazy" alt="Imagen diferida M4" loading="lazy" width="20" height="20" ' +
+      'src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==">');
+    content.insertAdjacentHTML("beforeend", '<footer>Pie finito M4</footer>');
+  }
+
+  function read() {
+    const selection = getSelection();
+    return {
+      width: innerWidth, height: innerHeight, documentHeight: scrollOwner.scrollHeight,
+      scroll: [scrollOwner.scrollLeft, scrollOwner.scrollTop],
+      panes: Array.from(document.querySelectorAll("[data-pane]"), (pane) => ({
+        id: pane.id, scroll: [pane.scrollLeft, pane.scrollTop], width: pane.clientWidth, client: pane.clientHeight, extent: pane.scrollHeight,
+      })),
+      focus: document.activeElement.id,
+      selection: [selection.anchorOffset, selection.focusOffset, selection.toString()],
+      scrollStyles: ["scroll-behavior", "scroll-snap-type", "overflow-anchor"].map(
+        (prop) => [scrollOwner.style.getPropertyValue(prop), scrollOwner.style.getPropertyPriority(prop)]
+      ),
+      loading: document.querySelector("#native-lazy")?.getAttribute("loading") ?? null,
+      hydrated: Array.from(hydrated).sort(), maxScroll, growth, materialized, scrollPositions: [...scrollPositions],
+      rows: Array.from(document.querySelectorAll("[data-row]"), (row) => {
+        const box = row.getBoundingClientRect();
+        return { id: row.dataset.row, top: box.top, height: box.height };
+      }),
+    };
+  }
+  window.m4Partial = {
+    read,
+    start(offset, resetTrace = true) {
+      focus.focus({ preventScroll: true });
+      const heading = document.querySelector("h1").firstChild;
+      getSelection().setBaseAndExtent(heading, 0, heading, 8);
+      scrollOwner.scrollTop = offset;
+      if (mode === "panes") {
+        document.querySelector("#izquierdo").scrollTop = 460;
+        document.querySelector("#derecho").scrollTop = 940;
+      }
+      return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (resetTrace) {
+          scrollPositions.length = 0;
+          maxScroll = scrollOwner.scrollTop;
+        }
+        resolve(read());
+      })));
+    },
+  };
+</script>
+</html>

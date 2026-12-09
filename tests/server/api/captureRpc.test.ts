@@ -10,6 +10,7 @@ import { locate } from "../../../src/core/model/tree.ts";
 import { parseWebTree } from "../../../src/core/web/webTree.ts";
 import {
   CAPTURE_WEB_LABEL,
+  CapturePagePartial,
   captureFailureOf,
   captureName,
   createCaptureRpc,
@@ -316,4 +317,33 @@ test("una cancelación posterior al commit conserva el frame del recibo y un des
   assert.ok(store.undo(store.active, "Tú"));
   assert.deepEqual((await store.get()).pages, before.pages);
   assert.equal(store.undo(store.active, "Tú"), false);
+});
+
+test("Página entera parcial conserva el árbol hasta aceptar y resuelve el nombre bajo el candado", async () => {
+  const target = await targetNow();
+  const makePage = () => result({
+    page: {
+      paneIds: [],
+      coverage: { reasons: ["end"], start: 0, end: 900, extent: 1500, steps: 4, pendingImages: 0, missingImages: 0, panes: [] },
+    },
+  });
+  const { session, calls } = fakeSession(async () => makePage());
+  const capture = make(session);
+  let proposal: CapturePagePartial | undefined;
+  await assert.rejects(capture.take(OWNER, { region: "page", delayMs: 0 }, target, { signal: noSignal() }), (error: unknown) => {
+    if (!(error instanceof CapturePagePartial)) return false;
+    proposal = error;
+    return true;
+  });
+  assert.equal((await store.get(target.docId)).pages[0]!.children.length, 0);
+  assert.ok(proposal);
+  assert.ok(proposal.coverage.reasons.includes("end"));
+  await rpc.batch!({ ops: [{ op: "insert", node: { id: "existing", type: "frame", name: "ejemplo.test · Página parcial", x: 0, y: 0, width: 100, height: 100 } }] });
+  const accepted = await proposal.accept({ signal: noSignal(), assertCurrent: () => {} });
+  assert.equal(calls.length, 1);
+  assert.equal(accepted.name, "ejemplo.test · Página parcial (2)");
+  const roots = (await store.get(target.docId)).pages[0]!.children;
+  assert.deepEqual(roots.map(n => n.name), ["ejemplo.test · Página parcial", accepted.name]);
+  assert.equal(store.undo(target.docId, "Tú"), true);
+  assert.deepEqual((await store.get(target.docId)).pages[0]!.children.map(n => n.id), ["existing"]);
 });

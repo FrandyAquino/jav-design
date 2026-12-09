@@ -348,6 +348,7 @@ try {
     const url = fixtures.url(c.file, c.query || undefined);
     await navigate(url, c.file);
     const imageState = c.file === "sesion-imagen.html" ? await evaluate<string>(`document.documentElement.dataset.sesionFoto || ""`) : null;
+    const pageFrameGaps: number[] = [];
     const ghost: number[] = [];
     const done: number[] = [];
     const block: number[] = [];
@@ -360,10 +361,11 @@ try {
       const before = await viewState();
       const mark = fixtures.mark();
       const ref = nextRef();
+      let decisionRef: string | undefined;
       let ghostAt: number | null = null;
       const leaks: string[] = [];
       sock.onMessage = (msg, at) => {
-        if (msg.ref !== ref) return;
+        if (msg.ref !== ref && (!decisionRef || msg.ref !== decisionRef)) return;
         if (msg.type === "capture:ghost" && ghostAt === null) ghostAt = at;
         if (msg.type !== "capture:ghost") {
           const text = JSON.stringify(msg);
@@ -371,13 +373,38 @@ try {
         }
       };
       const monitor = blockMonitor();
+      if (c.region === "page") {
+        await evaluate(`new Promise(resolve => requestAnimationFrame(() => {
+          let last = performance.now(), max = 0, frame;
+          const tick = () => { const now = performance.now(); max = Math.max(max, now-last); last = now; frame = requestAnimationFrame(tick); };
+          frame = requestAnimationFrame(tick);
+          window.__javFinishFrameGap = () => { cancelAnimationFrame(frame); delete window.__javFinishFrameGap; return Math.max(max, performance.now()-last); };
+          resolve(true);
+        }))`, true);
+      }
       const finished = sock.next("capture:done", ref, 30_000);
       monitor.start();
       const t0 = performance.now();
       void handle(ws, { type: "capture:take", ref, region: c.region, delayMs: 0 });
-      const { msg, at } = await finished;
+      let { msg, at } = await finished;
+      if (msg.ok && typeof msg.proposal === "object" && msg.proposal !== null) {
+        const proposal = msg.proposal as Msg;
+        if (c.region !== "page" || typeof proposal.id !== "string" || msg.id !== undefined) {
+          integrity.push(`${c.label}#${i}: propuesta de página inválida`);
+        } else {
+          // El tiempo de la tabla incluye la aceptación y la inserción, además de preparar la propuesta.
+          decisionRef = nextRef();
+          const committed = sock.next("capture:done", decisionRef, 30_000);
+          void handle(ws, { type: "capture:decide", ref: decisionRef, id: proposal.id, accept: true });
+          ({ msg, at } = await committed);
+        }
+      }
       const mt = monitor.stop();
       sock.onMessage = null;
+      if (c.region === "page") {
+        const gap = await evaluate<number>("window.__javFinishFrameGap()");
+        if (!warm) pageFrameGaps.push(gap);
+      }
       const after = await viewState();
       const label = `${c.label}#${i}`;
       if (msg.ok !== true) {
@@ -390,6 +417,7 @@ try {
       if (reqs.length) integrity.push(`${label}: ${reqs.length} petición(es) nueva(s) tras el clic (${reqs.map((r) => r.path).join(", ")})`);
       for (const l of leaks) integrity.push(`${label}: ${l}`);
       const id = typeof msg.id === "string" ? msg.id : null;
+      if (!id || typeof msg.nodes !== "number" || msg.nodes < 1) integrity.push(`${label}: falta la inserción de capas`);
       const docJson = JSON.stringify(await store.get(docId));
       for (const secret of SECRETS) if (docJson.includes(secret)) integrity.push(`${label}: el secreto ${secret} entró al documento (C2)`);
       if (Array.isArray(msg.warnings)) for (const w of msg.warnings) if (typeof w === "string") notes.add(w);
@@ -412,6 +440,7 @@ try {
       ghostMs: sum(ghost),
       doneMs: sum(done),
       blockMaxGapMs: sum(block),
+      ...(pageFrameGaps.length ? { sourceFrameMaxGapMs: sum(pageFrameGaps) } : {}),
       loopDelayMaxMs: sum(loopMax),
       nodes,
       images,

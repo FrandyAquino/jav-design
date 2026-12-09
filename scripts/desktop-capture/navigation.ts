@@ -40,6 +40,14 @@ export async function checkNavigation({ fixture, send, reply, lastState, openPag
   let operationSeq = 0;
   const take = (extra: Message = {}) => command({ type: "capture:take", operationId: randomUUID(), operationSeq: ++operationSeq, region: "page", delayMs: 0, ...extra }, "capture:done");
 
+  const acceptPartial = async (ref: string) => {
+    const result = (await reply("capture:done", ref)).m;
+    const proposal = result.proposal as {id:string;coverage:{reasons:string[]}} | undefined;
+    assert.ok(proposal, JSON.stringify(result));
+    assert.ok(result.ok && !result.id && proposal.coverage.reasons.includes("images"), JSON.stringify(result));
+    return send({type:"capture:decide", id:proposal.id, accept:true});
+  };
+
   assert.ok((await command({ type: "capture:open" }, "capture:opened")).ok);
   await send({ type: "capture:viewRect", x: 100, y: 100, w: 800, h: 600 });
   const baseline = await roots();
@@ -88,15 +96,17 @@ export async function checkNavigation({ fixture, send, reply, lastState, openPag
     assert.equal((await reply("capture:done", cancel.ref)).m.code, "canceled");
     assert.equal(await roots(), baseline);
     await armCommit();
-    const atCommit = await send({ type: "capture:take", operationId: randomUUID(), operationSeq: ++operationSeq, region: "page", delayMs: 0, expectedGeneration: next.generation });
+    const atCommitTake = await send({ type: "capture:take", operationId: randomUUID(), operationSeq: ++operationSeq, region: "page", delayMs: 0, expectedGeneration: next.generation });
+    const atCommit = await acceptPartial(atCommitTake.ref);
     await waitCommit();
     await page.eval("history.pushState({}, '', '#tercera')");
     const current = await waitFor("generación nueva antes de confirmar", r => r.generation > next.generation && r.phase === "partial");
     await releaseCommit();
-    assert.equal((await reply("capture:done", atCommit.ref)).m.code, "canceled");
+    assert.equal((await reply("capture:done", atCommit.ref)).m.code, "stale");
     assert.equal(await roots(), baseline);
     await armCommit();
-    const atCancel = await send({ type: "capture:take", operationId: randomUUID(), operationSeq: ++operationSeq, region: "page", delayMs: 0, expectedGeneration: current.generation });
+    const atCancelTake = await send({ type: "capture:take", operationId: randomUUID(), operationSeq: ++operationSeq, region: "page", delayMs: 0, expectedGeneration: current.generation });
+    const atCancel = await acceptPartial(atCancelTake.ref);
     await waitCommit();
     await send({ type: "capture:cancel", ref: atCancel.ref });
     await releaseCommit();
@@ -106,7 +116,8 @@ export async function checkNavigation({ fixture, send, reply, lastState, openPag
     const seq = ++operationSeq;
     const first = await send({ type: "capture:take", operationId: retryId, operationSeq: seq, region: "page", delayMs: 0, expectedGeneration: current.generation });
     const receipt = (await reply("capture:receipt", first.ref)).m.receipt;
-    const inserted = (await reply("capture:done", first.ref)).m;
+    const accepted = await acceptPartial(first.ref);
+    const inserted = (await reply("capture:done", accepted.ref)).m;
     assert.ok(inserted.ok && inserted.id, JSON.stringify(inserted));
     assert.equal((await take({ operationId: retryId, operationSeq: seq })).id, inserted.id);
     await reconnect();

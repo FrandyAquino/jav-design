@@ -479,8 +479,27 @@ export function webFieldLookOf(doc: SnapshotDocument, layout: number): WebFieldL
 
 // ─── Página ───────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** Fondo de la página como v1: el de `<body>` si es visible, si no el de `<html>`, si no blanco. Hex. */
-export function webPageBgOf(doc: SnapshotDocument): string {
+/** El fondo de html se propaga al lienzo. Si html es transparente y no tiene imagen, se propaga body. */
+export function webCanvasLayoutOf(doc: SnapshotDocument): number {
+  let body = -1;
+  for (let i = 0; i < doc.nodes.count; i++) {
+    const name = doc.nodes.name[i];
+    const l = doc.layout.firstOfNode[i]!;
+    if (l < 0) continue;
+    if (name === "HTML") {
+      const image = st(doc, l, "background-image");
+      if (visibleHex(st(doc, l, "background-color")) || image && image !== "none") return l;
+    } else if (name === "BODY") {
+      body = l;
+      break;
+    }
+  }
+  return body;
+}
+
+/** Fondo de la página como v1, o el fondo propagado del lienzo para una proyección de página. */
+export function webPageBgOf(doc: SnapshotDocument, canvas?: number): string {
+  if (canvas !== undefined) return (canvas >= 0 ? visibleHex(st(doc, canvas, "background-color")) : undefined) ?? "#ffffff";
   let body = "", html = "";
   for (let i = 0; i < doc.nodes.count && !(body && html); i++) {
     const name = doc.nodes.name[i];

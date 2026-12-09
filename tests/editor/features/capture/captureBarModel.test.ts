@@ -193,6 +193,10 @@ test("teclas: Enter captura fuera de botones y menús; Escape cierra", () => {
   assert.equal(barKeyAction("Enter", { role: null, tag: "BUTTON" }), null);
   assert.equal(barKeyAction("Enter", { role: "menuitemradio", tag: "BUTTON" }), null);
   assert.equal(barKeyAction("a", { role: null, tag: "DIV" }), null);
+  // M4: Enter no captura desde la casilla de preparación ni dentro de la propuesta de página parcial; Escape sí cierra.
+  assert.equal(barKeyAction("Enter", { role: null, tag: "INPUT", checkbox: true }), null);
+  assert.equal(barKeyAction("Enter", { role: "group", tag: "SECTION", proposal: true }), null);
+  assert.equal(barKeyAction("Escape", { role: "group", tag: "SECTION", proposal: true }), "close");
 });
 
 test("disposición: texto, iconos (< 520) y menú «Opciones de captura» (< 400)", () => {

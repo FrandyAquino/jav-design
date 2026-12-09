@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Catálogo por secciones</title>
+<style>
+  * { box-sizing: border-box }
+  html { background: #ece8dd; font: 16px system-ui }
+  body { margin: 0 }
+  .shell, .shell body { height: 100%; overflow: hidden }
+  .body-scroll, .body-scroll body { height: 100% }
+  .body-scroll { overflow: hidden }
+  .body-scroll body { overflow: auto }
+  .shell main { height: 100%; overflow-y: auto }
+  header, footer, section { padding: 18px }
+  header { position: sticky; top: 0; z-index: 1; background: #19352a; color: white }
+  section { height: 660px; border-bottom: 1px solid #405749 }
+  aside { height: 40px; overflow: hidden }
+  aside div { margin-top: 120px }
+  footer { background: #ddd7cc }
+  #secondary { height: 86px; width: 180px; overflow: auto }
+  #secondary strong { display: block; position: sticky; top: 0; background: #774193; height: 24px }
+  #secondary p { height: 280px; margin: 0 }
+  #portal { position: fixed; bottom: 6px; right: 4px; width: 46px; height: 24px; background: #137478 }
+</style>
+<script>if (location.search === '?shell') document.documentElement.className = 'shell'; if (location.search === "?body") document.documentElement.className = "body-scroll";</script>
+<main>
+  <header>Cabecera única</header>
+  <section><h1>Primera sección editable</h1><div id="secondary"><strong>Grupo</strong><p>Detalles</p></div><aside><div>Contenido recortado</div></aside></section>
+  <section><h2>Segunda sección editable</h2></section>
+  <section><h2>Tercera sección editable</h2><img src="/pixel.png" alt="Muestra" width="48" height="48"></section>
+  <footer>Pie del catálogo</footer>
+</main>
+<div id="portal">Ayuda</div>
+</html>

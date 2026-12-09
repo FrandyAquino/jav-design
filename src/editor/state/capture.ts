@@ -1,3 +1,4 @@
+import type { PagePreparationProgress, PageProposal } from "../../core/web/pageCoverage.ts";
 import {
   CAPTURE_COMPONENTIZE_DEFAULT,
   type CaptureBlockKind,
@@ -12,7 +13,7 @@ import {
   type CaptureSourceName,
   type CaptureStep,
 } from "../../core/editorProtocol.ts";
-import { CAPTURE_ERROR_MESSAGES } from "../../core/web/captureCopy.ts";
+import { CAPTURE_ERROR_MESSAGES, CAPTURE_PROPOSAL_EXPIRED, CAPTURE_PROPOSAL_STALE } from "../../core/web/captureCopy.ts";
 import { type PreviewZoom, type PreviewSettings, isWebDevice, type WebDevice } from "../../core/web/devices.ts";
 import { normalizeUrlInput } from "../../core/web/urlPolicy.ts";
 import {
@@ -69,6 +70,9 @@ export interface CaptureState {
   retry: { region: CaptureRegionKind; key?: string; generation?: number; target: CaptureTarget } | null;
   region: CaptureRegionKind;
   delayMs: CaptureDelay;
+  prepareOffscreen: boolean;
+  pageProposal: (PageProposal & { deadline: number }) | null;
+  preparation: PagePreparationProgress | null;
   /** «Agrupar repeticiones en componentes» (D7, F3-T7): preferencia del editor, recordada en este equipo. */
   componentize: boolean;
   phase: "idle" | "countdown" | "running";
@@ -145,16 +149,18 @@ export type CaptureEvent =
   | { type: "openFailed"; error: string; code: CaptureErrorCode | null }
   | { type: "closed" }
   | { type: "view"; view: CaptureView }
-  | { type: "field"; region?: unknown; delayMs?: unknown; componentize?: unknown }
+  | { type: "field"; region?: unknown; delayMs?: unknown; componentize?: unknown; prepareOffscreen?: unknown }
+  | { type: "pageProposal"; proposal: CaptureState["pageProposal"] }
+  | { type: "commitPage"; target: CaptureTarget; now: number }
   | { type: "take"; target: CaptureTarget; now: number }
   | { type: "countdown"; seconds: number }
   | { type: "ghost"; ghost: CaptureGhost }
-  | { type: "progress"; step: CaptureStep; now: number }
+  | { type: "progress"; step: CaptureStep; now: number; preparation?: PagePreparationProgress }
   | { type: "done" }
   | { type: "cancelRequested" }
   | { type: "uncertain"; target: CaptureTarget; recovery: CaptureState["recovery"] }
   | { type: "reconciled" }
-  | { type: "failed"; error: string; code: CaptureErrorCode | null; stale?: boolean }
+  | { type: "failed"; error: string; code: CaptureErrorCode | null; stale?: boolean; target?: CaptureTarget }
   | { type: "canceled" }
   | { type: "disconnected" }
   | { type: "docChanged"; docId: string }
@@ -194,6 +200,9 @@ export const INITIAL_CAPTURE_STATE: CaptureState = Object.freeze({
   retry: null,
   region: "viewport",
   delayMs: 0,
+  prepareOffscreen: false,
+  pageProposal: null,
+  preparation: null,
   componentize: CAPTURE_COMPONENTIZE_DEFAULT,
   phase: "idle",
   step: null,
@@ -270,7 +279,7 @@ const NO_EMBED = {
 /** La región «Elemento» solo vale en la vista integrada abierta y con un elemento elegido. */
 export const canUseElement = (s: Pick<CaptureState, "embedded" | "browser" | "picked">): boolean => s.embedded && s.browser === "open" && s.picked !== null;
 
-const IDLE = { canceling: false, phase: "idle", step: null, startedAt: null, seconds: null, target: null, ghost: null } as const;
+const IDLE = { pageProposal: null, preparation: null, canceling: false, phase: "idle", step: null, startedAt: null, seconds: null, target: null, ghost: null } as const;
 export function captureSourceBlocked(s: Pick<CaptureState, "readiness" | "navigating" | "loading" | "loadError">): boolean {
   const r = s.readiness;
   return s.navigating || (r ? !(r.usable && ["ready", "partial", "stopped"].includes(r.phase)) : s.loading || !!s.loadError);
@@ -347,8 +356,13 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
       const region = isCaptureRegion(e.region) && (e.region !== "element" || canUseElement(s)) ? e.region : s.region;
       const delayMs = isCaptureDelay(e.delayMs) ? e.delayMs : s.delayMs;
       const componentize = typeof e.componentize === "boolean" ? e.componentize : s.componentize;
-      return region === s.region && delayMs === s.delayMs && componentize === s.componentize ? s : { ...s, region, delayMs, componentize };
+      const prepareOffscreen = typeof e.prepareOffscreen === "boolean" ? e.prepareOffscreen : s.prepareOffscreen;
+      return region === s.region && delayMs === s.delayMs && componentize === s.componentize && prepareOffscreen === s.prepareOffscreen ? s : { ...s, region, delayMs, componentize, prepareOffscreen };
     }
+    case "pageProposal":
+      return { ...s, ...IDLE, pageProposal: e.proposal };
+    case "commitPage":
+      return { ...s, ...IDLE, pageProposal: null, phase: "running", step: "insert", target: e.target, startedAt: e.now };
     case "take":
       if (busy(s) || s.picking || s.uncertain || captureSourceBlocked(s)) return s;
       return s.delayMs > 0
@@ -362,7 +376,7 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
       return { ...s, ghost: { ...e.ghost, ...s.target } };
     case "progress":
       if (!busy(s)) return s;
-      return { ...s, phase: "running", step: e.step, seconds: null, startedAt: s.startedAt ?? e.now };
+      return { ...s, phase: "running", step: e.step, preparation: e.step === "prepare" ? e.preparation ?? s.preparation : null, seconds: null, startedAt: s.startedAt ?? e.now };
     case "uncertain":
       return { ...s, ...IDLE, uncertain: e.target, recovery: e.recovery, retry: null, error: null, errorCode: null };
     case "reconciled":
@@ -372,7 +386,7 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
     case "done":
       return busy(s) ? { ...s, ...IDLE } : s;
     case "failed":
-      return { ...s, ...IDLE, error: e.error, errorCode: e.code, retry: s.target && !e.stale ? { region: s.region, key: s.activeKey ?? undefined, generation: s.readiness?.generation, target: s.target } : null };
+      return { ...s, ...IDLE, error: e.error, errorCode: e.code, retry: (s.target ?? e.target) && !e.stale ? { region: s.region, key: s.activeKey ?? undefined, generation: s.readiness?.generation, target: (s.target ?? e.target)! } : null };
     case "canceled":
       return busy(s) ? { ...s, ...IDLE } : s;
     case "disconnected": {
@@ -560,6 +574,8 @@ function saveComponentize(value: boolean): void {
 let state: CaptureState = { ...INITIAL_CAPTURE_STATE, componentize: loadComponentize(browserStorage()) };
 const listeners = new Set<() => void>();
 let job: CaptureTakeHandle | null = null;
+let proposalAttempt: Attempt | null = null;
+let proposalTimer: ReturnType<typeof setTimeout> | null = null;
 type Attempt = { operationId: string; receipt?: string; lookup?: symbol; cancelReason?: "manual" | "source" | "destination"; target: CaptureTarget };
 let attempt: Attempt | null = null;
 let navSequence = 0;
@@ -572,12 +588,20 @@ function reportCapture(result: CaptureResult, target: CaptureTarget, cancelReque
   revealWhenPresent(result.id, target);
 }
 
+const staleText = (reason: "source" | "destination" | "manual") => {
+  const cause = reason === "source" ? "cambió la página de origen" : reason === "destination" ? "cambió el documento o la página de destino" : "el origen o el destino dejó de estar disponible";
+  return `La captura se canceló porque ${cause}. Revisa la selección antes de importar.`;
+};
+
 function finishCaptureFailure(current: Attempt, err: unknown): void {
-  if (err instanceof CaptureCanceled || errorCode(err) === "canceled") {
-    if (current.cancelReason === "manual") return dispatch({ type: "canceled" });
-    const reason = current.cancelReason === "source" ? "cambió la página de origen" :
-      current.cancelReason === "destination" ? "cambió el documento o la página de destino" : "el origen o el destino dejó de estar disponible";
-    dispatch({ type: "failed", error: `La captura se canceló porque ${reason}. Revisa la selección antes de importar.`, code: null, stale: true });
+  const code = errorCode(err);
+  // Cancelar (botón o Escape en la vista nativa) no es un fallo; un plazo agotado ni un origen cambiado son «cancelaciones».
+  if (err instanceof CaptureCanceled || code === "canceled") {
+    if (!current.cancelReason || current.cancelReason === "manual") return dispatch({ type: "canceled" });
+    return dispatch({ type: "failed", error: staleText(current.cancelReason), code: "stale", stale: true });
+  }
+  if (code === "stale") {
+    dispatch({ type: "failed", error: current.cancelReason ? staleText(current.cancelReason) : CAPTURE_ERROR_MESSAGES.stale, code: "stale", stale: true });
     return;
   }
   if (errorCode(err) === "disconnected") {
@@ -725,7 +749,7 @@ export function closeCapture(): void {
   if (wasOpen) captureClient.close().catch(() => {});
 }
 
-export function setCaptureField(patch: { region?: CaptureRegionKind; delayMs?: CaptureDelay; componentize?: boolean }): void {
+export function setCaptureField(patch: { region?: CaptureRegionKind; delayMs?: CaptureDelay; componentize?: boolean; prepareOffscreen?: boolean }): void {
   const before = state.componentize;
   dispatch({ type: "field", ...patch });
   // Solo se recuerda lo que el estado aceptó (en curso, el cambio se ignora y no se guarda).
@@ -736,37 +760,71 @@ export function setCaptureField(patch: { region?: CaptureRegionKind; delayMs?: C
  * «Capturar». Devuelve false si no se envió nada (sin conexión, sin página o ya en curso). El documento y la
  * página activos quedan fijados aquí: el servidor fija los mismos del socket dueño.
  */
-export function takeCapture(): boolean {
+export function takeCapture(region = state.region, pane?: number): boolean {
   const editor = useEditor.getState();
   if (state.phase !== "idle" || state.browser !== "open" || !state.url || !editor.connected || !editor.docId) return false;
   // Vista integrada: ni con DevTools abiertas, ni eligiendo, ni «Elemento» sin elemento (el servidor también lo rechaza).
-  if (state.picking || state.parenting || (state.embedded && state.devtools) || (state.region === "element" && !canUseElement(state))) return false;
+  if (state.picking || state.parenting || (state.embedded && state.devtools) || (region === "element" && !canUseElement(state))) return false;
   if (state.uncertain || attempt || captureSourceBlocked(state)) return false;
+  const proposalId = state.pageProposal?.id;
+  if (pane !== undefined && (!proposalId || region !== "page")) return false;
+  if (proposalId && pane === undefined) return false;
   const target = { docId: editor.docId, pageId: editor.pageId };
   const current: Attempt = { operationId: crypto.randomUUID(), target };
-  const handle = captureClient.take({ operationId: current.operationId, expectedGeneration: state.readiness?.generation, expectedDocId: target.docId, expectedPageId: target.pageId, region: state.region, targetKey: state.region === "element" ? state.activeKey ?? undefined : undefined, delayMs: state.delayMs, componentize: state.componentize }, (event: CaptureTakeEvent) => {
-    if (job !== handle) return;
-    if (event.type === "receipt") {
-      if (event.operationId === current.operationId) current.receipt = event.receipt;
-    } else if (event.type === "countdown") dispatch({ type: "countdown", seconds: event.seconds });
-    else if (event.type === "progress") dispatch({ type: "progress", step: event.step, now: Date.now() });
-    else {
-      dispatch({ type: "ghost", ghost: event.ghost });
-      dispatch({ type: "docChanged", docId: useEditor.getState().docId });
-    }
-  });
+  const handle = captureClient.take({
+    operationId: current.operationId, expectedGeneration: state.readiness?.generation,
+    expectedDocId: target.docId, expectedPageId: target.pageId, region,
+    targetKey: region === "element" ? state.activeKey ?? undefined : undefined,
+    delayMs: state.delayMs, componentize: state.componentize,
+    prepareOffscreen: region === "page" && state.prepareOffscreen,
+    pane, proposalId: pane !== undefined ? proposalId : undefined,
+  }, event => captureEvent(handle, current, event));
   if (!handle.ref) {
     handle.promise.catch(() => {});
     return false;
   }
+  if (proposalId) clearPageProposal();
+  dispatch({ type: "field", region });
   job = handle;
   attempt = current;
   dispatch({ type: "take", target, now: Date.now() });
+  settleTake(handle, current);
+  return true;
+}
+
+function captureEvent(handle: CaptureTakeHandle, current: Attempt, event: CaptureTakeEvent): void {
+  if (job !== handle) return;
+  if (event.type === "receipt") {
+    if (event.operationId === current.operationId) current.receipt = event.receipt;
+  } else if (event.type === "countdown") dispatch({ type: "countdown", seconds: event.seconds });
+  else if (event.type === "progress") dispatch({ type: "progress", step: event.step, now: Date.now(), preparation: event.preparation });
+  else {
+    dispatch({ type: "ghost", ghost: event.ghost });
+    dispatch({ type: "docChanged", docId: useEditor.getState().docId });
+  }
+}
+
+function settleTake(handle: CaptureTakeHandle, current: Attempt): void {
+  const { target } = current;
   handle.promise.then(
     (result) => {
       if (job !== handle) return;
       job = null;
       attempt = null;
+      if ("coverage" in result) {
+        if (current.cancelReason) {
+          // La cancelación pedida ganó la carrera a la propuesta: se libera sin enseñarla.
+          void captureClient.decidePage(result.id, false).promise.catch(() => {});
+          if (current.cancelReason === "manual") dispatch({ type: "done" });
+          else dispatch({ type: "failed", error: staleText(current.cancelReason), code: "stale", stale: true });
+          return;
+        }
+        proposalAttempt = current;
+        if (proposalTimer) clearTimeout(proposalTimer);
+        proposalTimer = setTimeout(() => closePageProposal("expired"), result.decisionMs);
+        dispatch({ type: "pageProposal", proposal: { ...result, deadline: Date.now() + result.decisionMs } });
+        return;
+      }
       dispatch({ type: "done" });
       reportCapture(result, target, !!current.cancelReason);
     },
@@ -782,11 +840,46 @@ export function takeCapture(): boolean {
       finishCaptureFailure(current, err);
     },
   );
-  return true;
+}
+
+function clearPageProposal(): void {
+  proposalAttempt = null;
+  if (proposalTimer) clearTimeout(proposalTimer);
+  proposalTimer = null;
+  dispatch({ type: "pageProposal", proposal: null });
+}
+
+/**
+ * Cierra la propuesta de página parcial sin importar nada y dice por qué: la persona la descartó (`manual`, sin
+ * aviso), se acabó el tiempo de decisión (`expired`, con «Reintentar») o la vista/destino cambió (`stale`).
+ */
+function closePageProposal(reason: "manual" | "expired" | "stale", notifyServer = true): void {
+  const proposal = state.pageProposal;
+  const current = proposalAttempt;
+  if (!proposal) return;
+  clearPageProposal();
+  if (notifyServer) void captureClient.decidePage(proposal.id, false).promise.catch(() => {});
+  if (reason === "expired") dispatch({ type: "failed", error: CAPTURE_PROPOSAL_EXPIRED, code: "timeout", target: current?.target });
+  else if (reason === "stale") dispatch({ type: "failed", error: CAPTURE_PROPOSAL_STALE, code: "stale", stale: true });
+}
+
+export function decideCapturePage(accept: boolean): void {
+  const proposal = state.pageProposal;
+  const current = proposalAttempt;
+  if (!proposal || !current || job) return;
+  if (proposal.deadline <= Date.now()) return closePageProposal("expired");
+  if (!accept) return closePageProposal("manual");
+  clearPageProposal();
+  const handle = captureClient.decidePage(proposal.id, true, event => captureEvent(handle, current, event));
+  job = handle;
+  attempt = current;
+  dispatch({ type: "commitPage", target: current.target, now: Date.now() });
+  settleTake(handle, current);
 }
 
 /** «Cancelar» en la cuenta atrás o durante la captura. */
 export function cancelCapture(reason: NonNullable<Attempt["cancelReason"]> = "manual"): void {
+  if (state.pageProposal) return closePageProposal(reason === "manual" ? "manual" : "stale");
   const current = job;
   if (!current || state.canceling) return;
   if (attempt) attempt.cancelReason = reason;
@@ -841,7 +934,7 @@ export function cancelCapturePick(): void {
 
 /** Escape durante una importación siempre cancela primero la operación en curso. */
 export function escapeCapture(addressFocused = false): void {
-  if (busy(state)) return cancelCapture();
+  if (state.pageProposal || busy(state)) return cancelCapture();
   const action = captureEscapeAction({ ...state, suggestions: state.suggestOpen ? captureSuggestions(state).length : 0 }, addressFocused);
   switch (action) {
     case "leaveInspection": return leaveCaptureInspection();
@@ -1106,15 +1199,25 @@ function revealWhenPresent(id: string, target: CaptureTarget): void {
 }
 
 function onPush(push: CapturePush): void {
+  if (push.type === "proposalClosed") {
+    if (state.pageProposal?.id === push.id) closePageProposal(push.reason, false);
+    return;
+  }
   if (push.type === "state") {
     if (push.view.state === "closed" || push.view.state === "crashed") navSequence++;
     if (job && state.readiness && push.view.readiness && state.readiness.generation !== push.view.readiness.generation) cancelCapture("source");
+    // Navegador cerrado o caído: la barra ya lo cuenta. Una página nueva en la vista abierta sí se explica.
+    if (state.pageProposal) {
+      if (push.view.state !== "open") closePageProposal("manual");
+      else if (state.readiness?.generation !== push.view.readiness?.generation) closePageProposal("stale");
+    }
     const escapedLock = push.view.inspectionEnd === "escape" && !!state.picked && !state.picking;
     dispatch({ type: "view", view: push.view });
     if (escapedLock && !state.navigating) pickCaptureElement();
   }
   else {
     navSequence++;
+    if (state.pageProposal) clearPageProposal();
     dispatch({ type: "disconnected" });
     if (attempt) {
       attempt.lookup = undefined;
@@ -1136,7 +1239,7 @@ const wiring: (() => void)[] = [
   captureClient.onPush(onPush),
   useEditor.subscribe((s, prev) => {
     if (s.connected && (s.doc !== prev.doc || s.docId !== prev.docId || s.pageId !== prev.pageId)) recoverAttempt();
-    if ((s.docId !== prev.docId || s.pageId !== prev.pageId) && job) cancelCapture("destination");
+    if ((s.docId !== prev.docId || s.pageId !== prev.pageId) && (job || state.pageProposal)) cancelCapture("destination");
     if (s.docId !== prev.docId) dispatch({ type: "docChanged", docId: s.docId });
   }),
 ];
@@ -1146,6 +1249,9 @@ if (import.meta.hot) import.meta.hot.dispose(() => wiring.forEach((stop) => stop
 export function resetCaptureForTests(): void {
   job = null;
   attempt = null;
+  proposalAttempt = null;
+  if (proposalTimer) clearTimeout(proposalTimer);
+  proposalTimer = null;
   navSequence++;
   pickJob = null;
   viewRects.reset();

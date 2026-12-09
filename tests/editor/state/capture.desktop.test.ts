@@ -324,7 +324,7 @@ test("flujo con servidor: aviso de vista no disponible, elegir/cancelar con Esc,
   const take = out().at(-1)!;
   assert.equal(take.type, "capture:take");
   assert.equal(take.region, "element");
-  ws.reply({ type: "capture:done", ref: take.ref, ok: false, code: "canceled" });
+  ws.reply({ type: "capture:done", ref: take.ref, ok: false, code: "stale" });
   await tick();
 
   assert.match(getCapture().error ?? "", /origen o el destino/);
