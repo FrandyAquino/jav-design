@@ -588,7 +588,7 @@ async function main(): Promise<number> {
     out,
     JSON.stringify(
       {
-        env: { ...env, chrome },
+        env: { ...env, chrome, nodeMaxRssKiB: process.resourceUsage().maxRSS },
         config: { iterations: args.iterations, warmup: args.warmup, extractors: args.extractors, simplify: args.simplify, componentize: args.componentize, cases: cases.map((c) => c.label), port: args.port, interrupted },
         results: reports,
         comparison,

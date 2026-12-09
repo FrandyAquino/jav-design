@@ -10,7 +10,7 @@
  * «clic» es el mensaje `capture:take` y los tiempos se toman de los mensajes que el servidor enviaría al editor
  * (`capture:ghost`, `capture:done`). Scroll y foco se leen por el mismo CDP de la sesión (`testClient()`).
  *
- * Mide (p50 de `--iterations`, 20 por defecto, tras una vuelta de calentamiento descartada):
+ * Mide (p50 de `--iterations`, 20 por defecto, con la primera toma de cada página registrada aparte):
  * - `take` → `capture:ghost` (< 100 ms) y `take` → `capture:done` (≤ 0,8 s) en `estado-vivo` y `dialogo` (región
  *   visible); `tabla?filas=2000` con «Página entera» (≤ 2,5 s);
  * - bloqueo máximo del hilo principal por captura (≤ 16 ms, p50; intervalo de 1 ms y `monitorEventLoopDelay`, como
@@ -42,6 +42,7 @@ import { join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { EventEmitter } from "node:events";
 import type { WebSocket } from "ws";
+import { CAPTURE_STEPS, type CaptureStep } from "../src/core/editorProtocol.ts";
 import { JAV_FIXED_PORTS } from "../src/core/web/urlPolicy.ts";
 import { createCaptureRpc } from "../src/server/api/captureRpc.ts";
 import { createRpc } from "../src/server/api/rpc.ts";
@@ -338,7 +339,9 @@ try {
       `JSON.stringify({ x: scrollX, y: scrollY, active: (function (e) { return e ? e.tagName + "#" + (e.id || "") + "." + (e.getAttribute("name") || "") : null; })(document.activeElement), hasFocus: document.hasFocus() })`,
     );
 
+  const openStart = performance.now();
   await openBrowser();
+  report.openMs = performance.now() - openStart;
   const version = (await tab().client.send("Browser.getVersion")) as { product?: string };
   report.chrome = { product: version.product ?? "?", path: chromePath, headed };
 
@@ -346,27 +349,38 @@ try {
   const results: Record<string, unknown>[] = [];
   for (const c of cases) {
     const url = fixtures.url(c.file, c.query || undefined);
+    const navigateStart = performance.now();
     await navigate(url, c.file);
+    const navigationToUsableMs = performance.now() - navigateStart;
+    const viewport = await evaluate<{ width: number; height: number; dpr: number }>(
+      "({ width: innerWidth, height: innerHeight, dpr: devicePixelRatio })",
+    );
     const imageState = c.file === "sesion-imagen.html" ? await evaluate<string>(`document.documentElement.dataset.sesionFoto || ""`) : null;
     const pageFrameGaps: number[] = [];
     const ghost: number[] = [];
     const done: number[] = [];
     const block: number[] = [];
     const loopMax: number[] = [];
+    const progressOffsets: Partial<Record<CaptureStep, number[]>> = {};
+    let firstTake: { ghostMs: number | null; doneMs: number; blockMaxGapMs: number; sourceFrameMaxGapMs: number | null } | null = null;
     const notes = new Set<string>();
     let images = 0;
     let nodes = 0;
     for (let i = 0; i <= iterations; i++) {
-      const warm = i === 0;
       const before = await viewState();
       const mark = fixtures.mark();
       const ref = nextRef();
       let decisionRef: string | undefined;
       let ghostAt: number | null = null;
+      const progressAt: Partial<Record<CaptureStep, number>> = {};
       const leaks: string[] = [];
       sock.onMessage = (msg, at) => {
         if (msg.ref !== ref && (!decisionRef || msg.ref !== decisionRef)) return;
         if (msg.type === "capture:ghost" && ghostAt === null) ghostAt = at;
+        if (msg.type === "capture:progress") {
+          const step = CAPTURE_STEPS.find((step) => step === msg.step);
+          if (step) progressAt[step] ??= at;
+        }
         if (msg.type !== "capture:ghost") {
           const text = JSON.stringify(msg);
           if (text.includes(CANARY)) leaks.push(`${String(msg.type)} lleva el canario`);
@@ -401,10 +415,7 @@ try {
       }
       const mt = monitor.stop();
       sock.onMessage = null;
-      if (c.region === "page") {
-        const gap = await evaluate<number>("window.__javFinishFrameGap()");
-        if (!warm) pageFrameGaps.push(gap);
-      }
+      const frameGap = c.region === "page" ? await evaluate<number>("window.__javFinishFrameGap()") : null;
       const after = await viewState();
       const label = `${c.label}#${i}`;
       if (msg.ok !== true) {
@@ -425,7 +436,15 @@ try {
       nodes = typeof msg.nodes === "number" ? msg.nodes : nodes;
       // El documento no crece entre iteraciones: se borra lo capturado (fuera de la medida).
       if (id) await rpc.batch!({ ops: [{ op: "delete", id }] });
-      if (warm) continue;
+      if (i === 0) {
+        firstTake = { ghostMs: ghostAt === null ? null : ghostAt - t0, doneMs: at - t0, blockMaxGapMs: mt.maxGapMs, sourceFrameMaxGapMs: frameGap };
+        continue;
+      }
+      if (frameGap !== null) pageFrameGaps.push(frameGap);
+      for (const step of CAPTURE_STEPS) {
+        const atStep = progressAt[step];
+        if (atStep !== undefined) (progressOffsets[step] ??= []).push(atStep - t0);
+      }
       if (ghostAt !== null) ghost.push(ghostAt - t0);
       done.push(at - t0);
       block.push(mt.maxGapMs);
@@ -436,6 +455,13 @@ try {
       case: c.label,
       url: `${c.file}${c.query ? `?${c.query}` : ""}`,
       region: c.region,
+      viewport,
+      navigationToUsableMs,
+      firstTake,
+      progressFromTakeMs: Object.fromEntries(CAPTURE_STEPS.flatMap((step) => {
+        const samples = progressOffsets[step];
+        return samples ? [[step, summarize(samples)]] : [];
+      })),
       iterations: done.length,
       ghostMs: sum(ghost),
       doneMs: sum(done),
@@ -531,6 +557,7 @@ try {
 report.environment = { ...environment(), loadAvg: { start: LOAD_START, end: loadavg().map((v) => Math.round(v * 10) / 10) }, iterations, informationalBudgets: informational, ...(process.env.CI ? { ci: true } : {}) };
 report.integrity = integrity;
 report.thresholds = thresholds;
+report.nodeMaxRssKiB = process.resourceUsage().maxRSS;
 if (headed) {
   report.manual = [
     "Tapar la ventana de captura con otra y repetir una captura: el tiempo no debe dispararse (occlusion).",

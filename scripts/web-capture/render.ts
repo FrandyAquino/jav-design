@@ -206,6 +206,7 @@ export async function startRenderSession(options: RenderSessionOptions = {}): Pr
       chromePath,
       [
         "--headless=new", "--remote-debugging-pipe", `--user-data-dir=${profile}`,
+        "--use-mock-keychain", "--password-store=basic", "--disable-background-networking", "--disable-component-update", "--disable-sync",
         `--window-size=${options.width ?? 1440},${options.height ?? 900}`, "--force-device-scale-factor=1", "--no-first-run", "--no-default-browser-check",
         "--disable-extensions", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows", "about:blank",
       ],

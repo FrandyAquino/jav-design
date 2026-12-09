@@ -42,6 +42,7 @@ Stack: TypeScript estricto · React 19 · Tailwind v4 · zustand · Vite · Node
 | `npx tsx scripts/gen-google-fonts.ts` | Regenera el catálogo de Google Fonts embebido (`src/core/render/googleFonts.gen.ts`). |
 | `npx tsx scripts/doc-to-kit.ts <doc> --id x --prefix x-` | Convierte un documento `.jav` (una raíz con componentes y otra con la demo) en un kit de `src/core/library/generated/`. `--check` solo valida. |
 | `npm run cli -- -i in.jav -o out.jav -p "…"` · `cli:build` · `cli:smoke` | CLI de Sprint 7 (`docs/sprints/sprint-07-distribution.md`). |
+| `node --import tsx scripts/check-browser-import.ts [--out carpeta-vacía] [--skip-build]` | Calificación M6 de Browser Import en macOS arm64. Agrupa los escenarios nativos y portátiles, compara fuente, lienzo y HTML reabierto y registra los fallos por etapa. La reutilización de un build exige un recibo vigente. |
 | `npx tsx scripts/check-desktop-capture.ts [--iterations 20] [--takes 3] [--skip-build] [--probe-only\|--app-only]` | Acreditación **manual** con Electron real de la vista de captura integrada (spec 066 · F4-T8; nunca en CI). Sonda con los módulos reales (`captureView`/`captureNet`/`localFolder`/`clearCaptureData`) y la app real (`electron .`, `vite build` + `build-desktop.ts` salvo `--skip-build`) con documentos, `userData`, `JAV_PRIVATE_DIR` y llavero simulado temporales, puertos 4910–4919. Comprueba snapshot/OOPIF, red (puertos de Jav, link-local, `ws:`), permisos/descargas/`window.open`, DevTools, `jav-local://`, token fuera de `ps eww`, borrado de datos y `viewRect` → `setBounds` (p50 ≤ 33 ms). Informe en `.factory/desktop-capture/report.json`; sale con 1 si falla una comprobación. |
 | `npm run desktop:matrix` · `npx tsx scripts/build-extension.ts --vsix` | Matriz de escritorio (soporte declarado ≠ validación nativa) y extensión VSIX (`scripts/smoke-extension.ts`). |
 
@@ -50,6 +51,8 @@ Variables del servidor para fuentes: `JAV_FONTS_CACHE_DIR` (caché de hojas y wo
 Hoja de ruta y tareas pendientes en `TASKS.md`: marca lo que termines con su commit.
 
 Antes de dar algo por terminado: `npm run typecheck && npm test`. Si tocaste el editor, mira también capturas con `ui-shots`.
+
+Para acreditar cambios en la importación del navegador (M6), usa los fixtures de URL, el banco de la sesión con `headlessForTests`, el banco de tamaño y la comprobación de la app Electron. Los presupuestos informativos conservan sus alertas y cualquier fallo de integridad invalida su corrida. Guarda los informes por entorno en `.factory/m6-portable/` o en la carpeta elegida del arnés nativo. Consulta [rendimiento](docs/sprints/performance.md#verificación-portátil-del-navegador-m6) y [escritorio](docs/sprints/sprint-07-distribution.md).
 
 ## Arquitectura
 

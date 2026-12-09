@@ -81,6 +81,8 @@ En Electron, `before-mouse-event` recoge las coordenadas de la vista y consume e
 
 ### Vista de captura integrada · acreditación nativa (spec 066 · F4-T8)
 
+En M6, las pruebas de [URL, sesión de Chrome headless y tamaño de página](performance.md#verificación-portátil-del-navegador-m6) se ejecutan con fixtures locales. La acreditación de la vista Electron, los eventos de entrada y el selector de archivos se obtiene de las corridas nativas de cada plataforma. Para acreditar la reapertura sin conexión, conserva la revisión editada, el archivo descargado, el resultado del perfil frío y el recuento de intentos HTTP(S).
+
 `npx tsx scripts/check-desktop-capture.ts` (manual, nunca en CI; macOS). Dos partes con el Electron de
 `node_modules/electron`, todo en carpetas temporales y puertos 4910–4919: una **sonda** (`scripts/desktop-capture/probe.ts`,
 proceso principal de Electron con los módulos reales `createCaptureView`, `captureNet`, `localFolder` y

@@ -138,6 +138,7 @@ export async function checkInspector({ editor, url, send, reply, lastState, open
     assert.ok(turned.label.endsWith(`${Math.round(geometry.width)}×${Math.round(geometry.height)}`), turned.label);
     const turnedFrame = await command({ type: "capture:take", region: "element", targetKey: turned.activeKey, delayMs: 0 }, "capture:done");
     assert.ok(turnedFrame.ok && Math.abs(Number(turnedFrame.width) - geometry.width) <= 2);
+    assert.ok(Math.abs(Number(turnedFrame.height) - geometry.height) <= 2);
     await command({ type: "capture:parent", action: "clear" }, "capture:picked");
     const iframePick = await send({ type: "capture:pick" });
     const framePoint = await point("iframe", .5);
@@ -207,7 +208,9 @@ export async function checkInspector({ editor, url, send, reply, lastState, open
       const setting = (await lastState())?.preview as {scale:number;mode:unknown;width:number} | undefined;
       return setting?.mode === "fit" && setting.width === 768 && setting.scale < 1 ? setting.scale : undefined;
     });
-    return { naturalWidth: natural, resizedWidth, movingDeepControl: true, replacedAncestorRejected: true, bitmap, dpr, previewScales: [.5,.75,"fit"], path: trail.path, exactVector: [saved.width, saved.height], staleRejected: true, browseLink: true, keyboardExactPath: true, frameHostInvalidated: true, rotatedBorderBox: geometry.width, fitScale: fitted };
+    return { naturalWidth: natural, resizedWidth, movingDeepControl: true, replacedAncestorRejected: true, bitmap, dpr, previewScales: [.5,.75,"fit"], path: trail.path, exactVector: [saved.width, saved.height], staleRejected: true, browseLink: true, keyboardExactPath: true, frameHostInvalidated: true, rotatedBorderBox: geometry.width,
+      rotatedGeometry: { ...geometry, importedWidth: turnedFrame.width, importedHeight: turnedFrame.height },
+      fitWidth: 768, fitScale: fitted };
   } catch (err) {
     console.error("Estado del fixture al fallar:", JSON.stringify(await editor.eval(`({focus:document.activeElement?.outerHTML.slice(0,240), messages:window.__f4.msgs.slice(-8).map(({m})=>({type:m.type, code:m.code, phase:m.readiness?.phase, label:m.label ?? m.inspection?.label, locked:m.inspection?.locked}))})`)));
     throw err;

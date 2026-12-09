@@ -27,11 +27,11 @@
  * Puertos fijos del bloque 4910–4919 (`assertSafePorts`): 4910 servidor de la app, 4911 Jav simulado (sonda), 4912 y
  * 4913 fixtures (dos sitios: `127.0.0.1` y `localhost`), 4914 depuración remota de la app. Nunca red real: la página
  * solo pide a los fixtures locales; lo demás debe bloquearse. Sale con 1 si falla una comprobación, 2 si no se puede
- * ejecutar (puertos, Electron ausente). Informe en `<out>/report.json`.
+ * arrancar (Electron ausente o argumentos inválidos). Informe en `<out>/report.json`.
  */
 import assert from "node:assert/strict";
-import { spawn, spawnSync, type ChildProcess, execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { spawn, type ChildProcess, execFileSync } from "node:child_process";
+import { existsSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { createRequire } from "node:module";
@@ -51,6 +51,9 @@ import { checkFullPage, checkFullPageDecisionUI } from "./desktop-capture/fullPa
 import { checkInspector } from "./desktop-capture/inspector.ts";
 import { checkNavigation } from "./desktop-capture/navigation.ts";
 import { checkSelectedCard, reopenSelectedCard } from "./desktop-capture/selectedCard.ts";
+import { buildCaptureApp, captureBuildIdentity, verifiedCaptureBuild } from "./desktop-capture/buildEvidence.ts";
+import { compareCatalogPair, PIXEL_PAIRS, type PixelPair, type RegionWitnesses, type RoundTripStage } from "./desktop-capture/roundTripEvidence.ts";
+import { hashTree } from "./desktopBuild.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const argv = process.argv.slice(2);
@@ -64,6 +67,7 @@ const takes = Number(opt("takes") ?? 3);
 const outDir = resolve(ROOT, opt("out") ?? ".factory/desktop-capture");
 const fullPageCheck = flag("full-page");
 const inspectorCheck = flag("inspector");
+const qualification = flag("release-evidence");
 const fidelityPage = flag("fidelity-page");
 const fidelity = flag("fidelity") || fidelityPage;
 const selectedCard = flag("selected-card") || fidelity;
@@ -278,6 +282,16 @@ const targets = async (): Promise<Target[]> => (await (await fetch(`http://127.0
 // ── Procesos ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 const children = new Set<ChildProcess>();
+const serverChildren = new Set<number>();
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.once(signal, () => {
+    for (const child of children) killGroup(child, "SIGKILL");
+    for (const pid of serverChildren) {
+      try { process.kill(-pid, "SIGKILL"); } catch { /* El servidor ya salió. */ }
+    }
+    process.exit(signal === "SIGINT" ? 130 : 143);
+  });
+}
 function alive(pid: number | undefined | null): boolean {
   if (!pid) return false;
   try {
@@ -383,7 +397,19 @@ async function probe(tmp: string): Promise<{ report: ProbeReport | null; wallMs:
 const WS_HOOK = `(() => {
   if (window.__f4) return;
   const Native = window.WebSocket;
-  window.__f4 = { ws: null, msgs: [] };
+  window.__f4 = { ws: null, msgs: [], downloads: [] };
+  const fetchNative = window.fetch.bind(window);
+  window.fetch = async (...args) => {
+    const response = await fetchNative(...args);
+    if (typeof args[0] === "string" && args[0].startsWith("/api/export?")) {
+      const query = new URL(args[0], location.href).searchParams;
+      if (query.get("format") === "site") window.__f4.downloads.push({
+        node: query.get("node"), docId: query.get("docId"), requestedRevision: query.get("revision"),
+        revision: response.headers.get("X-Jav-Revision"), status: response.status,
+      });
+    }
+    return response;
+  };
   window.WebSocket = class extends Native {
     constructor(url, protocols) {
       super(url, protocols);
@@ -393,7 +419,7 @@ const WS_HOOK = `(() => {
           this.addEventListener("message", (e) => {
             try {
               const m = JSON.parse(e.data);
-              if (m && typeof m.type === "string" && m.type.startsWith("capture:")) window.__f4.msgs.push({ at: performance.now(), m });
+              if (m && typeof m.type === "string" && (m.type.startsWith("capture:") || m.type === "doc:confirmed")) window.__f4.msgs.push({ at: performance.now(), m });
             } catch {}
           });
         }
@@ -407,7 +433,8 @@ interface Received {
   m: Record<string, unknown> & { type: string };
 }
 
-async function app(tmp: string, metrics: Record<string, unknown>): Promise<void> {
+type StageRecorder = (stage: RoundTripStage, evidence?: unknown) => void;
+async function app(tmp: string, metrics: Record<string, unknown>, buildId: string, stage: StageRecorder): Promise<void> {
   const dir = join(tmp, "app");
   const dirs = Object.fromEntries(["docs", "userData", "private", "fonts", "skills", "models"].map((d) => [d, join(dir, d)])) as Record<
     "docs" | "userData" | "private" | "fonts" | "skills" | "models",
@@ -454,7 +481,7 @@ async function app(tmp: string, metrics: Record<string, unknown>): Promise<void>
   let output = "";
   const launched = performance.now();
   // El comparador lee RGB sin aplicar perfiles ICC. Usa el mismo espacio que el PNG del editor.
-  const child = spawn(ELECTRON, [ROOT, `--remote-debugging-port=${PORTS.debug}`, "--use-mock-keychain", ...(fidelity ? ["--force-color-profile=srgb"] : [])], {
+  const child = spawn(ELECTRON, [ROOT, `--remote-debugging-port=${PORTS.debug}`, "--use-mock-keychain", ...(selectedCard ? ["--force-color-profile=srgb"] : [])], {
     cwd: ROOT,
     env,
     stdio: ["ignore", "pipe", "pipe"],
@@ -470,7 +497,7 @@ async function app(tmp: string, metrics: Record<string, unknown>): Promise<void>
     const startup = await until(
       "renderer del editor cargado",
       async () => {
-        const r = JSON.parse(await readFile(startupFile, "utf8")) as { phase: string; serverPid: number | null; port: number };
+        const r = JSON.parse(await readFile(startupFile, "utf8")) as { phase: string; serverPid: number | null; port: number; buildId: string; desktopPid: number };
         if (r.phase === "failed") throw new Error(`arranque fallido: ${JSON.stringify(r)}`);
         return r.phase === "renderer-loaded" ? r : null;
       },
@@ -478,6 +505,10 @@ async function app(tmp: string, metrics: Record<string, unknown>): Promise<void>
       50,
     );
     serverPid = startup.serverPid;
+    if (serverPid) serverChildren.add(serverPid);
+    metrics.runtimeIdentity = { buildId: startup.buildId, serverPid, desktopPid: startup.desktopPid, port: startup.port, server: "development-source" };
+    assert.equal(startup.buildId, buildId, "El main de Electron cargó un build distinto");
+    assert.equal(startup.desktopPid, child.pid);
     metrics.appStartMs = Math.round(performance.now() - launched);
     appCheck("la app arranca con su servidor aislado en el puerto pedido", startup.port === PORTS.app && serverPid !== null, `servidor ${serverPid} · ${metrics.appStartMs} ms`);
 
@@ -522,6 +553,11 @@ async function app(tmp: string, metrics: Record<string, unknown>): Promise<void>
     } else await editor.send("Page.reload", { ignoreCache: false });
     await until("WS del editor envuelto y abierto", () => editor!.eval<boolean>("!!(window.__f4 && window.__f4.ws && window.__f4.ws.readyState === 1)").catch(() => false), 30_000, 100);
     appCheck("el WS del editor lleva el id del renderer nativo", await editor.eval<boolean>("new URL(window.__f4.ws.url).searchParams.has('nativeRenderer')"));
+    const health = await fetch(origin + "/api/rpc", { method: "POST", headers: { "content-type": "application/json", "x-jav-client": "qa" },
+      body: JSON.stringify({ method: "health", params: {} }), signal: AbortSignal.timeout(10_000) });
+    const live = (await health.json() as { result: { buildId: string; pid: number; desktopPid: number; nativeRendererConnected: boolean } }).result;
+    assert.ok(health.ok && live?.nativeRendererConnected, "El servidor no confirmó el renderer nativo");
+    assert.deepEqual([live.buildId, live.pid, live.desktopPid], [buildId, serverPid, child.pid]);
     let refN = 0;
     const ed = editor;
     const send = async (body: Record<string, unknown>): Promise<{ ref: string; sentAt: number }> => {
@@ -586,7 +622,8 @@ async function app(tmp: string, metrics: Record<string, unknown>): Promise<void>
     if (selectedCard) {
       const url = `http://127.0.0.1:${PORTS.fixtureA}/browser-import.html${fidelityPage ? "?fidelity-page" : fidelity ? "?fidelity" : ""}`;
       metrics.selectedCard = await checkSelectedCard({
-        editor: ed, origin, downloads, out: outDir, fullPage: fidelityPage, fidelity,
+        editor: ed, origin, downloads, out: outDir, fullPage: fidelityPage, fidelity, stage, qualification,
+        fontSheet: join(dirs.fonts, "css", "inter.css"), fixtureRequests: () => hits.fixture,
         async navigate() {
           const { ref } = await send({ type: "capture:navigate", url });
           if (!(await reply("capture:navigated", ref)).m.ok) throw new Error("No se abrió el catálogo");
@@ -851,8 +888,10 @@ async function app(tmp: string, metrics: Record<string, unknown>): Promise<void>
         }
       }
     }
+    metrics.closure = { desktopPid: child.pid, appExited: clean && !alive(child.pid), serverPid, serverExited: !!serverPid && !alive(serverPid) };
     appCheck("la app se cierra con SIGTERM y no deja el servidor vivo", clean && !(serverPid && alive(serverPid)));
     children.delete(child);
+    if (serverPid) serverChildren.delete(serverPid);
     metrics.appOutputChars = output.length;
     await writeFile(join(outDir, "app-output.log"), output.replaceAll(CANARY_TOKEN, "<canario-token>"), { mode: 0o600 }).catch(() => {});
   }
@@ -861,28 +900,43 @@ async function app(tmp: string, metrics: Record<string, unknown>): Promise<void>
 // ── Principal ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 async function main(): Promise<number> {
-  for (const [name, port] of Object.entries(PORTS)) {
-    if (!(await portFree(port))) {
-      console.error(`El puerto ${port} (${name}) está ocupado.`);
-      return 2;
-    }
-  }
   await mkdir(outDir, { recursive: true });
-  const tmp = await mkdtemp(join(tmpdir(), "jav-desktop-capture-"));
   const metrics: Record<string, unknown> = {};
+  const checkpoints: Partial<Record<RoundTripStage, unknown>> = {};
+  const comparisons: Partial<Record<PixelPair, Awaited<ReturnType<typeof compareCatalogPair>>>> = {};
+  const errors: { stage: string; message: string }[] = [];
+  let currentStage = "setup";
   let probeReport: ProbeReport | null = null;
-  let fatal: string | null = null;
+  let tmp: string | undefined;
+  const record: StageRecorder = (stage, evidence) => {
+    currentStage = stage;
+    if (evidence !== undefined) checkpoints[stage] = evidence;
+    writeFileSync(join(outDir, "round-trip-progress.json"), JSON.stringify({ currentStage, checkpoints }, null, 2) + "\n", { mode: 0o600 });
+  };
+  const failure = (stage: string, err: unknown) => {
+    const message = err instanceof Error ? err.stack ?? err.message : String(err);
+    errors.push({ stage, message });
+    console.error(`[${stage}] ${message}`);
+  };
+  let identity: ReturnType<typeof captureBuildIdentity> | undefined;
+  const fixturePath = join(FIXTURE_ROOT);
+  const fixturesAtStart = hashTree(fixturePath);
+  const fontSha256 = hashTree(FIXTURE_INTER_FILE);
   try {
-    await startServers();
-    if (runApp && !flag("skip-build")) {
+    for (const [name, port] of Object.entries(PORTS)) {
+      if (!(await portFree(port))) throw new Error(`El puerto ${port} (${name}) está ocupado.`);
+    }
+    tmp = await mkdtemp(join(tmpdir(), "jav-desktop-capture-"));
+    currentStage = "build";
+    if (runApp) {
       const t = performance.now();
-      for (const [cmd, args] of [["npx", ["vite", "build"]], ["npx", ["tsx", "scripts/build-desktop.ts"]]] as const) {
-        const r = spawnSync(cmd, [...args], { cwd: ROOT, stdio: "inherit", timeout: 300_000 });
-        if (r.status !== 0) throw new Error(`falló ${cmd} ${args.join(" ")}`);
-      }
+      identity = flag("skip-build")
+        ? (qualification ? verifiedCaptureBuild(ROOT) : captureBuildIdentity(ROOT))
+        : buildCaptureApp(ROOT);
       metrics.buildMs = Math.round(performance.now() - t);
     }
-    if (runApp && !existsSync(join(ROOT, "build", "desktop", "main.cjs"))) throw new Error("falta build/desktop/main.cjs: ejecuta sin --skip-build");
+    currentStage = "startup";
+    await startServers();
     if (runProbe) {
       const p = await probe(tmp);
       probeReport = p.report;
@@ -894,21 +948,60 @@ async function main(): Promise<number> {
         Object.assign(metrics, Object.fromEntries(Object.entries(p.report.metrics).map(([k, v]) => [`probe.${k}`, v])));
       }
     }
-    if (runApp) await app(tmp, metrics);
-  } catch (e) {
-    fatal = e instanceof Error ? e.message : String(e);
-    console.error(`Error: ${fatal}`);
+    if (runApp) {
+      currentStage = inspectorCheck ? "inspector" : navigationCheck ? "navigation" : fullPageCheck ? "full-page" : "native-app";
+      await app(tmp, metrics, identity!.manifest.buildId, record);
+    }
+  } catch (error) {
+    failure(currentStage, error);
   } finally {
     for (const c of children) killGroup(c, "SIGKILL");
-    await Promise.all(servers.map((s) => new Promise((r) => s.close(() => r(null)))));
-    servers.forEach((s) => s.closeAllConnections());
-    await rm(tmp, { recursive: true, force: true }).catch(() => {});
+    try {
+      await Promise.all(servers.map((server) => new Promise<void>((resolve, reject) => {
+        server.close(error => error ? reject(error) : resolve());
+        server.closeAllConnections();
+      })));
+      if (tmp) await rm(tmp, { recursive: true, force: true });
+    } catch (error) {
+      failure("cleanup", error);
+    }
   }
+  if (selectedCard && checkpoints.download && !errors.some(error => error.stage === "cleanup")) {
+    try {
+      record("offline");
+      const ports = [PORTS.app, PORTS.fixtureA, PORTS.fixtureB];
+      const closed = await Promise.all(ports.map(portFree));
+      assert.ok(closed.every(Boolean), "Los servidores deben estar cerrados antes de abrir el archivo");
+      const closure = metrics.closure as { appExited?: boolean; serverExited?: boolean } | undefined;
+      assert.ok(closure?.appExited && closure.serverExited, "Los procesos del escritorio y del servidor deben haber cerrado");
+      const source = checkpoints.source as { width: number; height: number };
+      const offline = { ...(await reopenSelectedCard(outDir, fidelity, fidelityPage, { width: source.width, height: source.height })),
+        closure: { ...closure, portsClosedBeforeOpen: ports } };
+      record("offline", offline);
+      metrics.roundTrip = offline;
+    } catch (error) { failure("offline", error); }
+  }
+  if (selectedCard) {
+    for (const pair of Object.keys(PIXEL_PAIRS) as PixelPair[]) {
+      const ready = pair === "sourceToCanvas" ? checkpoints.source && checkpoints["canvas-before"] : checkpoints["canvas-edited"] && checkpoints.offline;
+      if (!ready) continue;
+      try {
+        const reference = checkpoints[pair === "sourceToCanvas" ? "source" : "canvas-edited"] as { witnesses: RegionWitnesses };
+        const comparison = await compareCatalogPair(outDir, pair, fidelityPage, fidelity, reference.witnesses);
+        comparisons[pair] = comparison;
+        for (const error of comparison.failures) failure(pair, error);
+      } catch (error) { failure(pair, error); }
+    }
+    if (metrics.roundTrip) Object.assign(metrics.roundTrip, comparisons);
+  }
+  try {
+    if (identity) assert.deepEqual(captureBuildIdentity(ROOT).manifest, identity.manifest, "El build cambió durante la prueba");
+    assert.equal(hashTree(fixturePath), fixturesAtStart, "El fixture cambió durante la prueba");
+    assert.equal(hashTree(FIXTURE_INTER_FILE), fontSha256, "La fuente del fixture cambió durante la prueba");
+  } catch (error) { failure("provenance", error); }
+
   const failed = checks.filter((c) => !c.ok);
-  if (selectedCard && !fatal) {
-    try { metrics.roundTrip = await reopenSelectedCard(outDir, fidelity, fidelityPage); }
-    catch (e) { fatal = e instanceof Error ? e.message : String(e); console.error(fatal); }
-  }
+  const fatal = errors[0]?.message ?? null;
   const out = {
     script: "check-desktop-capture",
     electron: ELECTRON_VERSION,
@@ -918,6 +1011,8 @@ async function main(): Promise<number> {
     takes,
     ports: PORTS,
     metrics,
+    provenance: { build: identity ?? null, fixturesSha256: fixturesAtStart, fontSha256, electronBinarySha256: hashTree(ELECTRON) },
+    checkpoints, comparisons, errors,
     checks,
     failed: failed.length,
     fatal,
