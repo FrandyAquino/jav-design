@@ -56,6 +56,7 @@ export const DELAY_OPTIONS: readonly { value: CaptureDelay; label: string }[] = 
 ];
 
 export const STEP_TEXT: Readonly<Record<CaptureStep, string>> = Object.freeze({
+  prepare: "Preparando contenido fuera de pantalla…",
   snapshot: "Capturando…",
   convert: "Convirtiendo…",
   images: "Guardando imágenes…",
@@ -259,10 +260,12 @@ export const ghostVisibleHere = (g: { docId: string; pageId: string } | null, he
  * Teclas de la barra: Enter captura (salvo en botones y menús, que ya tienen su Enter; en «Dirección» navega) y
  * Escape sube un nivel (`escapeCapture`: elección → borrador de la dirección → cerrar).
  */
-export function barKeyAction(key: string, target: { role: string | null; tag: string; address?: boolean }): "capture" | "close" | "navigate" | null {
+export function barKeyAction(key: string, target: { role: string | null; tag: string; address?: boolean; checkbox?: boolean; proposal?: boolean }): "capture" | "close" | "navigate" | null {
   if (key === "Escape") return "close";
   if (key !== "Enter") return null;
   if (target.address) return "navigate";
+  // Enter en una casilla o dentro de la propuesta de página parcial no captura: la decisión es explícita.
+  if (target.checkbox || target.proposal) return null;
   if (target.tag === "BUTTON" && target.role !== "radio") return null;
   if (target.role?.startsWith("menuitem")) return null;
   return "capture";

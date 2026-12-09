@@ -10,7 +10,7 @@ import { WEB_MAX_COORD } from "../../../src/core/web/webTree.ts";
 import { CaptureError } from "../../../src/server/web/captureSource.ts";
 import { CdpError, type CdpParams, type RawCdpClient } from "../../../src/server/web/cdp.ts";
 import type { SnapshotDecodeOptions, SnapshotDecoderJob } from "../../../src/server/web/decoderPool.ts";
-import { captureLive, eagerLiveExpression, jpegSize, readLayoutMetrics } from "../../../src/server/web/liveExtract.ts";
+import { captureLive, jpegSize, readLayoutMetrics } from "../../../src/server/web/liveExtract.ts";
 import { createDecoderSession, type SnapshotDecodeSession } from "../../../src/server/web/snapshotWorker.ts";
 import { fakeJpeg } from "../../helpers/jpegFixture.ts";
 
@@ -76,8 +76,7 @@ interface FakeOptions {
   probe?: [number, number];
   /** Respuesta del snapshot: bytes, error de CDP o colgado. */
   snapshot?: "ok" | "error" | "hang";
-  /** La espera de `eager` no termina nunca. */
-  eagerHang?: boolean;
+  playbackRate?: number;
   /** Llamada a la que contestar con un error de CDP. */
   failOn?: string;
 }
@@ -96,15 +95,21 @@ function fakeChrome(o: FakeOptions = {}) {
   const reply = async (method: string, params: CdpParams): Promise<CdpParams> => {
     if (o.failOn === method) throw new CdpError(method, "falló");
     switch (method) {
+      case "Animation.getPlaybackRate":
+        return { playbackRate: o.playbackRate ?? 1 };
       case "Page.getLayoutMetrics":
         return { cssVisualViewport: { pageX: 0, pageY: 900, clientWidth: 1000, clientHeight: 800 }, visualViewport: { clientWidth: 2000 } };
       case "Page.captureScreenshot":
         return shotFor(params, 1);
       case "Runtime.evaluate": {
         const expr = String(params.expression);
-        if (expr.includes('loading === "lazy"')) {
-          if (o.eagerHang) return new Promise<never>(() => {});
-          return { result: { value: 3 } };
+        if (expr.includes("__javLivePage")) {
+          if (expr.includes(".state.panes.length")) return { result: { value: 0 } };
+          if (expr.includes(".measure(")) return { result: { value: {
+            extent: 4000, viewportScroll: { x: 0, y: 900 }, sticky: [], forced: 3, fallback: false,
+            coverage: { reasons: [], start: 0, end: 4000, extent: 4000, steps: 0, pendingImages: 0, missingImages: 0, panes: [] },
+          } } };
+          return { result: { value: true } };
         }
         return { result: { value: o.probe ?? [5, 4] } };
       }
@@ -182,7 +187,7 @@ test("Lo visible: animaciones → métricas → captura de pantalla (fantasma) �
   const k = hooks();
   const out = await captureLive(c.client, TARGET, job, { region: "viewport" }, k.h);
   const order = c.sent.map((m) => m.method);
-  assert.deepEqual(order.slice(0, 4), ["Animation.enable", "Animation.setPlaybackRate", "Page.getLayoutMetrics", "Page.captureScreenshot"]);
+  assert.deepEqual(order.slice(0, 5), ["Animation.enable", "Animation.getPlaybackRate", "Animation.setPlaybackRate", "Page.getLayoutMetrics", "Page.captureScreenshot"]);
   assert.ok(order.indexOf("Page.captureScreenshot") < order.indexOf("DOMSnapshot.captureSnapshot"), "la captura de pantalla sale antes que el snapshot");
   assert.deepEqual(k.events.slice(0, 2), ["ghost", "step:snapshot"]);
   const shot = c.sent.find((m) => m.method === "Page.captureScreenshot")!.params;
@@ -240,32 +245,41 @@ test("tooManyElements: «Lo visible» → tooComplex; «Página entera» → pag
   }
 });
 
-test("Página entera: eager en el mundo aislado, sin clip y con el aviso lazyForced", async () => {
-  const c = fakeChrome();
+test("Página entera rápida: prepara imágenes en el mundo aislado y compone la página sin recorte", async () => {
+  const c = fakeChrome({ playbackRate: 0.5 });
   const job = fakeJob();
   const k = hooks();
   const out = await captureLive(c.client, TARGET, job, { region: "page" }, k.h);
-  const eager = c.sent.find((m) => String(m.params.expression ?? "").includes('loading === "lazy"'));
-  assert.ok(eager);
-  assert.equal(eager.params.contextId, 7, "en el mundo aislado");
+  const measurement = c.sent.find(m => String(m.params.expression).includes(".measure("));
+  assert.ok(measurement);
+  assert.equal(measurement.params.contextId, TARGET.contextId);
+  assert.match(String(measurement.params.expression), /\.measure\(-1,false,2000,/);
   assert.equal(job.opts[0]!.crop, undefined);
+  assert.deepEqual(job.opts[0]!.pageProjection, { extent: 4000, viewportScroll: { x: 0, y: 900 }, sticky: [] });
   assert.deepEqual(out.notes, ["lazyForced"]);
-  assert.ok(c.sent.findIndex((m) => m === eager) < c.sent.findIndex((m) => m.method === "DOMSnapshot.captureSnapshot"));
-  assertNoScrollOrFocus(c.sent);
+  assert.equal(out.page?.coverage.steps, 0);
+  assert.deepEqual(rates(c.sent), [0, 0.5]);
+  const snapshot = c.sent.findIndex(m => m.method === "DOMSnapshot.captureSnapshot");
+  const cleanup = c.sent.findIndex(m => String(m.params.expression).includes(".clear(); delete"));
+  assert.ok(c.sent.indexOf(measurement) < snapshot && snapshot < cleanup);
 });
 
-test("Página entera: la espera de eager se corta a 2 s aunque se pida más", async () => {
-  const c = fakeChrome({ eagerHang: true });
-  const k = hooks({ eagerWaitMs: 60_000 });
-  const t0 = performance.now();
-  const out = await captureLive(c.client, TARGET, fakeJob(), { region: "page" }, k.h);
-  const ms = performance.now() - t0;
-  assert.ok(ms >= 1900 && ms < 3500, `${ms.toFixed(0)} ms`);
-  assert.deepEqual(out.notes, ["lazyForced"]);
-  const expr = String(c.sent.find((m) => String(m.params.expression ?? "").includes('loading === "lazy"'))!.params.expression);
-  assert.match(expr, /Date\.now\(\) - t0 >= 2000/);
-  assert.match(eagerLiveExpression(99_999), />= 2000\)/);
-  assert.doesNotMatch(eagerLiveExpression(500), FORBIDDEN);
+test("Página entera cancelada durante el snapshot: limpia el estado del mundo aislado y restaura la tasa anterior", async () => {
+  const c = fakeChrome({ snapshot: "hang", playbackRate: 0.25 });
+  const ac = new AbortController();
+  const k = hooks({ eagerWaitMs: 60_000, signal: ac.signal });
+  const take = captureLive(c.client, TARGET, fakeJob(), { region: "page", prepareOffscreen: true }, k.h);
+  const stop = setInterval(() => {
+    if (c.sent.some(m => m.method === "DOMSnapshot.captureSnapshot")) ac.abort(new CaptureError("canceled"));
+  }, 2);
+  try {
+    await assert.rejects(take, (e: unknown) => e instanceof CaptureError && e.code === "canceled");
+  } finally {
+    clearInterval(stop);
+  }
+  assert.ok(c.sent.some(m => String(m.params.expression).includes(".measure(-1,true,2000,")));
+  assert.ok(c.sent.some(m => String(m.params.expression).includes(".clear(); delete")));
+  assert.deepEqual(rates(c.sent), [0, 0.25]);
 });
 
 test("cancelación durante el snapshot: rechaza con el motivo y restaura las animaciones", async () => {

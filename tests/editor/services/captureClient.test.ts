@@ -66,6 +66,7 @@ test("take: empujes de su ref llegan validados; los de otro ref o con forma rara
   client.receive({ type: "capture:done", ref: "otro", ok: true, id: "x" });
   client.receive({ type: "capture:done", ref: handle.ref, ok: true, id: "cap", name: "localhost · Captura 1440×900", nodes: 3, warnings: [] });
   const result = await handle.promise;
+  assert.ok("nodes" in result);
   assert.equal(result.id, "cap");
   assert.equal(result.nodes, 3);
   // Tras cerrarse, sus empujes ya no llegan.
@@ -178,4 +179,17 @@ test("take sin respuesta (p. ej. desde un socket que no es el dueño): tope de t
   } finally {
     mock.timers.reset();
   }
+});
+
+test("capture:proposalClosed: id de 32 hex y razón del catálogo; lo demás se ignora", () => {
+  const { client } = setup();
+  const pushes: CapturePush[] = [];
+  client.onPush((push) => pushes.push(push));
+  const id = "d".repeat(32);
+  assert.equal(client.receive({ type: "capture:proposalClosed", id, reason: "expired" }), true);
+  assert.equal(client.receive({ type: "capture:proposalClosed", id, reason: "stale" }), true);
+  assert.equal(client.receive({ type: "capture:proposalClosed", id, reason: "canceled" }), true);
+  assert.equal(client.receive({ type: "capture:proposalClosed", id, reason: "<script>" }), false);
+  assert.equal(client.receive({ type: "capture:proposalClosed", id: "x", reason: "expired" }), false);
+  assert.deepEqual(pushes, [{ type: "proposalClosed", id, reason: "expired" }, { type: "proposalClosed", id, reason: "stale" }, { type: "proposalClosed", id, reason: "canceled" }]);
 });

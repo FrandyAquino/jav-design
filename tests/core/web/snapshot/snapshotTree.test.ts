@@ -752,3 +752,53 @@ test("sr-only (caja de 1×1 px que recorta) se poda con su texto; una caja de 1 
   );
   assert.deepEqual(shape(t), ["body", "span#punto", ["p", "#Visible"]]);
 });
+
+test("proyección del panel principal: un sticky, pie editable, hermano desplazado y recorte interior", () => {
+  const snapshot = (scroll: number) => view([
+    { tag: "div", id: 10, b: [0, 0, 1000, 800], style: { "background-color": "rgb(20, 30, 40)" }, kids: [
+      { tag: "main", id: 11, b: [0, 40, 850, 700], client: [0, 0, 850, 700], style: { "overflow-y": "auto" }, kids: [
+        { tag: "header", id: 12, b: [0, 40, 850, 60], style: { position: "sticky" }, kids: [{ tag: "#text", text: "Cabecera" }] },
+        { tag: "section", b: [0, 100 - scroll, 850, 700], kids: [{ tag: "#text", text: "Primera sección" }] },
+        { tag: "aside", b: [0, 825 - scroll, 300, 40], client: [0, 0, 300, 40], style: { "overflow-y": "hidden" }, kids: [
+          { tag: "#text", b: [0, 945 - scroll, 100, 20], text: "Fuera de la máscara" },
+        ] },
+        { tag: "footer", b: [0, 1920 - scroll, 850, 20], kids: [{ tag: "#text", text: "Pie del panel" }] },
+      ] },
+      { tag: "footer", b: [0, 740, 1000, 60], kids: [{ tag: "#text", text: "Pie de la página" }] },
+    ] },
+    { tag: "div", b: [0, 0, 90, 40], style: { position: "fixed" }, kids: [{ tag: "#text", text: "Fijo" }] },
+  ]);
+  const project = (scroll: number) => composeTree(snapshot(scroll), {
+    ...VP,
+    pageProjection: { extent: 2000, owner: { id: 11, scroll, growth: 1200 }, sticky: scroll ? [{ id: 12, dx: 0, dy: -scroll }] : [] },
+  });
+  const top = project(0), middle = project(700);
+  assert.deepEqual(withoutShift(middle.root), withoutShift(top.root));
+  assert.deepEqual(middle.page, { w: 1000, h: 2000, measuredH: 2000 });
+  assert.deepEqual(shape(middle), ["body", ["div", ["footer", "#Pie de la página"], ["main", ["section", "#Primera sección"], "aside", ["footer", "#Pie del panel"], ["header", "#Cabecera"]]], ["div", "#Fijo"]]);
+  assert.equal(middle.root!.children[0]!.box.h, 2000, "el fondo de la carcasa crece con el panel");
+  assert.equal(middle.root!.children[0]!.children[0]!.box.y, 1940, "el pie en flujo posterior gana la misma altura");
+  const visible = composeTree(snapshot(700), VP);
+  assert.equal(JSON.stringify(shape(visible)).includes("Pie del panel"), false);
+});
+
+test("proyección: rechaza anclas ausentes o que ya no son sticky", () => {
+  const snapshot = view([{ tag: "div", id: 10, b: [0, 0, 500, 30] }]);
+  for (const id of [10, 11]) {
+    assert.throws(() => composeTree(snapshot, {
+      ...VP, pageProjection: { extent: 800, sticky: [{ id, dx: 0, dy: -20 }] },
+    }), { code: "contract" });
+  }
+});
+
+test("proyección: no añade contenido después del intervalo confirmado", () => {
+  const snapshot = view([
+    { tag: "p", b: [0, 40, 150, 20], kids: [T("Fila observada", [0, 40, 140, 20])] },
+    { tag: "p", b: [0, 660, 150, 20], kids: [T("Fila sin visitar", [0, 660, 140, 20])] },
+  ]);
+  const tree = composeTree(snapshot, { ...VP, pageProjection: { extent: 600, sticky: [] } });
+  assert.equal(tree.page.h, 600);
+  assert.deepEqual(shape(tree), ["body", ["p", "#Fila observada"]]);
+  assert.equal(tree.root?.clips, true);
+  assert.equal(tree.counts.cut.height, false);
+});

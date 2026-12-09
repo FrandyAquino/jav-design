@@ -9,6 +9,7 @@
 // (`fallbackReasonOf`): el importador cae a v1 en la misma pestaña. El canal roto (`CdpClosedError`), la cancelación
 // (`signal.reason` del pool) y los errores del importador (reloj de 45 s, aborto) se propagan tal cual: no son reserva.
 // Nada de lo que pasa por aquí (snapshot, ayudante, árbol) se escribe en disco ni en el registro (C2).
+import type { PageProjection } from "../../core/web/snapshot/pageProjection.ts";
 import { snapshotTreeChars } from "../../core/web/snapshot/snapshotTypes.ts";
 import { parseWebTree, WEB_LIMITS, WEB_LIMITS_LANE, type WebTree, WebTreeError } from "../../core/web/webTree.ts";
 import type { V2FallbackReason } from "./captureSource.ts";
@@ -71,6 +72,8 @@ export interface V2Input {
    * relativo a su esquina. Sin ella, la página entera como en la fase 1.
    */
   crop?: { x: number; y: number; w: number; h: number; layoutX?: number; layoutY?: number };
+  /** Proyección de página en vivo, exclusiva del editor. */
+  pageProjection?: PageProjection;
   /**
    * Píxeles físicos por px CSS de la geometría del snapshot (captura en vivo: `Page.getLayoutMetrics`). Sin él, 1:
    * el importador lanza Chrome sin escala de dispositivo y la emulación de móvil no la cambia.
@@ -186,6 +189,7 @@ export async function extractV2(input: V2Input): Promise<V2Output> {
           maxPageHeight: WEB_LIMITS.maxPageHeight,
           ...(selectorBackendId !== undefined ? { selectorBackendId } : {}),
           ...(input.crop ? { crop: input.crop } : {}),
+          ...(input.pageProjection ? { pageProjection: input.pageProjection } : {}),
           ...(input.deviceScale !== undefined && input.deviceScale !== 1 ? { deviceScale: input.deviceScale } : {}),
           ...(lane ? { lane: true as const } : {}),
         }),

@@ -3,9 +3,10 @@ import { EventEmitter } from "node:events";
 import { test } from "node:test";
 import type { WebSocket } from "ws";
 import { LIVE_CAPTURE_LIMITS } from "../../../src/core/editorProtocol.ts";
+import { PAGE_COMMIT_MS, PAGE_DECISION_MS, PAGE_PROCESS_MS, type PageCoverage, type PageProposal } from "../../../src/core/web/pageCoverage.ts";
 import { CAPTURE_ERROR_MESSAGES } from "../../../src/core/web/captureCopy.ts";
 import type { AgentRunner } from "../../../src/server/agents/runner.ts";
-import { CAPTURE_RESULT_KEYS, type CaptureResult, type CaptureTakeHooks, type CaptureTakeRequest, type CaptureTarget } from "../../../src/server/api/captureRpc.ts";
+import { CAPTURE_RESULT_KEYS, CapturePagePartial, type CaptureResult, type CaptureTakeHooks, type CaptureTakeRequest, type CaptureTarget } from "../../../src/server/api/captureRpc.ts";
 import type { Rpc } from "../../../src/server/api/rpc.ts";
 import { createCaptureMessageHandler, type CaptureMessageDeps } from "../../../src/server/editor/captureMessages.ts";
 import type { EditorHub } from "../../../src/server/editor/hub.ts";
@@ -574,4 +575,126 @@ test("un reenvío tardío tras caducar el recibo nunca vuelve a insertar", async
   await h.send(a.ws, msg);
   assert.equal(a.of("capture:done").at(-1)?.unknown, true);
   assert.equal(h.capture.calls.length, 1);
+});
+
+const PARTIAL_COVERAGE = {
+  reasons: ["panes"], start: 0, end: 800, extent: 800, steps: 0, pendingImages: 0, missingImages: 0,
+  panes: [{ w: 400, h: 800, extent: 2400 }],
+} satisfies PageCoverage;
+
+async function proposePage(h: ReturnType<typeof make>, a: ReturnType<typeof socket>, accept: CapturePagePartial["accept"]) {
+  const sending = h.send(a.ws, take({ region: "page", prepareOffscreen: true }));
+  assert.equal(h.timers.some(t => t.ms === PAGE_PROCESS_MS), true);
+  const call = h.capture.calls.at(-1)!;
+  assert.equal(call.req.prepareOffscreen, true);
+  call.fail(new CapturePagePartial(PARTIAL_COVERAGE, [42], accept));
+  await sending;
+  const done = a.of("capture:done").at(-1)!;
+  assert.equal(done.ok, true);
+  assert.equal(done.id, undefined);
+  const p = done.proposal as PageProposal;
+  assert.match(p.id, /^[0-9a-f]{32}$/);
+  assert.equal(p.decisionMs, PAGE_DECISION_MS);
+  assert.deepEqual(p.coverage, PARTIAL_COVERAGE);
+  assert.equal(h.timers.some(t => t.ms === PAGE_PROCESS_MS), false);
+  return p;
+}
+
+test("propuesta parcial: el plazo de decisión es independiente, solo el dueño confirma y se consume una vez", async () => {
+  let now = 0, committed = 0;
+  const h = make({ now: () => now }), a = socket(), b = socket();
+  await openAs(h, a.ws);
+  const p = await proposePage(h, a, async hooks => {
+    assert.equal(h.timers.some(t => t.ms === PAGE_COMMIT_MS), true);
+    hooks.assertCurrent!();
+    committed++;
+    return RESULT;
+  });
+  const msg = { type: "capture:decide", id: p.id, accept: true, ref: "decide" };
+  now = PAGE_PROCESS_MS + 1000;
+  await h.send(b.ws, msg);
+  assert.equal(b.of("capture:done").at(-1)?.ok, false);
+  assert.equal(committed, 0);
+  await h.send(a.ws, msg);
+  assert.equal(a.of("capture:done").at(-1)?.id, RESULT.id);
+  await h.send(a.ws, msg);
+  assert.equal(a.of("capture:done").at(-1)?.code, "stale");
+  assert.equal(committed, 1);
+  assert.equal(h.capture.calls.length, 1, "aceptar no vuelve a abrir la página");
+});
+
+test("propuesta parcial: expiración, cambio de destino y desconexión descartan la escritura", async () => {
+  for (const action of ["expire", "target", "close"] as const) {
+    let now = 0;
+    const target = { docId: "d", pageId: "p" };
+    const h = make({ now: () => now, target }), a = socket();
+    await openAs(h, a.ws);
+    const p = await proposePage(h, a, async () => assert.fail("se ejecutó una decisión obsoleta"));
+    if (action === "expire") {
+      now = PAGE_DECISION_MS;
+      h.timers.find(t => t.ms === PAGE_DECISION_MS)!.fn();
+    } else if (action === "target") target.pageId = "otra";
+    else a.close();
+    await h.send(a.ws, { type: "capture:decide", id: p.id, accept: true, ref: "dead" });
+    // La propuesta ya no existe (el editor recibió proposalClosed): la decisión tardía es «stale», nunca «canceled».
+    assert.equal(a.of("capture:done").at(-1)?.code, "stale");
+    assert.equal(a.of("capture:proposalClosed").at(-1)?.id, p.id);
+    assert.equal(a.of("capture:proposalClosed").at(-1)?.reason, action === "expire" ? "expired" : "stale");
+    assert.equal(h.timers.some(t => t.ms === PAGE_DECISION_MS), false);
+  }
+});
+
+test("elegir un panel usa solo el identificador registrado y consume la propuesta anterior", async () => {
+  const h = make(), a = socket();
+  await openAs(h, a.ws);
+  const p = await proposePage(h, a, async () => assert.fail("cambiar de panel no acepta la propuesta"));
+  const chosen = h.send(a.ws, take({ region: "page", proposalId: p.id, pane: 0, paneId: 999 }));
+  assert.equal(h.capture.calls.at(-1)?.req.paneId, 42);
+  h.capture.calls.at(-1)!.release();
+  await chosen;
+  assert.equal(a.of("capture:done").at(-1)?.ok, true);
+  await h.send(a.ws, { type: "capture:decide", id: p.id, accept: true, ref: "stale" });
+  assert.equal(a.of("capture:done").at(-1)?.code, "stale");
+});
+
+test("aceptar con el plazo vencido y la propuesta aún registrada responde «timeout» y la cierra como «expired»", async () => {
+  let now = 0;
+  const h = make({ now: () => now }), a = socket();
+  await openAs(h, a.ws);
+  const p = await proposePage(h, a, async () => assert.fail("se ejecutó una decisión caducada"));
+  now = PAGE_DECISION_MS + 1;
+  await h.send(a.ws, { type: "capture:decide", id: p.id, accept: true, ref: "late" });
+  const done = a.of("capture:done").at(-1)!;
+  assert.deepEqual([done.ok, done.code], [false, "timeout"]);
+  assert.equal(a.of("capture:proposalClosed").at(-1)?.reason, "expired");
+});
+
+test("rechazar la propuesta es «canceled» (la pide la persona) y no se empuja proposalClosed", async () => {
+  const h = make(), a = socket();
+  await openAs(h, a.ws);
+  const p = await proposePage(h, a, async () => assert.fail("rechazar no importa"));
+  await h.send(a.ws, { type: "capture:decide", id: p.id, accept: false, ref: "no" });
+  assert.equal(a.of("capture:done").at(-1)?.code, "canceled");
+  assert.equal(a.of("capture:proposalClosed").length, 0);
+});
+
+test("el plazo de procesamiento de página entera responde «timeout», no «canceled»", async () => {
+  const h = make(), a = socket();
+  await openAs(h, a.ws);
+  const sending = h.send(a.ws, take({ region: "page" }));
+  h.timers.find(t => t.ms === PAGE_PROCESS_MS)!.fn();
+  // La capa de abajo solo ve el abort y responde canceled: el mensaje decide por la razón del aborto.
+  h.capture.calls.at(-1)!.fail(new CaptureError("canceled"));
+  await sending;
+  const done = a.of("capture:done").at(-1)!;
+  assert.deepEqual([done.ok, done.code, done.error], [false, "timeout", CAPTURE_ERROR_MESSAGES.timeout]);
+});
+
+test("una cancelación que no pidió la persona (vista, destino) responde «stale»", async () => {
+  const h = make(), a = socket();
+  await openAs(h, a.ws);
+  const sending = h.send(a.ws, take({ region: "page" }));
+  h.capture.calls.at(-1)!.fail(new CaptureError("canceled"));
+  await sending;
+  assert.equal(a.of("capture:done").at(-1)?.code, "stale");
 });

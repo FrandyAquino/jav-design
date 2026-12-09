@@ -70,6 +70,7 @@
  * Recorrido con pila explícita (una página profunda no desborda nada) y lineal en nodos + layouts.
  */
 import { WEB_LIMITS, type WebBox } from "../webTree.ts";
+import { projectPage, type PageProjection } from "./pageProjection.ts";
 import { elementGeometry, type GeometryFrame, ROOT_FRAME } from "./snapshotGeometry.ts";
 import { createWebImageList, webClipsOverflow, webStyleOf } from "./snapshotStyle.ts";
 import {
@@ -111,6 +112,7 @@ export interface ComposedNode {
   abs?: true;
   /** `overflow` ≠ `visible`: recorta a sus hijos (que ya vienen en sus coordenadas). */
   clips?: true;
+  expanded?: true;
   /** `visibility: hidden|collapse`: no pinta, pero tiene hijos visibles. */
   hidden?: true;
   /**
@@ -152,6 +154,7 @@ export interface ComposeOptions {
   readonly topLayer?: ReadonlySet<number>;
   /** Región en coordenadas de documento (px CSS, `w`/`h` > 0). Ver «Región» en la cabecera. */
   readonly crop?: ComposeCrop;
+  readonly pageProjection?: PageProjection;
 }
 
 /** Recorte de una captura en vivo (F2-T4): px CSS de documento. */
@@ -478,6 +481,8 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
 
   // Región: en todos los marcos de coordenadas (flujo relativo a su esquina, fijos relativos al viewport) es
   // `{0, 0, w, h}`. Sin región, nada cambia (`cx`/`cy` = 0, sin recorte inicial).
+  const projection = opts.pageProjection ? projectPage(doc, opts.pageProjection) : null;
+  if (projection && !projection.found) throw new SnapshotError("contract", "la geometría de página cambió antes del snapshot");
   const crop = opts.crop;
   const clip = crop && crop.w > 0 && crop.h > 0 ? crop : null;
   const cx = clip ? clip.x : 0;
@@ -488,9 +493,10 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
   const region: Rect | null = clip ? { x: 0, y: 0, w: clip.w, h: clip.h } : null;
 
   const heightOf = (i: number): number => (i >= 0 && layout.firstOfNode[i] >= 0 ? layout.bounds[layout.firstOfNode[i]].h : 0);
-  const measuredH = clip ? Math.round(clip.h) : Math.round(Math.max(doc.content.h, heightOf(htmlIndex), heightOf(bodyIndex)));
+  const measuredH = clip ? Math.round(clip.h) : Math.round(projection?.extent ?? Math.max(doc.content.h, heightOf(htmlIndex), heightOf(bodyIndex)));
   const pageW = clip ? clip.w : opts.viewport.w > 0 ? opts.viewport.w : doc.content.w;
   const page = { w: r2(pageW), h: r2(Math.min(measuredH, maxPageHeight)), measuredH };
+  const captureHeight = projection ? page.h : maxPageHeight;
   if (measuredH > maxPageHeight) counts.cut.height = true;
 
   // Capa superior, decidida antes de recorrer (ver cabecera): `isTopNode[i]` y sus ancestros en `holdsTop`. O(n) + tope
@@ -673,8 +679,8 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
       counts.invalid++;
       return;
     }
-    if (r.y >= maxPageHeight) {
-      counts.cut.height = true;
+    if (r.y >= captureHeight) {
+      if (r.y >= maxPageHeight) counts.cut.height = true;
       return;
     }
     const g = elementGeometry(r, "", null, ctx.geo);
@@ -726,11 +732,15 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
     const shift = position === "fixed" || !isTop;
     const fdx = shift ? lx - sx : cx ? -cx : 0;
     const fdy = shift ? ly - sy : cy ? -cy : 0;
+    const displacement = projection?.offset(i);
     const from: Ctx = viewportFixed
       ? { out: ctx.out, depth: hoist ? 1 : ctx.depth, dx: fdx, dy: fdy, bound: region, geo: ROOT_FRAME, flexParent: false, inHoist: true, fixedCB: false, lifted: false, onlyTop: false }
-      : ctx;
+      : displacement && (displacement.dx || displacement.dy)
+        ? { ...ctx, dx: ctx.dx + displacement.dx, dy: ctx.dy + displacement.dy }
+        : ctx;
     const b = layout.bounds[first];
-    const r: Rect = { x: b.x + from.dx, y: b.y + from.dy, w: b.w, h: b.h };
+    const growth = projection?.grow(i) ?? 0;
+    const r: Rect = { x: b.x + from.dx, y: b.y + from.dy, w: b.w, h: b.h + growth };
     // Subárbol entero fuera de la región: se descarta antes de contar (ni `maxVisited` ni `invalid`).
     if (region && outside(r, region) && (pseudo !== undefined || leafAt(name, i) !== null || webClipsOverflow(doc, first) || !subtreeVisible(i, from.dx, from.dy, region))) {
       if (holdsTop[i]) pushChildren(i, { ...ctx, onlyTop: true });
@@ -768,15 +778,15 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
       }
       drop = true;
     }
-    if (r.y >= maxPageHeight) {
-      counts.cut.height = true;
+    if (r.y >= captureHeight) {
+      if (r.y >= maxPageHeight) counts.cut.height = true;
       // El corte por alto tampoco alcanza a la capa superior que lleve dentro (se coloca desde el marco de la raíz).
       if (holdsTop[i]) pushChildren(i, { ...ctx, onlyTop: true });
       return;
     }
     const offset = layout.offsetRects?.[first] ?? null;
     const transform = style(first, "transform");
-    const g = elementGeometry(r, isRoot && svgFragment ? "none" : transform, offset ? { w: offset.w, h: offset.h } : null, from.geo);
+    const g = elementGeometry(r, isRoot && svgFragment ? "none" : transform, offset ? { w: offset.w, h: offset.h + growth } : null, from.geo);
     const vis = style(first, "visibility");
     const hidden = vis === "hidden" || vis === "collapse";
     const tag = pseudo ?? (TAG_RE.test(name) ? name : "div");
@@ -810,7 +820,9 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
     const filter = style(first, "filter");
     const backdropFilter = style(first, "backdrop-filter");
     const makesFixedCB = (transform !== "" && transform !== "none") || (filter !== "" && filter !== "none") || (backdropFilter !== "" && backdropFilter !== "none");
-    const flex = display === "flex" || display === "inline-flex";
+    const isOwner = projection?.ownerIndex === i;
+    if (growth || isOwner) node.expanded = true;
+    const flex = !node.expanded && (display === "flex" || display === "inline-flex");
     if (drop) {
       const lifted: Ctx = { out: ctx.out, depth, dx: from.dx, dy: from.dy, bound: from.bound, geo: g.frame, flexParent: ctx.flexParent, inHoist: from.inHoist, fixedCB: from.fixedCB || makesFixedCB, lifted: true, onlyTop: false };
       if (opacity < 1 || BLUR_RE.test(filter)) {
@@ -830,13 +842,14 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
     const backdrop = isTop ? backdropOf(i, paint) : null;
 
     let bound = from.bound;
-    if (webClipsOverflow(doc, first)) {
+    // Si body posee el scroll, su overflow no se propagó al viewport. Conserva el recorte horizontal.
+    if (isOwner || webClipsOverflow(doc, first)) {
       node.clips = true;
       const cr = layout.clientRects?.[first] ?? null;
       // La caja de relleno solo es fiable sin giro (`clientRects` es local); con giro, el AABB (conservador).
-      bound = intersect(bound, cr && !g.rot ? { x: r.x + cr.x, y: r.y + cr.y, w: cr.w, h: cr.h } : r);
+      bound = intersect(bound, cr && !g.rot ? { x: r.x + cr.x, y: r.y + cr.y, w: cr.w, h: cr.h + growth } : r);
     }
-    const childCtx: Ctx = { out: node.children, depth, dx: from.dx, dy: from.dy, bound, geo: g.frame, flexParent: flex, inHoist: from.inHoist, fixedCB: from.fixedCB || makesFixedCB, lifted: false, onlyTop: false };
+    const childCtx: Ctx = { out: node.children, depth, dx: from.dx, dy: from.dy + (projection?.childShift(i) ?? 0), bound, geo: g.frame, flexParent: flex, inHoist: from.inHoist, fixedCB: from.fixedCB || makesFixedCB, lifted: false, onlyTop: false };
     stack.push({ exit: true, node, ctx, flex, own, hoist, top: isTop, backdrop });
     pushChildren(i, childCtx);
   }
@@ -919,6 +932,7 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
     root = synthetic(rootIndex, "div", rootList);
     root.box = unionBox(rootList.length > 0 ? rootList : tail, rootLayout >= 0 ? layout.bounds[rootLayout] : null);
   } else root = null;
+  if (root && projection && projection.ownerIndex < 0 && page.h + 1 < doc.content.h) root.clips = true;
   if (root && tail.length > 0) root.children.push(...tail);
   return finish(root);
 

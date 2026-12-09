@@ -90,6 +90,7 @@ export const DESKTOP_METHODS: readonly string[] = Object.freeze([
   "Emulation.setDeviceMetricsOverride",
   "Emulation.clearDeviceMetricsOverride",
   "Animation.enable",
+  "Animation.getPlaybackRate",
   "Animation.setPlaybackRate",
   // Desviación declarada (F4-T5): `liveExtract` la llama en su `finally` para dejar la página como estaba; es la
   // pareja de `Animation.enable`, no lee nada de la página y la comparte con Chrome con ventana.

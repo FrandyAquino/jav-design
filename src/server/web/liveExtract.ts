@@ -1,18 +1,5 @@
-// Extracción de la captura en vivo (spec 066 · D2, D7, D9; F2-T4). La llama la sesión del navegador de captura
-// (`headedSource.ts`, F2-T7; escritorio en la fase 4) con la pestaña objetivo y su mundo aislado ya preparados:
-//
-//   Animation.enable + setPlaybackRate 0 (siempre; se restaura en `finally`)
-//   → Page.getLayoutMetrics (región visible y `dpr`)
-//   → Page.captureScreenshot JPEG de la región visible → `onGhost` (antes que el snapshot: D9, «fantasma»)
-//   → [«Página entera»: sondeo ≤ `maxElements` (si no, `pageTooBig`) · `loading="lazy"` → `eager` y espera acotada]
-//   → extractV2 (sondeo, snapshot, worker con `crop` en «Lo visible», ayudante) **sin reserva a v1**
-//
-// En vivo la página es de la persona y la está mirando: aquí nunca se mueve el scroll ni el foco (`scrollTo`,
-// `scrollIntoView`, `focus()`, `blur()`); `Emulation.setFocusEmulationEnabled` lo pone la sesión al adjuntar cada
-// pestaña (F2-T7), no aquí. Por eso tampoco hay reserva a v1: `extract.ts` llama a `window.scrollTo`. Un motivo de
-// reserva de v2 se traduce con `liveErrorOf` a un `CaptureError` de texto fijo y el código va a `log` (nunca texto
-// de la página, C2). La única petición nueva que puede provocar esta captura es la de las imágenes diferidas de
-// «Página entera» (excepción explícita a C5, acotada a `eagerWaitMs`, con el aviso `lazyForced`).
+// Extracción de la captura en vivo en un mundo aislado. Solo «Página entera» prepara imágenes y,
+// si la persona lo pidió, recorre el panel principal. Las demás regiones conservan sus recortes.
 import { type CaptureRegionKind, LIVE_CAPTURE_LIMITS } from "../../core/editorProtocol.ts";
 import type { CaptureWarningCode } from "../../core/web/captureCopy.ts";
 import { isDeviceScale, SNAPSHOT_LIMITS } from "../../core/web/snapshot/snapshotTypes.ts";
@@ -21,6 +8,7 @@ import { CaptureError, type LiveCaptureHooks, type LiveCaptureRequest, liveError
 import type { CdpParams, RawCdpClient } from "./cdp.ts";
 import type { SnapshotDecoderJob } from "./decoderPool.ts";
 import { extractV2, fallbackReasonOf, type V2Output, type V2Stage } from "./extractV2.ts";
+import { createLivePage, type LivePage, type LivePageInfo } from "./livePage.ts";
 import { probeElements, type SnapshotChannel, type SnapshotTarget } from "./snapshot.ts";
 
 /** Tiempo de toda la secuencia de v2 en vivo (sondeo, snapshot, worker, ayudante). */
@@ -36,7 +24,7 @@ export interface LiveRegion {
   h: number;
 }
 
-export interface LiveExtractHooks extends Pick<LiveCaptureHooks, "signal" | "onGhost"> {
+export interface LiveExtractHooks extends Pick<LiveCaptureHooks, "signal" | "onGhost" | "onPageProgress"> {
   onStep?: LiveCaptureHooks["onStep"];
   /** Solo códigos del catálogo (`V2FallbackReason`, `ghostSkipped`…), nunca texto de la página ni de Chrome. */
   log(code: string): void;
@@ -53,6 +41,7 @@ export interface LiveExtractOutput {
   /** Región visible en px CSS de documento (la del fantasma; en «Lo visible», también la del árbol). */
   region: LiveRegion;
   notes: CaptureWarningCode[];
+  page?: LivePageInfo;
   ms: Partial<Record<V2Stage | "metrics" | "ghost" | "eager", number>>;
 }
 
@@ -159,27 +148,6 @@ export function jpegSize(bytes: Uint8Array): { w: number; h: number } | null {
   return null;
 }
 
-/**
- * Imágenes diferidas de «Página entera» (mundo aislado: comparte el DOM, no las globales de la página). Solo cambia
- * `loading="lazy"` → `"eager"` y espera, como mucho `ms`, a que esas imágenes terminen. Ni scroll ni foco.
- */
-export function eagerLiveExpression(ms: number): string {
-  const wait = Math.max(0, Math.min(LIVE_CAPTURE_LIMITS.eagerWaitMs, Math.round(ms)));
-  return `(function () {
-  var list = document.querySelectorAll("img"), forced = [];
-  for (var i = 0; i < list.length; i++) { var img = list[i]; if (img.loading === "lazy") { img.loading = "eager"; forced.push(img); } }
-  if (forced.length === 0) return 0;
-  var t0 = Date.now();
-  return new Promise(function (done) {
-    (function tick() {
-      var all = true;
-      for (var k = 0; k < forced.length; k++) if (!forced[k].complete) { all = false; break; }
-      if (all || Date.now() - t0 >= ${wait}) done(forced.length); else setTimeout(tick, 50);
-    })();
-  });
-})()`;
-}
-
 const B64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
 /**
@@ -231,6 +199,13 @@ export async function captureLive(
     return guard(Promise.race([p, t])).finally(() => clearTimeout(timer));
   };
   const send = (method: string, params: CdpParams, limitMs = LIVE_STEP_MS) => within(client.send(method, params, sid), limitMs, () => new CaptureError("convert"));
+  const cleanup: typeof send = (method, params) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new CaptureError("convert")), 1000);
+    });
+    return Promise.race([client.send(method, params, sid), deadline]).finally(() => clearTimeout(timer));
+  };
   const timed = async <T>(stage: keyof LiveExtractOutput["ms"], run: () => Promise<T>): Promise<T> => {
     const t0 = performance.now();
     try {
@@ -241,19 +216,24 @@ export async function captureLive(
   };
 
   let frozen = false;
+  let playbackRate = 1;
+  let page: LivePage | undefined;
   try {
     // Animaciones congeladas siempre (también en «Lo visible»): la captura y el snapshot ven el mismo fotograma.
     await send("Animation.enable", {});
+    const rate = (await send("Animation.getPlaybackRate", {})).playbackRate;
+    if (typeof rate === "number" && Number.isFinite(rate)) playbackRate = rate;
     // Antes de enviarlo: si la respuesta no llega a tiempo, el `finally` lo restaura igualmente.
     frozen = true;
     await send("Animation.setPlaybackRate", { playbackRate: 0 });
 
-    const { region: visible, dpr, deviceScale, zoom, layout } = await timed("metrics", async () => readLayoutMetrics(await send("Page.getLayoutMetrics", {})));
+    let metrics = await timed("metrics", async () => readLayoutMetrics(await send("Page.getLayoutMetrics", {})));
+    const { region: initialVisible, zoom, deviceScale: ghostScale } = metrics;
 
     // Fantasma (D9): la región visible tal cual se ve, sin `captureBeyondViewport` (no relayout ni scroll). Chrome
     // devuelve `clip × scale × deviceScale` píxeles: el tope se calcula con el tamaño físico.
     await timed("ghost", async () => {
-      let clip = visible;
+      let clip = initialVisible;
       if (region === "element") {
         const group = "jav-live-ghost";
         try {
@@ -273,7 +253,7 @@ export async function captureLive(
         }
       }
       // Un píxel de margen: Chrome puede redondear hacia arriba y el JPEG se comprueba contra el tope exacto.
-      const scale = Math.min(1, (LIVE_CAPTURE_LIMITS.ghostMaxPx - 1) / (Math.max(clip.w, clip.h) * deviceScale));
+      const scale = Math.min(1, (LIVE_CAPTURE_LIMITS.ghostMaxPx - 1) / (Math.max(clip.w, clip.h) * ghostScale));
       let shot: CdpParams;
       try {
         shot = await send("Page.captureScreenshot", {
@@ -308,48 +288,43 @@ export async function captureLive(
       sendRaw: (method, params, sessionId) => guard(client.sendRaw(method, params, sessionId)),
     };
 
+    let fullPage: Awaited<ReturnType<LivePage["measure"]>> | undefined;
     if (region === "page") {
-      // Antes de forzar nada: una página enorme no se captura entera (y no se le piden imágenes).
       try {
         await probeElements(channel, target, SNAPSHOT_LIMITS.maxElements);
       } catch (e) {
         throw translate(e, region, hooks.log);
       }
-      await timed("eager", async () => {
-        const waitMs = Math.max(0, Math.min(LIVE_CAPTURE_LIMITS.eagerWaitMs, hooks.eagerWaitMs ?? LIVE_CAPTURE_LIMITS.eagerWaitMs));
-        let forced: unknown;
-        try {
-          const out = await within(
-            client.send("Runtime.evaluate", { expression: eagerLiveExpression(waitMs), contextId: target.contextId, returnByValue: true, awaitPromise: true, silent: true }, sid),
-            waitMs + 250,
-            () => new EagerTimeout(),
-          );
-          forced = out.exceptionDetails ? 0 : rec(out.result).value;
-        } catch (e) {
-          if (!(e instanceof EagerTimeout)) {
-            if (signal.aborted || client.closed()) throw e;
-            hooks.log("eagerFailed");
-            return;
-          }
-          // Se cortó la espera: las imágenes que no llegaron quedan como estén (`lazy` en el árbol).
-          notes.push("lazyForced");
-          return;
-        }
-        if (typeof forced === "number" && forced > 0) notes.push("lazyForced");
-      });
+      page = createLivePage(send, cleanup, target.contextId);
+      if (req.prepareOffscreen) hooks.onStep?.("prepare");
+      const wait = Math.max(0, Math.min(LIVE_CAPTURE_LIMITS.eagerWaitMs, hooks.eagerWaitMs ?? LIVE_CAPTURE_LIMITS.eagerWaitMs));
+      fullPage = await timed("eager", () => page!.measure(req.paneId, req.prepareOffscreen === true, wait, hooks.onPageProgress));
+      if (fullPage.forced > 0) notes.push("lazyForced");
+      // La preparación puede cambiar la posición efectiva del viewport antes de medir la proyección.
+      metrics = readLayoutMetrics(await send("Page.getLayoutMetrics", {}));
     }
 
+    const { region: visible, dpr, deviceScale, layout } = metrics;
     hooks.onStep?.("snapshot");
     let v2: V2Output;
     try {
       v2 = await extractV2({
-        client,
+        client: page ? {
+          ...client,
+          async sendRaw(...args) {
+            await page!.verify(false);
+            const bytes = await client.sendRaw(...args);
+            await page!.verify(true);
+            return bytes;
+          },
+        } : client,
         target,
         job,
         selector: null,
         // «Página entera» y «Elemento» se maquetan con el viewport de layout (con pellizco, el visual es más pequeño).
         viewport: region === "viewport" ? { w: visible.w, h: visible.h } : { w: layout.w, h: layout.h },
-        ...(region === "viewport" ? { crop: { ...visible, layoutX: layout.x, layoutY: layout.y } } : {}),
+        ...((region === "viewport" || fullPage && !fullPage.projection) ? { crop: { ...visible, layoutX: layout.x, layoutY: layout.y } } : {}),
+        ...(fullPage?.projection ? { pageProjection: fullPage.projection } : {}),
         ...(deviceScale !== 1 ? { deviceScale } : {}),
         // Fase 4 · «Elemento» (F4-T4): la raíz es el elemento elegido, sin selector.
         ...(region === "element" && req.backendNodeId !== undefined ? { rootBackendId: req.backendNodeId } : {}),
@@ -361,20 +336,14 @@ export async function captureLive(
     } catch (e) {
       throw translate(e, region, hooks.log);
     }
-    return { v2, viewport: { w: visible.w, h: visible.h, dpr }, region: visible, notes, ms };
+    return { v2, viewport: { w: visible.w, h: visible.h, dpr }, region: visible, notes, ms, ...(fullPage ? { page: fullPage.info } : {}) };
   } finally {
+    if (page && !client.closed()) await page.restore();
     if (frozen && !client.closed()) {
       // Pase lo que pase (también con el snapshot fallido o cancelado), la página vuelve a moverse.
-      await client.send("Animation.setPlaybackRate", { playbackRate: 1 }, sid).catch(() => {});
+      await cleanup("Animation.setPlaybackRate", { playbackRate }).catch(() => {});
     }
-    if (!client.closed()) await client.send("Animation.disable", {}, sid).catch(() => {});
-  }
-}
-
-class EagerTimeout extends Error {
-  constructor() {
-    super("espera de imágenes diferidas agotada");
-    this.name = "EagerTimeout";
+    if (!client.closed()) await cleanup("Animation.disable", {}).catch(() => {});
   }
 }
 

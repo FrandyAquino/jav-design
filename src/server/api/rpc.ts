@@ -901,7 +901,18 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
         const web = p[BATCH_WEB_IMPORT];
         web?.signal?.throwIfAborted();
         const staged = web?.fonts.length ? stageWebFonts(before, web.fonts) : before;
-        const { result, page, varWarnings } = prepareBatch(staged, ops, p, id, agent, maxCreated);
+        let scopedOps = ops;
+        const insert = ops[0];
+        const root = insert?.op === "insert" && insert.node && typeof insert.node === "object" ? insert.node as Record<string, unknown> : null;
+        if (web?.onRootName && ops.length === 1 && insert?.op === "insert" && typeof root?.name === "string") {
+          const rootNames = new Set(pageById(before, String(p.page))?.children.map(node => node.name));
+          const base = root.name;
+          let name = base;
+          for (let suffix = 2; rootNames.has(name); suffix++) name = `${base} (${suffix})`;
+          scopedOps = [{ ...insert, node: { ...root, name } }];
+          web.onRootName(name);
+        }
+        const { result, page, varWarnings } = prepareBatch(staged, scopedOps, p, id, agent, maxCreated);
         await p[BATCH_RESULT_GUARD]?.(before, result.doc);
         const intent = typeof p.intent === "string" && p.intent ? `${p.intent} · ` : "";
         const { summary, created } = describeBatch(result.doc, result.entries, result.bindings);

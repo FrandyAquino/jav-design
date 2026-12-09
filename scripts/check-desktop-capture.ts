@@ -46,6 +46,8 @@ import { environment, summarize, type Summary } from "./bench/stats.ts";
 import type { ProbeConfig, ProbeReport } from "./desktop-capture/probe.ts";
 import { assertSafePorts } from "./safePorts.ts";
 import { FIXTURE_INTER_FILE, FIXTURE_ROOT } from "./web-capture/fixtureServer.ts";
+import { checkFullPagePartial } from "./desktop-capture/fullPagePartial.ts";
+import { checkFullPage, checkFullPageDecisionUI } from "./desktop-capture/fullPage.ts";
 import { checkInspector } from "./desktop-capture/inspector.ts";
 import { checkNavigation } from "./desktop-capture/navigation.ts";
 import { checkSelectedCard, reopenSelectedCard } from "./desktop-capture/selectedCard.ts";
@@ -60,12 +62,13 @@ const flag = (name: string) => argv.includes(`--${name}`);
 const iterations = Number(opt("iterations") ?? 20);
 const takes = Number(opt("takes") ?? 3);
 const outDir = resolve(ROOT, opt("out") ?? ".factory/desktop-capture");
+const fullPageCheck = flag("full-page");
 const inspectorCheck = flag("inspector");
 const selectedCard = flag("selected-card");
 const navigationCheck = flag("navigation");
-const runProbe = !inspectorCheck && !navigationCheck && !selectedCard && !flag("app-only");
+const runProbe = !fullPageCheck && !inspectorCheck && !navigationCheck && !selectedCard && !flag("app-only");
 const runApp = !flag("probe-only");
-if ((selectedCard || navigationCheck || inspectorCheck) && !runApp) throw new Error("El escenario seleccionado necesita la app de escritorio");
+if ((selectedCard || navigationCheck || inspectorCheck || fullPageCheck) && !runApp) throw new Error("El escenario seleccionado necesita la app de escritorio");
 if (!Number.isInteger(iterations) || iterations < 1 || iterations > 500 || !Number.isInteger(takes) || takes < 1 || takes > 50) {
   console.error("--iterations (1–500) y --takes (1–50) deben ser enteros.");
   process.exit(2);
@@ -131,7 +134,7 @@ const appCheck = (name: string, ok: boolean, detail = "") => {
 // ── Servidores locales ────────────────────────────────────────────────────────────────────────────────────────
 
 const PNG_1PX = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
-const FIXTURE_FILES = new Set(["estado-vivo.html", "dialogo.html", "tabla.html", "browser-import.html", "inspector.html"]);
+const FIXTURE_FILES = new Set(["estado-vivo.html", "dialogo.html", "tabla.html", "browser-import.html", "inspector.html", "full-page.html", "m4-partial.html"]);
 const hits = { jav: 0, local: 0, fixture: 0 };
 
 const html = (body: string, title = "Sonda") => `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${title}</title></head><body>${body}</body></html>`;
@@ -508,7 +511,7 @@ async function app(tmp: string, metrics: Record<string, unknown>): Promise<void>
     await editor.send("Page.enable");
     await editor.send("Runtime.enable");
     await editor.send("Page.addScriptToEvaluateOnNewDocument", { source: WS_HOOK });
-    if (selectedCard || navigationCheck || inspectorCheck) {
+    if (selectedCard || navigationCheck || inspectorCheck || fullPageCheck) {
       const editorUrl = new URL(editorTarget.url);
       editorUrl.searchParams.set("view", "editor");
       await editor.send("Page.navigate", { url: editorUrl.href });
@@ -528,6 +531,19 @@ async function app(tmp: string, metrics: Record<string, unknown>): Promise<void>
       until(`${type} (${ref})`, async () => (await received()).find((x) => x.m.type === type && x.m.ref === ref), ms, 20);
     const lastState = async () => [...(await received())].reverse().find((x) => x.m.type === "capture:state")?.m;
 
+    if (fullPageCheck) {
+      const fullPageContext = {
+        editor: ed, origin, fixture: `http://127.0.0.1:${PORTS.fixtureA}`, send, reply, lastState,
+        async openPage(url: string) {
+          const target = await until("catálogo de página completa", async () => (await targets()).find(t => t.url === url));
+          return Cdp.open(target.webSocketDebuggerUrl);
+        },
+      };
+      metrics.fullPage = await checkFullPage(fullPageContext);
+      metrics.fullPageDecisionUI = await checkFullPageDecisionUI(fullPageContext, outDir);
+      metrics.fullPagePartial = await checkFullPagePartial(fullPageContext);
+      return;
+    }
     if (inspectorCheck) {
       const url = `http://127.0.0.1:${PORTS.fixtureA}/inspector.html`;
       metrics.inspector = await checkInspector({

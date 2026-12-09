@@ -53,8 +53,9 @@
 import { readSnapshot } from "./snapshotRead.ts";
 import { type HelperData, readHelper } from "./snapshotDecodeHelper.ts";
 import { lineTopShift, placeText } from "./snapshotDecodeText.ts";
-import { createWebImageList, webFieldLookOf, webFitOf, webFlexOf, webFontOf, webImageOf, webPageBgOf, webStyleOf, type WebImageList } from "./snapshotStyle.ts";
+import { createWebImageList, webCanvasLayoutOf, webFieldLookOf, webFitOf, webFlexOf, webFontOf, webImageOf, webPageBgOf, webStyleOf, type WebImageList } from "./snapshotStyle.ts";
 import { domChildrenOf, isTextExcluded, selectNeedsHelper, textBlockOf, textLeavesOf, webFieldOf } from "./snapshotText.ts";
+import type { PageProjection } from "./pageProjection.ts";
 import { type ComposeCrop, type ComposedNode, type ComposedTree, type ComposeOptions, composeTree } from "./snapshotTree.ts";
 import { SNAPSHOT_LIMITS, SNAPSHOT_NODE_TYPE, SnapshotError, type SnapshotHelperPlan, type SnapshotView, snapshotStyle } from "./snapshotTypes.ts";
 import { simplifyWebTree } from "../webSimplify.ts";
@@ -75,6 +76,7 @@ export interface DecodeOptions {
    * sin contar en los topes (`composeTree`, «Región»).
    */
   readonly crop?: ComposeCrop;
+  readonly pageProjection?: PageProjection;
   /**
    * Aplanar envoltorios sin efecto (`simplifyWebTree`) antes de los cortes por profundidad y nodos (F3-T5). Por defecto
    * `true`; `false` solo lo pasan los bancos que miden con y sin aplanado (F3-T8).
@@ -197,6 +199,7 @@ function composeOptions(opts: DecodeOptions, topLayer?: ReadonlySet<number>): Co
     ...(limits === WEB_LIMITS_LANE ? { maxVisited: limits.maxVisited } : {}),
     ...(simplifies(opts) ? { maxDepth: limits.maxDepth * PRE_DEPTH_FACTOR } : {}),
     ...(opts.crop ? { crop: opts.crop } : {}),
+    ...(opts.pageProjection ? { pageProjection: opts.pageProjection } : {}),
     ...(topLayer ? { topLayer } : {}),
   };
 }
@@ -264,10 +267,22 @@ class Decoder {
     if (opts.selectorBackendId === undefined && top.k !== "box") top = { k: "box", tag: "body", box: { x: 0, y: 0, w: page.w, h: page.h }, style: {}, children: [top] };
     // Región: lo que la corta queda recortado por la raíz (del tamaño del recorte).
     if (opts.crop && top.k === "box") top.style = { ...top.style, clipsContent: true };
+    const canvas = opts.pageProjection ? webCanvasLayoutOf(this.doc) : undefined;
+    const canvasImage = canvas === undefined ? "" : snapshotStyle(this.doc.layout, canvas, "background-image");
+    if (canvas !== undefined && canvas !== root.layout && canvasImage && canvasImage !== "none" && this.take(1)) {
+      const { style, gradient } = webStyleOf(this.doc, canvas, { images: this.images, box: top.box });
+      if (gradient) this.counts.gradients++;
+      const { bgImage, bgFit, gradientStops } = style;
+      if (bgImage !== undefined || gradientStops?.length) {
+        top = { k: "box", tag: "body", box: top.box, style: { bgImage, bgFit, gradientStops }, children: [top] };
+      } else {
+        this.nodes--;
+      }
+    }
     return {
       v: 2,
       viewport: { w: r2(opts.viewport.w), h: r2(opts.viewport.h) },
-      page: { w: page.w, h: page.h, measuredH: page.measuredH, bg: webPageBgOf(this.doc) },
+      page: { w: page.w, h: page.h, measuredH: page.measuredH, bg: webPageBgOf(this.doc, canvas) },
       root: top,
       images: this.images.urls.slice(),
       svgs: this.svgs,
@@ -328,9 +343,10 @@ class Decoder {
   // ── Clasificación ──
 
   private style(n: ComposedNode): { style: WebStyle; painted: boolean } {
-    if (n.layout < 0) return { style: {}, painted: false };
+    if (n.layout < 0) return { style: n.clips ? { clipsContent: true } : {}, painted: false };
     const s = webStyleOf(this.doc, n.layout, { images: this.images, box: n.box });
     if (s.gradient) this.counts.gradients++;
+    if (n.clips) s.style.clipsContent = true;
     if (n.transformed) s.style.transformed = true;
     return { style: s.style, painted: s.painted };
   }
@@ -417,7 +433,7 @@ class Decoder {
   }
 
   private flex(n: ComposedNode) {
-    return n.layout >= 0 ? webFlexOf(this.doc, n.layout) : undefined;
+    return n.layout >= 0 && !n.expanded ? webFlexOf(this.doc, n.layout) : undefined;
   }
 
   private mark<T extends WebNode>(n: ComposedNode, node: T): T {

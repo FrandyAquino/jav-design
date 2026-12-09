@@ -10,6 +10,8 @@
  * Todo lo que trae una `RawCapture` es **dato hostil** (lo produce un navegador que ejecuta una página que no
  * controlamos): ni el snapshot ni la respuesta del ayudante se escriben en disco ni en el registro (C2).
  */
+import type { PagePreparationProgress } from "../../core/web/pageCoverage.ts";
+import type { LivePageInfo } from "./livePage.ts";
 import type { CaptureBlockKind, CaptureBrowserState, CaptureErrorCode, CaptureInspection, CaptureLoadError, CaptureReadiness, CaptureRegionKind, CaptureStep } from "../../core/editorProtocol.ts";
 import { captureCopyOf, type CaptureWarningCode } from "../../core/web/captureCopy.ts";
 import { SNAPSHOT_LIMITS } from "../../core/web/snapshot/snapshotTypes.ts";
@@ -142,6 +144,8 @@ export interface CaptureView {
 export interface LiveCaptureRequest {
   operationId?: string;
   targetKey?: string;
+  paneId?: number;
+  prepareOffscreen?: boolean;
   region: CaptureRegionKind;
   /**
    * Fase 4 («Elegir elemento», F4-T4): raíz de la región `element`. Solo la pone la sesión del escritorio con el
@@ -153,6 +157,7 @@ export interface LiveCaptureRequest {
 export interface LiveCaptureHooks {
   signal: AbortSignal;
   onStep(step: CaptureStep): void;
+  onPageProgress?(progress: PagePreparationProgress): void;
   /** JPEG de la región visible (`jpeg`), su tamaño en píxeles (`w`, `h`) y en px CSS (`cssW`, `cssH`). */
   onGhost(ghost: { jpeg: Uint8Array; w: number; h: number; cssW: number; cssH: number }): void;
 }
@@ -169,6 +174,7 @@ export interface LiveCaptureResult {
   viewport: { w: number; h: number; dpr: number };
   blocked: number;
   notes: CaptureWarningCode[];
+  page?: LivePageInfo;
 }
 
 /** Un navegador vivo por servidor con un socket dueño (`owner`). Implementaciones: `headedSource.ts` (F2-T7), escritorio (F4). */

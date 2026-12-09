@@ -20,6 +20,7 @@
  * archivo, error al evaluar), el pool lo ve como `workerUnavailable` y el importador usa v1: nunca se decodifica v2
  * en el hilo principal.
  */
+import { readPageProjection, type PageProjection } from "../../core/web/snapshot/pageProjection.ts";
 import { isMainThread, parentPort, workerData } from "node:worker_threads";
 import { finishDecode, planDecode } from "../../core/web/snapshot/snapshotDecode.ts";
 import { readSnapshot } from "../../core/web/snapshot/snapshotRead.ts";
@@ -48,6 +49,7 @@ export interface SnapshotDecodeOptions {
    * Región en px CSS de documento (captura en vivo, F2-T4). La fija el servidor a partir de `Page.getLayoutMetrics`;
    * aquí se revalida: números finitos, `|x|`, `|y|` ≤ `WEB_MAX_COORD` y `w`, `h` en (0, `WEB_MAX_COORD`].
    */
+  pageProjection?: PageProjection;
   crop?: { x: number; y: number; w: number; h: number; layoutX?: number; layoutY?: number };
   /**
    * Píxeles físicos por px CSS de la geometría del snapshot (`isDeviceScale`). La mide el servidor con
@@ -137,6 +139,11 @@ function readOptions(v: unknown): SnapshotDecodeOptions | null {
   if (o.selectorBackendId !== undefined && !isPosInt(o.selectorBackendId)) return null;
   const out: SnapshotDecodeOptions = { viewport: { w: vp.w, h: vp.h }, maxPageHeight: o.maxPageHeight };
   if (o.selectorBackendId !== undefined) out.selectorBackendId = o.selectorBackendId;
+  if (o.pageProjection !== undefined) {
+    const projection = readPageProjection(o.pageProjection);
+    if (!projection || o.crop !== undefined || o.selectorBackendId !== undefined) return null;
+    out.pageProjection = projection;
+  }
   if (o.crop !== undefined) {
     const crop = readCrop(o.crop);
     if (!crop) return null;

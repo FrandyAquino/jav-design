@@ -23,7 +23,9 @@ import {
 import { previewSettingsOf, isPreviewZoom, isWebDevice } from "../../core/web/devices.ts";
 import { CAPTURE_SEARCH_LIMITS, cleanQuery, isSearchEngine, searchUrl } from "../../core/web/captureSearch.ts";
 import type { CaptureHistory } from "../web/captureHistory.ts";
-import { CAPTURE_RESULT_KEYS, captureFailureOf, type CaptureRpc, type CaptureTarget } from "../api/captureRpc.ts";
+import type { CaptureProposalCloseReason } from "../../core/editorProtocol.ts";
+import { PAGE_COMMIT_MS, PAGE_DECISION_MS, PAGE_PROCESS_MS, readPagePreparation, type PagePreparationProgress } from "../../core/web/pageCoverage.ts";
+import { CAPTURE_RESULT_KEYS, CapturePagePartial, captureFailureOf, type CaptureRpc, type CaptureTarget } from "../api/captureRpc.ts";
 import { CAPTURE_SETTINGS_INVALID, CAPTURE_SETTINGS_SAVE_FAILED, CaptureSettingsError, type LiveCaptureSettings } from "../web/captureSettings.ts";
 import { CaptureError, type CaptureView, type LiveCaptureSession } from "../web/captureSource.ts";
 import type { DesktopCaptureSession } from "../web/desktopSource.ts";
@@ -47,6 +49,7 @@ export const CAPTURE_MESSAGE_TYPES = Object.freeze([
   "capture:close",
   "capture:take",
   "capture:recover",
+  "capture:decide",
   "capture:cancel",
   "capture:settings",
   "capture:saveSettings",
@@ -60,6 +63,7 @@ const REPLY_TYPE: Readonly<Record<CaptureMessageType, string | null>> = Object.f
   "capture:close": "capture:closed",
   "capture:take": "capture:done",
   "capture:recover": "capture:done",
+  "capture:decide": "capture:done",
   "capture:cancel": null,
   "capture:settings": "capture:settings",
   "capture:saveSettings": "capture:settings",
@@ -245,7 +249,7 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
    */
   type Running = { ref: string | null; controller: AbortController; done: Promise<void> };
   const running = new Map<WebSocket, Running>();
-  type Receipt = { owner: symbol; token: string; target: CaptureTarget; outcome: Promise<Body>; expires: number };
+  type Receipt = { owner: symbol; token: string; target: CaptureTarget; firstReply: Promise<Body>; outcome: Promise<Body>; processing: boolean; expires: number };
   // Solo el titular recibe el secreto. La recuperación nunca abre una sesión ni vuelve a ejecutar la toma.
   const receipts = new Map<string, Receipt>();
   const lastOperation = new WeakMap<WebSocket, number>();
@@ -256,6 +260,56 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
   const sameTarget = (a: CaptureTarget, b: CaptureTarget) => a.docId === b.docId && a.pageId === b.pageId;
   const unknown = () => ({ ok: false, unknown: true });
   const validOperation = isInspectionKey; // Tanto el identificador de la toma como las claves del inspector son UUID v4.
+
+  type PendingPage = {
+    id: string;
+    ref: string | null;
+    operationId: string | undefined;
+    target: CaptureTarget;
+    generation: number | undefined;
+    deadline: number;
+    timer: unknown;
+    partial: CapturePagePartial;
+    finishReceipt?: (body: Body) => void;
+    releaseEscape?: () => void;
+  };
+  const pendingPages = new Map<WebSocket, PendingPage>();
+  const proposalBody = (p: PendingPage) => ({
+    ok: true,
+    proposal: { id: p.id, decisionMs: Math.max(0, p.deadline - now()), coverage: p.partial.coverage },
+  });
+  const removePending = (ws: WebSocket) => {
+    const p = pendingPages.get(ws);
+    if (p) {
+      pendingPages.delete(ws);
+      clearTimer(p.timer);
+      p.releaseEscape?.();
+    }
+    return p;
+  };
+  /**
+   * `canceled` es solo lo que pide la persona (Cancelar, Escape en la vista, cerrar): sus abortos se marcan aquí.
+   * Un plazo propio agotado es `timeout`; cualquier otra cancelación (origen, destino o vista cambiaron) es `stale`.
+   */
+  const userAborts = new WeakSet<object>();
+  const userCancel = () => {
+    const err = new CaptureError("canceled");
+    userAborts.add(err);
+    return err;
+  };
+  const failureFor = (err: unknown, signal: AbortSignal) => {
+    const reason: unknown = signal.aborted ? signal.reason : undefined;
+    if (reason instanceof CaptureError && reason.code === "timeout") return captureFailureOf(reason, true);
+    const out = captureFailureOf(err, signal.aborted);
+    return out.code === "canceled" && !(typeof reason === "object" && reason !== null && userAborts.has(reason)) ? failure("stale") : out;
+  };
+  /** El editor ya conoce sus propios descartes. Escape desde la vista nativa necesita un aviso. */
+  const discardPending = (ws: WebSocket, reason: CaptureProposalCloseReason = "stale", notify = reason !== "canceled") => {
+    const p = removePending(ws);
+    if (!p) return;
+    p.finishReceipt?.({ ok: false, ...failure(reason === "expired" ? "timeout" : reason) });
+    if (notify) send(ws, { type: "capture:proposalClosed", id: p.id, reason });
+  };
 
   /** «Elegir elemento» en curso por socket (F4-T4): `capture:cancel` con su `ref` lo cancela. */
   const picks = new Map<WebSocket, { ref: string | null; controller: AbortController }>();
@@ -329,6 +383,8 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
         lastVisit.set(lane, href);
         if (href) history?.addVisit(href);
       }
+      const proposal = pendingPages.get(ws);
+      if (proposal && (v.state !== "open" || v.readiness?.generation !== proposal.generation || !sameTarget(targetOf(ws), proposal.target))) discardPending(ws);
       pushState(who, v, lane);
     });
   }
@@ -344,6 +400,7 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
       sockets.delete(id);
       dropThrottle(id);
       // Solo aborta: el `finally` de `take` borra la entrada cuando la sesión termina de verdad.
+      discardPending(ws);
       running.get(ws)?.controller.abort(new CaptureError("disconnected"));
       picks.get(ws)?.controller.abort(new CaptureError("disconnected"));
       // Socket muerto: si era el dueño, el servidor cierra el navegador (idempotente; en cada fuente).
@@ -377,7 +434,9 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
     if (existing) {
       if (existing.owner !== who || !sameTarget(existing.target, target)) return reply(unknown());
       send(ws, { type: "capture:receipt", ref, operationId, receipt: existing.token });
-      const outcome = await existing.outcome;
+      const proposal = pendingPages.get(ws);
+      if (proposal && proposal.operationId === operationId && proposal.deadline > now()) return reply(proposalBody(proposal));
+      const outcome = await (existing.processing ? existing.firstReply : existing.outcome);
       return reply(sameTarget(targetOf(ws), target) ? outcome : unknown());
     }
     const sequence = msg.operationSeq;
@@ -387,7 +446,7 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
       if (sequence <= (lastOperation.get(ws) ?? 0)) return reply(unknown());
     }
     if ((msg.expectedDocId !== undefined && msg.expectedDocId !== target.docId) ||
-      (msg.expectedPageId !== undefined && msg.expectedPageId !== target.pageId)) return reply({ ok: false, ...failure("canceled") });
+      (msg.expectedPageId !== undefined && msg.expectedPageId !== target.pageId)) return reply({ ok: false, ...failure("stale") });
     // Fuera de las listas: rechazo sin tocar la sesión ni el documento.
     if (!CAPTURE_REGIONS.includes(region) || !CAPTURE_DELAYS.includes(delayMs) || typeof componentize !== "boolean") return reply({ ok: false, ...failure("convert") });
     // «Elemento» (F4-T4): solo en la vista integrada y con algo elegido; la raíz la pone la sesión, nunca el cliente.
@@ -397,18 +456,40 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
     const selectedKey = region === "element" ? (session.view().inspection?.activeKey ?? lane.desktop?.pickedKeys?.().at(-1)) : undefined;
     const captureKey = targetKey ?? selectedKey;
     const generation = session.view().readiness?.generation;
-    if (msg.expectedGeneration !== undefined && generation !== msg.expectedGeneration) return reply({ ok: false, ...failure("canceled") });
+    if (msg.expectedGeneration !== undefined && generation !== msg.expectedGeneration) return reply({ ok: false, ...failure("stale") });
+    const prepareOffscreen = msg.prepareOffscreen;
+    if (prepareOffscreen !== undefined && (region !== "page" || typeof prepareOffscreen !== "boolean")) return reply({ ok: false, ...failure("convert") });
+    let paneId: number | undefined;
+    if (msg.pane !== undefined || msg.proposalId !== undefined) {
+      const proposal = pendingPages.get(ws);
+      if (proposal && proposal.id === msg.proposalId && proposal.deadline <= now()) {
+        discardPending(ws, "expired");
+        return reply({ ok: false, ...failure("timeout") });
+      }
+      if (region !== "page" || !proposal || proposal.id !== msg.proposalId ||
+          proposal.generation !== generation || !sameTarget(proposal.target, target) || typeof msg.pane !== "number" || !Number.isInteger(msg.pane))
+        return reply({ ok: false, ...failure("stale") });
+      paneId = proposal.partial.paneIds[msg.pane];
+      if (paneId === undefined) return reply({ ok: false, ...failure("stale") });
+    }
     const prev = running.get(ws);
     if (prev && !prev.controller.signal.aborted) return reply({ ok: false, ...failure("busy") });
     // Se registra ya, antes de esperar a la anterior cancelada: así `capture:cancel` con este ref (o cerrar el socket)
     // la encuentra y la aborta durante la espera, y otra `take` del mismo socket responde `busy`.
     if (operationId && receipts.size >= 256) return reply({ ok: false, ...failure("busy") });
     let finishReceipt: ((body: Body) => void) | undefined;
+    let finishFirstReply: ((body: Body) => void) | undefined;
     if (operationId) {
       const token = randomBytes(16).toString("hex");
       let resolveOutcome!: (body: Body) => void;
       const outcome = new Promise<Body>(resolve => { resolveOutcome = resolve; });
-      const receipt: Receipt = { owner: who, token, target, expires: Infinity, outcome };
+      let resolveFirst!: (body: Body) => void;
+      const firstReply = new Promise<Body>(resolve => { resolveFirst = resolve; });
+      const receipt: Receipt = { owner: who, token, target, expires: Infinity, outcome, firstReply, processing: true };
+      finishFirstReply = body => {
+        receipt.processing = false;
+        resolveFirst(body);
+      };
       finishReceipt = (body) => {
         receipt.expires = now() + receiptMs;
         resolveOutcome(body);
@@ -417,6 +498,7 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
       if (typeof sequence === "number") lastOperation.set(ws, sequence);
       send(ws, { type: "capture:receipt", ref, operationId, receipt: token });
     }
+    discardPending(ws);
     const controller = new AbortController();
     let settle: () => void = () => {};
     const entry: Running = { ref, controller, done: new Promise<void>((r) => (settle = r)) };
@@ -425,8 +507,10 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
     const live = () => !signal.aborted && running.get(ws) === entry;
     let body: Body;
     let releaseEscape: (() => void) | undefined;
+    let isProposal = false;
+    const deadline = region === "page" ? setTimer(() => controller.abort(new CaptureError("timeout")), PAGE_PROCESS_MS + delayMs) : null;
     try {
-      releaseEscape = lane.desktop?.onTakeEscape?.(who, () => controller.abort(new CaptureError("canceled")));
+      releaseEscape = lane.desktop?.onTakeEscape?.(who, () => controller.abort(userCancel()));
       // La anterior ya cancelada que aún no ha terminado: se espera (sin `busy` falso ni dos `take` a la vez).
       if (prev) await prev.done;
       if (signal.aborted) throw signal.reason;
@@ -439,7 +523,7 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
             (selectedKey && (session.view().inspection?.activeKey ?? lane.desktop?.pickedKeys?.().at(-1)) !== selectedKey) ||
             !sameTarget(targetOf(ws), target)) throw new CaptureError("canceled");
       };
-      const result = await lane.capture.take(who, { region, delayMs, componentize, ...(operationId ? { operationId } : {}), ...(captureKey ? { targetKey: captureKey } : {}) }, { docId: target.docId, pageId: target.pageId }, {
+      const result = await lane.capture.take(who, { region, delayMs, componentize, ...(prepareOffscreen ? { prepareOffscreen } : {}), ...(paneId !== undefined ? { paneId } : {}), ...(operationId ? { operationId } : {}), ...(captureKey ? { targetKey: captureKey } : {}) }, { docId: target.docId, pageId: target.pageId }, {
         signal,
         assertCurrent,
         onCountdown: (seconds) => {
@@ -451,16 +535,94 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
         onStep: (step) => {
           if (live()) send(ws, { type: "capture:progress", ref, step });
         },
+        ...(prepareOffscreen ? {
+          onPageProgress(value: PagePreparationProgress) {
+            const preparation = readPagePreparation(value);
+            if (live() && preparation) send(ws, { type: "capture:progress", ref, step: "prepare", preparation });
+          },
+        } : {}),
       });
       body = { ok: true, ...summaryOf(result) };
     } catch (err) {
-      body = { ok: false, ...captureFailureOf(err, signal.aborted) };
+      if (err instanceof CapturePagePartial && !signal.aborted && sockets.has(who) && session.owner() === who &&
+          session.view().readiness?.generation === generation && sameTarget(targetOf(ws), target)) {
+        const id = randomBytes(16).toString("hex");
+        const p: PendingPage = {
+          id, ref, operationId, target, generation, deadline: now() + PAGE_DECISION_MS, partial: err, finishReceipt,
+          timer: setTimer(() => { if (pendingPages.get(ws)?.id === id) discardPending(ws, "expired"); }, PAGE_DECISION_MS),
+        };
+        releaseEscape?.();
+        releaseEscape = undefined;
+        p.releaseEscape = lane.desktop?.onTakeEscape?.(who, () => {
+          if (pendingPages.get(ws) === p) discardPending(ws, "canceled", true);
+        });
+        pendingPages.set(ws, p);
+        isProposal = true;
+        body = proposalBody(p);
+      } else {
+        body = { ok: false, ...failureFor(err instanceof CapturePagePartial ? new CaptureError("canceled") : err, signal) };
+      }
     } finally {
+      if (deadline !== null) clearTimer(deadline);
       releaseEscape?.();
       if (running.get(ws) === entry) running.delete(ws);
       settle();
     }
-    finishReceipt?.(body);
+    finishFirstReply?.(body);
+    if (!isProposal) finishReceipt?.(body);
+    reply(body);
+  }
+
+  async function decidePage(ws: WebSocket, who: symbol, msg: Msg, ref: string | null) {
+    const reply = (body: Body) => send(ws, { type: "capture:done", ref, ...body });
+    const lane = laneOf(ws);
+    const { session } = lane;
+    const p = pendingPages.get(ws);
+    if (!p || p.id !== msg.id || typeof msg.accept !== "boolean" || session.owner() !== who)
+      return reply({ ok: false, ...failure("stale") });
+    if (!msg.accept) {
+      discardPending(ws, "canceled");
+      return reply({ ok: false, ...failure("canceled") });
+    }
+    if (now() >= p.deadline) {
+      discardPending(ws, "expired");
+      return reply({ ok: false, ...failure("timeout") });
+    }
+    if (session.view().readiness?.generation !== p.generation || !sameTarget(targetOf(ws), p.target)) {
+      discardPending(ws, "stale");
+      return reply({ ok: false, ...failure("stale") });
+    }
+    if (running.has(ws)) return reply({ ok: false, ...failure("busy") });
+    removePending(ws);
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timer = setTimer(() => controller.abort(new CaptureError("timeout")), PAGE_COMMIT_MS);
+    let settle!: () => void;
+    const entry: Running = { ref, controller, done: new Promise<void>(resolve => { settle = resolve; }) };
+    running.set(ws, entry);
+    const releaseEscape = lane.desktop?.onTakeEscape?.(who, () => controller.abort(userCancel()));
+    let body: Body;
+    try {
+      const assertCurrent = () => {
+        signal.throwIfAborted();
+        if (!sockets.has(who) || session.owner() !== who || session.view().readiness?.generation !== p.generation ||
+            !sameTarget(targetOf(ws), p.target)) throw new CaptureError("canceled");
+      };
+      assertCurrent();
+      const result = await p.partial.accept({
+        signal, assertCurrent,
+        onStep: step => send(ws, { type: "capture:progress", ref, step }),
+      });
+      body = { ok: true, ...summaryOf(result) };
+    } catch (err) {
+      body = { ok: false, ...failureFor(err, signal) };
+    } finally {
+      releaseEscape?.();
+      clearTimer(timer);
+      if (running.get(ws) === entry) running.delete(ws);
+      settle();
+    }
+    p.finishReceipt?.(body);
     reply(body);
   }
 
@@ -579,7 +741,7 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
     send(ws, { type, ref, ...body });
   }
 
-  return async function handleCapture(ws: WebSocket, msg: Msg, rejected?: () => void): Promise<void> {
+  async function handleCapture(ws: WebSocket, msg: Msg, rejected?: () => void): Promise<void> {
     if (isBrowserCaptureMessageType(msg.type)) return handleBrowser(ws, identityOf(ws), msg as Msg & { type: BrowserCaptureMessageType }, refOf(msg.ref));
     if (isDesktopCaptureMessageType(msg.type)) return handleDesktop(ws, identityOf(ws), msg as Msg & { type: DesktopCaptureMessageType }, refOf(msg.ref));
     if (!isCaptureMessageType(msg.type)) return;
@@ -590,6 +752,7 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
     switch (msg.type) {
       case "capture:open": {
         // La fuente se fija al abrir: si antes este socket era dueño en la otra, la suelta.
+        if (chosen.get(ws) !== lane) discardPending(ws);
         const prev = chosen.get(ws);
         if (prev && prev !== lane && prev.session.owner() === who) await prev.session.release(who).catch(() => {});
         if (desktopLane) chosen.set(ws, lane);
@@ -612,7 +775,8 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
         if (session.owner() !== who) return send(ws, { type: "capture:closed", ref, ok: false, ...failure("notOwner") });
         let body: Body;
         try {
-          running.get(ws)?.controller.abort(new CaptureError("canceled"));
+          discardPending(ws, "canceled");
+          running.get(ws)?.controller.abort(userCancel());
           await session.close(who);
           body = { ok: true };
         } catch (err) {
@@ -630,16 +794,19 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
         }
         return send(ws, { type: "capture:done", ref, ...result });
       }
+      case "capture:decide":
+        return decidePage(ws, who, msg, ref);
       case "capture:take":
         return take(ws, who, msg, ref, rejected);
       case "capture:cancel": {
         // También cancela «Elegir elemento» (F4-T4) con su `ref`.
         const pickEntry = picks.get(ws);
-        if (pickEntry && pickEntry.ref === ref) pickEntry.controller.abort(new CaptureError("canceled"));
+        if (pickEntry && pickEntry.ref === ref) pickEntry.controller.abort(userCancel());
+        if (pendingPages.get(ws)?.ref === ref) discardPending(ws, "canceled");
         const entry = running.get(ws);
         if (!entry || entry.ref !== ref) return;
         // Solo aborta: la entrada la borra el `finally` de `take` cuando la sesión termina.
-        entry.controller.abort(new CaptureError("canceled"));
+        entry.controller.abort(userCancel());
         return;
       }
       case "capture:settings": {
@@ -682,7 +849,8 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
           const current = l.session.owner();
           if (current !== null && current !== who && sockets.has(current)) return send(ws, { type: "capture:cleared", ref, ok: false, ...failure("otherOwner") });
         }
-        running.get(ws)?.controller.abort(new CaptureError("canceled"));
+        running.get(ws)?.controller.abort(userCancel());
+        for (const socket of pendingPages.keys()) discardPending(socket, "canceled");
         receipts.clear();
         // Se intentan todas aunque una falle; si alguna falla, `ok: false` con el primer error.
         let body: Body = { ok: true };
@@ -699,7 +867,14 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
         return send(ws, { type: "capture:cleared", ref, ...body });
       }
     }
-  };
+  }
+  return Object.assign(handleCapture, {
+    targetChanged() {
+      for (const [ws, p] of pendingPages) {
+        if (!sameTarget(targetOf(ws), p.target)) discardPending(ws);
+      }
+    },
+  });
 }
 
 export type CaptureMessageHandler = ReturnType<typeof createCaptureMessageHandler>;

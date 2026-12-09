@@ -24,7 +24,7 @@ function closedList<T>(list: readonly T[], want: readonly T[]): void {
 }
 
 test("listas cerradas de capture:*", () => {
-  closedList<CaptureStep>(CAPTURE_STEPS, ["snapshot", "convert", "images", "insert"]);
+  closedList<CaptureStep>(CAPTURE_STEPS, ["prepare", "snapshot", "convert", "images", "insert"]);
   closedList<CaptureRegionKind>(CAPTURE_REGIONS, ["viewport", "page", "element"]);
   // D9: al instante, 3 s y 5 s.
   closedList<CaptureDelay>(CAPTURE_DELAYS, [0, 3000, 5000]);
@@ -32,7 +32,7 @@ test("listas cerradas de capture:*", () => {
   closedList<CaptureBlockKind>(CAPTURE_BLOCK_KINDS, ["jav", "other"]);
   closedList<CaptureErrorCode>(CAPTURE_ERROR_CODES, [
     "disabled", "chromeMissing", "noPage", "notHttp", "pageTooBig", "closedDuring", "busy",
-    "notOwner", "otherOwner", "profileLocked", "convert", "tooComplex", "batch", "canceled", "disconnected",
+    "notOwner", "otherOwner", "profileLocked", "convert", "tooComplex", "batch", "canceled", "timeout", "stale", "disconnected",
   ]);
   assert.throws(() => (CAPTURE_DELAYS as CaptureDelay[]).push(1000 as CaptureDelay));
 });

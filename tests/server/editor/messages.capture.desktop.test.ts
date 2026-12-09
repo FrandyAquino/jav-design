@@ -7,7 +7,7 @@ import { EventEmitter } from "node:events";
 import { test } from "node:test";
 import type { WebSocket } from "ws";
 import { CAPTURE_EMBED_UNAVAILABLE } from "../../../src/core/editorProtocol.ts";
-import type { CaptureResult, CaptureTakeRequest } from "../../../src/server/api/captureRpc.ts";
+import { CapturePagePartial, type CaptureResult, type CaptureTakeRequest } from "../../../src/server/api/captureRpc.ts";
 import {
   captureDisabledReply,
   createCaptureMessageHandler,
@@ -39,7 +39,12 @@ function fakeSession(kind: "headed" | "desktop") {
     view = v;
     for (const fn of listeners) fn(v);
   };
+  let escape: (() => void) | undefined;
   const session = {
+    onTakeEscape(_who: symbol, callback: () => void) {
+      escape = callback;
+      return () => { if (escape === callback) escape = undefined; };
+    },
     view: () => view,
     owner: () => owner,
     async open(who: symbol) {
@@ -95,7 +100,7 @@ function fakeSession(kind: "headed" | "desktop") {
     },
   };
   let pickHang = false;
-  return { session, calls, emit, setAvailable: (v: boolean) => (available = v), hangPick: () => (pickHang = true) };
+  return { session, calls, emit, getEscape: () => escape, setAvailable: (v: boolean) => (available = v), hangPick: () => (pickHang = true) };
 }
 
 function fakeCapture() {
@@ -109,7 +114,7 @@ function fakeCapture() {
   return { capture, reqs };
 }
 
-function make(opts: { desktop?: boolean } = {}) {
+function make(opts: { desktop?: boolean; holdTimers?: boolean } = {}) {
   const headed = fakeSession("headed");
   const desk = fakeSession("desktop");
   const headedCapture = fakeCapture();
@@ -123,7 +128,7 @@ function make(opts: { desktop?: boolean } = {}) {
     settings: { get: () => ({ remember: false }) as never, update: async () => ({ remember: false }) as never },
     targetOf: () => ({ docId: "d", pageId: "p" }),
     setTimer: (fn) => {
-      fn();
+      if (!opts.holdTimers) fn();
       return 0;
     },
     clearTimer: () => {},
@@ -329,4 +334,25 @@ test("capture:clearData desde otro socket con un dueño vivo en cualquiera de la
   assert.equal(tab.of("capture:cleared").at(-1)!.ok, false);
   assert.equal(tab.of("capture:cleared").at(-1)!.code, "otherOwner");
   assert.deepEqual(calls, []);
+});
+
+test("Escape nativo descarta la propuesta vigente y avisa al editor dueño", async () => {
+  const h = make({holdTimers:true});
+  const a = socket();
+  h.natives.add(a.ws);
+  await h.handler(a.ws, {type:"capture:open",ref:"open"});
+  h.desk.emit({...h.desk.session.view(), picked:true});
+  h.deskCapture.capture.take = async () => {
+    throw new CapturePagePartial({reasons:["end"],start:0,end:600,extent:1000,steps:0,missingImages:0,pendingImages:0,panes:[]}, [], async () => assert.fail("se insertó una propuesta descartada"));
+  };
+  await h.handler(a.ws, {type:"capture:take",ref:"take",region:"page",delayMs:0});
+  const proposal = a.of("capture:done").at(-1)?.proposal as {id:string};
+  assert.ok(proposal?.id);
+  const escape = h.desk.getEscape();
+  assert.ok(escape);
+  escape();
+  escape();
+  assert.deepEqual(a.of("capture:proposalClosed"), [{type:"capture:proposalClosed",id:proposal.id,reason:"canceled"}]);
+  await h.handler(a.ws, {type:"capture:decide",ref:"late",id:proposal.id,accept:true});
+  assert.equal(a.of("capture:done").at(-1)?.ok,false);
 });

@@ -75,7 +75,7 @@ export const CAPTURE_HOOK = `(() => {
   (window.__javSendFilters ??= []).push((m) => {
     if (!window.__javCaptureOn || !m || typeof m.type !== "string" || !m.type.startsWith("capture:")) return false;
     const cfg = window.__javCaptureCfg;
-    window.__javCaptureLog.sent.push({ type: m.type, ref: m.ref ?? null, region: m.region, delayMs: m.delayMs, remember: m.remember, componentize: m.componentize, x: m.x, y: m.y, w: m.w, h: m.h, device: m.device, op: m.op, url: m.url, query: m.query, id: m.id, all: m.all, engine: m.engine, levels: m.levels, action: m.action, targetKey: m.targetKey });
+    window.__javCaptureLog.sent.push({ type: m.type, ref: m.ref ?? null, region: m.region, delayMs: m.delayMs, remember: m.remember, componentize: m.componentize, x: m.x, y: m.y, w: m.w, h: m.h, device: m.device, op: m.op, url: m.url, query: m.query, id: m.id, all: m.all, engine: m.engine, levels: m.levels, action: m.action, targetKey: m.targetKey, pane: m.pane, proposalId: m.proposalId, accept: m.accept, prepareOffscreen: m.prepareOffscreen });
     const view = () => cfg.embedded ? { source: "desktop", embedded: true, canBack: cfg.canBack === true, canForward: cfg.canForward === true, picked: cfg.picked === true, devtools: false } : {};
     switch (m.type) {
       case "capture:open":
@@ -137,6 +137,11 @@ export const CAPTURE_HOOK = `(() => {
         break;
       case "capture:take":
         window.__javCaptureHeld.take = m.ref;
+        break;
+      // M4: decidir la propuesta de página parcial. Aceptar queda retenido (como una toma) para poder cancelarlo.
+      case "capture:decide":
+        if (m.accept === true) window.__javCaptureHeld.take = m.ref;
+        else later({ type: "capture:done", ref: m.ref, ok: false, code: "canceled" });
         break;
       // Vista integrada (F4-T7): la elección queda retenida; lo demás contesta como el servidor con puente.
       case "capture:pick":
@@ -218,7 +223,7 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
   const bar = (p: Page) => p.eval<BarInfo | null>(BAR_INFO);
   const inject = (p: Page, msg: Record<string, unknown>) => p.eval<boolean>(`window.__javInject?.(${JSON.stringify(msg)}) ?? false`);
   const held = (p: Page, kind: "open" | "take" | "pick") => p.eval<string | null>(`window.__javCaptureHeld?.${kind} ?? null`);
-  type Sent = { type: string; ref: string | null; region?: string; delayMs?: number; remember?: boolean; componentize?: boolean; x?: number; y?: number; w?: number; h?: number; device?: string; op?: string; url?: string; query?: string; id?: string; all?: boolean; engine?: string; levels?: number; targetKey?: string; action?: string };
+  type Sent = { type: string; ref: string | null; region?: string; delayMs?: number; remember?: boolean; componentize?: boolean; x?: number; y?: number; w?: number; h?: number; device?: string; op?: string; url?: string; query?: string; id?: string; all?: boolean; engine?: string; levels?: number; targetKey?: string; action?: string; pane?: number; proposalId?: string; accept?: boolean; prepareOffscreen?: boolean };
   const log = (p: Page) => p.eval<{ sent: Sent[]; fromServer: string[] }>(`window.__javCaptureLog ?? { sent: [], fromServer: [] }`);
   const clickBarButton = (p: Page, text: string) =>
     p.eval<boolean>(`(() => { const el = [...(${BAR}?.querySelectorAll("button") ?? [])].find((b) => b.textContent.trim() === ${JSON.stringify(text)} || b.getAttribute("aria-label") === ${JSON.stringify(text)}); if (!el) return false; ${CLICK} return true; })()`);
@@ -308,7 +313,8 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
 
   /** «Capturar» con la página abierta: devuelve el `ref` de `capture:take` que se tragó el gancho. */
   async function take(p: Page, name: string) {
-    const clicked = await clickBarButton(p, "Capturar");
+    // Con «Página entera» el botón principal se llama «Importar página entera».
+    const clicked = (await clickBarButton(p, "Capturar")) || (await clickBarButton(p, "Importar página entera"));
     expect(name, clicked, "no encontré «Capturar»");
     await until(p, `!!window.__javCaptureHeld?.take`, 2000);
     const ref = await held(p, "take");
@@ -421,7 +427,8 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
       const folder = g.querySelector('button[aria-label^="Abrir carpeta…"]');
       return {
         layout: g.getAttribute("data-capture-embedded"),
-        rows: [...g.children].filter((x) => x.matches("div.flex") && x.querySelector("button")).length,
+        // «Importar página entera» (M4) es una franja propia bajo las filas de controles: no cuenta como fila del panel.
+        rows: [...g.children].filter((x) => x.matches("div.flex:not([data-capture-page])") && x.querySelector("button")).length,
         canvas: Math.round(c.width),
         address: input?.value ?? null,
         addressLabel: input?.getAttribute("aria-label") ?? null,
@@ -606,6 +613,99 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
       expect(NAME, b?.buttons.find((x) => x.text === "Reintentar · Página entera")?.disabled === null, "No se ofreció reintentar la página entera");
       const lines = await p.eval<number>(`(() => { const a = ${BAR}.querySelector('[role="alert"]'); return Math.round(a.getBoundingClientRect().height / parseFloat(getComputedStyle(a).lineHeight)); })()`);
       expect(NAME, lines <= 2 && !b?.overflow, `líneas ${lines}, desborde ${b?.overflow}`);
+    }, async (p) => {
+      await p.eval(`(() => { const el = ${BAR}?.querySelector('[role="radio"][data-value="viewport"]'); if (!el) return false; ${CLICK} return true; })()`);
+    }),
+
+    ...barState("capture-page-partial", "M4 · página disponible en parte: la propuesta recibe el foco al sustituir a «Importar página entera», Tab recorre paneles/importar/cancelar, Esc cancela y devuelve el foco, caducar y vista cambiada se explican distinto, aceptar y cancelar manda decide/cancel; sin capture:* real", async (p, NAME) => {
+      await begin(p, {});
+      await openBar(p, NAME);
+      await p.eval(`(() => { const el = ${BAR}?.querySelector('[role="radio"][data-value="page"]'); if (!el) return false; ${CLICK} return true; })()`);
+      await p.wait(200);
+      const coverage = { reasons: ["panes", "images"], start: 0, end: 900, extent: 3200, steps: 4, pendingImages: 0, missingImages: 2, panes: [{ w: 420, h: 640, extent: 2400 }] };
+      const ID = "c".repeat(32);
+      const ACTIVE = `(() => { const a = document.activeElement; return a ? { tag: a.tagName, text: (a.textContent || "").trim().slice(0, 40), proposal: a.hasAttribute("data-capture-proposal"), primary: a.hasAttribute("data-capture-primary"), cancel: a.hasAttribute("data-capture-cancel") } : null; })()`;
+      type Active = { tag: string; text: string; proposal: boolean; primary: boolean; cancel: boolean } | null;
+      const requestProposal = async (id: string, decisionMs: number) => {
+        await p.eval(`(window.__javCaptureHeld.take = null, ${BAR}?.querySelector("[data-capture-primary]")?.focus(), true)`);
+        // Tras un fallo con reintento el mismo botón se llama «Reintentar · Página entera».
+        const clicked = (await clickBarButton(p, "Importar página entera")) || (await clickBarButton(p, "Reintentar · Página entera"));
+        expect(NAME, clicked, "no encontré «Importar página entera» ni «Reintentar · Página entera»");
+        await until(p, `!!window.__javCaptureHeld?.take`, 2000);
+        const ref = await held(p, "take");
+        expect(NAME, !!ref, "«Importar página entera» no mandó capture:take");
+        await inject(p, { type: "capture:done", ref, ok: true, proposal: { id, decisionMs, coverage } });
+        expect(NAME, await until(p, `!!document.querySelector("[data-capture-proposal]")`, 2000), "no apareció la propuesta de página parcial");
+        return ref ?? "";
+      };
+
+      // 1 · La propuesta toma el foco del botón que sustituye y se puede recorrer con Tab.
+      await requestProposal(ID, 120_000);
+      await p.wait(150);
+      let a = await p.eval<Active>(ACTIVE);
+      expect(NAME, !!a?.proposal, `el foco no pasó a la propuesta: ${JSON.stringify(a)}`);
+      const info = await p.eval<{ name: string | null; desc: string; buttons: string[]; primaryButtons: number; clock: string }>(`(() => { const s = document.querySelector("[data-capture-proposal]"); const d = document.getElementById(s.getAttribute("aria-describedby")); const t = document.getElementById(s.getAttribute("aria-labelledby")); return { name: t?.textContent.trim() ?? null, desc: d?.textContent.trim() ?? "", buttons: [...s.querySelectorAll("button")].map((b) => b.textContent.trim()), primaryButtons: ${BAR}.querySelectorAll("[data-capture-primary]").length, clock: [...s.querySelectorAll("p")].map((x) => x.textContent).find((x) => /para decidir/.test(x)) ?? "" }; })()`);
+      expect(NAME, info.name === "Página disponible en parte" && /paneles con desplazamiento/.test(info.desc) && /Imágenes faltantes 2/.test(info.desc), `nombre/descripción: ${JSON.stringify(info)}`);
+      expect(NAME, info.buttons.join("|") === "Panel 1 · 420×640 · 2400 px|Importar contenido disponible|Cancelar" && info.primaryButtons === 0, `botones: ${JSON.stringify(info)}`);
+      expect(NAME, /^[0-2]:\d\d para decidir\. Esc cancela\.$/.test(info.clock), `reloj: «${info.clock}»`);
+      await p.key("Tab", "Tab", 9);
+      a = await p.eval<Active>(ACTIVE);
+      expect(NAME, a?.tag === "BUTTON" && a.text.startsWith("Panel 1"), `Tab no llegó al primer panel: ${JSON.stringify(a)}`);
+      // Pulsar «Panel 1» (el foco ya está en él) manda la toma de ese panel, no una captura nueva de la página.
+      await p.eval(`(() => { const el = document.activeElement; if (!el) return false; ${CLICK} return true; })()`);
+      await p.wait(150);
+      let sent = (await log(p)).sent.filter((m) => m.type === "capture:take");
+      expect(NAME, sent.length === 2 && sent[1]!.pane === 0 && sent[1]!.proposalId === ID && sent[1]!.region === "page", `toma del panel: ${JSON.stringify(sent)}`);
+      expect(NAME, !(await p.eval<boolean>(`!!document.querySelector("[data-capture-proposal]")`)), "la propuesta sigue tras elegir panel");
+      a = await p.eval<Active>(ACTIVE);
+      expect(NAME, !!a?.cancel, `al elegir panel el foco debe quedar en «Cancelar» (importación en curso): ${JSON.stringify(a)}`);
+      // La toma del panel acaba con tiempo agotado: mensaje propio (ni cancelación ni vista cambiada) y reintento.
+      await inject(p, { type: "capture:done", ref: await held(p, "take"), ok: false, code: "timeout" });
+      await p.wait(250);
+      let b = await bar(p);
+      expect(NAME, /tardó demasiado/.test(b?.alert ?? "") && !!b?.buttons.some((x) => x.text === "Reintentar · Página entera"), `timeout: ${JSON.stringify(b?.alert)} ${JSON.stringify(b?.buttons.map((x) => x.text))}`);
+
+      // 2 · Escape cancela la propuesta, sin mensaje de error, y el foco vuelve al botón principal.
+      await requestProposal(ID, 120_000);
+      await p.key("Escape", "Escape", 27);
+      await p.wait(250);
+      sent = (await log(p)).sent.filter((m) => m.type === "capture:decide");
+      expect(NAME, sent.length >= 1 && sent.at(-1)!.accept === false && sent.at(-1)!.id === ID, `decide por Escape: ${JSON.stringify(sent)}`);
+      b = await bar(p);
+      a = await p.eval<Active>(ACTIVE);
+      expect(NAME, !!b && !b.alert && !(await p.eval<boolean>(`!!document.querySelector("[data-capture-proposal]")`)), `tras Escape: alerta «${b?.alert}»`);
+      expect(NAME, !!a?.primary, `el foco no volvió al botón principal tras Escape: ${JSON.stringify(a)}`);
+
+      // 3 · Caducar el plazo: tiempo agotado, no «vista cambiada», con reintento y el foco recogido.
+      await requestProposal(ID, 1400);
+      await until(p, `!document.querySelector("[data-capture-proposal]")`, 4000);
+      await p.wait(250);
+      b = await bar(p);
+      a = await p.eval<Active>(ACTIVE);
+      expect(NAME, /tiempo para decidir terminó/.test(b?.alert ?? "") && !!b?.buttons.some((x) => x.text === "Reintentar · Página entera"), `caducidad: ${JSON.stringify(b?.alert)}`);
+      expect(NAME, !!a?.primary, `el foco no volvió al botón principal al caducar: ${JSON.stringify(a)}`);
+
+      // 4 · El servidor la cierra por vista/destino cambiado: mensaje de cambio, sin reintento a ciegas.
+      await requestProposal(ID, 120_000);
+      await inject(p, { type: "capture:proposalClosed", id: ID, reason: "stale" });
+      await p.wait(250);
+      b = await bar(p);
+      expect(NAME, /origen o el destino cambió/.test(b?.alert ?? "") && !b?.buttons.some((x) => x.text.startsWith("Reintentar")), `vista cambiada: ${JSON.stringify(b?.alert)} ${JSON.stringify(b?.buttons.map((x) => x.text))}`);
+
+      // 5 · Aceptar manda decide y, mientras importa, Escape lo cancela sin error.
+      await requestProposal(ID, 120_000);
+      expect(NAME, await clickBarButton(p, "Importar contenido disponible"), "no encontré «Importar contenido disponible»");
+      await p.wait(250);
+      sent = (await log(p)).sent.filter((m) => m.type === "capture:decide");
+      expect(NAME, sent.at(-1)?.accept === true && sent.at(-1)?.id === ID, `decide al aceptar: ${JSON.stringify(sent)}`);
+      b = await bar(p);
+      expect(NAME, !!b?.footer && /Cancelar/.test(b.buttons.map((x) => x.text).join("|")), `importando: ${JSON.stringify(b?.footer)}`);
+      await p.key("Escape", "Escape", 27);
+      await p.wait(300);
+      b = await bar(p);
+      expect(NAME, !!b && !b.alert && !b.footer && b.buttons.some((x) => x.text === "Importar página entera"), `cancelada la aceptación: alerta «${b?.alert}» pie «${b?.footer}»`);
+      await requestProposal(ID, 120_000);
+      notes[NAME] = "foco → propuesta, Tab → panel, Esc/caducidad/cierre del servidor restauran el foco y explican el motivo; aceptar y cancelar mandan decide/cancel";
     }, async (p) => {
       await p.eval(`(() => { const el = ${BAR}?.querySelector('[role="radio"][data-value="viewport"]'); if (!el) return false; ${CLICK} return true; })()`);
     }),

@@ -157,6 +157,24 @@ test("árbol truncado por el carril → página nueva «Captura · {host}» con 
   assert.equal(locate(undone, res.id), null);
 });
 
+test("página parcial aceptada: el carril autorizado conserva su tope y la página elegida", async () => {
+  const tree = laneTree(10_200);
+  assert.ok(webTreeCutByNodes(tree));
+  const { batch, calls } = laneBatch();
+  const docId = store.active;
+  const page = (await store.get(docId)).pages[0]!.id;
+  const commit = createWebCommit({batch, attachments, docOf: id => store.get(id), importLane:true});
+  const result = await commit(input(tree, {lane:true, fullPage:true, placement:{docId, page, parentId:null}}), {});
+  assert.equal(calls[0]![BATCH_LANE], "import");
+  const doc = await store.get(docId);
+  assert.equal(doc.pages.length,1);
+  const found = locate(doc,result.id)!;
+  assert.equal(found.page.id,page);
+  assert.ok(countIn(found.node) <= MAX_CREATED_IMPORT_LANE);
+  assert.ok(store.undo(docId,EDITOR_SIGNATURE));
+  assert.equal(locate(await store.get(docId),result.id),null);
+});
+
 test("sin truncar → en la página fijada, con el carril en el lote y sin aviso page", async () => {
   const tree = laneTree(300);
   assert.equal(webTreeCutByNodes(tree), false);

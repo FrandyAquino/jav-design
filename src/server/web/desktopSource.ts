@@ -788,11 +788,12 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
         }
       };
       await checkSelected();
-      const liveReq: LiveCaptureRequest = root !== undefined ? { region: "element", backendNodeId: root } : { region: req.region };
+      const liveReq: LiveCaptureRequest = root !== undefined ? { region: "element", backendNodeId: root } : { region: req.region, paneId: req.paneId, prepareOffscreen: req.prepareOffscreen };
       const live = await captureLive(client, { sessionId: sid, contextId }, job, liveReq, {
         signal: ctrl.signal,
         onGhost: hooks.onGhost,
         onStep: hooks.onStep,
+        onPageProgress: hooks.onPageProgress,
         log,
       });
       hooks.onStep("convert");
@@ -813,6 +814,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
         // La red la bloquea el escritorio (`captureNet`): aquí no se cuenta.
         blocked: 0,
         notes: [...new Set([...live.notes, ...res.notes])],
+        ...(live.page ? { page: live.page } : {}),
       };
     } catch (e) {
       if (run.died || (e instanceof CdpClosedError && e.reason !== "tooBig")) throw new CaptureError("closedDuring");

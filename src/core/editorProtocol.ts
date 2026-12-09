@@ -11,9 +11,10 @@ const documentWrites = new Set([
   "create", "open", "doc:import", "doc:rename", "doc:delete", "doc:duplicate",
 ]);
 
-export function isEditorDocumentEdit(type: unknown, body: { action?: unknown; operation?: unknown; keepAlive?: unknown; grants?: unknown } = {}) {
+export function isEditorDocumentEdit(type: unknown, body: { action?: unknown; operation?: unknown; keepAlive?: unknown; grants?: unknown; accept?: unknown } = {}) {
   if (typeof type !== "string") return false;
   switch (type) {
+    case "capture:decide": return body.accept === true;
     case "history:request": return body.action === "restore";
     case "branch:request": return body.action === "merge";
     case "registry:request": return body.action === "install";
@@ -72,8 +73,8 @@ export const WEB_IMPORT_STEPS: readonly WebImportStep[] = ["launch", "load", "se
 // ── Captura en vivo (spec 066 · fase 2, F2-T1). Solo por el WS del editor (`capture:*`); nunca RPC ni MCP (D12). ──
 
 /** Pasos de `capture:progress`, en orden. */
-export type CaptureStep = "snapshot" | "convert" | "images" | "insert";
-export const CAPTURE_STEPS: readonly CaptureStep[] = Object.freeze(["snapshot", "convert", "images", "insert"]);
+export type CaptureStep = "prepare" | "snapshot" | "convert" | "images" | "insert";
+export const CAPTURE_STEPS: readonly CaptureStep[] = Object.freeze(["prepare", "snapshot", "convert", "images", "insert"]);
 
 /**
  * Región de `capture:take`: «Lo visible», «Página entera» (D7) o «Elemento» (fase 4, F4-T4: solo en la vista
@@ -102,11 +103,18 @@ export const CAPTURE_BLOCK_KINDS: readonly CaptureBlockKind[] = Object.freeze(["
 /** Códigos de error de la captura. Al editor solo llegan como los textos fijos de `core/web/captureCopy.ts`. */
 export type CaptureErrorCode =
   | "disabled" | "chromeMissing" | "noPage" | "notHttp" | "pageTooBig" | "closedDuring" | "busy"
-  | "notOwner" | "otherOwner" | "profileLocked" | "convert" | "tooComplex" | "batch" | "canceled" | "disconnected";
+  | "notOwner" | "otherOwner" | "profileLocked" | "convert" | "tooComplex" | "batch" | "canceled" | "timeout" | "stale" | "disconnected";
 export const CAPTURE_ERROR_CODES: readonly CaptureErrorCode[] = Object.freeze([
   "disabled", "chromeMissing", "noPage", "notHttp", "pageTooBig", "closedDuring", "busy",
-  "notOwner", "otherOwner", "profileLocked", "convert", "tooComplex", "batch", "canceled", "disconnected",
+  "notOwner", "otherOwner", "profileLocked", "convert", "tooComplex", "batch", "canceled", "timeout", "stale", "disconnected",
 ]);
+
+/**
+ * Por qué el servidor cierra una propuesta de página parcial (`capture:proposalClosed.reason`): se acabó el tiempo de
+ * decisión, o la vista/destino/dueño cambió. Escape en la vista nativa también notifica el descarte manual al editor.
+ */
+export type CaptureProposalCloseReason = "expired" | "stale" | "canceled";
+export const CAPTURE_PROPOSAL_CLOSE_REASONS: readonly CaptureProposalCloseReason[] = Object.freeze(["expired", "stale", "canceled"]);
 
 // `CAPTURE_LIMITS` ya existe en core/agents/toolLimits.ts (topes de jav_screenshot): este se llama distinto.
 export const LIVE_CAPTURE_LIMITS = Object.freeze({

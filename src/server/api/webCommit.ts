@@ -76,6 +76,7 @@ export interface CommitInput {
   fonts?: CapturedFont[];
   /** Lo construye Jav (D10), nunca la página. */
   name: string;
+  fullPage?: boolean;
   label: "Importar web" | "Capturar web";
   /**
    * Dónde cae el frame. `x`/`y` ausentes = los decide el lote (importar con `parentId` y sin coordenadas); `page`
@@ -308,7 +309,7 @@ export function createWebCommit(deps: WebCommitDeps): WebCommit {
     }
     const componentize = input.componentize === true;
     /** El documento de destino, solo si hace falta (ids para componentizar, nombres para la página nueva). */
-    const wantsNewPage = lane && isLaneTree(tree) && webTreeCutByNodes(tree);
+    const wantsNewPage = !input.fullPage && lane && isLaneTree(tree) && webTreeCutByNodes(tree);
     let target: JavDocument | null = null;
     if ((componentize || wantsNewPage) && deps.docOf) {
       try {
@@ -359,7 +360,8 @@ export function createWebCommit(deps: WebCommitDeps): WebCommit {
         // Primero de los avisos (explica dónde está el resultado), dentro del máximo.
         warnings = [WEB_WARNINGS.page(pageLabel!), ...warnings].slice(0, MAX_WEB_WARNINGS);
       }
-      const params: Params = { ops: staged ? await resolveAttachmentSources(ops, staged) : ops, intent: label, agent, ...at, [BATCH_WEB_IMPORT]: { fonts, signal: hooks.signal, assertCurrent: hooks.assertCurrent, verifySelection: hooks.verifySelection, operationId: hooks.operationId } };
+      let insertedName = name;
+      const params: Params = { ops: staged ? await resolveAttachmentSources(ops, staged) : ops, intent: label, agent, ...at, [BATCH_WEB_IMPORT]: { fonts, signal: hooks.signal, assertCurrent: hooks.assertCurrent, verifySelection: hooks.verifySelection, operationId: hooks.operationId, onRootName: input.fullPage ? (value: string) => { insertedName = value; } : undefined } };
       // El carril va como símbolo (imposible por JSON); `rpc.batch` lo lee y sube el tope de nodos creados.
       if (lane) (params as Record<PropertyKey, unknown>)[BATCH_LANE] = "import";
       let result: { bindings?: Record<string, string> };
@@ -387,7 +389,7 @@ export function createWebCommit(deps: WebCommitDeps): WebCommit {
       const extra = (input.extraWarnings ?? []).filter((w) => typeof w === "string");
       return {
         id,
-        name,
+        name: insertedName,
         origin: input.origin,
         device,
         width: typeof node.width === "number" ? node.width : input.width ?? tree.viewport.w,

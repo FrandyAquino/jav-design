@@ -1,3 +1,4 @@
+import { CaptureFullPage } from "./CaptureFullPage.tsx";
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 import { AppWindow, CircleAlert, Loader2, MousePointerClick, X } from "lucide-react";
 import { Button } from "../../ui/arc/button/button.tsx";
@@ -128,12 +129,13 @@ function Bar({ docked }: { docked: boolean }) {
   // Segundos del paso: un tic por segundo solo mientras se captura.
   const [now, setNow] = useState(() => Date.now());
   const running = s.phase === "running";
+  const proposal = s.pageProposal;
   useEffect(() => {
-    if (!running) return;
+    if (!running && !proposal) return;
     setNow(Date.now());
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
-  }, [running]);
+  }, [running, proposal]);
 
   // La cuenta atrás se anuncia una vez al empezar; el número cambia sin anunciarse. La región nace vacía y el
   // texto llega en el cuadro siguiente: un `status` que ya nace con texto no siempre se lee.
@@ -156,20 +158,35 @@ function Bar({ docked }: { docked: boolean }) {
 
   const status = captureStatus(s, connected);
   const blocker = captureBlocker(s, { connected, hasDoc }) ?? embeddedBlocker(s);
+  const pageState = s.region === "page" ? s : { ...s, region: "page" as const };
+  const pageBlocker = captureBlocker(pageState, { connected, hasDoc }) ?? embeddedBlocker(pageState);
   const error = errorBlock(s, status, busy || s.interrupted);
   const blocked = s.browser === "open" ? blockedText(s.blocked) : null;
   const loadFailed = embedded && !s.readiness ? loadErrorText(s.loadError) : null;
   const look = captureButtonLook(s.phase, status, blocker);
 
+  // La propuesta de página parcial sustituye al botón «Capturar»; al cerrarse con el foco dentro, vuelve a un control vivo.
+  const [restoreFocus, setRestoreFocus] = useState(0);
+  useEffect(() => {
+    if (!restoreFocus) return;
+    // Un cuadro después: decidir, cancelar o importar cambian el estado en varios pasos seguidos.
+    const frame = requestAnimationFrame(() => {
+      const root = wrap.current;
+      const target = root?.querySelector<HTMLElement>("[data-capture-cancel]") ?? root?.querySelector<HTMLElement>("[data-capture-primary]");
+      if (!document.activeElement || document.activeElement === document.body) target?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [restoreFocus]);
+
   const capture = () => {
-    if (blocker) return;
+    if (blocker || proposal) return;
     takeCapture();
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     // Los menús se portalan, pero sus eventos de React suben hasta aquí: solo cuenta lo que está dentro de la barra.
     if (!(e.target instanceof HTMLElement) || !e.currentTarget.contains(e.target)) return;
-    const action = barKeyAction(e.key, { role: e.target.getAttribute("role"), tag: e.target.tagName, address: e.target.hasAttribute("data-capture-address") });
+    const action = barKeyAction(e.key, { role: e.target.getAttribute("role"), tag: e.target.tagName, address: e.target.hasAttribute("data-capture-address"), checkbox: e.target instanceof HTMLInputElement && e.target.type === "checkbox", proposal: !!e.target.closest("[data-capture-proposal]") });
     if (!action) return;
     e.preventDefault();
     e.stopPropagation();
@@ -188,7 +205,7 @@ function Bar({ docked }: { docked: boolean }) {
     (s.region !== "element" || s.retry.key === (s.activeKey ?? undefined)) && s.retry.target.docId === docId && s.retry.target.pageId === pageId;
   const review = useEditor(editor => availableCaptureReview(s, editor));
   const missing = review === "missingDocument" || review === "missingPage";
-  const captureButton = look !== "hidden" && (
+  const captureButton = !proposal && look !== "hidden" && (
     <Button
       type="button"
       size="md"
@@ -197,17 +214,18 @@ function Bar({ docked }: { docked: boolean }) {
       className={`shrink-0 ${CAPTURE_LOOK[look]}`}
       aria-disabled={blocker ? true : undefined}
       data-tip={blocker ?? undefined}
+      data-capture-primary=""
       onClick={capture}
     >
       {look === "busy" && <Loader2 size={14} aria-hidden className="shrink-0 animate-spin" />}
-      {retry ? `Reintentar · ${regionLabel(s.region)}` : captureButtonLabel(s.phase)}
+      {retry ? `Reintentar · ${regionLabel(s.region)}` : s.region === "page" && !busy ? "Importar página entera" : captureButtonLabel(s.phase)}
     </Button>
   );
   const actions = (
     <>
       {captureButton}
       {showCancel(s.phase) && (
-        <Button type="button" size="md" variant="secondary" className="shrink-0" disabled={s.canceling} onClick={() => cancelCapture()}>
+        <Button type="button" size="md" variant="secondary" className="shrink-0" disabled={s.canceling} data-capture-cancel="" onClick={() => cancelCapture()}>
           {s.canceling ? "Cancelando…" : CANCEL_LABEL}
         </Button>
       )}
@@ -307,11 +325,13 @@ function Bar({ docked }: { docked: boolean }) {
         {s.browser === "open" && s.readiness && (s.url || s.readiness.phase !== "empty") && (
           <p role="status" className={embedded && (s.readiness.phase === "loading" || s.readiness.phase === "failed" || (s.readiness.phase === "stopped" && !s.readiness.usable)) ? "sr-only" : "px-2.5 py-1 text-[12px] text-fg"}>{readinessText(s.readiness)}</p>
         )}
+        {s.browser === "open" && !s.uncertain && <CaptureFullPage state={s} now={now} blocker={pageBlocker} onFocusLost={() => setRestoreFocus(n => n + 1)} />}
         {s.uncertain && <div className="flex flex-wrap items-center gap-2 px-2.5 py-1.5 text-[12px] text-fg">
           <span role="status">{missing ? (review === "missingPage" ? "La página de destino ya no está en el documento." : "El documento de destino ya no aparece en la lista sincronizada.") + " El resultado sigue sin confirmar." : s.recovery === "checking" ? "Comprobando si se insertó la captura…" :
             "Resultado sin confirmar. Revisa las capas en la página de destino antes de volver a importar."}</span>
           {(missing || s.recovery === "review") && <Button type="button" size="sm" variant="secondary" disabled={!review} onClick={() => { if (review) void confirmCaptureReviewed(review); }}>{missing ? "Descartar resultado sin confirmar" : "Ya revisé las capas"}</Button>}
         </div>}
+        {running && s.preparation && s.preparation.steps > 0 && <p className="px-2.5 py-1 text-xs text-muted">{s.preparation.steps} pasos · {s.preparation.end} de {s.preparation.extent} px CSS</p>}
         {running && <StepFooter step={s.step} seconds={elapsedSeconds(s.startedAt, now)} />}
 
         {embedded && s.addressProblem && !error && <ErrorLine id={ADDRESS_PROBLEM_ID} text={s.addressProblem} />}

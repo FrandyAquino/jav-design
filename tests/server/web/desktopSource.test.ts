@@ -49,6 +49,15 @@ function reply(method: string, params: CdpParams): CdpParams | "raw" {
       return { data: JPEG };
     case "Runtime.evaluate":
       if (String(params.expression).includes("javReadinessSample")) return { result: { value: { usable: true, pending: 0, failed: 0, signature: "120-100" } } };
+      if (String(params.expression).includes("__javLivePage")) {
+        const expression = String(params.expression);
+        if (expression.includes(".state.panes.length")) return { result: { value: 0 } };
+        if (expression.includes(".measure(")) return { result: { value: {
+          extent: 844, viewportScroll: { x: 0, y: 0 }, sticky: [], forced: 0, fallback: false,
+          coverage: { reasons: [], start: 0, end: 844, extent: 844, steps: 0, pendingImages: 0, missingImages: 0, panes: [] },
+        } } };
+        return { result: { value: true } };
+      }
       return { result: { value: [120, 100] } };
     case "Runtime.callFunctionOn": {
       if (params.objectId && String(params.functionDeclaration).includes("window.scrollX")) return { result: { value: [15, 30, 120, 31] } };
