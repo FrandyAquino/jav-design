@@ -29,7 +29,7 @@ import {
 } from "../webTree.ts";
 import { MAX_BLUR, MAX_FILLS, MAX_IMAGE_FILLS } from "../../model/paints.ts";
 import { BLEND_MODES } from "../../model/types.ts";
-import { cssGradient, cssGradientFallback, cssPosition, splitCssList } from "./snapshotPaint.ts";
+import { cssGradient, cssGradientFallback, cssGradientTile, cssPosition, splitCssList } from "./snapshotPaint.ts";
 import { type SnapshotDocument, type SnapshotRect, type SnapshotStyle, snapshotStyle } from "./snapshotTypes.ts";
 
 // ─── Imágenes ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -394,14 +394,15 @@ export function webStyleOf(doc: SnapshotDocument, layout: number, opts: WebStyle
     for (const [i, layer] of layers.slice(0, MAX_FILLS - 1).entries()) {
       if (layer === "none") continue;
       const size = entry(sizes, i), origin = entry(origins, i), clip = entry(clips, i);
+      const repeat = entry(repeats, i);
+      const x = entry(xs, i), y = entry(ys, i);
       const paddedOrigin = origin === "padding-box" && BORDER_SIDES.some((side) => px(st(doc, layout, widthProp(side))) > 0);
       const clipped = !!clip && clip !== "border-box";
       const url = /^url\(/i.test(layer) ? firstUrl(layer) : "";
       if (url) {
-        const x = entry(xs, i), y = entry(ys, i);
         const pos = x && y ? cssPosition(`${x} ${y}`) : undefined;
         if ((x && y && !pos) || paddedOrigin || clipped || (size && !["cover", "contain", "100% 100%"].includes(size))) issue("background");
-        if (entry(repeats, i) && entry(repeats, i) !== "no-repeat" && size !== "cover" && size !== "100% 100%") issue("background");
+        if (repeat && repeat !== "no-repeat" && size !== "cover" && size !== "100% 100%") issue("background");
         const image = imageLayers < MAX_IMAGE_FILLS ? opts.images?.add(url) ?? -1 : -1;
         if (image >= 0) {
           imageLayers++;
@@ -410,11 +411,15 @@ export function webStyleOf(doc: SnapshotDocument, layout: number, opts: WebStyle
         // Aunque la URL falte, una caja de fondo no se puede fundir con el texto ni con el padre.
         painted = true;
       } else if (/gradient\(/i.test(layer)) {
-        const paint = cssGradient(layer, box);
-        // La pintura generada ocupa toda la caja de Jav. Desvela los orígenes/recortes que cambian la geometría.
+        const atOrigin = [x, y].every((value) => value === "" || value === "0%" || value === "0px");
+        const defaultOrigin = !origin || origin === "border-box" || (origin === "padding-box" && !paddedOrigin);
+        const tile = (!repeat || repeat === "repeat" || repeat === "repeat repeat") && atOrigin && defaultOrigin && !clipped
+          ? cssGradientTile(size)
+          : undefined;
+        const paint = cssGradient(layer, tile ? { x: 0, y: 0, w: tile[0], h: tile[1] } : box);
         if (paint) {
-          (style.backgrounds ??= []).push(paint);
-          if ((size && size !== "auto" && size !== "auto auto" && size !== "100% 100%") || paddedOrigin || clipped) issue("background");
+          (style.backgrounds ??= []).push(tile ? { ...paint, tile } : paint);
+          if (!tile && ((size && size !== "auto" && size !== "auto auto" && size !== "100% 100%") || paddedOrigin || clipped)) issue("background");
         } else {
           const color = cssGradientFallback(layer);
           if (color !== null) {

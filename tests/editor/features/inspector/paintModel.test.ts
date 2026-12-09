@@ -120,8 +120,9 @@ test("convertPaint entre tipos", () => {
     angle: 45,
     stops: [{ color: "#a00", position: 0 }, { color: "#00a", position: 1 }],
   });
-  assert.deepEqual(convertPaint({ type: "radial", center: [0.2, 0.3], size: [1, 1], stops: ["#a00", "#00a"] }, "linear"), {
+  assert.deepEqual(convertPaint({ type: "radial", center: [0.2, 0.3], size: [1, 1], tile: [5, 5], colorSpace: "oklab", stops: ["#a00", "#00a"] }, "linear"), {
     type: "linear",
+    tile: [5, 5], colorSpace: "oklab",
     stops: [{ color: "#a00", position: 0 }, { color: "#00a", position: 1 }],
   });
   assert.equal(convertPaint({ type: "solid", color: "#fff" }, "image"), null, "a imagen no envía nada");

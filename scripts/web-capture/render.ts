@@ -23,6 +23,7 @@ import { join, resolve } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
 import { blankDocument } from "../../src/core/library/starter.ts";
+import type { JavDocument } from "../../src/core/model/types.ts";
 import type { WebDevice } from "../../src/core/web/devices.ts";
 import { type CdpClient, CdpError, createCdp } from "../../src/server/web/cdp.ts";
 import { freePort, ROOT } from "../benchmark/harness.ts";
@@ -32,6 +33,8 @@ import { unsafePort } from "../safePorts.ts";
 export interface RenderSessionOptions {
   /** Editor compilado (`dist` por defecto). */
   distDir?: string;
+  /** Documento sintético ya capturado por otro arnés, sin adjuntos externos. */
+  document?: JavDocument;
   /** Puerto del servidor de Jav aislado (CDP va por pipe, sin puerto). Sin él, uno libre comprobado con `safePorts`. */
   serverPort?: number;
   chromePath?: string;
@@ -79,6 +82,7 @@ export interface RenderSession {
   readonly port: number;
   readonly chromeVersion: string;
   render(input: { url: string; device: WebDevice; signal?: AbortSignal }): Promise<RenderResult>;
+  exportNode(id: string, signal?: AbortSignal): Promise<Pick<RenderResult, "png" | "width" | "height" | "jsErrors">>;
   close(): Promise<void>;
 }
 
@@ -194,7 +198,7 @@ export async function startRenderSession(options: RenderSessionOptions = {}): Pr
     const serverTmp = join(tmp, "srv-tmp");
     await mkdir(docsDir, { mode: 0o700 });
     await mkdir(serverTmp, { mode: 0o700 });
-    await writeFile(join(docsDir, "captura.jav"), JSON.stringify(blankDocument("Captura web")), { mode: 0o600 });
+    await writeFile(join(docsDir, "captura.jav"), JSON.stringify(options.document ?? blankDocument("Captura web")), { mode: 0o600 });
     signal?.throwIfAborted();
     const chromePath = options.chromePath ?? findChrome();
     const env: NodeJS.ProcessEnv = {
@@ -335,6 +339,31 @@ export async function startRenderSession(options: RenderSessionOptions = {}): Pr
       return rec(body.result);
     };
 
+    const exportNode: RenderSession["exportNode"] = async (id, signal) => {
+      // Después de importar, el frame puede seguir en tránsito hacia el editor por `doc:delta`.
+      const exportDeadline = Date.now() + RENDER_LIMITS.exportMs;
+      for (;;) {
+        signal?.throwIfAborted();
+        await evaluate(`document.fonts.ready.then(() => true)`, 10_000).catch(() => null);
+        let shot: Record<string, unknown>;
+        try {
+          shot = await rpc("exportImage", { id, format: "png", scale: 1, context: 0 }, signal);
+        } catch (error) {
+          if (Date.now() > exportDeadline) throw new Error("render: no se pudo exportar el frame", { cause: error });
+          await delay(250, undefined, { signal });
+          continue;
+        }
+        const data = str(shot.data);
+        if (!data) throw new Error("render: la exportación no devolvió datos");
+        return {
+          png: new Uint8Array(Buffer.from(data, "base64")),
+          width: count(shot.width),
+          height: count(shot.height),
+          jsErrors: errors.slice(-RENDER_LIMITS.maxErrors),
+        };
+      }
+    };
+
     let n = 0;
     const render: RenderSession["render"] = async ({ url, device, signal }) => {
       signal?.throwIfAborted();
@@ -368,31 +397,12 @@ export async function startRenderSession(options: RenderSessionOptions = {}): Pr
         warnings: Array.isArray(body.warnings) ? body.warnings.filter((w): w is string => typeof w === "string").slice(0, 20) : [],
       };
 
-      // El frame llega al editor por `doc:delta` justo después; se reintenta la exportación hasta que lo tiene
-      // y se esperan sus fuentes (las incrustadas por `embedFonts` incluidas).
       const t1 = performance.now();
-      let shot: Record<string, unknown> | null = null;
-      let lastError = "";
-      const exportDeadline = Date.now() + RENDER_LIMITS.exportMs;
-      while (!shot) {
-        signal?.throwIfAborted();
-        await evaluate(`document.fonts.ready.then(() => true)`, 10_000).catch(() => null);
-        try {
-          shot = await rpc("exportImage", { id: summary.id, format: "png", scale: 1, context: 0 }, signal);
-        } catch (e) {
-          lastError = e instanceof Error ? e.message : String(e);
-          if (Date.now() > exportDeadline) throw new Error(`render: no se pudo exportar el frame: ${lastError}`);
-          await delay(250, undefined, { signal });
-        }
-      }
+      const shot = await exportNode(summary.id, signal);
       const exportMs = performance.now() - t1;
-      const data = str(shot.data);
-      if (!data) throw new Error("render: la exportación no devolvió datos");
       const round = (v: number) => Math.round(v * 10) / 10;
       return {
-        png: new Uint8Array(Buffer.from(data, "base64")),
-        width: count(shot.width),
-        height: count(shot.height),
+        ...shot,
         summary,
         steps: msgs.filter((m) => m.type === "web:progress" && m.ref === ref).map((m) => m.step ?? ""),
         ms: { import: round(importMs), export: round(exportMs) },
@@ -402,7 +412,7 @@ export async function startRenderSession(options: RenderSessionOptions = {}): Pr
       };
     };
 
-    return { port, chromeVersion, render, close };
+    return { port, chromeVersion, render, exportNode, close };
   } catch (err) {
     await close();
     signal?.throwIfAborted();

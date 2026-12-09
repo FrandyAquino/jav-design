@@ -1,7 +1,8 @@
 // Solo para la captura en vivo de página. Las cajas del snapshot ya incluyen el scroll de los paneles,
 // pero las cajas en flujo del documento usan coordenadas de documento.
 import { WEB_LIMITS, WEB_MAX_COORD } from "../webTree.ts";
-import { snapshotStyle, type SnapshotDocument, type SnapshotRect } from "./snapshotTypes.ts";
+import { webClipsOverflow } from "./snapshotStyle.ts";
+import { snapshotStyle, type SnapshotDocument, type SnapshotLayout, type SnapshotRect } from "./snapshotTypes.ts";
 
 export interface PageProjection {
   extent: number;
@@ -50,6 +51,22 @@ export function readPageProjection(raw: unknown): PageProjection | null {
 // Chromium puede redondear scrollRects y el scroll del viewport de forma distinta a CSSOM.
 const withinCssPixel = (a: number, b: number) => Math.abs(a - b) <= 1;
 
+function paneFitsClip(layout: SnapshotLayout, pane: number, ancestor: number): boolean {
+  const paneClient = layout.clientRects?.[pane];
+  const clipClient = layout.clientRects?.[ancestor];
+  const scrolled = layout.scrollRects?.[ancestor];
+  if (!paneClient || !clipClient || !scrolled) return false;
+  const paneBounds = layout.bounds[pane];
+  const clipBounds = layout.bounds[ancestor];
+  const x = paneBounds.x + paneClient.x - (clipBounds.x + clipClient.x);
+  const y = paneBounds.y + paneClient.y - (clipBounds.y + clipClient.y);
+  const overflowX = snapshotStyle(layout, ancestor, "overflow-x");
+  const overflowY = snapshotStyle(layout, ancestor, "overflow-y");
+  return (!overflowX || overflowX === "visible" || x >= -1 && x + paneClient.w <= clipClient.w + 1) &&
+    (!overflowY || overflowY === "visible" || withinCssPixel(scrolled.y, 0) && scrolled.h <= clipClient.h + 1 &&
+      y >= -1 && y + paneClient.h <= clipClient.h + 1);
+}
+
 /** Crece la línea de ancestros que contiene el panel y desplaza solo el flujo que queda debajo. */
 export function projectPage(doc: SnapshotDocument, spec: PageProjection) {
   const { nodes, layout } = doc;
@@ -71,7 +88,8 @@ export function projectPage(doc: SnapshotDocument, spec: PageProjection) {
     if (ownerLayout >= 0) {
       const measured = spec.owner.scrollRect;
       const actual = layout.scrollRects?.[ownerLayout];
-      if (measured) matches = matches && !!actual && withinCssPixel(actual.x, measured.x) && withinCssPixel(actual.y, measured.y) &&
+      if (measured) matches = matches && /^(auto|scroll|overlay)$/.test(snapshotStyle(layout, ownerLayout, "overflow-y")) &&
+        !!actual && withinCssPixel(actual.x, measured.x) && withinCssPixel(actual.y, measured.y) &&
         withinCssPixel(actual.w, measured.w) && withinCssPixel(actual.h, measured.h);
       const box = layout.bounds[ownerLayout];
       const growth = spec.owner.growth;
@@ -80,7 +98,9 @@ export function projectPage(doc: SnapshotDocument, spec: PageProjection) {
       let bottom = box.y + box.h;
       for (let child = ownerIndex, p = nodes.parent[child]; p >= 0; child = p, p = nodes.parent[p]) {
         branches.set(p, { child, bottom });
-        const bounds = layout.bounds[layout.firstOfNode[p]];
+        const ancestor = layout.firstOfNode[p];
+        if (measured && webClipsOverflow(doc, ancestor) && !paneFitsClip(layout, ownerLayout, ancestor)) matches = false;
+        const bounds = layout.bounds[ancestor];
         if (bounds) {
           expanded.set(p, Math.max(0, bottom + growth - (bounds.y + bounds.h), growth));
           bottom = Math.max(bottom, bounds.y + bounds.h);

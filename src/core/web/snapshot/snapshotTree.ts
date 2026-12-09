@@ -45,7 +45,8 @@
  *   solo se mueven los hermanos posicionados: la clave de un hijo es el mayor `paintOrder` de los elementos
  *   posicionados de su subárbol (así un menú `absolute` dentro de un envoltorio `relative` pasa por encima del
  *   campo que viene después), `-1` si es un posicionado con `z-index` negativo y `0` si es flujo puro. En un
- *   flex solo pueden moverse los hijos `absolute`/`fixed`: `inferWebLayout` depende del orden de los demás.
+ *   flex, los hijos relativos también tienen clave. Si el orden pintado no reproduce el flujo, la conversión
+ *   conserva las cajas medidas en un frame libre.
  * - **Recorte**. `overflow-x/y` ≠ `visible` (salvo `html`/`body`, que lo pasan al viewport) da `clip`. Las cajas
  *   de los hijos ya vienen desplazadas por el scroll interno; los descendientes que quedan enteros fuera de la
  *   caja de relleno (`clientRects`) acumulada se descartan y cuentan en `counts.invalid`. Un elemento fuera que no
@@ -341,12 +342,13 @@ type Item =
       readonly node: ComposedNode;
       /** Contexto del padre: dónde se coloca al cerrarse. */
       readonly ctx: Ctx;
-      readonly flex: boolean;
       /** Aporte propio a la clave de pintura (`-Infinity` si no está posicionado). */
       readonly own: number;
+      readonly flex?: boolean;
       readonly hoist: boolean;
       readonly top: boolean;
       readonly backdrop: ComposedNode | null;
+      readonly projectedClip?: Rect;
     };
 
 interface HoistGroup {
@@ -950,7 +952,7 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
         // si él está oculto: un hijo `visibility: visible` hereda igual su opacidad; sin rescatados, el cierre lo quita.
         node.group = true;
         node.abs = true;
-        stack.push({ exit: true, node, ctx, flex: false, own, hoist: false, top: false, backdrop: null });
+        stack.push({ exit: true, node, ctx, own, hoist: false, top: false, backdrop: null });
         pushChildren(i, { ...lifted, out: node.children, flexParent: false });
         return;
       }
@@ -962,16 +964,20 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
     const backdrop = isTop ? backdropOf(i, paint) : null;
 
     let bound = from.bound;
+    let projectedClip: Rect | undefined;
     // Si body posee el scroll, su overflow no se propagó al viewport. Conserva el recorte horizontal.
     if (isOwner || webClipsOverflow(doc, first)) {
       node.clips = true;
       const cr = layout.clientRects?.[first] ?? null;
       // La caja de relleno solo es fiable sin giro (`clientRects` es local); con giro, el AABB (conservador).
-      bound = intersect(bound, cr && !g.rot && !g.flipX ? { x: r.x + cr.x, y: r.y + cr.y, w: cr.w, h: cr.h + growth } : r);
+      const edge = cr && !g.rot && !g.flipX ? { x: r.x + cr.x, y: r.y + cr.y, w: cr.w, h: cr.h + growth } : r;
+      bound = intersect(bound, edge);
+      // La carcasa cambia de altura, pero sus bordes todavía recortan pintura que cruza el área ampliada.
+      if (growth && !isOwner) projectedClip = edge;
     }
     const inset = localInset ? { box: r, radii: localInset, parent: from.inset, owner: node } : from.inset;
     const childCtx: Ctx = { out: node.children, depth, dx: from.dx, dy: from.dy + (projection?.childShift(i) ?? 0), bound, inset, geo: g.frame, flexParent: flex, inHoist: from.inHoist, fixedCB: from.fixedCB || makesFixedCB, lifted: false, onlyTop: false };
-    stack.push({ exit: true, node, ctx, flex, own, hoist, top: isTop, backdrop });
+    stack.push({ exit: true, node, ctx, own, flex, hoist, top: isTop, backdrop, projectedClip });
     pushChildren(i, childCtx);
   }
 
@@ -1010,10 +1016,45 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
       if (k.paintKey > max) max = k.paintKey;
     }
     if (reorder) {
-      const key = item.flex ? (k: ComposedNode) => (k.abs ? k.paintKey : 0) : (k: ComposedNode) => k.paintKey;
-      if (kids.some((k) => key(k) !== 0)) kids.sort((a, b) => key(a) - key(b)); // `sort` es estable.
+      const flowOrder = item.flex ? new Map(kids.map((child, index) => [child, index])) : null;
+      kids.sort((a, b) => a.paintKey - b.paintKey);
+      if (flowOrder) {
+        // Entre dos capas absolutas, el flujo puede conservar su orden editable si su pintura no se cruza.
+        for (let start = 0; start < kids.length;) {
+          if (kids[start].abs) { start++; continue; }
+          let end = start + 1;
+          while (end < kids.length && !kids[end].abs) end++;
+          const run = kids.slice(start, end);
+          if (run.some((child, i) => i > 0 && flowOrder.get(child)! < flowOrder.get(run[i - 1])!)) {
+            run.sort((a, b) => flowOrder.get(a)! - flowOrder.get(b)!);
+            let right = -Infinity, bottom = -Infinity, row = true, column = true;
+            for (const child of run) {
+              let left = child.box.x, top = child.box.y, maxX = left + child.box.w, maxY = top + child.box.h;
+              // Un menú puede pintar fuera del borde de su padre y encima del siguiente hermano.
+              const pending = [child];
+              while (pending.length) {
+                const n = pending.pop()!;
+                left = Math.min(left, n.box.x); top = Math.min(top, n.box.y);
+                maxX = Math.max(maxX, n.box.x + n.box.w); maxY = Math.max(maxY, n.box.y + n.box.h);
+                if (!n.clips) for (const kid of n.children) pending.push(kid);
+              }
+              row &&= left >= right; column &&= top >= bottom;
+              right = Math.max(right, maxX); bottom = Math.max(bottom, maxY);
+              if (!row && !column) break;
+            }
+            if (row || column) run.forEach((child, i) => { kids[start + i] = child; });
+          }
+          start = end;
+        }
+      }
     }
     node.paintKey = item.own === -1 ? -1 : node.stacking ? node.paint : max === -Infinity || max < 0 ? 0 : max;
+    if (item.projectedClip && kids.length) {
+      const clipFrame = synthetic(node.node, "div", kids);
+      clipFrame.box = item.projectedClip;
+      clipFrame.clips = true;
+      node.children = [clipFrame];
+    }
     place(node, item.ctx, item.hoist, item.top, item.backdrop);
   }
 

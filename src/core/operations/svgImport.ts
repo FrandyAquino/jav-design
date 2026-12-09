@@ -54,6 +54,8 @@ export interface SvgImportResult {
   node: NodeInput;
   /** Avisos en español, ya agrupados («2 textos no se importaron»), máx. 8. */
   warnings: string[];
+  /** Alguna pintura no pudo convertirse a RGBA. */
+  lostColor: boolean;
   stats: { nodes: number; points: number; skipped: number };
 }
 
@@ -733,7 +735,7 @@ export function svgToNode(text: string, options: SvgImportOptions = {}): SvgImpo
   };
   // La opacidad del viewport compone todos los hijos juntos, también donde se solapan.
   if (rootEs.opacity < 1) node.opacity = r3(rootEs.opacity);
-  return { node, warnings: warningsOf(conv.c), stats: { nodes: conv.nodes, points: conv.points, skipped: conv.skipped } };
+  return { node, warnings: warningsOf(conv.c), lostColor: conv.c.badColors > 0, stats: { nodes: conv.nodes, points: conv.points, skipped: conv.skipped } };
 }
 
 /** Op `insert` del frame importado (un lote, un ⌘Z) en `parent` (o la raíz de la página con `null`). */

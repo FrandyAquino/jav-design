@@ -217,6 +217,8 @@ export function convertPaint(paint: Paint, type: PaintType): Paint | null {
     return { type, stops: [{ color, position: 0 }, { color: "transparent", position: 1 }], ...base };
   }
   const out: GradientPaint = { type, stops: stopsOf(paint), ...base };
+  if (paint.tile) out.tile = paint.tile;
+  if (paint.colorSpace) out.colorSpace = paint.colorSpace;
   if (paint.angle !== undefined && type !== "radial") out.angle = paint.angle;
   if (paint.center && type !== "linear") out.center = paint.center;
   if (paint.size && type === "radial") out.size = paint.size;

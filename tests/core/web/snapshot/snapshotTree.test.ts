@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { readSnapshot } from "../../../../src/core/web/snapshot/snapshotRead.ts";
+import { inferWebLayout } from "../../../../src/core/web/webLayout.ts";
 import { type ComposedNode, type ComposedTree, composeTree } from "../../../../src/core/web/snapshot/snapshotTree.ts";
 import {
   SNAPSHOT_NODE_TYPE,
@@ -536,7 +537,7 @@ test("body en blanco → raíz null (empty en el plan); con fondo o con hijos, r
   assert.throws(() => composeTree(noDoc, VP), (e: unknown) => e instanceof SnapshotError && e.code === "contract");
 });
 
-test("orden de pintura: posicionados con z-index encima; z negativo debajo; el flex conserva su flujo", () => {
+test("orden de pintura: z-index positivo encima del flujo y z-index negativo debajo", () => {
   const t = composeTree(
     view([
       { tag: "div", attrs: { id: "form" }, b: [0, 0, 400, 400], paint: 4, kids: [
@@ -559,7 +560,23 @@ test("orden de pintura: posicionados con z-index encima; z negativo debajo; el f
   assert.deepEqual(shape(t), ["body", ["div#form", "i#fondo", "label#notas", ["div#selector", "ul#menu"]], ["div#fila", "span#a", "span#b", "span#c", "span#insignia"]]);
   const fila = t.root?.children[1] as ComposedNode;
   assert.equal(fila.children[3].abs, true);
-  assert.equal(fila.children[0].abs, undefined);
+  assert.equal(fila.children[2].abs, undefined);
+  assert.deepEqual(fila.children.map((child) => child.box.x), [0, 100, 200, 90]);
+  assert.ok(inferWebLayout(fila.box, {
+    dir: "row", wrap: false, align: "flex-start", justify: "flex-start", gap: [0, 0], pad: [0, 0, 0, 0],
+  }, fila.children.filter(child => !child.abs).map(child => child.box)), "la fila sigue admitiendo auto layout");
+});
+
+test("una franja absoluta se pinta entre flujo estático y métricas relativas de un flex", () => {
+  const t = composeTree(view([
+    { tag: "article", b: [0, 0, 288, 176], style: { display: "flex", position: "relative" }, paint: 2, kids: [
+      { tag: "span", attrs: { id: "franja" }, b: [0, 59, 288, 117], style: { position: "absolute" }, paint: 3 },
+      { tag: "header", b: [24, 24, 240, 40], paint: 2 },
+      { tag: "div", attrs: { id: "metrica" }, b: [24, 98, 240, 54], style: { position: "relative" }, paint: 4 },
+    ] },
+  ]), VP);
+  assert.deepEqual(shape(t), ["body", ["article", "header", "span#franja", "div#metrica"]]);
+  assert.equal(t.root?.children[0]?.children[1]?.abs, true);
 });
 
 test("geometría en el árbol: giro absoluto en descendientes y texto", () => {

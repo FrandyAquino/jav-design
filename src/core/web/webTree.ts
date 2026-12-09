@@ -13,7 +13,7 @@
  * `control`/`checked`/`accent`, `pad`, `arrow` y `secret`. En un árbol `v: 1` esas claves ni se leen: el resultado
  * es el de siempre.
  */
-import { BLEND_MODES, type BlendMode, type GradientPaint, type ImageFit, type StrokeStyle } from "../model/types.ts";
+import { BLEND_MODES, GRADIENT_COLOR_SPACES, type BlendMode, type GradientPaint, type ImageFit, type StrokeStyle } from "../model/types.ts";
 import { MAX_FILLS, MAX_IMAGE_FILLS, MAX_STOPS } from "../model/paints.ts";
 import { isSafeColor, RESERVED_KEYS } from "../model/safe.ts";
 import { normalizeRotation } from "../model/transform.ts";
@@ -369,7 +369,14 @@ function backgroundOf(value: unknown, ctx: Ctx): WebBackground | null {
   const center = pair(own(o, "center"), 0, 1);
   const size = pair(own(o, "size"), 0, 4);
   if (type === "radial" && (!size || size.some((v) => v === 0))) return null;
-  return { type, stops, ...(angle === null ? {} : { angle }), ...(center ? { center } : {}), ...(size ? { size } : {}) };
+  const rawTile = own(o, "tile"), rawSpace = own(o, "colorSpace");
+  const tile = pair(rawTile, 1, WEB_MAX_COORD);
+  const colorSpace = GRADIENT_COLOR_SPACES.find((space) => space === rawSpace);
+  if ((rawTile !== undefined && !tile) || (rawSpace !== undefined && !colorSpace)) return null;
+  return {
+    type, stops, ...(angle === null ? {} : { angle }), ...(center ? { center } : {}), ...(size ? { size } : {}),
+    ...(tile ? { tile } : {}), ...(colorSpace ? { colorSpace } : {}),
+  };
 }
 
 function styleOf(v: unknown, ctx: Ctx): WebStyle | null {

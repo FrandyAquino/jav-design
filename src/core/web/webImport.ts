@@ -731,18 +731,18 @@ class Converter {
   private inlineSvg(box: WebBox, text: string, origin: Origin, rot?: number, flipX?: true, partial?: true): NodeInput[] {
     const p = this.place(box, origin, rot, flipX);
     if (!p || p.w <= 0 || p.h <= 0) return this.skip();
-    const layers = this.svgNode(p, text);
-    if (layers[0]?.type === "frame" && partial) layers[0].name = this.visualLabel(layers[0].name, ["svg"]);
-    return layers;
+    return this.svgNode(p, text, partial);
   }
 
   /** SVG → frame de vectores escalado a su caja (`svgToNode`); si no se puede, rectángulo gris (aviso). */
-  private svgNode(p: Placed, text: string): NodeInput[] {
+  private svgNode(p: Placed, text: string, partial = false): NodeInput[] {
     if (this.full) return this.skip();
     let converted: NodeInput | null = null;
     if (text.length > 0 && text.length <= WEB_LIMITS.maxSvgChars) {
       try {
-        converted = svgToNode(text, { name: "SVG", x: 0, y: 0 }).node;
+        const result = svgToNode(text, { name: "SVG", x: 0, y: 0 });
+        converted = result.node;
+        partial ||= this.tree.v === 2 && result.lostColor;
       } catch {
         converted = null;
       }
@@ -762,6 +762,7 @@ class Converter {
     const dx = (p.w - w0 * s) / 2, dy = (p.h - h0 * s) / 2;
     const scaled = Math.abs(s - 1) < 1e-3 && Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01 ? kids : kids.map((k) => scaleNode(k, s, dx, dy));
     const frame: NodeInput = turnNode({ type: "frame", name: "SVG", x: p.x, y: p.y, width: p.w, height: p.h, clip: true }, p);
+    if (partial) frame.name = this.visualLabel(frame.name, ["svg"]);
     if (converted.opacity !== undefined) frame.opacity = converted.opacity;
     if (scaled.length > 0) frame.children = scaled;
     this.svgs++;

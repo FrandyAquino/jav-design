@@ -529,7 +529,7 @@ class Builder {
     if (single && plain && single.type === "solid" && typeof single.color === "string" && !isCssGradient(this.cssColor(single.color))) {
       return { classes: [this.color("bg", single.color)], style: null, layers: null };
     }
-    if (single && plain && (single.type === "linear" || single.type === "radial" || single.type === "angular")) {
+    if (single && plain && (single.type === "linear" || single.type === "radial" || single.type === "angular") && !single.tile) {
       return { classes: [`bg-[${arb(gradientCss(single as GradientPaint, this.cssColor))}]`], style: null, layers: null };
     }
     const style: InlineStyle = { background: own.background };
