@@ -346,9 +346,10 @@ export const embeddedOptionsTip = (region: CaptureRegionKind, delayMs: CaptureDe
   `${OPTIONS_LABEL}. ${regionLabel(region)} · ${delayLabel(delayMs)} · ${deviceLabel(device)}`;
 
 /** Lo que bloquea «Capturar» además de `captureBlocker`: DevTools abiertas o una elección en curso. */
-export function embeddedBlocker(s: Pick<CaptureState, "embedded" | "devtools" | "picking">): string | null {
+export function embeddedBlocker(s: Pick<CaptureState, "embedded" | "devtools" | "picking"> & { parenting?: boolean }): string | null {
   if (!s.embedded) return null;
   if (s.devtools) return DEVTOOLS_TEXT;
+  if (s.parenting) return NAVIGATING_REASON_PARENT;
   return s.picking ? PICKING_REASON : null;
 }
 

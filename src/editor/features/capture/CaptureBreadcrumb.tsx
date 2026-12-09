@@ -3,7 +3,7 @@ import { ChevronRight, Loader2 } from "lucide-react";
 import { pickCaptureParent, type CaptureState } from "../../state/capture.ts";
 import { BREADCRUMB_EMPTY_TEXT, BREADCRUMB_LABEL, crumbItems, crumbTip, parentBlocker, pickedSize, PICK_HINT_TEXT } from "./captureBarModel.ts";
 
-type CrumbState = Pick<CaptureState, "picked" | "pickedPath" | "picking" | "parenting" | "phase" | "devtools">;
+type CrumbState = Pick<CaptureState, "picked" | "hoverLabel" | "hoverKey" | "pickedKeys" | "pickedPath" | "picking" | "parenting" | "phase" | "devtools">;
 
 /**
  * Ruta de jerarquía del elemento elegido (`Página › Contenido principal › Sección › Botón`). Cada paso anterior al
@@ -24,8 +24,8 @@ export function CaptureBreadcrumb({ s }: { s: CrumbState }) {
 
   if (s.picking || items.length === 0) {
     return (
-      <p className="min-w-20 flex-1 truncate px-1 text-[12px] text-muted" data-tip={s.picking ? PICK_HINT_TEXT : BREADCRUMB_EMPTY_TEXT} role={s.picking ? "status" : undefined}>
-        {s.picking ? PICK_HINT_TEXT : BREADCRUMB_EMPTY_TEXT}
+      <p data-inspection-key={s.picking ? s.hoverKey ?? undefined : undefined} className="min-w-20 flex-1 truncate px-1 text-[12px] text-muted" data-tip={s.picking ? s.hoverLabel ?? PICK_HINT_TEXT : BREADCRUMB_EMPTY_TEXT} role={s.picking ? "status" : undefined}>
+        {s.picking ? s.hoverLabel ?? PICK_HINT_TEXT : BREADCRUMB_EMPTY_TEXT}
       </p>
     );
   }
@@ -45,6 +45,7 @@ export function CaptureBreadcrumb({ s }: { s: CrumbState }) {
               <li className="flex shrink-0">
                 {last ? (
                   <span
+                    data-inspection-key={s.pickedKeys[i]}
                     aria-current="location"
                     data-tip={crumbTip(item, null)}
                     className="flex h-6 items-center gap-1.5 rounded-md bg-accent/15 px-1.5 text-[12px] font-medium whitespace-nowrap text-accent-soft"
@@ -55,6 +56,7 @@ export function CaptureBreadcrumb({ s }: { s: CrumbState }) {
                 ) : (
                   <button
                     type="button"
+                    data-inspection-key={s.pickedKeys[i]}
                     aria-label={`${item.name}, etiqueta ${item.tag}`}
                     aria-disabled={blocker ? true : undefined}
                     data-tip={crumbTip(item, blocker)}

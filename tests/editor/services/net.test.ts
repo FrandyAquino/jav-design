@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import type { JavDocument } from "../../../src/core/model/types.ts";
-import { connect, onAgentError, sendOps, sendToAgent, uploadAttachment } from "../../../src/editor/services/net.ts";
+import { confirmSiteRevision, connect, onAgentError, requestHistory, sendOps, sendToAgent, uploadAttachment } from "../../../src/editor/services/net.ts";
 import { useEditor } from "../../../src/editor/state/store.ts";
 
 /** WebSocket falso: guarda lo enviado y deja inyectar mensajes del servidor. */
@@ -182,4 +182,32 @@ test("inserción de deck lleva documento y página capturados aunque cambie la v
   const sent = socket().sent.at(-1) as Record<string, unknown>;
   assert.equal(sent.docId, "destino");
   assert.equal(sent.page, "pagina-destino");
+});
+
+test("la descarga conserva la secuencia visible y detecta una edición aún sin eco", async () => {
+  socket().receive({ type: "doc", id: "d1", revision: 3, doc, documents: [] });
+  const pending = confirmSiteRevision("d1");
+  const { ref } = socket().sent.at(-1) as { ref: string };
+  socket().receive({ type: "doc:confirmed", ok: true, ref, revision: "head-3", sequence: 3 });
+  const receipt = await pending;
+  assert.equal(receipt.revision, "head-3");
+  receipt.assertCurrent();
+  sendOps([{ op: "delete", id: "a" }]);
+  assert.throws(receipt.assertCurrent, /cambios sin confirmar/);
+});
+
+test("una lectura de historial conserva el recibo y una restauración lo invalida al enviarla", async () => {
+  socket().receive({ type: "doc", id: "d1", revision: 4, doc, documents: [] });
+  const lastRef = () => (socket().sent.at(-1) as { ref: string }).ref;
+  const pending = confirmSiteRevision("d1");
+  socket().receive({ type: "doc:confirmed", ok: true, ref: lastRef(), revision: "head-4", sequence: 4 });
+  const receipt = await pending;
+  const read = requestHistory({ action: "view", id: "d1" });
+  receipt.assertCurrent();
+  socket().receive({ type: "history:result", ok: true, ref: lastRef() });
+  await read;
+  const restore = requestHistory({ action: "restore", id: "d1", revision: "head-4" });
+  assert.throws(receipt.assertCurrent, /cambios sin confirmar/);
+  socket().receive({ type: "history:result", ok: false, ref: lastRef() });
+  await restore;
 });

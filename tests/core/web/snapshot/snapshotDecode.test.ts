@@ -618,6 +618,14 @@ test("vacío y selector: nada visible o selector ausente es `empty`; con selecto
   assert.throws(() => planDecode({ documents: "x" }, VP), (e: unknown) => e instanceof SnapshotError && e.code === "contract");
 });
 
+test("un título elegido conserva su caja y el texto editable usa la suya", () => {
+  const snap = raw([{ tag: "h2", id: 91, b: [8, 12, 426, 22], kids: [T("Título", [8, 14, 80, 18])] }]);
+  const tree = parseWebTree(finishDecode(planDecode(snap, { ...VP, selectorBackendId: 91 }), null));
+  assert.equal(tree.root.k, "box");
+  assert.deepEqual({ ...tree.root.box }, { x: 8, y: 12, w: 426, h: 22 });
+  assert.deepEqual(textsOf(tree.root), ["Título"]);
+});
+
 test("body en blanco: `empty` en el plan; con estilo propio (fondo, `url()`) o con hijos sí hay algo que importar", () => {
   const throwsEmpty = (fn: () => unknown) => assert.throws(fn, (e: unknown) => e instanceof SnapshotError && e.code === "empty");
   // Hijos que no se ven (sin layout o de tamaño 0) no cuentan.

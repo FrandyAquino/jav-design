@@ -167,7 +167,7 @@ export interface BridgeView {
   send(method: string, params?: Record<string, unknown>, sessionId?: string): Promise<unknown>;
   onCdpEvent(listener: (method: string, params: unknown, sessionId?: string) => void): () => void;
   /** «Elegir elemento» en curso: Esc en la página la cancela (`onEscape` de `createView`). */
-  setEscapeTrap(on: boolean): void;
+  setEscapeTrap(on: boolean, pointer?: boolean): void;
   close(): void;
 }
 
@@ -178,7 +178,7 @@ export interface CaptureBridgeDeps {
   sendToken(token: string): boolean;
   connect: BridgeConnect;
   /** Crea la vista en la ventana del editor (lanza si no hay ventana). */
-  createView(options: { remember: boolean; onState(state: CaptureViewState): void; onEscape(): void }): BridgeView;
+  createView(options: { remember: boolean; onState(state: CaptureViewState): void; onEscape(): void; onPointer(phase: "hover" | "lock", x: number, y: number): void }): BridgeView;
   /** «Recordar sesiones» (D10) leído de los ajustes de captura. */
   remember(): Promise<boolean>;
   /** Diálogo nativo + `checkFolder`: ruta real de la carpeta aceptada, o `null` (cancelada o rechazada con aviso). */
@@ -280,14 +280,14 @@ export function createCaptureBridge(deps: CaptureBridgeDeps): CaptureBridge {
     // Una URL que el servidor rechazaría por larga se manda como ninguna (sin descartar el resto del estado).
     const url = typeof s.url === "string" && s.url.length <= DESKTOP_BRIDGE_LIMITS.urlChars ? s.url : null;
     const loadError = CAPTURE_LOAD_ERRORS.includes(s.loadError as CaptureLoadError) ? s.loadError : null;
-    sendText({ t: "view", state, url, canBack: s.canBack === true, canForward: s.canForward === true, devtools: s.devtools === true, loading: s.loading === true, loadError });
+    sendText({ t: "view", state, url, nativePointer: true, canBack: s.canBack === true, canForward: s.canForward === true, devtools: s.devtools === true, loading: s.loading === true, loadError });
   };
 
   /** «Elegir elemento» en curso: también pone o quita la trampa de Esc de la vista. */
-  const setPicking = (on: boolean) => {
+  const setPicking = (on: boolean, pointer = false) => {
     picking = on;
     try {
-      view?.setEscapeTrap(on);
+      view?.setEscapeTrap(on, pointer);
     } catch {
       log("puente:esc");
     }
@@ -367,6 +367,9 @@ export function createCaptureBridge(deps: CaptureBridgeDeps): CaptureBridge {
           if (view === null || view === v) onViewState(s);
         },
         // Esc en la página durante «Elegir elemento»: el servidor cancela la elección (la barra vuelve a su estado).
+        onPointer: (phase, x, y) => {
+          if (view === v && picking) sendText({ t: "pointer", phase, x, y });
+        },
         onEscape: () => {
           if (view !== v || !picking) return;
           setPicking(false);
@@ -492,7 +495,7 @@ export function createCaptureBridge(deps: CaptureBridgeDeps): CaptureBridge {
       case "reload":
         return view?.reload();
       case "pick":
-        setPicking(view !== null);
+        setPicking(view !== null, m.nativePointer === true);
         return;
       case "pickCancel":
         setPicking(false);

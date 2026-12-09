@@ -81,9 +81,11 @@ test("sitio: congela documento y revisión antes de cargar fuentes; un grupo no 
     await rpc.batch({ ops: [{ op: "insert", node: { id: "web", type: "frame", children: [{ id: "title", type: "text", text: "VERSION ANTERIOR" }] } }] });
     const revision = (await store.getVersioned(store.active)).revision;
     const pending = rpc.exportSite({ docId: store.active, id: "web" });
+    const strict = rpc.exportSite({ docId: store.active, id: "web", expectedRevision: revision });
     await entered;
     await rpc.batch({ ops: [{ op: "update", id: "title", props: { text: "VERSION NUEVA" } }] });
     resume();
+    await assert.rejects(strict, /Cambió la revisión/);
     const out = await pending as { html: string; revision: string };
     assert.match(out.html, /VERSION ANTERIOR/);
     assert.doesNotMatch(out.html, /VERSION NUEVA/);

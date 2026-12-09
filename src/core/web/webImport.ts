@@ -30,6 +30,8 @@ import { WEB_LIMITS, WEB_LIMITS_LANE, WebTreeError, type WebBox, type WebFont, t
 /** `src` = `"attachment:<id>"` (lo que guarda el servidor) o `data:image/{png,jpeg,gif,webp};base64,…`. */
 export type WebImageRef = { src: string; width: number; height: number } | { svg: string };
 export interface WebImportOptions {
+  /** Conserva la caja elegida como frame editable en una importación web. */
+  useElementAsFrame?: boolean;
   name: string; // lo pone el servidor (D10), no la página
   x?: number;
   y?: number;
@@ -880,6 +882,10 @@ export function webTreeToNode(tree: WebTree, options: WebImportOptions): WebImpo
   const lane = options.lane === true;
   const conv = new Converter(tree, options.images, origin.y + height, options.fonts, lane ? MAX_WEB_CREATED_LANE : MAX_WEB_CREATED);
 
+  const useElementAsFrame = element && options.useElementAsFrame === true;
+  const keepRootBox = useElementAsFrame && root.k === "box";
+  // La caja elegida consume el nodo raíz ya reservado; no se crea una segunda envoltura.
+  if (keepRootBox) conv.nodes = 0;
   let children: NodeInput[];
   const bg = safeHex(tree.page.bg) ?? "#ffffff";
   if (root.k === "box" && !element) {
@@ -887,21 +893,21 @@ export function webTreeToNode(tree: WebTree, options: WebImportOptions): WebImpo
     const style = safeHex(root.style.bg) === bg ? { ...root.style, bg: undefined } : root.style;
     children = conv.node({ ...root, style }, origin, 1);
   } else {
-    children = conv.node(root, origin, 1);
+    children = conv.node(root, origin, 1, keepRootBox);
   }
   if (children.length === 0) throw new WebTreeError("empty", "la página no tiene nada que importar");
 
   const name = oneLine(typeof options.name === "string" ? options.name : "", NAME_MAX) || "Web";
+  // El frame editable es la propia caja seleccionada. Una envoltura extra dejaría su pintura al ancho anterior al redimensionar.
+  const frame = keepRootBox ? children[0] : { children, ...(useElementAsFrame ? {} : { fill: bg, clip: true }) };
   const node: NodeInput = {
+    ...frame,
     type: "frame",
     name,
     x: Math.round(finite(options.x)),
     y: Math.round(finite(options.y)),
     width: r2(clamp(width, 1, MAX_COORD)),
     height: r2(clamp(height, 1, MAX_COORD)),
-    fill: bg,
-    clip: true,
-    children,
   };
 
   const cutNodes = tree.counts.cut.nodes || conv.full;

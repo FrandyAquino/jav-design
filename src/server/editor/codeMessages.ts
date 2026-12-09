@@ -13,7 +13,7 @@ export function createCodeMessageHandler(rpc: Rpc) {
     if (owners.get(ws) === owner) owners.delete(ws);
     owner.controller.abort(new Error("Ejecución de código cancelada"));
   };
-  return async (ws: WebSocket, msg: Record<string, unknown>) => {
+  return async (ws: WebSocket, msg: Record<string, unknown>, rejected?: () => void) => {
     const previous = owners.get(ws);
     if (msg.type === "code:cancel") {
       if (previous && previous.docId === msg.docId && previous.id === msg.id) release(ws, previous);
@@ -46,6 +46,7 @@ export function createCodeMessageHandler(rpc: Rpc) {
       } else throw new Error("Acción de código desconocida.");
       reply({ ok: true, result });
     } catch (error) {
+      rejected?.();
       if (owner) release(ws, owner);
       if (msg.operation === "session" && previous && previous.docId === msg.docId && previous.id === msg.id) release(ws, previous);
       reply({ ok: false, error: error instanceof Error ? error.message.slice(0, 500) : "No se pudo ejecutar el código." });

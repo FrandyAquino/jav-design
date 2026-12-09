@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { SITE_SCOPE, siteFrame } from "../../../core/export/site.ts";
+import { confirmSiteRevision } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 
 export function SiteExport() {
@@ -25,11 +26,15 @@ export function SiteExport() {
       const current = useEditor.getState();
       return !controller.signal.aborted && current.docId === docId && current.selection.length === 1 && current.selection[0] === id;
     };
+    // Observa también salir y regresar a la misma selección entre dos renders.
+    const unsubscribe = useEditor.subscribe(() => { if (!isCurrent()) controller.abort(); });
     pending.current = controller;
     setBusy(true);
     setMessage("");
     try {
-      const params = new URLSearchParams({ format: "site", node: id, docId });
+      const { revision, assertCurrent } = await confirmSiteRevision(docId);
+      if (!isCurrent()) return;
+      const params = new URLSearchParams({ format: "site", node: id, docId, revision });
       const response = await fetch(`/api/export?${params}`, { signal: controller.signal });
       if (!response.ok) {
         const error = await response.json() as { error?: string };
@@ -37,6 +42,8 @@ export function SiteExport() {
       }
       const blob = await response.blob();
       if (!isCurrent()) return;
+      assertCurrent();
+      if (response.headers.get("X-Jav-Revision") !== revision) throw new Error("La revisión descargada no coincide con la del editor.");
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
@@ -47,6 +54,7 @@ export function SiteExport() {
     } catch (err) {
       if (isCurrent()) setMessage(err instanceof Error ? err.message : "No se pudo preparar el sitio.");
     } finally {
+      unsubscribe();
       if (pending.current === controller) { pending.current = null; setBusy(false); }
     }
   };

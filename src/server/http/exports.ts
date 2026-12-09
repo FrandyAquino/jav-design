@@ -14,8 +14,9 @@ export function createExportHandler(rpc: Rpc, store: DocStore) {
         return json(res, 400, { ok: false, error: "El sitio necesita docId y un único frame raíz (node)." });
       }
       try {
-        const out = await rpc.exportSite({ docId: url.searchParams.get("docId"), id: node }) as { html: string };
-        res.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-disposition": 'attachment; filename="index.html"', "cache-control": "no-store" });
+        const expectedRevision = url.searchParams.get("revision") ?? undefined;
+        const out = await rpc.exportSite({ docId: url.searchParams.get("docId"), id: node, expectedRevision }) as { html: string; revision: string };
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-disposition": 'attachment; filename="index.html"', "cache-control": "no-store", "X-Jav-Revision": out.revision });
         return res.end(out.html);
       } catch (err) {
         return json(res, 400, { ok: false, error: errorMessage(err) });

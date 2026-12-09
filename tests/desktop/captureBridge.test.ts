@@ -369,7 +369,7 @@ test("vista: se crea con «Recordar sesiones» de los ajustes, sube su estado y 
   await ready();
   assert.deepEqual(created, [{ remember: false }]);
   const states = net.texts().filter((m) => m.t === "view");
-  assert.deepEqual(states.at(-1), { t: "view", state: "open", url: "https://example.com/", canBack: false, canForward: false, devtools: false, loading: false, loadError: null });
+  assert.deepEqual(states.at(-1), { t: "view", nativePointer: true, state: "open", url: "https://example.com/", canBack: false, canForward: false, devtools: false, loading: false, loadError: null });
   v.event("Network.responseReceived", { requestId: "1" });
   v.event("Runtime.consoleAPICalled", { args: [{ value: CANARY }] });
   v.event("Network.webSocketFrameReceived", { response: { payloadData: CANARY } });

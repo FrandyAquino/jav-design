@@ -697,8 +697,9 @@ export class DocStore extends EventEmitter {
    * aplicar. La comprobación y el commit van en el mismo tick síncrono, así que ningún otro commit puede
    * colarse entre medias. Devuelve false sin tocar nada si cambió; quien llama recalcula con el actual.
    */
-  async commitIf(id: string, expected: JavDocument, next: JavDocument, info: CommitInfo): Promise<boolean> {
+  async commitIf(id: string, expected: JavDocument, next: JavDocument, info: CommitInfo, signal?: AbortSignal): Promise<boolean> {
     await this.get(id);
+    signal?.throwIfAborted();
     const current = this.docs.get(id);
     if (!current || current !== expected) return false;
     this.apply(id, current, next, info);

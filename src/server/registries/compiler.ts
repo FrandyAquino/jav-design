@@ -63,7 +63,24 @@ export async function compileRegistry(graph:RegistryGraph,entry:string,signal:Ab
   const abort=()=>finish(Error('Registry: compilación cancelada'));const timer=setTimeout(()=>finish(Error('Registry: compilación excedió 20 segundos')),20000);
   let checking=false;
   if(typeof worker.getHeapStatistics!=='function'||typeof worker.cpuUsage!=='function'){finish(Error('Registry: el runtime necesita vigilancia de memoria y CPU de workers'));return;}
-  resourceTimer=setInterval(()=>{if(checking||done)return;checking=true;void Promise.all([worker.getHeapStatistics(),worker.cpuUsage()]).then(([heap,cpu])=>{if(heap.used_heap_size+heap.external_memory>512*1024*1024||cpu.user+cpu.system>10_000_000)finish(Error('Registry: compilación excedió memoria o CPU'));}).catch(()=>{if(!done)finish(Error('Registry: no se pudo vigilar el compilador'));}).finally(()=>{checking=false;});},100);
+  // Antes de online, Node rechaza ambas mediciones con ERR_WORKER_NOT_RUNNING.
+  worker.once('online', () => {
+    if (done) return;
+    const sample = () => {
+      if (checking || done) return;
+      checking = true;
+      void Promise.all([worker.getHeapStatistics(), worker.cpuUsage()])
+        .then(([heap, cpu]) => {
+          if (heap.used_heap_size + heap.external_memory > 512 * 1024 * 1024 || cpu.user + cpu.system > 10_000_000) {
+            finish(Error('Registry: compilación excedió memoria o CPU'));
+          }
+        })
+        .catch(() => finish(Error('Registry: no se pudo vigilar el compilador')))
+        .finally(() => { checking = false; });
+    };
+    resourceTimer = setInterval(sample, 100);
+    sample();
+  });
   signal.addEventListener('abort',abort,{once:true});worker.once('error',()=>finish(Error('Registry: compilador aislado falló')));worker.once('exit',()=>{if(!done)finish(Error('Registry: compilador interrumpido'));});
   worker.once('message',(value:RegistryCompiled&{ok:boolean;unsupported?:string[]})=>{if(value.ok&&typeof value.js==='string'&&value.js.length<=4194304&&typeof value.css==='string'&&value.css.length<=2097152)finish(undefined,{js:value.js,css:value.css,imports:value.imports});else finish(Error(value.unsupported?.length?'Registry: importaciones no compatibles: '+value.unsupported.join(', '):'Registry: compilación no compatible; CSS o sintaxis no admitidos'));});
   if(signal.aborted)abort();

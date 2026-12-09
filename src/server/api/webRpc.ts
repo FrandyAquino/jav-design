@@ -40,10 +40,6 @@ export interface WebRpcDeps {
   enabled: boolean;
   /** Puertos de Jav además de los fijos (JAV_PORT, JAV_DEV_PORT y el real): rechazo temprano sin red. */
   javPorts?: () => Iterable<number>;
-  /** El `setFonts` de `createRpc`: sube las fuentes propias de la página (solo importaciones de la persona). */
-  setFonts?: (p: Params) => Promise<unknown>;
-  /** Ids de las fuentes que ya tiene el documento (para quitar solo las que añadió una importación que no termina). */
-  fontIds?: (docId?: string) => Promise<string[]>;
   /**
    * Documento de destino (spec 066 · F3-T6): ids para componentizar sin choques y nombres de página para la página nueva
    * del carril. Solo se lee; sin él, los ids de componentes solo son únicos dentro de la importación.

@@ -13,6 +13,7 @@ import {
   CAPTURE_LOAD_ERRORS,
   CAPTURE_NAV_OPS,
   CAPTURE_REGIONS,
+  isInspectionKey,
   CAPTURE_STEPS,
   DESKTOP_CAPTURE_LIMITS,
   LIVE_CAPTURE_LIMITS,
@@ -97,6 +98,8 @@ export interface CaptureView {
   canForward?: boolean;
   /** Hay un elemento elegido con «Elegir elemento» (la región «Elemento» solo vale con esto). */
   picked?: boolean;
+  hoverLabel?: string;
+  hoverKey?: string;
   /** DevTools abiertas en la vista integrada: no se puede capturar hasta cerrarlas. */
   devtools?: boolean;
   /** Navegador integrado: la página carga, o no cargó (sin conexión u otro fallo). */
@@ -121,6 +124,7 @@ export interface CaptureViewRect {
 export interface CapturePicked {
   label: string;
   path: string[];
+  keys?: string[];
 }
 
 export interface CapturePickHandle {
@@ -264,6 +268,7 @@ export function captureViewOf(msg: Record<string, unknown>): CaptureView | null 
     canBack: flag(msg.canBack),
     canForward: flag(msg.canForward),
     picked: flag(msg.picked),
+    ...(desktop && capturePickLabelOf(msg.hoverLabel) && isInspectionKey(msg.hoverKey) ? { hoverLabel: String(msg.hoverLabel), hoverKey: msg.hoverKey } : {}),
     devtools: flag(msg.devtools),
     loading: flag(msg.loading),
     loadError: desktop && CAPTURE_LOAD_ERRORS.includes(msg.loadError as CaptureLoadError) ? (msg.loadError as CaptureLoadError) : null,
@@ -450,7 +455,7 @@ export function createCaptureClient(transport: CaptureTransport) {
      * Campo a campo: el servidor fija documento, página, firma y sitio (nada de eso sale de aquí). `componentize`
      * (F3-T7) solo viaja si difiere de `CAPTURE_COMPONENTIZE_DEFAULT`: ausente vale lo mismo en el servidor.
      */
-    take(input: { region: CaptureRegionKind; delayMs: CaptureDelay; componentize?: boolean }, onEvent: (event: CaptureTakeEvent) => void): CaptureTakeHandle {
+    take(input: { targetKey?: string; region: CaptureRegionKind; delayMs: CaptureDelay; componentize?: boolean }, onEvent: (event: CaptureTakeEvent) => void): CaptureTakeHandle {
       if (!isCaptureRegion(input.region) || !isCaptureDelay(input.delayMs) || (input.componentize !== undefined && typeof input.componentize !== "boolean")) {
         return { ref: "", promise: Promise.reject(new CaptureRequestError(FALLBACK_TEXT, null)), cancel: () => {} };
       }
@@ -462,6 +467,7 @@ export function createCaptureClient(transport: CaptureTransport) {
         {
           region: input.region,
           delayMs: input.delayMs,
+          ...(input.targetKey ? { targetKey: input.targetKey } : {}),
           ...(input.componentize !== undefined && input.componentize !== CAPTURE_COMPONENTIZE_DEFAULT ? { componentize: input.componentize } : {}),
         },
         CAPTURE_CLIENT_TIMEOUTS.take + input.delayMs,
@@ -508,9 +514,9 @@ export function createCaptureClient(transport: CaptureTransport) {
       return start<{ blocked: CaptureBlockKind | null }>("capture:search", KIND.navigate, { query }, CAPTURE_CLIENT_TIMEOUTS.navigate).promise;
     },
     /** «Elemento padre» / ruta: el antepasado `levels` niveles arriba (1 por defecto) pasa a ser el elegido. */
-    parent(levels = 1): Promise<CapturePicked> {
+    parent(levels = 1, targetKey?: string): Promise<CapturePicked> {
       if (!Number.isSafeInteger(levels) || levels < 1 || levels > DESKTOP_CAPTURE_LIMITS.pathDepth) return rejected();
-      return start<CapturePicked>("capture:parent", KIND.pick, levels === 1 ? {} : { levels }, CAPTURE_CLIENT_TIMEOUTS.parent).promise;
+      return start<CapturePicked>("capture:parent", KIND.pick, { ...(levels === 1 ? {} : { levels }), ...(targetKey ? { targetKey } : {}) }, CAPTURE_CLIENT_TIMEOUTS.parent).promise;
     },
     /** Historial (más recientes primero). */
     history(): Promise<CaptureHistoryEntry[]> {
@@ -609,7 +615,11 @@ export function createCaptureClient(transport: CaptureTransport) {
         }
         case "capture:picked": {
           const label = msg.ok === true ? capturePickLabelOf(msg.label) : null;
-          return reply(KIND.pick, label !== null, label === null ? null : { label, path: capturePickPathOf(msg.path, label) });
+          if (label === null) return reply(KIND.pick, false, null);
+          const path = capturePickPathOf(msg.path, label);
+          const keys = msg.keys;
+          if (keys !== undefined && (!Array.isArray(keys) || keys.length !== path.length || !keys.every(isInspectionKey))) return reply(KIND.pick, false, null);
+          return reply(KIND.pick, true, { label, path, ...(keys ? { keys } : {}) });
         }
         case "capture:deviceChanged":
           return reply(KIND.device, msg.ok === true, undefined);

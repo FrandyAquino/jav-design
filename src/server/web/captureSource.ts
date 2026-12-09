@@ -122,6 +122,8 @@ export interface CaptureView {
   canBack?: boolean;
   canForward?: boolean;
   picked?: boolean;
+  hoverLabel?: string;
+  hoverKey?: string;
   devtools?: boolean;
   /** Navegador integrado: la página carga, o no cargó (sin conexión u otro fallo). */
   loading?: boolean;
@@ -134,6 +136,7 @@ export interface CaptureView {
 }
 
 export interface LiveCaptureRequest {
+  targetKey?: string;
   region: CaptureRegionKind;
   /**
    * Fase 4 («Elegir elemento», F4-T4): raíz de la región `element`. Solo la pone la sesión del escritorio con el

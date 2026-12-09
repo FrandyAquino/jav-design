@@ -22,6 +22,15 @@ export const MAX_CDP_SESSION_MESSAGE = SNAPSHOT_LIMITS.maxBytes;
 
 export type CdpParams = Record<string, unknown>;
 
+/** Chrome 143 anuncia el marco padre; versiones posteriores también anuncian el target padre. */
+export function isDirectIframeTarget(info: CdpParams, contextId: unknown, parentTargetId: unknown, parentFrameId: string): boolean {
+  if (info.type !== "iframe" || typeof contextId !== "string" || !contextId || info.browserContextId !== contextId ||
+      typeof parentTargetId !== "string" || !parentTargetId || !parentFrameId || typeof info.targetId !== "string" || !info.targetId) return false;
+  if (info.parentId !== undefined && info.parentId !== parentTargetId) return false;
+  if (info.parentFrameId !== undefined && info.parentFrameId !== parentFrameId) return false;
+  return info.parentId === parentTargetId || info.parentFrameId === parentFrameId;
+}
+
 export class CdpError extends Error {
   constructor(
     readonly method: string,

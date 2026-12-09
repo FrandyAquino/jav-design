@@ -92,6 +92,9 @@ export interface CaptureState {
   picked: string | null;
   /** Ruta del elegido (`body` … elegido, solo etiquetas HTML) para la miga de pan; vacía sin elegido. */
   pickedPath: readonly string[];
+  pickedKeys: readonly string[];
+  hoverLabel: string | null;
+  hoverKey: string | null;
   /** «Elegir elemento» en curso (Esc lo cancela sin cerrar la barra). */
   picking: boolean;
   device: WebDevice;
@@ -141,7 +144,7 @@ export type CaptureEvent =
   | { type: "settings"; remember: boolean; engine?: CaptureSearchEngine; browserOpen: boolean; saved?: boolean }
   | { type: "cleared" }
   | { type: "pickStart" }
-  | { type: "pickDone"; label: string; path: readonly string[] }
+  | { type: "pickDone"; label: string; path: readonly string[]; keys?: readonly string[] }
   | { type: "pickEnd"; error?: string; code?: CaptureErrorCode | null }
   | { type: "address"; value: string }
   | { type: "addressDiscard" }
@@ -154,7 +157,7 @@ export type CaptureEvent =
   | { type: "history"; entries: CaptureHistoryEntry[] }
   | { type: "suggest"; open?: boolean; active?: number }
   | { type: "parentStart" }
-  | { type: "parentDone"; label: string; path: readonly string[] }
+  | { type: "parentDone"; label: string; path: readonly string[]; keys?: readonly string[] }
   | { type: "parentEnd"; error?: string; code?: CaptureErrorCode | null };
 
 export const CAPTURE_EVENT = "jav:capture-web";
@@ -186,6 +189,9 @@ export const INITIAL_CAPTURE_STATE: CaptureState = Object.freeze({
   devtools: false,
   picked: null,
   pickedPath: [],
+  pickedKeys: [],
+  hoverLabel: null,
+  hoverKey: null,
   picking: false,
   device: "desktop",
   folderLabel: null,
@@ -211,6 +217,9 @@ const NO_EMBED = {
   devtools: false,
   picked: null,
   pickedPath: [],
+  pickedKeys: [],
+  hoverLabel: null,
+  hoverKey: null,
   picking: false,
   device: "desktop",
   folderLabel: null,
@@ -267,6 +276,9 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
         devtools: embedded && v.devtools === true,
         // El servidor dice si sigue habiendo elemento (navegar lo suelta); la etiqueta es la de la última elección.
         picked: embedded && v.picked === true ? s.picked : null,
+        hoverKey: embedded ? v.hoverKey ?? null : null,
+        hoverLabel: embedded ? v.hoverLabel ?? null : null,
+        pickedKeys: embedded && v.picked === true ? s.pickedKeys : [],
         pickedPath: embedded && v.picked === true ? s.pickedPath : [],
         picking: embedded && s.picking,
         loading: embedded && v.loading === true,
@@ -337,7 +349,7 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
       return s.embedded && s.browser === "open" && !busy(s) && !s.picking ? { ...s, picking: true, error: null, errorCode: null } : s;
     case "pickDone":
       // Elegir rellena la región: «Elemento» queda seleccionada.
-      return s.picking ? { ...s, picking: false, picked: e.label, pickedPath: e.path, ...(busy(s) ? {} : { region: "element" as const }) } : s;
+      return s.picking ? { ...s, picking: false, picked: e.label, pickedPath: e.path, pickedKeys: e.keys ?? [], hoverLabel: null, hoverKey: null, ...(busy(s) ? {} : { region: "element" as const }) } : s;
     case "pickEnd":
       if (!s.picking) return s;
       return { ...s, picking: false, ...(e.error ? { error: e.error, errorCode: e.code ?? null } : {}) };
@@ -377,7 +389,7 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
     case "parentStart":
       return s.embedded && s.browser === "open" && !busy(s) && !s.picking && !s.parenting && s.picked !== null ? { ...s, parenting: true, error: null, errorCode: null } : s;
     case "parentDone":
-      return s.parenting ? { ...s, parenting: false, picked: e.label, pickedPath: e.path, ...(busy(s) ? {} : { region: "element" as const }) } : s;
+      return s.parenting ? { ...s, parenting: false, picked: e.label, pickedPath: e.path, pickedKeys: e.keys ?? [], hoverLabel: null, hoverKey: null, ...(busy(s) ? {} : { region: "element" as const }) } : s;
     case "parentEnd":
       return s.parenting ? { ...s, parenting: false, ...(e.error ? { error: e.error, errorCode: e.code ?? null } : {}) } : s;
   }
@@ -573,9 +585,9 @@ export function takeCapture(): boolean {
   const editor = useEditor.getState();
   if (state.phase !== "idle" || state.browser !== "open" || !state.url || !editor.connected || !editor.docId) return false;
   // Vista integrada: ni con DevTools abiertas, ni eligiendo, ni «Elemento» sin elemento (el servidor también lo rechaza).
-  if (state.picking || (state.embedded && state.devtools) || (state.region === "element" && !canUseElement(state))) return false;
+  if (state.picking || state.parenting || (state.embedded && state.devtools) || (state.region === "element" && !canUseElement(state))) return false;
   const target = { docId: editor.docId, pageId: editor.pageId };
-  const handle = captureClient.take({ region: state.region, delayMs: state.delayMs, componentize: state.componentize }, (event: CaptureTakeEvent) => {
+  const handle = captureClient.take({ region: state.region, targetKey: state.region === "element" ? state.pickedKeys.at(-1) : undefined, delayMs: state.delayMs, componentize: state.componentize }, (event: CaptureTakeEvent) => {
     if (job !== handle) return;
     if (event.type === "countdown") dispatch({ type: "countdown", seconds: event.seconds });
     else if (event.type === "progress") dispatch({ type: "progress", step: event.step, now: Date.now() });
@@ -638,10 +650,10 @@ export function pickCaptureElement(): boolean {
   }
   pickJob = handle;
   handle.promise.then(
-    ({ label, path }) => {
+    ({ label, path, keys }) => {
       if (pickJob !== handle) return;
       pickJob = null;
-      dispatch({ type: "pickDone", label, path });
+      dispatch({ type: "pickDone", label, path, keys });
     },
     (err: unknown) => {
       if (pickJob !== handle) return;
@@ -762,9 +774,10 @@ export function pickCaptureParent(levels = 1): boolean {
   if (state === before) return false;
   const seq = ++parentSeq;
   const live = () => seq === parentSeq && state.parenting;
-  captureClient.parent(levels).then(
-    ({ label, path }) => {
-      if (live()) dispatch({ type: "parentDone", label, path });
+  const targetKey = state.pickedKeys[state.pickedKeys.length - 1 - levels];
+  captureClient.parent(levels, targetKey).then(
+    ({ label, path, keys }) => {
+      if (live()) dispatch({ type: "parentDone", label, path, keys });
     },
     (err: unknown) => {
       if (!live()) return;

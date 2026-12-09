@@ -83,7 +83,11 @@ test("export: un solo destino sigue descargando", async () => {
 
 test("sitio: descarga index.html y exige la identidad explícita del documento", async () => {
   assert.equal((await get("format=site&node=hero")).status, 400);
-  const res = await get(`format=site&docId=${encodeURIComponent(store.active)}&node=hero`);
+  const revision = store.headRevision(store.active);
+  const query = `format=site&docId=${encodeURIComponent(store.active)}&node=hero`;
+  assert.equal((await get(query + "&revision=obsoleta")).status, 400);
+  const res = await get(query + `&revision=${revision}`);
+  assert.equal(res.headers.get("X-Jav-Revision"), revision);
   assert.equal(res.status, 200);
   assert.match(res.headers.get("content-disposition")!, /index.html/);
   assert.match(await res.text(), /Content-Security-Policy/);

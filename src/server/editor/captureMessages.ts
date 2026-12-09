@@ -8,6 +8,7 @@ import {
   CAPTURE_NAV_OPS,
   DESKTOP_CAPTURE_LIMITS,
   CAPTURE_REGIONS,
+  isInspectionKey,
   LIVE_CAPTURE_LIMITS,
   CAPTURE_COMPONENTIZE_DEFAULT,
   refOf,
@@ -114,7 +115,7 @@ const HISTORY_ID = new RegExp(`^[a-f0-9]{8,${CAPTURE_SEARCH_LIMITS.idChars}}$`);
 
 /** Lo que el manejador usa de la vista integrada (sesión, su `captureRpc` y quién es el renderer nativo). */
 export interface DesktopCaptureDeps {
-  session: Pick<DesktopCaptureSession, "view" | "owner" | "open" | "close" | "release" | "clearData" | "onView" | "available" | "navigate" | "nav" | "viewRect" | "pick" | "pickParent" | "pickedPath" | "device" | "openFolder">;
+  session: Pick<DesktopCaptureSession, "view" | "owner" | "open" | "close" | "release" | "clearData" | "onView" | "available" | "navigate" | "nav" | "viewRect" | "pick" | "pickParent" | "pickedKeys" | "pickedPath" | "device" | "openFolder">;
   capture: Pick<CaptureRpc, "take">;
   /** `hub.isNativeEditor(ws)`: solo el renderer nativo controla la vista integrada. */
   isNative(ws: WebSocket): boolean;
@@ -197,6 +198,7 @@ export function captureStateMessageFor(v: CaptureView, source: CaptureSourceName
     canBack: desktop && v?.canBack === true,
     canForward: desktop && v?.canForward === true,
     picked: desktop && v?.picked === true,
+    ...(desktop && v?.hoverLabel && isInspectionKey(v.hoverKey) ? { hoverLabel: v.hoverLabel, hoverKey: v.hoverKey } : {}),
     devtools: desktop && v?.devtools === true,
     loading: desktop && v?.loading === true,
     loadError: desktop && v?.loadError !== undefined && v.loadError !== null && CAPTURE_LOAD_ERRORS.includes(v.loadError) ? v.loadError : null,
@@ -332,8 +334,11 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
     return who;
   }
 
-  async function take(ws: WebSocket, who: symbol, msg: Msg, ref: string | null) {
-    const reply = (body: Body) => send(ws, { type: "capture:done", ref, ...body });
+  async function take(ws: WebSocket, who: symbol, msg: Msg, ref: string | null, rejected?: () => void) {
+    const reply = (body: Body) => {
+      if (body.ok === false) rejected?.();
+      send(ws, { type: "capture:done", ref, ...body });
+    };
     const lane = laneOf(ws);
     const session = lane.session;
     const region = msg.region as CaptureRegionKind;
@@ -347,6 +352,8 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
     // «Elemento» (F4-T4): solo en la vista integrada y con algo elegido; la raíz la pone la sesión, nunca el cliente.
     if (region === "element" && (lane.desktop === null || session.view().picked !== true)) return reply({ ok: false, ...failure("convert") });
     // Una captura viva (no cancelada) en este socket: `busy`.
+    const targetKey = msg.targetKey;
+    if (targetKey !== undefined && (region !== "element" || !isInspectionKey(targetKey))) return reply({ ok: false, ...failure("convert") });
     const prev = running.get(ws);
     if (prev && !prev.controller.signal.aborted) return reply({ ok: false, ...failure("busy") });
     // Se registra ya, antes de esperar a la anterior cancelada: así `capture:cancel` con este ref (o cerrar el socket)
@@ -366,7 +373,7 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
       if (!sockets.has(who) || session.owner() !== who) return;
       // Destino fijado ahora (documento y página del socket dueño) y para toda la captura.
       const target = await targetOf(ws);
-      const result = await lane.capture.take(who, { region, delayMs, componentize }, { docId: target.docId, pageId: target.pageId }, {
+      const result = await lane.capture.take(who, { region, delayMs, componentize, ...(targetKey ? { targetKey } : {}) }, { docId: target.docId, pageId: target.pageId }, {
         signal,
         onCountdown: (seconds) => {
           if (live()) send(ws, { type: "capture:countdown", ref, seconds });
@@ -424,7 +431,8 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
           picks.set(ws, entry);
           try {
             const label = await view.pick(who, controller.signal);
-            body = { ok: true, label, path: view.pickedPath() };
+            const keys = view.pickedKeys?.();
+            body = { ok: true, label, path: view.pickedPath(), ...(keys?.length ? { keys } : {}) };
           } finally {
             if (picks.get(ws) === entry) picks.delete(ws);
           }
@@ -479,8 +487,10 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
       } else {
         const levels = msg.levels === undefined ? 1 : msg.levels;
         if (typeof levels !== "number" || !Number.isSafeInteger(levels) || levels < 1 || levels > DESKTOP_CAPTURE_LIMITS.pathDepth) throw new CaptureError("convert");
-        const label = await view.pickParent(who, levels);
-        body = { ok: true, label, path: view.pickedPath() };
+        if (msg.targetKey !== undefined && !isInspectionKey(msg.targetKey)) throw new CaptureError("convert");
+        const label = await view.pickParent(who, levels, msg.targetKey);
+        const keys = view.pickedKeys?.();
+        body = { ok: true, label, path: view.pickedPath(), ...(keys?.length ? { keys } : {}) };
       }
     } catch (err) {
       body = { ok: false, ...captureFailureOf(err) };
@@ -488,7 +498,7 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
     send(ws, { type, ref, ...body });
   }
 
-  return async function handleCapture(ws: WebSocket, msg: Msg): Promise<void> {
+  return async function handleCapture(ws: WebSocket, msg: Msg, rejected?: () => void): Promise<void> {
     if (isBrowserCaptureMessageType(msg.type)) return handleBrowser(ws, identityOf(ws), msg as Msg & { type: BrowserCaptureMessageType }, refOf(msg.ref));
     if (isDesktopCaptureMessageType(msg.type)) return handleDesktop(ws, identityOf(ws), msg as Msg & { type: DesktopCaptureMessageType }, refOf(msg.ref));
     if (!isCaptureMessageType(msg.type)) return;
@@ -529,7 +539,7 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
         return send(ws, { type: "capture:closed", ref, ...body });
       }
       case "capture:take":
-        return take(ws, who, msg, ref);
+        return take(ws, who, msg, ref, rejected);
       case "capture:cancel": {
         // También cancela «Elegir elemento» (F4-T4) con su `ref`.
         const pickEntry = picks.get(ws);

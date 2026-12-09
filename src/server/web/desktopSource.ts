@@ -18,6 +18,7 @@
 // - Un solo dueño por servidor (como `headedSource`); sin puente no hay vista (`available() === false`).
 //
 // Lo que llega del escritorio es dato hostil: el registro (`log`) solo recibe códigos, nunca URLs ni texto.
+import { randomUUID } from "node:crypto";
 import { type CaptureBlockKind, type CaptureBrowserState, type CaptureLoadError, type CaptureNavOp, DESKTOP_CAPTURE_LIMITS, LIVE_CAPTURE_LIMITS } from "../../core/editorProtocol.ts";
 import { historyVisitOf } from "../../core/web/captureSearch.ts";
 import type { CaptureWarningCode } from "../../core/web/captureCopy.ts";
@@ -29,6 +30,7 @@ import { hostOf, viewUrlOf } from "./captureTabs.ts";
 import { type CdpParams, CdpClosedError } from "./cdp.ts";
 import type { DecoderPool, SnapshotDecoderJob } from "./decoderPool.ts";
 import { DESKTOP_MAIN_SESSION, type DesktopBridge, type DesktopConnection, type DesktopNotice } from "./desktopBridge.ts";
+import { hitInspectionTarget, inspectionConnected, inspectionPath, type InspectionEntry } from "./inspectionTarget.ts";
 import { captureLive } from "./liveExtract.ts";
 import { collectLiveResources, createResourceCollector, type ResourceCollector } from "./liveResources.ts";
 
@@ -128,9 +130,10 @@ export interface DesktopCaptureSession extends LiveCaptureSession {
    * «Elemento padre» / ruta: el antepasado `levels` niveles arriba (1 por defecto, sin pasar de `<body>`) pasa a ser el
    * elegido (etiqueta nueva); sin antepasado, la misma.
    */
-  pickParent(owner: symbol, levels?: number): Promise<string>;
+  pickParent(owner: symbol, levels?: number, targetKey?: string): Promise<string>;
   /** Ruta del elegido (`<body>` … elegido), o vacía sin elegido. Solo nombres de etiqueta. */
   pickedPath(): string[];
+  pickedKeys?(): string[];
   device(owner: symbol, device: WebDevice): Promise<void>;
   openFolder(owner: symbol): Promise<{ ok: boolean; label?: string }>;
 }
@@ -233,7 +236,9 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
   let overlayGen = 0;
   let blocked: CaptureBlockKind | undefined;
   /** `raw`: ruta en bruto (solo en memoria del servidor; nunca sale) para comprobar la jerarquía al subir. */
-  let picked: { backendNodeId: number; label: string; path: string[]; raw: string[] | null } | null = null;
+  let nativePointer = false;
+  let hover: { key: string; backendNodeId: number; label: string } | null = null;
+  let picked: { entries?: InspectionEntry[]; backendNodeId: number; label: string; path: string[]; raw: string[] | null } | null = null;
   let device: WebDevice | null = null;
   let disposed = false;
   let conn: DesktopConnection | null = null;
@@ -257,6 +262,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       canBack: open && canBack,
       canForward: open && canForward,
       picked: open && picked !== null,
+      ...(open && hover ? { hoverLabel: hover.label, hoverKey: hover.key } : {}),
       devtools: open && devtools,
       loading: open && loading,
       loadError: open ? loadError : null,
@@ -303,7 +309,11 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       const wasOpen = state === "open";
       const hadDevtools = devtools;
       // Otra página, vista cerrada o DevTools que cambian (el depurador se suelta y vuelve): lo de antes ya no vale.
-      if (n.url !== rawUrl || n.state !== "open" || n.devtools !== devtools) pageEpoch += 1;
+      if (n.url !== rawUrl || n.state !== "open" || n.devtools !== devtools) {
+        pageEpoch += 1;
+        hover = null;
+        picked = null;
+      }
       if (n.url !== rawUrl) {
         // Otra página: el elemento elegido y el aviso de bloqueo ya no valen.
         picked = null;
@@ -311,6 +321,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       }
       state = n.state;
       rawUrl = n.url;
+      nativePointer = n.nativePointer === true;
       canBack = n.canBack;
       canForward = n.canForward;
       devtools = n.devtools;
@@ -343,7 +354,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     if (sessionId !== DESKTOP_MAIN_SESSION || rec(params.frame).parentId !== undefined) return;
     // El modo de inspección puede seguir activo tras navegar: la obligación de limpiar no se borra aquí.
     pageEpoch += 1;
-    if (!picked) return;
+    hover = null;
     picked = null;
     emit();
   };
@@ -491,6 +502,8 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     if (scheme === "blank") throw new CaptureError("noPage");
     if (scheme === "other") throw new CaptureError("notHttp");
     // «Elemento» solo con algo elegido: la raíz la pone la sesión, nunca el cliente.
+    const selection = picked;
+    if (req.targetKey !== undefined && (req.region !== "element" || req.targetKey !== selection?.entries?.at(-1)?.key)) throw new CaptureError("canceled");
     const root = req.region === "element" ? picked?.backendNodeId : undefined;
     if (req.region === "element" && root === undefined) throw new CaptureError("convert");
     hooks.signal.throwIfAborted();
@@ -532,6 +545,19 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       const contextId = typeof world.executionContextId === "number" ? world.executionContextId : 0;
       if (!contextId) throw new CaptureError("convert");
 
+      const checkSelected = async () => {
+        if (root === undefined || !selection?.entries) return;
+        if (picked !== selection) throw new CaptureError("canceled");
+        const connected = await guard(inspectionConnected(c, contextId, root, nextGroup()));
+        if (picked !== selection || !connected) {
+          if (picked === selection) {
+            picked = null;
+            emit();
+          }
+          throw new CaptureError("canceled");
+        }
+      };
+      await checkSelected();
       const liveReq: LiveCaptureRequest = root !== undefined ? { region: "element", backendNodeId: root } : { region: req.region };
       const live = await captureLive(client, { sessionId: sid, contextId }, job, liveReq, {
         signal: ctrl.signal,
@@ -545,6 +571,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
         ? await collectLiveResources(col, live.v2.extras, { signal: ctrl.signal })
         : { images: new Map(), fonts: [], notes: [] as CaptureWarningCode[] };
       ctrl.signal.throwIfAborted();
+      await checkSelected();
       return {
         tree: live.v2.tree,
         extras: live.v2.extras,
@@ -580,6 +607,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     } catch (e) {
       if (e instanceof CdpClosedError) throw e;
       log("escritorio:resaltar");
+      throw new CaptureError("convert");
     }
   }
   /** Quita el resaltado y lo confirma; lanza si el escritorio no lo quitó (el llamante decide). */
@@ -663,7 +691,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     }
   }
 
-  async function pickParent(who: symbol, levels = 1): Promise<string> {
+  async function pickParent(who: symbol, levels = 1, targetKey?: string): Promise<string> {
     requireOwner(who);
     if (!Number.isSafeInteger(levels) || levels < 1 || levels > DESKTOP_CAPTURE_LIMITS.pathDepth) throw new CaptureError("convert");
     if (picking || running || parenting) throw new CaptureError("busy");
@@ -691,6 +719,24 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     const current_ = () => picked === current && pageEpoch === epoch && conn === c && !c.closed() && state === "open" && !devtools;
     try {
       await abortable(c.cdp.send("DOM.enable", {}, DESKTOP_MAIN_SESSION));
+      if (current.entries) {
+        const index = Math.max(0, current.entries.length - 1 - levels);
+        const target = current.entries[index]!;
+        if (targetKey !== undefined && targetKey !== target.key) throw new CaptureError("canceled");
+        const ctx = await abortable(isolatedWorld(c));
+        if (!ctx) throw new CaptureError("canceled");
+        const path = await abortable(inspectionPath(c, ctx, current.backendNodeId, nextGroup()));
+        if (!current_() || path.length !== current.entries.length || path[index]?.backendNodeId !== target.backendNodeId) throw new CaptureError("canceled");
+        const label = await abortable(labelOf(c, target.backendNodeId));
+        if (!current_()) throw new CaptureError("canceled");
+        await abortable(highlight(c, target.backendNodeId));
+        if (!current_()) throw new CaptureError("canceled");
+        const entries = current.entries.slice(0, index + 1);
+        picked = { backendNodeId: target.backendNodeId, label, entries, path: entries.map(e => e.tag), raw: null };
+        emit();
+        return label;
+      }
+      if (targetKey !== undefined) throw new CaptureError("canceled");
       // La página pudo cambiar la jerarquía desde que se eligió (un envoltorio nuevo, por ejemplo): con la ruta
       // vieja, `levels` apuntaría a otro antepasado. Comprobar y subir van en la misma llamada síncrona; si cambió,
       // se refresca la ruta y no se sube (la persona ve la nueva).
@@ -729,7 +775,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
   }
 
   /** Etiqueta del elemento: `localName` de `DOM.describeNode` y su tamaño medido en el mundo aislado. */
-  async function labelOf(c: DesktopConnection, backendNodeId: number): Promise<string> {
+  async function labelOf(c: DesktopConnection, backendNodeId: number, contextId?: number): Promise<string> {
     const sid = DESKTOP_MAIN_SESSION;
     const PICK_GROUP = nextGroup();
     const described = await c.cdp.send("DOM.describeNode", { backendNodeId }, sid);
@@ -738,11 +784,9 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     let w = 0;
     let h = 0;
     try {
-      const frames = await c.cdp.send("Page.getFrameTree", {}, sid);
-      const frameId = rec(rec(frames.frameTree).frame).id;
-      if (typeof frameId === "string" && frameId) {
-        const world = await c.cdp.send("Page.createIsolatedWorld", { frameId, worldName: CAPTURE_WORLD, grantUniveralAccess: false }, sid);
-        const resolved = await c.cdp.send("DOM.resolveNode", { backendNodeId, executionContextId: world.executionContextId, objectGroup: PICK_GROUP }, sid);
+      const ctx = contextId ?? await isolatedWorld(c);
+      if (ctx !== null) {
+        const resolved = await c.cdp.send("DOM.resolveNode", { backendNodeId, executionContextId: ctx, objectGroup: PICK_GROUP }, sid);
         const objectId = rec(resolved.object).objectId;
         if (typeof objectId === "string" && objectId) {
           const out = await c.cdp.send("Runtime.callFunctionOn", { objectId, functionDeclaration: SIZE_FN, returnByValue: true, silent: true }, sid);
@@ -791,6 +835,31 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       });
       /** `pageEpoch` en el instante del clic (no al terminar la preparación). */
       let clickEpoch: number | null = null;
+      let promotedMode = nativePointer && device === null;
+      let nativeLock = false;
+      let context: { epoch: number; id: number } | null = null;
+      const currentWorld = async () => {
+        if (context?.epoch === pageEpoch) return context.id;
+        const epoch = pageEpoch;
+        const id = await isolatedWorld(c);
+        if (epoch !== pageEpoch || !id) return null;
+        context = { id, epoch };
+        return id;
+      };
+      offs.push(
+        c.cdp.on("Runtime.executionContextDestroyed", (p, session) => {
+          if (session === sid && context && p.executionContextId === context.id) context = null;
+        }),
+        c.cdp.on("Runtime.executionContextsCleared", (_p, session) => {
+          if (session === sid) context = null;
+        }),
+      );
+      let pointerSeq = 0;
+      let locking = false;
+      let processing = false;
+      let pending: Extract<DesktopNotice, { t: "pointer" }> | null = null;
+      let ready = false;
+      let processPointer = () => {};
       const chosen = new Promise<number>((resolve, reject) => {
         // El plazo cancela toda la elección (también una orden de preparación colgada), no solo la espera del clic.
         pickTimer = setTimeout(() => ctrl.abort(new CaptureError("canceled")), limits.pickMs);
@@ -804,19 +873,72 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
           ctrl.signal.removeEventListener("abort", stop);
           resolve(id);
         };
+        processPointer = () => {
+          if (!ready || processing || !pending || clickEpoch !== null || ctrl.signal.aborted) return;
+          const point = pending;
+          const epoch = pageEpoch;
+          const seq = pointerSeq;
+          pending = null;
+          processing = true;
+          const valid = () => !ctrl.signal.aborted && clickEpoch === null && epoch === pageEpoch && seq === pointerSeq;
+          void (async () => {
+            const ctx = await currentWorld();
+            if (!valid() || !ctx) return;
+            const id = await hitInspectionTarget(c, ctx, point.x, point.y, nextGroup());
+            if (!valid()) return;
+            if (!id) {
+              await c.cdp.send("Overlay.hideHighlight", {}, sid);
+              if (valid()) {
+                hover = null;
+                emit();
+              }
+              return;
+            }
+            if (point.phase === "lock" && (!hover || hover.backendNodeId === id)) {
+              nativeLock = true;
+              done(id);
+              return;
+            }
+            // Si cambió bajo el puntero, mostramos el candidato actual y esperamos otro clic que lo confirme.
+            const label = await labelOf(c, id, ctx);
+            if (!valid()) return;
+            await highlight(c, id);
+            if (valid()) {
+              hover = { backendNodeId: id, label, key: hover?.backendNodeId === id ? hover.key : randomUUID() };
+              emit();
+            }
+          })().catch(() => {
+            if (valid()) {
+              hover = null;
+              emit();
+              void c.cdp.send("Overlay.hideHighlight", {}, sid).catch(() => {});
+            }
+          }).finally(() => {
+            if (point.phase === "lock") locking = false;
+            processing = false;
+            processPointer();
+          });
+        };
         offs.push(
           c.cdp.on("Overlay.inspectNodeRequested", (p, s) => {
-            if (s === sid && isBackendId(p.backendNodeId)) done(p.backendNodeId);
+            if (!promotedMode && s === sid && isBackendId(p.backendNodeId)) done(p.backendNodeId);
           }),
           c.onNotice((n) => {
-            if (n.t === "picked") done(n.backendNodeId);
+            if (n.t === "pointer" && promotedMode && !locking) {
+              if (n.phase === "lock") {
+                locking = true;
+                pointerSeq++;
+              }
+              pending = n;
+              processPointer();
+            } else if (n.t === "picked" && !promotedMode) done(n.backendNodeId);
             // Esc en la página (el teclado lo tiene la vista): se cancela como el Esc de la barra.
             else if (n.t === "pickEscape") ctrl.abort(new CaptureError("canceled"));
           }),
         );
       });
       chosen.catch(() => {});
-      c.view({ t: "view", op: "pick" });
+      c.view({ t: "view", op: "pick", ...(promotedMode ? { nativePointer: true } : {}) });
       // Cancelar quita al momento la trampa de Esc del escritorio, aunque una orden de preparación siga pendiente.
       const cancelView = () => {
         if (!c.closed()) c.view({ t: "view", op: "pickCancel" });
@@ -838,15 +960,29 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
         });
       await abortable(c.cdp.send("DOM.enable", {}, sid));
       await abortable(c.cdp.send("Overlay.enable", {}, sid));
-      await abortable(c.cdp.send("Overlay.setInspectMode", { mode: "searchForNode", highlightConfig: HIGHLIGHT }, sid));
+      if (promotedMode) {
+        const metrics = await abortable(c.cdp.send("Page.getLayoutMetrics", {}, sid));
+        const viewport = rec(metrics.cssVisualViewport);
+        if ((viewport.zoom ?? 1) !== 1 || (viewport.scale ?? 1) !== 1) {
+          promotedMode = false;
+          c.view({ t: "view", op: "pick" });
+        }
+      }
+      await abortable(c.cdp.send("Overlay.setInspectMode", { mode: promotedMode ? "none" : "searchForNode", highlightConfig: HIGHLIGHT }, sid));
+      ready = true;
+      processPointer();
       const id = await chosen;
       ctrl.signal.throwIfAborted();
       // La página en la que se hizo clic: si navegó desde entonces, el nodo ya no es de la página que se ve.
       const epoch = clickEpoch ?? pageEpoch;
       if (pageEpoch !== epoch) throw new CaptureError("canceled");
-      const label = await abortable(labelOf(c, id));
+      const ctx = nativeLock ? await abortable(currentWorld()) : null;
+      const label = await abortable(labelOf(c, id, ctx ?? undefined));
       ctrl.signal.throwIfAborted();
-      const trail = await abortable(pathOf(c, id, label));
+      if (nativeLock && !ctx) throw new CaptureError("canceled");
+      const entries = ctx ? await abortable(inspectionPath(c, ctx, id, nextGroup())) : undefined;
+      if (entries?.length && hover?.backendNodeId === id) entries[entries.length - 1]!.key = hover.key;
+      const trail = entries ? { path: entries.map(e => e.tag), raw: null } : await abortable(pathOf(c, id, label));
       ctrl.signal.throwIfAborted();
       // Primero se sale del modo de inspección (y se espera su acuse): salir después borraría el resaltado del elegido.
       await abortable(c.cdp.send("Overlay.setInspectMode", { mode: "none", highlightConfig: HIGHLIGHT }, sid));
@@ -855,7 +991,8 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       // la navegación).
       ctrl.signal.throwIfAborted();
       if (pageEpoch !== epoch || devtools || conn !== c || c.closed() || state !== "open") throw new CaptureError("canceled");
-      picked = { backendNodeId: id, label, ...trail };
+      hover = null;
+      picked = { backendNodeId: id, label, ...trail, entries };
       ok = true;
       emit();
       return label;
@@ -872,6 +1009,9 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       signal.removeEventListener("abort", onAbort);
       for (const off of offs) off();
       if (picking === ctrl) picking = null;
+      hover = null;
+      emit();
+      if (ok && !c.closed()) c.view({ t: "view", op: "pickCancel" });
       // Elegida: ya salió del modo de inspección antes de resaltar. Si no, se sale aquí (sin esperar: la próxima captura
       // vuelve a salir y lo confirma, porque la obligación de limpiar sigue en pie).
       if (!c.closed() && !ok) {
@@ -898,6 +1038,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       shut();
     },
     take,
+    pickedKeys: () => picked?.entries?.map(e => e.key) ?? [],
     pickedPath: () => (state === "open" && picked ? [...picked.path] : []),
     async clearData(who) {
       if (owner !== null && owner !== who) throw new CaptureError("otherOwner");

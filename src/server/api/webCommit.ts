@@ -1,3 +1,4 @@
+import { EDITOR_SIGNATURE } from "../../core/agents/signature.ts";
 import { createHash } from "node:crypto";
 import { MAX_CANVAS_BATCH_BYTES, MAX_CANVAS_IMAGE_BYTES } from "../../core/agents/chat.ts";
 import { encodeBase64, sniffFont } from "../../core/model/fontInfo.ts";
@@ -14,12 +15,12 @@ import { isValidatedWebTree, parseWebTree, WEB_LIMITS, WEB_LIMITS_LANE, webTreeC
 import { isLaneTree, markLaneTree } from "../web/extractV2.ts";
 import { FONT_CAPTURE_LIMITS } from "../web/fonts.ts";
 import type { CapturedFont, CapturedImage } from "../web/types.ts";
-import { BATCH_LANE, IMPORT_LANE_ENABLED } from "./batchGuard.ts";
+import { BATCH_WEB_IMPORT, WebFontConflict, BATCH_LANE, IMPORT_LANE_ENABLED } from "./batchGuard.ts";
 import type { ImportWebResult, WebRpcDeps } from "./webRpc.ts";
 
 /**
  * Lo común a «Importar web» (`webRpc.ts`) y «Capturar web» (`captureRpc.ts`), spec 066 · F2-T8: imágenes
- * (`sniffImage`, topes, adjuntos), fuentes propias (`setFonts`, retirada si el lote no llega) y el `batch` con su
+ * (`sniffImage`, topes, adjuntos), fuentes propias preparadas dentro del lote y el `batch` con su
  * etiqueta (un commit, un ⌘Z). Extraído de `webRpc.ts` sin cambiar su contrato: mismos textos de error, mismas
  * comprobaciones de cancelación y el mismo resumen (D10: cifras, nunca texto de la página).
  *
@@ -113,7 +114,7 @@ export interface CommitHooks {
   onComponents?(count: number): void;
 }
 
-export type WebCommitDeps = Pick<WebRpcDeps, "batch" | "attachments" | "setFonts" | "fontIds" | "docOf" | "importLane">;
+export type WebCommitDeps = Pick<WebRpcDeps, "batch" | "attachments" | "docOf" | "importLane">;
 export type WebCommit = (input: CommitInput, hooks: CommitHooks) => Promise<ImportWebResult>;
 
 const isSvgText = (text: string) => {
@@ -301,91 +302,82 @@ export function createWebCommit(deps: WebCommitDeps): WebCommit {
       try {
         // En la página nueva, el frame va a su origen (la página está vacía).
         const at = newPage ? { x: 0, y: 0 } : { ...(x !== undefined ? { x } : {}), ...(y !== undefined ? { y } : {}) };
-        const options = { name, images, ...(input.element !== undefined ? { element: input.element } : {}), blocked, ...at, ...(fonts ? { fonts } : {}), ...(lane ? { lane: true } : {}) };
+        const options = { name, images, ...(input.element !== undefined ? { element: input.element, useElementAsFrame: input.element } : {}), blocked, ...at, ...(fonts ? { fonts } : {}), ...(lane ? { lane: true } : {}) };
         const scale = componentize ? { componentize: true, ...(target ? { taken: collectIds(target) } : {}) } : {};
         return webImportOp(tree, options, newPage ? null : parent, scale);
       } catch (e) {
         throw convertError(e);
       }
     };
-    const own = input.embedFonts === true && deps.setFonts && deps.fontIds ? ownFontsOf(input.fonts) : null;
-    let converted = own && own.faces.length > 0 ? convert(own.families) : convert();
+    const own = input.embedFonts === true && agent === EDITOR_SIGNATURE ? ownFontsOf(input.fonts) : null;
+    const converted = own && own.faces.length > 0 ? convert(own.families) : convert();
     const used = new Set(converted.fonts.map((f) => f.toLowerCase()));
     const add: FontInput[] = (own?.faces ?? [])
       .filter((f) => used.has(f.family.toLowerCase()))
       .map(({ bytes, ...f }) => ({ ...f, data: encodeBase64(bytes) }));
-    /** Caras que esta importación añadió al documento: si no llega a insertar las capas, se quitan. */
-    let added: string[] = [];
-    if (add.length > 0) {
-      hooks.signal?.throwIfAborted();
-      try {
-        // Antes que las capas (así ⌘Z quita el frame y los textos llegan con su fuente). Si no caben (topes del
-        // documento, una cara igual con otro archivo), sigue con Inter y el aviso de siempre.
-        const before = new Set(await deps.fontIds!(docId));
-        const res = (await deps.setFonts!({ add, agent, ...(docId ? { docId } : {}) })) as { ids?: unknown };
-        added = Array.isArray(res?.ids) ? res.ids.filter((i): i is string => typeof i === "string" && !before.has(i)) : [];
-      } catch {
-        converted = convert();
+    async function insert(converted: ReturnType<typeof webImportOp>, fonts: FontInput[]): Promise<ImportWebResult> {
+      const { op, stats, components } = converted;
+      let warnings = converted.warnings;
+      if (op.op !== "insert") throw new WebCommitError("convert", "webImportOp no devolvió un insert");
+
+      // Solo lo que el lote entiende: firma, documento, página y etiqueta. Nada de la página viaja fuera de `ops`.
+      // Con la página nueva, `addPage` + `insert` en esa página, en el mismo lote (un commit, un ⌘Z).
+      const ops: Op[] = newPage
+        ? [{ op: "addPage", name: capturePageName(pageLabel!), as: PAGE_ALIAS }, { ...op, parent: null, page: `@${PAGE_ALIAS}`, as: ALIAS }]
+        : [{ ...op, as: ALIAS }];
+      if (newPage) {
+        // Primero de los avisos (explica dónde está el resultado), dentro del máximo.
+        warnings = [WEB_WARNINGS.page(pageLabel!), ...warnings].slice(0, MAX_WEB_WARNINGS);
       }
-    }
-    const rollback = async () => {
-      if (added.length === 0) return;
-      await deps.setFonts!({ remove: added, agent, ...(docId ? { docId } : {}) }).catch(() => {});
-    };
-    const { op, stats, components } = converted;
-    let warnings = converted.warnings;
-    if (op.op !== "insert") throw new WebCommitError("convert", "webImportOp no devolvió un insert");
+      const params: Params = { ops, intent: label, agent, ...at, [BATCH_WEB_IMPORT]: { fonts, signal: hooks.signal } };
+      // El carril va como símbolo (imposible por JSON); `rpc.batch` lo lee y sube el tope de nodos creados.
+      if (lane) (params as Record<PropertyKey, unknown>)[BATCH_LANE] = "import";
+      let result: { bindings?: Record<string, string> };
+      try {
+        // Un turno del bucle entre convertir y aplicar el lote (D15 · ≤ 16 ms por tramo): sin él, `webImportOp` y la
+        // parte síncrona de `applyOps` corren en el mismo tramo (`tabla?filas=2000`, «Página entera»: 17,6 ms p50).
+        // `setTimeout` y no `setImmediate`: desde la fase de E/S, un `setImmediate` vuelve antes de los temporizadores
+        // y el bucle no llega a atender a nadie más (WS de los editores, RPC) entre los dos tramos.
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        // El lote vuelve a comprobar la señal antes del commit, tras cualquier espera.
+        hooks.signal?.throwIfAborted();
+        result = (await batch(params)) as { bindings?: Record<string, string> };
+      } catch (e) {
+        if (e instanceof WebFontConflict || hooks.signal?.aborted) throw e;
+        // S10: un error de validación podría citar un valor del nodo (texto de la página): entonces, genérico.
+        const message = errorMessage(e);
+        const leaks = [...stringsOf(op.node, new Set())].some((s) => message.includes(s));
+        throw new WebCommitError("batch", prefixedWebError(leaks ? BATCH_FAILED : message));
+      }
+      const id = result?.bindings?.[ALIAS];
+      if (typeof id !== "string") throw new WebCommitError("batch", "el lote no devolvió el id del frame importado");
+      call(() => hooks.onComponents?.(components.components + components.instances));
 
-    // Solo lo que el lote entiende: firma, documento, página y etiqueta. Nada de la página viaja fuera de `ops`.
-    // Con la página nueva, `addPage` + `insert` en esa página, en el mismo lote (un commit, un ⌘Z).
-    const ops: Op[] = newPage
-      ? [{ op: "addPage", name: capturePageName(pageLabel!), as: PAGE_ALIAS }, { ...op, parent: null, page: `@${PAGE_ALIAS}`, as: ALIAS }]
-      : [{ ...op, as: ALIAS }];
-    if (newPage) {
-      // Primero de los avisos (explica dónde está el resultado), dentro del máximo.
-      warnings = [WEB_WARNINGS.page(pageLabel!), ...warnings].slice(0, MAX_WEB_WARNINGS);
+      const node = op.node as { width?: unknown; height?: unknown };
+      const extra = (input.extraWarnings ?? []).filter((w) => typeof w === "string");
+      return {
+        id,
+        name,
+        origin: input.origin,
+        device,
+        width: typeof node.width === "number" ? node.width : input.width ?? tree.viewport.w,
+        height: typeof node.height === "number" ? node.height : 0,
+        nodes: stats.nodes,
+        texts: stats.texts,
+        images: stats.images,
+        svgs: stats.svgs,
+        placeholders: stats.placeholders,
+        blocked,
+        warnings: [...warnings.filter((w) => typeof w === "string"), ...extra].slice(0, 8),
+      };
     }
-    const params: Params = { ops, intent: label, agent, ...at };
-    // El carril va como símbolo (imposible por JSON); `rpc.batch` lo lee y sube el tope de nodos creados.
-    if (lane) (params as Record<PropertyKey, unknown>)[BATCH_LANE] = "import";
-    let result: { bindings?: Record<string, string> };
+
     try {
-      // Un turno del bucle entre convertir y aplicar el lote (D15 · ≤ 16 ms por tramo): sin él, `webImportOp` y la
-      // parte síncrona de `applyOps` corren en el mismo tramo (`tabla?filas=2000`, «Página entera»: 17,6 ms p50).
-      // `setTimeout` y no `setImmediate`: desde la fase de E/S, un `setImmediate` vuelve antes de los temporizadores
-      // y el bucle no llega a atender a nadie más (WS de los editores, RPC) entre los dos tramos.
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
-      // Cancelada durante la conversión o la subida de fuentes: nada se queda en el documento.
+      return await insert(converted, add);
+    } catch (err) {
+      if (!(err instanceof WebFontConflict) || !add.length) throw err;
       hooks.signal?.throwIfAborted();
-      result = (await batch(params)) as { bindings?: Record<string, string> };
-    } catch (e) {
-      await rollback();
-      if (hooks.signal?.aborted) throw e;
-      // S10: un error de validación podría citar un valor del nodo (texto de la página): entonces, genérico.
-      const message = errorMessage(e);
-      const leaks = [...stringsOf(op.node, new Set())].some((s) => message.includes(s));
-      throw new WebCommitError("batch", prefixedWebError(leaks ? BATCH_FAILED : message));
+      return insert(convert(), []);
     }
-    const id = result?.bindings?.[ALIAS];
-    if (typeof id !== "string") throw new WebCommitError("batch", "el lote no devolvió el id del frame importado");
-    call(() => hooks.onComponents?.(components.components + components.instances));
-
-    const node = op.node as { width?: unknown; height?: unknown };
-    const extra = (input.extraWarnings ?? []).filter((w) => typeof w === "string");
-    return {
-      id,
-      name,
-      origin: input.origin,
-      device,
-      width: typeof node.width === "number" ? node.width : input.width ?? tree.viewport.w,
-      height: typeof node.height === "number" ? node.height : 0,
-      nodes: stats.nodes,
-      texts: stats.texts,
-      images: stats.images,
-      svgs: stats.svgs,
-      placeholders: stats.placeholders,
-      blocked,
-      warnings: [...warnings.filter((w) => typeof w === "string"), ...extra].slice(0, 8),
-    };
   };
 }

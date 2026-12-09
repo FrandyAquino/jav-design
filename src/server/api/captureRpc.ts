@@ -40,6 +40,7 @@ const HOST_RE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.(?:[a-z0-9](?:[a-
 const MAX_HOST_CHARS = 253 + 6;
 
 export interface CaptureTakeRequest {
+  targetKey?: string;
   region: CaptureRegionKind;
   delayMs: CaptureDelay;
   /** Agrupar repeticiones en componentes (F3-T6). Ausente = `true` (D7: activado por defecto). */
@@ -225,7 +226,7 @@ export function createCaptureRpc(deps: CaptureRpcDeps) {
     let result: LiveCaptureResult;
     try {
       [result] = await Promise.all([
-        session.take(owner, { region }, {
+        session.take(owner, { region, ...(req.targetKey ? { targetKey: req.targetKey } : {}) }, {
           signal,
           onStep: step,
           onGhost: (g) => {
@@ -245,8 +246,9 @@ export function createCaptureRpc(deps: CaptureRpcDeps) {
 
     const host = captureHostOf(result.host);
     const tree = result.tree;
-    const w = finite(tree?.viewport?.w) ? tree.viewport.w : result.viewport?.w ?? 0;
-    const h = region === "page" && finite(tree?.page?.h) ? Math.min(tree.page.h, WEB_LIMITS.maxPageHeight) : finite(tree?.viewport?.h) ? tree.viewport.h : result.viewport?.h ?? 0;
+    const extent = region === "element" ? tree?.root?.box : tree?.viewport;
+    const w = finite(extent?.w) ? extent.w : result.viewport?.w ?? 0;
+    const h = region === "page" && finite(tree?.page?.h) ? Math.min(tree.page.h, WEB_LIMITS.maxPageHeight) : finite(extent?.h) ? extent.h : result.viewport?.h ?? 0;
     const notes = Array.isArray(result.notes) ? [...new Set(result.notes)].filter((n) => CAPTURE_WARNING_CODES.includes(n)) : [];
 
     let components = 0;
@@ -257,6 +259,7 @@ export function createCaptureRpc(deps: CaptureRpcDeps) {
         fonts: Array.isArray(result.fonts) ? result.fonts : [],
         name: captureName(host, w, h),
         label: CAPTURE_WEB_LABEL,
+        element: region === "element",
         placement: { docId, page: pageId, parentId: null, x: at.x, y: at.y },
         agent: EDITOR_SIGNATURE,
         embedFonts: true,

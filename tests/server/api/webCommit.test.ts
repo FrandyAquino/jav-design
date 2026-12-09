@@ -66,8 +66,7 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-const fontIds = async () => Object.keys((await store.get()).fonts ?? {});
-const deps = (extra: Partial<WebCommitDeps> = {}): WebCommitDeps => ({ batch: (p) => rpc.batch!(p), attachments, setFonts: (p) => rpc.setFonts!(p), fontIds, ...extra });
+const deps = (extra: Partial<WebCommitDeps> = {}): WebCommitDeps => ({ batch: (p) => rpc.batch!(p), attachments, ...extra });
 const input = (over: Partial<CommitInput> = {}): CommitInput => ({
   tree: treeOf([{ k: "text", tag: "p", box: { x: 10, y: 10, w: 100, h: 20 }, text: "Hola", font: FONT, mixed: false }]),
   images: new Map(),
@@ -153,30 +152,52 @@ test("un solo commit con su etiqueta, en el documento y la página fijados; clav
   assert.deepEqual((await store.get(other)).pages[0]!.children, []);
 });
 
-test("fallo del lote → se retiran solo las fuentes añadidas; las que ya estaban se quedan", async () => {
-  const tree = treeOf([{ k: "text", tag: "p", box: { x: 10, y: 10, w: 100, h: 20 }, text: "Hola", font: FONT, mixed: false }]);
-  const fonts = [{ family: "Acme Sans", weight: 400, style: "normal" as const, bytes: WOFF2 }];
-  // Una cara ya presente en el documento (otra familia y otro archivo).
-  const previa = new Uint8Array(readFileSync(join(import.meta.dirname, "../../fixtures/fonts/acme.woff")));
-  await rpc.setFonts!({ add: [{ family: "Previa", weight: 400, style: "normal", file: "Previa-400.woff", data: encodeBase64(previa) }], agent: "Tú" });
-  const kept = await fontIds();
-  assert.equal(kept.length, 1);
-  const roots = (await store.get()).pages[0]!.children.map((n) => n.id);
-  const removed: unknown[] = [];
-  const failing = createWebCommit(
-    deps({
-      batch: async () => Promise.reject(new Error("lote roto")),
-      setFonts: async (p) => {
-        if (p.remove) removed.push(p.remove);
-        return rpc.setFonts!(p);
-      },
-    }),
-  );
-  await assert.rejects(() => failing(input({ tree, fonts, embedFonts: true }), {}), (e: unknown) => e instanceof WebCommitError && e.code === "batch");
-  assert.equal(removed.length, 1);
-  assert.equal((removed[0] as unknown[]).length, 1);
-  assert.deepEqual(await fontIds(), kept, "solo se quitó la añadida");
-  assert.deepEqual((await store.get()).pages[0]!.children.map((n) => n.id), roots);
+const captureFonts = [{ family: "Acme Sans", weight: 400, style: "normal" as const, bytes: WOFF2 }];
+
+test("fuente y capas producen un solo commit y un solo deshacer restaura ambos", async () => {
+  const before = await store.get();
+  const history = store.activity.length;
+  const result = await createWebCommit(deps())(input({ fonts: captureFonts, embedFonts: true }), {});
+  const after = await store.get();
+  assert.equal(store.activity.length, history + 1);
+  assert.ok(locate(after, result.id));
+  assert.equal(Object.values(after.fonts ?? {})[0]?.family, "Acme Sans");
+  assert.ok(store.undo(store.active, "Tú"));
+  assert.deepEqual((await store.get()).pages, before.pages);
+  assert.deepEqual((await store.get()).fonts, before.fonts);
+  assert.equal(store.undo(store.active, "Tú"), false);
+});
+
+test("cancelar en commitIf o rechazar las capas descarta también las fuentes preparadas", async () => {
+  const before = await store.get();
+  const history = store.activity.length;
+  const commit = createWebCommit(deps());
+  const imported = input({ fonts: captureFonts, embedFonts: true });
+  await assert.rejects(commit({ ...imported, placement: { parentId: "inexistente" } }, {}), WebCommitError);
+  const controller = new AbortController();
+  const commitIf = store.commitIf.bind(store);
+  store.commitIf = (...args) => {
+    controller.abort();
+    return commitIf(...args);
+  };
+  await assert.rejects(commit(imported, { signal: controller.signal }), { name: "AbortError" });
+  assert.equal(await store.get(), before);
+  assert.equal(store.activity.length, history);
+});
+
+test("una fuente adoptada mientras se prepara la importación se conserva al deshacerla", async () => {
+  const commit = createWebCommit(deps({
+    batch: async p => {
+      await rpc.setFonts!({ add: [{ family: "Acme Sans", weight: 400, style: "normal", file: "Previa.woff2", data: encodeBase64(WOFF2) }], agent: "Tú" });
+      return rpc.batch!(p);
+    },
+  }));
+  const history = store.activity.length;
+  const result = await commit(input({ fonts: captureFonts, embedFonts: true }), {});
+  assert.equal(store.activity.length, history + 2);
+  assert.ok(store.undo(store.active, "Tú"));
+  assert.equal(locate(await store.get(), result.id), null);
+  assert.equal(Object.values((await store.get()).fonts ?? {})[0]?.file, "Previa.woff2");
 });
 
 test("un error del lote que cite texto de la página sale genérico; el código es «batch»", async () => {

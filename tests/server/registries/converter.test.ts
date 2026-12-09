@@ -13,6 +13,19 @@ import { realChrome } from '../../helpers/realChrome.ts';
 import { walk } from '../../../src/core/model/tree.ts';
 const graph=(content:string):RegistryGraph=>({roots:['https://example.com/card.json'],hash:'123',warnings:[],items:[{url:'https://example.com/card.json',hash:'123',dependencyHash:'456',dependencyUrls:[],item:{name:'card',type:'registry:ui',files:[{path:'ui/card.tsx',type:'registry:ui',content}]}}]});
 const { path: chromePath, skip: noChrome }=realChrome();
+test('la primera muestra de recursos espera al arranque del compilador', async t => {
+ const interval = globalThis.setInterval;
+ let sampled = false;
+ t.mock.method(globalThis, 'setInterval', (sample: () => void, ms: number) => {
+  const timer = interval(sample, ms);
+  // Simula un primer periodo vencido antes de que Node pueda entregar otro evento del worker.
+  if (ms === 100) queueMicrotask(() => { sampled = true; sample(); });
+  return timer;
+ });
+ const built = await compileRegistry(graph('export default function Card(){return null}'), 'ui/card.tsx', new AbortController().signal);
+ assert.ok(sampled);
+ assert.match(built.js, /Card/);
+});
 test('compilador virtual genera Tailwind y rechaza módulos/rutas ajenos',async()=>{
  const built=await compileRegistry(graph('export function Card(){return <div className="p-4 bg-red-500">Hola</div>}'),'ui/card.tsx',new AbortController().signal);
  assert.match(built.css,/padding/);assert.match(built.js,/Card/);

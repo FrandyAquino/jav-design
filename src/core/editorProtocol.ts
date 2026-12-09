@@ -3,6 +3,28 @@
  * cumplir igual (el servidor valida, el editor no manda lo que se rechazaría).
  */
 
+/** Escrituras directas del diseño que la descarga espera antes de fijar su revisión. */
+const documentWrites = new Set([
+  "ops", "undo", "redo", "kit", "variables", "fonts", "library:action",
+  "assets:generate", "assets:stockInsert", "assets:icon", "assets:process",
+  "agent:revert", "agent:pickVariant", "agent:launch", "web:import", "capture:take",
+  "create", "open", "doc:import", "doc:rename", "doc:delete", "doc:duplicate",
+]);
+
+export function isEditorDocumentEdit(type: unknown, body: { action?: unknown; operation?: unknown; keepAlive?: unknown; grants?: unknown } = {}) {
+  if (typeof type !== "string") return false;
+  switch (type) {
+    case "history:request": return body.action === "restore";
+    case "branch:request": return body.action === "merge";
+    case "registry:request": return body.action === "install";
+    case "team:request": return body.action === "revert";
+    case "plugin:request": return body.action === "run" && Array.isArray(body.grants) && body.grants.includes("design:write");
+    case "code:request": return body.operation === "configure" || (body.operation === "run" && body.keepAlive !== true)
+      || (body.operation === "session" && body.action === "save");
+    default: return documentWrites.has(type);
+  }
+}
+
 const MiB = 1024 * 1024;
 export const NATIVE_RENDERER_QUERY = "nativeRenderer";
 export const nativeRendererId = (value: unknown): string | null => typeof value === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value) ? value : null;
@@ -144,6 +166,9 @@ export const CAPTURE_NAV_OPS: readonly CaptureNavOp[] = Object.freeze(["back", "
 
 /** Aviso de `capture:opened` cuando el renderer nativo no tiene puente y se usa Chrome con ventana (se fija aquí). */
 export const CAPTURE_EMBED_UNAVAILABLE = "La vista integrada no está disponible; se usará una ventana de Chrome.";
+
+/** Identidad opaca de una miga del inspector nativo; solo se usa con el socket dueño. */
+export const isInspectionKey = (v: unknown): v is string => typeof v === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v);
 
 export const DESKTOP_CAPTURE_LIMITS = Object.freeze({
   /** Reenvío del último `capture:viewRect` al escritorio. */

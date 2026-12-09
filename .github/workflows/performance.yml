@@ -45,7 +45,8 @@ jobs:
       - name: Pruebas con Chrome real (CLI, código, plugins, registros e importar web v2)
         run: |
           set -o pipefail
-          node --import tsx --import ./tests/helpers/freezeSharedRoots.ts --test --test-reporter=spec \
+          # Las suites lanzan procesos de Chrome; así conservan sus plazos en el runner compartido.
+          node --import tsx --import ./tests/helpers/freezeSharedRoots.ts --test --test-concurrency=1 --test-reporter=spec \
             tests/server/cli/e2e.test.ts tests/server/code/runtime.test.ts tests/server/plugins/runtime.test.ts \
             tests/server/registries/converter.test.ts tests/server/web/extract.secret.test.ts \
             tests/server/web/extract.compat.test.ts tests/server/web/topLayer.chrome.test.ts tests/server/web/snapshot.test.ts \
