@@ -79,7 +79,7 @@ const benchRuns = [
     "--iterations", String(iterations), "--warmup", String(warmup), "--out", join(out, name + ".json")], [name + ".json"]),
 }));
 const shotStates = ["capture-embedded", "capture-embedded-narrow", "capture-inspection-keys", "capture-load-error", "capture-page-partial", "capture-ghost"];
-const shots = makeRun("shots", "scripts/ui-shots.ts", ["--no-build", "--states", shotStates.join(), "--out", join(out, "shots")]);
+const shots = makeRun("shots", "scripts/ui-shots.ts", ["--blank-docs", "--no-build", "--states", shotStates.join(), "--out", join(out, "shots")]);
 const runs = [web, live, ...benchRuns.map(item => item.run), shots, ...nativeRuns.map(item => item.run)];
 
 const report = {
