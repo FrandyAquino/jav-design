@@ -136,3 +136,78 @@ Medido el 2026-12-04 en local (darwin-arm64, Apple M5 10 núcleos, 24 GB, Chrome
 - Aplanar cuesta unos milisegundos **en el hilo del decodificador** (`tabla@600`: +12 ms p50, porque antes del corte decodifica hasta `PRE_NODES_FACTOR` × `maxNodes` nodos y `PRE_DEPTH_FACTOR` × `maxDepth` niveles); el hilo principal no lo nota (bloqueo hasta `convert` 2–5,5 ms p50, dentro de los 16 ms de D15). `tabla@2000` con v2 forzado tiene demasiada dispersión con esta carga para atribuir diferencias (el total sin aplanar 2395 frente a 1715 con aplanar no se explica por el aplanado; `auto` lo manda a v1 por `preferV1`).
 - Componentizar mueve trabajo de `applyOps` a `convert` (menos nodos que validar, más trabajo de firma): en `tabla@600` 1,2 → 3,9 ms de `convert` y 7,9 → 5,3 ms de `applyOps`. Sin cambio apreciable en el total.
 - Límites: Chrome headless del sistema en el mismo proceso, no el escritorio empaquetado ni webs reales; los fixtures son locales y sintéticos.
+
+## Verificación portátil del navegador (M6)
+
+Corridas del 2026-12-09 sobre `test/browser-import-release`, base `47c498fe`, en macOS 27.0.1 (26A434) arm64, Apple M5 de 10 núcleos/24 GiB, Node 24.22.2 y Chrome 158.0.8127.108. Compilación Vite aislada, documentos, perfiles y cachés temporales, fuentes externas deshabilitadas y servidores de fixtures en loopback. Los informes quedan en `.factory/m6-portable/`. La app Electron, su entrada nativa, el selector de archivos y los artefactos sin conexión se acreditan mediante las corridas de [escritorio](sprint-07-distribution.md). La evidencia portátil de esta sección cubre un host macOS; Linux, Windows, macOS x64 y sus variantes de GPU, escala y color quedan sin medir aquí.
+
+### Importación por URL
+
+`check-web-capture.ts --extractor v1,v2 --port 4886 --server-port 4926 --dist <dist aislado> --out .factory/m6-portable/url --informational-budgets` ejecutó 10 fixtures por extractor, con una ejecución por modo y fixture. Chrome a DPR 1, escritorio CSS 1440 px y `formulario` móvil CSS 390 px. Para `tabla`, se comparó la referencia de 1440×16 000 con el render de 360×4000 reduciendo la referencia 1:4 por filtro de caja. Tolerancia RGB 16. Los informes conservan imágenes, cajas, muestras y discrepancias por región. La primera invocación agotó el plazo de 60 s en `Page.navigate`. La siguiente completó ambos modos (código 0) con un lanzador temporal de Chrome que usó `--use-mock-keychain`, `--password-store=basic`, `--disable-background-networking`, `--disable-component-update` y `--disable-sync`.
+
+La tabla muestra la región con menor coincidencia de cada fixture. El margen regional es la menor diferencia contra el umbral versionado entre **todas** las regiones del fixture. Los tres tiempos son el total del banco, la importación por WS y la exportación del editor, en ms.
+
+| Fixture | Puntuación v1 → v2 / mínimo | Región v2, caja `(x,y ancho×alto)` | Diferentes / muestras | Menor margen regional | Tiempos v2 |
+|---|---:|---|---:|---:|---:|
+| Diálogo | 27,72 → 99,34 / 98,3 | `menu-resultado` 97,89 %, `(501,410 438×54)` | 499/23 652 | +2,31 pp | 654 / 683 / 62 |
+| Popover | 98,79 → 99,11 / 98,2 | `aviso` 86,30 %, `(1148,837 268×39)` | 1432/10 452 | +0,90 pp | 658 / 681 / 34 |
+| Shadow | 98,35 → 99,33 / 98,4 | `cabecera` 94,58 %, `(192,28 1056×32)` | 1831/33 792 | +2,88 pp | 656 / 675 / 36 |
+| Pseudo | 98,77 → 99,23 / 98,2 | `ficha` 96,65 %, `(272,77 439×271)` | 3981/118 969 | +2,05 pp | 654 / 673 / 44 |
+| Grid | 99,13 → 99,20 / 98,5 | `leyenda` 92,41 %, `(192,523 420×43)` | 1370/18 060 | +0,81 pp | 646 / 730 / 34 |
+| Transform | 97,01 → 98,75 / 98,1 | `escala` 91,25 %, `(813,185 275×127)` | 3056/34 925 | +0,52 pp | 732 / 784 / 38 |
+| Tabla | 88,82 → 88,84 / 88,4 | `tabla` 88,28 %, `(8,16 344×3984)` | 160 652/1 370 496 | +0,89 pp | 1158 / 1204 / 132 |
+| Formulario | 95,86 → 97,59 / 95,6 | `acceso` 96,94 %, `(16,668 358×202)` | 2211/72 316 | +0,84 pp | 657 / 680 / 32 |
+| Fuente propia | 97,70 → 97,81 / 96,8 | `titular` 89,22 %, `(232,32 976×75)` | 7894/73 200 | +1,83 pp | 643 / 679 / 33 |
+| Estado vivo | 55,01 → 98,66 / 97,9 | `grafico` 85,72 %, `(922,693 360×307)` | 15 782/110 520 | +1,06 pp | 670 / 732 / 46 |
+
+Integridad completa en la repetición, incluidos canarios, extracción sin reservas en v2 forzado y presencia de todas las regiones. Las puntuaciones globales y regionales, regiones objetivo y tiempos cumplen los presupuestos aplicables. Quedaron tres excesos informativos de capas finales. Los recuentos de M6 reproducen los del informe local de cierre de M5 (`.factory/m5-final-web/report.json`). El informe anterior a M5 con Chrome 158.0.8127.108 (`.factory/browser-m2-url/auto/report.json`) permite localizar el crecimiento por etapa:
+
+| Fixture | Nodos del árbol web antes → M6 | Capas del documento antes → M6 / tope | Exceso |
+|---|---:|---:|---:|
+| `pseudo` | 53 → 53 | 49 → 64 / 54 | +10 (+18,5 %) |
+| `formulario` | 48 → 48 | 49 → 57 / 56 | +1 (+1,8 %) |
+| `fuente-propia` | 46 → 47 | 45 → 59 / 50 | +9 (+18,0 %) |
+
+En `pseudo` y `formulario` el aumento aparece entre el árbol extraído y las capas del documento. En `fuente-propia`, el árbol registra un nodo adicional y el recuento final sube en 14 capas. M5 amplió la representación editable de texto y pintura en esa conversión. Los contadores delimitan la etapa del aumento pero no desglosan su atribución por tipo de capa. Se conservan `budgets.json`, `budgets.ci.json` y las líneas base. Estos fixtures de URL solo comparan origen con canvas; las variaciones de DPR, la repetibilidad en cinco corridas por ancho/plataforma y la descarga editada se comprueban por separado.
+
+### Captura en vivo
+
+`check-live-capture.ts --iterations 20 --port 4896 --out .factory/m6-portable/live-retry` utilizó la implementación de la sesión con ventana en `headlessForTests`, Chrome real y socket del editor simulado. Con el binario directo, el primer fixture no llegó a `captureReady` antes del plazo (código 1 en `live/report.json`). El lanzador temporal de Chrome permitió completar la repetición con presupuesto estricto (código 0, sin fallos de integridad ni de umbral). El perfil persistente se reabrió con la cookie y la última página; desactivar «Recordar sesiones» reinició la sesión. C6 registró cero peticiones al servidor Jav de prueba. El arnés comprobó scroll, foco, canarios e inserciones, y controló nuevas peticiones al fixture durante la toma (la página entera permite las peticiones de imagen necesarias para materializar recursos).
+
+Viewport CSS 1440×813, DPR 1. Apertura 331,4 ms; navegación hasta vista capturable 414,8–552,1 ms. Veinte tomas medidas por fixture después de la primera toma de esa carga. Cada fila empieza tras navegar dentro de la misma sesión. Solo `estado-vivo` se tomó por primera vez en una sesión recién abierta. La memoria fue 738 MiB de RSS pico de Node en el conjunto de la ejecución e incluye los hilos de Node. La medición excluye los procesos de Chrome.
+
+| Fixture | Primera toma, ms | Fantasma p50/p95, ms | Toma a lote confirmado p50/p95, ms | Bloqueo del hilo Node p50/p95, ms | Capas / imágenes |
+|---|---:|---:|---:|---:|---:|
+| Estado vivo | 218,9 | 37,1 / 56,5 | 156,5 / 173,0 | 2,8 / 3,2 | 72 / 0 |
+| Diálogo | 192,3 | 35,0 / 47,6 | 156,6 / 157,9 | 3,3 / 3,5 | 103 / 0 |
+| Tabla 2000 | 545,1 | 57,4 / 58,5 | 502,0 / 535,5 | 11,6 / 13,0 | 1417 / 0 |
+| Imagen 8 MiB | 170,3 | 35,2 / 42,3 | 152,5 / 154,3 | 2,0 / 2,2 | 26 / 0 |
+| Imagen 3000 KiB | 214,9 | 32,9 / 42,3 | 182,4 / 188,4 | 4,3 / 8,6 | 26 / 1 |
+
+Los objetivos p50 de fantasma visible (<100 ms), toma (≤800 ms en fixtures pequeños, ≤2500 ms en la tabla) y bloqueo de Node (≤16 ms) se cumplieron. La primera toma de `estado-vivo` tuvo un hueco de 28,4 ms en Node. La tabla incluyó aceptar la propuesta acotada y confirmar su inserción; el navegador fuente tuvo huecos de rAF p50/p95 de 214/255 ms. Este último valor pertenece al origen, mientras que el límite de 16 ms se aplica al proceso Node. `progressFromTakeMs` guarda los hitos del protocolo; el socket simulado no mide cuándo se pinta el canvas. La toma de página no solicitó el recorrido opcional de preparación fuera de pantalla.
+
+### Banco por tamaño de la tabla
+
+`bench/web-capture.ts --fixture tabla --rows 100,2000,10000 --extractor v1,v2 --iterations 20 --warmup 1 --port 0`, más `--rows 10000 --extractor auto` con el mismo número de iteraciones. Se hizo una corrida fría por modo en cada tamaño de 2000 y 10 000 filas (`--iterations 1 --warmup 0`, proceso Node nuevo en cada caso). El banco arranca Chrome con perfil nuevo en cada muestra, incluso con el proceso Node ya calentado. Usa el viewport de escritorio del fixture. `warm.json` y `warm-auto.json` conservan los percentiles de cada etapa. `applyOps` mide la mutación en memoria. El check de URL mide los totales de importación por WS y exportación del canvas para la tabla de 2000 filas.
+
+| Filas / modo | n válidas | Total p50/p95, ms | Sondeo, snapshot y ayudante p50, ms | Plan + árbol p50, ms | Convertir / aplicar p50, ms | Bloqueo hasta convertir p50/p95, ms | Bytes de snapshot / capas |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 100 / v1 | 20 | 681,4 / 764,1 | — | — | 1,7 / 8,8 | 6,2 / 8,1 | 0 / 1413 |
+| 100 / v2 | 20 | 714,8 / 803,3 | 37,5 | 28,2 | 1,3 / 7,5 | 4,9 / 5,5 | 667 893 / 1416 |
+| 2000 / v1 | 20 | 754,1 / 808,6 | — | — | 1,5 / 8,0 | 5,7 / 9,6 | 0 / 1413 |
+| 2000 / v2 | 20 | 1137,4 / 1150,6 | 321,2 | 94,1 | 1,3 / 7,5 | 4,4 / 4,8 | 13 195 622 / 1416 |
+| 10 000 / v1 | 20 | 1064,2 / 1084,5 | — | — | 1,4 / 7,5 | 5,0 / 6,3 | 0 / 1413 |
+| 10 000 / v2 | 0 | `tooComplex` (20 + calentamiento) | — | — | — | — | — |
+| 10 000 / auto | 20 | 1102,9 / 1111,9 | sondeo 34,1 | — | 1,7 / 8,2 | 5,3 / 6,6 | 0 / 1413 |
+
+El pico RSS de Node fue 527 MiB en `warm.json` y 359 MiB en `warm-auto.json`, para toda la invocación. A 2000 filas, v2 forzado cuesta un 50,8 % más de tiempo total que v1 en p50, frente a un 4,9 % a 100 filas. El sondeo contó 20 024 elementos en la tabla de 2000, que explica la elección `preferV1` en la muestra fría de `auto`. Los tiempos fríos a 2000 fueron v1 777,1 ms, v2 1179,0 ms y `auto` 789,1 ms. A 10 000 filas, el sondeo sobrepasa el límite de 50 000 elementos, `auto` usa v1 tras `tooManyElements` en 20/20 tomas medidas y v2 forzado rechaza todas; el código 1 del banco mixto registra ese rechazo. Los tiempos fríos a 10 000 fueron v1 1089,8 ms y `auto` 1121,3 ms, con el mismo rechazo forzado. En las muestras válidas el servidor de fixture registró tres peticiones de loopback por muestra y cero rechazos.
+
+El árbol serializado a 2000 filas fue de 360 610 caracteres en v1 frente a 333 741 en v2. A 10 000 filas, `auto` produjo 360 948 caracteres y 1413 capas, con avisos de altura recortada a 16 000 px sobre 390 126 px y del tope de nodos. Las corridas acreditan ese comportamiento acotado con el carril grande deshabilitado. Quedan fuera del banco el recorrido opcional de preparación, el RSS y GPU de Chrome, el tiempo entre el puntero y el resaltado nativo pintado, y el render interactivo de una importación de 10 000 capas.
+
+### Panel del editor
+
+`ui-shots.ts --states capture-embedded,capture-embedded-narrow,capture-inspection-keys,capture-load-error,capture-page-partial,capture-ghost --port 4927 --blank-docs --no-build --out .factory/m6-portable/shots` pasó los seis estados sin errores de JavaScript. Se revisaron las capturas del panel ancho y estrecho, la ruta del inspector, la propuesta parcial y el fantasma. El arnés comprobó, entre otras aserciones, volver al mismo `path` SVG mediante teclado, distinguir caducidad y cierre de una propuesta, restaurar el foco y pintar el fantasma en un fotograma tras recibir el mensaje simulado. La vista nativa se sustituye por el fixture del editor en estas capturas.
+
+La compilación aislada, `npm run typecheck` y `npm test` pasaron. La suite ejecutó 5882 pruebas, sin fallos ni omitidas (112,15 s de reloj), con entorno limpio, directorios temporales y proveedores de prueba. Esa ejecución empezó antes de incorporar `releaseEvidence.test.ts`; la verificación final del arnés integrado registra esa prueba por separado.
+
+Control adicional con el ejecutable de Chrome 158 directamente en `CHROME_PATH`, sin el lanzador temporal: el arnés de captura en vivo completó las 100 tomas medidas con cero fallos de integridad y de umbral. La tabla registró 504,1 ms p50, 537,4 ms p95 y un bloqueo de Node de 9,5 ms p50. El control de puertos registró cero accesos al servidor de Jav y se comprobó la reapertura del perfil persistente. Informe local: `.factory/m6-native-integration/live-direct/report.json`.

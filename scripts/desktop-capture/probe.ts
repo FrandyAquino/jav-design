@@ -19,6 +19,7 @@ import { captureSchemes } from "../../desktop/captureBridge.ts";
 import { type CaptureView, type CaptureViewState, clearCaptureData, createCaptureView } from "../../desktop/captureView.ts";
 import { readSnapshot } from "../../src/core/web/snapshot/snapshotRead.ts";
 import { SNAPSHOT_CAPTURE_PARAMS } from "../../src/core/web/snapshot/snapshotTypes.ts";
+import { readLayoutMetrics } from "../../src/server/web/liveExtract.ts";
 import { selfAddresses } from "../../src/server/web/netPolicy.ts";
 
 export interface ProbeConfig {
@@ -269,31 +270,21 @@ async function main(cfg: ProbeConfig): Promise<void> {
   const styleRows = ((doc0?.layout?.styles as unknown[][] | undefined) ?? []).filter((r) => Array.isArray(r) && r.length > 0);
   const want = SNAPSHOT_CAPTURE_PARAMS.computedStyles.length;
   check("snapshot: cada fila de styles no vacía tiene una columna por propiedad pedida", styleRows.length > 0 && styleRows.every((r) => r.length === want), `${styleRows.length} filas · ${[...new Set(styleRows.map((r) => r.length))].join("/")} de ${want}`);
-  // Unidades de `layout.bounds`: px CSS (como en Chrome) o px de dispositivo. Se compara con el DOM de la página.
-  {
-    const strings = (raw.strings ?? []) as string[];
-    const nodes = doc0?.nodes as { nodeName?: number[] } | undefined;
-    const layout = doc0?.layout as { nodeIndex?: number[]; bounds?: number[][] } | undefined;
-    const h1 = nodes?.nodeName?.findIndex((i) => strings[i] === "H1") ?? -1;
-    const li = layout?.nodeIndex?.indexOf(h1) ?? -1;
-    const snapBox = li >= 0 ? layout?.bounds?.[li] : undefined;
+  // La respuesta cruda está en píxeles físicos. Se usa la escala medida por la ruta real antes de comparar con CSS.
+  try {
+    const { deviceScale } = readLayoutMetrics(await v1.view.send("Page.getLayoutMetrics", {}) as Record<string, unknown>);
+    const view = readSnapshot(raw, undefined, deviceScale);
+    const doc = view.documents[0];
+    const h1 = doc?.nodes.name.findIndex(name => name === "H1") ?? -1;
+    const layoutIndex = h1 >= 0 ? doc?.layout.firstOfNode[h1] : undefined;
+    const bounds = layoutIndex !== undefined ? doc?.layout.bounds[layoutIndex] : undefined;
     const dom = await ev<number[]>(v1.contents(), "(() => { const r = document.querySelector('h1').getBoundingClientRect(); return [r.left + scrollX, r.top + scrollY, r.width, r.height, devicePixelRatio]; })()");
     report.metrics.viewDevicePixelRatio = dom[4]!;
-    const same = !!snapBox && snapBox.every((v, i) => Math.abs(v - dom[i]!) <= 1);
-    check("snapshot: layout.bounds en px CSS (iguales a getBoundingClientRect con devicePixelRatio " + dom[4] + ")", same, `snapshot ${JSON.stringify(snapBox)} · DOM ${JSON.stringify(dom.slice(0, 4))}`);
-    // Informativo (propuesta de arreglo): con `deviceScaleFactor: 1` emulado, ¿vuelven a px CSS?
-    await v1.view.send("Emulation.setDeviceMetricsOverride", { width: 0, height: 0, deviceScaleFactor: 1, mobile: false });
-    const raw1 = (await v1.view.send("DOMSnapshot.captureSnapshot", { ...SNAPSHOT_CAPTURE_PARAMS, computedStyles: [...SNAPSHOT_CAPTURE_PARAMS.computedStyles] })) as typeof raw;
-    await v1.view.send("Emulation.clearDeviceMetricsOverride", {});
-    const d1 = raw1.documents?.[0] as { layout?: { nodeIndex?: number[]; bounds?: number[][] }; nodes?: { nodeName?: number[] } } | undefined;
-    const s1 = (raw1.strings ?? []) as string[];
-    const h1b = d1?.nodes?.nodeName?.findIndex((i) => s1[i] === "H1") ?? -1;
-    const box1 = d1?.layout?.bounds?.[d1.layout.nodeIndex?.indexOf(h1b) ?? -1];
-    const fixed = !!box1 && box1.every((v, i) => Math.abs(v - dom[i]!) <= 1);
-    check(`informativo: con deviceScaleFactor 1 emulado, layout.bounds ${fixed ? "vuelve a px CSS" : "sigue en px de dispositivo (no sirve de arreglo)"}`, true, `snapshot ${JSON.stringify(box1)} · DOM ${JSON.stringify(dom.slice(0, 4))}`);
-  }
-  try {
-    const view = readSnapshot(raw);
+    report.metrics.snapshotDeviceScale = deviceScale;
+    const css = bounds ? [bounds.x, bounds.y, bounds.w, bounds.h] : [];
+    check("snapshot: layout.bounds normalizado coincide con getBoundingClientRect en px CSS",
+      css.length === 4 && css.every((v, i) => Math.abs(v - dom[i]!) <= 1),
+      `escala ${deviceScale} · snapshot CSS ${JSON.stringify(css)} · DOM ${JSON.stringify(dom.slice(0, 4))}`);
     check("snapshot: readSnapshot (C1) acepta la respuesta de Electron", view.stats.textBoxes > 0 && view.stats.layouts > 0, `nodos ${view.stats.nodes} · layouts ${view.stats.layouts} · textBoxes ${view.stats.textBoxes} · documentos ${view.documents.length}`);
   } catch (e) {
     check("snapshot: readSnapshot (C1) acepta la respuesta de Electron", false, e instanceof Error ? e.message : String(e));

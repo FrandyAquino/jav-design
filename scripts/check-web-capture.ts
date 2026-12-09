@@ -3,7 +3,7 @@
  *
  *   npx tsx scripts/check-web-capture.ts [--fixture a,b] [--port 4880] [--server-port N] [--budgets archivo.json]
  *     [--out .factory/web-capture] [--dist dist] [--extractor auto|v1|v2|v1,v2] [--update-baseline]
- *     [--informational-budgets] [--simplify on|off|on,off] [--componentize on|off]
+ *     [--informational-budgets | --informational-node-budgets] [--simplify on|off|on,off] [--componentize on|off]
  *
  * Escalado (spec 066 · F3-T8): `--simplify on,off` repite cada extractor v2/auto sin aplanar (servidor aislado y hilo
  * del runner con `noSimplifyHooks.ts`; v1 no aplana y solo corre una vez) en `<out>/<extractor>-sin-aplanar/` y exige
@@ -77,6 +77,7 @@ const FLAGS = new Set(["--fixture", "--port", "--server-port", "--budgets", "--o
 const args = new Map<string, string>();
 let updateBaseline = false;
 let informationalBudgets = false;
+let informationalNodeBudgets = false;
 for (let i = 2; i < process.argv.length; i++) {
   const key = process.argv[i]!;
   if (key === "--update-baseline") {
@@ -87,9 +88,13 @@ for (let i = 2; i < process.argv.length; i++) {
     informationalBudgets = true;
     continue;
   }
+  if (key === "--informational-node-budgets") {
+    informationalNodeBudgets = true;
+    continue;
+  }
   const value = process.argv[i + 1];
   if (!FLAGS.has(key) || value === undefined || value.startsWith("--") || args.has(key)) {
-    console.error("Opciones: [--fixture a,b] [--port 4880] [--server-port N] [--budgets archivo.json] [--out carpeta] [--dist carpeta] [--extractor auto|v1|v2|v1,v2] [--update-baseline] [--informational-budgets] [--simplify on|off|on,off] [--componentize on|off]");
+    console.error("Opciones: [--fixture a,b] [--port 4880] [--server-port N] [--budgets archivo.json] [--out carpeta] [--dist carpeta] [--extractor auto|v1|v2|v1,v2] [--update-baseline] [--informational-budgets | --informational-node-budgets] [--simplify on|off|on,off] [--componentize on|off]");
     process.exit(2);
   }
   args.set(key, value);
@@ -474,8 +479,6 @@ for (const { mode, simplify } of runs) {
     environment: { ...environment(chrome), extractor: mode, simplify, componentize, loadAvg: loadavg().map((v) => Math.round(v * 100) / 100).join(" ") },
     fixtures: reports,
   };
-  await writeFile(join(dirOut, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
-
   const incomplete = reports.flatMap((r) => incompleteReasons(r).map((reason) => `${r.fixture}: corrida incompleta: ${reason}`));
   // Los presupuestos versionados son los del camino por defecto (v2): una corrida v1 solo tiene que estar completa.
   // Sin aplanar (F3-T8) y los fixtures del banco (sin presupuesto propio) tampoco: solo integridad.
@@ -493,6 +496,11 @@ for (const { mode, simplify } of runs) {
   const vsV1 = compareWithV1(mode === "v1" || !simplify ? [] : budgeted, mode !== "v1" && byExtractor.has("v1"))
     .filter((f) => !(f.check.startsWith("vsV1:") && budgetTargets.has(`${f.fixture}\0${f.check.slice(5)}`)));
   const problems = [...failures, ...vsV1];
+  const informational = problems.filter(p => p.kind === "threshold" && (informationalBudgets || (informationalNodeBudgets && p.check === "nodes")));
+  const required = problems.filter(p => !informational.includes(p));
+  await writeFile(join(dirOut, "report.json"), `${JSON.stringify({ ...report,
+    validation: { required, informational, informationalBudgets, informationalNodeBudgets },
+  }, null, 2)}\n`);
 
   if (updateBaseline && !simplify) {
     console.log(`No se graba línea base sin aplanar (${label}): la línea base es la del producto.`);
@@ -514,23 +522,24 @@ for (const { mode, simplify } of runs) {
 
   console.log(`Informe ${label}: ${join(dirOut, "report.json")}`);
   const integrity = problems.filter((p) => p.kind === "integrity");
-  const thresholds = problems.filter((p) => p.kind === "threshold");
+  const thresholds = required.filter((p) => p.kind === "threshold");
   if (integrity.length) console.error(integrity.map((p) => `✗ [integridad] ${p.message}`).join("\n"));
   if (thresholds.length) {
-    const tag = informationalBudgets ? "umbral, informativo" : "umbral";
-    console.error(thresholds.map((p) => `${informationalBudgets ? "!" : "✗"} [${tag}] ${p.message}`).join("\n"));
-    // Anotación visible en el resumen de GitHub Actions aunque el paso salga con 0.
+    console.error(thresholds.map((p) => `✗ [umbral] ${p.message}`).join("\n"));
+  }
+  if (informational.length) {
+    console.error(informational.map(p => `! [umbral, informativo] ${p.message}`).join("\n"));
     if (informationalBudgets && process.env.GITHUB_ACTIONS === "true") {
-      console.log(`::warning title=Captura web (${label})::${thresholds.length} umbral(es) sin cumplir (informativo hasta calibrar budgets.ci.json)`);
+      console.log(`::warning title=Captura web (${label})::${informational.length} umbral(es) sin cumplir (informativo hasta calibrar budgets.ci.json)`);
     }
   }
-  const code = exitCodeFor(problems, informationalBudgets);
+  const code = exitCodeFor(required, false);
   if (code) exitCode = 1;
   console.log(
     integrity.length
       ? `✗ Fidelidad medida (${label}): fallos de integridad.`
-      : thresholds.length
-        ? `${code ? "✗" : "!"} Fidelidad medida (${label}): integridad en orden; ${thresholds.length} umbral(es) sin cumplir${code ? "" : " (informativo)"}.`
+      : thresholds.length || informational.length
+        ? `${code ? "✗" : "!"} Fidelidad medida (${label}): ${thresholds.length} umbral(es) fallidos y ${informational.length} informativo(s).`
         : `✓ Fidelidad medida (${label}): todo en orden.`,
   );
 }

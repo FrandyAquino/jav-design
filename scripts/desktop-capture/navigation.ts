@@ -112,9 +112,21 @@ export async function checkNavigation({ fixture, send, reply, lastState, openPag
     await releaseCommit();
     assert.equal((await reply("capture:done", atCancel.ref)).m.code, "canceled");
     assert.equal(await roots(), baseline);
+    await armCommit();
+    const reloadTake = await send({ type: "capture:take", operationId: randomUUID(), operationSeq: ++operationSeq, region: "page", delayMs: 0, expectedGeneration: current.generation });
+    const reloadCommit = await acceptPartial(reloadTake.ref);
+    await waitCommit();
+    const sameAddress = await page.eval<string>("location.href");
+    assert.ok((await command({ type: "capture:nav", op: "reload" }, "capture:navigated")).ok);
+    const reloaded = await waitFor("recarga de la misma dirección", r => r.generation > current.generation && r.phase === "partial");
+    assert.equal(await page.eval("location.href"), sameAddress);
+    await releaseCommit();
+    assert.equal((await reply("capture:done", reloadCommit.ref)).m.code, "stale");
+    assert.equal(await roots(), baseline);
+
     const retryId = randomUUID();
     const seq = ++operationSeq;
-    const first = await send({ type: "capture:take", operationId: retryId, operationSeq: seq, region: "page", delayMs: 0, expectedGeneration: current.generation });
+    const first = await send({ type: "capture:take", operationId: retryId, operationSeq: seq, region: "page", delayMs: 0, expectedGeneration: reloaded.generation });
     const receipt = (await reply("capture:receipt", first.ref)).m.receipt;
     const accepted = await acceptPartial(first.ref);
     const inserted = (await reply("capture:done", accepted.ref)).m;
@@ -123,6 +135,6 @@ export async function checkNavigation({ fixture, send, reply, lastState, openPag
     await reconnect();
     assert.equal((await command({ type: "capture:recover", operationId: retryId, receipt }, "capture:done")).id, inserted.id);
     assert.equal(await roots(), baseline + 1);
-    return { precommitRouteChange: true, precommitCancel: true, stopped: true, retried: true, hydratedWithOpenStream: true, svgOnly: true, canceled: true, mainStatus: 404, partialFailures: partial.failed, staleInsertions: 0, insertedRoots: 1, receiptRecoveredAfterReconnect: true };
+    return { precommitSameUrlReload: true, precommitRouteChange: true, precommitCancel: true, stopped: true, retried: true, hydratedWithOpenStream: true, svgOnly: true, canceled: true, mainStatus: 404, partialFailures: partial.failed, staleInsertions: 0, insertedRoots: 1, receiptRecoveredAfterReconnect: true };
   } finally { page.close(); }
 }

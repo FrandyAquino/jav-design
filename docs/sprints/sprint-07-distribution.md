@@ -81,6 +81,8 @@ En Electron, `before-mouse-event` recoge las coordenadas de la vista y consume e
 
 ### Vista de captura integrada · acreditación nativa (spec 066 · F4-T8)
 
+En M6, las pruebas de [URL, sesión de Chrome headless y tamaño de página](performance.md#verificación-portátil-del-navegador-m6) se ejecutan con fixtures locales. La acreditación de la vista Electron, los eventos de entrada y el selector de archivos se obtiene de las corridas nativas de cada plataforma. Para acreditar la reapertura sin conexión, conserva la revisión editada, el archivo descargado, el resultado del perfil frío y el recuento de intentos HTTP(S).
+
 `npx tsx scripts/check-desktop-capture.ts` (manual, nunca en CI; macOS). Dos partes con el Electron de
 `node_modules/electron`, todo en carpetas temporales y puertos 4910–4919: una **sonda** (`scripts/desktop-capture/probe.ts`,
 proceso principal de Electron con los módulos reales `createCaptureView`, `captureNet`, `localFolder` y
@@ -178,3 +180,7 @@ Límites de M4: si el sitio cambia la ruta o el hash durante la preparación, la
 Las comparaciones de PNG usan sRGB en el proceso Electron del arnés. Se guardan `source.png`, `canvas-before.png`, `canvas-edited.png` y `offline.png`; la primera comparación localiza diferencias de importación y la segunda comprueba la descarga editada.
 
 Cinco recorridos locales por alcance (Electron 44.10, Chromium 152, sRGB): la tarjeta obtuvo 96,410–96,412/100 de la fuente al lienzo y 98,221/100 del lienzo editado al archivo. La página obtuvo 98,960 y 99,612/100 respectivamente. Las diez reaperturas comprobaron cero peticiones HTTP, ambos pesos de la misma fuente y el ancho editado de 333 px. Son resultados del fixture del catálogo, no una estimación para otras páginas.
+
+### Calificación integrada del navegador (M6)
+
+`node --import tsx scripts/check-browser-import.ts --out <carpeta-vacía>` encadena los 19 recorridos en serie. En macOS arm64, `report.json` distingue integridad, geometría, comparación fuente→lienzo y comparación lienzo editado→archivo frío. Guarda las máscaras de diferencias y contrasta las regiones fijas del catálogo con las cajas medidas de sus elementos. Se requieren cinco muestras por alcance y un recibo de compilación válido para reutilizar un build. Las capturas del panel parten de documentos de prueba. Typecheck, suite general y revisión visual del panel se acreditan por separado. Windows, Linux y la aplicación empaquetada necesitan sus propias corridas nativas.

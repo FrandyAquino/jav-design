@@ -1,6 +1,6 @@
 import { type WebImportStep } from "../../../src/core/editorProtocol.ts";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { appendFileSync, writeFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { type Server, createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -388,12 +388,23 @@ test("extractorModeOf: solo v1|v2|auto; lo demás es auto", () => {
 
 // ── Cancelación y limpieza ───────────────────────────────────────────────────────────────────────
 
+test("el sondeo de Chrome solo consume líneas JSON completas", () => {
+  const path = join(dir, "parcial.jsonl");
+  writeFileSync(path, '{"method":"Page.enable"}\n{"method":"DOMSnapshot.');
+  assert.deepEqual(readFakeLog(path), [{ method: "Page.enable" }]);
+  appendFileSync(path, 'captureSnapshot"}\n');
+  assert.deepEqual(readFakeLog(path).map(entry => entry.method), ["Page.enable", "DOMSnapshot.captureSnapshot"]);
+  appendFileSync(path, '{inválido}\n');
+  assert.throws(() => readFakeLog(path), SyntaxError);
+});
+
 test("cancelar durante el snapshot mata el hilo y Chrome; no es reserva", async () => {
   const ctx = setup({ snapshotFile: FORMULARIO, hangSnapshot: true });
   const ac = new AbortController();
   const run = ctx.importer.capture({ url: `${base}/`, device: "desktop" }, { signal: ac.signal });
   run.catch(() => {});
   await waitFor(() => ctx.count("DOMSnapshot.captureSnapshot") > 0);
+  assert.equal(ctx.count("DOMSnapshot.captureSnapshot"), 1, "el snapshot está en curso antes de cancelar");
   assert.equal(ctx.pool.jobs.length, 1);
   ac.abort();
   await assert.rejects(run, code("canceled"));

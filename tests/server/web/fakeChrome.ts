@@ -343,6 +343,8 @@ export function readFakeLog(path: string): FakeLogEntry[] {
   if (!existsSync(path)) return [];
   return readFileSync(path, "utf8")
     .split("\n")
+    // El otro proceso puede estar escribiendo la última entrada; el salto de línea confirma que terminó.
+    .slice(0, -1)
     .filter(Boolean)
     .map((l) => JSON.parse(l) as FakeLogEntry);
 }
