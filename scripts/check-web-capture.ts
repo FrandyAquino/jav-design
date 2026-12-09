@@ -45,6 +45,7 @@
  *
  * Aislamiento: servidor de fixtures en 127.0.0.1 (4880–4889), servidor de Jav y Chrome del editor en puertos libres
  * comprobados con `safePorts`, documentos, `JAV_PRIVATE_DIR`, perfiles y caché de fuentes temporales y sin red real.
+ * SIGINT/SIGTERM cancelan la corrida y esperan el cierre de sus recursos antes de salir con 130/143.
  */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { cpus, loadavg, totalmem } from "node:os";
@@ -314,23 +315,40 @@ function emptyReport(fixture: ManifestFixture, mode: RunnerExtractor, simplify: 
 /** Puntuación de un fixture de una corrida anterior de esta misma invocación (v1 primero). */
 const byExtractor = new Map<RunnerExtractor, CheckFixtureReport[]>();
 
+const interruption = new AbortController();
+const { signal } = interruption;
+let interruptCode: 130 | 143 | undefined;
+function interrupt(name: "SIGINT" | "SIGTERM") {
+  if (signal.aborted) return;
+  interruptCode = name === "SIGINT" ? 130 : 143;
+  const reason = new Error(`Captura web interrumpida (${name})`);
+  console.error(reason.message);
+  interruption.abort(reason);
+}
+process.on("SIGINT", interrupt);
+process.on("SIGTERM", interrupt);
+
 async function runExtractor(mode: RunnerExtractor, simplify: boolean, dirOut: string): Promise<{ reports: CheckFixtureReport[]; chrome: string }> {
+  signal.throwIfAborted();
   await mkdir(dirOut, { recursive: true });
   const reports: CheckFixtureReport[] = [];
   const sameRunV1 = mode === "v1" ? undefined : byExtractor.get("v1");
   const tag = simplify ? mode : `${mode} · sin aplanar`;
   let session: Awaited<ReturnType<typeof startRenderSession>> | null = null;
   let chromeVersion = "";
+  signal.throwIfAborted();
   const server = await startFixtureServer({ port: fixturePort });
   try {
     session = await startRenderSession({
       extractor: mode,
+      signal,
       ...(simplify ? {} : { serverExecArgv: noSimplifyExecArgv() }),
       ...(serverPort ? { serverPort } : {}),
       ...(args.has("--dist") ? { distDir: resolve(args.get("--dist")!) } : {}),
     });
     chromeVersion = session.chromeVersion;
     for (const fixture of list) {
+      signal.throwIfAborted();
       const report = emptyReport(fixture, mode, simplify);
       reports.push(report);
       const dir = join(dirOut, fixture.name);
@@ -342,7 +360,7 @@ async function runExtractor(mode: RunnerExtractor, simplify: boolean, dirOut: st
       let render: RenderResult | null = null;
       let run: RunResult | null = null;
       try {
-        reference = await captureReference({ server, fixture });
+        reference = await captureReference({ server, fixture, signal });
         report.jsErrors.push(...reference.jsErrors.map((e) => `referencia: ${e}`));
         if (reference.blocked > 0) report.errors.push(`la referencia intentó ${reference.blocked} petición(es) fuera del servidor de fixtures`);
         report.stagesMs.reference = reference.ms.total;
@@ -361,8 +379,9 @@ async function runExtractor(mode: RunnerExtractor, simplify: boolean, dirOut: st
       } catch (e) {
         report.errors.push(`referencia: ${message(e)}`);
       }
+      signal.throwIfAborted();
       try {
-        render = await session.render({ url: server.url(fixture.file, fixture.query), device: fixture.device });
+        render = await session.render({ url: server.url(fixture.file, fixture.query), device: fixture.device, signal });
         report.jsErrors.push(...render.jsErrors.map((e) => `editor: ${e}`));
         report.stagesMs.editorImport = render.ms.import;
         report.stagesMs.editorExport = render.ms.export;
@@ -374,8 +393,9 @@ async function runExtractor(mode: RunnerExtractor, simplify: boolean, dirOut: st
       } catch (e) {
         report.errors.push(`render: ${message(e)}`);
       }
+      signal.throwIfAborted();
       try {
-        run = await runCapture({ server, fixture, extractor: mode, simplify, componentize });
+        run = await runCapture({ server, fixture, extractor: mode, simplify, componentize, signal });
         report.scale = run.scale;
         for (const [stage, ms] of Object.entries(run.stages)) if (typeof ms === "number") report.stagesMs[stage] = ms;
         report.stagesMs.mainThreadMaxGap = run.mainThread.maxGapMs;
@@ -389,6 +409,7 @@ async function runExtractor(mode: RunnerExtractor, simplify: boolean, dirOut: st
       } catch (e) {
         report.errors.push(`runner: ${message(e)}`);
       }
+      signal.throwIfAborted();
       // D5: en v2/auto una reserva no se aprueba en silencio (CI vería v1 con presupuestos de v2).
       // Excepción explícita: `preferV1` en `auto` no es un fallo sino la decisión de rendimiento de F1-T10 (página de
       // más de `V2_AUTO_MAX_ELEMENTS`, p. ej. `tabla` con 2000 filas); queda en `fallback` y en la consola.
@@ -456,8 +477,11 @@ async function runExtractor(mode: RunnerExtractor, simplify: boolean, dirOut: st
       for (const reason of incompleteReasons(report)) console.log(`  ✗ ${reason}`);
     }
   } finally {
-    await session?.close().catch(() => {});
-    await server.close().catch(() => {});
+    try {
+      await session?.close();
+    } finally {
+      await server.close();
+    }
   }
   if (simplify) byExtractor.set(mode, reports);
   return { reports, chrome: chromeVersion };
@@ -468,9 +492,15 @@ const runs: { mode: RunnerExtractor; simplify: boolean }[] = extractors.flatMap(
 /** Corridas por extractor con y sin aplanar, para `compareSimplify` (F3-T8). */
 const bySimplify = new Map<string, CheckFixtureReport[]>();
 for (const { mode, simplify } of runs) {
+  if (signal.aborted) break;
   const label = simplify ? mode : `${mode}-sin-aplanar`;
   const dirOut = runs.length > 1 ? join(out, label) : out;
-  const { reports, chrome } = await runExtractor(mode, simplify, dirOut);
+  const result = await runExtractor(mode, simplify, dirOut).catch((err: unknown) => {
+    if (!signal.aborted || err !== signal.reason) throw err;
+    return null;
+  });
+  if (!result || signal.aborted) break;
+  const { reports, chrome } = result;
   bySimplify.set(`${mode}\0${simplify}`, reports);
   const report: WebCaptureReport = {
     version: REPORT_VERSION,
@@ -501,6 +531,7 @@ for (const { mode, simplify } of runs) {
   await writeFile(join(dirOut, "report.json"), `${JSON.stringify({ ...report,
     validation: { required, informational, informationalBudgets, informationalNodeBudgets },
   }, null, 2)}\n`);
+  if (signal.aborted) break;
 
   if (updateBaseline && !simplify) {
     console.log(`No se graba línea base sin aplanar (${label}): la línea base es la del producto.`);
@@ -549,6 +580,7 @@ for (const { mode, simplify } of runs) {
 const sideOf = (r: CheckFixtureReport): SimplifySide => ({ fixture: r.fixture, score: r.score, nodes: r.nodes, treeNodes: r.scale?.treeNodes ?? null, regions: r.regions });
 const pct = (v: number | null) => (v === null ? "—" : `${v.toFixed(1)} %`);
 for (const mode of extractors) {
+  if (signal.aborted) break;
   const on = bySimplify.get(`${mode}\0true`);
   const off = bySimplify.get(`${mode}\0false`);
   if (!on || !off) continue;
@@ -569,4 +601,4 @@ for (const mode of extractors) {
   if (thresholds.length) console.error(thresholds.map((p) => `${informationalBudgets ? "!" : "✗"} [umbral${informationalBudgets ? ", informativo" : ""}] ${p.message}`).join("\n"));
   if (exitCodeFor(failures, informationalBudgets)) exitCode = 1;
 }
-process.exit(exitCode);
+process.exit(interruptCode ?? exitCode);

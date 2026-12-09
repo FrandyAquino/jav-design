@@ -6,7 +6,7 @@
  * (la misma captura del editor que `jav_export_image`). Recoge los errores de JS del editor por fixture.
  *
  * Por qué no `startSession` de `scripts/benchmark/harness.ts`: ese arnés apaga la importación de webs
- * (`JAV_WEB_IMPORT=0`) para los bancos. Aquí se reutilizan sus utilidades (`freePort`, `until`, `ROOT`) y el mismo
+ * (`JAV_WEB_IMPORT=0`) para los bancos. Aquí se reutilizan `freePort`, `ROOT` y el mismo
  * esquema de aislamiento, con la importación encendida. No hace falta `JAV_WEB_IMPORT_PRIVATE`: el servidor de
  * fixtures está en 127.0.0.1 y la política de 025 permite loopback salvo los puertos de Jav.
  *
@@ -21,10 +21,11 @@ import { access, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { Readable, Writable } from "node:stream";
+import { setTimeout as delay } from "node:timers/promises";
 import { blankDocument } from "../../src/core/library/starter.ts";
 import type { WebDevice } from "../../src/core/web/devices.ts";
 import { type CdpClient, CdpError, createCdp } from "../../src/server/web/cdp.ts";
-import { freePort, ROOT, sleep, until } from "../benchmark/harness.ts";
+import { freePort, ROOT } from "../benchmark/harness.ts";
 import { findChrome } from "../benchmark/chrome.ts";
 import { unsafePort } from "../safePorts.ts";
 
@@ -34,6 +35,8 @@ export interface RenderSessionOptions {
   /** Puerto del servidor de Jav aislado (CDP va por pipe, sin puerto). Sin él, uno libre comprobado con `safePorts`. */
   serverPort?: number;
   chromePath?: string;
+  /** Cancela el arranque o la sesión activa. */
+  signal?: AbortSignal;
   width?: number;
   height?: number;
   /** `JAV_WEB_EXTRACTOR` del servidor aislado. */
@@ -127,32 +130,63 @@ async function freeSafePort(): Promise<number> {
   throw new Error("render: no se encontró un puerto libre seguro");
 }
 
+async function waitFor<T>(read: () => Promise<T>, timeoutMs: number, intervalMs: number, signal?: AbortSignal): Promise<NonNullable<T>> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    signal?.throwIfAborted();
+    const result = await read();
+    signal?.throwIfAborted();
+    if (result) return result;
+    await delay(intervalMs, undefined, { signal });
+  }
+  throw new Error("render: tiempo de espera agotado");
+}
+
 export async function startRenderSession(options: RenderSessionOptions = {}): Promise<RenderSession> {
+  const { signal } = options;
+  signal?.throwIfAborted();
   const distDir = resolve(options.distDir ?? join(ROOT, "dist"));
   await access(join(distDir, "index.html")).catch(() => {
     throw new Error(`render: falta el editor compilado en ${distDir} (npm run build)`);
   });
+  signal?.throwIfAborted();
   const tmp = await mkdtemp(join(tmpdir(), "jav-webcap-"));
-  const children: ChildProcess[] = [];
+  const children: { child: ChildProcess; exited: Promise<void> }[] = [];
+  const track = (child: ChildProcess) => {
+    const exited = new Promise<void>((done) => {
+      child.once("exit", () => done());
+      child.once("error", () => done());
+    });
+    children.push({ child, exited });
+    return child;
+  };
   let cdp: CdpClient | undefined;
-  const close = async () => {
-    cdp?.close();
-    const killGroup = (child: ChildProcess, signal: NodeJS.Signals) => {
-      try {
-        if (child.pid) process.kill(-child.pid, signal);
-      } catch {
-        child.kill(signal);
+  const closeCdp = () => cdp?.close();
+  signal?.addEventListener("abort", closeCdp, { once: true });
+  let closing: Promise<void> | undefined;
+  const close = () => {
+    closing ??= (async () => {
+      signal?.removeEventListener("abort", closeCdp);
+      closeCdp();
+      const killGroup = (child: ChildProcess, sig: NodeJS.Signals) => {
+        try {
+          if (child.pid) process.kill(-child.pid, sig);
+        } catch {
+          child.kill(sig);
+        }
+      };
+      for (const { child, exited } of children.reverse()) {
+        killGroup(child, "SIGTERM");
+        await Promise.race([exited, delay(2000, undefined, { ref: false })]);
+        killGroup(child, "SIGKILL");
+        await exited;
       }
-    };
-    for (const child of children.reverse()) {
-      const exit = child.exitCode === null ? new Promise((r) => child.once("exit", r)) : Promise.resolve();
-      killGroup(child, "SIGTERM");
-      await Promise.race([exit, sleep(2000)]);
-      killGroup(child, "SIGKILL");
-    }
-    await rm(tmp, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+      await rm(tmp, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+    })();
+    return closing;
   };
   try {
+    signal?.throwIfAborted();
     const port = options.serverPort ?? (await freeSafePort());
     const problem = unsafePort({ "puerto del servidor": port });
     if (problem) throw new Error(problem);
@@ -161,6 +195,7 @@ export async function startRenderSession(options: RenderSessionOptions = {}): Pr
     await mkdir(docsDir, { mode: 0o700 });
     await mkdir(serverTmp, { mode: 0o700 });
     await writeFile(join(docsDir, "captura.jav"), JSON.stringify(blankDocument("Captura web")), { mode: 0o600 });
+    signal?.throwIfAborted();
     const chromePath = options.chromePath ?? findChrome();
     const env: NodeJS.ProcessEnv = {
       ...process.env,
@@ -181,8 +216,7 @@ export async function startRenderSession(options: RenderSessionOptions = {}): Pr
     };
     delete env.JAV_WEB_IMPORT_PRIVATE;
     if (options.extractor) env.JAV_WEB_EXTRACTOR = options.extractor;
-    const server = spawn(process.execPath, ["--import", "tsx", ...(options.serverExecArgv ?? []), "src/server/main.ts"], { cwd: ROOT, env, stdio: ["ignore", "ignore", "pipe"], detached: process.platform !== "win32" });
-    children.push(server);
+    const server = track(spawn(process.execPath, ["--import", "tsx", ...(options.serverExecArgv ?? []), "src/server/main.ts"], { cwd: ROOT, env, stdio: ["ignore", "ignore", "pipe"], detached: process.platform !== "win32" }));
     // Solo se buscan las líneas del importador (`[importar web] extractor v2 → …: <código>`); el resto se descarta.
     const fallbacks: string[] = [];
     let pendingErr = "";
@@ -196,13 +230,27 @@ export async function startRenderSession(options: RenderSessionOptions = {}): Pr
         if (m && fallbacks.length < 1000) fallbacks.push(m[1]!);
       }
     });
-    await until(async () => (await fetch(`http://127.0.0.1:${port}/api/health`)).ok, RENDER_LIMITS.serverMs, 100);
+    await waitFor(async () => {
+      if (!server.pid || server.exitCode !== null || server.signalCode !== null) {
+        throw new Error(`render: el servidor aislado terminó antes de estar listo (puerto ${port})`);
+      }
+      const timeout = AbortSignal.timeout(1000);
+      const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+      const res = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: requestSignal }).catch(() => null);
+      if (!res?.ok) return false;
+      const health = rec(await res.json().catch(() => null));
+      if (health.pid !== server.pid || health.instance !== env.JAV_INSTANCE_ID) {
+        throw new Error(`render: el puerto ${port} no responde con el servidor aislado`);
+      }
+      return true;
+    }, RENDER_LIMITS.serverMs, 100, signal);
 
     // CDP por pipe (descriptores 3 y 4), como el importador: sin puerto de depuración que otro proceso local pueda
     // abrir. Perfil temporal 0700 dentro de `tmp` (se borra al cerrar).
     const profile = join(tmp, "chrome");
     await mkdir(profile, { mode: 0o700 });
-    const chrome = spawn(
+    signal?.throwIfAborted();
+    const chrome = track(spawn(
       chromePath,
       [
         "--headless=new", "--remote-debugging-pipe", `--user-data-dir=${profile}`,
@@ -211,14 +259,17 @@ export async function startRenderSession(options: RenderSessionOptions = {}): Pr
         "--disable-extensions", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows", "about:blank",
       ],
       { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"], detached: process.platform !== "win32" },
-    );
-    children.push(chrome);
-    const client = createCdp(chrome.stdio[3] as Writable, chrome.stdio[4] as Readable);
+    ));
+    const input = chrome.stdio[3] as Writable;
+    const output = chrome.stdio[4] as Readable;
+    input.on("error", closeCdp);
+    output.on("error", closeCdp);
+    const client = createCdp(input, output);
     cdp = client;
-    const pageTarget = await until(async () => {
+    const pageTarget = await waitFor(async () => {
       const infos = (await client.send("Target.getTargets")).targetInfos;
       return (Array.isArray(infos) ? infos : []).map(rec).find((t) => t.type === "page") ?? null;
-    }, RENDER_LIMITS.serverMs, 100);
+    }, RENDER_LIMITS.serverMs, 100, signal);
     const sessionId = str((await client.send("Target.attachToTarget", { targetId: str(pageTarget.targetId), flatten: true })).sessionId);
     if (!sessionId) throw new Error("render: no se pudo abrir la pestaña de Chrome");
 
@@ -262,20 +313,22 @@ export async function startRenderSession(options: RenderSessionOptions = {}): Pr
     await send("Page.addScriptToEvaluateOnNewDocument", { source: HOOK });
     await send("Page.navigate", { url: `http://127.0.0.1:${port}/?view=editor` });
     // Editor listo: mundo pintado y socket del editor abierto (lo guarda el gancho en su primer `send`).
-    await until(
-      async () => (await evaluate(`!!document.querySelector('[data-jav-world]') && window.__javWcSocket?.readyState === 1`)) === true || null,
+    await waitFor(
+      async () => (await evaluate(`!!document.querySelector('[data-jav-world]') && window.__javWcSocket?.readyState === 1`).catch(() => null)) === true,
       RENDER_LIMITS.editorMs,
       50,
+      signal,
     );
-    await sleep(300);
+    await delay(300, undefined, { signal });
     const chromeVersion = str(await evaluate("navigator.userAgent")).match(/Chrome\/([\d.]+)/)?.[1] ?? "";
 
-    const rpc = async (method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> => {
+    const rpc = async (method: string, params: Record<string, unknown>, signal?: AbortSignal): Promise<Record<string, unknown>> => {
+      const timeout = AbortSignal.timeout(RENDER_LIMITS.exportMs);
       const res = await fetch(`http://127.0.0.1:${port}/api/rpc`, {
         method: "POST",
         headers: { "content-type": "application/json", "x-jav-client": "web-capture" },
         body: JSON.stringify({ method, params }),
-        signal: AbortSignal.timeout(RENDER_LIMITS.exportMs),
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       });
       const body = rec(await res.json());
       if (body.ok !== true) throw new Error(`render: rpc ${method}: ${str(body.error).slice(0, 300) || "falló"}`);
@@ -297,7 +350,7 @@ export async function startRenderSession(options: RenderSessionOptions = {}): Pr
       while (!reply) {
         signal?.throwIfAborted();
         if (Date.now() > deadline) throw new Error(`render: la importación de ${url} no respondió en ${RENDER_LIMITS.importMs} ms`);
-        await sleep(50);
+        await delay(50, undefined, { signal });
         const got = await evaluate(`window.__javWcIn ?? []`);
         msgs = (Array.isArray(got) ? got.map(rec) : []).map((m) => ({ type: str(m.type), ref: str(m.ref), step: str(m.step), raw: str(m.raw) }));
         reply = msgs.find((m) => m.type === "web:imported" && m.ref === ref);
@@ -325,11 +378,11 @@ export async function startRenderSession(options: RenderSessionOptions = {}): Pr
         signal?.throwIfAborted();
         await evaluate(`document.fonts.ready.then(() => true)`, 10_000).catch(() => null);
         try {
-          shot = await rpc("exportImage", { id: summary.id, format: "png", scale: 1, context: 0 });
+          shot = await rpc("exportImage", { id: summary.id, format: "png", scale: 1, context: 0 }, signal);
         } catch (e) {
           lastError = e instanceof Error ? e.message : String(e);
           if (Date.now() > exportDeadline) throw new Error(`render: no se pudo exportar el frame: ${lastError}`);
-          await sleep(250);
+          await delay(250, undefined, { signal });
         }
       }
       const exportMs = performance.now() - t1;
@@ -352,6 +405,7 @@ export async function startRenderSession(options: RenderSessionOptions = {}): Pr
     return { port, chromeVersion, render, close };
   } catch (err) {
     await close();
+    signal?.throwIfAborted();
     throw err;
   }
 }
