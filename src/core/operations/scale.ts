@@ -7,11 +7,12 @@ import { MAX_CREATED_PER_BATCH, MAX_OPS_PER_BATCH } from "./limits.ts";
 import type { Op } from "./ops.ts";
 import { countNodes } from "./batchReport.ts";
 import { cloneDocumentData } from "../model/clone.ts";
-import { compactShadows, compactStrokes, MAX_BLUR, shadowsOf, strokesOf } from "../model/paints.ts";
+import { compactFill, compactShadows, compactStrokes, MAX_BLUR, paintsOf, shadowsOf, strokesOf } from "../model/paints.ts";
+import { MAX_COORD } from "../model/vector.ts";
 import { isFreeChild } from "../model/layout.ts";
 import { layoutParentOf, slotHostId } from "../model/slots.ts";
 import { locate, walk } from "../model/tree.ts";
-import type { JavDocument, JavNode, NodeProps, NumValue, Padding, Shadow, Stroke, ThemeModes } from "../model/types.ts";
+import type { JavDocument, JavNode, NodeProps, NumValue, Padding, PaintProps, Shadow, Stroke, ThemeModes } from "../model/types.ts";
 import { expandInstance, resolveNumber } from "../render/resolve.ts";
 import { applyTheme, defaultModes, modesAt } from "../render/theme.ts";
 
@@ -35,6 +36,7 @@ const INSTANCE_SCALABLE = new Set<keyof NodeProps>([
   "minHeight",
   "maxHeight",
   "radius",
+  "fill",
   "stroke",
   "shadow",
   "gap",
@@ -129,6 +131,16 @@ export function scaleNodeProps(doc: JavDocument, node: JavNode, f: number, modes
     const r = scaleValue(doc, node.radius, f, modes, count, (v) => Math.max(0, v));
     if (r !== undefined) props.radius = r;
   }
+
+  const paints = paintsOf(node.fill);
+  const scaledPaints = paints.map(paint => {
+    if (!("tile" in paint) || !paint.tile) return paint;
+    const dimension = (n: number) => Math.min(MAX_COORD, Math.max(1, round2(n * f)));
+    const [w, h] = paint.tile;
+    const tile: [number, number] = [dimension(w), dimension(h)];
+    return tile[0] === w && tile[1] === h ? paint : { ...paint, tile };
+  });
+  if (scaledPaints.some((paint, i) => paint !== paints[i])) (props as PaintProps).fill = compactFill(scaledPaints)!;
 
   const strokes = strokesOf(raw.stroke as NodeProps["stroke"]);
   if (strokes.length) {
