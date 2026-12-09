@@ -136,7 +136,7 @@ function deepDom() {
 }
 
 /** Escritorio falso: contesta CDP con `reply` y aplica las órdenes de vista. */
-async function desktop(port: number, bridge: DesktopBridge, opts: { url?: string; failOpen?: boolean; pointer?: boolean; hit?: () => number | null; zoom?: number; sampleShape?: () => string; detached?: () => boolean; iframe?: boolean; movingBox?: () => number; deep?: ReturnType<typeof deepDom> } = {}): Promise<Desktop> {
+async function desktop(port: number, bridge: DesktopBridge, opts: { url?: string; failOpen?: boolean; pointer?: boolean; hit?: () => number | null; zoom?: number; sampleShape?: () => string; detached?: () => boolean; iframe?: boolean; movingBox?: () => number; unanswered?: Set<string>; deep?: ReturnType<typeof deepDom> } = {}): Promise<Desktop> {
   const token = randomBytes(32).toString("base64url");
   bridge.setToken(token);
   const ws = new WebSocket(`ws://127.0.0.1:${port}${DESKTOP_CAPTURE_PATH}`, { headers: { [DESKTOP_CAPTURE_TOKEN_HEADER]: token } });
@@ -163,6 +163,7 @@ async function desktop(port: number, bridge: DesktopBridge, opts: { url?: string
     if (msg.t !== "cmd") return;
     cmds.push(msg);
     const method = String(msg.method);
+    if (opts.unanswered?.has(method)) return;
     const params = (msg.params ?? {}) as CdpParams;
     let out: CdpParams | "raw";
     try {
@@ -1165,6 +1166,34 @@ test("la ruta conserva la hoja SVG y las claves solo sirven hasta el reemplazo o
   await waitFor(() => session.view().inspectionEnd === "escape");
   assert.equal(session.view().picked,false);
   d.ws.close();
+});
+
+test("cancelar una captura con selección libera la siguiente aunque el resaltado no responda", async () => {
+  const { port, bridge, session } = await harness();
+  const unanswered = new Set<string>();
+  const d = await desktop(port, bridge, { pointer: true, unanswered });
+  try {
+    const who = Symbol();
+    await session.open(who);
+    await session.inspectBody!(who);
+    unanswered.add("Overlay.hideHighlight");
+    unanswered.add("Overlay.highlightNode");
+    const start = d.cmds.length;
+    const ctrl = new AbortController();
+    const first = session.take(who, { region: "viewport" }, hooks(ctrl.signal));
+    await waitFor(() => d.cmds.slice(start).some(c => c.method === "Overlay.hideHighlight"));
+    ctrl.abort(new CaptureError("canceled"));
+    let settled = false;
+    const canceled = assert.rejects(first, isCode("canceled")).then(() => { settled = true; });
+    await waitFor(() => settled);
+    await canceled;
+    await waitFor(() => d.cmds.slice(start).some(c => c.method === "Overlay.highlightNode"));
+    unanswered.delete("Overlay.hideHighlight");
+    const retry = d.cmds.length;
+    assert.ok((await session.take(who, { region: "viewport" }, hooks())).tree);
+    const methods = d.cmds.slice(retry).map(c => c.method);
+    assert.ok(methods.indexOf("Overlay.hideHighlight") >= 0 && methods.indexOf("Overlay.hideHighlight") < methods.indexOf("Page.captureScreenshot"));
+  } finally { d.ws.close(); }
 });
 
 test("la etiqueta mide el borde CSS sin giro y conserva por separado la caja visual transformada", () => {

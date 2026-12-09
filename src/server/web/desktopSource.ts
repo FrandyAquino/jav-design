@@ -826,7 +826,8 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       if (running === run) running = null;
       await job?.close().catch(() => {});
       if (selection?.entries && picked === selection && state === "open" && !devtools && c === conn && !c.closed() && !picking && !parenting && !running)
-        await highlight(c, selection.backendNodeId).catch(() => {});
+        // El acuse es cosmético. La toma siguiente ya exigirá confirmar que se quitó el resaltado.
+        void highlight(c, selection.backendNodeId).catch(() => {});
     }
   }
 
