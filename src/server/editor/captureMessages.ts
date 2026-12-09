@@ -303,12 +303,12 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
     const out = captureFailureOf(err, signal.aborted);
     return out.code === "canceled" && !(typeof reason === "object" && reason !== null && userAborts.has(reason)) ? failure("stale") : out;
   };
-  /** Cierra la propuesta sin importar nada. `canceled` (la pidió la persona) no se empuja: el editor ya lo sabe. */
-  const discardPending = (ws: WebSocket, reason: CaptureProposalCloseReason | "canceled" = "stale") => {
+  /** El editor ya conoce sus propios descartes. Escape desde la vista nativa necesita un aviso. */
+  const discardPending = (ws: WebSocket, reason: CaptureProposalCloseReason = "stale", notify = reason !== "canceled") => {
     const p = removePending(ws);
     if (!p) return;
     p.finishReceipt?.({ ok: false, ...failure(reason === "expired" ? "timeout" : reason) });
-    if (reason !== "canceled") send(ws, { type: "capture:proposalClosed", id: p.id, reason });
+    if (notify) send(ws, { type: "capture:proposalClosed", id: p.id, reason });
   };
 
   /** «Elegir elemento» en curso por socket (F4-T4): `capture:cancel` con su `ref` lo cancela. */
@@ -553,7 +553,9 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
         };
         releaseEscape?.();
         releaseEscape = undefined;
-        p.releaseEscape = lane.desktop?.onTakeEscape?.(who, () => discardPending(ws, "canceled"));
+        p.releaseEscape = lane.desktop?.onTakeEscape?.(who, () => {
+          if (pendingPages.get(ws) === p) discardPending(ws, "canceled", true);
+        });
         pendingPages.set(ws, p);
         isProposal = true;
         body = proposalBody(p);

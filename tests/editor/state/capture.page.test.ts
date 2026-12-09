@@ -181,6 +181,18 @@ test("caduca el plazo de decisión: nada se importa, mensaje de tiempo agotado y
   assert.equal(ctx.out().filter((m) => m.type === "capture:decide" && m.accept === true).length, 0);
 });
 
+test("Escape en la vista nativa cierra solo la propuesta vigente sin error ni otra decisión", async t => {
+  const ctx = await setup(t);
+  await propose(ctx);
+  ctx.ws.reply({ type: "capture:proposalClosed", id: ID2, reason: "canceled" });
+  assert.equal(getCapture().pageProposal?.id, ID);
+  ctx.ws.reply({ type: "capture:proposalClosed", id: ID, reason: "canceled" });
+  assert.equal(getCapture().pageProposal, null);
+  assert.equal(getCapture().error, null);
+  assert.equal(getCapture().retry, null);
+  assert.equal(ctx.out().filter(m => m.type === "capture:decide").length, 0);
+});
+
 test("el servidor cierra la propuesta: «expired» y «stale» se explican distinto", async (t) => {
   const ctx = await setup(t);
   await propose(ctx);

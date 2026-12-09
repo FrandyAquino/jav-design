@@ -188,8 +188,8 @@ test("capture:proposalClosed: id de 32 hex y razón del catálogo; lo demás se 
   const id = "d".repeat(32);
   assert.equal(client.receive({ type: "capture:proposalClosed", id, reason: "expired" }), true);
   assert.equal(client.receive({ type: "capture:proposalClosed", id, reason: "stale" }), true);
-  assert.equal(client.receive({ type: "capture:proposalClosed", id, reason: "canceled" }), false);
+  assert.equal(client.receive({ type: "capture:proposalClosed", id, reason: "canceled" }), true);
   assert.equal(client.receive({ type: "capture:proposalClosed", id, reason: "<script>" }), false);
   assert.equal(client.receive({ type: "capture:proposalClosed", id: "x", reason: "expired" }), false);
-  assert.deepEqual(pushes, [{ type: "proposalClosed", id, reason: "expired" }, { type: "proposalClosed", id, reason: "stale" }]);
+  assert.deepEqual(pushes, [{ type: "proposalClosed", id, reason: "expired" }, { type: "proposalClosed", id, reason: "stale" }, { type: "proposalClosed", id, reason: "canceled" }]);
 });

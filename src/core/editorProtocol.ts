@@ -111,10 +111,10 @@ export const CAPTURE_ERROR_CODES: readonly CaptureErrorCode[] = Object.freeze([
 
 /**
  * Por qué el servidor cierra una propuesta de página parcial (`capture:proposalClosed.reason`): se acabó el tiempo de
- * decisión, o la vista/destino/dueño cambió. Una cancelación de la persona no se notifica: ya la conoce el editor.
+ * decisión, o la vista/destino/dueño cambió. Escape en la vista nativa también notifica el descarte manual al editor.
  */
-export type CaptureProposalCloseReason = "expired" | "stale";
-export const CAPTURE_PROPOSAL_CLOSE_REASONS: readonly CaptureProposalCloseReason[] = Object.freeze(["expired", "stale"]);
+export type CaptureProposalCloseReason = "expired" | "stale" | "canceled";
+export const CAPTURE_PROPOSAL_CLOSE_REASONS: readonly CaptureProposalCloseReason[] = Object.freeze(["expired", "stale", "canceled"]);
 
 // `CAPTURE_LIMITS` ya existe en core/agents/toolLimits.ts (topes de jav_screenshot): este se llama distinto.
 export const LIVE_CAPTURE_LIMITS = Object.freeze({

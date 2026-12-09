@@ -8,7 +8,7 @@ import type { JavNode } from "../../src/core/model/types.ts";
 import { walk } from "../../src/core/model/tree.ts";
 
 type Msg = Record<string, unknown>;
-interface Page { eval<T>(expression: string): Promise<T>; close(): void }
+interface Page { send<T>(method: string, params?: Msg): Promise<T>; eval<T>(expression: string): Promise<T>; close(): void }
 interface Context {
   editor: Page;
   fixture: string;
@@ -90,7 +90,7 @@ export async function checkFullPage({editor, fixture, origin, send, reply, lastS
 }
 
 /** El recorrido de la barra usa el cliente del editor, incluida la segunda decisión del usuario. */
-export async function checkFullPageDecisionUI({editor,fixture,send,reply,lastState}: Context & {editor: Page & {send<T>(method:string, params:Msg):Promise<T>}}, out:string) {
+export async function checkFullPageDecisionUI({editor,fixture,send,reply,lastState,openPage}: Context, out:string) {
   const url = fixture + "/m4-partial.html?mode=infinite&visit=ui";
   const previous = (await lastState())?.readiness as {generation: number};
   const {ref} = await send({type:"capture:navigate",url});
@@ -122,9 +122,22 @@ export async function checkFullPageDecisionUI({editor,fixture,send,reply,lastSta
   await writeFile(join(out, "decision-parcial.png"), Buffer.from(capture.data,"base64"));
   await click("Cancelar",dialog);
   await until("cierre tras cancelar", () => editor.eval<boolean>(`!document.querySelector('${dialog}')`));
+  const pick = await send({type:"capture:parent", action:"body"});
+  assert.ok((await reply("capture:picked", pick.ref)).m.ok);
+  await start();
+  const guest = await openPage(url);
+  const mark = await editor.eval<number>("window.__f4.msgs.length");
+  try {
+    await guest.send("Page.bringToFront");
+    for (const type of ["rawKeyDown", "keyUp"]) await guest.send("Input.dispatchKeyEvent", {
+      type, key:"Escape", code:"Escape", windowsVirtualKeyCode:27, nativeVirtualKeyCode: process.platform === "darwin" ? 53 : 27,
+    });
+    await until("cierre de la propuesta por Escape en la vista", () => editor.eval<boolean>(`!document.querySelector('${dialog}') &&
+      window.__f4.msgs.slice(${mark}).some(({m})=>m.type==='capture:proposalClosed' && m.reason==='canceled')`));
+  } finally { guest.close(); }
   await start();
   const prior = await editor.eval<number>("window.__f4.msgs.length");
   await click("Importar contenido disponible", dialog);
   await until("confirmación del frame desde la barra", () => editor.eval<boolean>(`window.__f4.msgs.slice(${prior}).some(({m}) => m.type==='capture:done' && m.ok && typeof m.id==='string')`));
-  return {canceled:true,accepted:true};
+  return {canceled:true,nativeEscape:true,accepted:true};
 }

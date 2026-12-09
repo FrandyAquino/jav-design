@@ -1200,7 +1200,7 @@ function revealWhenPresent(id: string, target: CaptureTarget): void {
 
 function onPush(push: CapturePush): void {
   if (push.type === "proposalClosed") {
-    if (state.pageProposal?.id === push.id) closePageProposal(push.reason, false);
+    if (state.pageProposal?.id === push.id) closePageProposal(push.reason === "canceled" ? "manual" : push.reason, false);
     return;
   }
   if (push.type === "state") {
