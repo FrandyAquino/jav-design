@@ -85,7 +85,42 @@ function beginPage(maxElements: number, maxPanes: number, maxSticky: number, max
   const viewportOverflow = bodyOverflowPropagates ? bodyStyle.overflowY : htmlStyle.overflowY;
   const documentScroll = root.scrollHeight > vh + 2 && !/^(hidden|clip)$/.test(viewportOverflow);
   const overlap = (r: DOMRect) => Math.max(0, Math.min(vw, r.right) - Math.max(0, r.left)) * Math.max(0, Math.min(vh, r.bottom) - Math.max(0, r.top));
+  const clientBox = (el: Element) => {
+    const r = el.getBoundingClientRect();
+    const left = r.left + el.clientLeft, top = r.top + el.clientTop;
+    return { left, top, right: left + el.clientWidth, bottom: top + el.clientHeight };
+  };
+  const paneClips = (el: Element): Set<Element> | null => {
+    const clips = new Set<Element>();
+    const pane = clientBox(el);
+    for (let p: Element | null = el; p && p !== root; p = composedParent(p)) {
+      const css = getComputedStyle(p);
+      if (p === el && (!/^(auto|scroll|overlay)$/.test(css.overflowY) || css.visibility !== "visible")) return null;
+      if ([css.transform, css.translate, css.rotate, css.scale, css.perspective, css.clipPath, css.maskImage].some(value => value !== "none") ||
+          css.contentVisibility === "hidden" || css.opacity === "0" || /\b(?:paint|strict|content)\b/.test(css.contain) ||
+          css.getPropertyValue("clip") !== "auto" && /^(absolute|fixed)$/.test(css.position)) return null;
+      if (p === el || p === body && bodyOverflowPropagates) continue;
+      const clipsX = css.overflowX !== "visible", clipsY = css.overflowY !== "visible";
+      if (!clipsX && !clipsY) continue;
+      // La carcasa puede crecer si encierra el scrollport completo y no tiene otro desbordamiento vertical.
+      // Al alargarla no se debe descubrir contenido que la propia carcasa mantiene debajo de su borde.
+      if (clipsY && (p.scrollTop !== 0 || p.scrollHeight > p.clientHeight) ||
+          [css.borderTopLeftRadius, css.borderTopRightRadius, css.borderBottomLeftRadius, css.borderBottomRightRadius]
+            .some(radius => radius.split(" ").some(value => parseFloat(value) !== 0)) ||
+          (css.overflowX === "clip" || css.overflowY === "clip") && css.overflowClipMargin !== "0px") return null;
+      const clip = clientBox(p);
+      // clientWidth/Height son enteros CSS. Compáralos con la misma precisión que el snapshot.
+      if (clipsX && (pane.left < clip.left - 1 || pane.right > clip.right + 1) ||
+          clipsY && (pane.top < clip.top - 1 || pane.bottom > clip.bottom + 1)) return null;
+      if (clipsY) clips.add(p);
+    }
+    const visual = window.visualViewport;
+    if (clips.size && visual && (pane.left < visual.offsetLeft - 1 || pane.right > visual.offsetLeft + visual.width + 1 ||
+        pane.top < visual.offsetTop - 1 || pane.bottom > visual.offsetTop + visual.height + 1)) return null;
+    return clips;
+  };
   let unsupportedPane = false;
+  let unsupportedMain = false;
   const scrollers: { el: Element; area: number; main: boolean }[] = [];
   // El viewport tiene prioridad. En una carcasa que lo bloquea, body puede ser un panel real.
   for (const el of documentScroll ? [] : scan()) {
@@ -96,18 +131,12 @@ function beginPage(maxElements: number, maxPanes: number, maxSticky: number, max
     const rect = el.getBoundingClientRect();
     const area = overlap(rect);
     if (area < vw * vh * 0.18) continue;
-    // Un panel oculto tras un recorte pequeño o transformado no puede ser el flujo principal de la página.
-    let usable = true;
-    for (let parent: Element | null = el; parent && parent !== root; parent = composedParent(parent)) {
-      const style = getComputedStyle(parent);
-      if (style.transform !== "none" || style.contentVisibility === "hidden" || style.clipPath !== "none" ||
-          (parent !== el && parent !== body && /^(clip|hidden)$/.test(style.overflowY))) {
-        usable = false;
-        break;
-      }
-    }
-    if (!usable && area >= vw * vh * 0.4) unsupportedPane = true;
-    if (usable) scrollers.push({ el, area, main: el.localName === "main" || el.getAttribute("role") === "main" || !!el.querySelector("main,[role=main]") });
+    const main = el.localName === "main" || el.getAttribute("role") === "main" || !!el.querySelector("main,[role=main]");
+    const usable = paneClips(el) !== null;
+    if (!usable) {
+      if (main || area >= vw * vh * 0.4) unsupportedPane = true;
+      if (main) unsupportedMain = true;
+    } else scrollers.push({ el, area, main });
   }
   scrollers.sort((a, b) => Number(b.main) - Number(a.main) || b.area - a.area || b.el.scrollHeight - a.el.scrollHeight);
   const scrollElements = new Set(scrollers.map(c => c.el));
@@ -120,7 +149,7 @@ function beginPage(maxElements: number, maxPanes: number, maxSticky: number, max
   const rivals = first ? candidates.slice(1).filter(c => c.area >= first.area * 0.55) : [];
   const ambiguous = !!first && rivals.length > 0 && (!first.main || rivals.some(c => c.main));
   if (!documentScroll && ambiguous) state.panes = [first!, ...rivals].slice(0, maxPanes).map(c => c.el);
-  else if (!documentScroll && first && (first.main || first.area >= vw * vh * 0.45)) state.owner = first.el;
+  else if (!documentScroll && first && (first.main || !unsupportedMain && first.area >= vw * vh * 0.45)) state.owner = first.el;
   const extraPanes = !documentScroll && !state.owner && !state.panes.length && first ? [first.el] : [];
   if (extraPanes.length) state.panes = extraPanes;
   if (documentScroll) state.owner = root;
@@ -249,7 +278,8 @@ function beginPage(maxElements: number, maxPanes: number, maxSticky: number, max
     let observedStart = owner?.scrollTop ?? 0;
     let observedEnd = observedStart + (owner?.clientHeight ?? vh);
     let virtual = false;
-    const unsupportedScroll = !!owner && (owner.scrollTop < 0 || getComputedStyle(owner).flexDirection === "column-reverse");
+    const unsupportedScroll = !!owner && (owner.scrollTop < 0 || getComputedStyle(owner).flexDirection === "column-reverse" ||
+      owner !== root && paneClips(owner) === null);
     const isFeed = () => !!owner && (owner.matches('[role="feed"],[aria-busy="true"]') || !!owner.querySelector('[role="feed"]'));
     if (owner) {
       const canPrepare = prepare && !unsupportedScroll && observedStart < maxHeight && owner instanceof HTMLElement;
@@ -316,26 +346,27 @@ function beginPage(maxElements: number, maxPanes: number, maxSticky: number, max
     if (!current() || !state.active || state.interrupted) return null;
 
     const reasons: string[] = [];
-    const geometryIncomplete = unsupportedScroll || unsupportedPane && !owner;
     const prefix = observedStart <= 1 ? Math.min(maxHeight, observedEnd) : 0;
     const bounded = (feed: boolean) => prepare && (feed || grew && !endEstablished);
+    const expandedClips = owner && owner !== root ? paneClips(owner) : undefined;
+    let geometryIncomplete = unsupportedScroll || expandedClips === null || unsupportedPane && !owner;
     const needsFallback = (bounded: boolean) => virtual || otherPanes || geometryIncomplete || !!owner && bounded && prefix < owner.clientHeight;
     const imageBounded = bounded(isFeed());
     const imageFallback = needsFallback(imageBounded);
     const capacity = owner && owner !== root ? maxHeight - Math.max(0, vh - owner.clientHeight) : maxHeight;
-    const expandsBody = !!owner && owner !== root && !imageFallback;
     const visible = owner?.getBoundingClientRect();
     const eligible = (el: Element) => {
       if (!(el instanceof HTMLImageElement) || el.loading !== "lazy" || !el.isConnected) return false;
       const r = el.getBoundingClientRect();
       if (!el.getClientRects().length) return false;
+      const inExpandedPane = !!owner && owner !== root && !imageFallback && within(el, owner);
       for (let p = composedParent(el); p && p !== html; p = composedParent(p)) {
         const css = getComputedStyle(p);
         if (css.visibility === "hidden" || css.contentVisibility === "hidden" || css.opacity === "0") return false;
         if (css.overflowY === "visible" && css.overflowX === "visible") continue;
         const clip = p.getBoundingClientRect();
         if (css.overflowX !== "visible" && (r.right <= clip.left || r.left >= clip.right)) return false;
-        if (!(p === owner && !imageFallback || p === root || p === body && (bodyOverflowPropagates || expandsBody)) &&
+        if (!(p === root || p === body && bodyOverflowPropagates || inExpandedPane && (p === owner || expandedClips?.has(p))) &&
             css.overflowY !== "visible" && (r.bottom <= clip.top || r.top >= clip.bottom)) return false;
       }
       if (imageFallback) return overlap(r) > 0;
@@ -355,6 +386,7 @@ function beginPage(maxElements: number, maxPanes: number, maxSticky: number, max
     const deadline = performance.now() + waitMs;
     while (current() && !state.interrupted && performance.now() < deadline && state.forced.some(i => !i.decoded && !i.failed)) await sleep(40);
     if (!current() || state.interrupted || root.clientWidth !== vw || root.clientHeight !== vh || owner && !owner.isConnected) return null;
+    if (owner && owner !== root && paneClips(owner) === null) geometryIncomplete = true;
 
     const feed = isFeed();
     const restrictToPrefix = bounded(feed);
@@ -399,8 +431,10 @@ function beginPage(maxElements: number, maxPanes: number, maxSticky: number, max
           seen.add(el);
           const r = el.getBoundingClientRect(), css = getComputedStyle(el);
           signature.push(el, composedParent(el), r.x, r.y, r.width, r.height, el.clientWidth, el.clientHeight,
-            el.scrollLeft, el.scrollTop, el.scrollWidth, el.scrollHeight, css.overflowX, css.overflowY,
-            css.position, css.top, css.bottom, css.transform, css.clipPath, css.display, css.contain);
+            el.clientLeft, el.clientTop, el.scrollLeft, el.scrollTop, el.scrollWidth, el.scrollHeight, css.overflowX, css.overflowY,
+            css.position, css.top, css.bottom, css.transform, css.translate, css.rotate, css.scale, css.perspective,
+            css.clipPath, css.maskImage, css.getPropertyValue("clip"), css.display, css.contain, css.contentVisibility, css.opacity,
+            css.borderTopLeftRadius, css.borderTopRightRadius, css.borderBottomLeftRadius, css.borderBottomRightRadius, css.overflowClipMargin);
         }
       }
       return signature;

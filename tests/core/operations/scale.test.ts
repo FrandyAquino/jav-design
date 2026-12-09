@@ -34,6 +34,17 @@ test("límites exportados", () => {
   assert.equal(SCALE_MAX, 100);
 });
 
+test("K escala la celda del fondo de puntos junto con la tarjeta", () => {
+  const paint = { type: "radial" as const, tile: [5, 5] as [number, number], stops: ["#999", "#fff"] };
+  const doc = docWith({ type: "frame", id: "card", width: 100, height: 50, fill: [paint, "#fff"] });
+  const bounds = { card: { x: 0, y: 0, w: 100, h: 50 } };
+  const { ops } = scaleOps(doc, ["card"], bounds, { x: 0, y: 0 }, 2, identity);
+  const card = locate(applyOps(doc, ops).doc, "card")!.node;
+  assert.equal(card.width, 200);
+  assert.deepEqual(card.fill, [{ ...paint, tile: [10, 10] }, "#fff"]);
+  assert.equal(props(doc, card, 1).props.fill, undefined);
+});
+
 test("rect: radio, borde y sombra × 1.5", () => {
   const doc = starterDocument();
   const r = props(doc, { width: 100, height: 40, radius: 8, stroke: { color: "#000", width: 2 }, shadow: { x: 0, y: 4, blur: 12, spread: 2, color: "#0003" } }, 1.5);

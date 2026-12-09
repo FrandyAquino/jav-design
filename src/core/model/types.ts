@@ -78,6 +78,7 @@ export interface GradientStop {
   color: string;
   position: number;
 }
+export const GRADIENT_COLOR_SPACES = ["srgb", "srgb-linear", "oklab", "oklch"] as const;
 export interface GradientPaint extends PaintBase {
   type: "linear" | "radial" | "angular";
   /** 2–16. Un string es una parada sin posición: las de la lista se reparten a partes iguales (forma compacta). */
@@ -86,8 +87,12 @@ export interface GradientPaint extends PaintBase {
   angle?: number;
   /** Centro en fracción de la caja (0–1). Radial y angular. Ausente = [0.5, 0.5]. */
   center?: [number, number];
-  /** Radios de la elipse en fracción del ancho y del alto (0–4). Solo radial. Ausente = [0.5, 0.5] (toca los bordes). */
+  /** Radios de la elipse en fracción de la caja o celda (0–4). Solo radial. Ausente = [0.5, 0.5]. */
   size?: [number, number];
+  /** Tamaño de la celda en px CSS, repetida desde la esquina superior izquierda. */
+  tile?: [number, number];
+  /** Espacio de interpolación. Ausente = comportamiento CSS de los colores de las paradas. */
+  colorSpace?: (typeof GRADIENT_COLOR_SPACES)[number];
 }
 export interface ImagePaint extends PaintBase {
   type: "image";

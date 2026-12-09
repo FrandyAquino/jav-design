@@ -6,7 +6,8 @@ import type { RenderResources } from "./resources.ts";
  */
 import { blendOf, px } from "./cssPrimitives.ts";
 import { isCssGradient, MAX_BLUR, paintsOf, shadowsOf, stopsOf, strokesOf } from "../model/paints.ts";
-import type { GradientPaint, ImageCrop, JavNode, Paint, PaintProps, Shadow, Stroke, StrokeSide, ThemeModes } from "../model/types.ts";
+import { GRADIENT_COLOR_SPACES, type GradientPaint, type ImageCrop, type JavNode, type Paint, type PaintProps, type Shadow, type Stroke, type StrokeSide, type ThemeModes } from "../model/types.ts";
+import { MAX_COORD } from "../model/vector.ts";
 import { isSafeSrc } from "../model/safe.ts";
 import { cropBackground, isValidCrop } from "../model/crop.ts";
 import { MISSING_COLOR, resolveColor, resolveNumber, resolveValue } from "./resolve.ts";
@@ -62,19 +63,20 @@ const pairOf = (v: unknown, min: number, max: number): [number, number] => {
 
 /** Degradado CSS de una pintura (D3), con las paradas ordenadas y la opacidad aplicada a cada color. */
 export function gradientCss(p: GradientPaint, fmt: ColorFormat, opacity = 1): string {
+  const space = p.colorSpace && GRADIENT_COLOR_SPACES.includes(p.colorSpace) ? ` in ${p.colorSpace}` : "";
   const stops = stopsOf(p)
     .map((s) => `${withOpacity(stopColor(s.color, fmt), opacity)} ${pct(clamp(finite(s.position, 0), 0, 1))}`)
     .join(", ");
   if (p.type === "radial") {
     const [w, h] = pairOf(p.size, 0, 4);
     const [cx, cy] = pairOf(p.center, 0, 1);
-    return `radial-gradient(${pct(w)} ${pct(h)} at ${pct(cx)} ${pct(cy)}, ${stops})`;
+    return `radial-gradient(${pct(w)} ${pct(h)} at ${pct(cx)} ${pct(cy)}${space}, ${stops})`;
   }
   if (p.type === "angular") {
     const [cx, cy] = pairOf(p.center, 0, 1);
-    return `conic-gradient(from ${angleOf(p.angle, 0)}deg at ${pct(cx)} ${pct(cy)}, ${stops})`;
+    return `conic-gradient(from ${angleOf(p.angle, 0)}deg at ${pct(cx)} ${pct(cy)}${space}, ${stops})`;
   }
-  return `linear-gradient(${angleOf(p.angle, 180)}deg, ${stops})`;
+  return `linear-gradient(${angleOf(p.angle, 180)}deg${space}, ${stops})`;
 }
 
 const FIT_SIZE: Record<string, string> = { cover: "cover", contain: "contain", stretch: "100% 100%" };
@@ -114,8 +116,12 @@ export function paintLayerCss(paint: Paint, fmt: ColorFormat, srcOk: (s: string)
     }
     case "linear":
     case "radial":
-    case "angular":
-      return gradientCss(paint, fmt, o);
+    case "angular": {
+      const gradient = gradientCss(paint, fmt, o);
+      if (!paint.tile) return gradient;
+      const [width, height] = pairOf(paint.tile, 1, MAX_COORD);
+      return `${gradient} 0 0 / ${px(width)} ${px(height)} repeat border-box`;
+    }
     case "image": {
       const src = typeof paint.src === "string" ? srcOk(paint.src) : undefined;
       return src ? imageLayer(src, paint.fit, paint.position) : null;

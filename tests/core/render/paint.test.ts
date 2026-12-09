@@ -46,6 +46,17 @@ test("degradados: lineal, radial con centro y tamaño, angular con from", () => 
   assert.equal(gradientCss({ type: "linear", stops: ["#000", "#fff"] }, id, 0.4), "linear-gradient(180deg, color-mix(in srgb, #000 40%, transparent) 0%, color-mix(in srgb, #fff 40%, transparent) 100%)");
 });
 
+test("el degradado en mosaico conserva tamaño e interpolación como capa del fondo", () => {
+  const paint = { type: "radial", tile: [5, 5], size: [0.7, 0.7], colorSpace: "oklab", stops: [
+    { color: "#0a0a0a1c", position: 0.2 }, { color: "#00000000", position: 0.23 },
+  ] } as const;
+  const n = node({ id: "tarjeta", type: "rect", fill: [
+    { ...paint, tile: [...paint.tile], size: [...paint.size], stops: [...paint.stops] }, "#ffffff",
+  ] });
+  assert.equal(fillCss(d, n, undefined, id).background,
+    "radial-gradient(70% 70% at 50% 50% in oklab, #0a0a0a1c 20%, #00000000 23%) 0 0 / 5px 5px repeat border-box, linear-gradient(#ffffff, #ffffff)");
+});
+
 test("imagen en los tres ajustes; src no válido se omite", () => {
   const ok = (s: string) => s;
   assert.equal(paintLayerCss({ type: "image", src: IMG }, id, ok), `url("${IMG}") center / cover no-repeat`);

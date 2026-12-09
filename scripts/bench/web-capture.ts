@@ -61,6 +61,10 @@ export const BENCH_ONLY_FIXTURES: readonly ManifestFixture[] = Object.freeze([
    * casi no tienen envoltorios. Regiones para `check-web-capture.ts --fixture envoltorios` (sin presupuesto propio).
    */
   { name: "envoltorios", file: "bench/envoltorios.html", device: "desktop", regions: ["cabecera", "tarjetas", "lista"], target: [], canary: true },
+  {
+    name: "dashboard-metrics", file: "dashboard-metrics.html", device: "desktop", canary: false, target: [],
+    regions: ["tarjeta", "icono", "metrica"].flatMap((region) => [1, 2, 3, 4].map((n) => `${region}-${n}`)),
+  },
 ]);
 const MAX_WARMUP = 20;
 

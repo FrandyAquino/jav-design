@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
 import { statSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
+import { walk as walkLayers } from "../../../src/core/model/tree.ts";
+import type { JavNode } from "../../../src/core/model/types.ts";
 import type { WebNode } from "../../../src/core/web/webTree.ts";
+import { createCaptureRpc } from "../../../src/server/api/captureRpc.ts";
+import { createRpc } from "../../../src/server/api/rpc.ts";
+import { createWebCommit } from "../../../src/server/api/webCommit.ts";
+import { AttachmentStore } from "../../../src/server/storage/attachments.ts";
+import { DocStore } from "../../../src/server/storage/documents.ts";
 import { createRawCdp, type CdpParams, type RawCdpClient } from "../../../src/server/web/cdp.ts";
 import { launchChrome } from "../../../src/server/web/chrome.ts";
 import { createDecoderPool } from "../../../src/server/web/decoderPool.ts";
@@ -71,6 +81,143 @@ function* walk(node: WebNode): Generator<WebNode> {
 }
 
 const texts = (root: WebNode) => [...walk(root)].flatMap(node => node.k === "text" ? [node.text] : []);
+
+const DASHBOARD_SHELL = `
+  <style>
+    #shell { position:relative; display:flex; box-sizing:border-box; height:100svh; padding-top:40px; overflow:hidden; background:#eee }
+    #sidebar { width:200px; flex:none; overflow-y:auto; background:#ddd }
+    #main { flex:1; min-height:0; min-width:0; overflow-x:clip; overflow-y:auto; background:#fff }
+    header { position:sticky; top:0; height:40px; background:#cfc }
+    footer { height:40px; background:#ecc }
+    #mask { height:30px; overflow:clip; display:flow-root }
+  </style>
+  <div id="shell">
+    <aside id="sidebar"><p>Lateral visible</p><div style="height:1400px"></div><p>Lateral oculto</p></aside>
+    <main id="main">
+      <header>Cabecera del panel</header>
+      <div style="height:500px"></div><p>Sección visible</p>
+      <div id="mask"><p style="margin-top:95px">Oculto por máscara interna</p></div>
+      <div style="height:800px"></div><footer>Pie del panel</footer>
+    </main>
+  </div>`;
+
+test("Chrome: proyecta el panel principal visible dentro de la carcasa sin expandir el lateral", withChrome, async () => {
+  await withPage(async page => {
+    await page.load(DASHBOARD_SHELL);
+    const top = await page.capture();
+    const source = await page.evaluate<{ height: number; footerY: number }>(`(() => {
+      const pane = document.querySelector("#main");
+      pane.scrollTop = 360;
+      return {height: pane.scrollHeight + 40, footerY: document.querySelector("footer").getBoundingClientRect().top + pane.scrollTop};
+    })()`);
+    const middle = await page.capture();
+    for (const out of [top, middle]) {
+      const root = out.v2.tree.root;
+      const nodes = [...walk(root)];
+      assert.deepEqual(out.page!.coverage.reasons, []);
+      assert.equal(root.box.h, source.height);
+      assert.equal(nodes.find(node => node.k === "box" && node.tag === "footer")?.box.y, source.footerY);
+      const sidebar = nodes.find(node => node.k === "box" && node.tag === "aside");
+      assert.equal(sidebar?.box.h, 560);
+      assert.equal(sidebar?.k === "box" && sidebar.style.clipsContent, true);
+      assert.deepEqual(texts(root).sort(), ["Cabecera del panel", "Lateral visible", "Pie del panel", "Sección visible"]);
+    }
+    assert.deepEqual(await page.evaluate("[scrollY, document.querySelector('#main').scrollTop, document.querySelector('#sidebar').scrollTop]"), [0, 360, 0]);
+  });
+});
+
+test("Chrome: una carcasa que recorta el scrollport o contenido ajeno conserva cobertura parcial", withChrome, async () => {
+  await withPage(async page => {
+    for (const addition of [
+      '<style>#main { min-height:640px }</style>',
+      '<style>#shell { overflow:clip } #main { min-height:640px }</style>',
+      '<style>#shell::after { content:"Oculto debajo"; position:absolute; top:680px }</style>',
+      '<style>#shell { clip-path:inset(0 20px 0 0) }</style>',
+    ]) {
+      await page.load(DASHBOARD_SHELL + addition);
+      await page.evaluate("document.querySelector('#main').scrollTop=360");
+      const out = await page.capture();
+      assert.ok(out.page!.coverage.reasons.includes("geometry"), addition);
+      assert.equal(out.v2.tree.root.box.h, viewport.height);
+      assert.ok(!texts(out.v2.tree.root).some(text => /Pie del panel|oculto|Oculto/.test(text)));
+    }
+  });
+});
+
+test("Chrome: rechaza un recorte transitorio de la carcasa o del panel grabado en el snapshot", withChrome, async () => {
+  await withPage(async page => {
+    for (const [property, value] of [["shell.style.maxHeight", "500px"], ["main.style.overflowY", "hidden"]]) {
+      await page.load(DASHBOARD_SHELL + "<style>#main { min-height:560px }</style>");
+      await page.evaluate("document.querySelector('#main').scrollTop=360");
+      await assert.rejects(page.capture({
+        beforeRaw: () => page.evaluate(`${property}=${JSON.stringify(value)}`),
+        afterRaw: () => page.evaluate(`${property}=""`),
+      }), { code: "convert" }, property);
+    }
+  });
+});
+
+test("Chrome: inserta el pie editable y conserva el lateral recortado en el documento", withChrome, async () => {
+  await withPage(async page => {
+    await page.load(DASHBOARD_SHELL);
+    const source = await page.evaluate<number>(`(() => {
+      const pane = document.querySelector("#main");
+      pane.scrollTop = 360;
+      return pane.scrollHeight + 40;
+    })()`);
+    const dir = await mkdtemp(join(tmpdir(), "jav-carcasa-"));
+    const store = new DocStore(dir);
+    try {
+      await store.init();
+      const docId = await store.create("Carcasa M4", "blank");
+      await store.activate(docId);
+      const attachments = new AttachmentStore(dir);
+      await attachments.init();
+      const rpc = createRpc(store, { connected: () => false, request: async () => null }, attachments);
+      const capture = createCaptureRpc({
+        enabled: true,
+        findSpace: p => rpc.findSpace!(p),
+        commit: createWebCommit({ batch: p => rpc.batch!(p), attachments }),
+        session: {
+          async take() {
+            const live = await page.capture();
+            return { ...live.v2, page: live.page, host: "web", viewport: live.viewport, blocked: 0,
+              notes: live.notes, images: new Map(), fonts: [] };
+          },
+        },
+      });
+      const pageId = store.activePage(docId);
+      const result = await capture.take(Symbol("dueño"), { region: "page", delayMs: 0, componentize: false },
+        { docId, pageId }, { signal: new AbortController().signal });
+      const roots = (await store.get(docId)).pages[0]!.children;
+      assert.equal(roots.length, 1);
+      const root = roots[0]!;
+      assert.equal(root.id, result.id);
+      assert.equal(root.height, source);
+      const content: string[] = [];
+      const parents = new Map<JavNode, JavNode | null>();
+      let sidebar: JavNode | undefined;
+      walkLayers([root], (node, parent) => {
+        parents.set(node, parent);
+        if (node.type !== "text" || !node.text) return;
+        content.push(node.text);
+        if (node.text === "Lateral visible") sidebar = node;
+      });
+      assert.deepEqual(content.sort(), ["Cabecera del panel", "Lateral visible", "Pie del panel", "Sección visible"]);
+      assert.ok(sidebar);
+      const clipHeights: JavNode["height"][] = [];
+      for (let ancestor = parents.get(sidebar); ancestor && ancestor !== root; ancestor = parents.get(ancestor)) {
+        if (ancestor.clip) clipHeights.push(ancestor.height);
+      }
+      assert.deepEqual(clipHeights, [560, source], "los recortes del lateral y la carcasa sobreviven a la conversión");
+      assert.equal(store.undo(docId, "Tú"), true);
+      assert.deepEqual((await store.get(docId)).pages[0]!.children, []);
+    } finally {
+      await store.flush();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
 
 test("Chrome: body encierra la página y la tabla conserva su scroll, sus sticky y su recorte", withChrome, async () => {
   await withPage(async page => {
@@ -146,13 +293,19 @@ test("Chrome: rápido y preparación desde el fondo conservan todo el contenido 
 
 test("Chrome: prepara las imágenes montadas del panel detrás del recorte de la carcasa", withChrome, async () => {
   await withPage(async page => {
-    await page.load(`<style>html,body,main{height:100%}html,body{overflow:hidden}main{overflow:auto}</style>
-      <main><div style="height:1800px"></div><img id="photo" loading="lazy" width="32" height="32"
-      src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3C/svg%3E"></main>`);
-    const out = await page.capture();
-    assert.deepEqual(out.notes, ["lazyForced"]);
-    assert.deepEqual(out.page!.coverage.reasons, []);
-    assert.deepEqual(await page.evaluate("[document.querySelector('main').scrollTop,photo.loading]"), [0, "lazy"]);
+    const image = `<img id="photo" loading="lazy" width="32" height="32"
+      src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3C/svg%3E">`;
+    for (const html of [
+      `<style>html,body,main{height:100%}html,body{overflow:hidden}main{overflow:auto}</style>
+        <main><div style="height:1800px"></div>${image}</main>`,
+      DASHBOARD_SHELL.replace("</main>", image + "</main>") + "<style>#shell { overflow:clip }</style>",
+    ]) {
+      await page.load(html);
+      const out = await page.capture();
+      assert.deepEqual(out.notes, ["lazyForced"]);
+      assert.deepEqual(out.page!.coverage.reasons, []);
+      assert.deepEqual(await page.evaluate("[document.querySelector('main').scrollTop,photo.loading]"), [0, "lazy"]);
+    }
   });
 });
 

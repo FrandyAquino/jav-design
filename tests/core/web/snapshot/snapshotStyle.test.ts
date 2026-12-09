@@ -225,6 +225,38 @@ test("degradado editable: conserva ángulo, transparencia y paradas explícitas"
   assert.equal(r.painted, true);
 });
 
+test("la celda radial se mide en px del mosaico y conserva sus puntos con alfa", () => {
+  const { style } = webStyleOf(one({
+    "background-color": "rgb(255, 255, 255)",
+    "background-image": "radial-gradient(circle, oklch(0.145 0 0 / 0.11) 0.7px, rgba(0, 0, 0, 0) 0.8px)",
+    "background-size": "5px 5px",
+    "background-repeat": "repeat",
+    "background-position-x": "0%",
+    "background-position-y": "0%",
+    "background-origin": "padding-box",
+    "background-clip": "border-box",
+  }, [0, 0, 288, 176]), 1);
+  assert.equal(style.issues, undefined);
+  const paint = style.backgrounds?.[0];
+  assert.ok(paint?.type === "radial");
+  assert.deepEqual(paint.tile, [5, 5]);
+  assert.deepEqual(paint.stops, [
+    { color: "#0a0a0a1c", position: 0.7 / Math.hypot(2.5, 2.5) },
+    { color: "#00000000", position: 0.8 / Math.hypot(2.5, 2.5) },
+  ]);
+});
+
+test("la franja Tailwind conserva dirección, interpolación y alfa de los colores computados", () => {
+  const background = "linear-gradient(to top in oklab, rgb(255, 255, 255) 0%, oklab(0.999994 0.0000455677 0.0000200868 / 0.8) 50%, rgba(0, 0, 0, 0) 100%)";
+  const { style } = webStyleOf(one({ "background-image": background }), 1);
+  assert.equal(style.issues, undefined);
+  assert.deepEqual(style.backgrounds?.[0], {
+    type: "linear", angle: 0, colorSpace: "oklab", stops: [
+      { color: "#ffffff", position: 0 }, { color: "#ffffffcc", position: 0.5 }, { color: "#00000000", position: 1 },
+    ],
+  });
+});
+
 test("radial en píxeles, cónico con giro y dirección de esquina en una caja no cuadrada", () => {
   const paint = (image: string) => webStyleOf(one({ "background-image": image }, [0, 0, 160, 80]), 1).style.backgrounds?.[0];
   assert.deepEqual(paint("radial-gradient(circle closest-side at 25% 50%, red 20px, blue)"), {

@@ -38,6 +38,31 @@ test("v2: se acepta y conserva la versión; otras versiones siguen siendo invál
   }
 });
 
+test("v2 · el mosaico y la interpolación del degradado se validan antes de convertir", () => {
+  const paint = {
+    type: "radial", size: [0.7, 0.7], tile: [5, 5], colorSpace: "oklab",
+    stops: [{ color: "#0a0a0a1c", position: 0.2 }, { color: "#00000000", position: 0.23 }],
+  };
+  const style = (input: unknown) => {
+    const { node } = one({
+      k: "box", tag: "article", box: { x: 0, y: 0, w: 288, h: 176 },
+      style: { bg: "#ffffff", backgrounds: [input] }, children: [],
+    });
+    assert.ok(node?.k === "box");
+    return node.style;
+  };
+  assert.deepEqual(style(paint).backgrounds, [paint]);
+  for (const input of [
+    { ...paint, tile: [0, 5] }, { ...paint, tile: [5, 1e9] }, { ...paint, tile: [5, Infinity] },
+    { ...paint, colorSpace: "oklab) url(https://example.invalid/" },
+  ]) {
+    const rejected = style(input);
+    assert.equal(rejected.backgrounds, undefined);
+    assert.deepEqual(rejected.issues, ["background"]);
+    assert.equal(rejected.bg, "#ffffff");
+  }
+});
+
 test("v2 · rot: se normaliza a (−180, 180] y lo despreciable se descarta", () => {
   assert.equal(one(text({ rot: 12 })).node?.rot, 12);
   assert.equal(one(text({ rot: -30 })).node?.rot, -30);

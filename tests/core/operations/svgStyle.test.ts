@@ -1,7 +1,21 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseSvgColor, parseSvgCss } from "../../../src/core/operations/svgStyle.ts";
+import { parseSvgColor, parseSvgCss, toHex } from "../../../src/core/operations/svgStyle.ts";
 import { svgToNode } from "../../../src/core/operations/svgImport.ts";
+
+test("los iconos de trazo conservan los colores CSS lab D50 y su alfa", () => {
+  for (const [css, hex] of [
+    ["lab(2.75381% 0 0)", "#0A0A0A"],
+    ["lab(48.496% 0 0)", "#737373"],
+    ["lab(7.78201% -.0000149012 0)", "#171717"],
+    ["lab(50% 0 0)", "#777777"],
+    ["lab(54.2917 80.8125 69.8851 / 50%)", "#FF000080"],
+    ["lab(54.2917% 64.65% 55.90808%)", "#FF0000"],
+  ] as const) assert.equal(toHex(parseSvgColor(css)!, 1), hex);
+  const result = svgToNode('<svg viewBox="0 0 24 24" fill="none" stroke="lab(50% 0 0)"><path d="M2 2L22 22"/></svg>');
+  assert.deepEqual(result.warnings, []);
+  assert.equal((result.node.children?.[0]?.stroke as { color: string }).color, "#777777");
+});
 
 test("el límite de reglas también cuenta los selectores de una lista", () => {
   const counters = { styleRules: false };

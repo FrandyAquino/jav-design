@@ -28,7 +28,7 @@ import { devAnnotationProblem, devHandoffPropProblem, DEV_ANNOTATION_MAX } from 
 import { codeConnectProblem, codeConnectPropProblem, checkCodeConnect } from './codeConnect.ts';
 import { MAX_AXIS_VALUES, MAX_VARIANT_AXES, VARIANT_NAME_MAX } from "./componentVariants.ts";
 import { MAX_COMPONENT_PROPS, MAX_PROP_TEXT, MAX_SWAP_PREFERRED, PROP_ID, RESERVED_PROP_IDS, repairComponentModel } from "./componentProps.ts";
-import { BLEND_MODES, EXPORT_FORMATS, EXPORT_SCALES } from "./types.ts";
+import { BLEND_MODES, EXPORT_FORMATS, EXPORT_SCALES, GRADIENT_COLOR_SPACES } from "./types.ts";
 import { LibrariesSchema, LibraryInfoSchema, LibraryRefSchema, PageLibrarySchema, repairLibraries } from "../library/shared.ts";
 import { STATIC_SEMANTICS } from "./types.ts";
 import type { DocumentFont, JavDocument, JavDocumentV1, JavNode, JavPage, NodeProps, NodeType, StrokeSide, ThemeAxis, Variable } from "./types.ts";
@@ -137,12 +137,15 @@ const stopSchema = byShape((v) =>
 const imagePosition = z.tuple([unit("position"), unit("position")]);
 const paintBase = { opacity: unit("opacity").optional(), blendMode: blendMode.optional(), visible: z.boolean().optional() };
 const STOPS_MESSAGE = `entre 2 y ${MAX_STOPS} paradas`;
+const tileDimension = z.number().min(1).max(MAX_COORD);
 const gradientShape = {
   ...paintBase,
   stops: z.array(stopSchema, { error: STOPS_MESSAGE }).min(2, STOPS_MESSAGE).max(MAX_STOPS, STOPS_MESSAGE),
   angle: z.number().optional(),
   center: z.tuple([unit("center"), unit("center")]).optional(),
   size: z.tuple([z.number().gt(0, "size: entre 0 y 4").max(4, "size: entre 0 y 4"), z.number().gt(0, "size: entre 0 y 4").max(4, "size: entre 0 y 4")]).optional(),
+  tile: z.tuple([tileDimension, tileDimension]).optional(),
+  colorSpace: z.enum(GRADIENT_COLOR_SPACES).optional(),
 };
 const PAINT_SCHEMAS: Record<string, z.ZodType> = {
   solid: z.object({ ...paintBase, type: z.literal("solid"), color }).strict(),

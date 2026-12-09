@@ -111,6 +111,20 @@ function oklabToRgb(L: number, a: number, b: number): [number, number, number] {
   ];
 }
 
+/** CSS lab() usa blanco D50. La matriz incluye la adaptación de Bradford a D65 antes de sRGB. */
+function labToRgb(lightness: number, a: number, b: number): [number, number, number] {
+  const f = (clamp(lightness, 0, 100) + 16) / 116;
+  const inverse = (v: number) => v > 6 / 29 ? v ** 3 : 3 * (6 / 29) ** 2 * (v - 4 / 29);
+  const x = 0.964296 * inverse(f + a / 500);
+  const y = inverse(f);
+  const z = 0.825105 * inverse(f - b / 200);
+  return [
+    gamma(3.13413596 * x - 1.61738633 * y - 0.49066195 * z),
+    gamma(-0.97879550 * x + 1.91625457 * y + 0.03344273 * z),
+    gamma(0.07195538 * x - 0.22897683 * y + 1.40538606 * z),
+  ];
+}
+
 /** Colores modernos que da `getComputedStyle` en Chrome (`oklab`, `oklch`, `color(srgb …)`): los usan los SVG de una web
  * importada con tokens en oklch (Tailwind v4), no solo los estilos de las cajas. */
 function modernColor(v: string): Rgba | null {
@@ -124,11 +138,12 @@ function modernColor(v: string): Rgba | null {
     if (!m) return null;
     space = m[1]!;
     body = m[2]!;
-  } else if (fn !== "oklab" && fn !== "oklch") return null;
+  } else if (fn !== "oklab" && fn !== "oklch" && fn !== "lab") return null;
   const args = modernArgs(body);
   if (!args) return null;
   const alpha = args[3] ? clamp(args[3].pct ? args[3].v / 100 : args[3].v, 0, 1) : 1;
   const ch = (i: number, pctScale: number) => (args[i]!.pct ? (args[i]!.v / 100) * pctScale : args[i]!.v);
+  if (fn === "lab") return [...labToRgb(ch(0, 100), ch(1, 125), ch(2, 125)), alpha];
   if (fn === "color") {
     const c = [ch(0, 1), ch(1, 1), ch(2, 1)].map((x) => (space === "srgb" ? clamp(x, 0, 1) * 255 : gamma(x)));
     return [c[0]!, c[1]!, c[2]!, alpha];
@@ -157,7 +172,7 @@ export function parseSvgColor(raw: string): Rgba | null {
   const open = v.indexOf("(");
   if (open > 0 && v.endsWith(")")) {
     const fn = v.slice(0, open).trim();
-    if (fn === "oklab" || fn === "oklch" || fn === "color") return modernColor(v);
+    if (fn === "oklab" || fn === "oklch" || fn === "lab" || fn === "color") return modernColor(v);
     const args = fnArgs(v.slice(open + 1, -1));
     if (!args) return null;
     const alpha = args[3] ? clamp(args[3].pct ? args[3].v / 100 : args[3].v, 0, 1) : 1;

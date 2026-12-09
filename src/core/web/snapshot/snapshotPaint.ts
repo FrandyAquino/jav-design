@@ -1,6 +1,6 @@
 import { MAX_STOPS } from "../../model/paints.ts";
-import type { GradientPaint, GradientStop } from "../../model/types.ts";
-import { cssColorToHex, type WebBox } from "../webTree.ts";
+import { GRADIENT_COLOR_SPACES, type GradientPaint, type GradientStop } from "../../model/types.ts";
+import { cssColorToHex, WEB_MAX_COORD, type WebBox } from "../webTree.ts";
 
 /** Separa capas y paradas sin cortar funciones de color ni URLs entre comillas. */
 export function splitCssList(raw: string, limit: number): string[] {
@@ -32,6 +32,16 @@ const COLOR = /^(?:[a-z]+\([^()]*\)|#[0-9a-f]+|[a-z]+)(?=\s|$)/i;
 const stopColor = (part: string): string | null => cssColorToHex(COLOR.exec(part)?.[0] ?? "");
 const GRADIENT = /^(?:repeating-)?(linear|radial|conic)-gradient\((.*)\)$/is;
 const GRADIENT_HEADER = /^(?:to\s|from\s|at\s|in\s|(?:circle|ellipse|(?:closest|farthest)-(?:corner|side))\b|[+-]?(?:\d|\.\d))/i;
+
+/** Celdas de repetición con dos medidas CSS explícitas. */
+export function cssGradientTile(raw: string): GradientPaint["tile"] {
+  const [x, y, ...extra] = raw.split(/\s+/);
+  if (!x || !y || extra.length) return undefined;
+  const width = LENGTH.exec(x), height = LENGTH.exec(y);
+  if (width?.[2] !== "px" || height?.[2] !== "px") return undefined;
+  const w = Number(width[1]), h = Number(height[1]);
+  return w >= 1 && w <= WEB_MAX_COORD && h >= 1 && h <= WEB_MAX_COORD ? [w, h] : undefined;
+}
 
 /** El primer color en la capa, aunque no podamos reconstruir su geometría o sus paradas. */
 export function cssGradientFallback(raw: string): string | null {
@@ -153,13 +163,21 @@ export function cssGradient(raw: string, box: WebBox): GradientPaint | null {
   if (!match || raw.toLowerCase().startsWith("repeating-")) return null;
   const parts = splitCssList(match[2]!, MAX_STOPS + 2);
   const first = parts[0]!;
-  const head = stopColor(first) ? "" : (parts.shift() ?? "").toLowerCase();
+  const header = stopColor(first) ? "" : (parts.shift() ?? "").toLowerCase();
+  const interpolation = /(?:^in ([a-z-]+)(?:\s+|$)|\s+in ([a-z-]+)$)/.exec(header);
+  // Los colores ya no son modernos tras convertirlos a hex. Conserva la interpolación que usó Chrome.
+  const colorSpace = interpolation
+    ? GRADIENT_COLOR_SPACES.find((space) => space === (interpolation[1] ?? interpolation[2]))
+    : parts.some((part) => /^(?:lab|oklab|oklch|color)\(/i.test(part)) ? "oklab" : undefined;
+  if (interpolation && !colorSpace) return null;
+  const head = interpolation ? header.replace(interpolation[0], "").trim() : header;
+  const space = colorSpace ? { colorSpace } : {};
   if (match[1] === "linear") {
     const angle = head ? linearAngle(head, box) : 180;
     if (angle === null) return null;
     const rad = angle * Math.PI / 180;
     const stops = stopsOf(parts, Math.abs(Math.sin(rad)) * box.w + Math.abs(Math.cos(rad)) * box.h);
-    return stops ? { type: "linear", angle, stops } : null;
+    return stops ? { type: "linear", angle, stops, ...space } : null;
   }
   const [prefix, at, ...extra] = head.split(/(?:^|\s+)at\s+/);
   const center = at === undefined ? [0.5, 0.5] as [number, number] : cssPosition(at);
@@ -167,12 +185,12 @@ export function cssGradient(raw: string, box: WebBox): GradientPaint | null {
   if (match[1] === "conic") {
     const angle = prefix ? prefix.startsWith("from ") ? degrees(prefix.slice(5)) : null : 0;
     const stops = stopsOf(parts, null);
-    return angle !== null && stops ? { type: "angular", angle, center, stops } : null;
+    return angle !== null && stops ? { type: "angular", angle, center, stops, ...space } : null;
   }
   const shape = /^(circle|ellipse)(?:\s+|$)/.exec(prefix ?? "")?.[1] ?? "";
   const extent = (prefix ?? "").slice(shape.length).trim() || "farthest-corner";
   const size = radialSize(shape, extent, center, box);
   if (!size || size.some((n) => n <= 0 || n > 4)) return null;
   const stops = stopsOf(parts, size[0] * box.w);
-  return stops ? { type: "radial", center, size, stops } : null;
+  return stops ? { type: "radial", center, size, stops, ...space } : null;
 }
