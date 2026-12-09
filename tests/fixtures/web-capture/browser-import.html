@@ -68,7 +68,11 @@
       const picture = new Image(32, 16);
       picture.alt = "Muestra bicolor";
       picture.src = URL.createObjectURL(blob);
-      card.append(picture);
+      const rounded = document.createElement("div");
+      rounded.style.cssText = "width:32px;height:16px;clip-path:inset(0 round 6px)";
+      picture.style.display = "block";
+      rounded.append(picture);
+      card.append(rounded);
     });
   }
   history.replaceState({}, "", location.search + "#planes");

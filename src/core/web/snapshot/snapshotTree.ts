@@ -265,22 +265,31 @@ interface InsetClip {
 }
 
 /** La elipse de cada esquina define una región convexa. Basta comprobar las esquinas de la caja candidata. */
-function insideInset(r: Rect, clip: InsetClip): boolean {
+function insideInset(r: Rect, clip: InsetClip, mode: "contains" | "intersects" = "contains"): boolean {
   const { box, radii: [tl, tr, br, bl] } = clip;
+  if (mode === "intersects") {
+    r = intersect(box, r);
+    if (r.w <= 0 || r.h <= 0) return false;
+  }
   const x = r.x - box.x, y = r.y - box.y;
   const right = box.w - x - r.w, bottom = box.h - y - r.h;
   if (Math.min(x, y, right, bottom) < 0) return false;
   const scale = Math.min(1, box.w / (tl + tr), box.w / (br + bl), box.h / (tl + bl), box.h / (tr + br));
   const corner = (a: number, b: number, rad: number) => {
     const radius = rad * scale;
-    return Math.hypot(Math.max(0, radius - a), Math.max(0, radius - b)) <= radius;
+    if (!radius) return true;
+    // Para exigir contención probamos el punto más lejano al centro del arco; para solape, el más cercano.
+    const dx = mode === "intersects" ? a + r.w : a;
+    const dy = mode === "intersects" ? b + r.h : b;
+    const distance = Math.hypot(Math.max(0, radius - dx), Math.max(0, radius - dy));
+    return mode === "intersects" ? distance < radius : distance <= radius;
   };
   return corner(x, y, tl) && corner(right, y, tr) && corner(right, bottom, br) && corner(x, bottom, bl);
 }
 
-function visibleInInset(r: Rect, ctx: Ctx, kind: "box" | "leaf" | "text"): boolean {
+function visibleInInset(r: Rect, ctx: Ctx, kind: "box" | "leaf" | "text" | "image"): boolean {
   for (let clip = ctx.inset; clip; clip = clip.parent) {
-    if (kind === "box" && clip.owner || insideInset(r, clip)) continue;
+    if (kind === "box" && clip.owner || insideInset(r, clip, kind === "image" && clip.owner ? "intersects" : "contains")) continue;
     if (kind === "text" && clip.owner) {
       // Chromium mide la caja de línea, que puede tocar las esquinas aunque haya tinta visible. Conservamos
       // solo líneas dentro de la caja de borde que cruzan de extremo a extremo una franja visible; Jav aplica el recorte.
@@ -856,7 +865,8 @@ export function composeTree(view: SnapshotView, opts: ComposeOptions): ComposedT
       if (holdsTop[i]) pushChildren(i, { ...ctx, onlyTop: true });
       return;
     }
-    if (!(isRoot && inheritedMask) && !visibleInInset(r, from, leaf !== null || pseudo !== undefined ? "leaf" : "box")) return;
+    const insetKind = leaf === "image" ? "image" : leaf !== null || pseudo !== undefined ? "leaf" : "box";
+    if (!(isRoot && inheritedMask) && !visibleInInset(r, from, insetKind)) return;
 
     const depth = from.depth + 1;
     if (depth > maxDepth) {

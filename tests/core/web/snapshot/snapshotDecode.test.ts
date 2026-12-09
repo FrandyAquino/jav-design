@@ -782,7 +782,7 @@ test("recorte de esquinas conserva la caja editable y excluye contenido en la pa
     { tag: "section", id: 9020, b: [10, 10, 140, 100], style: { "clip-path": "inset(0px round 30px 20px)", "background-color": "#369" }, kids: [
       { tag: "p", id: 9021, b: [35, 35, 90, 25], kids: [T("Centro", [37, 37, 50, 16])] },
       { tag: "div", id: 9022, b: [10, 10, 10, 10], kids: [T("DATO-EN-ESQUINA", [10, 10, 10, 8])] },
-      { tag: "img", b: [143, 10, 7, 7], src: "https://example.test/esquina.png" },
+      { tag: "img", b: [146, 10, 4, 4], src: "https://example.test/esquina.png" },
     ] },
     { tag: "span", b: [200, 20, 1, 1], style: { "clip-path": "inset(50%)" }, kids: [T("DATO-SR-PATH", [200, 20, 15, 16])] },
     { tag: "span", b: [202, 20, 1, 1], style: { position: "absolute", clip: "rect(0px, 0px, 0px, 0px)" }, kids: [T("DATO-SR-CLIP", [202, 20, 15, 16])] },
@@ -802,6 +802,27 @@ test("recorte de esquinas conserva la caja editable y excluye contenido en la pa
   const corner = parseWebTree(finishDecode(planDecode(sample, { ...VP, selectorBackendId: 9022 }), null));
   assert.deepEqual(textsOf(corner.root), []);
   assert.equal(corner.root.k === "box" && corner.root.style.issues?.[0], "mask");
+});
+
+test("la imagen que llena un recorte redondeado sigue editable solo con su contenedor", () => {
+  const box: R = [10, 10, 100, 100];
+  const src = "https://example.test/foto.png";
+  const source = raw([{ tag: "section", id: 9050, b: box, style: { "clip-path": "inset(0px round 20px)" }, kids: [
+    { tag: "img", id: 9051, b: box, src },
+    { tag: "img", b: [10, 10, 3, 3], src: "https://example.test/invisible.png" },
+  ] }]);
+  for (const opts of [VP, { ...VP, selectorBackendId: 9050 }]) {
+    const json = finishDecode(planDecode(source, opts), null);
+    assert.doesNotMatch(json, /invisible\.png/);
+    const tree = parseWebTree(json);
+    const section = [...walk(tree.root)].find(n => n.k === "box" && n.tag === "section");
+    assert.ok(section?.k === "box");
+    assert.deepEqual(section.style.insetClip, [20,20,20,20]);
+    assert.deepEqual(section.children.map(n => n.k), ["image"]);
+    assert.deepEqual(tree.images, [src]);
+  }
+  const alone = finishDecode(planDecode(source, { ...VP, selectorBackendId: 9051 }), null);
+  assert.doesNotMatch(alone, /foto\.png|invisible\.png/);
 });
 
 test("la decoración propia atraviesa su caja atómica o posicionada, la del exterior no", () => {

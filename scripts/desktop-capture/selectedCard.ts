@@ -114,7 +114,8 @@ export async function checkSelectedCard({ editor, openGuest, navigate, origin, d
   walk(result.nodes, node => { nodes.push(node); });
   if (fidelity) {
     assert.ok(nodes.filter(n => n.type === "image").length >= 2, "faltan la imagen responsive o el recurso blob");
-    assert.ok(nodes.some(n => n.type === "image" && n.alt === "Muestra bicolor"));
+    const clipped = nodes.find(n => n.insetClip && n.children?.some(child => child.type === "image" && child.alt === "Muestra bicolor"));
+    assert.ok(clipped, "la imagen debe seguir editable dentro del recorte de su contenedor");
     const gradient = nodes.flatMap(node => paintsOf(node.fill)).find(p => p.type === "linear");
     assert.ok(gradient?.type === "linear");
     assert.equal(gradient.angle,90);
@@ -198,10 +199,15 @@ export async function reopenSelectedCard(out: string, fidelity = false, fullPage
         const fontWeights = [...document.fonts].filter(f => f.status === 'loaded' && f.family.includes('PruebaLocal')).map(f => f.weight);
         const heading = root.querySelector('h2')?.textContent;
         const imageLabel = !!root.querySelector('[role=img][aria-label=\"Muestra bicolor\"]');
+        const clippedImage = root.querySelector('[role=img][aria-label="Muestra bicolor"]');
+        let clipped = false;
+        for (let el = clippedImage?.parentElement; el; el = el.parentElement) {
+          if (/inset.*round.*6px/.test(getComputedStyle(el).clipPath)) clipped = true;
+        }
         const box = root.getBoundingClientRect();
-        return { width: box.width, height: box.height, image: imageWidths[0], imageWidths, fontWeights, heading, imageLabel, vector: !!root.querySelector('[style*="clip-path:path"]'), fonts: [...document.fonts].filter(f => f.status === 'loaded').map(f => f.family) };
+        return { clipped, width: box.width, height: box.height, image: imageWidths[0], imageWidths, fontWeights, heading, imageLabel, vector: !!root.querySelector('[style*="clip-path:path"]'), fonts: [...document.fonts].filter(f => f.status === 'loaded').map(f => f.family) };
       })()` }, sid);
-      return (r.result as { value?: { width: number; height: number; image: number; imageWidths: number[]; fontWeights: string[]; heading?:string; imageLabel:boolean; vector: boolean; fonts: string[] } }).value;
+      return (r.result as { value?: { width: number; height: number; image: number; imageWidths: number[]; fontWeights: string[]; heading?:string; imageLabel:boolean; clipped:boolean; vector: boolean; fonts: string[] } }).value;
     });
     assert.equal(result.width, 333);
     assert.ok(result.image && result.vector && result.fonts.some(f => f.includes("PruebaLocal")), JSON.stringify(result));
@@ -209,6 +215,7 @@ export async function reopenSelectedCard(out: string, fidelity = false, fullPage
       assert.ok(result.imageWidths.includes(16), "El HTML debe decodificar la imagen blob sin la sesión");
       assert.ok(result.fontWeights.includes("100 900"), JSON.stringify(result.fontWeights));
       assert.equal(result.heading, "Plan editado");
+      assert.ok(result.clipped, "El sitio reabierto conserva el recorte redondeado de la imagen");
       assert.ok(result.imageLabel, "La imagen exportada conserva su nombre accesible");
     }
     if (fullPage) {
