@@ -139,6 +139,8 @@ Medido el 2026-12-04 en local (darwin-arm64, Apple M5 10 núcleos, 24 GB, Chrome
 
 ## Verificación portátil del navegador (M6)
 
+En POSIX se puede interrumpir `check-web-capture.ts` con Ctrl+C (salida 130) o SIGTERM (143). El verificador cancela la etapa activa, cierra sus procesos y elimina sus perfiles temporales. Una corrida interrumpida queda incompleta aunque haya escrito resultados de fixtures anteriores.
+
 Corridas del 2026-12-09 sobre `test/browser-import-release`, base `47c498fe`, en macOS 27.0.1 (26A434) arm64, Apple M5 de 10 núcleos/24 GiB, Node 24.22.2 y Chrome 158.0.8127.108. Compilación Vite aislada, documentos, perfiles y cachés temporales, fuentes externas deshabilitadas y servidores de fixtures en loopback. Los informes quedan en `.factory/m6-portable/`. La app Electron, su entrada nativa, el selector de archivos y los artefactos sin conexión se acreditan mediante las corridas de [escritorio](sprint-07-distribution.md). La evidencia portátil de esta sección cubre un host macOS; Linux, Windows, macOS x64 y sus variantes de GPU, escala y color quedan sin medir aquí.
 
 ### Importación por URL
