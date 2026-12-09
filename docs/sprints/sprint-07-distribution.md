@@ -183,4 +183,6 @@ Cinco recorridos locales por alcance (Electron 44.10, Chromium 152, sRGB): la ta
 
 ### Calificación integrada del navegador (M6)
 
+En macOS, interrumpir el verificador de escritorio con Ctrl+C o SIGTERM cierra sus procesos y perfiles temporales, también durante la reapertura del HTML. La primera señal determina el código de salida (130 o 143). Si llega durante la compilación síncrona, se atiende al terminar esa operación. El verificador retira el informe final anterior al iniciar una corrida.
+
 `node --import tsx scripts/check-browser-import.ts --out <carpeta-vacía>` encadena los 19 recorridos en serie. En macOS arm64, `report.json` distingue integridad, geometría, comparación fuente→lienzo y comparación lienzo editado→archivo frío. Guarda las máscaras de diferencias y contrasta las regiones fijas del catálogo con las cajas medidas de sus elementos. Se requieren cinco muestras por alcance y un recibo de compilación válido para reutilizar un build. Las capturas del panel parten de documentos de prueba. Typecheck, suite general y revisión visual del panel se acreditan por separado. Windows, Linux y la aplicación empaquetada necesitan sus propias corridas nativas.

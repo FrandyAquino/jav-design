@@ -1,5 +1,6 @@
 // Prueba nativa del elemento elegido, el documento editable y la descarga que se abre sin el sitio original.
 import assert from "node:assert/strict";
+import { addAbortListener } from "node:events";
 import { copyFile, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -327,7 +328,7 @@ export async function checkSelectedCard({ editor, openGuest, navigate, origin, d
   return rootId;
 }
 
-export async function reopenSelectedCard(out: string, fidelity = false, fullPage = false, viewport = { width: 900, height: 700 }) {
+export async function reopenSelectedCard(out: string, fidelity: boolean, fullPage: boolean, viewport: { width: number; height: number }, signal: AbortSignal) {
   const chromePath = findChrome(process.env, process.platform);
   assert.ok(chromePath, "Se necesita Chrome para reabrir la descarga");
   const tmp = await mkdtemp(join(tmpdir(), "jav-static-site-"));
@@ -342,13 +343,20 @@ export async function reopenSelectedCard(out: string, fidelity = false, fullPage
   }
 
   async function openFile(executable: string, tmpRoot: string) {
+    signal.throwIfAborted();
     const chrome = await launchChrome({ chromePath: executable, size: viewport, tmpRoot });
     const cdp = createCdp(chrome.input, chrome.output);
+    const abort = addAbortListener(signal, () => cdp.close());
     const profile = createHash("sha256").update(chrome.profile).digest("hex");
-    const result = await collect().finally(async () => {
+    let result: Awaited<ReturnType<typeof collect>>;
+    try {
+      signal.throwIfAborted();
+      result = await collect();
+    } finally {
+      abort[Symbol.dispose]();
       cdp.close();
       await chrome.kill();
-    });
+    }
     assert.ok(!existsSync(chrome.profile), "Chrome debe borrar el perfil temporal");
     return { ...result, profileRemoved: true };
 
