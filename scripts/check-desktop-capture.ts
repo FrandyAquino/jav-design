@@ -27,10 +27,12 @@
  * Puertos fijos del bloque 4910–4919 (`assertSafePorts`): 4910 servidor de la app, 4911 Jav simulado (sonda), 4912 y
  * 4913 fixtures (dos sitios: `127.0.0.1` y `localhost`), 4914 depuración remota de la app. Nunca red real: la página
  * solo pide a los fixtures locales; lo demás debe bloquearse. Sale con 1 si falla una comprobación, 2 si no se puede
- * arrancar (Electron ausente o argumentos inválidos). Informe en `<out>/report.json`.
+ * arrancar (Electron ausente o argumentos inválidos). SIGINT y SIGTERM esperan la limpieza y salen con 130 y 143.
+ * Informe en `<out>/report.json`.
  */
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess, execFileSync } from "node:child_process";
+import { addAbortListener, once } from "node:events";
 import { existsSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -39,7 +41,9 @@ import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
+import { setTimeout as delay } from "node:timers/promises";
 import { parseCaptureReadiness } from "../src/core/editorProtocol.ts";
+import type { DesktopStartup } from "../desktop/startup.ts";
 import { build } from "esbuild";
 import WebSocket, { WebSocketServer } from "ws";
 import { environment, summarize, type Summary } from "./bench/stats.ts";
@@ -99,6 +103,22 @@ const ELECTRON_VERSION = (JSON.parse(await readFile(join(ROOT, "node_modules/ele
 
 const CANARY_PAGE = "CANARIO-066";
 const CANARY_TOKEN = `CANARIO-TOKEN-${process.pid}-F4T8`;
+const interruption = new AbortController();
+const { signal } = interruption;
+let interruptCode: 130 | 143 | undefined;
+function interrupt(name: "SIGINT" | "SIGTERM"): void {
+  if (signal.aborted) return;
+  interruptCode = name === "SIGINT" ? 130 : 143;
+  const reason = new Error(`Captura de escritorio interrumpida (${name})`);
+  console.error(reason.message);
+  interruption.abort(reason);
+}
+process.on("SIGINT", interrupt);
+process.on("SIGTERM", interrupt);
+
+function expectedInterruption(error: unknown): boolean {
+  return signal.aborted && (error === signal.reason || (error instanceof Error && error.cause === signal.reason));
+}
 
 // ── Utilidades ────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -107,13 +127,15 @@ async function until<T>(what: string, fn: () => Promise<T | undefined | null | f
   const end = Date.now() + ms;
   let last: unknown;
   while (Date.now() < end) {
+    signal.throwIfAborted();
     try {
       const v = await fn();
+      signal.throwIfAborted();
       if (v) return v;
     } catch (err) {
       last = err;
     }
-    await sleep(every);
+    await delay(every, undefined, { signal });
   }
   throw new Error(`tiempo agotado: ${what}${last ? ` (${last instanceof Error ? last.message : String(last)})` : ""}`);
 }
@@ -222,6 +244,7 @@ async function startServers(): Promise<void> {
     socket.destroy();
   });
   for (const [s, p] of [[sa, PORTS.fixtureA], [sb, PORTS.fixtureB], [jav, PORTS.javSim]] as const) {
+    signal.throwIfAborted();
     await listen(s, p);
     servers.push(s);
   }
@@ -246,17 +269,36 @@ class Cdp {
         this.pending.delete(msg.id);
       }
     });
+    ws.on("error", () => this.close());
+    ws.once("close", () => {
+      for (const reply of this.pending.values()) reply({ error: { message: "Canal CDP cerrado" } });
+      this.pending.clear();
+    });
   }
   static async open(url: string): Promise<Cdp> {
+    signal.throwIfAborted();
     const ws = new WebSocket(url, { perMessageDeflate: false });
-    await new Promise((r, j) => (ws.once("open", r), ws.once("error", j)));
-    return new Cdp(ws);
+    const cdp = new Cdp(ws);
+    const abort = addAbortListener(signal, () => cdp.close());
+    ws.once("close", () => abort[Symbol.dispose]());
+    try {
+      await once(ws, "open", { signal });
+      return cdp;
+    } catch (error) {
+      cdp.close();
+      throw error;
+    }
   }
-  send<T = unknown>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+  async send<T = unknown>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+    signal.throwIfAborted();
+    if (this.ws.readyState !== WebSocket.OPEN) throw new Error("Canal CDP cerrado");
     const id = this.next++;
     this.ws.send(JSON.stringify({ id, method, params }));
     return new Promise((r, j) => {
-      const timer = setTimeout(() => j(new Error(`${method}: sin respuesta`)), 30_000);
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        j(new Error(`${method}: sin respuesta`));
+      }, 30_000);
       this.pending.set(id, (m) => {
         clearTimeout(timer);
         if (m.error) j(new Error(`${method}: ${m.error.message}`));
@@ -277,21 +319,10 @@ class Cdp {
     this.ws.terminate();
   }
 }
-const targets = async (): Promise<Target[]> => (await (await fetch(`http://127.0.0.1:${PORTS.debug}/json/list`)).json()) as Target[];
+const targets = async (): Promise<Target[]> => (await (await fetch(`http://127.0.0.1:${PORTS.debug}/json/list`, { signal })).json()) as Target[];
 
 // ── Procesos ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-const children = new Set<ChildProcess>();
-const serverChildren = new Set<number>();
-for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  process.once(signal, () => {
-    for (const child of children) killGroup(child, "SIGKILL");
-    for (const pid of serverChildren) {
-      try { process.kill(-pid, "SIGKILL"); } catch { /* El servidor ya salió. */ }
-    }
-    process.exit(signal === "SIGINT" ? 130 : 143);
-  });
-}
 function alive(pid: number | undefined | null): boolean {
   if (!pid) return false;
   try {
@@ -313,15 +344,22 @@ function killGroup(child: ChildProcess, signal: NodeJS.Signals): void {
     }
   }
 }
-const exited = (child: ChildProcess, ms: number) =>
-  new Promise<boolean>((r) => {
-    if (child.exitCode !== null || child.signalCode !== null) return r(true);
-    const t = setTimeout(() => r(false), ms);
-    child.once("exit", () => {
-      clearTimeout(t);
-      r(true);
-    });
+function processClosed(child: ChildProcess): Promise<void> {
+  return new Promise((resolve) => {
+    child.on("error", (error) => console.error(error.message));
+    child.once("close", () => resolve());
   });
+}
+
+async function waitForClose(closed: Promise<void>, ms: number, cancel?: AbortSignal): Promise<boolean> {
+  const timer = new AbortController();
+  const stop = cancel ? AbortSignal.any([cancel, timer.signal]) : timer.signal;
+  try {
+    return await Promise.race([closed.then(() => true), delay(ms, false, { signal: stop })]);
+  } finally {
+    timer.abort();
+  }
+}
 
 function baseEnv(tmp: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env };
@@ -367,20 +405,23 @@ async function probe(tmp: string): Promise<{ report: ProbeReport | null; wallMs:
   };
   const cfgFile = join(dir, "probe.json");
   await writeFile(cfgFile, JSON.stringify(cfg), { mode: 0o600 });
+  signal.throwIfAborted();
   const started = performance.now();
   const child = spawn(ELECTRON, [bundle, "--use-mock-keychain"], {
     env: { ...baseEnv(tmp), JAV_CAPTURE_PROBE: cfgFile },
     stdio: ["ignore", "inherit", "inherit"],
     detached: true,
   });
-  children.add(child);
-  const done = await exited(child, 150_000);
-  if (!done) {
-    console.error("La sonda no terminó en 150 s: se cierra.");
-    killGroup(child, "SIGKILL");
-    await exited(child, 5000);
+  const closed = processClosed(child);
+  try {
+    if (!(await waitForClose(closed, 150_000, signal))) console.error("La sonda no terminó en 150 s: se cierra.");
+  } finally {
+    if (child.exitCode === null && child.signalCode === null && child.pid) {
+      killGroup(child, "SIGKILL");
+      assert.ok(await waitForClose(closed, 5000), "La sonda de Electron no cerró");
+    }
   }
-  children.delete(child);
+  signal.throwIfAborted();
   const wallMs = Math.round(performance.now() - started);
   let report: ProbeReport | null;
   try {
@@ -479,6 +520,7 @@ async function app(tmp: string, metrics: Record<string, unknown>, buildId: strin
     JAV_CAPTURE_TOKEN: CANARY_TOKEN,
   };
   let output = "";
+  signal.throwIfAborted();
   const launched = performance.now();
   // El comparador lee RGB sin aplicar perfiles ICC. Usa el mismo espacio que el PNG del editor.
   const child = spawn(ELECTRON, [ROOT, `--remote-debugging-port=${PORTS.debug}`, "--use-mock-keychain", ...(selectedCard ? ["--force-color-profile=srgb"] : [])], {
@@ -487,7 +529,7 @@ async function app(tmp: string, metrics: Record<string, unknown>, buildId: strin
     stdio: ["ignore", "pipe", "pipe"],
     detached: true,
   });
-  children.add(child);
+  const appClosed = processClosed(child);
   child.stdout?.on("data", (d) => (output += String(d)));
   child.stderr?.on("data", (d) => (output += String(d)));
   let serverPid: number | null = null;
@@ -497,18 +539,17 @@ async function app(tmp: string, metrics: Record<string, unknown>, buildId: strin
     const startup = await until(
       "renderer del editor cargado",
       async () => {
-        const r = JSON.parse(await readFile(startupFile, "utf8")) as { phase: string; serverPid: number | null; port: number; buildId: string; desktopPid: number };
+        const r = JSON.parse(await readFile(startupFile, "utf8")) as DesktopStartup;
         if (r.phase === "failed") throw new Error(`arranque fallido: ${JSON.stringify(r)}`);
         return r.phase === "renderer-loaded" ? r : null;
       },
       60_000,
       50,
     );
-    serverPid = startup.serverPid;
-    if (serverPid) serverChildren.add(serverPid);
-    metrics.runtimeIdentity = { buildId: startup.buildId, serverPid, desktopPid: startup.desktopPid, port: startup.port, server: "development-source" };
     assert.equal(startup.buildId, buildId, "El main de Electron cargó un build distinto");
     assert.equal(startup.desktopPid, child.pid);
+    serverPid = startup.serverPid;
+    metrics.runtimeIdentity = { buildId: startup.buildId, serverPid, desktopPid: startup.desktopPid, port: startup.port, server: "development-source" };
     metrics.appStartMs = Math.round(performance.now() - launched);
     appCheck("la app arranca con su servidor aislado en el puerto pedido", startup.port === PORTS.app && serverPid !== null, `servidor ${serverPid} · ${metrics.appStartMs} ms`);
 
@@ -520,8 +561,9 @@ async function app(tmp: string, metrics: Record<string, unknown>, buildId: strin
     const psDesktop = execFileSync("ps", ["eww", "-o", "command=", "-p", String(child.pid)], { encoding: "utf8" });
     appCheck("control: ps eww enseña el entorno del escritorio (canario visible ahí)", psDesktop.includes(CANARY_TOKEN));
     appCheck("token ausente de ps eww del servidor (ni el canario ni ninguna variable *CAPTURE_TOKEN*)", psServer.length > 0 && !psServer.includes(CANARY_TOKEN) && !/CAPTURE_TOKEN/i.test(psServer), `${psServer.length} caracteres leídos`);
-    const tryBridge = (headers: Record<string, string>) =>
-      new Promise<string>((r) => {
+    const tryBridge = async (headers: Record<string, string>) => {
+      signal.throwIfAborted();
+      return new Promise<string>((r) => {
         const ws = new WebSocket(`ws://127.0.0.1:${PORTS.app}/desktop-capture`, { headers, handshakeTimeout: 3000 });
         ws.on("open", () => {
           ws.terminate();
@@ -533,6 +575,7 @@ async function app(tmp: string, metrics: Record<string, unknown>, buildId: strin
         });
         ws.on("error", () => r("error"));
       });
+    };
     const noToken = await tryBridge({});
     const badToken = await tryBridge({ "x-jav-capture-token": "A".repeat(43) });
     const withOrigin = await tryBridge({ "x-jav-capture-token": "A".repeat(43), origin });
@@ -540,7 +583,7 @@ async function app(tmp: string, metrics: Record<string, unknown>, buildId: strin
     appCheck("el puente sigue conectado tras los intentos ajenos", !/puente:(conectar|rechaz)/.test(output.split("puente:conectado").slice(1).join("")));
 
     // ── Editor por CDP: el socket del renderer nativo ──
-    metrics.appBrowser = ((await (await fetch(`http://127.0.0.1:${PORTS.debug}/json/version`)).json()) as { Browser?: string }).Browser ?? null;
+    metrics.appBrowser = ((await (await fetch(`http://127.0.0.1:${PORTS.debug}/json/version`, { signal })).json()) as { Browser?: string }).Browser ?? null;
     const editorTarget = await until("ventana del editor por CDP", async () => (await targets()).find((t) => t.type === "page" && t.url.startsWith(`${origin}/`)));
     editor = await Cdp.open(editorTarget.webSocketDebuggerUrl);
     await editor.send("Page.enable");
@@ -554,7 +597,7 @@ async function app(tmp: string, metrics: Record<string, unknown>, buildId: strin
     await until("WS del editor envuelto y abierto", () => editor!.eval<boolean>("!!(window.__f4 && window.__f4.ws && window.__f4.ws.readyState === 1)").catch(() => false), 30_000, 100);
     appCheck("el WS del editor lleva el id del renderer nativo", await editor.eval<boolean>("new URL(window.__f4.ws.url).searchParams.has('nativeRenderer')"));
     const health = await fetch(origin + "/api/rpc", { method: "POST", headers: { "content-type": "application/json", "x-jav-client": "qa" },
-      body: JSON.stringify({ method: "health", params: {} }), signal: AbortSignal.timeout(10_000) });
+      body: JSON.stringify({ method: "health", params: {} }), signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]) });
     const live = (await health.json() as { result: { buildId: string; pid: number; desktopPid: number; nativeRendererConnected: boolean } }).result;
     assert.ok(health.ok && live?.nativeRendererConnected, "El servidor no confirmó el renderer nativo");
     assert.deepEqual([live.buildId, live.pid, live.desktopPid], [buildId, serverPid, child.pid]);
@@ -871,13 +914,19 @@ async function app(tmp: string, metrics: Record<string, unknown>, buildId: strin
     editor?.close();
     // Cierre como el de la persona: SIGTERM al proceso principal → `before-quit` cierra el servidor.
     try {
-      if (child.pid) process.kill(child.pid, "SIGTERM");
+      child.kill("SIGTERM");
     } catch {
       // Ya terminado.
     }
-    const clean = await exited(child, 15_000);
+    // `close` espera también las tuberías heredadas del servidor, aun si su PID todavía no fue publicado.
+    const clean = await waitForClose(appClosed, 15_000);
+    if (!clean && !serverPid) {
+      // El recibo puede haberse publicado después de cancelar la espera del renderer.
+      const receipt = await readFile(startupFile, "utf8").then(raw => JSON.parse(raw) as DesktopStartup).catch(() => null);
+      if (receipt?.buildId === buildId && receipt.desktopPid === child.pid && receipt.port === PORTS.app &&
+          receipt.serverPid !== null && Number.isSafeInteger(receipt.serverPid) && receipt.serverPid > 1) serverPid = receipt.serverPid;
+    }
     if (!clean) killGroup(child, "SIGKILL");
-    await exited(child, 5000);
     if (serverPid && alive(serverPid)) {
       await sleep(1000);
       if (alive(serverPid)) {
@@ -888,12 +937,12 @@ async function app(tmp: string, metrics: Record<string, unknown>, buildId: strin
         }
       }
     }
+    const closed = clean || await waitForClose(appClosed, 5000);
     metrics.closure = { desktopPid: child.pid, appExited: clean && !alive(child.pid), serverPid, serverExited: !!serverPid && !alive(serverPid) };
     appCheck("la app se cierra con SIGTERM y no deja el servidor vivo", clean && !(serverPid && alive(serverPid)));
-    children.delete(child);
-    if (serverPid) serverChildren.delete(serverPid);
     metrics.appOutputChars = output.length;
     await writeFile(join(outDir, "app-output.log"), output.replaceAll(CANARY_TOKEN, "<canario-token>"), { mode: 0o600 }).catch(() => {});
+    assert.ok(closed, "Los procesos de escritorio no cerraron sus tuberías");
   }
 }
 
@@ -901,6 +950,7 @@ async function app(tmp: string, metrics: Record<string, unknown>, buildId: strin
 
 async function main(): Promise<number> {
   await mkdir(outDir, { recursive: true });
+  await rm(join(outDir, "report.json"), { force: true });
   const metrics: Record<string, unknown> = {};
   const checkpoints: Partial<Record<RoundTripStage, unknown>> = {};
   const comparisons: Partial<Record<PixelPair, Awaited<ReturnType<typeof compareCatalogPair>>>> = {};
@@ -924,9 +974,9 @@ async function main(): Promise<number> {
   const fontSha256 = hashTree(FIXTURE_INTER_FILE);
   try {
     for (const [name, port] of Object.entries(PORTS)) {
+      signal.throwIfAborted();
       if (!(await portFree(port))) throw new Error(`El puerto ${port} (${name}) está ocupado.`);
     }
-    tmp = await mkdtemp(join(tmpdir(), "jav-desktop-capture-"));
     currentStage = "build";
     if (runApp) {
       const t = performance.now();
@@ -936,6 +986,8 @@ async function main(): Promise<number> {
       metrics.buildMs = Math.round(performance.now() - t);
     }
     currentStage = "startup";
+    signal.throwIfAborted();
+    tmp = await mkdtemp(join(tmpdir(), "jav-desktop-capture-"));
     await startServers();
     if (runProbe) {
       const p = await probe(tmp);
@@ -953,36 +1005,43 @@ async function main(): Promise<number> {
       await app(tmp, metrics, identity!.manifest.buildId, record);
     }
   } catch (error) {
-    failure(currentStage, error);
+    if (!expectedInterruption(error)) failure(currentStage, error);
   } finally {
-    for (const c of children) killGroup(c, "SIGKILL");
     try {
-      await Promise.all(servers.map((server) => new Promise<void>((resolve, reject) => {
+      const closures = await Promise.allSettled(servers.map((server) => new Promise<void>((resolve, reject) => {
         server.close(error => error ? reject(error) : resolve());
         server.closeAllConnections();
       })));
+      for (const closure of closures) if (closure.status === "rejected") failure("cleanup", closure.reason);
       if (tmp) await rm(tmp, { recursive: true, force: true });
     } catch (error) {
       failure("cleanup", error);
     }
   }
+  if (interruptCode) return interruptCode;
   if (selectedCard && checkpoints.download && !errors.some(error => error.stage === "cleanup")) {
     try {
       record("offline");
       const ports = [PORTS.app, PORTS.fixtureA, PORTS.fixtureB];
       const closed = await Promise.all(ports.map(portFree));
+      signal.throwIfAborted();
       assert.ok(closed.every(Boolean), "Los servidores deben estar cerrados antes de abrir el archivo");
       const closure = metrics.closure as { appExited?: boolean; serverExited?: boolean } | undefined;
       assert.ok(closure?.appExited && closure.serverExited, "Los procesos del escritorio y del servidor deben haber cerrado");
       const source = checkpoints.source as { width: number; height: number };
-      const offline = { ...(await reopenSelectedCard(outDir, fidelity, fidelityPage, { width: source.width, height: source.height })),
+      const offline = { ...(await reopenSelectedCard(outDir, fidelity, fidelityPage, { width: source.width, height: source.height }, signal)),
         closure: { ...closure, portsClosedBeforeOpen: ports } };
+      signal.throwIfAborted();
       record("offline", offline);
       metrics.roundTrip = offline;
-    } catch (error) { failure("offline", error); }
+    } catch (error) {
+      if (!expectedInterruption(error)) failure("offline", error);
+    }
   }
+  if (interruptCode) return interruptCode;
   if (selectedCard) {
     for (const pair of Object.keys(PIXEL_PAIRS) as PixelPair[]) {
+      if (interruptCode) return interruptCode;
       const ready = pair === "sourceToCanvas" ? checkpoints.source && checkpoints["canvas-before"] : checkpoints["canvas-edited"] && checkpoints.offline;
       if (!ready) continue;
       try {
@@ -1029,4 +1088,4 @@ async function main(): Promise<number> {
 }
 
 const code = await main();
-process.exit(code);
+process.exit(interruptCode ?? code);
