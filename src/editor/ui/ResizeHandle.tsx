@@ -3,6 +3,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 /** Atributo de `body` mientras se arrastra el borde de un panel. */
 export const PANEL_DRAG_ATTR = "data-panel-drag";
 
+/** Atributo del panel mientras se arrastra su borde: valor = lado del borde (`left` | `right`). */
+const PANEL_RESIZING_ATTR = "data-panel-resizing";
+
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 
 function read(key: string, fallback: number) {
@@ -17,12 +20,10 @@ function read(key: string, fallback: number) {
 /** Ancho de un panel lateral, recordado por navegador. */
 export function usePanelWidth(key: string, initial: number, min: number, max: number) {
   const [width, setWidth] = useState(() => clamp(read(key, initial), min, max));
-  /** `persist: false` durante el arrastre: se guarda una vez al soltar, no en cada fotograma. */
   const set = useCallback(
-    (next: number, persist = true) => {
+    (next: number) => {
       const v = clamp(Math.round(next), min, max);
       setWidth(v);
-      if (!persist) return;
       try {
         localStorage.setItem(`jav.panel.${key}`, String(v));
       } catch {
@@ -35,8 +36,13 @@ export function usePanelWidth(key: string, initial: number, min: number, max: nu
 }
 
 /**
- * Borde arrastrable de un panel. `edge` indica de qué lado del panel está:
+ * Borde arrastrable de un panel (su padre en el DOM). `edge` indica de qué lado del panel está:
  * en un panel derecho el borde está a la izquierda y arrastrar a la izquierda lo ensancha.
+ *
+ * Durante el arrastre el ancho va directo al DOM (propiedades CSS del gesto), sin estado de React, y el panel crece
+ * o encoge ENCIMA de sus vecinos (margen opuesto al cambio): el lienzo conserva su tamaño hasta soltar. Redimensionarlo en cada fotograma
+ * repinta todos sus nodos; así un fotograma del gesto cuesta lo mismo con un documento vacío que con uno enorme
+ * (`scripts/perf/panel-probe.ts`). Al soltar, un único cambio de estado recoloca la fila.
  */
 export function ResizeHandle({ panel, edge, label }: { panel: ReturnType<typeof usePanelWidth>; edge: "left" | "right"; label: string }) {
   const [dragging, setDragging] = useState(false);
@@ -59,8 +65,15 @@ export function ResizeHandle({ panel, edge, label }: { panel: ReturnType<typeof 
     const previousCursor = document.body.style.cursor;
     const previousPriority = document.body.style.getPropertyPriority("cursor");
     document.body.style.cursor = "col-resize";
-    // Un ancho por fotograma como mucho: el puntero puede mandar varios eventos por cuadro y cada uno re-maqueta
-    // el lienzo (y, con el navegador integrado, mueve una vista nativa).
+    // La vista previa va por propiedades propias del gesto (`styles.css · [data-panel-resizing]`), no por el `width`
+    // en línea: ese es de React, que puede cambiarlo a mitad del gesto (ampliar el navegador, ocultar el panel).
+    const host = el.parentElement;
+    if (host) {
+      host.style.setProperty("--panel-drag-width", `${startW}px`);
+      host.style.setProperty("--panel-drag-overlap", "0px");
+      host.setAttribute(PANEL_RESIZING_ATTR, edge);
+    }
+    // Un ancho por fotograma como mucho: el puntero puede mandar varios eventos por cuadro.
     let latest = startW;
     let frame = 0;
     const move = (ev: PointerEvent) => {
@@ -68,7 +81,11 @@ export function ResizeHandle({ panel, edge, label }: { panel: ReturnType<typeof 
       latest = startW + (ev.clientX - startX) * sign;
       if (!frame) frame = requestAnimationFrame(() => {
         frame = 0;
-        panel.setWidth(latest, false);
+        if (!host) return;
+        const w = clamp(Math.round(latest), panel.min, panel.max);
+        host.style.setProperty("--panel-drag-width", `${w}px`);
+        host.style.setProperty("--panel-drag-overlap", `${startW - w}px`);
+        el.setAttribute("aria-valuenow", String(w));
       });
     };
     const finish = (updateState = true) => {
@@ -76,6 +93,13 @@ export function ResizeHandle({ panel, edge, label }: { panel: ReturnType<typeof 
       document.body.removeAttribute(PANEL_DRAG_ATTR);
       if (frame) cancelAnimationFrame(frame);
       frame = 0;
+      if (host) {
+        host.removeAttribute(PANEL_RESIZING_ATTR);
+        host.style.removeProperty("--panel-drag-width");
+        host.style.removeProperty("--panel-drag-overlap");
+      }
+      // React solo reescribe el atributo si el ancho confirmado difiere del que ya había renderizado.
+      el.setAttribute("aria-valuenow", String(startW));
       if (updateState) {
         setDragging(false);
         panel.setWidth(latest);

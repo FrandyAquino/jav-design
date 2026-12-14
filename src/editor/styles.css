@@ -135,3 +135,14 @@ body[data-jav-motion="reduce"] .jav-asset-shimmer {
   animation: none;
   opacity: 0;
 }
+
+/* Borde de un panel en arrastre (`ui/ResizeHandle.tsx`): el ancho de la vista previa gana al `width` en línea de React
+   y el margen opuesto hace que el panel solape a sus vecinos en vez de empujarlos (el lienzo no cambia de tamaño
+   hasta soltar). Por encima del lienzo, que aísla sus propias capas. */
+/* No heredadas: si lo fueran, cada fotograma del gesto recalcularía el estilo de todo el contenido del panel. */
+@property --panel-drag-width { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --panel-drag-overlap { syntax: "<length>"; inherits: false; initial-value: 0px; }
+[data-panel-resizing] { z-index: 45; }
+[data-panel-resizing]:not([data-capture-maximized]) { width: var(--panel-drag-width) !important; }
+[data-panel-resizing="left"]:not([data-capture-maximized]) { margin-left: var(--panel-drag-overlap); }
+[data-panel-resizing="right"]:not([data-capture-maximized]) { margin-right: var(--panel-drag-overlap); }

@@ -41,6 +41,10 @@ Documento autoritativo de esta área, movido desde `AGENTS.md` (que conserva el 
 - Prototipos/motion detectan uso en el documento actual antes de construir índices globales; no cachear ausencia entre lotes ni omitir validación cuando aparece la primera feature. `cloneDocumentData` conserva objetos independientes. `EditorHub` reutiliza snapshots solo dentro de una publicación y por página efectiva.
 - `subtreeContainment` es exclusivo del canvas: cajas descendientes absolutas/fijas/recortadas y subárboles sin efectos incompatibles. Conserva DOM; `useRootCulling` desactiva content-visibility antes de confirmar materialización y durante edición provisional. No ampliar elegibilidad sin paridad geométrica y de capturas. Benchmark/alcance en `docs/optimize/large-document-report.md`.
 
+## Chrome del editor: paneles y bordes · 2026-12-14
+
+`<main>` es una capa contenida y los bordes de los paneles se arrastran sin estado de React ni redimensionar el lienzo hasta soltar. Medidas, causa y lo pendiente (pestañas, `Layerize`) en `docs/perf/CHROME.md`; sonda en `scripts/perf/panel-probe.ts`.
+
 ## Captura web (spec 066) · importar web v2
 
 Medido el 2026-12-04 en local (darwin-arm64, Apple M5, Chrome 158.0.8127.107, Node 24.22, árbol sin commit sobre `8f3f28b`) con `npx tsx scripts/bench/web-capture.ts --iterations 20 --extractor v1,v2` por tramos (fixtures en dos tramos y `tabla` con 100, 2000 y 10 000 filas por separado; JSON en `.factory/perf/{pre,post}-*.json`). p50 de 20 corridas; los totales incluyen el arranque de Chrome, la carga y el asentado (≈ 1,1 s fijos), así que el ±5 % entre corridas es ruido.

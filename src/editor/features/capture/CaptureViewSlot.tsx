@@ -67,6 +67,8 @@ function Slot({ retry, message, devtools, navigating, url, recents }: { retry: b
     const row = el?.parentElement;
     if (!el || !row) return;
     const measure = () => {
+      // Arrastrando un borde, los paneles se solapan sin recolocar la fila: se mide al soltar, cuando cambia de verdad.
+      if (document.body.hasAttribute(PANEL_DRAG_ATTR)) return;
       let others = 0;
       for (const child of row.children) if (child !== el && child.tagName !== "MAIN") others += (child as HTMLElement).offsetWidth;
       setAvailable(row.clientWidth - others);
@@ -75,7 +77,10 @@ function Slot({ retry, message, devtools, navigating, url, recents }: { retry: b
     const ro = new ResizeObserver(measure);
     ro.observe(row);
     for (const child of row.children) if (child !== el) ro.observe(child);
-    return () => ro.disconnect();
+    // Lo que cambió durante un arrastre (se abrió un panel, cambió la ventana) se mide al terminar el gesto.
+    const drag = new MutationObserver(measure);
+    drag.observe(document.body, { attributes: true, attributeFilter: [PANEL_DRAG_ATTR] });
+    return () => { ro.disconnect(); drag.disconnect(); };
   }, []);
 
   // Rectángulo de la vista: tras cada cambio de tamaño o de capas abiertas, en el siguiente fotograma.
@@ -85,12 +90,16 @@ function Slot({ retry, message, devtools, navigating, url, recents }: { retry: b
     let frame = 0;
     const check = () => {
       frame = 0;
-      const slot = toRect(el.getBoundingClientRect());
       // Arrastrando el borde de un panel: la vista nativa se aparta (si no, se queda con el puntero y el gesto se
-      // traba) y vuelve, ya encajada, al soltar.
-      const panelDrag = document.body.hasAttribute(PANEL_DRAG_ATTR);
-      const rect = suppressView || panelDrag ? HIDDEN_VIEW_RECT : viewRectFor(slot, overlayRects());
-      setHidden(!suppressView && !panelDrag && rect.w === 0 && slot.w > 0 && slot.h > 0);
+      // traba) y vuelve, ya encajada, al soltar. Sin medir: cada fotograma del gesto pasa por aquí.
+      if (suppressView || document.body.hasAttribute(PANEL_DRAG_ATTR)) {
+        setHidden(false);
+        publishCaptureViewRect(HIDDEN_VIEW_RECT);
+        return;
+      }
+      const slot = toRect(el.getBoundingClientRect());
+      const rect = viewRectFor(slot, overlayRects());
+      setHidden(rect.w === 0 && slot.w > 0 && slot.h > 0);
       publishCaptureViewRect(rect);
     };
     const schedule = () => {
@@ -151,7 +160,7 @@ function Slot({ retry, message, devtools, navigating, url, recents }: { retry: b
         </div>
         )}
       </div>
-      {!maximized && <ResizeHandle panel={{ ...panel, width }} edge="left" label={VIEW_RESIZE_LABEL} />}
+      {!maximized && <ResizeHandle panel={{ ...panel, width, min: slotWidthFor(panel.min, available), max: slotWidthFor(panel.max, available) }} edge="left" label={VIEW_RESIZE_LABEL} />}
     </section>
   );
 }

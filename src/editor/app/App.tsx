@@ -132,7 +132,9 @@ export function App() {
       <TopBar homeOpen={homeOpen} onHome={openHome} />
       <div className="relative flex min-h-0 flex-1">
         <LayersPanel />
-        <main className="relative min-w-0 flex-1">
+        {/* Capa de composición propia y contenida: sin esto, cualquier fotograma del chrome (un hover, un borde que se
+            arrastra) vuelve a recorrer en la pintura todos los nodos del lienzo (`scripts/perf/panel-probe.ts --micro`). */}
+        <main className="relative isolate min-w-0 flex-1 contain-strict will-change-transform">
           <Canvas />
           <CaptureStage />
           <Toolbar />
