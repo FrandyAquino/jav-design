@@ -93,6 +93,13 @@ export const CAPTURE_DELAYS: readonly CaptureDelay[] = Object.freeze([0, 3000, 5
  */
 export const CAPTURE_COMPONENTIZE_DEFAULT = true;
 
+/**
+ * Resultado de `capture:take` (campo `output`): capas editables (por defecto) o una imagen fija de la misma región
+ * («Como imagen»). Ausente = `layers`; cualquier otro valor se rechaza.
+ */
+export type CaptureOutput = "layers" | "image";
+export const CAPTURE_OUTPUTS: readonly CaptureOutput[] = Object.freeze(["layers", "image"]);
+
 export type CaptureBrowserState = "closed" | "opening" | "open" | "crashed";
 export const CAPTURE_BROWSER_STATES: readonly CaptureBrowserState[] = Object.freeze(["closed", "opening", "open", "crashed"]);
 

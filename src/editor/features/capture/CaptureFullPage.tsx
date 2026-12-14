@@ -15,8 +15,10 @@ export const decisionClock = (seconds: number): string => `${Math.floor(seconds 
  * ella (`tabIndex -1`, nombre y estado se leen al enfocarla) y al desmontarse con el foco dentro avisa con
  * `onFocusLost` para que la barra lo devuelva a un control vivo (nunca a `body`).
  */
-export function CaptureFullPage({ state, now, blocker, onFocusLost }: { state: PageState; now: number; blocker: string | null; onFocusLost?: () => void }) {
+export function CaptureFullPage({ state, now, blocker, embedded = false, onFocusLost }: { state: PageState; now: number; blocker: string | null; embedded?: boolean; onFocusLost?: () => void }) {
   const proposal = state.pageProposal;
+  // En el panel integrado, región y preparación viven en «Opciones de captura»: solo queda la propuesta.
+  if (!proposal && embedded) return null;
   if (!proposal) return (
     <div data-capture-page="" className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2.5 py-1.5 text-xs">
       {state.region !== "page" && (

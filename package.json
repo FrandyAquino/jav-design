@@ -24,6 +24,7 @@
     "eval:design": "tsx scripts/eval-design.ts",
     "test": "tsx --test --import ./tests/helpers/freezeSharedRoots.ts \"tests/**/*.test.ts\"",
     "desktop": "vite build && tsx scripts/build-desktop.ts && electron .",
+    "desktop:dev": "tsx scripts/desktop-dev.ts",
     "desktop:build": "vite build && tsx scripts/build-desktop.ts && tsx scripts/package-desktop.ts",
     "desktop:rebuild": "tsx scripts/rebuild-desktop.ts",
     "desktop:smoke": "tsx scripts/smoke-desktop-packaged.ts",

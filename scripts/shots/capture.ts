@@ -225,8 +225,9 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
   const held = (p: Page, kind: "open" | "take" | "pick") => p.eval<string | null>(`window.__javCaptureHeld?.${kind} ?? null`);
   type Sent = { type: string; ref: string | null; region?: string; delayMs?: number; remember?: boolean; componentize?: boolean; x?: number; y?: number; w?: number; h?: number; device?: string; op?: string; url?: string; query?: string; id?: string; all?: boolean; engine?: string; levels?: number; targetKey?: string; action?: string; pane?: number; proposalId?: string; accept?: boolean; prepareOffscreen?: boolean };
   const log = (p: Page) => p.eval<{ sent: Sent[]; fromServer: string[] }>(`window.__javCaptureLog ?? { sent: [], fromServer: [] }`);
+  // «Capturar» es el botón principal: en el panel integrado su texto dice qué importa («Importar lo visible»…).
   const clickBarButton = (p: Page, text: string) =>
-    p.eval<boolean>(`(() => { const el = [...(${BAR}?.querySelectorAll("button") ?? [])].find((b) => b.textContent.trim() === ${JSON.stringify(text)} || b.getAttribute("aria-label") === ${JSON.stringify(text)}); if (!el) return false; ${CLICK} return true; })()`);
+    p.eval<boolean>(`(() => { const all = [...(${BAR}?.querySelectorAll("button") ?? [])]; const el = all.find((b) => b.textContent.trim() === ${JSON.stringify(text)} || b.getAttribute("aria-label") === ${JSON.stringify(text)}) ?? (${JSON.stringify(text)} === "Capturar" ? ${BAR}?.querySelector("[data-capture-primary]") : null); if (!el) return false; ${CLICK} return true; })()`);
 
   /** Enciende el gancho en el documento actual (registra y recarga la primera vez) con una configuración nueva. */
   async function begin(p: Page, cfg: HookCfg) {
@@ -396,13 +397,13 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
   }
 
   const slotInfo = (p: Page) =>
-    p.eval<{ label: string | null; width: number; area: Rect; leftOfCanvas: boolean; canvasWidth: number } | null>(`(() => {
+    p.eval<{ label: string | null; width: number; area: Rect; rightOfCanvas: boolean; canvasWidth: number } | null>(`(() => {
       const s = document.querySelector("[data-capture-view]");
       const a = s?.querySelector("[data-capture-view-area]");
       const main = document.querySelector("main");
       if (!s || !a || !main) return null;
       const r = s.getBoundingClientRect(), ar = a.getBoundingClientRect(), m = main.getBoundingClientRect();
-      return { label: s.getAttribute("aria-label"), width: Math.round(r.width), area: { x: Math.round(ar.left), y: Math.round(ar.top), w: Math.round(ar.width), h: Math.round(ar.height) }, leftOfCanvas: r.right <= m.left + 0.5, canvasWidth: Math.round(m.width) };
+      return { label: s.getAttribute("aria-label"), width: Math.round(r.width), area: { x: Math.round(ar.left), y: Math.round(ar.top), w: Math.round(ar.width), h: Math.round(ar.height) }, rightOfCanvas: r.left >= m.right - 0.5, canvasWidth: Math.round(m.width) };
     })()`);
 
   const embeddedInfo = (p: Page) =>
@@ -423,7 +424,7 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
       if (!g) return null;
       const r = g.getBoundingClientRect(), c = g.parentElement.getBoundingClientRect();
       const input = g.querySelector("[data-capture-address]");
-      const cap = [...g.querySelectorAll("button")].find((b) => b.textContent.trim() === "Capturar" || b.textContent.trim() === "Capturando…");
+      const cap = g.querySelector("[data-capture-primary]");
       const folder = g.querySelector('button[aria-label^="Abrir carpeta…"]');
       return {
         layout: g.getAttribute("data-capture-embedded"),
@@ -526,7 +527,7 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
       const cap = b?.buttons.find((x) => x.text === "Capturar");
       expect(NAME, cap?.disabled === "true" && cap.tip === "Abre una página en el navegador de captura", `«Capturar»: ${JSON.stringify(cap)}`);
       // Atenuado al 60 % (no 40): el texto sigue legible (≥ 4,5:1 en ambos temas).
-      const op = await p.eval<string>(`(() => { const b = [...(${BAR}?.querySelectorAll("button") ?? [])].find((x) => x.textContent.trim() === "Capturar"); return b ? getComputedStyle(b).opacity : ""; })()`);
+      const op = await p.eval<string>(`(() => { const b = ${BAR}?.querySelector("[data-capture-primary]"); return b ? getComputedStyle(b).opacity : ""; })()`);
       expect(NAME, Math.abs(Number(op) - 0.6) < 0.01, `opacidad de «Capturar» deshabilitado: ${op}`);
       await clickBarButton(p, "Capturar");
       await p.wait(200);
@@ -917,7 +918,7 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
         await begin(p, { embedded: true, canBack: true, canForward: false });
         await openEmbedded(p, NAME);
         const slot = await slotInfo(p);
-        expect(NAME, !!slot && slot.label === "Vista del navegador de captura" && slot.width === 720 && slot.leftOfCanvas, `zona: ${JSON.stringify(slot)}`);
+        expect(NAME, !!slot && slot.label === "Vista del navegador de captura" && slot.width === 720 && slot.rightOfCanvas, `zona: ${JSON.stringify(slot)}`);
         const sentRect = await lastRect(p);
         expect(NAME, !!slot && !!sentRect && sentRect.w > 0 && sameRect(sentRect, slot.area), `capture:viewRect ${JSON.stringify(sentRect)} frente a la zona ${JSON.stringify(slot?.area)}`);
         const e = await embeddedInfo(p);
@@ -928,8 +929,8 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
         expect(NAME, nav("Adelante")?.disabled === "true" && nav("Adelante")?.tip === "Adelante. No hay página siguiente", `Adelante: ${JSON.stringify(nav("Adelante"))}`);
         expect(NAME, nav("Recargar")?.disabled === null, `Recargar: ${JSON.stringify(nav("Recargar"))}`);
         expect(NAME, nav("Elegir elemento")?.pressed === "false" && !!nav("Opciones de captura"), `elegir/opciones: ${JSON.stringify(e?.buttons)}`);
-        const crumbEmpty = await p.eval<string>(`${BAR}?.querySelector("p[data-tip]")?.textContent.trim() ?? ""`);
-        expect(NAME, crumbEmpty === "Elige un elemento para ver su jerarquía", `ruta vacía: ${crumbEmpty}`);
+        // Sin elemento elegido no hay ruta: el botón «Elegir» basta (la línea de ayuda se quitó por ruido).
+        expect(NAME, nav("Ampliar navegador")?.pressed === "false", `ampliar: ${JSON.stringify(nav("Ampliar navegador"))}`);
         expect(NAME, !!e && !e.overflow && !e.captureCut, `desborde ${e?.overflow} · «Capturar» cortado ${e?.captureCut}`);
 
         // «Adelante» bloqueado no manda nada; «Atrás» sí (capture:nav back).
@@ -988,7 +989,7 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
         await p.viewport(2100, 1000);
         await injectView(p, { devtools: true, canBack: true });
         await p.wait(250);
-        const dt = await p.eval<{ text: string; cap: { disabled: string | null; tip: string | null } | null; inArea: boolean }>(`(() => { const s = document.querySelector("[data-capture-view]"); const st = s?.querySelector(':scope > [role="status"]'); const area = s?.querySelector("[data-capture-view-area]")?.getBoundingClientRect(); const r = st?.getBoundingClientRect(); const b = [...(${BAR}?.querySelectorAll("button") ?? [])].find((x) => x.textContent.trim() === "Capturar"); return { text: st?.textContent.trim() ?? "", cap: b ? { disabled: b.getAttribute("aria-disabled"), tip: b.getAttribute("data-tip") } : null, inArea: !!(r && area && r.bottom > area.top) }; })()`);
+        const dt = await p.eval<{ text: string; cap: { disabled: string | null; tip: string | null } | null; inArea: boolean }>(`(() => { const s = document.querySelector("[data-capture-view]"); const st = s?.querySelector(':scope > [role="status"]'); const area = s?.querySelector("[data-capture-view-area]")?.getBoundingClientRect(); const r = st?.getBoundingClientRect(); const b = ${BAR}?.querySelector("[data-capture-primary]"); return { text: st?.textContent.trim() ?? "", cap: b ? { disabled: b.getAttribute("aria-disabled"), tip: b.getAttribute("data-tip") } : null, inArea: !!(r && area && r.bottom > area.top) }; })()`);
         expect(NAME, dt.text === "Cierra las herramientas de desarrollo para capturar." && !dt.inArea && dt.cap?.disabled === "true" && dt.cap.tip === dt.text, `DevTools: ${JSON.stringify(dt)}`);
         await shotAs(p, `${NAME}-devtools`);
         await injectView(p, { devtools: false, canBack: true });
@@ -1017,7 +1018,7 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
         expect(NAME, await openOptions(p), "«Opciones de captura» no abrió");
         const groups = await p.eval<string[]>(`[...document.querySelectorAll('[role="menu"][aria-label="Opciones de captura"] [role="group"]')].map((g) => g.getAttribute("aria-label") ?? "")`);
         const folderItem = await p.eval<boolean>(`[...document.querySelectorAll('[role="menu"][aria-label="Opciones de captura"] [role="menuitem"]')].some((b) => b.textContent.trim().startsWith("Abrir carpeta…"))`);
-        expect(NAME, groups.join("|") === "Región|Retardo|Dispositivo" && folderItem, `menú: ${JSON.stringify(groups)} carpeta ${folderItem}`);
+        expect(NAME, groups.join("|") === "Retardo|Dispositivo" && folderItem, `menú: ${JSON.stringify(groups)} carpeta ${folderItem}`);
         await p.key("Escape", "Escape", 27);
         await p.wait(250);
         expect(NAME, await p.eval<boolean>(`!!${BAR}`), "Esc en el menú cerró la barra");
@@ -1026,8 +1027,9 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
         if (handle) {
           await p.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: handle.x, y: handle.y });
           await p.send("Input.dispatchMouseEvent", { type: "mousePressed", x: handle.x, y: handle.y, button: "left", clickCount: 1 });
-          await p.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: handle.x - 200, y: handle.y, button: "left" });
-          await p.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: handle.x - 200, y: handle.y, button: "left", clickCount: 1 });
+          // El panel está a la derecha del lienzo: su borde izquierdo hacia la derecha lo estrecha.
+          await p.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: handle.x + 200, y: handle.y, button: "left" });
+          await p.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: handle.x + 200, y: handle.y, button: "left", clickCount: 1 });
           await p.wait(300);
         }
         const after = await slotInfo(p);
@@ -1166,7 +1168,7 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
         await p.eval(`(window.__javCaptureHeld.pick = null, true)`);
         await p.eval(`(() => { const el = ${pick}; if (!el) return false; el.focus({ focusVisible: true }); ${CLICK} return true; })()`);
         await until(p, `!!window.__javCaptureHeld?.pick`, 2000);
-        const picking = await p.eval<{ pressed: string | null; tip: string | null; cap: { disabled: string | null; tip: string | null } | null }>(`(() => { const el = ${pick}; const b = [...(${BAR}?.querySelectorAll("button") ?? [])].find((x) => x.textContent.trim() === "Capturar"); return { pressed: el?.getAttribute("aria-pressed") ?? null, tip: el?.getAttribute("data-tip") ?? null, cap: b ? { disabled: b.getAttribute("aria-disabled"), tip: b.getAttribute("data-tip") } : null }; })()`);
+        const picking = await p.eval<{ pressed: string | null; tip: string | null; cap: { disabled: string | null; tip: string | null } | null }>(`(() => { const el = ${pick}; const b = ${BAR}?.querySelector("[data-capture-primary]"); return { pressed: el?.getAttribute("aria-pressed") ?? null, tip: el?.getAttribute("data-tip") ?? null, cap: b ? { disabled: b.getAttribute("aria-disabled"), tip: b.getAttribute("data-tip") } : null }; })()`);
         expect(NAME, picking.pressed === "true" && picking.tip === "Elegir elemento. Pulsa un elemento en la vista. Esc cancela", `eligiendo: ${JSON.stringify(picking)}`);
         expect(NAME, picking.cap?.disabled === "true" && picking.cap.tip === "Termina de elegir el elemento o pulsa Esc", `«Capturar» eligiendo: ${JSON.stringify(picking.cap)}`);
         notes[NAME] = `Esc cancela ${first} · eligiendo ${JSON.stringify(picking)}`;
@@ -1449,7 +1451,7 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
         await injectView(p, { readiness: { ...readiness, phase: "failed", reason: "http", status: 503 } });
         await p.wait(250);
         const b = await bar(p);
-        expect(NAME, b?.buttons.find(x => x.text === "Capturar")?.tip === "Error HTTP 503" && !!b.buttons.find(x => x.label === "Reintentar carga"), "Faltan motivo HTTP y reintento");
+        expect(NAME, (await p.eval<string | null>(`${BAR}?.querySelector("[data-capture-primary]")?.getAttribute("data-tip") ?? null`)) === "Error HTTP 503" && !!b?.buttons.find(x => x.label === "Reintentar carga"), "Faltan motivo HTTP y reintento");
         expect(NAME, (await lastRect(p))?.w === 0, "La vista anterior sigue visible tras el error");
         await shotAs(p, NAME + "-http");
         await clickLabel(p, "Reintentar carga");
@@ -1457,7 +1459,7 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
         await injectView(p, { readiness: { ...readiness, phase: "partial", generation: 2, usable: true, pending: 2, failed: 1 } });
         await p.wait(250);
         const partial = await bar(p);
-        expect(NAME, partial?.buttons.find(x => x.text === "Capturar")?.disabled === null, "No se habilitó la vista parcial");
+        expect(NAME, !!partial && (await p.eval<string | null>(`${BAR}?.querySelector("[data-capture-primary]")?.getAttribute("aria-disabled") ?? null`)) === null, "No se habilitó la vista parcial");
         expect(NAME, await p.eval<boolean>(`(${BAR}?.textContent ?? "").includes("Vista parcial disponible · 2 pendientes · 1 fallido")`), "Faltan los contadores");
         await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
         await p.move(4, 400);

@@ -7,6 +7,7 @@ import { PAGE_COMMIT_MS, PAGE_DECISION_MS, readPageCoverage, readPagePreparation
 import {
   CAPTURE_BLOCK_KINDS,
   CAPTURE_COMPONENTIZE_DEFAULT,
+  type CaptureOutput,
   CAPTURE_BROWSER_STATES,
   CAPTURE_DELAYS,
   CAPTURE_EMBED_UNAVAILABLE,
@@ -514,7 +515,7 @@ export function createCaptureClient(transport: CaptureTransport) {
      * Campo a campo: el servidor fija documento, página, firma y sitio (nada de eso sale de aquí). `componentize`
      * (F3-T7) solo viaja si difiere de `CAPTURE_COMPONENTIZE_DEFAULT`: ausente vale lo mismo en el servidor.
      */
-    take(input: { expectedGeneration?: number; operationId?: string; expectedDocId?: string; expectedPageId?: string; targetKey?: string; prepareOffscreen?: boolean; pane?: number; proposalId?: string; region: CaptureRegionKind; delayMs: CaptureDelay; componentize?: boolean }, onEvent: (event: CaptureTakeEvent) => void): CaptureTakeHandle {
+    take(input: { expectedGeneration?: number; operationId?: string; expectedDocId?: string; expectedPageId?: string; targetKey?: string; prepareOffscreen?: boolean; pane?: number; proposalId?: string; region: CaptureRegionKind; delayMs: CaptureDelay; componentize?: boolean; output?: CaptureOutput }, onEvent: (event: CaptureTakeEvent) => void): CaptureTakeHandle {
       if (!isCaptureRegion(input.region) || !isCaptureDelay(input.delayMs) || (input.componentize !== undefined && typeof input.componentize !== "boolean")) {
         return { ref: "", promise: Promise.reject(new CaptureRequestError(FALLBACK_TEXT, null)), cancel: () => {} };
       }
@@ -531,6 +532,7 @@ export function createCaptureClient(transport: CaptureTransport) {
           ...(input.pane !== undefined ? { pane: input.pane, proposalId: input.proposalId } : {}),
           ...(input.targetKey ? { targetKey: input.targetKey } : {}),
           ...(input.componentize !== undefined && input.componentize !== CAPTURE_COMPONENTIZE_DEFAULT ? { componentize: input.componentize } : {}),
+          ...(input.output === "image" ? { output: "image" } : {}),
         },
         CAPTURE_CLIENT_TIMEOUTS.take + input.delayMs,
         { data: onEvent, onTimeout: cancelOnServer },

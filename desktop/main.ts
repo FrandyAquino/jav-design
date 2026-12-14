@@ -7,7 +7,7 @@
  */
 import { spawn, execFile, type ChildProcess, type StdioOptions } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { closeSync, constants, openSync, writeFileSync, renameSync } from "node:fs";
+import { closeSync, constants, openSync, writeFileSync, renameSync, watch as watchFile } from "node:fs";
 import { copyFile, lstat, mkdir, readFile, readdir } from "node:fs/promises";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
@@ -407,6 +407,27 @@ function guardDownloads() {
   });
 }
 
+/**
+ * `npm run desktop:dev`: sin empaquetar y con `JAV_DEV_RELOAD=1`, recarga la ventana cuando `vite build --watch`
+ * reescribe `dist/index.html`. Nunca en la app empaquetada.
+ */
+function watchDevEditor(window: BrowserWindow): void {
+  if (!dev || process.env.JAV_DEV_RELOAD !== "1") return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const watcher = watchFile(join(repo, "dist"), (_event, file) => {
+      if (String(file ?? "") !== "index.html") return;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (!window.isDestroyed()) window.webContents.reloadIgnoringCache();
+      }, 150);
+    });
+    window.once("closed", () => watcher.close());
+  } catch {
+    console.warn("[jav] desarrollo: no se pudo vigilar dist/");
+  }
+}
+
 async function createWindow() {
   if (win || creatingWindow || quitting || !serverReady) return;
   creatingWindow = true;
@@ -484,6 +505,7 @@ async function createWindow() {
   if (platform === "darwin") entry.searchParams.set("desktop", "mac");
   if (pendingFiles.length) entry.searchParams.set("view", "editor");
   await window.loadURL(entry.href);
+  watchDevEditor(window);
 }
 
 // ── Acciones del menú ────────────────────────────────────────────────

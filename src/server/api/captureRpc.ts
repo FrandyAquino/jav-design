@@ -3,17 +3,19 @@ import { EDITOR_SIGNATURE } from "../../core/agents/signature.ts";
 import {
   CAPTURE_DELAYS,
   CAPTURE_ERROR_CODES,
+  CAPTURE_OUTPUTS,
   CAPTURE_REGIONS,
   LIVE_CAPTURE_LIMITS,
   type CaptureDelay,
   type CaptureErrorCode,
+  type CaptureOutput,
   type CaptureRegionKind,
   type CaptureStep,
 } from "../../core/editorProtocol.ts";
 import { CAPTURE_WARNING_CODES, CAPTURE_WARNINGS } from "../../core/web/captureCopy.ts";
 import { WEB_LIMITS, type WebNode } from "../../core/web/webTree.ts";
 import { CaptureError, captureErrorMessage, NOT_OWNER_MESSAGE, type LiveCaptureResult, type LiveCaptureSession } from "../web/captureSource.ts";
-import { WebCommitError, type WebCommit } from "./webCommit.ts";
+import { WebCommitError, type RasterCommit, type WebCommit } from "./webCommit.ts";
 import { IMPORT_WEB_RESULT_KEYS, type ImportWebResult } from "./webRpc.ts";
 
 /**
@@ -49,6 +51,8 @@ export interface CaptureTakeRequest {
   delayMs: CaptureDelay;
   /** Agrupar repeticiones en componentes (F3-T6). Ausente = `true` (D7: activado por defecto). */
   componentize?: boolean;
+  /** «Como imagen»: una imagen fija de la región en vez de capas. Ausente = capas. */
+  output?: CaptureOutput;
 }
 
 /**
@@ -94,9 +98,11 @@ export class CapturePagePartial extends Error {
 }
 
 export interface CaptureRpcDeps {
-  session: Pick<LiveCaptureSession, "take" | "captureGuard" | "validateSelection">;
+  session: Pick<LiveCaptureSession, "take" | "captureGuard" | "validateSelection" | "takeImage">;
   /** `createWebCommit(...)` con el `batch`, los adjuntos y las fuentes de `createRpc`. */
   commit: WebCommit;
+  /** «Como imagen»: `createRasterCommit(...)`. Sin él, pedir imagen falla con `convert`. */
+  commitRaster?: RasterCommit;
   /** El `findSpace` de `createRpc`. */
   findSpace: (p: Params) => Promise<unknown>;
   /** false con `JAV_WEB_IMPORT=0` (lo lee main.ts del entorno del servidor). */
@@ -166,7 +172,7 @@ const finite = (v: unknown): v is number => typeof v === "number" && Number.isFi
 const base64Len = (bytes: number) => 4 * Math.ceil(bytes / 3);
 
 export function createCaptureRpc(deps: CaptureRpcDeps) {
-  const { session, commit, findSpace, enabled } = deps;
+  const { session, commit, commitRaster, findSpace, enabled } = deps;
   const wait = deps.wait ?? defaultWait;
   const log = (code: string) => {
     try {
@@ -188,6 +194,9 @@ export function createCaptureRpc(deps: CaptureRpcDeps) {
     if (!enabled) throw new CaptureError("disabled");
     if (!CAPTURE_REGIONS.includes(req?.region) || !CAPTURE_DELAYS.includes(req?.delayMs)) throw new CaptureError("convert");
     if (req.componentize !== undefined && typeof req.componentize !== "boolean") throw new CaptureError("convert");
+    if (req.output !== undefined && !CAPTURE_OUTPUTS.includes(req.output)) throw new CaptureError("convert");
+    // Paneles y propuestas de página parcial son del camino por capas.
+    if (req.output === "image" && (req.paneId !== undefined || req.prepareOffscreen)) throw new CaptureError("convert");
     const componentize = req.componentize !== false;
     if (typeof target?.docId !== "string" || !target.docId || typeof target.pageId !== "string" || !target.pageId) throw new CaptureError("convert");
     const { docId, pageId } = target;
@@ -214,6 +223,8 @@ export function createCaptureRpc(deps: CaptureRpcDeps) {
       last = s;
       safe(hooks.onStep, s);
     };
+
+    if (req.output === "image") return runImage(owner, req, target, hooks, step, assertCurrent);
 
     // Sitio y captura en paralelo: el fantasma sale en cuanto los dos están listos, sin esperar a la conversión.
     let space: { x: number; y: number } | null = null;
@@ -349,6 +360,50 @@ export function createCaptureRpc(deps: CaptureRpcDeps) {
 
     if (page && coverage?.reasons.length) throw new CapturePagePartial(coverage, page.paneIds, insert);
     return insert(hooks);
+  }
+
+  /** «Como imagen»: misma cuenta atrás, guardas y destino que las capas; sin fantasma ni conversión. */
+  async function runImage(owner: symbol, req: CaptureTakeRequest, target: CaptureTarget, hooks: CaptureTakeHooks, step: (s: CaptureStep) => void, assertCurrent: () => void): Promise<CaptureResult> {
+    if (!session.takeImage || !commitRaster) throw new CaptureError("convert");
+    const { signal } = hooks;
+    const { docId, pageId } = target;
+    const [shot, spot] = await Promise.all([
+      session.takeImage(owner, { region: req.region, ...(req.operationId ? { operationId: req.operationId } : {}), ...(req.targetKey ? { targetKey: req.targetKey } : {}) }, {
+        signal,
+        onStep: step,
+        onGhost: () => {},
+      }),
+      findSpace({ docId, page: pageId }).catch(() => null) as Promise<{ x?: unknown; y?: unknown } | null>,
+    ]);
+    assertCurrent();
+    const { raster } = shot;
+    const host = captureHostOf(shot.host);
+    const summary = await commitRaster(
+      {
+        tiles: raster.tiles,
+        w: raster.w,
+        h: raster.h,
+        name: `${captureName(host, raster.w, raster.h)} · Imagen`,
+        label: CAPTURE_WEB_LABEL,
+        placement: { docId, page: pageId, x: finite(spot?.x) ? spot.x : 0, y: finite(spot?.y) ? spot.y : 0 },
+        agent: EDITOR_SIGNATURE,
+        origin: host,
+        device: "desktop",
+        extraWarnings: [
+          ...(raster.truncated ? ["La imagen se recortó: la región pasaba de los topes de una imagen del lienzo."] : []),
+          ...(raster.innerPane ? ["La página desplaza un panel interno: la imagen muestra solo su parte visible. Para la página completa, importa como capas."] : []),
+        ],
+      },
+      {
+        signal,
+        assertCurrent,
+        verifySelection: req.targetKey && session.validateSelection ? () => session.validateSelection!(owner, req.targetKey!) : undefined,
+        operationId: req.operationId,
+        onImages: () => step("images"),
+        onInsert: () => step("insert"),
+      },
+    );
+    return { ...summary, components: 0 };
   }
 
   return {

@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AppWindow, Loader2, TriangleAlert } from "lucide-react";
 import { Button } from "../../ui/arc/button/button.tsx";
-import { ResizeHandle, usePanelWidth } from "../../ui/ResizeHandle.tsx";
+import { PANEL_DRAG_ATTR, ResizeHandle, usePanelWidth } from "../../ui/ResizeHandle.tsx";
 import { getCapture, navigateCapture, publishCaptureViewRect, subscribeCapture, type CaptureState } from "../../state/capture.ts";
 import { CaptureDockedBar } from "./CaptureBar.tsx";
 import { CaptureRecents } from "./CaptureRecents.tsx";
+import { isCaptureMaximized, setCaptureMaximized, subscribeCaptureLayout } from "./captureLayout.ts";
 import {
   DEVTOOLS_TEXT,
   HIDDEN_VIEW_RECT,
@@ -21,7 +22,7 @@ import {
 } from "./captureBarModel.ts";
 
 /**
- * Zona de la vista integrada del escritorio (spec 066 · fase 4, F4-T7), dividida a la izquierda del lienzo. El
+ * Zona de la vista integrada del escritorio (spec 066 · fase 4, F4-T7), a la derecha del lienzo (o ampliada sobre toda la fila). El
  * escritorio pinta su `WebContentsView` encima de este hueco con el rectángulo que publica aquí (como mucho uno
  * por fotograma, `publishCaptureViewRect`). La vista nativa se pinta encima de todo el DOM: mientras un diálogo,
  * menú, popover, la paleta ⌘K o un aviso cruza la zona se publica `w = h = 0` (vista oculta) y el hueco explica por
@@ -29,7 +30,12 @@ import {
  */
 export function CaptureViewSlot() {
   const s = useSyncExternalStore(subscribeCapture, getCapture);
-  if (s.bar !== "shown" || !s.embedded || s.browser !== "open") return null;
+  const open = s.bar === "shown" && s.embedded && s.browser === "open";
+  // Al cerrarse el navegador, la próxima vez vuelve junto al lienzo.
+  useEffect(() => {
+    if (!open) setCaptureMaximized(false);
+  }, [open]);
+  if (!open) return null;
   const r = s.readiness;
   const covered = s.navigating || r?.phase === "loading" || r?.phase === "failed" || (r?.phase === "stopped" && !r.usable);
   const message = covered ? (s.navigating || !r ? VIEW_LOADING_TEXT : readinessText(r)) : null;
@@ -52,6 +58,7 @@ function Slot({ retry, message, devtools, navigating, url, recents }: { retry: b
   const area = useRef<HTMLDivElement>(null);
   const [available, setAvailable] = useState(0);
   const [hidden, setHidden] = useState(false);
+  const maximized = useSyncExternalStore(subscribeCaptureLayout, isCaptureMaximized);
   const width = slotWidthFor(panel.width, available);
 
   // Espacio para la zona y el lienzo: la fila sin los paneles laterales. El lienzo nunca baja de `CANVAS_MIN_PX`.
@@ -79,8 +86,11 @@ function Slot({ retry, message, devtools, navigating, url, recents }: { retry: b
     const check = () => {
       frame = 0;
       const slot = toRect(el.getBoundingClientRect());
-      const rect = suppressView ? HIDDEN_VIEW_RECT : viewRectFor(slot, overlayRects());
-      setHidden(!suppressView && rect.w === 0 && slot.w > 0 && slot.h > 0);
+      // Arrastrando el borde de un panel: la vista nativa se aparta (si no, se queda con el puntero y el gesto se
+      // traba) y vuelve, ya encajada, al soltar.
+      const panelDrag = document.body.hasAttribute(PANEL_DRAG_ATTR);
+      const rect = suppressView || panelDrag ? HIDDEN_VIEW_RECT : viewRectFor(slot, overlayRects());
+      setHidden(!suppressView && !panelDrag && rect.w === 0 && slot.w > 0 && slot.h > 0);
       publishCaptureViewRect(rect);
     };
     const schedule = () => {
@@ -93,7 +103,7 @@ function Slot({ retry, message, devtools, navigating, url, recents }: { retry: b
     if (row) for (const child of row.children) ro.observe(child);
     // Portales de menús, diálogos y avisos: aparecen como nodos nuevos o cambian `role`/`aria-hidden` al abrirse.
     const mo = new MutationObserver(schedule);
-    mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["role", "aria-hidden", "aria-modal", "open"] });
+    mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["role", "aria-hidden", "aria-modal", "open", PANEL_DRAG_ATTR] });
     window.addEventListener("resize", schedule);
     return () => {
       if (frame) cancelAnimationFrame(frame);
@@ -103,6 +113,8 @@ function Slot({ retry, message, devtools, navigating, url, recents }: { retry: b
       // Sin zona no hay vista: el escritorio la oculta.
       publishCaptureViewRect(HIDDEN_VIEW_RECT);
     };
+    // `maximized` no va en las dependencias: el ResizeObserver ya publica el rectángulo nuevo, y rehacer el efecto
+    // ocultaría y volvería a mostrar la vista nativa (parpadeo al ampliar).
   }, [devtools, suppressView]);
 
   const page = url ? urlLabel(url) : null;
@@ -112,8 +124,10 @@ function Slot({ retry, message, devtools, navigating, url, recents }: { retry: b
       aria-label={VIEW_SLOT_LABEL}
       data-capture-view=""
       data-view-hidden={hidden ? "" : undefined}
-      className="@container relative flex shrink-0 flex-col border-r border-line bg-panel"
-      style={{ width }}
+      data-capture-maximized={maximized ? "" : undefined}
+      // Ampliado: cubre paneles y lienzo de la fila (sin desmontarlos); junto al lienzo, a su derecha.
+      className={`@container flex flex-col bg-panel ${maximized ? "absolute inset-0 z-50" : "relative shrink-0 border-l border-line"}`}
+      style={maximized ? undefined : { width }}
     >
       <CaptureDockedBar />
       {devtools && (
@@ -137,7 +151,7 @@ function Slot({ retry, message, devtools, navigating, url, recents }: { retry: b
         </div>
         )}
       </div>
-      <ResizeHandle panel={{ ...panel, width }} edge="right" label={VIEW_RESIZE_LABEL} />
+      {!maximized && <ResizeHandle panel={{ ...panel, width }} edge="left" label={VIEW_RESIZE_LABEL} />}
     </section>
   );
 }

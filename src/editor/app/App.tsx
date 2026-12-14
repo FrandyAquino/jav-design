@@ -130,10 +130,8 @@ export function App() {
     >
     <div inert={homeOpen} className="flex h-dvh flex-col bg-canvas text-fg">
       <TopBar homeOpen={homeOpen} onHome={openHome} />
-      <div className="flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1">
         <LayersPanel />
-        {/* Spec 066 · F4-T7: vista integrada del navegador de captura (escritorio), a la izquierda del lienzo. */}
-        <CaptureViewSlot />
         <main className="relative min-w-0 flex-1">
           <Canvas />
           <CaptureStage />
@@ -181,6 +179,8 @@ export function App() {
             </div>
           )}
         </main>
+        {/* Spec 066 · F4-T7: vista integrada del navegador de captura (escritorio), a la derecha del lienzo. */}
+        <CaptureViewSlot />
         <Inspector />
       </div>
       <ContextMenu />

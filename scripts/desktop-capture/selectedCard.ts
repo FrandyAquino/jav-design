@@ -131,7 +131,9 @@ export async function checkSelectedCard({ editor, openGuest, navigate, origin, d
     if (fullPage) {
       sourceOffset = await guest.eval<number>("(scrollTo(0,700),scrollY)");
       assert.ok(sourceOffset > 0);
-      await click(editor, button("Importar página entera"));
+      // Región «Página entera» en línea (iconos) y el botón principal, que dice qué importa.
+      await click(editor, "document.querySelector('[data-capture-embedded] [role=\"radio\"][data-value=\"page\"]')");
+      await click(editor, "document.querySelector('[data-capture-primary]')");
       await waitFor("aviso de la imagen 404", () => editor.eval<boolean>("document.querySelector('[data-capture-proposal]')?.textContent.includes('Imágenes faltantes')"));
       await click(editor, button("Importar contenido disponible"));
     } else {
@@ -154,7 +156,7 @@ export async function checkSelectedCard({ editor, openGuest, navigate, origin, d
         "window.__f4.msgs.find(x => x.m.label?.startsWith('article') && x.m.type === 'capture:picked')?.m.activeKey",
       ));
       assert.equal(await editor.eval("document.querySelector('nav [aria-current]')?.getAttribute('data-inspection-key')"), selectedKey);
-      await click(editor, button("Capturar"));
+      await click(editor, "document.querySelector('[data-capture-primary]')");
     }
     const done = await waitFor("importación", () => editor.eval<{ id: string; ok: boolean; width: number; height: number }>(`window.__f4.msgs.slice(${marker}).find(x => x.m.type === 'capture:done' && !x.m.proposal)?.m`));
     assert.ok(done.ok, JSON.stringify(done));

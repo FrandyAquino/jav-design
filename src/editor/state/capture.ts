@@ -1,6 +1,7 @@
 import type { PagePreparationProgress, PageProposal } from "../../core/web/pageCoverage.ts";
 import {
   CAPTURE_COMPONENTIZE_DEFAULT,
+  type CaptureOutput,
   type CaptureBlockKind,
   type CaptureBrowserState,
   type CaptureDelay,
@@ -75,6 +76,8 @@ export interface CaptureState {
   preparation: PagePreparationProgress | null;
   /** «Agrupar repeticiones en componentes» (D7, F3-T7): preferencia del editor, recordada en este equipo. */
   componentize: boolean;
+  /** «Capas editables» o «Como imagen» (se recuerda por equipo). */
+  output: CaptureOutput;
   phase: "idle" | "countdown" | "running";
   step: CaptureStep | null;
   /** Inicio de la captura (para los segundos del paso); null en cuenta atrás. */
@@ -149,7 +152,7 @@ export type CaptureEvent =
   | { type: "openFailed"; error: string; code: CaptureErrorCode | null }
   | { type: "closed" }
   | { type: "view"; view: CaptureView }
-  | { type: "field"; region?: unknown; delayMs?: unknown; componentize?: unknown; prepareOffscreen?: unknown }
+  | { type: "field"; region?: unknown; delayMs?: unknown; componentize?: unknown; prepareOffscreen?: unknown; output?: unknown }
   | { type: "pageProposal"; proposal: CaptureState["pageProposal"] }
   | { type: "commitPage"; target: CaptureTarget; now: number }
   | { type: "take"; target: CaptureTarget; now: number }
@@ -204,6 +207,7 @@ export const INITIAL_CAPTURE_STATE: CaptureState = Object.freeze({
   pageProposal: null,
   preparation: null,
   componentize: CAPTURE_COMPONENTIZE_DEFAULT,
+  output: "layers",
   phase: "idle",
   step: null,
   startedAt: null,
@@ -357,7 +361,8 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
       const delayMs = isCaptureDelay(e.delayMs) ? e.delayMs : s.delayMs;
       const componentize = typeof e.componentize === "boolean" ? e.componentize : s.componentize;
       const prepareOffscreen = typeof e.prepareOffscreen === "boolean" ? e.prepareOffscreen : s.prepareOffscreen;
-      return region === s.region && delayMs === s.delayMs && componentize === s.componentize && prepareOffscreen === s.prepareOffscreen ? s : { ...s, region, delayMs, componentize, prepareOffscreen };
+      const output = e.output === "layers" || e.output === "image" ? e.output : s.output;
+      return region === s.region && delayMs === s.delayMs && componentize === s.componentize && prepareOffscreen === s.prepareOffscreen && output === s.output ? s : { ...s, region, delayMs, componentize, prepareOffscreen, output };
     }
     case "pageProposal":
       return { ...s, ...IDLE, pageProposal: e.proposal };
@@ -561,6 +566,25 @@ function browserStorage(): Storage | null {
   }
 }
 
+/** Clave de «Capas editables» / «Como imagen». */
+export const OUTPUT_KEY = "jav.capture.output";
+
+export function loadOutput(storage: Pick<Storage, "getItem"> | null): CaptureOutput {
+  try {
+    return storage?.getItem(OUTPUT_KEY) === "image" ? "image" : "layers";
+  } catch {
+    return "layers";
+  }
+}
+
+function saveOutput(value: CaptureOutput): void {
+  try {
+    browserStorage()?.setItem(OUTPUT_KEY, value);
+  } catch {
+    // Almacenamiento lleno o bloqueado: vale para esta sesión.
+  }
+}
+
 function saveComponentize(value: boolean): void {
   try {
     browserStorage()?.setItem(COMPONENTIZE_KEY, value ? "1" : "0");
@@ -571,7 +595,7 @@ function saveComponentize(value: boolean): void {
 
 // ── Almacén externo ───────────────────────────────────────────────────────────────────────────────
 
-let state: CaptureState = { ...INITIAL_CAPTURE_STATE, componentize: loadComponentize(browserStorage()) };
+let state: CaptureState = { ...INITIAL_CAPTURE_STATE, componentize: loadComponentize(browserStorage()), output: loadOutput(browserStorage()) };
 const listeners = new Set<() => void>();
 let job: CaptureTakeHandle | null = null;
 let proposalAttempt: Attempt | null = null;
@@ -749,11 +773,13 @@ export function closeCapture(): void {
   if (wasOpen) captureClient.close().catch(() => {});
 }
 
-export function setCaptureField(patch: { region?: CaptureRegionKind; delayMs?: CaptureDelay; componentize?: boolean; prepareOffscreen?: boolean }): void {
+export function setCaptureField(patch: { region?: CaptureRegionKind; delayMs?: CaptureDelay; componentize?: boolean; prepareOffscreen?: boolean; output?: CaptureOutput }): void {
   const before = state.componentize;
+  const beforeOutput = state.output;
   dispatch({ type: "field", ...patch });
   // Solo se recuerda lo que el estado aceptó (en curso, el cambio se ignora y no se guarda).
   if (state.componentize !== before) saveComponentize(state.componentize);
+  if (state.output !== beforeOutput) saveOutput(state.output);
 }
 
 /**
@@ -771,12 +797,14 @@ export function takeCapture(region = state.region, pane?: number): boolean {
   if (proposalId && pane === undefined) return false;
   const target = { docId: editor.docId, pageId: editor.pageId };
   const current: Attempt = { operationId: crypto.randomUUID(), target };
+  const imageOutput = state.output === "image" && state.embedded && pane === undefined;
   const handle = captureClient.take({
     operationId: current.operationId, expectedGeneration: state.readiness?.generation,
     expectedDocId: target.docId, expectedPageId: target.pageId, region,
     targetKey: region === "element" ? state.activeKey ?? undefined : undefined,
-    delayMs: state.delayMs, componentize: state.componentize,
-    prepareOffscreen: region === "page" && state.prepareOffscreen,
+    // «Como imagen» solo existe en la vista integrada; con Chrome externo se importan capas y la preferencia queda.
+    delayMs: state.delayMs, componentize: state.componentize, output: imageOutput ? "image" : "layers",
+    prepareOffscreen: region === "page" && !imageOutput && state.prepareOffscreen,
     pane, proposalId: pane !== undefined ? proposalId : undefined,
   }, event => captureEvent(handle, current, event));
   if (!handle.ref) {

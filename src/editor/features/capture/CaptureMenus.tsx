@@ -22,6 +22,8 @@ import {
   moreTip,
   OPEN_FOLDER_LABEL,
   OPTIONS_LABEL,
+  PREPARE_HINT,
+  PREPARE_LABEL,
   REGION_LABEL,
 } from "./captureBarModel.ts";
 
@@ -118,13 +120,18 @@ function RadioItem({ label, on, disabled, onPick, tip }: { label: string; on: bo
  * `aria-disabled` con el motivo (vale para la próxima captura; la actual ya salió con su valor).
  */
 function ComponentizeItem({ on, disabled, onToggle }: { on: boolean; disabled: boolean; onToggle: () => void }) {
+  return <CheckItem label={COMPONENTIZE_LABEL} hint={COMPONENTIZE_HINT} on={on} disabled={disabled} onToggle={onToggle} />;
+}
+
+/** `menuitemcheckbox` de dos líneas con check; en curso queda `aria-disabled` con el motivo. */
+function CheckItem({ label, hint, on, disabled, onToggle }: { label: string; hint: string; on: boolean; disabled: boolean; onToggle: () => void }) {
   return (
     <button
       type="button"
       role="menuitemcheckbox"
       aria-checked={on}
       aria-disabled={disabled ? true : undefined}
-      aria-description={COMPONENTIZE_HINT}
+      aria-description={hint}
       data-tip={disabled ? BUSY_REASON : undefined}
       onClick={() => {
         if (!disabled) onToggle();
@@ -134,8 +141,8 @@ function ComponentizeItem({ on, disabled, onToggle }: { on: boolean; disabled: b
       }`}
     >
       <span className="min-w-0 flex-1">
-        <span className="block text-[12px] text-fg">{COMPONENTIZE_LABEL}</span>
-        <span aria-hidden className="block text-[11px] leading-snug text-muted">{COMPONENTIZE_HINT}</span>
+        <span className="block text-[12px] text-fg">{label}</span>
+        <span aria-hidden className="block text-[11px] leading-snug text-muted">{hint}</span>
       </span>
       {/* Hueco fijo: el texto no salta al marcar o desmarcar. */}
       <span aria-hidden className="mt-0.5 flex size-3 shrink-0 items-center justify-center">
@@ -202,6 +209,8 @@ export function OptionsMenu({
   tip,
   device,
   folder,
+  prepare,
+  inlineRegion = false,
 }: {
   region: CaptureRegionKind;
   regions: readonly { value: CaptureRegionKind; label: string }[];
@@ -211,6 +220,10 @@ export function OptionsMenu({
   tip: string;
   device?: WebDevice;
   folder?: { label: string | null; onOpen: () => void };
+  /** «Preparar contenido fuera de pantalla» (solo capas; vale para «Página entera»). */
+  prepare?: { on: boolean };
+  /** La región ya está en la barra (panel integrado): el menú no la repite. */
+  inlineRegion?: boolean;
 }) {
   return (
     <Popover
@@ -225,16 +238,20 @@ export function OptionsMenu({
     >
       {(close) => (
         <>
-          <div role="group" aria-label={REGION_LABEL}>
-            <GroupTitle>{REGION_LABEL}</GroupTitle>
-            {regions.map((o) => (
-              <RadioItem key={o.value} label={o.label} on={o.value === region} disabled={disabled} onPick={() => {
-                close();
-                if (o.value !== region) setCaptureField({ region: o.value });
-              }} />
-            ))}
-          </div>
-          <Separator />
+          {!inlineRegion && (
+            <>
+              <div role="group" aria-label={REGION_LABEL}>
+                <GroupTitle>{REGION_LABEL}</GroupTitle>
+                {regions.map((o) => (
+                  <RadioItem key={o.value} label={o.label} on={o.value === region} disabled={disabled} onPick={() => {
+                    close();
+                    if (o.value !== region) setCaptureField({ region: o.value });
+                  }} />
+                ))}
+              </div>
+              <Separator />
+            </>
+          )}
           <div role="group" aria-label={DELAY_LABEL}>
             <GroupTitle>{DELAY_LABEL}</GroupTitle>
             {DELAY_OPTIONS.map((o) => (
@@ -269,6 +286,18 @@ export function OptionsMenu({
               toggleComponentize(componentize);
             }}
           />
+          {prepare && (
+            <CheckItem
+              label={PREPARE_LABEL}
+              hint={PREPARE_HINT}
+              on={prepare.on}
+              disabled={disabled}
+              onToggle={() => {
+                close();
+                setCaptureField({ prepareOffscreen: !prepare.on });
+              }}
+            />
+          )}
           {folder && (
             <>
               <Separator />

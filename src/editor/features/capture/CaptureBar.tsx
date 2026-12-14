@@ -1,6 +1,6 @@
 import { CaptureFullPage } from "./CaptureFullPage.tsx";
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
-import { AppWindow, CircleAlert, Loader2, MousePointerClick, X } from "lucide-react";
+import { AppWindow, CircleAlert, Loader2, Maximize2, Minimize2, MousePointerClick, X } from "lucide-react";
 import { Button } from "../../ui/arc/button/button.tsx";
 import {
   cancelCapture,
@@ -14,6 +14,7 @@ import {
   openCaptureFolder,
   leaveCaptureInspection,
   selectCaptureSegment,
+  setCaptureField,
   pickCaptureElement,
   reopenBrowser,
   submitCaptureAddress,
@@ -24,7 +25,6 @@ import {
 import { useEditor } from "../../state/store.ts";
 import {
   barKeyAction,
-  BREADCRUMB_EMPTY_TEXT,
   barLayout,
   blockedText,
   CANCEL_LABEL,
@@ -38,6 +38,13 @@ import {
   elapsedSeconds,
   embeddedBlocker,
   embeddedOptionsTip,
+  elementTip,
+  importLabel,
+  MAXIMIZE_LABEL,
+  OUTPUT_LABEL,
+  OUTPUT_OPTIONS,
+  readinessVisible,
+  RESTORE_LABEL,
   errorBlock,
   loadErrorText,
   optionsTip,
@@ -54,8 +61,10 @@ import {
   type CaptureStatusTone,
 } from "./captureBarModel.ts";
 import { DelayMenu, MoreMenu, OptionsMenu, RegionControl } from "./CaptureMenus.tsx";
+import { Segmented } from "../../ui/fields.tsx";
 import { ADDRESS_PROBLEM_ID, CaptureNav } from "./CaptureNav.tsx";
 import { CaptureBreadcrumb } from "./CaptureBreadcrumb.tsx";
+import { isCaptureMaximized, subscribeCaptureLayout, toggleCaptureMaximized } from "./captureLayout.ts";
 
 /** Punto de estado: acompaña al texto, nunca lo sustituye. */
 const DOT: Record<CaptureStatusTone, string> = {
@@ -218,7 +227,7 @@ function Bar({ docked }: { docked: boolean }) {
       onClick={capture}
     >
       {look === "busy" && <Loader2 size={14} aria-hidden className="shrink-0 animate-spin" />}
-      {retry ? `Reintentar · ${regionLabel(s.region)}` : s.region === "page" && !busy ? "Importar página entera" : captureButtonLabel(s.phase)}
+      {retry ? `Reintentar · ${regionLabel(s.region)}` : !busy && embedded ? importLabel(s.region, s.output) : s.region === "page" && !busy ? "Importar página entera" : captureButtonLabel(s.phase)}
     </Button>
   );
   const actions = (
@@ -323,9 +332,9 @@ function Bar({ docked }: { docked: boolean }) {
         )}
 
         {s.browser === "open" && s.readiness && (s.url || s.readiness.phase !== "empty") && (
-          <p role="status" className={embedded && (s.readiness.phase === "loading" || s.readiness.phase === "failed" || (s.readiness.phase === "stopped" && !s.readiness.usable)) ? "sr-only" : "px-2.5 py-1 text-[12px] text-fg"}>{readinessText(s.readiness)}</p>
+          <p role="status" className={embedded && (!readinessVisible(s.readiness) || s.readiness.phase === "loading" || s.readiness.phase === "failed" || (s.readiness.phase === "stopped" && !s.readiness.usable)) ? "sr-only" : "px-2.5 py-1 text-[12px] text-muted"}>{readinessText(s.readiness)}</p>
         )}
-        {s.browser === "open" && !s.uncertain && <CaptureFullPage state={s} now={now} blocker={pageBlocker} onFocusLost={() => setRestoreFocus(n => n + 1)} />}
+        {s.browser === "open" && !s.uncertain && <CaptureFullPage state={s} now={now} blocker={pageBlocker} embedded={embedded} onFocusLost={() => setRestoreFocus(n => n + 1)} />}
         {s.uncertain && <div className="flex flex-wrap items-center gap-2 px-2.5 py-1.5 text-[12px] text-fg">
           <span role="status">{missing ? (review === "missingPage" ? "La página de destino ya no está en el documento." : "El documento de destino ya no aparece en la lista sincronizada.") + " El resultado sigue sin confirmar." : s.recovery === "checking" ? "Comprobando si se insertó la captura…" :
             "Resultado sin confirmar. Revisa las capas en la página de destino antes de volver a importar."}</span>
@@ -355,6 +364,7 @@ function Bar({ docked }: { docked: boolean }) {
 function EmbeddedRows({ s, counter, busy, actions, close }: { s: CaptureState; counter: string | null; busy: boolean; actions: ReactNode; close: ReactNode }) {
   const focusBody = useRef(false);
   const inspectButton = useRef<HTMLButtonElement>(null);
+  const maximized = useSyncExternalStore(subscribeCaptureLayout, isCaptureMaximized);
   const [folderPending, setFolderPending] = useState(false);
   const openFolder = () => {
     if (folderPending || busy) return;
@@ -363,17 +373,21 @@ function EmbeddedRows({ s, counter, busy, actions, close }: { s: CaptureState; c
   };
   const sourceBlocked = captureSourceBlocked(s);
   const pickBlocked = !s.picking && (busy || s.parenting || s.devtools || sourceBlocked);
+  const sizeLabel = maximized ? RESTORE_LABEL : MAXIMIZE_LABEL;
   return (
     <>
       <div className="flex min-w-0 items-center gap-1 p-1.5">
         <CaptureNav s={s} counter={counter} grow />
+        <button type="button" aria-label={sizeLabel} data-tip={sizeLabel} aria-pressed={maximized} onClick={toggleCaptureMaximized} className={`${ICON_BUTTON} aria-pressed:bg-transparent aria-pressed:text-fg @max-[300px]:size-7 @max-[300px]:min-w-7`}>
+          {maximized ? <Minimize2 size={14} aria-hidden /> : <Maximize2 size={14} aria-hidden />}
+        </button>
         {close}
       </div>
       {/* Sin página (portada de «Webs recientes») no hay nada que elegir ni capturar: solo la dirección. */}
       {s.url !== null && (
       <>
       <CaptureBreadcrumb s={s} focusBody={focusBody} inspectButton={inspectButton} />
-      <div className="flex min-w-0 flex-wrap items-center gap-1.5 border-t border-line px-1.5 py-1">
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5 border-t border-line px-1.5 py-1.5">
         <button
           type="button"
           ref={inspectButton}
@@ -393,13 +407,23 @@ function EmbeddedRows({ s, counter, busy, actions, close }: { s: CaptureState; c
             if (s.picking) cancelCapturePick();
             else if (!pickBlocked) pickCaptureElement();
           }}
-          className={`${ICON_BUTTON} px-0`}
+          className={`${ICON_BUTTON} px-2`}
         >
           <MousePointerClick size={14} aria-hidden />
-          {s.picked && <span className="px-1 text-xs">Elegir otro</span>}
+          <span className="text-[12px] whitespace-nowrap @max-[420px]:hidden">{s.picking ? "Eligiendo…" : s.picked ? "Elegir otro" : "Elegir"}</span>
         </button>
-        {!s.picking && !s.picked && !s.parenting && <p className="min-w-16 flex-1 truncate text-xs text-muted" data-tip={BREADCRUMB_EMPTY_TEXT}>{BREADCRUMB_EMPTY_TEXT}</p>}
-        {(s.picking || s.picked) && <button type="button" disabled={busy || s.parenting} className="rounded px-1.5 py-1 text-xs hover:bg-panel-hi" onClick={() => { inspectButton.current?.focus(); leaveCaptureInspection(); }}>Navegar</button>}
+        {(s.picking || s.picked) && <button type="button" disabled={busy || s.parenting} className="h-[var(--control-height-md)] shrink-0 rounded-[var(--radius-control)] px-2 text-[12px] text-muted hover:bg-panel-hi hover:text-fg" onClick={() => { inspectButton.current?.focus(); leaveCaptureInspection(); }}>Navegar</button>}
+        <span className="min-w-0 flex-1" />
+        {s.retry?.region === "element" && !s.picked && <span className="text-[12px] text-muted">Vuelve a elegir el elemento para reintentar.</span>}
+        <RegionControl value={s.region} options={regionOptions(s)} narrow disabled={busy} elementTip={elementTip(s.picked)} />
+        <div className={`w-[148px] shrink-0 ${busy ? "pointer-events-none opacity-60" : ""}`} data-tip={OUTPUT_OPTIONS.find(o => o.value === s.output)?.tip}>
+          <Segmented
+            label={OUTPUT_LABEL}
+            value={s.output}
+            options={OUTPUT_OPTIONS.map(o => ({ value: o.value, label: o.label, title: o.tip }))}
+            onChange={output => { if (!busy) setCaptureField({ output }); }}
+          />
+        </div>
         <OptionsMenu
           region={s.region}
           regions={regionOptions(s)}
@@ -409,8 +433,9 @@ function EmbeddedRows({ s, counter, busy, actions, close }: { s: CaptureState; c
           tip={embeddedOptionsTip(s.region, s.delayMs, s.device)}
           device={s.device}
           folder={{ label: s.folderLabel, onOpen: openFolder }}
+          prepare={s.output === "layers" ? { on: s.prepareOffscreen } : undefined}
+          inlineRegion
         />
-        {s.retry?.region === "element" && !s.picked && <span className="text-[12px] text-muted">Vuelve a elegir el elemento para reintentar.</span>}
         {actions}
       </div>
       </>

@@ -23,7 +23,7 @@ import { createPreviewZoom } from "./previewZoom.ts";
 import { isPreviewZoom, type PreviewZoom, isWebDevice, WEB_DEVICES, type WebDevice } from "../../core/web/devices.ts";
 import { decideLive, decideResolved, type LiveContext, type LiveDecision, type LiveRequest } from "../../core/web/livePolicy.ts";
 import { WEB_MAX_COORD } from "../../core/web/webTree.ts";
-import { type CaptureView, CaptureError, type LiveCaptureHooks, type LiveCaptureRequest, type LiveCaptureResult, type LiveCaptureSession } from "./captureSource.ts";
+import { type CaptureView, CaptureError, type LiveCaptureHooks, type LiveCaptureRequest, type LiveCaptureResult, type LiveCaptureSession, type LiveRasterResult } from "./captureSource.ts";
 import { hostOf, viewUrlOf } from "./captureTabs.ts";
 import { type CdpParams, CdpClosedError } from "./cdp.ts";
 import type { DecoderPool, SnapshotDecoderJob } from "./decoderPool.ts";
@@ -31,6 +31,7 @@ import { DESKTOP_MAIN_SESSION, type DesktopBridge, type DesktopConnection, type 
 import { inspectionBox, hitInspectionTarget, promotedEntry, inspectionBody, inspectionChildren, inspectionConnected, inspectionPath, type InspectionEntry } from "./inspectionTarget.ts";
 import { createNavigationReadiness, decodeReadinessSample, READINESS_SAMPLE } from "./navigationReadiness.ts";
 import { captureLive } from "./liveExtract.ts";
+import { captureRaster, withinMs } from "./liveRaster.ts";
 import { collectLiveResources, createResourceCollector, type ResourceCollector } from "./liveResources.ts";
 
 export const DESKTOP_SESSION_LIMITS = Object.freeze({
@@ -435,10 +436,17 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     });
   };
 
+  /** Espera tras el último cambio de tamaño del panel antes de volver a encajar la escala. */
+  const FIT_SETTLE_MS = 120;
+  let fitTimer: ReturnType<typeof setTimeout> | null = null;
+  let lastBoundsAt = -Infinity;
+
   // Un resize recibido mientras Chromium aplica el anterior se concilia con el último tamaño medido.
+  // Nunca durante una toma: re-emular cambia la geometría entre la medida y los píxeles (o entre dos franjas). La
+  // toma vuelve a llamar al terminar.
   function fitLatest(c: DesktopConnection) {
-    if (c !== conn || c.closed() || state !== "open" || preview.changing || changingDevice || !preview.needsFit(device)) return;
-    void preview.apply(c, device, "fit").then(() => { emit(); fitLatest(c); }, () => log("escritorio:zoom"));
+    if (c !== conn || c.closed() || state !== "open" || running || preview.changing || changingDevice || !preview.needsFit(device)) return;
+    void preview.apply(c, device, preview.mode).then(() => { emit(); fitLatest(c); }, () => log("escritorio:zoom"));
   }
 
   const onNotice = (c: DesktopConnection, n: DesktopNotice) => {
@@ -455,8 +463,25 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     }
     if (n.t === "previewBounds") {
       preview.bounds(n);
-      fitLatest(c);
-      emit();
+      // Un cambio puntual (abrir, ampliar, volver) se encaja al momento: esperar dejaba ver la página sin escalar,
+      // recortada desde arriba, y luego un salto. Mientras se arrastra el borde llegan bounds en cada fotograma y
+      // re-emular en cada uno re-maqueta la página entera: entonces se encaja al quedarse quieto.
+      const t = performance.now();
+      const dragging = t - lastBoundsAt < FIT_SETTLE_MS;
+      lastBoundsAt = t;
+      if (fitTimer) clearTimeout(fitTimer);
+      fitTimer = null;
+      if (!dragging) {
+        fitLatest(c);
+        emit();
+        return;
+      }
+      fitTimer = setTimeout(() => {
+        fitTimer = null;
+        fitLatest(c);
+        emit();
+      }, FIT_SETTLE_MS);
+      fitTimer.unref?.();
       return;
     }
     if (n.t === "view") {
@@ -613,7 +638,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
 
   const applyDevice = async (c: DesktopConnection, d: WebDevice) => {
     const settings = preview.state(d);
-    if (settings && settings.mode !== 100) return preview.apply(c, d, settings.mode);
+    if (settings) return preview.apply(c, d, settings.mode);
     const spec = WEB_DEVICES[d];
     await c.cdp.send("Emulation.setDeviceMetricsOverride", { width: spec.width, height: spec.height, deviceScaleFactor: 0, mobile: spec.mobile }, DESKTOP_MAIN_SESSION);
   };
@@ -668,8 +693,10 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     }
     if (state === "open") return;
     hasNavigation = false;
-    preview.reset();
-    device = null;
+    // Por defecto, la web como en escritorio (1440 px) encajada al ancho del panel: así se ve y así se importa,
+    // sin depender de lo estrecho que esté el panel.
+    preview.reset("fit");
+    device = "desktop";
     readiness.reset();
     awaitingStart = false;
     retryUrl = null;
@@ -707,6 +734,8 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
   function shut(): void {
     clearInterval(timer);
     timer = undefined;
+    if (fitTimer) clearTimeout(fitTimer);
+    fitTimer = null;
     requestId++;
     pageEpoch++;
     picking?.abort(new CaptureError("closedDuring"));
@@ -721,7 +750,10 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     }
   }
 
-  async function take(who: symbol, req: LiveCaptureRequest, hooks: LiveCaptureHooks): Promise<LiveCaptureResult> {
+  const take = (who: symbol, req: LiveCaptureRequest, hooks: LiveCaptureHooks) => takeAny(who, req, hooks, false) as Promise<LiveCaptureResult>;
+  const takeImage = (who: symbol, req: LiveCaptureRequest, hooks: LiveCaptureHooks) => takeAny(who, req, hooks, true) as Promise<LiveRasterResult>;
+
+  async function takeAny(who: symbol, req: LiveCaptureRequest, hooks: LiveCaptureHooks, image: boolean): Promise<LiveCaptureResult | LiveRasterResult> {
     requireOwner(who);
     // «Elemento padre» en curso podría volver a resaltar en mitad de la captura: una cosa a la vez.
     if (running || parenting || picking) throw new CaptureError("busy");
@@ -746,10 +778,13 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     hooks.signal.addEventListener("abort", onAbort, { once: true });
     let job: SnapshotDecoderJob | null = null;
     try {
-      try {
-        job = decoderPool.start(ctrl.signal);
-      } catch {
-        job = null;
+      // «Como imagen» no decodifica ningún snapshot: sin hilo.
+      if (!image) {
+        try {
+          job = decoderPool.start(ctrl.signal);
+        } catch {
+          job = null;
+        }
       }
       const client = c.cdp;
       const sid = DESKTOP_MAIN_SESSION;
@@ -788,6 +823,15 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
         }
       };
       await checkSelected();
+      if (image) {
+        hooks.onStep("snapshot");
+        const send = (method: string, params: CdpParams, limitMs = 3000) => guard(withinMs(client.send(method, params, sid), limitMs, () => new CaptureError("convert")));
+        const raster = await captureRaster(send, root !== undefined ? "element" : req.region, { contextId, ...(root !== undefined ? { backendNodeId: root } : {}) }, ctrl.signal);
+        ctrl.signal.throwIfAborted();
+        await checkSelected();
+        current();
+        return { kind: "raster", host, raster };
+      }
       const liveReq: LiveCaptureRequest = root !== undefined ? { region: "element", backendNodeId: root } : { region: req.region, paneId: req.paneId, prepareOffscreen: req.prepareOffscreen };
       const live = await captureLive(client, { sessionId: sid, contextId }, job, liveReq, {
         signal: ctrl.signal,
@@ -826,7 +870,11 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       throw new CaptureError("convert");
     } finally {
       hooks.signal.removeEventListener("abort", onAbort);
-      if (running === run) running = null;
+      if (running === run) {
+        running = null;
+        // Un cambio de tamaño del panel durante la toma quedó en espera.
+        if (conn) fitLatest(conn);
+      }
       await job?.close().catch(() => {});
       if (selection?.entries && picked === selection && state === "open" && !devtools && c === conn && !c.closed() && !picking && !parenting && !running)
         // El acuse es cosmético. La toma siguiente ya exigirá confirmar que se quitó el resaltado.
@@ -1309,9 +1357,10 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
             const id = candidate.backendNodeId;
             const box = await inspectionBox(c, ctx, id, nextGroup());
             if (!valid()) return;
-            // El hit fresco ya comprueba scroll, movimiento y transformaciones. Un control en animación
-            // puede fijarse mientras siga bajo el puntero y conserve la misma identidad y sus antepasados.
-            if (point.phase === "lock" && hover?.key === candidate.key) {
+            // El hit fresco del clic ya comprueba scroll, movimiento y transformaciones: lo que está bajo el puntero
+            // al soltar es lo elegido, aunque el resaltado del hover todavía no lo hubiera alcanzado (antes hacía
+            // falta un segundo clic y parecía que el selector no respondía).
+            if (point.phase === "lock") {
               lockedTrail = entries;
               nativeLock = true;
               done(id);
@@ -1461,6 +1510,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       shut();
     },
     take,
+    takeImage,
     captureGuard,
     async validateSelection(who, key) {
       const check = captureGuard(who);

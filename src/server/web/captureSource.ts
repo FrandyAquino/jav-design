@@ -19,6 +19,7 @@ import type { WebTree } from "../../core/web/webTree.ts";
 import { CHROME_MISSING_MESSAGE } from "./chrome.ts";
 import type { V2Output } from "./extractV2.ts";
 import type { CapturedFont, CapturedImage } from "./types.ts";
+import type { LiveRaster } from "./liveRaster.ts";
 
 /** El mismo tipo que el núcleo: el editor no puede importar `server/` y los dos lados validan contra `CAPTURE_STEPS`. */
 export type { CaptureStep } from "../../core/editorProtocol.ts";
@@ -154,6 +155,13 @@ export interface LiveCaptureRequest {
   backendNodeId?: number;
 }
 
+/** Resultado de «Como imagen»: franjas validadas y el host (nunca el título ni la URL). */
+export interface LiveRasterResult {
+  kind: "raster";
+  host: string;
+  raster: LiveRaster;
+}
+
 export interface LiveCaptureHooks {
   signal: AbortSignal;
   onStep(step: CaptureStep): void;
@@ -191,6 +199,8 @@ export interface LiveCaptureSession {
   /** Socket muerto: cierra el navegador si era el dueño. Idempotente. */
   release(owner: symbol): Promise<void>;
   take(owner: symbol, req: LiveCaptureRequest, hooks: LiveCaptureHooks): Promise<LiveCaptureResult>;
+  /** «Como imagen» (solo el escritorio): mismas guardas que `take`, sin snapshot ni conversión. */
+  takeImage?(owner: symbol, req: LiveCaptureRequest, hooks: LiveCaptureHooks): Promise<LiveRasterResult>;
   clearData(owner: symbol | null): Promise<void>;
   onView(fn: (v: CaptureView) => void): () => void;
   dispose(): Promise<void>;

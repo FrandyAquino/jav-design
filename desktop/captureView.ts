@@ -100,6 +100,8 @@ export interface CaptureViewInstance {
   readonly webContents: CaptureContents;
   setBounds(bounds: { x: number; y: number; width: number; height: number }): void;
   setVisible(visible: boolean): void;
+  /** Activa el recorte de la capa nativa (macOS no recorta por defecto). Opcional en dobles de prueba. */
+  setBorderRadius?(radius: number): void;
 }
 
 type DownloadListener = (event: PreventableEvent, item: { cancel(): void }) => void;
@@ -240,6 +242,14 @@ export function createCaptureView<V extends CaptureViewInstance, S extends Captu
   }
 
   const view = new electron.WebContentsView({ webPreferences: { ...capturePreferences(), session: ses } });
+  // Con emulación de dispositivo la página se pinta a su tamaño emulado y, en macOS, la capa de la vista no recorta:
+  // al encoger el panel (volver de «Ampliar», arrastrar el borde) la página anterior quedaba pintada encima del
+  // inspector. Un radio activa el recorte de la capa (`masksToBounds`).
+  try {
+    view.setBorderRadius?.(1);
+  } catch {
+    log("captureView:recorte");
+  }
   const contents = view.webContents;
 
   let state: CaptureBrowserState = "opening";

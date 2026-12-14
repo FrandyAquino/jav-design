@@ -37,3 +37,33 @@ test("una orden de una vista cerrada no sustituye la escala de la siguiente", as
   await assert.rejects(old);
   assert.deepEqual(preview.state(null), { mode: 100, scale: 1, width: 640 });
 });
+
+test("con dispositivo, «Ajustar» encaja el ancho y el alto emulado llena el panel", async () => {
+  const calls: unknown[] = [];
+  const conn = { closed: () => false, cdp: { send: async (_: string, p: unknown) => { calls.push(p); return {}; } } } as unknown as DesktopConnection;
+  const preview = createPreviewZoom();
+  preview.reset("fit");
+  preview.bounds({ width: 720, height: 1000 });
+  assert.ok(preview.needsFit("desktop"));
+  await preview.apply(conn, "desktop", "fit");
+  assert.deepEqual(calls.at(-1), { width: 1440, height: 2000, scale: .5, mobile: false, deviceScaleFactor: 0 });
+  assert.deepEqual(preview.point(360, 100), { x: 720, y: 200 });
+  assert.equal(preview.needsFit("desktop"), false);
+  // Solo cambia el alto del panel: hay que re-emular el alto, no la escala.
+  preview.bounds({ width: 720, height: 800 });
+  assert.ok(preview.needsFit("desktop"));
+});
+
+test("un cambio de alto conserva el zoom elegido (no vuelve a «Ajustar»)", async () => {
+  const calls: { scale?: number; height?: number }[] = [];
+  const conn = { closed: () => false, cdp: { send: async (_: string, p: { scale?: number; height?: number }) => { calls.push(p); return {}; } } } as unknown as DesktopConnection;
+  const preview = createPreviewZoom();
+  preview.reset("fit");
+  preview.bounds({ width: 720, height: 700 });
+  await preview.apply(conn, "desktop", 100);
+  preview.bounds({ width: 720, height: 750 });
+  assert.ok(preview.needsFit("desktop"));
+  await preview.apply(conn, "desktop", preview.mode);
+  assert.equal(preview.mode, 100);
+  assert.deepEqual([calls.at(-1)!.scale, calls.at(-1)!.height], [1, 750]);
+});

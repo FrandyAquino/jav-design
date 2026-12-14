@@ -65,7 +65,7 @@ import { createWebImporter, extractorModeOf } from "./web/importer.ts";
 import { createNetPolicy, selfAddresses } from "./web/netPolicy.ts";
 import { lookup as dnsLookup } from "node:dns/promises";
 import { createCaptureRpc } from "./api/captureRpc.ts";
-import { createWebCommit } from "./api/webCommit.ts";
+import { createRasterCommit, createWebCommit } from "./api/webCommit.ts";
 import { createCaptureMessageHandler } from "./editor/captureMessages.ts";
 import { createCaptureSettingsFile, createLiveCaptureSettings } from "./web/captureSettings.ts";
 import { createCaptureHistory } from "./web/captureHistory.ts";
@@ -329,6 +329,7 @@ const captureRpcFor = (session: Parameters<typeof createCaptureRpc>[0]["session"
       // Spec 066 · F3-T6: solo lectura (ids para componentizar sin choques y nombres de página del carril).
       docOf: (id) => store.get(id),
     }),
+    commitRaster: createRasterCommit({ batch: (p) => baseRpc.batch!(p) }),
     findSpace: (p) => baseRpc.findSpace!(p),
     enabled: captureEnabled,
     log: (code) => console.warn(`[jav] captura: ${code}`),

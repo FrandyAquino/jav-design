@@ -13,10 +13,12 @@ import {
   parseCaptureReadiness,
   LIVE_CAPTURE_LIMITS,
   CAPTURE_COMPONENTIZE_DEFAULT,
+  CAPTURE_OUTPUTS,
   refOf,
   type CaptureDelay,
   type CaptureErrorCode,
   type CaptureNavOp,
+  type CaptureOutput,
   type CaptureRegionKind,
   type CaptureSourceName,
 } from "../../core/editorProtocol.ts";
@@ -34,7 +36,7 @@ import type { DesktopCaptureSession } from "../web/desktopSource.ts";
  * «Capturar web» por el WS del editor (spec 066 · fase 2, F2-T9; C8). Único canal de la captura en vivo: no hay
  * método en el objeto `rpc` de `POST /api/rpc`, herramienta MCP ni entrada en `core/agents/tools.ts` (D12).
  *
- * - Campo a campo: de cada mensaje solo se leen `ref`, `region`, `delayMs`, `componentize` (F3-T6) y `remember`. `agent`, `chat`, `docId`,
+ * - Campo a campo: de cada mensaje solo se leen `ref`, `region`, `delayMs`, `componentize` (F3-T6), `output` y `remember`. `agent`, `chat`, `docId`,
  *   `group`, `parentId`, `x`, `y`, `selector` o `url` del cliente nunca llegan a la captura; firma «Tú» (la pone
  *   `captureRpc`) y el destino lo fija `targetOf(ws)` en el momento de `take`.
  * - Dueño por socket: un `Symbol` por socket (`WeakMap`). La sesión entrega `onView` a todos sus oyentes con la
@@ -424,6 +426,7 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
     const delayMs = msg.delayMs as CaptureDelay;
     // F3-T6: booleano o ausente (= true, D7); cualquier otra cosa se rechaza como una región fuera de lista.
     const componentize = msg.componentize === undefined ? CAPTURE_COMPONENTIZE_DEFAULT : msg.componentize;
+    const output = msg.output === undefined ? "layers" : msg.output;
     // Solo el dueño captura (C8): desde otro socket no hace nada, ni responde (su barra no tiene navegador).
     if (session.owner() !== who) return;
     pruneReceipts();
@@ -448,7 +451,7 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
     if ((msg.expectedDocId !== undefined && msg.expectedDocId !== target.docId) ||
       (msg.expectedPageId !== undefined && msg.expectedPageId !== target.pageId)) return reply({ ok: false, ...failure("stale") });
     // Fuera de las listas: rechazo sin tocar la sesión ni el documento.
-    if (!CAPTURE_REGIONS.includes(region) || !CAPTURE_DELAYS.includes(delayMs) || typeof componentize !== "boolean") return reply({ ok: false, ...failure("convert") });
+    if (!CAPTURE_REGIONS.includes(region) || !CAPTURE_DELAYS.includes(delayMs) || typeof componentize !== "boolean" || !CAPTURE_OUTPUTS.includes(output as CaptureOutput)) return reply({ ok: false, ...failure("convert") });
     // «Elemento» (F4-T4): solo en la vista integrada y con algo elegido; la raíz la pone la sesión, nunca el cliente.
     if (region === "element" && (lane.desktop === null || session.view().picked !== true)) return reply({ ok: false, ...failure("convert") });
     const targetKey = msg.targetKey;
@@ -523,7 +526,7 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
             (selectedKey && (session.view().inspection?.activeKey ?? lane.desktop?.pickedKeys?.().at(-1)) !== selectedKey) ||
             !sameTarget(targetOf(ws), target)) throw new CaptureError("canceled");
       };
-      const result = await lane.capture.take(who, { region, delayMs, componentize, ...(prepareOffscreen ? { prepareOffscreen } : {}), ...(paneId !== undefined ? { paneId } : {}), ...(operationId ? { operationId } : {}), ...(captureKey ? { targetKey: captureKey } : {}) }, { docId: target.docId, pageId: target.pageId }, {
+      const result = await lane.capture.take(who, { region, delayMs, componentize, ...(output === "image" ? { output: "image" as const } : {}), ...(prepareOffscreen ? { prepareOffscreen } : {}), ...(paneId !== undefined ? { paneId } : {}), ...(operationId ? { operationId } : {}), ...(captureKey ? { targetKey: captureKey } : {}) }, { docId: target.docId, pageId: target.pageId }, {
         signal,
         assertCurrent,
         onCountdown: (seconds) => {

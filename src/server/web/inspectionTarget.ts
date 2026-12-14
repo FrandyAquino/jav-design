@@ -71,8 +71,29 @@ export async function hitInspectionTarget(c: DesktopConnection, contextId: numbe
     }
     const raw = await call(c, "Runtime.callFunctionOn", {
       ...(typeof nativeObject === "string" ? { objectId: nativeObject } : { executionContextId: contextId }),
+      // Una capa transparente y vacía (enlace estirado, velo, contenedor absoluto) que tapa a un hermano no deja
+      // elegir lo que se ve debajo: se salta mientras lo siguiente de la pila no sea su antepasado (entonces el
+      // puntero está en su propio hueco y la capa es lo que hay).
       functionDeclaration: `function (x,y) {
-        let el = Document.prototype.elementFromPoint.call(document,x,y);
+        const stack = Document.prototype.elementsFromPoint.call(document,x,y);
+        const media = /^(img|svg|video|canvas|picture|input|textarea|select|button|iframe|object|embed|frame)$/;
+        const clear = c => c === "transparent" || /^rgba?\\([^)]*,\\s*0(\\.0+)?\\)$/.test(c);
+        const empty = e => {
+          if (e === document.documentElement || e === document.body || media.test(e.localName) || e.shadowRoot) return false;
+          const cs = getComputedStyle(e);
+          if (cs.backgroundImage !== "none" || !clear(cs.backgroundColor) || cs.boxShadow !== "none") return false;
+          if (parseFloat(cs.borderTopWidth) + parseFloat(cs.borderRightWidth) + parseFloat(cs.borderBottomWidth) + parseFloat(cs.borderLeftWidth) > 0 && !clear(cs.borderTopColor)) return false;
+          for (const n of e.childNodes) if (n.nodeType === 3 && n.data.trim()) return false;
+          for (const p of ["::before", "::after"]) { const c = getComputedStyle(e, p).content; if (c && c !== "none" && c !== "normal") return false; }
+          return true;
+        };
+        let el = stack[0] || null;
+        for (let i = 0; i + 1 < stack.length && i < 16; i++) {
+          const next = stack[i + 1];
+          if (!empty(stack[i]) || next.contains(stack[i])) break;
+          el = next;
+        }
+        if (!el) el = Document.prototype.elementFromPoint.call(document,x,y);
         for (let i = 0; i < 32 && el && el.shadowRoot; i++) {
           const child = el.shadowRoot.elementFromPoint(x,y);
           if (!child || child === el) break;

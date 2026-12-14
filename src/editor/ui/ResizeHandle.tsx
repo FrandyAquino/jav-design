@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+/** Atributo de `body` mientras se arrastra el borde de un panel. */
+export const PANEL_DRAG_ATTR = "data-panel-drag";
+
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 
 function read(key: string, fallback: number) {
@@ -14,10 +17,12 @@ function read(key: string, fallback: number) {
 /** Ancho de un panel lateral, recordado por navegador. */
 export function usePanelWidth(key: string, initial: number, min: number, max: number) {
   const [width, setWidth] = useState(() => clamp(read(key, initial), min, max));
+  /** `persist: false` durante el arrastre: se guarda una vez al soltar, no en cada fotograma. */
   const set = useCallback(
-    (next: number) => {
+    (next: number, persist = true) => {
       const v = clamp(Math.round(next), min, max);
       setWidth(v);
+      if (!persist) return;
       try {
         localStorage.setItem(`jav.panel.${key}`, String(v));
       } catch {
@@ -48,15 +53,33 @@ export function ResizeHandle({ panel, edge, label }: { panel: ReturnType<typeof 
     const pointerId = e.pointerId;
     el.setPointerCapture(pointerId);
     setDragging(true);
+    // Marca global del gesto: una vista nativa encima del editor (navegador integrado) se aparta mientras dura, o se
+    // quedaría con los movimientos y el soltar y el gesto se trabaría.
+    document.body.setAttribute(PANEL_DRAG_ATTR, "");
     const previousCursor = document.body.style.cursor;
     const previousPriority = document.body.style.getPropertyPriority("cursor");
     document.body.style.cursor = "col-resize";
+    // Un ancho por fotograma como mucho: el puntero puede mandar varios eventos por cuadro y cada uno re-maqueta
+    // el lienzo (y, con el navegador integrado, mueve una vista nativa).
+    let latest = startW;
+    let frame = 0;
     const move = (ev: PointerEvent) => {
-      if (ev.pointerId === pointerId) panel.setWidth(startW + (ev.clientX - startX) * sign);
+      if (ev.pointerId !== pointerId) return;
+      latest = startW + (ev.clientX - startX) * sign;
+      if (!frame) frame = requestAnimationFrame(() => {
+        frame = 0;
+        panel.setWidth(latest, false);
+      });
     };
     const finish = (updateState = true) => {
       stopDrag.current = null;
-      if (updateState) setDragging(false);
+      document.body.removeAttribute(PANEL_DRAG_ATTR);
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+      if (updateState) {
+        setDragging(false);
+        panel.setWidth(latest);
+      }
       // Otro gesto puede haber cambiado el cursor: solo restauramos el que este separador tomó prestado.
       if (document.body.style.cursor === "col-resize") document.body.style.setProperty("cursor", previousCursor, previousPriority);
       el.removeEventListener("pointermove", move);

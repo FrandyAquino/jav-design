@@ -406,8 +406,11 @@ test("dispositivo, atrás/adelante, rectángulo agrupado (el último cada 16 ms)
   const d = await desktop(port, bridge);
   const who = Symbol("dueño");
   await session.open(who);
+  // Al abrir, «Escritorio» por defecto (la web se ve e importa como en escritorio, no al ancho del panel).
+  await waitFor(() => d.cmds.some((c) => c.method === "Emulation.setDeviceMetricsOverride"));
+  assert.deepEqual(d.cmds.find((c) => c.method === "Emulation.setDeviceMetricsOverride")!.params, { width: 1440, height: 900, deviceScaleFactor: 0, mobile: false });
   await session.device(who, "mobile");
-  const metrics = d.cmds.find((c) => c.method === "Emulation.setDeviceMetricsOverride")!.params as CdpParams;
+  const metrics = d.cmds.filter((c) => c.method === "Emulation.setDeviceMetricsOverride").at(-1)!.params as CdpParams;
   assert.deepEqual(metrics, { width: 390, height: 844, deviceScaleFactor: 0, mobile: true });
   await waitFor(() => d.views.some((v) => v.op === "device" && v.device === "mobile"));
   await assert.rejects(session.device(who, "tv" as never), isCode("convert"));
@@ -1026,7 +1029,7 @@ test("puntero nativo: hover y bloqueo del botón, miga exacta del artículo y fa
   d.ws.close();
 });
 
-test("un cambio bajo el puntero repinta y espera otro clic; un hit vacío limpia la vista y permite reintentar", async () => {
+test("el clic fija lo que está bajo el puntero aunque el hover no lo alcanzara; un hit vacío limpia la vista y permite reintentar", async () => {
   let hit: number | null = 7;
   const { port, bridge, session } = await harness();
   const d = await desktop(port, bridge, { pointer: true, hit: () => hit });
@@ -1037,17 +1040,13 @@ test("un cambio bajo el puntero repinta y espera otro clic; un hit vacío limpia
   await waitFor(() => d.views.some(v => v.op === "pick"));
   point("hover");
   await waitFor(() => session.view().hoverLabel?.startsWith("button") === true);
-  hit = 5;
-  point("lock");
-  await waitFor(() => session.view().hoverLabel?.startsWith("article") === true);
-  assert.equal(session.view().picked, false);
   hit = null;
-  point("lock");
+  point("hover");
   await waitFor(() => session.view().hoverLabel === undefined);
   assert.ok(d.cmds.some(c => c.method === "Overlay.hideHighlight"));
+  assert.equal(session.view().picked, false);
+  // El resaltado sigue vacío y la página cambió bajo el puntero: un solo clic basta.
   hit = 5;
-  point("lock");
-  await waitFor(() => session.view().hoverLabel?.startsWith("article") === true);
   point("lock");
   assert.match(await picking, /^article/);
   d.ws.close();

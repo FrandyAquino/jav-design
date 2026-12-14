@@ -1,4 +1,4 @@
-import type { CaptureBlockKind, CaptureDelay, CaptureErrorCode, CaptureRegionKind, CaptureReadiness, CaptureStep } from "../../../core/editorProtocol.ts";
+import type { CaptureBlockKind, CaptureDelay, CaptureErrorCode, CaptureOutput, CaptureRegionKind, CaptureReadiness, CaptureStep } from "../../../core/editorProtocol.ts";
 import { CAPTURE_BLOCK_MESSAGES, CAPTURE_CLOSED_MESSAGE, CAPTURE_CRASHED_MESSAGE, CAPTURE_ERROR_MESSAGES } from "../../../core/web/captureCopy.ts";
 import { WEB_DEVICE_IDS, WEB_DEVICES, type WebDevice } from "../../../core/web/devices.ts";
 import { historyVisitLabel } from "../../../core/web/captureSearch.ts";
@@ -607,3 +607,25 @@ export function recentVisits<E extends { kind: "visit" | "search"; text: string 
   }
   return out;
 }
+
+// ── Resultado: capas editables o imagen ─────────────────────────────────────────────────────────────────────
+
+export const OUTPUT_LABEL = "Importar como";
+export const OUTPUT_OPTIONS: readonly { value: CaptureOutput; label: string; tip: string }[] = [
+  { value: "layers", label: "Capas", tip: "Capas editables: textos, formas e imágenes que puedes modificar" },
+  { value: "image", label: "Imagen", tip: "Imagen fija: una captura exacta de lo que ves" },
+];
+
+/** Texto del botón principal en reposo según la región y el resultado. */
+export function importLabel(region: CaptureRegionKind, output: CaptureOutput): string {
+  if (output === "image") return region === "page" ? "Capturar página entera" : region === "element" ? "Capturar elemento" : "Capturar lo visible";
+  return region === "page" ? "Importar página entera" : region === "element" ? "Importar elemento" : "Importar lo visible";
+}
+
+/** La línea de disponibilidad solo se ve cuando dice algo útil (cargando, parcial, fallo); «disponible» va al lector. */
+export const readinessVisible = (r: CaptureReadiness): boolean => r.phase !== "ready";
+
+export const MAXIMIZE_LABEL = "Ampliar navegador";
+export const RESTORE_LABEL = "Volver junto al lienzo";
+export const PREPARE_LABEL = "Preparar contenido fuera de pantalla";
+export const PREPARE_HINT = "Recorre la página para cargar contenido diferido antes de importarla entera.";

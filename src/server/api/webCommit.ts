@@ -488,3 +488,84 @@ export function createWebCommit(deps: WebCommitDeps): WebCommit {
     }
   };
 }
+
+/** Entrada de «Como imagen»: franjas ya capturadas (px CSS) y el sitio donde cae la imagen. */
+export interface RasterCommitInput {
+  tiles: { bytes: Uint8Array; y: number; h: number }[];
+  w: number;
+  h: number;
+  /** Lo construye Jav, nunca la página. */
+  name: string;
+  label: "Capturar web";
+  placement: { docId: string; page: string; x: number; y: number };
+  agent: string;
+  origin: string;
+  device: WebDevice;
+  extraWarnings?: string[];
+}
+
+export type RasterCommit = (input: RasterCommitInput, hooks: CommitHooks) => Promise<ImportWebResult>;
+
+/**
+ * «Como imagen»: una imagen (o un frame con franjas apiladas si la región es alta) en un solo lote firmado, con las
+ * mismas guardas que las capas (`BATCH_WEB_IMPORT`: señal, vigencia, selección y operación). Cada franja vuelve a
+ * pasar por `sniffImage` y los topes del lienzo antes de convertirse en `attachment:`.
+ */
+export function createRasterCommit(deps: Pick<WebCommitDeps, "batch">): RasterCommit {
+  return async function commitRaster(input, hooks) {
+    const { name, label, agent, placement, w, h } = input;
+    if (!input.tiles.length || !(w > 0) || !(h > 0)) throw new WebCommitError("convert", WEB_EMPTY);
+    hooks.onImages?.();
+    hooks.assertCurrent?.();
+    const staged = stagedImages();
+    let total = 0;
+    const children: NodeInput[] = [];
+    for (const [i, tile] of input.tiles.entries()) {
+      if (!(tile.bytes instanceof Uint8Array) || tile.bytes.byteLength > WEB_IMAGE_LIMITS.each) throw new WebCommitError("convert", WEB_TOO_COMPLEX);
+      total += tile.bytes.byteLength;
+      if (total > WEB_IMAGE_LIMITS.total) throw new WebCommitError("convert", WEB_TOO_COMPLEX);
+      const saved = await staged.save(tile.bytes);
+      children.push({ type: "image", name: input.tiles.length > 1 ? `Franja ${i + 1}` : name, x: 0, y: Math.round(tile.y), width: Math.round(w), height: Math.round(tile.h), src: `${ATTACHMENT_PREFIX}${saved.id}`, fit: "stretch" } as unknown as NodeInput);
+    }
+    hooks.signal?.throwIfAborted();
+    hooks.onInsert?.();
+    const node: NodeInput = children.length === 1
+      ? ({ ...(children[0] as object), name, x: placement.x, y: placement.y } as NodeInput)
+      : ({ type: "frame", name, x: placement.x, y: placement.y, width: Math.round(w), height: Math.round(h), clip: true, children } as unknown as NodeInput);
+    const ops: Op[] = [{ op: "insert", parent: null, node, as: ALIAS } as Op];
+    const params: Params = {
+      ops: await resolveAttachmentSources(ops, staged),
+      intent: label,
+      agent,
+      docId: placement.docId,
+      page: placement.page,
+      [BATCH_WEB_IMPORT]: { fonts: [], signal: hooks.signal, assertCurrent: hooks.assertCurrent, verifySelection: hooks.verifySelection, operationId: hooks.operationId },
+    };
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    hooks.signal?.throwIfAborted();
+    let result: { bindings?: Record<string, string> };
+    try {
+      result = (await deps.batch(params)) as { bindings?: Record<string, string> };
+    } catch (e) {
+      if (e instanceof CaptureError || hooks.signal?.aborted) throw e;
+      throw new WebCommitError("batch", prefixedWebError(BATCH_FAILED));
+    }
+    const id = result?.bindings?.[ALIAS];
+    if (typeof id !== "string") throw new WebCommitError("batch", "el lote no devolvió el id de la imagen capturada");
+    return {
+      id,
+      name,
+      origin: input.origin,
+      device: input.device,
+      width: Math.round(w),
+      height: Math.round(h),
+      nodes: children.length + (children.length > 1 ? 1 : 0),
+      texts: 0,
+      images: children.length,
+      svgs: 0,
+      placeholders: 0,
+      blocked: 0,
+      warnings: (input.extraWarnings ?? []).filter((x) => typeof x === "string").slice(0, MAX_WEB_WARNINGS),
+    };
+  };
+}

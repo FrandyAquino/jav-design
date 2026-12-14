@@ -26,6 +26,7 @@ Stack: TypeScript estricto · React 19 · Tailwind v4 · zustand · Vite · Node
 | `npm test` | Todas las pruebas (`tests/**/*.test.ts`), incluidas las de arquitectura. |
 | `npm run typecheck` | `tsc --noEmit` sobre `src/`, `tests/`, `desktop/` y todo `scripts/` (un script nuevo entra solo). Los scripts que abren puertos los comprueban con `scripts/safePorts.ts`; los estados de capturas comparten el tipo `Page` de `scripts/shots/page.ts`. |
 | `npm run models:bg` | Descarga y verifica el modelo U²-Netp de «Quitar fondo» en `JAV_MODELS_DIR` o `~/.jav-design/models`; paso explícito, no al arrancar el editor. |
+| `npm run desktop:dev` | App de Electron sin empaquetar para probar cambios: `vite build --watch` recarga la ventana sola; un cambio en `src/server`, `src/core` o `desktop/` reinicia la app. `userData` propio (`.factory/desktop-dev/userdata`) y puerto libre si 4573 está ocupado: convive con la app instalada. Documentos en `documents/` (o `JAV_DOCS_DIR`). |
 | `npm run desktop` / `desktop:build` | App de Electron en local / `.app` firmada ad-hoc en `release/`. |
 | `npm run desktop:rebuild -- --open` | Rebuild nativo macOS con recibo e identidad de fuentes/recursos/procesos; exige renderer cargado y conectado. `--verify-only` comprueba el artefacto sin abrirlo. No instala ni cierra otras instancias. |
 | `npx tsx scripts/ui-shots.ts --states a,b` | Capturas del editor con servidor y documentos aislados (`.factory/shots/`). |
