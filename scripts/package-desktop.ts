@@ -37,15 +37,23 @@ const cross = os !== hostOs || arch !== (hostArch() === "arm64" ? "arm64" : "x64
 
 const configFile = join(ROOT, "build", "desktop", "electron-builder.json");
 mkdirSync(join(ROOT, "build", "desktop"), { recursive: true });
-writeFileSync(configFile, `${JSON.stringify(desktopBuilderConfig(), null, 2)}\n`);
+const config = desktopBuilderConfig();
+const nativeDriver = "build/desktop/server/node_modules/@libsql";
+if (existsSync(join(ROOT, nativeDriver))) config.extraResources.push({ from: nativeDriver, to: "server/node_modules/@libsql", filter: ["**/*"] });
+writeFileSync(configFile, `${JSON.stringify(config, null, 2)}\n`);
 
 // Validación con el esquema del electron-builder instalado (el mismo que usa `build`).
 const { validateConfiguration } = (await import("app-builder-lib/out/util/config/config.js")) as unknown as {
   validateConfiguration: (config: unknown, logger: { add: () => void }) => Promise<void>;
 };
-await validateConfiguration(desktopBuilderConfig(), { add: () => {} });
+await validateConfiguration(config, { add: () => {} });
 console.log(`Configuración válida para electron-builder: ${configFile}`);
 if (args.includes("--config-only")) process.exit(0);
+
+const targets = os === "mac" ? [`darwin-${arch}`] : os === "win" ? [`win32-${arch}-msvc`] : [`linux-${arch}-gnu`, `linux-${arch}-musl`];
+if (!targets.some(name => existsSync(join(ROOT, nativeDriver, name, "index.node")))) {
+  console.warn(`No se encontró libSQL para ${os}/${arch}. El índice de Inicio en ese destino usará memoria sin persistencia.`);
+}
 
 // `webSnapshotWorker.mjs` junto a `server.mjs`: sin él la captura web cae siempre a v1 (`workerUnavailable`, spec 066).
 for (const need of [join(ROOT, "dist", "index.html"), join(ROOT, "build", "desktop", "main.cjs"), join(ROOT, "build", "desktop", "server", "server.mjs"), join(ROOT, "build", "desktop", "server", "webSnapshotWorker.mjs")]) {

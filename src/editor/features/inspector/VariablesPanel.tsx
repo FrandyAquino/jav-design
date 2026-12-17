@@ -1,10 +1,14 @@
-import { Plus, Search, SunMoon, X } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { ChevronsUpDown, Columns2, Layers, Plus, Search, SunMoon, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { aliasProblem, aliasTarget, MAX_AXES, type VariablesPatch } from "../../../core/model/themes.ts";
 import type { JavDocument, ThemeAxis, Variable } from "../../../core/model/types.ts";
 import { setVariables } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
+import { Popover } from "../../ui/Popover.tsx";
+import { isMac } from "../../ui/tooltipModel.ts";
 import { Segmented, SelectInput } from "../../ui/fields.tsx";
+import { collectionsOf, varPath } from "./variableGroups.ts";
+import { VariableGroups } from "./VariableGroups.tsx";
 import { VariableTable } from "./VariableTable.tsx";
 import { addLightDarkPatch, newAxisPatch, parseCellInput } from "./variablesModel.ts";
 
@@ -34,120 +38,223 @@ const sendPatch = (patch: VariablesPatch) => setVariables(patch.variables, patch
 export function VariablesPanel() {
   const doc = useEditor((s) => s.doc);
   const [query, setQuery] = useState("");
-  const [adding, setAdding] = useState(false);
-  // Eje recién pedido con «Añadir eje»: su menú abre «Renombrar eje» al aparecer en el documento.
+  // Prefijo con el que abre «Nueva variable» (`null`: cerrado). El «+» de la cabecera lo abre dentro de la colección.
+  const [adding, setAdding] = useState<string | null>(null);
+  // `null`: todas las colecciones.
+  const [collection, setCollection] = useState<string | null>(null);
+  const search = useRef<HTMLInputElement>(null);
+  // Eje recién pedido con «Añadir eje»: su menú abre «Renombrar eje» al aparecer en el documento. Se olvida solo cuando
+  // ese diálogo se ha presentado (no al llegar el eje), y su sección se muestra aunque los filtros la dejen vacía.
   const [pendingAxis, setPendingAxis] = useState<string | null>(null);
-  const arrived = !!pendingAxis && !!doc?.themes?.some((a) => a.id === pendingAxis);
+  const renameShown = useCallback(() => setPendingAxis(null), []);
+  // ⌘F / Ctrl+F con la pestaña abierta: busca en las variables en vez de en la página del navegador.
   useEffect(() => {
-    if (arrived) setPendingAxis(null);
-  }, [arrived]);
-  const entries = useMemo(() => Object.entries(doc?.variables ?? {}).sort(([a], [b]) => a.localeCompare(b)), [doc?.variables]);
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "f") return;
+      // Con el panel derecho cerrado (sigue montado) o en otra pestaña, ⌘F no es de Variables: no se roba.
+      const s = useEditor.getState();
+      if (!s.panels || !s.rightPanel || s.tab !== "variables") return;
+      e.preventDefault();
+      search.current?.focus();
+      search.current?.select();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  // Orden del documento (sin ordenar): en la lista por grupos es el orden de la escala que dio quien la creó.
+  const all = useMemo(() => Object.entries(doc?.variables ?? {}), [doc?.variables]);
+  const collections = useMemo(() => collectionsOf(all), [all]);
   if (!doc) return null;
 
-  const axes = doc.themes ?? [];
+  // Una colección que ya no existe (se borró su última variable) vuelve a «todas».
+  const active = collection !== null && collections.some((c) => c.name === collection) ? collection : null;
+  const entries = active === null ? all : all.filter(([name]) => varPath(name).collection === active);
   const q = query.trim().toLowerCase();
   const shown = q ? entries.filter((e) => matches(e, q)) : entries;
-  // Con búsqueda se ocultan las secciones vacías; sin ella, los ejes se ven siempre (para gestionar sus modos).
-  const visible = sections(doc, shown).filter((s) => s.rows.length > 0 || (!q && s.axis !== null));
+  const byAxis = sections(doc, shown);
+  const loose = byAxis[byAxis.length - 1].rows;
+  // Con búsqueda o con una colección elegida se ocultan los ejes sin filas; con «todas», se ven siempre (para gestionar sus modos).
+  const axisSections = byAxis.filter((s) => s.axis !== null && (s.rows.length > 0 || s.axis.id === pendingAxis || (!q && active === null)));
+  // Con una sola colección, «todas» y esa son lo mismo: el selector muestra su nombre, como el diseño.
+  const label = active ?? (collections.length === 1 ? collections[0].name || "Sin colección" : "Todas las variables");
+  const prefix = active ?? (collections.length === 1 ? collections[0].name : "");
 
   return (
-    <div className="flex min-w-0 flex-col">
-      <div className="sticky top-0 z-10 flex h-11 shrink-0 items-center gap-1.5 border-b border-line bg-panel px-3">
-        <label className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg bg-field px-2.5 text-muted focus-within:ring-2 focus-within:ring-accent/60">
-          <Search size={13} className="shrink-0" />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={`Buscar en ${entries.length} variables`}
-            aria-label="Buscar variables"
-            className="min-w-0 flex-1 bg-transparent text-[12px] text-fg outline-none placeholder:text-muted"
-          />
-          {query && (
-            <button aria-label="Limpiar búsqueda" onClick={() => setQuery("")} className="rounded transition-colors duration-150 hover:text-fg motion-reduce:transition-none">
-              <X size={12} />
-            </button>
-          )}
-        </label>
+    <div className="jav-vars">
+      <div className="jav-vars-head">
+        <CollectionMenu label={label} count={entries.length} collections={collections} active={active} total={all.length} onPick={setCollection} />
         <button
-          data-tip="Nueva variable"
-          aria-label="Nueva variable"
-          aria-expanded={adding}
-          onClick={() => setAdding(!adding)}
-          className={`grid size-8 shrink-0 place-items-center rounded-lg transition-colors duration-150 motion-reduce:transition-none ${adding ? "bg-panel-hi text-fg" : "bg-accent text-white hover:bg-accent-hi"}`}
+          type="button"
+          className="jav-raised jav-vars-add"
+          data-tip={prefix ? `Nueva variable en ${prefix}` : "Nueva variable"}
+          aria-label={prefix ? `Nueva variable en ${prefix}` : "Nueva variable"}
+          aria-expanded={adding !== null}
+          onClick={() => setAdding(adding === null ? (prefix ? `${prefix}.` : "") : null)}
         >
-          <Plus size={15} className={`transition-transform duration-150 motion-reduce:transition-none ${adding ? "rotate-45" : ""}`} />
+          <Plus size={13} aria-hidden />
         </button>
       </div>
+      <label className="jav-vars-search">
+        <Search size={13} aria-hidden />
+        <input
+          ref={search}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && query) {
+              e.stopPropagation();
+              setQuery("");
+            }
+          }}
+          placeholder="Buscar variable"
+          aria-label="Buscar variables"
+          aria-keyshortcuts="Meta+F Control+F"
+        />
+        {query ? (
+          <button type="button" aria-label="Limpiar búsqueda" onClick={() => setQuery("")} className="jav-vars-clear">
+            <X size={12} aria-hidden />
+          </button>
+        ) : (
+          <kbd aria-hidden>{isMac() ? "⌘F" : "Ctrl F"}</kbd>
+        )}
+      </label>
 
-      {axes.length === 0 && <ThemesIntro doc={doc} />}
+      <div className="jav-vars-cols" aria-hidden>
+        <span>Nombre</span>
+        <span>Escala</span>
+        <span>Valor · Base</span>
+      </div>
 
-      {adding && <NewVariable doc={doc} onDone={() => setAdding(false)} />}
+      <div className="jav-vars-list">
+        {adding !== null && <NewVariable key={adding} doc={doc} prefix={adding} onDone={() => setAdding(null)} />}
 
-      {shown.length === 0 && (
-        <p className="px-4 py-6 text-center text-[12px] text-muted">{q ? `Nada coincide con «${query}».` : "Este documento no tiene variables todavía."}</p>
-      )}
+        {shown.length === 0 && (
+          <p className="jav-vars-empty">{q ? `Nada coincide con «${query}».` : "Este documento no tiene variables todavía."}</p>
+        )}
 
-      {(shown.length > 0 || axes.length > 0) && (
-        <div className="min-w-0 pt-1.5">
-          {visible.map((s) => (
-            <VariableTable key={s.axis?.id ?? ""} axis={s.axis} rows={s.rows} filtering={!!q} renameAxis={!!s.axis && s.axis.id === pendingAxis} />
-          ))}
-        </div>
-      )}
+        {loose.length > 0 && <VariableGroups rows={loose} />}
 
-      {axes.length > 0 && <AddAxis doc={doc} onAdd={setPendingAxis} />}
+        {axisSections.map((s) => (
+          <VariableTable key={s.axis!.id} axis={s.axis} rows={s.rows} filtering={!!q} renameAxis={s.axis!.id === pendingAxis} onRenameShown={renameShown} />
+        ))}
+      </div>
+
+      <div className="jav-vars-foot">
+        <button type="button" className="jav-raised jav-vars-foot-btn" aria-expanded={adding !== null} onClick={() => setAdding(adding === null ? "" : null)}>
+          <Plus size={13} aria-hidden />
+          Nueva variable
+        </button>
+        <AddAxis doc={doc} onAdd={setPendingAxis} />
+      </div>
     </div>
   );
 }
 
-/** Bloque «Temas» de un documento sin ejes: explica y crea Claro/Oscuro en un solo commit. */
-function ThemesIntro({ doc }: { doc: JavDocument }) {
+/**
+ * Selector de colección (Pen ha4WG · «Collection Select»): las colecciones son prefijos de los nombres, así que elegir
+ * una solo filtra la vista; no cambia el documento.
+ */
+function CollectionMenu({ label, count, collections, active, total, onPick }: {
+  label: string;
+  count: number;
+  collections: { name: string; count: number }[];
+  active: string | null;
+  total: number;
+  onPick: (c: string | null) => void;
+}) {
+  const options: { value: string | null; text: string; count: number }[] = [
+    { value: null, text: "Todas las variables", count: total },
+    ...collections.map((c) => ({ value: c.name, text: c.name || "Sin colección", count: c.count })),
+  ];
   return (
-    <div className="mx-3 mt-3 rounded-xl border border-line p-3">
-      <h2 className="text-[12px] font-semibold text-fg">Temas</h2>
-      <p className="mt-1 text-[11.5px] leading-snug text-muted">Da a cada variable un valor por tema: Claro, Oscuro…</p>
-      <button
-        type="button"
-        onClick={() => sendPatch(addLightDarkPatch(doc))}
-        data-tip="Crea el eje «Modo» con Claro y Oscuro y pasa a él los colores. Se puede deshacer"
-        className="mt-2.5 flex h-7 items-center gap-1.5 rounded-md bg-field px-2.5 text-[12px] text-fg transition-colors duration-150 hover:bg-panel-hi motion-reduce:transition-none"
-      >
-        <SunMoon size={13} aria-hidden />
-        Añadir claro y oscuro
-      </button>
-    </div>
+    <Popover
+      align="left"
+      label="Colección"
+      className="min-w-[220px]"
+      trigger={() => (
+        <button type="button" className="jav-raised jav-vars-collection" aria-label={`Colección: ${label}, ${count} variables`}>
+          <Layers size={13} aria-hidden className="jav-vars-collection-icon" />
+          <span className="jav-vars-collection-name">{label}</span>
+          <span className="jav-vars-collection-count">{count}</span>
+          <ChevronsUpDown size={12} aria-hidden className="jav-vars-collection-chevrons" />
+        </button>
+      )}
+    >
+      {(close) =>
+        options.map((o) => {
+          const on = o.value === active;
+          return (
+            <button
+              key={o.value ?? "*"}
+              type="button"
+              role="menuitemradio"
+              aria-checked={on}
+              onClick={() => {
+                close();
+                onPick(o.value);
+              }}
+              className={`flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-[12px] transition-colors duration-150 motion-reduce:transition-none ${on ? "bg-panel-hi text-fg" : "text-fg hover:bg-field"}`}
+            >
+              <span className="min-w-0 flex-1 truncate">{o.text}</span>
+              <span className="shrink-0 text-[11px] text-muted tabular-nums">{o.count}</span>
+            </button>
+          );
+        })
+      }
+    </Popover>
   );
 }
 
-/** «Añadir eje» al final de la lista: «Eje N» con «Modo 1» y «Modo 2». */
+/**
+ * «Añadir eje» del pie. Sin ejes ofrece también «Claro y oscuro» (crea «Modo» y pasa a él los colores); con ejes,
+ * crea «Eje N» con dos modos. Ambos en un solo commit, que se puede deshacer.
+ */
 function AddAxis({ doc, onAdd }: { doc: JavDocument; onAdd: (axisId: string) => void }) {
   const full = (doc.themes?.length ?? 0) >= MAX_AXES;
+  const addAxis = () => {
+    const { patch, axisId } = newAxisPatch(doc);
+    onAdd(axisId);
+    sendPatch(patch);
+  };
+  const button = (props: Record<string, unknown> = {}) => (
+    <button
+      type="button"
+      className="jav-raised jav-vars-foot-btn"
+      aria-disabled={full || undefined}
+      data-tip={full ? "Máximo 4 ejes" : "Crea un eje de tema con sus modos. Se puede deshacer"}
+      {...props}
+    >
+      <Columns2 size={13} aria-hidden />
+      Añadir eje
+    </button>
+  );
+  if ((doc.themes?.length ?? 0) > 0) return button({ onClick: () => !full && addAxis() });
   return (
-    <div className="border-t border-line px-3 py-2">
-      <button
-        type="button"
-        disabled={full}
-        data-tip={full ? "Máximo 4 ejes" : "Crea un eje de tema con dos modos. Se puede deshacer"}
-        onClick={() => {
-          const { patch, axisId } = newAxisPatch(doc);
-          onAdd(axisId);
-          sendPatch(patch);
-        }}
-        className="flex h-7 items-center gap-1.5 rounded-md px-2 text-[12px] text-muted transition-colors duration-150 hover:text-fg disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:text-muted motion-reduce:transition-none"
-      >
-        <Plus size={12} aria-hidden />
-        Añadir eje
-      </button>
-    </div>
+    <Popover align="right" side="top" label="Añadir eje" className="min-w-[220px]" trigger={() => button()}>
+      {(close) => (
+        <>
+          <button type="button" role="menuitem" onClick={() => { close(); sendPatch(addLightDarkPatch(doc)); }}
+            className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[12px] text-fg transition-colors duration-150 hover:bg-field motion-reduce:transition-none">
+            <SunMoon size={13} aria-hidden className="shrink-0 text-muted" />
+            <span className="min-w-0 flex-1 truncate">Claro y oscuro</span>
+          </button>
+          <button type="button" role="menuitem" onClick={() => { close(); addAxis(); }}
+            className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[12px] text-fg transition-colors duration-150 hover:bg-field motion-reduce:transition-none">
+            <Columns2 size={13} aria-hidden className="shrink-0 text-muted" />
+            <span className="min-w-0 flex-1 truncate">Eje vacío con dos modos</span>
+          </button>
+        </>
+      )}
+    </Popover>
   );
 }
 
 const NO_AXIS = "";
 
-function NewVariable({ doc, onDone }: { doc: JavDocument; onDone: () => void }) {
+function NewVariable({ doc, prefix, onDone }: { doc: JavDocument; prefix: string; onDone: () => void }) {
   const taken = doc.variables;
   const axes = doc.themes ?? [];
-  const [name, setName] = useState("");
+  const [name, setName] = useState(prefix);
   const [type, setType] = useState<Variable["type"]>("color");
   const [axisId, setAxisId] = useState<string>(axes[0]?.id ?? NO_AXIS);
   const [value, setValue] = useState("#5B4BFF");
@@ -185,7 +292,7 @@ function NewVariable({ doc, onDone }: { doc: JavDocument; onDone: () => void }) 
 
   return (
     <form
-      className="mx-3 mt-3 flex animate-fade-in flex-col gap-2 rounded-xl border border-line bg-canvas/50 p-2.5 motion-reduce:animate-none"
+      className="mb-2 flex animate-fade-in flex-col gap-2 rounded-xl border border-line bg-canvas/50 p-2.5 motion-reduce:animate-none"
       onSubmit={(e) => {
         e.preventDefault();
         add();

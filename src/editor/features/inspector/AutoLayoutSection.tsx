@@ -1,21 +1,40 @@
-import { ArrowDown, ArrowRight, Square } from "lucide-react";
-import type { JavNode, NodeProps, NumValue } from "../../../core/model/types.ts";
+import { ArrowDown, ArrowRight, BetweenHorizontalStart, BetweenVerticalStart, Minus, Square, SquareDashed } from "lucide-react";
+import type { JavNode, NodeProps, NumValue, Overflow } from "../../../core/model/types.ts";
 import { overflowOf, overflowPatch } from "../../../core/model/overflow.ts";
 import { sendOps, updateNode } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { isMac } from "../../ui/tooltipModel.ts";
 import { OVERFLOW_OPTIONS, inheritedOverflow, overflowNote } from "./overflowOptions.ts";
 import { JUSTIFY_OPTIONS, alignOptions } from "./autoLayoutOptions.ts";
-import { Field, Grid, NumberInput, Section, Segmented, SelectInput, Switch, TextInput } from "../../ui/fields.tsx";
+import { BoxField, NumberInput, Section, Segmented, SelectInput, Switch, useDraft } from "../../ui/fields.tsx";
+import { IconButton } from "./InspectorControls.tsx";
 
-/** «Auto layout» de un frame: dirección, gap, padding, alineación, envolver y desbordamiento. */
+/** «Recortar» encendido sin scroll: el modo que pone el interruptor (el scroll se elige en el menú de debajo). */
+const CLIP_ON: Overflow = "hidden";
+
+/**
+ * «Auto layout» de un frame (Pen ha4WG · Estado 6): dirección, gap y padding, alinear/justificar, envolver y recortar.
+ * «Recortar» es el interruptor de desbordamiento; encendido, el menú de debajo permite pasar a scroll (spec 017).
+ */
 export function AutoLayoutSection({ id, node }: { id: string; node: JavNode }) {
   const commit = (props: Partial<Record<keyof NodeProps, unknown>>) => updateNode(id, props);
   const doc = useEditor((st) => st.doc);
   const layout = node.layout ?? "none";
   const note = overflowNote(node, isMac());
+  const overflow = overflowOf(node);
+  const setOverflow = (mode: Overflow) => doc && sendOps([{ op: "update", id, props: overflowPatch(mode, inheritedOverflow(doc, id)) }], "Desbordamiento");
+  const clip = (
+    <Switch label="Recortar" tip="Recorta lo que se sale del frame" checked={overflow !== "visible"} onChange={(v) => setOverflow(v ? CLIP_ON : "visible")} />
+  );
   return (
-    <Section title="Auto layout">
+    <Section
+      title="Auto layout"
+      action={layout !== "none" && (
+        <IconButton title="Quitar auto layout" onClick={() => commit({ layout: null })}>
+          <Minus size={12} aria-hidden />
+        </IconButton>
+      )}
+    >
       <Segmented
         label="Dirección del auto layout"
         value={layout}
@@ -28,11 +47,11 @@ export function AutoLayoutSection({ id, node }: { id: string; node: JavNode }) {
       />
       {layout !== "none" && (
         <>
-          <Grid>
-            <NumberInput label="Gap" title="Espacio entre hijos" value={node.gap} placeholder="0" onCommit={(v) => commit({ gap: v })} />
+          <div className="jav-box-row">
+            <NumberInput box label="Gap" icon={layout === "vertical" ? BetweenHorizontalStart : BetweenVerticalStart} suffix="gap" title="Espacio entre hijos" value={node.gap} placeholder="0" onCommit={(v) => commit({ gap: v })} />
             <PaddingInput value={node.padding} onCommit={(v) => commit({ padding: v })} />
-          </Grid>
-          <Grid>
+          </div>
+          <div className="jav-box-row">
             <SelectInput
               label="Alinear"
               value={node.align ?? "start"}
@@ -45,18 +64,24 @@ export function AutoLayoutSection({ id, node }: { id: string; node: JavNode }) {
               onChange={(v) => commit({ justify: v })}
               options={JUSTIFY_OPTIONS}
             />
-          </Grid>
-          <Switch label="Envolver" tip="Los hijos pasan a otra línea cuando no caben" checked={!!node.wrap} onChange={(v) => commit({ wrap: v || null })} />
+          </div>
         </>
       )}
       {layout === "none" && <PaddingInput value={node.padding} onCommit={(v) => commit({ padding: v })} />}
-      <SelectInput
-        label="Desbordar"
-        value={overflowOf(node)}
-        options={OVERFLOW_OPTIONS}
-        // Un lote con nombre; `inherited` evita que «Sin recortar» en un hijo de instancia deje un recorte del componente.
-        onChange={(mode) => doc && sendOps([{ op: "update", id, props: overflowPatch(mode, inheritedOverflow(doc, id)) }], "Desbordamiento")}
-      />
+      <div className="jav-switch-pair">
+        {layout !== "none" && (
+          <Switch label="Envolver" tip="Los hijos pasan a otra línea cuando no caben" checked={!!node.wrap} onChange={(v) => commit({ wrap: v || null })} />
+        )}
+        {clip}
+      </div>
+      {overflow !== "visible" && (
+        <SelectInput
+          label="Desbordar"
+          value={overflow}
+          options={OVERFLOW_OPTIONS.filter((o) => o.value !== "visible")}
+          onChange={setOverflow}
+        />
+      )}
       {note && (
         <p className="text-[11px] leading-snug text-muted">
           {note.parts.map((p, i) =>
@@ -76,20 +101,17 @@ export function AutoLayoutSection({ id, node }: { id: string; node: JavNode }) {
 
 function PaddingInput({ value, onCommit }: { value: NodeProps["padding"]; onCommit: (v: NodeProps["padding"] | null) => void }) {
   const text = value === undefined ? "" : Array.isArray(value) ? value.join(" ") : String(value);
+  const draft = useDraft(text, (raw) => {
+    const parts = raw.trim().split(/[\s,]+/).filter(Boolean).map((p): NumValue => (p.startsWith("$") ? p : Number.parseFloat(p)));
+    if (parts.length === 0) return onCommit(null);
+    if (parts.some((p) => typeof p === "number" && !Number.isFinite(p))) return;
+    if (parts.length === 1) onCommit(parts[0]);
+    else if (parts.length === 2) onCommit([parts[0], parts[1]]);
+    else if (parts.length === 4) onCommit([parts[0], parts[1], parts[2], parts[3]]);
+  });
   return (
-      <Field label="Padding" title="Uno, dos o cuatro valores: 16 · 12 24 · 8 16 8 16">
-        <TextInput
-          value={text}
-          placeholder="0"
-          onCommit={(raw) => {
-            const parts = raw.trim().split(/[\s,]+/).filter(Boolean).map((p): NumValue => (p.startsWith("$") ? p : Number.parseFloat(p)));
-            if (parts.length === 0) return onCommit(null);
-            if (parts.some((p) => typeof p === "number" && !Number.isFinite(p))) return;
-            if (parts.length === 1) onCommit(parts[0]);
-            else if (parts.length === 2) onCommit([parts[0], parts[1]]);
-            else if (parts.length === 4) onCommit([parts[0], parts[1], parts[2], parts[3]]);
-          }}
-        />
-      </Field>
+    <BoxField icon={SquareDashed} suffix="padding" title="Uno, dos o cuatro valores: 16 · 12 24 · 8 16 8 16">
+      <input aria-label="Padding" placeholder="0" {...draft} />
+    </BoxField>
   );
 }

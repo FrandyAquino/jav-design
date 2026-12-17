@@ -445,7 +445,7 @@ function assetBase(hint: string): string {
  * `./assets/<nombre>.<ext>` (D3 · `assets: false`). La misma imagen da el mismo archivo; nombres únicos a partir del
  * nombre (o id) del objeto que la contiene. `http(s)` y rutas relativas se quedan como están. `files` va en orden.
  */
-export function externalizeImages(doc: JavDocument): { doc: JavDocument; files: string[] } {
+export function externalizeImages(doc: JavDocument, onFile?: (file: string, data: string) => void): { doc: JavDocument; files: string[] } {
   const byData = new Map<string, string>();
   const used = new Set<string>();
   const fileFor = (data: string, hint: string): string | null => {
@@ -459,6 +459,7 @@ export function externalizeImages(doc: JavDocument): { doc: JavDocument; files: 
     for (let i = 2; used.has(file); i++) file = `${base}-${i}.${ext}`;
     used.add(file);
     byData.set(data, file);
+    onFile?.(file, data);
     return file;
   };
   const copy = (value: unknown, hint: string, depth: number): unknown => {

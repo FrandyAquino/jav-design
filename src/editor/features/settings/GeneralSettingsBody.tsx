@@ -1,4 +1,4 @@
-import { AppWindow, Cable, ImagePlus, MousePointer2, Palette, RotateCcw, Waves } from "lucide-react";
+import { AppWindow, Cable, ImagePlus, MousePointer2, Palette, Plug, RotateCcw, Waves } from "lucide-react";
 import { lazy, Suspense, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { motion } from "motion/react";
 import { foldText } from "../../../core/model/text.ts";
@@ -18,11 +18,13 @@ import { CAPTURE_SECTION_DESCRIPTION, CAPTURE_SECTION_TERMS, CAPTURE_SECTION_TIT
 import { formatNudge, INVERT_ZOOM_LABEL, INVERT_ZOOM_NOTE, MOTION_OPTIONS, motionStatus, NUDGE_LABEL, NUDGE_NOTE, NUDGE_SHIFT_LABEL, RESET_LABEL, RESET_TIP, saveStatus, sectionInView, THEME_NOTE, THEME_OPTIONS } from "./generalSettingsModel.ts";
 
 const RegistrySettings = lazy(() => import("../registries/RegistrySettings.tsx"));
+const McpConnections = lazy(() => import("./McpConnections.tsx"));
 const SECTIONS = [
   { id: "appearance", title: "Apariencia", icon: Palette, terms: "tema editor claro oscuro color" },
   { id: "motion", title: "Movimiento", icon: Waves, terms: "reducir animaciones sistema accesibilidad" },
   { id: "canvas", title: "Lienzo", icon: MousePointer2, terms: "zoom invertir direccion flechas mayus desplazamiento pasos teclado" },
   { id: "connections", title: "Conexiones", icon: Cable, terms: "registries shadcn arc pro origenes tokens proveedores imagenes openai unsplash" },
+  { id: "mcp", title: "Conexiones MCP", icon: Plug, terms: "codex cli claude code t3 agentes implementar diseño frame proyecto" },
   { id: "capture", title: CAPTURE_SECTION_TITLE, icon: AppWindow, terms: CAPTURE_SECTION_TERMS },
 ] as const;
 type SectionId = typeof SECTIONS[number]["id"];
@@ -130,6 +132,9 @@ export function GeneralSettingsBody() {
           <div className={styles.row}><div><h4>Proveedores de imágenes</h4><p>Claves privadas y generador local.</p></div><Button size="sm" variant="secondary" disabled={!connected} onClick={() => { closeGeneralSettings(); requestAnimationFrame(() => openProviderSettings(document.querySelector<HTMLElement>("[data-jav-settings-trigger]"))); }}><ImagePlus size={14} aria-hidden />Configurar proveedores</Button></div>
           <div className={styles.row}><div><h4>Registries de componentes</h4><p>Arc UI, shadcn y otros orígenes autorizados.</p></div><Button size="sm" variant="secondary" aria-expanded={registriesOpen} aria-controls="general-settings-registry-content" onClick={() => setRegistriesOpen(value => !value)}>Orígenes y tokens privados…</Button></div>
           <div id="general-settings-registry-content" hidden={!registriesOpen}>{registriesOpen && <Suspense fallback={<p role="status" className={styles.note}>Cargando orígenes…</p>}><RegistrySettings /></Suspense>}</div>
+        </Group>
+        <Group id="mcp" title="Conexiones MCP" description="Comparte el diseño y su código con un cliente externo. El acceso es de lectura y requiere que Jav Design esté abierto." hidden={!shown.has("mcp")}>
+          <Suspense fallback={<p role="status" className={styles.note}>Cargando conexiones…</p>}><McpConnections connected={connected} /></Suspense>
         </Group>
         <Group id="capture" title={CAPTURE_SECTION_TITLE} description={CAPTURE_SECTION_DESCRIPTION} hidden={!shown.has("capture")}>
           <CaptureSettings />

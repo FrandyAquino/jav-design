@@ -33,7 +33,8 @@ const esm = {
   platform: "node" as const,
   format: "esm" as const,
   target: "node22",
-  external: ["bufferutil", "utf-8-validate", "esbuild", "esbuild-wasm"],
+  // El IDE entra directo al editor y no activa el índice nativo de Inicio.
+  external: ["bufferutil", "utf-8-validate", "esbuild", "esbuild-wasm", "@libsql/*"],
   banner: { js: 'import { createRequire as __jav_cr } from "node:module"; const require = __jav_cr(import.meta.url);' },
   logLevel: "warning" as const,
 };

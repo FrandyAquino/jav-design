@@ -3,6 +3,7 @@ import type { ShareStore } from "../share/store.ts";
 import { createShareHandler, isShareRoute } from "./share.ts";
 import type { Rpc } from "../api/rpc.ts";
 import { HOME_PREVIEW_ABORT, HOME_PREVIEW_EDITOR } from "../api/homePreview.ts";
+import { HOME_SEARCH_ABORT, HOME_SUMMARY_EDITOR } from "../api/homeSummary.ts";
 import { PPTX_ABORT } from "../api/pptxRpc.ts";
 import { CODE_ABORT } from "../api/codeRpc.ts";
 import { PROPOSAL_PREVIEW_ABORT } from "../api/proposalPreview.ts";
@@ -12,12 +13,14 @@ import type { GoogleFontCache } from "../storage/fontCache.ts";
 import type { AccessPolicy } from "./access.ts";
 import { createAttachmentsHandler, isAttachmentRoute } from "./attachments.ts";
 import { createExportHandler } from "./exports.ts";
+import { DESIGN_ABORT, DESIGN_CLI } from "../api/designContext.ts";
 import { createFontsHandler, isFontRoute } from "./fonts.ts";
 import { createModelsHandler, isModelRoute, type ModelStore } from "./models.ts";
 import { errorMessage, json, readBody } from "./respond.ts";
 import { securityHeaders, serveStatic } from "./static.ts";
 
 interface Deps {
+  mcpRegistration?: Pick<import("../mcpRegistration.ts").McpRegistration, "authorize">;
   access: AccessPolicy;
   rpc: Rpc;
   store: DocStore;
@@ -35,7 +38,7 @@ interface Deps {
 }
 
 /** Rutas HTTP: /api/rpc (MCP y scripts), /api/attachments, /api/fonts, /api/models, /api/export, /api/health y el editor estático. */
-export function createHttpHandler({ access, rpc, store, attachments, fonts, models, shares, dist, frameAncestors, onRpc }: Deps) {
+export function createHttpHandler({ access, rpc, store, attachments, fonts, models, shares, dist, frameAncestors, onRpc, mcpRegistration }: Deps) {
   const handleShare = createShareHandler(shares ?? { read: async () => null });
   const handleAttachments = createAttachmentsHandler(attachments, access);
   const handleFonts = createFontsHandler(fonts, access);
@@ -49,21 +52,35 @@ export function createHttpHandler({ access, rpc, store, attachments, fonts, mode
     if (req.headers.origin !== undefined && !access.isAllowedOrigin(req.headers.origin)) return json(res, 403, { ok: false, error: "origen no permitido" });
     const body = JSON.parse(await readBody(req)) as { method: string; params?: Record<string, unknown> | null };
     const method = body.method;
-    const params = body.params ?? {};
+    let params = body.params ?? {};
     const handler = Object.hasOwn(rpc, method) ? rpc[method] : undefined;
     if (!handler) return json(res, 404, { ok: false, error: `método desconocido "${method}"` });
     const controller = new AbortController();
     const cancel = () => { if (!res.writableEnded) controller.abort(); };
     res.once("close", cancel);
     try {
-      if (method === "getHomePreview" && (req.headers["x-jav-client"] !== "editor" || typeof req.headers.origin !== "string" || !access.isAllowedOrigin(req.headers.origin))) {
-        return json(res, 403, { ok: false, error: "Las vistas previas requieren el editor del mismo origen." });
+      const signed = req.headers["x-jav-client"] === "mcp-managed" || req.headers["x-jav-proof"] !== undefined;
+      if (signed && !mcpRegistration) throw Error("Esta instancia no admite conexiones administradas.");
+      const managed = signed ? await mcpRegistration!.authorize(req.headers,method,params) : undefined;
+      if (managed) params = managed.params;
+      const homeIndexMethod = method === "getHomeSummary" || method === "getHomeSearchIndex";
+      if ((method === "getHomePreview" || homeIndexMethod) && (req.headers["x-jav-client"] !== "editor" || typeof req.headers.origin !== "string" || !access.isAllowedOrigin(req.headers.origin))) {
+        return json(res, 403, { ok: false, error: "Inicio requiere el editor del mismo origen." });
+      }
+      if (homeIndexMethod && (typeof params !== "object" || Array.isArray(params) || (method === "getHomeSearchIndex" && body.params === null))) {
+        return json(res, 200, { ok: false, error: method === "getHomeSummary" ? "El resumen de Inicio no acepta argumentos." : "La búsqueda de Inicio no acepta argumentos." });
       }
       const input = method === "getHomePreview" ? { ...params, [HOME_PREVIEW_EDITOR]: true, [HOME_PREVIEW_ABORT]: controller.signal }
+        : homeIndexMethod ? { ...params, [HOME_SUMMARY_EDITOR]: true, [HOME_SEARCH_ABORT]: controller.signal }
+        : method === "getDesignContext" ? { ...params, [DESIGN_ABORT]: controller.signal, [DESIGN_CLI]: managed?.localCli === true }
         : (method === "exportPresentation" || method === "exportMotion") ? { ...params, [PPTX_ABORT]: controller.signal }
         : (method === "runCode" || method === "codeSession") ? { ...params, [CODE_ABORT]: controller.signal }
         : method === "previewDesign" ? { ...params, [PROPOSAL_PREVIEW_ABORT]: controller.signal } : params;
       const result = await handler(input);
+      if (managed) {
+        await managed.complete(result);
+        res.setHeader("x-jav-receipt", managed.receipt);
+      }
       onRpc?.(method, params, result);
       return json(res, 200, { ok: true, result });
     } catch (err) {

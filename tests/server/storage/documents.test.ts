@@ -308,3 +308,51 @@ test("commitIf vuelve a comprobar el destino y la cancelación después de valid
   }), false);
   assert.equal((await s.get(id)).pages.at(-1)?.id, "otra");
 });
+
+test("un fallo de escritura conserva el cambio pendiente y Reintentar guarda la misma revisión", async t => {
+  const { DocumentSerializer } = await import("../../../src/server/storage/docSerializer.ts");
+  const s = await store();
+  const id = s.active;
+  const file = join(dir, id + ".jav");
+  const before = await readFile(file, "utf8");
+  const original = await s.get(id);
+  const states: string[] = [];
+  s.on("saveStatus", key => states.push(s.saveStatus(key)));
+  const fail = t.mock.method(DocumentSerializer.prototype, "serialize", async () => { throw Error("disco lleno"); });
+  await s.commit(id, { ...original, name: "Cambio local" }, {agent:"Tú", summary:"Prueba", nodeIds:[]});
+  const revision = s.headRevision(id);
+  assert.equal(s.saveStatus(id), "pending");
+  try { await assert.rejects(s.flush(), /disco lleno/); } finally { fail.mock.restore(); }
+  assert.equal(s.saveStatus(id), "failed");
+  assert.equal(await readFile(file, "utf8"), before);
+  s.retrySave(id);
+  await s.flush();
+  assert.deepEqual(states, ["failed", "pending", "saved"]);
+  assert.equal(s.headRevision(id), revision);
+  assert.equal(JSON.parse(await readFile(file, "utf8")).name, "Cambio local");
+});
+
+test("terminar una escritura antigua nunca confirma la edición siguiente", async t => {
+  const { DocumentSerializer, serializeDocumentSync } = await import("../../../src/server/storage/docSerializer.ts");
+  const s = await store();
+  const id = s.active;
+  const initial = await s.get(id);
+  const info = { agent:"Tú", summary:"Edición", nodeIds:[] };
+  let signalStarted!: () => void, release!: () => void;
+  const started = new Promise<void>(resolve => { signalStarted = resolve; });
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const slow = t.mock.method(DocumentSerializer.prototype, "serialize", async (doc: JavDocument) => {
+    signalStarted();
+    await gate;
+    return serializeDocumentSync(doc);
+  });
+  await s.commit(id, {...initial, name:"Uno"}, info);
+  const saving = s.flush();
+  await started;
+  try { await s.commit(id, {...initial, name:"Dos"}, info); }
+  finally { slow.mock.restore(); release(); }
+  await saving;
+  assert.equal(s.saveStatus(id), "pending");
+  await s.flush();
+  assert.equal(s.saveStatus(id), "saved");
+});

@@ -145,7 +145,10 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
         const r = rectIn(el, box);
         // Fuera del viewport no se pinta: no entra en el estado (ni en la comparación de cada frame).
         if (r.x > box.width || r.x + Math.max(r.w, 320) < 0 || r.y - 20 > box.height || r.y + r.h < 0) continue;
-        next.labels.push({ id: n.id, r, name: layerName(n), component: !!n.reusable });
+        // Medidas del frame en px del diseño (Pen ha4WG · «Frame Size»): las guardadas o, en «Ajustar»/«Llenar», las medidas.
+        const w = typeof n.width === "number" ? n.width : Math.round(r.w / zoom);
+        const h = typeof n.height === "number" ? n.height : Math.round(r.h / zoom);
+        next.labels.push({ id: n.id, r, name: layerName(n), component: !!n.reusable, size: `${Math.round(w)} × ${Math.round(h)}` });
       }
       const key = JSON.stringify(next);
       if (key !== last) {
@@ -198,8 +201,9 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
 
       {(single || group) && (
         <div
-          className={`absolute rounded px-1.5 py-1 text-[11px] leading-none font-medium tabular-nums ${(single ? single.component || single.instance : groupComponent) ? "bg-component text-canvas" : "bg-accent text-white"}`}
-          style={single ? { left: single.r.x + single.r.w / 2, top: single.r.y + single.r.h + 6, transform: "translateX(-50%)" } : { left: group!.x + group!.w / 2, top: group!.y + group!.h + 6, transform: "translateX(-50%)" }}
+          data-jav-size-pill=""
+          className={`absolute ${(single ? single.component || single.instance : groupComponent) ? "rounded px-1.5 py-1 text-[11px] leading-none font-medium tabular-nums bg-component text-canvas" : "jav-size-pill"}`}
+          style={single ? { left: single.r.x + single.r.w / 2, top: single.r.y + single.r.h + 8, transform: "translateX(-50%)" } : { left: group!.x + group!.w / 2, top: group!.y + group!.h + 8, transform: "translateX(-50%)" }}
         >
           {single ? pill(single.o.w, single.o.h, single.scroll) : pill(group!.w, group!.h)}
         </div>

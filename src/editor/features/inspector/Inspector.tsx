@@ -2,19 +2,16 @@ import { useResponsive } from "../../state/responsive.ts";
 import { responsiveRoot } from "../../../core/model/responsive.ts";
 const ResponsiveSection = lazy(()=>import("../responsive/ResponsiveSection.tsx"));
 const CodeLayerSection = lazy(() => import("../codeLayers/CodeLayerSection.tsx"));
-import { Check, Component, Copy, Crop } from "lucide-react";
+import { Check, Component, Copy, Crop, Hash, Image as ImageIcon, Type, type LucideIcon } from "lucide-react";
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { findResolvedInEditor, locateInEditor } from "../../lib/documentLookup.ts";
 import { modesAt } from "../../../core/render/theme.ts";
-import { defaultSize } from "../../../core/render/style.ts";
 import { ICON_SET_INFO, iconCatalogIfLoaded, iconSetOf, loadIconCatalog, type IconCatalog, type IconSetId } from "../../../core/render/iconSets.ts";
 import { familyPatch, ICON_SET_OPTIONS, iconPlaceholder, missingHint } from "../libraries/iconPicker.ts";
 import { locate } from "../../../core/model/tree.ts";
 import type { JavNode, NodeProps } from "../../../core/model/types.ts";
 import { NODE_TYPE_LABEL, isAbsolute } from "../../lib/doc.ts";
-import { nodeEl } from "../../lib/dom.ts";
 import { sendOps, showError, updateNode } from "../../services/net.ts";
-import { commitSize, setAbsolute } from "../../state/constraintActions.ts";
 import { useEditor, type InspectorTab } from "../../state/store.ts";
 import { useDeferredSelection } from "../../state/deferredSelection.ts";
 import { enterPathEdit } from "../../state/vectorActions.ts";
@@ -31,13 +28,12 @@ import { LayoutGridSection } from "./LayoutGridSection.tsx";
 import { MaskSection } from "./MaskSection.tsx";
 import { MultiInspector } from "./MultiInspector.tsx";
 import { PagePanel } from "./PagePanel.tsx";
-import { showAbsoluteSwitch, showConstraints } from "./layoutChildModel.ts";
+import { showConstraints } from "./layoutChildModel.ts";
 import { FIT_OPTIONS } from "./paintModel.ts";
-import { SizeLimitsRow } from "./SizeLimitsRow.tsx";
+import { PositionSection } from "./PositionSection.tsx";
 import { SlotSection } from "./SlotSection.tsx";
 import { StrokeSection } from "./StrokeSection.tsx";
 import { ThemeSection } from "./ThemeSection.tsx";
-import { TransformRow } from "./TransformRow.tsx";
 import { VariablesPanel } from "./VariablesPanel.tsx";
 import { VectorSection } from "./VectorSection.tsx";
 import { isShape } from "./vectorModel.ts";
@@ -46,7 +42,7 @@ import { InstanceSection } from "./InstanceSection.tsx";
 import { insideInstanceNote } from "./instanceSectionModel.ts";
 import { PropBindingSection } from "./PropBindingSection.tsx";
 import { VariantsSection } from "./VariantsSection.tsx";
-import { ColorInput, NumberInput, Grid, Section, Segmented, SizeInput, Switch, TextInput } from "../../ui/fields.tsx";
+import { ColorInput, Section, Segmented, Switch, TextInput } from "../../ui/fields.tsx";
 import { Tabs, TabsList, TabsTrigger } from "../../ui/arc/tabs/tabs.tsx";
 import panelStyles from "../layers/EditorPanels.module.css";
 import { PanelToggle } from "../../ui/PanelToggle.tsx";
@@ -68,7 +64,7 @@ export function Inspector() {
   const busyRole = useEditor((s) => runningRole(s.threads));
   // Un solo ancho para todas las pestañas: cambiar de pestaña no mueve el canvas.
   // Mínimo 320 porque el chat no cabe en menos.
-  const panel = usePanelWidth("right", 340, 320, 680);
+  const panel = usePanelWidth("right", 320, 320, 680);
   const shown = useEditor((s) => s.panels && s.rightPanel);
   const tabs: { id: InspectorTab; label: string }[] = [
     { id: "design", label: "Diseño" },
@@ -81,6 +77,7 @@ export function Inspector() {
     // Cerrado se oculta sin desmontar: el chat conserva el borrador y el scroll.
     <aside id="editor-panel-right" hidden={!shown} aria-label="Panel derecho" style={{ width: panel.width }} className={`jav-panel ${panelStyles.panel} ${panelStyles.right}`}>
       <ResizeHandle panel={panel} edge="left" label="Ancho del panel derecho" />
+      <div className={`jav-sheet ${panelStyles.sheetRight}`}>
       <Tabs value={tab} onValueChange={(value) => { if (tabs.some(item => item.id === value)) setTab(value as InspectorTab); }} className={panelStyles.tabsRoot}>
       <div className={panelStyles.tabsHeader}>
       <TabsList aria-label="Panel">
@@ -108,9 +105,14 @@ export function Inspector() {
           className={panelStyles.content}
         >
           {tab === item.id && (
-            item.id === "design" || item.id === "variables" ? (
-              <div className="min-h-0 flex-1 overflow-y-auto">
-                {item.id === "design" ? <DesignTab /> : <VariablesPanel />}
+            item.id === "design" ? (
+              <div className="jav-inspector-scroll min-h-0 flex-1 overflow-y-auto">
+                <DesignTab />
+              </div>
+            ) : item.id === "variables" ? (
+              // Sin scroll aquí: Variables fija cabecera y pie, y solo desplaza la lista.
+              <div className="flex min-h-0 flex-1 flex-col">
+                <VariablesPanel />
               </div>
             ) : (
               <div className="min-h-0 flex-1">
@@ -123,6 +125,7 @@ export function Inspector() {
         </div>
       ))}
       </Tabs>
+      </div>
     </aside>
   );
 }
@@ -173,8 +176,8 @@ function CropRow({ id, cropped }: { id: string; cropped: boolean }) {
   );
 }
 
-const ABSOLUTE_TIP ="Fuera del flujo del auto layout: se coloca con X e Y y no empuja a las demás capas";
-const GROUP_SIZE_TIP = "Cambiar el tamaño escala su contenido";
+/** Icono dentro del campo del nombre (Pen ha4WG · «Name Field»): el mismo que la capa en el árbol. */
+const NAME_ICON: Partial<Record<JavNode["type"], LucideIcon>> = { frame: Hash, text: Type, image: ImageIcon, instance: Component };
 
 const ICON_LINK_TEXT: Record<IconSetId, string> = { lucide: "Ver iconos Lucide", material: "Ver Material Symbols", phosphor: "Ver iconos Phosphor" };
 
@@ -241,15 +244,10 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
   const located = locate(doc, id);
   const source = located?.node;
   const commit = (props: Partial<Record<keyof NodeProps, unknown>>) => updateNode(id, props);
-  const el = nodeEl(id);
-  const measuredW = el ? el.offsetWidth : 0;
-  const measuredH = el ? el.offsetHeight : 0;
   const absolute = isAbsolute(doc, id);
   const insideInstance = id.includes("/");
   // Capa interna de instancia: override, o propiedad si el campo está vinculado (spec 031 · D14).
   const insideNote = useMemo(() => insideInstanceNote(doc, id), [doc, id]);
-  // Hijo de un grupo: sin «Llenar» (no hay caja que llenar).
-  const inGroup = located?.parent?.type === "group";
   const component = source?.type === "instance" ? locate(doc, source.ref ?? "")?.node : null;
   const isFrame = node.type === "frame";
   // Un grupo no tiene caja propia (spec 016 · D7): sin tamaño, pintura, efectos ni auto layout.
@@ -258,19 +256,29 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
   const painted = node.type !== "text" && node.type !== "icon" && !isGroup;
   // Modos efectivos del nodo (incluido su `theme`): las muestras de color resuelven `$variable` en ellos.
   const modes = useMemo(() => modesAt(doc, id), [doc, id]);
-  // Vectores (spec 020 · D13): W/H numéricos, sección propia y pintura como una forma.
+  // Vectores (spec 020 · D13): sección propia y pintura como una forma.
   const vector = isShape(node.type);
-  const size = (axis: "width" | "height") => node[axis];
   const themable = isFrame || isGroup || source?.type === "instance";
 
   if (responsivePreview?.docId===docId && responsiveRoot(doc,id)?.id===responsivePreview.rootId) return <Suspense fallback={null}><ResponsiveSection id={id}/></Suspense>;
   return (
-    <div>
+    <div className="jav-node-inspector">
       <Section
         title={NODE_TYPE_LABEL[source?.type ?? node.type] ?? node.type}
-        action={<CopyIdButton key={id} id={id} />}
+        action={isFrame && !insideInstance && (
+          <button type="button" className="jav-head-toggle" aria-pressed={!!source?.reusable} aria-label="Componente reutilizable"
+            data-tip={source?.reusable ? "Es un componente: se pueden crear instancias" : "Convertir en componente reutilizable"}
+            onClick={() => commit({ reusable: source?.reusable ? null : true })}>
+            <Component size={13} aria-hidden />
+          </button>
+        )}
       >
-        <TextInput value={node.name ?? ""} placeholder={NODE_TYPE_LABEL[node.type]} onCommit={(v) => commit({ name: v || null })} />
+        <div className="flex min-w-0 items-center gap-1.5">
+          <div className="min-w-0 flex-1">
+            <TextInput icon={NAME_ICON[source?.type ?? node.type] ?? Hash} aria-label="Nombre de la capa" value={node.name ?? ""} placeholder={NODE_TYPE_LABEL[node.type]} onCommit={(v) => commit({ name: v || null })} />
+          </div>
+          <CopyIdButton key={id} id={id} />
+        </div>
         {component && (
           <div className="flex items-center gap-2 rounded-md bg-component/12 px-2 py-1.5 text-[11px] text-component">
             <Component size={12} /> Instancia de <b className="font-semibold">{component.name ?? component.id}</b>
@@ -287,40 +295,7 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
       {!insideInstance && (source?.variantSet || source?.reusable || source?.type === "instance") && <Suspense fallback={null}><InteractiveStatesSection id={id} /></Suspense>}
       <ComponentPropsSection id={id} />
 
-      <Section title="Posición y tamaño">
-        {showAbsoluteSwitch(doc, id) && (
-          <Switch label="Posición absoluta" tip={ABSOLUTE_TIP} checked={source?.absolute === true} onChange={(v) => setAbsolute(id, v)} />
-        )}
-        {absolute && (
-          <Grid>
-            <NumberInput label="X" value={node.x ?? 0} onCommit={(v) => typeof v === "number" && commit({ x: v })} />
-            <NumberInput label="Y" value={node.y ?? 0} onCommit={(v) => typeof v === "number" && commit({ y: v })} />
-          </Grid>
-        )}
-        {isGroup || vector ? (
-          <>
-          <Grid>
-            {(["width", "height"] as const).map((axis) => (
-              <NumberInput
-                key={axis}
-                label={axis === "width" ? "W" : "H"}
-                title={isGroup ? GROUP_SIZE_TIP : undefined}
-                value={Math.round(vector && typeof size(axis) === "number" ? (size(axis) as number) : axis === "width" ? measuredW : measuredH)}
-                onCommit={(v) => typeof v === "number" && commitSize(id, axis, v)}
-              />
-            ))}
-          </Grid>
-          {vector && <SizeLimitsRow id={id} node={node} />}
-          </>
-        ) : (
-          <>
-            <SizeInput label="W" value={node.width ?? defaultSize(node, "width")} measured={measuredW} noFill={inGroup} onCommit={(v) => commitSize(id, "width", v)} />
-            <SizeInput label="H" value={node.height ?? defaultSize(node, "height")} measured={measuredH} noFill={inGroup} onCommit={(v) => commitSize(id, "height", v)} />
-            <SizeLimitsRow id={id} node={node} />
-          </>
-        )}
-        <TransformRow id={id} node={node} />
-      </Section>
+      <PositionSection id={id} node={node} source={source} />
 
       <MaskSection id={id} node={node} />
 
@@ -330,9 +305,6 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
       {source && showConstraints(doc, id) && <ConstraintsSection id={id} node={source} />}
 
       {isFrame && !node.chart && <AutoLayoutSection id={id} node={node} />}
-
-      {/* Sprint 6 · B: no va en overrides, así que solo en frames propios (no dentro de una instancia). */}
-      {isFrame && !insideInstance && <LayoutGridSection id={id} grid={node.layoutGrid} readOnly={false} />}
 
       {node.type === "text" && (
         <Suspense fallback={<Section title="Texto" />}>
@@ -367,11 +339,16 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
         </Section>
       )}
 
+      {/* Orden de Pen ha4WG · Estado 6: Apariencia, Relleno, Borde, Efectos y Exportar; lo que el diseño no trae, después. */}
+      <AppearanceSection id={id} node={node} />
       {painted && <FillSection id={id} node={node} modes={modes} />}
       {painted && <StrokeSection id={id} node={node} modes={modes} />}
-      <AppearanceSection id={id} node={node} />
-      <PropBindingSection id={id} />
       {!isGroup && <EffectsSection id={id} node={node} modes={modes} />}
+      {source && !insideInstance && <ExportSection id={id} node={source} />}
+      <PropBindingSection id={id} />
+
+      {/* Sprint 6 · B: no va en overrides, así que solo en frames propios (no dentro de una instancia). */}
+      {isFrame && !insideInstance && <LayoutGridSection id={id} grid={node.layoutGrid} readOnly={false} />}
 
       {isFrame && !insideInstance && (
         <Section title="Componente">
@@ -395,7 +372,6 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
       {source && !insideInstance && <><button className="w-full border-t border-line p-3 text-left text-xs" aria-expanded={prototypeOpen} onClick={() => setPrototypeOpen(!prototypeOpen)}>Prototipo</button>{prototypeOpen && <Suspense fallback={null}><PrototypeSection id={id} /></Suspense>}</>}
       <Suspense fallback={null}><ResponsiveSection id={id}/></Suspense>
       {!node.chart && <Suspense fallback={null}><CodeLayerSection id={id}/></Suspense>}
-      {source && !insideInstance && <ExportSection id={id} node={source} />}
     </div>
   );
 }
@@ -421,12 +397,11 @@ function CopyIdButton({ id }: { id: string }) {
       data-tip={copied ? "Copiado" : `Copiar id: ${id}`}
       aria-label={`Copiar id ${id}`}
       onClick={copy}
-      className={`-my-1 -mr-1.5 flex h-6 min-w-0 max-w-[60%] items-center gap-1 rounded-md px-1.5 font-mono text-[11px] transition-colors hover:bg-panel-hi ${
-        copied ? "text-ok" : "text-muted hover:text-muted-hi"
-      }`}
+      className="jav-id-chip"
+      data-copied={copied || undefined}
     >
       <span className="min-w-0 truncate">{copied ? "Copiado" : id}</span>
-      {copied ? <Check size={12} className="shrink-0" /> : <Copy size={12} className="shrink-0" />}
+      {copied ? <Check size={11} aria-hidden className="shrink-0" /> : <Copy size={11} aria-hidden className="shrink-0" />}
     </button>
   );
 }

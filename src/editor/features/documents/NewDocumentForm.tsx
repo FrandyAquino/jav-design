@@ -1,93 +1,131 @@
-import { useEffect, useRef, useState } from "react";
-import { KITS } from "../../../core/library/kits.ts";
+import { ChevronRight, FilePlus, LoaderCircle } from "lucide-react";
+import { memo, useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { DOCUMENT_NAME_MAX, documentNameProblem } from "../../../core/model/documentName.ts";
 import { createDocumentConfirmed, DocumentCreationError } from "../../services/createDocument.ts";
-import { documentNameProblem } from "../../../core/model/documentName.ts";
 import { useEditor } from "../../state/store.ts";
+import { ARC_OPTIONS, TEMPLATES, templateSize, type CreatedProject, type Template } from "./documentTemplates.ts";
+import workspace from "../../ui/workspace/workspace.module.css";
+import css from "./NewDocument.module.css";
 
-const TEMPLATES = [
-  { id: "starter", name: "Jav Kit", detail: "Estilo Jav + dashboard de ejemplo" },
-  { id: "shadcn", name: "shadcn/ui", detail: "Kit neutral de shadcn + login de ejemplo" },
-  { id: "arc", name: "Arc", detail: "uiarc.dev: elige cuál de sus kits" },
-  { id: "blank", name: "En blanco", detail: "Solo las variables Jav" },
-];
+interface Props {
+  close: () => void;
+  initialTemplate?: Template;
+  initialName?: string;
+  onCreated?: (project: CreatedProject) => void;
+  onPendingChange?: (pending: boolean) => void;
+}
 
-/** Los kits de Arc caben en una sola opción con un selector: nueve radios harían crecer el diálogo hasta el scroll. */
-const ARC_KITS = Object.values(KITS).filter((k) => k.id === "arc" || k.id.startsWith("arc-"));
+interface OptionsProps {
+  selected: Template;
+  select: (value: Template) => void;
+  arcKit: string;
+  setArcKit: (value: string) => void;
+  locked: boolean;
+}
 
-export default function NewDocumentForm({ close, onCreated, onPendingChange }: { close: () => void; onCreated?: (id: string) => void; onPendingChange?: (pending: boolean) => void }) {
-  const [name, setName] = useState("Proyecto Jav");
-  const [template, setTemplate] = useState("starter");
+const TemplateOptions = memo(function TemplateOptions({ selected, select, arcKit, setArcKit, locked }: OptionsProps) {
+  return <fieldset className={css.options} disabled={locked}>
+    <legend>Empieza con</legend>
+    {TEMPLATES.map(({ id, name, detail }) => <div key={id} className={css.option}>
+      <label className={css.row} data-selected={selected === id}>
+        <span className={css.thumbnail} data-template={id} aria-hidden />
+        <span className={css.description}><span>{name}</span><span>{detail}</span></span>
+        <input type="radio" name="template" value={id} checked={selected === id} onChange={() => select(id)} />
+        {id === "arc" && selected !== id && <ChevronRight className={css.chevron} size={16} aria-hidden />}
+      </label>
+      {id === "arc" && selected === id && !locked && <select aria-label="Kit de Arc" value={arcKit}
+        onChange={event => setArcKit(event.currentTarget.value)}>
+        {ARC_OPTIONS.map(kit => <option key={kit.id} value={kit.id}>{kit.name}</option>)}
+      </select>}
+    </div>)}
+  </fieldset>;
+});
+
+export default function NewDocumentForm({ close, initialName = "Proyecto Jav", initialTemplate = "starter", onCreated, onPendingChange }: Props) {
+  const [name, setName] = useState(initialName);
+  const [template, setTemplate] = useState<Template>(initialTemplate);
   const [arcKit, setArcKit] = useState("arc");
   const connected = useEditor(s => s.connected);
   const [pending, setPending] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const submitting = useRef(false), mounted = useRef(true);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  const submit = async () => {
-    if (submitting.current || uncertain || !connected || documentNameProblem(name)) return;
-    submitting.current = true;
-    setPending(true); setError(null); onPendingChange?.(true);
+  const request = useRef<AbortController | null>(null);
+  const issueId = useId();
+  const problem = documentNameProblem(name);
+  const message = error ?? problem ?? (!connected ? "Se perdió la conexión con Jav." : null);
+  const kit = template === "arc" ? ARC_OPTIONS.find(option => option.id === arcKit)!.name
+    : TEMPLATES.find(option => option.id === template)!.name;
+  const size = templateSize(template, arcKit);
+  const locked = pending || uncertain;
+  const clearPending = useEffectEvent(() => onPendingChange?.(false));
+  useEffect(() => () => {
+    if (!request.current) return;
+    request.current.abort();
+    clearPending();
+  }, []);
+
+  async function submit() {
+    if (request.current || locked || problem || !useEditor.getState().connected) return;
+    const controller = new AbortController();
+    request.current = controller;
+    const startedAt = performance.now();
+    setPending(true);
+    setError(null);
+    onPendingChange?.(true);
+    let id: string;
     try {
-      const { id } = await createDocumentConfirmed(name.trim(), template === "arc" ? arcKit : template);
-      if (!mounted.current) return;
-      onPendingChange?.(false);
-      close();
-      if (onCreated) onCreated(id);
-      else window.dispatchEvent(new CustomEvent("jav:open-editor", { detail: { docId: id } }));
+      ({ id } = await createDocumentConfirmed(name.trim(), template === "arc" ? arcKit : template, controller.signal));
     } catch (cause) {
-      if (!mounted.current) return;
+      if (controller.signal.aborted) return;
       setError(cause instanceof Error ? cause.message : "No se pudo crear el proyecto.");
       setUncertain(cause instanceof DocumentCreationError && cause.uncertain);
-    } finally {
-      submitting.current = false;
-      if (mounted.current) { setPending(false); onPendingChange?.(false); }
+      request.current = null;
+      setPending(false);
+      onPendingChange?.(false);
+      return;
     }
-  };
-  return (
-    <form
-      className="flex w-[280px] flex-col gap-2.5 p-1.5"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void submit();
-      }}
-    >
-      <p className="text-[12px] font-semibold text-fg">Nuevo documento</p>
-      <fieldset disabled={pending || uncertain} className="flex min-w-0 flex-col gap-2.5 disabled:opacity-60">
-      <input
-        autoFocus
-        aria-label="Nombre del documento"
-        className="h-8 rounded-md border border-line bg-field px-2.5 text-[12px] text-fg outline-none focus:border-accent"
-        value={name}
-        maxLength={120}
-        onChange={(e) => setName(e.target.value)}
-      />
-      <div className="flex flex-col gap-1">
-        {TEMPLATES.map((t) => (
-          <label key={t.id} className={`flex cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 ${template === t.id ? "bg-accent/15" : "hover:bg-field"}`}>
-            <input type="radio" name="template" className="mt-0.5 accent-[var(--color-accent)]" checked={template === t.id} onChange={() => setTemplate(t.id)} />
-            <span className="min-w-0 flex-1">
-              <span className="block text-[12px] text-fg">{t.name}</span>
-              <span className="block text-[11px] text-muted">{t.detail}</span>
-              {t.id === "arc" && template === "arc" && (
-                <select
-                  aria-label="Kit de Arc"
-                  className="mt-1.5 h-7 w-full rounded-md border border-line bg-field px-1.5 text-[12px] text-fg outline-none focus:border-accent"
-                  value={arcKit}
-                  onChange={(e) => setArcKit(e.target.value)}
-                >
-                  {ARC_KITS.map((k) => (
-                    <option key={k.id} value={k.id}>{k.name}</option>
-                  ))}
-                </select>
-              )}
-            </span>
-          </label>
-        ))}
+    if (controller.signal.aborted) return;
+    // Bloquear también durante la salida animada. El éxito no se puede reenviar.
+    request.current = null;
+    onPendingChange?.(false);
+    close();
+    if (onCreated) onCreated({ id, name: name.trim(), template, kit, size, startedAt, confirmedAt: performance.now() });
+    else window.dispatchEvent(new CustomEvent("jav:open-editor", { detail: { docId: id } }));
+  }
+
+  return <form className={`${css.form} ${workspace.theme}`} aria-busy={pending} onSubmit={event => { event.preventDefault(); void submit(); }}>
+    <div className={css.fields}>
+      <div className={css.heading}><h2>Nuevo documento</h2>
+        <p>{pending ? "No cierres Jav Design mientras se crea" : "Se guarda en Mi espacio de diseño"}</p>
       </div>
-      </fieldset>
-      {error && <p role="alert" className="text-xs text-danger">{error}</p>}
-      <button disabled={pending || uncertain || !connected || !!documentNameProblem(name)} className="h-8 rounded-md bg-accent text-[12px] font-medium text-white hover:bg-accent-hi disabled:cursor-not-allowed disabled:opacity-50">{pending ? "Creando…" : "Crear"}</button>
-    </form>
-  );
+      <div className={css.name}>
+        <FilePlus size={16} aria-hidden />
+        <input autoFocus aria-label="Nombre del documento" autoComplete="off" maxLength={DOCUMENT_NAME_MAX}
+          value={name} readOnly={locked} aria-invalid={!!problem} aria-describedby={message ? issueId : undefined}
+          onChange={event => { setName(event.currentTarget.value); setError(null); }}
+          onKeyDown={event => {
+            if (locked || event.nativeEvent.isComposing || event.altKey || event.metaKey || event.ctrlKey) return;
+            if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+            event.preventDefault();
+            const index = TEMPLATES.findIndex(item => item.id === template);
+            const step = event.key === "ArrowDown" ? 1 : -1;
+            setTemplate(TEMPLATES[(index + step + TEMPLATES.length) % TEMPLATES.length]!.id);
+          }} />
+        <span>{size}</span>
+      </div>
+      {pending && <div role="status" className={css.progress}>
+        <div className={css.track}><i /></div>
+        <span>{template === "blank" ? "Creando el lienzo…" : `Copiando ${kit}…`}</span><span>1 de 3</span>
+      </div>}
+      {message && <p id={issueId} role="alert" className={css.error}>{message}</p>}
+      <TemplateOptions selected={template} select={setTemplate} arcKit={arcKit} setArcKit={setArcKit} locked={locked} />
+    </div>
+    <div className={css.footer}>
+      {!pending && <span>↑ ↓ para elegir kit</span>}
+      <button type="button" className={css.cancel} onClick={close} disabled={pending}>Cancelar<kbd aria-hidden /></button>
+      <button type="submit" className={css.create} disabled={locked || !connected || !!problem}>
+        {pending ? <><LoaderCircle size={14} className={css.spinner} aria-hidden />Creando…</> : <>Crear<kbd aria-hidden /></>}
+      </button>
+    </div>
+  </form>;
 }

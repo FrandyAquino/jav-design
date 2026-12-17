@@ -6,7 +6,7 @@ import type { HumanPeer } from '../../core/collaboration/presence.ts';
 import { locate } from "../../core/model/tree.ts";
 import { responsiveEdit, responsiveRoot } from "../../core/model/responsive.ts";
 import { useResponsive } from "../state/responsive.ts";
-import { isEditorDocumentEdit, MAX_IMPORT_DROPPED, MAX_IMPORT_MESSAGE_BYTES, MAX_PENDING_CAPTURES, WEB_IMPORT_STEPS, NATIVE_RENDERER_QUERY, nativeRendererId, type Delivery, type DocumentAction, type QueueAction, type WebImportStep } from "../../core/editorProtocol.ts";
+import { isEditorDocumentEdit, MAX_IMPORT_DROPPED, MAX_IMPORT_MESSAGE_BYTES, MAX_PENDING_CAPTURES, WEB_IMPORT_STEPS, NATIVE_RENDERER_QUERY, nativeRendererId, type Delivery, type DocumentSaveStatus, type DocumentAction, type QueueAction, type WebImportStep } from "../../core/editorProtocol.ts";
 import type { AgentSettings, ProviderCapabilities } from "../../core/agents/settings.ts";
 import { historyChanged, setHistoryTransport, type HistoryRequest } from "../state/history.ts";
 import { setShareTransport, type ShareRequest } from "../state/share.ts";
@@ -38,9 +38,13 @@ import { createPendingRequests } from "./pendingRequests.ts";
 import { createCaptureClient, type CaptureServerType } from "./captureClient.ts";
 import { mayFocusAgentReply, type AgentReplyFocus } from '../lib/agentReplyFocus.ts';
 import { sendDiagnostics } from './sendDiagnostics.ts';
+import { askHandoffConsent, useHandoffConsent, type HandoffConsent } from "../state/handoffConsent.ts";
+import type { McpConnectionRequest, McpConnectionState } from "../../core/agents/mcpConnections.ts";
+import type { HomeSystemReply, HomeSystemRequest } from "../../core/library/homeSystem.ts";
 
 type ServerMessage = TeamResponse | TeamStateEvent | {type:'team:archived';id:string}
-  | ({ type: "plugin:result" | "branch:result" | "registry:result"; ref: string } & Record<string, unknown>)
+  | HandoffConsent
+  | ({ type: "plugin:result" | "branch:result" | "registry:result" | "mcp:result"; ref: string } & Record<string, unknown>)
   | { type: "human:self"; id: string }
   | { type: "human:peers"; peers: HumanPeer[] }
   | ({ type: "code:result"; ref: string } & Record<string, unknown>)
@@ -52,8 +56,10 @@ type ServerMessage = TeamResponse | TeamStateEvent | {type:'team:archived';id:st
   | ({ type: "agent:apiProviders" } & Record<string, unknown>)
   | ({ type: "history:result"; ref: string } & Record<string, unknown>)
   | { type: "history:changed"; docId: string }
-  | { type: "doc"; id: string; page?: string; revision?: number; doc: JavDocument; documents: DocInfo[] }
-  | { type: "doc:delta"; id: string; baseRevision: number; revision: number; delta: DocumentDelta; documents: DocInfo[] }
+  | { type: "doc:native-files"; available: boolean }
+  | { type: "doc"; id: string; page?: string; revision?: number; doc: JavDocument; documents: DocInfo[]; saveStatus?: DocumentSaveStatus }
+  | { type: "doc:delta"; id: string; baseRevision: number; revision: number; delta: DocumentDelta; documents: DocInfo[]; saveStatus?: DocumentSaveStatus }
+  | { type: "doc:save"; id: string; revision: number; status: DocumentSaveStatus }
   | { type: "page"; id: string; page: string }
   | { type: "activity"; entry: ActivityEntry }
   | { type: "activity:history"; entries: ActivityEntry[] }
@@ -80,6 +86,8 @@ type ServerMessage = TeamResponse | TeamStateEvent | {type:'team:archived';id:st
   | { type: "fonts:result"; ref: string; ok: boolean; ids?: string[]; warnings?: string[]; error?: string }
   | { type: "doc:imported"; ref: string; ok: boolean; id?: string; name?: string; dropped?: unknown; droppedCount?: unknown; error?: string }
   | ({ type: "doc:managed"; ref: string; ok?: unknown; error?: unknown } & Record<string, unknown>)
+  | { type: "home-system:result"; ref: string; ok: true; result: HomeSystemReply }
+  | { type: "home-system:result"; ref: string; ok: false; error?: string }
   | { type: "web:progress"; ref: string; step?: unknown }
   | ({ type: "web:imported"; ref: string; ok: boolean; error?: unknown } & Record<string, unknown>)
   | ({ type: "library:list"; ref: string; ok?: unknown; error?: unknown } & Record<string, unknown>)
@@ -137,6 +145,9 @@ export async function requestTeam(body: Omit<TeamWsRequest, 'type' | 'ref'>): Pr
   return result;
 }
 
+export const requestMcpConnection = (input: McpConnectionRequest): Promise<McpConnectionState> =>
+  request("mcp:request", { request:input }, { kind:"mcp", timeoutMs:90_000, late:()=>new Error("Consulta el estado de la conexión antes de repetir la operación."), lost:()=>new Error(OFFLINE), offline:()=>new Error(OFFLINE) });
+
 export const requestRegistry = (action: string, params?: Record<string, unknown>): Promise<Record<string, unknown>> =>
   request('registry:request', { ...params, action }, { kind: 'registry', timeoutMs: 30_000, late: () => new Error('No se confirmó la operación. Consulta el estado antes de reintentar.'), lost: () => new Error(OFFLINE), offline: () => new Error(OFFLINE) });
 
@@ -181,6 +192,11 @@ function noteDocumentEdit(type: unknown, body?: Parameters<typeof isEditorDocume
 }
 /** El catálogo y las páginas provienen del mismo snapshot o delta confirmado de este socket. */
 export const hasSynchronizedDocument = () => documentRevision !== null && !awaitingSnapshot && useEditor.getState().connected;
+
+export function retryDocumentSave() {
+  const { docId, saveStatus } = useEditor.getState();
+  if (saveStatus === "failed" && hasSynchronizedDocument()) send({ type: "doc:retry-save", id: docId, revision: documentRevision });
+}
 
 export async function confirmSiteRevision(docId: string) {
   const ws = socket;
@@ -297,10 +313,12 @@ export const importKit = (kit: string, includeDemo = true) => send({ type: "kit"
 export const setVariables = (variables?: Record<string, Variable | null>, themes?: Record<string, ThemeAxisInput | null>) =>
   send({ type: "variables", ...(variables ? { variables } : {}), ...(themes ? { themes } : {}) });
 let humanCursor: { x: number; y: number } | null = null;
+let homeVisible = false;
 let humanSentAt = 0;
 let humanTimer: ReturnType<typeof setTimeout> | undefined;
 function clearHumanCursor() { clearTimeout(humanTimer); humanTimer = undefined; humanCursor = null; }
 export function publishHumanCursor(cursor: { x: number; y: number } | null) {
+  if (homeVisible) return;
   humanCursor = cursor;
   const elapsed = performance.now() - humanSentAt;
   if (cursor && elapsed < 60) {
@@ -314,11 +332,13 @@ export function publishHumanCursor(cursor: { x: number; y: number } | null) {
 export function joinHuman(name: string) { send({ type: 'human:join', name }); publishHuman(); }
 function publishHuman() {
   const s = useEditor.getState();
-  send({ type: 'human:update', docId: s.docId, pageId: s.pageId, selection: s.selection.slice(0, 100), cursor: humanCursor });
+  send({ type: 'human:update', docId: s.docId, pageId: s.pageId, selection: homeVisible ? [] : s.selection.slice(0, 100), cursor: homeVisible ? null : humanCursor });
 }
-export const publishSelection = (ids: string[]) => {
+export const publishSelection = (ids: string[], home = false) => {
+  homeVisible = home;
+  if (home) clearHumanCursor();
   const s = useEditor.getState();
-  send({ type: 'selection', ids, docId: s.docId, page: s.pageId }); publishHuman();
+  send({ type: 'selection', ids: home ? [] : ids, docId: s.docId, page: s.pageId, home }); publishHuman();
 };
 
 export interface FontsResult {
@@ -392,6 +412,23 @@ const IMPORT_TIMEOUT_MS = 60_000;
  */
 const REF_SLOT = "00000000-0000-0000-0000-000000000000";
 
+export class UnconfirmedSystemRequest extends Error {}
+
+export function requestHomeSystem(input: HomeSystemRequest): Promise<HomeSystemReply> {
+  const ws = socket;
+  if (ws?.readyState !== WebSocket.OPEN) return Promise.reject(new Error(OFFLINE));
+  const json = JSON.stringify({ type: "home-system:request", ref: REF_SLOT, request: input });
+  if (json.length > MAX_IMPORT_MESSAGE_BYTES || new TextEncoder().encode(json).byteLength > MAX_IMPORT_MESSAGE_BYTES) {
+    return Promise.reject(new Error("El archivo supera el máximo de 24 MB por solicitud."));
+  }
+  return requests.start<HomeSystemReply>({
+    kind: "home-system:request",
+    timeoutMs: 60_000,
+    late: () => new UnconfirmedSystemRequest("El servidor no confirmó la operación. Revisa la lista de sistemas y proyectos."),
+    lost: () => new UnconfirmedSystemRequest("Se perdió la conexión antes de confirmar el resultado. Revisa la lista de sistemas y proyectos."),
+  }, ref => ws.send(json.replace(REF_SLOT, ref))).promise;
+}
+
 /**
  * Un `.jav` ya leído → `doc:import`. Rechaza con un Error cuyo `message` es el motivo en minúscula
  * (tabla de «Experiencia»): sin conexión, mensaje > 24 MB (sin enviar), `ok:false` del servidor, 60 s, conexión perdida.
@@ -422,26 +459,37 @@ export interface ManagedDocument {
   id: string;
   active: string;
   name?: string;
-  /** Al borrar el último: se creó uno en blanco. */
+  /** Al retirar el último: se creó uno en blanco. */
   created?: boolean;
 }
 export const DOCUMENT_OFFLINE = "Sin conexión con el servidor Jav";
 const DOCUMENT_LOST = "Se perdió la conexión antes de confirmarlo; revisa la lista de documentos.";
 const DOCUMENT_LATE = "El servidor no respondió a tiempo; revisa la lista de documentos.";
 const DOCUMENT_TIMEOUT_MS = 30_000;
+const TRASH_UNCONFIRMED = "No se confirmó el traslado a la Papelera. Puede seguir en curso. Revisa la biblioteca y la Papelera antes de realizar otra acción.";
 
 /**
- * `doc:rename {id, name}`, `doc:duplicate {id}` o `doc:delete {id, name}` → `doc:managed`. Campo a campo; el
- * `name` de borrar es el que vio la persona al confirmar. Rechaza con el motivo listo para pintar.
+ * Gestiona el documento por WS y espera `doc:managed`. Los nombres confirmados se envían tal como se mostraron.
  */
-export function manageDocument(action: DocumentAction, input: { id: string; name?: string }): Promise<ManagedDocument> {
+export async function manageDocument(action: DocumentAction, input: { id: string; name?: string; expectedName?: string }): Promise<ManagedDocument> {
+  if (action === "trash" && socket?.readyState === WebSocket.OPEN) {
+    if (offlineEditDoc === input.id) {
+      offlineEditDoc = undefined;
+      throw new Error("Una edición se intentó sin conexión. Revisa el documento antes de enviarlo a la papelera.");
+    }
+    const state = useEditor.getState();
+    if (state.docId === input.id && (state.editingText || Object.keys(state.patches).length)) {
+      throw new Error("Hay cambios sin guardar en el documento. Revisa el documento antes de enviarlo a la papelera.");
+    }
+  }
   const body: Record<string, unknown> = { id: input.id };
-  if (action !== "duplicate") body.name = input.name ?? "";
+  if (action === "rename" || action === "delete" || action === "trash") body.name = input.name ?? "";
+  if (action === "rename" && input.expectedName !== undefined) body.expectedName = input.expectedName;
   return request<ManagedDocument>(`doc:${action}`, body, {
     kind: "doc:managed",
     timeoutMs: DOCUMENT_TIMEOUT_MS,
-    late: () => new Error(DOCUMENT_LATE),
-    lost: () => new Error(DOCUMENT_LOST),
+    late: () => new Error(action === "trash" ? TRASH_UNCONFIRMED : DOCUMENT_LATE),
+    lost: () => new Error(action === "trash" ? TRASH_UNCONFIRMED : DOCUMENT_LOST),
     offline: () => new Error(DOCUMENT_OFFLINE),
   });
 }
@@ -1192,6 +1240,12 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
   switch (msg.type) {
     case 'human:self': useHumanPresence.setState({ self: msg.id }); publishHuman(); return;
     case 'human:peers': useHumanPresence.setState({ peers: msg.peers }); return;
+    case "doc:native-files": useEditor.setState({ nativeDocumentFiles: msg.available === true }); return;
+    case "doc:save":
+      if (msg.id === state.docId && hasSynchronizedDocument() && msg.revision === documentRevision) {
+        useEditor.setState({ saveStatus: msg.status });
+      }
+      return;
     case "doc": {
       documentRevision = Number.isSafeInteger(msg.revision) ? msg.revision! : null;
       awaitingSnapshot = false;
@@ -1205,6 +1259,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       const moved = switched || page !== state.pageId;
       useEditor.setState({
         doc: msg.doc,
+        saveStatus: msg.saveStatus ?? null,
         documents: msg.documents,
         patches: patchesForIncomingDocument(msg.id, page, msg.doc, state.patches),
         ...(moved ? enterPage(state, msg.id, page) : {}),
@@ -1224,7 +1279,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
         const doc = applyDocumentDelta(state.doc, msg.delta);
         documentRevision = msg.revision;
         const missingPage = !doc.pages.some(p => p.id === state.pageId);
-        useEditor.setState({ doc, documents: msg.documents, patches: patchesForIncomingDocument(msg.id, missingPage ? doc.pages[0]?.id ?? '' : state.pageId, doc, state.patches), ...(missingPage ? enterPage(state, state.docId, doc.pages[0]?.id ?? '') : {}) });
+        useEditor.setState({ doc, documents: msg.documents, saveStatus: msg.saveStatus ?? null, patches: patchesForIncomingDocument(msg.id, missingPage ? doc.pages[0]?.id ?? '' : state.pageId, doc, state.patches), ...(missingPage ? enterPage(state, state.docId, doc.pages[0]?.id ?? '') : {}) });
         if (missingPage) { clearHumanCursor(); publishHuman(); }
       } catch {
         requestSnapshot();
@@ -1395,6 +1450,11 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       else requests.settle(msg.ref, { ok: false, error: new Error(typeof msg.error === "string" && msg.error ? msg.error.slice(0, 400) : "El servidor rechazó la acción.") }, "doc:managed");
       return;
     }
+    case "home-system:result":
+      requests.settle(msg.ref, msg.ok === true
+        ? { ok: true, value: msg.result }
+        : { ok: false, error: new Error(msg.error || "El servidor rechazó la operación del sistema.") }, "home-system:request");
+      return;
     case "code:result":
       requests.settle(msg.ref, msg.ok === true ? { ok: true, value: msg.result } : { ok: false, error: new Error(typeof msg.error === "string" ? msg.error : "No se pudo ejecutar el código.") }, "code");
       return;
@@ -1412,6 +1472,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
     case 'team:state': receiveTeam(msg.state, msg.presence); return;
     case 'team:archived': removeTeam(msg.id); return;
     case 'team:result': if (msg.ref) requests.settle(msg.ref, msg.ok ? {ok:true,value:msg.result} : {ok:false,error:new Error(msg.error)}, 'team'); return;
+    case 'mcp:result': requests.settle(msg.ref, msg.ok ? { ok:true, value:msg.result } : {ok:false, error:new Error(typeof msg.error === 'string' ? msg.error : 'No se pudo comprobar la conexión.')}, 'mcp'); return;
     case 'registry:result': requests.settle(msg.ref, msg.ok ? { ok: true, value: msg.result } : { ok: false, error: new Error(typeof msg.error === 'string' ? msg.error : 'No se pudo completar la operación.') }, 'registry'); return;
     case 'plugin:result': requests.settle(msg.ref, { ok: true, value: msg }, 'plugin'); return;
     case 'branch:result': requests.settle(msg.ref, { ok: true, value: msg }, 'branch'); return;
@@ -1492,7 +1553,17 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       // El prefijo «op[n]: » es para agentes que envían lotes; a la persona solo le sirve el motivo.
       showError(msg.message.replace(/\bop\[\d+\]:\s*/g, ""));
       return;
+    case "handoff:consent": {
+      const reply = (accepted:boolean) => {
+        if (ws.readyState===WebSocket.OPEN) ws.send(JSON.stringify({type:"result",reqId:msg.reqId,ok:true,
+          data:accepted && msg.docId===useEditor.getState().docId}));
+      };
+      if (state.docId!==msg.docId) return reply(false);
+      askHandoffConsent(msg,reply);
+      return;
+    }
     case "screenshot:cancel":
+      if (useHandoffConsent.getState().pending?.reqId===msg.reqId) useHandoffConsent.getState().pending?.answer(false);
       captureControllers.get(msg.reqId)?.abort();
       return;
     case "motion:export":
@@ -1514,7 +1585,10 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
           const { captureRequest } = await import("./captureRequest.ts");
           // Cancelar (el servidor agotó su tiempo) suelta la cola aunque un paso del navegador no termine nunca: si no,
           // una captura colgada dejaría esperando a todas las siguientes de este editor.
-          const data = await captureRequest(msg, controller.signal, docId);
+          const progress = (stage:string) => {
+            if (!controller.signal.aborted && ws.readyState===WebSocket.OPEN) ws.send(JSON.stringify({type:"screenshot:stage",reqId:msg.reqId,stage}));
+          };
+          const data = await captureRequest(msg.type === "screenshot" ? {...msg,progress} : msg, controller.signal, docId);
           if (!controller.signal.aborted && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "result", reqId: msg.reqId, ok: true, data }));
         } catch (err) {
           if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "result", reqId: msg.reqId, ok: false, error: err instanceof Error ? err.message : String(err) }));
@@ -1556,8 +1630,9 @@ export function connect() {
       awaitingSnapshot = false;
       clearTimeout(snapshotTimer);
       clearHumanCursor();
-      useEditor.setState({ connected: true });
-      send({ type: 'selection', ids: useEditor.getState().selection });
+      useEditor.setState({ connected: true, nativeDocumentFiles: false, saveStatus: null });
+      // Antes del primer snapshot la ventana aún no tiene identidad de documento confirmada.
+      send({ type:"selection", ids:[], home:true });
       send({ type: 'doc:subscribe', protocol: 1 });
       send({ type: 'agents:subscribe', protocol: 1 });
       void requestTeam({action:'status'}).catch(() => {});
@@ -1572,6 +1647,7 @@ export function connect() {
       catch { showError("Respuesta inválida del servidor Jav"); }
     };
     ws.onclose = () => {
+      if (socket===ws) useHandoffConsent.getState().pending?.answer(false);
       if (stopped || socket !== ws) return;
       sendDiagnostics.connectionLost();
       endCanvasGesture();
@@ -1579,7 +1655,7 @@ export function connect() {
       useHumanPresence.setState({ self: null, peers: [] });
       setApiProvidersTransport(null);
       clearTimeout(snapshotTimer);
-      useEditor.setState({ connected: false, presence: {} });
+      useEditor.setState({ connected: false, nativeDocumentFiles: false, presence: {} });
       useTeams.setState({ presence: [] });
       rejectPending();
       retry = setTimeout(open, 1200);
@@ -1592,6 +1668,7 @@ export function connect() {
     clearTimeout(errorTimer);
     clearTimeout(snapshotTimer);
     current.onopen = current.onmessage = current.onclose = null;
+    useHandoffConsent.getState().pending?.answer(false);
     current.close();
     // Sin `onclose` (se acaba de quitar), nadie más las rechazaría: esperarían a su temporizador.
     rejectPending();
@@ -1601,7 +1678,7 @@ export function connect() {
       useHumanPresence.setState({ self: null, peers: [] });
       setApiProvidersTransport(null);
       socket = null;
-      useEditor.setState({ connected: false, presence: {} });
+      useEditor.setState({ connected: false, nativeDocumentFiles: false, presence: {} });
       useTeams.setState({ presence: [] });
     }
   };

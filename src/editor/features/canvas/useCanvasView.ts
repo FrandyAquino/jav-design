@@ -56,7 +56,7 @@ export function useCanvasView(viewportRef: RefObject<HTMLDivElement | null>) {
     const fitTarget = s.fitTarget;
     if (!vp) return;
     // Página vacía: vista por defecto (no se hereda la cámara de la página anterior).
-    if (kids.length === 0) return s.setCamera({ x: 80, y: 80, zoom: 0.6 });
+    if (kids.length === 0) return s.setCamera({ x: 80, y: 80, zoom: 1 });
     const ids = fitTarget ?? kids.map((n) => n.id);
     // Solo se montan y miden las raíces sin caja conocida: antes se montaba la página entera (488 ms con 10.000 nodos, F3).
     const { known, measure } = fitBoxes(ids, kids, measuredRootBox, domOnly(s));

@@ -190,7 +190,16 @@ export function statesSprint6Whiteboard(ctx: WbCtx): Record<string, WbState> {
   const boardOn = (p: WbPage) => p.eval<boolean>(`!!document.querySelector("[data-jav-board]") && document.querySelector("[data-jav-whiteboard-toggle]")?.getAttribute("aria-pressed") === "true"`);
   const panelsShown = (p: WbPage) =>
     p.eval<{ right: boolean; left: boolean; stored: string | null }>(`(() => { const vis = (e) => !!e && !e.hidden && e.getBoundingClientRect().width > 1 && getComputedStyle(e).display !== "none"; return { right: vis(document.querySelector('aside[aria-label="Panel derecho"]')), left: vis(document.querySelector('aside[aria-label^="Capas, librerías"]')), stored: localStorage.getItem("jav.panels.open") }; })()`);
-  const toggleBtn = (p: WbPage) => p.eval<boolean>(`(document.querySelector("[data-jav-whiteboard-toggle]")?.dispatchEvent(${CLICK}), !!document.querySelector("[data-jav-whiteboard-toggle]"))`);
+  // Fuera de la pizarra la entrada es Más acciones › Vista y edición › «Modo pizarra» (Pen ha4WG); dentro, el carril.
+  const toggleBtn = async (p: WbPage) => {
+    if (await p.eval<boolean>(`!!document.querySelector("[data-jav-whiteboard-toggle]")`))
+      return p.eval<boolean>(`(document.querySelector("[data-jav-whiteboard-toggle]").dispatchEvent(${CLICK}), true)`);
+    for (const selector of ["[data-jav-more-trigger]", 'button[aria-label="Vista y edición"]', '[data-jav-menu-action="whiteboard"]']) {
+      if (!(await p.eval<boolean>(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); e?.dispatchEvent(${CLICK}); return !!e; })()`))) return false;
+      await p.wait(150);
+    }
+    return true;
+  };
   /** Abre el grupo visible antes de consultar o activar sus herramientas. */
   async function menuTools(p: WbPage, group: string): Promise<string[]> {
     if (!(await p.click(`[role="group"][aria-label^="Herramientas"] button[aria-label="${group}"]`))) throw new Error(`No apareció el grupo ${group}`);

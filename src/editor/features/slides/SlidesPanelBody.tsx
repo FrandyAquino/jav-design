@@ -1,7 +1,7 @@
 import { DeckControls } from "./DeckControls.tsx";
 import { PptxDownload } from "./PptxDownload.tsx";
 import { SlideTransitionField } from "./SlideTransitionField.tsx";
-import { NotebookText } from "lucide-react";
+import { GripVertical, NotebookText, Plus } from "lucide-react";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type RefObject } from "react";
 import type { JavDocument, JavNode } from "../../../core/model/types.ts";
 import { speakerNotesOf } from "../../../core/model/speakerNotes.ts";
@@ -13,7 +13,7 @@ import { SlideNotesField } from "./SlideNotesField.tsx";
 import { activeSlideIndex } from "./slideNotesModel.ts";
 
 /** Ancho máximo de la miniatura y alto máximo relativo (frames muy altos se encajan, no se estiran). */
-const THUMB_MAX_W = 200;
+const THUMB_MAX_W = 222;
 const THUMB_MAX_RATIO = 1.25;
 const DRAG_TYPE = "application/x-jav-slide";
 
@@ -136,74 +136,101 @@ export function SlidesPanelBody({ doc, pageId, slides }: { doc: JavDocument | nu
     setDrag(null);
   };
 
+  const count = `${slides.length} ${slides.length === 1 ? "diapositiva" : "diapositivas"}`;
   return (
     <>
       <DeckControls key={`${useEditor.getState().docId}:${pageId}`} pageId={pageId} />
-      <PptxDownload key={`pptx:${useEditor.getState().docId}:${pageId}`} pageId={pageId} disabled={empty || !connected} />
       {empty ? (
-        <div className="flex flex-1 items-start justify-center px-5 pt-10">
-          <p className="max-w-[220px] text-center text-[12px] leading-snug text-muted">
+        <div className="flex flex-1 items-start justify-center px-5 pt-6">
+          <p className="max-w-[220px] text-center text-[12px] leading-snug text-[var(--shell-muted)]">
             Cada frame de primer nivel de la página es una diapositiva. Crea un frame para empezar.
           </p>
         </div>
       ) : (
-        <div
-          ref={listRef}
-          role="listbox"
-          aria-label="Diapositivas"
-          aria-describedby="slides-help"
-          className="min-h-0 flex-1 overflow-y-auto px-2 py-2"
-          onDragLeave={(e) => {
-            if (drag && !e.currentTarget.contains(e.relatedTarget as Node | null)) setDrag({ from: drag.from, at: null });
-          }}
-        >
-          {slides.map((slide, i) => {
-            const selected = selectedIds.has(slide.id);
-            const line = drag?.at?.index === i && dropTarget(drag.from, drag.at) !== drag.from ? (drag.at.after ? "after" : "before") : null;
-            return (
-              <div
-                key={slide.id}
-                ref={(el) => {
-                  if (el) itemRefs.current.set(slide.id, el);
-                  else itemRefs.current.delete(slide.id);
-                }}
-                role="option"
-                aria-selected={selected}
-                aria-posinset={i + 1}
-                aria-setsize={slides.length}
-                aria-label={`${i + 1}. ${slide.name}${notes.has(slide.id) ? ", con notas" : ""}`}
-                aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-                tabIndex={tabbableId === slide.id ? 0 : -1}
-                draggable
-                onFocus={() => setFocusId(slide.id)}
-                onClick={() => reveal(slide)}
-                onKeyDown={(e) => onKey(e, i)}
-                onDragStart={(e) => {
-                  e.dataTransfer.setData(DRAG_TYPE, slide.id);
-                  e.dataTransfer.effectAllowed = "move";
-                  setDrag({ from: i, at: null });
-                }}
-                onDragEnd={() => setDrag(null)}
-                onDragOver={(e) => onDragOver(e, i)}
-                onDrop={onDrop}
-                className={`relative flex cursor-default gap-2 rounded-lg p-1.5 outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none ${selected ? "bg-accent/15" : "hover:bg-field"} ${drag?.from === i ? "opacity-50" : ""}`}
-              >
-                {line && <span aria-hidden="true" className={`pointer-events-none absolute inset-x-1.5 h-0.5 rounded-full bg-accent ${line === "before" ? "-top-px" : "-bottom-px"}`} />}
-                <span className={`w-4 shrink-0 pt-0.5 text-right text-[11px] tabular-nums ${selected ? "text-accent-soft" : "text-muted"}`}>{i + 1}</span>
-                <div className="flex min-w-0 flex-1 flex-col gap-1">
-                  <SlideThumb slide={slide} width={thumbW} />
-                  <span className="flex min-w-0 items-center gap-1.5">
-                    <span className={`min-w-0 truncate text-[12px] ${selected ? "text-fg" : "text-muted-hi"}`}>{slide.name}</span>
-                    {notes.has(slide.id) && <NotebookText size={11} aria-hidden="true" data-tip="Tiene notas del presentador" className="shrink-0 text-muted" />}
+        <>
+          {/* Pen ha4WG · «Slides Head». */}
+          <div className="flex shrink-0 items-baseline gap-2 px-0.5 pt-1">
+            <h3 className="m-0 min-w-0 flex-1 truncate text-[12px] leading-[15px] font-semibold text-[var(--shell-ink)]">Orden de la presentación</h3>
+            <span className="shrink-0 text-[11px] leading-[13px] text-[var(--shell-faint)] tabular-nums">{count}</span>
+          </div>
+          <div
+            ref={listRef}
+            role="listbox"
+            aria-label="Diapositivas"
+            aria-describedby="slides-help"
+            className="flex min-h-0 shrink flex-col gap-1.5 overflow-y-auto p-0.5"
+            onDragLeave={(e) => {
+              if (drag && !e.currentTarget.contains(e.relatedTarget as Node | null)) setDrag({ from: drag.from, at: null });
+            }}
+          >
+            {slides.map((slide, i) => {
+              const selected = selectedIds.has(slide.id);
+              // Activa = la que contiene la selección (Pen · «Slide Item» con una capa interior seleccionada).
+              const active = selected || i === activeIdx;
+              const line = drag?.at?.index === i && dropTarget(drag.from, drag.at) !== drag.from ? (drag.at.after ? "after" : "before") : null;
+              return (
+                <div
+                  key={slide.id}
+                  ref={(el) => {
+                    if (el) itemRefs.current.set(slide.id, el);
+                    else itemRefs.current.delete(slide.id);
+                  }}
+                  role="option"
+                  aria-selected={selected}
+                  aria-posinset={i + 1}
+                  aria-setsize={slides.length}
+                  aria-label={`${i + 1}. ${slide.name}${notes.has(slide.id) ? ", con notas" : ""}`}
+                  aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+                  tabIndex={tabbableId === slide.id ? 0 : -1}
+                  draggable
+                  onFocus={() => setFocusId(slide.id)}
+                  onClick={() => reveal(slide)}
+                  onKeyDown={(e) => onKey(e, i)}
+                  onDragStart={(e) => {
+                    e.dataTransfer.setData(DRAG_TYPE, slide.id);
+                    e.dataTransfer.effectAllowed = "move";
+                    setDrag({ from: i, at: null });
+                  }}
+                  onDragEnd={() => setDrag(null)}
+                  onDragOver={(e) => onDragOver(e, i)}
+                  onDrop={onDrop}
+                  className={`relative flex shrink-0 cursor-default gap-2.5 rounded-xl p-2 outline-none transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--shell-accent)] motion-reduce:transition-none ${active ? "jav-well" : "hover:bg-[var(--shell-active)]"} ${drag?.from === i ? "opacity-50" : ""}`}
+                >
+                  {line && <span aria-hidden="true" className={`pointer-events-none absolute inset-x-2 h-0.5 rounded-full bg-[var(--shell-accent)] ${line === "before" ? "-top-1" : "-bottom-1"}`} />}
+                  <span className="flex w-4 shrink-0 flex-col items-center gap-1.5 py-1">
+                    <span className={`text-[12px] leading-[15px] font-semibold tabular-nums ${active ? "text-[var(--shell-accent)]" : "text-[var(--shell-faint)]"}`}>{i + 1}</span>
+                    <GripVertical size={12} aria-hidden="true" className="text-[var(--shell-faint)]" />
                   </span>
+                  <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                    <SlideThumb slide={slide} width={thumbW} selected={active} />
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span className="min-w-0 flex-1 truncate text-[12px] leading-[15px] font-semibold text-[var(--shell-ink)]">{slide.name}</span>
+                      {notes.has(slide.id) && <NotebookText size={11} aria-hidden="true" data-tip="Tiene notas del presentador" className="shrink-0 text-[var(--shell-faint)]" />}
+                      <span className="shrink-0 text-[11px] leading-[13px] text-[var(--shell-faint)] tabular-nums">{Math.round(slide.width)} × {Math.round(slide.height)}</span>
+                    </span>
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        </>
       )}
+      {/* Pen · «Add Slide Slot»: cada frame raíz es una diapositiva, así que añadir una es dibujar un frame (F). */}
+      <button
+        type="button"
+        onClick={() => useEditor.getState().setTool("frame")}
+        data-tip="Dibuja un frame en el lienzo"
+        data-tip-key="F"
+        className="flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-[10px] border border-[var(--shell-faint2)] text-[12px] leading-[15px] text-[var(--shell-muted)] transition-colors duration-150 hover:bg-[var(--shell-active)] hover:text-[var(--shell-ink)] motion-reduce:transition-none"
+      >
+        <Plus size={13} aria-hidden="true" />
+        Añadir frame como diapositiva
+      </button>
+      <div aria-hidden="true" className="min-h-0 flex-1" />
       {!empty && <SlideTransitionField slideId={activeSlide?.id ?? null} connected={connected} />}
+      {!empty && <hr className="jav-divider" />}
       {!empty && <SlideNotesField slide={activeSlide} saved={activeSlide ? (notes.get(activeSlide.id) ?? "") : ""} connected={connected} />}
+      <PptxDownload key={`pptx:${useEditor.getState().docId}:${pageId}`} pageId={pageId} disabled={empty || !connected} />
       <p id="slides-help" className="sr-only">
         Intro centra la diapositiva. Alt y flechas arriba o abajo la reordenan.
       </p>
@@ -221,8 +248,8 @@ function useThumbWidth(ref: RefObject<HTMLDivElement | null>, active: boolean): 
     const el = ref.current;
     if (!el || typeof ResizeObserver === "undefined") return;
     const measure = () => {
-      // px-2 de la lista, p-1.5 de la fila, número w-4 y gap-2.
-      const inner = el.clientWidth - 16 - 12 - 16 - 8;
+      // p-0.5 de la lista, p-2 de la fila, número w-4 y gap-2.5 (Pen · «Slide Item»).
+      const inner = el.clientWidth - 4 - 16 - 16 - 10;
       setWidth(Math.max(80, Math.min(THUMB_MAX_W, Math.floor(inner))));
     };
     measure();
@@ -237,14 +264,14 @@ function useThumbWidth(ref: RefObject<HTMLDivElement | null>, active: boolean): 
  * Miniatura: el frame pintado con el mismo `NodeView` del canvas, escalado con `transform`, sin eventos ni foco.
  * Si se está editando un texto de esta diapositiva, un rectángulo (el `EditableText` del canvas no debe duplicarse).
  */
-const SlideThumb = memo(function SlideThumb({ slide, width }: { slide: Slide; width: number }) {
+const SlideThumb = memo(function SlideThumb({ slide, width, selected }: { slide: Slide; width: number; selected: boolean }) {
   const node = useEditor((s) => (s.doc ? s.doc.pages.find((p) => p.children.some((n) => n.id === slide.id))?.children.find((n) => n.id === slide.id) : undefined));
   const editingHere = useEditor((s) => !!s.doc && !!s.editingText && slideIndexOf(s.doc, [slide], s.editingText) === 0);
   const scale = Math.min(width / slide.width, (width * THUMB_MAX_RATIO) / slide.height);
   const w = slide.width * scale;
   const h = slide.height * scale;
   return (
-    <div aria-hidden="true" className="pointer-events-none flex items-center justify-center overflow-hidden rounded-md bg-stage" style={{ width, height: h }}>
+    <div aria-hidden="true" className={`pointer-events-none relative flex items-center justify-center overflow-hidden rounded-md bg-[var(--shell-canvas)] after:absolute after:inset-0 after:z-10 after:rounded-md after:ring-inset after:content-[''] ${selected ? "after:ring-2 after:ring-[var(--shell-accent)]" : "after:ring-1 after:ring-[var(--shell-border)]"}`} style={{ width, height: h }}>
       <div className="relative overflow-hidden" style={{ width: w, height: h }} inert>
         {node && !editingHere ? <ThumbWorld node={node} scale={scale} /> : <div className="size-full bg-field" />}
       </div>

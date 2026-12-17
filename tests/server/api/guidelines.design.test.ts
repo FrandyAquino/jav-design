@@ -21,6 +21,8 @@ test("las guías especializadas salen de la descripción de batch pero siguen en
     assert.ok(!OPS_BRIEF.includes(part), part);
   }
   assert.match(guidelines("handoff"), /expectedCodeConnect/);
+  assert.match(guidelines("workflow"), /jav_get_design_context/);
+  assert.match(guidelines("handoff"), /jav_get_design_context\(\{contextId,check:true\}\).*current/);
   assert.match(guidelines("responsive"), /RESPONSIVE_KEYS/);
   assert.match(guidelines("states"), /pressed > hover > focus > base/);
   assert.match(guidelines("motion"), /durationMs 100–30000/);

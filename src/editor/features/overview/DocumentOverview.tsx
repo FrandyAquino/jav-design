@@ -6,10 +6,12 @@ import { nodeEl } from '../../lib/dom.ts';
 import { materialize, measuredRootBox } from '../../lib/canvasMount.ts';
 import { modelBox } from '../canvas/cullModel.ts';
 import { contentBounds, mapBounds, mapPoint, type MapBox } from './minimap.ts';
+import { Minus, Plus } from 'lucide-react';
+import styles from './DocumentOverview.module.css';
 
 type Miniature = { id: string; box: MapBox };
 const MinimapRoots = memo(function MinimapRoots({ boxes }: { boxes: Miniature[] }) {
-  return boxes.map(({ id, box }) => <rect key={id} x={box.x} y={box.y} width={Math.max(1, box.w)} height={Math.max(1, box.h)} fill="#94a3b8" opacity="0.7" />);
+  return boxes.map(({ id, box }) => <rect key={id} x={box.x} y={box.y} width={Math.max(1, box.w)} height={Math.max(1, box.h)} fill="var(--shell-rail)" opacity="0.7" />);
 });
 
 export default function DocumentOverview({ viewportRef }: { viewportRef: RefObject<HTMLDivElement | null> }) {
@@ -59,13 +61,22 @@ export default function DocumentOverview({ viewportRef }: { viewportRef: RefObje
     useEditor.getState().requestFit(id ? [id] : undefined);
     setOpen(false);
   };
-  return <div data-jav-ignore className="jav-glass-surface absolute bottom-4 right-3 z-40 w-48 max-w-[calc(100%-24px)] rounded-lg border border-line bg-panel shadow-lg" onPointerDown={e => e.stopPropagation()} onPointerMove={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}>
-    <div className="flex justify-between p-2 text-[11px]"><button aria-expanded={open} onClick={() => setOpen(!open)}>Vista general</button><button aria-label={shown ? 'Ocultar minimapa' : 'Mostrar minimapa'} onClick={() => setShown(!shown)}>{shown ? '−' : '+'}</button></div>
-    {shown && <svg aria-label="Minimapa" role="img" viewBox={`${bounds.x} ${bounds.y} ${bounds.w} ${bounds.h}`} preserveAspectRatio="none" className="h-28 w-full cursor-crosshair border-t border-line"
-      onClick={e => { const r = e.currentTarget.getBoundingClientRect(); const point = mapPoint(bounds, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); useEditor.getState().setCamera({ ...camera, x: size.w / 2 - point.x * camera.zoom, y: size.h / 2 - point.y * camera.zoom }); }}>
-      <MinimapRoots boxes={boxes} />
-      <rect x={viewport.x} y={viewport.y} width={viewport.w} height={viewport.h} fill="var(--color-accent)" fillOpacity="0.12" stroke="var(--color-accent)" strokeWidth={Math.max(bounds.w / 190, bounds.h / 110)} />
-    </svg>}
-    {open && <div aria-label="Vista general del documento" className="max-h-72 overflow-auto border-t border-line p-2 text-xs">{visiblePages(doc).map(p => <div key={p.id} className="mb-3"><button className="font-semibold" onClick={() => navigate(p.id)}>{p.name}</button><div className="mt-1 flex flex-col gap-1 pl-2">{p.children.filter(n => n.visible !== false).map(n => <button key={n.id} className="truncate text-left text-muted hover:text-fg" onClick={() => navigate(p.id, n.id)}>{n.name ?? n.id}</button>)}</div></div>)}</div>}
+  const pct = (v: number, from: number, span: number) => `${((v - from) / span) * 100}%`;
+  return <div data-jav-ignore className={`jav-glass ${styles.overview}`} data-collapsed={!shown || undefined} onPointerDown={e => e.stopPropagation()} onPointerMove={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}>
+    <div className={styles.head}>
+      <button type="button" className={styles.title} aria-expanded={open} data-tip={open ? "Ocultar páginas y capas raíz" : "Ver páginas y capas raíz"} onClick={() => setOpen(!open)}>Vista general</button>
+      <button type="button" className={styles.toggle} aria-label={shown ? "Ocultar minimapa" : "Mostrar minimapa"} data-tip={shown ? "Ocultar minimapa" : "Mostrar minimapa"} onClick={() => setShown(!shown)}>
+        {shown ? <Minus size={12} aria-hidden /> : <Plus size={12} aria-hidden />}
+      </button>
+    </div>
+    {shown && <div className={`jav-inset ${styles.map}`}>
+      <svg aria-label="Minimapa" role="img" viewBox={`${bounds.x} ${bounds.y} ${bounds.w} ${bounds.h}`} preserveAspectRatio="none" className={styles.mapSvg}
+        onClick={e => { const r = e.currentTarget.getBoundingClientRect(); const point = mapPoint(bounds, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); useEditor.getState().setCamera({ ...camera, x: size.w / 2 - point.x * camera.zoom, y: size.h / 2 - point.y * camera.zoom }); }}>
+        <MinimapRoots boxes={boxes} />
+      </svg>
+      {/* Marco de la vista en HTML: trazo de 1,5 px y radio constantes aunque el SVG se estire. */}
+      <span aria-hidden className={styles.viewport} style={{ left: pct(viewport.x, bounds.x, bounds.w), top: pct(viewport.y, bounds.y, bounds.h), width: pct(bounds.x + viewport.w, bounds.x, bounds.w), height: pct(bounds.y + viewport.h, bounds.y, bounds.h) }} />
+    </div>}
+    {open && <div aria-label="Vista general del documento" className={styles.outline}>{visiblePages(doc).map(p => <div key={p.id} className={styles.page}><button type="button" className={styles.pageName} onClick={() => navigate(p.id)}>{p.name}</button><div className={styles.roots}>{p.children.filter(n => n.visible !== false).map(n => <button type="button" key={n.id} className={styles.root} onClick={() => navigate(p.id, n.id)}>{n.name ?? n.id}</button>)}</div></div>)}</div>}
   </div>;
 }

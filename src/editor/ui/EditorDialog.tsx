@@ -36,7 +36,8 @@ export function EditorDialog({ open, title, children, onDismiss, onEscape = onDi
         event.preventDefault();
         // Cambiar a otro diálogo no debe devolver el foco al disparador que queda detrás.
         const other = [...document.querySelectorAll<HTMLElement>('[aria-modal="true"]')]
-          .some(node => node.dataset.state !== "closed" && !node.closest('[aria-hidden="true"], [inert]') && node.getClientRects().length > 0);
+          .some(node => !node.contains(opener.current) && node.dataset.state !== "closed"
+            && !node.closest('[aria-hidden="true"], [inert]') && node.getClientRects().length > 0);
         if (other) return;
         if (returnFocus) returnFocus();
         else if (opener.current?.isConnected) opener.current.focus();

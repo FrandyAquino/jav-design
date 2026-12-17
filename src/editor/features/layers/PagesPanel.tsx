@@ -111,22 +111,22 @@ export function PagesPanel() {
   return (
     <section ref={section} aria-label="Páginas" className={`${styles.pages} flex max-h-[calc(30%+2.5rem)] min-h-0 shrink-0 flex-col`}>
       <div className={styles.pagesHeader}>
-        <h2 className="min-w-0 flex-1">
+        <h2 className="flex min-w-0 flex-1">
           <button
             aria-expanded={open}
             aria-controls={listId}
             data-tip={open ? "Plegar páginas" : `Desplegar páginas · ${activeName}`}
             onClick={() => setOpen(!open)}
-            className="jav-action flex h-7 w-full min-w-0 items-center gap-1 rounded pr-1.5 pl-0 text-left text-[12px] font-medium text-fg hover:bg-field"
+            className={styles.pagesToggle}
           >
-            <ChevronDown size={12} className={`shrink-0 text-muted transition-transform duration-150 ease-jav-out motion-reduce:transition-none ${open ? "" : "-rotate-90"}`} />
+            <ChevronDown size={14} aria-hidden />
             <span className="min-w-0 truncate">
               Páginas
-              {!open && activeName && <span className="font-normal text-muted"> · {activeName}</span>}
+              {!open && activeName && <span className="font-normal text-[var(--shell-muted)]"> · {activeName}</span>}
             </span>
           </button>
         </h2>
-        <span className="shrink-0 px-1 text-[11px] text-muted tabular-nums" aria-label={`${pages.length} ${pages.length === 1 ? "página" : "páginas"}`}>
+        <span className={styles.pagesCount} aria-label={`${pages.length} ${pages.length === 1 ? "página" : "páginas"}`}>
           {pages.length}
         </span>
         <button
@@ -139,12 +139,12 @@ export function PagesPanel() {
           }}
           className={styles.pageAction}
         >
-          <Plus size={14} />
+          <Plus size={15} aria-hidden />
         </button>
         <PanelToggle side="left" />
       </div>
       {open && (
-        <div id={listId} role="listbox" aria-label="Páginas" aria-orientation="vertical" className="min-h-0 overflow-y-auto pb-1.5">
+        <div id={listId} role="listbox" aria-label="Páginas" aria-orientation="vertical" className={styles.pageList}>
           {pages.map((p, i) => (
             <PageRow key={p.id} page={p} index={i} total={pages.length} active={p.id === active} tabbable={p.id === tabbableId} agents={busy.out.get(p.id) ?? []} />
           ))}

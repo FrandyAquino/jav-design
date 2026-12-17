@@ -25,8 +25,6 @@ import { selectionChipContext } from "./emptyChatModel.ts";
 import { runQueueOperation, useQueueOperations } from './queueRecovery.ts';
 import arcComposer from '../../ui/arc/blocks/ai-composer/ai-composer.module.css';
 
-export { MENU_ITEM } from "./ComposerPlusMenu.tsx";
-
 export const Composer = memo(function Composer({
   thread,
   prefs,
@@ -154,7 +152,7 @@ export const Composer = memo(function Composer({
         )}
         <AttachmentTray />
         {((send.skill && !multi) || (selected.count > 0 && prefs.withSelection)) && (
-          <div className="flex min-w-0 flex-wrap gap-1.5 px-2.5 pt-2.5">
+          <div className="jav-composer-chips">
             {send.skill && !multi && (
               <span className="flex max-w-full min-w-0 items-center gap-1 rounded-full bg-accent/15 py-1 pr-1 pl-2.5 font-mono text-[11px] text-accent-soft">
                 <span className="truncate">{skillChipLabel(send.skill)}</span>
@@ -172,12 +170,14 @@ export const Composer = memo(function Composer({
               </span>
             )}
             {selected.count > 0 && prefs.withSelection && (
-              <span className="flex max-w-full min-w-0 items-center gap-1.5 rounded-full bg-panel-hi py-1 pr-1 pl-2.5 text-[11px] text-fg">
-                <Crosshair size={11} className="shrink-0 text-accent-soft" />
-                {send.capture.capture && !multi && (
-                  <span data-tip={CAPTURE_TEXT.chipTip} aria-label={CAPTURE_TEXT.chipTip} role="img" className="-ml-0.5 shrink-0 text-accent-soft">
-                    <Camera size={11} aria-hidden />
+              <span className="jav-composer-chip">
+                {/* Un solo icono, como el diseño: con captura automática, la cámara sustituye a la mira. */}
+                {send.capture.capture && !multi ? (
+                  <span data-tip={CAPTURE_TEXT.chipTip} aria-label={CAPTURE_TEXT.chipTip} role="img" className="grid shrink-0 place-items-center text-[var(--shell-accent)]">
+                    <Camera size={12} aria-hidden />
                   </span>
+                ) : (
+                  <Crosshair size={12} aria-hidden />
                 )}
                 <span className="truncate" data-tip={send.capture.noRoom && !multi ? CAPTURE_TEXT.noRoom : undefined}>
                   {selected.names.join(", ")}
@@ -187,9 +187,9 @@ export const Composer = memo(function Composer({
                   data-tip="No enviar la selección"
                   aria-label="No enviar la selección como contexto"
                   onClick={() => setPrefs({ withSelection: false })}
-                  className="grid size-4 shrink-0 place-items-center rounded-full text-muted hover:bg-field hover:text-fg"
+                  className="jav-composer-chip-remove"
                 >
-                  <X size={10} />
+                  <X size={11} />
                 </button>
               </span>
             )}
@@ -197,7 +197,7 @@ export const Composer = memo(function Composer({
         )}
         <textarea
           ref={input}
-          rows={2}
+          rows={1}
           value={text}
           {...slash.combobox}
           aria-label={multi ? (multi.mode === "variants" ? "Encargo para las variantes" : "Encargo para los agentes") : "Mensaje para el agente"}
@@ -257,7 +257,7 @@ export const Composer = memo(function Composer({
               void send.submit(action === "interrupt" ? "interrupt" : action === "queue" ? "queue" : undefined);
             }
           }}
-          className="jav-composer-input block max-h-[200px] min-h-[76px] w-full resize-none bg-transparent px-3 pt-3 pb-2 text-[13px] leading-relaxed text-fg outline-none placeholder:text-muted [field-sizing:content]"
+          className="jav-composer-input"
         />
         <div className="jav-composer-actions">
           <div className="shrink-0">
@@ -353,7 +353,7 @@ export const Composer = memo(function Composer({
                 onClick={send.launch}
                 className={SEND_BUTTON}
               >
-                <ArrowUp size={16} strokeWidth={2.25} />
+                <ArrowUp size={15} strokeWidth={2.25} />
               </button>
             ) : (
               (!running || state.busy || hasSendableContent(text, send.skill)) && (
@@ -369,7 +369,7 @@ export const Composer = memo(function Composer({
                   {state.busy ? (
                     <LoaderCircle size={16} aria-hidden className="animate-spin motion-reduce:animate-none" />
                   ) : (
-                    <ArrowUp size={16} strokeWidth={2.25} />
+                    <ArrowUp size={15} strokeWidth={2.25} />
                   )}
                 </button>
               )

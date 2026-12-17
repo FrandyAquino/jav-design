@@ -1,0 +1,22 @@
+/* Pen ha4WG · «Layers Empty Block»: centrado en el alto libre, 48 px más arriba del centro geométrico. */
+.empty { display: flex; min-height: 0; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 0 12px 48px; text-align: center; animation: jav-fade-in var(--jav-motion-feedback) var(--ease-jav-out); }
+.stack { position: relative; width: 132px; height: 96px; flex: none; }
+.ghost3, .ghost2, .ghost1 { position: absolute; border-radius: 10px; }
+.ghost3 { left: 24px; top: 0; width: 84px; height: 62px; border: 1px solid var(--shell-border); background: var(--shell-pressed); opacity: .35; }
+.ghost2 { left: 18px; top: 14px; width: 96px; height: 62px; border: 1px solid var(--shell-border); background: var(--shell-pressed); opacity: .6; }
+.ghost1[class] { left: 12px; top: 28px; width: 108px; height: 62px; border: 0; }
+.ghostStroke { position: absolute; inset: 0; color: var(--shell-accent); }
+.ghostRow { position: absolute; left: 12px; top: 12px; display: flex; align-items: center; gap: 6px; }
+.ghostRow2 { left: 28px; top: 34px; }
+.ghostRow i { display: block; height: 7px; border-radius: 4px; background: var(--shell-pressed); }
+.emptyText { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.emptyTitle { margin: 0; color: var(--shell-ink); font-size: 15px; font-weight: 600; line-height: 18px; letter-spacing: -0.2px; }
+.emptyMeta { width: 220px; margin: 0; color: var(--shell-muted); font-size: 12px; line-height: 1.45; }
+.emptyCta { display: flex; height: 34px; align-items: center; gap: 8px; padding: 0 6px 0 12px; border-radius: 10px; font-size: 13px; font-weight: 500; line-height: 16px; }
+.emptyCta kbd { display: flex; height: 20px; align-items: center; padding: 0 6px; border-radius: 5px; background: var(--shell-pressed); color: var(--shell-muted); font: 400 11px/13px var(--shell-font); }
+.hints { display: flex; align-items: center; gap: 12px; margin: 0; padding: 0; list-style: none; color: var(--shell-faint); font-size: 12px; line-height: 15px; }
+.hints li { display: flex; align-items: center; gap: 4px; }
+.hints kbd { display: grid; width: 18px; height: 18px; place-items: center; border: 1px solid var(--shell-border); border-radius: 4px; color: var(--shell-muted); font: 600 10px/12px var(--shell-font); }
+.footer { flex: none; margin: 0; padding: 12px 4px 0; color: var(--shell-faint); font-size: 12px; line-height: 15px; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { .empty { animation: none; } }
+:global(body[data-jav-motion="reduce"]) .empty { animation: none; }

@@ -16,6 +16,8 @@ export const CAPTURE_LIMITS = { minScale: 0.25, maxScale: 3, defaultScale: 1, ma
  */
 export const AGENT_CAPTURE_LIMITS = { maxSide: 1568, minSide: 256, layoutItems: 40, layoutDepth: 2, layoutChars: 3000 } as const;
 
+export const DESIGN_LIMITS = { jsonBytes: 64 * 1024, imageBase64: 4 * 1024 * 1024, ttlMs: 15 * 60_000, tickets: 128, assetBytes: 32 * 1024 * 1024 } as const;
+
 /** Resolución de cada diapositiva de `jav_export_presentation` (el tope de diapositivas es `MAX_SLIDES`). */
 export const SLIDE_LIMITS = { minScale: 1, maxScale: 3, defaultScale: 2 } as const;
 

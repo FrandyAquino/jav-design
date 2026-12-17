@@ -2,6 +2,50 @@
 
 Documento autoritativo de esta área, movido desde `AGENTS.md` (que conserva el resumen, las reglas transversales y la seguridad). Si cambias el área, actualiza este archivo en el mismo cambio.
 
+## Inicio
+
+El diseño de referencia es el flujo de Inicio de Pen Desktop, nodo `tUyAN`. Recientes agrupa los proyectos por fecha de guardado en los últimos 28 o 56 días o en todo el historial. El último proyecto abierto tiene prioridad para la selección dentro del intervalo. Las flechas cambian la selección y Entrar abre el proyecto. Los fijados y el último kit se guardan como preferencias locales. Sin fijados explícitos se muestran accesos recientes. El ejemplo inicial sin editar y sin visitas deja visible la bienvenida y sigue disponible en Todos los proyectos.
+
+La selección por sí sola no envía operaciones. Abrir y presentar esperan confirmación de identidad. Duplicar usa la gestión de documentos del editor. Las tarjetas de inicio abren el formulario existente con la plantilla seleccionada y la importación admite los formatos reales `.jav` y `.fig`. El resumen y los límites de la galería se describen en [rendimiento](performance.md#inicio-y-línea-de-tiempo).
+
+### Nuevo documento
+
+El flujo de Pen Desktop `LyiOl` comparte `NewDocumentForm` entre el desplegable de Inicio y el diálogo del editor. El selector usa las miniaturas locales y los metadatos de `documentTemplates.ts`. Una prueba contrasta sus medidas y las nueve opciones de Arc con las plantillas originales. La tipografía y los colores comunes viven en `editor/ui/workspace/`.
+
+En Inicio, Crear envía una única petición. Un rechazo conserva el borrador y una respuesta incierta impide reenviar desde el formulario. Tras la confirmación, `ProjectCreation` espera la identidad del documento por WebSocket durante un máximo de diez segundos. Prepara la portada con la caché de Inicio y admite que la vista previa tarde o falle. El aviso permite abrir ahora o quedarse en Inicio. La apertura tras tres segundos vuelve a comprobar la identidad y la conexión. Escape, perder el foco de la ventana o iniciar otra acción cancelan esa apertura. Quedarse en Inicio conserva el nuevo documento activo detrás de la pantalla.
+
+El pie del selector reserva espacio para Cancelar y Crear. El desplazamiento se limita a los campos para que las opciones de Arc y los errores no oculten las acciones en ventanas pequeñas.
+
+### Buscar en Recientes
+
+El flujo de Pen Desktop `S0rMhl` abre una paleta desde el campo vacío o con ⌘K o Ctrl+K. Tab y Mayús+Tab recorren ámbitos. Las flechas verticales eligen una consulta, un proyecto o una sugerencia. Enter confirma el destino y Escape regresa a Inicio. Los resultados se agrupan por proyecto y se ordenan por fecha de guardado. La apertura espera la identidad activa y comprueba que la página y la capa todavía pertenezcan al proyecto.
+
+La búsqueda distingue nombres, fechas, páginas, pantallas y componentes. Las páginas vinculadas de librerías no aportan destinos. El historial guarda hasta tres consultas con resultados en el perfil local y se borra desde la paleta. Si no hay coincidencias, Crear propone el término como nombre y espera confirmación. La galería de Proyectos y el catálogo de Sistemas mantienen sus propios filtros.
+
+Pruebas con `node --import tsx scripts/check-home-search.ts` y `node --import tsx scripts/check-workspace-home.ts` sobre el editor compilado y documentos aislados.
+
+### Todos los proyectos
+
+El flujo de Pen Desktop `kisGk` reúne biblioteca, lista, carga, renombrado de repetidos, Papelera y vacío. El orden inicial es por modificación y el selector de vista se guarda localmente. El primer clic selecciona. El doble clic o Enter abre el documento. El inspector permite elegir una página de destino, que se comprueba contra la identidad confirmada al abrir. Las dimensiones, el kit y los conteos provienen del índice y de la proyección de la portada. El inspector muestra hasta 64 nombres de páginas del documento.
+
+Los nombres repetidos se agrupan por nombre normalizado. Se proponen nombres editables a partir de las portadas en caché. La confirmación procesa hasta 24 cambios por tanda, uno por uno y con el nombre previo esperado. Un error detiene los siguientes y muestra cuántos se confirmaron. Los ids y los nombres de archivo se conservan. Mostrar en carpeta y Papelera dependen del canal nativo documentado en Sprint 7.
+
+`node --import tsx scripts/check-project-library.ts` usa proyectos desechables. En navegador simula la autorización visual solo después de comprobar que los controles nativos están desactivados. Con `JAV_BENCH_DESKTOP` prueba el paquete macOS usando el socket real. La prueba visual cancela la Papelera. El traslado y sus fallos se cubren con una papelera simulada en las pruebas del servidor y del puente.
+
+### Sistemas de diseño
+
+El flujo de Pen Desktop `DGTTb` muestra sistemas publicados, tres bases destacadas y filtros para los demás kits. La tarjeta abre la vista previa. Los controles de Arc permiten probar estados y arrastrar una muestra a la vista previa sin editar el lienzo. Usar un kit crea un proyecto editable con sus requisitos. Usar una librería publicada crea un proyecto vinculado. La interfaz espera la identidad confirmada antes de abrir Librerías.
+
+En esta sección, ⌘N crea un sistema en blanco. Importar, ⌘I y soltar un archivo preparan un sistema. El cliente lee un `.jav` o convierte una copia local `.fig` en el worker de Figma. Otro proyecto usa su identificador local. Duplicar como mío usa el identificador del kit. El servidor inspecciona el origen sin activarlo. Los documentos locales admiten las mismas reparaciones en memoria que el listado. Los archivos externos se validan de forma estricta. Las pantallas de ejemplo quedan fuera de los grupos seleccionables.
+
+El contrato `HomeSystemRequest` y `HomeSystemReply` viaja por `home-system:request` y `home-system:result` con una referencia por petición. Cada socket admite una operación simultánea, una preparación y hasta ocho recibos. Las preparaciones y los recibos caducan en diez minutos y se descartan al desconectar. La interfaz evita repetir una escritura sin confirmación.
+
+Al confirmar se resuelven dependencias transitivas. Si faltan componentes, se ofrecen las definiciones compatibles de Arc por id exacto, un segundo archivo Jav o la exclusión de todas las unidades afectadas. Los conflictos de variables, fuentes, ids y ejes se comprueban antes de publicar. El sistema nuevo incorpora copias de sus dependencias. El alta enlaza un temporal sincronizado a un destino nuevo, sin sustituir un archivo existente. Deshacer comprueba la firma, la huella, la revisión, los vínculos y el uso actual antes de retirar el archivo.
+
+La prueba `node --import tsx scripts/check-home-systems.ts` usa documentos y perfiles desechables. Para probar el paquete macOS se establece `JAV_BENCH_DESKTOP` con la ruta absoluta del ejecutable dentro de la app. El arnés cubre ambos temas, archivos sintéticos de Figma y Jav, comprobación de dependencias, Deshacer, creación de un proyecto vinculado y conservación del original.
+
+## Patrones del editor
+
 Patrones de área que antes estaban en `AGENTS.md` › Patrones.
 
 - Consultas de propiedades: `swapCandidates` comparte `createSwapCycleCheck` entre candidatos de una misma consulta. La caché no sobrevive al retorno, para respetar cambios del documento mutable entre consultas. Selección múltiple usa el índice inmutable de lectura del editor para las comprobaciones visuales; las acciones de alineación/máscara/exportación conservan sus guardas canónicas.

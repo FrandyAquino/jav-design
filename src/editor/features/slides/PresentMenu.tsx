@@ -30,7 +30,8 @@ const ENTRIES: Entry[] = [
 export function PresentMenu({ pageId, empty }: { pageId: string; empty: boolean }) {
   const mac = isMac();
   return (
-    <div className="flex shrink-0">
+    // Pen · «Present Split»: una pieza de marca de 34 px con la línea divisoria al 35 % de blanco.
+    <div className="jav-btn-primary flex h-[34px] min-w-0 flex-1 rounded-[9px]">
       <button
         type="button"
         onClick={() => startPresentation(pageId)}
@@ -38,9 +39,9 @@ export function PresentMenu({ pageId, empty }: { pageId: string; empty: boolean 
         aria-keyshortcuts="Meta+Enter Control+Enter"
         data-tip={empty ? EMPTY_TIP : "Presentar desde la diapositiva seleccionada"}
         data-tip-key="⌘↵"
-        className="flex h-7 items-center gap-1.5 rounded-l-md bg-accent px-2.5 text-[12px] font-medium text-white transition-colors duration-150 hover:bg-accent-hi disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-accent motion-reduce:transition-none"
+        className="flex min-w-0 flex-1 items-center justify-center gap-[7px] rounded-l-[9px] text-[13px] leading-4 font-semibold text-white transition-[filter] duration-150 hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none"
       >
-        <Play size={12} aria-hidden="true" />
+        <Play size={13} aria-hidden="true" />
         Presentar
       </button>
       <Popover
@@ -53,9 +54,9 @@ export function PresentMenu({ pageId, empty }: { pageId: string; empty: boolean 
             disabled={empty}
             aria-label="Más formas de presentar"
             data-tip={empty ? EMPTY_TIP : "Más formas de presentar"}
-            className="grid h-7 w-6 place-items-center rounded-r-md border-l border-white/20 bg-accent text-white transition-colors duration-150 hover:bg-accent-hi disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-accent motion-reduce:transition-none"
+            className="relative grid h-[34px] w-8 place-items-center rounded-r-[9px] text-white transition-[filter] duration-150 before:absolute before:top-2 before:left-0 before:h-[18px] before:w-px before:bg-white/35 hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none"
           >
-            <ChevronDown size={12} aria-hidden="true" />
+            <ChevronDown size={13} aria-hidden="true" />
           </button>
         )}
       >

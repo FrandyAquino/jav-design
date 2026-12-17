@@ -1,3 +1,4 @@
+import { Download } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useEditor } from "../../state/store.ts";
 
@@ -26,10 +27,18 @@ export function PptxDownload({ pageId, disabled }: { pageId: string; disabled: b
     } catch (error) { setMessage(abort.signal.aborted ? "Exportación cancelada" : error instanceof Error ? error.message : "No se pudo exportar PPTX"); }
     finally { if (controller.current === abort) { controller.current = null; setBusy(false); } }
   };
-  return <div className="shrink-0 border-b border-line p-2 text-[12px]">
-    <label className="flex gap-2"><input type="checkbox" checked={includeNotes} disabled={busy} onChange={(e) => setIncludeNotes(e.target.checked)} />Incluir notas del orador</label>
-    <button className="mt-2 w-full rounded bg-field p-1.5 disabled:opacity-50" disabled={disabled || busy} onClick={() => void download()}>Descargar PPTX editable</button>
-    {busy && <><progress aria-label="Exportando PPTX" className="mt-2 w-full" /><button className="mt-1 p-1" onClick={() => controller.current?.abort()}>Cancelar descarga</button></>}
-    <p role="status" className="max-h-32 overflow-y-auto whitespace-pre-line pt-1 text-muted">{message}</p>
+  // Pen ha4WG · «Export Row»: «Descargar PPTX» y el interruptor «Notas» (incluir las notas del orador en el archivo).
+  return <div className="flex shrink-0 flex-col gap-1.5 text-[12px]">
+    <div className="flex h-8 min-w-0 items-center gap-2">
+      <button type="button" className="jav-btn h-8 min-w-0 flex-1" disabled={disabled || busy} onClick={() => void download()}>
+        <Download size={13} aria-hidden="true" />Descargar PPTX<span className="sr-only"> editable</span>
+      </button>
+      <label className="flex shrink-0 items-center gap-1.5 text-[11px] leading-[13px] text-[var(--shell-muted)]" data-tip="Incluir notas del orador en el PPTX">
+        <span aria-hidden="true">Notas</span><span className="sr-only">Incluir notas del orador</span>
+        <input type="checkbox" role="switch" className="jav-check-switch" checked={includeNotes} disabled={busy} onChange={(e) => setIncludeNotes(e.target.checked)} />
+      </label>
+    </div>
+    {busy && <><progress aria-label="Exportando PPTX" className="w-full accent-[var(--shell-accent)]" /><button type="button" className="jav-btn self-start" onClick={() => controller.current?.abort()}>Cancelar descarga</button></>}
+    {message && <p role="status" className="max-h-32 overflow-y-auto whitespace-pre-line text-[11px] leading-snug text-[var(--shell-muted)]">{message}</p>}
   </div>;
 }

@@ -39,8 +39,6 @@ import {
   type VariantSource,
 } from "./launchModel.ts";
 
-const LABEL = "text-[11px] font-medium text-muted";
-const HINT = "text-[11px] leading-snug text-muted";
 const SEQUENTIAL_LABEL = "Una a una";
 const SEQUENTIAL_TIP = "Una variación cada vez; cada una ve las anteriores y va más lejos";
 
@@ -82,7 +80,8 @@ export function ExecutionPopover(props: ExecutionPopoverProps) {
       aria-label={fresh ? "Varios agentes: empezar una conversación nueva" : label}
       data-tip={fresh ? "Varios agentes: empieza una conversación nueva" : active ? summary : "Varios agentes a la vez: repartir el trabajo o explorar variaciones"}
       onClick={onClick}
-      className={`${PILL} ${active ? "bg-accent/15 text-accent-soft hover:bg-accent/25 hover:text-accent-soft focus-visible:text-accent-soft" : open ? "bg-panel-hi text-fg" : ""}`}
+      data-active={active || undefined}
+      className={`${PILL} jav-composer-agents ${active ? "bg-accent/15 text-accent-soft hover:bg-accent/25 hover:text-accent-soft focus-visible:text-accent-soft" : open ? "bg-panel-hi text-fg" : ""}`}
     >
       <Users size={13} aria-hidden className="shrink-0" />
       {active ? (
@@ -108,7 +107,7 @@ export function ExecutionPopover(props: ExecutionPopoverProps) {
         anchored
         role="dialog"
         label="Ejecución"
-        className="jav-execution-popover w-[300px] max-w-[calc(100vw-16px)] max-h-[min(560px,75vh)] overflow-y-auto"
+        className="jav-agent-menu jav-execution-popover w-[304px] max-w-[calc(100vw-16px)] max-h-[min(560px,75vh)] overflow-y-auto"
         trigger={(open) => pill(open)}
       >
         {(close) => <ExecutionBody {...props} close={close} />}
@@ -139,18 +138,22 @@ function ExecutionBody({ draft, onDraft, catalog, targets, threads, settings, so
     blocked: v > 0 && !exploring && exploreProblem ? exploreProblem : null,
   }));
 
-  return (
-    <div className="flex flex-col gap-3 p-3">
-      <div className="flex flex-col gap-1.5">
-        <span className={LABEL}>Agentes</span>
-        {/* Las opciones tienen el número visible; el grupo, su nombre. Con variaciones, el nº lo marca «Explorar». */}
-        <Chips<number> label="Agentes en paralelo" value={n} options={agentOptions} onChange={(v) => onDraft(setAgents(draft, v, catalog))} />
-        {single && <p className={HINT}>Con uno, el compositor funciona como siempre.</p>}
-      </div>
+  const target = source && "name" in source ? `de «${source.name}»` : null;
 
+  return (
+    <div className="flex flex-col">
+      {/* Pen · «Agents Block»: cuántos agentes como carriles con avatar; el valor, en acento a la derecha. */}
+      <div className="jav-exec-block">
+        <div className="jav-exec-head">
+          <span>Agentes en paralelo</span>
+          <span data-tone="accent">{exploring ? `${n} ${n === 1 ? "variación" : "variaciones"}` : `${n} ${n === 1 ? "agente" : "agentes"}`}</span>
+        </div>
+        {/* Las opciones tienen el número visible; el grupo, su nombre. Con variaciones, el nº lo marca «Explorar». */}
+        <Chips<number> variant="lanes" label="Agentes en paralelo" value={n} options={agentOptions} onChange={(v) => onDraft(setAgents(draft, v, catalog))} />
+        {single && <p className="jav-exec-note">Con uno, el compositor funciona como siempre.</p>}
       {!exploring && n >= 2 && (
         <div className="flex flex-col gap-1.5">
-          <span className={LABEL}>Modo</span>
+          <span className="jav-exec-label">Modo</span>
           <div
             role="radiogroup"
             aria-label="Modo"
@@ -177,20 +180,25 @@ function ExecutionBody({ draft, onDraft, catalog, targets, threads, settings, so
         </div>
       )}
 
-      <div className="flex flex-col gap-1.5">
-        <span className={LABEL}>Explorar variaciones</span>
-        <Chips<number> label="Explorar variaciones" value={explore} options={exploreOptions} onChange={(v) => onDraft(setExplore(draft, v, catalog))} />
-        <p aria-live="polite" className={HINT}>
-          {exploring ? modeHelp("variants", source) : (exploreProblem ?? EXPLORE_TIP)}
-        </p>
       </div>
 
+      <div className="jav-am-divider" role="separator" />
+      {/* Pen · «Variations Block»: segmentado hundido No · 1…5 y la nota del destino. */}
+      <div className="jav-exec-block">
+        <div className="jav-exec-head">
+          <span>Explorar variaciones</span>
+          {target && <span className="truncate">{target}</span>}
+        </div>
+        <Chips<number> label="Explorar variaciones" value={explore} options={exploreOptions} onChange={(v) => onDraft(setExplore(draft, v, catalog))} />
+        <p aria-live="polite" className="jav-exec-note" data-tone="faint">
+          {exploring ? modeHelp("variants", source) : (exploreProblem ?? EXPLORE_TIP)}
+        </p>
       {exploring && (
         <>
           <div className="flex flex-col gap-1.5">
-            <span className={LABEL}>Qué variar</span>
+            <span className="jav-exec-label">Qué variar</span>
             <Chips<VariantAxis> label="Qué variar" value={draft.axis} options={AXIS_OPTIONS.map((o) => ({ value: o.value, label: o.label }))} onChange={(v) => onDraft(setAxis(draft, v))} />
-            <p className={HINT}>{AXIS_HINT[draft.axis]}</p>
+            <p className="jav-exec-note">{AXIS_HINT[draft.axis]}</p>
           </div>
           {n >= 2 && (
             <div className="flex flex-col">
@@ -230,7 +238,8 @@ function ExecutionBody({ draft, onDraft, catalog, targets, threads, settings, so
         </div>
       )}
 
-      {cost && <p className={HINT}>{cost}</p>}
+      {cost && <p className="jav-exec-note">{cost}</p>}
+      </div>
     </div>
   );
 }

@@ -18,13 +18,13 @@ test("alignOptions: en vertical aparece si el valor actual ya es baseline", () =
   assert.deepEqual(alignOptions("vertical", "baseline").at(-1), BASELINE);
 });
 
-test("JUSTIFY_OPTIONS: «alrededor» tras «separar»; corto en el disparador, completo en el menú", () => {
+test("JUSTIFY_OPTIONS: «alrededor» tras «separar»; corto en el disparador solo si no cabe (Pen ha4WG: «Justificar: inicio» entero)", () => {
   assert.deepEqual(
     JUSTIFY_OPTIONS.map((o) => [o.value, o.label, o.short]),
     [
-      ["start", "Justificar: inicio", "Justif.: inicio"],
+      ["start", "Justificar: inicio", undefined],
       ["center", "Justificar: centro", "Justif.: centro"],
-      ["end", "Justificar: final", "Justif.: final"],
+      ["end", "Justificar: final", undefined],
       ["between", "Justificar: separar", "Justif.: separar"],
       ["around", "Justificar: alrededor", "Justif.: alrededor"],
     ],

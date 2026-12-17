@@ -1,5 +1,7 @@
 # Sprint 7 · exportación de página grande (50k nodos)
 
+> Este informe recoge la implementación original. Desde el 16 de diciembre de 2026 los tramos se pintan directamente en el mismo lienzo. La [guía de rendimiento](sprints/performance.md#exportación-canónica-por-tramos) explica la geometría corregida y cómo se mide la fidelidad WebP respecto del PNG original.
+
 Unidad de rendimiento/exportación. Archivos propios: `src/editor/services/screenshot.ts` (solo `captureRegion` y su
 pintura por tramos), `src/editor/services/captureLayers.ts` (nuevo, puro), `tests/editor/services/captureLayers.test.ts`
 (nuevo), `scripts/benchmark/qaFixtures.ts` (`richExportDocument`, instancia en el caso de scroll),

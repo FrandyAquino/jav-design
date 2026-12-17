@@ -20,6 +20,7 @@ const forbiddenUrl = `http://127.0.0.1:${trapPort}/preview-must-not-fetch`;
 const docs: Record<string, JavDocument> = {};
 for (let i = 0; i < 16; i++) {
   const n = String(i).padStart(2, "0"), doc = blankDocument(`Diseño ${n}`);
+  doc.meta.updatedAt = new Date(Date.now() - (i + 1) * 86400000).toISOString();
   doc.pages[0]!.children = [{ id: `frame-${n}`, type: "frame", name: `Pantalla ${n}`, width: 640, height: 400, fill: i % 2 ? "#153c46" : "#663b31", children: [
     { id: `title-${n}`, type: "text", name: "Título real", text: `Vista real ${n}`, x: 32, y: 32, width: 560, height: 60, fontSize: 36, color: "#ffffff" },
     { id: `block-${n}`, type: "rect", x: 32, y: 140, width: 576, height: 210, fill: i % 2 ? "#73b7bc" : "#ed997d", radius: 12 },
@@ -73,6 +74,7 @@ try {
   assert.ok(new Set(initialRequests.map(item => item.docId).filter(Boolean)).size < Object.keys(docs).length, "Offscreen gallery previews stay deferred");
   passed.push("Offscreen gallery previews stay deferred");
   await check("window.__previewMaxActive<=2", "At most two preview requests run concurrently");
+  await click('[data-home-document="doc-01"]');
   await p.evaluate("document.querySelector('[data-home-document=\"doc-15\"]').scrollIntoView({block:'center'})");
   await wait("!!document.querySelector('[data-home-preview=\"doc-15\"] iframe[data-preview-loaded=true]')&&!document.querySelector('[data-home-preview=\"doc-00\"] iframe')");
   await check("document.querySelectorAll('[data-jav-home] iframe').length<12", "Scrolling releases departed previews instead of retaining every iframe");
@@ -116,16 +118,17 @@ try {
   await shot("error-preview");
 
   await click('[data-jav-home] button[aria-label="Sistemas de diseño"]');
-  await wait("!!document.querySelector('[data-home-kit=\"jav\"]')&&!!document.querySelector('[data-jav-home] details')");
-  await p.evaluate("document.querySelector('[data-home-kit=\"jav\"]').scrollIntoView({block:'center'})");
-  await wait("!!document.querySelector('[data-home-preview=\"jav\"] iframe[data-preview-loaded=true]')");
-  await check(`(()=>{const visible=[...document.querySelectorAll('ul[aria-label="Kits de diseño disponibles"] [data-home-kit]')].map(e=>e.getAttribute('data-home-kit'));return !document.querySelector('[data-jav-home] details').open&&window.__previewRequests.filter(r=>r.kitId).every(r=>visible.includes(r.kitId))})()`, "Collapsed additional systems do not eagerly fetch kit previews");
+  await wait("document.querySelectorAll('[data-system-tile]').length===12");
+  await check("!window.__previewRequests.some(r=>r.kitId)", "The 15 catalog samples need no preview RPCs");
   await shot("systems-previews");
-  const hiddenKit = await p.evaluate<string>("document.querySelector('[data-jav-home] details [data-home-kit]').getAttribute('data-home-kit')");
-  await click('[data-jav-home] details > summary');
-  await p.evaluate(`document.querySelector('[data-home-kit=${JSON.stringify(hiddenKit)}]').scrollIntoView({block:'center'})`);
-  await wait(`window.__previewRequests.some(r=>r.kitId===${JSON.stringify(hiddenKit)})`);
-  passed.push("An additional kit preview is requested after disclosure and scrolling into view");
+  await click("[data-system-filter=complete]");
+  await check("document.querySelectorAll('[data-system-tile]').length===3", "Only complete systems remain in the filtered grid");
+  await click("[data-system-tile=folio]");
+  await wait("!!document.querySelector('[data-home-preview=folio] iframe[data-preview-loaded=true]')");
+  await check("window.__previewRequests.filter(r=>r.kitId).length===1", "Opening a drawer loads only its real preview");
+  await click("dialog[open] header button");
+  await p.send("Emulation.setDeviceMetricsOverride", { width: 960, height: 600, deviceScaleFactor: 1, mobile: false });
+  await p.evaluate("document.querySelector('[data-jav-home] main').scrollTop=1000");
   await check("window.__previewMaxActive<=2", "Kit and document preview work share the two-request budget");
   const afterSystems = await session.rpc("listDocuments");
   assert.equal(afterSystems.documents.length, Object.keys(docs).length);
@@ -146,8 +149,11 @@ try {
   await wait("!!document.querySelector('[data-home-preview=\"doc-00\"] iframe[data-preview-loaded=true]')");
   const thumbnailPoint = await p.evaluate<{ x: number; y: number }>(`(()=>{const preview=document.querySelector('[data-home-preview="doc-00"]');preview.scrollIntoView({block:'center'});const r=preview.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;const hit=document.elementFromPoint(x,y);if(hit?.closest('[data-home-document]')?.getAttribute('data-home-document')!=='doc-00')throw Error('Thumbnail does not reach the project action');return{x,y}})()`);
   for (const type of ["mousePressed", "mouseReleased"]) await p.send("Input.dispatchMouseEvent", { type, ...thumbnailPoint, button: "left", clickCount: 1 });
+  await wait(`!!document.querySelector('[data-project-inspector="doc-00"]')`);
+  await click('[data-project-open="doc-00"]');
   await wait("!document.querySelector('[data-jav-home]')");
-  passed.push("Pointer activation crosses the preview surface and opens the project");
+  passed.push("La superficie selecciona la tarjeta y el inspector abre el proyecto");
+
   report.requests = await p.evaluate("window.__previewRequests");
   report.maxConcurrent = await p.evaluate("window.__previewMaxActive");
   report.networkHits = networkHits;

@@ -4,6 +4,7 @@ dist
 documents/*.jav
 !documents/.gitkeep
 documents/.agents.json*
+documents/.chat-checkpoints.json*
 documents/.jav-state.json
 documents/.jav-history/
 documents/.agents-api/

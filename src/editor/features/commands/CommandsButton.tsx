@@ -1,9 +1,8 @@
 import { Search } from "lucide-react";
 import { useEditor } from "../../state/store.ts";
-import { formatShortcut, isMac } from "../../ui/tooltipModel.ts";
 import { paletteBlocker } from "./commandModel.ts";
 
-/** Acceso visible a la paleta en la barra superior: muestra el atajo del sistema (⌘K o Ctrl+K). */
+/** Acceso a la paleta en la barra superior; el atajo (⌘K o Ctrl+K) sale en el tooltip por `aria-keyshortcuts`. */
 export function CommandsButton() {
   const open = useEditor((s) => s.commandsOpen);
   const blocked = useEditor(paletteBlocker);
@@ -15,16 +14,14 @@ export function CommandsButton() {
       aria-expanded={open}
       aria-keyshortcuts="Meta+K"
       aria-disabled={blocked ? true : undefined}
-      data-tip={blocked ? `No disponible: ${blocked}` : "Paleta de comandos"}
+      data-tip={blocked ? `No disponible: ${blocked}` : "Buscar acciones"}
       data-jav-commands-trigger=""
       onClick={() => {
         if (!paletteBlocker(useEditor.getState())) useEditor.setState({ commandsOpen: true });
       }}
-      className="jav-action flex h-7 items-center gap-2 rounded bg-field pr-1.5 pl-2 text-[12px] text-muted hover:bg-panel-hi hover:text-fg motion-reduce:transition-none"
+      className="jav-raised grid size-[34px] flex-none place-items-center rounded-[10px] aria-disabled:opacity-50"
     >
-      <Search size={13} aria-hidden />
-      <span className="max-[1100px]:hidden">Buscar acciones</span>
-      <kbd className="rounded border border-line bg-panel px-1 font-sans text-[11px] text-muted-hi">{formatShortcut("Meta+K", isMac())}</kbd>
+      <Search size={15} aria-hidden />
     </button>
   );
 }

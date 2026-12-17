@@ -5,6 +5,7 @@ import type { ThemeAxis, ThemeMode, Variable } from "../../../core/model/types.t
 import { setVariables } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { aliasSuggestions, cellEdit, cellState, type AliasSuggestion } from "./variablesModel.ts";
+import { unitOf } from "./variableGroups.ts";
 
 const NONE_WORD: Record<Variable["type"], string> = { color: "de color", number: "numérica", string: "de texto" };
 
@@ -13,7 +14,14 @@ const NONE_WORD: Record<Variable["type"], string> = { color: "de color", number:
  * roto. Clic o Enter la edita en el sitio; con `$` ofrece un combobox de alias. Guarda al salir o con Enter,
  * Esc deshace. Los errores no se envían: el campo queda en rojo y el mensaje sale bajo la celda.
  */
-export function VariableCell({ name, variable, axis, mode }: { name: string; variable: Variable; axis: ThemeAxis | null; mode: ThemeMode | null }) {
+export function VariableCell({ name, variable, axis, mode, variant }: {
+  name: string;
+  variable: Variable;
+  axis: ThemeAxis | null;
+  mode: ThemeMode | null;
+  /** `row`: campo hundido de 28 px de la lista por grupos (Pen ha4WG · «Var Value»); el foco lo marca la fila. */
+  variant?: "row";
+}) {
   const doc = useEditor((s) => s.doc);
   const modeId = axis && mode ? mode.id : null;
   const state = useMemo(() => (doc ? cellState(doc, name, modeId) : null), [doc, name, modeId]);
@@ -64,7 +72,7 @@ export function VariableCell({ name, variable, axis, mode }: { name: string; var
   const start = () => {
     settled.current = false;
     touched.current = false;
-    setDraft(state.kind === "inherited" ? "" : state.display);
+    setDraft(state.kind === "inherited" ? "" : variable.type === "number" && state.kind === "own" ? state.display.replace(".", ",") : state.display);
     setError(null);
     setActive(0);
     setListOpen(true);
@@ -137,13 +145,18 @@ export function VariableCell({ name, variable, axis, mode }: { name: string; var
   const muted = state.kind === "inherited";
   const numeric = type === "number" && (state.kind === "own" || state.kind === "inherited");
 
-  const ring = error ? "ring-2 ring-danger/60" : "focus-within:ring-2 focus-within:ring-accent/60";
+  const ring = error ? "ring-2 ring-danger/60" : variant === "row" ? "" : "focus-within:ring-2 focus-within:ring-accent/60";
+  const unit = numeric ? unitOf(name) : "";
+  const shownValue = numeric ? state.display.replace(".", ",") : state.display;
   const side = alignRight ? "right-0" : "left-0";
   const origin = alignRight ? "origin-top-right" : "origin-top-left";
 
   return (
     <div className="relative min-w-0" role="group" aria-label={label}>
-      <div className={`flex h-7 min-w-0 items-center gap-1.5 rounded-md bg-field px-1.5 transition-colors duration-150 group-hover:bg-panel-hi motion-reduce:transition-none ${ring}`}>
+      <div
+        data-invalid={error ? true : undefined}
+        className={variant === "row" ? `jav-var-value ${ring}` : `flex h-7 min-w-0 items-center gap-1.5 rounded-md bg-field px-1.5 transition-colors duration-150 group-hover:bg-panel-hi motion-reduce:transition-none ${ring}`}
+      >
         {type === "color" && state.kind !== "broken" && (
           <label
             data-tip="Cambiar color"
@@ -185,13 +198,14 @@ export function VariableCell({ name, variable, axis, mode }: { name: string; var
               }}
               onKeyDown={onKeyDown}
               onBlur={onBlur}
-              className={`min-w-0 flex-1 bg-transparent font-mono text-[11.5px] text-fg outline-none placeholder:font-sans placeholder:text-muted ${numeric ? "text-right" : ""}`}
+              className={`min-w-0 flex-1 bg-transparent text-fg outline-none placeholder:font-sans placeholder:text-muted ${variant === "row" ? "" : "font-mono text-[11.5px]"} ${numeric ? "text-right" : ""}`}
             />
           </>
         ) : (
           <button
             ref={button}
             type="button"
+            data-variable-value=""
             data-tip={state.tip}
             onClick={start}
             className="flex h-full min-w-0 flex-1 items-center gap-1 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
@@ -205,8 +219,8 @@ export function VariableCell({ name, variable, axis, mode }: { name: string; var
               <span className="truncate font-mono text-[11.5px] text-accent-soft">→ {state.target}</span>
             ) : (
               <>
-                <span className={`min-w-0 flex-1 truncate font-mono text-[11.5px] tabular-nums ${muted ? "text-muted" : "text-fg"} ${numeric ? "text-right" : ""}`}>{state.display}</span>
-                {numeric && <span className="shrink-0 text-[11px] text-muted">px</span>}
+                <span className={`min-w-0 flex-1 truncate tabular-nums ${variant === "row" ? "" : "font-mono text-[11.5px]"} ${muted ? "text-muted" : "text-fg"} ${numeric ? "text-right" : ""}`}>{shownValue}</span>
+                {unit && <span className="jav-var-unit shrink-0 text-[11px] text-muted">{unit}</span>}
                 {muted && <span className="sr-only">, heredado</span>}
               </>
             )}

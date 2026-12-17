@@ -1,3 +1,4 @@
+import { Download } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { SITE_SCOPE, siteFrame } from "../../../core/export/site.ts";
 import { confirmSiteRevision } from "../../services/net.ts";
@@ -59,11 +60,13 @@ export function SiteExport() {
     }
   };
 
-  return <div className="border-t border-line px-4 py-3">
-    <button type="button" disabled={!eligible || busy} onClick={() => void download()} className="h-7 w-full rounded-md bg-field px-2.5 text-[12px] text-fg hover:bg-panel-hi disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-accent">
+  // Pen · «Static Export»: botón de 32 px a todo el ancho y nota de 11 px.
+  return <div className="flex shrink-0 flex-col gap-1.5 pt-1">
+    <button type="button" disabled={!eligible || busy} onClick={() => void download()} className="jav-btn h-8 w-full">
+      {!busy && <Download size={13} aria-hidden />}
       {busy ? "Preparando sitio…" : "Descargar sitio estático"}
     </button>
-    <p className="mt-2 text-[11px] leading-snug text-muted">{eligible ? SITE_SCOPE : "Selecciona un frame raíz visible para descargar su sitio."}</p>
-    {message && <p role="status" className="mt-2 text-[11px] leading-snug text-muted">{message}</p>}
+    <p className="text-[11px] leading-[13px] text-[var(--shell-faint)]">{eligible ? SITE_SCOPE : "Selecciona un frame raíz visible para descargar su sitio."}</p>
+    {message && <p role="status" className="text-[11px] leading-snug text-[var(--shell-muted)]">{message}</p>}
   </div>;
 }

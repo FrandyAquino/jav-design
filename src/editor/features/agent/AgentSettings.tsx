@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Eye, ImagePlus, ListChecks, LockOpen, PencilLine, Settings2, type LucideIcon } from "lucide-react";
+import { Check, ChevronDown, Eye, ImagePlus, ListChecks, LockOpen, PencilLine, ShieldCheck, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import type { AgentSettings } from "../../../core/agents/settings.ts";
 import { ROLES, type ChatThread } from "../../../core/agents/chat.ts";
@@ -13,23 +13,19 @@ export const PILL =
 const ICON_ONLY_600 = "@max-[600px]:w-8 @max-[600px]:justify-center @max-[600px]:gap-0 @max-[600px]:px-0!";
 const ICON_ONLY_500 = "@max-[500px]:w-8 @max-[500px]:justify-center @max-[500px]:gap-0 @max-[500px]:px-0!";
 const PILL_OPEN = "bg-panel-hi text-fg";
-/** Opción de menú: un solo anillo interior con foco de teclado (sin disposición: la pone cada fila). */
-const ROW_STATES =
-  "w-full rounded-lg px-2.5 text-left text-[12px] text-fg transition-colors duration-150 motion-reduce:transition-none hover:bg-field focus-visible:bg-field focus-visible:outline-offset-[-2px] aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-transparent";
-const ROW = `flex items-center gap-2 ${ROW_STATES}`;
-const TITLE = "px-2.5 pt-1.5 pb-1 text-[11px] font-medium text-muted";
-const DIVIDER = "mx-2 my-1 h-px bg-line";
 
 const EXPORTS_DIR = "~/.jav-design/exports";
 
-const MODES: { id: PermissionMode; label: string; short: string; hint: string; title?: string; icon: LucideIcon }[] = [
-  { id: "read", label: "Solo lectura", short: "Solo lectura", hint: "Mira el documento y hace capturas", icon: Eye },
-  { id: "edit", label: "Editar", short: "Editar", hint: "Diseña en el documento activo", icon: PencilLine },
+/** `row`: lo que dice la fila «Permisos» de Opciones (Pen · «Item Sub»), una línea. */
+const MODES: { id: PermissionMode; label: string; short: string; hint: string; row: string; title?: string; icon: LucideIcon }[] = [
+  { id: "read", label: "Solo lectura", short: "Solo lectura", hint: "Mira el documento y hace capturas", row: "Solo mira el documento", icon: Eye },
+  { id: "edit", label: "Editar", short: "Editar", hint: "Diseña en el documento activo", row: "Puede editar el documento", icon: PencilLine },
   {
     id: "full",
     label: "Acceso completo",
     short: "Completo",
     hint: "Además crea y abre documentos, y exporta archivos",
+    row: "Edita, crea documentos y exporta",
     title: `Acceso completo: además crea y abre documentos, y exporta archivos a ${EXPORTS_DIR}`,
     icon: LockOpen,
   },
@@ -55,12 +51,13 @@ export function PermissionsPicker({ settings, critic, onChange, expanded = false
         align="left"
         anchored
         label="Permisos del agente"
-        className="w-[280px]"
+        className="jav-agent-menu w-[280px]"
         trigger={(open) => (
           <button
             aria-label={`Permisos: ${current.label}`}
             data-tip={`Permisos: ${current.label}. ${critic ? "El Crítico siempre solo mira; se aplican a los diseñadores" : "Se aplican al enviar el próximo mensaje"}`}
-            className={`${PILL} ${expanded ? "jav-permissions-expanded" : compact ? ICON_ONLY_600 : ICON_ONLY_500} ${open ? PILL_OPEN : ""} ${tone}`}
+            data-state={open ? "open" : "closed"}
+            className={expanded ? "jav-permissions-expanded flex items-center" : `${PILL} ${compact ? ICON_ONLY_600 : ICON_ONLY_500} ${open ? PILL_OPEN : ""} ${tone}`}
           >
             {/* Bajo 500 px siempre en icono (ojo / lápiz / candado) con su tono: el estado se distingue sin texto. */}
             <Icon size={14} aria-hidden className="shrink-0" />
@@ -74,7 +71,7 @@ export function PermissionsPicker({ settings, critic, onChange, expanded = false
       >
         {(close) => (
           <>
-            <p className={TITLE}>Permisos</p>
+            <p className="jav-am-group">Permisos</p>
             {MODES.map((m) => {
               const checked = m.id === mode;
               return (
@@ -83,18 +80,20 @@ export function PermissionsPicker({ settings, critic, onChange, expanded = false
                   role="menuitemradio"
                   aria-checked={checked}
                   data-tip={m.title}
-                  className={`${ROW} items-start py-2`}
+                  data-top
+                  data-current={checked || undefined}
+                  className="jav-am-item"
                   onClick={() => {
                     onChange(withMode(settings, m.id));
                     close();
                   }}
                 >
-                  <m.icon size={14} aria-hidden className={`mt-px shrink-0 ${checked ? "text-accent-soft" : "text-muted"}`} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block font-medium">{m.label}</span>
-                    <span className="block text-[11px] leading-snug text-muted">{m.hint}</span>
+                  <m.icon size={14} aria-hidden className="jav-am-icon mt-px" />
+                  <span className="jav-am-text">
+                    <span>{m.label}</span>
+                    <span>{m.hint}</span>
                   </span>
-                  <Check size={14} aria-hidden className={`mt-px shrink-0 text-accent-soft ${checked ? "" : "invisible"}`} />
+                  <span className="jav-am-check mt-px">{checked && <Check size={14} aria-hidden />}</span>
                 </button>
               );
             })}
@@ -116,18 +115,28 @@ export function ComposerOptions({ settings, critic, onChange, planAvailable, onP
 }) {
   const permission = MODES.find(mode => mode.id === permissionMode(settings.permissions))!;
   const plan = planAvailable && settings.plan;
-  return <Popover side="top" align="left" anchored role="dialog" label="Opciones del mensaje" className="jav-run-options w-[284px]"
+  return <Popover side="top" align="left" anchored role="dialog" label="Opciones del mensaje" className="jav-agent-menu jav-run-options w-[292px]"
     trigger={open => <button type="button" aria-label="Opciones del mensaje" data-plan={plan ? "on" : "off"} data-permission={permission.id}
       data-tip={`${permission.label} · ${plan ? "Plan activado" : "Sin plan previo"}. Se aplica al próximo mensaje.`}
-      className={`jav-composer-options-trigger ${open ? "bg-panel-hi text-fg" : ""}`}>
-      <Settings2 size={14} aria-hidden /><span>{plan ? "Plan activo" : "Opciones"}</span>
+      data-state={open ? "open" : "closed"} className="jav-composer-options-trigger">
+      <SlidersHorizontal size={12} aria-hidden /><span>{plan ? "Plan activo" : "Opciones"}</span>
       {permission.id !== DEFAULT_MODE && <span className="jav-options-indicator" aria-label={permission.label} />}
     </button>}>
     {() => <>
-      <div className="jav-chat-menu-heading"><span>Opciones del mensaje</span><p>Configura cómo trabajará el agente.</p></div>
-      <div className="jav-run-option-row"><span>Permisos</span><PermissionsPicker settings={settings} critic={critic} onChange={onChange} expanded /></div>
-      <div className="jav-run-option-row"><span>Plan previo</span><PlanToggle on={settings.plan} available={planAvailable} onToggle={onPlanToggle} showState /></div>
-      <p className="jav-chat-menu-footnote">{!planAvailable ? "El plan requiere un agente con permiso para editar." : "Con el plan activado, revisas y apruebas antes de que el agente edite."}</p>
+      <div className="jav-am-head"><span>Opciones del mensaje</span><p>Configura cómo trabajará el agente.</p></div>
+      {/* Pen · «Item Permisos» / «Item Plan previo»: icono, texto con estado y control a la derecha. */}
+      <div className="jav-run-option-row">
+        <ShieldCheck size={14} aria-hidden className="jav-am-icon mt-px" />
+        <span className="jav-am-text"><span>Permisos</span><span>{permission.row}</span></span>
+        <PermissionsPicker settings={settings} critic={critic} onChange={onChange} expanded />
+      </div>
+      <div className="jav-run-option-row">
+        <ListChecks size={14} aria-hidden className="jav-am-icon mt-px" />
+        <span className="jav-am-text"><span>Plan previo</span><span>{plan ? "Activado" : "Desactivado"}</span></span>
+        <PlanToggle on={settings.plan} available={planAvailable} onToggle={onPlanToggle} showState />
+      </div>
+      <div className="jav-am-divider" role="separator" />
+      <p className="jav-am-note">{!planAvailable ? "El plan requiere un agente con permiso para editar." : "Con el plan activado, revisas y apruebas los pasos antes de que el agente edite."}</p>
     </>}
   </Popover>;
 }
@@ -144,23 +153,25 @@ function AssetsPermissionRow({ settings, onChange }: { settings: AgentSettings; 
   const available = canUseAssets(settings);
   const checked = available && settings.permissions.assets === true;
   return (
-    <div className="mt-1 border-t border-line pt-1">
+    <>
+      <div className="jav-am-divider" role="separator" />
       <button
         role="menuitemcheckbox"
         aria-checked={checked}
         aria-disabled={available ? undefined : "true"}
         data-tip={available ? undefined : ASSETS_READ_ONLY}
-        className={`${ROW} items-start py-2`}
+        data-top
+        className="jav-am-item"
         onClick={() => available && onChange(toggleAssets(settings))}
       >
-        <ImagePlus size={14} aria-hidden className={`mt-px shrink-0 ${checked ? "text-accent-soft" : "text-muted"}`} />
-        <span className="min-w-0 flex-1">
-          <span className="block font-medium">{ASSETS_LABEL}</span>
-          <span className="block text-[11px] leading-snug text-muted">{ASSETS_HINT}</span>
+        <ImagePlus size={14} aria-hidden className="jav-am-icon mt-px" />
+        <span className="jav-am-text">
+          <span>{ASSETS_LABEL}</span>
+          <span>{ASSETS_HINT}</span>
         </span>
-        <Check size={14} aria-hidden className={`mt-px shrink-0 text-accent-soft ${checked ? "" : "invisible"}`} />
+        <span aria-hidden className="jav-am-switch" />
       </button>
-    </div>
+    </>
   );
 }
 
@@ -175,6 +186,23 @@ const PLAN_HINT = "Atajo con el mensaje vacío";
  */
 export function PlanToggle({ on, available, onToggle, showState = false }: { on: boolean; available: boolean; onToggle: () => void; showState?: boolean }) {
   const active = available && on;
+  // En «Opciones del mensaje» el estado ya se lee en la fila: aquí solo el interruptor (Pen · «Toggle»).
+  if (showState) {
+    return (
+      <button
+        type="button"
+        aria-pressed={active}
+        aria-disabled={!available || undefined}
+        aria-keyshortcuts={available ? "Shift+Tab" : undefined}
+        aria-label="Modo plan"
+        data-tip={!available ? "El plan solo sirve cuando el agente puede cambiar cosas" : `${active ? "Desactivar" : "Activar"} el plan previo. ${PLAN_HINT}`}
+        onClick={() => available && onToggle()}
+        className="jav-plan-switch"
+      >
+        <span aria-hidden className="jav-am-switch" />
+      </button>
+    );
+  }
   return (
     <button
       aria-pressed={active}
@@ -189,7 +217,7 @@ export function PlanToggle({ on, available, onToggle, showState = false }: { on:
             : `Modo plan: primero un plan que apruebas. ${PLAN_HINT}`
       }
       onClick={() => available && onToggle()}
-      className={`${PILL} ${showState ? "" : ICON_ONLY_500} ${
+      className={`${PILL} ${ICON_ONLY_500} ${
         !available
           ? "cursor-not-allowed opacity-50 hover:bg-transparent hover:text-muted"
           : active
@@ -198,7 +226,7 @@ export function PlanToggle({ on, available, onToggle, showState = false }: { on:
       }`}
     >
       <ListChecks size={14} aria-hidden className="shrink-0" />
-      <span className={showState ? "" : "@max-[500px]:hidden"}>{showState ? active ? "Activado" : "Desactivado" : "Plan"}</span>
+      <span className="@max-[500px]:hidden">Plan</span>
     </button>
   );
 }

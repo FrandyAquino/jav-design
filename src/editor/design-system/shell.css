@@ -1,0 +1,463 @@
+/* Shell del editor (Pen · «Flujo · Editor» ha4WG): barra superior, escenario y controles flotantes del lienzo.
+   Valores 1:1 con las variables `jav-*` del diseño (modo claro/oscuro). Solo pinta el chrome: nada de esto entra en
+   la captura de un documento ni cambia las exportaciones. */
+@font-face {
+  font-family: "Inter Tight";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("./fonts/inter-tight-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+@font-face {
+  font-family: "Inter Tight";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("./fonts/inter-tight-latin-ext-wght-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+
+body[data-jav-theme] {
+  --shell-font: "Inter Tight", "Google Sans Flex", system-ui, sans-serif;
+  --shell-ground: #f0f0f2;
+  --shell-ink: #161924;
+  --shell-muted: #6b6d75;
+  --shell-faint: #8e9098;
+  --shell-border: #e8e8e9;
+  --shell-active: #16192412;
+  --shell-pressed: #e9e9ec;
+  --shell-rail: #c4c5cb;
+  --shell-accent: #e8572a;
+  --shell-ok: #1f9d55;
+  --shell-danger: #d93b3b;
+  /* Luz y sombra del relieve. */
+  --shell-hi: #ffffff;
+  --shell-sh: #1619242e;
+  /* Lienzo: fondo y puntos ya mezclados al 55 % (shader fine-grid del diseño). */
+  --shell-canvas: #e9e9ec;
+  --shell-dot: #d5d5da;
+  /* Cristal de los controles flotantes. */
+  --shell-glass: #f7f7f8e6;
+  /* Cristal sobre el fondo plano de la tarjeta, ya compuesto: misma lectura sin `backdrop-filter` en paneles grandes. */
+  --shell-sheet: #f6f6f7;
+  --shell-glass-stroke: #ffffffb3;
+  --shell-glass-drop: #1619242e;
+  --shell-primary-top: #f26a3d;
+  --shell-primary-bottom: #e0501f;
+}
+body[data-jav-theme="dark"] {
+  --shell-ground: #17181d;
+  --shell-ink: #ecedef;
+  --shell-muted: #a3a5ad;
+  --shell-faint: #767881;
+  --shell-border: #26282f;
+  --shell-active: #ffffff12;
+  --shell-pressed: #ffffff08;
+  --shell-rail: #3c3e47;
+  --shell-accent: #f26a3d;
+  --shell-ok: #3ccb7f;
+  --shell-danger: #ff6b6b;
+  --shell-hi: #ffffff12;
+  --shell-sh: #000000a6;
+  --shell-canvas: #111216;
+  --shell-dot: #292a31;
+  --shell-glass: #1c1d23e6;
+  --shell-sheet: #1b1c21;
+  --shell-glass-stroke: #ffffff24;
+  --shell-glass-drop: #00000099;
+}
+
+.jav-shell {
+  font-family: var(--shell-font);
+  background: var(--shell-ground);
+  color: var(--shell-ink);
+}
+
+/* Relieve: botones y teclas sobre el fondo. */
+.jav-raised {
+  border: 1px solid var(--shell-border);
+  background: var(--shell-ground);
+  color: var(--shell-ink);
+  box-shadow: -3px -3px 6px var(--shell-hi), 3px 3px 6px var(--shell-sh);
+}
+.jav-raised-sm { background: var(--shell-ground); box-shadow: -2px -2px 4px var(--shell-hi), 2px 2px 4px var(--shell-sh); }
+/* Hundido: campos, herramienta activa y fondo del minimapa. */
+.jav-inset { box-shadow: inset 2px 2px 4px var(--shell-sh), inset -2px -2px 4px var(--shell-hi); }
+.jav-raised, .jav-raised-sm, .jav-primary {
+  transition: box-shadow var(--duration-fast, 120ms) var(--ease-standard, ease), background-color var(--duration-fast, 120ms) var(--ease-standard, ease), transform var(--duration-fast, 120ms) var(--ease-standard, ease);
+}
+button.jav-raised:not([aria-disabled="true"]):hover { background: color-mix(in srgb, var(--shell-ink) 3%, var(--shell-ground)); }
+button.jav-raised:not([aria-disabled="true"]):active, button.jav-raised[aria-expanded="true"], button.jav-raised[data-state="open"] {
+  box-shadow: inset 2px 2px 4px var(--shell-sh), inset -2px -2px 4px var(--shell-hi);
+}
+
+.jav-primary {
+  border: 0;
+  color: #fff;
+  background: linear-gradient(180deg, var(--shell-primary-top), var(--shell-primary-bottom));
+  box-shadow: -3px -3px 6px var(--shell-hi), 3px 3px 6px var(--shell-sh), inset 0 1px 0 #ffffff40;
+}
+.jav-primary:hover { filter: brightness(1.05); }
+.jav-primary:active { transform: scale(.97); }
+
+/* Cristal: carriles, zoom y minimapa. El desenfoque solo en piezas pequeñas, nunca a pantalla completa. */
+.jav-glass {
+  border: 1px solid var(--shell-glass-stroke);
+  background: var(--shell-glass);
+  box-shadow: 0 12px 32px var(--shell-glass-drop);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+/* Escenario: el lienzo es una tarjeta hundida en el fondo del shell. */
+.jav-stage { display: flex; min-height: 0; flex: 1; padding: 0 12px 12px; }
+.jav-canvas-card { position: relative; display: flex; min-width: 0; min-height: 0; flex: 1; overflow: hidden; border-radius: 18px; background: var(--shell-canvas); }
+.jav-canvas-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  box-shadow: inset 4px 4px 10px var(--shell-sh), inset -4px -4px 10px var(--shell-hi);
+  pointer-events: none;
+}
+/* Unidades cqh del viñeteado de los puntos (canvasBackdrop.ts). */
+.jav-canvas-main { container-type: size; }
+
+/* Hojas de los paneles laterales (Pen · «Left Panel» / «Right Panel»): flotan dentro de la tarjeta, 10 px del borde.
+   Sin desenfoque: lo que hay detrás es el fondo plano de la tarjeta, así que el tinte compuesto se ve igual y no
+   obliga a recomponer el panel entero en cada repintado. Dentro, los tokens heredados del chrome apuntan al shell
+   (las propiedades que referencian otras se resuelven en <body>, por eso se redefinen aquí y no solo las base). */
+.jav-sheet {
+  --surface: var(--shell-sheet);
+  --surface-raised: var(--shell-ground);
+  --surface-muted: var(--shell-pressed);
+  --foreground: var(--shell-ink);
+  --text-secondary: var(--shell-muted);
+  --text-muted: var(--shell-faint);
+  --border: var(--shell-border);
+  --border-subtle: var(--shell-border);
+  --accent: var(--shell-accent);
+  --accent-subtle: color-mix(in srgb, var(--shell-accent) 12%, transparent);
+  --color-panel: var(--shell-sheet);
+  --color-panel-hi: var(--shell-pressed);
+  --color-field: var(--shell-ground);
+  --color-line: var(--shell-border);
+  --color-fg: var(--shell-ink);
+  --color-muted: var(--shell-muted);
+  --color-muted-hi: var(--shell-muted);
+  --color-accent: var(--shell-accent);
+  --color-accent-soft: var(--shell-accent);
+  --control-on: var(--shell-accent);
+  --control-fill: var(--shell-accent);
+  --focus-outline: var(--shell-accent);
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--shell-glass-stroke);
+  border-radius: 18px;
+  background: var(--shell-sheet);
+  color: var(--shell-ink);
+  box-shadow: 0 12px 32px var(--shell-glass-drop);
+}
+
+/* Contenido de las hojas (Pen · «Right Panel»): secciones sin relleno ni divisores, separadas 10 px. */
+.jav-sheet .jav-panel-section { padding: 0; border: 0; }
+.jav-sheet .jav-panel-section + .jav-panel-section { margin-top: 10px; }
+.jav-section-head { display: flex; min-height: 16px; align-items: center; gap: 6px; padding: 0 2px; }
+.jav-section-toggle { display: flex; width: 100%; min-width: 0; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: var(--shell-ink, var(--foreground)); font-size: 13px; font-weight: 600; line-height: 16px; text-align: left; }
+.jav-section-toggle > svg { flex: none; color: var(--shell-faint, var(--text-muted)); transition: transform var(--duration-fast, 120ms) var(--ease-standard, ease); }
+[data-collapsed] .jav-section-toggle > svg { transform: rotate(-90deg); }
+[data-collapsed] .jav-section-toggle { color: var(--shell-muted, var(--text-secondary)); }
+.jav-section-toggle:disabled { cursor: default; }
+.jav-section-toggle:disabled > svg { visibility: hidden; }
+.jav-section-body { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.jav-sheet .jav-field.jav-field { border-color: transparent; border-radius: 8px; background: var(--shell-ground); color: var(--shell-ink); font-family: var(--shell-font); box-shadow: inset 2px 2px 4px var(--shell-sh), inset -2px -2px 4px var(--shell-hi); }
+.jav-sheet .jav-field.jav-field:hover { border-color: transparent; }
+.jav-sheet .jav-field.jav-field.jav-field-large { height: 38px; min-height: 38px; padding-inline: 12px; border-radius: 10px; font-size: 16px; }
+.jav-sheet .jav-field.jav-field:focus { border-color: var(--shell-accent); outline: 0; }
+.jav-sheet .jav-switch-row[role="switch"] { min-height: 32px; padding: 0 2px; }
+.jav-sheet .jav-switch-row > span:last-child { color: var(--shell-ink); font-size: 13px; }
+/* Interruptor: canal hundido apagado, degradado de marca encendido, botón blanco de 16 px. */
+.jav-sheet [role="switch"] > span:first-child { background: var(--shell-ground); box-shadow: inset 2px 2px 4px var(--shell-sh), inset -2px -2px 4px var(--shell-hi); }
+.jav-sheet [role="switch"] > span:first-child::before { background: linear-gradient(180deg, var(--shell-primary-top), var(--shell-primary-bottom)); }
+.jav-sheet [role="switch"][data-state="checked"] > span:first-child { box-shadow: none; }
+.jav-sheet [role="switch"] > span:first-child > span { background: #fff; box-shadow: 0 1px 2px #16192433; }
+.jav-sheet [role="switch"]:focus-visible > span:first-child { outline: 2px solid var(--shell-accent); outline-offset: 2px; }
+/* Sección vacía: caja discontinua con icono (Pen · «Colores Empty»). */
+.jav-empty-note { display: flex; min-height: 40px; align-items: center; gap: 8px; margin: 0; padding: 0 12px; border: 1px dashed var(--shell-border); border-radius: 10px; color: var(--shell-muted); font-size: 12px; line-height: 15px; }
+.jav-empty-note > svg { flex: none; color: var(--shell-faint); }
+@media (prefers-reduced-motion: reduce) { .jav-section-toggle > svg { transition: none; } }
+body[data-jav-motion="reduce"] .jav-section-toggle > svg { transition: none; }
+
+@media (prefers-reduced-transparency: reduce) {
+  .jav-glass { background: var(--shell-ground); backdrop-filter: none; -webkit-backdrop-filter: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .jav-raised, .jav-raised-sm, .jav-primary { transition: none; }
+  .jav-primary:active { transform: none; }
+}
+body[data-jav-motion="reduce"] :is(.jav-raised, .jav-raised-sm, .jav-primary) { transition: none; }
+body[data-jav-motion="reduce"] .jav-primary:active { transform: none; }
+@media (forced-colors: active) {
+  .jav-raised, .jav-raised-sm, .jav-glass, .jav-primary { border: 1px solid ButtonText; box-shadow: none; background: Canvas; color: ButtonText; }
+  .jav-canvas-card::after { box-shadow: none; }
+}
+
+/* Carril agente (Pen ha4WG · Estados 5, 10 y 11): tokens del diseño que solo usan el chat, sus menús y la actividad.
+   Los menús viven en un portal fuera de `.jav-sheet`, por eso leen `--shell-*` directamente desde <body>. */
+body[data-jav-theme] {
+  --shell-faint2: #b4b7be;
+  --shell-chip: #f2f2f3;
+  --shell-accent-soft: #f26a3d1f;
+  --shell-menu: #f7f7f8eb;
+  --shell-menu-drop: #16192433;
+  --shell-designer: #9b5cf6;
+  --shell-critic: #e0a21b;
+  --shell-amber: #f5a524;
+  --shell-violet: #8b5cf6;
+  --shell-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+body[data-jav-theme="dark"] {
+  --shell-faint2: #4a4d57;
+  --shell-chip: #22242a;
+  --shell-accent-soft: #f26a3d2e;
+  --shell-menu: #1c1d23eb;
+  --shell-menu-drop: #000000a6;
+}
+
+/* Carril contenido (Pen ha4WG · Estados 7, 8, 12 y 13): Librerías, Diapositivas, Código y Dev.
+   `--shell-faint2`, `--shell-accent-soft` y `--shell-mono` ya los define el carril agente. */
+body[data-jav-theme] {
+  --shell-code: #e8e8eb;
+  --shell-code-ink: #3a3d46;
+  --shell-tag: #7a4fd6;
+  --shell-attr: #c2551f;
+  --shell-str: #2f7d4f;
+}
+body[data-jav-theme="dark"] {
+  --shell-code: #111216;
+  --shell-code-ink: #c9cbd2;
+  --shell-tag: #b49bff;
+  --shell-attr: #ff9a6b;
+  --shell-str: #7fd3a0;
+}
+/* Segmentado compacto (Pen · «Segmented»): canal hundido de 32 px y opción activa en relieve 2/2/4. */
+.jav-seg > div { width: 100%; border: 0; border-radius: 9px; background: var(--shell-ground); box-shadow: inset 2px 2px 4px var(--shell-sh), inset -2px -2px 4px var(--shell-hi); }
+.jav-seg button { min-height: 26px; padding: 0 6px; border-radius: 7px; color: var(--shell-muted); font-family: var(--shell-font); font-size: 11px; font-weight: 400; line-height: 13px; }
+.jav-seg button:is([aria-checked="true"], [aria-pressed="true"]) { color: var(--shell-ink); font-weight: 600; }
+.jav-seg button > span[aria-hidden="true"] { border: 0; background: var(--shell-ground); box-shadow: -2px -2px 4px var(--shell-hi), 2px 2px 4px var(--shell-sh); }
+.jav-seg button > span:last-child { gap: 5px; }
+.jav-seg button > span:last-child > svg { color: var(--shell-faint); }
+.jav-seg button:is([aria-checked="true"], [aria-pressed="true"]) > span:last-child > svg { color: var(--shell-accent); }
+/* Código (Pen · «Framework Select», «Code Options»): selector en relieve con el icono del formato y filas de 30 px. */
+.jav-sheet .jav-code-format .jav-field.jav-field { height: 34px; min-height: 34px; padding: 0 10px 0 32px; border-radius: 9px; font-size: 13px; font-weight: 600; box-shadow: -2px -2px 4px var(--shell-hi), 2px 2px 4px var(--shell-sh); }
+.jav-sheet .jav-code-format .jav-field.jav-field > svg { width: 13px; height: 13px; color: var(--shell-faint); }
+.jav-sheet .jav-code-options .jav-switch-row[role="switch"] { min-height: 30px; }
+
+/* Piezas del carril en la capa `components`: las utilidades de Tailwind (alto, flex, padding) las ajustan en cada uso. */
+@layer components {
+/* Botón secundario pequeño (Pen · «CSS Button», «PDF Button»): relieve 2/2/4 con borde. */
+.jav-btn { display: inline-flex; min-width: 0; height: 30px; flex: none; align-items: center; justify-content: center; gap: 6px; padding: 0 10px; border: 1px solid var(--shell-border); border-radius: 8px; background: var(--shell-ground); color: var(--shell-ink); font-family: var(--shell-font); font-size: 12px; font-weight: 500; line-height: 15px; white-space: nowrap; box-shadow: -2px -2px 4px var(--shell-hi), 2px 2px 4px var(--shell-sh); transition: box-shadow var(--duration-fast, 120ms) var(--ease-standard, ease), background-color var(--duration-fast, 120ms) var(--ease-standard, ease); }
+.jav-btn > svg { flex: none; }
+.jav-btn:not(:disabled):hover { background: color-mix(in srgb, var(--shell-ink) 3%, var(--shell-ground)); }
+.jav-btn:not(:disabled):active, .jav-btn[aria-expanded="true"] { box-shadow: inset 2px 2px 4px var(--shell-sh), inset -2px -2px 4px var(--shell-hi); }
+.jav-btn:disabled { cursor: not-allowed; opacity: .45; }
+.jav-btn-square { width: 30px; padding: 0; }
+/* Botón de marca pequeño (Pen · «Copiar Button», «Present Split»): degradado y sombra tintada, sin relieve. */
+.jav-btn-primary { border: 0; color: #fff; font-weight: 600; background: linear-gradient(180deg, var(--shell-primary-top), var(--shell-primary-bottom)); box-shadow: 0 4px 10px #e0501f55; }
+.jav-btn-primary:not(:disabled):hover { background: linear-gradient(180deg, var(--shell-primary-top), var(--shell-primary-bottom)); filter: brightness(1.05); }
+.jav-btn-primary:not(:disabled):active { box-shadow: 0 2px 6px #e0501f55; filter: brightness(.97); }
+/* Pozo hundido para campos de texto largos y tarjetas de lectura (Pen · «Notes Field», «Spec gap»). */
+.jav-well { border: 0; border-radius: 10px; background: var(--shell-ground); color: var(--shell-ink); box-shadow: inset 2px 2px 4px var(--shell-sh), inset -2px -2px 4px var(--shell-hi); }
+textarea.jav-well { display: block; width: 100%; padding: 10px; font-family: var(--shell-font); font-size: 12px; line-height: 15px; outline: 0; resize: none; }
+textarea.jav-well::placeholder { color: var(--shell-faint); }
+textarea.jav-well:focus-visible { box-shadow: inset 2px 2px 4px var(--shell-sh), inset -2px -2px 4px var(--shell-hi), 0 0 0 1px var(--shell-accent); }
+/* Tarjeta en relieve (Pen · «Framework Select», «Pinned Target»). */
+.jav-card { border-radius: 10px; background: var(--shell-ground); box-shadow: -2px -2px 4px var(--shell-hi), 2px 2px 4px var(--shell-sh); }
+.jav-divider { height: 1px; flex: none; margin: 0; border: 0; background: var(--shell-border); }
+/* Cabecera de bloque (Pen · «Section Head»): 28 px, icono 13, título 13/600 y resumen 11. */
+.jav-block-head { display: flex; min-width: 0; height: 28px; flex: none; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: var(--shell-ink); font-family: var(--shell-font); font-size: 13px; font-weight: 600; line-height: 16px; text-align: left; }
+.jav-block-head > svg { flex: none; color: var(--shell-faint); }
+.jav-block-head > .jav-block-title { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jav-block-head > .jav-block-meta { flex: none; color: var(--shell-faint); font-size: 11px; font-weight: 400; line-height: 13px; font-variant-numeric: tabular-nums; }
+/* Bloque de código (Pen · «Code Block»): números en su columna y una línea marcada con el acento. */
+.jav-code { min-width: 0; min-height: 0; overflow: auto; margin: 0; padding: 10px 0; border-radius: 10px; background: var(--shell-code); color: var(--shell-code-ink); font-family: var(--shell-mono); font-size: 10.5px; line-height: 19px; tab-size: 2; box-shadow: inset 2px 2px 4px var(--shell-sh), inset -2px -2px 4px var(--shell-hi); scrollbar-width: thin; }
+.jav-code:focus-visible { outline: 2px solid var(--shell-accent); outline-offset: 2px; }
+/* Bloque, no flex: un flex descartaría los espacios de sangría sueltos entre tokens. */
+.jav-code-line { display: block; min-width: max-content; height: 19px; padding-right: 10px; white-space: pre; }
+.jav-code-line::before { content: attr(data-n); display: inline-block; width: 22px; margin-right: 8px; color: var(--shell-faint2); font-size: 10px; text-align: right; vertical-align: top; user-select: none; }
+.jav-code-line[data-mark] { position: relative; background: var(--shell-accent-soft); }
+.jav-code-line[data-mark]::before { color: var(--shell-accent); }
+.jav-code-line[data-mark]::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 2px; background: var(--shell-accent); }
+/* Lo que pasa del presupuesto de filas: un solo bloque de texto plano, alineado con el código de arriba. */
+.jav-code-rest { display: block; min-width: max-content; padding: 0 10px 0 30px; white-space: pre; }
+.jav-tok-p { color: var(--shell-muted); }
+.jav-tok-t { color: var(--shell-tag); }
+.jav-tok-a { color: var(--shell-attr); }
+.jav-tok-s { color: var(--shell-str); }
+.jav-tok-c { color: var(--shell-faint); }
+@media (prefers-reduced-motion: reduce) { .jav-btn { transition: none; } }
+body[data-jav-motion="reduce"] .jav-btn { transition: none; }
+@media (forced-colors: active) {
+  .jav-btn, .jav-card, .jav-well, .jav-code { border: 1px solid ButtonText; box-shadow: none; }
+  .jav-code-line[data-mark]::after { background: Highlight; }
+}
+/* Interruptor nativo (Pen · «Toggle On/Off», 36 × 20): un checkbox con `role="switch"` sin JS ni dependencia. */
+.jav-check-switch { position: relative; width: 36px; height: 20px; flex: none; margin: 0; border-radius: 10px; appearance: none; background: var(--shell-ground); box-shadow: inset 2px 2px 4px var(--shell-sh), inset -2px -2px 4px var(--shell-hi); cursor: pointer; transition: background-color var(--duration-fast, 120ms) var(--ease-standard, ease); }
+.jav-check-switch::before { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px #16192433; transition: transform var(--duration-fast, 120ms) var(--ease-standard, ease); }
+.jav-check-switch:checked { background: linear-gradient(180deg, var(--shell-primary-top), var(--shell-primary-bottom)); box-shadow: none; }
+.jav-check-switch:checked::before { transform: translateX(16px); }
+.jav-check-switch:disabled { cursor: not-allowed; opacity: .45; }
+.jav-check-switch:focus-visible { outline: 2px solid var(--shell-accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .jav-check-switch, .jav-check-switch::before { transition: none; } }
+body[data-jav-motion="reduce"] :is(.jav-check-switch, .jav-check-switch::before) { transition: none; }
+}
+
+/* Carril inspector (Pen ha4WG · Estados 6 y 9): inspector de una capa, campos hundidos, segmentados y pestaña Variables. */
+body[data-jav-theme] { --shell-faint2: #b4b7be; --shell-accent-soft: #f26a3d1f; }
+body[data-jav-theme="dark"] { --shell-faint2: #4a4d57; --shell-accent-soft: #f26a3d2e; }
+/* Segmentados (Pen · «Layout Segmented» / «Theme Segmented»): canal hundido, opción activa en relieve, icono en acento. */
+.jav-sheet .jav-segmented { border: 0; border-radius: 9px; background: var(--shell-ground); box-shadow: inset 2px 2px 4px var(--shell-sh), inset -2px -2px 4px var(--shell-hi); }
+/* Sin máscara ni recorte: el relieve de la opción activa sale 6 px de su caja (con 4 opciones a 320 px no hay desbordamiento). */
+.jav-sheet .jav-segmented > div { gap: 2px; padding: 3px; overflow: visible; -webkit-mask-image: none; mask-image: none; }
+.jav-sheet .jav-segmented button { height: 26px; min-height: 26px; padding: 0 6px; border-radius: 7px; color: var(--shell-muted); font-size: 12px; font-weight: 400; line-height: 15px; }
+.jav-sheet .jav-segmented button:is([aria-checked="true"], [aria-pressed="true"]) { color: var(--shell-ink); font-weight: 600; }
+.jav-sheet .jav-segmented button > span[aria-hidden="true"] { border: 0; background: var(--shell-ground); box-shadow: -2px -2px 4px var(--shell-hi), 2px 2px 4px var(--shell-sh); }
+.jav-sheet .jav-segmented button > span:last-child { gap: 4px; }
+.jav-sheet .jav-segmented button svg { color: var(--shell-faint); }
+.jav-sheet .jav-segmented button:is([aria-checked="true"], [aria-pressed="true"]) svg { color: var(--shell-accent); }
+.jav-sheet .jav-segmented-sm button { height: 24px; min-height: 24px; font-size: 11px; line-height: 13px; }
+/* El scroll del Diseño llega al borde de la hoja: así el relieve de los botones de la derecha no se recorta. */
+.jav-sheet .jav-inspector-scroll { margin: 0 -12px; padding: 0 12px; scrollbar-width: thin; }
+/* «Inspector Scroll» empieza 6 px bajo las pestañas y cada sección trae 10 de aire: el hueco de 10 de la hoja sobra en 4. */
+.jav-node-inspector { margin-top: -4px; }
+.jav-node-inspector > .jav-panel-section { padding: 10px 2px 12px; border-bottom: 1px solid var(--shell-border); }
+.jav-node-inspector > .jav-panel-section:is([data-collapsed], [data-empty]) { padding-bottom: 10px; }
+.jav-sheet .jav-node-inspector > .jav-panel-section + .jav-panel-section { margin-top: 0; }
+.jav-node-inspector .jav-section-head { min-height: 15px; padding: 0; }
+.jav-node-inspector .jav-section-toggle { font-size: 12px; line-height: 15px; }
+.jav-node-inspector .jav-section-toggle:disabled { color: var(--shell-muted); }
+/* Sección sin contenido: se lee como plegada (chevron a la derecha), igual que en el diseño. */
+.jav-node-inspector .jav-section-toggle:disabled > svg { visibility: visible; transform: rotate(-90deg); }
+.jav-node-inspector .jav-section-body { gap: 8px; margin-top: 8px; }
+.jav-section-summary { flex: none; color: var(--shell-faint); font-size: 11px; line-height: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Acción de la cabecera: icono de 13 alineado con el borde derecho, con la zona de pulsación de 24 por fuera. */
+.jav-node-inspector .jav-section-head > button:last-child { margin: -5px -6px -5px 0; color: var(--shell-muted); }
+.jav-node-inspector .jav-section-head > button:last-child > svg { width: 13px; height: 13px; }
+.jav-head-toggle { display: grid; width: 24px; height: 24px; flex: none; place-items: center; padding: 0; border: 0; border-radius: 6px; background: none; cursor: pointer; transition: color var(--duration-fast, 120ms) var(--ease-standard, ease), background-color var(--duration-fast, 120ms) var(--ease-standard, ease); }
+.jav-head-toggle:hover { background: var(--shell-active); color: var(--shell-ink); }
+.jav-node-inspector .jav-section-head > .jav-head-toggle[aria-pressed="true"] { color: var(--shell-accent); }
+.jav-prop-label { flex: none; overflow: hidden; color: var(--shell-muted); font-size: 12px; line-height: 15px; text-overflow: ellipsis; white-space: nowrap; }
+.jav-section-note { margin: 0; color: var(--shell-faint); font-size: 11px; line-height: 13px; }
+
+/* Campo hundido con prefijo dentro (Pen · «Field»): 30 px, radio 8, prefijo 11/600 y sufijo 11 en tenue. */
+.jav-box { display: flex; min-width: 0; height: 30px; flex: 1 1 0; align-items: center; gap: 6px; padding: 0 8px; border-radius: 8px; background: var(--shell-ground); color: var(--shell-ink); font: 400 12px/15px var(--shell-font); box-shadow: inset 2px 2px 4px var(--shell-sh), inset -2px -2px 4px var(--shell-hi); cursor: text; transition: box-shadow var(--duration-fast, 120ms) var(--ease-standard, ease); }
+.jav-box > input, .jav-box > select { width: 100%; min-width: 0; height: 100%; flex: 1; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-variant-numeric: tabular-nums; outline: 0; }
+.jav-box > input::placeholder { color: var(--shell-faint); }
+.jav-box-icon { flex: none; color: var(--shell-faint); }
+.jav-box-prefix { flex: none; color: var(--shell-faint); font-size: 11px; font-weight: 600; line-height: 13px; }
+.jav-box-suffix { flex: none; color: var(--shell-faint); font-size: 11px; line-height: 13px; }
+.jav-box:focus-within { box-shadow: inset 2px 2px 4px var(--shell-sh), inset -2px -2px 4px var(--shell-hi), 0 0 0 1px var(--shell-accent); }
+/* Valor medido, no escrito (W en «Ajustar», X/Y dentro de un auto layout): atenuado. */
+.jav-box-computed > input { color: var(--shell-muted); }
+.jav-box-select { width: 96px; flex: none; cursor: pointer; }
+.jav-box-select > select { appearance: none; cursor: pointer; }
+.jav-box-row { display: flex; min-width: 0; gap: 6px; }
+.jav-box-row > * { min-width: 0; flex: 1 1 0; }
+/* Disparadores de menú (Alinear, Justificar) con la misma caja de 30 px. */
+.jav-sheet .jav-node-inspector .jav-field.jav-field { height: 30px; min-height: 30px; padding-inline: 8px; font-size: 12px; line-height: 15px; }
+.jav-node-inspector button.jav-field > svg { color: var(--shell-faint); }
+.jav-link-add { display: inline-flex; align-self: flex-start; align-items: center; gap: 4px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--shell-accent); font: 500 12px/15px var(--shell-font); cursor: pointer; }
+.jav-link-add:hover { text-decoration: underline; }
+.jav-link-add-plus { width: 12px; font-size: 15px; font-weight: 400; line-height: 12px; text-align: center; }
+/* Voltear: botones de 30 px en relieve (Pen · «Flip H/V»); activo, hundido y en acento. */
+.jav-raised.jav-flip { display: grid; width: 30px; height: 30px; place-items: center; padding: 0; border-radius: 8px; box-shadow: -2px -2px 4px var(--shell-hi), 2px 2px 4px var(--shell-sh); }
+.jav-raised.jav-flip[aria-pressed="true"] { color: var(--shell-accent); box-shadow: inset 2px 2px 4px var(--shell-sh), inset -2px -2px 4px var(--shell-hi); }
+/* Id copiable (Pen · «Node Id»): contorno de 1 px, sin relieve. */
+.jav-id-chip { display: flex; max-width: 45%; height: 30px; flex: none; align-items: center; gap: 5px; padding: 0 8px; border: 1px solid var(--shell-border); border-radius: 8px; background: none; color: var(--shell-faint); font: 400 11px/13px var(--shell-font); cursor: pointer; transition: color var(--duration-fast, 120ms) var(--ease-standard, ease); }
+.jav-id-chip:hover { color: var(--shell-muted); }
+.jav-id-chip[data-copied] { color: var(--shell-ok); }
+
+/* Interruptores del inspector (Pen · «Switch» 34 × 20, botón de 16 con 2 de margen) y etiqueta 12 en apagado. */
+.jav-node-inspector .jav-switch-row[role="switch"] { min-height: 20px; gap: 6px; padding: 0; }
+.jav-sheet .jav-node-inspector .jav-switch-row > span:last-child { color: var(--shell-muted); font-size: 12px; line-height: 15px; }
+.jav-node-inspector [role="switch"] > span:first-child { width: 34px; height: 20px; padding: 2px; }
+/* El recorrido del botón (16 px) está en JS para la pista de 38: en la de 34 se compensan los 2 px que sobran. */
+.jav-node-inspector [role="switch"] > span:first-child > span { transition: margin-left var(--duration-standard, 200ms) var(--ease-standard, ease); }
+.jav-node-inspector [role="switch"][data-state="checked"] > span:first-child > span { margin-left: -2px; }
+.jav-switch-pair { display: flex; min-width: 0; align-items: center; gap: 6px; }
+.jav-switch-pair > :first-child { min-width: 0; flex: 1; }
+.jav-switch-pair > :last-child:not(:first-child) { width: auto; flex: none; }
+
+/* Pestaña Variables (Pen · Estado 9): cabecera y pie fijos, solo la lista desplaza. Pegada a las pestañas, como el diseño. */
+.jav-sheet #inspector-panel-variables { margin-top: -10px; }
+.jav-vars { display: flex; min-height: 0; flex: 1; flex-direction: column; }
+.jav-vars-head { display: flex; flex: none; align-items: center; gap: 8px; }
+.jav-vars-head > :first-child { min-width: 0; flex: 1; }
+.jav-raised.jav-vars-collection { display: flex; width: 100%; min-width: 0; height: 34px; flex: 1; align-items: center; gap: 8px; padding: 0 10px; border: 0; border-radius: 9px; box-shadow: -3px -3px 6px var(--shell-hi), 3px 3px 6px var(--shell-sh); cursor: pointer; }
+.jav-vars-collection-icon { flex: none; color: var(--shell-accent); }
+.jav-vars-collection-name { min-width: 0; flex: 1; overflow: hidden; color: var(--shell-ink); font-size: 13px; font-weight: 600; line-height: 16px; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.jav-vars-collection-count { flex: none; color: var(--shell-faint); font-size: 11px; line-height: 13px; font-variant-numeric: tabular-nums; }
+.jav-vars-collection-chevrons { flex: none; color: var(--shell-faint); }
+.jav-raised.jav-vars-add { display: grid; width: 34px; height: 34px; flex: none; place-items: center; padding: 0; border-radius: 8px; cursor: pointer; }
+.jav-vars-search { display: flex; height: 32px; flex: none; align-items: center; gap: 8px; padding: 0 10px; border-radius: 9px; background: var(--shell-ground); color: var(--shell-faint); box-shadow: inset 2px 2px 4px var(--shell-sh), inset -2px -2px 4px var(--shell-hi); cursor: text; }
+.jav-vars-search:focus-within { box-shadow: inset 2px 2px 4px var(--shell-sh), inset -2px -2px 4px var(--shell-hi), 0 0 0 1px var(--shell-accent); }
+.jav-vars-search > svg { flex: none; }
+.jav-vars-search > input { min-width: 0; height: 100%; flex: 1; padding: 0; border: 0; background: none; color: var(--shell-ink); font: 400 13px/16px var(--shell-font); outline: 0; }
+.jav-vars-search > input::placeholder { color: var(--shell-faint); }
+.jav-vars-search > kbd { display: grid; height: 18px; flex: none; place-items: center; padding: 0 5px; border: 1px solid var(--shell-border); border-radius: 5px; background: var(--shell-ground); color: var(--shell-muted); font: 500 10px/12px var(--shell-font); }
+.jav-vars-clear { display: grid; width: 18px; height: 18px; flex: none; place-items: center; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--shell-muted); cursor: pointer; }
+.jav-vars-clear:hover { color: var(--shell-ink); }
+.jav-vars-cols { display: grid; flex: none; grid-template-columns: minmax(0, 1fr) 48px 76px; gap: 8px; padding: 0 4px; color: var(--shell-faint); font-size: 10px; line-height: 12px; }
+.jav-vars-cols > :last-child { text-align: right; }
+/* La lista sale hasta el borde de la hoja para que el relieve y el foco de las filas no se recorten. */
+.jav-vars-list { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: 2px; margin: 0 -12px; padding: 0 12px 8px; overflow-y: auto; scrollbar-width: thin; }
+.jav-vars-empty { margin: 0; padding: 24px 16px; color: var(--shell-muted); font-size: 12px; text-align: center; }
+.jav-vars-foot { display: flex; flex: none; gap: 8px; }
+.jav-vars-foot > * { min-width: 0; flex: 1 1 0; }
+.jav-raised.jav-vars-foot-btn { display: flex; width: 100%; height: 30px; align-items: center; justify-content: center; gap: 6px; padding: 0 10px; border-radius: 8px; font: 500 12px/15px var(--shell-font); cursor: pointer; }
+.jav-raised.jav-vars-foot-btn[aria-disabled="true"] { cursor: not-allowed; opacity: .45; }
+.jav-var-group { display: flex; flex-direction: column; gap: 2px; }
+.jav-var-group-head { display: flex; width: 100%; height: 28px; flex: none; align-items: center; gap: 6px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--shell-ink); text-align: left; cursor: pointer; }
+.jav-var-group-head > svg { flex: none; color: var(--shell-faint); transition: transform var(--duration-fast, 120ms) var(--ease-standard, ease); }
+.jav-var-group[data-collapsed] .jav-var-group-head > svg { transform: rotate(-90deg); }
+.jav-var-group-title { min-width: 0; flex: 1; overflow: hidden; font-size: 13px; font-weight: 600; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.jav-var-group[data-collapsed] .jav-var-group-title { color: var(--shell-muted); }
+.jav-var-group-summary { flex: none; color: var(--shell-faint); font-size: 11px; line-height: 13px; font-variant-numeric: tabular-nums; }
+.jav-var-group-body { display: flex; flex-direction: column; gap: 2px; }
+/* Fila (Pen · «Var …»): 38 px, nombre + descripción, escala 48 y valor 76 con ancho fijo para que nada salte al cambiar. */
+.jav-var-row { display: grid; min-height: 38px; align-items: center; grid-template-columns: minmax(0, 1fr) 48px 76px; gap: 8px; padding: 0 4px; border-radius: 8px; transition: background-color var(--duration-fast, 120ms) var(--ease-standard, ease); }
+.jav-var-row:hover { background: var(--shell-active); }
+.jav-var-row:focus-within { background: var(--shell-accent-soft); }
+.jav-var-text { position: relative; display: flex; min-width: 0; flex-direction: column; gap: 1px; }
+.jav-var-name { min-width: 0; overflow: hidden; color: var(--shell-ink); font-size: 12px; font-weight: 500; line-height: 15px; text-overflow: ellipsis; white-space: nowrap; }
+.jav-var-row:focus-within .jav-var-name { color: var(--shell-accent); }
+.jav-var-desc { min-width: 0; overflow: hidden; color: var(--shell-faint); font-size: 10px; line-height: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.jav-var-scale { display: flex; height: 20px; align-items: center; overflow: hidden; }
+.jav-var-bar { height: 6px; border-radius: 3px; background: var(--shell-faint2); }
+.jav-var-row:focus-within .jav-var-bar { background: var(--shell-accent); }
+.jav-var-sample { color: var(--shell-muted); font-size: 13px; font-weight: 600; line-height: 16px; white-space: nowrap; }
+.jav-var-value { display: flex; min-width: 0; height: 28px; align-items: center; gap: 4px; padding: 0 8px; border-radius: 7px; background: var(--shell-ground); color: var(--shell-ink); font: 500 12px/15px var(--shell-font); box-shadow: inset 2px 2px 4px var(--shell-sh), inset -2px -2px 4px var(--shell-hi); }
+.jav-var-row:focus-within .jav-var-value { box-shadow: inset 2px 2px 4px var(--shell-sh), inset -2px -2px 4px var(--shell-hi), 0 0 0 1px var(--shell-accent); }
+.jav-var-value[data-invalid] { box-shadow: inset 2px 2px 4px var(--shell-sh), inset -2px -2px 4px var(--shell-hi), 0 0 0 1px var(--shell-danger); }
+/* El foco lo marca el contorno del campo y la fila: sin el anillo interior del botón. */
+.jav-var-value > button { outline: 0; box-shadow: none; }
+.jav-var-value .jav-var-unit { color: var(--shell-faint); font-size: 10px; line-height: 12px; }
+
+/* Lienzo: etiqueta del frame («# div 1440 × 900») y píldora de medidas en degradado de marca (Pen · «Size Badge»). */
+.jav-frame-label-size { flex: none; color: var(--shell-faint, var(--color-muted)); font-weight: 400; font-variant-numeric: tabular-nums; }
+.jav-size-pill { height: 22px; padding: 0 8px; border-radius: 6px; background: linear-gradient(180deg, var(--shell-primary-top, #f26a3d), var(--shell-primary-bottom, #e0501f)); color: #fff; font: 600 12px/22px var(--shell-font, inherit); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+@media (prefers-reduced-motion: reduce) {
+  .jav-box, .jav-head-toggle, .jav-id-chip, .jav-var-row, .jav-var-group-head > svg, .jav-node-inspector [role="switch"] > span:first-child > span { transition: none; }
+}
+body[data-jav-motion="reduce"] :is(.jav-box, .jav-head-toggle, .jav-id-chip, .jav-var-row, .jav-var-group-head > svg, .jav-node-inspector [role="switch"] > span:first-child > span) { transition: none; }
+@media (forced-colors: active) {
+  .jav-box, .jav-vars-search, .jav-var-value, .jav-sheet .jav-segmented { border: 1px solid ButtonText; box-shadow: none; }
+  .jav-var-bar, .jav-size-pill { background: CanvasText; color: Canvas; }
+}

@@ -25,6 +25,7 @@ import type { ComposerThread } from './composerThread.ts';
 import { Button } from '../../ui/arc/button/button.tsx';
 import arcChat from '../../ui/arc/blocks/ai-chat/chat.module.css';
 import './agentChat.css';
+import './agentMenus.css';
 
 
 function ConnectedGroupBar(props: Omit<GroupBarProps, "threads">) {
@@ -135,7 +136,7 @@ export function AgentChat() {
   return (
     <div className={`${arcChat.root} jav-chat`}>
       <div className={`${arcChat.header} jav-chat-header`}>
-        <div className="jav-chat-conversation-title"><ThreadMenu thread={thread} /></div>
+        <div className="jav-chat-conversation-title"><ThreadMenu thread={thread} onNewConversation={newConversation} /></div>
         {thread && <ContextMeter thread={thread} onNewConversation={newConversation} />}
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
           <HeaderButton title={bell.label} tip={bell.tip} pressed={bell.pressed} onClick={pressBell}>
@@ -146,9 +147,10 @@ export function AgentChat() {
           </HeaderButton>
         </div>
       </div>
+      {/* Segmentado Chat/Actividad (Pen · «Chat Segmented»): canal hundido y opción activa en relieve. */}
       <div role="group" aria-label="Vistas del agente" className="jav-chat-views">
-        <Button size="sm" variant="ghost" className="jav-chat-view" aria-label="Volver al chat" aria-pressed={view === "chat"} onClick={() => setView("chat")}><MessageSquare size={13} aria-hidden />Chat</Button>
-        <Button size="sm" variant="ghost" className="jav-chat-view" aria-label="Ver actividad del documento" aria-pressed={view === "activity"} onClick={() => setView("activity")}><History size={13} aria-hidden />Actividad</Button>
+        <button type="button" className="jav-chat-view" aria-label="Volver al chat" aria-pressed={view === "chat"} onClick={() => setView("chat")}><MessageSquare size={13} aria-hidden />Chat</button>
+        <button type="button" className="jav-chat-view" aria-label="Ver actividad del documento" aria-pressed={view === "activity"} onClick={() => setView("activity")}><History size={13} aria-hidden />Actividad</button>
       </div>
       {view === "activity" ? (
         <ActivityList />

@@ -2,6 +2,9 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { locate } from "../../../core/model/tree.ts";
 import { pageRoots } from "../../lib/doc.ts";
 import { useEditor } from "../../state/store.ts";
+import { Hash, Type } from "lucide-react";
+import { countLayers } from "./layerWindow.ts";
+import styles from "./LayersTree.module.css";
 import { useDeferredSelection } from "../../state/deferredSelection.ts";
 import { filterLayers } from "./layerFilter.ts";
 import { LayerRow, type RowNav } from "./LayerRow.tsx";
@@ -169,6 +172,7 @@ export function LayersTree() {
   mounted.sort((a, b) => a - b);
 
   const empty = !!doc && roots.length === 0;
+  const total = useMemo(() => countLayers(roots), [roots]);
   const noMatches = !empty && filter?.matchCount === 0;
   return (
     <>
@@ -200,11 +204,7 @@ export function LayersTree() {
           })}
         </div>
       </div>
-      {empty && (
-        <p className="px-4 py-6 text-[12px] leading-relaxed text-muted">
-          Aún no hay capas. Crea un frame <span className="whitespace-nowrap">con <kbd className="rounded border border-line px-1 font-mono text-[11px] text-muted-hi">F</kbd>.</span>
-        </p>
-      )}
+      {empty && <LayersEmpty />}
       {noMatches && (
         <div className="px-4 py-6 text-[12px] leading-relaxed text-muted">
           <p>Ninguna capa de esta página coincide.</p>
@@ -220,6 +220,37 @@ export function LayersTree() {
           </button>
         </div>
       )}
+      {!empty && <LayersFooter count={total} />}
     </>
   );
+}
+
+/** Pen ha4WG · «Layers Empty Block»: ilustración de capas apiladas, texto y la entrada de la herramienta Frame. */
+function LayersEmpty() {
+  return <div className={styles.empty}>
+    <div aria-hidden className={styles.stack}>
+      <span className={styles.ghost3} /><span className={styles.ghost2} />
+      <span className={`jav-raised ${styles.ghost1}`}>
+        <svg className={styles.ghostStroke} width="108" height="62"><rect x=".75" y=".75" width="106.5" height="60.5" rx="9.25" fill="none" stroke="currentColor" strokeWidth="1.5" strokeDasharray="5 4" /></svg>
+        <span className={styles.ghostRow}><Hash size={12} className="text-[var(--shell-accent)]" /><i style={{ width: 52 }} /></span>
+        <span className={`${styles.ghostRow} ${styles.ghostRow2}`}><Type size={12} className="text-[var(--shell-faint)]" /><i style={{ width: 40 }} /></span>
+      </span>
+    </div>
+    <div className={styles.emptyText}>
+      <p className={styles.emptyTitle}>Aún no hay capas</p>
+      <p className={styles.emptyMeta}>Lo que dibujes aparecerá aquí, apilado en el mismo orden que en el lienzo.</p>
+    </div>
+    <button type="button" aria-keyshortcuts="F" data-tip="Herramienta Frame: arrastra en el lienzo" onClick={() => useEditor.getState().setTool("frame")} className={`jav-raised ${styles.emptyCta}`}>
+      <Hash size={15} aria-hidden className="text-[var(--shell-accent)]" /> Crear frame <kbd>F</kbd>
+    </button>
+    <ul aria-label="Atajos de dibujo" className={styles.hints}>
+      {([["R", "Rectángulo"], ["T", "Texto"], ["P", "Pluma"]] as const).map(([key, label]) => <li key={key}><kbd>{key}</kbd>{label}</li>)}
+    </ul>
+  </div>;
+}
+
+/** Pie del árbol: total de capas de la página y cuántas hay seleccionadas (cifras tabulares, sin saltos). */
+function LayersFooter({ count }: { count: number }) {
+  const selected = useEditor(s => s.selection.length);
+  return <p className={styles.footer}>{count} {count === 1 ? "capa" : "capas"}{selected > 0 && ` · ${selected} ${selected === 1 ? "seleccionada" : "seleccionadas"}`}</p>;
 }

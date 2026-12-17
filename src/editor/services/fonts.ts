@@ -106,8 +106,10 @@ async function fetchCss(slug: string, preview: boolean): Promise<Fetched> {
 async function loadFace(font: string, text?: string) {
   try {
     await document.fonts.load(font, text);
+    return true;
   } catch {
     /* una cara rota no impide pintar con la reserva */
+    return false;
   }
 }
 
@@ -282,8 +284,8 @@ const delay = (ms: number) => new Promise<"timeout">((r) => setTimeout(() => r("
  * hojas de Google en curso y luego `document.fonts.load` de cada familia/peso/estilo con sus caracteres.
  * Nunca lanza: pasado el plazo se captura con la reserva.
  */
-export async function waitForFonts(root: HTMLElement, timeoutMs = 3000): Promise<void> {
-  if (typeof document === "undefined" || !document.fonts) return;
+export async function waitForFonts(root: HTMLElement, timeoutMs = 3000): Promise<boolean> {
+  if (typeof document === "undefined" || !document.fonts) return false;
   const deadline = performance.now() + timeoutMs;
   const left = () => deadline - performance.now();
   const sheets = [...pending.values()];
@@ -303,5 +305,6 @@ export async function waitForFonts(root: HTMLElement, timeoutMs = 3000): Promise
     faces.set(key, chars);
   }
   const loads = [...faces].map(([font, chars]) => loadFace(font, chars.size ? [...chars].join("") : undefined));
-  await Promise.race([Promise.all([...loads, document.fonts.ready]), delay(left())]);
+  const result = await Promise.race([Promise.all([...loads, document.fonts.ready]), delay(left())]);
+  return result !== "timeout" && !result.includes(false);
 }

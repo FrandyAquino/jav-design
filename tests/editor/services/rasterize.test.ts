@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { canvasPngBlob, loadImage } from "../../../src/editor/services/rasterize.ts";
+import { canvasPngBlob, loadImage, paintRasterLayer } from "../../../src/editor/services/rasterize.ts";
+
+test("una capa cancelada no serializa más DOM ni modifica lo ya pintado", async () => {
+  const abort = new AbortController();
+  const cause = new Error("Documento cambiado");
+  abort.abort(cause);
+  const untouched = new Proxy({}, { get: () => assert.fail("se consultó un recurso cancelado") });
+  await assert.rejects(paintRasterLayer(untouched as HTMLCanvasElement, untouched as HTMLElement,
+    { width: 960, height: 800, pixelRatio: 1568 / 960 }, abort.signal), error => error === cause);
+});
 
 test("PNG asíncrono no usa base64 y conserva el blob del navegador", async () => {
   const expected = new Blob(["png"], { type: "image/png" });

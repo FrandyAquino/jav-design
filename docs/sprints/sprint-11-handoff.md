@@ -4,6 +4,10 @@ Documento autoritativo de esta área, movido desde `AGENTS.md` (que conserva el 
 
 ### Sprint 11 · Handoff (specs 047–049)
 
+El [flujo MCP y CLI](../agents/design-handoff.md) comparte la descripción de props del generador React. `componentInventory.ts` analiza el proyecto local. `componentMatch.ts` valida coincidencias. La adaptación opera sobre una copia. El único vínculo persistente sigue pasando por el contrato de Code Connect. `compareDesign.ts` informa por ancho y región con los cálculos puros de `core/handoff/pixelDiff.ts`.
+
+La selección externa de `jav_get_state` y el destino implícito de `jav_get_design_context` excluyen las ventanas en Inicio. Con una sola ventana que tenga selección, el estado usa su página y sus capas vigentes. Si ninguna o varias tienen una selección, el estado devuelve una lista vacía y la consulta de diseño distingue `selection_required` de `ambiguous`. Se conserva el contexto propio de los encargos del chat. Abrir Inicio invalida el contexto implícito anterior, incluso si luego se vuelve al mismo frame.
+
 - Panel Dev y overlay diferidos en `editor/features/handoff/`: hover mide el DOM montado, anotaciones `devAnnotation` por capa y `devReady` solo frame. No son comentarios conversacionales. No se exportan; el overlay se oculta a zoom <0.5. `expectedDev` compara metadatos bajo batch.
 - Historial → Comparar versiones lee snapshots privados por WS `history:request` (`snapshot`), máximo 12 MiB cada uno. Dos versiones o guardada/actual; visual mediante exportador compartido en iframe sin scripts/red y código React/CSS. No restaura, no reemplaza el store vivo. Antes/después de un encargo usa versiones nombradas.
 - `core/handoff/` importa/exporta globals.css, Style Dictionary y DTCG/W3C; nunca evalúa código. Panel Dev revisa conflictos antes de aplicar un batch único; `expectedVariables`/`expectedThemes` se comparan dentro del candado. `sendConfirmedOps` usa `ops:result` y retiene borrador ante error.

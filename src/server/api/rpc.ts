@@ -3,7 +3,7 @@ import { createProposalPreviewRpc, type ProposalIdentity, type ProposalRenderer 
 import { isDeepStrictEqual } from "node:util";
 import { createDocumentDelta } from "../../core/operations/documentDelta.ts";
 import { readNodeData, nodeDataTextMatches } from "../../core/model/dataRead.ts";
-import { EDITOR_CONTEXT, type EditorContextScope } from "../collaboration/context.ts";
+import { EDITOR_CONTEXT, type EditorContextScope, type EditorView } from "../collaboration/context.ts";
 import { createCodeRpc, CODE_ABORT } from "./codeRpc.ts";
 import { createCodeRuntime } from "../code/runtime.ts";
 import type { CodeRuntime } from "../code/types.ts";
@@ -39,6 +39,7 @@ import { safeFont } from "../../core/render/style.ts";
 import { availableWeights, fontSource, fontWeightChoices, hasItalic, usedFonts } from "../../core/render/typography.ts";
 import { applyVariablesPatch, type ThemeAxisInput, type VariablesPatch } from "../../core/model/themes.ts";
 import { findResolved } from "../../core/render/resolve.ts";
+import { treeIndex } from "../../core/model/treeIndex.ts";
 import { components, locate, truncate, walk } from "../../core/model/tree.ts";
 import { DEFAULT_EXPORT, EXPORT_FORMATS, EXPORT_MIME, type ExportFormat, type JavDocument, type JavNode, type JavPage, type RasterFormat, type Variable } from "../../core/model/types.ts";
 import { imagesToPdf, type PdfPage } from "../../core/export/pdf.ts";
@@ -67,6 +68,7 @@ import type { DocStore } from "../storage/documents.ts";
 import { createPptxExporter, PPTX_ABORT } from "./pptxRpc.ts";
 import { pptxDocumentJson } from "../../core/export/pptxScene.ts";
 import { createDocLocks, type Exclusive } from "./docLocks.ts";
+import { createDesignContext } from "./designContext.ts";
 import { importDocumentForAgent, isAgentImport } from "./documentImport.ts";
 import { captureLayoutOf, selectionDetails, tokensSummary } from "./agentSummaries.ts";
 import { conciseBudget, conciseNode, conciseTokens, detailOf } from "./conciseView.ts";
@@ -80,7 +82,8 @@ import { conciseBudget, conciseNode, conciseTokens, detailOf } from "./conciseVi
 export interface EditorBridge {
   connected(): boolean;
   nativeConnected?(): boolean;
-  request(type: string, payload: Record<string, unknown>, timeoutMs?: number, signal?: AbortSignal): Promise<unknown>;
+  views?(): EditorView[];
+  request(type: string, payload: Record<string, unknown>, timeoutMs?: number, signal?: AbortSignal, windowId?: string): Promise<unknown>;
 }
 
 /** Carga de `bridge.request("screenshot", …)`. */
@@ -431,6 +434,7 @@ export type Rpc = Record<string, Handler>;
 
 /** Guardas por firma (`GuardSources`: `zoneOf`, `groupDocOf`, `readOnlyOf`, del runner) y dependencias de main.ts. */
 export interface RpcOptions extends GuardSources {
+  exportsAllowedOf?: (agent:string) => boolean;
   proposalIdentityOf?: (agent: string) => ProposalIdentity;
   proposalRenderer?: ProposalRenderer;
   proposalFonts?: CacheOnlyFonts;
@@ -573,7 +577,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     // Las páginas grandes requieren clonar y rasterizar el árbol completo, aunque el lienzo esté virtualizado.
     let nodes = 0;
     walk(page.children, () => { nodes++; });
-    const shot = await bridge.request("screenshot", payload, nodes > 10_000 ? 120_000 : 20_000);
+    const shot = await bridge.request("screenshot", payload, nodes > 10_000 ? 120_000 : 20_000, undefined, scopeOf(p)?.windowId);
     if (!shot || typeof shot !== "object" || Array.isArray(shot)) throw new Error("el editor no devolvió una captura");
     if (store.active !== source) throw new Error("se cambió de documento durante la captura");
     // `page` de la página capturada, para el texto del MCP («página «X»: {w}×{h}px»).
@@ -654,6 +658,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
   };
 
   const rpc: Rpc = {
+    getDesignContext: createDesignContext({store,bridge,guards,options,exclusive,icons:iconResolverFor}),
     ...createProposalPreviewRpc({ store, guards, exclusive,
       identityOf: options.proposalIdentityOf, render: options.proposalRenderer, fonts: options.proposalFonts,
       prepare: async (before, p) => {
@@ -760,10 +765,19 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     async getState(p) {
       const id = docId(p);
       const doc = await store.get(id);
-      const page = pageFor(doc, id, p);
       const scope = scopeOf(p);
-      const active = scope?.docId === id ? pageFor(doc, id, { ...p, page: scope.pageId }) : pageById(doc, store.activePage(id)) ?? doc.pages[0];
-      const selection = scope?.docId === id ? scope.selection.filter(nodeId => !!findResolved(doc, nodeId)) : id === store.active ? store.selection : [];
+      // Igual que getDesignContext, solo una ventana visible con selección puede dar un destino implícito.
+      const selected = !scope && id === store.active
+        ? bridge.views?.().filter(view => view.docId === id && !view.home && view.selection.length)
+        : undefined;
+      const view = selected?.length === 1 ? selected[0] : undefined;
+      const active = scope?.docId === id ? pageFor(doc, id, { ...p, page: scope.pageId })
+        : pageById(doc, view?.pageId ?? store.activePage(id)) ?? doc.pages[0];
+      const page = pageParam(doc, p, active.id);
+      const ids = scope?.docId === id ? scope.selection
+        : selected ? view?.selection ?? [] : !scope && id === store.active ? store.selection : [];
+      // El árbol puede haber cambiado antes de que llegue la selección actualizada por el WS.
+      const selection = ids.filter(nodeId => nodeId.includes("/") ? !!findResolved(doc, nodeId) : !!treeIndex(doc).node(nodeId));
       if (detailOf(p.detail) === "concise") {
         // Sin librerías (no lee el índice), componentes ni valores de tokens: solo para orientarse.
         const roots = page.children.slice(0, CONCISE_LIMITS.topLevel);

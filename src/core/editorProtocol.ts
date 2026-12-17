@@ -3,12 +3,15 @@
  * cumplir igual (el servidor valida, el editor no manda lo que se rechazaría).
  */
 
+/** Estado del archivo correspondiente a la revisión publicada al editor. */
+export type DocumentSaveStatus = "pending" | "saved" | "failed";
+
 /** Escrituras directas del diseño que la descarga espera antes de fijar su revisión. */
 const documentWrites = new Set([
   "ops", "undo", "redo", "kit", "variables", "fonts", "library:action",
   "assets:generate", "assets:stockInsert", "assets:icon", "assets:process",
   "agent:revert", "agent:pickVariant", "agent:launch", "web:import", "capture:take",
-  "create", "open", "doc:import", "doc:rename", "doc:delete", "doc:duplicate",
+  "create", "open", "doc:import", "doc:rename", "doc:delete", "doc:trash", "doc:duplicate",
 ]);
 
 export function isEditorDocumentEdit(type: unknown, body: { action?: unknown; operation?: unknown; keepAlive?: unknown; grants?: unknown; accept?: unknown } = {}) {
@@ -48,9 +51,10 @@ export const MAX_IMPORT_DROPPED = 50;
 /** Capturas (u otras peticiones) que el servidor puede tener pedidas al editor a la vez. */
 export const MAX_PENDING_CAPTURES = 16;
 
-export type DocumentAction = "rename" | "duplicate" | "delete";
-/** `doc:rename`, `doc:duplicate`, `doc:delete` → acción. */
-export const DOCUMENT_ACTIONS: Readonly<Record<`doc:${DocumentAction}`, DocumentAction>> = { "doc:rename": "rename", "doc:duplicate": "duplicate", "doc:delete": "delete" };
+export type DocumentAction = "rename" | "duplicate" | "delete" | "trash" | "reveal";
+export const DOCUMENT_ACTIONS: Readonly<Record<`doc:${DocumentAction}`, DocumentAction>> = {
+  "doc:rename": "rename", "doc:duplicate": "duplicate", "doc:delete": "delete", "doc:trash": "trash", "doc:reveal": "reveal",
+};
 
 /** Con el hilo trabajando: `queue` lo deja en cola (por defecto en el servidor) e `interrupt` corta el turno y lo envía ya. */
 export type Delivery = "queue" | "interrupt";

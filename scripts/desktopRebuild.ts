@@ -45,7 +45,8 @@ export async function waitForDesktop(startupFile: string, expected: { buildId: s
     status = startupStatus(report, null, expected);
     if (status === "identity-mismatch" || status === "launch-failed") break;
     health = null;
-    if (report && Number.isInteger(report.port) && report.port >= 1024 && report.port <= 65535) {
+    if (report && report.phase !== "starting" && report.serverPid !== null &&
+        Number.isInteger(report.port) && report.port >= 1024 && report.port <= 65535) {
       try {
         const response = await fetch(`http://127.0.0.1:${report.port}/api/health`, { signal: AbortSignal.timeout(Math.max(1, Math.min(800, deadline - Date.now()))), redirect: "error" });
         health = response.ok ? await response.json() : null;

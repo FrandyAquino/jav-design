@@ -1,0 +1,16 @@
+@font-face { font-family:"Inter Tight"; src:url("./fonts/inter-tight-latin-wght-normal.woff2") format("woff2"); font-weight:100 900; font-display:swap; }
+.theme {
+  --paper:#f0f0f2; --ink:#161924; --secondary:#6b6d75; --muted:#8e9098; --line:#c4c5cb; --stage:#e9e9ec; --skeleton:#e1e2e6;
+  --orange:#e8572a; --wash:#f7eae3; --light:#fff; --shade:#1619242e; --deep:#16192433; --ambient:#1619241a;
+  --glass:#ffffffa8; --raised:white; --primary:linear-gradient(#3b3e4b,#161924); --primary-text:white; --ok:#219e58;
+  --inset:inset 2px 2px 4px var(--shade),inset -2px -2px 4px var(--light);
+  --small:-3px -3px 6px var(--light),3px 3px 6px var(--shade);
+  --tiny:-2px -2px 4px var(--light),2px 2px 4px var(--shade);
+  --panel:-6px -6px 16px var(--light),6px 6px 16px var(--shade);
+  font:400 12px/15px "Inter Tight",Inter,sans-serif; font-variant-numeric:tabular-nums;
+}
+:global(body[data-jav-theme=dark]) .theme {
+  --paper:#17181d; --ink:#ecedef; --secondary:#a3a5ad; --muted:#797c86; --line:#3c3e47; --stage:#111216; --skeleton:#24262d;
+  --orange:#f26a3d; --wash:#2c1e18; --light:#ffffff12; --shade:#000a; --deep:#0008; --ambient:#0006;
+  --glass:#ffffff30; --raised:#2c2e36; --primary:linear-gradient(#fff,#d9dae0); --primary-text:#111216; --ok:#30d18b;
+}

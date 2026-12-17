@@ -152,9 +152,15 @@ type AxisDialog = { kind: "axis" } | { kind: "mode"; id: string } | null;
  * Botón «…» de la cabecera de un eje: Renombrar eje, Añadir modo, Borrar eje.
  * `autoRename` abre el diálogo de renombrar al montarse (eje recién creado).
  */
-export function AxisMenu({ axis, autoRename = false }: { axis: ThemeAxis; autoRename?: boolean }) {
+export function AxisMenu({ axis, autoRename = false, onAutoRename }: { axis: ThemeAxis; autoRename?: boolean; /** Avisa cuando el diálogo pedido con `autoRename` ya está abierto. */ onAutoRename?: () => void }) {
   const axes = useEditor((s) => s.doc?.themes);
   const [dialog, setDialog] = useState<AxisDialog>(autoRename ? { kind: "axis" } : null);
+  const announced = useRef(false);
+  useEffect(() => {
+    if (!autoRename || announced.current) return;
+    announced.current = true;
+    onAutoRename?.();
+  }, [autoRename, onAutoRename]);
   const first = axis.modes[0]?.name ?? "el primer modo";
   const full = axis.modes.length >= MAX_MODES;
 

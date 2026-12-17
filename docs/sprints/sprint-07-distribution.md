@@ -7,7 +7,23 @@ Sprint 7 añade `npm run cli -- -i in.jav -o out.jav -p "…"`, `npm run cli:bui
 `npm run desktop:matrix` distingue soporte declarado de validación nativa. La extensión se construye con
 `npx tsx scripts/build-extension.ts --vsix` y se comprueba con `scripts/smoke-extension.ts` (Cursor/Insiders).
 
+El servidor de escritorio usa el módulo nativo de Turso/libSQL instalado para el destino. El build copia las dependencias disponibles de `@libsql` y el empaquetador avisa si falta el binario del destino. En ese caso Inicio conserva el índice en memoria. La extensión IDE mantiene su entrada directa y omite la lectura del índice nativo al listar.
+
+El menú Archivo y ⌘N o Ctrl+N comunican `jav:new-document` al renderer. Inicio abre su selector y el editor usa el diálogo de documento. Solo la confirmación crea un archivo.
+
+### Papelera y carpeta de proyectos
+
+El servidor comunica `doc:native-files` al socket nativo cuando está disponible el canal de archivos del padre y no se trata de una sesión IDE. El renderer pierde la capacidad al desconectarse. El servidor comprueba el socket en cada operación y revalida el documento en su candado. `server/documentFileIpc.ts` y `desktop/documentFileBridge.ts` solo aceptan ids de documentos y referencias correlacionadas. El padre fija la carpeta, rechaza enlaces y verifica la identidad del archivo antes de moverlo.
+
+Mostrar en carpeta invoca `shell.showItemInFolder`. La Papelera invoca `shell.trashItem` después de comprobar el nombre, los trabajos activos y las ediciones pendientes. Si falla no se intenta eliminar el documento. La limpieza del historial privado solo tiene lugar tras la confirmación del movimiento. Recuperar el archivo de la Papelera no restaura el historial. Si era el último proyecto, el servidor prepara un documento en blanco para mantener un documento activo.
+
 ### Módulos de Sprint 7
+
+El registro de solo lectura se controla desde Ajustes generales. `desktop/mcpBridge.ts` y `desktop/mcpRegistration.ts` limitan la gestión a acciones cerradas y confirmación macOS. La instancia se resuelve mediante un descriptor privado. El paquete incluye `server/handoff.mjs` y `server/mcp.mjs`. La CLI de desarrollo acepta `jav handoff --help`. [Clientes, alcance y retirada](../agents/design-handoff.md).
+
+El paquete usa el perfil MCP predeterminado. Las instancias desde fuentes guardan el suyo en `development/mcp` dentro del directorio privado. Si se proporciona `JAV_PRIVATE_DIR`, ese perfil explícito prevalece. La utilidad de Electron usa el perfil del paquete. La CLI de Node prefiere el paquete activo y, en su ausencia, el desarrollo. El destino se fija antes de empezar y una llamada fallida nunca se repite en otra instancia.
+
+El arnés `scripts/benchmark/desktopSession.ts` espera a que la carga inicial de Electron termine antes de navegar al editor. Conserva la identidad nativa de la URL inicial. Interrumpir la primera navegación durante `loadURL` provocaba `ERR_ABORTED` y perder la identidad deshabilitaba las operaciones exclusivas del escritorio.
 
 - `server/storage/historyFiles.ts` e `historyIndex.ts`: historial privado de DocStore; versiones mediante
   `api/versionsRpc.ts`, solo WS `history:request/result`. Restaurar exige revisión y respaldo duradero previo.
@@ -60,7 +76,9 @@ compilación. `build-identity.json` acompaña los recursos y fija hashes del mai
 PID principal/servidor, puerto real y carga del renderer. Cada proceso nativo asigna un identificador de conexión a su ventana y lo transporta al WebSocket; otra pestaña no satisface esa conexión. `scripts/desktopRebuild.ts` cruza esa evidencia con
 `/api/health` (`buildId`, `pid`, `desktopPid`, `instance`, `editorConnected`, `nativeRendererConnected`). La apertura deja
 `.factory/desktop-rebuild/launch-*/receipt.json`, `startup.json` y `desktop.log`; no contiene documentos ni credenciales.
-Las solicitudes HTTP tienen plazo y el comando termina con código distinto de cero si no acredita readiness:
+Durante `starting` el puerto provisional aún puede ser de otro proceso. La comprobación HTTP espera al PID del servidor. Tras `did-finish-load`, solo una navegación principal a otro documento invalida la carga de la ventana. Los iframes de las miniaturas de Inicio también emiten `did-start-loading`, por eso se usa `did-start-navigation` con `isMainFrame` y `!isSameDocument`. Cerrar la ventana o perder el renderer sigue invalidando el estado. El smoke empaquetado exige `afterHomePreview: ready` después de leer una miniatura real.
+
+Las solicitudes HTTP tienen plazo. El comando termina con código distinto de cero si no acredita la carga.
 
 - `ready`: identidad coincidente, renderer cargado y su conexión nativa activa; no equivale a QA visual o funcional completo.
 - `server-ready-editor-not-connected`: HTTP del servidor correcto está listo, pero falta carga/conexión del renderer.

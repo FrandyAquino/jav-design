@@ -32,8 +32,11 @@ export function AppearanceSection({ id, node }: { id: string; node: JavNode }) {
     setSplit(!split);
   };
 
+  const radius = sharedRadius(node.radius);
+  // Plegada por defecto (Pen ha4WG · Estado 6): el resumen dice lo esencial sin abrirla.
+  const summary = `${Math.round((node.opacity ?? 1) * 100)} %${rounded ? ` · radio ${radius === undefined && node.radius !== undefined ? "mixto" : (radius ?? 0)}` : ""}`;
   return (
-    <Section title="Apariencia">
+    <Section title="Apariencia" defaultOpen={false} summary={summary}>
       <Grid>
         {rounded && (
           <div className="flex min-w-0 items-center gap-1">

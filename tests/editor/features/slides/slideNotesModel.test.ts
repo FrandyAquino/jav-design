@@ -25,3 +25,11 @@ test("notesCounter aparece desde 4500 y avisa desde 4800", () => {
   assert.deepEqual(notesCounter(4620), { label: "4.620 / 5.000", warn: false });
   assert.equal(notesCounter(4800)?.warn, true);
 });
+
+test("notesWords cuenta palabras para la cabecera «Notas del orador»", async () => {
+  const { notesWords } = await import("../../../../src/editor/features/slides/slideNotesModel.ts");
+  assert.equal(notesWords(""), "0 palabras");
+  assert.equal(notesWords("   \n "), "0 palabras");
+  assert.equal(notesWords("Hola"), "1 palabra");
+  assert.equal(notesWords(" Hola,\n\tqué  tal "), "3 palabras");
+});

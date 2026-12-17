@@ -2,7 +2,11 @@
 
 Refinamiento posterior a la observación «se ve muy básico». Se sustituyen las tarjetas dominadas por iconos por contenido visual real: proyecto destacado compacto, galería de archivos, sistemas publicados y kits con vistas previas. La cabecera mínima y los flujos de proyectos siguen vigentes.
 
-## Composición
+## Inicio actualizado
+
+La composición vigente se describe en [funcionalidades del editor](../sprints/editor-features.md#inicio) y [rendimiento](../sprints/performance.md#inicio-y-línea-de-tiempo). Las medidas de la franja, el bundle y el total de pruebas de este documento pertenecen a la galería anterior.
+
+## Composición original
 
 El proyecto más reciente ocupa una franja de 220 px y no se repite en la galería. Nombre, fecha y acción viven fuera de la miniatura; los iframes no están dentro de botones. Las tarjetas admiten clic sobre su superficie y foco visible. Los diseños vacíos y los errores de preview son estados distintos. Se conserva Google Sans Flex y la marca cálida de Jav.
 

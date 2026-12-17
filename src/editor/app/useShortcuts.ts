@@ -109,7 +109,7 @@ export function useShortcuts() {
 
       if (e.key === "?" && !mod && !e.altKey) {
         e.preventDefault();
-        useEditor.setState({ shortcutsOpen: true });
+        if (!e.repeat) useEditor.setState({ shortcutsOpen: true });
       } else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
         e.preventDefault();
         openContextMenuAtSelection("canvas");

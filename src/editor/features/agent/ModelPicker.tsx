@@ -1,4 +1,4 @@
-import { Brain, Check, ChevronDown, Search, Settings2 } from 'lucide-react';
+import { Brain, Check, ChevronDown, ChevronRight, Globe, Info, Search, Settings2, SlidersHorizontal, WandSparkles, Zap } from 'lucide-react';
 import { lazy, Suspense, useId, useMemo, useRef, useState } from 'react';
 import type { AgentProvider } from '../../../core/agents/chat.ts';
 import { CAPABILITIES, type AgentSettings, type ProviderCapabilities } from '../../../core/agents/settings.ts';
@@ -37,10 +37,10 @@ export function ModelPicker(props: Props) {
   apiVisible.current = apiOpen;
   const wrap = useRef<HTMLDivElement>(null);
   return <div ref={wrap} className={`jav-model-picker ${compact ? 'jav-model-picker-compact' : ''} ${className}`}>
-    <Popover side="top" align="left" anchored role="dialog" label="Modelo y esfuerzo" className="jav-model-popover w-[304px] max-w-[calc(100vw-16px)]" trigger={open => <button type="button" aria-label={`${name}: ${model} · esfuerzo ${effort.toLocaleLowerCase()}`} data-tip={`${providerName(provider)} · ${model}. Se aplica al próximo mensaje.`} data-jav-model-trigger className={`${arcComposer.modelChip} jav-model-trigger ${open ? 'bg-field' : ''}`}><span data-model className="min-w-0 flex-1 truncate">{model}</span><ChevronDown size={12} aria-hidden /></button>}>
+    <Popover side="top" align="left" anchored role="dialog" label="Modelo y esfuerzo" className="jav-agent-menu jav-model-popover w-[306px] max-w-[calc(100vw-16px)]" trigger={open => <button type="button" aria-label={`${name}: ${model} · esfuerzo ${effort.toLocaleLowerCase()}`} data-tip={`${providerName(provider)} · ${model}. Se aplica al próximo mensaje.`} data-jav-model-trigger className={`${arcComposer.modelChip} jav-model-trigger ${open ? 'bg-field' : ''}`}><span data-model className="min-w-0 truncate">{model}</span><ChevronDown size={12} aria-hidden /></button>}>
       {close => <ModelMenu {...props} caps={caps} onConfigure={() => { close(); setApiMounted(true); setApiOpen(true); }} close={close} />}
     </Popover>
-    {!compact && caps.efforts.length > 0 && <Popover side="top" align="left" anchored label="Esfuerzo del próximo mensaje" className="jav-effort-popover w-[272px] max-w-[calc(100vw-16px)]" trigger={open => <button type="button" aria-label={`Esfuerzo: ${effort}`} data-tip="Esfuerzo de razonamiento para el próximo mensaje" className={`${arcComposer.modelChip} jav-effort-trigger ${open ? 'bg-field' : ''}`}><Brain size={13} aria-hidden /><span>{effort}</span><ChevronDown size={11} aria-hidden /></button>}>
+    {!compact && caps.efforts.length > 0 && <Popover side="top" align="left" anchored label="Esfuerzo del próximo mensaje" className="jav-agent-menu jav-effort-popover w-[292px] max-w-[calc(100vw-16px)]" trigger={open => <button type="button" aria-label={`Esfuerzo: ${effort}`} data-tip="Esfuerzo de razonamiento para el próximo mensaje" className={`${arcComposer.modelChip} jav-effort-trigger ${open ? 'bg-field' : ''}`}><Globe size={12} aria-hidden /><span>{effort}</span><ChevronDown size={12} aria-hidden /></button>}>
       {close => <EffortControl caps={caps} value={settings.effort} onChange={value => { props.onChange({ ...settings, effort: value }); close(); }} />}
     </Popover>}
     {apiMounted && <Suspense fallback={<span role="status" className="sr-only">Abriendo proveedores…</span>}><ApiProvidersDialog open={apiOpen} onExitComplete={() => { if (!apiVisible.current) setApiMounted(false); }} returnFocus={() => wrap.current?.querySelector<HTMLButtonElement>("[data-jav-model-trigger]")?.focus()} onClose={() => setApiOpen(false)} onSaved={id => { if (!props.lockedTo || props.lockedTo === 'api') props.onPickModel('api', id); }} /></Suspense>}
@@ -51,7 +51,8 @@ function ModelMenu({ caps, onConfigure, close, ...props }: Props & { caps: Provi
   const providers = useEditor(state => state.providers);
   const capabilities = useEditor(state => state.capabilities);
   const [query, setQuery] = useState('');
-  const [active, setActive] = useState(0);
+  // Sin mover el puntero ni las flechas, la opción activa es la elegida (ya en relieve): nada más se ilumina.
+  const [active, setActive] = useState<number | null>(null);
   const id = useId();
   const list = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -63,7 +64,8 @@ function ModelMenu({ caps, onConfigure, close, ...props }: Props & { caps: Provi
       reason: locked ? 'Abre otra conversación para cambiar de proveedor' : !provider.available && provider.id !== 'api' ? `${providerName(provider.id)} no está instalado` : 'needsKey' in model && model.needsKey ? 'Añade la clave en Proveedores por API' : null,
     }));
   }), [providers, capabilities, props.compact, props.lockedTo, query]);
-  const selected = Math.min(active, Math.max(0, options.length - 1));
+  const current = options.findIndex(option => props.provider === option.provider && props.settings.model === option.id);
+  const selected = Math.min(active ?? Math.max(0, current), Math.max(0, options.length - 1));
   const choose = (index: number) => {
     const option = options[index];
     if (!option || option.reason) { search.current?.focus(); return; }
@@ -73,42 +75,63 @@ function ModelMenu({ caps, onConfigure, close, ...props }: Props & { caps: Provi
     else close();
   };
   return <div className="jav-model-menu">
-    <div className="jav-chat-menu-heading"><span>Modelo</span><p>Para tu próximo mensaje</p></div>
-    <label className="jav-model-search"><Search size={14} aria-hidden /><input ref={search} autoFocus role="combobox" aria-expanded="true" aria-controls={`${id}-list`} aria-autocomplete="list" aria-activedescendant={options[selected] ? `${id}-${selected}` : undefined} aria-label="Buscar modelos" data-jav-model-search value={query} placeholder="Buscar modelo o proveedor" onChange={event => { setQuery(event.target.value); setActive(0); }} onKeyDown={event => {
+    <div className="jav-am-head"><span>Modelo</span><p>Para tu próximo mensaje</p></div>
+    <div className="jav-am-search-wrap"><label className="jav-am-search"><Search size={13} aria-hidden /><input ref={search} autoFocus role="combobox" aria-expanded="true" aria-controls={`${id}-list`} aria-autocomplete="list" aria-activedescendant={options[selected] ? `${id}-${selected}` : undefined} aria-label="Buscar modelos" data-jav-model-search value={query} placeholder="Buscar modelo o proveedor" onChange={event => { setQuery(event.target.value); setActive(0); }} onKeyDown={event => {
       if (event.key === 'Enter') { event.preventDefault(); choose(selected); return; }
       const next = event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1 : event.key === 'ArrowDown' ? Math.min(options.length - 1, selected + 1) : event.key === 'ArrowUp' ? Math.max(0, selected - 1) : -1;
       if (next >= 0) { event.preventDefault(); setActive(next); list.current?.querySelector(`[id=${JSON.stringify(`${id}-${next}`)}]`)?.scrollIntoView({ block: 'nearest' }); }
-    }} /></label>
-    <div ref={list} id={`${id}-list`} role="listbox" aria-label="Modelos disponibles" className="max-h-[260px] overflow-y-auto">
-      {options.map((option, index) => <div key={`${option.provider}-${option.id}`}>
-        {(index === 0 || options[index - 1]?.provider !== option.provider) && <p className="jav-model-provider-heading">{option.providerLabel}</p>}
-        <button type="button" role="option" id={`${id}-${index}`} aria-selected={props.provider === option.provider && props.settings.model === option.id} aria-disabled={!!option.reason} data-tip={option.reason || option.hint} tabIndex={-1} onPointerMove={() => setActive(index)} onClick={() => choose(index)} className={`jav-model-option ${selected === index ? 'bg-field' : ''}`}>
-          <span className="min-w-0 flex-1"><span className="block text-[12px] font-medium">{option.label}</span><span className="block text-[11px] text-muted">{option.reason || option.hint}</span></span>
-          {props.provider === option.provider && props.settings.model === option.id && <Check size={14} aria-hidden />}
-        </button>
-      </div>)}
+    }} /></label></div>
+    <div ref={list} id={`${id}-list`} role="listbox" aria-label="Modelos disponibles" className="jav-am-list max-h-[260px] overflow-y-auto">
+      {options.map((option, index) => {
+        const current = props.provider === option.provider && props.settings.model === option.id;
+        return <div key={`${option.provider}-${option.id}`} className="contents">
+          {(index === 0 || options[index - 1]?.provider !== option.provider) && <p className="jav-am-group">{option.providerLabel}</p>}
+          <button type="button" role="option" id={`${id}-${index}`} aria-selected={current} aria-disabled={!!option.reason} data-tip={option.reason || option.hint} data-active={selected === index || undefined} data-current={current || undefined} tabIndex={-1} onPointerMove={() => setActive(index)} onClick={() => choose(index)} className="jav-am-item jav-model-option">
+            <span className="jav-am-text"><span>{option.label}</span><span>{option.reason || option.hint}</span></span>
+            <span className="jav-am-check">{current && <Check size={14} aria-hidden />}</span>
+          </button>
+        </div>;
+      })}
     </div>
-    {!options.length && <p role="status" className="px-2.5 py-4 text-[12px] text-muted">No hay modelos que coincidan.</p>}
+    {!options.length && <p role="status" className="jav-am-empty">No hay modelos que coincidan.</p>}
     {props.compact && caps.efforts.length > 0 && <div className="mt-2 border-t border-line pt-2"><EffortControl caps={caps} value={props.settings.effort} onChange={effort => { props.onChange({ ...props.settings, effort }); close(); }} /></div>}
-    {!props.compact && <details className="jav-model-advanced"><summary>Ajustes avanzados</summary>
-      {caps.supportsBudget && <BudgetField value={props.settings.budgetUsd} onChange={budgetUsd => props.onChange({ ...props.settings, budgetUsd })} />}
-      {props.onAgentNames && <AgentNamesField value={props.agentNames ?? ''} onChange={props.onAgentNames} />}
-      <button type="button" className="jav-model-option text-[12px]" onClick={onConfigure}><Settings2 size={14} aria-hidden />Configurar proveedores por API…</button>
-    </details>}
+    {!props.compact && <>
+      <div className="jav-am-divider" role="separator" />
+      <details className="jav-model-advanced"><summary className="jav-am-item"><SlidersHorizontal size={14} aria-hidden className="jav-am-icon" /><span className="jav-am-text"><span>Ajustes avanzados</span></span><ChevronRight size={13} aria-hidden className="jav-am-chevron" /></summary>
+        {caps.supportsBudget && <BudgetField value={props.settings.budgetUsd} onChange={budgetUsd => props.onChange({ ...props.settings, budgetUsd })} />}
+        {props.onAgentNames && <AgentNamesField value={props.agentNames ?? ''} onChange={props.onAgentNames} />}
+        <button type="button" className="jav-am-item" onClick={onConfigure}><Settings2 size={14} aria-hidden className="jav-am-icon" /><span className="jav-am-text"><span>Configurar proveedores por API…</span></span></button>
+      </details>
+    </>}
   </div>;
 }
 
+/** Alto de cada barra del esfuerzo (Pen · «Effort Bars»): de 14 a 64 px en escalones iguales, sea cual sea el número de niveles. */
+const barHeight = (index: number, count: number) => Math.round(count <= 1 ? 64 : 14 + (50 * index) / (count - 1));
+
 function EffortControl({ caps, value, onChange }: { caps: ProviderCapabilities; value: string | null; onChange: (value: string | null) => void }) {
   const options = [{ id: null, label: 'Auto' }, ...caps.efforts];
+  const at = options.findIndex(option => option.id === value);
+  const current = options[at] ?? options[0]!;
   return <div role="group" aria-label="Esfuerzo" className="jav-effort-control">
-    <div className="jav-chat-menu-heading"><span>Esfuerzo de razonamiento</span><p>Para tu próximo mensaje</p></div>
+    <div className="jav-effort-head">
+      <div className="jav-am-head"><span>Esfuerzo de razonamiento</span><p>Para tu próximo mensaje</p></div>
+      <span className="jav-effort-value">{current.id === null && <WandSparkles size={11} aria-hidden />}{current.label}</span>
+    </div>
+    {/* Pen · «Effort Track»: cada nivel es una barra más alta; hasta el elegido se rellena. Auto no fija nivel. */}
     <div role="menu" aria-label="Niveles de esfuerzo" className="jav-effort-levels" onKeyDown={event => {
       if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
       const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button')];
       const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
       const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : (index + (event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1) + buttons.length) % buttons.length;
       event.preventDefault(); event.stopPropagation(); buttons[next]?.focus();
-    }}>{options.map(option => <button type="button" role="menuitemradio" aria-checked={value === option.id} key={option.id ?? 'auto'} onClick={() => onChange(option.id)} className="jav-effort-level">{option.label}</button>)}</div>
-    <p className="jav-chat-menu-footnote">Más esfuerzo puede aumentar el tiempo de respuesta.</p>
+    }}>{options.map((option, index) => <button type="button" role="menuitemradio" aria-checked={value === option.id} key={option.id ?? 'auto'} data-filled={index > 0 && at > 0 && index <= at || undefined} onClick={() => onChange(option.id)} className="jav-effort-level">
+      {index === 0
+        ? <span aria-hidden className="jav-effort-bar jav-effort-auto"><WandSparkles size={16} /></span>
+        : <span aria-hidden className="jav-effort-bar" style={{ height: barHeight(index - 1, options.length - 1) }} />}
+      {option.label}
+    </button>)}</div>
+    <div aria-hidden className="jav-effort-axis"><Zap size={12} /><span>Más rápido</span><span>Más profundo</span><Brain size={12} /></div>
+    <p className="jav-effort-note"><Info size={13} aria-hidden />Auto deja el nivel al agente. Más esfuerzo puede aumentar el tiempo de respuesta.</p>
   </div>;
 }

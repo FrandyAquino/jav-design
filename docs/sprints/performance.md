@@ -2,6 +2,32 @@
 
 Documento autoritativo de esta área, movido desde `AGENTS.md` (que conserva el resumen, las reglas transversales y la seguridad). Si cambias el área, actualiza este archivo en el mismo cambio.
 
+## Inicio y línea de tiempo
+
+La pantalla en `src/editor/features/home/` solicita `getHomeSummary` al recibir el listado del editor. Los cambios de búsqueda, intervalo y selección son locales. La galería monta 24 proyectos por tanda. La línea de tiempo monta hasta tres grupos con un máximo de cuatro portadas por pila y conserva la selección durante la navegación por teclado. Las miniaturas mantienen su caché de 6 MiB y el límite de dos solicitudes simultáneas. El editor usa Inter Tight local en esta pantalla.
+
+`HomeIndex` guarda en el directorio privado una base libSQL por carpeta de trabajo. Conserva id, nombre de presentación para proyectos ordinarios, firma de archivo, fecha, conteos, ids de kits y dimensiones disponibles. El listado del WS comprueba tipo, tamaño y firma antes de usar una fila. Los documentos abiertos y las ediciones pendientes tienen prioridad. El resto de consumidores de `DocStore.list()` mantiene la validación habitual, incluida la lectura de librerías. Si el módulo nativo o la base fallan, la sesión puede usar memoria y volver a leer los archivos.
+
+El RPC admite un objeto vacío del editor del mismo origen. Revisa hasta 8192 entradas y 512 proyectos, con 16 consultas de archivo concurrentes como máximo. El resumen da cifras de uso solo si cubre la carpeta completa. Las filas que faltan se completan en segundo plano y la interfaz admite hasta dos reconsultas. El índice agrupa las escrituras en una transacción y conserva los cambios si otro proceso bloquea temporalmente la base. Un cambio incompatible del formato exige incrementar la versión de la base.
+
+Verificación con `tests/server/storage/homeIndex.test.ts`, `tests/editor/features/home/timelineModel.test.ts`, `scripts/check-workspace-home.ts` y `scripts/check-home-previews.ts`. Se usan documentos y perfiles de prueba independientes.
+
+### Biblioteca de Proyectos
+
+El módulo de Proyectos se carga bajo demanda. Recientes y Proyectos reutilizan el mismo resumen por versión del listado. Filtrar, seleccionar y ordenar son operaciones locales. Las tarjetas aparecen en tandas de 24. Las miniaturas y el inspector comparten la misma clave de vista previa. Se cuentan las capas durante el recorrido acotado existente y se comunica el listado de hasta 64 páginas con la misma respuesta. Una proyección incompleta no presenta un conteo truncado como si fuera exacto.
+
+### Catálogo de Sistemas
+
+La sección, la vista previa y el importador se cargan en tres módulos diferidos. Al entrar se piden en paralelo los metadatos de kits y las librerías locales. Los filtros se aplican en memoria. Las 15 muestras del catálogo no solicitan renders de kits. La galería de librerías publicadas y las vistas de demostraciones usan el presupuesto compartido de `DocumentPreview`. Arc usa controles de muestra locales. Las pruebas comparan los conteos ligeros con las unidades publicables del catálogo completo.
+
+La comprobación de Deshacer usa los identificadores de vínculos guardados durante el listado validado solo si la firma del archivo coincide. Para el resto lee los archivos regulares con tamaño acotado. Antes de retirar el sistema vuelve a comprobar que la petición sigue vigente y deja diez segundos de margen frente al plazo de un minuto del cliente.
+
+### Índice de Buscar
+
+El servidor conserva en libSQL los nombres e identificadores validados durante el listado. La lectura `getHomeSearchIndex` es exclusiva del editor del mismo origen. Admite hasta 64 destinos por proyecto y 2048 en total. La respuesta indica cobertura parcial si se alcanza un límite o falta una parte del inventario. Los lectores concurrentes comparten la petición y el servidor interrumpe el recorrido al cancelar el último lector.
+
+Recientes solicita el índice al iniciar una búsqueda, conserva los datos de proyectos con versión vigente y filtra en memoria. La búsqueda por nombre y fecha sigue disponible si el índice de destinos falla. Los resultados por fecha aceptan términos de al menos tres caracteres, entre ellos el prefijo de un mes y el año. El buscador controla la coincidencia seleccionada por id y reutiliza las vistas previas con el límite habitual de dos solicitudes simultáneas.
+
 ## Rendimiento de edición y agentes · 2026-11-20
 
 - CI interactiva: `.github/workflows/performance.yml` instala Chrome fijo y ejecuta `check-interactive-performance.ts` con presupuestos de `scripts/benchmark/interactiveBudgets.json`. Fixture sintético, selecciones 5/10/20, recuadro, arrastre temporal y envío con captura/proveedor falso. Un reporte incompleto o sin diagnósticos correlacionados falla. Mantener separado este job de la suite que oculta Chrome; detalle en `docs/qa/interactive-performance-ci.md`.
@@ -44,6 +70,26 @@ Documento autoritativo de esta área, movido desde `AGENTS.md` (que conserva el 
 ## Chrome del editor: paneles y bordes · 2026-12-14
 
 `<main>` es una capa contenida y los bordes de los paneles se arrastran sin estado de React ni redimensionar el lienzo hasta soltar. Medidas, causa y lo pendiente (pestañas, `Layerize`) en `docs/perf/CHROME.md`; sonda en `scripts/perf/panel-probe.ts`.
+
+## Captura para implementar un frame
+
+La captura versionada comparte la espera acotada de pintura de `screenshot.ts`. El editor informa de la última etapa al socket que solicitó la captura. El servidor usa su propio reloj para tiempos de cola, revisión, pintura, montaje, recursos y raster. Los mensajes tardíos no cambian de destinatario. La vista previa tiene un límite de 1568 px por lado. La comparación exige escala 1× y rechaza una referencia reducida. Evidencia reproducible en `scripts/check-design-handoff.ts`.
+
+En `scripts/qa-selection-raster.ts`, la escena sintética fija la cámara a 1× y comprueba que el frame de 680 × 500 más 16 px de margen por lado mide 712 × 532. Con el ajuste automático, el redondeo a veces restaba un píxel a la imagen y variaba el suavizado de la máscara. Los documentos opcionales conservan su encuadre. La escala fraccionaria se comprueba por separado en `scripts/qa-large-export.ts`.
+
+### Exportación canónica por tramos
+
+En `screenshot.ts`, cada grupo de raíces conserva la región en píxeles CSS de la pasada única. El lienzo trunca el tamaño final una vez. `paintRasterLayer` dibuja cada SVG decodificado sobre el mismo lienzo, sin meter un PNG de lo anterior dentro del siguiente SVG. Solo la primera capa lleva el fondo. La planificación de `captureLayers.ts` mantiene juntas las raíces que leen el fondo y las que dependen del orden de pintura. Cancelar libera los recursos sin intentar otra división.
+
+El 16 de diciembre de 2026, la comparación con la compilación anterior en Chrome 158 conservó las once salidas canónicas de una sola pasada. En el caso de contexto 2×, la región de 960 × 800 se limita a 1568 × 1306. Reconstruir su altura CSS a partir de esos 1306 px cambiaba el encuadre. Con la caja original, las diferencias entre pasadas bajaron de 279 859 píxeles a cero.
+
+El documento sintético de 50 000 nodos se crea desde `blankDocument`. La huella cambió por los tres tokens de contraste de `fb6da004`. Restaurar sus valores anteriores solo en memoria reproduce la huella antigua. El banco fija la nueva huella del documento entero y exige además 5000 pantallas y 50 865 nodos.
+
+Para WebP, `scripts/qa-large-export.ts` comprueba que cada archivo coincide byte a byte con la recodificación independiente del PNG correspondiente a calidad 0,92. Usa `exportImage` porque el PNG de `jav_screenshot` lleva otro tope. Los PNG de ambas modalidades deben coincidir en tamaño y diferir como máximo en el 0,2 % de los píxeles, con Δ ≤ 32 por canal.
+
+En la escena de 2800 × 1900 y 40 elementos por tramo, el criterio anterior contaba también los cambios que acercan la salida al original. El informe mantiene el recuento bruto y avisa en consola y en `warnings` si supera el 2 %. Para determinar la fidelidad, `scripts/benchmark/webpFidelity.ts` compara **ambos WebP con el PNG de una pasada**. Solo se excluye un píxel si todos los canales que cambiaron se acercaron al valor del PNG sin cruzarlo. Si un canal cruza el valor o empeora, ese píxel cuenta aunque mejoren los demás. El conjunto restante debe ser ≤ 2 %. El error absoluto medio por canal no puede aumentar y la diferencia máxima entre los WebP, incluidas las mejoras, debe ser ≤ 32.
+
+En Chrome 158 hubo 3572 píxeles distintos entre los PNG (0,067 %) y 154 776 entre los WebP decodificados (2,909 %, aviso). De estos últimos, 69 421 solo mejoraron y 85 355 contaron para el límite (1,604 %). Entre los que contaron, 69 432 empeoraron en al menos un canal (1,305 % del total de la imagen). El error absoluto medio por canal sobre 255 pasó de 0,501 a 0,488. Ambas recodificaciones fueron exactas. El ajuste es exclusivo del banco de WebP. Se mantienen la calidad del exportador, la prueba de JPEG y las comprobaciones de PNG.
 
 ## Captura web (spec 066) · importar web v2
 

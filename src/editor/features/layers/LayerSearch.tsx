@@ -18,10 +18,10 @@ export function LayerSearch({ treeId, result, onLeaveDown }: { treeId: string; r
   const filtering = query.kind !== "any" || query.state !== "any";
 
   return (
-    <div className="shrink-0 border-b border-line px-2 py-1.5">
-      <div className="flex items-center gap-1">
+    <div className="shrink-0 pb-3">
+      <div className="flex items-center gap-2">
         <div className="relative min-w-0 flex-1">
-          <Search size={12} aria-hidden className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-muted" />
+          <Search size={14} aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-[var(--shell-muted)]" />
           <input
             ref={input}
             type="search"
@@ -45,7 +45,7 @@ export function LayerSearch({ treeId, result, onLeaveDown }: { treeId: string; r
                 onLeaveDown();
               }
             }}
-            className="h-7 w-full min-w-0 rounded-md border border-transparent bg-field pr-7 pl-6 text-[12px] text-fg outline-none transition-colors duration-150 placeholder:text-muted hover:border-line focus:border-accent motion-reduce:transition-none [&::-webkit-search-cancel-button]:hidden"
+            className="h-9 w-full min-w-0 rounded-[10px] border border-transparent bg-[var(--shell-ground)] pr-8 pl-8 text-[16px] text-[var(--shell-ink)] shadow-[inset_2px_2px_4px_var(--shell-sh),inset_-2px_-2px_4px_var(--shell-hi)] outline-none transition-colors duration-150 placeholder:text-[var(--shell-faint)] focus:border-[var(--shell-accent)] motion-reduce:transition-none [&::-webkit-search-cancel-button]:hidden"
           />
           {query.text && (
             <button
@@ -56,7 +56,7 @@ export function LayerSearch({ treeId, result, onLeaveDown }: { treeId: string; r
                 setLayerQuery({ text: "" });
                 input.current?.focus();
               }}
-              className="absolute top-1/2 right-1 grid size-5 -translate-y-1/2 place-items-center rounded text-muted hover:bg-panel-hi hover:text-fg"
+              className="absolute top-1/2 right-1.5 grid size-6 -translate-y-1/2 place-items-center rounded-md text-[var(--shell-muted)] hover:bg-[var(--shell-active)] hover:text-[var(--shell-ink)]"
             >
               <X size={12} />
             </button>
@@ -69,9 +69,9 @@ export function LayerSearch({ treeId, result, onLeaveDown }: { treeId: string; r
           aria-controls={filtersId}
           data-tip={filtering ? "Filtros de capas (activos)" : "Filtros de capas"}
           onClick={() => useLayerQuery.setState({ filtersOpen: !filtersOpen })}
-          className={`relative grid size-7 shrink-0 place-items-center rounded-md transition-colors duration-150 hover:bg-field hover:text-fg motion-reduce:transition-none ${filtersOpen || filtering ? "text-fg" : "text-muted"} ${filtersOpen ? "bg-field" : ""}`}
+          className={`jav-raised relative grid size-9 shrink-0 place-items-center rounded-[9px] ${filtersOpen ? "shadow-[inset_2px_2px_4px_var(--shell-sh),inset_-2px_-2px_4px_var(--shell-hi)]" : ""}`}
         >
-          <SlidersHorizontal size={13} />
+          <SlidersHorizontal size={15} aria-hidden />
           {filtering && <span aria-hidden className="absolute top-1 right-1 size-1.5 rounded-full bg-accent" />}
         </button>
       </div>

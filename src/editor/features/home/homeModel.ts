@@ -4,8 +4,12 @@ import type { RecentDocument } from "../../state/recentDocuments.ts";
 export interface HomeDocument { id: string; name: string; updatedAt: string }
 export type HomeView = "recent" | "projects" | "systems";
 
+const collator = new Intl.Collator("es", { numeric: true });
+const dateFormat = new Intl.DateTimeFormat("es", { day: "numeric", month: "short", year: "numeric" });
+const normalize = (value: string) => value.normalize("NFD").replace(/\p{Diacritic}/gu, "").trim().toLocaleLowerCase("es");
+
 export function searchMatches(name: string, query: string): boolean {
-  const normalize = (value: string) => value.normalize("NFD").replace(/\p{Diacritic}/gu, "").trim().toLocaleLowerCase("es");
+  if (!query) return true;
   return normalize(name).includes(normalize(query));
 }
 
@@ -23,7 +27,7 @@ export function projectRows<T extends HomeDocument>(documents: readonly T[], rec
       const difference = modified(b) - modified(a);
       if (difference) return difference;
     }
-    return a.name.localeCompare(b.name, "es", { numeric: true }) || a.id.localeCompare(b.id);
+    return collator.compare(a.name, b.name) || a.id.localeCompare(b.id);
   });
 }
 
@@ -34,5 +38,5 @@ export function documentDate(item: HomeDocument, recent: readonly RecentDocument
   if (!Number.isFinite(value)) return { label, text: "Fecha no disponible" };
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) return { label, text: "Fecha no disponible" };
-  return { label, dateTime: date.toISOString(), text: date.toLocaleDateString("es", { day: "numeric", month: "short", year: "numeric" }) };
+  return { label, dateTime: date.toISOString(), text: dateFormat.format(date) };
 }

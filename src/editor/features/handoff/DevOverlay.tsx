@@ -18,7 +18,8 @@ export default function DevOverlay({viewportRef}:{viewportRef:RefObject<HTMLDivE
     walk(pageRoots(doc,pageId),node=>{if(node.devAnnotation||node.devReady)list.push({id:node.id,text:[node.devReady?'✓ Listo para dev':'',node.devAnnotation].filter(Boolean).join(' · ')});});
     return list;
   },[doc,pageId]);
-  const id=selection[0]??hover;
+  // Con una capa fijada, sus medidas están en el panel Dev (Pen ha4WG · Estado 13): la ficha flotante es del hover.
+  const id=selection.length?null:hover;
   useLayoutEffect(()=>{
     const viewport=viewportRef.current;if(!viewport)return;
     const read=()=>{

@@ -231,6 +231,47 @@ export function statesSprint6Settings(ctx: SetCtx): Record<string, SetState> {
   const lowKey = (a: Audit) => new Set(a.low.map((l) => `${l.tag}:${l.text}`));
 
   return {
+    "s6set-mcp": st("Conexiones MCP · alta asistida y prueba de sesión sin escribir en clientes reales", async (p) => {
+      const name = "s6set-mcp";
+      await createFixture(p, "S6 Ajustes conexiones");
+      await openFromGear(p);
+      await until(p, "document.querySelectorAll('[data-mcp-client]').length===3", 5000, "las tres conexiones");
+      const scroll = async () => {
+        await p.eval(`document.querySelector('button[aria-controls="general-settings-mcp"]').click()`);
+        await p.wait(500);
+      };
+      await scroll();
+      expect(name,await p.eval<boolean>(`!!document.querySelector('[data-mcp-client="t3"] button:disabled')`),"T3 requiere proyecto");
+      await shotAs(p, name+"-dark");
+      await setSegment(p,"theme","Claro");
+      await setSegment(p,"motion","Siempre");
+      await scroll();
+      await shotAs(p, name+"-light");
+      await p.eval(`(() => {
+        const el = document.querySelector('[data-mcp-client="t3"] input');
+        el.focus();
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(el,"proyecto-aislado");
+        el.dispatchEvent(new Event("input",{bubbles:true}));
+      })()`);
+      await press(p,"Tab");
+      expect(name, (await activeDesc(p)).inDialog, "el foco salió de Ajustes");
+      await p.eval(`document.querySelector('[data-mcp-client="t3"] button').click()`);
+      await until(p,`document.querySelector('[data-mcp-client="t3"] textarea')`,5000,"la solicitud de T3");
+      expect(name,await p.eval<boolean>(`document.querySelector('[data-mcp-client="t3"] textarea').value.includes("t3_mcp_server_update")`),"la solicitud de T3 no usa el host");
+      const chooseScope = (label: string) => p.eval(`[...document.querySelectorAll('[data-mcp-client="t3"] [role="radio"]')].find(el => el.textContent.trim() === ${JSON.stringify(label)}).click()`);
+      await chooseScope("Todos los proyectos");
+      await until(p, `!document.querySelector('[data-mcp-client="t3"] textarea, [data-mcp-client="t3"] input')`, 3000, "limpiar la prueba por proyecto");
+      await p.eval(`document.querySelector('[data-mcp-client="t3"] button').click()`);
+      await until(p, `document.querySelector('[data-mcp-client="t3"] textarea')`, 5000, "solicitud de entorno");
+      expect(name, await p.eval<boolean>(`(() => {
+        const request = document.querySelector('[data-mcp-client="t3"] textarea').value;
+        return request.includes("todos los proyectos") && !request.includes("projectId") && !request.includes("proyecto-aislado");
+      })()`), "T3 global incluyó un proyecto");
+      await chooseScope("Un proyecto");
+      await until(p, `!document.querySelector('[data-mcp-client="t3"] textarea') && document.querySelector('[data-mcp-client="t3"] input')?.value === "proyecto-aislado"`, 3000, "restaurar el ID sin reutilizar la prueba global");
+      // No guardar el desafío efímero en la captura.
+      await press(p,"Esc");
+    }),
     "s6set-open": st(
       "Ajustes generales · abre desde el engranaje (oscuro): foco en «Cerrar», Tab atrapado en ambos sentidos, Esc cierra sin tocar la selección y devuelve el foco al engranaje, clic fuera cierra; documento intacto",
       async (p) => {

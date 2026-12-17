@@ -86,3 +86,16 @@ test('preview prefers a composed screen over a leading text-only label',async()=
   assert.equal(JSON.stringify(d),before);
   assert.equal((await renderHomePreview(d,'frame')).frameName,'Instruction label');
 });
+
+test("el inspector reutiliza la proyección y limita el listado de páginas sin exponer su contenido", async () => {
+  const d = doc();
+  d.pages[0]!.children[0]!.reusable = true;
+  for (let i = 1; i <= 80; i++) d.pages.push({id: "page-" + (i + 1), name: "Lienzo " + i, children: []});
+  const preview = await renderHomePreview(d);
+  assert.equal(preview.pageCount, 81);
+  assert.equal(preview.pages.length, 64);
+  assert.deepEqual(preview.pages[1], {id: "page-2", name: "Lienzo 1"});
+  assert.equal(preview.layers, 2);
+  assert.equal(preview.componentCount, 1);
+  assert.equal(JSON.stringify(preview.pages).includes("Actual title"), false);
+});

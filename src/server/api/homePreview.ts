@@ -10,6 +10,7 @@ import type { DocStore } from "../storage/documents.ts";
 import { locate } from "../../core/model/tree.ts";
 import { parseChartData } from "../../core/model/chart.ts";
 import { EDITOR_SIGNATURE } from "../../core/agents/signature.ts";
+import { homeCover } from "../storage/homeMetadata.ts";
 
 /** Only the HTTP router can attach this identity; JSON input cannot forge it. */
 export const HOME_PREVIEW_EDITOR = Symbol("home-preview-editor");
@@ -19,6 +20,7 @@ const MAX_NODES = 700, MAX_HTML = 600_000, MAX_FILE = 50 * 1024 * 1024;
 const DROP = new Set(["href", "code", "codeConnect", "prototype", "motion", "speakerNotes", "devAnnotation", "responsive", "breakpoints", "overrides", "propValues", "bind", "slot", "reusable"]);
 export interface HomePreviewResult {
   html: string | null; width: number; height: number; name: string; frameName: string | null;
+  pages: { id: string; name: string }[]; activePage?: string; layers: number | null;
   empty: boolean; limited: boolean; pageCount: number; componentCount: number | null; updatedAt: string;
 }
 
@@ -36,12 +38,13 @@ export async function renderHomePreview(input: JavDocument, preferred?: string, 
     for (const child of node.children ?? []) { if (stack.length + seen > 50_000) { metadataLimited = true; break; } stack.push(child); }
   }
   const pages = input.pages.filter(page => !page.library);
-  const candidates = pages.flatMap(page => page.children).filter(node => node.type === "frame" && node.visible !== false && !node.note);
-  const regular = candidates.filter(node => !node.reusable && !node.children?.some(child => child.reusable));
-  // Prefer a composed design over a leading text-only label or instruction frame.
-  const composition = regular.find(node => node.children?.some(child => child.visible !== false && child.type !== "text"));
-  const source = candidates.find(node => node.id === preferred) ?? composition ?? regular[0] ?? candidates.find(node => !node.reusable) ?? candidates[0];
-  const base = { name: input.name, frameName: source?.name ?? source?.id ?? null, pageCount: pages.length, componentCount: stack.length || metadataLimited ? null : componentCount, updatedAt: input.meta.updatedAt };
+  const source = homeCover(input, preferred);
+  const incomplete = stack.length > 0 || metadataLimited || seen > 50_000;
+  const base = {
+    name: input.name, frameName: source?.name ?? source?.id ?? null, updatedAt: input.meta?.updatedAt ?? "",
+    pageCount: pages.length, pages: pages.slice(0, 64).map(({ id, name }) => ({ id, name })),
+    componentCount: incomplete ? null : componentCount, layers: incomplete ? null : seen,
+  };
   if (!source) return { ...base, html: null, width: 1200, height: 750, empty: !pages.some(page => page.children.some(node => node.visible !== false)), limited: pages.some(page => page.children.some(node => node.visible !== false)) };
   let left = MAX_NODES, expansions = 0, limited = false, stringBytes = 0;
   let tableCellsLeft = 200, chartPointsLeft = 400, vectorPointsLeft = 2000;
@@ -142,7 +145,7 @@ export async function renderHomePreview(input: JavDocument, preferred?: string, 
   return { ...base, html, width, height, empty: false, limited };
 }
 
-export function createHomePreviewRpc(store: Pick<DocStore, "readRegular">, refuseReadOnly: (params: object) => void) {
+export function createHomePreviewRpc(store: Pick<DocStore, "readRegular"> & Partial<Pick<DocStore, "activePage">>, refuseReadOnly: (params: object) => void) {
   let active = 0;
   type Waiter = { resolve: (release: () => void) => void; reject: (error: unknown) => void; signal?: AbortSignal; cancel: () => void };
   const waiting: Waiter[] = [];
@@ -187,7 +190,9 @@ export function createHomePreviewRpc(store: Pick<DocStore, "readRegular">, refus
       const source = await store.readRegular(p.docId as string, MAX_FILE);
       signal?.throwIfAborted();
       if (!source) throw new Error("El proyecto no está disponible para vista previa.");
-      return await renderHomePreview(source, undefined, signal);
+      const result = await renderHomePreview(source, undefined, signal);
+      const active = store.activePage?.(p.docId as string);
+      return { ...result, activePage: result.pages.find(page => page.id === active)?.id ?? result.pages[0]?.id };
     } finally { release(); }
   } };
 }

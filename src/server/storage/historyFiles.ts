@@ -1,6 +1,6 @@
 import { DOCUMENT_FILE_ID_RE } from "../../core/model/documentName.ts";
 import { createHash, randomBytes } from "node:crypto";
-import { constants as fsConstants } from "node:fs";
+import { constants as fsConstants, type Stats } from "node:fs";
 import { chmod, link, lstat, mkdir, open, readdir, rename, rm, unlink } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
@@ -97,6 +97,24 @@ async function writeTemp(file: string, data: string | Uint8Array, mode: number):
     throw err;
   }
   return tmp;
+}
+
+/** Crea un archivo completo sin sustituir un archivo que otro proceso haya creado mientras tanto. */
+export async function publishNewDocument(file: string, text: string, guard: () => void): Promise<string> {
+  const temp = await writeTemp(file, text, 0o666);
+  let written: Stats;
+  try {
+    written = await lstat(temp);
+    guard();
+    await link(temp, file);
+  } finally {
+    await unlink(temp).catch(() => {});
+  }
+  await syncDir(dirname(file));
+  const current = await lstat(file).catch(() => null);
+  // El enlace cambia el ctime. Si el archivo ya no es el nuestro, nunca se adopta la firma ajena.
+  return current && current.ino === written.ino && current.size === written.size && current.mtimeMs === written.mtimeMs
+    ? statSig(current) : statSig(written);
 }
 
 /** Firma barata de un archivo (`lstat`): `ino:size:mtimeMs:ctimeMs`. */

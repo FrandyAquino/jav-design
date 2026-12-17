@@ -2,7 +2,31 @@
 
 Documento autoritativo de esta área, movido desde `AGENTS.md` (que conserva el resumen, las reglas transversales y la seguridad). Si cambias el área, actualiza este archivo en el mismo cambio.
 
+## Atajos de teclado
+
+Inicio, el menú, la paleta y «?» abren el mismo diálogo de Arc. `app/ShortcutsDialog.tsx` carga `features/shortcuts/` bajo demanda y conserva el diálogo durante la salida. Desde Inicio se mantiene el proyecto seleccionado y el foco vuelve al control que abrió la ayuda. Escape borra primero la consulta o la selección de una acción y después cierra la ayuda.
+
+La vista inicial de Pen `c0S3Ar` agrupa 29 acciones. El botón de teclado alterna el catálogo completo. La plataforma solo controla cómo se muestran los atajos. El índice de búsqueda se construye con datos locales y comparte entradas entre ambas vistas. Consultar una tecla nunca ejecuta su acción. Las combinaciones reales siguen en `app/useShortcuts.ts` y los controles de cada modo.
+
+Verificación con `tests/editor/features/shortcuts/shortcutModel.test.ts` y `node --import tsx scripts/check-shortcuts.ts` después de compilar. El segundo usa un perfil y documentos aislados, comprueba las medidas de los seis frames, el foco, los mensajes de red y el tiempo entre la entrada y el cambio de DOM.
+
+El signo final de `Ctrl++` y `⌘+` identifica la tecla de acercar. Estas combinaciones y sus equivalentes de alejar consultan la entrada Zoom de Vista incluso desde el catálogo reducido.
+
+## Lienzo vacío y estado del archivo
+
+Los botones del lienzo vacío excluyen sus eventos de la captura del puntero. Crear frame bloquea la repetición y espera el commit antes de cambiar la cámara y la selección. Pedir al agente abre el compositor sin enviar un encargo.
+
+El servidor comunica `saveStatus` en el snapshot y los deltas. El editor muestra «Guardando…» con `pending`, «Sin guardar» y Reintentar con `failed`, y la fecha del documento únicamente con `saved`. El mensaje ligero `doc:save` lleva id, secuencia del editor y estado. Un cambio de documento o una resincronización invalida las notificaciones anteriores. Reintentar pide `doc:retry-save` con el id y la secuencia recibida en esa conexión. Solo se vuelve a programar el guardado de un documento activo con error. Se conserva el historial de edición.
+
+El arnés `node --import tsx scripts/check-desktop-editor-flows.ts` usa el ejecutable empaquetado señalado por `JAV_BENCH_DESKTOP`, un perfil temporal y clics de puntero. Prueba los botones, la selección a través del MCP empaquetado, los atajos y la recuperación de una carpeta sin permiso de escritura. Restaura los permisos en el bloque de limpieza.
+
+## Gestión desde Proyectos
+
+El WebSocket de edición acepta `doc:rename` con `expectedName` opcional. Cuando se proporciona, DocStore revalida el nombre y la firma del archivo al guardar. El cliente de Proyectos detiene un lote ante el primer rechazo y no reenvía acciones inciertas. Las nuevas acciones de escritorio `doc:trash` y `doc:reveal` requieren el socket nativo y se mantienen fuera de HTTP y MCP. El borrado directo heredado es una operación independiente.
+
 ## Editor pulido (Sprint 6)
+
+En Ajustes generales → Conexiones MCP, T3 permite elegir «Un proyecto» o «Todos los proyectos». El cambio de alcance descarta la prueba visible e invalida respuestas anteriores. Solo el host de T3 modifica su registro. El escenario `s6set-mcp` comprueba ambas solicitudes y el regreso al proyecto sin copiar códigos temporales a las capturas.
 
 - Consolidación de la rama antigua: `PrecisionControls`/`GuidePosition` recuperan la lista y edición numérica desde la esquina de las reglas. Conservan el formato vigente `{axis, at}` y sus límites; `rulerModel.planGuideEdit` rechaza borradores de otra página/documento o lista modificada. Escape restaura primero el campo y no escribe. `columnClip` recorta las rejillas del overlay por los scrollports de sus ancestros, incluidos rotados. QA: `s6canvas-guides-numeric`, `s6canvas-columns-clip`. Los esquemas antiguos `columns`/`{id,position}` quedan solo en el historial y en `docs/archive/sprint6-original/`.
 - Con reglas visibles, la barra de herramientas comienza después de sus 20 px: no puede tapar las marcas de las guías horizontales. `s6canvas-guides-edit` comprueba el hit target antes del arrastre de borrado. La comparación de capturas con/sin ayudas incluye píxeles, dimensiones y MIME; no incluye `renderedRevision`, que cambia legítimamente al editar las ayudas.

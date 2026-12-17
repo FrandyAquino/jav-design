@@ -1,4 +1,5 @@
-/* Chat chrome: quiet reading surface, one composer and grouped controls. */
+/* Chat chrome (Pen ha4WG · «Right Panel» › Agente): superficie de lectura tranquila, un compositor hundido y controles
+   agrupados. Medidas 1:1 con el diseño; los colores salen de `--shell-*` (claro/oscuro). */
 .jav-chat {
   --pad: 14px;
   --chat-height: 100%;
@@ -7,79 +8,179 @@
   height: 100%;
   min-height: 0;
   background: transparent;
+  font-family: var(--shell-font);
   font-size: 12px;
 }
-.jav-chat .jav-chat-header { height: 42px; min-height: 42px; padding: 0 10px; gap: 4px; border-bottom: 0; background: transparent; }
+.jav-chat .jav-chat-header { height: 30px; min-height: 30px; margin: 0; padding: 0; gap: 6px; border-bottom: 0; background: transparent; }
 .jav-chat-conversation-title { min-width: 0; flex: 1; }
 .jav-chat-conversation-title > div { min-width: 0; }
-.jav-chat .jav-chat-header-action { min-width: 28px; width: 28px; height: 28px; padding: 0; border-radius: var(--jav-control-radius); }
-.jav-chat-views { display: flex; flex: none; gap: 3px; padding: 0 12px 9px; border-bottom: 1px solid var(--color-line); }
-.jav-chat .jav-chat-view { display: flex; align-items: center; gap: 5px; min-height: 27px; height: 27px; padding: 0 8px; color: var(--color-muted); border-radius: var(--jav-control-radius); font-size: 11px; }
-.jav-chat .jav-chat-view[aria-pressed="true"] { background: var(--color-field); color: var(--color-fg); box-shadow: inset 0 -1px color-mix(in srgb, var(--jav-brand-coral, var(--color-accent)) 55%, transparent); }
+/* Título de la conversación (Pen · «Conversation Select»): 13 semibold con chevron de 13. */
+.jav-thread-title { display: flex; max-width: 100%; min-width: 0; height: 30px; align-items: center; gap: 4px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--shell-ink); font: inherit; font-size: 13px; font-weight: 600; line-height: 16px; }
+.jav-thread-title > svg { color: var(--shell-muted); transition: transform var(--duration-fast, 120ms) var(--ease-standard, ease); }
+.jav-thread-trigger { cursor: pointer; }
+.jav-thread-trigger:hover > svg, .jav-thread-trigger[data-state="open"] > svg { color: var(--shell-ink); }
+.jav-chat .jav-chat-header-action { min-width: 30px; width: 30px; height: 30px; padding: 0; border-radius: 9px; color: var(--shell-muted); }
+.jav-chat .jav-chat-header-action:hover { background: var(--shell-active); color: var(--shell-ink); }
+.jav-chat .jav-chat-header-action[aria-pressed="true"] { color: var(--shell-muted); }
+/* Segmentado Chat/Actividad: canal hundido 36 px, opción activa en relieve con icono de acento. */
+.jav-chat-views { display: flex; flex: none; align-self: flex-start; gap: 2px; margin: 12px 0 0; padding: 4px; border-radius: 12px; background: var(--shell-ground); box-shadow: inset 2px 2px 4px var(--shell-sh), inset -2px -2px 4px var(--shell-hi); }
+.jav-chat .jav-chat-view { display: flex; height: 28px; align-items: center; gap: 6px; padding: 0 10px; border: 0; border-radius: 9px; background: transparent; color: var(--shell-muted); font: inherit; font-size: 12px; line-height: 15px; cursor: pointer; transition: background-color var(--duration-fast, 120ms) var(--ease-standard, ease), box-shadow var(--duration-fast, 120ms) var(--ease-standard, ease); }
+.jav-chat .jav-chat-view > svg { color: var(--shell-muted); }
+.jav-chat .jav-chat-view:hover { color: var(--shell-ink); }
+.jav-chat .jav-chat-view[aria-pressed="true"] { background: var(--shell-ground); color: var(--shell-ink); font-weight: 600; box-shadow: -3px -3px 6px var(--shell-hi), 3px 3px 6px var(--shell-sh); }
+.jav-chat .jav-chat-view[aria-pressed="true"] > svg { color: var(--shell-accent); }
+.jav-chat .jav-chat-view:focus-visible { outline: 2px solid var(--shell-accent); outline-offset: 1px; }
 .jav-conversation-content { padding: 0; gap: 18px; }
 .jav-reply-header { min-height: 24px; margin-top: 4px; font-size: 11px; font-weight: 500; }
 .jav-agent-message { font-size: 13px; line-height: 1.65; overflow-wrap: anywhere; }
 .jav-user-message { max-width: 100%; border-radius: 12px 12px 4px 12px; padding: 10px 12px; font-size: 13px; background: var(--color-field); }
 
-/* No backdrop filter on the composer or messages: streaming does not repaint a blurred history. */
-.jav-chat .jav-composer-dock { flex-shrink: 0; padding: 10px; }
-.jav-chat .jav-composer-surface { padding: 4px; border-radius: 14px; border-color: var(--jav-glass-border, var(--color-line)); background: var(--surface-raised); box-shadow: var(--shadow-resting), inset 0 1px color-mix(in srgb, var(--color-fg) 3%, transparent); cursor: default; }
-.jav-chat .jav-composer-surface:hover { border-color: color-mix(in srgb, var(--color-muted) 45%, var(--color-line)); }
-.jav-chat .jav-composer-surface:focus-within { border-color: var(--color-muted); }
-.jav-composer-model-row { min-width: 0; padding: 3px; border-bottom: 1px solid var(--color-line); }
+/* Compositor (Pen · «Composer»): superficie hundida de radio 16, sin desenfoque: el streaming no repinta un historial
+   desenfocado. Cabecera de modelo, chips, texto de 16 px y una fila de acciones de 30 px. */
+/* La hoja ya deja 12 px alrededor del contenido: el compositor llega a su borde. */
+.jav-chat .jav-composer-dock { flex-shrink: 0; padding: 12px 0 0; }
+.jav-chat .jav-composer-surface { gap: 10px; padding: 12px; border: 0; border-radius: 16px; background: var(--shell-ground); box-shadow: inset 2px 2px 4px var(--shell-sh), inset -2px -2px 4px var(--shell-hi); cursor: default; }
+.jav-chat .jav-composer-surface:hover { border-color: transparent; }
+.jav-chat .jav-composer-surface:focus-within { box-shadow: inset 2px 2px 4px var(--shell-sh), inset -2px -2px 4px var(--shell-hi), 0 0 0 1px color-mix(in srgb, var(--shell-accent) 45%, transparent); }
+.jav-composer-model-row { min-width: 0; height: 15px; padding: 0; border-bottom: 0; }
+.jav-composer-model-row .jav-model-picker { height: 15px; }
 .jav-model-picker { display: flex; min-width: 0; align-items: center; gap: 5px; }
 .jav-model-picker > div:first-child { flex: 1; min-width: 0; }
-.jav-model-picker .jav-model-trigger { display: flex; width: 100%; min-width: 0; gap: 6px; height: 28px; padding: 0 6px; border-radius: 6px; font-size: 11px; font-weight: 500; text-align: left; }
-.jav-model-picker .jav-effort-trigger { display: flex; height: 28px; gap: 4px; padding: 0 6px; border-radius: 6px; color: var(--color-muted-hi); font-size: 11px; font-weight: 400; white-space: nowrap; }
-.jav-model-picker-compact .jav-model-trigger { font-size: 11px; }
-.jav-composer-input { caret-color: var(--color-accent); }
-.jav-composer-actions { display: flex; min-width: 0; align-items: center; gap: 2px; padding: 3px 3px 2px; }
-.jav-composer-actions > div:first-child > div > button { border-radius: var(--jav-control-radius); }
-.jav-composer-actions .jav-role-trigger { padding-inline: 7px; height: 28px; gap: 5px; font-size: 11px; }
-.jav-composer-actions .jav-role-trigger > span:nth-child(2) { font-size: 11px; }
-.jav-composer-options-trigger { display: flex; height: 28px; min-width: 0; align-items: center; gap: 5px; padding: 0 7px; border-radius: var(--jav-control-radius); color: var(--color-muted); font-size: 11px; white-space: nowrap; transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard); }
-.jav-composer-options-trigger:hover { background: var(--color-field); color: var(--color-fg); }
-.jav-options-indicator { width: 4px; height: 4px; flex: none; border-radius: 50%; background: var(--jav-brand-amber, var(--color-accent)); }
-.jav-send-button:not(:disabled) { background: var(--control-fill); color: var(--control-glyph); }
-.jav-run-option-row { display: flex; min-height: 42px; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 8px; color: var(--color-fg); font-size: 12px; }
-.jav-run-option-row > span { flex: none; }
-.jav-run-options .jav-run-option-row + .jav-run-option-row { border-top: 1px solid var(--color-line); }
+.jav-model-picker .jav-model-trigger { display: flex; width: max-content; max-width: 100%; min-width: 0; height: 15px; gap: 4px; padding: 0; border-radius: 4px; background: transparent; color: var(--shell-ink); font-size: 12px; font-weight: 600; line-height: 15px; text-align: left; }
+.jav-model-picker .jav-model-trigger > [data-model] { flex: 0 1 auto; }
+.jav-model-picker .jav-model-trigger > svg, .jav-model-picker .jav-effort-trigger > svg { flex: none; color: var(--shell-muted); }
+.jav-model-picker .jav-effort-trigger { display: flex; height: 15px; gap: 4px; padding: 0; border-radius: 4px; background: transparent; color: var(--shell-muted); font-size: 12px; font-weight: 400; line-height: 15px; white-space: nowrap; }
+.jav-model-picker :is(.jav-model-trigger, .jav-effort-trigger):hover { background: transparent; color: var(--shell-ink); }
+.jav-model-picker :is(.jav-model-trigger, .jav-effort-trigger):focus-visible { outline: 2px solid var(--shell-accent); outline-offset: 2px; }
+.jav-model-picker-compact .jav-model-trigger { font-size: 12px; }
+.jav-composer-chips { display: flex; min-width: 0; flex-wrap: wrap; gap: 6px; }
+/* Chip de la selección (Pen · «Attachment Chip»): botón en relieve de 24 px. */
+.jav-composer-chip { display: flex; height: 24px; max-width: 100%; min-width: 0; align-items: center; gap: 5px; padding: 0 4px 0 8px; border: 1px solid var(--shell-border); border-radius: 7px; background: var(--shell-ground); color: var(--shell-ink); font-size: 12px; font-weight: 500; line-height: 15px; box-shadow: -2px -2px 4px var(--shell-hi), 2px 2px 4px var(--shell-sh); }
+.jav-composer-chip > svg { flex: none; color: var(--shell-accent); }
+.jav-composer-chip-remove { display: grid; width: 16px; height: 16px; flex: none; place-items: center; border-radius: 5px; color: var(--shell-muted); }
+.jav-composer-chip-remove:hover { background: var(--shell-active); color: var(--shell-ink); }
+.jav-chat .jav-composer-input { display: block; width: 100%; min-height: 19px; max-height: 200px; padding: 0; border: 0; background: transparent; color: var(--shell-ink); caret-color: var(--shell-accent); font: inherit; font-size: 16px; line-height: 19px; resize: none; outline: none; field-sizing: content; }
+.jav-chat .jav-composer-input::placeholder { color: var(--shell-faint); }
+.jav-composer-actions { display: flex; min-width: 0; height: 30px; align-items: center; gap: 4px; padding: 0; }
+/* «+» (Pen · «Attach Button»): 28 × 28 en relieve. */
+.jav-chat .jav-composer-plus { display: grid; width: 28px; height: 28px; place-items: center; border: 1px solid var(--shell-border); border-radius: 9px; background: var(--shell-ground); color: var(--shell-ink); box-shadow: -2px -2px 4px var(--shell-hi), 2px 2px 4px var(--shell-sh); transition: box-shadow var(--duration-fast, 120ms) var(--ease-standard, ease); }
+.jav-chat .jav-composer-plus:is(:active, [data-state="open"]) { box-shadow: inset 2px 2px 4px var(--shell-sh), inset -2px -2px 4px var(--shell-hi); }
+/* Modo (Pen · «Design Mode»): píldora presionada con el punto del rol. */
+.jav-composer-actions .jav-role-trigger { height: 26px; gap: 5px; padding: 0 8px; border-radius: 8px; background: var(--shell-pressed); color: var(--shell-ink); font-size: 12px; font-weight: 500; }
+.jav-composer-actions .jav-role-trigger > span:first-child { width: 6px; height: 6px; }
+.jav-composer-actions .jav-role-trigger > span:nth-child(2) { font-size: 12px; }
+.jav-composer-actions .jav-role-trigger > span:nth-child(3), .jav-composer-actions .jav-role-trigger > svg { display: none; }
+.jav-composer-actions .jav-role-trigger:is(:hover, [data-state="open"]) { background: var(--shell-active); color: var(--shell-ink); }
+/* «Agentes» y «Opciones» (Pen · «Agentes Option», «Opciones Option»): solo el icono de 12 px en el ancho del panel. */
+.jav-chat .jav-composer-agents, .jav-composer-options-trigger { display: flex; height: 26px; min-width: 24px; align-items: center; justify-content: center; gap: 4px; padding: 0 6px; border-radius: 8px; color: var(--shell-muted); font-size: 12px; white-space: nowrap; transition: background-color var(--duration-fast, 120ms) var(--ease-standard, ease), color var(--duration-fast, 120ms) var(--ease-standard, ease); }
+.jav-chat .jav-composer-agents > svg:first-child, .jav-composer-options-trigger > svg { width: 12px; height: 12px; flex: none; }
+.jav-chat .jav-composer-agents:is(:hover, [data-state="open"]), .jav-composer-options-trigger:is(:hover, [data-state="open"]) { background: var(--shell-active); color: var(--shell-ink); }
+.jav-chat .jav-composer-agents[data-active] { background: var(--shell-accent-soft); color: var(--shell-accent); }
+@container (max-width: 360px) {
+  .jav-composer-agents:not([data-active]) > span, .jav-composer-agents:not([data-active]) > svg:last-child { display: none; }
+  .jav-composer-options-trigger[data-plan="off"] > span:not(.jav-options-indicator) { display: none; }
+}
+.jav-options-indicator { width: 4px; height: 4px; flex: none; border-radius: 50%; background: var(--shell-amber); }
+/* Enviar (Pen · «Send Button»): 30 × 30; apagado, presionado al 60 %; listo, degradado de marca. */
+.jav-chat .jav-send-button { width: 30px; height: 30px; border-radius: 9px; background: linear-gradient(180deg, var(--shell-primary-top), var(--shell-primary-bottom)); color: #fff; box-shadow: -2px -2px 4px var(--shell-hi), 2px 2px 4px var(--shell-sh), inset 0 1px 0 #ffffff40; }
+.jav-chat .jav-send-button:disabled { background: var(--shell-pressed); color: var(--shell-muted); opacity: .6; box-shadow: none; }
+.jav-chat .jav-send-button > svg { width: 15px; height: 15px; }
 
-/* Shared chat menu structure; popover position, presence and focus belong to the Jav primitive. */
-.jav-chat-menu-heading { padding: 8px 10px 10px; }
-.jav-chat-menu-heading > span { color: var(--color-fg); font-size: 12px; font-weight: 500; }
-.jav-chat-menu-heading > p { margin-top: 3px; color: var(--color-muted); font-size: 11px; line-height: 1.4; }
-.jav-chat-menu-footnote { padding: 8px 10px; color: var(--color-muted); font-size: 11px; line-height: 1.5; }
-.jav-model-search { display: flex; align-items: center; gap: 8px; margin: 0 5px 3px; padding: 8px; border: 1px solid var(--color-line); border-radius: var(--jav-control-radius); background: var(--color-field); color: var(--color-muted); }
-.jav-model-search input { min-width: 0; width: 100%; border: 0; outline: none; background: transparent; color: var(--color-fg); font: inherit; font-size: 12px; }
-.jav-model-search:focus-within { outline: 2px solid var(--color-accent); outline-offset: 1px; }
-.jav-model-provider-heading { padding: 9px 10px 4px; color: var(--color-muted); font-size: 10px; font-weight: 500; }
-.jav-model-option { display: flex; min-height: 40px; width: 100%; align-items: center; gap: 8px; padding: 7px 10px; border-radius: var(--jav-control-radius); text-align: left; color: var(--color-fg); transition: background-color var(--duration-instant) var(--ease-standard); }
-.jav-model-option:hover:not([aria-disabled="true"]) { background: var(--color-field); }
-.jav-model-option[aria-selected="true"] { color: var(--color-fg); }
-.jav-model-option[aria-selected="true"] > svg { color: var(--color-accent-soft); }
-.jav-model-option[aria-disabled="true"] { cursor: not-allowed; }
-.jav-model-option[aria-disabled="true"] > span > span:first-child { color: var(--color-muted); }
-.jav-model-advanced { margin-top: 5px; padding-top: 4px; border-top: 1px solid var(--color-line); }
-.jav-model-advanced > summary { padding: 8px 10px; color: var(--color-muted-hi); font-size: 11px; cursor: pointer; border-radius: var(--jav-control-radius); }
-.jav-model-advanced > summary:hover { background: var(--color-field); }
-.jav-effort-levels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 0 6px 4px; }
-.jav-effort-level { display: grid; min-height: 32px; place-items: center; border: 1px solid transparent; border-radius: var(--jav-control-radius); color: var(--color-muted-hi); font-size: 11px; transition: background-color var(--duration-instant) var(--ease-standard), border-color var(--duration-instant) var(--ease-standard); }
-.jav-effort-level:hover { background: var(--color-field); }
-.jav-effort-level[aria-checked="true"] { background: var(--color-panel-hi); border-color: var(--color-muted); color: var(--color-fg); font-weight: 500; }
+.jav-chat-menu-footnote { padding: 4px 10px 8px; color: var(--shell-faint); font-size: 11px; line-height: 13px; }
 
-.jav-chat-empty { padding-inline: 18px; }
-.jav-chat-welcome { padding-block: 16px; }
-.jav-chat-welcome-logo { object-fit: contain; }
-.jav-empty-context { padding-bottom: 12px; border-bottom: 1px solid var(--color-line); }
-.jav-chat-suggestion { min-height: 48px; border-radius: var(--jav-control-radius); transition: background-color var(--duration-fast) var(--ease-standard); }
-.jav-chat-suggestion:hover { background: var(--color-field); }
-.jav-chat-suggestion-icon { color: var(--color-muted-hi); }
-.jav-chat-suggestion-arrow { color: var(--color-muted); opacity: 0; transform: translateX(-3px); transition: opacity var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard); }
-.jav-chat-suggestion:is(:hover, :focus-visible) .jav-chat-suggestion-arrow { opacity: 1; transform: none; }
-.jav-chat-quick-action { transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard); }
+/* Chat vacío (Pen · «Agent Hero», «Context Row», «Ideas»): arriba, no centrado; 12 px entre bloques. */
+.jav-chat-empty { display: flex; min-height: 0; flex: 1; flex-direction: column; overflow-y: auto; padding: 12px 0 0; }
+.jav-chat-welcome { display: flex; width: 100%; flex-direction: column; gap: 12px; }
+.jav-chat-hero { display: flex; flex-direction: column; gap: 8px; padding: 8px 2px 0; }
+.jav-chat-logo { display: grid; width: 40px; height: 40px; place-items: center; border-radius: 12px; background: var(--shell-ground); color: var(--shell-accent); font-size: 20px; font-weight: 700; line-height: 24px; box-shadow: -3px -3px 6px var(--shell-hi), 3px 3px 6px var(--shell-sh); }
+.jav-chat-title { margin: 0; color: var(--shell-ink); font-size: 18px; font-weight: 600; line-height: 22px; letter-spacing: -0.3px; }
+.jav-chat-lede { margin: 0; color: var(--shell-muted); font-size: 13px; line-height: 16px; }
+.jav-empty-context { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 0 0 12px; border-bottom: 1px solid var(--shell-border); }
+.jav-context-chip { display: flex; height: 28px; max-width: 100%; align-items: center; gap: 6px; padding: 0 10px; border-radius: 14px; background: var(--shell-pressed); color: var(--shell-ink); font-size: 12px; font-weight: 500; line-height: 15px; box-shadow: inset 2px 2px 4px var(--shell-sh), inset -2px -2px 4px var(--shell-hi); }
+.jav-context-chip > svg { flex: none; color: var(--shell-accent); }
+.jav-context-chip .jav-context-chip-include { height: 22px; margin-right: -6px; padding: 0 8px; border-radius: 11px; color: var(--shell-accent); font-weight: 600; }
+.jav-mode-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; margin: 0; color: var(--shell-muted); font-size: 12px; line-height: 15px; }
+.jav-mode-line > svg { color: var(--shell-faint); }
+.jav-mode-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; }
+.jav-mode-dot[data-role="designer"] { background: var(--shell-designer); }
+.jav-mode-dot[data-role="critic"] { background: var(--shell-critic); }
+.jav-chat-ideas { display: flex; flex-direction: column; gap: 4px; }
+.jav-chat-ideas > h3 { margin: 0; color: var(--shell-faint); font-size: 12px; font-weight: 500; line-height: 15px; }
+.jav-chat-suggestion { display: flex; min-height: 48px; min-width: 0; align-items: center; gap: 10px; padding: 8px; border-radius: 10px; text-align: left; transition: background-color var(--duration-fast) var(--ease-standard); }
+.jav-chat-suggestion:hover { background: var(--shell-active); }
+.jav-chat-suggestion:focus-visible { outline: 2px solid var(--shell-accent); outline-offset: -2px; }
+.jav-chat-suggestion-icon { display: grid; width: 30px; height: 30px; flex: none; place-items: center; border-radius: 9px; background: var(--shell-ground); color: var(--shell-ink); box-shadow: -2px -2px 4px var(--shell-hi), 2px 2px 4px var(--shell-sh); }
+.jav-chat-suggestion-text { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 1px; }
+.jav-chat-suggestion-text > span:first-child { overflow: hidden; color: var(--shell-ink); font-size: 13px; font-weight: 500; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.jav-chat-suggestion-text > span:last-child { overflow: hidden; color: var(--shell-faint); font-size: 12px; line-height: 15px; text-overflow: ellipsis; white-space: nowrap; }
+.jav-chat-suggestion-arrow { flex: none; margin-right: 6px; color: var(--shell-faint); transition: color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard); }
+.jav-chat-suggestion:is(:hover, :focus-visible) .jav-chat-suggestion-arrow { color: var(--shell-ink); transform: translate(1px, -1px); }
+.jav-chat-hints { margin: 4px 2px 12px; color: var(--shell-faint); font-size: 11px; line-height: 15px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .jav-chat-suggestion-arrow, .jav-chat-suggestion, .jav-chat-quick-action, .jav-composer-options-trigger, .jav-model-option, .jav-effort-level { transition: none; transform: none; }
+  .jav-chat-suggestion-arrow, .jav-chat-suggestion, .jav-composer-options-trigger, .jav-composer-agents, .jav-chat-view, .jav-composer-plus { transition: none; transform: none; }
+  .jav-chat-suggestion:is(:hover, :focus-visible) .jav-chat-suggestion-arrow { transform: none; }
 }
-body[data-jav-motion="reduce"] :is(.jav-chat-suggestion-arrow, .jav-chat-suggestion, .jav-chat-quick-action, .jav-composer-options-trigger, .jav-model-option, .jav-effort-level) { transition: none; transform: none; }
+body[data-jav-motion="reduce"] :is(.jav-chat-suggestion-arrow, .jav-chat-suggestion, .jav-composer-options-trigger, .jav-composer-agents, .jav-chat-view, .jav-composer-plus) { transition: none; transform: none; }
+@media (forced-colors: active) {
+  .jav-chat-views, .jav-chat .jav-chat-view[aria-pressed="true"], .jav-chat .jav-composer-surface, .jav-context-chip, .jav-chat-logo, .jav-chat-suggestion-icon, .jav-composer-chip { border: 1px solid ButtonText; box-shadow: none; }
+}
+
+/* Actividad (Pen ha4WG · Estado 11 · PdWRo/g09nce): filtro hundido, línea de tiempo con horas monoespaciadas y un
+   riel con puntos, tarjetas con el chip del tipo y el resumen de la sesión abajo. */
+.jav-activity { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: 12px; padding: 12px 0 0; }
+/* Filtro y «Deshacer» del documento en una fila: el botón no pertenece a ninguna entrada. */
+.jav-activity-bar { display: flex; align-items: center; gap: 8px; }
+.jav-activity-bar > [role="radiogroup"] { min-width: 0; flex: 1; }
+.jav-activity-undo { display: grid; width: 32px; height: 32px; flex: none; place-items: center; border: 1px solid var(--shell-border); border-radius: 9px; background: var(--shell-ground); color: var(--shell-ink); box-shadow: -2px -2px 4px var(--shell-hi), 2px 2px 4px var(--shell-sh); cursor: pointer; }
+.jav-activity-undo:active:not(:disabled) { box-shadow: inset 2px 2px 4px var(--shell-sh), inset -2px -2px 4px var(--shell-hi); }
+.jav-activity-undo:disabled { color: var(--shell-faint); box-shadow: none; cursor: not-allowed; }
+.jav-activity-undo:focus-visible { outline: 2px solid var(--shell-accent); outline-offset: 1px; }
+.jav-activity-empty { margin: 0; padding: 24px 8px; color: var(--shell-muted); font-size: 12px; line-height: 15px; text-align: center; }
+.jav-activity-scroll { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: 12px; overflow-y: auto; overscroll-behavior: contain; }
+.jav-activity-day { display: flex; flex-direction: column; gap: 12px; }
+.jav-activity-head { display: flex; align-items: center; gap: 8px; padding: 4px 2px 0; }
+.jav-activity-head > h3 { min-width: 0; flex: 1; margin: 0; color: var(--shell-ink); font-size: 12px; font-weight: 600; line-height: 15px; }
+.jav-activity-head > span { flex: none; color: var(--shell-faint); font-size: 11px; line-height: 13px; font-variant-numeric: tabular-nums; }
+.jav-timeline { margin: 0; padding: 0; list-style: none; }
+.jav-event { position: relative; display: grid; grid-template-columns: 50px 14px minmax(0, 1fr); column-gap: 8px; }
+.jav-event-time { padding-top: 9px; color: var(--shell-faint); font-family: var(--shell-mono); font-size: 10px; line-height: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.jav-event[data-latest] .jav-event-time { color: var(--shell-accent); }
+.jav-event-rail { position: relative; display: flex; justify-content: center; padding-top: 10px; }
+.jav-event-rail > span { position: relative; z-index: 1; width: 9px; height: 9px; border: 1px solid var(--shell-faint2); border-radius: 50%; background: var(--shell-ground); }
+.jav-event[data-latest] .jav-event-rail > span { border-color: var(--shell-accent); background: var(--shell-accent); }
+/* El riel une el punto de cada entrada con el de la siguiente; la última no lo lleva. */
+.jav-event:not(:last-child) .jav-event-rail::before { content: ""; position: absolute; top: 15px; bottom: -15px; left: calc(50% - 1px); width: 2px; background: var(--shell-faint2); }
+.jav-event-card { display: flex; min-width: 0; flex-direction: column; gap: 5px; margin: 0 4px 8px 0; padding: 8px 10px; border-radius: 10px; transition: background-color var(--duration-fast, 120ms) var(--ease-standard, ease), box-shadow var(--duration-fast, 120ms) var(--ease-standard, ease); }
+.jav-event[data-open] .jav-event-card { background: var(--shell-ground); box-shadow: -2px -2px 4px var(--shell-hi), 2px 2px 4px var(--shell-sh); }
+.jav-event:not([data-open]) .jav-event-card:hover { background: var(--shell-active); }
+.jav-event-main { display: flex; min-width: 0; flex-direction: column; gap: 5px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.jav-event-main:focus-visible { border-radius: 6px; outline: 2px solid var(--shell-accent); outline-offset: 3px; }
+.jav-event-top { display: flex; min-width: 0; height: 20px; align-items: center; gap: 6px; }
+.jav-event-verb { display: flex; height: 20px; max-width: 70%; flex: none; align-items: center; gap: 4px; overflow: hidden; padding: 0 7px; border-radius: 6px; background: var(--shell-accent-soft); color: var(--shell-accent); font-size: 11px; font-weight: 600; line-height: 13px; white-space: nowrap; }
+.jav-event-verb > svg { flex: none; }
+.jav-event-verb[data-category="delete"] { background: color-mix(in srgb, var(--shell-danger) 12%, transparent); color: var(--shell-danger); }
+.jav-event-verb[data-category="history"] { background: var(--shell-active); color: var(--shell-muted); }
+.jav-event-actor { min-width: 0; overflow: hidden; color: var(--shell-faint); font-size: 11px; line-height: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.jav-event-page { min-width: 0; overflow: hidden; color: var(--shell-accent); font-size: 11px; line-height: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.jav-event-desc { color: var(--shell-muted); font-size: 12px; line-height: 15px; overflow-wrap: anywhere; }
+.jav-event-desc > b { color: var(--shell-ink); font-weight: 600; }
+.jav-event-actions { display: flex; gap: 6px; padding-top: 2px; }
+.jav-event-action { display: flex; height: 26px; min-width: 0; flex: 1; align-items: center; justify-content: center; gap: 6px; padding: 0 6px; border: 1px solid var(--shell-border); border-radius: 8px; background: var(--shell-ground); color: var(--shell-ink); font: inherit; font-size: 12px; font-weight: 500; line-height: 15px; box-shadow: -2px -2px 4px var(--shell-hi), 2px 2px 4px var(--shell-sh); cursor: pointer; }
+.jav-event-action:active:not(:disabled) { box-shadow: inset 2px 2px 4px var(--shell-sh), inset -2px -2px 4px var(--shell-hi); }
+.jav-event-action:disabled { color: var(--shell-faint); box-shadow: none; cursor: not-allowed; }
+.jav-event-action:focus-visible { outline: 2px solid var(--shell-accent); outline-offset: 1px; }
+.jav-activity-summary { display: flex; flex: none; flex-direction: column; gap: 8px; padding: 12px; border-radius: 12px; background: var(--shell-ground); box-shadow: inset 2px 2px 4px var(--shell-sh), inset -2px -2px 4px var(--shell-hi); }
+.jav-activity-summary > header { display: flex; align-items: center; gap: 8px; }
+.jav-activity-summary h3 { min-width: 0; flex: 1; margin: 0; color: var(--shell-ink); font-size: 12px; font-weight: 600; line-height: 15px; }
+.jav-activity-summary header > span { flex: none; color: var(--shell-faint); font-size: 11px; line-height: 13px; font-variant-numeric: tabular-nums; }
+.jav-summary-bar { display: flex; height: 8px; gap: 2px; overflow: hidden; border-radius: 4px; }
+.jav-summary-bar > span { min-width: 4px; flex-basis: 0; }
+.jav-summary-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 0; padding: 0; list-style: none; }
+.jav-summary-legend > li { display: flex; align-items: center; gap: 4px; color: var(--shell-muted); font-size: 10px; line-height: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.jav-summary-legend > li > span { width: 6px; height: 6px; flex: none; border-radius: 50%; }
+@media (prefers-reduced-motion: reduce) { .jav-event-card { transition: none; } }
+body[data-jav-motion="reduce"] .jav-event-card { transition: none; }
+@media (forced-colors: active) {
+  .jav-event[data-open] .jav-event-card, .jav-activity-summary, .jav-event-action, .jav-activity-undo { border: 1px solid ButtonText; box-shadow: none; }
+}

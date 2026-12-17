@@ -1,5 +1,5 @@
 import { Check, ChevronDown, type LucideIcon } from "lucide-react";
-import { Children, useEffect, useState, type ReactNode } from "react";
+import { Children, useEffect, useId, useState, type ReactNode } from "react";
 import { resolveColor } from "../../core/render/resolve.ts";
 import type { NumValue, Size, ThemeModes } from "../../core/model/types.ts";
 import { useEditor } from "../state/store.ts";
@@ -10,18 +10,42 @@ import ArcSegmentedControl from "./arc/segmented-control/segmented-control.tsx";
 import { draftAfterBlur, type DraftCommit } from "./fieldDraft.ts";
 export { draftAfterBlur, type DraftCommit } from "./fieldDraft.ts";
 
-/** Sección del Inspector. Sin contenido (p. ej. «Borde» o «Sombra» sin valor) queda solo la cabecera, sin hueco debajo. */
-export function Section({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
+/**
+ * Sección del Inspector (Pen ha4WG · «Section Head»): chevron, título y acción a la derecha. Plegable; el estado es
+ * local (no viaja al documento). Sin contenido (p. ej. «Borde» o «Sombra» sin valor) queda solo la cabecera.
+ */
+export function Section({
+  title,
+  children,
+  action,
+  summary,
+  defaultOpen = true,
+}: {
+  title: string;
+  children?: ReactNode;
+  action?: ReactNode;
+  /** Resumen a la derecha del título («100 % · radio 0», «Ninguno»): solo plegada o sin contenido, porque abierta ya se ven los valores. */
+  summary?: ReactNode;
+  /** Plegada al montarse (Pen ha4WG · Estado 6: Apariencia y Exportar empiezan plegadas). */
+  defaultOpen?: boolean;
+}) {
   const empty = Children.toArray(children).length === 0;
+  const [open, setOpen] = useState(defaultOpen);
+  const bodyId = useId();
   return (
-    <section className="jav-panel-section">
-      <div className={`flex h-5 items-center justify-between gap-2 ${empty ? "" : "mb-2.5"}`}>
-        <h3 className="min-w-0 truncate text-[12px] font-semibold text-fg" data-tip={title}>
-          {title}
+    <section className="jav-panel-section" data-collapsed={!open || undefined} data-empty={empty || undefined}>
+      <div className="jav-section-head">
+        <h3 className="min-w-0 flex-1">
+          <button type="button" aria-expanded={empty ? undefined : open} aria-controls={empty ? undefined : bodyId} disabled={empty}
+            data-tip={title} onClick={() => setOpen(!open)} className="jav-section-toggle">
+            <ChevronDown size={13} aria-hidden />
+            <span className="min-w-0 truncate">{title}</span>
+          </button>
         </h3>
+        {summary !== undefined && (empty || !open) && <span className="jav-section-summary">{summary}</span>}
         {action}
       </div>
-      {!empty && <div className="flex flex-col gap-2">{children}</div>}
+      {!empty && open && <div id={bodyId} className="jav-section-body">{children}</div>}
     </section>
   );
 }
@@ -64,19 +88,49 @@ export function Field({ label, title, children }: { label: string; title?: strin
   );
 }
 
+/**
+ * Campo hundido con el prefijo dentro (Pen ha4WG · «Field»): letra (X, W), icono 12 o nada a la izquierda y sufijo
+ * opcional («gap»). Prefijo y sufijo son decorativos: el control de dentro lleva su propio nombre accesible.
+ */
+export function BoxField({ prefix, icon: Icon, suffix, title, className = "", children }: {
+  prefix?: string;
+  icon?: LucideIcon;
+  suffix?: string;
+  title?: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <label className={`jav-box ${className}`} data-tip={title}>
+      {Icon && <Icon size={12} aria-hidden className="jav-box-icon" />}
+      {prefix && <span aria-hidden className="jav-box-prefix">{prefix}</span>}
+      {children}
+      {suffix && <span aria-hidden className="jav-box-suffix">{suffix}</span>}
+    </label>
+  );
+}
+
 export function TextInput({
   value,
   onCommit,
   placeholder,
   "aria-label": ariaLabel,
+  large = false,
+  icon,
 }: {
   value: string;
   onCommit: DraftCommit;
   placeholder?: string;
   /** Nombre accesible cuando el campo no tiene etiqueta visible. */
   "aria-label"?: string;
+  /** Campo de título (nombre de la página): 38 px y 16 px de texto (Pen · «Page Name Input»). */
+  large?: boolean;
+  /** Icono dentro del campo hundido (nombre de la capa: `#` de frame). */
+  icon?: LucideIcon;
 }) {
-  return <input className={inputClass} placeholder={placeholder} aria-label={ariaLabel} {...useDraft(value, onCommit)} />;
+  const draft = useDraft(value, onCommit);
+  if (icon) return <BoxField icon={icon}><input placeholder={placeholder} aria-label={ariaLabel} {...draft} /></BoxField>;
+  return <input className={large ? `${inputClass} jav-field-large` : inputClass} placeholder={placeholder} aria-label={ariaLabel} {...draft} />;
 }
 
 export function TextArea({ value, onCommit }: { value: string; onCommit: (v: string) => void }) {
@@ -96,20 +150,32 @@ export function NumberInput({
   onCommit,
   placeholder,
   title,
+  box = false,
+  icon,
+  suffix,
 }: {
   label: string;
   value: NumValue | undefined;
   onCommit: (v: NumValue | null) => void;
   placeholder?: string;
   title?: string;
+  /** Campo hundido con `label` (o `icon`) dentro, como en Pen ha4WG · «Posición y tamaño». */
+  box?: boolean;
+  icon?: LucideIcon;
+  /** Unidad o nombre corto a la derecha, dentro del campo («gap», «padding»). */
+  suffix?: string;
 }) {
+  const draft = useDraft(value === undefined ? "" : String(value), (v) => void onCommit(v.trim() === "" ? null : parseNum(v)));
+  if (box) {
+    return (
+      <BoxField prefix={icon ? undefined : label} icon={icon} suffix={suffix} title={title}>
+        <input aria-label={label} placeholder={placeholder} inputMode="decimal" {...draft} />
+      </BoxField>
+    );
+  }
   return (
     <Field label={label} title={title}>
-      <input
-        className={`${inputClass} tabular-nums`}
-        placeholder={placeholder}
-        {...useDraft(value === undefined ? "" : String(value), (v) => void onCommit(v.trim() === "" ? null : parseNum(v)))}
-      />
+      <input className={`${inputClass} tabular-nums`} placeholder={placeholder} {...draft} />
     </Field>
   );
 }
@@ -121,12 +187,15 @@ export function SizeInput({
   measured,
   onCommit,
   noFill = false,
+  box = false,
 }: {
   label: string;
   value: Size | undefined;
   measured: number;
   onCommit: (v: Size) => void;
   noFill?: boolean;
+  /** Campo y modo como dos cajas hundidas (Pen ha4WG · «W 941 | Fijo»). */
+  box?: boolean;
 }) {
   // Un «fill» que ya no se puede ofrecer se pinta como hug (así lo dibuja el grupo): el selector dice «Ajustar».
   const mode = value === "fill" ? (noFill ? "hug" : "fill") : value === "hug" ? "hug" : "fixed";
@@ -135,6 +204,30 @@ export function SizeInput({
     const n = Number.parseFloat(v);
     if (Number.isFinite(n) && n >= 0) onCommit(n);
   });
+  const tip = noFill ? "Modo de tamaño: fijo o ajustar al contenido" : "Modo de tamaño: fijo, llenar el contenedor o ajustar al contenido";
+  const modeOptions = (
+    <>
+      <option value="fixed">Fijo</option>
+      {!noFill && <option value="fill">Llenar</option>}
+      <option value="hug">Ajustar</option>
+    </>
+  );
+  const changeMode = (next: string) => onCommit(next === "fixed" ? Math.round(measured) : (next as Size));
+  if (box) {
+    return (
+      <div className="flex min-w-0 items-center gap-1.5">
+        <BoxField prefix={label} className={mode !== "fixed" ? "jav-box-computed" : ""}>
+          <input aria-label={label} inputMode="decimal" {...draft} />
+        </BoxField>
+        <label className="jav-box jav-box-select" data-tip={tip}>
+          <select value={mode} aria-label={`Modo de tamaño ${label}`} onChange={(e) => changeMode(e.target.value)}>
+            {modeOptions}
+          </select>
+          <ChevronDown size={12} aria-hidden className="jav-box-icon" />
+        </label>
+      </div>
+    );
+  }
   return (
     <Field label={label}>
       <div className="flex min-w-0 flex-1 items-center gap-1">
@@ -143,13 +236,11 @@ export function SizeInput({
           <select
             className="h-7 w-[64px] cursor-pointer appearance-none rounded-md border border-transparent bg-field pr-4 pl-1.5 text-[11px] text-muted-hi outline-none transition-colors duration-150 hover:border-line hover:text-fg focus:border-accent motion-reduce:transition-none"
             value={mode}
-            data-tip={noFill ? "Modo de tamaño: fijo o ajustar al contenido" : "Modo de tamaño: fijo, llenar el contenedor o ajustar al contenido"}
+            data-tip={tip}
             aria-label={`Modo de tamaño ${label}`}
-            onChange={(e) => onCommit(e.target.value === "fixed" ? Math.round(measured) : (e.target.value as Size))}
+            onChange={(e) => changeMode(e.target.value)}
           >
-            <option value="fixed">Fijo</option>
-            {!noFill && <option value="fill">Llenar</option>}
-            <option value="hug">Ajustar</option>
+            {modeOptions}
           </select>
           <ChevronDown size={10} aria-hidden className="pointer-events-none absolute top-1/2 right-1.5 -translate-y-1/2 text-muted" />
         </div>
@@ -223,6 +314,7 @@ export function Segmented<T extends string>({
   onChange,
   label,
   title,
+  size,
 }: {
   /** `null`: ninguna marcada (selección múltiple con valores distintos). */
   value: T | null;
@@ -232,8 +324,11 @@ export function Segmented<T extends string>({
   label?: string;
   /** Tooltip nativo del grupo (p. ej. «Mixto» cuando ninguna opción está marcada). */
   title?: string;
+  /** `sm`: 24 px y texto de 11 (Pen ha4WG · «Theme Segmented»); por defecto 26 px y 12. */
+  size?: "sm";
 }) {
-  return <ArcSegmentedControl options={options} value={value} onValueChange={(next) => onChange(next as T)} label={label} title={title} fullWidth semantics="radiogroup" />;
+  return <ArcSegmentedControl options={options} value={value} onValueChange={(next) => onChange(next as T)} label={label} title={title} fullWidth semantics="radiogroup"
+    className={size === "sm" ? "jav-segmented jav-segmented-sm" : "jav-segmented"} />;
 }
 
 /**

@@ -1,13 +1,10 @@
-import { Camera, Check, Crosshair, ImagePlus, Plus, ScanEye, Sparkles, Users } from "lucide-react";
+import { Camera, Check, ChevronRight, Crosshair, ImageUp, Plus, Scan, Sparkles, Users } from "lucide-react";
 import { MAX_MESSAGE } from "../../services/attachments.ts";
 import { useEditor } from "../../state/store.ts";
 import { Popover } from "../../ui/Popover.tsx";
 import type { AgentRole } from "../../../core/agents/chat.ts";
 import { CAPTURE_TEXT, captureOption, type Prefs } from "./prefs.ts";
 import { SUGGESTIONS } from "./roles.ts";
-
-export const MENU_ITEM =
-  "flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] text-fg transition-colors duration-150 motion-reduce:transition-none outline-none hover:bg-field focus-visible:bg-field focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent";
 
 /** Motivo por el que «Varios agentes…» no está disponible (spec 021 · «Lanzar varios agentes» 1). */
 export const MULTI_NEEDS_NEW = "Empieza una conversación nueva para lanzar varios agentes";
@@ -39,14 +36,15 @@ export function ComposerPlusMenu({ prefs, setPrefs, full, role, onPickFiles, onC
       align="left"
       anchored
       label="Contexto y sugerencias"
-      className="w-[260px]"
+      className="jav-agent-menu w-[270px]"
       trigger={(open) => (
         <button
           aria-label="Contexto y sugerencias"
           data-tip="Contexto y sugerencias"
-          className={`grid size-8 place-items-center rounded-full text-muted transition-colors duration-150 motion-reduce:transition-none hover:bg-panel-hi hover:text-fg focus-visible:outline-offset-0 ${open ? "bg-panel-hi text-fg" : ""}`}
+          className="jav-composer-plus focus-visible:outline-offset-0"
+          data-state={open ? "open" : "closed"}
         >
-          <Plus size={17} />
+          <Plus size={14} aria-hidden />
         </button>
       )}
     >
@@ -56,7 +54,7 @@ export function ComposerPlusMenu({ prefs, setPrefs, full, role, onPickFiles, onC
             role="menuitem"
             aria-disabled={full || undefined}
             data-tip={full ? MAX_MESSAGE : "PNG, JPG, WebP o GIF"}
-            className={`${MENU_ITEM} ${full ? "cursor-not-allowed" : ""}`}
+            className="jav-am-item"
             onClick={() => {
               if (full) return;
               // Antes de cerrar: el clic al input tiene que salir del mismo gesto del usuario.
@@ -64,34 +62,34 @@ export function ComposerPlusMenu({ prefs, setPrefs, full, role, onPickFiles, onC
               close();
             }}
           >
-            <ImagePlus size={14} className={`text-muted ${full ? "opacity-50" : ""}`} />
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className={full ? "opacity-50" : undefined}>Subir imagen…</span>
-              {full && <span className="text-[11px] text-muted">{MAX_MESSAGE}</span>}
+            <ImageUp size={14} aria-hidden className="jav-am-icon" />
+            <span className="jav-am-text">
+              <span>Subir imagen…</span>
+              {full && <span>{MAX_MESSAGE}</span>}
             </span>
           </button>
           <button
             role="menuitem"
             aria-disabled={full || !doc || undefined}
             data-tip={full ? MAX_MESSAGE : !doc ? "No hay ningún documento abierto" : undefined}
-            // Deshabilitada: se atenúa la opción pero no el motivo, que debe leerse (AA).
-            className={`${MENU_ITEM} ${full || !doc ? "cursor-not-allowed" : ""}`}
+            className="jav-am-item"
             onClick={() => {
               if (full || !doc) return;
               close();
               onCapture();
             }}
           >
-            <Camera size={14} className={`text-muted ${full || !doc ? "opacity-50" : ""}`} />
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className={full || !doc ? "opacity-50" : undefined}>{selection.length ? "Adjuntar captura de la selección" : "Adjuntar captura del canvas"}</span>
-              {(full || !doc) && <span className="text-[11px] text-muted">{full ? MAX_MESSAGE : "No hay ningún documento abierto"}</span>}
+            <Camera size={14} aria-hidden className="jav-am-icon" />
+            <span className="jav-am-text">
+              <span>{selection.length ? "Adjuntar captura de la selección" : "Adjuntar captura del canvas"}</span>
+              {/* Deshabilitada: se atenúa la opción pero no el motivo, que debe leerse (AA). */}
+              {(full || !doc) && <span>{full ? MAX_MESSAGE : "No hay ningún documento abierto"}</span>}
             </span>
           </button>
-          <button role="menuitemcheckbox" aria-checked={prefs.withSelection} className={MENU_ITEM} onClick={() => setPrefs({ withSelection: !prefs.withSelection })}>
-            <Crosshair size={14} className="text-muted" />
-            <span className="flex-1">Enviar la selección como contexto</span>
-            {prefs.withSelection && <Check size={14} className="text-accent-soft" />}
+          <button role="menuitemcheckbox" aria-checked={prefs.withSelection} className="jav-am-item" onClick={() => setPrefs({ withSelection: !prefs.withSelection })}>
+            <Crosshair size={14} aria-hidden className="jav-am-icon" />
+            <span className="jav-am-text"><span>Enviar la selección como contexto</span></span>
+            <span aria-hidden className="jav-am-switch" />
           </button>
           {/* Spec 022 · D6: solo tiene sentido si la selección viaja como contexto. */}
           <button
@@ -99,49 +97,49 @@ export function ComposerPlusMenu({ prefs, setPrefs, full, role, onPickFiles, onC
             aria-checked={capture.checked}
             aria-disabled={capture.disabled ? true : undefined}
             data-tip={capture.disabled ?? CAPTURE_TEXT.optionTip}
-            className={`${MENU_ITEM} ${capture.disabled ? "cursor-not-allowed" : ""}`}
+            className="jav-am-item"
             onClick={() => !capture.disabled && setPrefs({ captureSelection: !prefs.captureSelection })}
           >
-            <ScanEye size={14} className={`shrink-0 text-muted ${capture.disabled ? "opacity-50" : ""}`} />
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className={capture.disabled ? "opacity-50" : undefined}>{CAPTURE_TEXT.option}</span>
-              {capture.disabled && <span className="text-[11px] text-muted">{capture.disabled}</span>}
+            <Scan size={14} aria-hidden className="jav-am-icon" />
+            <span className="jav-am-text">
+              <span>{CAPTURE_TEXT.option}</span>
+              {capture.disabled && <span>{capture.disabled}</span>}
             </span>
-            {capture.checked && <Check size={14} className={`shrink-0 text-accent-soft ${capture.disabled ? "opacity-50" : ""}`} />}
+            <span aria-hidden className="jav-am-switch" />
           </button>
           <button
             role="menuitemcheckbox"
             aria-checked={multi.active}
             aria-disabled={multiOff || undefined}
             data-tip={multi.blocker ?? (multi.active ? "Volver a un agente" : "Lanzar de 1 a 6 agentes a la vez")}
-            className={`${MENU_ITEM} ${multiOff ? "cursor-not-allowed" : ""}`}
+            className="jav-am-item"
             onClick={() => {
               if (multiOff) return;
               close();
               multi.onToggle();
             }}
           >
-            <Users size={14} className={`text-muted ${multiOff ? "opacity-50" : ""}`} />
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className={multiOff ? "opacity-50" : undefined}>Varios agentes…</span>
-              {multiOff && <span className="text-[11px] text-muted">{multi.blocker}</span>}
+            <Users size={14} aria-hidden className="jav-am-icon" />
+            <span className="jav-am-text">
+              <span>Varios agentes…</span>
+              {multiOff && <span>{multi.blocker}</span>}
             </span>
-            {multi.active && <Check size={14} className="text-accent-soft" />}
+            {multi.active ? <Check size={14} aria-hidden className="jav-am-check" /> : <ChevronRight size={13} aria-hidden className="jav-am-chevron" />}
           </button>
-          <div className="mx-2 my-1 h-px bg-line" />
-          <p className="px-2.5 pt-1 pb-1 text-[11px] font-medium text-muted">Sugerencias</p>
+          <div className="jav-am-divider" role="separator" />
+          <p className="jav-am-group">Sugerencias</p>
           {SUGGESTIONS[role].map((s) => (
             <button
               key={s}
               role="menuitem"
-              className={MENU_ITEM}
+              className="jav-am-item"
               onClick={() => {
                 close();
                 onSuggestion(s);
               }}
             >
-              <Sparkles size={14} className="shrink-0 text-muted" />
-              <span className="line-clamp-2">{s}</span>
+              <Sparkles size={14} aria-hidden className="jav-am-icon" data-tone="accent" />
+              <span className="jav-am-text"><span className="jav-am-clamp">{s}</span></span>
             </button>
           ))}
         </>

@@ -1,0 +1,19 @@
+/* Pen · «Minimap»: 200 × 136, a 14 px de la esquina inferior derecha del lienzo. */
+.overview { position: absolute; right: 14px; bottom: 14px; z-index: 40; display: flex; width: 200px; max-width: calc(100% - 28px); flex-direction: column; gap: 6px; padding: 9px; border-radius: 14px; font-family: var(--shell-font); }
+.head { display: flex; height: 15px; align-items: center; justify-content: space-between; }
+.title { padding: 0; border: 0; background: none; color: var(--shell-muted); font-size: 12px; font-weight: 500; line-height: 15px; }
+.title:hover, .title[aria-expanded="true"] { color: var(--shell-ink); }
+.toggle { display: grid; width: 20px; height: 20px; margin-right: -4px; place-items: center; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--shell-muted); }
+.toggle:hover { background: var(--shell-active); color: var(--shell-ink); }
+.map { position: relative; height: 95px; overflow: hidden; border-radius: 6px; background: var(--shell-pressed); }
+.mapSvg { display: block; width: 100%; height: 100%; cursor: crosshair; }
+.viewport { position: absolute; border: 1.5px solid var(--shell-accent); border-radius: 3px; pointer-events: none; }
+.outline { max-height: 288px; overflow: auto; padding-top: 4px; border-top: 1px solid var(--shell-border); font-size: 12px; scrollbar-width: thin; }
+.page { margin-bottom: 10px; }
+.pageName, .root { display: block; width: 100%; overflow: hidden; padding: 2px 0; border: 0; background: none; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.pageName { color: var(--shell-ink); font-weight: 600; }
+.roots { display: flex; flex-direction: column; gap: 2px; padding-left: 8px; }
+.root { color: var(--shell-muted); }
+.pageName:hover, .root:hover { color: var(--shell-accent); }
+/* Lienzo estrecho (paneles abiertos en ventana pequeña): el zoom (76–184 px) y el minimapa no caben juntos. */
+@container (max-width: 460px) { .overview { display: none; } }

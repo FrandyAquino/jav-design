@@ -1,4 +1,4 @@
-import { Check, Copy, TriangleAlert } from "lucide-react";
+import { Atom, Check, Copy, File, FileCode, MousePointer2, TriangleAlert } from "lucide-react";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { exportCode, type CodeResult } from "../../../core/export/code.ts";
 import { codeRoots } from "../../../core/export/exportHtml.ts";
@@ -6,7 +6,9 @@ import { iconRefsIn } from "../../../core/render/iconRefs.ts";
 import { preloadIconGlyphs, type IconResolver } from "../../../core/render/iconSets.ts";
 import { showError } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
-import { Field, Section, Segmented, SelectInput, Switch } from "../../ui/fields.tsx";
+import { walk } from "../../../core/model/tree.ts";
+import { Segmented, SelectInput, Switch } from "../../ui/fields.tsx";
+import { CodeBlock } from "./CodeBlock.tsx";
 import {
   EMPTY_MESSAGE,
   FORMAT_OPTIONS,
@@ -21,6 +23,14 @@ import {
 } from "./codeModel.ts";
 import { loadCodePrefs, saveCodePrefs } from "./codePrefs.ts";
 import { SiteExport } from "./SiteExport.tsx";
+
+// El disparador muestra el nombre completo («React + Tailwind», Pen · «Framework Select»): hay sitio a 320 px.
+const FORMAT_LABELS = FORMAT_OPTIONS.map(({ value, label }) => ({ value, label }));
+const SCOPE_ICONS = { selection: MousePointer2, page: File } as const;
+const SCOPE_ITEMS = SCOPE_OPTIONS.map((o) => {
+  const Icon = SCOPE_ICONS[o.value];
+  return { value: o.value, label: <><Icon size={12} aria-hidden />{o.label}</> };
+});
 
 type Outcome = { result: CodeResult; widened: boolean } | { error: string } | { loading: true } | null;
 
@@ -44,14 +54,30 @@ export default function CodePanel() {
 
   // Spec 033 · D9: los iconos de Material y Phosphor salen de sus trazados, que se precargan antes de exportar.
   // El resolutor lee la caché común de glifos: el último sirve para todo lo ya cargado.
-  const iconRefs = useMemo(() => {
+  const roots = useMemo(() => {
     if (!deferredDoc || !plan) return [];
     try {
-      return iconRefsIn(deferredDoc, codeRoots(deferredDoc, plan.target).roots.map((r) => r.node)).filter((r) => r.set !== "lucide");
+      return codeRoots(deferredDoc, plan.target).roots.map((r) => r.node);
     } catch {
       return [];
     }
   }, [deferredDoc, plan]);
+  const iconRefs = useMemo(() => {
+    if (!deferredDoc) return [];
+    try {
+      return iconRefsIn(deferredDoc, roots).filter((r) => r.set !== "lucide");
+    } catch {
+      return [];
+    }
+  }, [deferredDoc, roots]);
+  // Nodos exportados para la cabecera del archivo (Pen · «File Meta»): un recorrido por cambio de destino.
+  const nodeCount = useMemo(() => {
+    let n = 0;
+    walk(roots, () => {
+      n++;
+    });
+    return n;
+  }, [roots]);
   const iconKey = iconRefs.map((r) => `${r.set}:${r.name}`).join("\n");
   const [icons, setIcons] = useState<{ key: string; resolve: IconResolver | null; error?: string } | null>(null);
   const [iconAttempt, setIconAttempt] = useState(0);
@@ -94,54 +120,54 @@ export default function CodePanel() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="shrink-0">
-        <Section title="Código">
-          <SelectInput label="Formato" value={prefs.format} options={FORMAT_OPTIONS} onChange={(format) => update({ ...prefs, format })} />
-          <Segmented label="Alcance" value={scope} options={SCOPE_OPTIONS.map((o) => ({ ...o }))} onChange={setScope} />
-          <Switch
-            label="Documento completo"
-            tip={html ? "Con <!doctype>, <head>, fuentes y scripts. Si no, solo el fragmento" : "Con el import del tema como comentario de uso"}
-            checked={prefs.options.fullDocument}
-            onChange={(v) => setOption("fullDocument", v)}
-          />
-          <Switch
-            label="Incluir imágenes"
-            tip="Imágenes en línea como data:. Si no, se enlazan a ./assets/ y el aviso lista los archivos"
-            checked={prefs.options.assets}
-            onChange={(v) => setOption("assets", v)}
-          />
-          <Field label="Atributos" title="Atributos de capa: data-layer con el nombre o data-jav-id con el id">
-            <div className="min-w-0 flex-1">
-              <Segmented
-                label="Atributos de capa"
-                value={prefs.options.layerAttrs}
-                options={LAYER_ATTRS_OPTIONS.map((o) => ({ ...o }))}
-                onChange={(v) => setOption("layerAttrs", v)}
-              />
-            </div>
-          </Field>
-        </Section>
+      <div className="jav-code-format relative shrink-0">
+        <Atom size={14} aria-hidden className="pointer-events-none absolute top-[10px] left-[10px] z-[1] text-[var(--shell-accent)]" />
+        <SelectInput label="Formato" value={prefs.format} options={FORMAT_LABELS} onChange={(format) => update({ ...prefs, format })} />
       </div>
-      <CodeView outcome={outcome} stale={stale} retry={icons?.error ? () => { setIcons(null); setIconAttempt((n) => n + 1); } : undefined} />
+      <div className="jav-seg shrink-0">
+        <Segmented label="Alcance" value={scope} options={SCOPE_ITEMS} onChange={setScope} />
+      </div>
+      <div className="jav-code-options flex shrink-0 flex-col gap-0.5 px-0.5">
+        <Switch
+          label="Documento completo"
+          tip={html ? "Con <!doctype>, <head>, fuentes y scripts. Si no, solo el fragmento" : "Con el import del tema como comentario de uso"}
+          checked={prefs.options.fullDocument}
+          onChange={(v) => setOption("fullDocument", v)}
+        />
+        <Switch
+          label="Incluir imágenes"
+          tip="Imágenes en línea como data:. Si no, se enlazan a ./assets/ y el aviso lista los archivos"
+          checked={prefs.options.assets}
+          onChange={(v) => setOption("assets", v)}
+        />
+        <div className="flex min-w-0 items-center gap-2.5" data-tip="Atributos de capa: data-layer con el nombre o data-jav-id con el id">
+          <span aria-hidden className="w-[62px] shrink-0 text-[12px] leading-[15px] text-[var(--shell-muted)]">Atributos</span>
+          <div className="jav-seg min-w-0 flex-1">
+            <Segmented label="Atributos de capa" value={prefs.options.layerAttrs} options={LAYER_ATTRS_OPTIONS.map((o) => ({ ...o }))} onChange={(v) => setOption("layerAttrs", v)} />
+          </div>
+        </div>
+      </div>
+      <hr className="jav-divider mt-1" />
+      <CodeView outcome={outcome} stale={stale} nodes={nodeCount} retry={icons?.error ? () => { setIcons(null); setIconAttempt((n) => n + 1); } : undefined} />
       <SiteExport />
     </div>
   );
 }
 
-function CodeView({ outcome, stale, retry }: { outcome: Outcome; stale: boolean; retry?: () => void }) {
+function CodeView({ outcome, stale, nodes, retry }: { outcome: Outcome; stale: boolean; nodes: number; retry?: () => void }) {
   const clip = useMemo(() => (outcome && "result" in outcome ? clipCode(outcome.result.code) : null), [outcome]);
 
   if (!outcome) {
     return (
       <div className="flex flex-1 items-center justify-center px-6 text-center">
-        <p className="text-[12px] leading-snug text-muted">{EMPTY_MESSAGE}</p>
+        <p className="text-[12px] leading-snug text-[var(--shell-muted)]">{EMPTY_MESSAGE}</p>
       </div>
     );
   }
   if ("loading" in outcome) {
     return (
-      <div className="px-4 py-3.5">
-        <p role="status" className="text-[11px] leading-snug text-muted">
+      <div className="flex-1 py-2">
+        <p role="status" className="text-[11px] leading-snug text-[var(--shell-muted)]">
           Cargando iconos…
         </p>
       </div>
@@ -149,42 +175,37 @@ function CodeView({ outcome, stale, retry }: { outcome: Outcome; stale: boolean;
   }
   if ("error" in outcome) {
     return (
-      <div className="px-4 py-3.5">
-        <p role="alert" className="text-[11px] leading-snug text-danger">
+      <div className="flex-1 py-2">
+        <p role="alert" className="text-[11px] leading-snug text-[var(--shell-danger)]">
           No pude generar el código: {outcome.error}
         </p>
-        {retry && <button type="button" onClick={retry} className="mt-2 h-7 rounded-md bg-field px-2.5 text-[12px] text-fg hover:bg-panel-hi focus-visible:outline-2 focus-visible:outline-accent">Reintentar</button>}
+        {retry && <button type="button" onClick={retry} className="jav-btn mt-2">Reintentar</button>}
       </div>
     );
   }
   const { result, widened } = outcome;
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2 px-4 py-3">
-      <div className="flex shrink-0 items-center gap-2">
-        <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-hi" data-tip={result.filename}>
-          {result.filename}
-        </span>
-        <span className="shrink-0 text-[11px] tabular-nums text-muted">{formatBytes(clip?.bytes ?? 0)}</span>
-        {result.css && <CopyButton text={result.css} label="Copiar CSS" what="el CSS" />}
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <div className="flex h-[30px] shrink-0 items-center gap-2">
+        <FileCode size={14} aria-hidden className="shrink-0 text-[var(--shell-accent)]" />
+        <div className="flex min-w-0 flex-1 flex-col gap-px">
+          <span className="truncate text-[13px] leading-4 font-semibold text-[var(--shell-ink)]" data-tip={result.filename}>
+            {result.filename}
+          </span>
+          <span className="truncate text-[11px] leading-[13px] text-[var(--shell-faint)] tabular-nums">
+            {formatBytes(clip?.bytes ?? 0)} · {nodes} {nodes === 1 ? "nodo" : "nodos"}
+          </span>
+        </div>
+        {result.css && <CopyButton text={result.css} label="CSS" name="Copiar CSS" what="el CSS" />}
         <CopyButton text={result.code} label="Copiar" what="el código" primary />
       </div>
-      {widened && <p className="shrink-0 text-[11px] leading-snug text-muted">Dentro de una instancia: se muestra la instancia entera.</p>}
-      <pre
-        data-text-region
-        tabIndex={0}
-        aria-label={`Código: ${result.filename}`}
-        aria-busy={stale || undefined}
-        className={`min-h-0 flex-1 overflow-auto rounded-md border border-line bg-canvas p-2.5 font-mono text-[11.5px] leading-[1.5] text-fg transition-opacity duration-150 motion-reduce:transition-none ${
-          stale ? "opacity-60" : ""
-        }`}
-      >
-        <code>{clip?.text}</code>
-      </pre>
-      {clip?.clipped && <p className="shrink-0 text-[11px] leading-snug text-muted">{clippedNotice(clip)}</p>}
+      {widened && <p className="shrink-0 text-[11px] leading-snug text-[var(--shell-muted)]">Dentro de una instancia: se muestra la instancia entera.</p>}
+      <CodeBlock code={clip?.text ?? ""} label={`Código: ${result.filename}`} busy={stale} className={`flex-1 transition-opacity duration-150 motion-reduce:transition-none ${stale ? "opacity-60" : ""}`} />
+      {clip?.clipped && <p className="shrink-0 text-[11px] leading-snug text-[var(--shell-muted)]">{clippedNotice(clip)}</p>}
       {result.warnings.length > 0 && (
         <ul aria-label="Avisos" className="flex max-h-28 shrink-0 flex-col gap-1 overflow-y-auto">
           {result.warnings.map((w, i) => (
-            <li key={i} className="flex gap-1.5 text-[11px] leading-snug text-muted">
+            <li key={i} className="flex gap-1.5 text-[11px] leading-snug text-[var(--shell-muted)]">
               <TriangleAlert size={12} aria-hidden className="mt-px shrink-0" />
               <span className="min-w-0 break-words">{w}</span>
             </li>
@@ -196,7 +217,7 @@ function CodeView({ outcome, stale, retry }: { outcome: Outcome; stale: boolean;
 }
 
 /** Copia al portapapeles con «Copiado» breve; el texto completo, no lo recortado de la vista. */
-function CopyButton({ text, label, what, primary = false }: { text: string; label: string; what: string; primary?: boolean }) {
+function CopyButton({ text, label, name, what, primary = false }: { text: string; label: string; name?: string; what: string; primary?: boolean }) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -211,13 +232,7 @@ function CopyButton({ text, label, what, primary = false }: { text: string; labe
     }
   };
   return (
-    <button
-      type="button"
-      onClick={copy}
-      className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-[12px] font-medium transition-colors duration-150 motion-reduce:transition-none ${
-        primary ? "bg-accent text-white hover:bg-accent-hi" : "bg-field text-fg hover:bg-panel-hi"
-      }`}
-    >
+    <button type="button" onClick={copy} aria-label={name && !copied ? name : undefined} className={primary ? "jav-btn jav-btn-primary px-3" : "jav-btn"}>
       {copied ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}
       {copied ? "Copiado" : label}
     </button>

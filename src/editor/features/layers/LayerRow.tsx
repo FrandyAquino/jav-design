@@ -184,10 +184,11 @@ export const LayerRow = memo(function LayerRow({
           if (over?.pos === "inside") setOpen(true);
         }}
         onDragEnd={() => useDnd.setState({ dragging: null, over: null })}
-        className={`group absolute inset-x-0 flex h-7 cursor-default items-center gap-1.5 pr-2 text-[12px] focus-visible:outline-offset-[-2px] ${
-          selected ? "bg-accent/15 text-fg" : hovered ? "bg-field text-fg" : "text-muted hover:bg-field hover:text-fg"
+        data-selected={selected || undefined}
+        className={`group absolute inset-x-0 flex h-[30px] cursor-default items-center gap-1.5 rounded-lg pr-2 text-[13px] text-[var(--shell-ink)] focus-visible:outline-offset-[-2px] ${
+          selected ? "bg-[color-mix(in_srgb,var(--shell-accent)_12%,transparent)] font-semibold shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--shell-accent)_35%,transparent)]" : hovered ? "bg-[var(--shell-active)]" : "hover:bg-[var(--shell-active)]"
         } ${hidden ? "opacity-50" : orphan ? "opacity-60" : ""}`}
-        style={{ top, paddingLeft: 8 + depth * 14 }}
+        style={{ top, paddingLeft: 6 + depth * 16 }}
         onPointerEnter={() => useEditor.getState().setHover(node.id)}
         onPointerLeave={() => useEditor.getState().setHover(null)}
         onClick={(e) => select(e.shiftKey)}
@@ -210,16 +211,16 @@ export const LayerRow = memo(function LayerRow({
           aria-label={`${open ? "Plegar" : "Desplegar"} «${name}»`}
           aria-disabled={filter ? true : undefined}
           data-tip={filter && hasChildren ? FILTERED_DND_TIP : undefined}
-          className={`grid size-4 shrink-0 place-items-center ${hasChildren ? "" : "invisible"} ${filter ? "cursor-default opacity-60" : ""}`}
+          className={`grid size-3 shrink-0 place-items-center text-[var(--shell-faint)] ${hasChildren ? "" : "invisible"} ${filter ? "cursor-default opacity-60" : ""}`}
           onDoubleClick={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation();
             setOpen(!open);
           }}
         >
-          <ChevronRight size={11} className={`transition-transform duration-150 ease-jav-out motion-reduce:transition-none ${open ? "rotate-90" : ""}`} />
+          <ChevronRight size={12} className={`transition-transform duration-150 ease-jav-out motion-reduce:transition-none ${open ? "rotate-90" : ""}`} />
         </button>
-        <span className="shrink-0">
+        <span className={`shrink-0 ${selected ? "text-[var(--shell-accent)]" : "text-[var(--shell-muted)]"}`}>
           <LayerTypeIcon node={node} />
         </span>
         {editing ? (

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { WebSocket } from "ws";
 import type { AgentRunner } from "../../../src/server/agents/runner.ts";
-import { DocumentActionError, type DocumentRpc } from "../../../src/server/api/documentRpc.ts";
+import { DOCUMENT_ERRORS, DocumentActionError, type DocumentRpc } from "../../../src/server/api/documentRpc.ts";
 import type { Rpc } from "../../../src/server/api/rpc.ts";
 import type { EditorHub } from "../../../src/server/editor/hub.ts";
 import { createEditorMessageHandler, type EditorMessage } from "../../../src/server/editor/messages.ts";
@@ -18,7 +18,7 @@ function socket() {
   return { ws, sent };
 }
 
-function make(documents?: Partial<DocumentRpc>) {
+function make(documents?: Partial<DocumentRpc>, native = false) {
   const calls: { method: string; params: unknown }[] = [];
   const wrap = <K extends keyof DocumentRpc>(method: K) =>
     (async (params: unknown) => {
@@ -26,12 +26,14 @@ function make(documents?: Partial<DocumentRpc>) {
       return (documents![method] as (p: unknown) => Promise<unknown>)(params);
     }) as unknown as DocumentRpc[K];
   const handle = createEditorMessageHandler({
-    hub: {} as EditorHub,
+    hub: { isNativeEditor: () => native } as unknown as EditorHub,
     rpc: {} as Rpc,
     store: {} as DocStore,
     agents: {} as AgentRunner,
     launcher: {} as Parameters<typeof createEditorMessageHandler>[0]["launcher"],
-    ...(documents ? { documents: { rename: wrap("rename"), duplicate: wrap("duplicate"), remove: wrap("remove") } } : {}),
+    ...(documents ? { documents: {
+      rename: wrap("rename"), duplicate: wrap("duplicate"), remove: wrap("remove"), trash: wrap("trash"), reveal: wrap("reveal"),
+    } } : {}),
   });
   return { handle, calls };
 }
@@ -62,6 +64,60 @@ test("doc:duplicate y doc:delete: campo a campo", async () => {
     { type: "doc:managed", ref: "r2", action: "duplicate", ok: true, id: "b", name: "A (copia)", active: "b" },
     { type: "doc:managed", ref: "r3", action: "delete", ok: true, id: "a", active: "b", created: false },
   ]);
+});
+
+test("doc:trash y doc:reveal solo se despachan desde la ventana nativa", async () => {
+  const backend: Partial<DocumentRpc> = {
+    trash: async () => ({ id: "a", active: "b", created: false }),
+    reveal: async () => ({ id: "b", active: "b" }),
+    rename: async () => ({ id: "b", name: "Nuevo", active: "b" }),
+  };
+  const messages = [
+    msg({ type: "doc:trash", ref: "t", id: "a", name: "A", path: "/otro", action: "delete" }),
+    msg({ type: "doc:reveal", ref: "v", id: "b", name: "ignorado", path: "/otro" }),
+    msg({ type: "doc:rename", ref: "r", id: "b", name: "Nuevo", expectedName: "B", path: "/otro" }),
+  ];
+  const browser = make(backend);
+  const remote = socket();
+  for (const message of messages.slice(0, 2)) await browser.handle(remote.ws, message);
+  assert.deepEqual(browser.calls, []);
+  assert.deepEqual(remote.sent.map(body => body.error), [DOCUMENT_ERRORS.nativeOnly, DOCUMENT_ERRORS.nativeOnly]);
+
+  const native = make(backend, true);
+  const { ws, sent } = socket();
+  for (const message of messages) await native.handle(ws, message);
+  assert.deepEqual(native.calls, [
+    { method: "trash", params: { id: "a", name: "A" } },
+    { method: "reveal", params: { id: "b" } },
+    { method: "rename", params: { id: "b", name: "Nuevo", expectedName: "B" } },
+  ]);
+  assert.deepEqual(sent, [
+    { type: "doc:managed", ref: "t", action: "trash", ok: true, id: "a", active: "b", created: false },
+    { type: "doc:managed", ref: "v", action: "reveal", ok: true, id: "b", active: "b" },
+    { type: "doc:managed", ref: "r", action: "rename", ok: true, id: "b", name: "Nuevo", active: "b" },
+  ]);
+});
+
+test("doc:trash rechaza una edición del mismo documento que aún no terminó en el WS", async () => {
+  let resume!: () => void;
+  const wait = new Promise<void>(resolve => { resume = resolve; });
+  const handle = createEditorMessageHandler({
+    store: { active: "a" } as DocStore,
+    rpc: { batch: async () => { await wait; } },
+    hub: { isNativeEditor: () => true } as unknown as EditorHub,
+    agents: {} as AgentRunner,
+    launcher: {} as Parameters<typeof createEditorMessageHandler>[0]["launcher"],
+    documents: { trash: () => assert.fail("no debe llegar al almacén") } as unknown as DocumentRpc,
+  });
+  const { ws, sent } = socket();
+  const editing = handle(ws, msg({ type: "ops", ref: "op", ops: [] }));
+  try {
+    await handle(ws, msg({ type: "doc:trash", ref: "t", id: "a", name: "A" }));
+    assert.deepEqual(sent, [{ type: "doc:managed", ref: "t", action: "trash", ok: false, error: DOCUMENT_ERRORS.pending }]);
+  } finally {
+    resume();
+    await editing;
+  }
 });
 
 test("errores: el texto de DocumentActionError tal cual; cualquier otro, genérico (sin rutas)", async () => {

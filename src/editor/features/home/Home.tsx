@@ -1,24 +1,43 @@
-import { ArrowLeft, ArrowRight, ArrowUpRight, Clock3, Component, FilePlus2, FileUp, FolderOpen, Keyboard, Layers, LoaderCircle, RefreshCw, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import { ArrowLeft, Ban, Sparkles, FileDown, LoaderCircle, PanelLeft, Plus, Search, X } from "lucide-react";
+import { lazy, Suspense, useDeferredValue, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { createDocumentConfirmed, DocumentCreationError } from "../../services/createDocument.ts";
-import { listLibraries, openDocument } from "../../services/net.ts";
+import { manageDocument, openDocument } from "../../services/net.ts";
 import { importDocumentFiles, isImportingDocuments, onImportingDocuments } from "../../state/importDocuments.ts";
 import { getRecentDocuments, subscribeRecentDocuments } from "../../state/recentDocuments.ts";
 import { useEditor } from "../../state/store.ts";
-import type { LibraryEntry } from "../../state/libraries.ts";
 import { NewDocumentButton } from "../documents/NewDocument.tsx";
 import { Button } from "../../ui/arc/button/button.tsx";
-import { SearchField } from "../../ui/arc/search-field/search-field.tsx";
-import { loadHomeKits, type HomeKit } from "./homeCatalog.ts";
-import { documentDate, projectRows, searchMatches, type HomeView } from "./homeModel.ts";
-import { DocumentPreview } from "./DocumentPreview.tsx";
+import { openGeneralSettings } from "../../state/editorPreferences.ts";
+import { startPresentation } from "../../state/presentation.ts";
+import { HomePanels, HomeSidebar } from "./HomePanels.tsx";
+import { calendarDay, savedLabel, timelineItems, timelineWindow, type Range } from "./timelineModel.ts";
+import type { CreatedProject } from "../documents/documentTemplates.ts";
+import { CreatedToast, CreationBoard, useCreatedProject } from "./ProjectCreation.tsx";
+import { Timeline } from "./Timeline.tsx";
+import { useHomeSummary } from "./useHomeSummary.ts";
+import type { SystemImport } from "./HomeSystems.tsx";
+import { SearchLayers } from "./search/SearchLayers.tsx";
+import { revealMatch, useProjectSearch } from "./search/useProjectSearch.ts";
+import type { Destination, SearchHit } from "./search/searchModel.ts";
+import { projectRows, type HomeView } from "./homeModel.ts";
+import { SORTS, type ProjectSort } from "./projects/projectModel.ts";
+import workspace from "../../ui/workspace/workspace.module.css";
 import styles from "./Home.module.css";
 
-const VIEWS = [
-  { id: "recent", label: "Recientes", icon: Clock3 },
-  { id: "projects", label: "Proyectos", icon: FolderOpen },
-  { id: "systems", label: "Sistemas de diseño", icon: Component },
-] as const;
+const HomeSystems = lazy(() => import("./HomeSystems.tsx"));
+const ProjectLibrary = lazy(() => import("./ProjectLibrary.tsx"));
+const PIN_KEY = "jav.home.pins.v1";
+const KIT_KEY = "jav.home.lastKit";
+function readPins(): string[] | null {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(PIN_KEY) ?? "null");
+    return Array.isArray(value) ? [...new Set(value.filter((id): id is string => typeof id === "string"))].slice(0, 3) : null;
+  } catch { return null; }
+}
+function lastTemplate() {
+  try { return localStorage.getItem(KIT_KEY); } catch { return null; }
+}
+
 const COPY: Record<HomeView, { title: string; description: string }> = {
   recent: { title: "Recientes", description: "Tu trabajo, listo para continuar." },
   projects: { title: "Todos los proyectos", description: "Una biblioteca visual de tus documentos de diseño." },
@@ -35,25 +54,72 @@ export default function Home({ onClose, onOpenLibraries }: { onClose: () => void
   const documents = useEditor(s => s.documents);
   const docId = useEditor(s => s.docId);
   const hasDocument = useEditor(s => s.doc !== null);
+  const starter = useEditor(s => s.docId === "jav-starter" && s.doc?.name === "Jav Starter"
+    && !!s.doc.meta?.createdAt && s.doc.meta.createdAt === s.doc.meta.updatedAt);
   const connected = useEditor(s => s.connected);
   const serverError = useEditor(s => s.error);
   const recent = useSyncExternalStore(subscribeRecentDocuments, getRecentDocuments);
   const importing = useSyncExternalStore(onImportingDocuments, isImportingDocuments);
+  const [order, setOrder] = useState<ProjectSort>("newest");
   const [view, setView] = useState<HomeView>("recent");
-  const [query, setQuery] = useState("");
-  const [pending, setPending] = useState<{ id: string; previousError: string | null; libraries: boolean } | null>(null);
+  const [input, setQuery] = useState("");
+  const query = useDeferredValue(input);
+  const [collapsed, setCollapsed] = useState(() => window.innerWidth <= 780);
+  const [searchFocus, setSearchFocus] = useState(false);
+  const [pins, setPins] = useState(readPins);
+  const [lastKit, setLastKit] = useState(lastTemplate);
+  const [range, setRange] = useState<Range>(56);
+  const [selection, setSelection] = useState<string | null>(null);
+  const [connectionDelayed, setConnectionDelayed] = useState(false);
+  useEffect(() => {
+    if (connected || hasDocument) return;
+    const timer = setTimeout(() => setConnectionDelayed(true), 4000);
+    return () => clearTimeout(timer);
+  }, [connected, hasDocument]);
+  const [today, setToday] = useState(() => calendarDay(new Date()));
+  const [systemImport, setSystemImport] = useState<SystemImport | null>(null);
+  const [systemSubtitle, setSystemSubtitle] = useState("");
+  const [systemBusy, setSystemBusy] = useState(false);
+  const [duplicating, setDuplicating] = useState(false);
+  const summary = useHomeSummary(documents, connected && hasDocument && view !== "systems");
+  const [message, setMessage] = useState<string | null>(null);
+  const { project, start, dismiss, prepared } = useCreatedProject(setMessage);
+  const newId = project?.id;
+  const items = useMemo(() => timelineItems(newId ? documents.filter(doc => doc.id !== newId) : documents), [documents, newId]);
+  const term = view === "recent" && !project ? query.trim() : "";
+  const lookup = useProjectSearch(documents, today, connected && view === "recent" && !project, term, !!input.trim(), items, range);
+  const data = useMemo(() => timelineWindow(items, today, range), [items, today, range]);
+  const searchWindow = lookup.searchWindow ?? data;
+  const selected = Math.max(0, data.visible.findIndex(item => item.id === (selection ?? recent[0]?.id)));
+  const select = (index: number) => setSelection(data.visible[index]?.id ?? null);
+  const togglePin = (id: string) => {
+    const next = pinnedIds.includes(id) ? pinnedIds.filter(key => key !== id) : [id, ...pinnedIds].slice(0, 3);
+    setPins(next);
+    try { localStorage.setItem(PIN_KEY, JSON.stringify(next)); } catch { /* La sesión conserva la selección. */ }
+  };
+  useEffect(() => {
+    const midnight = new Date();
+    midnight.setHours(24, 0, 0, 0);
+    const timer = setTimeout(() => setToday(calendarDay(new Date())), midnight.getTime() - Date.now() + 50);
+    return () => clearTimeout(timer);
+  }, [today]);
+  const [pending, setPending] = useState<{ id: string; previousError: string | null; libraries: boolean; present: boolean; target?: Destination } | null>(null);
   const pendingRef = useRef<typeof pending>(null);
   const [creating, setCreating] = useState<string | null>(null);
   const creation = useRef<AbortController | null>(null);
   const [projectCreating, setProjectCreating] = useState(false);
   const [uncertain, setUncertain] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const [catalog, setCatalog] = useState<{ loading: boolean; libraries: LibraryEntry[] | null; kits: HomeKit[] | null; errors: string[] }>({ loading: false, libraries: null, kits: null, errors: [] });
-  const [reload, setReload] = useState(0);
   const root = useRef<HTMLDivElement>(null);
   const main = useRef<HTMLElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const files = useRef<HTMLInputElement>(null);
+  const restoreSearch = useRef(false);
+  useLayoutEffect(() => {
+    if (lookup.palette || !restoreSearch.current) return;
+    restoreSearch.current = false;
+    search.current?.focus({ preventScroll: true });
+    search.current?.setSelectionRange(input.length, input.length);
+  }, [lookup.palette, input]);
   const finish = useRef((libraries: boolean) => { if (libraries && onOpenLibraries) onOpenLibraries(); else onClose(); });
   finish.current = libraries => { if (libraries && onOpenLibraries) onOpenLibraries(); else onClose(); };
 
@@ -67,7 +133,7 @@ export default function Home({ onClose, onOpenLibraries }: { onClose: () => void
 
   useEffect(() => {
     if (!pending) return;
-    if (hasDocument && docId === pending.id) { finish.current(pending.libraries); return; }
+    if (hasDocument && docId === pending.id) { revealMatch(pending.id, pending.target); finish.current(pending.libraries); if (pending.present) startPresentation(); return; }
     const fail = (text: string) => { pendingRef.current = null; setPending(null); setMessage(text); };
     if (!connected || (serverError && serverError !== pending.previousError)) {
       fail(!connected ? "Se perdió la conexión. Puedes volver al editor o intentar abrir el proyecto cuando se restablezca." : serverError!);
@@ -77,36 +143,21 @@ export default function Home({ onClose, onOpenLibraries }: { onClose: () => void
     return () => clearTimeout(timer);
   }, [pending, docId, hasDocument, connected, serverError]);
 
-  useEffect(() => {
-    if (view !== "systems" || !connected || !docId) return;
-    let cancelled = false;
-    const controller = new AbortController();
-    setCatalog(previous => ({ ...previous, loading: true, errors: [] }));
-    void Promise.allSettled([listLibraries(), loadHomeKits(controller.signal)]).then(([libraries, kits]) => {
-      if (cancelled) return;
-      const errors = [libraries, kits].flatMap(result => result.status === "rejected" ? [result.reason instanceof Error ? result.reason.message : "No se pudo leer el catálogo."] : []);
-      setCatalog({ loading: false, libraries: libraries.status === "fulfilled" ? libraries.value.available : null, kits: kits.status === "fulfilled" ? kits.value : null, errors });
-    });
-    return () => { cancelled = true; controller.abort(); };
-  }, [view, connected, docId, reload]);
-
-  const rows = useMemo(() => projectRows(documents, recent, query, view === "projects" ? "projects" : "recent"), [documents, recent, query, view]);
-  const shown = view === "recent" && !query.trim() ? rows.slice(0, 6) : rows;
-  const continueProject = view === "recent" && !query.trim() ? shown[0] : undefined;
-  const galleryProjects = continueProject ? shown.slice(1) : shown;
-  const continueDate = continueProject ? documentDate(continueProject, recent) : null;
-  const systems = (catalog.libraries ?? []).filter(item => searchMatches(item.name, query));
-  const kits = (catalog.kits ?? []).filter(item => searchMatches(item.name + " " + item.description, query));
-  const featured = query.trim() ? kits : kits.filter(kit => ["jav", "arc", "shadcn"].includes(kit.id));
-  const otherKits = query.trim() ? [] : kits.filter(kit => !["jav", "arc", "shadcn"].includes(kit.id));
-  const busy = !!pending || !!creating || projectCreating || uncertain;
-  const open = (id: string, libraries = false) => {
+  const recentRows = useMemo(() => projectRows(documents, recent, "", "recent"), [documents, recent]);
+  // La demo inicial sigue disponible en Proyectos, pero no cuenta como trabajo de la persona.
+  const welcome = starter && documents.length === 1 && !recent.length;
+  const pinned = welcome ? [] : pins ? pins.map(id => documents.find(item => item.id === id)).filter(item => item !== undefined) : recentRows.slice(0, 3);
+  const pinnedIds = pins ? pinned.map(item => item.id) : [];
+  const timeline = view === "recent";
+  const preparing = !!project && !project.ready;
+  const busy = systemBusy || preparing || !!pending || !!creating || projectCreating || uncertain || duplicating || importing;
+  const open = (id: string, libraries = false, present = false, target?: Destination) => {
     const state = useEditor.getState();
     if (pendingRef.current || (!state.connected && id !== state.docId)) return;
-    if (id === state.docId && state.doc) { finish.current(libraries); return; }
+    if (id === state.docId && state.doc) { revealMatch(id, target); finish.current(libraries); if (present) startPresentation(); return; }
     if (!state.connected) return;
     setMessage(null);
-    const next = { id, previousError: state.error, libraries };
+    const next = { id, previousError: state.error, libraries, present, target };
     pendingRef.current = next;
     setPending(next);
     openDocument(id);
@@ -126,11 +177,152 @@ export default function Home({ onClose, onOpenLibraries }: { onClose: () => void
       if (creation.current === controller) { creation.current = null; setCreating(null); }
     }
   };
+  const duplicate = async (id: string) => {
+    if (busy || !connected) return;
+    setDuplicating(true);
+    try {
+      const copy = await manageDocument("duplicate", { id });
+      if (root.current) open(copy.id);
+    } catch (cause) {
+      setMessage(cause instanceof Error ? cause.message : "No se confirmó la copia. Revisa los proyectos antes de repetir.");
+    } finally { setDuplicating(false); }
+  };
+  const creator = {
+    disabled: busy || !connected,
+    onPendingChange: setProjectCreating,
+    onCreated: (created: CreatedProject) => {
+      const last = created.template === "starter" ? null : created.template;
+      try { if (last) localStorage.setItem(KIT_KEY, last); else localStorage.removeItem(KIT_KEY); } catch { /* Preferencia opcional. */ }
+      setLastKit(last);
+      setMessage(null);
+      changeView("recent");
+      setSelection(null);
+      start(created);
+    },
+  };
+  const stay = () => {
+    if (project) setSelection(project.id);
+    dismiss();
+  };
+  const openCreated = () => {
+    const state = useEditor.getState();
+    if (!project?.ready || !state.connected || state.docId !== project.id || !state.doc) {
+      setMessage("Cambió el documento activo. Puedes abrir el nuevo desde Proyectos.");
+      dismiss();
+      return;
+    }
+    dismiss();
+    onClose();
+  };
+  const showAfterSwitch = useRef(false);
+  const newProject = () => {
+    if (busy || !connected || useEditor.getState().shortcutsOpen || root.current?.querySelector('.jav-popover[data-state="open"], dialog[open]')) return;
+    if (lookup.palette) {
+      lookup.setPalette(false);
+      showAfterSwitch.current = true;
+      return;
+    }
+    if (view === "systems") {
+      void create("blank", "Nuevo sistema de diseño", true);
+      return;
+    }
+    root.current?.querySelector<HTMLButtonElement>("[data-jav-new-document]")?.click();
+  };
+  const showSelector = useEffectEvent(newProject);
+  useEffect(() => {
+    const show = () => showSelector();
+    window.addEventListener("jav:new-document", show);
+    return () => window.removeEventListener("jav:new-document", show);
+  }, []);
+  useEffect(() => {
+    if (!showAfterSwitch.current || view !== "recent" || lookup.palette) return;
+    showAfterSwitch.current = false;
+    showSelector();
+  }, [view, lookup.palette]);
+  const importFiles = () => {
+    if (busy || !connected) return;
+    if (view === "systems") setSystemImport({});
+    else files.current?.click();
+  };
+  const openHit = (hit: SearchHit) => {
+    if (busy || term !== input.trim()) return;
+    lookup.remember();
+    open(hit.doc.id, false, false, hit.match);
+  };
+  const applySearch = (value: string) => {
+    restoreSearch.current = true;
+    setQuery(value);
+    lookup.rewind();
+    lookup.setPalette(false);
+    search.current?.focus({ preventScroll: true });
+    if (main.current) main.current.scrollTop = 0;
+  };
+  const clearSearch = () => {
+    if (term) lookup.remember();
+    applySearch("");
+    lookup.reset();
+  };
+  const activateSearch = () => {
+    if (view !== "recent" || busy || project || input.trim()) { search.current?.select(); return; }
+    lookup.rewind();
+    lookup.setPalette(true);
+  };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.defaultPrevented) return;
+    if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+    const target = event.target as HTMLElement;
+    if (project && event.key === "Escape") {
+      event.preventDefault();
+      stay();
+      search.current?.focus();
+      return;
+    }
+    if (project?.ready) {
+      if (event.repeat || ["Shift", "Control", "Meta", "Alt"].includes(event.key)) return;
+      if (event.key === "Enter" && target === search.current) { event.preventDefault(); openCreated(); return; }
+      if (event.key !== "Tab" && !target.closest("[data-project-created], [data-creation-board]")) stay();
+    }
+    if (target.closest(".jav-popover") || root.current?.querySelector('.jav-popover[data-state="open"], dialog[open]')) return;
+    if ((event.metaKey || event.ctrlKey) && !event.altKey) {
+      const action = { k: activateSearch, n: newProject, o: importFiles, i: view === "systems" ? importFiles : undefined }[event.key.toLowerCase()];
+      if (action) { event.preventDefault(); if (!event.repeat) action(); }
+      return;
+    }
+    if (timeline && !project && !busy && (input || lookup.palette) && event.key === "Escape") {
+      event.preventDefault(); clearSearch(); return;
+    }
+    if (timeline && target === search.current && term && !busy && term === input.trim()) {
+      const count = lookup.empty ? lookup.alternatives.length : lookup.hits.length;
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        lookup.move(count, event.key === "ArrowDown" ? 1 : -1);
+        return;
+      }
+      if (event.key === "Enter" && !event.repeat && !lookup.loading) {
+        event.preventDefault();
+        const alt = lookup.alternatives[lookup.position];
+        const hit = lookup.hits[lookup.position];
+        if (alt) applySearch(alt.term);
+        else if (hit) openHit(hit);
+        return;
+      }
+    }
+    if (timeline && !lookup.palette && !project && !welcome && !input && !busy && data.visible.length) {
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        event.preventDefault();
+        select(Math.min(data.visible.length - 1, Math.max(0, selected + (event.key === "ArrowLeft" ? 1 : -1))));
+        search.current?.focus({ preventScroll: true });
+        return;
+      }
+      if (event.key === "Enter" && !target.closest("button") && connected) {
+        event.preventDefault();
+        open(data.visible[selected]!.id);
+        return;
+      }
+    }
+    if (event.key === "Tab") setSearchFocus(true);
     if (event.key === "Escape") {
       event.preventDefault(); event.stopPropagation();
-      if (!creating && !projectCreating) onClose();
+      if (!creating && !projectCreating && !duplicating && !systemBusy) onClose();
     } else if (event.key === "Tab" && root.current) {
       const options = focusables(root.current);
       if (!options.length) return;
@@ -141,97 +333,96 @@ export default function Home({ onClose, onOpenLibraries }: { onClose: () => void
   };
   const changeView = (next: HomeView) => {
     if (main.current) main.current.scrollTop = 0;
+    if (window.innerWidth <= 780) setCollapsed(true);
+    lookup.reset();
+    if (view !== next) { setSystemImport(null); setSystemSubtitle(""); }
     setView(next);
     setQuery("");
   };
-  const kitCard = (kit: HomeKit) => <li key={kit.id} className={styles.kitCard}>
-    <div className={styles.kitPreview} aria-hidden><DocumentPreview kitId={kit.id} /></div>
-    <div className={styles.kitBody}>
-      <div className={styles.kitCopy}><h3>{kit.name}</h3><p title={kit.description}>{kit.description}</p></div>
-      <Button size="sm" variant="secondary" data-home-kit={kit.id} aria-label={`Crear proyecto con ${kit.name}`} disabled={!connected || busy} onClick={() => void create(kit.id, `Proyecto · ${kit.name}`, true)}>Usar este sistema<ArrowUpRight size={13} aria-hidden /></Button>
-    </div>
-  </li>;
-
-  return <div ref={root} role="dialog" aria-modal="true" aria-labelledby="jav-home-title" data-jav-home="" onKeyDown={onKeyDown} className={styles.root}>
-    <header className={`jav-home-titlebar ${styles.titlebar}`}>
-      <div className={styles.brand}><img src="/brand/jav-design-64.png" alt="" width={28} height={28} draggable={false} /><span>Jav Design</span></div>
-      {hasDocument && <Button size="sm" variant="ghost" type="button" disabled={!!creating || projectCreating} onClick={onClose}><ArrowLeft size={14} aria-hidden />Volver al editor<kbd>Esc</kbd></Button>}
-    </header>
-    <div className={styles.workspace}>
-      <aside className={styles.sidebar} aria-label="Espacio de trabajo">
-        <div className={styles.workspaceName}><span>ESPACIO DE TRABAJO</span><strong>Mi espacio de diseño</strong></div>
-        <nav className={styles.navigation} aria-label="Navegación de Inicio">
-          {VIEWS.map(item => <button key={item.id} type="button" aria-label={item.label} aria-current={view === item.id ? "page" : undefined} disabled={!!creating || projectCreating} onClick={() => changeView(item.id)}><item.icon size={16} aria-hidden /><span>{item.label}</span>{item.id === "projects" && <small>{documents.length}</small>}</button>)}
-        </nav>
-        <div className={styles.sidebarNote}><FolderOpen size={15} aria-hidden /><div><strong>Archivos locales</strong><p>Tus proyectos permanecen en este equipo.</p></div></div>
-        <div className={styles.footer}><Button size="sm" variant="ghost" disabled={!!creating || projectCreating} onClick={() => { onClose(); requestAnimationFrame(() => useEditor.setState({ shortcutsOpen: true })); }}><Keyboard size={14} aria-hidden />Atajos de teclado</Button><span>Jav Design · Espacio local</span></div>
-      </aside>
-      <main ref={main} className={styles.main}>
-        <div className={styles.content}>
+  const latest = items[0];
+  const count = documents.length + (documents.length === 1 ? " proyecto" : " proyectos");
+  const loading = !hasDocument && !serverError;
+  const empty = hasDocument && (!documents.length || welcome);
+  const libraryLoading = loading || (connected && hasDocument && !!documents.length && !summary.summary && !summary.error);
+  const librarySubtitle = libraryLoading ? "Leyendo proyectos…" : count + " en " + (summary.summary?.folder ?? "este equipo")
+    + (documents.length ? " · ordenados por " + SORTS[order][1] : "");
+  const matching = lookup.hits.length;
+  const subtitle = term ? lookup.loading ? "Buscando en los proyectos…" : matching
+    ? `${matching} de ${count} coinciden con «${term}» · ordenados por fecha`
+    : `Ningún proyecto coincide con «${term}»`
+    : project ? (project.ready ? `${count} en este equipo · «${project.name}» se creó ahora`
+    : `Creando «${project.name}» ${project.template === "blank" ? "en blanco" : "con " + project.kit}…`) : loading ? "Leyendo los proyectos guardados en este equipo…" : welcome ? "Crea tu primer proyecto · Jav Starter está en Todos los proyectos" : empty ? "Aún no hay proyectos en este equipo · crea uno o importa un archivo .jav"
+    : count + " en este equipo" + (latest ? " · el último lo guardaste " + savedLabel(latest.updatedAt, today).replace(", ", " a las ").toLowerCase() : "");
+  const leave = (action: () => void) => { onClose(); requestAnimationFrame(action); };
+  return <div ref={root} role="dialog" aria-modal="true" aria-labelledby="jav-home-title" data-jav-home="" onKeyDown={onKeyDown} data-sidebar={!collapsed} className={`${styles.root} ${workspace.theme}`}
+    onClickCapture={event => {
+      if (project?.ready && !(event.target as Element).closest("[data-project-created], [data-creation-board]")) stay();
+    }}
+    onDragOver={event => { event.preventDefault(); event.stopPropagation(); }}
+    onDrop={event => {
+      event.preventDefault(); event.stopPropagation();
+      if (!root.current?.querySelector("dialog[open]") && connected && !busy && event.dataTransfer.files.length) {
+        dismiss();
+        if (view === "systems") setSystemImport({ files: [...event.dataTransfer.files] });
+        else void importDocumentFiles([...event.dataTransfer.files], "drop");
+      }
+    }}>
+    {!collapsed && <HomeSidebar view={view} loading={loading} projects={pinned} count={documents.length} today={today} change={changeView} open={open}
+      shortcuts={() => useEditor.setState({ shortcutsOpen: true })} settings={() => leave(() => openGeneralSettings())}
+      connected={connected} busy={busy && !uncertain} folder={summary.summary?.folder} importFiles={importFiles} />}
+    <div className={styles.workspace} data-empty-search={lookup.empty}>
+      <header className={`jav-home-titlebar ${styles.titlebar}`} data-collapsed={collapsed}>
+        <button aria-label={collapsed ? "Mostrar barra lateral" : "Ocultar barra lateral"} aria-expanded={!collapsed} onClick={() => setCollapsed(value => !value)}><PanelLeft size={16} /></button>
+        <span>Mi espacio de diseño</span><span>/</span><span>{COPY[view].title}</span>
+        {hasDocument && <button disabled={!!creating || projectCreating || preparing || duplicating || systemBusy} onClick={onClose}><ArrowLeft size={16} />Volver al editor<kbd>Esc</kbd></button>}
+      </header>
+      <main ref={main} className={styles.main} inert={lookup.palette}>
+        <div className={styles.content} data-view={view}>
           <div className={styles.heading}>
-            <div><h1 id="jav-home-title">{COPY[view].title}</h1><p>{COPY[view].description}</p></div>
+            <div><h1 id="jav-home-title">{COPY[view].title}</h1><p>{view === "recent" ? subtitle : view === "projects" ? librarySubtitle : systemSubtitle || "Leyendo sistemas y kits…"}</p></div>
             <div className={styles.primaryActions}>
-              {view === "systems" ? <Button size="sm" variant="primary" disabled={!connected || busy} aria-label="Crear sistema de diseño" onClick={() => void create("blank", "Nuevo sistema de diseño", true)}><FilePlus2 size={14} aria-hidden />Nuevo sistema</Button> : <NewDocumentButton label="Nuevo proyecto" disabled={!connected || busy} onCreated={id => open(id)} onPendingChange={setProjectCreating} />}
-              <Button size="sm" variant="secondary" disabled={!connected || importing || busy} onClick={() => files.current?.click()}><FileUp size={14} aria-hidden />Importar</Button>
+              <div className={styles.search} data-filtering={!!term} data-focus={searchFocus} onPointerDown={() => setSearchFocus(true)}><Search size={16} />
+                <input ref={search} onClick={() => { if (!input && timeline) activateSearch(); }} maxLength={120} onFocus={() => { if (project?.ready) stay(); }} readOnly={preparing || projectCreating} aria-label={view === "systems" ? "Buscar sistemas de diseño" : "Buscar documentos"} value={input} onChange={event => { setQuery(event.target.value); lookup.rewind(); }}
+                  placeholder={view === "systems" ? "Buscar sistemas o kits" : loading ? "Buscar proyectos" : !documents.length ? "Nada que buscar todavía" : "Buscar en " + count} />
+                {term && <span role="status" className={styles.badge} data-hit={!!matching}>{matching ? <Sparkles size={12} /> : <Ban size={12} />}{lookup.loading ? "Buscando…" : matching ? matching + (matching === 1 ? " resultado" : " resultados") + (!lookup.model.complete ? " · parcial" : "") : "Sin resultados"}</span>}
+                {input ? <button type="button" aria-label="Limpiar búsqueda" onClick={clearSearch}><X size={14} /></button> : <kbd>⌘K</kbd>}
+              </div>
+              <button className={styles.importButton} data-system-import={view === "systems" ? "" : undefined} disabled={!connected || busy} onClick={importFiles}><FileDown size={16} />Importar</button>
+              {view === "systems" ? <button className={styles.newButton} disabled={!connected || busy} aria-label="Crear sistema de diseño" onClick={newProject}><Plus size={16} />Nuevo sistema<kbd>⌘N</kbd></button>
+                : <NewDocumentButton {...creator} initialName={lookup.empty ? term : undefined} trigger={<button className={styles.newButton} data-jav-new-document="" disabled={creator.disabled}><Plus size={16} />Nuevo proyecto<kbd>⌘N</kbd></button>} />}
             </div>
           </div>
-          <div className={styles.searchRow}><div className={styles.search}><SearchField ref={search} label={view === "systems" ? "Buscar sistemas de diseño" : "Buscar documentos"} aria-label={view === "systems" ? "Buscar sistemas de diseño" : "Buscar documentos"} value={query} onValueChange={setQuery} placeholder={view === "systems" ? "Buscar sistemas o kits…" : "Buscar un proyecto…"} /></div>{view !== "systems" && <span>{rows.length} {rows.length === 1 ? "proyecto" : "proyectos"}</span>}</div>
-          <input ref={files} type="file" accept=".jav,.fig" multiple hidden aria-label="Importar documentos desde Inicio" onChange={event => { const selected = [...(event.currentTarget.files ?? [])]; event.currentTarget.value = ""; if (connected && !importing && selected.length) void importDocumentFiles(selected, "menu"); }} />
-          {!connected && <p role="status" className={styles.notice}>Sin conexión. Tus proyectos volverán a estar disponibles al reconectar.</p>}
-          {(importing || creating || projectCreating || pending) && <p role="status" className={styles.notice}><LoaderCircle size={14} aria-hidden className="animate-spin motion-reduce:animate-none" />{creating || projectCreating ? "Creando proyecto…" : pending ? "Abriendo…" : "Importando documentos…"}</p>}
+          <input ref={files} type="file" accept=".jav,.fig" multiple hidden aria-label="Importar documentos desde Inicio" onChange={event => { const selected = [...(event.currentTarget.files ?? [])]; event.currentTarget.value = ""; if (connected && !busy && selected.length) void importDocumentFiles(selected, "menu"); }} />
+          {!connected && (!loading || connectionDelayed) && <p role="status" className={styles.notice}>Sin conexión. Tus proyectos volverán a estar disponibles al reconectar.</p>}
+          {(importing || creating || pending || duplicating) && <p role="status" className={styles.notice}><LoaderCircle size={14} aria-hidden className="animate-spin motion-reduce:animate-none" />{creating ? "Creando proyecto…" : pending ? "Abriendo…" : duplicating ? "Duplicando…" : "Importando documentos…"}</p>}
           {(message || serverError) && <div role="alert" className={`${styles.notice} ${styles.error}`}><p>{message || serverError}</p><Button size="sm" variant="ghost" aria-label="Cerrar aviso de Inicio" onClick={() => { setMessage(null); useEditor.setState({ error: null }); }}><X size={13} aria-hidden /></Button></div>}
 
           {uncertain && <Button size="sm" variant="secondary" onClick={() => { changeView("projects"); setUncertain(false); }}>Revisar proyectos antes de volver a crear</Button>}
 
-          {view !== "systems" ? <>
-            {continueProject && continueDate && <section className={styles.continueProject} aria-label="Continuar proyecto">
-              <div className={styles.continuePreview} aria-hidden><DocumentPreview docId={continueProject.id} updatedAt={continueProject.updatedAt} featured /></div>
-              <div className={styles.continueContent}>
-                <div className={styles.continueEyebrow}><Clock3 size={13} aria-hidden /><span>{recent.some(entry => entry.id === continueProject.id) ? "CONTINUAR PROYECTO" : "PROYECTO MÁS RECIENTE"}</span></div>
-                <h2 title={continueProject.name}>{continueProject.name}</h2>
-                <p>{continueDate.label} <time dateTime={continueDate.dateTime}>{continueDate.text}</time></p>
-                <button type="button" data-home-document={continueProject.id} aria-label={`Abrir ${continueProject.name}`} aria-current={continueProject.id === docId ? "true" : undefined} disabled={busy || (!connected && continueProject.id !== docId)} onClick={() => open(continueProject.id)} className={styles.continueAction}>
-                  {pending?.id === continueProject.id ? "Abriendo…" : "Abrir proyecto"}<ArrowUpRight size={15} aria-hidden />
-                </button>
-              </div>
-            </section>}
-            <div className={styles.sectionHeading}><h2>{view === "recent" ? "Tu biblioteca reciente" : "Biblioteca de proyectos"}</h2>{view === "recent" && rows.length > 6 && !query.trim() && <button type="button" onClick={() => changeView("projects")}>Ver todos<ArrowRight size={13} aria-hidden /></button>}</div>
-            <ul className={styles.projects} aria-label="Documentos disponibles">{galleryProjects.map(item => {
-              const date = documentDate(item, recent);
-              return <li key={item.id} className={styles.project} data-current={item.id === docId || undefined}>
-                <div className={styles.projectPreview} aria-hidden><DocumentPreview docId={item.id} updatedAt={item.updatedAt} /></div>
-                <button type="button" data-home-document={item.id} aria-label={`Abrir ${item.name}`} aria-current={item.id === docId ? "true" : undefined} disabled={busy || (!connected && item.id !== docId)} onClick={() => open(item.id)} className={styles.projectLink}>
-                  <div className={styles.projectInfo}><h3 title={item.name}>{item.name}</h3><p>{date.label} <time dateTime={date.dateTime}>{date.text}</time></p></div>
-                  <ArrowUpRight size={15} aria-hidden />
-                </button>
-              </li>;
-            })}
-              {!query.trim() && view === "recent" && <li className={styles.newProjectTile}>
-                <div className={styles.newProjectSymbol} aria-hidden><FilePlus2 size={28} strokeWidth={1.2} /></div>
-                <div><h3>Un nuevo proyecto</h3><p>Empieza en blanco o elige un kit de diseño.</p></div>
-                <NewDocumentButton label="Nuevo proyecto" disabled={!connected || busy} onCreated={id => open(id)} onPendingChange={setProjectCreating} />
-              </li>}
-            </ul>
-            {shown.length === 0 && <div role="status" className={styles.empty}><FolderOpen size={28} strokeWidth={1.25} aria-hidden /><h2>{query.trim() ? "No encontramos ese proyecto" : "Un espacio para tu próxima idea"}</h2><p>{query.trim() ? "Prueba otro nombre o limpia la búsqueda." : "Crea un proyecto o importa un archivo .jav o .fig para empezar."}</p></div>}
-            {view === "recent" && !query.trim() && <section className={styles.systemTeaser}><div className={styles.teaserIcon}><Layers size={23} aria-hidden /></div><div><span className={styles.teaserEyebrow}>DISEÑA CON CONSISTENCIA</span><h2>Tus sistemas, cerca de cada proyecto</h2><p>Componentes y estilos compartidos, listos para reutilizar.</p></div><Button size="sm" variant="secondary" onClick={() => changeView("systems")}>Explorar sistemas<ArrowRight size={13} aria-hidden /></Button></section>}
-          </> : <>
-            {catalog.loading && <p role="status" className={styles.notice}>Cargando sistemas y kits…</p>}
-            {catalog.errors.length > 0 && <div role="alert" className={`${styles.notice} ${styles.error}`}><p>{catalog.errors.join(" ")}</p><Button size="sm" variant="ghost" disabled={!connected || catalog.loading} onClick={() => setReload(value => value + 1)}><RefreshCw size={13} aria-hidden />Reintentar</Button></div>}
-            <div className={styles.sectionHeading}><h2>Tus sistemas compartidos</h2><span>{catalog.libraries ? systems.length : "—"}</span></div>
-            <ul className={styles.systems} aria-label="Sistemas compartidos">{systems.map(item => <li key={`${item.docId}-${item.id}`} className={styles.system}>
-              <div className={styles.systemPreview} aria-hidden><DocumentPreview docId={item.docId} updatedAt={item.updatedAt} /></div>
-              <button type="button" data-home-library={item.docId} aria-label={`Abrir sistema ${item.name}`} disabled={!connected || busy} onClick={() => open(item.docId, true)} className={styles.systemLink}>
-                <div className={styles.systemIcon}><Component size={17} aria-hidden /></div><div><h3>{item.name}</h3><p>{item.units} {item.units === 1 ? "componente compartido" : "componentes compartidos"}{item.duplicate ? " · Revisar origen duplicado" : ""}</p></div><ArrowUpRight size={15} aria-hidden />
-              </button>
-            </li>)}</ul>
-            {catalog.libraries && systems.length === 0 && <div className={styles.systemEmpty}><Component size={24} strokeWidth={1.25} aria-hidden /><div><h3>{query.trim() ? "No hay sistemas que coincidan" : "Tu primer sistema de diseño"}</h3><p>{query.trim() ? "Prueba otra búsqueda o explora los kits de abajo." : "Crea un documento, añade componentes y publícalos desde Librerías para compartirlos entre proyectos."}</p></div></div>}
-            <div className={styles.sectionHeading}><div><h2>Bases para nuevos proyectos</h2><p>Kits editables de componentes y estilos. Cada elección crea un proyecto nuevo.</p></div></div>
-            <ul className={styles.kits} aria-label="Kits de diseño disponibles">{featured.map(kitCard)}</ul>
-            {otherKits.length > 0 && <details className={styles.moreKits}><summary>Más sistemas de base <span>{otherKits.length}</span></summary><ul className={styles.kits}>{otherKits.map(kitCard)}</ul></details>}
-            {catalog.kits && kits.length === 0 && <p role="status" className={styles.notice}>No hay kits que coincidan con la búsqueda.</p>}
-          </>}
+          {timeline ? <>
+            <Timeline creation={project && <CreationBoard project={project} updatedAt={documents.find(item => item.id === project.id)?.updatedAt} prepared={prepared} onOpen={openCreated} />}
+              results={term ? { query: term, hits: lookup.hits, cursor: lookup.position, open: openHit } : undefined}
+              data={searchWindow} today={today} selected={selected} select={select} range={lookup.activeRange} changeRange={value => { if (term) lookup.filterRange(value); else setRange(value); setSelection(null); }}
+              details={summary.summary?.projects} loading={loading} empty={empty && !term} busy={busy || !connected} pinned={pinnedIds} togglePin={togglePin}
+              open={(id, present) => open(id, false, present)} duplicate={duplicate} create={newProject} importFiles={importFiles} showProjects={() => changeView("projects")} />
+            <HomePanels creator={creator} lastKit={lastKit} systems={summary.summary?.systems} error={summary.error} retry={summary.retry}
+              showSystem={name => { if (!busy) { changeView("systems"); setQuery(name); } }} />
+          </> : view === "projects" ? <Suspense fallback={<p role="status">Leyendo proyectos…</p>}>
+            <ProjectLibrary documents={documents} query={query} today={today} summary={summary.summary} error={summary.error}
+              retry={summary.retry} loading={libraryLoading} creator={creator} importFiles={importFiles} order={order} setOrder={setOrder}
+              open={(id, pageId) => open(id, false, false, pageId ? { kind: "page", pageId, name: "" } : undefined)}
+              duplicate={duplicate} pinned={pinnedIds} togglePin={togglePin} />
+          </Suspense>
+          : <Suspense fallback={<p role="status">Leyendo sistemas…</p>}>
+            <HomeSystems query={query} busy={busy} connected={connected} docId={docId} open={open} create={create}
+              setSubtitle={setSystemSubtitle} setBusy={setSystemBusy} source={systemImport} setSource={setSystemImport}
+              resetSearch={() => applySearch("")} uncertain={text => { setMessage(text); setUncertain(true); }} />
+          </Suspense>}
         </div>
       </main>
+      {timeline && <SearchLayers state={lookup} recent={recentRows} today={today} apply={applySearch}
+        clear={clearSearch} open={id => open(id)} create={newProject} disabled={busy || !connected} />}
     </div>
+    {project?.ready && <CreatedToast project={project} onOpen={openCreated} onStay={() => { stay(); search.current?.focus({ preventScroll: true }); }} />}
   </div>;
 }

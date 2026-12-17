@@ -54,28 +54,42 @@ export function loadImage(url: string): Promise<HTMLImageElement> {
   });
 }
 
-export async function rasterCanvas(node: HTMLElement, options: RasterOptions): Promise<HTMLCanvasElement> {
-  const { width, height } = options;
+/** No tocar lo ya pintado hasta que el tramo esté decodificado y vigente. */
+export async function paintRasterLayer(canvas: HTMLCanvasElement, node: HTMLElement, options: RasterOptions, signal?: AbortSignal) {
+  signal?.throwIfAborted();
   const svg = await toSvg(node, options);
+  signal?.throwIfAborted();
   const img = await loadImage(svg);
-  const canvas = document.createElement("canvas");
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("el navegador no pudo crear el lienzo de la captura");
-  const ratio = options.pixelRatio;
-  const canvasWidth = options.canvasWidth || width;
-  const canvasHeight = options.canvasHeight || height;
-  canvas.width = canvasWidth * ratio;
-  canvas.height = canvasHeight * ratio;
-  checkCanvasDimensions(canvas);
-  canvas.style.width = `${canvasWidth}`;
-  canvas.style.height = `${canvasHeight}`;
-  if (options.backgroundColor) {
-    context.fillStyle = options.backgroundColor;
-    context.fillRect(0, 0, canvas.width, canvas.height);
+  try {
+    signal?.throwIfAborted();
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("el navegador no pudo crear el lienzo de la captura");
+    if (options.backgroundColor) {
+      context.fillStyle = options.backgroundColor;
+      context.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    context.drawImage(img, 0, 0, canvas.width, canvas.height);
+  } finally {
+    releaseImage(img);
   }
-  context.drawImage(img, 0, 0, canvas.width, canvas.height);
-  releaseImage(img);
-  return canvas;
+}
+
+export async function rasterCanvas(node: HTMLElement, options: RasterOptions, signal?: AbortSignal): Promise<HTMLCanvasElement> {
+  const canvas = document.createElement("canvas");
+  const width = options.canvasWidth || options.width;
+  const height = options.canvasHeight || options.height;
+  canvas.width = width * options.pixelRatio;
+  canvas.height = height * options.pixelRatio;
+  checkCanvasDimensions(canvas);
+  canvas.style.width = String(width);
+  canvas.style.height = String(height);
+  try {
+    await paintRasterLayer(canvas, node, options, signal);
+    return canvas;
+  } catch (error) {
+    releaseCanvas(canvas);
+    throw error;
+  }
 }
 
 export async function rasterPng(node: HTMLElement, options: RasterOptions): Promise<string> {

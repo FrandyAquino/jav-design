@@ -82,7 +82,11 @@ try {
     const { page } = session;
     try {
       assertSafePorts({ server: session.port, ...(session.debugPort ? { browser: session.debugPort } : {}) });
-      await session.open();
+      // Las tolerancias de los bordes se miden a 1×. El autoencuadre depende del ancho de los
+      // paneles y, al deshacer el zoom fraccionario, el lienzo de 712 × 532 podía perder un píxel.
+      await session.open(item.synthetic
+        ? 'localStorage.setItem("jav.camera.benchmark.page-1", JSON.stringify({ x: 40, y: 40, zoom: 1 }))'
+        : undefined);
       await page.evaluate("import('/probe.js').then(probe => { window.__rasterProbe = probe; return true; })");
       await until(() => page.evaluate("window.__rasterProbe.ready()"));
       await page.evaluate(`window.__rasterProbe.changePage(${item.page})`);
@@ -92,6 +96,7 @@ try {
       // FAST primero en una sesión fresca: los recursos de un raster canónico previo no pueden abaratarlo.
       const fast = await page.evaluate<RasterShot>("window.__rasterProbe.fast()", 120_000);
       const legacy = await page.evaluate<RasterShot>("window.__rasterProbe.legacy()", 120_000);
+      if (item.synthetic) check("synthetic: marco de 680 × 500 con margen de 16 px por lado", fast.region.w === 712 && fast.region.h === 532);
       check(`${item.name}: dimensiones iguales y no vacías`, fast.width > 0 && fast.height > 0 && fast.width === legacy.width && fast.height === legacy.height);
       const savePng = (name: string, png: string) => writeFile(join(out, `${item.name}-${name}.png`), Buffer.from(png.split(",")[1]!, "base64"), { mode: 0o600 });
       await savePng("fast", fast.png); await savePng("legacy", legacy.png);

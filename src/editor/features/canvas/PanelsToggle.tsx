@@ -1,4 +1,4 @@
-import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { PanelLeft } from "lucide-react";
 import { useEditor } from "../../state/store.ts";
 
 /**
@@ -19,7 +19,7 @@ export function PanelsToggle() {
       onClick={() => useEditor.getState().togglePanels()}
       className="flex h-8 items-center rounded-lg px-2 text-muted transition-colors duration-150 hover:bg-field hover:text-fg motion-reduce:transition-none"
     >
-      {panels ? <PanelLeftClose size={15} aria-hidden /> : <PanelLeftOpen size={15} aria-hidden />}
+      <PanelLeft size={17} aria-hidden />
     </button>
   );
 }

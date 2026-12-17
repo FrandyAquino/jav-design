@@ -1,9 +1,10 @@
 import { useDrawing } from "./drawing.ts";
 import { create } from "zustand";
+import type { DocumentSaveStatus } from "../../core/editorProtocol.ts";
 import type { ProviderCapabilities } from "../../core/agents/settings.ts";
 import type { AgentProvider, ChatThread, ProviderInfo } from "../../core/agents/chat.ts";
 import type { SkillError, SkillInfo } from "../../core/agents/skills.ts";
-import type { JavDocument, NodeProps } from "../../core/model/types.ts";
+import type { JavDocument, JavNode, NodeProps } from "../../core/model/types.ts";
 import type { PointRef } from "../../core/operations/pathEdit.ts";
 import type { Box } from "../../core/model/crop.ts";
 import type { Mat2 } from "../../core/model/transform.ts";
@@ -209,6 +210,8 @@ export interface SkillsState {
 
 export interface EditorState {
   connected: boolean;
+  saveStatus: DocumentSaveStatus | null;
+  nativeDocumentFiles: boolean;
   docId: string;
   /** Página activa del documento abierto (la comparte el servidor con todas las ventanas). */
   pageId: string;
@@ -270,14 +273,14 @@ export interface EditorState {
   /** Skills del menú `/`; null hasta la primera respuesta («Cargando skills…»). Se conserva sin conexión. */
   skills: SkillsState | null;
   /** Página que se pinta fuera de pantalla para capturarla sin cambiar la vista (`CaptureStage`). */
-  stage: { pageId: string; nonce: number } | null;
+  stage: { pageId: string; nonce: number; root?: JavNode } | null;
   /** Modo presentar (spec 029): página y diapositiva actual; null = editando. Lo cambia `state/presentation.ts`. */
   presenting: { pageId: string; index: number } | null;
 
   /** Cambia la página activa: estado local al momento y aviso al servidor. */
   setPage: (pageId: string) => void;
   /** Pinta (o deja de pintar, con null) una página fuera de pantalla para capturarla. */
-  setStage: (pageId: string | null) => void;
+  setStage: (pageId: string | null, root?: JavNode) => void;
   setSelection: (ids: string[]) => void;
   setHover: (id: string | null) => void;
   setTool: (tool: Tool) => void;
@@ -297,6 +300,8 @@ export interface EditorState {
 
 export const useEditor = create<EditorState>((set, get) => ({
   connected: false,
+  saveStatus: null,
+  nativeDocumentFiles: false,
   docId: "",
   pageId: "",
   doc: null,
@@ -343,7 +348,7 @@ export const useEditor = create<EditorState>((set, get) => ({
     set(enterPage(state, state.docId, pageId));
     openPage(pageId);
   },
-  setStage: (pageId) => set((s) => ({ stage: pageId ? { pageId, nonce: (s.stage?.nonce ?? 0) + 1 } : null })),
+  setStage: (pageId, root) => set((s) => ({ stage: pageId ? { pageId, nonce: (s.stage?.nonce ?? 0) + 1, ...(root && {root}) } : null })),
   // Cambiar la selección (salvo a la propia capa en edición) saca del modo edición de puntos.
   setSelection: (selection) =>
     set((s) => (s.pathEdit && !(selection.length === 1 && selection[0] === s.pathEdit.id) ? { selection, pathEdit: null } : { selection })),

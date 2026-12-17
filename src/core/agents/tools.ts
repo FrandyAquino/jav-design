@@ -76,6 +76,7 @@ export const TOOLS = {
   jav_get_prototype_links: { tier: "read", annotations: { title: "Leer prototipo" } },
   jav_set_prototype_links: { tier: "design", annotations: { title: "Guardar prototipo", destructive: true, idempotent: true } },
   jav_get_state: { tier: "read", annotations: { title: "Estado del documento" } },
+  jav_get_design_context: { tier: "read", annotations: { title: "Leer contexto del frame" } },
   jav_get_guidelines: { tier: "read", annotations: { title: "Guías" } },
   jav_get_nodes: { tier: "read", annotations: { title: "Leer nodos" } },
   jav_search_nodes: { tier: "read", annotations: { title: "Buscar nodos" } },

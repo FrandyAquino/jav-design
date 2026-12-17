@@ -9,9 +9,15 @@ export function contentBounds(boxes: readonly MapBox[]): MapBox | null {
   }
   return { x, y, w: right - x, h: bottom - y };
 }
+/**
+ * Margen alrededor de contenido + vista: al menos 40 unidades y ~8 % de la vista por eje. Con la página vacía a 100 %
+ * (vista 1416 × 832 en un mapa de 180 × 95) el marco queda en 156 × 82 px a (12, 8), como el «Minimap» del Pen ha4WG.
+ */
+export const MAP_PAD_X = 0.077, MAP_PAD_Y = 0.083;
 export function mapBounds(boxes: MapBox[], viewport: MapBox): MapBox {
   const all = [...boxes, viewport];
-  const x = Math.min(...all.map(b => b.x)) - 40, y = Math.min(...all.map(b => b.y)) - 40;
-  return { x, y, w: Math.max(1, Math.max(...all.map(b => b.x + b.w)) - x + 40), h: Math.max(1, Math.max(...all.map(b => b.y + b.h)) - y + 40) };
+  const px = Math.max(40, viewport.w * MAP_PAD_X), py = Math.max(40, viewport.h * MAP_PAD_Y);
+  const x = Math.min(...all.map(b => b.x)) - px, y = Math.min(...all.map(b => b.y)) - py;
+  return { x, y, w: Math.max(1, Math.max(...all.map(b => b.x + b.w)) - x + px), h: Math.max(1, Math.max(...all.map(b => b.y + b.h)) - y + py) };
 }
 export const mapPoint = (bounds: MapBox, x: number, y: number) => ({ x: bounds.x + x * bounds.w, y: bounds.y + y * bounds.h });

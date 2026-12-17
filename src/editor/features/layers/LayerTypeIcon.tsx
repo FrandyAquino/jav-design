@@ -1,9 +1,9 @@
-import { Boxes, Circle, Component, Diamond, Frame, Group, Image, Pentagon, Smile, Spline, Square, SquareDashed, Star, Table2, Type } from "lucide-react";
+import { Boxes, Circle, Component, Diamond, Group, Hash, Image, Pentagon, Smile, Spline, Square, SquareDashed, Star, Table2, Type } from "lucide-react";
 import type { JavNode } from "../../../core/model/types.ts";
 import { isSetRow } from "./variantLayers.ts";
 
 export function LayerTypeIcon({ node }: { node: JavNode }) {
-  const size = 12;
+  const size = 14;
   if (node.reusable) return <Component size={size} className="text-component" />;
   // Spec 031 · D13: un conjunto de variantes es un frame, pero se distingue como componente.
   if (isSetRow(node)) return <Boxes size={size} className="text-component" />;
@@ -13,7 +13,7 @@ export function LayerTypeIcon({ node }: { node: JavNode }) {
     case "table":
       return <Table2 size={size} />;
     case "frame":
-      return <Frame size={size} />;
+      return <Hash size={size} />;
     case "group":
       return <Group size={size} />;
     case "rect":

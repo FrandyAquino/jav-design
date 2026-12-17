@@ -43,6 +43,7 @@
     "esbuild-wasm": "0.28.2",
     "gifenc": "1.0.3",
     "html-to-image": "^1.11.13",
+    "libsql": "0.5.29",
     "lottie-web": "5.13.0",
     "lucide-react": "^1.62.0",
     "mediabunny": "1.65.2",

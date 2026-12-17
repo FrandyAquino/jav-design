@@ -1,13 +1,26 @@
 import { withRequestDeadline } from "../../services/requestDeadline.ts";
-export interface HomePreview { html: string | null; width: number; height: number; name: string; frameName: string | null; empty: boolean; limited: boolean; pageCount: number; componentCount: number | null; updatedAt: string }
+export interface PreviewInfo {
+  pages?: { id: string; name: string }[];
+  activePage?: string;
+  layers?: number | null;
+  componentCount: number | null;
+  pageCount: number;
+}
+export interface HomePreview extends PreviewInfo { html: string | null; width: number; height: number; name: string; frameName: string | null; empty: boolean; limited: boolean; updatedAt: string }
 type Input = { docId: string } | { kitId: string };
 type Listener = { resolve: (value: HomePreview) => void; reject: (reason: unknown) => void };
 type Job = { input: Input; key: string; listeners: Set<Listener>; abort: AbortController; running: boolean };
 const cache = new Map<string, HomePreview>();
+/** Las sugerencias aprovechan las portadas ya proyectadas sin generar trabajo adicional. */
+export function cachedCoverName(id: string, updatedAt: string) {
+  const preview = cache.get(`doc:${id}:${updatedAt}`);
+  return preview?.empty ? "Lienzo en blanco" : preview?.frameName;
+}
 const jobs = new Map<string, Job>();
 const queue: Job[] = [];
 let active = 0;
-const bytes = (value: HomePreview) => (value.html?.length ?? 0) * 2;
+const bytes = (value: HomePreview) => 2 * ((value.html?.length ?? 0) +
+  (value.pages?.reduce((sum, page) => sum + page.id.length + page.name.length, 0) ?? 0));
 function remember(key: string, value: HomePreview) {
   cache.delete(key); cache.set(key, value);
   let total = [...cache.values()].reduce((sum, item) => sum + bytes(item), 0);
@@ -20,6 +33,8 @@ function remember(key: string, value: HomePreview) {
 function valid(value: unknown): value is HomePreview {
   if (!value || typeof value !== "object") return false;
   const r = value as HomePreview;
+  if (r.pages !== undefined && (!Array.isArray(r.pages) || r.pages.length > 64 ||
+    !r.pages.every(page => typeof page?.id === "string" && typeof page.name === "string"))) return false;
   return (r.html === null || typeof r.html === "string" && r.html.length <= 600_000) && typeof r.width === "number" && r.width > 0 && r.width <= 4096 && typeof r.height === "number" && r.height > 0 && r.height <= 4096 && typeof r.name === "string" && typeof r.empty === "boolean" && typeof r.limited === "boolean";
 }
 async function run(job: Job) {

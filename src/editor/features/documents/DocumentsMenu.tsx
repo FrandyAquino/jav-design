@@ -74,10 +74,10 @@ export function DocumentsMenu() {
           <button
             data-tip={currentName}
             aria-label={`Documento: ${currentName}`}
-            className="jav-action flex h-7 w-full max-w-full items-center gap-2 rounded bg-field pr-2 pl-2.5 text-[12px] font-medium text-fg hover:bg-panel-hi motion-reduce:transition-none"
+            className="jav-inset flex h-8 max-w-full items-center gap-1.5 rounded-[9px] bg-[var(--shell-ground)] px-2.5 text-[13px] font-semibold text-[var(--shell-ink)] outline-offset-2"
           >
             <span className="min-w-0 truncate">{currentName}</span>
-            <ChevronDown size={12} className="shrink-0 text-muted" />
+            <ChevronDown size={14} aria-hidden className="shrink-0 text-[var(--shell-muted)]" />
           </button>
         )}
       >

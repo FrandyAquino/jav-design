@@ -1,5 +1,5 @@
 import type { PptxSceneRequest } from "./pptxScene.ts";
-import { screenshot, type ScreenshotRequest } from "./screenshot.ts";
+import { captureFrame, screenshot, type ScreenshotRequest } from "./screenshot.ts";
 import { useEditor } from "../state/store.ts";
 import { flushSync } from "react-dom";
 import { pptxDocumentJson } from "../../core/export/pptxScene.ts";
@@ -10,6 +10,7 @@ async function captureVersioned(request: VersionedScreenshot, signal: AbortSigna
   if (request.documentHash === undefined && request.revision === undefined) return screenshot(request, signal);
   if (typeof request.documentHash !== "string" || !/^[a-f0-9]{64}$/.test(request.documentHash) || typeof request.revision !== "string" || !request.revision || request.revision.length > 200) throw new Error("La identidad de la captura es inválida");
   const deadline = Date.now() + 5000;
+  request.progress?.("revisión");
   let lastDoc: ReturnType<typeof useEditor.getState>["doc"] | undefined;
   let hash = "";
   for (;;) {
@@ -31,8 +32,12 @@ async function captureVersioned(request: VersionedScreenshot, signal: AbortSigna
       const captureSignal = AbortSignal.any([signal, changed.signal]);
       try {
         flushSync(() => {});
-        await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+        request.progress?.("pintura");
+        // Chromium suspende rAF al ocultar la ventana. La medición posterior fuerza el layout.
+        await captureFrame(captureSignal);
+        await captureFrame(captureSignal);
         captureSignal.throwIfAborted();
+        request.progress?.("montaje");
         const image = await screenshot(request, captureSignal);
         captureSignal.throwIfAborted();
         return { ...image, documentHash: hash, revision: request.revision };

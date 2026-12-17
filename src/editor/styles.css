@@ -3,6 +3,7 @@
 @import "./design-system/controls.css";
 @import "./design-system/arc-foundation.css";
 @import "./design-system/arc-bridge.css";
+@import "./design-system/shell.css";
 
 /* Ajustes generales › Reducir animaciones (state/editorPreferences.ts pone data-jav-motion="reduce" en <body> si lo
    pide la persona o el sistema). Amplía motion-reduce: para que la opción explícita valga igual que el SO. */

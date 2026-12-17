@@ -63,12 +63,15 @@ export function VariableTable({
   rows,
   filtering,
   renameAxis = false,
+  onRenameShown,
 }: {
   axis: ThemeAxis | null;
   rows: [string, Variable][];
   filtering: boolean;
   /** Eje recién creado con «Añadir eje»: abre su diálogo de renombrar al montarse. */
   renameAxis?: boolean;
+  /** El diálogo de renombrar de `renameAxis` ya se presentó: quien lo pidió puede olvidarlo. */
+  onRenameShown?: () => void;
 }) {
   const modes = axis ? axis.modes : null;
   const columns = modes ? modes.length : 1;
@@ -92,7 +95,7 @@ export function VariableTable({
         <span className="shrink-0 text-[11.5px] text-muted tabular-nums">{axis ? `${columns} ${columns === 1 ? "modo" : "modos"}` : rows.length}</span>
         {axis && (
           <div className="ml-auto shrink-0">
-            <AxisMenu axis={axis} autoRename={renameAxis} />
+            <AxisMenu axis={axis} autoRename={renameAxis} onAutoRename={onRenameShown} />
           </div>
         )}
       </div>
@@ -163,7 +166,8 @@ export function VariableTable({
   );
 }
 
-function NameCell({ name, variable: v }: { name: string; variable: Variable }) {
+/** Nombre con sus acciones (copiar, tema, borrar). `label`/`row`: texto corto y estilo de la lista por grupos (Pen ha4WG · «Var Text»). */
+export function NameCell({ name, variable: v, label, row = false }: { name: string; variable: Variable; label?: string; row?: boolean }) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -180,8 +184,8 @@ function NameCell({ name, variable: v }: { name: string; variable: Variable }) {
 
   return (
     <>
-      <span className="block min-w-0 truncate font-mono text-[12px] leading-tight text-fg" data-tip={`$${name}`}>
-        {name}
+      <span className={row ? "jav-var-name" : "block min-w-0 truncate font-mono text-[12px] leading-tight text-fg"} data-tip={`$${name}`}>
+        {label ?? name}
       </span>
       {/*
         Acciones encima del final del nombre (no le quitan ancho cuando no se ven): aparecen al pasar por la
@@ -197,7 +201,7 @@ function NameCell({ name, variable: v }: { name: string; variable: Variable }) {
         </RowAction>
       </div>
       {v.description && (
-        <div className="mt-0.5 truncate text-[11px] leading-tight text-muted" data-tip={v.description}>
+        <div className={row ? "jav-var-desc" : "mt-0.5 truncate text-[11px] leading-tight text-muted"} data-tip={v.description}>
           {v.description}
         </div>
       )}

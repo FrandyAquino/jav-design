@@ -98,14 +98,21 @@ function sendPatches(doc: JavDocument, build: () => Record<string, Partial<NodeP
 }
 
 /**
+ * Caja sin girar de la capa dentro de su padre (`offsetLeft/Top`, el padre está posicionado), redondeada: lo que
+ * «Posición absoluta» guardará como X/Y. Sin efecto del scroll ni de la rotación. `null` si la capa no está montada.
+ */
+export function flowPosition(id: string): { x: number; y: number } | null {
+  const el = nodeEl(id);
+  return el ? { x: Math.round(el.offsetLeft), y: Math.round(el.offsetTop) } : null;
+}
+
+/**
  * Interruptor «Posición absoluta»: al activarlo, X/Y = la caja sin girar dentro del padre (`offsetLeft/Top`, el padre
  * está posicionado), así la capa no salta y sus hermanas se recolocan. Al apagarlo vuelve al flujo en su sitio de la lista.
  * Misma forma que `absolutePatch` (features/inspector/layoutChildModel.ts, probada); `state` no puede importar de `features`.
  */
 export function setAbsolute(id: string, on: boolean): void {
-  const el = on ? nodeEl(id) : null;
-  const props = on
-    ? { absolute: true, x: Math.round(el?.offsetLeft ?? 0), y: Math.round(el?.offsetTop ?? 0) }
-    : { absolute: null, x: null, y: null };
+  const at = on ? flowPosition(id) : null;
+  const props = at ? { absolute: true, ...at } : on ? { absolute: true, x: 0, y: 0 } : { absolute: null, x: null, y: null };
   sendOps([{ op: "update", id, props }], "Posición absoluta");
 }

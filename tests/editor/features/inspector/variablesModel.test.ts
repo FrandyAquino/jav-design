@@ -41,6 +41,7 @@ test("parseCellInput · color", () => {
 test("parseCellInput · número", () => {
   assert.deepEqual(parseCellInput("number", "12"), { value: 12 });
   assert.deepEqual(parseCellInput("number", "-4.5px"), { value: -4.5 });
+  assert.deepEqual(parseCellInput("number", "-0,8"), { value: -0.8 }); // coma decimal: la tabla muestra «-0,8»
   assert.deepEqual(parseCellInput("number", "$space.md"), { value: "$space.md" });
   assert.deepEqual(parseCellInput("number", "doce"), { error: "Escribe un número o $variable" });
   assert.deepEqual(parseCellInput("number", ""), { error: "Escribe un número o $variable" });

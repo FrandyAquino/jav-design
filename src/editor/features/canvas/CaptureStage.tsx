@@ -21,7 +21,7 @@ export function CaptureStage() {
       style={{ position: "fixed", left: -100000, top: 0, pointerEvents: "none", contain: "layout style" }}
     >
       <div {...{ [STAGE_WORLD_ATTR]: "" }} style={{ position: "absolute", left: 0, top: 0 }}>
-        {page?.children.map((n) => <NodeView key={n.id} node={n} parentLayout="root" />)}
+        {(stage.root ? [stage.root] : page?.children)?.map((n) => <NodeView key={n.id} node={n} parentLayout="root" />)}
       </div>
     </div>
   );

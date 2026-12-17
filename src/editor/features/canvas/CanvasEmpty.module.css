@@ -1,0 +1,17 @@
+/* Página vacía (Pen · «Empty State»): 440 px, 58 px por encima del centro óptico del lienzo. */
+.layer { position: absolute; inset: 0; display: grid; place-items: center; padding-bottom: 58px; pointer-events: none; }
+.empty { display: flex; width: 440px; max-width: calc(100% - 32px); flex-direction: column; align-items: center; gap: 14px; text-align: center; font-family: var(--shell-font); animation: jav-fade-in var(--jav-motion-feedback) var(--ease-jav-out); }
+.ghostLabel { display: flex; width: 300px; justify-content: space-between; color: var(--shell-muted); font-size: 12px; line-height: 15px; }
+.ghostSize { color: var(--shell-faint); font-variant-numeric: tabular-nums; }
+.ghost { position: relative; display: grid; width: 300px; height: 188px; place-items: center; border-radius: 6px; background: color-mix(in srgb, #f26a3d 4%, transparent); }
+/* Trazo interior discontinuo 6/5 de 1,5 px: un borde `dashed` no permite fijar la cadencia. */
+.ghostStroke { position: absolute; inset: 0; overflow: visible; color: var(--shell-accent); }
+.key { display: grid; width: 44px; height: 44px; place-items: center; border-radius: 12px; color: var(--shell-accent); font-size: 18px; font-weight: 600; line-height: 22px; }
+.title { margin: 0; color: var(--shell-ink); font-size: 20px; font-weight: 600; line-height: 24px; letter-spacing: -0.4px; }
+.meta { width: 400px; max-width: 100%; margin: 0; color: var(--shell-muted); font-size: 14px; line-height: 17px; }
+.actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; pointer-events: auto; }
+.button { display: flex; height: 34px; align-items: center; gap: 6px; padding: 0 12px; border-radius: 10px; font-size: 13px; font-weight: 500; line-height: 16px; }
+.primary { padding-right: 6px; }
+.keycap { display: flex; height: 20px; align-items: center; padding: 0 6px; border-radius: 5px; background: #ffffff33; color: #fff; font: 400 11px/13px var(--shell-font); }
+@media (prefers-reduced-motion: reduce) { .empty { animation: none; } }
+:global(body[data-jav-motion="reduce"]) .empty { animation: none; }

@@ -19,3 +19,15 @@ test('extensión precalculada conserva exactamente encuadre y clic con miles de 
   }
   assert.equal(contentBounds([]), null);
 });
+
+test('página vacía a 100 %: el marco de la vista ocupa ~156 × 82 px a (12, 8) en el mapa de 180 × 95 (Pen ha4WG)', () => {
+  const view = { x: 0, y: 0, w: 1416, h: 832 };
+  const b = mapBounds([], view);
+  const px = (v: number, from: number, span: number, size: number) => Math.round(((v - from) / span) * size);
+  // El Pen deja 8 px arriba y 5 abajo; el margen simétrico queda a ±1 px de esas cifras.
+  const near = (actual: number, expected: number) => assert.ok(Math.abs(actual - expected) <= 1, `${actual} ≉ ${expected}`);
+  near(px(view.x, b.x, b.w, 180), 12);
+  near(px(view.y, b.y, b.h, 95), 8);
+  near(px(view.w, 0, b.w, 180), 156);
+  near(px(view.h, 0, b.h, 95), 82);
+});

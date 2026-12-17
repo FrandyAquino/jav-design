@@ -27,7 +27,7 @@ function readLeftTab(): LeftTab {
 }
 
 export function LayersPanel() {
-  const panel = usePanelWidth("layers", 240, 200, 440);
+  const panel = usePanelWidth("layers", 288, 240, 440);
   const shown = useEditor((s) => s.panels && s.leftPanel);
   const count = useEditor((s) => pageRoots(s.doc, s.pageId || s.doc?.pages[0]?.id || "").length);
   const [tab, setTabState] = useState<LeftTab>(readLeftTab);
@@ -46,6 +46,7 @@ export function LayersPanel() {
     // Cerrado se oculta sin desmontar: conserva plegado, foco y scroll del árbol.
     <aside id="editor-panel-left" hidden={!shown} aria-label="Capas, librerías y diapositivas" style={{ width: panel.width }} className={`jav-panel ${styles.panel} ${styles.left}`}>
       <ResizeHandle panel={panel} edge="right" label="Ancho del panel de capas" />
+      <div className={`jav-sheet ${styles.sheetLeft}`}>
       <PagesPanel />
       <Tabs value={tab} onValueChange={(value) => { if (LEFT_TABS.some(item => item.id === value)) setTab(value as LeftTab); }} className={styles.tabsRoot}>
       <div className={styles.tabsHeader}>
@@ -81,6 +82,7 @@ export function LayersPanel() {
         </div>
       ))}
       </Tabs>
+      </div>
     </aside>
   );
 }

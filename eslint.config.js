@@ -8,7 +8,7 @@ import reactHooks from "eslint-plugin-react-hooks";
 
 /** Globales de Node para los pocos `.mjs` del repo (los `.ts` los resuelve TypeScript). */
 const NODE_GLOBALS = Object.fromEntries(
-  ["process", "console", "URL", "URLSearchParams", "Buffer", "fetch", "setTimeout", "clearTimeout", "setInterval", "clearInterval", "AbortController", "TextEncoder", "TextDecoder"].map((name) => [name, "readonly"]),
+  ["process", "console", "performance", "URL", "URLSearchParams", "Buffer", "fetch", "setTimeout", "clearTimeout", "setInterval", "clearInterval", "AbortController", "TextEncoder", "TextDecoder"].map((name) => [name, "readonly"]),
 );
 
 export default tseslint.config(
@@ -20,6 +20,7 @@ export default tseslint.config(
       "release/**",
       "documents/**",
       ".factory/**",
+      ".claude/worktrees/**",
       ".untangle/**",
       ".context/**",
       "extension/out/**",

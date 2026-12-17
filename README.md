@@ -36,11 +36,11 @@ npm run desktop            # la abre en modo desarrollo (usa documents/ del repo
 
 Arrastra `Jav Design.app` a Aplicaciones. Al abrirla arranca su propio servidor y muestra el editor en su ventana. Tus documentos viven en `~/Documents/Jav Design` (la primera vez se copian los de `documents/`).
 
-Usa la app **o** `npm start`, no los dos a la vez: si `npm start` ocupa el puerto 4573, la app arranca en otro puerto y tu Claude Code de la terminal seguiría hablando con el de `npm start` (otra carpeta de documentos). `npm run desktop` (desarrollo) sí reutiliza un `npm start` abierto.
+Si hay dos instancias, revisa **Ajustes generales → Conexiones MCP**. El perfil administrado apunta a una sola instancia. La configuración manual conserva el puerto 4573 por defecto y puede mostrar otros documentos. `npm run desktop` en desarrollo puede reutilizar un servidor abierto.
 
 - Doble clic en un `.jav` (o Archivo › Abrir, ⌘O) lo importa como documento nuevo, validándolo.
 - Archivo › Nuevo documento (⌘N), Exportar selección a React (⇧⌘E) y Exportar como HTML con diálogos nativos.
-- El MCP sigue en `127.0.0.1:4573`: Claude Code y Codex desde la terminal trabajan con la app abierta, y el chat de agentes encuentra `claude`/`codex` aunque abras la app desde el Finder.
+- El MCP usa stdio y se comunica con el servidor local por loopback. El chat integrado inyecta el puerto de su instancia.
 - Registro del servidor: `~/Library/Application Support/Jav Design/server.log`.
 - La app está firmada solo localmente (ad-hoc): sirve en este Mac; para distribuirla a otros hace falta firmarla y notarizarla con una cuenta de Apple Developer.
 - Seguridad: ventana con `contextIsolation` + `sandbox`, navegación limitada al editor, fuses de Electron endurecidos (solo carga desde el asar con integridad, sin `NODE_OPTIONS` ni `--inspect`), y no acepta flags de depuración remota. `RunAsNode` sigue activo porque el MCP de los agentes se ejecuta con el propio binario.
@@ -61,7 +61,18 @@ La pestaña **Agente** del editor es un chat: escribes lo que quieres y Jav Desi
 
 ## Conectar un agente externo
 
-Claude Code (ya registrado en este equipo):
+### Implementar el frame seleccionado
+
+1. Abre Jav Design y entra en **Ajustes generales → Conexiones MCP**. En el escritorio macOS pulsa **Conectar** en Codex CLI o Claude Code. Revisa el alcance de usuario en el diálogo nativo. Una entrada anterior con el mismo nombre se conserva.
+2. En T3 elige **Un proyecto** e indica su ID, o elige **Todos los proyectos** para que las sesiones del entorno hereden la conexión. Pulsa **Preparar solicitud** y entrégasela al host de T3. El editor web también ofrece instrucciones asistidas para las CLI.
+3. Pulsa **Comprobar sesión** cuando esté disponible. Desde una sesión nueva envía la prueba de lectura que aparece en Ajustes y pulsa **Actualizar**. Tras cambiar de instancia abre otra sesión.
+4. Selecciona un único frame. En el cliente con acceso al proyecto pide «Implementa el frame seleccionado en Jav, reutiliza los componentes de este proyecto y comprueba el resultado en los anchos definidos».
+
+El perfil administrado ofrece `jav_get_state` y `jav_get_design_context`. El agente externo escribe con los permisos de su proyecto. Jav pide autorización para extraer recursos o capturas a resolución completa. La comparación requiere un navegador o arnés autorizado en el proyecto. Consulta [el flujo y el contrato de la CLI](docs/agents/design-handoff.md).
+
+### Configuración manual con herramientas de diseño
+
+Esta variante incluye herramientas de edición. Para Claude Code desde una copia de desarrollo en el directorio personal usa
 
 ```bash
 claude mcp add jav-design -s user -- ~/jav-design/node_modules/.bin/tsx ~/jav-design/src/server/mcp.ts
@@ -75,13 +86,14 @@ command = "/Users/frandyaquino/jav-design/node_modules/.bin/tsx"
 args = ["/Users/frandyaquino/jav-design/src/server/mcp.ts"]
 ```
 
-El MCP arranca el servidor de Jav Design si no está corriendo. Para las capturas (`jav_screenshot`) el editor tiene que estar abierto en el navegador. `JAV_AGENT_NAME` cambia el nombre con que aparece el agente en el editor.
+El MCP manual iniciado desde fuentes puede arrancar su servidor. Para capturar abre el editor de la misma instancia. `JAV_AGENT_NAME` cambia el nombre con que aparece el agente.
 
 ## Herramientas MCP
 
 | Herramienta | Para qué |
 |---|---|
 | `jav_get_state` | Documento activo, selección del usuario, pantallas y componentes |
+| `jav_get_design_context` | Frame, tokens, componentes, recursos, imagen y código permitido de una revisión |
 | `jav_get_guidelines` | Guías: `workflow`, `jav-style`, `layout`, `components`, `kits`, `ui-craft`, `ux`, `critique`, `landing`, `mobile`, `ops` |
 | `jav_batch_design` | Insertar, actualizar, reemplazar, borrar, mover y duplicar nodos en un lote atómico |
 | `jav_get_nodes` / `jav_search_nodes` | Leer el árbol o buscar por nombre/texto |

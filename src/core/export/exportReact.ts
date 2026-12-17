@@ -6,7 +6,7 @@ import { prepareResponsiveExport, responsiveClass } from "./responsive.ts";
 import { responsiveRoot } from "../model/responsive.ts";
 import { blendOf, isInset, legacyEdges, px, simpleFill } from "../render/cssPrimitives.ts";
 import { createSwapCycleCheck } from "../model/componentProps.ts";
-import { expandInstance, MISSING_COLOR, resolveColor, resolveNumber, resolveVariable, resolveValue, INSTANCE_PROPS } from "../render/resolve.ts";
+import { expandInstance, MISSING_COLOR, resolveColor, resolveNumber, resolveVariable, resolveValue } from "../render/resolve.ts";
 import { commentSafe, cssSafe, isSafeFont, isSafeThemeId } from "../model/safe.ts";
 import { aliasTarget, isDarkMode } from "../model/themes.ts";
 import { applyTheme, defaultModes, modesAt } from "../render/theme.ts";
@@ -28,9 +28,10 @@ import { isVector } from "../model/vector.ts";
 import { vectorRender, vectorShadowFilter, type VectorRender } from "../render/vector.ts";
 import { isMaskChild, maskGroupCss } from "../render/mask.ts";
 import { cropImgBox, isValidCrop } from "../model/crop.ts";
-import { slotContent, slotHostId, slotsOf } from "../model/slots.ts";
-import { pathToSlot, slotPropNames, slotSite } from "./reactSlots.ts";
-import { propAttrs, propCallable, propModel, propParams, reactTypeImport, swapAlias, swapDefault, unionSlots, variantCondition, type PropModel } from "./reactProps.ts";
+import { slotContent, slotHostId } from "../model/slots.ts";
+import { pathToSlot, slotSite } from "./reactSlots.ts";
+import { propAttrs, propModel, propParams, reactTypeImport, swapAlias, swapDefault, variantCondition, type PropModel } from "./reactProps.ts";
+import { pascal, reactBindings, reactCallable } from "./reactContract.ts";
 import { codeConnectOf, type CodeConnectDef } from "../model/codeConnect.ts";
 import { connectedImport, connectedSource } from "./reactCodeConnect.ts";
 import type { CodeOptions, CodeTarget, LayerAttrs } from "./code.ts";
@@ -886,22 +887,6 @@ class Builder {
 
 // ── JSX ────────────────────────────────────────────────────────────────
 
-const pascal = (name: string) => {
-  const p = name
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .split(/[^a-zA-Z0-9]+/)
-    .filter(Boolean)
-    .map((w) => w[0].toUpperCase() + w.slice(1))
-    .join("");
-  return /^[A-Za-z]/.test(p) ? p : `Jav${p || "Design"}`;
-};
-
-const camel = (id: string) => {
-  const p = pascal(id);
-  return p[0].toLowerCase() + p.slice(1);
-};
-
 const jsxText = (text: string) => (/[{}<>&\n]/.test(text) || text !== text.trim() ? `{${JSON.stringify(text)}}` : text);
 /** Clase sin comillas, llaves, $ ni barras: va dentro de className="…" y de template literals. */
 const cleanClass = (c: string) => c.replace(/["`$\\{}<>]/g, "");
@@ -940,15 +925,6 @@ interface ComponentSpec {
   swapAliases?: Map<string, string>;
   swapFns?: Map<string, string>;
 }
-
-/**
- * Lo que una instancia sobrescribe de la raíz de su componente (`INSTANCE_PROPS`, el mismo criterio que el lienzo),
- * menos su sitio en el padre y su tamaño: eso lo coloca `sized`, y nombre y bloqueo no pintan.
- */
-const PLACED_BY_INSTANCE: ReadonlySet<keyof NodeProps> = new Set([
-  "name", "x", "y", "width", "height", "locked", "absolute", "constraintX", "constraintY", "minWidth", "maxWidth", "minHeight", "maxHeight",
-]);
-const INSTANCE_ROOT_PROPS: (keyof NodeProps)[] = INSTANCE_PROPS.filter((key) => !PLACED_BY_INSTANCE.has(key));
 
 interface ThemeMarks {
   /** Atributos JSX `data-theme-<eje>="<modo>"` ya formados (con espacio delante). */
@@ -1112,36 +1088,12 @@ class Generator {
     if (withProps) return withProps;
     const comp = locate(this.doc, compId)?.node;
     if (!comp?.reusable) return null;
-    const textProps = new Map<string, string>();
-    const slots = slotsOf(this.doc, compId);
-    // Con slots, `children` queda reservado para ellos (un texto `x-children` no se lo quita).
-    const taken = new Set(slots.length ? ["className", "children"] : ["className"]);
-    walk(comp.children ?? [], (n) => {
-      if (n.type === "instance") return false;
-      if (n.type === "text") {
-        // `btn-label` → `label`; si choca, se usa el id completo.
-        const short = camel(n.id.split(/[-_]/).pop() ?? n.id);
-        let prop = taken.has(short) ? camel(n.id) : short;
-        for (let i = 2; taken.has(prop); i++) prop = `${camel(n.id)}${i}`;
-        taken.add(prop);
-        textProps.set(n.id, prop);
-      }
-    });
-    const slotProps = slotPropNames(slots, taken, camel);
+    const { textProps, slotProps } = reactBindings(this.doc, comp);
     if (!register) return { id: compId, fn: "", textProps, slotProps };
     const spec = { id: compId, fn: this.uniqueName(pascal(comp.name ?? comp.id)), textProps, slotProps };
     this.specs.set(compId, spec);
     this.order.push(compId);
     return spec;
-  }
-
-  /** Una instancia se exporta como llamada al componente si solo cambia textos y tamaño. */
-  callable(inst: JavNode, spec: ComponentSpec): boolean {
-    if (INSTANCE_ROOT_PROPS.some((k) => inst[k] !== undefined)) return false;
-    if (spec.model) return propCallable(inst, spec.model, spec.textProps);
-    return Object.entries(inst.overrides ?? {}).every(
-      ([key, patch]) => spec.textProps.has(key) && Object.keys(patch).every((k) => k === "text"),
-    );
   }
 
   /**
@@ -1182,7 +1134,7 @@ class Generator {
       const probe = node.ref ? this.spec(node.ref, false) : null;
       // Una instancia que tiene que marcar un tema no puede ser una llamada (el componente no recibe atributos).
       const plain = this.marks(modes, from) === NO_MARKS;
-      const spec = comp && probe && plain && this.callable(node, probe) ? this.spec(node.ref!) : null;
+      const spec = comp && probe && plain && reactCallable(node, probe) ? this.spec(node.ref!) : null;
       if (comp && spec) {
         // `absolute` es del sitio de la instancia (nunca el del componente); los límites, de la instancia o del componente.
         const sized = {
@@ -1496,26 +1448,7 @@ class Generator {
     const key = model.setId ?? compId;
     const existing = this.specs.get(key);
     if (existing) return existing;
-    const taken = new Set(["className", ...model.axes.map((a) => a.id), ...model.props.map((p) => p.id)]);
-    const union = model.setId ? unionSlots(this.doc, model.comps) : null;
-    const slots = union ? union.reps : slotsOf(this.doc, compId);
-    if (slots.length) taken.add("children");
-    // Textos automáticos solo en un componente suelto (los ids de los textos difieren entre variantes) y sin vínculo.
-    const textProps = new Map<string, string>();
-    if (!model.setId) {
-      walk(model.comps[0].children ?? [], (n) => {
-        if (n.type === "instance") return false;
-        if (n.type === "text" && !model.boundText.has(n.id)) {
-          const short = camel(n.id.split(/[-_]/).pop() ?? n.id);
-          let prop = taken.has(short) ? camel(n.id) : short;
-          for (let i = 2; taken.has(prop); i++) prop = `${camel(n.id)}${i}`;
-          taken.add(prop);
-          textProps.set(n.id, prop);
-        }
-      });
-    }
-    const names = slotPropNames(slots, taken, camel);
-    const slotProps = union ? new Map([...union.repOf].map(([slotId, rep]) => [slotId, names.get(rep)!])) : names;
+    const { textProps, slotProps } = reactBindings(this.doc, model.comps[0], model);
     const base: ComponentSpec = { id: key, fn: "", textProps, slotProps, model, ...(model.setId ? { setId: model.setId } : {}) };
     if (!register) return base;
     const spec: ComponentSpec = { ...base, fn: this.uniqueName(pascal(model.owner.name ?? model.owner.id)), swapAliases: new Map(), swapFns: new Map() };

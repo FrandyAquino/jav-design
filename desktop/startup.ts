@@ -19,13 +19,14 @@ export function startupStatus(report: DesktopStartup | null, health: unknown, ex
   if (report.buildId !== expected.buildId || report.desktopPid !== expected.desktopPid || report.executable !== expected.executable) return "identity-mismatch";
   if (report.phase === "second-instance") return "identity-mismatch";
   if (report.phase === "failed") return "launch-failed";
+  // En «starting» el puerto todavía puede pertenecer a otra instancia.
+  if (report.phase === "starting" || report.serverPid === null) return "launch-timeout";
   if (!health || typeof health !== "object") return "launch-timeout";
   const h = health as Record<string, unknown>;
   if (h.app !== "Jav Design" || h.buildId !== expected.buildId || h.instance !== report.instance || h.desktopPid !== expected.desktopPid) return "identity-mismatch";
-  if (report.phase === "starting" && report.serverPid === null) return "launch-timeout";
   if (h.pid !== report.serverPid) return "identity-mismatch";
   if (h.ok !== true) return "launch-timeout";
-  return h.editorConnected === true && h.nativeRendererConnected === true && report.rendererLoaded ? "ready" : "server-ready-editor-not-connected";
+  return h.editorConnected === true && h.nativeRendererConnected === true && report.rendererLoaded && report.phase === "renderer-loaded" ? "ready" : "server-ready-editor-not-connected";
 }
 
 export const STARTUP_MESSAGES: Record<StartupStatus, string> = {

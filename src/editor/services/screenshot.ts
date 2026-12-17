@@ -11,7 +11,9 @@ import { linearMatrixOf, linearOfTransform, worldEl } from "../lib/dom.ts";
 import { bisectLayer, budgetOverride, LAYER_ELEMENT_BUDGET, planLayers, SINGLE_PASS_MAX, splitWindow, type LayerItem } from "./captureLayers.ts";
 import { combinedCaptureWarnings, EXPAND_CAPPED, isolatedCaptureWarnings, scrollHiddenWarnings, type CaptureRootStyle } from "./captureWarnings.ts";
 import { waitForFonts } from "./fonts.ts";
-import { rasterCanvas as toCanvas, rasterPng as toPng, canvasPngBlob, releaseCanvas } from "./rasterize.ts";
+import { handoffRoot } from "./handoffCapture.ts";
+import type { JavNode } from "../../core/model/types.ts";
+import { rasterCanvas as toCanvas, rasterPng as toPng, canvasPngBlob, paintRasterLayer, releaseCanvas } from "./rasterize.ts";
 import { selectionRasterCanvas, SelectionRasterUnsupportedError } from "./selectionRaster.ts";
 import { EXPAND_CAP, expandClone, hiddenScrolls } from "./scrollExpand.ts";
 import { useEditor } from "../state/store.ts";
@@ -31,6 +33,9 @@ export const MAX_BYTES = 5 * 1024 * 1024;
 
 /** Petición del servidor (`{ type: "screenshot", reqId, id?, page, scale, context }` sin `type`/`reqId`). */
 export interface ScreenshotRequest {
+  handoff?: boolean;
+  viewportWidth?: number;
+  progress?: (stage:string)=>void;
   /** Nodo a capturar. Sin id se captura la página entera (unión de sus raíces, sin contexto). */
   id?: string;
   /** Página donde vive el nodo o página a capturar; puede no ser la visible. */
@@ -86,21 +91,25 @@ let stageQueue: Promise<unknown> = Promise.resolve();
  * Un frame, o 50 ms si no llega: en un documento oculto (ventana tapada, pestaña de fondo) no hay frames y el montaje
  * del escenario no debe quedarse esperando. Medir fuerza el layout igualmente.
  */
-const frame = () => new Promise<void>((r) => {
+export const captureFrame = (signal?: AbortSignal) => new Promise<void>((r, reject) => {
+  signal?.throwIfAborted();
   const done = () => {
     clearTimeout(timer);
     cancelAnimationFrame(raf);
-    r();
+    signal?.removeEventListener("abort", done);
+    if (signal?.aborted) reject(signal.reason);
+    else r();
   };
   const timer = setTimeout(done, 50);
   const raf = requestAnimationFrame(done);
+  signal?.addEventListener("abort", done, { once: true });
 });
 
 /** Monta `pageId` fuera de pantalla, espera a que pinte y ejecuta `fn` con su mundo; luego lo desmonta. */
-export function withStage<T>(pageId: string, pageName: string, fn: (world: HTMLElement) => Promise<T>, signal?: AbortSignal): Promise<T> {
+export function withStage<T>(pageId: string, pageName: string, fn: (world: HTMLElement) => Promise<T>, signal?: AbortSignal, root?: JavNode): Promise<T> {
   const run = async () => {
     signal?.throwIfAborted();
-    useEditor.getState().setStage(pageId);
+    useEditor.getState().setStage(pageId, root);
     const n = useEditor.getState().stage?.nonce ?? 0;
     const release = () => {
       const current = useEditor.getState().stage;
@@ -114,12 +123,12 @@ export function withStage<T>(pageId: string, pageName: string, fn: (world: HTMLE
       while (!(host = document.querySelector<HTMLElement>(`[${STAGE_ATTR}][data-page="${CSS.escape(pageId)}"][data-nonce="${n}"]`))) {
         signal?.throwIfAborted();
         if (performance.now() > deadline) throw new Error(`no se pudo montar la página «${pageName}» para capturarla`);
-        await frame();
+        await captureFrame(signal);
       }
       if (host.hasAttribute(STAGE_MISSING_ATTR)) throw new Error(`la página «${pageName}» ya no existe en el documento`);
       // Dos frames: React confirma el árbol y el navegador calcula el layout antes de medir.
-      await frame();
-      await frame();
+      await captureFrame(signal);
+      await captureFrame(signal);
       const world = host.querySelector<HTMLElement>(`[${STAGE_WORLD_ATTR}]`);
       if (!world) throw new Error(`no se pudo montar la página «${pageName}» para capturarla`);
       signal?.throwIfAborted();
@@ -284,8 +293,9 @@ function base64ToBlob(data: string): Blob {
  * Fuentes (las de los textos de `root`, como mucho 3 s; después, la reserva) e iconos listos antes de
  * capturar; devuelve el aviso si algún icono no llegó a tiempo.
  */
-async function settle(root: HTMLElement, label: string): Promise<string | null> {
-  const [, iconsReady] = await Promise.all([waitForFonts(root, 3000), waitForIcons(root)]);
+async function settle(root: HTMLElement, label: string, strict = false): Promise<string | null> {
+  const [fontsReady, iconsReady] = await Promise.all([waitForFonts(root, 3000), waitForIcons(root)]);
+  if (strict && !fontsReady) return "No se confirmó la carga de las fuentes de la referencia.";
   if (iconsReady) return null;
   const warning = "algunos iconos no terminaron de cargar a tiempo (4 s) y pueden faltar en la captura";
   console.warn(`[jav] captura de ${label}: ${warning}`);
@@ -350,8 +360,7 @@ async function captureNode(el: HTMLElement, scale: number, expand = false, forma
  * Una región con muchos elementos (una página de 50k nodos) no cabe en un solo SVG de html-to-image: cada elemento
  * lleva todo su estilo computado (~14 KB) y el navegador no decodifica la imagen (rechaza con un `Event`). Entonces se
  * pinta por tramos de raíces consecutivas (`captureLayers.ts`), cada uno con la misma geometría y opciones que la
- * pasada única y, debajo, la imagen ya pintada de los anteriores: lo nuevo se rasteriza sobre los mismos píxeles
- * opacos que en una pasada (mismo orden z, sin recortar por cajas), no sobre transparente.
+ * pasada única. Cada tramo se dibuja sobre los píxeles ya pintados en el lienzo de salida.
  */
 async function captureRegion(world: HTMLElement, zoom: number, region: WorldRect, scale: number, background: string, format: RasterFormat = "png", signal?: AbortSignal, maxSide: number = MAX_SIDE) {
   const { canvas, scale: actualScale } = await regionCanvas(world, zoom, region, scale, background, signal, maxSide);
@@ -381,18 +390,10 @@ async function regionCanvas(world: HTMLElement, zoom: number, region: WorldRect,
   const host = offscreenHost();
   const abort = () => host.remove();
   signal?.addEventListener("abort", abort, { once: true });
-  /** `region` con `roots` (en su orden) y, debajo de todo, `under`: lo ya pintado, que cubre la región entera. */
-  const stage = (region: WorldRect, roots: readonly HTMLElement[], under: string | null) => {
+  const stage = (roots: readonly HTMLElement[], first = true) => {
     const box = document.createElement("div");
-    box.style.cssText = `position:relative;overflow:hidden;width:${region.w}px;height:${region.h}px;background:${under ? "transparent" : background}`;
+    box.style.cssText = `position:relative;overflow:hidden;width:${region.w}px;height:${region.h}px;background:${first ? background : "transparent"}`;
     box.style.color = color;
-    if (under) {
-      const img = document.createElement("img");
-      img.src = under;
-      img.alt = "";
-      img.style.cssText = `position:absolute;left:0;top:0;width:${region.w}px;height:${region.h}px;display:block;max-width:none`;
-      box.appendChild(img);
-    }
     const layer = document.createElement("div");
     layer.style.cssText = `position:absolute;left:0;top:0;transform:translate(${-region.x}px, ${-region.y}px);transform-origin:0 0`;
     for (const r of roots) layer.appendChild(r);
@@ -403,7 +404,7 @@ async function regionCanvas(world: HTMLElement, zoom: number, region: WorldRect,
   try {
     if (fast) {
       try {
-        const canvas = await selectionRasterCanvas(stage(region, clones, null), { pixelRatio: s, width: region.w, height: region.h, backgroundColor: background, cacheBust: true, signal });
+        const canvas = await selectionRasterCanvas(stage(clones), { pixelRatio: s, width: region.w, height: region.h, backgroundColor: background, cacheBust: true, signal });
         signal?.throwIfAborted();
         return { canvas, scale: s };
       } catch (error) {
@@ -420,7 +421,7 @@ async function regionCanvas(world: HTMLElement, zoom: number, region: WorldRect,
     if (plan.length <= 1) {
       // Lo de siempre: un solo SVG. Si el navegador no lo puede decodificar, se reintenta por tramos.
       try {
-        canvas = await toCanvas(stage(region, clones, null), { pixelRatio: s, width: region.w, height: region.h, backgroundColor: background, cacheBust: true });
+        canvas = await toCanvas(stage(clones), { pixelRatio: s, width: region.w, height: region.h, backgroundColor: background, cacheBust: true }, signal);
       } catch (err) {
         const halves = isRasterFailure(err) ? bisectLayer([0, clones.length], splitWindow(items)) : null;
         if (!halves) throw rasterError(err, region, s, items);
@@ -485,47 +486,45 @@ function rasterError(err: unknown, region: WorldRect, s: number, items: readonly
 }
 
 /**
- * Tramos en orden: cada uno se rasteriza con lo anterior (PNG sin pérdida del lienzo acumulado) debajo. Un tramo
- * que el navegador no decodifica se parte en dos, si las fronteras lo permiten; si no, falla con el motivo.
- *
- * La región se ajusta a píxeles enteros de salida (`ancho = trunc(región × escala)`, lo que ya daba el lienzo de una
- * pasada; se pierde menos de un píxel de salida a la derecha y abajo en vez de comprimir la región en él): así la
- * imagen de lo anterior cae 1:1 sobre los píxeles del lienzo y no se vuelve a muestrear en cada tramo.
+ * Mantener la misma caja CSS que en una sola pasada. Ajustar su altura tras truncar los píxeles
+ * desplazaba la escena a escalas fraccionarias. Las dependencias del fondo se pintan juntas en
+ * el primer tramo según splitWindow.
  */
 async function paintLayers(
   clones: readonly HTMLElement[],
   items: readonly LayerItem[],
   plan: readonly [number, number][],
-  stage: (region: WorldRect, roots: readonly HTMLElement[], under: string | null) => HTMLElement,
+  stage: (roots: readonly HTMLElement[], first?: boolean) => HTMLElement,
   region: WorldRect,
   s: number,
   background: string,
   signal?: AbortSignal,
 ): Promise<HTMLCanvasElement> {
-  const cw = Math.max(1, Math.trunc(region.w * s));
-  const ch = Math.max(1, Math.trunc(region.h * s));
-  const aligned = { ...region, w: cw / s, h: ch / s };
-  const opts = { pixelRatio: 1, width: aligned.w, height: aligned.h, canvasWidth: cw, canvasHeight: ch, backgroundColor: background, cacheBust: true };
+  const opts = { pixelRatio: s, width: region.w, height: region.h, cacheBust: true };
   const bounds = splitWindow(items);
   const queue = [...plan];
   let canvas: HTMLCanvasElement | null = null;
-  while (queue.length) {
-    signal?.throwIfAborted();
-    const range = queue.shift()!;
-    try {
-      const under: string | null = canvas ? canvas.toDataURL() : null;
-      const next = await toCanvas(stage(aligned, clones.slice(range[0], range[1]), under), { ...opts, backgroundColor: under ? "transparent" : background });
-      // Lo anterior ya va dentro del tramo nuevo; si el tramo falla, se conserva para reintentar por mitades.
-      if (canvas) releaseCanvas(canvas);
-      canvas = next;
-    } catch (err) {
-      const halves = isRasterFailure(err) ? bisectLayer(range, bounds) : null;
-      if (!halves) throw rasterError(err, region, s, items.slice(range[0], range[1]));
-      queue.unshift(...halves);
+  try {
+    while (queue.length) {
+      signal?.throwIfAborted();
+      const range = queue.shift()!;
+      const layer = stage(clones.slice(range[0], range[1]), !canvas);
+      try {
+        if (canvas) await paintRasterLayer(canvas, layer, opts, signal);
+        else canvas = await toCanvas(layer, { ...opts, backgroundColor: background }, signal);
+      } catch (err) {
+        signal?.throwIfAborted();
+        const halves = isRasterFailure(err) ? bisectLayer(range, bounds) : null;
+        if (!halves) throw rasterError(err, region, s, items.slice(range[0], range[1]));
+        queue.unshift(...halves);
+      }
     }
+    if (!canvas) throw new Error("no hay nada que capturar en la región");
+    return canvas;
+  } catch (error) {
+    if (canvas) releaseCanvas(canvas);
+    throw error;
   }
-  if (!canvas) throw new Error("no hay nada que capturar en la región");
-  return canvas;
 }
 
 /** Nodo con `context` px de canvas alrededor, tal como se ve en el lienzo. */
@@ -600,7 +599,10 @@ export async function screenshot(req: ScreenshotRequest, signal?: AbortSignal): 
       const el = nodeIn(w, id);
       if (!el) throw new Error(`el nodo "${id}" no está renderizado en el editor`);
       // Con contexto entran también los vecinos: se espera a todo el mundo.
-      const warning = await settle(context > 0 ? w : el, `"${id}"`);
+      req.progress?.("recursos");
+      const warning = await settle(context > 0 ? w : el, `"${id}"`, req.handoff);
+      signal?.throwIfAborted();
+      req.progress?.("raster");
       const { capped, ...shot }: ScreenshotResult & { capped?: boolean } = await (context > 0 ? captureWithContext(el, w, context, scale, background, format, signal, maxSide) : captureNode(el, scale, expand, format, maxSide, signal));
       // Medido en el original (su sitio del lienzo); con `expand` el clon se relayouta y las cajas ya no valen.
       if (req.layout === true && !expand && shot.nodeRect) shot.layout = measureCaptureLayout(el, shot.nodeRect);
@@ -623,6 +625,9 @@ export async function screenshot(req: ScreenshotRequest, signal?: AbortSignal): 
   // El lienzo desmonta las raíces lejanas (culling): antes de leer el DOM se monta lo que la captura necesita y se
   // suelta al terminar, también si falla. Las otras páginas siguen por `CaptureStage`, que las pinta enteras.
   const activePage = useEditor.getState().pageId;
+  if (req.handoff && id && doc && page) {
+    return withStage(page.id, page.name, run, signal, handoffRoot(doc, page.id, id, req.viewportWidth));
+  }
   if (id) {
     const owner = doc ? (pageOf(doc, id) ?? pageOf(doc, id.split("/")[0]!))?.id : undefined;
     if (world && (owner === activePage || nodeIn(world, id))) {

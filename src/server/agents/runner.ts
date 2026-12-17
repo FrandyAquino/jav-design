@@ -376,7 +376,8 @@ export class AgentRunner extends EventEmitter {
         ...(attachments.length ? { attachments } : {}),
       });
 
-      const scope = this.editorContexts.get(msg) ?? msg.context;
+      const origin = this.editorContexts.get(msg) ?? msg.context;
+      const scope = origin && !msg.withSelection ? { ...origin, selection: [] } : origin;
       if (scope) this.editorContexts.set(thread, scope); else this.editorContexts.delete(thread);
       const ctx = await this.opts.context(scope);
       if (!msg.withSelection) ctx.selection = [];
@@ -526,6 +527,15 @@ export class AgentRunner extends EventEmitter {
   clearEditorContext(agent: string) {
     const id = this.threadIdOf(agent), thread = id ? this.threads.get(id) : undefined;
     if (thread) this.editorContexts.delete(thread);
+  }
+
+  exportsAllowedOf(agent: string): boolean {
+    if (this.teamThread(agent)) return false;
+    const id = this.threadIdOf(agent);
+    const thread = id ? this.threads.get(id) : undefined;
+    const turn = id ? this.turnOf(id) : null;
+    return !!thread && thread.status === "running" && !!turn && !turn.planning && turn.role !== "critic" &&
+      thread.settings?.permissions.export === true && thread.settings.permissions.level !== "read";
   }
 
   documentsAllowedOf(agent: string): boolean {

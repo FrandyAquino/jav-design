@@ -23,11 +23,12 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import WebSocket from "ws";
 import { blankDocument } from "../src/core/library/starter.ts";
+import { managedLaunch } from "../src/server/mcpInstance.ts";
 import { PRODUCT_NAME, unpackedDir } from "./desktop-config.ts";
 import { nativeSmokeArgs } from "./desktop-smoke-args.ts";
 import { readBuildManifest } from "./desktopBuild.ts";
 import { waitForDesktop } from "./desktopRebuild.ts";
-import { STARTUP_MESSAGES } from "../desktop/startup.ts";
+import { STARTUP_MESSAGES, startupStatus, type DesktopStartup } from "../desktop/startup.ts";
 import { assertSafePorts } from "./safePorts.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
@@ -314,6 +315,26 @@ try {
   await mcp.close();
   report.exportMcp = { tools: tools.tools.length, files: written };
 
+  // El perfil real del paquete debe apuntar a esta instancia, incluso fuera del puerto predeterminado.
+  const mcpLaunch = { command: exe, args: [join(resources, "server", "mcp.mjs")], env: {ELECTRON_RUN_AS_NODE:"1"} };
+  const managed = managedLaunch({privateDir:dirs.private,launch:mcpLaunch},"codex");
+  const reader = new Client({name:"smoke-managed",version:"1"});
+  await reader.connect(new StdioClientTransport({...managed,stderr:"pipe"}));
+  try {
+    const catalog=(await reader.listTools()).tools.map(tool=>tool.name).sort();
+    assert.deepEqual(catalog,["jav_get_design_context","jav_get_state"]);
+    const reply=await reader.callTool({name:"jav_get_design_context",arguments:{id:"smoke-frame"}});
+    const content=reply.content as {type:string;text?:string}[];
+    const payload=JSON.parse(content.find(c=>c.type==="text")?.text??"{}");
+    assert.equal(payload.frameId,"smoke-frame");
+    assert.equal(payload.capture.status,"ready");
+    assert.ok(content.some(c=>c.type==="image"));
+    assert.match(payload.code.code,/Hola escritorio/);
+    report.managedMcp={catalog,frame:payload.frameId,revision:payload.revision,capture:payload.capture.status};
+  } finally { await reader.close(); }
+  const help=execFileSync(exe,[join(resources,"server","handoff.mjs"),"--help"],{env:{...env,...mcpLaunch.env},encoding:"utf8"});
+  assert.ok(JSON.parse(help).help.some((line:string)=>line.includes("handoff adapt")));
+
   // 5 · Snapshot: crear (WS del editor), abrir en su ventana (target=_blank) y descargar.
   const created = await cdp.eval<{ ok?: boolean; info?: { url: string; downloadUrl: string; fileName: string }; error?: string }>(
     wsCall({ type: "share:request", ref: "smoke", action: "create", id: activeId }, 'm.type === "share:result" && m.ref === "smoke"'),
@@ -439,6 +460,13 @@ try {
   }
   assert.ok(previewReadable, "la miniatura nativa renderiza el contenido real del documento");
   report.nativeHomePreview = "real content, opaque srcdoc";
+  // El primer «ready» llega antes de las miniaturas. Una navegación de iframe no debe revocarlo.
+  const afterPreview = JSON.parse(await readFile(startupFiles.get(reopened)!, "utf8")) as DesktopStartup;
+  const health = await (await fetch(`${origin}/api/health`, { signal: AbortSignal.timeout(2000) })).json();
+  report.afterHomePreview = startupStatus(afterPreview, health, {
+    buildId: buildIdentity.buildId, desktopPid: reopened.pid!, executable: exe,
+  });
+  assert.equal(report.afterHomePreview, "ready", "la carga de miniaturas no debe desmarcar el editor nativo");
   const after = await rpc<{ nodes: { id: string; error?: string }[] }>("getNodes", { docId: activeId, ids: ["shutdown-save", "smoke-frame"] });
   assert.deepEqual(after.nodes.map((n) => [n.id, n.error ?? null]), [["shutdown-save", null], ["smoke-frame", null]], "cambios guardados al cerrar");
   assert.ok(existsSync(join(dirs.userData, "window.json")), "posición de la ventana guardada en el perfil aislado");

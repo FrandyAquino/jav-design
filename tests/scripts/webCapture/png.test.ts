@@ -117,6 +117,20 @@ test("aplica topes antes de descomprimir", () => {
   assert.throws(() => decodePng(good, { maxBytes: 10 }), /tope/);
 });
 
+test("un PNG ambiguo, con datos tras IEND o transparencia fuera del canal alfa, no se compara", () => {
+  const good = encodePng(synthetic(1, 1));
+  assert.throws(() => decodePng(Buffer.concat([good, good])), /IEND/);
+  const raw = Uint8Array.of(0, 0, 0, 0);
+  assert.throws(() => decodePng(png({ width: 1, height: 1, color: 2 }, raw, [chunk("tRNS", new Uint8Array(6))])), /tRNS/);
+  assert.throws(() => decodePng(png({ width: 1, height: 1, color: 2 }, raw, [chunk("acTL", new Uint8Array(8))])), /acTL/);
+});
+
+test("los IDAT vacíos tampoco pueden agotar la memoria del lector", () => {
+  const empty = chunk("IDAT", new Uint8Array());
+  const bytes = png({ width: 1, height: 1 }, new Uint8Array(5), Array(16_384).fill(empty));
+  assert.throws(() => decodePng(bytes), /demasiados bloques IDAT/);
+});
+
 test("un bloque que declara más bytes de los que hay falla sin reservar", () => {
   const good = encodePng(synthetic(4, 4)).slice();
   new DataView(good.buffer).setUint32(33, 0x7fffffff); // longitud del IDAT

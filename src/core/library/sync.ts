@@ -1,5 +1,5 @@
 import { foldText } from "../model/text.ts";
-import { clipName, isLibraryPage, LibraryError, libraryPages, libraryUnits, LINK_PREFIX, linkOf, MAX_LINK_VARIABLES, MAX_LINKS, MAX_USE_UNITS, findUnit, prefixIds, unitClosure, unitHasher, type UnitClosure } from "./shared.ts";
+import { clipName, LibraryError, libraryPages, libraryUnits, LINK_PREFIX, linkOf, MAX_LINK_VARIABLES, MAX_LINKS, MAX_USE_UNITS, findUnit, prefixIds, unitClosure, unitHasher, type UnitClosure } from "./shared.ts";
 import { mergeVariables, renameVariableRefs, type VariableConflict } from "./variableMerge.ts";
 import { cloneDocumentData } from "../model/clone.ts";
 import { checkComponentProps } from "../model/componentProps.ts";
@@ -9,7 +9,7 @@ import { PAGE_NAME_MAX } from "../model/pages.ts";
 import { fontsProblem, JavValidationError } from "../model/schema.ts";
 import { checkSlots } from "../model/slots.ts";
 import { applyVariablesPatch } from "../model/themes.ts";
-import { collectIds, locate, walk } from "../model/tree.ts";
+import { collectIds, walk } from "../model/tree.ts";
 import type { DocumentFont, JavDocument, JavNode, JavPage, LibraryInfo, LibraryLink, VariableConflictMode } from "../model/types.ts";
 
 /**
@@ -289,19 +289,20 @@ export function planPublish(doc: JavDocument, info: LibraryInfo | null): JavDocu
 export function planUse(
   consumer: JavDocument,
   source: LibrarySource,
-  units: readonly string[],
+  units: readonly string[] | "all",
   opts: { prefix: string; pageId: string; mode?: VariableConflictMode; now: string },
 ): SyncPlan {
   const info = requireInfo(source);
   if (consumer.library?.id === info.id) throw new LibraryError(OWN_LIBRARY);
   const libName = clipName(info.name);
-  if (!Array.isArray(units) || units.length === 0) throw new LibraryError(`Elige al menos un componente de «${libName}»`);
-  if (units.length > MAX_USE_UNITS) throw new LibraryError(`Como mucho ${MAX_USE_UNITS} componentes a la vez`);
-  const picked = units.map((u) => {
+  if (units !== "all" && (!Array.isArray(units) || units.length === 0)) throw new LibraryError(`Elige al menos un componente de «${libName}»`);
+  if (units !== "all" && units.length > MAX_USE_UNITS) throw new LibraryError(`Como mucho ${MAX_USE_UNITS} componentes a la vez`);
+  const picked = units === "all" ? libraryUnits(source.doc) : units.map((u) => {
     const unit = typeof u === "string" ? findUnit(source.doc, u) : null;
     if (!unit) throw new LibraryError(`«${clipName(String(u))}» no está en «${libName}»`);
     return unit;
   });
+  if (!picked.length) throw new LibraryError(`«${libName}» no tiene componentes publicables`);
 
   const doc = cloneDocumentData(consumer);
   let link = doc.libraries?.find((l) => l.id === info.id) ?? null;
@@ -561,25 +562,42 @@ export function libraryStatus(
 export function validateSynced(doc: JavDocument): void {
   const pages = libraryPages(doc);
   if (pages.length === 0) return;
+  validateComponentCopies(doc, pages, false);
+}
+
+/** Comprueba también las definiciones visibles cuando se publica un documento generado. */
+export function validateComponentCopies(doc: JavDocument, pages: JavPage[] = doc.pages, strict = true): void {
   const cycle = componentCycles(doc.pages)[0];
   if (cycle) throw new LibraryError(componentCycleMessage(cycle));
   const touched = new Map<string, number>();
   const copied = new Set<string>();
+  const included = new Set(pages);
   for (const page of pages) {
     walk(page.children, (n) => {
+      if (strict && touched.has(n.id)) throw new LibraryError(`Se repite el id «${clipName(n.id)}».`);
       touched.set(n.id, 0);
       if (n.reusable) copied.add(n.id);
     });
   }
+  const nodes = new Map<string, JavNode>();
+  for (const page of doc.pages) walk(page.children, n => {
+    if (!nodes.has(n.id)) nodes.set(n.id, n);
+  });
+  const checkRef = (ref: string) => {
+    const comp = nodes.get(ref);
+    if (!comp) throw new LibraryError(`componente "${clipName(ref)}" no existe`);
+    if (!comp.reusable) throw new LibraryError(`"${clipName(ref)}" no es un componente (reusable: true)`);
+  };
   // Refs de lo copiado y de las instancias que lo usan.
   for (const page of doc.pages) {
-    const inLibrary = isLibraryPage(page);
+    const inLibrary = included.has(page);
     walk(page.children, (n) => {
+      if (strict && inLibrary) {
+        for (const patch of Object.values(n.overrides ?? {})) if (patch.ref) checkRef(patch.ref);
+      }
       if (n.type !== "instance" || typeof n.ref !== "string") return;
       if (!inLibrary && !copied.has(n.ref)) return;
-      const comp = locate(doc, n.ref)?.node;
-      if (!comp) throw new LibraryError(`componente "${clipName(n.ref)}" no existe`);
-      if (!comp.reusable) throw new LibraryError(`"${clipName(n.ref)}" no es un componente (reusable: true)`);
+      checkRef(n.ref);
       if (!inLibrary) touched.set(n.id, 0);
     });
   }

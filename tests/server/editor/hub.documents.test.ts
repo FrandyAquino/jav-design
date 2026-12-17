@@ -14,6 +14,7 @@ function fakeStore() {
   let documents = [{ id: "a", name: "Activo", updatedAt: "" }];
   Object.assign(store, {
     active: "a",
+    saveStatus: () => "saved",
     get: async () => doc,
     list: async () => documents,
     activePage: () => doc.pages[0].id,
@@ -114,4 +115,27 @@ test('snapshots compartidos mantienen la página de cada persona y reutilizan se
     assert.equal(serializations, 1);
     for (const { sent } of sockets) assert.equal(sent.at(-1)!.page, doc.pages[0]!.id);
   } finally { JSON.stringify = original; sockets.forEach(({ ws }) => hub.remove(ws)); }
+});
+
+test("la confirmación de disco es ligera y un reintento obsoleto no toca el archivo", async () => {
+  const {store} = fakeStore();
+  const retries: string[] = [];
+  store.retrySave = id => { retries.push(id); };
+  store.saveStatus = () => "failed";
+  const hub = new EditorHub(store);
+  const {ws,sent} = fakeSocket();
+  hub.add(ws);
+  await hub.sendDoc(ws);
+  const revision = sent[0]!.revision as number;
+  assert.equal(sent[0]!.saveStatus,"failed");
+  hub.retrySave(ws,"a",revision - 1);
+  hub.retrySave(ws,"b",revision);
+  store.emit("documents");
+  hub.retrySave(ws,"a",revision);
+  assert.deepEqual(retries, ["a"]);
+  store.saveStatus = () => "saved";
+  store.emit("saveStatus","b");
+  store.emit("saveStatus","a");
+  assert.deepEqual(sent.slice(1), [{type:"doc:save",id:"a",revision:revision+1,status:"saved"}]);
+  hub.remove(ws);
 });

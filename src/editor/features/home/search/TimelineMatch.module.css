@@ -1,0 +1,8 @@
+.tag {
+  display:flex; gap:6px; align-items:center; position:absolute; left:0; bottom:calc(100% + 8px);
+  padding:0 8px 0 4px; height:26px; width:max-content; max-width:calc(100% + 22px); border-radius:8px;
+  background:#0b0c10e6; color:#ffffffb3; box-shadow:0 4px 12px var(--deep), inset 0 0 0 1px #ffffff20;
+}
+.tag b { flex:none; min-width:18px; padding:0 4px; text-align:center; font-size:11px; line-height:18px; border-radius:5px; background:var(--orange); color:white; }
+.tag>span { color:white; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500; }
+.tag mark { color:#ff8a5c; background:none; }

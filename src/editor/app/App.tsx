@@ -8,6 +8,7 @@ import { ShortcutsDialog } from "./ShortcutsDialog.tsx";
 import { CommandPalette } from "../features/commands/CommandPalette.tsx";
 import { PasteConflictDialog } from "../features/libraries/PasteConflictDialog.tsx";
 import { GeneralSettingsDialog } from "../features/settings/GeneralSettingsDialog.tsx";
+import { HandoffConsentDialog } from "../features/handoff/HandoffConsentDialog.tsx";
 import { CaptureStage } from "../features/canvas/CaptureStage.tsx";
 import { CaptureViewSlot } from "../features/capture/CaptureViewSlot.tsx";
 import { Inspector } from "../features/inspector/Inspector.tsx";
@@ -25,6 +26,7 @@ import { useEditor } from "../state/store.ts";
 import { onImportNotice } from "../state/importFiles.ts";
 import { onFigmaPasteNotice } from "../state/importFig.ts";
 import { isIdeCanvas } from "../lib/ide.ts";
+import { openNewDocument } from "../state/newDocument.ts";
 import { recordRecentDocument } from "../state/recentDocuments.ts";
 import { isDocumentId } from "../../core/model/documentName.ts";
 
@@ -97,8 +99,18 @@ export function App() {
     });
     const initial = useEditor.getState();
     if (!homeVisible.current && initial.doc && initial.docId) recordRecentDocument(initial.docId);
+    const showNewDocument = () => {
+      if (isIdeCanvas() || !useEditor.getState().connected || document.querySelector('.jav-popover[data-state="open"]')) return;
+      if (!homeVisible.current && !document.querySelector('[aria-modal="true"]') && !useEditor.getState().presenting) openNewDocument();
+    };
     window.addEventListener("jav:open-editor", request);
-    return () => { unsubscribe(); window.removeEventListener("jav:open-editor", request); clearTimeout(navigationTimer.current); };
+    window.addEventListener("jav:new-document", showNewDocument);
+    return () => {
+      unsubscribe();
+      window.removeEventListener("jav:open-editor", request);
+      window.removeEventListener("jav:new-document", showNewDocument);
+      clearTimeout(navigationTimer.current);
+    };
   }, [closeHome]);
   const openLibraries = useCallback(() => {
     closeHome();
@@ -116,9 +128,14 @@ export function App() {
   const presenting = useEditor((s) => s.presenting !== null);
 
   // El servidor guarda la selección para que los agentes sepan qué estás mirando.
-  useEffect(() => useEditor.subscribe((s, prev) => {
-    if (s.selection !== prev.selection) publishSelection(s.selection);
-  }), []);
+  useEffect(() => {
+    if (connected && hasDocument) publishSelection(useEditor.getState().selection, homeOpen);
+    return useEditor.subscribe((s, prev) => {
+      if (s.doc && (s.selection !== prev.selection || s.docId !== prev.docId || s.pageId !== prev.pageId)) {
+        publishSelection(s.selection, homeVisible.current);
+      }
+    });
+  }, [homeOpen, connected, hasDocument]);
 
   return (
     <div
@@ -128,20 +145,19 @@ export function App() {
       onCut={(event) => { if (homeOpen) event.stopPropagation(); }}
       onPaste={(event) => { if (homeOpen) event.stopPropagation(); }}
     >
-    <div inert={homeOpen} className="flex h-dvh flex-col bg-canvas text-fg">
+    <div inert={homeOpen} className="jav-shell flex h-dvh flex-col">
       <TopBar homeOpen={homeOpen} onHome={openHome} />
-      <div className="relative flex min-h-0 flex-1">
+      <div className="jav-stage">
+      <div className="jav-canvas-card">
         <LayersPanel />
         {/* Capa de composición propia y contenida: sin esto, cualquier fotograma del chrome (un hover, un borde que se
             arrastra) vuelve a recorrer en la pintura todos los nodos del lienzo (`scripts/perf/panel-probe.ts --micro`). */}
-        <main className="relative isolate min-w-0 flex-1 contain-strict will-change-transform">
+        <main className="jav-canvas-main relative isolate min-w-0 flex-1 contain-strict will-change-transform">
           <Canvas />
           <CaptureStage />
           <Toolbar />
-          <div className="pointer-events-none absolute top-3 left-3 z-40 flex w-[50px] justify-center">
-            <PanelToggle side="left" restore className="pointer-events-auto border border-border bg-panel shadow-sm" />
-          </div>
-          <PanelToggle side="right" restore className="absolute top-3 right-3 z-40 border border-border bg-panel shadow-sm" />
+          <PanelToggle side="left" restore floating className="absolute top-3.5 left-3.5 z-40" />
+          <PanelToggle side="right" restore floating className="absolute top-3.5 right-3.5 z-40" />
           <ToastLayer />
           <ImportAnnouncer />
           {!connected && hasDocument && (
@@ -185,11 +201,13 @@ export function App() {
         <CaptureViewSlot />
         <Inspector />
       </div>
+      </div>
       <ContextMenu />
       <ShortcutsDialog />
       <CommandPalette />
       <PasteConflictDialog />
       <GeneralSettingsDialog />
+      <HandoffConsentDialog />
       <TooltipLayer />
       {presenting && (
         <Suspense fallback={null}>

@@ -4,6 +4,8 @@ Documento autoritativo de esta área, movido desde `AGENTS.md` (que conserva el 
 
 ### Sprint 10.1 · Breakpoints (spec 043)
 
+Para comparar una implementación, `handoffCapture.ts` proyecta la raíz del frame al ancho pedido con `resolveResponsiveTree` y la monta en `CaptureStage`. Mantiene los ancestros de un frame anidado. El perfil de edición no cambia. El arnés `scripts/check-design-handoff.ts` comprueba los dos límites y la referencia fija.
+
 - Frame raíz web habilitado con `responsive:{enabled:true}`; patches `breakpoints.tablet/mobile` por nodo. Desktop ≥1024, Tablet ≥768, Móvil <768; cascada base→tablet→mobile. Quitar una clave restaura herencia; 0/false no la eliminan.
 - `core/model/responsive.ts`/`responsiveProps.ts`: whitelist visual y resolver puro; componentes antes de overrides explícitos de instancia. `expectedResponsive` compara la fuente bajo batch. MCP usa batch/get_nodes y permisos existentes.
 - Panel diferido `features/responsive/ResponsiveSection.tsx`; preview efímero en `state/responsive.ts`, ancho distinto del de diseño. `sendOps` enruta ediciones visuales al perfil activo; estructura se edita al salir. No ops por resize/perfil.

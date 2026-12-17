@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { DOCUMENT_FILE_ID_RE } from '../../src/core/model/documentName.ts';
 import { nativeSmokeArgs } from '../desktop-smoke-args.ts';
+import { assertSafePorts } from '../safePorts.ts';
 import { freePort, sleep, until, type Page, type Session, type SessionOptions, type SessionRuntime } from './harness.ts';
 
 export interface DesktopProcess { pid: number; parent: number; group: number; executable: string }
@@ -125,6 +126,7 @@ export async function startDesktopSession(opts: SessionOptions, requestedExecuta
     assert.ok(Object.keys(opts.docs).length,'Se requiere un documento de fixture.');
     await writeFile(join(dirs.userData,'window.json'),JSON.stringify({x:80,y:80,width:opts.width??1440,height:opts.height??900}));
     const port=await freePort();let debugPort=await freePort();while(debugPort===port)debugPort=await freePort();
+    assertSafePorts({server:port, browser:debugPort});
     const origin=`http://127.0.0.1:${port}`;
     const env:NodeJS.ProcessEnv={...process.env,JAV_PORT:String(port),JAV_DOCS_DIR:dirs.documents,JAV_USER_DATA_DIR:dirs.userData,JAV_PRIVATE_DIR:dirs.private,JAV_FONTS_CACHE_DIR:dirs.fonts,JAV_FONTS_OFFLINE:'1',JAV_SKILLS_DIR:dirs.skills,JAV_MODELS_DIR:dirs.models,JAV_SMOKE_DOWNLOAD_DIR:dirs.downloads,JAV_ALLOW_DEBUG:'1',JAV_REUSE:'0',JAV_SPAWN:'0',JAV_WEB_IMPORT:'0'};
     for(const key of ['ELECTRON_RUN_AS_NODE','JAV_DIST_DIR','JAV_MCP_BUNDLE','NODE_OPTIONS','JAV_DEV'])delete env[key];
@@ -147,9 +149,11 @@ export async function startDesktopSession(opts: SessionOptions, requestedExecuta
     const served=await fetch(origin).then(r=>r.text());assert.equal(served,await readFile(join(editorDir,'index.html'),'utf8'),'El servidor debe servir el editor empaquetado.');
     const target=await until(async()=>{
       const list=await fetch(`http://127.0.0.1:${debugPort}/json/list`).then(r=>r.json()) as {type:string;url:string;webSocketDebuggerUrl:string}[];
-      return list.find(t=>t.type==='page'&&t.url.startsWith(`${origin}/`)&&!t.url.includes('/s/'));
+      return list.find(t=>t.type==='page'&&t.url.startsWith(`${origin}/`)&&new URL(t.url).pathname==='/');
     },30000,100);
     connection=await connectPage(target.webSocketDebuggerUrl);const page=connection.page;
+    // El destino CDP existe antes de que termine loadURL. Interrumpirlo hace fallar el arranque de Electron.
+    await until(()=>page.evaluate<boolean>("document.readyState === 'complete' && !!document.querySelector('#root > *')"),30000,50);
     const version=await page.evaluate<string>('navigator.userAgent');assert.match(version,/Electron\//,'La sesión debe ser Electron, no Chrome externo.');
     assert.deepEqual(await page.evaluate('({node:typeof process,require:typeof require})'),{node:'undefined',require:'undefined'},'El renderer debe conservar su sandbox.');
     const runtime:SessionRuntime={kind:'electron',executable,editorDir,packaged:true,version,platform:process.platform,arch:process.arch,binaryArchitectures,
@@ -160,8 +164,11 @@ export async function startDesktopSession(opts: SessionOptions, requestedExecuta
     };
     const open=async(initScript?:string)=>{
       if(initScript)await page.send('Page.addScriptToEvaluateOnNewDocument',{source:initScript});
-      await page.send('Page.navigate',{url:`${origin}/?view=editor${process.platform === "darwin" ? "&desktop=mac" : ""}`});
-      return until(()=>page.evaluate<number|null>(`(()=>{const world=document.querySelector('[data-jav-world]');return world&&world.children.length>0&&document.querySelector('[role="treeitem"]')?performance.now():null;})()`),180000,25);
+      const url = new URL(target.url);
+      url.searchParams.set('view','editor');
+      const navigation = await page.send('Page.navigate',{url:url.href});
+      if(navigation.errorText)throw new Error(`No se pudo abrir el editor: ${navigation.errorText}`);
+      return until(()=>page.evaluate<number|null>(`(()=>{const world=document.querySelector('[data-jav-world]');return location.href===${JSON.stringify(url.href)}&&!document.querySelector('[data-jav-home]')&&world&&world.children.length>0&&document.querySelector('[role="treeitem"]')?performance.now():null;})()`),180000,25);
     };
     return {runtime,port,debugPort,docsDir:dirs.documents,page,rpc,open,close};
   } catch(error) {

@@ -1,4 +1,4 @@
-import { MoreHorizontal } from "lucide-react";
+import { File, MoreHorizontal } from "lucide-react";
 import { useEffect, useId, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { PAGE_NAME_MAX } from "../../../core/model/pages.ts";
 import type { JavPage } from "../../../core/model/types.ts";
@@ -198,10 +198,11 @@ export function PageRow({ page, index, total, active, tabbable, agents }: { page
       onDragLeave={() => usePagesUi.getState().dnd.over?.id === page.id && usePagesUi.setState((u) => ({ dnd: { ...u.dnd, over: null } }))}
       onDrop={onDrop}
       onDragEnd={() => usePagesUi.setState({ dnd: { dragging: null, over: null } })}
-      className={`group relative flex min-h-7 cursor-default items-center gap-1.5 pr-1.5 pl-4 text-[12px] animate-fade-in transition-colors duration-150 focus-visible:outline-offset-[-2px] motion-reduce:animate-none motion-reduce:transition-none ${
-        active ? "bg-accent/15 text-fg" : menuOpen ? "bg-field text-fg" : "text-muted hover:bg-field hover:text-fg"
+      className={`group relative flex min-h-[34px] flex-none cursor-default items-center gap-2 rounded-[10px] pr-1.5 pl-2.5 text-[13px] animate-fade-in transition-colors duration-150 focus-visible:outline-offset-[-2px] motion-reduce:animate-none motion-reduce:transition-none ${
+        active ? "bg-[var(--shell-pressed)] text-[var(--shell-ink)] shadow-[inset_2px_2px_4px_var(--shell-sh),inset_-2px_-2px_4px_var(--shell-hi)]" : menuOpen ? "bg-[var(--shell-active)] text-[var(--shell-ink)]" : "text-[var(--shell-muted)] hover:bg-[var(--shell-active)] hover:text-[var(--shell-ink)]"
       }`}
     >
+      {!renaming && <File size={14} aria-hidden className={`shrink-0 ${active ? "text-[var(--shell-accent)]" : "text-[var(--shell-faint)]"}`} />}
       {over === "before" && <span className="pointer-events-none absolute inset-x-2 top-0 h-0.5 rounded bg-accent" />}
       {over === "after" && <span className="pointer-events-none absolute inset-x-2 bottom-0 h-0.5 rounded bg-accent" />}
       {renaming ? (

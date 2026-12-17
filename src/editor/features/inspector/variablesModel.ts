@@ -40,7 +40,8 @@ export function parseCellInput(type: VarType, raw: string): ParsedCell {
     return isSafeColor(text) ? { value: text } : { error: FORMAT_ERROR.color };
   }
   if (type === "number") {
-    const n = text.replace(/\s*px$/i, "");
+    // Coma decimal aceptada: la tabla muestra los números en español («-0,8»).
+    const n = text.replace(/\s*px$/i, "").replace(",", ".");
     return NUMBER.test(n) && Number.isFinite(Number(n)) ? { value: Number(n) } : { error: FORMAT_ERROR.number };
   }
   return FORBIDDEN_TEXT.test(raw) ? { error: FORMAT_ERROR.string } : { value: raw };

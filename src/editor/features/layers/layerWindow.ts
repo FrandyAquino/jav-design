@@ -10,9 +10,10 @@ import { childPropNames, variantChips, type VariantChip } from "./variantLayers.
  * vista más un margen. Teclado, revelar y foco trabajan sobre el modelo, nunca sobre las filas montadas.
  */
 
-export const ROW_HEIGHT = 28;
-/** Relleno vertical del árbol (py-1.5): la fila i empieza en TREE_PAD + i·ROW_HEIGHT. */
-export const TREE_PAD = 6;
+/** Pen ha4WG · «Layer Tree»: filas de 30 px. */
+export const ROW_HEIGHT = 30;
+/** Relleno vertical del árbol: la fila i empieza en TREE_PAD + i·ROW_HEIGHT. La hoja ya separa con 12 px. */
+export const TREE_PAD = 0;
 /** Filas extra por encima y por debajo de la vista: el scroll rápido no deja huecos de un frame. */
 export const OVERSCAN = 10;
 
@@ -119,4 +120,16 @@ export function navAction(rows: readonly LayerRowModel[], index: number, key: Na
       if (row.hasChildren && row.expanded && !filtering) return { toggle: row.node.id, open: false };
       return row.parent >= 0 ? { focus: row.parent } : null;
   }
+}
+
+/** Capas de la página (todas, también las plegadas): pie del árbol. Iterativo, sin recursión profunda. */
+export function countLayers(roots: readonly { children?: readonly unknown[] }[]): number {
+  let count = 0;
+  const stack: { children?: readonly unknown[] }[] = [...roots];
+  while (stack.length) {
+    const node = stack.pop()!;
+    count++;
+    if (node.children) for (const child of node.children) stack.push(child as { children?: readonly unknown[] });
+  }
+  return count;
 }

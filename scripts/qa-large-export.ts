@@ -13,8 +13,9 @@
  */
 import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { benchmarkDocument, fixtureHash, ROOT_GAP, ROOT_SIZE } from "./benchmark/fixtures.ts";
+import { benchmarkDocument, fixtureHash, nodeCount, ROOT_GAP, ROOT_SIZE } from "./benchmark/fixtures.ts";
 import { richExportDocument } from "./benchmark/qaFixtures.ts";
+import { webpFidelity, webpWithinBudget } from "./benchmark/webpFidelity.ts";
 import { blankDocument } from "../src/core/library/starter.ts";
 import { ROOT, sleep, startSession, type Session } from "./benchmark/harness.ts";
 
@@ -28,9 +29,11 @@ const out = arg("out");
 /** Con `--shots <dir>`, guarda la pareja de imágenes de cada comparación con el editor anterior que no coincide. */
 const shotsDir = arg("shots") ? resolve(arg("shots")!) : undefined;
 const skip50k = process.argv.includes("--skip-50k");
-const HASH_50K = "08894ad3af2c89652fd1ad48f30b1c14fdb7f918d1e187948a256470379fd80b";
+// Incluye los tokens de contraste del documento en blanco de fb6da004. Ninguna raíz usa esos tokens.
+const HASH_50K = "f55f0751d81c90a6efc602204c501c2df64790c4b8adca77dd1560c7cb179c07";
 
 const results: { name: string; ok: boolean; detail?: unknown }[] = [];
+const warnings: string[] = [];
 /** Escena rica: captura rápida frente a canónica (tiempos y diferencia de píxeles; informativo). */
 const fastVsCanonical: Record<string, unknown>[] = [];
 function check(name: string, ok: boolean, detail?: unknown) {
@@ -54,13 +57,21 @@ const setBudget = (s: Session, budget: number | null) =>
  * con Δ > 24; se ignoran las del borde con menos de 32 píxeles).
  * Un desplazamiento subpíxel del texto se diluye en la celda; una forma ausente de ≥ 16 px con contraste, no.
  */
-const comparePixels = (s: Session, a: string, b: string, mime: string) =>
-  s.page.evaluate<{ wa: number; ha: number; wb: number; hb: number; diff: number; maxDelta: number; coarseMax: number; coarseFrac: number }>(`(async () => {
-    const load = async (d) => { const img = new Image(); img.src = 'data:${mime};base64,' + d; await img.decode(); return img; };
+const comparePixels = (s: Session, a: string, b: string, mime: string, referencePng?: string) =>
+  s.page.evaluate<{ wa: number; ha: number; wb: number; hb: number; diff: number; maxDelta: number; coarseMax: number; coarseFrac: number; fidelity?: ReturnType<typeof webpFidelity> }>(`(async () => {
+    const load = async (d, type = '${mime}') => { const img = new Image(); img.src = 'data:' + type + ';base64,' + d; await img.decode(); return img; };
     const [ia, ib] = await Promise.all([load(${JSON.stringify(a)}), load(${JSON.stringify(b)})]);
     const px = (img) => { const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
       const g = c.getContext('2d'); g.drawImage(img, 0, 0); return g.getImageData(0, 0, c.width, c.height).data; };
     const pa = px(ia), pb = px(ib);
+    let fidelity;
+    const source = ${JSON.stringify(referencePng ?? null)};
+    if (source) {
+      const ref = await load(source, "image/png");
+      if ([ia, ib].some(img => img.naturalWidth !== ref.naturalWidth || img.naturalHeight !== ref.naturalHeight))
+        throw Error("Los WebP no tienen las dimensiones del PNG de referencia.");
+      fidelity = (${webpFidelity.toString()})(px(ref), pa, pb);
+    }
     let diff = 0, maxDelta = 0;
     if (pa.length === pb.length) for (let i = 0; i < pa.length; i += 4) {
       const d = Math.max(Math.abs(pa[i]-pb[i]), Math.abs(pa[i+1]-pb[i+1]), Math.abs(pa[i+2]-pb[i+2]), Math.abs(pa[i+3]-pb[i+3]));
@@ -89,7 +100,7 @@ const comparePixels = (s: Session, a: string, b: string, mime: string) =>
       }
       coarseMax = Math.round(coarseMax); coarseFrac = big / n.length;
     }
-    return { wa: ia.naturalWidth, ha: ia.naturalHeight, wb: ib.naturalWidth, hb: ib.naturalHeight, diff, maxDelta, coarseMax, coarseFrac };
+    return { wa: ia.naturalWidth, ha: ia.naturalHeight, wb: ib.naturalWidth, hb: ib.naturalHeight, diff, maxDelta, coarseMax, coarseFrac, fidelity };
   })()`, 300_000);
 
 type Shot = { data: string; mime: string; width: number; height: number; scale: number; ms: number; warnings?: string[] };
@@ -101,6 +112,22 @@ async function shoot(s: Session, method: "screenshot" | "exportImage", params: R
   const format = String(params.format ?? "png");
   const mime = format === "jpeg" || format === "pdf" ? "image/jpeg" : format === "webp" ? "image/webp" : "image/png";
   return { data: r.data, mime, width: r.width, height: r.height, scale: r.scale, ms, ...(r.warnings ? { warnings: r.warnings } : {}) };
+}
+
+/** El PNG del MCP tiene un tope de lado menor. Usar aquí el mismo exportador y tamaño que WebP. */
+async function webpControl(s: Session, png: Shot, webp: Shot) {
+  if (png.width !== webp.width || png.height !== webp.height || png.scale !== webp.scale) return false;
+  return s.page.evaluate<boolean>(`(async () => {
+    const image = new Image();
+    image.src = "data:image/png;base64,${png.data}";
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    if (canvas.width !== ${webp.width} || canvas.height !== ${webp.height}) return false;
+    canvas.getContext("2d").drawImage(image, 0, 0);
+    return canvas.toDataURL("image/webp", 0.92) === "data:image/webp;base64,${webp.data}";
+  })()`);
 }
 
 /** Camino de captura: rápido (por defecto, docs/perf/S1-CAPTURE.md) o canónico de html-to-image. */
@@ -140,7 +167,16 @@ async function richSuite() {
     check("escena rica: todas las capas especiales se pintan en el editor", Object.values(present).every(Boolean), present);
     // Los tramos son del camino canónico (la captura rápida es una sola pasada): se comparan en canónico.
     const canonical = await richShots(s, null, false);
+    const singlePng = await shoot(s, "exportImage", { format: "png", scale: 1 });
     const tiled = await richShots(s, 40, false);
+    const tiledPng = await shoot(s, "exportImage", { format: "png", scale: 1 });
+    const raw = await comparePixels(s, singlePng.data, tiledPng.data, "image/png");
+    check("WebP: la referencia de página completa mide 2800 × 1900 a 1×",
+      raw.wa === 2800 && raw.ha === 1900 && singlePng.scale === 1 && tiledPng.scale === 1, raw);
+    check("WebP: lienzos antes de comprimir a 1× (≤ 0,2 % de píxeles, Δ ≤ 32)",
+      raw.wa === raw.wb && raw.ha === raw.hb && raw.diff >= 0 && raw.diff <= raw.wa * raw.ha * 0.002 && raw.maxDelta <= 32, raw);
+    check("WebP: una pasada codifica exactamente el PNG a calidad 0,92", await webpControl(s, singlePng, canonical.pageWebp));
+    check("WebP: los tramos codifican exactamente el PNG a calidad 0,92", await webpControl(s, tiledPng, tiled.pageWebp));
     const single = await richShots(s, null);
     await setBudget(s, null);
     const fastRan = new Set<string>();
@@ -156,12 +192,26 @@ async function richSuite() {
       const fine = f.diff / (f.wa * f.ha);
       check(`escena rica «${k}»: rápida ≈ canónica (mismo tamaño; ≤ 20 % de píxeles; a 1/8, Δ ≤ 64 y ≤ 0,5 % de celdas con Δ > 24)`, f.wa === f.wb && f.ha === f.hb && f.diff >= 0 && fine <= 0.2 && f.coarseMax <= 64 && f.coarseFrac <= 0.005, f);
       if (f.diff > 0) fastRan.add(k);
-      const c = await comparePixels(s, canonical[k].data, tiled[k].data, single[k].mime);
+      const c = await comparePixels(s, canonical[k].data, tiled[k].data, single[k].mime, k === "pageWebp" ? singlePng.data : undefined);
       // Tolerancia medida, no exactitud: la fusión de una pasada redondea distinto (Δ ≤ 3) y Chrome rasteriza algún
       // borde antialiasado según lo que comparte la pasada (Δ ≤ 29 en ~60 píxeles); ver docs/sprint7-large-export.md.
       // JPEG y WebP parten del mismo lienzo que el PNG: el codificador con pérdida amplía esas diferencias.
       const frac = c.diff / (c.wa * c.ha);
       const maxFrac = single[k].mime === "image/png" ? 0.002 : 0.02;
+      if (k === "pageWebp") {
+        // Dos codificaciones con pérdida pueden diferir porque la segunda se acerca más al original.
+        const directWithinTwoPercent = c.diff >= 0 && frac <= maxFrac;
+        if (!directWithinTwoPercent) {
+          const warning = `WebP: el ${(100 * frac).toFixed(3)} % difiere entre archivos (referencia histórica del 2 %).`;
+          warnings.push(warning);
+          process.stderr.write(`⚠ ${warning}\n`);
+        }
+        const remainingFraction = c.fidelity ? (c.diff - c.fidelity.improvedOnly) / c.fidelity.pixels : null;
+        check("escena rica «pageWebp»: tramos frente al PNG original (≤ 2 % tras excluir mejoras inequívocas, error medio sin aumento, Δ ≤ 32)",
+          !!c.fidelity && webpWithinBudget(c, c.fidelity),
+          { ...c, fraction: frac, remainingFraction, directWithinTwoPercent, msSingle: canonical[k].ms, msTiled: tiled[k].ms });
+        continue;
+      }
       check(`escena rica «${k}»: tramos (tope 40) ≈ una pasada (≤ ${maxFrac * 100} % de píxeles, Δ ≤ 32)`, c.wa === c.wb && c.ha === c.hb && c.diff >= 0 && frac <= maxFrac && c.maxDelta <= 32, { ...c, fraction: frac, msSingle: canonical[k].ms, msTiled: tiled[k].ms });
     }
     // Esquina de la imagen redondeada: transparente en PNG; el JPEG del nodo, sin alfa, con fondo blanco en sus esquinas
@@ -233,6 +283,7 @@ async function largeSuite() {
   check("50k: documento con el hash fijado", hash === HASH_50K, hash);
   const roots = doc.pages[0]!.children;
   const frames = roots.filter((n) => n.id.startsWith("frame-"));
+  check("50k: conserva las 5000 pantallas y los 50 865 nodos del escenario", frames.length === 5000 && nodeCount(doc) === 50_865);
   const cols = Math.ceil(Math.sqrt(frames.length));
   // Raíces «planas» (solo textos encima del relleno): su relleno cubre casi toda la caja y es un color conocido.
   const plain = frames.filter((f) => (f.children ?? []).every((c) => c.type === "text") && !f.rotation);
@@ -308,6 +359,7 @@ try {
   const alpha = await startSession({ docs: { alpha: alphaDoc }, distDir });
   try {
     await alpha.open();
+    await setFast(alpha, false);
     await setBudget(alpha, null);
     const single = await shoot(alpha, "screenshot", { scale: 1 });
     await setBudget(alpha, 1);
@@ -321,6 +373,6 @@ try {
   check("QA terminó sin excepción", false, String(err instanceof Error ? err.stack : err));
 }
 const failed = results.filter((r) => !r.ok);
-if (out) await writeFile(resolve(out), JSON.stringify({ distDir, baselineDir, date: new Date().toISOString(), timings, fastVsCanonical, results }, null, 2) + "\n");
+if (out) await writeFile(resolve(out), JSON.stringify({ distDir, baselineDir, date: new Date().toISOString(), timings, fastVsCanonical, warnings, results }, null, 2) + "\n");
 console.log(`${results.length - failed.length}/${results.length} comprobaciones OK`);
 if (failed.length) process.exitCode = 1;

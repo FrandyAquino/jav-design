@@ -1,12 +1,12 @@
-import { regularDocumentId } from "../storage/documents.ts";
+import { DocumentManagementConflict, regularDocumentId } from "../storage/documents.ts";
 import { EDITOR_SIGNATURE } from "../../core/agents/signature.ts";
 import type { ChatThread } from "../../core/agents/chat.ts";
-import { documentNameProblem, isDocumentId } from "../../core/model/documentName.ts";
+import { documentNameProblem } from "../../core/model/documentName.ts";
 import type { DocStore } from "../storage/documents.ts";
 import type { Exclusive } from "./docLocks.ts";
 
 /**
- * Sprint 6 · gestionar documentos desde el editor: renombrar, duplicar y borrar. **Solo** por el WebSocket del
+ * Gestionar documentos **solo** por el WebSocket del
  * editor (Host/Origin exactos, firmado «Tú»): este objeto nunca se mezcla con el RPC de `POST /api/rpc`, así que ni
  * el MCP ni un agente pueden borrar documentos. Cada acción va en el candado del documento (el mismo que los lotes
  * del RPC) y revalida al confirmar: existe, no está en uso y, al borrar, sigue llamándose como lo confirmó la persona.
@@ -27,16 +27,27 @@ export const DOCUMENT_ERRORS = {
   rename: "No se pudo renombrar el documento.",
   duplicate: "No se pudo duplicar el documento.",
   remove: "No se pudo borrar el documento.",
+  trash: "No se pudo enviar el documento a la papelera.",
+  reveal: "No se pudo mostrar el documento en su carpeta.",
+  nativeOnly: "Esta acción solo está disponible en la app de escritorio.",
+  pending: "Hay cambios sin guardar en el documento. Espera a que se guarden antes de enviarlo a la papelera.",
 } as const;
 
 /** Error con un texto apto para la persona (el WS lo reenvía tal cual; cualquier otro error se sustituye). */
 export class DocumentActionError extends Error {}
 
+export interface NativeDocumentFiles {
+  available(): boolean;
+  trash(id: string, signature: string): Promise<void>;
+  reveal(id: string): Promise<void>;
+}
+
 export interface DocumentRpcDeps {
-  store: Pick<DocStore, "active" | "get" | "list" | "fileInfo" | "rename" | "duplicate" | "remove" | "create" | "activate">;
+  store: Pick<DocStore, "active" | "get" | "list" | "fileInfo" | "rename" | "duplicate" | "remove" | "assertTrashReady" | "trash" | "create" | "activate">;
   exclusive: Exclusive;
   /** Motivo por el que no se puede borrar ahora (agente, generación, importación), o `null`. Se pregunta en el candado. */
   inUse?: (docId: string) => string | null;
+  nativeFiles?: NativeDocumentFiles;
 }
 
 export interface DocumentActionResult {
@@ -55,20 +66,58 @@ async function existing(store: DocumentRpcDeps["store"], raw: unknown): Promise<
 /** Errores inesperados del almacén → texto genérico (el detalle, a la consola del servidor). */
 function sanitize(err: unknown, fallback: string): never {
   if (err instanceof DocumentActionError) throw err;
+  if (err instanceof DocumentManagementConflict) {
+    throw new DocumentActionError(err.kind === "pending" ? DOCUMENT_ERRORS.pending : DOCUMENT_ERRORS.renamed);
+  }
   console.error("[jav] gestionar documentos:", err);
   throw new DocumentActionError(fallback);
 }
 
-export function createDocumentRpc({ store, exclusive, inUse }: DocumentRpcDeps) {
+export function createDocumentRpc({ store, exclusive, inUse, nativeFiles }: DocumentRpcDeps) {
+  function native() {
+    if (!nativeFiles?.available()) throw new DocumentActionError(DOCUMENT_ERRORS.nativeOnly);
+    return nativeFiles;
+  }
+
+  async function retire(p: { id: unknown; name: unknown }, move?: NativeDocumentFiles["trash"]): Promise<DocumentActionResult & { created: boolean }> {
+    const id = await existing(store, p.id);
+    return exclusive(id, async () => {
+      await existing(store, id);
+      const expectedName = await confirmedName(store, id, p.name);
+      const checkUse = () => {
+        const reason = inUse?.(id);
+        if (reason) throw new DocumentActionError(reason);
+      };
+      try {
+        checkUse();
+        if (move) await store.assertTrashReady(id, expectedName);
+        let created = false;
+        if (store.active === id) {
+          created = await activateAlternative(store, id);
+          // Abrir otro documento da tiempo a cambios que no usan este candado.
+          await confirmedName(store, id, expectedName);
+        }
+        checkUse();
+        if (move) await store.trash(id, { expectedName, move }, checkUse);
+        else await store.remove(id, checkUse);
+        return { id, active: store.active, created };
+      } catch (err) {
+        return sanitize(err, move ? DOCUMENT_ERRORS.trash : DOCUMENT_ERRORS.remove);
+      }
+    });
+  }
+
   return {
-    async rename(p: { id: unknown; name: unknown }): Promise<DocumentActionResult & { name: string }> {
+    async rename(p: { id: unknown; name: unknown; expectedName?: unknown }): Promise<DocumentActionResult & { name: string }> {
       const problem = documentNameProblem(p.name);
       if (problem) throw new DocumentActionError(problem);
+      const expectedName = p.expectedName;
+      if (expectedName !== undefined && typeof expectedName !== "string") throw new DocumentActionError(DOCUMENT_ERRORS.renamed);
       const id = await existing(store, p.id);
       return exclusive(id, async () => {
         await existing(store, id);
         try {
-          const r = await store.rename(id, p.name as string, USER);
+          const r = await store.rename(id, p.name as string, USER, expectedName);
           return { id, name: r.name, active: store.active };
         } catch (err) {
           return sanitize(err, DOCUMENT_ERRORS.rename);
@@ -100,35 +149,26 @@ export function createDocumentRpc({ store, exclusive, inUse }: DocumentRpcDeps) 
      * Borra el archivo del documento. Si es el activo, antes abre el siguiente de la lista (o el anterior); si era el
      * último, crea uno en blanco. `name` es el que vio la persona al confirmar: si ya no coincide, no se borra.
      */
-    async remove(p: { id: unknown; name: unknown }): Promise<DocumentActionResult & { created: boolean }> {
+    remove(p: { id: unknown; name: unknown }) {
+      return retire(p);
+    },
+
+    async trash(p: { id: unknown; name: unknown }) {
+      const files = native();
+      return retire(p, (id, signature) => files.trash(id, signature));
+    },
+
+    async reveal(p: { id: unknown }): Promise<DocumentActionResult> {
+      const files = native();
       const id = await existing(store, p.id);
       return exclusive(id, async () => {
         await existing(store, id);
-        await confirmedName(store, id, p.name);
-        const busy = inUse?.(id) ?? null;
-        if (busy) throw new DocumentActionError(busy);
-        let created = false;
-        if (store.active === id) {
-          try {
-            created = await activateAlternative(store, id);
-          } catch (err) {
-            return sanitize(err, DOCUMENT_ERRORS.remove);
-          }
-          // Abrir el alternativo espera (listar, cargar): un cambio que no pasó por el candado se ve aquí. Entre esta
-          // comprobación y `store.remove` (que marca el id como «borrándose» antes de su primera espera) no hay esperas.
-          await confirmedName(store, id, p.name);
-        }
         try {
-          const checkUse = () => {
-            const reason = inUse?.(id);
-            if (reason) throw new DocumentActionError(reason);
-          };
-          checkUse();
-          await store.remove(id, checkUse);
+          await files.reveal(id);
+          return { id, active: store.active };
         } catch (err) {
-          return sanitize(err, DOCUMENT_ERRORS.remove);
+          return sanitize(err, DOCUMENT_ERRORS.reveal);
         }
-        return { id, active: store.active, created };
       });
     },
   };
@@ -137,7 +177,7 @@ export function createDocumentRpc({ store, exclusive, inUse }: DocumentRpcDeps) 
 export type DocumentRpc = ReturnType<typeof createDocumentRpc>;
 
 /** El documento sigue llamándose como lo confirmó la persona; si no, `renamed` (o `missing` si ya no se puede abrir). */
-async function confirmedName(store: DocumentRpcDeps["store"], id: string, confirmed: unknown): Promise<void> {
+async function confirmedName(store: DocumentRpcDeps["store"], id: string, confirmed: unknown): Promise<string> {
   let current: string;
   try {
     current = (await store.get(id)).name;
@@ -145,6 +185,7 @@ async function confirmedName(store: DocumentRpcDeps["store"], id: string, confir
     throw new DocumentActionError(DOCUMENT_ERRORS.missing);
   }
   if (typeof confirmed !== "string" || confirmed !== current) throw new DocumentActionError(DOCUMENT_ERRORS.renamed);
+  return confirmed;
 }
 
 /** Abre el siguiente documento de la lista (o el anterior); si no queda ninguno que se pueda abrir, crea uno en blanco. */

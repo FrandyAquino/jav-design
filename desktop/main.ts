@@ -27,6 +27,9 @@ import { checkFolder } from "./localFolder.ts";
 import { readJavFile } from "./files.ts";
 import { NATIVE_EDIT_SCOPE } from "./editScope.ts";
 import { NATIVE_RENDERER_QUERY } from "../src/core/editorProtocol.ts";
+import { MCP_CLIENT_NAMES } from "../src/core/agents/mcpConnections.ts";
+import { attachMcpBridge } from "./mcpBridge.ts";
+import { attachDocumentFileBridge } from "./documentFileBridge.ts";
 import type { DesktopStartup } from "./startup.ts";
 import { menuTemplate } from "./menu.ts";
 import { classifyUrl, safeDownloadName, snapshotUrl } from "./navigation.ts";
@@ -197,6 +200,7 @@ async function startServer() {
     if (log !== undefined) closeSync(log);
   }
   const child = server;
+  attachDocumentFileBridge(child, docsDir, shell, () => server === child && !quitting);
   let failure: Error | undefined;
   child.on("error", (err) => { failure = err; });
   child.on("exit", (code) => {
@@ -464,7 +468,13 @@ async function createWindow() {
   });
   creatingWindow = false;
   window.once("ready-to-show", () => window.show());
-  window.webContents.on("did-start-loading", () => { rendererLoaded = false; reportStartup("server-ready"); });
+  // did-start-loading también se dispara al cargar las miniaturas de Inicio en sus iframes.
+  // Solo reemplazar el documento principal invalida la carga de la ventana.
+  window.webContents.on("did-start-navigation", ({ isMainFrame, isSameDocument }) => {
+    if (!isMainFrame || isSameDocument) return;
+    rendererLoaded = false;
+    reportStartup("server-ready");
+  });
   window.webContents.on("did-finish-load", () => {
     rendererLoaded = sameOrigin(window.webContents.getURL());
     reportStartup(rendererLoaded ? "renderer-loaded" : "server-ready");
@@ -540,8 +550,9 @@ async function openDialog() {
 }
 
 async function newDocument() {
-  const { id } = await rpc<{ id: string }>("createDocument", { name: "Sin título", template: "blank" });
-  await revealEditorDocument(id);
+  // El menú y ⌘N solo muestran el selector. La confirmación del formulario es la única escritura.
+  if (!win || win.isDestroyed()) await createWindow();
+  await win?.webContents.executeJavaScript('window.dispatchEvent(new CustomEvent("jav:new-document"))');
 }
 
 /** An explicit native file action enters its confirmed document, including from Home. */
@@ -709,6 +720,22 @@ if (!app.requestSingleInstanceLock({ ...secondInstanceData(process.argv, process
       await startServer();
       await shellPath;
       sendShellPath();
+      if (server && platform === "darwin") attachMcpBridge(server, dev ? repo : undefined, async (client, action) => {
+        const parent = win;
+        if (!parent || parent.isDestroyed() || !parent.isFocused() || quitting) return false;
+        const name = MCP_CLIENT_NAMES[client];
+        const claim = action === "claim";
+        const connect = action === "connect";
+        const { response } = await dialog.showMessageBox(parent, {
+          type: "question", buttons: ["Cancelar", claim ? "Usar esta instancia" : connect ? "Conectar" : "Desconectar"],
+          defaultId: 0, cancelId: 0, noLink: true,
+          message: claim ? "¿Usar esta instancia de Jav Design?" : `¿${connect ? "Conectar" : "Desconectar"} ${name}?`,
+          detail: claim ? "Todos los clientes del perfil MCP pasarán a esta ventana. Tendrás que abrir sesiones nuevas."
+            : connect ? `Se añadirá jav-design a la configuración de usuario de ${name}, en todos tus proyectos. Podrá leer el diseño y generar código en memoria. No podrá modificar el documento.`
+            : `Se retirará de todos tus proyectos la entrada jav-design que creó esta app para tu usuario de ${name}.`,
+        });
+        return response === 1 && parent === win && !parent.isDestroyed() && !quitting;
+      });
       serverReady = true;
       reportStartup("server-ready");
       buildMenu();

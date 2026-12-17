@@ -28,23 +28,21 @@ export function SlidesPanel() {
     }
   };
 
-  const count = `${slides.length} ${slides.length === 1 ? "diapositiva" : "diapositivas"}`;
-
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="@container flex h-10 shrink-0 items-center gap-1.5 border-b border-line px-2">
-        <span className="hidden min-w-0 flex-1 truncate pl-1 text-[11px] text-muted tabular-nums @[230px]:block">{empty ? "" : count}</span>
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      {/* Pen ha4WG · «Present Row»: Presentar (con sus otras formas) y PDF. El recuento vive en «Orden de la presentación». */}
+      <div className="flex h-[34px] shrink-0 items-center gap-2">
+        <PresentMenu pageId={pageId} empty={empty} />
         <button
           type="button"
           onClick={() => void pdf()}
           disabled={empty || exporting}
           data-tip={empty ? "Crea un frame para exportar" : exporting ? "Exportando la presentación…" : "Descargar la presentación en PDF"}
-          className="flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-field px-2 text-[12px] font-medium text-fg transition-colors duration-150 hover:bg-panel-hi disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-field motion-reduce:transition-none"
+          className="jav-btn h-[34px]"
         >
           <FileDown size={13} aria-hidden="true" />
           PDF
         </button>
-        <PresentMenu pageId={pageId} empty={empty} />
       </div>
       {/* Mientras llega la lista, el hueco vacío: sin texto de «cargando» (es local y tarda milisegundos). */}
       <Suspense fallback={<div aria-busy="true" className="min-h-0 flex-1" />}>

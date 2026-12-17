@@ -24,6 +24,12 @@ async function click(selector: string) {
   for (const type of ["mousePressed", "mouseReleased"]) await p.send("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
   await sleep(200);
 }
+async function openProject(id: string) {
+  await wait(`!!document.querySelector('[data-home-document="${id}"]')`);
+  await click(`[data-home-document="${id}"]`);
+  await check(`!!document.querySelector('[data-project-inspector="${id}"]')`, "La tarjeta selecciona el proyecto sin salir de la biblioteca");
+  await click(`[data-project-open="${id}"]`);
+}
 async function textButton(text: string, scope = "document") {
   await p.evaluate(`(()=>{for(const e of document.querySelectorAll('[data-workspace-target]'))e.removeAttribute('data-workspace-target');const root=${scope};const e=[...root.querySelectorAll('button,[role="menuitem"],label')].find(e=>e.getClientRects().length&&!e.closest('[inert]')&&(e.getAttribute('aria-label')===${JSON.stringify(text)}||e.textContent.trim().startsWith(${JSON.stringify(text)})));if(!e)throw Error('No existe '+${JSON.stringify(text)});e.dataset.workspaceTarget=''})()`);
   await click("[data-workspace-target]");
@@ -33,7 +39,7 @@ async function input(selector: string, text: string) {
   await sleep(120);
 }
 async function key(key: string, code = key, vk = key === "Escape" ? 27 : 9) {
-  await p.send("Input.dispatchKeyEvent", { type: "keyDown", key, code, windowsVirtualKeyCode: vk });
+  await p.send("Input.dispatchKeyEvent", { type: "keyDown", key, code, windowsVirtualKeyCode: vk, ...(key === "Enter" ? { text: "\r", unmodifiedText: "\r" } : {}) });
   await p.send("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode: vk });
   await sleep(200);
 }
@@ -52,7 +58,48 @@ try {
   await rootNav();
   await check("!JSON.parse(localStorage.getItem('jav.recentDocuments')||'[]').length", "startup Home preload is not recorded as a visit");
   await check("!!document.querySelector('[data-jav-home]')&&!!document.querySelector('[data-jav-world]')?.closest('[inert]')", "Home is the default entry and editor is inert behind it");
+  await p.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  await wait(`document.querySelector('[aria-label="Línea de tiempo"]')?.getBoundingClientRect().width === 1144`);
   await shot("startup-home");
+  const timelineScope = `document.querySelector('[aria-label="Línea de tiempo"]')`;
+  await check(`(()=>{const r=${timelineScope}.getBoundingClientRect();return r.x===268&&r.y===133&&r.height===456})()`, "La línea de tiempo coincide con el frame de 1440 × 900");
+  await textButton("4 sem", timelineScope);
+  await check(`${timelineScope}.querySelector('[aria-pressed=true]').textContent==='4 sem'`, "El intervalo cambia sin abrir documentos");
+  await textButton("8 sem", timelineScope);
+  const initialId = await p.evaluate<string>(`${timelineScope}.querySelector('[data-home-document][aria-label^="Abrir "]').dataset.homeDocument`);
+  await key("ArrowLeft", "ArrowLeft", 37);
+  await check(`${timelineScope}.querySelector('[data-home-document][aria-label^="Abrir "]').dataset.homeDocument!==${JSON.stringify(initialId)}`, "La flecha izquierda selecciona otro proyecto");
+  await key("ArrowRight", "ArrowRight", 39);
+  await textButton("Más opciones del proyecto", timelineScope);
+  await textButton("Fijar proyecto", "document.querySelector('[data-jav-home] .jav-popover[role=menu]')");
+  await check(`JSON.parse(localStorage.getItem('jav.home.pins.v1')).join(',')===${JSON.stringify(initialId)}`, "Fijar solo guarda la elección explícita");
+  await p.evaluate("window.dispatchEvent(new CustomEvent('jav:new-document'))");
+  const form = `[data-jav-home] .jav-popover[data-state="open"] form`;
+  await wait(`!!document.querySelector('${form}')`);
+  await sleep(300);
+  await check(`(()=>{const r=document.querySelector('${form}').getBoundingClientRect();return r.x===1044 && Math.abs(r.y-116)<=1 && r.width===368 && r.height===415})()`, "El evento de escritorio abre el desplegable de Pen sin crear un archivo");
+  await check(`!performance.getEntriesByType('resource').some(r=>r.name.includes('/kits-')||r.name.includes('/LibrariesPanel-'))`, "Abrir el selector no descarga los nodos de los kits");
+  await check(`document.activeElement===document.querySelector('${form} input[aria-label="Nombre del documento"]')`, "El selector recibe foco en el nombre");
+  await key("ArrowDown", "ArrowDown", 40);
+  await check(`document.querySelector('${form} [name="template"]:checked').value==="shadcn"`, "Las flechas cambian la plantilla sin salir del nombre");
+  await p.send("Emulation.setDeviceMetricsOverride", { width: 960, height: 600, deviceScaleFactor: 1, mobile: false });
+  await key("ArrowDown", "ArrowDown", 40);
+  await wait(`!!document.querySelector('${form} select[aria-label="Kit de Arc"]')`);
+  const submitVisible = `(()=>{const button=document.querySelector('${form} button[type=submit]'),r=button.getBoundingClientRect();
+    return Math.round(r.height)===32 && Math.round(r.width)>=78 && r.bottom<=innerHeight &&
+      [r.left+6,r.right-6].every(x=>button.contains(document.elementFromPoint(x,r.bottom-4)))})()`;
+  await check(submitVisible, "Crear se conserva entero al desplegar Arc a 960 × 600");
+  await input(`${form} input[aria-label="Nombre del documento"]`, "");
+  await check(submitVisible, "La validación del nombre no desplaza Crear fuera de la ventana");
+  await p.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  await sleep(160);
+  await click(`${form} button[type=button]`);
+  await wait(`!document.querySelector('${form}')`);
+  await click('[aria-label="Nuevo proyecto · Arc UI"]');
+  await wait(`!!document.querySelector('[data-jav-home] form input[name=template]:checked')`);
+  await check(`document.querySelector('[data-jav-home] form input[name=template]:checked').closest('label').textContent.includes("uiarc.dev")`, "La tarjeta de Arc abre el formulario con el kit elegido");
+  await key("Escape");
+  await check(`!window.__workspaceOpens?.length&&!window.__workspaceOps?.length`, "Explorar y cancelar no activa documentos ni envía operaciones");
   await textButton("Recientes", "document.querySelector('[data-jav-home]')");
   assert.equal(await p.evaluate(NATIVE_EDIT_SCOPE), "blocked", "Native edit query blocks document actions from Home buttons");
   passed.push("Native edit query blocks document actions from Home buttons");
@@ -60,23 +107,24 @@ try {
   assert.equal(await p.evaluate(NATIVE_EDIT_SCOPE), "text", "Native edit query routes Home search to text editing");
   passed.push("Native edit query routes Home search to text editing");
   await textButton("Proyectos", "document.querySelector('[data-jav-home]')");
+  await wait("document.querySelectorAll('[data-home-document]').length===3");
   await check("document.querySelectorAll('[data-home-document]').length===3", "Projects uses all three real fixture documents");
   await input('[data-jav-home] input[aria-label="Buscar documentos"]', "no-coincide-workspace");
   await check("document.querySelectorAll('[data-home-document]').length===0&&document.querySelector('[data-jav-home] [role=status]')?.textContent.length>0", "Search has an honest empty state");
   await input('[data-jav-home] input[aria-label="Buscar documentos"]', "Alfa");
   await check("document.querySelectorAll('[data-home-document]').length===1", "Project search filters real document names");
-  await click('[data-home-document="project-a"]');
+  await openProject("project-a");
   await wait("!document.querySelector('[data-jav-home]')");
   await check("window.__workspaceDoc.id==='project-a'", "Project opens only on authoritative document identity");
   await home(); await textButton("Proyectos", "document.querySelector('[data-jav-home]')");
-  await click('[data-home-document="project-b"]'); await wait("!document.querySelector('[data-jav-home]')&&window.__workspaceDoc.id==='project-b'");
+  await openProject("project-b"); await wait("!document.querySelector('[data-jav-home]')&&window.__workspaceDoc.id==='project-b'");
   await home(); await textButton("Recientes", "document.querySelector('[data-jav-home]')");
   await check("document.querySelector('[data-home-document]')?.getAttribute('data-home-document')==='project-b'", "Recent projects put the last confirmed visit first");
   await shot("recent-projects");
 
   await textButton("Proyectos", "document.querySelector('[data-jav-home]')");
   await p.evaluate("window.__workspaceHoldOpen=true;window.__workspaceOpens=[]");
-  await click('[data-home-document="project-a"]');
+  await openProject("project-a");
   await check("!!document.querySelector('[data-jav-home]')&&window.__workspaceDoc.id==='project-b'", "Pending open does not expose the wrong editor");
   await p.evaluate("window.__workspaceSocket.dispatchEvent(new MessageEvent('message',{data:JSON.stringify({type:'error',message:'Apertura rechazada por fixture'})}))");
   await wait("document.querySelector('[data-jav-home] [role=alert]')?.textContent.includes('Apertura rechazada')");
@@ -123,6 +171,8 @@ try {
   await check("document.querySelector('input[aria-label=\"Nombre del documento\"]').value==='Proyecto confirmado QA'&&!!document.querySelector('[data-jav-home]')", "Creation error retains name and Home");
   await p.evaluate("window.fetch=window.__workspaceFetch");
   await textButton("Crear", "document.querySelector('input[aria-label=\"Nombre del documento\"]').closest('form')");
+  await wait("!!document.querySelector('[data-project-created]')");
+  await check(`document.querySelector('[data-project-created]').dataset.projectCreated===window.__workspaceDoc.id&&document.activeElement.textContent.trim()==='Abrir ahora'`, "La confirmación coincide con el documento activo y ofrece Abrir ahora por teclado");
   await wait("!document.querySelector('[data-jav-home]')&&window.__workspaceDoc.doc.name==='Proyecto confirmado QA'");
   await check("window.__workspaceDoc.doc.pages.every(p=>p.children.length===0)", "Confirmed blank creation opens the requested real project");
 
@@ -133,9 +183,10 @@ try {
   await p.evaluate(`window.__workspaceUnknownCreates=0;window.fetch=(url,options)=>{if(options?.body&&JSON.parse(options.body).method==='createDocument'){window.__workspaceUnknownCreates++;return Promise.reject(new TypeError('Conexión interrumpida en fixture'));}return window.__workspaceFetch(url,options)};`);
   await textButton("Crear", "document.querySelector('input[aria-label=\"Nombre del documento\"]').closest('form')");
   await wait("document.querySelector('input[aria-label=\"Nombre del documento\"]').closest('form').textContent.includes('No se confirmó la creación')");
-  await check("document.querySelector('input[aria-label=\"Nombre del documento\"]').closest('form').querySelector('button').disabled&&window.__workspaceUnknownCreates===1", "Unknown creation outcome blocks replay and tells the user to inspect projects");
+  await check("document.querySelector('input[aria-label=\"Nombre del documento\"]').closest('form').querySelector('button[type=submit]').disabled&&window.__workspaceUnknownCreates===1", "Unknown creation outcome blocks replay and tells the user to inspect projects");
   await p.evaluate("window.fetch=window.__workspaceFetch");
   await key("Escape");
+  await wait(`!document.querySelector('[data-jav-home] .jav-popover input[aria-label="Nombre del documento"]')`);
   await check("!!document.querySelector('[data-jav-home]')&&!document.querySelector('input[aria-label=\"Nombre del documento\"]')", "Unknown creation remains dismissible without closing Home");
   await key("Escape");
 
@@ -195,6 +246,44 @@ try {
   passed.push("Home does not alter project data");
   await rootNav();
   await check("!!document.querySelector('[data-jav-home]')", "Reload at ROOT returns to workspace Home");
+  await textButton("Proyectos", "document.querySelector('[data-jav-home]')");
+  await openProject("project-a");
+  await wait("!document.querySelector('[data-jav-home]')&&window.__workspaceDoc.id==='project-a'");
+  await home();
+  await textButton("Presentar", timelineScope);
+  await wait("!!document.querySelector('[data-jav-presenter]')");
+  await key("Escape");
+  await wait("!document.querySelector('[data-jav-presenter]')");
+  await home();
+  const beforeCopy = await session.rpc("listDocuments");
+  await textButton("Duplicar", timelineScope);
+  await wait("!document.querySelector('[data-jav-home]')&&window.__workspaceDoc.id!=='project-a'");
+  const afterCopy = await session.rpc("listDocuments");
+  assert.equal(afterCopy.documents.length, beforeCopy.documents.length + 1);
+  await check(`window.__workspaceDoc.doc.name==='Proyecto Alfa (copia)'`, "Presentar y duplicar operan sobre la selección confirmada");
+  await home();
+  const beforeStay = await session.rpc("listDocuments");
+  await click("[data-jav-home] [data-jav-new-document]");
+  await wait(`!!document.querySelector('${form}')`);
+  await input(`${form} input[aria-label="Nombre del documento"]`, "Proyecto sin apertura");
+  await p.evaluate(`window.__realFetch=window.fetch;window.fetch=async (url,o)=>{
+    if(url==='/api/rpc'&&o?.body){
+      const body=JSON.parse(o.body);
+      if(body.method==='getHomePreview'&&body.params.docId==='proyecto-sin-apertura')await new Promise(resolve=>window.__releasePreview=resolve);
+    }
+    return window.__realFetch(url,o);
+  }`);
+  await click(`${form} button[type=submit]`);
+  await wait("typeof window.__releasePreview==='function'");
+  await check(`document.querySelector('[data-creation-board]')?.dataset.ready==='false'&&!document.querySelector('[data-project-created]')`, "La vista previa en curso muestra Preparando antes del aviso");
+  await p.evaluate("window.fetch=window.__realFetch;window.__releasePreview()");
+  await wait("!!document.querySelector('[data-project-created]')");
+  await key("Tab");
+  await check("document.activeElement.textContent.trim()==='Quedarme aquí'", "Tab alcanza Quedarme aquí");
+  await key("Enter","Enter",13);
+  await sleep(3100);
+  await check("!!document.querySelector('[data-jav-home]')&&!document.querySelector('[data-project-created]')", "Quedarme aquí cancela la apertura automática");
+  assert.equal((await session.rpc("listDocuments")).documents.length, beforeStay.documents.length+1);
   await p.send("Page.navigate", { url: `http://127.0.0.1:${session.port}/?view=editor` });
   await wait("!!document.querySelector('[data-jav-world]')&&!document.querySelector('[data-jav-home]')");
   passed.push("Explicit editor route opens directly for editor-only workflows");

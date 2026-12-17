@@ -4,7 +4,8 @@ import { findResolved } from '../../core/render/resolve.ts';
 import type { AgentContext } from '../agents/prompts.ts';
 import type { DocStore } from '../storage/documents.ts';
 
-export interface EditorContextScope { docId: string; pageId: string; selection: string[] }
+export interface EditorContextScope { docId: string; pageId: string; selection: string[]; windowId?: string }
+export interface EditorView extends EditorContextScope { windowId: string; home: boolean; generation: number }
 /** Solo el servidor puede adjuntar este contexto; no existe una clave JSON equivalente. */
 export const EDITOR_CONTEXT = Symbol('editorContext');
 export async function editorAgentContext(store: Pick<DocStore, 'active' | 'get' | 'activePage' | 'selection'>, scope?: EditorContextScope): Promise<AgentContext> {

@@ -6,6 +6,9 @@ import { hitZoomStep } from "../src/editor/features/canvas/hitZoom.ts";
 import { clickHeaderAction } from "./shots/headerActions.ts";
 import { statesSprint15 } from './shots/sprint15.ts';
 import { statesSprint16 } from "./shots/sprint16.ts";
+import { statesEditorFlowInspector } from "./shots/editorFlowInspector.ts";
+import { statesEditorFlowAgent } from "./shots/editorFlowAgent.ts";
+import { statesEditorFlowContent } from "./shots/editorFlowContent.ts";
 import { CAPTURE_KEEP_FOCUS, statesCapture } from "./shots/capture.ts";
 import { statesSprint14Review } from "./shots/sprint14Review.ts";
 import { statesUiRefactor } from "./shots/uiRefactor.ts";
@@ -473,7 +476,16 @@ const canvasStyle = (p: Page, id: string, prop: "color" | "backgroundColor") =>
 
 /** Disparador del menú «Tema: <eje>» de la sección Tema del Inspector (el de la fila con la etiqueta del eje). */
 const THEME_TRIGGER = (axis: string) => `[...document.querySelectorAll('span[data-tip=${JSON.stringify(axis)}]')].map((s) => s.nextElementSibling?.querySelector('button[aria-haspopup="menu"]')).find(Boolean)`;
-const themeTriggerText = (p: Page, axis = "Modo") => p.eval<string>(`(${THEME_TRIGGER(axis)})?.textContent.trim() ?? ""`);
+/** Pen ha4WG: con ≤ 3 modos el tema es un segmentado (`radiogroup` «Tema: eje»); con más, el menú de siempre. */
+const THEME_RADIOS = (axis: string) => `[...document.querySelectorAll('[role="radiogroup"][aria-label=${JSON.stringify(`Tema: ${axis}`)}] [role="radio"]')]`;
+const themeTriggerText = (p: Page, axis = "Modo") =>
+  p.eval<string>(`(${THEME_RADIOS(axis)}.find((b) => b.getAttribute("aria-checked") === "true")?.getAttribute("aria-label")) ?? (${THEME_TRIGGER(axis)})?.textContent.trim() ?? ""`);
+/** Elige un modo (o «Heredado · …») en el segmentado del tema, o en el menú si el eje tiene más de tres modos. */
+const PICK_THEME = (axis: string, mode: string) => `(() => {
+  const radio = ${THEME_RADIOS(axis)}.find((b) => b.getAttribute("aria-label") === ${JSON.stringify(mode)});
+  if (radio) { radio.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })); return true; }
+  return false;
+})()`;
 
 /** Escribe en el campo enfocado (setter nativo + input), como lo haría el usuario. */
 const TYPE_FOCUSED = (text: string) => `(() => {
@@ -776,27 +788,25 @@ const STATES: Record<string, ShotState> = {
     after: async (p) => void (await p.key("Escape", "Escape", 27)),
   },
   "inspector-theme": {
-    about: "Frame sin tema seleccionado: sección «Tema» con «Heredado · Claro» en gris",
+    about: "Frame sin tema seleccionado: sección «Tema» con «Heredado · Claro» marcado en el segmentado",
     run: async (p) => {
       await ensureThemeFrames(p, false);
       await frameThemeShots(p, THEME_LIGHT);
       const text = await themeTriggerText(p);
       expect("inspector-theme", text === "Heredado · Claro", `menú Tema: «${text}» (esperaba «Heredado · Claro»)`);
-      const muted = await p.eval<boolean>(`!!(${THEME_TRIGGER("Modo")})?.classList.contains("text-muted")`);
-      expect("inspector-theme", muted, "«Heredado» debería ir en text-muted");
+      const inherited = await p.eval<boolean>(`${THEME_RADIOS("Modo")}[0]?.getAttribute("aria-checked") === "true"`);
+      expect("inspector-theme", inherited, "«Heredado» debería ser la opción marcada del segmentado");
       const quit = await p.eval<boolean>(`!!document.querySelector('button[aria-label="Quitar tema"]')`);
       expect("inspector-theme", !quit, "«Quitar tema» no debería salir sin tema explícito");
     },
   },
   "inspector-theme-menu": {
-    about: "Menú «Tema: Modo» abierto: Heredado · Claro, Claro, Oscuro",
+    about: "Segmentado «Tema: Modo» (Pen ha4WG): Heredado · Claro, Claro, Oscuro",
     run: async (p) => {
       await ensureThemeFrames(p, false);
       await frameThemeShots(p, THEME_LIGHT);
-      await p.eval(`(() => { const el = ${THEME_TRIGGER("Modo")}; if (!el) return false; ${CLICK} return true; })()`);
-      await p.wait(250);
-      const items = await p.eval<string[]>(`[...document.querySelectorAll('[role="menu"][aria-label="Tema: Modo"] [role="menuitemradio"]')].map((b) => b.textContent.trim())`);
-      expect("inspector-theme-menu", items.join("|") === "Heredado · Claro|Claro|Oscuro", `opciones del menú Tema: ${JSON.stringify(items)}`);
+      const items = await p.eval<string[]>(`${THEME_RADIOS("Modo")}.map((b) => b.getAttribute("aria-label"))`);
+      expect("inspector-theme-menu", items.join("|") === "Heredado · Claro|Claro|Oscuro", `opciones del tema: ${JSON.stringify(items)}`);
     },
     after: async (p) => void (await p.key("Escape", "Escape", 27)),
   },
@@ -807,9 +817,7 @@ const STATES: Record<string, ShotState> = {
       await frameThemeShots(p, THEME_DARK);
       const before = await canvasStyle(p, `${THEME_DARK}-title`, "color");
       expect("theme-frame-dark", before === "rgb(20, 19, 26)", `antes de cambiar el tema el título debería ser jav.ink Claro (es ${before})`);
-      await p.eval(`(() => { const el = ${THEME_TRIGGER("Modo")}; if (!el) return false; ${CLICK} return true; })()`);
-      await p.wait(250);
-      const picked = await p.eval<boolean>(`(() => { const el = [...document.querySelectorAll('[role="menu"][aria-label="Tema: Modo"] [role="menuitemradio"]')].find((b) => b.textContent.trim() === "Oscuro"); if (!el) return false; ${CLICK} return true; })()`);
+      const picked = await p.eval<boolean>(PICK_THEME("Modo", "Oscuro"));
       expect("theme-frame-dark", picked, "no encontré «Oscuro» en el menú Tema");
       await p.wait(700);
       const after = {
@@ -1272,20 +1280,58 @@ const STATES: Record<string, ShotState> = {
       await createBlankDocument(p);
     },
   },
+  "editor-flow-empty-light": {
+    about: "Pen ha4WG · Estado 1 (claro, 1440 × 900): documento en blanco con los dos paneles cerrados; comparar con «Editor · Claro · Lienzo vacío»",
+    run: async (p) => {
+      await createBlankDocument(p);
+      await closeSidePanels(p);
+      await p.eval(`document.body.dataset.javTheme = "light"`);
+      await p.wait(400);
+    },
+  },
+  "editor-flow-empty-dark": {
+    about: "Pen ha4WG · Estado 1 (oscuro, 1440 × 900): mismo estado que el claro; comparar con «Editor · Oscuro · Lienzo vacío»",
+    run: async (p) => {
+      await createBlankDocument(p);
+      await closeSidePanels(p);
+      await p.eval(`document.body.dataset.javTheme = "dark"`);
+      await p.wait(400);
+    },
+  },
+  "editor-flow-panels-light": {
+    about: "Pen ha4WG · Estado 4 (claro): documento en blanco con las dos hojas flotantes abiertas; comparar con «Editor · Claro · Ambos paneles»",
+    run: async (p) => {
+      await createBlankDocument(p);
+      await openSidePanels(p);
+      await p.eval(`document.body.dataset.javTheme = "light"`);
+      await p.wait(400);
+    },
+  },
+  "editor-flow-panels-dark": {
+    about: "Pen ha4WG · Estado 4 (oscuro): mismo estado; comparar con «Editor · Oscuro · Ambos paneles»",
+    run: async (p) => {
+      await createBlankDocument(p);
+      await openSidePanels(p);
+      await p.eval(`document.body.dataset.javTheme = "dark"`);
+      await p.wait(400);
+    },
+  },
   "canvas-empty-agent": {
     about: "Tras «Pedir al agente» en el lienzo vacío: pestaña Agente activa y compositor enfocado",
     run: async (p) => {
+      await createBlankDocument(p);
+      await openSidePanels(p);
       await p.tab("Diseño");
-      if (!(await p.clickText("Pedir al agente"))) throw new Error('canvas-empty-agent: no encontré el botón «Pedir al agente» (¿el lienzo está vacío?)');
-      await p.wait(200); // el foco se pone en el siguiente frame de pintura
+      await clickEmptyAction(p,"Pedir al agente");
+      await until(() => p.eval("document.activeElement?.matches('#inspector-panel-agent:not([hidden]) textarea')"),5000,"el foco del compositor de Agente");
     },
   },
   "canvas-empty-created": {
-    about: "Documento en blanco nuevo tras «Crear frame»: frame de 390 × 844 centrado y seleccionado; Capas con una fila",
+    about: "Documento en blanco nuevo tras «Crear frame»: frame de 1440 × 900 centrado, encuadrado y seleccionado; Capas con una fila",
     run: async (p) => {
       await createBlankDocument(p);
-      if (!(await p.clickText("Crear frame"))) throw new Error('canvas-empty-created: no encontré el botón «Crear frame»');
-      await p.wait(600);
+      await clickEmptyAction(p,"Crear frame");
+      await until(() => p.eval("!document.querySelector('#canvas-empty-title') && !!document.querySelector('[data-jav-world] [data-jav-id]')"),5000,"el frame creado");
       await p.tab("Diseño");
     },
   },
@@ -2694,9 +2740,7 @@ const STATES: Record<string, ShotState> = {
       const html0 = (await rpc<{ html: string }>("exportHtml", { id: FX_CARD })).html;
       expect(NAME, /#5B4BFF/i.test(html0), "exportHtml en Claro no lleva el violeta claro");
       // Tema Oscuro desde el Inspector (sección Tema de la tarjeta).
-      await p.eval(`(() => { const el = ${THEME_TRIGGER("Modo")}; if (!el) return false; ${CLICK} return true; })()`);
-      await p.wait(250);
-      const picked = await p.eval<boolean>(`(() => { const el = [...document.querySelectorAll('[role="menu"][aria-label="Tema: Modo"] [role="menuitemradio"]')].find((b) => b.textContent.trim() === "Oscuro"); if (!el) return false; ${CLICK} return true; })()`);
+      const picked = await p.eval<boolean>(PICK_THEME("Modo", "Oscuro"));
       expect(NAME, picked, "no encontré «Oscuro» en el menú Tema");
       await p.wait(800);
       const dark = await css();
@@ -4726,6 +4770,10 @@ const STATES: Record<string, ShotState> = {
       await seedRot(p, [{ id: L, type: "frame", name: "Lista", x: 0, y: ROT_Y, width: 300, height: 300, layout: "vertical", gap: 8, padding: 12, fill: "#ffffff", children: s16Rows(L, 12) }], [L]);
       await scrollToSection(p, "Auto layout");
       expect(NAME, (await takeOps(p)).length === 0, "seleccionar escribió ops");
+      // Pen ha4WG: el menú «Desbordar» aparece al encender «Recortar» (ese lote no es lo que se mide aquí).
+      expect(NAME, await clickEl(p, `document.querySelector('aside [role="switch"][aria-label="Recortar"]')`), "no encontré el interruptor «Recortar»");
+      await p.wait(200);
+      await takeOps(p);
       const pick = async (option: string, props: Record<string, unknown>) => {
         const ok = await pickOption(p, SECTION("Auto layout"), "Desbordar", option);
         const o = await takeOps(p);
@@ -4757,7 +4805,7 @@ const STATES: Record<string, ShotState> = {
     after: closeRotStates,
   },
   "scroll-inspector-menu": {
-    about: "Menú «Desbordamiento» abierto sobre un frame scroll-y: cinco opciones en el orden de la spec, «Scroll vertical» marcada; abrirlo no envía nada",
+    about: "Menú «Desbordamiento» abierto sobre un frame scroll-y: las cuatro opciones de recorte (sin recortar es el interruptor «Recortar»), «Scroll vertical» marcada; abrirlo no envía nada",
     run: async (p) => {
       const NAME = "scroll-inspector-menu";
       const L = `${S16}-menu`;
@@ -4769,7 +4817,7 @@ const STATES: Record<string, ShotState> = {
         `[...document.querySelectorAll('[role="menu"][aria-label="Desbordar"] [role="menuitemradio"]')].map((b) => ({ text: b.textContent.trim(), checked: b.getAttribute("aria-checked") === "true" }))`,
       );
       expect(NAME, opened, "no encontré el disparador «Desbordar»");
-      expect(NAME, JSON.stringify(opts.map((o) => o.text)) === JSON.stringify(["Desbordar: sin recortar", "Desbordar: recortar contenido", "Desbordar: scroll vertical", "Desbordar: scroll horizontal", "Desbordar: scroll en ambos ejes"]), `opciones: ${JSON.stringify(opts.map((o) => o.text))}`);
+      expect(NAME, JSON.stringify(opts.map((o) => o.text)) === JSON.stringify(["Desbordar: recortar contenido", "Desbordar: scroll vertical", "Desbordar: scroll horizontal", "Desbordar: scroll en ambos ejes"]), `opciones: ${JSON.stringify(opts.map((o) => o.text))}`);
       expect(NAME, JSON.stringify(opts.filter((o) => o.checked).map((o) => o.text)) === JSON.stringify(["Desbordar: scroll vertical"]), `marcada: ${JSON.stringify(opts.filter((o) => o.checked).map((o) => o.text))}`);
       expect(NAME, (await takeOps(p)).length === 0, "abrir el menú escribió ops");
     },
@@ -9706,7 +9754,13 @@ const s16Css = (p: Page, id: string) =>
     `(() => { const el = ${S16_EL(id)}; if (!el) return null; const cs = getComputedStyle(el); return { ox: cs.overflowX, oy: cs.overflowY, sbw: el.style.scrollbarWidth, inline: el.style.overflow, attr: el.getAttribute("data-jav-scroll") }; })()`,
   );
 /** Nombre accesible del disparador «Desbordamiento» del Inspector. */
-const overflowTrigger = (p: Page) => p.eval<string>(`document.querySelector('aside button[aria-label^="Desbordar:"]')?.getAttribute("aria-label") ?? ""`);
+/** Pen ha4WG: «Recortar» apagado no tiene menú (equivale a «Desbordar: sin recortar»); encendido, el menú dice el modo. */
+const overflowTrigger = (p: Page) => p.eval<string>(`(() => {
+  const trigger = document.querySelector('aside button[aria-label^="Desbordar:"]');
+  if (trigger) return trigger.getAttribute("aria-label") ?? "";
+  const clip = document.querySelector('aside [role="switch"][aria-label="Recortar"]');
+  return clip && clip.getAttribute("aria-checked") === "false" ? "Desbordar: sin recortar" : "";
+})()`);
 /** Nota bajo «Desbordamiento» (los `p` de la sección «Auto layout»), o "". */
 const overflowNoteText = (p: Page) => p.eval<string>(`[...((${SECTION("Auto layout")})?.querySelectorAll("p") ?? [])].map((x) => x.textContent.trim()).join(" ")`);
 /** Mismas claves y valores (sin importar el orden). */
@@ -9722,7 +9776,7 @@ async function wheel16(p: Page, x: number, y: number, deltaX: number, deltaY: nu
 /** Cajas de selección y tiradores del Overlay. */
 const selBoxes = (p: Page) => p.eval<number>(`document.querySelectorAll('.border-\\\\[1\\\\.5px\\\\], [data-jav-handle]').length`);
 /** Texto de la pastilla de medidas de un frame con scroll («W × H · Scroll vertical»). */
-const scrollPill = (p: Page) => p.eval<string>(`[...document.querySelectorAll('.tabular-nums')].map((e) => e.textContent.trim()).find((t) => / · Scroll/.test(t)) ?? ""`);
+const scrollPill = (p: Page) => p.eval<string>(`[...document.querySelectorAll('[data-jav-size-pill]')].map((e) => e.textContent.trim()).find((t) => / · Scroll/.test(t)) ?? ""`);
 async function interact16(p: Page) {
   await blur14(p);
   await p.key("i", "KeyI", 73);
@@ -9824,13 +9878,38 @@ async function rpcBatch(ops: object[]) {
 }
 
 /** Abre el menú «Nuevo documento», elige «En blanco» y lo crea. */
+/** Cierra los paneles laterales con sus propios botones (quedan los accesos de reapertura en el lienzo). */
+async function closeSidePanels(p: Page) {
+  await p.eval(`(() => { for (const side of ["left", "right"]) [...document.querySelectorAll('[data-panel-toggle="' + side + '"]')].find((b) => b.getAttribute("aria-expanded") === "true" && b.getClientRects().length)?.click(); })()`);
+  await p.wait(300);
+}
+
+/** Abre los paneles laterales desde sus accesos del lienzo si están cerrados. */
+async function openSidePanels(p: Page) {
+  await p.eval(`(() => { for (const side of ["left", "right"]) [...document.querySelectorAll('[data-panel-toggle="' + side + '"]')].find((b) => b.getAttribute("aria-expanded") === "false" && b.getClientRects().length)?.click(); })()`);
+  await p.wait(300);
+}
+
+/** Un clic sintético omite la captura del puntero. Capas también tiene un botón llamado Crear frame. */
+async function clickEmptyAction(p: Page, label: string) {
+  const point = await p.eval<RotPoint | null>(`(() => {
+    const button = [...document.querySelectorAll('section[aria-labelledby="canvas-empty-title"] button')]
+      .find(el => el.textContent.trim().startsWith(${JSON.stringify(label)}));
+    if (!button) return null;
+    const rect = button.getBoundingClientRect(), x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+    return button.contains(document.elementFromPoint(x,y)) ? { x, y } : null;
+  })()`);
+  if (!point) throw new Error(`El botón «${label}» del lienzo vacío no está disponible.`);
+  await click16(p, point);
+}
+
 async function createBlankDocument(p: Page) {
   await p.key("Escape", "Escape", 27);
   await clickHeaderAction(p, "Documento", "Nuevo documento");
   await p.eval(`(() => { const l = [...document.querySelectorAll("label")].find((x) => x.textContent.includes("En blanco")); l?.querySelector("input")?.click(); })()`);
   await p.wait(150);
-  await p.clickText("Crear");
-  await p.wait(1200);
+  if (!(await p.click('[data-jav-new-document-dialog] button[type=submit]'))) throw new Error("Falta Crear en Nuevo documento");
+  await until(() => p.eval("!!document.querySelector('#canvas-empty-title') && !document.querySelector('[data-jav-new-document-dialog]')"),5000,"el lienzo vacío");
 }
 
 /** Pestaña Agente y conversación sembrada «Formato del chat…» (ver seedMarkdownThread). */
@@ -9863,8 +9942,9 @@ async function selectShotLayout(p: Page) {
     layoutSeeded = true;
     await p.wait(2900); // deja pasar el resaltado de agente
   }
+  // Capas es virtualizada: `selectLayer` desplaza la lista hasta la capa sembrada antes de pulsarla.
+  await selectLayer(p, "shot-layout");
   await p.tab("Diseño");
-  if (!(await p.click('[data-layer-id="shot-layout"]'))) throw new Error("no encontré la capa shot-layout");
   await p.wait(300);
 }
 // ——— Sondeo de capturas (spec 012 · T2) ———
@@ -10163,7 +10243,7 @@ async function rotateDrag(p: Page, id: string, deg: number, mod: number, shot?: 
     await p.wait(30);
   }
   await p.wait(200);
-  const pill = await p.eval<string>(`[...document.querySelectorAll('.tabular-nums')].map((e) => e.textContent.trim()).find((t) => /^-?\\d+°$/.test(t)) ?? ""`);
+  const pill = await p.eval<string>(`[...document.querySelectorAll('.tabular-nums, [data-jav-size-pill]')].map((e) => e.textContent.trim()).find((t) => /^-?\\d+°$/.test(t)) ?? ""`);
   if (shot) writeFileSync(join(OUT, `${shot}.png`), Buffer.from(String((await p.send("Page.captureScreenshot", { format: "png" }) as { result?: { data?: string } }).result?.data), "base64"));
   const end = at(1);
   await mouse(p, "mouseReleased", end.x, end.y, mod);
@@ -10210,7 +10290,7 @@ const takeOps = (p: Page) =>
 /** Guías de imán visibles (`bg-agent`, 1 px) en el overlay. */
 const guideCount = (p: Page) => p.eval<number>(`[...document.querySelectorAll('.bg-agent')].filter((g) => { const r = g.getBoundingClientRect(); return Math.min(r.width, r.height) <= 1.5; }).length`);
 /** Texto de la píldora de medidas («W × H» o «N %»). */
-const pillOf = (p: Page) => p.eval<string>(`[...document.querySelectorAll('.tabular-nums')].map((e) => e.textContent.trim()).find((t) => / %$|^\\d+ × \\d+$/.test(t)) ?? ""`);
+const pillOf = (p: Page) => p.eval<string>(`[...document.querySelectorAll('.tabular-nums, [data-jav-size-pill]')].map((e) => e.textContent.trim()).find((t) => / %$|^\\d+ × \\d+$/.test(t)) ?? ""`);
 async function shotAs(p: Page, name: string) {
   const r = (await p.send("Page.captureScreenshot", { format: "png" })) as { result?: { data?: string } };
   writeFileSync(join(OUT, `${name}.png`), Buffer.from(String(r.result?.data), "base64"));
@@ -10725,7 +10805,8 @@ async function selectShotLogin(p: Page) {
     await p.wait(2900); // deja pasar el resaltado de agente
   }
   await p.tab("Diseño");
-  if (!(await p.click(`[data-layer-id="${SHOT_LOGIN}"]`))) throw new Error(`no encontré la capa ${SHOT_LOGIN} en Capas`);
+  // Capas es virtualizada: `selectLayer` desplaza la lista hasta la capa sembrada antes de pulsarla.
+  await selectLayer(p, SHOT_LOGIN);
   await p.wait(200);
   await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
 }
@@ -14543,6 +14624,7 @@ Object.assign(STATES, statesSprint9States({ rpc, expect, shotAs, notes, watchOps
 Object.assign(STATES, statesSprint11Handoff({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 Object.assign(STATES, statesSprint15({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 Object.assign(STATES, statesSprint16({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
+for (const states of [statesEditorFlowInspector, statesEditorFlowAgent, statesEditorFlowContent]) Object.assign(STATES, states({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 // Spec 066 · navegador de captura sin Chrome de captura: gancho que se traga `capture:*` (scripts/shots/capture.ts).
 Object.assign(STATES, statesCapture({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 Object.assign(STATES, statesSprint14({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));

@@ -1,6 +1,9 @@
 import { DOCUMENT_FILE_ID_RE, isDocumentId } from "../../core/model/documentName.ts";
+import type { DocumentSaveStatus } from "../../core/editorProtocol.ts";
 import { SYSTEM_SIGNATURE } from "../../core/agents/signature.ts";
 import { readCapped } from "./regularFile.ts";
+import { homeFacts, homeMetadata, type HomeFacts } from "./homeMetadata.ts";
+import { MAX_HOME_PROJECTS, type HomeTargets } from "./homeSearch.ts";
 import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { lstat, mkdir, readdir, readFile, unlink, writeFile } from "node:fs/promises";
@@ -10,9 +13,11 @@ import { cloneDocumentData } from "../../core/model/clone.ts";
 import { VERSION_SNAPSHOT_MAX_BYTES, VERSION_SNAPSHOT_TOO_LARGE, type VersionSnapshot } from "../../core/model/versionCompare.ts";
 import { copyName, documentNameProblem } from "../../core/model/documentName.ts";
 import { pageById } from "../../core/model/pages.ts";
+import { jsonDepthExceeds, MAX_IMPORT_JSON_DEPTH } from "../../core/model/docImport.ts";
 import { repairDocument, validateDocument } from "../../core/model/schema.ts";
 import { applyVariablesPatch, type ThemeAxisInput } from "../../core/model/themes.ts";
 import { KITS, kitById, kitDocument } from "../../core/library/kits.ts";
+import { LibraryError } from "../../core/library/shared.ts";
 import { blankDocument, starterDocument } from "../../core/library/starter.ts";
 import type { JavDocument, Variable } from "../../core/model/types.ts";
 import {
@@ -30,7 +35,7 @@ import {
   type VersionInfo,
   type VersionLimits,
 } from "../../core/model/history.ts";
-import { HistoryFiles, sha256, statSig, type FileIdentity, type Observed, type SnapshotSource } from "./historyFiles.ts";
+import { HistoryFiles, publishNewDocument, sha256, statSig, type FileIdentity, type Observed, type SnapshotSource } from "./historyFiles.ts";
 import { COMPILE_FROM_CHARS, ensureCompiledNodeSchema } from "./compiledSchemas.ts";
 import { docText, DocumentSerializer, type DocumentSerializerOptions } from "./docSerializer.ts";
 import type { HistoryEntryRecord, HistoryIndex, VersionRecord, WarningRecord } from "./historyIndex.ts";
@@ -176,11 +181,34 @@ const randomId = (prefix: string) => prefix + [...randomBytes(12)].map((b) => AL
 const EXTERNAL_VERSION_NAME = "Cambio externo sin guardar en Jav";
 const EXTERNAL_SUMMARY = "Cambio externo al archivo";
 
+export class DocumentManagementConflict extends Error {
+  constructor(readonly kind: "changed" | "pending") {
+    super(kind);
+  }
+}
+
+interface TrashDocumentFile {
+  expectedName: string;
+  move: (id: string, signature: string) => Promise<void>;
+}
+
+export interface HomeSystemCreation {
+  id: string;
+  libraryId: string;
+  signature: string;
+  hash: string;
+  revision: string;
+}
+
 export class DocStore extends EventEmitter {
   private docs = new Map<string, JavDocument>();
   private loading = new Map<string, Promise<JavDocument>>();
-  private metadata = new Map<string, { signature: string; info: DocInfo }>();
+  private metadata = new Map<string, { signature: string; info: DocInfo; links: string[]; home: HomeFacts; search?: HomeTargets }>();
+  private liveHomeFacts = new WeakMap<JavDocument, ReturnType<typeof homeMetadata>>();
+  private readingMetadata = new Map<string, Promise<JavDocument | null>>();
   private allocatedIds = new Set<string>();
+  /** Bloquea vínculos nuevos mientras se deshace la importación y descarta planes tardíos tras borrarla. */
+  private undoneLibraries = new Set<string>();
   private undoStack = new Map<string, HistoryEntry[]>();
   private redoStack = new Map<string, HistoryEntry[]>();
   /** Sprint 7 · archivos del historial (`.jav-history/`). */
@@ -199,6 +227,7 @@ export class DocStore extends EventEmitter {
   private saveTimers = new Map<string, NodeJS.Timeout>();
   private writes = new Map<string, Promise<void>>();
   private dirty = new Set<string>();
+  private failedSaves = new Set<string>();
   private activitySeq = 0;
   /** Página activa por documento (docId → pageId). El orden es de uso: la última tocada va al final. */
   private pages = new Map<string, string>();
@@ -322,7 +351,8 @@ export class DocStore extends EventEmitter {
     return join(this.dir, `${id}.jav`);
   }
 
-  async list(): Promise<DocInfo[]> {
+  // Solo el listado visual del editor proporciona pistas. Una apertura, librería o RPC valida su propio origen.
+  async list(editorHint?: (id: string, signature: string) => DocInfo | undefined): Promise<DocInfo[]> {
     const out: DocInfo[] = [];
     const ids = await this.fileIds();
     const present = new Set(ids);
@@ -340,15 +370,23 @@ export class DocStore extends EventEmitter {
           this.metadata.delete(id);
           continue;
         }
-        const signature = `${info.ino}:${info.size}:${info.mtimeMs}:${info.ctimeMs}`;
+        const signature = statSig(info);
         const known = this.metadata.get(id);
-        if (known?.signature === signature) { out.push(copyInfo(known.info)); continue; }
+        if (known?.signature === signature) {
+          if (out.length >= MAX_HOME_PROJECTS) delete known.search;
+          out.push(copyInfo(known.info));
+          continue;
+        }
+        const hint = editorHint?.(id, signature);
+        if (hint) { out.push(hint); continue; }
         // Validate external files as before, but do not retain their nodes/images just to list them.
         const generation = this.generationOf(id);
-        const doc = await this.readDocument(id);
+        const doc = await this.metadataDocument(id, signature, false);
+        if (!doc) throw new Error("Proyecto ilegible.");
         if (this.isStale(id, generation)) continue;
         const entry: DocInfo = { id, name: doc.name, updatedAt: doc.meta?.updatedAt ?? "", ...libraryInfoOf(doc) };
-        this.metadata.set(id, { signature, info: entry });
+        const metadata = out.length < MAX_HOME_PROJECTS ? this.projectMetadata(doc) : { facts: homeFacts(doc), search: undefined };
+        this.metadata.set(id, { signature, info: entry, links: doc.libraries?.map(link => link.id) ?? [], home: metadata.facts, search: metadata.search });
         out.push(copyInfo(entry));
       } catch {
         this.metadata.delete(id);
@@ -359,6 +397,29 @@ export class DocStore extends EventEmitter {
       }
     }
     return out;
+  }
+
+  /** Reutiliza solo la misma versión. Una edición pendiente nunca se indexa como si ya estuviese en disco. */
+  cachedHomeFacts(id: string, signature: string): { facts: HomeFacts; search?: HomeTargets; pending: boolean; name?: string } | undefined {
+    const loaded = this.docs.get(id);
+    const pending = this.dirty.has(id) || this.writes.has(id);
+    if (loaded && (pending || this.persisted.get(id)?.file?.sig === signature)) {
+      return { ...this.projectMetadata(loaded), pending, name: loaded.library ? undefined : loaded.name };
+    }
+    const entry = this.metadata.get(id);
+    if (entry?.signature === signature) return { facts: entry.home, search: entry.search, pending: false, name: entry.info.library ? undefined : entry.info.name };
+  }
+
+  private projectMetadata(doc: JavDocument) {
+    let data = this.liveHomeFacts.get(doc);
+    if (!data) { data = homeMetadata(doc); this.liveHomeFacts.set(doc, data); }
+    return data;
+  }
+
+  /** Para completar el índice en segundo plano, sin activar, reparar en disco ni recuperar historial. */
+  async readHomeFacts(id: string, signature: string) {
+    const doc = await this.metadataDocument(id, signature, true);
+    return doc && { ...this.projectMetadata(doc), name: !doc.library && !documentNameProblem(doc.name) ? doc.name : undefined };
   }
 
   /**
@@ -398,6 +459,22 @@ export class DocStore extends EventEmitter {
       return doc && !this.isStale(id, generation) ? doc : null;
     }
     return this.parseDocument(id, raw);
+  }
+
+  /** Lectura local con la validación y reparación del listado, sin abrir ni guardar el origen. */
+  async readHomeSystemSource(id: string): Promise<JavDocument | null> {
+    const generation = this.generationOf(id);
+    const signature = await this.fileSig(id);
+    if (!signature || this.isStale(id, generation)) return null;
+    const current = this.docs.get(id);
+    if (current && (this.dirty.has(id) || this.writes.has(id) || this.persisted.get(id)?.file?.sig === signature)) return current;
+    const raw = await this.readRegularText(id, this.maxFileBytes);
+    if (raw === null || signature !== await this.fileSig(id) || this.isStale(id, generation)) return null;
+    const loaded = this.docs.get(id);
+    if (loaded && (this.dirty.has(id) || this.writes.has(id))) return loaded;
+    if (jsonDepthExceeds(raw, MAX_IMPORT_JSON_DEPTH)) throw new LibraryError("El documento está anidado demasiado hondo.");
+    try { return this.parseDocument(id, raw, true); }
+    catch { throw new LibraryError("No se pudo validar el proyecto de origen."); }
   }
 
   private generationOf(id: string): number {
@@ -453,10 +530,19 @@ export class DocStore extends EventEmitter {
     }
   }
 
-  private async readDocument(id: string): Promise<JavDocument> {
-    const raw = await this.readRegularText(id, this.maxFileBytes);
-    if (raw === null) throw new Error(`el documento "${id}" no existe o no es un archivo regular de tamaño permitido; usa jav_list_documents`);
-    return this.parseDocument(id, raw);
+  private metadataDocument(id: string, signature: string, quiet: boolean) {
+    const key = id + ":" + signature;
+    const pending = this.readingMetadata.get(key);
+    if (pending) return pending;
+    const read = (async () => {
+      const raw = await this.readRegularText(id, this.maxFileBytes);
+      if (raw === null) throw new Error("Proyecto no disponible.");
+      if (statSig(await lstat(this.path(id))) !== signature) throw new Error("El proyecto cambió durante la lectura.");
+      try { return this.parseDocument(id, raw, quiet); }
+      catch { return null; }
+    })().finally(() => this.readingMetadata.delete(key));
+    this.readingMetadata.set(key, read);
+    return read;
   }
 
   /** JSON → documento validado (reparando valores inválidos, con aviso en la actividad). Lanza si no se puede abrir. */
@@ -527,13 +613,16 @@ export class DocStore extends EventEmitter {
   }
 
   /** Id libre a partir del nombre: ni en disco, ni en memoria, ni reservado (ni borrado en esta sesión). Lo reserva. */
-  private async allocateId(name: string): Promise<string> {
+  private async allocateId(name: string, withoutHistory = false): Promise<string> {
     const existing = new Set(await this.fileIds());
     const base = slugify(name);
-    let id = base;
-    for (let n = 2; existing.has(id) || this.docs.has(id) || this.allocatedIds.has(id); n++) id = `${base}-${n}`;
-    this.allocatedIds.add(id);
-    return id;
+    for (let n = 1; ; n++) {
+      const id = n === 1 ? base : `${base}-${n}`;
+      if (existing.has(id) || (withoutHistory && await this.history.exists(id))) continue;
+      if (this.docs.has(id) || this.allocatedIds.has(id)) continue;
+      this.allocatedIds.add(id);
+      return id;
+    }
   }
 
   /**
@@ -542,9 +631,10 @@ export class DocStore extends EventEmitter {
    */
   private async addNew(name: string, doc: JavDocument): Promise<string> {
     const id = await this.allocateId(name);
-    this.freshHistory.add(id);
-    this.docs.set(id, doc);
     try {
+      this.assertNewLibraryLinks(doc);
+      this.freshHistory.add(id);
+      this.docs.set(id, doc);
       await this.write(id, doc);
     } catch (err) {
       this.docs.delete(id);
@@ -559,7 +649,7 @@ export class DocStore extends EventEmitter {
    * Renombra un documento: un commit (un paso de deshacer, firmado por `agent`) que solo cambia `name` y
    * `meta.updatedAt`. El id (nombre del archivo) y las referencias no cambian. El mismo nombre no hace nada.
    */
-  async rename(id: string, rawName: string, agent: string): Promise<{ id: string; name: string; changed: boolean }> {
+  async rename(id: string, rawName: string, agent: string, expectedName?: string): Promise<{ id: string; name: string; changed: boolean }> {
     this.path(id);
     const problem = documentNameProblem(rawName);
     if (problem) throw new Error(problem);
@@ -567,6 +657,13 @@ export class DocStore extends EventEmitter {
     // `commitIf`: comprobar y sustituir en el mismo tick (un deshacer intercalado no se pierde).
     for (let attempt = 0; attempt < 5; attempt++) {
       const current = await this.get(id);
+      if (expectedName !== undefined) {
+        const signature = await this.fileSig(id);
+        if (this.docs.get(id) !== current) continue;
+        if (current.name !== expectedName || !signature || this.persisted.get(id)?.file?.sig !== signature) {
+          throw new DocumentManagementConflict("changed");
+        }
+      }
       if (current.name === name) return { id, name, changed: false };
       const next: JavDocument = { ...current, name, meta: { ...current.meta, updatedAt: new Date().toISOString() } };
       if (await this.commitIf(id, current, next, { agent, summary: `Renombrar documento a «${name}»`, nodeIds: [] })) {
@@ -606,6 +703,26 @@ export class DocStore extends EventEmitter {
    * reutiliza (puntos de control o clientes que lleguen tarde no acaban en otro documento). No toca adjuntos.
    */
   async remove(id: string, beforeUnlink?: () => void): Promise<void> {
+    return this.removeDocument(id, beforeUnlink);
+  }
+
+  /** Rechaza cambios pendientes antes de cambiar el documento activo; se vuelve a comprobar al mover el archivo. */
+  async assertTrashReady(id: string, expectedName: string): Promise<void> {
+    this.assertTrashState(id, expectedName, await this.fileSig(id));
+  }
+
+  async trash(id: string, trash: TrashDocumentFile, beforeMove?: () => void): Promise<void> {
+    return this.removeDocument(id, beforeMove, trash);
+  }
+
+  private assertTrashState(id: string, expectedName: string, signature: string | null): void {
+    if (this.dirty.has(id)) throw new DocumentManagementConflict("pending");
+    if (!signature || this.persisted.get(id)?.file?.sig !== signature || this.docs.get(id)?.name !== expectedName) {
+      throw new DocumentManagementConflict("changed");
+    }
+  }
+
+  private async removeDocument(id: string, beforeRemoval?: (signature: string) => void, trash?: TrashDocumentFile): Promise<void> {
     const file = this.path(id);
     if (id === this.active) throw new Error("no se puede borrar el documento activo; abre otro antes");
     if (this.removing.has(id)) throw new Error(`el documento "${id}" ya se está borrando`);
@@ -614,7 +731,7 @@ export class DocStore extends EventEmitter {
     this.removing.add(id);
     clearTimeout(this.saveTimers.get(id));
     this.saveTimers.delete(id);
-    const removal = this.removeFile(id, file, beforeUnlink);
+    const removal = this.removeFile(id, file, beforeRemoval, trash);
     this.removals.set(id, removal);
     try {
       await removal;
@@ -623,7 +740,7 @@ export class DocStore extends EventEmitter {
     }
   }
 
-  private async removeFile(id: string, file: string, beforeUnlink?: () => void): Promise<void> {
+  private async removeFile(id: string, file: string, beforeRemoval?: (signature: string) => void, trash?: TrashDocumentFile): Promise<void> {
     try {
       const info = await this.fileInfo(id);
       if (!info?.regular) throw new Error(`el documento "${id}" no existe`);
@@ -633,9 +750,16 @@ export class DocStore extends EventEmitter {
       const again = await lstat(file).catch(() => null);
       if (!again?.isFile()) throw new Error(`el documento "${id}" no existe`);
       if (id === this.active) throw new Error("no se puede borrar el documento activo; abre otro antes");
-      beforeUnlink?.();
-      await unlink(file);
-      // Después del documento (y con las escrituras ya drenadas): si esto falla, `init` lo limpia al arrancar.
+      if (trash) {
+        const signature = statSig(again);
+        this.assertTrashState(id, trash.expectedName, signature);
+        beforeRemoval?.(signature);
+        await trash.move(id, `${again.dev}:${signature}`);
+      } else {
+        beforeRemoval?.(statSig(again));
+        await unlink(file);
+      }
+      // Solo tras la confirmación. Un archivo restaurado con el mismo id no debe heredar versiones ajenas.
       await this.history.removeAll(id).catch((err) => console.error(`[jav] no se pudo borrar el historial de ${id}:`, err));
     } catch (err) {
       this.removing.delete(id);
@@ -653,6 +777,7 @@ export class DocStore extends EventEmitter {
     this.freshHistory.delete(id);
     this.revisions.delete(id);
     this.dirty.delete(id);
+    this.failedSaves.delete(id);
     this.allocatedIds.add(id);
     this.generations.set(id, this.generationOf(id) + 1);
     if (this.pages.delete(id)) this.saveState();
@@ -679,8 +804,110 @@ export class DocStore extends EventEmitter {
     return this.addNew(copy.name, copy);
   }
 
+  /** Publica el documento ya planificado en una única alta, sin selección ni activación. */
+  async createHomeSystemDocument(doc: JavDocument, guard: () => void): Promise<{ id: string; receipt?: HomeSystemCreation }> {
+    validateDocument(doc);
+    const text = docText(doc);
+    const bytes = Buffer.byteLength(text);
+    if (bytes > this.maxFileBytes) throw new LibraryError("El sistema es demasiado grande para guardarlo.");
+    const hash = sha256(text);
+    const id = await this.allocateId(doc.name, true);
+    const write = publishNewDocument(this.path(id), text, () => {
+      guard();
+      this.assertNewLibraryLinks(doc);
+    }).then(sig => {
+      if (!this.docs.has(id)) {
+        this.docs.set(id, doc);
+        this.knownHash.set(doc, hash);
+        this.persisted.set(id, {
+          head: { hash, bytes, name: doc.name, updatedAt: doc.meta.updatedAt },
+          versions: [], warnings: [], snaps: new Map(), file: { hash, sig },
+        });
+      }
+      return sig;
+    });
+    const pending = write.then(() => undefined, () => undefined);
+    this.writes.set(id, pending);
+    let signature: string;
+    try {
+      signature = await write;
+    } catch (error) {
+      this.allocatedIds.delete(id);
+      throw error;
+    } finally {
+      if (this.writes.get(id) === pending) this.writes.delete(id);
+      this.evictReadCache();
+    }
+    const receipt = doc.library && {
+      id, libraryId: doc.library.id, signature, hash, revision: `${this.epoch}-0`,
+    };
+    this.emit("documents");
+    return { id, receipt };
+  }
+
+  /** Solo la identidad y revisión recién creadas. Un vínculo pendiente o confirmado impide retirarla. */
+  async undoHomeSystemCreation(receipt: HomeSystemCreation, guard: () => void): Promise<void> {
+    const { id, libraryId, revision, signature, hash } = receipt;
+    if (this.undoneLibraries.has(libraryId)) throw new LibraryError("La importación ya no se puede deshacer.");
+    this.undoneLibraries.add(libraryId);
+    const used = (doc: JavDocument) => doc.library?.id === libraryId ||
+      (Array.isArray(doc.libraries) && doc.libraries.some(link => link?.id === libraryId));
+    const checkMemory = () => {
+      if (this.active === id) throw new LibraryError("Cierra el sistema antes de deshacer la importación.");
+      if (this.headRevision(id) !== revision || this.dirty.has(id)) throw new LibraryError("El sistema se editó después de importarlo.");
+      for (const [other, doc] of this.docs) {
+        if (other !== id && used(doc)) throw new LibraryError("Hay un proyecto que usa este sistema.");
+      }
+      guard();
+    };
+    try {
+      checkMemory();
+      for (const other of await this.fileIds()) {
+        if (other === id || !DOCUMENT_FILE_ID_RE.test(other)) continue;
+        guard();
+        // Solo la metadata de una lectura local validada con la misma firma puede descartar un vínculo.
+        const known = this.metadata.get(other);
+        if (known && known.signature === await this.fileSig(other)) {
+          if (known.info.library?.id === libraryId || known.links.includes(libraryId)) throw new LibraryError("Hay un proyecto que usa este sistema.");
+          continue;
+        }
+        const raw = await this.readRegularText(other, this.maxFileBytes);
+        if (raw === null) {
+          const file = await this.fileInfo(other);
+          if (file?.regular && file.size <= this.maxFileBytes) {
+            throw new LibraryError("No se pudo comprobar si todos los proyectos usan este sistema.");
+          }
+          continue;
+        }
+        if (!raw.includes(libraryId) && !raw.includes("\\u")) continue;
+        let doc: JavDocument;
+        try { doc = JSON.parse(raw); } catch { continue; }
+        if (doc && used(doc)) throw new LibraryError("Hay un proyecto que usa este sistema.");
+      }
+      const ownFile = await this.readRegularText(id, this.maxFileBytes);
+      if (ownFile === null || sha256(ownFile) !== hash) throw new LibraryError("El archivo del sistema cambió después de importarlo.");
+      checkMemory();
+      await this.removeDocument(id, current => {
+        checkMemory();
+        if (current !== signature) throw new LibraryError("El archivo del sistema cambió después de importarlo.");
+      });
+    } catch (error) {
+      this.undoneLibraries.delete(libraryId);
+      throw error;
+    }
+  }
+
+  private assertNewLibraryLinks(doc: JavDocument, previous?: JavDocument) {
+    for (const link of doc.libraries ?? []) {
+      if (this.undoneLibraries.has(link.id) && !previous?.libraries?.some(old => old.id === link.id && old.docId === link.docId)) {
+        throw new LibraryError("La importación de este sistema se deshizo o se está deshaciendo. Vuelve a consultar la biblioteca.");
+      }
+    }
+  }
+
   async activate(id: string) {
     await this.get(id);
+    if (this.removing.has(id)) throw new Error(`el documento "${id}" se está borrando`);
     this.active = id;
     this.evictReadCache();
     this.selection = [];
@@ -726,6 +953,8 @@ export class DocStore extends EventEmitter {
 
   /** Síncrono a propósito: `commitIf` depende de que nada se intercale entre leer y sustituir. */
   private apply(id: string, prev: JavDocument, next: JavDocument, info: CommitInfo) {
+    if (this.removing.has(id)) throw new Error(`el documento "${id}" se está borrando`);
+    this.assertNewLibraryLinks(next, prev);
     const undo = this.undoStack.get(id) ?? [];
     undo.push({ doc: prev, hash: this.knownHash.get(prev), agent: info.agent, summary: info.summary, at: new Date().toISOString() });
     if (undo.length > HISTORY_LIMIT) undo.shift();
@@ -777,6 +1006,11 @@ export class DocStore extends EventEmitter {
       if (!target) {
         lost = true;
         continue;
+      }
+      try { this.assertNewLibraryLinks(target, current); }
+      catch {
+        stack.push(entry);
+        return false;
       }
       if (lost) this.addWarning(id, "step-lost");
       const other = to.get(id) ?? [];
@@ -839,7 +1073,19 @@ export class DocStore extends EventEmitter {
     this.emit("activity", full);
   }
 
+  saveStatus(id: string): DocumentSaveStatus {
+    return this.failedSaves.has(id) ? "failed" : this.dirty.has(id) ? "pending" : "saved";
+  }
+
+  retrySave(id: string) {
+    if (this.removing.has(id) || !this.failedSaves.has(id)) return;
+    this.failedSaves.delete(id);
+    this.scheduleSave(id);
+    this.emit("saveStatus", id);
+  }
+
   private scheduleSave(id: string) {
+    // Una edición posterior conserva el aviso de fallo hasta que se escriba o la persona reintente.
     this.dirty.add(id);
     if (this.removing.has(id)) return;
     clearTimeout(this.saveTimers.get(id));
@@ -863,11 +1109,13 @@ export class DocStore extends EventEmitter {
   private write(id: string, doc: JavDocument, mutate?: HistoryMutation): Promise<void> {
     // Un id que se está borrando no admite guardados nuevos: los ya encolados se drenan antes de `unlink`.
     if (this.removing.has(id)) return Promise.reject(new Error(`el documento "${id}" se está borrando`));
+    let writingRevision: string | undefined;
     const write = (this.writes.get(id) ?? Promise.resolve()).catch(() => {}).then(async () => {
       if (this.removing.has(id)) throw new Error(`el documento "${id}" se está borrando`);
       // Lo más reciente (síncrono: estado actual y pilas son coherentes entre sí en este instante).
       const head = this.docs.get(id) ?? doc;
       const revision = this.headRevision(id);
+      writingRevision = revision;
       const undo = [...(this.undoStack.get(id) ?? [])];
       const redo = [...(this.redoStack.get(id) ?? [])];
       // Fase 5: texto, huella e instantánea compacta fuera del hilo del servidor en documentos grandes.
@@ -886,8 +1134,18 @@ export class DocStore extends EventEmitter {
       this.metadata.delete(id);
       // Deshacer puede volver a la misma instancia mientras se escribe, pero con otras pilas/cursor.
       const same = this.docs.get(id) === head && this.headRevision(id) === revision;
-      if (same) this.dirty.delete(id);
+      if (same && this.dirty.delete(id)) {
+        this.failedSaves.delete(id);
+        this.emit("saveStatus", id);
+      }
       this.trace?.(`[jav] guardado ${id} ${revision} ${tx ? (tx.index.pending ? "pendiente" : "cerrado") : "sin historial"}${same ? "" : ` (ya hay ${this.headRevision(id)})`}`);
+    });
+    // El error de una revisión anterior no debe ocultar el guardado que ya está en cola.
+    void write.catch(() => {
+      if (this.dirty.has(id) && writingRevision === this.headRevision(id) && this.writes.get(id) === write) {
+        this.failedSaves.add(id);
+        this.emit("saveStatus", id);
+      }
     });
     this.writes.set(id, write);
     void write.finally(() => {

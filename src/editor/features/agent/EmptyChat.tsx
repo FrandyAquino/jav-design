@@ -1,14 +1,13 @@
 import {
-  ArrowRight, Camera, Component, Contrast, Crosshair, File, Files, Footprints, ImagePlus, Layers, LayoutDashboard, LayoutTemplate, LogIn,
+  ArrowRight, ArrowUpRight, Component, Contrast, Crosshair, File, Files, Footprints, Layers, LayoutDashboard, LayoutTemplate, LogIn,
   Paintbrush, Palette, ScanSearch, Shuffle, Smartphone, SquarePlus, Users, Wand2, type LucideIcon,
 } from "lucide-react";
-import { useMemo, useRef } from "react";
-import { MAX_ATTACHMENTS, type AgentRole } from "../../../core/agents/chat.ts";
+import { useMemo } from "react";
+import type { AgentRole } from "../../../core/agents/chat.ts";
 import { pageRoots } from "../../lib/doc.ts";
-import { ACCEPT, MAX_MESSAGE, addCapture, addFiles, useTray } from "../../services/attachments.ts";
+import { useTray } from "../../services/attachments.ts";
 import { useEditor } from "../../state/store.ts";
 import { emptyContext, emptySuggestions, groupDescription, groupModeLine, type EmptyContext, type EmptyGroup, type EmptyIcon } from "./emptyChatModel.ts";
-import { planAllowed } from "./modes.ts";
 import type { Prefs } from "./prefs.ts";
 
 const ICONS: Record<EmptyIcon, LucideIcon> = {
@@ -17,7 +16,6 @@ const ICONS: Record<EmptyIcon, LucideIcon> = {
 
 // Glifos (↵ ⇧) en sans: en mono a 11 px se leen como cuadritos.
 const KBD = "rounded border border-line px-1 font-sans text-[11px] text-muted-hi";
-const OFFLINE = "Sin conexión con el servidor Jav";
 
 const fillComposer = (text: string) => window.dispatchEvent(new CustomEvent("jav:prompt", { detail: text }));
 
@@ -27,58 +25,49 @@ const fillComposer = (text: string) => window.dispatchEvent(new CustomEvent("jav
  */
 export function EmptyChat({ role, prefs, setPrefs, group = null }: { role: AgentRole; prefs: Prefs; setPrefs: (patch: Partial<Prefs>) => void; group?: EmptyGroup | null }) {
   const providers = useEditor((s) => s.providers);
-  const connected = useEditor((s) => s.connected);
   const doc = useEditor((s) => s.doc);
   const pageId = useEditor((s) => s.pageId);
   const selection = useEditor((s) => s.selection);
-  const trayCount = useTray((s) => s.items.length);
-  const files = useRef<HTMLInputElement>(null);
   const none = providers.length > 0 && providers.every((p) => !p.available);
-  const full = trayCount >= MAX_ATTACHMENTS;
 
   const ctx = useMemo(() => emptyContext({ doc, pageId, selection, withSelection: prefs.withSelection, role }), [doc, pageId, selection, prefs.withSelection, role]);
-  const ideas = useMemo(() => emptySuggestions(ctx, role), [ctx, role]);
+  // Tres ideas, como el diseño (Pen · «Ideas»): el resto del panel queda para el compositor sin desplazar nada.
+  const ideas = useMemo(() => emptySuggestions(ctx, role).slice(0, 3), [ctx, role]);
   const ideasKey = ideas.map((i) => i.prompt).join("|");
-  const planOn = !group && planAllowed(prefs.settings[prefs.provider], role);
   const rounds = prefs.review;
 
-  const uploadReason = full ? MAX_MESSAGE : !connected ? OFFLINE : undefined;
-  const captureReason = !doc ? "No hay ningún documento abierto" : full ? MAX_MESSAGE : !connected ? OFFLINE : undefined;
-
   return (
-    <div className="jav-chat-empty flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-5">
-      {/* `m-auto`: centrado cuando cabe; si no cabe, empieza arriba y hace scroll (nunca se corta). */}
-      <div className="jav-chat-welcome m-auto flex w-full max-w-[420px] flex-col gap-5">
-        <header className="flex flex-col gap-1.5">
-          <img src="/brand/jav-design-64.png" srcSet="/brand/jav-design-64.png 1x, /brand/jav-design-128.png 2x" alt="" width={40} height={40} className="jav-chat-welcome-logo mb-1.5" draggable={false} />
-          <h2 className="text-[16px] font-medium tracking-[-0.02em] text-fg">¿Qué diseñamos hoy?</h2>
-          <p className="text-[12px] leading-relaxed text-muted">
+    <div className="jav-chat-empty">
+      <div className="jav-chat-welcome">
+        {/* Pen · «Agent Hero»: marca en relieve, título y descripción; arriba del panel, no centrado. */}
+        <header className="jav-chat-hero">
+          <span aria-hidden className="jav-chat-logo">J</span>
+          <h2 className="jav-chat-title">¿Qué diseñamos hoy?</h2>
+          <p className="jav-chat-lede">
             {group
               ? groupDescription(group.mode)
               : role === "critic"
                 ? "El Crítico revisa con capturas y no edita nada."
-                : "Describe lo que necesitas y el agente lo construye en el canvas."}
+                : "Describe lo que necesitas y el agente lo construye en el lienzo."}
           </p>
           {group && <GroupModeLine group={group} />}
         </header>
 
         {none && (
-          <p className="rounded-xl border border-danger/30 bg-danger/10 p-2.5 text-[11.5px] text-fg">
+          <p className="rounded-xl border border-danger/30 bg-danger/10 p-2.5 text-[12px] text-fg">
             No encontré <code>claude</code> ni <code>codex</code> en el PATH del servidor. Instala uno y reinicia Jav Design.
           </p>
         )}
 
-        <section aria-label="Contexto" className="jav-empty-context flex flex-col items-start gap-2">
+        <section aria-label="Contexto" className="jav-empty-context">
           <ContextChip ctx={ctx} elements={pageRoots(doc, pageId).length} onInclude={() => setPrefs({ withSelection: true })} />
           {!group && <ModeLine role={role} rounds={rounds} />}
         </section>
 
         {!group && (
-          <section aria-labelledby="empty-ideas" className="flex flex-col gap-2">
-            <h3 id="empty-ideas" className="text-[11px] font-medium text-muted">
-              Ideas para empezar
-            </h3>
-            <div key={ideasKey} className="flex flex-col gap-0.5">
+          <section aria-labelledby="empty-ideas" className="jav-chat-ideas">
+            <h3 id="empty-ideas">Ideas para empezar</h3>
+            <div key={ideasKey} className="flex flex-col gap-1">
               {ideas.map((s) => {
                 const Icon = ICONS[s.icon];
                 return (
@@ -90,16 +79,16 @@ export function EmptyChat({ role, prefs, setPrefs, group = null }: { role: Agent
                       fillComposer(draft ? `${draft}\n${s.prompt}` : s.prompt);
                     }}
                     data-tip={s.prompt}
-                    className="jav-chat-suggestion flex min-w-0 items-center gap-2.5 px-2 py-2 text-left"
+                    className="jav-chat-suggestion"
                   >
-                    <span className="jav-chat-suggestion-icon grid size-5 shrink-0 place-items-center text-muted">
+                    <span className="jav-chat-suggestion-icon">
                       <Icon size={14} aria-hidden />
                     </span>
-                    <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="truncate text-[12px] font-medium text-fg">{s.title}</span>
-                      <span className="truncate text-[11px] text-muted">{s.description}</span>
+                    <span className="jav-chat-suggestion-text">
+                      <span>{s.title}</span>
+                      <span>{s.description}</span>
                     </span>
-                    <ArrowRight size={13} aria-hidden className="jav-chat-suggestion-arrow shrink-0" />
+                    <ArrowUpRight size={14} aria-hidden className="jav-chat-suggestion-arrow" />
                   </button>
                 );
               })}
@@ -107,54 +96,16 @@ export function EmptyChat({ role, prefs, setPrefs, group = null }: { role: Agent
           </section>
         )}
 
-        <div className="flex flex-wrap gap-2">
-          <input
-            ref={files}
-            type="file"
-            accept={ACCEPT}
-            multiple
-            hidden
-            onChange={(e) => {
-              const picked = Array.from(e.target.files ?? []);
-              e.target.value = "";
-              if (picked.length) void addFiles(picked);
-              fillComposer(useTray.getState().draft);
-            }}
-          />
-          <QuickAction icon={ImagePlus} label="Subir imagen" reason={uploadReason} onRun={() => files.current?.click()} />
-          <QuickAction
-            icon={Camera}
-            label={selection.length ? "Capturar selección" : "Capturar canvas"}
-            reason={captureReason}
-            onRun={() => {
-              void addCapture();
-              fillComposer(useTray.getState().draft);
-            }}
-          />
-        </div>
-
-        <p className="text-[11px] text-muted">
-          <kbd className={KBD}>↵</kbd> {group ? "lanza" : "envía"} · <kbd className={KBD}>⇧</kbd> <kbd className={KBD}>↵</kbd> nueva línea
-          {/* `/` no se ofrece en modo grupo (spec 022 · fuera de alcance). */}
-          {!group && (
-            <>
-              {" "}· <kbd className={KBD}>/</kbd> <span data-tip="Al principio del mensaje">skills</span>
-            </>
-          )}
-          {group && (
-            <>
-              {" "}·{" "}
-              <span data-tip="Con el cursor en el encargo" className="whitespace-nowrap">
-                <kbd className={KBD}>Esc</kbd> vuelve a un agente
-              </span>
-            </>
-          )}
-          {planOn && (
-            <>
-              {" "}· <kbd className={KBD}>⇧</kbd> <kbd className={KBD}>Tab</kbd> <span data-tip="Con el campo vacío">modo plan</span>
-            </>
-          )}
-        </p>
+        {/* Las acciones rápidas (subir/capturar) viven en el menú «+» del compositor; en modo grupo se recuerdan los
+            atajos del lanzador porque Esc cambia de modo y no es evidente. */}
+        {group && (
+          <p className="jav-chat-hints">
+            <kbd className={KBD}>↵</kbd> lanza · <kbd className={KBD}>⇧</kbd> <kbd className={KBD}>↵</kbd> nueva línea ·{" "}
+            <span data-tip="Con el cursor en el encargo" className="whitespace-nowrap">
+              <kbd className={KBD}>Esc</kbd> vuelve a un agente
+            </span>
+          </p>
+        )}
       </div>
     </div>
   );
@@ -173,32 +124,31 @@ function GroupModeLine({ group }: { group: EmptyGroup }) {
 }
 
 function ModeLine({ role, rounds }: { role: AgentRole; rounds: number }) {
-  const dot = (c: string) => <span aria-hidden className={`size-1.5 shrink-0 rounded-full ${c}`} />;
-  const wrap = "flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] text-muted";
+  const dot = (r: "designer" | "critic") => <span aria-hidden className="jav-mode-dot" data-role={r} />;
   if (role === "critic") {
     return (
-      <p className={wrap}>
-        {dot("bg-role-critic")}
+      <p className="jav-mode-line">
+        {dot("critic")}
         Crítico · Solo lectura
       </p>
     );
   }
   if (rounds < 1) {
     return (
-      <p className={wrap}>
-        {dot("bg-role-ui")}
+      <p className="jav-mode-line">
+        {dot("designer")}
         Diseñador construye · Sin crítica automática
       </p>
     );
   }
   const n = `${rounds} ${rounds === 1 ? "ronda" : "rondas"}`;
   return (
-    <p aria-label={`Diseñador construye y el Crítico revisa, ${n}`} className={wrap}>
+    <p aria-label={`Diseñador construye y el Crítico revisa, ${n}`} className="jav-mode-line">
       <span aria-hidden className="contents">
-        {dot("bg-role-ui")}
+        {dot("designer")}
         Diseñador construye
         <ArrowRight size={12} />
-        {dot("bg-role-critic")}
+        {dot("critic")}
         Crítico revisa · {n}
       </span>
     </p>
@@ -206,16 +156,17 @@ function ModeLine({ role, rounds }: { role: AgentRole; rounds: number }) {
 }
 
 function ContextChip({ ctx, elements, onInclude }: { ctx: EmptyContext; elements: number; onInclude: () => void }) {
-  const chip = "flex h-7 max-w-full items-center gap-1.5 rounded-full bg-panel-hi px-2.5 text-[11.5px] text-fg";
+  const chip = "jav-context-chip";
   switch (ctx.kind) {
     case "one": {
       const full = `${ctx.name} · ${ctx.typeLabel}`;
       return (
         <span data-tip={full} className={chip}>
-          <Crosshair size={12} className="shrink-0 text-accent-soft" aria-hidden />
+          <Crosshair size={13} aria-hidden />
           <span className="truncate">
             {ctx.name}
-            <span className="text-muted-hi"> · {ctx.typeLabel}</span>
+            {" · "}
+            {ctx.typeLabel}
           </span>
         </span>
       );
@@ -225,7 +176,7 @@ function ContextChip({ ctx, elements, onInclude }: { ctx: EmptyContext; elements
       const full = `${ctx.name}, ${ctx.second}${extra > 0 ? ` +${extra}` : ""}`;
       return (
         <span data-tip={full} className={chip}>
-          <Crosshair size={12} className="shrink-0 text-accent-soft" aria-hidden />
+          <Crosshair size={13} aria-hidden />
           <span className="truncate">
             {ctx.name}, {ctx.second}
             {extra > 0 && <span className="text-muted-hi"> +{extra}</span>}
@@ -235,10 +186,10 @@ function ContextChip({ ctx, elements, onInclude }: { ctx: EmptyContext; elements
     }
     case "unsent":
       return (
-        <span className={`${chip} pr-1`}>
-          <Crosshair size={12} className="shrink-0 text-muted-hi" aria-hidden />
+        <span className={chip}>
+          <Crosshair size={13} aria-hidden />
           <span className="truncate">Selección sin enviar</span>
-          <button onClick={onInclude} className="h-6 shrink-0 rounded-full px-2 text-[11.5px] font-medium text-accent-soft hover:bg-field">
+          <button onClick={onInclude} className="jav-context-chip-include shrink-0 hover:bg-field">
             Incluir
           </button>
         </span>
@@ -246,7 +197,7 @@ function ContextChip({ ctx, elements, onInclude }: { ctx: EmptyContext; elements
     case "none":
       return (
         <span className={chip}>
-          <File size={12} className="shrink-0 text-muted-hi" aria-hidden />
+          <File size={13} aria-hidden />
           <span className="truncate">Sin documento abierto</span>
         </span>
       );
@@ -254,27 +205,12 @@ function ContextChip({ ctx, elements, onInclude }: { ctx: EmptyContext; elements
       const rest = elements === 0 ? "vacía" : elements === 1 ? "1 elemento" : `${elements} elementos`;
       return (
         <span data-tip={`Página «${ctx.page}» · ${rest}`} className={chip}>
-          <File size={12} className="shrink-0 text-muted-hi" aria-hidden />
+          <File size={13} aria-hidden />
           <span className="truncate">
-            Página «{ctx.page}»<span className="text-muted-hi"> · {rest}</span>
+            Página «{ctx.page}»{" · "}{rest}
           </span>
         </span>
       );
     }
   }
-}
-
-function QuickAction({ icon: Icon, label, reason, onRun }: { icon: LucideIcon; label: string; reason?: string; onRun: () => void }) {
-  const disabled = !!reason;
-  return (
-    <button
-      aria-disabled={disabled || undefined}
-      data-tip={reason}
-      onClick={() => !disabled && onRun()}
-      className={`jav-chat-quick-action flex h-8 items-center gap-1.5 rounded-md px-2 text-[12px] text-muted ${disabled ? "cursor-not-allowed opacity-50" : "hover:bg-panel-hi hover:text-fg"}`}
-    >
-      <Icon size={14} aria-hidden />
-      {label}
-    </button>
-  );
 }

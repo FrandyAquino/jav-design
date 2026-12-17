@@ -1,6 +1,6 @@
 import { useDrawing } from "../../state/drawing.ts";
 import { EDITOR_SIGNATURE } from "../../../core/agents/signature.ts";
-import { Bot, Brush, Globe, ChartColumn, Check, ChevronDown, ChevronUp, Circle, Frame, Hand, MousePointer2, MoveUpRight, Pencil, PenTool, Pentagon, Plus, Pointer, Scaling, ScanEye, Slash, Square, Star, StickyNote, Table2, Type, ZoomIn, type LucideIcon } from "lucide-react";
+import { Bot, Brush, Globe, ChartColumn, Check, ChevronUp, Circle, Hash, Hand, MousePointer2, MoveUpRight, Pencil, PenTool, Pentagon, Plus, Pointer, Ruler, Scaling, ScanEye, Slash, Square, Star, StickyNote, Table2, Type, ZoomIn, type LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ROLES } from "../../../core/agents/chat.ts";
 import { useEditor, type ShapeTool, type Tool } from "../../state/store.ts";
@@ -51,16 +51,15 @@ function MenuItem({ choice, close }: { choice: MenuChoice; close: () => void }) 
 }
 
 /** A whole-size disclosure replaces the tiny secondary targets of the previous rail. */
-function ToolGroup({ label, icon: Icon, active, choices, children, description }: {
-  label: string; icon: LucideIcon; active?: boolean; choices: MenuChoice[]; children?: ReactNode; description?: string;
+function ToolGroup({ label, icon: Icon, active, choices, children, description, className = "" }: {
+  label: string; icon: LucideIcon; active?: boolean; choices: MenuChoice[]; children?: ReactNode; description?: string; className?: string;
 }) {
   const selected = choices.find(choice => choice.active);
   return <Popover side="right" align="left" label={label} className={styles.menu}
-    trigger={open => <ArcButton variant="ghost" size="sm" className={styles.tool}
-      aria-label={label} aria-description={description ?? (selected ? `Herramienta activa: ${selected.label}` : undefined)} aria-pressed={active} data-active={active || undefined}
+    trigger={open => <ArcButton variant="ghost" size="sm" className={`${styles.tool} ${className}`}
+      aria-label={label} aria-haspopup="menu" aria-description={description ?? (selected ? `Herramienta activa: ${selected.label}` : undefined)} aria-pressed={active} data-active={active || undefined}
       data-tip={description ? `${label} · ${description}` : selected ? `${label} · ${selected.label}` : label} data-open={open || undefined}>
       <span className={styles.groupGlyph}><Icon size={17} aria-hidden />
-        <ChevronDown className={styles.disclosure} size={8} aria-hidden />
         {children}
       </span>
     </ArcButton>}>
@@ -142,7 +141,7 @@ function AgentGroup() {
   const external = !role && last && !ROLES.some(item => item.label === last.agent) && fresh ? last.agent : null;
   const busyAgent = role ? ROLES.find(item => item.id === role)!.label : external;
   const tone = role ? ROLE_TONE[role] : "text-agent";
-  return <ToolGroup label="Agentes" icon={Bot} active={follow} description={busyAgent ? `${busyAgent} trabajando` : undefined} choices={[
+  return <ToolGroup label="Agentes" icon={Bot} active={follow} className={styles.agent} description={busyAgent ? `${busyAgent} trabajando` : undefined} choices={[
     { id: "chat", icon: Bot, label: "Abrir chat con agentes", onSelect: () => { useDrawing.getState().setMode(null); useEditor.getState().setTab("agent"); } },
     { id: "follow", icon: ScanEye, label: "Seguir al agente", kind: "checkbox", active: follow, onSelect: () => { useDrawing.getState().setMode(null); useEditor.getState().setFollow(!follow); } },
   ]}>
@@ -151,6 +150,14 @@ function AgentGroup() {
         de accesibilidad, como antes. */}
     <span className={`${styles.agentStatus} ${tone}`} role="img" aria-label={busyAgent ? `${busyAgent} trabajando` : undefined} hidden={!busyAgent} />
   </ToolGroup>;
+}
+
+/** Reglas y guías (también en el panel Página y con ⇧R): mismo estado persistido `jav.canvas.rulers`. */
+function RulersToggle() {
+  const on = useEditor(s => s.showRulers);
+  const label = on ? "Ocultar reglas" : "Mostrar reglas";
+  return <button type="button" data-jav-rulers-toggle="" data-tip={label} aria-label="Reglas" aria-pressed={on} aria-keyshortcuts="Shift+R"
+    onClick={() => useEditor.getState().setShowRulers(!on)}><Ruler size={17} aria-hidden /></button>;
 }
 
 /** Navegador web (spec 066): abre o cierra el panel lateral del navegador de captura, como «Capturar web…». */
@@ -193,12 +200,12 @@ export function Toolbar() {
     return () => observer.disconnect();
   }, [board]);
 
-  return <div className={styles.dock} style={rulers ? { left: RULER_SIZE + 12 } : undefined}>
+  return <div className={styles.dock} style={rulers ? { left: RULER_SIZE + 14 } : undefined}>
     <div ref={rail} onScroll={measureRail} data-jav-ignore="" data-jav-board={board ? "" : undefined}
       role="group" aria-label={board ? "Herramientas de pizarra" : "Herramientas"}
-      className={`jav-tool-rail jav-glass-surface ${styles.rail}`}>
+      className={`jav-tool-rail jav-glass ${styles.rail}`}>
       {board ? <ToolButton def={SELECTION[0]!} /> : <ToolsGroup label="Selección" tools={SELECTION} />}
-      <ToolButton def={{ id: "frame", icon: Frame, label: "Frame", key: "F" }} />
+      <ToolButton def={{ id: "frame", icon: Hash, label: "Frame", key: "F" }} />
       <ShapesGroup />
       <DrawingGroup board={board} />
       <ToolButton def={{ id: "text", icon: Type, label: "Texto", key: "T" }} />
@@ -215,12 +222,13 @@ export function Toolbar() {
     </div>
     {overflow && <button type="button" aria-label={atEnd ? "Ver herramientas superiores" : "Ver herramientas inferiores"}
       data-tip={atEnd ? "Ver herramientas superiores" : "Ver herramientas inferiores"}
-      className={`jav-icon-button jav-glass-surface ${styles.scrollButton}`} onClick={() => {
+      className={`jav-icon-button jav-glass ${styles.scrollButton}`} onClick={() => {
         const element = rail.current;
         if (element) element.scrollTop = atEnd ? 0 : element.scrollHeight;
       }}><ChevronUp size={12} aria-hidden className={atEnd ? "" : "rotate-180"} /></button>}
-    <div data-jav-ignore="" onClickCapture={() => useDrawing.getState().setMode(null)} className={`jav-glass-surface ${styles.board}`}>
-      <WhiteboardToggle />
+    <div data-jav-ignore="" onClickCapture={() => useDrawing.getState().setMode(null)} role="group" aria-label="Vista" className={`jav-glass ${styles.board}`}>
+      {/* Dentro de la pizarra, «Salir de pizarra» ocupa el sitio de las reglas: salir nunca queda escondido. */}
+      {board ? <WhiteboardToggle /> : <RulersToggle />}
       <PanelsToggle />
     </div>
   </div>;

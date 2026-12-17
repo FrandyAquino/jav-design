@@ -3,8 +3,9 @@ import { useState } from "react";
 import { EXPORT_FORMATS, EXPORT_SCALES, type ExportFormat, type JavNode } from "../../../core/model/types.ts";
 import { updateNode } from "../../services/net.ts";
 import { downloadLayerImage } from "../../state/exportImage.ts";
-import { exportPatch, exportSettingOf, FORMAT_LABEL } from "../../state/exportImageModel.ts";
+import { exportLabel, exportPatch, exportSettingOf, FORMAT_LABEL } from "../../state/exportImageModel.ts";
 import { Section, Segmented } from "../../ui/fields.tsx";
+import { IconButton } from "./InspectorControls.tsx";
 
 type ScaleValue = "1" | "2" | "3";
 
@@ -29,7 +30,16 @@ export function ExportSection({ id, node }: { id: string; node: JavNode }) {
   };
 
   return (
-    <Section title="Exportar">
+    <Section
+      title="Exportar"
+      defaultOpen={false}
+      summary={exportLabel(setting)}
+      action={
+        <IconButton title={busy ? "Descargando…" : `Descargar ${exportLabel(setting)}`} onClick={() => void download()}>
+          {busy ? <LoaderCircle size={12} className="animate-spin motion-reduce:animate-none" aria-hidden /> : <Download size={12} aria-hidden />}
+        </IconButton>
+      }
+    >
       <Segmented<ExportFormat>
         label="Formato de la imagen"
         value={setting.format}

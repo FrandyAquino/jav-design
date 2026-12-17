@@ -47,3 +47,9 @@ export function activeSlideIndex(doc: JavDocument, slides: readonly Slide[], sel
   }
   return -1;
 }
+
+/** Resumen de la cabecera «Notas del orador» (Pen ha4WG): «0 palabras», «1 palabra», «12 palabras». */
+export function notesWords(text: string): string {
+  const n = text.trim() ? text.trim().split(/\s+/u).length : 0;
+  return `${n.toLocaleString("es-ES")} ${n === 1 ? "palabra" : "palabras"}`;
+}

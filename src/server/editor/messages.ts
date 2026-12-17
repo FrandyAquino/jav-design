@@ -5,6 +5,7 @@ import type { PluginsRpc } from "../api/pluginsRpc.ts";
 import { EDITOR_SIGNATURE } from "../../core/agents/signature.ts";
 import { createCodeMessageHandler } from "./codeMessages.ts";
 import { captureDisabledReply, type CaptureMessageHandler } from "./captureMessages.ts";
+import type { HomeSystemMessageHandler } from "./homeSystemMessages.ts";
 import { isEditorDocumentEdit, refOf, ASSET_PROCESS_KINDS, DELIVERIES, DOCUMENT_ACTIONS, MAX_IMPORT_DROPPED, MAX_IMPORT_MESSAGE_BYTES, QUEUE_ACTIONS, GROUP_RECOVERY_ACTIONS, type GroupRecoveryAction } from "../../core/editorProtocol.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { WebSocket } from "ws";
@@ -42,6 +43,9 @@ import type { DocStore } from "../storage/documents.ts";
 import type { EditorHub } from "./hub.ts";
 
 export type EditorMessage =
+  | {type:"screenshot:stage";reqId:number;stage:string}
+  | { type:"mcp:request"; ref:string; request:unknown }
+  | { type: "home-system:request"; ref: string; request: unknown }
   | ({ type: "branch:request" } & Record<string, unknown>)
   | ({ type: "plugin:request" } & Record<string, unknown>)
   | ({ type: "human:join" | "human:update" } & Record<string, unknown>)
@@ -55,6 +59,7 @@ export type EditorMessage =
   | { type: "agent:resync"; id: string }
   | { type: "doc:subscribe"; protocol: number }
   | { type: "doc:resync" }
+  | { type: "doc:retry-save"; id: string; revision: number }
   | { type: "doc:confirm"; docId: string; ref: string }
   | { type: "open"; id: string }
   | { type: "create"; name: string; template?: string }
@@ -74,7 +79,7 @@ export type EditorMessage =
     }
   | { type: "undo" }
   | { type: "redo" }
-  | { type: "selection"; ids: string[]; docId?: string; page?: string }
+  | { type: "selection"; ids: string[]; docId?: string; page?: string; home?: boolean }
   /** Parche de variables y/o ejes de tema (al menos uno); `null` borra. Un solo commit. */
   | { type: "variables"; variables?: Record<string, Variable | null>; themes?: Record<string, ThemeAxisInput | null> }
   /**
@@ -90,11 +95,13 @@ export type EditorMessage =
   /**
    * Gestionar documentos (Sprint 6): solo este canal, nunca el RPC ni el MCP. Responden solo a este socket con
    * `doc:managed {ref, action, ok: true, id, active, name?, created?}` | `{ref, action, ok: false, error}`.
-   * `doc:delete` lleva el nombre que confirmó la persona: si ya no coincide, no se borra.
+   * Borrar y enviar a la papelera requieren el nombre confirmado. Mostrar en carpeta solo recibe un id.
    */
-  | { type: "doc:rename"; ref: string; id: unknown; name: unknown }
+  | { type: "doc:rename"; ref: string; id: unknown; name: unknown; expectedName?: unknown }
   | { type: "doc:duplicate"; ref: string; id: unknown }
   | { type: "doc:delete"; ref: string; id: unknown; name: unknown }
+  | { type: "doc:trash"; ref: string; id: unknown; name: unknown }
+  | { type: "doc:reveal"; ref: string; id: unknown }
   /**
    * Importar una web (spec 025 · D9): responde solo a este socket con `web:progress {ref, step}`* y un único
    * `web:imported {ref, ok: true, ...ImportWebResult}` | `{ref, ok: false, error, code?}`. Campo a campo y firmado «Tú».
@@ -182,6 +189,8 @@ export type EditorMessage =
   | { type: "result"; reqId: number; ok: boolean; data?: unknown; error?: string };
 
 interface Deps {
+  homeSystems?: HomeSystemMessageHandler;
+  mcpRegistration?: Pick<import("../mcpRegistration.ts").McpRegistration, "request">;
   hub: EditorHub;
   rpc: Rpc;
   teams?: Rpc;
@@ -199,8 +208,8 @@ interface Deps {
   assets?: AssetsWs;
   /** Ajustes de proveedores de imágenes. Sin él, `assets:settings`/`assets:saveSettings` responden «no disponibles». */
   assetSettings?: Pick<LiveAssetSettings, "view" | "update">;
-  /** Renombrar, duplicar y borrar documentos (Sprint 6). Sin él, `doc:rename|duplicate|delete` responden «no disponible». */
-  documents?: Pick<DocumentRpc, "rename" | "duplicate" | "remove">;
+  /** Gestión de documentos por el WS del editor. */
+  documents?: DocumentRpc;
   versions?: VersionsRpc;
   registries?: RegistriesRpc;
   plugins?: PluginsRpc;
@@ -585,13 +594,15 @@ async function handleAssetSettings(ws: WebSocket, msg: Record<string, unknown>, 
 }
 
 const DOCUMENTS_UNAVAILABLE = "Gestionar documentos no está disponible en este servidor.";
-const DOCUMENT_FALLBACK = { rename: DOCUMENT_ERRORS.rename, duplicate: DOCUMENT_ERRORS.duplicate, delete: DOCUMENT_ERRORS.remove } as const;
+const DOCUMENT_FALLBACK = {
+  rename: DOCUMENT_ERRORS.rename, duplicate: DOCUMENT_ERRORS.duplicate, delete: DOCUMENT_ERRORS.remove,
+  trash: DOCUMENT_ERRORS.trash, reveal: DOCUMENT_ERRORS.reveal,
+} as const;
 
 /**
- * `doc:rename|duplicate|delete` → `doc:managed` solo a `ws`. Campo a campo (`id`, `name`): firma, `docId`, `chat` o
- * `group` del cliente nunca llegan. Solo el texto de `DocumentActionError` vuelve al editor; lo demás es genérico.
+ * `doc:managed` solo a `ws`. El servidor copia únicamente los campos previstos de cada acción.
  */
-async function handleDocument(ws: WebSocket, msg: Record<string, unknown>, documents: Deps["documents"], observe: (body: Record<string, unknown>) => void): Promise<void> {
+async function handleDocument(ws: WebSocket, msg: Record<string, unknown>, documents: DocumentRpc | undefined, observe: (body: Record<string, unknown>) => void, nativeEditor: boolean, pendingEdit: boolean): Promise<void> {
   const ref = refOf(msg.ref);
   const action = DOCUMENT_ACTIONS[msg.type as keyof typeof DOCUMENT_ACTIONS];
   const send = (body: Record<string, unknown>) => {
@@ -601,14 +612,23 @@ async function handleDocument(ws: WebSocket, msg: Record<string, unknown>, docum
   if (!documents) return send({ ok: false, error: DOCUMENTS_UNAVAILABLE });
   try {
     if (action === "rename") {
-      const r = await documents.rename({ id: msg.id, name: msg.name });
+      const r = await documents.rename({ id: msg.id, name: msg.name, ...(msg.expectedName !== undefined ? { expectedName: msg.expectedName } : {}) });
       return send({ ok: true, id: r.id, name: r.name, active: r.active });
     }
     if (action === "duplicate") {
       const r = await documents.duplicate({ id: msg.id });
       return send({ ok: true, id: r.id, name: r.name, active: r.active });
     }
-    const r = await documents.remove({ id: msg.id, name: msg.name });
+    if ((action === "trash" || action === "reveal") && !nativeEditor) {
+      throw new DocumentActionError(DOCUMENT_ERRORS.nativeOnly);
+    }
+    if (action === "reveal") {
+      const r = await documents.reveal({ id: msg.id });
+      return send({ ok: true, id: r.id, active: r.active });
+    }
+    if (action === "trash" && pendingEdit) throw new DocumentActionError(DOCUMENT_ERRORS.pending);
+    const params = { id: msg.id, name: msg.name };
+    const r = action === "trash" ? await documents.trash(params) : await documents.remove(params);
     return send({ ok: true, id: r.id, active: r.active, created: r.created });
   } catch (err) {
     if (!(err instanceof DocumentActionError)) console.error("[jav] gestionar documentos:", err);
@@ -622,7 +642,7 @@ const WEB_UNAVAILABLE = "La importación de webs está desactivada (JAV_WEB_IMPO
 const WEB_RUNNING = "Ya hay una importación de web en curso; espera a que termine.";
 const WEB_CANCELED = "Importación cancelada";
 
-export function createEditorMessageHandler({ hub, rpc, teams, store, agents, launcher, skills, checkpoints, web, assets, assetSettings, documents, versions, apiProfiles, share, plugins, branches, registries, capture }: Deps) {
+export function createEditorMessageHandler({ hub, rpc, teams, store, agents, launcher, skills, checkpoints, web, assets, assetSettings, documents, versions, apiProfiles, share, plugins, branches, registries, capture, mcpRegistration, homeSystems }: Deps) {
   const codeMessage = createCodeMessageHandler(rpc);
   /** Importación de web en curso por socket (con su `ref`): `web:cancel` y el cierre del socket la cancelan. */
   const webImports = new Map<WebSocket, { ref: string | null; controller: AbortController }>();
@@ -666,6 +686,10 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
     const rejected = () => { if (edits) edits.failed = true; };
     const observe = (body: Record<string, unknown>) => { if (body.ok === false) rejected(); };
     switch (msg.type) {
+      case "home-system:request":
+        if (homeSystems) return homeSystems(ws, msg.ref, msg.request);
+        ws.send(JSON.stringify({ type: "home-system:result", ref: refOf(msg.ref), ok: false, error: "Importar sistemas no está disponible." }));
+        return;
       case "team:request": {
         const methods:Record<string,string>={launch:"teamLaunch",status:"teamStatus",correct:"teamCorrect",stop:"teamStop",resume:"teamResume",revert:"teamRevert",archive:"teamArchive"};
         try {
@@ -760,7 +784,12 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
       case "doc:rename":
       case "doc:duplicate":
       case "doc:delete":
-        return handleDocument(ws, msg as unknown as Record<string, unknown>, documents, observe);
+      case "doc:trash":
+      case "doc:reveal": {
+        const nativeAction = msg.type === "doc:trash" || msg.type === "doc:reveal";
+        const pendingEdit = msg.type === "doc:trash" && !!edits && edits.docId === msg.id && edits.pending.size > 0;
+        return handleDocument(ws, msg, documents, observe, nativeAction && hub.isNativeEditor(ws), pendingEdit);
+      }
       case "web:import": {
         const ref = refOf(msg.ref);
         const reply = (body: Record<string, unknown>) => {
@@ -815,6 +844,18 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
         entry.controller.abort();
         return;
       }
+      case "mcp:request": {
+        const ref = refOf(msg.ref);
+        if (!ref) return;
+        try {
+          if (!mcpRegistration) throw Error("Las conexiones MCP no están disponibles en esta instancia.");
+          const result = await mcpRegistration.request(msg.request, hub.isNativeEditor(ws));
+          ws.send(JSON.stringify({type:"mcp:result",ref,ok:true,result}));
+        } catch (error) {
+          ws.send(JSON.stringify({type:"mcp:result",ref,ok:false,error:errorText(error)}));
+        }
+        return;
+      }
       case "human:join":
         return hub.joinHuman(ws, msg.name);
       case "human:update":
@@ -833,6 +874,8 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
         return hub.subscribe(ws, msg.protocol);
       case "doc:resync":
         return hub.resync(ws);
+      case "doc:retry-save":
+        return hub.retrySave(ws, msg.id, msg.revision);
       case "open": {
         const result = await rpc.openDocument({ id: msg.id });
         capture?.targetChanged();
@@ -883,6 +926,9 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
       case "redo":
         return rpc.redo({ docId: store.active, agent: USER });
       case "selection":
+        if (msg.docId !== undefined && msg.docId !== store.active) return;
+        hub.setView?.(ws, msg);
+        if (msg.home) return;
         store.selection = Array.isArray(msg.ids) ? msg.ids.slice(0, 200).filter(id => typeof id === "string" && id.length <= 256) : [];
         if (hub.humans?.get(ws)) return hub.humanSelection(ws, msg.ids, msg.docId, msg.page);
         return;
@@ -1139,6 +1185,8 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
         return agents.stop(msg.threadId);
       case "agent:remove":
         return agents.remove(msg.threadId);
+      case "screenshot:stage":
+        return hub.captureStage(ws, msg.reqId, msg.stage);
       case "result":
         return hub.resolve(ws, msg);
     }

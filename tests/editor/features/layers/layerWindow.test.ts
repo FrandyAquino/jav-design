@@ -106,3 +106,12 @@ test("50 000 filas: aplanar es lineal y la ventana monta decenas, no miles", () 
   const r = windowRange(rows.length, 20_000 * ROW_HEIGHT, 800);
   assert.ok(r.end - r.start < 60);
 });
+
+test("countLayers cuenta todas las capas, también las plegadas, sin recursión", async () => {
+  const { countLayers } = await import("../../../../src/editor/features/layers/layerWindow.ts");
+  assert.equal(countLayers([]), 0);
+  assert.equal(countLayers([{ children: [{ children: [{}, {}] }, {}] }, {}]), 6);
+  let deep: { children?: unknown[] } = {};
+  for (let i = 0; i < 20_000; i++) deep = { children: [deep] };
+  assert.equal(countLayers([deep]), 20_001);
+});

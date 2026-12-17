@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { inheritedModes, nextTheme } from "../../../../src/editor/features/inspector/inheritedModes.ts";
+import { inheritedModes, inheritedTheme, nextTheme } from "../../../../src/editor/features/inspector/inheritedModes.ts";
 import type { JavDocument, JavNode, ThemeAxis } from "../../../../src/core/model/types.ts";
 
 const AXES: ThemeAxis[] = [
@@ -63,4 +63,25 @@ test("nextTheme: elegir un modo lo fija, «Heredado» quita el eje y sin ejes qu
   assert.deepEqual(nextTheme({ modo: "oscuro", dispositivo: "movil" }, "modo", null), { dispositivo: "movil" });
   assert.equal(nextTheme({ modo: "oscuro" }, "modo", null), null);
   assert.deepEqual(nextTheme({ modo: "claro" }, "modo", "oscuro"), { modo: "oscuro" });
+});
+
+test("inheritedTheme: el modo y quién lo fija salen del mismo recorrido; nadie → documento («de la página»)", () => {
+  const from = (id: string, axis: string) => inheritedTheme(doc, id).from[axis]?.id;
+  assert.equal(from("nieto", "modo"), "frame");
+  assert.equal(from("nieto", "dispositivo"), "hijo");
+  assert.equal(from("frame", "modo"), undefined);
+  assert.equal(from("suelto", "modo"), undefined);
+  assert.equal(from("suelto", "dispositivo"), "comp");
+  assert.equal(from("no-existe", "modo"), undefined);
+});
+
+test("inheritedTheme: dentro de una instancia la procedencia es la del árbol expandido, no la del físico", () => {
+  // «inst/label» hereda Oscuro de la caja del componente (no «de la página», aunque no esté en el árbol físico).
+  const label = inheritedTheme(doc, "inst/label");
+  assert.equal(label.modes.modo, "oscuro");
+  assert.equal(label.from.modo?.id, "inst/caja");
+  // «inst/caja» hereda Claro de la propia instancia expandida.
+  const caja = inheritedTheme(doc, "inst/caja");
+  assert.equal(caja.modes.modo, "claro");
+  assert.equal(caja.from.modo?.id, "inst");
 });

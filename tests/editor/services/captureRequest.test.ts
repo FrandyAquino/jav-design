@@ -4,6 +4,28 @@ import { captureRequest } from "../../../src/editor/services/captureRequest.ts";
 import { capturePptxScene } from "../../../src/editor/services/pptxScene.ts";
 import { useEditor } from "../../../src/editor/state/store.ts";
 import { blankDocument } from "../../../src/core/library/starter.ts";
+import { createHash } from "node:crypto";
+import { pptxDocumentJson } from "../../../src/core/export/pptxScene.ts";
+
+test("la espera de pintura termina en una pestaña sin cuadros de animación", async () => {
+  const saved = useEditor.getState();
+  const doc = blankDocument("Oculta");
+  const hash = createHash("sha256").update(pptxDocumentJson(doc)).digest("hex");
+  let cancelled = 0;
+  globalThis.requestAnimationFrame = () => 1;
+  globalThis.cancelAnimationFrame = () => { cancelled++; };
+  try {
+    useEditor.setState({ docId: "doc", doc, patches: {}, editingText: null });
+    // Sin DOM, llegar hasta la medición demuestra que no quedó esperando al compositor.
+    const deadline = AbortSignal.timeout(800);
+    await assert.rejects(captureRequest({ type: "screenshot", docId: "doc", page: doc.pages[0]!.id, scale: 1, documentHash: hash, revision: "rev" }, deadline, "doc"), /document is not defined/);
+    assert.equal(cancelled, 2);
+  } finally {
+    Reflect.deleteProperty(globalThis, "requestAnimationFrame");
+    Reflect.deleteProperty(globalThis, "cancelAnimationFrame");
+    useEditor.setState(saved);
+  }
+});
 test("capturas diferidas: cancelación y destino equivocado se rechazan antes del DOM", async () => {
   const original = useEditor.getState();
   try {

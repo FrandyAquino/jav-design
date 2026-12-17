@@ -29,9 +29,11 @@ export function SizeLimitsRow({ id, node }: { id: string; node: JavNode }) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="self-start rounded-sm text-[11px] text-accent-soft transition-colors duration-150 hover:underline motion-reduce:transition-none"
+        aria-label="Añadir mínimo y máximo"
+        className="jav-link-add"
       >
-        + Mín./máx.
+        {/* «+» como texto (no icono): el textContent sigue siendo «+ Mín./máx.», que es como lo buscan las pruebas de capturas. */}
+        <span aria-hidden className="jav-link-add-plus">+</span>{" Mín./máx."}
       </button>
     );
   }

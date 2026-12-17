@@ -19,6 +19,7 @@ import { canvasPointerMove } from "./canvasPointerMove.ts";
 import { cancelGesture, canvasContextMenu, canvasDoubleClick, canvasPointerUp } from "./canvasPointerUp.ts";
 import { ColumnGrids, GapLayer, MeasureLayer, PixelGrid } from "./CanvasAids.tsx";
 import { CanvasEmpty } from "./CanvasEmpty.tsx";
+import { ZoomControl } from "./ZoomControl.tsx";
 import { clampZoom } from "../../lib/camera.ts";
 import { DocumentFonts } from "./DocumentFonts.tsx";
 import { setHitZoom } from "./hitZoom.ts";
@@ -171,6 +172,7 @@ export function Canvas() {
       </div>
       <Rulers viewportRef={viewportRef} />
       <Suspense fallback={null}><DocumentOverview viewportRef={viewportRef} /></Suspense>
+      <ZoomControl viewportRef={viewportRef} />
       {drawing && <Suspense fallback={null}><DrawingOverlay /></Suspense>}
       {tool === "scale" && <ScaleBar />}
       {line && <LinePreview a={line.a} b={line.b} />}

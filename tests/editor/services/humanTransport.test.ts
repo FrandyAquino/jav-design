@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { connect, publishHumanCursor } from '../../../src/editor/services/net.ts';
+import { connect, publishHumanCursor, publishSelection } from '../../../src/editor/services/net.ts';
 import { useEditor } from '../../../src/editor/state/store.ts';
 import { useHumanPresence } from '../../../src/editor/state/humanPresence.ts';
 
@@ -32,6 +32,17 @@ test('publica posición final, cancela al salir y descarta cierres de una conexi
   now = 180; publishHumanCursor({ x: 50, y: 60 }); publishHumanCursor(null);
   now = 250; t.mock.timers.tick(70);
   assert.equal(sockets[0].messages.filter(m => m.type === 'human:update').at(-1)?.cursor, null);
+  useEditor.setState({ selection:['frame'] });
+  publishSelection(['frame'],true);
+  publishHumanCursor({ x: 80, y: 90 });
+  now = 350; t.mock.timers.tick(80);
+  const hidden = sockets[0].messages.filter(m => m.type === 'human:update').at(-1);
+  assert.deepEqual(hidden?.selection, []);
+  assert.equal(hidden?.cursor, null);
+  publishSelection(['frame'],false);
+  const visible = sockets[0].messages.filter(m => m.type === 'human:update').at(-1);
+  assert.deepEqual(visible?.selection, ['frame']);
+  assert.equal(visible?.cursor, null);
   const second = connect(); sockets[1].onopen!();
   sockets[1].onmessage!({ data: JSON.stringify({ type: 'human:self', id: 'new-person' }) });
   staleClose();

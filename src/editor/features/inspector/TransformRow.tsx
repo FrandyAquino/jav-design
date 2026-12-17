@@ -1,18 +1,14 @@
 // En lucide, FlipVertical2 dibuja el eje vertical (espejo izquierda↔derecha): es el de voltear en horizontal.
-import { FlipHorizontal2, FlipVertical2 } from "lucide-react";
+import { FlipHorizontal2, FlipVertical2, RotateCw } from "lucide-react";
 import { useEffect, useState, type KeyboardEvent } from "react";
 import type { JavNode } from "../../../core/model/types.ts";
 import { sendOps } from "../../services/net.ts";
 import { flipSelection } from "../../state/transformActions.ts";
-import { Field } from "../../ui/fields.tsx";
+import { BoxField } from "../../ui/fields.tsx";
 import { formatRotation, parseRotation, rotationOf, rotationProp, stepRotation } from "./rotationInput.ts";
 
-const inputClass = "jav-field tabular-nums";
-
-const flipButton = (pressed: boolean) =>
-  `grid size-6 shrink-0 place-items-center rounded-md transition-colors duration-150 motion-reduce:transition-none ${
-    pressed ? "bg-accent/15 text-accent-soft" : "text-muted hover:bg-panel-hi hover:text-fg"
-  }`;
+// Botones de 30 px en relieve (Pen ha4WG · «Flip H/V»); activo = hundido, con el icono en acento.
+const flipButton = "jav-raised jav-flip";
 
 /** Fila «Rotación» + voltear del Inspector (spec 013 · B). Una sola capa seleccionada; también en auto layout e instancias. */
 export function TransformRow({ id, node }: { id: string; node: JavNode }) {
@@ -53,10 +49,9 @@ export function TransformRow({ id, node }: { id: string; node: JavNode }) {
   };
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
-      <Field label="Rotación" title="Grados, en el sentido de las agujas del reloj. Mayús al arrastrar el tirador: pasos de 15°">
+    <div className="flex min-w-0 items-center gap-1.5">
+      <BoxField icon={RotateCw} title="Rotación en grados, en el sentido de las agujas del reloj. Mayús al arrastrar el tirador: pasos de 15°">
         <input
-          className={inputClass}
           inputMode="decimal"
           aria-label="Rotación"
           value={draft}
@@ -64,8 +59,8 @@ export function TransformRow({ id, node }: { id: string; node: JavNode }) {
           onBlur={confirm}
           onKeyDown={onKeyDown}
         />
-      </Field>
-      <div role="group" aria-label="Voltear" className="flex items-center gap-0.5">
+      </BoxField>
+      <div role="group" aria-label="Voltear" className="flex shrink-0 items-center gap-1.5">
         <button
           type="button"
           aria-label="Voltear en horizontal"
@@ -73,7 +68,7 @@ export function TransformRow({ id, node }: { id: string; node: JavNode }) {
           aria-keyshortcuts="Shift+H"
           aria-pressed={!!node.flipX}
           onClick={() => flipSelection("x", { announce: false })}
-          className={flipButton(!!node.flipX)}
+          className={flipButton}
         >
           <FlipVertical2 size={13} aria-hidden />
         </button>
@@ -84,7 +79,7 @@ export function TransformRow({ id, node }: { id: string; node: JavNode }) {
           aria-keyshortcuts="Shift+V"
           aria-pressed={!!node.flipY}
           onClick={() => flipSelection("y", { announce: false })}
-          className={flipButton(!!node.flipY)}
+          className={flipButton}
         >
           <FlipHorizontal2 size={13} aria-hidden />
         </button>

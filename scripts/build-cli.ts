@@ -40,7 +40,7 @@ await build({
   ...esm,
   stdin: { contents: 'import { runMain } from "./src/server/cli/main.ts";\nawait runMain();\n', resolveDir: ROOT, sourcefile: "jav-cli-entry.ts", loader: "ts" },
   outfile: join(OUT, "jav.mjs"),
-  banner: { js: `#!/usr/bin/env node\n${esm.banner.js}` },
+  banner: { js: `#!/usr/bin/env node\n${esm.banner.js}\nimport {fileURLToPath as __jav_file} from "node:url"; const __filename = __jav_file(import.meta.url);` },
   define: { __JAV_CLI_BUNDLE__: "true" },
 });
 chmodSync(join(OUT, "jav.mjs"), 0o755);

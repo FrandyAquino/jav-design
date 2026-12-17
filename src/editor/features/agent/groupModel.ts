@@ -356,9 +356,10 @@ export function relativeTime(iso: string, now: number = Date.now()): string {
  * - Variantes: «Variantes · Dos columnas · hace 2 min» (la elegida: «… · elegida · hace 2 min»)
  * - Crítico de variantes: «Crítico de variantes · hace 1 min»
  * - Hilo suelto: «Claude · hace 2 min» (como siempre)
+ * Con `withTime: false`, sin la hora relativa: para menús que ya la muestran en su propia columna.
  */
-export function threadSubtitle(thread: ChatThread, now: number = Date.now()): string {
-  const when = relativeTime(thread.updatedAt, now);
+export function threadSubtitle(thread: ChatThread, now: number = Date.now(), withTime = true): string {
+  const when = withTime ? relativeTime(thread.updatedAt, now) : "";
   const g = thread.group;
   const parts: string[] = [];
   if (g?.mode === "split") parts.push(MODE_LABEL.split, memberLabel(thread), providerLabel(thread.provider));

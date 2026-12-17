@@ -2,6 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { clipBox, diffImages } from "../../../scripts/web-capture/pixelDiff.ts";
 import { decodePng, encodePng, type RgbaImage } from "../../../scripts/web-capture/png.ts";
+import { diffImages as sharedDiffImages } from "../../../src/core/handoff/pixelDiff.ts";
+
+test("el banco de captura y la utilidad local comparten el mismo cálculo", () => {
+  assert.equal(diffImages, sharedDiffImages);
+});
 
 function solid(width: number, height: number, rgba: readonly [number, number, number, number]): RgbaImage {
   const data = new Uint8Array(width * height * 4);

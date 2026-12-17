@@ -1,4 +1,4 @@
-import { Download, FileCode2, Image as ImageIcon, Plus } from "lucide-react";
+import { Code, Download, Image as ImageIcon, Palette, Plus, Type } from "lucide-react";
 import { memo, useDeferredValue, useMemo, useState } from "react";
 import { walk } from "../../../core/model/tree.ts";
 import type { JavPage } from "../../../core/model/types.ts";
@@ -67,13 +67,12 @@ function PageSection({ page }: { page: JavPage }) {
     else sendOps([{ op: "renamePage", page: page.id, name: next }], "Renombrar página");
   };
   return (
-    <Section title="Página">
-      <TextInput value={page.name} onCommit={rename} placeholder="Nombre de la página" />
-      <p className="text-[11px] text-muted tabular-nums">
-        {[plural(counts.frames, "elemento raíz", "elementos raíz"), plural(counts.layers, "capa", "capas"), counts.components ? plural(counts.components, "componente", "componentes") : null]
-          .filter(Boolean)
-          .join(" · ")}
-      </p>
+    <Section title="Página" action={<span className="shrink-0 text-[12px] text-[var(--shell-faint)] tabular-nums">
+      {[`${counts.frames} raíz`, plural(counts.layers, "capa", "capas"), counts.components ? plural(counts.components, "componente", "componentes") : null]
+        .filter(Boolean)
+        .join(" · ")}
+    </span>}>
+      <TextInput large value={page.name} onCommit={rename} placeholder="Nombre de la página" aria-label="Nombre de la página" />
     </Section>
   );
 }
@@ -115,7 +114,7 @@ function ColorsSection({ page }: { page: JavPage }) {
   return (
     <Section title={colors.length ? `Colores · ${colors.length}` : "Colores"}>
       {colors.length === 0 ? (
-        <p className="text-[11px] text-muted">Esta página aún no usa colores.</p>
+        <p className="jav-empty-note"><Palette size={14} aria-hidden />Esta página aún no usa colores.</p>
       ) : (
         <>
           {loose > 0 && (
@@ -182,7 +181,7 @@ function TypeSection({ page }: { page: JavPage }) {
   return (
     <Section title={fonts.length ? `Tipografía · ${fonts.length}` : "Tipografía"}>
       {fonts.length === 0 ? (
-        <p className="text-[11px] text-muted">Esta página aún no tiene textos.</p>
+        <p className="jav-empty-note"><Type size={14} aria-hidden />Esta página aún no tiene textos.</p>
       ) : (
         <>
           <ul className="-mx-1.5 flex flex-col">
@@ -234,10 +233,10 @@ function ExportSection({ page, docName }: { page: JavPage; docName: string }) {
     }
   };
   const button =
-    "flex h-8 flex-1 items-center justify-center gap-1.5 rounded-md bg-field text-[12px] text-fg transition-colors duration-150 hover:bg-panel-hi motion-reduce:transition-none aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-field";
+    "jav-raised flex h-[34px] flex-1 items-center justify-center gap-1.5 rounded-[10px] text-[13px] font-medium aria-disabled:cursor-not-allowed aria-disabled:opacity-45";
   const disabledTip = empty ? "La página está vacía" : undefined;
   return (
-    <Section title="Exportar página" action={<Download size={13} aria-hidden className="text-muted" />}>
+    <Section title="Exportar página" action={<Download size={14} aria-hidden className="text-[var(--shell-muted)]" />}>
       <div className="flex gap-2">
         <a
           className={button}
@@ -247,10 +246,10 @@ function ExportSection({ page, docName }: { page: JavPage; docName: string }) {
           data-tip={disabledTip ?? "Página HTML autocontenida"}
           onClick={(e) => empty && e.preventDefault()}
         >
-          <FileCode2 size={13} aria-hidden /> HTML
+          <Code size={15} aria-hidden /> HTML
         </a>
         <button type="button" className={button} aria-disabled={empty || busy || undefined} data-tip={disabledTip ?? "Imagen PNG a 2×"} onClick={() => !empty && !busy && void png()}>
-          <ImageIcon size={13} aria-hidden /> {busy ? "Exportando…" : "PNG"}
+          <ImageIcon size={15} aria-hidden /> {busy ? "Exportando…" : "PNG"}
         </button>
       </div>
     </Section>

@@ -155,6 +155,7 @@ export function FillSection({ id, node, modes }: { id: string; node: JavNode; mo
   return (
     <Section
       title="Relleno"
+      summary={rows.length === 0 ? "Ninguno" : rows.length === 1 ? "1 relleno" : `${rows.length} rellenos`}
       action={
         <>
           <span role="status" aria-live="polite" className="sr-only">

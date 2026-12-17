@@ -9,11 +9,18 @@ Stack: TypeScript estricto · React 19 · Tailwind v4 · zustand · Vite · Node
 ## Inicio y navegación del workspace
 
 - La raíz `/` abre Inicio (Recientes/Proyectos/Sistemas de diseño). `?view=editor` entra al editor; es presentación, no permisos. IDE conserva su entrada directa. Los harnesses del editor usan el parámetro; `scripts/check-workspace-home.ts` prueba la raíz real.
+- El estado de guardado del editor procede de DocStore. `doc` y `doc:delta` incluyen `saveStatus`. Solo aceptar `doc:save` del mismo id y revisión sincronizada. `doc:retry-save` reintenta la escritura pendiente sin repetir operaciones. La selección MCP implícita exige una única ventana visible con selección. Para verificar ambos recorridos, usa `scripts/check-desktop-editor-flows.ts` con `JAV_BENCH_DESKTOP` y el artefacto macOS de prueba.
 - Cabecera: máximo cinco accesos visibles; el resto en `app/HeaderActions.tsx`. No reintroducir una fila de acciones permanentes. Diálogos de documento/colaboración se montan fuera de los menús.
 - Cada panel lateral se cierra desde su propia cabecera y se reabre en el mismo borde del lienzo (`ui/PanelToggle.tsx`); ⌘\\ conserva el control conjunto. Abrir una función muestra solo su panel; no altera el documento ni desmonta borradores.
 - `state/recentDocuments.ts` guarda historial local confirmado, no registra la precarga detrás de Inicio. No confundir `openedAt` local con `updatedAt` del archivo.
-- `services/createDocument.ts` espera identidad confirmada; respuesta perdida queda incierta y nunca se reenvía automáticamente. Home carga solo metadata de kits/librerías al entrar en Sistemas.
+- `services/createDocument.ts` espera identidad confirmada; respuesta perdida queda incierta y nunca se reenvía automáticamente. Inicio consulta el resumen local del índice. El catálogo de kits y las librerías publicadas se solicitan al entrar en Sistemas.
+- En Sistemas de diseño, `home-system:request` es exclusivo del WebSocket del editor. Las muestras de Arc son locales. La preparación y Deshacer pertenecen al socket que inició la importación. Mantén la validación de dependencias, el alta sin sobrescritura y la comprobación de vínculos antes de deshacer. Verifica con `scripts/check-home-systems.ts`.
 - Escritorio: archivos explícitos salen de Inicio mediante identidad confirmada; `desktop/editScope.ts` protege Deshacer/Rehacer del documento detrás de Inicio/modales. No cambiar esta guarda al pulir navegación.
+- Proyectos (`kisGk`) usa `features/home/ProjectLibrary.tsx` y `features/home/projects/`. Seleccionar no abre el editor. Las propuestas de nombre se confirman por archivo con `expectedName`. Solo el WS nativo con `doc:native-files` ofrece `doc:trash` y `doc:reveal`. Nunca sustituir un fallo de Papelera por borrado directo.
+- Buscar en Recientes (`features/home/search/`, Pen `S0rMhl`) consulta `getHomeSearchIndex` bajo demanda. Solo el editor del mismo origen recibe nombres e ids acotados. Revalidar documento, página y destino al abrir. Mantener las acciones de Nuevo documento fuera del desplazamiento de campos y plantillas.
+- Atajos de teclado (Pen `c0S3Ar`) comparte `features/shortcuts/` entre Inicio y el editor. Mantener Inicio montado y el filtro local, sin consultar el índice ni ejecutar acciones al explorar el teclado. Ver `docs/sprints/sprint-06-editor.md`.
+- Nuevo documento comparte `features/documents/NewDocumentForm.tsx` entre Inicio y el editor. `jav:new-document` solo abre el selector. La apertura automática de Inicio exige creación confirmada, identidad activa, conexión y foco de ventana. El selector usa metadatos ligeros contrastados con los kits en pruebas.
+- La línea de tiempo de Inicio usa fechas locales de guardado y hasta tres grupos de portadas. El RPC `getHomeSummary` solo acepta al editor del mismo origen. El índice privado Turso/libSQL en `server/storage/homeIndex.ts` es descartable. Solo el listado visual por WS reutiliza nombres con firma de archivo vigente. Abrir, publicar y modificar siguen pasando por DocStore. Ver `docs/sprints/performance.md`.
 - Previews de Inicio: `server/api/homePreview.ts` es solo editor, con proyección acotada y CSP/sandbox sin scripts/red. No abrir documentos para obtener miniaturas ni importar todo el catálogo de kits al arranque. `DocumentPreview` libera iframes fuera de vista; no quitar límites de tablas/gráficos/vectores ni ampliar el allowlist HTML general.
 - Evidencia: `docs/design/workspace-verification.md` y `docs/design/home-gallery.md`; nativo conserva fixtures y perfiles aislados.
 
@@ -103,6 +110,8 @@ Dependencias permitidas:
 
 ### Chat de agentes (resumen)
 
+Entrega del frame al proyecto. `jav_get_design_context` usa `server/api/designContext.ts`, identidad por ventana y revisión de DocStore. La CLI local analiza el repositorio, materializa recursos y compara imágenes. Gestión del registro solo con confirmación nativa o desde el host externo. No conceder al chat acceso al repositorio, a la gestión ni a los archivos de fuentes. Contratos y pruebas en `docs/agents/design-handoff.md`.
+
 `AgentRunner` lanza Claude Code o Codex con el MCP de Jav; `toolsFor` decide las herramientas por turno a partir del catálogo `core/agents/tools.ts`; `mcp.ts` solo registra nombres del catálogo y `tests/server/mcp.catalog.test.ts` exige que coincidan. Una herramienta nueva se declara primero en el catálogo. Detalle del chat, grupos, variantes, cola, skills y deshacer por encargo: `docs/sprints/agents-chat.md`.
 
 Colas, checkpoints y orquestación se recuperan desde archivos privados; restaurar nunca relanza procesos. `jav_recover_agents` es externo (tier spawn), y la persona recupera desde la barra del grupo. Resultados inciertos nunca se reproducen automáticamente. Los checkpoints no se publican hacia el editor salvo sus resúmenes. Política de diseño contextual y benchmark versionado: `docs/agents/contextual-design.md` y `docs/agents/benchmark.md`; las notas del Crítico siguen siendo subjetivas.
@@ -113,7 +122,11 @@ Captura rápida: `services/selectionRaster.ts` serializa el DOM preparado y CSS 
 
 Diagnóstico del envío: `window.javSendDiagnostics.snapshot()` expone solo metadatos locales acotados. `ref` enlaza con tiempos del servidor; no restar relojes entre procesos ni equiparar ACK/init con primer contenido. La CI interactiva comprueba captura, selección y movimiento con fixtures/proveedores falsos y presupuestos versionados. Skills: siete nombres estables, corpus versionado y contratos de ejemplo en `core/agents/skillContracts.ts`; una prueba de ejemplos no prueba calidad del modelo.
 
+Las capturas canónicas por tramos comparten la caja CSS y el lienzo de salida. Conservar las fronteras de fusión de `captureLayers.ts`, comprobar cancelación antes de dibujar y pintar el fondo solo en el primer tramo. En `scripts/qa-large-export.ts` el control WebP usa el PNG sin compresión con pérdida de `exportImage` a la misma resolución. Ver `docs/sprints/performance.md`.
+
 ### Escritorio
+
+La carga de la ventana se invalida al iniciar una navegación del documento principal. Las miniaturas de Inicio y los cambios de fragmento conservan el estado. El MCP de desarrollo usa un directorio aparte del paquete salvo perfil privado explícito. T3 admite un proyecto o todo el entorno mediante el host. Mantén las pruebas de lectura ligadas al alcance elegido. Ver `docs/sprints/sprint-07-distribution.md`.
 
 `desktop/main.ts` arranca el servidor empaquetado como proceso hijo (`ELECTRON_RUN_AS_NODE`) o reutiliza uno sano en 4573 (`JAV_INSTANCE_ID`), con `contextIsolation` + `sandbox` y sin preload. `desktop/permissions.ts` (decisión pura) concede permisos del navegador solo `notifications` y `clipboard-sanitized-write`, y solo al origen exacto del editor; todo lo demás se deniega. `scripts/build-desktop.ts` empaqueta main, servidor y MCP con esbuild; el servidor recibe `JAV_DIST_DIR` y `JAV_MCP_BUNDLE`.
 

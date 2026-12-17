@@ -42,6 +42,21 @@ async function visibleClick(p: Page, selector: string) {
   await p.wait(120);
 }
 
+/** Pen ha4WG: «Modo pizarra» vive en Más acciones › Vista y edición (el carril Vista lleva Reglas). */
+const WB_CATEGORY = 'button[aria-label="Vista y edición"]';
+const WB_ACTION = '[data-jav-menu-action="whiteboard"]';
+async function enterWhiteboardByPointer(p: Page) {
+  await visibleClick(p, "[data-jav-more-trigger]");
+  await visibleClick(p, WB_CATEGORY);
+  await visibleClick(p, WB_ACTION);
+}
+async function enterWhiteboardByKeyboard(p: Page) {
+  for (const selector of ["[data-jav-more-trigger]", WB_CATEGORY, WB_ACTION]) {
+    await focus(p, selector);
+    await activateFocusedButton(p);
+  }
+}
+
 async function chooseToolbarTool(p: Page, group: string, item: string) {
   await visibleClick(p, `${RAIL} button[aria-label=${JSON.stringify(group)}]`);
   await until(p, `document.querySelector('.jav-popover[role="menu"] [role^="menuitem"][aria-label=${JSON.stringify(item)}]')`, item);
@@ -151,7 +166,7 @@ export function statesUiRefactor(ctx: S8Ctx): Record<string, S8State> {
       await p.eval("document.body.dataset.javTheme='light';document.documentElement.dataset.theme='light'");
       await shotAs(p, `${name}-compact-light`);
       await clickPanel("left", false);
-      await visibleClick(p, "[data-jav-whiteboard-toggle]");
+      await enterWhiteboardByPointer(p);
       expect(name, !(await shown("left")) && !(await shown("right")), "pizarra suspende la vista");
       await clickPanel("right", true);
       await visibleClick(p, "[data-jav-whiteboard-toggle]");
@@ -320,10 +335,12 @@ export function statesUiRefactor(ctx: S8Ctx): Record<string, S8State> {
       expect(name, await p.eval<boolean>(`!!document.querySelector('[data-jav-home-trigger]').closest('[inert]')`), "el editor detrás de Inicio es inerte");
       await shotAs(p, `${name}-documents`);
       await query("__ningun_documento_ui_refactor__");
-      expect(name, await p.eval<boolean>(`document.querySelectorAll('[data-jav-home] [aria-label="Documentos disponibles"] button').length===0&&document.querySelector('[data-jav-home]').textContent.includes('No encontramos ese proyecto')`), "búsqueda sin coincidencias presenta vacío honesto");
+      await until(p, "!!document.querySelector('[data-search-empty]')", "sin coincidencias");
+      expect(name, await p.eval<boolean>(`document.querySelectorAll('[data-result=hit]').length===0&&document.querySelector('[data-jav-home]').textContent.includes('Sin coincidencias')`), "búsqueda sin coincidencias presenta vacío honesto");
       await shotAs(p, `${name}-empty`);
       await query(destinationName);
-      expect(name, await p.eval<number>(`document.querySelectorAll('[data-jav-home] [aria-label="Documentos disponibles"] button').length`) === 1, "búsqueda filtra al documento de destino");
+      expect(name, await p.eval<number>(`document.querySelectorAll('[data-jav-home] [data-result=hit] [data-home-document]').length`) === 1, "búsqueda filtra al documento de destino");
+      await visibleClick(p, '[aria-label="Limpiar búsqueda"]');
       const newButton = `${home} [data-jav-new-document]`;
       await visibleClick(p, newButton);
       await until(p, `document.querySelector('[data-jav-home] .jav-popover[role="dialog"] input')`, "Nuevo documento dentro de Inicio");
@@ -355,14 +372,13 @@ export function statesUiRefactor(ctx: S8Ctx): Record<string, S8State> {
         expect(name, await p.eval<boolean>(`!document.querySelector('.jav-popover[data-state="open"]')&&document.querySelector('button[aria-label="Dibujar"]').getAttribute('aria-description')===${JSON.stringify('Herramienta activa: ' + tool)}`), `Escape cierra Documentos y conserva ${tool}`);
       }
       await chooseToolbarTool(p, "Dibujar", "Lápiz");
-      await focus(p, '[data-jav-whiteboard-toggle]');
-      await activateFocusedButton(p);
+      await enterWhiteboardByKeyboard(p);
       await until(p, "document.querySelector('[aria-label=\"Salir de pizarra\"]')", "Pizarra activada con teclado");
       expect(name, await p.eval<boolean>(`!document.querySelector('[aria-label="Dibujar con lápiz"]')&&document.querySelector('button[aria-label="Dibujar"]').getAttribute('aria-pressed')==='false'`), "activar Pizarra con Enter cancela Lápiz y elimina el overlay de dibujo");
       await shotAs(p, `${name}-whiteboard-keyboard`);
       await focus(p, '[data-jav-whiteboard-toggle]');
       await activateFocusedButton(p);
-      await until(p, "document.querySelector('[aria-label=\"Modo pizarra\"]')", "la salida de Pizarra");
+      await until(p, "!document.querySelector('[data-jav-board]') && document.querySelector('[data-jav-rulers-toggle]')", "la salida de Pizarra");
       expect(name, JSON.stringify(await documentState()) === before && (await ctx.takeOps(p)).length === 0, "Inicio, Lápiz y Pizarra sin dibujar no escriben el documento");
       await openHome();
       await query(destinationName);

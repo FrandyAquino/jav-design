@@ -1,6 +1,7 @@
 import { ThreadPublisher } from "./threadPublisher.ts";
 import { AsyncLocalStorage } from 'node:async_hooks';
-import type { EditorContextScope } from '../collaboration/context.ts';
+import type { EditorContextScope, EditorView } from '../collaboration/context.ts';
+import { randomUUID } from "node:crypto";
 import { HumanPresence } from '../collaboration/presence.ts';
 import { MAX_PENDING_CAPTURES } from "../../core/editorProtocol.ts";
 import type { WebSocket } from "ws";
@@ -20,6 +21,9 @@ interface DocumentClient {
 }
 
 interface PendingRequest {
+  stage?: string;
+  since?: number;
+  times?: Record<string,number>;
   target: WebSocket;
   resolve: (v: unknown) => void;
   reject: (e: Error) => void;
@@ -76,7 +80,8 @@ export class EditorHub {
     await this.humanPending.get(ws);
     const peer = this.humans.get(ws);
     if (joined && !peer) throw new Error('El editor se desconectó antes de enviar el encargo.');
-    return peer?.docId && peer.pageId ? { docId: peer.docId, pageId: peer.pageId, selection: [...peer.selection] } : undefined;
+    const view = this.views.get(ws);
+    return peer?.docId && peer.pageId ? { docId: peer.docId, pageId: peer.pageId, selection: [...peer.selection], ...(view && {windowId:view.windowId}) } : undefined;
   }
   broadcastPage(id: string, page: string) {
     if (!this.localNavigation.getStore()) this.broadcast({ type: 'page', id, page });
@@ -88,6 +93,20 @@ export class EditorHub {
   }
 
   private editors = new Set<WebSocket>();
+  private views = new Map<WebSocket, EditorView>();
+  private windowIds = new WeakMap<WebSocket, string>();
+  private viewGeneration = 0;
+
+  setView(ws: WebSocket, msg: {docId?: string; page?: string; ids: string[]; home?: boolean}) {
+    if (!this.editors.has(ws) || msg.docId !== this.store.active || typeof msg.page !== "string" || !msg.page || msg.page.length > 256) return;
+    const previous = this.views.get(ws);
+    const home = msg.home === true;
+    const selection = !home && Array.isArray(msg.ids) ? msg.ids.slice(0, 200).filter(id => typeof id === "string" && id.length <= 256) : [];
+    if (previous?.docId === msg.docId && previous.pageId === msg.page && previous.home === home &&
+        previous.selection.length === selection.length && selection.every((id, i) => id === previous.selection[i])) return;
+    this.views.set(ws, { windowId: this.windowIds.get(ws)!, generation: ++this.viewGeneration,
+      docId: msg.docId, pageId: msg.page, home, selection });
+  }
   private nativeEditors = new Set<WebSocket>();
   private clients = new Map<WebSocket, DocumentClient>();
   private revision = 0;
@@ -97,7 +116,7 @@ export class EditorHub {
   private reqSeq = 0;
   private scheduled = false;
 
-  constructor(private store: DocStore) {
+  constructor(private store: DocStore, private readonly listDocuments = () => store.list()) {
     store.on("change", (id: string) => {
       if (id !== store.active) return;
       this.revision++;
@@ -105,6 +124,7 @@ export class EditorHub {
     });
     store.on("active", () => {
       this.humans.clearDocument();
+      this.views.clear();
       this.revision++;
       this.published = null;
       this.scheduleDoc();
@@ -114,19 +134,28 @@ export class EditorHub {
       this.revision++;
       this.scheduleDoc();
     });
+    // El resultado de disco no cambia el contenido ni invalida el índice visual.
+    store.on("saveStatus", (id: string) => {
+      if (id !== store.active || !this.editors.size) return;
+      this.broadcast({ type: "doc:save", id, revision: this.revision, status: store.saveStatus(id) });
+    });
   }
 
   get size() {
     return this.editors.size;
   }
 
-  /** Puente para el RPC: pide algo al último editor conectado y espera su `result`. */
+  /** Una captura dirigida nunca cambia de destinatario tras una desconexión. */
   readonly bridge: EditorBridge = {
+    views: () => Array.from(this.views.values(), v => ({...v, selection: [...v.selection]})),
     connected: () => this.editors.size > 0,
     nativeConnected: () => [...this.nativeEditors].some(ws => ws.readyState === ws.OPEN),
-    request: (type, payload, timeoutMs = 15_000, signal) => {
+    request: (type, payload, timeoutMs = 15_000, signal, windowId) => {
       if (signal?.aborted) return Promise.reject(signal.reason);
-      const target = [...this.editors].at(-1);
+      const eligible = [...this.views].filter(([,v]) => !v.home && v.docId === payload.docId);
+      const target = windowId ? [...this.views].find(([,v]) => v.windowId === windowId)?.[0]
+        : type === "screenshot" && eligible.length ? (eligible.find(([,v]) => typeof payload.id === "string" && v.selection.includes(payload.id)) ?? eligible.at(-1))?.[0]
+        : [...this.editors].at(-1);
       if (!target || target.readyState !== target.OPEN) return Promise.reject(new Error("no hay editor conectado"));
       if (this.pending.size >= MAX_PENDING_CAPTURES) return Promise.reject(new Error("hay demasiadas capturas pendientes; espera a que terminen"));
       const reqId = ++this.reqSeq;
@@ -140,11 +169,13 @@ export class EditorHub {
         const fail = (error: Error) => { signal?.removeEventListener("abort", cancel); reject(error); };
         const done = (value: unknown) => { signal?.removeEventListener("abort", cancel); resolve(value); };
         const timer = setTimeout(() => {
+          const stage = this.pending.get(reqId)?.stage;
           this.pending.delete(reqId);
           if ((type === "screenshot" || type === "pptx:scene" || type === "motion:export") && target.readyState === target.OPEN) target.send(JSON.stringify({ type: "screenshot:cancel", reqId }));
-          fail(new Error(`el editor no respondió a "${type}" a tiempo (${timeoutMs >= 1000 ? `${Math.round(timeoutMs / 1000)} s` : `${timeoutMs} ms`}): puede estar en segundo plano u ocupado. Reintenta una vez; si vuelve a fallar, dilo en tu respuesta en vez de darlo por verificado`));
+          fail(new Error(`el editor no respondió a "${type}" a tiempo (${timeoutMs >= 1000 ? `${Math.round(timeoutMs / 1000)} s` : `${timeoutMs} ms`}): ${stage ? "última etapa: " + stage : "puede estar en segundo plano u ocupado"}. Reintenta una vez; si vuelve a fallar, dilo en tu respuesta en vez de darlo por verificado`));
         }, timeoutMs);
-        this.pending.set(reqId, { target, resolve: done, reject: fail, timer });
+        const timing = type === "screenshot" && payload.handoff === true ? {stage:"cola", since:performance.now(), times:{}} : {};
+        this.pending.set(reqId, { target, resolve: done, reject: fail, timer, ...timing });
         signal?.addEventListener("abort", cancel, { once: true });
         target.send(JSON.stringify({ type, reqId, ...payload }), (err) => {
           if (!err || !this.pending.delete(reqId)) return;
@@ -155,12 +186,24 @@ export class EditorHub {
     },
   };
 
+  captureStage(ws: WebSocket, reqId:number, stage:string) {
+    const entry = this.pending.get(reqId);
+    if (entry?.target !== ws || !["revisión","pintura","montaje","recursos","raster","respuesta"].includes(stage)) return;
+    if (entry.times && entry.since !== undefined && entry.stage) {
+      const now=performance.now();
+      entry.times[entry.stage]=Math.round(now-entry.since);
+      entry.since=now;
+    }
+    entry.stage = stage;
+  }
+
   /** Spec 066 · F4-T4: ¿es el socket del renderer nativo del escritorio (`JAV_NATIVE_RENDERER_ID`)? */
   isNativeEditor(ws: WebSocket): boolean {
     return this.nativeEditors.has(ws);
   }
 
   add(ws: WebSocket, nativeRenderer = false) {
+    this.windowIds.set(ws, randomUUID());
     this.editors.add(ws);
     if (nativeRenderer) this.nativeEditors.add(ws);
     this.threadUpdates.add(ws);
@@ -169,6 +212,7 @@ export class EditorHub {
 
   remove(ws: WebSocket) {
     this.editors.delete(ws);
+    this.views.delete(ws);
     this.nativeEditors.delete(ws);
     this.threadUpdates.remove(ws);
     this.humanPending.delete(ws);
@@ -199,10 +243,20 @@ export class EditorHub {
     return this.sendDoc(ws, true);
   }
 
+  retrySave(ws: WebSocket, id: string, revision: number) {
+    // Un cambio en la lista de otros proyectos puede haber adelantado la revisión del hub.
+    if (id !== this.store.active || !Number.isSafeInteger(revision) || this.clients.get(ws)?.revision !== revision) return;
+    this.store.retrySave(id);
+  }
+
   /** Respuesta del editor a una petición del puente; solo vale si viene del editor al que se le pidió. */
   resolve(ws: WebSocket, msg: { reqId: number; ok: boolean; data?: unknown; error?: string }) {
     const entry = this.pending.get(msg.reqId);
     if (!entry || entry.target !== ws) return;
+    if (entry.times && msg.data && typeof msg.data==="object") {
+      this.captureStage(ws,msg.reqId,"respuesta");
+      msg.data = {...msg.data,timingsMs:entry.times};
+    }
     this.pending.delete(msg.reqId);
     clearTimeout(entry.timer);
     if (msg.ok) entry.resolve(msg.data);
@@ -231,7 +285,7 @@ export class EditorHub {
     const id = store.active;
     const revision = this.revision;
     const doc = await store.get(id);
-    const documents = await store.list();
+    const documents = await this.listDocuments();
     const latest = await store.get(id);
     // Una apertura o edición puede terminar mientras se listan los documentos: nunca se publica un snapshot obsoleto.
     if (store.active !== id || this.revision !== revision || latest !== doc) {
@@ -239,6 +293,7 @@ export class EditorHub {
       return;
     }
     const published = this.published;
+    const saveStatus = store.saveStatus(id);
     const snapshots = new Map<string, string>();
     let delta: string | undefined;
     for (const target of ws ? [ws] : this.editors) {
@@ -246,7 +301,7 @@ export class EditorHub {
       if (!client || (!forceSnapshot && client.revision === revision)) continue;
       let data: string;
       if (!forceSnapshot && client.incremental && published?.id === id && client.revision === published.revision && published.revision !== revision) {
-        delta ??= JSON.stringify({ type: "doc:delta", id, baseRevision: published.revision, revision, delta: createDocumentDelta(published.doc, doc), documents });
+        delta ??= JSON.stringify({ type: "doc:delta", id, baseRevision: published.revision, revision, saveStatus, delta: createDocumentDelta(published.doc, doc), documents });
         data = delta;
       } else {
         const peer = this.humans.get(target);
@@ -254,7 +309,7 @@ export class EditorHub {
           ? peer.pageId : store.activePage(id);
         let snapshot = snapshots.get(page);
         if (snapshot === undefined) {
-          snapshot = JSON.stringify({ type: 'doc', id, page, revision, doc, documents });
+          snapshot = JSON.stringify({ type: 'doc', id, page, revision, saveStatus, doc, documents });
           snapshots.set(page, snapshot);
         }
         data = snapshot;

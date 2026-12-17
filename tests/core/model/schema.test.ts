@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { isDeepStrictEqual } from "node:util";
 import { test } from "node:test";
 import { parseNodeInput, parseUpdateProps, parseVariable, repairDocument, ROTATION_MESSAGE, ThemeAxisInputSchema, validateDocument } from "../../../src/core/model/schema.ts";
 import type { JavDocument, JavNode, ThemeAxis, Variable } from "../../../src/core/model/types.ts";
@@ -144,6 +145,23 @@ const B64_PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...
 const font = (over: Record<string, unknown> = {}) => ({ family: "Acme Sans", weight: 400, style: "normal", format: "woff2", data: B64_WOFF2, ...over });
 const fontId = (n: number) => `f-${n.toString(16).padStart(12, "0")}`;
 
+function checkStoredDocument(raw: JavDocument, label: string) {
+  // Las fuentes propias son opcionales. La migración v1 puede crear páginas, pero debe conservar las caras originales.
+  const hadFonts = Object.hasOwn(raw, "fonts");
+  const faces = structuredClone(raw.fonts);
+  validateDocument(raw);
+  const before = structuredClone(raw);
+  assert.deepEqual(repairDocument(raw), [], label);
+  assert.ok(isDeepStrictEqual(raw, before), label);
+  assert.equal(Object.hasOwn(raw, "fonts"), hadFonts, label);
+  assert.ok(isDeepStrictEqual(raw.fonts, faces), label);
+}
+
+test("validar un archivo conserva tanto la ausencia de fuentes como las caras incrustadas", () => {
+  checkStoredDocument(doc([]), "sin fuentes propias");
+  checkStoredDocument({ ...doc([]), fonts: { [fontId(1)]: font() } } as JavDocument, "con WOFF2");
+});
+
 test("documentos de documents/ validan y repairDocument no cambia nada", async () => {
   const { readdirSync, readFileSync } = await import("node:fs");
   const dir = new URL("../../../documents/", import.meta.url);
@@ -155,12 +173,7 @@ test("documentos de documents/ validan y repairDocument no cambia nada", async (
   }
   for (const f of files) {
     const raw = JSON.parse(readFileSync(new URL(f, dir), "utf8"));
-    // Los v1 se migran en memoria al validar: se compara a partir del documento ya migrado.
-    validateDocument(raw);
-    const before = structuredClone(raw);
-    assert.deepEqual(repairDocument(raw), [], f);
-    assert.deepEqual(raw, before, f);
-    assert.ok(!("fonts" in raw), f);
+    checkStoredDocument(raw, f);
   }
 });
 

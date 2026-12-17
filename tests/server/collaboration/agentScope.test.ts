@@ -32,13 +32,14 @@ test('cada mensaje en cola conserva contexto propio y el RPC usa ese destino por
     assert.equal(state.activePage.id, second); assert.equal(state.page.id, second);
     await rpc.batch({ agent, ops: [{ op: 'insert', node: { id: 'inserted', type: 'rect', width: 10, height: 10 } }] });
     assert.equal((await store.get(id)).pages[1].children[0].id, 'inserted');
-    await runner.submit({ threadId: thread.id, provider: 'codex', prompt: 'Segundo encargo', [EDITOR_CONTEXT]: { docId: id, pageId: first, selection: [] } });
+    await runner.submit({ threadId: thread.id, provider: 'codex', prompt: 'Segundo encargo', withSelection:false, [EDITOR_CONTEXT]: { docId: id, pageId: first, selection: ["capa-privada"] } });
     scope.pageId = 'mutated';
     assert.equal(runner.editorContextOf(agent)?.pageId, second);
     await runner.finish(thread.id);
     assert.equal(runner.prompts.length, 2);
     assert.match(runner.prompts[1], new RegExp(first));
     assert.equal(runner.editorContextOf(agent)?.pageId, first);
+    assert.deepEqual(runner.editorContextOf(agent)?.selection, [], "el contexto MCP conserva la exclusión de la selección");
     await rpc.createDocument({ agent, name: 'Nuevo destino autorizado' });
     assert.equal(runner.editorContextOf(agent), undefined);
   } finally { await runner.save(); await store.flush(); await rm(dir, { recursive: true, force: true }); }

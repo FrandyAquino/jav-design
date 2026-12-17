@@ -1,0 +1,54 @@
+.form { display:flex; flex-direction:column; gap:18px; padding:22px; max-height:var(--limit); }
+.form>header,.form>footer { flex:none; }
+.form>header>svg { box-sizing:content-box; padding:12px; border-radius:12px; box-shadow:var(--inset); color:var(--orange); }
+.body { display:flex; flex-direction:column; gap:18px; overflow:auto; scrollbar-width:thin; margin:-8px; padding:8px; }
+.body>* { flex:none; }
+.form>p { max-height:60px; overflow:auto; }
+.form footer button { font-size:13px; padding:0 9px 0 14px; }
+.drop { height:180px; border:1px dashed var(--line); background:var(--paper); border-radius:16px; font-size:15px; display:grid; place-content:center; justify-items:center; gap:10px; }
+.drop svg,.drop:hover { color:var(--orange); }
+.drop span { font-size:12px; color:var(--secondary); }
+.file,.groups label,.groups>div,.options label,.projects button { display:flex; align-items:center; gap:12px; }
+.file { background:var(--paper); border-radius:16px; padding:12px; box-shadow:var(--inset); height:88px; }
+.file>svg { background:var(--stage); border-radius:10px; color:var(--orange); width:84px; height:64px; padding:18px; }
+.file div { min-width:0; flex:1; }
+.file strong,.groups strong,.groups span,.options p { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.file strong { font-size:15px; font-weight:600; line-height:19px; }
+.file p { margin-top:3px; color:var(--secondary); }
+.file p:last-child { color:var(--muted); }
+.projects,.groups { border:1px solid var(--rule); border-radius:14px; overflow:hidden; }
+.groups label,.groups>div,.projects button { padding:0 13px; min-height:45px; width:100%; font-size:14px; }
+.groups>*+*,.projects button+button { border-top:1px solid var(--rule); }
+.groups label:hover,.projects button:hover { background:var(--paper); }
+.groups strong { font-weight:500; line-height:18px; }
+.groups svg,.groups b { color:var(--secondary); }
+.groups span { color:var(--muted); font-size:12px; flex:1; }
+.groups b { margin-left:auto; width:38px; text-align:right; font-size:12px; font-weight:500; }
+.form input:is([type=checkbox],[type=radio]) { appearance:none; width:18px; height:18px; flex:none; border-radius:5px; background:var(--paper); box-shadow:inset 0 0 0 1px var(--rule); }
+.form input:checked { background:var(--orange); }
+.form input[type=checkbox]:checked::after { content:""; display:block; width:5px; height:10px; margin:3px 7px; transform:rotate(45deg); border:solid white; border-width:0 1.5px 1.5px 0; }
+.form input[type=radio] { border-radius:50%; }
+.form input[type=radio]:checked { box-shadow:inset 0 0 0 5px var(--orange); background:white; }
+.form label:has(:disabled) { opacity:.55; }
+.form label:has(input:enabled) { cursor:pointer; }
+.name { display:grid; gap:6px; font-size:13px; font-weight:500; line-height:16px; }
+.name input { padding:0 12px; background:var(--paper); font-size:16px; font-weight:400; height:42px; border-radius:12px; box-shadow:var(--inset); caret-color:var(--orange); }
+.form input:focus-visible { outline:1.5px solid var(--orange); outline-offset:0; }
+.progress { height:6px; border-radius:6px; width:100%; display:block; appearance:none; overflow:hidden; }
+.progress::-webkit-progress-bar { background:var(--paper); box-shadow:var(--inset); }
+.progress::-webkit-progress-value { background:var(--orange); border-radius:6px; }
+.groups>div svg { padding:3px; border-radius:50%; color:white; background:var(--ok); }
+.groups>div[data-problem=true] { background:color-mix(in srgb,var(--danger) 8%,transparent); color:var(--danger); }
+.groups>div[data-problem=true] svg { background:var(--danger); }
+.groups>div[data-problem=true]~div svg { background:var(--muted); }
+.options { min-width:0; display:grid; grid-template-columns:minmax(0,1fr); gap:7px; }
+.options legend { font-weight:500; font-size:13px; }
+.options p { color:var(--secondary); }
+.options label { min-height:55px; padding:8px 11px; border:1px solid var(--rule); border-radius:14px; font-size:14px; font-weight:500; }
+.options label:has(:checked) { border-color:var(--orange); background:var(--paper); box-shadow:var(--small); }
+.options label small { display:block; color:var(--secondary); white-space:normal; font-weight:400; margin-top:3px; }
+@media(max-width:600px) {
+  .form { padding:16px; gap:12px; }
+  .groups span,.groups label svg,.form footer kbd,.file>svg { display:none; }
+  .groups b { flex:none; }
+}

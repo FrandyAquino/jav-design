@@ -1,25 +1,49 @@
-/* Opaque work panels: depth comes from surfaces, never live-canvas backdrop filtering. */
-.panel { position: relative; display: flex; flex: none; min-height: 0; flex-direction: column; background: var(--surface); color: var(--foreground); }
+/* Columnas de los paneles laterales: transparentes, con la hoja (`.jav-sheet`) flotando a 10 px del borde de la
+   tarjeta del lienzo (Pen ha4WG · «Left Panel» 288 px, «Right Panel» 320 px). El ancho en línea (y el del gesto de
+   redimensionar) es el de la hoja: `content-box` suma el margen sin tocar `usePanelWidth` ni `ResizeHandle`. */
+.panel { position: relative; z-index: 2; display: flex; box-sizing: content-box; flex: none; min-height: 0; flex-direction: column; padding: 10px; background: transparent; color: var(--shell-ink); font-family: var(--shell-font); }
 .panel[hidden] { display: none; }
-.left { border-right: 1px solid var(--border); }
-.right { border-left: 1px solid var(--border); }
-.tabsRoot { display: flex; min-height: 0; flex: 1; flex-direction: column; }
-.tabsHeader { display: flex; min-width: 0; min-height: 44px; flex: none; align-items: center; gap: 4px; padding: 4px 8px 0; border-bottom: 1px solid var(--border); background: color-mix(in srgb,var(--surface-muted) 25%,var(--surface)); }
+.left { padding-right: 10px; }
+.right { padding-left: 0; }
+.sheetLeft { gap: 12px; padding: 12px; }
+.sheetRight { gap: 10px; padding: 12px; }
+.tabsRoot { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: 12px; }
+.sheetRight .tabsRoot { gap: 10px; }
+
+/* Pestañas segmentadas: canal hundido y pestaña activa en relieve. */
+.tabsHeader { display: flex; min-width: 0; flex: none; align-items: center; gap: 8px; }
+.sheetRight .tabsHeader { gap: 6px; }
 .tabsHeader > div { min-width: 0; flex: 1; }
+.tabsHeader :global([data-overflow]) > div, .tabsHeader :global([role="tablist"]) { width: 100%; }
 .tabsHeader > :global([data-overflow]) { border: 0; border-radius: 0; background: transparent; }
-.tabsHeader :global([role="tablist"]) { gap: 2px; padding: 0; }
-.tabsHeader :global([role="tab"]) { min-width: 0; min-height: 38px; padding-inline: 6px; border-radius: 6px 6px 0 0; font-size: 12px; font-weight: 500; }
-.tabsHeader :global([role="tab"][data-state="active"]) { color: var(--foreground); }
-.tabsHeader :global([role="tab"]:focus-visible) { outline-offset: -3px; }
-.tabsHeader :global([role="tab"] > span[aria-hidden="true"]) { border: 0; border-bottom: 2px solid var(--accent); border-radius: 0; background: transparent; box-shadow: none; }
-.tabsHeader :global([role="tab"]:hover) { background: color-mix(in srgb,var(--foreground) 3%,transparent); }
-.count { color: var(--text-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.tabsHeader :global([role="tablist"]) { display: flex; min-width: 0; gap: 2px; padding: 4px; border-radius: 12px; background: var(--shell-ground); box-shadow: inset 2px 2px 4px var(--shell-sh), inset -2px -2px 4px var(--shell-hi); }
+.sheetRight .tabsHeader :global([role="tablist"]) { justify-content: space-between; gap: 0; }
+.tabsHeader :global([role="tab"]) { position: relative; display: flex; min-width: 0; height: 30px; min-height: 30px; flex: 1; align-items: center; justify-content: center; gap: 4px; padding: 0 7px; border: 0; border-radius: 9px; background: transparent; color: var(--shell-muted); font-size: 12px; font-weight: 400; line-height: 15px; white-space: nowrap; box-shadow: none; transition: color var(--duration-fast, 120ms) var(--ease-standard, ease), background-color var(--duration-fast, 120ms) var(--ease-standard, ease); }
+.sheetRight .tabsHeader :global([role="tab"]) { flex: 1 1 auto; padding: 0 5px; }
+.tabsHeader :global([role="tab"][data-state="active"]) { background: var(--shell-ground); color: var(--shell-ink); font-weight: 600; box-shadow: -3px -3px 6px var(--shell-hi), 3px 3px 6px var(--shell-sh); }
+.tabsHeader :global([role="tab"]:not([data-state="active"]):hover) { color: var(--shell-ink); background: var(--shell-active); }
+.tabsHeader :global([role="tab"]:focus-visible) { outline-offset: -2px; }
+/* El indicador deslizante de Arc no existe en el diseño: la pestaña activa ya es la pieza en relieve. */
+.tabsHeader :global([role="tab"] > span[aria-hidden="true"]) { display: none; }
+.count { flex: none; color: var(--shell-faint); font-size: 12px; line-height: 15px; font-variant-numeric: tabular-nums; }
 .content { display: flex; min-height: 0; flex: 1; flex-direction: column; }
 .content[hidden] { display: none; }
-.pages { border-bottom: 1px solid var(--border-subtle); }
-.pagesHeader { display: flex; min-width: 0; min-height: 38px; flex: none; align-items: center; gap: 4px; padding-inline: 12px; }
-.pageAction { display: grid; width: 28px; height: 28px; flex: none; place-items: center; border-radius: 7px; color: var(--text-secondary); transition: background-color var(--duration-fast) var(--ease-standard),color var(--duration-fast) var(--ease-standard); }
-.pageAction:hover { background: var(--surface-muted); color: var(--foreground); }
+
+/* Páginas (Pen · «Pages Section»). */
+.pages { gap: 6px; }
+.pagesHeader { display: flex; min-width: 0; height: 28px; flex: none; align-items: center; gap: 6px; }
+.pagesToggle { display: flex; min-width: 0; height: 28px; flex: 1; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: var(--shell-ink); text-align: left; font-size: 13px; font-weight: 600; line-height: 16px; }
+.pagesToggle > svg { flex: none; color: var(--shell-muted); transition: transform var(--duration-fast, 120ms) var(--ease-standard, ease); }
+.pagesToggle[aria-expanded="false"] > svg { transform: rotate(-90deg); }
+.pagesCount { flex: none; color: var(--shell-faint); font-size: 12px; line-height: 15px; font-variant-numeric: tabular-nums; }
+.pageAction, .pagesHeader :global([data-panel-toggle]) { display: grid; width: 28px; height: 28px; flex: none; place-items: center; padding: 0; border: 1px solid var(--shell-border); border-radius: 10px; background: var(--shell-ground); color: var(--shell-ink); box-shadow: -3px -3px 6px var(--shell-hi), 3px 3px 6px var(--shell-sh); }
+.pageAction:not(:disabled):active, .pagesHeader :global([data-panel-toggle]):active { box-shadow: inset 2px 2px 4px var(--shell-sh), inset -2px -2px 4px var(--shell-hi); }
 .pageAction:disabled { opacity: .45; cursor: not-allowed; }
-@media(prefers-reduced-motion:reduce) { .pageAction { transition: none; } }
-body[data-jav-motion="reduce"] .pageAction { transition: none; }
+.pagesHeader :global([data-panel-toggle]) svg, .pageAction svg { width: 15px; height: 15px; }
+.pageList { display: flex; min-height: 0; flex-direction: column; gap: 2px; overflow-y: auto; scrollbar-width: thin; }
+@media (prefers-reduced-motion: reduce) { .pagesToggle > svg, .tabsHeader :global([role="tab"]) { transition: none; } }
+:global(body[data-jav-motion="reduce"]) :is(.pagesToggle > svg, .tabsHeader [role="tab"]) { transition: none; }
+
+/* Cabecera del inspector: botón de cierre de 30 px junto a las pestañas (Pen · «Close Panel Button»). */
+.sheetRight .tabsHeader :global([data-panel-toggle]) { display: grid; width: 30px; height: 30px; flex: none; place-items: center; padding: 0; border: 1px solid var(--shell-border); border-radius: 10px; background: var(--shell-ground); color: var(--shell-ink); box-shadow: -3px -3px 6px var(--shell-hi), 3px 3px 6px var(--shell-sh); }
+.sheetRight .tabsHeader :global([data-panel-toggle]) svg { width: 15px; height: 15px; }

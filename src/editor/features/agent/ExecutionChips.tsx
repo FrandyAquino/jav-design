@@ -1,3 +1,4 @@
+import { Bot } from "lucide-react";
 import { useRef, type KeyboardEvent } from "react";
 
 export interface ChipOption<T extends string | number> {
@@ -9,19 +10,17 @@ export interface ChipOption<T extends string | number> {
   blocked?: string | null;
 }
 
-const CHIP =
-  "grid h-7 min-w-0 flex-1 place-items-center rounded-md px-1 text-[12px] tabular-nums text-muted transition-colors duration-150 hover:text-fg focus-visible:outline-offset-[-2px] aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:text-muted motion-reduce:transition-none";
-const CHIP_ON = "bg-accent/15 font-medium text-accent-soft hover:text-accent-soft";
-
 /**
  * Fila de opciones cortas (1·2·3·4·5·6, No·1·2…): un `radiogroup` con una sola parada de Tab y flechas que eligen
  * (patrón de radio). Las opciones bloqueadas no se eligen pero se leen (tooltip con el motivo); las flechas las saltan.
  */
-export function Chips<T extends string | number>({ label, value, options, onChange }: {
+export function Chips<T extends string | number>({ label, value, options, onChange, variant = "segmented" }: {
   label: string;
   value: T;
   options: readonly ChipOption<T>[];
   onChange: (value: T) => void;
+  /** `lanes`: carriles numéricos con avatar (Pen · «Agent Lanes»), encendidos hasta el valor; `segmented`: canal hundido. */
+  variant?: "segmented" | "lanes";
 }) {
   const root = useRef<HTMLDivElement>(null);
   const tab = options.some((o) => o.value === value) ? value : options[0]?.value;
@@ -41,9 +40,10 @@ export function Chips<T extends string | number>({ label, value, options, onChan
   };
 
   return (
-    <div ref={root} role="radiogroup" aria-label={label} onKeyDown={onKeyDown} className="flex gap-0.5 rounded-lg bg-field p-0.5">
-      {options.map((o) => {
+    <div ref={root} role="radiogroup" aria-label={label} onKeyDown={onKeyDown} className={variant === "lanes" ? "jav-lanes" : "jav-agent-chips"}>
+      {options.map((o, i) => {
         const on = o.value === value;
+        const lit = variant === "lanes" && i <= options.findIndex((x) => x.value === value);
         return (
           <button
             key={String(o.value)}
@@ -56,8 +56,14 @@ export function Chips<T extends string | number>({ label, value, options, onChan
             data-tip={o.blocked ?? undefined}
             tabIndex={o.value === tab ? 0 : -1}
             onClick={() => !o.blocked && onChange(o.value)}
-            className={`${CHIP} ${on ? CHIP_ON : ""}`}
+            data-on={lit || undefined}
+            className={variant === "lanes" ? "jav-lane" : undefined}
           >
+            {variant === "lanes" && (
+              <span aria-hidden className="jav-lane-avatar">
+                <Bot size={11} />
+              </span>
+            )}
             {o.label}
           </button>
         );

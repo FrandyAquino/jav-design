@@ -16,6 +16,7 @@ import { createBranchesRpc, BranchStore, defaultBranchesDir } from "./api/branch
 import { createPluginsRpc } from "./api/pluginsRpc.ts";
 import { createCodeRuntime } from "./code/runtime.ts";
 import { captureTokenMessage, shellPathMessage } from "./desktopIpc.ts";
+import { createDesktopDocumentChannel } from "./documentFileIpc.ts";
 // Raíz de composición del servidor de Jav Design: crea los servicios, los conecta y arranca HTTP + WebSocket.
 import { MAX_WS_MESSAGE_BYTES, NATIVE_RENDERER_QUERY, nativeRendererId } from "../core/editorProtocol.ts";
 import { randomInt } from "node:crypto";
@@ -39,6 +40,7 @@ import { createSkillStore, defaultSkillsDir } from "./agents/skills.ts";
 import { createAgentsRpc } from "./api/agentsRpc.ts";
 import { createDocLocks } from "./api/docLocks.ts";
 import { createDocumentRpc, documentBusyReason } from "./api/documentRpc.ts";
+import { createHomeSystemMessages } from "./editor/homeSystemMessages.ts";
 import { createVersionsRpc } from "./api/versionsRpc.ts";
 import { createShareRpc } from "./api/shareRpc.ts";
 import { defaultSharesDir, ShareStore } from "./share/store.ts";
@@ -55,6 +57,10 @@ import { announceAssetJob, assetJobsMessage, createEditorMessageHandler, createL
 import { createAccessPolicy } from "./http/access.ts";
 import { createModelStore, defaultModelsDir } from "./http/models.ts";
 import { createHttpHandler } from "./http/router.ts";
+import { createMcpRegistration } from "./mcpRegistration.ts";
+import { mcpDirectory } from "./mcpInstance.ts";
+import { createHomeSummaryRpc } from "./api/homeSummary.ts";
+import { HomeIndex } from "./storage/homeIndex.ts";
 import { attachIdeBridge } from "./ide/bridge.ts";
 import { AttachmentStore } from "./storage/attachments.ts";
 import { DocStore, COMMITTED_EVENT, type CommittedEvent } from "./storage/documents.ts";
@@ -128,6 +134,10 @@ const agentMcp = process.env.JAV_MCP_BUNDLE
     ? // Dentro de Electron: el propio ejecutable hace de Node.
       { command: process.execPath, args: [process.env.JAV_MCP_BUNDLE], env: { ELECTRON_RUN_AS_NODE: "1" } }
     : { command: process.execPath, args: ["--import", import.meta.resolve("tsx"), fileURLToPath(new URL("./mcp.ts", import.meta.url))] };
+const mcpRegistration = createMcpRegistration({
+  privateDir: mcpDirectory(privateDirOf(process.env), process.env.JAV_MCP_BUNDLE ? "desktop" : "source", process.env.JAV_PRIVATE_DIR),
+  instance: process.env.JAV_INSTANCE_ID, launch: agentMcp,
+});
 const apiProfiles = await createProfileStore({ file: createProfileFile(privateDirOf(process.env), new Set(CONFIGURED_PORTS)), javPorts: new Set(CONFIGURED_PORTS) });
 const apiRuntime = createApiRuntime({
   profiles: apiProfiles,
@@ -160,7 +170,8 @@ store.on("removed", (docId: string, doc: CommittedEvent["prev"] | undefined) => 
   agents.observeDeliveryMutation({ agent: "Tú", before: { docId, roots: before.roots }, after: { docId, revision: store.headRevision(docId), roots: {} } });
 });
 
-const hub = new EditorHub(store);
+const homeIndex = new HomeIndex(store, privateDirOf(process.env));
+const hub = new EditorHub(store, IDE_HISTORY ? undefined : () => homeIndex.listForEditor());
 // Librerías compartidas (spec 032): un índice para todo el servidor (caché de hashes por documento) e ids de
 // librería y prefijos con el generador criptográfico (`randomInt` no tiene sesgo de módulo).
 const libraries = new LibraryIndex(store);
@@ -183,6 +194,7 @@ const baseRpc = createRpc(store, hub.bridge, attachments, {
   siteFonts: fonts,
   codeRuntime,
   editorContextOf: agent => agents.editorContextOf(agent),
+  exportsAllowedOf: agent => agents.exportsAllowedOf(agent),
   onDocumentActivated: agent => agents.clearEditorContext(agent),
   zoneOf: (agent, docId) => agents.zoneOf(agent, docId),
   groupDocOf: (agent) => agents.groupDocOf(agent),
@@ -366,6 +378,7 @@ const registries = createRegistriesRpc({ service: registryService, resolver: reg
 });
 const rpc: Rpc = withDeliveryEvidence({
   ...baseRpc,
+  ...createHomeSummaryRpc(homeIndex),
   ...registries.http,
   ...teamsRpc,
   ...createAgentsRpc({ launcher, runner: agents, bridge: hub.bridge, enabled: process.env.JAV_SPAWN !== "0" }),
@@ -386,13 +399,15 @@ const busyOf = (id: string) =>
       assetDocs: assetJobs.views().map((v) => v.docId),
       webBusy: webImporter.busy(),
     });
-const documents = createDocumentRpc({ store, exclusive: docLocks, inUse: busyOf });
+const desktopDocuments = createDesktopDocumentChannel();
+const documents = createDocumentRpc({ store, exclusive: docLocks, inUse: busyOf, nativeFiles: ide ? undefined : desktopDocuments });
 const versions = createVersionsRpc({ store, exclusive: docLocks, inUse: busyOf });
 const branchStore = new BranchStore({ dir: defaultBranchesDir(store.dir) });
 await branchStore.init();
 const branches = createBranchesRpc({ store, branches: branchStore, exclusive: docLocks, inUse: busyOf });
 const plugins = await createPluginsRpc({ store, exclusive: docLocks, batch: baseRpc.batch!, directory: join(privateDirOf(process.env), "plugins") });
-const onEditorMessage = createEditorMessageHandler({ hub, rpc: baseRpc, teams: teamsRpc, store, agents, launcher, skills: skillStore, checkpoints, web: webRpc, assets, assetSettings, documents, versions, apiProfiles, share: shareRpc, plugins, branches, registries, capture: captureMessages });
+const homeSystems = createHomeSystemMessages({ store, libraries, exclusive: docLocks, randomId, inUse: busyOf });
+const onEditorMessage = createEditorMessageHandler({ hub, rpc: baseRpc, teams: teamsRpc, store, agents, launcher, skills: skillStore, checkpoints, web: webRpc, assets, assetSettings, documents, versions, apiProfiles, share: shareRpc, plugins, branches, registries, capture: captureMessages, mcpRegistration, homeSystems });
 
 store.on("activity", (entry) => hub.broadcast({ type: "activity", entry }));
 store.on("history", (docId: string) => hub.broadcast({ type: "history:changed", docId }));
@@ -414,6 +429,7 @@ store.on("removed", (id: string, doc: { library?: { id?: unknown } } | undefined
 
 const server = createServer(
   createHttpHandler({
+    mcpRegistration,
     access,
     rpc,
     store,
@@ -440,6 +456,9 @@ wss.on("connection", (ws, req) => {
   if (!access.isAllowedHost(req.headers.host) || !access.isAllowedOrigin(req.headers.origin)) return ws.close(1008, "origen no permitido");
   const renderer = nativeRendererId(new URL(req.url ?? "/ws", `http://127.0.0.1:${JAV_PORT}`).searchParams.get(NATIVE_RENDERER_QUERY));
   hub.add(ws, nativeRenderer !== null && renderer === nativeRenderer);
+  if (!ide && hub.isNativeEditor(ws) && desktopDocuments.available()) {
+    ws.send(JSON.stringify({ type: "doc:native-files", available: true }));
+  }
   ws.send(JSON.stringify({ type: "activity:history", entries: store.activity }));
   hub.threadUpdates.initial(ws, { providers: agents.providers(), capabilities: CAPABILITIES, threads: agents.list() });
   for (const state of teams.list()) {
@@ -473,6 +492,8 @@ server.on("error", (err: NodeJS.ErrnoException) => {
 });
 
 server.listen(JAV_PORT, "127.0.0.1", () => {
+  const address = server.address();
+  if (!ide && address && typeof address !== "string") void mcpRegistration.start(address.port).catch(() => console.warn("[jav] Conexión MCP no disponible"));
   console.log(`[jav] Jav Design en http://localhost:${JAV_PORT} · documentos en ${store.dir}`);
 });
 
@@ -485,6 +506,8 @@ async function shutdown(reason: string) {
     if (ide) console.log(`[jav] apagado (${reason})`);
     ide?.dispose();
     server.close();
+    await mcpRegistration.dispose().catch(() => console.warn("[jav] No se pudo cerrar la conexión MCP."));
+    await homeIndex.close();
     hub.terminateAll();
     // Antes de parar a los agentes: suelta los relojes de 20 min y las esperas de agentsStatus.
     await teams.dispose().catch(err => console.error("[jav] no se pudo persistir la parada del equipo:", err));
@@ -516,6 +539,8 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => vo
 let shellPathReceived = false;
 if (process.send) {
   process.on("message", (message: unknown) => {
+    mcpRegistration.receive(message);
+    desktopDocuments.receive(message);
     if (message && typeof message === "object" && "type" in message && message.type === "jav:shutdown") void shutdown("jav:shutdown");
     // Escritorio (fase 5): el PATH de la shell de login llega después de arrancar; solo lo usan los agentes.
     // Una sola vez: después ya pudo lanzarse un agente con este PATH y no se cambia por debajo.
@@ -528,5 +553,8 @@ if (process.send) {
     const token = captureTokenMessage(message);
     if (token !== null) desktopBridge?.setToken(token);
   });
-  process.on("disconnect", () => void shutdown("disconnect"));
+  process.on("disconnect", () => {
+    desktopDocuments.disconnect();
+    void shutdown("disconnect");
+  });
 }

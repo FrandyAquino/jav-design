@@ -54,12 +54,23 @@ export async function fast(canonical = false): Promise<RasterShot> {
 }
 let releaseReference: (() => void) | null = null;
 export async function reference(region: { x: number; y: number; w: number; h: number }, width: number, height: number) {
-  releaseReference = await materialize({ region });
+  const release = await materialize({ region });
   const world = worldEl()!, vp = world.parentElement!;
+  // La contención del lienzo hace que el viewport fijo herede el origen de los paneles.
+  // En la sonda aislada, colocar ese bloque en el origen del recorte de Chrome.
+  const container = vp.closest("main");
+  const original = container?.style.cssText;
+  if (container) container.style.cssText = `position:fixed;inset:0;z-index:2147483647;width:${width}px;height:${height}px`;
+  releaseReference = () => {
+    if (container) container.style.cssText = original ?? "";
+    release();
+  };
   vp.style.cssText = `position:fixed!important;left:0!important;top:0!important;width:${width}px!important;height:${height}px!important;overflow:hidden!important;z-index:2147483647;background:${getComputedStyle(document.documentElement).getPropertyValue("--color-canvas")}`;
   for (const child of Array.from(vp.children)) if (child !== world) (child as HTMLElement).style.visibility = "hidden";
   const sx = width / region.w, sy = height / region.h;
   world.style.transform = `matrix(${sx},0,0,${sy},${-region.x * sx},${-region.y * sy})`;
+  const rect = vp.getBoundingClientRect();
+  if (rect.left !== 0 || rect.top !== 0 || rect.width !== width || rect.height !== height) throw Error("El recorte de referencia no coincide con la caja del lienzo");
 }
 export function endReference() { releaseReference?.(); releaseReference = null; }
 

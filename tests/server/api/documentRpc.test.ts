@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { lstat, mkdtemp, rm } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
@@ -11,6 +11,7 @@ import {
   DocumentActionError,
   createDocumentRpc,
   documentBusyReason,
+  type NativeDocumentFiles,
 } from "../../../src/server/api/documentRpc.ts";
 import { createRpc, type EditorBridge } from "../../../src/server/api/rpc.ts";
 import type { AgentRunner } from "../../../src/server/agents/runner.ts";
@@ -34,12 +35,12 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-async function setup(inUse: (id: string) => string | null = () => null) {
+async function setup(inUse: (id: string) => string | null = () => null, nativeFiles?: NativeDocumentFiles) {
   const store = new DocStore(dir);
   opened.push(store);
   await store.init();
   const exclusive = createDocLocks();
-  const documents = createDocumentRpc({ store, exclusive, inUse });
+  const documents = createDocumentRpc({ store, exclusive, inUse, nativeFiles });
   return { store, exclusive, documents };
 }
 
@@ -70,6 +71,118 @@ test("rename: valida el nombre antes de tocar nada y devuelve el nombre limpio",
   await assert.rejects(documents.rename({ id, name: "  " }), (e: unknown) => e instanceof DocumentActionError && e.message === "Escribe un nombre.");
   assert.deepEqual(await documents.rename({ id, name: " Landing 2 " }), { id, name: "Landing 2", active: store.active });
   assert.equal((await store.get(id)).name, "Landing 2");
+});
+
+test("rename con expectedName verifica el nombre en memoria y el archivo que lo respaldaba", async () => {
+  const { store, documents } = await setup();
+  const id = await store.create("Origen");
+  await documents.rename({ id, name: "Nuevo", expectedName: "Origen" });
+  await assert.rejects(documents.rename({ id, name: "Otro", expectedName: "Origen" }), { message: DOCUMENT_ERRORS.renamed });
+  await assert.rejects(documents.rename({ id, name: "Otro", expectedName: null }), { message: DOCUMENT_ERRORS.renamed });
+  await store.flush();
+  const file = join(dir, `${id}.jav`);
+  await writeFile(file, JSON.stringify({ ...(await store.get(id)), name: "Editado desde fuera" }));
+  await assert.rejects(documents.rename({ id, name: "Otro", expectedName: "Nuevo" }), { message: DOCUMENT_ERRORS.renamed });
+  assert.equal(JSON.parse(await readFile(file, "utf8")).name, "Editado desde fuera");
+});
+
+const nativeFiles = (overrides: Partial<NativeDocumentFiles> = {}): NativeDocumentFiles => ({
+  available: () => true,
+  trash: async () => assert.fail("no debe llamar a la papelera"),
+  reveal: async () => assert.fail("no debe mostrar un archivo"),
+  ...overrides,
+});
+
+test("trash del último proyecto mueve solo el .jav validado a la papelera simulada y activa uno nuevo", async () => {
+  const trashDir = join(dir, "papelera-simulada");
+  await mkdir(trashDir);
+  const files = nativeFiles({
+    trash: async (id, signature) => {
+      assert.ok(signature);
+      await rename(join(dir, `${id}.jav`), join(trashDir, `${id}.jav`));
+    },
+  });
+  const { store, documents } = await setup(undefined, files);
+  const id = store.active;
+  const { name } = await store.get(id);
+  const removed: string[] = [];
+  store.on("removed", (removedId: string) => removed.push(removedId));
+
+  const history = join(dir, ".jav-history", id);
+  assert.ok((await lstat(history)).isDirectory());
+  const result = await documents.trash({ id, name });
+  await assert.rejects(lstat(history), { code: "ENOENT" });
+  assert.deepEqual(result, { id, active: store.active, created: true });
+  assert.notEqual(result.active, id);
+  assert.deepEqual(removed, [id]);
+  assert.deepEqual((await store.list()).map(project => project.id), [store.active]);
+  await store.flush();
+  assert.equal(await exists(id), false);
+  assert.equal(JSON.parse(await readFile(join(trashDir, `${id}.jav`), "utf8")).name, name);
+});
+
+test("trash conserva el proyecto activo y sus cambios si todavía tiene ediciones por guardar", async () => {
+  const { store, documents } = await setup(undefined, nativeFiles());
+  const id = store.active;
+  await store.rename(id, "Edición pendiente", "Tú");
+  await assert.rejects(documents.trash({ id, name: "Edición pendiente" }), { message: DOCUMENT_ERRORS.pending });
+  assert.equal(store.active, id);
+  assert.equal((await store.get(id)).name, "Edición pendiente");
+  await store.flush();
+  assert.equal(JSON.parse(await readFile(join(dir, `${id}.jav`), "utf8")).name, "Edición pendiente");
+});
+
+test("trash conserva una edición que llega mientras se abre el documento alternativo", async () => {
+  const { store, documents } = await setup(undefined, nativeFiles());
+  const id = store.active;
+  const { name } = await store.get(id);
+  const activate = store.activate.bind(store);
+  store.activate = async next => {
+    await activate(next);
+    const doc = await store.get(id);
+    const page = { ...doc.pages[0], name: "Edición tardía" };
+    await store.commit(id, { ...doc, pages: [page, ...doc.pages.slice(1)] }, { agent: "Tú", summary: "Renombrar página", nodeIds: [] });
+  };
+
+  await assert.rejects(documents.trash({ id, name }), { message: DOCUMENT_ERRORS.pending });
+  await store.flush();
+  assert.equal(JSON.parse(await readFile(join(dir, `${id}.jav`), "utf8")).pages[0].name, "Edición tardía");
+});
+
+test("trash comprueba el nombre, el uso durante el cambio de activo y un fallo del sistema sin recurrir a delete", async () => {
+  let busy = false;
+  let calls = 0;
+  const files = nativeFiles({ trash: async () => { calls++; throw new Error("papelera no disponible"); } });
+  const { store, documents } = await setup(() => busy ? DOCUMENT_ERRORS.agentBusy : null, files);
+  const id = store.active;
+  const { name } = await store.get(id);
+  await assert.rejects(documents.trash({ id, name: "Nombre anterior" }), { message: DOCUMENT_ERRORS.renamed });
+  const original = store.activate.bind(store);
+  store.activate = async next => { await original(next); busy = true; };
+  await assert.rejects(documents.trash({ id, name }), { message: DOCUMENT_ERRORS.agentBusy });
+  assert.equal(calls, 0);
+  assert.equal(await exists(id), true);
+  busy = false;
+  await assert.rejects(documents.trash({ id, name }), { message: DOCUMENT_ERRORS.trash });
+  assert.equal(calls, 1);
+  assert.ok((await lstat(join(dir, ".jav-history", id))).isDirectory());
+  assert.equal(await exists(id), true);
+  assert.equal((await store.get(id)).name, name);
+});
+
+test("reveal usa solo un id de archivo regular y no cambia el activo", async () => {
+  const shown: string[] = [];
+  const { store, documents } = await setup(undefined, nativeFiles({ reveal: async id => { shown.push(id); } }));
+  const id = await store.create("Visible");
+  const active = store.active;
+  await mkdir(join(dir, "carpeta.jav"));
+  await symlink(join(dir, `${id}.jav`), join(dir, "enlace.jav"));
+  for (const invalid of ["../fuera", "enlace", "carpeta", "no-existe"]) {
+    await assert.rejects(documents.reveal({ id: invalid }), { message: DOCUMENT_ERRORS.missing });
+    await assert.rejects(documents.trash({ id: invalid, name: "Visible" }), { message: DOCUMENT_ERRORS.missing });
+  }
+  assert.deepEqual(await documents.reveal({ id }), { id, active });
+  assert.deepEqual(shown, [id]);
 });
 
 test("ids inválidos o inexistentes → mensajes saneados sin rutas", async () => {
@@ -159,13 +272,13 @@ test("remove espera al lote en curso del mismo documento (mismo candado que el R
   assert.deepEqual(order, ["batch", "remove"]);
 });
 
-test("createRpc no expone renombrar, duplicar ni borrar (nunca por POST /api/rpc ni MCP)", async () => {
+test("createRpc no expone las acciones de gestión del WS (POST /api/rpc y MCP)", async () => {
   const store = new DocStore(dir);
   opened.push(store);
   await store.init();
   const bridge: EditorBridge = { connected: () => false, request: async () => null };
   const rpc = createRpc(store, bridge, new AttachmentStore(dir), { exclusive: createDocLocks() });
-  for (const m of ["rename", "duplicate", "remove", "renameDocument", "duplicateDocument", "deleteDocument", "removeDocument"]) {
+  for (const m of ["rename", "duplicate", "remove", "trash", "reveal", "renameDocument", "duplicateDocument", "deleteDocument", "removeDocument", "trashDocument", "revealDocument"]) {
     assert.equal(Object.hasOwn(rpc, m), false, m);
   }
 });

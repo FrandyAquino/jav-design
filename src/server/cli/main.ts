@@ -22,6 +22,7 @@ export function renderHuman(r: CliResult): string {
 }
 
 export async function main(argv: readonly string[]): Promise<number> {
+  if (argv[0] === "handoff") return (await import("./handoff.ts")).runHandoff(argv.slice(1));
   let parsed;
   try {
     parsed = parseArgs(argv);

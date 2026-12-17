@@ -1,4 +1,4 @@
-import { ChevronRight, FilePlus2, GitBranch, History, ImagePlus, Keyboard, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Play, Puzzle, Redo2, Scan, Settings, Share2, SlidersHorizontal, Sparkles, Spline, Undo2, Users, type LucideIcon } from 'lucide-react';
+import { ChevronRight, FilePlus2, GitBranch, History, ImagePlus, Kanban, Keyboard, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Play, Puzzle, Redo2, Scan, Settings, Share2, SlidersHorizontal, Sparkles, Spline, Undo2, Users, type LucideIcon } from 'lucide-react';
 import { type ReactNode } from 'react';
 import { isIdeCanvas } from '../lib/ide.ts';
 import { redo, undo } from '../services/net.ts';
@@ -8,6 +8,8 @@ import { openHistory } from '../state/history.ts';
 import { openNewDocument } from '../state/newDocument.ts';
 import { openShare } from '../state/share.ts';
 import { useEditor } from '../state/store.ts';
+import { useDrawing } from '../state/drawing.ts';
+import { toggleWhiteboard, useWhiteboard } from '../features/whiteboard/whiteboard.ts';
 import { OFFLINE_REASON } from '../state/webImport.ts';
 import { SETTINGS_MENU_LABEL } from '../features/assets/providerSettingsModel.ts';
 import { GENERAL_SETTINGS_MENU_LABEL, GENERAL_SETTINGS_TIP } from '../features/settings/generalSettingsModel.ts';
@@ -20,11 +22,11 @@ import styles from './TopBar.module.css';
 export const headerActionsTrigger = () => document.querySelector<HTMLElement>('[data-jav-header-actions]') ?? undefined;
 type Choose = (action: () => void) => void;
 
-function Action({ icon: Icon, label, shortcut, detail, disabled, onClick, newDocument = false }: {
-  icon: LucideIcon; label: string; shortcut?: string; detail?: string; disabled?: boolean; onClick: () => void; newDocument?: boolean;
+function Action({ icon: Icon, label, shortcut, detail, disabled, onClick, newDocument = false, marker }: {
+  icon: LucideIcon; label: string; shortcut?: string; detail?: string; disabled?: boolean; onClick: () => void; newDocument?: boolean; marker?: string;
 }) {
   return <button type="button" role="menuitem" aria-label={label} aria-disabled={disabled || undefined}
-    aria-keyshortcuts={shortcut} data-tip={detail} data-jav-new-document={newDocument ? '' : undefined}
+    aria-keyshortcuts={shortcut} data-tip={detail} data-jav-new-document={newDocument ? '' : undefined} data-jav-menu-action={marker}
     className={styles.menuAction} onClick={() => { if (!disabled) onClick(); }}>
     <Icon size={15} aria-hidden /><span>{label}</span>
     {shortcut && <kbd>{formatShortcut(shortcut, isMac())}</kbd>}
@@ -51,9 +53,11 @@ export function HeaderActions({ onCollaboration }: { onCollaboration: (panel: Co
   const panels = useEditor(s => s.panels);
   const connected = useEditor(s => s.connected);
   const zoom = useEditor(s => Math.round(s.camera.zoom * 100));
+  const board = useWhiteboard();
+  const hasDoc = useEditor(s => !!s.doc);
   return <Popover label="Más acciones" className={styles.actionsMenu} trigger={open => <Button size="sm" variant="ghost"
     aria-label="Más acciones" aria-expanded={open} data-jav-more-trigger="" data-jav-header-actions="" data-jav-settings-trigger=""
-    data-tip="Más acciones · Documento, diseño y ajustes" className={styles.iconButton}><MoreHorizontal size={18} aria-hidden /></Button>}>
+    data-tip="Más acciones · Documento, diseño y ajustes" className={styles.shellButton}><MoreHorizontal size={15} aria-hidden /></Button>}>
     {closeRoot => <>
       <Category label="Diseñar" icon={Sparkles} closeRoot={closeRoot}>{choose => <>
         <Action icon={Sparkles} label="Herramientas IA" onClick={() => choose(() => {
@@ -79,6 +83,8 @@ export function HeaderActions({ onCollaboration }: { onCollaboration: (panel: Co
         <Action icon={Redo2} label="Rehacer" shortcut="Shift+Meta+Z" onClick={() => choose(redo)} />
         <div className={styles.menuDivider} role="separator" />
         <Action icon={panels ? PanelLeftClose : PanelLeftOpen} label={panels ? 'Ocultar paneles' : 'Mostrar paneles'} shortcut="Meta+\\" onClick={() => choose(() => useEditor.getState().togglePanels())} />
+        {/* Pen ha4WG: el carril Vista lleva Reglas; Pizarra entra desde aquí (y la paleta). Dentro, «Salir de pizarra» sigue en el carril. */}
+        {!board && <Action icon={Kanban} label="Modo pizarra" marker="whiteboard" detail="Notas y formas para planificar con el agente" disabled={!hasDoc} onClick={() => choose(() => { useDrawing.getState().setMode(null); toggleWhiteboard(); })} />}
         <Action icon={Scan} label={`Zoom ${zoom} %. Ajustar a pantalla`} shortcut="Shift+1" onClick={() => choose(() => useEditor.getState().requestFit())} />
       </>}</Category>
       <Category label="Colaboración" icon={Users} closeRoot={closeRoot}>{choose => <>
