@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "scanned": [
+    "screen-a",
+    "screen-b"
+  ],
+  "bandMoved": [
+    212.60385131835938,
+    239.33949279785156
+  ],
+  "pageCapture": 3
+}

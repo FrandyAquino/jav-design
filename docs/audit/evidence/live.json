@@ -1,0 +1,1491 @@
+{
+  "inserts": [
+    {
+      "id": "f0",
+      "t": 462.2999999821186,
+      "ack": 468.5,
+      "dom": 476.90000000596046,
+      "frame": 502.2999999821186
+    },
+    {
+      "id": "f4",
+      "t": 503.59999999403954,
+      "ack": 510.40000000596046,
+      "dom": 514,
+      "frame": 535.7999999821186
+    },
+    {
+      "id": "f1",
+      "t": 503.40000000596046,
+      "ack": 506.90000000596046,
+      "dom": 514.0999999940395,
+      "frame": 536.2999999821186
+    },
+    {
+      "id": "f2",
+      "t": 503.40000000596046,
+      "ack": 508.09999999403954,
+      "dom": 514.1999999880791,
+      "frame": 536.2999999821186
+    },
+    {
+      "id": "f3",
+      "t": 503.59999999403954,
+      "ack": 509.2999999821186,
+      "dom": 514.5999999940395,
+      "frame": 536.4000000059605
+    }
+  ],
+  "reads": [
+    {
+      "i": 0,
+      "t": 1028.7999999821186,
+      "ack": 1033.7999999821186,
+      "marks": [
+        "f0"
+      ],
+      "event": {
+        "t": 1032.5,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0"
+        ],
+        "action": "Mirando"
+      },
+      "mark": {
+        "t": 1038.199999988079,
+        "ids": "f0"
+      }
+    },
+    {
+      "i": 1,
+      "t": 1178.2999999821186,
+      "ack": 1182.9000000059605,
+      "marks": [
+        "f0",
+        "f1",
+        "f2",
+        "f3",
+        "f4"
+      ],
+      "event": {
+        "t": 1180.5,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0",
+          "f1",
+          "f2",
+          "f3",
+          "f4"
+        ],
+        "action": "Mirando"
+      },
+      "mark": {
+        "t": 1186.699999988079,
+        "ids": "f0,f1,f2,f3,f4"
+      }
+    },
+    {
+      "i": 2,
+      "t": 1326.5,
+      "ack": 1329.2999999821186,
+      "marks": [
+        "f0"
+      ],
+      "event": {
+        "t": 1327.7999999821186,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0"
+        ],
+        "action": "Mirando"
+      },
+      "mark": {
+        "t": 1336.7999999821186,
+        "ids": "f0"
+      }
+    },
+    {
+      "i": 3,
+      "t": 1474.9000000059605,
+      "ack": 1477.9000000059605,
+      "marks": [
+        "f0",
+        "f1",
+        "f2",
+        "f3",
+        "f4"
+      ],
+      "event": {
+        "t": 1476.5,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0",
+          "f1",
+          "f2",
+          "f3",
+          "f4"
+        ],
+        "action": "Mirando"
+      },
+      "mark": {
+        "t": 1487.2999999821186,
+        "ids": "f0,f1,f2,f3,f4"
+      }
+    },
+    {
+      "i": 4,
+      "t": 1621.9000000059605,
+      "ack": 1624.5,
+      "marks": [
+        "f0"
+      ],
+      "event": {
+        "t": 1623,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0"
+        ],
+        "action": "Mirando"
+      },
+      "mark": {
+        "t": 1636.9000000059605,
+        "ids": "f0"
+      }
+    },
+    {
+      "i": 5,
+      "t": 1767.5999999940395,
+      "ack": 1771.0999999940395,
+      "marks": [
+        "f0",
+        "f1",
+        "f2",
+        "f3",
+        "f4"
+      ],
+      "event": {
+        "t": 1769.699999988079,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0",
+          "f1",
+          "f2",
+          "f3",
+          "f4"
+        ],
+        "action": "Mirando"
+      },
+      "mark": {
+        "t": 1787.9000000059605,
+        "ids": "f0,f1,f2,f3,f4"
+      }
+    },
+    {
+      "i": 6,
+      "t": 1914.5,
+      "ack": 1916.9000000059605,
+      "marks": [
+        "f0"
+      ],
+      "event": {
+        "t": 1915.5,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0"
+        ],
+        "action": "Mirando"
+      },
+      "mark": {
+        "t": 1920.0999999940395,
+        "ids": "f0"
+      }
+    },
+    {
+      "i": 7,
+      "t": 2059.4000000059605,
+      "ack": 2061.5,
+      "marks": [
+        "f0",
+        "f1",
+        "f2",
+        "f3",
+        "f4"
+      ],
+      "event": {
+        "t": 2060.2999999821186,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0",
+          "f1",
+          "f2",
+          "f3",
+          "f4"
+        ],
+        "action": "Mirando"
+      },
+      "mark": {
+        "t": 2070.4000000059605,
+        "ids": "f0,f1,f2,f3,f4"
+      }
+    },
+    {
+      "i": 8,
+      "t": 2205.2999999821186,
+      "ack": 2208,
+      "marks": [
+        "f0"
+      ],
+      "event": {
+        "t": 2206.5,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0"
+        ],
+        "action": "Mirando"
+      },
+      "mark": {
+        "t": 2219.5999999940395,
+        "ids": "f0"
+      }
+    },
+    {
+      "i": 9,
+      "t": 2350.9000000059605,
+      "ack": 2353.2999999821186,
+      "marks": [
+        "f0",
+        "f1",
+        "f2",
+        "f3",
+        "f4"
+      ],
+      "event": {
+        "t": 2351.9000000059605,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0",
+          "f1",
+          "f2",
+          "f3",
+          "f4"
+        ],
+        "action": "Mirando"
+      },
+      "mark": {
+        "t": 2354.2999999821186,
+        "ids": "f0,f1,f2,f3,f4"
+      }
+    },
+    {
+      "i": 10,
+      "t": 2496.199999988079,
+      "ack": 2498.5999999940395,
+      "marks": [
+        "f0"
+      ],
+      "event": {
+        "t": 2497.2999999821186,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0"
+        ],
+        "action": "Mirando"
+      },
+      "mark": {
+        "t": 2503.5,
+        "ids": "f0"
+      }
+    },
+    {
+      "i": 11,
+      "t": 2641.2999999821186,
+      "ack": 2643.7999999821186,
+      "marks": [
+        "f0",
+        "f1",
+        "f2",
+        "f3",
+        "f4"
+      ],
+      "event": {
+        "t": 2642.5,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0",
+          "f1",
+          "f2",
+          "f3",
+          "f4"
+        ],
+        "action": "Mirando"
+      },
+      "mark": {
+        "t": 2653.7999999821186,
+        "ids": "f0,f1,f2,f3,f4"
+      }
+    },
+    {
+      "i": 12,
+      "t": 2788.5,
+      "ack": 2792.199999988079,
+      "marks": [
+        "f0"
+      ],
+      "event": {
+        "t": 2790.7999999821186,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0"
+        ],
+        "action": "Mirando"
+      },
+      "mark": {
+        "t": 2803.699999988079,
+        "ids": "f0"
+      }
+    },
+    {
+      "i": 13,
+      "t": 2937.5999999940395,
+      "ack": 2940.199999988079,
+      "marks": [
+        "f0",
+        "f1",
+        "f2",
+        "f3",
+        "f4"
+      ],
+      "event": {
+        "t": 2938.9000000059605,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0",
+          "f1",
+          "f2",
+          "f3",
+          "f4"
+        ],
+        "action": "Mirando"
+      },
+      "mark": {
+        "t": 2953.199999988079,
+        "ids": "f0,f1,f2,f3,f4"
+      }
+    },
+    {
+      "i": 14,
+      "t": 3082.699999988079,
+      "ack": 3085.0999999940395,
+      "marks": [
+        "f0"
+      ],
+      "event": {
+        "t": 3083.5,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0"
+        ],
+        "action": "Mirando"
+      },
+      "mark": {
+        "t": 3086.5999999940395,
+        "ids": "f0"
+      }
+    },
+    {
+      "i": 15,
+      "t": 3228,
+      "ack": 3230.4000000059605,
+      "marks": [
+        "f0",
+        "f1",
+        "f2",
+        "f3",
+        "f4"
+      ],
+      "event": {
+        "t": 3229,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0",
+          "f1",
+          "f2",
+          "f3",
+          "f4"
+        ],
+        "action": "Mirando"
+      },
+      "mark": {
+        "t": 3236.9000000059605,
+        "ids": "f0,f1,f2,f3,f4"
+      }
+    },
+    {
+      "i": 16,
+      "t": 3373.5999999940395,
+      "ack": 3376.7999999821186,
+      "marks": [
+        "f0"
+      ],
+      "event": {
+        "t": 3375.2999999821186,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0"
+        ],
+        "action": "Mirando"
+      },
+      "mark": {
+        "t": 3386.2999999821186,
+        "ids": "f0"
+      }
+    },
+    {
+      "i": 17,
+      "t": 3519.5,
+      "ack": 3522.0999999940395,
+      "marks": [
+        "f0",
+        "f1",
+        "f2",
+        "f3",
+        "f4"
+      ],
+      "event": {
+        "t": 3521,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0",
+          "f1",
+          "f2",
+          "f3",
+          "f4"
+        ],
+        "action": "Mirando"
+      },
+      "mark": {
+        "t": 3536.9000000059605,
+        "ids": "f0,f1,f2,f3,f4"
+      }
+    },
+    {
+      "i": 18,
+      "t": 3664.0999999940395,
+      "ack": 3666.0999999940395,
+      "marks": [
+        "f0"
+      ],
+      "event": {
+        "t": 3664.9000000059605,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0"
+        ],
+        "action": "Mirando"
+      },
+      "mark": {
+        "t": 3669.7999999821186,
+        "ids": "f0"
+      }
+    },
+    {
+      "i": 19,
+      "t": 3808.9000000059605,
+      "ack": 3810.7999999821186,
+      "marks": [
+        "f0",
+        "f1",
+        "f2",
+        "f3",
+        "f4"
+      ],
+      "event": {
+        "t": 3809.7999999821186,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0",
+          "f1",
+          "f2",
+          "f3",
+          "f4"
+        ],
+        "action": "Mirando"
+      },
+      "mark": {
+        "t": 3820,
+        "ids": "f0,f1,f2,f3,f4"
+      }
+    },
+    {
+      "i": 20,
+      "t": 3955.2999999821186,
+      "ack": 3957.699999988079,
+      "marks": [
+        "f0"
+      ],
+      "event": {
+        "t": 3956.5,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0"
+        ],
+        "action": "Mirando"
+      },
+      "mark": {
+        "t": 3970,
+        "ids": "f0"
+      }
+    },
+    {
+      "i": 21,
+      "t": 4101.0999999940395,
+      "ack": 4103.799999982119,
+      "marks": [
+        "f0",
+        "f1",
+        "f2",
+        "f3",
+        "f4"
+      ],
+      "event": {
+        "t": 4102.5999999940395,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0",
+          "f1",
+          "f2",
+          "f3",
+          "f4"
+        ],
+        "action": "Mirando"
+      },
+      "mark": {
+        "t": 4119.5,
+        "ids": "f0,f1,f2,f3,f4"
+      }
+    },
+    {
+      "i": 22,
+      "t": 4247.5999999940395,
+      "ack": 4250.5999999940395,
+      "marks": [
+        "f0"
+      ],
+      "event": {
+        "t": 4249.299999982119,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0"
+        ],
+        "action": "Mirando"
+      },
+      "mark": {
+        "t": 4253.199999988079,
+        "ids": "f0"
+      }
+    },
+    {
+      "i": 23,
+      "t": 4394,
+      "ack": 4396.9000000059605,
+      "marks": [
+        "f0",
+        "f1",
+        "f2",
+        "f3",
+        "f4"
+      ],
+      "event": {
+        "t": 4395.699999988079,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0",
+          "f1",
+          "f2",
+          "f3",
+          "f4"
+        ],
+        "action": "Mirando"
+      },
+      "mark": {
+        "t": 4403.5,
+        "ids": "f0,f1,f2,f3,f4"
+      }
+    }
+  ],
+  "home": {
+    "inert": 13335,
+    "iframe": 1,
+    "nav": 1649.7999999821186,
+    "slow": [
+      [
+        "/api/rpc",
+        187,
+        497
+      ],
+      [
+        "/api/rpc",
+        186.59999999403954,
+        210465
+      ],
+      [
+        "/assets/inter-latin-wght-normal-Dx4kXJAl.woff2",
+        89.5,
+        48556
+      ],
+      [
+        "/assets/libraries-CO-2L7Bx.js",
+        44.900000005960464,
+        5805
+      ],
+      [
+        "/assets/slides-CTLMXoff.js",
+        44.30000001192093,
+        756
+      ]
+    ],
+    "doc": {
+      "t": 1728.7999999821186,
+      "type": "doc",
+      "id": "b"
+    }
+  },
+  "hits": 5,
+  "search": [],
+  "burst": {
+    "start": 4628.5,
+    "end": 4655,
+    "marks": [
+      "f4"
+    ]
+  },
+  "recovered": {
+    "t": 6227.199999988079,
+    "marks": [],
+    "events": [
+      {
+        "t": 96.69999998807907,
+        "type": "doc",
+        "id": "a"
+      },
+      {
+        "t": 467.90000000596046,
+        "type": "presence",
+        "agent": "Test 0",
+        "frames": [
+          "f0"
+        ],
+        "action": "Diseñando"
+      },
+      {
+        "t": 468.59999999403954,
+        "type": "doc:delta",
+        "id": "a"
+      },
+      {
+        "t": 506,
+        "type": "presence",
+        "agent": "Test 1",
+        "frames": [
+          "f1"
+        ],
+        "action": "Diseñando"
+      },
+      {
+        "t": 507.40000000596046,
+        "type": "presence",
+        "agent": "Test 2",
+        "frames": [
+          "f2"
+        ],
+        "action": "Diseñando"
+      },
+      {
+        "t": 508.59999999403954,
+        "type": "presence",
+        "agent": "Test 3",
+        "frames": [
+          "f3"
+        ],
+        "action": "Diseñando"
+      },
+      {
+        "t": 509.69999998807907,
+        "type": "presence",
+        "agent": "Test 4",
+        "frames": [
+          "f4"
+        ],
+        "action": "Diseñando"
+      },
+      {
+        "t": 510.59999999403954,
+        "type": "doc:delta",
+        "id": "a"
+      },
+      {
+        "t": 876.1999999880791,
+        "type": "presence",
+        "agent": "Search",
+        "frames": [],
+        "action": "Buscando"
+      },
+      {
+        "t": 1032.5,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 1180.5,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0",
+          "f1",
+          "f2",
+          "f3",
+          "f4"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 1327.7999999821186,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 1476.5,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0",
+          "f1",
+          "f2",
+          "f3",
+          "f4"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 1623,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 1769.699999988079,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0",
+          "f1",
+          "f2",
+          "f3",
+          "f4"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 1915.5,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 2060.2999999821186,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0",
+          "f1",
+          "f2",
+          "f3",
+          "f4"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 2206.5,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 2351.9000000059605,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0",
+          "f1",
+          "f2",
+          "f3",
+          "f4"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 2497.2999999821186,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 2642.5,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0",
+          "f1",
+          "f2",
+          "f3",
+          "f4"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 2790.7999999821186,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 2938.9000000059605,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0",
+          "f1",
+          "f2",
+          "f3",
+          "f4"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 3083.5,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 3229,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0",
+          "f1",
+          "f2",
+          "f3",
+          "f4"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 3375.2999999821186,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 3521,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0",
+          "f1",
+          "f2",
+          "f3",
+          "f4"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 3664.9000000059605,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 3809.7999999821186,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0",
+          "f1",
+          "f2",
+          "f3",
+          "f4"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 3956.5,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 4102.5999999940395,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0",
+          "f1",
+          "f2",
+          "f3",
+          "f4"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 4249.299999982119,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 4395.699999988079,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0",
+          "f1",
+          "f2",
+          "f3",
+          "f4"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 4630,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 4631.4000000059605,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f1"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 4632.4000000059605,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f2"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 4632.9000000059605,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f3"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 4633.9000000059605,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f4"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 4634.799999982119,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 4636.9000000059605,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f1"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 4637.699999988079,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f2"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 4638.299999982119,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f3"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 4641.5999999940395,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f4"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 4642.299999982119,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 4642.799999982119,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f1"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 4643.199999988079,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f2"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 4643.699999988079,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f3"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 4644.0999999940395,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f4"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 4644.9000000059605,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 4646.199999988079,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f1"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 4647.5,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f2"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 4649.199999988079,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f3"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 4649.799999982119,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f4"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 4650.199999988079,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f0"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 4650.9000000059605,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f1"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 4651.799999982119,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f2"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 4652.4000000059605,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f3"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 4654.199999988079,
+        "type": "presence",
+        "agent": "Jav Agent",
+        "frames": [
+          "f4"
+        ],
+        "action": "Mirando"
+      },
+      {
+        "t": 6221.299999982119,
+        "type": "doc",
+        "id": "a"
+      }
+    ],
+    "log": [
+      {
+        "t": 1038.199999988079,
+        "ids": "f0"
+      },
+      {
+        "t": 1182.4000000059605,
+        "ids": ""
+      },
+      {
+        "t": 1186.699999988079,
+        "ids": "f0,f1,f2,f3,f4"
+      },
+      {
+        "t": 1328.7999999821186,
+        "ids": ""
+      },
+      {
+        "t": 1336.7999999821186,
+        "ids": "f0"
+      },
+      {
+        "t": 1477.5,
+        "ids": ""
+      },
+      {
+        "t": 1487.2999999821186,
+        "ids": "f0,f1,f2,f3,f4"
+      },
+      {
+        "t": 1624,
+        "ids": ""
+      },
+      {
+        "t": 1636.9000000059605,
+        "ids": "f0"
+      },
+      {
+        "t": 1770.5,
+        "ids": ""
+      },
+      {
+        "t": 1787.9000000059605,
+        "ids": "f0,f1,f2,f3,f4"
+      },
+      {
+        "t": 1916.5,
+        "ids": ""
+      },
+      {
+        "t": 1920.0999999940395,
+        "ids": "f0"
+      },
+      {
+        "t": 2061,
+        "ids": ""
+      },
+      {
+        "t": 2070.4000000059605,
+        "ids": "f0,f1,f2,f3,f4"
+      },
+      {
+        "t": 2207.5,
+        "ids": ""
+      },
+      {
+        "t": 2219.5999999940395,
+        "ids": "f0"
+      },
+      {
+        "t": 2352.7999999821186,
+        "ids": ""
+      },
+      {
+        "t": 2354.2999999821186,
+        "ids": "f0,f1,f2,f3,f4"
+      },
+      {
+        "t": 2498.199999988079,
+        "ids": ""
+      },
+      {
+        "t": 2503.5,
+        "ids": "f0"
+      },
+      {
+        "t": 2643.2999999821186,
+        "ids": ""
+      },
+      {
+        "t": 2653.7999999821186,
+        "ids": "f0,f1,f2,f3,f4"
+      },
+      {
+        "t": 2791.7999999821186,
+        "ids": ""
+      },
+      {
+        "t": 2803.699999988079,
+        "ids": "f0"
+      },
+      {
+        "t": 2939.699999988079,
+        "ids": ""
+      },
+      {
+        "t": 2953.199999988079,
+        "ids": "f0,f1,f2,f3,f4"
+      },
+      {
+        "t": 3084.7999999821186,
+        "ids": ""
+      },
+      {
+        "t": 3086.5999999940395,
+        "ids": "f0"
+      },
+      {
+        "t": 3230.0999999940395,
+        "ids": ""
+      },
+      {
+        "t": 3236.9000000059605,
+        "ids": "f0,f1,f2,f3,f4"
+      },
+      {
+        "t": 3376.4000000059605,
+        "ids": ""
+      },
+      {
+        "t": 3386.2999999821186,
+        "ids": "f0"
+      },
+      {
+        "t": 3521.699999988079,
+        "ids": ""
+      },
+      {
+        "t": 3536.9000000059605,
+        "ids": "f0,f1,f2,f3,f4"
+      },
+      {
+        "t": 3665.7999999821186,
+        "ids": ""
+      },
+      {
+        "t": 3669.7999999821186,
+        "ids": "f0"
+      },
+      {
+        "t": 3810.5,
+        "ids": ""
+      },
+      {
+        "t": 3820,
+        "ids": "f0,f1,f2,f3,f4"
+      },
+      {
+        "t": 3957.4000000059605,
+        "ids": ""
+      },
+      {
+        "t": 3970,
+        "ids": "f0"
+      },
+      {
+        "t": 4103.5,
+        "ids": ""
+      },
+      {
+        "t": 4119.5,
+        "ids": "f0,f1,f2,f3,f4"
+      },
+      {
+        "t": 4250.299999982119,
+        "ids": ""
+      },
+      {
+        "t": 4253.199999988079,
+        "ids": "f0"
+      },
+      {
+        "t": 4396.5,
+        "ids": ""
+      },
+      {
+        "t": 4403.5,
+        "ids": "f0,f1,f2,f3,f4"
+      },
+      {
+        "t": 4630.9000000059605,
+        "ids": ""
+      },
+      {
+        "t": 4636,
+        "ids": "f0"
+      },
+      {
+        "t": 4637.4000000059605,
+        "ids": ""
+      },
+      {
+        "t": 4653.4000000059605,
+        "ids": "f3"
+      },
+      {
+        "t": 4654.799999982119,
+        "ids": ""
+      },
+      {
+        "t": 4669.299999982119,
+        "ids": "f4"
+      },
+      {
+        "t": 5015.699999988079,
+        "ids": ""
+      }
+    ]
+  },
+  "switch": [
+    {
+      "id": "b",
+      "ms": 369.40000000596046
+    },
+    {
+      "id": "a",
+      "ms": 66.40000000596046
+    },
+    {
+      "id": "b",
+      "ms": 307.5
+    },
+    {
+      "id": "a",
+      "ms": 53
+    }
+  ],
+  "errors": 0
+}

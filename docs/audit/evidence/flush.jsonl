@@ -1,0 +1,2 @@
+{"fail":false,"called":[0,1],"persisted":[true,true]}
+{"fail":true,"error":"Error: fallo inducido A","called":[0],"persisted":[false,false]}

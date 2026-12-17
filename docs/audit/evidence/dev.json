@@ -1,0 +1,120 @@
+{
+  "fixture": "pages",
+  "nodes": 13335,
+  "dev": true,
+  "targetZoom": 1.2,
+  "runtime": {
+    "kind": "chrome",
+    "executable": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "editorDir": "/private/tmp/jav-audit.ky71Bbqt/dist",
+    "packaged": false,
+    "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+    "platform": "darwin",
+    "arch": "arm64",
+    "viewport": {
+      "width": 1440,
+      "height": 813,
+      "devicePixelRatio": 1
+    }
+  },
+  "date": "2026-12-15T14:30:36.919Z",
+  "loadMs": 3261,
+  "zoom": 1.2266299724578857,
+  "mountedAtStart": {
+    "roots": 3,
+    "nodes": 5715
+  },
+  "dragTarget": "card-6648",
+  "commitTarget": "text-6642",
+  "heapMB": 70,
+  "results": {
+    "pan": {
+      "wallMs": 3091,
+      "cpu": {
+        "taskMs": 571.1,
+        "scriptMs": 167.6,
+        "styleMs": 17.6,
+        "layoutMs": 15.6
+      },
+      "mainThread": {
+        "script": 370.4,
+        "prePaint": 6.7,
+        "commit": 12.9,
+        "hitTest": 36.2,
+        "style": 17.7,
+        "layout": 14.8,
+        "paint": 169.2,
+        "layerize": 207.8,
+        "gc": 3.7
+      },
+      "frame": {
+        "frames": 210,
+        "p50": 16.7,
+        "p95": 18.7,
+        "max": 22.5,
+        "over33": 0
+      },
+      "taskPerFrameMs": 2.72
+    },
+    "zoom": {
+      "wallMs": 2381,
+      "cpu": {
+        "taskMs": 384.2,
+        "scriptMs": 182.1,
+        "styleMs": 17,
+        "layoutMs": 8.3
+      },
+      "mainThread": {
+        "script": 400,
+        "prePaint": 4,
+        "layerize": 79.7,
+        "commit": 7.5,
+        "hitTest": 12.7,
+        "style": 17,
+        "layout": 7.8,
+        "paint": 58.2,
+        "gc": 4.9
+      },
+      "frame": {
+        "frames": 161,
+        "p50": 16.7,
+        "p95": 19.7,
+        "max": 24.5,
+        "over33": 0
+      },
+      "taskPerFrameMs": 2.39
+    }
+  },
+  "budgets": [
+    {
+      "name": "pan: hilo principal por frame ≤ 4 ms",
+      "value": 2.72,
+      "max": 4,
+      "ok": true
+    },
+    {
+      "name": "zoom: frames > 33 ms ≤ 5",
+      "value": 0,
+      "max": 5,
+      "ok": true
+    },
+    {
+      "name": "drag: JS por movimiento ≤ 1,5 ms",
+      "value": null,
+      "max": 1.5,
+      "ok": null
+    },
+    {
+      "name": "commit (texto): hilo principal del cliente ≤ 16 ms",
+      "value": null,
+      "max": 16,
+      "ok": null
+    },
+    {
+      "name": "commit (color): hilo principal del cliente ≤ 16 ms",
+      "value": null,
+      "max": 16,
+      "ok": null
+    }
+  ]
+}

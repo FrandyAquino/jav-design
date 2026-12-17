@@ -1,0 +1,208 @@
+{
+  "runtime": {
+    "kind": "chrome",
+    "executable": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "editorDir": "/private/tmp/jav-audit.ky71Bbqt/dist",
+    "packaged": false,
+    "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+    "platform": "darwin",
+    "arch": "arm64",
+    "viewport": {
+      "width": 1440,
+      "height": 813,
+      "devicePixelRatio": 1
+    }
+  },
+  "targetZoom": 1,
+  "cpuRate": 1,
+  "motionSamples": [],
+  "states": {
+    "initial": {
+      "selection": [],
+      "root": {
+        "x": 320,
+        "y": 274.5,
+        "w": 400,
+        "h": 260
+      },
+      "child": {
+        "x": 360,
+        "y": 324.5,
+        "w": 220,
+        "h": 120
+      },
+      "overlay": null,
+      "zoom": 1
+    },
+    "before": {
+      "selection": [
+        "drag-root"
+      ],
+      "root": {
+        "x": 320,
+        "y": 274.5,
+        "w": 400,
+        "h": 260
+      },
+      "child": {
+        "x": 360,
+        "y": 324.5,
+        "w": 220,
+        "h": 120
+      },
+      "overlay": {
+        "x": 320,
+        "y": 274.5,
+        "w": 400,
+        "h": 260
+      },
+      "zoom": 1
+    },
+    "pressed": {
+      "selection": [
+        "drag-root"
+      ],
+      "root": {
+        "x": 320,
+        "y": 274.5,
+        "w": 400,
+        "h": 260
+      },
+      "child": {
+        "x": 360,
+        "y": 324.5,
+        "w": 220,
+        "h": 120
+      },
+      "overlay": {
+        "x": 320,
+        "y": 274.5,
+        "w": 400,
+        "h": 260
+      },
+      "zoom": 1
+    },
+    "moved": {
+      "selection": [
+        "drag-root"
+      ],
+      "root": {
+        "x": 390,
+        "y": 309.5,
+        "w": 400,
+        "h": 260
+      },
+      "child": {
+        "x": 430,
+        "y": 359.5,
+        "w": 220,
+        "h": 120
+      },
+      "overlay": {
+        "x": 390,
+        "y": 309.5,
+        "w": 400,
+        "h": 260
+      },
+      "zoom": 1
+    },
+    "beforeForeign": {
+      "selection": [
+        "drag-root"
+      ],
+      "root": {
+        "x": 400,
+        "y": 314.5,
+        "w": 400,
+        "h": 260
+      },
+      "child": {
+        "x": 440,
+        "y": 364.5,
+        "w": 220,
+        "h": 120
+      },
+      "overlay": {
+        "x": 400,
+        "y": 314.5,
+        "w": 400,
+        "h": 260
+      },
+      "zoom": 1
+    },
+    "afterForeign": {
+      "selection": [
+        "drag-root"
+      ],
+      "root": {
+        "x": 400,
+        "y": 314.5,
+        "w": 400,
+        "h": 260
+      },
+      "child": {
+        "x": 440,
+        "y": 364.5,
+        "w": 220,
+        "h": 120
+      },
+      "overlay": {
+        "x": 400,
+        "y": 314.5,
+        "w": 400,
+        "h": 260
+      },
+      "zoom": 1
+    }
+  },
+  "checks": [
+    {
+      "name": "preserva el frame al presionar sobre su contenido",
+      "passed": true
+    },
+    {
+      "name": "mueve el frame completo",
+      "passed": true
+    },
+    {
+      "name": "contorno y frame permanecen unidos",
+      "passed": true
+    },
+    {
+      "name": "un clic sin arrastrar sigue eligiendo el hijo",
+      "passed": true
+    },
+    {
+      "name": "revisión ajena conserva la posición provisional",
+      "passed": true
+    },
+    {
+      "name": "soltar después del cambio ajeno guarda el movimiento",
+      "passed": true
+    },
+    {
+      "name": "un deshacer revierte solo el movimiento",
+      "passed": true
+    },
+    {
+      "name": "deshacer conserva el cambio ajeno",
+      "passed": true
+    },
+    {
+      "name": "Escape cancela sin guardar",
+      "passed": true
+    },
+    {
+      "name": "sin errores JavaScript",
+      "passed": true
+    },
+    {
+      "name": "sin advertencias de sincronización React",
+      "passed": true
+    }
+  ],
+  "errors": [],
+  "console": [],
+  "completed": true,
+  "ok": true
+}

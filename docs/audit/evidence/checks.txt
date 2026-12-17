@@ -1,0 +1,72 @@
+build
+> jav-design@0.1.0 build
+dist/assets/index-E2IVul6U.js                                       1,287.52 kB │ gzip:   410.59 kB
+[INEFFECTIVE_DYNAMIC_IMPORT] src/core/render/googleFonts.ts is dynamically imported by src/editor/services/fonts.ts but also statically imported by src/core/export/exportHtml.ts, src/core/export/exportReact.ts, src/core/export/fonts.ts, src/core/figma/figText.ts, src/core/render/typography.ts, ..., dynamic import will not move module into another chunk.
+✓ built in 814ms
+
+types
+> jav-design@0.1.0 typecheck
+> tsc --noEmit
+
+suite
+> jav-design@0.1.0 test
+ℹ {{{{{{{{…: CPU 59.1 ms; reloj 67.1 ms
+ℹ {"a":"{"…: CPU 48.7 ms; reloj 100.7 ms
+ℹ ```json
+ℹ ````````…: CPU 9.6 ms; reloj 8.2 ms
+ℹ ```aaaaa…: CPU 0.1 ms; reloj 0.1 ms
+ℹ ```     …: CPU 0.4 ms; reloj 0.3 ms
+ℹ {}{}{}{}…: CPU 54.7 ms; reloj 37.4 ms
+ℹ {"a":1}{…: CPU 17.6 ms; reloj 19.2 ms
+ℹ Glifos coincidentes por peso: 400 315.844 px cb301bace88e, 700 330.929 px 4cc07296c63a.
+ℹ {"serializations":2,"serializedBytes":1045974,"peers":12,"nodes":10000}
+ℹ arranque en frío (tsx): online mediana 32.0 ms; hasta respuesta mediana 658.4 ms (n=5)
+✖ launchHeadedChrome persistent:false con un perfil que no es de tempProfile → rechazo sin borrar nada (4.929875ms)
+ℹ tests 5919
+ℹ suites 12
+ℹ pass 5877
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 41
+ℹ todo 0
+ℹ duration_ms 147503.14575
+✖ failing tests:
+✖ launchHeadedChrome persistent:false con un perfil que no es de tempProfile → rechazo sin borrar nada (4.929875ms)
+
+suite2
+> jav-design@0.1.0 test
+ℹ {{{{{{{{…: CPU 63.2 ms; reloj 200.0 ms
+ℹ {"a":"{"…: CPU 47.7 ms; reloj 182.2 ms
+ℹ ```json
+ℹ ````````…: CPU 7.8 ms; reloj 27.3 ms
+ℹ ```aaaaa…: CPU 0.2 ms; reloj 0.1 ms
+ℹ ```     …: CPU 0.2 ms; reloj 0.8 ms
+ℹ {}{}{}{}…: CPU 54.5 ms; reloj 140.7 ms
+ℹ {"a":1}{…: CPU 19.3 ms; reloj 41.5 ms
+ℹ Glifos coincidentes por peso: 400 315.844 px cb301bace88e, 700 330.929 px 4cc07296c63a.
+ℹ {"serializations":2,"serializedBytes":1045974,"peers":12,"nodes":10000}
+ℹ arranque en frío (tsx): online mediana 31.7 ms; hasta respuesta mediana 862.9 ms (n=5)
+ℹ tests 5919
+ℹ suites 12
+ℹ pass 5878
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 41
+ℹ todo 0
+ℹ duration_ms 150840.926375
+
+chrome
+ℹ sin 8f3f28b en el historial: no se compara con la base
+ℹ sin 8f3f28b en el historial: no se compara con la base
+ℹ Chrome/158.0.8127.108 · contextos 2, 2, 3
+ℹ tests 97
+ℹ suites 0
+ℹ pass 97
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 42940.424667
+
+native-build2
+App de escritorio compilada en <isolated>/native/build/desktop

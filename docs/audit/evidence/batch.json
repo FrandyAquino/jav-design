@@ -1,0 +1,99 @@
+{
+  "date": "2026-12-15T14:31:12.339Z",
+  "node": "v24.22.2",
+  "runs": 12,
+  "rows": [
+    {
+      "name": "pages-1k",
+      "nodes": 1089,
+      "megabytesIndented": 0.39,
+      "deltaBytes": 166,
+      "stages": {
+        "applyOps": 0.93,
+        "cloneDocumentData": 0.14,
+        "noOpCompare": 0.29,
+        "createDocumentDelta": 0.51,
+        "createDocumentDeltaRepeat": 0,
+        "applyDocumentDelta": 0.13,
+        "applyDocumentDeltaChained": 0.01,
+        "stringifyIndented": 0.34,
+        "stringifyCompact": 0.15,
+        "sha256": 0.17,
+        "parseCompact": 0.6,
+        "validateDocument": 5.76
+      },
+      "serverPerBatch": 1.73,
+      "serverPerBatchWithCheckpoint": 1.73,
+      "saveBlocking": 0.51
+    },
+    {
+      "name": "pages-13k",
+      "nodes": 13335,
+      "megabytesIndented": 4.7,
+      "deltaBytes": 167,
+      "stages": {
+        "applyOps": 2.24,
+        "cloneDocumentData": 1.35,
+        "noOpCompare": 0.48,
+        "createDocumentDelta": 0.58,
+        "createDocumentDeltaRepeat": 0,
+        "applyDocumentDelta": 1.47,
+        "applyDocumentDeltaChained": 0.01,
+        "stringifyIndented": 4.15,
+        "stringifyCompact": 2.4,
+        "sha256": 2.4,
+        "parseCompact": 3.66,
+        "validateDocument": 63.36
+      },
+      "serverPerBatch": 3.3,
+      "serverPerBatchWithCheckpoint": 3.3,
+      "saveBlocking": 6.55
+    },
+    {
+      "name": "pages-50k",
+      "nodes": 49530,
+      "megabytesIndented": 17.48,
+      "deltaBytes": 167,
+      "stages": {
+        "applyOps": 8.5,
+        "cloneDocumentData": 5.51,
+        "noOpCompare": 0.41,
+        "createDocumentDelta": 0.56,
+        "createDocumentDeltaRepeat": 0,
+        "applyDocumentDelta": 6.91,
+        "applyDocumentDeltaChained": 0.03,
+        "stringifyIndented": 18.76,
+        "stringifyCompact": 7.46,
+        "sha256": 6.65,
+        "parseCompact": 17.65,
+        "validateDocument": 223.14
+      },
+      "serverPerBatch": 9.47,
+      "serverPerBatchWithCheckpoint": 9.47,
+      "saveBlocking": 25.41
+    },
+    {
+      "name": "mixed-15k",
+      "nodes": 14771,
+      "megabytesIndented": 4.66,
+      "deltaBytes": 167,
+      "stages": {
+        "applyOps": 2.49,
+        "cloneDocumentData": 1.89,
+        "noOpCompare": 0.25,
+        "createDocumentDelta": 0.39,
+        "createDocumentDeltaRepeat": 0,
+        "applyDocumentDelta": 1.51,
+        "applyDocumentDeltaChained": 0.03,
+        "stringifyIndented": 4.07,
+        "stringifyCompact": 2.37,
+        "sha256": 1.69,
+        "parseCompact": 3.68,
+        "validateDocument": 63.36
+      },
+      "serverPerBatch": 3.13,
+      "serverPerBatchWithCheckpoint": 3.13,
+      "saveBlocking": 5.76
+    }
+  ]
+}

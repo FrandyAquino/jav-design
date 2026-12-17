@@ -1,0 +1,275 @@
+{
+  "fixture": "mixed",
+  "nodes": 14771,
+  "dev": false,
+  "targetZoom": 1.2,
+  "runtime": {
+    "kind": "chrome",
+    "executable": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "editorDir": "/private/tmp/jav-audit.ky71Bbqt/dist",
+    "packaged": false,
+    "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+    "platform": "darwin",
+    "arch": "arm64",
+    "viewport": {
+      "width": 1440,
+      "height": 813,
+      "devicePixelRatio": 1
+    }
+  },
+  "date": "2026-12-15T14:30:10.703Z",
+  "css": null,
+  "loadMs": 2999,
+  "zoom": 1.3423500061035156,
+  "mountedAtStart": {
+    "roots": 16,
+    "nodes": 14486
+  },
+  "dragTarget": "container-2227",
+  "commitTarget": "text-1281",
+  "cullingAfterPanAway": {
+    "mountedRoots": 1,
+    "visibleRoots": 0,
+    "mountedNodes": 943
+  },
+  "heapMB": 93,
+  "results": {
+    "pan": {
+      "wallMs": 3166,
+      "cpu": {
+        "taskMs": 358.6,
+        "scriptMs": 81,
+        "styleMs": 20.4,
+        "layoutMs": 19.8
+      },
+      "mainThread": {
+        "script": 204.3,
+        "prePaint": 9.3,
+        "layerize": 46.3,
+        "commit": 12.6,
+        "hitTest": 61.2,
+        "style": 20.4,
+        "layout": 19.1,
+        "paint": 61,
+        "gc": 4.6
+      },
+      "frame": {
+        "frames": 215,
+        "p50": 16.7,
+        "p95": 18.1,
+        "max": 33.7,
+        "over33": 1
+      },
+      "taskPerFrameMs": 1.67
+    },
+    "zoom": {
+      "wallMs": 2176,
+      "cpu": {
+        "taskMs": 342.7,
+        "scriptMs": 115.3,
+        "styleMs": 35.7,
+        "layoutMs": 15.8
+      },
+      "mainThread": {
+        "script": 306.6,
+        "prePaint": 8,
+        "layerize": 44.1,
+        "commit": 14.6,
+        "hitTest": 64.3,
+        "style": 35.7,
+        "layout": 15.2,
+        "paint": 42.2,
+        "gc": 3.5
+      },
+      "frame": {
+        "frames": 141,
+        "p50": 16.7,
+        "p95": 19.4,
+        "max": 44.8,
+        "over33": 2
+      },
+      "taskPerFrameMs": 2.43
+    },
+    "hover": {
+      "wallMs": 2032,
+      "cpu": {
+        "taskMs": 217.3,
+        "scriptMs": 49.1,
+        "styleMs": 2.6,
+        "layoutMs": 11.1
+      },
+      "mainThread": {
+        "prePaint": 3.4,
+        "hitTest": 68.2,
+        "script": 104.2,
+        "style": 2.6,
+        "layout": 10.7,
+        "paint": 26,
+        "layerize": 33.6,
+        "commit": 8.2
+      },
+      "frame": {
+        "frames": 139,
+        "p50": 16.7,
+        "p95": 17.1,
+        "max": 17.3,
+        "over33": 0
+      },
+      "taskPerFrameMs": 1.56
+    },
+    "select": {
+      "wallMs": 331,
+      "cpu": {
+        "taskMs": 40,
+        "scriptMs": 14.8,
+        "styleMs": 8.2,
+        "layoutMs": 2.8
+      },
+      "mainThread": {
+        "prePaint": 0.9,
+        "hitTest": 5.3,
+        "script": 32.4,
+        "style": 8.5,
+        "layout": 2.8,
+        "paint": 2.2,
+        "layerize": 2.4,
+        "commit": 0.7
+      },
+      "frame": {
+        "frames": 21,
+        "p50": 16.7,
+        "p95": 17.3,
+        "max": 19.9,
+        "over33": 0
+      },
+      "taskPerFrameMs": 1.9
+    },
+    "drag": {
+      "wallMs": 1948,
+      "cpu": {
+        "taskMs": 189.5,
+        "scriptMs": 60.4,
+        "styleMs": 11,
+        "layoutMs": 27.8
+      },
+      "mainThread": {
+        "prePaint": 5.5,
+        "hitTest": 4.6,
+        "script": 175.6,
+        "style": 11,
+        "layout": 27.4,
+        "paint": 29.7,
+        "layerize": 47.6,
+        "commit": 7.3
+      },
+      "frame": {
+        "frames": 129,
+        "p50": 16.7,
+        "p95": 17,
+        "max": 17.6,
+        "over33": 0
+      },
+      "taskPerFrameMs": 1.47,
+      "extra": {
+        "movesPerGesture": 90
+      }
+    },
+    "commit-text": {
+      "wallMs": 781,
+      "cpu": {
+        "taskMs": 242,
+        "scriptMs": 149.2,
+        "styleMs": 1.8,
+        "layoutMs": 5.1
+      },
+      "mainThread": {
+        "script": 170.2,
+        "prePaint": 2.2,
+        "layerize": 13.5,
+        "commit": 2.1,
+        "style": 1.8,
+        "layout": 5,
+        "paint": 9.6,
+        "hitTest": 17.8,
+        "gc": 7.1
+      },
+      "frame": {
+        "frames": 53,
+        "p50": 16.6,
+        "p95": 17.7,
+        "max": 24.9,
+        "over33": 0
+      },
+      "taskPerFrameMs": 4.57,
+      "extra": {
+        "commits": 20,
+        "rpcMedianMs": 6.3,
+        "rectReadsPerCommit": 21
+      }
+    },
+    "commit-color": {
+      "wallMs": 698,
+      "cpu": {
+        "taskMs": 155.4,
+        "scriptMs": 128.7,
+        "styleMs": 1.8,
+        "layoutMs": 0
+      },
+      "mainThread": {
+        "script": 139.8,
+        "style": 1.8,
+        "prePaint": 0.6,
+        "paint": 9,
+        "layerize": 1.4,
+        "commit": 2,
+        "hitTest": 0.7,
+        "gc": 2
+      },
+      "frame": {
+        "frames": 45,
+        "p50": 16.7,
+        "p95": 16.9,
+        "max": 17,
+        "over33": 0
+      },
+      "taskPerFrameMs": 3.45,
+      "extra": {
+        "commits": 20,
+        "rpcMedianMs": 5.3,
+        "rectReadsPerCommit": 17
+      }
+    }
+  },
+  "budgets": [
+    {
+      "name": "pan: hilo principal por frame ≤ 4 ms",
+      "value": 1.67,
+      "max": 4,
+      "ok": true
+    },
+    {
+      "name": "zoom: frames > 33 ms ≤ 5",
+      "value": 2,
+      "max": 5,
+      "ok": true
+    },
+    {
+      "name": "drag: JS por movimiento ≤ 1,5 ms",
+      "value": 0.67,
+      "max": 1.5,
+      "ok": true
+    },
+    {
+      "name": "commit (texto): hilo principal del cliente ≤ 16 ms",
+      "value": 12.1,
+      "max": 16,
+      "ok": true
+    },
+    {
+      "name": "commit (color): hilo principal del cliente ≤ 16 ms",
+      "value": 7.77,
+      "max": 16,
+      "ok": true
+    }
+  ]
+}

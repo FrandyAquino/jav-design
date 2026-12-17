@@ -1,0 +1,418 @@
+{
+  "commit": "485ce76b3d289bb04a96e0483dd20826df58c1d5",
+  "total": 2141,
+  "groups": {
+    "desktop": {
+      "files": 17,
+      "lines": 3911,
+      "tests": 0
+    },
+    "extension": {
+      "files": 13,
+      "lines": 3986,
+      "tests": 0
+    },
+    "scripts": {
+      "files": 212,
+      "lines": 61924,
+      "tests": 0
+    },
+    "src/core": {
+      "files": 406,
+      "lines": 74264,
+      "tests": 0
+    },
+    "src/editor": {
+      "files": 182,
+      "lines": 23747,
+      "tests": 0
+    },
+    "src/editor/features/agent": {
+      "files": 62,
+      "lines": 8587,
+      "tests": 0
+    },
+    "src/editor/features/assets": {
+      "files": 11,
+      "lines": 1659,
+      "tests": 0
+    },
+    "src/editor/features/branches": {
+      "files": 1,
+      "lines": 86,
+      "tests": 0
+    },
+    "src/editor/features/canvas": {
+      "files": 78,
+      "lines": 9514,
+      "tests": 0
+    },
+    "src/editor/features/capture": {
+      "files": 13,
+      "lines": 2709,
+      "tests": 0
+    },
+    "src/editor/features/code": {
+      "files": 4,
+      "lines": 435,
+      "tests": 0
+    },
+    "src/editor/features/codeLayers": {
+      "files": 3,
+      "lines": 134,
+      "tests": 0
+    },
+    "src/editor/features/collaboration": {
+      "files": 3,
+      "lines": 105,
+      "tests": 0
+    },
+    "src/editor/features/commands": {
+      "files": 5,
+      "lines": 933,
+      "tests": 0
+    },
+    "src/editor/features/comments": {
+      "files": 3,
+      "lines": 178,
+      "tests": 0
+    },
+    "src/editor/features/creative": {
+      "files": 5,
+      "lines": 226,
+      "tests": 0
+    },
+    "src/editor/features/data": {
+      "files": 3,
+      "lines": 104,
+      "tests": 0
+    },
+    "src/editor/features/documents": {
+      "files": 5,
+      "lines": 502,
+      "tests": 0
+    },
+    "src/editor/features/drawing": {
+      "files": 2,
+      "lines": 105,
+      "tests": 0
+    },
+    "src/editor/features/handoff": {
+      "files": 4,
+      "lines": 348,
+      "tests": 0
+    },
+    "src/editor/features/history": {
+      "files": 4,
+      "lines": 515,
+      "tests": 0
+    },
+    "src/editor/features/home": {
+      "files": 7,
+      "lines": 571,
+      "tests": 0
+    },
+    "src/editor/features/import": {
+      "files": 1,
+      "lines": 249,
+      "tests": 0
+    },
+    "src/editor/features/inspector": {
+      "files": 56,
+      "lines": 9131,
+      "tests": 0
+    },
+    "src/editor/features/layers": {
+      "files": 17,
+      "lines": 2121,
+      "tests": 0
+    },
+    "src/editor/features/libraries": {
+      "files": 9,
+      "lines": 1801,
+      "tests": 0
+    },
+    "src/editor/features/motion": {
+      "files": 4,
+      "lines": 782,
+      "tests": 0
+    },
+    "src/editor/features/overview": {
+      "files": 2,
+      "lines": 88,
+      "tests": 0
+    },
+    "src/editor/features/plugins": {
+      "files": 1,
+      "lines": 60,
+      "tests": 0
+    },
+    "src/editor/features/prototype": {
+      "files": 7,
+      "lines": 413,
+      "tests": 0
+    },
+    "src/editor/features/registries": {
+      "files": 6,
+      "lines": 248,
+      "tests": 0
+    },
+    "src/editor/features/responsive": {
+      "files": 1,
+      "lines": 59,
+      "tests": 0
+    },
+    "src/editor/features/settings": {
+      "files": 4,
+      "lines": 271,
+      "tests": 0
+    },
+    "src/editor/features/share": {
+      "files": 3,
+      "lines": 301,
+      "tests": 0
+    },
+    "src/editor/features/slides": {
+      "files": 21,
+      "lines": 2381,
+      "tests": 0
+    },
+    "src/editor/features/teams": {
+      "files": 4,
+      "lines": 406,
+      "tests": 0
+    },
+    "src/editor/features/whiteboard": {
+      "files": 3,
+      "lines": 202,
+      "tests": 0
+    },
+    "src/server": {
+      "files": 187,
+      "lines": 43270,
+      "tests": 0
+    },
+    "tests": {
+      "files": 772,
+      "lines": 124777,
+      "tests": 699
+    }
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": {
+      "spec": "^5.3.0",
+      "installed": "5.3.0",
+      "locked": "5.3.0"
+    },
+    "@modelcontextprotocol/sdk": {
+      "spec": "^1.32.2",
+      "installed": "1.32.2",
+      "locked": "1.32.2"
+    },
+    "@radix-ui/react-dialog": {
+      "spec": "^1.3.1",
+      "installed": "1.3.1",
+      "locked": "1.3.1"
+    },
+    "@radix-ui/react-popover": {
+      "spec": "^1.3.1",
+      "installed": "1.3.1",
+      "locked": "1.3.1"
+    },
+    "@radix-ui/react-switch": {
+      "spec": "^1.4.1",
+      "installed": "1.4.1",
+      "locked": "1.4.1"
+    },
+    "@radix-ui/react-tabs": {
+      "spec": "^1.2.1",
+      "installed": "1.2.1",
+      "locked": "1.2.1"
+    },
+    "esbuild-wasm": {
+      "spec": "0.28.2",
+      "installed": "0.28.2",
+      "locked": "0.28.2"
+    },
+    "gifenc": {
+      "spec": "1.0.3",
+      "installed": "1.0.3",
+      "locked": "1.0.3"
+    },
+    "html-to-image": {
+      "spec": "^1.11.13",
+      "installed": "1.11.13",
+      "locked": "1.11.13"
+    },
+    "lottie-web": {
+      "spec": "5.13.0",
+      "installed": "5.13.0",
+      "locked": "5.13.0"
+    },
+    "lucide-react": {
+      "spec": "^1.62.0",
+      "installed": "1.62.0",
+      "locked": "1.62.0"
+    },
+    "mediabunny": {
+      "spec": "1.65.2",
+      "installed": "1.65.2",
+      "locked": "1.65.2"
+    },
+    "motion": {
+      "spec": "^14.14.0",
+      "installed": "14.14.0",
+      "locked": "14.14.0"
+    },
+    "onnxruntime-web": {
+      "spec": "1.30.0",
+      "installed": "1.30.0",
+      "locked": "1.30.0"
+    },
+    "polygon-clipping": {
+      "spec": "0.15.7",
+      "installed": "0.15.7",
+      "locked": "0.15.7"
+    },
+    "pptxgenjs": {
+      "spec": "4.0.1",
+      "installed": "4.0.1",
+      "locked": "4.0.1"
+    },
+    "react": {
+      "spec": "^19.3.1",
+      "installed": "19.3.1",
+      "locked": "19.3.1"
+    },
+    "react-dom": {
+      "spec": "^19.3.1",
+      "installed": "19.3.1",
+      "locked": "19.3.1"
+    },
+    "ws": {
+      "spec": "^8.22.0",
+      "installed": "8.22.0",
+      "locked": "8.22.0"
+    },
+    "zod": {
+      "spec": "^4.6.7",
+      "installed": "4.6.7",
+      "locked": "4.6.7"
+    },
+    "zustand": {
+      "spec": "^5.0.16",
+      "installed": "5.0.16",
+      "locked": "5.0.16"
+    },
+    "@eslint/js": {
+      "spec": "10.0.1",
+      "installed": "10.0.1",
+      "locked": "10.0.1"
+    },
+    "@material-symbols/svg-400": {
+      "spec": "0.48.0",
+      "installed": "0.48.0",
+      "locked": "0.48.0"
+    },
+    "@phosphor-icons/core": {
+      "spec": "2.1.1",
+      "installed": "2.1.1",
+      "locked": "2.1.1"
+    },
+    "@phosphor-icons/react": {
+      "spec": "2.1.10",
+      "installed": "2.1.10",
+      "locked": "2.1.10"
+    },
+    "@tailwindcss/vite": {
+      "spec": "^4.3.3",
+      "installed": "4.3.3",
+      "locked": "4.3.3"
+    },
+    "@types/node": {
+      "spec": "^26.6.5",
+      "installed": "26.6.5",
+      "locked": "26.6.5"
+    },
+    "@types/react": {
+      "spec": "^19.3.0",
+      "installed": "19.3.0",
+      "locked": "19.3.0"
+    },
+    "@types/react-dom": {
+      "spec": "^19.3.0",
+      "installed": "19.3.0",
+      "locked": "19.3.0"
+    },
+    "@types/ws": {
+      "spec": "^8.18.2",
+      "installed": "8.18.2",
+      "locked": "8.18.2"
+    },
+    "@typescript/native": {
+      "spec": "npm:typescript@^7.0.2",
+      "installed": "7.0.2",
+      "locked": "7.0.2"
+    },
+    "@vitejs/plugin-react": {
+      "spec": "^6.1.2",
+      "installed": "6.1.2",
+      "locked": "6.1.2"
+    },
+    "concurrently": {
+      "spec": "^10.0.6",
+      "installed": "10.0.6",
+      "locked": "10.0.6"
+    },
+    "electron": {
+      "spec": "44.10.0",
+      "installed": "44.10.0",
+      "locked": "44.10.0"
+    },
+    "electron-builder": {
+      "spec": "26.17.0",
+      "installed": "26.17.0",
+      "locked": "26.17.0"
+    },
+    "esbuild": {
+      "spec": "0.28.2",
+      "installed": "0.28.2",
+      "locked": "0.28.2"
+    },
+    "eslint": {
+      "spec": "10.15.0",
+      "installed": "10.15.0",
+      "locked": "10.15.0"
+    },
+    "eslint-plugin-react-hooks": {
+      "spec": "7.1.1",
+      "installed": "7.1.1",
+      "locked": "7.1.1"
+    },
+    "tailwindcss": {
+      "spec": "^4.3.3",
+      "installed": "4.3.3",
+      "locked": "4.3.3"
+    },
+    "tsx": {
+      "spec": "^4.23.15",
+      "installed": "4.23.15",
+      "locked": "4.23.15"
+    },
+    "typescript": {
+      "spec": "npm:@typescript/typescript6@6.0.2",
+      "installed": "6.0.2",
+      "locked": "6.0.2"
+    },
+    "typescript-eslint": {
+      "spec": "8.72.2",
+      "installed": "8.72.2",
+      "locked": "8.72.2"
+    },
+    "vite": {
+      "spec": "^8.3.5",
+      "installed": "8.3.5",
+      "locked": "8.3.5"
+    }
+  }
+}

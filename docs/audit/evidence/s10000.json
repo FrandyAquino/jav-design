@@ -1,0 +1,424 @@
+{
+  "n": 10000,
+  "harnessMs": 1165.3502919999955,
+  "cold": {
+    "ms": 4348.9000000059605,
+    "mounted": 10000,
+    "dom": 13979,
+    "lt": [
+      83,
+      193
+    ],
+    "net": [
+      41,
+      2203222,
+      2190922
+    ],
+    "dpr": 1,
+    "doc": {
+      "t": 4264.799999982119,
+      "kind": "doc",
+      "bytes": 959496
+    },
+    "zoom": 0.05000000074505806
+  },
+  "warm": {
+    "ms": 298.5,
+    "mounted": 10000,
+    "dom": 13979,
+    "lt": [
+      168,
+      67
+    ],
+    "net": [
+      40,
+      600,
+      2170859
+    ],
+    "dpr": 1,
+    "doc": {
+      "t": 63.400000005960464,
+      "kind": "doc",
+      "bytes": 959496
+    },
+    "zoom": 0.05000000074505806
+  },
+  "heapStart": 127.8,
+  "work": {
+    "mounted": 1000,
+    "dom": 3011,
+    "lt": [
+      168,
+      67
+    ],
+    "net": [
+      40,
+      600,
+      2170859
+    ],
+    "dpr": 1,
+    "doc": {
+      "t": 63.400000005960464,
+      "kind": "doc",
+      "bytes": 959496
+    },
+    "zoom": 1.0042799711227417
+  },
+  "pan": {
+    "frame": {
+      "n": 117,
+      "p50": 16.69999998807907,
+      "p95": 17.80000001192093,
+      "max": 18.400000005960464,
+      "over33": 0
+    },
+    "long": [],
+    "rpc": {
+      "n": 0,
+      "over33": 0
+    },
+    "events": []
+  },
+  "parallel": {
+    "frame": {
+      "n": 102,
+      "p50": 16.599999994039536,
+      "p95": 18.5,
+      "max": 20.099999994039536,
+      "over33": 0
+    },
+    "long": [],
+    "rpc": {
+      "n": 25,
+      "p50": 2.7846670000144513,
+      "p95": 6.911166999998386,
+      "max": 57.26891699999396,
+      "over33": 1
+    },
+    "events": [
+      {
+        "t": 4258.9000000059605,
+        "kind": "presence",
+        "frames": 1,
+        "agent": "Fixture 0",
+        "bytes": 198
+      },
+      {
+        "t": 4264.100000023842,
+        "kind": "doc:delta",
+        "bytes": 316
+      },
+      {
+        "t": 4302.300000011921,
+        "kind": "presence",
+        "frames": 1,
+        "agent": "Fixture 1",
+        "bytes": 198
+      },
+      {
+        "t": 4306.200000017881,
+        "kind": "doc:delta",
+        "bytes": 316
+      },
+      {
+        "t": 4343.100000023842,
+        "kind": "presence",
+        "frames": 1,
+        "agent": "Fixture 2",
+        "bytes": 198
+      },
+      {
+        "t": 4345,
+        "kind": "doc:delta",
+        "bytes": 316
+      },
+      {
+        "t": 4384.300000011921,
+        "kind": "presence",
+        "frames": 1,
+        "agent": "Fixture 3",
+        "bytes": 198
+      },
+      {
+        "t": 4386.200000017881,
+        "kind": "doc:delta",
+        "bytes": 316
+      },
+      {
+        "t": 4424.800000011921,
+        "kind": "presence",
+        "frames": 1,
+        "agent": "Fixture 4",
+        "bytes": 198
+      },
+      {
+        "t": 4427.100000023842,
+        "kind": "doc:delta",
+        "bytes": 316
+      },
+      {
+        "t": 4464.4000000059605,
+        "kind": "presence",
+        "frames": 1,
+        "agent": "Fixture 0",
+        "bytes": 198
+      },
+      {
+        "t": 4465.9000000059605,
+        "kind": "doc:delta",
+        "bytes": 316
+      },
+      {
+        "t": 4504.4000000059605,
+        "kind": "presence",
+        "frames": 1,
+        "agent": "Fixture 1",
+        "bytes": 198
+      },
+      {
+        "t": 4506,
+        "kind": "doc:delta",
+        "bytes": 316
+      },
+      {
+        "t": 4543.5,
+        "kind": "presence",
+        "frames": 1,
+        "agent": "Fixture 2",
+        "bytes": 198
+      },
+      {
+        "t": 4545.200000017881,
+        "kind": "doc:delta",
+        "bytes": 316
+      },
+      {
+        "t": 4583.600000023842,
+        "kind": "presence",
+        "frames": 1,
+        "agent": "Fixture 3",
+        "bytes": 198
+      },
+      {
+        "t": 4585.300000011921,
+        "kind": "doc:delta",
+        "bytes": 316
+      },
+      {
+        "t": 4623.9000000059605,
+        "kind": "presence",
+        "frames": 1,
+        "agent": "Fixture 4",
+        "bytes": 198
+      },
+      {
+        "t": 4625.300000011921,
+        "kind": "doc:delta",
+        "bytes": 317
+      },
+      {
+        "t": 4662.9000000059605,
+        "kind": "presence",
+        "frames": 1,
+        "agent": "Fixture 0",
+        "bytes": 198
+      },
+      {
+        "t": 4664.600000023842,
+        "kind": "doc:delta",
+        "bytes": 319
+      },
+      {
+        "t": 4701.200000017881,
+        "kind": "presence",
+        "frames": 1,
+        "agent": "Fixture 1",
+        "bytes": 198
+      },
+      {
+        "t": 4702.700000017881,
+        "kind": "doc:delta",
+        "bytes": 319
+      },
+      {
+        "t": 4739.9000000059605,
+        "kind": "presence",
+        "frames": 1,
+        "agent": "Fixture 2",
+        "bytes": 198
+      },
+      {
+        "t": 4741.600000023842,
+        "kind": "doc:delta",
+        "bytes": 319
+      },
+      {
+        "t": 4779.200000017881,
+        "kind": "presence",
+        "frames": 1,
+        "agent": "Fixture 3",
+        "bytes": 198
+      },
+      {
+        "t": 4780.600000023842,
+        "kind": "doc:delta",
+        "bytes": 319
+      },
+      {
+        "t": 4818.700000017881,
+        "kind": "presence",
+        "frames": 1,
+        "agent": "Fixture 4",
+        "bytes": 198
+      },
+      {
+        "t": 4820,
+        "kind": "doc:delta",
+        "bytes": 319
+      },
+      {
+        "t": 4857.300000011921,
+        "kind": "presence",
+        "frames": 1,
+        "agent": "Fixture 0",
+        "bytes": 198
+      },
+      {
+        "t": 4859,
+        "kind": "doc:delta",
+        "bytes": 319
+      },
+      {
+        "t": 4896,
+        "kind": "presence",
+        "frames": 1,
+        "agent": "Fixture 1",
+        "bytes": 198
+      },
+      {
+        "t": 4897.4000000059605,
+        "kind": "doc:delta",
+        "bytes": 319
+      },
+      {
+        "t": 4934.800000011921,
+        "kind": "presence",
+        "frames": 1,
+        "agent": "Fixture 2",
+        "bytes": 198
+      },
+      {
+        "t": 4936.600000023842,
+        "kind": "doc:delta",
+        "bytes": 319
+      },
+      {
+        "t": 4973.100000023842,
+        "kind": "presence",
+        "frames": 1,
+        "agent": "Fixture 3",
+        "bytes": 198
+      },
+      {
+        "t": 4974.5,
+        "kind": "doc:delta",
+        "bytes": 319
+      },
+      {
+        "t": 5011.800000011921,
+        "kind": "presence",
+        "frames": 1,
+        "agent": "Fixture 4",
+        "bytes": 198
+      },
+      {
+        "t": 5013.300000011921,
+        "kind": "doc:delta",
+        "bytes": 319
+      },
+      {
+        "t": 5050.600000023842,
+        "kind": "presence",
+        "frames": 1,
+        "agent": "Fixture 0",
+        "bytes": 198
+      },
+      {
+        "t": 5052.200000017881,
+        "kind": "doc:delta",
+        "bytes": 319
+      },
+      {
+        "t": 5093.300000011921,
+        "kind": "presence",
+        "frames": 1,
+        "agent": "Fixture 1",
+        "bytes": 198
+      },
+      {
+        "t": 5095.800000011921,
+        "kind": "doc:delta",
+        "bytes": 319
+      },
+      {
+        "t": 5134.4000000059605,
+        "kind": "presence",
+        "frames": 1,
+        "agent": "Fixture 2",
+        "bytes": 198
+      },
+      {
+        "t": 5135.9000000059605,
+        "kind": "doc:delta",
+        "bytes": 319
+      },
+      {
+        "t": 5173.9000000059605,
+        "kind": "presence",
+        "frames": 1,
+        "agent": "Fixture 3",
+        "bytes": 198
+      },
+      {
+        "t": 5175.5,
+        "kind": "doc:delta",
+        "bytes": 319
+      },
+      {
+        "t": 5213.700000017881,
+        "kind": "presence",
+        "frames": 1,
+        "agent": "Fixture 4",
+        "bytes": 198
+      },
+      {
+        "t": 5215.9000000059605,
+        "kind": "doc:delta",
+        "bytes": 319
+      }
+    ]
+  },
+  "repeat": {
+    "frame": {
+      "n": 102,
+      "p50": 16.69999998807907,
+      "p95": 17.599999994039536,
+      "max": 18.200000017881393,
+      "over33": 0
+    },
+    "long": [],
+    "rpc": {
+      "n": 0,
+      "over33": 0
+    },
+    "events": []
+  },
+  "undo": {
+    "undone": true
+  },
+  "redo": {
+    "redone": true
+  },
+  "heapEnd": 87.7,
+  "errors": 0
+}

@@ -1,0 +1,562 @@
+{
+  "processes": [
+    {
+      "i": 0,
+      "agent": "Bruno · Diseñador",
+      "init": 1797347008470,
+      "chars": 5083,
+      "ready": 1797347008999,
+      "returned": 1797347009080,
+      "closed": 1797347009140
+    },
+    {
+      "i": 1,
+      "agent": "Milo · Diseñador",
+      "init": 1797347010508,
+      "chars": 5083,
+      "ready": 1797347011332,
+      "returned": 1797347011486,
+      "closed": 1797347011559
+    },
+    {
+      "i": 2,
+      "agent": "Leo · Diseñador",
+      "init": 1797347010511,
+      "chars": 5083,
+      "ready": 1797347011374,
+      "returned": 1797347011458,
+      "closed": 1797347011531
+    },
+    {
+      "i": 3,
+      "agent": "Teo · Diseñador",
+      "init": 1797347010499,
+      "chars": 5083,
+      "ready": 1797347011412,
+      "returned": 1797347011542,
+      "closed": 1797347011599
+    },
+    {
+      "i": 4,
+      "agent": "Lía · Diseñador",
+      "init": 1797347010544,
+      "chars": 5083,
+      "ready": 1797347011453,
+      "returned": 1797347011569,
+      "closed": 1797347011623
+    },
+    {
+      "i": 5,
+      "agent": "Alba · Diseñador",
+      "init": 1797347010507,
+      "chars": 5083,
+      "ready": 1797347011341,
+      "returned": 1797347011504,
+      "closed": 1797347011580
+    }
+  ],
+  "errors": 0,
+  "trace": [
+    {
+      "type": "send",
+      "id": "panel-0",
+      "at": 25091.69999998808
+    },
+    {
+      "at": 25099,
+      "type": "agent:thread",
+      "id": "tmxou034z",
+      "status": "running"
+    },
+    {
+      "at": 25100.59999999404,
+      "type": "agent:started",
+      "thread": "tmxou034z",
+      "id": "panel-0"
+    },
+    {
+      "at": 25594.69999998808,
+      "type": "agent:thread-delta",
+      "id": "tmxou034z"
+    },
+    {
+      "at": 26122.5,
+      "type": "agent:thread-delta",
+      "id": "tmxou034z"
+    },
+    {
+      "at": 26182.09999999404,
+      "type": "agent:thread-delta",
+      "id": "tmxou034z"
+    },
+    {
+      "at": 26192.80000001192,
+      "type": "agent:thread-delta",
+      "id": "tmxou034z"
+    },
+    {
+      "at": 26193.80000001192,
+      "type": "presence",
+      "agent": "Bruno · Diseñador",
+      "frames": [
+        "audit-0"
+      ]
+    },
+    {
+      "at": 26196.30000001192,
+      "type": "doc:delta",
+      "id": "audit"
+    },
+    {
+      "at": 26203.69999998808,
+      "id": "audit-0",
+      "type": "dom"
+    },
+    {
+      "at": 26204.19999998808,
+      "type": "agent:thread-delta",
+      "id": "tmxou034z"
+    },
+    {
+      "at": 26225.69999998808,
+      "id": "audit-0",
+      "type": "raf2"
+    },
+    {
+      "at": 26264.69999998808,
+      "type": "agent:thread-delta",
+      "id": "tmxou034z"
+    },
+    {
+      "at": 26265.19999998808,
+      "type": "agent:thread-delta",
+      "id": "tmxou034z"
+    },
+    {
+      "at": 26282.5,
+      "type": "agent:thread-delta",
+      "id": "tmxou034z",
+      "status": "idle"
+    },
+    {
+      "at": 26286.09999999404,
+      "type": "agent:thread-delta",
+      "id": "tmxou034z"
+    },
+    {
+      "type": "send",
+      "id": "panel-1",
+      "at": 27043.90000000596
+    },
+    {
+      "type": "send",
+      "id": "panel-2",
+      "at": 27043.90000000596
+    },
+    {
+      "type": "send",
+      "id": "panel-3",
+      "at": 27043.90000000596
+    },
+    {
+      "type": "send",
+      "id": "panel-4",
+      "at": 27043.90000000596
+    },
+    {
+      "type": "send",
+      "id": "panel-5",
+      "at": 27043.90000000596
+    },
+    {
+      "at": 27061,
+      "type": "agent:thread",
+      "id": "tmxou04n5",
+      "status": "running"
+    },
+    {
+      "at": 27062.80000001192,
+      "type": "agent:started",
+      "thread": "tmxou04n5",
+      "id": "panel-1"
+    },
+    {
+      "at": 27065,
+      "type": "agent:thread",
+      "id": "tmxou04no",
+      "status": "running"
+    },
+    {
+      "at": 27066.19999998808,
+      "type": "agent:thread",
+      "id": "tmxou04no1",
+      "status": "running"
+    },
+    {
+      "at": 27067.69999998808,
+      "type": "agent:thread",
+      "id": "tmxou04no2",
+      "status": "running"
+    },
+    {
+      "at": 27068.90000000596,
+      "type": "agent:thread",
+      "id": "tmxou04no3",
+      "status": "running"
+    },
+    {
+      "at": 27069.19999998808,
+      "type": "agent:started",
+      "thread": "tmxou04no",
+      "id": "panel-2"
+    },
+    {
+      "at": 27069.19999998808,
+      "type": "agent:started",
+      "thread": "tmxou04no1",
+      "id": "panel-3"
+    },
+    {
+      "at": 27069.19999998808,
+      "type": "agent:started",
+      "thread": "tmxou04no2",
+      "id": "panel-4"
+    },
+    {
+      "at": 27069.19999998808,
+      "type": "agent:started",
+      "thread": "tmxou04no3",
+      "id": "panel-5"
+    },
+    {
+      "at": 27622.59999999404,
+      "type": "agent:thread-delta",
+      "id": "tmxou04no1"
+    },
+    {
+      "at": 27631.09999999404,
+      "type": "agent:thread-delta",
+      "id": "tmxou04no3"
+    },
+    {
+      "at": 27632,
+      "type": "agent:thread-delta",
+      "id": "tmxou04n5"
+    },
+    {
+      "at": 27634.59999999404,
+      "type": "agent:thread-delta",
+      "id": "tmxou04no"
+    },
+    {
+      "at": 27668.80000001192,
+      "type": "agent:thread-delta",
+      "id": "tmxou04no2"
+    },
+    {
+      "at": 28455.90000000596,
+      "type": "agent:thread-delta",
+      "id": "tmxou04n5"
+    },
+    {
+      "at": 28465.19999998808,
+      "type": "agent:thread-delta",
+      "id": "tmxou04no3"
+    },
+    {
+      "at": 28497.90000000596,
+      "type": "agent:thread-delta",
+      "id": "tmxou04no"
+    },
+    {
+      "at": 28535.90000000596,
+      "type": "agent:thread-delta",
+      "id": "tmxou04no1"
+    },
+    {
+      "at": 28560.09999999404,
+      "type": "agent:thread-delta",
+      "id": "tmxou04no"
+    },
+    {
+      "at": 28572.30000001192,
+      "type": "agent:thread-delta",
+      "id": "tmxou04no"
+    },
+    {
+      "at": 28574,
+      "type": "presence",
+      "agent": "Leo · Diseñador",
+      "frames": [
+        "audit-2"
+      ]
+    },
+    {
+      "at": 28579.09999999404,
+      "type": "agent:thread-delta",
+      "id": "tmxou04n5"
+    },
+    {
+      "at": 28600.69999998808,
+      "type": "agent:thread-delta",
+      "id": "tmxou04n5"
+    },
+    {
+      "at": 28601.59999999404,
+      "type": "presence",
+      "agent": "Milo · Diseñador",
+      "frames": [
+        "audit-1"
+      ]
+    },
+    {
+      "at": 28603.5,
+      "type": "agent:thread-delta",
+      "id": "tmxou04no2"
+    },
+    {
+      "at": 28603.69999998808,
+      "type": "agent:thread-delta",
+      "id": "tmxou04no"
+    },
+    {
+      "at": 28605.80000001192,
+      "type": "agent:thread-delta",
+      "id": "tmxou04no3"
+    },
+    {
+      "at": 28616.19999998808,
+      "type": "agent:thread-delta",
+      "id": "tmxou04no3"
+    },
+    {
+      "at": 28616.69999998808,
+      "type": "presence",
+      "agent": "Alba · Diseñador",
+      "frames": [
+        "audit-5"
+      ]
+    },
+    {
+      "at": 28618.5,
+      "type": "agent:thread-delta",
+      "id": "tmxou04n5"
+    },
+    {
+      "at": 28621.19999998808,
+      "type": "doc:delta",
+      "id": "audit"
+    },
+    {
+      "at": 28628.19999998808,
+      "id": "audit-2",
+      "type": "dom"
+    },
+    {
+      "at": 28628.19999998808,
+      "id": "audit-1",
+      "type": "dom"
+    },
+    {
+      "at": 28628.19999998808,
+      "id": "audit-5",
+      "type": "dom"
+    },
+    {
+      "at": 28638.30000001192,
+      "type": "agent:thread-delta",
+      "id": "tmxou04no3"
+    },
+    {
+      "at": 28640,
+      "type": "agent:thread-delta",
+      "id": "tmxou04no1"
+    },
+    {
+      "at": 28641,
+      "id": "audit-2",
+      "type": "raf2"
+    },
+    {
+      "at": 28641,
+      "id": "audit-1",
+      "type": "raf2"
+    },
+    {
+      "at": 28641,
+      "id": "audit-5",
+      "type": "raf2"
+    },
+    {
+      "at": 28652,
+      "type": "agent:thread-delta",
+      "id": "tmxou04no1"
+    },
+    {
+      "at": 28652.69999998808,
+      "type": "presence",
+      "agent": "Teo · Diseñador",
+      "frames": [
+        "audit-3"
+      ]
+    },
+    {
+      "at": 28656.30000001192,
+      "type": "agent:thread-delta",
+      "id": "tmxou04no2"
+    },
+    {
+      "at": 28667.19999998808,
+      "type": "agent:thread-delta",
+      "id": "tmxou04no2"
+    },
+    {
+      "at": 28667.69999998808,
+      "type": "presence",
+      "agent": "Lía · Diseñador",
+      "frames": [
+        "audit-4"
+      ]
+    },
+    {
+      "at": 28670.19999998808,
+      "type": "agent:thread-delta",
+      "id": "tmxou04no"
+    },
+    {
+      "at": 28670.30000001192,
+      "type": "agent:thread-delta",
+      "id": "tmxou04no"
+    },
+    {
+      "at": 28670.5,
+      "type": "agent:thread-delta",
+      "id": "tmxou04no1"
+    },
+    {
+      "at": 28670.59999999404,
+      "type": "doc:delta",
+      "id": "audit"
+    },
+    {
+      "at": 28677.69999998808,
+      "id": "audit-3",
+      "type": "dom"
+    },
+    {
+      "at": 28677.69999998808,
+      "id": "audit-4",
+      "type": "dom"
+    },
+    {
+      "at": 28684.5,
+      "type": "agent:thread-delta",
+      "id": "tmxou04no",
+      "status": "idle"
+    },
+    {
+      "at": 28685.59999999404,
+      "type": "agent:thread-delta",
+      "id": "tmxou04no"
+    },
+    {
+      "at": 28685.80000001192,
+      "type": "agent:thread-delta",
+      "id": "tmxou04n5"
+    },
+    {
+      "at": 28685.90000000596,
+      "type": "agent:thread-delta",
+      "id": "tmxou04n5"
+    },
+    {
+      "at": 28691,
+      "id": "audit-3",
+      "type": "raf2"
+    },
+    {
+      "at": 28691,
+      "id": "audit-4",
+      "type": "raf2"
+    },
+    {
+      "at": 28699.59999999404,
+      "type": "agent:thread-delta",
+      "id": "tmxou04n5",
+      "status": "idle"
+    },
+    {
+      "at": 28700.80000001192,
+      "type": "agent:thread-delta",
+      "id": "tmxou04n5"
+    },
+    {
+      "at": 28701,
+      "type": "agent:thread-delta",
+      "id": "tmxou04no2"
+    },
+    {
+      "at": 28703.30000001192,
+      "type": "agent:thread-delta",
+      "id": "tmxou04no3"
+    },
+    {
+      "at": 28703.69999998808,
+      "type": "agent:thread-delta",
+      "id": "tmxou04no3"
+    },
+    {
+      "at": 28719.69999998808,
+      "type": "agent:thread-delta",
+      "id": "tmxou04no3",
+      "status": "idle"
+    },
+    {
+      "at": 28721.19999998808,
+      "type": "agent:thread-delta",
+      "id": "tmxou04no3"
+    },
+    {
+      "at": 28722.59999999404,
+      "type": "agent:thread-delta",
+      "id": "tmxou04no1"
+    },
+    {
+      "at": 28722.90000000596,
+      "type": "agent:thread-delta",
+      "id": "tmxou04no1"
+    },
+    {
+      "at": 28741.59999999404,
+      "type": "agent:thread-delta",
+      "id": "tmxou04no1",
+      "status": "idle"
+    },
+    {
+      "at": 28742.80000001192,
+      "type": "agent:thread-delta",
+      "id": "tmxou04no1"
+    },
+    {
+      "at": 28746.80000001192,
+      "type": "agent:thread-delta",
+      "id": "tmxou04no2"
+    },
+    {
+      "at": 28747.30000001192,
+      "type": "agent:thread-delta",
+      "id": "tmxou04no2"
+    },
+    {
+      "at": 28767.5,
+      "type": "agent:thread-delta",
+      "id": "tmxou04no2",
+      "status": "idle"
+    },
+    {
+      "at": 28770.40000000596,
+      "type": "agent:thread-delta",
+      "id": "tmxou04no2"
+    }
+  ]
+}

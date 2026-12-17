@@ -1,0 +1,121 @@
+{
+  "runtime": {
+    "kind": "chrome",
+    "executable": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "editorDir": "/private/tmp/jav-audit.ky71Bbqt/dist",
+    "packaged": false,
+    "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+    "platform": "darwin",
+    "arch": "arm64",
+    "viewport": {
+      "width": 1440,
+      "height": 813,
+      "devicePixelRatio": 1
+    }
+  },
+  "checks": [
+    {
+      "name": "la prueba inicia una reordenación real",
+      "passed": true,
+      "observed": "0.4"
+    },
+    {
+      "name": "Escape cancela la reordenación sin guardar",
+      "passed": true,
+      "observed": "a,b,c"
+    },
+    {
+      "name": "Escape cancela la creación sin insertar",
+      "passed": true,
+      "observed": [
+        {
+          "id": "list",
+          "name": "Lista",
+          "type": "frame",
+          "x": 0,
+          "y": 0,
+          "width": 300,
+          "height": 220,
+          "childCount": 3
+        }
+      ]
+    },
+    {
+      "name": "cambiar de página cancela la creación en curso",
+      "passed": true,
+      "observed": []
+    },
+    {
+      "name": "la prueba inicia una reordenación real",
+      "passed": true,
+      "observed": "0.4"
+    },
+    {
+      "name": "cambiar de documento no reordena IDs coincidentes en el destino",
+      "passed": true,
+      "observed": "a,b,c"
+    },
+    {
+      "name": "la prueba inicia una reordenación real",
+      "passed": true,
+      "observed": "0.4"
+    },
+    {
+      "name": "una reordenación normal sigue guardándose",
+      "passed": true,
+      "observed": "b,c,a"
+    },
+    {
+      "name": "una creación normal sigue guardándose",
+      "passed": true,
+      "observed": [
+        {
+          "id": "list",
+          "name": "Lista",
+          "type": "frame",
+          "x": 0,
+          "y": 0,
+          "width": 300,
+          "height": 220,
+          "childCount": 3
+        },
+        {
+          "id": "fxph1l",
+          "name": "Rectángulo",
+          "type": "rect",
+          "x": 420,
+          "y": -142,
+          "width": 60,
+          "height": 50,
+          "childCount": 0
+        }
+      ]
+    },
+    {
+      "name": "la prueba inicia una reordenación real",
+      "passed": true,
+      "observed": "0.4"
+    },
+    {
+      "name": "una reordenación obsoleta no revierte el cambio de contenedor ajeno",
+      "passed": true,
+      "observed": [
+        {
+          "id": "a",
+          "type": "rect",
+          "width": 220,
+          "height": 60,
+          "fill": "#8baacc"
+        }
+      ]
+    },
+    {
+      "name": "sin errores JavaScript",
+      "passed": true,
+      "observed": []
+    }
+  ],
+  "completed": true,
+  "ok": true,
+  "errors": []
+}
