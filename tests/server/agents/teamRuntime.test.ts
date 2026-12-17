@@ -500,15 +500,24 @@ test("recupera un estado realmente persistido durante trabajo parcial sin repeti
   const recovery = await mkdtemp(join(tmpdir(), "jav-team-recovery-"));
   let release!: () => void;
   const blocked = new Promise<void>(resolve => { release = resolve; });
-  let started!: () => void;
-  const working = new Promise<void>(resolve => { started = resolve; });
+  // El runner empieza a responder antes de que TeamExecution guarde su threadId.
+  // Copiar en ese instante compite con el rename del archivo temporal de TeamStorage.
+  let blockedThread: string | undefined;
+  let saved!: () => void;
+  const persisted = new Promise<void>(resolve => { saved = resolve; });
+  const save = f.storage.save.bind(f.storage);
+  f.storage.save = async record => {
+    const includesBlockedTurn = blockedThread && record.threadIds.includes(blockedThread);
+    await save(record);
+    if (includesBlockedTurn) saved();
+  };
   const original = f.runner.reply;
   f.runner.reply = async (prompt, thread) => {
     if (prompt.includes("Actúas como coordinador.")) return { tasks: [task("a", "a"), task("b", "b", ["a"])], decisions: [] };
     if (prompt.includes("Ejecuta la tarea")) {
       const id = JSON.parse(prompt.split("TAREA:\n")[1].split("\nDATOS:")[0]).id;
       if (id === "a") return { status: "result", summary: "Primera entrega", evidence: ["Texto integrado"], ops: [{ op: "insert", parent: "a", node: { id: "completed-once", type: "text", text: "Conservar" } }] };
-      started();
+      blockedThread = thread.id;
       await blocked;
     }
     return original(prompt, thread);
@@ -516,7 +525,8 @@ test("recupera un estado realmente persistido durante trabajo parcial sin repeti
   let recoveredRuntime: TeamRuntime | undefined, recoveredStore: DocStore | undefined;
   try {
     const launched = await f.runtime.launch({ objective: "Recuperar entrega parcial", target: f.target });
-    await working;
+    const earlyEnd = await Promise.race([persisted, f.runtime.settled(launched.id)]);
+    assert.equal(earlyEnd, undefined, "el equipo terminó antes de guardar el turno bloqueado");
     const beforeCrash = f.runtime.status(launched.id);
     assert.equal(beforeCrash.phase, "working");
     await f.store.flush();
