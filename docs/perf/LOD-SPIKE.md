@@ -1,8 +1,9 @@
 # Spike LOD «lienzo alejado» — resultado
 
-Rama descartable `perf/lod-spike` (sobre `perf/quick-wins`, e7608b8). Criterios: `docs/perf/ULTRAREVIEW.md` · §6.
-El código del spike no se fusionó: las rutas de abajo (`canvas/lod/`, `scripts/perf/lod-spike.ts`, banderas del arnés)
-solo existen en el commit 58b0534. En `master` quedan este informe y su evidencia (`evidence/lod-spike/`).
+El experimento de `perf/lod-spike` partió de `perf/quick-wins` (`e7608b8`). Los criterios se explican en
+[ULTRAREVIEW §6](ULTRAREVIEW.md). El historial de `main` conserva el prototipo en `58b0534f` para poder
+reproducir la medición. El editor mantiene el renderizado habitual. Para consultar el arnés original, usa
+`git show 58b0534f:scripts/perf/lod-spike.ts`. Las [mediciones](evidence/lod-spike/RESULTS.md) siguen disponibles en `main`.
 Fecha: 2026-12-07. App empaquetada (`npm run desktop:build`), documentos y perfil aislados, misma máquina.
 
 **Veredicto: parar.** El pan con todo encajado baja de 86–208 ms a ≈ 20–27 ms p95, pero apertura de 50k, RSS a 50k y zoom
