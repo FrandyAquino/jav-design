@@ -5,7 +5,7 @@ import { type Server, createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, before, test } from "node:test";
+import { after, before, test, type TestContext } from "node:test";
 import { SNAPSHOT_STYLES } from "../../../src/core/web/snapshot/snapshotTypes.ts";
 import { isValidatedWebTree, parseWebTree, WEB_SECRET_MASK, type WebNode } from "../../../src/core/web/webTree.ts";
 import { type ExtractorMode, V2_FALLBACK_REASONS, type V2FallbackReason } from "../../../src/server/web/captureSource.ts";
@@ -262,29 +262,44 @@ for (const reason of V2_FALLBACK_REASONS) {
   });
 }
 
-test("captureSnapshot colgado: el presupuesto de v2 (recortado por el reloj total) cae a v1 a tiempo", async () => {
-  const ctx = setup({ snapshotFile: FORMULARIO, hangSnapshot: true }, { limits: { totalMs: 4000, extractMs: 500 } });
-  const t0 = Date.now();
-  const cap = await ctx.importer.capture({ url: `${base}/`, device: "desktop" }, {});
-  assert.ok(Date.now() - t0 < 4000, "dentro del reloj total");
+// Simular que quedan 4 s al empezar la extracción. El coste de lanzar Chrome y el
+// worker varía bajo carga y antes podía activar «disabled» sin ejercitar el bloqueo.
+// Los temporizadores de v2, la interrupción de la pestaña y la reserva v1 son reales.
+async function captureWithFourSecondsLeft(t: TestContext, ctx: ReturnType<typeof setup>) {
+  const now = Date.now;
+  const deadline = now() + WEB_IMPORT_TIMEOUT_MS;
+  let extractionStart: number | undefined;
+  const cap = await ctx.importer.capture({ url: `${base}/`, device: "desktop" }, {
+    onStep(step) {
+      if (step !== "extract") return;
+      extractionStart = performance.now();
+      const offset = deadline - 4000 - now();
+      t.mock.method(Date, "now", () => now() + offset);
+    },
+  });
+  assert.ok(extractionStart !== undefined && performance.now() - extractionStart < 4000, "reserva dentro del tiempo restante");
   assert.equal(cap.tree, V1_TREE);
   assert.equal(ctx.reports[0]?.fallback, "cdpError");
+  assert.equal(ctx.count("DOMSnapshot.captureSnapshot"), 1);
+  assert.equal(ctx.count("Runtime.evaluate", isExtract), 1);
+}
+
+test("captureSnapshot colgado: el presupuesto de v2 (recortado por el reloj total) cae a v1 a tiempo", async t => {
+  const ctx = setup({ snapshotFile: FORMULARIO, hangSnapshot: true }, { limits: { extractMs: 500 } });
+  await captureWithFourSecondsLeft(t, ctx);
+  assert.equal(ctx.count("Runtime.callFunctionOn", p => p.kind === "helper"), 0);
   assertCleaned(ctx);
 });
 
-test("ayudante colgado: el presupuesto de v2 lo corta en la pestaña (terminateExecution) y v1 no queda detrás", async () => {
+test("ayudante colgado: el presupuesto de v2 lo corta en la pestaña (terminateExecution) y v1 no queda detrás", async t => {
   // El falso pone en cola toda evaluación mientras el ayudante sigue colgado, como una pestaña real: sin el corte,
   // la extracción v1 nunca respondería y la importación fallaría por tiempo.
-  const ctx = setup({ snapshotFile: FORMULARIO, hangHelper: true }, { limits: { totalMs: 4000, extractMs: 500 } });
-  const t0 = Date.now();
-  const cap = await ctx.importer.capture({ url: `${base}/`, device: "desktop" }, {});
-  assert.ok(Date.now() - t0 < 4000, "dentro del reloj total");
-  assert.equal(cap.tree, V1_TREE, "reserva v1 en la misma pestaña");
-  assert.equal(ctx.reports[0]?.fallback, "cdpError");
+  const ctx = setup({ snapshotFile: FORMULARIO, hangHelper: true }, { limits: { extractMs: 500 } });
+  await captureWithFourSecondsLeft(t, ctx);
+  assert.equal(ctx.count("Runtime.callFunctionOn", p => p.kind === "helper"), 1);
   assert.equal(ctx.count("Runtime.terminateExecution"), 1);
   const methods = ctx.commands().map((c) => c.method);
   assert.ok(methods.indexOf("Runtime.terminateExecution") < methods.lastIndexOf("Runtime.evaluate"), "el corte va antes que v1");
-  assert.equal(ctx.count("Runtime.evaluate", isExtract), 1);
   assertCleaned(ctx);
 });
 

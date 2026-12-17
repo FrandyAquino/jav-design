@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
+import { isDeepStrictEqual } from "node:util";
 import { startupStatus, type DesktopStartup, type StartupStatus } from "../desktop/startup.ts";
 import type { NativeProcessRow } from "./sprint15/nativeProcesses.ts";
 
@@ -41,16 +42,24 @@ export async function waitForDesktop(startupFile: string, expected: { buildId: s
   let health: unknown = null;
   let status: StartupStatus = "launch-timeout";
   while (Date.now() < deadline) {
+    const previousReport = report;
+    const previousHealth = health;
+    health = null;
     try { report = JSON.parse(await readFile(startupFile, "utf8")) as DesktopStartup; } catch { report = null; }
     status = startupStatus(report, null, expected);
     if (status === "identity-mismatch" || status === "launch-failed") break;
-    health = null;
     if (report && report.phase !== "starting" && report.serverPid !== null &&
         Number.isInteger(report.port) && report.port >= 1024 && report.port <= 65535) {
+      const remaining = Math.max(1, deadline - Date.now());
+      const signal = AbortSignal.timeout(Math.min(800, remaining));
       try {
-        const response = await fetch(`http://127.0.0.1:${report.port}/api/health`, { signal: AbortSignal.timeout(Math.max(1, Math.min(800, deadline - Date.now()))), redirect: "error" });
+        const response = await fetch(`http://127.0.0.1:${report.port}/api/health`, { signal, redirect: "error" });
         health = response.ok ? await response.json() : null;
-      } catch { /* El recibo conserva la distinción entre servidor y renderer. */ }
+      } catch {
+        // Si el plazo total interrumpió la última sonda, conservar el diagnóstico
+        // de la anterior solo para el mismo recibo. Un «ready» ya habría terminado el bucle.
+        if (signal.aborted && remaining <= 800 && isDeepStrictEqual(report, previousReport)) health = previousHealth;
+      }
     }
     status = startupStatus(report, health, expected);
     if (status === "ready" || status === "identity-mismatch" || status === "launch-failed") break;

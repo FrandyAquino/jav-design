@@ -49,8 +49,13 @@ test("espera acotada con HTTP real: missing, renderer ausente, build ajeno y rea
   const dir = await mkdtemp(join(tmpdir(), "jav-startup-"));
   const expected = { buildId: "a".repeat(64), desktopPid: 10, executable: "/generated/Jav Design" };
   let health: Record<string, unknown> = { app: "Jav Design", ok: true, buildId: expected.buildId, desktopPid: 10, pid: 11, instance: "ours", editorConnected: false };
-  let hang = false;
-  const server = createServer((_req, res) => { if (hang) return; res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify(health)); });
+  let replies = 1;
+  const server = createServer((_req, res) => {
+    if (replies <= 0) return;
+    replies--;
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify(health));
+  });
   try {
     await new Promise<void>(resolveStarted => server.listen(0, "127.0.0.1", resolveStarted));
     const port = (server.address() as { port: number }).port;
@@ -58,13 +63,19 @@ test("espera acotada con HTTP real: missing, renderer ausente, build ajeno y rea
     const file = join(dir, "startup.json");
     assert.equal((await waitForDesktop(file, expected, 100)).status, "launch-timeout");
     await writeFile(file, JSON.stringify({ ...expected, serverPid: 11, instance: "ours", port, rendererLoaded: false, phase: "server-ready" }));
-    assert.equal((await waitForDesktop(file, expected, 150)).status, "server-ready-editor-not-connected");
+    // Solo la primera consulta responde. Una última petición sin tiempo para terminar
+    // no debería borrar el diagnóstico ya confirmado por HTTP.
+    const missingRenderer = await waitForDesktop(file, expected, 800);
+    assert.equal(missingRenderer.status, "server-ready-editor-not-connected");
+    assert.deepEqual(missingRenderer.health, health);
+    replies = 1;
     health = { ...health, buildId: "wrong" };
-    assert.equal((await waitForDesktop(file, expected, 150)).status, "identity-mismatch");
+    assert.equal((await waitForDesktop(file, expected, 1000)).status, "identity-mismatch");
     health = { ...health, buildId: expected.buildId, editorConnected: true, nativeRendererConnected: true };
     await writeFile(file, JSON.stringify({ ...expected, serverPid: 11, instance: "ours", port, rendererLoaded: true, phase: "renderer-loaded" }));
-    assert.equal((await waitForDesktop(file, expected, 150)).status, "ready");
-    hang = true;
+    replies = 1;
+    assert.equal((await waitForDesktop(file, expected, 1000)).status, "ready");
+    replies = 0;
     const before = Date.now();
     assert.equal((await waitForDesktop(file, expected, 150)).status, "launch-timeout");
     assert.ok(Date.now() - before < 1000, "un HTTP colgado no excede indefinidamente el plazo");

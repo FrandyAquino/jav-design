@@ -313,7 +313,7 @@ export const importKit = (kit: string, includeDemo = true) => send({ type: "kit"
 export const setVariables = (variables?: Record<string, Variable | null>, themes?: Record<string, ThemeAxisInput | null>) =>
   send({ type: "variables", ...(variables ? { variables } : {}), ...(themes ? { themes } : {}) });
 let humanCursor: { x: number; y: number } | null = null;
-let homeVisible = false;
+let homeVisible = true;
 let humanSentAt = 0;
 let humanTimer: ReturnType<typeof setTimeout> | undefined;
 function clearHumanCursor() { clearTimeout(humanTimer); humanTimer = undefined; humanCursor = null; }
@@ -1629,6 +1629,9 @@ export function connect() {
       documentRevision = null;
       awaitingSnapshot = false;
       clearTimeout(snapshotTimer);
+      // La nueva conexión no hereda el cursor ni la selección de la anterior.
+      // App confirma la vista al publicar la selección del documento conectado.
+      homeVisible = true;
       clearHumanCursor();
       useEditor.setState({ connected: true, nativeDocumentFiles: false, saveStatus: null });
       // Antes del primer snapshot la ventana aún no tiene identidad de documento confirmada.
