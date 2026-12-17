@@ -1,5 +1,6 @@
 import type { S8Ctx, S8State } from './sprint8Present.ts';
 import type { Page } from './page.ts';
+import { clickHeaderAction } from './headerActions.ts';
 async function input(p: Page, selector: string, value: string) {
   await p.eval(`(()=>{const el=document.querySelector(${JSON.stringify(selector)});Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,${JSON.stringify(value)});el.dispatchEvent(new Event('input',{bubbles:true}));})()`);
 }
@@ -15,7 +16,7 @@ export function statesSprint13({ rpc, expect, shotAs }: S8Ctx): Record<string, S
     await p.reload(); await p.wait(600);
     return id;
   };
-  const open = async (p: Page, text: string) => { await p.click('[aria-label="Colaboración"]'); await p.wait(100); await p.clickText(text); await p.wait(300); };
+  const open = (p: Page, text: string) => clickHeaderAction(p, 'Colaboración', text);
   return {
     's13-people': { about: 'Identidad, cursor y selección remota sin cambiar selección local', run: async p => {
       const id = await seed(p);
@@ -25,8 +26,10 @@ export function statesSprint13({ rpc, expect, shotAs }: S8Ctx): Record<string, S
       expect('s13-people', await p.eval<boolean>(`!document.querySelector('[data-jav-world] [aria-label="Presencia de personas"]')`), 'overlay fuera del mundo exportable');
       await shotAs(p, 's13-presence');
       await open(p, 'Personas');
-      await input(p, '[aria-label="Tu nombre"]', 'Ana'); await p.clickText('Guardar'); await p.wait(200);
-      expect('s13-people', await p.eval<boolean>(`document.querySelector('[aria-label="Personas"]').textContent.includes('Ana (tú)')`), 'nombre confirmado por el servidor');
+      await until(p, `!!document.querySelector('dialog[aria-label="Personas"] [aria-label="Tu nombre"]')`);
+      await input(p, '[aria-label="Tu nombre"]', 'Ana');
+      await p.click('dialog[aria-label="Personas"] button[type="submit"]');
+      await until(p, `document.querySelector('dialog[aria-label="Personas"] ul')?.textContent.includes('Ana (tú)')`);
       await shotAs(p, 's13-people-panel');
       await p.click('[aria-label="Cerrar personas"]');
       await p.eval('window.__s13Peer.close()'); await p.wait(250);

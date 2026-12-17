@@ -10,6 +10,7 @@ import type { Readable, Writable } from 'node:stream';
 import { createCdp } from '../src/server/web/cdp.ts';
 import { findChrome } from '../src/server/web/chrome.ts';
 import { assertSafePorts } from './safePorts.ts';
+import { HEADER_ACTIONS } from './shots/headerActions.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const port = 4934, origin = `http://127.0.0.1:${port}`, instance = `human-qa-${process.pid}`;
@@ -90,16 +91,22 @@ try {
     const shot = async (name: string) => { const { data } = await send('Page.captureScreenshot', { format: 'png' }); await writeFile(join(out, `${name}.png`), Buffer.from(String(data), 'base64')); };
     await send('Page.enable'); await send('Runtime.enable');
     await send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false });
-    await send('Page.navigate', { url: origin });
-    await until(() => evaluate<boolean>(`!!document.querySelector('[data-page-id="${first}"]') && !!document.querySelector('[data-jav-id="qa-a"]') && !!document.querySelector('[aria-label="Colaboración"]')`), 'editor cargado');
+    await send('Page.navigate', { url: origin + '/?view=editor' });
+    await until(() => evaluate<boolean>(`!!document.querySelector('[data-page-id="${first}"]') && !!document.querySelector('[data-jav-id="qa-a"]') && !!document.querySelector('${HEADER_ACTIONS}')`), 'editor cargado');
     return { id: String(targetId), send, evaluate, click, key, shot };
   };
   const a = await tab(), b = await tab();
-  const name = async (t: typeof a, value: string) => {
-    await t.click('[aria-label="Colaboración"]');
-    await until(() => t.evaluate<boolean>(`Array.from(document.querySelectorAll('[role=menuitem]')).some(e=>e.textContent==='Personas')`), 'menú Personas');
-    await t.evaluate(`Array.from(document.querySelectorAll('[role=menuitem]')).find(e=>e.textContent==='Personas').click()`);
+  const openPeople = async (t: typeof a) => {
+    await t.click(HEADER_ACTIONS);
+    for (const label of ['Colaboración', 'Personas']) {
+      const selector = `[role="menuitem"][aria-label="${label}"]`;
+      await until(() => t.evaluate<boolean>(`!!document.querySelector('${selector}')?.getClientRects().length`), label);
+      await t.click(selector);
+    }
     await until(() => t.evaluate<boolean>(`!!document.querySelector('[aria-label="Tu nombre"]')`), 'diálogo Personas');
+  };
+  const name = async (t: typeof a, value: string) => {
+    await openPeople(t);
     await t.click('[aria-label="Tu nombre"]');
     await t.evaluate(`document.querySelector('[aria-label="Tu nombre"]').select()`);
     await t.send('Input.insertText', { text: value });
@@ -142,8 +149,7 @@ try {
   await b.shot('luis-final-cursor');
   await client.send('Target.closeTarget', { targetId: a.id });
   await until(() => b.evaluate<boolean>(`!Array.from(document.querySelectorAll('[aria-label="Presencia de personas"] span')).some(e=>e.textContent==='Ana')`), 'cursor retirado al desconectar');
-  await b.click('[aria-label="Colaboración"]');
-  await b.evaluate(`Array.from(document.querySelectorAll('[role=menuitem]')).find(e=>e.textContent==='Personas').click()`);
+  await openPeople(b);
   await until(() => b.evaluate<boolean>(`!!document.querySelector('[aria-label="Personas"]') && !document.querySelector('[aria-label="Personas"] ul').textContent.includes('Ana')`), 'persona retirada de lista');
   await b.shot('luis-after-disconnect');
   assert.deepEqual(errors, [], 'sin errores de JavaScript');
