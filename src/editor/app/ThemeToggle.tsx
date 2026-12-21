@@ -20,31 +20,51 @@ function revealRadius(x: number, y: number, width: number, height: number): numb
 /*
  * Máscara de humo: un círculo deformado con ruido (feTurbulence + desplazamiento) y difuminado, rasterizado una vez a
  * PNG. Animar el tamaño de una imagen es barato; un filtro SVG como máscara se recalcularía en cada cuadro. Lo opaco
- * llega hasta ~0,15 del lado (SMOKE_CORE): con lado = radio / 0,15 la ventana queda cubierta al final.
+ * llega hasta ~0,15 del lado (SMOKE_CORE): con lado = radio / 0,15 la ventana queda cubierta al final. Se escala
+ * ~25×, así que 256 px bastan (el borde ya es difuso) y el PNG decodifica rápido.
  */
-const SMOKE_PX = 384;
+const SMOKE_PX = 256;
 const SMOKE_CORE = 0.15;
 const SMOKE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="${SMOKE_PX}" height="${SMOKE_PX}" viewBox="0 0 256 256"><filter id="s" x="-20%" y="-20%" width="140%" height="140%"><feTurbulence type="fractalNoise" baseFrequency="0.11" numOctaves="4" seed="7"/><feDisplacementMap in="SourceGraphic" scale="64" xChannelSelector="R" yChannelSelector="G"/><feGaussianBlur stdDeviation="2.5"/></filter><circle cx="128" cy="128" r="80" fill="#fff" filter="url(#s)"/></svg>`;
-let smoke: string | null = null;
+let smokeReady = false;
 let smokeLoading = false;
 
-/** Prepara la máscara (al montar el botón). Sin ella, el cambio usa un círculo nítido. */
-function prepareSmoke(): void {
-  if (smoke || smokeLoading || typeof Image === "undefined") return;
-  smokeLoading = true;
-  const img = new Image();
-  img.onload = () => {
-    try {
-      const canvas = document.createElement("canvas");
-      canvas.width = canvas.height = SMOKE_PX;
-      canvas.getContext("2d")?.drawImage(img, 0, 0);
-      smoke = canvas.toDataURL("image/png");
-    } catch {
-      smoke = null;
-    }
-  };
-  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(SMOKE_SVG)}`;
+/**
+ * Prepara la máscara cuando el navegador está libre (no compite con el arranque) y la instala como una regla propia de
+ * los pseudoelementos de la transición. Como variable en `<html>` la heredaban todos los elementos: ponerla y quitarla
+ * recalculaba el estilo de la página entera dos veces por cambio. Sin máscara, el cambio usa un círculo nítido.
+ */
+function prepareSmoke(): () => void {
+  if (smokeReady || smokeLoading || typeof Image === "undefined") return () => {};
+  const idle = window.requestIdleCallback ?? ((cb: () => void) => window.setTimeout(cb, 200));
+  const cancelIdle = window.cancelIdleCallback ?? window.clearTimeout;
+  const handle = idle(() => {
+    smokeLoading = true;
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = SMOKE_PX;
+        canvas.getContext("2d")?.drawImage(img, 0, 0);
+        const url = `url("${canvas.toDataURL("image/png")}")`;
+        const style = document.createElement("style");
+        style.dataset.javThemeSmoke = "";
+        // Solo la capa oscura, la que se anima: la de debajo se ve entera.
+        style.textContent = `html[data-jav-theme-smoke][data-jav-theme-reveal="grow"]::view-transition-new(root),html[data-jav-theme-smoke][data-jav-theme-reveal="shrink"]::view-transition-old(root){-webkit-mask-image:${url};mask-image:${url};-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}`;
+        document.head.append(style);
+        smokeReady = true;
+      } catch {
+        smokeLoading = false;
+      }
+    };
+    img.onerror = () => { smokeLoading = false; };
+    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(SMOKE_SVG)}`;
+  });
+  return () => { if (!smokeLoading) cancelIdle(handle); };
 }
+
+/** Cambio en curso: uno nuevo salta el anterior, y el anterior al terminar no debe borrar las marcas del nuevo. */
+let revealToken = 0;
 
 /**
  * Cambia el tema con humo desde el botón (View Transitions): el oscuro se expande desde él y, al volver a claro, se
@@ -57,16 +77,18 @@ function switchTheme(next: EditorTheme, origin: { x: number; y: number }): void 
     return;
   }
   const root = document.documentElement;
+  const token = ++revealToken;
   // Gana la capa oscura: la nueva al ir a oscuro (crece) y la vieja al ir a claro (se encoge).
   const growing = next === "dark";
-  const mask = smoke;
+  const smoky = smokeReady;
   root.dataset.javThemeReveal = growing ? "grow" : "shrink";
-  if (mask) root.style.setProperty("--jav-theme-smoke", `url("${mask}")`);
+  if (smoky) root.dataset.javThemeSmoke = "";
+  else delete root.dataset.javThemeSmoke;
   const transition = doc.startViewTransition(() => flushSync(() => setPreferences({ theme: next })));
   const radius = revealRadius(origin.x, origin.y, innerWidth, innerHeight);
   const { x, y } = origin;
   let keyframes: Keyframe[];
-  if (mask) {
+  if (smoky) {
     const side = radius / SMOKE_CORE;
     const none = { maskSize: "0px 0px", maskPosition: `${x}px ${y}px` };
     const all = { maskSize: `${side}px ${side}px`, maskPosition: `${x - side / 2}px ${y - side / 2}px` };
@@ -87,8 +109,9 @@ function switchTheme(next: EditorTheme, origin: { x: number; y: number }): void 
     })
     .catch(() => {});
   void transition.finished.catch(() => {}).finally(() => {
+    if (token !== revealToken) return;
     delete root.dataset.javThemeReveal;
-    root.style.removeProperty("--jav-theme-smoke");
+    delete root.dataset.javThemeSmoke;
   });
 }
 

@@ -43,8 +43,8 @@ body,
   color: #ecebf3;
 }
 
-/* Cambio de tema desde la cabecera (app/ThemeToggle.tsx): las dos capturas sin el fundido por defecto; el círculo lo
-   anima el botón. La capa oscura va encima: la nueva al ir a oscuro, la vieja al volver a claro. */
+/* Cambio de tema desde la cabecera (app/ThemeToggle.tsx): las dos capturas sin el fundido por defecto; el humo (regla
+   que inyecta el botón con su máscara, html[data-jav-theme-smoke]) o el círculo los anima el botón. La capa oscura va encima: la nueva al ir a oscuro, la vieja al volver a claro. */
 html[data-jav-theme-reveal]::view-transition-old(root),
 html[data-jav-theme-reveal]::view-transition-new(root) {
   animation: none;
@@ -53,11 +53,6 @@ html[data-jav-theme-reveal]::view-transition-new(root) {
 html[data-jav-theme-reveal="grow"]::view-transition-new(root),
 html[data-jav-theme-reveal="shrink"]::view-transition-old(root) {
   z-index: 2;
-  /* Humo: máscara que el botón escala desde su centro (sin la variable no hay máscara y anima un círculo). */
-  -webkit-mask-image: var(--jav-theme-smoke, none);
-  mask-image: var(--jav-theme-smoke, none);
-  -webkit-mask-repeat: no-repeat;
-  mask-repeat: no-repeat;
 }
 html[data-jav-theme-reveal="grow"]::view-transition-old(root),
 html[data-jav-theme-reveal="shrink"]::view-transition-new(root) {
