@@ -89,7 +89,18 @@ export async function startSession(opts: SessionOptions): Promise<Session> {
   const tmp = await mkdtemp(join(tmpdir(), "jav-bench-"));
   const children: ChildProcess[] = [];
   let ws: WebSocket | undefined;
-  const close = async () => {
+  let closing: Promise<void> | null = null;
+  // Ctrl+C o una señal de parada a mitad de corrida: se limpia (servidor, Chrome, temporales) antes de salir con
+  // 130/143, para no dejar Chrome con depuración remota abierto ni perfiles en /tmp. Una sola limpieza en curso.
+  const onSignal = (signal: NodeJS.Signals) => {
+    void close().finally(() => process.exit(signal === "SIGINT" ? 130 : 143));
+  };
+  process.once("SIGINT", onSignal);
+  process.once("SIGTERM", onSignal);
+  const close = (): Promise<void> => (closing ??= closeOnce());
+  const closeOnce = async () => {
+    process.off("SIGINT", onSignal);
+    process.off("SIGTERM", onSignal);
     ws?.close();
     // Cada hijo es líder de su grupo: se mata el grupo entero (Chrome deja renderers huérfanos si no).
     const killGroup = (child: ChildProcess, signal: NodeJS.Signals) => {
