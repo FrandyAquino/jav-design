@@ -1,5 +1,5 @@
 import { Moon, Sun } from "lucide-react";
-import { useEffect, useSyncExternalStore, type MouseEvent } from "react";
+import { useEffect, useSyncExternalStore, type MouseEvent as ReactMouseEvent } from "react";
 import { flushSync } from "react-dom";
 import type { EditorTheme } from "../lib/editorPreferences.ts";
 import { getPreferences, prefersReducedMotion, setPreferences, subscribePreferences } from "../state/editorPreferences.ts";
@@ -68,12 +68,15 @@ function prepareSmoke(): () => void {
 
 /** Cambio en curso: uno nuevo salta el anterior, y el anterior al terminar no debe borrar las marcas del nuevo. */
 let revealToken = 0;
+/** Tema pedido por el último cambio animado mientras dura: el siguiente alterna desde él, no desde el aplicado. */
+let requestedTheme: EditorTheme | null = null;
 
 /**
  * Cambia el tema con humo desde el botón (View Transitions): el oscuro se expande desde él y, al volver a claro, se
  * recoge hacia él. Sin la API o con Reducir animaciones, el cambio es inmediato.
  */
-function switchTheme(next: EditorTheme, origin: { x: number; y: number }): void {
+function switchTheme(next: EditorTheme, button: DOMRect): void {
+  const origin = { x: button.left + button.width / 2, y: button.top + button.height / 2 };
   const doc = document as ViewTransitionDocument;
   if (!doc.startViewTransition || prefersReducedMotion()) {
     setPreferences({ theme: next });
@@ -81,6 +84,7 @@ function switchTheme(next: EditorTheme, origin: { x: number; y: number }): void 
   }
   const root = document.documentElement;
   const token = ++revealToken;
+  requestedTheme = next;
   // Gana la capa oscura: la nueva al ir a oscuro (crece) y la vieja al ir a claro (se encoge).
   const growing = next === "dark";
   root.dataset.javThemeReveal = growing ? "grow" : "shrink";
@@ -92,6 +96,16 @@ function switchTheme(next: EditorTheme, origin: { x: number; y: number }): void 
   const at = { "--jav-reveal-x": `${(origin.x / innerWidth) * 100}%`, "--jav-reveal-y": `${(origin.y / innerHeight) * 100}%` };
   const none = { ...at, "--jav-reveal-r": "0px", "--jav-reveal-drift": "0px 0px" };
   const all = { ...at, "--jav-reveal-r": `${full}px`, "--jav-reveal-drift": `${SMOKE_TILE * 0.6}px ${-SMOKE_TILE * 0.4}px` };
+  // Mientras dura, la página es una captura y los clics van a la raíz, no al botón: uno sobre su sitio alterna otra vez
+  // (salta esta animación y arranca la siguiente desde el botón). Sin esto, el segundo clic rápido se perdía.
+  const onClick = (e: MouseEvent) => {
+    if (e.button !== 0 || e.clientX < button.left || e.clientX > button.right || e.clientY < button.top || e.clientY > button.bottom) return;
+    e.preventDefault();
+    e.stopPropagation();
+    window.removeEventListener("click", onClick, true);
+    switchTheme(next === "dark" ? "light" : "dark", button);
+  };
+  window.addEventListener("click", onClick, true);
   transition.ready
     .then(() => {
       root.animate(growing ? [none, all] : [all, none], {
@@ -103,7 +117,9 @@ function switchTheme(next: EditorTheme, origin: { x: number; y: number }): void 
     })
     .catch(() => {});
   void transition.finished.catch(() => {}).finally(() => {
+    window.removeEventListener("click", onClick, true);
     if (token !== revealToken) return;
+    requestedTheme = null;
     delete root.dataset.javThemeReveal;
     delete root.dataset.javThemeSmoke;
   });
@@ -119,9 +135,9 @@ export function ThemeToggle() {
   const dark = theme === "dark";
   const label = dark ? "Cambiar a tema claro" : "Cambiar a tema oscuro";
   useEffect(prepareSmoke, []);
-  const onClick = (e: MouseEvent<HTMLButtonElement>) => {
-    const r = e.currentTarget.getBoundingClientRect();
-    switchTheme(dark ? "light" : "dark", { x: r.left + r.width / 2, y: r.top + r.height / 2 });
+  const onClick = (e: ReactMouseEvent<HTMLButtonElement>) => {
+    const current = requestedTheme ?? theme;
+    switchTheme(current === "dark" ? "light" : "dark", e.currentTarget.getBoundingClientRect());
   };
   return (
     <button
