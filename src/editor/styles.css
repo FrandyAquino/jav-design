@@ -43,6 +43,42 @@ body,
   color: #ecebf3;
 }
 
+/* Cambio de tema desde la cabecera (app/ThemeToggle.tsx): las dos capturas sin el fundido por defecto. La capa oscura
+   va encima (la nueva al ir a oscuro, la vieja al volver a claro) con una máscara que el botón anima a través de estas
+   propiedades registradas (no heredan: viven solo en el pseudoelemento animado). Núcleo = radial-gradient con radio
+   --jav-reveal-r; con humo (html[data-jav-theme-smoke] y la textura --jav-smoke-noise que inyecta el botón) se suman
+   jirones: anillo difuso por delante del núcleo ∩ ruido en mosaico que deriva. */
+@property --jav-reveal-r { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --jav-reveal-x { syntax: "<length-percentage>"; inherits: false; initial-value: 100%; }
+@property --jav-reveal-y { syntax: "<length-percentage>"; inherits: false; initial-value: 0%; }
+@property --jav-reveal-drift { syntax: "<length>+"; inherits: false; initial-value: 0px 0px; }
+html[data-jav-theme-reveal]::view-transition-old(root),
+html[data-jav-theme-reveal]::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+html[data-jav-theme-reveal="grow"]::view-transition-new(root),
+html[data-jav-theme-reveal="shrink"]::view-transition-old(root) {
+  z-index: 2;
+  mask-image: radial-gradient(circle at var(--jav-reveal-x) var(--jav-reveal-y), #000 calc(var(--jav-reveal-r) - 60px), transparent var(--jav-reveal-r));
+  mask-repeat: no-repeat;
+}
+html[data-jav-theme-smoke][data-jav-theme-reveal="grow"]::view-transition-new(root),
+html[data-jav-theme-smoke][data-jav-theme-reveal="shrink"]::view-transition-old(root) {
+  mask-image:
+    radial-gradient(circle at var(--jav-reveal-x) var(--jav-reveal-y), #000 calc(var(--jav-reveal-r) - 60px), transparent var(--jav-reveal-r)),
+    radial-gradient(circle at var(--jav-reveal-x) var(--jav-reveal-y), #000 var(--jav-reveal-r), transparent calc(var(--jav-reveal-r) + 150px)),
+    var(--jav-smoke-noise);
+  mask-composite: add, intersect, add;
+  mask-size: 100% 100%, 100% 100%, 220px 220px;
+  mask-repeat: no-repeat, no-repeat, repeat;
+  mask-position: 0 0, 0 0, var(--jav-reveal-drift);
+}
+html[data-jav-theme-reveal="grow"]::view-transition-old(root),
+html[data-jav-theme-reveal="shrink"]::view-transition-new(root) {
+  z-index: 1;
+}
+
 /* Reducir animaciones: transiciones y animaciones del chrome casi instantáneas (el estado final se ve igual). Fuera
    el mundo del lienzo ([data-jav-world]): lo que pinta el documento no se toca; sus avisos (jav-flash) ya respetan
    prefers-reduced-motion y la regla de abajo. */

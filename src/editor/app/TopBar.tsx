@@ -12,6 +12,7 @@ import { NewDocumentDialog } from "../features/documents/NewDocumentDialog.tsx";
 import type { CollaborationPanelKind } from "../features/collaboration/CollaborationMenu.tsx";
 import { SaveState } from "./SaveState.tsx";
 import { ExportMenu } from "./ExportMenu.tsx";
+import { ThemeToggle } from "./ThemeToggle.tsx";
 import { HeaderActions, headerActionsTrigger } from "./HeaderActions.tsx";
 import styles from "./TopBar.module.css";
 
@@ -60,6 +61,7 @@ export function TopBar({ homeOpen = false, onHome }: { homeOpen?: boolean; onHom
         >
           {(close) => <ExportMenu close={close} />}
         </Popover>
+        <ThemeToggle />
         <HeaderActions onCollaboration={setCollaboration} />
         <span className={styles.presence}><span role="img" aria-label={connected ? "Conectado al servidor Jav" : "Sin conexión con el servidor Jav"}
           data-tip={connected ? "Conectado al servidor Jav" : "Sin conexión con el servidor Jav"}

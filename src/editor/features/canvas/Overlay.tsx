@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
-import { nodeEl, orientedRect, rectIn, type Mat2, type OrientedRect, type ScreenRect } from "../../lib/dom.ts";
+import { idPath, nodeEl, orientedRect, rectIn, type Mat2, type OrientedRect, type ScreenRect } from "../../lib/dom.ts";
+import { compactRoute, routeNames } from "./deepSelect.ts";
 import { isNoteNode } from "../../../core/model/note.ts";
 import { isAbsolute, layerName, pageRoots } from "../../lib/doc.ts";
 import { isLockedInEditor, locateInEditor } from "../../lib/documentLookup.ts";
@@ -26,6 +27,8 @@ interface Measured {
   /** `scroll`: eje de `data-jav-scroll` (frame con scroll), para la pastilla «· Scroll vertical». */
   selection: { id: string; o: OrientedRect; r: ScreenRect; component: boolean; instance: boolean; scroll: string | null }[];
   hover: OrientedRect | null;
+  /** Con ⌘/Ctrl: ruta de la capa que elegiría la selección profunda y su caja en pantalla (para colocarla). */
+  route: { full: string[]; names: string[]; r: ScreenRect } | null;
   /** Grupos «entrados» (spec 016 · D6): padre `group` de una capa seleccionada o con hover; caja discontinua. */
   entered: { id: string; o: OrientedRect }[];
   flash: { id: string; o: OrientedRect; agent: string }[];
@@ -34,7 +37,7 @@ interface Measured {
   viewportWidth: number;
 }
 
-const EMPTY: Measured = { selection: [], hover: null, entered: [], flash: [], labels: [], labelOrigin: { x: 0, y: 0 }, viewportWidth: 0 };
+const EMPTY: Measured = { selection: [], hover: null, route: null, entered: [], flash: [], labels: [], labelOrigin: { x: 0, y: 0 }, viewportWidth: 0 };
 
 /** Guía de alineación en pantalla: w = 0 es vertical, h = 0 es horizontal. */
 export type Guide = ScreenRect;
@@ -102,15 +105,20 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
       const zoom = s.camera.zoom || 1;
       const now = Date.now();
       let deadline: number | undefined;
-      const next: Measured = { selection: [], hover: null, entered: [], flash: [], labels: [], labelOrigin: { x: 0, y: 0 }, viewportWidth: box.width };
+      const next: Measured = { selection: [], hover: null, route: null, entered: [], flash: [], labels: [], labelOrigin: { x: 0, y: 0 }, viewportWidth: box.width };
       const selected = new Set(s.selection);
       for (const id of s.selection) {
         const el = nodeEl(id);
         if (el) next.selection.push({ id, o: orientedRect(el, box, zoom), r: rectIn(el, box), component: el.hasAttribute("data-jav-component"), instance: el.hasAttribute("data-jav-instance"), scroll: el.getAttribute("data-jav-scroll") });
       }
-      if (s.hover && !selected.has(s.hover)) {
+      if (s.hover) {
         const el = nodeEl(s.hover);
-        if (el) next.hover = orientedRect(el, box, zoom);
+        // El contorno de hover no se repite sobre una capa seleccionada; la ruta de ⌘ sí se muestra.
+        if (el && !selected.has(s.hover)) next.hover = orientedRect(el, box, zoom);
+        if (el && s.hoverDeep) {
+          const full = routeNames(s.doc, idPath(el));
+          next.route = { full, names: compactRoute(full), r: rectIn(el, box) };
+        }
       }
       const groups = new Set<string>();
       for (const id of s.hover ? [...s.selection, s.hover] : s.selection) {
@@ -187,6 +195,7 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
       ))}
 
       {m.hover && !interact && !editingPath && !cropping && <OrientedBox o={m.hover} className="border border-accent/70" />}
+      {m.route && !interact && !editingPath && !cropping && <DeepRoute route={m.route} viewportWidth={m.viewportWidth} />}
 
       {/* Lo que acaba de editar un agente: contorno con su color (el nombre lo lleva su cursor). */}
       {m.flash.map((f) => (
@@ -320,4 +329,33 @@ function OrientedBox({ o, className = "", style, children }: { o: OrientedRect; 
 
 function Box({ r, className }: { r: ScreenRect; className: string }) {
   return <div className={`absolute ${className}`} style={{ left: r.x, top: r.y, width: r.w, height: r.h }} />;
+}
+
+/**
+ * Ruta de la selección profunda (⌘/Ctrl): encima de la caja de hover, o debajo si no cabe. Dice qué capa elegirá
+ * el clic y dónde está, sin abrir Capas. Solo lectura: no recibe el puntero.
+ */
+function DeepRoute({ route, viewportWidth }: { route: { full: string[]; names: string[]; r: ScreenRect }; viewportWidth: number }) {
+  const { full, names, r } = route;
+  const above = r.y >= 30;
+  // Cabe siempre en el lienzo: si no hay sitio a la derecha de la capa, se apoya en el borde derecho.
+  const width = Math.min(480, Math.max(0, viewportWidth - 16));
+  const left = Math.max(8, Math.min(r.x, viewportWidth - 8 - width));
+  return (
+    <div
+      data-jav-deep-route=""
+      role="status"
+      aria-label={`Selección profunda: ${full.join(" › ")}`}
+      className="absolute flex items-center gap-1 overflow-hidden rounded bg-accent px-1.5 py-1 text-[11px] leading-none font-medium text-canvas shadow-sm"
+      style={{ left, top: above ? r.y - 24 : r.y + r.h + 6, maxWidth: width }}
+    >
+      {names.map((name, i) => (
+        // Los ancestros se recortan antes que el objetivo: su nombre (el último) no se encoge.
+        <span key={i} className={i === names.length - 1 ? "shrink-0" : "min-w-0 truncate opacity-75"}>
+          {i > 0 && <span aria-hidden className="pr-1 opacity-60">›</span>}
+          {name}
+        </span>
+      ))}
+    </div>
+  );
 }

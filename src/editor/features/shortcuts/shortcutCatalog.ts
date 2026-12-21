@@ -30,7 +30,7 @@ export function shortcutCatalog(mac: boolean) {
       title: "Selección",
       items: [
         ["Seleccionar todo", ["Meta+A"]],
-        ["Seleccionar lo más profundo", [gesture(`${mod} clic`, "Meta")]],
+        ["Seleccionar lo más profundo", [gesture(`${mod} clic`, "Meta")], `Atraviesa contenedores y capas bloqueadas; mantén ${mod} para ver la ruta. Una capa tapada: clic derecho › Seleccionar capa`],
         ["Recuadro dentro de un frame", [gesture(`${mod} + arrastrar`, "Meta")]],
         ["Seleccionar similares", ["Alt+Meta+A"]],
         ["Selección múltiple", [gesture("Arrastrar sobre el vacío"), gesture(`${shift} clic`, "Shift")]],

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
-import { buildMenu, type AssetMenuInput, type MenuItem } from "./contextMenuModel.ts";
+import { buildMenu, layerItems, type AssetMenuInput, type MenuItem } from "./contextMenuModel.ts";
 import { groupMenu, type MenuSubmenu } from "./contextMenuGroups.ts";
 import { busySlots, ensureAssetStatus, getAssets, subscribeAssets } from "../../state/assets.ts";
 import { insertMenuOptions, processReasons } from "../assets/assetsModel.ts";
@@ -13,7 +13,7 @@ const MARGIN = 8;
 const SUB_WIDTH = 232;
 const NO_SELECTION: string[] = [];
 /** Opciones de un nivel: las del menú principal o las de un submenú, nunca mezcladas. */
-const LEVEL_ITEMS = ':scope > [role="group"] > [role="menuitem"]';
+const LEVEL_ITEMS = ':scope > [role="group"] > [role^="menuitem"]';
 
 /**
  * Menú de clic derecho del canvas y de Capas. Se abre en el puntero (o junto a la selección con ⇧F10),
@@ -103,16 +103,17 @@ export function ContextMenu() {
   }, [menu]);
 
   const triggerOf = (id: string) => listRef.current?.querySelector<HTMLElement>(`[data-submenu="${id}"]`) ?? null;
-  const subItems = (id: string) => [...(ref.current?.querySelectorAll<HTMLElement>(`[data-submenu-panel="${id}"] [role="menuitem"]:not([aria-disabled="true"])`) ?? [])];
+  const subItems = (id: string) => [...(ref.current?.querySelectorAll<HTMLElement>(`[data-submenu-panel="${id}"] [role^="menuitem"]:not([aria-disabled="true"])`) ?? [])];
 
   /** Abre un submenú junto a su opción: a la derecha o, si no cabe, a la izquierda; dentro de la ventana. */
   const openSub = (entry: MenuSubmenu, focusFirst: boolean) => {
     const root = ref.current, trigger = triggerOf(entry.id);
     if (!root || !trigger || entry.disabled) return;
     const box = root.getBoundingClientRect(), t = trigger.getBoundingClientRect();
-    const height = entry.items.length * 28 + 10;
+    // Más alto que la ventana: se queda dentro (desde el margen superior) y desplaza su lista.
+    const height = Math.min(entry.items.length * 28 + 10, window.innerHeight - 2 * MARGIN);
     const left = box.right + SUB_WIDTH - 4 + MARGIN > window.innerWidth ? -SUB_WIDTH + 4 : box.width - 4;
-    const top = Math.min(t.top - 5, window.innerHeight - MARGIN - height) - box.top;
+    const top = Math.max(MARGIN, Math.min(t.top - 5, window.innerHeight - MARGIN - height)) - box.top;
     setSub({ id: entry.id, left, top });
     if (focusFirst) requestAnimationFrame(() => subItems(entry.id)[0]?.focus());
   };
@@ -124,7 +125,9 @@ export function ContextMenu() {
     insert: insertMenuOptions({ status: assetsState.status, connected, busy, agentsInstalled }),
     process: (nodeId) => processReasons({ doc, nodeId, status: assetsState.status, busy, connected }),
   };
-  const sections = groupMenu(buildMenu(doc, selection, parentIdOf, panels, threads, docId, undefined, assets));
+  const base = buildMenu(doc, selection, parentIdOf, panels, threads, docId, undefined, assets);
+  // «Seleccionar capa» va tras la primera sección (portapapeles), antes de las acciones de la selección.
+  const sections = groupMenu(menu.layers ? [...base.slice(0, 1), layerItems(menu.layers, selection, menu.layersMore), ...base.slice(1)] : base);
   const submenus = sections.flat().filter((e): e is MenuSubmenu => e.kind === "submenu");
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -180,9 +183,10 @@ export function ContextMenu() {
     const disabled = !!item.disabled;
     return (
       <button
-        key={item.action}
+        key={item.target ?? item.action}
         type="button"
-        role="menuitem"
+        role={item.target ? "menuitemradio" : "menuitem"}
+        aria-checked={item.target ? !!item.checked : undefined}
         aria-disabled={disabled || undefined}
         aria-keyshortcuts={item.keys}
         data-tip={item.disabled ?? item.tip}
@@ -190,7 +194,7 @@ export function ContextMenu() {
         onClick={() => {
           if (disabled) return;
           close(!!menu.keyboard);
-          runMenuAction(item.action, { x: menu.x, y: menu.y });
+          runMenuAction(item.action, { x: menu.x, y: menu.y }, item.target ?? null);
         }}
         className={`flex h-7 w-full items-center gap-3 rounded px-2.5 text-left text-[12px] outline-none focus-visible:outline-none ${
           disabled
@@ -198,7 +202,8 @@ export function ContextMenu() {
             : `${item.danger ? "text-danger" : "text-fg"} hover:bg-field focus-visible:bg-field`
         }`}
       >
-        <span className="min-w-0 flex-1 truncate">{item.label}</span>
+        <span className="min-w-0 flex-1 truncate" style={item.indent ? { paddingLeft: Math.min(item.indent, 8) * 10 } : undefined}>{item.label}</span>
+        {item.checked && <svg aria-hidden width="12" height="12" viewBox="0 0 12 12" className="shrink-0 text-accent"><path d="m2.5 6.2 2.3 2.3 4.7-5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>}
         {item.keys && <span className="shrink-0 text-[11px] text-muted tabular-nums">{formatShortcut(item.keys, mac)}</span>}
       </button>
     );
@@ -258,7 +263,7 @@ export function ContextMenu() {
           hidden={sub?.id !== entry.id}
           onKeyDown={onSubKeyDown(entry.id)}
           style={sub?.id === entry.id ? { left: sub.left, top: sub.top, width: SUB_WIDTH } : { width: SUB_WIDTH }}
-          className="jav-popover absolute z-10 outline-none"
+          className="jav-popover absolute z-10 max-h-[calc(100dvh-16px)] overflow-y-auto outline-none"
         >
           <div role="group">{entry.items.map((item) => itemButton(item))}</div>
         </div>

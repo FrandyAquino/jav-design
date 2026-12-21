@@ -41,6 +41,8 @@ export const MENU_META: Record<MenuAction, { group: CommandGroup; keywords: stri
   delete: { group: "Edición", keywords: "eliminar suprimir quitar", mutates: true, need: { label: "Borrar", reason: ONE, keys: "Backspace" } },
   rename: { group: "Edición", keywords: "nombre capa", mutates: true, need: { label: "Renombrar", reason: ONE, keys: "F2" } },
   selectParent: { group: "Selección", keywords: "padre subir nivel", need: { label: "Seleccionar contenedor", reason: ONE, keys: "Escape" } },
+  // Solo desde el clic derecho del lienzo: necesita las capas bajo el puntero.
+  selectLayer: { group: "Selección", keywords: "capa debajo superpuesta tapada" },
   selectChildren: { group: "Selección", keywords: "hijos bajar nivel" },
   selectAll: { group: "Selección", keywords: "todas" },
   selectSimilar: { group: "Selección", keywords: "iguales parecidas mismo tipo", need: { label: "Seleccionar similares", reason: ONE, keys: "Alt+Meta+A" } },

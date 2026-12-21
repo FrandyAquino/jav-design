@@ -7,6 +7,7 @@ import { ContextMenu } from "../features/canvas/ContextMenu.tsx";
 import { ShortcutsDialog } from "./ShortcutsDialog.tsx";
 import { CommandPalette } from "../features/commands/CommandPalette.tsx";
 import { PasteConflictDialog } from "../features/libraries/PasteConflictDialog.tsx";
+import { CropSendDialog } from "../features/agent/CropSendDialog.tsx";
 import { GeneralSettingsDialog } from "../features/settings/GeneralSettingsDialog.tsx";
 import { HandoffConsentDialog } from "../features/handoff/HandoffConsentDialog.tsx";
 import { CaptureStage } from "../features/canvas/CaptureStage.tsx";
@@ -206,6 +207,7 @@ export function App() {
       <ShortcutsDialog />
       <CommandPalette />
       <PasteConflictDialog />
+      <CropSendDialog />
       <GeneralSettingsDialog />
       <HandoffConsentDialog />
       <TooltipLayer />

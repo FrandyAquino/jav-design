@@ -141,6 +141,8 @@ export function Canvas() {
       onLostPointerCapture={() => { if (drag.current) cancelGesture(ctl); }}
       onPointerLeave={() => {
         if (drag.current) return;
+        // Fuera del lienzo, ⌘ no debe previsualizar con la última posición del puntero.
+        lastClient.current = null;
         useEditor.getState().setHover(null);
         setMeasure((m) => (m.length ? [] : m));
       }}

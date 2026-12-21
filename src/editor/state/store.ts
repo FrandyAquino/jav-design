@@ -173,6 +173,7 @@ export function enterPage(state: Pick<EditorState, "docId" | "pageId" | "camera"
     pageId,
     selection: [],
     hover: null,
+    hoverDeep: false,
     editingText: null,
     pathEdit: null,
     patches: {},
@@ -190,6 +191,10 @@ export interface ContextMenuState {
   source: "canvas" | "layers";
   /** Abierto con teclado: el foco entra a la primera opción y vuelve al cerrar. */
   keyboard?: boolean;
+  /** Capas elegibles bajo el puntero (clic derecho en el lienzo): «Seleccionar capa». */
+  layers?: { id: string; name: string; depth: number }[];
+  /** Capas bajo el puntero que no caben en «Seleccionar capa». */
+  layersMore?: number;
 }
 
 export interface DocInfo {
@@ -219,6 +224,8 @@ export interface EditorState {
   documents: DocInfo[];
   selection: string[];
   hover: string | null;
+  /** El hover es el de ⌘/Ctrl (selección profunda): el lienzo muestra también su ruta. */
+  hoverDeep: boolean;
   tool: Tool;
   /** Última forma elegida en «Formas» (el botón principal de la barra la repite). */
   lastShape: ShapeTool;
@@ -282,7 +289,7 @@ export interface EditorState {
   /** Pinta (o deja de pintar, con null) una página fuera de pantalla para capturarla. */
   setStage: (pageId: string | null, root?: JavNode) => void;
   setSelection: (ids: string[]) => void;
-  setHover: (id: string | null) => void;
+  setHover: (id: string | null, deep?: boolean) => void;
   setTool: (tool: Tool) => void;
   setPathEdit: (pathEdit: PathEditState | null) => void;
   setCrop: (crop: CropState | null) => void;
@@ -308,6 +315,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   documents: [],
   selection: [],
   hover: null,
+  hoverDeep: false,
   tool: "select",
   lastShape: loadLastShape(),
   pathEdit: null,
@@ -352,7 +360,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   // Cambiar la selección (salvo a la propia capa en edición) saca del modo edición de puntos.
   setSelection: (selection) =>
     set((s) => (s.pathEdit && !(selection.length === 1 && selection[0] === s.pathEdit.id) ? { selection, pathEdit: null } : { selection })),
-  setHover: (hover) => set({ hover }),
+  setHover: (hover, deep = false) => set({ hover, hoverDeep: hover !== null && deep }),
   // Interactuar no pinta hover: se limpia al entrar para que no quede una caja colgada.
   // Elegir una forma la recuerda; cualquier cambio de herramienta sale de la edición de puntos.
   setTool: (tool) => {
@@ -364,7 +372,7 @@ export const useEditor = create<EditorState>((set, get) => ({
         // Sin almacenamiento: se recuerda solo en esta sesión.
       }
     }
-    set({ tool, pathEdit: null, ...(tool === "interact" ? { hover: null } : {}), ...(isShapeTool(tool) ? { lastShape: tool } : {}) });
+    set({ tool, pathEdit: null, ...(tool === "interact" ? { hover: null, hoverDeep: false } : {}), ...(isShapeTool(tool) ? { lastShape: tool } : {}) });
   },
   setPathEdit: (pathEdit) => set({ pathEdit }),
   setCrop: (crop) => set({ crop }),
