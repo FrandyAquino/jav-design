@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { homeKitSource } from "../src/core/library/homeSystemPlan.ts";
+import { homeKitSource, inspectHomeSystem, parseHomeSystem } from "../src/core/library/homeSystemPlan.ts";
 import { libraryUnits } from "../src/core/library/shared.ts";
 import { blankDocument, starterDocument } from "../src/core/library/starter.ts";
 import type { JavDocument } from "../src/core/model/types.ts";
@@ -21,7 +21,7 @@ sample.pages = ["Botones y acciones","Formularios","Navegación","Datos y tablas
 sample.pages.push({id:"demo",name:"Ejemplos",children:[{id:"screen",type:"frame",width:320,height:220}]});
 const fig = new FigBuilder();
 fig.add(fig.page("Botones"),"SYMBOL",{name:"Aceptar",size:{x:120,y:40}});
-const session = await startSession({docs,width:1440,height:900});
+const session = await startSession({docs,width:1440,height:900,distDir:process.env.JAV_DIST_DIR});
 const p = session.page;
 const wait = (expr: string) => until(() => p.evaluate<boolean>(expr),12000,60);
 const present = (selector:string) => wait("!!document.querySelector("+JSON.stringify(selector)+")");
@@ -99,16 +99,26 @@ try {
   await compare("loading");
   await p.evaluate("window.resume()");
   await present("[data-system-tile=folio]");
-  await check("document.querySelectorAll('[data-specimen]').length===15&&window.kits===1&&window.renders===0","15 muestras, una consulta de kits y cero vistas de lienzo");
+  await check("document.querySelectorAll('[data-specimen]').length===7&&document.querySelectorAll('[data-specimen^=arc]').length===1&&window.kits===1&&window.renders===0","Siete muestras, un solo Arc, una consulta y cero vistas de lienzo");
   await check("document.querySelector('[data-specimen=jav] small i').getBoundingClientRect().height<=20&&document.querySelector('[data-specimen=shadcn] i').getBoundingClientRect().width===30","Las muestras mantienen sus medidas tras la carga");
   await check("document.querySelector('[data-system-preview=jav]').getBoundingClientRect().y===271&&document.querySelector('[data-system-tile=folio]').getBoundingClientRect().y===619","Coordenadas de las filas del catálogo en Pen");
   await compare("catalog");
-  await click("[data-system-filter=arc]");
-  await check("document.querySelectorAll('[data-system-tile]').length===8","Filtro por dependencia de Arc");
+  await click("[data-system-filter=complete]");
+  await check("document.querySelectorAll('[data-system-tile]').length===3&&!document.querySelector('[data-system-filter=arc]')","Tres kits completos adicionales sin duplicar Arc");
   await click("[data-system-filter=all]");
   await click("[data-system-preview=arc]");
   await present("dialog [role=switch]");
   await compare("drawer");
+  const downloadPath = resolve(session.docsDir,"downloads");
+  await mkdir(downloadPath);
+  await p.send("Page.setDownloadBehavior", { behavior:"allow", downloadPath });
+  await click('dialog button[aria-label="Descargar Arc.jav"]');
+  const file = await until(() => readFile(resolve(downloadPath,"Arc.jav"),"utf8"),12000);
+  const arcDoc = parseHomeSystem(file,"Arc");
+  assert.equal(libraryUnits(arcDoc).length,398);
+  assert.equal(inspectHomeSystem(arcDoc).groups.find(group => group.disabled)?.count,9);
+  assert.equal(await count(),2);
+  console.log("Arc.jav descargado con 398 componentes y 9 ejemplos sin crear proyectos");
   await click("dialog [role=switch]");
   await check("document.querySelector('dialog [role=switch]').getAttribute('aria-checked')==='false'","Muestra de Arc interactiva");
   await click("dialog button[draggable=true]");
@@ -116,9 +126,9 @@ try {
   await click('dialog [aria-label="Cambiar estado de la muestra"]');
   await click("dialog footer button:first-child");
   await present("dialog input[type=checkbox]");
-  await check("document.querySelectorAll('dialog input:checked').length===13","Duplicar Arc prepara las categorías reales");
+  await check("document.querySelectorAll('dialog input:checked').length===9&&document.querySelector('dialog button[type=submit]').textContent.includes('398')","Duplicar Arc selecciona sus nueve secciones completas");
   await click("dialog input[type=checkbox]");
-  await check("document.querySelector('dialog button[type=submit]').textContent.includes('73')","Desmarcar un grupo recalcula el total");
+  await check("document.querySelector('dialog button[type=submit]').textContent.includes('318')","Desmarcar un grupo recalcula el total");
   await size(960,600);
   await shot("compact");
   await check("document.querySelector('dialog footer').getBoundingClientRect().bottom<=innerHeight","Pie de importación visible a 960 × 600");
@@ -148,11 +158,14 @@ try {
     assert.equal(await count(),2);
     if (mode==="arc") await compare("missing");
     await click("dialog input[value="+mode+"]");
+    // En headless el diálogo nativo se cancela antes de que podamos entregar el archivo de prueba.
+    if (mode==="file") await p.send("Page.setInterceptFileChooserDialog", { enabled:true });
     await click(submit);
     if (mode==="file") {
       const extra = blankDocument("Origen");
       extra.pages[0]!.children = [{id:arc.id,type:"frame",width:40,height:20,reusable:true}];
       await attach(JSON.stringify(extra),"extra.jav");
+      await p.send("Page.setInterceptFileChooserDialog", { enabled:false });
     }
     await present("[data-home-library]");
     await check("document.querySelector('[data-home-library]').textContent.includes('"+(mode==="skip" ? "5" : "7")+" componentes')","Total publicado con "+mode);

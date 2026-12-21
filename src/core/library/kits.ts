@@ -1,3 +1,4 @@
+import { ARC_COMPONENT_COUNT, ARC_SECTIONS, arcSection } from "./arc/manifest.ts";
 import type { Op } from "../operations/ops.ts";
 import { pageById } from "../model/pages.ts";
 import { firstPage, JAV_DEMO, JAV_KIT, JAV_THEMES, JAV_VARIABLES } from "./starter.ts";
@@ -13,25 +14,24 @@ import { REFERENCES_KIT } from "./references/index.ts";
 import { ARC_AI_PLUS_DEMO, ARC_AI_PLUS_KIT, ARC_CHARTS_DEMO, ARC_CHARTS_KIT, ARC_FORMS_DEMO, ARC_FORMS_KIT, ARC_PAGES_DEMO, ARC_PAGES_KIT, ARC_SITE_DEMO, ARC_SITE_KIT, ARC_SPECIAL_DEMO, ARC_SPECIAL_KIT } from "./arc/extraKits.ts";
 import { ARC_AI_DEMO, ARC_AI_KIT, ARC_BLOCKS_DEMO, ARC_BLOCKS_KIT, ARC_DEMO, ARC_KIT, ARC_THEMES, ARC_VARIABLES } from "./arc/index.ts";
 
-export interface Kit {
+interface KitSection {
+  kit: JavNode;
+  demo: JavNode;
+  /** Composiciones adicionales que entran y salen con la demo (Referencias). */
+  screens?: JavNode[];
+}
+
+export interface Kit extends KitSection {
   id: string;
   name: string;
   description: string;
   variables: Record<string, Variable>;
   /** Ejes de tema que usan sus variables. */
   themes: ThemeAxis[];
-  kit: JavNode;
-  demo: JavNode;
-  /**
-   * Kits cuyos componentes usan sus instancias (Arc · Bloques usa los botones de Arc). Se importan antes, cada
-   * uno en su lote: un kit grande no cabe junto a los suyos en los 2000 nodos de un lote.
-   */
+  /** Secciones adicionales en orden de dependencia, cada una cabe en un lote de operaciones. */
+  additionalSections?: KitSection[];
+  /** Otros kits que deben estar disponibles antes de importar este. */
   requires?: string[];
-  /**
-   * Raíces de demostración adicionales, a la derecha de `demo` (kit Referencias: una raíz por composición, porque
-   * la auditoría mide la escala tipográfica y las áreas táctiles por raíz). Entran y salen con la demo.
-   */
-  screens?: JavNode[];
 }
 
 export const KITS: Record<string, Kit> = {
@@ -58,91 +58,21 @@ export const KITS: Record<string, Kit> = {
   arc: {
     id: "arc",
     name: "Arc",
-    description: "Arc (uiarc.dev): Button (4 variantes y 3 tamaños), Button Group, Split Button, Copy Button, Input, Textarea, Password, Search, Number, Select, Tag Input, Checkbox, Switch, Radio Group, Radio Cards, Segmented Control, Slider, Chip Group, Rating, Badge (5 tonos), Avatar, Avatar Group, Pagination, Card, Metric Card, Empty State, Timeline, Comment Thread, Code Block, Data Table, Tree View, Filter Toolbar, Alert (4 tonos), Toast, Progress, Skeleton, Stepper, Usage Meter, Onboarding Checklist, Countdown, Announcement Bar, Cookie Consent, Tabs, Breadcrumb, Accordion, Expandable Card, TOC Progress, Dialog, Drawer, Bottom Sheet, Popover, Hover Card, Tooltip, Confirm Popover, Share Access, Dropdown Menu, Context Menu y User Menu. Variables `arc.*` con Claro/Oscuro y 8 acentos, y unos ajustes de ejemplo.",
+    description: `Arc UI (uiarc.dev) reúne ${ARC_COMPONENT_COUNT} componentes, bloques de producto y marketing, IA e IA+, formularios, gráficas, piezas especiales, páginas y sitios web. Incluye nueve ejemplos, modos claro y oscuro y ocho acentos.`,
     variables: ARC_VARIABLES,
     themes: ARC_THEMES,
     kit: ARC_KIT,
     demo: ARC_DEMO,
-  },
-  "arc-blocks": {
-    id: "arc-blocks",
-    name: "Arc · Bloques",
-    description: "Bloques de Arc hechos con sus componentes (trae Arc si falta). App: Sign In, Workspace Sidebar, Page Header. Cuenta: Settings Page, Billing Overview, Team Members, API Keys, Security Settings. Marketing (1200): Site Header, Hero, Logo Cloud, Feature Bento, Stats Band, Pricing, Testimonial, FAQ, CTA, Site Footer. Producto: Kanban Board, Inbox, Week Calendar, Checkout, Cart Drawer, Notification Center, Command Palette. Con una landing de ejemplo.",
-    variables: ARC_VARIABLES,
-    themes: ARC_THEMES,
-    kit: ARC_BLOCKS_KIT,
-    demo: ARC_BLOCKS_DEMO,
-    requires: ["arc"],
-  },
-  "arc-ai": {
-    id: "arc-ai",
-    name: "Arc · IA",
-    description: "Widgets y bloques de IA de Arc (trae Arc si falta). Widgets: Tool Call, Reasoning Block, Agent Plan, Agent Status, Source Cards, Code Suggestion, Response Feedback, Model Card, Context Window, Generation Stats, Starter Prompts, Agent Timeline, Provider Status, Ghost Text, Meeting Summary, Tone Tuner, PII Redaction, AI Command, Reply Draft, Agent Handoff, Image Generation, Voice Orb. Bloques: AI Chat, AI Composer, AI Side Panel, Model Picker, Agent Tasks, Agent Approvals, Knowledge Base, AI Answer, Agent Builder, Agent Memory, Agent Orchestrator, Prompt Studio, Eval Suite, MCP Servers, AI Search Bar, AI Setup Wizard. Con un chat de ejemplo.",
-    variables: ARC_VARIABLES,
-    themes: ARC_THEMES,
-    kit: ARC_AI_KIT,
-    demo: ARC_AI_DEMO,
-    requires: ["arc"],
-  },
-  "arc-forms": {
-    id: "arc-forms",
-    name: "Arc · Formularios",
-    description: "Más componentes de Arc (trae Arc si falta): combobox, multi-select, calendario, date y range picker, time picker, color y emoji picker, sliders, inputs de teléfono, dinero, menciones y atajos, rich text, firma, dropzone, data grid, tree table, JSON viewer, chat, carrusel, theme switch, reacciones, hold-to-confirm, toasts apilados y efectos de texto. Con una reserva de ejemplo.",
-    variables: ARC_VARIABLES,
-    themes: ARC_THEMES,
-    kit: ARC_FORMS_KIT,
-    demo: ARC_FORMS_DEMO,
-    requires: ["arc"],
-  },
-  "arc-ai-plus": {
-    id: "arc-ai-plus",
-    name: "Arc · IA+",
-    description: "Más IA de Arc (trae Arc y Arc · IA si faltan). Widgets: dictado, lector de voz, traductor, TL;DR, autocompletar formularios, enriquecer columnas, mascota. Ajustes: coste de LLM, claves de proveedores, conectores, snippet de instalación, workflows, enrutado de tickets, pregunta a tus datos. Diagramas y explicadores: flujo de datos y pagos, entrenamiento, failover multirregión, búsqueda vectorial, bucle de agente, mixture of experts, decodificación especulativa, caché de prompts, árbol de razonamiento. Bloques: ejecución de agente, investigación, arena de modelos, extracción de documentos, rutinas, resumen de novedades, galería de agentes, lanzamiento de función, agenda inteligente, desglose de tareas y análisis de llamadas.",
-    variables: ARC_VARIABLES,
-    themes: ARC_THEMES,
-    kit: ARC_AI_PLUS_KIT,
-    demo: ARC_AI_PLUS_DEMO,
-    requires: ["arc", "arc-ai"],
-  },
-  "arc-charts": {
-    id: "arc-charts",
-    name: "Arc · Gráficas",
-    description: "Gráficas de Arc (trae Arc si falta): línea, barras, donut, streamgraph, brush, waffle, slope, sparkline, gauge, heatmap de actividad, contador, ridgeline, treemap, ticker, split bar, sunburst, sankey, embudo, radar, stream en tiempo real y carrera de barras; las curvas son aproximadas. Bloques de analítica: dashboard de métricas, ingresos, recorrido, retención por cohortes, uptime, previsión de uso, cascada de MRR, explorador de métricas, drilldown de KPI, terminal de mercado, desviación de presupuesto, small multiples, scatter conectado, horizon, replay de líneas, lead scoring, salud de cuentas, objetivos, alertas de gasto y, estilizados, globo de ingresos, galaxia de clientes y mapa de baldosas por comunidad. Con un dashboard de ejemplo.",
-    variables: ARC_VARIABLES,
-    themes: ARC_THEMES,
-    kit: ARC_CHARTS_KIT,
-    demo: ARC_CHARTS_DEMO,
-    requires: ["arc"],
-  },
-  "arc-special": {
-    id: "arc-special",
-    name: "Arc · Especiales",
-    description: "Piezas especiales de Arc como fotograma fijo (trae Arc si falta): dock, cristal (menú, segmented, tarjeta, tab bar), centro de control, pilas de hojas y tarjetas, share sheet, tarjeta holográfica, reproductor, grabadora, cover flow, galerías, revelado de imagen, link unfurl, agujero negro, tinta, pozo gravitatorio, page curl, pegatina, rejilla de puntos, menús orbitales, ruleta, anillos de actividad, diales, reel de fechas, teclado, slot y sand text, terminal, cargas, mascotas, upgrade, referidos, trial, cambio de equipo, visitantes en vivo, prueba social y cuatro bloques de movimiento (layout morph, scroll story, semantic zoom, exploded view).",
-    variables: ARC_VARIABLES,
-    themes: ARC_THEMES,
-    kit: ARC_SPECIAL_KIT,
-    demo: ARC_SPECIAL_DEMO,
-    requires: ["arc"],
-  },
-  "arc-pages": {
-    id: "arc-pages",
-    name: "Arc · Páginas",
-    description: "Bloques de app de Arc (trae Arc si falta): login centrado, inmersivo y partido, registro, magic link, OTP, verificación en dos pasos, onboarding (encuesta, ilustración, formulario por pasos), roles y permisos, invitar gente, asientos, integraciones, comandos de ajustes, sidebar con rail, bandeja y docs, webhooks, tester de webhooks, variables de entorno, verificación de dominio, facturación y precios por uso, baja, recarga de créditos, facturas y actividad. Con un login de ejemplo.",
-    variables: ARC_VARIABLES,
-    themes: ARC_THEMES,
-    kit: ARC_PAGES_KIT,
-    demo: ARC_PAGES_DEMO,
-    requires: ["arc"],
-  },
-  "arc-site": {
-    id: "arc-site",
-    name: "Arc · Sitio",
-    description: "Bloques de sitio de Arc (trae Arc si falta): catálogo y ficha de producto, tarjeta wallet, checkout en vivo, seguimiento de envío, calculadora de precios, blog, changelog, tabla comparativa, contacto, newsletter, hero con registro, centro de ayuda, resultados de búsqueda, directorio y equipo, votación de funciones, tablero de feedback, perfil, preparación de lanzamiento, estados vacíos, subida de archivos, reproductor, spotlight, conversación y widget de soporte, disponibilidad y barra de selección. Con una tienda de ejemplo.",
-    variables: ARC_VARIABLES,
-    themes: ARC_THEMES,
-    kit: ARC_SITE_KIT,
-    demo: ARC_SITE_DEMO,
-    requires: ["arc"],
+    additionalSections: [
+      { kit: ARC_BLOCKS_KIT, demo: ARC_BLOCKS_DEMO },
+      { kit: ARC_AI_KIT, demo: ARC_AI_DEMO },
+      { kit: ARC_FORMS_KIT, demo: ARC_FORMS_DEMO },
+      { kit: ARC_AI_PLUS_KIT, demo: ARC_AI_PLUS_DEMO },
+      { kit: ARC_CHARTS_KIT, demo: ARC_CHARTS_DEMO },
+      { kit: ARC_SPECIAL_KIT, demo: ARC_SPECIAL_DEMO },
+      { kit: ARC_PAGES_KIT, demo: ARC_PAGES_DEMO },
+      { kit: ARC_SITE_KIT, demo: ARC_SITE_DEMO },
+    ],
   },
   // Composiciones canónicas para agentes (few-shot visual): una raíz por referencia.
   referencias: REFERENCES_KIT,
@@ -153,7 +83,8 @@ export const KITS: Record<string, Kit> = {
 export const KIT_IDS = Object.keys(KITS);
 
 export interface KitImport {
-  ops: Op[];
+  /** Aplicar en orden sobre un borrador y confirmar solo cuando todos los lotes sean válidos. */
+  batches: Op[][];
   variables: Record<string, Variable>;
   /** Parche de ejes (para `applyVariablesPatch`): los ejes del kit que faltan o los modos que le faltan a uno existente. */
   themes: Record<string, ThemeAxisInput>;
@@ -164,11 +95,29 @@ export interface KitImport {
 
 /** Kit por id; `undefined` si no existe (sin leer del prototipo: "constructor" no es un kit). */
 export function kitById(id: string): Kit | undefined {
+  // Compatibilidad con plantillas y llamadas anteriores sin publicar los alias en el catálogo.
+  if (ARC_SECTIONS.some(section => section.id === id)) return KITS.arc;
   return Object.hasOwn(KITS, id) ? KITS[id] : undefined;
 }
 
+export function kitSections(kit: Kit): KitSection[] {
+  return [kit, ...(kit.additionalSections ?? [])];
+}
+
+export function presentArcRoots(doc: JavDocument): Set<string> {
+  const roots = new Set<string>();
+  for (const page of doc.pages) walk(page.children, node => {
+    if (arcSection(node)) roots.add(node.id);
+  });
+  return roots;
+}
+
+function sectionNodes(section: KitSection, includeDemo: boolean) {
+  return includeDemo ? [section.kit, section.demo, ...(section.screens ?? [])] : [section.kit];
+}
+
 /**
- * Dependencias de `kitId` que el documento aún no tiene, también las indirectas (IA+ → IA → Arc), en el
+ * Dependencias de `kitId` que el documento aún no tiene, también las indirectas, en el
  * orden en que hay que importarlas: cada una después de las suyas.
  */
 export function missingKits(doc: JavDocument, kitId: string): string[] {
@@ -200,16 +149,14 @@ export function importKit(doc: JavDocument, kitId: string, includeDemo = true, g
     throw new Error(`el kit ${kit.name} usa componentes de ${names}: impórtalo antes`);
   }
   const taken = collectIds(doc);
-  const nodes = includeDemo ? [kit.kit, kit.demo, ...(kit.screens ?? [])] : [kit.kit];
-  walk(nodes, (n) => {
-    if (taken.has(n.id)) throw new Error(`el kit ${kit.name} ya está en este documento (id "${n.id}" existe)`);
-  });
+  const present = kit.id === "arc" ? presentArcRoots(doc) : new Set<string>();
+  const sections = kitSections(kit);
 
   const page = pageId === undefined ? doc.pages[0] : pageById(doc, pageId);
   if (!page) throw new Error(`página "${pageId}" no existe; usa el id o el nombre que da jav_get_state`);
   let right = 0;
   for (const n of page.children) right = Math.max(right, (n.x ?? 0) + (typeof n.width === "number" ? n.width : 400));
-  const dx = page.children.length ? right + gap : 0;
+  let dx = page.children.length ? right + gap : 0;
 
   const { themes, axes, warnings } = mergeKitThemes(doc.themes ?? [], kit.themes);
   const variables: Record<string, Variable> = {};
@@ -217,12 +164,38 @@ export function importKit(doc: JavDocument, kitId: string, includeDemo = true, g
     if (!Object.hasOwn(doc.variables, name)) variables[name] = fitVariable(v, kit.themes, axes);
   }
 
-  const ops: Op[] = nodes.map((n) => ({ op: "insert", node: { ...structuredClone(n), x: (n.x ?? 0) + dx } }));
-  const components: { id: string; name?: string }[] = [];
-  walk([kit.kit], (n) => {
-    if (n.reusable) components.push({ id: n.id, name: n.name });
-  });
-  return { ops, variables, themes, components, warnings };
+  const batches: Op[][] = [];
+  const components: KitImport["components"] = [];
+  for (const section of sections) {
+    // Completar documentos antiguos sin volver a crear ni sustituir sus secciones editadas.
+    const installed = present.has(section.kit.id);
+    const nodes = sectionNodes(section, includeDemo).filter(node => {
+      if (node === section.kit) return !installed;
+      if (kit.id !== "arc") return true;
+      // Una demo es opcional. Si se movió una capa suya, conservarla sin bloquear las secciones nuevas.
+      if (taken.has(node.id)) return false;
+      let conflict = false;
+      walk([node], child => { if (taken.has(child.id)) conflict = true; });
+      if (conflict) warnings.push(`Se omitió el ejemplo «${node.name}» porque el documento ya contiene una de sus capas.`);
+      return !conflict;
+    });
+    if (!nodes.length) continue;
+    walk(nodes, n => {
+      if (taken.has(n.id)) throw new Error(`el kit ${kit.name} ya está en este documento o hay un conflicto con el id "${n.id}"`);
+      taken.add(n.id);
+      if (n.reusable) components.push({ id: n.id, name: n.name });
+    });
+    const offset = dx - (nodes[0]!.x ?? 0);
+    const batch: Op[] = [];
+    for (const node of nodes) {
+      const x = offset + (node.x ?? 0);
+      batch.push({ op: "insert", node: { ...structuredClone(node), x } });
+      dx = Math.max(dx, x + (typeof node.width === "number" ? node.width : 400) + gap);
+    }
+    batches.push(batch);
+  }
+  if (!batches.length) throw new Error(`el kit ${kit.name} ya está en este documento`);
+  return { batches, variables, themes, components, warnings };
 }
 
 /** Documento nuevo con el kit, su demo y, a su izquierda, los kits que necesita (sin sus demos). */
@@ -240,7 +213,7 @@ export function kitDocument(kitId: string, name: string): JavDocument {
   // Cada raíz a la derecha de la anterior, con la misma separación que usa importKit.
   const roots: JavNode[] = [];
   let x = 0;
-  for (const node of [...chain.map((k) => k.kit), kit.demo, ...(kit.screens ?? [])]) {
+  for (const node of chain.flatMap(k => kitSections(k).flatMap(section => sectionNodes(section, k === kit)))) {
     roots.push({ ...structuredClone(node), x, y: 0 });
     x += (typeof node.width === "number" ? node.width : 400) + 120;
   }

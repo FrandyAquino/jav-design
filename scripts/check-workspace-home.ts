@@ -84,11 +84,12 @@ try {
   await check(`document.querySelector('${form} [name="template"]:checked').value==="shadcn"`, "Las flechas cambian la plantilla sin salir del nombre");
   await p.send("Emulation.setDeviceMetricsOverride", { width: 960, height: 600, deviceScaleFactor: 1, mobile: false });
   await key("ArrowDown", "ArrowDown", 40);
-  await wait(`!!document.querySelector('${form} select[aria-label="Kit de Arc"]')`);
+  await wait(`!!document.querySelector('${form} input[value="arc"]:checked')`);
+  await check(`!document.querySelector('${form} select')`, "Arc se elige en un solo paso");
   const submitVisible = `(()=>{const button=document.querySelector('${form} button[type=submit]'),r=button.getBoundingClientRect();
     return Math.round(r.height)===32 && Math.round(r.width)>=78 && r.bottom<=innerHeight &&
       [r.left+6,r.right-6].every(x=>button.contains(document.elementFromPoint(x,r.bottom-4)))})()`;
-  await check(submitVisible, "Crear se conserva entero al desplegar Arc a 960 × 600");
+  await check(submitVisible, "Crear se conserva entero al seleccionar Arc a 960 × 600");
   await input(`${form} input[aria-label="Nombre del documento"]`, "");
   await check(submitVisible, "La validación del nombre no desplaza Crear fuera de la ventana");
   await p.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
@@ -97,7 +98,7 @@ try {
   await wait(`!document.querySelector('${form}')`);
   await click('[aria-label="Nuevo proyecto · Arc UI"]');
   await wait(`!!document.querySelector('[data-jav-home] form input[name=template]:checked')`);
-  await check(`document.querySelector('[data-jav-home] form input[name=template]:checked').closest('label').textContent.includes("uiarc.dev")`, "La tarjeta de Arc abre el formulario con el kit elegido");
+  await check(`document.querySelector('[data-jav-home] form input[name=template]:checked').closest('label').textContent.includes("398 componentes y 9 ejemplos")`, "La tarjeta de Arc abre el formulario con la biblioteca completa");
   await key("Escape");
   await check(`!window.__workspaceOpens?.length&&!window.__workspaceOps?.length`, "Explorar y cancelar no activa documentos ni envía operaciones");
   await textButton("Recientes", "document.querySelector('[data-jav-home]')");

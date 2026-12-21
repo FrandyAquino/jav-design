@@ -613,14 +613,23 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     const patched = hasThemes || Object.keys(kit.variables).length
       ? applyVariablesPatch(doc, { variables: kit.variables, ...(hasThemes ? { themes: kit.themes } : {}) })
       : { doc: cloneDocumentData(doc), warnings: [] };
-    const result = applyOps(patched.doc, kit.ops, { page: page.id });
-    await store.commit(id, result.doc, { agent, summary: `Kit ${kitById(kitId)?.name}`, nodeIds: result.changed, pageId: page.id });
+    // Cada sección respeta el límite de applyOps. Un error en la última descarta el borrador entero.
+    let next = patched.doc;
+    const changed: string[] = [];
+    for (const ops of kit.batches) {
+      const result = applyOps(next, ops, { page: page.id });
+      next = result.doc;
+      changed.push(...result.changed);
+    }
+    // La actividad y el resaltado del agente solo necesitan las raíces, no miles de descendientes.
+    const topLevel = kitRoots(next, page.id, changed);
+    await store.commit(id, next, { agent, summary: `Kit ${kitById(kitId)?.name}`, nodeIds: topLevel, pageId: page.id });
     return {
       components: kit.components,
       addedVariables: Object.keys(kit.variables),
       addedThemes: Object.keys(kit.themes),
       warnings: [...kit.warnings, ...patched.warnings],
-      topLevel: kitRoots(result.doc, page.id, result.changed),
+      topLevel,
       page: page.id,
     };
   };

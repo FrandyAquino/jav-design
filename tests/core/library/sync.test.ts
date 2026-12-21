@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LibraryError, unitHash } from "../../../src/core/library/shared.ts";
+import { LibraryError, MAX_SYNC_NODES, unitClosure, unitHash } from "../../../src/core/library/shared.ts";
+import { isOriginalArcUnit } from "../../../src/core/library/arc/units.ts";
+import { kitDocument } from "../../../src/core/library/kits.ts";
 import { libraryStatus, planPublish, planRelink, planUnlink, planUpdate, planUse, validateSynced, type LibrarySource } from "../../../src/core/library/sync.ts";
 import { cloneDocumentData } from "../../../src/core/model/clone.ts";
 import { validateDocument } from "../../../src/core/model/schema.ts";
@@ -51,6 +53,22 @@ const app = () => {
 const src = (doc = kit(), docId = "kit-marca"): LibrarySource => ({ docId, doc });
 const libPage = (doc: JavDocument) => doc.pages.find((p) => p.library !== undefined);
 const valid = (doc: JavDocument) => validateDocument(cloneDocumentData(doc));
+
+test("el presupuesto de sincronización admite un original de Arc reubicado y cuenta una copia modificada", () => {
+  const original = kitDocument("arc", "Arc");
+  const button = locate(original, "arc-button")!.node;
+  button.x = 320;
+  button.y = 50;
+  const custom: JavNode = { id: "custom", type: "frame", reusable: true,
+    children: Array.from({ length: MAX_SYNC_NODES - 1 }, (_, i) => ({ id: "custom-" + i, type: "rect" })),
+  };
+  const doc = base("Mis componentes", [custom, button]);
+  doc.library = { id: LIB, name: "Componentes", publishedAt: NOW };
+  const ids = [custom.id, button.id];
+  assert.ok(unitClosure(doc, ids, isOriginalArcUnit).nodes > MAX_SYNC_NODES);
+  locate(doc, "arc-button-label")!.node.text = "Texto personalizado";
+  assert.throws(() => planUse(app(), src(doc), "all", OPTS), /máximo 5000 por acción/);
+});
 
 test("planPublish pone y quita library", () => {
   const doc = base("Kit", []);

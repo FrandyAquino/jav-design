@@ -10,11 +10,11 @@ La selección por sí sola no envía operaciones. Abrir y presentar esperan conf
 
 ### Nuevo documento
 
-El flujo de Pen Desktop `LyiOl` comparte `NewDocumentForm` entre el desplegable de Inicio y el diálogo del editor. El selector usa las miniaturas locales y los metadatos de `documentTemplates.ts`. Una prueba contrasta sus medidas y las nueve opciones de Arc con las plantillas originales. La tipografía y los colores comunes viven en `editor/ui/workspace/`.
+El flujo de Pen Desktop `LyiOl` comparte `NewDocumentForm` entre el desplegable de Inicio y el diálogo del editor. El selector usa las miniaturas locales y los metadatos de `documentTemplates.ts`. Arc se selecciona en un solo paso. Las pruebas contrastan las medidas y los conteos con las plantillas originales. La tipografía y los colores comunes viven en `editor/ui/workspace/`.
 
 En Inicio, Crear envía una única petición. Un rechazo conserva el borrador y una respuesta incierta impide reenviar desde el formulario. Tras la confirmación, `ProjectCreation` espera la identidad del documento por WebSocket durante un máximo de diez segundos. Prepara la portada con la caché de Inicio y admite que la vista previa tarde o falle. El aviso permite abrir ahora o quedarse en Inicio. La apertura tras tres segundos vuelve a comprobar la identidad y la conexión. Escape, perder el foco de la ventana o iniciar otra acción cancelan esa apertura. Quedarse en Inicio conserva el nuevo documento activo detrás de la pantalla.
 
-El pie del selector reserva espacio para Cancelar y Crear. El desplazamiento se limita a los campos para que las opciones de Arc y los errores no oculten las acciones en ventanas pequeñas.
+El pie del selector reserva espacio para Cancelar y Crear. El desplazamiento se limita a los campos para que los errores no oculten las acciones en ventanas pequeñas.
 
 ### Buscar en Recientes
 
@@ -33,6 +33,12 @@ Los nombres repetidos se agrupan por nombre normalizado. Se proponen nombres edi
 `node --import tsx scripts/check-project-library.ts` usa proyectos desechables. En navegador simula la autorización visual solo después de comprobar que los controles nativos están desactivados. Con `JAV_BENCH_DESKTOP` prueba el paquete macOS usando el socket real. La prueba visual cancela la Papelera. El traslado y sus fallos se cubren con una papelera simulada en las pruebas del servidor y del puente.
 
 ### Sistemas de diseño
+
+Arc aparece una vez en Inicio, en Librerías y en `jav_list_kits`. El id `arc` incluye 398 componentes en nueve secciones, con variables y ejes comunes. Los antiguos ids de sección se aceptan como alias de la biblioteca completa. Crear proyecto y Descargar .jav incluyen los nueve ejemplos. La descarga construye `Arc.jav` a partir del catálogo local, sin leer el documento activo ni crear un proyecto. Duplicar como mío permite elegir secciones y resuelve sus dependencias sin incluir ejemplos.
+
+Librerías copia las secciones sin ejemplos. El RPC admite `includeDemo` y completa proyectos anteriores conservando las secciones que mantienen su raíz y la cabecera o la primera categoría. Una colisión en una sección nueva cancela la importación. Si una capa de ejemplo ya existe, se omite solo ese ejemplo. Es posible añadir los ejemplos en una segunda llamada con `includeDemo` activado. `importKit` devuelve lotes de hasta 2000 capas en orden de dependencia. El servidor los aplica en memoria y solo confirma el resultado completo en DocStore. Deshacer y Rehacer abarcan toda la importación.
+
+Al publicar o vincular, las unidades originales de Arc quedan fuera del tope de 5000 capas tras cotejar su contenido con el catálogo. Se admite reubicar la raíz de cada unidad y omitir la lista de hijos de un marco vacío. Las unidades externas o editadas conservan el máximo conjunto de 5000 capas. Los límites de imágenes, variables y peticiones individuales se mantienen. El listado de metadatos muestra hasta 400 unidades.
 
 El flujo de Pen Desktop `DGTTb` muestra sistemas publicados, tres bases destacadas y filtros para los demás kits. La tarjeta abre la vista previa. Los controles de Arc permiten probar estados y arrastrar una muestra a la vista previa sin editar el lienzo. Usar un kit crea un proyecto editable con sus requisitos. Usar una librería publicada crea un proyecto vinculado. La interfaz espera la identidad confirmada antes de abrir Librerías.
 

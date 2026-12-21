@@ -1,3 +1,4 @@
+import { ARC_COMPONENT_COUNT, arcSection } from "../../core/library/arc/manifest.ts";
 import type { JavDocument, JavNode } from "../../core/model/types.ts";
 import { walk } from "../../core/model/tree.ts";
 import { addTarget, type HomeTargets } from "./homeSearch.ts";
@@ -5,18 +6,14 @@ import { addTarget, type HomeTargets } from "./homeSearch.ts";
 // Identidades de las raíces y de un hijo canónico. Importar un kit conserva ambos ids.
 // Una prueba contrasta este manifiesto ligero con el catálogo completo.
 const kitMarkers = [
-  ["arc", "arc-kit", "arc-kit-head"], ["shadcn", "sh-kit", "sh-kit-head"], ["jav", "jav-kit", "jav-button"],
+  ["shadcn", "sh-kit", "sh-kit-head"], ["jav", "jav-kit", "jav-button"],
   ["folio", "fo-kit", "fo-kit-title"], ["pulso", "pu-kit", "pu-kit-title"], ["brote", "br-kit", "br-kit-title"],
-  ["arc-blocks", "arc-blocks-kit", "arc-blocks-kit-head"], ["arc-ai", "arc-ai-kit", "arc-ai-kit-head"],
-  ["arc-forms", "arc-forms-kit", "arc-forms-kit-head"], ["arc-ai-plus", "arc-ai-plus-kit", "arc-ai-plus-kit-head"],
-  ["arc-charts", "arc-charts-kit", "arc-charts-kit-head"], ["arc-special", "arc-special-kit", "arc-special-kit-head"],
-  ["arc-pages", "arc-pages-kit", "arc-pages-kit-head"], ["arc-site", "arc-site-kit", "arc-site-kit-head"],
   ["referencias", "rf-index", "rf-index-head"],
 ] as const;
 const markers = new Map<string, typeof kitMarkers[number]>(kitMarkers.map(marker => [marker[1], marker]));
-export const HOME_KIT_IDS = kitMarkers.map(([id]) => id);
+export const HOME_KIT_IDS = ["arc", ...kitMarkers.map(([id]) => id)] as const;
 export const HOME_SYSTEMS = [
-  { id: "arc", name: "Arc", components: 80 },
+  { id: "arc", name: "Arc", components: ARC_COMPONENT_COUNT },
   { id: "shadcn", name: "shadcn/ui", components: 72 },
   { id: "jav", name: "Jav Kit", components: 4 },
 ] as const;
@@ -50,6 +47,7 @@ export function homeFacts(doc: JavDocument, search?: HomeTargets): HomeFacts {
         if (node.reusable) addTarget(search, "component", page.id, node.name, node.id);
         else if (!parent && node.type === "frame") addTarget(search, "screen", page.id, node.name, node.id);
       }
+      if (arcSection(node)) kits.add("arc");
       const marker = markers.get(node.id);
       if (marker && node.type === "frame" && node.children?.some(child => child.id === marker[2])) kits.add(marker[0]);
     });

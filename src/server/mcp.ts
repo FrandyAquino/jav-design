@@ -272,7 +272,7 @@ server.registerTool(
   {
     description:
       "Crea un documento nuevo y lo activa. template: 'blank' (solo variables Jav, por defecto), 'starter' (Jav Kit + dashboard) o el id de cualquier kit " +
-      "de jav_list_kits ('shadcn', 'arc', 'arc-forms'…), que trae el kit con su pantalla de ejemplo y los kits de los que depende.",
+      "de jav_list_kits ('shadcn', 'arc'…), que trae sus componentes y ejemplos. 'arc' incluye todas las secciones de Arc UI.",
     inputSchema: { name: z.string(), template: z.string().max(64).optional().describe("blank, starter o un id de jav_list_kits") },
   },
   (args) => run(() => call("createDocument", args)),
@@ -706,8 +706,8 @@ server.registerTool(
   {
     description:
       "Trae un kit de componentes al documento: añade sus variables (sin pisar las existentes) y sus temas (ejes o modos que falten), y coloca el kit, y opcionalmente su pantalla de ejemplo, " +
-      "a la derecha de las raíces de la página (page, o la activa). Si el kit usa componentes de otro (jav_list_kits: requires), ese se importa antes, en su propio cambio. " +
-      "Después usa sus componentes con instancias desde cualquier página.",
+      "a la derecha de las raíces de la página (page, o la activa). " +
+      "Arc se importa con kit='arc' en un solo cambio. includeDemo=false omite todos los ejemplos. Después usa sus componentes con instancias desde cualquier página.",
     inputSchema: { docId, page, kit: z.string(), includeDemo: z.boolean().optional() },
   },
   (args) => run(() => call("importKit", args)),
@@ -866,7 +866,7 @@ server.registerTool(
     description:
       "Librerías compartidas (solo lectura): librerías de la carpeta (id, name, docId, units, duplicate), si este documento es librería (self) " +
       "y sus vínculos con estado (links[].state: ok, outdated, moved, ambiguous, missing, unpublished, broken; outdated/removed con los componentes cambiados). " +
-      "Con library (nombre, id lib-… o docId), además sus componentes y conjuntos de variantes (units: id, name, kind, variants; ≤ 200). " +
+      "Con library (nombre, id lib-… o docId), además sus componentes y conjuntos de variantes (units: id, name, kind, variants; ≤ 400). " +
       'Sin nodos, variables ni fuentes. Guía: jav_get_guidelines("libraries").',
     inputSchema: { docId, library: libraryText.optional().describe("Librería cuyas unidades listar: nombre, id lib-… o docId") },
   },

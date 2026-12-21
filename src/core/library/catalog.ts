@@ -1,13 +1,17 @@
-import { kitById } from "./kits.ts";
+import { kitById, kitSections, presentArcRoots } from "./kits.ts";
 import { collectIds, walk } from "../model/tree.ts";
 import type { JavDocument } from "../model/types.ts";
 
 export * from "./catalogLayout.ts";
 
-/** El kit ya está si algún id de `kit.kit` existe en el documento (lo mismo que hace fallar `importKit`). */
+/** Un Arc parcial todavía puede completarse. En los kits de una sección, cualquier id repetido impide añadirlo. */
 export function kitInDocument(doc: JavDocument, kitId: string): boolean {
   const kit = kitById(kitId);
   if (!kit) return false;
+  if (kit.id === "arc") {
+    const present = presentArcRoots(doc);
+    return kitSections(kit).every(section => present.has(section.kit.id));
+  }
   const taken = collectIds(doc);
   let hit = false;
   walk([kit.kit], (n) => {

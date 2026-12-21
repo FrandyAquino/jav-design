@@ -1,6 +1,6 @@
 import { Check, LoaderCircle, Plus } from "lucide-react";
 import type { CSSProperties } from "react";
-import type { Kit } from "../../../core/library/kits.ts";
+import { kitSections, type Kit } from "../../../core/library/kits.ts";
 import { walk } from "../../../core/model/tree.ts";
 
 const OFFLINE_TITLE = "Sin conexión con Jav";
@@ -48,7 +48,7 @@ export function kitComponentCount(kit: Kit): number {
   let n = counts.get(kit.id);
   if (n === undefined) {
     n = 0;
-    walk([kit.kit], (node) => {
+    walk(kitSections(kit).map(section => section.kit), (node) => {
       if (node.reusable) n!++;
     });
     counts.set(kit.id, n);

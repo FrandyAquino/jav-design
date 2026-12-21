@@ -280,6 +280,9 @@ test("parsers: formas del servidor; lo que no encaja se descarta", () => {
   assert.equal(reply.units!.items[1]!.variants, 4);
   assert.equal(reply.units!.total, 340);
   assert.equal(parseLibrariesReply({ units: [] }).units, undefined, "sin `library` no hay unidades");
+  const all = Array.from({length: 398}, (_, i) => ({ id: "arc-" + i, name: "Arc " + i }));
+  assert.equal(parseLibrariesReply({ units: all }, "arc").units?.items.length, 398);
+  assert.equal(parseLibrariesReply({ units: [...all, ...all] }, "arc").units?.items.length, 400);
 
   const done = parseLibraryDone({ summary: "Usar «Botón»", added: [{ original: "btn", id: "lab12_btn", name: "Botón" }, { id: "x" }], updated: ["a", 3], conflicts: ["color.primary"] });
   assert.deepEqual(done.added, [{ original: "btn", id: "lab12_btn", name: "Botón" }]);

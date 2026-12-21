@@ -1,4 +1,5 @@
 import { foldText } from "../model/text.ts";
+import { isOriginalArcUnit } from "./arc/units.ts";
 import { clipName, LibraryError, libraryPages, libraryUnits, LINK_PREFIX, linkOf, MAX_LINK_VARIABLES, MAX_LINKS, MAX_USE_UNITS, findUnit, prefixIds, unitClosure, unitHasher, type UnitClosure } from "./shared.ts";
 import { mergeVariables, renameVariableRefs, type VariableConflict } from "./variableMerge.ts";
 import { cloneDocumentData } from "../model/clone.ts";
@@ -160,7 +161,7 @@ function syncCopies(input: SyncInput): SyncOutput {
   }
 
   // 2 · Cierre de lo que debe estar.
-  const closure = unitClosure(source.doc, input.wanted);
+  const closure = unitClosure(source.doc, input.wanted, isOriginalArcUnit);
   const before = new Set<string>();
   walk(page.children, (n) => {
     before.add(n.id);

@@ -84,7 +84,7 @@ export interface LibraryListResult {
   available: LibraryEntry[];
   /** Vínculos de este documento con su estado (D7). */
   links: LinkStatus[];
-  /** Con `library`: sus unidades (≤ 200) y el total. */
+  /** Con `library`: sus unidades (hasta MAX_UNITS_LISTED) y el total. */
   units?: LibraryUnitView[];
   unitsTotal?: number;
 }

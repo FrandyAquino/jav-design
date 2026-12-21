@@ -48,7 +48,7 @@ export function HomeSidebar({ view, loading, projects, count, today, change, ope
 
 const choices = [
   { id: "blank", title: "En blanco", subtitle: "Lienzo vacío", Icon: SquareDashed },
-  { id: "arc", title: "Arc UI", subtitle: "Kit base", Icon: Component },
+  { id: "arc", title: "Arc UI", subtitle: "Kit completo", Icon: Component },
   { id: "shadcn", title: "shadcn/ui", subtitle: "Kit base", Icon: Layers },
 ] as const;
 const commands = [

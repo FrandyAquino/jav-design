@@ -50,9 +50,9 @@
   scroll-padding: 12px;
 }
 .form svg { flex: none; stroke-width: 1.7; }
-.form button,.form select,.row { cursor: pointer; user-select: none; }
+.form button,.row { cursor: pointer; user-select: none; }
 .form button:disabled,.options:disabled .row,.form[aria-busy="true"] .name { cursor: default; }
-.form :is(button, select):focus-visible,.row:has(input:focus-visible) { outline: 2px solid var(--orange); outline-offset: 2px; }
+.form button:focus-visible,.row:has(input:focus-visible) { outline: 2px solid var(--orange); outline-offset: 2px; }
 .heading { display: grid; gap: 2px; padding: 4px 4px 0; }
 .heading h2 { font-size: 14px; font-weight: 600; line-height: 17px; }
 .heading p, .description > span + span { color: var(--secondary); }
@@ -128,17 +128,6 @@
   background: radial-gradient(white 2.6px, transparent 3.3px),var(--orange);
   box-shadow: none;
 }
-.row input[value="arc"]:not(:checked) { opacity: 0; }
-.chevron { position: absolute; right: 10px; color: var(--muted); pointer-events: none; }
-.option select {
-  width: calc(100% - 16px);
-  height: 32px;
-  margin: 6px 8px 4px;
-  padding-inline: 8px;
-  border-radius: 8px;
-  box-shadow: var(--inset);
-  background: var(--paper);
-}
 .error { padding-inline: 4px; color: var(--danger); }
 .footer {
   display: flex;
@@ -185,7 +174,7 @@
 .spinner { animation: spin .85s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (max-width: 360px) { .footer > span { display: none; } }
-@media (pointer: coarse) { .name input,.option select { font-size: 16px; } }
+@media (pointer: coarse) { .name input { font-size: 16px; } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } .row,.footer button { transition: none; } }
 :global(body[data-jav-motion="reduce"]) .spinner { animation: none; }
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {

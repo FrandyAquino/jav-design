@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { blankDocument } from "../../../src/core/library/starter.ts";
-import { KITS } from "../../../src/core/library/kits.ts";
+import { KITS, kitSections } from "../../../src/core/library/kits.ts";
 import { walk } from "../../../src/core/model/tree.ts";
 import { DocStore } from "../../../src/server/storage/documents.ts";
 import { HOME_SYSTEMS, homeFacts } from "../../../src/server/storage/homeMetadata.ts";
@@ -58,17 +58,23 @@ function project() {
 test("el manifiesto de Inicio coincide con los ids, marcas y componentes de los kits reales", () => {
   for (const kit of Object.values(KITS)) {
     const doc = blankDocument("x");
-    doc.pages[0]!.children = [kit.kit];
+    doc.pages[0]!.children = kitSections(kit).map(section => section.kit);
     assert.deepEqual(homeFacts(doc).kits, [kit.id]);
     const system = HOME_SYSTEMS.find(s => s.id === kit.id);
     if (system) {
       let count = 0;
-      walk([kit.kit], n => { if (n.reusable) count++; });
+      walk(doc.pages[0]!.children, n => { if (n.reusable) count++; });
       assert.equal(system.components, count);
       assert.equal(system.name, kit.name);
     }
   }
   const doc = blankDocument("Arc");
+  for (const section of kitSections(KITS.arc!)) {
+    doc.pages[0]!.children = [section.kit];
+    assert.deepEqual(homeFacts(doc).kits, ["arc"]);
+    doc.pages[0]!.children = [{ ...section.kit, children: section.kit.children!.slice(1) }];
+    assert.deepEqual(homeFacts(doc).kits, ["arc"]);
+  }
   doc.pages[0]!.children = [{ id: "arc-kit", type: "frame", name: "Arc" }];
   assert.deepEqual(homeFacts(doc).kits, []);
   doc.pages[0]!.children = [{ id: "group", type: "group", children: [KITS.jav!.kit] }];

@@ -18,7 +18,7 @@ El módulo de Proyectos se carga bajo demanda. Recientes y Proyectos reutilizan 
 
 ### Catálogo de Sistemas
 
-La sección, la vista previa y el importador se cargan en tres módulos diferidos. Al entrar se piden en paralelo los metadatos de kits y las librerías locales. Los filtros se aplican en memoria. Las 15 muestras del catálogo no solicitan renders de kits. La galería de librerías publicadas y las vistas de demostraciones usan el presupuesto compartido de `DocumentPreview`. Arc usa controles de muestra locales. Las pruebas comparan los conteos ligeros con las unidades publicables del catálogo completo.
+La sección, la vista previa y el importador se cargan en tres módulos diferidos. Al entrar se piden en paralelo los metadatos de kits y las librerías locales. Los filtros se aplican en memoria. Las siete muestras del catálogo no solicitan renders de kits. La galería de librerías publicadas y las vistas de demostraciones usan el presupuesto compartido de `DocumentPreview`. Arc usa controles locales y el manifiesto ligero de secciones. La descarga de Arc.jav carga los nodos bajo demanda. Las pruebas comparan los conteos ligeros con las unidades publicables del catálogo completo.
 
 La comprobación de Deshacer usa los identificadores de vínculos guardados durante el listado validado solo si la firma del archivo coincide. Para el resto lee los archivos regulares con tamaño acotado. Antes de retirar el sistema vuelve a comprobar que la petición sigue vigente y deja diez segundos de margen frente al plazo de un minuto del cliente.
 

@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { exportReact } from "../../../src/core/export/exportReact.ts";
-import { importKit, KIT_IDS, kitById, kitDocument, missingKits } from "../../../src/core/library/kits.ts";
+import { importKit, KIT_IDS, kitById, kitDocument, kitSections, missingKits } from "../../../src/core/library/kits.ts";
 import { applyOps, type Op } from "../../../src/core/operations/ops.ts";
 import { expandInstance, findResolved, resolveValue } from "../../../src/core/render/resolve.ts";
 import { blankDocument, starterDocument } from "../../../src/core/library/starter.ts";
+import { kitInDocument } from "../../../src/core/library/catalog.ts";
+import { libraryUnits } from "../../../src/core/library/shared.ts";
 import { walk } from "../../../src/core/model/tree.ts";
-import type { JavDocument, JavNode } from "../../../src/core/model/types.ts";
+import type { JavNode } from "../../../src/core/model/types.ts";
 import { validateDocument } from "../../../src/core/model/schema.ts";
 import { applyVariablesPatch } from "../../../src/core/model/themes.ts";
 
@@ -38,7 +40,7 @@ test("importar shadcn en el documento Jav añade variables y no se puede repetir
   const kit = importKit(doc, "shadcn");
   assert.ok(kit.variables.primary);
   assert.ok(!("jav.violet" in kit.variables));
-  const next = applyOps({ ...doc, variables: { ...doc.variables, ...kit.variables } }, kit.ops).doc;
+  const next = applyOps({ ...doc, variables: { ...doc.variables, ...kit.variables } }, kit.batches[0]!).doc;
   assert.ok(findResolved(next, "sh-demo-login/sh-button-label"));
   assert.throws(() => importKit(next, "shadcn"), /ya está/);
 });
@@ -140,48 +142,69 @@ test("ningún fontSize/fontWeight/lineHeight/letterSpacing literal de los kits c
   }
 });
 
-/** Importa un kit como el RPC: primero las dependencias que falten, cada una en su lote. */
-function importWithDeps(doc: JavDocument, kitId: string): JavDocument {
-  let next = doc;
-  for (const id of [...missingKits(doc, kitId), kitId]) {
-    const kit = importKit(next, id, id === kitId);
-    const patched = applyVariablesPatch(next, { variables: kit.variables, themes: kit.themes }).doc;
-    next = applyOps(patched, kit.ops).doc;
-  }
-  return next;
-}
-
-test("importar cada kit crea menos de 2000 nodos por lote", () => {
-  for (const kitId of KIT_IDS) {
-    const doc = blankDocument("x");
-    let before = doc;
-    for (const dep of missingKits(doc, kitId)) before = importWithDeps(before, dep);
-    const kit = importKit(before, kitId);
-    const next = applyOps(applyVariablesPatch(before, { variables: kit.variables, themes: kit.themes }).doc, kit.ops).doc;
-    let count = 0;
-    walk(next.pages[0].children, () => {
-      count++;
-    });
-    let previous = 0;
-    walk(before.pages[0].children, () => {
-      previous++;
-    });
-    assert.ok(count - previous > 0 && count - previous < 2000, `${kitId}: ${count - previous} nodos`);
+test("cada sección cabe en un lote normal y el kit completo conserva sus raíces", () => {
+  for (const id of KIT_IDS) {
+    let doc = blankDocument("x");
+    const plan = importKit(doc, id);
+    doc = applyVariablesPatch(doc, { variables: plan.variables, themes: plan.themes }).doc;
+    for (const ops of plan.batches) {
+      const result = applyOps(doc, ops);
+      assert.ok(result.changed.length > 0 && result.changed.length <= 2000, id);
+      doc = result.doc;
+    }
+    const roots = doc.pages[0].children;
+    assert.deepEqual(roots.map(n => n.id), kitDocument(id, "x").pages[0].children.map(n => n.id));
+    for (let i = 1; i < roots.length; i++) {
+      assert.ok(roots[i].x! >= roots[i-1].x! + Number(roots[i-1].width), roots[i].id);
+    }
   }
 });
 
-test("los kits con dependencias exigen las suyas y el documento de plantilla las trae", () => {
-  const doc = blankDocument("x");
-  assert.deepEqual(missingKits(doc, "arc-blocks"), ["arc"]);
-  assert.throws(() => importKit(doc, "arc-blocks"), /usa componentes de «Arc» \("arc"\): impórtalo antes/);
-  const next = importWithDeps(doc, "arc-ai");
-  assert.deepEqual(missingKits(next, "arc-ai"), []);
-  assert.ok(findResolved(next, "arc-ai-demo-chat/arc-block-ai-chat-composer"));
-  assert.deepEqual(missingKits(blankDocument("x"), "arc-ai-plus"), ["arc", "arc-ai"]);
-  assert.deepEqual(kitDocument("arc-ai-plus", "x").pages[0].children.map((n) => n.id), ["arc-kit", "arc-ai-kit", "arc-ai-plus-kit", "arc-ai-plus-demo"]);
-  const template = kitDocument("arc-blocks", "x");
-  assert.deepEqual(template.pages[0].children.map((n) => n.id), ["arc-kit", "arc-blocks-kit", "arc-blocks-demo"]);
-  assert.ok(template.pages[0].children[1].x! > template.pages[0].children[0].x! + 560);
+test("Arc es un solo kit con todas las secciones, ejemplos y alias históricos", () => {
+  assert.deepEqual(KIT_IDS.filter(id => id.startsWith("arc")), ["arc"]);
+  const arc = kitById("arc")!;
+  const doc = kitDocument("arc", "x");
+  assert.equal(libraryUnits(doc).length, 398);
+  assert.equal(doc.pages[0].children.length, 18);
+  assert.ok(findResolved(doc, "arc-ai-demo-chat/arc-block-ai-chat-composer"));
+  assert.equal(kitInDocument(doc, "arc"), true);
+  assert.throws(() => importKit(doc, "arc"), /ya está/);
+  for (const id of ["arc-blocks","arc-ai","arc-ai-plus","arc-forms","arc-charts","arc-special","arc-pages","arc-site"]) {
+    assert.equal(kitById(id), arc);
+    assert.deepEqual(missingKits(doc, id), []);
+  }
+  assert.equal(kitById("arc-inventado"), undefined);
+});
+
+test("completar Arc conserva las secciones editadas en otra página y omite todas las demos al pedirlo", () => {
+  const doc = kitDocument("arc", "Previo");
+  doc.pages[0].children = doc.pages[0].children.filter(node => ["arc-kit", "arc-ai-kit", "arc-ai-demo"].includes(node.id));
+  doc.pages[0].children[0].name = "Mis controles";
+  doc.pages[0].children[0].children!.shift();
+  doc.pages.push({ id: "otra", name: "Otra", children: [] });
+  assert.equal(kitInDocument(doc, "arc"), false);
+  const plan = importKit(doc, "arc", false, 120, "otra");
+  assert.equal(plan.batches.length, 7);
+  assert.equal(plan.components.length, 398 - 80 - 38);
+  assert.deepEqual(plan.variables, {});
+  let next = doc;
+  for (const ops of plan.batches) next = applyOps(next, ops, {page: "otra"}).doc;
+  assert.equal(kitInDocument(next, "arc"), true);
+  assert.deepEqual(next.pages[0], doc.pages[0]);
+  assert.ok(next.pages[1].children.every(node => node.id.endsWith("-kit")));
+  assert.equal(libraryUnits(next).length, 398);
+  validateDocument(next);
+});
+
+test("una capa separada del ejemplo de Arc no bloquea la importación ni se sobrescribe", () => {
+  const doc = blankDocument("Con mi tarjeta");
+  doc.pages[0].children = [{ id: "arc-demo-card", type: "frame", name: "Mi tarjeta" }];
+  const plan = importKit(doc, "arc");
+  const ids = plan.batches.flat().map(op => op.op === "insert" && (op.node as JavNode).id);
+  assert.equal(plan.components.length, 398);
+  assert.equal(ids.length, 17);
+  assert.ok(!ids.includes("arc-demo"));
+  assert.match(plan.warnings.join(" "), /Se omitió el ejemplo/);
 });
 
 test("los nombres del prototipo no son kits", () => {
@@ -226,15 +249,15 @@ test("importKit en la página 2 se coloca a la derecha de las raíces de esa pá
     children: [{ id: "p2-a", type: "frame", x: 100, y: 0, width: 300, height: 200, children: [] }],
   });
   // Raíces de la página 2: borde derecho 100 + 300 = 400, más el hueco de 50. La página 1 (más ancha) no cuenta.
-  const onSecond = insertX(importKit(doc, "shadcn", false, 50, "pg-two").ops[0]);
+  const onSecond = insertX(importKit(doc, "shadcn", false, 50, "pg-two").batches[0]![0]);
   assert.equal(onSecond, kitX + 450);
   // Sin pageId se usa la primera página, cuyo borde derecho es distinto.
-  const onFirst = insertX(importKit(doc, "shadcn", false, 50).ops[0]);
+  const onFirst = insertX(importKit(doc, "shadcn", false, 50).batches[0]![0]);
   assert.equal(typeof onFirst, "number");
   assert.notEqual(onFirst, onSecond);
   // Página vacía: el kit va al origen (dx = 0).
   doc.pages.push({ id: "pg-empty", name: "Vacía", children: [] });
-  assert.equal(insertX(importKit(doc, "shadcn", false, 50, "pg-empty").ops[0]), kitX);
+  assert.equal(insertX(importKit(doc, "shadcn", false, 50, "pg-empty").batches[0]![0]), kitX);
   assert.throws(() => importKit(doc, "shadcn", false, 50, "no-existe"), /página "no-existe" no existe/);
 });
 
@@ -356,7 +379,7 @@ test("los kits no comparten ids: se pueden importar varios en el mismo documento
   const owner = new Map<string, string>();
   for (const id of KIT_IDS) {
     const kit = kitById(id)!;
-    walk([kit.kit, kit.demo], (n) => {
+    walk(kitSections(kit).flatMap(section => [section.kit, section.demo, ...(section.screens ?? [])]), (n) => {
       const prev = owner.get(n.id);
       assert.ok(prev === undefined, `${n.id} está en ${prev} y en ${id}`);
       owner.set(n.id, id);
