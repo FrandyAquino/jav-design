@@ -181,7 +181,7 @@ export function applyCrop(): boolean {
     return false;
   }
   if (!s.connected) return false;
-  const changed = !boxesEqual(c.window, c.initial.window) || !boxesEqual(c.image, c.initial.image);
+  const changed = cropChanged(c);
   const exists = !!s.doc && !!locate(s.doc, c.id);
   if (!changed || !exists) {
     leave(changed ? CROP_NOTICE.cancelled : CROP_NOTICE.unchanged);
@@ -196,22 +196,16 @@ export function applyCrop(): boolean {
   return true;
 }
 
+/** ¿La persona movió la ventana o la imagen desde que entró en el modo? */
+export function cropChanged(c: CropState): boolean {
+  return !boxesEqual(c.window, c.initial.window) || !boxesEqual(c.image, c.initial.image);
+}
+
 const near = (a: number, b: number) => Math.abs(a - b) < 0.01;
 const boxesEqual = (a: Box, b: Box) => near(a.x, b.x) && near(a.y, b.y) && near(a.w, b.w) && near(a.h, b.h);
 
 export function cancelCrop(): void {
   leave(CROP_NOTICE.cancelled);
-}
-
-/**
- * Antes de enviar al chat: el modo recorte esconde la capa real (`opacity: 0` en los parches), así que la captura
- * de la selección saldría vacía y `jav_screenshot` se negaría por los parches. Se cierra con la regla de cambiar de
- * selección: sin cambios sale y con cambios aplica. Sin conexión no se puede aplicar y el modo sigue abierto.
- * Vale para todo envío, también sin captura automática: el agente puede pedir `jav_screenshot` durante el turno.
- * Devuelve true si salió un lote «Recortar» (quien envía espera a que el servidor lo confirme antes de capturar).
- */
-export function closeCropForSend(): boolean {
-  return !!useEditor.getState().crop && applyCrop();
 }
 
 /** Mensaje del bloqueo de una captura por una edición en curso: nombra el modo recorte si es él. */
