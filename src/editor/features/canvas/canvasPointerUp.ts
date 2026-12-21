@@ -140,8 +140,8 @@ export function canvasContextMenu(ctl: CanvasCtl, e: ReactMouseEvent) {
     if (!state.selection.includes(picked)) state.setSelection([picked]);
   }
   // «Seleccionar capa»: todas las capas elegibles bajo el puntero, también las tapadas por otras.
-  const layers = layersUnder(state.doc, hits);
-  useEditor.setState({ contextMenu: { x: e.clientX, y: e.clientY, source: "canvas", ...(layers.length > 1 ? { layers } : {}) } });
+  const { layers, more } = layersUnder(state.doc, hits);
+  useEditor.setState({ contextMenu: { x: e.clientX, y: e.clientY, source: "canvas", ...(layers.length > 1 ? { layers, ...(more ? { layersMore: more } : {}) } : {}) } });
 }
 
 export function canvasDoubleClick(e: ReactMouseEvent) {

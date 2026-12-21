@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { blankDocument } from "../../../../src/core/library/starter.ts";
 import type { JavDocument } from "../../../../src/core/model/types.ts";
 import { deepTargetPath, layersUnder } from "../../../../src/editor/features/canvas/deepSelect.ts";
+import { isLocked } from "../../../../src/editor/lib/doc.ts";
 
 /** Principal › Key figures › Tarjeta › Cifra, con un velo bloqueado encima de la tarjeta y otra tarjeta solapada. */
 function fixture(): JavDocument {
@@ -42,11 +43,27 @@ test("la ruta y «Seleccionar capa» nombran a los hijos de instancia por su nom
     { id: "btn", type: "frame", name: "Botón", reusable: true, children: [{ id: "btn-label", type: "text", name: "Etiqueta", text: "Ok" }] },
     { id: "inst", type: "instance", name: "Botón enviar", ref: "btn" },
   );
-  assert.deepEqual(layersUnder(doc, [["inst", "inst/btn-label"]]).map((l) => l.name), ["Botón enviar", "Etiqueta"]);
+  assert.deepEqual(layersUnder(doc, [["inst", "inst/btn-label"]]).layers.map((l) => l.name), ["Botón enviar", "Etiqueta"]);
+});
+
+test("dentro de una instancia, ⌘clic sigue la regla de bloqueo del editor (isLocked), no una propia", () => {
+  const doc = fixture();
+  doc.pages[0]!.children.push(
+    { id: "btn", type: "frame", name: "Botón", reusable: true, children: [{ id: "btn-label", type: "text", name: "Etiqueta", text: "Ok", locked: true }] },
+    { id: "inst", type: "instance", name: "Botón enviar", ref: "btn", locked: true },
+  );
+  // Instancia bloqueada: ni ella ni su contenido se eligen, igual que con un clic normal.
+  assert.deepEqual(deepTargetPath(doc, [["inst", "inst/btn-label"]]), []);
+  // Un hijo de instancia sigue lo que diga isLocked (hoy no hereda el bloqueo del componente).
+  const open = { ...doc, pages: doc.pages.map((p) => ({ ...p, children: p.children.map((n) => (n.id === "inst" ? { ...n, locked: false } : n)) })) };
+  assert.equal(deepTargetPath(open, [["inst", "inst/btn-label"]]).length === 2, !isLocked(open, "inst/btn-label"));
 });
 
 test("«Seleccionar capa» lista en árbol las capas bajo el puntero, también las tapadas, sin las bloqueadas", () => {
-  const items = layersUnder(fixture(), HITS);
+  const { layers: items, more } = layersUnder(fixture(), HITS);
+  assert.equal(more, 0);
+  // Las que no caben se cuentan, no se pierden en silencio.
+  assert.deepEqual(layersUnder(fixture(), HITS, 2), { layers: items.slice(0, 2), more: 3 });
   assert.deepEqual(items.map((l) => [l.name, l.depth]), [
     ["Principal", 0],
     ["Key figures", 1],

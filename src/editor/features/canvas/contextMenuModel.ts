@@ -98,10 +98,12 @@ export interface MenuItem {
  * «Seleccionar capa» del clic derecho en el lienzo: las capas elegibles bajo el puntero, en árbol y con la de
  * encima primero entre hermanos (`deepSelect.layersUnder`). Sirve para llegar a una capa tapada por otra.
  */
-export function layerItems(layers: readonly { id: string; name: string; depth: number }[], selection: readonly string[]): MenuItem[] {
+export function layerItems(layers: readonly { id: string; name: string; depth: number }[], selection: readonly string[], more = 0): MenuItem[] {
   // Es un grupo de radio: solo se marca con una única capa elegida (con varias, ninguna es «la» elegida).
   const current = selection.length === 1 ? selection[0] : null;
-  return layers.map((l) => ({ action: "selectLayer", label: l.name, target: l.id, indent: l.depth, ...(l.id === current ? { checked: true } : {}) }));
+  const items: MenuItem[] = layers.map((l) => ({ action: "selectLayer", label: l.name, target: l.id, indent: l.depth, ...(l.id === current ? { checked: true } : {}) }));
+  if (more > 0) items.push({ action: "selectLayer", label: `${more} ${more === 1 ? "capa más" : "capas más"}`, disabled: "No caben en el menú: búscalas en el panel Capas" });
+  return items;
 }
 
 /**

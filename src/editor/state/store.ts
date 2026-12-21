@@ -193,6 +193,8 @@ export interface ContextMenuState {
   keyboard?: boolean;
   /** Capas elegibles bajo el puntero (clic derecho en el lienzo): «Seleccionar capa». */
   layers?: { id: string; name: string; depth: number }[];
+  /** Capas bajo el puntero que no caben en «Seleccionar capa». */
+  layersMore?: number;
 }
 
 export interface DocInfo {

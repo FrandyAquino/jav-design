@@ -127,7 +127,7 @@ export function ContextMenu() {
   };
   const base = buildMenu(doc, selection, parentIdOf, panels, threads, docId, undefined, assets);
   // «Seleccionar capa» va tras la primera sección (portapapeles), antes de las acciones de la selección.
-  const sections = groupMenu(menu.layers ? [...base.slice(0, 1), layerItems(menu.layers, selection), ...base.slice(1)] : base);
+  const sections = groupMenu(menu.layers ? [...base.slice(0, 1), layerItems(menu.layers, selection, menu.layersMore), ...base.slice(1)] : base);
   const submenus = sections.flat().filter((e): e is MenuSubmenu => e.kind === "submenu");
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {

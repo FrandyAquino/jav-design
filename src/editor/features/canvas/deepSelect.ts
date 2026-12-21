@@ -45,7 +45,7 @@ export interface LayerUnder {
  * Todas las capas elegibles bajo el cursor, en árbol: cada contenedor antes que sus hijos y, entre hermanos,
  * primero la que se pinta encima. Sin bloqueadas ni lo que haya dentro de ellas.
  */
-export function layersUnder(doc: JavDocument, hits: readonly (readonly string[])[], limit = MAX_LAYERS_UNDER): LayerUnder[] {
+export function layersUnder(doc: JavDocument, hits: readonly (readonly string[])[], limit = MAX_LAYERS_UNDER): { layers: LayerUnder[]; more: number } {
   interface Branch { id: string; children: Branch[] }
   const roots: Branch[] = [];
   const index = new Map<string, Branch>();
@@ -70,7 +70,8 @@ export function layersUnder(doc: JavDocument, hits: readonly (readonly string[])
     }
   };
   visit(roots, 0);
-  return out;
+  // Las que no caben se cuentan: el menú lo dice en vez de cortar en silencio.
+  return { layers: out, more: index.size - out.length };
 }
 
 /** Nombres de la ruta de una capa, de la raíz a la capa. */

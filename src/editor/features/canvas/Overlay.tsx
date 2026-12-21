@@ -111,9 +111,10 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
         const el = nodeEl(id);
         if (el) next.selection.push({ id, o: orientedRect(el, box, zoom), r: rectIn(el, box), component: el.hasAttribute("data-jav-component"), instance: el.hasAttribute("data-jav-instance"), scroll: el.getAttribute("data-jav-scroll") });
       }
-      if (s.hover && !selected.has(s.hover)) {
+      if (s.hover) {
         const el = nodeEl(s.hover);
-        if (el) next.hover = orientedRect(el, box, zoom);
+        // El contorno de hover no se repite sobre una capa seleccionada; la ruta de ⌘ sí se muestra.
+        if (el && !selected.has(s.hover)) next.hover = orientedRect(el, box, zoom);
         if (el && s.hoverDeep) {
           const full = routeNames(s.doc, idPath(el));
           next.route = { full, names: compactRoute(full), r: rectIn(el, box) };
@@ -194,7 +195,7 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
       ))}
 
       {m.hover && !interact && !editingPath && !cropping && <OrientedBox o={m.hover} className="border border-accent/70" />}
-      {m.route && m.hover && !interact && !editingPath && !cropping && <DeepRoute route={m.route} viewportWidth={m.viewportWidth} />}
+      {m.route && !interact && !editingPath && !cropping && <DeepRoute route={m.route} viewportWidth={m.viewportWidth} />}
 
       {/* Lo que acaba de editar un agente: contorno con su color (el nombre lo lleva su cursor). */}
       {m.flash.map((f) => (
