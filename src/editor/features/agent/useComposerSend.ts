@@ -21,6 +21,7 @@ import type { LaunchDraft } from "./launchModel.ts";
 import type { ComposerThread } from './composerThread.ts';
 import { sendContextProblem } from "./sendContext.ts";
 import { sendDiagnostics } from '../../services/sendDiagnostics.ts';
+import { closeCropForSend } from "../../state/cropActions.ts";
 
 import { deliveries, holdDelivery } from "./deliveries.ts";
 import { useSkillChips, setSkillChip as setChip } from "./skillChips.ts";
@@ -151,6 +152,8 @@ export function useComposerSend(o: {
     if (deliveries.getSnapshot().some(entry => entry.tray === trayKey && entry.status === 'pending')) return;
     const sendRef = crypto.randomUUID();
     sendDiagnostics.begin(sendRef, thread?.id);
+    // Antes de capturar: con el modo recorte abierto la imagen está oculta y el agente no podría verla.
+    closeCropForSend();
     const destination = { ...captureAgentReplyFocus(), pageId: useEditor.getState().pageId, selection: [...useEditor.getState().selection] };
     const threadId = thread?.id ?? null;
     const prompt = text;

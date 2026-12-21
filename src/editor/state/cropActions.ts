@@ -203,6 +203,22 @@ export function cancelCrop(): void {
   leave(CROP_NOTICE.cancelled);
 }
 
+/**
+ * Antes de enviar al chat: el modo recorte esconde la capa real (`opacity: 0` en los parches), así que la captura
+ * de la selección saldría vacía y `jav_screenshot` se negaría por los parches. Se cierra con la regla de cambiar de
+ * selección: sin cambios sale y con cambios aplica. Sin conexión no se puede aplicar y el modo sigue abierto.
+ */
+export function closeCropForSend(): void {
+  if (useEditor.getState().crop) applyCrop();
+}
+
+/** Mensaje del bloqueo de una captura por una edición en curso: nombra el modo recorte si es él. */
+export function pendingEditMessage(action: string): string {
+  return useEditor.getState().crop
+    ? `La imagen está en modo recorte: pulsa Enter para aplicar o Esc para salir antes de ${action}`
+    : `Termina la edición actual antes de ${action}`;
+}
+
 /** «Restablecer»: la ventana pasa a ser la imagen completa con su proporción natural. */
 export function resetCropBoxes(next: { image: Box; window: Box }): void {
   const s = useEditor.getState();
