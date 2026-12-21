@@ -1,12 +1,14 @@
 import { Moon, Sun } from "lucide-react";
-import { useSyncExternalStore, type MouseEvent } from "react";
+import { useEffect, useSyncExternalStore, type MouseEvent } from "react";
 import { flushSync } from "react-dom";
 import type { EditorTheme } from "../lib/editorPreferences.ts";
 import { getPreferences, prefersReducedMotion, setPreferences, subscribePreferences } from "../state/editorPreferences.ts";
 
 const ICON = "absolute transition-[opacity,transform] duration-[var(--duration-considered)] ease-[var(--ease-standard)]";
-/** Duración del círculo del cambio de tema: recorre toda la ventana, más que una transición de control. */
-const REVEAL_MS = 560;
+/** Duración del cambio de tema: rápido, pero visible al recorrer toda la ventana. */
+const REVEAL_MS = 420;
+/** Entrada y salida suaves: el frente de humo se ve avanzar (una salida rápida cubría casi todo en el primer tercio). */
+const REVEAL_EASE = "cubic-bezier(0.45, 0, 0.25, 1)";
 
 type ViewTransitionDocument = Document & { startViewTransition?: (update: () => void) => { ready: Promise<void>; finished: Promise<void> } };
 
@@ -15,9 +17,38 @@ function revealRadius(x: number, y: number, width: number, height: number): numb
   return Math.hypot(Math.max(x, width - x), Math.max(y, height - y));
 }
 
+/*
+ * Máscara de humo: un círculo deformado con ruido (feTurbulence + desplazamiento) y difuminado, rasterizado una vez a
+ * PNG. Animar el tamaño de una imagen es barato; un filtro SVG como máscara se recalcularía en cada cuadro. Lo opaco
+ * llega hasta ~0,15 del lado (SMOKE_CORE): con lado = radio / 0,15 la ventana queda cubierta al final.
+ */
+const SMOKE_PX = 384;
+const SMOKE_CORE = 0.15;
+const SMOKE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="${SMOKE_PX}" height="${SMOKE_PX}" viewBox="0 0 256 256"><filter id="s" x="-20%" y="-20%" width="140%" height="140%"><feTurbulence type="fractalNoise" baseFrequency="0.11" numOctaves="4" seed="7"/><feDisplacementMap in="SourceGraphic" scale="64" xChannelSelector="R" yChannelSelector="G"/><feGaussianBlur stdDeviation="2.5"/></filter><circle cx="128" cy="128" r="80" fill="#fff" filter="url(#s)"/></svg>`;
+let smoke: string | null = null;
+let smokeLoading = false;
+
+/** Prepara la máscara (al montar el botón). Sin ella, el cambio usa un círculo nítido. */
+function prepareSmoke(): void {
+  if (smoke || smokeLoading || typeof Image === "undefined") return;
+  smokeLoading = true;
+  const img = new Image();
+  img.onload = () => {
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = SMOKE_PX;
+      canvas.getContext("2d")?.drawImage(img, 0, 0);
+      smoke = canvas.toDataURL("image/png");
+    } catch {
+      smoke = null;
+    }
+  };
+  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(SMOKE_SVG)}`;
+}
+
 /**
- * Cambia el tema con un círculo desde el botón (View Transitions): el oscuro se expande desde él y, al volver a
- * claro, el oscuro se recoge hacia él. Sin la API o con Reducir animaciones, el cambio es inmediato.
+ * Cambia el tema con humo desde el botón (View Transitions): el oscuro se expande desde él y, al volver a claro, se
+ * recoge hacia él. Sin la API o con Reducir animaciones, el cambio es inmediato.
  */
 function switchTheme(next: EditorTheme, origin: { x: number; y: number }): void {
   const doc = document as ViewTransitionDocument;
@@ -28,25 +59,37 @@ function switchTheme(next: EditorTheme, origin: { x: number; y: number }): void 
   const root = document.documentElement;
   // Gana la capa oscura: la nueva al ir a oscuro (crece) y la vieja al ir a claro (se encoge).
   const growing = next === "dark";
+  const mask = smoke;
   root.dataset.javThemeReveal = growing ? "grow" : "shrink";
+  if (mask) root.style.setProperty("--jav-theme-smoke", `url("${mask}")`);
   const transition = doc.startViewTransition(() => flushSync(() => setPreferences({ theme: next })));
   const radius = revealRadius(origin.x, origin.y, innerWidth, innerHeight);
-  const small = `circle(0px at ${origin.x}px ${origin.y}px)`;
-  const full = `circle(${radius}px at ${origin.x}px ${origin.y}px)`;
+  const { x, y } = origin;
+  let keyframes: Keyframe[];
+  if (mask) {
+    const side = radius / SMOKE_CORE;
+    const none = { maskSize: "0px 0px", maskPosition: `${x}px ${y}px` };
+    const all = { maskSize: `${side}px ${side}px`, maskPosition: `${x - side / 2}px ${y - side / 2}px` };
+    keyframes = growing ? [none, all] : [all, none];
+  } else {
+    const none = { clipPath: `circle(0px at ${x}px ${y}px)` };
+    const all = { clipPath: `circle(${radius}px at ${x}px ${y}px)` };
+    keyframes = growing ? [none, all] : [all, none];
+  }
   transition.ready
     .then(() => {
-      root.animate(
-        { clipPath: growing ? [small, full] : [full, small] },
-        {
-          duration: REVEAL_MS,
-          easing: getComputedStyle(root).getPropertyValue("--ease-standard").trim() || "ease-out",
-          fill: "forwards",
-          pseudoElement: growing ? "::view-transition-new(root)" : "::view-transition-old(root)",
-        },
-      );
+      root.animate(keyframes, {
+        duration: REVEAL_MS,
+        easing: REVEAL_EASE,
+        fill: "forwards",
+        pseudoElement: growing ? "::view-transition-new(root)" : "::view-transition-old(root)",
+      });
     })
     .catch(() => {});
-  void transition.finished.catch(() => {}).finally(() => delete root.dataset.javThemeReveal);
+  void transition.finished.catch(() => {}).finally(() => {
+    delete root.dataset.javThemeReveal;
+    root.style.removeProperty("--jav-theme-smoke");
+  });
 }
 
 /**
@@ -58,6 +101,7 @@ export function ThemeToggle() {
   const theme = useSyncExternalStore(subscribePreferences, () => getPreferences().prefs.theme);
   const dark = theme === "dark";
   const label = dark ? "Cambiar a tema claro" : "Cambiar a tema oscuro";
+  useEffect(prepareSmoke, []);
   const onClick = (e: MouseEvent<HTMLButtonElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     switchTheme(dark ? "light" : "dark", { x: r.left + r.width / 2, y: r.top + r.height / 2 });
