@@ -1,0 +1,98 @@
+import type { JavDocument } from "../../../core/model/types.ts";
+import { layerLabel, unlockedPath } from "../../lib/doc.ts";
+import { locateInEditor } from "../../lib/documentLookup.ts";
+import { idPath } from "../../lib/dom.ts";
+
+/**
+ * Selección profunda (⌘/Ctrl clic) y capas bajo el cursor. Se trabaja con la pila de impactos del punto
+ * (`elementsFromPoint`, la de encima primero), cada uno como ruta de ids desde la raíz.
+ *
+ * - Ocultas: no se pintan (`display: none`), así que nunca están en la pila.
+ * - Bloqueadas: se atraviesan. Si una capa bloqueada tapa a otra, ⌘clic elige la de debajo; si no hay nada
+ *   elegible debajo, el contenedor elegible más cercano de la de encima (como un clic normal).
+ */
+
+/** Máximo de capas en «Seleccionar capa»: el submenú debe caber en la ventana. */
+export const MAX_LAYERS_UNDER = 16;
+
+/** Ruta hasta la capa visible y sin bloquear más profunda bajo el cursor (vacía si no hay ninguna). */
+export function deepTargetPath(doc: JavDocument, hits: readonly (readonly string[])[]): string[] {
+  for (const hit of hits) {
+    const open = unlockedPath(doc, [...hit]);
+    if (open.length && open.length === hit.length) return open;
+  }
+  for (const hit of hits) {
+    const open = unlockedPath(doc, [...hit]);
+    if (open.length) return open;
+  }
+  return [];
+}
+
+export interface LayerUnder {
+  id: string;
+  name: string;
+  /** Profundidad desde la raíz de la página (0 = raíz): sangría del submenú. */
+  depth: number;
+}
+
+/**
+ * Todas las capas elegibles bajo el cursor, en árbol: cada contenedor antes que sus hijos y, entre hermanos,
+ * primero la que se pinta encima. Sin bloqueadas ni lo que haya dentro de ellas.
+ */
+export function layersUnder(doc: JavDocument, hits: readonly (readonly string[])[], limit = MAX_LAYERS_UNDER): LayerUnder[] {
+  interface Branch { id: string; children: Branch[] }
+  const roots: Branch[] = [];
+  const index = new Map<string, Branch>();
+  for (const hit of hits) {
+    let level = roots;
+    for (const id of unlockedPath(doc, [...hit])) {
+      let branch = index.get(id);
+      if (!branch) {
+        branch = { id, children: [] };
+        index.set(id, branch);
+        level.push(branch);
+      }
+      level = branch.children;
+    }
+  }
+  const out: LayerUnder[] = [];
+  const visit = (branches: Branch[], depth: number) => {
+    for (const b of branches) {
+      if (out.length >= limit) return;
+      out.push({ id: b.id, name: nameOf(doc, b.id), depth });
+      visit(b.children, depth + 1);
+    }
+  };
+  visit(roots, 0);
+  return out;
+}
+
+/** Nombres de la ruta de una capa, de la raíz a la capa. */
+export function routeNames(doc: JavDocument, path: readonly string[]): string[] {
+  return path.map((id) => nameOf(doc, id));
+}
+
+/** Ruta corta para la pastilla: la raíz, «…» y las tres últimas si es más larga que cinco. */
+export function compactRoute(names: readonly string[]): string[] {
+  return names.length <= 5 ? [...names] : [names[0]!, "…", ...names.slice(-3)];
+}
+
+function nameOf(doc: JavDocument, id: string): string {
+  const node = locateInEditor(doc, id)?.node;
+  return node ? layerLabel(node) : id;
+}
+
+/** Pila de impactos del mundo en un punto de la ventana, la de encima primero (sin repetir rutas). */
+export function hitPathsAt(x: number, y: number): string[][] {
+  const out: string[][] = [];
+  const seen = new Set<string>();
+  for (const el of document.elementsFromPoint(x, y)) {
+    if (!el.closest("[data-jav-world]") || el.closest("[data-jav-ignore]")) continue;
+    const path = idPath(el);
+    const key = path.join("\u0000");
+    if (!path.length || seen.has(key)) continue;
+    seen.add(key);
+    out.push(path);
+  }
+  return out;
+}

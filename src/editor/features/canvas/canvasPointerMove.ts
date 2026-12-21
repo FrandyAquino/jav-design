@@ -9,6 +9,7 @@ import { isZoomDrag } from "../../lib/camera.ts";
 import { activeRound, previewTransform, reorderTarget, screenGuides, snapContext, type CanvasCtl } from "./canvasController.ts";
 import { isTransformDrag, modsOf, type MoveDrag } from "./canvasDrag.ts";
 import { pick } from "./canvasNodes.ts";
+import { deepTargetPath, hitPathsAt } from "./deepSelect.ts";
 import { unionRect } from "./groupDrag.ts";
 import { hitIds, marqueeCandidates } from "./marqueeModel.ts";
 import { measureBetween, type MeasureSegment } from "./measureModel.ts";
@@ -80,6 +81,22 @@ function moveSelection(ctl: CanvasCtl, d: MoveDrag, world: { x: number; y: numbe
   state.setPatches(patches);
 }
 
+/**
+ * Hover del lienzo en un punto. Con ⌘/Ctrl es la capa que elegiría la selección profunda (`deepTargetPath`),
+ * y el Overlay muestra su ruta.
+ */
+export function updateHover(target: Element | null, x: number, y: number, deep: boolean): void {
+  const state = useEditor.getState();
+  if (!state.doc) return;
+  const label = target?.closest<HTMLElement>("[data-jav-label]");
+  const path = label
+    ? unlockedPath(state.doc, [label.dataset.javLabel!])
+    : deep ? deepTargetPath(state.doc, hitPathsAt(x, y)) : unlockedPath(state.doc, idPath(target));
+  const hover = path.length ? pick(state.doc, path, state.selection, deep) : null;
+  const isDeep = deep && !label;
+  if (hover !== state.hover || (hover !== null && isDeep !== state.hoverDeep)) state.setHover(hover, isDeep);
+}
+
 /** Puntero en movimiento: hover (sin gesto) o vista previa del gesto en curso. */
 export function canvasPointerMove(ctl: CanvasCtl, e: ReactPointerEvent<HTMLDivElement>) {
   const state = useEditor.getState();
@@ -88,10 +105,7 @@ export function canvasPointerMove(ctl: CanvasCtl, e: ReactPointerEvent<HTMLDivEl
   if (!d) {
     ctl.lastClient.current = { x: e.clientX, y: e.clientY };
     if ((state.tool !== "select" && state.tool !== "scale") || !state.doc) return;
-    const label = (e.target as HTMLElement).closest<HTMLElement>("[data-jav-label]");
-    const path = unlockedPath(state.doc, label ? [label.dataset.javLabel!] : idPath(e.target as HTMLElement));
-    const hover = path.length ? pick(state.doc, path, state.selection, e.metaKey || e.ctrlKey) : null;
-    if (hover !== state.hover) state.setHover(hover);
+    updateHover(e.target as Element, e.clientX, e.clientY, e.metaKey || e.ctrlKey);
     updateMeasure(ctl, e.altKey);
     return;
   }

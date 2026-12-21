@@ -17,6 +17,7 @@ import { isZoomDrag, zoomToRect, zoomToolClick } from "../../lib/camera.ts";
 import { activeRound, clearFeedback, type CanvasCtl } from "./canvasController.ts";
 import type { Drag } from "./canvasDrag.ts";
 import { newNode, pick } from "./canvasNodes.ts";
+import { deepTargetPath, hitPathsAt, layersUnder } from "./deepSelect.ts";
 import { scaleCommit } from "./groupDrag.ts";
 import { isClick, linkAction } from "./interactModel.ts";
 import { drawnShape } from "./penModel.ts";
@@ -130,14 +131,18 @@ export function canvasContextMenu(ctl: CanvasCtl, e: ReactMouseEvent) {
   if (state.tool !== "select" && state.tool !== "scale") state.setTool("select");
   if (state.editingText) state.setEditingText(null);
   const label = under?.closest<HTMLElement>("[data-jav-label]");
-  const path = unlockedPath(state.doc, label ? [label.dataset.javLabel!] : idPath(under));
+  // ⌃clic en Mac es el clic derecho, no el modo profundo.
+  const deep = e.metaKey || (e.ctrlKey && !isMac());
+  const hits = label ? [] : hitPathsAt(e.clientX, e.clientY);
+  const path = label ? unlockedPath(state.doc, [label.dataset.javLabel!]) : deep ? deepTargetPath(state.doc, hits) : unlockedPath(state.doc, idPath(under));
   if (path.length === 0) state.setSelection([]);
   else {
-    // ⌃clic en Mac es el clic derecho, no el modo profundo.
-    const picked = pick(state.doc, path, state.selection, e.metaKey || (e.ctrlKey && !isMac()));
+    const picked = pick(state.doc, path, state.selection, deep);
     if (!state.selection.includes(picked)) state.setSelection([picked]);
   }
-  useEditor.setState({ contextMenu: { x: e.clientX, y: e.clientY, source: "canvas" } });
+  // «Seleccionar capa»: todas las capas elegibles bajo el puntero, también las tapadas por otras.
+  const layers = layersUnder(state.doc, hits);
+  useEditor.setState({ contextMenu: { x: e.clientX, y: e.clientY, source: "canvas", ...(layers.length > 1 ? { layers } : {}) } });
 }
 
 export function canvasDoubleClick(e: ReactMouseEvent) {

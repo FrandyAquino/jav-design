@@ -21,6 +21,7 @@ export type MenuAction =
   | "delete"
   | "rename"
   | "selectParent"
+  | "selectLayer"
   | "selectChildren"
   | "selectAll"
   | "selectSimilar"
@@ -85,6 +86,20 @@ export interface MenuItem {
   danger?: boolean;
   /** Pista de una opción que sí se puede usar (p. ej. «Configura un proveedor…»: abre el diálogo que lo explica). */
   tip?: string;
+  /** Capa sobre la que actúa la opción («Seleccionar capa»); sin ella, la acción usa la selección. */
+  target?: string;
+  /** Sangría en niveles (árbol de «Seleccionar capa»). */
+  indent?: number;
+  /** Opción marcada (la capa ya elegida). */
+  checked?: boolean;
+}
+
+/**
+ * «Seleccionar capa» del clic derecho en el lienzo: las capas elegibles bajo el puntero, en árbol y con la de
+ * encima primero entre hermanos (`deepSelect.layersUnder`). Sirve para llegar a una capa tapada por otra.
+ */
+export function layerItems(layers: readonly { id: string; name: string; depth: number }[], selection: readonly string[]): MenuItem[] {
+  return layers.map((l) => ({ action: "selectLayer", label: l.name, target: l.id, indent: l.depth, ...(selection.includes(l.id) ? { checked: true } : {}) }));
 }
 
 /**
