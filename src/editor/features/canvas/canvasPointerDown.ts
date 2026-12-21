@@ -7,6 +7,7 @@ import { beginCanvasGesture, endCanvasGesture } from "../../state/canvasGesture.
 import { isMac } from "../../ui/tooltipModel.ts";
 import { snapContext, type CanvasCtl } from "./canvasController.ts";
 import { pickForDrag } from "./canvasNodes.ts";
+import { deepTargetPath, hitPathsAt } from "./deepSelect.ts";
 import { startGroupResize, startScale, transformDragIds, unionRect } from "./groupDrag.ts";
 import { HANDLES, type Handle } from "./handleModel.ts";
 import { marqueeScope } from "./marqueeModel.ts";
@@ -111,15 +112,18 @@ function beginPointerDown(ctl: CanvasCtl, e: ReactPointerEvent<HTMLDivElement>) 
     return;
   }
 
+  const deep = e.metaKey || e.ctrlKey;
   const label = target.closest<HTMLElement>("[data-jav-label]");
-  const path = unlockedPath(state.doc, label ? [label.dataset.javLabel!] : idPath(target));
+  // ⌘: la capa visible más profunda bajo el cursor, atravesando las bloqueadas (`deepSelect.ts`).
+  const path = label
+    ? unlockedPath(state.doc, [label.dataset.javLabel!])
+    : deep ? deepTargetPath(state.doc, hitPathsAt(e.clientX, e.clientY)) : unlockedPath(state.doc, idPath(target));
   if (path.length === 0) {
     const base = e.shiftKey ? state.selection : [];
     if (!e.shiftKey) state.setSelection([]);
     ctl.drag.current = { kind: "marquee", start: world, base, scope: null, prev: [], pending: null };
     return;
   }
-  const deep = e.metaKey || e.ctrlKey;
   const choice = pickForDrag(state.doc, path, state.selection, deep, e.shiftKey);
   const picked = choice.id;
   // ⌘ sobre una capa no seleccionada: recuadro pendiente dentro de su contenedor; sin mover, ⌘clic profundo (D5).

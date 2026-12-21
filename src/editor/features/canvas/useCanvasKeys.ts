@@ -1,7 +1,8 @@
 import { useEffect, useState, type RefObject } from "react";
 import { previewTransform, type CanvasCtl } from "./canvasController.ts";
 import { isTransformDrag, modsOf } from "./canvasDrag.ts";
-import { updateMeasure } from "./canvasPointerMove.ts";
+import { updateHover, updateMeasure } from "./canvasPointerMove.ts";
+import { isDeepModifier } from "./deepSelect.ts";
 import { cancelGesture } from "./canvasPointerUp.ts";
 import { hasForegroundLayer } from "../../lib/keyboardScope.ts";
 import { isCanvasGestureCurrent } from "../../state/canvasGesture.ts";
@@ -26,9 +27,21 @@ export function updateTransformModifiers(ctl: CanvasCtl, e: Pick<KeyboardEvent, 
   previewTransform(ctl, drag, ctl.lastWorld.current, modsOf(e));
 }
 
+/** Pulsar o soltar ⌘/Ctrl con el puntero quieto sobre el lienzo actualiza el hover de la selección profunda. */
+export function updateDeepHover(ctl: CanvasCtl, e: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey">): void {
+  if (e.key !== "Meta" && e.key !== "Control") return;
+  const at = ctl.lastClient.current;
+  const state = useEditor.getState();
+  if (!at || ctl.drag.current || (state.tool !== "select" && state.tool !== "scale")) return;
+  const target = document.elementFromPoint(at.x, at.y);
+  if (!target || !ctl.viewportRef.current?.contains(target)) return;
+  updateHover(target, at.x, at.y, isDeepModifier(e));
+}
+
 /**
  * Teclas del lienzo que no son atajos: Espacio (mano temporal), Alt (medidas y cursor de Zoom), Esc durante un
- * recuadro de Zoom y Mayús/Alt/⌘ en un arrastre de tirador (recalcula sin mover el puntero, D3).
+ * recuadro de Zoom, Mayús/Alt/⌘ en un arrastre de tirador (recalcula sin mover el puntero, D3) y ⌘/Ctrl para
+ * previsualizar la selección profunda.
  */
 export function useCanvasKeys(ctlRef: RefObject<CanvasCtl | null>): { space: boolean; alt: boolean } {
   const [space, setSpace] = useState(false);
@@ -74,12 +87,16 @@ export function useCanvasKeys(ctlRef: RefObject<CanvasCtl | null>): { space: boo
         if (!isTyping(e.target)) updateMeasure(ctl, pressed);
       }
       updateTransformModifiers(ctl, e);
+      if (!isTyping(e.target)) updateDeepHover(ctl, e);
     };
     // Al perder el foco la ventana no llega el keyup de Alt: las medidas no se quedan colgadas.
     const blur = () => {
       setAlt(false);
       setSpace(false);
       if (ctlRef.current) updateMeasure(ctlRef.current, false);
+      // Sin keyup de ⌘ al cambiar de ventana: la ruta de la selección profunda no se queda pintada.
+      const state = useEditor.getState();
+      if (state.hoverDeep) state.setHover(null);
     };
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("keyup", onKey, true);

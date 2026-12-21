@@ -21,6 +21,7 @@ import type { LaunchDraft } from "./launchModel.ts";
 import type { ComposerThread } from './composerThread.ts';
 import { sendContextProblem } from "./sendContext.ts";
 import { sendDiagnostics } from '../../services/sendDiagnostics.ts';
+import { settleCropBeforeSend } from "../../state/cropSendConfirm.ts";
 
 import { deliveries, holdDelivery } from "./deliveries.ts";
 import { useSkillChips, setSkillChip as setChip } from "./skillChips.ts";
@@ -103,11 +104,32 @@ export function useComposerSend(o: {
   }, []);
 
   const preparingLaunch = useRef(false);
+  /** Resolviendo un recorte abierto antes de enviar: el borrador sigue en el compositor y no se puede enviar dos veces. */
+  const settlingCrop = useRef(false);
+  /**
+   * Antes de capturar o lanzar: con el modo recorte abierto la imagen está oculta y el agente no podría verla. Sin
+   * cambios sale; con cambios pregunta (nunca aplica sin permiso). false = no enviar (cancelado o fallo, ya avisado).
+   */
+  const settleCrop = async (): Promise<boolean> => {
+    if (!useEditor.getState().crop) return true;
+    if (settlingCrop.current) return false;
+    settlingCrop.current = true;
+    setCapturingTray(trayKey);
+    try {
+      const settled = await settleCropBeforeSend();
+      if (!settled.ok && settled.reason) showError(settled.reason);
+      return settled.ok;
+    } finally {
+      settlingCrop.current = false;
+      setCapturingTray(null);
+    }
+  };
   const launch = async () => {
     if (!thread && useDeckIntent.getState().request) { showError("El deck requiere una conversación normal."); return; }
     if (!multi) return;
     group.setShowErrors(true);
-    if (group.blocker || group.launching || preparingLaunch.current) return;
+    if (group.blocker || group.launching || preparingLaunch.current || settlingCrop.current) return;
+    if (!(await settleCrop())) return;
     // «Mejorar el frame»: equipo coordinado, no `agent:launch`.
     if (multi.team) return void group.launchTeam(multi);
     const origin = captureTraySnapshot(trayKey);
@@ -149,6 +171,7 @@ export function useComposerSend(o: {
     if (multi) return launch();
     if (!state.enabled) return;
     if (deliveries.getSnapshot().some(entry => entry.tray === trayKey && entry.status === 'pending')) return;
+    if (settlingCrop.current || !(await settleCrop())) return;
     const sendRef = crypto.randomUUID();
     sendDiagnostics.begin(sendRef, thread?.id);
     const destination = { ...captureAgentReplyFocus(), pageId: useEditor.getState().pageId, selection: [...useEditor.getState().selection] };

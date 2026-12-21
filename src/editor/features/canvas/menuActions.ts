@@ -36,6 +36,8 @@ import { enterCrop } from "../../state/cropActions.ts";
 import { toggleMask } from "../../state/maskActions.ts";
 import { downloadSelectionImages } from "../../state/exportImage.ts";
 import { useEditor } from "../../state/store.ts";
+import { unlockedPath } from "../../lib/doc.ts";
+import { idPath, nodeEl } from "../../lib/dom.ts";
 import { openLibrarySourceOfSelection } from "../../state/libraries.ts";
 
 /**
@@ -45,6 +47,8 @@ import { openLibrarySourceOfSelection } from "../../state/libraries.ts";
 
 /** Dónde se abrió el menú (coordenadas de ventana): «Vectorizar…» ancla ahí su popover; la paleta no tiene punto. */
 let menuAt: { x: number; y: number } | null = null;
+/** Capa de la opción elegida («Seleccionar capa»). */
+let menuTarget: string | null = null;
 const selectedOne = () => {
   const sel = useEditor.getState().selection;
   return sel.length === 1 ? sel[0]! : null;
@@ -58,6 +62,13 @@ const RUN: Record<MenuAction, () => void> = {
   delete: () => deleteSelection(),
   rename: renameSelection,
   selectParent,
+  selectLayer: () => {
+    // Revalida al ejecutar: mientras el menú estaba abierto otro actor pudo borrar, ocultar o bloquear la capa.
+    const state = useEditor.getState();
+    const el = menuTarget ? nodeEl(menuTarget) : null;
+    if (!menuTarget || !state.doc || !el || el.getClientRects().length === 0 || unlockedPath(state.doc, idPath(el)).at(-1) !== menuTarget) return;
+    state.setSelection([menuTarget]);
+  },
   selectChildren,
   selectAll,
   selectSimilar,
@@ -120,7 +131,8 @@ const RUN: Record<MenuAction, () => void> = {
   },
 };
 
-export function runMenuAction(action: MenuAction, at: { x: number; y: number } | null = null): void {
+export function runMenuAction(action: MenuAction, at: { x: number; y: number } | null = null, target: string | null = null): void {
   menuAt = at;
+  menuTarget = target;
   RUN[action]();
 }

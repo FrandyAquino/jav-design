@@ -24,6 +24,7 @@ interface GroupDef {
 
 /** Orden de las opciones dentro de cada submenú = orden de `buildMenu`. */
 const GROUPS: readonly GroupDef[] = [
+  { id: "layers", label: "Seleccionar capa", actions: ["selectLayer"] },
   { id: "select", label: "Seleccionar", actions: ["selectParent", "selectChildren", "selectSimilar"] },
   { id: "arrange", label: "Agrupar y envolver", actions: ["group", "wrapFrame", "ungroup", "autoLayout"] },
   { id: "flip", label: "Voltear", actions: ["flipH", "flipV"] },

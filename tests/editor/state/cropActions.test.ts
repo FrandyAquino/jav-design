@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { blankDocument } from "../../../src/core/library/starter.ts";
 import type { JavDocument } from "../../../src/core/model/types.ts";
 import { applyOps, type Op } from "../../../src/core/operations/ops.ts";
 import { applyBlocker, cancelCrop, cropProblem, enterCrop, planCrop } from "../../../src/editor/state/cropActions.ts";
+import { answerCropSend, getCropSend, resetCropSendForTests, settleCropBeforeSend } from "../../../src/editor/state/cropSendConfirm.ts";
 import { useEditor, type CropState } from "../../../src/editor/state/store.ts";
 
 const PNG = "data:image/png;base64,iVBORw0KGgo=";
 
-test("una carga de imagen de un recorte cancelado no modifica el siguiente sobre la misma capa", (t) => {
-  const previous = useEditor.getState();
+/** DOM e `Image` simulados para entrar en el modo recorte; las cargas se resuelven a mano. */
+function mockCropDom(t: TestContext) {
   const images: DeferredImage[] = [];
   class DeferredImage {
     naturalWidth = 320;
@@ -39,6 +40,12 @@ test("una carga de imagen de un recorte cancelado no modifica el siguiente sobre
       else Reflect.deleteProperty(globalThis, key);
     });
   }
+  return images;
+}
+
+test("una carga de imagen de un recorte cancelado no modifica el siguiente sobre la misma capa", (t) => {
+  const previous = useEditor.getState();
+  const images = mockCropDom(t);
   t.after(() => useEditor.setState(previous));
   const doc = seed();
   useEditor.setState({ doc, docId: "test", pageId: doc.pages[0].id, selection: ["img"], crop: null, camera: { x: 0, y: 0, zoom: 1 } });
@@ -51,6 +58,47 @@ test("una carga de imagen de un recorte cancelado no modifica el siguiente sobre
   assert.equal(useEditor.getState().crop?.status, "ready");
   images[0].onerror?.();
   assert.equal(useEditor.getState().crop?.status, "ready");
+});
+
+test("enviar al chat con el modo recorte abierto y sin cambios lo cierra y vuelve a mostrar la imagen para la captura", async (t) => {
+  const previous = useEditor.getState();
+  const images = mockCropDom(t);
+  t.after(() => useEditor.setState(previous));
+  const doc = seed();
+  useEditor.setState({ doc, docId: "test", pageId: doc.pages[0].id, selection: ["img"], crop: null, patches: {}, connected: true, camera: { x: 0, y: 0, zoom: 1 } });
+  assert.equal(enterCrop("img"), true);
+  images[0]!.onload?.();
+  // En el modo recorte la capa real está escondida: eso es lo que dejaba la captura en un rectángulo vacío.
+  assert.deepEqual(useEditor.getState().patches, { img: { opacity: 0 } });
+  assert.deepEqual(await settleCropBeforeSend(), { ok: true });
+  assert.equal(useEditor.getState().crop, null);
+  assert.deepEqual(useEditor.getState().patches, {});
+  assert.equal(getCropSend().open, false);
+});
+
+test("un recorte modificado nunca se aplica al enviar sin preguntar: cancelar no envía y lo deja abierto; descartar lo quita", async (t) => {
+  const previous = useEditor.getState();
+  const images = mockCropDom(t);
+  t.after(() => { resetCropSendForTests(); useEditor.setState(previous); });
+  const doc = seed();
+  useEditor.setState({ doc, docId: "test", pageId: doc.pages[0].id, selection: ["img"], crop: null, patches: {}, connected: true, camera: { x: 0, y: 0, zoom: 1 } });
+  assert.equal(enterCrop("img"), true);
+  images[0]!.onload?.();
+  const c = useEditor.getState().crop!;
+  useEditor.setState({ crop: { ...c, window: { ...c.window, w: c.window.w / 2 } } });
+
+  const cancelled = settleCropBeforeSend();
+  assert.equal(getCropSend().open, true);
+  answerCropSend("cancel");
+  assert.deepEqual(await cancelled, { ok: false, reason: null });
+  assert.notEqual(useEditor.getState().crop, null);
+  assert.equal(useEditor.getState().doc, doc);
+
+  const discarded = settleCropBeforeSend();
+  answerCropSend("discard");
+  assert.deepEqual(await discarded, { ok: true });
+  assert.equal(useEditor.getState().crop, null);
+  assert.equal(useEditor.getState().doc, doc);
 });
 
 function seed(): JavDocument {

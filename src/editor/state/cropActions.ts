@@ -181,7 +181,7 @@ export function applyCrop(): boolean {
     return false;
   }
   if (!s.connected) return false;
-  const changed = !boxesEqual(c.window, c.initial.window) || !boxesEqual(c.image, c.initial.image);
+  const changed = cropChanged(c);
   const exists = !!s.doc && !!locate(s.doc, c.id);
   if (!changed || !exists) {
     leave(changed ? CROP_NOTICE.cancelled : CROP_NOTICE.unchanged);
@@ -196,11 +196,23 @@ export function applyCrop(): boolean {
   return true;
 }
 
+/** ¿La persona movió la ventana o la imagen desde que entró en el modo? */
+export function cropChanged(c: CropState): boolean {
+  return !boxesEqual(c.window, c.initial.window) || !boxesEqual(c.image, c.initial.image);
+}
+
 const near = (a: number, b: number) => Math.abs(a - b) < 0.01;
 const boxesEqual = (a: Box, b: Box) => near(a.x, b.x) && near(a.y, b.y) && near(a.w, b.w) && near(a.h, b.h);
 
 export function cancelCrop(): void {
   leave(CROP_NOTICE.cancelled);
+}
+
+/** Mensaje del bloqueo de una captura por una edición en curso: nombra el modo recorte si es él. */
+export function pendingEditMessage(action: string): string {
+  return useEditor.getState().crop
+    ? `La imagen está en modo recorte: pulsa Enter para aplicar o Esc para salir antes de ${action}`
+    : `Termina la edición actual antes de ${action}`;
 }
 
 /** «Restablecer»: la ventana pasa a ser la imagen completa con su proporción natural. */

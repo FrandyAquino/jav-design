@@ -1,6 +1,7 @@
 import type { PptxSceneRequest } from "./pptxScene.ts";
 import { captureFrame, screenshot, type ScreenshotRequest } from "./screenshot.ts";
 import { useEditor } from "../state/store.ts";
+import { pendingEditMessage } from "../state/cropActions.ts";
 import { flushSync } from "react-dom";
 import { pptxDocumentJson } from "../../core/export/pptxScene.ts";
 
@@ -17,14 +18,15 @@ async function captureVersioned(request: VersionedScreenshot, signal: AbortSigna
     signal.throwIfAborted();
     const state = useEditor.getState(), doc = state.doc;
     if (!doc || state.docId !== docId) throw new Error("El documento cambió antes de la captura");
-    if (state.editingText || Object.keys(state.patches).length) throw new Error("Termina la edición actual antes de comprobar el diseño");
+    if (state.editingText || Object.keys(state.patches).length) throw new Error(pendingEditMessage("comprobar el diseño"));
     if (lastDoc !== doc) {
       lastDoc = doc;
       hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(pptxDocumentJson(doc))))].map(n => n.toString(16).padStart(2, "0")).join("");
     }
     if (useEditor.getState().doc === doc && hash === request.documentHash) {
       const current = useEditor.getState();
-      if (current.docId !== docId || current.editingText || Object.keys(current.patches).length) throw new Error("Termina la edición actual antes de comprobar el diseño");
+      if (current.docId !== docId) throw new Error("El documento cambió antes de la captura");
+      if (current.editingText || Object.keys(current.patches).length) throw new Error(pendingEditMessage("comprobar el diseño"));
       const changed = new AbortController();
       const unsubscribe = useEditor.subscribe(next => {
         if (next.doc !== doc || next.docId !== docId || next.editingText || Object.keys(next.patches).length) changed.abort(new Error("La revisión cambió durante la captura"));
