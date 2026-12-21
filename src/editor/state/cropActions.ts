@@ -207,9 +207,11 @@ export function cancelCrop(): void {
  * Antes de enviar al chat: el modo recorte esconde la capa real (`opacity: 0` en los parches), así que la captura
  * de la selección saldría vacía y `jav_screenshot` se negaría por los parches. Se cierra con la regla de cambiar de
  * selección: sin cambios sale y con cambios aplica. Sin conexión no se puede aplicar y el modo sigue abierto.
+ * Vale para todo envío, también sin captura automática: el agente puede pedir `jav_screenshot` durante el turno.
+ * Devuelve true si salió un lote «Recortar» (quien envía espera a que el servidor lo confirme antes de capturar).
  */
-export function closeCropForSend(): void {
-  if (useEditor.getState().crop) applyCrop();
+export function closeCropForSend(): boolean {
+  return !!useEditor.getState().crop && applyCrop();
 }
 
 /** Mensaje del bloqueo de una captura por una edición en curso: nombra el modo recorte si es él. */

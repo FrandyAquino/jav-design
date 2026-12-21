@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type Keyboa
 import { MAX_ATTACHMENTS, parseAgentNames } from "../../../core/agents/chat.ts";
 import type { AgentSettings } from "../../../core/agents/settings.ts";
 import { captureForSend, captureTraySnapshot, isTraySnapshotCurrent, detachTray, setDraft, SELECTION_CAPTURE_MS, useTray } from "../../services/attachments.ts";
-import { captureAgentReplyFocus, launchAgents, onAgentError, onAgentLaunched, requestSkills, sendToAgent, showError } from "../../services/net.ts";
+import { captureAgentReplyFocus, confirmPendingEdits, launchAgents, onAgentError, onAgentLaunched, requestSkills, sendToAgent, showError } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { isMac } from "../../ui/tooltipModel.ts";
 import { settingsToSend } from "./modes.ts";
@@ -153,7 +153,7 @@ export function useComposerSend(o: {
     const sendRef = crypto.randomUUID();
     sendDiagnostics.begin(sendRef, thread?.id);
     // Antes de capturar: con el modo recorte abierto la imagen está oculta y el agente no podría verla.
-    closeCropForSend();
+    const cropApplied = closeCropForSend();
     const destination = { ...captureAgentReplyFocus(), pageId: useEditor.getState().pageId, selection: [...useEditor.getState().selection] };
     const threadId = thread?.id ?? null;
     const prompt = text;
@@ -168,6 +168,11 @@ export function useComposerSend(o: {
       holdDelivery({ ref, tray: sent.tray, threadId: threadId ?? undefined, payload: { text: prompt, skill: chip, items: sent.items } });
       deliveries.reject(ref, message);
     };
+    if (cropApplied) {
+      // El recorte aplicado debe estar confirmado y en el documento antes de capturar (si no, salía sin imagen).
+      try { await confirmPendingEdits(useEditor.getState().docId); }
+      catch (error) { preserveUnsent(error instanceof Error ? error.message : String(error)); return; }
+    }
     let shot = null;
     if (capture.capture && !deck) {
       setCapturingTray(sent.tray);

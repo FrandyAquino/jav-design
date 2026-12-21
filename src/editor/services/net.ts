@@ -219,6 +219,21 @@ export async function confirmSiteRevision(docId: string) {
   return { revision, assertCurrent };
 }
 
+/**
+ * Espera a que el servidor confirme las ediciones ya enviadas y a que su documento esté aplicado aquí, sin parches
+ * de vista previa. La usa el chat tras aplicar un recorte: capturar antes saldría con el documento cambiando.
+ */
+export async function confirmPendingEdits(docId: string): Promise<void> {
+  const ws = socket;
+  const { sequence } = await request<{ revision: string; sequence: number }>("doc:confirm", { docId }, {
+    timeoutMs: 15_000, offline: () => new Error(OFFLINE), lost: () => new Error(OFFLINE), late: () => new Error(LATE),
+  });
+  const state = useEditor.getState();
+  if (ws !== socket || awaitingSnapshot || state.docId !== docId || documentRevision !== sequence || Object.keys(state.patches).length) {
+    throw new Error("El documento cambió mientras se aplicaba el recorte. Revisa la imagen y vuelve a enviar.");
+  }
+}
+
 function send(message: { type: string; [key: string]: unknown }) {
   noteDocumentEdit(message.type, message as Record<string, unknown>);
   if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));

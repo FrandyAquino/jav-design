@@ -125,6 +125,41 @@ try {
   await until(async () => (await readFile(marker, "utf8").catch(() => "")).trim().length > 0, 10_000).catch(() => {});
   const invocations = (await readFile(marker, "utf8").catch(() => "")).trim().split("\n").filter(Boolean).length;
   check("se ejecutó exactamente un CLI falso", invocations === 1, String(invocations));
+
+  // Segundo caso: recorte MODIFICADO y sin aplicar al enviar. Se aplica, se espera su confirmación y luego se captura.
+  await until(() => ev(`!document.querySelector('button[aria-label="Enviar"][aria-busy="true"]')`), 20_000);
+  await sleep(300);
+  const q = await ev<{ x: number; y: number }>(`(()=>{const r=document.querySelector('[data-jav-world] [data-jav-id="img"]').getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+  await mouse("mouseMoved", q); await mouse("mousePressed", q); await mouse("mouseReleased", q); await sleep(200);
+  await mouse("mousePressed", q, 2); await mouse("mouseReleased", q, 2);
+  await until(() => ev(`!!document.querySelector('[data-jav-handle="crop-e"]')`), 5000);
+  await sleep(300);
+  const e = await ev<{ x: number; y: number }>(`(()=>{const r=document.querySelector('[data-jav-handle="crop-e"]').getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+  await mouse("mouseMoved", e); await mouse("mousePressed", e);
+  for (let i = 1; i <= 10; i++) await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: e.x - i * 15, y: e.y, button: "left", buttons: 1 });
+  await mouse("mouseReleased", { x: e.x - 150, y: e.y }); await sleep(200);
+  check("el recorte quedó modificado y sin aplicar antes de enviar", await opacity() === "0" && !((await session.rpc("getNodes", { ids: ["img"], depth: 0 })) as { nodes: { crop?: unknown }[] }).nodes[0]?.crop);
+  await ev(`window.__send={ref:null,ack:false,error:null,attachmentId:null}`);
+  await ev(`document.querySelector('textarea[aria-label="Mensaje para el agente"]').focus()`);
+  await page.send("Input.insertText", { text: "Y ahora con este recorte." });
+  await until(() => ev(`!!document.querySelector('button[aria-label="Enviar"]:not(:disabled)')`), 10_000);
+  await ev(`document.querySelector('button[aria-label="Enviar"]').click()`);
+  await until(() => ev("window.__send.ack || !!window.__send.error"), 45_000);
+  const second = await ev<{ ack: boolean; error: string | null; attachmentId: string | null }>("window.__send");
+  report.sendCropped = second;
+  check("con recorte modificado el envío llega con captura", second.ack && !second.error && !!second.attachmentId, JSON.stringify(second));
+  if (second.attachmentId) {
+    const res = await fetch(`http://127.0.0.1:${session.port}${attachmentUrl({ id: second.attachmentId, type: "png" })}`);
+    const bytes = Buffer.from(await res.arrayBuffer());
+    await writeFile(join(out, "captura-recortada.png"), bytes);
+    const s2 = await spread(`data:image/png;base64,${bytes.toString("base64")}`);
+    report.croppedCapture = s2;
+    check("la captura con recorte tiene contenido y es más estrecha que la imagen entera", s2.sd > 10 && s2.w < 800, JSON.stringify(s2));
+  }
+  const node = ((await session.rpc("getNodes", { ids: ["img"], depth: 0 })) as { nodes: { crop?: unknown; width?: number }[] }).nodes[0];
+  report.croppedNode = node ? { crop: node.crop, width: node.width } : null;
+  check("el recorte se guardó en el documento", !!node?.crop);
+  check("tras el envío con recorte la imagen se ve", await opacity() === "1");
   check("sin errores JavaScript", page.errors.length === 0, page.errors.join(" | "));
   completed = true;
 } finally {
