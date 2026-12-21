@@ -28,7 +28,7 @@ interface Measured {
   selection: { id: string; o: OrientedRect; r: ScreenRect; component: boolean; instance: boolean; scroll: string | null }[];
   hover: OrientedRect | null;
   /** Con ⌘/Ctrl: ruta de la capa que elegiría la selección profunda y su caja en pantalla (para colocarla). */
-  route: { names: string[]; r: ScreenRect } | null;
+  route: { full: string[]; names: string[]; r: ScreenRect } | null;
   /** Grupos «entrados» (spec 016 · D6): padre `group` de una capa seleccionada o con hover; caja discontinua. */
   entered: { id: string; o: OrientedRect }[];
   flash: { id: string; o: OrientedRect; agent: string }[];
@@ -114,7 +114,10 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
       if (s.hover && !selected.has(s.hover)) {
         const el = nodeEl(s.hover);
         if (el) next.hover = orientedRect(el, box, zoom);
-        if (el && s.hoverDeep) next.route = { names: compactRoute(routeNames(s.doc, idPath(el))), r: rectIn(el, box) };
+        if (el && s.hoverDeep) {
+          const full = routeNames(s.doc, idPath(el));
+          next.route = { full, names: compactRoute(full), r: rectIn(el, box) };
+        }
       }
       const groups = new Set<string>();
       for (const id of s.hover ? [...s.selection, s.hover] : s.selection) {
@@ -331,19 +334,23 @@ function Box({ r, className }: { r: ScreenRect; className: string }) {
  * Ruta de la selección profunda (⌘/Ctrl): encima de la caja de hover, o debajo si no cabe. Dice qué capa elegirá
  * el clic y dónde está, sin abrir Capas. Solo lectura: no recibe el puntero.
  */
-function DeepRoute({ route, viewportWidth }: { route: { names: string[]; r: ScreenRect }; viewportWidth: number }) {
-  const { names, r } = route;
+function DeepRoute({ route, viewportWidth }: { route: { full: string[]; names: string[]; r: ScreenRect }; viewportWidth: number }) {
+  const { full, names, r } = route;
   const above = r.y >= 30;
+  // Cabe siempre en el lienzo: si no hay sitio a la derecha de la capa, se apoya en el borde derecho.
+  const width = Math.min(480, Math.max(0, viewportWidth - 16));
+  const left = Math.max(8, Math.min(r.x, viewportWidth - 8 - width));
   return (
     <div
       data-jav-deep-route=""
       role="status"
-      aria-label={`Selección profunda: ${names.join(" › ")}`}
-      className="absolute flex max-w-[min(480px,calc(100%-16px))] items-center gap-1 truncate rounded bg-accent px-1.5 py-1 text-[11px] leading-none font-medium text-canvas shadow-sm"
-      style={{ left: Math.max(8, Math.min(r.x, viewportWidth - 200)), top: above ? r.y - 24 : r.y + r.h + 6 }}
+      aria-label={`Selección profunda: ${full.join(" › ")}`}
+      className="absolute flex items-center gap-1 overflow-hidden rounded bg-accent px-1.5 py-1 text-[11px] leading-none font-medium text-canvas shadow-sm"
+      style={{ left, top: above ? r.y - 24 : r.y + r.h + 6, maxWidth: width }}
     >
       {names.map((name, i) => (
-        <span key={i} className={`truncate ${i === names.length - 1 ? "" : "opacity-75"}`}>
+        // Los ancestros se recortan antes que el objetivo: su nombre (el último) no se encoge.
+        <span key={i} className={i === names.length - 1 ? "shrink-0" : "min-w-0 truncate opacity-75"}>
           {i > 0 && <span aria-hidden className="pr-1 opacity-60">›</span>}
           {name}
         </span>

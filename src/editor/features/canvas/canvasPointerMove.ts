@@ -9,7 +9,7 @@ import { isZoomDrag } from "../../lib/camera.ts";
 import { activeRound, previewTransform, reorderTarget, screenGuides, snapContext, type CanvasCtl } from "./canvasController.ts";
 import { isTransformDrag, modsOf, type MoveDrag } from "./canvasDrag.ts";
 import { pick } from "./canvasNodes.ts";
-import { deepTargetPath, hitPathsAt } from "./deepSelect.ts";
+import { deepTargetPath, hitPathsAt, isDeepModifier } from "./deepSelect.ts";
 import { unionRect } from "./groupDrag.ts";
 import { hitIds, marqueeCandidates } from "./marqueeModel.ts";
 import { measureBetween, type MeasureSegment } from "./measureModel.ts";
@@ -105,7 +105,7 @@ export function canvasPointerMove(ctl: CanvasCtl, e: ReactPointerEvent<HTMLDivEl
   if (!d) {
     ctl.lastClient.current = { x: e.clientX, y: e.clientY };
     if ((state.tool !== "select" && state.tool !== "scale") || !state.doc) return;
-    updateHover(e.target as Element, e.clientX, e.clientY, e.metaKey || e.ctrlKey);
+    updateHover(e.target as Element, e.clientX, e.clientY, isDeepModifier(e));
     updateMeasure(ctl, e.altKey);
     return;
   }

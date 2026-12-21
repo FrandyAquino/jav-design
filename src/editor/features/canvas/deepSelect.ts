@@ -2,6 +2,7 @@ import type { JavDocument } from "../../../core/model/types.ts";
 import { layerLabel, unlockedPath } from "../../lib/doc.ts";
 import { findResolvedInEditor, locateInEditor } from "../../lib/documentLookup.ts";
 import { idPath } from "../../lib/dom.ts";
+import { isMac } from "../../ui/tooltipModel.ts";
 
 /**
  * Selección profunda (⌘/Ctrl clic) y capas bajo el cursor. Se trabaja con la pila de impactos del punto
@@ -12,8 +13,13 @@ import { idPath } from "../../lib/dom.ts";
  *   elegible debajo, el contenedor elegible más cercano de la de encima (como un clic normal).
  */
 
-/** Máximo de capas en «Seleccionar capa»: el submenú debe caber en la ventana. */
-export const MAX_LAYERS_UNDER = 16;
+/** Máximo de capas en «Seleccionar capa» (el submenú desplaza su lista; los ancestros también cuentan). */
+export const MAX_LAYERS_UNDER = 40;
+
+/** Modificador de la selección profunda: ⌘ en Mac (⌃clic es el clic derecho), Ctrl o ⌘ en los demás. */
+export function isDeepModifier(e: { metaKey: boolean; ctrlKey: boolean }): boolean {
+  return e.metaKey || (e.ctrlKey && !isMac());
+}
 
 /** Ruta hasta la capa visible y sin bloquear más profunda bajo el cursor (vacía si no hay ninguna). */
 export function deepTargetPath(doc: JavDocument, hits: readonly (readonly string[])[]): string[] {

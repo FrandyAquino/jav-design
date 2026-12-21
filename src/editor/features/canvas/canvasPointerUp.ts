@@ -12,12 +12,11 @@ import { openCanvasLink } from "../../state/interactActions.ts";
 import { commitScale } from "../../state/scaleActions.ts";
 import { useEditor } from "../../state/store.ts";
 import { endCanvasGesture, isCanvasGestureCurrent } from "../../state/canvasGesture.ts";
-import { isMac } from "../../ui/tooltipModel.ts";
 import { isZoomDrag, zoomToRect, zoomToolClick } from "../../lib/camera.ts";
 import { activeRound, clearFeedback, type CanvasCtl } from "./canvasController.ts";
 import type { Drag } from "./canvasDrag.ts";
 import { newNode, pick } from "./canvasNodes.ts";
-import { deepTargetPath, hitPathsAt, layersUnder } from "./deepSelect.ts";
+import { deepTargetPath, hitPathsAt, isDeepModifier, layersUnder } from "./deepSelect.ts";
 import { scaleCommit } from "./groupDrag.ts";
 import { isClick, linkAction } from "./interactModel.ts";
 import { drawnShape } from "./penModel.ts";
@@ -132,7 +131,7 @@ export function canvasContextMenu(ctl: CanvasCtl, e: ReactMouseEvent) {
   if (state.editingText) state.setEditingText(null);
   const label = under?.closest<HTMLElement>("[data-jav-label]");
   // ⌃clic en Mac es el clic derecho, no el modo profundo.
-  const deep = e.metaKey || (e.ctrlKey && !isMac());
+  const deep = isDeepModifier(e);
   const hits = label ? [] : hitPathsAt(e.clientX, e.clientY);
   const path = label ? unlockedPath(state.doc, [label.dataset.javLabel!]) : deep ? deepTargetPath(state.doc, hits) : unlockedPath(state.doc, idPath(under));
   if (path.length === 0) state.setSelection([]);

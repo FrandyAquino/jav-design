@@ -36,6 +36,8 @@ import { enterCrop } from "../../state/cropActions.ts";
 import { toggleMask } from "../../state/maskActions.ts";
 import { downloadSelectionImages } from "../../state/exportImage.ts";
 import { useEditor } from "../../state/store.ts";
+import { unlockedPath } from "../../lib/doc.ts";
+import { idPath, nodeEl } from "../../lib/dom.ts";
 import { openLibrarySourceOfSelection } from "../../state/libraries.ts";
 
 /**
@@ -61,7 +63,11 @@ const RUN: Record<MenuAction, () => void> = {
   rename: renameSelection,
   selectParent,
   selectLayer: () => {
-    if (menuTarget) useEditor.getState().setSelection([menuTarget]);
+    // Revalida al ejecutar: mientras el menú estaba abierto otro actor pudo borrar, ocultar o bloquear la capa.
+    const state = useEditor.getState();
+    const el = menuTarget ? nodeEl(menuTarget) : null;
+    if (!menuTarget || !state.doc || !el || el.getClientRects().length === 0 || unlockedPath(state.doc, idPath(el)).at(-1) !== menuTarget) return;
+    state.setSelection([menuTarget]);
   },
   selectChildren,
   selectAll,

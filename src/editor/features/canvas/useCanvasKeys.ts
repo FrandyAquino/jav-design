@@ -2,6 +2,7 @@ import { useEffect, useState, type RefObject } from "react";
 import { previewTransform, type CanvasCtl } from "./canvasController.ts";
 import { isTransformDrag, modsOf } from "./canvasDrag.ts";
 import { updateHover, updateMeasure } from "./canvasPointerMove.ts";
+import { isDeepModifier } from "./deepSelect.ts";
 import { cancelGesture } from "./canvasPointerUp.ts";
 import { hasForegroundLayer } from "../../lib/keyboardScope.ts";
 import { isCanvasGestureCurrent } from "../../state/canvasGesture.ts";
@@ -34,7 +35,7 @@ export function updateDeepHover(ctl: CanvasCtl, e: Pick<KeyboardEvent, "key" | "
   if (!at || ctl.drag.current || (state.tool !== "select" && state.tool !== "scale")) return;
   const target = document.elementFromPoint(at.x, at.y);
   if (!target || !ctl.viewportRef.current?.contains(target)) return;
-  updateHover(target, at.x, at.y, e.metaKey || e.ctrlKey);
+  updateHover(target, at.x, at.y, isDeepModifier(e));
 }
 
 /**

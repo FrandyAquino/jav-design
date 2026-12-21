@@ -145,6 +145,13 @@ try {
   const lockMenu = await ev<string[]>(`[...document.querySelectorAll('[data-submenu-panel="layers"] [role="menuitemradio"]')].map(e=>e.textContent)`);
   check("«Seleccionar capa» omite la capa bloqueada y ofrece lo de debajo", !lockMenu.includes("Velo bloqueado") && lockMenu.includes("Cifra tras velo"), lockMenu.join(" | "));
   await key("keyDown", "Escape", "Escape", 27); await key("keyUp", "Escape", "Escape", 27); await sleep(60);
+  // Ocultas: sobre la cifra hay una capa oculta encima; el menú ofrece la cifra y no la oculta.
+  const cifraAt = await centerOf("cifra");
+  await mouse("mousePressed", cifraAt, { down: true, button: "right" }); await mouse("mouseReleased", cifraAt, { button: "right" });
+  await sleep(100);
+  const hiddenMenu = await ev<string[]>(`[...document.querySelectorAll('[data-submenu-panel="layers"] [role="menuitemradio"]')].map(e=>e.textContent)`);
+  check("«Seleccionar capa» ofrece la cifra y omite la capa oculta de encima", hiddenMenu.includes("Cifra") && !hiddenMenu.includes("Capa oculta"), hiddenMenu.join(" | "));
+  await key("keyDown", "Escape", "Escape", 27); await key("keyUp", "Escape", "Escape", 27); await sleep(60);
 
   // Ruta al mantener ⌘ sin mover el puntero, y Escape para volver al contenedor.
   await clear();
@@ -155,6 +162,8 @@ try {
   report.route = route;
   await session.page.send("Page.captureScreenshot", { format: "png" }).then((s: { data: string }) => writeFile(join(out, "ruta.png"), Buffer.from(s.data, "base64")));
   check("mantener ⌘ muestra la ruta del objetivo sin mover el puntero", !!route && route.includes("Principal") && route.endsWith("Cifra"), route ?? "sin ruta");
+  const chip = await ev<{ inside: boolean; last: string }>(`(()=>{const c=document.querySelector('[data-jav-deep-route]'),v=document.querySelector('[aria-label="Canvas de diseño"]').getBoundingClientRect();if(!c)return{inside:false,last:''};const l=c.lastElementChild.getBoundingClientRect(),r=c.getBoundingClientRect();return{inside:r.left>=v.left&&r.right<=v.right&&l.right<=r.right+0.5,last:c.lastElementChild.textContent}})()`).catch(() => ({ inside: false, last: "" }));
+  check("la ruta accesible es completa y el objetivo se ve entero dentro del lienzo", !!route?.includes("Key figures › Fila 1") && chip.inside && chip.last.endsWith("Cifra"), JSON.stringify(chip));
   await key("keyUp", "Meta", "MetaLeft", 91); await sleep(80);
   check("soltar ⌘ quita la ruta", await ev("!document.querySelector('[data-jav-deep-route]')"));
   await click(cifra, META); await waitSelection("cifra");
