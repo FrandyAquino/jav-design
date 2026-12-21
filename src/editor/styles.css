@@ -43,6 +43,22 @@ body,
   color: #ecebf3;
 }
 
+/* Cambio de tema desde la cabecera (app/ThemeToggle.tsx): las dos capturas sin el fundido por defecto; el círculo lo
+   anima el botón. La capa oscura va encima: la nueva al ir a oscuro, la vieja al volver a claro. */
+html[data-jav-theme-reveal]::view-transition-old(root),
+html[data-jav-theme-reveal]::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+html[data-jav-theme-reveal="grow"]::view-transition-new(root),
+html[data-jav-theme-reveal="shrink"]::view-transition-old(root) {
+  z-index: 2;
+}
+html[data-jav-theme-reveal="grow"]::view-transition-old(root),
+html[data-jav-theme-reveal="shrink"]::view-transition-new(root) {
+  z-index: 1;
+}
+
 /* Reducir animaciones: transiciones y animaciones del chrome casi instantáneas (el estado final se ve igual). Fuera
    el mundo del lienzo ([data-jav-world]): lo que pinta el documento no se toca; sus avisos (jav-flash) ya respetan
    prefers-reduced-motion y la regla de abajo. */
