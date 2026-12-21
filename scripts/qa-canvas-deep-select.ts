@@ -180,8 +180,12 @@ try {
   check("sin errores JavaScript", session.page.errors.length === 0, session.page.errors.join(" | "));
   completed = true;
 } finally {
-  await writeFile(join(out, "report.json"), JSON.stringify({ runtime: session.runtime, iterations, ...report, checks, errors: session.page.errors, completed, ok: completed && checks.every((c) => c.passed) }, null, 2));
-  await session.close();
+  // El cierre no depende de poder escribir el informe: Chrome, servidor y temporales se liberan siempre.
+  try {
+    await writeFile(join(out, "report.json"), JSON.stringify({ runtime: session.runtime, iterations, ...report, checks, errors: session.page.errors, completed, ok: completed && checks.every((c) => c.passed) }, null, 2));
+  } finally {
+    await session.close();
+  }
 }
 console.log(JSON.stringify({ clicks: report.clicks, latencyMs: report.latencyMs, route: report.route }, null, 2));
 console.log(`${checks.filter((c) => c.passed).length}/${checks.length} · ${out}`);
