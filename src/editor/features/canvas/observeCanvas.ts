@@ -51,7 +51,7 @@ export function observeCanvas(viewport: HTMLElement, measure: () => number | voi
   observeWorld();
   const unsubscribe = useEditor.subscribe((s, prev) => {
     if (s.doc !== prev.doc || s.pageId !== prev.pageId || s.camera !== prev.camera || s.patches !== prev.patches ||
-      s.selection !== prev.selection || s.hover !== prev.hover || s.flash !== prev.flash ||
+      s.selection !== prev.selection || s.hover !== prev.hover || s.hoverDeep !== prev.hoverDeep || s.flash !== prev.flash ||
       s.presence !== prev.presence || s.editingText !== prev.editingText) invalidate();
   });
   viewport.addEventListener("load", invalidate, true);

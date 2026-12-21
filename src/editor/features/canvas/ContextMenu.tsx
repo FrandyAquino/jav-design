@@ -110,9 +110,10 @@ export function ContextMenu() {
     const root = ref.current, trigger = triggerOf(entry.id);
     if (!root || !trigger || entry.disabled) return;
     const box = root.getBoundingClientRect(), t = trigger.getBoundingClientRect();
-    const height = entry.items.length * 28 + 10;
+    // Más alto que la ventana: se queda dentro (desde el margen superior) y desplaza su lista.
+    const height = Math.min(entry.items.length * 28 + 10, window.innerHeight - 2 * MARGIN);
     const left = box.right + SUB_WIDTH - 4 + MARGIN > window.innerWidth ? -SUB_WIDTH + 4 : box.width - 4;
-    const top = Math.min(t.top - 5, window.innerHeight - MARGIN - height) - box.top;
+    const top = Math.max(MARGIN, Math.min(t.top - 5, window.innerHeight - MARGIN - height)) - box.top;
     setSub({ id: entry.id, left, top });
     if (focusFirst) requestAnimationFrame(() => subItems(entry.id)[0]?.focus());
   };
@@ -262,7 +263,7 @@ export function ContextMenu() {
           hidden={sub?.id !== entry.id}
           onKeyDown={onSubKeyDown(entry.id)}
           style={sub?.id === entry.id ? { left: sub.left, top: sub.top, width: SUB_WIDTH } : { width: SUB_WIDTH }}
-          className="jav-popover absolute z-10 outline-none"
+          className="jav-popover absolute z-10 max-h-[calc(100dvh-16px)] overflow-y-auto outline-none"
         >
           <div role="group">{entry.items.map((item) => itemButton(item))}</div>
         </div>

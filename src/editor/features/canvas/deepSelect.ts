@@ -1,6 +1,6 @@
 import type { JavDocument } from "../../../core/model/types.ts";
 import { layerLabel, unlockedPath } from "../../lib/doc.ts";
-import { locateInEditor } from "../../lib/documentLookup.ts";
+import { findResolvedInEditor, locateInEditor } from "../../lib/documentLookup.ts";
 import { idPath } from "../../lib/dom.ts";
 
 /**
@@ -78,7 +78,8 @@ export function compactRoute(names: readonly string[]): string[] {
 }
 
 function nameOf(doc: JavDocument, id: string): string {
-  const node = locateInEditor(doc, id)?.node;
+  // Los hijos de instancia (`inst/hijo`) no están en el árbol: se leen de la instancia resuelta.
+  const node = locateInEditor(doc, id)?.node ?? findResolvedInEditor(doc, id);
   return node ? layerLabel(node) : id;
 }
 

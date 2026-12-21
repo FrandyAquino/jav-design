@@ -36,6 +36,15 @@ test("⌘clic atraviesa una capa bloqueada y elige la capa visible más profunda
   assert.deepEqual(deepTargetPath(doc, [["main", "veil"]]), ["main"]);
 });
 
+test("la ruta y «Seleccionar capa» nombran a los hijos de instancia por su nombre, no por su id interno", () => {
+  const doc = fixture();
+  doc.pages[0]!.children.push(
+    { id: "btn", type: "frame", name: "Botón", reusable: true, children: [{ id: "btn-label", type: "text", name: "Etiqueta", text: "Ok" }] },
+    { id: "inst", type: "instance", name: "Botón enviar", ref: "btn" },
+  );
+  assert.deepEqual(layersUnder(doc, [["inst", "inst/btn-label"]]).map((l) => l.name), ["Botón enviar", "Etiqueta"]);
+});
+
 test("«Seleccionar capa» lista en árbol las capas bajo el puntero, también las tapadas, sin las bloqueadas", () => {
   const items = layersUnder(fixture(), HITS);
   assert.deepEqual(items.map((l) => [l.name, l.depth]), [
