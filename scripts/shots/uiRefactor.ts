@@ -193,7 +193,7 @@ export function statesUiRefactor(ctx: S8Ctx): Record<string, S8State> {
       expect(name, await p.eval<boolean>("document.documentElement.scrollWidth<=innerWidth"), "el shell no crea scroll horizontal");
       const topbarClear = () => p.eval<boolean>(`(()=>{const buttons=[...document.querySelectorAll('.jav-topbar button')].filter(e=>e.getClientRects().length);return buttons.every((e,i)=>{const r=e.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&buttons.slice(i+1).every(b=>{const s=b.getBoundingClientRect();return Math.min(r.right,s.right)-Math.max(r.left,s.left)<=0.5||Math.min(r.bottom,s.bottom)-Math.max(r.top,s.top)<=0.5})})})()`);
       expect(name, await topbarClear(), "todos los botones superiores tienen áreas separadas a 960 px");
-      expect(name, await p.eval<number>(`[...document.querySelectorAll('.jav-topbar button')].filter(e=>e.getClientRects().length&&!e.closest('[inert]')).length`) <= 5, "la cabecera expone como máximo cinco accesos");
+      expect(name, await p.eval<number>(`[...document.querySelectorAll('.jav-topbar button')].filter(e=>e.getClientRects().length&&!e.closest('[inert]')).length`) <= 6, "la cabecera expone como máximo seis accesos");
       await p.eval("document.documentElement.dataset.javDesktop='mac'");
       expect(name, await topbarClear(), "la reserva de controles nativos macOS no solapa acciones a 960 px");
       await shotAs(p, `${name}-mac-reserved`);

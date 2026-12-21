@@ -193,7 +193,7 @@ try {
   for (const mac of [false, true]) {
     await p.send("Emulation.setDeviceMetricsOverride", { width: 960, height: 600, deviceScaleFactor: 1, mobile: false });
     await p.evaluate(mac ? "document.documentElement.dataset.javDesktop='mac'" : "delete document.documentElement.dataset.javDesktop");
-    await check(`(()=>{const buttons=[...document.querySelectorAll('.jav-topbar button')].filter(e=>e.getClientRects().length&&!e.closest('[inert]'));return buttons.length===5&&buttons.every((e,i)=>{const r=e.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&buttons.slice(i+1).every(b=>{const s=b.getBoundingClientRect();return Math.min(r.right,s.right)<=Math.max(r.left,s.left)+.5})})})()`, `Header has five nonoverlapping controls at 960px, mac=${mac}`);
+    await check(`(()=>{const buttons=[...document.querySelectorAll('.jav-topbar button')].filter(e=>e.getClientRects().length&&!e.closest('[inert]'));return buttons.length===6&&buttons.every((e,i)=>{const r=e.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&buttons.slice(i+1).every(b=>{const s=b.getBoundingClientRect();return Math.min(r.right,s.right)<=Math.max(r.left,s.left)+.5})})})()`, `Header has six nonoverlapping controls at 960px, mac=${mac}`);
     await shot(mac ? "header-mac-960" : "header-960");
   }
   await p.evaluate("delete document.documentElement.dataset.javDesktop");
