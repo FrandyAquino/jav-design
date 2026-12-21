@@ -18,21 +18,26 @@ function revealRadius(x: number, y: number, width: number, height: number): numb
 }
 
 /*
- * Máscara de humo: un círculo deformado con ruido (feTurbulence + desplazamiento) y difuminado, rasterizado una vez a
- * PNG. Animar el tamaño de una imagen es barato; un filtro SVG como máscara se recalcularía en cada cuadro. Lo opaco
- * llega hasta ~0,15 del lado (SMOKE_CORE): con lado = radio / 0,15 la ventana queda cubierta al final. Se escala
- * ~25×, así que 256 px bastan (el borde ya es difuso) y el PNG decodifica rápido.
+ * Humo del cambio de tema, en tres capas de máscara sobre la capa oscura de la transición:
+ *  1. núcleo: `radial-gradient` con radio animado (`--jav-reveal-r`, registrada con @property en styles.css). Es
+ *     procedural: nítido a cualquier tamaño de ventana y sin texturas gigantes.
+ *  2. banda: anillo difuso justo por delante del núcleo,
+ *  3. ruido: textura de humo en mosaico a escala fija (no se estira con la ventana) que deriva mientras dura.
+ * La banda ∩ ruido son los jirones; núcleo ∪ jirones es lo que se ve. Antes una sola imagen de 256 px se escalaba
+ * ×50: el borde salía de pantalla en el primer tercio (golpe, no avance) y el ruido gigante parecía un círculo.
+ * El origen va en % de la ventana: nace en el botón aunque el visor escale las coordenadas.
  */
-const SMOKE_PX = 256;
-const SMOKE_CORE = 0.15;
-const SMOKE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="${SMOKE_PX}" height="${SMOKE_PX}" viewBox="0 0 256 256"><filter id="s" x="-20%" y="-20%" width="140%" height="140%"><feTurbulence type="fractalNoise" baseFrequency="0.11" numOctaves="4" seed="7"/><feDisplacementMap in="SourceGraphic" scale="64" xChannelSelector="R" yChannelSelector="G"/><feGaussianBlur stdDeviation="2.5"/></filter><circle cx="128" cy="128" r="80" fill="#fff" filter="url(#s)"/></svg>`;
+const SMOKE_TILE = 220;
+/** Caída del borde del núcleo (px CSS; la misma que el `- 60px` de styles.css). */
+const FEATHER = 60;
+const NOISE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="${SMOKE_TILE}" height="${SMOKE_TILE}"><filter id="n" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.022" numOctaves="4" seed="11" stitchTiles="stitch"/><feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  2.6 0 0 0 -1.05"/></filter><rect width="100%" height="100%" filter="url(#n)"/></svg>`;
 let smokeReady = false;
 let smokeLoading = false;
 
 /**
- * Prepara la máscara cuando el navegador está libre (no compite con el arranque) y la instala como una regla propia de
- * los pseudoelementos de la transición. Como variable en `<html>` la heredaban todos los elementos: ponerla y quitarla
- * recalculaba el estilo de la página entera dos veces por cambio. Sin máscara, el cambio usa un círculo nítido.
+ * Prepara la textura de ruido cuando el navegador está libre (no compite con el arranque) y la instala como una regla
+ * propia de los pseudoelementos de la transición (nunca como variable heredada en `<html>`: recalcularía toda la
+ * página). Sin ella, el cambio usa solo el núcleo difuso.
  */
 function prepareSmoke(): () => void {
   if (smokeReady || smokeLoading || typeof Image === "undefined") return () => {};
@@ -44,13 +49,11 @@ function prepareSmoke(): () => void {
     img.onload = () => {
       try {
         const canvas = document.createElement("canvas");
-        canvas.width = canvas.height = SMOKE_PX;
+        canvas.width = canvas.height = SMOKE_TILE;
         canvas.getContext("2d")?.drawImage(img, 0, 0);
-        const url = `url("${canvas.toDataURL("image/png")}")`;
         const style = document.createElement("style");
         style.dataset.javThemeSmoke = "";
-        // Solo la capa oscura, la que se anima: la de debajo se ve entera.
-        style.textContent = `html[data-jav-theme-smoke][data-jav-theme-reveal="grow"]::view-transition-new(root),html[data-jav-theme-smoke][data-jav-theme-reveal="shrink"]::view-transition-old(root){-webkit-mask-image:${url};mask-image:${url};-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}`;
+        style.textContent = `html[data-jav-theme-smoke]::view-transition-new(root),html[data-jav-theme-smoke]::view-transition-old(root){--jav-smoke-noise:url("${canvas.toDataURL("image/png")}")}`;
         document.head.append(style);
         smokeReady = true;
       } catch {
@@ -58,8 +61,8 @@ function prepareSmoke(): () => void {
       }
     };
     img.onerror = () => { smokeLoading = false; };
-    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(SMOKE_SVG)}`;
-  });
+    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(NOISE_SVG)}`;
+  }, { timeout: 2000 });
   return () => { if (!smokeLoading) cancelIdle(handle); };
 }
 
@@ -80,27 +83,18 @@ function switchTheme(next: EditorTheme, origin: { x: number; y: number }): void 
   const token = ++revealToken;
   // Gana la capa oscura: la nueva al ir a oscuro (crece) y la vieja al ir a claro (se encoge).
   const growing = next === "dark";
-  const smoky = smokeReady;
   root.dataset.javThemeReveal = growing ? "grow" : "shrink";
-  if (smoky) root.dataset.javThemeSmoke = "";
+  if (smokeReady) root.dataset.javThemeSmoke = "";
   else delete root.dataset.javThemeSmoke;
   const transition = doc.startViewTransition(() => flushSync(() => setPreferences({ theme: next })));
-  const radius = revealRadius(origin.x, origin.y, innerWidth, innerHeight);
-  const { x, y } = origin;
-  let keyframes: Keyframe[];
-  if (smoky) {
-    const side = radius / SMOKE_CORE;
-    const none = { maskSize: "0px 0px", maskPosition: `${x}px ${y}px` };
-    const all = { maskSize: `${side}px ${side}px`, maskPosition: `${x - side / 2}px ${y - side / 2}px` };
-    keyframes = growing ? [none, all] : [all, none];
-  } else {
-    const none = { clipPath: `circle(0px at ${x}px ${y}px)` };
-    const all = { clipPath: `circle(${radius}px at ${x}px ${y}px)` };
-    keyframes = growing ? [none, all] : [all, none];
-  }
+  // Al final el núcleo (menos su caída) cubre la esquina más lejana: la capa queda entera.
+  const full = revealRadius(origin.x, origin.y, innerWidth, innerHeight) + FEATHER + 8;
+  const at = { "--jav-reveal-x": `${(origin.x / innerWidth) * 100}%`, "--jav-reveal-y": `${(origin.y / innerHeight) * 100}%` };
+  const none = { ...at, "--jav-reveal-r": "0px", "--jav-reveal-drift": "0px 0px" };
+  const all = { ...at, "--jav-reveal-r": `${full}px`, "--jav-reveal-drift": `${SMOKE_TILE * 0.6}px ${-SMOKE_TILE * 0.4}px` };
   transition.ready
     .then(() => {
-      root.animate(keyframes, {
+      root.animate(growing ? [none, all] : [all, none], {
         duration: REVEAL_MS,
         easing: REVEAL_EASE,
         fill: "forwards",
