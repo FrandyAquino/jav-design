@@ -7,7 +7,7 @@ import { Section, Segmented, SelectInput, Switch, TextInput } from "../../ui/fie
 import { instanceSectionModel, propValueFor, type AxisRow, type PropRow } from "./instanceSectionModel.ts";
 import type { ComponentChoice } from "./slotSectionModel.ts";
 
-const BTN_FOCUS = "outline-none focus-visible:outline-2 focus-visible:outline-accent";
+const BTN_FOCUS = "outline-none focus-visible:outline-focus";
 const DISABLED = "cursor-not-allowed opacity-40";
 
 /**
@@ -135,7 +135,7 @@ function SwapPicker({ instId, row }: { instId: string; row: Extract<PropRow, { k
       label={row.name}
       className="w-[240px]"
       trigger={() => (
-        <button type="button" aria-label={name} data-tip={row.current} className={`${triggerClass} hover:border-line aria-expanded:border-accent`}>
+        <button type="button" aria-label={name} data-tip={row.current} className={`${triggerClass} hover:border-line aria-expanded:border-focus`}>
           {content}
         </button>
       )}

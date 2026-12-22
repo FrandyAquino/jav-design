@@ -26,7 +26,7 @@ import {
 
 const ROW = "grid h-7 grid-cols-[12px_28px_minmax(0,1fr)_52px_24px_24px] items-center gap-1.5";
 const fieldClass =
-  "h-7 w-full min-w-0 rounded-md border border-transparent bg-field px-2 text-fg outline-none transition-colors duration-150 hover:border-line focus:border-accent motion-reduce:transition-none";
+  "h-7 w-full min-w-0 rounded-md border border-transparent bg-field px-2 text-fg outline-none transition-colors duration-150 hover:border-line focus-visible:border-focus motion-reduce:transition-none";
 /** Tras enviar un cambio con vista previa, la vista previa se quita al llegar el documento (o a este plazo, si falla). */
 const PREVIEW_TTL = 1500;
 
@@ -214,7 +214,7 @@ export function FillSection({ id, node, modes }: { id: string; node: JavNode; mo
                       aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
                       data-tip={rows.length > 1 ? `${row.ariaLabel}. ⌥↑/⌥↓ para reordenar` : row.ariaLabel}
                       onKeyDown={(e) => onSwatchKeyDown(e, i)}
-                      className={`relative block size-7 overflow-hidden rounded-md border border-line bg-checker aria-expanded:border-accent ${row.hidden ? "opacity-50" : ""}`}
+                      className={`relative block size-7 overflow-hidden rounded-md border border-line bg-checker aria-expanded:border-focus ${row.hidden ? "opacity-50" : ""}`}
                     >
                       <span aria-hidden className="absolute inset-0" style={{ background: paintPreviewCss(doc, row.paint, modes) }} />
                     </button>

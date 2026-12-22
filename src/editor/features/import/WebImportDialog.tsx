@@ -47,7 +47,7 @@ const MODE_OPTIONS: { value: WebImportMode; label: string }[] = [
   { value: "element", label: "Un elemento" },
 ];
 
-const FIELD = "h-8 w-full min-w-0 rounded-md border bg-field px-2.5 font-mono text-[12px] text-fg outline-none placeholder:font-sans placeholder:text-muted focus:border-accent";
+const FIELD = "h-8 w-full min-w-0 rounded-md border bg-field px-2.5 font-mono text-[12px] text-fg outline-none placeholder:font-sans placeholder:text-muted focus-visible:border-focus";
 
 /** «Documentos» › «Importar web…» (y Archivo › «Importar web…» en el escritorio). Montado una vez en `TopBar`. */
 export function WebImportDialog() {

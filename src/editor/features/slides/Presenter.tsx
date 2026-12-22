@@ -88,7 +88,7 @@ function HelpCard() {
             <X size={14} aria-hidden />
           </button>
         </header>
-        <dl tabIndex={0} aria-label="Lista de atajos" className="min-h-0 overflow-y-auto px-4 py-2 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent">
+        <dl tabIndex={0} aria-label="Lista de atajos" className="min-h-0 overflow-y-auto px-4 py-2 outline-none focus-visible:-outline-offset-2 focus-visible:outline-focus">
           {rows.map((r) => (
             <div key={r.label} className="flex min-h-7 items-center justify-between gap-3 border-b border-line/60 py-1 last:border-b-0">
               <dt className="min-w-0 text-[12px]">{r.label}</dt>

@@ -144,7 +144,7 @@ export function ResizeHandle({ panel, edge, label }: { panel: ReturnType<typeof 
       className={`group absolute inset-y-0 z-20 w-2 cursor-col-resize outline-none focus-visible:outline-none ${edge === "right" ? "-right-1" : "-left-1"}`}
     >
       <div
-        className={`mx-auto h-full w-0.5 transition-colors duration-150 group-hover:bg-accent/60 group-focus-visible:bg-accent ${dragging ? "bg-accent" : "bg-transparent"}`}
+        className={`mx-auto h-full w-0.5 transition-colors duration-150 group-hover:bg-muted/60 group-focus-visible:bg-muted ${dragging ? "bg-muted" : "bg-transparent"}`}
       />
     </div>
   );

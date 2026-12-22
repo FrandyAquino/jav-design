@@ -4,6 +4,7 @@ import { Bot, Brush, Globe, ChartColumn, Check, ChevronUp, Circle, Hash, Hand, M
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ROLES } from "../../../core/agents/chat.ts";
 import { useEditor, type ShapeTool, type Tool } from "../../state/store.ts";
+import { PanelToggle } from "../../ui/PanelToggle.tsx";
 import { Popover } from "../../ui/Popover.tsx";
 import { formatShortcut, isMac } from "../../ui/tooltipModel.ts";
 import { ROLE_TONE, runningRole } from "../agent/roles.ts";
@@ -200,25 +201,30 @@ export function Toolbar() {
     return () => observer.disconnect();
   }, [board]);
 
-  return <div className={styles.dock} style={rulers ? { left: RULER_SIZE + 14 } : undefined}>
-    <div ref={rail} onScroll={measureRail} data-jav-ignore="" data-jav-board={board ? "" : undefined}
+  return <div className={styles.dock} style={rulers ? { marginLeft: RULER_SIZE, marginTop: RULER_SIZE } : undefined}>
+    <PanelToggle side="left" restore floating className={styles.restore} />
+    <div data-jav-ignore="" data-jav-board={board ? "" : undefined}
       role="group" aria-label={board ? "Herramientas de pizarra" : "Herramientas"}
       className={`jav-tool-rail jav-glass ${styles.rail}`}>
-      {board ? <ToolButton def={SELECTION[0]!} /> : <ToolsGroup label="Selección" tools={SELECTION} />}
-      <ToolButton def={{ id: "frame", icon: Hash, label: "Frame", key: "F" }} />
-      <ShapesGroup />
-      <DrawingGroup board={board} />
-      <ToolButton def={{ id: "text", icon: Type, label: "Texto", key: "T" }} />
+      <PanelsToggle />
       <div className={styles.divider} role="separator" />
-      {/* Always mounted: its asset dialogs and live region must survive closing a tool group. */}
-      <div onClickCapture={event => {
-        if ((event.target as Element).closest('[role^="menuitem"]')) useDrawing.getState().setMode(null);
-      }}><InsertImageMenu side="right" /></div>
-      <InsertGroup />
-      <div className={styles.divider} role="separator" />
-      <ToolsGroup label="Navegación" tools={NAVIGATION} />
-      <AgentGroup />
-      <BrowserButton />
+      <div className={styles.toolList} data-jav-tool-list="" ref={rail} onScroll={measureRail}>
+        {board ? <ToolButton def={SELECTION[0]!} /> : <ToolsGroup label="Selección" tools={SELECTION} />}
+        <ToolButton def={{ id: "frame", icon: Hash, label: "Frame", key: "F" }} />
+        <ShapesGroup />
+        <DrawingGroup board={board} />
+        <ToolButton def={{ id: "text", icon: Type, label: "Texto", key: "T" }} />
+        <div className={styles.divider} role="separator" />
+        {/* Los diálogos y los avisos de imágenes deben sobrevivir al cierre del menú. */}
+        <div onClickCapture={event => {
+          if ((event.target as Element).closest('[role^="menuitem"]')) useDrawing.getState().setMode(null);
+        }}><InsertImageMenu side="right" /></div>
+        <InsertGroup />
+        <div className={styles.divider} role="separator" />
+        <ToolsGroup label="Navegación" tools={NAVIGATION} />
+        <AgentGroup />
+        <BrowserButton />
+      </div>
     </div>
     {overflow && <button type="button" aria-label={atEnd ? "Ver herramientas superiores" : "Ver herramientas inferiores"}
       data-tip={atEnd ? "Ver herramientas superiores" : "Ver herramientas inferiores"}
@@ -229,7 +235,6 @@ export function Toolbar() {
     <div data-jav-ignore="" onClickCapture={() => useDrawing.getState().setMode(null)} role="group" aria-label="Vista" className={`jav-glass ${styles.board}`}>
       {/* Dentro de la pizarra, «Salir de pizarra» ocupa el sitio de las reglas: salir nunca queda escondido. */}
       {board ? <WhiteboardToggle /> : <RulersToggle />}
-      <PanelsToggle />
     </div>
   </div>;
 }

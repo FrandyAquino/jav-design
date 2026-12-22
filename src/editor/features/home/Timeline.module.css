@@ -37,7 +37,7 @@
 .card[data-active=true] .board { top:0; aspect-ratio:auto; border-radius:12px; box-shadow:0 0 0 1.5px var(--orange),0 16px 36px var(--deep); }
 .card[data-active=true] .stem,.card[data-active=true] .stem::after { color:var(--orange); background:var(--orange); }
 .select { z-index:5; border-radius:10px; }
-.select:hover { box-shadow:0 0 0 1px var(--orange); }
+.select:hover { outline:1px solid var(--focus-outline); }
 .caption,.frameName { position:absolute; text-align:left; left:0; width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .caption { top:calc(100% + 10px); }
 .caption strong { overflow:hidden; text-overflow:ellipsis; }

@@ -50,7 +50,7 @@ export function LinkField({ value, onCommit }: { value: string | undefined; onCo
                   requestAnimationFrame(() => el.blur());
                 }
               }}
-              className={`h-7 w-full min-w-0 rounded-md border border-transparent bg-field pr-2 pl-6 text-[12px] text-fg outline-none transition-colors duration-150 hover:border-line focus:border-accent motion-reduce:transition-none ${
+              className={`h-7 w-full min-w-0 rounded-md border border-transparent bg-field pr-2 pl-6 text-[12px] text-fg outline-none transition-colors duration-150 hover:border-line focus-visible:border-focus motion-reduce:transition-none ${
                 error ? "ring-2 ring-danger/60" : ""
               }`}
             />

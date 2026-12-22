@@ -5,7 +5,7 @@ import { addAxis, addValue, addVariant, removeAxis, removeValue, renameAxis, ren
 import { Section, SelectInput, TextInput } from "../../ui/fields.tsx";
 import { variantsSectionModel, type AxisBlock } from "./variantsSectionModel.ts";
 
-export const BTN_FOCUS = "outline-none focus-visible:outline-2 focus-visible:outline-accent";
+export const BTN_FOCUS = "outline-none focus-visible:outline-focus";
 export const DISABLED = "cursor-not-allowed opacity-40";
 
 /** Botón de icono de 24 px (quitar, añadir); con `blocker`, `aria-disabled` y el motivo como tooltip. */

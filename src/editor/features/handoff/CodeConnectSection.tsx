@@ -5,7 +5,7 @@ import { sendConfirmedOps } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { Section } from "../../ui/fields.tsx";
 
-const control = "w-full min-w-0 rounded-md border border-line bg-field px-2 py-1.5 text-xs text-fg outline-none focus:border-accent";
+const control = "w-full min-w-0 rounded-md border border-line bg-field px-2 py-1.5 text-xs text-fg outline-none focus-visible:border-focus";
 interface Draft { module: string; exported: string; props: string; slots: string; expected: string }
 
 export default function CodeConnectSection({ id }: { id: string }) {
