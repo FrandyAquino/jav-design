@@ -135,7 +135,7 @@ function RenameDialog({
           setError(null);
         }}
         onKeyDown={onKeyDown}
-        className={`h-8 w-full rounded-lg bg-field px-2.5 text-[12px] text-fg outline-none focus:ring-2 ${error ? "ring-2 ring-danger/60 focus:ring-danger/60" : "focus:ring-accent/60"}`}
+        className={`h-8 w-full rounded-lg bg-field px-2.5 text-[12px] text-fg outline-none ${error ? "ring-2 ring-danger/60" : "focus-visible:outline-focus"}`}
       />
       {error && (
         <p id="rename-error" role="alert" className="mt-1.5 px-0.5 text-[11px] text-danger">

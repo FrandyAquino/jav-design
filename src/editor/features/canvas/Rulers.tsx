@@ -220,7 +220,7 @@ export function Rulers({ viewportRef }: { viewportRef: RefObject<HTMLDivElement 
             onPointerDown={(e) => begin(e, g.axis, i)}
             onKeyDown={(e) => onMarkerKey(e, i)}
             {...handlers}
-            className="pointer-events-auto absolute grid place-items-center rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-accent"
+            className="pointer-events-auto absolute grid place-items-center rounded-sm outline-none focus-visible:outline-focus"
             style={
               g.axis === "x"
                 ? { left: p - 5, top: RULER_SIZE - 10, width: 10, height: 10, cursor: "ew-resize" }

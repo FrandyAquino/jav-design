@@ -5,7 +5,7 @@ import { Grid, NumberInput, Section } from "../../ui/fields.tsx";
 import { LAYOUT_GRID_FIELDS, editLayoutGrid, newLayoutGrid, toggleLayoutGrid } from "./layoutGridModel.ts";
 
 const ICON_BTN =
-  "-my-0.5 grid size-6 shrink-0 place-items-center rounded-md text-muted outline-none transition-colors duration-150 hover:bg-panel-hi hover:text-fg focus-visible:outline-2 focus-visible:outline-accent motion-reduce:transition-none";
+  "-my-0.5 grid size-6 shrink-0 place-items-center rounded-md text-muted outline-none transition-colors duration-150 hover:bg-panel-hi hover:text-fg focus-visible:outline-focus motion-reduce:transition-none";
 
 /**
  * «Rejilla de columnas» de un frame (Sprint 6 · B): añadir, ajustar columnas, medianil y margen, ocultar o quitar.

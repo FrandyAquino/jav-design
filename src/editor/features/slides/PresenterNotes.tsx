@@ -75,7 +75,7 @@ export function PresenterNotes({ notes, className = "" }: { notes: string; class
         tabIndex={0}
         aria-label="Texto de las notas"
         data-jav-presenter-notes=""
-        className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+        className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 outline-none focus-visible:-outline-offset-2 focus-visible:outline-focus"
       >
         {empty ? (
           <p className="text-[12px] leading-relaxed text-muted">{NOTES_EMPTY}</p>

@@ -4,6 +4,6 @@
 .summary p.status { color: var(--foreground); font-variant-numeric: tabular-nums; }
 .project, .proof, .copy { display: grid; gap: 8px; font-size: 11px; color: var(--text-secondary); }
 .project input, .copy textarea { min-width: 0; width: 100%; padding: 8px 10px; color: var(--foreground); background: var(--surface-muted); border: 1px solid var(--border); border-radius: 7px; font-size: 12px; }
-.project input:focus-visible, .copy textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.project input:focus-visible, .copy textarea:focus-visible { outline: 1px solid var(--focus-outline); outline-offset: 1px; }
 .copy textarea { resize: vertical; user-select: text; font-family: ui-monospace, monospace; line-height: 1.5; overflow-wrap: anywhere; }
 @media (max-width: 640px) { .project input, .copy textarea { font-size: 16px; } }

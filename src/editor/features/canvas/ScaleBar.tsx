@@ -57,7 +57,7 @@ export function ScaleBar() {
             onKeyDown={onKeyDown}
             onFocus={(e) => e.currentTarget.select()}
             onBlur={() => setDraft(RESET)}
-            className="h-7 w-[72px] shrink-0 rounded-md border border-transparent bg-field px-2 text-right text-[12px] text-fg tabular-nums outline-none transition-colors duration-150 hover:border-line focus:border-accent disabled:cursor-not-allowed disabled:text-muted disabled:hover:border-transparent motion-reduce:transition-none"
+            className="h-7 w-[72px] shrink-0 rounded-md border border-transparent bg-field px-2 text-right text-[12px] text-fg tabular-nums outline-none transition-colors duration-150 hover:border-line focus-visible:border-focus disabled:cursor-not-allowed disabled:text-muted disabled:hover:border-transparent motion-reduce:transition-none"
           />
         </Field>
         {!enabled && (

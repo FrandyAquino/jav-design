@@ -123,7 +123,7 @@ export function Canvas() {
       aria-label="Canvas de diseño"
       data-jav-interact={tool === "interact" ? "" : undefined}
       data-jav-tool={tool}
-      className="relative h-full w-full overflow-hidden select-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent"
+      className="relative h-full w-full overflow-hidden select-none outline-none"
       style={{ cursor, ...backdropStyle(backdrop, camera, showGrid) }}
       onPointerDown={(e) => {
         if(responsiveActive){const id=(e.target as Element).closest('[data-jav-id]')?.getAttribute('data-jav-id');if(id)useEditor.getState().setSelection([id]);return;}

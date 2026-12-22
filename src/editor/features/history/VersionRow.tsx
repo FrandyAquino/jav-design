@@ -79,7 +79,7 @@ export function VersionRow({ version, state, disabled }: { version: VersionInfo;
                 onBlur={() => {
                   if (pending === null) void submitRename();
                 }}
-                className="h-7 w-full min-w-0 rounded-md border border-line bg-field px-2 text-[12px] text-fg outline-none focus:border-accent"
+                className="h-7 w-full min-w-0 rounded-md border border-line bg-field px-2 text-[12px] text-fg outline-none focus-visible:border-focus"
               />
             </form>
           ) : (

@@ -145,7 +145,7 @@ export function VariableCell({ name, variable, axis, mode, variant }: {
   const muted = state.kind === "inherited";
   const numeric = type === "number" && (state.kind === "own" || state.kind === "inherited");
 
-  const ring = error ? "ring-2 ring-danger/60" : variant === "row" ? "" : "focus-within:ring-2 focus-within:ring-accent/60";
+  const ring = error ? "ring-2 ring-danger/60" : variant === "row" ? "" : "focus-within:outline-focus";
   const unit = numeric ? unitOf(name) : "";
   const shownValue = numeric ? state.display.replace(".", ",") : state.display;
   const side = alignRight ? "right-0" : "left-0";
@@ -160,7 +160,7 @@ export function VariableCell({ name, variable, axis, mode, variant }: {
         {type === "color" && state.kind !== "broken" && (
           <label
             data-tip="Cambiar color"
-            className="relative size-3.5 shrink-0 cursor-pointer overflow-hidden rounded-[4px] border border-line has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent"
+            className="relative size-3.5 shrink-0 cursor-pointer overflow-hidden rounded-[4px] border border-line has-[:focus-visible]:outline-focus"
             style={{ background: swatchColor ?? "transparent" }}
           >
             <input
@@ -208,7 +208,7 @@ export function VariableCell({ name, variable, axis, mode, variant }: {
             data-variable-value=""
             data-tip={state.tip}
             onClick={start}
-            className="flex h-full min-w-0 flex-1 items-center gap-1 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+            className="flex h-full min-w-0 flex-1 items-center gap-1 rounded-sm text-left outline-none focus-visible:outline-focus"
           >
             {state.kind === "broken" ? (
               <>

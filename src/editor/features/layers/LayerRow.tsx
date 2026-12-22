@@ -33,7 +33,7 @@ function RenameInput({ initial, onDone }: { initial: string; onDone: (value: str
       defaultValue={initial}
       aria-label="Renombrar capa"
       spellCheck={false}
-      className="h-6 min-w-0 flex-1 rounded-md border border-accent bg-field px-1.5 text-[12px] text-fg outline-none"
+      className="h-6 min-w-0 flex-1 rounded-md border border-focus bg-field px-1.5 text-[12px] text-fg outline-none"
       onClick={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
       onBlur={(e) => end(e.currentTarget.value, false)}

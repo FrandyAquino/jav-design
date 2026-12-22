@@ -19,7 +19,6 @@ body[data-jav-theme][data-accent] {
   --control-glyph: #fff;
   --control-thumb-on: #fff;
   --control-fill: var(--control-on);
-  --focus-outline: var(--control-on);
 
   --color-canvas: var(--background);
   --color-stage: var(--background);
@@ -67,7 +66,6 @@ body[data-jav-theme][data-accent] {
   --accent: #b94424;
   --accent-strong: #9c351c;
   --accent-subtle: rgb(192 74 40 / .1);
-  --focus-outline: var(--accent);
   --color-stage-dot: #d7d4cf;
 }
 body[data-jav-theme="dark"][data-accent] {
@@ -153,7 +151,7 @@ body[data-jav-motion="reduce"] .jav-popover[data-state] {
 }
 textarea.jav-field.jav-field { height: auto; min-height: 72px; }
 .jav-field.jav-field:hover { border-color: var(--border-strong); }
-.jav-field.jav-field:focus { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: -1px; }
+.jav-field.jav-field:focus-visible { border-color: var(--foreground); }
 .jav-panel-section { padding: 14px 16px; }
 .jav-panel-section h3 { font-weight: 500; }
 .jav-switch-row[role="switch"] { width: 100%; justify-content: space-between; flex-direction: row-reverse; min-height: 30px; }

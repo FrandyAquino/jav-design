@@ -7,6 +7,8 @@ const ROOT = "ui-refactor-frame";
 const TEXT = "ui-refactor-text";
 const KEYS = ["jav.editorPrefs", "jav.leftTab", "jav.panels.open", "jav.panels.left", "jav.panels.right", "jav.panel.layers", "jav.panel.right", "jav.lastShape"];
 const RAIL = '[role="group"][aria-label="Herramientas"]';
+const TOOL_LIST = `${RAIL} [data-jav-tool-list]`;
+const PANELS = `${RAIL} button[aria-controls="editor-panel-left editor-panel-right"]`;
 const SHAPES = '[aria-label="Formas"]';
 const ASSETS = '[data-jav-assets-trigger]';
 const MENU = '.jav-popover[role="menu"]';
@@ -126,7 +128,51 @@ export function statesUiRefactor(ctx: S8Ctx): Record<string, S8State> {
   }
 
   return {
-    "ui-panel-controls": state("Cierre independiente desde cada cabecera, reapertura, foco, persistencia y atajo global", async (p, name) => {
+    "ui-focus-chrome": state("El foco del lienzo no dibuja un marco y los controles usan el tono neutro en ambos temas", async (p, name) => {
+      const canvas = '[aria-label="Canvas de diseño"]';
+      for (const theme of ["dark", "light"]) {
+        await p.eval(`document.body.dataset.javTheme = document.documentElement.dataset.theme = '${theme}'`);
+        const muted = await p.eval<string>(`(() => {
+          const probe = document.createElement('span');
+          probe.style.color = 'var(--shell-muted)';
+          document.body.append(probe);
+          const color = getComputedStyle(probe).color;
+          probe.remove();
+          return color;
+        })()`);
+        await p.key("Tab", "Tab", 9);
+        await focus(p, canvas);
+        await p.wait(150);
+        const view = await p.eval<{ focused: boolean; outline: string; shadow: string }>(`(() => {
+          const el = document.querySelector('${canvas}'), css = getComputedStyle(el);
+          return { focused: el === document.activeElement && el.matches(':focus-visible'), outline: css.outlineStyle, shadow: css.boxShadow };
+        })()`);
+        expect(name, view.focused && view.outline === "none" && view.shadow === "none", `${theme}: foco en el lienzo sin contorno ni sombra, ${JSON.stringify(view)}`);
+        await shotAs(p, `${name}-canvas-${theme}`);
+        for (const [selector, property] of [[PANELS, "outlineColor"], ['input[aria-label="Buscar capas"]', "borderTopColor"]] as const) {
+          await focus(p, selector);
+          await p.wait(250);
+          const neutral = await p.eval<boolean>(`(() => {
+            const el = document.querySelector('${selector}'), css = getComputedStyle(el);
+            return el.matches(':focus-visible') && css.${property} === '${muted}';
+          })()`);
+          expect(name, neutral, `${theme}: señal de teclado neutra en ${selector}`);
+        }
+        await shotAs(p, `${name}-input-${theme}`);
+        await p.tab("Agente");
+        await until(p, "document.querySelector('.jav-composer-input')", "el compositor");
+        const surface = "getComputedStyle(document.querySelector('.jav-composer-surface'))";
+        await focus(p, canvas);
+        await p.wait(200);
+        const resting = await p.eval<string>(`${surface}.boxShadow`);
+        await focus(p, ".jav-composer-input");
+        await p.wait(200);
+        expect(name, await p.eval<boolean>(`document.activeElement.matches('.jav-composer-input') && ${surface}.boxShadow === ${JSON.stringify(resting)} && ${surface}.outlineStyle === 'none'`), `${theme}: el chat no añade contornos ni sombras al enfocar`);
+        await shotAs(p, `${name}-chat-${theme}`);
+        await p.tab("Diseño");
+      }
+    }, "ui-focus-chrome"),
+    "ui-panel-controls": state("Botón conjunto en Herramientas, cierre individual, foco, persistencia y atajo global", async (p, name) => {
       const before = JSON.stringify(await documentState());
       const shown = (side: string) => p.eval<boolean>(`!document.getElementById('editor-panel-${side}').hidden`);
       const clickPanel = async (side: string, open: boolean) => {
@@ -134,14 +180,42 @@ export function statesUiRefactor(ctx: S8Ctx): Record<string, S8State> {
         expect(name, await shown(side) === open, `${side}: visibilidad ${open}`);
         expect(name, await p.eval<boolean>(`document.activeElement?.dataset.panelToggle === '${side}' && document.activeElement.getClientRects().length > 0`), `${side}: foco vuelve al acceso visible`);
       };
+      const checkAlignment = async (compact: boolean) => {
+        const aligned = await p.eval<boolean>(`(() => {
+          const rect = selector => document.querySelector(selector).getBoundingClientRect();
+          const tools = document.querySelector('[data-jav-tool-list]');
+          const panel = rect('main [data-panel-toggle="left"]'), rail = rect('.jav-tool-rail');
+          const view = rect('main [role="group"][aria-label="Vista"]'), zoom = rect('main [role="group"][aria-label="Zoom"]');
+          const center = r => r.left + r.width / 2;
+          return [panel, view].every(r => Math.abs(center(r) - center(rail)) < 0.5)
+            && panel.bottom < rail.top && rail.bottom < view.top && tools.scrollHeight <= tools.clientHeight + 1
+            && (${compact} ? zoom.left > view.right : zoom.left === rail.left && zoom.top > view.bottom);
+        })()`);
+        expect(name, aligned, "reapertura, herramientas y vista en el mismo eje sin solapar el zoom");
+      };
       await shotAs(p, `${name}-headers`);
+      const toggleBoth = async (action: "Ocultar" | "Mostrar") => {
+        const selector = `${PANELS}[aria-label="${action} paneles"]`;
+        expect(name, await p.hover(selector), `${action} paneles está en Herramientas`);
+        await until(p, `document.querySelector('[role="tooltip"] span')?.textContent === '${action} ambos paneles' && document.querySelector('[role="tooltip"] kbd')?.textContent.endsWith('\\\\')`, "la ayuda del botón y su atajo");
+        await shotAs(p, `${name}-${action.toLowerCase()}`);
+        await visibleClick(p, selector);
+      };
+      await toggleBoth("Ocultar");
+      expect(name, !(await shown("left")) && !(await shown("right")), "el botón de Herramientas oculta ambos paneles");
+      await toggleBoth("Mostrar");
+      expect(name, await shown("left") && await shown("right"), "el mismo botón vuelve a abrir ambos paneles");
       await clickPanel("right", false);
       expect(name, await shown("left"), "cerrar inspector conserva Capas");
       await p.reload();
       expect(name, !(await shown("right")) && await shown("left"), "recargar conserva cierre individual");
       await shotAs(p, `${name}-right-hidden`);
       await clickPanel("left", false);
+      await checkAlignment(false);
       await shotAs(p, `${name}-both-hidden`);
+      await visibleClick(p, "[data-jav-rulers-toggle]");
+      await checkAlignment(false);
+      await visibleClick(p, "[data-jav-rulers-toggle]");
       await clickPanel("right", true);
       expect(name, !(await shown("left")), "reabrir inspector no abre Capas");
       await p.tab("Variables");
@@ -158,6 +232,17 @@ export function statesUiRefactor(ctx: S8Ctx): Record<string, S8State> {
       await p.reload();
       await shotAs(p, `${name}-compact-dark`);
       await clickPanel("left", false);
+      await checkAlignment(true);
+      await shotAs(p, `${name}-compact-left-hidden`);
+      await focus(p, PANELS);
+      await activateFocusedButton(p);
+      expect(name, !(await shown("left")) && !(await shown("right")), "Enter oculta el único panel abierto");
+      await activateFocusedButton(p);
+      expect(name, await shown("left") && await shown("right"), "el botón mantiene el foco y Enter restaura ambos");
+      await clickPanel("left", false);
+      await visibleClick(p, "[data-jav-rulers-toggle]");
+      await checkAlignment(true);
+      await visibleClick(p, "[data-jav-rulers-toggle]");
       await clickPanel("left", true);
       await clickPanel("right", false);
       // Reabrir por teclado desde el acceso que recibió el foco al cerrar.
@@ -202,7 +287,7 @@ export function statesUiRefactor(ctx: S8Ctx): Record<string, S8State> {
       await shotAs(p, `${name}-compact`);
     }, "ui-refactor-shell"),
 
-    "ui-refactor-menus": state("Nueve controles agrupados, menús completos, fallback de scroll y Escape con foco restaurado", async (p, name) => {
+    "ui-refactor-menus": state("Control fijo de paneles, menús completos, desplazamiento y Escape con foco restaurado", async (p, name) => {
       const before = JSON.stringify(await documentState());
       await p.viewport(960, 600);
       for (const [trigger, suffix, count] of [[SHAPES, "shapes", 6], [ASSETS, "assets", 4]] as const) {
@@ -222,7 +307,7 @@ export function statesUiRefactor(ctx: S8Ctx): Record<string, S8State> {
         ["Navegación", ["Mano", "Zoom"]],
         ["Agentes", ["Abrir chat con agentes", "Seguir al agente"]],
       ];
-      expect(name, await p.eval<number>(`document.querySelector(${JSON.stringify(RAIL)}).querySelectorAll('button').length`) === 9, "el rail contiene nueve controles principales");
+      expect(name, await p.eval<number>(`document.querySelector(${JSON.stringify(TOOL_LIST)}).querySelectorAll('button').length`) === 10, "la lista conserva las diez herramientas");
       for (const [group, labels] of groups) {
         const trigger = `${RAIL} button[aria-label=${JSON.stringify(group)}]`;
         await visibleClick(p, trigger);
@@ -247,16 +332,37 @@ export function statesUiRefactor(ctx: S8Ctx): Record<string, S8State> {
       await p.key("End", "End", 35);
       expect(name, await p.eval<boolean>(`document.activeElement?.getAttribute('aria-label')==='Estrella'`), "End recorre las formas agrupadas");
       await p.key("Escape", "Escape", 27);
-      const railBefore = await p.eval<{ height: number; content: number }>(`(()=>{const e=document.querySelector(${JSON.stringify(RAIL)});return {height:e.clientHeight,content:e.scrollHeight}})()`);
+      const railBefore = await p.eval<{ height: number; content: number }>(`(()=>{const e=document.querySelector(${JSON.stringify(TOOL_LIST)});return {height:e.clientHeight,content:e.scrollHeight}})()`);
       expect(name, railBefore.height <= 400 && railBefore.content <= railBefore.height + 1, "el rail compacto cabe sin scroll a 600 px de alto");
       await p.viewport(960, 400);
+      const checkFocus = async (from: string, label: string) => {
+        await focus(p, from);
+        await p.key("Tab", "Tab", 9);
+        await p.wait(100);
+        expect(name, await p.eval<boolean>(`(() => {
+          const list = document.querySelector('[data-jav-tool-list]').getBoundingClientRect();
+          const button = document.activeElement, rect = button.getBoundingClientRect(), css = getComputedStyle(button);
+          const outline = parseFloat(css.outlineWidth) + parseFloat(css.outlineOffset);
+          return button.getAttribute('aria-label') === ${JSON.stringify(label)} && outline > 0 &&
+            Math.min(rect.top - list.top, list.bottom - rect.bottom, rect.left - list.left, list.right - rect.right) >= outline;
+        })()`), `${label}: el contorno de foco cabe en la lista desplazable`);
+      };
+      await checkFocus(PANELS, "Selección");
+      await shotAs(p, `${name}-first-focus`);
       const lastTool = `${RAIL} button[aria-label="Agentes"]`;
       await p.eval(`document.querySelector(${JSON.stringify(lastTool)}).scrollIntoView({block:'nearest',inline:'nearest'})`);
       await p.wait(80);
-      const railAfter = await p.eval<{ height: number; content: number; scroll: number; hit: boolean }>(`(()=>{const e=document.querySelector(${JSON.stringify(RAIL)}),b=e.querySelector('button[aria-label="Agentes"]'),r=b.getBoundingClientRect();return {height:e.clientHeight,content:e.scrollHeight,scroll:e.scrollTop,hit:b.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))}})()`);
+      const railAfter = await p.eval<{ height: number; content: number; scroll: number; hit: boolean }>(`(()=>{const e=document.querySelector(${JSON.stringify(TOOL_LIST)}),b=e.querySelector('button[aria-label="Agentes"]'),r=b.getBoundingClientRect();return {height:e.clientHeight,content:e.scrollHeight,scroll:e.scrollTop,hit:b.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))}})()`);
       notes[name] = JSON.stringify({ railBefore, railAfter });
       expect(name, railAfter.content > railAfter.height && railAfter.scroll > 0 && railAfter.hit, "a altura extrema el fallback permite alcanzar el último grupo");
+      expect(name, await p.eval<boolean>(`(() => {
+        const button = document.querySelector(${JSON.stringify(PANELS)});
+        const rect = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+      })()`), "los paneles siguen accesibles al desplazar las herramientas");
       await shotAs(p, `${name}-scrolled`);
+      await checkFocus(lastTool, "Navegador web");
+      await shotAs(p, `${name}-last-focus`);
       await p.viewport(960, 600);
       expect(name, JSON.stringify(await documentState()) === before && (await ctx.takeOps(p)).length === 0, "menús y herramientas no escriben el documento");
     }, "ui-refactor-menus"),
@@ -265,6 +371,8 @@ export function statesUiRefactor(ctx: S8Ctx): Record<string, S8State> {
       const before = JSON.stringify(await documentState());
       const textStyle = () => p.eval<string>(`(()=>{const e=document.querySelector('[data-jav-id="${TEXT}"]'),s=getComputedStyle(e);return JSON.stringify([s.fontFamily,s.fontSize,s.fontWeight,s.color,s.backgroundColor,s.lineHeight])})()`);
       const baseline = await textStyle();
+      // El shell usa Inter Tight. La fuente del body puede seguir sin solicitarse con todos los menús cerrados.
+      await p.eval(`document.fonts.load('14px "Google Sans Flex"').then(faces => faces.length)`);
       const font = await p.eval<{ body: string; loaded: boolean; document: string }>(`(()=>({body:getComputedStyle(document.body).fontFamily,loaded:[...document.fonts].some(f=>f.family.replaceAll('"','')==='Google Sans Flex'&&f.status==='loaded'),document:getComputedStyle(document.querySelector('[data-jav-id="${TEXT}"]')).fontFamily}))()`);
       expect(name, font.body.includes("Google Sans Flex") && font.loaded, "la fuente del shell está cargada, no solo declarada");
       expect(name, font.document.includes("Inter") && !font.document.includes("Google Sans Flex"), "la fuente explícita del documento sigue siendo Inter");

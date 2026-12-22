@@ -386,8 +386,8 @@
           "path": "src/editor/ui/arc/blocks/settings-command/settings-command.module.css",
           "upstreamPath": "registry/blocks/settings-command/settings-command.module.css",
           "upstreamSha256": "93bc5aa2f774c336004a1c6ae1c141789e91611553a24b4210e465f72f74611a",
-          "localSha256": "93bc5aa2f774c336004a1c6ae1c141789e91611553a24b4210e465f72f74611a",
-          "modifiedFromUpstream": false
+          "localSha256": "8ba55182d88814eae79c9cc32684f48114953b5987053cdea8b3f746b6f72087",
+          "modifiedFromUpstream": true
         }
       ],
       "notRetainedFiles": [
@@ -748,7 +748,7 @@
   "adaptations": [
     {
       "path": "src/editor/design-system/arc-bridge.css",
-      "localSha256": "90cf8fd146f3aa1652b83bb8c787d0715f6800c8a0099198e1ba662bb1698992",
+      "localSha256": "568e1cd31b1df1ea95b5bcf29699f0bc2bc089d64854c98cf999e2718d8768de",
       "note": "Jav semantic aliases, density, brand, portals and document isolation."
     },
     {
@@ -759,7 +759,7 @@
     {
       "path": "src/editor/features/home/Home.module.css",
       "derivedFrom": "workspace-sidebar",
-      "localSha256": "df07db641b95b3857a54f198b57dc56a9474775cd2db9517bb9bff10a48ad02f",
+      "localSha256": "bd0d50f38c837f6443294e345b9f5b0982b309ea2d0ff9b70598846748aa8266",
       "note": "Adapted workspace/list composition; no upstream demo data or component is mounted."
     },
     {
@@ -777,7 +777,7 @@
     {
       "path": "src/editor/features/settings/GeneralSettings.module.css",
       "derivedFrom": "settings-command",
-      "localSha256": "c4a70348f2e5aa0d676ce199ed856b167d7c363683eb3eca661a6d25e21f2365",
+      "localSha256": "222061f023afba72c5af0a03b9c66a0d3797b006e197919a9d0f7d24e1dd25fd",
       "note": "Jav sizing and responsive adaptations for retained settings layout."
     }
   ]

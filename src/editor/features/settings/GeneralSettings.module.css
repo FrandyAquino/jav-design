@@ -26,7 +26,7 @@
 .nudgeGrid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
 .nudge { display: grid; min-width: 0; gap: 5px; font-size: 11px; color: var(--text-secondary); }
 .nudge > div { display: flex; align-items: center; height: 34px; overflow: hidden; border: 1px solid var(--border); border-radius: 7px; background: var(--surface-muted); }
-.nudge > div:focus-within { border-color: var(--accent); }
+.nudge > div:focus-within { border-color: var(--focus-outline); }
 .nudge input { min-width: 0; width: 100%; height: 100%; padding-inline: 10px; outline: 0; color: var(--foreground); font-size: 12px; font-variant-numeric: tabular-nums; }
 .nudge span { padding-right: 10px; color: var(--text-muted); }
 .footer { display: flex; min-height: 56px; align-items: center; justify-content: space-between; gap: 20px; padding: 12px 20px; border-top: 1px solid var(--border); background: color-mix(in srgb,var(--surface-muted) 24%,var(--surface)); }

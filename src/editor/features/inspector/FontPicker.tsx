@@ -57,7 +57,7 @@ export function FontPicker({ value, weight, onChange }: { value: string | undefi
           type="button"
           aria-label={`Fuente: ${family}`}
           data-tip={family}
-          className="flex h-7 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md border border-transparent bg-field px-2 text-left text-[12px] text-fg outline-none transition-colors duration-150 hover:border-line focus:border-accent motion-reduce:transition-none aria-expanded:border-accent"
+          className="flex h-7 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md border border-transparent bg-field px-2 text-left text-[12px] text-fg outline-none transition-colors duration-150 hover:border-line focus-visible:border-focus motion-reduce:transition-none aria-expanded:border-focus"
         >
           <span className="min-w-0 flex-1 truncate">{family}</span>
           <span className={`max-w-[45%] shrink-0 truncate text-[11px] text-muted ${isVar ? "font-mono" : ""}`}>{tag}</span>
@@ -239,7 +239,7 @@ function FontList({ current, onPick, onFiles }: { current: string; onPick: (fami
               setScrollTop(0);
             }}
             onKeyDown={onKeyDown}
-            className="h-7 w-full min-w-0 rounded-md border border-transparent bg-field pr-2 pl-6 text-[12px] text-fg outline-none transition-colors duration-150 hover:border-line focus:border-accent motion-reduce:transition-none"
+            className="h-7 w-full min-w-0 rounded-md border border-transparent bg-field pr-2 pl-6 text-[12px] text-fg outline-none transition-colors duration-150 hover:border-line focus-visible:border-focus motion-reduce:transition-none"
           />
         </div>
         <Segmented<FontOrigin>

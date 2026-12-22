@@ -558,8 +558,8 @@ const STATES: Record<string, ShotState> = {
     after: async (p) => void (await p.tab("Capas")),
   },
   "panels-closed": {
-    about: "Paneles ocultos con el botón de la barra superior: el canvas ocupa todo el ancho",
-    run: async (p) => void (await p.click('button[aria-label="Ocultar paneles"]')),
+    about: "El primer botón de Herramientas oculta ambos paneles y amplía el lienzo",
+    run: async (p) => void (await p.click('.jav-tool-rail button[aria-label="Ocultar paneles"]')),
   },
   "context-menu": {
     about: "Clic derecho sobre un frame del canvas: menú de acciones con atajos",

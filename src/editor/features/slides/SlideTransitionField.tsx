@@ -32,7 +32,7 @@ export function SlideTransitionField({ slideId, connected }: { slideId: string |
       <span className="min-w-0 flex-1">Transición</span>
       {saved && saved.kind !== "none" && <label className="flex items-center gap-1 text-[var(--shell-faint)]">
         <input key={`${node?.id}:${config.durationMs}`} aria-label="Duración de transición" type="number" min={80} max={2000} step={10} defaultValue={config.durationMs} disabled={!connected}
-          className="w-12 rounded border-0 bg-transparent p-0 text-right text-[11px] text-[var(--shell-ink)] tabular-nums outline-none focus-visible:ring-1 focus-visible:ring-[var(--shell-accent)] [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+          className="w-12 rounded border-0 bg-transparent p-0 text-right text-[11px] text-[var(--shell-ink)] tabular-nums outline-none focus-visible:outline-focus [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
           onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} onBlur={(e) => {
             const raw = Number(e.currentTarget.value);
             const durationMs = Number.isFinite(raw) ? Math.round(Math.min(2000, Math.max(80, raw))) : config.durationMs;
@@ -41,7 +41,7 @@ export function SlideTransitionField({ slideId, connected }: { slideId: string |
           }} />ms
       </label>}
       {/* Icono con el desplegable nativo encima (invisible): el diseño no reserva sitio para estas dos opciones. */}
-      <span className="relative grid size-4 place-items-center text-[var(--shell-faint)] hover:text-[var(--shell-ink)] has-[select:focus-visible]:outline-1 has-[select:focus-visible]:outline-[var(--shell-accent)]"
+      <span className="relative grid size-4 place-items-center text-[var(--shell-faint)] hover:text-[var(--shell-ink)] has-[select:focus-visible]:outline-focus"
         data-tip={extra === "legacy" ? "Heredada (140 ms)" : extra === "smart" ? "Smart Animate" : "Más transiciones"}>
         <SlidersHorizontal size={12} aria-hidden />
         <select aria-label="Tipo de transición" disabled={disabled} value={extra} className="absolute inset-0 cursor-pointer opacity-0 disabled:cursor-not-allowed"

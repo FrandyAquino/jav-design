@@ -306,7 +306,7 @@ function NewVariable({ doc, prefix, onDone }: { doc: JavDocument; prefix: string
         placeholder="nombre, p. ej. jav.brand"
         aria-label="Nombre de la variable"
         spellCheck={false}
-        className="h-8 rounded-lg bg-field px-2.5 font-mono text-[12px] text-fg outline-none placeholder:font-sans placeholder:text-muted focus:ring-2 focus:ring-accent/60"
+        className="h-8 rounded-lg bg-field px-2.5 font-mono text-[12px] text-fg outline-none placeholder:font-sans placeholder:text-muted focus-visible:outline-focus"
       />
       <Segmented
         label="Tipo de variable"
@@ -328,7 +328,7 @@ function NewVariable({ doc, prefix, onDone }: { doc: JavDocument; prefix: string
       )}
       <div className="flex items-center gap-2">
         {type === "color" && (
-          <label className="relative size-8 shrink-0 cursor-pointer overflow-hidden rounded-lg border border-line has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent" style={{ background: HEX_RE.test(value) ? value : "transparent" }}>
+          <label className="relative size-8 shrink-0 cursor-pointer overflow-hidden rounded-lg border border-line has-[:focus-visible]:outline-focus" style={{ background: HEX_RE.test(value) ? value : "transparent" }}>
             <input type="color" aria-label="Elegir color" className="absolute inset-0 cursor-pointer opacity-0" value={/^#[0-9a-f]{6}$/i.test(value) ? value : "#5b4bff"} onChange={(e) => setValue(e.target.value.toUpperCase())} />
           </label>
         )}
@@ -338,7 +338,7 @@ function NewVariable({ doc, prefix, onDone }: { doc: JavDocument; prefix: string
           aria-label={valueLabel}
           placeholder={type === "string" ? "Valor o $variable" : undefined}
           spellCheck={false}
-          className="h-8 min-w-0 flex-1 rounded-lg bg-field px-2.5 font-mono text-[12px] text-fg outline-none focus:ring-2 focus:ring-accent/60"
+          className="h-8 min-w-0 flex-1 rounded-lg bg-field px-2.5 font-mono text-[12px] text-fg outline-none focus-visible:outline-focus"
         />
         <button
           type="submit"

@@ -194,7 +194,7 @@ export function SlidesPanelBody({ doc, pageId, slides }: { doc: JavDocument | nu
                   onDragEnd={() => setDrag(null)}
                   onDragOver={(e) => onDragOver(e, i)}
                   onDrop={onDrop}
-                  className={`relative flex shrink-0 cursor-default gap-2.5 rounded-xl p-2 outline-none transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--shell-accent)] motion-reduce:transition-none ${active ? "jav-well" : "hover:bg-[var(--shell-active)]"} ${drag?.from === i ? "opacity-50" : ""}`}
+                  className={`relative flex shrink-0 cursor-default gap-2.5 rounded-xl p-2 outline-none transition-colors duration-150 focus-visible:outline-offset-2 focus-visible:outline-focus motion-reduce:transition-none ${active ? "jav-well" : "hover:bg-[var(--shell-active)]"} ${drag?.from === i ? "opacity-50" : ""}`}
                 >
                   {line && <span aria-hidden="true" className={`pointer-events-none absolute inset-x-2 h-0.5 rounded-full bg-[var(--shell-accent)] ${line === "before" ? "-top-1" : "-bottom-1"}`} />}
                   <span className="flex w-4 shrink-0 flex-col items-center gap-1.5 py-1">

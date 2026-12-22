@@ -94,7 +94,7 @@ function CanvasSection({ page }: { page: JavPage }) {
       {!!page.guides?.length && (
         <div className="flex items-center justify-between gap-2 text-[11px] text-muted tabular-nums">
           <span>{plural(page.guides.length, "guía", "guías")} en esta página</span>
-          <button type="button" onClick={() => clearPageGuides()} className="rounded px-1 text-accent-soft outline-none hover:underline focus-visible:outline-2 focus-visible:outline-accent">
+          <button type="button" onClick={() => clearPageGuides()} className="rounded px-1 text-accent-soft outline-none hover:underline focus-visible:outline-focus">
             Borrar guías
           </button>
         </div>
