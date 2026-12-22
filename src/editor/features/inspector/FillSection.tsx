@@ -6,6 +6,7 @@ import { paintPreviewCss } from "../../../core/render/paint.ts";
 import type { Fill, JavNode, NodeProps, Paint, PaintProps, SolidPaint, ThemeModes } from "../../../core/model/types.ts";
 import { sendOps } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
+import { parseDecimal } from "../../ui/fieldDraft.ts";
 import { Section, useDraft } from "../../ui/fields.tsx";
 import { EyeButton, IconButton } from "./InspectorControls.tsx";
 import { PaintPopover } from "./PaintPopover.tsx";
@@ -287,8 +288,8 @@ function OpacityInput({ value, onCommit }: { value: number; onCommit: (n: number
   const [draft, setDraft] = useState(String(value));
   useEffect(() => setDraft(String(value)), [value]);
   const commit = () => {
-    const n = Number.parseFloat(draft);
-    const clamped = Number.isFinite(n) ? Math.round(Math.min(100, Math.max(0, n))) : value;
+    const n = parseDecimal(draft);
+    const clamped = n !== null ? Math.round(Math.min(100, Math.max(0, n))) : value;
     // Lo que no cambia el valor guardado (vacío, texto, 150 con 100 ya puesto) vuelve a mostrar el guardado.
     setDraft(String(clamped));
     if (clamped !== value) onCommit(clamped);

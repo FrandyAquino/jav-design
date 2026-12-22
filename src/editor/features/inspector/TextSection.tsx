@@ -27,6 +27,7 @@ import { nodeEl } from "../../lib/dom.ts";
 import { useFontStatus } from "../../services/fonts.ts";
 import { sendOps } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
+import { parseDecimal } from "../../ui/fieldDraft.ts";
 import { ColorInput, Grid, NumberInput, Section, Segmented, SelectInput, Switch, TextArea } from "../../ui/fields.tsx";
 import { FontPicker } from "./FontPicker.tsx";
 import { LinkField } from "./LinkField.tsx";
@@ -276,8 +277,8 @@ function LinesDraft({ value, onCommit }: { value: number; onCommit: (n: number) 
   const [draft, setDraft] = useState(String(value));
   useEffect(() => setDraft(String(value)), [value]);
   const save = () => {
-    const n = Number.parseFloat(draft);
-    if (!Number.isFinite(n)) return setDraft(String(value));
+    const n = parseDecimal(draft);
+    if (n === null) return setDraft(String(value));
     const next = clampLines(n);
     setDraft(String(next));
     if (next !== value) onCommit(next);

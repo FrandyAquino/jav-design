@@ -6,6 +6,7 @@ import { useEditor } from "../../state/store.ts";
 import { isMac } from "../../ui/tooltipModel.ts";
 import { OVERFLOW_OPTIONS, inheritedOverflow, overflowNote } from "./overflowOptions.ts";
 import { JUSTIFY_OPTIONS, alignOptions } from "./autoLayoutOptions.ts";
+import { parseDecimal } from "../../ui/fieldDraft.ts";
 import { BoxField, NumberInput, Section, Segmented, SelectInput, Switch, useDraft } from "../../ui/fields.tsx";
 import { IconButton } from "./InspectorControls.tsx";
 
@@ -102,12 +103,13 @@ export function AutoLayoutSection({ id, node }: { id: string; node: JavNode }) {
 function PaddingInput({ value, onCommit }: { value: NodeProps["padding"]; onCommit: (v: NodeProps["padding"] | null) => void }) {
   const text = value === undefined ? "" : Array.isArray(value) ? value.join(" ") : String(value);
   const draft = useDraft(text, (raw) => {
-    const parts = raw.trim().split(/[\s,]+/).filter(Boolean).map((p): NumValue => (p.startsWith("$") ? p : Number.parseFloat(p)));
+    const parts = raw.trim().split(/[\s,]+/).filter(Boolean).map((p) => (p.startsWith("$") ? p : parseDecimal(p)));
     if (parts.length === 0) return onCommit(null);
-    if (parts.some((p) => typeof p === "number" && !Number.isFinite(p))) return;
+    if (!parts.every((p): p is NumValue => p !== null)) return false;
     if (parts.length === 1) onCommit(parts[0]);
     else if (parts.length === 2) onCommit([parts[0], parts[1]]);
     else if (parts.length === 4) onCommit([parts[0], parts[1], parts[2], parts[3]]);
+    else return false;
   });
   return (
     <BoxField icon={SquareDashed} suffix="padding" title="Uno, dos o cuatro valores: 16 · 12 24 · 8 16 8 16">
