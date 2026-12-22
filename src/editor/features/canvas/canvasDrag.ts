@@ -37,7 +37,7 @@ export type Drag = (
   | { kind: "create"; tool: Tool; start: Point; current: Point; parent: string | null; origin: Point; flow: boolean }
   // `scope`: contenedor del recuadro con ⌘ (null = página). `pending`: ⌘ pulsado sobre una capa, aún sin moverse 3 px (D5).
   | { kind: "marquee"; start: Point; base: string[]; scope: string | null; prev: string[]; pending: { client: Point; picked: string; shift: boolean } | null }
-  | { kind: "reorder"; id: string; parent: string; horizontal: boolean; start: Point; moved: boolean; index: number | null }
+  | { kind: "reorder"; id: string; parent: string; horizontal: boolean; start: Point; moved: boolean; index: number | null; clickTarget?: string }
   // Herramienta Zoom (Sprint 6 · D): puntos en px del viewport. Nunca toca el documento.
   | { kind: "zoom"; start: Point; current: Point }
 ) & { previewToken?: number };

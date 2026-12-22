@@ -16,7 +16,7 @@ import { isZoomDrag, zoomToRect, zoomToolClick } from "../../lib/camera.ts";
 import { activeRound, clearFeedback, type CanvasCtl } from "./canvasController.ts";
 import type { Drag } from "./canvasDrag.ts";
 import { newNode, pick } from "./canvasNodes.ts";
-import { deepTargetPath, hitPathsAt, isDeepModifier, layersUnder } from "./deepSelect.ts";
+import { deepTargetPath, hitPathsAt, isDeepPick, layersUnder } from "./deepSelect.ts";
 import { scaleCommit } from "./groupDrag.ts";
 import { isClick, linkAction } from "./interactModel.ts";
 import { drawnShape } from "./penModel.ts";
@@ -77,10 +77,11 @@ export function canvasPointerUp(ctl: CanvasCtl, e: ReactPointerEvent<HTMLDivElem
   else if (d.kind === "zoom") finishZoom(ctl, d, e.altKey);
   else if (d.kind === "marquee") {
     state.setHover(null);
-    // ⌘clic sin mover: la selección profunda de siempre (con Mayús alterna).
+    // ⌘clic sin mover: la selección por niveles (con Mayús alterna).
     const p = d.pending;
     if (p) state.setSelection(p.shift ? (d.prev.includes(p.picked) ? d.prev.filter((s) => s !== p.picked) : [...d.prev, p.picked]) : [p.picked]);
-  } else if (d.kind === "move" && !d.moved && d.clickTarget) {
+  } else if ((d.kind === "move" || d.kind === "reorder") && !d.moved && d.clickTarget) {
+    if (d.kind === "reorder") state.setPatches({});
     if (locate(state.doc, d.clickTarget)) state.setSelection([d.clickTarget]);
   } else if (d.kind === "move" && d.moved) {
     const ops: Op[] = Object.entries(state.patches).map(([id, props]) => ({ op: "update", id, props }));
@@ -130,8 +131,8 @@ export function canvasContextMenu(ctl: CanvasCtl, e: ReactMouseEvent) {
   if (state.tool !== "select" && state.tool !== "scale") state.setTool("select");
   if (state.editingText) state.setEditingText(null);
   const label = under?.closest<HTMLElement>("[data-jav-label]");
-  // ⌃clic en Mac es el clic derecho, no el modo profundo.
-  const deep = isDeepModifier(e);
+  // ⌃clic en Mac es el clic derecho, no el modificador de niveles.
+  const deep = isDeepPick(e);
   const hits = label ? [] : hitPathsAt(e.clientX, e.clientY);
   const path = label ? unlockedPath(state.doc, [label.dataset.javLabel!]) : deep ? deepTargetPath(state.doc, hits) : unlockedPath(state.doc, idPath(under));
   if (path.length === 0) state.setSelection([]);

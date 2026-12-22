@@ -4,9 +4,12 @@ import { parentIdOf } from "../../lib/dom.ts";
 import type { Tool } from "../../state/store.ts";
 import { slotZonePick } from "./slotPick.ts";
 
-/** Qué capa elige un clic sobre `path` (ids desde la raíz) con la selección actual; `deep` = ⌘/Ctrl. */
+/**
+ * Qué capa elige un clic sobre `path` (ids desde la raíz) con la selección actual. `deep` (clic normal) = la más
+ * profunda; sin él (⌘/Ctrl) se baja un nivel por clic.
+ */
 export function pick(doc: JavDocument, path: string[], selection: string[], deep: boolean): string {
-  if (deep) return path[path.length - 1];
+  if (deep) return deepPick(doc, path, selection);
   // Una nota adhesiva es una pieza: un clic normal la elige entera (su texto, con ⌘ o doble clic).
   path = cutAtNote(doc, path);
   // Zona vacía de un slot con su instancia elegida: el slot (spec 030 · D6).
@@ -25,9 +28,36 @@ export function pick(doc: JavDocument, path: string[], selection: string[], deep
   return container ? path[1] : path[0];
 }
 
-/** El clic profundiza al soltar; arrastrar conserva el frame que la persona ya eligió. */
+/**
+ * Clic profundo: la capa más profunda, salvo que una nota adhesiva o una instancia se eligen enteras la primera vez
+ * (piezas). Con la pieza, o algo de dentro, ya seleccionado, el clic entra en ella.
+ */
+function deepPick(doc: JavDocument, path: string[], selection: string[]): string {
+  let route = path;
+  const inside = (cut: string[]) => route.slice(cut.length - 1).some((id) => selection.includes(id));
+  const note = cutAtNote(doc, route);
+  if (note.length < route.length && !inside(note)) route = note;
+  // Los hijos de una instancia (`inst/hijo`) son los únicos ids con «/»: la instancia es el último antes de ellos.
+  const first = route.findIndex((id) => id.includes("/"));
+  if (first > 0) {
+    const inst = route[first - 1]!;
+    // Cualquier hijo de la instancia elegido cuenta como estar dentro, aunque no esté bajo el cursor.
+    if (!selection.some((id) => id === inst || id.startsWith(`${inst}/`))) route = route.slice(0, first);
+  }
+  return route[route.length - 1]!;
+}
+
+/**
+ * El clic profundiza al soltar; arrastrar conserva lo que la persona ya eligió: con el clic profundo, el ancestro
+ * seleccionado más cercano; por niveles, el frame raíz seleccionado.
+ */
 export function pickForDrag(doc: JavDocument, path: string[], selection: string[], deep: boolean, extend: boolean): { id: string; clickTarget?: string } {
   const clicked = pick(doc, path, selection, deep);
+  if (deep) {
+    const at = path.indexOf(clicked);
+    const held = extend || at < 0 ? undefined : [...path.slice(0, at)].reverse().find((id) => selection.includes(id));
+    return held ? { id: held, clickTarget: clicked } : { id: clicked };
+  }
   const root = path[0];
   const selectedFrame = !deep && !extend && clicked !== root && selection.includes(root) && doc.pages.some(page => page.children.some(node => node.id === root && node.type === "frame"));
   return selectedFrame ? { id: root, clickTarget: clicked } : { id: clicked };

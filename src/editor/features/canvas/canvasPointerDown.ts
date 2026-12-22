@@ -7,7 +7,7 @@ import { beginCanvasGesture, endCanvasGesture } from "../../state/canvasGesture.
 import { isMac } from "../../ui/tooltipModel.ts";
 import { snapContext, type CanvasCtl } from "./canvasController.ts";
 import { pickForDrag } from "./canvasNodes.ts";
-import { deepTargetPath, hitPathsAt } from "./deepSelect.ts";
+import { deepTargetPath, hitPathsAt, isDeepModifier } from "./deepSelect.ts";
 import { startGroupResize, startScale, transformDragIds, unionRect } from "./groupDrag.ts";
 import { HANDLES, type Handle } from "./handleModel.ts";
 import { marqueeScope } from "./marqueeModel.ts";
@@ -112,9 +112,11 @@ function beginPointerDown(ctl: CanvasCtl, e: ReactPointerEvent<HTMLDivElement>) 
     return;
   }
 
-  const deep = e.metaKey || e.ctrlKey;
+  // Clic normal: la capa visible más profunda bajo el cursor, atravesando las bloqueadas (`deepSelect.ts`);
+  // con ⌘ (Ctrl fuera de Mac), un nivel por clic.
+  const levels = isDeepModifier(e);
+  const deep = !levels;
   const label = target.closest<HTMLElement>("[data-jav-label]");
-  // ⌘: la capa visible más profunda bajo el cursor, atravesando las bloqueadas (`deepSelect.ts`).
   const path = label
     ? unlockedPath(state.doc, [label.dataset.javLabel!])
     : deep ? deepTargetPath(state.doc, hitPathsAt(e.clientX, e.clientY)) : unlockedPath(state.doc, idPath(target));
@@ -126,8 +128,8 @@ function beginPointerDown(ctl: CanvasCtl, e: ReactPointerEvent<HTMLDivElement>) 
   }
   const choice = pickForDrag(state.doc, path, state.selection, deep, e.shiftKey);
   const picked = choice.id;
-  // ⌘ sobre una capa no seleccionada: recuadro pendiente dentro de su contenedor; sin mover, ⌘clic profundo (D5).
-  if (deep && !state.selection.includes(picked)) {
+  // ⌘ sobre una capa no seleccionada: recuadro pendiente dentro de su contenedor; sin mover, ⌘clic por niveles (D5).
+  if (levels && !state.selection.includes(picked)) {
     const pending = { client: { x: e.clientX, y: e.clientY }, picked, shift: e.shiftKey };
     ctl.drag.current = { kind: "marquee", start: world, base: e.shiftKey ? state.selection : [], scope: marqueeScope(state.doc, path), prev: state.selection, pending };
     return;
@@ -157,7 +159,10 @@ function beginPointerDown(ctl: CanvasCtl, e: ReactPointerEvent<HTMLDivElement>) 
     // En un slot con auto layout, el contenedor es `inst/slot` (spec 030 · D6).
     const reorder = reorderParent(state.doc, picked);
     if (reorder) {
-      ctl.drag.current = { kind: "reorder", id: picked, parent: reorder.ref, horizontal: reorder.horizontal, start: world, moved: false, index: null };
+      ctl.drag.current = { kind: "reorder", id: picked, parent: reorder.ref, horizontal: reorder.horizontal, start: world, moved: false, index: null, ...(choice.clickTarget ? { clickTarget: choice.clickTarget } : {}) };
+      return;
     }
   }
+  // Sin gesto posible sobre lo ya elegido, el clic profundiza al momento.
+  if (choice.clickTarget && locate(state.doc, choice.clickTarget)) state.setSelection([choice.clickTarget]);
 }

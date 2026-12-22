@@ -9,7 +9,7 @@ import { isZoomDrag } from "../../lib/camera.ts";
 import { activeRound, previewTransform, reorderTarget, screenGuides, snapContext, type CanvasCtl } from "./canvasController.ts";
 import { isTransformDrag, modsOf, type MoveDrag } from "./canvasDrag.ts";
 import { pick } from "./canvasNodes.ts";
-import { deepTargetPath, hitPathsAt, isDeepModifier } from "./deepSelect.ts";
+import { deepTargetPath, hitPathsAt, isDeepPick } from "./deepSelect.ts";
 import { unionRect } from "./groupDrag.ts";
 import { hitIds, marqueeCandidates } from "./marqueeModel.ts";
 import { measureBetween, type MeasureSegment } from "./measureModel.ts";
@@ -82,7 +82,7 @@ function moveSelection(ctl: CanvasCtl, d: MoveDrag, world: { x: number; y: numbe
 }
 
 /**
- * Hover del lienzo en un punto. Con ⌘/Ctrl es la capa que elegiría la selección profunda (`deepTargetPath`),
+ * Hover del lienzo en un punto. Sin ⌘/Ctrl es la capa que elegiría la selección profunda (`deepTargetPath`),
  * y el Overlay muestra su ruta.
  */
 export function updateHover(target: Element | null, x: number, y: number, deep: boolean): void {
@@ -105,7 +105,7 @@ export function canvasPointerMove(ctl: CanvasCtl, e: ReactPointerEvent<HTMLDivEl
   if (!d) {
     ctl.lastClient.current = { x: e.clientX, y: e.clientY };
     if ((state.tool !== "select" && state.tool !== "scale") || !state.doc) return;
-    updateHover(e.target as Element, e.clientX, e.clientY, isDeepModifier(e));
+    updateHover(e.target as Element, e.clientX, e.clientY, isDeepPick(e));
     updateMeasure(ctl, e.altKey);
     return;
   }
