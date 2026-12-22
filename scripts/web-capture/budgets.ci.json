@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "$comment": "CI obligatoria con Chrome 143 en Ubuntu 22.04. Los topes de pseudo, formulario y fuente-propia corresponden a cinco ejecuciones de main del 17 al 22 de diciembre de 2026. Evidencia en docs/sprints/performance.md. Cada región objetivo debe mejorar frente a v1 en la misma corrida.",
+  "$comment": "CI obligatoria con Chrome 143 en Ubuntu 22.04. Los topes de pseudo, formulario y fuente-propia corresponden a cinco ejecuciones de main del 17 al 22 de diciembre de 2026. Los tiempos máximos y las puntuaciones mínimas se derivaron de los límites locales (tiempos ×2 y puntuaciones −2) y se cumplieron en esas cinco corridas. Evidencia en docs/sprints/performance.md. Cada región objetivo debe mejorar frente a v1 en la misma corrida.",
   "defaults": {
     "requireTargetsImproved": true
   },

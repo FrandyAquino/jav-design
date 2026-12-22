@@ -38,7 +38,7 @@ function audit(manifest: string, lock: string): Set<string> {
   try {
     writeFileSync(join(cwd, "package.json"), manifest);
     writeFileSync(join(cwd, "package-lock.json"), lock);
-    const result = spawnSync("npm", ["audit", "--package-lock-only", "--ignore-scripts", "--json", "--registry=https://registry.npmjs.org"], {
+    const result = spawnSync("npm", ["audit", "--package-lock-only", "--ignore-scripts", "--json", "--fetch-retries=1", "--registry=https://registry.npmjs.org"], {
       cwd, encoding: "utf8", timeout: 90_000, maxBuffer: 16 * 1024 * 1024,
     });
     if (result.error) throw result.error;
@@ -53,12 +53,15 @@ if (import.meta.main) {
   const base = process.argv[2];
   assert.match(base, /^[0-9a-f]{40}$/);
   const readBase = (file: string) => execFileSync("git", ["show", `${base}:${file}`], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
-  const previous = readBase("package.json"), previousLock = readBase("package-lock.json");
-  const current = readFileSync("package.json", "utf8"), lock = readFileSync("package-lock.json", "utf8");
-  const known = audit(previous, previousLock);
-  const findings = current === previous && lock === previousLock ? known : audit(current, lock);
-  const added = [...findings].filter(issue => !known.has(issue));
-  console.log(`Avisos altos o críticos por instalación en la base ${known.size}, en el cambio ${findings.size}, nuevos ${added.length}`);
-  for (const issue of added) console.error("Aviso nuevo", issue);
-  if (added.length) process.exitCode = 1;
+  for (const dir of [".", "extension"]) {
+    const manifest = join(dir, "package.json"), lockfile = join(dir, "package-lock.json");
+    const previous = readBase(manifest), previousLock = readBase(lockfile);
+    const current = readFileSync(manifest, "utf8"), lock = readFileSync(lockfile, "utf8");
+    const known = audit(previous, previousLock);
+    const findings = current === previous && lock === previousLock ? known : audit(current, lock);
+    const added = [...findings].filter(issue => !known.has(issue));
+    console.log(`${lockfile} — avisos altos o críticos por instalación en la base ${known.size}, en el cambio ${findings.size}, nuevos ${added.length}`);
+    for (const issue of added) console.error("Aviso nuevo", issue);
+    if (added.length) process.exitCode = 1;
+  }
 }

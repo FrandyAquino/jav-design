@@ -4,14 +4,14 @@ Abre un pull request contra `main`. Si corriges un issue, enlázalo con `Closes 
 
 ## Antes de enviar
 
-Con Node 24.22.2 y npm, ejecuta `npm ci` y `npm run ci`. Define `CHROME_PATH` con la ruta absoluta del ejecutable de Chrome para incluir las pruebas del navegador. Comprueba los casos límite del cambio y revisa el diff de los archivos generados. Si modificas el editor, incluye las capturas indicadas en [AGENTS.md](AGENTS.md).
+Con Node 24.22.2 y npm, ejecuta `npm ci` y, con `CHROME_PATH` apuntando al ejecutable de Chrome, `npm run ci`. Ese comando cubre la suite general. GitHub añade las comprobaciones de omisiones, dependencias, workflows, extensión, rendimiento, macOS y el límite de advertencias. Comprueba los casos límite del cambio y revisa el diff de los archivos generados. Si modificas el editor, incluye las capturas indicadas en [AGENTS.md](AGENTS.md).
 
 ## Qué exige GitHub
 
 `CI obligatoria` reúne cuatro resultados. Un fallo, una cancelación o una omisión impide aprobar la comprobación.
 
-- **Workflows y dependencias** valida Actions con actionlint y compara ambos lockfiles con el registro de npm. Rechaza avisos nuevos de gravedad alta o crítica por paquete, versión y ubicación, incluidos los de desarrollo. Si no se obtiene un informe válido, falla. Los avisos heredados siguen necesitando corrección.
-- **Suite completa** ejecuta tipos, build, pruebas con Chrome y comprobaciones de arquitectura, evaluación de diseño, peso del bundle y lint. El tope inicial de 166 advertencias corresponde a `f56c5e5b`. Evita añadir avisos aunque otros desaparezcan.
+- **Workflows y dependencias** valida Actions con actionlint, comprueba los espacios en blanco con `git diff --check` y audita tanto la raíz como `extension/` frente a la revisión base. Rechaza avisos nuevos de gravedad alta o crítica por paquete, versión y ubicación, incluidos los de desarrollo. Si no se obtiene un informe válido, falla. Cambiar a otra versión todavía afectada cuenta como aviso nuevo.
+- **Suite completa** ejecuta tipos, build, pruebas con Chrome y comprobaciones de arquitectura, evaluación de diseño, peso del bundle, lint, tipos de la extensión y empaquetado VSIX. El tope inicial de 166 advertencias corresponde a `f56c5e5b`. Evita añadir avisos aunque otros desaparezcan.
 - **Navegador** prueba proyectos con Arc, MCP, exportaciones, selección, arrastre, envío con proveedor simulado y fidelidad y latencia de las capturas. Los [presupuestos de CI](docs/sprints/performance.md) se calibran con ejecuciones anteriores. Los informes sintéticos se conservan 14 días.
 - **macOS** comprueba la prueba específica del sandbox que Linux omite, construye la aplicación y verifica los recursos, el recibo y la firma ad hoc. La publicación y la validación de la interfaz en escritorio son pasos independientes.
 

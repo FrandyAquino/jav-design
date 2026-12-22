@@ -14,7 +14,6 @@ jobs:
     timeout-minutes: 25
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
-      JAV_FONTS_OFFLINE: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,6 +28,8 @@ jobs:
       - name: Crear un proyecto con Arc y usar sus componentes
         run: node --import tsx scripts/check-kit-startup.ts
       - name: Probar MCP, exportaciones y permisos con un servidor aislado
+        env:
+          JAV_FONTS_OFFLINE: "1"
         run: node --import tsx scripts/smoke-mcp.ts --no-build
       - name: Comprobar evidencia y presupuestos de latencia
         run: node --import tsx scripts/check-interactive-performance.ts --budgets scripts/benchmark/interactiveBudgets.ci.json --out .factory/interactive-performance-ci

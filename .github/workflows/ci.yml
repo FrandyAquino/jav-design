@@ -36,8 +36,14 @@ jobs:
           "$RUNNER_TEMP/actionlint"
       - name: Rechazar avisos graves nuevos en las dependencias
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          BASE: ${{ github.event.merge_group.base_sha || github.event.before }}
         run: |
+          # El padre del merge sintético es la base exacta que probamos.
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then BASE=$(git rev-parse HEAD^1); fi
+          if [[ -z "$BASE" || "$BASE" == 0000000000000000000000000000000000000000 ]]; then
+            echo "::error::No hay una revisión de base válida"
+            exit 1
+          fi
           git diff --check "$BASE" HEAD
           node scripts/ci/dependencies.ts "$BASE"
 
@@ -74,6 +80,11 @@ jobs:
       - run: npm run lint -- --max-warnings=166
         env:
           NODE_OPTIONS: --max-old-space-size=4096
+      - name: Validar tipos y empaquetar la extensión sin publicarla
+        run: |
+          npm ci --prefix extension --ignore-scripts
+          node_modules/.bin/tsc -p extension/tsconfig.json
+          node --import tsx scripts/build-extension.ts --skip-editor --vsix
 
   desktop:
     name: Paquete y sandbox de macOS

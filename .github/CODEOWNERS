@@ -1,5 +1,14 @@
 # Proteger también el mecanismo que decide qué se valida y qué se empaqueta.
 /.github/ @FrandyAquino
+/.claude/ @FrandyAquino
+/AGENTS.md @FrandyAquino
+/CLAUDE.md @FrandyAquino
+/skills/ @FrandyAquino
+/bin/ @FrandyAquino
+/extension/package*.json @FrandyAquino
+/extension/tsconfig.json @FrandyAquino
+/extension/.vscodeignore @FrandyAquino
+/extension/.npmrc @FrandyAquino
 /.npmrc @FrandyAquino
 /package.json @FrandyAquino
 /package-lock.json @FrandyAquino
