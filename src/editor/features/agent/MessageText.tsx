@@ -41,7 +41,7 @@ export function renderMarkdown(text: string): ReactNode {
     switch (block.kind) {
       case "code":
         return (
-          <pre key={i} className="my-1.5 overflow-x-auto rounded-lg bg-canvas p-2.5 font-mono text-[11px] leading-relaxed text-fg">
+          <pre key={i} className="my-1.5 overflow-x-auto rounded-lg bg-canvas p-2.5 font-mono text-fg">
             {block.text}
           </pre>
         );
@@ -138,6 +138,6 @@ function ParenCodeSpan({ text, before, after }: { text: string; before: string; 
 /** `código` en mensajes: si es un id del documento, se vuelve un chip con el nombre de la capa. */
 function CodeSpan({ text, bare = false }: { text: string; bare?: boolean }) {
   const name = useLayerName(text);
-  if (!name) return bare ? text : <code className="rounded bg-canvas px-1 py-px font-mono text-[11px]">{text}</code>;
+  if (!name) return bare ? text : <code className="rounded bg-canvas px-1 py-px font-mono">{text}</code>;
   return <LayerChip id={text} name={name} />;
 }

@@ -1,6 +1,6 @@
 /**
  * Chrome real para las pruebas que lo lanzan. `npm test` es unitario: sin navegador estas pruebas se saltan con su
- * motivo (como en CI, que oculta Chrome). Dentro del sandbox de la fábrica Chrome existe pero no puede ARRANCAR
+ * motivo (CI instala una versión fija y rechaza esas omisiones). Dentro del sandbox de la fábrica Chrome existe pero no puede ARRANCAR
  * (aborta con LaunchServices vetado, `scripts/factory/sandbox.ts`): el sandbox lo declara con
  * `JAV_FACTORY_SANDBOX=1` y se saltan también, con ese motivo. Un fallo de Chrome fuera de esos dos casos sigue
  * siendo un fallo: aquí no se sondea el arranque ni se traga ningún error.

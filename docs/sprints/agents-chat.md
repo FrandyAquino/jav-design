@@ -10,6 +10,8 @@ T3 identifica el proyecto con `project` o solicita el entorno completo mediante 
 
 El soporte del modelo prevalece sobre un esfuerzo guardado: Haiku no recibe `--effort` aunque la persona lo hubiera elegido para el modelo anterior. Al ocultar la rúbrica JSON del Crítico se usa la misma secuencia final de items que al evaluar el veredicto (`finalAssistantItems`); si llega dividida, se consolida preservando el último ID y sin tocar narración previa a herramientas/turnos.
 
+En el formato antiguo del Crítico, `legacyApproved` agrupa los saltos de línea consecutivos y recorre una vez las líneas resultantes. Solo interpreta como posibles veredictos las que contienen dos puntos. Prevalece el último veredicto exacto y cualquier hallazgo de lista de gravedad alta o media bloquea la aprobación, incluso si aparece después.
+
 `AgentRunner` lanza `claude -p --output-format stream-json` o `codex exec --json` (prompt por stdin) con el MCP de Jav y traduce sus streams a `ChatThread`. Rol `designer` por defecto (UI + UX) y `critic` (solo lectura); `ui`/`ux` solo existen para hilos antiguos. Con crítica automática encadena Diseñador → Crítico → Diseñador hasta `VEREDICTO: APROBADO` o agotar rondas. Modelo, esfuerzo, presupuesto, plan y permisos salen de `core/agents/settings.ts` (`toolsFor` decide las herramientas por turno a partir del catálogo `core/agents/tools.ts`: nivel de cada `jav_*` y si la recibe un agente de grupo; `mcp.ts` solo registra nombres del catálogo y `tests/server/mcp.catalog.test.ts` exige que coincidan). Una herramienta nueva se declara primero en el catálogo. Cada conversación lleva un nombre propio libre (`agentName`, del banco `AGENT_NAMES` o de los que escribe la persona en el menú de modelo) y firma la presencia y la actividad como `Nombre · Rol`, así varios chats a la vez se ven por separado en el canvas. Historial en `documents/.agents.json`.
 
 ### Agentes en paralelo (spec 021)
@@ -37,6 +39,8 @@ La persona elige cuántos agentes (1…6), el modo y si explora variaciones (1�
 - «Detener todos» detiene también al orquestador y cancela lo pendiente. `runner.note` deja sus estados («Plan listo · N agentes», «Trabajo terminado»…).
 
 ### Chat completo (spec 022)
+
+- El campo de escritura, los mensajes enviados y las respuestas del agente y del Crítico comparten `--text-field` (13 px) e interlineado de 19 px. Las listas y el código heredan esas medidas. En pantallas de hasta 640 px solo el campo y su texto de ejemplo suben a 16 px para evitar el zoom al enfocar en iOS. El estado `agent-markdown` de `ui-shots` comprueba las medidas en el navegador.
 
 - **Latencia de envío:** `services/sendDiagnostics.ts` registra hasta 50 envíos locales por el UUID real de `agent:send`; API de soporte de solo lectura `window.javSendDiagnostics.snapshot()`. Separa preparación, captura, subida y recibo del cliente de preparación, cola, init y primer contenido del servidor (`turnDiagnostics`). No restar relojes entre procesos, confundir ACK/init con respuesta ni incluir contenido privado. Contrato y límites: `docs/agents/send-diagnostics.md`.
 - **Skills comprobadas:** corpus integrado versión 2, mismos siete nombres, con aplicación, límites y ejemplos. `core/agents/skillContracts.ts` contiene dos casos de edición medibles; ejemplos validados no equivalen a obediencia del modelo. Evaluación repetida y comparación controlada en `docs/agents/skill-quality.md` y `benchmark.md`.

@@ -1,101 +1,56 @@
-name: Interactive performance
+name: Browser Tests
 
 on:
-  pull_request:
-  push:
-    branches: [main]
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: interactive-performance-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
-
 jobs:
   browser:
-    name: Chrome · selection · drag · prompt
+    name: Integration & Performance
     runs-on: ubuntu-22.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     env:
-      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24.22.2
           cache: npm
-      - run: npm ci
-      - name: Instalar Chrome for Testing fijo
-        shell: bash
-        run: |
-          version=143.0.7499.40
-          curl --fail --silent --show-error --location "https://storage.googleapis.com/chrome-for-testing-public/$version/linux64/chrome-linux64.zip" -o "$RUNNER_TEMP/chrome.zip"
-          unzip -q "$RUNNER_TEMP/chrome.zip" -d "$RUNNER_TEMP/chrome"
-          chrome="$RUNNER_TEMP/chrome/chrome-linux64/chrome"
-          test -x "$chrome"
-          "$chrome" --version
-          echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"
-      - run: npm run build
-      # npm test (ci.yml) oculta Chrome y el sandbox de la fábrica no puede lanzarlo: estas suites solo prueban de
-      # verdad aquí. Falla si alguna prueba se salta por no tener Chrome (no vale como evidencia una suite saltada).
-      - name: Pruebas con Chrome real (CLI, código, plugins, registros e importar web v2)
-        run: |
-          set -o pipefail
-          # Las suites lanzan procesos de Chrome; así conservan sus plazos en el runner compartido.
-          node --import tsx --import ./tests/helpers/freezeSharedRoots.ts --test --test-concurrency=1 --test-reporter=spec \
-            tests/server/cli/e2e.test.ts tests/server/code/runtime.test.ts tests/server/plugins/runtime.test.ts \
-            tests/server/registries/converter.test.ts tests/server/web/extract.secret.test.ts \
-            tests/server/api/exportSite.test.ts tests/server/api/webVariableFont.test.ts tests/server/web/inspectionTarget.chrome.test.ts tests/server/web/livePage.chrome.test.ts tests/server/web/liveResources.test.ts tests/server/web/extract.compat.test.ts tests/server/web/topLayer.chrome.test.ts tests/server/web/snapshot.test.ts \
-            2>&1 | tee "$RUNNER_TEMP/chrome-tests.log"
-          if grep -E "# (sin Chrome|sin CHROME_PATH|Chrome no arranca)" "$RUNNER_TEMP/chrome-tests.log"; then
-            echo "::error::hay pruebas de Chrome saltadas en el job con Chrome"; exit 1
-          fi
-      - name: Comprobar evidencia y presupuestos de latencia
+      - name: Install dependencies
+        run: npm ci
+      - name: Install Chrome for Testing
+        uses: ./.github/actions/chrome
+      - name: Build the editor
+        run: npm run build
+      - name: Create an Arc project and insert components
+        run: node --import tsx scripts/check-kit-startup.ts
+      - name: Test MCP, exports and permissions on an isolated server
+        env:
+          JAV_FONTS_OFFLINE: "1"
+        run: node --import tsx scripts/smoke-mcp.ts --no-build
+      - name: Verify interaction reports and latency budgets
         run: node --import tsx scripts/check-interactive-performance.ts --budgets scripts/benchmark/interactiveBudgets.ci.json --out .factory/interactive-performance-ci
-      - name: Conservar métricas y capturas sintéticas
+      - name: Compare web capture quality, layers and timing with v1
+        run: node --import tsx scripts/check-web-capture.ts --extractor v1,auto --budgets scripts/web-capture/budgets.ci.json --out .factory/web-capture-ci
+      - name: Check live capture integrity and timing
+        run: node --import tsx scripts/check-live-capture.ts --ci-budgets --out .factory/live-capture-ci
+      - name: Upload test reports and screenshots
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: interactive-performance-${{ github.run_id }}
-          path: .factory/interactive-performance-ci/
+          name: browser-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            .factory/kit-startup/report.json
+            .factory/interactive-performance-ci/
+            .factory/web-capture-ci/
+            .factory/live-capture-ci/
           if-no-files-found: error
-          retention-days: 14
-      # La integridad es obligatoria (importación o render fallidos, canario en la respuesta, reserva a v1 inesperada,
-      # peticiones fuera de loopback, etapas o regiones que faltan, medida de v1 que falta para comparar: el paso sale
-      # con 1). `v1,auto` corre v1 primero y compara `auto` (el modo del producto, con su `preferV1` en tabla) con ese
-      # v1 de la misma corrida: total ≥ v1 y regiones objetivo estrictamente mejores. Solo los umbrales de
-      # `budgets.ci.json` (tiempos, nodos, píxeles y v2 frente a v1) son informativos con `--informational-budgets`
-      # hasta calibrarlos en este runner (Chrome for Testing 143, ubuntu-22.04): sus números salen de los locales
-      # (macOS, Chrome 158). Quitar la bandera al calibrar.
-      - name: Comprobar fidelidad y tiempos de la captura web (spec 066, umbrales informativos)
-        if: always()
-        run: node --import tsx scripts/check-web-capture.ts --extractor v1,auto --budgets scripts/web-capture/budgets.ci.json --out .factory/web-capture-ci --informational-budgets
-      - name: Conservar informe y diferencias de la captura web
-        if: always()
-        continue-on-error: true
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: web-capture-${{ github.run_id }}
-          path: .factory/web-capture-ci/
-          if-no-files-found: warn
-          retention-days: 14
-      # Spec 066 · F2-T14: «Capturar web» en vivo en el mismo proceso (`headlessForTests` como parámetro; `--headed` es
-      # manual y nunca corre aquí). La integridad (scroll/foco intactos, cero peticiones nuevas tras el clic, C6, canario,
-      # cookie con «Recordar sesiones») es obligatoria; los umbrales de tiempo son informativos hasta calibrarlos en este
-      # runner. Quitar `--informational-budgets` al calibrar.
-      - name: Comprobar la captura en vivo (spec 066, umbrales informativos)
-        if: always()
-        run: node --import tsx scripts/check-live-capture.ts --informational-budgets --out .factory/live-capture-ci
-      - name: Conservar informe de la captura en vivo
-        if: always()
-        continue-on-error: true
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: live-capture-${{ github.run_id }}
-          path: .factory/live-capture-ci/
-          if-no-files-found: warn
           retention-days: 14

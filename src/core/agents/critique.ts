@@ -193,8 +193,11 @@ const locate = (source: string) => lastFenced(source) ?? lastObject(source);
  * problemas [alta] ni [media]») no es un hallazgo. Se prueba línea a línea, sin `m` ni `\s` que cruce saltos.
  */
 const BLOCKING_ITEM = /^[ \t>]{0,8}(?:\d{1,3}[.)]|[-*+•])[ \t]{0,8}(?:\*\*|__)?\[[ \t]{0,8}(?:alta|media)[ \t]{0,8}\]/i;
-const LINES = /\r\n|[\n\r\u2028\u2029]/;
-const hasBlockingItem = (source: string) => source.split(LINES).some((line) => BLOCKING_ITEM.test(line.slice(0, 64)));
+// Las líneas vacías no contienen hallazgos ni veredictos. Agrupar los saltos evita
+// crear y procesar decenas de miles de cadenas vacías en una respuesta mal formada.
+const LINES = /[\n\r\u2028\u2029]+/;
+const blocksApproval = (line: string) => BLOCKING_ITEM.test(line.slice(0, 64));
+const hasBlockingItem = (source: string) => source.includes("[") && source.split(LINES).some(blocksApproval);
 
 function readBlock(block: Span | undefined): Critique | null | undefined {
   if (!block) return undefined;
@@ -256,9 +259,13 @@ const isVerdictLine = (text: string) => text.length <= 80 && !LINES.test(text) &
 
 export function legacyApproved(raw: string): boolean {
   const source = tail(raw);
-  if (hasBlockingItem(source)) return false;
+  if (!source.includes(":")) return false;
   let last: string | undefined;
-  for (const line of source.split(LINES)) last = verdictOf(line) ?? last;
+  for (const line of source.split(LINES)) {
+    if (blocksApproval(line)) return false;
+    // Quitar la decoración y los caracteres invisibles solo puede acortar la línea.
+    if (line.length >= "VEREDICTO:CAMBIOS".length && line.includes(":")) last = verdictOf(line) ?? last;
+  }
   return last === "APROBADO";
 }
 

@@ -117,8 +117,6 @@
   .legend h2 { font-size:12px; }
   .legend p { max-width:52cqw; }
 }
-.stage[data-creating=true] .card[data-active=true] .board { opacity:.48; box-shadow:none; }
-.stage[data-creating=true] .card[data-active=true] .stem { opacity:.4; }
 .legend { max-width: min(66%, 600px); }
 .legend h2,.legend p { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .card[data-result=muted] { opacity:.15; pointer-events:none; }

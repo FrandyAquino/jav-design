@@ -2,6 +2,10 @@
 
 Documento autoritativo de esta área, movido desde `AGENTS.md` (que conserva el resumen, las reglas transversales y la seguridad). Si cambias el área, actualiza este archivo en el mismo cambio.
 
+## Autoguardado de ediciones consecutivas
+
+Si se edita el mismo documento durante una escritura, el estado sigue pendiente hasta que se publique la revisión nueva. Si ya venció su temporizador de autoguardado, `flush()` también espera esa escritura en cola. Las pruebas controlan el temporizador de 250 ms y comprueban el estado y el contenido real del archivo en ambos órdenes.
+
 ## Inicio y línea de tiempo
 
 La pantalla en `src/editor/features/home/` solicita `getHomeSummary` al recibir el listado del editor. Los cambios de búsqueda, intervalo y selección son locales. La galería monta 24 proyectos por tanda. La línea de tiempo monta hasta tres grupos con un máximo de cuatro portadas por pila y conserva la selección durante la navegación por teclado. Las miniaturas mantienen su caché de 6 MiB y el límite de dos solicitudes simultáneas. El editor usa Inter Tight local en esta pantalla.
@@ -18,7 +22,22 @@ El módulo de Proyectos se carga bajo demanda. Recientes y Proyectos reutilizan 
 
 ### Catálogo de Sistemas
 
-La sección, la vista previa y el importador se cargan en tres módulos diferidos. Al entrar se piden en paralelo los metadatos de kits y las librerías locales. Los filtros se aplican en memoria. Las 15 muestras del catálogo no solicitan renders de kits. La galería de librerías publicadas y las vistas de demostraciones usan el presupuesto compartido de `DocumentPreview`. Arc usa controles de muestra locales. Las pruebas comparan los conteos ligeros con las unidades publicables del catálogo completo.
+Al crear un proyecto con kit desde Sistemas se empieza a cargar el módulo de Librerías mientras el servidor prepara el archivo. El RPC ya activa el proyecto. Inicio espera el snapshot con el id confirmado sin enviar otro `open`. La primera vista usa la página de trabajo vacía. Cambiar a la primera página sí monta los componentes y ejemplos.
+
+El panel comparte el inventario de ids entre todos los kits del documento. `ComponentGrid` conserva las opciones y su altura para la navegación y el arrastre. Un único `IntersectionObserver` por rejilla mantiene `NodeView` y la medición de tamaño solo en las miniaturas visibles o a 120 px del área de desplazamiento. El cambio de página no rompe las referencias a los originales.
+
+Tras compilar, `node --import tsx scripts/check-kit-startup.ts --runs 3` crea proyectos Arc desde Inicio y Sistemas en perfiles independientes. Guarda capturas e informe en `.factory/kit-startup/`. Mide desde el clic hasta el cuadro siguiente a detectar el editor y, en Sistemas, la primera miniatura. Registra la recepción del documento, los intervalos entre cuadros y el número de vistas. Comprueba teclado, búsqueda, inserción y navegación de vuelta al kit. Para comparar con una versión previa, `--baseline --server-root carpeta --dist carpeta/dist --out carpeta-de-resultados` acepta el flujo antiguo sin exigir la segunda página.
+
+Medianas locales del 22 de diciembre de 2026 con Arc, editor compilado, Chrome 159 sin interfaz a 1440 × 900 y Node 24.22.2. Ambas versiones incluían la apertura inmediata de Inicio sin cuenta regresiva. Se alternó el orden de las versiones durante cinco pares de ejecuciones por recorrido, cada una con un perfil nuevo y un proyecto de prueba previo.
+
+| Recorrido | Clic al primer cuadro útil antes | Después | Mayor intervalo entre cuadros antes | Después |
+|---|---:|---:|---:|---:|
+| Nuevo documento | 566 ms | 149 ms | 428 ms | 50 ms |
+| Sistemas de diseño | 1386 ms | 242 ms | 377 ms | 45 ms |
+
+El lienzo pasó de 15 493 elementos con `data-jav-id` a cero al abrir la página vacía. En Sistemas, las miniaturas pasaron de 14 325 a 34 elementos, con 10 vistas reales y las 398 opciones disponibles. La primera recepción del documento desde Sistemas tardó 120 ms antes y 125 ms después. Se recibió un solo snapshot en lugar de dos. Las cifras corresponden a la creación en Chrome local. No miden el inicio de Electron ni la apertura manual de la página del kit.
+
+La sección, la vista previa y el importador se cargan en tres módulos diferidos. Al entrar se piden en paralelo los metadatos de kits y las librerías locales. Los filtros se aplican en memoria. Las siete muestras del catálogo no solicitan renders de kits. La galería de librerías publicadas y las vistas de demostraciones usan el presupuesto compartido de `DocumentPreview`. Arc usa controles locales y el manifiesto ligero de secciones. La descarga de Arc.jav carga los nodos bajo demanda. Las pruebas comparan los conteos ligeros con las unidades publicables del catálogo completo.
 
 La comprobación de Deshacer usa los identificadores de vínculos guardados durante el listado validado solo si la firma del archivo coincide. Para el resto lee los archivos regulares con tamaño acotado. Antes de retirar el sistema vuelve a comprobar que la petición sigue vigente y deja diez segundos de margen frente al plazo de un minuto del cliente.
 
@@ -30,7 +49,9 @@ Recientes solicita el índice al iniciar una búsqueda, conserva los datos de pr
 
 ## Rendimiento de edición y agentes · 2026-11-20
 
-- CI interactiva: `.github/workflows/performance.yml` instala Chrome fijo y ejecuta `check-interactive-performance.ts` con presupuestos de `scripts/benchmark/interactiveBudgets.json`. Fixture sintético, selecciones 5/10/20, recuadro, arrastre temporal y envío con captura/proveedor falso. Un reporte incompleto o sin diagnósticos correlacionados falla. Mantener separado este job de la suite que oculta Chrome; detalle en `docs/qa/interactive-performance-ci.md`.
+- La CI ejecuta toda la suite con Chrome 143 y el editor compilado. En otro runner, `.github/workflows/performance.yml` verifica el arranque con Arc, el MCP, la interacción y las capturas. Los límites interactivos están en `scripts/benchmark/interactiveBudgets.ci.json`. Un informe incompleto o sin diagnósticos correlacionados falla. Ver `docs/qa/interactive-performance-ci.md`.
+- Calibración de captura en Ubuntu 22.04 con Chrome 143. Las ejecuciones de Actions [50076894395](https://github.com/FrandyAquino/jav-design/actions/runs/50076894395), [50862279006](https://github.com/FrandyAquino/jav-design/actions/runs/50862279006), [50895502755](https://github.com/FrandyAquino/jav-design/actions/runs/50895502755), [51056950941](https://github.com/FrandyAquino/jav-design/actions/runs/51056950941) y [51062615275](https://github.com/FrandyAquino/jav-design/actions/runs/51062615275) produjeron exactamente 64, 57 y 59 capas en `pseudo`, `formulario` y `fuente-propia`. Esos valores son los máximos de CI. Se exigen también los tiempos, los píxeles y la comparación con v1 en la misma corrida.
+- En esas cinco ejecuciones de 20 muestras por caso, el bloqueo p50 de la tabla fue de 14,9 a 22,6 ms y el de la imagen de 3 MiB de 45,2 a 94,6 ms. Con `--ci-budgets` fallan por encima de 30 y 120 ms respectivamente, con un margen de alrededor del 30 % sobre el máximo observado. El objetivo local de 16 ms se mantiene visible en el informe y los avisos. Los demás casos conservan el límite de 16 ms. Las cinco ejecuciones cumplieron las latencias de aparición y finalización exigidas en los casos aplicables. Ahora esos límites también bloquean la integración. La integridad ya era obligatoria.
 
 - Consolidación de `perf/p99-baseline`: `scripts/bench/{core,server,editor,baseline,fixtures,stats}.ts` conserva suites de percentiles interpolados y correlación con GC. p99 exige 1000 observaciones y p99.9 exige 10000; una corrida corta solo es smoke. Los scripts de servidor/editor aíslan `JAV_PRIVATE_DIR`, verifican puertos y abren `?view=editor`. El renderer y las capas mantienen su implementación posterior con culling, filas memoizadas y etiquetas por raíz montada; no se restaura el árbol recursivo antiguo.
 
@@ -145,7 +166,7 @@ Medido el 2026-12-04 en local (darwin-arm64, Apple M5 10 núcleos, 24 GB, Chrome
 - **Sesión (cerrado):** la cookie persistente sobrevive a cerrar y abrir con «Recordar sesiones» cerrando **justo** después de la visita (sin la espera de 35 s): `headedSource.ts` envía `Browser.close` y espera la salida (≤ 2 s) antes del `kill` de respaldo, así Chrome vuelca las cookies. `Cookies` queda cifrado (Llavero, también en headless con perfil persistente). Con «Recordar sesiones» apagado no sobrevive y no queda `capture-last.json`.
 - **Recursos (cerrado):** `liveResources.ts` toma el mayor entre lo declarado (`Content-Length`, `encodedDataLength`) y la suma de `dataReceived`, nunca la suma de los dos: la imagen de 3000 KiB ya entra.
 - `tabla` sigue con el tope de nodos de siempre (1415 capas, máx. 1500): el carril de importación no está cableado en `liveExtract` y `IMPORT_LANE_ENABLED` sigue apagado hasta F3-T4 (pendiente en `TASKS.md`).
-- `--headed` (ventana, occlusion, foco y cifrado de cookies con ventana) es manual y aún no se ha corrido: hueco de verificación, no aprobado. CI: paso informativo en `performance.yml` (`--informational-budgets`; la integridad sí cuenta).
+- `--headed` (ventana, occlusion, foco y cifrado de cookies con ventana) es manual y aún no se ha corrido: hueco de verificación, no aprobado. La CI actual exige los presupuestos calibrados de la captura sin ventana.
 
 ## Escalado de la captura (spec 066 · fase 3)
 

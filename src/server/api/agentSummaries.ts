@@ -1,6 +1,6 @@
 import { AGENT_CAPTURE_LIMITS } from "../../core/agents/toolLimits.ts";
 import { BRAND_GUIDE_PREFIX } from "../../core/library/brandStyle.ts";
-import { KITS } from "../../core/library/kits.ts";
+import { KITS, kitSections } from "../../core/library/kits.ts";
 import { isNodeIdParam } from "../../core/model/safe.ts";
 import { oneLine } from "../../core/model/text.ts";
 import { locate, walk } from "../../core/model/tree.ts";
@@ -151,12 +151,14 @@ function detectSystems(doc: JavDocument, byPrefix: Map<string, string[]>): strin
   if (byPrefix.has("style")) out.push("estilo de Jav aplicado (style.*)");
   const kitTokens = new Map<Record<string, Variable>, string[]>();
   // Un solo recorrido del documento, no uno por kit.
-  const kitRoots = new Set(Object.values(KITS).map((kit) => kit.kit.id));
+  const kitRoots = new Set(Object.values(KITS).flatMap(kitSections).map(section => section.kit.id));
   const present = new Set<string>();
   for (const page of doc.pages) walk(page.children, (node) => { if (kitRoots.has(node.id)) present.add(node.id); });
   for (const kit of Object.values(KITS)) {
-    const isPresent = present.has(kit.kit.id);
-    if (isPresent) out.push(`kit «${kit.name}» importado (${kit.id})`);
+    const sections = kitSections(kit);
+    const count = sections.filter(section => present.has(section.kit.id)).length;
+    if (count === sections.length) out.push(`kit «${kit.name}» importado (${kit.id})`);
+    else if (count) out.push(`kit «${kit.name}» parcial (${count}/${sections.length} secciones, ${kit.id})`);
     const list = kitTokens.get(kit.variables) ?? [];
     list.push(kit.id);
     kitTokens.set(kit.variables, list);

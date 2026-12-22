@@ -18,7 +18,7 @@ import { pushToast } from "./toasts.ts";
 
 /** Una librería de la carpeta (espejo de `LibraryEntry` del servidor). */
 export interface LibraryEntry { id: string; docId: string; name: string; units: number; updatedAt: string; duplicate: boolean }
-/** Unidades de la librería pedida con `library` (≤ 200; `total` las cuenta todas). */
+/** Unidades de la librería pedida con `library` (hasta MAX_UNITS_LISTED, `total` las cuenta todas). */
 export interface LibraryUnitsReply { library: string; items: LibraryUnit[]; total: number }
 export interface LibrariesReply {
   /** Este documento, si está publicado. */

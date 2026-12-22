@@ -1,5 +1,5 @@
 import { Component } from "lucide-react";
-import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import type { JavNode } from "../../../core/model/types.ts";
 import { insertLibraryItem, setLibraryDrag, type LibraryItem } from "./insert.ts";
 import { NodeView } from "../canvas/NodeView.tsx";
@@ -9,11 +9,42 @@ const THUMB_W = 88;
 const THUMB_H = 72;
 const MIN_SCALE = 0.15;
 
-/** Miniatura real del componente: NodeView a escala, inerte y fuera del árbol de accesibilidad. */
-function Thumb({ node }: { node: JavNode }) {
-  // Cada documento por WS trae objetos nuevos: se memoiza por contenido, no por identidad.
-  const key = JSON.stringify(node);
-  const view = useMemo(() => <NodeView node={{ ...(JSON.parse(key) as JavNode), x: 0, y: 0 }} parentLayout="root" />, [key]);
+/** Una sola observación por rejilla. Anticipa una fila sin montar el resto de la biblioteca. */
+function previewWindow(scroll: RefObject<HTMLDivElement | null>) {
+  const listeners = new Map<Element, (visible: boolean) => void>();
+  let observer: IntersectionObserver | undefined;
+  return (element: Element, change: (visible: boolean) => void) => {
+    observer ??= new IntersectionObserver(entries => {
+      for (const entry of entries) listeners.get(entry.target)?.(entry.isIntersecting);
+    }, { root: scroll.current, rootMargin: "120px 0px" });
+    listeners.set(element, change);
+    observer.observe(element);
+    return () => {
+      observer?.unobserve(element);
+      listeners.delete(element);
+      if (!listeners.size) {
+        observer?.disconnect();
+        observer = undefined;
+      }
+    };
+  };
+}
+
+/** La opción, el tamaño y el foco siguen disponibles aun sin el árbol de previsualización. */
+const Thumb = memo(function Thumb({ node, observe }: { node: JavNode; observe: ReturnType<typeof previewWindow> }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => observe(ref.current!, setVisible), [observe]);
+  return (
+    <div ref={ref} inert aria-hidden data-jav-thumb className="pointer-events-none grid h-[72px] place-items-center overflow-hidden rounded-t-[7px] bg-white">
+      {visible && <Preview node={node} />}
+    </div>
+  );
+});
+
+function Preview({ node }: { node: JavNode }) {
+  // El snapshot es inmutable. Solo cambia la posición de la raíz dentro de la miniatura.
+  const view = useMemo(() => <NodeView node={{ ...node, x: 0, y: 0 }} parentLayout="root" />, [node]);
   // Ancho de referencia: los nodos fill_container miden esto, no el lienzo entero.
   const refW = typeof node.width === "number" ? node.width : 320;
   const refH = typeof node.height === "number" ? node.height : 240;
@@ -32,18 +63,16 @@ function Thumb({ node }: { node: JavNode }) {
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [key]);
+  }, [node]);
   const s = size && size.w > 0 && size.h > 0 ? Math.max(MIN_SCALE, Math.min(1, THUMB_W / size.w, THUMB_H / size.h)) : 1;
   return (
-    <div inert aria-hidden data-jav-thumb className="pointer-events-none grid h-[72px] place-items-center overflow-hidden rounded-t-[7px] bg-white">
-      <div style={size ? { width: size.w * s, height: size.h * s } : { width: 0, height: 0 }} className="relative">
-        <div
-          ref={innerRef}
-          className="absolute top-0 left-0"
-          style={{ width: refW, height: refH, transform: `scale(${s})`, transformOrigin: "top left", visibility: size ? "visible" : "hidden" }}
-        >
-          {view}
-        </div>
+    <div style={size ? { width: size.w * s, height: size.h * s } : { width: 0, height: 0 }} className="relative">
+      <div
+        ref={innerRef}
+        className="absolute top-0 left-0"
+        style={{ width: refW, height: refH, transform: `scale(${s})`, transformOrigin: "top left", visibility: size ? "visible" : "hidden" }}
+      >
+        {view}
       </div>
     </div>
   );
@@ -71,8 +100,9 @@ function EmptyState({ disabled, hasJav, pending, onAddJav }: { disabled: boolean
   );
 }
 
-export function ComponentGrid({ items, total, disabled, hasJav, searching, pending, onAddJav }: { items: JavNode[]; total: number; disabled: boolean; hasJav: boolean; searching: boolean; pending: boolean; onAddJav: () => void }) {
+export function ComponentGrid({ items, total, disabled, hasJav, searching, pending, onAddJav, scrollRef }: { items: JavNode[]; total: number; disabled: boolean; hasJav: boolean; searching: boolean; pending: boolean; onAddJav: () => void; scrollRef: RefObject<HTMLDivElement | null> }) {
   const gridRef = useRef<HTMLDivElement>(null);
+  const observe = useMemo(() => previewWindow(scrollRef), [scrollRef]);
   const [active, setActive] = useState(0);
   const current = Math.min(active, Math.max(0, items.length - 1));
 
@@ -151,7 +181,7 @@ export function ComponentGrid({ items, total, disabled, hasJav, searching, pendi
               disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer hover:border-panel-hi hover:bg-panel-hi/40"
             }`}
           >
-            <Thumb node={node} />
+            <Thumb node={node} observe={observe} />
             <div className="flex min-w-0 items-center gap-1.5 border-t border-line px-2 py-1.5">
               <Component size={12} aria-hidden className="shrink-0 text-component" />
               <span className="min-w-0 flex-1 truncate text-[11px] text-muted">{name}</span>

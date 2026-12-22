@@ -5,11 +5,17 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
+import type { WebSocket } from "ws";
+import { libraryUnits } from "../../../src/core/library/shared.ts";
+import { planPublish, planUse } from "../../../src/core/library/sync.ts";
+import { checkAgentImport } from "../../../src/core/model/docImport.ts";
 import { blankDocument } from "../../../src/core/library/starter.ts";
 import { ROTATION_MESSAGE } from "../../../src/core/model/schema.ts";
 import { AttachmentStore, type AttachmentSource } from "../../../src/server/storage/attachments.ts";
 import { createRpc, EXPAND_IGNORED, type EditorBridge } from "../../../src/server/api/rpc.ts";
 import { AGENT_CAPTURE_LIMITS } from "../../../src/core/agents/toolLimits.ts";
+import { EditorHub } from "../../../src/server/editor/hub.ts";
+import { createEditorMessageHandler } from "../../../src/server/editor/messages.ts";
 import { DocStore } from "../../../src/server/storage/documents.ts";
 
 const be32 = (n: number) => [(n >>> 24) & 0xff, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff];
@@ -469,25 +475,86 @@ test("importKit shadcn en un documento sin temas crea el eje en el mismo commit 
   assert.equal(doc.themes, undefined);
 });
 
-test("importKit trae antes las dependencias que faltan, cada una en su commit", async () => {
-  const id = await store.create("Con Arc IA", "blank");
-  const res = await rpc.importKit({ docId: id, kit: "arc-ai" });
-  assert.deepEqual(at(res, "dependencies"), ["arc"]);
-  let ids = (await store.get(id)).pages[0].children.map((n) => n.id);
-  assert.deepEqual(ids, ["arc-kit", "arc-ai-kit", "arc-ai-demo"]);
-  // Deshacer quita solo el último kit; Arc sigue ahí.
-  await store.undo(id, "Tú");
-  ids = (await store.get(id)).pages[0].children.map((n) => n.id);
-  assert.deepEqual(ids, ["arc-kit"]);
-  const again = await rpc.importKit({ docId: id, kit: "arc-blocks", includeDemo: false });
-  assert.equal(at(again, "dependencies"), undefined);
+test("Arc se anuncia una vez y añade sus 398 componentes en un solo deshacer y rehacer", async () => {
+  const kits = at(await rpc.listKits({}), "kits") as {id: string}[];
+  assert.deepEqual(kits.filter(k => k.id.startsWith("arc")).map(k => k.id), ["arc"]);
+  const id = await store.create("Con Arc", "blank");
+  const res = await rpc.importKit({ docId: id, kit: "arc", includeDemo: false });
+  assert.equal(at(res, "components", "length"), 398);
+  const roots = (await store.get(id)).pages[0].children.map(n => n.id);
+  assert.equal(roots.length, 9);
+  assert.ok(roots.every(root => root.endsWith("-kit")));
+  assert.deepEqual(at(res, "topLevel"), roots);
+  assert.equal(store.undo(id, "Tú"), true);
+  const before = await store.get(id);
+  assert.equal(before.pages[0].children.length, 0);
+  assert.equal(Object.keys(before.variables).some(name => name.startsWith("arc.")), false);
+  assert.equal(store.redo(id, "Tú"), true);
+  const restored = await store.get(id);
+  assert.equal(libraryUnits(restored).length, 398);
+  // Los frames vacíos en el documento insertado pasan por applyOps antes de publicarse.
+  const now = "2026-12-21T12:00:00Z";
+  const source = planPublish(restored, {id:"lib-1234567890", name:"Arc", publishedAt:now});
+  const linked = planUse(blankDocument("Nuevo"), {docId:id, doc:source}, "all", {prefix:"larc1_", pageId:"vinculos", now});
+  assert.equal(linked.added.length, 398);
+  await assert.rejects(rpc.importKit({ docId: id, kit: "arc-ai", includeDemo: false }), /ya está/);
+  const examples = await rpc.importKit({ docId: id, kit: "arc", includeDemo: true });
+  assert.deepEqual(at(examples, "components"), []);
+  const demoIds = at(examples, "topLevel") as string[];
+  assert.equal(demoIds.length, 9);
+  assert.ok(demoIds.every(key => key.endsWith("-demo")));
+  assert.equal((await store.get(id)).pages[0].children.length, 18);
+  await assert.rejects(rpc.importKit({ docId: id, kit: "arc" }), /ya está/);
 });
 
-test("createDocument con una plantilla de Arc incluye el kit Arc que necesita", async () => {
-  const res = await rpc.createDocument({ name: "Plantilla Arc IA", template: "arc-ai" });
+test("un id ocupado en la última sección de Arc no publica cambios parciales", async () => {
+  const id = await store.create("Conflicto", "blank");
+  await rpc.batch({ docId: id, ops: [{ op: "insert", node: frame("arc-site-kit") }] });
+  const before = await store.get(id);
+  const revision = store.headRevision(id);
+  await assert.rejects(rpc.importKit({ docId: id, kit: "arc" }), /arc-site-kit/);
+  assert.equal(store.headRevision(id), revision);
+  assert.deepEqual(await store.get(id), before);
+});
+
+test("la plantilla antigua de Arc crea un único .jav reimportable con nueve ejemplos", async () => {
+  const res = await rpc.createDocument({ name: "Plantilla Arc", template: "arc-ai" });
   const doc = await store.get(String(at(res, "id")));
-  assert.deepEqual(doc.pages[0].children.map((n) => n.id), ["arc-kit", "arc-ai-kit", "arc-ai-demo"]);
-  assert.equal(doc.themes?.map((a) => a.id).join(), "modo,acento");
+  const reopened = checkAgentImport(JSON.stringify(doc), { noRemote: true }).doc;
+  assert.equal(libraryUnits(reopened).length, 398);
+  assert.equal(reopened.pages[0].children.filter(node => node.id.endsWith("-demo")).length, 9);
+  assert.equal(reopened.themes?.map(a => a.id).join(), "modo,acento");
+  const state = await rpc.getState({ detail: "concise" });
+  assert.equal(at(state, "document", "id"), at(res, "id"));
+  assert.deepEqual(at(state, "activePage"), { id: "page-2", name: "Página 2" });
+  assert.deepEqual(at(state, "topLevel"), []);
+});
+
+test("crear con shadcn emite la página de trabajo en el primer snapshot del WebSocket", async () => {
+  const hub = new EditorHub(store);
+  const sent: { type: string; id: string; page: string }[] = [];
+  const ws = { OPEN: 1, readyState: 1, bufferedAmount: 0, send: (msg: string) => sent.push(JSON.parse(msg)) } as unknown as WebSocket;
+  type Deps = Parameters<typeof createEditorMessageHandler>[0];
+  const handle = createEditorMessageHandler({ store, hub, rpc, agents: {} as Deps["agents"], launcher: {} as Deps["launcher"] });
+  hub.add(ws);
+  try {
+    const previous = store.active;
+    await hub.sendDoc(ws);
+    hub.subscribe(ws, 1);
+    await handle(ws, { type: "create", name: "Proyecto shadcn", template: "shadcn" });
+    const id = store.active;
+    await hub.sendDoc(ws);
+    assert.equal(sent.find(msg => msg.id === id && msg.type === "doc")?.page, "page-2");
+
+    await handle(ws, { type: "page", id: "page-1" });
+    assert.equal(store.activePage(id), "page-1");
+    await handle(ws, { type: "open", id: previous });
+    await handle(ws, { type: "open", id });
+    await hub.sendDoc(ws);
+    assert.equal(sent.filter(msg => msg.id === id && msg.type === "doc").at(-1)?.page, "page-1");
+  } finally {
+    hub.remove(ws);
+  }
 });
 
 // ── Fuentes (spec 011 · T8) ────────────────────────────────────────────

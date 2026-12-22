@@ -121,10 +121,10 @@ test("prepara un archivo local roto sin reparar ni activar, confirma una vez y s
 test("Usar vincula todas las unidades de Arc en un proyecto sin activarlo y el vínculo impide Deshacer", async t => {
   const { store, active, send } = await harness(t);
   const preview = get(await send({ action: "prepare", source: { kitId: "arc" } }), "preview");
-  assert.ok(preview.groups.length > 1);
+  assert.equal(preview.groups.length, 9);
   const imported = get(await send({ action: "import", token: preview.token, name: "Arc local", groups: preview.groups.map(g => g.id) }), "imported");
   const source = await store.get(imported.docId);
-  assert.ok(imported.units > 20);
+  assert.equal(imported.units, 398);
   const use = { action: "use" as const, docId: imported.docId, name: "Proyecto conectado" };
   const created = get(await send(use, undefined, "use-1"), "created");
   assert.deepEqual(get(await send(use, undefined, "use-1"), "created"), created);

@@ -140,6 +140,19 @@ test("formato antiguo: última línea exacta, sin negaciones ni marcas alta/medi
   assert.equal(legacyApproved(""), false);
 });
 
+test("los saltos consecutivos conservan el último veredicto y los hallazgos de cualquier línea", () => {
+  const gaps = "\r\n\u2028\u2029\n".repeat(5_000);
+  const approved = "VEREDICTO: APROBADO";
+  const changes = "VEREDICTO: CAMBIOS";
+  assert.equal(legacyApproved(changes + gaps + approved), true);
+  assert.equal(legacyApproved(approved + gaps + changes), false);
+  assert.equal(legacyApproved(approved + gaps + "VEREDICTO:CAMBIOS"), false);
+  assert.equal(legacyApproved(gaps + "VERE\u200bDICTO:APROBADO"), true);
+  assert.equal(legacyApproved(approved + gaps + "- [media] Falta contraste"), false);
+  assert.equal(legacyApproved("VEREDICTO:" + gaps + "APROBADO"), false);
+  assert.equal(judgeCritique(gaps + approved, gaps + "2) [alta] No se puede abrir").approved, false);
+});
+
 test("renderFindings es compacto y respeta el tope", () => {
   const parsed = parseCritique(block({ scores: scores(8, { tipografia: 5 }), findings: [{ severity: "alta", node: "hero", problem: "título 18px", fix: "40px" }] }))!;
   const text = renderFindings(parsed);
@@ -165,6 +178,8 @@ test("stripCritiqueBlock quita solo el bloque final", () => {
 test("entradas hostiles se leen en tiempo lineal", () => {
   const hostile = [
     "\n".repeat(200_000),
+    "\n".repeat(200_000) + "VEREDICTO: APROBADO",
+    ":\n".repeat(100_000),
     "```" + " ".repeat(200_000),
     "```json" + " \t".repeat(100_000),
     "```\n".repeat(70_000),

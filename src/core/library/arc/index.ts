@@ -25,8 +25,8 @@ export { ARC_THEMES, ARC_VARIABLES } from "./tokens.ts";
  * Arc (uiarc.dev) redibujado con nodos de Jav en su estado de reposo: sin hover, foco ni animación.
  * Uso personal con licencia Pro: no publiques este código.
  *
- * Son tres kits porque un lote de ops crea como mucho 2000 nodos: «Arc» (componentes), «Arc · Bloques» y
- * «Arc · IA». Los dos últimos usan instancias de «Arc» (`requires`), que se importa antes si falta.
+ * Las secciones de la misma librería se aplican en orden, con un máximo de 2000 nodos por lote.
+ * Las instancias de Bloques e IA usan los componentes de la primera sección.
  */
 
 export const kitHead = (id: string, title: string, sub: string): JavNode => ({

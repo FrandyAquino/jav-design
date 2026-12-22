@@ -3,9 +3,17 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { parseBudgetsJson } from "../../../scripts/web-capture/report.ts";
+import { liveBlockBudget } from "../../../scripts/web-capture/liveBudget.ts";
 
 const ROOT = join(import.meta.dirname, "../../..");
 const WORKFLOW = join(ROOT, ".github/workflows/performance.yml");
+
+test("los dos márgenes del runner no cambian el objetivo local ni el de otros casos", () => {
+  for (const label of ["tabla", "imagen-3mib", "imagen-8mib", "dialogo", "nuevo"]) {
+    assert.equal(liveBlockBudget(label, false), 16);
+    assert.equal(liveBlockBudget(label, true), label === "tabla" ? 30 : label === "imagen-3mib" ? 120 : 16);
+  }
+});
 
 /** Bloque YAML del paso cuyo `run` llama a `check-web-capture.ts` (desde su `- name:` hasta el siguiente paso). */
 function checkStep(): string {
@@ -16,11 +24,11 @@ function checkStep(): string {
   return found[0]!;
 }
 
-test("CI: la integridad de check-web-capture es obligatoria y solo los umbrales son informativos", () => {
+test("CI: la integridad y los umbrales de ambas capturas son obligatorios", () => {
   const step = checkStep();
-  // `continue-on-error` en el paso volvería informativos también importación fallida, canario o render ausente.
-  assert.doesNotMatch(step, /continue-on-error:\s*true/);
-  assert.match(step, /--informational-budgets/);
+  const workflow = readFileSync(WORKFLOW, "utf8");
+  assert.doesNotMatch(workflow, /continue-on-error:\s*true|--informational-budgets/);
+  assert.match(workflow, /run: .*check-live-capture\.ts --ci-budgets\b/);
   assert.match(step, /--budgets scripts\/web-capture\/budgets\.ci\.json/);
 });
 

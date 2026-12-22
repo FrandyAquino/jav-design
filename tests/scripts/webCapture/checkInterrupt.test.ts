@@ -47,6 +47,8 @@ function exists(pid: number): boolean {
 }
 
 // `exec` conserva el PID del lanzador y los descriptores CDP de Chrome.
+// El perfil del importador está dos niveles más abajo. Chrome crea SingletonSocket bajo TMPDIR
+// y en Linux su ruta solo admite 107 bytes. El enlace conserva el aislamiento y la limpieza del perfil.
 function trackedChrome(dir: string, chrome: string): string {
   const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
   return `#!/bin/sh
@@ -57,7 +59,11 @@ for arg do
 done
 case "$profile" in
   */chrome) role=editor ;;
-  */srv-tmp/jav-web-*) role=importer ;;
+  */srv-tmp/jav-web-*)
+    role=importer
+    ln -s "$TMPDIR" "$dir/import-tmp"
+    export TMPDIR="$dir/import-tmp"
+    ;;
   *) if [ -f "$dir/reference.pid" ]; then role=runner; else role=reference; fi ;;
 esac
 printf '%s\\n' "$profile" > "$dir/$role.profile"
@@ -81,7 +87,7 @@ for (const { stage, signal, code } of stages.flatMap((stage) => signals.map(([si
     skip: process.platform === "win32" ? "requiere señales POSIX" : stage.pause && !realChrome ? "sin CHROME_PATH" : false,
     timeout: 90_000,
   }, async (t) => {
-    const dir = await mkdtemp(join(tmpdir(), "test-webcap-interrupt-"));
+    const dir = await mkdtemp(join(tmpdir(), "jav-wc-"));
     t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 3 }));
     const chromePath = join(dir, stage.pause ? "chrome-lanzador" : "chrome-simulado");
     const tmp = join(dir, "tmp");
@@ -146,9 +152,12 @@ if (pause && process.argv[1]?.endsWith("/scripts/check-web-capture.ts")) {
       assert.ok(pids.every((pid) => pid > 0), output);
       const profiles = stage.pause ? await Promise.all(stage.roles.slice(1).map(async (role) => (await readFile(join(dir, `${role}.profile`), "utf8")).trim())) : [];
       if (stage.pause) {
+        if (stage.pause === "importer") assert.equal(await pidOf("runner"), 0, "el importador terminó sin alcanzar el fixture y ya empezó runCapture");
         assert.equal(pausedPid, pids.at(-1));
         assert.equal(new Set(pids).size, pids.length);
-        assert.ok(exists(pids[0]!) && exists(pids[1]!) && exists(pausedPid), output);
+        for (const role of ["server", "editor", stage.pause]) {
+          assert.ok(exists(pids[stage.roles.indexOf(role)]!), `${role} terminó antes de enviar ${signal}\n${output}`);
+        }
         await access(profiles.at(-1)!);
         assert.equal(exists(pids[2]!), false, "la referencia ya terminó");
         if (stage.pause === "runner") assert.equal(exists(pids[3]!), false, "la importación del servidor ya terminó");

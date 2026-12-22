@@ -3,7 +3,11 @@ import { mkdtemp, readFile, rm, writeFile, symlink, mkdir } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
+import { KIT_IDS, kitDocument } from "../../../src/core/library/kits.ts";
+import { starterDocument } from "../../../src/core/library/starter.ts";
+import { collectIds } from "../../../src/core/model/tree.ts";
 import { COMMITTED_EVENT, DocStore, type CommittedEvent } from "../../../src/server/storage/documents.ts";
+import { HistoryFiles } from "../../../src/server/storage/historyFiles.ts";
 import type { JavDocument } from "../../../src/core/model/types.ts";
 
 let dir = "";
@@ -64,15 +68,73 @@ test("abrir un v1 en disco no lo reescribe y get devuelve v2", async () => {
   assert.equal("children" in saved, false);
 });
 
-test("plantillas nuevas son v2 con una página", async () => {
+test("crear en blanco abre su única página vacía", async () => {
   const s = await store();
-  for (const template of ["blank", "starter"]) {
+  const id = await s.create("Blanco", "blank");
+  const doc = await s.get(id);
+  assert.equal(doc.version, 2);
+  assert.deepEqual(doc.pages, [{ id: "page-1", name: "Página 1", children: [] }]);
+  assert.equal(s.activePage(id), doc.pages[0].id);
+});
+
+test("crear con un kit conserva la plantilla en Página 1 y activa la Página 2 vacía", async () => {
+  const s = await store();
+  for (const template of ["starter", ...KIT_IDS, "arc-ai"]) {
     const id = await s.create(`Doc ${template}`, template);
     const doc = await s.get(id);
-    assert.equal(doc.version, 2);
-    assert.equal(doc.pages.length, 1);
-    assert.equal(s.activePage(id), doc.pages[0].id);
+    const original = template === "starter" ? starterDocument(doc.name) : kitDocument(template, doc.name);
+    assert.equal(doc.version, 2, template);
+    assert.equal(doc.pages.length, 2, template);
+    assert.deepEqual(doc.pages[0], original.pages[0], template);
+    const workPage = doc.pages[1];
+    assert.equal(workPage.name, "Página 2", template);
+    assert.deepEqual(workPage.children, [], template);
+    const taken = collectIds(original);
+    assert.equal(taken.has(workPage.id), false, template);
+    if (!taken.has("page-2")) assert.equal(workPage.id, "page-2", template);
+    assert.deepEqual(doc.variables, original.variables, template);
+    assert.deepEqual(doc.themes, original.themes, template);
+    assert.equal(s.activePage(id), workPage.id, template);
   }
+});
+
+test("crear con un kit persiste la página de trabajo y al reabrir respeta la elección posterior", async () => {
+  const s = await store();
+  const id = await s.create("Proyecto nuevo", "starter");
+  const state = JSON.parse(await readFile(join(dir, ".jav-state.json"), "utf8")) as { pages: Record<string, string> };
+  assert.deepEqual(state.pages, { [id]: "page-2" });
+  await s.activate(id);
+  await s.flush();
+
+  const reopened = await store();
+  assert.equal(reopened.active, id);
+  assert.equal(reopened.activePage(), "page-2");
+  assert.equal((await reopened.get()).pages[1].id, "page-2");
+  await reopened.setActivePage(id, "page-1");
+  await reopened.flush();
+
+  const again = await store();
+  assert.equal(again.active, id);
+  assert.equal(again.activePage(), "page-1");
+});
+
+test("crear con un kit fallido no deja una página activa para el archivo inexistente", async t => {
+  const s = await store();
+  const previous = s.active;
+  await s.activate(previous);
+  const fail = t.mock.method(HistoryFiles.prototype, "publish", async () => { throw new Error("disco lleno"); });
+  try {
+    await assert.rejects(s.create("Proyecto nuevo", "starter"), /disco lleno/);
+  } finally {
+    fail.mock.restore();
+  }
+  await s.flush();
+  const state = JSON.parse(await readFile(join(dir, ".jav-state.json"), "utf8")) as unknown;
+  assert.deepEqual(state, { active: previous, pages: {} });
+  assert.equal(s.activePage("proyecto-nuevo"), "");
+  const recovered = await s.create("Proyecto nuevo", "starter");
+  assert.equal(recovered, "proyecto-nuevo");
+  assert.equal(s.activePage(recovered), "page-2");
 });
 
 test("setActivePage emite page, persiste y sobrevive a un nuevo DocStore", async () => {
@@ -332,27 +394,51 @@ test("un fallo de escritura conserva el cambio pendiente y Reintentar guarda la 
   assert.equal(JSON.parse(await readFile(file, "utf8")).name, "Cambio local");
 });
 
-test("terminar una escritura antigua nunca confirma la edición siguiente", async t => {
-  const { DocumentSerializer, serializeDocumentSync } = await import("../../../src/server/storage/docSerializer.ts");
-  const s = await store();
-  const id = s.active;
-  const initial = await s.get(id);
-  const info = { agent:"Tú", summary:"Edición", nodeIds:[] };
-  let signalStarted!: () => void, release!: () => void;
-  const started = new Promise<void>(resolve => { signalStarted = resolve; });
-  const gate = new Promise<void>(resolve => { release = resolve; });
-  const slow = t.mock.method(DocumentSerializer.prototype, "serialize", async (doc: JavDocument) => {
-    signalStarted();
-    await gate;
-    return serializeDocumentSync(doc);
+function gate() {
+  let release!: () => void;
+  const promise = new Promise<void>(resolve => { release = resolve; });
+  return { promise, release };
+}
+
+for (const queued of [false, true]) {
+  test(queued ? "flush espera el segundo autoguardado si ya está en cola" : "terminar una escritura antigua nunca confirma la edición siguiente", async t => {
+    const { DocumentSerializer, serializeDocumentSync } = await import("../../../src/server/storage/docSerializer.ts");
+    const s = await store();
+    const id = s.active;
+    const initial = await s.get(id);
+    const info = { agent: "Tú", summary: "Edición", nodeIds: [] };
+    const onDisk = async () => JSON.parse(await readFile(join(dir, id + ".jav"), "utf8")).name;
+    const states: string[] = [];
+    s.on("saveStatus", key => states.push(s.saveStatus(key)));
+    // El tiempo real de escribir «Uno» puede superar los 250 ms del autoguardado de «Dos».
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const started = gate(), finish = gate();
+    const slow = t.mock.method(DocumentSerializer.prototype, "serialize", async (doc: JavDocument) => {
+      started.release();
+      await finish.promise;
+      return serializeDocumentSync(doc);
+    });
+    await s.commit(id, { ...initial, name: "Uno" }, info);
+    const saving = s.flush();
+    await started.promise;
+    try {
+      await s.commit(id, { ...initial, name: "Dos" }, info);
+      if (queued) t.mock.timers.tick(250);
+      assert.equal(s.saveStatus(id), "pending");
+    } finally {
+      slow.mock.restore();
+      finish.release();
+    }
+    await saving;
+    if (!queued) {
+      assert.equal(s.saveStatus(id), "pending");
+      assert.deepEqual(states, []);
+      assert.equal(await onDisk(), "Uno");
+      assert.equal((await s.get(id)).name, "Dos");
+      await s.flush();
+    }
+    assert.equal(s.saveStatus(id), "saved");
+    assert.deepEqual(states, ["saved"]);
+    assert.equal(await onDisk(), "Dos");
   });
-  await s.commit(id, {...initial, name:"Uno"}, info);
-  const saving = s.flush();
-  await started;
-  try { await s.commit(id, {...initial, name:"Dos"}, info); }
-  finally { slow.mock.restore(); release(); }
-  await saving;
-  assert.equal(s.saveStatus(id), "pending");
-  await s.flush();
-  assert.equal(s.saveStatus(id), "saved");
-});
+}

@@ -19,6 +19,10 @@ const report: Record<string, unknown> = { assertions: [] };
 const passed = report.assertions as string[];
 const check = async (expr: string, message: string) => { assert.equal(await p.evaluate<boolean>(expr), true, message); passed.push(message); };
 const wait = (expr: string) => until(() => p.evaluate<boolean>(expr), 15000, 60);
+// Retener solo el snapshot de la creación permite comprobar el orden RPC → WS.
+async function holdCreatedDocument(name: string) {
+  await p.evaluate(`delete window.__releaseDocument; window.__holdName=${JSON.stringify(name)}`);
+}
 async function click(selector: string) {
   const point = await p.evaluate<{ x: number; y: number }>(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});if(!e||e.closest('[inert]'))throw Error('Control ausente/inert: '+${JSON.stringify(selector)});e.scrollIntoView({block:'nearest',inline:'nearest'});const r=e.getBoundingClientRect();if(!r.width||!r.height)throw Error('Control oculto');const x=r.left+r.width/2,y=r.top+r.height/2;if(!e.contains(document.elementFromPoint(x,y)))throw Error('Control cubierto');return {x,y}})()`);
   for (const type of ["mousePressed", "mouseReleased"]) await p.send("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
@@ -54,7 +58,27 @@ const rootNav = async () => { await p.send("Page.navigate", { url: `http://127.0
 try {
   await session.rpc("library", { docId: "system-copper", action: "publish", agent: "Tú" });
   await session.rpc("openDocument", { id: "project-a" });
-  await p.send("Page.addScriptToEvaluateOnNewDocument", { source: `(()=>{const Native=window.WebSocket;window.WebSocket=class extends Native{constructor(...args){super(...args);if(String(args[0]).endsWith('/ws')){window.__workspaceSocket=this;this.addEventListener('message',e=>{const m=JSON.parse(e.data);if(m.type==='doc')window.__workspaceDoc=m;});}}send(data){const m=JSON.parse(data);if(['agent:send','agent:launch'].includes(m.type)||(m.type==='team:request'&&m.action!=='status'))throw Error('Workspace QA never launches providers');if(m.type==='open'){(window.__workspaceOpens??=[]).push(m);if(window.__workspaceHoldOpen)return;}if(m.type==='ops')(window.__workspaceOps??=[]).push(m);super.send(data);}};})();` });
+  await p.send("Page.addScriptToEvaluateOnNewDocument", { source: `(()=>{const Native=window.WebSocket;window.WebSocket=class extends Native{
+    constructor(...args){
+      super(...args);
+      if (!String(args[0]).endsWith('/ws')) return;
+      window.__workspaceSocket=this;
+      this.addEventListener('message', e=>{
+        const m=JSON.parse(e.data);
+        if (m.type!=='doc') return;
+        if (window.__holdName && m.doc.name===window.__holdName) {
+          e.stopImmediatePropagation();
+          window.__releaseDocument=()=>{
+            delete window.__holdName;
+            this.dispatchEvent(new MessageEvent('message',{data:e.data}));
+          };
+          return;
+        }
+        window.__workspaceDoc=m;
+      });
+    }
+    send(data){const m=JSON.parse(data);if(['agent:send','agent:launch'].includes(m.type)||(m.type==='team:request'&&m.action!=='status'))throw Error('Workspace QA never launches providers');if(m.type==='open'){(window.__workspaceOpens??=[]).push(m);if(window.__workspaceHoldOpen)return;}if(m.type==='ops')(window.__workspaceOps??=[]).push(m);super.send(data);}
+  };})();` });
   await rootNav();
   await check("!JSON.parse(localStorage.getItem('jav.recentDocuments')||'[]').length", "startup Home preload is not recorded as a visit");
   await check("!!document.querySelector('[data-jav-home]')&&!!document.querySelector('[data-jav-world]')?.closest('[inert]')", "Home is the default entry and editor is inert behind it");
@@ -84,11 +108,12 @@ try {
   await check(`document.querySelector('${form} [name="template"]:checked').value==="shadcn"`, "Las flechas cambian la plantilla sin salir del nombre");
   await p.send("Emulation.setDeviceMetricsOverride", { width: 960, height: 600, deviceScaleFactor: 1, mobile: false });
   await key("ArrowDown", "ArrowDown", 40);
-  await wait(`!!document.querySelector('${form} select[aria-label="Kit de Arc"]')`);
+  await wait(`!!document.querySelector('${form} input[value="arc"]:checked')`);
+  await check(`!document.querySelector('${form} select')`, "Arc se elige en un solo paso");
   const submitVisible = `(()=>{const button=document.querySelector('${form} button[type=submit]'),r=button.getBoundingClientRect();
     return Math.round(r.height)===32 && Math.round(r.width)>=78 && r.bottom<=innerHeight &&
       [r.left+6,r.right-6].every(x=>button.contains(document.elementFromPoint(x,r.bottom-4)))})()`;
-  await check(submitVisible, "Crear se conserva entero al desplegar Arc a 960 × 600");
+  await check(submitVisible, "Crear se conserva entero al seleccionar Arc a 960 × 600");
   await input(`${form} input[aria-label="Nombre del documento"]`, "");
   await check(submitVisible, "La validación del nombre no desplaza Crear fuera de la ventana");
   await p.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
@@ -97,7 +122,7 @@ try {
   await wait(`!document.querySelector('${form}')`);
   await click('[aria-label="Nuevo proyecto · Arc UI"]');
   await wait(`!!document.querySelector('[data-jav-home] form input[name=template]:checked')`);
-  await check(`document.querySelector('[data-jav-home] form input[name=template]:checked').closest('label').textContent.includes("uiarc.dev")`, "La tarjeta de Arc abre el formulario con el kit elegido");
+  await check(`document.querySelector('[data-jav-home] form input[name=template]:checked').closest('label').textContent.includes("398 componentes y 9 ejemplos")`, "La tarjeta de Arc abre el formulario con la biblioteca completa");
   await key("Escape");
   await check(`!window.__workspaceOpens?.length&&!window.__workspaceOps?.length`, "Explorar y cancelar no activa documentos ni envía operaciones");
   await textButton("Recientes", "document.querySelector('[data-jav-home]')");
@@ -146,11 +171,15 @@ try {
   await home(); await textButton("Sistemas de diseño", "document.querySelector('[data-jav-home]')");
   await wait("!!document.querySelector('[data-home-kit]')");
   const beforeKit = await session.rpc("listDocuments");
+  const opensBeforeKit = await p.evaluate<number>("window.__workspaceOpens.length");
   await click('[data-home-kit="jav"]');
   await wait("!document.querySelector('[data-jav-home]')&&window.__workspaceDoc.id!=='system-copper'");
   const afterKit = await session.rpc("listDocuments");
   assert.equal(afterKit.documents.length, beforeKit.documents.length + 1, "Kit creates exactly one real document");
   await check("window.__workspaceDoc.doc.pages.some(p=>p.children.length>0)", "Kit-created project contains real design nodes");
+  await check(`window.__workspaceOpens.length===${opensBeforeKit} && window.__workspaceDoc.page==='page-2' &&
+    window.__workspaceDoc.doc.pages[1].children.length===0 && !!document.querySelector('#canvas-empty-title')`,
+    "El kit abre la página de trabajo sin volver a pedir el documento");
   await wait("document.querySelector('#left-tab-libraries')?.getAttribute('aria-selected')==='true'");
   passed.push("Kit-created project opens Libraries");
   await shot("created-kit-editor");
@@ -169,11 +198,14 @@ try {
   await p.evaluate("window.__workspaceRejectCreate()");
   await wait("document.body.textContent.includes('Creación rechazada por fixture')");
   await check("document.querySelector('input[aria-label=\"Nombre del documento\"]').value==='Proyecto confirmado QA'&&!!document.querySelector('[data-jav-home]')", "Creation error retains name and Home");
+  await p.send("Emulation.setFocusEmulationEnabled", { enabled: true });
   await p.evaluate("window.fetch=window.__workspaceFetch");
+  await holdCreatedDocument("Proyecto confirmado QA");
   await textButton("Crear", "document.querySelector('input[aria-label=\"Nombre del documento\"]').closest('form')");
-  await wait("!!document.querySelector('[data-project-created]')");
-  await check(`document.querySelector('[data-project-created]').dataset.projectCreated===window.__workspaceDoc.id&&document.activeElement.textContent.trim()==='Abrir ahora'`, "La confirmación coincide con el documento activo y ofrece Abrir ahora por teclado");
-  await wait("!document.querySelector('[data-jav-home]')&&window.__workspaceDoc.doc.name==='Proyecto confirmado QA'");
+  await wait("!!window.__releaseDocument && !document.querySelector('[data-jav-home] form')");
+  await check(`document.querySelector('[data-jav-home] p[aria-live="polite"]')?.textContent==='Abriendo el nuevo proyecto…' && window.__workspaceDoc.doc.name!=='Proyecto confirmado QA'`, "Inicio anuncia la espera sin enseñar el editor anterior mientras falta el documento");
+  await p.evaluate("window.__releaseDocument()");
+  await until(() => p.evaluate<boolean>("!document.querySelector('[data-jav-home]') && window.__workspaceDoc.doc.name==='Proyecto confirmado QA' && !!document.querySelector('#canvas-empty-title')"), 1500, 30);
   await check("window.__workspaceDoc.doc.pages.every(p=>p.children.length===0)", "Confirmed blank creation opens the requested real project");
 
   await home();
@@ -262,28 +294,46 @@ try {
   assert.equal(afterCopy.documents.length, beforeCopy.documents.length + 1);
   await check(`window.__workspaceDoc.doc.name==='Proyecto Alfa (copia)'`, "Presentar y duplicar operan sobre la selección confirmada");
   await home();
-  const beforeStay = await session.rpc("listDocuments");
+  const beforeCreate = await session.rpc("listDocuments");
   await click("[data-jav-home] [data-jav-new-document]");
   await wait(`!!document.querySelector('${form}')`);
-  await input(`${form} input[aria-label="Nombre del documento"]`, "Proyecto sin apertura");
+  await input(`${form} input[aria-label="Nombre del documento"]`, "Proyecto directo");
   await p.evaluate(`window.__realFetch=window.fetch;window.fetch=async (url,o)=>{
     if(url==='/api/rpc'&&o?.body){
       const body=JSON.parse(o.body);
-      if(body.method==='getHomePreview'&&body.params.docId==='proyecto-sin-apertura')await new Promise(resolve=>window.__releasePreview=resolve);
+      if(body.method==='getHomePreview'&&body.params.docId==='proyecto-directo')return new Promise(resolve=>window.__releasePreview=resolve);
+      if(body.method==='createDocument'){
+        const response=await window.__realFetch(url,o);
+        await new Promise(resolve=>window.__releaseCreate=resolve);
+        return response;
+      }
     }
     return window.__realFetch(url,o);
   }`);
   await click(`${form} button[type=submit]`);
-  await wait("typeof window.__releasePreview==='function'");
-  await check(`document.querySelector('[data-creation-board]')?.dataset.ready==='false'&&!document.querySelector('[data-project-created]')`, "La vista previa en curso muestra Preparando antes del aviso");
-  await p.evaluate("window.fetch=window.__realFetch;window.__releasePreview()");
-  await wait("!!document.querySelector('[data-project-created]')");
-  await key("Tab");
-  await check("document.activeElement.textContent.trim()==='Quedarme aquí'", "Tab alcanza Quedarme aquí");
-  await key("Enter","Enter",13);
-  await sleep(3100);
-  await check("!!document.querySelector('[data-jav-home]')&&!document.querySelector('[data-project-created]')", "Quedarme aquí cancela la apertura automática");
-  assert.equal((await session.rpc("listDocuments")).documents.length, beforeStay.documents.length+1);
+  await wait("!!window.__releaseCreate && window.__workspaceDoc.doc.name==='Proyecto directo'");
+  await check("!!document.querySelector('[data-jav-home]')", "El snapshot por sí solo no confirma la creación");
+  await p.evaluate("window.__releaseCreate()");
+  await until(() => p.evaluate<boolean>("!document.querySelector('[data-jav-home]') && !!document.querySelector('[data-jav-world]:not([inert])')"), 1500, 30);
+  await check("window.__workspaceDoc.doc.name==='Proyecto directo' && !document.querySelector('[data-project-created], [data-creation-board]')", "El proyecto con plantilla abre directamente, sin esperar la portada ni mostrar el aviso");
+  await p.evaluate("window.fetch=window.__realFetch;window.__releasePreview?.(new Response(null, {status: 503}))");
+  assert.equal((await session.rpc("listDocuments")).documents.length, beforeCreate.documents.length+1);
+  await home();
+  for (const reason of ["Escape", "blur"]) {
+    const name = "Proyecto cancelado " + reason;
+    await click("[data-jav-home] [data-jav-new-document]");
+    await wait(`!!document.querySelector('${form}')`);
+    await input(`${form} input[aria-label="Nombre del documento"]`, name);
+    await holdCreatedDocument(name);
+    await click(`${form} button[type=submit]`);
+    await wait("!!window.__releaseDocument && !document.querySelector('[data-jav-home] form')");
+    if (reason === "Escape") await key("Escape");
+    else await p.evaluate("window.dispatchEvent(new Event('blur'))");
+    await wait("!!document.querySelector('[data-jav-home] [data-jav-new-document]:enabled')");
+    await p.evaluate("window.__releaseDocument()");
+    await wait(`window.__workspaceDoc.doc.name===${JSON.stringify(name)}`);
+    await check("!!document.querySelector('[data-jav-home]')", reason + " cancela la apertura pendiente sin perder el archivo");
+  }
   await p.send("Page.navigate", { url: `http://127.0.0.1:${session.port}/?view=editor` });
   await wait("!!document.querySelector('[data-jav-world]')&&!document.querySelector('[data-jav-home]')");
   passed.push("Explicit editor route opens directly for editor-only workflows");

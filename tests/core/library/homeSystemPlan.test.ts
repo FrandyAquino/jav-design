@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { homeKitSource, inspectHomeSystem, parseHomeSystem, planHomeSystem } from "../../../src/core/library/homeSystemPlan.ts";
-import { libraryUnits } from "../../../src/core/library/shared.ts";
+import { libraryUnits, MAX_SYNC_NODES } from "../../../src/core/library/shared.ts";
 import { blankDocument } from "../../../src/core/library/starter.ts";
 import { validateDocument } from "../../../src/core/model/schema.ts";
 import { locate } from "../../../src/core/model/tree.ts";
@@ -56,13 +56,19 @@ test("usa Arc por id exacto e importa kits con sus categorías y requisitos real
   assert.equal(plan.kind, "ready");
   assert.ok(locate(plan.doc, first.id)?.node.reusable);
   assert.ok(Object.keys(plan.doc.variables).some(key => key.startsWith("arc.")));
-  const blocks = homeKitSource("arc-blocks");
-  const catalog = inspectHomeSystem(blocks.primary, blocks.dependencies);
-  assert.ok(catalog.groups.length > 1);
-  const builtIn = planHomeSystem(catalog, "Bloques", catalog.groups.map(g => g.id), undefined, NOW);
+  const catalog = inspectHomeSystem(arc.primary);
+  assert.equal(catalog.groups.length, 9);
+  const blocks = catalog.groups.find(group => group.name === "Bloques")!;
+  const builtIn = planHomeSystem(catalog, "Bloques", [blocks.id], undefined, NOW);
   assert.equal(builtIn.kind, "ready");
   assert.ok(builtIn.linked > 0);
   assert.equal(builtIn.units, libraryUnits(builtIn.doc).length);
+});
+
+test("la excepción del catálogo no se concede a una unidad ajena con el mismo id que una de Arc", () => {
+  const fake = project(component("arc-button", Array.from({length: MAX_SYNC_NODES}, (_, i) => ({id: "layer-" + i, type: "rect"}))));
+  const inventory = inspectHomeSystem(fake);
+  assert.throws(() => planHomeSystem(inventory, "Arc", inventory.groups.map(group => group.id), undefined, NOW), /5000 capas/);
 });
 
 test("repara por archivo adicional, manteniendo sus referencias y rechazando colisiones reales", () => {

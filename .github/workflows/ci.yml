@@ -1,7 +1,8 @@
-name: CI
+name: Continuous Integration
 
 on:
   pull_request:
+  merge_group:
   push:
     branches: [main]
 
@@ -9,45 +10,135 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
-  check:
-    name: typecheck · test · eval · bundle · lint
+  policy:
+    name: Workflow & Dependency Review
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      # Electron solo hace falta para empaquetar escritorio, no para estas comprobaciones.
-      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+          fetch-depth: 0
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24
-          cache: npm
-
-      - run: npm ci
-
-      # Las pruebas con Chrome real se saltan cuando `findChrome` no encuentra el navegador. El runner trae Chrome
-      # en el PATH; se oculta para que `npm test` siga siendo solo unitario (sin navegador ni red).
-      - name: Ocultar Chrome del runner
+          node-version: 24.22.2
+          package-manager-cache: false
+      - name: Lint GitHub Actions workflows
         run: |
-          for name in google-chrome google-chrome-stable chromium chromium-browser; do
-            for path in $(which -a "$name" 2>/dev/null); do sudo rm -f "$path"; done
-          done
-          ! command -v google-chrome && ! command -v chromium
-
-      - run: npm run typecheck
-      # Las pruebas de punta a punta del CLI arrancan el servidor aislado con el editor compilado (dist/).
-      - run: npm run build
-      - run: npm test
-      - run: npm run eval:design
-      - run: npx tsx scripts/check-bundle.ts
-      - run: npm run lint
+          archive="$RUNNER_TEMP/actionlint.tar.gz"
+          curl -fsSL --retry 3 https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz -o "$archive"
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint"
+      - name: Check the diff and reject new high or critical advisories
         env:
-          # El programa de tipos de todo el repo supera el heap de 2 GiB del runner; no cambia los límites de la app.
+          BASE: ${{ github.event.merge_group.base_sha || github.event.before }}
+        run: |
+          # El padre del merge sintético es la base exacta que probamos.
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then BASE=$(git rev-parse HEAD^1); fi
+          if [[ -z "$BASE" || "$BASE" == 0000000000000000000000000000000000000000 ]]; then
+            echo "::error::No hay una revisión de base válida"
+            exit 1
+          fi
+          git diff --check "$BASE" HEAD
+          node scripts/ci/dependencies.ts "$BASE"
+
+  check:
+    name: Build, Test & Lint
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.22.2
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Install Chrome for Testing
+        uses: ./.github/actions/chrome
+      - name: Check TypeScript types
+        run: npm run typecheck
+      - name: Build the editor
+        run: npm run build
+      - name: Run the full test suite with Chrome
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/tests.tap"
+          node --import tsx --import ./tests/helpers/freezeSharedRoots.ts --test --test-concurrency=2 --test-reporter=tap "tests/**/*.test.ts" | tee "$log"
+          # La única excepción en Linux es la prueba nativa de macOS, obligatoria en el otro runner.
+          grep -Eq '^ok [0-9]+ - de verdad \(macOS\).* # SKIP' "$log"
+          grep -qx '# skipped 1' "$log"
+          grep -qx '# todo 0' "$log"
+      - name: Evaluate design responses
+        run: npm run eval:design
+      - name: Check bundle size limits
+        run: node --import tsx scripts/check-bundle.ts
+      # Deuda registrada en f56c5e5b. Solo se puede reducir este máximo.
+      - name: Lint the repository
+        run: npm run lint -- --max-warnings=166
+        env:
           NODE_OPTIONS: --max-old-space-size=4096
+      - name: Type-check and package the VS Code extension
+        run: |
+          npm ci --prefix extension --ignore-scripts
+          node_modules/.bin/tsc -p extension/tsconfig.json
+          node --import tsx scripts/build-extension.ts --skip-editor --vsix
+
+  desktop:
+    name: macOS Package & Sandbox
+    # Intel usa otra cola de GitHub y macOS 26 trae Xcode 26 para AppIcon.icon.
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.22.2
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Run the native macOS sandbox test
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/sandbox.tap"
+          node --import tsx --test --test-reporter=tap tests/scripts/factory/sandbox.test.ts | tee "$log"
+          grep -Eq '^ok [0-9]+ - de verdad \(macOS\)' "$log"
+          grep -qx '# skipped 0' "$log"
+          grep -qx '# todo 0' "$log"
+      - name: Build the app and verify resources, receipt and signature
+        run: npm run desktop:rebuild
+
+  browser:
+    name: Browser
+    uses: ./.github/workflows/performance.yml
+
+  required:
+    name: Required CI
+    if: always()
+    needs: [policy, check, desktop, browser]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Require all four jobs to pass
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -e 'keys == ["browser", "check", "desktop", "policy"] and all(.[]; .result == "success")'

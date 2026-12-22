@@ -78,12 +78,12 @@ test("Referencias: se importa en un documento en blanco con todas sus raíces y 
   const kit = importKit(doc, "referencias");
   assert.deepEqual(kit.warnings, []);
   assert.deepEqual(kit.components, []);
-  assert.equal(kit.ops.length, 9);
-  const next = applyOps(applyVariablesPatch(doc, { variables: kit.variables, themes: kit.themes }).doc, kit.ops).doc;
+  assert.equal(kit.batches[0]!.length, 9);
+  const next = applyOps(applyVariablesPatch(doc, { variables: kit.variables, themes: kit.themes }).doc, kit.batches[0]!).doc;
   const ids = next.pages[0]!.children.map((n) => n.id);
   for (const n of roots()) assert.ok(ids.includes(n.id), n.id);
   assert.deepEqual(Object.keys(kit.variables).sort(), ["ref.negative", "ref.positive"]);
-  assert.equal(importKit(blankDocument("y"), "referencias", false).ops.length, 1);
+  assert.equal(importKit(blankDocument("y"), "referencias", false).batches[0]!.length, 1);
   // Las raíces no se solapan: cada una empieza a la derecha de la anterior.
   const placed = next.pages[0]!.children.filter((n) => n.id.startsWith("rf-"));
   for (let i = 1; i < placed.length; i++) assert.ok(placed[i]!.x! >= placed[i - 1]!.x! + (placed[i - 1]!.width as number), placed[i]!.id);

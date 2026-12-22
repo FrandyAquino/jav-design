@@ -18,7 +18,8 @@ export const LIBRARY_ID: RegExp = /^lib-[a-z0-9]{10}$/;
 export const LINK_PREFIX: RegExp = /^l[a-z0-9]{4}_$/;
 export const MAX_LINKS = 10;
 export const MAX_USE_UNITS = 20;
-export const MAX_UNITS_LISTED = 200;
+/** Solo metadatos. Permite ver las 398 unidades de Arc también al publicar una copia. */
+export const MAX_UNITS_LISTED = 400;
 export const MAX_SYNC_NODES = 5000;
 export const MAX_SYNC_IMAGE_CHARS = 16_000_000;
 export const MAX_SYNC_VARIABLES = 500;
@@ -264,7 +265,7 @@ export function referencedVariables(nodes: readonly JavNode[], variables: Record
   return [...found].sort();
 }
 
-function closureOf(doc: JavDocument, unitIds: readonly string[], enforce: boolean, idx: UnitIndex = unitIndex(doc)): UnitClosure {
+function closureOf(doc: JavDocument, unitIds: readonly string[], enforce: boolean, idx: UnitIndex = unitIndex(doc), fromCatalog?: (root: JavNode) => boolean): UnitClosure {
   const queue: string[] = [];
   const seen = new Set<string>();
   const enqueue = (id: string) => {
@@ -285,6 +286,7 @@ function closureOf(doc: JavDocument, unitIds: readonly string[], enforce: boolea
   const families = new Set<string>();
   const nodeAxes = new Set<string>();
   let nodes = 0;
+  let externalNodes = 0;
   let imageChars = 0;
   const visitProps = (props: Record<string, unknown>) => {
     if (typeof props.fontFamily === "string") families.add(props.fontFamily);
@@ -293,9 +295,11 @@ function closureOf(doc: JavDocument, unitIds: readonly string[], enforce: boolea
   };
   while (queue.length > 0) {
     const root = idx.units.get(queue.shift()!)!.node;
+    // El índice visita cada unidad una sola vez. Las integradas están acotadas por el catálogo.
+    const builtIn = fromCatalog?.(root);
     walk([root], (n) => {
       nodes++;
-      if (enforce && nodes > MAX_SYNC_NODES) throw new LibraryError(`Demasiadas capas para copiar: máximo ${MAX_SYNC_NODES} por acción`);
+      if (enforce && !builtIn && ++externalNodes > MAX_SYNC_NODES) throw new LibraryError(`Demasiadas capas para copiar: máximo ${MAX_SYNC_NODES} por acción`);
       ids.add(n.id);
       eachString(n, (s) => {
         if (s.length > 5 && s.slice(0, 5).toLowerCase() === "data:") imageChars += s.length;
@@ -348,8 +352,8 @@ function closureOf(doc: JavDocument, unitIds: readonly string[], enforce: boolea
 }
 
 /** D3: cierre de las unidades; lanza LibraryError al pasar un tope. */
-export function unitClosure(doc: JavDocument, unitIds: readonly string[]): UnitClosure {
-  return closureOf(doc, unitIds, true);
+export function unitClosure(doc: JavDocument, unitIds: readonly string[], fromCatalog?: (root: JavNode) => boolean): UnitClosure {
+  return closureOf(doc, unitIds, true, undefined, fromCatalog);
 }
 
 /**

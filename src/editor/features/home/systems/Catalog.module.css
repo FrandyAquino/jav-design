@@ -27,7 +27,7 @@
 .filters button { gap:6px; border-radius:9px; font-weight:500; padding:0 10px; height:28px; box-shadow:var(--tiny),var(--edge); }
 .filters button[aria-pressed=true] { box-shadow:var(--inset); color:var(--orange); }
 .filters span { font-weight:400; color:var(--muted); }
-.tiles { grid-template-columns:repeat(6,minmax(0,1fr)); gap:18px 12px; }
+.tiles { grid-template-columns:repeat(4,minmax(0,1fr)); gap:18px 12px; }
 .shared~.tiles { row-gap:14px; }
 .tiles li { box-shadow:var(--small),var(--edge); border-radius:14px; }
 .tiles button { width:100%; height:110px; display:block; padding:6px 6px 9px; text-align:left; border-radius:14px; }
@@ -69,7 +69,6 @@
 .tiles .stub>i+i { width:55%; }
 .tiles .stub>i:last-child { display:none; }
 @container (max-width:1110px) {
-  .tiles { grid-template-columns:repeat(4,minmax(0,1fr)); }
   .shared { grid-template-columns:150px minmax(0,1fr) minmax(0,1fr); }
   .shared ul { grid-column:2/-1; }
   .another,.publish { height:54px; }

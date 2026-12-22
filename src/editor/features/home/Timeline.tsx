@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, ArrowUpRight, Copy, Ellipsis, FilePlus2, HardDrive, LayoutTemplate, Pencil, Pin, PinOff, Play, Plus, Upload } from "lucide-react";
-import { memo, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useLayoutEffect, useRef, useState } from "react";
 import { Popover } from "../../ui/Popover.tsx";
 import { DocumentPreview } from "./DocumentPreview.tsx";
 import { dayLabel, placeGroups, savedLabel, timelineGroups, type Range, type timelineWindow } from "./timelineModel.ts";
@@ -10,7 +10,6 @@ import css from "./Timeline.module.css";
 
 type WindowData = ReturnType<typeof timelineWindow>;
 interface TimelineProps {
-  creation?: ReactNode;
   results?: { query: string; hits: SearchHit[]; cursor: number; open: (hit: SearchHit) => void };
   data: WindowData; today: number; selected: number; select: (index: number) => void;
   range: Range; changeRange: (range: Range) => void; details?: ProjectSummary[];
@@ -95,7 +94,7 @@ export function Timeline(props: TimelineProps) {
     const space = item.x - (prev.x + prev.w);
     return space > 124 && days > 1 ? <span key={i} className={css.gap} style={{ left: prev.x + prev.w, width: space }}>{days} días sin cambios</span> : null;
   });
-  return <section ref={stage} className={css.stage} aria-label="Línea de tiempo" aria-busy={loading} data-creating={!!props.creation} inert={!!results && !results.hits.length}>
+  return <section ref={stage} className={css.stage} aria-label="Línea de tiempo" aria-busy={loading} inert={!!results && !results.hits.length}>
     <div className={css.legend}><h2>{results ? results.hits.length ? `Resultados para «${results.query}»` : "Sin coincidencias" : "Línea de tiempo"}</h2>
       <p>{results ? results.hits.length ? "Las coincidencias quedan encendidas en la línea · ↑ ↓ para recorrerlas" : `Ningún proyecto de la línea contiene «${results.query}»` : empty ? "Vacía por ahora · el primer proyecto se clavará en Hoy" : "Cada proyecto cuelga del día en que lo guardaste"}</p>
       {!empty && <div className={css.period} role="group" aria-label="Intervalo">
@@ -103,8 +102,7 @@ export function Timeline(props: TimelineProps) {
       </div>}
     </div>
     <Ruler data={data} today={today} />
-    {props.creation}
-    {props.creation && !placed.length ? null : loading ? <Skeleton /> : empty ? <Empty {...props} /> : !placed.length ? <div className={css.noMatch} role="status">Sin proyectos con fecha en este intervalo<button onClick={range === "all" ? props.showProjects : () => changeRange("all")}>Ver todos</button></div> : <>
+    {loading ? <Skeleton /> : empty ? <Empty {...props} /> : !placed.length ? <div className={css.noMatch} role="status">Sin proyectos con fecha en este intervalo<button onClick={range === "all" ? props.showProjects : () => changeRange("all")}>Ver todos</button></div> : <>
       {capacity === 3 && !results && gap}
       {!results && capacity < 3 && data.visible.length > 1 && <div className={css.arrows}>
         <button aria-label="Proyecto anterior" disabled={busy || selected === data.visible.length - 1} onClick={() => select(selected + 1)}><ArrowLeft size={14} /></button>
@@ -135,16 +133,16 @@ export function Timeline(props: TimelineProps) {
               </div>
             </div>;
           })}
-          {active && !props.creation && !results && <>
+          {active && !results && <>
             <span className={css.frameName}>{doc.name}{info?.width && info.height ? " — " + info.width + " × " + info.height : ""}</span>
             <span className={css.handles} aria-hidden><i /><i /><i /><i /></span>
           </>}
           {results && !hit && <div className={css.caption}><strong>{title}</strong>{caption}</div>}
-          {(!results || hit) && (!active || !props.creation) && <button className={css.select} type="button" data-home-document={doc.id} aria-label={active || hit ? "Abrir " + doc.name : "Seleccionar " + title} disabled={busy} onClick={() => hit ? results!.open(hit) : active ? open(doc.id) : select(index)}>
+          {(!results || hit) && <button className={css.select} type="button" data-home-document={doc.id} aria-label={active || hit ? "Abrir " + doc.name : "Seleccionar " + title} disabled={busy} onClick={() => hit ? results!.open(hit) : active ? open(doc.id) : select(index)}>
             {hit && <TimelineMatch hit={hit} query={results!.query} />}
             <span className={css.caption} title={caption}><strong title={title}>{title}</strong>{caption}</span>
           </button>}
-          {active && !props.creation && !results && <Actions id={doc.id} props={props} />}
+          {active && !results && <Actions id={doc.id} props={props} />}
         </div>;
       })}
     </>}

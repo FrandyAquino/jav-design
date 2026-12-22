@@ -335,8 +335,8 @@ Personalidad: cálida, clara y segura. Mucho aire, esquinas suaves y un acento d
   $text.weight.{normal, medium, semibold, bold, extrabold}; lineHeight $text.leading.{none 1, tight 1.25, snug 1.375,
   normal 1.5, relaxed 1.625, loose 2}; letterSpacing (px, tracking-tight de Tailwind por título) $text.tracking.{h1 -0.9,
   h2 -0.75, h3 -0.6, h4 -0.5, normal 0}.
-- arc (uiarc.dev), en tres kits: "arc" (componentes), "arc-blocks" (bloques) y "arc-ai" (IA). Los dos últimos usan
-  componentes de "arc"; jav_import_kit lo trae antes si falta. Variables $arc.* (no chocan con shadcn: puedes mezclar). Colores semánticos
+- Arc UI (uiarc.dev) se importa completo con jav_import_kit({kit:"arc"}). Las nueve secciones comparten variables $arc.*
+  y se deshacen en un paso. Con includeDemo:false se omiten todos los ejemplos. Colores semánticos
   $arc.{background, surface, surface-muted, foreground, text-secondary, text-muted, border, border-strong, accent, accent-strong,
   success, warning, danger}; radios $arc.radius.{control 18, panel 26, surface 34, pill}; espaciado $arc.space.{1…16};
   tipografía $arc.font.{display Geist, body Inter}, $arc.text.size.{xs 12, sm 14, base 16, lg 18, xl 22, 2xl 28, 3xl 36, 4xl 52, 5xl 72}.
@@ -350,26 +350,25 @@ Personalidad: cálida, clara y segura. Mucho aire, esquinas suaves y un acento d
   arc-accordion, arc-expandable-card, arc-toc, arc-dialog, arc-drawer, arc-bottom-sheet, arc-popover, arc-hover-card,
   arc-tooltip, arc-confirm (+ -open), arc-share, arc-dropdown-trigger, arc-dropdown, arc-context-menu,
   arc-user-menu-trigger, arc-user-menu. Overlays y menús se dibujan abiertos y sin capa oscura.
-  Kit "arc-blocks" (pantallas o secciones enteras, para empezar rápido): arc-block-sign-in, arc-block-sidebar (264×720),
+  Bloques (pantallas o secciones enteras, para empezar rápido): arc-block-sign-in, arc-block-sidebar (264×720),
   arc-block-page-header (960), arc-block-settings (960), arc-block-billing, arc-block-team, arc-block-api-keys,
   arc-block-security (640). Marketing (1200, para landings): arc-block-site-header, arc-block-hero, arc-block-logos,
   arc-block-features, arc-block-stats, arc-block-pricing, arc-block-testimonial, arc-block-faq, arc-block-cta,
   arc-block-site-footer. Degradado de marca: fill {"type":"linear","angle":100,"stops":["$arc.gradient-from","$arc.gradient-to"]}
   con texto $arc.gradient-foreground. Producto: arc-block-kanban (1200), arc-block-inbox (1200×640),
   arc-block-calendar (960), arc-block-checkout (960), arc-block-cart (400×640), arc-block-notifications (400),
-  arc-block-command (600). Kit "arc-ai": widgets arc-tool-call, arc-reasoning, arc-agent-plan, arc-agent-status, arc-sources,
+  arc-block-command (600). IA: widgets arc-tool-call, arc-reasoning, arc-agent-plan, arc-agent-status, arc-sources,
   arc-code-suggestion, arc-response-feedback, arc-model-card, arc-context-window, arc-generation-stats, arc-starter-prompts,
   arc-agent-timeline, arc-provider-status, arc-ghost-text, arc-meeting, arc-tone, arc-pii, arc-ai-command, arc-reply-draft,
   arc-handoff, arc-image-gen, arc-voice-orb; bloques arc-block-ai-chat (1200×760), arc-block-composer (720),
   arc-block-ai-side (400×640), arc-block-model-picker, arc-block-agent-tasks (960), arc-block-approvals, arc-block-knowledge,
   arc-block-ai-answer, arc-block-agent-builder, arc-block-agent-memory, arc-block-orchestrator (960), arc-block-prompt-studio,
   arc-block-eval-suite, arc-block-mcp, arc-block-ai-search, arc-block-ai-setup.
-  Más kits de Arc (todos traen "arc" si falta; ids "arc-<id de uiarc.dev>" y "arc-block-<id>"): "arc-forms" (combobox,
-  multi-select, calendar, date/range/time picker, color y emoji picker, sliders, phone/money input, rich text, dropzone,
-  data grid, JSON viewer, carrusel, theme switch…), "arc-charts" (line/bar/donut/gauge/heatmap/sankey/radar… y bloques de
-  analítica como arc-block-metrics-dashboard), "arc-pages" (logins, signup, OTP, 2FA, onboarding, roles, webhooks, env
-  variables, facturación por uso…), "arc-site" (product listing/detail, blog, changelog, help center, contacto, soporte…),
-  "arc-ai-plus" (más IA; trae también "arc-ai") y "arc-special" (dock, cristal, efectos y mascotas como fotograma fijo).
+  Otras secciones del mismo kit incluyen formularios (combobox, multi-select, calendario, selectores de fecha, hora,
+  color y emoji, teléfono, importes, rich text, dropzone, data grid, JSON viewer, carrusel y theme switch), gráficas
+  (líneas, barras, donut, gauge, heatmap, sankey, radar y analítica como arc-block-metrics-dashboard), páginas
+  (acceso, registro, OTP, 2FA, onboarding, roles, webhooks y facturación), sitio web (catálogo, blog, changelog, ayuda
+  y soporte), IA+ y piezas especiales (dock, cristal, efectos y mascotas como fotograma fijo).
   Busca un componente concreto con jav_search_nodes tras importar el kit. Úsalos como instancia y cambia textos con overrides. Textos con overrides: {"arc-button-label":{"text":"Guardar"}}.
   Cambia el acento de una pantalla con theme: {"acento":"violeta"}.
 - folio (editorial, iconos Phosphor): ids fo-*, variables $fo.*: colores $fo.{paper, surface, ink, muted, line, accent, on-accent,

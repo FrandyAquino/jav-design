@@ -1,14 +1,8 @@
-import { BookOpen, Bot, ChartColumn, Check, ChevronDown, LayoutPanelTop, PanelTop, Sparkles, Store, TextCursorInput, WandSparkles, type LucideIcon } from "lucide-react";
+import { BookOpen, Check, ChevronDown } from "lucide-react";
 import { memo } from "react";
 import css from "./Specimens.module.css";
 
-const ICONS: Record<string, LucideIcon> = {
-  "arc-blocks": LayoutPanelTop, "arc-ai": Sparkles, "arc-forms": TextCursorInput, "arc-ai-plus": Bot,
-  "arc-charts": ChartColumn, "arc-special": WandSparkles, "arc-pages": PanelTop, "arc-site": Store,
-};
-
 export const Specimen = memo(function Specimen({ id }: { id: string }) {
-  const Icon = ICONS[id] ?? BookOpen;
   return <span className={css.sample} aria-hidden data-specimen={id}>
     {id === "jav" ? <>
       <span><b>Crear informe</b><em>Nuevo</em></span>
@@ -23,6 +17,6 @@ export const Specimen = memo(function Specimen({ id }: { id: string }) {
     </> : id === "folio" ? <span><b>Suscribirse</b><em>Ensayo</em></span>
       : id === "pulso" ? <span><b>● Desplegado</b><em>⌘K</em></span>
       : id === "brote" ? <span><b>Hecho</b><em>Agua 2/8</em></span>
-      : <span className={css.tile}><Icon size={22} /><em>{id.startsWith("arc-") ? "Usa Arc" : id === "referencias" ? "Guía" : "Kit"}</em></span>}
+      : <span className={css.tile}><BookOpen size={22} /><em>{id === "referencias" ? "Guía" : "Kit"}</em></span>}
   </span>;
 });

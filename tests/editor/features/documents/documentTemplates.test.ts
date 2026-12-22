@@ -3,12 +3,14 @@ import { test } from "node:test";
 import { KITS } from "../../../../src/core/library/kits.ts";
 import { blankDocument, starterDocument } from "../../../../src/core/library/starter.ts";
 import { walk } from "../../../../src/core/model/tree.ts";
-import { ARC_OPTIONS, TEMPLATES, templateSize } from "../../../../src/editor/features/documents/documentTemplates.ts";
+import { TEMPLATES, templateSize } from "../../../../src/editor/features/documents/documentTemplates.ts";
 
-test("Nuevo documento conserva todas las opciones de Arc sin importar el catálogo en el formulario", () => {
-  const kits = Object.values(KITS).filter(kit => kit.id === "arc" || kit.id.startsWith("arc-"));
-  assert.deepEqual(ARC_OPTIONS, kits.map(({ id, name }) => ({ id, name })));
-  for (const kit of kits) assert.equal(templateSize("arc", kit.id), `${kit.demo.width} × ${kit.demo.height ?? "auto"}`);
+test("Nuevo documento ofrece Arc completo sin cargar los nodos del catálogo", () => {
+  const arc = TEMPLATES.filter(item => item.id === "arc");
+  assert.equal(arc.length, 1);
+  assert.equal(arc[0]!.detail, "398 componentes y 9 ejemplos");
+  const demo = KITS.arc!.demo;
+  assert.equal(templateSize("arc"), `${demo.width} × ${demo.height}`);
 });
 
 test("las dimensiones y los componentes publicados corresponden a las plantillas reales", () => {
@@ -17,10 +19,10 @@ test("las dimensiones y los componentes publicados corresponden a las plantillas
   const demo = roots.find(node => node.id === KITS.jav!.demo.id)!;
   let count = 0;
   walk(roots, node => { if (node.reusable) count++; });
-  assert.equal(templateSize("starter", "arc"), `${demo.width} × ${demo.height}`);
+  assert.equal(templateSize("starter"), `${demo.width} × ${demo.height}`);
   assert.equal(TEMPLATES[0].detail, `${count} componentes + dashboard de ejemplo`);
   const login = KITS.shadcn!.demo;
-  assert.equal(templateSize("shadcn", "arc"), `${login.width} × ${login.height}`);
-  assert.equal(templateSize("blank", "arc"), "Lienzo libre");
+  assert.equal(templateSize("shadcn"), `${login.width} × ${login.height}`);
+  assert.equal(templateSize("blank"), "Lienzo libre");
   assert.deepEqual(blankDocument("Nuevo").pages[0]?.children, []);
 });

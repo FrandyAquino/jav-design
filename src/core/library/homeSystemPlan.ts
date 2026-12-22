@@ -6,9 +6,10 @@ import { JavValidationError, validateDocument } from "../model/schema.ts";
 import { oneLine } from "../model/text.ts";
 import { walk } from "../model/tree.ts";
 import type { ComponentPropDef, JavDocument, JavNode, ThemeAxis, Variable } from "../model/types.ts";
-import { ARC_THEMES, ARC_VARIABLES } from "./arc/tokens.ts";
+import { arcSection } from "./arc/manifest.ts";
+import { isOriginalArcUnit } from "./arc/units.ts";
 import type { HomeSystemGroup } from "./homeSystem.ts";
-import { kitById, KITS, missingKits } from "./kits.ts";
+import { kitById, KITS, kitSections, missingKits } from "./kits.ts";
 import { blankDocument } from "./starter.ts";
 import { isLibraryPage, LibraryError, MAX_SYNC_NODES, MAX_SYNC_VARIABLES, prefixIds, unitClosure } from "./shared.ts";
 import { validateComponentCopies } from "./sync.ts";
@@ -57,7 +58,7 @@ export function homeKitSource(id: string): { primary: JavDocument; dependencies?
   const kit = kitById(id);
   if (!kit) throw new LibraryError("Ese sistema integrado no existe.");
   const primary = { ...blankDocument(kit.name), variables: kit.variables, themes: kit.themes };
-  primary.pages[0].children = [kit.kit];
+  primary.pages[0].children = kitSections(kit).map(section => section.kit);
   const requires = missingKits(primary, id).map(key => KITS[key]);
   if (requires.length === 0) return { primary };
   const dependencies = {
@@ -65,16 +66,14 @@ export function homeKitSource(id: string): { primary: JavDocument; dependencies?
     variables: Object.assign({}, ...requires.map(k => k.variables)) as Record<string, Variable>,
     themes: [...new Map(requires.flatMap(k => k.themes.map(axis => [axis.id, axis] as const))).values()],
   };
-  dependencies.pages[0].children = requires.map(k => k.kit);
+  dependencies.pages[0].children = requires.flatMap(kitSections).map(section => section.kit);
   return { primary, dependencies };
 }
 
 let arcSource: SystemSource | undefined;
 function arcSystem(): SystemSource {
   if (!arcSource) {
-    const doc = { ...blankDocument("Arc"), variables: ARC_VARIABLES, themes: ARC_THEMES };
-    doc.pages[0].children = Object.values(KITS).filter(kit => kit.id === "arc" || kit.id.startsWith("arc-")).map(kit => kit.kit);
-    arcSource = scanSource(doc, false);
+    arcSource = scanSource(homeKitSource("arc").primary, false);
   }
   return arcSource;
 }
@@ -86,7 +85,7 @@ function scanSource(source: JavDocument, categories: boolean): SystemSource {
   let count = 0;
   for (const page of source.pages) {
     const linked = isLibraryPage(page);
-    const visit = (nodes: JavNode[], depth: number, category: string, groupKey: string, inheritedTheme?: JavNode["theme"], owner?: Unit, set?: JavNode) => {
+    const visit = (nodes: JavNode[], depth: number, category: string, groupKey: string, inheritedTheme?: JavNode["theme"], owner?: Unit, set?: JavNode, section?: string) => {
       for (const node of nodes) {
         if (++count > MAX_IMPORT_NODES || depth > MAX_IMPORT_NODE_DEPTH) throw new LibraryError("El documento supera el límite de capas o profundidad.");
         if (!isNodeIdParam(node.id) || ids.has(node.id)) throw new LibraryError("El documento contiene un id de capa inválido o repetido.");
@@ -111,7 +110,10 @@ function scanSource(source: JavDocument, categories: boolean): SystemSource {
         const namedContainer = !unit && named && isSafePageName(named) && (depth > 0 || source.pages.length > 1);
         if (node.children?.length) {
           const theme = node.theme ? { ...inheritedTheme, ...node.theme } : inheritedTheme;
-          visit(node.children, depth + 1, namedContainer ? named : category, namedContainer ? node.id : groupKey, theme, unit, variantSet ? node : undefined);
+          // Una categoría por sección de Arc evita varios grupos indistinguibles de «Bloques» o «Datos».
+          const arc = depth === 0 && !unit ? arcSection(node)?.name : undefined;
+          const regroup = !section && namedContainer;
+          visit(node.children, depth + 1, arc ?? (regroup ? named : category), arc || regroup ? node.id : groupKey, theme, unit, variantSet ? node : undefined, arc ?? section);
         }
       }
     };
@@ -270,21 +272,23 @@ function materializeSystem(name: string, now: string, chosen: Unit[], groups: Gr
   validateDocument(doc);
   validateComponentCopies(doc);
   // Un sistema publicable debe caber también en un consumidor vinculado.
-  unitClosure(doc, units.map(unit => unit.root.id));
+  unitClosure(doc, units.map(unit => unit.root.id), isOriginalArcUnit);
   return { kind: "ready" as const, doc, units: units.length, groups: groupCount, linked: dependencies.length };
 }
 
 function copyUnits(doc: JavDocument, units: Unit[]): Map<Unit, JavNode> {
   const ids = new Set<string>();
   const bySource = new Map<JavDocument, Unit[]>();
+  let externalNodes = 0;
   for (const unit of units) {
     const from = bySource.get(unit.source) ?? [];
     from.push(unit);
     bySource.set(unit.source, from);
+    const builtIn = isOriginalArcUnit(unit.root);
     walk([unit.root], node => {
       if (ids.has(node.id)) throw new LibraryError(`El id «${node.id}» aparece en dos unidades de origen.`);
       ids.add(node.id);
-      if (ids.size > MAX_SYNC_NODES) throw new LibraryError(`El sistema admite hasta ${MAX_SYNC_NODES} capas para vincularlo.`);
+      if (!builtIn && ++externalNodes > MAX_SYNC_NODES) throw new LibraryError(`El sistema admite hasta ${MAX_SYNC_NODES} capas para vincularlo.`);
     });
   }
   const copied = new Map<Unit, JavNode>();
@@ -300,7 +304,7 @@ function copyUnits(doc: JavDocument, units: Unit[]): Map<Unit, JavNode> {
       copied.set(unit, node);
       return node;
     });
-    const resources = unitClosure({ ...source, pages: [{ id: "resources", name: "Recursos", children: roots }] }, roots.map(node => node.id));
+    const resources = unitClosure({ ...source, pages: [{ id: "resources", name: "Recursos", children: roots }] }, roots.map(node => node.id), isOriginalArcUnit);
     for (const name of resources.variables) {
       const variable = source.variables[name];
       if (Object.hasOwn(doc.variables, name) && !sameVariable(doc.variables[name], variable)) {

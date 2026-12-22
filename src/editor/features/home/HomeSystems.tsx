@@ -139,7 +139,7 @@ export default function HomeSystems({ query, connected, busy, docId, open, creat
       <button className={css.publish} onClick={() => setHelp(true)}><Share2 size={16} /><span>Publica desde Librerías<small>Comparte tus componentes</small></span></button>
     </section>}
     {(skeleton || !!featured.length) && <>
-      <div className={css.heading}><div><h2>Bases para nuevos proyectos</h2><p>Librerías de componentes. Cada una crea un proyecto nuevo con sus componentes editables.</p></div></div>
+      <div className={css.heading}><div><h2>Bases para nuevos proyectos</h2><p>La página 1 contiene el kit y sus ejemplos. La página 2 se abre vacía para diseñar.</p></div></div>
       <ul className={css.featured} aria-label="Kits de diseño disponibles">
         {skeleton ? <Skeleton count={3} /> : featured.map(kit => {
           const sample = SAMPLES[kit.id]!;
@@ -155,11 +155,11 @@ export default function HomeSystems({ query, connected, busy, docId, open, creat
     </>}
     {(skeleton || counts.all > 0) && <>
       <div className={css.heading}><div><h2>Más sistemas de base</h2>
-        <p>{skeleton ? "Preparando muestras…" : [quantity(counts.all,"librería"), quantity(counts.complete,"completa"), quantity(counts.arc,"módulo") + " de Arc",quantity(counts.guides,"guía") + " de referencia"].join(" · ")}</p></div>
+        <p>{skeleton ? "Preparando muestras…" : [quantity(counts.all,"librería"), quantity(counts.complete,"completa"), quantity(counts.guides,"guía") + " de referencia"].join(" · ")}</p></div>
         <div className={css.filters} role="group" aria-label="Filtrar sistemas">{(Object.keys(FILTERS) as SystemFilter[]).map(key =>
           <button key={key} data-system-filter={key} disabled={skeleton} aria-pressed={filter === key} onClick={() => setFilter(key)}>{FILTERS[key]}<span>{skeleton ? "–" : counts[key]}</span></button>)}</div>
       </div>
-      <ul className={css.tiles} aria-label="Más sistemas de base">{skeleton ? <Skeleton count={12} /> : tiles.map(kit =>
+      <ul className={css.tiles} aria-label="Más sistemas de base">{skeleton ? <Skeleton count={4} /> : tiles.map(kit =>
         <li key={kit.id}><button data-system-tile={kit.id} onClick={() => setDetail(kit)}><Specimen id={kit.id} /><strong>{kit.name}</strong><span>{SAMPLES[kit.id]?.caption ?? kit.description}</span></button></li>)}</ul>
       {!skeleton && !tiles.length && <p role="status">No hay sistemas en esta categoría. <button onClick={() => setFilter("all")}>Mostrar todos</button></p>}
     </>}

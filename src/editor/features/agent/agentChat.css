@@ -32,11 +32,11 @@
 .jav-chat .jav-chat-view:focus-visible { outline: 2px solid var(--shell-accent); outline-offset: 1px; }
 .jav-conversation-content { padding: 0; gap: 18px; }
 .jav-reply-header { min-height: 24px; margin-top: 4px; font-size: 11px; font-weight: 500; }
-.jav-agent-message { font-size: 13px; line-height: 1.65; overflow-wrap: anywhere; }
-.jav-user-message { max-width: 100%; border-radius: 12px 12px 4px 12px; padding: 10px 12px; font-size: 13px; background: var(--color-field); }
+.jav-agent-message { overflow-wrap: anywhere; }
+.jav-user-message { max-width: 100%; border-radius: 12px 12px 4px 12px; padding: 10px 12px; background: var(--color-field); }
 
 /* Compositor (Pen · «Composer»): superficie hundida de radio 16, sin desenfoque: el streaming no repinta un historial
-   desenfocado. Cabecera de modelo, chips, texto de 16 px y una fila de acciones de 30 px. */
+   desenfocado. Cabecera de modelo, chips, campo de mensaje y una fila de acciones de 30 px. */
 /* La hoja ya deja 12 px alrededor del contenido: el compositor llega a su borde. */
 .jav-chat .jav-composer-dock { flex-shrink: 0; padding: 12px 0 0; }
 .jav-chat .jav-composer-surface { gap: 10px; padding: 12px; border: 0; border-radius: 16px; background: var(--shell-ground); box-shadow: inset 2px 2px 4px var(--shell-sh), inset -2px -2px 4px var(--shell-hi); cursor: default; }
@@ -59,7 +59,11 @@
 .jav-composer-chip > svg { flex: none; color: var(--shell-accent); }
 .jav-composer-chip-remove { display: grid; width: 16px; height: 16px; flex: none; place-items: center; border-radius: 5px; color: var(--shell-muted); }
 .jav-composer-chip-remove:hover { background: var(--shell-active); color: var(--shell-ink); }
-.jav-chat .jav-composer-input { display: block; width: 100%; min-height: 19px; max-height: 200px; padding: 0; border: 0; background: transparent; color: var(--shell-ink); caret-color: var(--shell-accent); font: inherit; font-size: 16px; line-height: 19px; resize: none; outline: none; field-sizing: content; }
+.jav-chat .jav-composer-input { display: block; width: 100%; min-height: 19px; max-height: 200px; padding: 0; border: 0; background: transparent; color: var(--shell-ink); caret-color: var(--shell-accent); font: inherit; resize: none; outline: none; field-sizing: content; }
+.jav-chat :is(.jav-user-message, .jav-agent-message, .jav-composer-input) { font-size: var(--text-field); line-height: 19px; }
+@media (max-width: 640px) {
+  .jav-chat .jav-composer-input { font-size: 16px; }
+}
 .jav-chat .jav-composer-input::placeholder { color: var(--shell-faint); }
 .jav-composer-actions { display: flex; min-width: 0; height: 30px; align-items: center; gap: 4px; padding: 0; }
 /* «+» (Pen · «Attach Button»): 28 × 28 en relieve. */

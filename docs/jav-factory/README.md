@@ -51,9 +51,9 @@ hace la fábrica; `advance` no puede forzarlas.
   closed»): las pruebas les pasan solo el `TMPDIR` del padre (`tests/helpers/childEnv.ts`); el hilo del
   decodificador usa `TSX_DISABLE_CACHE=1`. (3) Chrome aborta (SIGABRT) con LaunchServices vetado, también con
   `--no-sandbox`: el sandbox pone `JAV_FACTORY_SANDBOX=1` y las pruebas con Chrome real se saltan con ese
-  motivo (`tests/helpers/realChrome.ts`), igual que en CI sin Chrome; fuera del sandbox un fallo de Chrome
-  sigue siendo un fallo. El recibo de `test` lo declara en `sandboxNote`; se acreditan en el job de CI
-  «Chrome · selection · drag · prompt» y en `performance.yml`.
+  motivo (`tests/helpers/realChrome.ts`). Fuera del sandbox un fallo de Chrome sigue siendo un fallo.
+  El recibo de `test` lo declara en `sandboxNote`. En GitHub, «Build, Test & Lint» ejecuta la suite
+  con Chrome y «Browser / Integration & Performance» comprueba las interacciones y las capturas.
 - **Recibos auténticos.** Solo `typecheck`, `test`, `build`, `ui-shots` (catálogo cerrado), sin shell; log
   redactado con sha256 en `.factory/jobs/<id>/logs/`. Un `skipped` o un recibo de otro candidato no cuenta.
 - **La fábrica lanza a los revisores.** `review-run <id>` ejecuta en paralelo los carriles pendientes con su

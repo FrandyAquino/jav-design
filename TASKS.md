@@ -39,6 +39,7 @@ Inicio visual con miniaturas reales y carga acotada implementado localmente: [ga
 
 ## Ya hecho (referencia)
 
+- [x] Abrir los proyectos nuevos sin cuenta regresiva, agilizar el análisis del Crítico y verificar las escrituras consecutivas del autoguardado. Implementación en `a44a00ec`.
 - [x] Frames, rect, elipse, texto, imagen, icono, instancias; auto layout (dirección, gap, padding, align, justify, wrap).
 - [x] Componentes con overrides, desvincular, restablecer, ir al principal.
 - [x] Variables color/número/texto con `$nombre`.
@@ -126,6 +127,7 @@ Inicio visual con miniaturas reales y carga acotada implementado localmente: [ga
 - [x] El Crítico puede puntuar las variantes y recomendar una (spec 019).
 
 ### 2.3 Chat más completo · `editor` `server` · hecho en e7de624, spec 022
+- [x] Unificar la tipografía del campo de escritura, los mensajes enviados y las respuestas del agente y del Crítico. Verificado en Chrome con `agent-markdown` (ad614258).
 - [x] Uso de contexto, tokens y coste estimado por conversación. (spec 022)
 - [x] Notificación al terminar un encargo (también del sistema en escritorio). (spec 022)
 - [x] Comandos `/` con skills (y skills propias del usuario). (spec 022)
@@ -232,6 +234,8 @@ Inicio visual con miniaturas reales y carga acotada implementado localmente: [ga
   - [x] Comprobación en el editor real (importar con clic y RPC, temas, jav_screenshot), plantillas Arc y export React compilado.
   - [x] Resto de Arc con subagentes en paralelo: kits arc-forms (57), arc-charts (41), arc-pages (28), arc-site (28), arc-ai-plus (42) y arc-special (56); ids únicos entre kits y dependencias transitivas.
   - [x] revenue-globe, customer-galaxy y choropleth-explorer, estilizados (sin 3D ni trazados). arc-charts queda en 1933 nodos: lo siguiente, en otro kit.
+- [x] Unificar Arc en una biblioteca de 398 componentes y nueve ejemplos. Descargar `Arc.jav`, completar proyectos anteriores y deshacer la importación en un paso. Implementación en `f2941758`.
+- [x] Abrir los proyectos nuevos con kit en la segunda página vacía, mantener el kit en la primera y cargar solo las miniaturas cercanas a la vista. Implementación en `c547e85e`.
 - [x] Más familias de iconos (Material Symbols, Phosphor) con generador, licencias y tope de bundle (f3911e4, spec 033).
 - [x] Resueltos (spec 035, 0121c5f): no avisar de iconos borrados en el lote; «Reintentar» en Código tras fallar la precarga; precarga y exportación de `$var` con modos efectivos.
 

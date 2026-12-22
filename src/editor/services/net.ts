@@ -25,7 +25,7 @@ import { boundEditOps } from "../../core/operations/instanceOps.ts";
 import { applyDocumentDelta, type DocumentDelta } from "../../core/operations/documentDelta.ts";
 import type { FontInput } from "../../core/model/fontsPatch.ts";
 import type { JavDocument, Variable } from "../../core/model/types.ts";
-import { MAX_USE_UNITS, type LibraryUnit } from "../../core/library/shared.ts";
+import { MAX_UNITS_LISTED, MAX_USE_UNITS, type LibraryUnit } from "../../core/library/shared.ts";
 import { MAX_FONTS } from "../../core/model/fontInfo.ts";
 import type { LinkState, LinkStatus } from "../../core/library/sync.ts";
 import type { ThemeAxisInput } from "../../core/model/themes.ts";
@@ -826,8 +826,8 @@ export function onLibraryChanged(cb: LibraryChangedListener): () => void {
 
 const replyText = (x: unknown, max = MAX_REPLY_TEXT): string | null => (typeof x === "string" && x.length > 0 ? x.slice(0, max) : null);
 const whole = (x: unknown): number => (typeof x === "number" && Number.isSafeInteger(x) && x >= 0 ? x : 0);
-const records = (x: unknown): Record<string, unknown>[] =>
-  (Array.isArray(x) ? x : []).slice(0, MAX_REPLY_ITEMS).filter((r): r is Record<string, unknown> => !!r && typeof r === "object" && !Array.isArray(r));
+const records = (x: unknown, limit = MAX_REPLY_ITEMS): Record<string, unknown>[] =>
+  (Array.isArray(x) ? x : []).slice(0, limit).filter((r): r is Record<string, unknown> => !!r && typeof r === "object" && !Array.isArray(r));
 const strings = (x: unknown): string[] => (Array.isArray(x) ? x : []).flatMap((s) => (replyText(s) ? [replyText(s)!] : [])).slice(0, MAX_REPLY_ITEMS);
 
 function namedList(x: unknown): { id: string; name: string }[] {
@@ -902,7 +902,7 @@ function parseUnits(msg: Record<string, unknown>, library: string | undefined): 
   if (!library || msg.units === undefined) return undefined;
   // `units` puede llegar como lista o como `{ items, total }`; `total` también suelto.
   const box = msg.units && typeof msg.units === "object" && !Array.isArray(msg.units) ? (msg.units as Record<string, unknown>) : null;
-  const items = records(box ? (box.items ?? box.units) : msg.units).flatMap((r) => parseUnit(r) ?? []);
+  const items = records(box ? (box.items ?? box.units) : msg.units, MAX_UNITS_LISTED).flatMap((r) => parseUnit(r) ?? []);
   const total = Math.max(items.length, whole(box?.total ?? msg.unitsTotal ?? msg.total));
   return { library, items, total };
 }

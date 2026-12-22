@@ -8,8 +8,7 @@ import { kitFrame, kitHead, WIDE } from "./index.ts";
 import { row, section, SHADOW_RAISED, t } from "./parts.ts";
 
 /*
- * Kits de Arc añadidos después de los tres primeros. Todos usan componentes de «Arc» (`requires`) y se
- * quedan por debajo de los 2000 nodos que admite un lote.
+ * Secciones adicionales de Arc. Cada sección con su ejemplo cabe en un lote de 2000 nodos.
  */
 
 const all = (record: Record<string, JavNode>) => Object.values(record);
