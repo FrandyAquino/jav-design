@@ -2,7 +2,7 @@ import { useEffect, useState, type RefObject } from "react";
 import { previewTransform, type CanvasCtl } from "./canvasController.ts";
 import { isTransformDrag, modsOf } from "./canvasDrag.ts";
 import { updateHover, updateMeasure } from "./canvasPointerMove.ts";
-import { isDeepModifier } from "./deepSelect.ts";
+import { isDeepPick } from "./deepSelect.ts";
 import { cancelGesture } from "./canvasPointerUp.ts";
 import { hasForegroundLayer } from "../../lib/keyboardScope.ts";
 import { isCanvasGestureCurrent } from "../../state/canvasGesture.ts";
@@ -27,7 +27,7 @@ export function updateTransformModifiers(ctl: CanvasCtl, e: Pick<KeyboardEvent, 
   previewTransform(ctl, drag, ctl.lastWorld.current, modsOf(e));
 }
 
-/** Pulsar o soltar ⌘/Ctrl con el puntero quieto sobre el lienzo actualiza el hover de la selección profunda. */
+/** Pulsar o soltar ⌘/Ctrl con el puntero quieto sobre el lienzo alterna el hover entre profundo y por niveles. */
 export function updateDeepHover(ctl: CanvasCtl, e: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey">): void {
   if (e.key !== "Meta" && e.key !== "Control") return;
   const at = ctl.lastClient.current;
@@ -35,7 +35,7 @@ export function updateDeepHover(ctl: CanvasCtl, e: Pick<KeyboardEvent, "key" | "
   if (!at || ctl.drag.current || (state.tool !== "select" && state.tool !== "scale")) return;
   const target = document.elementFromPoint(at.x, at.y);
   if (!target || !ctl.viewportRef.current?.contains(target)) return;
-  updateHover(target, at.x, at.y, isDeepModifier(e));
+  updateHover(target, at.x, at.y, isDeepPick(e));
 }
 
 /**

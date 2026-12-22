@@ -5,7 +5,7 @@ import { idPath } from "../../lib/dom.ts";
 import { isMac } from "../../ui/tooltipModel.ts";
 
 /**
- * Selección profunda (⌘/Ctrl clic) y capas bajo el cursor. Se trabaja con la pila de impactos del punto
+ * Selección profunda (el clic normal) y capas bajo el cursor. Se trabaja con la pila de impactos del punto
  * (`elementsFromPoint`, la de encima primero), cada uno como ruta de ids desde la raíz.
  *
  * - Ocultas: no se pintan (`display: none`), así que nunca están en la pila.
@@ -16,9 +16,17 @@ import { isMac } from "../../ui/tooltipModel.ts";
 /** Máximo de capas en «Seleccionar capa» (el submenú desplaza su lista; los ancestros también cuentan). */
 export const MAX_LAYERS_UNDER = 40;
 
-/** Modificador de la selección profunda: ⌘ en Mac (⌃clic es el clic derecho), Ctrl o ⌘ en los demás. */
+/** Modificador de la selección por niveles: ⌘ en Mac (⌃clic es el clic derecho), Ctrl o ⌘ en los demás. */
 export function isDeepModifier(e: { metaKey: boolean; ctrlKey: boolean }): boolean {
   return e.metaKey || (e.ctrlKey && !isMac());
+}
+
+/**
+ * El clic normal elige de una vez la capa más profunda bajo el cursor; con ⌘ (Ctrl fuera de Mac) se vuelve a la
+ * selección por niveles, un nivel por clic. Lo comparten pulsar, soltar, hover y clic derecho.
+ */
+export function isDeepPick(e: { metaKey: boolean; ctrlKey: boolean }): boolean {
+  return !isDeepModifier(e);
 }
 
 /** Ruta hasta la capa visible y sin bloquear más profunda bajo el cursor (vacía si no hay ninguna). */
