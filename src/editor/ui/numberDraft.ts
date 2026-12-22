@@ -30,3 +30,29 @@ export function stepNumber(value: number, key: StepKey, mods: { shift?: boolean;
   const next = Math.round((value + (key === "ArrowUp" ? step : -step)) * 100) / 100;
   return min !== undefined && next < min ? min : next;
 }
+
+/**
+ * Qué confirma un campo numérico al salir: `undefined` si se rechaza (el campo vuelve al guardado) o el valor a
+ * enviar. El vacío solo quita la propiedad en campos `clearable` (gap: vacío = 0); en el resto se rechaza.
+ */
+export function numberCommit(draft: string, stored: string, clearable: boolean): NumValue | null | undefined {
+  if (draft.trim() === "") return clearable ? null : undefined;
+  const parsed = parseNumValueDraft(draft);
+  return parsed === null || String(parsed) === stored ? undefined : parsed;
+}
+
+/**
+ * Texto tras ↑/↓, o `null` si no se ajusta: una `$variable` o un campo vaciado por la persona se dejan como están.
+ * Parte de lo escrito si es un número; si no, del guardado y, sin guardado, del valor efectivo (`fallback`, p. ej.
+ * el 0 del gap sin fijar).
+ */
+export function stepDraft(draft: string, stored: string, fallback: string | undefined, key: StepKey, mods: { shift?: boolean; alt?: boolean }, min?: number): string | null {
+  const t = draft.trim();
+  if (t === "" || t.startsWith("$")) {
+    // Un campo que ya estaba vacío (sin valor guardado) sí arranca desde su valor efectivo.
+    if (!(t === "" && stored === "")) return null;
+  }
+  // Un guardado que no es un número (compuesto «16 8», `$variable`) no se ajusta: el efectivo solo cubre lo no fijado.
+  const from = parseNumberDraft(t) ?? (stored === "" ? parseNumberDraft(fallback ?? "") : parseNumberDraft(stored));
+  return from === null ? null : String(stepNumber(from, key, mods, min));
+}

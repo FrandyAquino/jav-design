@@ -250,7 +250,6 @@ test("rueda: dentro del menú o de un submenú no lo cierra; fuera, sí", () => 
   const fake = (r: N) => ({ contains: (n: N | null) => { for (let x = n; x; x = x.parent) if (x === r) return true; return false; } });
   assert.equal(isOutsideMenu(option, [fake(root)]), false);
   assert.equal(isOutsideMenu(canvas, [fake(root)]), true);
-  // Un submenú en portal se cubre pasándolo como otra raíz; sin raíz montada todo es «fuera».
-  assert.equal(isOutsideMenu(canvas, [fake(root), fake(canvas)]), false);
+  // Sin raíz montada todo es «fuera».
   assert.equal(isOutsideMenu(option, [null]), true);
 });

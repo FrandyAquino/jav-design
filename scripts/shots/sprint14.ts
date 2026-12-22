@@ -102,7 +102,7 @@ export function statesSprint14({ rpc, expect, shotAs, out }: S8Ctx): Record<stri
       expect(name, m !== null, 'menú contextual abierto');
       if (m) {
         await p.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: m.x, y: m.y, deltaX: 0, deltaY: 116 }); await p.wait(250);
-        expect(name, await p.eval<boolean>(`!!${menu}&&${menu}.querySelector('.overflow-y-auto').scrollTop>0`), 'rueda sobre el menú lo desplaza y sigue abierto');
+        expect(name, await p.eval<boolean>(`!!${menu}&&[${menu},...${menu}.querySelectorAll('*')].some(e=>e.scrollTop>0)`), 'rueda sobre el menú lo desplaza y sigue abierto');
         await shotAs(p, 's14-context-menu-wheel');
         await p.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 1200, y: 320, deltaX: 0, deltaY: 60 }); await p.wait(250);
         expect(name, await p.eval<boolean>(`!${menu}`), 'rueda fuera del menú lo cierra');

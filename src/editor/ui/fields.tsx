@@ -8,7 +8,7 @@ import { Switch as ArcSwitch } from "./arc/switch/switch.tsx";
 import inputStyles from "./arc/input/input.module.css";
 import ArcSegmentedControl from "./arc/segmented-control/segmented-control.tsx";
 import { draftAfterBlur, nextDraft, type DraftCommit } from "./fieldDraft.ts";
-import { parseNumberDraft, parseNumValueDraft, stepNumber, type StepKey } from "./numberDraft.ts";
+import { numberCommit, parseNumberDraft, stepDraft, type StepKey } from "./numberDraft.ts";
 export { draftAfterBlur, type DraftCommit } from "./fieldDraft.ts";
 
 /**
@@ -181,13 +181,9 @@ export function TextArea({ value, onCommit }: { value: string; onCommit: (v: str
   return <textarea rows={3} className={`${inputClass} h-auto resize-y py-1.5 leading-snug`} {...useDraft(value, onCommit)} />;
 }
 
-/** ↑/↓ desde lo escrito o, si no es un número, desde el valor guardado; una `$variable` o el vacío no se ajustan. */
-const numberStep = (fallback: string, min?: number): DraftStep => (draft, key, mods) => {
-  const t = draft.trim();
-  if (t === "" || t.startsWith("$")) return null;
-  const from = parseNumberDraft(draft) ?? parseNumberDraft(fallback);
-  return from === null ? null : String(stepNumber(from, key, mods, min));
-};
+/** ↑/↓ de un campo numérico (`stepDraft`). */
+const numberStep = (stored: string, fallback?: string, min?: number): DraftStep => (draft, key, mods) =>
+  stepDraft(draft, stored, fallback, key, mods, min);
 
 /** Atributos de `spinbutton`: `aria-valuenow` solo cuando lo mostrado es un número (no una `$variable`). */
 const spinProps = (draft: string, min?: number) => {
@@ -204,6 +200,7 @@ export function NumberInput({
   box = false,
   icon,
   suffix,
+  clearable = false,
 }: {
   label: string;
   value: NumValue | undefined;
@@ -216,18 +213,18 @@ export function NumberInput({
   icon?: LucideIcon;
   /** Unidad o nombre corto a la derecha, dentro del campo («gap», «padding»). */
   suffix?: string;
+  /** Vaciar el campo quita la propiedad (`onCommit(null)`); sin esto, el vacío se rechaza. */
+  clearable?: boolean;
 }) {
   const stored = value === undefined ? "" : String(value);
   const draft = useDraft(
     stored,
     (v) => {
-      // Vacío quita la propiedad; texto que no es un número completo se rechaza y el campo vuelve al guardado.
-      if (v.trim() === "") return onCommit(null) !== false;
-      const parsed = parseNumValueDraft(v);
-      if (parsed === null || String(parsed) === stored) return false;
-      return onCommit(parsed) !== false;
+      // Texto que no es un número completo (o vacío sin `clearable`) se rechaza y el campo vuelve al guardado.
+      const next = numberCommit(v, stored, clearable);
+      return next !== undefined && onCommit(next) !== false;
     },
-    { step: numberStep(stored) },
+    { step: numberStep(stored, placeholder) },
   );
   const spin = spinProps(draft.value);
   if (box) {
@@ -272,7 +269,7 @@ export function SizeInput({
       if (n === null || n < 0 || String(n) === shown) return false;
       onCommit(n);
     },
-    { step: numberStep(shown, 0) },
+    { step: numberStep(shown, undefined, 0) },
   );
   const spin = spinProps(draft.value, 0);
   const tip = noFill ? "Modo de tamaño: fijo o ajustar al contenido" : "Modo de tamaño: fijo, llenar el contenedor o ajustar al contenido";
