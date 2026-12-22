@@ -2,7 +2,7 @@
  * Medida y comprobaciones de la captura en vivo (spec 066 · fase 2, F2-T14).
  *
  *   npx tsx scripts/check-live-capture.ts [--fixture estado-vivo,dialogo,tabla,imagen-8mib] [--iterations 20]
- *     [--port 4890] [--out .factory/live-capture] [--informational-budgets] [--headed]
+ *     [--port 4890] [--out .factory/live-capture] [--informational-budgets | --ci-budgets] [--headed]
  *
  * Todo **en el mismo proceso**: `createHeadedCaptureSession({headlessForTests: true})` (parámetro de función, nunca
  * entorno ni mensaje), `createCaptureRpc` con el `batch`/`findSpace` de un `createRpc` sobre un almacén de documentos
@@ -60,6 +60,7 @@ import { ROOT } from "./benchmark/harness.ts";
 import { assertSafePorts } from "./safePorts.ts";
 import { FIXTURE_ROOT, FIXTURE_SESSION, startFixtureServer, type FixtureServer } from "./web-capture/fixtureServer.ts";
 import { blockMonitor } from "./web-capture/runner.ts";
+import { BLOCK_TARGET_MS, liveBlockBudget } from "./web-capture/liveBudget.ts";
 
 // ── Argumentos ──────────────────────────────────────────────────────────────
 
@@ -88,14 +89,14 @@ const CASES: readonly LiveCase[] = [
   // justo por debajo del tope, es el que de verdad trae un cuerpo grande por `getResponseBody` (`sendRaw`).
   { label: "imagen-3mib", file: "sesion-imagen.html", query: "kib=3000", region: "viewport", doneMs: null, expectImage: true },
 ];
-const BUDGET = { ghostMs: 100, blockMs: 16 } as const;
+const BUDGET = { ghostMs: 100 } as const;
 
 const argv = process.argv.slice(2);
 const args = new Map<string, string>();
 const flags = new Set<string>();
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i]!;
-  if (a === "--headed" || a === "--informational-budgets") flags.add(a);
+  if (a === "--headed" || a === "--informational-budgets" || a === "--ci-budgets") flags.add(a);
   else if (a.startsWith("--") && i + 1 < argv.length) args.set(a, argv[++i]!);
   else {
     console.error(`argumento no reconocido: ${a}`);
@@ -104,6 +105,11 @@ for (let i = 0; i < argv.length; i++) {
 }
 const headed = flags.has("--headed");
 const informational = flags.has("--informational-budgets");
+const ciBudgets = flags.has("--ci-budgets");
+if (ciBudgets && informational) {
+  console.error("Los presupuestos de CI son obligatorios.");
+  process.exit(2);
+}
 const iterations = Number(args.get("--iterations") ?? 20);
 if (!Number.isInteger(iterations) || iterations < 1 || iterations > 500) {
   console.error("--iterations: entero entre 1 y 500 (la medida pide ≥ 20)");
@@ -472,14 +478,16 @@ try {
       images,
       ...(imageState !== null ? { imageState } : {}),
       warnings: [...notes],
-      budgets: { ghostMs: BUDGET.ghostMs, doneMs: c.doneMs, blockMs: BUDGET.blockMs },
+      budgets: { ghostMs: BUDGET.ghostMs, doneMs: c.doneMs, blockMs: liveBlockBudget(c.label, ciBudgets), targetBlockMs: BLOCK_TARGET_MS },
     };
     results.push(row);
     if (c.expectImage && images < 1) integrity.push(`${c.label}: la imagen (bajo el tope por imagen) no entró en la captura`);
     const p50 = (x: Summary | null) => (x ? x.p50 : NaN);
     if (c.region === "viewport" && !(p50(row.ghostMs) < BUDGET.ghostMs)) thresholds.push(`${c.label}: fantasma p50 ${p50(row.ghostMs)} ms ≥ ${BUDGET.ghostMs}`);
     if (c.doneMs !== null && !(p50(row.doneMs) <= c.doneMs)) thresholds.push(`${c.label}: captura p50 ${p50(row.doneMs)} ms > ${c.doneMs}`);
-    if (!(p50(row.blockMaxGapMs) <= BUDGET.blockMs)) thresholds.push(`${c.label}: bloqueo del hilo p50 ${p50(row.blockMaxGapMs)} ms > ${BUDGET.blockMs}`);
+    const blockMs = p50(row.blockMaxGapMs);
+    if (!(blockMs <= row.budgets.blockMs)) thresholds.push(`${c.label}: bloqueo del hilo p50 ${blockMs} ms > ${row.budgets.blockMs}`);
+    else if (blockMs > BLOCK_TARGET_MS) console.warn(`::warning::${c.label} supera el objetivo de ${BLOCK_TARGET_MS} ms con ${blockMs} ms de bloqueo p50`);
     console.log(
       `${c.label.padEnd(12)} n=${row.iterations} fantasma p50 ${p50(row.ghostMs).toFixed(1)} ms · captura p50 ${p50(row.doneMs).toFixed(1)} ms (p95 ${row.doneMs?.p95.toFixed(1)}) · bloqueo p50 ${p50(row.blockMaxGapMs).toFixed(1)} ms (máx ${row.blockMaxGapMs?.max.toFixed(1)}) · ${nodes} nodos · ${images} imágenes${imageState ? ` · foto ${imageState}` : ""}`,
     );

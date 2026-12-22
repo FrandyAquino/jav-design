@@ -48,6 +48,8 @@ No se ejecutaron. Compilación cruzada, tests simulados y pases parciales nunca 
 
 ### Reconstruir y abrir un build identificado
 
+En cada PR, `macos-26-intel` ejecuta la prueba nativa del sandbox y `npm run desktop:rebuild` sin abrir la aplicación. Usa Xcode 26 para el icono y verifica los recursos, el recibo y la firma ad hoc del paquete x64. La validación de Apple Silicon requiere una ejecución aparte en un Mac arm64. El trabajo termina sin instalar, publicar ni acreditar la interfaz nativa. En Linux también se comprueban los tipos de la extensión y se empaqueta el VSIX sin instalarlo ni iniciar el IDE.
+
 `npm run desktop:rebuild` reconstruye y verifica el artefacto generado; `npm run desktop:rebuild -- --open`
 abre su ejecutable exacto y espera hasta 30 s por servidor y renderer. `--timeout-ms 60000` amplía esa espera
 (máximo 120 s). `--verify-only` comprueba firma y recibo sin construir ni abrir. Este flujo supervisado requiere

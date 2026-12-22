@@ -1,6 +1,6 @@
 # Regresión interactiva reproducible en Chrome
 
-El workflow separado `Interactive performance` ejecuta el bundle de producción con Chrome for Testing 143.0.7499.40, Node 24.22.2 y Ubuntu 22.04. Instala el navegador explícitamente, comprueba el binario y su versión, y falla si falta; no hereda los skips de la suite unitaria. Las acciones externas están fijadas por commit.
+El workflow reutilizable `Browser Tests` ejecuta el bundle de producción con Chrome for Testing 143.0.7499.40, Node 24.22.2 y Ubuntu 22.04. Instala el navegador explícitamente, comprueba el binario y su versión, y falla si falta. La suite completa también instala Chrome. Las acciones externas están fijadas por commit.
 
 ## Carga y comprobaciones
 
