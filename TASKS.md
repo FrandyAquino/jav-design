@@ -126,6 +126,7 @@ Inicio visual con miniaturas reales y carga acotada implementado localmente: [ga
 - [x] El Crítico puede puntuar las variantes y recomendar una (spec 019).
 
 ### 2.3 Chat más completo · `editor` `server` · hecho en e7de624, spec 022
+- [x] Unificar la tipografía del campo de escritura, los mensajes enviados y las respuestas del agente y del Crítico. Verificado en Chrome con `agent-markdown` (ad614258).
 - [x] Uso de contexto, tokens y coste estimado por conversación. (spec 022)
 - [x] Notificación al terminar un encargo (también del sistema en escritorio). (spec 022)
 - [x] Comandos `/` con skills (y skills propias del usuario). (spec 022)

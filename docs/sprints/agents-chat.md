@@ -38,6 +38,8 @@ La persona elige cuántos agentes (1…6), el modo y si explora variaciones (1�
 
 ### Chat completo (spec 022)
 
+- El campo de escritura, los mensajes enviados y las respuestas del agente y del Crítico comparten `--text-field` (13 px) e interlineado de 19 px. Las listas y el código heredan esas medidas. En pantallas de hasta 640 px solo el campo y su texto de ejemplo suben a 16 px para evitar el zoom al enfocar en iOS. El estado `agent-markdown` de `ui-shots` comprueba las medidas en el navegador.
+
 - **Latencia de envío:** `services/sendDiagnostics.ts` registra hasta 50 envíos locales por el UUID real de `agent:send`; API de soporte de solo lectura `window.javSendDiagnostics.snapshot()`. Separa preparación, captura, subida y recibo del cliente de preparación, cola, init y primer contenido del servidor (`turnDiagnostics`). No restar relojes entre procesos, confundir ACK/init con respuesta ni incluir contenido privado. Contrato y límites: `docs/agents/send-diagnostics.md`.
 - **Skills comprobadas:** corpus integrado versión 2, mismos siete nombres, con aplicación, límites y ejemplos. `core/agents/skillContracts.ts` contiene dos casos de edición medibles; ejemplos validados no equivalen a obediencia del modelo. Evaluación repetida y comparación controlada en `docs/agents/skill-quality.md` y `benchmark.md`.
 

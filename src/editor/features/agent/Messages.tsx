@@ -100,10 +100,10 @@ const Critique = memo(function Critique({ text }: { text: string }) {
   const total = segments.reduce((n, s) => n + (s.kind === "findings" ? s.items.length : 0), 0);
   let index = 0;
   return (
-    <div className={`rounded-xl border ${ROLE_STYLE.critic.border} ${ROLE_STYLE.critic.soft} px-3 py-2.5`}>
+    <div className={`jav-agent-message rounded-xl border ${ROLE_STYLE.critic.border} ${ROLE_STYLE.critic.soft} px-3 py-2.5 text-fg`}>
       {segments.map((seg, si) =>
         seg.kind === "text" ? (
-          <div key={si} className={structured ? "my-1.5 text-[12px] leading-relaxed text-fg first:mt-0 last:mb-0" : "text-[12.5px] leading-relaxed text-fg"}>
+          <div key={si} className={structured ? "my-1.5 first:mt-0 last:mb-0" : undefined}>
             {renderMarkdown(seg.text)}
           </div>
         ) : (
@@ -111,7 +111,7 @@ const Critique = memo(function Critique({ text }: { text: string }) {
             {seg.items.map((f) => {
               const n = ++index;
               return (
-                <li key={n} className="flex items-start gap-2 text-[12px] leading-relaxed text-fg">
+                <li key={n} className="flex items-start gap-2">
                   {total > 1 && <span className="mt-[2px] w-4 shrink-0 text-right text-[11px] text-muted tabular-nums">{n}</span>}
                   <span className="min-w-0 flex-1">
                     {f.severity && <span className={`mr-1.5 rounded px-1.5 py-px text-[11px] font-semibold ${SEVERITY[f.severity]}`}>{f.severity}</span>}
