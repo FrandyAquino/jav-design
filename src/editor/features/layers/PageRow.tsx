@@ -57,7 +57,7 @@ function RenameField({ page, onDone: done }: { page: JavPage; onDone: (byKeyboar
         aria-invalid={!!error}
         aria-describedby={error ? errorId : undefined}
         spellCheck={false}
-        className={`${RENAME_INPUT} ${error ? "border-danger" : "border-accent"}`}
+        className={`${RENAME_INPUT} ${error ? "border-danger" : "border-focus"}`}
         onChange={(e) => {
           setValue(e.target.value);
           if (error) setError(null);

@@ -252,7 +252,7 @@ export function PlanCard({ thread }: { thread: ChatThread }) {
         onChange={(e) => setNote(e.target.value)}
         placeholder="Comentario para el agente (opcional)"
         aria-label="Comentario para el agente"
-        className="mt-2 block w-full resize-none rounded-lg bg-field px-2.5 py-2 text-[12px] text-fg outline-none placeholder:text-muted focus:ring-2 focus:ring-accent/60"
+        className="mt-2 block w-full resize-none rounded-lg bg-field px-2.5 py-2 text-[12px] text-fg outline-none placeholder:text-muted focus-visible:outline-focus"
       />
       <div className="mt-2 flex gap-1.5">
         <button

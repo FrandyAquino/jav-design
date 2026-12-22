@@ -28,7 +28,7 @@ import {
 } from "./apiProvidersModel.ts";
 
 const FIELD =
-  "h-8 w-full min-w-0 rounded-md border border-line bg-field px-2.5 text-[12px] text-fg outline-none placeholder:text-muted focus:border-accent";
+  "h-8 w-full min-w-0 rounded-md border border-line bg-field px-2.5 text-[12px] text-fg outline-none placeholder:text-muted focus-visible:border-focus";
 const LABEL = "text-[11px] text-muted";
 const NOTE = "text-[11px] leading-snug text-muted";
 const SECONDARY =

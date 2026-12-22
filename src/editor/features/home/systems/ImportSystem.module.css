@@ -33,7 +33,7 @@
 .form label:has(input:enabled) { cursor:pointer; }
 .name { display:grid; gap:6px; font-size:13px; font-weight:500; line-height:16px; }
 .name input { padding:0 12px; background:var(--paper); font-size:16px; font-weight:400; height:42px; border-radius:12px; box-shadow:var(--inset); caret-color:var(--orange); }
-.form input:focus-visible { outline:1.5px solid var(--orange); outline-offset:0; }
+.form input:focus-visible { outline: 1px solid var(--focus-outline); outline-offset:0; }
 .progress { height:6px; border-radius:6px; width:100%; display:block; appearance:none; overflow:hidden; }
 .progress::-webkit-progress-bar { background:var(--paper); box-shadow:var(--inset); }
 .progress::-webkit-progress-value { background:var(--orange); border-radius:6px; }

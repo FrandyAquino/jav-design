@@ -157,7 +157,6 @@ export function App() {
           <Canvas />
           <CaptureStage />
           <Toolbar />
-          <PanelToggle side="left" restore floating className="absolute top-3.5 left-3.5 z-40" />
           <PanelToggle side="right" restore floating className="absolute top-3.5 right-3.5 z-40" />
           <ToastLayer />
           <ImportAnnouncer />

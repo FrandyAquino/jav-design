@@ -99,7 +99,7 @@ export function DocumentDialog() {
                 readOnly={dialog.pending}
                 value={dialog.draft}
                 onChange={(e) => setRenameDraft(e.target.value)}
-                className={`h-8 w-full min-w-0 rounded-md border bg-field px-2.5 text-[12px] text-fg outline-none focus:border-accent ${problem ? "border-danger" : "border-line"}`}
+                className={`h-8 w-full min-w-0 rounded-md border bg-field px-2.5 text-[12px] text-fg outline-none focus-visible:border-focus ${problem ? "border-danger" : "border-line"}`}
               />
             </>
           ) : (

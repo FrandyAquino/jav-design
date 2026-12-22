@@ -7,7 +7,7 @@ export function BudgetField({ value, onChange }: { value: number | null; onChang
   return (
     <label className="flex h-9 items-center gap-2 px-2.5" data-tip="Gasto máximo de cada turno de Claude, en dólares. Vacío: sin límite.">
       <span className="min-w-0 flex-1 truncate text-[12px] text-muted">Límite por turno</span>
-      <span className="flex h-7 w-[104px] shrink-0 items-center gap-1 rounded-md border border-line bg-field px-2 focus-within:outline-2 focus-within:outline-offset-[-2px] focus-within:outline-accent">
+      <span className="flex h-7 w-[104px] shrink-0 items-center gap-1 rounded-md border border-line bg-field px-2 focus-within:border-focus">
         {draft !== "" && <span className="text-[11px] text-muted">US$</span>}
         <input
           type="number"
@@ -53,7 +53,7 @@ export function AgentNamesField({ value, onChange }: { value: string; onChange: 
         placeholder={`${AGENT_NAMES.slice(0, 5).join(", ")}…`}
         aria-describedby="agent-names-hint"
         onChange={(e) => onChange(e.target.value)}
-        className="block w-full resize-none rounded-md border border-line bg-field px-2 py-1.5 text-[12px] leading-snug text-fg outline-none placeholder:text-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent"
+        className="block w-full resize-none rounded-md border border-line bg-field px-2 py-1.5 text-[12px] leading-snug text-fg outline-none placeholder:text-muted focus-visible:border-focus"
       />
       <p id="agent-names-hint" className={`pt-1 text-[11px] ${ignored ? "text-danger" : "text-muted"}`}>
         {ignored

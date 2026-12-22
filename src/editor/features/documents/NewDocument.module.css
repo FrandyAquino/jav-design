@@ -52,7 +52,7 @@
 .form svg { flex: none; stroke-width: 1.7; }
 .form button,.row { cursor: pointer; user-select: none; }
 .form button:disabled,.options:disabled .row,.form[aria-busy="true"] .name { cursor: default; }
-.form button:focus-visible,.row:has(input:focus-visible) { outline: 2px solid var(--orange); outline-offset: 2px; }
+.form button:focus-visible,.row:has(input:focus-visible) { outline: 1px solid var(--focus-outline); outline-offset: 2px; }
 .heading { display: grid; gap: 2px; padding: 4px 4px 0; }
 .heading h2 { font-size: 14px; font-weight: 600; line-height: 17px; }
 .heading p, .description > span + span { color: var(--secondary); }
@@ -68,7 +68,7 @@
   box-shadow: var(--inset);
 }
 .name svg { color: var(--orange); }
-.name:focus-within { outline: 1px solid var(--orange); }
+.name:focus-within { outline: 1px solid var(--focus-outline); }
 .name input {
   min-width: 0;
   flex: 1;

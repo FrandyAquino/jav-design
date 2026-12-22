@@ -27,7 +27,7 @@ const FIT_SEGMENTS = FIT_OPTIONS.map((f) => ({ value: f.value, label: f.label, t
 const ACCEPT = "image/png,image/jpeg,image/gif,image/webp,image/avif";
 
 const inputClass =
-  "h-7 w-full min-w-0 rounded-md border border-transparent bg-field px-2 text-[12px] text-fg outline-none transition-colors duration-150 hover:border-line focus:border-accent motion-reduce:transition-none";
+  "h-7 w-full min-w-0 rounded-md border border-transparent bg-field px-2 text-[12px] text-fg outline-none transition-colors duration-150 hover:border-line focus-visible:border-focus motion-reduce:transition-none";
 
 const pct = (o: number | undefined) => Math.round(Math.min(1, Math.max(0, o ?? 1)) * 100);
 /** Opacidad (%) de un campo: se ajusta a 0–100; 100 se compacta fuera (D9). */

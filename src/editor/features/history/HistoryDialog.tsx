@@ -131,7 +131,7 @@ export function HistoryDialog() {
                 readOnly={state.pending !== null}
                 value={state.draft}
                 onChange={(e) => setVersionDraft(e.target.value)}
-                className="h-8 min-w-0 flex-1 rounded-md border border-line bg-field px-2.5 text-[12px] text-fg outline-none placeholder:text-muted focus:border-accent"
+                className="h-8 min-w-0 flex-1 rounded-md border border-line bg-field px-2.5 text-[12px] text-fg outline-none placeholder:text-muted focus-visible:border-focus"
               />
               <button
                 type="submit"

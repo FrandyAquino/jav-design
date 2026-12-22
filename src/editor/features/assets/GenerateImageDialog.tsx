@@ -22,7 +22,7 @@ import { IMAGE_PROMPT_PLACEHOLDER, generateBlocker, imageDialogView, imageNote, 
 // ── Piezas compartidas por los diálogos de assets (forma de `WebImportDialog`, spec 025) ──────────────
 
 export const FIELD =
-  "h-8 w-full min-w-0 rounded-md border border-line bg-field px-2.5 text-[12px] text-fg outline-none placeholder:text-muted focus:border-accent";
+  "h-8 w-full min-w-0 rounded-md border border-line bg-field px-2.5 text-[12px] text-fg outline-none placeholder:text-muted focus-visible:border-focus";
 export const LABEL = "text-[11px] text-muted";
 export const NOTE = "text-[11px] leading-snug text-muted";
 export const CODE = "rounded bg-field px-1 font-mono text-[11px] text-fg";

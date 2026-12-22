@@ -8,8 +8,8 @@ import { useEditor } from "../../state/store.ts";
 import { Section } from "../../ui/fields.tsx";
 import { GENERATOR_EXAMPLE, REACT_EXAMPLE } from "./examples.ts";
 
-const field = "w-full min-w-0 rounded-md bg-field p-2 text-xs text-fg focus-visible:outline-2 focus-visible:outline-accent";
-const button = "rounded-md bg-field px-2.5 py-1.5 text-xs text-fg hover:bg-panel-hi disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-accent";
+const field = "w-full min-w-0 rounded-md bg-field p-2 text-xs text-fg focus-visible:outline-focus";
+const button = "rounded-md bg-field px-2.5 py-1.5 text-xs text-fg hover:bg-panel-hi disabled:opacity-50 focus-visible:outline-focus";
 type Draft = { kind: CodeLayer["kind"]; source: string; props: string; expected: string };
 
 export default function CodeLayerSection({ id }: { id: string }) {

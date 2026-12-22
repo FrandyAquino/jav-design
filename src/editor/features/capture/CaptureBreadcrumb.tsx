@@ -5,7 +5,7 @@ import { escapeCapture, getCapture, loadCaptureChildren, pickCaptureParent, sele
 import { BREADCRUMB_LABEL, elementName, pickedSize, PICK_HINT_TEXT } from "./captureBarModel.ts";
 
 type Menu = { owner: string; entries: CaptureChild[]; children: boolean; loading?: boolean; status?: string };
-const itemStyle = "min-w-0 max-w-40 truncate rounded px-1.5 py-1 text-xs hover:bg-panel-hi focus-visible:outline-2 focus-visible:outline-accent";
+const itemStyle = "min-w-0 max-w-40 truncate rounded px-1.5 py-1 text-xs hover:bg-panel-hi focus-visible:outline-focus";
 
 function segment(nav: HTMLElement | null, key: string) {
   return nav?.querySelector<HTMLButtonElement>(`button[data-inspection-key="${CSS.escape(key)}"]`);

@@ -302,7 +302,7 @@ function LinesDraft({ value, onCommit }: { value: number; onCommit: (n: number) 
           requestAnimationFrame(() => el.blur());
         }
       }}
-      className="h-7 w-full min-w-0 rounded-md border border-transparent bg-field px-2 text-[12px] text-fg tabular-nums outline-none transition-colors duration-150 hover:border-line focus:border-accent motion-reduce:transition-none"
+      className="h-7 w-full min-w-0 rounded-md border border-transparent bg-field px-2 text-[12px] text-fg tabular-nums outline-none transition-colors duration-150 hover:border-line focus-visible:border-focus motion-reduce:transition-none"
     />
   );
 }

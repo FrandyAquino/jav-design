@@ -13,7 +13,7 @@ const FIELDS: readonly { key: LimitKey; label: string }[] = [
 
 // Mismo aspecto que `NumberInput`; propio porque «abc» y «$x» no deben borrar el límite (NumberInput los manda como vacío).
 const limitClass =
-  "h-7 w-full min-w-0 rounded-md border border-transparent bg-field px-2 text-[12px] text-fg tabular-nums outline-none transition-colors duration-150 hover:border-line focus:border-accent motion-reduce:transition-none";
+  "h-7 w-full min-w-0 rounded-md border border-transparent bg-field px-2 text-[12px] text-fg tabular-nums outline-none transition-colors duration-150 hover:border-line focus-visible:border-focus motion-reduce:transition-none";
 
 /** Mín./máx. de ancho y alto bajo W/H (spec 015 · D5): plegado en «+ Mín./máx.» mientras no haya ninguno. */
 export function SizeLimitsRow({ id, node }: { id: string; node: JavNode }) {

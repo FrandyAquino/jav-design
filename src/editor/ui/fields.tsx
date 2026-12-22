@@ -234,7 +234,7 @@ export function SizeInput({
         <input className={`${inputClass} tabular-nums ${mode !== "fixed" ? "text-muted" : ""}`} {...draft} />
         <div className="relative shrink-0">
           <select
-            className="h-7 w-[64px] cursor-pointer appearance-none rounded-md border border-transparent bg-field pr-4 pl-1.5 text-[11px] text-muted-hi outline-none transition-colors duration-150 hover:border-line hover:text-fg focus:border-accent motion-reduce:transition-none"
+            className="h-7 w-[64px] cursor-pointer appearance-none rounded-md border border-transparent bg-field pr-4 pl-1.5 text-[11px] text-muted-hi outline-none transition-colors duration-150 hover:border-line hover:text-fg focus-visible:border-focus motion-reduce:transition-none"
             value={mode}
             data-tip={tip}
             aria-label={`Modo de tamaño ${label}`}
@@ -270,7 +270,7 @@ export function ColorInput({
   const draft = useDraft(value ?? "", (v) => void onCommit(v.trim() || (allowEmpty ? null : "#000000")));
   return (
     <div className="flex min-w-0 items-center gap-1.5">
-      <label className="relative size-7 shrink-0 cursor-pointer overflow-hidden rounded-md border border-line bg-checker has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent">
+      <label className="relative size-7 shrink-0 cursor-pointer overflow-hidden rounded-md border border-line bg-checker has-[:focus-visible]:outline-focus">
         {/* Damero debajo: un color con transparencia se ve como tal. */}
         {resolved ? <span aria-hidden className="absolute inset-0" style={{ background: resolved }} /> : <span className="absolute inset-0 grid place-items-center bg-field text-[11px] text-muted">∅</span>}
         <input
@@ -285,7 +285,7 @@ export function ColorInput({
       <input className={`${inputClass} font-mono text-[11px]`} placeholder={placeholder} {...draft} />
       {colorVars.length > 0 && (
         <select
-          className="h-7 w-7 shrink-0 cursor-pointer appearance-none rounded-md border border-transparent bg-field text-center text-[12px] text-muted outline-none transition-colors duration-150 hover:border-line hover:text-fg focus:border-accent motion-reduce:transition-none"
+          className="h-7 w-7 shrink-0 cursor-pointer appearance-none rounded-md border border-transparent bg-field text-center text-[12px] text-muted outline-none transition-colors duration-150 hover:border-line hover:text-fg focus-visible:border-focus motion-reduce:transition-none"
           value=""
           data-tip="Usar variable"
           aria-label="Usar variable"
@@ -381,7 +381,7 @@ export function SelectInput<T extends string>({
           aria-keyshortcuts={keyshortcuts}
           data-tip={current}
           onKeyDown={onTriggerKeyDown}
-          className={`${dim ? inputClass.replace("text-fg", "text-muted") : inputClass} flex cursor-pointer items-center justify-between gap-1 text-left aria-expanded:border-accent`}
+          className={`${dim ? inputClass.replace("text-fg", "text-muted") : inputClass} flex cursor-pointer items-center justify-between gap-1 text-left aria-expanded:border-focus`}
         >
           <span className="min-w-0 truncate">{option?.short ?? current}</span>
           <ChevronDown size={12} aria-hidden className="shrink-0 text-muted" />

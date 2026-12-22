@@ -5,7 +5,7 @@ import { SHARE_REVOKE_NOTE, type ShareInfo } from "../../../core/export/share.ts
 import { askRevoke, cancelRevoke, confirmRevoke, copyShareLink, formatShareBytes, formatShareWhen, type ShareUi } from "../../state/share.ts";
 
 const ACTION =
-  "flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[11.5px] font-medium text-fg transition-colors duration-150 hover:bg-field focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40 motion-reduce:transition-none";
+  "flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[11.5px] font-medium text-fg transition-colors duration-150 hover:bg-field focus-visible:outline-focus disabled:opacity-40 motion-reduce:transition-none";
 
 /**
  * Un snapshot: título congelado, fecha, páginas y tamaño; el enlace local exacto (campo de solo lectura, se puede
@@ -63,7 +63,7 @@ export function ShareRow({ info, state, disabled }: { info: ShareInfo; state: Sh
           readOnly
           value={info.url}
           onFocus={(e) => e.currentTarget.select()}
-          className="h-7 w-full min-w-0 rounded-md border border-line bg-field px-2 font-mono text-[11px] text-fg outline-none focus:border-accent"
+          className="h-7 w-full min-w-0 rounded-md border border-line bg-field px-2 font-mono text-[11px] text-fg outline-none focus-visible:border-focus"
         />
       </label>
       <div className="flex flex-wrap items-center gap-0.5">
