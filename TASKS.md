@@ -234,6 +234,7 @@ Inicio visual con miniaturas reales y carga acotada implementado localmente: [ga
   - [x] Resto de Arc con subagentes en paralelo: kits arc-forms (57), arc-charts (41), arc-pages (28), arc-site (28), arc-ai-plus (42) y arc-special (56); ids únicos entre kits y dependencias transitivas.
   - [x] revenue-globe, customer-galaxy y choropleth-explorer, estilizados (sin 3D ni trazados). arc-charts queda en 1933 nodos: lo siguiente, en otro kit.
 - [x] Unificar Arc en una biblioteca de 398 componentes y nueve ejemplos. Descargar `Arc.jav`, completar proyectos anteriores y deshacer la importación en un paso. Implementación en `f2941758`.
+- [x] Abrir los proyectos nuevos con kit en la segunda página vacía, mantener el kit en la primera y cargar solo las miniaturas cercanas a la vista. Implementación en `c547e85e`.
 - [x] Más familias de iconos (Material Symbols, Phosphor) con generador, licencias y tope de bundle (f3911e4, spec 033).
 - [x] Resueltos (spec 035, 0121c5f): no avisar de iconos borrados en el lote; «Reintentar» en Código tras fallar la precarga; precarga y exportación de `$var` con modos efectivos.
 
