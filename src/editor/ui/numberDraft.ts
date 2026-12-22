@@ -25,10 +25,11 @@ export type StepKey = "ArrowUp" | "ArrowDown";
  * ↑/↓ suman ±1; Mayús ±10; Alt ±0,1. Se redondea a 2 decimales para no arrastrar ruido de coma flotante
  * (0,1 + 0,2) y se respeta el mínimo (W/H nunca bajan de 0).
  */
-export function stepNumber(value: number, key: StepKey, mods: { shift?: boolean; alt?: boolean }, min?: number): number {
+export function stepNumber(value: number, key: StepKey, mods: { shift?: boolean; alt?: boolean }, min?: number, max?: number): number {
   const step = mods.shift ? 10 : mods.alt ? 0.1 : 1;
   const next = Math.round((value + (key === "ArrowUp" ? step : -step)) * 100) / 100;
-  return min !== undefined && next < min ? min : next;
+  if (min !== undefined && next < min) return min;
+  return max !== undefined && next > max ? max : next;
 }
 
 /**
@@ -46,13 +47,17 @@ export function numberCommit(draft: string, stored: string, clearable: boolean):
  * Parte de lo escrito si es un número; si no, del guardado y, sin guardado, del valor efectivo (`fallback`, p. ej.
  * el 0 del gap sin fijar).
  */
-export function stepDraft(draft: string, stored: string, fallback: string | undefined, key: StepKey, mods: { shift?: boolean; alt?: boolean }, min?: number): string | null {
+export function stepDraft(
+  draft: string,
+  stored: string,
+  fallback: string | undefined,
+  key: StepKey,
+  mods: { shift?: boolean; alt?: boolean },
+  bounds: { min?: number; max?: number } = {},
+): string | null {
   const t = draft.trim();
-  if (t === "" || t.startsWith("$")) {
-    // Un campo que ya estaba vacío (sin valor guardado) sí arranca desde su valor efectivo.
-    if (!(t === "" && stored === "")) return null;
-  }
-  // Un guardado que no es un número (compuesto «16 8», `$variable`) no se ajusta: el efectivo solo cubre lo no fijado.
-  const from = parseNumberDraft(t) ?? (stored === "" ? parseNumberDraft(fallback ?? "") : parseNumberDraft(stored));
-  return from === null ? null : String(stepNumber(from, key, mods, min));
+  // Solo un número escrito o un campo sin valor guardado (que arranca desde su valor efectivo, p. ej. el 0 del gap).
+  // Lo escrito que no es un número (`$variable`, «12 24», vaciado) se deja como está.
+  const from = t === "" ? (stored === "" ? parseNumberDraft(fallback ?? "") : null) : parseNumberDraft(t);
+  return from === null ? null : String(stepNumber(from, key, mods, bounds.min, bounds.max));
 }

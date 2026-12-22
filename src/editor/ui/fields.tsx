@@ -66,7 +66,7 @@ export type DraftStep = (draft: string, key: StepKey, mods: { shift: boolean; al
  * persona ha escrito, un cambio externo del valor no pisa el texto (`nextDraft`). `step` activa ↑/↓, que confirman
  * como Enter.
  */
-export function useDraft(value: string, onCommit: DraftCommit, options?: { step?: DraftStep }) {
+export function useDraft(value: string, onCommit: DraftCommit, options?: { step?: DraftStep; stepCommit?: DraftCommit }) {
   const [draft, setDraftState] = useState(value);
   // Refs: el efecto y los manejadores leen siempre lo último sin depender del cierre de un render anterior.
   const draftRef = useRef(value);
@@ -92,8 +92,14 @@ export function useDraft(value: string, onCommit: DraftCommit, options?: { step?
     },
     onBlur: () => {
       focusedRef.current = false;
-      // Lo último que se ve ya salió con ↑/↓: no se reenvía; el siguiente valor guardado lo sincroniza.
-      if (pendingRef.current !== null && draftRef.current === pendingRef.current) return;
+      // Lo último que se ve ya salió con ↑/↓: no se reenvía. Se muestra el guardado y su confirmación lo actualiza;
+      // si el servidor acotó o rechazó el paso (opacidad > 100), el campo ya enseña lo que hay de verdad.
+      if (pendingRef.current !== null && draftRef.current === pendingRef.current) {
+        pendingRef.current = null;
+        baseRef.current = value;
+        setDraft(value);
+        return;
+      }
       const next = draftAfterBlur(draftRef.current, value, onCommit);
       if (next === value) baseRef.current = value;
       setDraft(next);
@@ -112,7 +118,8 @@ export function useDraft(value: string, onCommit: DraftCommit, options?: { step?
         // ↑/↓ son del campo: ni mueven el cursor al extremo ni la capa en el canvas.
         e.preventDefault();
         e.stopPropagation();
-        const accepted = onCommit(stepped) !== false;
+        // El paso se confirma aunque vuelva al valor guardado (↑ y ↓ antes de la primera confirmación).
+        const accepted = (options.stepCommit ?? onCommit)(stepped) !== false;
         const shown = accepted ? stepped : value;
         pendingRef.current = accepted ? stepped : null;
         baseRef.current = shown;
@@ -182,8 +189,8 @@ export function TextArea({ value, onCommit }: { value: string; onCommit: (v: str
 }
 
 /** ↑/↓ de un campo numérico (`stepDraft`). */
-const numberStep = (stored: string, fallback?: string, min?: number): DraftStep => (draft, key, mods) =>
-  stepDraft(draft, stored, fallback, key, mods, min);
+const numberStep = (stored: string, fallback?: string, bounds?: { min?: number; max?: number }): DraftStep => (draft, key, mods) =>
+  stepDraft(draft, stored, fallback, key, mods, bounds);
 
 /** Atributos de `spinbutton`: `aria-valuenow` solo cuando lo mostrado es un número (no una `$variable`). */
 const spinProps = (draft: string, min?: number) => {
@@ -201,6 +208,8 @@ export function NumberInput({
   icon,
   suffix,
   clearable = false,
+  min,
+  max,
 }: {
   label: string;
   value: NumValue | undefined;
@@ -215,6 +224,9 @@ export function NumberInput({
   suffix?: string;
   /** Vaciar el campo quita la propiedad (`onCommit(null)`); sin esto, el vacío se rechaza. */
   clearable?: boolean;
+  /** Límites de ↑/↓ (lo que el consumidor acota igualmente al guardar, p. ej. opacidad 0–100). */
+  min?: number;
+  max?: number;
 }) {
   const stored = value === undefined ? "" : String(value);
   const draft = useDraft(
@@ -224,9 +236,9 @@ export function NumberInput({
       const next = numberCommit(v, stored, clearable);
       return next !== undefined && onCommit(next) !== false;
     },
-    { step: numberStep(stored, placeholder) },
+    { step: numberStep(stored, placeholder, { min, max }), stepCommit: (v) => onCommit(Number(v)) !== false },
   );
-  const spin = spinProps(draft.value);
+  const spin = spinProps(draft.value, min);
   if (box) {
     return (
       <BoxField prefix={icon ? undefined : label} icon={icon} suffix={suffix} title={title}>
@@ -269,7 +281,12 @@ export function SizeInput({
       if (n === null || n < 0 || String(n) === shown) return false;
       onCommit(n);
     },
-    { step: numberStep(shown, undefined, 0) },
+    {
+      step: numberStep(shown, undefined, { min: 0 }),
+      stepCommit: (v) => {
+        onCommit(Number(v));
+      },
+    },
   );
   const spin = spinProps(draft.value, 0);
   const tip = noFill ? "Modo de tamaño: fijo o ajustar al contenido" : "Modo de tamaño: fijo, llenar el contenedor o ajustar al contenido";

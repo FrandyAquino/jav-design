@@ -15,11 +15,12 @@ test("parseNumValueDraft conserva una $variable", () => {
 });
 
 // #17: ↑/↓ ±1, Mayús ±10, Alt ±0,1 sin ruido de coma flotante y sin bajar del mínimo (W/H ≥ 0).
-test("stepNumber: pasos por modificador, redondeo y mínimo", () => {
+test("stepNumber: pasos por modificador, redondeo y límites", () => {
   assert.equal(stepNumber(10, "ArrowUp", {}), 11);
   assert.equal(stepNumber(10, "ArrowDown", { shift: true }), 0);
   assert.equal(stepNumber(0.2, "ArrowUp", { alt: true }), 0.3);
   assert.equal(stepNumber(4, "ArrowDown", { shift: true }, 0), 0);
+  assert.equal(stepNumber(100, "ArrowUp", {}, 0, 100), 100);
 });
 
 // #16: el vacío o un texto inválido no cambian el documento; solo un campo `clearable` (gap) quita la propiedad.
@@ -32,11 +33,10 @@ test("numberCommit: rechaza vacío e inválido salvo vacío en clearable; sin ca
   assert.equal(numberCommit("$gap", "8", false), "$gap");
 });
 
-// #17: ↑/↓ no sustituyen una $variable escrita ni un campo vaciado; un gap sin fijar arranca desde su 0 efectivo.
-test("stepDraft: respeta $variable y vacío escritos; arranca del valor efectivo si no hay guardado", () => {
-  assert.equal(stepDraft("$heading", "16", undefined, "ArrowUp", {}), null);
-  assert.equal(stepDraft("", "16", undefined, "ArrowUp", {}), null);
+// #17: ↑/↓ no sustituyen lo escrito que no es un número ($variable, vaciado, padding «12 24»); un gap sin fijar
+// arranca desde su 0 efectivo.
+test("stepDraft: solo ajusta un número escrito o un campo sin valor guardado", () => {
+  assert.equal(stepDraft("16", "16", undefined, "ArrowUp", {}), "17");
+  for (const typed of ["$heading", "", "12 24"]) assert.equal(stepDraft(typed, "8", undefined, "ArrowUp", {}), null, typed);
   assert.equal(stepDraft("", "", "0", "ArrowUp", {}), "1");
-  assert.equal(stepDraft("abc", "16", undefined, "ArrowDown", {}), "15");
-  assert.equal(stepDraft("16 8", "16 8", "0", "ArrowUp", {}), null);
 });

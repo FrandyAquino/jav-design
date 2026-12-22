@@ -118,7 +118,7 @@ function PaddingInput({ value, onCommit }: { value: NodeProps["padding"]; onComm
       return false;
     },
     // ↑/↓ solo con un valor único (compuesto: no hay un número que ajustar); padding nunca baja de 0.
-    { step: (d, key, mods) => stepDraft(d, text, "0", key, mods, 0) },
+    { step: (d, key, mods) => stepDraft(d, text, "0", key, mods, { min: 0 }) },
   );
   const now = parseNumberDraft(draft.value);
   return (
