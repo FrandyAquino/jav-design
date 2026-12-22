@@ -39,6 +39,7 @@ Inicio visual con miniaturas reales y carga acotada implementado localmente: [ga
 
 ## Ya hecho (referencia)
 
+- [x] Abrir los proyectos nuevos sin cuenta regresiva, agilizar el análisis del Crítico y verificar las escrituras consecutivas del autoguardado. Implementación en `a44a00ec`.
 - [x] Frames, rect, elipse, texto, imagen, icono, instancias; auto layout (dirección, gap, padding, align, justify, wrap).
 - [x] Componentes con overrides, desvincular, restablecer, ir al principal.
 - [x] Variables color/número/texto con `$nombre`.
