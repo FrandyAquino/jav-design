@@ -61,6 +61,50 @@ test("conflicto con keep, replace y rename", () => {
   assert.ok(VARIABLE_NAME.test("color.primary-3"));
 });
 
+test("rename: un alias igual se copia si su destino se renombra, en cualquier orden (#28)", () => {
+  const target = doc({ brand: color("#f00"), semantic: color("$brand"), button: color("$semantic"), other: color("$plain"), plain: color("#eee") });
+  const source = { variables: { brand: color("#00f"), semantic: color("$brand"), button: color("$semantic"), other: color("$plain"), plain: color("#eee") }, themes: [] };
+  const names = ["brand", "semantic", "button", "other", "plain"];
+  for (const order of [names, [...names].reverse()]) {
+    const m = mergeVariables(target, source, order, "rename");
+    assert.deepEqual(m.variables, { "brand-2": color("#00f"), "semantic-2": color("$brand-2"), "button-2": color("$semantic-2") }, order.join(","));
+    assert.deepEqual(Object.fromEntries(m.renamed), { brand: "brand-2", semantic: "semantic-2", button: "button-2" });
+    assert.deepEqual(m.conflicts.map((c) => c.name), ["brand"], "solo se pregunta por la que choca de verdad");
+    // Sin renombres no hay nada que copiar.
+    assert.deepEqual(mergeVariables(target, source, order, "keep").variables, {});
+    assert.deepEqual(mergeVariables(target, source, order, "replace").variables, { brand: color("#00f") });
+  }
+});
+
+test("rename: también cuenta el alias de un valor por modo (#28)", () => {
+  const themed: Variable = { type: "color", value: "#fff", axis: "modo", values: { oscuro: "$brand" } };
+  const target = doc({ brand: color("#f00"), surface: themed }, [MODE]);
+  const m = mergeVariables(target, { variables: { surface: themed, brand: color("#00f") }, themes: [MODE] }, ["surface", "brand"], "rename");
+  assert.deepEqual(m.variables, { "brand-2": color("#00f"), "surface-2": { ...themed, values: { oscuro: "$brand-2" } } });
+});
+
+test("rename con vínculo: un alias propio igual se actualiza en su sitio y uno ajeno se copia (#28)", () => {
+  const source = { variables: { brand: color("#00f"), semantic: color("$brand") }, themes: [] };
+  const target = doc({ brand: color("#f00"), semantic: color("$brand") });
+  const mine = mergeVariables(target, source, ["semantic", "brand"], "rename", { owned: ["semantic"] });
+  assert.deepEqual(mine.variables, { "brand-2": color("#00f"), semantic: color("$brand-2") });
+  assert.equal(mine.renamed.has("semantic"), false);
+  const foreign = mergeVariables(target, source, ["semantic", "brand"], "rename", { owned: [] });
+  assert.deepEqual(foreign.variables, { "brand-2": color("#00f"), "semantic-2": color("$brand-2") });
+  assert.deepEqual(new Set(foreign.owned), new Set(["brand-2", "semantic-2"]));
+});
+
+test("rename con vínculo: un alias renombrado en otra pasada sigue a un renombre nuevo (#28)", () => {
+  const target = doc({ brand: color("#f00"), semantic: color("#0f0"), "semantic-2": color("$brand") });
+  const source = { variables: { brand: color("#00f"), semantic: color("$brand") }, themes: [] };
+  const link = { owned: ["semantic-2"], renamed: { semantic: "semantic-2" } };
+  for (const names of [["semantic", "brand"], ["brand", "semantic"]]) {
+    const m = mergeVariables(target, source, names, "rename", link);
+    assert.deepEqual(m.variables, { "brand-2": color("#00f"), "semantic-2": color("$brand-2") }, names.join(","));
+  }
+  assert.deepEqual(mergeVariables(target, source, ["semantic", "brand"], "keep", link).variables, {});
+});
+
 test("rename: una nueva del origen no pisa a la recién renombrada (en ambos órdenes)", () => {
   const target = doc({ x: color("#f00") });
   const source = { variables: { x: color("#00f"), "x-2": color("#0f0") }, themes: [] };
