@@ -394,27 +394,51 @@ test("un fallo de escritura conserva el cambio pendiente y Reintentar guarda la 
   assert.equal(JSON.parse(await readFile(file, "utf8")).name, "Cambio local");
 });
 
-test("terminar una escritura antigua nunca confirma la edición siguiente", async t => {
-  const { DocumentSerializer, serializeDocumentSync } = await import("../../../src/server/storage/docSerializer.ts");
-  const s = await store();
-  const id = s.active;
-  const initial = await s.get(id);
-  const info = { agent:"Tú", summary:"Edición", nodeIds:[] };
-  let signalStarted!: () => void, release!: () => void;
-  const started = new Promise<void>(resolve => { signalStarted = resolve; });
-  const gate = new Promise<void>(resolve => { release = resolve; });
-  const slow = t.mock.method(DocumentSerializer.prototype, "serialize", async (doc: JavDocument) => {
-    signalStarted();
-    await gate;
-    return serializeDocumentSync(doc);
+function gate() {
+  let release!: () => void;
+  const promise = new Promise<void>(resolve => { release = resolve; });
+  return { promise, release };
+}
+
+for (const queued of [false, true]) {
+  test(queued ? "flush espera el segundo autoguardado si ya está en cola" : "terminar una escritura antigua nunca confirma la edición siguiente", async t => {
+    const { DocumentSerializer, serializeDocumentSync } = await import("../../../src/server/storage/docSerializer.ts");
+    const s = await store();
+    const id = s.active;
+    const initial = await s.get(id);
+    const info = { agent: "Tú", summary: "Edición", nodeIds: [] };
+    const onDisk = async () => JSON.parse(await readFile(join(dir, id + ".jav"), "utf8")).name;
+    const states: string[] = [];
+    s.on("saveStatus", key => states.push(s.saveStatus(key)));
+    // El tiempo real de escribir «Uno» puede superar los 250 ms del autoguardado de «Dos».
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const started = gate(), finish = gate();
+    const slow = t.mock.method(DocumentSerializer.prototype, "serialize", async (doc: JavDocument) => {
+      started.release();
+      await finish.promise;
+      return serializeDocumentSync(doc);
+    });
+    await s.commit(id, { ...initial, name: "Uno" }, info);
+    const saving = s.flush();
+    await started.promise;
+    try {
+      await s.commit(id, { ...initial, name: "Dos" }, info);
+      if (queued) t.mock.timers.tick(250);
+      assert.equal(s.saveStatus(id), "pending");
+    } finally {
+      slow.mock.restore();
+      finish.release();
+    }
+    await saving;
+    if (!queued) {
+      assert.equal(s.saveStatus(id), "pending");
+      assert.deepEqual(states, []);
+      assert.equal(await onDisk(), "Uno");
+      assert.equal((await s.get(id)).name, "Dos");
+      await s.flush();
+    }
+    assert.equal(s.saveStatus(id), "saved");
+    assert.deepEqual(states, ["saved"]);
+    assert.equal(await onDisk(), "Dos");
   });
-  await s.commit(id, {...initial, name:"Uno"}, info);
-  const saving = s.flush();
-  await started;
-  try { await s.commit(id, {...initial, name:"Dos"}, info); }
-  finally { slow.mock.restore(); release(); }
-  await saving;
-  assert.equal(s.saveStatus(id), "pending");
-  await s.flush();
-  assert.equal(s.saveStatus(id), "saved");
-});
+}

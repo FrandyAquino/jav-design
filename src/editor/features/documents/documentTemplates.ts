@@ -10,12 +10,7 @@ export const TEMPLATES = [
 export type Template = typeof TEMPLATES[number]["id"];
 export interface CreatedProject {
   id: string;
-  name: string;
   template: Template;
-  kit: string;
-  size: string;
-  startedAt: number;
-  confirmedAt: number;
 }
 
 export function templateSize(template: Template) {

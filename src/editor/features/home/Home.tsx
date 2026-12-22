@@ -12,7 +12,6 @@ import { startPresentation } from "../../state/presentation.ts";
 import { HomePanels, HomeSidebar } from "./HomePanels.tsx";
 import { calendarDay, savedLabel, timelineItems, timelineWindow, type Range } from "./timelineModel.ts";
 import type { CreatedProject } from "../documents/documentTemplates.ts";
-import { CreatedToast, CreationBoard, useCreatedProject } from "./ProjectCreation.tsx";
 import { Timeline } from "./Timeline.tsx";
 import { useHomeSummary } from "./useHomeSummary.ts";
 import type { SystemImport } from "./HomeSystems.tsx";
@@ -83,11 +82,10 @@ export default function Home({ onClose, onOpenLibraries }: { onClose: () => void
   const [duplicating, setDuplicating] = useState(false);
   const summary = useHomeSummary(documents, connected && hasDocument && view !== "systems");
   const [message, setMessage] = useState<string | null>(null);
-  const { project, start, dismiss, prepared } = useCreatedProject(setMessage);
-  const newId = project?.id;
-  const items = useMemo(() => timelineItems(newId ? documents.filter(doc => doc.id !== newId) : documents), [documents, newId]);
-  const term = view === "recent" && !project ? query.trim() : "";
-  const lookup = useProjectSearch(documents, today, connected && view === "recent" && !project, term, !!input.trim(), items, range);
+  const [createdId, setCreatedId] = useState<string | null>(null);
+  const items = useMemo(() => timelineItems(documents), [documents]);
+  const term = view === "recent" ? query.trim() : "";
+  const lookup = useProjectSearch(documents, today, connected && view === "recent", term, !!input.trim(), items, range);
   const data = useMemo(() => timelineWindow(items, today, range), [items, today, range]);
   const searchWindow = lookup.searchWindow ?? data;
   const selected = Math.max(0, data.visible.findIndex(item => item.id === (selection ?? recent[0]?.id)));
@@ -147,13 +145,40 @@ export default function Home({ onClose, onOpenLibraries }: { onClose: () => void
     return () => clearTimeout(timer);
   }, [pending, docId, hasDocument, connected, serverError]);
 
+  // Crear ya activa el documento. El snapshot puede llegar antes o después del RPC.
+  const createdActive = hasDocument && docId === createdId;
+  useLayoutEffect(() => {
+    if (!createdId) return;
+    const stay = () => setCreatedId(null);
+    if (!connected) {
+      stay();
+      setMessage("Se creó el archivo. Revisa Proyectos para abrirlo cuando esté disponible.");
+      return;
+    }
+    if (document.hidden || !document.hasFocus()) { stay(); return; }
+    if (createdActive) { onClose(); return; }
+    search.current?.focus({ preventScroll: true });
+    const hide = () => { if (document.hidden) stay(); };
+    window.addEventListener("blur", stay);
+    document.addEventListener("visibilitychange", hide);
+    const timer = setTimeout(() => {
+      stay();
+      setMessage("Se creó el proyecto, pero no se confirmó la apertura. Puedes buscarlo en Proyectos.");
+    }, 10_000);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("blur", stay);
+      document.removeEventListener("visibilitychange", hide);
+    };
+  }, [createdId, createdActive, connected, onClose]);
+
   const recentRows = useMemo(() => projectRows(documents, recent, "", "recent"), [documents, recent]);
   // La demo inicial sigue disponible en Proyectos, pero no cuenta como trabajo de la persona.
   const welcome = starter && documents.length === 1 && !recent.length;
   const pinned = welcome ? [] : pins ? pins.map(id => documents.find(item => item.id === id)).filter(item => item !== undefined) : recentRows.slice(0, 3);
   const pinnedIds = pins ? pinned.map(item => item.id) : [];
   const timeline = view === "recent";
-  const preparing = !!project && !project.ready;
+  const preparing = createdId !== null;
   const busy = systemBusy || preparing || !!pending || !!creating || projectCreating || uncertain || duplicating || importing;
   const waitForDocument = (next: NonNullable<typeof pending>) => {
     pendingRef.current = next;
@@ -207,23 +232,9 @@ export default function Home({ onClose, onOpenLibraries }: { onClose: () => void
       setLastKit(last);
       setMessage(null);
       changeView("recent");
-      setSelection(null);
-      start(created);
+      setSelection(created.id);
+      setCreatedId(created.id);
     },
-  };
-  const stay = () => {
-    if (project) setSelection(project.id);
-    dismiss();
-  };
-  const openCreated = () => {
-    const state = useEditor.getState();
-    if (!project?.ready || !state.connected || state.docId !== project.id || !state.doc) {
-      setMessage("Cambió el documento activo. Puedes abrir el nuevo desde Proyectos.");
-      dismiss();
-      return;
-    }
-    dismiss();
-    onClose();
   };
   const showAfterSwitch = useRef(false);
   const newProject = () => {
@@ -274,23 +285,18 @@ export default function Home({ onClose, onOpenLibraries }: { onClose: () => void
     lookup.reset();
   };
   const activateSearch = () => {
-    if (view !== "recent" || busy || project || input.trim()) { search.current?.select(); return; }
+    if (view !== "recent" || busy || input.trim()) { search.current?.select(); return; }
     lookup.rewind();
     lookup.setPalette(true);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.defaultPrevented || event.nativeEvent.isComposing) return;
     const target = event.target as HTMLElement;
-    if (project && event.key === "Escape") {
+    if (preparing && event.key === "Escape") {
       event.preventDefault();
-      stay();
+      setCreatedId(null);
       search.current?.focus();
       return;
-    }
-    if (project?.ready) {
-      if (event.repeat || ["Shift", "Control", "Meta", "Alt"].includes(event.key)) return;
-      if (event.key === "Enter" && target === search.current) { event.preventDefault(); openCreated(); return; }
-      if (event.key !== "Tab" && !target.closest("[data-project-created], [data-creation-board]")) stay();
     }
     if (target.closest(".jav-popover") || root.current?.querySelector('.jav-popover[data-state="open"], dialog[open]')) return;
     if ((event.metaKey || event.ctrlKey) && !event.altKey) {
@@ -298,7 +304,7 @@ export default function Home({ onClose, onOpenLibraries }: { onClose: () => void
       if (action) { event.preventDefault(); if (!event.repeat) action(); }
       return;
     }
-    if (timeline && !project && !busy && (input || lookup.palette) && event.key === "Escape") {
+    if (timeline && !busy && (input || lookup.palette) && event.key === "Escape") {
       event.preventDefault(); clearSearch(); return;
     }
     if (timeline && target === search.current && term && !busy && term === input.trim()) {
@@ -317,7 +323,7 @@ export default function Home({ onClose, onOpenLibraries }: { onClose: () => void
         return;
       }
     }
-    if (timeline && !lookup.palette && !project && !welcome && !input && !busy && data.visible.length) {
+    if (timeline && !lookup.palette && !welcome && !input && !busy && data.visible.length) {
       if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
         event.preventDefault();
         select(Math.min(data.visible.length - 1, Math.max(0, selected + (event.key === "ArrowLeft" ? 1 : -1))));
@@ -361,19 +367,14 @@ export default function Home({ onClose, onOpenLibraries }: { onClose: () => void
   const subtitle = term ? lookup.loading ? "Buscando en los proyectos…" : matching
     ? `${matching} de ${count} coinciden con «${term}» · ordenados por fecha`
     : `Ningún proyecto coincide con «${term}»`
-    : project ? (project.ready ? `${count} en este equipo · «${project.name}» se creó ahora`
-    : `Creando «${project.name}» ${project.template === "blank" ? "en blanco" : "con " + project.kit}…`) : loading ? "Leyendo los proyectos guardados en este equipo…" : welcome ? "Crea tu primer proyecto · Jav Starter está en Todos los proyectos" : empty ? "Aún no hay proyectos en este equipo · crea uno o importa un archivo .jav"
+    : preparing ? "Abriendo el nuevo proyecto…" : loading ? "Leyendo los proyectos guardados en este equipo…" : welcome ? "Crea tu primer proyecto · Jav Starter está en Todos los proyectos" : empty ? "Aún no hay proyectos en este equipo · crea uno o importa un archivo .jav"
     : count + " en este equipo" + (latest ? " · el último lo guardaste " + savedLabel(latest.updatedAt, today).replace(", ", " a las ").toLowerCase() : "");
   const leave = (action: () => void) => { onClose(); requestAnimationFrame(action); };
   return <div ref={root} role="dialog" aria-modal="true" aria-labelledby="jav-home-title" data-jav-home="" onKeyDown={onKeyDown} data-sidebar={!collapsed} className={`${styles.root} ${workspace.theme}`}
-    onClickCapture={event => {
-      if (project?.ready && !(event.target as Element).closest("[data-project-created], [data-creation-board]")) stay();
-    }}
     onDragOver={event => { event.preventDefault(); event.stopPropagation(); }}
     onDrop={event => {
       event.preventDefault(); event.stopPropagation();
       if (!root.current?.querySelector("dialog[open]") && connected && !busy && event.dataTransfer.files.length) {
-        dismiss();
         if (view === "systems") setSystemImport({ files: [...event.dataTransfer.files] });
         else void importDocumentFiles([...event.dataTransfer.files], "drop");
       }
@@ -390,10 +391,10 @@ export default function Home({ onClose, onOpenLibraries }: { onClose: () => void
       <main ref={main} className={styles.main} inert={lookup.palette}>
         <div className={styles.content} data-view={view}>
           <div className={styles.heading}>
-            <div><h1 id="jav-home-title">{COPY[view].title}</h1><p>{view === "recent" ? subtitle : view === "projects" ? librarySubtitle : systemSubtitle || "Leyendo sistemas y kits…"}</p></div>
+            <div><h1 id="jav-home-title">{COPY[view].title}</h1><p aria-live={timeline && !term ? "polite" : "off"}>{timeline ? subtitle : view === "projects" ? librarySubtitle : systemSubtitle || "Leyendo sistemas y kits…"}</p></div>
             <div className={styles.primaryActions}>
               <div className={styles.search} data-filtering={!!term} data-focus={searchFocus} onPointerDown={() => setSearchFocus(true)}><Search size={16} />
-                <input ref={search} onClick={() => { if (!input && timeline) activateSearch(); }} maxLength={120} onFocus={() => { if (project?.ready) stay(); }} readOnly={preparing || projectCreating} aria-label={view === "systems" ? "Buscar sistemas de diseño" : "Buscar documentos"} value={input} onChange={event => { setQuery(event.target.value); lookup.rewind(); }}
+                <input ref={search} onClick={() => { if (!input && timeline) activateSearch(); }} maxLength={120} readOnly={preparing || projectCreating} aria-label={view === "systems" ? "Buscar sistemas de diseño" : "Buscar documentos"} value={input} onChange={event => { setQuery(event.target.value); lookup.rewind(); }}
                   placeholder={view === "systems" ? "Buscar sistemas o kits" : loading ? "Buscar proyectos" : !documents.length ? "Nada que buscar todavía" : "Buscar en " + count} />
                 {term && <span role="status" className={styles.badge} data-hit={!!matching}>{matching ? <Sparkles size={12} /> : <Ban size={12} />}{lookup.loading ? "Buscando…" : matching ? matching + (matching === 1 ? " resultado" : " resultados") + (!lookup.model.complete ? " · parcial" : "") : "Sin resultados"}</span>}
                 {input ? <button type="button" aria-label="Limpiar búsqueda" onClick={clearSearch}><X size={14} /></button> : <kbd>⌘K</kbd>}
@@ -411,7 +412,7 @@ export default function Home({ onClose, onOpenLibraries }: { onClose: () => void
           {uncertain && <Button size="sm" variant="secondary" onClick={() => { changeView("projects"); setUncertain(false); }}>Revisar proyectos antes de volver a crear</Button>}
 
           {timeline ? <>
-            <Timeline creation={project && <CreationBoard project={project} updatedAt={documents.find(item => item.id === project.id)?.updatedAt} prepared={prepared} onOpen={openCreated} />}
+            <Timeline
               results={term ? { query: term, hits: lookup.hits, cursor: lookup.position, open: openHit } : undefined}
               data={searchWindow} today={today} selected={selected} select={select} range={lookup.activeRange} changeRange={value => { if (term) lookup.filterRange(value); else setRange(value); setSelection(null); }}
               details={summary.summary?.projects} loading={loading} empty={empty && !term} busy={busy || !connected} pinned={pinnedIds} togglePin={togglePin}
@@ -434,6 +435,5 @@ export default function Home({ onClose, onOpenLibraries }: { onClose: () => void
       {timeline && <SearchLayers state={lookup} recent={recentRows} today={today} apply={applySearch}
         clear={clearSearch} open={id => open(id)} create={newProject} disabled={busy || !connected} />}
     </div>
-    {project?.ready && <CreatedToast project={project} onOpen={openCreated} onStay={() => { stay(); search.current?.focus({ preventScroll: true }); }} />}
   </div>;
 }

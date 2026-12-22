@@ -2,6 +2,10 @@
 
 Documento autoritativo de esta área, movido desde `AGENTS.md` (que conserva el resumen, las reglas transversales y la seguridad). Si cambias el área, actualiza este archivo en el mismo cambio.
 
+## Autoguardado de ediciones consecutivas
+
+Si se edita el mismo documento durante una escritura, el estado sigue pendiente hasta que se publique la revisión nueva. Si ya venció su temporizador de autoguardado, `flush()` también espera esa escritura en cola. Las pruebas controlan el temporizador de 250 ms y comprueban el estado y el contenido real del archivo en ambos órdenes.
+
 ## Inicio y línea de tiempo
 
 La pantalla en `src/editor/features/home/` solicita `getHomeSummary` al recibir el listado del editor. Los cambios de búsqueda, intervalo y selección son locales. La galería monta 24 proyectos por tanda. La línea de tiempo monta hasta tres grupos con un máximo de cuatro portadas por pila y conserva la selección durante la navegación por teclado. Las miniaturas mantienen su caché de 6 MiB y el límite de dos solicitudes simultáneas. El editor usa Inter Tight local en esta pantalla.

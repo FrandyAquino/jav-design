@@ -60,7 +60,6 @@ export default function NewDocumentForm({ close, initialName = "Proyecto Jav", i
     if (request.current || locked || problem || !useEditor.getState().connected) return;
     const controller = new AbortController();
     request.current = controller;
-    const startedAt = performance.now();
     setPending(true);
     setError(null);
     onPendingChange?.(true);
@@ -81,14 +80,14 @@ export default function NewDocumentForm({ close, initialName = "Proyecto Jav", i
     request.current = null;
     onPendingChange?.(false);
     close();
-    if (onCreated) onCreated({ id, name: name.trim(), template, kit, size, startedAt, confirmedAt: performance.now() });
+    if (onCreated) onCreated({ id, template });
     else window.dispatchEvent(new CustomEvent("jav:open-editor", { detail: { docId: id } }));
   }
 
   return <form className={`${css.form} ${workspace.theme}`} aria-busy={pending} onSubmit={event => { event.preventDefault(); void submit(); }}>
     <div className={css.fields}>
       <div className={css.heading}><h2>Nuevo documento</h2>
-        <p>{pending ? "No cierres Jav Design mientras se crea" : hint}</p>
+        <p role="status">{pending ? template === "blank" ? "Creando el lienzo…" : `Copiando ${kit}…` : hint}</p>
       </div>
       <div className={css.name}>
         <FilePlus size={16} aria-hidden />
@@ -105,10 +104,6 @@ export default function NewDocumentForm({ close, initialName = "Proyecto Jav", i
           }} />
         <span title={template === "blank" ? undefined : "Tamaño del ejemplo del kit"}>{size}</span>
       </div>
-      {pending && <div role="status" className={css.progress}>
-        <div className={css.track}><i /></div>
-        <span>{template === "blank" ? "Creando el lienzo…" : `Copiando ${kit}…`}</span><span>1 de 3</span>
-      </div>}
       {message && <p id={issueId} role="alert" className={css.error}>{message}</p>}
       <TemplateOptions selected={template} select={setTemplate} locked={locked} />
     </div>

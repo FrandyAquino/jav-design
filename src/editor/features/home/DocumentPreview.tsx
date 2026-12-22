@@ -4,7 +4,7 @@ import { loadHomePreview, type HomePreview, type PreviewInfo } from "./previewCl
 import { useEditor } from "../../state/store.ts";
 import styles from "./DocumentPreview.module.css";
 
-export interface DocumentPreviewProps { docId?: string; kitId?: string; updatedAt?: string; featured?: boolean; cover?: boolean; className?: string; onSettled?: (docId: string) => void; onInfo?: (info: PreviewInfo) => void }
+export interface DocumentPreviewProps { docId?: string; kitId?: string; updatedAt?: string; featured?: boolean; cover?: boolean; className?: string; onInfo?: (info: PreviewInfo) => void }
 let font: Promise<string> | undefined;
 function embeddedFont() {
   return font ??= fetch(interUrl, { signal: AbortSignal.timeout(5000) }).then(response => { if (!response.ok) throw new Error("Fuente no disponible"); return response.blob(); }).then(blob => new Promise<string>((resolve, reject) => {
@@ -13,7 +13,7 @@ function embeddedFont() {
 }
 
 /** Read-only, network-isolated rendering of a real source frame; never enters the canvas/store. */
-export const DocumentPreview = memo(function DocumentPreview({ docId, kitId, updatedAt = "", featured = false, cover = false, className = "", onSettled, onInfo }: DocumentPreviewProps) {
+export const DocumentPreview = memo(function DocumentPreview({ docId, kitId, updatedAt = "", featured = false, cover = false, className = "", onInfo }: DocumentPreviewProps) {
   const host = useRef<HTMLDivElement>(null);
   const connected = useEditor(state => state.connected);
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
@@ -58,10 +58,6 @@ export const DocumentPreview = memo(function DocumentPreview({ docId, kitId, upd
     onInfo({ pages, activePage, pageCount, layers, componentCount });
   }, [preview, onInfo]);
   const status = current?.error || !connected && !preview ? "error" : preview?.empty ? "empty" : preview?.html ? "ready" : preview ? "limited" : "loading";
-  useEffect(() => {
-    if (!docId || status === "loading" || (status === "ready" && loadedKey !== key)) return;
-    onSettled?.(docId);
-  }, [docId, status, loadedKey, key, onSettled]);
   // Las tarjetas casi cuadradas recortan el extremo derecho de un lienzo apaisado. Una
   // barra o un componente muy bajo conserva su proporción en lugar de ampliarse en exceso.
   const fitWidth = preview ? size.width / preview.width : 1;
