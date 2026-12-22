@@ -27,7 +27,8 @@ import { nodeEl } from "../../lib/dom.ts";
 import { useFontStatus } from "../../services/fonts.ts";
 import { sendOps } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
-import { ColorInput, Grid, NumberInput, Section, Segmented, SelectInput, Switch, TextArea } from "../../ui/fields.tsx";
+import { ColorInput, Grid, NumberInput, Section, Segmented, SelectInput, Switch, TextArea, useDraft } from "../../ui/fields.tsx";
+import { parseNumberDraft } from "../../ui/numberDraft.ts";
 import { FontPicker } from "./FontPicker.tsx";
 import { LinkField } from "./LinkField.tsx";
 import { clampLines, fitLines, statusLine, toggleDecoration, weightOptions, type Decoration } from "./textSectionModel.ts";
@@ -273,35 +274,22 @@ function LinesInput({ value, onCommit }: { value: number; onCommit: (n: number) 
 }
 
 function LinesDraft({ value, onCommit }: { value: number; onCommit: (n: number) => void }) {
-  const [draft, setDraft] = useState(String(value));
-  useEffect(() => setDraft(String(value)), [value]);
-  const save = () => {
-    const n = Number.parseFloat(draft);
-    if (!Number.isFinite(n)) return setDraft(String(value));
-    const next = clampLines(n);
-    setDraft(String(next));
-    if (next !== value) onCommit(next);
-  };
+  const draft = useDraft(
+    String(value),
+    (raw) => {
+      const n = parseNumberDraft(raw);
+      if (n === null || clampLines(n) === value) return false;
+      onCommit(clampLines(n));
+    },
+    { step: (raw, key) => String(clampLines((parseNumberDraft(raw) ?? value) + (key === "ArrowUp" ? 1 : -1))) },
+  );
   return (
     <input
       aria-label="Máximo de líneas"
       inputMode="numeric"
-      value={draft}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={save}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") e.currentTarget.blur();
-        if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-          e.preventDefault();
-          const next = clampLines(value + (e.key === "ArrowUp" ? 1 : -1));
-          if (next !== value) onCommit(next);
-        }
-        if (e.key === "Escape") {
-          setDraft(String(value));
-          const el = e.currentTarget;
-          requestAnimationFrame(() => el.blur());
-        }
-      }}
+      role="spinbutton"
+      aria-valuenow={value}
+      {...draft}
       className="h-7 w-full min-w-0 rounded-md border border-transparent bg-field px-2 text-[12px] text-fg tabular-nums outline-none transition-colors duration-150 hover:border-line focus-visible:border-focus motion-reduce:transition-none"
     />
   );
