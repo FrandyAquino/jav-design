@@ -2,6 +2,7 @@ name: CI
 
 on:
   pull_request:
+  merge_group:
   push:
     branches: [main]
 
@@ -9,45 +10,108 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
+  policy:
+    name: Workflows y dependencias
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.22.2
+          package-manager-cache: false
+      - name: Validar los flujos de GitHub Actions
+        run: |
+          archive="$RUNNER_TEMP/actionlint.tar.gz"
+          curl -fsSL --retry 3 https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz -o "$archive"
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint"
+      - name: Rechazar avisos graves nuevos en las dependencias
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: |
+          git diff --check "$BASE" HEAD
+          node scripts/ci/dependencies.ts "$BASE"
+
   check:
     name: typecheck · test · eval · bundle · lint
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     timeout-minutes: 30
     env:
-      # Electron solo hace falta para empaquetar escritorio, no para estas comprobaciones.
       ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24
+          node-version: 24.22.2
           cache: npm
-
       - run: npm ci
-
-      # Las pruebas con Chrome real se saltan cuando `findChrome` no encuentra el navegador. El runner trae Chrome
-      # en el PATH; se oculta para que `npm test` siga siendo solo unitario (sin navegador ni red).
-      - name: Ocultar Chrome del runner
-        run: |
-          for name in google-chrome google-chrome-stable chromium chromium-browser; do
-            for path in $(which -a "$name" 2>/dev/null); do sudo rm -f "$path"; done
-          done
-          ! command -v google-chrome && ! command -v chromium
-
+      - uses: ./.github/actions/chrome
       - run: npm run typecheck
-      # Las pruebas de punta a punta del CLI arrancan el servidor aislado con el editor compilado (dist/).
       - run: npm run build
-      - run: npm test
+      - name: Suite completa con Chrome y el editor compilado
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/tests.tap"
+          node --import tsx --import ./tests/helpers/freezeSharedRoots.ts --test --test-concurrency=2 --test-reporter=tap "tests/**/*.test.ts" | tee "$log"
+          # La única excepción en Linux es la prueba nativa de macOS, obligatoria en el otro runner.
+          grep -Eq '^ok [0-9]+ - de verdad \(macOS\).* # SKIP' "$log"
+          grep -qx '# skipped 1' "$log"
+          grep -qx '# todo 0' "$log"
       - run: npm run eval:design
-      - run: npx tsx scripts/check-bundle.ts
-      - run: npm run lint
+      - run: node --import tsx scripts/check-bundle.ts
+      # Deuda registrada en f56c5e5b. Solo se puede reducir este máximo.
+      - run: npm run lint -- --max-warnings=166
         env:
-          # El programa de tipos de todo el repo supera el heap de 2 GiB del runner; no cambia los límites de la app.
           NODE_OPTIONS: --max-old-space-size=4096
+
+  desktop:
+    name: Paquete y sandbox de macOS
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.22.2
+          cache: npm
+      - run: npm ci
+      - name: Exigir la prueba nativa del sandbox
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/sandbox.tap"
+          node --import tsx --test --test-reporter=tap tests/scripts/factory/sandbox.test.ts | tee "$log"
+          grep -Eq '^ok [0-9]+ - de verdad \(macOS\)' "$log"
+          grep -qx '# skipped 0' "$log"
+          grep -qx '# todo 0' "$log"
+      - name: Verificar recursos, recibo y firma ad hoc sin publicar
+        run: npm run desktop:rebuild
+
+  browser:
+    uses: ./.github/workflows/performance.yml
+
+  required:
+    name: CI obligatoria
+    if: always()
+    needs: [policy, check, desktop, browser]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Exigir el éxito de cada trabajo, incluidos los que se hayan omitido o cancelado
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -e 'keys == ["browser", "check", "desktop", "policy"] and all(.[]; .result == "success")'

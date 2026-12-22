@@ -1,0 +1,15 @@
+name: Chrome for Testing
+description: Instala la versión de Linux usada al calibrar las pruebas de Jav
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        version=143.0.7499.40
+        archive="$RUNNER_TEMP/chrome.zip"
+        curl --fail --silent --show-error --location --retry 3 "https://storage.googleapis.com/chrome-for-testing-public/$version/linux64/chrome-linux64.zip" -o "$archive"
+        echo "149b71620aaf96d94f7500995aa58baabb7702e29c0a7cbef62d14a75f865068  $archive" | sha256sum --check
+        unzip -q "$archive" -d "$RUNNER_TEMP/chrome"
+        chrome="$RUNNER_TEMP/chrome/chrome-linux64/chrome"
+        "$chrome" --version | grep -F "$version"
+        echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"

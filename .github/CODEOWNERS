@@ -1,0 +1,10 @@
+# Proteger también el mecanismo que decide qué se valida y qué se empaqueta.
+/.github/ @FrandyAquino
+/.npmrc @FrandyAquino
+/package.json @FrandyAquino
+/package-lock.json @FrandyAquino
+/tsconfig.json @FrandyAquino
+/eslint.config.js @FrandyAquino
+/vite.config.ts @FrandyAquino
+/scripts/ @FrandyAquino
+/tests/ @FrandyAquino

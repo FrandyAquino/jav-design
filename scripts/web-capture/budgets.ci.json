@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "$comment": "NO CALIBRADO EN CI. Derivado mecánicamente de budgets.json (v2 local, F1-T10, 2026-12-04) con la regla inicial de F0 (spec 066 · D14, D15): ms ×2, puntuaciones −2 (mínimo 0) y los mismos nodos. En esta máquina no hay Chrome for Testing de Linux: ninguno de estos números se ha medido en `performance.yml` (Chrome for Testing 143.0.7499.40, ubuntu-22.04). Mientras tanto el paso de `performance.yml` es informativo (`continue-on-error: true`); al calibrar con la primera corrida de CI de v2, escribir aquí la evidencia y quitar `continue-on-error`. Nunca relajar sin ella. `defaults.requireTargetsImproved` (M6): cada región `target` estrictamente mejor que v1; CI corre `--extractor v1,auto` y la compara con el v1 de la misma corrida. Que no mejore es umbral (informativo mientras no esté calibrado); que falte la medida de un lado es integridad. Un fixture servido por v1 en `auto` por `preferV1` (tabla) cuenta como igual a v1.",
+  "$comment": "CI obligatoria con Chrome 143 en Ubuntu 22.04. Los topes de pseudo, formulario y fuente-propia corresponden a cinco ejecuciones de main del 17 al 22 de diciembre de 2026. Evidencia en docs/sprints/performance.md. Cada región objetivo debe mejorar frente a v1 en la misma corrida.",
   "defaults": {
     "requireTargetsImproved": true
   },
@@ -54,7 +54,7 @@
         "historial": 94.6
       },
       "maxTotalMs": 3600,
-      "maxNodes": 54,
+      "maxNodes": 64,
       "maxStageMs": {
         "editorImport": 3800
       }
@@ -106,7 +106,7 @@
         "acceso": 93.2
       },
       "maxTotalMs": 3700,
-      "maxNodes": 56,
+      "maxNodes": 57,
       "maxStageMs": {
         "editorImport": 3800
       }
@@ -119,7 +119,7 @@
         "parrafos": 89.1
       },
       "maxTotalMs": 3600,
-      "maxNodes": 50,
+      "maxNodes": 59,
       "maxStageMs": {
         "editorImport": 3800
       }

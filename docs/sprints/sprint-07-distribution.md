@@ -48,6 +48,8 @@ No se ejecutaron. Compilación cruzada, tests simulados y pases parciales nunca 
 
 ### Reconstruir y abrir un build identificado
 
+En cada PR, el runner de macOS ejecuta la prueba nativa del sandbox y `npm run desktop:rebuild` sin abrir la aplicación. Verifica recursos, recibo y firma ad hoc. El trabajo termina sin instalar, publicar ni acreditar la interfaz nativa.
+
 `npm run desktop:rebuild` reconstruye y verifica el artefacto generado; `npm run desktop:rebuild -- --open`
 abre su ejecutable exacto y espera hasta 30 s por servidor y renderer. `--timeout-ms 60000` amplía esa espera
 (máximo 120 s). `--verify-only` comprueba firma y recibo sin construir ni abrir. Este flujo supervisado requiere
