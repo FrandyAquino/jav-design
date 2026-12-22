@@ -171,6 +171,7 @@ function Suggestions({ id, entries, active, optionId }: { id: string; entries: C
       aria-label={SUGGESTIONS_LABEL}
       data-capture-suggestions=""
       data-jav-ignore=""
+      data-jav-own-wheel=""
       onMouseDown={(e) => e.preventDefault()}
       className="absolute top-[calc(100%+4px)] left-0 z-10 max-h-[296px] w-max max-w-[min(440px,calc(100vw-32px))] min-w-full overflow-y-auto rounded-[var(--radius-panel)] border border-line bg-panel p-1 shadow-[var(--jav-elevation-toolbar)]"
     >

@@ -74,12 +74,40 @@ export function statesSprint14({ rpc, expect, shotAs, out }: S8Ctx): Record<stri
       await shotAs(p, 's14-export-canvas');
     } },
     's14-overview': { about: 'Minimapa, navegación a raíz desmontada y vista general', timeout: 120000, run: async p => {
-      const name = 's14-overview'; await seed(p);
+      const name = 's14-overview', docId = await seed(p);
       expect(name, await p.eval<boolean>(`document.querySelector('[aria-label="Minimapa"] rect')!==null`), 'minimapa muestra raíces');
       await p.clickText('Vista general'); await shotAs(p, 's14-overview-open');
       await p.click('[aria-label="Vista general del documento"] button:last-child'); await p.wait(400);
       expect(name, await p.eval<boolean>(`!!document.querySelector('[data-jav-id="data-far"]')`), 'navegar materializa raíz distante');
       await p.click('[aria-label="Minimapa"]'); await shotAs(p, 's14-minimap');
+      // #20: la rueda sobre la lista desplaza la lista, no la cámara; ⌘/Ctrl sigue siendo zoom del lienzo.
+      await rpc('batch', { docId, ops: Array.from({ length: 20 }, (_, i) => ({ op: 'insert', node: { id: `ov-${i}`, type: 'frame', name: `Raíz ${i + 1}`, x: i * 40, y: 600, width: 30, height: 30, fill: '#cbd5e1' } })) }); await p.wait(300);
+      await p.clickText('Vista general'); await p.wait(200);
+      const world = `new DOMMatrix(getComputedStyle(document.querySelector('[data-jav-world]')).transform)`;
+      const list = `document.querySelector('[aria-label="Vista general del documento"]')`;
+      const at = await p.eval<{ x: number; y: number; before: string; scale: number }>(`(()=>{const r=${list}.getBoundingClientRect(),m=${world};return{x:r.x+r.width/2,y:r.y+r.height/2,before:m.toString(),scale:m.a}})()`);
+      await p.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: at.x, y: at.y, deltaX: 0, deltaY: 116 }); await p.wait(250);
+      expect(name, await p.eval<number>(`${list}.scrollTop`) > 0, 'rueda sobre «Vista general» desplaza la lista');
+      expect(name, await p.eval<string>(`${world}.toString()`) === at.before, 'rueda sobre «Vista general» no mueve la cámara');
+      await p.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: at.x, y: at.y, deltaX: 0, deltaY: 120, modifiers: 2 }); await p.wait(250);
+      expect(name, await p.eval<number>(`${world}.a`) < at.scale, 'Ctrl + rueda sobre la lista sigue haciendo zoom del lienzo');
+      // #19: con la ventana baja, la rueda sobre el menú contextual lo desplaza sin cerrarlo; fuera de él lo cierra.
+      await p.key('Escape'); await p.viewport(1240, 344); await p.wait(300);
+      // Fila visible de Capas: tras navegar a la raíz lejana, las raíces cercanas pueden estar desmontadas del lienzo.
+      const target = await p.eval<{ x: number; y: number }>(`(()=>{const el=[...document.querySelectorAll('[data-layer-id]')].find(e=>{const r=e.getBoundingClientRect();return r.height>0&&r.top>0&&r.bottom<innerHeight});const r=el.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+      await p.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: target.x, y: target.y, button: 'right', clickCount: 1 });
+      await p.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: target.x, y: target.y, button: 'right', clickCount: 1 }); await p.wait(300);
+      const menu = `document.querySelector('[role="menu"]')`;
+      const m = await p.eval<{ x: number; y: number } | null>(`(()=>{const el=${menu};if(!el)return null;const r=el.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+      expect(name, m !== null, 'menú contextual abierto');
+      if (m) {
+        await p.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: m.x, y: m.y, deltaX: 0, deltaY: 116 }); await p.wait(250);
+        expect(name, await p.eval<boolean>(`!!${menu}&&${menu}.querySelector('.overflow-y-auto').scrollTop>0`), 'rueda sobre el menú lo desplaza y sigue abierto');
+        await shotAs(p, 's14-context-menu-wheel');
+        await p.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 1200, y: 320, deltaX: 0, deltaY: 60 }); await p.wait(250);
+        expect(name, await p.eval<boolean>(`!${menu}`), 'rueda fuera del menú lo cierra');
+      }
+      await p.viewport();
     } },
   };
 }

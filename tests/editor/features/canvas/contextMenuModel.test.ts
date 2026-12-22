@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { ChatThread } from "../../../../src/core/agents/chat.ts";
 import { applyOps } from "../../../../src/core/operations/ops.ts";
 import { starterDocument } from "../../../../src/core/library/starter.ts";
-import { buildMenu, type MenuItem } from "../../../../src/editor/features/canvas/contextMenuModel.ts";
+import { buildMenu, isOutsideMenu, type MenuItem } from "../../../../src/editor/features/canvas/contextMenuModel.ts";
 
 const noParent = () => null;
 const flat = (sections: MenuItem[][]) => sections.flat();
@@ -239,4 +239,18 @@ test("copiar como HTML: tras «Copiar como React», con ⌘⌥C y disponible con
   const at = section.findIndex((i) => i.action === "copyReact");
   assert.equal(section[at + 1]!.action, "copyHtml");
   assert.equal(buildMenu(doc, [], noParent, true).flat().some((i) => i.action === "copyHtml"), false);
+});
+
+test("rueda: dentro del menú o de un submenú no lo cierra; fuera, sí", () => {
+  type N = { parent: N | null };
+  const root: N = { parent: null };
+  const sub: N = { parent: root };
+  const option: N = { parent: sub };
+  const canvas: N = { parent: null };
+  const fake = (r: N) => ({ contains: (n: N | null) => { for (let x = n; x; x = x.parent) if (x === r) return true; return false; } });
+  assert.equal(isOutsideMenu(option, [fake(root)]), false);
+  assert.equal(isOutsideMenu(canvas, [fake(root)]), true);
+  // Un submenú en portal se cubre pasándolo como otra raíz; sin raíz montada todo es «fuera».
+  assert.equal(isOutsideMenu(canvas, [fake(root), fake(canvas)]), false);
+  assert.equal(isOutsideMenu(option, [null]), true);
 });

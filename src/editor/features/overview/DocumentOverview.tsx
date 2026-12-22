@@ -77,6 +77,6 @@ export default function DocumentOverview({ viewportRef }: { viewportRef: RefObje
       {/* Marco de la vista en HTML: trazo de 1,5 px y radio constantes aunque el SVG se estire. */}
       <span aria-hidden className={styles.viewport} style={{ left: pct(viewport.x, bounds.x, bounds.w), top: pct(viewport.y, bounds.y, bounds.h), width: pct(bounds.x + viewport.w, bounds.x, bounds.w), height: pct(bounds.y + viewport.h, bounds.y, bounds.h) }} />
     </div>}
-    {open && <div aria-label="Vista general del documento" className={styles.outline}>{visiblePages(doc).map(p => <div key={p.id} className={styles.page}><button type="button" className={styles.pageName} onClick={() => navigate(p.id)}>{p.name}</button><div className={styles.roots}>{p.children.filter(n => n.visible !== false).map(n => <button type="button" key={n.id} className={styles.root} onClick={() => navigate(p.id, n.id)}>{n.name ?? n.id}</button>)}</div></div>)}</div>}
+    {open && <div aria-label="Vista general del documento" data-jav-own-wheel="" className={styles.outline}>{visiblePages(doc).map(p => <div key={p.id} className={styles.page}><button type="button" className={styles.pageName} onClick={() => navigate(p.id)}>{p.name}</button><div className={styles.roots}>{p.children.filter(n => n.visible !== false).map(n => <button type="button" key={n.id} className={styles.root} onClick={() => navigate(p.id, n.id)}>{n.name ?? n.id}</button>)}</div></div>)}</div>}
   </div>;
 }
