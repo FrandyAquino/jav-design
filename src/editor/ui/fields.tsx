@@ -118,6 +118,8 @@ export function useDraft(value: string, onCommit: DraftCommit, options?: { step?
         // ↑/↓ son del campo: ni mueven el cursor al extremo ni la capa en el canvas.
         e.preventDefault();
         e.stopPropagation();
+        // En el límite (W en 0, 20 líneas) el paso no cambia lo que se ve: nada que enviar.
+        if (stepped === draftRef.current) return;
         // El paso se confirma aunque vuelva al valor guardado (↑ y ↓ antes de la primera confirmación).
         const accepted = (options.stepCommit ?? onCommit)(stepped) !== false;
         const shown = accepted ? stepped : value;

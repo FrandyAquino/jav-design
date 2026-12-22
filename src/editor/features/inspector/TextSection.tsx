@@ -281,7 +281,11 @@ function LinesDraft({ value, onCommit }: { value: number; onCommit: (n: number) 
       if (n === null || clampLines(n) === value) return false;
       onCommit(clampLines(n));
     },
-    { step: (raw, key) => String(clampLines((parseNumberDraft(raw) ?? value) + (key === "ArrowUp" ? 1 : -1))) },
+    {
+      step: (raw, key) => String(clampLines((parseNumberDraft(raw) ?? value) + (key === "ArrowUp" ? 1 : -1))),
+      // Un paso que vuelve al guardado antes de la primera confirmación también se envía.
+      stepCommit: (raw) => onCommit(Number(raw)),
+    },
   );
   return (
     <input
