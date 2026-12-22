@@ -1204,12 +1204,20 @@ const STATES: Record<string, ShotState> = {
     about: "Conversación «Formato del chat»: párrafo + viñetas reales, encabezado, numerada desde 3, hallazgos del Crítico con insignias",
     run: async (p) => {
       await openMarkdownThread(p);
-      await p.eval(`(() => {
-        const p = [...document.querySelectorAll("p")].find((x) => x.textContent.startsWith("Corregido:"));
-        const sc = p?.closest(".overflow-y-auto");
-        if (!p || !sc) return;
-        sc.scrollTop += p.getBoundingClientRect().top - sc.getBoundingClientRect().top - 16;
+      const mismatches = await p.eval<string[]>(`(() => {
+        const log = document.querySelector('.jav-chat [role="log"]');
+        if (log) log.scrollTop = 0;
+        const selectors = [".jav-user-message", ".jav-agent-message p", ".jav-agent-message li", ".jav-agent-message code", ".jav-agent-message pre", ".jav-composer-input"];
+        return selectors.filter(selector => {
+          const elements = document.querySelectorAll(".jav-chat " + selector);
+          const size = selector === ".jav-composer-input" && innerWidth <= 640 ? "16px" : "13px";
+          return !elements.length || [...elements].some(el => {
+            const style = getComputedStyle(el);
+            return style.fontSize !== size || style.lineHeight !== "19px";
+          });
+        });
       })()`);
+      expect("agent-markdown", !mismatches.length, `Texto ausente o con tamaño o interlineado incorrecto en ${mismatches.join(", ")}`);
       await p.wait(300);
     },
   },
@@ -10941,7 +10949,7 @@ function seedMarkdownThread(file: string) {
   ];
   const texts: { role: "ui" | "critic"; kind: "user" | "assistant"; text: string }[] = [
     { kind: "user", role: "ui", text: "Formato del chat: listas y hallazgos" },
-    { kind: "assistant", role: "ui", text: "Corregido: separé las secciones 80 px y ajusté el CTA.\nFrames para revisión:\n- Landing completa\n- Hero con titular editorial\n  y subtítulo en dos líneas\n- Pie de página\n\n## Siguientes pasos\n3. Revisar el contraste del CTA secundario\n4. Probar a 390 px" },
+    { kind: "assistant", role: "ui", text: "Corregido: separé las secciones 80 px y ajusté el CTA.\nFrames para revisión:\n- Landing completa\n- Hero con titular editorial\n  y subtítulo en dos líneas\n- Pie de página\n\n```css\ngap: 80px;\n```\n\n## Siguientes pasos\n3. Revisar el contraste del CTA secundario\n4. Probar a 390 px" },
     { kind: "assistant", role: "critic", text: "- [alta] El CTA secundario no llega a AA sobre el fondo cálido. Usa `$jav.ink` en el texto.\nEl resto de la jerarquía funciona.\nVEREDICTO: CAMBIOS" },
     { kind: "assistant", role: "critic", text: "1) [media] El titular y el subtítulo quedan muy juntos.\nRevisé también el pie.\n2) baja: el icono del pie es 2 px más pequeño que el resto.\nVEREDICTO: CAMBIOS" },
     ...filler.map((text) => ({ kind: "assistant" as const, role: "ui" as const, text })),
