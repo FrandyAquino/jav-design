@@ -1,4 +1,5 @@
-import { lazy, Suspense, useState } from "react";
+import { useEffect, useState } from "react";
+import { Button } from "../../ui/arc/button/button.tsx";
 import { Tabs, TabsList, TabsTrigger } from "../../ui/arc/tabs/tabs.tsx";
 import styles from "./EditorPanels.module.css";
 import { pageRoots } from "../../lib/doc.ts";
@@ -8,7 +9,33 @@ import { SlidesPanel } from "../slides/SlidesPanel.tsx";
 import { LayersTree } from "./LayersTree.tsx";
 import { PagesPanel } from "./PagesPanel.tsx";
 
-const LibrariesPanel = lazy(() => import("../libraries/LibrariesPanel.tsx").then(m => ({ default: m.LibrariesPanel })));
+// Conservar solo el módulo, nunca el estado del panel ni el documento anterior.
+let loadedLibraries: typeof import("../libraries/LibrariesPanel.tsx") | undefined;
+
+/** Solo se monta al elegir Librerías. El panel puede mostrarse en cuanto resuelve la importación,
+ * sin retener el indicador de Suspense durante el primer cambio de pestaña. */
+function LibrariesTab() {
+  const [panel, setPanel] = useState(() => loadedLibraries);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (panel || failed) return;
+    let current = true;
+    void import("../libraries/LibrariesPanel.tsx").then(
+      module => {
+        loadedLibraries = module;
+        if (current) setPanel(module);
+      },
+      () => { if (current) setFailed(true); },
+    );
+    return () => { current = false; };
+  }, [panel, failed]);
+  if (panel) return <panel.LibrariesPanel />;
+  if (failed) return <p role="alert" className="p-3 text-xs text-muted">
+    No se pudieron cargar las librerías. Si el problema continúa, recarga la ventana.
+    <Button size="sm" variant="secondary" type="button" onClick={() => setFailed(false)}>Reintentar</Button>
+  </p>;
+  return <p role="status" className="p-3 text-xs text-muted">Cargando librerías…</p>;
+}
 
 type LeftTab = "layers" | "libraries" | "slides";
 const LEFT_TABS: { id: LeftTab; label: string }[] = [
@@ -78,7 +105,7 @@ export function LayersPanel() {
           hidden={tab !== t.id}
           className={styles.content}
         >
-          {tab === t.id && (t.id === "layers" ? <LayersTree /> : t.id === "libraries" ? <Suspense fallback={<p role="status" className="p-3 text-xs text-muted">Cargando librerías…</p>}><LibrariesPanel /></Suspense> : <SlidesPanel />)}
+          {tab === t.id && (t.id === "layers" ? <LayersTree /> : t.id === "libraries" ? <LibrariesTab /> : <SlidesPanel />)}
         </div>
       ))}
       </Tabs>

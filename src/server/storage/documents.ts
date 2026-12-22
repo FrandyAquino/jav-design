@@ -12,7 +12,8 @@ import { slugify } from "../../core/model/id.ts";
 import { cloneDocumentData } from "../../core/model/clone.ts";
 import { VERSION_SNAPSHOT_MAX_BYTES, VERSION_SNAPSHOT_TOO_LARGE, type VersionSnapshot } from "../../core/model/versionCompare.ts";
 import { copyName, documentNameProblem } from "../../core/model/documentName.ts";
-import { pageById } from "../../core/model/pages.ts";
+import { nextPageName, pageById } from "../../core/model/pages.ts";
+import { collectIds } from "../../core/model/tree.ts";
 import { jsonDepthExceeds, MAX_IMPORT_JSON_DEPTH } from "../../core/model/docImport.ts";
 import { repairDocument, validateDocument } from "../../core/model/schema.ts";
 import { applyVariablesPatch, type ThemeAxisInput } from "../../core/model/themes.ts";
@@ -789,11 +790,22 @@ export class DocStore extends EventEmitter {
 
   /** template: "blank", "starter" (Jav) o el id de un kit ("shadcn"…). */
   async create(name: string, template = "blank"): Promise<string> {
-    if (template !== "blank" && template !== "starter" && !kitById(template)) {
+    if (template === "blank") return this.addNew(name, blankDocument(name));
+    if (template !== "starter" && !kitById(template)) {
       throw new Error(`plantilla desconocida "${template}"; usa blank, starter o ${Object.keys(KITS).join(", ")}`);
     }
-    const doc = template === "blank" ? blankDocument(name) : template === "starter" ? starterDocument(name) : kitDocument(template, name);
-    return this.addNew(name, doc);
+    const doc = template === "starter" ? starterDocument(name) : kitDocument(template, name);
+    const taken = collectIds(doc);
+    let number = 2;
+    while (taken.has(`page-${number}`)) number++;
+    const pageId = `page-${number}`;
+    doc.pages.push({ id: pageId, name: nextPageName(doc), children: [] });
+
+    const id = await this.addNew(name, doc);
+    // La primera activación debe conocer la página de trabajo, una vez publicado el archivo.
+    this.rememberPage(id, pageId);
+    await this.stateWrite;
+    return id;
   }
 
   /** Origen generado por el servidor: valida sin reparación y conserva su identidad de librería. */

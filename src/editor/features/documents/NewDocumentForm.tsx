@@ -47,6 +47,7 @@ export default function NewDocumentForm({ close, initialName = "Proyecto Jav", i
   const message = error ?? problem ?? (!connected ? "Se perdió la conexión con Jav." : null);
   const kit = TEMPLATES.find(option => option.id === template)!.name;
   const size = templateSize(template);
+  const hint = template === "blank" ? "Se guarda en Mi espacio de diseño" : "El kit queda en la página 1. Empiezas en la 2.";
   const locked = pending || uncertain;
   const clearPending = useEffectEvent(() => onPendingChange?.(false));
   useEffect(() => () => {
@@ -87,7 +88,7 @@ export default function NewDocumentForm({ close, initialName = "Proyecto Jav", i
   return <form className={`${css.form} ${workspace.theme}`} aria-busy={pending} onSubmit={event => { event.preventDefault(); void submit(); }}>
     <div className={css.fields}>
       <div className={css.heading}><h2>Nuevo documento</h2>
-        <p>{pending ? "No cierres Jav Design mientras se crea" : "Se guarda en Mi espacio de diseño"}</p>
+        <p>{pending ? "No cierres Jav Design mientras se crea" : hint}</p>
       </div>
       <div className={css.name}>
         <FilePlus size={16} aria-hidden />
@@ -102,7 +103,7 @@ export default function NewDocumentForm({ close, initialName = "Proyecto Jav", i
             const step = event.key === "ArrowDown" ? 1 : -1;
             setTemplate(TEMPLATES[(index + step + TEMPLATES.length) % TEMPLATES.length]!.id);
           }} />
-        <span>{size}</span>
+        <span title={template === "blank" ? undefined : "Tamaño del ejemplo del kit"}>{size}</span>
       </div>
       {pending && <div role="status" className={css.progress}>
         <div className={css.track}><i /></div>

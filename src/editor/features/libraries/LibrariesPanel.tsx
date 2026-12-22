@@ -1,7 +1,7 @@
 import { ArrowRight, ChevronDown, Library, Search, X } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 import { KITS } from "../../../core/library/kits.ts";
-import { kitInDocument, matchesQuery } from "../../../core/library/catalog.ts";
+import { kitMatcher, matchesQuery } from "../../../core/library/catalog.ts";
 import { components } from "../../../core/model/tree.ts";
 import { useEditor } from "../../state/store.ts";
 import { importKit } from "../../services/net.ts";
@@ -137,8 +137,10 @@ export function LibrariesPanel() {
   const [allShown, setAllShown] = useState(false);
   const shownKits = q || allShown ? foundKits : foundKits.slice(0, FEATURED_KITS.length);
 
-  // Una sola pasada por documento para todos los kits (no una por fila en cada cambio del store).
-  const inDoc = useMemo(() => Object.fromEntries(allKits.map((k) => [k.id, doc ? kitInDocument(doc, k.id) : false])), [allKits, doc]);
+  const inDoc = useMemo(() => {
+    const present = doc && kitMatcher(doc);
+    return Object.fromEntries(allKits.map(k => [k.id, present?.(k.id) ?? false]));
+  }, [allKits, doc]);
 
   const disabled = !connected || !doc;
   const error = useEditor((s) => s.error);
@@ -239,7 +241,7 @@ export function LibrariesPanel() {
                 </p>
               </div>
             ) : (
-              <ComponentGrid items={foundComponents} total={allComponents.length} disabled={disabled} hasJav={inDoc.jav === true} searching={!!q} pending={pending !== null} onAddJav={() => addKit("jav")} />
+              <ComponentGrid scrollRef={scrollRef} items={foundComponents} total={allComponents.length} disabled={disabled} hasJav={inDoc.jav === true} searching={!!q} pending={pending !== null} onAddJav={() => addKit("jav")} />
             )}
           </div>
         </section>

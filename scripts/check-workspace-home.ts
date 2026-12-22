@@ -147,11 +147,15 @@ try {
   await home(); await textButton("Sistemas de diseño", "document.querySelector('[data-jav-home]')");
   await wait("!!document.querySelector('[data-home-kit]')");
   const beforeKit = await session.rpc("listDocuments");
+  const opensBeforeKit = await p.evaluate<number>("window.__workspaceOpens.length");
   await click('[data-home-kit="jav"]');
   await wait("!document.querySelector('[data-jav-home]')&&window.__workspaceDoc.id!=='system-copper'");
   const afterKit = await session.rpc("listDocuments");
   assert.equal(afterKit.documents.length, beforeKit.documents.length + 1, "Kit creates exactly one real document");
   await check("window.__workspaceDoc.doc.pages.some(p=>p.children.length>0)", "Kit-created project contains real design nodes");
+  await check(`window.__workspaceOpens.length===${opensBeforeKit} && window.__workspaceDoc.page==='page-2' &&
+    window.__workspaceDoc.doc.pages[1].children.length===0 && !!document.querySelector('#canvas-empty-title')`,
+    "El kit abre la página de trabajo sin volver a pedir el documento");
   await wait("document.querySelector('#left-tab-libraries')?.getAttribute('aria-selected')==='true'");
   passed.push("Kit-created project opens Libraries");
   await shot("created-kit-editor");

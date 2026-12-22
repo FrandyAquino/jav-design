@@ -3,7 +3,11 @@ import { mkdtemp, readFile, rm, writeFile, symlink, mkdir } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
+import { KIT_IDS, kitDocument } from "../../../src/core/library/kits.ts";
+import { starterDocument } from "../../../src/core/library/starter.ts";
+import { collectIds } from "../../../src/core/model/tree.ts";
 import { COMMITTED_EVENT, DocStore, type CommittedEvent } from "../../../src/server/storage/documents.ts";
+import { HistoryFiles } from "../../../src/server/storage/historyFiles.ts";
 import type { JavDocument } from "../../../src/core/model/types.ts";
 
 let dir = "";
@@ -64,15 +68,73 @@ test("abrir un v1 en disco no lo reescribe y get devuelve v2", async () => {
   assert.equal("children" in saved, false);
 });
 
-test("plantillas nuevas son v2 con una página", async () => {
+test("crear en blanco abre su única página vacía", async () => {
   const s = await store();
-  for (const template of ["blank", "starter"]) {
+  const id = await s.create("Blanco", "blank");
+  const doc = await s.get(id);
+  assert.equal(doc.version, 2);
+  assert.deepEqual(doc.pages, [{ id: "page-1", name: "Página 1", children: [] }]);
+  assert.equal(s.activePage(id), doc.pages[0].id);
+});
+
+test("crear con un kit conserva la plantilla en Página 1 y activa la Página 2 vacía", async () => {
+  const s = await store();
+  for (const template of ["starter", ...KIT_IDS, "arc-ai"]) {
     const id = await s.create(`Doc ${template}`, template);
     const doc = await s.get(id);
-    assert.equal(doc.version, 2);
-    assert.equal(doc.pages.length, 1);
-    assert.equal(s.activePage(id), doc.pages[0].id);
+    const original = template === "starter" ? starterDocument(doc.name) : kitDocument(template, doc.name);
+    assert.equal(doc.version, 2, template);
+    assert.equal(doc.pages.length, 2, template);
+    assert.deepEqual(doc.pages[0], original.pages[0], template);
+    const workPage = doc.pages[1];
+    assert.equal(workPage.name, "Página 2", template);
+    assert.deepEqual(workPage.children, [], template);
+    const taken = collectIds(original);
+    assert.equal(taken.has(workPage.id), false, template);
+    if (!taken.has("page-2")) assert.equal(workPage.id, "page-2", template);
+    assert.deepEqual(doc.variables, original.variables, template);
+    assert.deepEqual(doc.themes, original.themes, template);
+    assert.equal(s.activePage(id), workPage.id, template);
   }
+});
+
+test("crear con un kit persiste la página de trabajo y al reabrir respeta la elección posterior", async () => {
+  const s = await store();
+  const id = await s.create("Proyecto nuevo", "starter");
+  const state = JSON.parse(await readFile(join(dir, ".jav-state.json"), "utf8")) as { pages: Record<string, string> };
+  assert.deepEqual(state.pages, { [id]: "page-2" });
+  await s.activate(id);
+  await s.flush();
+
+  const reopened = await store();
+  assert.equal(reopened.active, id);
+  assert.equal(reopened.activePage(), "page-2");
+  assert.equal((await reopened.get()).pages[1].id, "page-2");
+  await reopened.setActivePage(id, "page-1");
+  await reopened.flush();
+
+  const again = await store();
+  assert.equal(again.active, id);
+  assert.equal(again.activePage(), "page-1");
+});
+
+test("crear con un kit fallido no deja una página activa para el archivo inexistente", async t => {
+  const s = await store();
+  const previous = s.active;
+  await s.activate(previous);
+  const fail = t.mock.method(HistoryFiles.prototype, "publish", async () => { throw new Error("disco lleno"); });
+  try {
+    await assert.rejects(s.create("Proyecto nuevo", "starter"), /disco lleno/);
+  } finally {
+    fail.mock.restore();
+  }
+  await s.flush();
+  const state = JSON.parse(await readFile(join(dir, ".jav-state.json"), "utf8")) as unknown;
+  assert.deepEqual(state, { active: previous, pages: {} });
+  assert.equal(s.activePage("proyecto-nuevo"), "");
+  const recovered = await s.create("Proyecto nuevo", "starter");
+  assert.equal(recovered, "proyecto-nuevo");
+  assert.equal(s.activePage(recovered), "page-2");
 });
 
 test("setActivePage emite page, persiste y sobrevive a un nuevo DocStore", async () => {

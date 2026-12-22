@@ -139,7 +139,7 @@ export default function HomeSystems({ query, connected, busy, docId, open, creat
       <button className={css.publish} onClick={() => setHelp(true)}><Share2 size={16} /><span>Publica desde Librerías<small>Comparte tus componentes</small></span></button>
     </section>}
     {(skeleton || !!featured.length) && <>
-      <div className={css.heading}><div><h2>Bases para nuevos proyectos</h2><p>Librerías de componentes. Cada una crea un proyecto nuevo con sus componentes editables.</p></div></div>
+      <div className={css.heading}><div><h2>Bases para nuevos proyectos</h2><p>La página 1 contiene el kit y sus ejemplos. La página 2 se abre vacía para diseñar.</p></div></div>
       <ul className={css.featured} aria-label="Kits de diseño disponibles">
         {skeleton ? <Skeleton count={3} /> : featured.map(kit => {
           const sample = SAMPLES[kit.id]!;

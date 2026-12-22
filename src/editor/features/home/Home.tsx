@@ -103,7 +103,7 @@ export default function Home({ onClose, onOpenLibraries }: { onClose: () => void
     const timer = setTimeout(() => setToday(calendarDay(new Date())), midnight.getTime() - Date.now() + 50);
     return () => clearTimeout(timer);
   }, [today]);
-  const [pending, setPending] = useState<{ id: string; previousError: string | null; libraries: boolean; present: boolean; target?: Destination } | null>(null);
+  const [pending, setPending] = useState<{ id: string; previousError: string | null; libraries: boolean; present: boolean; target?: Destination; created?: boolean } | null>(null);
   const pendingRef = useRef<typeof pending>(null);
   const [creating, setCreating] = useState<string | null>(null);
   const creation = useRef<AbortController | null>(null);
@@ -134,7 +134,11 @@ export default function Home({ onClose, onOpenLibraries }: { onClose: () => void
   useEffect(() => {
     if (!pending) return;
     if (hasDocument && docId === pending.id) { revealMatch(pending.id, pending.target); finish.current(pending.libraries); if (pending.present) startPresentation(); return; }
-    const fail = (text: string) => { pendingRef.current = null; setPending(null); setMessage(text); };
+    const fail = (text: string) => {
+      pendingRef.current = null;
+      setPending(null);
+      setMessage(pending.created ? "Se creó el proyecto, pero no se confirmó la apertura. Puedes buscarlo en Proyectos." : text);
+    };
     if (!connected || (serverError && serverError !== pending.previousError)) {
       fail(!connected ? "Se perdió la conexión. Puedes volver al editor o intentar abrir el proyecto cuando se restablezca." : serverError!);
       return;
@@ -151,15 +155,17 @@ export default function Home({ onClose, onOpenLibraries }: { onClose: () => void
   const timeline = view === "recent";
   const preparing = !!project && !project.ready;
   const busy = systemBusy || preparing || !!pending || !!creating || projectCreating || uncertain || duplicating || importing;
+  const waitForDocument = (next: NonNullable<typeof pending>) => {
+    pendingRef.current = next;
+    setPending(next);
+  };
   const open = (id: string, libraries = false, present = false, target?: Destination) => {
     const state = useEditor.getState();
     if (pendingRef.current || (!state.connected && id !== state.docId)) return;
     if (id === state.docId && state.doc) { revealMatch(id, target); finish.current(libraries); if (present) startPresentation(); return; }
     if (!state.connected) return;
     setMessage(null);
-    const next = { id, previousError: state.error, libraries, present, target };
-    pendingRef.current = next;
-    setPending(next);
+    waitForDocument({ id, previousError: state.error, libraries, present, target });
     openDocument(id);
   };
   const create = async (template: string, name: string, libraries: boolean) => {
@@ -168,9 +174,14 @@ export default function Home({ onClose, onOpenLibraries }: { onClose: () => void
     creation.current = controller;
     setCreating(template);
     setMessage(null);
+    // La descarga de Librerías se solapa con la creación, solo si se va a abrir ese panel.
+    if (libraries) void import("../libraries/LibrariesPanel.tsx").catch(() => {});
     try {
       const { id } = await createDocumentConfirmed(name, template, controller.signal);
-      if (!controller.signal.aborted) open(id, libraries);
+      // Crear ya activó el documento. Un segundo «open» retransmitiría todo el kit si el WS llega después del RPC.
+      if (!controller.signal.aborted && !pendingRef.current) {
+        waitForDocument({ id, previousError: useEditor.getState().error, libraries, present: false, created: true });
+      }
     } catch (error) {
       if (!controller.signal.aborted) { setMessage(error instanceof Error ? error.message : "No se pudo crear el proyecto."); setUncertain(error instanceof DocumentCreationError && error.uncertain); }
     } finally {

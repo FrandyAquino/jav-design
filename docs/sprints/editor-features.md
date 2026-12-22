@@ -10,6 +10,10 @@ La selección por sí sola no envía operaciones. Abrir y presentar esperan conf
 
 ### Nuevo documento
 
+Un proyecto creado con una plantilla de kit, incluido Jav Kit, deja sus componentes y ejemplos en «Página 1». El servidor añade «Página 2» vacía, reserva un id libre y recuerda la página después de publicar el documento y antes de activarlo. El primer mensaje de documento ya indica esa página. Las aperturas posteriores respetan la navegación guardada. Los componentes de la primera página se pueden insertar como instancias en la segunda.
+
+En blanco conserva una sola página. El documento de bienvenida, las descargas de kits, las copias, los archivos importados y la acción de añadir un kit a un documento existente conservan su estructura. Un proyecto creado desde una librería publicada mantiene su página editable y la página oculta de componentes vinculados.
+
 El flujo de Pen Desktop `LyiOl` comparte `NewDocumentForm` entre el desplegable de Inicio y el diálogo del editor. El selector usa las miniaturas locales y los metadatos de `documentTemplates.ts`. Arc se selecciona en un solo paso. Las pruebas contrastan las medidas y los conteos con las plantillas originales. La tipografía y los colores comunes viven en `editor/ui/workspace/`.
 
 En Inicio, Crear envía una única petición. Un rechazo conserva el borrador y una respuesta incierta impide reenviar desde el formulario. Tras la confirmación, `ProjectCreation` espera la identidad del documento por WebSocket durante un máximo de diez segundos. Prepara la portada con la caché de Inicio y admite que la vista previa tarde o falle. El aviso permite abrir ahora o quedarse en Inicio. La apertura tras tres segundos vuelve a comprobar la identidad y la conexión. Escape, perder el foco de la ventana o iniciar otra acción cancelan esa apertura. Quedarse en Inicio conserva el nuevo documento activo detrás de la pantalla.

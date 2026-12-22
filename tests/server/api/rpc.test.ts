@@ -5,6 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
+import type { WebSocket } from "ws";
 import { libraryUnits } from "../../../src/core/library/shared.ts";
 import { planPublish, planUse } from "../../../src/core/library/sync.ts";
 import { checkAgentImport } from "../../../src/core/model/docImport.ts";
@@ -13,6 +14,8 @@ import { ROTATION_MESSAGE } from "../../../src/core/model/schema.ts";
 import { AttachmentStore, type AttachmentSource } from "../../../src/server/storage/attachments.ts";
 import { createRpc, EXPAND_IGNORED, type EditorBridge } from "../../../src/server/api/rpc.ts";
 import { AGENT_CAPTURE_LIMITS } from "../../../src/core/agents/toolLimits.ts";
+import { EditorHub } from "../../../src/server/editor/hub.ts";
+import { createEditorMessageHandler } from "../../../src/server/editor/messages.ts";
 import { DocStore } from "../../../src/server/storage/documents.ts";
 
 const be32 = (n: number) => [(n >>> 24) & 0xff, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff];
@@ -521,6 +524,37 @@ test("la plantilla antigua de Arc crea un único .jav reimportable con nueve eje
   assert.equal(libraryUnits(reopened).length, 398);
   assert.equal(reopened.pages[0].children.filter(node => node.id.endsWith("-demo")).length, 9);
   assert.equal(reopened.themes?.map(a => a.id).join(), "modo,acento");
+  const state = await rpc.getState({ detail: "concise" });
+  assert.equal(at(state, "document", "id"), at(res, "id"));
+  assert.deepEqual(at(state, "activePage"), { id: "page-2", name: "Página 2" });
+  assert.deepEqual(at(state, "topLevel"), []);
+});
+
+test("crear con shadcn emite la página de trabajo en el primer snapshot del WebSocket", async () => {
+  const hub = new EditorHub(store);
+  const sent: { type: string; id: string; page: string }[] = [];
+  const ws = { OPEN: 1, readyState: 1, bufferedAmount: 0, send: (msg: string) => sent.push(JSON.parse(msg)) } as unknown as WebSocket;
+  type Deps = Parameters<typeof createEditorMessageHandler>[0];
+  const handle = createEditorMessageHandler({ store, hub, rpc, agents: {} as Deps["agents"], launcher: {} as Deps["launcher"] });
+  hub.add(ws);
+  try {
+    const previous = store.active;
+    await hub.sendDoc(ws);
+    hub.subscribe(ws, 1);
+    await handle(ws, { type: "create", name: "Proyecto shadcn", template: "shadcn" });
+    const id = store.active;
+    await hub.sendDoc(ws);
+    assert.equal(sent.find(msg => msg.id === id && msg.type === "doc")?.page, "page-2");
+
+    await handle(ws, { type: "page", id: "page-1" });
+    assert.equal(store.activePage(id), "page-1");
+    await handle(ws, { type: "open", id: previous });
+    await handle(ws, { type: "open", id });
+    await hub.sendDoc(ws);
+    assert.equal(sent.filter(msg => msg.id === id && msg.type === "doc").at(-1)?.page, "page-1");
+  } finally {
+    hub.remove(ws);
+  }
 });
 
 // ── Fuentes (spec 011 · T8) ────────────────────────────────────────────

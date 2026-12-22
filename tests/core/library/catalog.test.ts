@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { canContain, clickTarget, dropTarget, kitInDocument, matchesQuery, type Rect } from "../../../src/core/library/catalog.ts";
+import { canContain, clickTarget, dropTarget, kitInDocument, kitMatcher, matchesQuery, type Rect } from "../../../src/core/library/catalog.ts";
+import { kitDocument } from "../../../src/core/library/kits.ts";
 import { starterDocument } from "../../../src/core/library/starter.ts";
 import type { JavDocument, JavNode } from "../../../src/core/model/types.ts";
 
@@ -190,6 +191,22 @@ test("kitInDocument: el documento inicial tiene Jav y no shadcn", () => {
   assert.equal(kitInDocument(doc, "jav"), true);
   assert.equal(kitInDocument(doc, "shadcn"), false);
   assert.equal(kitInDocument(doc, "nope"), false);
+});
+
+test("Librerías consulta el kit completo y los ids ocupados aunque la página de trabajo esté vacía", () => {
+  const doc = kitDocument("arc", "Proyecto");
+  doc.pages.push({ id: "page-2", name: "Página 2", children: [] });
+  const has = kitMatcher(doc);
+  assert.ok(has("arc"));
+  assert.ok(has("arc-forms"));
+  assert.equal(has("shadcn"), false);
+  const partial = kitMatcher({ ...doc, pages: [
+    { ...doc.pages[0], children: doc.pages[0].children.filter(n => n.id !== "arc-forms-kit") },
+    { ...doc.pages[1], children: [leaf("sh-button")] },
+  ] });
+  assert.equal(partial("arc"), false);
+  assert.ok(partial("shadcn"));
+  assert.equal(has("shadcn"), false);
 });
 
 test("dropTarget: en auto layout salta los hijos absolutos (índice y línea) (spec 015)", () => {

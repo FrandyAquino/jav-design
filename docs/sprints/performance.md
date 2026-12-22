@@ -18,6 +18,21 @@ El módulo de Proyectos se carga bajo demanda. Recientes y Proyectos reutilizan 
 
 ### Catálogo de Sistemas
 
+Al crear un proyecto con kit desde Sistemas se empieza a cargar el módulo de Librerías mientras el servidor prepara el archivo. El RPC ya activa el proyecto. Inicio espera el snapshot con el id confirmado sin enviar otro `open`. La primera vista usa la página de trabajo vacía. Cambiar a la primera página sí monta los componentes y ejemplos.
+
+El panel comparte el inventario de ids entre todos los kits del documento. `ComponentGrid` conserva las opciones y su altura para la navegación y el arrastre. Un único `IntersectionObserver` por rejilla mantiene `NodeView` y la medición de tamaño solo en las miniaturas visibles o a 120 px del área de desplazamiento. El cambio de página no rompe las referencias a los originales.
+
+Tras compilar, `node --import tsx scripts/check-kit-startup.ts --runs 3` crea proyectos Arc desde Inicio y Sistemas en perfiles independientes. Guarda capturas e informe en `.factory/kit-startup/`. Mide desde el clic hasta el cuadro siguiente a detectar el editor y, en Sistemas, la primera miniatura. Registra la recepción del documento, los intervalos entre cuadros y el número de vistas. Comprueba teclado, búsqueda, inserción y navegación de vuelta al kit. Para comparar con una versión previa, `--baseline --server-root carpeta --dist carpeta/dist --out carpeta-de-resultados` acepta el flujo antiguo sin exigir la segunda página.
+
+Medianas locales del 22 de diciembre de 2026 con Arc, editor compilado, Chrome 159 sin interfaz a 1440 × 900 y Node 24.22.2. Ambas versiones incluían la apertura inmediata de Inicio sin cuenta regresiva. Se alternó el orden de las versiones durante cinco pares de ejecuciones por recorrido, cada una con un perfil nuevo y un proyecto de prueba previo.
+
+| Recorrido | Clic al primer cuadro útil antes | Después | Mayor intervalo entre cuadros antes | Después |
+|---|---:|---:|---:|---:|
+| Nuevo documento | 566 ms | 149 ms | 428 ms | 50 ms |
+| Sistemas de diseño | 1386 ms | 242 ms | 377 ms | 45 ms |
+
+El lienzo pasó de 15 493 elementos con `data-jav-id` a cero al abrir la página vacía. En Sistemas, las miniaturas pasaron de 14 325 a 34 elementos, con 10 vistas reales y las 398 opciones disponibles. La primera recepción del documento desde Sistemas tardó 120 ms antes y 125 ms después. Se recibió un solo snapshot en lugar de dos. Las cifras corresponden a la creación en Chrome local. No miden el inicio de Electron ni la apertura manual de la página del kit.
+
 La sección, la vista previa y el importador se cargan en tres módulos diferidos. Al entrar se piden en paralelo los metadatos de kits y las librerías locales. Los filtros se aplican en memoria. Las siete muestras del catálogo no solicitan renders de kits. La galería de librerías publicadas y las vistas de demostraciones usan el presupuesto compartido de `DocumentPreview`. Arc usa controles locales y el manifiesto ligero de secciones. La descarga de Arc.jav carga los nodos bajo demanda. Las pruebas comparan los conteos ligeros con las unidades publicables del catálogo completo.
 
 La comprobación de Deshacer usa los identificadores de vínculos guardados durante el listado validado solo si la firma del archivo coincide. Para el resto lee los archivos regulares con tamaño acotado. Antes de retirar el sistema vuelve a comprobar que la petición sigue vigente y deja diez segundos de margen frente al plazo de un minuto del cliente.

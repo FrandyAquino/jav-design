@@ -272,7 +272,7 @@ server.registerTool(
   {
     description:
       "Crea un documento nuevo y lo activa. template: 'blank' (solo variables Jav, por defecto), 'starter' (Jav Kit + dashboard) o el id de cualquier kit " +
-      "de jav_list_kits ('shadcn', 'arc'…), que trae sus componentes y ejemplos. 'arc' incluye todas las secciones de Arc UI.",
+      "de jav_list_kits ('shadcn', 'arc'…). Con un kit, la primera página contiene los componentes y ejemplos y se activa la segunda, vacía, para diseñar. 'arc' incluye todas las secciones de Arc UI.",
     inputSchema: { name: z.string(), template: z.string().max(64).optional().describe("blank, starter o un id de jav_list_kits") },
   },
   (args) => run(() => call("createDocument", args)),
