@@ -7,7 +7,7 @@ import { Popover } from "./Popover.tsx";
 import { Switch as ArcSwitch } from "./arc/switch/switch.tsx";
 import inputStyles from "./arc/input/input.module.css";
 import ArcSegmentedControl from "./arc/segmented-control/segmented-control.tsx";
-import { draftAfterBlur, type DraftCommit } from "./fieldDraft.ts";
+import { commitNumber, draftAfterBlur, parseDecimal, type DraftCommit } from "./fieldDraft.ts";
 export { draftAfterBlur, type DraftCommit } from "./fieldDraft.ts";
 
 /**
@@ -137,13 +137,6 @@ export function TextArea({ value, onCommit }: { value: string; onCommit: (v: str
   return <textarea rows={3} className={`${inputClass} h-auto resize-y py-1.5 leading-snug`} {...useDraft(value, onCommit)} />;
 }
 
-const parseNum = (raw: string): NumValue | null => {
-  const t = raw.trim();
-  if (t.startsWith("$")) return t;
-  const n = Number.parseFloat(t);
-  return Number.isFinite(n) ? n : null;
-};
-
 export function NumberInput({
   label,
   value,
@@ -156,7 +149,8 @@ export function NumberInput({
 }: {
   label: string;
   value: NumValue | undefined;
-  onCommit: (v: NumValue | null) => void;
+  /** Solo recibe números completos o `$variable`; con otro texto (o vacío) el campo vuelve a `value`. */
+  onCommit: (v: NumValue) => void;
   placeholder?: string;
   title?: string;
   /** Campo hundido con `label` (o `icon`) dentro, como en Pen ha4WG · «Posición y tamaño». */
@@ -165,7 +159,7 @@ export function NumberInput({
   /** Unidad o nombre corto a la derecha, dentro del campo («gap», «padding»). */
   suffix?: string;
 }) {
-  const draft = useDraft(value === undefined ? "" : String(value), (v) => void onCommit(v.trim() === "" ? null : parseNum(v)));
+  const draft = useDraft(value === undefined ? "" : String(value), (v) => commitNumber(v, value, onCommit));
   if (box) {
     return (
       <BoxField prefix={icon ? undefined : label} icon={icon} suffix={suffix} title={title}>
@@ -201,8 +195,9 @@ export function SizeInput({
   const mode = value === "fill" ? (noFill ? "hug" : "fill") : value === "hug" ? "hug" : "fixed";
   const shown = typeof value === "number" ? String(value) : String(Math.round(measured));
   const draft = useDraft(shown, (v) => {
-    const n = Number.parseFloat(v);
-    if (Number.isFinite(n) && n >= 0) onCommit(n);
+    const n = parseDecimal(v);
+    if (n === null || n < 0 || String(n) === shown) return false;
+    onCommit(n);
   });
   const tip = noFill ? "Modo de tamaño: fijo o ajustar al contenido" : "Modo de tamaño: fijo, llenar el contenedor o ajustar al contenido";
   const modeOptions = (
