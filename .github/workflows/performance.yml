@@ -1,4 +1,4 @@
-name: Interactive performance
+name: Browser Tests
 
 on:
   workflow_call:
@@ -9,35 +9,40 @@ permissions:
 
 jobs:
   browser:
-    name: Chrome · selection · drag · prompt
+    name: Integration & Performance
     runs-on: ubuntu-22.04
     timeout-minutes: 25
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24.22.2
           cache: npm
-      - run: npm ci
-      - uses: ./.github/actions/chrome
-      - run: npm run build
-      - name: Crear un proyecto con Arc y usar sus componentes
+      - name: Install dependencies
+        run: npm ci
+      - name: Install Chrome for Testing
+        uses: ./.github/actions/chrome
+      - name: Build the editor
+        run: npm run build
+      - name: Create an Arc project and insert components
         run: node --import tsx scripts/check-kit-startup.ts
-      - name: Probar MCP, exportaciones y permisos con un servidor aislado
+      - name: Test MCP, exports and permissions on an isolated server
         env:
           JAV_FONTS_OFFLINE: "1"
         run: node --import tsx scripts/smoke-mcp.ts --no-build
-      - name: Comprobar evidencia y presupuestos de latencia
+      - name: Verify interaction reports and latency budgets
         run: node --import tsx scripts/check-interactive-performance.ts --budgets scripts/benchmark/interactiveBudgets.ci.json --out .factory/interactive-performance-ci
-      - name: Comprobar integridad, fidelidad, capas y tiempos frente a v1
+      - name: Compare web capture quality, layers and timing with v1
         run: node --import tsx scripts/check-web-capture.ts --extractor v1,auto --budgets scripts/web-capture/budgets.ci.json --out .factory/web-capture-ci
-      - name: Comprobar integridad y tiempos de la captura en vivo
+      - name: Check live capture integrity and timing
         run: node --import tsx scripts/check-live-capture.ts --ci-budgets --out .factory/live-capture-ci
-      - name: Conservar los informes y las capturas sintéticas
+      - name: Upload test reports and screenshots
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

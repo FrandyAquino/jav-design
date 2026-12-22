@@ -28,7 +28,7 @@ Stack: TypeScript estricto · React 19 · Tailwind v4 · zustand · Vite · Node
 
 ## Integración en GitHub
 
-Para contribuir a `main`, abre un PR y comprueba `CI obligatoria`. Exige la suite completa, la auditoría de dependencias y workflows, el paquete macOS y las pruebas de navegador. Mantén los cuatro trabajos como dependencias directas y conserva la verificación de resultados omitidos y cancelados. Consulta [la guía de contribución](CONTRIBUTING.md).
+Para contribuir a `main`, abre un PR y comprueba `Required CI`. Exige la suite completa, la auditoría de dependencias y workflows, el paquete macOS y las pruebas de navegador. Mantén los cuatro trabajos como dependencias directas y conserva la verificación de resultados omitidos y cancelados. Consulta [la guía de contribución](CONTRIBUTING.md).
 
 ## Comandos
 

@@ -1,13 +1,13 @@
-## Problema y cambio
+## Problem and fix
 
-<!-- Si resuelve un issue, enlázalo con Closes #123. Describe el fallo y su causa. -->
+<!-- Link the issue with Closes #123 if this PR fully resolves it. Explain the cause and the change. -->
 
-## Cómo verificarlo
+## Verification
 
-<!-- Incluye los pasos para reproducirlo y la prueba que falla antes del cambio y pasa después.
-Para cambios visuales adjunta evidencia con datos ficticios. -->
+<!-- Include reproduction steps and the test that fails before the fix and passes after it.
+For visual changes, attach before and after screenshots with synthetic data. -->
 
-## Riesgo y reversión
+## Risk and rollback
 
-<!-- Indica qué otros flujos podrían verse afectados, cómo los comprobaste y cómo revertir el cambio.
-Distingue las pruebas ejecutadas de las que faltan. No incluyas datos privados. -->
+<!-- Mention affected workflows, what you tested, what remains unverified and how to revert the change.
+Keep private documents, logs and credentials out of the PR. -->

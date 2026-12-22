@@ -11,7 +11,7 @@ test("cada trabajo de CI participa en el resultado obligatorio de main", () => {
   const gate = jobs.split(/^ {2}required:\s*$/m)[1]!.split(/^ {2}[\w-]+:/m)[0];
   const needs = gate.match(/^ {4}needs: \[([^\]]+)\]/m)![1].split(/,\s*/);
   assert.deepEqual(needs.sort(), ids.filter(id => id !== "required").sort());
-  assert.match(gate, /^ {4}name: CI obligatoria$/m);
+  assert.match(gate, /^ {4}name: Required CI$/m);
   assert.match(gate, /^ {4}if: always\(\)$/m);
   assert.doesNotMatch(jobs, /continue-on-error:\s*true/);
 });

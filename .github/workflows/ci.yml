@@ -1,4 +1,4 @@
-name: CI
+name: Continuous Integration
 
 on:
   pull_request:
@@ -15,26 +15,28 @@ concurrency:
 
 jobs:
   policy:
-    name: Workflows y dependencias
+    name: Workflow & Dependency Review
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24.22.2
           package-manager-cache: false
-      - name: Validar los flujos de GitHub Actions
+      - name: Lint GitHub Actions workflows
         run: |
           archive="$RUNNER_TEMP/actionlint.tar.gz"
           curl -fsSL --retry 3 https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz -o "$archive"
           echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $archive" | sha256sum --check
           tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint"
-      - name: Rechazar avisos graves nuevos en las dependencias
+      - name: Check the diff and reject new high or critical advisories
         env:
           BASE: ${{ github.event.merge_group.base_sha || github.event.before }}
         run: |
@@ -48,24 +50,30 @@ jobs:
           node scripts/ci/dependencies.ts "$BASE"
 
   check:
-    name: typecheck · test · eval · bundle · lint
+    name: Build, Test & Lint
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24.22.2
           cache: npm
-      - run: npm ci
-      - uses: ./.github/actions/chrome
-      - run: npm run typecheck
-      - run: npm run build
-      - name: Suite completa con Chrome y el editor compilado
+      - name: Install dependencies
+        run: npm ci
+      - name: Install Chrome for Testing
+        uses: ./.github/actions/chrome
+      - name: Check TypeScript types
+        run: npm run typecheck
+      - name: Build the editor
+        run: npm run build
+      - name: Run the full test suite with Chrome
         shell: bash
         run: |
           log="$RUNNER_TEMP/tests.tap"
@@ -74,33 +82,39 @@ jobs:
           grep -Eq '^ok [0-9]+ - de verdad \(macOS\).* # SKIP' "$log"
           grep -qx '# skipped 1' "$log"
           grep -qx '# todo 0' "$log"
-      - run: npm run eval:design
-      - run: node --import tsx scripts/check-bundle.ts
+      - name: Evaluate design responses
+        run: npm run eval:design
+      - name: Check bundle size limits
+        run: node --import tsx scripts/check-bundle.ts
       # Deuda registrada en f56c5e5b. Solo se puede reducir este máximo.
-      - run: npm run lint -- --max-warnings=166
+      - name: Lint the repository
+        run: npm run lint -- --max-warnings=166
         env:
           NODE_OPTIONS: --max-old-space-size=4096
-      - name: Validar tipos y empaquetar la extensión sin publicarla
+      - name: Type-check and package the VS Code extension
         run: |
           npm ci --prefix extension --ignore-scripts
           node_modules/.bin/tsc -p extension/tsconfig.json
           node --import tsx scripts/build-extension.ts --skip-editor --vsix
 
   desktop:
-    name: Paquete y sandbox de macOS
+    name: macOS Package & Sandbox
     # Intel usa otra cola de GitHub y macOS 26 trae Xcode 26 para AppIcon.icon.
     runs-on: macos-26-intel
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24.22.2
           cache: npm
-      - run: npm ci
-      - name: Exigir la prueba nativa del sandbox
+      - name: Install dependencies
+        run: npm ci
+      - name: Run the native macOS sandbox test
         shell: bash
         run: |
           log="$RUNNER_TEMP/sandbox.tap"
@@ -108,21 +122,22 @@ jobs:
           grep -Eq '^ok [0-9]+ - de verdad \(macOS\)' "$log"
           grep -qx '# skipped 0' "$log"
           grep -qx '# todo 0' "$log"
-      - name: Verificar recursos, recibo y firma ad hoc sin publicar
+      - name: Build the app and verify resources, receipt and signature
         run: npm run desktop:rebuild
 
   browser:
+    name: Browser
     uses: ./.github/workflows/performance.yml
 
   required:
-    name: CI obligatoria
+    name: Required CI
     if: always()
     needs: [policy, check, desktop, browser]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions: {}
     steps:
-      - name: Exigir el éxito de cada trabajo, incluidos los que se hayan omitido o cancelado
+      - name: Require all four jobs to pass
         env:
           RESULTS: ${{ toJSON(needs) }}
         run: |

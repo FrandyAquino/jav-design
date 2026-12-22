@@ -1,9 +1,10 @@
 name: Chrome for Testing
-description: Instala la versión de Linux usada al calibrar las pruebas de Jav
+description: Install the Linux version used to calibrate browser tests
 runs:
   using: composite
   steps:
-    - shell: bash
+    - name: Download and verify Chrome for Testing
+      shell: bash
       run: |
         version=143.0.7499.40
         archive="$RUNNER_TEMP/chrome.zip"
