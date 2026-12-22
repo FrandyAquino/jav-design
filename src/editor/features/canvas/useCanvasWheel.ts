@@ -34,7 +34,9 @@ export function useCanvasWheel(viewportRef: RefObject<HTMLDivElement | null>, cl
     const onWheel = (e: WheelEvent) => {
       if (e.target instanceof Element && e.target.closest("[data-jav-code-runtime]")) { e.preventDefault(); return; }
       // Una lista del chrome dentro del lienzo (p. ej. «Vista general») desplaza su contenido de forma nativa.
-      if (wheelBelongsToChrome(e.target instanceof Element ? e.target : null, e.ctrlKey || e.metaKey)) return;
+      // Un nodo de texto no tiene `closest`: se mira desde su elemento padre.
+      const el = e.target instanceof Element ? e.target : e.target instanceof Node ? e.target.parentElement : null;
+      if (wheelBelongsToChrome(el, e.ctrlKey || e.metaKey)) return;
       // Siempre: el navegador nunca desplaza nada por su cuenta, todo pasa por `scrollTo` (D5 · 6).
       e.preventDefault();
       const s = useEditor.getState();

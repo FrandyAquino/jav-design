@@ -72,13 +72,15 @@ export function useDraft(value: string, onCommit: DraftCommit, options?: { step?
   const draftRef = useRef(value);
   const baseRef = useRef(value);
   const focusedRef = useRef(false);
+  const pendingRef = useRef<string | null>(null);
   const setDraft = (next: string) => {
     draftRef.current = next;
     setDraftState(next);
   };
   useEffect(() => {
-    const next = nextDraft({ draft: draftRef.current, base: baseRef.current, value, focused: focusedRef.current });
+    const next = nextDraft({ draft: draftRef.current, base: baseRef.current, pending: pendingRef.current, value, focused: focusedRef.current });
     baseRef.current = next.base;
+    pendingRef.current = next.pending;
     if (next.draft !== draftRef.current) setDraft(next.draft);
   }, [value]);
   return {
@@ -90,6 +92,8 @@ export function useDraft(value: string, onCommit: DraftCommit, options?: { step?
     },
     onBlur: () => {
       focusedRef.current = false;
+      // Lo último que se ve ya salió con ↑/↓: no se reenvía; el siguiente valor guardado lo sincroniza.
+      if (pendingRef.current !== null && draftRef.current === pendingRef.current) return;
       const next = draftAfterBlur(draftRef.current, value, onCommit);
       if (next === value) baseRef.current = value;
       setDraft(next);
@@ -98,6 +102,7 @@ export function useDraft(value: string, onCommit: DraftCommit, options?: { step?
       if (e.key === "Enter" && !(e.currentTarget instanceof HTMLTextAreaElement && !e.metaKey)) e.currentTarget.blur();
       if (e.key === "Escape") {
         baseRef.current = value;
+        pendingRef.current = null;
         setDraft(value);
         requestAnimationFrame(() => (e.target as HTMLElement).blur());
       }
@@ -107,7 +112,9 @@ export function useDraft(value: string, onCommit: DraftCommit, options?: { step?
         // ↑/↓ son del campo: ni mueven el cursor al extremo ni la capa en el canvas.
         e.preventDefault();
         e.stopPropagation();
-        const shown = onCommit(stepped) === false ? value : stepped;
+        const accepted = onCommit(stepped) !== false;
+        const shown = accepted ? stepped : value;
+        pendingRef.current = accepted ? stepped : null;
         baseRef.current = shown;
         setDraft(shown);
       }
@@ -176,6 +183,8 @@ export function TextArea({ value, onCommit }: { value: string; onCommit: (v: str
 
 /** ↑/↓ desde lo escrito o, si no es un número, desde el valor guardado; una `$variable` o el vacío no se ajustan. */
 const numberStep = (fallback: string, min?: number): DraftStep => (draft, key, mods) => {
+  const t = draft.trim();
+  if (t === "" || t.startsWith("$")) return null;
   const from = parseNumberDraft(draft) ?? parseNumberDraft(fallback);
   return from === null ? null : String(stepNumber(from, key, mods, min));
 };
@@ -198,7 +207,8 @@ export function NumberInput({
 }: {
   label: string;
   value: NumValue | undefined;
-  onCommit: (v: NumValue | null) => void;
+  /** Devolver exactamente `false` si el valor no vale aquí (p. ej. ≤ 0): el campo vuelve al guardado. */
+  onCommit: (v: NumValue | null) => unknown;
   placeholder?: string;
   title?: string;
   /** Campo hundido con `label` (o `icon`) dentro, como en Pen ha4WG · «Posición y tamaño». */
@@ -212,10 +222,10 @@ export function NumberInput({
     stored,
     (v) => {
       // Vacío quita la propiedad; texto que no es un número completo se rechaza y el campo vuelve al guardado.
-      if (v.trim() === "") return void onCommit(null);
+      if (v.trim() === "") return onCommit(null) !== false;
       const parsed = parseNumValueDraft(v);
       if (parsed === null || String(parsed) === stored) return false;
-      onCommit(parsed);
+      return onCommit(parsed) !== false;
     },
     { step: numberStep(stored) },
   );

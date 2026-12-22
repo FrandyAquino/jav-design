@@ -90,14 +90,14 @@ export default function TextSection({ id, node, modes }: { id: string; node: Jav
       <FontStatusLine family={family} />
 
       <Grid>
-        <NumberInput label="T" title="Tamaño de la fuente" value={node.fontSize ?? 16} onCommit={(v) => commit({ fontSize: v })} />
+        <NumberInput label="T" title="Tamaño de la fuente" value={node.fontSize ?? 16} onCommit={(v) => (typeof v === "number" && v <= 0 ? false : commit({ fontSize: v }))} />
         <SelectInput
           label="Peso de la fuente"
           value={String(weight)}
           onChange={(v) => commit({ fontWeight: Number(v) })}
           options={weightOptions(availableWeights(doc, rawFamily, weight), weight)}
         />
-        <NumberInput label="LH" title="Interlineado" value={node.lineHeight ?? 1.4} onCommit={(v) => typeof v === "number" && commit({ lineHeight: v })} />
+        <NumberInput label="LH" title="Interlineado" value={node.lineHeight ?? 1.4} onCommit={(v) => (typeof v === "number" && v > 0 ? commit({ lineHeight: v }) : false)} />
         <NumberInput label="LS" title="Espaciado entre letras" value={node.letterSpacing ?? 0} onCommit={(v) => typeof v === "number" && commit({ letterSpacing: v || null })} />
       </Grid>
 
