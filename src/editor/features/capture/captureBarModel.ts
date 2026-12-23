@@ -152,6 +152,7 @@ export const countdownAnnouncement = (delayMs: CaptureDelay): string => countdow
 
 const LOAD_FAILURE = {
   policy: "La política de red bloqueó la página",
+  jav: "Esa dirección es la del propio Jav Design",
   offline: "No hay conexión o no se encontró el servidor",
   tls: "No se pudo verificar la conexión segura",
   timeout: "Se agotó el tiempo de carga",

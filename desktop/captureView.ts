@@ -317,7 +317,7 @@ export function createCaptureView<V extends CaptureViewInstance, S extends Captu
     event.preventDefault();
     if (event.isMainFrame) {
       if (!navigation || navigation.phase !== "loading") begin(event.url);
-      navigation = { generation: navigation!.generation, phase: "failed", reason: "policy" };
+      navigation = { generation: navigation!.generation, phase: "failed", reason: d.reason === "jav" ? "jav" : "policy" };
       attemptUrl = event.url;
       loading = false;
       emit();

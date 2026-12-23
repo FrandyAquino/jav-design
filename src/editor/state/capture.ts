@@ -1145,7 +1145,7 @@ export function navigateCapture(op: CaptureNavOp): boolean {
   if (op === "stop" && !(state.navigating || state.loading || state.readiness?.phase === "loading" || state.readiness?.phase === "settling")) return false;
   if ((op === "back" && !state.canBack) || (op === "forward" && !state.canForward)) return false;
   if (!useEditor.getState().connected) return false;
-  if (op === "reload" && state.readiness?.reason === "policy") return false;
+  if (op === "reload" && (state.readiness?.reason === "policy" || state.readiness?.reason === "jav")) return false;
   if (op !== "stop") cancelCapture("source");
   dispatch({ type: "navigateStart", stop: op === "stop" });
   navigationReply(captureClient.nav(op).then(() => ({ blocked: null })), false);

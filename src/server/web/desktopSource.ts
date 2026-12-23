@@ -1588,7 +1588,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       awaitingStart = true;
       emit();
       const req: LiveRequest = { url, kind: "navigation", initiator: null };
-      let refusal: "offline" | "timeout" | "policy" = "policy";
+      let refusal: "offline" | "timeout" | "policy" | "jav" = "policy";
       let d: LiveDecision = decideLive(req, net);
       if ("resolve" in d) {
         let addresses: string[];
@@ -1608,7 +1608,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       if (intent !== requestId || owner !== who || c !== conn || state !== "open") throw new CaptureError("canceled");
       if ("resolve" in d || !d.allow) {
         awaitingStart = false;
-        readiness.fail(readiness.state().generation, refusal);
+        readiness.fail(readiness.state().generation, !("resolve" in d) && d.reason === "jav" ? "jav" : refusal);
         const reason: CaptureBlockKind = "resolve" in d ? "other" : d.reason;
         blocked = reason;
         emit();
@@ -1630,7 +1630,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       requireOwner(who);
       const c = requireView();
       if (op !== "back" && op !== "forward" && op !== "reload" && op !== "stop") throw new CaptureError("convert");
-      if (op === "reload" && readiness.state().reason === "policy") throw new CaptureError("noPage");
+      if (op === "reload" && (readiness.state().reason === "policy" || readiness.state().reason === "jav")) throw new CaptureError("noPage");
       if (op === "reload" && retryUrl) {
         void session.navigate(who, retryUrl).catch(() => {});
         return;
