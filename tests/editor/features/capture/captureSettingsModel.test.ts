@@ -9,6 +9,7 @@ import {
   CLEAR_WINDOW_MS,
   REMEMBER_HELP,
   REMEMBER_PENDING,
+  REMEMBER_TIP,
   captureBlockedReason,
   clearHasTimer,
   clearHelp,
@@ -65,6 +66,14 @@ test("ayudas: «próxima apertura» solo si se cambió con el navegador abierto;
   for (const s of ["closed", "crashed"] as const) assert.equal(isBrowserOpen(s), false);
 });
 
+test("copia de privacidad: búsquedas y visitas se guardan con el ajuste; apagarlo no borra; borrar limpia", () => {
+  assert.match(REMEMBER_TIP, /búsquedas y visitas elegibles/);
+  assert.match(REMEMBER_HELP, /Al apagarlo no se borra lo guardado/);
+  assert.match(REMEMBER_HELP, /«Cerrar sesión y borrar datos»/);
+  assert.match(clearHelp(false), /búsquedas y visitas guardadas/);
+  for (const text of [REMEMBER_TIP, REMEMBER_HELP, clearHelp(true), CAPTURE_SECTION_DESCRIPTION]) assert.doesNotMatch(text, /solo en memoria|localStorage/);
+});
+
 test("errores: el texto fijo del servidor (otherOwner) pasa; cualquier otra cosa, el genérico sin su mensaje", () => {
   const owner = new CaptureRequestError("El navegador de captura está abierto en otra ventana del editor.", "otherOwner");
   assert.equal(settingsErrorText(owner, "genérico"), owner.message);
@@ -73,5 +82,5 @@ test("errores: el texto fijo del servidor (otherOwner) pasa; cualquier otra cosa
 });
 
 test("descripción de la sección «Navegador de captura»", () => {
-  assert.equal(CAPTURE_SECTION_DESCRIPTION, "Controla si el navegador de captura recuerda tus inicios de sesión.");
+  assert.equal(CAPTURE_SECTION_DESCRIPTION, "Controla si el navegador de captura recuerda tus inicios de sesión y su historial.");
 });

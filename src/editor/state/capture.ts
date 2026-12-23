@@ -99,6 +99,8 @@ export interface CaptureState {
   // ── Vista integrada del escritorio (spec 066 · fase 4, F4-T6) ──
   /** Fuente del navegador de este editor: `desktop` solo en el renderer nativo con puente (lo decide el servidor). */
   source: CaptureSourceName;
+  /** El servidor ya dijo qué fuente tiene esta apertura (primer `capture:state` o aviso de `capture:opened`). */
+  sourceKnown: boolean;
   embedded: boolean;
   canBack: boolean;
   canForward: boolean;
@@ -220,6 +222,7 @@ export const INITIAL_CAPTURE_STATE: CaptureState = Object.freeze({
   settings: null,
   pendingRemember: null,
   source: "headed",
+  sourceKnown: false,
   embedded: false,
   canBack: false,
   canForward: false,
@@ -254,6 +257,7 @@ const NO_EMBED = {
   readiness: null,
   retry: null,
   source: "headed",
+  sourceKnown: false,
   embedded: false,
   canBack: false,
   canForward: false,
@@ -305,9 +309,11 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
     case "hide":
       return { ...s, ...IDLE, bar: "hidden", interrupted: false, error: null, errorCode: null, blocked: null, picking: false, address: null, addressProblem: null, notice: null, suggestOpen: false, suggestActive: -1 };
     case "opening":
-      return { ...s, browser: "opening", interrupted: false, error: null, errorCode: null, pendingRemember: null, notice: null };
+      // La barra nace con la apertura (un solo cambio): la presentación (lateral o flotante) se decide en `capturePresentation`.
+      return { ...s, ...NO_EMBED, bar: "shown", browser: "opening", interrupted: false, error: null, errorCode: null, pendingRemember: null, notice: null };
     case "opened":
-      return s.browser === "opening" ? { ...s, browser: "open", notice: e.notice ?? null } : s;
+      // Con aviso, el servidor ya confirmó Chrome externo; sin él la fuente llega en el primer `capture:state`.
+      return s.browser === "opening" ? { ...s, browser: "open", notice: e.notice ?? null, sourceKnown: s.sourceKnown || !!e.notice } : s;
     case "openFailed":
       return { ...s, ...NO_EMBED, browser: "closed", url: null, error: e.error, errorCode: e.code };
     case "closed":
@@ -329,6 +335,7 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
         url: open ? v.url : null,
         blocked: v.blocked ?? s.blocked,
         source: v.source === "desktop" ? "desktop" : "headed",
+        sourceKnown: open,
         embedded,
         preview: embedded ? v.preview : undefined,
         canBack: embedded && v.canBack === true,
@@ -739,22 +746,28 @@ export function subscribeCapture(fn: () => void): () => void {
 const errorText = (err: unknown) => (err instanceof CaptureRequestError ? err.message : CAPTURE_ERROR_MESSAGES.convert);
 const errorCode = (err: unknown) => (err instanceof CaptureRequestError ? err.code : null);
 
+/** Turno de la última apertura: la respuesta (o el fallo) de una anterior, cerrada o sustituida, no pisa la actual. */
+let openSeq = 0;
+
 function requestOpen(): void {
   if (state.browser === "opening" || state.browser === "open") return;
   if (!useEditor.getState().connected) {
+    dispatch({ type: "show" });
     dispatch({ type: "openFailed", error: CAPTURE_ERROR_MESSAGES.disconnected, code: "disconnected" });
     return;
   }
+  const seq = ++openSeq;
   dispatch({ type: "opening" });
   captureClient.open().then(
-    (reply) => dispatch({ type: "opened", notice: reply?.notice ?? null }),
-    (err: unknown) => dispatch({ type: "openFailed", error: errorText(err), code: errorCode(err) }),
+    (reply) => seq === openSeq && dispatch({ type: "opened", notice: reply?.notice ?? null }),
+    (err: unknown) => seq === openSeq && dispatch({ type: "openFailed", error: errorText(err), code: errorCode(err) }),
   );
 }
 
-/** «Capturar web…»: muestra la barra y abre el navegador (si no lo está ya). */
+/** «Capturar web…»: abre el navegador (si no lo está ya) y muestra la barra en el mismo cambio de estado. */
 export function openCapture(): void {
-  dispatch({ type: "show" });
+  // Ya abierto o abriéndose, solo se vuelve a mostrar; si no, `opening` trae la barra y no hay un cuadro intermedio.
+  if (state.browser === "open" || state.browser === "opening") dispatch({ type: "show" });
   requestOpen();
 }
 
@@ -767,6 +780,8 @@ export function reopenBrowser(): void {
 export function closeCapture(): void {
   cancelCapturePick();
   cancelCapture();
+  // Lo que conteste una apertura anterior a este cierre ya no aplica.
+  openSeq++;
   const wasOpen = state.browser === "open" || state.browser === "opening";
   dispatch({ type: "hide" });
   dispatch({ type: "closed" });
@@ -1232,6 +1247,10 @@ function onPush(push: CapturePush): void {
     return;
   }
   if (push.type === "state") {
+    // Empujes de una sesión que ya se cerró: un «closed» mientras se abre otra es del cierre anterior (si la apertura
+    // falla, lo dice su rechazo) y un «open» con la barra cerrada por la persona no debe reabrir el estado local.
+    if (push.view.state === "closed" && state.browser === "opening") return;
+    if (push.view.state === "open" && state.browser === "closed" && state.bar === "hidden") return;
     if (push.view.state === "closed" || push.view.state === "crashed") navSequence++;
     if (job && state.readiness && push.view.readiness && state.readiness.generation !== push.view.readiness.generation) cancelCapture("source");
     // Navegador cerrado o caído: la barra ya lo cuenta. Una página nueva en la vista abierta sí se explica.
@@ -1281,6 +1300,7 @@ export function resetCaptureForTests(): void {
   if (proposalTimer) clearTimeout(proposalTimer);
   proposalTimer = null;
   navSequence++;
+  openSeq++;
   pickJob = null;
   viewRects.reset();
   state = INITIAL_CAPTURE_STATE;

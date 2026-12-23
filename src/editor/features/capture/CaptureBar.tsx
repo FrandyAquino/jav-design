@@ -65,6 +65,7 @@ import { Segmented } from "../../ui/fields.tsx";
 import { ADDRESS_PROBLEM_ID, CaptureNav } from "./CaptureNav.tsx";
 import { CaptureBreadcrumb } from "./CaptureBreadcrumb.tsx";
 import { isCaptureMaximized, subscribeCaptureLayout, toggleCaptureMaximized } from "./captureLayout.ts";
+import { useCapturePresentation } from "./useCapturePresentation.ts";
 
 /** Punto de estado: acompaña al texto, nunca lo sustituye. */
 const DOT: Record<CaptureStatusTone, string> = {
@@ -96,11 +97,9 @@ const ICON_BUTTON =
  * «Abrir carpeta…» y «Dispositivo». Textos y motivos salen de `captureBarModel.ts`; el estado, de `state/capture.ts`.
  */
 export function CaptureBar() {
-  const s = useSyncExternalStore(subscribeCapture, getCapture);
-  if (s.bar !== "shown") return null;
-  // Con la vista integrada abierta, los controles viven arriba del panel lateral (`CaptureDockedBar`).
-  if (s.embedded && s.browser === "open") return null;
-  return <Bar docked={false} />;
+  // Con la vista integrada, o mientras el escritorio la prepara, los controles viven en el panel lateral
+  // (`CaptureDockedBar`): la flotante solo se pinta con Chrome externo confirmado, navegador cerrado o error.
+  return useCapturePresentation() === "floating" ? <Bar docked={false} /> : null;
 }
 
 /**

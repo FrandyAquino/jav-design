@@ -19,18 +19,18 @@ export function captureBlockedReason(connected: boolean, phase: "idle" | "countd
 // ── Sección «Navegador de captura» de Ajustes › General ───────────────────────────────────────
 
 export const CAPTURE_SECTION_TITLE = "Navegador de captura";
-export const CAPTURE_SECTION_DESCRIPTION = "Controla si el navegador de captura recuerda tus inicios de sesión.";
-export const CAPTURE_SECTION_TERMS = "captura navegador sesiones cookies";
+export const CAPTURE_SECTION_DESCRIPTION = "Controla si el navegador de captura recuerda tus inicios de sesión y su historial.";
+export const CAPTURE_SECTION_TERMS = "captura navegador sesiones cookies historial búsquedas visitas";
 export const REMEMBER_TITLE = "Recordar sesiones";
-export const REMEMBER_TIP = "Guarda cookies e inicios de sesión del navegador de captura en este equipo, separados de tu Chrome.";
-export const REMEMBER_HELP = "Al apagarlo no se borra lo guardado.";
+export const REMEMBER_TIP = "Guarda en este equipo cookies, inicios de sesión y, en el escritorio, las búsquedas y visitas elegibles del navegador de captura, separados de tu Chrome.";
+export const REMEMBER_HELP = "Al apagarlo no se borra lo guardado: «Cerrar sesión y borrar datos» lo limpia.";
 export const REMEMBER_PENDING = "Se aplicará la próxima vez que abras el navegador de captura.";
 export const CLEAR_TITLE = "Datos del navegador";
 export const CLEAR_LABEL = "Cerrar sesión y borrar datos";
 export const CLEAR_CONFIRM_LABEL = "Confirmar borrado";
 export const CLEAR_BUSY_LABEL = "Borrando…";
 export const CLEAR_DONE_TEXT = "Datos borrados";
-export const CLEAR_HELP = "Borra cookies y sesiones guardadas del navegador de captura.";
+export const CLEAR_HELP = "Borra cookies, sesiones, búsquedas y visitas guardadas del navegador de captura.";
 export const CLEAR_CONFIRM_HINT = "Pulsa otra vez para borrar. No se puede deshacer.";
 export const CLEAR_HELP_OPEN = "Se cerrará el navegador de captura.";
 export const SETTINGS_LOADING = "Leyendo los ajustes…";

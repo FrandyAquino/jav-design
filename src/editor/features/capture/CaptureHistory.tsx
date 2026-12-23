@@ -7,7 +7,7 @@ import {
   HISTORY_CLEAR_CONFIRM,
   HISTORY_CLEAR_LABEL,
   HISTORY_EMPTY_TEXT,
-  HISTORY_EPHEMERAL_NOTE,
+  HISTORY_RETENTION_NOTE,
   HISTORY_FAILED_TEXT,
   HISTORY_LABEL,
   HISTORY_LOADING_TEXT,
@@ -29,8 +29,8 @@ type HistoryState = Pick<CaptureState, "history" | "phase" | "settings">;
 /**
  * «Historial» del navegador integrado: búsquedas y páginas visitadas, más recientes primero. Cada fila reabre la
  * página o repite la búsqueda; la X la quita. «Borrar historial» pide confirmación en dos clics en el mismo sitio.
- * El historial es dato privado del servidor, solo en su memoria: se pide al abrir el panel (nada se guarda en el
- * editor ni en disco).
+ * El historial es dato privado del servidor (con «Recordar sesiones», en el escritorio, también guardado en este
+ * equipo): se pide al abrir el panel y nada se guarda en el editor ni en `localStorage`.
  */
 export function HistoryMenu({ s }: { s: HistoryState }) {
   const busy = s.phase !== "idle";
@@ -135,7 +135,7 @@ function HistoryPanel({ s, busy, close }: { s: HistoryState; busy: boolean; clos
         )}
       </div>
       <div className="flex items-center gap-2 border-t border-line px-2 py-1.5">
-        <p className="min-w-0 flex-1 text-[11px] text-muted">{failed && entries !== null ? HISTORY_FAILED_TEXT : HISTORY_EPHEMERAL_NOTE}</p>
+        <p className="min-w-0 flex-1 text-[11px] text-muted">{failed && entries !== null ? HISTORY_FAILED_TEXT : HISTORY_RETENTION_NOTE}</p>
         <button
           type="button"
           aria-disabled={!entries?.length || clearing ? true : undefined}
