@@ -37,6 +37,11 @@ function folderLabel(dir: string) {
   return resolve(dir) !== homedir() && /^[\p{L}\p{N}][\p{L}\p{N} _.-]{0,47}$/u.test(label) ? label : "Documentos";
 }
 
+/** El id desempata para que el recorte no dependa del orden en que el sistema enumera la carpeta. */
+function newestFirst(a: { id: string; updatedAt: string }, b: { id: string; updatedAt: string }) {
+  return b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id);
+}
+
 /** Solo se inspeccionan nombres y stat durante la consulta. Los archivos fríos se validan de uno en uno. */
 export class HomeIndex {
   private readonly entries = new Map<string, Indexed>();
@@ -140,7 +145,7 @@ export class HomeIndex {
       ? { id, signature: statSig(stat), updatedAt: stat.mtime.toISOString() } : null;
   }
 
-  private async inventory() {
+  private async inventory(signal?: AbortSignal) {
     const ids: string[] = [];
     const dir = await opendir(this.store.dir).catch(() => null);
     if (!dir) throw new Error("No se pudo consultar la carpeta de proyectos.");
@@ -149,15 +154,17 @@ export class HomeIndex {
       if (++inspected > MAX_ENTRIES) { complete = false; break; }
       if (!entry.isFile() || !entry.name.endsWith(".jav")) continue;
       const id = entry.name.slice(0, -4);
-      if (!isDocumentId(id)) continue;
-      if (ids.length === MAX_HOME_PROJECTS) { complete = false; break; }
-      ids.push(id);
+      if (isDocumentId(id)) ids.push(id);
     }
     const files: FileVersion[] = [];
     for (let i = 0; i < ids.length; i += 16) {
+      signal?.throwIfAborted();
       const batch = await Promise.all(ids.slice(i, i + 16).map(id => this.version(id)));
       for (const file of batch) if (file) files.push(file);
     }
+    // Recortar antes de conocer las fechas dejaría fuera proyectos recién guardados.
+    files.sort(newestFirst);
+    if (files.length > MAX_HOME_PROJECTS) { files.length = MAX_HOME_PROJECTS; complete = false; }
     const present = new Set(files.map(file => file.id));
     for (const id of this.entries.keys()) if (!present.has(id)) {
       this.entries.delete(id);
@@ -244,10 +251,10 @@ export class HomeIndex {
 
   private async collectTargets(signal: AbortSignal) {
     await (this.opened ??= this.open());
-    const inventory = await this.inventory();
+    const inventory = await this.inventory(signal);
     let complete = inventory.complete, remaining = MAX_SEARCH_RESULTS;
     const projects: SearchProject[] = [];
-    for (const file of inventory.files.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id))) {
+    for (const file of inventory.files) {
       signal.throwIfAborted();
       if (!remaining || this.stopped) { complete = false; break; }
       try {
@@ -299,7 +306,7 @@ export class HomeIndex {
     }
     const systems = HOME_SYSTEMS.map(system => ({ ...system, usedBy: complete && !missing.length
       ? projects.filter(project => project.kits?.includes(system.id)).length : null }));
-    return { projects: projects.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id)),
+    return { projects: projects.sort(newestFirst),
       systems, folder: folderLabel(this.store.dir) };
   }
 
