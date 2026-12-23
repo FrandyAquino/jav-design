@@ -266,6 +266,9 @@ test("el diseñador agrupa secciones compatibles y reserva capturas parciales pa
     assert.match(prompt, /Tras corregir, repite ambas lecturas de las raíces afectadas en la revisión vigente/);
     assert.match(prompt, /Si falta una lectura vigente, informa/);
   }
+  for (const role of ["designer", "ui", "ux", "critic"] as const) {
+    assert.ok(systemPrompt(role).includes("jav_screenshot({id, scale: 2, context: 0}) y jav_audit_design({ids: [id]})"), role);
+  }
   assert.match(systemPrompt("critic"), /Tu propia jav_screenshot de cada frame raíz/);
   assert.match(systemPrompt("critic"), /Tu propia jav_audit_design sobre esos frames/);
 });

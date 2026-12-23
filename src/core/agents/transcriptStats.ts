@@ -551,8 +551,6 @@ export function recommend(r: TranscriptReport): string[] {
     out.push({ score: 15 * (1 - v.screenshotAfterLastBatchRate), text: `Solo ${pct(v.screenshotAfterLastBatchRate)} de los turnos del Diseñador con lotes terminan con jav_screenshot después del último lote → en el prompt del Diseñador exigir «el último paso de cada turno es una captura del frame tocado».` });
   if (v.designerTurnsWithBatch >= 3 && v.withAuditRate < 0.3)
     out.push({ score: 12 * (1 - v.withAuditRate), text: `jav_audit_design aparece en ${pct(v.withAuditRate)} de los turnos con lotes → mencionarla en el flujo de trabajo del Diseñador (antes de terminar) y en la descripción de jav_batch_design.` });
-  if (v.designerTurnsWithBatch > 0 && v.screenshotsPerBatch < 0.5)
-    out.push({ score: 6, text: `${v.screenshotsPerBatch} capturas por lote → recordar «verifica cada sección con jav_screenshot» también en la respuesta de jav_batch_design.` });
   const b = r.batch;
   if (b.failed >= 2 && b.failuresAbandoned / b.failed > 0.2)
     out.push({ score: 8, text: `${b.failuresAbandoned}/${b.failed} lotes fallidos no se reintentan en el mismo turno → el error de jav_batch_design debería terminar con «el lote no se aplicó: corrige la op y vuelve a enviarlo».` });

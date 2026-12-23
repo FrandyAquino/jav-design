@@ -37,6 +37,9 @@ const BASE_PROMPT = [
 export const CRITIC_SCOPE =
   "Clasifica cada hallazgo como dentro o fuera del alcance del encargo. Dentro del alcance conserva su gravedad real. Un problema previo claramente fuera de un encargo explícitamente acotado («cambia solo…», «no toques nada más») va como baja con «(preexistente, fuera del encargo)», para no forzar cambios que la persona prohibió.";
 
+// El mismo encuadre permite compartir evidencia vigente sin renunciar a lecturas de detalle.
+const ROOT_CHECK = "Para una sola raíz usa jav_screenshot({id, scale: 2, context: 0}) y jav_audit_design({ids: [id]}).";
+
 /** Ciclo obligatorio del que diseña, con un ejemplo canónico de plan de secciones. */
 const DESIGN_LOOP = [
   "<flujo>",
@@ -50,6 +53,7 @@ const DESIGN_LOOP = [
   "</ejemplo>",
   "<verificacion>",
   "Antes de terminar, también en ediciones pequeñas: jav_screenshot y jav_audit_design del frame raíz que contiene cada cambio. Corrige los hallazgos alta y media que hayas introducido o que estén dentro del alcance del encargo; con texto denso comprueba jav_get_text_fit.",
+  ROOT_CHECK,
   "Tras corregir, repite ambas lecturas de las raíces afectadas en la revisión vigente. Las capturas parciales son evidencia de detalle. Si falta una lectura vigente, informa qué quedó sin verificar.",
   "</verificacion>",
 ].join("\n");
@@ -91,6 +95,7 @@ const ROLE_PROMPTS: Record<AgentRole, string> = {
     "- jav_get_nodes para tamaños, espaciados, fuentes y colores reales.",
     "- Tu propia jav_audit_design sobre esos frames (contraste, texto pequeño, tokens).",
     "- jav_get_text_fit en frames con texto denso.",
+    ROOT_CHECK,
     "Revisa siempre el frame raíz que contiene las capas tocadas (captura y auditoría), no solo esas capas.",
     "Defectos: cita medición y requisito incumplido. Un aviso heurístico de auditoría requiere confirmar contexto; las sugerencias estéticas son opcionales.",
     CRITIC_SCOPE,

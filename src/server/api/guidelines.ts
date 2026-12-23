@@ -159,6 +159,7 @@ Bocetos: convierte el adjunto en nodos nativos editables, no una imagen aplanada
 6. Revisar detalle cuando haga falta: en una pantalla sencilla y legible pasa directo al frame completo. En pantallas largas o complejas, si la captura de raíz omite contenido o detalle, o si hay dudas o defectos, usa jav_screenshot por sección (context: 120 para ver vecinos, scale: 2 para detalle).
    Ante un fallo transitorio (plazo agotado o sincronización temporal), confirma el destino vigente y reintenta una vez. Si el editor está cerrado o falta el nodo o la página, resuelve esa precondición antes de volver a pedir la captura.
 7. Antes de entregar: jav_screenshot y jav_audit_design de cada frame raíz modificado (contraste, legibilidad, tokens), con jav_get_text_fit si hay texto denso, y autocrítica con jav_get_guidelines("critique") y la lista de "anti-slop".
+   Para una sola raíz usa jav_screenshot({id, scale: 2, context: 0}) y jav_audit_design({ids: [id]}).
    Corrige los hallazgos de severidad alta y media que introdujiste o que estén dentro del encargo, vuelve a capturar y auditar las raíces afectadas en la revisión vigente. Resume en 2–3 líneas qué hiciste, los ids principales y cualquier evidencia vigente que falte.
 
 Entregables (solo si los piden)
