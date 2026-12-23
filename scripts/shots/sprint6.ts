@@ -436,7 +436,7 @@ export function statesSprint6(ctx: S6Ctx): Record<string, S6State> {
       expect(N, !(await treeIds(p)).includes("s6-title"), "tras limpiar no vuelve el plegado normal");
     }),
 
-    "s6-layers-keyboard": layerState("Sprint 6 · Capas: teclado con filtro — ↓ del buscador entra en la primera fila visible; ↑↓/Home/End/←/→ solo recorren filas visibles; Esc borra el texto; una sola fila tabbable", async (p) => {
+    "s6-layers-keyboard": layerState("Sprint 6 · Capas con filtro. ↓ desde el buscador enfoca la primera coincidencia. Las flechas, Home y End recorren las filas visibles. Esc borra el texto.", async (p) => {
       const N = "s6-layers-keyboard";
       await createLayersDoc(p);
       await setSearch(p, "titulo");
@@ -444,7 +444,10 @@ export function statesSprint6(ctx: S6Ctx): Record<string, S6State> {
       expect(N, (await p.eval<number>(`[...(${TREE}?.querySelectorAll('[role="treeitem"]') ?? [])].filter((r) => r.tabIndex === 0).length`)) === 1, "no hay exactamente una fila tabbable");
       await p.eval(`(${SEARCH}.focus(), true)`);
       await press(p, "Down");
-      expect(N, (await activeLayer(p)) === "s6-home", `↓ desde el buscador → ${await activeLayer(p)}`);
+      expect(N, (await activeLayer(p)) === "s6-title", `↓ desde el buscador → ${await activeLayer(p)}`);
+      // Los ancestros que dan contexto siguen siendo accesibles desde el árbol.
+      await press(p, "Home");
+      expect(N, (await activeLayer(p)) === visible[0], `Home tras la primera coincidencia → ${await activeLayer(p)}`);
       for (const id of visible.slice(1)) {
         await press(p, "Down");
         expect(N, (await activeLayer(p)) === id, `↓ esperaba ${id}, foco en ${await activeLayer(p)}`);

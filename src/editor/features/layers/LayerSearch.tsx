@@ -6,7 +6,7 @@ import { FILTERED_DND_TIP } from "./LayerRow.tsx";
 import { resetLayerQuery, setLayerQuery, useLayerQuery } from "./layerTreeState.ts";
 
 /**
- * Campo «Buscar capas» y filtros de tipo y estado (Capas). Esc borra el texto; ↓ pasa a la primera fila del árbol.
+ * En «Buscar capas», Esc borra el texto y ↓ enfoca la primera coincidencia cuando hay un filtro.
  * El contador va en una región `status` para que el lector anuncie cuántas coinciden.
  */
 export function LayerSearch({ treeId, result, onLeaveDown }: { treeId: string; result: LayerFilterResult | null; onLeaveDown: () => void }) {
