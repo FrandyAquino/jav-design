@@ -99,6 +99,22 @@ export function wheelPlan(i: WheelInput): { plan: WheelPlan; latch: Latch | null
   return { plan: pan, latch: { id: CANVAS_LATCH, at: i.now } };
 }
 
+/**
+ * Atributo de las superficies del chrome montadas dentro del lienzo que desplazan su propia lista con la rueda
+ * (lista de «Vista general», sugerencias de «Capturar web»). No es `data-jav-ignore`: ese también marca minimapa,
+ * reglas y zoom, donde la rueda sigue moviendo la cámara. Tampoco `data-jav-scroll`, que es de los frames del documento.
+ */
+export const OWN_WHEEL_ATTR = "data-jav-own-wheel";
+
+/**
+ * ¿La rueda pertenece a una superficie del chrome y el lienzo debe dejarla pasar (sin `preventDefault` ni cámara)?
+ * Con ⌘/Ctrl (o pellizco del trackpad, que llega como Ctrl) no: la lista no tiene zoom propio y dejarla pasar
+ * haría zoom del navegador; el lienzo la sigue consumiendo como zoom de cámara, igual que sobre el minimapa.
+ */
+export function wheelBelongsToChrome(target: { closest(selector: string): unknown } | null, zoomKey: boolean): boolean {
+  return !zoomKey && !!target?.closest(`[${OWN_WHEEL_ATTR}]`);
+}
+
 export interface Camera {
   x: number;
   y: number;

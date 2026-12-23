@@ -310,3 +310,11 @@ export function variantItems(doc: JavDocument, selection: string[], threads: Rec
   if (variant) items.push({ action: "pickVariant", label: "Usar esta variante", disabled: variant.blocker ?? undefined });
   return items;
 }
+
+/**
+ * ¿El objetivo de un evento (rueda) queda fuera de todas las raíces del menú? Los submenús se montan dentro de la
+ * raíz; si alguno se montara en un portal, basta con añadir su nodo a `roots`. Una raíz ausente no contiene nada.
+ */
+export function isOutsideMenu<T>(target: T | null, roots: ReadonlyArray<{ contains(node: T | null): boolean } | null | undefined>): boolean {
+  return !roots.some((root) => root?.contains(target) === true);
+}

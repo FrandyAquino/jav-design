@@ -1,5 +1,5 @@
 import { Check, ChevronDown, type LucideIcon } from "lucide-react";
-import { Children, useEffect, useId, useState, type ReactNode } from "react";
+import { Children, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { resolveColor } from "../../core/render/resolve.ts";
 import type { NumValue, Size, ThemeModes } from "../../core/model/types.ts";
 import { useEditor } from "../state/store.ts";
@@ -7,7 +7,8 @@ import { Popover } from "./Popover.tsx";
 import { Switch as ArcSwitch } from "./arc/switch/switch.tsx";
 import inputStyles from "./arc/input/input.module.css";
 import ArcSegmentedControl from "./arc/segmented-control/segmented-control.tsx";
-import { draftAfterBlur, type DraftCommit } from "./fieldDraft.ts";
+import { draftAfterBlur, nextDraft, type DraftCommit } from "./fieldDraft.ts";
+import { numberCommit, parseNumberDraft, stepDraft, type StepKey } from "./numberDraft.ts";
 export { draftAfterBlur, type DraftCommit } from "./fieldDraft.ts";
 
 /**
@@ -56,23 +57,76 @@ export function Grid({ children }: { children: ReactNode }) {
 
 const inputClass = `${inputStyles.input} jav-field motion-reduce:transition-none`;
 
+/** ↑/↓ en un campo: texto a confirmar o `null` si ese valor no se ajusta (una `$variable`, vacío). */
+export type DraftStep = (draft: string, key: StepKey, mods: { shift: boolean; alt: boolean }) => string | null;
+
 /**
- * Confirmación de un borrador: `onCommit` puede devolver `false` si no aplicó nada (vacío, duplicado…); entonces
- * el borrador vuelve al guardado, porque `value` no cambia y el efecto de `useDraft` no lo repondría.
+ * Input con estado local que confirma al salir o con Enter. `onCommit` puede devolver `false` si no aplicó nada
+ * (vacío, inválido, sin cambios): entonces el borrador vuelve al guardado. Mientras el campo tiene el foco y la
+ * persona ha escrito, un cambio externo del valor no pisa el texto (`nextDraft`). `step` activa ↑/↓, que confirman
+ * como Enter.
  */
-/** Input con estado local que confirma al salir o con Enter. */
-export function useDraft(value: string, onCommit: DraftCommit) {
-  const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
+export function useDraft(value: string, onCommit: DraftCommit, options?: { step?: DraftStep; stepCommit?: DraftCommit }) {
+  const [draft, setDraftState] = useState(value);
+  // Refs: el efecto y los manejadores leen siempre lo último sin depender del cierre de un render anterior.
+  const draftRef = useRef(value);
+  const baseRef = useRef(value);
+  const focusedRef = useRef(false);
+  const pendingRef = useRef<string | null>(null);
+  const setDraft = (next: string) => {
+    draftRef.current = next;
+    setDraftState(next);
+  };
+  useEffect(() => {
+    const next = nextDraft({ draft: draftRef.current, base: baseRef.current, pending: pendingRef.current, value, focused: focusedRef.current });
+    baseRef.current = next.base;
+    pendingRef.current = next.pending;
+    if (next.draft !== draftRef.current) setDraft(next.draft);
+  }, [value]);
   return {
     value: draft,
     onChange: (e: { target: { value: string } }) => setDraft(e.target.value),
-    onBlur: () => setDraft(draftAfterBlur(draft, value, onCommit)),
+    onFocus: () => {
+      focusedRef.current = true;
+      baseRef.current = draftRef.current;
+    },
+    onBlur: () => {
+      focusedRef.current = false;
+      // Lo último que se ve ya salió con ↑/↓: no se reenvía. Se muestra el guardado y su confirmación lo actualiza;
+      // si el servidor acotó o rechazó el paso (opacidad > 100), el campo ya enseña lo que hay de verdad.
+      if (pendingRef.current !== null && draftRef.current === pendingRef.current) {
+        pendingRef.current = null;
+        baseRef.current = value;
+        setDraft(value);
+        return;
+      }
+      const next = draftAfterBlur(draftRef.current, value, onCommit);
+      if (next === value) baseRef.current = value;
+      setDraft(next);
+    },
     onKeyDown: (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       if (e.key === "Enter" && !(e.currentTarget instanceof HTMLTextAreaElement && !e.metaKey)) e.currentTarget.blur();
       if (e.key === "Escape") {
+        baseRef.current = value;
+        pendingRef.current = null;
         setDraft(value);
         requestAnimationFrame(() => (e.target as HTMLElement).blur());
+      }
+      if ((e.key === "ArrowUp" || e.key === "ArrowDown") && options?.step) {
+        const stepped = options.step(draftRef.current, e.key, { shift: e.shiftKey, alt: e.altKey });
+        if (stepped === null) return;
+        // ↑/↓ son del campo: ni mueven el cursor al extremo ni la capa en el canvas.
+        e.preventDefault();
+        e.stopPropagation();
+        // En el límite (W en 0, 20 líneas) el paso no cambia lo que se ve: si eso ya está guardado o enviado, nada que
+        // enviar; un borrador escrito a mano («0» y ↓) sí se confirma.
+        if (stepped === draftRef.current && draftRef.current === baseRef.current) return;
+        // El paso se confirma aunque vuelva al valor guardado (↑ y ↓ antes de la primera confirmación).
+        const accepted = (options.stepCommit ?? onCommit)(stepped) !== false;
+        const shown = accepted ? stepped : value;
+        pendingRef.current = accepted ? stepped : null;
+        baseRef.current = shown;
+        setDraft(shown);
       }
     },
   };
@@ -137,11 +191,14 @@ export function TextArea({ value, onCommit }: { value: string; onCommit: (v: str
   return <textarea rows={3} className={`${inputClass} h-auto resize-y py-1.5 leading-snug`} {...useDraft(value, onCommit)} />;
 }
 
-const parseNum = (raw: string): NumValue | null => {
-  const t = raw.trim();
-  if (t.startsWith("$")) return t;
-  const n = Number.parseFloat(t);
-  return Number.isFinite(n) ? n : null;
+/** ↑/↓ de un campo numérico (`stepDraft`). */
+const numberStep = (stored: string, fallback?: string, bounds?: { min?: number; max?: number }): DraftStep => (draft, key, mods) =>
+  stepDraft(draft, stored, fallback, key, mods, bounds);
+
+/** Atributos de `spinbutton`: `aria-valuenow` solo cuando lo mostrado es un número (no una `$variable`). */
+const spinProps = (draft: string, min?: number) => {
+  const now = parseNumberDraft(draft);
+  return { role: "spinbutton", "aria-valuenow": now ?? undefined, "aria-valuetext": now === null && draft ? draft : undefined, "aria-valuemin": min };
 };
 
 export function NumberInput({
@@ -153,10 +210,14 @@ export function NumberInput({
   box = false,
   icon,
   suffix,
+  clearable = false,
+  min,
+  max,
 }: {
   label: string;
   value: NumValue | undefined;
-  onCommit: (v: NumValue | null) => void;
+  /** Devolver exactamente `false` si el valor no vale aquí (p. ej. ≤ 0): el campo vuelve al guardado. */
+  onCommit: (v: NumValue | null) => unknown;
   placeholder?: string;
   title?: string;
   /** Campo hundido con `label` (o `icon`) dentro, como en Pen ha4WG · «Posición y tamaño». */
@@ -164,18 +225,33 @@ export function NumberInput({
   icon?: LucideIcon;
   /** Unidad o nombre corto a la derecha, dentro del campo («gap», «padding»). */
   suffix?: string;
+  /** Vaciar el campo quita la propiedad (`onCommit(null)`); sin esto, el vacío se rechaza. */
+  clearable?: boolean;
+  /** Límites de ↑/↓ (lo que el consumidor acota igualmente al guardar, p. ej. opacidad 0–100). */
+  min?: number;
+  max?: number;
 }) {
-  const draft = useDraft(value === undefined ? "" : String(value), (v) => void onCommit(v.trim() === "" ? null : parseNum(v)));
+  const stored = value === undefined ? "" : String(value);
+  const draft = useDraft(
+    stored,
+    (v) => {
+      // Texto que no es un número completo (o vacío sin `clearable`) se rechaza y el campo vuelve al guardado.
+      const next = numberCommit(v, stored, clearable);
+      return next !== undefined && onCommit(next) !== false;
+    },
+    { step: numberStep(stored, placeholder, { min, max }), stepCommit: (v) => onCommit(Number(v)) !== false },
+  );
+  const spin = spinProps(draft.value, min);
   if (box) {
     return (
       <BoxField prefix={icon ? undefined : label} icon={icon} suffix={suffix} title={title}>
-        <input aria-label={label} placeholder={placeholder} inputMode="decimal" {...draft} />
+        <input aria-label={label} placeholder={placeholder} inputMode="decimal" {...spin} {...draft} />
       </BoxField>
     );
   }
   return (
     <Field label={label} title={title}>
-      <input className={`${inputClass} tabular-nums`} placeholder={placeholder} {...draft} />
+      <input className={`${inputClass} tabular-nums`} placeholder={placeholder} inputMode="decimal" {...spin} {...draft} />
     </Field>
   );
 }
@@ -200,10 +276,22 @@ export function SizeInput({
   // Un «fill» que ya no se puede ofrecer se pinta como hug (así lo dibuja el grupo): el selector dice «Ajustar».
   const mode = value === "fill" ? (noFill ? "hug" : "fill") : value === "hug" ? "hug" : "fixed";
   const shown = typeof value === "number" ? String(value) : String(Math.round(measured));
-  const draft = useDraft(shown, (v) => {
-    const n = Number.parseFloat(v);
-    if (Number.isFinite(n) && n >= 0) onCommit(n);
-  });
+  // ↑/↓ en «Llenar»/«Ajustar» parten de la medida mostrada y confirman un número fijo, como escribirlo a mano.
+  const draft = useDraft(
+    shown,
+    (v) => {
+      const n = parseNumberDraft(v);
+      if (n === null || n < 0 || String(n) === shown) return false;
+      onCommit(n);
+    },
+    {
+      step: numberStep(shown, undefined, { min: 0 }),
+      stepCommit: (v) => {
+        onCommit(Number(v));
+      },
+    },
+  );
+  const spin = spinProps(draft.value, 0);
   const tip = noFill ? "Modo de tamaño: fijo o ajustar al contenido" : "Modo de tamaño: fijo, llenar el contenedor o ajustar al contenido";
   const modeOptions = (
     <>
@@ -217,7 +305,7 @@ export function SizeInput({
     return (
       <div className="flex min-w-0 items-center gap-1.5">
         <BoxField prefix={label} className={mode !== "fixed" ? "jav-box-computed" : ""}>
-          <input aria-label={label} inputMode="decimal" {...draft} />
+          <input aria-label={label} inputMode="decimal" {...spin} {...draft} />
         </BoxField>
         <label className="jav-box jav-box-select" data-tip={tip}>
           <select value={mode} aria-label={`Modo de tamaño ${label}`} onChange={(e) => changeMode(e.target.value)}>
@@ -231,7 +319,7 @@ export function SizeInput({
   return (
     <Field label={label}>
       <div className="flex min-w-0 flex-1 items-center gap-1">
-        <input className={`${inputClass} tabular-nums ${mode !== "fixed" ? "text-muted" : ""}`} {...draft} />
+        <input className={`${inputClass} tabular-nums ${mode !== "fixed" ? "text-muted" : ""}`} inputMode="decimal" {...spin} {...draft} />
         <div className="relative shrink-0">
           <select
             className="h-7 w-[64px] cursor-pointer appearance-none rounded-md border border-transparent bg-field pr-4 pl-1.5 text-[11px] text-muted-hi outline-none transition-colors duration-150 hover:border-line hover:text-fg focus-visible:border-focus motion-reduce:transition-none"

@@ -46,6 +46,7 @@ export function AppearanceSection({ id, node }: { id: string; node: JavNode }) {
                 title={split ? "Radio de las cuatro esquinas" : "Radio de esquina"}
                 value={sharedRadius(node.radius)}
                 placeholder={sharedRadius(node.radius) === undefined && node.radius !== undefined ? "Mixto" : "0"}
+                clearable
                 onCommit={(v) => commit({ radius: v })}
               />
             </div>
@@ -69,6 +70,8 @@ export function AppearanceSection({ id, node }: { id: string; node: JavNode }) {
           label="Opacidad"
           title="Opacidad en %"
           value={Math.round((node.opacity ?? 1) * 100)}
+          min={0}
+          max={100}
           onCommit={(v) => {
             if (typeof v !== "number") return;
             const next = opacityPatch(v);
@@ -85,6 +88,7 @@ export function AppearanceSection({ id, node }: { id: string; node: JavNode }) {
               title={f.title}
               value={corners[f.index]}
               placeholder="0"
+              clearable
               onCommit={(v) => commit({ radius: setCorner(node.radius, f.index, v) })}
             />
           ))}
