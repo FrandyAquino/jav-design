@@ -10,7 +10,7 @@ import { openShare } from '../state/share.ts';
 import { useEditor } from '../state/store.ts';
 import { useDrawing } from '../state/drawing.ts';
 import { toggleWhiteboard, useWhiteboard } from '../features/whiteboard/whiteboard.ts';
-import { OFFLINE_REASON } from '../state/webImport.ts';
+import { NO_DOC, OFFLINE } from '../features/commands/commandCatalog.ts';
 import { SETTINGS_MENU_LABEL } from '../features/assets/providerSettingsModel.ts';
 import { GENERAL_SETTINGS_MENU_LABEL, GENERAL_SETTINGS_TIP } from '../features/settings/generalSettingsModel.ts';
 import type { CollaborationPanelKind } from '../features/collaboration/CollaborationMenu.tsx';
@@ -21,6 +21,13 @@ import styles from './TopBar.module.css';
 
 export const headerActionsTrigger = () => document.querySelector<HTMLElement>('[data-jav-header-actions]') ?? undefined;
 type Choose = (action: () => void) => void;
+
+/** Motivos de «Vista y edición»: los mismos textos que la paleta ⌘K (`commandCatalog`), una sola fuente. */
+export function viewActionReasons({ hasDoc, connected }: { hasDoc: boolean; connected: boolean }) {
+  const noDoc = hasDoc ? undefined : NO_DOC;
+  const offline = connected ? undefined : OFFLINE;
+  return { undo: noDoc ?? offline, redo: noDoc ?? offline, fit: noDoc, board: noDoc };
+}
 
 function Action({ icon: Icon, label, shortcut, detail, disabled, onClick, newDocument = false, marker }: {
   icon: LucideIcon; label: string; shortcut?: string; detail?: string; disabled?: boolean; onClick: () => void; newDocument?: boolean; marker?: string;
@@ -55,6 +62,7 @@ export function HeaderActions({ onCollaboration }: { onCollaboration: (panel: Co
   const zoom = useEditor(s => Math.round(s.camera.zoom * 100));
   const board = useWhiteboard();
   const hasDoc = useEditor(s => !!s.doc);
+  const reasons = viewActionReasons({ hasDoc, connected });
   return <Popover label="Más acciones" className={styles.actionsMenu} trigger={open => <Button size="sm" variant="ghost"
     aria-label="Más acciones" aria-expanded={open} data-jav-more-trigger="" data-jav-header-actions="" data-jav-settings-trigger=""
     data-tip="Más acciones · Documento, diseño y ajustes" className={styles.shellButton}><MoreHorizontal size={15} aria-hidden /></Button>}>
@@ -74,18 +82,18 @@ export function HeaderActions({ onCollaboration }: { onCollaboration: (panel: Co
         })} />
       </>}</Category>
       <Category label="Documento" icon={FilePlus2} closeRoot={closeRoot}>{choose => <>
-        {!isIdeCanvas() && <Action icon={FilePlus2} label="Nuevo documento" newDocument disabled={!connected} detail={!connected ? OFFLINE_REASON : undefined} onClick={() => choose(() => openNewDocument(headerActionsTrigger()))} />}
+        {!isIdeCanvas() && <Action icon={FilePlus2} label="Nuevo documento" newDocument disabled={!connected} detail={!connected ? OFFLINE : undefined} onClick={() => choose(() => openNewDocument(headerActionsTrigger()))} />}
         <Action icon={History} label="Historial y versiones" onClick={() => choose(() => openHistory(headerActionsTrigger()))} />
         <Action icon={Share2} label="Compartir snapshot" onClick={() => choose(() => openShare(headerActionsTrigger()))} />
       </>}</Category>
       <Category label="Vista y edición" icon={PanelLeftOpen} closeRoot={closeRoot}>{choose => <>
-        <Action icon={Undo2} label="Deshacer" shortcut="Meta+Z" onClick={() => choose(undo)} />
-        <Action icon={Redo2} label="Rehacer" shortcut="Shift+Meta+Z" onClick={() => choose(redo)} />
+        <Action icon={Undo2} label="Deshacer" shortcut="Meta+Z" disabled={!!reasons.undo} detail={reasons.undo} onClick={() => choose(undo)} />
+        <Action icon={Redo2} label="Rehacer" shortcut="Shift+Meta+Z" disabled={!!reasons.redo} detail={reasons.redo} onClick={() => choose(redo)} />
         <div className={styles.menuDivider} role="separator" />
         <Action icon={panels ? PanelLeftClose : PanelLeftOpen} label={panels ? 'Ocultar paneles' : 'Mostrar paneles'} shortcut="Meta+\\" onClick={() => choose(() => useEditor.getState().togglePanels())} />
         {/* Pen ha4WG: el carril Vista lleva Reglas; Pizarra entra desde aquí (y la paleta). Dentro, «Salir de pizarra» sigue en el carril. */}
-        {!board && <Action icon={Kanban} label="Modo pizarra" marker="whiteboard" detail="Notas y formas para planificar con el agente" disabled={!hasDoc} onClick={() => choose(() => { useDrawing.getState().setMode(null); toggleWhiteboard(); })} />}
-        <Action icon={Scan} label={`Zoom ${zoom} %. Ajustar a pantalla`} shortcut="Shift+1" onClick={() => choose(() => useEditor.getState().requestFit())} />
+        {!board && <Action icon={Kanban} label="Modo pizarra" marker="whiteboard" detail={reasons.board ?? "Notas y formas para planificar con el agente"} disabled={!!reasons.board} onClick={() => choose(() => { useDrawing.getState().setMode(null); toggleWhiteboard(); })} />}
+        <Action icon={Scan} label={`Zoom ${zoom} %. Ajustar a pantalla`} shortcut="Shift+1" disabled={!!reasons.fit} detail={reasons.fit} onClick={() => choose(() => useEditor.getState().requestFit())} />
       </>}</Category>
       <Category label="Colaboración" icon={Users} closeRoot={closeRoot}>{choose => <>
         <Action icon={GitBranch} label="Ramas de documento" onClick={() => choose(() => onCollaboration('branches'))} />
@@ -95,7 +103,7 @@ export function HeaderActions({ onCollaboration }: { onCollaboration: (panel: Co
       <div className={styles.menuDivider} role="separator" />
       <Category label="Ajustes" icon={Settings} closeRoot={closeRoot}>{choose => <>
         <Action icon={SlidersHorizontal} label={GENERAL_SETTINGS_MENU_LABEL} detail={GENERAL_SETTINGS_TIP} onClick={() => choose(() => openGeneralSettings(headerActionsTrigger()))} />
-        <Action icon={ImagePlus} label={SETTINGS_MENU_LABEL} disabled={!connected} detail={!connected ? OFFLINE_REASON : undefined} onClick={() => choose(() => openProviderSettings(headerActionsTrigger()))} />
+        <Action icon={ImagePlus} label={SETTINGS_MENU_LABEL} disabled={!connected} detail={!connected ? OFFLINE : undefined} onClick={() => choose(() => openProviderSettings(headerActionsTrigger()))} />
         <Action icon={Keyboard} label="Atajos de teclado" shortcut="?" onClick={() => choose(() => useEditor.setState({ shortcutsOpen: true }))} />
       </>}</Category>
     </>}
