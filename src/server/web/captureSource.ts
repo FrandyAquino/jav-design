@@ -196,6 +196,8 @@ export interface LiveCaptureSession {
   validateSelection?(owner: symbol, key: string): Promise<void>;
   open(owner: symbol): Promise<void>;
   close(owner: symbol): Promise<void>;
+  /** Destruye la vista de escritorio retenida al apagar «Recordar sesiones». */
+  discardParked?(): void;
   /** Socket muerto: cierra el navegador si era el dueño. Idempotente. */
   release(owner: symbol): Promise<void>;
   take(owner: symbol, req: LiveCaptureRequest, hooks: LiveCaptureHooks): Promise<LiveCaptureResult>;
