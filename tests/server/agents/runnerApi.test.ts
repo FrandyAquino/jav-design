@@ -199,6 +199,37 @@ test("API: la cola espera al turno y un error del proveedor se ve sin pausar el 
   });
 });
 
+test("API: un turno que falla o se detiene deja sin confirmar la herramienta sin resultado", async () => {
+  await withRunner(async (runner, rt) => {
+    const tools = (emit: (e: ApiTurnEvent) => void) => {
+      emit({ type: "tool_start", ref: "a", tool: "jav_get_state", input: {} });
+      emit({ type: "tool_end", ref: "a", ok: true });
+      emit({ type: "tool_start", ref: "b", tool: "jav_batch_design", input: {} });
+    };
+    const expected = [["jav_get_state", "done"], ["jav_batch_design", "unconfirmed"]];
+    const states = (id: string) => runner.threads.get(id)!.items.filter((i) => i.kind === "tool").map((i) => [i.tool, i.status]);
+
+    rt.next(async (_input, emit) => {
+      tools(emit);
+      throw new ApiTurnError("sin conexión");
+    });
+    const failed = await runner.send({ provider: "api", prompt: "falla" });
+    await waitIdle(runner, failed.id);
+    assert.equal(failed.status, "error");
+    assert.deepEqual(states(failed.id), expected);
+
+    rt.next((input, emit) => new Promise((_, reject) => {
+      tools(emit);
+      input.signal.addEventListener("abort", () => reject(new ApiTurnError(API_TEXT.canceled)));
+    }));
+    const stopped = await runner.send({ provider: "api", prompt: "largo" });
+    runner.stop(stopped.id);
+    await waitIdle(runner, stopped.id);
+    assert.equal(stopped.items.at(-1)!.text, "Detenido");
+    assert.deepEqual(states(stopped.id), expected);
+  });
+});
+
 test("API: perfil que ya no existe y sin runtime", async () => {
   await withRunner(async (runner) => {
     await assert.rejects(runner.send({ provider: "api", prompt: "x", settings: { model: "p-zzzzzzzzzz" } }), { message: API_TEXT.missingProfile });

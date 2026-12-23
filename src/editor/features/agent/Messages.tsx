@@ -1,4 +1,4 @@
-import { Check, ChevronDown, LoaderCircle, Sparkles, X } from "lucide-react";
+import { Check, ChevronDown, CircleQuestionMark, LoaderCircle, Sparkles, X } from "lucide-react";
 import { memo, useEffect, useState } from "react";
 import { humanizeToolNames, toolLabel, type AgentRole, type ChatItem, type ChatThread } from "../../../core/agents/chat.ts";
 import { parseCritique } from "./markdown.ts";
@@ -6,6 +6,7 @@ import { MessageImages } from "./ChatAttachments.tsx";
 import { GENERATED_ID, ID_LEAD, LayerChip, inline, renderMarkdown, useLayerName } from "./MessageText.tsx";
 import { ROLE_STYLE, roleInfo } from "./roles.ts";
 import { formatElapsed } from "./elapsed.ts";
+import { toolSteps } from "./toolSteps.ts";
 import arcChat from '../../ui/arc/blocks/ai-chat/chat.module.css';
 
 export function groupTools(items: ChatItem[]): (ChatItem | ChatItem[])[] {
@@ -135,10 +136,7 @@ const Critique = memo(function Critique({ text }: { text: string }) {
 
 export const ToolGroup = memo(function ToolGroup({ items }: { items: ChatItem[] }) {
   const [open, setOpen] = useState(false);
-  const failed = items.filter((i) => i.status === "error").length;
-  const collapsible = items.length > 3;
-  // Plegado: los errores nunca se esconden; además, el paso más reciente.
-  const shown = open || !collapsible ? items : items.filter((i, k) => i.status === "error" || k === items.length - 1);
+  const { collapsible, shown, failed, unconfirmed } = toolSteps(items, open);
   return (
     <div className="rounded-xl border border-line px-2 py-1.5">
       {collapsible && (
@@ -146,6 +144,7 @@ export const ToolGroup = memo(function ToolGroup({ items }: { items: ChatItem[] 
           <ChevronDown size={12} className={`transition-transform duration-150 ease-jav-out motion-reduce:transition-none ${open ? "" : "-rotate-90"}`} />
           {items.length} pasos
           {failed > 0 && <span className="text-danger"> · {failed} {failed === 1 ? "falló" : "fallaron"}</span>}
+          {unconfirmed > 0 && <span> · {unconfirmed} sin confirmar</span>}
           <span className="ml-auto">{open ? "Plegar" : "Ver todo"}</span>
         </button>
       )}
@@ -165,6 +164,7 @@ function ToolRow({ item }: { item: ChatItem }) {
   const name = useLayerName(id);
   const hidden = !!id && !name && GENERATED_ID.test(id);
   const rest = name || hidden ? (m?.[2] ?? "") : (item.text ?? "");
+  const unconfirmed = item.status === "unconfirmed";
   const parts = [name ? "chip" : null, rest || null].filter(Boolean).length;
   return (
     <div className="flex items-start gap-2 px-1 py-[3px] text-[11.5px]" data-tip={hidden ? `Id: ${id}` : undefined}>
@@ -172,6 +172,7 @@ function ToolRow({ item }: { item: ChatItem }) {
         {item.status === "running" && <LoaderCircle size={12} className="animate-spin text-agent motion-reduce:animate-none" />}
         {item.status === "done" && <Check size={12} className="text-ok" />}
         {item.status === "error" && <X size={12} className="text-danger" />}
+        {unconfirmed && <CircleQuestionMark size={12} className="text-muted" />}
       </span>
       <span className="min-w-0 flex-1 text-muted">
         <span className="text-fg">{label}</span>
@@ -179,6 +180,7 @@ function ToolRow({ item }: { item: ChatItem }) {
         {name && <LayerChip id={id} name={name} />}
         {name && rest && " · "}
         {rest && <span className="break-words">{rest}</span>}
+        {unconfirmed && <span data-tip="El turno terminó sin recibir el resultado de este paso. Revisa el documento antes de repetirlo."> · sin confirmar</span>}
       </span>
     </div>
   );

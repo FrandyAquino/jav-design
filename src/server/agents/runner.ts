@@ -56,7 +56,7 @@ import {
   type SkillReader,
 } from "./queue.ts";
 import { approvedPlanPrompt, criticTurnPrompt, fixTurnPrompt, markPlanReady, reviewPlan, reviewStep, type ReviewPlan } from "./reviewChain.ts";
-import { push, streamApplier, type Json } from "./transcript.ts";
+import { closeOpenItems, push, streamApplier, type Json } from "./transcript.ts";
 import { DeliveryRecorder, type DeliveryMutation, type DeliveryRead } from "./deliveryVerification.ts";
 import { DeliveryResults } from "./deliveryResults.ts";
 import { DELIVERY_TURN_ENV, type DeliveryMethod } from "../api/deliveryCall.ts";
@@ -1050,7 +1050,7 @@ export class AgentRunner extends EventEmitter {
    */
   protected async closed(thread: ChatThread, role: AgentRole, code: number | null, stderr = "") {
     const stopped = this.stopped.delete(thread.id);
-    for (const i of thread.items) if (i.status === "running") i.status = stopped ? "error" : "done";
+    closeOpenItems(thread);
     const lastError = thread.items.at(-1)?.kind === "error";
     if (stopped) push(thread, { kind: "status", text: this.interrupting.has(thread.id) ? INTERRUPT_STATUS : "Detenido", role });
     else if (code !== 0 && !lastError) {
