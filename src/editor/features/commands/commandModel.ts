@@ -83,6 +83,8 @@ export interface Command {
   /** Nota de una acción disponible («En uso», «Configura un proveedor…»). */
   hint?: string;
   danger?: boolean;
+  /** Actúa sobre la selección: al buscar puede llevar «capa», «selección» o «elemento» como objeto («borrar capa»). */
+  onSelection?: boolean;
   run: CommandRun;
 }
 
@@ -167,6 +169,7 @@ function fromMenu(item: MenuItem, ctx: CommandContext): Command {
     ...(item.keys ? { keys: item.keys } : {}),
     ...(reason ? { disabled: reason } : item.tip ? { hint: item.tip } : {}),
     ...(item.danger ? { danger: true } : {}),
+    onSelection: true,
     run: { kind: "menu", action: item.action },
   };
 }
@@ -186,6 +189,7 @@ function selectionCommands(ctx: CommandContext): Command[] {
       ...(meta.need.keys ? { keys: meta.need.keys } : {}),
       disabled: ctx.doc ? meta.need.reason : NO_DOC,
       ...(action === "delete" ? { danger: true } : {}),
+      onSelection: true,
       run: { kind: "menu", action },
     });
   }
@@ -346,10 +350,75 @@ export function buildCommands(ctx: CommandContext): Command[] {
   return [...history, ...selectionCommands(ctx), ...editTextCommands(ctx), ...tools, ...viewCommands(ctx), ...tabs, ...documentCommands(ctx), ...exportCommands(ctx), ...assetCommands(ctx), ...settings, ...help];
 }
 
+/** Cómo se nombra lo seleccionado al buscar una acción (ya normalizado y en singular). */
+const SELECTION_WORDS = ["capa", "seleccion", "elemento"];
+
+/** Singular aproximado de una palabra normalizada: «capas» → «capa», «imagenes» → «imagen». Las cortas no cambian. */
+function singular(word: string): string {
+  if (word.length < 4 || !word.endsWith("s")) return word;
+  return /[lnrd]es$/.test(word) ? word.slice(0, -2) : word.slice(0, -1);
+}
+
+/** ¿Nombra lo seleccionado? También a medio escribir desde la tercera letra, para que Enter no cambie de acción. */
+function isSelectionWord(token: string): boolean {
+  const word = singular(token);
+  return word.length >= 3 && SELECTION_WORDS.some((w) => w.startsWith(word));
+}
+
+/** Lo que puede seguir al verbo sin nombrar otro objeto: un complemento («Voltear en…») o lo propio seleccionado. */
+const NOT_ANOTHER_OBJECT: ReadonlySet<string> = new Set(["a", "al", "como", "en", "una", "imagen", "instancia", ...SELECTION_WORDS]);
+
+/** «Quitar fondo» o «Crear componente» nombran otro objeto: no son «quitar capa» ni «crear capa». */
+function namesAnotherObject(label: string): boolean {
+  const next = label.split(/[^a-z0-9]+/)[1];
+  return !!next && !NOT_ANOTHER_OBJECT.has(next);
+}
+
+/** Interruptores: el nombre dice lo que harán ahora y las palabras clave traen los dos sentidos. */
+const OPPOSITE: Readonly<Record<string, string>> = { mostrar: "ocultar", ocultar: "mostrar", bloquear: "desbloquear", desbloquear: "bloquear" };
+
+/** «Mostrar capa» con la capa a la vista solo encontraría «Ocultar»: mejor sin resultado que hacer lo contrario. */
+function asksOpposite(label: string, verb: readonly string[]): boolean {
+  const opposite = OPPOSITE[label];
+  return !!opposite && verb.some((t) => opposite.startsWith(t) && !label.startsWith(t));
+}
+
+/** 0: el nombre empieza por la búsqueda · 1: por palabras del nombre · 2: dentro del nombre · 3: solo grupo o palabras clave. */
+function labelTier(label: string, tokens: readonly string[]): number {
+  if (label.startsWith(tokens.join(" "))) return 0;
+  const words = label.split(/[^a-z0-9]+/);
+  if (tokens.every((t) => words.some((w) => w.startsWith(t)))) return 1;
+  return tokens.every((t) => label.includes(t)) ? 2 : 3;
+}
+
+/** Relevancia de un comando (menor = antes) o `null` si no coincide. El orden de los tramos está en `searchCommands`. */
+function scoreOf(c: Command, tokens: readonly string[]): number | null {
+  const label = normalizeSearch(c.label);
+  const hay = `${label} ${normalizeSearch(c.group)} ${normalizeSearch(c.keywords ?? "")}`;
+  const off = c.disabled ? 1 : 0;
+  const literal = tokens.every((t) => hay.includes(t));
+  const tier = labelTier(label, tokens);
+  if (literal && tier < 3) return tier * 2 + off;
+  // Sin más palabras que el objeto («capa») no hay acción que buscar: se queda la coincidencia literal.
+  const verb = c.onSelection ? tokens.filter((t) => !isSelectionWord(t)) : [];
+  const withObject = verb.length > 0 && verb.length < tokens.length;
+  if (withObject && verb.join(" ") === label) return 6 + off;
+  if (literal) return 8 + off;
+  if (withObject && (namesAnotherObject(label) || asksOpposite(label, verb))) return null;
+  const loose = (verb.length ? verb : tokens).map((t) => (hay.includes(t) ? t : singular(t)));
+  if (!loose.every((t) => hay.includes(t))) return null;
+  return 10 + labelTier(label, loose) * 2 + off;
+}
+
 /**
  * Filtra y ordena: cada palabra de la búsqueda debe estar en el nombre, el grupo o las palabras clave (sin acentos ni
  * mayúsculas). Primero lo que empieza por la búsqueda, luego palabras del nombre, luego el resto; a igualdad, las
  * disponibles antes y el orden del catálogo.
+ *
+ * En las acciones de la selección sobra el objeto: «ocultar capa» es «Ocultar», y va antes que quien solo reúne esas
+ * palabras entre sus palabras clave («Ocultar paneles»), también desactivada: Enter dice el motivo en vez de ejecutar
+ * otra cosa. Detrás de todo lo literal van las demás coincidencias sin el objeto o con el plural en singular, salvo las
+ * que nombran otro objeto («quitar capa» no es «Quitar fondo») y las que harían lo contrario de lo pedido.
  */
 export function searchCommands(commands: readonly Command[], query: string): Command[] {
   const q = normalizeSearch(query);
@@ -357,12 +426,8 @@ export function searchCommands(commands: readonly Command[], query: string): Com
   const tokens = q.split(" ");
   const scored: { c: Command; score: number; i: number }[] = [];
   commands.forEach((c, i) => {
-    const label = normalizeSearch(c.label);
-    const hay = `${label} ${normalizeSearch(c.group)} ${normalizeSearch(c.keywords ?? "")}`;
-    if (!tokens.every((t) => hay.includes(t))) return;
-    const words = label.split(/[^a-z0-9]+/);
-    const tier = label.startsWith(q) ? 0 : tokens.every((t) => words.some((w) => w.startsWith(t))) ? 1 : tokens.every((t) => label.includes(t)) ? 2 : 3;
-    scored.push({ c, score: tier * 2 + (c.disabled ? 1 : 0), i });
+    const score = scoreOf(c, tokens);
+    if (score !== null) scored.push({ c, score, i });
   });
   return scored.sort((a, b) => a.score - b.score || a.i - b.i).map((s) => s.c);
 }
