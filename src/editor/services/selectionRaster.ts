@@ -9,7 +9,18 @@ const HTML_NS = "http://www.w3.org/1999/xhtml";
 const MAX_STYLESHEET_CHARS = 2_000_000;
 const UNSUPPORTED = "script,iframe,canvas,video,audio,input,textarea,select,object,embed";
 
-export interface SelectionRasterOptions extends RasterOptions { signal?: AbortSignal }
+export interface SelectionRasterOptions extends RasterOptions {
+  signal?: AbortSignal;
+  cooperative?: boolean;
+  stylesRead?: (sheets: readonly SheetSource[]) => void;
+}
+
+/** Devuelve el control al bucle de eventos, también en ventanas sin rAF. */
+export async function yieldCapture(signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  await new Promise<void>(resolve => setTimeout(resolve, 0));
+  signal?.throwIfAborted();
+}
 export class SelectionRasterUnsupportedError extends Error {
   override name = "SelectionRasterUnsupportedError";
 }
@@ -66,10 +77,10 @@ function rulesText(rules: CSSRuleList): string {
   return result.join("\n");
 }
 
-interface SheetSource { text: string; href: string | null }
+export interface SheetSource { readonly text: string; readonly href: string | null }
 
 /** Valida todas las hojas antes de clonar o iniciar recursos: un fallback no debe dejar descargas innecesarias. */
-function stylesheetSources(doc: Document, signal?: AbortSignal): SheetSource[] {
+export function stylesheetSources(doc: Document, signal?: AbortSignal): SheetSource[] {
   const result: SheetSource[] = [];
   let length = 0;
   for (const sheet of Array.from(doc.styleSheets)) {
@@ -107,7 +118,10 @@ export async function selectionRasterCanvas(node: HTMLElement, options: Selectio
   const cacheBust = options.cacheBust ?? false;
   signal?.throwIfAborted();
   if (node.matches(UNSUPPORTED) || node.querySelector(UNSUPPORTED)) throw new SelectionRasterUnsupportedError("Contenido no admitido por la captura rápida");
-  if (node.shadowRoot || Array.from(node.querySelectorAll("*")).some(el => el.shadowRoot)) throw new SelectionRasterUnsupportedError("La captura rápida no admite shadow DOM");
+  if (node.shadowRoot) throw new SelectionRasterUnsupportedError("La captura rápida no admite shadow DOM");
+  for (const el of node.querySelectorAll("*")) {
+    if (el.shadowRoot) throw new SelectionRasterUnsupportedError("La captura rápida no admite shadow DOM");
+  }
   for (const use of Array.from(node.querySelectorAll("use"))) {
     const href = use.getAttribute("href") ?? use.getAttribute("xlink:href");
     if (!href?.startsWith("#") || (node.id !== href.slice(1) && !node.querySelector(`[id="${CSS.escape(href.slice(1))}"]`))) {
@@ -116,6 +130,8 @@ export async function selectionRasterCanvas(node: HTMLElement, options: Selectio
   }
   const doc = node.ownerDocument;
   const sheets = stylesheetSources(doc, signal);
+  options.stylesRead?.(sheets);
+  if (options.cooperative) await yieldCapture(signal);
   const clone = node.cloneNode(true) as HTMLElement;
   const inherited = getComputedStyle(node);
   for (const prop of INHERITED) clone.style.setProperty(prop, inherited.getPropertyValue(prop));
@@ -133,13 +149,18 @@ export async function selectionRasterCanvas(node: HTMLElement, options: Selectio
   body.style.cssText = `margin:0!important;padding:0!important;position:static!important;width:${options.width}px!important;height:${options.height}px!important;overflow:hidden!important;background:transparent!important`;
   // No pasar signal a resourceToDataURL: esa librería convierte AbortError en una imagen vacía cacheada.
   // La espera sí se cancela; una descarga compartida tardía solo puede completar su caché, nunca la captura.
+  // embedImages crea varias promesas por descendiente. Las regiones que solo
+  // contienen texto y formas sin URL no necesitan recorrer ese árbol otra vez.
+  const resources = 'img,image,[style*="url" i]';
+  const needsImages = !options.cooperative || clone.matches(resources) || !!clone.querySelector(resources);
   const [css, fonts] = await abortable(Promise.all([
-    sharedCss(sheets, cacheBust, signal), getFontEmbedCSS(node, { cacheBust }), embedImages(clone, { cacheBust }),
+    sharedCss(sheets, cacheBust, signal), getFontEmbedCSS(node, { cacheBust }), needsImages ? embedImages(clone, { cacheBust }) : undefined,
   ]), signal);
   signal?.throwIfAborted();
   const style = doc.createElementNS(HTML_NS, "style");
   style.textContent = `${css}\n${fonts}`;
   body.append(style, clone); foreign.append(body); svg.append(foreign);
+  if (options.cooperative) await yieldCapture(signal);
   const xml = new XMLSerializer().serializeToString(svg);
   signal?.throwIfAborted();
   // Una imagen que llega tras cancelar también se suelta: nadie la va a pintar.

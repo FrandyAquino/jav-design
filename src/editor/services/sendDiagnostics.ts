@@ -46,7 +46,7 @@ export interface SendDiagnostic {
 }
 
 /** Solo memoria local; nunca guarda texto, nombres, imágenes ni errores del proveedor. */
-export function createSendDiagnostics(clock = () => performance.now(), options?: { trace?: boolean }) {
+export function createSendDiagnostics(clock = () => performance.now(), options?: { trace?: boolean; batchTrace?: boolean }) {
   const events = options?.trace ? new DiagnosticEvents() : undefined;
   const records = new Map<string, { value: SendDiagnostic; start: number; last: number; stage: Stage | null; traceTurn?: DiagnosticTurn }>();
   const safe = <A extends unknown[]>(fn: (...args: A) => void) => (...args: A) => { try { fn(...args); } catch { /* La observación nunca bloquea el envío. */ } };
@@ -74,8 +74,12 @@ export function createSendDiagnostics(clock = () => performance.now(), options?:
         commit.documentKey !== observed.documentKey || commit.revision !== observed.revision) return;
     const entry = records.get(commit.ref);
     if (!entry || entry.value.sentMs === null || entry.value.status === 'rejected' ||
-        (phase === 'frame' && (entry.value.firstEditableFrameMs !== undefined || entry.value.visual?.status !== 'pending')) ||
         (entry.value.threadId && entry.value.threadId !== commit.threadId) || !sameTurn(entry.traceTurn, commit)) return;
+    const visual = entry.value.visual;
+    // El recibo de un lote posterior puede acreditar la primera capa editable sin reescribir la medición inicial.
+    const laterBatch = options?.batchTrace && visual && visual.revision !== null && commit.revision > visual.revision &&
+      commit.toolCallId !== visual.toolCallId && ['unobserved', 'hidden', 'outside-view', 'other-page', 'superseded', 'pending'].includes(visual.status);
+    if (phase === 'frame' && (entry.value.firstEditableFrameMs !== undefined || (!laterBatch && visual?.status !== 'pending'))) return;
     const { ref, threadId, turnId, participantId } = commit;
     const turn = { ref, threadId, turnId, participantId };
     const event = events.record({ ...turn, phase, clock: 'editor', toolCallId: commit.toolCallId, documentKey: commit.documentKey,
@@ -83,10 +87,10 @@ export function createSendDiagnostics(clock = () => performance.now(), options?:
     if (event) {
       entry.traceTurn = turn;
       entry.value.threadId = threadId;
-      if (event.phase === 'received' && entry.value.visual) entry.value.visual.receivedMs ??= event.elapsedMs;
+      if (event.phase === 'received' && visual && !laterBatch) visual.receivedMs ??= event.elapsedMs;
       if (event.phase === 'frame') {
         entry.value.firstEditableFrameMs = event.elapsedMs;
-        if (entry.value.visual) entry.value.visual.status = 'observed';
+        if (visual && !laterBatch) visual.status = 'observed';
       }
     }
   };
@@ -210,7 +214,12 @@ export function createSendDiagnostics(clock = () => performance.now(), options?:
   };
 }
 
-export const sendDiagnostics = createSendDiagnostics(undefined, { trace: true });
+function traceEnabled() {
+  try { return globalThis.localStorage?.getItem("jav.agentTrace") === "1"; }
+  catch { return false; }
+}
+export const batchTraceEnabled = traceEnabled();
+export const sendDiagnostics = createSendDiagnostics(undefined, { trace: true, batchTrace: batchTraceEnabled });
 
 declare global { interface Window { readonly javSendDiagnostics: { snapshot: () => SendDiagnostic[] } } }
 if (typeof window !== 'undefined') {

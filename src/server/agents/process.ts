@@ -205,7 +205,7 @@ export function taskkillPath(env: Env): string {
 /**
  * Para el árbol de procesos de `pid`. POSIX: señal al grupo (`-pid`, el hijo es líder por `detached`) y, si falla, al
  * proceso. Windows no tiene grupos ni señales: `taskkill /T /F` termina el árbol entero (sin cierre ordenado).
- * Devuelve false si no hay pid.
+ * Devuelve si se pudo solicitar la parada. Solo el cierre del hijo la confirma.
  */
 export function killProcessTree(pid: number | undefined, signal: NodeJS.Signals = "SIGTERM", deps: KillDeps = systemKillDeps()): boolean {
   if (!pid || !Number.isInteger(pid) || pid <= 0) return false;
@@ -217,7 +217,7 @@ export function killProcessTree(pid: number | undefined, signal: NodeJS.Signals 
       try {
         deps.kill(pid, signal);
       } catch {
-        // Ya terminó.
+        return false;
       }
     }
     return true;
@@ -225,11 +225,70 @@ export function killProcessTree(pid: number | undefined, signal: NodeJS.Signals 
   try {
     deps.kill(-pid, signal);
   } catch {
+    if (signal === "SIGKILL") return false;
     try {
       deps.kill(pid, signal);
     } catch {
-      // Ya terminó.
+      return false;
     }
   }
   return true;
+}
+
+const STOP_GRACE_MS = 1_500;
+export const PROCESS_STOP_TIMEOUT_MS = 4_000;
+
+/** Un controlador por spawn. El líder puede salir antes de que sus pipes entreguen las últimas líneas. */
+export function superviseProcess(
+  child: Pick<ChildProcess, "pid" | "exitCode" | "signalCode"> & {
+    once(event: "exit", listener: () => void): unknown;
+    off(event: "exit", listener: () => void): unknown;
+  },
+  hooks: { current(): boolean; onIdle(): void; onUnconfirmed(): void; inactivityMs?: number },
+  deps: KillDeps = systemKillDeps(),
+) {
+  const pid = child.pid;
+  let exited = false;
+  let disposed = false;
+  let stopping = false;
+  let idle: NodeJS.Timeout | undefined;
+  let force: NodeJS.Timeout | undefined;
+  let deadline: NodeJS.Timeout | undefined;
+  const live = () => !disposed && !exited && hooks.current() && child.pid === pid && child.exitCode === null && child.signalCode === null;
+  const onExit = () => {
+    exited = true;
+    clearTimeout(force);
+    clearTimeout(idle);
+  };
+  child.once("exit", onExit);
+  const activity = () => {
+    if (!hooks.inactivityMs || stopping || !live()) return;
+    clearTimeout(idle);
+    idle = setTimeout(() => {
+      if (live() && !stopping) hooks.onIdle();
+    }, hooks.inactivityMs);
+  };
+  return {
+    activity,
+    stop() {
+      if (stopping || disposed || !hooks.current()) return;
+      stopping = true;
+      clearTimeout(idle);
+      deadline = setTimeout(() => {
+        if (!disposed && hooks.current()) hooks.onUnconfirmed();
+      }, PROCESS_STOP_TIMEOUT_MS);
+      if (!live() || pid === undefined) return;
+      killProcessTree(pid, "SIGTERM", deps);
+      if (deps.platform !== "win32") force = setTimeout(() => {
+        if (live()) killProcessTree(pid, "SIGKILL", deps);
+      }, STOP_GRACE_MS);
+    },
+    dispose() {
+      disposed = true;
+      clearTimeout(idle);
+      clearTimeout(force);
+      clearTimeout(deadline);
+      child.off("exit", onExit);
+    },
+  };
 }

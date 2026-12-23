@@ -17,8 +17,8 @@ export const PEN_VAR_LIMITS = { maxVariables: 4000, maxValues: 64, maxAxes: 32, 
 
 /** Textos de aviso compartidos (los módulos añaden los suyos; se agrupan por texto exacto con «(×N)»). */
 export const PEN_WARN = {
-  variables: "Las variables de Pen no viajan al pegar: esas propiedades se quitaron.",
-  tooDeep: "Capas demasiado anidadas: se omitieron las más profundas.",
+  variables: "No se pudieron resolver algunas variables de Pen. Se omitieron esas propiedades.",
+  axes: "Hay demasiados ejes de tema en Pen. Se conservaron los más cercanos a cada capa.",
 } as const;
 
 export const isObj = (v: unknown): v is PenObj => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -52,15 +52,13 @@ export interface PenVarTable {
 }
 
 /**
- * Contexto de conversión. Es inmutable salvo `stats` e `images.budget`, que se comparten entre todos los
+ * Contexto de conversión. Es inmutable salvo las memorias y `images.budget`, que se comparten entre todos los
  * contextos derivados con `withTheme`.
  */
 export interface PenCtx {
   /** Aviso para la persona (español, una línea). Se agrupan por texto exacto. */
   readonly warn: (message: string) => void;
-  /** Capas visitadas (tope `PEN_CONVERT_LIMITS.maxNodes`). */
-  readonly stats: { nodes: number };
-  /** Tabla de variables, o `null` si el portapapeles no la trae (hoy, siempre). */
+  /** Tabla de variables, o `null` si el portapapeles no la trae. */
   readonly vars: PenVarTable | null;
   /** Modos de tema activos en este punto del árbol (predeterminados ⊕ `theme` de cada antepasado y del nodo). */
   readonly theme: Readonly<Record<string, string>>;
@@ -74,7 +72,7 @@ export function createPenCtx(warn: (message: string) => void, opts: { vars?: Pen
   const vars = opts.vars ?? null;
   const theme: Record<string, string> = {};
   if (vars) for (const [axis, values] of vars.themes) if (values[0] !== undefined) theme[axis] = values[0];
-  return { warn, stats: { nodes: 0 }, vars, theme, images: opts.images ?? null, memo: { fonts: new Map() } };
+  return { warn, vars, theme, images: opts.images ?? null, memo: { fonts: new Map() } };
 }
 
 /** `theme` crudo de un nodo → eje → valor, con topes. */
@@ -92,7 +90,16 @@ function readTheme(raw: unknown): Record<string, string> | null {
 /** Contexto para el subárbol de un nodo con `theme` (el mismo si no lo tiene). */
 export function withTheme(ctx: PenCtx, rawTheme: unknown): PenCtx {
   const t = readTheme(rawTheme);
-  return t ? { ...ctx, theme: { ...ctx.theme, ...t } } : ctx;
+  if (!t || !ctx.vars) return ctx;
+  // Los ejes locales tienen prioridad. No copiar un número creciente de ejes en cada nivel.
+  let remaining = PEN_VAR_LIMITS.maxAxes - Object.keys(t).length;
+  for (const [axis, value] of Object.entries(ctx.theme)) {
+    if (Object.hasOwn(t, axis)) continue;
+    if (remaining === 0) { ctx.warn(PEN_WARN.axes); break; }
+    t[axis] = value;
+    remaining--;
+  }
+  return { ...ctx, theme: t };
 }
 
 const VAR_TYPES: readonly PenVariableType[] = ["boolean", "color", "number", "string"];

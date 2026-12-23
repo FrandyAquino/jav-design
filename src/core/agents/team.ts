@@ -101,7 +101,7 @@ export interface TeamParticipant {
   role: "coordinator" | "worker" | "reviewer";
   threadId?: string;
   taskId?: string;
-  activity: "reading" | "editing" | "waiting" | "idle";
+  activity: "working" | "reading" | "editing" | "waiting" | "idle";
   provider: AgentProvider;
 }
 export interface TeamTask extends TeamTaskSpec {
@@ -133,6 +133,8 @@ export interface TeamState {
   phase: TeamPhase;
   generation: number;
   round: number;
+  /** Ronda del último reparto validado, opcional en registros antiguos. */
+  planRound?: number;
   tasks: TeamTask[];
   participants: TeamParticipant[];
   decisions: string[];
@@ -171,6 +173,10 @@ export interface TeamPresence {
   color: number;
   target: TeamTarget;
   taskId?: string;
+  /** Indicaciones de posición efímeras. Nunca confieren permisos ni sustituyen al destino fijado. */
+  scopeRoots?: string[];
+  read?: { method: "getNodes" | "searchNodes" | "screenshot"; nodeIds: string[]; active: boolean };
+  commit?: { nodeIds: string[]; revision: string };
   activity: TeamParticipant["activity"];
   expiresAt: number;
 }

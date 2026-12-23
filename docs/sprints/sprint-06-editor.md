@@ -2,6 +2,12 @@
 
 Documento autoritativo de esta área, movido desde `AGENTS.md` (que conserva el resumen, las reglas transversales y la seguridad). Si cambias el área, actualiza este archivo en el mismo cambio.
 
+## Selección en vista lejana
+
+`overviewHit.ts` abre de forma síncrona solo los lotes compactos alcanzados, conserva los ya abiertos bajo el mismo punto y vuelve a consultar la pila real antes de resolver la selección. Un evento ya distribuido puede conservar el elemento compacto como destino. El hover desde Capas también restituye la hoja. El recuadro con modificador abre los hermanos al superar el umbral y conserva el ámbito en `boxRect.scope` mientras exista el gesto, incluso al retraerlo hasta dejar la selección vacía. Al terminar o cancelar se sueltan las aperturas provisionales.
+
+No añadir un vaciado síncrono en cada movimiento ni en el pan. Los casos de dos capas superpuestas, liberación del ámbito y restauración por selección, edición y captura se comprueban con `overviewModel.test.ts`, `overviewMount.test.ts` y `cullModel.test.ts`. Las pruebas usan Node y dobles de impacto y no acreditan píxeles de navegador.
+
 ## Atajos de teclado
 
 Inicio, el menú, la paleta y «?» abren el mismo diálogo de Arc. `app/ShortcutsDialog.tsx` carga `features/shortcuts/` bajo demanda y conserva el diálogo durante la salida. Desde Inicio se mantiene el proyecto seleccionado y el foco vuelve al control que abrió la ayuda. Escape borra primero la consulta o la selección de una acción y después cierra la ayuda.
@@ -15,6 +21,10 @@ El signo final de `Ctrl++` y `⌘+` identifica la tecla de acercar. Estas combin
 ## Lienzo vacío y estado del archivo
 
 Los botones del lienzo vacío excluyen sus eventos de la captura del puntero. Crear frame bloquea la repetición y espera el commit antes de cambiar la cámara y la selección. Pedir al agente abre el compositor sin enviar un encargo.
+
+En la página vacía, la rejilla centra la ayuda en pantallas amplias y reserva a la izquierda el espacio de la barra y las reglas cuando se estrecha el lienzo. La muestra mantiene su proporción al reducirse. A 960 × 600 deben caber el texto y las dos acciones con ambos paneles abiertos.
+
+En Selección y Escala, la caja orientada con los tiradores queda por delante de Vista general. Solo las zonas de interacción de los tiradores reciben eventos. El resto del minimapa permite navegar y plegarlo sin cambiar de posición durante el gesto. Esta prioridad depende de la estructura de `Overlay.tsx` y los selectores de `DocumentOverview.module.css`. Si cambia la estructura, revisar el recorrido opcional `--overview` del arnés de arrastre, que comprueba los ocho tiradores, el teclado, la cancelación táctil y la ayuda vacía con y sin reglas.
 
 El servidor comunica `saveStatus` en el snapshot y los deltas. El editor muestra «Guardando…» con `pending`, «Sin guardar» y Reintentar con `failed`, y la fecha del documento únicamente con `saved`. El mensaje ligero `doc:save` lleva id, secuencia del editor y estado. Un cambio de documento o una resincronización invalida las notificaciones anteriores. Reintentar pide `doc:retry-save` con el id y la secuencia recibida en esa conexión. Solo se vuelve a programar el guardado de un documento activo con error. Se conserva el historial de edición.
 

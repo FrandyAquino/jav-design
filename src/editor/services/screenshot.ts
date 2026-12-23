@@ -10,11 +10,13 @@ import { STAGE_ATTR, STAGE_WORLD_ATTR, STAGE_MISSING_ATTR } from "../lib/capture
 import { linearMatrixOf, linearOfTransform, worldEl } from "../lib/dom.ts";
 import { bisectLayer, budgetOverride, LAYER_ELEMENT_BUDGET, planLayers, SINGLE_PASS_MAX, splitWindow, type LayerItem } from "./captureLayers.ts";
 import { combinedCaptureWarnings, EXPAND_CAPPED, isolatedCaptureWarnings, scrollHiddenWarnings, type CaptureRootStyle } from "./captureWarnings.ts";
-import { waitForFonts } from "./fonts.ts";
+import { syncDocumentFonts, waitForFonts } from "./fonts.ts";
 import { handoffRoot } from "./handoffCapture.ts";
 import type { JavNode } from "../../core/model/types.ts";
 import { rasterCanvas as toCanvas, rasterPng as toPng, canvasPngBlob, paintRasterLayer, releaseCanvas } from "./rasterize.ts";
-import { selectionRasterCanvas, SelectionRasterUnsupportedError } from "./selectionRaster.ts";
+import { selectionRasterCanvas, SelectionRasterUnsupportedError, yieldCapture, type SelectionRasterOptions, type SheetSource } from "./selectionRaster.ts";
+import { SelectionCaptureCache } from "./selectionCaptureCache.ts";
+import type { CaptureTimings } from "./sendDiagnostics.ts";
 import { EXPAND_CAP, expandClone, hiddenScrolls } from "./scrollExpand.ts";
 import { useEditor } from "../state/store.ts";
 
@@ -109,6 +111,10 @@ export const captureFrame = (signal?: AbortSignal) => new Promise<void>((r, reje
 export function withStage<T>(pageId: string, pageName: string, fn: (world: HTMLElement) => Promise<T>, signal?: AbortSignal, root?: JavNode): Promise<T> {
   const run = async () => {
     signal?.throwIfAborted();
+    // La revisión puede haber cambiado mientras llegaba el snapshot o se liberaba la cola.
+    // En Inicio no hay un Canvas que mantenga las fuentes del documento sincronizadas.
+    const doc = useEditor.getState().doc;
+    if (doc && document.querySelector("[data-jav-capture-only]")) syncDocumentFonts(doc);
     useEditor.getState().setStage(pageId, root);
     const n = useEditor.getState().stage?.nonce ?? 0;
     const release = () => {
@@ -207,13 +213,20 @@ function offscreenHost() {
 }
 
 /** Quita el resaltado de agente y cualquier animación/transición de una copia. */
-function stripMotion(root: HTMLElement) {
+function* motionTargets(root: HTMLElement) {
   root.querySelectorAll("[data-jav-code-runtime]").forEach(el => el.remove());
-  for (const el of [root, ...root.querySelectorAll<HTMLElement>("*")]) {
-    el.classList.remove("jav-flash");
-    el.style.animation = "none";
-    el.style.transition = "none";
-  }
+  yield root;
+  yield* root.querySelectorAll<HTMLElement>("*");
+}
+
+function freezeElement(el: HTMLElement) {
+  el.classList.remove("jav-flash");
+  el.style.animation = "none";
+  el.style.transition = "none";
+}
+
+function stripMotion(root: HTMLElement) {
+  for (const el of motionTargets(root)) freezeElement(el);
 }
 
 const base64 = (url: string) => url.slice(url.indexOf(",") + 1);
@@ -372,19 +385,32 @@ async function captureRegion(world: HTMLElement, zoom: number, region: WorldRect
   }
 }
 
-async function regionCanvas(world: HTMLElement, zoom: number, region: WorldRect, scale: number, background: string, signal?: AbortSignal, maxSide: number = MAX_SIDE, fast = fastCapture()) {
+async function regionCanvas(world: HTMLElement, zoom: number, region: WorldRect, scale: number, background: string, signal?: AbortSignal, maxSide: number = MAX_SIDE, fast = fastCapture(), timing?: CaptureTimings, stylesRead?: SelectionRasterOptions["stylesRead"]) {
   signal?.throwIfAborted();
   const toWorld = worldMapper(world, zoom);
   const s = fitScale(region.w, region.h, scale, maxSide);
   // Los clones conservan el color heredado del diseño, no el tema del chrome que rodea al host.
   const color = getComputedStyle(world).color;
-  const clones: HTMLElement[] = [];
+  const roots: HTMLElement[] = [];
   for (const child of world.children) {
     if (!visible(child)) continue;
     const b = toWorld(child.getBoundingClientRect());
     if (b.x >= region.x + region.w || b.x + b.w <= region.x || b.y >= region.y + region.h || b.y + b.h <= region.y) continue;
+    roots.push(child);
+  }
+  const clones: HTMLElement[] = [];
+  let slice = performance.now(), count = 0;
+  for (const child of roots) {
+    signal?.throwIfAborted();
     const clone = child.cloneNode(true) as HTMLElement;
-    stripMotion(clone);
+    if (!timing) stripMotion(clone);
+    else for (const el of motionTargets(clone)) {
+      freezeElement(el);
+      if (++count % 128 === 0 && performance.now() - slice >= 8) {
+        await yieldCapture(signal);
+        slice = performance.now();
+      }
+    }
     clones.push(clone);
   }
   const host = offscreenHost();
@@ -404,8 +430,8 @@ async function regionCanvas(world: HTMLElement, zoom: number, region: WorldRect,
   try {
     if (fast) {
       try {
-        const canvas = await selectionRasterCanvas(stage(clones), { pixelRatio: s, width: region.w, height: region.h, backgroundColor: background, cacheBust: true, signal });
-        signal?.throwIfAborted();
+        const canvas = await selectionRasterCanvas(stage(clones), { pixelRatio: s, width: region.w, height: region.h, backgroundColor: background, cacheBust: true, signal, stylesRead, cooperative: !!timing && count >= 512 });
+        if (signal?.aborted) { releaseCanvas(canvas); signal.throwIfAborted(); }
         return { canvas, scale: s };
       } catch (error) {
         signal?.throwIfAborted();
@@ -414,6 +440,7 @@ async function regionCanvas(world: HTMLElement, zoom: number, region: WorldRect,
         warnFallback(error);
       }
     }
+    if (timing) timing.fallback = true;
     const items = clones.map(layerItemOf);
     const budget = layerBudget();
     const plan = planLayers(items, budget, budget < LAYER_ELEMENT_BUDGET ? budget : SINGLE_PASS_MAX);
@@ -588,6 +615,7 @@ export async function screenshot(req: ScreenshotRequest, signal?: AbortSignal): 
   const page = doc && req.page ? pageById(doc, req.page) : undefined;
   const pageName = page?.name ?? req.page ?? "activa";
   const world = worldEl();
+  if (!world && !document.querySelector("[data-jav-capture-only]")) throw new Error("El editor aún no está listo para capturar.");
   const id = typeof req.id === "string" && req.id ? req.id : undefined;
   // El servidor solo lo manda con id y context 0; aquí se exige también, por si acaso.
   const expand = req.expand === true && !!id && context === 0;
@@ -634,14 +662,15 @@ export async function screenshot(req: ScreenshotRequest, signal?: AbortSignal): 
       const shot = await captureOnCanvas(id, context, run, signal);
       if (shot) return shot;
     }
-  } else if (!req.page || req.page === activePage || isVisiblePage(world, page?.children.map((n) => n.id) ?? [])) {
-    if (!world) throw new Error("no hay ninguna página abierta en el editor");
+  } else if (world && (!req.page || req.page === activePage || isVisiblePage(world, page?.children.map((n) => n.id) ?? []))) {
     return withMaterialized({ full: true }, () => {
       const w = worldEl();
       if (!w) throw new Error("no hay ninguna página abierta en el editor");
       return run(w);
     }, signal);
   }
+  // En Inicio todavía no existe un mundo interactivo. La captura explícita de
+  // la página activa usa el mismo escenario temporal que las demás páginas.
   if (!page) throw new Error(id ? `el nodo "${id}" no está renderizado en el editor` : `la página «${pageName}» no existe en el documento`);
   if (!page.children.length) throw new Error(`la página «${page.name}» está vacía; no hay nada que capturar`);
   return withStage(page.id, page.name, run, signal);
@@ -795,8 +824,12 @@ export interface SelectionCaptureTarget {
   selection: readonly string[];
 }
 
+const selectionCache = new SelectionCaptureCache();
+
 /** PNG de la región seleccionada con vecinos, fondo y margen; máx. 1600 px y 5 MB, sin alterar exportaciones. */
-export async function captureSelectionContext(signal?: AbortSignal, target?: SelectionCaptureTarget): Promise<CaptureBlob> {
+export async function captureSelectionContext(signal?: AbortSignal, target?: SelectionCaptureTarget, report?: (timing: CaptureTimings) => void): Promise<CaptureBlob> {
+  const started = performance.now();
+  const timing: CaptureTimings = { prepareMs: 0, resourcesMs: 0, rasterMs: 0, encodeMs: 0, reused: false, fallback: false };
   signal?.throwIfAborted();
   const world = worldEl();
   const { selection, doc, pageId, docId } = target ?? useEditor.getState();
@@ -822,26 +855,58 @@ export async function captureSelectionContext(signal?: AbortSignal, target?: Sel
   return withMaterialized({ region }, async () => {
     assertCurrent();
     const w = worldEl() ?? world;
-    await settle(w, "la selección");
-    assertCurrent();
     const background = canvasBackground(pageId);
     let scale = selectionScale(region, chatScale());
-    for (let attempt = 0; attempt < 6; attempt++) {
-      assertCurrent();
-      const shot = await regionCanvas(w, zoomOf(w), region, scale, background, signal, MAX_SIDE, true);
-      assertCurrent();
-      const { width, height } = shot.canvas;
-      let blob: Blob;
-      try {
-        blob = await canvasPngBlob(shot.canvas, signal);
-      } finally {
-        releaseCanvas(shot.canvas);
-      }
-      assertCurrent();
-      if (blob.size <= MAX_BYTES) return { blob, width, height };
-      scale = shot.scale * Math.sqrt(MAX_BYTES / blob.size) * 0.9;
-      if (scale < 0.1) break;
+    const fast = fastCapture();
+    const state = useEditor.getState();
+    const eligible = fast && !state.editingText && !Object.keys(state.patches).length;
+    const visual = { snapshot: doc, world: w, key: JSON.stringify([docId, pageId, selection, region, scale, background]) };
+    const cached = eligible && selectionCache.read(visual);
+    timing.prepareMs = performance.now() - started;
+    if (cached) {
+      timing.reused = true;
+      report?.(timing);
+      return cached;
     }
-    throw new Error("la captura pesa más de 5 MB incluso reducida; captura un área más pequeña");
+    const wait = performance.now();
+    const warning = await settle(w, "la selección", true);
+    timing.resourcesMs = performance.now() - wait;
+    assertCurrent();
+    const arming = performance.now();
+    const finish = eligible && !warning ? selectionCache.begin(visual) : undefined;
+    timing.prepareMs += performance.now() - arming;
+    let styles: readonly SheetSource[] | undefined;
+    let result: CaptureBlob | undefined;
+    try {
+      for (let attempt = 0; attempt < 6; attempt++) {
+        assertCurrent();
+        const raster = performance.now();
+        const shot = await regionCanvas(w, zoomOf(w), region, scale, background, signal, MAX_SIDE, fast, timing, sheets => { styles = sheets; });
+        timing.rasterMs += performance.now() - raster;
+        const { width, height } = shot.canvas;
+        let blob: Blob;
+        const encode = performance.now();
+        try {
+          assertCurrent();
+          blob = await canvasPngBlob(shot.canvas, signal);
+        } finally {
+          timing.encodeMs += performance.now() - encode;
+          releaseCanvas(shot.canvas);
+        }
+        assertCurrent();
+        if (blob.size <= MAX_BYTES) {
+          result = { blob, width, height };
+          return result;
+        }
+        scale = shot.scale * Math.sqrt(MAX_BYTES / blob.size) * 0.9;
+        if (scale < 0.1) break;
+      }
+      throw new Error("la captura pesa más de 5 MB incluso reducida; captura un área más pequeña");
+    } finally {
+      const closing = performance.now();
+      finish?.(timing.fallback || signal?.aborted ? undefined : result, styles);
+      timing.prepareMs += performance.now() - closing;
+      report?.(timing);
+    }
   }, signal);
 }

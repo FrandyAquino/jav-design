@@ -1,5 +1,117 @@
 # Reproducir sin tocar proyectos reales
 
+Las huellas de `checks.json` identifican los scripts usados en cada medición histórica. Después de medir, se hicieron explícitas las referencias a las API de Node en `wave3-capture.mjs`, `wave4-scan.mjs`, `wave5-live.mjs` y `wave6-wire.mjs`. El control de reconexión de la ola 5 conserva el socket vigente en `editor.socket`. Se mantienen las huellas originales de los informes.
+
+## Ola 6 · Solo Node
+
+Usar dos copias desechables, una de la base con las olas 1–5 y otra con la sexta. Node 24.22.2 y dependencias locales. Aislar HOME, TMPDIR y JAV_PRIVATE_DIR. No usar perfiles personales, credenciales ni proveedores externos. Ejecutar las cargas una por vez. Los controles de esta ola no inician navegador ni Electron. La compilación de escritorio solo genera archivos en la copia de prueba.
+
+Para el lienzo copiar `wave6-canvas.mjs` a la raíz de ambas copias. En cada una definir `version=base` o `version=candidate` y ejecutar lo siguiente.
+
+```bash
+NODE_ENV=production node --import tsx wave6-canvas.mjs "$version" 20
+```
+
+Se valida cada documento antes de medir. Se separa la consulta de raíces del render estático de NodeView a zoom fijo. El SSR no calcula layout ni monta el DOM. El control de integración de Canvas está en `tests/editor/features/canvas/overviewMount.test.ts`. Para repetir la referencia preliminar, copiar `wave6-mcp.mjs` a la misma subcarpeta de la copia base, compilar web y escritorio allí y usar `node --import tsx docs/audit/benchmarks/wave6-mcp.mjs --reference`.
+
+En la copia candidata, mantener `wave6-mcp.mjs` en su carpeta y copiar `wave6-wire.mjs` a la raíz. La prueba de arranque tiene un límite de regresión y devuelve código 1 si no cumple.
+
+```bash
+npm run build
+node --import tsx scripts/build-desktop.ts
+node --import tsx docs/audit/benchmarks/wave6-mcp.mjs
+cp docs/audit/benchmarks/wave6-wire.mjs .
+node --import tsx wave6-wire.mjs
+```
+
+El banco de escritura inicia un servidor local temporal por modo. El PATH de ese servidor solo contiene un CLI de prueba. Cada conversación abre el comando MCP que realmente recibió y confirma una operación. Para la reserva, crear otra copia desechable donde `build` sea un enlace a un directorio temporal, y ejecutar `node --import tsx wave6-wire.mjs fallback`. No cambiar el directorio de compilación del proyecto en uso. [Lectura de los resultados](../WAVE_6_RESULTS.md).
+
+## Ola 5 · Solo Node
+
+Usar Node 24 y copias desechables con dependencias instaladas. Aislar HOME, TMPDIR y JAV_PRIVATE_DIR sin credenciales ni aplicaciones gráficas. La base incluye las olas 1–4. Copiar los scripts `wave5-*.mjs` de esta carpeta a la raíz de cada copia. Ejecutar `node --import tsx wave5-live.mjs base` en la base. En el candidato usar los comandos siguientes.
+
+```bash
+node --import tsx wave5-live.mjs candidate
+node --import tsx wave5-trace.mjs
+node --import tsx wave5-route.mjs
+node --import tsx scripts/benchmark-persistence.ts --runs 9
+```
+
+El primer control usa dos sockets y retiene la respuesta de captura en el segundo durante la reconexión. El de trazas prepara un CLI de prueba temporal, limita PATH a su directorio y usa el MCP local real. El de rutas recorre la matriz de disponibilidad en memoria. Copiar también `teams.mjs` y `flush.mjs` a la raíz y ejecutarlos con `node --import tsx`. Usar una copia nueva para repetir el fixture de equipos.
+
+Para S14, preparar dos copias adicionales idénticas de la base. Aplicar [el parche descartado](../evidence/wave5/discarded-experiment.patch) con `git apply -p1` **solo en la segunda copia desechable**. Ejecutar desde la raíz del banco indicando las rutas absolutas de esas copias en orden base, experimento. El banco crea temporalmente un archivo de fixture exclusivo en cada copia. No apuntar al checkout de trabajo.
+
+```bash
+node --import tsx wave5-storage.mjs "$BASE" "$EXPERIMENTO" > paired.jsonl
+python3 docs/audit/benchmarks/wave5-summarize.py paired.jsonl > paired-summary.json
+```
+
+Con solo `"$BASE"` se obtiene la serie inicial. Las trazas originales están comprimidas con gzip. Para recalcular los cuantiles se pueden descomprimir en un directorio temporal y ejecutar el mismo script. [Resultados y criterios de descarte](../WAVE_5_RESULTS.md).
+
+## Ola 4 · Solo Node
+
+Usar dos copias desechables de la raíz con dependencias locales, HOME, TMPDIR y JAV_PRIVATE_DIR privados, sin credenciales ni aplicaciones gráficas. La base incluye las tres primeras olas locales. Copiar `wave4-scan.mjs` y `wave4-team.mjs` a la raíz de cada copia. Definir `version=base` o `version=candidate` según la copia.
+
+```bash
+node --import tsx wave4-scan.mjs "$version"
+node --import tsx wave4-team.mjs "$version"
+```
+
+El primer ensayo usa loopback, un servidor propio y dos sockets. La respuesta del puente está simulada y se retiene 35 ms. La prueba adicional de cancelación stdio solo se ejecuta en el candidato. El segundo ensayo extrae el fixture local de teamRuntime.test.ts a un archivo temporal exclusivo de la copia y lo retira al salir. Usa cinco trabajadores con barrera y mide la proyección en memoria de un evento registrado.
+
+Solo en la copia candidata, ejecutar los siguientes controles por separado. El último escribe un fixture en la copia, que debe desecharse al terminar.
+
+```bash
+JAV_TEAM_CONTEXT=scope node --import tsx wave4-team.mjs candidate
+node --import tsx scripts/benchmark/teamContext.ts
+cp docs/audit/benchmarks/teams.mjs .
+node --import tsx teams.mjs
+```
+
+Para repetir el control de homónimos de la ola 3, en la copia de `wave3-mcp.mjs` saltar la fase de inicio con `if (p.scan?.phase === "start") continue` antes de incrementar `events` y exigir `p.scan?.phase === "done"` en los cierres. [Alcance y resultados](../WAVE_4_RESULTS.md).
+
+## Ola 3 · Solo Node
+
+En dos copias desechables con las dependencias locales, copiar a cada raíz `wave3-mcp.mjs`, `wave3-team.mjs` y `wave3-capture.mjs`. Usar Node 24, HOME, TMPDIR y JAV_PRIVATE_DIR aislados, sin credenciales ni procesos gráficos. La base incluye los cambios locales de las olas 1 y 2. Indicar `version=base` allí y `version=candidate` en la copia con la tercera ola.
+
+```bash
+for mode in same named legacy; do
+  node --import tsx wave3-mcp.mjs "$version" "$mode"
+done
+NODE_ENV=production node --import tsx wave3-team.mjs "$version"
+node --import tsx wave3-capture.mjs "$version"
+```
+
+MCP levanta un servidor temporal en loopback y dos procesos stdio. Mide desde el cliente hasta la suscripción de Zustand en el mismo reloj y comprueba el modelo visual. El segundo control usa React SSR. El tercero conserva la preparación, la materialización y el flujo de envío, con dobles de DOM, raster, toBlob y fetch. El contenido del blob es un identificador sintético para detectar cruces de revisión o escala. No mide calidad de imagen ni tiempos de pintura. [Resultados](../WAVE_3_RESULTS.md).
+
+## Ola 2 · Solo Node
+
+Las siguientes pruebas no requieren navegador, Electron ni cuentas de IA. Usar Node 24.22.2 con dependencias locales, en copias desechables separadas de base y candidato. Copiar `wave2-node.mjs`, `wave2-shutdown.mjs` y `cancel.mjs` a la raíz de la copia correspondiente. Usar HOME en `$PWD/home`, TMPDIR en un directorio temporal hermano de la copia y JAV_PRIVATE_DIR desechable. No usar directorios de usuario como fixtures. Mantener bloqueado el lanzamiento de aplicaciones externas. No ejecutar las recetas de navegador de la fase histórica para validar esta ola.
+
+```bash
+NODE_ENV=production node --import tsx wave2-node.mjs home
+NODE_ENV=production node --import tsx wave2-node.mjs trace
+node --import tsx cancel.mjs
+node --import tsx wave2-shutdown.mjs
+```
+
+Comparar home y cancel entre la base y el candidato. Ejecutar trace y wave2-shutdown en el candidato. El primero alterna el registro activo e inactivo. El segundo lanza un servidor propio de prueba con un único ejecutable de fixture en PATH y examina el cierre por SIGTERM con un mensaje en cola. El renderizado de React en Node es un control estructural con el inspector de color excluido. No sustituye los tiempos de interacción ni una captura rasterizada. [Alcance y resultados](../WAVE_2_RESULTS.md).
+
+## Ola 1 · Pruebas de servidor sin navegador
+
+Usar dos copias desechables, una de la base 35f38d9a y otra con las correcciones, con las mismas dependencias y temporales separados de los árboles. Copiar únicamente `wave1-process.mjs` y `wave1-storage.mjs` a la raíz del candidato. En cada copia usar HOME, TMPDIR y JAV_PRIVATE_DIR desechables, sin credenciales ni servidores compartidos. Estos dos diagnósticos no necesitan Chrome, Electron ni proveedores.
+
+```bash
+node --import tsx wave1-process.mjs
+node --import tsx wave1-storage.mjs ../base .
+```
+
+El primero emite JSON por caso. El control sano sale con 0 y guarda A y B. En los dos órdenes de fallo inducido deben aparecer los dos eventos, código de salida 1 y B guardado. En ambos reinicios se espera un aviso, dos estados interrumpidos, el original intacto y ningún relanzamiento. Para comprobar la base, copiar el primer script también a su raíz y ejecutarlo allí. El segundo alterna dos árboles de fuentes, descarta cinco calentamientos, mide 60 guardados de dos documentos, valida 20 equipos y fuerza 30 conflictos consecutivos por versión. Cada conflicto introduce dos cambios externos en A durante la publicación y comprueba B desde una instancia nueva.
+
+La sección siguiente describe la auditoría histórica completa. Sus recetas de navegador y escritorio son independientes de las comprobaciones anteriores.
+
+## Fase 1 · Laboratorio original
+
 El directorio contiene diagnósticos de fase 1, separados de la aplicación. Son scripts mjs para Node con tsx. Se copian **a la raíz de una copia desechable**, nunca se lanzan en el directorio de trabajo ni sobre 4573. Los scripts teams y codex-fixture generan otros scripts temporales a partir de fixtures de la revisión. Cada intento usa una copia vacía o se conserva el anterior con nombre diferente. Los perfiles nuevos de Chrome arrancan con puertos aleatorios. Mantener cerrado el acceso a proveedores reales.
 
 ## Preparación equivalente en macOS

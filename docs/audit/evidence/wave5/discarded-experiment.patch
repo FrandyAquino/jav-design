@@ -1,0 +1,44 @@
+--- base/src/server/agents/teamWorker.ts	2026-12-22 21:43:23
++++ candidate/src/server/agents/teamWorker.ts	2026-12-22 21:49:35
+@@ -70,6 +70,7 @@
+     signal: AbortSignal,
+   ) {
+     let previousError: string | undefined;
++    let savedDelivery = false;
+     try {
+       for (let attempt = 0; attempt <= r.state.options.maxRetries; attempt++) {
+         task.attempts++;
+@@ -185,7 +186,14 @@
+                   r.checkpoint = r.intent.checkpoint;
+                   delete r.intent;
+                 }
++                // Guardar la entrega, el estado libre y el checkpoint juntos tras la barrera del documento.
++                task.result = acceptedResult;
++                task.state = "reviewing";
++                delete task.error;
++                this.deps.activity.delete(p.id);
++                p.activity = "idle";
+                 await this.deps.save(r);
++                savedDelivery = true;
+               } catch (error) {
+                 if (r.intent) {
+                   const hash = teamHash(
+@@ -206,7 +214,8 @@
+               }
+             });
+           }
+-          task.result = result.summary + "\n" + result.evidence.join("\n");
++          if (savedDelivery) return;
++          task.result = acceptedResult;
+           task.state = "reviewing";
+           delete task.error;
+           await this.deps.save(r);
+@@ -236,7 +245,7 @@
+     } finally {
+       this.deps.activity.delete(p.id);
+       p.activity = "idle";
+-      await this.deps.save(r);
++      if (!savedDelivery) await this.deps.save(r);
+     }
+   }
+ }

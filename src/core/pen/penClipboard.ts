@@ -7,6 +7,7 @@
  * con topes de longitud antes de decodificar. `source` y `localData` se ignoran: no se habla con Pen.
  */
 import { decodeBase64 } from "../model/fontInfo.ts";
+import { readPenVariables } from "./penShared.ts";
 
 const MB = 1024 * 1024;
 
@@ -37,6 +38,11 @@ export function isPenClipboardHtml(html: string): boolean {
  * Lanza `PenImportError` con un motivo de `PEN_PASTE_ERRORS` si está pero no se puede usar.
  */
 export function readPenClipboard(html: string): unknown[] | null {
+  return readPenPayload(html)?.nodes ?? null;
+}
+
+/** Las versiones recientes incluyen las variables usadas en el frame. Se resuelven solo dentro de la copia. */
+export function readPenPayload(html: string) {
   const open = html.indexOf(MARK);
   if (open < 0) return null;
   if (html.length > PEN_CLIPBOARD_LIMITS.maxHtmlChars) throw new PenImportError(PEN_PASTE_ERRORS.tooBig);
@@ -54,8 +60,9 @@ export function readPenClipboard(html: string): unknown[] | null {
     throw new PenImportError(PEN_PASTE_ERRORS.unreadable);
   }
   const remote = typeof data === "object" && data !== null ? (data as { remoteData?: unknown }).remoteData : undefined;
-  const nodes = typeof remote === "object" && remote !== null ? (remote as { nodes?: unknown }).nodes : undefined;
+  if (!remote || typeof remote !== "object") throw new PenImportError(PEN_PASTE_ERRORS.unreadable);
+  const { nodes, variables, themes } = remote as Record<string, unknown>;
   if (!Array.isArray(nodes)) throw new PenImportError(PEN_PASTE_ERRORS.unreadable);
   if (nodes.length === 0) throw new PenImportError(PEN_PASTE_ERRORS.empty);
-  return nodes;
+  return { nodes, vars: readPenVariables(variables, themes) };
 }

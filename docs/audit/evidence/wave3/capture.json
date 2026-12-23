@@ -1,0 +1,44 @@
+[
+  {
+    "version": "base",
+    "pairs": 30,
+    "roots": 5,
+    "scales": [
+      1,
+      2
+    ],
+    "mock": [
+      "DOM",
+      "raster",
+      "toBlob",
+      "fetch"
+    ],
+    "counts": {
+      "raster": 60,
+      "encoded": 60,
+      "uploaded": 60,
+      "reused": 0
+    }
+  },
+  {
+    "version": "candidate",
+    "pairs": 30,
+    "roots": 5,
+    "scales": [
+      1,
+      2
+    ],
+    "mock": [
+      "DOM",
+      "raster",
+      "toBlob",
+      "fetch"
+    ],
+    "counts": {
+      "raster": 30,
+      "encoded": 30,
+      "uploaded": 60,
+      "reused": 30
+    }
+  }
+]

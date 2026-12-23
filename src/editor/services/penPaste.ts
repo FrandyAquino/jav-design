@@ -1,5 +1,7 @@
 import { PEN_CONVERT_ERRORS, penToPasteNode } from "../../core/pen/penConvert.ts";
-import { PEN_PASTE_ERRORS, PenImportError, readPenClipboard } from "../../core/pen/penClipboard.ts";
+import { PEN_PASTE_ERRORS, PenImportError, readPenPayload } from "../../core/pen/penClipboard.ts";
+import { PEN_CONVERT_LIMITS } from "../../core/pen/penLimits.ts";
+import { penStaticAsset } from "../../core/pen/penStaticAsset.ts";
 import type { PenImages } from "../../core/pen/penShared.ts";
 import type { NodeInput } from "../../core/model/schema.ts";
 
@@ -27,8 +29,8 @@ export const PEN_IMAGE_LIMITS = {
   /** Caracteres de `data:` que pueden entrar en el documento entre todos los usos (como en Figma). */
   budgetChars: 16_000_000,
   /** Capas crudas que se recorren buscando imágenes (las de la conversión, con margen). */
-  maxWalk: 4000,
-  maxDepth: 64,
+  maxWalk: PEN_CONVERT_LIMITS.maxNodes,
+  maxDepth: PEN_CONVERT_LIMITS.maxDepth,
 } as const;
 
 /** Motivo del pegado cuyo `insert` no cabe en un mensaje del socket. */
@@ -78,6 +80,9 @@ export function penImageUrls(roots: readonly unknown[]): string[] {
     const { raw, depth } = stack.pop()!;
     if (!isObj(raw) || depth > PEN_IMAGE_LIMITS.maxDepth) continue;
     seen++;
+    const asset = penStaticAsset(raw);
+    if (asset) out.add(asset);
+    if (out.size >= PEN_IMAGE_LIMITS.maxImages) break;
     const fills = Array.isArray(raw.fill) ? raw.fill : [raw.fill];
     for (const f of fills) {
       if (isObj(f) && f.type === "image" && f.enabled !== false && typeof f.url === "string" && penImageName(f.url)) out.add(f.url);
@@ -124,15 +129,16 @@ export function penReasonOf(err: unknown): string {
 
 /** El trabajo del worker. Lanza con un motivo de `penReasonOf`. */
 export function runPenPasteJob(job: PenPasteJob): PenPasteResult {
-  const roots = readPenClipboard(job.html);
-  if (!roots) throw new PenImportError(PEN_PASTE_ERRORS.unreadable);
+  const payload = readPenPayload(job.html);
+  if (!payload) throw new PenImportError(PEN_PASTE_ERRORS.unreadable);
+  const { nodes: roots, vars } = payload;
   const prepared = new Map<string, PreparedPenImage>();
   for (const entry of job.images ?? []) {
     if (prepared.size >= PEN_IMAGE_LIMITS.maxImages) break;
     const [name, img] = entry;
     if (typeof name === "string" && isObj(img) && typeof img.src === "string" && img.src.startsWith("data:image/")) prepared.set(name, img);
   }
-  const res = penToPasteNode(roots, job.at, prepared.size ? { images: penImagesFrom(prepared) } : {});
+  const res = penToPasteNode(roots, job.at, { vars, images: prepared.size ? penImagesFrom(prepared) : null });
   const json = JSON.stringify({ op: "insert", parent: null, node: res.node });
   if (json.length > MAX_INSERT_CHARS || new TextEncoder().encode(json).byteLength > MAX_INSERT_CHARS) throw new PenImportError(REASON_PEN_TOO_BIG);
   return { node: res.node, warnings: res.warnings, imageUrls: penImageUrls(roots) };

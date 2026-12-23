@@ -1,17 +1,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EventEmitter } from "node:events";
-import { cp, mkdtemp, rm } from "node:fs/promises";
+import { cpSync } from "node:fs";
+import { cp, mkdtemp, readFile, readlink, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DocStore } from "../../../src/server/storage/documents.ts";
 import { AttachmentStore } from "../../../src/server/storage/attachments.ts";
 import { createRpc } from "../../../src/server/api/rpc.ts";
 import { createDocLocks } from "../../../src/server/api/docLocks.ts";
-import { TeamRuntime } from "../../../src/server/agents/teamRuntime.ts";
+import { TeamRuntime, type TeamRuntimeDeps } from "../../../src/server/agents/teamRuntime.ts";
 import { TeamStorage } from "../../../src/server/agents/teamStorage.ts";
 import { applyOps } from "../../../src/core/operations/ops.ts";
 import { locate } from "../../../src/core/model/tree.ts";
+import type { TeamPresence } from "../../../src/core/agents/team.ts";
 import type { AgentRunner } from "../../../src/server/agents/runner.ts";
 import type {
   ChatThread,
@@ -153,7 +155,7 @@ class FixtureRunner extends EventEmitter {
     return t;
   }
 }
-async function fixture() {
+async function fixture(onState?: TeamRuntimeDeps["onState"]) {
   const dir = await mkdtemp(join(tmpdir(), "jav-team-"));
   const store = new DocStore(dir);
   await store.init();
@@ -197,6 +199,7 @@ async function fixture() {
   );
   const storage = new TeamStorage(join(dir, ".teams"));
   const runtime = new TeamRuntime({
+    ...(onState && { onState }),
     store,
     runner,
     exclusive,
@@ -220,6 +223,50 @@ async function fixture() {
     },
   };
 }
+test("cinco turnos simultáneos se ubican por asignación, sin leer ni editar antes de tiempo", async () => {
+  const events: TeamPresence[][] = [];
+  const f = await fixture((_, presence) => events.push(presence));
+  const ids = [..."abcde"];
+  const { docId } = f.target;
+  const revisions: string[] = [];
+  try {
+    await f.store.commit(docId, applyOps(await f.store.get(docId), ids.slice(2).map(id => ({
+      op: "insert" as const, parent: "f", node: { id, type: "frame" as const, children: [] },
+    }))).doc, { agent: "Tú", summary: "Secciones", nodeIds: ids.slice(2) });
+    f.store.on("committed", () => revisions.push(f.store.headRevision(docId)));
+    let release!: () => void;
+    const barrier = new Promise<void>(resolve => { release = resolve; });
+    let entered = 0;
+    f.runner.reply = async (prompt, t) => {
+      if (prompt.includes("Actúas como coordinador.")) return { tasks: ids.map(id => task(id, id)), decisions: [] };
+      if (prompt.includes("Actúas como revisor/")) return {
+        approved: true, summary: "Revisado", corrections: [],
+        checks: ids.map(taskId => ({ taskId, criterion: "Texto integrado", passed: true, evidence: "Comprobado" })),
+      };
+      const id = f.runtime.status(t.team!.id).participants.find(p => p.id === t.team!.participantId)!.taskId!;
+      if (++entered === 5) release();
+      await barrier;
+      return { status: "result", summary: id, evidence: ["Texto integrado"],
+        ops: [{ op: "update", id, props: { name: "Hecho " + t.id } }] };
+    };
+    const start = await f.runtime.launch({ objective: "Cinco secciones", target: f.target,
+      options: { maxWorkers: 5, maxRounds: 1, maxRetries: 0, timeoutMs: 5000 } });
+    const end = await f.runtime.settled(start.id);
+    assert.equal(end.phase, "completed", JSON.stringify(end.tasks));
+    assert.equal(f.runner.overlaps, 5);
+    const together = events.find(group => group.length === 5)!;
+    assert.deepEqual(together.map(p => [p.taskId, p.scopeRoots, p.target.frameId]), ids.map(id => [id, [id], "f"]));
+    assert.equal(new Set(together.map(p => p.participantId)).size, 5);
+    assert.ok(events.flat().every(p => !p.read && p.activity !== "reading"));
+    assert.ok(together.every(p => p.activity === "working" && !p.commit));
+    const committed = events.flat().filter(p => p.commit);
+    assert.deepEqual([...new Set(committed.map(p => p.commit!.revision))], revisions);
+    assert.equal(revisions.length, 5);
+    assert.ok(committed.every(p => p.activity === "editing" && p.commit!.nodeIds.join() === p.taskId));
+    assert.deepEqual(events.at(-1), []);
+  } finally { await f.cleanup(); }
+});
+
 test("el JSON final del equipo no se mezcla con comentarios de progreso del proveedor", async () => {
   const f = await fixture();
   const reply = f.runner.reply;
@@ -370,14 +417,15 @@ test("una solicitud recibe una decisión del coordinador antes de terminar el tr
   f.runner.reply = async (prompt, thread) => {
     if (prompt.includes("Atiende la solicitud")) {
       answers++;
-      return { reply: "Conserva las dimensiones existentes.", decisions: ["Conservar dimensiones"] };
+      return { reply: "  Conserva las dimensiones existentes. ", decisions: [" Conservar dimensiones  "] };
     }
     if (prompt.includes("Ejecuta la tarea")) {
       const received = await f.runtime.message(thread.team!.participantId + " · Diseñador", {
         kind: "request", text: "¿Debo conservar las dimensiones?",
       });
+      assert.equal(f.runtime.presence(f.runtime.status(thread.team!.id)).find(p => p.participantId === thread.team!.participantId)?.activity, "working");
       assert.ok(received.decisions.includes("Conservar dimensiones"));
-      assert.ok(received.messages.some(message => message.to === thread.team!.participantId && message.text.includes("dimensiones")));
+      assert.ok(received.messages.some(message => message.to === thread.team!.participantId && message.text === "Conserva las dimensiones existentes."));
     }
     return original(prompt, thread);
   };
@@ -386,9 +434,103 @@ test("una solicitud recibe una decisión del coordinador antes de terminar el tr
     const result = await f.runtime.settled(state.id);
     assert.equal(result.phase, "completed", result.error ?? "");
     assert.equal(answers, 2);
+    const [record] = await f.storage.load();
+    assert.deepEqual(record.state.messages, result.messages);
+    assert.deepEqual(record.state.decisions, result.decisions);
     assert.equal(f.runner.threads.filter(t => t.status === "running").length, 0);
   } finally {
     await f.cleanup();
+  }
+});
+
+test("RPC simultáneos, espera y reintento no heredan lecturas de otra tarea ni confirman un ACK", async () => {
+  const events: TeamPresence[][] = [];
+  const f = await fixture((_, presence) => events.push(presence));
+  const original = f.runner.reply;
+  const { docId } = f.target;
+  let late: ((ids?: readonly string[]) => void) | undefined;
+  const turns: string[] = [];
+  f.runner.reply = async (prompt, thread) => {
+    if (prompt.includes("Atiende la solicitud")) return { reply: "Continúa", decisions: [] };
+    if (!prompt.includes("Ejecuta la tarea")) return original(prompt, thread);
+    const id = thread.team!.participantId;
+    const who = id + " · Diseñador";
+    const current = () => f.runtime.presence(f.runtime.status(thread.team!.id)).find(p => p.participantId === id)!;
+    const key = current().taskId!;
+    turns.push(key);
+    assert.equal(current().activity, "working");
+    assert.equal(current().read, undefined);
+    assert.ok(thread.agentName);
+    assert.equal(f.runtime.beginRead(thread.agentName, "getNodes", docId, [key]), undefined);
+    assert.equal(f.runtime.beginRead(who, "getNodes", "otro", [key]), undefined);
+    assert.equal(f.runtime.beginRead(who, "batch", docId, [key]), undefined);
+    if (turns.length === 1) {
+      late = f.runtime.beginRead(who, "getNodes", docId, ["a", "copy/label"]);
+      assert.deepEqual(current().read?.nodeIds, ["a", "copy/label"]);
+      assert.equal(current().activity, "reading");
+      return { status: "result", summary: "Reintentar", evidence: [], ops: [] };
+    }
+    const shot = f.runtime.beginRead(who, "screenshot", docId, ["f"]);
+    late?.(["a"]);
+    assert.deepEqual(current().read, { method: "screenshot", nodeIds: ["f"], active: true });
+    const find = f.runtime.beginRead(who, "searchNodes", docId);
+    assert.equal(current().read?.method, "searchNodes");
+    shot?.();
+    assert.equal(current().read?.method, "searchNodes");
+    find?.([key]);
+    assert.deepEqual(current().read, { method: "searchNodes", nodeIds: [key], active: false });
+    await f.runtime.message(who, { kind: "blocker", text: "¿Continúo?" });
+    assert.equal(current().activity, "working");
+    return { status: "result", summary: "Sin cambios", evidence: ["Texto integrado"],
+      ops: [{ op: "update", id: key, props: { name: "Sin cambios" } }] };
+  };
+  try {
+    await f.store.commit(docId, applyOps(await f.store.get(docId), ["a", "b"].map(id => ({
+      op: "update" as const, id, props: { name: "Sin cambios" },
+    }))).doc, { agent: "Tú", summary: "Preparar ACK", nodeIds: ["a", "b"] });
+    const start = await f.runtime.launch({ objective: "Coordinar", target: f.target,
+      options: { maxWorkers: 1, maxRounds: 1, maxRetries: 1 } });
+    const result = await f.runtime.settled(start.id);
+    assert.equal(result.phase, "completed", JSON.stringify(result.tasks));
+    assert.deepEqual(turns, ["a", "a", "b"]);
+    const worker = events.flat().filter(p => p.participantId === result.participants[1].id);
+    assert.ok(worker.some(p => p.activity === "waiting"));
+    assert.ok(worker.every(p => p.scopeRoots?.[0] === p.taskId && !p.commit && p.activity !== "editing"));
+    assert.ok(worker.every(p => p.taskId !== "b" || !p.read?.nodeIds.includes("a")));
+    assert.equal(f.runtime.beginRead(worker[0].participantId, "getNodes", docId), undefined);
+    assert.equal(f.store.listenerCount("committed"), 0);
+  } finally { await f.cleanup(); }
+});
+
+test("una respuesta o decisión en blanco rechaza todo el lote antes de publicarlo", async () => {
+  for (const answer of [
+    { reply: " ", decisions: ["Decisión parcial"] },
+    { reply: "Respuesta parcial", decisions: ["Decisión parcial", "\t "] },
+  ]) {
+    let partialPublished = false;
+    const f = await fixture(state => {
+      if (state.messages.some(message => message.kind !== "request") || state.decisions.length) partialPublished = true;
+    });
+    const original = f.runner.reply;
+    f.runner.reply = async (prompt, thread) => {
+      if (prompt.includes("Actúas como coordinador.")) return { tasks: [task("a", "a")], decisions: [] };
+      if (prompt.includes("Atiende la solicitud")) return answer;
+      if (prompt.includes("Ejecuta la tarea"))
+        await f.runtime.message(thread.team!.participantId, { kind: "request", text: "Consulta" });
+      return original(prompt, thread);
+    };
+    try {
+      const started = await f.runtime.launch({ objective: "Coordinar", target: f.target, options: { maxRounds: 1, maxRetries: 0 } });
+      const end = await f.runtime.settled(started.id);
+      assert.equal(end.phase, "blocked");
+      assert.equal(partialPublished, false);
+      assert.equal(end.tasks[0].attempts, 1);
+      assert.match(end.tasks[0].error ?? "", /coordinación inválida/);
+      assert.deepEqual(end.messages.map(m => m.text), ["Consulta"]);
+      const [record] = await f.storage.load();
+      assert.deepEqual(record.state, end);
+      assert.equal(record.coordinationTurns, 1);
+    } finally { await f.cleanup(); }
   }
 });
 
@@ -441,35 +583,76 @@ test("si el tiempo vence durante la parada, confirma la corrección guardada sin
   } finally { release(); await f.cleanup(); }
 });
 
-test("un fallo de persistencia posterior al commit no repite la tarea aplicada", async () => {
-  const f = await fixture();
-  const original = f.runner.reply;
-  let proposals = 0, injected = false;
-  const save = f.storage.save.bind(f.storage);
-  f.storage.save = async record => {
-    if (!injected && !record.intent && record.checkpoint.nodes.size > 0) {
+for (const boundary of ["intención", "antes del commit", "flush", "checkpoint"]) {
+  test(`fallo transitorio (${boundary}) conserva una sola aplicación y permite recuperar sin relanzar`, async () => {
+    const f = await fixture();
+    const crash = await mkdtemp(join(tmpdir(), "jav-team-crash-"));
+    const original = f.runner.reply;
+    let proposals = 0, commits = 0, injected = false;
+    const fail = (point: string) => {
+      if (injected || boundary !== point) return;
+      // Impedir que el temporizador de autoguardado publique el documento durante la copia.
+      cpSync(f.dir, crash, { recursive: true });
       injected = true;
-      throw new Error("Fallo transitorio después de confirmar");
-    }
-    await save(record);
-  };
-  f.runner.reply = async (prompt, thread) => {
-    if (prompt.includes("Actúas como coordinador.")) return { tasks: [task("a", "a")], decisions: [] };
-    if (prompt.includes("Ejecuta la tarea")) return {
-      status: "result", summary: "Texto insertado", evidence: ["Texto integrado"],
-      ops: [{ op: "insert", parent: "a", node: { id: `generated-${++proposals}`, type: "text", text: "Una sola entrega" } }],
+      throw new Error("Fallo transitorio en " + point);
     };
-    return original(prompt, thread);
-  };
-  try {
-    const state = await f.runtime.launch({ objective: "Añadir un texto", target: f.target });
-    const result = await f.runtime.settled(state.id);
-    assert.ok(injected);
-    assert.equal(result.phase, "completed", result.error ?? "");
-    assert.equal(locate(await f.store.get(f.target.docId), "a")!.node.children!.length, 1);
-    assert.equal(proposals, 1);
-  } finally { await f.cleanup(); }
-});
+    await f.store.flush();
+    f.store.on("committed", () => commits++);
+    const save = f.storage.save.bind(f.storage);
+    f.storage.save = async record => {
+      if (record.intent) fail("intención");
+      else if (record.checkpoint.nodes.size) fail("checkpoint");
+      await save(record);
+      if (record.intent) fail("antes del commit");
+    };
+    const flush = f.store.flush.bind(f.store);
+    f.store.flush = async () => {
+      fail("flush");
+      await flush();
+    };
+    f.runner.reply = async (prompt, thread) => {
+      if (prompt.includes("Actúas como coordinador.")) return { tasks: [task("a", "a")], decisions: [] };
+      if (prompt.includes("Ejecuta la tarea")) return {
+        status: "result", summary: "Texto insertado", evidence: ["Texto integrado"],
+        ops: [{ op: "insert", parent: "a", node: { id: `generated-${++proposals}`, type: "text", text: "Una sola entrega" } }],
+      };
+      return original(prompt, thread);
+    };
+    const store = new DocStore(crash);
+    const runner = new FixtureRunner(), exclusive = createDocLocks();
+    const storage = new TeamStorage(join(crash, ".teams"));
+    const rpc = createRpc(store, { connected: () => true, request: async () => null }, new AttachmentStore(crash), { exclusive });
+    const restarted = new TeamRuntime({ store, runner, exclusive, batch: rpc.batch, storage });
+    try {
+      const state = await f.runtime.launch({ objective: "Añadir un texto", target: f.target, options: { maxRetries: 1 } });
+      const result = await f.runtime.settled(state.id);
+      assert.ok(injected);
+      assert.equal(result.phase, "completed", result.error ?? "");
+      assert.equal(locate(await f.store.get(f.target.docId), "a")!.node.children!.length, 1);
+      assert.equal(commits, 1);
+      assert.equal(proposals, boundary === "intención" || boundary === "antes del commit" ? 2 : 1);
+      await store.init();
+      assert.equal(Boolean((await storage.load())[0].intent), boundary !== "intención");
+      await restarted.init();
+      assert.equal(restarted.status(state.id).phase, "interrupted");
+      assert.equal(runner.calls, 0);
+      const [record] = await storage.load();
+      assert.equal(record.intent, undefined);
+      const children = locate(await store.get(f.target.docId), "a")!.node.children!;
+      assert.equal(children.length, boundary === "checkpoint" ? 1 : 0);
+      if (children.length) {
+        const reverted = await restarted.revert(state.id, record.state.generation);
+        assert.ok(reverted.reverted.includes(children[0].id));
+        assert.equal(locate(await store.get(f.target.docId), "a")!.node.children!.length, 0);
+      } else assert.equal(record.checkpoint.nodes.size, 0);
+    } finally {
+      await restarted.dispose();
+      await store.flush();
+      await rm(crash, { recursive: true, force: true });
+      await f.cleanup();
+    }
+  });
+}
 
 test("archivar conserva el checkpoint y permite el encargo 21 sin modificar el diseño", async () => {
   const f = await fixture();
@@ -640,7 +823,9 @@ test("conflicto humano rechaza el lote obsoleto y retry relee el documento", asy
 });
 
 test("stop cancela trabajadores y pendientes; corrección conserva identidad y checkpoint", async () => {
-  const f = await fixture();
+  let emitted = 0;
+  const f = await fixture(() => { emitted++; });
+  let late: ((ids?: readonly string[]) => void) | undefined;
   const original = f.runner.reply;
   let signal!: () => void;
   const entered = new Promise<void>((r) => {
@@ -648,6 +833,7 @@ test("stop cancela trabajadores y pendientes; corrección conserva identidad y c
   });
   f.runner.reply = async (prompt, t) => {
     if (prompt.includes("Ejecuta la tarea")) {
+      late = f.runtime.beginRead(t.team!.participantId, "screenshot", f.target.docId, ["f"]);
       signal();
       await new Promise(() => {});
     }
@@ -666,6 +852,10 @@ test("stop cancela trabajadores y pendientes; corrección conserva identidad y c
       0,
     );
     assert.deepEqual(f.runtime.presence(stopped), []);
+    const beforeLate = emitted;
+    assert.ok(late);
+    late(["f"]);
+    assert.equal(emitted, beforeLate);
     f.runner.reply = original;
     const next = await f.runtime.correct(
       s.id,
@@ -921,7 +1111,7 @@ test("reconciliación tras reinicio nunca repite una escritura de resultado desc
     r.state.phase = "working";
     r.state.round = 1;
     r.intent = {
-      before: "inexistente",
+      before: "0".repeat(64),
       after: teamHash(await f.store.get(f.target.docId)),
       checkpoint: r.checkpoint,
     };
@@ -938,11 +1128,13 @@ test("reconciliación tras reinicio nunca repite una escritura de resultado desc
     assert.equal((await f.storage.load())[0].intent, undefined);
     const [unknown] = await f.storage.load();
     unknown.intent = {
-      before: "otro",
-      after: "desconocido",
+      before: "0".repeat(64),
+      after: "1".repeat(64),
       checkpoint: unknown.checkpoint,
     };
     await f.storage.save(unknown);
+    const file = join(f.storage.dir, s.id + ".json");
+    const original = await readFile(file);
     const blocked = new TeamRuntime({
       store: f.store,
       runner: f.runner,
@@ -953,10 +1145,118 @@ test("reconciliación tras reinicio nunca repite una escritura de resultado desc
     await blocked.init();
     const calls = f.runner.calls;
     await assert.rejects(blocked.resume(s.id, 0), /desconocido/);
+    await assert.rejects(blocked.stop(s.id), /desconocido/);
+    await assert.rejects(blocked.correct(s.id, "Corrección", 0), /desconocido/);
+    await assert.rejects(blocked.revert(s.id, 0), /disponible/);
+    await assert.rejects(blocked.archive(s.id, 0), /pendiente/);
+    assert.deepEqual(await readFile(file), original);
+    assert.equal(f.runner.calls, calls);
+    unknown.state.target.docId = "documento-ausente";
+    await f.storage.save(unknown);
+    const missingDoc = await readFile(file);
+    const missing = new TeamRuntime({ store: f.store, runner: f.runner, exclusive: f.exclusive, batch: f.rpc.batch, storage: f.storage });
+    await missing.init();
+    assert.match(missing.status(s.id).error ?? "", /desconocido/);
+    await assert.rejects(missing.resume(s.id, 0), /desconocido/);
+    assert.deepEqual(await readFile(file), missingDoc);
     assert.equal(f.runner.calls, calls);
   } finally {
     await f.cleanup();
   }
+});
+
+test("aísla estados inválidos e ilegibles, conserva su cupo y avisa sin exponer su contenido", async t => {
+  const f = await fixture();
+  const storage = new TeamStorage(join(f.dir, "recuperacion"));
+  const restarted = new TeamRuntime({ store: f.store, runner: f.runner, exclusive: f.exclusive, batch: f.rpc.batch, storage });
+  try {
+    const seed = await f.runtime.launch({ objective: "Contenido privado de prueba", target: f.target });
+    await f.runtime.settled(seed.id);
+    const [record] = await f.storage.load();
+    await storage.init();
+    const id = (n: number) => "team-00000000-0000-0000-0000-" + String(n).padStart(12, "0");
+    const path = (n: number) => join(storage.dir, id(n) + ".json");
+    for (let n = 0; n < 19; n++) {
+      record.state.id = id(n);
+      await storage.save(record);
+    }
+    const invalid = JSON.parse(await readFile(path(1), "utf8"));
+    invalid.state.messages.push({ kind: "result", text: " ", from: "fixture", at: "", id: 1 });
+    invalid.intent = { before: "0".repeat(64), after: "1".repeat(64), checkpoint: invalid.checkpoint };
+    const original = JSON.stringify(invalid, null, 2);
+    await writeFile(path(1), original);
+    await symlink("destino-privado-ausente", path(19));
+    const warnings = t.mock.method(console, "warn", () => {});
+    const calls = f.runner.calls;
+    await restarted.init();
+    assert.deepEqual(restarted.list().map(r => r.id).sort(), Array.from({ length: 19 }, (_, n) => id(n)).filter(key => key !== id(1)));
+    assert.equal(f.runner.calls, calls);
+    assert.equal(storage.isolatedCount, 2);
+    const messages = warnings.mock.calls.map(c => c.arguments.join(" "));
+    assert.equal(messages.length, 2);
+    assert.ok(messages.some(m => m.includes(id(1)) && m.includes("inválido")));
+    assert.ok(messages.some(m => m.includes(id(19)) && m.includes("ilegible")));
+    assert.doesNotMatch(messages.join(" "), /Contenido privado|destino-privado|teamMap|[01]{64}/);
+    for (const n of [1, 19]) {
+      record.state.id = id(n);
+      await assert.rejects(storage.save(record), /aislado/);
+      await assert.rejects(restarted.resume(id(n), 0), /aislado/);
+      await assert.rejects(restarted.archive(id(n), 0), /aislado/);
+    }
+    await assert.rejects(restarted.launch({ objective: "Otro encargo", target: f.target }), /límite de 20/);
+    assert.equal(f.runner.calls, calls);
+    assert.equal(await readFile(path(1), "utf8"), original);
+    assert.equal(await readlink(path(19)), "destino-privado-ausente");
+  } finally { await restarted.dispose(); await f.cleanup(); }
+});
+
+test("un checkpoint legible que no se puede comparar o serializar se aísla antes de publicar el equipo", async t => {
+  const f = await fixture();
+  try {
+    const seed = await f.runtime.launch({ objective: "Reinicio", target: f.target });
+    await f.runtime.settled(seed.id);
+    const file = join(f.storage.dir, seed.id + ".json");
+    const rec = JSON.parse(await readFile(file, "utf8"));
+    const page = { index: 0, props: { id: "p", name: "Página", extra: "profundo" } };
+    rec.checkpoint.pages.teamMap = [["p", { base: page, last: page }]];
+    const original = JSON.stringify(rec).replaceAll('"profundo"', "[".repeat(9000) + "0" + "]".repeat(9000));
+    await writeFile(file, original);
+    const warnings = t.mock.method(console, "warn", () => {});
+    const onState = t.mock.fn();
+    const runtime = new TeamRuntime({ store: f.store, runner: f.runner, exclusive: f.exclusive, batch: f.rpc.batch, storage: f.storage, onState });
+    await runtime.init();
+    assert.equal(onState.mock.callCount(), 0);
+    assert.deepEqual(runtime.list(), []);
+    assert.equal(warnings.mock.callCount(), 1);
+    assert.ok(f.storage.isIsolated(seed.id));
+    assert.equal(await readFile(file, "utf8"), original);
+  } finally { await f.cleanup(); }
+});
+
+test("guardar valida el estado, los límites y ambos checkpoints sin sustituir el último registro válido", async () => {
+  const f = await fixture();
+  try {
+    const seed = await f.runtime.launch({ objective: "Persistencia", target: f.target });
+    await f.runtime.settled(seed.id);
+    const [record] = await f.storage.load();
+    const file = join(f.storage.dir, seed.id + ".json");
+    const original = await readFile(file);
+    const message = { id: 1, kind: "progress" as const, text: " ", from: "fixture", at: "" };
+    const overLimit = Array.from({ length: 201 }, (_, i) => ({ ...message, text: "Texto", id: i + 1 }));
+    const broken = { ...record.checkpoint, orders: new Map([["node:f", [1]]]) };
+    for (const candidate of [
+      { ...record, state: { ...record.state, messages: [message] } },
+      { ...record, state: { ...record.state, messages: overLimit } },
+      { ...record, state: { ...record.state, decisions: Array<string>(281).fill("Decisión") } },
+      { ...record, coordinationTurns: 21 },
+      { ...record, checkpoint: broken },
+      { ...record, intent: { before: "0".repeat(64), after: "1".repeat(64), checkpoint: broken } },
+    ]) {
+      await assert.rejects(f.storage.save(candidate as typeof record), /inválido para guardar/);
+      assert.deepEqual(await readFile(file), original);
+    }
+    assert.deepEqual(await f.storage.load(), [record]);
+  } finally { await f.cleanup(); }
 });
 
 test("checkpoint de equipo conserva una edición humana intercalada entre dos tareas propias", async () => {
@@ -1127,4 +1427,24 @@ test("previewIdentity solo admite el trabajador vigente y entrega una copia de s
     assert.equal(first.signal.aborted, true);
     assert.throws(() => f.runtime.previewIdentity(id), /trabajador/);
   } finally { finish?.(); await f.cleanup(); }
+});
+
+test("una corrección sin plan válido conserva la ronda de las tareas anteriores sin heredar el resumen", async () => {
+  const f = await fixture();
+  try {
+    const launch = await f.runtime.launch({ objective: "Original", target: f.target });
+    const first = await f.runtime.settled(launch.id);
+    assert.equal(first.phase, "completed");
+    assert.ok(first.summary);
+    assert.equal(first.planRound, 1);
+    f.runner.reply = async () => ({ tasks: [], decisions: [] });
+    await f.runtime.correct(first.id, "Corregido", first.generation);
+    const end = await f.runtime.settled(first.id);
+    assert.ok(end.round > 1);
+    assert.equal(end.planRound, 1);
+    assert.equal(end.summary, undefined);
+    assert.deepEqual(end.tasks, first.tasks);
+  } finally {
+    await f.cleanup();
+  }
 });

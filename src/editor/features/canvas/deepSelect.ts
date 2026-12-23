@@ -1,3 +1,4 @@
+import { preciseStack } from "./overviewHit.ts";
 import type { JavDocument } from "../../../core/model/types.ts";
 import { layerLabel, unlockedPath } from "../../lib/doc.ts";
 import { findResolvedInEditor, locateInEditor } from "../../lib/documentLookup.ts";
@@ -102,7 +103,7 @@ function nameOf(doc: JavDocument, id: string): string {
 export function hitPathsAt(x: number, y: number): string[][] {
   const out: string[][] = [];
   const seen = new Set<string>();
-  for (const el of document.elementsFromPoint(x, y)) {
+  for (const el of preciseStack(x, y)) {
     if (!el.closest("[data-jav-world]") || el.closest("[data-jav-ignore]")) continue;
     const path = idPath(el);
     const key = path.join("\u0000");

@@ -4,6 +4,7 @@ import { handleBranchRequest, type BranchesRpc } from "../api/branchesRpc.ts";
 import type { PluginsRpc } from "../api/pluginsRpc.ts";
 import { EDITOR_SIGNATURE } from "../../core/agents/signature.ts";
 import { createCodeMessageHandler } from "./codeMessages.ts";
+import { commitPenEdit, type PenEditMessage } from "./penMessages.ts";
 import { captureDisabledReply, type CaptureMessageHandler } from "./captureMessages.ts";
 import type { HomeSystemMessageHandler } from "./homeSystemMessages.ts";
 import { isEditorDocumentEdit, refOf, ASSET_PROCESS_KINDS, DELIVERIES, DOCUMENT_ACTIONS, MAX_IMPORT_DROPPED, MAX_IMPORT_MESSAGE_BYTES, QUEUE_ACTIONS, GROUP_RECOVERY_ACTIONS, type GroupRecoveryAction } from "../../core/editorProtocol.ts";
@@ -57,10 +58,11 @@ export type EditorMessage =
   | { type: "history:request"; ref: string; action: unknown; id: unknown; versionId?: unknown; name?: unknown; revision?: unknown; warningId?: unknown }
   | { type: "agents:subscribe"; protocol: number }
   | { type: "agent:resync"; id: string }
-  | { type: "doc:subscribe"; protocol: number }
+  | { type: "doc:subscribe"; protocol: number; scans?: number; timeline?: number }
   | { type: "doc:resync" }
   | { type: "doc:retry-save"; id: string; revision: number }
   | { type: "doc:confirm"; docId: string; ref: string }
+  | PenEditMessage
   | { type: "open"; id: string }
   | { type: "create"; name: string; template?: string }
   | { type: "kit"; kit: string; includeDemo?: boolean }
@@ -871,7 +873,7 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
         return;
       }
       case "doc:subscribe":
-        return hub.subscribe(ws, msg.protocol);
+        return hub.subscribe(ws, msg.protocol, msg.scans, msg.timeline);
       case "doc:resync":
         return hub.resync(ws);
       case "doc:retry-save":
@@ -891,6 +893,21 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
         const result = await (hub.humans?.get(ws) ? hub.humanPage(ws, msg.id, msg.docId) : store.setActivePage(store.active, msg.id));
         capture?.targetChanged();
         return result;
+      }
+      case "pen:paste":
+      case "pen:images": {
+        const ref = refOf(msg.ref);
+        if (!ref) throw new Error("Falta la referencia del pegado de Pen.");
+        try {
+          const peer = hub.humans?.get(ws);
+          const warnings = await commitPenEdit(msg, peer ? `Persona: ${peer.name}` : USER, store, rpc,
+            () => hub.matchesPenTarget(ws, msg.docId, msg.page, msg.type === "pen:images" ? msg.revision : undefined));
+          ws.send(JSON.stringify({ type: "pen:result", ref, ok: true, warnings }));
+        } catch (err) {
+          rejected();
+          ws.send(JSON.stringify({ type: "pen:result", ref, ok: false, error: errorText(err) }));
+        }
+        return;
       }
       case "ops": {
         const ref = typeof msg.ref === 'string' ? refOf(msg.ref) : undefined;

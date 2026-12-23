@@ -1,3 +1,4 @@
+import { presenceLabel } from "../../lib/teamPresenceIdentity.ts";
 import { ChevronDown, Plus } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { MAX_PAGES } from "../../../core/model/pages.ts";
@@ -78,13 +79,18 @@ export function PagesPanel() {
     const out = new Map<string, string[]>();
     let next = Infinity;
     for (const p of Object.values(presence)) {
-      if (p.docId !== docId || !p.pageId || p.pageId === active) continue;
-      const left = p.at + PRESENCE_MS - now;
+      if (p.docId !== docId || (p.scan && p.scan.phase !== "start")) continue;
+      const left = ((p.scan || p.sessionId) && p.expiresAt ? p.expiresAt : p.at + PRESENCE_MS) - now;
       if (left <= 0) continue;
-      next = Math.min(next, left);
-      const list = out.get(p.pageId) ?? [];
-      if (!list.includes(p.agent)) list.push(p.agent);
-      out.set(p.pageId, list);
+      const pages = p.frameTargets?.length ? p.frameTargets.map(t => t.pageId) : [p.pageId];
+      for (const id of new Set(pages)) {
+        if (!id || id === active) continue;
+        next = Math.min(next, left);
+        const list = out.get(id) ?? [];
+        const label = presenceLabel(p);
+        if (!list.includes(label)) list.push(label);
+        out.set(id, list);
+      }
     }
     return { out, next };
     // eslint-disable-next-line react-hooks/exhaustive-deps

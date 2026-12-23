@@ -1,0 +1,92 @@
+{
+  "base": "9ef0963351351f56c426b7a47a61da66b2044d74",
+  "previousLocalWaves": [
+    1,
+    2
+  ],
+  "date": "2026-12-22",
+  "platform": "macOS 27.0.1 arm64, Apple M5",
+  "node": "24.22.2",
+  "testCommand": "node --import tsx --test --test-concurrency=4 --import ./tests/helpers/freezeSharedRoots.ts \"tests/**/*.test.ts\"",
+  "full": [
+    "ℹ tests 6162",
+    "ℹ suites 12",
+    "ℹ pass 6103",
+    "ℹ fail 0",
+    "ℹ cancelled 0",
+    "ℹ skipped 59",
+    "ℹ todo 0",
+    "ℹ duration_ms 176711.70475"
+  ],
+  "updatedAfterFull": [
+    "src/editor/services/selectionCaptureCache.ts",
+    "tests/editor/services/selectionCaptureCache.test.ts"
+  ],
+  "focusedFinal": [
+    "ℹ tests 59",
+    "ℹ suites 0",
+    "ℹ pass 59",
+    "ℹ fail 0",
+    "ℹ cancelled 0",
+    "ℹ skipped 0",
+    "ℹ todo 0",
+    "ℹ duration_ms 3469.090583"
+  ],
+  "typecheck": 0,
+  "build": 0,
+  "lint": {
+    "errors": 0,
+    "warnings": 16,
+    "matchBaseline": true
+  },
+  "http": {
+    "web": 200,
+    "proxyHealth": 200,
+    "serverHealth": 200
+  },
+  "browser": false,
+  "electron": false,
+  "liveProvider": false,
+  "hashes": {
+    "scripts/ui-shots.ts": "8fad3587a1146ed59549715998b4dc6e5cc58db18ea4e5d1c92deba4fe4a2c8a",
+    "src/core/agents/team.ts": "112dff751a6224b7abdf82c89c255cf141020860a60435d8d00062ff7939c7a1",
+    "src/core/agents/teamState.ts": "dd474b083b455b655e0aa33bea6419f276826fcfb1798d0e11f2ef7ec88754da",
+    "src/core/editorProtocol.ts": "8ffa65fe54a9d4b41beda134a99eef06fc8ac7fd97acb3f1adca595c32292226",
+    "src/editor/features/agent/ComposerPlusMenu.tsx": "5aff0c3954300f075e3f5951b658426449f8467da88fe441d9b1a172ae956764",
+    "src/editor/features/agent/sendContext.ts": "af37699b8552425f1267e1e60985897799f2ea90dec040422f87c2a9a103554d",
+    "src/editor/features/agent/useComposerSend.ts": "cff5804628199f076ab7b2031223f1daafce1ebefe7848faa5fa044a3d6716b9",
+    "src/editor/features/canvas/AgentPresence.tsx": "d2f11174e3785296369cca2fdf75c1b8206211ac9e39e47f232babc0383515d2",
+    "src/editor/features/layers/PagesPanel.tsx": "dc74956447bfad6b5514fb68a328d1c4daa7ffab830edfdbcdd902337be0b5bb",
+    "src/editor/features/teams/TeamPresenceOverlay.tsx": "3a6cbe2ef31364d16c784717f6defd6e0e4a60cc8cf6610a629044d6c7f8684d",
+    "src/editor/features/teams/TeamStatus.tsx": "ac8588f7de3799f6b9ca5d5237d6f3f3b3623928947e9238476b190155c8d5c0",
+    "src/editor/features/teams/teamModel.ts": "418f0582f41ae80194a5c36b2baa2249931949374d7f459c61f55a7c5812ae4e",
+    "src/editor/lib/teamPresenceIdentity.ts": "caf349304c448a3df931db1e055d941d87b2f43bb86d07d600413e9d98bd04ea",
+    "src/editor/services/attachments.ts": "3f1f8323b3484a5437ea169948429207ce27b7af820481a2d264c2881e472810",
+    "src/editor/services/net.ts": "8f18cb1c42dbb05252801b304e065c1a12f855c8e3a7d0c3009026036c06d641",
+    "src/editor/services/screenshot.ts": "5f91baa8eb9eaa5b8ca78e8f1817853abc07b13b2fa0b5daea6dadff20e75dce",
+    "src/editor/services/selectionCaptureCache.ts": "0dd0e0aa2ab09d191ebe8ead325eeb40a7b4ad47bbe5b20ccce7569bba1d8121",
+    "src/editor/services/selectionCaptureTask.ts": "4d4b7d4d77bdcc8e859c3181ff213748efac231b690b5f978d8cfbb07b287851",
+    "src/editor/services/selectionRaster.ts": "c6d4616cc75dbc80fc61b2cb5f9488610184cd23797e30d8d67d666730a775e2",
+    "src/editor/services/sendDiagnostics.ts": "d1495668593752fd876f679236a08f32e3db456f7706407ec796a5132f0a54d8",
+    "src/editor/state/store.ts": "9b3653ffbd02cf35ca84fd976b4800336af18ada6d28635fe8476add8bf27d43",
+    "src/server/agents/presence.ts": "9a2cbe036fe467586e99ca55f1b92c5c97da990b430e629299b8101e4b034d43",
+    "src/server/agents/teamExecution.ts": "0f3380c69526721b5faf203bf13f02ae027382959f4713554e63876a1a85b78f",
+    "src/server/agents/teamRuntime.ts": "b09e770e5628a445714600484f57c9eaa24eb37d9864f94209e49a8814fed185",
+    "src/server/mcp.ts": "0fd3a56e54a278c4ee239361c2cc44918da5789f39c9102fabdf7373c809b7bb",
+    "tests/editor/features/agent/sendContext.test.ts": "7e33cddb03ffee7d5212ba606355c0d46d2d0b89b2bb03aaf8f69197b0f36a01",
+    "tests/editor/services/attachments.test.ts": "a163810bd4ad9481ef22c33d7270ecce8680b4e265d3b07941a56ede83167447",
+    "tests/editor/services/net.test.ts": "ac0f4656fc882c21d504cf66800394c248b2661c8cb512da005ed84362cde65b",
+    "tests/editor/services/selectionCaptureCache.test.ts": "0fb76ce48c55b8cdf0678595a831dce18ee10327183b6cb7228008128f7185c3",
+    "tests/editor/services/selectionCaptureTask.test.ts": "4794fdfa7ea830242002bb8bfd08887633c4e31b5c2137dd50aaa5814696a5e9",
+    "tests/editor/services/selectionRaster.test.ts": "02f79a6025e7372185fbb1541357e4d9551cb6f328890ea897aace2b582f9bd2",
+    "tests/editor/services/sendDiagnostics.test.ts": "8619d64dc1efbbecb412b416995d4f3dbcc09a035ce302f663d663657a74bfe8",
+    "tests/editor/teamModel.test.ts": "d3e0bc93de86a59f95c15e4fa306a86471c681ca199c2f6d313be3a72524b7a8",
+    "tests/server/agents/presence.test.ts": "2ee04d9d67a9d5c235a1cc51a4716a26faa3481528bdff49cc45f91174dfb9da",
+    "tests/server/agents/teamRuntime.test.ts": "a688406402bdf77e0fda79275d21050d48fabb985e687c9e93dfe63042c97b42"
+  },
+  "benchmarks": {
+    "wave3-capture.mjs": "72233d01229a8ed90ebc829ea24414d1a85f50b6a1b0c6dc096b0e5b93e6c3f9",
+    "wave3-mcp.mjs": "475f34ff6975a105a1739b0b8389133ac64d09c0d2d88a972686fd470ba9d502",
+    "wave3-team.mjs": "5daa7b5d14b9e272b7c863b2c6b29af5af0714b709a3c016a68edef36a333c4b"
+  }
+}

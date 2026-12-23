@@ -32,7 +32,7 @@ export interface CanvasCtl {
   lastClient: MutableRefObject<Point | null>;
   space: boolean;
   setPanning: Dispatch<SetStateAction<boolean>>;
-  setBoxRect: Dispatch<SetStateAction<{ r: ScreenRect; kind: "create" | "marquee" | "zoom" } | null>>;
+  setBoxRect: Dispatch<SetStateAction<{ r: ScreenRect; kind: "create" | "marquee" | "zoom"; scope?: string | null } | null>>;
   setGuides: Dispatch<SetStateAction<Guide[]>>;
   setGaps: Dispatch<SetStateAction<WorldGap[]>>;
   setMeasure: Dispatch<SetStateAction<MeasureSegment[]>>;

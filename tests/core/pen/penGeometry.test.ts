@@ -115,7 +115,9 @@ test("rotación: antihoraria sobre la esquina superior izquierda (Pen) = horaria
   }
   assert.deepEqual(penTransform({ rotation: 90 }, box, ctx), { rotation: -90, x: 0, y: -10 });
   assert.deepEqual(penTransform({ rotation: 90 }, null, ctx), { rotation: -90 });
-  assert.deepEqual(penTransform({ flipX: true, flipY: false }, box, ctx), { flipX: true });
+  assert.deepEqual(penTransform({ flipX: true, flipY: false }, box, ctx), { flipX: true, x: -30, y: 20 });
+  const flipped = penTransform({ flipX: true, rotation: 180 }, box, ctx);
+  assert.deepEqual([flipped.x, flipped.y], [10, 0]);
   assert.deepEqual(penTransform({ rotation: 360 }, box, ctx), {});
   valid({ type: "rect", ...penTransform({ rotation: 30, flipY: true }, box, ctx) });
 });

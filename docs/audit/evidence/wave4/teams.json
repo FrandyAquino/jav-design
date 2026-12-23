@@ -1,0 +1,6197 @@
+{
+  "base": {
+    "version": "base",
+    "overlap": 5,
+    "frames": [
+      "f",
+      "f",
+      "f",
+      "f",
+      "f"
+    ],
+    "animated": 5,
+    "revisions": [
+      "829e06b6-3",
+      "829e06b6-4",
+      "829e06b6-5",
+      "829e06b6-6",
+      "829e06b6-7"
+    ],
+    "confirmed": [],
+    "parseAndProjectMs": {
+      "n": 30,
+      "p50": 0.00874999999996362,
+      "p95": 0.010499999999865395,
+      "max": 0.010665999999673659,
+      "samples": [
+        0.00874999999996362,
+        0.00874999999996362,
+        0.009290999999848282,
+        0.008957999999893218,
+        0.009000000000014552,
+        0.009417000000212283,
+        0.009041999999681138,
+        0.008958000000347965,
+        0.008792000000084954,
+        0.008583999999700609,
+        0.008957999999893218,
+        0.010665999999673659,
+        0.008624999999938154,
+        0.008832999999867752,
+        0.008584000000155356,
+        0.008624999999938154,
+        0.008417000000008557,
+        0.008416000000124768,
+        0.008417000000008557,
+        0.00837500000034197,
+        0.009250000000065484,
+        0.008874999999989086,
+        0.008583999999700609,
+        0.008541000000150234,
+        0.008584000000155356,
+        0.008665999999720952,
+        0.00883399999975154,
+        0.010499999999865395,
+        0.009166999999706604,
+        0.008667000000059488
+      ]
+    },
+    "trace": [
+      {
+        "ms": 295.687459,
+        "phase": "planning",
+        "members": [],
+        "frames": [],
+        "animated": 0
+      },
+      {
+        "ms": 310.10966699999994,
+        "phase": "planning",
+        "members": [
+          {
+            "participant": "member-7f93c683-c41f-4e04-9c8b-eaef22172bc5",
+            "activity": "reading"
+          }
+        ],
+        "frames": [
+          "f"
+        ],
+        "animated": 1
+      },
+      {
+        "ms": 329.58133399999997,
+        "phase": "planning",
+        "members": [
+          {
+            "participant": "member-7f93c683-c41f-4e04-9c8b-eaef22172bc5",
+            "activity": "reading"
+          }
+        ],
+        "frames": [
+          "f"
+        ],
+        "animated": 1
+      },
+      {
+        "ms": 329.68724999999995,
+        "phase": "planning",
+        "members": [
+          {
+            "participant": "member-7f93c683-c41f-4e04-9c8b-eaef22172bc5",
+            "activity": "reading"
+          }
+        ],
+        "frames": [
+          "f"
+        ],
+        "animated": 1
+      },
+      {
+        "ms": 329.7040420000001,
+        "phase": "planning",
+        "members": [
+          {
+            "participant": "member-7f93c683-c41f-4e04-9c8b-eaef22172bc5",
+            "activity": "reading"
+          }
+        ],
+        "frames": [
+          "f"
+        ],
+        "animated": 1
+      },
+      {
+        "ms": 352.694209,
+        "phase": "planning",
+        "members": [],
+        "frames": [],
+        "animated": 0
+      },
+      {
+        "ms": 358.0570419999999,
+        "phase": "planning",
+        "members": [],
+        "frames": [],
+        "animated": 0
+      },
+      {
+        "ms": 375.334959,
+        "phase": "working",
+        "members": [],
+        "frames": [],
+        "animated": 0
+      },
+      {
+        "ms": 400.58916699999986,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-d8f29778-ca7d-4eb3-8b34-1b16d5cfbcc5",
+            "task": "a",
+            "activity": "reading"
+          }
+        ],
+        "frames": [
+          "f"
+        ],
+        "animated": 1
+      },
+      {
+        "ms": 400.942417,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-d8f29778-ca7d-4eb3-8b34-1b16d5cfbcc5",
+            "task": "a",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-8a965bfa-62d9-45ba-a22c-773b9fb3a102",
+            "task": "b",
+            "activity": "reading"
+          }
+        ],
+        "frames": [
+          "f",
+          "f"
+        ],
+        "animated": 2
+      },
+      {
+        "ms": 401.14145900000017,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-d8f29778-ca7d-4eb3-8b34-1b16d5cfbcc5",
+            "task": "a",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-8a965bfa-62d9-45ba-a22c-773b9fb3a102",
+            "task": "b",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-77bb236a-37b7-4e4b-b464-5cf26e0f9292",
+            "task": "c",
+            "activity": "reading"
+          }
+        ],
+        "frames": [
+          "f",
+          "f",
+          "f"
+        ],
+        "animated": 3
+      },
+      {
+        "ms": 401.31058400000006,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-d8f29778-ca7d-4eb3-8b34-1b16d5cfbcc5",
+            "task": "a",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-8a965bfa-62d9-45ba-a22c-773b9fb3a102",
+            "task": "b",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-77bb236a-37b7-4e4b-b464-5cf26e0f9292",
+            "task": "c",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-7c09c6d5-9f4b-468b-af8b-3f1aca40fad7",
+            "task": "d",
+            "activity": "reading"
+          }
+        ],
+        "frames": [
+          "f",
+          "f",
+          "f",
+          "f"
+        ],
+        "animated": 4
+      },
+      {
+        "ms": 401.47195899999974,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-d8f29778-ca7d-4eb3-8b34-1b16d5cfbcc5",
+            "task": "a",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-8a965bfa-62d9-45ba-a22c-773b9fb3a102",
+            "task": "b",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-77bb236a-37b7-4e4b-b464-5cf26e0f9292",
+            "task": "c",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-7c09c6d5-9f4b-468b-af8b-3f1aca40fad7",
+            "task": "d",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-b0718ed2-637d-46bb-b6bf-81b55ba05f25",
+            "task": "e",
+            "activity": "reading"
+          }
+        ],
+        "frames": [
+          "f",
+          "f",
+          "f",
+          "f",
+          "f"
+        ],
+        "animated": 5
+      },
+      {
+        "ms": 421.425125,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-d8f29778-ca7d-4eb3-8b34-1b16d5cfbcc5",
+            "task": "a",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-8a965bfa-62d9-45ba-a22c-773b9fb3a102",
+            "task": "b",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-77bb236a-37b7-4e4b-b464-5cf26e0f9292",
+            "task": "c",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-7c09c6d5-9f4b-468b-af8b-3f1aca40fad7",
+            "task": "d",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-b0718ed2-637d-46bb-b6bf-81b55ba05f25",
+            "task": "e",
+            "activity": "reading"
+          }
+        ],
+        "frames": [
+          "f",
+          "f",
+          "f",
+          "f",
+          "f"
+        ],
+        "animated": 5
+      },
+      {
+        "ms": 421.63633400000003,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-d8f29778-ca7d-4eb3-8b34-1b16d5cfbcc5",
+            "task": "a",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-8a965bfa-62d9-45ba-a22c-773b9fb3a102",
+            "task": "b",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-77bb236a-37b7-4e4b-b464-5cf26e0f9292",
+            "task": "c",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-7c09c6d5-9f4b-468b-af8b-3f1aca40fad7",
+            "task": "d",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-b0718ed2-637d-46bb-b6bf-81b55ba05f25",
+            "task": "e",
+            "activity": "reading"
+          }
+        ],
+        "frames": [
+          "f",
+          "f",
+          "f",
+          "f",
+          "f"
+        ],
+        "animated": 5
+      },
+      {
+        "ms": 447.60408399999983,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-d8f29778-ca7d-4eb3-8b34-1b16d5cfbcc5",
+            "task": "a",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-8a965bfa-62d9-45ba-a22c-773b9fb3a102",
+            "task": "b",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-77bb236a-37b7-4e4b-b464-5cf26e0f9292",
+            "task": "c",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-7c09c6d5-9f4b-468b-af8b-3f1aca40fad7",
+            "task": "d",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-b0718ed2-637d-46bb-b6bf-81b55ba05f25",
+            "task": "e",
+            "activity": "reading"
+          }
+        ],
+        "frames": [
+          "f",
+          "f",
+          "f",
+          "f",
+          "f"
+        ],
+        "animated": 5
+      },
+      {
+        "ms": 447.6584169999999,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-d8f29778-ca7d-4eb3-8b34-1b16d5cfbcc5",
+            "task": "a",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-8a965bfa-62d9-45ba-a22c-773b9fb3a102",
+            "task": "b",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-77bb236a-37b7-4e4b-b464-5cf26e0f9292",
+            "task": "c",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-7c09c6d5-9f4b-468b-af8b-3f1aca40fad7",
+            "task": "d",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-b0718ed2-637d-46bb-b6bf-81b55ba05f25",
+            "task": "e",
+            "activity": "reading"
+          }
+        ],
+        "frames": [
+          "f",
+          "f",
+          "f",
+          "f",
+          "f"
+        ],
+        "animated": 5
+      },
+      {
+        "ms": 478.52437499999974,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-d8f29778-ca7d-4eb3-8b34-1b16d5cfbcc5",
+            "task": "a",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-8a965bfa-62d9-45ba-a22c-773b9fb3a102",
+            "task": "b",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-77bb236a-37b7-4e4b-b464-5cf26e0f9292",
+            "task": "c",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-7c09c6d5-9f4b-468b-af8b-3f1aca40fad7",
+            "task": "d",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-b0718ed2-637d-46bb-b6bf-81b55ba05f25",
+            "task": "e",
+            "activity": "reading"
+          }
+        ],
+        "frames": [
+          "f",
+          "f",
+          "f",
+          "f",
+          "f"
+        ],
+        "animated": 5
+      },
+      {
+        "ms": 478.6088750000001,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-d8f29778-ca7d-4eb3-8b34-1b16d5cfbcc5",
+            "task": "a",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-8a965bfa-62d9-45ba-a22c-773b9fb3a102",
+            "task": "b",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-77bb236a-37b7-4e4b-b464-5cf26e0f9292",
+            "task": "c",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-7c09c6d5-9f4b-468b-af8b-3f1aca40fad7",
+            "task": "d",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-b0718ed2-637d-46bb-b6bf-81b55ba05f25",
+            "task": "e",
+            "activity": "reading"
+          }
+        ],
+        "frames": [
+          "f",
+          "f",
+          "f",
+          "f",
+          "f"
+        ],
+        "animated": 5
+      },
+      {
+        "ms": 514.360042,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-d8f29778-ca7d-4eb3-8b34-1b16d5cfbcc5",
+            "task": "a",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-8a965bfa-62d9-45ba-a22c-773b9fb3a102",
+            "task": "b",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-77bb236a-37b7-4e4b-b464-5cf26e0f9292",
+            "task": "c",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-7c09c6d5-9f4b-468b-af8b-3f1aca40fad7",
+            "task": "d",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-b0718ed2-637d-46bb-b6bf-81b55ba05f25",
+            "task": "e",
+            "activity": "reading"
+          }
+        ],
+        "frames": [
+          "f",
+          "f",
+          "f",
+          "f",
+          "f"
+        ],
+        "animated": 5
+      },
+      {
+        "ms": 514.4088749999999,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-d8f29778-ca7d-4eb3-8b34-1b16d5cfbcc5",
+            "task": "a",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-8a965bfa-62d9-45ba-a22c-773b9fb3a102",
+            "task": "b",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-77bb236a-37b7-4e4b-b464-5cf26e0f9292",
+            "task": "c",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-7c09c6d5-9f4b-468b-af8b-3f1aca40fad7",
+            "task": "d",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-b0718ed2-637d-46bb-b6bf-81b55ba05f25",
+            "task": "e",
+            "activity": "reading"
+          }
+        ],
+        "frames": [
+          "f",
+          "f",
+          "f",
+          "f",
+          "f"
+        ],
+        "animated": 5
+      },
+      {
+        "ms": 540.5472090000001,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-d8f29778-ca7d-4eb3-8b34-1b16d5cfbcc5",
+            "task": "a",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-8a965bfa-62d9-45ba-a22c-773b9fb3a102",
+            "task": "b",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-77bb236a-37b7-4e4b-b464-5cf26e0f9292",
+            "task": "c",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-7c09c6d5-9f4b-468b-af8b-3f1aca40fad7",
+            "task": "d",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-b0718ed2-637d-46bb-b6bf-81b55ba05f25",
+            "task": "e",
+            "activity": "reading"
+          }
+        ],
+        "frames": [
+          "f",
+          "f",
+          "f",
+          "f",
+          "f"
+        ],
+        "animated": 5
+      },
+      {
+        "ms": 540.7116669999998,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-d8f29778-ca7d-4eb3-8b34-1b16d5cfbcc5",
+            "task": "a",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-8a965bfa-62d9-45ba-a22c-773b9fb3a102",
+            "task": "b",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-77bb236a-37b7-4e4b-b464-5cf26e0f9292",
+            "task": "c",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-7c09c6d5-9f4b-468b-af8b-3f1aca40fad7",
+            "task": "d",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-b0718ed2-637d-46bb-b6bf-81b55ba05f25",
+            "task": "e",
+            "activity": "reading"
+          }
+        ],
+        "frames": [
+          "f",
+          "f",
+          "f",
+          "f",
+          "f"
+        ],
+        "animated": 5
+      },
+      {
+        "ms": 540.912709,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-d8f29778-ca7d-4eb3-8b34-1b16d5cfbcc5",
+            "task": "a",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-8a965bfa-62d9-45ba-a22c-773b9fb3a102",
+            "task": "b",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-77bb236a-37b7-4e4b-b464-5cf26e0f9292",
+            "task": "c",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-7c09c6d5-9f4b-468b-af8b-3f1aca40fad7",
+            "task": "d",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-b0718ed2-637d-46bb-b6bf-81b55ba05f25",
+            "task": "e",
+            "activity": "reading"
+          }
+        ],
+        "frames": [
+          "f",
+          "f",
+          "f",
+          "f",
+          "f"
+        ],
+        "animated": 5
+      },
+      {
+        "ms": 540.95875,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-d8f29778-ca7d-4eb3-8b34-1b16d5cfbcc5",
+            "task": "a",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-8a965bfa-62d9-45ba-a22c-773b9fb3a102",
+            "task": "b",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-77bb236a-37b7-4e4b-b464-5cf26e0f9292",
+            "task": "c",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-7c09c6d5-9f4b-468b-af8b-3f1aca40fad7",
+            "task": "d",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-b0718ed2-637d-46bb-b6bf-81b55ba05f25",
+            "task": "e",
+            "activity": "reading"
+          }
+        ],
+        "frames": [
+          "f",
+          "f",
+          "f",
+          "f",
+          "f"
+        ],
+        "animated": 5
+      },
+      {
+        "ms": 540.989417,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-d8f29778-ca7d-4eb3-8b34-1b16d5cfbcc5",
+            "task": "a",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-8a965bfa-62d9-45ba-a22c-773b9fb3a102",
+            "task": "b",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-77bb236a-37b7-4e4b-b464-5cf26e0f9292",
+            "task": "c",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-7c09c6d5-9f4b-468b-af8b-3f1aca40fad7",
+            "task": "d",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-b0718ed2-637d-46bb-b6bf-81b55ba05f25",
+            "task": "e",
+            "activity": "reading"
+          }
+        ],
+        "frames": [
+          "f",
+          "f",
+          "f",
+          "f",
+          "f"
+        ],
+        "animated": 5
+      },
+      {
+        "ms": 541.0148750000001,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-d8f29778-ca7d-4eb3-8b34-1b16d5cfbcc5",
+            "task": "a",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-8a965bfa-62d9-45ba-a22c-773b9fb3a102",
+            "task": "b",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-77bb236a-37b7-4e4b-b464-5cf26e0f9292",
+            "task": "c",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-7c09c6d5-9f4b-468b-af8b-3f1aca40fad7",
+            "task": "d",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-b0718ed2-637d-46bb-b6bf-81b55ba05f25",
+            "task": "e",
+            "activity": "reading"
+          }
+        ],
+        "frames": [
+          "f",
+          "f",
+          "f",
+          "f",
+          "f"
+        ],
+        "animated": 5
+      },
+      {
+        "ms": 541.038292,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-d8f29778-ca7d-4eb3-8b34-1b16d5cfbcc5",
+            "task": "a",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-8a965bfa-62d9-45ba-a22c-773b9fb3a102",
+            "task": "b",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-77bb236a-37b7-4e4b-b464-5cf26e0f9292",
+            "task": "c",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-7c09c6d5-9f4b-468b-af8b-3f1aca40fad7",
+            "task": "d",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-b0718ed2-637d-46bb-b6bf-81b55ba05f25",
+            "task": "e",
+            "activity": "reading"
+          }
+        ],
+        "frames": [
+          "f",
+          "f",
+          "f",
+          "f",
+          "f"
+        ],
+        "animated": 5
+      },
+      {
+        "ms": 574.3077089999999,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-8a965bfa-62d9-45ba-a22c-773b9fb3a102",
+            "task": "b",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-77bb236a-37b7-4e4b-b464-5cf26e0f9292",
+            "task": "c",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-7c09c6d5-9f4b-468b-af8b-3f1aca40fad7",
+            "task": "d",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-b0718ed2-637d-46bb-b6bf-81b55ba05f25",
+            "task": "e",
+            "activity": "reading"
+          }
+        ],
+        "frames": [
+          "f",
+          "f",
+          "f",
+          "f"
+        ],
+        "animated": 4
+      },
+      {
+        "ms": 574.7949590000001,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-d8f29778-ca7d-4eb3-8b34-1b16d5cfbcc5",
+            "task": "a",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-8a965bfa-62d9-45ba-a22c-773b9fb3a102",
+            "task": "b",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-77bb236a-37b7-4e4b-b464-5cf26e0f9292",
+            "task": "c",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-7c09c6d5-9f4b-468b-af8b-3f1aca40fad7",
+            "task": "d",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-b0718ed2-637d-46bb-b6bf-81b55ba05f25",
+            "task": "e",
+            "activity": "reading"
+          }
+        ],
+        "frames": [
+          "f",
+          "f",
+          "f",
+          "f",
+          "f"
+        ],
+        "animated": 4
+      },
+      {
+        "ms": 627.7794590000001,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-d8f29778-ca7d-4eb3-8b34-1b16d5cfbcc5",
+            "task": "a",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-77bb236a-37b7-4e4b-b464-5cf26e0f9292",
+            "task": "c",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-7c09c6d5-9f4b-468b-af8b-3f1aca40fad7",
+            "task": "d",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-b0718ed2-637d-46bb-b6bf-81b55ba05f25",
+            "task": "e",
+            "activity": "reading"
+          }
+        ],
+        "frames": [
+          "f",
+          "f",
+          "f",
+          "f"
+        ],
+        "animated": 3
+      },
+      {
+        "ms": 627.8835839999999,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-d8f29778-ca7d-4eb3-8b34-1b16d5cfbcc5",
+            "task": "a",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-8a965bfa-62d9-45ba-a22c-773b9fb3a102",
+            "task": "b",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-77bb236a-37b7-4e4b-b464-5cf26e0f9292",
+            "task": "c",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-7c09c6d5-9f4b-468b-af8b-3f1aca40fad7",
+            "task": "d",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-b0718ed2-637d-46bb-b6bf-81b55ba05f25",
+            "task": "e",
+            "activity": "reading"
+          }
+        ],
+        "frames": [
+          "f",
+          "f",
+          "f",
+          "f",
+          "f"
+        ],
+        "animated": 3
+      },
+      {
+        "ms": 661.527542,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-d8f29778-ca7d-4eb3-8b34-1b16d5cfbcc5",
+            "task": "a",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-8a965bfa-62d9-45ba-a22c-773b9fb3a102",
+            "task": "b",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-7c09c6d5-9f4b-468b-af8b-3f1aca40fad7",
+            "task": "d",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-b0718ed2-637d-46bb-b6bf-81b55ba05f25",
+            "task": "e",
+            "activity": "reading"
+          }
+        ],
+        "frames": [
+          "f",
+          "f",
+          "f",
+          "f"
+        ],
+        "animated": 2
+      },
+      {
+        "ms": 661.602709,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-d8f29778-ca7d-4eb3-8b34-1b16d5cfbcc5",
+            "task": "a",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-8a965bfa-62d9-45ba-a22c-773b9fb3a102",
+            "task": "b",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-77bb236a-37b7-4e4b-b464-5cf26e0f9292",
+            "task": "c",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-7c09c6d5-9f4b-468b-af8b-3f1aca40fad7",
+            "task": "d",
+            "activity": "reading"
+          },
+          {
+            "participant": "member-b0718ed2-637d-46bb-b6bf-81b55ba05f25",
+            "task": "e",
+            "activity": "reading"
+          }
+        ],
+        "frames": [
+          "f",
+          "f",
+          "f",
+          "f",
+          "f"
+        ],
+        "animated": 2
+      },
+      {
+        "ms": 685.3315,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-d8f29778-ca7d-4eb3-8b34-1b16d5cfbcc5",
+            "task": "a",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-8a965bfa-62d9-45ba-a22c-773b9fb3a102",
+            "task": "b",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-77bb236a-37b7-4e4b-b464-5cf26e0f9292",
+            "task": "c",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-b0718ed2-637d-46bb-b6bf-81b55ba05f25",
+            "task": "e",
+            "activity": "reading"
+          }
+        ],
+        "frames": [
+          "f",
+          "f",
+          "f",
+          "f"
+        ],
+        "animated": 1
+      },
+      {
+        "ms": 685.3961670000001,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-d8f29778-ca7d-4eb3-8b34-1b16d5cfbcc5",
+            "task": "a",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-8a965bfa-62d9-45ba-a22c-773b9fb3a102",
+            "task": "b",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-77bb236a-37b7-4e4b-b464-5cf26e0f9292",
+            "task": "c",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-7c09c6d5-9f4b-468b-af8b-3f1aca40fad7",
+            "task": "d",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-b0718ed2-637d-46bb-b6bf-81b55ba05f25",
+            "task": "e",
+            "activity": "reading"
+          }
+        ],
+        "frames": [
+          "f",
+          "f",
+          "f",
+          "f",
+          "f"
+        ],
+        "animated": 1
+      },
+      {
+        "ms": 709.4995419999998,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-d8f29778-ca7d-4eb3-8b34-1b16d5cfbcc5",
+            "task": "a",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-8a965bfa-62d9-45ba-a22c-773b9fb3a102",
+            "task": "b",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-77bb236a-37b7-4e4b-b464-5cf26e0f9292",
+            "task": "c",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-7c09c6d5-9f4b-468b-af8b-3f1aca40fad7",
+            "task": "d",
+            "activity": "editing"
+          }
+        ],
+        "frames": [
+          "f",
+          "f",
+          "f",
+          "f"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 709.5755000000001,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-d8f29778-ca7d-4eb3-8b34-1b16d5cfbcc5",
+            "task": "a",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-8a965bfa-62d9-45ba-a22c-773b9fb3a102",
+            "task": "b",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-77bb236a-37b7-4e4b-b464-5cf26e0f9292",
+            "task": "c",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-7c09c6d5-9f4b-468b-af8b-3f1aca40fad7",
+            "task": "d",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-b0718ed2-637d-46bb-b6bf-81b55ba05f25",
+            "task": "e",
+            "activity": "editing"
+          }
+        ],
+        "frames": [
+          "f",
+          "f",
+          "f",
+          "f",
+          "f"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 850.7772090000001,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-d8f29778-ca7d-4eb3-8b34-1b16d5cfbcc5",
+            "task": "a",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-8a965bfa-62d9-45ba-a22c-773b9fb3a102",
+            "task": "b",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-77bb236a-37b7-4e4b-b464-5cf26e0f9292",
+            "task": "c",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-7c09c6d5-9f4b-468b-af8b-3f1aca40fad7",
+            "task": "d",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-b0718ed2-637d-46bb-b6bf-81b55ba05f25",
+            "task": "e",
+            "activity": "editing"
+          }
+        ],
+        "frames": [
+          "f",
+          "f",
+          "f",
+          "f",
+          "f"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 874.430959,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-d8f29778-ca7d-4eb3-8b34-1b16d5cfbcc5",
+            "task": "a",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-8a965bfa-62d9-45ba-a22c-773b9fb3a102",
+            "task": "b",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-77bb236a-37b7-4e4b-b464-5cf26e0f9292",
+            "task": "c",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-7c09c6d5-9f4b-468b-af8b-3f1aca40fad7",
+            "task": "d",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-b0718ed2-637d-46bb-b6bf-81b55ba05f25",
+            "task": "e",
+            "activity": "editing"
+          }
+        ],
+        "frames": [
+          "f",
+          "f",
+          "f",
+          "f",
+          "f"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 910.5231249999999,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-8a965bfa-62d9-45ba-a22c-773b9fb3a102",
+            "task": "b",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-77bb236a-37b7-4e4b-b464-5cf26e0f9292",
+            "task": "c",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-7c09c6d5-9f4b-468b-af8b-3f1aca40fad7",
+            "task": "d",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-b0718ed2-637d-46bb-b6bf-81b55ba05f25",
+            "task": "e",
+            "activity": "editing"
+          }
+        ],
+        "frames": [
+          "f",
+          "f",
+          "f",
+          "f"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 1082.084459,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-8a965bfa-62d9-45ba-a22c-773b9fb3a102",
+            "task": "b",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-77bb236a-37b7-4e4b-b464-5cf26e0f9292",
+            "task": "c",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-7c09c6d5-9f4b-468b-af8b-3f1aca40fad7",
+            "task": "d",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-b0718ed2-637d-46bb-b6bf-81b55ba05f25",
+            "task": "e",
+            "activity": "editing"
+          }
+        ],
+        "frames": [
+          "f",
+          "f",
+          "f",
+          "f"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 1110.60325,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-8a965bfa-62d9-45ba-a22c-773b9fb3a102",
+            "task": "b",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-77bb236a-37b7-4e4b-b464-5cf26e0f9292",
+            "task": "c",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-7c09c6d5-9f4b-468b-af8b-3f1aca40fad7",
+            "task": "d",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-b0718ed2-637d-46bb-b6bf-81b55ba05f25",
+            "task": "e",
+            "activity": "editing"
+          }
+        ],
+        "frames": [
+          "f",
+          "f",
+          "f",
+          "f"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 1134.66425,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-77bb236a-37b7-4e4b-b464-5cf26e0f9292",
+            "task": "c",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-7c09c6d5-9f4b-468b-af8b-3f1aca40fad7",
+            "task": "d",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-b0718ed2-637d-46bb-b6bf-81b55ba05f25",
+            "task": "e",
+            "activity": "editing"
+          }
+        ],
+        "frames": [
+          "f",
+          "f",
+          "f"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 1305.5978750000002,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-77bb236a-37b7-4e4b-b464-5cf26e0f9292",
+            "task": "c",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-7c09c6d5-9f4b-468b-af8b-3f1aca40fad7",
+            "task": "d",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-b0718ed2-637d-46bb-b6bf-81b55ba05f25",
+            "task": "e",
+            "activity": "editing"
+          }
+        ],
+        "frames": [
+          "f",
+          "f",
+          "f"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 1340.658917,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-77bb236a-37b7-4e4b-b464-5cf26e0f9292",
+            "task": "c",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-7c09c6d5-9f4b-468b-af8b-3f1aca40fad7",
+            "task": "d",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-b0718ed2-637d-46bb-b6bf-81b55ba05f25",
+            "task": "e",
+            "activity": "editing"
+          }
+        ],
+        "frames": [
+          "f",
+          "f",
+          "f"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 1377.093209,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-7c09c6d5-9f4b-468b-af8b-3f1aca40fad7",
+            "task": "d",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-b0718ed2-637d-46bb-b6bf-81b55ba05f25",
+            "task": "e",
+            "activity": "editing"
+          }
+        ],
+        "frames": [
+          "f",
+          "f"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 1541.5795,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-7c09c6d5-9f4b-468b-af8b-3f1aca40fad7",
+            "task": "d",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-b0718ed2-637d-46bb-b6bf-81b55ba05f25",
+            "task": "e",
+            "activity": "editing"
+          }
+        ],
+        "frames": [
+          "f",
+          "f"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 1579.6369590000002,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-7c09c6d5-9f4b-468b-af8b-3f1aca40fad7",
+            "task": "d",
+            "activity": "editing"
+          },
+          {
+            "participant": "member-b0718ed2-637d-46bb-b6bf-81b55ba05f25",
+            "task": "e",
+            "activity": "editing"
+          }
+        ],
+        "frames": [
+          "f",
+          "f"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 1613.560875,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-b0718ed2-637d-46bb-b6bf-81b55ba05f25",
+            "task": "e",
+            "activity": "editing"
+          }
+        ],
+        "frames": [
+          "f"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 1749.388209,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-b0718ed2-637d-46bb-b6bf-81b55ba05f25",
+            "task": "e",
+            "activity": "editing"
+          }
+        ],
+        "frames": [
+          "f"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 1769.3809170000002,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-b0718ed2-637d-46bb-b6bf-81b55ba05f25",
+            "task": "e",
+            "activity": "editing"
+          }
+        ],
+        "frames": [
+          "f"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 1799.365584,
+        "phase": "working",
+        "members": [],
+        "frames": [],
+        "animated": 0
+      },
+      {
+        "ms": 1835.34275,
+        "phase": "reviewing",
+        "members": [],
+        "frames": [],
+        "animated": 0
+      },
+      {
+        "ms": 1862.4396249999998,
+        "phase": "reviewing",
+        "members": [
+          {
+            "participant": "member-7f93c683-c41f-4e04-9c8b-eaef22172bc5",
+            "activity": "reading"
+          }
+        ],
+        "frames": [
+          "f"
+        ],
+        "animated": 1
+      },
+      {
+        "ms": 1892.338959,
+        "phase": "reviewing",
+        "members": [
+          {
+            "participant": "member-7f93c683-c41f-4e04-9c8b-eaef22172bc5",
+            "activity": "reading"
+          }
+        ],
+        "frames": [
+          "f"
+        ],
+        "animated": 1
+      },
+      {
+        "ms": 1892.392459,
+        "phase": "reviewing",
+        "members": [
+          {
+            "participant": "member-7f93c683-c41f-4e04-9c8b-eaef22172bc5",
+            "activity": "reading"
+          }
+        ],
+        "frames": [
+          "f"
+        ],
+        "animated": 1
+      },
+      {
+        "ms": 1892.4143339999998,
+        "phase": "reviewing",
+        "members": [
+          {
+            "participant": "member-7f93c683-c41f-4e04-9c8b-eaef22172bc5",
+            "activity": "reading"
+          }
+        ],
+        "frames": [
+          "f"
+        ],
+        "animated": 1
+      },
+      {
+        "ms": 1919.4776249999998,
+        "phase": "reviewing",
+        "members": [],
+        "frames": [],
+        "animated": 0
+      },
+      {
+        "ms": 1919.9658339999999,
+        "phase": "completed",
+        "members": [],
+        "frames": [],
+        "animated": 0
+      },
+      {
+        "ms": 1949.375917,
+        "phase": "completed",
+        "members": [],
+        "frames": [],
+        "animated": 0
+      }
+    ]
+  },
+  "candidate": {
+    "version": "candidate",
+    "overlap": 5,
+    "frames": [
+      "a",
+      "b",
+      "c",
+      "d",
+      "e"
+    ],
+    "animated": 0,
+    "revisions": [
+      "5cde79b7-3",
+      "5cde79b7-4",
+      "5cde79b7-5",
+      "5cde79b7-6",
+      "5cde79b7-7"
+    ],
+    "confirmed": [
+      "5cde79b7-3",
+      "5cde79b7-4",
+      "5cde79b7-5",
+      "5cde79b7-6",
+      "5cde79b7-7"
+    ],
+    "parseAndProjectMs": {
+      "n": 30,
+      "p50": 0.021709000000100787,
+      "p95": 0.02545800000007148,
+      "max": 0.030583000000206084,
+      "samples": [
+        0.02179100000012113,
+        0.021749999999883585,
+        0.02266600000029939,
+        0.02250000000003638,
+        0.02233299999988958,
+        0.02412499999991269,
+        0.021499999999832653,
+        0.0215000000002874,
+        0.02099999999973079,
+        0.0213330000001406,
+        0.021541999999953987,
+        0.02304199999980483,
+        0.02275000000008731,
+        0.021709000000100787,
+        0.021666000000095664,
+        0.030583000000206084,
+        0.02233299999988958,
+        0.02179200000000492,
+        0.020958000000064203,
+        0.021207999999660387,
+        0.021208999999998923,
+        0.023458000000118773,
+        0.021416000000044733,
+        0.02133400000002439,
+        0.021666999999979453,
+        0.021666000000095664,
+        0.022250000000440195,
+        0.02545800000007148,
+        0.02374999999983629,
+        0.0216670000004342
+      ]
+    },
+    "trace": [
+      {
+        "ms": 197.23758300000003,
+        "phase": "planning",
+        "members": [],
+        "frames": [],
+        "animated": 0
+      },
+      {
+        "ms": 220.25641600000006,
+        "phase": "planning",
+        "members": [
+          {
+            "participant": "member-c320851c-3db7-442d-be7a-57bb2ab4a94a",
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "f"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 253.81383300000005,
+        "phase": "planning",
+        "members": [
+          {
+            "participant": "member-c320851c-3db7-442d-be7a-57bb2ab4a94a",
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "f"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 253.92641600000002,
+        "phase": "planning",
+        "members": [
+          {
+            "participant": "member-c320851c-3db7-442d-be7a-57bb2ab4a94a",
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "f"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 253.94650000000001,
+        "phase": "planning",
+        "members": [
+          {
+            "participant": "member-c320851c-3db7-442d-be7a-57bb2ab4a94a",
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "f"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 287.147291,
+        "phase": "planning",
+        "members": [],
+        "frames": [],
+        "animated": 0
+      },
+      {
+        "ms": 291.890708,
+        "phase": "planning",
+        "members": [],
+        "frames": [],
+        "animated": 0
+      },
+      {
+        "ms": 326.800166,
+        "phase": "working",
+        "members": [],
+        "frames": [],
+        "animated": 0
+      },
+      {
+        "ms": 365.27487500000007,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-56769316-274f-41d7-8163-906e416b2420",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 365.75683300000003,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-56769316-274f-41d7-8163-906e416b2420",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-3cf527c1-d2d7-4820-93d5-e6cec8f26ccd",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 366.0625,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-56769316-274f-41d7-8163-906e416b2420",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-3cf527c1-d2d7-4820-93d5-e6cec8f26ccd",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-d2a75b7b-4d30-4913-8651-35b4609bc356",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 366.35300000000007,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-56769316-274f-41d7-8163-906e416b2420",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-3cf527c1-d2d7-4820-93d5-e6cec8f26ccd",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-d2a75b7b-4d30-4913-8651-35b4609bc356",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-1b54b466-2d36-4fd2-a5ef-49a96140d837",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 366.57391600000005,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-56769316-274f-41d7-8163-906e416b2420",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-3cf527c1-d2d7-4820-93d5-e6cec8f26ccd",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-d2a75b7b-4d30-4913-8651-35b4609bc356",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-1b54b466-2d36-4fd2-a5ef-49a96140d837",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 401.85679100000004,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-56769316-274f-41d7-8163-906e416b2420",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-3cf527c1-d2d7-4820-93d5-e6cec8f26ccd",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-d2a75b7b-4d30-4913-8651-35b4609bc356",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-1b54b466-2d36-4fd2-a5ef-49a96140d837",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 402.008333,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-56769316-274f-41d7-8163-906e416b2420",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-3cf527c1-d2d7-4820-93d5-e6cec8f26ccd",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-d2a75b7b-4d30-4913-8651-35b4609bc356",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-1b54b466-2d36-4fd2-a5ef-49a96140d837",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 421.79716600000006,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-56769316-274f-41d7-8163-906e416b2420",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-3cf527c1-d2d7-4820-93d5-e6cec8f26ccd",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-d2a75b7b-4d30-4913-8651-35b4609bc356",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-1b54b466-2d36-4fd2-a5ef-49a96140d837",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 421.85625000000005,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-56769316-274f-41d7-8163-906e416b2420",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-3cf527c1-d2d7-4820-93d5-e6cec8f26ccd",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-d2a75b7b-4d30-4913-8651-35b4609bc356",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-1b54b466-2d36-4fd2-a5ef-49a96140d837",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 441.79825000000005,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-56769316-274f-41d7-8163-906e416b2420",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-3cf527c1-d2d7-4820-93d5-e6cec8f26ccd",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-d2a75b7b-4d30-4913-8651-35b4609bc356",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-1b54b466-2d36-4fd2-a5ef-49a96140d837",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 441.861541,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-56769316-274f-41d7-8163-906e416b2420",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-3cf527c1-d2d7-4820-93d5-e6cec8f26ccd",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-d2a75b7b-4d30-4913-8651-35b4609bc356",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-1b54b466-2d36-4fd2-a5ef-49a96140d837",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 467.779708,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-56769316-274f-41d7-8163-906e416b2420",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-3cf527c1-d2d7-4820-93d5-e6cec8f26ccd",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-d2a75b7b-4d30-4913-8651-35b4609bc356",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-1b54b466-2d36-4fd2-a5ef-49a96140d837",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 467.839375,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-56769316-274f-41d7-8163-906e416b2420",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-3cf527c1-d2d7-4820-93d5-e6cec8f26ccd",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-d2a75b7b-4d30-4913-8651-35b4609bc356",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-1b54b466-2d36-4fd2-a5ef-49a96140d837",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 486.854458,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-56769316-274f-41d7-8163-906e416b2420",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-3cf527c1-d2d7-4820-93d5-e6cec8f26ccd",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-d2a75b7b-4d30-4913-8651-35b4609bc356",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-1b54b466-2d36-4fd2-a5ef-49a96140d837",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 486.98275,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-56769316-274f-41d7-8163-906e416b2420",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-3cf527c1-d2d7-4820-93d5-e6cec8f26ccd",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-d2a75b7b-4d30-4913-8651-35b4609bc356",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-1b54b466-2d36-4fd2-a5ef-49a96140d837",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 487.22408300000006,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-56769316-274f-41d7-8163-906e416b2420",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-3cf527c1-d2d7-4820-93d5-e6cec8f26ccd",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-d2a75b7b-4d30-4913-8651-35b4609bc356",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-1b54b466-2d36-4fd2-a5ef-49a96140d837",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 487.26037500000007,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-56769316-274f-41d7-8163-906e416b2420",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-3cf527c1-d2d7-4820-93d5-e6cec8f26ccd",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-d2a75b7b-4d30-4913-8651-35b4609bc356",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-1b54b466-2d36-4fd2-a5ef-49a96140d837",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 487.288625,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-56769316-274f-41d7-8163-906e416b2420",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-3cf527c1-d2d7-4820-93d5-e6cec8f26ccd",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-d2a75b7b-4d30-4913-8651-35b4609bc356",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-1b54b466-2d36-4fd2-a5ef-49a96140d837",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 487.313041,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-56769316-274f-41d7-8163-906e416b2420",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-3cf527c1-d2d7-4820-93d5-e6cec8f26ccd",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-d2a75b7b-4d30-4913-8651-35b4609bc356",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-1b54b466-2d36-4fd2-a5ef-49a96140d837",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 487.335916,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-56769316-274f-41d7-8163-906e416b2420",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-3cf527c1-d2d7-4820-93d5-e6cec8f26ccd",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-d2a75b7b-4d30-4913-8651-35b4609bc356",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-1b54b466-2d36-4fd2-a5ef-49a96140d837",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 511.84795800000006,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-56769316-274f-41d7-8163-906e416b2420",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-3cf527c1-d2d7-4820-93d5-e6cec8f26ccd",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-d2a75b7b-4d30-4913-8651-35b4609bc356",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-1b54b466-2d36-4fd2-a5ef-49a96140d837",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 534.903375,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-56769316-274f-41d7-8163-906e416b2420",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-3cf527c1-d2d7-4820-93d5-e6cec8f26ccd",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-d2a75b7b-4d30-4913-8651-35b4609bc356",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-1b54b466-2d36-4fd2-a5ef-49a96140d837",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 558.919166,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-56769316-274f-41d7-8163-906e416b2420",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-3cf527c1-d2d7-4820-93d5-e6cec8f26ccd",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-d2a75b7b-4d30-4913-8651-35b4609bc356",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-1b54b466-2d36-4fd2-a5ef-49a96140d837",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 582.833291,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-56769316-274f-41d7-8163-906e416b2420",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-3cf527c1-d2d7-4820-93d5-e6cec8f26ccd",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-d2a75b7b-4d30-4913-8651-35b4609bc356",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-1b54b466-2d36-4fd2-a5ef-49a96140d837",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 606.0242910000001,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-56769316-274f-41d7-8163-906e416b2420",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-3cf527c1-d2d7-4820-93d5-e6cec8f26ccd",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-d2a75b7b-4d30-4913-8651-35b4609bc356",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-1b54b466-2d36-4fd2-a5ef-49a96140d837",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 629.803,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-56769316-274f-41d7-8163-906e416b2420",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "editing",
+            "commit": {
+              "revision": "5cde79b7-3",
+              "nodeIds": [
+                "a"
+              ]
+            }
+          },
+          {
+            "participant": "member-3cf527c1-d2d7-4820-93d5-e6cec8f26ccd",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-d2a75b7b-4d30-4913-8651-35b4609bc356",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-1b54b466-2d36-4fd2-a5ef-49a96140d837",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 714.001125,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-56769316-274f-41d7-8163-906e416b2420",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "editing",
+            "commit": {
+              "revision": "5cde79b7-3",
+              "nodeIds": [
+                "a"
+              ]
+            }
+          },
+          {
+            "participant": "member-3cf527c1-d2d7-4820-93d5-e6cec8f26ccd",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-d2a75b7b-4d30-4913-8651-35b4609bc356",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-1b54b466-2d36-4fd2-a5ef-49a96140d837",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 743.8293749999999,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-56769316-274f-41d7-8163-906e416b2420",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "editing",
+            "commit": {
+              "revision": "5cde79b7-3",
+              "nodeIds": [
+                "a"
+              ]
+            }
+          },
+          {
+            "participant": "member-3cf527c1-d2d7-4820-93d5-e6cec8f26ccd",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-d2a75b7b-4d30-4913-8651-35b4609bc356",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-1b54b466-2d36-4fd2-a5ef-49a96140d837",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 769.8816660000001,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-3cf527c1-d2d7-4820-93d5-e6cec8f26ccd",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-d2a75b7b-4d30-4913-8651-35b4609bc356",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-1b54b466-2d36-4fd2-a5ef-49a96140d837",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 796.0684580000001,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-3cf527c1-d2d7-4820-93d5-e6cec8f26ccd",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "editing",
+            "commit": {
+              "revision": "5cde79b7-4",
+              "nodeIds": [
+                "b"
+              ]
+            }
+          },
+          {
+            "participant": "member-d2a75b7b-4d30-4913-8651-35b4609bc356",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-1b54b466-2d36-4fd2-a5ef-49a96140d837",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 910.7317079999999,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-3cf527c1-d2d7-4820-93d5-e6cec8f26ccd",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "editing",
+            "commit": {
+              "revision": "5cde79b7-4",
+              "nodeIds": [
+                "b"
+              ]
+            }
+          },
+          {
+            "participant": "member-d2a75b7b-4d30-4913-8651-35b4609bc356",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-1b54b466-2d36-4fd2-a5ef-49a96140d837",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 935.0346250000001,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-3cf527c1-d2d7-4820-93d5-e6cec8f26ccd",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "editing",
+            "commit": {
+              "revision": "5cde79b7-4",
+              "nodeIds": [
+                "b"
+              ]
+            }
+          },
+          {
+            "participant": "member-d2a75b7b-4d30-4913-8651-35b4609bc356",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-1b54b466-2d36-4fd2-a5ef-49a96140d837",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 981.6993329999999,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-d2a75b7b-4d30-4913-8651-35b4609bc356",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-1b54b466-2d36-4fd2-a5ef-49a96140d837",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 1018.3063330000001,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-d2a75b7b-4d30-4913-8651-35b4609bc356",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "editing",
+            "commit": {
+              "revision": "5cde79b7-5",
+              "nodeIds": [
+                "c"
+              ]
+            }
+          },
+          {
+            "participant": "member-1b54b466-2d36-4fd2-a5ef-49a96140d837",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 1137.9579159999998,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-d2a75b7b-4d30-4913-8651-35b4609bc356",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "editing",
+            "commit": {
+              "revision": "5cde79b7-5",
+              "nodeIds": [
+                "c"
+              ]
+            }
+          },
+          {
+            "participant": "member-1b54b466-2d36-4fd2-a5ef-49a96140d837",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 1169.8482079999999,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-d2a75b7b-4d30-4913-8651-35b4609bc356",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "editing",
+            "commit": {
+              "revision": "5cde79b7-5",
+              "nodeIds": [
+                "c"
+              ]
+            }
+          },
+          {
+            "participant": "member-1b54b466-2d36-4fd2-a5ef-49a96140d837",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 1194.090333,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-1b54b466-2d36-4fd2-a5ef-49a96140d837",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 1222.281,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-1b54b466-2d36-4fd2-a5ef-49a96140d837",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "editing",
+            "commit": {
+              "revision": "5cde79b7-6",
+              "nodeIds": [
+                "d"
+              ]
+            }
+          },
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 1358.6727500000002,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-1b54b466-2d36-4fd2-a5ef-49a96140d837",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "editing",
+            "commit": {
+              "revision": "5cde79b7-6",
+              "nodeIds": [
+                "d"
+              ]
+            }
+          },
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 1385.706458,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-1b54b466-2d36-4fd2-a5ef-49a96140d837",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "editing",
+            "commit": {
+              "revision": "5cde79b7-6",
+              "nodeIds": [
+                "d"
+              ]
+            }
+          },
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 1414.659416,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 1435.8202500000002,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "editing",
+            "commit": {
+              "revision": "5cde79b7-7",
+              "nodeIds": [
+                "e"
+              ]
+            }
+          }
+        ],
+        "frames": [
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 1539.729041,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "editing",
+            "commit": {
+              "revision": "5cde79b7-7",
+              "nodeIds": [
+                "e"
+              ]
+            }
+          }
+        ],
+        "frames": [
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 1565.789166,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-5c50d4dc-90fd-45f7-9e0a-8bb9f89951f3",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "editing",
+            "commit": {
+              "revision": "5cde79b7-7",
+              "nodeIds": [
+                "e"
+              ]
+            }
+          }
+        ],
+        "frames": [
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 1596.8391660000002,
+        "phase": "working",
+        "members": [],
+        "frames": [],
+        "animated": 0
+      },
+      {
+        "ms": 1630.0153329999998,
+        "phase": "reviewing",
+        "members": [],
+        "frames": [],
+        "animated": 0
+      },
+      {
+        "ms": 1675.998083,
+        "phase": "reviewing",
+        "members": [
+          {
+            "participant": "member-c320851c-3db7-442d-be7a-57bb2ab4a94a",
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "f"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 1703.9634999999998,
+        "phase": "reviewing",
+        "members": [
+          {
+            "participant": "member-c320851c-3db7-442d-be7a-57bb2ab4a94a",
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "f"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 1704.0422910000002,
+        "phase": "reviewing",
+        "members": [
+          {
+            "participant": "member-c320851c-3db7-442d-be7a-57bb2ab4a94a",
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "f"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 1704.077541,
+        "phase": "reviewing",
+        "members": [
+          {
+            "participant": "member-c320851c-3db7-442d-be7a-57bb2ab4a94a",
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "f"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 1733.8455410000001,
+        "phase": "reviewing",
+        "members": [],
+        "frames": [],
+        "animated": 0
+      },
+      {
+        "ms": 1734.433208,
+        "phase": "completed",
+        "members": [],
+        "frames": [],
+        "animated": 0
+      },
+      {
+        "ms": 1760.9624159999998,
+        "phase": "completed",
+        "members": [],
+        "frames": [],
+        "animated": 0
+      }
+    ]
+  },
+  "scope": {
+    "version": "candidate",
+    "overlap": 5,
+    "frames": [
+      "a",
+      "b",
+      "c",
+      "d",
+      "e"
+    ],
+    "animated": 0,
+    "revisions": [
+      "a13cc0c5-3",
+      "a13cc0c5-4",
+      "a13cc0c5-5",
+      "a13cc0c5-6",
+      "a13cc0c5-7"
+    ],
+    "confirmed": [
+      "a13cc0c5-3",
+      "a13cc0c5-4",
+      "a13cc0c5-5",
+      "a13cc0c5-6",
+      "a13cc0c5-7"
+    ],
+    "parseAndProjectMs": {
+      "n": 30,
+      "p50": 0.016499999999950887,
+      "p95": 0.021917000000030384,
+      "max": 0.022208999999975276,
+      "samples": [
+        0.016000000000076398,
+        0.019499999999993634,
+        0.016875000000027285,
+        0.016999999999939064,
+        0.016624999999976353,
+        0.01637499999992542,
+        0.016417000000046755,
+        0.022208999999975276,
+        0.01712499999996453,
+        0.018666999999936706,
+        0.016624999999976353,
+        0.01608299999998053,
+        0.01641699999993307,
+        0.019083000000023276,
+        0.016499999999950887,
+        0.021917000000030384,
+        0.01708300000007057,
+        0.01712499999996453,
+        0.01633300000003146,
+        0.01608299999998053,
+        0.01641600000004928,
+        0.01633399999991525,
+        0.01633300000003146,
+        0.016208000000005995,
+        0.016083999999978005,
+        0.016125000000101863,
+        0.016624999999976353,
+        0.01845900000000711,
+        0.017083999999954358,
+        0.01637500000003911
+      ]
+    },
+    "trace": [
+      {
+        "ms": 83.76375000000002,
+        "phase": "planning",
+        "members": [],
+        "frames": [],
+        "animated": 0
+      },
+      {
+        "ms": 93.82970899999998,
+        "phase": "planning",
+        "members": [
+          {
+            "participant": "member-7dadc20f-54c7-4470-88fa-03d8fc87f4fe",
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "f"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 102.51887499999998,
+        "phase": "planning",
+        "members": [
+          {
+            "participant": "member-7dadc20f-54c7-4470-88fa-03d8fc87f4fe",
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "f"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 102.62774999999999,
+        "phase": "planning",
+        "members": [
+          {
+            "participant": "member-7dadc20f-54c7-4470-88fa-03d8fc87f4fe",
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "f"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 102.64687500000002,
+        "phase": "planning",
+        "members": [
+          {
+            "participant": "member-7dadc20f-54c7-4470-88fa-03d8fc87f4fe",
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "f"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 110.540167,
+        "phase": "planning",
+        "members": [],
+        "frames": [],
+        "animated": 0
+      },
+      {
+        "ms": 115.28354200000001,
+        "phase": "planning",
+        "members": [],
+        "frames": [],
+        "animated": 0
+      },
+      {
+        "ms": 123.33716700000002,
+        "phase": "working",
+        "members": [],
+        "frames": [],
+        "animated": 0
+      },
+      {
+        "ms": 132.09754199999998,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-86632f7c-2396-4164-b93f-911449635e5e",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 132.505584,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-86632f7c-2396-4164-b93f-911449635e5e",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-dfa877d0-76ad-4541-885b-40dd923995a3",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 132.775667,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-86632f7c-2396-4164-b93f-911449635e5e",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-dfa877d0-76ad-4541-885b-40dd923995a3",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-373ff4c3-94ed-43ef-a4ca-e4e4d6397a0d",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 132.98179199999998,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-86632f7c-2396-4164-b93f-911449635e5e",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-dfa877d0-76ad-4541-885b-40dd923995a3",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-373ff4c3-94ed-43ef-a4ca-e4e4d6397a0d",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-112359f5-a5c2-47b1-9c52-ab1e92302102",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 133.18845900000002,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-86632f7c-2396-4164-b93f-911449635e5e",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-dfa877d0-76ad-4541-885b-40dd923995a3",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-373ff4c3-94ed-43ef-a4ca-e4e4d6397a0d",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-112359f5-a5c2-47b1-9c52-ab1e92302102",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 141.435292,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-86632f7c-2396-4164-b93f-911449635e5e",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-dfa877d0-76ad-4541-885b-40dd923995a3",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-373ff4c3-94ed-43ef-a4ca-e4e4d6397a0d",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-112359f5-a5c2-47b1-9c52-ab1e92302102",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 141.52112499999998,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-86632f7c-2396-4164-b93f-911449635e5e",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-dfa877d0-76ad-4541-885b-40dd923995a3",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-373ff4c3-94ed-43ef-a4ca-e4e4d6397a0d",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-112359f5-a5c2-47b1-9c52-ab1e92302102",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 149.443417,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-86632f7c-2396-4164-b93f-911449635e5e",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-dfa877d0-76ad-4541-885b-40dd923995a3",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-373ff4c3-94ed-43ef-a4ca-e4e4d6397a0d",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-112359f5-a5c2-47b1-9c52-ab1e92302102",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 149.50829199999998,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-86632f7c-2396-4164-b93f-911449635e5e",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-dfa877d0-76ad-4541-885b-40dd923995a3",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-373ff4c3-94ed-43ef-a4ca-e4e4d6397a0d",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-112359f5-a5c2-47b1-9c52-ab1e92302102",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 157.333667,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-86632f7c-2396-4164-b93f-911449635e5e",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-dfa877d0-76ad-4541-885b-40dd923995a3",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-373ff4c3-94ed-43ef-a4ca-e4e4d6397a0d",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-112359f5-a5c2-47b1-9c52-ab1e92302102",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 157.389834,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-86632f7c-2396-4164-b93f-911449635e5e",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-dfa877d0-76ad-4541-885b-40dd923995a3",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-373ff4c3-94ed-43ef-a4ca-e4e4d6397a0d",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-112359f5-a5c2-47b1-9c52-ab1e92302102",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 165.402042,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-86632f7c-2396-4164-b93f-911449635e5e",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-dfa877d0-76ad-4541-885b-40dd923995a3",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-373ff4c3-94ed-43ef-a4ca-e4e4d6397a0d",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-112359f5-a5c2-47b1-9c52-ab1e92302102",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 165.462917,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-86632f7c-2396-4164-b93f-911449635e5e",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-dfa877d0-76ad-4541-885b-40dd923995a3",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-373ff4c3-94ed-43ef-a4ca-e4e4d6397a0d",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-112359f5-a5c2-47b1-9c52-ab1e92302102",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 173.599584,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-86632f7c-2396-4164-b93f-911449635e5e",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-dfa877d0-76ad-4541-885b-40dd923995a3",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-373ff4c3-94ed-43ef-a4ca-e4e4d6397a0d",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-112359f5-a5c2-47b1-9c52-ab1e92302102",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 173.67558400000001,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-86632f7c-2396-4164-b93f-911449635e5e",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-dfa877d0-76ad-4541-885b-40dd923995a3",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-373ff4c3-94ed-43ef-a4ca-e4e4d6397a0d",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-112359f5-a5c2-47b1-9c52-ab1e92302102",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 173.839334,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-86632f7c-2396-4164-b93f-911449635e5e",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-dfa877d0-76ad-4541-885b-40dd923995a3",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-373ff4c3-94ed-43ef-a4ca-e4e4d6397a0d",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-112359f5-a5c2-47b1-9c52-ab1e92302102",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 173.875834,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-86632f7c-2396-4164-b93f-911449635e5e",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-dfa877d0-76ad-4541-885b-40dd923995a3",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-373ff4c3-94ed-43ef-a4ca-e4e4d6397a0d",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-112359f5-a5c2-47b1-9c52-ab1e92302102",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 173.906584,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-86632f7c-2396-4164-b93f-911449635e5e",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-dfa877d0-76ad-4541-885b-40dd923995a3",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-373ff4c3-94ed-43ef-a4ca-e4e4d6397a0d",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-112359f5-a5c2-47b1-9c52-ab1e92302102",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 173.934167,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-86632f7c-2396-4164-b93f-911449635e5e",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-dfa877d0-76ad-4541-885b-40dd923995a3",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-373ff4c3-94ed-43ef-a4ca-e4e4d6397a0d",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-112359f5-a5c2-47b1-9c52-ab1e92302102",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 173.959584,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-86632f7c-2396-4164-b93f-911449635e5e",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-dfa877d0-76ad-4541-885b-40dd923995a3",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-373ff4c3-94ed-43ef-a4ca-e4e4d6397a0d",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-112359f5-a5c2-47b1-9c52-ab1e92302102",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 181.400917,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-86632f7c-2396-4164-b93f-911449635e5e",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-dfa877d0-76ad-4541-885b-40dd923995a3",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-373ff4c3-94ed-43ef-a4ca-e4e4d6397a0d",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-112359f5-a5c2-47b1-9c52-ab1e92302102",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 196.413542,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-86632f7c-2396-4164-b93f-911449635e5e",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-dfa877d0-76ad-4541-885b-40dd923995a3",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-373ff4c3-94ed-43ef-a4ca-e4e4d6397a0d",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-112359f5-a5c2-47b1-9c52-ab1e92302102",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 214.376667,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-86632f7c-2396-4164-b93f-911449635e5e",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-dfa877d0-76ad-4541-885b-40dd923995a3",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-373ff4c3-94ed-43ef-a4ca-e4e4d6397a0d",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-112359f5-a5c2-47b1-9c52-ab1e92302102",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 222.48062499999997,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-86632f7c-2396-4164-b93f-911449635e5e",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-dfa877d0-76ad-4541-885b-40dd923995a3",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-373ff4c3-94ed-43ef-a4ca-e4e4d6397a0d",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-112359f5-a5c2-47b1-9c52-ab1e92302102",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 230.53029199999997,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-86632f7c-2396-4164-b93f-911449635e5e",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-dfa877d0-76ad-4541-885b-40dd923995a3",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-373ff4c3-94ed-43ef-a4ca-e4e4d6397a0d",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-112359f5-a5c2-47b1-9c52-ab1e92302102",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 239.592292,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-86632f7c-2396-4164-b93f-911449635e5e",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "editing",
+            "commit": {
+              "revision": "a13cc0c5-3",
+              "nodeIds": [
+                "a"
+              ]
+            }
+          },
+          {
+            "participant": "member-dfa877d0-76ad-4541-885b-40dd923995a3",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-373ff4c3-94ed-43ef-a4ca-e4e4d6397a0d",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-112359f5-a5c2-47b1-9c52-ab1e92302102",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 292.66712499999994,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-86632f7c-2396-4164-b93f-911449635e5e",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "editing",
+            "commit": {
+              "revision": "a13cc0c5-3",
+              "nodeIds": [
+                "a"
+              ]
+            }
+          },
+          {
+            "participant": "member-dfa877d0-76ad-4541-885b-40dd923995a3",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-373ff4c3-94ed-43ef-a4ca-e4e4d6397a0d",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-112359f5-a5c2-47b1-9c52-ab1e92302102",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 301.50474999999994,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-86632f7c-2396-4164-b93f-911449635e5e",
+            "task": "a",
+            "scope": [
+              "a"
+            ],
+            "activity": "editing",
+            "commit": {
+              "revision": "a13cc0c5-3",
+              "nodeIds": [
+                "a"
+              ]
+            }
+          },
+          {
+            "participant": "member-dfa877d0-76ad-4541-885b-40dd923995a3",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-373ff4c3-94ed-43ef-a4ca-e4e4d6397a0d",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-112359f5-a5c2-47b1-9c52-ab1e92302102",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 311.49012500000003,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-dfa877d0-76ad-4541-885b-40dd923995a3",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-373ff4c3-94ed-43ef-a4ca-e4e4d6397a0d",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-112359f5-a5c2-47b1-9c52-ab1e92302102",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 319.712,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-dfa877d0-76ad-4541-885b-40dd923995a3",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "editing",
+            "commit": {
+              "revision": "a13cc0c5-4",
+              "nodeIds": [
+                "b"
+              ]
+            }
+          },
+          {
+            "participant": "member-373ff4c3-94ed-43ef-a4ca-e4e4d6397a0d",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-112359f5-a5c2-47b1-9c52-ab1e92302102",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 365.584917,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-dfa877d0-76ad-4541-885b-40dd923995a3",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "editing",
+            "commit": {
+              "revision": "a13cc0c5-4",
+              "nodeIds": [
+                "b"
+              ]
+            }
+          },
+          {
+            "participant": "member-373ff4c3-94ed-43ef-a4ca-e4e4d6397a0d",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-112359f5-a5c2-47b1-9c52-ab1e92302102",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 374.60458400000005,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-dfa877d0-76ad-4541-885b-40dd923995a3",
+            "task": "b",
+            "scope": [
+              "b"
+            ],
+            "activity": "editing",
+            "commit": {
+              "revision": "a13cc0c5-4",
+              "nodeIds": [
+                "b"
+              ]
+            }
+          },
+          {
+            "participant": "member-373ff4c3-94ed-43ef-a4ca-e4e4d6397a0d",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-112359f5-a5c2-47b1-9c52-ab1e92302102",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "b",
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 385.62204199999996,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-373ff4c3-94ed-43ef-a4ca-e4e4d6397a0d",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-112359f5-a5c2-47b1-9c52-ab1e92302102",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 394.65029200000004,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-373ff4c3-94ed-43ef-a4ca-e4e4d6397a0d",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "editing",
+            "commit": {
+              "revision": "a13cc0c5-5",
+              "nodeIds": [
+                "c"
+              ]
+            }
+          },
+          {
+            "participant": "member-112359f5-a5c2-47b1-9c52-ab1e92302102",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 438.35354199999995,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-373ff4c3-94ed-43ef-a4ca-e4e4d6397a0d",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "editing",
+            "commit": {
+              "revision": "a13cc0c5-5",
+              "nodeIds": [
+                "c"
+              ]
+            }
+          },
+          {
+            "participant": "member-112359f5-a5c2-47b1-9c52-ab1e92302102",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 448.195959,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-373ff4c3-94ed-43ef-a4ca-e4e4d6397a0d",
+            "task": "c",
+            "scope": [
+              "c"
+            ],
+            "activity": "editing",
+            "commit": {
+              "revision": "a13cc0c5-5",
+              "nodeIds": [
+                "c"
+              ]
+            }
+          },
+          {
+            "participant": "member-112359f5-a5c2-47b1-9c52-ab1e92302102",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "c",
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 457.42674999999997,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-112359f5-a5c2-47b1-9c52-ab1e92302102",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "working"
+          },
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 465.506,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-112359f5-a5c2-47b1-9c52-ab1e92302102",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "editing",
+            "commit": {
+              "revision": "a13cc0c5-6",
+              "nodeIds": [
+                "d"
+              ]
+            }
+          },
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 508.360625,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-112359f5-a5c2-47b1-9c52-ab1e92302102",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "editing",
+            "commit": {
+              "revision": "a13cc0c5-6",
+              "nodeIds": [
+                "d"
+              ]
+            }
+          },
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 516.494375,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-112359f5-a5c2-47b1-9c52-ab1e92302102",
+            "task": "d",
+            "scope": [
+              "d"
+            ],
+            "activity": "editing",
+            "commit": {
+              "revision": "a13cc0c5-6",
+              "nodeIds": [
+                "d"
+              ]
+            }
+          },
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "d",
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 525.51375,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 533.5245,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "editing",
+            "commit": {
+              "revision": "a13cc0c5-7",
+              "nodeIds": [
+                "e"
+              ]
+            }
+          }
+        ],
+        "frames": [
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 577.599334,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "editing",
+            "commit": {
+              "revision": "a13cc0c5-7",
+              "nodeIds": [
+                "e"
+              ]
+            }
+          }
+        ],
+        "frames": [
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 586.471834,
+        "phase": "working",
+        "members": [
+          {
+            "participant": "member-105cd0cd-afcd-43eb-8225-9df8a64ad0da",
+            "task": "e",
+            "scope": [
+              "e"
+            ],
+            "activity": "editing",
+            "commit": {
+              "revision": "a13cc0c5-7",
+              "nodeIds": [
+                "e"
+              ]
+            }
+          }
+        ],
+        "frames": [
+          "e"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 594.511334,
+        "phase": "working",
+        "members": [],
+        "frames": [],
+        "animated": 0
+      },
+      {
+        "ms": 602.546,
+        "phase": "reviewing",
+        "members": [],
+        "frames": [],
+        "animated": 0
+      },
+      {
+        "ms": 610.560417,
+        "phase": "reviewing",
+        "members": [
+          {
+            "participant": "member-7dadc20f-54c7-4470-88fa-03d8fc87f4fe",
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "f"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 618.597792,
+        "phase": "reviewing",
+        "members": [
+          {
+            "participant": "member-7dadc20f-54c7-4470-88fa-03d8fc87f4fe",
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "f"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 618.650375,
+        "phase": "reviewing",
+        "members": [
+          {
+            "participant": "member-7dadc20f-54c7-4470-88fa-03d8fc87f4fe",
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "f"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 618.674125,
+        "phase": "reviewing",
+        "members": [
+          {
+            "participant": "member-7dadc20f-54c7-4470-88fa-03d8fc87f4fe",
+            "activity": "working"
+          }
+        ],
+        "frames": [
+          "f"
+        ],
+        "animated": 0
+      },
+      {
+        "ms": 627.400459,
+        "phase": "reviewing",
+        "members": [],
+        "frames": [],
+        "animated": 0
+      },
+      {
+        "ms": 627.836625,
+        "phase": "completed",
+        "members": [],
+        "frames": [],
+        "animated": 0
+      },
+      {
+        "ms": 636.517167,
+        "phase": "completed",
+        "members": [],
+        "frames": [],
+        "animated": 0
+      }
+    ]
+  }
+}

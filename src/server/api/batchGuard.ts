@@ -19,6 +19,9 @@ export const BATCH_GUARD = Symbol("batchGuard");
 /** Validación interna del resultado, todavía dentro del candado y antes de confirmar. */
 export const BATCH_RESULT_GUARD = Symbol("batchResultGuard");
 
+/** Exclusivo del manejador de Pen del editor. La guarda final también se comprueba al confirmar. */
+export const PEN_COMMIT = Symbol("penCommit");
+
 /**
  * Spec 066 · D7: carril interno de importación. Solo lo ponen llamadas del propio servidor (`p[BATCH_LANE] = "import"`);
  * un símbolo no viaja por JSON, así que ni `POST /api/rpc`, ni el WS, ni el MCP pueden pedirlo. Una clave de texto

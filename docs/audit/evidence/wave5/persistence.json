@@ -1,0 +1,91 @@
+{
+  "date": "2026-12-23T02:07:18.872Z",
+  "node": "v24.22.2",
+  "runs": 9,
+  "rows": [
+    {
+      "name": "pages-13k",
+      "nodes": 13335,
+      "megabytesIndented": 4.7,
+      "megabytesCompact": 1.5,
+      "snapshotBytesLegacy": 96493,
+      "snapshotBytesCompact": 64668,
+      "stages": {
+        "saveBlockingBefore": 8.05,
+        "saveSyncAfter": 6.65,
+        "saveBlockingWorker": 1.81,
+        "saveLatencyWorker": 20.35,
+        "gzipIndented": 12.51,
+        "gzipCompact": 3.57,
+        "readSnapshotLegacy": 13.7,
+        "readSnapshotCompact": 12.86,
+        "validateRuntime": 51.49,
+        "validateCompiled": 38.89,
+        "storeMaxBlockMain": {
+          "max": 7.27,
+          "busy": 6.22
+        },
+        "storeMaxBlockWorker": {
+          "max": 2.08,
+          "busy": 0.08
+        }
+      }
+    },
+    {
+      "name": "mixed-15k",
+      "nodes": 14771,
+      "megabytesIndented": 4.66,
+      "megabytesCompact": 1.87,
+      "snapshotBytesLegacy": 107893,
+      "snapshotBytesCompact": 85216,
+      "stages": {
+        "saveBlockingBefore": 7.44,
+        "saveSyncAfter": 6.51,
+        "saveBlockingWorker": 2.33,
+        "saveLatencyWorker": 21.08,
+        "gzipIndented": 11.93,
+        "gzipCompact": 4.79,
+        "readSnapshotLegacy": 11.27,
+        "readSnapshotCompact": 13.53,
+        "validateRuntime": 59.71,
+        "validateCompiled": 43.53,
+        "storeMaxBlockMain": {
+          "max": 6.67,
+          "busy": 5.67
+        },
+        "storeMaxBlockWorker": {
+          "max": 2.45,
+          "busy": 0.47
+        }
+      }
+    },
+    {
+      "name": "pages-50k",
+      "nodes": 49530,
+      "megabytesIndented": 17.48,
+      "megabytesCompact": 5.61,
+      "snapshotBytesLegacy": 352372,
+      "snapshotBytesCompact": 234878,
+      "stages": {
+        "saveBlockingBefore": 30.37,
+        "saveSyncAfter": 24.55,
+        "saveBlockingWorker": 7.5,
+        "saveLatencyWorker": 63.64,
+        "gzipIndented": 42.33,
+        "gzipCompact": 12.68,
+        "readSnapshotLegacy": 27.74,
+        "readSnapshotCompact": 39.93,
+        "validateRuntime": 193.36,
+        "validateCompiled": 140.64,
+        "storeMaxBlockMain": {
+          "max": 24.44,
+          "busy": 28.44
+        },
+        "storeMaxBlockWorker": {
+          "max": 6.9,
+          "busy": 4.96
+        }
+      }
+    }
+  ]
+}

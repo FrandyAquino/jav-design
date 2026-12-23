@@ -2,6 +2,30 @@
 
 Documento autoritativo de esta área, movido desde `AGENTS.md` (que conserva el resumen, las reglas transversales y la seguridad). Si cambias el área, actualiza este archivo en el mismo cambio.
 
+## Presencia externa y avance por ronda
+
+Cada proceso MCP externo añade `presenceSessionId` a los RPC con presencia. El evento `presence` incluye `entry.sessionId` opcional. `presenceKey` separa UUID v4 del proceso y etiqueta heredada. Las firmas de chat y las guardas de equipo no dependen de esta clave. El editor distingue homónimos por un número local que conserva durante la vigencia de la marca. El servidor limita la presencia ordinaria a 64 identidades activas y el editor a 64 entradas por documento. Al llenarse, se admiten renovaciones y se omiten nuevas identidades hasta liberar cupo. En el protocolo antiguo las lecturas de frames duran 8 s y las otras acciones, 15 s. La caducidad por sí sola no mueve la cámara. Los frames activos se materializan en un lote cuando cambia el conjunto. `JAV_MCP_PRESENCE_SESSION=0` al arrancar el MCP recupera la emisión antigua.
+
+`TeamState.planRound` se fija cuando se instala el reparto validado. Puede faltar en registros previos. Si falla una replanificación, la tarjeta identifica el último plan conocido, sin adjudicarlo a la ronda fallida. La interfaz cuenta `reviewing` como entrega para revisión, incluso sin operaciones, y `completed` como aprobación. La aprobación es colectiva. Una tarea `running` fuera de la fase de trabajo se muestra en pausa. El anuncio de estado se limita a fase y ronda. Corregir el objetivo elimina el resumen aprobado anterior. Al revertir código, mantener el lector de `planRound` para poder restaurar archivos nuevos con el esquema estricto.
+
+## Registro y persistencia de equipos
+
+El hub conserva las transiciones de presencia del equipo por participante en la línea de tiempo de la apertura activa. Los latidos iguales se omiten. Tras reconectar, la presencia del equipo sigue viniendo del runtime vigente. El registro de eventos no reanuda procesos. Para la entrega se mantienen la intención durable, la confirmación atómica, el guardado del documento y el checkpoint en ese orden. El [ensayo de la quinta ola](../audit/WAVE_5_RESULTS.md#s14) descartó agrupar el checkpoint con la publicación anticipada de la entrega.
+
+## Lecturas, asignaciones y seguimiento
+
+El editor anuncia `scans: 1` junto a `doc:subscribe` de protocolo 1. Los eventos `presence` ordinarios para getNodes, searchNodes y screenshot llevan `entry.scan` con id, método y fase `start`, `done`, `error` o `cancelled`. Los clientes anteriores reciben solo la lectura correcta al final. Se proyectan hasta 40 ids y 12 pares página/frame en `frameTargets` desde el índice inmutable. Las coincidencias aparecen al resolver la búsqueda. Una búsqueda vacía y un fallo se comunican sin inventar un destino. Se apaga la animación al cerrar y la indicación final dura 1500 ms. El plazo de 125 s solo protege ante una pérdida del cierre. Una respuesta antigua no desplaza otra acción visible. Al cambiar de documento o desconectar se borran las señales.
+
+`TeamPresence.target` sigue siendo el destino común. `scopeRoots` identifica el ámbito asignado, `read` indica método, ids y actividad, y `commit` identifica la revisión y los nodos de una mutación comprobada en DocStore. Estos tres campos viven en memoria. El valor persistible `working` distingue trabajo de lectura. Conservarlo en el lector estricto si se revierte la UI. Solo animar objetos visibles de una lectura en curso. La espera del coordinador y las propuestas no cuentan como lectura. Una misma llamada no debe aparecer simultáneamente como miembro de equipo y agente externo.
+
+En la tarjeta, «Seguir a» fija participante y generación. La cámara sigue el ámbito o un cambio confirmado y materializa los ids hasta medirlos. No la arrastran las búsquedas. Una interacción manual en el lienzo, Escape, una navegación, un cambio de generación o una desconexión cancelan el seguimiento. El control se mantiene separado de la autorización y del seguimiento general.
+
+## Contexto de trabajadores
+
+`JAV_TEAM_CONTEXT=scope` en el servidor activa una proyección por propiedad solo para trabajadores. Cualquier otro valor mantiene el constructor anterior. `workerPrompt` recibe la revisión del mismo snapshot que se valida al aplicar. Preservar lectura, captura, vista previa, criterios y comprobación del revisor. El bloque JSON de datos tiene un máximo de 48.000 caracteres y explicita omisiones para ampliar por MCP. Las referencias de imagen y los datos binarios no se incluyen. Los nombres de eje `data` y `src` son válidos.
+
+Los [ensayos de la ola 4](../audit/WAVE_4_RESULTS.md) comparan alternativas en 69–1905 nodos con cinco trabajadores de prueba. El resumen puede aumentar los bytes respecto al mínimo anterior. La política de lecturas simuladas no determina el coste ni la calidad con un proveedor.
+
 ## Sprint 16 · Equipos coordinados
 
 - `core/agents/team*.ts` define objetivo, destino fijado, tareas, propiedad, mensajes y protocolo. Mencionar secciones dentro del frame seleccionado no cambia el destino; una mención externa ambigua se rechaza. Grupos y variantes antiguos mantienen su flujo separado.
@@ -12,8 +36,16 @@ Documento autoritativo de esta área, movido desde `AGENTS.md` (que conserva el 
 - `guardOrder`/`orders` conservan el orden humano posterior también cuando coincide un índice. Un batch ya confirmado no se repite por fallar el guardado posterior. `archive` mueve un encargo inactivo al archivo privado y libera cupo, con confirmación en UI y paridad MCP, sin cambiar el diseño.
 - Lanzar y seguir (spec 065 · D7): ya no hay pestaña «Equipo». Un equipo se inicia en el popover «Ejecución › Mejorar el frame seleccionado» del compositor (`features/agent/teamLaunch.ts`: destino con `inferTeamTarget`, 1–5 trabajadores, plan/Crítico/Solo lectura bloqueados con motivo; envía `team:request {launch}`). El seguimiento es la tarjeta «Equipo» del chat (`features/teams/TeamStatus.tsx`: fase, tareas, participantes, Detalles, corrección, detener, reanudar, deshacer y archivar con confirmación). La tarjeta de un equipo terminado tiene «Ocultar» (sin archivar; ids `id@generación` por documento en `localStorage`, máx. 50; reanudar lo muestra de nuevo) y «Mejorar el frame seleccionado» se recuerda en `prefs.multi.team`. `scripts/check-sprint16-live.ts --ui-launch` usa ese flujo (`scripts/sprint16/teamUi.ts`: `prepareUiLaunch`, `launchFromUi`, `openTeamDetails`); la UI fija maxRounds 3, 300 000 tokens y 20 min (`UI_TEAM_LIMITS`), así que las aserciones por UI usan esos valores y solo el MCP los ajusta.
 - UI diferida en `features/teams/`: solicitudes con plazo y sin replay; presencia fuera del mundo exportable, materialización temporal, clipping y nombres/estados legibles. La conexión nueva recibe estado y presencia autoritativos; desconexión/parada retiran la presencia.
-- Escaneo de lectura: `server/agents/presence.ts` marca `reading` en Mirando/Capturando/Buscando (caducan a 8 s; editar, 15 s) y `frameIds` = frame exterior de cada nodo (captura de página sin id: raíces frame visibles), máx. 12. `TeamPresenceOverlay · ScanEffect` sombrea esos frames con el color del agente y una ola lenta (6,4 s ida y vuelta, dos crestas que fluyen en sentidos opuestos) que nunca sale del frame; con movimiento reducido, solo sombreado. Overlay fuera del mundo exportable; `frameId` sigue siendo el primero para clientes antiguos. QA: `scripts/qa-agent-scan.ts`.
+- Escaneo de lectura con inicio y cierre explícitos. El efecto de lectura permanece fuera del mundo exportable y se vuelve estático si se prefiere movimiento reducido. El control visual en `scripts/qa-agent-scan.ts` mantiene pendiente la respuesta real de captura y comprueba que la animación termina al liberarla.
 - Spec 062 y evidencia en `docs/sprint16-status.md`. `ui-shots --states s16-team-fixtures` acredita fixtures visuales; `scripts/check-sprint16-live.ts --live [--ui-launch] --port 4980` consume Codex real y exige un `dist` recién construido, documentos/servidor/Chrome aislados y solapamiento comprobado. No confundir ambos tipos de evidencia.
+
+## Recuperar un equipo aislado
+
+Las respuestas y las decisiones del coordinador se validan juntas antes de publicarlas. Cada guardado comprueba la representación persistible del estado, el checkpoint y, si existe, la intención de escritura. Los registros se leen por separado. Si uno no puede leerse o incumple el contrato, el servidor avisa con el nombre de archivo y la causa general. Conserva el original en `.teams/` y mantiene su plaza dentro del máximo de 20. Los otros equipos pueden recuperarse sin relanzar procesos.
+
+Ante un aviso, conservar una copia privada del archivo afectado y del documento antes de cualquier recuperación manual. Con el servidor detenido, contrastar la revisión del documento y el checkpoint con una copia válida. Solo restaurar un registro cuya procedencia y resultado se hayan verificado. Reiniciar para que el servidor vuelva a validarlo. No borrar una intención para liberar espacio ni reenviar un encargo incierto. Si falta el documento o su huella no corresponde a ninguno de los dos estados de la intención, las acciones de recuperación que alterarían ese registro quedan bloqueadas.
+
+Las pruebas de `tests/server/agents/teamRuntime.test.ts` cubren la normalización de mensajes, el aislamiento y el cupo. La prueba de reinicio en `docs/audit/benchmarks/wave1-process.mjs` usa perfiles desechables.
 
 ## Vista temporal de propuestas
 

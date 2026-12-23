@@ -33,3 +33,23 @@ test("un borrado o traslado ajeno no cambia silenciosamente los destinatarios de
     assert.notEqual(sendContextProblem(origin, current, true), null);
   }
 });
+
+test("el cambio transitorio de destino o revisión cancela la captura y conserva el borrador", async () => {
+  const { watchCaptureContext } = await import("../../../../src/editor/features/agent/sendContext.ts");
+  const { useEditor } = await import("../../../../src/editor/state/store.ts");
+  const origin = { docId: "doc", pageId: "p", selection: ["a", "b"], doc, connected: true, patches: {}, editingText: null };
+  useEditor.setState(origin);
+  for (const patch of [{ patches: { a: { x: 30 } } }, { editingText: "a" }, { doc: { ...doc } }, { docId: "other" }, { pageId: "p2" }, { selection: ["b", "a"] }, { connected: false }]) {
+    const watch = watchCaptureContext(origin);
+    useEditor.setState({ selection: [...origin.selection] });
+    assert.equal(watch.signal.aborted, false);
+    useEditor.setState(patch);
+    useEditor.setState(origin);
+    assert.match(watch.signal.reason.message, /Se conserva el borrador/);
+    watch.dispose();
+  }
+  const done = watchCaptureContext(origin);
+  done.dispose();
+  useEditor.setState({ selection: [] });
+  assert.equal(done.signal.aborted, false);
+});

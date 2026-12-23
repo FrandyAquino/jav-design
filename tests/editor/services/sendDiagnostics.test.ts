@@ -215,3 +215,29 @@ test("una revisión recibida no acredita frame después de detener el turno, aun
   report.visual!.receivedMs = 500;
   assert.equal(d.snapshot()[0]!.visual?.receivedMs, 12);
 });
+
+test("una traza de lote puede medir una inserción posterior sin cambiar el resultado de la primera revisión", () => {
+  let now = 0;
+  const d = createSendDiagnostics(() => now, { trace: true, batchTrace: true });
+  const first = { ref, threadId: "t", participantId: "t", turnId: ref, toolCallId: "a".repeat(64), documentKey,
+    revision: 1, phase: "commit", clock: "server", elapsedMs: 5 } as const;
+  d.begin(ref);
+  d.sent(ref);
+  now = 10;
+  d.observeCommit(first, documentKey, "unobserved", 7, "deadbeef-1");
+  d.received(first, first);
+  d.frame(first, { ...first, editableToolCallId: first.toolCallId });
+  assert.equal(d.snapshot()[0]!.firstEditableFrameMs, undefined);
+  const later = { ...first, documentKey: ref, toolCallId: "b".repeat(64), revision: 2 };
+  now = 20;
+  d.received(later, later);
+  now = 24;
+  d.frame(later, { ...later, editableToolCallId: first.toolCallId });
+  assert.equal(d.snapshot()[0]!.firstEditableFrameMs, undefined);
+  d.frame(later, { ...later, editableToolCallId: later.toolCallId });
+  const report = d.snapshot()[0]!;
+  assert.equal(report.firstEditableFrameMs, 24);
+  assert.equal(report.visual?.status, "unobserved");
+  assert.equal(report.visual?.receivedMs, 10);
+  assert.equal(report.visual?.revision, 1);
+});

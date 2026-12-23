@@ -49,9 +49,10 @@ try {
     command:process.execPath, args:[join(session.runtime.editorDir,"../server/mcp.mjs")],
     env:{HOME:join(session.docsDir,".."),JAV_MCP_PROFILE:mcpProfile(join(session.docsDir,"../private")),JAV_MCP_AUTOSTART:"0",JAV_PORT:String(session.port)},
   }));
-  await wait("!!document.querySelector('[data-jav-home]') && !!document.querySelector('#canvas-empty-title')");
+  await wait("!!document.querySelector('[data-jav-home]') && !!document.querySelector('[data-jav-capture-only]')");
+  assert.equal(await p.evaluate("!!document.querySelector('[data-jav-world]')"), false);
   await click(back);
-  await wait("!document.querySelector('[data-jav-home]')");
+  await wait("!document.querySelector('[data-jav-home]') && !!document.querySelector('#canvas-empty-title')");
   await click("section[aria-labelledby=canvas-empty-title] button:last-child");
   await wait("document.activeElement?.matches('#inspector-panel-agent:not([hidden]) textarea')");
   console.log("Pedir al agente abre y enfoca el compositor");

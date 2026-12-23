@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import type { JavDocument } from "../../../src/core/model/types.ts";
+import { MAX_PRESENCE_ENTRIES } from "../../../src/core/editorProtocol.ts";
 import { confirmSiteRevision, connect, onAgentError, requestHistory, sendOps, sendToAgent, uploadAttachment } from "../../../src/editor/services/net.ts";
 import { useEditor } from "../../../src/editor/state/store.ts";
 
@@ -44,18 +45,65 @@ function socket(): FakeSocket {
   return FakeSocket.last;
 }
 
-beforeEach(() => {
-  g.WebSocket = FakeSocket;
-  g.location = { protocol: "http:", host: "localhost:5173" };
+function openDocument() {
   dispose = connect();
   socket().onopen?.();
   socket().receive({ type: "doc", id: "d1", page: "page-1", doc, documents: [] });
   socket().sent.length = 0;
+}
+
+beforeEach(() => {
+  g.WebSocket = FakeSocket;
+  g.location = { protocol: "http:", host: "localhost:5173" };
+  openDocument();
 });
 
 afterEach(() => {
   dispose();
   Object.assign(g, saved);
+});
+
+test("dos sesiones Jav Agent conservan sus frames, se renuevan y vencen por separado", (t) => {
+  dispose();
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
+  openDocument();
+  const first = "00000000-0000-4000-8000-000000000001";
+  const second = "00000000-0000-4000-8000-000000000002";
+  function read(agent: string, sessionId: string | undefined, frameId: string, docId = "d1") {
+    const entry = { agent, sessionId, action: "Mirando", docId, nodeIds: [frameId], frameId, expiresAt: Date.now() + 8000 };
+    socket().receive({ type: "presence", entry });
+  }
+  const frames = () => Object.values(useEditor.getState().presence).map(p => p.frameId).sort();
+  read("Jav Agent", first, "a");
+  t.mock.timers.tick(1000);
+  read("Jav Agent", second, "b");
+  assert.deepEqual(frames(), ["a", "b"]);
+  const slots = () => Object.values(useEditor.getState().presence).map(p => p.slot);
+  assert.deepEqual(slots(), [1, 2]);
+  read("Jav Agent", second, "x", "otro");
+  t.mock.timers.tick(7000);
+  assert.deepEqual(frames(), ["b"], "la primera sesión vence aun sin nuevos mensajes");
+  read("Jav Agent", second, "c");
+  t.mock.timers.tick(1000);
+  assert.deepEqual(frames(), ["c"]);
+  assert.deepEqual(slots(), [2], "el identificador visible no salta al caducar el vecino");
+  read("Jav Agent", undefined, "legado");
+  read("Jav Agent", undefined, "legado-2");
+  assert.deepEqual(frames(), ["c", "legado-2"]);
+  socket().receive({ type: "doc", id: "d2", doc, documents: [] });
+  assert.deepEqual(frames(), []);
+  read("Jav Agent", second, "b", "d2");
+  socket().onclose?.();
+  assert.deepEqual(frames(), []);
+});
+
+test("la presencia antigua sigue acotada cuando el servidor no aplica el cupo", () => {
+  for (let i = 0; i <= MAX_PRESENCE_ENTRIES; i++) {
+    socket().receive({ type: "presence", entry: { agent: String(i), action: "Mirando", docId: "d1", nodeIds: [] } });
+  }
+  const entries = Object.values(useEditor.getState().presence);
+  assert.equal(entries.length, MAX_PRESENCE_ENTRIES);
+  assert.ok(entries.some(e => e.agent === "0"));
 });
 
 test("el socket conserva solo un identificador nativo válido de la ventana", () => {
@@ -210,4 +258,115 @@ test("una lectura de historial conserva el recibo y una restauración lo invalid
   assert.throws(receipt.assertCurrent, /cambios sin confirmar/);
   socket().receive({ type: "history:result", ok: false, ref: lastRef() });
   await restore;
+});
+
+test("las sesiones antiguas y modernas homónimas se distinguen en ambos órdenes", () => {
+  const id = "00000000-0000-4000-8000-000000000001";
+  for (const order of [[id, undefined], [undefined, id]]) {
+    useEditor.setState({ presence: {} });
+    for (const sessionId of [...order, ...order]) socket().receive({
+      type: "presence", entry: { agent: "Jav Agent", sessionId, action: "Mirando", docId: "d1", nodeIds: [] },
+    });
+    assert.deepEqual(Object.values(useEditor.getState().presence).map(p => p.slot), [1, 2]);
+  }
+});
+
+test("un fin tardío no reemplaza otra captura, un cambio de documento ni una escritura", t => {
+  dispose();
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
+  openDocument();
+  const scan = (id: string, phase: string) => socket().receive({ type: "presence", entry: {
+    agent: "A", docId: "d1", frameId: id, nodeIds: [id], action: "Capturando", reading: phase === "start",
+    scan: { id, phase, method: "screenshot" }, expiresAt: Date.now() + 125000,
+  } });
+  const entries = () => Object.values(useEditor.getState().presence);
+  scan("a", "start"); scan("b", "start");
+  assert.equal(entries().length, 2);
+  t.mock.timers.tick(20000);
+  scan("a", "done");
+  assert.deepEqual(entries().map(p => p.frameId), ["b"]);
+  assert.ok(entries()[0]!.reading);
+  scan("b", "done");
+  assert.equal(entries()[0]!.reading, false);
+  t.mock.timers.tick(1500);
+  assert.equal(entries().length, 0);
+  scan("a", "start");
+  socket().receive({type:"presence",entry:{agent:"A",action:"Diseñando",docId:"d1",nodeIds:["x"]}});
+  scan("a", "error");
+  assert.deepEqual(entries().map(p => p.action), ["Diseñando"]);
+  scan("b", "start");
+  for (const id of ["d2","d1"]) socket().receive({ type: "doc", id, doc, documents: [] });
+  scan("b", "done");
+  assert.equal(entries().length, 0);
+  scan("c", "start");
+  t.mock.timers.tick(125000);
+  assert.equal(entries().length, 0);
+});
+
+test("el fallo de una lectura larga se comunica si ya caducó la acción posterior", t => {
+  dispose();
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
+  openDocument();
+  const scan = (id: string, phase: string) => socket().receive({ type: "presence", entry: {
+    agent: "A", docId: "d1", nodeIds: [], action: phase, scan: { id, phase, method: "screenshot" }, expiresAt: Date.now() + 125000,
+  } });
+  scan("a", "start"); scan("b", "start"); scan("b", "done");
+  t.mock.timers.tick(2000);
+  scan("a", "error");
+  assert.deepEqual(Object.values(useEditor.getState().presence).map(p => p.scan?.phase), ["error"]);
+});
+
+test("la ráfaga conserva la secuencia, agrupa el dibujo y pide un solo snapshot al detectar un hueco", () => {
+  const original = useEditor.getState();
+  const frames = new Map<number, () => void>();
+  const old = { requestAnimationFrame: g.requestAnimationFrame, cancelAnimationFrame: g.cancelAnimationFrame };
+  g.requestAnimationFrame = (fn: () => void) => { frames.set(1, fn); return 1; };
+  g.cancelAnimationFrame = (n: number) => frames.delete(n);
+  const session = crypto.randomUUID();
+  const sync = { type:"timeline:sync",docId:"d1",session,omitted:0,active:[],events:[] };
+  const push = (seq:number, key:string=session) => socket().receive({ type:"timeline:event",session:key,docId:"d1",
+    event:{seq,at:100,participant:"a",agent:"Agente",kind:"read",phase:"done",targets:["a"]} });
+  try {
+    socket().receive(sync);
+    let updates = 0;
+    const stop = useEditor.subscribe((s,p) => { if (s.timeline !== p.timeline) updates++; });
+    for(let i=1;i<=25;i++) { push(i); push(i); }
+    push(26,"otra-sesión");
+    socket().receive(sync); // El snapshot anterior no debe descartar la ráfaga pendiente.
+    assert.equal(updates,0);
+    frames.get(1)!();
+    assert.equal(updates,1);
+    assert.equal(useEditor.getState().timeline?.events.length,25);
+    push(27); push(28);
+    assert.equal(socket().sent.filter(m=>(m as {type:string}).type==="doc:resync").length,1);
+    frames.get(1)!();
+    assert.ok(useEditor.getState().timeline?.gap);
+    socket().receive({type:"doc",id:"d1",doc,documents:[],revision:2});
+    socket().receive({...sync,omitted:28});
+    push(29);
+    socket().receive({type:"doc",id:"d2",doc,documents:[],revision:3});
+    assert.equal(frames.size,0);
+    assert.equal(useEditor.getState().timeline,null);
+    stop();
+  } finally {
+    Object.assign(g,old);
+    useEditor.setState(original, true);
+  }
+});
+
+test("restaurar una lectura no cambia la selección y su cierre no depende del texto visible", () => {
+  const original=useEditor.getState();
+  const session=crypto.randomUUID(), id=crypto.randomUUID();
+  const pending={agent:"Agente",docId:"d1",action:"Mirando",nodeIds:["a"],reading:true,expiresAt:Date.now()+120000,
+    scan:{id,method:"getNodes",phase:"start"}};
+  try {
+    socket().receive({type:"doc",id:"d1",doc,documents:[],activitySession:session});
+    useEditor.setState({selection:["a"]});
+    socket().receive({type:"timeline:sync",session,docId:"d1",events:[],omitted:0,active:[pending]});
+    assert.ok(Object.values(useEditor.getState().presence)[0].reading);
+    socket().receive({type:"presence",entry:{...pending,agent:"O'Neil · Diseñador",scan:{...pending.scan,phase:"done"}}});
+    socket().receive({type:"timeline:sync",session:crypto.randomUUID(),docId:"d1",events:[],omitted:0,active:[pending]});
+    assert.ok(Object.values(useEditor.getState().presence).every(p=>!p.reading));
+    assert.deepEqual(useEditor.getState().selection,["a"]);
+  } finally { useEditor.setState(original,true); }
 });

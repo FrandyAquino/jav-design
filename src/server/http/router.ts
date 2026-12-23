@@ -1,6 +1,9 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ShareStore } from "../share/store.ts";
 import { createShareHandler, isShareRoute } from "./share.ts";
+import { READ_PRESENCE, observeRead, type BeginRead } from "../api/readPresence.ts";
+import { BATCH_RESULT_GUARD } from "../api/batchGuard.ts";
+import type { JavDocument } from "../../core/model/types.ts";
 import { signatureOf } from "../../core/agents/signature.ts";
 import type { Rpc } from "../api/rpc.ts";
 import { HOME_PREVIEW_ABORT, HOME_PREVIEW_EDITOR } from "../api/homePreview.ts";
@@ -37,11 +40,18 @@ interface Deps {
   dist: string;
   frameAncestors?: () => readonly string[];
   /** Se llama tras cada RPC que termina bien (presencia de agentes). */
+  onRead?: BeginRead;
+  /** Fijar la sesión al entrar, antes de esperar el resultado o el candado. */
+  observeRpc?: (method: string, params: Record<string, unknown>, trace?: string) => {
+    batch?: (doc: JavDocument) => void;
+    finished: (result: unknown) => void;
+    read?: BeginRead;
+  };
   onRpc?: (method: string, params: Record<string, unknown>, result: unknown) => void;
 }
 
 /** Rutas HTTP: /api/rpc (MCP y scripts), /api/attachments, /api/fonts, /api/models, /api/export, /api/health y el editor estático. */
-export function createHttpHandler({ access, rpc, store, attachments, fonts, models, shares, dist, frameAncestors, onRpc, mcpRegistration, sendObservation }: Deps) {
+export function createHttpHandler({ access, rpc, store, attachments, fonts, models, shares, dist, frameAncestors, observeRpc, onRead, onRpc, mcpRegistration, sendObservation }: Deps) {
   const handleShare = createShareHandler(shares ?? { read: async () => null });
   const handleAttachments = createAttachmentsHandler(attachments, access);
   const handleFonts = createFontsHandler(fonts, access);
@@ -61,6 +71,7 @@ export function createHttpHandler({ access, rpc, store, attachments, fonts, mode
     const controller = new AbortController();
     const cancel = () => { if (!res.writableEnded) controller.abort(); };
     res.once("close", cancel);
+    let read: ReturnType<typeof observeRead>;
     try {
       const signed = req.headers["x-jav-client"] === "mcp-managed" || req.headers["x-jav-proof"] !== undefined;
       if (signed && !mcpRegistration) throw Error("Esta instancia no admite conexiones administradas.");
@@ -83,16 +94,29 @@ export function createHttpHandler({ access, rpc, store, attachments, fonts, mode
         : (method === "runCode" || method === "codeSession") ? { ...params, [CODE_ABORT]: controller.signal }
         : method === "previewDesign" ? { ...params, [PROPOSAL_PREVIEW_ABORT]: controller.signal }
         : isDeliveryMethod(method) ? { ...params, [DELIVERY_CALL]: { token: deliveryToken, signal: controller.signal } } : params;
+      const teamRef = req.headers["x-jav-team-read"];
+      const ref = req.headers["x-jav-batch-trace"];
+      const observer = observeRpc?.(method, params, typeof ref === "string" ? ref : undefined);
+      read = observeRead(method, params, controller.signal, observer?.read ?? onRead, typeof teamRef === "string" ? teamRef : undefined);
+      const observe = method === "batch" && observer?.batch
+        ? (_prev: JavDocument, next: JavDocument) => {
+          try { observer.batch?.(next); } catch { /* El diagnóstico nunca condiciona la escritura. */ }
+        } : undefined;
+      const observed = read ? { ...input, [READ_PRESENCE]: read.context }
+        : observe ? { ...input, [BATCH_RESULT_GUARD]: observe } : input;
       const result = await (!managed && params.chat === true && sendObservation
-        ? sendObservation.run(req.headers, controller.signal, signatureOf(params), () => handler(input))
-        : handler(input));
+        ? sendObservation.run(req.headers, controller.signal, signatureOf(params), () => handler(observed))
+        : handler(observed));
       if (managed) {
         await managed.complete(result);
         res.setHeader("x-jav-receipt", managed.receipt);
       }
+      read?.end("done", result);
+      observer?.finished(result);
       onRpc?.(method, params, result);
       return json(res, 200, { ok: true, result });
     } catch (err) {
+      read?.end("error");
       return json(res, 200, { ok: false, error: errorMessage(err) });
     } finally {
       res.removeListener("close", cancel);

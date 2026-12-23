@@ -6,6 +6,7 @@ import { pageById } from "../../../core/model/pages.ts";
 import { findResolved } from "../../../core/render/resolve.ts";
 import { undo } from "../../services/net.ts";
 import { useEditor, type ActivityEntry } from "../../state/store.ts";
+import { AgentTimeline } from "./AgentTimeline.tsx";
 import { Chips } from "./ExecutionChips.tsx";
 import {
   activityCounts, activityKind, authorLabel, clockTime, descriptionParts, filterActivity, groupByDay, sessionSummary, summaryLine,
@@ -39,7 +40,9 @@ function locateEntry(a: ActivityEntry) {
  * `memo` sin props: el streaming del chat re-renderiza AgentChat sin tocar la actividad.
  */
 export const ActivityList = memo(function ActivityList() {
-  const activity = useEditor((s) => s.activity);
+  const history = useEditor((s) => s.activity);
+  const docId = useEditor(s => s.docId);
+  const activity = useMemo(() => history.filter(entry => entry.docId === docId), [history, docId]);
   const doc = useEditor((s) => s.doc);
   const pageId = useEditor((s) => s.pageId);
   const hasDoc = useEditor((s) => !!s.doc);
@@ -79,6 +82,7 @@ export const ActivityList = memo(function ActivityList() {
           <Undo2 size={14} aria-hidden />
         </button>
       </div>
+      {filter !== "people" && <AgentTimeline />}
       {activity.length === 0 ? (
         <p className="jav-activity-empty">Todavía no hay cambios en esta sesión.</p>
       ) : entries.length === 0 ? (

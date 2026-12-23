@@ -544,8 +544,16 @@ function checkNodeIcons(ctx: Ctx, node: JavNode) {
  */
 function warnIcons(doc: JavDocument, ctx: Ctx) {
   const warned = new Set<string>();
+  // En un pegado grande, buscar cada icono por separado vuelve cuadrático el recorrido.
+  const direct = new Map<string, JavNode>();
+  if (ctx.iconChecks.length > MAX_OPS_PER_BATCH) {
+    const ids = new Set(ctx.iconChecks.map(check => check.target));
+    for (const page of doc.pages) walk(page.children, node => {
+      if (node.type !== "instance" && ids.has(node.id)) direct.set(node.id, node);
+    });
+  }
   for (const check of ctx.iconChecks) {
-    const node = findResolved(doc, check.target);
+    const node = direct.get(check.target) ?? findResolved(doc, check.target);
     if (!node) continue;
     const set = check.set ?? iconSetOf(node ?? {});
     const name = check.name ?? node?.icon;

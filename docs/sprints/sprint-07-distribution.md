@@ -19,6 +19,14 @@ El servidor comunica `doc:native-files` al socket nativo cuando está disponible
 
 Mostrar en carpeta invoca `shell.showItemInFolder`. La Papelera invoca `shell.trashItem` después de comprobar el nombre, los trabajos activos y las ediciones pendientes. Si falla no se intenta eliminar el documento. La limpieza del historial privado solo tiene lugar tras la confirmación del movimiento. Recuperar el archivo de la Papelera no restaura el historial. Si era el último proyecto, el servidor prepara un documento en blanco para mantener un documento activo.
 
+### MCP compilado para la web
+
+`npm run build` genera el editor y el MCP web mediante `scripts/build-mcp.ts`. El build explícito falla si no se puede generar el artefacto. `npm start` compila el editor y arranca el servidor con `--prepare-mcp`. El servidor genera una sola vez el paquete en memoria y publica con un archivo temporal y renombrado. Si no puede hacerlo utiliza las fuentes. La opción `--web-mcp` sirve para validar una compilación existente contra una compilación nueva en memoria. `npm run server` y DEV conservan el lanzador de fuentes.
+
+La huella de confianza procede del proceso de compilación. El hijo verifica el contenido, los archivos de entrada, los manifiestos de paquetes, el lockfile, la configuración y la aparición de paquetes más cercanos antes de entregar esos mismos bytes al cargador de Node. El directorio de salida y el artefacto no se aceptan como enlaces simbólicos. La vía compilada requiere soporte de TypeScript nativo y de `registerHooks`. Para desactivarla, iniciar el servidor sin las opciones anteriores.
+
+`scripts/build-desktop.ts` reutiliza la receta de compilación del MCP y conserva el artefacto de escritorio separado en `build/desktop/server/mcp.mjs`. El servidor empaquetado reconoce la ruta MCP que le pasa el host nativo. Compilar el paquete no acredita la ejecución de Electron.
+
 ### Módulos de Sprint 7
 
 El registro de solo lectura se controla desde Ajustes generales. `desktop/mcpBridge.ts` y `desktop/mcpRegistration.ts` limitan la gestión a acciones cerradas y confirmación macOS. La instancia se resuelve mediante un descriptor privado. El paquete incluye `server/handoff.mjs` y `server/mcp.mjs`. La CLI de desarrollo acepta `jav handoff --help`. [Clientes, alcance y retirada](../agents/design-handoff.md).
@@ -47,6 +55,12 @@ El arnés `scripts/benchmark/desktopSession.ts` espera a que la carga inicial de
 Evidencia y limitaciones en `docs/sprint7-status.md` y documentos por área. El usuario autorizó el cierre local del
 Sprint 7 el 2026-11-07 y posteriormente cerró por dispensa las pruebas API reales y Windows/Linux/Intel.
 No se ejecutaron. Compilación cruzada, tests simulados y pases parciales nunca equivalen a aprobarlas.
+
+### Destino e historial de las revisiones por API
+
+`apiTarget` identifica el tipo de API, la URL base y el modelo mediante una huella. No usa el nombre del perfil ni la clave. El envío fija esa combinación en ajustes, cola y plan. El runtime vuelve a comprobarla antes de procesar el turno. La continuación de una conversación guardada requiere protocolo, perfil y huella compatibles.
+
+Un envío normal en un hilo antiguo sin huella inicia otra sesión API sin transferir los turnos anteriores. El registro local se mantiene. No ejecutar un plan sin su sesión verificable ni consumir automáticamente mensajes antiguos sin destino fijado. La persona puede descartar el plan y solicitar otro o quitar el mensaje de la cola para recuperarlo y revisar el destino antes de enviarlo. Rotar la clave por sí solo no cambia el destino.
 
 ### Reconstruir y abrir un build identificado
 

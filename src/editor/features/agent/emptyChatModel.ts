@@ -11,6 +11,21 @@ import { trimName } from "../../lib/deletion.ts";
 
 export type EmptyContextKind = "none" | "page-empty" | "page" | "one" | "many" | "unsent";
 
+export function emptyWelcome(role: AgentRole, readOnly: boolean): { title: string; description: string; ideas: AgentRole; mode?: string } {
+  if (role === "critic") {
+    return { title: "¿Qué revisamos hoy?", description: "El Crítico revisa con capturas y no edita nada.", ideas: role };
+  }
+  if (readOnly) {
+    return {
+      title: "¿Qué revisamos hoy?",
+      description: "El agente puede analizar el documento y responder preguntas sin editar el lienzo.",
+      ideas: "critic",
+      mode: "Solo lectura · Sin revisión automática",
+    };
+  }
+  return { title: "¿Qué diseñamos hoy?", description: "Describe lo que necesitas y el agente lo construye en el lienzo.", ideas: role };
+}
+
 export interface EmptyContext {
   kind: EmptyContextKind;
   /** Nombre (recortado a 32) de la capa o, con varias, de la primera. */

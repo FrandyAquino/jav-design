@@ -1,4 +1,4 @@
-import { Square, Users, X } from 'lucide-react';
+import { ScanEye, Square, Users, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { TeamAction, TeamState } from '../../../core/agents/team.ts';
 import { locate } from '../../../core/model/tree.ts';
@@ -10,20 +10,30 @@ import { Disclosure } from '../../ui/Disclosure.tsx';
 import { teamReadonly } from '../agent/teamLaunch.ts';
 import type { Prefs } from '../agent/prefs.ts';
 import { groupColorVar } from '../canvas/agentColors.ts';
-import { activeTeam, activityLabel, loadHiddenTeams, phaseLabel, roleLabel, saveHiddenTeams, taskLabel, teamActions, teamConflictText, teamHidden, teamProgress, teamsOfDoc, withHiddenTeam } from './teamModel.ts';
+import { activeTeam, activityLabel, loadHiddenTeams, phaseLabel, planLabel, roleLabel, saveHiddenTeams, taskLabel, taskProgressState, teamActions, teamConflictText, teamHidden, teamProgress, teamsOfDoc, withHiddenTeam } from './teamModel.ts';
 
 const FIELD = 'w-full rounded-md border border-line bg-panel p-2 text-[12px] text-fg outline-none focus-visible:border-focus disabled:opacity-50';
 const LIST = 'm-0 flex list-none flex-col gap-1.5 p-0';
+const COUNTERS = [
+  { key: 'reviewing', label: 'Entregadas para revisión', always: true },
+  { key: 'completed', label: 'Aprobadas', always: true },
+  { key: 'running', label: 'En curso', always: true },
+  { key: 'blocked', label: 'Bloqueadas', always: true },
+  { key: 'pending', label: 'Pendientes', always: false },
+  { key: 'waiting', label: 'Esperando dependencia', always: false },
+  { key: 'failed', label: 'Fallidas', always: false },
+  { key: 'paused', label: 'En pausa', always: false },
+] as const;
 
 /**
  * Equipo coordinado (spec 062) dentro del chat, como la barra de un grupo: el del documento activo o el más
- * reciente sin archivar. Objetivo, fase, «N/M tareas · ronda R», participantes con su chat y, en «Detalles»,
+ * reciente sin archivar. Objetivo, fase, ronda, tareas por estado, participantes con su chat y, en «Detalles»,
  * tareas, decisiones, avances, uso y las acciones. Se inicia desde «Ejecución › Mejorar el frame seleccionado»
  * (spec 065 · D7); aquí solo se sigue y se gobierna.
  */
 export function TeamStatus({ prefs, onChat }: { prefs: Prefs; onChat: (threadId: string) => void }) {
   const teams = useTeams((s) => s.teams);
-  const { pending, correction, error, notice } = useTeams();
+  const { pending, correction, error, notice, presence, following } = useTeams();
   const doc = useEditor((s) => s.doc);
   const docId = useEditor((s) => s.docId);
   const connected = useEditor((s) => s.connected);
@@ -41,8 +51,9 @@ export function TeamStatus({ prefs, onChat }: { prefs: Prefs; onChat: (threadId:
   const readonly = teamReadonly(prefs.role, settings) !== null;
   const can = teamActions(team, { pending, connected, readonly, correction });
   const progress = teamProgress(team);
-  const frameName = (doc && locate(doc, team.target.frameId)?.node.name) || team.target.frameId;
-  const phase = `${phaseLabel[team.phase]} · ${progress.done}/${progress.total} tareas · ronda ${team.round}`;
+  const plan = planLabel(team);
+  const frame = doc && locate(doc, team.target.frameId);
+  const frameName = frame?.node.name || team.target.frameId;
   const reason = readonly ? 'El modo plan o de solo lectura no permite esta acción' : undefined;
 
   async function act(action: TeamAction, current: TeamState) {
@@ -77,20 +88,37 @@ export function TeamStatus({ prefs, onChat }: { prefs: Prefs; onChat: (threadId:
           </Button>
         )}
       </div>
-      <p role="status" className="m-0 text-[11px] text-muted-hi tabular-nums">{phase}</p>
+      <p role="status" aria-atomic="true" className="m-0 text-[11px] text-muted-hi tabular-nums">{phaseLabel[team.phase]} · ronda {team.round}</p>
+      {progress.total === 0 ? <p className="m-0 text-muted">Sin tareas</p> : (
+        <div>
+          {plan && <p className="m-0 text-muted">{plan}</p>}
+          <dl aria-label="Tareas por estado" className="m-0 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-muted-hi">
+            {COUNTERS.filter(({ key, always }) => always || progress[key] > 0).map(({ key, label }) => (
+              <div key={key} className="flex max-w-full items-baseline gap-1">
+                <dt>{label}</dt>
+                <dd className="m-0 w-[2ch] shrink-0 text-right text-fg tabular-nums">{progress[key]}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      )}
       {team.error && <p role="alert" className="m-0 text-danger">{team.error}</p>}
-      {team.summary && <p className="m-0 text-muted">{team.summary}</p>}
+      {team.phase === 'completed' && team.summary && <p className="m-0 text-muted">{team.summary}</p>}
 
       <ul aria-label="Participantes" className="m-0 flex list-none flex-wrap gap-1 p-0">
         {team.participants.map((p) => {
           const open = !!p.threadId && !!threads[p.threadId];
+          const live = presence.find(item => item.teamId === team.id && item.participantId === p.id);
+          const selected = following?.teamId === team.id && following.participantId === p.id;
+          const label = selected ? `Dejar de seguir a ${p.name}` : `Seguir a ${p.name}`;
+          const activity = live?.commit ? 'Cambio confirmado' : activityLabel[live?.activity ?? p.activity];
           return (
-            <li key={p.id}>
+            <li key={p.id} className="flex min-w-0 items-center">
               <button
                 type="button"
                 aria-label={`Abrir chat de ${p.name}`}
                 aria-disabled={open ? undefined : true}
-                data-tip={`${p.name} · ${roleLabel[p.role]} · ${activityLabel[p.activity]}${open ? '' : ' · sin chat todavía'}`}
+                data-tip={`${p.name} · ${roleLabel[p.role]} · ${activity}${open ? '' : ' · sin chat todavía'}`}
                 onClick={() => open && onChat(p.threadId!)}
                 className="flex h-7 max-w-[180px] items-center gap-1.5 rounded-full px-2.5 text-[11px] text-muted-hi hover:bg-field hover:text-fg focus-visible:outline-offset-[-2px] aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
               >
@@ -98,6 +126,18 @@ export function TeamStatus({ prefs, onChat }: { prefs: Prefs; onChat: (threadId:
                 <span className="min-w-0 truncate font-medium">{p.name}</span>
                 <span className="shrink-0 text-muted">{roleLabel[p.role]}</span>
               </button>
+              {connected && activeTeam(team) && (
+                <Button size="sm" variant="ghost" aria-label={label} data-tip={label} aria-pressed={selected}
+                  disabled={!selected && frame?.page.id !== team.target.pageId}
+                  className="shrink-0 aria-pressed:bg-field aria-pressed:text-accent-soft"
+                  onClick={() => {
+                    const editor = useEditor.getState();
+                    if (!selected && editor.pageId !== team.target.pageId) editor.setPage(team.target.pageId);
+                    useTeams.setState({ following: selected ? null : { teamId: team.id, participantId: p.id, generation: team.generation } });
+                  }}>
+                  <ScanEye size={14} aria-hidden />
+                </Button>
+              )}
             </li>
           );
         })}
@@ -120,7 +160,7 @@ export function TeamStatus({ prefs, onChat }: { prefs: Prefs; onChat: (threadId:
           <ol aria-label="Tareas" className={LIST}>
             {team.tasks.map((t) => (
               <li key={t.id}>
-                <span className="font-medium text-fg">{t.title}</span> <span className="text-muted">· {taskLabel[t.state]}</span>
+                <span className="font-medium text-fg">{t.title}</span> <span className="text-muted">· {taskLabel[taskProgressState(team.phase, t.state)]}</span>
                 {t.dependencies.length > 0 && <p className="m-0 text-[11px] text-muted">Depende de: {t.dependencies.map((id) => team.tasks.find((x) => x.id === id)?.title || id).join(', ')}</p>}
                 {t.error && <p className="m-0 text-danger">{t.error}</p>}
                 <Disclosure label="Criterios y resultado">

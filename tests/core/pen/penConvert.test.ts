@@ -82,8 +82,31 @@ test("pen: varias raíces van en un grupo; tipos desconocidos y variables se avi
   assert.throws(() => penToPasteNode([many], { x: 0, y: 0 }), (e: Error) => e.message === PEN_CONVERT_ERRORS.tooMany);
   let deep: Record<string, unknown> = { type: "frame" };
   for (let i = 0; i < 100; i++) deep = { type: "frame", children: [deep] };
-  assert.ok(penToPasteNode([deep], { x: 0, y: 0 }).warnings.some((w) => /anidadas/.test(w)));
+  assert.throws(() => penToPasteNode([deep], { x: 0, y: 0 }), { message: PEN_CONVERT_ERRORS.tooDeep });
   assert.throws(() => penToPasteNode([{ type: "script" }, "x", null], { x: 0, y: 0 }));
+});
+
+test("Pen cuenta las capas que genera y mide el último hijo de un frame ancho", () => {
+  const at = { x: 1, y: 2 };
+  const dot = { type: "rectangle", width: 1, height: 1 };
+  const many = Array.from({ length: PEN_CONVERT_LIMITS.maxNodes - 1 }, () => dot);
+  const { node } = penToPasteNode([{ type: "frame", layout: "none", children: [...many.slice(1), { ...dot, x: 9000 }] }], at);
+  assert.equal(node.width, 9001);
+  assert.equal(node.children!.length, 9999);
+  assert.throws(() => penToPasteNode([...many, dot], at), { message: PEN_CONVERT_ERRORS.tooMany });
+  assert.throws(() => penToPasteNode([{ type: "frame", children: [...many.slice(1), { type: "note", content: "Hola" }] }], at),
+    { message: PEN_CONVERT_ERRORS.tooMany });
+});
+
+test("Pen da caja numérica a vectores flexibles para que el insert no pierda el frame", () => {
+  const { node, warnings } = penToPasteNode([{ type: "frame", layout: "vertical", width: 300, padding: [8, 20], children: [
+    { type: "path", width: "fill_container", height: "fit_content", geometry: "M0 0 L8 8" },
+    { type: "polygon", polygonCount: 5, width: "fit_content", height: 24 },
+    { type: "ellipse", innerRadius: 0.25, width: "fill_container", height: 30 },
+  ] }], { x: 0, y: 0 });
+  assert.deepEqual(node.children!.map(n => [n.width, n.height]), [[260, 8], [24, 24], [260, 30]]);
+  assert.ok(warnings.some(w => w.includes("vector")));
+  assert.ok(insert(node).doc);
 });
 
 test("pen: giro con caja conocida (texto fijo, frame fit calculable) se coloca exacto; en auto layout o tamaño automático, aviso", () => {

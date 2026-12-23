@@ -2,6 +2,7 @@ import type { PptxSceneRequest } from "./pptxScene.ts";
 import { captureFrame, screenshot, type ScreenshotRequest } from "./screenshot.ts";
 import { useEditor } from "../state/store.ts";
 import { pendingEditMessage } from "../state/cropActions.ts";
+import { syncDocumentFonts } from "./fonts.ts";
 import { flushSync } from "react-dom";
 import { pptxDocumentJson } from "../../core/export/pptxScene.ts";
 
@@ -58,7 +59,15 @@ export async function captureRequest(request: VersionedScreenshot | ({ type: "pp
   let abort: () => void = () => {};
   const cancelled = new Promise<never>((_, reject) => { abort = () => reject(signal.reason); signal.addEventListener("abort", abort, { once: true }); });
   try {
-    const work = request.type === "motion:export" ? import("./motionBridge.ts").then(m => m.captureMotionExport(request, signal)) : request.type === "pptx:scene" ? import("./pptxScene.ts").then((m) => { signal.throwIfAborted(); return m.capturePptxScene(request, signal); }) : captureVersioned(request, signal, docId);
+    const work = request.type === "motion:export" ? import("./motionBridge.ts").then(m => {
+      signal.throwIfAborted();
+      // Motion usa un renderer independiente de CaptureStage.
+      const state = useEditor.getState();
+      if (state.doc && state.docId === docId && typeof document !== "undefined" && document.querySelector("[data-jav-capture-only]")) {
+        syncDocumentFonts(state.doc);
+      }
+      return m.captureMotionExport(request, signal);
+    }) : request.type === "pptx:scene" ? import("./pptxScene.ts").then((m) => { signal.throwIfAborted(); return m.capturePptxScene(request, signal); }) : captureVersioned(request, signal, docId);
     return await Promise.race([work, cancelled]);
   } finally { signal.removeEventListener("abort", abort); }
 }

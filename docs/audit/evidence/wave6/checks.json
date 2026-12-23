@@ -1,0 +1,70 @@
+{
+  "base": "9ef0963351351f56c426b7a47a61da66b2044d74",
+  "previousLocalWaves": [
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "date": "2026-12-22",
+  "platform": "macOS 27.0.1 arm64, Apple M5",
+  "node": "24.22.2",
+  "testCommand": "node --import tsx --test --test-concurrency=4 --import ./tests/helpers/freezeSharedRoots.ts \"tests/**/*.test.ts\"",
+  "full": [
+    "ℹ tests 6216",
+    "ℹ suites 12",
+    "ℹ pass 6157",
+    "ℹ fail 0",
+    "ℹ cancelled 0",
+    "ℹ skipped 59",
+    "ℹ todo 0",
+    "ℹ duration_ms 172877.051208"
+  ],
+  "typecheck": 0,
+  "build": 0,
+  "desktopBundleBuild": 0,
+  "lint": {
+    "errors": 0,
+    "warnings": 2,
+    "newWarnings": 0
+  },
+  "http": {
+    "web": 200,
+    "proxyHealth": 200,
+    "serverHealth": 200
+  },
+  "browser": false,
+  "electron": false,
+  "liveProvider": false,
+  "hashes": {
+    "package.json": "564d774b6caeeaf2f763f04e83b1ce5919a1fa0add52b607f16e8d6f669a38b4",
+    "scripts/build-desktop.ts": "33da20636ebdafc8e14720fcd3a1c7fc377fe3e49d3fba179587eb815fcbf78c",
+    "scripts/build-mcp.ts": "49ca700d90d8276c63550a2ebe202aed77a5d814a9eff4f099fdfdb7a4172cb5",
+    "src/editor/features/canvas/Canvas.tsx": "298410a25dbea8928855893f3de52f73a96eb9b1451920e86b96fb95376637a2",
+    "src/editor/features/canvas/NodeView.tsx": "5e7b0f70d3733fb3039c0d6744419380d65e2bd52d7346ce2c38b3496595faea",
+    "src/editor/features/canvas/canvasController.ts": "b2c474c4de6311c8a344163f9591be2972878f8c54458d8f4f14117aabe28a83",
+    "src/editor/features/canvas/canvasPointerDown.ts": "98b610c055205533e9d6ba2fdbf0f7ce3db0548d624b57e430e0233c27ade260",
+    "src/editor/features/canvas/canvasPointerMove.ts": "a6351940419ab5fe3abbab66e9b6a5e4feb4c6170718ff81ae1b301b92cf1aab",
+    "src/editor/features/canvas/canvasPointerUp.ts": "5f98b43cba1f425eb9394be89960d73ed89b5fab7c6baee69cbfd9370b2d88ba",
+    "src/editor/features/canvas/cullModel.ts": "6e4b616493ce97bfdb3339ba630f743004fca718a9228fcf44bd994684597a84",
+    "src/editor/features/canvas/deepSelect.ts": "b5667e5065e0c081c06f4cfdeec4ff5a7dc91d3d5ff55a477e19083ee1ba4499",
+    "src/editor/features/canvas/overviewHit.ts": "26098e8279ca6528da5c20d89c4840968ab97435a5818ee03cb712ff08087e3c",
+    "src/editor/features/canvas/overviewModel.ts": "cce9a4807bcee759f2829bbc42f52a1b078b756993ffe77a499c89a4df2fd2e9",
+    "src/editor/features/canvas/useCanvasView.ts": "a473b39f7826de3e4d81f7c412f58e3c22eebf50ac8eedfa554409db1f24307d",
+    "src/editor/features/canvas/useRootCulling.ts": "32faeae8df205cae200ed684010669d8511ee3bf591fb81cbf6c1f86ea6e5b7c",
+    "src/editor/lib/canvasMount.ts": "4cf89bf3a4aed95809e6a68cccbe2ea7599773386d0d755e73553cee80821ef9",
+    "src/server/main.ts": "0f1462f0e8d5191ecf96a7d72616a4cdf709f0d36794a300a67f23fb9ccef01d",
+    "src/server/mcpWeb.ts": "22fef107e825814b02710f6d00320bcefc4c9ffef86b63cee80cb913a6463ab5",
+    "src/server/mcpWebEntry.ts": "77fc5a024ddb65a1134c6e187aecba1cc43a58e1fa44ef87ce3fec187dfab1e1",
+    "tests/editor/features/canvas/cullModel.test.ts": "806fffef77ac28235b5a2e8d4e8a35af85888c1b24543b0556da25349c16ff29",
+    "tests/editor/features/canvas/overviewModel.test.ts": "f42cd01c7de3a862c396178d42667096a2d232eb5799af1626041c72756a2f99",
+    "tests/editor/features/canvas/overviewMount.test.ts": "f0a2452b4bf3a181a31ca79f9490dbe95749cb43ea2a34cee7be54b23e321f64",
+    "tests/server/mcpBuild.test.ts": "057c7ac528487a3b5115c651f8d676c53458efcfded182850007ef7b0249c7b3"
+  },
+  "benchmarks": {
+    "wave6-canvas.mjs": "faa86016844b0ed7e49f4ff046d34a859e0bfb90052a04fcf555f804b34e0785",
+    "wave6-mcp.mjs": "e90b93f1c3db2cd90532c042a465c580af9f0af371311cc3488740c91fafdeae",
+    "wave6-wire.mjs": "4412de541f8022b262425e9719582427de7c639cd7e564b98afad00d0758ab13"
+  }
+}

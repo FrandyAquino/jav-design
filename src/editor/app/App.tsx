@@ -62,7 +62,13 @@ function ImportAnnouncer() {
 }
 
 export function App() {
-  const [homeOpen, setHomeOpen] = useState(() => !isIdeCanvas() && new URLSearchParams(location.search).get("view") !== "editor");
+  // Solo la primera visita evita construir el editor. Al volver a Inicio se
+  // conserva el mismo árbol, con la cámara, los paneles y sus borradores.
+  const [view, setView] = useState<"initial-home" | "home" | "editor">(() =>
+    isIdeCanvas() || new URLSearchParams(location.search).get("view") === "editor" ? "editor" : "initial-home",
+  );
+  const homeOpen = view !== "editor";
+  const editorMounted = view !== "initial-home";
   const homeVisible = useRef(homeOpen);
   homeVisible.current = homeOpen;
   const requestedEditor = useRef<string | null>(null);
@@ -70,14 +76,14 @@ export function App() {
   const closeHome = useCallback(() => {
     requestedEditor.current = null;
     clearTimeout(navigationTimer.current);
-    setHomeOpen(false);
+    setView("editor");
     const state = useEditor.getState();
     if (state.doc && state.docId) recordRecentDocument(state.docId);
   }, []);
   const openHome = useCallback(() => {
     requestedEditor.current = null;
     clearTimeout(navigationTimer.current);
-    setHomeOpen(true);
+    setView("home");
   }, []);
   useEffect(() => {
     const request = (event: Event) => {
@@ -147,17 +153,21 @@ export function App() {
       onPaste={(event) => { if (homeOpen) event.stopPropagation(); }}
     >
     <div inert={homeOpen} className="jav-shell flex h-dvh flex-col">
-      <TopBar homeOpen={homeOpen} onHome={openHome} />
+      {editorMounted && <TopBar homeOpen={homeOpen} onHome={openHome} />}
       <div className="jav-stage">
       <div className="jav-canvas-card">
-        <LayersPanel />
+        {editorMounted && <LayersPanel />}
         {/* Capa de composición propia y contenida: sin esto, cualquier fotograma del chrome (un hover, un borde que se
             arrastra) vuelve a recorrer en la pintura todos los nodos del lienzo (`scripts/perf/panel-probe.ts --micro`). */}
-        <main className="jav-canvas-main relative isolate min-w-0 flex-1 contain-strict will-change-transform">
-          <Canvas />
+        <main className="jav-canvas-main relative isolate min-w-0 flex-1 contain-strict will-change-transform"
+          data-jav-capture-only={!editorMounted && hasDocument ? "" : undefined}>
+          {editorMounted && <Canvas />}
+          {/* El puente puede recibir una captura explícita antes de abrir el editor. */}
           <CaptureStage />
-          <Toolbar />
-          <PanelToggle side="right" restore floating className="absolute top-3.5 right-3.5 z-40" />
+          {editorMounted && <>
+            <Toolbar />
+            <PanelToggle side="right" restore floating className="absolute top-3.5 right-3.5 z-40" />
+          </>}
           <ToastLayer />
           <ImportAnnouncer />
           {!connected && hasDocument && (
@@ -198,8 +208,8 @@ export function App() {
           )}
         </main>
         {/* Spec 066 · F4-T7: vista integrada del navegador de captura (escritorio), a la derecha del lienzo. */}
-        <CaptureViewSlot />
-        <Inspector />
+        {editorMounted && <CaptureViewSlot />}
+        {editorMounted && <Inspector />}
       </div>
       </div>
       <ContextMenu />

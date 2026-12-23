@@ -1,0 +1,798 @@
+{
+  "base": {
+    "version": "base",
+    "received": 25,
+    "burstUpdates": 50,
+    "burstDone": 0,
+    "afterReconnect": 0,
+    "activeRestored": 0,
+    "active": 0,
+    "rpcToWsMs": {
+      "p50": 0.3337499999997817,
+      "p95": 1.0045000000000073,
+      "max": 10.519917000000078,
+      "samples": [
+        10.519917000000078,
+        1.0045000000000073,
+        0.6696249999999964,
+        0.5834999999997308,
+        0.5599159999997028,
+        0.4867909999998119,
+        0.4639999999999418,
+        0.4161659999999756,
+        0.4936250000000655,
+        0.5574999999998909,
+        0.3337499999997817,
+        0.30724999999983993,
+        0.28125,
+        0.2590840000002572,
+        0.24366699999973207,
+        0.44774999999981446,
+        0.23841600000014296,
+        0.21883299999990413,
+        0.19987500000024738,
+        0.19391700000005585,
+        0.24158299999999144,
+        0.23520800000005693,
+        0.24125000000003638,
+        0.20024999999986903,
+        0.5268339999997806
+      ]
+    },
+    "restored": []
+  },
+  "candidate": {
+    "version": "candidate",
+    "received": 25,
+    "burstUpdates": 1,
+    "burstDone": 25,
+    "afterReconnect": 55,
+    "activeRestored": 1,
+    "active": 0,
+    "rpcToWsMs": {
+      "p50": 0.5894590000000335,
+      "p95": 1.161292000000003,
+      "max": 12.210125000000062,
+      "samples": [
+        12.210125000000062,
+        1.161292000000003,
+        0.7046249999998508,
+        0.5299589999999625,
+        0.5622499999999491,
+        1.0102919999999358,
+        0.9923750000000382,
+        0.7347910000000866,
+        0.6665000000000418,
+        0.807540999999901,
+        0.3934999999999036,
+        0.34437499999989996,
+        0.3852079999999205,
+        0.5971670000001268,
+        0.5914999999999964,
+        0.39924999999993815,
+        0.35754100000008293,
+        0.5894590000000335,
+        0.3044159999999465,
+        0.4040419999998903,
+        0.34895800000003874,
+        0.6253750000000764,
+        0.5950829999999314,
+        0.5646670000000995,
+        0.3722499999998945
+      ]
+    },
+    "restored": [
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "start",
+        "callId": "133bc6df-2aa6-4466-ad25-887b73652f9f",
+        "pageId": "page-1",
+        "targets": [
+          "f0"
+        ],
+        "seq": 1,
+        "at": 1797991619006
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "done",
+        "callId": "133bc6df-2aa6-4466-ad25-887b73652f9f",
+        "pageId": "page-1",
+        "targets": [
+          "f0"
+        ],
+        "seq": 2,
+        "at": 1797991619006
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "start",
+        "callId": "e7e1de3f-7ff0-4fd2-b29e-a629227b02b8",
+        "pageId": "page-1",
+        "targets": [
+          "f1"
+        ],
+        "seq": 3,
+        "at": 1797991619010
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "done",
+        "callId": "e7e1de3f-7ff0-4fd2-b29e-a629227b02b8",
+        "pageId": "page-1",
+        "targets": [
+          "f1"
+        ],
+        "seq": 4,
+        "at": 1797991619010
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "start",
+        "callId": "9f547922-d84a-428a-bc63-527ca4caaa8d",
+        "pageId": "page-1",
+        "targets": [
+          "f2"
+        ],
+        "seq": 5,
+        "at": 1797991619011
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "done",
+        "callId": "9f547922-d84a-428a-bc63-527ca4caaa8d",
+        "pageId": "page-1",
+        "targets": [
+          "f2"
+        ],
+        "seq": 6,
+        "at": 1797991619011
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "start",
+        "callId": "2f295916-89ba-4bc5-8bea-ed11f3d2d33e",
+        "pageId": "page-1",
+        "targets": [
+          "f3"
+        ],
+        "seq": 7,
+        "at": 1797991619012
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "done",
+        "callId": "2f295916-89ba-4bc5-8bea-ed11f3d2d33e",
+        "pageId": "page-1",
+        "targets": [
+          "f3"
+        ],
+        "seq": 8,
+        "at": 1797991619012
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "start",
+        "callId": "093a40c2-7ba1-4272-82cb-14998c88505b",
+        "pageId": "page-1",
+        "targets": [
+          "f4"
+        ],
+        "seq": 9,
+        "at": 1797991619012
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "done",
+        "callId": "093a40c2-7ba1-4272-82cb-14998c88505b",
+        "pageId": "page-1",
+        "targets": [
+          "f4"
+        ],
+        "seq": 10,
+        "at": 1797991619012
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "start",
+        "callId": "72a67029-ce45-4991-bb21-0aa695b04c82",
+        "pageId": "page-1",
+        "targets": [
+          "f0"
+        ],
+        "seq": 11,
+        "at": 1797991619014
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "done",
+        "callId": "72a67029-ce45-4991-bb21-0aa695b04c82",
+        "pageId": "page-1",
+        "targets": [
+          "f0"
+        ],
+        "seq": 12,
+        "at": 1797991619014
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "start",
+        "callId": "95f29747-bad0-4ee3-8824-935db475391a",
+        "pageId": "page-1",
+        "targets": [
+          "f1"
+        ],
+        "seq": 13,
+        "at": 1797991619015
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "done",
+        "callId": "95f29747-bad0-4ee3-8824-935db475391a",
+        "pageId": "page-1",
+        "targets": [
+          "f1"
+        ],
+        "seq": 14,
+        "at": 1797991619015
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "start",
+        "callId": "0fa5eb31-4959-423d-8d24-5b2a668fe88c",
+        "pageId": "page-1",
+        "targets": [
+          "f2"
+        ],
+        "seq": 15,
+        "at": 1797991619016
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "done",
+        "callId": "0fa5eb31-4959-423d-8d24-5b2a668fe88c",
+        "pageId": "page-1",
+        "targets": [
+          "f2"
+        ],
+        "seq": 16,
+        "at": 1797991619016
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "start",
+        "callId": "079de6de-96e3-4eaa-a386-91f08e368267",
+        "pageId": "page-1",
+        "targets": [
+          "f3"
+        ],
+        "seq": 17,
+        "at": 1797991619017
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "done",
+        "callId": "079de6de-96e3-4eaa-a386-91f08e368267",
+        "pageId": "page-1",
+        "targets": [
+          "f3"
+        ],
+        "seq": 18,
+        "at": 1797991619017
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "start",
+        "callId": "c365a4b1-9c7e-4f25-b883-28ad3ad6acf8",
+        "pageId": "page-1",
+        "targets": [
+          "f4"
+        ],
+        "seq": 19,
+        "at": 1797991619018
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "done",
+        "callId": "c365a4b1-9c7e-4f25-b883-28ad3ad6acf8",
+        "pageId": "page-1",
+        "targets": [
+          "f4"
+        ],
+        "seq": 20,
+        "at": 1797991619018
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "start",
+        "callId": "812c1c17-fe0f-41cb-99a5-9f55bf25ab6a",
+        "pageId": "page-1",
+        "targets": [
+          "f0"
+        ],
+        "seq": 21,
+        "at": 1797991619019
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "done",
+        "callId": "812c1c17-fe0f-41cb-99a5-9f55bf25ab6a",
+        "pageId": "page-1",
+        "targets": [
+          "f0"
+        ],
+        "seq": 22,
+        "at": 1797991619019
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "start",
+        "callId": "710a6c23-904e-4238-8667-4cbbaf378542",
+        "pageId": "page-1",
+        "targets": [
+          "f1"
+        ],
+        "seq": 23,
+        "at": 1797991619020
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "done",
+        "callId": "710a6c23-904e-4238-8667-4cbbaf378542",
+        "pageId": "page-1",
+        "targets": [
+          "f1"
+        ],
+        "seq": 24,
+        "at": 1797991619020
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "start",
+        "callId": "6a7e0411-3f6b-4985-8fb2-8ccc791f83ca",
+        "pageId": "page-1",
+        "targets": [
+          "f2"
+        ],
+        "seq": 25,
+        "at": 1797991619020
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "done",
+        "callId": "6a7e0411-3f6b-4985-8fb2-8ccc791f83ca",
+        "pageId": "page-1",
+        "targets": [
+          "f2"
+        ],
+        "seq": 26,
+        "at": 1797991619020
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "start",
+        "callId": "c5497a6b-c94e-44e0-bcdf-ac0bc8ed1f12",
+        "pageId": "page-1",
+        "targets": [
+          "f3"
+        ],
+        "seq": 27,
+        "at": 1797991619021
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "done",
+        "callId": "c5497a6b-c94e-44e0-bcdf-ac0bc8ed1f12",
+        "pageId": "page-1",
+        "targets": [
+          "f3"
+        ],
+        "seq": 28,
+        "at": 1797991619021
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "start",
+        "callId": "65c62425-f2cb-4946-97c1-99b5f3b3c476",
+        "pageId": "page-1",
+        "targets": [
+          "f4"
+        ],
+        "seq": 29,
+        "at": 1797991619022
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "done",
+        "callId": "65c62425-f2cb-4946-97c1-99b5f3b3c476",
+        "pageId": "page-1",
+        "targets": [
+          "f4"
+        ],
+        "seq": 30,
+        "at": 1797991619022
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "start",
+        "callId": "e9c6a71f-5e14-46af-9ae7-719bad4a5323",
+        "pageId": "page-1",
+        "targets": [
+          "f0"
+        ],
+        "seq": 31,
+        "at": 1797991619022
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "done",
+        "callId": "e9c6a71f-5e14-46af-9ae7-719bad4a5323",
+        "pageId": "page-1",
+        "targets": [
+          "f0"
+        ],
+        "seq": 32,
+        "at": 1797991619022
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "start",
+        "callId": "487fb088-8fb9-4d08-ba22-cf1f55a0e302",
+        "pageId": "page-1",
+        "targets": [
+          "f1"
+        ],
+        "seq": 33,
+        "at": 1797991619023
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "done",
+        "callId": "487fb088-8fb9-4d08-ba22-cf1f55a0e302",
+        "pageId": "page-1",
+        "targets": [
+          "f1"
+        ],
+        "seq": 34,
+        "at": 1797991619023
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "start",
+        "callId": "200ead7b-0681-4161-81b7-cb465776611f",
+        "pageId": "page-1",
+        "targets": [
+          "f2"
+        ],
+        "seq": 35,
+        "at": 1797991619024
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "done",
+        "callId": "200ead7b-0681-4161-81b7-cb465776611f",
+        "pageId": "page-1",
+        "targets": [
+          "f2"
+        ],
+        "seq": 36,
+        "at": 1797991619024
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "start",
+        "callId": "488dd0f4-16da-4b8d-9205-4aad69fa8bcd",
+        "pageId": "page-1",
+        "targets": [
+          "f3"
+        ],
+        "seq": 37,
+        "at": 1797991619024
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "done",
+        "callId": "488dd0f4-16da-4b8d-9205-4aad69fa8bcd",
+        "pageId": "page-1",
+        "targets": [
+          "f3"
+        ],
+        "seq": 38,
+        "at": 1797991619024
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "start",
+        "callId": "18e46d02-2d24-49cd-8160-184b7fb69a6e",
+        "pageId": "page-1",
+        "targets": [
+          "f4"
+        ],
+        "seq": 39,
+        "at": 1797991619025
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "done",
+        "callId": "18e46d02-2d24-49cd-8160-184b7fb69a6e",
+        "pageId": "page-1",
+        "targets": [
+          "f4"
+        ],
+        "seq": 40,
+        "at": 1797991619025
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "start",
+        "callId": "ac13af50-acbf-4238-af0e-ac2f22e25802",
+        "pageId": "page-1",
+        "targets": [
+          "f0"
+        ],
+        "seq": 41,
+        "at": 1797991619025
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "done",
+        "callId": "ac13af50-acbf-4238-af0e-ac2f22e25802",
+        "pageId": "page-1",
+        "targets": [
+          "f0"
+        ],
+        "seq": 42,
+        "at": 1797991619025
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "start",
+        "callId": "eb93e7f1-5c23-4b47-9246-bbc90f253fc9",
+        "pageId": "page-1",
+        "targets": [
+          "f1"
+        ],
+        "seq": 43,
+        "at": 1797991619026
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "done",
+        "callId": "eb93e7f1-5c23-4b47-9246-bbc90f253fc9",
+        "pageId": "page-1",
+        "targets": [
+          "f1"
+        ],
+        "seq": 44,
+        "at": 1797991619026
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "start",
+        "callId": "c8e15d6a-258c-4a0d-8f4d-d01c228a34bf",
+        "pageId": "page-1",
+        "targets": [
+          "f2"
+        ],
+        "seq": 45,
+        "at": 1797991619027
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "done",
+        "callId": "c8e15d6a-258c-4a0d-8f4d-d01c228a34bf",
+        "pageId": "page-1",
+        "targets": [
+          "f2"
+        ],
+        "seq": 46,
+        "at": 1797991619027
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "start",
+        "callId": "49bc2773-7b85-4302-acac-9e9f28986112",
+        "pageId": "page-1",
+        "targets": [
+          "f3"
+        ],
+        "seq": 47,
+        "at": 1797991619027
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "done",
+        "callId": "49bc2773-7b85-4302-acac-9e9f28986112",
+        "pageId": "page-1",
+        "targets": [
+          "f3"
+        ],
+        "seq": 48,
+        "at": 1797991619027
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "start",
+        "callId": "dac64380-0cae-48f6-b1a2-dc9e4191cd1a",
+        "pageId": "page-1",
+        "targets": [
+          "f4"
+        ],
+        "seq": 49,
+        "at": 1797991619028
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "read",
+        "phase": "done",
+        "callId": "dac64380-0cae-48f6-b1a2-dc9e4191cd1a",
+        "pageId": "page-1",
+        "targets": [
+          "f4"
+        ],
+        "seq": 50,
+        "at": 1797991619028
+      },
+      {
+        "agent": "Otro",
+        "participant": "1c7ddc27bcbb",
+        "kind": "capture",
+        "phase": "start",
+        "callId": "075795bf-8082-4a1c-a576-7bb5e366a380",
+        "pageId": "page-1",
+        "targets": [
+          "f2"
+        ],
+        "seq": 51,
+        "at": 1797991619030
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "search",
+        "phase": "start",
+        "callId": "c9fb56f7-d2ac-4e1a-9b77-4981b58d7270",
+        "pageId": "page-1",
+        "targets": [],
+        "seq": 52,
+        "at": 1797991619036
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "search",
+        "phase": "done",
+        "callId": "c9fb56f7-d2ac-4e1a-9b77-4981b58d7270",
+        "pageId": "page-1",
+        "targets": [],
+        "seq": 53,
+        "at": 1797991619036
+      },
+      {
+        "agent": "Fixture",
+        "participant": "8fda2122dd7c",
+        "kind": "commit",
+        "phase": "done",
+        "revision": "cd50a304-2",
+        "pageId": "page-1",
+        "targets": [
+          "f1"
+        ],
+        "seq": 54,
+        "at": 1797991619047
+      },
+      {
+        "agent": "Otro",
+        "participant": "1c7ddc27bcbb",
+        "kind": "capture",
+        "phase": "done",
+        "callId": "075795bf-8082-4a1c-a576-7bb5e366a380",
+        "pageId": "page-1",
+        "targets": [
+          "f2"
+        ],
+        "seq": 55,
+        "at": 1797991620238
+      }
+    ]
+  }
+}

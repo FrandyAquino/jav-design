@@ -42,6 +42,16 @@ test("pen: el tema de un nodo vale para su subárbol al convertir", () => {
   assert.deepEqual(warnings, []);
 });
 
+test("Pen acota los ejes heredados sin perder los más próximos ni cancelar el pegado", () => {
+  const warnings: string[] = [];
+  let ctx = createPenCtx(w => warnings.push(w), { vars });
+  for (let i = 0; i < 40; i++) ctx = withTheme(ctx, { ["extra" + i]: "uno" });
+  ctx = withTheme(ctx, { mode: "dark" });
+  assert.equal(Object.keys(ctx.theme).length, 32);
+  assert.equal(penColor("$c.bg", ctx), "#000000");
+  assert.ok(warnings.includes(PEN_WARN.axes));
+});
+
 test("pen: números hostiles acotados (1e308 no llega a Infinity) y el pegado sigue siendo válido", () => {
   assert.equal(num(1e308), PEN_MAX_ABS);
   assert.equal(num(-1e308), -PEN_MAX_ABS);

@@ -7,7 +7,7 @@ import type { AgentRole } from "../../../core/agents/chat.ts";
 import { pageRoots } from "../../lib/doc.ts";
 import { useTray } from "../../services/attachments.ts";
 import { useEditor } from "../../state/store.ts";
-import { emptyContext, emptySuggestions, groupDescription, groupModeLine, type EmptyContext, type EmptyGroup, type EmptyIcon } from "./emptyChatModel.ts";
+import { emptyContext, emptySuggestions, emptyWelcome, groupDescription, groupModeLine, type EmptyContext, type EmptyGroup, type EmptyIcon } from "./emptyChatModel.ts";
 import type { Prefs } from "./prefs.ts";
 
 const ICONS: Record<EmptyIcon, LucideIcon> = {
@@ -23,16 +23,17 @@ const fillComposer = (text: string) => window.dispatchEvent(new CustomEvent("jav
  * Chat vacío (spec 009 · A). Con `group` (modo grupo del compositor, spec 021) describe el lanzamiento en grupo: línea de
  * modo propia, sin ideas de un solo agente (el lanzador ya ocupa el compositor) y pistas de teclado del lanzador (sin ⇧Tab).
  */
-export function EmptyChat({ role, prefs, setPrefs, group = null }: { role: AgentRole; prefs: Prefs; setPrefs: (patch: Partial<Prefs>) => void; group?: EmptyGroup | null }) {
+export function EmptyChat({ role, prefs, setPrefs, deck = false, group = null }: { role: AgentRole; prefs: Prefs; setPrefs: (patch: Partial<Prefs>) => void; deck?: boolean; group?: EmptyGroup | null }) {
   const providers = useEditor((s) => s.providers);
   const doc = useEditor((s) => s.doc);
   const pageId = useEditor((s) => s.pageId);
   const selection = useEditor((s) => s.selection);
   const none = providers.length > 0 && providers.every((p) => !p.available);
 
-  const ctx = useMemo(() => emptyContext({ doc, pageId, selection, withSelection: prefs.withSelection, role }), [doc, pageId, selection, prefs.withSelection, role]);
+  const welcome = emptyWelcome(role, !group && prefs.settings[prefs.provider].permissions.level === "read");
+  const ctx = useMemo(() => emptyContext({ doc, pageId, selection: deck ? [] : selection, withSelection: prefs.withSelection, role }), [doc, pageId, selection, prefs.withSelection, role, deck]);
   // Tres ideas, como el diseño (Pen · «Ideas»): el resto del panel queda para el compositor sin desplazar nada.
-  const ideas = useMemo(() => emptySuggestions(ctx, role).slice(0, 3), [ctx, role]);
+  const ideas = useMemo(() => emptySuggestions(ctx, welcome.ideas).slice(0, 3), [ctx, welcome.ideas]);
   const ideasKey = ideas.map((i) => i.prompt).join("|");
   const rounds = prefs.review;
 
@@ -42,14 +43,8 @@ export function EmptyChat({ role, prefs, setPrefs, group = null }: { role: Agent
         {/* Pen · «Agent Hero»: marca en relieve, título y descripción; arriba del panel, no centrado. */}
         <header className="jav-chat-hero">
           <span aria-hidden className="jav-chat-logo">J</span>
-          <h2 className="jav-chat-title">¿Qué diseñamos hoy?</h2>
-          <p className="jav-chat-lede">
-            {group
-              ? groupDescription(group.mode)
-              : role === "critic"
-                ? "El Crítico revisa con capturas y no edita nada."
-                : "Describe lo que necesitas y el agente lo construye en el lienzo."}
-          </p>
+          <h2 className="jav-chat-title">{welcome.title}</h2>
+          <p className="jav-chat-lede">{group ? groupDescription(group.mode) : welcome.description}</p>
           {group && <GroupModeLine group={group} />}
         </header>
 
@@ -61,7 +56,9 @@ export function EmptyChat({ role, prefs, setPrefs, group = null }: { role: Agent
 
         <section aria-label="Contexto" className="jav-empty-context">
           <ContextChip ctx={ctx} elements={pageRoots(doc, pageId).length} onInclude={() => setPrefs({ withSelection: true })} />
-          {!group && <ModeLine role={role} rounds={rounds} />}
+          {!group && (welcome.mode
+            ? <p className="jav-mode-line">{welcome.mode}</p>
+            : <ModeLine role={role} rounds={rounds} />)}
         </section>
 
         {!group && (

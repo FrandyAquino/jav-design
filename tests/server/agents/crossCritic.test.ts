@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { AgentProvider, AgentRole, ChatThread } from "../../../src/core/agents/chat.ts";
+import { profileView } from "../../../src/core/agents/apiProfiles.ts";
 import { CRITERIA } from "../../../src/core/agents/critique.ts";
 import { criticProviderFor, crossCriticSettings, otherFamily, parseSettings } from "../../../src/core/agents/settings.ts";
 import { READ_TOOLS } from "../../../src/core/agents/tools.ts";
@@ -31,9 +33,9 @@ class TestRunner extends AgentRunner {
   }
 }
 
-async function withRunner(bins: AgentRunnerOptions["bins"], fn: (runner: TestRunner) => Promise<void>) {
+async function withRunner(bins: AgentRunnerOptions["bins"], fn: (runner: TestRunner) => Promise<void>, api?: AgentRunnerOptions["api"]) {
   const dir = await mkdtemp(join(tmpdir(), "jav-cross-"));
-  const runner = new TestRunner(dir, { port: 4573, mcp, bins, context: async () => ({ docId: "d1", docName: "App", selection: [] }) });
+  const runner = new TestRunner(dir, { port: 4573, mcp, bins, api, context: async () => ({ docId: "d1", docName: "App", selection: [] }) });
   try {
     await fn(runner);
   } finally {
@@ -132,6 +134,77 @@ test("sin la otra familia instalada, el Crítico es del mismo proveedor; `same` 
     const thread = await runner.send({ provider: "codex", prompt: "x", review: 1, settings: { criticProvider: "same" } });
     await runner.end(thread, "Hecho.");
     assert.equal(runner.launched.at(-1)!.provider, "codex");
+  });
+});
+
+test("Codex: la disponibilidad del diseñador y las rondas delimitan los lanzamientos", async () => {
+  for (const claude of [null, both.claude]) {
+    await withRunner({ claude, codex: null }, async runner => {
+      await assert.rejects(runner.send({ provider: "codex", prompt: "x", review: 1 }), /instalado|disponible/i);
+      assert.deepEqual(runner.launched, []);
+    });
+    for (const criticProvider of [undefined, "same", "other"] as const) {
+      for (const review of [0, 1]) {
+        await withRunner({ claude, codex: both.codex }, async runner => {
+          const thread = await runner.send({ provider: "codex", prompt: "x", settings: { criticProvider }, review });
+          await runner.end(thread, "Hecho.");
+          const critic = claude && criticProvider !== "same" ? "claude" : "codex";
+          assert.deepEqual(runner.launched.map(t => [t.role, t.provider, t.bin]), [
+            ["designer", "codex", both.codex],
+            ...(review ? [["critic", critic, critic === "claude" ? both.claude : both.codex]] : []),
+          ]);
+          assert.equal(thread.settings?.criticProvider, criticProvider);
+        });
+      }
+    }
+  }
+});
+
+test("Codex reanudado con same descarta la sesión previa de Claude y vuelve a usar solo la de Codex", async () => {
+  await withRunner(both, async runner => {
+    const thread = await runner.send({ provider: "codex", prompt: "x", review: 1 });
+    thread.sessions.designer = "codex-designer";
+    await runner.end(thread, "Hecho.");
+    thread.sessions.critic = "claude-critic";
+    await runner.end(thread, "VEREDICTO: APROBADO");
+    assert.equal(thread.criticProvider, "claude");
+    runner.launched.length = 0;
+    const next = { threadId: thread.id, provider: "codex", prompt: "y", review: 1, settings: { criticProvider: "same" } } as const;
+    await runner.send(next);
+    assert.ok(runner.launched[0]!.args.includes("codex-designer"));
+    await runner.end(thread, "Hecho.");
+    assert.equal(thread.sessions.critic, undefined);
+    assert.equal(thread.criticProvider, undefined);
+    assert.ok(!runner.launched[1]!.args.includes("resume"));
+    thread.sessions.critic = "codex-critic";
+    await runner.end(thread, "VEREDICTO: APROBADO");
+    await runner.send(next);
+    await runner.end(thread, "Hecho.");
+    assert.equal(runner.launched.at(-1)!.args.at(-2), "codex-critic");
+    assert.deepEqual(runner.launched.map(t => t.bin), Array(4).fill(both.codex));
+  });
+});
+
+test("un perfil API llamado Codex conserva su destino en la crítica incluso con ambos CLI y other", async () => {
+  const profile = profileView({
+    id: "p-aaaaaaaaaa", label: "Codex", kind: "openai-compatible", model: "modelo", baseUrl: "http://127.0.0.1:11434/v1",
+  }, false);
+  const turns: [AgentRole, string][] = [];
+  await withRunner(both, async runner => {
+    const settled = once(runner, "settled", { signal: AbortSignal.timeout(3000) });
+    await runner.send({ provider: "api", prompt: "x", settings: { model: profile.id, criticProvider: "other" }, review: 1 });
+    await settled;
+    assert.deepEqual(turns, [["designer", profile.id], ["critic", profile.id]]);
+    assert.deepEqual(runner.launched, []);
+  }, {
+    profiles: () => [profile],
+    resolveProfileId: id => id === profile.id ? id : null,
+    forget: () => {},
+    async run(input, emit) {
+      turns.push([input.role, input.profileId]);
+      emit({ type: "text", text: input.role === "critic" ? "VEREDICTO: APROBADO" : "Hecho" });
+      emit({ type: "message_end" });
+    },
   });
 });
 

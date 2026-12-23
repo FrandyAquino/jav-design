@@ -1,10 +1,11 @@
 import { isPenClipboardHtml } from "../../core/pen/penClipboard.ts";
+import { checkPenTree } from "../../core/pen/penLimits.ts";
 import type { NodeInput } from "../../core/model/schema.ts";
 import { convertPenPasteInWorker } from "../services/figClient.ts";
-import { sendOps, showError } from "../services/net.ts";
+import { sendPenEdit, showError } from "../services/net.ts";
 import { penReasonOf, runPenPasteJob, type PenPasteJob, type PenPasteResult } from "../services/penPaste.ts";
-import { pasteFigma, pasteToast, type PasteSource } from "./importFig.ts";
-import { penDirFromFiles, penImagesSummary, planPenImageUpdates, readPenImageFolder, stableJson, type PenDirHandle, type PenFolderResult } from "./penImages.ts";
+import { assignPasteIds, pasteFigma, pasteToast, type PasteSource } from "./importFig.ts";
+import { penDirFromFiles, penImagesSummary, planPenImageUpdates, readPenImageFolder, type PenDirHandle, type PenFolderResult } from "./penImages.ts";
 import { useEditor } from "./store.ts";
 import { pushToast } from "./toasts.ts";
 
@@ -21,18 +22,43 @@ export const PEN_PASTE: PasteSource = {
   group: "pen-paste",
   progress: "Pegando desde Pen…",
   announce: "Pegado desde Pen",
+  async insert(node, taken, docId, pageId) {
+    checkPenTree([node]);
+    const id = assignPasteIds(node, taken);
+    const warnings = await sendPenEdit(docId, pageId, { type: "pen:paste", node });
+    await waitForRoot(docId, pageId, id);
+    return warnings;
+  },
 };
-export const PEN_IMAGES_INTENT = "Imágenes de Pen";
 export const PEN_IMAGES_ACTION = "Elegir carpeta de imágenes";
 export const PEN_IMAGES_ERRORS = {
   noPicker: "Este navegador no deja elegir carpetas: abre Jav en Chrome, Edge, Firefox, Safari o la app de escritorio para cargar las imágenes de Pen.",
   folder: "No se pudo leer la carpeta elegida.",
-  moved: "Cambiaste de documento desde que pegaste: vuelve a él para cargar las imágenes de Pen.",
-  tooBig: "Las imágenes de Pen pesan demasiado para un solo cambio (más de 24 MB); elige imágenes más ligeras.",
+  moved: "Vuelve al documento y la página donde pegaste para cargar las imágenes de Pen.",
   none: "No se colocó ninguna imagen de Pen.",
 } as const;
-/** Lo que cabe en un mensaje del socket (que cierra a 25 MB). */
-const MAX_OPS_CHARS = 24 * 1024 * 1024;
+/** El acuse del commit y la publicación del árbol pueden llegar en cualquier orden. */
+function waitForRoot(docId: string, pageId: string, id: string): Promise<void> {
+  const ready = () => {
+    const s = useEditor.getState();
+    return s.docId !== docId || s.pageId !== pageId ||
+      s.doc?.pages.find(p => p.id === pageId)?.children.some(n => n.id === id);
+  };
+  if (ready()) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      unsubscribe();
+      reject(new Error("Se confirmó la inserción, pero no llegó la capa. Revisa el documento antes de volver a pegar."));
+    }, 15_000);
+    const unsubscribe = useEditor.subscribe((s, prev) => {
+      if (s.doc === prev.doc && s.pageId === prev.pageId && s.docId === prev.docId) return;
+      if (!ready()) return;
+      clearTimeout(timer);
+      unsubscribe();
+      resolve();
+    });
+  });
+}
 
 /** `text/html` del portapapeles si trae el atributo de Pen (no decodifica nada), o null. */
 export function pastedPenHtml(data: { getData(type: string): string }): string | null {
@@ -45,7 +71,7 @@ export async function convertPenPaste(html: string, at: { x: number; y: number }
   try {
     return runPenPasteJob({ html, at, ...(images ? { images } : {}) });
   } catch (err) {
-    throw new Error(penReasonOf(err));
+    throw new Error(penReasonOf(err), { cause: err });
   }
 }
 
@@ -59,6 +85,7 @@ export interface PenPasteSession {
   node: NodeInput;
   imageUrls: string[];
   docId: string | null;
+  pageId?: string;
   convert: PenPasteConverter;
 }
 
@@ -66,23 +93,24 @@ const imagesWord = (n: number) => (n === 1 ? "1 imagen sin cargar" : `${n} imág
 
 export const pastePen = async (html: string, at: { x: number; y: number }, convert: PenPasteConverter = convertPenPasteInWorker): Promise<void> => {
   let done: { at: { x: number; y: number }; res: PenPasteResult } | null = null;
-  await pasteFigma(html, at, async (h, a) => {
+  const target = await pasteFigma(html, at, async (h, a) => {
     const res = await convert({ html: h, at: a });
     done = { at: a, res };
     return res;
   }, PEN_PASTE);
   const ok = done as { at: { x: number; y: number }; res: PenPasteResult } | null;
-  // Sin id, el pegado no llegó a enviarse (error, cambio de página…): no hay dónde poner imágenes.
-  if (!ok || typeof ok.res.node.id !== "string" || ok.res.imageUrls.length === 0) return;
-  offerPenImages({ html, at: ok.at, node: ok.res.node, imageUrls: ok.res.imageUrls, docId: useEditor.getState().docId, convert }, ok.res.warnings);
+  if (!target || !ok || ok.res.imageUrls.length === 0) return;
+  offerPenImages({ html, at: ok.at, node: ok.res.node, imageUrls: ok.res.imageUrls, ...target, convert }, ok.res.warnings);
 };
 
 /** Sustituye el aviso del pegado (mismo grupo) por uno que también ofrece la carpeta de imágenes. */
 export function offerPenImages(session: PenPasteSession, warnings: readonly string[] = []): void {
   const names = new Set(session.imageUrls);
+  const state = useEditor.getState();
+  const here = session.docId === state.docId && (!session.pageId || session.pageId === state.pageId);
   pushToast({
-    message: `${PEN_PASTE.announce} · ${imagesWord(names.size)}`,
-    hint: "Elige la carpeta del .pen para verlas",
+    message: `${PEN_PASTE.announce}${here ? "" : " en la página de origen"} · ${imagesWord(names.size)}`,
+    hint: here ? "Elige la carpeta del .pen para verlas" : PEN_IMAGES_ERRORS.moved,
     ...(warnings.length ? { tip: pasteToast(warnings)?.tip } : {}),
     tone: "info",
     actions: [{ label: PEN_IMAGES_ACTION, run: () => void choosePenImageFolder(session) }],
@@ -171,17 +199,18 @@ export async function applyPenImages(session: PenPasteSession, folder: PenFolder
     return;
   }
   const state = useEditor.getState();
-  if (!state.doc || state.docId !== session.docId) {
+  if (!state.doc || !state.docId || state.docId !== session.docId || (session.pageId && session.pageId !== state.pageId)) {
     showError(PEN_IMAGES_ERRORS.moved);
     return;
   }
   const plan = planPenImageUpdates(session.node, res.node, state.doc);
   if (plan.ops.length > 0) {
-    if (stableJson(plan.ops).length > MAX_OPS_CHARS) {
-      showError(PEN_IMAGES_ERRORS.tooBig);
+    try {
+      await sendPenEdit(state.docId, state.pageId, { type: "pen:images", rootId: session.node.id!, updates: plan.ops });
+    } catch (err) {
+      showError(err instanceof Error ? err.message : PEN_IMAGES_ERRORS.none);
       return;
     }
-    sendOps(plan.ops, PEN_IMAGES_INTENT);
     // Un segundo «Elegir carpeta» parte de lo que se acaba de enviar (con los mismos ids).
     copyIds(session.node, res.node);
     session.node = res.node;

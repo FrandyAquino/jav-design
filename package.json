@@ -10,8 +10,8 @@
   },
   "scripts": {
     "dev": "concurrently -k -n server,editor -c magenta,cyan \"JAV_DEV=1 tsx watch src/server/main.ts\" \"vite\"",
-    "build": "vite build",
-    "start": "vite build && tsx src/server/main.ts",
+    "build": "vite build && tsx scripts/build-mcp.ts",
+    "start": "vite build && tsx src/server/main.ts --prepare-mcp",
     "server": "tsx src/server/main.ts",
     "mcp": "tsx src/server/mcp.ts",
     "cli": "node bin/jav.mjs",

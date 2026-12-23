@@ -15,6 +15,7 @@ import { overflowPatch } from "../model/overflow.ts";
 import type { Align, Justify, Size } from "../model/types.ts";
 import { isObj, num, penBool, penEnabled, penNum, penStr, type PenCtx, type PenObj } from "./penShared.ts";
 import type { PenLayoutMode, PenSizingSpec } from "./penTypes.ts";
+import { PEN_CONVERT_LIMITS } from "./penLimits.ts";
 
 /** Layout del padre visto por un hijo: `null` = raíz o grupo (se coloca con x/y). */
 export type PenParentLayout = PenLayoutMode | null;
@@ -22,7 +23,7 @@ export type PenParentLayout = PenLayoutMode | null;
 /** Tope de tamaños y espaciados (dato hostil: nada de cajas de 1e9 px). */
 const MAX_SIZE = 100_000;
 /** Hijos que se miran para calcular `fit_content` (el orquestador ya acota el total de capas). */
-const MAX_FIT_CHILDREN = 2000;
+const MAX_FIT_CHILDREN = PEN_CONVERT_LIMITS.maxNodes;
 
 export const isFlow = (parent: PenParentLayout): boolean => parent === "horizontal" || parent === "vertical";
 
@@ -97,6 +98,14 @@ function sides(p: NodeInput["padding"] | undefined): [number, number, number, nu
 }
 
 type Axis = "width" | "height";
+
+/** Un vector de Jav necesita una caja numérica incluso cuando en Pen llena el eje cruzado. */
+export function vectorExtent(parent: NodeInput | undefined, axis: Axis): number | undefined {
+  const outer = parent?.[axis];
+  if (!parent || typeof outer !== "number" || parent.layout !== (axis === "width" ? "vertical" : "horizontal")) return;
+  const [top, right, bottom, left] = sides(parent.padding);
+  return Math.max(0, outer - (axis === "width" ? left + right : top + bottom));
+}
 
 /**
  * Tamaño de un hijo en `axis` como lo ve el `fit_content` de su padre: `"fill"` (no cuenta), un número, o

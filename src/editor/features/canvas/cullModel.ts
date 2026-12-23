@@ -486,7 +486,7 @@ export function rootIndex(roots: readonly JavNode[]): RootLookup {
  * cambia nada. Seleccionar o pasar por encima de lo que se ve no tiene por qué volver a pintar el lienzo entero (F6).
  * Memoizada por identidad de las entradas: el store la llama en cada cambio y buscar raíces recorre los subárboles.
  */
-export function createInteractionPins() {
+export function createInteractionPins(includeVisible = false) {
   let last: { selection: readonly string[]; hover: string | null; rootOf: RootLookup; bounds: ReadonlyMap<string, PaintBounds>; keep: ReadonlySet<string>; inner: WorldBox } | null = null;
   let key = "";
   return (selection: readonly string[], hover: string | null, rootOf: RootLookup, bounds: ReadonlyMap<string, PaintBounds>, keep: ReadonlySet<string>, inner: WorldBox): string => {
@@ -495,7 +495,10 @@ export function createInteractionPins() {
     const out = new Set<string>();
     for (const id of hover ? [...selection, hover] : selection) {
       const r = rootIdOf(rootOf, id);
-      if (!r || out.has(r) || keep.has(r)) continue;
+      if (!r || out.has(r)) continue;
+      // En vista lejana también hay que restituir las hojas de una raíz ya visible.
+      if (includeVisible && (id !== hover || selection.includes(id))) { out.add(r); continue; }
+      if (keep.has(r)) continue;
       const b = bounds.get(r);
       if (b === undefined || (b !== "empty" && intersects(b, inner))) continue;
       out.add(r);

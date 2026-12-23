@@ -16,9 +16,43 @@ Los siguientes bancos miden el trabajo local sin inferencia del proveedor.
 
 La [verificación de entrega](../agents/delivery-verification.md) exige que ambos roles reciban la evidencia de la revisión correspondiente. Una imagen de referencia o una captura de detalle no sustituye la captura de la raíz.
 
-## Autoguardado de ediciones consecutivas
+## Pegado de Pen
+
+El worker valida por separado el árbol copiado y el traducido. El presupuesto de 10.000 capas permite medir todos los hijos al ajustar el tamaño y buscar imágenes en el árbol completo. Al recomponer una carpeta se consulta el índice inmutable de la revisión. Para lotes con muchos iconos, `warnIcons` indexa los ids directos en una pasada y mantiene el resolvedor de instancias para los overrides.
+
+`tests/server/editor/penMessages.test.ts` recorre el pegado de 20 secciones con 10.000 capas, la publicación del delta, Deshacer, Rehacer, edición y reapertura. También comprueba 60 imágenes, una revisión obsoleta, entradas inválidas y el tamaño final. El banco de píxeles requiere una referencia de Pen del mismo tamaño. Si la exportación reduce el lado mayor al máximo de 4.000 px, comprueba la representación a escala 1 en el lienzo antes de atribuir diferencias al conversor.
+
+## Vista lejana de ramas fijas
+
+En páginas grandes el primer montaje espera las dimensiones del viewport en el efecto de layout, salvo solicitudes explícitas. Para un ajuste completo con todas las cajas conocidas, sin vista responsive ni edición provisional, `useCanvasView` adelanta el encuadre al mismo ciclo. Las ramas intrínsecas siguen la ruta de medición. La consulta de raíces conserva los márgenes y la histéresis existentes.
+
+A zoom de hasta 10 % con virtualización activa, `overviewModel.ts` reconoce filas de texto simple con tipografía uniforme, mismo origen horizontal y espaciado regular. Agrupa hasta 128 filas en texto preformateado, compensando el interlineado. Para rectángulos del mismo color opaco genera trazados SVG con un máximo de 128 rectángulos cada uno. Los planes se guardan por identidad inmutable de nodo. El padre conserva su geometría y su recorte. Se excluyen entre otros casos scroll, rotación, máscaras, auto layout, efectos incompatibles y texto variable. La contención CSS existente sigue siendo independiente de esta representación.
+
+La edición, la selección y los pedidos de montaje por id conservan la raíz detallada. Las capturas de región o página y los modos Interactuar, Desarrollo y responsive recuperan el render ordinario. El escenario temporal no habilita esta optimización. Para comparar, usar `localStorage["jav.overviewDetail"] = "off"` y recargar. Retirar la clave y recargar para volver al modo normal. `jav.virtualize = "off"` desactiva también esta ruta.
+
+Los [controles de la sexta ola](../audit/WAVE_6_RESULTS.md#s16) comparan marcado SSR y visibilidad por modelo. Para acreditar tiempos de apertura, pan, tipografía y píxeles se necesita una ejecución gráfica independiente.
+
+## Guardado con varios trabajadores
+
+El [banco de la quinta ola](../audit/WAVE_5_RESULTS.md#s14) separa la espera del turno de escritura, la cola de almacenamiento, las huellas, la escritura propia, la de otro documento y las sincronizaciones. Los tiempos se solapan. El residual de `flush` fuera de la escritura propia no mide el impacto causal de otro documento. No retirar una barrera de recuperación basándose solo en ese residual.
+
+## Presencia y contexto del equipo
+
+La presencia de lectura deriva destinos del índice por snapshot. El editor agrupa por frame, separa la geometría de los estados de actividad y solo modifica la petición de montaje cuando cambia el conjunto. Los límites de lecturas y la referencia de turno figuran en [equipos](sprint-16-teams.md). Para medir el resumen optativo usar `node --import tsx scripts/benchmark/teamContext.ts` y las [recetas de la cuarta ola](../audit/benchmarks/README.md). Separar llegada WS, proyección en memoria y pintura real. Las mediciones actuales cubren las dos primeras etapas.
+
+## Captura repetida de la selección
+
+`selectionCaptureCache.ts` conserva como máximo un PNG rápido de 5 MiB durante diez segundos desde el inicio de la captura, con referencia débil al documento. La clave exige el mismo snapshot, mundo materializado, documento, página, selección ordenada, región, escala y fondo. Al reutilizar se comprueban fuentes, viewport y CSS efectivo del rasterizador. Sus hojas están limitadas a dos millones de caracteres. Las mutaciones del mundo, cabecera y atributos ancestrales, el scroll interno y las cargas de fuentes invalidan la entrada. Solo se ignora el atributo `data-jav-containment` del mundo que el montaje temporal apaga y restaura. No ampliar esa excepción a los hijos.
+
+Se omite la reutilización con imágenes, contenido vivo, animaciones, recursos pendientes, avisos o rasterización de reserva. `localStorage["jav.captureFast"] = "off"` usa el camino canónico sin reutilización. Una captura válida se sube en cada envío. Al preparar los clones se revisa el presupuesto de 8 ms cada 128 elementos. Desde 512 elementos se cede también antes del segundo clonado y antes de serializar el SVG. La clonación nativa de una raíz y la serialización individual todavía pueden ocupar el hilo. Los ensayos de Node en [la tercera ola](../audit/WAVE_3_RESULTS.md) comprueban la lógica. La paridad de píxeles y las latencias de navegador siguen pendientes.
+
+## Guardado independiente al cerrar
 
 Si se edita el mismo documento durante una escritura, el estado sigue pendiente hasta que se publique la revisión nueva. Si ya venció su temporizador de autoguardado, `flush()` también espera esa escritura en cola. Las pruebas controlan el temporizador de 250 ms y comprueban el estado y el contenido real del archivo en ambos órdenes.
+
+`DocStore.flush()` recoge los documentos pendientes al empezar, espera los borrados y las escrituras en curso y respeta la cola propia de cada documento. Guarda hasta dos documentos independientes por tanda para acotar la memoria y solapar esperas de disco. Espera también la escritura del estado de navegación. Si falla una publicación, devuelve un `AggregateError` con los identificadores y causas después de atender los demás archivos. Una escritura fallida conserva la edición pendiente. Reintentar vuelve a guardar esa revisión, sin ejecutar operaciones de nuevo.
+
+El servidor espera la finalización tanto de `store.flush()` como de `agents.save()`. Informa de cada rama rechazada y sale con código 1 si falló alguna. Esto protege los demás proyectos. El archivo que no se pudo escribir aún puede perder sus cambios en memoria al salir. Las pruebas de `tests/server/storage/documents.test.ts` cubren fallos múltiples, borrado, espera de escritura y edición durante el guardado. Para las pruebas de cierre en proceso y conflicto externo, consultar `docs/audit/benchmarks/README.md`.
 
 ## Apertura del navegador integrado
 
@@ -27,6 +61,10 @@ La primera vista de escritorio se envía antes de confirmar la apertura, aunque 
 En el escenario `--browser-session` del [arnés nativo](sprint-07-distribution.md#perfil-del-navegador-integrado) se exige una sola navegación al documento de prueba entre la primera visita, el cierre del panel, la reapertura y la captura.
 
 ## Inicio y línea de tiempo
+
+En la primera visita a Inicio, `App` omite el árbol de Canvas, la cabecera y los paneles. Las miniaturas siguen la ruta acotada de Inicio. Se mantiene `CaptureStage` disponible para una petición explícita. La shell anuncia `data-jav-capture-only` al recibir el documento. Una captura de la página activa sin mundo visible utiliza el mismo escenario temporal que una página oculta y se libera también al cancelar. Las fuentes se preparan al montar el escenario con la revisión vigente. El plazo de fuentes incluye resolver el catálogo cuando corresponda.
+
+Entrar por IDE, archivo explícito o `?view=editor` conserva su flujo. Abrir un proyecto diferente espera la identidad de su snapshot. Una vez montado, el editor sigue inerte bajo Inicio al volver y conserva cámara, selección local y borradores. Las pruebas de Node de `homeMount.test.ts` y `captureRequest.test.ts` cubren la composición y la cancelación. No acreditan interacción, raster ni tiempo hasta poder editar en pantalla.
 
 La pantalla en `src/editor/features/home/` solicita `getHomeSummary` al recibir el listado del editor. Los cambios de búsqueda, intervalo y selección son locales. La galería monta 24 proyectos por tanda. La línea de tiempo monta hasta tres grupos con un máximo de cuatro portadas por pila y conserva la selección durante la navegación por teclado. Las miniaturas mantienen su caché de 6 MiB y el límite de dos solicitudes simultáneas. El editor usa Inter Tight local en esta pantalla.
 

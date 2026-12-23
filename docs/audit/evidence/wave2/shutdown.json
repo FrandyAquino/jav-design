@@ -1,0 +1,132 @@
+{
+  "before": [
+    {
+      "id": "tmxuqk4ne",
+      "ignore": false,
+      "busyAfter5100": false,
+      "settledMs": 3.301541000000043,
+      "remaining": false
+    },
+    {
+      "id": "tmxuqkauu",
+      "ignore": true,
+      "busyAfter5100": true,
+      "settledMs": 7202.4275,
+      "remaining": false
+    }
+  ],
+  "after": [
+    {
+      "id": "tmxurmh8a",
+      "ignore": false,
+      "busyAfter5100": false,
+      "settledMs": 9.222333000000162,
+      "remaining": false
+    },
+    {
+      "id": "tmxurmod8",
+      "ignore": true,
+      "busyAfter5100": false,
+      "settledMs": 1505.6504170000007,
+      "remaining": false
+    }
+  ],
+  "server": {
+    "code": 0,
+    "elapsedMs": 3315.946667,
+    "paused": true,
+    "queueLength": 1,
+    "childExited": true
+  },
+  "wave1": [
+    {
+      "name": "ok",
+      "attempt": 0,
+      "up": true,
+      "exit": 0,
+      "signal": null,
+      "events": [],
+      "documents": [
+        true,
+        true
+      ],
+      "phases": [],
+      "diagnostic": false,
+      "mentionsInvalidId": false
+    },
+    {
+      "name": "chat-first",
+      "attempt": 0,
+      "up": true,
+      "exit": 1,
+      "signal": null,
+      "events": [
+        "chat",
+        "documento"
+      ],
+      "documents": [
+        false,
+        true
+      ],
+      "phases": [],
+      "diagnostic": true,
+      "mentionsInvalidId": false
+    },
+    {
+      "name": "doc-first",
+      "attempt": 0,
+      "up": true,
+      "exit": 1,
+      "signal": null,
+      "events": [
+        "documento",
+        "chat"
+      ],
+      "documents": [
+        false,
+        true
+      ],
+      "phases": [],
+      "diagnostic": true,
+      "mentionsInvalidId": false
+    },
+    {
+      "name": "reload",
+      "attempt": 0,
+      "up": true,
+      "exit": 0,
+      "signal": null,
+      "events": [],
+      "documents": [
+        false,
+        false
+      ],
+      "phases": [
+        "interrupted",
+        "interrupted"
+      ],
+      "originalIntact": true,
+      "diagnostic": true,
+      "mentionsInvalidId": true
+    },
+    {
+      "name": "reload",
+      "attempt": 1,
+      "up": true,
+      "exit": 0,
+      "signal": null,
+      "events": [],
+      "documents": [
+        false,
+        false
+      ],
+      "phases": [
+        "interrupted",
+        "interrupted"
+      ],
+      "originalIntact": true,
+      "diagnostic": true,
+      "mentionsInvalidId": true
+    }
+  ]
+}

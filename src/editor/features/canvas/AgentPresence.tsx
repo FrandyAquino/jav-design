@@ -1,10 +1,13 @@
-import { isTeamPresence } from '../../lib/teamPresenceIdentity.ts';
+import { presenceLabel } from '../../lib/teamPresenceIdentity.ts';
+import { stopTeamFollow, useTeams } from '../../state/teams.ts';
+import { latestFollowAction, ordinaryTeamMember } from '../teams/teamModel.ts';
+import { trackTeamFollow } from '../teams/teamFollow.ts';
 import { MIN_ZOOM } from "../../lib/camera.ts";
 import { prefersReducedMotion as reduceMotion } from "../../state/editorPreferences.ts";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { agentLabel, type ChatThread } from "../../../core/agents/chat.ts";
 import { nodeEl, rectIn, type ScreenRect } from "../../lib/dom.ts";
-import { useEditor, type AgentPresence } from "../../state/store.ts";
+import { useEditor, type AgentPresence, type EditorState } from "../../state/store.ts";
 import { observeCanvas } from "./observeCanvas.ts";
 import { pageOf } from "../../../core/model/pages.ts";
 import type { JavDocument } from "../../../core/model/types.ts";
@@ -15,8 +18,6 @@ export const LIVE_MS = 9000;
 /** Si tocaste el canvas hace menos de esto, la cámara no te quita el control. */
 const USER_GRACE_MS = 3000;
 const LOOK_ACTIONS = new Set(["Mirando", "Capturando", "Buscando", "Revisando variables"]);
-/** Solo lo que cambia el lienzo mueve la cámara: mirar o capturar no debe arrastrarte a otro sitio. */
-const FOLLOW_ACTIONS = new Set(["Diseñando", "Importando kit", "Deshaciendo"]);
 
 /** Agentes del chat con un encargo en curso (con la misma firma que su presencia): siguen "vivos" mientras piensan. */
 function workingAgents(threads: Record<string, ChatThread>): Set<string> {
@@ -61,6 +62,7 @@ export function presencePage(doc: JavDocument | null, p: Pick<AgentPresence, "pa
 }
 
 interface Cursor {
+  id: string;
   agent: string;
   action: string;
   detail?: string;
@@ -106,7 +108,9 @@ export function AgentCursors({ viewportRef }: { viewportRef: RefObject<HTMLDivEl
       // Mientras el agente tenga un encargo en curso sigue vivo aunque tarde en su próxima llamada.
       const working = workingAgents(state.threads);
       const now = Date.now();
-      const alive = (p: AgentPresence) => working.has(p.agent) || now - p.at < LIVE_MS;
+      const workingHere = (p: AgentPresence) => !p.sessionId && working.has(p.agent);
+      const expiry = (p: AgentPresence) => p.sessionId && p.expiresAt ? p.expiresAt : p.at + LIVE_MS;
+      const alive = (p: AgentPresence) => workingHere(p) || now < expiry(p);
       const box = vp.getBoundingClientRect();
       const next: Cursor[] = [];
       let deadline: number | undefined;
@@ -116,23 +120,23 @@ export function AgentCursors({ viewportRef }: { viewportRef: RefObject<HTMLDivEl
           lastIds.current.delete(agent);
         }
       }
-      for (const p of Object.values(state.presence)) {
-        if (!alive(p) || p.frameId || isTeamPresence(p.agent, state.threads)) continue;
+      for (const [id, p] of Object.entries(state.presence)) {
+        if (!alive(p) || p.scan || p.frameId || p.frameTargets || ordinaryTeamMember(p, state.threads, useTeams.getState().teams)) continue;
         // Solo los agentes de la página activa; los demás se ven como punto en el panel de páginas.
         const page = presencePage(state.doc, p);
         if (page && page !== state.pageId) {
-          lastRect.current.delete(p.agent);
+          lastRect.current.delete(id);
           continue;
         }
-        const fading = !working.has(p.agent) && now - p.at >= LIVE_MS - 2500;
+        const fading = !workingHere(p) && now >= expiry(p) - 2500;
         // Con encargo en curso se revisa cada segundo si terminó (para empezar a desvanecerse).
-        const due = working.has(p.agent) ? now + 1000 : p.at + LIVE_MS - (fading ? 0 : 2500);
+        const due = workingHere(p) ? now + 1000 : expiry(p) - (fading ? 0 : 2500);
         deadline = Math.min(deadline ?? Infinity, due);
         const measured = p.nodeIds.length ? unionRect(p.nodeIds, box) : null;
-        if (measured) lastRect.current.set(p.agent, measured);
-        const r = measured ?? lastRect.current.get(p.agent);
+        if (measured) lastRect.current.set(id, measured);
+        const r = measured ?? lastRect.current.get(id);
         if (!r) continue;
-        next.push({ agent: p.agent, action: p.action, detail: p.detail, r, fading, instant: panning });
+        next.push({ id, agent: presenceLabel(p), action: p.action, detail: p.detail, r, fading, instant: panning });
       }
       const key = JSON.stringify(next);
       if (key !== last) {
@@ -147,7 +151,7 @@ export function AgentCursors({ viewportRef }: { viewportRef: RefObject<HTMLDivEl
   return (
     <>
       <GroupZoneOutlines viewportRef={viewportRef} />
-      {cursors.map((c) => <AgentCursor key={c.agent} cursor={c} />)}
+      {cursors.map((c) => <AgentCursor key={c.id} cursor={c} />)}
     </>
   );
 }
@@ -245,58 +249,52 @@ function useFollowAgent(viewportRef: RefObject<HTMLDivElement | null>, lastIds: 
   useEffect(() => {
     const vp = viewportRef.current;
     if (!vp) return;
-    const mark = () => (lastUser.current = Date.now());
+    const mark = () => {
+      lastUser.current = Date.now();
+      stopTeamFollow();
+    };
+    const keydown = (event: KeyboardEvent) => {
+      lastUser.current = Date.now();
+      if (event.key === "Escape") stopTeamFollow();
+    };
     vp.addEventListener("pointerdown", mark);
     vp.addEventListener("wheel", mark, { passive: true });
-    window.addEventListener("keydown", mark);
+    window.addEventListener("keydown", keydown);
     return () => {
       vp.removeEventListener("pointerdown", mark);
       vp.removeEventListener("wheel", mark);
-      window.removeEventListener("keydown", mark);
+      window.removeEventListener("keydown", keydown);
     };
   }, [viewportRef]);
 
   useEffect(() => {
     let anim = 0;
     let retry = 0;
-    const unsub = useEditor.subscribe((s, prev) => {
-      if (s.docId !== prev.docId || !s.follow) {
-        cancelAnimationFrame(anim);
-        cancelAnimationFrame(retry);
-      }
-      if (s.presence === prev.presence || !s.follow) return;
-      const latest = Object.values(s.presence).sort((a, b) => b.at - a.at)[0] as AgentPresence | undefined;
-      // Mirar, buscar o capturar no mueve la cámara (ni corta un seguimiento en curso).
-      if (!latest || latest.nodeIds.length === 0 || !FOLLOW_ACTIONS.has(latest.action)) return;
-      if (latest.docId && latest.docId !== s.docId) return;
-      const key = latest.nodeIds.join(",");
-      if (lastIds.current.get(latest.agent) === key) return;
-      const found = presencePage(s.doc, latest);
-      const page = found && s.doc?.pages.some((p) => p.id === found) ? found : s.pageId;
-      // Solo mirar (p. ej. «Capturando») en otra página no te saca de la tuya: la captura se hace fuera de pantalla.
-      // No se recuerda la clave, para seguirle si luego edita esos mismos nodos.
-      if (page !== s.pageId && LOOK_ACTIONS.has(latest.action)) return;
-      lastIds.current.set(latest.agent, key);
-      if (Date.now() - lastUser.current < USER_GRACE_MS) return;
+    const cancel = () => {
       cancelAnimationFrame(anim);
       cancelAnimationFrame(retry);
-      // Trabaja en otra página: se cambia a ella y después se centra cuando sus nodos estén en el DOM.
-      if (page !== s.pageId) s.setPage(page);
+    };
+    const move = (ids: string[], teamWrite?: EditorState["setCamera"], measured?: (ok: boolean) => void) => {
+      const { docId, pageId, setCamera } = useEditor.getState();
+      const write = teamWrite ?? setCamera;
       // La presencia llega antes que el documento actualizado: se reintenta unos frames hasta que
       // los nodos nuevos estén en el DOM (máx. ~1 s).
       let tries = 0;
       const attempt = () => {
         const cur = useEditor.getState();
         // Si mientras tanto cambiaste de página o de documento, o tocaste el canvas, se abandona.
-        if (!cur.follow || cur.docId !== s.docId || cur.pageId !== page || Date.now() - lastUser.current < USER_GRACE_MS) return;
+        if (cur.docId !== docId || cur.pageId !== pageId) return;
+        if (!teamWrite && (!cur.follow || Date.now() - lastUser.current < USER_GRACE_MS)) return;
         const vp = viewportRef.current;
-        if (!vp) return;
+        if (!vp) return measured?.(false);
         const box = vp.getBoundingClientRect();
-        const r = unionRect(latest.nodeIds, box);
+        const r = unionRect(ids, box);
         if (!r) {
           if (++tries < 60) retry = requestAnimationFrame(attempt);
+          else measured?.(false);
           return;
         }
+        measured?.(true);
         const margin = 48;
         const visible = r.x >= margin && r.y >= margin && r.x + r.w <= box.width - margin && r.y + r.h <= box.height - margin;
         if (visible) return;
@@ -309,25 +307,40 @@ function useFollowAgent(viewportRef: RefObject<HTMLDivElement | null>, lastIds: 
         const wy = (r.y + r.h / 2 - cam.y) / cam.zoom;
         const target = { zoom, x: box.width / 2 - wx * zoom, y: box.height / 2 - wy * zoom };
         cancelAnimationFrame(anim);
-        if (reduceMotion()) return useEditor.getState().setCamera(target);
+        if (reduceMotion()) return write(target);
         const from = { ...cam };
         const start = performance.now();
         const step = (t: number) => {
           // Si el usuario toca el canvas a mitad, se detiene.
-          if (Date.now() - lastUser.current < 50) return;
+          if (!teamWrite && Date.now() - lastUser.current < 50) return;
           const p = Math.min(1, (t - start) / 450);
           const e = p < 0.5 ? 4 * p * p * p : 1 - (-2 * p + 2) ** 3 / 2;
-          useEditor.getState().setCamera({ x: from.x + (target.x - from.x) * e, y: from.y + (target.y - from.y) * e, zoom: from.zoom + (target.zoom - from.zoom) * e });
+          write({ x: from.x + (target.x - from.x) * e, y: from.y + (target.y - from.y) * e, zoom: from.zoom + (target.zoom - from.zoom) * e });
           if (p < 1) anim = requestAnimationFrame(step);
         };
         anim = requestAnimationFrame(step);
       };
       retry = requestAnimationFrame(attempt);
+    };
+    const unsubscribeTeam = trackTeamFollow(cancel, move);
+    const unsub = useEditor.subscribe((s, prev) => {
+      if (useTeams.getState().following) return;
+      if (s.docId !== prev.docId || !s.follow) cancel();
+      if (s.presence === prev.presence || !s.follow) return;
+      const changed = latestFollowAction(s, prev.presence, useTeams.getState().teams, lastIds.current);
+      if (!changed) return;
+      const { id, entry: latest, key } = changed;
+      const found = presencePage(s.doc, latest);
+      const page = found && s.doc?.pages.some((p) => p.id === found) ? found : s.pageId;
+      lastIds.current.set(id, key);
+      if (Date.now() - lastUser.current < USER_GRACE_MS) return;
+      cancel();
+      if (page !== s.pageId) s.setPage(page);
+      move(latest.nodeIds);
     });
     return () => {
       unsub();
-      cancelAnimationFrame(anim);
-      cancelAnimationFrame(retry);
+      unsubscribeTeam();
     };
   }, [viewportRef, lastIds]);
 }

@@ -1,15 +1,20 @@
+import { ActivityJournal } from "./activityJournal.ts";
+import type { CommitReceipt, JournalMessage } from "../../core/agents/activityJournal.ts";
+import type { TeamPresence, TeamState } from "../../core/agents/team.ts";
+import { EDITOR_SIGNATURE } from "../../core/agents/signature.ts";
+import { treeIndex } from "../../core/model/treeIndex.ts";
 import { ThreadPublisher } from "./threadPublisher.ts";
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { EditorContextScope, EditorView } from '../collaboration/context.ts';
 import { randomUUID } from "node:crypto";
 import { HumanPresence } from '../collaboration/presence.ts';
-import { MAX_PENDING_CAPTURES } from "../../core/editorProtocol.ts";
+import { MAX_PENDING_CAPTURES, presenceSessionId, type PresenceEntry } from "../../core/editorProtocol.ts";
 import type { WebSocket } from "ws";
 import { createDocumentDelta } from "../../core/operations/documentDelta.ts";
 import type { JavDocument } from "../../core/model/types.ts";
 import type { EditorBridge } from "../api/rpc.ts";
 import { canvasChanges } from "../../core/agents/canvasChanges.ts";
-import type { DiagnosticCommit, DiagnosticDelta, DiagnosticStage, FrameObservation } from "../../core/agents/diagnosticEvents.ts";
+import type { DiagnosticCommit, DiagnosticDelta, DiagnosticRevision, DiagnosticStage, FrameObservation } from "../../core/agents/diagnosticEvents.ts";
 import type { CommittedEvent, DocStore } from "../storage/documents.ts";
 
 /** Lo máximo que se encola para un editor suspendido antes de cortarlo (no acumula documentos sin fin). */
@@ -18,6 +23,10 @@ const MAX_BUFFERED = 32 * 1024 * 1024;
 interface DocumentClient {
   /** Pidió `doc:subscribe` protocol 1: recibe `doc:delta` en vez de snapshots. */
   incremental: boolean;
+  scans?: boolean;
+  timeline?: boolean;
+  session?: string;
+  docId?: string;
   /** Última revisión enviada a este cliente (null: necesita snapshot). */
   revision: number | null;
 }
@@ -112,6 +121,8 @@ export class EditorHub {
   private nativeEditors = new Set<WebSocket>();
   private clients = new Map<WebSocket, DocumentClient>();
   private revision = 0;
+  /** La lista de proyectos puede cambiar sin invalidar las capas del documento activo. */
+  private contentRevision = 0;
   /** Una sola base compartida para los deltas, no un documento por editor y revisión. */
   private published: { id: string; revision: number; doc: JavDocument } | null = null;
   private pending = new Map<number, PendingRequest>();
@@ -120,24 +131,84 @@ export class EditorHub {
   private reqSeq = 0;
   private scheduled = false;
 
+  private journal: ActivityJournal;
+  private receipt?: CommitReceipt;
+  private proposals = new WeakMap<JavDocument, {
+    receipt?: (observed: DiagnosticRevision) => DiagnosticCommit | undefined;
+    sessionId?: string;
+  }>();
+  get activitySession() { return this.journal.session; }
+
+  private newJournal() {
+    return new ActivityJournal(this.store.active, (message: JournalMessage) => {
+      const data = JSON.stringify(message);
+      for (const [ws, client] of this.clients) {
+        if (client.timeline && client.session === message.session) this.send(ws, data);
+      }
+    });
+  }
+
+  private syncJournal(ws: WebSocket, client: DocumentClient) {
+    if (!client.timeline || client.docId !== this.journal.docId || client.session === this.journal.session) return;
+    if (this.send(ws, JSON.stringify(this.journal.snapshot()))) client.session = this.journal.session;
+  }
+
+  /** Un candidato descartado por CAS o por no cambiar nada nunca se publica como commit. */
+  traceProposal(next: JavDocument, receipt?: (observed: DiagnosticRevision) => DiagnosticCommit | undefined, external?: unknown) {
+    this.proposals.set(next, { receipt, sessionId: presenceSessionId(external) });
+  }
+
+  private committed(event: CommittedEvent) {
+    if (event.docId !== this.journal.docId || event.agent === EDITOR_SIGNATURE) return;
+    const proposal = this.proposals.get(event.next);
+    this.proposals.delete(event.next);
+    const activity = this.store.activity.at(-1);
+    this.journal.commit(event.agent, this.store.headRevision(event.docId), activity?.nodeIds ?? [], activity?.pageId, proposal?.sessionId);
+    if (!proposal?.receipt || event.via !== "commit") return;
+    const proof = proposal.receipt({ documentKey: this.journal.session, revision: this.revision });
+    if (!proof) return;
+    const before = treeIndex(event.prev), after = treeIndex(event.next);
+    const inserted = activity?.nodeIds.filter(id => !before.node(id) && after.node(id)).slice(0, 12) ?? [];
+    this.receipt = { proof, inserted };
+  }
+
+  publishPresence(entry: PresenceEntry) {
+    this.journal.presence(entry);
+    this.broadcast({ type: "presence", entry });
+  }
+
+  publishTeam(state: TeamState, presence: TeamPresence[]) {
+    this.journal.team(state, presence);
+    this.broadcast({ type: "team:state", state, presence });
+  }
+
   constructor(private store: DocStore, private readonly listDocuments = () => store.list()) {
+    this.journal = this.newJournal();
+    store.on("committed", (event: CommittedEvent) => this.committed(event));
     store.on("change", (id: string) => {
       if (id !== store.active) return;
-      this.revision++;
+      this.receipt = undefined;
+      this.contentRevision = ++this.revision;
       this.scheduleDoc();
     });
     store.on("active", () => {
+      this.journal = this.newJournal();
+      this.proposals = new WeakMap();
+      if (store.activity) this.broadcast({ type: "activity:history", entries: store.activity.filter(e => e.docId === store.active) });
+      for (const client of this.clients.values()) { client.session = undefined; client.docId = undefined; }
       for (const [ws, pending] of this.diagnosticCommits) this.diagnosticUnavailable(ws, pending.marker, "superseded");
       this.diagnosticCommits.clear();
       this.diagnosticDocumentKey = randomUUID();
       this.humans.clearDocument();
       this.views.clear();
-      this.revision++;
+      this.receipt = undefined;
+      this.contentRevision = ++this.revision;
       this.published = null;
       this.scheduleDoc();
     });
     // Renombrar, duplicar o borrar otro documento: la lista viaja con el documento activo (delta vacío si no cambió).
     store.on("documents", () => {
+      this.receipt = undefined;
       this.revision++;
       this.scheduleDoc();
     });
@@ -239,16 +310,41 @@ export class EditorHub {
     for (const ws of this.editors) ws.terminate();
   }
 
-  subscribe(ws: WebSocket, protocol: number) {
+  subscribe(ws: WebSocket, protocol: number, scans?: number, timeline?: number) {
     const client = this.clients.get(ws);
-    if (client && protocol === 1) client.incremental = true;
+    if (client && protocol === 1) {
+      client.incremental = true;
+      client.scans = scans === 1;
+      client.timeline = client.scans && timeline === 1;
+      if (!client.timeline) client.session = undefined;
+      this.syncJournal(ws, client);
+    }
+  }
+
+  /** Los editores previos reciben solo la lectura final compatible. */
+  publishScan(entry: PresenceEntry, legacy?: PresenceEntry) {
+    this.journal.presence(entry);
+    const event = JSON.stringify({ type: "presence", entry });
+    const prior = legacy && JSON.stringify({ type: "presence", entry: legacy });
+    for (const [ws, client] of this.clients) {
+      const data = client.scans ? event : prior;
+      if (data) this.send(ws, data);
+    }
   }
 
   /** El cliente perdió el hilo de revisiones: se le manda un snapshot. */
   resync(ws: WebSocket) {
     const client = this.clients.get(ws);
-    if (client) client.revision = null;
+    if (client) { client.revision = null; client.session = undefined; }
     return this.sendDoc(ws, true);
+  }
+
+  /** El plan de imágenes se calculó sobre el árbol de esa revisión de la ventana de origen. */
+  matchesPenTarget(ws: WebSocket, docId: string, page: string, revision?: number) {
+    const view = this.views.get(ws);
+    return this.clients.has(ws) && docId === this.store.active &&
+      (!view || (!view.home && view.docId === docId && view.pageId === page)) &&
+      (revision === undefined || (revision >= this.contentRevision && revision <= (this.clients.get(ws)?.revision ?? -1)));
   }
 
   retrySave(ws: WebSocket, id: string, revision: number) {
@@ -367,12 +463,22 @@ export class EditorHub {
           ? peer.pageId : store.activePage(id);
         let snapshot = snapshots.get(page);
         if (snapshot === undefined) {
-          snapshot = JSON.stringify({ type: 'doc', id, page, revision, saveStatus, doc, documents });
+          snapshot = JSON.stringify({ type: 'doc', id, page, revision, saveStatus, doc, documents, activitySession: this.journal.session });
           snapshots.set(page, snapshot);
         }
         data = snapshot;
       }
-      if (this.send(target, data)) client.revision = revision;
+      // El comprobante solo acompaña a la publicación original de esa revisión.
+      // Un snapshot de reconexión o recuperación no prueba cuándo se vio el cambio.
+      if (this.receipt && client.timeline && client.session === this.journal.session && !forceSnapshot &&
+          client.revision !== null && client.revision < revision && this.receipt.proof.revision === revision) {
+        data = data.slice(0, -1) + ',"receipt":' + JSON.stringify(this.receipt) + '}';
+      }
+      if (this.send(target, data)) {
+        client.revision = revision;
+        client.docId = id;
+        this.syncJournal(target, client);
+      }
     }
     if (this.editors.size && (!ws || !this.published)) this.published = { id, revision, doc };
   }

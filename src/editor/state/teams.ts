@@ -1,10 +1,21 @@
 import { create } from 'zustand';
 import type { TeamPresence, TeamState } from '../../core/agents/team.ts';
 
+export interface TeamFollow {
+  teamId: string;
+  participantId: string;
+  generation: number;
+}
+
 export const useTeams = create<{
   teams: Record<string, TeamState>; presence: TeamPresence[]; pending: boolean;
+  following: TeamFollow | null;
   objective: string; correction: string; error: string; notice: string;
-}>(() => ({ teams: {}, presence: [], pending: false, objective: '', correction: '', error: '', notice: '' }));
+}>(() => ({ teams: {}, presence: [], following: null, pending: false, objective: '', correction: '', error: '', notice: '' }));
+
+export function stopTeamFollow() {
+  if (useTeams.getState().following) useTeams.setState({ following: null });
+}
 
 export function receiveTeam(state: TeamState, presence?: TeamPresence[]) {
   useTeams.setState(s => {

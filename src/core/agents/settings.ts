@@ -37,6 +37,8 @@ export interface AgentSettings {
    * (Claude ↔ Codex), porque un juez tiende a favorecer a su propia familia. Ausente = `other` si está instalada.
    */
   criticProvider?: CriticProviderPref;
+  /** Destino y modelo de la API al preparar el encargo. No contiene claves. */
+  apiTarget?: string;
 }
 
 export type CriticProviderPref = "same" | "other";
@@ -147,6 +149,8 @@ export function parseSettings(provider: AgentProvider, raw: unknown, legacyModel
   }
 
   const critic = input.criticProvider;
+  if (provider === "api" && input.apiTarget !== undefined &&
+      (typeof input.apiTarget !== "string" || !/^[a-f0-9]{64}$/.test(input.apiTarget))) throw new Error("Identificador de destino API inválido.");
   if (critic !== undefined && critic !== null && critic !== "same" && critic !== "other") throw new Error(`crítico desconocido "${String(critic).slice(0, 20)}"`);
 
   return {
@@ -155,6 +159,7 @@ export function parseSettings(provider: AgentProvider, raw: unknown, legacyModel
     plan: input.plan === true,
     permissions: { level, export: p.export === true, remoteImages: p.remoteImages === true, ...(p.assets === true ? { assets: true } : {}) },
     budgetUsd,
+    ...(provider === "api" && input.apiTarget ? { apiTarget: input.apiTarget } : {}),
     ...(critic === "same" || critic === "other" ? { criticProvider: critic } : {}),
   };
 }

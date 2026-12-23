@@ -1,0 +1,293 @@
+{
+  "qa": "qa-canvas-drag.ts --overview",
+  "version": "HeadlessChrome/159.0.0.0",
+  "base": "35f38d9a",
+  "checks": [
+    {
+      "name": "preserva el frame al presionar sobre su contenido",
+      "initial": true,
+      "candidate": true
+    },
+    {
+      "name": "mueve el frame completo",
+      "initial": true,
+      "candidate": true
+    },
+    {
+      "name": "contorno y frame permanecen unidos",
+      "initial": true,
+      "candidate": true
+    },
+    {
+      "name": "un clic sin arrastrar sigue eligiendo el hijo",
+      "initial": true,
+      "candidate": true
+    },
+    {
+      "name": "revisión ajena conserva la posición provisional",
+      "initial": true,
+      "candidate": true
+    },
+    {
+      "name": "soltar después del cambio ajeno guarda el movimiento",
+      "initial": true,
+      "candidate": true
+    },
+    {
+      "name": "un deshacer revierte solo el movimiento",
+      "initial": true,
+      "candidate": true
+    },
+    {
+      "name": "deshacer conserva el cambio ajeno",
+      "initial": true,
+      "candidate": true
+    },
+    {
+      "name": "Escape cancela sin guardar",
+      "initial": true,
+      "candidate": true
+    },
+    {
+      "name": "DPR 1 efectivo",
+      "initial": true,
+      "candidate": true
+    },
+    {
+      "name": "nw recibe el puntero sobre el mapa (DPR 1, 0°)",
+      "initial": false,
+      "candidate": true
+    },
+    {
+      "name": "n recibe el puntero sobre el mapa (DPR 1, 0°)",
+      "initial": false,
+      "candidate": true
+    },
+    {
+      "name": "ne recibe el puntero sobre el mapa (DPR 1, 0°)",
+      "initial": false,
+      "candidate": true
+    },
+    {
+      "name": "e recibe el puntero sobre el mapa (DPR 1, 0°)",
+      "initial": false,
+      "candidate": true
+    },
+    {
+      "name": "se recibe el puntero sobre el mapa (DPR 1, 0°)",
+      "initial": false,
+      "candidate": true
+    },
+    {
+      "name": "s recibe el puntero sobre el mapa (DPR 1, 0°)",
+      "initial": false,
+      "candidate": true
+    },
+    {
+      "name": "sw recibe el puntero sobre el mapa (DPR 1, 0°)",
+      "initial": false,
+      "candidate": true
+    },
+    {
+      "name": "w recibe el puntero sobre el mapa (DPR 1, 0°)",
+      "initial": false,
+      "candidate": true
+    },
+    {
+      "name": "acercar el puntero al tirador mantiene el mapa fijo (DPR 1, abierto=true)",
+      "initial": true,
+      "candidate": true
+    },
+    {
+      "name": "el mapa conserva posición y tamaño durante el gesto (DPR 1, abierto=true)",
+      "initial": true,
+      "candidate": true
+    },
+    {
+      "name": "se sigue al puntero antes de soltar (DPR 1, abierto=true)",
+      "initial": false,
+      "candidate": true
+    },
+    {
+      "name": "guarda −120/−60 px de se (DPR 1, abierto=true)",
+      "initial": false,
+      "candidate": true
+    },
+    {
+      "name": "conserva cámara y plegado manual (DPR 1, abierto=true)",
+      "initial": true,
+      "candidate": true
+    },
+    {
+      "name": "acercar el puntero al tirador mantiene el mapa fijo (DPR 1, abierto=false)",
+      "initial": true,
+      "candidate": true
+    },
+    {
+      "name": "el mapa conserva posición y tamaño durante el gesto (DPR 1, abierto=false)",
+      "initial": true,
+      "candidate": true
+    },
+    {
+      "name": "se sigue al puntero antes de soltar (DPR 1, abierto=false)",
+      "initial": false,
+      "candidate": true
+    },
+    {
+      "name": "guarda −120/−60 px de se (DPR 1, abierto=false)",
+      "initial": false,
+      "candidate": true
+    },
+    {
+      "name": "conserva cámara y plegado manual (DPR 1, abierto=false)",
+      "initial": true,
+      "candidate": true
+    },
+    {
+      "name": "clic libre navega en el minimapa (DPR 1)",
+      "initial": true,
+      "candidate": true
+    },
+    {
+      "name": "DPR 2 efectivo",
+      "initial": true,
+      "candidate": true
+    },
+    {
+      "name": "nw recibe el puntero sobre el mapa (DPR 2, 27°)",
+      "initial": false,
+      "candidate": true
+    },
+    {
+      "name": "n recibe el puntero sobre el mapa (DPR 2, 27°)",
+      "initial": false,
+      "candidate": true
+    },
+    {
+      "name": "ne recibe el puntero sobre el mapa (DPR 2, 27°)",
+      "initial": false,
+      "candidate": true
+    },
+    {
+      "name": "e recibe el puntero sobre el mapa (DPR 2, 27°)",
+      "initial": false,
+      "candidate": true
+    },
+    {
+      "name": "se recibe el puntero sobre el mapa (DPR 2, 27°)",
+      "initial": false,
+      "candidate": true
+    },
+    {
+      "name": "s recibe el puntero sobre el mapa (DPR 2, 27°)",
+      "initial": false,
+      "candidate": true
+    },
+    {
+      "name": "sw recibe el puntero sobre el mapa (DPR 2, 27°)",
+      "initial": false,
+      "candidate": true
+    },
+    {
+      "name": "w recibe el puntero sobre el mapa (DPR 2, 27°)",
+      "initial": false,
+      "candidate": true
+    },
+    {
+      "name": "acercar el puntero al tirador mantiene el mapa fijo (DPR 2, abierto=true)",
+      "initial": true,
+      "candidate": true
+    },
+    {
+      "name": "el mapa conserva posición y tamaño durante el gesto (DPR 2, abierto=true)",
+      "initial": true,
+      "candidate": true
+    },
+    {
+      "name": "se sigue al puntero antes de soltar (DPR 2, abierto=true)",
+      "initial": false,
+      "candidate": true
+    },
+    {
+      "name": "guarda −120/−60 px de se (DPR 2, abierto=true)",
+      "initial": false,
+      "candidate": true
+    },
+    {
+      "name": "conserva cámara y plegado manual (DPR 2, abierto=true)",
+      "initial": true,
+      "candidate": true
+    },
+    {
+      "name": "acercar el puntero al tirador mantiene el mapa fijo (DPR 2, abierto=false)",
+      "initial": true,
+      "candidate": true
+    },
+    {
+      "name": "el mapa conserva posición y tamaño durante el gesto (DPR 2, abierto=false)",
+      "initial": true,
+      "candidate": true
+    },
+    {
+      "name": "se sigue al puntero antes de soltar (DPR 2, abierto=false)",
+      "initial": false,
+      "candidate": true
+    },
+    {
+      "name": "guarda −120/−60 px de se (DPR 2, abierto=false)",
+      "initial": false,
+      "candidate": true
+    },
+    {
+      "name": "conserva cámara y plegado manual (DPR 2, abierto=false)",
+      "initial": true,
+      "candidate": true
+    },
+    {
+      "name": "clic libre navega en el minimapa (DPR 2)",
+      "initial": true,
+      "candidate": true
+    },
+    {
+      "name": "el gesto táctil inicia el resize sobre el mapa",
+      "initial": false,
+      "candidate": true
+    },
+    {
+      "name": "pointercancel restaura el tirador y conserva la posición del mapa",
+      "initial": true,
+      "candidate": true
+    },
+    {
+      "name": "reglas false en el fixture vacío",
+      "initial": true,
+      "candidate": true
+    },
+    {
+      "name": "ayuda y botones visibles y accesibles a 960 × 600 con ambos paneles y reglas=false",
+      "initial": false,
+      "candidate": true
+    },
+    {
+      "name": "reglas true en el fixture vacío",
+      "initial": true,
+      "candidate": true
+    },
+    {
+      "name": "ayuda y botones visibles y accesibles a 960 × 600 con ambos paneles y reglas=true",
+      "initial": false,
+      "candidate": true
+    },
+    {
+      "name": "sin errores JavaScript",
+      "initial": true,
+      "candidate": true
+    },
+    {
+      "name": "sin advertencias de sincronización React",
+      "initial": true,
+      "candidate": true
+    }
+  ],
+  "errors": []
+}

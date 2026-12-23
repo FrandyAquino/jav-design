@@ -1,6 +1,6 @@
 import { useDrawing } from "./drawing.ts";
 import { create } from "zustand";
-import type { DocumentSaveStatus } from "../../core/editorProtocol.ts";
+import type { DocumentSaveStatus, PresenceEntry } from "../../core/editorProtocol.ts";
 import type { ProviderCapabilities } from "../../core/agents/settings.ts";
 import type { AgentProvider, ChatThread, ProviderInfo } from "../../core/agents/chat.ts";
 import type { SkillError, SkillInfo } from "../../core/agents/skills.ts";
@@ -76,20 +76,9 @@ export interface ActivityEntry {
   pageId?: string;
 }
 
-export interface AgentPresence {
-  frameId?: string;
-  /** Frames que toca o mira el agente (el servidor ya los acota). */
-  frameIds?: string[];
-  /** Leyendo (mirar, capturar, buscar): los frames se muestran escaneándose. */
-  reading?: boolean;
-  expiresAt?: number;
-  agent: string;
-  /** "Mirando", "Capturando", "Diseñando"… */
-  action: string;
-  detail?: string;
-  nodeIds: string[];
-  docId: string;
-  pageId?: string;
+export interface AgentPresence extends PresenceEntry {
+  /** Número local de una sesión homónima. Nunca se envía como firma. */
+  slot?: number;
   /** Momento en que llegó (reloj del editor). */
   at: number;
 }
@@ -238,8 +227,9 @@ export interface EditorState {
   /** Cambios locales en curso (arrastre, redimensionado) antes de confirmarlos al servidor. */
   patches: Record<string, Partial<NodeProps>>;
   activity: ActivityEntry[];
+  timeline: (import("../../core/agents/activityJournal.ts").AgentTimeline & { gap?: boolean }) | null;
   flash: Record<string, { agent: string; until: number }>;
-  /** Qué hace ahora mismo cada agente y sobre qué nodos (para verlo en vivo en el canvas). */
+  /** Indexada por presenceKey; agent sigue siendo la etiqueta visible. */
   presence: Record<string, AgentPresence>;
   /** La cámara sigue al agente mientras trabaja. */
   follow: boolean;
@@ -324,6 +314,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   editingText: null,
   patches: {},
   activity: [],
+  timeline: null,
   flash: {},
   presence: {},
   follow: loadFollow(),

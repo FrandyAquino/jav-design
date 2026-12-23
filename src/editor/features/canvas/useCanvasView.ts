@@ -1,6 +1,9 @@
-import { useCallback, useEffect, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from "react";
+import { largePage } from "./overviewModel.ts";
+import { modelBox } from "./cullModel.ts";
+import type { JavNode } from "../../../core/model/types.ts";
 import { pageRoots } from "../../lib/doc.ts";
-import { materialize, measuredRootBox } from "../../lib/canvasMount.ts";
+import { materialize, measuredRootBox, overviewEnabled, virtualizationEnabled } from "../../lib/canvasMount.ts";
 import { nodeEl } from "../../lib/dom.ts";
 import { useEditor, type EditorState } from "../../state/store.ts";
 import { useResponsive } from "../../state/responsive.ts";
@@ -24,7 +27,7 @@ function domOnly(s: EditorState): ReadonlySet<string> | "all" {
   return preview && preview.docId === s.docId ? new Set([preview.rootId]) : new Set();
 }
 
-export function useCanvasView(viewportRef: RefObject<HTMLDivElement | null>) {
+export function useCanvasView(viewportRef: RefObject<HTMLDivElement | null>, roots: readonly JavNode[]) {
   const fitRequest = useEditor((s) => s.fitRequest);
 
   const toWorld = useCallback((clientX: number, clientY: number): Point => {
@@ -94,8 +97,23 @@ export function useCanvasView(viewportRef: RefObject<HTMLDivElement | null>) {
     useEditor.getState().setCamera({ zoom, x: (r.width - box.w * zoom) / 2 - box.x * zoom, y: (r.height - box.h * zoom) / 2 - box.y * zoom });
   }, [viewportRef, worldRectOf]);
 
+  // El encuadre inicial exacto no necesita montar antes todas las hojas a la escala anterior.
+  const checked = useRef(0);
+  const handled = useRef(0);
+  useLayoutEffect(() => {
+    if (!fitRequest || checked.current === fitRequest) return;
+    checked.current = fitRequest;
+    const s = useEditor.getState();
+    const vp = viewportRef.current;
+    if (!vp || !vp.clientWidth || !vp.clientHeight || s.fitTarget || !largePage(roots) ||
+        !overviewEnabled() || !virtualizationEnabled() || s.editingText || Object.keys(s.patches).length ||
+        useResponsive.getState().preview || !roots.every(n => n.visible !== false && modelBox(n))) return;
+    handled.current = fitRequest;
+    void fit();
+  }, [fitRequest, roots, fit, viewportRef]);
+
   useEffect(() => {
-    if (!fitRequest) return;
+    if (!fitRequest || handled.current === fitRequest) return;
     let raf = requestAnimationFrame(() => { raf = requestAnimationFrame(() => void fit()); });
     return () => cancelAnimationFrame(raf);
   }, [fitRequest, fit]);

@@ -378,3 +378,15 @@ test("F6: la clave de fijación se memoiza: llamarla en cada cambio del store no
   pins([...selection], null, rootOf, bounds, keep, inner);
   assert.ok(gets > after, "una selección nueva se vuelve a calcular");
 });
+
+test("en vista general solo la selección exige el detalle completo de una raíz visible", () => {
+  const roots: JavNode[] = [{id:"f",type:"frame",children:[{id:"t",type:"text"}]}];
+  const rootOf = rootIndex(roots), inner = {x:0,y:0,w:100,h:100};
+  const bounds = new Map([["f",inner]]);
+  const pins = createInteractionPins(true);
+  assert.equal(pins([], "t", rootOf,bounds,new Set(),inner),"");
+  assert.equal(pins([], "f", rootOf,bounds,new Set(),inner),"");
+  assert.deepEqual(interactionPinIds(pins(["t"], "t", rootOf,bounds,new Set(),inner)),["f"]);
+  assert.deepEqual(interactionPinIds(pins(["f"], null, rootOf,bounds,new Set(),inner)),["f"]);
+  assert.deepEqual(interactionPinIds(pins([], "t", rootOf,bounds,new Set(),{...inner,x:1000})),["f"]);
+});

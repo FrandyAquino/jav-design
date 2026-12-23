@@ -1,3 +1,4 @@
+import { preciseTarget } from "./overviewHit.ts";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { locate } from "../../../core/model/tree.ts";
 import { isAbsolute, isLocked, unlockedPath } from "../../lib/doc.ts";
@@ -33,7 +34,8 @@ export function canvasPointerDown(ctl: CanvasCtl, e: ReactPointerEvent<HTMLDivEl
 function beginPointerDown(ctl: CanvasCtl, e: ReactPointerEvent<HTMLDivElement>) {
   const state = useEditor.getState();
   if (!state.doc) return;
-  const target = e.target as HTMLElement;
+  const target = e.button === 0 && !ctl.space && (state.tool === "select" || state.tool === "scale")
+    ? preciseTarget(e.target as Element, e.clientX, e.clientY) : e.target as Element;
   if (target.closest("[data-jav-ignore]")) return;
   // Botón derecho (o ⌃clic en Mac): lo resuelve onContextMenu, sin capturar el puntero ni empezar arrastres.
   if (e.button === 2 || (e.button === 0 && e.ctrlKey && !e.metaKey && isMac())) return;

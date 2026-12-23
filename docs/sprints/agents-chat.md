@@ -4,6 +4,50 @@ Documento autoritativo de esta área, movido desde `AGENTS.md` (que conserva el 
 
 ### Chat de agentes del editor
 
+#### Primera herramienta en la web compilada
+
+El servidor web puede preparar `build/mcp.mjs` al inicio. Solo se elige para los procesos MCP de turnos locales, incluidos los de perfiles API. Las CLI y el runtime siguen recibiendo la lista de herramientas y la identidad de su propio turno. Mantener separados los procesos entre participantes. El registro MCP de clientes externos sigue usando su lanzador de fuentes. `npm run dev` no adopta un paquete que haya quedado en disco.
+
+El lanzador privado de Node verifica los bytes y las entradas de compilación antes de importarlos. Ante una discrepancia carga las fuentes con tsx. La elección se realiza antes de ejecutar la herramienta, sin repetir una llamada incierta. [Compilación y reversión](sprint-07-distribution.md) · [Evidencia de la ola 6](../audit/WAVE_6_RESULTS.md#s19).
+
+#### Actividad de agentes y reconexión
+
+`doc:subscribe` admite `timeline: 1` junto a `protocol: 1` y `scans: 1`. El servidor envía `timeline:sync` después de confirmar el documento y luego `timeline:event`. Por apertura conserva un registro en memoria de 200 entradas como máximo. Se reserva la mitad del MiB para el sobre y las lecturas activas. No registrar mensajes, búsquedas, instrucciones, adjuntos ni respuestas. Las entradas de equipo reflejan cambios de estado y omiten latidos idénticos. Las mutaciones se atribuyen al evento confirmado por DocStore.
+
+El editor agrupa la proyección para el cuadro siguiente, ignora duplicados y solicita un snapshot si detecta un salto. Una nueva apertura inicia otra secuencia. Desconectar cancela cuadros pendientes. Al reconectar solo se reponen escaneos activos sin caducar. La pestaña Actividad agrupa los hitos por llamada y «Localizar» vuelve a comprobar el destino solo al pulsar. El historial del documento y su Deshacer siguen siendo independientes.
+
+#### Destino de la revisión
+
+`reviewRoute` calcula el próximo envío según proveedor, rol, permisos y rondas. El menú modifica los ajustes del proveedor del hilo abierto. `savedReview` usa los valores que acompañan al plan y a la cola aunque se haya cambiado el borrador. Una selección explícita de `same` se comprueba antes de modificar la sesión del crítico. Si la preferencia falta, se conserva la política anterior. No extrapolar la identidad de un proveedor API a partir de una etiqueta libre. Ver [perfiles API](sprint-07-distribution.md).
+
+#### Lecturas MCP y cancelación
+
+El cliente MCP pasa la señal del SDK a las lecturas `jav_get_nodes`, `jav_search_nodes` y `jav_screenshot`. El cierre HTTP cancela también la solicitud pendiente al puente de capturas. La autorización y la resolución del destino preceden a la emisión. `READ_PRESENCE` es un símbolo interno. Solo la primera de las salidas por éxito, error o cancelación cierra la llamada. No usar la presencia como acreditación de revisión visual.
+
+El runner crea una referencia efímera por turno de equipo y la incluye en el entorno de su MCP como `JAV_TEAM_READ_REF`. El cliente la reenvía por `x-jav-team-read` en las tres lecturas. Debe coincidir con el hilo activo y la identidad interna de participante. No guardarla en la conversación ni mostrarla en diagnósticos. Tiene alcance visual y no autoriza ninguna herramienta. Detalle del protocolo en [equipos](sprint-16-teams.md).
+
+#### Envío de la selección
+
+En el menú «+», dejar activado «Enviar la selección como contexto» y desactivar la captura automática permite enviar la estructura sin añadir esa imagen. Los adjuntos manuales se conservan. Con captura, el plazo compartido de captura y subida sigue siendo de cuatro segundos. Un fallo ordinario muestra el aviso de envío sin imagen. Si cambia el documento, la revisión, la página, la selección ordenada, la conexión, los parches de edición o la edición de texto durante la preparación, se cancela el envío. La bandeja recupera texto, skill y adjuntos o conserva un rechazo recuperable si hay otro borrador. No se repite una subida incierta.
+
+`javSendDiagnostics.snapshot()` incluye, cuando hay desglose de captura, `capture.prepareMs`, `resourcesMs`, `rasterMs`, `encodeMs`, `reused` y `fallback`. Las cifras pertenecen al reloj del editor. `captureMs` incluye la carga del módulo y la espera de montaje. `uploadMs` es independiente. En cancelaciones tempranas puede faltar el detalle. Estos datos son locales y no incluyen la imagen ni las claves de la caché.
+
+#### Correlación del envío y herramientas
+
+La instrumentación opcional se crea con `new TurnDiagnostics(clock, { trace: true })` en el servidor y `createSendDiagnostics(clock, { trace: true })` en el editor. Cada instancia conserva en memoria hasta 200 hitos deduplicados. `traceSnapshot()` entrega copias. El diagnóstico anterior de 50 envíos y el historial siguen siendo independientes. El identificador de herramienta se deriva del turno y el identificador original mediante SHA-256. No se incluyen argumentos, rutas, texto, nombres, contenido de documentos ni imágenes en los eventos.
+
+El inicio del proveedor, el primer texto y el primer uso de cada herramienta son hitos distintos. `commit(thread, turnId, rawCallId, revision)` requiere el turno vigente y un comprobante de mutación autorizado. `received()` registra la revisión recibida y `frame()` acepta la primera comprobación de contenido editable con la misma instancia de documento, revisión y llamada. Un ACK no demuestra visibilidad. No restar tiempos de procesos distintos. Para activar las trazas de lote utilizar `JAV_AGENT_TRACE=1` al arrancar el servidor y `localStorage["jav.agentTrace"] = "1"` antes de cargar el editor. El MCP de un turno con referencia de envío transmite una referencia privada en `x-jav-batch-trace`. El lote HTTP recibe su propio id de invocación. El hito `batch` y el commit comparten su huella. No inferir el id interno del proveedor a partir del orden de los mensajes.
+
+El hub comprueba la identidad del objeto propuesto y confirmado. Solo incluye el recibo en una publicación original de esa revisión y apertura. `editableFrame.ts` exige el mismo snapshot, una inserción real, visible y desbloqueada, sin parche provisional y con un punto alcanzable. Si se omitió la revisión o no se puede probar la visibilidad, omitir la métrica. Desactivar ambas opciones detiene la traza adicional de lotes. El diagnóstico del envío normal sigue activo. Cuando el delta trae la medición del turno de origen, esa medición tiene prioridad sobre el recibo opcional para no acreditar dos veces el mismo cambio.
+
+#### Cancelar y apagar
+
+El supervisor de cada lanzamiento POSIX pide TERM al grupo. Si a los 1500 ms el mismo hijo sigue vigente, solicita una única vez KILL al grupo, sin recurrir al PID individual para esa segunda señal. Windows conserva `taskkill /T /F`. La salida del líder cancela la escalada. El cierre de los canales permite procesar la última línea y libera el turno. A los 4000 ms sin cierre confirmado se registra el aviso y el hilo conserva su estado ocupado. La API usa AbortController.
+
+La opción `JAV_CLI_INACTIVITY_MS` del servidor admite un entero entre 0 y 2147483647. Cero o ausencia deshabilitan el límite. La actividad en stdout o stderr renueva el plazo. Un modelo puede trabajar en silencio, por lo que el límite debe ser explícito. No se aplica a los turnos por API.
+
+Al cancelar mientras se prepara el siguiente mensaje se invalida la lectura pendiente y la cola queda pausada. No relanzar al recibir una respuesta tardía. El apagado no admite nuevos envíos y espera las preparaciones y procesos activos con plazo acotado. Un fallo al preservar una interrupción no evita detener a los demás agentes. Al cerrar el servidor se esperan igualmente el guardado del documento y el historial del chat.
+
 `jav_get_design_context` es lectura. La generación de código exige además autorización de exportación del turno comprobada por el servidor. Las continuaciones se asocian a firma, ámbito y revisión. El resultado combinado no sustituye las lecturas que acreditan una entrega. Ver [el contrato de entrega](../agents/design-handoff.md).
 
 T3 identifica el proyecto con `project` o solicita el entorno completo mediante `allProjects: true`. Ambos campos se excluyen entre sí. La firma de entorno usa el alcance reservado `environment`. La solicitud global omite `projectId` y solo la ejecuta el host. La prueba de sesión de un proyecto no acredita la del entorno. Ambos perfiles exponen las mismas dos herramientas de lectura.

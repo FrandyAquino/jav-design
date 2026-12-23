@@ -89,3 +89,29 @@ test("los errores de captura o subida se propagan y liberan el plazo", async t =
     assert.equal(calls, stage === "upload" ? 1 : 0);
   }
 });
+
+test("abortar por cambio de contexto corta el trabajo antes, durante y después del raster sin reintento", async () => {
+  for (const stage of ["before", "capture", "encode", "upload"]) {
+    const context = new AbortController();
+    if (stage === "before") context.abort();
+    let captures = 0, uploads = 0;
+    const result = await selectionCaptureTask(async signal => {
+      captures++;
+      if (stage === "capture") {
+        context.abort();
+        assert.ok(signal.aborted);
+        return new Promise(() => {});
+      }
+      if (stage === "encode") context.abort();
+      return shot;
+    }, async (_, signal) => {
+      uploads++;
+      context.abort();
+      assert.ok(signal.aborted);
+      return attachment;
+    }, 4000, context.signal);
+    assert.equal(result, null);
+    assert.equal(captures, stage === "before" ? 0 : 1);
+    assert.equal(uploads, stage === "upload" ? 1 : 0);
+  }
+});

@@ -1,0 +1,101 @@
+{
+  "base": {
+    "flush": [
+      {
+        "fail": false,
+        "called": [
+          0,
+          1
+        ],
+        "persisted": [
+          true,
+          true
+        ]
+      },
+      {
+        "fail": true,
+        "error": "Error: fallo inducido A",
+        "called": [
+          0
+        ],
+        "persisted": [
+          false,
+          false
+        ]
+      }
+    ],
+    "teams": [
+      {
+        "count": 1,
+        "phase": "completed",
+        "overlap": 1,
+        "recovery": "ok",
+        "commits": 1
+      },
+      {
+        "count": 5,
+        "phase": "completed",
+        "overlap": 3,
+        "recovery": "ok",
+        "commits": 5
+      },
+      {
+        "count": 0,
+        "phase": "completed",
+        "overlap": 2,
+        "recovery": "[\n  {\n    \"origin\": \"string\",\n    \"code\": \"too_small\",\n    \"minimum\": 1,\n    \"inclusive\": true,\n    \"path\": [\n      \"messages\",\n      1,\n      \"text\"\n    ],\n    \"message\": \"Too small: expected string to have >=1 characters\"\n  }\n]",
+        "commits": 1
+      }
+    ]
+  },
+  "candidate": {
+    "flush": [
+      {
+        "fail": false,
+        "called": [
+          0,
+          1
+        ],
+        "persisted": [
+          true,
+          true
+        ]
+      },
+      {
+        "fail": true,
+        "error": "AggregateError: a: fallo inducido A",
+        "called": [
+          0,
+          1
+        ],
+        "persisted": [
+          false,
+          true
+        ]
+      }
+    ],
+    "teams": [
+      {
+        "count": 1,
+        "phase": "completed",
+        "overlap": 1,
+        "recovery": "ok",
+        "commits": 1
+      },
+      {
+        "count": 5,
+        "phase": "completed",
+        "overlap": 3,
+        "recovery": "ok",
+        "commits": 5
+      },
+      {
+        "count": 0,
+        "phase": "blocked",
+        "overlap": 2,
+        "recovery": "ok",
+        "commits": 0
+      }
+    ]
+  }
+}

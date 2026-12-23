@@ -11,7 +11,7 @@ Estado de partida (commit `daeeac6`): `core/pen/penClipboard.ts` lee el `<span d
 | Hecho | Cómo se sabe |
 |---|---|
 | `text/html` con `<span data-pen-node-clipboard="…">`: base64 de un JSON `{ source, localData, remoteData: { nodes } }`. | Copia real |
-| `remoteData.nodes` son las raíces copiadas, con las instancias ya expandidas (ids con `/`). `localData` es una lista de ids. No viajan ni `variables` ni `themes`. | Copia real |
+| `remoteData.nodes` son las raíces copiadas, con las instancias ya expandidas (ids con `/`). `localData` es una lista de ids. Algunas versiones incluyen `remoteData.variables`. Los temas son opcionales. | Copia real |
 | Las imágenes son `url` relativas al `.pen` o `file://` de la máquina de quien copió. Los bytes no viajan. | Copia real y especificación |
 | Tipos vistos en el caso real: frame, rectangle, text, icon (solo lucide), path, ellipse, group. | Copia real |
 
@@ -21,15 +21,15 @@ Estado de partida (commit `daeeac6`): `core/pen/penClipboard.ts` lee el `<span d
 2. Lo que se pega se ve como en Pen: posiciones, tamaños, auto layout, pinturas, bordes, sombras, textos e iconos. Lo que no se puede traducir genera un aviso agrupado y nunca un error.
 3. Imágenes: si la persona elige la carpeta del `.pen`, se ven las imágenes de verdad. Si no la elige, quedan marcadores grises.
 
-Queda fuera de alcance: componentes e instancias reales (llegan expandidos y se pegan como capas sueltas), `script`, `browser`, rellenos y efectos `shader`, y la herramienta MCP.
+Se conserva la marca de componente de los frames con `reusable: true`. Las instancias expandidas no incluyen necesariamente el vínculo con su definición. No se ejecuta código de Pen ni se añade una herramienta MCP.
 
 ## Decisiones
 
 - **D1 · Módulos con contrato.** `penConvert.ts` es un orquestador fino: recorre el árbol, aplica los topes, elige el tipo y fusiona lo que le devuelven los módulos. Cada módulo es puro, lee el nodo crudo con los lectores de `penShared.ts`, devuelve props de Jav y nunca escribe en el nodo de salida ni recorre hijos. Imita la estructura de `core/figma/fig*.ts`.
-- **D2 · Dato hostil.** Nada se lee con `as`. Se usan `isObj`/`num`/`str`, y si la propiedad puede ser `$variable`, `penNum`/`penStr`/`penBool`/`penColor`/`penValue`. `num` acota todo número a ±1e7 (`PEN_MAX_ABS`) antes de redondear, así un 1e308 no llega a `Infinity`. Los topes son 64 niveles y 2000 capas (`PEN_CONVERT_LIMITS`), texto de 20 000 caracteres, cadenas de tamaño de 64 caracteres, tamaños y espaciados ≤ 100 000, trazo ≤ 1000 px, sombra con desenfoque ≤ 1000 px y desplazamiento ±10 000 (`PEN_STROKE_LIMITS`), desenfoques ≤ 250, `letterSpacing` ±1000, y en las variables 4000 entradas, 64 valores, 32 ejes y alias de profundidad 8 (`PEN_VAR_LIMITS`). Lo que el servidor rechazaría se omite o se sustituye **antes** con aviso, para que una sola capa no tumbe el pegado entero: trazados con coordenadas fuera de ±100 000 (`MAX_COORD`) y nombres de icono que no pasan `isSafeIdent`. No se aplican expresiones regulares con backtracking a texto grande, y los colores pasan por `isSafeColor`.
-- **D3 · Variables.** `PenCtx.vars` es opcional (`readPenVariables(doc.variables, doc.themes)`). Hoy el portapapeles no las trae, así que cada `$x` genera el aviso `PEN_WARN.variables` y se omite. Con tabla, gana la **última** entrada cuyo tema se cumple. Los modos activos son los predeterminados (el primer valor de cada eje) combinados con el `theme` del nodo y de sus antepasados (`withTheme`).
+- **D2 · Dato hostil.** Nada se lee con `as`. Se usan `isObj`/`num`/`str`, y si la propiedad puede ser `$variable`, `penNum`/`penStr`/`penBool`/`penColor`/`penValue`. `num` acota todo número a ±1e7 (`PEN_MAX_ABS`) antes de redondear, así un 1e308 no llega a `Infinity`. Los topes son 64 niveles y 10.000 capas de entrada y de salida (`PEN_CONVERT_LIMITS`), texto de 20 000 caracteres, cadenas de tamaño de 64 caracteres, tamaños y espaciados ≤ 100 000, trazo ≤ 1000 px, sombra con desenfoque ≤ 1000 px y desplazamiento ±10 000 (`PEN_STROKE_LIMITS`), desenfoques ≤ 250, `letterSpacing` ±1000, y en las variables 4000 entradas, 64 valores, 32 ejes y alias de profundidad 8 (`PEN_VAR_LIMITS`). Lo que el servidor rechazaría se omite o se sustituye **antes** con aviso, para que una sola capa no tumbe el pegado entero: trazados con coordenadas fuera de ±100 000 (`MAX_COORD`) y nombres de icono que no pasan `isSafeIdent`. No se aplican expresiones regulares con backtracking a texto grande, y los colores pasan por `isSafeColor`.
+- **D3 · Variables.** `PenCtx.vars` es opcional (`readPenVariables(doc.variables, doc.themes)`). Se usa la tabla de `remoteData` cuando existe. La conversión resuelve cada referencia localmente. El texto literal que empieza por un dólar se conserva si no coincide con una variable declarada. Con tabla, gana la **última** entrada cuyo tema se cumple. Los modos activos son los predeterminados (el primer valor de cada eje) combinados con el `theme` del nodo y de sus antepasados (`withTheme`).
 - **D4 · Orden de capas.** Pen pinta en orden de documento, con el último arriba. En Jav el índice 0 es el de arriba, así que la lista se invierte. Para escribir varias capas se usan `compactFill`/`compactStrokes`/`compactShadows` y sus `MAX_*`.
-- **D5 · Transformación.** Pen gira en sentido antihorario alrededor de la esquina superior izquierda. Jav gira en sentido horario alrededor del centro de la caja sin girar. `penTransform` convierte el ángulo y recoloca x/y cuando la caja es numérica: tamaños fijos, texto `fixed-width-height` y frames que abrazan a hijos de tamaño numérico (`penHugMeasure` los mide; el frame sigue siendo `hug`). Si el tamaño depende de un texto automático, se avisa «posición aproximada». En un hijo de auto layout (no absoluto) Jav ignora x/y: no se escriben y se avisa, porque el giro queda centrado en su hueco.
+- **D5 · Transformación.** Pen gira en sentido antihorario alrededor de la esquina superior izquierda. Jav gira en sentido horario alrededor del centro de la caja sin girar. `penTransform` convierte el ángulo y recoloca x/y teniendo en cuenta también los reflejos cuando la caja es numérica: tamaños fijos, texto `fixed-width-height` y frames que abrazan a hijos de tamaño numérico (`penHugMeasure` los mide; el frame sigue siendo `hug`). Si el tamaño depende de un texto automático, se avisa «posición aproximada». En un hijo de auto layout (no absoluto) Jav ignora x/y: no se escriben y se avisa, porque el giro queda centrado en su hueco.
 - **D6 · Sin red.** Las `url` de imágenes nunca se piden. Solo se emparejan con los archivos que la persona eligió.
 - **D7 · Worker.** La conversión corre en el worker de Figma (`services/figWorker.ts` + `figClient.ts`, `kind: "pen-paste"`): un worker por trabajo, sin store, socket ni red, y se mata a los 60 s. El trabajo puro está en `services/penPaste.ts · runPenPasteJob` (lee el HTML, convierte, lista las `url` de imágenes y comprueba que el `insert` cabe en 24 MB). El hilo principal solo lee el `text/html` del evento y lo envía. La familia de cada texto se busca en el catálogo una vez por pegado (`PenCtx.memo`).
 - **D8 · Imágenes en un segundo lote.** Los bytes no viajan y la carpeta se elige después de pegar, así que las imágenes entran en otro lote, «Imágenes de Pen»: deshacer las imágenes es un ⌘Z y deshacer el pegado, otro. El árbol se reconvierte con las imágenes (la conversión es determinista) y solo se actualizan las capas que siguen como se pegaron.
@@ -68,7 +68,7 @@ Estado: **fiel**, **aprox.** (aproximado, con aviso si se nota) o **no** (no sop
 | Imagen `url`, `mode` | marcador gris; con carpeta, capa `image` + `fit` | fiel | penPaints |
 | Imagen con `transform` (recorte) en un `rectangle` | nodo `image` + `crop` | fiel (contain con otra proporción: aprox.) | penPaints/penGeometry |
 | `mesh_gradient` | color medio | aprox. | penPaints |
-| `shader` (relleno y efecto) | se omite | no | penPaints |
+| `shader` | un fondo sencillo admite `<id>.background.png` sin hijos. El resto se omite con aviso | aprox. | penStaticAsset |
 | `stroke` con varios rellenos | un borde por relleno, mismo grosor | fiel (degradado o imagen: color plano, aprox.) | penStroke |
 | `strokeWidth` uniforme o por lado (los lados que faltan valen 0) | `Stroke` con `sides`, uno por ancho | fiel | penStroke |
 | `strokeAlignment` inner/center/outer (ausente = center) | inside/center/outside | fiel (trazados y polígonos: siempre centrado, aprox.) | penStroke |
@@ -88,7 +88,8 @@ Estado: **fiel**, **aprox.** (aproximado, con aviso si se nota) o **no** (no sop
 | `href` | `href` si es seguro | fiel | penText |
 | Trazo y efectos del texto | se omiten | no (aviso) | penText |
 | `note` | frame `note: true` con su texto | fiel | penText |
-| `ref`, `script`, `browser` | se omiten con aviso | no | penConvert |
+| `script` con id simple y dimensiones | rectángulo con el PNG de la capa (`<id>.png`) o marcador si falta | aprox. | penStaticAsset |
+| `ref`, `browser` | se omiten con aviso | no | penConvert |
 
 ## Imágenes
 
@@ -106,7 +107,8 @@ Estado: **fiel**, **aprox.** (aproximado, con aviso si se nota) o **no** (no sop
 
 ## Seguridad
 
-- No se añaden endpoints, mensajes WS ni herramientas MCP. Lo convertido entra por el `insert` firmado «Tú» y el servidor lo vuelve a validar con `applyOps`.
+- Solo el editor dispone de `pen:paste` y `pen:images`. El servidor fija la firma y construye las operaciones. Los ids, la página, las fuentes de imagen, el árbol y el tamaño final se validan antes de confirmar. Se mantienen los topes públicos de 40 operaciones y 2.000 creaciones.
+- El servidor confirma con `pen:result`. Perder la respuesta nunca inicia otro pegado. La carpeta usa una revisión explícita y actualiza solo las capas de la raíz. Con más de 40 imágenes el servidor reconstruye esa raíz sobre su copia vigente para un solo Deshacer.
 - El HTML se recorre con `indexOf`, sin DOM ni regex. Los topes se aplican antes de decodificar: 32 M caracteres de HTML y 24 MB de JSON (`PEN_CLIPBOARD_LIMITS`). `source` y `localData` se ignoran.
 - Nombres, textos y urls son datos: `oneLine` en los nombres, las urls nunca se resuelven ni se abren, y los avisos que muestran texto de Pen lo recortan con `oneLine`.
 - Las imágenes vienen solo de la carpeta elegida, se comprueban por contenido y respetan los topes de arriba. No se siguen enlaces simbólicos (el `FileSystemHandle` no los expone; con `webkitdirectory` se ignoran los archivos que no son regulares).
@@ -117,6 +119,8 @@ Estado: **fiel**, **aprox.** (aproximado, con aviso si se nota) o **no** (no sop
 |---|---|
 | `src/core/pen/penClipboard.ts` | Detecta y lee el portapapeles (`indexOf`, topes, base64). |
 | `src/core/pen/penConvert.ts` | Orquestador: tipos, topes, giro con la caja resuelta, avisos de giro y de efectos de grupo. |
+| `src/core/pen/penLimits.ts`, `penStaticAsset.ts` | Presupuestos y nombres de PNG opcionales. |
+| `src/server/editor/penMessages.ts` | Pegado e imágenes mediante operaciones validadas en el servidor. |
 | `src/core/pen/penShared.ts` | Lectores seguros, `PenCtx` (avisos, topes, variables, tema, imágenes, memo de fuentes). |
 | `src/core/pen/penTypes.ts` | Tipos que producen los lectores (layout, tamaños, variables). |
 | `src/core/pen/penLayout.ts` | Tamaños fit/fill, auto layout, posición, `penHugMeasure`. |
@@ -159,7 +163,7 @@ penToPasteNode(roots: readonly unknown[], at: { x: number; y: number }, opts?: P
 
 ## Pendiente
 
-- No hay `ref.png` exportado desde Pen para ningún caso: el banco solo renderiza. Hay que confirmar contra Pen el interlineado por defecto (en `admin-ajustes`, un overlay absoluto colocado sobre un campo queda ~7 px por encima del campo, lo que apuntaría a un interlineado menor que el `normal` de Inter Tight), `strokeAlignment` ausente = center, el sentido del angular, el polígono y los volteos.
+- En los casos sin `ref.png` solo se comprueba el render. Hay que confirmar contra Pen el interlineado por defecto (en `admin-ajustes`, un overlay absoluto colocado sobre un campo queda ~7 px por encima del campo, lo que apuntaría a un interlineado menor que el `normal` de Inter Tight), `strokeAlignment` ausente = center, el sentido del angular, el polígono y los volteos.
 - `justify` no existe en Jav; el trazo de los textos y la fusión por sombra tampoco.
 
 ## Criterios de aceptación

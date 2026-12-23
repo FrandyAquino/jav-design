@@ -1,11 +1,13 @@
 /* Página vacía (Pen · «Empty State»): 440 px, 58 px por encima del centro óptico del lienzo. */
-.layer { position: absolute; inset: 0; display: grid; place-items: center; padding-bottom: 58px; pointer-events: none; }
-.empty { display: flex; width: 440px; max-width: calc(100% - 32px); flex-direction: column; align-items: center; gap: 14px; text-align: center; font-family: var(--shell-font); animation: jav-fade-in var(--jav-motion-feedback) var(--ease-jav-out); }
-.ghostLabel { display: flex; width: 300px; justify-content: space-between; color: var(--shell-muted); font-size: 12px; line-height: 15px; }
+/* Los márgenes iguales centran la ayuda mientras cabe. El izquierdo reserva 14 + 48 px
+   para la barra, 20 px para las reglas opcionales y 8 px de separación. */
+.layer { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(90px, 1fr) minmax(0, 440px) minmax(8px, 1fr); place-items: center; padding-bottom: 58px; pointer-events: none; }
+.empty { grid-column: 2; display: flex; width: 100%; flex-direction: column; align-items: center; gap: 14px; text-align: center; font-family: var(--shell-font); animation: jav-fade-in var(--jav-motion-feedback) var(--ease-jav-out); }
+.ghostLabel { display: flex; width: min(300px, 100%); justify-content: space-between; color: var(--shell-muted); font-size: 12px; line-height: 15px; }
 .ghostSize { color: var(--shell-faint); font-variant-numeric: tabular-nums; }
-.ghost { position: relative; display: grid; width: 300px; height: 188px; place-items: center; border-radius: 6px; background: color-mix(in srgb, #f26a3d 4%, transparent); }
+.ghost { position: relative; display: grid; width: min(300px, 100%); aspect-ratio: 300 / 188; place-items: center; border-radius: 6px; background: color-mix(in srgb, #f26a3d 4%, transparent); }
 /* Trazo interior discontinuo 6/5 de 1,5 px: un borde `dashed` no permite fijar la cadencia. */
-.ghostStroke { position: absolute; inset: 0; overflow: visible; color: var(--shell-accent); }
+.ghostStroke { position: absolute; width: 100%; height: 100%; inset: 0; overflow: visible; color: var(--shell-accent); }
 .key { display: grid; width: 44px; height: 44px; place-items: center; border-radius: 12px; color: var(--shell-accent); font-size: 18px; font-weight: 600; line-height: 22px; }
 .title { margin: 0; color: var(--shell-ink); font-size: 20px; font-weight: 600; line-height: 24px; letter-spacing: -0.4px; }
 .meta { width: 400px; max-width: 100%; margin: 0; color: var(--shell-muted); font-size: 14px; line-height: 17px; }

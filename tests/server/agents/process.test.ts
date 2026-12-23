@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,6 +13,7 @@ import {
   processGroupOptions,
   readSmallText,
   resolveLaunch,
+  superviseProcess,
   taskkillPath,
   windowsExtensions,
   type KillDeps,
@@ -149,8 +151,11 @@ describe("parar el árbol del agente", () => {
     assert.equal(killProcessTree(42, "SIGTERM", a.deps), true);
     assert.deepEqual(a.calls, [["kill", -42, "SIGTERM"]]);
     const b = record("darwin", 1);
-    killProcessTree(42, "SIGKILL", b.deps);
-    assert.deepEqual(b.calls, [["kill", -42, "SIGKILL"], ["kill", 42, "SIGKILL"]]);
+    killProcessTree(42, "SIGTERM", b.deps);
+    assert.deepEqual(b.calls, [["kill", -42, "SIGTERM"], ["kill", 42, "SIGTERM"]]);
+    const c = record("darwin", 1);
+    assert.equal(killProcessTree(42, "SIGKILL", c.deps), false);
+    assert.deepEqual(c.calls, [["kill", -42, "SIGKILL"]]);
     assert.equal(killProcessTree(undefined, "SIGTERM", a.deps), false);
     assert.equal(killProcessTree(0, "SIGTERM", a.deps), false);
   });
@@ -161,6 +166,94 @@ describe("parar el árbol del agente", () => {
     assert.deepEqual(w.calls, [["spawn", "C:\\Windows\\System32\\taskkill.exe", ["/pid", "42", "/T", "/F"], true]]);
     assert.equal(taskkillPath({}), "taskkill.exe");
     assert.equal(taskkillPath({ SystemRoot: "relative" }), "taskkill.exe");
+  });
+
+  const observed = (platform: NodeJS.Platform, inactivityMs?: number) => {
+    const { calls, deps } = record(platform);
+    const child = Object.assign(new EventEmitter(), { pid: 42, exitCode: null as number | null, signalCode: null as NodeJS.Signals | null });
+    let current = true;
+    const events: string[] = [];
+    const control = superviseProcess(child, {
+      current: () => current, inactivityMs,
+      onIdle: () => { events.push("inactivo"); control.stop(); },
+      onUnconfirmed: () => events.push("incierto"),
+    }, deps);
+    return { child, calls, events, control, replace: () => { current = false; } };
+  };
+
+  it("un solo TERM y una sola escalada al grupo vigente; sin cierre, avisa en cinco segundos", t => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const s = observed("darwin");
+    s.control.stop();
+    s.control.stop();
+    assert.deepEqual(s.calls, [["kill", -42, "SIGTERM"]]);
+    t.mock.timers.tick(5_000);
+    s.control.stop();
+    t.mock.timers.tick(5_000);
+    assert.deepEqual(s.calls, [["kill", -42, "SIGTERM"], ["kill", -42, "SIGKILL"]]);
+    assert.deepEqual(s.events, ["incierto"]);
+    s.control.dispose();
+    assert.equal(s.child.listenerCount("exit"), 0);
+  });
+
+  it("salida, señal, PID cambiado o turno sustituido con el mismo PID impiden la escalada", t => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    type State = ReturnType<typeof observed>;
+    const invalidations: Array<(s: State) => void> = [
+      s => { s.child.exitCode = 0; },
+      s => { s.child.signalCode = "SIGTERM"; },
+      s => { s.child.emit("exit", 0); },
+      s => { s.child.pid++; },
+      s => s.replace(),
+      s => s.control.dispose(),
+    ];
+    for (const invalidate of invalidations) {
+      const s = observed("linux");
+      s.control.stop();
+      invalidate(s);
+      t.mock.timers.tick(5_000);
+      assert.deepEqual(s.calls, [["kill", -42, "SIGTERM"]]);
+      s.control.dispose();
+    }
+    const exited = observed("darwin");
+    exited.child.emit("exit", 0);
+    exited.control.stop();
+    t.mock.timers.tick(5_000);
+    assert.deepEqual(exited.calls, []);
+    assert.deepEqual(exited.events, ["incierto"], "faltaba el cierre de los pipes");
+    exited.control.dispose();
+  });
+
+  it("Windows solicita taskkill una sola vez; el cierre cancela el aviso", t => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const s = observed("win32");
+    s.control.stop();
+    s.control.stop();
+    t.mock.timers.tick(2_000);
+    s.control.dispose();
+    t.mock.timers.tick(5_000);
+    assert.equal(s.calls.length, 1);
+    assert.equal(s.calls[0]?.[0], "spawn");
+    assert.deepEqual(s.events, []);
+  });
+
+  it("la actividad renueva el plazo y por defecto un turno silencioso continúa", t => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const enabled = observed("linux", 100);
+    const disabled = observed("linux");
+    disabled.control.activity();
+    enabled.control.activity();
+    t.mock.timers.tick(75);
+    enabled.control.activity();
+    t.mock.timers.tick(99);
+    assert.deepEqual(enabled.events, []);
+    t.mock.timers.tick(1);
+    assert.deepEqual(enabled.events, ["inactivo"]);
+    enabled.control.dispose();
+    t.mock.timers.tick(60_000);
+    assert.deepEqual(disabled.calls, []);
+    assert.deepEqual(enabled.calls, [["kill", -42, "SIGTERM"]]);
+    disabled.control.dispose();
   });
 });
 

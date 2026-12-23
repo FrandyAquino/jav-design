@@ -1,9 +1,11 @@
 import { Check, ChevronDown, Eye, ImagePlus, ListChecks, LockOpen, PencilLine, ShieldCheck, SlidersHorizontal, type LucideIcon } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { AgentSettings } from "../../../core/agents/settings.ts";
 import { ROLES, type ChatThread } from "../../../core/agents/chat.ts";
 import { canUseAssets, DEFAULT_MODE, permissionMode, toggleAssets, withMode, type PermissionMode } from "./modes.ts";
 import { decidePlan } from "../../services/net.ts";
+import { useEditor } from "../../state/store.ts";
+import { planReviewRoute } from "./savedReview.ts";
 import { Popover } from "../../ui/Popover.tsx";
 export { ModelPicker } from "./ModelPicker.tsx";
 
@@ -234,8 +236,11 @@ export function PlanToggle({ on, available, onToggle, showState = false }: { on:
 /** Tarjeta del plan propuesto: aprobar (con comentario opcional) o descartar. */
 export function PlanCard({ thread }: { thread: ChatThread }) {
   const [note, setNote] = useState("");
+  const providers = useEditor(s => s.providers);
+  const routeId = useId();
   const plan = thread.pendingPlan;
-  if (!plan?.ready || thread.status === "running") return null;
+  const route = planReviewRoute(thread, providers);
+  if (!plan || !route || thread.status === "running") return null;
   const role = ROLES.find((r) => r.id === plan.role)?.label ?? "El agente";
   return (
     <div role="group" aria-label="Plan pendiente de aprobación" className="mt-1 rounded-xl border border-accent/40 bg-accent/10 p-3 animate-fade-in motion-reduce:animate-none">
@@ -244,7 +249,12 @@ export function PlanCard({ thread }: { thread: ChatThread }) {
         Plan de {role}
       </p>
       <p className="mt-0.5 text-[11px] leading-snug text-muted">
-        Todavía no ha cambiado nada. Apruébalo para que lo ejecute{plan.rounds > 0 ? ` (con ${plan.rounds} ${plan.rounds === 1 ? "ronda" : "rondas"} de crítica)` : ""}.
+        {route.available
+          ? `Todavía no ha cambiado nada. Apruébalo para que lo ejecute${plan.rounds > 0 ? ` (con ${plan.rounds} ${plan.rounds === 1 ? "ronda" : "rondas"} de crítica)` : ""}.`
+          : "No se puede ejecutar este plan con los ajustes guardados."}
+      </p>
+      <p id={routeId} className="mt-1 text-[12px] text-fg [overflow-wrap:anywhere]">
+        Al aprobar · {route.summary}
       </p>
       <textarea
         rows={2}
@@ -256,8 +266,10 @@ export function PlanCard({ thread }: { thread: ChatThread }) {
       />
       <div className="mt-2 flex gap-1.5">
         <button
+          aria-describedby={routeId}
+          disabled={!route.available}
           onClick={() => decidePlan(thread.id, true, note)}
-          className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg bg-accent text-[12px] font-medium text-white transition-[background-color,transform] duration-100 hover:bg-accent-hi active:scale-[0.97] motion-reduce:transition-none"
+          className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg bg-accent text-[12px] font-medium text-white transition-[background-color,transform] duration-100 hover:bg-accent-hi active:scale-[0.97] disabled:opacity-50 motion-reduce:transition-none"
         >
           <Check size={14} />
           Aprobar y ejecutar

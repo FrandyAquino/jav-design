@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hashTree, sourceIdentity, type DesktopBuildManifest } from "./desktopBuild.ts";
+import { compileMcp } from "../src/server/mcpWeb.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const OUT = join(ROOT, "build", "desktop");
@@ -29,7 +30,7 @@ const esm = {
   logLevel: "warning" as const,
 };
 await build({ ...esm, entryPoints: [join(ROOT, "src", "server", "main.ts")], outfile: join(OUT, "server", "server.mjs") });
-await build({ ...esm, entryPoints: [join(ROOT, "src", "server", "mcp.ts")], outfile: join(OUT, "server", "mcp.mjs") });
+writeFileSync(join(OUT, "server", "mcp.mjs"), await compileMcp(ROOT, false));
 // La utilidad trabaja en el repositorio del cliente, sin cargar su código en Electron.
 await build({
   ...esm,

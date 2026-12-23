@@ -9,6 +9,7 @@ import {
   type TeamPresence,
 } from "../../core/agents/team.ts";
 import { changedUnits, planRevert } from "../../core/operations/revert.ts";
+import { MAX_TEAM_DECISIONS, MAX_TEAM_MESSAGES } from "../../core/agents/teamState.ts";
 import { nameOf } from "./groupThreads.ts";
 import { parseSettings } from "../../core/agents/settings.ts";
 import type { AgentRunner } from "./runner.ts";
@@ -17,11 +18,13 @@ import type { Exclusive } from "../api/docLocks.ts";
 import type { Rpc } from "../api/rpc.ts";
 import {
   TeamStorage,
+  MAX_STORED_TEAMS,
   emptyTeamCheckpoint,
   teamHash,
   type TeamRecord,
 } from "./teamStorage.ts";
 import { TeamExecution } from "./teamExecution.ts";
+import { TeamActivity, participantPresence } from "./teamActivity.ts";
 const active = (s: TeamState) =>
   ["planning", "working", "reviewing"].includes(s.phase);
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -55,9 +58,11 @@ export class TeamRuntime {
   private running = new Map<string, Running>();
   private launches = Promise.resolve();
   private execution: TeamExecution;
+  private activity = new Map<string, TeamActivity>();
   constructor(private deps: TeamRuntimeDeps) {
     this.execution = new TeamExecution({
       ...deps,
+      activity: this.activity,
       save: (r) => this.save(r),
       emit: (r) => this.emit(r),
       check: (r, signal) => this.check(r, signal),
@@ -68,7 +73,7 @@ export class TeamRuntime {
     await this.deps.storage.init();
     for (const r of await this.deps.storage.load()) {
       if (r.intent) {
-        const hash = teamHash(await this.deps.store.get(r.state.target.docId));
+        const hash = await this.deps.store.get(r.state.target.docId).then(teamHash).catch(() => undefined);
         if (hash === r.intent.after) {
           r.checkpoint = r.intent.checkpoint;
           if (r.intent.revert) r.state.checkpoint.reverted = true;
@@ -87,13 +92,17 @@ export class TeamRuntime {
       for (const p of r.state.participants) p.activity = "idle";
       for (const t of r.state.tasks)
         if (t.state === "running") t.state = "blocked";
+      const recovered = await this.deps.storage.recover(r, () => {
+        this.execution.updateUsage(r);
+        this.prepareState(r);
+      });
+      if (!recovered) continue;
       this.deps.runner.holdTeamNames(
         r.state.id,
         r.state.participants.map((p) => p.name),
       );
       this.records.set(r.state.id, r);
-      this.execution.updateUsage(r);
-      await this.save(r);
+      this.deps.onState?.(structuredClone(r.state), this.presence(r.state));
     }
   }
   list(): TeamState[] {
@@ -103,6 +112,7 @@ export class TeamRuntime {
     return structuredClone(this.get(id).state);
   }
   private get(id: string): TeamRecord {
+    if (this.deps.storage.isIsolated(id)) throw new Error("El estado aislado requiere recuperación manual.");
     const r = this.records.get(id);
     if (!r) throw new Error("Ese equipo no existe.");
     return r;
@@ -110,20 +120,30 @@ export class TeamRuntime {
   presence(state: TeamState): TeamPresence[] {
     return state.participants
       .filter((p) => p.activity !== "idle" && active(state))
-      .map((p) => ({
-        teamId: state.id,
-        participantId: p.id,
-        name: p.name,
-        color: p.color,
-        target: state.target,
-        taskId: p.taskId,
-        activity: p.activity,
-        expiresAt: Date.now() + 15000,
-      }));
+      .map(p => participantPresence(state, p, this.activity.get(p.id)));
   }
-  private emit(r: TeamRecord) {
+
+  /** El llamante filtra firmas internas del chat. No deriva actividad del texto del modelo. */
+  beginRead(agent: string, method: string, docId: string, nodeIds: readonly string[] = []) {
+    if (method !== "getNodes" && method !== "searchNodes" && method !== "screenshot") return;
+    const id = nameOf(agent);
+    const turn = this.activity.get(id);
+    if (!turn) return;
+    const r = [...this.records.values()].find(r => r.state.participants.some(p => p.id === id));
+    const p = r?.state.participants.find(p => p.id === id);
+    if (!r || !p?.threadId || r.state.target.docId !== docId || !active(r.state) ||
+        !this.deps.runner.isBusy(p.threadId) || this.running.get(r.state.id)?.controller.signal.aborted !== false) return;
+    const threadId = p.threadId;
+    return turn.beginRead(method, nodeIds, () => {
+      if (this.activity.get(id) === turn && p.threadId === threadId && active(r.state)) this.emit(r);
+    });
+  }
+  private prepareState(r: TeamRecord) {
     r.state.updatedAt = new Date().toISOString();
     r.state.checkpoint.changed = changedUnits(r.checkpoint);
+  }
+  private emit(r: TeamRecord) {
+    this.prepareState(r);
     this.deps.onState?.(structuredClone(r.state), this.presence(r.state));
   }
   private async save(r: TeamRecord) {
@@ -152,7 +172,7 @@ export class TeamRuntime {
       throw new Error(
         "Ya hay un equipo activo; detenlo antes de iniciar otro.",
       );
-    if (this.records.size >= 20)
+    if (this.records.size + this.deps.storage.isolatedCount >= MAX_STORED_TEAMS)
       throw new Error("Se alcanzó el límite de 20 encargos guardados. Archiva uno terminado para iniciar otro.");
     const doc = await this.deps.store.get(spec.target.docId);
     assertTeamTarget(doc, spec.target);
@@ -268,7 +288,10 @@ export class TeamRuntime {
         clearTimeout(timer);
         r.elapsedMs += Date.now() - started;
         delete r.startedAt;
-        for (const p of r.state.participants) p.activity = "idle";
+        for (const p of r.state.participants) {
+          this.activity.delete(p.id);
+          p.activity = "idle";
+        }
         if (this.running.get(r.state.id) === running)
           this.running.delete(r.state.id);
         try {
@@ -290,9 +313,11 @@ export class TeamRuntime {
   private async stopNow(id: string) {
     const r = this.get(id),
       run = this.running.get(id);
+    if (r.intent && !run) throw new Error("Hay una escritura de resultado desconocido; requiere reconciliación manual.");
     r.state.phase = "stopped";
     run?.controller.abort(new Error("Equipo detenido."));
     for (const p of r.state.participants) {
+      this.activity.delete(p.id);
       if (p.threadId) this.deps.runner.stop(p.threadId);
       p.activity = "idle";
     }
@@ -362,7 +387,10 @@ export class TeamRuntime {
       await this.deps.store.get(r.state.target.docId),
       r.state.target,
     );
-    if (objective !== undefined) r.state.objective = objective;
+    if (objective !== undefined) {
+      r.state.objective = objective;
+      delete r.state.summary;
+    }
     r.state.generation++;
     r.state.phase = "planning";
     delete r.state.error;
@@ -408,8 +436,10 @@ export class TeamRuntime {
       throw new Error("El destinatario no pertenece a este equipo.");
     if (input.kind === "decision" && p.role === "worker")
       throw new Error("Solicita la decisión al coordinador.");
-    if (r.state.messages.length >= 200)
+    if (r.state.messages.length >= MAX_TEAM_MESSAGES)
       throw new Error("Se alcanzó el límite de mensajes del equipo.");
+    if (input.kind === "decision" && r.state.decisions.length >= MAX_TEAM_DECISIONS)
+      throw new Error("Se alcanzó el límite de decisiones del equipo.");
     const message = {
       ...input,
       id: r.state.messages.length + 1,
@@ -418,16 +448,21 @@ export class TeamRuntime {
     };
     r.state.messages.push(message);
     if (input.kind === "decision") r.state.decisions.push(input.text);
-    p.activity =
-      input.kind === "request" || input.kind === "blocker"
-        ? "waiting"
-        : "reading";
-    await this.save(r);
     if (p.role === "worker" && (input.kind === "request" || input.kind === "blocker")) {
-      const run = this.running.get(r.state.id);
-      if (!run) throw new Error("El equipo ya no está ejecutándose.");
-      await this.execution.answer(r, message, run.controller.signal);
-    }
+      const run = this.running.get(r.state.id), turn = this.activity.get(p.id);
+      if (!run || !turn) throw new Error("El equipo ya no está ejecutándose.");
+      const endWait = turn.beginWait();
+      p.activity = "waiting";
+      try {
+        await this.save(r);
+        await this.execution.answer(r, message, run.controller.signal);
+      } finally {
+        if (!endWait() && this.activity.get(p.id) === turn && !run.controller.signal.aborted) {
+          p.activity = "working";
+          this.emit(r);
+        }
+      }
+    } else await this.save(r);
     return {
       decisions: r.state.decisions,
       messages: r.state.messages.slice(-40),

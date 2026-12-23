@@ -1,4 +1,12 @@
 import type { ChatThread } from '../../../core/agents/chat.ts';
+import type { Prefs } from './prefs.ts';
 
 /** Estado operativo del compositor; mensajes y uso pertenecen al historial y al medidor. */
-export type ComposerThread = Pick<ChatThread, 'id' | 'provider' | 'status' | 'agentName' | 'pendingPlan' | 'group' | 'queue' | 'queuePaused'>;
+export type ComposerThread = Pick<ChatThread, 'id' | 'provider' | 'status' | 'agentName' | 'pendingPlan' | 'group' | 'judge' | 'team' | 'queue' | 'queuePaused'>;
+
+/** Los modos impuestos por el encargo no cambian la preferencia para el próximo chat. */
+export function composerPrefs(prefs: Prefs, thread: ComposerThread | undefined, deck: boolean): Prefs {
+  if (thread?.judge) return { ...prefs, role: "critic", review: 0 };
+  if (!thread && deck) return { ...prefs, role: "designer", review: 0, withSelection: false };
+  return prefs;
+}

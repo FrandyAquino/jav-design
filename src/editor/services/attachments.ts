@@ -333,7 +333,7 @@ export function selectionCaptureName(layer: string | undefined): string {
  * Devuelve `null` sin hacer nada si `selectionCaptureSkip` lo descarta (bandeja `tray`, por defecto la activa);
  * si la captura o la subida fallan o pasan de 4 s, `null` y el aviso info «No se pudo capturar la selección…».
  */
-export async function captureForSend(tray = useTray.getState().current, timeoutMs = SELECTION_CAPTURE_MS, sendRef?: string): Promise<ChatAttachment | null> {
+export async function captureForSend(tray = useTray.getState().current, timeoutMs = SELECTION_CAPTURE_MS, sendRef?: string, context?: AbortSignal): Promise<ChatAttachment | null> {
   const { doc, docId, selection, pageId } = useEditor.getState();
   const onPage = doc ? selection.filter((id) => pageOf(doc, id)?.id === pageId) : [];
   if (!doc || selectionCaptureSkip(trayOf(tray), onPage.length)) return null;
@@ -346,13 +346,13 @@ export async function captureForSend(tray = useTray.getState().current, timeoutM
         if (sendRef) sendDiagnostics.stage(sendRef, 'capture');
         const { captureSelectionContext } = await import("./screenshot.ts");
         signal.throwIfAborted();
-        return captureSelectionContext(signal, target);
+        return captureSelectionContext(signal, target, timing => { if (sendRef) sendDiagnostics.capture(sendRef, timing); });
       },
       (shot, signal) => {
         if (sendRef) sendDiagnostics.stage(sendRef, 'upload');
         return uploadAttachment(shot.blob, name, "selection", "png", signal);
       },
-      timeoutMs,
+      timeoutMs, context,
     );
     if (attachment) return attachment;
   } catch (err) {
@@ -360,6 +360,7 @@ export async function captureForSend(tray = useTray.getState().current, timeoutM
   } finally {
     if (sendRef) sendDiagnostics.stage(sendRef, 'preparation');
   }
+  if (context?.aborted) return null;
   pushToast({ message: SELECTION_CAPTURE_FAILED, tone: "info", actions: [], duration: 6000, group: "selection-capture" });
   return null;
 }

@@ -270,7 +270,7 @@ export interface ProviderInfo {
   agentName: string;
   available: boolean;
   /** `needsKey` (solo `api`): perfil remoto sin clave; se ve pero no se elige. */
-  models: { id: string; label: string; hint: string; needsKey?: true }[];
+  models: { id: string; label: string; hint: string; apiTarget?: string; needsKey?: true }[];
 }
 
 /** Proveedor por API: sus modelos son los perfiles guardados (los manda el servidor en `providers`). */
