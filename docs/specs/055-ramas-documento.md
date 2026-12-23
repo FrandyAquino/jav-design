@@ -8,7 +8,7 @@ Una rama es un documento Jav editable independiente más una base inmutable priv
 - Fusión de tres vías por propiedad de nodos/páginas identificados por id. Orden de hermanos y otras listas son atómicos: cambios incompatibles se presentan como conflictos. Borrar frente a editar es conflicto. El resultado debe conservar un árbol íntegro y superar la validación de documentos; no se reparan datos silenciosamente.
 - La revisión devuelve rutas de cambios y conflictos, sin fuentes ni imágenes. Un token efímero une la base privada y las revisiones de ambos documentos. Fusionar exige ese token, vuelve a comprobar las revisiones dentro de los candados compartidos, guarda una versión previa duradera y hace un único commit deshacible.
 - Los conflictos se resuelven editando la rama o el origen y volviendo a revisar. No hay opción de sobrescribir conflictos. Tras fusionar, el registro deja de ofrecer fusión; el documento rama permanece disponible.
-- Persistencia acotada (50 ramas, 12 MiB por base), archivos regulares sin seguir enlaces simbólicos, directorio privado. Tokens de revisión caducan a los cinco minutos y no sobreviven al reinicio.
+- Persistencia acotada (50 ramas, 12 MiB por base), archivos regulares sin seguir enlaces simbólicos, directorio privado. Una rama sin su documento o sin su original deja de listarse y su plaza se libera al crear otra, salvo que tenga una fusión pendiente sin resolver. Tokens de revisión caducan a los cinco minutos y no sobreviven al reinicio.
 - UI diferida, petición confirmada con timeout y sin repetición automática, botones inactivos mientras trabaja, respuestas obsoletas ignoradas al cambiar de documento/cerrar. Canal WS existente del editor; no acceso público nuevo.
 
 ## Verificación
