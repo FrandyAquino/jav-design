@@ -9,6 +9,7 @@ import { useCapturePresentation } from "./useCapturePresentation.ts";
 import { CaptureRecents } from "./CaptureRecents.tsx";
 import { isCaptureMaximized, setCaptureMaximized, subscribeCaptureLayout } from "./captureLayout.ts";
 import {
+  CLOSE_LABEL,
   DEVTOOLS_TEXT,
   HIDDEN_VIEW_RECT,
   readinessText,
@@ -67,14 +68,14 @@ function Slot({ preparing, retry, message, devtools, navigating, url, recents }:
   const [hidden, setHidden] = useState(false);
   const maximized = useSyncExternalStore(subscribeCaptureLayout, isCaptureMaximized);
   const width = slotWidthFor(panel.width, available);
-  // El foco que tenía la cabecera de preparación pasa al campo de dirección cuando llega la vista (si no, se perdería).
-  const [restoreAddress, setRestoreAddress] = useState(false);
+  // Al recuperar una página, enfocar la dirección abriría sugerencias que tapan la vista nativa.
+  const [restoreFocus, setRestoreFocus] = useState(false);
   useEffect(() => {
-    if (!restoreAddress || preparing) return;
-    setRestoreAddress(false);
-    const field = root.current?.querySelector<HTMLElement>("[data-capture-address]");
+    if (!restoreFocus || preparing) return;
+    setRestoreFocus(false);
+    const field = root.current?.querySelector<HTMLElement>(blank ? "[data-capture-address]" : `button[aria-label="${CLOSE_LABEL}"]`);
     if (field && (!document.activeElement || document.activeElement === document.body)) field.focus({ preventScroll: true });
-  }, [restoreAddress, preparing]);
+  }, [restoreFocus, preparing, blank]);
 
   // Espacio para la zona y el lienzo: la fila sin los paneles laterales. El lienzo nunca baja de `CANVAS_MIN_PX`.
   useLayoutEffect(() => {
@@ -153,7 +154,7 @@ function Slot({ preparing, retry, message, devtools, navigating, url, recents }:
       className={`@container flex animate-fade-in flex-col bg-panel motion-reduce:animate-none ${maximized ? "absolute inset-0 z-50" : "relative shrink-0 border-l border-line"}`}
       style={maximized ? undefined : { width }}
     >
-      {preparing ? <CapturePreparingBar onRelease={(hadFocus) => hadFocus && setRestoreAddress(true)} /> : <CaptureDockedBar />}
+      {preparing ? <CapturePreparingBar onRelease={setRestoreFocus} /> : <CaptureDockedBar />}
       {devtools && !preparing && (
         // Fuera del rectángulo de la vista: la vista nativa no lo tapa.
         <p role="status" className="flex min-w-0 shrink-0 items-start gap-1.5 border-b border-line px-3 py-2 text-[12px] text-fg">

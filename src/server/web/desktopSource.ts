@@ -17,7 +17,7 @@
 // Lo que llega del escritorio es dato hostil: el registro (`log`) solo recibe códigos, nunca URLs ni texto.
 
 import { type CaptureBlockKind, type CaptureBrowserState, type CaptureLoadError, type CaptureNavOp, DESKTOP_CAPTURE_LIMITS, LIVE_CAPTURE_LIMITS } from "../../core/editorProtocol.ts";
-import { historyVisitOf } from "../../core/web/captureSearch.ts";
+import { desktopVisitOf } from "./captureHistoryPrivacy.ts";
 import type { CaptureWarningCode } from "../../core/web/captureCopy.ts";
 import { createPreviewZoom } from "./previewZoom.ts";
 import { isPreviewZoom, type PreviewZoom, isWebDevice, WEB_DEVICES, type WebDevice } from "../../core/web/devices.ts";
@@ -337,7 +337,8 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       devtools: open && devtools,
       loading: open && loading,
       loadError: open ? loadError : null,
-      href: open && (!hasNavigation || capturable()) ? historyVisitOf(rawUrl) : null,
+      // Filtrar antes de quitar la consulta para descartar por completo una URL firmada o de acceso.
+      href: open && (!hasNavigation || capturable()) ? desktopVisitOf(rawUrl) : null,
     };
   };
   const emit = () => {

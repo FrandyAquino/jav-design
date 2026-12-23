@@ -8,7 +8,7 @@ import { CAPTURE_BAR_LABEL, CLOSE_LABEL, VIEW_OPENING_TEXT } from "./captureBarM
  * Cabecera del lateral mientras el escritorio abre la vista integrada y el servidor aún no confirmó la fuente. Ocupa
  * la misma fila (y altura) que la dirección de `CaptureDockedBar`, así que al llegar el estado solo se rellena: no
  * hay un cuadro con barra flotante ni un salto de ancho. Se puede cancelar (X o Esc) como cualquier apertura.
- * `onRelease(hadFocus)` avisa al desmontarse de si tenía el foco, para devolverlo al campo de dirección.
+ * `onRelease(hadFocus)` permite devolver el foco a la cabecera al terminar la apertura.
  */
 export function CapturePreparingBar({ onRelease }: { onRelease: (hadFocus: boolean) => void }) {
   const root = useRef<HTMLDivElement>(null);
