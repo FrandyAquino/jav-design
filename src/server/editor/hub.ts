@@ -8,7 +8,9 @@ import type { WebSocket } from "ws";
 import { createDocumentDelta } from "../../core/operations/documentDelta.ts";
 import type { JavDocument } from "../../core/model/types.ts";
 import type { EditorBridge } from "../api/rpc.ts";
-import type { DocStore } from "../storage/documents.ts";
+import { canvasChanges } from "../../core/agents/canvasChanges.ts";
+import type { DiagnosticCommit, DiagnosticDelta, DiagnosticStage, FrameObservation } from "../../core/agents/diagnosticEvents.ts";
+import type { CommittedEvent, DocStore } from "../storage/documents.ts";
 
 /** Lo máximo que se encola para un editor suspendido antes de cortarlo (no acumula documentos sin fin). */
 const MAX_BUFFERED = 32 * 1024 * 1024;
@@ -113,6 +115,8 @@ export class EditorHub {
   /** Una sola base compartida para los deltas, no un documento por editor y revisión. */
   private published: { id: string; revision: number; doc: JavDocument } | null = null;
   private pending = new Map<number, PendingRequest>();
+  private diagnosticDocumentKey = randomUUID();
+  private diagnosticCommits = new Map<WebSocket, { before: JavDocument; after: JavDocument; docId: string; marker: DiagnosticDelta; at: number }>();
   private reqSeq = 0;
   private scheduled = false;
 
@@ -123,6 +127,9 @@ export class EditorHub {
       this.scheduleDoc();
     });
     store.on("active", () => {
+      for (const [ws, pending] of this.diagnosticCommits) this.diagnosticUnavailable(ws, pending.marker, "superseded");
+      this.diagnosticCommits.clear();
+      this.diagnosticDocumentKey = randomUUID();
       this.humans.clearDocument();
       this.views.clear();
       this.revision++;
@@ -218,6 +225,7 @@ export class EditorHub {
     this.humanPending.delete(ws);
     this.humans.remove(ws);
     this.clients.delete(ws);
+    this.diagnosticCommits.delete(ws);
     if (!this.editors.size) this.published = null;
     for (const [id, entry] of this.pending) {
       if (entry.target !== ws) continue;
@@ -279,6 +287,44 @@ export class EditorHub {
     return true;
   }
 
+  diagnosticOrigin(ws: WebSocket) { return this.windowIds.get(ws); }
+
+  diagnosticStage(windowId: string, event: DiagnosticStage) {
+    const ws = this.diagnosticSocket(windowId);
+    if (!ws) return;
+    if (event.phase === "stopped" && this.diagnosticCommits.get(ws)?.marker.commit.turnId === event.turnId) {
+      this.diagnosticCommits.delete(ws);
+    }
+    this.send(ws, JSON.stringify({ type: "agent:diagnostic-stage", event }));
+  }
+
+  diagnosticCommit(windowId: string, event: CommittedEvent, record: (revision: number, documentKey: string) => DiagnosticCommit | undefined) {
+    const ws = this.diagnosticSocket(windowId);
+    if (!ws) return;
+    const active = this.store.active === event.docId;
+    const preferred = this.views.get(ws)?.pageId ?? (active ? this.store.activePage(event.docId) : "");
+    const change = canvasChanges(event.prev, event.next, preferred);
+    if (!change) return;
+    const commit = record(this.revision, active ? this.diagnosticDocumentKey : randomUUID());
+    if (!commit) return;
+    const marker = { ...change, commit, pageKey: randomUUID(), headRevision: this.store.headRevision(event.docId), publishedMs: commit.elapsedMs };
+    if (!active) {
+      this.diagnosticUnavailable(ws, marker, "other-page");
+      return;
+    }
+    const pending = this.diagnosticCommits.get(ws);
+    if (pending) this.diagnosticUnavailable(ws, pending.marker, "superseded");
+    this.diagnosticCommits.set(ws, { before: event.prev, after: event.next, docId: event.docId, marker, at: performance.now() });
+  }
+
+  private diagnosticSocket(id: string) {
+    for (const ws of this.editors) if (this.windowIds.get(ws) === id) return ws;
+  }
+
+  private diagnosticUnavailable(ws: WebSocket, { commit, pageKey, headRevision }: DiagnosticDelta, status: FrameObservation) {
+    this.send(ws, JSON.stringify({ type: "agent:diagnostic-commit", commit, pageKey, headRevision, status }));
+  }
+
   /** Envía el documento activo: delta a quien lo admite y está al día con la base, snapshot al resto. */
   async sendDoc(ws?: WebSocket, forceSnapshot = false) {
     const { store } = this;
@@ -300,10 +346,19 @@ export class EditorHub {
       const client = this.clients.get(target);
       if (!client || (!forceSnapshot && client.revision === revision)) continue;
       let data: string;
+      const pending = this.diagnosticCommits.get(target);
+      if (pending) this.diagnosticCommits.delete(target);
       if (!forceSnapshot && client.incremental && published?.id === id && client.revision === published.revision && published.revision !== revision) {
-        delta ??= JSON.stringify({ type: "doc:delta", id, baseRevision: published.revision, revision, saveStatus, delta: createDocumentDelta(published.doc, doc), documents });
-        data = delta;
+        const message = { type: "doc:delta", id, baseRevision: published.revision, revision, saveStatus, delta: createDocumentDelta(published.doc, doc), documents };
+        if (pending && pending.docId === id && pending.before === published.doc && pending.after === doc && pending.marker.commit.revision === revision) {
+          data = JSON.stringify({ ...message, diagnostic: { ...pending.marker,
+            publishedMs: pending.marker.commit.elapsedMs + Math.round(performance.now() - pending.at) } });
+        } else {
+          if (pending) this.diagnosticUnavailable(target, pending.marker, "superseded");
+          data = delta ??= JSON.stringify(message);
+        }
       } else {
+        if (pending) this.diagnosticUnavailable(target, pending.marker, "resync");
         const peer = this.humans.get(target);
         const page = peer?.docId === id && typeof peer.pageId === 'string' && doc.pages.some(p => p.id === peer.pageId)
           ? peer.pageId : store.activePage(id);

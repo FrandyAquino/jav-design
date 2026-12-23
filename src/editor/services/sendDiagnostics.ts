@@ -1,5 +1,5 @@
 import type { ChatThread } from '../../core/agents/chat.ts';
-import { DiagnosticEvents, isDiagnosticTurn, type DiagnosticCommit, type DiagnosticFrame, type DiagnosticRevision, type DiagnosticTurn } from '../../core/agents/diagnosticEvents.ts';
+import { DiagnosticEvents, isDiagnosticTurn, projectDiagnosticEvent, type DiagnosticStage, type FrameObservation, type DiagnosticCommit, type DiagnosticFrame, type DiagnosticRevision, type DiagnosticTurn } from '../../core/agents/diagnosticEvents.ts';
 
 type Stage = 'preparation' | 'capture' | 'upload';
 type Status = 'preparing' | 'pending' | 'accepted' | 'queued' | 'rejected' | 'cancelled' | 'unknown';
@@ -24,6 +24,24 @@ export interface SendDiagnostic {
   responseObservedMs: number | null;
   /** Solo con traza y una comprobación de contenido editable para el commit exacto. */
   firstEditableFrameMs?: number;
+  visual?: {
+    status: FrameObservation;
+    processSpawnedMs: number | null;
+    runtimeStartedMs: number | null;
+    mcpConnectedMs: number | null;
+    mcpListedMs: number | null;
+    firstRpcMs: number | null;
+    writeRpcStartedMs: number | null;
+    committedMs: number | null;
+    publishedMs: number | null;
+    receivedMs: number | null;
+    appliedMs: number | null;
+    pageKey: string | null;
+    documentKey: string | null;
+    revision: number | null;
+    headRevision: string | null;
+    toolCallId: string | null;
+  };
   server?: { turnId: string; preparationMs: number | null; queueWaitMs: number | null; providerStartupMs: number | null; firstResponseMs: number | null };
 }
 
@@ -42,13 +60,21 @@ export function createSendDiagnostics(clock = () => performance.now(), options?:
   };
   const sameTurn = (known: DiagnosticTurn | undefined, turn: DiagnosticTurn) => !known ||
     (known.turnId === turn.turnId && known.threadId === turn.threadId && known.participantId === turn.participantId && known.ref === turn.ref);
+  const traceEntry = (turn: DiagnosticTurn) => {
+    const entry = records.get(turn.ref);
+    if (!entry || entry.value.sentMs === null || entry.value.status === 'rejected' || !isDiagnosticTurn(turn) ||
+        (entry.value.threadId && entry.value.threadId !== turn.threadId) || !sameTurn(entry.traceTurn, turn)) return;
+    entry.traceTurn = { ref: turn.ref, threadId: turn.threadId, turnId: turn.turnId, participantId: turn.participantId };
+    entry.value.threadId = turn.threadId;
+    return entry;
+  };
   // El transporte debe aportar el commit autoritativo y la revisión recibida o comprobada en el lienzo.
   const revisionObserved = (phase: 'received' | 'frame', commit: DiagnosticCommit, observed: DiagnosticRevision) => {
     if (!events || commit?.phase !== 'commit' || commit.clock !== 'server' || !Number.isSafeInteger(commit.elapsedMs) || commit.elapsedMs < 0 ||
         commit.documentKey !== observed.documentKey || commit.revision !== observed.revision) return;
     const entry = records.get(commit.ref);
     if (!entry || entry.value.sentMs === null || entry.value.status === 'rejected' ||
-        (phase === 'frame' && entry.value.firstEditableFrameMs !== undefined) ||
+        (phase === 'frame' && (entry.value.firstEditableFrameMs !== undefined || entry.value.visual?.status !== 'pending')) ||
         (entry.value.threadId && entry.value.threadId !== commit.threadId) || !sameTurn(entry.traceTurn, commit)) return;
     const { ref, threadId, turnId, participantId } = commit;
     const turn = { ref, threadId, turnId, participantId };
@@ -57,10 +83,55 @@ export function createSendDiagnostics(clock = () => performance.now(), options?:
     if (event) {
       entry.traceTurn = turn;
       entry.value.threadId = threadId;
-      if (event.phase === 'frame') entry.value.firstEditableFrameMs = event.elapsedMs;
+      if (event.phase === 'received' && entry.value.visual) entry.value.visual.receivedMs ??= event.elapsedMs;
+      if (event.phase === 'frame') {
+        entry.value.firstEditableFrameMs = event.elapsedMs;
+        if (entry.value.visual) entry.value.visual.status = 'observed';
+      }
     }
   };
   return {
+    observeStage: safe((event: DiagnosticStage) => {
+      const valid = projectDiagnosticEvent(event);
+      if (!valid || valid.clock !== 'server') return;
+      const visual = traceEntry(valid)?.value.visual;
+      if (!visual) return;
+      switch (valid.phase) {
+        case 'process-spawned': visual.processSpawnedMs ??= valid.elapsedMs; return;
+        case 'runtime-started': visual.runtimeStartedMs ??= valid.elapsedMs; return;
+        case 'mcp-connected': visual.mcpConnectedMs ??= valid.elapsedMs; return;
+        case 'mcp-listed': visual.mcpListedMs ??= valid.elapsedMs; return;
+        case 'first-rpc': visual.firstRpcMs ??= valid.elapsedMs; return;
+        case 'no-change': if (visual.status === 'pending' && visual.committedMs === null) visual.status = 'no-change'; return;
+        case 'turn-error': if (visual.status === 'pending' && visual.committedMs === null) visual.status = 'turn-error'; return;
+        case 'stopped': if (visual.status === 'pending') visual.status = 'cancelled'; return;
+      }
+    }),
+    observeCommit: safe((commit: DiagnosticCommit, pageKey: string, status: FrameObservation, publishedMs?: number, headRevision?: string) => {
+      const valid = projectDiagnosticEvent(commit);
+      if (valid?.phase !== 'commit' || !/^[a-f0-9-]{36}$/.test(pageKey)) return;
+      const visual = traceEntry(valid)?.value.visual;
+      if (!visual || visual.status !== 'pending') return;
+      if (visual.committedMs !== null && (visual.revision !== valid.revision || visual.documentKey !== valid.documentKey ||
+          visual.toolCallId !== valid.toolCallId || visual.pageKey !== pageKey)) return;
+      visual.status = status;
+      visual.committedMs = valid.elapsedMs;
+      visual.writeRpcStartedMs = valid.rpcStartedMs ?? null;
+      visual.pageKey = pageKey;
+      visual.documentKey = valid.documentKey;
+      // Un commit en otro documento no tiene secuencia de delta en este editor.
+      visual.revision = status === 'other-page' && publishedMs === undefined ? null : valid.revision;
+      if (typeof headRevision === 'string' && /^[a-f0-9]{1,64}-[0-9]{1,16}$/.test(headRevision)) visual.headRevision = headRevision;
+      visual.toolCallId = valid.toolCallId;
+      if (publishedMs !== undefined && Number.isSafeInteger(publishedMs) && publishedMs >= valid.elapsedMs) visual.publishedMs = publishedMs;
+    }),
+    applied: safe((commit: DiagnosticCommit) => {
+      const entry = traceEntry(commit);
+      const visual = entry?.value.visual;
+      if (entry && visual?.status === 'pending' && visual.receivedMs !== null && visual.revision === commit.revision && visual.toolCallId === commit.toolCallId) {
+        visual.appliedMs ??= elapsed(entry.start, clock());
+      }
+    }),
     received: safe((commit: DiagnosticCommit, received: DiagnosticRevision) => revisionObserved('received', commit, received)),
     frame: safe((commit: DiagnosticCommit, visible: DiagnosticFrame) => {
       if (visible.editableToolCallId === commit.toolCallId) revisionObserved('frame', commit, visible);
@@ -88,6 +159,10 @@ export function createSendDiagnostics(clock = () => performance.now(), options?:
       const entry = records.get(ref); if (!entry || entry.value.status !== 'preparing') return;
       const now = clock(); close(entry, now); entry.stage = null;
       entry.value.sentMs = elapsed(entry.start, now); entry.value.status = 'pending';
+      if (events) entry.value.visual = {
+        status: 'pending', processSpawnedMs: null, runtimeStartedMs: null, mcpConnectedMs: null, mcpListedMs: null,
+        firstRpcMs: null, writeRpcStartedMs: null, committedMs: null, publishedMs: null, receivedMs: null, appliedMs: null, pageKey: null, documentKey: null, revision: null, headRevision: null, toolCallId: null,
+      };
     }),
     ack: safe((ref: string, status: 'accepted' | 'queued', threadId: string) => {
       const entry = records.get(ref); if (!entry || !['pending', 'unknown'].includes(entry.value.status)) return;
@@ -102,7 +177,10 @@ export function createSendDiagnostics(clock = () => performance.now(), options?:
       const entry = records.get(ref); if (entry && ['pending', 'unknown'].includes(entry.value.status)) entry.value.status = 'rejected';
     }),
     connectionLost: safe(() => {
-      for (const entry of records.values()) if (entry.value.status === 'pending') entry.value.status = 'unknown';
+      for (const { value } of records.values()) {
+        if (value.status === 'pending') value.status = 'unknown';
+        if (value.visual?.status === 'pending') value.visual.status = 'disconnected';
+      }
     }),
     observe: safe((thread: Pick<ChatThread, 'id' | 'turnDiagnostics' | 'team'>) => {
       for (const turn of thread.turnDiagnostics ?? []) {
@@ -126,13 +204,13 @@ export function createSendDiagnostics(clock = () => performance.now(), options?:
     snapshot: (): SendDiagnostic[] => {
       try {
         const now = clock();
-        return [...records.values()].map(({ value, start }) => ({ ...value, ...(value.capture && { capture: { ...value.capture } }), ...(value.server ? { server: { ...value.server } } : {}), status: value.status === 'pending' && now - start - (value.sentMs ?? 0) > 20_000 ? 'unknown' : value.status }));
+        return [...records.values()].map(({ value, start }) => ({ ...value, ...(value.capture && { capture: { ...value.capture } }), ...(value.visual && { visual: { ...value.visual } }), ...(value.server ? { server: { ...value.server } } : {}), status: value.status === 'pending' && now - start - (value.sentMs ?? 0) > 20_000 ? 'unknown' : value.status }));
       } catch { return []; }
     },
   };
 }
 
-export const sendDiagnostics = createSendDiagnostics();
+export const sendDiagnostics = createSendDiagnostics(undefined, { trace: true });
 
 declare global { interface Window { readonly javSendDiagnostics: { snapshot: () => SendDiagnostic[] } } }
 if (typeof window !== 'undefined') {

@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ShareStore } from "../share/store.ts";
 import { createShareHandler, isShareRoute } from "./share.ts";
+import { signatureOf } from "../../core/agents/signature.ts";
 import type { Rpc } from "../api/rpc.ts";
 import { HOME_PREVIEW_ABORT, HOME_PREVIEW_EDITOR } from "../api/homePreview.ts";
 import { HOME_SEARCH_ABORT, HOME_SUMMARY_EDITOR } from "../api/homeSummary.ts";
@@ -20,6 +21,7 @@ import { errorMessage, json, readBody } from "./respond.ts";
 import { securityHeaders, serveStatic } from "./static.ts";
 
 interface Deps {
+  sendObservation?: import("../agents/sendObservation.ts").SendObservation;
   mcpRegistration?: Pick<import("../mcpRegistration.ts").McpRegistration, "authorize">;
   access: AccessPolicy;
   rpc: Rpc;
@@ -38,7 +40,7 @@ interface Deps {
 }
 
 /** Rutas HTTP: /api/rpc (MCP y scripts), /api/attachments, /api/fonts, /api/models, /api/export, /api/health y el editor estático. */
-export function createHttpHandler({ access, rpc, store, attachments, fonts, models, shares, dist, frameAncestors, onRpc, mcpRegistration }: Deps) {
+export function createHttpHandler({ access, rpc, store, attachments, fonts, models, shares, dist, frameAncestors, onRpc, mcpRegistration, sendObservation }: Deps) {
   const handleShare = createShareHandler(shares ?? { read: async () => null });
   const handleAttachments = createAttachmentsHandler(attachments, access);
   const handleFonts = createFontsHandler(fonts, access);
@@ -76,7 +78,9 @@ export function createHttpHandler({ access, rpc, store, attachments, fonts, mode
         : (method === "exportPresentation" || method === "exportMotion") ? { ...params, [PPTX_ABORT]: controller.signal }
         : (method === "runCode" || method === "codeSession") ? { ...params, [CODE_ABORT]: controller.signal }
         : method === "previewDesign" ? { ...params, [PROPOSAL_PREVIEW_ABORT]: controller.signal } : params;
-      const result = await handler(input);
+      const result = await (!managed && params.chat === true && sendObservation
+        ? sendObservation.run(req.headers, controller.signal, signatureOf(params), () => handler(input))
+        : handler(input));
       if (managed) {
         await managed.complete(result);
         res.setHeader("x-jav-receipt", managed.receipt);
@@ -100,6 +104,11 @@ export function createHttpHandler({ access, rpc, store, attachments, fonts, mode
       const url = new URL(req.url ?? "/", "http://localhost");
       securityHeaders(res, req.headers.host!, frameAncestors?.());
       if (isShareRoute(req, url)) return await handleShare(req, res);
+      if (url.pathname === "/api/mcp-diagnostic" && req.method === "POST") {
+        sendObservation?.lifecycle(req.headers, req.headers["x-jav-diagnostic-stage"]);
+        res.writeHead(204).end();
+        return;
+      }
       if (url.pathname === "/api/rpc" && req.method === "POST") return await handleRpc(req, res);
       if (isAttachmentRoute(req, url)) return await handleAttachments(req, res, url);
       if (isFontRoute(req, url)) return await handleFonts(req, res, url);

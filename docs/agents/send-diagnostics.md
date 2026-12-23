@@ -6,7 +6,7 @@ El compositor normal registra hasta 50 envíos en memoria del renderer, con el m
 window.javSendDiagnostics.snapshot()
 ```
 
-La API es de solo lectura y devuelve copias independientes. No hace sondeos ni envía analítica. No contiene prompts, nombres de adjuntos/documentos, imágenes, respuestas, errores, hashes de contenido, modelos, credenciales ni tokens. Recargar el renderer pierde el registro local. Los grupos/equipos no pasan por este diagnóstico del compositor normal.
+La API es de solo lectura y devuelve copias independientes. El diagnóstico usa la conexión local del editor y señales acotadas del MCP. No envía analítica. No contiene prompts, nombres de adjuntos/documentos, imágenes, respuestas, errores, hashes de contenido, modelos, credenciales ni tokens. Recargar el renderer pierde el registro local. Los grupos/equipos no pasan por este diagnóstico del compositor normal.
 
 ## Lectura de las medidas
 
@@ -32,10 +32,38 @@ Todos los valores son milisegundos enteros obtenidos con `performance.now()`. Nu
 | `providerStartupMs` | Inicio del diagnóstico del turno → init observado (`thread.started` de Codex o `system/init` de Claude). API no informa un init equivalente: queda `null`. No mide solo creación del proceso. |
 | `firstResponseMs` | Inicio del diagnóstico del turno → primer texto no vacío del asistente o actividad de herramienta reconocida. Init, ACK, uso, mensajes de error y sesión API no cuentan. `null` si no ocurrió. |
 
-El reloj del turno empieza antes de invocar el CLI/runtime. `firstResponseMs` incluye startup: **no sumar ambos campos**. Los clientes antiguos sin UUID siguen funcionando, pero no se correlacionan. El handler usa únicamente el `ref` existente; no acepta tiempos ni campos de diagnóstico enviados por el cliente. La correlación sigue al objeto del mensaje en cola, nunca al texto ni al último turno del hilo. Las críticas/correcciones posteriores no se atribuyen como primera respuesta del envío original.
+El reloj del turno empieza antes de invocar el CLI/runtime. `firstResponseMs` incluye startup: **no sumar ambos campos**. Los clientes antiguos sin UUID siguen funcionando, pero no se correlacionan. El cliente del editor aporta únicamente el `ref` existente. El servidor registra sus propios tiempos y obtiene la ventana del WebSocket que recibió el envío. La correlación sigue al objeto del mensaje en cola, nunca al texto ni al último turno del hilo. Las críticas/correcciones posteriores no se atribuyen como primera respuesta del envío original.
 
-Los campos opcionales del servidor viajan en `turnDiagnostics` por snapshots/deltas existentes y conservan el tope de 20 turnos por hilo. Los tiempos históricos se restauran con validación numérica; `sendRef` se descarta al reiniciar para no vincular un recibo nuevo con trabajo restaurado. La cola restaurada conserva su pausa y resultados inciertos no se repiten.
+Las medidas históricas viajan en `turnDiagnostics` por snapshots y deltas existentes, con un tope de 20 turnos por hilo. Los tiempos históricos se restauran con validación numérica; `sendRef` se descarta al reiniciar para no vincular un recibo nuevo con trabajo restaurado. La cola restaurada conserva su pausa y resultados inciertos no se repiten.
+
+## Primer cuadro editable
+
+`visual` muestra el resultado del turno original. Los tiempos ausentes quedan en `null`. `firstEditableFrameMs` solo aparece cuando el editor observa el cambio.
+
+| Campo | Reloj | Significado |
+|---|---|---|
+| `processSpawnedMs` | Servidor | Inicio del turno → evento de creación del proceso CLI. |
+| `runtimeStartedMs` | Servidor | Inicio del turno → invocación local del runtime API. |
+| `mcpConnectedMs`, `mcpListedMs` | Servidor | Recepción de la señal MCP de inicialización y de la primera respuesta a `tools/list`. Son tiempos de observación en el servidor y el orden puede verse afectado por transporte. |
+| `firstRpcMs` | Servidor | Inicio del turno → primer RPC Jav admitido con la identidad efímera del turno. Incluye lecturas. |
+| `writeRpcStartedMs`, `committedMs` | Servidor | Entrada al RPC que confirmó el primer cambio candidato y confirmación en DocStore. La diferencia mide el tramo de escritura, incluida la espera de su candado. |
+| `publishedMs` | Servidor | Inicio del turno → publicación del delta exacto al socket de origen. |
+| `receivedMs`, `appliedMs` | Editor | Inicio del envío → aceptación del delta por secuencia y aplicación al store local. |
+| `firstEditableFrameMs` | Editor | Inicio del envío → comprobación visual de una capa del cambio en el lienzo. |
+
+`ref`, `server.turnId`, `visual.documentKey`, `visual.pageKey` y `visual.toolCallId` son identificadores opacos. `headRevision` es la marca de DocStore y `revision` es la secuencia del editor cuando el documento está activo. Los localizadores de página y de capa solo se usan al comprobar el lienzo y se excluyen del informe. La correlación MCP usa un identificador efímero por turno que no concede permisos. Se retira al detener o cerrar el turno y nunca se guarda con la conversación. El RPC conserva su identidad a través de operaciones asíncronas. Una firma de agente, una preview o una publicación ajena no generan evidencia del turno.
+
+El hub adjunta la observación solo al WebSocket de origen y cuando el delta corresponde exactamente al antes y después de la escritura. El renderer compara hasta 24 candidatos con el DOM previo y observa el montaje, retirada o mutación cuando hay intersección con el lienzo visible. Espera dos callbacks de animación y comprueba que el documento, la página y la revisión sigan vigentes. La búsqueda termina tras 650 ms y no mueve la cámara ni fuerza el montaje de raíces fuera de pantalla. Cambios de recursos, contenido diferido o geometrías complejas pueden quedar sin testigo. La observación en la aplicación aproxima un cuadro visible. El arnés verifica también los píxeles de su fixture sintético.
+
+`visual.status` distingue `pending`, `observed`, `outside-view`, `hidden`, `other-page`, `superseded`, `resync`, `cancelled`, `disconnected`, `unobserved`, `no-change` y `turn-error`. Una revisión coalescida, una resincronización por snapshot y un render con parches locales carecen de la prueba requerida. La recepción puede medirse aunque la observación visual falle. Un envío en cola sigue ligado al socket original. Una reconexión o recarga no recrea evidencia.
 
 ## Comprobación
 
-Las pruebas de `sendDiagnostics`, `netChat`, `turnDiagnostics` y `runner` verifican etapas, refs solapados, texto idéntico en cola, ACK/rechazo, desconexión y primera respuesta distinta de init. `selectionCaptureTask` y `deliveryLedger` conservan regresiones de aborto, subidas tardías y recuperación. El harness de producción puede leer el snapshot tras un envío y seleccionar por el `ref` del WS, sin habilitar hooks especiales. Un CLI simulado solo demuestra la instrumentación y correlación; no mide latencia de un proveedor real ni aceptación nativa.
+```sh
+npm run build
+node --import tsx scripts/benchmark-first-frame.ts --mode matrix
+```
+
+La matriz abre un servidor, un perfil de Chrome y un documento sintético por escenario. Un CLI falso emite init y usa el MCP stdio de Jav para leer e insertar un frame. El arnés comprueba el color esperado mediante una captura del canvas e inyecta 240 ms por separado antes de la conexión MCP, dentro del RPC de escritura y en los callbacks del renderer. También comprueba solo lectura, lote sin efecto, cambios de otro WebSocket, un nodo fuera del área visible, la señal de ventana oculta y restauración de secuencia por snapshot. El informe JSON queda en `.factory/prompt-performance/first-frame.json`. Para probar un caso individual, usa `--mode base|connect|write|render|read|noop|foreign|offscreen|hidden|resync`.
+
+Las pruebas de `sendDiagnostics`, `sendObservation`, `netChat`, `hub.documents`, `turnDiagnostics` y `runner` verifican etapas, refs solapados, atribución de RPC, cancelación, socket de origen, revisión, cola y primera respuesta distinta de init. `selectionCaptureTask` y `deliveryLedger` conservan las regresiones de aborto, subidas tardías y recuperación del envío. La latencia del proveedor afectado y el comportamiento de la aplicación empaquetada requieren evidencia de esas ejecuciones.

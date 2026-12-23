@@ -190,3 +190,28 @@ test("el desglose de captura se copia sin contenido y no acepta informes tardío
   d.capture("local", { ...timing, reused: true });
   assert.deepEqual(d.snapshot()[0]!.capture, timing);
 });
+
+test("una revisión recibida no acredita frame después de detener el turno, aunque el render informe el nodo", () => {
+  let now = 0;
+  const d = createSendDiagnostics(() => now, { trace: true });
+  const commit = { ref, threadId: "t", participantId: "t", turnId: ref, toolCallId: "a".repeat(64), documentKey,
+    revision: 1, phase: "commit", clock: "server", elapsedMs: 5, rpcStartedMs: 3 } as const;
+  d.begin(ref);
+  d.sent(ref);
+  now = 12;
+  d.observeCommit(commit, documentKey, "pending", 7, "deadbeef-1");
+  d.received(commit, commit);
+  now = 13;
+  d.applied(commit);
+  d.observeStage({ ...commit, phase: "stopped", elapsedMs: 8 });
+  now = 30;
+  d.frame(commit, { ...commit, editableToolCallId: commit.toolCallId });
+  const report = d.snapshot()[0]!;
+  assert.equal(report.visual?.status, "cancelled");
+  assert.equal(report.visual?.receivedMs, 12);
+  assert.equal(report.visual?.appliedMs, 13);
+  assert.equal(report.visual?.writeRpcStartedMs, 3);
+  assert.equal(report.firstEditableFrameMs, undefined);
+  report.visual!.receivedMs = 500;
+  assert.equal(d.snapshot()[0]!.visual?.receivedMs, 12);
+});

@@ -13,7 +13,7 @@ import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { McpServer, type RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { mcpDiagnostics } from "./agents/mcpDiagnostics.ts";
 import { z } from "zod";
 import { assertNoRemoteUrls, EXPORT_ROOT, exportTarget, sandboxed, writeGenerated } from "./storage/exports.ts";
 import { imageTarget, inlineImage, presentationTarget, writeImage } from "./storage/imageExport.ts";
@@ -54,6 +54,7 @@ const AGENT = process.env.JAV_AGENT_NAME || EXTERNAL_SIGNATURE;
  * `chat: true` y el RPC le niega lanzar agentes (spec 021 · D9 · 1c), aunque cambie de firma.
  */
 const CHAT = process.env.JAV_ALLOWED_TOOLS !== undefined;
+const diagnostic = mcpDiagnostics(BASE, CHAT ? process.env.JAV_DIAGNOSTIC_TURN : undefined);
 const managed = !CHAT && process.env.JAV_MCP_PROFILE !== undefined ? createMcpClient(process.env.JAV_MCP_PROFILE) : null;
 
 const log = (...args: unknown[]) => console.error("[jav-mcp]", ...args);
@@ -119,7 +120,7 @@ async function call(method: string, params: Record<string, unknown> = {}, timeou
   const { agent: _agent, chat: _chat, ...rest } = params;
   const res = await fetch(`${BASE}/api/rpc`, {
     method: "POST",
-    headers: { "content-type": "application/json", "x-jav-client": "mcp" },
+    headers: { "content-type": "application/json", "x-jav-client": "mcp", ...diagnostic.headers() },
     // El agente se identifica en todas las llamadas: el editor muestra en vivo qué hace y dónde.
     body: JSON.stringify({ method, params: { ...rest, agent: AGENT, ...(CHAT ? { chat: true } : {}) } }),
     ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
@@ -1206,5 +1207,6 @@ server.registerTool("jav_preview_design", {
 });
 server.registerTool("jav_team_message",{description:"Canal estructurado de un participante vigente: avances, resultados, solicitudes y bloqueos. Devuelve decisiones y mensajes recientes. No modifica el diseño ni lanza agentes; solo funciona con la identidad interna del participante.",inputSchema:{message:TeamMessageSchema}},args=>run(()=>call("teamMessage",args)));
 
-await server.connect(new StdioServerTransport());
+server.server.oninitialized = diagnostic.initialized;
+await server.connect(diagnostic.transport);
 log(managed ? "listo (conexión de lectura administrada por Jav Design)" : `listo (agente: ${AGENT}, servidor: ${BASE})`);

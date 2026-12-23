@@ -139,3 +139,51 @@ test("la confirmación de disco es ligera y un reintento obsoleto no toca el arc
   assert.deepEqual(sent.slice(1), [{type:"doc:save",id:"a",revision:revision+1,status:"saved"}]);
   hub.remove(ws);
 });
+
+test("la marca solo viaja al socket de origen con el delta exacto", async () => {
+  const { store } = fakeStore();
+  let current = await store.get("a");
+  store.get = async () => current;
+  store.headRevision = () => "deadbeef-1";
+  const hub = new EditorHub(store);
+  const origin = fakeSocket(), other = fakeSocket();
+  for (const { ws } of [origin, other]) {
+    hub.add(ws);
+    hub.subscribe(ws, 1);
+  }
+  const windowId = hub.diagnosticOrigin(origin.ws)!;
+  const ref = "02930ad8-304e-480b-841b-54312e24d416";
+  const record = (revision: number, documentKey: string) => ({
+    ref, revision, documentKey, threadId: "t", participantId: "t", turnId: ref,
+    toolCallId: "a".repeat(64), phase: "commit", clock: "server", elapsedMs: 10,
+  } as const);
+  await hub.sendDoc();
+  function insert(id: string) {
+    const before = current;
+    const after = structuredClone(before);
+    after.pages[0]!.children.push({ id, type: "rect", fill: "#123456", width: 10, height: 10 });
+    current = after;
+    store.emit("change", "a", current);
+    return { docId: "a", prev: before, next: after, agent: "Agente", summary: "", via: "commit" as const };
+  }
+  hub.diagnosticCommit(windowId, insert("primero"), record);
+  await hub.sendDoc();
+  const tagged = origin.sent.at(-1)!;
+  assert.equal(tagged.type, "doc:delta");
+  assert.ok(tagged.diagnostic);
+  assert.equal(other.sent.at(-1)!.diagnostic, undefined);
+
+  hub.diagnosticCommit(windowId, insert("segundo"), record);
+  insert("ajeno");
+  await hub.sendDoc();
+  assert.equal(origin.sent.at(-2)!.status, "superseded");
+  assert.equal(origin.sent.at(-1)!.diagnostic, undefined);
+  hub.diagnosticCommit(windowId, insert("tercero"), record);
+  await hub.resync(origin.ws);
+  assert.equal(origin.sent.at(-2)!.status, "resync");
+  assert.equal(origin.sent.at(-1)!.type, "doc");
+  assert.equal(origin.sent.at(-1)!.diagnostic, undefined);
+  assert.ok(other.sent.every(msg => msg.type !== "agent:diagnostic-commit"));
+  hub.remove(origin.ws);
+  hub.remove(other.ws);
+});

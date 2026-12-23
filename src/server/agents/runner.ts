@@ -2,6 +2,7 @@ import { EDITOR_CONTEXT, type EditorContextScope } from "../collaboration/contex
 import { spawn, type ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { mkdir } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -57,6 +58,7 @@ import { approvedPlanPrompt, criticTurnPrompt, fixTurnPrompt, markPlanReady, rev
 import { push, streamApplier, type Json } from "./transcript.ts";
 import { DeliveryRecorder, type DeliveryMutation, type DeliveryRead } from "./deliveryVerification.ts";
 import { TurnDiagnostics, restoreDeliveryMetadata } from "./turnDiagnostics.ts";
+import { SendObservation, type SendObservationTarget } from "./sendObservation.ts";
 import { documentsAllowedOf as documentsAllowedFor } from "./documentAccess.ts";
 import {
   assertInstalled,
@@ -121,6 +123,7 @@ export function scrubSecretEnv(env: NodeJS.ProcessEnv): void {
 }
 
 export interface AgentRunnerOptions {
+  diagnosticStage?: SendObservationTarget["stage"];
   /** true solo si main conecta commits confirmados y lecturas reales del RPC. */
   deliveryTracking?: boolean;
   port: number;
@@ -146,9 +149,10 @@ const API_TEXT_THROTTLE_MS = 120;
 
 export class AgentRunner extends EventEmitter {
   private delivery = new DeliveryRecorder();
-  private diagnostics = new TurnDiagnostics();
+  private diagnostics: TurnDiagnostics;
+  readonly sendObservation: SendObservation;
   /** Identidad efímera del envío: sigue al objeto en cola y nunca se recupera por texto. */
-  private sendTimings = new WeakMap<QueuedMessage, { sendRef: string; preparationMs: number; waitingSince: number; queueWaitMs: number }>();
+  private sendTimings = new WeakMap<QueuedMessage, { sendRef: string; preparationMs: number; waitingSince: number; queueWaitMs: number; windowId?: string }>();
   private editorContexts = new WeakMap<object, EditorContextScope>();
   threads = new Map<string, Thread>();
   /** Turnos de plan en curso (solo lectura): al terminar quedan esperando aprobación. */
@@ -183,6 +187,8 @@ export class AgentRunner extends EventEmitter {
 
   constructor(dataDir: string, private opts: AgentRunnerOptions) {
     super();
+    this.diagnostics = new TurnDiagnostics(undefined, { trace: !!opts.diagnosticStage, stage: opts.diagnosticStage });
+    this.sendObservation = new SendObservation(this.diagnostics);
     this.file = join(dataDir, ".agents.json");
     this.bins = {
       claude: opts.bins?.claude !== undefined ? opts.bins.claude : findBinary("claude"),
@@ -258,7 +264,7 @@ export class AgentRunner extends EventEmitter {
    * que un envío normal y queda en cola (`queueId`) o, con `delivery: "interrupt"`, corta el turno en curso y se
    * envía en la misma sesión al cerrarse. Sin hilo trabajando, `delivery` se ignora.
    */
-  async submit(input: SendInput, sendRef?: string): Promise<SubmitResult> {
+  async submit(input: SendInput, sendRef?: string, windowId?: string): Promise<SubmitResult> {
     const preparingAt = performance.now();
     const prompt = String(input.prompt ?? "").trim();
     const requested = input.attachments ?? [];
@@ -306,7 +312,7 @@ export class AgentRunner extends EventEmitter {
     const scope = input[EDITOR_CONTEXT];
     if (scope) this.editorContexts.set(msg, { ...scope, selection: [...scope.selection] });
     // El protocolo antiguo admite refs libres; el diagnóstico solo retiene UUIDs opacos del compositor actual.
-    if (sendRef && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(sendRef)) this.sendTimings.set(msg, { sendRef, preparationMs: performance.now() - preparingAt, waitingSince: 0, queueWaitMs: 0 });
+    if (sendRef && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(sendRef)) this.sendTimings.set(msg, { sendRef, preparationMs: performance.now() - preparingAt, waitingSince: 0, queueWaitMs: 0, windowId });
 
     if (thread) {
       if (this.threads.get(thread.id) !== thread) throw new Error("la conversación ya no existe");
@@ -397,14 +403,14 @@ export class AgentRunner extends EventEmitter {
         if (msg.skill) this.planSkills.set(thread.id, msg.skill);
         else this.planSkills.delete(thread.id);
         push(thread, { kind: "status", text: "Planificando · sin cambios hasta que apruebes", role });
-        await this.turn(thread, role, message, true, images, false, thread.provider, timing ? { sendRef: timing.sendRef, preparationMs: timing.preparationMs + performance.now() - runAt, queueWaitMs: timing.queueWaitMs } : undefined);
+        await this.turn(thread, role, message, true, images, false, thread.provider, timing ? { sendRef: timing.sendRef, preparationMs: timing.preparationMs + performance.now() - runAt, queueWaitMs: timing.queueWaitMs, windowId: timing.windowId } : undefined);
         return;
       }
       this.planSkills.delete(thread.id);
       this.setPlan(thread.id, reviewPlan(role, prompt, rounds, criticAttachments(attachments), msg.skill));
       thread.reviewLeft = rounds || undefined;
       openCheckpoint(this.opts.checkpoints, thread, item.id);
-      await this.turn(thread, role, message, false, images, false, thread.provider, timing ? { sendRef: timing.sendRef, preparationMs: timing.preparationMs + performance.now() - runAt, queueWaitMs: timing.queueWaitMs } : undefined);
+      await this.turn(thread, role, message, false, images, false, thread.provider, timing ? { sendRef: timing.sendRef, preparationMs: timing.preparationMs + performance.now() - runAt, queueWaitMs: timing.queueWaitMs, windowId: timing.windowId } : undefined);
     } finally {
       this.starting.delete(thread.id);
     }
@@ -677,7 +683,9 @@ export class AgentRunner extends EventEmitter {
   /** Pide parar el turno en curso (sin tocar `interrupting`): lo consume el cierre del proceso o `turn` en la cadena. */
   private halt(threadId: string) {
     this.plans.delete(threadId);
-    if (this.threads.get(threadId)?.status !== "running") return;
+    const thread = this.threads.get(threadId);
+    if (thread?.status !== "running") return;
+    this.diagnostics.stopObservation(thread);
     this.stopped.add(threadId);
     this.kill(threadId);
   }
@@ -777,7 +785,7 @@ export class AgentRunner extends EventEmitter {
    * Lanza un turno de un rol dentro de la conversación (planning = solo lectura, termina en plan). `chain` = turno
    * siguiente de la cadena de crítica: si entre medias se pidió parar o interrumpir, no se lanza y el encargo acaba.
    */
-  private async turn(thread: Thread, role: AgentRole, prompt: string, planning = false, images: readonly TurnImage[] = [], chain = false, provider: AgentProvider = thread.provider, timing?: { sendRef: string; preparationMs: number; queueWaitMs: number }) {
+  private async turn(thread: Thread, role: AgentRole, prompt: string, planning = false, images: readonly TurnImage[] = [], chain = false, provider: AgentProvider = thread.provider, timing?: { sendRef: string; preparationMs: number; queueWaitMs: number; windowId?: string }) {
     const turnAt = performance.now();
     if ((thread.team || [...this.threads.values()].some(t=>t.team && t.status === "running")) && [...this.threads.values()].filter(t=>t.status === "running" && t.id !== thread.id).length >= 6) throw new GroupCapError(groups.groupCapMessage(6));
     if (chain && this.stopped.delete(thread.id)) return this.haltBetweenTurns(thread, role);
@@ -791,6 +799,7 @@ export class AgentRunner extends EventEmitter {
       if (cross) thread.criticProvider = provider;
       else delete thread.criticProvider;
     }
+    const diagnosticWindow = !thread.group && !thread.judge && !thread.team ? timing?.windowId : undefined;
     const input: TurnArgsInput = {
       settings: cross ? crossCriticSettings(provider, this.settingsOf(thread)) : this.settingsOf(thread),
       role,
@@ -823,15 +832,19 @@ export class AgentRunner extends EventEmitter {
       this.turnRoles.set(thread.id, role);
       thread.status = "running";
       if (thread.group || thread.judge) writeHistorySync(this.file, this.list());
+      const token = this.diagnostics.openObservation(thread, diagnosticWindow);
+      if (token) turn.mcpEnv.JAV_DIAGNOSTIC_TURN = token;
+      this.diagnostics.processStarted(thread, "runtime-started", token);
       this.launchApi(thread, role, turn);
       this.touch(thread);
       return;
     }
     const bin = this.bins[provider]!;
-    const { args, stdin } =
-      provider === "claude"
-        ? buildClaudeArgs({ ...input, images: images.map((i) => ({ mediaType: ATTACHMENT_MIME[i.attachment.type], data: i.data ?? "" })) })
-        : buildCodexArgs({ ...input, images: images.map((i) => i.path) });
+    const token = diagnosticWindow && this.opts.diagnosticStage ? randomUUID() : undefined;
+    if (token) input.mcp = { ...input.mcp, env: { ...input.mcp.env, JAV_DIAGNOSTIC_TURN: token } };
+    const { args, stdin } = provider === "claude"
+      ? buildClaudeArgs({ ...input, images: images.map((i) => ({ mediaType: ATTACHMENT_MIME[i.attachment.type], data: i.data ?? "" })) })
+      : buildCodexArgs({ ...input, images: images.map((i) => i.path) });
     const systemIndex = args.indexOf("--append-system-prompt");
     this.diagnostics.begin(thread, role, provider, input.settings, [systemIndex >= 0 ? args[systemIndex + 1]! : "", stdin], timing ? { ...timing, preparationMs: timing.preparationMs + performance.now() - turnAt } : undefined);
     if (planning) this.planning.add(thread.id);
@@ -839,7 +852,8 @@ export class AgentRunner extends EventEmitter {
     this.turnRoles.set(thread.id, role);
     thread.status = "running";
     if (thread.group || thread.judge) writeHistorySync(this.file, this.list());
-    this.launch(thread, role, bin, args, stdin, provider);
+    if (token) this.diagnostics.openObservation(thread, diagnosticWindow, token);
+    this.launch(thread, role, bin, args, stdin, provider, token);
     this.touch(thread);
   }
 
@@ -881,7 +895,7 @@ export class AgentRunner extends EventEmitter {
   }
 
   /** Lanza el proceso (protegido para que las pruebas lo sustituyan sin lanzar nada). */
-  protected launch(thread: ChatThread, role: AgentRole, bin: string, args: string[], stdin: string, provider: AgentProvider = thread.provider) {
+  protected launch(thread: ChatThread, role: AgentRole, bin: string, args: string[], stdin: string, provider: AgentProvider = thread.provider, diagnosticToken?: string) {
     // Un estado por proceso (ids de mensaje ya contados para el uso); el formato es el del proveedor del turno.
     const apply = streamApplier(provider);
     // Windows: un `.cmd` de npm se lanza como `node script` (nunca por cmd.exe); si no se puede, error del turno.
@@ -906,6 +920,7 @@ export class AgentRunner extends EventEmitter {
       stdio: ["pipe", "pipe", "pipe"],
     });
     this.procs.set(thread.id, proc);
+    proc.once("spawn", () => this.diagnostics.processStarted(thread, "process-spawned", diagnosticToken));
     proc.stdin.end(stdin);
     let stderr = "";
     proc.stderr.on("data", (chunk: Buffer) => {
@@ -919,7 +934,7 @@ export class AgentRunner extends EventEmitter {
         return;
       }
       const before = thread.items.length;
-      this.diagnostics.observe(thread, ev);
+      if (this.procs.get(thread.id) === proc) this.diagnostics.observe(thread, ev);
       const changed = apply(thread, ev, role);
       for (const item of thread.items.slice(before)) item.role ??= role;
       if (changed) this.touch(thread);
