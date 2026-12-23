@@ -274,6 +274,8 @@ export interface TranscriptReport {
   recommendations: string[];
 }
 
+/** Una herramienta sin confirmar no falló, pero tampoco demuestra nada. */
+const succeeded = (it: Item) => it.status !== "error" && it.status !== "unconfirmed";
 const ratio = (a: number, b: number) => (b ? a / b : 0);
 const round = (n: number, d = 3) => Math.round(n * 10 ** d) / 10 ** d;
 function quantile(values: number[], q: number): number | null {
@@ -393,7 +395,7 @@ export function createTranscriptAnalyzer(options: AnalyzeOptions = {}) {
         batch.failed++;
         const next = calls.slice(i + 1).find((n) => n.tool === "jav_batch_design");
         if (!next) batch.failuresAbandoned++;
-        else { batch.failuresRetried++; if (next.status !== "error") batch.retrySucceeded++; }
+        else { batch.failuresRetried++; if (succeeded(next)) batch.retrySucceeded++; }
       });
 
       if (isDesignerRole(turn.role)) {
@@ -407,7 +409,7 @@ export function createTranscriptAnalyzer(options: AnalyzeOptions = {}) {
           ver.shots += calls.filter((c) => c.tool === "jav_screenshot").length;
           ver.nodes += calls.filter((c) => c.tool === "jav_get_nodes").length;
           const lastBatch = calls.findLastIndex((c) => c.tool === "jav_batch_design");
-          if (calls.slice(lastBatch + 1).some((c) => c.tool === "jav_screenshot" && c.status !== "error")) ver.shotAfter++;
+          if (calls.slice(lastBatch + 1).some((c) => c.tool === "jav_screenshot" && succeeded(c))) ver.shotAfter++;
           if (calls.some((c) => c.tool === "jav_audit_design")) ver.audit++;
         }
       }
