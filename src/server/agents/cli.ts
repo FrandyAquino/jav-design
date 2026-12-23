@@ -3,6 +3,7 @@ import { effectiveEffort, toolsFor, type AgentSettings } from "../../core/agents
 import { agentLabel, type AgentRole } from "../../core/agents/chat.ts";
 import { PLAN_PROMPT, systemPrompt } from "./prompts.ts";
 import { findExecutable, systemLookup } from "./process.ts";
+import { DELIVERY_TURN_ENV } from "../api/deliveryCall.ts";
 
 // Cómo se lanza cada CLI de agente (Claude Code, Codex): binario, argumentos y stdin. Funciones puras salvo findBinary.
 
@@ -41,6 +42,8 @@ export interface TurnArgsInput {
   session?: string;
   mcp: McpLaunch;
   port: number;
+  /** El proceso recibe el valor en su entorno; el argumento de configuración lleva solo la referencia. */
+  deliveryTurnEnv?: boolean;
 }
 
 /** Imagen para Claude: bloque `image` con base64 en la línea JSON de stdin. */
@@ -72,9 +75,11 @@ export function buildClaudeArgs(input: TurnArgsInput & { images?: readonly Claud
   const tools = toolsFor(settings.permissions, role, planning, grouped, input.team === true);
   const remote = settings.permissions.remoteImages && !planning;
   const images = input.images ?? [];
+  const env = mcpEnv(input, tools, remote);
+  if (input.deliveryTurnEnv) env[DELIVERY_TURN_ENV] = "${" + DELIVERY_TURN_ENV + "}";
   const config = {
     mcpServers: {
-      "jav-design": { command: input.mcp.command, args: input.mcp.args, env: mcpEnv(input, tools, remote) },
+      "jav-design": { command: input.mcp.command, args: input.mcp.args, env },
     },
   };
   const args = [
@@ -131,6 +136,10 @@ export function buildCodexArgs(input: TurnArgsInput & { images?: readonly string
     "-c", `mcp_servers.jav-design.command=${toml(input.mcp.command)}`,
     "-c", `mcp_servers.jav-design.args=[${input.mcp.args.map(toml).join(",")}]`,
     "-c", `mcp_servers.jav-design.env={${env}}`,
+    ...(input.deliveryTurnEnv ? [
+      "-c", `mcp_servers.jav-design.env_vars=[${toml(DELIVERY_TURN_ENV)}]`,
+      "-c", `shell_environment_policy.exclude=[${toml(DELIVERY_TURN_ENV)}]`,
+    ] : []),
     "-c", `mcp_servers.jav-design.default_tools_approval_mode="approve"`,
     // Solo las herramientas que conceden los permisos de la conversación.
     "-c", `mcp_servers.jav-design.enabled_tools=[${tools.map(toml).join(",")}]`,

@@ -14,6 +14,7 @@ import type { CacheOnlyFonts } from "../storage/fontCache.ts";
 import { createCommentsRpc } from "./commentsRpc.ts";
 import { createAuditRpc } from "./auditRpc.ts";
 import { createReferenceRpc } from "./referenceRpc.ts";
+import { DELIVERY_REPLAY, type DeliveryReplay } from "./deliveryCall.ts";
 import { createCreativeRpc } from "./creativeRpc.ts";
 import { PrototypeLinksSchema, prototypeFrames } from "../../core/model/prototype.ts";
 import { exportPrototypeHtml } from "../../core/export/prototypeHtml.ts";
@@ -111,7 +112,7 @@ export interface ScreenshotRequest {
 /** Aviso cuando `expand: true` no aplica (sin `id` o con `context`); el editor no lo ve porque no se le reenvía. */
 export const EXPAND_IGNORED = "expand solo se aplica con id y context 0; se ignoró";
 
-type Params = Record<string, unknown> & { [EDITOR_CONTEXT]?: EditorContextScope; [BATCH_GUARD]?: (doc: JavDocument) => void; [BATCH_RESULT_GUARD]?: (before:JavDocument, after:JavDocument) => Promise<void> | void; [BATCH_LANE]?: BatchLane; [BATCH_WEB_IMPORT]?: WebImportBatch; [PPTX_ABORT]?: AbortSignal; [CODE_ABORT]?: AbortSignal };
+type Params = Record<string, unknown> & { [EDITOR_CONTEXT]?: EditorContextScope; [BATCH_GUARD]?: (doc: JavDocument) => void; [BATCH_RESULT_GUARD]?: (before:JavDocument, after:JavDocument) => Promise<void> | void; [BATCH_LANE]?: BatchLane; [BATCH_WEB_IMPORT]?: WebImportBatch; [PPTX_ABORT]?: AbortSignal; [CODE_ABORT]?: AbortSignal; [DELIVERY_REPLAY]?: DeliveryReplay };
 type Handler = (params: Params) => Promise<unknown>;
 
 const str = (v: unknown, name: string): string => {
@@ -571,6 +572,8 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     if (expand) payload.expand = true;
     if (format) payload.format = format;
     if (agent) {
+      const reused = p[DELIVERY_REPLAY]?.() as Record<string, unknown> | undefined;
+      if (reused) return { result: reused };
       payload.documentHash = createHash("sha256").update(pptxDocumentJson(doc)).digest("hex");
       payload.revision = store.headRevision(source);
       payload.maxSide = AGENT_CAPTURE_LIMITS.maxSide;

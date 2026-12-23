@@ -113,7 +113,7 @@ export class DeliveryRecorder {
   begin(thread: ChatThread, options: { enabled: boolean; exempt: boolean; chain: boolean; critic: boolean }) {
     let state = options.chain ? this.states.get(thread) : undefined;
     if (!state) state = { roots: new Map(), enabled: options.enabled, exempt: options.exempt, rootsOverLimit: false };
-    // Cada Crítico debe obtener sus propias lecturas actuales, sin heredar las capturas del diseñador.
+    // Cada Crítico debe solicitar sus lecturas. El RPC puede entregar el mismo resultado vigente.
     if (options.critic) for (const root of state.roots.values()) { root.captured = false; root.audited = false; delete root.objectiveDefects; }
     this.states.set(thread, state);
     this.publish(thread, state);
@@ -159,6 +159,12 @@ export class DeliveryRecorder {
       const current = !!root.hash && event.before.docId === event.after.docId &&
         event.before.revision === event.after.revision && event.before.roots[id] === root.hash && event.after.roots[id] === root.hash;
       const ok = event.ok && current;
+      // Una edición de otra raíz puede mantener esta huella, pero la pareja de lecturas debe compartir revisión.
+      if (current && root.revision !== event.after.revision) {
+        root.revision = event.after.revision;
+        root.captured = false; root.audited = false;
+        delete root.objectiveDefects; delete root.truncated;
+      }
       if (event.kind === 'screenshot') root.captured = ok;
       else {
         root.audited = ok && !event.truncated && Number.isSafeInteger(event.objectiveDefects) && event.objectiveDefects! >= 0;

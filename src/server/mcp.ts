@@ -30,6 +30,7 @@ import { omitFontData } from "../core/export/omitFontData.ts";
 import { CATEGORY_CODES } from "../core/render/googleFonts.ts";
 import { STYLE_TAGS } from "../core/library/styles/types.ts";
 import { captureLayoutText, type CaptureLayer } from "./api/captureLayoutText.ts";
+import { DELIVERY_TURN_ENV, DELIVERY_TURN_HEADER, isDeliveryMethod } from "./api/deliveryCall.ts";
 import { EXPORT_FORMATS } from "../core/model/types.ts";
 import { EXTERNAL_SIGNATURE } from "../core/agents/signature.ts";
 import { isExternalOnly, toolAnnotations, TOOLS, type ToolName } from "../core/agents/tools.ts";
@@ -55,6 +56,7 @@ const AGENT = process.env.JAV_AGENT_NAME || EXTERNAL_SIGNATURE;
  */
 const CHAT = process.env.JAV_ALLOWED_TOOLS !== undefined;
 const diagnostic = mcpDiagnostics(BASE, CHAT ? process.env.JAV_DIAGNOSTIC_TURN : undefined);
+const DELIVERY_TURN = CHAT ? process.env[DELIVERY_TURN_ENV] : undefined;
 const managed = !CHAT && process.env.JAV_MCP_PROFILE !== undefined ? createMcpClient(process.env.JAV_MCP_PROFILE) : null;
 
 const log = (...args: unknown[]) => console.error("[jav-mcp]", ...args);
@@ -120,7 +122,8 @@ async function call(method: string, params: Record<string, unknown> = {}, timeou
   const { agent: _agent, chat: _chat, ...rest } = params;
   const res = await fetch(`${BASE}/api/rpc`, {
     method: "POST",
-    headers: { "content-type": "application/json", "x-jav-client": "mcp", ...diagnostic.headers() },
+    headers: { "content-type": "application/json", "x-jav-client": "mcp", ...diagnostic.headers(),
+      ...(DELIVERY_TURN && isDeliveryMethod(method) ? { [DELIVERY_TURN_HEADER]: DELIVERY_TURN } : {}) },
     // El agente se identifica en todas las llamadas: el editor muestra en vivo qué hace y dónde.
     body: JSON.stringify({ method, params: { ...rest, agent: AGENT, ...(CHAT ? { chat: true } : {}) } }),
     ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),

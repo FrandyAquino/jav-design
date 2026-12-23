@@ -15,6 +15,7 @@ import type { AccessPolicy } from "./access.ts";
 import { createAttachmentsHandler, isAttachmentRoute } from "./attachments.ts";
 import { createExportHandler } from "./exports.ts";
 import { DESIGN_ABORT, DESIGN_CLI } from "../api/designContext.ts";
+import { DELIVERY_CALL, DELIVERY_TURN_HEADER, isDeliveryMethod } from "../api/deliveryCall.ts";
 import { createFontsHandler, isFontRoute } from "./fonts.ts";
 import { createModelsHandler, isModelRoute, type ModelStore } from "./models.ts";
 import { errorMessage, json, readBody } from "./respond.ts";
@@ -72,12 +73,16 @@ export function createHttpHandler({ access, rpc, store, attachments, fonts, mode
       if (homeIndexMethod && (typeof params !== "object" || Array.isArray(params) || (method === "getHomeSearchIndex" && body.params === null))) {
         return json(res, 200, { ok: false, error: method === "getHomeSummary" ? "El resumen de Inicio no acepta argumentos." : "La búsqueda de Inicio no acepta argumentos." });
       }
+      const turn = req.headers[DELIVERY_TURN_HEADER];
+      const deliveryToken = !signed && req.headers["x-jav-client"] === "mcp" && req.headers.origin === undefined &&
+        typeof turn === "string" && turn.length === 36 ? turn : undefined;
       const input = method === "getHomePreview" ? { ...params, [HOME_PREVIEW_EDITOR]: true, [HOME_PREVIEW_ABORT]: controller.signal }
         : homeIndexMethod ? { ...params, [HOME_SUMMARY_EDITOR]: true, [HOME_SEARCH_ABORT]: controller.signal }
         : method === "getDesignContext" ? { ...params, [DESIGN_ABORT]: controller.signal, [DESIGN_CLI]: managed?.localCli === true }
         : (method === "exportPresentation" || method === "exportMotion") ? { ...params, [PPTX_ABORT]: controller.signal }
         : (method === "runCode" || method === "codeSession") ? { ...params, [CODE_ABORT]: controller.signal }
-        : method === "previewDesign" ? { ...params, [PROPOSAL_PREVIEW_ABORT]: controller.signal } : params;
+        : method === "previewDesign" ? { ...params, [PROPOSAL_PREVIEW_ABORT]: controller.signal }
+        : isDeliveryMethod(method) ? { ...params, [DELIVERY_CALL]: { token: deliveryToken, signal: controller.signal } } : params;
       const result = await (!managed && params.chat === true && sendObservation
         ? sendObservation.run(req.headers, controller.signal, signatureOf(params), () => handler(input))
         : handler(input));

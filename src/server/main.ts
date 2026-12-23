@@ -168,7 +168,7 @@ store.on(COMMITTED_EVENT, (event: CommittedEvent) => {
   agents.observeDeliveryMutation({ agent: event.agent, before: { docId: before.docId, roots: before.roots }, after });
 });
 store.on("removed", (docId: string, doc: CommittedEvent["prev"] | undefined) => {
-  if (!doc) return;
+  if (!doc) { agents.invalidateDeliveryResults(docId); return; }
   const before = deliverySnapshot(docId, doc, "");
   agents.observeDeliveryMutation({ agent: "Tú", before: { docId, roots: before.roots }, after: { docId, revision: store.headRevision(docId), roots: {} } });
 });
@@ -390,7 +390,11 @@ const rpc: Rpc = withDeliveryEvidence({
   ...webRpc.http,
   ...assets.http,
   importSvg: svgWithIcons.importSvg,
-}, { store, contextOf: agent => agents.editorContextOf(agent), observe: event => agents.observeDeliveryRead(event) });
+}, {
+  store, contextOf: agent => agents.editorContextOf(agent),
+  viewOf: windowId => hub.bridge.connected() ? hub.bridge.views?.().find(view => view.windowId === windowId) : undefined,
+  authorize: (agent, token, method) => agents.deliveryAccess(agent, token, method),
+});
 const access = createAccessPolicy(JAV_PORT, DEV_PORT);
 const reportPresence = createPresenceReporter(store, (entry) => hub.broadcast({ type: "presence", entry }));
 // Sprint 6 · renombrar, duplicar y borrar: solo el WS del editor (nunca `rpc`/MCP). Borrar se rechaza con un agente,
