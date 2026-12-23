@@ -70,6 +70,12 @@ export class BranchStore {
     await this.replace(next);
     return next;
   }
+  /** Quita el registro. Solo termina bien si su archivo ya no está. */
+  async remove(id: string) {
+    if (!ID.test(id)) throw new BranchError(BRANCH_ERRORS.missing);
+    await this.init();
+    await unlink(join(this.dir, `${id}.json`)).catch((err: NodeJS.ErrnoException) => { if (err.code !== "ENOENT") throw err; });
+  }
   private async replace(record: BranchRecord) {
     await this.init();
     const text = JSON.stringify(record);
