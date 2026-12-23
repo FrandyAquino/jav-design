@@ -36,7 +36,7 @@ export const CAPTURE_SEARCH_LIMITS = Object.freeze({
   queryChars: 256,
   /** Entrada de la barra antes de decidir (lo que pase de aquí se corta). */
   inputChars: 2048,
-  /** Entradas del historial (solo en memoria del servidor). */
+  /** Límite compartido entre el historial temporal y el privado de escritorio. */
   historyEntries: 200,
   /** Texto de una entrada de página: `origen + ruta`. */
   visitChars: 512,

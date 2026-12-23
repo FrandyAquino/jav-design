@@ -294,6 +294,30 @@ export const VIEW_SLOT_LABEL = "Vista del navegador de captura";
 export const VIEW_RESIZE_LABEL = "Ancho de la vista de captura";
 export const VIEW_HIDDEN_TEXT = "La vista vuelve al cerrar el menú o el diálogo.";
 export const VIEW_LOADING_TEXT = "Cargando la página…";
+/** Estado de la apertura nativa mientras el lateral espera la fuente del servidor (la barra flotante no se pinta). */
+export const VIEW_OPENING_TEXT = OPENING_TEXT;
+
+/** Lo que se pinta del navegador de captura: nada, el lateral (ya con vista o reservado), o la barra flotante. */
+export type CapturePresentation = "none" | "preparing" | "docked" | "floating";
+
+/**
+ * Pista de presentación: la ventana es Electron. No otorga nada ni sustituye al servidor, que confirma la fuente
+ * (`capture:state`/aviso). Solo evita pintar una barra flotante que un cuadro después se volvería lateral.
+ */
+export const isNativeShell = (userAgent: string | undefined): boolean => !!userAgent && /Electron\//.test(userAgent);
+
+/**
+ * Decisión única de presentación (barra flotante y lateral la leen de aquí, nunca cada una por su cuenta):
+ * - lateral con vista: navegador abierto y vista integrada;
+ * - lateral reservado (`preparing`): ventana nativa abriendo, o abierta pero sin la fuente confirmada todavía;
+ * - flotante: Chrome externo confirmado, navegadores sin pista nativa, y navegador cerrado/caído/con error (Reabrir).
+ */
+export function capturePresentation(s: Pick<CaptureState, "bar" | "browser" | "embedded" | "sourceKnown">, native: boolean): CapturePresentation {
+  if (s.bar !== "shown") return "none";
+  if (s.browser === "open" && s.embedded) return "docked";
+  if (native && !s.sourceKnown && (s.browser === "opening" || s.browser === "open")) return "preparing";
+  return "floating";
+}
 
 /** «Escritorio · 1440», «Tablet · 768», «Móvil · 390» (los dispositivos de 025). */
 export const DEVICE_OPTIONS: readonly { value: WebDevice; label: string }[] = WEB_DEVICE_IDS.map((id) => ({ value: id, label: `${WEB_DEVICES[id].label} · ${WEB_DEVICES[id].width}` }));
@@ -446,8 +470,12 @@ export const HISTORY_FAILED_TEXT = "No se pudo leer el historial.";
 export const HISTORY_REMOVE_LABEL = "Quitar del historial";
 export const HISTORY_CLEAR_LABEL = "Borrar historial";
 export const HISTORY_CLEAR_CONFIRM = "Confirmar borrado";
-/** El historial vive solo en memoria del servidor (nunca en disco): lo dice el pie del panel. */
-export const HISTORY_EPHEMERAL_NOTE = "Solo en esta sesión: se borra al cerrar Jav Design.";
+/**
+ * Pie del panel de historial. Sin «Recordar sesiones» vive solo en memoria del servidor; con el ajuste, en el
+ * escritorio se guardan en este equipo las búsquedas y las visitas elegibles (no las de autenticación ni con
+ * tokens). Los ajustes pueden no estar cargados al abrir el panel: el texto cubre los dos casos.
+ */
+export const HISTORY_RETENTION_NOTE = "Desactivar «Recordar sesiones» pausa el guardado y conserva el historial anterior.";
 export const PARENT_LABEL = "Elemento padre";
 export const PARENT_TIP = "Sube al elemento que contiene al elegido";
 export const LOAD_OFFLINE_TEXT = "Sin conexión a internet. Comprueba la red y recarga.";

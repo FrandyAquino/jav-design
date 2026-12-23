@@ -132,10 +132,11 @@ export const DESKTOP_EVENTS: readonly string[] = Object.freeze([
 /** `clearData` (se fija aquí, F4-T5): cierra la vista y vacía `persist:jav-capture`; el escritorio responde `cleared`. */
 export type ViewOp = "open" | "close" | "back" | "forward" | "reload" | "stop" | "pick" | "pickLocked" | "pickCancel" | "openFolder" | "clearData";
 export type BridgeViewCommand =
-  | { t: "view"; op: Exclude<ViewOp, "pick">; requestId?: number }
+  | { t: "view"; op: Exclude<ViewOp, "pick" | "open">; requestId?: number }
+  | { t: "view"; op: "open"; requestId?: number; remember?: boolean }
   | { t: "view"; op: "pick"; nativePointer?: boolean }
   | { t: "view"; op: "navigate"; url: string; requestId?: number }
-  | { t: "view"; op: "bounds"; rect: { x: number; y: number; w: number; h: number } }
+  | { t: "view"; op: "bounds"; rect: { x: number; y: number; w: number; h: number }; parked?: true }
   | { t: "view"; op: "device"; device: WebDevice };
 export type BridgeToDesktop =
   | { t: "cmd"; id: number; method: string; params?: Record<string, unknown>; sessionId?: string; raw?: true }

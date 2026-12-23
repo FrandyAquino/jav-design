@@ -24,7 +24,7 @@ import {
 } from "../../core/editorProtocol.ts";
 import { previewSettingsOf, isPreviewZoom, isWebDevice } from "../../core/web/devices.ts";
 import { CAPTURE_SEARCH_LIMITS, cleanQuery, isSearchEngine, searchUrl } from "../../core/web/captureSearch.ts";
-import type { CaptureHistory } from "../web/captureHistory.ts";
+import type { CaptureHistory, DesktopCaptureHistory } from "../web/captureHistory.ts";
 import type { CaptureProposalCloseReason } from "../../core/editorProtocol.ts";
 import { PAGE_COMMIT_MS, PAGE_DECISION_MS, PAGE_PROCESS_MS, readPagePreparation, type PagePreparationProgress } from "../../core/web/pageCoverage.ts";
 import { CAPTURE_RESULT_KEYS, CapturePagePartial, captureFailureOf, type CaptureRpc, type CaptureTarget } from "../api/captureRpc.ts";
@@ -40,7 +40,7 @@ import type { DesktopCaptureSession } from "../web/desktopSource.ts";
  *   `group`, `parentId`, `x`, `y`, `selector` o `url` del cliente nunca llegan a la captura; firma «Tú» (la pone
  *   `captureRpc`) y el destino lo fija `targetOf(ws)` en el momento de `take`.
  * - Dueño por socket: un `Symbol` por socket (`WeakMap`). La sesión entrega `onView` a todos sus oyentes con la
- *   URL de la pestaña: aquí se filtra para que **solo el socket dueño** reciba `capture:state`, agrupado a ≤ 4/s.
+ *   URL de la pestaña: solo el socket dueño recibe el estado. La apertura nativa es inmediata, los cambios se agrupan a ≤ 4/s.
  * - Cerrar el socket cancela su captura en curso y llama a `session.release` (cierra el navegador si era el dueño).
  * - Errores: solo los textos fijos de `captureCopy` (vía `captureFailureOf`) o de `captureSettings`; nunca el
  *   `message` de Chrome, del worker, de la sesión ni del lote.
@@ -127,7 +127,8 @@ const HISTORY_ID = new RegExp(`^[a-f0-9]{8,${CAPTURE_SEARCH_LIMITS.idChars}}$`);
 
 /** Lo que el manejador usa de la vista integrada (sesión, su `captureRpc` y quién es el renderer nativo). */
 export interface DesktopCaptureDeps {
-  session: Pick<DesktopCaptureSession, "view" | "owner" | "open" | "close" | "release" | "clearData" | "onView" | "available" | "navigate" | "nav" | "viewRect" | "pick" | "pickParent" | "inspectBody" | "inspectChildren" | "clearInspection" | "onTakeEscape" | "pickedKeys" | "pickedPath" | "device" | "zoom" | "openFolder">;
+  session: Pick<DesktopCaptureSession, "view" | "owner" | "open" | "close" | "release" | "clearData" | "onView" | "available" | "navigate" | "nav" | "viewRect" | "pick" | "pickParent" | "inspectBody" | "inspectChildren" | "clearInspection" | "onTakeEscape" | "pickedKeys" | "pickedPath" | "device" | "zoom" | "openFolder" | "discardParked">;
+  history?: DesktopCaptureHistory;
   capture: Pick<CaptureRpc, "take">;
   /** `hub.isNativeEditor(ws)`: solo el renderer nativo controla la vista integrada. */
   isNative(ws: WebSocket): boolean;
@@ -324,8 +325,15 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
   /** Fuente fijada por `capture:open` para cada socket. */
   const chosen = new WeakMap<WebSocket, Lane>();
   const isNative = (ws: WebSocket) => deps.desktop?.isNative(ws) === true;
+  const nativeHistory = deps.desktop?.history;
+  let restorePending = !!nativeHistory && settings.get().remember;
+  const opening = new WeakMap<WebSocket, symbol>();
+  // Tras activar Recordar, las páginas de una partición temporal no pasan al perfil persistente.
+  const temporary = new WeakSet<WebSocket>();
+  const canRecord = (ws: WebSocket) => !temporary.has(ws) || !settings.get().remember;
   const pickLane = (ws: WebSocket): Lane => (desktopLane && isNative(ws) && deps.desktop!.session.available() ? desktopLane : headedLane);
   const laneOf = (ws: WebSocket): Lane => chosen.get(ws) ?? pickLane(ws);
+  const historyFor = (ws: WebSocket) => laneOf(ws).desktop && isNative(ws) && nativeHistory ? nativeHistory : history;
   const stateBody = (lane: Lane, v: CaptureView): Body => (desktopLane ? captureStateMessageFor(v, lane.name) : captureStateMessage(v));
 
   // ── `capture:state` solo al dueño, ≤ 4/s ──
@@ -343,18 +351,23 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
     t.lastKey = JSON.stringify(body);
     send(ws, body);
   };
-  const pushState = (who: symbol, view: CaptureView, lane: Lane) => {
+  const pushState = (who: symbol, view: CaptureView, lane: Lane, immediate = false) => {
     const body = stateBody(lane, view);
     let t = throttles.get(who);
     if (!t) {
       t = { last: -Infinity, timer: null, pending: null, lastKey: "" };
       throttles.set(who, t);
     }
+    if (immediate && t.timer !== null) {
+      clearTimer(t.timer);
+      t.timer = null;
+      t.pending = null;
+    }
     if (t.timer === null && JSON.stringify(body) === t.lastKey) return;
     t.pending = body;
     if (t.timer !== null) return;
     const wait = t.last + LIVE_CAPTURE_LIMITS.stateMinMs - now();
-    if (wait <= 0) return deliver(who);
+    if (immediate || wait <= 0) return deliver(who);
     const tt = t;
     t.timer = setTimer(() => {
       tt.timer = null;
@@ -381,9 +394,13 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
       // solo al cambiar de página: otros cambios de estado (elegir, cargar, DevTools) no vuelven a registrar la misma
       // visita, que la persona pudo haber quitado del historial.
       const href = v?.state === "open" && typeof v.href === "string" ? v.href : null;
+      if (lane.desktop && v.state === "open" && v.url && v.href === null && !v.loading && !v.loadError &&
+          !v.blocked && (!v.readiness || v.readiness.usable) && canRecord(ws)) {
+        nativeHistory?.addVisit(null);
+      }
       if (href !== lastVisit.get(lane)) {
         lastVisit.set(lane, href);
-        if (href) history?.addVisit(href);
+        if (href && canRecord(ws)) historyFor(ws)?.addVisit(href);
       }
       const proposal = pendingPages.get(ws);
       if (proposal && (v.state !== "open" || v.readiness?.generation !== proposal.generation || !sameTarget(targetOf(ws), proposal.target))) discardPending(ws);
@@ -400,6 +417,7 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
     const id = who;
     ws.once("close", () => {
       sockets.delete(id);
+      opening.delete(ws);
       dropThrottle(id);
       // Solo aborta: el `finally` de `take` borra la entrada cuando la sesión termina de verdad.
       discardPending(ws);
@@ -699,14 +717,19 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
   /** Navegador integrado: búsqueda, «Elemento padre» e historial (campo a campo). */
   async function handleBrowser(ws: WebSocket, who: symbol, msg: Msg & { type: BrowserCaptureMessageType }, ref: string | null): Promise<void> {
     const type = BROWSER_REPLY_TYPE[msg.type];
-    const entries = () => history?.list() ?? [];
+    const browserHistory = historyFor(ws);
+    const entries = () => browserHistory?.list() ?? [];
     if (msg.type === "capture:history") return send(ws, { type, ref, ok: true, entries: entries() });
     if (msg.type === "capture:historyDelete") {
       const all = msg.all === true;
       const id = msg.id;
       if (!all && (typeof id !== "string" || !HISTORY_ID.test(id))) return send(ws, { type, ref, ok: false, ...failure("convert"), entries: entries() });
-      if (all) history?.clear();
-      else history?.remove(id as string);
+      if (all) browserHistory?.clear();
+      else browserHistory?.remove(id as string);
+      if (nativeHistory && browserHistory === nativeHistory) {
+        try { await nativeHistory.flush(); }
+        catch { return send(ws, { type, ref, ok: false, ...failure("convert"), entries: entries() }); }
+      }
       return send(ws, { type, ref, ok: true, entries: entries() });
     }
     const lane = laneOf(ws);
@@ -721,8 +744,8 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
         const url = searchUrl(settings.get().engine, query);
         // `searchUrl` ya recorta el texto para que la URL quepa; nunca se registra algo que no se puede abrir.
         if (!url || url.length > DESKTOP_CAPTURE_LIMITS.urlChars) throw new CaptureError("convert");
-        history?.addSearch(query);
         const r = await view.navigate(who, url);
+        if (r.ok && view.owner() === who && canRecord(ws)) browserHistory?.addSearch(browserHistory === nativeHistory ? msg.query : query);
         body = r.ok ? { ok: true } : { ok: false, blocked: r.blocked };
       } else if (msg.action === "clear" && view.clearInspection) {
         view.clearInspection(who);
@@ -754,10 +777,18 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
     const session = lane.session;
     switch (msg.type) {
       case "capture:open": {
+        const attempt = Symbol("open");
+        opening.set(ws, attempt);
         // La fuente se fija al abrir: si antes este socket era dueño en la otra, la suelta.
         if (chosen.get(ws) !== lane) discardPending(ws);
         const prev = chosen.get(ws);
-        if (prev && prev !== lane && prev.session.owner() === who) await prev.session.release(who).catch(() => {});
+        if (prev && prev !== lane) await prev.session.release(who).catch(() => {});
+        if (opening.get(ws) !== attempt) return send(ws, { type: "capture:opened", ref, ok: false, ...failure("canceled") });
+        if (session.owner() !== who) {
+          dropThrottle(who);
+          if (nativeHistory && isNative(ws) && !settings.get().remember) temporary.add(ws);
+          else temporary.delete(ws);
+        }
         if (desktopLane) chosen.set(ws, lane);
         let body: Body;
         try {
@@ -766,19 +797,35 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
         } catch (err) {
           body = { ok: false, ...captureFailureOf(err) };
         }
+        if (opening.get(ws) !== attempt) return send(ws, { type: "capture:opened", ref, ok: false, ...failure("canceled") });
+        opening.delete(ws);
+        // Un ACK sin fuente hacía aparecer la barra de Chrome durante los 250 ms de agrupación.
+        if (body.ok && lane.desktop && session.owner() === who) {
+          if (restorePending) {
+            restorePending = false;
+            const url = settings.get().remember && nativeHistory?.lastVisit();
+            if (url && session.view().url === null) {
+              // Solo al abrir el panel por primera vez. La navegación normal revalida la red y admite cancelación.
+              void lane.desktop.navigate(who, url).catch(() => {});
+            }
+          }
+          pushState(who, session.view(), lane, true);
+        }
         // El renderer nativo sin vista integrada (sin puente) usa Chrome con ventana, con aviso.
         const notice = body.ok && desktopLane && lane === headedLane && isNative(ws) ? { notice: CAPTURE_EMBED_UNAVAILABLE } : {};
         send(ws, { type: "capture:opened", ref, ...body, ...notice });
         // Primer estado al nuevo dueño sin esperar al siguiente cambio de la sesión.
-        if (body.ok && session.owner() === who) pushState(who, session.view(), lane);
+        if (body.ok && !lane.desktop && session.owner() === who) pushState(who, session.view(), lane);
         return;
       }
       case "capture:close": {
+        opening.delete(ws);
         // Solo el dueño: otro socket no toca la sesión.
         if (session.owner() !== who) return send(ws, { type: "capture:closed", ref, ok: false, ...failure("notOwner") });
         let body: Body;
         try {
           discardPending(ws, "canceled");
+          dropThrottle(who);
           running.get(ws)?.controller.abort(userCancel());
           await session.close(who);
           body = { ok: true };
@@ -839,6 +886,13 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
         if (patch.remember === undefined && patch.engine === undefined) return send(ws, { type: "capture:settings", ref, ok: false, error: CAPTURE_SETTINGS_INVALID, settings: current(), browserOpen });
         try {
           const saved = await settings.update(patch);
+          if (patch.remember !== undefined) {
+            if (!saved.remember) {
+              restorePending = false;
+              desktopLane?.desktop?.discardParked?.();
+            }
+            await nativeHistory?.setRemember(saved.remember);
+          }
           return send(ws, { type: "capture:settings", ref, ok: true, settings: settingsBody(saved), browserOpen });
         } catch (err) {
           return send(ws, { type: "capture:settings", ref, ok: false, error: settingsError(err), settings: current(), browserOpen });
@@ -852,6 +906,10 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
           const current = l.session.owner();
           if (current !== null && current !== who && sockets.has(current)) return send(ws, { type: "capture:cleared", ref, ok: false, ...failure("otherOwner") });
         }
+        opening.delete(ws);
+        restorePending = false;
+        dropThrottle(who);
+        lastVisit.clear();
         running.get(ws)?.controller.abort(userCancel());
         for (const socket of pendingPages.keys()) discardPending(socket, "canceled");
         receipts.clear();
@@ -867,6 +925,11 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
         }
         // El historial del navegador integrado también es dato del navegador de captura: se borra con lo demás.
         history?.clear();
+        if (nativeHistory) {
+          nativeHistory.clear();
+          try { await nativeHistory.flush(); }
+          catch { if (body.ok) body = { ok: false, ...failure("convert") }; }
+        }
         return send(ws, { type: "capture:cleared", ref, ...body });
       }
     }
