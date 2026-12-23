@@ -62,6 +62,17 @@ test("cuenta herramientas, errores por categoría, reintentos y verificación de
   assert.equal(g.turnSecondsMedian, 40);
 });
 
+test("una herramienta sin confirmar no cuenta como error, reintento logrado ni captura de verificación", () => {
+  const open = (name: string) => ({ ...tool(name, "designer"), status: "unconfirmed" });
+  const r = analyzeTranscripts([
+    thread([user(), tool("jav_batch_design", "designer", false), open("jav_batch_design"), open("jav_screenshot")]),
+  ]);
+  assert.equal(r.tools.find((t) => t.tool === "jav_batch_design")!.errors, 1);
+  assert.equal(r.tools.find((t) => t.tool === "jav_screenshot")!.errors, 0);
+  assert.deepEqual([r.batch.failed, r.batch.failuresRetried, r.batch.retrySucceeded], [1, 1, 0]);
+  assert.equal(r.verification.screenshotAfterLastBatch, 0);
+});
+
 test("la cadena de revisión vuelve a leer las críticas: estructuradas, sin bloque y aprobadas", () => {
   const r = analyzeTranscripts([
     thread([
