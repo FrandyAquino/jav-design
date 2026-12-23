@@ -65,7 +65,7 @@ export async function referenceDeliveryFixture({ withPrior = true, render, read 
       before = after;
     });
     const rpc = withDeliveryEvidence(raw, {
-      store, contextOf: () => ({ docId }), observe: event => {
+      store, contextOf: () => ({ docId, pageId: store.activePage(docId), selection: store.selection }), observe: event => {
         if (event.kind === "audit") stats.audits++;
         recorder.read(thread, event);
       },

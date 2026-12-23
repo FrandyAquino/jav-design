@@ -2,6 +2,20 @@
 
 Documento autoritativo de esta área, movido desde `AGENTS.md` (que conserva el resumen, las reglas transversales y la seguridad). Si cambias el área, actualiza este archivo en el mismo cambio.
 
+## Del envío a la entrega de un frame
+
+Con el editor compilado, `node --import tsx scripts/benchmark-first-frame.ts --mode matrix` separa el primer RPC del primer cambio visible. Usa Chrome, el MCP real y un CLI simulado. Comprueba los píxeles del fixture y los casos en que no se puede acreditar el cambio. Los tiempos del servidor y del editor se analizan por separado. El [contrato del diagnóstico](../agents/send-diagnostics.md) describe los hitos y los límites.
+
+Los siguientes bancos miden el trabajo local sin inferencia del proveedor.
+
+| Comando con `node --import tsx` | Comparación |
+| --- | --- |
+| `scripts/bench/reference-delivery.ts 20` | Importar todas las referencias y verificar las raíces afectadas frente a consultar un ejemplo sin editar el documento. |
+| `scripts/benchmark-delivery-policy.ts` | Cuatro secciones por separado frente a un lote con verificación final de raíz, con y sin crítica. El renderer es simulado. |
+| `scripts/bench/delivery-reuse.ts 64` | Volver a renderizar y auditar frente a compartir resultados vigentes entre roles. Un cambio de revisión exige trabajo nuevo. |
+
+La [verificación de entrega](../agents/delivery-verification.md) exige que ambos roles reciban la evidencia de la revisión correspondiente. Una imagen de referencia o una captura de detalle no sustituye la captura de la raíz.
+
 ## Autoguardado de ediciones consecutivas
 
 Si se edita el mismo documento durante una escritura, el estado sigue pendiente hasta que se publique la revisión nueva. Si ya venció su temporizador de autoguardado, `flush()` también espera esa escritura en cola. Las pruebas controlan el temporizador de 250 ms y comprueban el estado y el contenido real del archivo en ambos órdenes.

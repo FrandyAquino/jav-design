@@ -118,6 +118,10 @@ Dependencias permitidas:
 
 ### Chat de agentes (resumen)
 
+El diagnóstico distingue la primera respuesta del primer cambio visible. Correlaciona el turno y la llamada con la revisión exacta y la ventana de origen, sin restar relojes de procesos distintos. Verifica con `scripts/benchmark-first-frame.ts --mode matrix` y un CLI simulado.
+
+Para una sola raíz con el encargo resuelto, agrupa secciones compatibles. Mantén capturas de detalle cuando hagan falta. En cada ronda el Diseñador y el Crítico solicitan por separado la captura y la auditoría de raíz. El servidor puede reutilizar los resultados completos si siguen vigentes en la misma ventana y con idéntico alcance. Consulta `docs/agents/delivery-verification.md`.
+
 Para consultar un ejemplo canónico usa `jav_get_reference` con el id de la guía `referencias` y el modo `claro` u `oscuro`. Reserva `jav_import_kit` para crear copias editables. La imagen de referencia nunca acredita la entrega de un frame del proyecto.
 
 Entrega del frame al proyecto. `jav_get_design_context` usa `server/api/designContext.ts`, identidad por ventana y revisión de DocStore. La CLI local analiza el repositorio, materializa recursos y compara imágenes. Gestión del registro solo con confirmación nativa o desde el host externo. No conceder al chat acceso al repositorio, a la gestión ni a los archivos de fuentes. Contratos y pruebas en `docs/agents/design-handoff.md`.
