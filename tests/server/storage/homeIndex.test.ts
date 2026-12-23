@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { mkdtemp, mkdir, readdir, readFile, rename, rm, symlink, unlink, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, readFile, rename, rm, symlink, unlink, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
@@ -10,7 +10,7 @@ import { walk } from "../../../src/core/model/tree.ts";
 import { DocStore } from "../../../src/server/storage/documents.ts";
 import { HOME_SYSTEMS, homeFacts } from "../../../src/server/storage/homeMetadata.ts";
 import { HomeIndex } from "../../../src/server/storage/homeIndex.ts";
-import { MAX_PROJECT_RESULTS, MAX_SEARCH_RESULTS } from "../../../src/server/storage/homeSearch.ts";
+import { MAX_HOME_PROJECTS, MAX_PROJECT_RESULTS, MAX_SEARCH_RESULTS } from "../../../src/server/storage/homeSearch.ts";
 
 const nativePersistence = { skip: process.platform === "win32" && process.arch === "arm64"
   ? "libSQL 0.5.29 no distribuye un binario para Windows arm64." : false };
@@ -201,6 +201,62 @@ test("el límite de inventario no convierte una muestra de la carpeta en un tota
   assert.ok(summary.systems.every(system => system.usedBy === null));
   assert.equal(read.mock.callCount(), 0);
   await index.close();
+});
+
+/** Todos con la misma fecha, para que solo la decida cada prueba. */
+async function writeProjects(dir: string, names: string[], raw: string) {
+  const old = new Date("2026-01-02T03:04:05.000Z");
+  for (let i = 0; i < names.length; i += 32) {
+    await Promise.all(names.slice(i, i + 32).map(async name => {
+      await writeFile(join(dir, name), raw);
+      await utimes(join(dir, name), old, old);
+    }));
+  }
+}
+
+const numbered = (count: number) => Array.from({ length: count }, (_, i) => `doc-${String(i).padStart(4, "0")}.jav`);
+
+test("el proyecto recién guardado figura en Recientes y Buscar aunque la carpeta lo enumere tras el límite", async t => {
+  const f = await fixture(t);
+  const doc = blankDocument("Proyecto");
+  doc.meta.updatedAt = "2026-01-02T03:04:05.000Z";
+  const names = numbered(MAX_HOME_PROJECTS + 1);
+  await writeProjects(f.dir, names, JSON.stringify(doc));
+  const index = f.create();
+  const before = new Set((await index.summary()).projects.map(p => p.id));
+  const omitted = names.map(name => name.slice(0, -4)).filter(id => !before.has(id));
+  assert.equal(omitted.length, 1);
+  const newest = omitted[0]!;
+  doc.meta.updatedAt = "2026-01-03T00:00:00.000Z";
+  await writeFile(join(f.dir, newest + ".jav"), JSON.stringify(doc));
+  const summary = await index.summary();
+  assert.equal(summary.projects[0]?.id, newest);
+  assert.equal(summary.projects.length, MAX_HOME_PROJECTS);
+  assert.ok(summary.systems.every(system => system.usedBy === null));
+  const search = await index.searchIndex();
+  assert.equal(search.projects[0]?.id, newest);
+  assert.equal(search.complete, false);
+  await unlink(join(f.dir, names.find(name => name !== newest + ".jav")!));
+  const exact = await index.searchIndex();
+  assert.equal(exact.projects.length, MAX_HOME_PROJECTS);
+  assert.equal(exact.complete, true);
+});
+
+test("con fechas iguales el límite elige siempre los mismos proyectos por id", async t => {
+  const f = await fixture(t);
+  const names = numbered(MAX_HOME_PROJECTS + 8);
+  await writeProjects(f.dir, names, "{}");
+  const expected = names.slice(0, MAX_HOME_PROJECTS).map(name => name.slice(0, -4));
+  assert.deepEqual((await f.create().summary()).projects.map(p => p.id), expected);
+});
+
+test("el recorrido de la carpeta sigue acotado e indica cobertura parcial", async t => {
+  const f = await fixture(t);
+  await writeProjects(f.dir, Array.from({ length: 8192 }, (_, i) => `nota-${i}.txt`), "");
+  const index = f.create();
+  assert.deepEqual(await index.searchIndex(), { projects: [], complete: true });
+  await writeFile(join(f.dir, "nota-extra.txt"), "");
+  assert.deepEqual(await index.searchIndex(), { projects: [], complete: false });
 });
 
 test("el listado visual reutiliza la versión validada tras reiniciar y detecta sustituciones", nativePersistence, async t => {
