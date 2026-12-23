@@ -195,3 +195,17 @@ test('200 eventos recientes e independientes del diagnóstico histórico y del m
   assert.deepEqual(recorder.traceSnapshot(), []);
   assert.equal(legacy.turnDiagnostics![0].firstResponseMs, 0);
 });
+
+test("la invocación HTTP y el commit comparten id sin adivinar el id del proveedor", () => {
+  const t = thread(), d = new TurnDiagnostics(() => 1, {trace:true});
+  d.begin(t, "designer", "codex", settings, [], timing(refA));
+  const turnId = t.turnDiagnostics![0].id;
+  d.observe(t, { type:"item.started", item:{type:"mcp_tool_call",id:"provider-id"} });
+  d.batch(t, turnId, "batch-id");
+  const proof = d.commit(t,turnId,"batch-id",{documentKey:refB,revision:1});
+  const events = d.traceSnapshot();
+  assert.ok(proof);
+  assert.equal(events.find(e=>e.phase==="batch")?.toolCallId, proof.toolCallId);
+  assert.notEqual(events.find(e=>e.phase==="tool")?.toolCallId, proof.toolCallId);
+  assert.doesNotMatch(JSON.stringify(events), /provider-id|batch-id/);
+});

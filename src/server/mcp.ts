@@ -10,6 +10,8 @@ import { MotionFormatSchema } from "../core/export/motion.ts";
 import { PrototypeLinksSchema } from "../core/model/prototype.ts";
 import { DeckSchema } from "../core/library/decks.ts";
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { hasPresenceAction } from "./agents/presence.ts";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { McpServer, type RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -55,6 +57,7 @@ const AGENT = process.env.JAV_AGENT_NAME || EXTERNAL_SIGNATURE;
  * `chat: true` y el RPC le niega lanzar agentes (spec 021 · D9 · 1c), aunque cambie de firma.
  */
 const CHAT = process.env.JAV_ALLOWED_TOOLS !== undefined;
+const presenceSessionId = !CHAT && process.env.JAV_MCP_PRESENCE_SESSION !== "0" ? randomUUID() : undefined;
 const diagnostic = mcpDiagnostics(BASE, CHAT ? process.env.JAV_DIAGNOSTIC_TURN : undefined);
 const DELIVERY_TURN = CHAT ? process.env[DELIVERY_TURN_ENV] : undefined;
 const managed = !CHAT && process.env.JAV_MCP_PROFILE !== undefined ? createMcpClient(process.env.JAV_MCP_PROFILE) : null;
@@ -115,18 +118,25 @@ async function ensureServer() {
   throw new Error(`no se pudo iniciar el servidor de Jav Design en el puerto ${PORT}`);
 }
 
-async function call(method: string, params: Record<string, unknown> = {}, timeoutMs?: number): Promise<unknown> {
-  if (managed) return managed.call(method, params, timeoutMs);
+async function call(method: string, params: Record<string, unknown> = {}, timeoutMs?: number, signal?: AbortSignal): Promise<unknown> {
+  // Firma, origen e identidad visual los aporta el proceso que envía la llamada.
+  const { agent: _agent, chat: _chat, presenceSessionId: _session, ...rest } = params;
+  const input = presenceSessionId && hasPresenceAction(method) ? { ...rest, presenceSessionId } : rest;
+  if (managed) return managed.call(method, input, timeoutMs);
+  signal?.throwIfAborted();
   await ensureServer();
-  // Firma y origen salen del entorno del MCP, nunca de los argumentos: un `agent` o `chat` en params no cuenta.
-  const { agent: _agent, chat: _chat, ...rest } = params;
+  const timeout = timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined;
+  const trace = CHAT && method === "batch" && process.env.JAV_BATCH_TRACE;
+  const teamRead = CHAT && signal && process.env.JAV_TEAM_READ_REF;
   const res = await fetch(`${BASE}/api/rpc`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-jav-client": "mcp", ...diagnostic.headers(),
+      ...(teamRead ? { "x-jav-team-read": teamRead } : {}),
+      ...(trace ? { "x-jav-batch-trace": trace } : {}),
       ...(DELIVERY_TURN && isDeliveryMethod(method) ? { [DELIVERY_TURN_HEADER]: DELIVERY_TURN } : {}) },
     // El agente se identifica en todas las llamadas: el editor muestra en vivo qué hace y dónde.
-    body: JSON.stringify({ method, params: { ...rest, agent: AGENT, ...(CHAT ? { chat: true } : {}) } }),
-    ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
+    body: JSON.stringify({ method, params: { ...input, agent: AGENT, ...(CHAT ? { chat: true } : {}) } }),
+    signal: signal && timeout ? AbortSignal.any([signal, timeout]) : signal ?? timeout,
   });
   const body = (await res.json().catch(() => ({ ok: false, error: `respuesta no válida del servidor (HTTP ${res.status})` }))) as { ok: boolean; result?: unknown; error?: string };
   if (!body.ok) throw new Error(body.error);
@@ -303,7 +313,7 @@ server.registerTool(
       dataRead: z.object({ field: z.enum(DATA_READ_FIELDS), offset: z.number().int().min(0).optional(), limit: z.number().int().min(1).max(DATA_READ_MAX_CHARS).optional(), expected: z.string().optional() }).optional().describe("Lee solo table/chart/pathText como fragmentos JSON; continúa con nextOffset y el mismo expected hasta null"),
     },
   },
-  (args) => run(() => call("getNodes", args)),
+  (args, extra) => run(() => call("getNodes", args, undefined, extra.signal)),
 );
 
 server.registerTool(
@@ -317,7 +327,7 @@ server.registerTool(
       page: z.string().optional().describe('Página: id, nombre o "*" para todas; por defecto la activa'),
     },
   },
-  (args) => run(() => call("searchNodes", args)),
+  (args, extra) => run(() => call("searchNodes", args, undefined, extra.signal)),
 );
 
 server.registerTool(
@@ -478,9 +488,9 @@ server.registerTool(
       expand: z.boolean().optional().describe("Despliega los frames con scroll del nodo para ver su contenido entero (solo con id y context 0)"),
     },
   },
-  async (args) => {
+  async (args, extra) => {
     try {
-      const shot = (await call("screenshot", args)) as ScreenshotResult;
+      const shot = (await call("screenshot", args, undefined, extra.signal)) as ScreenshotResult;
       return {
         content: [
           { type: "image", data: shot.data, mimeType: "image/png" },

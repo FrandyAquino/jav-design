@@ -103,6 +103,15 @@ export class TurnDiagnostics {
 
   traceSnapshot() { return this.events?.snapshot() ?? []; }
 
+  /** Llamada HTTP autenticada del turno. El proveedor puede usar otro id en su stream. */
+  batch(thread: ChatThread, turnId: string, rawCallId: string) {
+    const active = this.active.get(thread);
+    if (!active?.trace || active.trace.turnId !== turnId) return;
+    const toolCallId = this.toolId(turnId, rawCallId);
+    if (toolCallId) this.events?.record({ ...active.trace, toolCallId, phase: 'batch', clock: 'server',
+      elapsedMs: Math.max(0, Math.round(this.clock() - active.started)) });
+  }
+
   /** El llamante conserva la identidad del turno que originó el commit, aunque el hilo avance. */
   commit(thread: ChatThread, turnId: string, rawCallId: string, revision: DiagnosticRevision, rpcStartedMs?: number) {
     const active = this.active.get(thread);

@@ -1,0 +1,52 @@
+{
+  "base": "35f38d9a + ola 1 local",
+  "full": [
+    "ℹ tests 6118",
+    "ℹ pass 6059",
+    "ℹ fail 0",
+    "ℹ cancelled 0",
+    "ℹ skipped 59",
+    "ℹ duration_ms 726641.309125"
+  ],
+  "updatedAfterFull": [
+    "src/server/agents/runner.ts",
+    "tests/server/agents/runner.test.ts"
+  ],
+  "focusedFinal": [
+    "ℹ tests 123",
+    "ℹ pass 123",
+    "ℹ fail 0",
+    "ℹ cancelled 0",
+    "ℹ skipped 0",
+    "ℹ duration_ms 31808.933125"
+  ],
+  "node": "24.22.2",
+  "typecheck": 0,
+  "build": 0,
+  "lint": {
+    "errors": 0,
+    "warnings": 1
+  },
+  "browsersBlocked": true,
+  "hashes": {
+    "scripts/check-desktop-editor-flows.ts": "4771967dfe65b46fc292de64c43e132472fb047ed7c77f72bbb28121a45e7220",
+    "scripts/check-workspace-home.ts": "3282a9e40d3657528ea45c51a3aeb6fc5ab59801833e32f0b5067c85bbac852a",
+    "src/editor/app/App.tsx": "093888ae2ed5b98a45282f1efc8cd18433bd4f71f4ad57f2092cb3b4e6406343",
+    "src/editor/features/home/Home.tsx": "2eabc7904693caec2678ce63360364643245d19d432a819fd5c87a873e79c8e5",
+    "src/editor/services/captureRequest.ts": "324e2ca487bf867c9b14ed6e0d173ba0e91ebaf9ca040633832ad2a61fd3db26",
+    "src/editor/services/fonts.ts": "12be9548227486ad3820c58d37969a40d322b20b43f328e857b7f3c46c032ee7",
+    "src/editor/services/screenshot.ts": "04f3ea54e9690c936273ee77797b3d5364ce8d18a16591bc1e7d6f12eae73f14",
+    "src/editor/services/sendDiagnostics.ts": "5ffc891ef791e195aeabcc2510d4056160cc8e5a59dcaf14ebec011b92febaf1",
+    "src/server/agents/process.ts": "36c5114ea885b8936f780a37769af5927b6c97e9d79d1019ca86720b43e88782",
+    "src/server/agents/runner.ts": "a46eff99febadbfc52ff8d191d58f3e9408ad6ae3a379630f90f77916c8d032c",
+    "src/server/agents/turnDiagnostics.ts": "ad5ce2eea96ebebc6735a61f30ba379bfc19c42a163337f73b829494c3327857",
+    "src/server/main.ts": "44ed83800392298fab1d593daeb8b3585e78f43134859e36891dd83c1e497a30",
+    "tests/editor/services/captureRequest.test.ts": "86fa4f6404cdf0eba25ddbc3c00c0c8a7e336df3d6744d34006a4b30d9a29ab1",
+    "tests/editor/services/sendDiagnostics.test.ts": "b0a998f1decb216c2409370b9f29b16d8808f8a7a39edbe222dad9470a5a0f52",
+    "tests/server/agents/process.test.ts": "757dd7eed2c0f2258adacf122400422b09ccdfd04956e38e88ed28db82488a89",
+    "tests/server/agents/runner.test.ts": "1534091337d78fffe665509208aa1df1b32a71350d43534b9fc025167cae2317",
+    "tests/server/agents/turnDiagnostics.test.ts": "80f253eed06247cdf512fd1f75cfcc45fe1532772585915442aefbc69127a1bf",
+    "src/core/agents/diagnosticEvents.ts": "cdfdd4405b1d64a569e9091a69e398ec912fac5fee4f94f4c5cfd92313a7b684",
+    "tests/editor/app/homeMount.test.ts": "f6d829e2d46d0f7167fbac1528f97ea2c697933cc5afae76c1ef85ec9c9314aa"
+  }
+}

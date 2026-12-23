@@ -116,6 +116,12 @@ export async function withMaterialized<T>(target: MaterializeTarget, fn: () => P
   }
 }
 
+/** Interruptor independiente para comparar la vista lejana sin desactivar el culling de raíces. */
+export function overviewEnabled(): boolean {
+  try { return globalThis.localStorage?.getItem("jav.overviewDetail") !== "off"; }
+  catch { return true; }
+}
+
 /** Interruptor de depuración y de comparación: `localStorage["jav.virtualize"] = "off"` desactiva el culling. */
 export function virtualizationEnabled(): boolean {
   try {

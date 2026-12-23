@@ -5,6 +5,7 @@ import {
   assertTeamFresh,
   validateTeamPlan,
   teamTasksCompatible,
+  TeamMessageSchema,
   type TeamState,
   type TeamParticipant,
   type TeamMessage,
@@ -15,8 +16,14 @@ import type { TeamRecord } from "./teamStorage.ts";
 import { planPrompt, reviewPrompt, teamContext } from "./teamPrompts.ts";
 import type { TeamExecutionDeps } from "./teamExecutionTypes.ts";
 import { TeamWorker } from "./teamWorker.ts";
+import { TeamActivity } from "./teamActivity.ts";
 import { extractTeamJson } from "../../core/agents/teamJson.ts";
+import { MAX_TEAM_DECISIONS, MAX_TEAM_MESSAGES } from "../../core/agents/teamState.ts";
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const answerSchema = z.object({
+  reply: TeamMessageSchema.shape.text,
+  decisions: z.array(TeamMessageSchema.shape.text).max(12),
+}).strict();
 const ReviewResult = z
   .object({
     approved: z.boolean(),
@@ -33,7 +40,7 @@ const ReviewResult = z
           .strict(),
       )
       .max(288),
-    corrections: z.array(z.string().min(1).max(4000)).max(40),
+    corrections: z.array(TeamMessageSchema.shape.text).max(40),
   })
   .strict();
 export class TeamExecution {
@@ -54,13 +61,13 @@ export class TeamExecution {
       if ((r.coordinationTurns ?? 0) >= 20) throw new Error("Se agotaron las 20 consultas al coordinador del encargo.");
       r.coordinationTurns = (r.coordinationTurns ?? 0) + 1;
       await this.deps.save(r);
-      const response = z.object({
-        reply: z.string().min(1).max(4000),
-        decisions: z.array(z.string().min(1).max(4000)).max(12),
-      }).strict().parse(await this.turn(r, r.state.participants[0],
+      const parsed = answerSchema.safeParse(await this.turn(r, r.state.participants[0],
         "Atiende la solicitud de un trabajador de este equipo. Relee el contexto real y los mensajes; conserva el objetivo y la propiedad asignada. No escribas, no lances tareas ni solicites ayuda recursiva. Responde SOLO JSON: {\"reply\":\"respuesta concreta o bloqueo explicado\",\"decisions\":[\"decisiones compartidas necesarias\"]}. No inventes datos ausentes.\nSOLICITUD:\n" + JSON.stringify(message) + "\nDATOS:\n" + teamContext(r.state, await this.deps.store.get(r.state.target.docId)), signal));
       this.deps.check(r, signal);
-      if (r.state.messages.length + response.decisions.length + 1 > 200) throw new Error("Se alcanzó el límite de mensajes del equipo.");
+      if (!parsed.success) throw new Error("Respuesta de coordinación inválida.");
+      const response = parsed.data;
+      if (r.state.messages.length + response.decisions.length + 1 > MAX_TEAM_MESSAGES) throw new Error("Se alcanzó el límite de mensajes del equipo.");
+      if (r.state.decisions.length + response.decisions.length > MAX_TEAM_DECISIONS) throw new Error("Se alcanzó el límite de decisiones del equipo.");
       for (const text of response.decisions) {
         r.state.decisions.push(text);
         r.state.messages.push({ id: r.state.messages.length + 1, from: r.state.participants[0].id, kind: "decision", text, at: new Date().toISOString() });
@@ -102,20 +109,26 @@ export class TeamExecution {
     signal: AbortSignal,
   ): Promise<unknown> {
     this.deps.check(r, signal);
-    p.activity = "reading";
+    p.activity = "working";
+    this.deps.activity.set(p.id, new TeamActivity());
     delete p.threadId;
-    await this.deps.save(r);
-    this.deps.check(r, signal);
     let thread: ChatThread | undefined;
-    const changed = createTeamThreadObserver(r.state.id, p, r.threadIds, {
+    const observe = createTeamThreadObserver(r.state.id, p, r.threadIds, {
       updateUsage: () => this.updateUsage(r),
       emit: () => this.deps.emit(r),
       check: () => this.deps.check(r, signal),
       stop: id => this.deps.runner.stop(id),
     });
-    this.deps.runner.on("thread", changed);
-    this.deps.runner.on("heartbeat", changed);
+    const changed = (event: ChatThread) => {
+      // Un evento demorado de un intento previo no puede recuperar la identidad del turno.
+      if (event.id !== p.threadId && r.threadIds.includes(event.id)) return;
+      observe(event);
+    };
     try {
+      await this.deps.save(r);
+      this.deps.check(r, signal);
+      this.deps.runner.on("thread", changed);
+      this.deps.runner.on("heartbeat", changed);
       let budgetUsd: number | undefined;
       if (r.state.options.budgetUsd !== undefined) {
         const available =
@@ -204,7 +217,8 @@ export class TeamExecution {
       this.reservedBudget.delete(p.id);
       this.deps.runner.off("thread", changed);
       this.deps.runner.off("heartbeat", changed);
-      p.activity = "idle";
+      this.deps.activity.delete(p.id);
+      p.activity = p.role === "worker" && !signal.aborted ? "working" : "idle";
       this.deps.emit(r);
     }
   }
@@ -249,6 +263,7 @@ export class TeamExecution {
       }
       await this.deps.ensureWorkers(r, width);
       this.deps.check(r, signal);
+      s.planRound = s.round;
       s.decisions = plan.decisions;
       s.tasks = plan.tasks.map((t, index) => ({
         ...t,
@@ -362,6 +377,7 @@ export class TeamExecution {
             delete s.error;
             for (const t of s.tasks) t.state = "completed";
           } else {
+            if (s.decisions.length + review.corrections.length > MAX_TEAM_DECISIONS) throw new Error("Se alcanzó el límite de decisiones del equipo.");
             s.error = review.summary;
             s.decisions.push(...review.corrections);
           }

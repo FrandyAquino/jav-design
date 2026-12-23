@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PEN_PASTE_ERRORS } from "../../../src/core/pen/penClipboard.ts";
-import { PEN_CONVERT_ERRORS } from "../../../src/core/pen/penConvert.ts";
+import { PEN_CONVERT_ERRORS, PEN_CONVERT_LIMITS } from "../../../src/core/pen/penConvert.ts";
 import { parseNodeInput } from "../../../src/core/model/schema.ts";
 import { FIG_WORKER_TIMEOUT_MS, REASON_TIMEOUT, convertPenPasteInWorker, setFigWorkerFactory, type WorkerLike } from "../../../src/editor/services/figClient.ts";
 import { runFigJob, type FigWorkerRequest } from "../../../src/editor/services/figWorker.ts";
@@ -63,11 +63,44 @@ test("runPenPasteJob: convierte, lista las imágenes y filtra imágenes que no s
 test("runPenPasteJob / penReasonOf: motivos conocidos; lo interno no se filtra", () => {
   assert.throws(() => runPenPasteJob({ html: "<p>nada</p>", at: { x: 0, y: 0 } }), (e) => penReasonOf(e) === PEN_PASTE_ERRORS.unreadable);
   assert.throws(() => runPenPasteJob({ html: penHtml([]), at: { x: 0, y: 0 } }), (e) => penReasonOf(e) === PEN_PASTE_ERRORS.empty);
-  const many = Array.from({ length: 2001 }, () => ({ type: "rectangle", width: 1, height: 1 }));
+  const many = Array.from({ length: PEN_CONVERT_LIMITS.maxNodes + 1 }, () => ({ type: "rectangle", width: 1, height: 1 }));
   assert.throws(() => runPenPasteJob({ html: penHtml(many), at: { x: 0, y: 0 } }), (e) => penReasonOf(e) === PEN_CONVERT_ERRORS.tooMany);
   assert.equal(penReasonOf(new TypeError("Cannot read x of undefined")), PEN_PASTE_ERRORS.unreadable);
   assert.equal(penReasonOf(new Error("detalle interno /Users/x")), PEN_PASTE_ERRORS.unreadable);
   assert.equal(penReasonOf("cadena"), PEN_PASTE_ERRORS.unreadable);
+});
+
+test("más de 4.000 capas conservan la última imagen, variables locales, temas e importes", () => {
+  const nodes = [{ type: "frame", theme: { mode: "dark" }, fill: "$paper", children: [
+    ...Array.from({ length: 4000 }, () => ({ type: "rectangle", width: 2, height: 2 })),
+    { type: "text", content: "$25k" }, { type: "text", content: "$" }, { type: "text", content: "$label" },
+    { type: "rectangle", width: 20, height: 20, fill: imageFill("foto.png") },
+  ] }];
+  const variables = { paper: { type: "color", value: [{ value: "#fff" }, { value: "#111", theme: { mode: "dark" } }] },
+    label: { type: "string", value: "Ventas" } };
+  const html = `<span data-pen-node-clipboard="${Buffer.from(JSON.stringify({ remoteData: { nodes, variables } })).toString("base64")}">`;
+  const { node, imageUrls } = runPenPasteJob({ html, at: { x: 0, y: 0 } });
+  assert.equal(node.fill, "#111");
+  assert.deepEqual(node.children?.slice(-4, -1).map(c => c.text), ["$25k", "$", "Ventas"]);
+  assert.deepEqual(imageUrls, ["foto.png"]);
+});
+
+test("los PNG opcionales de script y shader conservan los hijos, nunca las instrucciones", () => {
+  const html = penHtml([{ type: "frame", id: "header", fill: { type: "shader", url: "hostil.glsl" }, children: [
+    { type: "script", width: 200, height: 100, id: "plot", scriptUri: "hostil.js" },
+    { type: "text", content: "Título" },
+  ] }]);
+  const at = { x: 1, y: 2 };
+  const empty = runPenPasteJob({ html, at });
+  assert.deepEqual(empty.imageUrls, ["header.background.png", "plot.png"]);
+  const image = { src: "data:image/png;base64,AAAA", width: 200, height: 100 };
+  const { node } = runPenPasteJob({ html, at, images: empty.imageUrls.map(name => [name, image]) });
+  assert.equal(node.children?.length, 2);
+  assert.equal(node.children?.[1]?.text, "Título");
+  assert.deepEqual(node.fill, node.children?.[0]?.fill);
+  assert.match(JSON.stringify(node.fill), /image\/png/);
+  assert.doesNotMatch(JSON.stringify(node), /hostil/);
+  parseNodeInput(node);
 });
 
 class FakeWorker implements WorkerLike {

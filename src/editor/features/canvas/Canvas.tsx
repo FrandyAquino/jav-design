@@ -1,4 +1,6 @@
 import './subtreeContainment.css';
+import { releasePreviews } from './overviewHit.ts';
+import { checkEditableFrame } from "../../services/editableFrame.ts";
 import { useTeams } from '../../state/teams.ts';
 import { useDrawing } from "../../state/drawing.ts";
 import { useResponsive } from "../../state/responsive.ts";
@@ -48,7 +50,7 @@ const CommentsOverlay = lazy(() => import("../comments/CommentsOverlay.tsx").the
  */
 export function Canvas() {
   const teamPresence = useTeams(s => s.presence.length > 0);
-  const framePresence = useEditor(s => Object.values(s.presence).some(p => !!p.frameId));
+  const framePresence = useEditor(s => Object.values(s.presence).some(p => !!p.frameId || !!p.scan));
   const drawing = useDrawing(s => Boolean(s.mode || s.draft));
   const responsivePreview = useResponsive(s=>s.preview);
   const responsiveDocId = useEditor(s=>s.docId);
@@ -76,12 +78,13 @@ export function Canvas() {
     return { background, light: background ? isLight(background) : null, gradient: !!background && background.includes("gradient(") };
   }, [pageBackground, variables]);
   const viewportRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => checkEditableFrame(doc, viewportRef.current), [doc]);
   const drag = useRef<Drag | null>(null);
   const lastWorld = useRef<Point>({ x: 0, y: 0 });
   const lastClient = useRef<Point | null>(null);
   const ctlRef = useRef<CanvasCtl | null>(null);
   const [panning, setPanning] = useState(false);
-  const [boxRect, setBoxRect] = useState<{ r: ScreenRect; kind: "create" | "marquee" | "zoom" } | null>(null);
+  const [boxRect, setBoxRect] = useState<{ r: ScreenRect; kind: "create" | "marquee" | "zoom"; scope?: string | null } | null>(null);
   const [guides, setGuides] = useState<Guide[]>([]);
   const [gaps, setGaps] = useState<WorldGap[]>([]);
   const [measure, setMeasure] = useState<MeasureSegment[]>([]);
@@ -91,9 +94,9 @@ export function Canvas() {
   const [scaling, setScaling] = useState<number | null>(null);
   /** Línea o flecha en curso (spec 020 · D9): la vista previa es la línea, no la caja. */
   const [line, setLine] = useState<{ a: Point; b: Point } | null>(null);
-  const view = useCanvasView(viewportRef);
+  const view = useCanvasView(viewportRef, roots);
   // Culling (Sprint 7 · requisito 8): solo las raíces que pueden verse, más las que una interacción necesita.
-  const mounted = useRootCulling(viewportRef, roots);
+  const { mounted, overview, pinned } = useRootCulling(viewportRef, roots, !responsiveActive && !dev && tool !== "interact", boxRect?.scope);
   const { space, alt } = useCanvasKeys(ctlRef);
 
   const ctl: CanvasCtl = {
@@ -142,6 +145,7 @@ export function Canvas() {
       onPointerLeave={() => {
         if (drag.current) return;
         // Fuera del lienzo, ⌘ no debe previsualizar con la última posición del puntero.
+        releasePreviews();
         lastClient.current = null;
         useEditor.getState().setHover(null);
         setMeasure((m) => (m.length ? [] : m));
@@ -158,7 +162,7 @@ export function Canvas() {
         // El zoom del hit-test de vectores no va aquí (`hitZoom.ts`): heredado, recalcularía el estilo de todo el mundo.
         style={{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`, transformOrigin: "0 0" }}
       >
-        {roots.map((n) => (!mounted || mounted.has(n.id) ? <NodeView key={n.id} node={responsiveRoot?.id === n.id ? responsiveRoot : n} parentLayout="root" codeSurface /> : null))}
+        {roots.map((n) => (!mounted || mounted.has(n.id) ? <NodeView key={n.id} node={responsiveRoot?.id === n.id ? responsiveRoot : n} parentLayout="root" codeSurface overview={overview && !pinned.has(n.id) ? true : undefined} /> : null))}
       </div>
       {/* Ayudas encima del contenido y debajo de la selección: columnas y rejilla de píxeles. */}
       <div className="pointer-events-none absolute inset-0">

@@ -1,0 +1,274 @@
+[
+  {
+    "mode": "dev",
+    "serverReadyMs": 368.196667,
+    "groups": [
+      {
+        "n": 1,
+        "allReceivedMs": 628.229458,
+        "rows": [
+          {
+            "i": 0,
+            "pid": 32641,
+            "init": 321.685375,
+            "batch": 386.66129099999995,
+            "signature": "Lía · Diseñador"
+          }
+        ]
+      },
+      {
+        "n": 5,
+        "allReceivedMs": 502.53670799999986,
+        "rows": [
+          {
+            "i": 1,
+            "pid": 32650,
+            "init": 259.08729100000005,
+            "batch": 304.87254099999996,
+            "signature": "Iris · Diseñador"
+          },
+          {
+            "i": 2,
+            "pid": 32651,
+            "init": 235.91208299999997,
+            "batch": 265.875,
+            "signature": "Leo · Diseñador"
+          },
+          {
+            "i": 3,
+            "pid": 32649,
+            "init": 249.345708,
+            "batch": 285.833041,
+            "signature": "Olga · Diseñador"
+          },
+          {
+            "i": 4,
+            "pid": 32653,
+            "init": 233.72266699999997,
+            "batch": 276.957458,
+            "signature": "Gael · Diseñador"
+          },
+          {
+            "i": 5,
+            "pid": 32652,
+            "init": 239.00637500000002,
+            "batch": 305.686334,
+            "signature": "Alba · Diseñador"
+          }
+        ]
+      }
+    ],
+    "commits": [
+      "37bb0e93-2",
+      "37bb0e93-3",
+      "37bb0e93-4",
+      "37bb0e93-5",
+      "37bb0e93-6",
+      "37bb0e93-7"
+    ]
+  },
+  {
+    "mode": "bundle",
+    "serverReadyMs": 434.19912499999987,
+    "groups": [
+      {
+        "n": 1,
+        "allReceivedMs": 351.93287499999997,
+        "rows": [
+          {
+            "i": 0,
+            "pid": 32657,
+            "init": 116.000166,
+            "batch": 153.85587499999997,
+            "signature": "Kira · Diseñador"
+          }
+        ]
+      },
+      {
+        "n": 5,
+        "allReceivedMs": 419.8215830000004,
+        "rows": [
+          {
+            "i": 1,
+            "pid": 32667,
+            "init": 158.28074999999998,
+            "batch": 225.74245900000003,
+            "signature": "Maya · Diseñador"
+          },
+          {
+            "i": 2,
+            "pid": 32664,
+            "init": 158.01300000000003,
+            "batch": 206.714834,
+            "signature": "Zoe · Diseñador"
+          },
+          {
+            "i": 3,
+            "pid": 32666,
+            "init": 148.63145899999998,
+            "batch": 187.37529199999997,
+            "signature": "Lía · Diseñador"
+          },
+          {
+            "i": 4,
+            "pid": 32663,
+            "init": 141.201709,
+            "batch": 172.83195899999998,
+            "signature": "Otto · Diseñador"
+          },
+          {
+            "i": 5,
+            "pid": 32665,
+            "init": 154.16400000000002,
+            "batch": 183.003542,
+            "signature": "Noa · Diseñador"
+          }
+        ]
+      }
+    ],
+    "commits": [
+      "b2a334f7-2",
+      "b2a334f7-3",
+      "b2a334f7-4",
+      "b2a334f7-5",
+      "b2a334f7-6",
+      "b2a334f7-7"
+    ]
+  },
+  {
+    "mode": "prepare",
+    "serverReadyMs": 465.37866699999995,
+    "groups": [
+      {
+        "n": 1,
+        "allReceivedMs": 355.02962499999967,
+        "rows": [
+          {
+            "i": 0,
+            "pid": 32672,
+            "init": 117.70445900000001,
+            "batch": 155.23545900000002,
+            "signature": "Bruno · Diseñador"
+          }
+        ]
+      },
+      {
+        "n": 5,
+        "allReceivedMs": 429.24045799999976,
+        "rows": [
+          {
+            "i": 1,
+            "pid": 32682,
+            "init": 141.80183300000002,
+            "batch": 191.66037500000002,
+            "signature": "Hugo · Diseñador"
+          },
+          {
+            "i": 2,
+            "pid": 32683,
+            "init": 148.87133400000002,
+            "batch": 213.16991700000003,
+            "signature": "Sara · Diseñador"
+          },
+          {
+            "i": 3,
+            "pid": 32679,
+            "init": 166.153417,
+            "batch": 206.744667,
+            "signature": "Enzo · Diseñador"
+          },
+          {
+            "i": 4,
+            "pid": 32680,
+            "init": 146.24091600000003,
+            "batch": 183.16079100000002,
+            "signature": "Kira · Diseñador"
+          },
+          {
+            "i": 5,
+            "pid": 32681,
+            "init": 140.02104199999997,
+            "batch": 171.13675,
+            "signature": "Ada · Diseñador"
+          }
+        ]
+      }
+    ],
+    "commits": [
+      "680c1d7c-2",
+      "680c1d7c-3",
+      "680c1d7c-4",
+      "680c1d7c-5",
+      "680c1d7c-6",
+      "680c1d7c-7"
+    ]
+  },
+  {
+    "mode": "fallback",
+    "serverReadyMs": 352.55729099999996,
+    "groups": [
+      {
+        "n": 1,
+        "allReceivedMs": 409.91583299999996,
+        "rows": [
+          {
+            "i": 0,
+            "pid": 32698,
+            "init": 156.97137500000002,
+            "batch": 192.911,
+            "signature": "Leo · Diseñador"
+          }
+        ]
+      },
+      {
+        "n": 5,
+        "allReceivedMs": 457.4914580000001,
+        "rows": [
+          {
+            "i": 1,
+            "pid": 32705,
+            "init": 219.45354200000003,
+            "batch": 254.97083300000003,
+            "signature": "Nova · Diseñador"
+          },
+          {
+            "i": 2,
+            "pid": 32707,
+            "init": 205.64050000000003,
+            "batch": 251.706208,
+            "signature": "Ada · Diseñador"
+          },
+          {
+            "i": 3,
+            "pid": 32704,
+            "init": 243.93875,
+            "batch": 288.09508300000005,
+            "signature": "Olga · Diseñador"
+          },
+          {
+            "i": 4,
+            "pid": 32706,
+            "init": 207.01520800000003,
+            "batch": 243.24,
+            "signature": "Teo · Diseñador"
+          },
+          {
+            "i": 5,
+            "pid": 32708,
+            "init": 221.93537499999996,
+            "batch": 277.438125,
+            "signature": "Hugo · Diseñador"
+          }
+        ]
+      }
+    ],
+    "commits": [
+      "a0339c39-2",
+      "a0339c39-3",
+      "a0339c39-4",
+      "a0339c39-5",
+      "a0339c39-6",
+      "a0339c39-7"
+    ]
+  }
+]

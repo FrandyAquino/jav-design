@@ -11,6 +11,8 @@ import { ExecutionPopover } from "./ExecutionPopover.tsx";
 import { AttachButton, AttachmentTray, DropZone } from "./ChatAttachments.tsx";
 import { ComposerPlusMenu, MULTI_NEEDS_NEW } from "./ComposerPlusMenu.tsx";
 import { RolePicker } from "./ModePicker.tsx";
+import { reviewRoute } from "./reviewRoute.ts";
+import { useDeckIntent } from "./deckIntent.ts";
 import { launchLabel, taskPlaceholder, type LaunchDraft } from "./launchModel.ts";
 import { useGroupLaunch } from "./useGroupLaunch.ts";
 import { CAPTURE_TEXT, type Prefs } from "./prefs.ts";
@@ -65,13 +67,18 @@ export const Composer = memo(function Composer({
 
   // Una conversación existente sigue con su agente; las nuevas usan la preferencia.
   const provider = thread?.provider ?? prefs.provider;
-  const info = providers.find((p) => p.id === provider);
+  const deck = useDeckIntent(s => !thread && !!s.request);
+  const judge = !!thread?.judge;
+  const inspection = !!thread?.team;
   const settings = prefs.settings[provider];
   const setSettings = (next: AgentSettings) => setPrefs({ settings: { ...prefs.settings, [provider]: next } });
   const planPending = !!thread?.pendingPlan?.ready && thread.status !== "running";
   const uploading = isUploading(tray);
   const full = tray.length >= MAX_ATTACHMENTS;
-  const review = prefs.role === "critic" ? 0 : prefs.review;
+  const critic = prefs.role === "critic";
+  const readOnly = settings.permissions.level === "read";
+  const review = critic || readOnly ? 0 : prefs.review;
+  const route = reviewRoute(provider, settings, providers, review, { grouped: !!thread?.group, critic });
 
   const group = useGroupLaunch({ multi, setMulti, thread, prefs, setPrefs, provider, settings, text, uploading, images: tray.length, focus: () => input.current?.focus() });
   const { blocker } = group;
@@ -86,7 +93,7 @@ export const Composer = memo(function Composer({
     enterRef.current();
   }, [enterMultiKey, thread]);
   const enterMulti = () => (thread ? onFreshMulti?.() : group.enter());
-  const send = useComposerSend({ thread, prefs, multi, group, settings, available: !!info?.available, review, selected: selection.length, input });
+  const send = useComposerSend({ thread, prefs, multi, group, settings: route.settings, available: route.available && !inspection, review, selected: selection.length, input });
   const { state, running } = send;
   const slash = useSlashMenu({ text, group: !!multi, input, onPick: send.pickSkill });
   const connected = slash.connected;
@@ -138,10 +145,17 @@ export const Composer = memo(function Composer({
             onAgentNames={(agentNames) => setPrefs({ agentNames })}
           />
         </div>}
+        {!multi && (
+          <div role="status" className="text-[11px] leading-4 text-muted-hi [overflow-wrap:anywhere]">
+            {inspection ? "Conversación de equipo de solo consulta" :
+              (planPending || thread?.queue?.length ? "Próximo mensaje · " : "") + route.summary}
+          </div>
+        )}
         {slash.open && <SlashMenu id={slash.listId} view={slash.view} connected={connected} active={slash.active} onActiveChange={slash.setActive} onPick={slash.pick} />}
         {thread && !multi && (
           <QueueList
             thread={thread}
+            providers={providers}
             mac={send.mac}
             connected={connected}
             pending={queuePending}
@@ -214,7 +228,7 @@ export const Composer = memo(function Composer({
                   : "Pide algo: primero verás un plan…"
                 : thread
                   ? "Responde o pide un cambio…"
-                  : prefs.role === "critic"
+                  : critic || readOnly
                     ? "¿Qué reviso?"
                     : "Describe lo que quieres diseñar…"
           }
@@ -265,7 +279,8 @@ export const Composer = memo(function Composer({
               prefs={prefs}
               setPrefs={setPrefs}
               full={full}
-              role={multi ? "designer" : prefs.role}
+              role={multi ? "designer" : readOnly ? "critic" : prefs.role}
+              deck={deck}
               onPickFiles={() => fileInput.current?.click()}
               onCapture={() => {
                 void addCapture();
@@ -298,7 +313,9 @@ export const Composer = memo(function Composer({
             <AttachButton />
           </span>
           {/* «Ejecución» ocupa siempre el mismo sitio: el popover no se cierra al pasar de un agente a varios. */}
-          {!multi && <RolePicker prefs={prefs} setPrefs={setPrefs} />}
+          {!multi && !judge && !inspection && !deck && (
+            <RolePicker prefs={prefs} setPrefs={setPrefs} provider={provider} grouped={!!thread?.group} summary={route.summary} />
+          )}
           <ExecutionPopover
             draft={multi ?? group.idle}
             onDraft={group.update}
@@ -319,7 +336,7 @@ export const Composer = memo(function Composer({
           ) : (
             <ComposerOptions
               settings={settings}
-              critic={prefs.role === "critic"}
+              critic={critic}
               onChange={setSettings}
               planAvailable={planAvailable}
               onPlanToggle={() => {

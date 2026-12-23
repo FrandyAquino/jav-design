@@ -1,0 +1,182 @@
+{
+  "base": [
+    {
+      "name": "ok",
+      "attempt": 0,
+      "up": true,
+      "exit": 0,
+      "signal": null,
+      "events": [],
+      "documents": [
+        true,
+        true
+      ],
+      "phases": [],
+      "diagnostic": false,
+      "mentionsInvalidId": false
+    },
+    {
+      "name": "chat-first",
+      "attempt": 0,
+      "up": true,
+      "exit": 1,
+      "signal": null,
+      "events": [
+        "chat"
+      ],
+      "documents": [
+        false,
+        false
+      ],
+      "phases": [],
+      "diagnostic": true,
+      "mentionsInvalidId": false
+    },
+    {
+      "name": "doc-first",
+      "attempt": 0,
+      "up": true,
+      "exit": 1,
+      "signal": null,
+      "events": [
+        "documento"
+      ],
+      "documents": [
+        false,
+        false
+      ],
+      "phases": [],
+      "diagnostic": true,
+      "mentionsInvalidId": false
+    },
+    {
+      "name": "reload",
+      "attempt": 0,
+      "up": false,
+      "exit": 1,
+      "signal": null,
+      "events": [],
+      "documents": [
+        false,
+        false
+      ],
+      "phases": [
+        "working",
+        "working"
+      ],
+      "originalIntact": true,
+      "diagnostic": true,
+      "mentionsInvalidId": false
+    },
+    {
+      "name": "reload",
+      "attempt": 1,
+      "up": false,
+      "exit": 1,
+      "signal": null,
+      "events": [],
+      "documents": [
+        false,
+        false
+      ],
+      "phases": [
+        "working",
+        "working"
+      ],
+      "originalIntact": true,
+      "diagnostic": true,
+      "mentionsInvalidId": false
+    }
+  ],
+  "candidate": [
+    {
+      "name": "ok",
+      "attempt": 0,
+      "up": true,
+      "exit": 0,
+      "signal": null,
+      "events": [],
+      "documents": [
+        true,
+        true
+      ],
+      "phases": [],
+      "diagnostic": false,
+      "mentionsInvalidId": false
+    },
+    {
+      "name": "chat-first",
+      "attempt": 0,
+      "up": true,
+      "exit": 1,
+      "signal": null,
+      "events": [
+        "chat",
+        "documento"
+      ],
+      "documents": [
+        false,
+        true
+      ],
+      "phases": [],
+      "diagnostic": true,
+      "mentionsInvalidId": false
+    },
+    {
+      "name": "doc-first",
+      "attempt": 0,
+      "up": true,
+      "exit": 1,
+      "signal": null,
+      "events": [
+        "documento",
+        "chat"
+      ],
+      "documents": [
+        false,
+        true
+      ],
+      "phases": [],
+      "diagnostic": true,
+      "mentionsInvalidId": false
+    },
+    {
+      "name": "reload",
+      "attempt": 0,
+      "up": true,
+      "exit": 0,
+      "signal": null,
+      "events": [],
+      "documents": [
+        false,
+        false
+      ],
+      "phases": [
+        "interrupted",
+        "interrupted"
+      ],
+      "originalIntact": true,
+      "diagnostic": true,
+      "mentionsInvalidId": true
+    },
+    {
+      "name": "reload",
+      "attempt": 1,
+      "up": true,
+      "exit": 0,
+      "signal": null,
+      "events": [],
+      "documents": [
+        false,
+        false
+      ],
+      "phases": [
+        "interrupted",
+        "interrupted"
+      ],
+      "originalIntact": true,
+      "diagnostic": true,
+      "mentionsInvalidId": true
+    }
+  ]
+}

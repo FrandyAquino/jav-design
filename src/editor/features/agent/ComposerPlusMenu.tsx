@@ -16,6 +16,7 @@ export interface ComposerPlusMenuProps {
   full: boolean;
   /** Rol cuyas sugerencias se ofrecen (en modo grupo, siempre Diseñador). */
   role: AgentRole;
+  deck?: boolean;
   /** Abre el selector de archivos: se llama dentro del mismo gesto del clic. */
   onPickFiles: () => void;
   onCapture: () => void;
@@ -25,7 +26,7 @@ export interface ComposerPlusMenuProps {
 }
 
 /** Menú `+` del compositor: imágenes, captura, selección como contexto (y su captura automática), varios agentes y sugerencias. */
-export function ComposerPlusMenu({ prefs, setPrefs, full, role, onPickFiles, onCapture, onSuggestion, multi }: ComposerPlusMenuProps) {
+export function ComposerPlusMenu({ prefs, setPrefs, full, role, deck, onPickFiles, onCapture, onSuggestion, multi }: ComposerPlusMenuProps) {
   const doc = useEditor((s) => s.doc);
   const selection = useEditor((s) => s.selection);
   const multiOff = !!multi.blocker;
@@ -86,6 +87,7 @@ export function ComposerPlusMenu({ prefs, setPrefs, full, role, onPickFiles, onC
               {(full || !doc) && <span>{full ? MAX_MESSAGE : "No hay ningún documento abierto"}</span>}
             </span>
           </button>
+          {!deck && <>
           <button role="menuitemcheckbox" aria-checked={prefs.withSelection} className="jav-am-item" onClick={() => setPrefs({ withSelection: !prefs.withSelection })}>
             <Crosshair size={14} aria-hidden className="jav-am-icon" />
             <span className="jav-am-text"><span>Enviar la selección como contexto</span></span>
@@ -103,10 +105,11 @@ export function ComposerPlusMenu({ prefs, setPrefs, full, role, onPickFiles, onC
             <Scan size={14} aria-hidden className="jav-am-icon" />
             <span className="jav-am-text">
               <span>{CAPTURE_TEXT.option}</span>
-              {capture.disabled && <span>{capture.disabled}</span>}
+              {capture.disabled ? <span>{capture.disabled}</span> : !capture.checked && <span>Solo estructura, sin captura automática</span>}
             </span>
             <span aria-hidden className="jav-am-switch" />
           </button>
+          </>}
           <button
             role="menuitemcheckbox"
             aria-checked={multi.active}

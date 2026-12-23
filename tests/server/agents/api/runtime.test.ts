@@ -349,3 +349,31 @@ test("S7-R5: una conversación guardada dañada o enorme no se sustituye en sile
     await rmDir(dir, { recursive: true, force: true });
   }
 });
+
+test("una edición del perfil no redirige la revisión ni transfiere el historial al nuevo destino", async () => {
+  const { apiTargetOf } = await import("../../../../src/server/agents/api/runtime.ts");
+  const list = [{ ...PROFILE }];
+  const http = fakeHttp([msgStart() + textBlock(0, "Hecho") + end("end_turn")]);
+  const conversations = createMemoryConversations();
+  const rt = createApiRuntime({ profiles: profiles(list), conversations, http, tools: fakeTools(), mcp: { command:"x", args:[] }, cwd:"/tmp" });
+  const events: ApiTurnEvent[] = [];
+  const apiTarget = apiTargetOf(PROFILE);
+  await rt.run(input({ tools: [], apiTarget, prompt:"MENSAJE_PRIVADO" }), e => events.push(e));
+  const session = events.find(e => e.type === "session")!.id;
+  for (const change of [{baseUrl:"https://other.invalid/v1"}, {model:"otro-modelo"}]) {
+    list[0] = { ...PROFILE, ...change };
+    await assert.rejects(rt.run(input({ tools: [], role:"critic", session, apiTarget }), () => {}), {message:API_TEXT.changedTarget});
+    assert.equal(http.requests.length,1);
+  }
+  const next: ApiTurnEvent[] = [];
+  await rt.run(input({ tools: [], session, apiTarget:apiTargetOf(list[0]), prompt:"NUEVO" }), e => next.push(e));
+  assert.notEqual(next.find(e => e.type === "session")!.id,session);
+  assert.doesNotMatch(http.requests[1]!.body,/MENSAJE_PRIVADO/);
+});
+
+test("la aprobación de un plan no ejecuta una sesión vacía si se perdió el historial", async () => {
+  const http = fakeHttp([]);
+  const rt = createApiRuntime({profiles:profiles(),conversations:createMemoryConversations(),http,tools:fakeTools(),mcp:{command:"x",args:[]},cwd:"/tmp"});
+  await assert.rejects(rt.run(input({ session:"api-zzzzzzzzzzzz",requirePlanSession:true }),()=>{}),{message:API_TEXT.missingPlan});
+  assert.equal(http.requests.length,0);
+});

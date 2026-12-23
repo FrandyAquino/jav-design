@@ -14,6 +14,8 @@ import { createDocLocks } from "../api/docLocks.ts";
 import { BATCH_GUARD, BATCH_RESULT_GUARD } from "../api/batchGuard.ts";
 import { workerPrompt } from "./teamPrompts.ts";
 import type { TeamExecutionDeps } from "./teamExecutionTypes.ts";
+import { COMMITTED_EVENT, type CommittedEvent } from "../storage/documents.ts";
+import { TeamActivity } from "./teamActivity.ts";
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** Error del intento anterior, legible para el trabajador y acotado para el prompt. */
 export function retryReason(e: unknown): string {
@@ -71,7 +73,7 @@ export class TeamWorker {
     try {
       for (let attempt = 0; attempt <= r.state.options.maxRetries; attempt++) {
         task.attempts++;
-        const base = await this.deps.store.get(r.state.target.docId);
+        const { doc: base, revision } = await this.deps.store.getVersioned(r.state.target.docId);
         assertTeamTarget(base, r.state.target);
         let applied = false;
         let acceptedResult = "";
@@ -80,7 +82,7 @@ export class TeamWorker {
             await this.deps.turn(
               r,
               p,
-              workerPrompt(r.state, task, base, previousError),
+              workerPrompt(r.state, task, base, previousError, revision),
               signal,
             ),
           );
@@ -109,13 +111,19 @@ export class TeamWorker {
               );
           }
           if (result.ops.length || result.variables || result.themes) {
-            p.activity = "editing";
-            this.deps.emit(r);
             await this.writes(r.state.id, async () => {
               if (this.hasIntent(r))
                 throw new Error("Escritura pendiente de reconciliar.");
+              // El guard valida una propuesta, pero un lote idéntico solo recibe un ACK.
+              // La identidad del documento distingue nuestro commit de otros intercalados.
+              let proposed: typeof base | undefined, committedRevision: string | undefined;
+              const committed = (event: CommittedEvent) => {
+                if (event.via === "commit" && event.docId === r.state.target.docId && event.next === proposed)
+                  committedRevision = this.deps.store.headRevision(event.docId);
+              };
+              this.deps.store.on(COMMITTED_EVENT, committed);
               try {
-                await this.deps.batch({
+                const batch = await this.deps.batch({
                   docId: r.state.target.docId,
                   page: r.state.target.pageId,
                   agent: "Equipo · " + p.name,
@@ -128,6 +136,7 @@ export class TeamWorker {
                     assertTeamFresh(base, current, r.state.target, task.scope);
                   },
                   [BATCH_RESULT_GUARD]: async (before, after) => {
+                    proposed = after;
                     this.deps.check(r, signal);
                     assertTeamChanges(
                       before,
@@ -164,6 +173,13 @@ export class TeamWorker {
                   },
                 });
                 applied = true;
+                if (committedRevision && !signal.aborted) {
+                  const activity = new TeamActivity();
+                  activity.confirmed(committedRevision, batch);
+                  this.deps.activity.set(p.id, activity);
+                  p.activity = "editing";
+                  this.deps.emit(r);
+                }
                 await this.deps.store.flush();
                 if (r.intent) {
                   r.checkpoint = r.intent.checkpoint;
@@ -185,6 +201,8 @@ export class TeamWorker {
                 }
                 if (applied && !r.intent) return;
                 throw error;
+              } finally {
+                this.deps.store.off(COMMITTED_EVENT, committed);
               }
             });
           }
@@ -216,6 +234,7 @@ export class TeamWorker {
       task.state = "blocked";
       task.error = errorText(e);
     } finally {
+      this.deps.activity.delete(p.id);
       p.activity = "idle";
       await this.deps.save(r);
     }

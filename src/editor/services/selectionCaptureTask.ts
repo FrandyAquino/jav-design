@@ -6,6 +6,7 @@ export async function selectionCaptureTask(
   capture: (signal: AbortSignal) => Promise<CaptureBlob>,
   upload: (shot: CaptureBlob, signal: AbortSignal) => Promise<ChatAttachment>,
   timeoutMs: number,
+  context?: AbortSignal,
 ): Promise<ChatAttachment | null> {
   const controller = new AbortController();
   const deadline = performance.now() + timeoutMs;
@@ -15,13 +16,13 @@ export async function selectionCaptureTask(
     if (!controller.signal.aborted && performance.now() >= deadline) expire();
     controller.signal.throwIfAborted();
   };
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  const cancel = () => controller.abort(context?.reason);
   const timeout = new Promise<null>(resolve => {
-    timer = setTimeout(() => {
-      expire();
-      resolve(null);
-    }, timeoutMs);
+    controller.signal.addEventListener("abort", () => resolve(null), { once: true });
   });
+  const timer = setTimeout(expire, timeoutMs);
+  if (context?.aborted) cancel();
+  else context?.addEventListener("abort", cancel, { once: true });
   const work = (async () => {
     assertActive();
     const shot = await capture(controller.signal);
@@ -33,5 +34,5 @@ export async function selectionCaptureTask(
   })();
   try { return await Promise.race([work, timeout]); }
   catch (err) { if (controller.signal.aborted) return null; throw err; }
-  finally { clearTimeout(timer); }
+  finally { clearTimeout(timer); context?.removeEventListener("abort", cancel); }
 }

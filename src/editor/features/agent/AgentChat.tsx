@@ -21,7 +21,7 @@ import { type Prefs, loadPrefs, savePrefs } from "./prefs.ts";
 import { onVariantsRequest } from "./variantsIntent.ts";
 import { pickAndFollow } from "./pickFlow.ts";
 import { variantsDraft } from "./useGroupLaunch.ts";
-import type { ComposerThread } from './composerThread.ts';
+import { composerPrefs, type ComposerThread } from './composerThread.ts';
 import { Button } from '../../ui/arc/button/button.tsx';
 import arcChat from '../../ui/arc/blocks/ai-chat/chat.module.css';
 import './agentChat.css';
@@ -54,8 +54,9 @@ export function AgentChat() {
   const thread = useEditor(s => s.activeThread ? s.threads[s.activeThread] : undefined);
   const composerThread = useMemo<ComposerThread | undefined>(() => thread ? {
     id: thread.id, provider: thread.provider, status: thread.status, agentName: thread.agentName,
-    pendingPlan: thread.pendingPlan, group: thread.group, queue: thread.queue, queuePaused: thread.queuePaused,
-  } : undefined, [thread?.id, thread?.provider, thread?.status, thread?.agentName, thread?.pendingPlan, thread?.group, thread?.queue, thread?.queuePaused]);
+    pendingPlan: thread.pendingPlan, group: thread.group, judge: thread.judge, team: thread.team,
+    queue: thread.queue, queuePaused: thread.queuePaused,
+  } : undefined, [thread?.id, thread?.provider, thread?.status, thread?.agentName, thread?.pendingPlan, thread?.group, thread?.judge, thread?.team, thread?.queue, thread?.queuePaused]);
   // Modo grupo del compositor (spec 021): borrador del lanzador o null. Aquí y no en el compositor para que
   // sobreviva a la vista de actividad. Solo existe en una conversación nueva: abrir una lo cierra.
   const [multi, setMulti] = useState<LaunchDraft | null>(null);
@@ -83,6 +84,7 @@ export function AgentChat() {
   );
 
   const deckRequest = useDeckIntent((s) => s.request);
+  const draftPrefs = useMemo(() => composerPrefs(prefs, composerThread, !!deckRequest), [prefs, composerThread, deckRequest]);
   useEffect(() => {
     if (!deckRequest || deckRequest.prepared) return;
     cancelAgentReplyFocus();
@@ -169,14 +171,15 @@ export function AgentChat() {
           <TeamStatus prefs={prefs} onChat={(id) => { cancelAgentReplyFocus(); useEditor.getState().setActiveThread(id); }} />
           {thread ? <Conversation key={thread.id} thread={thread} /> : (
             <EmptyChat
-              role={multi ? "designer" : prefs.role}
-              prefs={prefs}
+              role={multi ? "designer" : draftPrefs.role}
+              prefs={draftPrefs}
+              deck={!!deckRequest}
               setPrefs={setPrefs}
               group={multi ? { mode: multi.mode, count: multi.rows.length, rounds: prefs.review, judge: multi.judge } : null}
             />
           )}
           {thread && <DeliveryStatus thread={thread} />}
-          <Composer thread={composerThread} prefs={prefs} setPrefs={setPrefs} multi={thread ? null : multi} setMulti={setMulti} focusKey={focusKey}
+          <Composer thread={composerThread} prefs={draftPrefs} setPrefs={setPrefs} multi={thread ? null : multi} setMulti={setMulti} focusKey={focusKey}
             enterMultiKey={enterMultiKey} onFreshMulti={() => { newConversation(); setEnterMultiKey((k) => k + 1); }} />
         </>
       )}

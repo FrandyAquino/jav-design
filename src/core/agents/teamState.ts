@@ -5,6 +5,8 @@ import {
   TeamMessageSchema,
   type TeamState,
 } from "./team.ts";
+export const MAX_TEAM_MESSAGES = 200;
+export const MAX_TEAM_DECISIONS = 280;
 /** Solo datos persistidos; nunca procesos ni permisos ejecutables restaurados. */
 export const TeamStateSchema = z
   .object({
@@ -24,6 +26,7 @@ export const TeamStateSchema = z
     ]),
     generation: z.number().int().nonnegative(),
     round: z.number().int().min(0).max(6),
+    planRound: z.number().int().min(1).max(6).optional(),
     tasks: z
       .array(
         TeamTaskSchema.extend({
@@ -54,13 +57,13 @@ export const TeamStateSchema = z
             provider: z.enum(["codex", "claude", "api"]),
             threadId: z.string().max(128).optional(),
             taskId: z.string().max(128).optional(),
-            activity: z.enum(["reading", "editing", "waiting", "idle"]),
+            activity: z.enum(["working", "reading", "editing", "waiting", "idle"]),
           })
           .strict(),
       )
       .min(1)
       .max(6),
-    decisions: z.array(z.string().max(4000)).max(280),
+    decisions: z.array(TeamMessageSchema.shape.text).max(MAX_TEAM_DECISIONS),
     messages: z
       .array(
         TeamMessageSchema.extend({
@@ -69,7 +72,7 @@ export const TeamStateSchema = z
           at: z.string().max(40),
         }),
       )
-      .max(200),
+      .max(MAX_TEAM_MESSAGES),
     summary: z.string().max(4000).optional(),
     error: z.string().max(100000).optional(),
     createdAt: z.string().max(40),

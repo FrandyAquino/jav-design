@@ -21,6 +21,7 @@ export const QUEUE_TEXT = {
 export const interruptKeys = (mac: boolean) => (mac ? "⌘↵" : "Ctrl+↵");
 
 export interface QueueRow {
+  item: QueuedMessage;
   id: string;
   index: number;
   /** Una línea (saltos y espacios colapsados); la fila la trunca. */
@@ -53,9 +54,11 @@ export function queueView(thread: Pick<ChatThread, "queue" | "queuePaused" | "ag
   if (!queue.length) return null;
   const paused = !!thread?.queuePaused;
   const name = thread?.agentName || "al agente";
-  const rows = queue.slice(0, MAX_QUEUE).map((q, i): QueueRow => {
+  // Una interrupción devuelta al frente puede dejar temporalmente un mensaje adicional.
+  const rows = queue.slice(0, MAX_QUEUE + 1).map((q, i): QueueRow => {
     const text = oneLine(q.text);
     const row: QueueRow = {
+      item: q,
       id: q.id,
       index: i + 1,
       text,

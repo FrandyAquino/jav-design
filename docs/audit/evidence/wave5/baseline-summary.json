@@ -1,0 +1,371 @@
+{
+  "metadata": {
+    "source": "baseline.jsonl",
+    "sampleUnit": "milliseconds",
+    "warmupsExcluded": 2,
+    "quantiles": "nearest rank, 30 cycles per group. Barriers overlap. Durations are cycle sums, except maxWait metrics.",
+    "barriers": "targetWrite = writes of target .jav, including history; otherWrite = pending unrelated document. flushTail = sum(flush) - sum(targetWrite). Sync and queue subintervals include team startup and review. documentMs and checkpointMs measured from last worker result."
+  },
+  "groups": [
+    {
+      "workers": 1,
+      "pending": false,
+      "base": {
+        "documentMs": {
+          "n": 30,
+          "median": 55.1633,
+          "p95": 138.323,
+          "worst": 208.1527
+        },
+        "checkpointMs": {
+          "n": 30,
+          "median": 64.7681,
+          "p95": 145.9721,
+          "worst": 222.903
+        },
+        "maxWaitTeam": {
+          "n": 30,
+          "median": 0.0014,
+          "p95": 0.0035,
+          "worst": 0.0035
+        },
+        "maxWaitDoc": {
+          "n": 30,
+          "median": 0.0014,
+          "p95": 0.0042,
+          "worst": 0.0217
+        },
+        "maxWaitStorage": {
+          "n": 30,
+          "median": 0.0071,
+          "p95": 0.0212,
+          "worst": 0.0356
+        },
+        "flushTail": {
+          "n": 30,
+          "median": 0.0272,
+          "p95": 0.0513,
+          "worst": 0.0515
+        },
+        "teamSyncCount": {
+          "n": 30,
+          "median": 32,
+          "p95": 32,
+          "worst": 32
+        },
+        "docSyncCount": {
+          "n": 30,
+          "median": 9,
+          "p95": 9,
+          "worst": 9
+        },
+        "teamHash": {
+          "n": 30,
+          "median": 0.032,
+          "p95": 0.1572,
+          "worst": 0.2301
+        },
+        "targetWrite": {
+          "n": 30,
+          "median": 40.7616,
+          "p95": 105.4646,
+          "worst": 173.0903
+        },
+        "otherWrite": {
+          "n": 30,
+          "median": 0,
+          "p95": 0,
+          "worst": 0
+        },
+        "flush": {
+          "n": 30,
+          "median": 40.7888,
+          "p95": 105.4952,
+          "worst": 173.1318
+        },
+        "teamSync": {
+          "n": 30,
+          "median": 131.0454,
+          "p95": 313.7512,
+          "worst": 1035.3087
+        },
+        "docSync": {
+          "n": 30,
+          "median": 36.9938,
+          "p95": 77.939,
+          "worst": 122.84
+        }
+      }
+    },
+    {
+      "workers": 1,
+      "pending": true,
+      "base": {
+        "documentMs": {
+          "n": 30,
+          "median": 84.7418,
+          "p95": 148.9016,
+          "worst": 428.2505
+        },
+        "checkpointMs": {
+          "n": 30,
+          "median": 93.73,
+          "p95": 167.1204,
+          "worst": 444.4276
+        },
+        "maxWaitTeam": {
+          "n": 30,
+          "median": 0.0015,
+          "p95": 0.003,
+          "worst": 0.0035
+        },
+        "maxWaitDoc": {
+          "n": 30,
+          "median": 0.0013,
+          "p95": 0.003,
+          "worst": 0.0032
+        },
+        "maxWaitStorage": {
+          "n": 30,
+          "median": 0.0067,
+          "p95": 0.0205,
+          "worst": 0.0387
+        },
+        "flushTail": {
+          "n": 30,
+          "median": 0.035,
+          "p95": 3.998,
+          "worst": 4.0545
+        },
+        "teamSyncCount": {
+          "n": 30,
+          "median": 32,
+          "p95": 32,
+          "worst": 32
+        },
+        "docSyncCount": {
+          "n": 30,
+          "median": 18,
+          "p95": 18,
+          "worst": 18
+        },
+        "teamHash": {
+          "n": 30,
+          "median": 0.0325,
+          "p95": 0.0765,
+          "worst": 0.1119
+        },
+        "targetWrite": {
+          "n": 30,
+          "median": 73.7554,
+          "p95": 93.1586,
+          "worst": 124.4718
+        },
+        "otherWrite": {
+          "n": 30,
+          "median": 70.7636,
+          "p95": 89.2025,
+          "worst": 119.792
+        },
+        "flush": {
+          "n": 30,
+          "median": 74.2835,
+          "p95": 93.2115,
+          "worst": 124.5008
+        },
+        "teamSync": {
+          "n": 30,
+          "median": 127.711,
+          "p95": 255.8889,
+          "worst": 1238.0935
+        },
+        "docSync": {
+          "n": 30,
+          "median": 124.9848,
+          "p95": 143.345,
+          "worst": 162.4812
+        }
+      }
+    },
+    {
+      "workers": 5,
+      "pending": false,
+      "base": {
+        "documentMs": {
+          "n": 30,
+          "median": 376.2493,
+          "p95": 757.3533,
+          "worst": 826.1444
+        },
+        "checkpointMs": {
+          "n": 30,
+          "median": 384.3286,
+          "p95": 771.9765,
+          "worst": 1036.7433
+        },
+        "maxWaitTeam": {
+          "n": 30,
+          "median": 286.5943,
+          "p95": 513.6894,
+          "worst": 591.8598
+        },
+        "maxWaitDoc": {
+          "n": 30,
+          "median": 0.0015,
+          "p95": 0.0375,
+          "worst": 0.0673
+        },
+        "maxWaitStorage": {
+          "n": 30,
+          "median": 37.6577,
+          "p95": 76.7373,
+          "worst": 78.477
+        },
+        "flushTail": {
+          "n": 30,
+          "median": 0.1409,
+          "p95": 0.2543,
+          "worst": 11.5094
+        },
+        "teamSyncCount": {
+          "n": 30,
+          "median": 80,
+          "p95": 80,
+          "worst": 80
+        },
+        "docSyncCount": {
+          "n": 30,
+          "median": 45,
+          "p95": 45,
+          "worst": 45
+        },
+        "teamHash": {
+          "n": 30,
+          "median": 0.1774,
+          "p95": 0.3304,
+          "worst": 1.5627
+        },
+        "targetWrite": {
+          "n": 30,
+          "median": 232.1538,
+          "p95": 442.6433,
+          "worst": 638.7791
+        },
+        "otherWrite": {
+          "n": 30,
+          "median": 0,
+          "p95": 0,
+          "worst": 0
+        },
+        "flush": {
+          "n": 30,
+          "median": 232.2961,
+          "p95": 442.8921,
+          "worst": 638.9097
+        },
+        "teamSync": {
+          "n": 30,
+          "median": 343.9744,
+          "p95": 468.0662,
+          "worst": 1288.9587
+        },
+        "docSync": {
+          "n": 30,
+          "median": 206.7932,
+          "p95": 355.4885,
+          "worst": 621.795
+        }
+      }
+    },
+    {
+      "workers": 5,
+      "pending": true,
+      "base": {
+        "documentMs": {
+          "n": 30,
+          "median": 405.0368,
+          "p95": 810.3808,
+          "worst": 1252.0409
+        },
+        "checkpointMs": {
+          "n": 30,
+          "median": 413.8246,
+          "p95": 818.1952,
+          "worst": 1275.2922
+        },
+        "maxWaitTeam": {
+          "n": 30,
+          "median": 318.1127,
+          "p95": 707.3765,
+          "worst": 960.6825
+        },
+        "maxWaitDoc": {
+          "n": 30,
+          "median": 0.0016,
+          "p95": 0.0027,
+          "worst": 0.0039
+        },
+        "maxWaitStorage": {
+          "n": 30,
+          "median": 35.9908,
+          "p95": 90.5984,
+          "worst": 158.2013
+        },
+        "flushTail": {
+          "n": 30,
+          "median": 0.1933,
+          "p95": 5.3849,
+          "worst": 13.4648
+        },
+        "teamSyncCount": {
+          "n": 30,
+          "median": 80,
+          "p95": 80,
+          "worst": 80
+        },
+        "docSyncCount": {
+          "n": 30,
+          "median": 54,
+          "p95": 54,
+          "worst": 54
+        },
+        "teamHash": {
+          "n": 30,
+          "median": 0.1777,
+          "p95": 0.2627,
+          "worst": 0.2758
+        },
+        "targetWrite": {
+          "n": 30,
+          "median": 270.8717,
+          "p95": 476.4113,
+          "worst": 775.5599
+        },
+        "otherWrite": {
+          "n": 30,
+          "median": 71.8874,
+          "p95": 113.0358,
+          "worst": 241.5058
+        },
+        "flush": {
+          "n": 30,
+          "median": 271.0567,
+          "p95": 480.5091,
+          "worst": 775.7106
+        },
+        "teamSync": {
+          "n": 30,
+          "median": 335.0417,
+          "p95": 489.0835,
+          "worst": 828.066
+        },
+        "docSync": {
+          "n": 30,
+          "median": 293.0412,
+          "p95": 370.9142,
+          "worst": 728.1299
+        }
+      }
+    }
+  ]
+}

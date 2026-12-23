@@ -138,3 +138,25 @@ test("captureForSend: si la captura falla, null y aviso info", async () => {
   assert.equal(toast?.tone, "info");
   useEditor.setState({ doc: null, selection: [] });
 });
+
+test("una cancelación de contexto evita la subida y el aviso de fallo de raster", async () => {
+  useToasts.setState({ toasts: [] });
+  useEditor.setState({ doc: pageDoc, pageId: "p1", selection: ["a"] });
+  assert.equal(await captureForSend("new", 4000, undefined, AbortSignal.abort()), null);
+  assert.equal(useToasts.getState().toasts.length, 0);
+});
+
+test("el rechazo local restaura texto, skill y adjuntos a la bandeja sin duplicarlos", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { holdDelivery, deliveries } = await import("../../../src/editor/features/agent/deliveries.ts");
+  const { useSkillChips } = await import("../../../src/editor/features/agent/skillChips.ts");
+  const items = [{ key: "img", name: attachment.name, attachment }];
+  useTray.setState({ current: "new", drafts: {}, draft: "", items: [], trays: {} });
+  holdDelivery({ ref: "unsent", tray: "new", payload: { text: "Encargo", skill: "design", items } });
+  deliveries.reject("unsent", "La selección cambió.");
+  deliveries.reject("unsent", "Repetido");
+  assert.equal(useTray.getState().draft, "Encargo");
+  assert.deepEqual(useTray.getState().items, items);
+  assert.equal(useSkillChips.getState().new, "design");
+  assert.deepEqual(deliveries.getSnapshot(), []);
+});

@@ -6,9 +6,51 @@
 /** Estado del archivo correspondiente a la revisión publicada al editor. */
 export type DocumentSaveStatus = "pending" | "saved" | "failed";
 
+export interface PresenceScan {
+  id: string;
+  method: "getNodes" | "searchNodes" | "screenshot";
+  phase: "start" | "done" | "error" | "cancelled";
+}
+export const SCAN_TIMEOUT_MS = 125_000;
+export const SCAN_RESULT_MS = 1500;
+
+/** Presencia efímera tras un RPC. Solo el MCP externo nuevo identifica su proceso. */
+export interface PresenceEntry {
+  sessionId?: string;
+  agent: string;
+  action: string;
+  detail?: string;
+  nodeIds: string[];
+  docId: string;
+  pageId?: string;
+  /** Primer frame para clientes antiguos; frameIds contiene los frames exteriores sin repetir. */
+  frameId?: string;
+  frameIds?: string[];
+  frameTargets?: { pageId: string; frameId: string }[];
+  scan?: PresenceScan;
+  reading?: boolean;
+  expiresAt?: number;
+}
+export type PresenceEvent = { type: "presence"; entry: PresenceEntry };
+export const MAX_PRESENCE_ENTRIES = 64;
+export const PRESENCE_READ_MS = 8000;
+export const PRESENCE_WRITE_MS = 15000;
+
+/** UUID v4 canónico del proceso. Solo correlaciona marcas visuales. */
+export function presenceSessionId(value: unknown): string | undefined {
+  return typeof value === "string" && value.length === 36
+    && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value) ? value : undefined;
+}
+
+/** Los espacios de claves son disjuntos incluso si el agente antiguo se llama «mcp:…». */
+export function presenceKey(entry: Pick<PresenceEntry, "agent" | "sessionId">): string {
+  const id = presenceSessionId(entry.sessionId);
+  return id ? `mcp:${id}` : `agent:${entry.agent}`;
+}
+
 /** Escrituras directas del diseño que la descarga espera antes de fijar su revisión. */
 const documentWrites = new Set([
-  "ops", "undo", "redo", "kit", "variables", "fonts", "library:action",
+  "ops", "pen:paste", "pen:images", "undo", "redo", "kit", "variables", "fonts", "library:action",
   "assets:generate", "assets:stockInsert", "assets:icon", "assets:process",
   "agent:revert", "agent:pickVariant", "agent:launch", "web:import", "capture:take",
   "create", "open", "doc:import", "doc:rename", "doc:delete", "doc:trash", "doc:duplicate",

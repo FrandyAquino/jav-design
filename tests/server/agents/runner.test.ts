@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { parseSettings } from "../../../src/core/agents/settings.ts";
-import { AGENT_NAMES, threadTitle, type AgentRole, type ChatAttachment, type ChatThread, type CheckpointInfo } from "../../../src/core/agents/chat.ts";
+import { AGENT_NAMES, MAX_QUEUE, threadTitle, type AgentRole, type ChatAttachment, type ChatThread, type CheckpointInfo } from "../../../src/core/agents/chat.ts";
 import type { CheckpointHooks, SkillReader } from "../../../src/server/agents/queue.ts";
 import { buildClaudeArgs, buildCodexArgs, safeSession, type TurnArgsInput } from "../../../src/server/agents/cli.ts";
 import { attachmentsBlock, contextBlock, groupBrief } from "../../../src/server/agents/prompts.ts";
@@ -16,6 +17,129 @@ import { AgentRunner, type AgentRunnerOptions, type AttachmentAccess } from "../
 import { applyClaudeEvent, applyCodexEvent, lastAssistant, shortError } from "../../../src/server/agents/transcript.ts";
 import type { StoredAttachment } from "../../../src/server/storage/attachments.ts";
 import { threadCost } from "../../../src/core/agents/usage.ts";
+
+const apiFixture = {
+  id: "p-aaaaaaaaaa", label: "Local", model: "prueba", kind: "openai-compatible",
+  baseUrl: "http://127.0.0.1:11434/v1", destination: { kind: "loopback", host: "127.0.0.1:11434", scheme: "http" }, keyConfigured: false,
+} as const;
+const processTestOptions = {
+  port: 1,
+  mcp: { command: "sin-uso", args: [] },
+  bins: { claude: null, codex: "/bin/sh" },
+  context: async () => ({ docId: "d1", docName: "Prueba", selection: [] }),
+};
+
+for (const resistant of [false, true]) {
+  test(`parada del CLI propio ${resistant ? "resistente" : "cooperativo"} con salida y cola`, { skip: process.platform === "win32" }, async () => {
+    const dir = await mkdtemp(join(tmpdir(), "jav-agent-stop-"));
+    const final = JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: "última línea" } });
+    const script = resistant
+      ? "trap '' TERM\necho '{}'\nexec /bin/sleep 8"
+      : "trap 'printf \"%s\" \"$1\"; exit 0' TERM\n/bin/sleep 8 &\necho '{}'\nwait\nexit 8";
+    class LocalRunner extends AgentRunner {
+      protected override launch(t: ChatThread, role: AgentRole) {
+        super.launch(t, role, "/bin/sh", ["-c", script, "fixture", final], "", "codex");
+      }
+    }
+    const runner = new LocalRunner(dir, processTestOptions);
+    Reflect.set(runner, "workdir", dir);
+    try {
+      const ready = once(runner, "heartbeat", { signal: AbortSignal.timeout(5_000) });
+      const thread = await runner.send({ provider: "codex", prompt: "prueba" });
+      await ready;
+      await runner.submit({ provider: "codex", threadId: thread.id, prompt: "después" });
+      const settled = once(runner, "settled", { signal: AbortSignal.timeout(5_000) });
+      if (resistant) assert.equal(await runner.shutdown(), true);
+      else runner.stop(thread.id);
+      assert.deepEqual(await settled, [thread.id]);
+      assert.equal(runner.isBusy(thread.id), false);
+      assert.equal(thread.queuePaused, true);
+      assert.equal(thread.queue?.[0]?.text, "después");
+      assert.equal(thread.items.at(-1)?.text, "Detenido");
+      if (!resistant) assert.equal(thread.items.at(-2)?.text, "última línea");
+    } finally {
+      await runner.shutdown();
+      await runner.save();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+}
+
+test("apagado por API: aborta, avisa si falta el cierre y conserva la interrupción en cola", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "jav-api-stop-"));
+  let turns = 0;
+  let signal: AbortSignal | undefined;
+  let complete!: () => void;
+  const completion = new Promise<void>(resolve => { complete = resolve; });
+  const runner = new AgentRunner(dir, {
+    ...processTestOptions,
+    api: {
+      profiles: () => [apiFixture], resolveProfileId: () => apiFixture.id, forget: () => {},
+      run(input) { turns++; signal = input.signal; return completion; },
+    },
+  });
+  try {
+    const thread = await runner.send({ provider: "api", prompt: "prueba" });
+    await runner.interrupt(thread.id, { provider: "api", prompt: "siguiente" });
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const done = runner.shutdown();
+    assert.equal(signal?.aborted, true);
+    assert.equal(runner.isBusy(thread.id), true);
+    t.mock.timers.tick(5_000);
+    assert.equal(await done, false);
+    assert.equal(runner.listenerCount("settled"), 0);
+    assert.equal(runner.isBusy(thread.id), true);
+    const confirmed = runner.shutdown();
+    complete();
+    assert.equal(await confirmed, true);
+    assert.equal(runner.isBusy(thread.id), false);
+    assert.equal(turns, 1);
+    assert.equal(thread.queuePaused, true);
+    assert.equal(thread.queue?.[0]?.text, "siguiente");
+    await assert.rejects(runner.send({ provider: "api", prompt: "otro" }), /apagando/);
+  } finally {
+    complete();
+    await runner.shutdown();
+    await runner.save();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("un fallo al guardar una interrupción no impide parar los demás turnos", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "jav-stop-save-"));
+  const inputs: AbortSignal[] = [];
+  let complete!: () => void;
+  const completion = new Promise<void>(resolve => { complete = resolve; });
+  const runner = new AgentRunner(dir, {
+    ...processTestOptions,
+    api: {
+      profiles: () => [apiFixture], resolveProfileId: () => apiFixture.id, forget: () => {},
+      run(input) { inputs.push(input.signal); return completion; },
+    },
+  });
+  const original = runner["file"];
+  try {
+    const first = await runner.send({ provider: "api", prompt: "uno" });
+    const second = await runner.send({ provider: "api", prompt: "dos" });
+    await runner.interrupt(first.id, { provider: "api", prompt: "después" });
+    // Solo falla la escritura síncrona de la interrupción en esta carpeta desechable.
+    Reflect.set(runner, "file", join(dir, "ausente", "historial"));
+    const closing = runner.shutdown();
+    Reflect.set(runner, "file", original);
+    assert.deepEqual(inputs.map(s => s.aborted), [true, true]);
+    complete();
+    assert.equal(await closing, false);
+    assert.equal(runner.isBusy(second.id), false);
+    assert.equal(first.queue?.[0]?.text, "después");
+    assert.equal(first.queuePaused, true);
+  } finally {
+    Reflect.set(runner, "file", original);
+    complete();
+    await runner.shutdown();
+    await runner.save();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
 
 const thread = (provider: ChatThread["provider"]): ChatThread => ({
   id: "t1",
@@ -291,6 +415,9 @@ class TestRunner extends AgentRunner {
     // Lo que el desencolado lanza va por promesas sueltas: deja que terminen.
     await new Promise((r) => setImmediate(r));
   }
+  closeRemoved(thread: ChatThread) {
+    return this.closed(thread, "designer", null);
+  }
 }
 
 const fakeStore = (dir: string) => {
@@ -312,7 +439,7 @@ const fakeStore = (dir: string) => {
 
 async function withRunner(
   fn: (runner: TestRunner, gcCalls: string[][], dir: string) => Promise<void>,
-  extra: Pick<AgentRunnerOptions, "skills" | "checkpoints" | "deliveryTracking"> = {},
+  extra: Pick<AgentRunnerOptions, "skills" | "checkpoints" | "deliveryTracking" | "traceCommits"> = {},
 ) {
   const dir = await mkdtemp(join(tmpdir(), "jav-agents-"));
   const { store, gcCalls } = fakeStore(dir);
@@ -331,6 +458,22 @@ async function withRunner(
     await rm(dir, { recursive: true, force: true });
   }
 }
+
+test("el lanzamiento rechaza una ruta de crítica obsoleta si el encargo exige el mismo proveedor", async () => {
+  await withRunner(async runner => {
+    runner.keepRunning = true;
+    const thread = await runner.send({ provider: "codex", prompt: "diseña", settings: { criticProvider: "same" }, review: 1 });
+    thread.sessions.critic = "codex-critic";
+    // Simula una ruta errónea entre la resolución de la cadena y el lanzamiento.
+    Reflect.set(runner, "chainCriticProvider", () => "claude");
+    await runner.end(thread.id);
+    assert.equal(runner.launched.length, 1);
+    assert.equal(thread.status, "error");
+    assert.match(thread.items.at(-1)!.text, /mismo proveedor/);
+    assert.equal(thread.sessions.critic, "codex-critic");
+    assert.equal(thread.criticProvider, undefined);
+  });
+});
 
 test("send con adjuntos: metadatos del servidor, nombre limpio y bloque en el prompt (Claude)", async () => {
   await withRunner(async (runner) => {
@@ -1087,6 +1230,76 @@ async function busyThread(runner: TestRunner, over: Partial<Parameters<TestRunne
   return thread;
 }
 
+for (const interrupted of [false, true]) test(`${interrupted ? "Detener durante el cambio de rumbo" : "Apagar al desencolar"} cancela el contexto pendiente sin perder el mensaje`, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "jav-queued-stop-"));
+  let release!: () => void, ready!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const preparing = new Promise<void>(resolve => { ready = resolve; });
+  let delayed = false;
+  const runner = new TestRunner(dir, {
+    ...processTestOptions,
+    context: async () => {
+      if (delayed) { ready(); await gate; }
+      return { docId: "d", docName: "Prueba", selection: [] };
+    },
+  });
+  try {
+    const thread = await busyThread(runner, { provider: "codex" });
+    await runner.submit({ threadId: thread.id, provider: "codex", prompt: "pendiente", delivery: interrupted ? "interrupt" : "queue" });
+    delayed = true;
+    await runner.end(thread.id);
+    await preparing;
+    if (interrupted) {
+      const settled = once(runner, "settled", { signal: AbortSignal.timeout(2000) });
+      runner.stop(thread.id);
+      assert.deepEqual(await settled, [thread.id]);
+    } else {
+      assert.equal(await runner.shutdown(), true);
+    }
+    assert.equal(runner.isBusy(thread.id), false);
+    assert.equal(thread.items.at(-1)?.text, "Detenido");
+    release();
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(runner.listenerCount("prepared"), 0);
+    assert.deepEqual(thread.queue?.map(m => m.text), ["pendiente"]);
+    assert.equal(thread.queuePaused, true);
+    assert.equal(thread.queueInFlight, undefined);
+    assert.equal(thread.items.some(item => item.kind === "user" && item.text === "pendiente"), false);
+    assert.equal(runner.launched.length, 1);
+    if (!interrupted) await assert.rejects(runner.queueAction(thread.id, "now", thread.queue?.[0]?.id), /apagando/);
+  } finally {
+    release();
+    await runner.save();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("parar una interrupción con cola llena no admite una séptima entrada antes del cierre", async () => {
+  await withRunner(async runner => {
+    const thread = await busyThread(runner);
+    for (let i = 0; i < MAX_QUEUE; i++) await runner.submit({ provider: "claude", threadId: thread.id, prompt: "mensaje " + i });
+    await runner.interrupt(thread.id, { provider: "claude", prompt: "cambio" });
+    runner.stop(thread.id);
+    await assert.rejects(runner.interrupt(thread.id, { provider: "claude", prompt: "otro" }), /deteniendo/);
+    await runner.end(thread.id);
+    assert.equal(thread.queue?.length, MAX_QUEUE + 1);
+    assert.equal(thread.queuePaused, true);
+  });
+});
+
+test("el cierre tardío de un hilo eliminado no vuelve a emitir su historial", async () => {
+  await withRunner(async runner => {
+    const thread = await busyThread(runner);
+    runner.remove(thread.id);
+    const emitted: string[] = [];
+    runner.on("thread", (current: ChatThread) => emitted.push(current.id));
+    const settled = once(runner, "settled");
+    await runner.closeRemoved(thread);
+    assert.deepEqual(await settled, [thread.id]);
+    assert.deepEqual(emitted, []);
+  });
+});
+
 test('diagnóstico de envío: texto idéntico en cola conserva ref del envío original', async () => {
   await withRunner(async runner => {
     runner.keepRunning = true;
@@ -1490,6 +1703,12 @@ test("equipos: identidad independiente del nombre, sandbox, reserva estable y to
   runner.clearEditorContext('member-first · Diseñador');
   assert.deepEqual(runner.editorContextOf('member-first · Diseñador'),{docId:'d1',pageId:'page-2',selection:['f']});
   const launch=runner.launched[0];assert.ok(launch.args.includes('--ignore-user-config'));assert.ok(launch.args.includes('read-only'));assert.match(launch.stdin,/solo ese JSON/);assert.doesNotMatch(launch.stdin,/No pegues JSON/);
+  const ref = launch.args.join(" ").match(/JAV_TEAM_READ_REF="([0-9a-f-]+)"/)?.[1];
+  assert.ok(ref);
+  assert.equal(runner.matchesTeamRead("member-first · Diseñador", ref), true);
+  assert.equal(runner.matchesTeamRead("member-first · Diseñador", "otro"), false);
+  assert.equal(runner.matchesTeamRead(names[0], ref), false);
+  assert.ok(!JSON.stringify(first).includes(ref));
   await assert.rejects(runner.send({threadId:first.id,provider:'codex',prompt:'Fuera del coordinador'}),/equipo/);
   assert.throws(()=>runner.remove(first.id),/identidad/);
   for(let i=1;i<6;i++)await runner.sendTeam({teamId:'team-test',participantId:'member-'+i,name:names[i],target,provider:'codex',prompt:'Tarea'});
@@ -1497,6 +1716,7 @@ test("equipos: identidad independiente del nombre, sandbox, reserva estable y to
   assert.equal(runner.list().filter(t=>t.status==='running').length,6);
   const reserved=runner.reserveNames(1,undefined);assert.ok(!names.includes(reserved[0]));
   for(const t of runner.list())await runner.end(t.id);
+  assert.equal(runner.matchesTeamRead("member-first · Diseñador", ref), false);
  });
 });
 
@@ -1544,6 +1764,28 @@ test('entrega del runner: un turno sin mutación no lanza crítica, cambio human
     runner.observeDeliveryMutation({ agent: 'Tú', before: after, after: { ...after, revision: 'r2', roots: { hero: 'human' } } });
     assert.equal(t.deliveryVerification?.status, 'stale');
   }, { deliveryTracking: true });
+});
+
+test("el comprobante de batch exige el turno real y su referencia privada", async () => {
+  await withRunner(async runner => {
+    runner.keepRunning = true;
+    const ref = crypto.randomUUID();
+    const { thread } = await runner.submit({provider:"codex", prompt:"Encargo", review:0},ref);
+    const token = runner.launched[0].args.join(" ").match(/JAV_BATCH_TRACE="([0-9a-f-]+)"/)?.[1];
+    assert.ok(token);
+    const agent = thread.agentName + " · Diseñador";
+    assert.equal(runner.traceBatch(agent,crypto.randomUUID()),undefined);
+    assert.equal(runner.traceBatch("Otro",token),undefined);
+    const trace = runner.traceBatch(agent,token);
+    assert.ok(trace);
+    const event = trace({ documentKey: crypto.randomUUID(), revision: 3 });
+    assert.equal(event?.ref,ref);
+    assert.equal(event?.turnId,thread.turnDiagnostics?.at(-1)?.id);
+    assert.equal(event?.revision,3);
+    assert.ok(!JSON.stringify(thread).includes(token));
+    await runner.end(thread.id);
+    assert.equal(trace({documentKey:crypto.randomUUID(),revision:4}),undefined);
+  }, {traceCommits:true});
 });
 
 // ── Herramientas sin resultado al cerrar el turno (issue 34) ──────────────────

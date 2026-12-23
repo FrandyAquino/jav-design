@@ -442,3 +442,156 @@ for (const queued of [false, true]) {
     assert.equal(await onDisk(), "Dos");
   });
 }
+
+test("dos flush en el mismo turno comparten una publicación fallida y mantienen el aviso", async t => {
+  const s = await store();
+  const id = await s.create("Original");
+  await s.rename(id, "Pendiente", "Tú");
+  const publish = t.mock.method(HistoryFiles.prototype, "publish", () => { throw new Error("sin espacio"); });
+  try {
+    const results = await Promise.allSettled([s.flush(), s.flush()]);
+    assert.deepEqual(results.map(r => r.status), ["rejected", "rejected"]);
+    assert.equal(publish.mock.callCount(), 1);
+    assert.equal(s.saveStatus(id), "failed");
+  } finally {
+    publish.mock.restore();
+  }
+});
+
+test("el rechazo de una versión inexistente no cancela la publicación ordinaria al cerrar", async () => {
+  const s = await store();
+  const id = await s.create("Original");
+  await s.rename(id, "Última edición", "Tú");
+  const deleting = s.deleteVersion(id, "inexistente");
+  await Promise.resolve();
+  const [version, flush] = await Promise.allSettled([deleting, s.flush()]);
+  assert.equal(version.status, "rejected");
+  assert.equal(flush.status, "rejected");
+  assert.equal(JSON.parse(await readFile(join(dir, id + ".jav"), "utf8")).name, "Última edición");
+  assert.equal(s.saveStatus(id), "saved");
+});
+
+test("flush guarda los documentos independientes, informa de cada fallo y conserva los cambios para reintentar", async t => {
+  const s = await store();
+  const a = await s.create("Falla A");
+  const b = await s.create("Se guarda B");
+  const c = await s.create("Falla C");
+  const gone = await s.create("Se borra");
+  for (const id of [a, b, c, gone]) await s.rename(id, `Local ${id}`, "Tú");
+  const file = (id: string) => join(dir, id + ".jav");
+  const external = JSON.stringify({ ...await s.get(a), name: "Edición externa" });
+  await writeFile(file(a), external);
+  const original = HistoryFiles.prototype.publish;
+  const calls: string[] = [];
+  const fail = t.mock.method(HistoryFiles.prototype, "publish", function (this: HistoryFiles, ...args: Parameters<typeof original>) {
+    const [id] = args;
+    calls.push(id);
+    if (id === a || id === c) throw new Error("disco lleno");
+    return original.apply(this, args);
+  });
+  try {
+    const deleting = s.remove(gone);
+    const flushing = s.flush();
+    const [result, removal] = await Promise.allSettled([flushing, deleting]);
+    assert.equal(removal.status, "fulfilled");
+    assert.equal(JSON.parse(await readFile(file(b), "utf8")).name, `Local ${b}`);
+    assert.equal(result.status, "rejected");
+    const error: unknown = result.reason;
+    assert.ok(error instanceof AggregateError);
+    assert.match(error.message, new RegExp(a));
+    assert.match(error.message, new RegExp(c));
+    assert.deepEqual(calls.sort(), [a, b, c].sort());
+    assert.equal(await readFile(file(a), "utf8"), external);
+    assert.equal(JSON.parse(await readFile(file(c), "utf8")).name, "Falla C");
+    await assert.rejects(readFile(file(gone)), { code: "ENOENT" });
+    assert.deepEqual([a, b, c].map(id => s.saveStatus(id)), ["failed", "saved", "failed"]);
+  } finally {
+    fail.mock.restore();
+  }
+  s.retrySave(a);
+  s.retrySave(c);
+  await s.flush();
+  for (const id of [a, c]) assert.equal(JSON.parse(await readFile(file(id), "utf8")).name, `Local ${id}`);
+});
+
+test("flush espera el estado de navegación y una escritura ya iniciada aunque falle otro documento", async t => {
+  const s = await store();
+  const bad = await s.create("Falla");
+  const writing = await s.create("En curso");
+  const page = (await s.get(writing)).pages[0].id;
+  const started = gate(), finishWrite = gate(), failed = gate(), finishState = gate();
+  const original = HistoryFiles.prototype.publish;
+  const publish = t.mock.method(HistoryFiles.prototype, "publish", async function (this: HistoryFiles, ...args: Parameters<typeof original>) {
+    if (args[0] === writing) {
+      started.release();
+      await finishWrite.promise;
+    } else if (args[0] === bad) {
+      failed.release();
+      throw new Error("fallo independiente");
+    }
+    return original.apply(this, args);
+  });
+  try {
+    await s.rename(writing, "Versión en curso", "Tú");
+    const version = s.createVersion(writing, "En curso", "Tú");
+    await started.promise;
+    await s.rename(bad, "Pendiente", "Tú");
+    // La escritura real de .jav-state.json queda encolada detrás de la barrera.
+    s["stateWrite"] = s["stateWrite"].then(() => finishState.promise);
+    await s.setActivePage(writing, page);
+    const flushing = Promise.allSettled([s.flush()]);
+    let settled = false;
+    void flushing.then(() => { settled = true; });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(settled, false);
+    finishWrite.release();
+    await version;
+    await failed.promise;
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(settled, false);
+    finishState.release();
+    const [result] = await flushing;
+    assert.equal(result.status, "rejected");
+    assert.match(String(result.reason), /fallo independiente/);
+    const state = JSON.parse(await readFile(join(dir, ".jav-state.json"), "utf8"));
+    assert.equal(state.pages[writing], page);
+    assert.equal(JSON.parse(await readFile(join(dir, writing + ".jav"), "utf8")).name, "Versión en curso");
+  } finally {
+    finishWrite.release();
+    finishState.release();
+    publish.mock.restore();
+  }
+});
+
+for (const newerEdit of [false, true]) {
+  test(`dos flush esperan el fallo en curso ${newerEdit ? "y guardan la edición posterior" : "sin repetir la publicación"}`, async t => {
+    const s = await store();
+    const id = await s.create("Original");
+    const started = gate(), finish = gate();
+    const original = HistoryFiles.prototype.publish;
+    let calls = 0;
+    const publish = t.mock.method(HistoryFiles.prototype, "publish", async function (this: HistoryFiles, ...args: Parameters<typeof original>) {
+      if (++calls === 1) {
+        started.release();
+        await finish.promise;
+        throw new Error("falló la escritura en curso");
+      }
+      return original.apply(this, args);
+    });
+    try {
+      await s.rename(id, "Primera", "Tú");
+      const first = assert.rejects(s.flush(), /falló la escritura en curso/);
+      await started.promise;
+      if (newerEdit) await s.rename(id, "Segunda", "Tú");
+      const second = assert.rejects(s.flush(), /falló la escritura en curso/);
+      finish.release();
+      await Promise.all([first, second]);
+      assert.equal(calls, newerEdit ? 2 : 1);
+      assert.equal(s.saveStatus(id), newerEdit ? "saved" : "failed");
+      assert.equal(JSON.parse(await readFile(join(dir, id + ".jav"), "utf8")).name, newerEdit ? "Segunda" : "Original");
+    } finally {
+      finish.release();
+      publish.mock.restore();
+    }
+  });
+}

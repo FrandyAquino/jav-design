@@ -7,7 +7,16 @@ import { locate } from "../../core/model/tree.ts";
 import { treeIndex } from "../../core/model/treeIndex.ts";
 import { responsiveEdit, responsiveRoot } from "../../core/model/responsive.ts";
 import { useResponsive } from "../state/responsive.ts";
-import { isEditorDocumentEdit, MAX_IMPORT_DROPPED, MAX_IMPORT_MESSAGE_BYTES, MAX_PENDING_CAPTURES, WEB_IMPORT_STEPS, NATIVE_RENDERER_QUERY, nativeRendererId, type Delivery, type DocumentSaveStatus, type DocumentAction, type QueueAction, type WebImportStep } from "../../core/editorProtocol.ts";
+import {
+  isEditorDocumentEdit, MAX_IMPORT_DROPPED, MAX_IMPORT_MESSAGE_BYTES, MAX_PENDING_CAPTURES,
+  WEB_IMPORT_STEPS, NATIVE_RENDERER_QUERY, nativeRendererId,
+  type PresenceEvent, type Delivery, type DocumentSaveStatus,
+  type DocumentAction, type QueueAction, type WebImportStep,
+} from "../../core/editorProtocol.ts";
+import type { CommitReceipt, JournalMessage } from "../../core/agents/activityJournal.ts";
+import { createActivityStream } from "./activityStream.ts";
+import { receiveCommit } from "./editableFrame.ts";
+import { presenceExpiry, receivePresence } from "./agentPresence.ts";
 import type { AgentSettings, ProviderCapabilities } from "../../core/agents/settings.ts";
 import { historyChanged, setHistoryTransport, type HistoryRequest } from "../state/history.ts";
 import { setShareTransport, type ShareRequest } from "../state/share.ts";
@@ -38,14 +47,14 @@ import type { LibrariesReply, LibraryActionInput, LibraryDone, LibraryEntry, Lib
 import { createPendingRequests } from "./pendingRequests.ts";
 import { createCaptureClient, type CaptureServerType } from "./captureClient.ts";
 import { mayFocusAgentReply, type AgentReplyFocus } from '../lib/agentReplyFocus.ts';
-import { sendDiagnostics } from './sendDiagnostics.ts';
+import { batchTraceEnabled, sendDiagnostics } from './sendDiagnostics.ts';
 import { prepareDiagnosticFrame } from './diagnosticFrame.ts';
 import type { DiagnosticCommit, DiagnosticDelta, DiagnosticStage, FrameObservation } from '../../core/agents/diagnosticEvents.ts';
 import { askHandoffConsent, useHandoffConsent, type HandoffConsent } from "../state/handoffConsent.ts";
 import type { McpConnectionRequest, McpConnectionState } from "../../core/agents/mcpConnections.ts";
 import type { HomeSystemReply, HomeSystemRequest } from "../../core/library/homeSystem.ts";
 
-type ServerMessage = TeamResponse | TeamStateEvent | {type:'team:archived';id:string}
+type ServerMessage = JournalMessage | TeamResponse | TeamStateEvent | {type:'team:archived';id:string}
   | HandoffConsent
   | ({ type: "plugin:result" | "branch:result" | "registry:result" | "mcp:result"; ref: string } & Record<string, unknown>)
   | { type: "human:self"; id: string }
@@ -53,6 +62,7 @@ type ServerMessage = TeamResponse | TeamStateEvent | {type:'team:archived';id:st
   | ({ type: "code:result"; ref: string } & Record<string, unknown>)
   | { type: "doc:confirmed"; ref: string; ok: boolean; revision?: string; sequence?: number; error?: string }
   | { type: "ops:result"; ref: string; ok: boolean; error?: string }
+  | { type: "pen:result"; ref: string; ok: boolean; error?: string; warnings?: string[] }
   | { type: "screenshot:cancel"; reqId: number }
   | ({ type: "share:result"; ref: string } & Record<string, unknown>)
   | { type: "agent:providers"; providers: ProviderInfo[] }
@@ -60,10 +70,10 @@ type ServerMessage = TeamResponse | TeamStateEvent | {type:'team:archived';id:st
   | ({ type: "history:result"; ref: string } & Record<string, unknown>)
   | { type: "history:changed"; docId: string }
   | { type: "doc:native-files"; available: boolean }
-  | { type: "doc"; id: string; page?: string; revision?: number; doc: JavDocument; documents: DocInfo[]; saveStatus?: DocumentSaveStatus }
+  | { type: "doc"; activitySession?: string; receipt?: CommitReceipt; id: string; page?: string; revision?: number; doc: JavDocument; documents: DocInfo[]; saveStatus?: DocumentSaveStatus }
   | { type: "agent:diagnostic-stage"; event: DiagnosticStage }
   | { type: "agent:diagnostic-commit"; commit: DiagnosticCommit; pageKey: string; headRevision: string; status: FrameObservation }
-  | { type: "doc:delta"; diagnostic?: DiagnosticDelta; id: string; baseRevision: number; revision: number; delta: DocumentDelta; documents: DocInfo[]; saveStatus?: DocumentSaveStatus }
+  | { type: "doc:delta"; receipt?: CommitReceipt; diagnostic?: DiagnosticDelta; id: string; baseRevision: number; revision: number; delta: DocumentDelta; documents: DocInfo[]; saveStatus?: DocumentSaveStatus }
   | { type: "doc:save"; id: string; revision: number; status: DocumentSaveStatus }
   | { type: "page"; id: string; page: string }
   | { type: "activity"; entry: ActivityEntry }
@@ -87,7 +97,7 @@ type ServerMessage = TeamResponse | TeamStateEvent | {type:'team:archived';id:st
   | { type: "agent:queued"; ref: string; threadId: string; queueId: string }
   | { type: "agent:skills"; skills: SkillInfo[]; dir: string; errors: SkillError[] }
   | { type: "agent:reverted"; ref: string; threadId: string; checkpointId: string; reverted: number; conflicts: RevertConflict[] }
-  | { type: "presence"; entry: Omit<AgentPresence, "at"> }
+  | PresenceEvent
   | { type: "fonts:result"; ref: string; ok: boolean; ids?: string[]; warnings?: string[]; error?: string }
   | { type: "doc:imported"; ref: string; ok: boolean; id?: string; name?: string; dropped?: unknown; droppedCount?: unknown; error?: string }
   | ({ type: "doc:managed"; ref: string; ok?: unknown; error?: unknown } & Record<string, unknown>)
@@ -431,6 +441,28 @@ const IMPORT_TIMEOUT_MS = 60_000;
  * único `JSON.stringify` (el contenido llega a 24 MB) y el `ref` real lo sustituye; `ref` va antes que `content`.
  */
 const REF_SLOT = "00000000-0000-0000-0000-000000000000";
+
+/** Medir el mensaje completo, incluidos los ids asignados y los textos UTF-8, antes de tocar el socket. */
+export async function sendPenEdit(docId: string, page: string, edit:
+  | { type: "pen:paste"; node: import("../../core/model/schema.ts").NodeInput }
+  | { type: "pen:images"; rootId: string; updates: Op[] }): Promise<string[]> {
+  const ws = socket;
+  const s = useEditor.getState();
+  if (ws?.readyState !== WebSocket.OPEN) throw new Error(OFFLINE);
+  if (!s.doc || s.docId !== docId || s.pageId !== page || awaitingSnapshot) throw new Error("Cambió el destino del pegado de Pen.");
+  const preview = useResponsive.getState().preview;
+  if (preview?.docId === docId && locate(s.doc, preview.rootId)?.page.id === page) {
+    throw new Error("Sal de responsive antes de pegar desde Pen.");
+  }
+  const json = JSON.stringify({ ref: REF_SLOT, docId, page, ...edit, ...(edit.type === "pen:images" ? { revision: documentRevision } : {}) });
+  if (json.length > MAX_IMPORT_MESSAGE_BYTES || new TextEncoder().encode(json).byteLength > MAX_IMPORT_MESSAGE_BYTES) {
+    throw new Error("El pegado de Pen supera los 24 MiB. Copia menos secciones.");
+  }
+  noteDocumentEdit(edit.type);
+  const uncertain = () => new Error("No se confirmó el cambio de Pen. Revisa el documento antes de volver a pegar.");
+  return requests.start<string[]>({ kind: "pen", timeoutMs: IMPORT_TIMEOUT_MS, late: uncertain, lost: uncertain },
+    ref => ws.send(json.replace(REF_SLOT, ref))).promise;
+}
 
 export class UnconfirmedSystemRequest extends Error {}
 
@@ -1255,6 +1287,56 @@ export function showError(message: string) {
   errorTimer = setTimeout(() => useEditor.setState({ error: null }), 6000);
 }
 
+let activitySession: string | undefined;
+let presenceTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Un solo despertar para sesiones externas, incluso cuando ya no llegan mensajes. */
+function schedulePresenceExpiry(presence: Record<string, AgentPresence>, now: number) {
+  clearTimeout(presenceTimer);
+  let next = Infinity;
+  for (const p of Object.values(presence)) if (p.sessionId || p.scan) next = Math.min(next, presenceExpiry(p));
+  if (next === Infinity) return;
+  presenceTimer = setTimeout(() => {
+    const time = Date.now();
+    const current = useEditor.getState().presence;
+    const live = Object.entries(current).filter(([, p]) => (!p.sessionId && !p.scan) || presenceExpiry(p) > time);
+    const remaining = Object.fromEntries(live);
+    if (live.length < Object.keys(current).length) useEditor.setState({ presence: remaining });
+    schedulePresenceExpiry(remaining, time);
+  }, Math.max(0, next - now));
+}
+
+// La línea de tiempo conserva todas las transiciones. El panel necesita el último estado por equipo.
+const teamUpdates = new Map<string, TeamStateEvent>();
+let teamFrame: number | undefined;
+function cancelProjection() {
+  activityStream.cancel();
+  if (teamFrame !== undefined) cancelAnimationFrame(teamFrame);
+  teamFrame = undefined;
+  teamUpdates.clear();
+}
+
+function presentTeam(msg: TeamStateEvent) {
+  if (typeof requestAnimationFrame === "undefined" || !useEditor.getState().timeline) return receiveTeam(msg.state, msg.presence);
+  const previous = teamUpdates.get(msg.state.id)?.state;
+  if (previous && (previous.generation > msg.state.generation ||
+      (previous.generation === msg.state.generation && previous.updatedAt > msg.state.updatedAt))) return;
+  teamUpdates.set(msg.state.id, msg);
+  teamFrame ??= requestAnimationFrame(() => {
+    teamFrame = undefined;
+    const latest = [...teamUpdates.values()];
+    teamUpdates.clear();
+    for (const item of latest) receiveTeam(item.state, item.presence);
+  });
+}
+
+const activityStream = createActivityStream(next => {
+  const state = useEditor.getState();
+  if (!state.connected || next.timeline.docId !== state.docId) return;
+  useEditor.setState(next);
+  schedulePresenceExpiry(next.presence, Date.now());
+}, requestSnapshot);
+
 function onMessage(msg: ServerMessage, ws: WebSocket) {
   const state = useEditor.getState();
   switch (msg.type) {
@@ -1271,6 +1353,9 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       awaitingSnapshot = false;
       clearTimeout(snapshotTimer);
       const switched = msg.id !== state.docId;
+      activitySession = msg.activitySession;
+      if (switched) { clearTimeout(presenceTimer); activityStream.cancel(); }
+      else if (batchTraceEnabled) receiveCommit(msg.doc, msg.receipt, documentRevision, state.timeline?.session);
       // Con un cambio de página local sin confirmar, la página que trae este doc puede ser la vieja: se ignora.
       const held = !switched && (pagePending(msg.id) || !!useHumanPresence.getState().self) && msg.doc.pages.some((p) => p.id === state.pageId);
       const page = held
@@ -1283,7 +1368,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
         documents: msg.documents,
         patches: patchesForIncomingDocument(msg.id, page, msg.doc, state.patches),
         ...(moved ? enterPage(state, msg.id, page) : {}),
-        ...(switched ? { flash: {}, presence: {} } : {}),
+        ...(switched ? { flash: {}, presence: {}, timeline: null } : {}),
       });
       if (switched) { clearHumanCursor(); publishHuman(); }
       return;
@@ -1323,6 +1408,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
           } catch { /* Un diagnóstico fallido no invalida el delta. */ }
         }
         documentRevision = msg.revision;
+        if (batchTraceEnabled && !measured) receiveCommit(doc, msg.receipt, documentRevision, state.timeline?.session);
         const missingPage = !doc.pages.some(p => p.id === state.pageId);
         useEditor.setState({ doc, documents: msg.documents, saveStatus: msg.saveStatus ?? null, patches: patchesForIncomingDocument(msg.id, missingPage ? doc.pages[0]?.id ?? '' : state.pageId, doc, state.patches), ...(missingPage ? enterPage(state, state.docId, doc.pages[0]?.id ?? '') : {}) });
         if (missingPage) { clearHumanCursor(); publishHuman(); }
@@ -1359,6 +1445,12 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       // De otro documento: llegará su "doc" con la página. Puede llegar antes del "doc" que la contiene.
       if (msg.id !== state.docId || !msg.page || msg.page === state.pageId) return;
       useEditor.setState(enterPage(state, state.docId, msg.page));
+      return;
+    case "timeline:sync":
+      if (msg.docId === state.docId && (!activitySession || activitySession === msg.session)) activityStream.sync(msg, state.timeline);
+      return;
+    case "timeline:event":
+      if (state.timeline) activityStream.append(msg, { timeline: state.timeline, presence: state.presence });
       return;
     case "activity:history":
       useEditor.setState({ activity: msg.entries });
@@ -1427,14 +1519,20 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
     case "agent:group-recovery-result":
       requests.settle(msg.ref, msg.ok ? { ok: true, value: undefined } : { ok: false, error: new Error(msg.error || "No se pudo recuperar el trabajo.") }, "agent:recoverGroup");
       return;
-    case "presence":
+    case "presence": {
       // Solo cuenta lo que pasa en el documento que tienes abierto.
       if (msg.entry.docId !== state.docId) return;
-      useEditor.setState({ presence: {
-        ...Object.fromEntries(Object.entries(state.presence).filter(([, p]) => (p.expiresAt ?? p.at + 9000) > Date.now())),
-        [msg.entry.agent]: { ...msg.entry, at: Date.now() },
-      } });
+      if (state.timeline) {
+        activityStream.presence(msg.entry, { timeline: state.timeline, presence: state.presence });
+        return;
+      }
+      const now = Date.now();
+      const presence = receivePresence(state.presence, msg.entry, now);
+      if (presence === state.presence) return;
+      useEditor.setState({ presence });
+      schedulePresenceExpiry(presence, now);
       return;
+    }
     case "agent:error":
       sendDiagnostics.reject(msg.ref);
       for (const kind of ["judge", "pick", "revert"] as const) {
@@ -1527,14 +1625,18 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
         ? { ok: true, value: { revision: msg.revision, sequence: msg.sequence } }
         : { ok: false, error: new Error(msg.error || "No se pudo confirmar el documento.") }, "doc:confirm");
       return;
+    case "pen:result":
+      requests.settle(msg.ref, msg.ok ? { ok: true, value: msg.warnings ?? [] } :
+        { ok: false, error: new Error(msg.error || "No se pudo aplicar el cambio de Pen.") }, "pen");
+      return;
     case 'ops:result':
       requests.settle(msg.ref, msg.ok ? {ok:true, value:undefined} : {ok:false, error:new Error(msg.error ?? 'No se pudo guardar.')}, 'ops');
       return;
     case "history:result":
       requests.settle(msg.ref, { ok: true, value: msg }, "history");
       return;
-    case 'team:state': receiveTeam(msg.state, msg.presence); return;
-    case 'team:archived': removeTeam(msg.id); return;
+    case 'team:state': presentTeam(msg); return;
+    case 'team:archived': teamUpdates.delete(msg.id); removeTeam(msg.id); return;
     case 'team:result': if (msg.ref) requests.settle(msg.ref, msg.ok ? {ok:true,value:msg.result} : {ok:false,error:new Error(msg.error)}, 'team'); return;
     case 'mcp:result': requests.settle(msg.ref, msg.ok ? { ok:true, value:msg.result } : {ok:false, error:new Error(typeof msg.error === 'string' ? msg.error : 'No se pudo comprobar la conexión.')}, 'mcp'); return;
     case 'registry:result': requests.settle(msg.ref, msg.ok ? { ok: true, value: msg.result } : { ok: false, error: new Error(typeof msg.error === 'string' ? msg.error : 'No se pudo completar la operación.') }, 'registry'); return;
@@ -1700,7 +1802,7 @@ export function connect() {
       useEditor.setState({ connected: true, nativeDocumentFiles: false, saveStatus: null });
       // Antes del primer snapshot la ventana aún no tiene identidad de documento confirmada.
       send({ type:"selection", ids:[], home:true });
-      send({ type: 'doc:subscribe', protocol: 1 });
+      send({ type: 'doc:subscribe', protocol: 1, scans: 1, timeline: 1 });
       send({ type: 'agents:subscribe', protocol: 1 });
       void requestTeam({action:'status'}).catch(() => {});
       let name = 'Persona';
@@ -1717,11 +1819,13 @@ export function connect() {
       if (socket===ws) useHandoffConsent.getState().pending?.answer(false);
       if (stopped || socket !== ws) return;
       sendDiagnostics.connectionLost();
+      cancelProjection();
       endCanvasGesture();
       clearHumanCursor();
       useHumanPresence.setState({ self: null, peers: [] });
       setApiProvidersTransport(null);
       clearTimeout(snapshotTimer);
+      clearTimeout(presenceTimer);
       useEditor.setState({ connected: false, nativeDocumentFiles: false, presence: {} });
       useTeams.setState({ presence: [] });
       rejectPending();
@@ -1730,6 +1834,7 @@ export function connect() {
   };
   const dispose = () => {
     sendDiagnostics.connectionLost();
+    cancelProjection();
     stopped = true;
     clearTimeout(retry);
     clearTimeout(errorTimer);
@@ -1740,6 +1845,7 @@ export function connect() {
     // Sin `onclose` (se acaba de quitar), nadie más las rechazaría: esperarían a su temporizador.
     rejectPending();
     if (socket === current) {
+      clearTimeout(presenceTimer);
       endCanvasGesture();
       clearHumanCursor();
       useHumanPresence.setState({ self: null, peers: [] });

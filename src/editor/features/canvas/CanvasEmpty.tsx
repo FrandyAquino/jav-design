@@ -76,7 +76,7 @@ export function CanvasEmpty({ viewportRef, toWorld }: { viewportRef: RefObject<H
       <section aria-labelledby="canvas-empty-title" className={styles.empty}>
         <div aria-hidden className={styles.ghostLabel}><span>Frame 1</span><span className={styles.ghostSize}>{EMPTY_FRAME.w} × {EMPTY_FRAME.h}</span></div>
         <div aria-hidden className={styles.ghost}>
-          <svg className={styles.ghostStroke} width="300" height="188"><rect x=".75" y=".75" width="298.5" height="186.5" rx="5.25" fill="none" stroke="currentColor" strokeWidth="1.5" strokeDasharray="6 5" /></svg>
+          <svg className={styles.ghostStroke} width="300" height="188" viewBox="0 0 300 188"><rect x=".75" y=".75" width="298.5" height="186.5" rx="5.25" fill="none" stroke="currentColor" strokeWidth="1.5" strokeDasharray="6 5" /></svg>
           <span className={`jav-raised ${styles.key}`}>F</span>
         </div>
         <h2 id="canvas-empty-title" className={styles.title}>Página vacía</h2>

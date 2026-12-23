@@ -1,6 +1,18 @@
 # Auditoría de Jav Design
 
-Fase 1 · 15 de diciembre de 2026 · revisión `485ce76b3d289bb04a96e0483dd20826df58c1d5` en master. El material de esta carpeta es documentación, evidencia local y diagnósticos reproducibles. No hay cambios de producto, ramas de implementación, publicaciones ni despliegues. Se preservó el archivo no seguido de checkpoints que existía antes de iniciar la auditoría.
+**Ola 6 · 22 de diciembre.** [Vista lejana y arranque del MCP web](WAVE_6_RESULTS.md). El primer uso de herramientas se verificó con procesos MCP reales y proveedores simulados. La prueba de composición de React deja pendiente el rendimiento en pantalla.
+
+**Ola 5 · 22 de diciembre.** [Historial de agentes, persistencia y revisión](WAVE_5_RESULTS.md). Se mantuvo el guardado actual tras medir la alternativa. Los controles visuales siguen pendientes.
+
+**Ola 4 · 22 de diciembre.** [Escaneos, asignaciones y contexto de equipos](WAVE_4_RESULTS.md). Pruebas de Node y MCP sin navegador. El contexto alternativo permanece optativo.
+
+**Ola 3 · 22 de diciembre.** [Sesiones MCP, progreso de equipos y captura de selección](WAVE_3_RESULTS.md). Integración local con controles sin navegador. Los criterios visuales y de latencia interactiva siguen en revisión.
+
+**Ola 2 · 19 de diciembre.** [Resultados de diagnóstico, parada e Inicio](WAVE_2_RESULTS.md). Solo se ejecutaron controles de Node. La verificación visual y los tiempos hasta edición real siguen pendientes.
+
+**Seguimiento del 19 de diciembre.** La [primera ola de implementación](WAVE_1_RESULTS.md) parte de `35f38d9a`. Los informes originales conservan las cifras y las referencias de la fase de investigación. El [tracker](SESSION_TRACKER.md) muestra el estado de validación actual.
+
+Fase 1 · 15 de diciembre de 2026 · revisión `485ce76b3d289bb04a96e0483dd20826df58c1d5` en master. La investigación original se limitó a documentación, evidencia local y diagnósticos reproducibles. Se preservó el archivo no seguido de checkpoints que existía antes de iniciar la auditoría.
 
 **Empezar por el [informe ejecutivo](EXECUTIVE_SUMMARY.md).** Para ejecutar en una fase posterior, abrir el [tracker](SESSION_TRACKER.md) y los [mensajes de la primera ola](WAVE_1_PROMPTS.md). READY no es una autorización de ejecución.
 

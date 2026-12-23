@@ -1,4 +1,4 @@
-import { locate } from "../../core/model/tree.ts";
+import { treeIndex } from "../../core/model/treeIndex.ts";
 import { paintsOf } from "../../core/model/paints.ts";
 import type { NodeInput } from "../../core/model/schema.ts";
 import { oneLine } from "../../core/model/text.ts";
@@ -192,6 +192,7 @@ export interface PenImagePlan {
  */
 export function planPenImageUpdates(pasted: NodeInput, withImages: NodeInput, doc: JavDocument): PenImagePlan {
   const plan: PenImagePlan = { ops: [], applied: 0, stale: 0 };
+  const current = treeIndex(doc);
   const stack: [NodeInput, NodeInput][] = [[pasted, withImages]];
   while (stack.length > 0) {
     const [a, b] = stack.pop()!;
@@ -218,7 +219,7 @@ export function planPenImageUpdates(pasted: NodeInput, withImages: NodeInput, do
       }
     }
     if (Object.keys(props).length > 0 && typeof a.id === "string") {
-      const cur = locate(doc, a.id)?.node;
+      const cur = current.node(a.id);
       const same =
         !!cur &&
         cur.type === a.type &&

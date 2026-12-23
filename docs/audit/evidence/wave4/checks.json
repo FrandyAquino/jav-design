@@ -1,0 +1,91 @@
+{
+  "base": "9ef0963351351f56c426b7a47a61da66b2044d74",
+  "previousLocalWaves": [
+    1,
+    2,
+    3
+  ],
+  "date": "2026-12-22",
+  "platform": "macOS 27.0.1 arm64, Apple M5",
+  "node": "24.22.2",
+  "testCommand": "node --import tsx --test --test-concurrency=4 --import ./tests/helpers/freezeSharedRoots.ts \"tests/**/*.test.ts\"",
+  "full": [
+    "ℹ tests 6177",
+    "ℹ suites 12",
+    "ℹ pass 6118",
+    "ℹ fail 0",
+    "ℹ cancelled 0",
+    "ℹ skipped 59",
+    "ℹ todo 0",
+    "ℹ duration_ms 160157.322792"
+  ],
+  "targeted": [
+    "ℹ tests 157",
+    "ℹ suites 0",
+    "ℹ pass 157",
+    "ℹ fail 0",
+    "ℹ cancelled 0",
+    "ℹ skipped 0",
+    "ℹ todo 0",
+    "ℹ duration_ms 19397.045084"
+  ],
+  "typecheck": 0,
+  "build": 0,
+  "lint": {
+    "errors": 0,
+    "warnings": 19,
+    "matchBaseline": true
+  },
+  "http": {
+    "web": 200,
+    "proxyHealth": 200,
+    "serverHealth": 200
+  },
+  "browser": false,
+  "electron": false,
+  "liveProvider": false,
+  "hashes": {
+    "scripts/benchmark/teamContext.ts": "945b1f646c9ae147331767bc6425042ee785d06138f0c46193be050c7a03da0f",
+    "scripts/qa-agent-scan.ts": "73607779e9b0287ea524ca27f01c71b9825da592965a0e183105244e016fa6f7",
+    "scripts/ui-shots.ts": "dce87da6385d8337cd45ca15ea8339ed2cbe0556c370b4068159264e803deee3",
+    "src/core/agents/team.ts": "06d42c164d1eb691b6e83704d5968ee27ffbff7d7205f34754f59bf260b66f42",
+    "src/core/agents/teamState.ts": "2cc4a3c994927e4987979804b84208538f723da66c0407f8fdceb8b183dbac0a",
+    "src/core/editorProtocol.ts": "b895cff3efb9afbfcf19913d503f5fd4a73fd962755b7bb9019c65117aa58713",
+    "src/editor/features/canvas/AgentPresence.tsx": "99bbbcb9252c08c74059d0e0a787f6fdeb0be9433735bb6df2d2c43e9317fc28",
+    "src/editor/features/canvas/Canvas.tsx": "dc63da307ac423ba4ddef64bd8542c09637d3c6cbf9bee7e22c74f735174b6ac",
+    "src/editor/features/layers/PagesPanel.tsx": "8646e9786c8389177ad73854617a977de61232a33bc49144e8314753c3fa9902",
+    "src/editor/features/teams/TeamPresenceOverlay.tsx": "bb6332c37cc5825bd81850ad20e08395a44c50ffb5b9bbfa6e464ddedce4d976",
+    "src/editor/features/teams/TeamStatus.tsx": "b5accab3bf1f4d82cad2521e68ec3d64c7f4213c19acb5ce1434d4290ff1c388",
+    "src/editor/features/teams/teamFollow.ts": "0bdba15c45ae177a20ac5c14688c413631bf22ce976fb66f4eab5a71f6e4a3db",
+    "src/editor/features/teams/teamModel.ts": "c841675b3675e2b5b49eb00c446d1f4d4660da01db5f272f9c8cbadbf7442356",
+    "src/editor/services/agentPresence.ts": "7761cc42d42fed104dc58a5bcdff30c515021ae5c7034fb53e3e8a100264e275",
+    "src/editor/services/net.ts": "9c1ec17bac472147e5a43c16bd709d73c28324ebf08f51228292d26d69ef74b2",
+    "src/editor/state/teams.ts": "caa54116fa9e3091b4e985e8ac69539f39a3b312d24daa8ec65ea811ba8bc628",
+    "src/server/agents/presence.ts": "50d8f4b498df7121aa42381e69c766f95312b58aa42e08948fdbecaf37ba7ac7",
+    "src/server/agents/runner.ts": "240a4224520536075401ee727b1d10f2791be3a00cf2ead702e06449f534d059",
+    "src/server/agents/teamActivity.ts": "7d707109085da1d4a4750a56a2b41d3d6fc4bf0e430a9cb5d9a1eef2f87ce0d7",
+    "src/server/agents/teamExecution.ts": "eb23fd9562d0b237cbd96549a8b273216adf87d6648604390ccd43ff1f68b0ae",
+    "src/server/agents/teamExecutionTypes.ts": "e579fc0b0195a94459ec045167bb416a064794a1b069cec8f29146dd26ceb3b9",
+    "src/server/agents/teamPrompts.ts": "75d41821d9dac1b5f373dd116688e494e8f2b538776a2290242868ce8be94ad1",
+    "src/server/agents/teamRuntime.ts": "0a2981af170991bfdc868a531bb7bf3665f45ef9ae1735cd15bf55263816ce81",
+    "src/server/agents/teamWorker.ts": "65b70baa96f8a2b1926c78a1a5958095dbefdfef96e5fcb56794000de266a5f2",
+    "src/server/api/readPresence.ts": "85bba0b586af4f45cca6b8f5d35828c2d79e626792e90b3aba88bf7a9dca5633",
+    "src/server/api/rpc.ts": "d7bae45f2c0d33d9ff1cecb9975a416487de8bac4d96d00c16720f8b38701478",
+    "src/server/editor/hub.ts": "d10f59523b360a741fba5fa0077652897c2b9417d6915eeb9ebfc35db7403198",
+    "src/server/editor/messages.ts": "ca3a3588ae3dbdf7aada95ead1d536ea82572389cc1db5b77d6fc64391873b9a",
+    "src/server/http/router.ts": "e9f5e555a9793a4b18921ee2ebff3bac48a9825ce24607a2a0bea2ea5b360929",
+    "src/server/main.ts": "a1f1cc862feb86ce4e602bcecceed75c82638d72aad4a434661aef1c53c3e85c",
+    "src/server/mcp.ts": "9550e053bf7144e817a7bef15a95b52a2fa4439406a09f8e2ba4807b1e5975b5",
+    "tests/editor/services/net.test.ts": "966b7727931cde732ceb518ee471a5bc90b06972a37470eae0f8775dbf8303c8",
+    "tests/editor/teamModel.test.ts": "9b97f91c19444570df96cb744adf549ace6a611b3715bc2927374c97f00afef3",
+    "tests/server/agents/presence.test.ts": "29542098170cb155187afbc21caf8259469dbcdfe17637cc6564147cdc07d2b3",
+    "tests/server/agents/runner.test.ts": "2cfb4bde3b66848416dfbcb3159bc1c26dc38bae3f10c4b555c1c1379fc3b535",
+    "tests/server/agents/teamPrompts.test.ts": "44715b58d71321694201f1e0cc328155a35a47a4a219ccc4363f4280bd02037e",
+    "tests/server/agents/teamRuntime.test.ts": "42cdeda241c025a9d40713ed25ae18fa032e6323eac63526b5eed579c699a5f7",
+    "tests/server/http/presence.test.ts": "69d28a6603a3c70a2f17a9e345f1dd4aef9d22cccca6955164e282e138fff637"
+  },
+  "benchmarks": {
+    "wave4-scan.mjs": "72c55a1b69daef0ed5ce101d4dc4ace45ce66b92f3a74029cbe3a5ccfe239685",
+    "wave4-team.mjs": "e57206bf66f6169a025538ff4ae253bea20f1c25d9ad0d156f84e339fa7e3c08"
+  }
+}

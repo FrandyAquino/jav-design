@@ -8883,7 +8883,7 @@ function states021(): Record<string, ShotState> {
     },
   },
   "agent-team-status": {
-    about: "Equipo coordinado en el chat (spec 065 · D7): sin pestaña Equipo; tarjeta «Equipo» con fase, «1/3 tareas · ronda 1», participantes y «Detalles» plegado; abierto, tareas con dependencias y acciones",
+    about: "Equipo coordinado en el chat (spec 065 · D7): sin pestaña Equipo; tarjeta «Equipo» con fase, ronda y contadores por estado, participantes y «Detalles» plegado; abierto, tareas con dependencias y acciones",
     run: async (p) => {
       const NAME = "agent-team-status";
       await p.key("Escape", "Escape", 27);
@@ -8895,7 +8895,7 @@ function states021(): Record<string, ShotState> {
         options: { maxWorkers: 3, maxRounds: 3, maxRetries: 1, timeoutMs: 1_200_000, maxTokens: 300_000, providers: ["claude"] },
         phase: "working", generation: 3, round: 1,
         tasks: [
-          { id: "t1", title: "Jerarquía del titular", brief: "Escala y peso del titular.", criteria: ["Contraste AA"], dependencies: [], scope, state: "completed", attempts: 1, result: "Titular a 56 px." },
+          { id: "t1", title: "Jerarquía del titular", brief: "Escala y peso del titular.", criteria: ["Contraste AA"], dependencies: [], scope, state: "reviewing", attempts: 1, result: "Titular a 56 px." },
           { id: "t2", title: "Espaciado vertical", brief: "Ritmo de 8 px.", criteria: ["Múltiplos de 8"], dependencies: ["t1"], scope, state: "running", attempts: 1 },
           { id: "t3", title: "Llamada a la acción", brief: "Botón principal.", criteria: ["Un solo primario"], dependencies: ["t2"], scope, state: "waiting", attempts: 0 },
         ],
@@ -8917,21 +8917,25 @@ function states021(): Record<string, ShotState> {
       expect(NAME, ok, "no pude simular team:state (gancho del WebSocket)");
       await p.tab("Agente");
       await p.wait(400);
-      const r = await p.eval<{ tabs: string[]; card: boolean; phase: string; chips: number; details: string | null; stop: boolean; tasks: number }>(`(() => {
+      const r = await p.eval<{ tabs: string[]; card: boolean; phase: string; counts: Record<string, number>; chips: number; follows: number; details: string | null; stop: boolean; tasks: number }>(`(() => {
         const c = document.querySelector('section[aria-label="Equipo"]');
         return {
           tabs: [...document.querySelectorAll('[aria-label="Vistas del agente"] button')].map((b) => b.textContent.trim()),
           card: !!c,
           phase: c?.querySelector('[role="status"]')?.textContent.trim() ?? "",
-          chips: c?.querySelectorAll('ul[aria-label="Participantes"] button').length ?? 0,
+          counts: Object.fromEntries([...(c?.querySelectorAll('dl[aria-label="Tareas por estado"] > div') ?? [])].map(row => [row.querySelector("dt").textContent, Number(row.querySelector("dd").textContent)])),
+          chips: c?.querySelectorAll('ul[aria-label="Participantes"] button[aria-label^="Abrir chat de "]').length ?? 0,
+          follows: c?.querySelectorAll('ul[aria-label="Participantes"] button[aria-label^="Seguir a "]').length ?? 0,
           details: [...(c?.querySelectorAll("button[aria-expanded]") ?? [])].find((b) => b.textContent.includes("Detalles"))?.getAttribute("aria-expanded") ?? null,
           stop: !!c?.querySelector('button[aria-label="Detener equipo"]'),
           tasks: c?.querySelectorAll('ol[aria-label="Tareas"] > li').length ?? 0,
         };
       })()`);
       expect(NAME, JSON.stringify(r.tabs) === JSON.stringify(["Chat", "Actividad"]), `vistas: ${JSON.stringify(r.tabs)}`);
-      expect(NAME, r.card && r.phase === "Trabajando · 1/3 tareas · ronda 1", `tarjeta: ${JSON.stringify(r)}`);
-      expect(NAME, r.chips === 3 && r.stop && r.details === "false" && r.tasks === 0, `participantes/Detener/Detalles: ${JSON.stringify(r)}`);
+      expect(NAME, r.card && r.phase === "Trabajando · ronda 1" &&
+        r.counts["Entregadas para revisión"] === 1 && r.counts.Aprobadas === 0 && r.counts["En curso"] === 1 &&
+        r.counts.Bloqueadas === 0 && r.counts["Esperando dependencia"] === 1, `tarjeta: ${JSON.stringify(r)}`);
+      expect(NAME, r.chips === 3 && r.follows === 3 && r.stop && r.details === "false" && r.tasks === 0, `participantes/Detener/Detalles: ${JSON.stringify(r)}`);
       await shotAs(p, `${NAME}-closed`);
       await p.eval(`(() => { const b = [...document.querySelectorAll('section[aria-label="Equipo"] button[aria-expanded]')].find((x) => x.textContent.includes("Detalles")); b?.click(); return true; })()`);
       await p.wait(300);
@@ -8941,6 +8945,13 @@ function states021(): Record<string, ShotState> {
       })()`);
       expect(NAME, open.tasks === 3 && open.deps, `detalles: ${JSON.stringify(open)}`);
       expect(NAME, ["Enviar corrección", "Reanudar equipo", "Deshacer encargo", "Archivar encargo"].every((t) => open.buttons.includes(t)), `acciones: ${JSON.stringify(open.buttons)}`);
+      const approved = { ...team, phase: "completed", updatedAt: new Date().toISOString(), tasks: team.tasks.map(t => ({ ...t, state: "completed" })) };
+      await p.eval(`window.__javInject?.(${JSON.stringify({ type: "team:state", state: approved, presence: [] })})`);
+      await p.wait(300);
+      expect(NAME, await p.eval<boolean>(`(() => {
+        const counts = Object.fromEntries([...document.querySelectorAll('dl[aria-label="Tareas por estado"] > div')].map(row => [row.querySelector("dt").textContent, Number(row.querySelector("dd").textContent)]));
+        return counts["Entregadas para revisión"] === 0 && counts.Aprobadas === 3;
+      })()`), "las tres entregas pasaron a aprobadas");
     },
   },
   // ——— Spec 021 · agentes en paralelo (T12) ———
@@ -10345,7 +10356,12 @@ async function typeScale(p: Page, value: string) {
   await p.wait(600);
 }
 
-const toolPressed = (p: Page) => p.eval<string>(`document.querySelector('[role="group"][aria-label="Herramientas"] button[aria-pressed="true"]')?.getAttribute("aria-label") ?? ""`);
+const toolPressed = (p: Page) => p.eval<string>(`(() => {
+  const active = document.querySelector('[role="group"][aria-label="Herramientas"] button[aria-pressed="true"]');
+  const description = active?.getAttribute("aria-description");
+  const prefix = "Herramienta activa: ";
+  return description?.startsWith(prefix) ? description.slice(prefix.length) : active?.getAttribute("aria-label") ?? "";
+})()`);
 const blur14 = (p: Page) => p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
 
 /** Transiciones con duración > 0 en la caja, los tiradores y las guías (es canvas: ninguna). */

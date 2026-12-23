@@ -288,3 +288,23 @@ test("entorno de los CLI: fuera claves ajenas, se conserva la autenticación de 
   const env = agentProcessEnv({ PATH: "/bin", GEMINI_API_KEY: "g", GOOGLE_API_KEY: "g2", OPENROUTER_API_KEY: "o", ANTHROPIC_API_KEY: "a", OPENAI_API_KEY: "oa", JAV_OPENAI_API_KEY: "j" });
   assert.deepEqual(Object.keys(env).sort(), ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "PATH"]);
 });
+
+test("planes y colas antiguos sin huella requieren una nueva elección y no consumen el mensaje", async () => {
+  await withRunner(async (runner, rt) => {
+    const thread = await runner.send({ provider: "api", prompt: "plan", settings: { model: PROFILE.id, plan: true } });
+    await waitIdle(runner, thread.id);
+    assert.ok(thread.pendingPlan?.ready);
+    delete thread.settings!.apiTarget;
+    await assert.rejects(runner.decidePlan(thread.id, true), { message: API_TEXT.missingPlan });
+    assert.ok(thread.pendingPlan?.ready);
+    await runner.decidePlan(thread.id, false);
+    thread.queuePaused = true;
+    thread.queue = [{ id: "qlegacy", role: "designer", review: 1, withSelection: false, text: "Privado",
+      settings: thread.settings!, at: new Date().toISOString() }];
+    await assert.rejects(runner.queueAction(thread.id, "resume"), { message: API_TEXT.missingQueueTarget });
+    await assert.rejects(runner.queueAction(thread.id, "now", "qlegacy"), { message: API_TEXT.missingQueueTarget });
+    assert.equal(thread.queue.length, 1);
+    assert.equal(thread.queuePaused, true);
+    assert.equal(rt.turns.length, 1);
+  });
+});

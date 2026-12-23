@@ -1,0 +1,48 @@
+{
+  "teams": [
+    {
+      "count": 1,
+      "phase": "completed",
+      "overlap": 1,
+      "recovery": "ok"
+    },
+    {
+      "count": 5,
+      "phase": "completed",
+      "overlap": 3,
+      "recovery": "ok"
+    },
+    {
+      "count": 0,
+      "phase": "blocked",
+      "error": "Hay tareas bloqueadas; el coordinador revisará el reparto.",
+      "overlap": 2,
+      "recovery": "ok"
+    }
+  ],
+  "flush": [
+    {
+      "fail": false,
+      "called": [
+        0,
+        1
+      ],
+      "persisted": [
+        true,
+        true
+      ]
+    },
+    {
+      "fail": true,
+      "error": "AggregateError: a: fallo inducido A",
+      "called": [
+        1,
+        0
+      ],
+      "persisted": [
+        false,
+        true
+      ]
+    }
+  ]
+}

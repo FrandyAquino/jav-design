@@ -48,6 +48,7 @@ export interface Conversation {
   id: string;
   protocol: ApiProtocol;
   profileId: string;
+  apiTarget?: string;
   model: string;
   turns: Native[][];
   /** Resúmenes en texto de encargos que no cupieron enteros (se anteponen al siguiente mensaje y se vacían). */
@@ -94,7 +95,8 @@ export function parseConversation(raw: unknown, id: string): Conversation | null
     if (!Array.isArray(r.notes) || r.notes.length > MAX_NOTES || !r.notes.every((n) => typeof n === "string" && n.length <= MAX_NOTE_CHARS)) return null;
     notes = r.notes as string[];
   }
-  return { id, protocol: r.protocol as ApiProtocol, profileId: r.profileId, model: r.model, turns: r.turns as Native[][], ...(notes?.length ? { notes } : {}) };
+  const apiTarget = typeof r.apiTarget === "string" && /^[0-9a-f]{64}$/.test(r.apiTarget) ? r.apiTarget : undefined;
+  return { id, protocol: r.protocol as ApiProtocol, profileId: r.profileId, ...(apiTarget && { apiTarget }), model: r.model, turns: r.turns as Native[][], ...(notes?.length ? { notes } : {}) };
 }
 
 /** En memoria (pruebas): mismo presupuesto que el de archivos para que se comporten igual. */

@@ -253,8 +253,8 @@ export function penIcon(raw: PenObj, ctx: PenCtx): PenIconProps {
  *
  * Pen: θ antihorario alrededor de la esquina superior izquierda (x, y). En pantalla (Y abajo), girar θ en sentido
  * antihorario es la matriz de Jav con `rotation = −θ`, así que la forma girada es la misma; solo cambia el pivote:
- * el centro de Pen queda en (x, y) + R·(w/2, h/2) y Jav coloca la caja sin girar alrededor de ese centro.
- * Los volteos se aplican en la caja (desde su centro) antes de girar, como `M = R·S` de Jav.
+ * el centro transformado queda en (x, y) + R·S·(w/2, h/2), donde S refleja desde el borde de origen.
+ * Jav coloca la caja sin girar alrededor de ese centro.
  */
 export function penTransform(raw: PenObj, box: { x: number; y: number; w: number; h: number } | null, ctx: PenCtx): PenTransformProps & { x?: number; y?: number } {
   const theta = penNum(raw.rotation, ctx) ?? 0;
@@ -263,8 +263,9 @@ export function penTransform(raw: PenObj, box: { x: number; y: number; w: number
   if (rotation !== 0) out.rotation = rotation;
   if (penBool(raw.flipX, ctx) === true) out.flipX = true;
   if (penBool(raw.flipY, ctx) === true) out.flipY = true;
-  if (rotation !== 0 && box) {
-    const c = apply(nodeMatrix({ rotation }), { x: box.w / 2, y: box.h / 2 });
+  if (box && (rotation !== 0 || out.flipX || out.flipY)) {
+    // Pen refleja sobre los bordes de origen. Un giro de 180° y flipX juntos solo invierten la Y.
+    const c = apply(nodeMatrix(out), { x: box.w / 2, y: box.h / 2 });
     out.x = Math.round((box.x + c.x - box.w / 2) * 100) / 100 || 0;
     out.y = Math.round((box.y + c.y - box.h / 2) * 100) / 100 || 0;
   }

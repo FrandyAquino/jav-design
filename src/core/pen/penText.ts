@@ -87,7 +87,8 @@ export function penFontWeight(v: unknown, ctx: PenCtx): number | undefined {
 
 /** Contenido (texto o tramos con `content`) → texto plano acotado. */
 export function penTextContent(v: unknown, ctx: PenCtx): string {
-  const s = penStr(v, ctx);
+  // En Pen también son textos literales «$», «$25k» y «$3.57M de $3.52M».
+  const s = typeof v === "string" && v.startsWith("$") && !ctx.vars?.vars.has(v.slice(1)) ? v : penStr(v, ctx);
   if (s !== undefined) return s.slice(0, MAX_PEN_TEXT_CHARS);
   if (!Array.isArray(v)) return "";
   // Texto con estilos por tramos: se une el contenido (Jav tiene un estilo por texto).

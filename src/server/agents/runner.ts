@@ -1,5 +1,5 @@
 import { EDITOR_CONTEXT, type EditorContextScope } from "../collaboration/context.ts";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { mkdir } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
@@ -29,9 +29,9 @@ import { ASSET_SECRET_ENV } from "../assets/providers.ts";
 import { ATTACHMENT_MIME } from "../storage/attachments.ts";
 import { destinationLabel, profileUsable } from "../../core/agents/apiProfiles.ts";
 import { applyApiEvent, newApiApplyState } from "./api/apply.ts";
-import { API_TEXT, ApiTurnError, type ApiRuntime, type ApiTurnInput } from "./api/runtime.ts";
+import { apiTargetOf, API_TEXT, ApiTurnError, type ApiRuntime, type ApiTurnInput } from "./api/runtime.ts";
 import { buildApiTurn, buildClaudeArgs, buildCodexArgs, findBinary, type McpLaunch, type TurnArgsInput } from "./cli.ts";
-import { killProcessTree, processGroupOptions, resolveLaunch, systemLaunchEnv, type Launch } from "./process.ts";
+import { PROCESS_STOP_TIMEOUT_MS, processGroupOptions, resolveLaunch, superviseProcess, systemLaunchEnv, type Launch } from "./process.ts";
 import * as groups from "./groupThreads.ts";
 import { assertGroupRoom, createNameReservations, judgeSettings } from "./groupThreads.ts";
 import { createGroupTurns, type GroupTurns } from "./groupTurns.ts";
@@ -92,6 +92,27 @@ const GC_DELAY_MS = 5_000;
 
 type Thread = ChatThread;
 
+class ShuttingDown extends Error {
+  constructor() { super("El servidor se está apagando"); }
+}
+
+class StartCancelled extends Error {
+  constructor() { super("Envío detenido antes de iniciar el agente"); }
+}
+
+/** Durante una interrupción puede no quedar un proceso al que enviar TERM.
+ * Dejar de esperar las lecturas sin permitir que una respuesta tardía lance el turno. */
+async function preparing<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  let cancel!: () => void;
+  const stopped = new Promise<never>((_, reject) => {
+    cancel = () => reject(signal.reason);
+    if (signal.aborted) cancel();
+    else signal.addEventListener("abort", cancel, { once: true });
+  });
+  try { return await Promise.race([work, stopped]); }
+  finally { signal.removeEventListener("abort", cancel); }
+}
+
 /** Mensaje listo para arrancar un encargo (envío directo, desencolado o interrupción). */
 interface RunOptions {
   /** Cuerpo de la skill ya leído (undefined si el mensaje no lleva skill). */
@@ -130,6 +151,9 @@ export function scrubSecretEnv(env: NodeJS.ProcessEnv): void {
 }
 
 export interface AgentRunnerOptions {
+  /** Silencio máximo del CLI en stdout/stderr. Cero o ausente conserva los turnos silenciosos. */
+  cliInactivityMs?: number;
+  traceCommits?: boolean;
   diagnosticStage?: SendObservationTarget["stage"];
   /** true solo si main conecta commits confirmados y lecturas reales del RPC. */
   deliveryTracking?: boolean;
@@ -161,6 +185,7 @@ export class AgentRunner extends EventEmitter {
   private deliveryResults = new DeliveryResults();
   private diagnostics: TurnDiagnostics;
   readonly sendObservation: SendObservation;
+  private batchTurns = new WeakMap<Thread, string>();
   /** Identidad efímera del envío: sigue al objeto en cola y nunca se recupera por texto. */
   private sendTimings = new WeakMap<QueuedMessage, { sendRef: string; preparationMs: number; waitingSince: number; queueWaitMs: number; windowId?: string }>();
   private editorContexts = new WeakMap<object, EditorContextScope>();
@@ -169,7 +194,8 @@ export class AgentRunner extends EventEmitter {
   private planning = new Set<string>();
   /** Rol del turno en curso por hilo (spec 034 · D12: `assetsAllowedOf` mira el turno, no el hilo). */
   private turnRoles = new Map<string, AgentRole>();
-  private procs = new Map<string, ChildProcess>();
+  private procs = new Map<string, ReturnType<typeof superviseProcess>>();
+  private shuttingDown = false;
   /** Turnos por API en curso (Sprint 7 · R3): cancelar = abortar (corta la red y cierra el MCP del turno). */
   private apiTurns = new Map<string, AbortController>();
   private plans = new Map<string, ReviewPlan>();
@@ -178,7 +204,7 @@ export class AgentRunner extends EventEmitter {
   /** Mensaje que espera a que termine de cortarse el turno (interrumpir con cambio de rumbo, D5). */
   private interrupting = new Map<string, QueuedMessage>();
   /** Hilos arrancando un encargo (leyendo contexto, skill o imágenes): un envío en ese hueco va a la cola. */
-  private starting = new Set<string>();
+  private starting = new Map<string, AbortController>();
   /** Skill de un plan pendiente, para que la crítica tras aprobarlo sepa su nombre. */
   private planSkills = new Map<string, string>();
   private queueSeq = 0;
@@ -197,8 +223,10 @@ export class AgentRunner extends EventEmitter {
 
   constructor(dataDir: string, private opts: AgentRunnerOptions) {
     super();
-    this.diagnostics = new TurnDiagnostics(undefined, { trace: !!opts.diagnosticStage, stage: opts.diagnosticStage });
+    this.diagnostics = new TurnDiagnostics(undefined, { trace: !!opts.diagnosticStage || !!opts.traceCommits, stage: opts.diagnosticStage });
     this.sendObservation = new SendObservation(this.diagnostics);
+    const inactivity = opts.cliInactivityMs ?? 0;
+    if (!Number.isInteger(inactivity) || inactivity < 0 || inactivity > 2_147_483_647) throw new Error("Plazo de inactividad del CLI inválido");
     this.file = join(dataDir, ".agents.json");
     this.workdir = opts.workdir ?? join(homedir(), ".jav-design", "agent");
     this.bins = {
@@ -258,7 +286,7 @@ export class AgentRunner extends EventEmitter {
     if (!this.opts.api) return cli;
     // Los modelos del proveedor por API son los perfiles (nombre y destino; nunca la clave).
     const profiles = this.opts.api.profiles();
-    const models = profiles.map((p) => ({ id: p.id, label: p.label, hint: `${p.model} · ${destinationLabel(p.destination)}`, ...(profileUsable(p) ? {} : { needsKey: true as const }) }));
+    const models = profiles.map((p) => ({ id: p.id, apiTarget: apiTargetOf(p), label: p.label, hint: `${p.model} · ${destinationLabel(p.destination)}`, ...(profileUsable(p) ? {} : { needsKey: true as const }) }));
     return [...cli, { ...API_PROVIDER, models, available: profiles.some(profileUsable) }];
   }
 
@@ -276,6 +304,7 @@ export class AgentRunner extends EventEmitter {
    * envía en la misma sesión al cerrarse. Sin hilo trabajando, `delivery` se ignora.
    */
   async submit(input: SendInput, sendRef?: string, windowId?: string): Promise<SubmitResult> {
+    if (this.shuttingDown) throw new ShuttingDown();
     const preparingAt = performance.now();
     const prompt = String(input.prompt ?? "").trim();
     const requested = input.attachments ?? [];
@@ -295,7 +324,7 @@ export class AgentRunner extends EventEmitter {
     if (thread && thread.provider !== provider.id) throw new Error("esta conversación es de otro agente; abre una nueva");
     const interrupt = input.delivery === "interrupt";
     if (thread && this.busy(thread)) {
-      if (this.interrupting.has(thread.id) || (interrupt && this.starting.has(thread.id))) throw new Error(STOPPING_ERROR);
+      if (this.interrupting.has(thread.id) || (interrupt && (this.starting.has(thread.id) || this.stopped.has(thread.id)))) throw new Error(STOPPING_ERROR);
       if (!interrupt && (thread.queue?.length ?? 0) >= MAX_QUEUE) throw new Error(QUEUE_FULL_ERROR);
     } else if (thread?.group || thread?.judge) {
       // Seguir con un agente de grupo parado vuelve a ponerlo a trabajar: cuenta para el tope, como el lanzador.
@@ -308,6 +337,7 @@ export class AgentRunner extends EventEmitter {
     const attachments = await this.inputs.resolve(requested);
     const images = await this.inputs.load(provider.id, attachments);
     const body = skillName === undefined ? undefined : await readSkill(this.opts.skills, skillName);
+    if (this.shuttingDown) throw new ShuttingDown();
     const msg: QueuedMessage = {
       id: this.newQueueId(),
       text: prompt,
@@ -331,7 +361,8 @@ export class AgentRunner extends EventEmitter {
       if (this.busy(thread)) {
         if (this.interrupting.has(thread.id)) throw new Error(STOPPING_ERROR);
         if (interrupt) {
-          if (this.starting.has(thread.id)) throw new Error(STOPPING_ERROR);
+          if (this.starting.has(thread.id) || this.stopped.has(thread.id)) throw new Error(STOPPING_ERROR);
+          if ((thread.queue?.length ?? 0) > MAX_QUEUE) throw new Error(QUEUE_FULL_ERROR);
           thread.queueInFlight = msg;
           try { writeHistorySync(this.file, this.list()); } catch (err) { delete thread.queueInFlight; throw err; }
           this.interrupting.set(thread.id, msg);
@@ -344,6 +375,7 @@ export class AgentRunner extends EventEmitter {
         if ((thread.queue?.length ?? 0) >= MAX_QUEUE) throw new Error(QUEUE_FULL_ERROR);
         if (!msg.context) {
           const ctx = await this.opts.context(scope);
+          if (this.shuttingDown) throw new ShuttingDown();
           if (ctx.page) msg.context = { docId: ctx.docId, pageId: ctx.page.id, selection: ctx.selection.map(n => n.id).slice(0, 12) };
         }
         if (this.threads.get(thread.id) !== thread) throw new Error("la conversación ya no existe");
@@ -377,11 +409,20 @@ export class AgentRunner extends EventEmitter {
     const runAt = performance.now();
     const timing = this.sendTimings.get(msg);
     if (thread.group || thread.judge) assertGroupRoom(this.threads.values());
-    this.starting.add(thread.id);
+    const existing = this.starting.get(thread.id);
+    const start = existing ?? new AbortController();
+    if (!existing) this.starting.set(thread.id, start);
     try {
       const { role, settings, text: prompt } = msg;
       const rounds = msg.review;
       const attachments = msg.attachments ?? [];
+      const origin = this.editorContexts.get(msg) ?? msg.context;
+      const scope = origin && !msg.withSelection ? { ...origin, selection: [] } : origin;
+      const ctx = await preparing(this.opts.context(scope), start.signal);
+      start.signal.throwIfAborted();
+      if (this.shuttingDown) throw new ShuttingDown();
+      if (this.threads.get(thread.id) !== thread) throw new Error("la conversación ya no existe");
+      if (scope) this.editorContexts.set(thread, scope); else this.editorContexts.delete(thread);
       thread.model = settings.model;
       thread.settings = settings;
       delete thread.pendingPlan;
@@ -393,10 +434,6 @@ export class AgentRunner extends EventEmitter {
         ...(attachments.length ? { attachments } : {}),
       });
 
-      const origin = this.editorContexts.get(msg) ?? msg.context;
-      const scope = origin && !msg.withSelection ? { ...origin, selection: [] } : origin;
-      if (scope) this.editorContexts.set(thread, scope); else this.editorContexts.delete(thread);
-      const ctx = await this.opts.context(scope);
       if (!msg.withSelection) ctx.selection = [];
       // El Crítico no recibe el cuerpo de la skill (solo su nombre) ni la captura automática de la selección.
       const critic = role === "critic";
@@ -423,8 +460,13 @@ export class AgentRunner extends EventEmitter {
       openCheckpoint(this.opts.checkpoints, thread, item.id);
       await this.turn(thread, role, message, false, images, false, thread.provider, timing ? { sendRef: timing.sendRef, preparationMs: timing.preparationMs + performance.now() - runAt, queueWaitMs: timing.queueWaitMs, windowId: timing.windowId } : undefined);
     } finally {
-      this.starting.delete(thread.id);
+      if (!existing) this.finishStart(thread.id);
     }
+  }
+
+  private finishStart(id: string) {
+    this.starting.delete(id);
+    if (this.shuttingDown) this.emit("prepared");
   }
 
   /** Proveedor por API: "" = el primer perfil utilizable; un perfil que ya no existe es un error claro. */
@@ -432,7 +474,11 @@ export class AgentRunner extends EventEmitter {
     if (provider !== "api") return settings;
     const id = this.opts.api?.resolveProfileId(settings.model);
     if (!id) throw new Error(settings.model ? API_TEXT.missingProfile : API_TEXT.noProfiles);
-    return { ...settings, model: id };
+    const profile = this.opts.api?.profiles().find(p => p.id === id);
+    if (!profile) throw new Error(API_TEXT.missingProfile);
+    const apiTarget = apiTargetOf(profile);
+    if (settings.apiTarget && settings.apiTarget !== apiTarget) throw new Error(API_TEXT.changedTarget);
+    return { ...settings, model: id, apiTarget };
   }
 
   /** Borra las conversaciones por API de un hilo que se quita (a mano o podado). */
@@ -485,6 +531,30 @@ export class AgentRunner extends EventEmitter {
     push(thread,{kind:"user",text:input.prompt,role:"designer"});
     await this.startNewThread(thread,input.name,"designer",input.prompt,[]);
     return thread;
+  }
+
+  // Correlación local del MCP con un turno concreto. No se persiste ni concede permisos de herramienta.
+  private readonly teamReadRefs = new WeakMap<Thread, string>();
+  matchesTeamRead(agent: string, ref: string | undefined) {
+    if (!ref) return false;
+    const thread = this.teamThread(agent);
+    return !!thread?.team && thread.team.participantId === groups.nameOf(agent) &&
+      thread.status === "running" && this.teamReadRefs.get(thread) === ref;
+  }
+
+  /** Referencia privada distinta de la del envío. Nunca atribuir por nombre o por proximidad temporal. */
+  traceBatch(agent: string, ref: string) {
+    if (!this.opts.traceCommits || !ref) return;
+    const id = this.threadIdOf(agent);
+    const thread = id && this.threads.get(id);
+    if (!thread || this.batchTurns.get(thread) !== ref || thread.status !== "running") return;
+    const turnId = thread.turnDiagnostics?.at(-1)?.id;
+    if (!turnId) return;
+    // Identifica esta invocación de batch en el transporte, no un id inferido del stream del proveedor.
+    const callId = crypto.randomUUID();
+    this.diagnostics.batch(thread, turnId, callId);
+    return (revision: import("../../core/agents/diagnosticEvents.ts").DiagnosticRevision) =>
+      this.diagnostics.commit(thread, turnId, callId, revision);
   }
 
   private teamThread(agent:string): ChatThread | undefined {
@@ -635,10 +705,10 @@ export class AgentRunner extends EventEmitter {
   /** Id de conversación nuevo; varios en el mismo milisegundo (lanzamiento en grupo) no chocan. */
   private newThreadId(): string {
     const base = `t${Date.now().toString(36)}`;
-    if (!this.threads.has(base)) return base;
+    if (!this.threads.has(base) && !this.alive(base) && !this.starting.has(base)) return base;
     for (let i = 1; ; i++) {
       const id = `${base}${i.toString(36)}`;
-      if (!this.threads.has(id)) return id;
+      if (!this.threads.has(id) && !this.alive(id) && !this.starting.has(id)) return id;
     }
   }
 
@@ -671,6 +741,10 @@ export class AgentRunner extends EventEmitter {
     const pending = thread.pendingPlan;
     if (!pending?.ready) throw new Error("no hay un plan esperando aprobación");
     if (this.busy(thread)) throw new Error("el agente sigue trabajando; espera o detenlo");
+    if (approve && thread.provider === "api") {
+      if (!thread.settings?.apiTarget || !thread.sessions[pending.role]) throw new Error(API_TEXT.missingPlan);
+      this.resolveApiModel(thread.provider, thread.settings);
+    }
     delete thread.pendingPlan;
     const skill = this.planSkills.get(thread.id);
     this.planSkills.delete(thread.id);
@@ -690,7 +764,7 @@ export class AgentRunner extends EventEmitter {
     thread.reviewLeft = pending.rounds || undefined;
     // Aprobar el plan abre el encargo que escribe (el turno de plan fue de solo lectura).
     openCheckpoint(this.opts.checkpoints, thread, approved.id);
-    await this.turn(thread, pending.role, approvedPlanPrompt(extra));
+    await this.turn(thread, pending.role, approvedPlanPrompt(extra), false, [], false, thread.provider, undefined, true);
   }
 
   /**
@@ -698,13 +772,16 @@ export class AgentRunner extends EventEmitter {
    * se empuja «Detenido» y la cola se pausa. Un mensaje que esperaba para interrumpir vuelve al principio de la cola.
    */
   stop(threadId: string) {
+    if (!this.alive(threadId)) this.starting.get(threadId)?.abort(new StartCancelled());
     const pending = this.interrupting.get(threadId);
     const thread = this.threads.get(threadId);
     if (pending && thread) {
       this.interrupting.delete(threadId);
       delete thread.queueInFlight;
       requeueFront(thread, pending);
-      writeHistorySync(this.file, this.list());
+      try { writeHistorySync(this.file, this.list()); }
+      finally { this.halt(threadId); }
+      return;
     }
     this.halt(threadId);
   }
@@ -728,9 +805,9 @@ export class AgentRunner extends EventEmitter {
       return true;
     }
     const proc = this.procs.get(threadId);
-    if (!proc?.pid) return false;
-    // POSIX: SIGTERM al grupo (agente + MCP). Windows: `taskkill /T /F` del árbol.
-    return killProcessTree(proc.pid, "SIGTERM");
+    if (!proc) return false;
+    proc.stop();
+    return true;
   }
 
   /** Interrumpir con cambio de rumbo (D5): `send` con `delivery: "interrupt"` en ese hilo. */
@@ -743,12 +820,14 @@ export class AgentRunner extends EventEmitter {
    * parado) y `resume` quita la pausa y, si el hilo está parado, envía el primero.
    */
   async queueAction(threadId: string, action: unknown, queueId?: unknown): Promise<ChatThread> {
+    if (this.shuttingDown) throw new ShuttingDown();
     if (this.threads.get(threadId)?.team) throw new Error("Gestiona el encargo desde el equipo.");
     const thread = this.threads.get(threadId);
     if (!thread) throw new Error("la conversación ya no existe");
     if (typeof action !== "string" || !(QUEUE_ACTIONS as readonly string[]).includes(action)) throw new Error("acción de cola desconocida");
     const act = action as QueueAction;
     if (act === "resume") {
+      if (thread.queue?.length) this.checkQueuedTarget(thread, thread.queue[0]!);
       delete thread.queuePaused;
       this.touch(thread);
       await this.drain(thread);
@@ -763,7 +842,8 @@ export class AgentRunner extends EventEmitter {
       await this.save();
       return thread;
     }
-    if (this.interrupting.has(threadId) || this.starting.has(threadId)) throw new Error(STOPPING_ERROR);
+    if (this.interrupting.has(threadId) || this.starting.has(threadId) || this.stopped.has(threadId)) throw new Error(STOPPING_ERROR);
+    this.checkQueuedTarget(thread, thread.queue!.find(m => m.id === id)!);
     const msg = takeQueued(thread, id)!;
     thread.queueInFlight = msg;
     try { writeHistorySync(this.file, this.list()); } catch (err) { delete thread.queueInFlight; requeueFront(thread, msg); throw err; }
@@ -808,20 +888,51 @@ export class AgentRunner extends EventEmitter {
   }
 
   stopAll() {
-    for (const id of [...this.procs.keys(), ...this.apiTurns.keys()]) this.stop(id);
+    const failures: unknown[] = [];
+    for (const id of new Set([...this.procs.keys(), ...this.apiTurns.keys(), ...this.starting.keys()])) {
+      try { this.stop(id); } catch (error) { failures.push(error); }
+    }
+    if (failures.length) throw new AggregateError(failures, "No se pudieron guardar todas las interrupciones.");
+  }
+
+  /** Impide lanzamientos durante el apagado y espera el cierre real, incluido el fin del runtime API. */
+  async shutdown(): Promise<boolean> {
+    this.shuttingDown = true;
+    let clean = true;
+    try { this.stopAll(); } catch { clean = false; }
+    const finished = () => !this.procs.size && !this.apiTurns.size && !this.starting.size;
+    if (finished()) return clean;
+    return new Promise(resolve => {
+      const finish = () => {
+        this.off("settled", check);
+        this.off("prepared", check);
+        clearTimeout(timer);
+        resolve(clean && finished());
+      };
+      const check = () => { if (finished()) finish(); };
+      const timer = setTimeout(finish, PROCESS_STOP_TIMEOUT_MS);
+      this.on("settled", check);
+      this.on("prepared", check);
+    });
   }
 
   /**
    * Lanza un turno de un rol dentro de la conversación (planning = solo lectura, termina en plan). `chain` = turno
    * siguiente de la cadena de crítica: si entre medias se pidió parar o interrumpir, no se lanza y el encargo acaba.
    */
-  private async turn(thread: Thread, role: AgentRole, prompt: string, planning = false, images: readonly TurnImage[] = [], chain = false, provider: AgentProvider = thread.provider, timing?: { sendRef: string; preparationMs: number; queueWaitMs: number; windowId?: string }) {
+  private async turn(thread: Thread, role: AgentRole, prompt: string, planning = false, images: readonly TurnImage[] = [], chain = false, provider: AgentProvider = thread.provider, timing?: { sendRef: string; preparationMs: number; queueWaitMs: number; windowId?: string }, approvedPlan = false) {
     const turnAt = performance.now();
+    if (this.shuttingDown) return this.haltBetweenTurns(thread, role);
     if ((thread.team || [...this.threads.values()].some(t=>t.team && t.status === "running")) && [...this.threads.values()].filter(t=>t.status === "running" && t.id !== thread.id).length >= 6) throw new GroupCapError(groups.groupCapMessage(6));
     if (chain && this.stopped.delete(thread.id)) return this.haltBetweenTurns(thread, role);
     // Un encargo nuevo arranca con el hilo parado: una parada que no llegó a consumirse no es para él.
     if (!chain) this.stopped.delete(thread.id);
     const cross = provider !== thread.provider;
+    const settings = this.settingsOf(thread);
+    // La ruta se decidió antes de cargar adjuntos y contexto. Verificar el límite antes de tocar la sesión.
+    if (cross && settings.criticProvider === "same") {
+      throw new Error("Se canceló la revisión porque el encargo exige el mismo proveedor.");
+    }
     // La sesión del Crítico es de quien la abrió (`criticProvider`): con otro proveedor no se reanuda.
     const owner = role === "critic" ? (thread.criticProvider ?? thread.provider) : thread.provider;
     if (role === "critic" && owner !== provider) delete thread.sessions.critic;
@@ -829,9 +940,14 @@ export class AgentRunner extends EventEmitter {
       if (cross) thread.criticProvider = provider;
       else delete thread.criticProvider;
     }
+    const readRef = thread.team ? crypto.randomUUID() : undefined;
+    if (readRef) this.teamReadRefs.set(thread, readRef);
+    const traceRef = this.opts.traceCommits && timing && !thread.team ? crypto.randomUUID() : undefined;
+    if (traceRef) this.batchTurns.set(thread, traceRef);
+    else this.batchTurns.delete(thread);
     const diagnosticWindow = !thread.group && !thread.judge && !thread.team ? timing?.windowId : undefined;
     const input: TurnArgsInput = {
-      settings: cross ? crossCriticSettings(provider, this.settingsOf(thread)) : this.settingsOf(thread),
+      settings: cross ? crossCriticSettings(provider, settings) : settings,
       role,
       agentName: thread.team?.participantId ?? thread.agentName,
       prompt,
@@ -839,7 +955,9 @@ export class AgentRunner extends EventEmitter {
       grouped: !!thread.group,
       team: !!thread.team,
       session: thread.sessions[role],
-      mcp: this.opts.mcp,
+      mcp: readRef || traceRef ? { ...this.opts.mcp, env: { ...this.opts.mcp.env,
+        ...(readRef && { JAV_TEAM_READ_REF: readRef }), ...(traceRef && { JAV_BATCH_TRACE: traceRef }),
+      } } : this.opts.mcp,
       port: this.opts.port,
     };
     this.delivery.begin(thread, { enabled: !!this.opts.deliveryTracking, exempt: planning || role === "critic" || input.settings.permissions.level === "read", chain, critic: role === "critic" });
@@ -850,6 +968,8 @@ export class AgentRunner extends EventEmitter {
         threadId: thread.id,
         role,
         profileId: input.settings.model,
+        apiTarget: input.settings.apiTarget,
+        ...(approvedPlan && { requirePlanSession: true }),
         ...(api.session ? { session: api.session } : {}),
         system: api.system,
         prompt,
@@ -966,14 +1086,34 @@ export class AgentRunner extends EventEmitter {
       ...processGroupOptions(process.platform),
       stdio: ["pipe", "pipe", "pipe"],
     });
-    this.procs.set(thread.id, proc);
-    proc.once("spawn", () => this.diagnostics.processStarted(thread, "process-spawned", diagnosticToken));
-    proc.stdin.end(stdin);
-    let stderr = "";
-    proc.stderr.on("data", (chunk: Buffer) => {
-      stderr = (stderr + chunk.toString()).slice(-4000);
+    const current = (): boolean => this.procs.get(thread.id) === control;
+    const control = superviseProcess(proc, {
+      current,
+      inactivityMs: this.opts.cliInactivityMs,
+      onIdle: () => {
+        push(thread, { kind: "status", role, text: "Se solicitó detener el agente por inactividad" });
+        this.stop(thread.id);
+        this.touch(thread);
+      },
+      onUnconfirmed: () => {
+        if (this.threads.get(thread.id) !== thread) return;
+        push(thread, { kind: "status", role, text: "No se pudo confirmar la parada del agente. Se sigue esperando el cierre." });
+        this.touch(thread);
+      },
     });
-    createInterface({ input: proc.stdout }).on("line", (line) => {
+    this.procs.set(thread.id, control);
+    control.activity();
+    proc.once("spawn", () => this.diagnostics.processStarted(thread, "process-spawned", diagnosticToken));
+    let stderr = "";
+    const onStderr = (chunk: Buffer) => {
+      control.activity();
+      stderr = (stderr + chunk.toString()).slice(-4000);
+    };
+    proc.stderr.on("data", onStderr);
+    if (this.opts.cliInactivityMs) proc.stdout.on("data", control.activity);
+    const lines = createInterface({ input: proc.stdout });
+    const onLine = (line: string) => {
+      if (!current() || this.threads.get(thread.id) !== thread) return;
       let ev: Json;
       try {
         ev = JSON.parse(line);
@@ -981,22 +1121,33 @@ export class AgentRunner extends EventEmitter {
         return;
       }
       const before = thread.items.length;
-      if (this.procs.get(thread.id) === proc) this.diagnostics.observe(thread, ev);
+      this.diagnostics.observe(thread, ev);
       const changed = apply(thread, ev, role);
       for (const item of thread.items.slice(before)) item.role ??= role;
       if (changed) this.touch(thread);
       else this.emit("heartbeat", thread);
-    });
-    proc.on("error", (err) => {
-      push(thread, { kind: "error", text: `no se pudo iniciar ${bin}: ${err.message}`, role });
-      this.plans.delete(thread.id);
-      this.endTask(thread, true, false);
-    });
-    proc.on("close", (code) => {
-      if (this.procs.get(thread.id) !== proc) return;
+    };
+    lines.on("line", onLine);
+    const onError = (err: Error) => {
+      if (current()) push(thread, { kind: "error", text: `no se pudo iniciar ${bin}: ${err.message}`, role });
+    };
+    proc.once("error", onError);
+    // Un CLI que ya salió puede cerrar stdin mientras se escribe el prompt.
+    const onInputError = (err: Error) => { stderr = (stderr + "\n" + err.message).slice(-4000); };
+    proc.stdin.on("error", onInputError);
+    proc.once("close", (code) => {
+      control.dispose();
+      proc.off("error", onError);
+      proc.stdin.off("error", onInputError);
+      proc.stdout.off("data", control.activity);
+      proc.stderr.off("data", onStderr);
+      lines.off("line", onLine);
+      lines.close();
+      if (!current()) return;
       this.procs.delete(thread.id);
       void this.closed(thread, role, code, stderr);
     });
+    proc.stdin.end(stdin);
   }
 
   /**
@@ -1097,8 +1248,6 @@ export class AgentRunner extends EventEmitter {
   private endTask(thread: ChatThread, failed: boolean, stopped: boolean) {
     this.deliveryResults.end(thread.id);
     this.diagnostics.finish(thread, stopped ? "stopped" : failed ? "error" : "success");
-    this.procs.delete(thread.id);
-    this.apiTurns.delete(thread.id);
     this.stopped.delete(thread.id);
     thread.status = failed ? "error" : "idle";
     this.turnRoles.delete(thread.id);
@@ -1119,9 +1268,15 @@ export class AgentRunner extends EventEmitter {
     if (this.threads.get(thread.id) === thread && !failed && !stopped) void this.drain(thread);
   }
 
+  private checkQueuedTarget(thread: Thread, msg: QueuedMessage) {
+    if (thread.provider !== "api") return;
+    if (!msg.settings.apiTarget) throw new Error(API_TEXT.missingQueueTarget);
+    this.resolveApiModel(thread.provider, msg.settings);
+  }
+
   /** Si la cola puede avanzar (hilo parado, sin pausa ni plan listo esperando), envía el primero. */
   private drain(thread: Thread): Promise<void> {
-    if (thread.queuePaused || !thread.queue?.length || thread.pendingPlan?.ready || this.busy(thread)) return Promise.resolve();
+    if (this.shuttingDown || thread.queuePaused || !thread.queue?.length || thread.pendingPlan?.ready || this.busy(thread)) return Promise.resolve();
     const msg = thread.queue[0]!;
     return this.runQueued(thread, msg, false);
   }
@@ -1137,15 +1292,22 @@ export class AgentRunner extends EventEmitter {
       timing.queueWaitMs += preparingAt - timing.waitingSince;
       timing.waitingSince = 0;
     }
-    this.starting.add(thread.id);
+    const start = new AbortController();
+    this.starting.set(thread.id, start);
     const wasQueued = thread.queue?.some(item => item.id === msg.id) === true;
     let consumed = false;
+    let launched = false;
     try {
       assertInstalled(this.bins, thread.provider);
-      const body = msg.skill ? await readSkill(this.opts.skills, msg.skill) : undefined;
-      const images = await this.inputs.load(thread.provider, msg.attachments);
+      const body = msg.skill ? await preparing(readSkill(this.opts.skills, msg.skill), start.signal) : undefined;
+      start.signal.throwIfAborted();
+      const images = await preparing(this.inputs.load(thread.provider, msg.attachments), start.signal);
+      start.signal.throwIfAborted();
       if (this.threads.get(thread.id) !== thread) return;
       if (wasQueued && !thread.queue?.some(item => item.id === msg.id)) return;
+      if (this.shuttingDown) throw new ShuttingDown();
+      // Se puede editar el perfil entre dos encargos, incluso con el mismo id.
+      this.checkQueuedTarget(thread, msg);
       // Consumir antes de lanzar: una caída entre ambos pasos deja una intención incierta, nunca un reenvío.
       takeQueued(thread, msg.id);
       thread.queueInFlight = msg;
@@ -1157,11 +1319,21 @@ export class AgentRunner extends EventEmitter {
       if (timing) timing.preparationMs += performance.now() - preparingAt;
       await this.run(thread, msg, { body, images, interrupted });
       delete thread.queueInFlight;
+      // Una vez lanzado, el guardado ya no debe impedir una nueva interrupción
+      // ni quitar la reserva del siguiente turno cuando acabe.
+      launched = true;
+      this.finishStart(thread.id);
       await this.save();
     } catch (err) {
       if (this.threads.get(thread.id) !== thread) return;
       if (timing) timing.waitingSince = performance.now();
-      if (err instanceof GroupCapError) {
+      if (!consumed && thread.queueInFlight?.id === msg.id) delete thread.queueInFlight;
+      if (err instanceof ShuttingDown || err instanceof StartCancelled) {
+        delete thread.queueInFlight;
+        if (!thread.queue?.some(m => m.id === msg.id)) requeueFront(thread, msg);
+        pauseQueue(thread);
+        push(thread, { kind: "status", text: "Detenido", role: msg.role });
+      } else if (err instanceof GroupCapError) {
         delete thread.queueInFlight;
         requeueFront(thread, msg);
         push(thread, { kind: "status", text: QUEUE_CAP_STATUS, role: msg.role });
@@ -1172,8 +1344,9 @@ export class AgentRunner extends EventEmitter {
       }
       try { writeHistorySync(this.file, this.list()); } catch (saveError) { console.error("[jav] no se pudo guardar la cola en pausa:", saveError); }
       this.touch(thread);
+      if (interrupted && !launched) this.emit("settled", thread.id);
     } finally {
-      this.starting.delete(thread.id);
+      if (!launched) this.finishStart(thread.id);
     }
   }
 
@@ -1192,6 +1365,7 @@ export class AgentRunner extends EventEmitter {
   }
 
   private touch(thread: ChatThread) {
+    if (this.threads.get(thread.id) !== thread) return;
     if (thread.items.length > MAX_ITEMS) thread.items.splice(0, thread.items.length - MAX_ITEMS);
     thread.updatedAt = new Date().toISOString();
     this.emit("thread", thread);

@@ -6,7 +6,7 @@ import type { JavDocument, JavNode } from "../../../src/core/model/types.ts";
 import { prepareImage } from "../../../src/editor/services/figImages.ts";
 import type { PenPasteJob, PenPasteResult } from "../../../src/editor/services/penPaste.ts";
 import {
-  PEN_IMAGES_ACTION, PEN_IMAGES_ERRORS, PEN_IMAGES_INTENT, PEN_PASTE, applyPenImages, choosePenImageFolder, copyIds, pastePen, type PenPasteSession,
+  PEN_IMAGES_ACTION, PEN_IMAGES_ERRORS, applyPenImages, choosePenImageFolder, copyIds, pastePen, type PenPasteSession,
 } from "../../../src/editor/state/importPen.ts";
 import {
   PEN_FOLDER_LIMITS, penDirFromFiles, penImagesSummary, planPenImageUpdates, readPenImageFolder, type PenDirEntry, type PenDirHandle, type PenPickedFile,
@@ -204,7 +204,9 @@ test("pastePen + carpeta: un lote para pegar, aviso con «Elegir carpeta…» y 
   const ws = FakeSocket.last!;
   ws.readyState = 1;
   ws.onopen?.();
-  useEditor.setState({ doc: blankDocument("Actual"), docId: "d1", error: null, tool: "rect" });
+  const doc = blankDocument("Actual");
+  const pageId = doc.pages[0]!.id;
+  useEditor.setState({ doc, docId: "d1", pageId, error: null, tool: "rect", selection: [] });
   useToasts.setState({ toasts: [] });
 
   const jobs: PenPasteJob[] = [];
@@ -214,19 +216,29 @@ test("pastePen + carpeta: un lote para pegar, aviso con «Elegir carpeta…» y 
     for (const n of [node, ...(node.children ?? [])]) delete n.id;
     return { node, warnings: ["Aviso de prueba"], imageUrls: ["file:///x/logo.png", "file:///x/capas.png"] };
   };
-  await pastePen("<span data-pen-node-clipboard=\"x\">", { x: 10.4, y: 20 }, convert);
-  const batches = () => ws.sent.map((s) => JSON.parse(s) as { type: string; intent?: string; ops?: { op: string; id?: string; node?: NodeInput }[] }).filter((m) => m.type === "ops");
+  const paste = () => pastePen("<span data-pen-node-clipboard=\"x\">", { x: 10.4, y: 20 }, convert);
+  const pending = paste();
+  await paste();
+  await new Promise(resolve => setImmediate(resolve));
+  const batches = () => ws.sent.map((s) => JSON.parse(s) as { type: string; ref: string; node: NodeInput; updates: { op: string; id: string }[] }).filter((m) => m.type.startsWith("pen:"));
   assert.equal(batches().length, 1);
-  assert.equal(batches()[0]!.intent, PEN_PASTE.intent);
+  assert.equal(batches()[0]!.type, "pen:paste");
+  const reply = (ref: string, ok = true) => ws.onmessage?.({ data: JSON.stringify({ type: "pen:result", ref, ok, warnings: [], error: "rechazo" }) });
+  assert.deepEqual(useEditor.getState().selection, []);
+  reply(batches()[0]!.ref);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(useEditor.getState().tool, "rect");
+  assert.equal(useToasts.getState().toasts.length, 0);
+  const inserted = batches()[0]!.node;
+  useEditor.setState({ doc: docWith(inserted) });
+  await pending;
+  assert.deepEqual(useEditor.getState().selection, [inserted.id]);
   assert.deepEqual(jobs[0], { html: "<span data-pen-node-clipboard=\"x\">", at: { x: 10, y: 20 } });
   const toast = useToasts.getState().toasts.at(-1)!;
   assert.equal(toast.message, "Pegado desde Pen · 2 imágenes sin cargar");
   assert.equal(toast.tip, "Aviso de prueba");
   assert.deepEqual(toast.actions.map((a) => a.label), [PEN_IMAGES_ACTION]);
 
-  // El documento ya tiene lo pegado (como lo devolvería el servidor).
-  const inserted = batches()[0]!.ops![0]!.node!;
-  useEditor.setState({ doc: docWith(inserted) });
   const session: PenPasteSession = { html: "h", at: { x: 10, y: 20 }, node: inserted, imageUrls: ["file:///x/logo.png", "file:///x/capas.png"], docId: "d1", convert };
 
   // Sin selector de carpetas: mensaje claro, nada se envía.
@@ -248,17 +260,40 @@ test("pastePen + carpeta: un lote para pegar, aviso con «Elegir carpeta…» y 
   await choosePenImageFolder(session, slow);
   assert.equal(opened, 1);
   release(dir({ "logo.png": png, "capas.png": png }));
-  await first;
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(batches().length, 2);
   const imgBatch = batches()[1]!;
-  assert.equal(imgBatch.intent, PEN_IMAGES_INTENT);
-  assert.deepEqual(imgBatch.ops!.map((o) => [o.op, o.id]).sort(), [["update", inserted.children![0]!.id], ["update", inserted.children![2]!.id]].sort());
+  assert.equal(imgBatch.type, "pen:images");
+  assert.deepEqual(imgBatch.updates.map((o) => [o.op, o.id]).sort(), [["update", inserted.children![0]!.id], ["update", inserted.children![2]!.id]].sort());
+  reply(imgBatch.ref);
+  await first;
   assert.equal(jobs.at(-1)!.images!.length, 2);
   assert.match(useToasts.getState().toasts.at(-1)!.message, /^Imágenes de Pen: 2 capas con imagen$/);
+
+  useToasts.setState({ toasts: [] });
+  const refused = paste();
+  await new Promise(resolve => setImmediate(resolve));
+  reply(batches()[2]!.ref, false);
+  await refused;
+  assert.match(useEditor.getState().error ?? "", /rechazo/);
+  assert.deepEqual(useEditor.getState().selection, [inserted.id]);
+  assert.equal(useToasts.getState().toasts.length, 0);
+
+  const moved = paste();
+  await new Promise(resolve => setImmediate(resolve));
+  reply(batches()[3]!.ref);
+  useEditor.setState({ pageId: "otra", selection: [], tool: "rect" });
+  await moved;
+  assert.equal(useEditor.getState().tool, "rect");
+  assert.deepEqual(useEditor.getState().selection, []);
+  const info = useToasts.getState().toasts.at(-1)!;
+  assert.match(info.message, /página de origen/);
+  assert.equal(info.tip, "Aviso de prueba");
+  assert.equal(info.actions[0]?.label, PEN_IMAGES_ACTION);
 
   // Otro documento abierto: no se envía a ciegas.
   useEditor.setState({ docId: "otro" });
   await applyPenImages(session, { images: new Map([["logo.png", { src: "data:image/png;base64,AAAA", width: 1, height: 1 }]]), missing: [], rejected: [] });
   assert.equal(useEditor.getState().error, PEN_IMAGES_ERRORS.moved);
-  assert.equal(batches().length, 2);
+  assert.equal(batches().length, 4);
 });

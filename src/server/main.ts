@@ -59,6 +59,7 @@ import { createModelStore, defaultModelsDir } from "./http/models.ts";
 import { createHttpHandler } from "./http/router.ts";
 import { createMcpRegistration } from "./mcpRegistration.ts";
 import { mcpDirectory } from "./mcpInstance.ts";
+import { webMcpLaunch } from "./mcpWeb.ts";
 import { createHomeSummaryRpc } from "./api/homeSummary.ts";
 import { HomeIndex } from "./storage/homeIndex.ts";
 import { attachIdeBridge } from "./ide/bridge.ts";
@@ -132,13 +133,18 @@ const checkpoints = createCheckpointRecorder({
   onChange: (threadId) => void agents.refreshCheckpoints(threadId),
 });
 
-const agentMcp = process.env.JAV_MCP_BUNDLE
+const packagedMcp = import.meta.url.endsWith("/server.mjs") && process.env.JAV_MCP_BUNDLE;
+const registeredMcp = packagedMcp
     ? // Dentro de Electron: el propio ejecutable hace de Node.
-      { command: process.execPath, args: [process.env.JAV_MCP_BUNDLE], env: { ELECTRON_RUN_AS_NODE: "1" } }
+      { command: process.execPath, args: [packagedMcp], env: { ELECTRON_RUN_AS_NODE: "1" } }
     : { command: process.execPath, args: ["--import", import.meta.resolve("tsx"), fileURLToPath(new URL("./mcp.ts", import.meta.url))] };
+// Solo los turnos locales usan el artefacto. El registro externo conserva la identidad de su lanzador.
+const prepareMcp = process.argv.includes("--prepare-mcp");
+const agentMcp = !packagedMcp && DEV_PORT === null && (prepareMcp || process.argv.includes("--web-mcp"))
+  ? await webMcpLaunch(undefined, prepareMcp) ?? registeredMcp : registeredMcp;
 const mcpRegistration = createMcpRegistration({
-  privateDir: mcpDirectory(privateDirOf(process.env), process.env.JAV_MCP_BUNDLE ? "desktop" : "source", process.env.JAV_PRIVATE_DIR),
-  instance: process.env.JAV_INSTANCE_ID, launch: agentMcp,
+  privateDir: mcpDirectory(privateDirOf(process.env), packagedMcp ? "desktop" : "source", process.env.JAV_PRIVATE_DIR),
+  instance: process.env.JAV_INSTANCE_ID, launch: registeredMcp,
 });
 const apiProfiles = await createProfileStore({ file: createProfileFile(privateDirOf(process.env), new Set(CONFIGURED_PORTS)), javPorts: new Set(CONFIGURED_PORTS) });
 const apiRuntime = createApiRuntime({
@@ -152,6 +158,8 @@ const apiRuntime = createApiRuntime({
 const homeIndex = new HomeIndex(store, privateDirOf(process.env));
 const hub = new EditorHub(store, IDE_HISTORY ? undefined : () => homeIndex.listForEditor());
 const agents = new AgentRunner(store.dir, {
+  traceCommits: process.env.JAV_AGENT_TRACE === "1",
+  cliInactivityMs: Number(process.env.JAV_CLI_INACTIVITY_MS ?? 0),
   port: JAV_PORT,
   mcp: agentMcp,
   api: apiRuntime,
@@ -212,7 +220,7 @@ const baseRpc = createRpc(store, hub.bridge, attachments, {
   randomId,
   exclusive: docLocks,
 });
-const teams = new TeamRuntime({runner:agents,store,exclusive:docLocks,batch:baseRpc.batch!,storage:new TeamStorage(join(store.dir,".teams")),onArchived:id=>hub.broadcast({type:"team:archived",id}),onState:(state,presence)=>hub.broadcast({type:"team:state",state,presence})});
+const teams = new TeamRuntime({runner:agents,store,exclusive:docLocks,batch:baseRpc.batch!,storage:new TeamStorage(join(store.dir,".teams")),onArchived:id=>hub.broadcast({type:"team:archived",id}),onState:(state,presence)=>hub.publishTeam(state, presence)});
 await teams.init();
 const teamsRpc = createTeamsRpc({teams,runner:agents,store,bridge:hub.bridge,enabled:process.env.JAV_SPAWN !== "0"});
 const launcher = createLauncher({
@@ -405,7 +413,11 @@ const rpc: Rpc = withDeliveryEvidence({
   authorize: (agent, token, method) => agents.deliveryAccess(agent, token, method),
 });
 const access = createAccessPolicy(JAV_PORT, DEV_PORT);
-const reportPresence = createPresenceReporter(store, (entry) => hub.broadcast({ type: "presence", entry }));
+const reportPresence = createPresenceReporter(store, (entry) => hub.publishPresence(entry), {
+  publish: (entry, legacy) => hub.publishScan(entry, legacy),
+  team: (agent, method, docId, ids, ref) => agents.matchesTeamRead(agent, ref)
+    ? teams.beginRead(agent, method, docId, ids) : undefined,
+});
 // Sprint 6 · renombrar, duplicar y borrar: solo el WS del editor (nunca `rpc`/MCP). Borrar se rechaza con un agente,
 // una generación o una importación de web escribiendo en ese documento (estado que ya existe, preguntado en el candado).
 const busyOf = (id: string) =>
@@ -427,7 +439,7 @@ const plugins = await createPluginsRpc({ store, exclusive: docLocks, batch: base
 const homeSystems = createHomeSystemMessages({ store, libraries, exclusive: docLocks, randomId, inUse: busyOf });
 const onEditorMessage = createEditorMessageHandler({ hub, rpc: baseRpc, teams: teamsRpc, store, agents, launcher, skills: skillStore, checkpoints, web: webRpc, assets, assetSettings, documents, versions, apiProfiles, share: shareRpc, plugins, branches, registries, capture: captureMessages, mcpRegistration, homeSystems });
 
-store.on("activity", (entry) => hub.broadcast({ type: "activity", entry }));
+store.on("activity", (entry) => { if (entry.docId === store.active) hub.broadcast({ type: "activity", entry }); });
 store.on("history", (docId: string) => hub.broadcast({ type: "history:changed", docId }));
 // Página activa cambiada (editor, deshacer que la quita…). `id` es el documento.
 store.on("page", (docId: string, page: string) => hub.broadcastPage(docId, page));
@@ -458,7 +470,23 @@ const server = createServer(
     shares,
     dist: DIST,
     frameAncestors: ide ? () => ide.frameAncestors() : undefined,
-    onRpc: (method, params, result) => void reportPresence(method, params, result).catch(() => {}),
+    observeRpc(method, params, ref) {
+      const session = hub.activitySession;
+      const agent = typeof params.agent === "string" ? params.agent : "";
+      const docId = typeof params.docId === "string" && params.docId ? params.docId
+        : (agent && agents.editorContextOf(agent)?.docId) || store.active;
+      const current = () => session === hub.activitySession && store.active === docId;
+      const trace = method === "batch" && params.chat === true && ref ? agents.traceBatch(agent, ref) : undefined;
+      const external = params.chat === true ? undefined : params.presenceSessionId;
+      return {
+        batch: next => { if (current()) hub.traceProposal(next, trace, external); },
+        read: (name, input, target) => current() && target.docId === docId
+          ? reportPresence.beginRead(name, input, target) : undefined,
+        finished: result => {
+          if (current()) void reportPresence(method, { ...params, docId }, result, current).catch(() => {});
+        },
+      };
+    },
   }),
 );
 
@@ -478,7 +506,7 @@ wss.on("connection", (ws, req) => {
   if (!ide && hub.isNativeEditor(ws) && desktopDocuments.available()) {
     ws.send(JSON.stringify({ type: "doc:native-files", available: true }));
   }
-  ws.send(JSON.stringify({ type: "activity:history", entries: store.activity }));
+  ws.send(JSON.stringify({ type: "activity:history", entries: store.activity.filter(e => e.docId === store.active) }));
   hub.threadUpdates.initial(ws, { providers: agents.providers(), capabilities: CAPABILITIES, threads: agents.list() });
   for (const state of teams.list()) {
     ws.send(JSON.stringify({ type: "team:state", state, presence: teams.presence(state) }));
@@ -529,12 +557,13 @@ async function shutdown(reason: string) {
     await homeIndex.close();
     hub.terminateAll();
     // Antes de parar a los agentes: suelta los relojes de 20 min y las esperas de agentsStatus.
-    await teams.dispose().catch(err => console.error("[jav] no se pudo persistir la parada del equipo:", err));
+    const stoppingTeams = teams.dispose().catch(err => console.error("[jav] no se pudo persistir la parada del equipo:", err));
     launcher.dispose();
     // Aborta las generaciones en curso: nada entra al documento.
     assetJobs.cancelAll();
-    agents.stopAll();
-    checkpoints.dispose();
+    // Coincide con el plazo de parada de los equipos. No sumar ambas esperas
+    // al presupuesto de cierre del escritorio ni perder la última salida del CLI.
+    const stoppingAgents = agents.shutdown().catch(() => false);
     libraryChanges.dispose();
     // Mata el Chrome de una importación en curso y borra su perfil temporal.
     await webImporter.dispose().catch(() => {});
@@ -546,14 +575,18 @@ async function shutdown(reason: string) {
     registries.dispose();
     await plugins.dispose().catch(() => {});
     await codeRuntime.dispose().catch(() => {});
-    try {
-      await Promise.all([store.flush(), agents.save()]);
-      if (ide) console.log("[jav] apagado: guardado");
-      process.exit(0);
-    } catch (err) {
-      console.error("[jav] no se pudo guardar antes de salir:", err);
+    await stoppingTeams;
+    const agentsStopped = await stoppingAgents;
+    if (!agentsStopped) console.error("[jav] no se confirmó la parada de todos los agentes antes de guardar");
+    checkpoints.dispose();
+    const [documents, chat] = await Promise.allSettled([store.flush(), agents.save()]);
+    if (documents.status === "rejected") console.error("[jav] no se pudo guardar antes de salir: documentos", documents.reason);
+    if (chat.status === "rejected") console.error("[jav] no se pudo guardar antes de salir: chat", chat.reason);
+    if (!agentsStopped || documents.status === "rejected" || chat.status === "rejected") {
       process.exit(1);
     }
+    if (ide) console.log("[jav] apagado: guardado");
+    process.exit(0);
 }
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => void shutdown(signal));
 let shellPathReceived = false;

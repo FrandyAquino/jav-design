@@ -4,14 +4,15 @@
  * servidor: al quitar o enviar, la fila desaparece cuando llega el `agent:thread` nuevo.
  */
 import { CornerDownLeft, Image as ImageIcon, Play, X } from "lucide-react";
-import type { MouseEvent } from "react";
-import type { ChatThread } from "../../../core/agents/chat.ts";
+import { useId, type MouseEvent } from "react";
+import type { ChatThread, ProviderInfo } from "../../../core/agents/chat.ts";
+import { queuedReviewRoute } from "./savedReview.ts";
 import { QUEUE_TEXT, queueView, takeBack } from "./queueModel.ts";
 import { skillChipLabel } from "./slashModel.ts";
 
 export interface QueueListProps {
-  /** Hilo abierto (solo se leen `queue`, `queuePaused` y `agentName`). Sin cola, no pinta nada. */
-  thread: Pick<ChatThread, "queue" | "queuePaused" | "agentName">;
+  thread: Pick<ChatThread, "queue" | "queuePaused" | "agentName" | "provider" | "group" | "judge">;
+  providers: readonly ProviderInfo[];
   /** ⌘↵ o Ctrl+↵ en la ayuda (`isMac()` de `ui/tooltipModel.ts`). */
   mac: boolean;
   connected: boolean;
@@ -37,11 +38,16 @@ function focusComposer(e: MouseEvent<HTMLElement>) {
   requestAnimationFrame(() => zone?.querySelector("textarea")?.focus());
 }
 
-export function QueueList({ thread, mac, connected, stopping = false, pending = false, onSendNow, onRemove, onResume }: QueueListProps) {
+export function QueueList({ thread, providers, mac, connected, stopping = false, pending = false, onSendNow, onRemove, onResume }: QueueListProps) {
+  const id = useId();
   const view = queueView(thread, { mac });
   if (!view) return null;
   const blocked = !connected ? OFFLINE : pending ? 'En espera de confirmación de la cola' : null;
-  const nowBlocked = blocked ?? (stopping ? STOPPING : null);
+  const rows = view.rows.map(row => ({
+    row, route: queuedReviewRoute(thread, row.item, providers), routeId: `${id}-route-${row.index}`,
+  }));
+  const first = rows[0]!.route;
+  const resumeBlocked = blocked ?? (first.available ? null : first.summary);
   const name = thread.agentName || "el agente";
   return (
     <div className="flex flex-col gap-0.5 border-b border-line px-2.5 pt-2 pb-1.5">
@@ -55,11 +61,12 @@ export function QueueList({ thread, mac, connected, stopping = false, pending = 
         {view.paused && (
           <button
             type="button"
-            aria-disabled={blocked ? true : undefined}
-            data-tip={blocked ?? undefined}
-            onClick={() => !blocked && onResume()}
+            aria-describedby={rows.map(entry => entry.routeId).join(" ")}
+            aria-disabled={resumeBlocked ? true : undefined}
+            data-tip={resumeBlocked ?? undefined}
+            onClick={() => !resumeBlocked && onResume()}
             className={`ml-auto flex h-6 shrink-0 items-center gap-1 rounded-full bg-panel-hi px-2 text-[11px] text-muted-hi transition-colors duration-150 motion-reduce:transition-none ${
-              blocked ? "cursor-not-allowed opacity-40" : "hover:text-fg"
+              resumeBlocked ? "cursor-not-allowed opacity-40" : "hover:text-fg"
             }`}
           >
             <Play size={12} aria-hidden />
@@ -67,16 +74,16 @@ export function QueueList({ thread, mac, connected, stopping = false, pending = 
           </button>
         )}
       </div>
-      <ul role="list" aria-label={view.header} className="flex flex-col">
-        {view.rows.map((row) => {
-          const item = thread.queue?.find((q) => q.id === row.id);
+      <ul role="list" aria-label={view.header} className="max-h-[min(220px,30vh)] overflow-y-auto">
+        {rows.map(({ row, route, routeId }) => {
+          const nowBlocked = blocked ?? (stopping ? STOPPING : !route.available ? route.summary : null);
           // En pausa el agente está parado: «Enviar ya» no interrumpe a nadie.
           const nowLabel = view.paused ? `Enviar este ya a ${name}` : row.sendNowLabel;
           return (
             <li
               key={row.id}
               role="listitem"
-              className="flex h-7 min-w-0 animate-fade-in items-center gap-1.5 rounded-lg px-1.5 transition-colors duration-150 hover:bg-panel-hi/60 motion-reduce:animate-none motion-reduce:transition-none"
+              className="flex min-w-0 animate-fade-in flex-wrap items-center gap-x-1.5 rounded-lg px-1.5 py-0.5 transition-colors duration-150 hover:bg-panel-hi/60 motion-reduce:animate-none motion-reduce:transition-none"
             >
               <span aria-hidden className="w-3 shrink-0 text-[11px] text-muted tabular-nums">
                 {row.index}
@@ -102,6 +109,7 @@ export function QueueList({ thread, mac, connected, stopping = false, pending = 
               <button
                 type="button"
                 aria-label={nowLabel}
+                aria-describedby={routeId}
                 aria-disabled={nowBlocked ? true : undefined}
                 data-tip={nowBlocked ?? QUEUE_TEXT.sendNow}
                 onClick={(e) => {
@@ -120,13 +128,16 @@ export function QueueList({ thread, mac, connected, stopping = false, pending = 
                 data-tip={blocked ?? QUEUE_TEXT.remove}
                 onClick={(e) => {
                   if (blocked) return;
-                  onRemove(row.id, takeBack(item ?? { text: row.text }));
+                  onRemove(row.id, takeBack(row.item));
                   focusComposer(e);
                 }}
                 className={`${ICON_BUTTON} ${blocked ? "cursor-not-allowed opacity-40" : "hover:bg-panel-hi hover:text-fg"}`}
               >
                 <X size={12} aria-hidden />
               </button>
+              <span id={routeId} className="w-full pl-[18px] text-[11px] leading-4 text-muted-hi [overflow-wrap:anywhere]">
+                {route.summary}
+              </span>
             </li>
           );
         })}

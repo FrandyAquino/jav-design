@@ -1,0 +1,21 @@
+[
+  {
+    "count": 1,
+    "phase": "completed",
+    "overlap": 1,
+    "recovery": "ok"
+  },
+  {
+    "count": 5,
+    "phase": "completed",
+    "overlap": 3,
+    "recovery": "ok"
+  },
+  {
+    "count": 0,
+    "phase": "blocked",
+    "error": "Hay tareas bloqueadas; el coordinador revisará el reparto.",
+    "overlap": 2,
+    "recovery": "ok"
+  }
+]

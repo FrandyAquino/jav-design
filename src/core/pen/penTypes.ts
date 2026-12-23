@@ -15,7 +15,7 @@ export type PenSizingSpec =
   | { kind: "fixed"; value: number }
   | { kind: "fit_content" | "fill_container"; fallback?: number };
 
-/** Variables del documento de Pen (si algún día viajan en el portapapeles; hoy no: `readPenVariables`). */
+/** Variables opcionales del portapapeles, validadas con `readPenVariables`. */
 export type PenVariableType = "boolean" | "color" | "number" | "string";
 export type PenVariableValue = string | number | boolean;
 export interface PenVariable {

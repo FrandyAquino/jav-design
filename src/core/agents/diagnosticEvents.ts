@@ -28,6 +28,7 @@ export type DiagnosticCommit = DiagnosticMutation & { phase: 'commit'; clock: 's
 export type DiagnosticEvent =
   | DiagnosticStage
   | DiagnosticTurn & { phase: 'tool'; clock: 'server'; elapsedMs: number; toolCallId: string }
+  | DiagnosticTurn & { phase: 'batch'; clock: 'server'; elapsedMs: number; toolCallId: string }
   | DiagnosticCommit
   | DiagnosticTurn & { phase: 'response-observed'; clock: 'editor'; elapsedMs: number }
   | DiagnosticMutation & { phase: 'received' | 'frame'; clock: 'editor'; elapsedMs: number };
@@ -53,8 +54,8 @@ export function projectDiagnosticEvent(e: DiagnosticEvent): DiagnosticEvent | un
     case 'response-observed':
       if (e.clock === 'editor') return { ...turn, phase: e.phase, clock: 'editor' };
       break;
-    case 'tool':
-      if (e.clock === 'server' && matches(e.toolCallId, toolId)) return { ...turn, phase: 'tool', clock: 'server', toolCallId: e.toolCallId };
+    case 'tool': case 'batch':
+      if (e.clock === 'server' && matches(e.toolCallId, toolId)) return { ...turn, phase: e.phase, clock: 'server', toolCallId: e.toolCallId };
       break;
     case 'commit': case 'received': case 'frame': {
       if (!matches(e.toolCallId, toolId) || !matches(e.documentKey, uuid) || !Number.isSafeInteger(e.revision) || e.revision < 0) return;

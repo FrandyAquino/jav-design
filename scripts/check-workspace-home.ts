@@ -81,7 +81,14 @@ try {
   };})();` });
   await rootNav();
   await check("!JSON.parse(localStorage.getItem('jav.recentDocuments')||'[]').length", "startup Home preload is not recorded as a visit");
-  await check("!!document.querySelector('[data-jav-home]')&&!!document.querySelector('[data-jav-world]')?.closest('[inert]')", "Home is the default entry and editor is inert behind it");
+  await check("!!document.querySelector('[data-jav-home]') && !!document.querySelector('[inert] [data-jav-capture-only]') && !document.querySelector('[data-jav-world], [data-jav-id]')", "Inicio frío conserva el puente sin montar el lienzo");
+  for (const target of [{ id: "alpha-frame" }, {}]) {
+    const image = await session.rpc("screenshot", { ...target, docId: "project-a", scale: 0.25 });
+    assert.ok(image.width > 0 && image.height > 0 && image.data.length > 0);
+    await wait("!document.querySelector('[data-jav-stage]')");
+    await check("!!document.querySelector('[data-jav-home]') && !document.querySelector('[data-jav-world], [data-jav-id]') && !JSON.parse(localStorage.getItem('jav.recentDocuments') || '[]').length",
+      `La captura de ${"id" in target ? "frame" : "página"} no abre el editor ni añade visitas`);
+  }
   await p.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await wait(`document.querySelector('[aria-label="Línea de tiempo"]')?.getBoundingClientRect().width === 1144`);
   await shot("startup-home");
@@ -270,7 +277,9 @@ try {
   await input('textarea[aria-label="Mensaje para el agente"]', "Borrador conservado al volver a Inicio");
   const beforeHome = await p.evaluate<string>("JSON.stringify(window.__workspaceDoc.doc)");
   await p.evaluate("window.__workspaceOps=[]");
-  await home(); await key("Escape");
+  await home();
+  await check("!!document.querySelector('[inert] [data-jav-world]') && !document.querySelector('[data-jav-capture-only]')", "Volver a Inicio conserva el lienzo inerte");
+  await key("Escape");
   await wait("!document.querySelector('[data-jav-home]')");
   await check("document.querySelector('textarea[aria-label=\"Mensaje para el agente\"]').value==='Borrador conservado al volver a Inicio'", "Home round trip preserves chat draft");
   assert.equal(await p.evaluate<string>("JSON.stringify(window.__workspaceDoc.doc)"), beforeHome, "Home does not alter project data");

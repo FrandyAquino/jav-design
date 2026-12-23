@@ -10,19 +10,20 @@ import type { NodeInput } from "../model/schema.ts";
 import type { Size } from "../model/types.ts";
 import { oneLine } from "../model/text.ts";
 import { penCornerRadius, penEllipse, penIcon, penPath, penPolygon, penTransform } from "./penGeometry.ts";
-import { childLayoutOf, isFlow, penBoxSize, penFrameLayout, penHugMeasure, penPlacement, type PenParentLayout } from "./penLayout.ts";
+import { childLayoutOf, isFlow, penBoxSize, penFrameLayout, penHugMeasure, penPlacement, vectorExtent, type PenParentLayout } from "./penLayout.ts";
 import { penPaintProps } from "./penPaints.ts";
 import { penEffects } from "./penStroke.ts";
-import { createPenCtx, isObj, PEN_WARN, penEnabled, penNum, str, warnUnsupported, withTheme, type PenCtx, type PenImages, type PenObj, type PenVarTable } from "./penShared.ts";
+import { createPenCtx, isObj, penEnabled, penNum, str, warnUnsupported, withTheme, type PenCtx, type PenImages, type PenObj, type PenVarTable } from "./penShared.ts";
 import { penNote, penTextProps } from "./penText.ts";
-
-export const PEN_CONVERT_LIMITS = { maxDepth: 64, maxNodes: 2000 } as const;
-export const PEN_CONVERT_ERRORS = { tooMany: `lo copiado tiene más de ${PEN_CONVERT_LIMITS.maxNodes} capas; copia menos` } as const;
+import { checkPenTree } from "./penLimits.ts";
+import { penStaticAsset } from "./penStaticAsset.ts";
+export { PEN_CONVERT_ERRORS, PEN_CONVERT_LIMITS } from "./penLimits.ts";
 
 export const PEN_CONVERT_WARN = {
   rotateFlow: "Capas giradas dentro de un auto layout: Jav las gira desde su centro y quedan algo desplazadas respecto a Pen.",
   rotateAuto: "Capas giradas con tamaño automático (texto o contenido): su posición es aproximada.",
   groupEffects: "Los efectos (sombras, desenfoques) de los grupos de Pen no se traducen: en Jav un grupo no pinta.",
+  vectorSize: "Un vector con tamaño automático usa medidas fijas en Jav. Revisa su tamaño.",
 } as const;
 
 /** Props comunes a todos los tipos: nombre, visibilidad, opacidad y posición. */
@@ -58,13 +59,10 @@ const fixedOr = (s: Size | undefined, fallback: Size): Size => s ?? fallback;
  */
 function transform(out: NodeInput, raw: PenObj, parent: PenParentLayout, ctx: PenCtx): void {
   const inFlow = isFlow(parent) && out.absolute !== true;
-  if (raw.rotation === undefined) {
-    Object.assign(out, penTransform(raw, null, ctx));
-    return;
-  }
+  if (raw.rotation === undefined && raw.flipX === undefined && raw.flipY === undefined) return;
   const box = inFlow ? null : numericBox(out, raw, ctx);
   const t = penTransform(raw, box, ctx);
-  if (t.rotation !== undefined) {
+  if (t.rotation !== undefined || t.flipX || t.flipY) {
     if (inFlow) ctx.warn(PEN_CONVERT_WARN.rotateFlow);
     else if (!box) ctx.warn(PEN_CONVERT_WARN.rotateAuto);
   }
@@ -72,27 +70,29 @@ function transform(out: NodeInput, raw: PenObj, parent: PenParentLayout, ctx: Pe
 }
 
 /** Un nodo de Pen y su subárbol. `parent`: layout del padre (null = raíz o grupo, se coloca con x/y). */
-function convert(raw: unknown, parent: PenParentLayout, depth: number, parentCtx: PenCtx): NodeInput | null {
+function convert(raw: unknown, parent: PenParentLayout, parentCtx: PenCtx, container?: NodeInput): NodeInput | null {
   if (!isObj(raw)) return null;
-  if (depth > PEN_CONVERT_LIMITS.maxDepth) {
-    parentCtx.warn(PEN_WARN.tooDeep);
-    return null;
-  }
-  if (++parentCtx.stats.nodes > PEN_CONVERT_LIMITS.maxNodes) throw new Error(PEN_CONVERT_ERRORS.tooMany);
   const ctx = withTheme(parentCtx, raw.theme);
   const type = str(raw.type);
   const out = common(raw, parent, ctx);
   const { w, h } = penBoxSize(raw, parent, ctx);
+  const asset = penStaticAsset(raw);
 
   switch (type) {
     case "frame":
     case "variants": // La especificación: un `variants` tiene los defaults de un frame.
       Object.assign(out, { type: "frame" }, penFrameLayout(raw, w, h, ctx));
+      if (raw.reusable === true) out.reusable = true;
       break;
     case "group":
       // Un grupo de Jav no tiene caja ni pinta: sus efectos se pierden (con aviso).
       out.type = "group";
       if (Object.keys(penEffects(raw, ctx)).length > 0) ctx.warn(PEN_CONVERT_WARN.groupEffects);
+      break;
+    case "script":
+      if (!asset) return warnUnsupported(type, ctx);
+      out.type = "rect";
+      if (!ctx.images?.get(asset)) ctx.warn(`Script de Pen sin ejecutar. Exporta la capa como ${asset} y elige la carpeta de imágenes.`);
       break;
     case "rectangle":
       out.type = "rect";
@@ -133,18 +133,30 @@ function convert(raw: unknown, parent: PenParentLayout, depth: number, parentCtx
       return out;
     }
     default:
-      // PEN-TODO(penConvert): `ref` (no debería llegar: Pen expande las instancias al copiar), `script`, `browser`.
+      // PEN-TODO(penConvert): `ref` (Pen suele expandir las instancias al copiar), `browser`.
       return warnUnsupported(type, ctx);
   }
 
   if (out.type !== "frame" && out.type !== "group") {
     out.width = fixedOr(w, 0);
     out.height = fixedOr(h, 0);
+    if (out.type === "path" || out.type === "polygon") {
+      for (const axis of ["width", "height"] as const) {
+        if (typeof out[axis] === "number") continue;
+        const extent = out[axis] === "fill" ? vectorExtent(container, axis) : undefined;
+        const natural = out.viewBox?.[axis === "width" ? 2 : 3];
+        out[axis] = extent ?? natural ?? (typeof w === "number" ? w : typeof h === "number" ? h : 100);
+        ctx.warn(PEN_CONVERT_WARN.vectorSize);
+      }
+    }
   }
   if (out.type !== "group") {
     // Los degradados viven en la caja normalizada: se les da la caja resuelta (también la medida de un `hug`).
     const box = numericBox(out, raw, ctx);
-    Object.assign(out, penPaintProps(raw, ctx, box ? { w: box.w, h: box.h } : { w: out.width, h: out.height }));
+    const useRaster = asset && (type === "script" || ctx.images?.get(asset));
+    const painted = useRaster ? { ...raw, fill: { type: "image", url: asset, mode: "stretch" } } : raw;
+    if (asset && !useRaster) ctx.warn(`Para conservar el fondo de Pen, incluye ${asset} sin las capas de encima en la carpeta de imágenes.`);
+    Object.assign(out, penPaintProps(painted, ctx, box ? { w: box.w, h: box.h } : { w: out.width, h: out.height }));
   }
   if (out.type === "frame" || out.type === "rect") {
     const r = penCornerRadius(raw, ctx);
@@ -153,7 +165,7 @@ function convert(raw: unknown, parent: PenParentLayout, depth: number, parentCtx
   transform(out, raw, parent, ctx);
   if ((out.type === "frame" || out.type === "group") && Array.isArray(raw.children)) {
     const layout = childLayoutOf(out);
-    const kids = raw.children.map((c) => convert(c, layout, depth + 1, ctx)).filter((c): c is NodeInput => !!c);
+    const kids = raw.children.map((c) => convert(c, layout, ctx, out)).filter((c): c is NodeInput => !!c);
     if (kids.length) out.children = kids;
     else if (out.type === "group") return null;
   }
@@ -161,7 +173,7 @@ function convert(raw: unknown, parent: PenParentLayout, depth: number, parentCtx
 }
 
 export interface PenConvertOptions {
-  /** Variables del documento de Pen (si el portapapeles las trae; hoy no). */
+  /** Variables del documento de Pen cuando el portapapeles las incluye. */
   vars?: PenVarTable | null;
   /** Imágenes de la carpeta elegida por la persona (spec 064 · imágenes). */
   images?: PenImages | null;
@@ -174,7 +186,8 @@ export interface PenConvertOptions {
 export function penToPasteNode(roots: readonly unknown[], at: { x: number; y: number }, opts: PenConvertOptions = {}): { node: NodeInput; warnings: string[] } {
   const seen = new Map<string, number>();
   const ctx = createPenCtx((m) => seen.set(m, (seen.get(m) ?? 0) + 1), opts);
-  const nodes = roots.map((r) => convert(r, null, 0, ctx)).filter((n): n is NodeInput => !!n);
+  checkPenTree(roots);
+  const nodes = roots.map((r) => convert(r, null, ctx)).filter((n): n is NodeInput => !!n);
   if (nodes.length === 0) throw new Error("lo copiado no tiene capas que Jav pueda pegar");
   let node: NodeInput;
   if (nodes.length === 1) node = nodes[0]!;
@@ -188,6 +201,7 @@ export function penToPasteNode(roots: readonly unknown[], at: { x: number; y: nu
   }
   node.x = at.x;
   node.y = at.y;
+  checkPenTree([node]);
   const warnings = [...seen].map(([m, n]) => (n > 1 ? `${m} (×${n})` : m));
   return { node, warnings };
 }

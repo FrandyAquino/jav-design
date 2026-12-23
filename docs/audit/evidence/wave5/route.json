@@ -1,0 +1,221 @@
+{
+  "rows": [
+    {
+      "installed": [],
+      "preference": "implicit",
+      "review": 0,
+      "expected": null,
+      "summary": "Codex no disponible"
+    },
+    {
+      "installed": [],
+      "preference": "implicit",
+      "review": 1,
+      "expected": null,
+      "summary": "Codex no disponible"
+    },
+    {
+      "installed": [],
+      "preference": "same",
+      "review": 0,
+      "expected": null,
+      "summary": "Codex no disponible"
+    },
+    {
+      "installed": [],
+      "preference": "same",
+      "review": 1,
+      "expected": null,
+      "summary": "Codex no disponible"
+    },
+    {
+      "installed": [],
+      "preference": "other",
+      "review": 0,
+      "expected": null,
+      "summary": "Codex no disponible"
+    },
+    {
+      "installed": [],
+      "preference": "other",
+      "review": 1,
+      "expected": null,
+      "summary": "Codex no disponible"
+    },
+    {
+      "installed": [
+        "codex"
+      ],
+      "preference": "implicit",
+      "review": 0,
+      "expected": null,
+      "summary": "Diseña Codex · Sin revisión automática"
+    },
+    {
+      "installed": [
+        "codex"
+      ],
+      "preference": "implicit",
+      "review": 1,
+      "expected": "codex",
+      "summary": "Diseña Codex · Revisa Codex"
+    },
+    {
+      "installed": [
+        "codex"
+      ],
+      "preference": "same",
+      "review": 0,
+      "expected": null,
+      "summary": "Diseña Codex · Sin revisión automática"
+    },
+    {
+      "installed": [
+        "codex"
+      ],
+      "preference": "same",
+      "review": 1,
+      "expected": "codex",
+      "summary": "Diseña Codex · Revisa Codex"
+    },
+    {
+      "installed": [
+        "codex"
+      ],
+      "preference": "other",
+      "review": 0,
+      "expected": null,
+      "summary": "Diseña Codex · Sin revisión automática"
+    },
+    {
+      "installed": [
+        "codex"
+      ],
+      "preference": "other",
+      "review": 1,
+      "expected": "codex",
+      "summary": "Diseña Codex · Revisa Codex"
+    },
+    {
+      "installed": [
+        "claude"
+      ],
+      "preference": "implicit",
+      "review": 0,
+      "expected": null,
+      "summary": "Codex no disponible"
+    },
+    {
+      "installed": [
+        "claude"
+      ],
+      "preference": "implicit",
+      "review": 1,
+      "expected": null,
+      "summary": "Codex no disponible"
+    },
+    {
+      "installed": [
+        "claude"
+      ],
+      "preference": "same",
+      "review": 0,
+      "expected": null,
+      "summary": "Codex no disponible"
+    },
+    {
+      "installed": [
+        "claude"
+      ],
+      "preference": "same",
+      "review": 1,
+      "expected": null,
+      "summary": "Codex no disponible"
+    },
+    {
+      "installed": [
+        "claude"
+      ],
+      "preference": "other",
+      "review": 0,
+      "expected": null,
+      "summary": "Codex no disponible"
+    },
+    {
+      "installed": [
+        "claude"
+      ],
+      "preference": "other",
+      "review": 1,
+      "expected": null,
+      "summary": "Codex no disponible"
+    },
+    {
+      "installed": [
+        "codex",
+        "claude"
+      ],
+      "preference": "implicit",
+      "review": 0,
+      "expected": null,
+      "summary": "Diseña Codex · Sin revisión automática"
+    },
+    {
+      "installed": [
+        "codex",
+        "claude"
+      ],
+      "preference": "implicit",
+      "review": 1,
+      "expected": "claude",
+      "summary": "Diseña Codex · Revisa Claude"
+    },
+    {
+      "installed": [
+        "codex",
+        "claude"
+      ],
+      "preference": "same",
+      "review": 0,
+      "expected": null,
+      "summary": "Diseña Codex · Sin revisión automática"
+    },
+    {
+      "installed": [
+        "codex",
+        "claude"
+      ],
+      "preference": "same",
+      "review": 1,
+      "expected": "codex",
+      "summary": "Diseña Codex · Revisa Codex"
+    },
+    {
+      "installed": [
+        "codex",
+        "claude"
+      ],
+      "preference": "other",
+      "review": 0,
+      "expected": null,
+      "summary": "Diseña Codex · Sin revisión automática"
+    },
+    {
+      "installed": [
+        "codex",
+        "claude"
+      ],
+      "preference": "other",
+      "review": 1,
+      "expected": "claude",
+      "summary": "Diseña Codex · Revisa Claude"
+    }
+  ],
+  "msPerCalculation": {
+    "n": 30,
+    "batch": 1000,
+    "p50": 4.691700000000054e-05,
+    "p95": 0.00011170800000000014,
+    "max": 0.00017700000000000671
+  }
+}

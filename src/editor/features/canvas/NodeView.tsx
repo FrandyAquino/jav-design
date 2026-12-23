@@ -1,8 +1,10 @@
+import { fixedOverviewFrame, overviewOf, type TextRows, type RectBatch } from "./overviewModel.ts";
+import { registerPreview, openedPreview } from "./overviewHit.ts";
 import { canContainSubtree } from './subtreeContainment.ts';
 import type { RenderResources } from "../../../core/render/resources.ts";
 import { createNodeResourcesSelector } from "../../lib/renderResources.ts";
 import { createInstanceExpansionSelector } from "./instanceExpansion.ts";
-import { lazy, memo, Suspense, useEffect, useId, useMemo, useRef, type CSSProperties } from "react";
+import { lazy, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useCodeSession } from "../../state/codeSession.ts";
 import { nodeLayers, nodeStyle, parentLayoutOf, textClampStyle } from "../../../core/render/style.ts";
 import { applyTheme } from "../../../core/render/theme.ts";
@@ -23,7 +25,7 @@ import { ThemeModesContext, useInheritedModes } from "./themeModes.tsx";
 const DataNodeView = lazy(() => import("../data/DataNodeView.tsx"));
 const CodeLayerSurface = lazy(() => import("../codeLayers/CodeLayerSurface.tsx"));
 
-export const NodeView = memo(function CanvasNode({ node, parentLayout, instance, codeSurface }: { node: JavNode; parentLayout: ParentLayout; instance?: boolean; codeSurface?: boolean }) {
+export const NodeView = memo(function CanvasNode({ node, parentLayout, instance, codeSurface, overview }: { node: JavNode; parentLayout: ParentLayout; instance?: boolean; codeSurface?: boolean; overview?: boolean }) {
   const patch = useRenderNodeState(node.id, (s) => s.patches[node.id]);
   const editing = useRenderNodeState(node.id, (s) => s.editingText === node.id);
   // Grupo de máscara (spec 023): su recorte sale del primer hijo, así que los cambios temporales de ese hijo
@@ -41,7 +43,16 @@ export const NodeView = memo(function CanvasNode({ node, parentLayout, instance,
   const own = useMemo(() => applyTheme(doc, inherited, theme), [doc, inherited, theme]);
   const childLayout = parentLayoutOf(n);
   // Mover/redimensionar un frame no cambia los hijos: tampoco hace falta reconciliar sus miles de elementos.
-  const children = useMemo(() => n.children?.map((c) => <NodeView key={c.id} node={c} parentLayout={childLayout} />), [n.children, childLayout]);
+  const compact = overview && !patch && fixedOverviewFrame(node);
+  const plan = compact ? overviewOf(node) : null;
+  const children = useMemo(() => {
+    if (plan && n.children) {
+      if (Array.isArray(plan)) return plan.map(batch =>
+        <OverviewBatch key={batch.nodes[0].id} batch={batch} nodes={batch.nodes} />);
+      return <OverviewBatch batch={plan} nodes={n.children} doc={doc} modes={own} />;
+    }
+    return n.children?.map(c => <NodeView key={c.id} node={c} parentLayout={childLayout} overview={compact || undefined} />);
+  }, [n.children, childLayout, compact, plan, doc, own]);
 
   if (n.type === "table" || n.chart) return <Suspense fallback={null}><DataNodeView node={n} doc={doc} parentLayout={parentLayout} modes={inherited} /></Suspense>;
   if (n.type === "instance") return <InstanceView node={n} parentLayout={parentLayout} />;
@@ -97,6 +108,36 @@ export const NodeView = memo(function CanvasNode({ node, parentLayout, instance,
     </div>
   );
 });
+
+/** Solo hojas simples y sin estado. El padre real conserva caja, fondo y recorte. */
+function OverviewBatch({ batch, nodes, doc, modes }: {
+  batch: TextRows | RectBatch; nodes: JavNode[]; doc?: RenderResources; modes?: ThemeModes;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useCallback((el: Element | null) => {
+    if (!el) return;
+    const remove = registerPreview(el, setOpen);
+    return () => { remove(); };
+  }, []);
+  const ids = useMemo(() => new Set(nodes.map(n => n.id)), [nodes]);
+  // El árbol de capas también puede resaltar una hoja sin que el puntero entre en el lienzo.
+  const hovered = useEditor(s => !!s.hover && ids.has(s.hover));
+  useLayoutEffect(() => open ? openedPreview(setOpen, nodes) : undefined, [open, nodes]);
+  if (open || hovered) return nodes.map(n => <NodeView key={n.id} node={n} parentLayout="none" />);
+  if (batch.kind === "rect") {
+    return <svg aria-hidden="true" data-jav-overview="rect" width={batch.width} height={batch.height}
+      style={{ position: "absolute", left: batch.x, top: batch.y, pointerEvents: "none" }}>
+      <path ref={ref} d={batch.path} fill={batch.fill} pointerEvents="fill" />
+    </svg>;
+  }
+  const first = batch.first;
+  const style = nodeStyle(doc!, first, "none", modes) as CSSProperties;
+  // El interlineado distribuye el espacio encima y debajo de cada línea. Conservar el centro original.
+  const leading = Number.parseFloat(String(style.fontSize)) * Number(style.lineHeight);
+  return <div ref={ref} data-jav-overview="text" data-jav-type="text" style={{
+    ...style, top: (first.y ?? 0) + (leading - batch.step) / 2, lineHeight: batch.step + "px",
+  }}>{batch.text}</div>;
+}
 
 /** Solo las raíces del canvas pueden alojar código: sus descendientes no necesitan observar la sesión. */
 function ActiveCodeSurface({ nodeId }: { nodeId: string }) {

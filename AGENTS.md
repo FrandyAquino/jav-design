@@ -9,10 +9,14 @@ Stack: TypeScript estricto · React 19 · Tailwind v4 · zustand · Vite · Node
 ## Inicio y navegación del workspace
 
 - El foco de teclado en los controles usa `--focus-outline` del tema. No dibujar aros naranja ni sombras de foco en el lienzo o los paneles. Ver `docs/sprints/arc-chrome.md` y el escenario `ui-focus-chrome`.
+- En el primer Inicio se mantienen la conexión, la identidad del documento y el escenario de captura bajo demanda. El lienzo y los paneles se montan al acceder al editor. Al volver a Inicio deben permanecer montados e inertes para conservar borradores. La entrada IDE y `?view=editor` siguen siendo directas. Ver `docs/sprints/performance.md`.
+
 - La raíz `/` abre Inicio (Recientes/Proyectos/Sistemas de diseño). `?view=editor` entra al editor; es presentación, no permisos. IDE conserva su entrada directa. Los harnesses del editor usan el parámetro; `scripts/check-workspace-home.ts` prueba la raíz real.
 - El estado de guardado del editor procede de DocStore. `doc` y `doc:delta` incluyen `saveStatus`. Solo aceptar `doc:save` del mismo id y revisión sincronizada. `doc:retry-save` reintenta la escritura pendiente sin repetir operaciones. La selección MCP implícita exige una única ventana visible con selección. Para verificar ambos recorridos, usa `scripts/check-desktop-editor-flows.ts` con `JAV_BENCH_DESKTOP` y el artefacto macOS de prueba.
+- `DocStore.flush()` reúne los errores por documento después de drenar las escrituras independientes y el estado de navegación. El cierre espera también al historial del chat. Una escritura fallida conserva el estado pendiente para reintentar mientras el servidor siga vivo. Ver `docs/sprints/performance.md`.
 - Cabecera: máximo seis accesos visibles (Inicio, Documento, Buscar, Exportar, tema claro/oscuro `app/ThemeToggle.tsx` y «…»); el resto en `app/HeaderActions.tsx`. No reintroducir una fila de acciones permanentes. Diálogos de documento/colaboración se montan fuera de los menús.
 - Cada panel lateral se cierra desde su propia cabecera y se reabre en el mismo borde del lienzo (`ui/PanelToggle.tsx`). El primer botón de Herramientas (`canvas/PanelsToggle.tsx`) y ⌘\\ controlan ambos paneles. Abrir una función muestra solo su panel y conserva el documento y los borradores.
+- En Selección y Escala, el minimapa deja pasar el puntero a los tiradores superpuestos y conserva su posición. La ayuda de página vacía reserva espacio para herramientas y reglas. Regresión en `scripts/qa-canvas-drag.ts --overview`. Ver `docs/sprints/sprint-06-editor.md`.
 - `state/recentDocuments.ts` guarda historial local confirmado, no registra la precarga detrás de Inicio. No confundir `openedAt` local con `updatedAt` del archivo.
 - `services/createDocument.ts` espera identidad confirmada; respuesta perdida queda incierta y nunca se reenvía automáticamente. Inicio consulta el resumen local del índice. El catálogo de kits y las librerías publicadas se solicitan al entrar en Sistemas.
 - Al crear un proyecto con kit, `DocStore.create` conserva la plantilla en la primera página y abre la segunda vacía desde el primer snapshot. No añadas páginas a las descargas, a los documentos existentes ni al ejemplo de arranque. En Librerías solo se montan las miniaturas cercanas al área visible. Verifica con `scripts/check-kit-startup.ts`.
@@ -27,6 +31,16 @@ Stack: TypeScript estricto · React 19 · Tailwind v4 · zustand · Vite · Node
 - Previews de Inicio: `server/api/homePreview.ts` es solo editor, con proyección acotada y CSP/sandbox sin scripts/red. No abrir documentos para obtener miniaturas ni importar todo el catálogo de kits al arranque. `DocumentPreview` libera iframes fuera de vista; no quitar límites de tablas/gráficos/vectores ni ampliar el allowlist HTML general.
 - Evidencia: `docs/design/workspace-verification.md` y `docs/design/home-gallery.md`; nativo conserva fixtures y perfiles aislados.
 
+## Vista lejana y arranque del MCP
+
+- A zoom ≤10 %, solo compactar ramas fijas, libres y recortadas con filas uniformes o rectángulos opacos compatibles. Mantener el árbol individual para edición, recuadro, captura, presencia dirigida y exportación. El interruptor `jav.overviewDetail` permite volver al render anterior. Ver `docs/sprints/performance.md` y `docs/sprints/sprint-06-editor.md`.
+- `npm start` prepara el MCP web verificado para los turnos locales. DEV y el registro externo conservan fuentes. Cada participante conserva su proceso, firma y permisos. El escritorio usa su paquete independiente. Ver `docs/sprints/agents-chat.md` y `docs/sprints/sprint-07-distribution.md`.
+
+## Pegado desde Pen
+
+- `pen:paste` confirma una raíz de hasta 10.000 capas y 64 niveles por el WebSocket del editor. Conservar la validación de `applyOps`, la comprobación de tamaño en disco y un solo Deshacer. Los límites de Figma, los lotes normales, el MCP y la captura web siguen independientes.
+- `pen:images` aplica únicamente recursos elegidos por la persona sobre la revisión vigente. Nunca ejecutar scripts, shaders ni rutas del portapapeles. Los avisos de éxito requieren confirmación del servidor. Ver `docs/sprints/editor-features.md` y `tests/server/editor/penMessages.test.ts`.
+
 ## Integración en GitHub
 
 Para contribuir a `main`, abre un PR y comprueba `Required CI`. Exige la suite completa, la auditoría de dependencias y workflows, el paquete macOS y las pruebas de navegador. Mantén los cuatro trabajos como dependencias directas y conserva la verificación de resultados omitidos y cancelados. Consulta [la guía de contribución](CONTRIBUTING.md).
@@ -36,7 +50,8 @@ Para contribuir a `main`, abre un PR y comprueba `Required CI`. Exige la suite c
 | Comando | Qué hace |
 |---|---|
 | `npm run dev` | Servidor (4573, se recarga solo) + Vite (http://localhost:5173, proxy a 4573). |
-| `npm start` | Compila el editor y lo sirve en http://localhost:4573. |
+| `npm start` | Compila el editor, prepara el MCP web y sirve en http://localhost:4573. |
+| `npm run build` | Compila el editor y genera `build/mcp.mjs` sin arrancar la aplicación. |
 | `npm test` | Todas las pruebas (`tests/**/*.test.ts`), incluidas las de arquitectura. |
 | `npm run typecheck` | `tsc --noEmit` sobre `src/`, `tests/`, `desktop/` y todo `scripts/` (un script nuevo entra solo). Los scripts que abren puertos los comprueban con `scripts/safePorts.ts`; los estados de capturas comparten el tipo `Page` de `scripts/shots/page.ts`. |
 | `npm run models:bg` | Descarga y verifica el modelo U²-Netp de «Quitar fondo» en `JAV_MODELS_DIR` o `~/.jav-design/models`; paso explícito, no al arrancar el editor. |
@@ -118,6 +133,20 @@ Dependencias permitidas:
 
 ### Chat de agentes (resumen)
 
+La suscripción `timeline: 1` junto a `scans: 1` conserva actividad efímera por apertura y repone solo lecturas vigentes. Límite de 200 eventos y 1 MiB por sincronización. No incluir argumentos ni respuestas. La correlación de lote y recepción requiere `JAV_AGENT_TRACE=1` y `jav.agentTrace` local. Ver `docs/sprints/agents-chat.md`.
+
+Mostrar la ruta de revisión del borrador, del plan y de cada mensaje en cola según sus propios ajustes. `criticProvider: "same"` prohíbe cruzar proveedor. No reenviar historial, aprobar planes ni consumir colas de API con destino sin verificar. Ver `docs/sprints/sprint-07-distribution.md`.
+
+El editor negocia `scans: 1` en `doc:subscribe`. Solo la fase activa de una lectura autorizada anima su destino. Usar el snapshot, la página y el id de llamada, sin deducir actividad del texto. La referencia de turno del MCP es solo para correlación. Los equipos distinguen ámbito, lectura, espera y commit real. El contexto acotado por tarea se activa solo con `JAV_TEAM_CONTEXT=scope`. Ver `docs/sprints/sprint-16-teams.md` y `docs/sprints/agents-chat.md`.
+
+La presencia de MCP externos usa `presenceKey` por proceso. La etiqueta, el número local de homónimos y el UUID visual nunca conceden permisos. El plan de equipo conserva `planRound` cuando hay una nueva planificación. Contar entregas y aprobaciones por separado. Ver `docs/sprints/sprint-16-teams.md`.
+
+Para el compositor, solo se puede reutilizar el PNG rápido de una selección estable durante 10 s, con una única entrada de hasta 5 MiB. Si cambia el destino, la revisión o la edición provisional, cancelar y conservar el borrador. Ver `docs/sprints/agents-chat.md` y `docs/sprints/performance.md`.
+
+`TurnDiagnostics` y `createSendDiagnostics` aceptan trazas locales optativas con `{ trace: true }`. Mantener los relojes independientes, el límite de 200 eventos y la comprobación de la llamada y revisión exactas antes de declarar un cambio visible. La traza adicional del lote y el diagnóstico del envío normal conservan identificadores independientes.
+
+Para detener un CLI se supervisa la instancia del hijo hasta el cierre de sus canales. La escalada POSIX está limitada a su propio grupo vigente. El apagado espera `AgentRunner.shutdown()` y guarda los documentos aunque falte confirmación. El plazo opcional de silencio `JAV_CLI_INACTIVITY_MS` está deshabilitado por defecto. Ver `docs/sprints/agents-chat.md`.
+
 El compositor activa el diagnóstico local del envío normal. Distingue la primera respuesta del primer cambio visible. Correlaciona el turno y la llamada con la revisión exacta y la ventana de origen, sin restar relojes de procesos distintos. Verifica con `scripts/benchmark-first-frame.ts --mode matrix` y un CLI simulado.
 
 Para una sola raíz con el encargo resuelto, agrupa secciones compatibles. Mantén capturas de detalle cuando hagan falta. En cada ronda el Diseñador y el Crítico solicitan por separado la captura y la auditoría de raíz. El servidor puede reutilizar los resultados completos si siguen vigentes en la misma ventana y con idéntico alcance. Consulta `docs/agents/delivery-verification.md`.
@@ -129,6 +158,8 @@ Entrega del frame al proyecto. `jav_get_design_context` usa `server/api/designCo
 `AgentRunner` lanza Claude Code o Codex con el MCP de Jav; `toolsFor` decide las herramientas por turno a partir del catálogo `core/agents/tools.ts`; `mcp.ts` solo registra nombres del catálogo y `tests/server/mcp.catalog.test.ts` exige que coincidan. Una herramienta nueva se declara primero en el catálogo. Detalle del chat, grupos, variantes, cola, skills y deshacer por encargo: `docs/sprints/agents-chat.md`.
 
 Colas, checkpoints y orquestación se recuperan desde archivos privados; restaurar nunca relanza procesos. `jav_recover_agents` es externo (tier spawn), y la persona recupera desde la barra del grupo. Resultados inciertos nunca se reproducen automáticamente. Los checkpoints no se publican hacia el editor salvo sus resúmenes. Política de diseño contextual y benchmark versionado: `docs/agents/contextual-design.md` y `docs/agents/benchmark.md`; las notas del Crítico siguen siendo subjetivas.
+
+Equipos guardados en `.teams/` validan mensajes y checkpoints. Un registro ilegible o inválido queda aislado, conserva su plaza y requiere recuperación manual. Mantener el original y las intenciones inciertas sin sobrescribir. Ver `docs/sprints/sprint-16-teams.md`.
 
 La comprobación de entrega se alimenta del RPC y de commits reales, no del texto del agente: capturas/auditorías deben corresponder a las raíces modificadas y a la revisión vigente (`docs/agents/delivery-verification.md`). Una propuesta temporal nunca cuenta como evidencia del documento aplicado. `jav_preview_design` es exclusivo de trabajadores de equipo vigentes: clona, valida propiedad y renderiza HTML estático en Chrome aislado sin red ni scripts; no confirma ops ni cambia selección/historial. Límites y contratos en `docs/sprints/sprint-16-teams.md`.
 

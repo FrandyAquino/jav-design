@@ -19,7 +19,7 @@ import { applyPick, firstActive, moveActive, pickable, slashKeyAction, slashToke
 import type { useGroupLaunch } from "./useGroupLaunch.ts";
 import type { LaunchDraft } from "./launchModel.ts";
 import type { ComposerThread } from './composerThread.ts';
-import { sendContextProblem } from "./sendContext.ts";
+import { sendContextProblem, watchCaptureContext } from "./sendContext.ts";
 import { sendDiagnostics } from '../../services/sendDiagnostics.ts';
 import { settleCropBeforeSend } from "../../state/cropSendConfirm.ts";
 
@@ -187,16 +187,19 @@ export function useComposerSend(o: {
       const ref = `unsent-${crypto.randomUUID()}`;
       holdDelivery({ ref, tray: sent.tray, threadId: threadId ?? undefined, payload: { text: prompt, skill: chip, items: sent.items } });
       deliveries.reject(ref, message);
+      // Si la bandeja admitió la recuperación inmediata ya no hay una tarjeta de rechazo.
+      if (!deliveries.getSnapshot().some(entry => entry.ref === ref)) showError(message);
     };
     let shot = null;
     if (capture.capture && !deck) {
+      const context = watchCaptureContext(destination);
       setCapturingTray(sent.tray);
       try {
         await paintSendFeedback();
-        const problem = sendContextProblem(destination, useEditor.getState(), prefs.withSelection);
-        if (problem) { preserveUnsent(problem); return; }
-        shot = await captureForSend(sent.tray, SELECTION_CAPTURE_MS, sendRef);
+        if (!context.signal.aborted) shot = await captureForSend(sent.tray, SELECTION_CAPTURE_MS, sendRef, context.signal);
+        if (context.signal.aborted) { preserveUnsent(context.signal.reason.message); return; }
       } finally {
+        context.dispose();
         setCapturingTray(null);
       }
     }

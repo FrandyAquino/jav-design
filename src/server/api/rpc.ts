@@ -12,16 +12,18 @@ import { materializeSite } from "../export/site.ts";
 import type { EmbeddedFonts } from "../export/embeddedFonts.ts";
 import type { CacheOnlyFonts } from "../storage/fontCache.ts";
 import { createCommentsRpc } from "./commentsRpc.ts";
+import { PEN_CONVERT_LIMITS } from "../../core/pen/penLimits.ts";
 import { createAuditRpc } from "./auditRpc.ts";
 import { createReferenceRpc } from "./referenceRpc.ts";
 import { DELIVERY_REPLAY, type DeliveryReplay } from "./deliveryCall.ts";
 import { createCreativeRpc } from "./creativeRpc.ts";
 import { PrototypeLinksSchema, prototypeFrames } from "../../core/model/prototype.ts";
 import { exportPrototypeHtml } from "../../core/export/prototypeHtml.ts";
+import { READ_PRESENCE, type ReadContext } from "./readPresence.ts";
 import { isNodeIdParam } from "../../core/model/safe.ts";
 import { createDeckRpc } from "./decksRpc.ts";
 import { foldText } from "../../core/model/text.ts";
-import { BATCH_WEB_IMPORT, WebFontConflict, BATCH_GUARD, BATCH_LANE, BATCH_RESULT_GUARD, LANE_PARAM_MESSAGE, laneMaxCreated, type BatchLane, type WebImportBatch } from "./batchGuard.ts";
+import { BATCH_WEB_IMPORT, PEN_COMMIT, WebFontConflict, BATCH_GUARD, BATCH_LANE, BATCH_RESULT_GUARD, LANE_PARAM_MESSAGE, laneMaxCreated, type BatchLane, type WebImportBatch } from "./batchGuard.ts";
 import { createHash } from "node:crypto";
 import { createHomePreviewRpc } from "./homePreview.ts";
 import { exportHtml } from "../../core/export/exportHtml.ts";
@@ -112,7 +114,7 @@ export interface ScreenshotRequest {
 /** Aviso cuando `expand: true` no aplica (sin `id` o con `context`); el editor no lo ve porque no se le reenvía. */
 export const EXPAND_IGNORED = "expand solo se aplica con id y context 0; se ignoró";
 
-type Params = Record<string, unknown> & { [EDITOR_CONTEXT]?: EditorContextScope; [BATCH_GUARD]?: (doc: JavDocument) => void; [BATCH_RESULT_GUARD]?: (before:JavDocument, after:JavDocument) => Promise<void> | void; [BATCH_LANE]?: BatchLane; [BATCH_WEB_IMPORT]?: WebImportBatch; [PPTX_ABORT]?: AbortSignal; [CODE_ABORT]?: AbortSignal; [DELIVERY_REPLAY]?: DeliveryReplay };
+type Params = Record<string, unknown> & { [READ_PRESENCE]?: ReadContext; [EDITOR_CONTEXT]?: EditorContextScope; [BATCH_GUARD]?: (doc: JavDocument) => void; [BATCH_RESULT_GUARD]?: (before:JavDocument, after:JavDocument) => Promise<void> | void; [BATCH_LANE]?: BatchLane; [PEN_COMMIT]?: () => void; [BATCH_WEB_IMPORT]?: WebImportBatch; [PPTX_ABORT]?: AbortSignal; [CODE_ABORT]?: AbortSignal; [DELIVERY_REPLAY]?: DeliveryReplay };
 type Handler = (params: Params) => Promise<unknown>;
 
 const str = (v: unknown, name: string): string => {
@@ -572,6 +574,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     if (expand) payload.expand = true;
     if (format) payload.format = format;
     if (agent) {
+      p[READ_PRESENCE]?.begin({ doc, docId: source, pageId: page.id, ids: id ? [id] : [] });
       const reused = p[DELIVERY_REPLAY]?.() as Record<string, unknown> | undefined;
       if (reused) return { result: reused };
       payload.documentHash = createHash("sha256").update(pptxDocumentJson(doc)).digest("hex");
@@ -582,7 +585,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     // Las páginas grandes requieren clonar y rasterizar el árbol completo, aunque el lienzo esté virtualizado.
     let nodes = 0;
     walk(page.children, () => { nodes++; });
-    const shot = await bridge.request("screenshot", payload, nodes > 10_000 ? 120_000 : 20_000, undefined, scopeOf(p)?.windowId);
+    const shot = await bridge.request("screenshot", payload, nodes > 10_000 ? 120_000 : 20_000, p[READ_PRESENCE]?.signal, scopeOf(p)?.windowId);
     if (!shot || typeof shot !== "object" || Array.isArray(shot)) throw new Error("el editor no devolvió una captura");
     if (store.active !== source) throw new Error("se cambió de documento durante la captura");
     // `page` de la página capturada, para el texto del MCP («página «X»: {w}×{h}px»).
@@ -863,7 +866,12 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
         if (ids?.length !== 1 || !isNodeIdParam(ids[0])) throw new Error('dataRead requiere un único id de nodo válido');
         const node = p.resolveInstances ? findResolved(doc, ids[0]) : (locate(doc, ids[0])?.node ?? findResolved(doc, ids[0]));
         if (!node) throw new Error('El nodo no existe');
-        return readNodeData(node, p.dataRead);
+        const result = readNodeData(node, p.dataRead);
+        p[READ_PRESENCE]?.begin({ doc, docId: id, pageId: page.id, ids });
+        return result;
+      }
+      if (!ids || ids.every(value => typeof value === "string")) {
+        p[READ_PRESENCE]?.begin({ doc, docId: id, pageId: page.id, ids: ids ?? [] });
       }
       if (detailOf(p.detail) === "concise") {
         const budget = conciseBudget();
@@ -897,6 +905,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       // Con type, query puede ir vacía: «todas las imágenes» es una búsqueda legítima.
       const q = (type && (p.query === undefined || p.query === "") ? "" : str(p.query, "query")).toLowerCase();
       const pages = p.page === "*" ? doc.pages : [pageFor(doc, id, p)];
+      p[READ_PRESENCE]?.begin({ doc, docId: id, pageId: pages.length === 1 ? pages[0]?.id : undefined, ids: [] });
       const hits: { id: string; type: string; name?: string; text?: string; parent: string | null; page: string }[] = [];
       for (const page of pages) {
         walk(page.children, (n, parent) => {
@@ -911,7 +920,8 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     async batch(p) {
       // Spec 066 · D7: el carril solo llega como símbolo (llamadas internas); la clave de texto nunca lo activa.
       if (Object.hasOwn(p, "lane")) throw new Error(LANE_PARAM_MESSAGE);
-      const maxCreated = laneMaxCreated(p[BATCH_LANE]);
+      const pen = p[PEN_COMMIT];
+      const maxCreated = pen ? PEN_CONVERT_LIMITS.maxNodes : laneMaxCreated(p[BATCH_LANE]);
       refuseReadOnly(p);
       const id = docId(p);
       const agent = signatureOf(p);
@@ -964,7 +974,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
           summary: intent + feedSummary(result.doc, result.entries, result.bindings),
           nodeIds: effective,
           pageId: feedPage(result.doc, effective, result.pages, page.id),
-        }, web?.signal, web?.assertCurrent, web?.verifySelection);
+        }, web?.signal, pen ?? web?.assertCurrent, web?.verifySelection);
         if (!committed) throw new Error("El documento cambió antes de confirmar el lote.");
         const warnings = [...varWarnings, ...result.warnings, ...fontWarnings(result.doc, ops), ...fillOnTextWarnings(result.doc, ops)];
         return { summary, created, bindings: result.bindings, changed: result.changed, warnings, pages: result.pages,

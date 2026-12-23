@@ -1,0 +1,34 @@
+{
+  "provider": "fixture",
+  "transport": "MCP stdio",
+  "proof": {
+    "ref": "b38b955d-797d-485f-ad39-5447c79a37e2",
+    "threadId": "tmxzhptso",
+    "turnId": "a473a0b9-a4f3-4370-93fe-9ee3441a4f3d",
+    "participantId": "tmxzhptso",
+    "elapsedMs": 505,
+    "toolCallId": "619efcb72315ec38613b82df690f2046bad608a2344c509c40848e1c23081447",
+    "documentKey": "72763c81-7b0d-4c01-9f3f-7bf2d597d0db",
+    "revision": 1,
+    "phase": "commit",
+    "clock": "server"
+  },
+  "received": [
+    {
+      "ref": "b38b955d-797d-485f-ad39-5447c79a37e2",
+      "threadId": "tmxzhptso",
+      "turnId": "a473a0b9-a4f3-4370-93fe-9ee3441a4f3d",
+      "participantId": "tmxzhptso",
+      "elapsedMs": 508,
+      "toolCallId": "619efcb72315ec38613b82df690f2046bad608a2344c509c40848e1c23081447",
+      "documentKey": "72763c81-7b0d-4c01-9f3f-7bf2d597d0db",
+      "revision": 1,
+      "phase": "received",
+      "clock": "editor"
+    }
+  ],
+  "inserted": [
+    "traced"
+  ],
+  "frameObserved": false
+}

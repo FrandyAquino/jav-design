@@ -1,11 +1,12 @@
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import type { JavNode } from "../../../core/model/types.ts";
-import { attachCanvas, mountRequest, publishMeasuredBoxes, reportMounted, subscribeMount, virtualizationEnabled } from "../../lib/canvasMount.ts";
+import { attachCanvas, mountRequest, overviewEnabled, publishMeasuredBoxes, reportMounted, subscribeMount, virtualizationEnabled } from "../../lib/canvasMount.ts";
 import { getAssets, subscribeAssets } from "../../state/assets.ts";
 import { useResponsive } from "../../state/responsive.ts";
 import { useEditor } from "../../state/store.ts";
 import { createGroupZonesSelector } from "./agentColors.ts";
 import { LIVE_MS } from "./AgentPresence.tsx";
+import { OVERVIEW_ZOOM, largePage } from "./overviewModel.ts";
 import { measureRoot } from "./cullMeasure.ts";
 import {
   createInteractionPins,
@@ -41,7 +42,7 @@ const fontsSettled = () => typeof document === "undefined" || !document.fonts ||
  * Raíces de la página que se montan (Sprint 7 · requisito 8). `null` = todas (culling apagado). Las montadas sin
  * caja válida se miden tras pintar; las fijadas por una interacción, la presencia o una captura no se desmontan.
  */
-export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, roots: readonly JavNode[]): ReadonlySet<string> | null {
+export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, roots: readonly JavNode[], allowOverview: boolean, marqueeScope?: string | null) {
   const enabled = useMemo(virtualizationEnabled, []);
   const doc = useEditor((s) => s.doc);
   const docId = useEditor((s) => s.docId);
@@ -58,7 +59,7 @@ export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, ro
   const zones = useEditor(selectZones);
   const request = useSyncExternalStore(subscribeMount, mountRequest);
   const assets = useSyncExternalStore(subscribeAssets, getAssets);
-  const [size, setSize] = useState({ w: 0, h: 0 });
+  const [size, setSize] = useState<{ w: number; h: number; docId: string; pageId: string } | null>(null);
   const [settled, setSettled] = useState(fontsSettled);
   // Cambia cuando se mide algo o caduca una caja: vuelve a decidir.
   const [tick, setTick] = useState(0);
@@ -75,12 +76,15 @@ export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, ro
   useLayoutEffect(() => {
     const vp = viewportRef.current;
     if (!vp) return;
-    const read = () => setSize((s) => (s.w === vp.clientWidth && s.h === vp.clientHeight ? s : { w: vp.clientWidth, h: vp.clientHeight }));
+    const read = () => {
+      const w = vp.clientWidth, h = vp.clientHeight;
+      setSize(s => s?.docId === docId && s.pageId === pageId && s.w === w && s.h === h ? s : { w, h, docId, pageId });
+    };
     read();
     const ro = new ResizeObserver(read);
     ro.observe(vp);
     return () => ro.disconnect();
-  }, [viewportRef]);
+  }, [viewportRef, docId, pageId]);
 
   // Una fuente que carga cambia el ancho de los textos que la usan: sus cajas caducan (y se vuelven a medir).
   useLayoutEffect(() => {
@@ -123,6 +127,8 @@ export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, ro
       const r = id ? rootIdOf(rootOf, id) : undefined;
       if (r) out.add(r);
     };
+    // Al retraer el recuadro la selección puede quedar vacía mientras el gesto sigue midiendo hermanos.
+    add(marqueeScope);
     add(editingText);
     add(cropId);
     add(pathEditId);
@@ -136,7 +142,7 @@ export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, ro
     }
     request.ids.forEach(add);
     return out;
-  }, [rootOf, editingText, cropId, pathEditId, patches, presence, presenceClock, zones, docId, assets, request]);
+  }, [rootOf, marqueeScope, editingText, cropId, pathEditId, patches, presence, presenceClock, zones, docId, assets, request]);
 
   // Reloj de la presencia: avanza cuando caduca la próxima viva (una nueva llega con `at` posterior: ya está viva).
   useLayoutEffect(() => {
@@ -157,9 +163,12 @@ export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, ro
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, doc, roots, byId, settled, tick, previewRoot]);
 
-  const inner = useMemo(() => viewBox(camera, size.w, size.h, INNER_MARGIN), [camera, size]);
-  // Seleccionar o pasar por encima de lo que ya se ve no cambia el montaje: el lienzo no vuelve a renderizar (F6).
-  const interactionPins = useMemo(createInteractionPins, []);
+  const inner = useMemo(() => viewBox(camera, size?.w ?? 0, size?.h ?? 0, INNER_MARGIN), [camera, size]);
+  const detailEnabled = useMemo(overviewEnabled, []);
+  const overview = enabled && detailEnabled && allowOverview && camera.zoom <= OVERVIEW_ZOOM &&
+    !request.full && request.regions.length === 0;
+  // Con detalle normal ni hover ni selección de una raíz ya visible cambian el montaje (F6).
+  const interactionPins = useMemo(() => createInteractionPins(overview), [overview]);
   const interactionKey = useEditor((s) => (enabled && doc ? interactionPins(s.selection, s.hover, rootOf, geometry.bounds, geometry.keep, inner) : ""));
   const pinned = useMemo(() => {
     const ids = interactionPinIds(interactionKey);
@@ -167,14 +176,19 @@ export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, ro
   }, [basePinned, interactionKey]);
 
   const mounted = useMemo((): ReadonlySet<string> | null => {
-    if (!enabled || !doc || request.full || size.w === 0 || size.h === 0) return null;
+    if (!enabled || !doc || request.full) return null;
+    // El layout effect mide antes de la primera pintura. No montar miles de raíces de paso
+    // cuando todavía no hay tamaño. Una solicitud explícita sí debe resolverse en este commit.
+    const first = !size || size.docId !== docId || size.pageId !== pageId;
+    if (first && detailEnabled && typeof window !== "undefined" && largePage(roots) && !request.ids.size && !request.regions.length) return pinned;
+    if (!size || !size.w || !size.h) return null;
     return mountedRoots({
       roots, bounds: geometry.bounds, keep: geometry.keep, pinned, inner,
       outer: viewBox(camera, size.w, size.h, OUTER_MARGIN),
       regions: request.regions,
       previous: previous.current,
     });
-  }, [enabled, doc, roots, geometry, pinned, inner, camera, size, request]);
+  }, [enabled, detailEnabled, doc, docId, pageId, roots, geometry, pinned, inner, camera, size, request]);
 
   // Lo último pintado: la medida diferida lee esto, nunca el estado de un render todavía sin confirmar.
   const latest = useRef({ doc, roots, byId, rootOf, patches, previewRoot });
@@ -267,5 +281,5 @@ export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, ro
     reportMounted(request.version);
   });
 
-  return mounted;
+  return { mounted, overview, pinned };
 }

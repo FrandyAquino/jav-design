@@ -15,5 +15,11 @@
 .roots { display: flex; flex-direction: column; gap: 2px; padding-left: 8px; }
 .root { color: var(--shell-muted); }
 .pageName:hover, .root:hover { color: var(--shell-accent); }
+/* En selección y escala se pinta la caja orientada de los tiradores delante del mapa.
+   Solo sus tiradores aceptan el puntero. El resto de la caja deja navegar y plegar el mapa. */
+@container (width > 460px) {
+  :global(:is([data-jav-tool="select"], [data-jav-tool="scale"]) > div:has(> [data-jav-size-pill])) ~ .overview { z-index: 1; }
+  :global(:is([data-jav-tool="select"], [data-jav-tool="scale"]) [data-jav-size-pill]) + div:has(> :global([data-jav-handle])) { z-index: 2; }
+}
 /* Lienzo estrecho (paneles abiertos en ventana pequeña): el zoom (76–184 px) y el minimapa no caben juntos. */
 @container (max-width: 460px) { .overview { display: none; } }

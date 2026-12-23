@@ -1156,7 +1156,12 @@ export class DocStore extends EventEmitter {
       try {
         tx = await this.persistHistory(id, head, snapshot, hash, undo, redo, mutate);
       } catch (err) {
-        if (mutate) throw err;
+        if (mutate) {
+          // La versión no se preparó y ni siquiera intentamos publicar el documento.
+          // Devolverle el autoguardado que versionWrite suspendió.
+          if (this.dirty.has(id) && !this.removing.has(id)) this.scheduleSave(id);
+          throw err;
+        }
         console.error(`[jav] no se pudo guardar el historial de ${id}:`, err);
       }
       await this.publishDoc(id, text, hash, tx);
@@ -1804,17 +1809,51 @@ export class DocStore extends EventEmitter {
   }
 
   async flush() {
-    // Cada borrado en curso decide antes: si termina no queda nada que guardar; si falla, lo pendiente se guarda aquí.
-    await Promise.all([...this.removals.values()].map((r) => r.catch(() => {})));
+    const failures = new Map<string, Error>();
+    const observe = async (id: string, writing: Promise<void>) => {
+      try {
+        await writing;
+      } catch (cause) {
+        failures.set(id, new Error(`${id}: ${cause instanceof Error ? cause.message : String(cause)}`, { cause }));
+      }
+    };
+    const waitForWrites = () => Promise.all(Array.from(this.writes, ([id, writing]) => observe(id, writing)));
+    // Cada id tiene como máximo un guardado pendiente además de la escritura ya en curso.
+    // Un reloj nuevo se ocupa de las ediciones que lleguen después de esta llamada.
+    const pending = [...this.dirty];
+    const scheduled = new Set([...this.saveTimers.keys(), ...this.removing]);
     for (const timer of this.saveTimers.values()) clearTimeout(timer);
     this.saveTimers.clear();
     this.trace?.(`[jav] flush: pendientes [${[...this.dirty].join(", ")}], en curso [${[...this.writes.keys()].join(", ")}]`);
-    for (const id of this.dirty) {
+    // Un borrado fallido rearma el reloj; uno confirmado retira el id de dirty.
+    await Promise.all([waitForWrites(), Promise.allSettled(this.removals.values())]);
+    const drain = async (id: string) => {
+      const removal = this.removals.get(id);
+      if (removal) await removal.catch(() => {});
+      // Otro flush pudo tomar esta revisión mientras esperábamos los borrados.
+      const current = this.writes.get(id);
+      if (current) await observe(id, current);
+      // Solo un guardado todavía pendiente (otra edición o la preparación fallida
+      // de una versión) justifica escribir después de un rechazo.
+      if (failures.has(id) && !this.saveTimers.has(id) && (current || !scheduled.has(id))) return;
       const doc = this.docs.get(id);
-      if (doc && !this.removing.has(id)) await this.write(id, doc);
+      if (doc && this.dirty.has(id) && !this.removing.has(id)) {
+        clearTimeout(this.saveTimers.get(id));
+        this.saveTimers.delete(id);
+        await observe(id, this.write(id, doc));
+      }
+    };
+    // Cada archivo tiene su propia cola. Solapar de dos en dos limita la memoria de las
+    // instantáneas y evita sumar toda la latencia de sincronización de documentos independientes.
+    for (let i = 0; i < pending.length; i += 2) {
+      await Promise.all(pending.slice(i, i + 2).map(drain));
     }
-    await Promise.all(this.writes.values());
+    await waitForWrites();
     await this.stateWrite;
+    if (failures.size) {
+      const errors = [...failures.values()];
+      throw new AggregateError(errors, errors.map(e => e.message).join("; "));
+    }
   }
 }
 

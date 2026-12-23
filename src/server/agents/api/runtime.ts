@@ -2,6 +2,7 @@
 // de `http.ts`, el MCP de Jav por stdio (`mcpTools.ts`) y la conversación acotada por hilo y rol. Recibe todo
 // inyectado (perfiles, conversaciones, red, MCP): `main.ts` lo compone y las pruebas lo sustituyen. Nada de lo que
 // escribe a la conversación, a los eventos o a un error lleva la clave (`redactSecrets`).
+import { createHash } from "node:crypto";
 import { profileUsable, kindInfo, DEFAULT_MAX_OUTPUT, type ApiProfileView } from "../../../core/agents/apiProfiles.ts";
 import { adapterFor, redactSecrets } from "../../../core/agents/api/index.ts";
 import { createSseParser } from "../../../core/agents/api/sse.ts";
@@ -45,6 +46,9 @@ export const API_LIMITS = {
 } as const;
 
 export const API_TEXT = {
+  missingPlan: "No se puede verificar la sesión de este plan. Descártalo y solicita uno nuevo.",
+  missingQueueTarget: "El mensaje anterior no tiene destino verificable. Retíralo de la cola y revisa el perfil antes de enviarlo.",
+  changedTarget: "Cambió el destino o modelo de la API. Revisa el perfil antes de volver a enviar.",
   missingProfile: "Ese proveedor por API ya no existe; elige otro en el menú de modelo o configúralo en Proveedores por API.",
   noProfiles: "No hay proveedores por API configurados. Añade uno en el menú de modelo › Proveedores por API.",
   missingKey: "A este proveedor le falta la clave. Añádela en Proveedores por API.",
@@ -75,6 +79,8 @@ export interface ApiTurnInput {
   role: AgentRole;
   /** Id del perfil (`settings.model`); "" = el primero utilizable. */
   profileId: string;
+  apiTarget?: string;
+  requirePlanSession?: boolean;
   /** Conversación a continuar (`thread.sessions[rol]`). */
   session?: string;
   system: string;
@@ -133,6 +139,11 @@ function httpMessage(err: ApiHttpError, secrets: readonly (string | null)[]): st
   return `el proveedor respondió HTTP ${err.status}${hint}${detail ? `: ${detail}` : ""}`;
 }
 
+/** La etiqueta y la rotación de clave no cambian el destinatario del historial. */
+export function apiTargetOf(profile: Pick<ApiProfileView, "kind" | "baseUrl" | "model">) {
+  return createHash("sha256").update(JSON.stringify([profile.kind, profile.baseUrl, profile.model])).digest("hex");
+}
+
 export function createApiRuntime(o: ApiRuntimeOptions): ApiRuntime {
   const limits = { ...API_LIMITS, ...o.limits };
 
@@ -148,6 +159,8 @@ export function createApiRuntime(o: ApiRuntimeOptions): ApiRuntime {
     const resolved = o.profiles.resolve(id);
     if (!resolved) throw new ApiTurnError(API_TEXT.missingProfile);
     const { profile, key } = resolved;
+    const apiTarget = apiTargetOf(profile);
+    if (input.apiTarget && input.apiTarget !== apiTarget) throw new ApiTurnError(API_TEXT.changedTarget);
     const view = o.profiles.list().find((p) => p.id === id);
     if (!view || !profileUsable(view)) throw new ApiTurnError(API_TEXT.missingKey);
     const secrets = [key];
@@ -164,6 +177,9 @@ export function createApiRuntime(o: ApiRuntimeOptions): ApiRuntime {
       }
     }
 
+    const compatible = conv && conv.protocol === protocol && conv.profileId === profile.id && conv.apiTarget === apiTarget;
+    if (input.requirePlanSession && (!compatible || !conv?.turns.length)) throw new ApiTurnError(API_TEXT.missingPlan);
+
     // Reloj del turno y parada de la persona en una sola señal.
     const turn = new AbortController();
     const timer = setTimeout(() => turn.abort(new ApiTurnError(API_TEXT.turnTime)), limits.turnMs);
@@ -174,8 +190,8 @@ export function createApiRuntime(o: ApiRuntimeOptions): ApiRuntime {
     const aborted = () => (signal.reason instanceof ApiTurnError ? signal.reason : new ApiTurnError(API_TEXT.canceled));
 
     // Otro perfil u otro protocolo: los bloques opacos de uno no valen en otro, se empieza una conversación nueva.
-    if (!conv || conv.protocol !== protocol || conv.profileId !== profile.id) {
-      conv = { id: newConversationId(), protocol, profileId: profile.id, model: profile.model, turns: [] };
+    if (!conv || !compatible) {
+      conv = { id: newConversationId(), protocol, profileId: profile.id, apiTarget, model: profile.model, turns: [] };
       emit({ type: "session", id: conv.id });
     }
     conv.model = profile.model;

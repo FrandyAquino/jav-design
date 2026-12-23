@@ -1,0 +1,59 @@
+{
+  "base": "35f38d9a0b088f6a8fb4cdfcd05962e6bec0d2a2",
+  "files": {
+    "scripts/qa-canvas-drag.ts": "2cd3373fdee5ece9737974430349f83420f65f71230df9bac7894d0b3ff45657",
+    "src/core/agents/teamState.ts": "bd12b488a95c2a48dc2c1dcdb58e7dc0b67140c0ad14e2636d2d7c91a7828f35",
+    "src/editor/features/canvas/CanvasEmpty.module.css": "277ef6733432e1b876fec296a4812f3923b9967f99ee644a3a0ab917dedf2846",
+    "src/editor/features/canvas/CanvasEmpty.tsx": "5644777da0ac1fb40be27510e1edbae0086b6a2b78ca5ce10665cbb5d4384196",
+    "src/editor/features/overview/DocumentOverview.module.css": "a20daf3ff00b15e01d004c1f2f19b336427343996da617f0c950b3c768684f9d",
+    "src/server/agents/teamExecution.ts": "e64ea1ad457a9bceb3019d9a4efd60738b9eb446ed5f3d45cd9cd8f10574112f",
+    "src/server/agents/teamRuntime.ts": "6a830d117be3269d0cefe831b425af6a55cfc98a865971934c12918d35c6ee2c",
+    "src/server/agents/teamStorage.ts": "5581e71785dd78f87a083adadc34b5f06c44ff54e849a5f470afddab06b656e4",
+    "src/server/main.ts": "637057b341dfe34b45adf85f81faea7482e4b3cd078e4483c6a29ab57456dc79",
+    "src/server/storage/documents.ts": "89cb8a00085ab33f3a21dc0ddb68298c8a00b5a2eed1e969c84d74cacfe14eff",
+    "tests/server/agents/teamRuntime.test.ts": "3b21c628f6bf476bc948a25b6f60cd3d9b29ee5d0c90f91455284e12fd992e13",
+    "tests/server/storage/documents.test.ts": "b23c2d2f3b984ac6e61c030f9df6c82e8b2f11374693b8c27f58ca3a254508fa"
+  },
+  "checks": {
+    "target.log": [
+      "ℹ tests 134",
+      "ℹ pass 134",
+      "ℹ fail 0",
+      "ℹ cancelled 0",
+      "ℹ skipped 0",
+      "ℹ duration_ms 30122.996208"
+    ],
+    "target2.log": [
+      "ℹ tests 35",
+      "ℹ pass 35",
+      "ℹ fail 0",
+      "ℹ cancelled 0",
+      "ℹ skipped 0",
+      "ℹ duration_ms 19565.976791"
+    ],
+    "suite.log": [
+      "ℹ tests 6099",
+      "ℹ pass 6005",
+      "ℹ fail 35",
+      "ℹ cancelled 0",
+      "ℹ skipped 59",
+      "ℹ duration_ms 197273.040417"
+    ],
+    "suite2.log": [
+      "ℹ tests 6099",
+      "ℹ pass 6040",
+      "ℹ fail 0",
+      "ℹ cancelled 0",
+      "ℹ skipped 59",
+      "ℹ duration_ms 237505.4485"
+    ]
+  },
+  "finalSuite": "suite2.log",
+  "typecheck": 0,
+  "build": 0,
+  "eslint": {
+    "errors": 0,
+    "warnings": 2
+  },
+  "browserDisabled": true
+}

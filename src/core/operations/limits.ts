@@ -6,7 +6,7 @@ export const MAX_OPS_PER_BATCH = 40;
 /** Nodos máximos que puede crear un lote (insert, replace, duplicate y repeat, descendientes incluidos). */
 export const MAX_CREATED_PER_BATCH = 2000;
 /**
- * Spec 066 · D7: tope del carril interno de importación (captura en vivo e «Importar web…» de la persona). Solo lo
+ * Tope interno de importación (pegado de Pen y carril optativo de captura web). Solo lo
  * pide el servidor por `ApplyOptions.maxCreated`; ningún parámetro externo (RPC, WS, MCP) llega a él.
  */
 export const MAX_CREATED_IMPORT_LANE = 10_000;

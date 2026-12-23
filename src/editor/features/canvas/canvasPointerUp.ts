@@ -1,3 +1,4 @@
+import { preciseStack, releasePreviews } from "./overviewHit.ts";
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import { newId } from "../../../core/model/id.ts";
 import { isNoteNode, noteTextOf } from "../../../core/model/note.ts";
@@ -76,6 +77,7 @@ export function canvasPointerUp(ctl: CanvasCtl, e: ReactPointerEvent<HTMLDivElem
   if (d.kind === "pan" && d.link && isClick(d.start, { x: e.clientX, y: e.clientY })) openCanvasLink(linkAction(d.link));
   else if (d.kind === "zoom") finishZoom(ctl, d, e.altKey);
   else if (d.kind === "marquee") {
+    releasePreviews();
     state.setHover(null);
     // ⌘clic sin mover: la selección por niveles (con Mayús alterna).
     const p = d.pending;
@@ -113,6 +115,7 @@ export function canvasPointerUp(ctl: CanvasCtl, e: ReactPointerEvent<HTMLDivElem
 /** Cancela el gesto sin confirmar: Escape, cancelación o pérdida de captura del puntero. */
 export function cancelGesture(ctl: CanvasCtl) {
   const drag = ctl.drag.current;
+  if (drag?.kind === "marquee") releasePreviews();
   const token = drag?.previewToken;
   ctl.drag.current = null;
   clearFeedback(ctl);
@@ -126,7 +129,7 @@ export function canvasContextMenu(ctl: CanvasCtl, e: ReactMouseEvent) {
   const state = useEditor.getState();
   if (!state.doc || ctl.drag.current || state.tool === "interact") return;
   // Con pointer capture el target es el viewport: se mira lo que hay bajo el cursor.
-  const under = document.elementFromPoint(e.clientX, e.clientY);
+  const under = preciseStack(e.clientX, e.clientY)[0];
   if (under?.closest("[data-jav-ignore]")) return;
   if (state.tool !== "select" && state.tool !== "scale") state.setTool("select");
   if (state.editingText) state.setEditingText(null);
@@ -149,7 +152,7 @@ export function canvasDoubleClick(e: ReactMouseEvent) {
   const state = useEditor.getState();
   if (!state.doc || (state.tool !== "select" && state.tool !== "scale")) return;
   // El pointer capture hace que e.target sea el viewport; se busca el nodo bajo el cursor.
-  const path = unlockedPath(state.doc, idPath(document.elementFromPoint(e.clientX, e.clientY)));
+  const path = unlockedPath(state.doc, idPath(preciseStack(e.clientX, e.clientY)[0] ?? null));
   if (!path.length) return;
   const current = state.selection[0];
   // Nota adhesiva elegida: doble clic escribe en su texto y la nota sigue elegida (Esc vuelve a ella).

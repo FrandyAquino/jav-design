@@ -1,16 +1,24 @@
 import { ChevronDown, Minus, Plus, RefreshCw } from "lucide-react";
-import { MAX_REVIEW_ROUNDS, PICKABLE_ROLES } from "../../../core/agents/chat.ts";
+import { MAX_REVIEW_ROUNDS, PICKABLE_ROLES, type AgentProvider } from "../../../core/agents/chat.ts";
 import { PILL } from "./AgentSettings.tsx";
 import { Popover } from "../../ui/Popover.tsx";
 import type { Prefs } from "./prefs.ts";
+import { reviewChoices, withReviewer } from "./reviewRoute.ts";
 import { MODE_LABEL, ROLE_SHORT, ROLE_STYLE, roleInfo } from "./roles.ts";
 
-export function RolePicker({ prefs, setPrefs }: { prefs: Prefs; setPrefs: (p: Partial<Prefs>) => void }) {
+export function RolePicker({ prefs, setPrefs, provider, grouped, summary }: {
+  prefs: Prefs;
+  setPrefs: (p: Partial<Prefs>) => void;
+  provider: AgentProvider;
+  grouped: boolean;
+  summary: string;
+}) {
   const role = roleInfo(prefs.role);
-  const review = prefs.role === "critic" ? 0 : prefs.review;
+  const settings = prefs.settings[provider];
+  const reason = prefs.role === "critic" ? "No aplica al Crítico" : settings.permissions.level === "read" ? "No aplica en solo lectura" : null;
+  const review = reason ? 0 : prefs.review;
   const rounds = `Crítica automática: ${review} ${review === 1 ? "ronda" : "rondas"}`;
-  // Ausente = la otra familia (el servidor cae al mismo proveedor si no está instalada).
-  const crossCritic = prefs.settings[prefs.provider]?.criticProvider !== "same";
+  const choices = !grouped && review > 0 ? reviewChoices(provider) : [];
   return (
     <div className="shrink-0">
       <Popover
@@ -22,8 +30,8 @@ export function RolePicker({ prefs, setPrefs }: { prefs: Prefs; setPrefs: (p: Pa
         trigger={(open) => (
           <button
             // El chip de rondas y, bajo 360 px, el nombre del modo desaparecen de la píldora, pero no de aquí.
-            aria-label={review > 0 ? `Rol: ${role.label}. ${rounds}` : `Rol: ${role.label}`}
-            data-tip={review > 0 ? `Modo: ${role.label} · ${rounds}` : `Modo: ${role.label}`}
+            aria-label={`Rol: ${role.label}. ${review > 0 ? rounds + ". " : ""}${summary}`}
+            data-tip={summary}
             className={`${PILL} jav-role-trigger`}
             data-state={open ? "open" : "closed"}
           >
@@ -65,17 +73,17 @@ export function RolePicker({ prefs, setPrefs }: { prefs: Prefs; setPrefs: (p: Pa
               ))}
             </div>
             <div className="jav-am-divider" role="separator" />
-            <div className="jav-am-row" aria-disabled={prefs.role === "critic" || undefined}>
+            <div className="jav-am-row" aria-disabled={!!reason || undefined}>
               <span className="jav-am-text">
                 <span>Crítica automática</span>
                 <span>
-                  {prefs.role === "critic" ? "No aplica al Crítico" : review === 0 ? "Desactivada" : `${review} ${review === 1 ? "ronda" : "rondas"} de revisión y corrección`}
+                  {reason ?? (review === 0 ? "Desactivada" : `${review} ${review === 1 ? "ronda" : "rondas"} de revisión y corrección`)}
                 </span>
               </span>
               <div className="jav-am-stepper">
                 <button
                   aria-label="Menos rondas de crítica"
-                  disabled={prefs.role === "critic" || prefs.review <= 0}
+                  disabled={!!reason || prefs.review <= 0}
                   onClick={() => setPrefs({ review: prefs.review - 1 })}
                 >
                   <Minus size={12} aria-hidden />
@@ -83,28 +91,29 @@ export function RolePicker({ prefs, setPrefs }: { prefs: Prefs; setPrefs: (p: Pa
                 <span>{review}</span>
                 <button
                   aria-label="Más rondas de crítica"
-                  disabled={prefs.role === "critic" || prefs.review >= MAX_REVIEW_ROUNDS}
+                  disabled={!!reason || prefs.review >= MAX_REVIEW_ROUNDS}
                   onClick={() => setPrefs({ review: prefs.review + 1 })}
                 >
                   <Plus size={12} aria-hidden />
                 </button>
               </div>
             </div>
-            {prefs.provider !== "api" && prefs.role !== "critic" && review > 0 && (
-              <button
-                role="menuitemcheckbox"
-                aria-checked={crossCritic}
-                data-tip="Un juez tiende a favorecer a su propia familia de modelos. Sin el otro agente instalado, revisa el mismo."
-                className="jav-am-item"
-                data-top
-                onClick={() => setPrefs({ settings: { ...prefs.settings, [prefs.provider]: { ...prefs.settings[prefs.provider], criticProvider: crossCritic ? "same" : "other" } } })}
-              >
-                <span className="jav-am-text">
-                  <span>Crítico de la otra familia</span>
-                  <span>{prefs.provider === "claude" ? "Codex revisa a Claude" : "Claude revisa a Codex"}</span>
-                </span>
-                <span aria-hidden className="jav-am-switch" />
-              </button>
+            {choices.length > 0 && (
+              <div role="group" aria-label="Proveedor de la revisión">
+                {choices.map(({ value, label, hint }) => (
+                  <button
+                    key={value}
+                    role="menuitemradio"
+                    aria-label={label}
+                    aria-checked={(settings.criticProvider ?? "other") === value}
+                    className="jav-am-item"
+                    onClick={() => setPrefs({ settings: withReviewer(prefs.settings, provider, value) })}
+                  >
+                    <span className="jav-am-text"><span>{label}</span><span>{hint}</span></span>
+                    <span aria-hidden className="jav-am-radio" />
+                  </button>
+                ))}
+              </div>
             )}
           </>
         )}

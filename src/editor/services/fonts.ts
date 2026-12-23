@@ -288,8 +288,14 @@ export async function waitForFonts(root: HTMLElement, timeoutMs = 3000): Promise
   if (typeof document === "undefined" || !document.fonts) return false;
   const deadline = performance.now() + timeoutMs;
   const left = () => deadline - performance.now();
+  // La primera captura desde Inicio puede llegar antes de que syncDocumentFonts
+  // haya resuelto el catálogo y registrado sus hojas en pending.
+  if (!catalog && catalogLoading && lastDoc && needsGoogleCatalog(lastDoc)) {
+    const ready = await Promise.race([catalogLoading.then(() => true, () => false), delay(left())]);
+    if (ready !== true) return false;
+  }
   const sheets = [...pending.values()];
-  if (sheets.length) await Promise.race([Promise.allSettled(sheets), delay(left())]);
+  if (sheets.length && await Promise.race([Promise.allSettled(sheets), delay(left())]) === "timeout") return false;
 
   const faces = new Map<string, Set<string>>();
   const texts = [root, ...root.querySelectorAll<HTMLElement>('[data-jav-type="text"]')];

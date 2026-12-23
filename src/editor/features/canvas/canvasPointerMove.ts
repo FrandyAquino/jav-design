@@ -1,3 +1,4 @@
+import { preciseTarget, revealMarqueeScope } from "./overviewHit.ts";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import type { NodeProps } from "../../../core/model/types.ts";
 import { unlockedPath } from "../../lib/doc.ts";
@@ -88,6 +89,7 @@ function moveSelection(ctl: CanvasCtl, d: MoveDrag, world: { x: number; y: numbe
 export function updateHover(target: Element | null, x: number, y: number, deep: boolean): void {
   const state = useEditor.getState();
   if (!state.doc) return;
+  if (target && !deep) target = preciseTarget(target, x, y);
   const label = target?.closest<HTMLElement>("[data-jav-label]");
   const path = label
     ? unlockedPath(state.doc, [label.dataset.javLabel!])
@@ -137,6 +139,7 @@ export function canvasPointerMove(ctl: CanvasCtl, e: ReactPointerEvent<HTMLDivEl
     if (d.kind === "marquee" && d.pending) {
       if (Math.hypot(e.clientX - d.pending.client.x, e.clientY - d.pending.client.y) < 3) return;
       d.pending = null;
+      if (d.scope) revealMarqueeScope(nodeEl(d.scope));
       state.setHover(d.scope);
     }
     const a = ctl.toScreen(d.start);
@@ -144,7 +147,7 @@ export function canvasPointerMove(ctl: CanvasCtl, e: ReactPointerEvent<HTMLDivEl
     // Polígono y estrella: Mayús = 1:1, ⌥ = desde el centro (D9).
     const sb = d.kind === "create" && isDrawnShape(d.tool) ? shapeBox(d.start, world, { shift: e.shiftKey, alt: e.altKey }) : null;
     const r = sb ? { ...ctl.toScreen(sb), w: sb.w * state.camera.zoom, h: sb.h * state.camera.zoom } : { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) };
-    ctl.setBoxRect({ r, kind: d.kind });
+    ctl.setBoxRect({ r, kind: d.kind, ...(d.kind === "marquee" && { scope: d.scope }) });
     if (d.kind === "marquee" && state.doc) {
       const rectOf = (id: string) => {
         const br = nodeEl(id)?.getBoundingClientRect();

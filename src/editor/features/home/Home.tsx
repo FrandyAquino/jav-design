@@ -48,7 +48,7 @@ function focusables(root: HTMLElement) {
     .filter(element => element.tabIndex >= 0 && !element.matches(":disabled") && !element.closest("[inert]") && element.getClientRects().length > 0);
 }
 
-/** Workspace screen; canvas stays mounted behind it and opens only on a confirmed snapshot. */
+/** El primer montaje del lienzo espera al documento confirmado. Las visitas posteriores conservan el editor. */
 export default function Home({ onClose, onOpenLibraries }: { onClose: () => void; onOpenLibraries?: () => void }) {
   const documents = useEditor(s => s.documents);
   const docId = useEditor(s => s.docId);
