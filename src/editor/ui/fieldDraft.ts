@@ -1,5 +1,3 @@
-import type { NumValue } from "../../core/model/types.ts";
-
 export type DraftCommit = (value: string) => boolean | void;
 
 /** Un rechazo explícito devuelve el valor guardado; una confirmación mantiene el borrador. */
@@ -9,24 +7,23 @@ export function draftAfterBlur(draft: string, value: string, onCommit: DraftComm
 }
 
 /**
- * Número completo escrito en un campo, con punto o coma decimal («1.5», «1,5», «-3», «.5»); si no lo es («12abc»,
- * «1e», «-», vacío), `null`. No usa `parseFloat`, que lee el principio y descarta el resto sin avisar.
+ * Borrador, valor guardado con el que se sincronizó por última vez (`base`: si difieren, la persona ha escrito) y
+ * último valor enviado con ↑/↓ que aún no ha vuelto del servidor (`pending`).
  */
-export function parseDecimal(raw: string): number | null {
-  const t = raw.trim();
-  if (!/^[+-]?(\d+([.,]\d*)?|[.,]\d+)$/.test(t)) return null;
-  const n = Number(t.replace(",", "."));
-  return Number.isFinite(n) ? n : null;
+export interface DraftSync {
+  draft: string;
+  base: string;
+  pending: string | null;
 }
 
 /**
- * Confirma un campo numérico que también admite `$variable`. Devuelve `false` (el borrador vuelve al valor
- * guardado) si el texto no es un número completo o si es el mismo número escrito de otra forma («7,0»).
+ * Qué muestra el campo cuando cambia el valor guardado. Con el foco y texto propio sin confirmar, un cambio externo
+ * (un agente, deshacer) no pisa lo que se está escribiendo: al salir decide `draftAfterBlur`. Tras varios ↑/↓
+ * seguidos, la confirmación de un paso intermedio no devuelve el campo atrás: se espera a la del último. En otro
+ * caso el campo refleja el valor guardado.
  */
-export function commitNumber(raw: string, value: NumValue | undefined, onCommit: (v: NumValue) => void): boolean {
-  const t = raw.trim();
-  const next = t.startsWith("$") ? t : parseDecimal(t);
-  if (next === null || next === value) return false;
-  onCommit(next);
-  return true;
+export function nextDraft({ draft, base, pending, value, focused }: DraftSync & { value: string; focused: boolean }): DraftSync {
+  if (focused && pending !== null && value !== pending && draft === pending) return { draft, base, pending };
+  if (focused && draft !== base && draft !== value) return { draft, base, pending };
+  return { draft: value, base: value, pending: null };
 }

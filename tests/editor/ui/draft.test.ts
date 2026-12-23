@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { commitNumber, draftAfterBlur, parseDecimal } from "../../../src/editor/ui/fieldDraft.ts";
+import { draftAfterBlur, nextDraft } from "../../../src/editor/ui/fieldDraft.ts";
 
 // Un commit rechazado (onCommit → false) devuelve el borrador al valor guardado; si aplica o no dice nada, se queda.
 
@@ -15,27 +15,17 @@ test("draftAfterBlur: rechazado vuelve al guardado; aplicado o sin cambios se qu
   assert.deepEqual(calls, ["", "sm"]);
 });
 
-test("parseDecimal: solo números completos, con punto o coma decimal (#16)", () => {
-  const valid: [string, number][] = [["1.5", 1.5], ["1,5", 1.5], [" 12 ", 12], ["-3", -3], ["+4", 4], ["-0,25", -0.25], [".5", 0.5], [",5", 0.5], ["5.", 5], ["0", 0]];
-  for (const [raw, expected] of valid) assert.equal(parseDecimal(raw), expected, JSON.stringify(raw));
-  for (const raw of ["", "  ", "-", "+", ".", ",", "12abc", "abc", "1e", "1e3", "1,5,2", "1.234,5", "1 2", "12px", "--1", "NaN", "Infinity", "0x10", "9".repeat(400)]) {
-    assert.equal(parseDecimal(raw), null, JSON.stringify(raw));
-  }
+// #18: un cambio externo (agente, deshacer) no pisa lo que la persona escribe con el foco puesto.
+test("nextDraft: con foco y texto propio conserva el borrador; sin foco o sin escribir refleja el guardado", () => {
+  const idle = { pending: null };
+  assert.deepEqual(nextDraft({ draft: "120", base: "100", ...idle, value: "421", focused: true }), { draft: "120", base: "100", pending: null });
+  assert.deepEqual(nextDraft({ draft: "120", base: "100", ...idle, value: "421", focused: false }), { draft: "421", base: "421", pending: null });
+  assert.deepEqual(nextDraft({ draft: "100", base: "100", ...idle, value: "421", focused: true }), { draft: "421", base: "421", pending: null });
 });
 
-test("commitNumber: lo que no es un número no toca el documento y el campo vuelve al guardado (#16)", () => {
-  const sent: unknown[] = [];
-  const blur = (raw: string, value: number | string | undefined) => draftAfterBlur(raw, value === undefined ? "" : String(value), (v) => commitNumber(v, value, (n) => sent.push(n)));
-  for (const raw of ["12abc", "1e", "-", "", "   "]) assert.equal(blur(raw, 7), "7", JSON.stringify(raw));
-  assert.equal(blur("12abc", undefined), "", "sin valor guardado queda vacío");
-  assert.deepEqual(sent, []);
-
-  assert.equal(blur("1,5", 1), "1,5");
-  assert.equal(blur("1.5", 1), "1.5");
-  assert.equal(blur(" $space.md ", 1), " $space.md ");
-  assert.deepEqual(sent, [1.5, 1.5, "$space.md"]);
-
-  // El mismo número escrito de otra forma no crea un paso de deshacer ni deja el borrador a la vista.
-  assert.equal(blur("7,0", 7), "7");
-  assert.equal(sent.length, 3);
+// Dos ↑ rápidos (10 → 12): la confirmación del 11 no devuelve el campo a 11; la del 12 cierra el paso pendiente.
+test("nextDraft: la confirmación de un paso intermedio no retrocede el campo", () => {
+  const stepped = { draft: "12", base: "12", pending: "12", focused: true };
+  assert.deepEqual(nextDraft({ ...stepped, value: "11" }), { draft: "12", base: "12", pending: "12" });
+  assert.deepEqual(nextDraft({ ...stepped, value: "12" }), { draft: "12", base: "12", pending: null });
 });

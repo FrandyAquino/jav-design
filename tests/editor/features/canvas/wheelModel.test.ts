@@ -4,6 +4,8 @@ import {
   CANVAS_LATCH,
   LATCH_MS,
   normalizeDelta,
+  OWN_WHEEL_ATTR,
+  wheelBelongsToChrome,
   wheelPlan,
   type Scroller,
   type WheelInput,
@@ -116,4 +118,17 @@ test("regla 5: Mayús sin deltaX convierte deltaY en horizontal; con deltaX no t
   assert.deepEqual(normalizeDelta({ deltaX: 0, deltaY: 3, deltaMode: 1 }, true), { dx: 48, dy: 0 });
   assert.deepEqual(normalizeDelta({ deltaX: 5, deltaY: 2, deltaMode: 0 }, true), { dx: 5, dy: 2 });
   assert.deepEqual(normalizeDelta({ deltaX: 0, deltaY: 3, deltaMode: 0 }, false), { dx: 0, dy: 3 });
+});
+
+// Nodo falso: `closest` responde según los atributos de su cadena de padres.
+const node = (attrs: string[], parent: { closest(sel: string): unknown } | null = null) => ({
+  closest: (sel: string): unknown => (attrs.some((a) => sel === `[${a}]`) ? {} : (parent?.closest(sel) ?? null)),
+});
+
+test("rueda sobre una lista del chrome (Vista general): la desplaza el navegador, salvo ⌘/Ctrl que sigue siendo zoom del lienzo", () => {
+  const item = node([], node([OWN_WHEEL_ATTR], node(["data-jav-ignore"])));
+  assert.equal(wheelBelongsToChrome(item, false), true);
+  assert.equal(wheelBelongsToChrome(item, true), false);
+  // Minimapa, reglas y zoom solo llevan data-jav-ignore: la rueda sigue moviendo la cámara.
+  assert.equal(wheelBelongsToChrome(node([], node(["data-jav-ignore"])), false), false);
 });
