@@ -439,3 +439,38 @@ test("zona de agente: rellenar un slot dentro de su zona vale; fuera se rechaza"
   const comp = run([{ op: "update", id: "card-body", props: { slot: null } }], zoned);
   assert.ok(zoneViolations(zoned, comp.doc, comp.changed, "zone").length > 0);
 });
+
+test("duplicate y repeat de un componente con slots: la copia es un frame normal y conserva las capas", () => {
+  const source = applyOps(blankDocument("Mínimo"), [
+    { op: "insert", node: { type: "frame", id: "tile", name: "Tarjeta", reusable: true, width: 100, height: 100, children: [{ type: "frame", id: "hole", name: "Contenido", width: 50, height: 50, slot: {} }] } },
+  ]).doc;
+  for (const ops of [[{ op: "duplicate", id: "tile", as: "copy" }], [{ op: "repeat", id: "tile", items: [{ as: "copy" }] }]] as Op[][]) {
+    const { doc, bindings } = applyOps(source, ops);
+    const copy = locate(doc, bindings.copy)!.node;
+    assert.equal(copy.reusable, undefined, ops[0].op);
+    assert.deepEqual(copy.children!.map((n) => [n.name, n.width, n.slot]), [["Contenido", 50, undefined]], ops[0].op);
+    assert.deepEqual(locate(doc, "hole")!.node.slot, {}, "el original conserva su slot");
+  }
+  // Si la copia se pide como componente, sigue siendo componente con sus slots.
+  for (const ops of [[{ op: "duplicate", id: "tile", as: "copy", props: { reusable: true } }], [{ op: "repeat", id: "tile", items: [{ as: "copy", props: { reusable: true } }] }]] as Op[][]) {
+    const { doc, bindings } = applyOps(source, ops);
+    const copy = locate(doc, bindings.copy)!.node;
+    assert.deepEqual([copy.reusable, copy.children![0].slot], [true, {}], ops[0].op);
+  }
+});
+
+test("duplicate de un frame con un componente dentro: el componente anidado conserva sus slots", () => {
+  const source = applyOps(blankDocument("Anidado"), [
+    {
+      op: "insert",
+      node: {
+        type: "frame", id: "wrap", name: "Envoltorio", width: 300, height: 200,
+        children: [{ type: "frame", id: "tile", name: "Tarjeta", reusable: true, width: 100, height: 100, children: [{ type: "frame", id: "hole", width: 50, height: 50, slot: {} }] }],
+      },
+    },
+  ]).doc;
+  const { doc, bindings } = applyOps(source, [{ op: "duplicate", id: "wrap", as: "copy" }]);
+  const inner = locate(doc, bindings.copy)!.node.children![0];
+  assert.equal(inner.reusable, true);
+  assert.deepEqual(inner.children![0].slot, {});
+});
