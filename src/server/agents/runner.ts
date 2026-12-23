@@ -105,12 +105,14 @@ interface RunOptions {
  * `JAV_INSTANCE_ID`) ni las claves de assets (spec 034 · D6, S3). Defensa en profundidad: `main.ts` ya las borra de
  * `process.env` al arrancar, pero la shell de Codex puede leer su entorno y no deben llegar nunca.
  */
-export function agentProcessEnv(source: NodeJS.ProcessEnv, deliveryToken?: string): NodeJS.ProcessEnv {
+export function agentProcessEnv(source: NodeJS.ProcessEnv, deliveryToken?: string, diagnosticToken?: string): NodeJS.ProcessEnv {
   const { ELECTRON_RUN_AS_NODE: _runAsNode, JAV_INSTANCE_ID: _instance, ...env } = source;
   for (const k of ASSET_SECRET_ENV) delete env[k];
   for (const k of FOREIGN_SECRET_ENV) delete env[k];
   if (deliveryToken) env[DELIVERY_TURN_ENV] = deliveryToken;
   else delete env[DELIVERY_TURN_ENV];
+  if (diagnosticToken) env.JAV_DIAGNOSTIC_TURN = diagnosticToken;
+  else delete env.JAV_DIAGNOSTIC_TURN;
   return env;
 }
 
@@ -870,11 +872,12 @@ export class AgentRunner extends EventEmitter {
     }
     const bin = this.bins[provider]!;
     const token = diagnosticWindow && this.opts.diagnosticStage ? randomUUID() : undefined;
-    if (token) input.mcp = { ...input.mcp, env: { ...input.mcp.env, JAV_DIAGNOSTIC_TURN: token } };
+    input.diagnosticTurnEnv = !!token;
+    input.deliveryTurnEnv = !!deliveryToken;
     const { args, stdin } =
       provider === "claude"
-        ? buildClaudeArgs({ ...input, deliveryTurnEnv: !!deliveryToken, images: images.map((i) => ({ mediaType: ATTACHMENT_MIME[i.attachment.type], data: i.data ?? "" })) })
-        : buildCodexArgs({ ...input, deliveryTurnEnv: !!deliveryToken, images: images.map((i) => i.path) });
+        ? buildClaudeArgs({ ...input, images: images.map((i) => ({ mediaType: ATTACHMENT_MIME[i.attachment.type], data: i.data ?? "" })) })
+        : buildCodexArgs({ ...input, images: images.map((i) => i.path) });
     const systemIndex = args.indexOf("--append-system-prompt");
     this.diagnostics.begin(thread, role, provider, input.settings, [systemIndex >= 0 ? args[systemIndex + 1]! : "", stdin], timing ? { ...timing, preparationMs: timing.preparationMs + performance.now() - turnAt } : undefined);
     if (planning) this.planning.add(thread.id);
@@ -959,7 +962,7 @@ export class AgentRunner extends EventEmitter {
     // Sin ELECTRON_RUN_AS_NODE (lo hereda el servidor dentro de la app de escritorio) ni claves de assets (D6).
     const proc = spawn(command.command, command.args, {
       cwd: this.workdir,
-      env: agentProcessEnv(process.env, deliveryToken),
+      env: agentProcessEnv(process.env, deliveryToken, diagnosticToken),
       ...processGroupOptions(process.platform),
       stdio: ["pipe", "pipe", "pipe"],
     });

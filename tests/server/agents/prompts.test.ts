@@ -248,6 +248,20 @@ test("buildClaudeArgs: esfuerzo alto por defecto al diseñar; Crítico, plan y e
   assert.ok(buildClaudeArgs({ ...base, settings, role: "designer", team: true }).args.includes("mcp__jav-design__jav_team_message"));
 });
 
+test("ambos CLI reenvían las identidades del turno al MCP sin incluir los valores en argv", async () => {
+  const { buildClaudeArgs, buildCodexArgs } = await import("../../../src/server/agents/cli.ts");
+  const { parseSettings } = await import("../../../src/core/agents/settings.ts");
+  const input = { prompt: "x", role: "designer" as const, mcp: { command: "/bin/mcp", args: [] },
+    port: 4573, deliveryTurnEnv: true, diagnosticTurnEnv: true };
+  const keys = ["JAV_DELIVERY_TURN", "JAV_DIAGNOSTIC_TURN"];
+  const claude = buildClaudeArgs({ ...input, settings: parseSettings("claude", {}) }).args;
+  const env = JSON.parse(claude[claude.indexOf("--mcp-config") + 1]!).mcpServers["jav-design"].env;
+  for (const key of keys) assert.equal(env[key], "${" + key + "}");
+  const codex = buildCodexArgs({ ...input, settings: parseSettings("codex", {}) }).args;
+  assert.ok(codex.includes("mcp_servers.jav-design.env_vars=" + JSON.stringify(keys)));
+  assert.ok(codex.includes("shell_environment_policy.exclude=" + JSON.stringify(keys)));
+});
+
 test("el diseñador verifica el frame raíz también en ediciones pequeñas y el Crítico clasifica el alcance", async () => {
   const { systemPrompt } = await import("../../../src/server/agents/prompts.ts");
   const designer = systemPrompt("designer");

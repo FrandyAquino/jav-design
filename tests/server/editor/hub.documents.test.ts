@@ -183,6 +183,14 @@ test("la marca solo viaja al socket de origen con el delta exacto", async () => 
   assert.equal(origin.sent.at(-2)!.status, "resync");
   assert.equal(origin.sent.at(-1)!.type, "doc");
   assert.equal(origin.sent.at(-1)!.diagnostic, undefined);
+  const late = insert("tardío");
+  await hub.sendDoc();
+  hub.diagnosticCommit(windowId, late, record);
+  await hub.sendDoc();
+  assert.equal(origin.sent.at(-1)!.status, "resync");
+  const count = origin.sent.length;
+  await hub.sendDoc();
+  assert.equal(origin.sent.length, count, "la marca tardía se descarta una sola vez");
   assert.ok(other.sent.every(msg => msg.type !== "agent:diagnostic-commit"));
   hub.remove(origin.ws);
   hub.remove(other.ws);

@@ -59,6 +59,8 @@ El hub adjunta la observación solo al WebSocket de origen y cuando el delta cor
 
 ## Comprobación
 
+Los CLI reciben identificadores efímeros de diagnóstico y entrega mediante variables del entorno. Claude Code resuelve las referencias de `--mcp-config` y Codex reenvía los nombres de `env_vars` al MCP y los excluye de la shell. La comprobación local con Claude Code 2.1.353 y Codex 0.177.4 usó perfiles temporales, valores de prueba y un MCP de diagnóstico con la red bloqueada. Ambos entregaron los dos valores al proceso de prueba. Esta comprobación cubre el arranque del transporte, sin inferencia ni autenticación con proveedores.
+
 ```sh
 npm run build
 node --import tsx scripts/benchmark-first-frame.ts --mode matrix

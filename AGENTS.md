@@ -118,7 +118,7 @@ Dependencias permitidas:
 
 ### Chat de agentes (resumen)
 
-El diagnóstico distingue la primera respuesta del primer cambio visible. Correlaciona el turno y la llamada con la revisión exacta y la ventana de origen, sin restar relojes de procesos distintos. Verifica con `scripts/benchmark-first-frame.ts --mode matrix` y un CLI simulado.
+El compositor activa el diagnóstico local del envío normal. Distingue la primera respuesta del primer cambio visible. Correlaciona el turno y la llamada con la revisión exacta y la ventana de origen, sin restar relojes de procesos distintos. Verifica con `scripts/benchmark-first-frame.ts --mode matrix` y un CLI simulado.
 
 Para una sola raíz con el encargo resuelto, agrupa secciones compatibles. Mantén capturas de detalle cuando hagan falta. En cada ronda el Diseñador y el Crítico solicitan por separado la captura y la auditoría de raíz. El servidor puede reutilizar los resultados completos si siguen vigentes en la misma ventana y con idéntico alcance. Consulta `docs/agents/delivery-verification.md`.
 

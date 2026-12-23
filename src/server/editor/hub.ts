@@ -344,10 +344,13 @@ export class EditorHub {
     let delta: string | undefined;
     for (const target of ws ? [ws] : this.editors) {
       const client = this.clients.get(target);
-      if (!client || (!forceSnapshot && client.revision === revision)) continue;
-      let data: string;
       const pending = this.diagnosticCommits.get(target);
       if (pending) this.diagnosticCommits.delete(target);
+      if (!client || (!forceSnapshot && client.revision === revision)) {
+        if (pending) this.diagnosticUnavailable(target, pending.marker, "resync");
+        continue;
+      }
+      let data: string;
       if (!forceSnapshot && client.incremental && published?.id === id && client.revision === published.revision && published.revision !== revision) {
         const message = { type: "doc:delta", id, baseRevision: published.revision, revision, saveStatus, delta: createDocumentDelta(published.doc, doc), documents };
         if (pending && pending.docId === id && pending.before === published.doc && pending.after === doc && pending.marker.commit.revision === revision) {

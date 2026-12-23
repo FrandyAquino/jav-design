@@ -16,6 +16,13 @@ const spec = JSON.parse(args[args.indexOf("--mcp-config") + 1]).mcpServers["jav-
 assert.equal(spec.command, process.execPath);
 assert.equal(spec.args.at(-1), fileURLToPath(new URL("../../src/server/mcp.ts", import.meta.url)));
 assert.equal(spec.env.JAV_PORT, process.env.JAV_PORT);
+// Claude Code resuelve las referencias de entorno antes de abrir el MCP por stdio.
+for (const key of ["JAV_DIAGNOSTIC_TURN", "JAV_DELIVERY_TURN"]) {
+  assert.equal(spec.env[key], "${" + key + "}");
+  assert.equal(process.env[key]?.length, 36);
+  assert.ok(!args.some(arg => arg.includes(process.env[key])));
+  spec.env[key] = process.env[key];
+}
 for await (const _ of process.stdin) { /* Consumir sin guardar el encargo. */ }
 appendFileSync(process.env.JAV_FRAME_FIXTURE_MARKER, "1\n");
 
