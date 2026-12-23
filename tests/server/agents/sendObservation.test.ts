@@ -32,8 +32,8 @@ test("el RPC conserva el token del turno exacto frente a peticiones ajenas y tur
     calls.push(result.turnId);
   });
 
-  observation.run({ ...headers, origin: "http://localhost" }, signal, event.agent, commit);
-  observation.run({ ...headers, "x-jav-diagnostic-turn": ref }, signal, event.agent, commit);
+  await observation.run({ ...headers, origin: "http://localhost" }, signal, event.agent, commit);
+  await observation.run({ ...headers, "x-jav-diagnostic-turn": ref }, signal, event.agent, commit);
   assert.deepEqual(stages, []);
   assert.deepEqual(calls, []);
   await observation.run(headers, signal, event.agent, async () => {
