@@ -9,7 +9,7 @@ import { useDeferredSelection } from "../../state/deferredSelection.ts";
 import { filterLayers } from "./layerFilter.ts";
 import { LayerRow, type RowNav } from "./LayerRow.tsx";
 import { LayerSearch } from "./LayerSearch.tsx";
-import { isOpen, neighborFocus, pathTo, tabbableRowId } from "./layerTreeModel.ts";
+import { firstMatchRowId, isOpen, neighborFocus, pathTo, tabbableRowId } from "./layerTreeModel.ts";
 import { resetLayerQuery, syncLayerDocument, useDnd, useLayerQuery, useTreeFocus } from "./layerTreeState.ts";
 import { flattenLayers, navAction, revealScrollTop, ROW_HEIGHT, TREE_PAD, treeHeight, windowRange } from "./layerWindow.ts";
 
@@ -176,7 +176,7 @@ export function LayersTree() {
   const noMatches = !empty && filter?.matchCount === 0;
   return (
     <>
-      {!empty && <LayerSearch treeId={treeId} result={filter} onLeaveDown={() => focusRow(tabbableId)} />}
+      {!empty && <LayerSearch treeId={treeId} result={filter} onLeaveDown={() => focusRow(filter ? firstMatchRowId(rows) : tabbableId)} />}
       <div
         ref={treeRef}
         id={treeId}
