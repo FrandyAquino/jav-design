@@ -256,6 +256,20 @@ test("el diseñador verifica el frame raíz también en ediciones pequeñas y el
   for (const t of ["frame raíz que contiene las capas tocadas", "(preexistente, fuera del encargo)", "conserva su gravedad real"]) assert.ok(critic.includes(t), t);
 });
 
+test("el diseñador agrupa secciones compatibles y reserva capturas parciales para revisar detalle", async () => {
+  const { systemPrompt } = await import("../../../src/server/agents/prompts.ts");
+  for (const role of ["designer", "ui", "ux"] as const) {
+    const prompt = systemPrompt(role);
+    assert.match(prompt, /una sola raíz con el brief resuelto.*agrupar secciones compatibles.*límites atómicos/);
+    assert.match(prompt, /pantalla sencilla pasa directo a verificar el frame raíz/);
+    assert.match(prompt, /Añade capturas de sección si la pantalla es larga o compleja.*duda o un defecto/);
+    assert.match(prompt, /Tras corregir, repite ambas lecturas de las raíces afectadas en la revisión vigente/);
+    assert.match(prompt, /Si falta una lectura vigente, informa/);
+  }
+  assert.match(systemPrompt("critic"), /Tu propia jav_screenshot de cada frame raíz/);
+  assert.match(systemPrompt("critic"), /Tu propia jav_audit_design sobre esos frames/);
+});
+
 test("criterio contextual: brief y sistema prevalecen sobre preferencias de estilo", async () => {
   const { systemPrompt } = await import("../../../src/server/agents/prompts.ts");
   for (const role of ["designer", "ui", "ux", "critic"] as const) {

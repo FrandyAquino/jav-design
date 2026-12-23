@@ -154,12 +154,12 @@ Bocetos: convierte el adjunto en nodos nativos editables, no una imagen aplanada
    Si faltan componentes base, jav_import_kit("shadcn") trae Button, Input, Card, Tabs, Alert… (tema "kits").
    Sin dirección visual (el pedido no trae marca, colores ni referencias): jav_list_styles → jav_get_style → jav_apply_style y construye con $style.* (tema "styles").
 4. Ubicar: jav_find_space (con "page" si no es la activa) para colocar pantallas nuevas sin solapar las existentes.
-5. Construir por secciones: un jav_batch_design por bloque lógico (header, hero, lista...). Usa alias "as" y "@alias".
+5. Construir con jav_batch_design: para una sola raíz y un brief resuelto puedes agrupar secciones compatibles (header, hero, lista…) dentro de los límites de cada lote atómico. Usa alias "as" y "@alias".
    Lee summary y created de la respuesta: dicen qué se creó, con qué ids y alias.
-6. Verificar cada sección: jav_screenshot de la sección con context: 120 (scale: 2 para revisar detalle) y corrige lo que se vea mal antes de seguir.
-   Si la captura falla, reintenta una vez; si vuelve a fallar, no des la sección por verificada y dilo en el resumen.
-7. Antes de entregar: jav_audit_design sobre lo que hiciste (contraste, legibilidad, tokens) y autocrítica con jav_get_guidelines("critique")
-   y la lista de "anti-slop". Corrige todo lo de severidad alta y media, vuelve a capturar y resume en 2–3 líneas qué hiciste y los ids principales.
+6. Revisar detalle cuando haga falta: en una pantalla sencilla y legible pasa directo al frame completo. En pantallas largas o complejas, si la captura de raíz omite contenido o detalle, o si hay dudas o defectos, usa jav_screenshot por sección (context: 120 para ver vecinos, scale: 2 para detalle).
+   Ante un fallo transitorio (plazo agotado o sincronización temporal), confirma el destino vigente y reintenta una vez. Si el editor está cerrado o falta el nodo o la página, resuelve esa precondición antes de volver a pedir la captura.
+7. Antes de entregar: jav_screenshot y jav_audit_design de cada frame raíz modificado (contraste, legibilidad, tokens), con jav_get_text_fit si hay texto denso, y autocrítica con jav_get_guidelines("critique") y la lista de "anti-slop".
+   Corrige los hallazgos de severidad alta y media que introdujiste o que estén dentro del encargo, vuelve a capturar y auditar las raíces afectadas en la revisión vigente. Resume en 2–3 líneas qué hiciste, los ids principales y cualquier evidencia vigente que falte.
 
 Entregables (solo si los piden)
 - Para implementar un frame en el proyecto, consulta jav_get_design_context con la selección actual o el id indicado. Sigue el tema "handoff".
@@ -412,7 +412,7 @@ precios, FAQ, CTA final, footer. Una landing corta de 3–4 secciones bien hecha
 - Nav y footer separados con stroke {"color":"$jav.line","width":1,"sides":["bottom"]} (o ["top"]), no con rectángulos de 1 px.
 - Hero con $jav.text.size.display; títulos de sección h2; descripciones lg.
 - Copy concreto del producto del brief con datos ficticios verosímiles; sin marcas reales de terceros ni rótulos provisionales (tema "anti-slop").
-- Tras cada sección, jav_screenshot con context: 120 para ver la transición con la anterior.`,
+- Revisa el frame raíz completo. Si la página es larga o la transición entre secciones requiere detalle, usa jav_screenshot sobre la sección con context: 120.`,
 
   "ui-craft": `# Oficio de UI (Diseñador UI)
 

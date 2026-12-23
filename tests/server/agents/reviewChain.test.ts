@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AgentRole, ChatItem, ChatThread } from "../../../src/core/agents/chat.ts";
 import { CRITERIA } from "../../../src/core/agents/critique.ts";
-import { criticTurnPrompt, fixTurnPrompt, reviewPlan, reviewStep } from "../../../src/server/agents/reviewChain.ts";
+import { approvedPlanPrompt, criticTurnPrompt, fixTurnPrompt, reviewPlan, reviewStep } from "../../../src/server/agents/reviewChain.ts";
 import { finalAssistant, SUMMARY_MAX } from "../../../src/server/agents/transcript.ts";
 
 // Estas pruebas aíslan el veredicto; la evidencia real se prueba en deliveryVerification y runner.
@@ -129,6 +129,11 @@ test("criticTurnPrompt revisa el frame raíz y clasifica el alcance de cada hall
   const ctx = { docId: "d", docName: "D", selection: [] };
   const text = criticTurnPrompt(ctx, reviewPlan("designer", "Cambia solo el botón", 1, [])!, "", undefined);
   for (const t of ["frame raíz que contiene cada capa", "jav_audit_design sobre esos frames raíz", "dentro o fuera del alcance", "(preexistente, fuera del encargo)", "conserva su gravedad real"]) assert.ok(text.includes(t), t);
+});
+
+test("los turnos de plan aprobado y corrección también exigen evidencia de raíz", () => {
+  assert.match(approvedPlanPrompt(""), /puedes agrupar secciones compatibles.*Captura secciones si necesitas detalle.*captura y audita las raíces modificadas/);
+  assert.match(fixTurnPrompt("texto cortado"), /Repite jav_screenshot y jav_audit_design de las raíces afectadas después de corregir/);
 });
 
 test('reviewStep: una aprobación textual sin evidencia actual no se certifica ni provoca escrituras', () => {
