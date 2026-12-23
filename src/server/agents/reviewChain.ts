@@ -69,7 +69,7 @@ export function fixTurnPrompt(critique: string): string {
   return [
     "El Crítico revisó tu trabajo y encontró esto:",
     capText(critique, FINDINGS_RENDER_MAX),
-    "Corrige los problemas de severidad alta y media (y las bajas si son rápidas). Verifica con jav_screenshot.",
+    "Corrige los problemas de severidad alta y media (y las bajas si son rápidas). Repite jav_screenshot y jav_audit_design de las raíces afectadas después de corregir; informa si falta evidencia vigente.",
     "Si discrepas de algún punto, explica por qué en una línea. Termina con un resumen corto y los ids que cambiaste.",
   ].join("\n\n");
 }
@@ -77,7 +77,7 @@ export function fixTurnPrompt(critique: string): string {
 export function approvedPlanPrompt(note: string): string {
   return [
     "El usuario aprobó tu plan" + (note ? ` con este comentario: «${note}»` : "") + ".",
-    "Ejecútalo ahora por secciones con jav_batch_design y verifica cada sección con jav_screenshot. Termina con un resumen corto.",
+    "Ejecútalo ahora con jav_batch_design según el flujo: puedes agrupar secciones compatibles de una raíz con brief resuelto dentro de los límites atómicos. Captura secciones si necesitas detalle; antes de entregar, captura y audita las raíces modificadas. Termina con un resumen corto.",
   ].join(" ");
 }
 

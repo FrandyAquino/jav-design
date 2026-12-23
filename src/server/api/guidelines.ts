@@ -149,17 +149,18 @@ Bocetos: convierte el adjunto en nodos nativos editables, no una imagen aplanada
 1. Orientarte: jav_get_state (documento activo, páginas, página activa, selección, pantallas, componentes, cantidad de variables).
    Trabaja en la página que corresponda pasando "page" a las herramientas (tema "pages"); sin "page" se usa la activa.
 2. Leer el oficio (trabajo visual): jav_get_guidelines("ui-craft") y jav_get_guidelines("anti-slop"); "ux" para flujos, estados y copy.
-   Antes de componer una pantalla de un tipo conocido (dashboard, precios, ajustes, login, vacío, tabla, hero, lista móvil), mira su referencia (tema "referencias").
+   Antes de componer una pantalla de un tipo conocido (dashboard, precios, ajustes, login, vacío, tabla, hero, lista móvil), consulta su id con jav_get_reference (tema "referencias").
 3. Reutilizar: jav_get_variables y jav_get_nodes sobre los componentes (reusable) antes de crear nada nuevo.
    Si faltan componentes base, jav_import_kit("shadcn") trae Button, Input, Card, Tabs, Alert… (tema "kits").
    Sin dirección visual (el pedido no trae marca, colores ni referencias): jav_list_styles → jav_get_style → jav_apply_style y construye con $style.* (tema "styles").
 4. Ubicar: jav_find_space (con "page" si no es la activa) para colocar pantallas nuevas sin solapar las existentes.
-5. Construir por secciones: un jav_batch_design por bloque lógico (header, hero, lista...). Usa alias "as" y "@alias".
+5. Construir con jav_batch_design: para una sola raíz y un brief resuelto puedes agrupar secciones compatibles (header, hero, lista…) dentro de los límites de cada lote atómico. Usa alias "as" y "@alias".
    Lee summary y created de la respuesta: dicen qué se creó, con qué ids y alias.
-6. Verificar cada sección: jav_screenshot de la sección con context: 120 (scale: 2 para revisar detalle) y corrige lo que se vea mal antes de seguir.
-   Si la captura falla, reintenta una vez; si vuelve a fallar, no des la sección por verificada y dilo en el resumen.
-7. Antes de entregar: jav_audit_design sobre lo que hiciste (contraste, legibilidad, tokens) y autocrítica con jav_get_guidelines("critique")
-   y la lista de "anti-slop". Corrige todo lo de severidad alta y media, vuelve a capturar y resume en 2–3 líneas qué hiciste y los ids principales.
+6. Revisar detalle cuando haga falta: en una pantalla sencilla y legible pasa directo al frame completo. En pantallas largas o complejas, si la captura de raíz omite contenido o detalle, o si hay dudas o defectos, usa jav_screenshot por sección (context: 120 para ver vecinos, scale: 2 para detalle).
+   Ante un fallo transitorio (plazo agotado o sincronización temporal), confirma el destino vigente y reintenta una vez. Si el editor está cerrado o falta el nodo o la página, resuelve esa precondición antes de volver a pedir la captura.
+7. Antes de entregar: jav_screenshot y jav_audit_design de cada frame raíz modificado (contraste, legibilidad, tokens), con jav_get_text_fit si hay texto denso, y autocrítica con jav_get_guidelines("critique") y la lista de "anti-slop".
+   Para una sola raíz usa jav_screenshot({id, scale: 2, context: 0}) y jav_audit_design({ids: [id]}).
+   Corrige los hallazgos de severidad alta y media que introdujiste o que estén dentro del encargo, vuelve a capturar y auditar las raíces afectadas en la revisión vigente. Resume en 2–3 líneas qué hiciste, los ids principales y cualquier evidencia vigente que falte.
 
 Entregables (solo si los piden)
 - Para implementar un frame en el proyecto, consulta jav_get_design_context con la selección actual o el id indicado. Sigue el tema "handoff".
@@ -412,7 +413,7 @@ precios, FAQ, CTA final, footer. Una landing corta de 3–4 secciones bien hecha
 - Nav y footer separados con stroke {"color":"$jav.line","width":1,"sides":["bottom"]} (o ["top"]), no con rectángulos de 1 px.
 - Hero con $jav.text.size.display; títulos de sección h2; descripciones lg.
 - Copy concreto del producto del brief con datos ficticios verosímiles; sin marcas reales de terceros ni rótulos provisionales (tema "anti-slop").
-- Tras cada sección, jav_screenshot con context: 120 para ver la transición con la anterior.`,
+- Revisa el frame raíz completo. Si la página es larga o la transición entre secciones requiere detalle, usa jav_screenshot sobre la sección con context: 120.`,
 
   "ui-craft": `# Oficio de UI (Diseñador UI)
 
@@ -447,7 +448,7 @@ Componentes y detalle
 - Usa componentes del documento o de un kit; no dupliques estilos a mano.
 
 Composiciones de referencia (bien vs mal). Antes de componer una pantalla de un tipo conocido, mira su referencia
-construida (tema "referencias": jav_import_kit "${REFERENCES_KIT.id}" y jav_screenshot).
+con jav_get_reference (tema "referencias").
 - Cabecera de dashboard 1280. Bien: fila horizontal justify between, padding [24,32]; a la izquierda título 24/600 + subtítulo 14 muted con gap 4;
   a la derecha un botón primario de 40 de alto y uno secundario ghost; debajo 4 KPIs width "fill" con gap 16: etiqueta 12–14 muted, valor 32/700
   tabular, variación 12 en verde/rojo con icono. Mal: título 40 centrado, 3 botones primarios de colores distintos, KPIs con degradado,
@@ -495,10 +496,10 @@ Ocho pantallas resueltas con tokens $jav.* (más $ref.positive/$ref.negative par
 copy real en español y 0 avisos de jav_audit_design en Claro y Oscuro. Antes de componer una pantalla de un tipo conocido, mira la suya.
 
 Cómo verlas
-- jav_import_kit({kit: "${REFERENCES_KIT.id}"}) trae el índice (${REFERENCES_KIT.kit.id}) y cada referencia como frame raíz, a la derecha de lo que haya.
-  Usa una página aparte ("page") para no mezclarlas con el trabajo. Luego jav_screenshot({id}) de la que necesites y jav_get_nodes para
-  leer su estructura (auto layout, tamaños, tokens). En Oscuro: update con theme {"modo":"oscuro"} en el frame y vuelve a capturar.
-- No las copies tal cual: toma la estructura y la jerarquía, y cambia contenido, marca y densidad a lo que pida el brief.
+- jav_get_reference({id: "rf-set", mode: "claro"}) devuelve el PNG, el árbol con auto layout, los tokens resueltos y la lección de Ajustes.
+  Usa mode: "oscuro" para la otra vista. La consulta es de solo lectura y los píxeles corresponden a la composición canónica.
+- Si el encargo requiere copias editables, jav_import_kit({kit: "${REFERENCES_KIT.id}"}) añade el índice y las ocho raíces.
+- Adapta la estructura, la jerarquía, el contenido, la marca y la densidad al brief.
 
 Qué aprender de cada una (id · ancho)
 ${REFERENCE_ENTRIES.map((e) => `- ${e.title} (${e.node.id} · ${e.size}): ${e.lesson}`).join("\n")}

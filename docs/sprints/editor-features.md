@@ -36,6 +36,12 @@ Los nombres repetidos se agrupan por nombre normalizado. Se proponen nombres edi
 
 `node --import tsx scripts/check-project-library.ts` usa proyectos desechables. En navegador simula la autorización visual solo después de comprobar que los controles nativos están desactivados. Con `JAV_BENCH_DESKTOP` prueba el paquete macOS usando el socket real. La prueba visual cancela la Papelera. El traslado y sus fallos se cubren con una papelera simulada en las pruebas del servidor y del puente.
 
+### Consultar referencias
+
+`jav_get_reference({id: "rf-set", mode: "claro"})` devuelve la imagen, el árbol, los tokens resueltos y la lección de una de las ocho composiciones canónicas. El modo predeterminado es `claro`. Los ids están en `jav_get_guidelines({topic: "referencias"})`. El catálogo se consulta en modo de lectura. El documento, su selección y su historial permanecen intactos. Para obtener el índice y las ocho pantallas editables se sigue usando `jav_import_kit({kit: "referencias"})`.
+
+Las 16 imágenes se generan con `node --import tsx scripts/gen-reference-images.ts` y Chrome local. Antes de servir una se comprueba la huella del HTML con su fuente e iconos, las dimensiones y la integridad del PNG. Si falta la imagen o cambia la huella, se vuelve a renderizar con Chrome sin red ni scripts. Cada PNG se limita a 512 KiB. Las lecturas simultáneas del mismo par comparten el trabajo y la caché en memoria conserva como máximo 16 imágenes. El resultado describe el diseño canónico, sin aplicar las variables del proyecto. La captura del frame editado y su auditoría siguen siendo necesarias.
+
 ### Sistemas de diseño
 
 Arc aparece una vez en Inicio, en Librerías y en `jav_list_kits`. El id `arc` incluye 398 componentes en nueve secciones, con variables y ejes comunes. Los antiguos ids de sección se aceptan como alias de la biblioteca completa. Crear proyecto y Descargar .jav incluyen los nueve ejemplos. La descarga construye `Arc.jav` a partir del catálogo local, sin leer el documento activo ni crear un proyecto. Duplicar como mío permite elegir secciones y resuelve sus dependencias sin incluir ejemplos.

@@ -4,6 +4,7 @@ import { receiveTeam, removeTeam, useTeams } from '../state/teams.ts';
 import { useHumanPresence } from '../state/humanPresence.ts';
 import type { HumanPeer } from '../../core/collaboration/presence.ts';
 import { locate } from "../../core/model/tree.ts";
+import { treeIndex } from "../../core/model/treeIndex.ts";
 import { responsiveEdit, responsiveRoot } from "../../core/model/responsive.ts";
 import { useResponsive } from "../state/responsive.ts";
 import { isEditorDocumentEdit, MAX_IMPORT_DROPPED, MAX_IMPORT_MESSAGE_BYTES, MAX_PENDING_CAPTURES, WEB_IMPORT_STEPS, NATIVE_RENDERER_QUERY, nativeRendererId, type Delivery, type DocumentSaveStatus, type DocumentAction, type QueueAction, type WebImportStep } from "../../core/editorProtocol.ts";
@@ -38,6 +39,8 @@ import { createPendingRequests } from "./pendingRequests.ts";
 import { createCaptureClient, type CaptureServerType } from "./captureClient.ts";
 import { mayFocusAgentReply, type AgentReplyFocus } from '../lib/agentReplyFocus.ts';
 import { sendDiagnostics } from './sendDiagnostics.ts';
+import { prepareDiagnosticFrame } from './diagnosticFrame.ts';
+import type { DiagnosticCommit, DiagnosticDelta, DiagnosticStage, FrameObservation } from '../../core/agents/diagnosticEvents.ts';
 import { askHandoffConsent, useHandoffConsent, type HandoffConsent } from "../state/handoffConsent.ts";
 import type { McpConnectionRequest, McpConnectionState } from "../../core/agents/mcpConnections.ts";
 import type { HomeSystemReply, HomeSystemRequest } from "../../core/library/homeSystem.ts";
@@ -58,7 +61,9 @@ type ServerMessage = TeamResponse | TeamStateEvent | {type:'team:archived';id:st
   | { type: "history:changed"; docId: string }
   | { type: "doc:native-files"; available: boolean }
   | { type: "doc"; id: string; page?: string; revision?: number; doc: JavDocument; documents: DocInfo[]; saveStatus?: DocumentSaveStatus }
-  | { type: "doc:delta"; id: string; baseRevision: number; revision: number; delta: DocumentDelta; documents: DocInfo[]; saveStatus?: DocumentSaveStatus }
+  | { type: "agent:diagnostic-stage"; event: DiagnosticStage }
+  | { type: "agent:diagnostic-commit"; commit: DiagnosticCommit; pageKey: string; headRevision: string; status: FrameObservation }
+  | { type: "doc:delta"; diagnostic?: DiagnosticDelta; id: string; baseRevision: number; revision: number; delta: DocumentDelta; documents: DocInfo[]; saveStatus?: DocumentSaveStatus }
   | { type: "doc:save"; id: string; revision: number; status: DocumentSaveStatus }
   | { type: "page"; id: string; page: string }
   | { type: "activity"; entry: ActivityEntry }
@@ -1283,20 +1288,64 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       if (switched) { clearHumanCursor(); publishHuman(); }
       return;
     }
+    case "agent:diagnostic-stage":
+      sendDiagnostics.observeStage(msg.event);
+      return;
+    case "agent:diagnostic-commit":
+      sendDiagnostics.observeCommit(msg.commit, msg.pageKey, msg.status, undefined, msg.headRevision);
+      return;
     case "doc:delta": {
-      if (awaitingSnapshot) return;
+      const marker = msg.diagnostic;
+      const measured = marker?.commit?.revision === msg.revision ? marker : undefined;
+      const report = (status: FrameObservation) => {
+        if (measured) sendDiagnostics.observeCommit(measured.commit, measured.pageKey, status, measured.publishedMs, measured.headRevision);
+      };
+      if (awaitingSnapshot) { report("resync"); return; }
       if (!state.doc || documentRevision === null || !Number.isSafeInteger(msg.baseRevision) || msg.id !== state.docId || msg.baseRevision !== documentRevision ||
         !Number.isSafeInteger(msg.revision) || msg.revision <= msg.baseRevision) {
+        report("resync");
         requestSnapshot();
         return;
       }
+      let probe: ReturnType<typeof prepareDiagnosticFrame>;
       try {
+        if (measured) {
+          report("pending");
+          sendDiagnostics.received(measured.commit, { documentKey: measured.commit.documentKey, revision: msg.revision });
+        }
         const doc = applyDocumentDelta(state.doc, msg.delta);
+        const initialStatus = homeVisible || document.visibilityState !== "visible" ? "hidden"
+          : measured?.pageId !== state.pageId ? "other-page" : undefined;
+        if (measured && !initialStatus) {
+          try {
+            const before = treeIndex(state.doc), after = treeIndex(doc);
+            probe = prepareDiagnosticFrame(measured.nodeIds, before, after, measured.backgroundChanged === true);
+          } catch { /* Un diagnóstico fallido no invalida el delta. */ }
+        }
         documentRevision = msg.revision;
         const missingPage = !doc.pages.some(p => p.id === state.pageId);
         useEditor.setState({ doc, documents: msg.documents, saveStatus: msg.saveStatus ?? null, patches: patchesForIncomingDocument(msg.id, missingPage ? doc.pages[0]?.id ?? '' : state.pageId, doc, state.patches), ...(missingPage ? enterPage(state, state.docId, doc.pages[0]?.id ?? '') : {}) });
         if (missingPage) { clearHumanCursor(); publishHuman(); }
+        if (measured) {
+          const { commit } = measured;
+          sendDiagnostics.applied(commit);
+          if (initialStatus || !probe) report(initialStatus ?? "unobserved");
+          else probe.start(() => {
+            const now = useEditor.getState();
+            if (socket !== ws || ws.readyState !== WebSocket.OPEN) return "disconnected";
+            if (awaitingSnapshot) return "resync";
+            if (homeVisible) return "hidden";
+            if (now.pageId !== measured.pageId) return "other-page";
+            if (now.doc !== doc || now.docId !== msg.id || documentRevision !== msg.revision) return "superseded";
+            if (Object.keys(now.patches).length || now.editingText) return "unobserved";
+          }, status => {
+            if (status === "observed") sendDiagnostics.frame(commit, { ...commit, editableToolCallId: commit.toolCallId });
+            else report(status);
+          });
+        }
       } catch {
+        probe?.dispose();
+        report("resync");
         requestSnapshot();
       }
       return;

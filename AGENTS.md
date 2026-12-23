@@ -55,6 +55,7 @@ Para contribuir a `main`, abre un PR y comprueba `Required CI`. Exige la suite c
 | `npx tsx scripts/factory-eval.ts [--live]` | Evaluación de la fábrica: 12 controles de seguridad; `--live` mide a los revisores con defectos sembrados. |
 | `npx tsx scripts/gen-lucide-icons.ts` | Regenera `src/core/render/lucideIcons.gen.ts` al actualizar lucide-react. |
 | `npx tsx scripts/gen-google-fonts.ts` | Regenera el catálogo de Google Fonts embebido (`src/core/render/googleFonts.gen.ts`). |
+| `node --import tsx scripts/gen-reference-images.ts` | Regenera con Chrome local los PNG claro y oscuro de cada referencia y su índice de integridad. |
 | `npx tsx scripts/doc-to-kit.ts <doc> --id x --prefix x-` | Convierte un documento `.jav` (una raíz con componentes y otra con la demo) en un kit de `src/core/library/generated/`. `--check` solo valida. |
 | `npm run cli -- -i in.jav -o out.jav -p "…"` · `cli:build` · `cli:smoke` | CLI de Sprint 7 (`docs/sprints/sprint-07-distribution.md`). |
 | `node --import tsx scripts/check-browser-import.ts [--out carpeta-vacía] [--skip-build]` | Calificación M6 de Browser Import en macOS arm64. Agrupa los escenarios nativos y portátiles, compara fuente, lienzo y HTML reabierto y registra los fallos por etapa. La reutilización de un build exige un recibo vigente. |
@@ -116,6 +117,12 @@ Dependencias permitidas:
 6. Importar una web (spec 025): editor WS `web:import {ref, url, device, selector?}` (o MCP `jav_import_web` → `importWeb`) → `webRpc.runWebImport` → `importer.capture` (Chrome aislado; cada petición por `netPolicy` + `fetcher`) → `parseWebTree` → imágenes `sniffImage` → adjuntos → `webImportOp` → `batch` «Importar web» (un commit, un ⌘Z) → resumen `ImportWebResult` sin texto de la página. Progreso `web:progress {step}`; `web:cancel` o cerrar el socket cancelan. Extracción (spec 066): `importer.capture` usa por defecto el extractor **v2** (sondeo ≤ 50 000 elementos → `DOMSnapshot.captureSnapshot` por `cdp.sendRaw` → decodificación en `server/web/decoderPool.ts`/`snapshotWorker.ts` con `core/web/snapshot/*` → `parseWebTree`, en `server/web/extractV2.ts`) y, ante cualquier `V2FallbackReason`, cae a v1 (`extract.ts`) en la misma pestaña (en `auto`, una página de más de `V2_AUTO_MAX_ELEMENTS` = 6000 elementos va directa a v1 con `preferV1`: el snapshot entero no compensa; números en `docs/sprints/performance.md`); `WebCapture`, `ImportWebResult` y los pasos no cambian.
 
 ### Chat de agentes (resumen)
+
+El compositor activa el diagnóstico local del envío normal. Distingue la primera respuesta del primer cambio visible. Correlaciona el turno y la llamada con la revisión exacta y la ventana de origen, sin restar relojes de procesos distintos. Verifica con `scripts/benchmark-first-frame.ts --mode matrix` y un CLI simulado.
+
+Para una sola raíz con el encargo resuelto, agrupa secciones compatibles. Mantén capturas de detalle cuando hagan falta. En cada ronda el Diseñador y el Crítico solicitan por separado la captura y la auditoría de raíz. El servidor puede reutilizar los resultados completos si siguen vigentes en la misma ventana y con idéntico alcance. Consulta `docs/agents/delivery-verification.md`.
+
+Para consultar un ejemplo canónico usa `jav_get_reference` con el id de la guía `referencias` y el modo `claro` u `oscuro`. Reserva `jav_import_kit` para crear copias editables. La imagen de referencia nunca acredita la entrega de un frame del proyecto.
 
 Entrega del frame al proyecto. `jav_get_design_context` usa `server/api/designContext.ts`, identidad por ventana y revisión de DocStore. La CLI local analiza el repositorio, materializa recursos y compara imágenes. Gestión del registro solo con confirmación nativa o desde el host externo. No conceder al chat acceso al repositorio, a la gestión ni a los archivos de fuentes. Contratos y pruebas en `docs/agents/design-handoff.md`.
 

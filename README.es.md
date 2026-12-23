@@ -108,6 +108,7 @@ Comprueba las entradas existentes antes de registrar otra conexión. El servidor
 | `jav_batch_design` · `jav_undo` · `jav_redo` | Aplicar, deshacer o rehacer cambios |
 | `jav_get_variables` · `jav_set_variables` | Consultar y modificar variables de diseño |
 | `jav_list_kits` · `jav_import_kit` | Explorar e importar librerías |
+| `jav_get_reference` | Consultar una composición canónica en claro u oscuro sin añadir capas al proyecto |
 | `jav_list_documents` · `jav_open_document` · `jav_create_document` | Gestionar documentos |
 | `jav_screenshot` · `jav_export_react` · `jav_export_html` | Verificar una captura y exportar código |
 

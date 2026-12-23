@@ -74,6 +74,20 @@ test('entrega: cambios ajenos fuera de la raíz conservan evidencia; crítico de
   assert.equal(t.deliveryVerification?.status, 'unverified');
 });
 
+test('entrega: la captura de una revisión y la auditoría de otra no se combinan aunque la raíz tenga la misma huella', () => {
+  const { t, recorder } = begin();
+  const first = snapshot('1', { frame: 'A', other: 'B' });
+  const second = snapshot('2', { frame: 'A', other: 'C' });
+  recorder.mutation([t], t, { agent: 'a', before: snapshot('0', { other: 'B' }), after: first });
+  read(recorder, t, first, 'screenshot');
+  recorder.mutation([t], undefined, { agent: 'humano', before: first, after: second });
+  read(recorder, t, second, 'audit');
+  assert.equal(t.deliveryVerification?.status, 'unverified');
+  assert.equal(t.deliveryVerification?.roots[0]?.captured, false);
+  read(recorder, t, second, 'screenshot');
+  assert.equal(t.deliveryVerification?.status, 'verified');
+});
+
 test('Codex: isError en resultado completado conserva error acotado de content', () => {
   const t = thread();
   applyCodexEvent(t, { type: 'item.started', item: { id: 'call', type: 'mcp_tool_call', tool: 'jav_screenshot' } });
