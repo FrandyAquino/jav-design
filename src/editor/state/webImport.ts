@@ -67,7 +67,12 @@ export function stepText(step: WebImportStep, seconds: number): string {
 
 /** Puertos de Jav que el editor conoce: los fijos y el suyo (el servidor añade el real y `JAV_DEV_PORT`). */
 export function editorJavPorts(loc: { port?: string; protocol?: string } | undefined): ReadonlySet<number> {
-  const ports = new Set<number>(JAV_FIXED_PORTS);
+  return new Set([...JAV_FIXED_PORTS, ...editorOriginPorts(loc)]);
+}
+
+/** La barra integrada solo puede determinar el puerto del editor actual sin consultar al servidor. */
+export function editorOriginPorts(loc: { port?: string; protocol?: string } | undefined): ReadonlySet<number> {
+  const ports = new Set<number>();
   if (loc) {
     const own = loc.port ? Number(loc.port) : loc.protocol === "https:" ? 443 : loc.protocol === "http:" ? 80 : NaN;
     if (Number.isInteger(own) && own > 0) ports.add(own);

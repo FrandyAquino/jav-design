@@ -16,7 +16,7 @@ import {
 } from "../../core/editorProtocol.ts";
 import { CAPTURE_ERROR_MESSAGES, CAPTURE_PROPOSAL_EXPIRED, CAPTURE_PROPOSAL_STALE } from "../../core/web/captureCopy.ts";
 import { type PreviewZoom, type PreviewSettings, isWebDevice, type WebDevice } from "../../core/web/devices.ts";
-import { normalizeUrlInput } from "../../core/web/urlPolicy.ts";
+import { normalizeUrlInput, parseCaptureAddress, WebUrlError } from "../../core/web/urlPolicy.ts";
 import {
   addressIntent,
   DEFAULT_SEARCH_ENGINE,
@@ -46,7 +46,7 @@ import {
 import { captureClient, confirmSiteRevision, hasSynchronizedDocument } from "../services/net.ts";
 import { useEditor } from "./store.ts";
 import { pushToast } from "./toasts.ts";
-import { editorJavPorts, webImportProblem } from "./webImport.ts";
+import { editorOriginPorts } from "./webImport.ts";
 
 /**
  * Navegador de captura (spec 066 · fase 2, F2-T10). Estado externo (como `webImport.ts`, sin tocar store.ts) que
@@ -514,7 +514,13 @@ export function captureSuggestions(s: Pick<CaptureState, "history" | "address" |
  */
 export function captureAddressProblem(raw: string, javPorts: ReadonlySet<number>): { url: string; problem: string | null } {
   const url = normalizeUrlInput(raw);
-  return { url, problem: webImportProblem({ url }, javPorts)?.message ?? null };
+  try {
+    parseCaptureAddress(url, javPorts);
+    return { url, problem: null };
+  } catch (err) {
+    if (!(err instanceof WebUrlError)) throw err;
+    return { url, problem: err.message[0]!.toUpperCase() + err.message.slice(1) };
+  }
 }
 
 /**
@@ -988,9 +994,9 @@ export function setCaptureAddress(value: string): void {
   dispatch({ type: "address", value });
 }
 
-/** Puertos de Jav que conoce este editor (los fijos y el suyo), como el diálogo de 025. */
+/** La validación final de los puertos de Jav ocurre en la fuente de captura. */
 function javPortsHere(): ReadonlySet<number> {
-  return editorJavPorts(typeof location === "undefined" ? undefined : location);
+  return editorOriginPorts(typeof location === "undefined" ? undefined : location);
 }
 
 /** Respuesta de una navegación pedida desde la barra (dirección, búsqueda o historial). */
@@ -1139,13 +1145,18 @@ export function saveCaptureEngine(engine: CaptureSearchEngine): Promise<void> {
   return captureClient.saveSettings({ engine }).then((reply) => dispatch({ type: "settings", ...reply }));
 }
 
+/** Una dirección bloqueada requiere otro destino. Repetir la petición siempre fallaría. */
+export function captureReloadBlocked(readiness: CaptureReadiness | null): boolean {
+  return readiness?.reason === "policy" || readiness?.reason === "jav";
+}
+
 /** Atrás, Adelante y Recargar de la vista integrada. */
 export function navigateCapture(op: CaptureNavOp): boolean {
   if (!state.embedded || state.browser !== "open" || (state.navigating && op !== "stop")) return false;
   if (op === "stop" && !(state.navigating || state.loading || state.readiness?.phase === "loading" || state.readiness?.phase === "settling")) return false;
   if ((op === "back" && !state.canBack) || (op === "forward" && !state.canForward)) return false;
   if (!useEditor.getState().connected) return false;
-  if (op === "reload" && (state.readiness?.reason === "policy" || state.readiness?.reason === "jav")) return false;
+  if (op === "reload" && captureReloadBlocked(state.readiness)) return false;
   if (op !== "stop") cancelCapture("source");
   dispatch({ type: "navigateStart", stop: op === "stop" });
   navigationReply(captureClient.nav(op).then(() => ({ blocked: null })), false);

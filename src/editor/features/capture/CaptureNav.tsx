@@ -4,6 +4,7 @@ import inputStyles from "../../ui/arc/input/input.module.css";
 import type { CaptureHistoryEntry } from "../../../core/web/captureSearch.ts";
 import {
   captureSuggestions,
+  captureReloadBlocked,
   deleteCaptureHistory,
   loadCaptureHistory,
   navigateCapture,
@@ -82,7 +83,7 @@ export function CaptureNav({ s, counter, grow }: { s: NavState; counter: string 
   const value = s.address ?? s.url ?? "";
   const page = s.url ? urlLabel(s.url) : null;
   const stop = isWaitingForLoad(s);
-  const policyBlocked = s.readiness?.reason === "policy";
+  const policyBlocked = captureReloadBlocked(s.readiness);
   const retry = !policyBlocked && (!!s.loadError || ["failed", "empty", "stopped"].includes(s.readiness?.phase ?? ""));
   const listId = useId();
   const suggestions = s.suggestOpen ? captureSuggestions(s) : [];

@@ -13,6 +13,7 @@ import {
   classifyIp,
   hostClass,
   normalizeUrlInput,
+  parseCaptureAddress,
   parseWebUrl,
   portProblem,
   webUrlMessage,
@@ -89,6 +90,18 @@ test("S2: cada forma de loopback con cada puerto de Jav → javPort", () => {
   // En un nombre (sin resolver) o en una IP pública, 4573 es de otra máquina.
   assert.equal(problemOf("http://ejemplo.com:4573/"), null);
   assert.equal(problemOf("http://8.8.8.8:4573/"), null);
+});
+
+test("la barra admite el Vite ajeno sin relajar los puertos de importación ni los del editor", () => {
+  for (const port of [5173, 4574]) {
+    const url = `http://localhost:${port}/app`;
+    assert.equal(parseCaptureAddress(url, new Set([4573])).port, port);
+    assert.throws(() => parseCaptureAddress(url, new Set([port])), { problem: "javPort" });
+    assert.throws(() => parseWebUrl(url, new Set([4573])), { problem: "javPort" });
+  }
+  for (const url of ["file:///tmp/test", "http://u:p@localhost:5173/", "http://0.0.0.0:5173/", "http://localhost:22/"]) {
+    assert.throws(() => parseCaptureAddress(url, new Set()), WebUrlError);
+  }
 });
 
 test("parseWebUrl normaliza el host como WHATWG y deja la clase literal", () => {
