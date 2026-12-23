@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
-import { buildMenu, layerItems, type AssetMenuInput, type MenuItem } from "./contextMenuModel.ts";
+import { buildMenu, isOutsideMenu, layerItems, type AssetMenuInput, type MenuItem } from "./contextMenuModel.ts";
 import { groupMenu, type MenuSubmenu } from "./contextMenuGroups.ts";
 import { busySlots, ensureAssetStatus, getAssets, subscribeAssets } from "../../state/assets.ts";
 import { insertMenuOptions, processReasons } from "../assets/assetsModel.ts";
@@ -87,16 +87,18 @@ export function ContextMenu() {
       close(true);
     };
     const onAway = () => close(false);
+    // La rueda sobre el menú o un submenú (montados dentro de `ref`) desplaza su lista; fuera de él lo cierra.
+    const onWheel = (e: WheelEvent) => isOutsideMenu(e.target instanceof Node ? e.target : null, [ref.current]) && close(false);
     window.addEventListener("pointerdown", onDown, true);
     window.addEventListener("keydown", onEsc, true);
-    window.addEventListener("wheel", onAway, { passive: true });
+    window.addEventListener("wheel", onWheel, { passive: true });
     window.addEventListener("resize", onAway);
     window.addEventListener("blur", onAway);
     return () => {
       cancelAnimationFrame(focusFrame);
       window.removeEventListener("pointerdown", onDown, true);
       window.removeEventListener("keydown", onEsc, true);
-      window.removeEventListener("wheel", onAway);
+      window.removeEventListener("wheel", onWheel);
       window.removeEventListener("resize", onAway);
       window.removeEventListener("blur", onAway);
     };

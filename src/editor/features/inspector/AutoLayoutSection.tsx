@@ -7,6 +7,7 @@ import { isMac } from "../../ui/tooltipModel.ts";
 import { OVERFLOW_OPTIONS, inheritedOverflow, overflowNote } from "./overflowOptions.ts";
 import { JUSTIFY_OPTIONS, alignOptions } from "./autoLayoutOptions.ts";
 import { BoxField, NumberInput, Section, Segmented, SelectInput, Switch, useDraft } from "../../ui/fields.tsx";
+import { parseNumberDraft, parseNumValueDraft, stepDraft } from "../../ui/numberDraft.ts";
 import { IconButton } from "./InspectorControls.tsx";
 
 /** «Recortar» encendido sin scroll: el modo que pone el interruptor (el scroll se elige en el menú de debajo). */
@@ -48,7 +49,7 @@ export function AutoLayoutSection({ id, node }: { id: string; node: JavNode }) {
       {layout !== "none" && (
         <>
           <div className="jav-box-row">
-            <NumberInput box label="Gap" icon={layout === "vertical" ? BetweenHorizontalStart : BetweenVerticalStart} suffix="gap" title="Espacio entre hijos" value={node.gap} placeholder="0" onCommit={(v) => commit({ gap: v })} />
+            <NumberInput box label="Gap" icon={layout === "vertical" ? BetweenHorizontalStart : BetweenVerticalStart} suffix="gap" title="Espacio entre hijos" value={node.gap} placeholder="0" clearable onCommit={(v) => commit({ gap: v })} />
             <PaddingInput value={node.padding} onCommit={(v) => commit({ padding: v })} />
           </div>
           <div className="jav-box-row">
@@ -99,19 +100,31 @@ export function AutoLayoutSection({ id, node }: { id: string; node: JavNode }) {
   );
 }
 
-function PaddingInput({ value, onCommit }: { value: NodeProps["padding"]; onCommit: (v: NodeProps["padding"] | null) => void }) {
+function PaddingInput({ value, onCommit }: { value: NodeProps["padding"]; onCommit: (v: NodeProps["padding"] | null) => void | boolean }) {
   const text = value === undefined ? "" : Array.isArray(value) ? value.join(" ") : String(value);
-  const draft = useDraft(text, (raw) => {
-    const parts = raw.trim().split(/[\s,]+/).filter(Boolean).map((p): NumValue => (p.startsWith("$") ? p : Number.parseFloat(p)));
-    if (parts.length === 0) return onCommit(null);
-    if (parts.some((p) => typeof p === "number" && !Number.isFinite(p))) return;
-    if (parts.length === 1) onCommit(parts[0]);
-    else if (parts.length === 2) onCommit([parts[0], parts[1]]);
-    else if (parts.length === 4) onCommit([parts[0], parts[1], parts[2], parts[3]]);
-  });
+  const draft = useDraft(
+    text,
+    (raw) => {
+      // Valores separados por espacios o «, » con espacio (sin espacio, la coma es decimal: «1,5»). Una parte que no es un número completo ni una
+      // `$variable`, o un número de partes distinto de 1, 2 o 4, se rechaza y el campo vuelve al guardado.
+      const parts = raw.trim().split(/\s*,\s+|\s+/).filter(Boolean).map(parseNumValueDraft);
+      if (parts.length === 0) return onCommit(null);
+      if (parts.some((p) => p === null)) return false;
+      const ok = parts as NumValue[];
+      if (ok.join(" ") === text) return false;
+      if (ok.length === 1) return onCommit(ok[0]);
+      if (ok.length === 2) return onCommit([ok[0], ok[1]]);
+      if (ok.length === 4) return onCommit([ok[0], ok[1], ok[2], ok[3]]);
+      return false;
+    },
+    // ↑/↓ solo con un valor único (compuesto: no hay un número que ajustar); padding nunca baja de 0.
+    // El paso se envía aunque vuelva al guardado (↑ y ↓ antes de la primera confirmación).
+    { step: (d, key, mods) => stepDraft(d, text, "0", key, mods, { min: 0 }), stepCommit: (v) => onCommit(Number(v)) },
+  );
+  const now = parseNumberDraft(draft.value);
   return (
     <BoxField icon={SquareDashed} suffix="padding" title="Uno, dos o cuatro valores: 16 · 12 24 · 8 16 8 16">
-      <input aria-label="Padding" placeholder="0" {...draft} />
+      <input aria-label="Padding" placeholder="0" inputMode="decimal" {...(now !== null || draft.value.trim() === "" ? { role: "spinbutton", "aria-valuenow": now ?? 0, "aria-valuemin": 0 } : {})} {...draft} />
     </BoxField>
   );
 }

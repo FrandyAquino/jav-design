@@ -11,7 +11,7 @@ const FIELDS: readonly { key: LimitKey; label: string }[] = [
   { key: "maxHeight", label: "Máx. H" },
 ];
 
-// Mismo aspecto que `NumberInput`; propio porque «abc» y «$x» no deben borrar el límite (NumberInput los manda como vacío).
+// Mismo aspecto que `NumberInput`; propio porque aquí vaciar el campo borra el límite y `$variable` no vale.
 const limitClass =
   "h-7 w-full min-w-0 rounded-md border border-transparent bg-field px-2 text-[12px] text-fg tabular-nums outline-none transition-colors duration-150 hover:border-line focus-visible:border-focus motion-reduce:transition-none";
 
