@@ -55,6 +55,7 @@ Para contribuir a `main`, abre un PR y comprueba `Required CI`. Exige la suite c
 | `npx tsx scripts/factory-eval.ts [--live]` | Evaluación de la fábrica: 12 controles de seguridad; `--live` mide a los revisores con defectos sembrados. |
 | `npx tsx scripts/gen-lucide-icons.ts` | Regenera `src/core/render/lucideIcons.gen.ts` al actualizar lucide-react. |
 | `npx tsx scripts/gen-google-fonts.ts` | Regenera el catálogo de Google Fonts embebido (`src/core/render/googleFonts.gen.ts`). |
+| `node --import tsx scripts/gen-reference-images.ts` | Regenera con Chrome local los PNG claro y oscuro de cada referencia y su índice de integridad. |
 | `npx tsx scripts/doc-to-kit.ts <doc> --id x --prefix x-` | Convierte un documento `.jav` (una raíz con componentes y otra con la demo) en un kit de `src/core/library/generated/`. `--check` solo valida. |
 | `npm run cli -- -i in.jav -o out.jav -p "…"` · `cli:build` · `cli:smoke` | CLI de Sprint 7 (`docs/sprints/sprint-07-distribution.md`). |
 | `node --import tsx scripts/check-browser-import.ts [--out carpeta-vacía] [--skip-build]` | Calificación M6 de Browser Import en macOS arm64. Agrupa los escenarios nativos y portátiles, compara fuente, lienzo y HTML reabierto y registra los fallos por etapa. La reutilización de un build exige un recibo vigente. |

@@ -1,14 +1,14 @@
 import { ReferenceInput, referenceScene } from "../../core/library/references/read.ts";
-import { REFERENCE_RENDER_TIMEOUT, renderReferenceFrame } from "../export/referenceRenderer.ts";
+import { REFERENCE_RENDER_TIMEOUT, readReferenceFrame } from "../export/referenceRenderer.ts";
 
-type ReferenceImage = Awaited<ReturnType<typeof renderReferenceFrame>>;
+type ReferenceImage = Awaited<ReturnType<typeof readReferenceFrame>>;
 export type ReferenceResult = ReturnType<typeof referenceScene>["metadata"] & ReferenceImage & {
   renderer: "html-chrome";
   verification: "canonical-reference-only";
 };
 
 /** Sin DocStore ni puente al editor. El único estado es la caché de las ocho referencias por modo. */
-export function createReferenceRpc(render = renderReferenceFrame) {
+export function createReferenceRpc(render = readReferenceFrame) {
   const images = new Map<string, ReferenceImage>();
   let pending: { key: string; image: Promise<ReferenceImage> } | undefined;
 

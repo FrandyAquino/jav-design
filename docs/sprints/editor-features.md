@@ -40,7 +40,7 @@ Los nombres repetidos se agrupan por nombre normalizado. Se proponen nombres edi
 
 `jav_get_reference({id: "rf-set", mode: "claro"})` devuelve la imagen, el árbol, los tokens resueltos y la lección de una de las ocho composiciones canónicas. El modo predeterminado es `claro`. Los ids están en `jav_get_guidelines({topic: "referencias"})`. El catálogo se consulta en modo de lectura. El documento, su selección y su historial permanecen intactos. Para obtener el índice y las ocho pantallas editables se sigue usando `jav_import_kit({kit: "referencias"})`.
 
-El primer render de cada par de id y modo necesita Chrome local. El servidor pinta HTML estático sin red ni scripts y limita el PNG a 512 KiB. Las lecturas simultáneas del mismo par comparten el trabajo y la caché en memoria conserva como máximo 16 imágenes. El resultado describe el diseño canónico, sin aplicar las variables del proyecto. La captura del frame editado y su auditoría siguen siendo necesarias.
+Las 16 imágenes se generan con `node --import tsx scripts/gen-reference-images.ts` y Chrome local. Antes de servir una se comprueba la huella del HTML con su fuente e iconos, las dimensiones y la integridad del PNG. Si falta la imagen o cambia la huella, se vuelve a renderizar con Chrome sin red ni scripts. Cada PNG se limita a 512 KiB. Las lecturas simultáneas del mismo par comparten el trabajo y la caché en memoria conserva como máximo 16 imágenes. El resultado describe el diseño canónico, sin aplicar las variables del proyecto. La captura del frame editado y su auditoría siguen siendo necesarias.
 
 ### Sistemas de diseño
 

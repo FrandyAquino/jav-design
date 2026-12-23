@@ -22,7 +22,7 @@ const screen = (id: string): JavNode => ({
   children: [{ id: `${id}-titulo`, type: "text", name: "Título", text: "Ajustes del equipo", fontSize: "$jav.text.size.h3", color: "$jav.ink" }],
 });
 
-export async function referenceDeliveryFixture({ withPrior = true, render }: { withPrior?: boolean; render: Renderer }) {
+export async function referenceDeliveryFixture({ withPrior = true, render, read = render }: { withPrior?: boolean; render: Renderer; read?: Renderer }) {
   const dir = await mkdtemp(join(tmpdir(), "jav-reference-"));
   const store = new DocStore(dir);
   const close = async () => { try { await store.flush(); } finally { await rm(dir, { recursive: true, force: true }); } };
@@ -34,7 +34,11 @@ export async function referenceDeliveryFixture({ withPrior = true, render }: { w
     const attachments = new AttachmentStore(dir);
     const options: RpcOptions = {
       readOnlyOf: agent => agent === reader,
-      referenceRenderer: (doc, id, signal) => { stats.referenceRenders++; return render(doc, id, signal); },
+      referenceRenderer: async (doc, id, signal) => {
+        const image = await read(doc, id, signal);
+        if (!("precomputed" in image && image.precomputed)) stats.referenceRenders++;
+        return image;
+      },
     };
     const raw = createRpc(store, {
       connected: () => true,

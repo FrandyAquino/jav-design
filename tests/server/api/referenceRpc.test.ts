@@ -4,11 +4,34 @@ import { ReferenceInput, referenceScene } from "../../../src/core/library/refere
 import { REFERENCE_ENTRIES } from "../../../src/core/library/references/index.ts";
 import { countNodes } from "../../../src/core/operations/batchReport.ts";
 import { createReferenceRpc, type ReferenceResult } from "../../../src/server/api/referenceRpc.ts";
-import { renderReferenceFrame } from "../../../src/server/export/referenceRenderer.ts";
+import { bundledReference, prepareReference, renderReferenceFrame } from "../../../src/server/export/referenceRenderer.ts";
+import { decodePng } from "../../../src/server/cli/png.ts";
 import { designer, priorRoot, reader, referenceDeliveryFixture, requestedRoot } from "../../helpers/referenceDelivery.ts";
 
 const image = { data: "cG5n", width: 100, height: 100, limitations: [] };
 const fakeRender = async () => image;
+
+test("las 16 vistas del catálogo se leen sin arrancar Chrome y no sobreviven a un cambio visual", async () => {
+  const signal = new AbortController().signal;
+  const views = new Set<string>();
+  for (const { node: { id } } of REFERENCE_ENTRIES) {
+    for (const mode of ["claro", "oscuro"] as const) {
+      const { doc } = referenceScene({ id, mode });
+      const prepared = await prepareReference(doc, id, signal);
+      const bundled = await bundledReference(prepared, signal);
+      assert.ok(bundled, `Regenera ${id} (${mode}) con scripts/gen-reference-images.ts`);
+      assert.equal(bundled.precomputed, true);
+      const png = decodePng(Buffer.from(bundled.data, "base64"));
+      assert.equal(png.width, prepared.width);
+      assert.equal(png.height, bundled.height);
+      assert.ok(png.height > 0 && png.height <= prepared.height);
+      views.add(bundled.data);
+      assert.equal(await bundledReference({ ...prepared, html: prepared.html + " " }, signal), undefined);
+      assert.equal(await bundledReference({ ...prepared, width: prepared.width + 1 }, signal), undefined);
+    }
+  }
+  assert.equal(views.size, 2 * REFERENCE_ENTRIES.length);
+});
 
 test("cada referencia expone su estructura canónica y resuelve sus tokens en Claro y Oscuro", () => {
   for (const entry of REFERENCE_ENTRIES) {

@@ -4,7 +4,7 @@ import { arch, platform, release } from "node:os";
 import { execFileSync } from "node:child_process";
 import { decodePng } from "../../src/server/cli/png.ts";
 import type { ReferenceResult } from "../../src/server/api/referenceRpc.ts";
-import { renderReferenceFrame } from "../../src/server/export/referenceRenderer.ts";
+import { readReferenceFrame, renderReferenceFrame } from "../../src/server/export/referenceRenderer.ts";
 import { findChrome } from "../../src/server/web/chrome.ts";
 import { designer, priorRoot, referenceDeliveryFixture, requestedRoot } from "../../tests/helpers/referenceDelivery.ts";
 
@@ -21,7 +21,7 @@ const viewOf = (image: { data: string; width: number; height: number }) => {
 };
 
 async function sample(arm: "read" | "import", withPrior: boolean) {
-  const f = await referenceDeliveryFixture({ withPrior, render: renderReferenceFrame });
+  const f = await referenceDeliveryFixture({ withPrior, render: renderReferenceFrame, read: readReferenceFrame });
   try {
     const before = await f.store.get(f.docId);
     const start = performance.now();
@@ -48,6 +48,7 @@ async function sample(arm: "read" | "import", withPrior: boolean) {
     const reference = viewOf(shot);
     const after = await f.store.get(f.docId);
     const beforeDelivery = { ...f.stats };
+    assert.equal(beforeDelivery.referenceRenders, 0, "El catálogo publicado debe servir la imagen sin iniciar Chrome");
     const addedRoots = after.pages[0].children.length - before.pages[0].children.length;
     const addedVariables = Object.keys(after.variables).length - Object.keys(before.variables).length;
     assert.deepEqual([addedRoots, addedVariables, beforeDelivery.commits], arm === "read" ? [0, 0, 0] : [9, 2, 1]);
@@ -74,12 +75,20 @@ for (let i = 0; i < repetitions; i++) {
   const { reference: imported, ...legacy } = first === "import" ? a : b;
   const { reference: consulted, ...readOnly } = first === "read" ? a : b;
   assert.deepEqual([consulted.width, consulted.height], [imported.width, imported.height]);
-  assert.deepEqual(consulted.data, imported.data, "Ambas consultas usan los mismos píxeles y renderer");
-  samples.push({ legacy, readOnly });
+  // Dos procesos Chrome pueden redondear un canal a valores contiguos. Comparar también el alfa y
+  // registrar la desviación en vez de volcar dos búferes de varios MiB al fallar.
+  let maxChannelDelta = 0, changedChannels = 0;
+  for (let j = 0; j < consulted.data.length; j++) {
+    const delta = Math.abs(consulted.data[j]! - imported.data[j]!);
+    if (delta) changedChannels++;
+    maxChannelDelta = Math.max(maxChannelDelta, delta);
+  }
+  assert.ok(maxChannelDelta <= 1, `Diferencia de ${maxChannelDelta}/255 en la pareja ${i + 1} (${changedChannels} canales)`);
+  samples.push({ legacy, readOnly, maxChannelDelta, changedChannels });
 }
 
 for (const [id, width, height] of [["rf-set", 1280], ["rf-login", 390, 844]] as const) {
-  const f = await referenceDeliveryFixture({ render: renderReferenceFrame });
+  const f = await referenceDeliveryFixture({ render: renderReferenceFrame, read: readReferenceFrame });
   try {
     const clear = await f.rpc.getReference({ id, mode: "claro" }) as ReferenceResult;
     const dark = await f.rpc.getReference({ id, mode: "oscuro" }) as ReferenceResult;
