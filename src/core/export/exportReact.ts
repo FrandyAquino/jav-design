@@ -116,11 +116,11 @@ function tokenKind(doc: JavDocument, name: string): TokenKind {
 }
 
 /**
- * Nombre de utilidad dentro de su namespace: `jav.radius.md` → `jav-md` (rounded-jav-md),
+ * Nombre de partida de una utilidad dentro de su namespace: `jav.radius.md` → `jav-md` (rounded-jav-md),
  * `jav.text.size.h2` → `jav-h2` (text-jav-h2), `text.weight.semibold` → `semibold` (font-semibold),
  * `jav.text.leading.tight` → `jav-tight` (leading-jav-tight), `text.tracking.h2` → `h2` (tracking-h2).
  */
-function tokenSlug(name: string, kind: TokenKind): string {
+function baseSlug(name: string, kind: TokenKind): string {
   const s = slug(name);
   const strip = (re: RegExp) => s.replace(re, "-").replace(/^-|-$/g, "") || s;
   if (kind === "radius") return strip(/-?(radius|round)-?/);
@@ -132,10 +132,48 @@ function tokenSlug(name: string, kind: TokenKind): string {
   return s;
 }
 
-/** `var(--…)` de cualquier token, con el nombre que tiene en el tema (o en :root si es raw). */
-function tokenVar(name: string, kind: TokenKind): string {
-  return kind === "raw" ? `var(--${slug(name)})` : `var(--${NAMESPACE[kind]}-${tokenSlug(name, kind)})`;
+const propName = (utility: string, kind: TokenKind) => (kind === "raw" ? `--${utility}` : `--${NAMESPACE[kind]}-${utility}`);
+
+const tokenSlugCache = new WeakMap<JavDocument, Map<string, string>>();
+
+/**
+ * Nombre de utilidad de cada variable del documento, con una custom property distinta para cada una: `color.brand`
+ * y `color-brand` parten del mismo nombre. Lo conserva la primera por orden de código (no el de inserción ni el del
+ * idioma) y las demás llevan `-v2`, `-v3`… saltando los nombres de partida de otras variables, que no cambian.
+ * El sufijo no es un número suelto porque Tailwind lo leería como escala: `gap-x-2` también es `column-gap`.
+ */
+function tokenSlugs(doc: JavDocument): Map<string, string> {
+  const cached = tokenSlugCache.get(doc);
+  if (cached) return cached;
+  const tokens = Object.keys(doc.variables).sort().map((name) => {
+    const kind = tokenKind(doc, name);
+    const base = baseSlug(name, kind);
+    return { name, kind, base, prop: propName(base, kind) };
+  });
+  const reserved = new Set(tokens.map((t) => t.prop));
+  const used = new Set<string>();
+  const out = new Map<string, string>();
+  for (const { name, kind, base, prop } of tokens) {
+    let utility = base;
+    if (used.has(prop)) {
+      for (let i = 2; reserved.has(propName(utility, kind)); i++) utility = `${base}-v${i}`;
+      reserved.add(propName(utility, kind));
+    }
+    used.add(prop);
+    out.set(name, utility);
+  }
+  tokenSlugCache.set(doc, out);
+  return out;
 }
+
+/** Nombre de utilidad de una variable, único en el documento (`bg-<nombre>`, `rounded-<nombre>`…). */
+const tokenSlug = (doc: JavDocument, name: string, kind: TokenKind): string => tokenSlugs(doc).get(name) ?? baseSlug(name, kind);
+
+/** Nombre de la custom property de un token (`--color-jav-ink`, `--jav-x` si es raw). */
+const tokenProp = (doc: JavDocument, name: string, kind: TokenKind) => propName(tokenSlug(doc, name, kind), kind);
+
+/** `var(--…)` de cualquier token, con el nombre que tiene en el tema (o en :root si es raw). */
+const tokenVar = (doc: JavDocument, name: string, kind: TokenKind) => `var(${tokenProp(doc, name, kind)})`;
 
 /** Keep document tokens live in responsive Tailwind rules, including ancestor theme changes. */
 function responsiveTailwind(doc: JavDocument, targets?: string[]): ReturnType<typeof prepareResponsiveExport> {
@@ -146,7 +184,7 @@ function responsiveTailwind(doc: JavDocument, targets?: string[]): ReturnType<ty
       if (!variable || (numeric ? variable.type !== "number" : variable.type !== "color")) return null;
       const kind = tokenKind(doc, name);
       if (numeric && noUnit !== (kind === "fontWeight" || kind === "lineHeight")) return null;
-      return tokenVar(name, kind);
+      return tokenVar(doc, name, kind);
     };
     const mappings = [["gap", "gap"], ["fontSize", "fontSize"], ["fontWeight", "fontWeight"], ["lineHeight", "lineHeight"], ["letterSpacing", "letterSpacing"]] as const;
     for (const [property, field] of mappings) {
@@ -159,7 +197,7 @@ function responsiveTailwind(doc: JavDocument, targets?: string[]): ReturnType<ty
       const parts = Array.isArray(value) ? value : [value];
       if (parts.some(v => token(v, true))) css[field] = parts.map(v => token(v, true) ?? `${resolveNumber(doc,v)}px`).join(" ");
     }
-    if (node.fontFamily?.startsWith("$") && doc.variables[node.fontFamily.slice(1)]?.type === "string" && css.fontFamily !== undefined) css.fontFamily = `${tokenVar(node.fontFamily.slice(1), "raw")}, "Inter Variable", system-ui, sans-serif`;
+    if (node.fontFamily?.startsWith("$") && doc.variables[node.fontFamily.slice(1)]?.type === "string" && css.fontFamily !== undefined) css.fontFamily = `${tokenVar(doc, node.fontFamily.slice(1), "raw")}, "Inter Variable", system-ui, sans-serif`;
     const color = token(node.color ?? node.fill, false);
     if (color && css.color !== undefined) css.color = color;
     const fill = token(node.fill, false);
@@ -170,9 +208,6 @@ function responsiveTailwind(doc: JavDocument, targets?: string[]): ReturnType<ty
 
 /** Pesos e interlineados son números sin unidad (600, 1.5); el resto de números son píxeles. */
 const unitless = (kind: TokenKind) => kind === "fontWeight" || kind === "lineHeight";
-
-/** Nombre de la custom property de un token (`--color-jav-ink`, `--jav-x` si es raw). */
-const tokenProp = (name: string, kind: TokenKind) => (kind === "raw" ? `--${slug(name)}` : `--${NAMESPACE[kind]}-${tokenSlug(name, kind)}`);
 
 /** Literal CSS de un valor ya resuelto (sin alias). */
 function literalCss(v: Variable, kind: TokenKind, value: VariableValue | undefined): string {
@@ -200,7 +235,7 @@ function cssValue(doc: JavDocument, name: string, v: Variable, raw: VariableValu
   if (!dest || dest.type !== v.type || resolved.problem) return literalCss(v, kind, undefined);
   const destKind = tokenKind(doc, target);
   if (v.type === "number" && unitless(kind) !== unitless(destKind)) return literalCss(v, kind, resolved.value);
-  return `var(${tokenProp(target, destKind)})`;
+  return `var(${tokenProp(doc, target, destKind)})`;
 }
 
 /** Valor crudo de una variable en el modo `mode` del eje `axis` (sin valor propio, hereda `value`). */
@@ -231,7 +266,7 @@ function modeBlock(doc: JavDocument, axis: ThemeAxis, mode: string): string[] {
   const modes: ThemeModes = { ...defaultModes(doc), [axis.id]: mode };
   return [...modeDeclarations(doc, axis, mode)]
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([name, raw]) => `  ${tokenProp(name, tokenKind(doc, name))}: ${cssValue(doc, name, doc.variables[name], raw, modes)};`);
+    .map(([name, raw]) => `  ${tokenProp(doc, name, tokenKind(doc, name))}: ${cssValue(doc, name, doc.variables[name], raw, modes)};`);
 }
 
 /** Variables (y alias encadenados) que el bloque del modo `mode` del eje `axis` redeclara, con su valor crudo. */
@@ -274,7 +309,7 @@ function crossAxisRules(doc: JavDocument, axes: ThemeAxis[], axis: ThemeAxis, mo
     if (!names.length) continue;
     for (const m of other.modes.slice(1)) {
       const modes: ThemeModes = { ...defaultModes(doc), [axis.id]: mode, [other.id]: m.id };
-      const lines = names.map((name) => `  ${tokenProp(name, tokenKind(doc, name))}: ${cssValue(doc, name, doc.variables[name], rawIn(doc.variables[name], other.id, m.id), modes)};`);
+      const lines = names.map((name) => `  ${tokenProp(doc, name, tokenKind(doc, name))}: ${cssValue(doc, name, doc.variables[name], rawIn(doc.variables[name], other.id, m.id), modes)};`);
       const here = attrSelector(axis.id, mode);
       const owners = [attrSelector(other.id, m.id), ...(dark && dark.axis === other && dark.mode === m ? [".dark"] : [])];
       const selectors = owners.flatMap((o) => [`${o}${here}`, `${o} ${here}`]);
@@ -313,7 +348,7 @@ export function fontTokens(doc: JavDocument): Map<string, { family: string; slug
   }
   families.delete(DEFAULT_FONT.toLowerCase());
   // Custom properties que ya emite el tema (`--font-weight-semibold`, `--font-x` de una variable raw…).
-  const taken = new Set(Object.keys(doc.variables).map((name) => tokenProp(name, tokenKind(doc, name))));
+  const taken = new Set(Object.keys(doc.variables).map((name) => tokenProp(doc, name, tokenKind(doc, name))));
   const out = new Map<string, { family: string; slug: string }>();
   for (const [key, family] of [...families].sort(([a], [b]) => a.localeCompare(b))) {
     const base = fontSlug(family) || "font";
@@ -338,7 +373,7 @@ export function themeCss(doc: JavDocument): string {
   const defaults = defaultModes(doc);
   for (const [name, v] of Object.entries(doc.variables).sort(([a], [b]) => a.localeCompare(b))) {
     const kind = tokenKind(doc, name);
-    const line = `  ${tokenProp(name, kind)}: ${cssValue(doc, name, v, v.value, defaults)};`;
+    const line = `  ${tokenProp(doc, name, kind)}: ${cssValue(doc, name, v, v.value, defaults)};`;
     (kind === "raw" ? root : theme).push(line);
   }
   for (const { family, slug: fontToken } of [...fontTokens(doc).values()].sort((a, b) => a.slug.localeCompare(b.slug))) {
@@ -452,7 +487,7 @@ class Builder {
     const name = this.varName(v);
     if (name) {
       const kind = tokenKind(this.doc, name);
-      return kind === "spacing" ? `${prefix}-${tokenSlug(name, kind)}` : `${prefix}-[${tokenVar(name, kind)}]`;
+      return kind === "spacing" ? `${prefix}-${tokenSlug(this.doc, name, kind)}` : `${prefix}-[${tokenVar(this.doc, name, kind)}]`;
     }
     const n = resolveNumber(this.doc, v, 0, this.modes);
     return Number.isInteger(n) && n >= 0 && n <= 384 ? `${prefix}-${n / 4}` : `${prefix}-[${px(n)}]`;
@@ -462,7 +497,7 @@ class Builder {
     const name = this.varName(v);
     if (name) {
       const kind = tokenKind(this.doc, name);
-      return kind === "color" ? `${prefix}-${slug(name)}` : `${prefix}-[${tokenVar(name, kind)}]`;
+      return kind === "color" ? `${prefix}-${tokenSlug(this.doc, name, kind)}` : `${prefix}-[${tokenVar(this.doc, name, kind)}]`;
     }
     const resolved = resolveColor(this.doc, v, this.modes) ?? MISSING_COLOR;
     return `${prefix}-[${arb(resolved)}]`;
@@ -471,7 +506,7 @@ class Builder {
   /** Color dentro de un valor arbitrario (sombras): `var(--color-…)` si es token, literal si no. */
   colorValue(v: string): string {
     const name = this.varName(v);
-    if (name) return tokenVar(name, tokenKind(this.doc, name));
+    if (name) return tokenVar(this.doc, name, tokenKind(this.doc, name));
     return arb(resolveColor(this.doc, v, this.modes) ?? MISSING_COLOR);
   }
 
@@ -482,7 +517,7 @@ class Builder {
   cssColor: ColorFormat = (v) => {
     const resolved = resolveColor(this.doc, v, this.modes) ?? MISSING_COLOR;
     const name = this.varName(v);
-    if (name && !isCssGradient(resolved)) return tokenVar(name, tokenKind(this.doc, name));
+    if (name && !isCssGradient(resolved)) return tokenVar(this.doc, name, tokenKind(this.doc, name));
     return cssSafe(resolved) || MISSING_COLOR;
   };
 
@@ -627,7 +662,7 @@ class Builder {
    */
   typeToken(prefix: string, kind: "lineHeight" | "letterSpacing", v: NumValue, literal: (n: number) => string): string {
     const name = this.varName(v);
-    if (name && tokenKind(this.doc, name) === kind) return `${prefix}-${tokenSlug(name, kind)}`;
+    if (name && tokenKind(this.doc, name) === kind) return `${prefix}-${tokenSlug(this.doc, name, kind)}`;
     const fallback = kind === "lineHeight" ? 1.4 : 0;
     const raw = resolveNumber(this.doc, v, fallback, this.modes);
     // Mismo criterio que `nodeStyle`: un interlineado ≤ 0 o no finito vuelve al de por defecto.
@@ -713,7 +748,7 @@ class Builder {
     const name = this.varName(v);
     if (name) {
       const kind = tokenKind(this.doc, name);
-      return kind === "radius" ? `${prefix}-${tokenSlug(name, kind)}` : `${prefix}-[${tokenVar(name, kind)}]`;
+      return kind === "radius" ? `${prefix}-${tokenSlug(this.doc, name, kind)}` : `${prefix}-[${tokenVar(this.doc, name, kind)}]`;
     }
     const n = resolveNumber(this.doc, v, 0, this.modes);
     if (n === 0) return `${prefix}-none`;
@@ -826,10 +861,10 @@ class Builder {
       if (sizeVar) {
         const kind = tokenKind(this.doc, sizeVar);
         // Token tipográfico → `text-jav-h2`; cualquier otro número → la variable con el nombre que tiene en el tema.
-        c.push(kind === "fontSize" ? `text-${tokenSlug(sizeVar, kind)}` : `text-[length:${tokenVar(sizeVar, kind)}]`);
+        c.push(kind === "fontSize" ? `text-${tokenSlug(this.doc, sizeVar, kind)}` : `text-[length:${tokenVar(this.doc, sizeVar, kind)}]`);
       } else c.push(`text-[${px(resolveNumber(this.doc, size, 16, this.modes))}]`);
       const weightVar = this.varName(node.fontWeight);
-      if (weightVar && tokenKind(this.doc, weightVar) === "fontWeight") c.push(`font-${tokenSlug(weightVar, "fontWeight")}`);
+      if (weightVar && tokenKind(this.doc, weightVar) === "fontWeight") c.push(`font-${tokenSlug(this.doc, weightVar, "fontWeight")}`);
       else {
         const weight = resolveNumber(this.doc, node.fontWeight ?? 400, 400, this.modes);
         const named: Record<number, string> = { 100: "thin", 200: "extralight", 300: "light", 400: "normal", 500: "medium", 600: "semibold", 700: "bold", 800: "extrabold", 900: "black" };
