@@ -108,3 +108,9 @@ npm run ci
 ```
 
 The [repository guide](AGENTS.md), [architecture map](docs/sprints/architecture-tree.md) and [technical documentation](docs/sprints/) are in Spanish.
+
+## License
+
+Jav Design is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE). You can use, study, modify and share it for free for any noncommercial purpose, including personal projects, research, education and use by nonprofits. Selling it, offering it as a paid service or using it for commercial purposes requires separate permission from the author. [Contact the maintainer](https://github.com/FrandyAquino) to ask about a commercial license.
+
+Please read the [Code of Conduct](CODE_OF_CONDUCT.md), the [security policy](SECURITY.md) and the [accessibility statement](ACCESSIBILITY.md).
