@@ -3,6 +3,9 @@
 // «Elemento padre» solo para el dueño y «Cerrar sesión y borrar datos» vacía también el historial. Sin Electron ni red.
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import type { WebSocket } from "ws";
 import type { CaptureHistoryEntry, CaptureSearchEngine } from "../../../src/core/web/captureSearch.ts";
@@ -15,7 +18,7 @@ import {
   type CaptureMessageDeps,
 } from "../../../src/server/editor/captureMessages.ts";
 import { CaptureError, type CaptureView } from "../../../src/server/web/captureSource.ts";
-import { createCaptureHistory } from "../../../src/server/web/captureHistory.ts";
+import { createCaptureHistory, createDesktopCaptureHistory } from "../../../src/server/web/captureHistory.ts";
 
 type Sent = Record<string, unknown>;
 
@@ -221,6 +224,30 @@ function profileHistory() {
     async flush() { writes++; },
   };
 }
+
+test("un servidor nuevo recupera las búsquedas enviadas, sin repetirlas ni guardar el enlace de acceso", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "jav-history-ws-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const history = await createDesktopCaptureHistory(dir, true);
+  const initial = make("duckduckgo", { history, blank: true });
+  const s = await openNative(initial);
+  await initial.handler(s.ws, { type: "capture:search", ref: "buscar", query: "  diseño de paneles  " });
+  const page = (href: string) => initial.desk.emit({ state: "open", url: new URL(href).host, href });
+  page("https://fixture.authkit.app/");
+  page("https://demo.example/auth/callback");
+  page("https://demo.example/resumen");
+  await initial.handler(s.ws, { type: "capture:close", ref: "cerrar" });
+  await history.flush();
+
+  const next = make("duckduckgo", { history: await createDesktopCaptureHistory(dir, true), blank: true });
+  const reopened = await openNative(next);
+  assert.deepEqual(next.desk.navigations, ["https://demo.example/resumen"]);
+  await next.handler(reopened.ws, { type: "capture:history", ref: "listar" });
+  const entries = reopened.of("capture:history").at(-1)!.entries as CaptureHistoryEntry[];
+  assert.deepEqual(entries.map(entry => entry.text), ["https://demo.example/resumen", "diseño de paneles"]);
+  await next.handler(reopened.ws, { type: "capture:historyDelete", all: true, ref: "borrar" });
+  assert.deepEqual((await createDesktopCaptureHistory(dir, true)).list(), []);
+});
 
 test("el historial nativo se aísla de las pestañas y solo restaura una vez al abrir el panel vacío", async () => {
   const history = profileHistory();
