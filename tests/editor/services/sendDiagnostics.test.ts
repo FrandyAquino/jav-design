@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createSendDiagnostics } from '../../../src/editor/services/sendDiagnostics.ts';
+import type { ChatThread } from '../../../src/core/agents/chat.ts';
+import { parseSettings } from '../../../src/core/agents/settings.ts';
+import { TurnDiagnostics } from '../../../src/server/agents/turnDiagnostics.ts';
 
 test('etapas locales: captura, subida, WS y recibo pertenecen al ref exacto', () => {
   let now = 0;
@@ -51,4 +54,139 @@ test('plazo desde el envío y ACK limitado al destino, sin inventar aceptación'
   d.ack('one', 'accepted', 'wrong'); assert.equal(d.snapshot()[0]!.status, 'pending');
   now = 25_000; assert.equal(d.snapshot()[0]!.status, 'unknown');
   d.ack('one', 'accepted', 'thread'); assert.equal(d.snapshot()[0]!.status, 'accepted');
+});
+
+const ref = '00000000-0000-4000-8000-000000000001';
+const documentKey = '00000000-0000-4000-8000-000000000002';
+
+test('fixture Codex local: conserva el recibo y solo atribuye un cambio editable de la revisión exacta', () => {
+  let editorTime = 10_000, serverTime = 900_000;
+  const editor = createSendDiagnostics(() => editorTime, { trace: true });
+  const server = new TurnDiagnostics(() => serverTime, { trace: true });
+  const thread: ChatThread = { id: 't1', provider: 'codex', title: '', model: '', status: 'running', items: [], sessions: {}, createdAt: '', updatedAt: '' };
+  editor.begin(ref, thread.id); editor.sent(ref);
+  server.begin(thread, 'designer', 'codex', parseSettings('codex', {}), [], { sendRef: ref, preparationMs: 0, queueWaitMs: 0 });
+  const turnId = thread.turnDiagnostics![0].id;
+  serverTime += 20;
+  server.observe(thread, { type: 'item.started', item: { id: 'call-0', type: 'mcp_tool_call' } });
+  serverTime += 7;
+  const commit = server.commit(thread, turnId, 'call-0', { documentKey, revision: 7 })!;
+  assert.equal(commit.elapsedMs, 27);
+  const visible = { documentKey, revision: 7, editableToolCallId: commit.toolCallId };
+  editorTime += 35;
+  editor.frame(commit, visible);
+  editor.received(commit, { ...visible, revision: 8 });
+  editor.received(commit, { ...visible, documentKey: ref });
+  assert.deepEqual(editor.traceSnapshot(), []);
+
+  // La publicación del hilo y el ACK pueden llegar después del documento.
+  editor.received({ ...commit, ...{ prompt: 'SECRETO' } }, visible);
+  editorTime += 2;
+  editor.observe(thread); editor.ack(ref, 'accepted', thread.id);
+  editor.frame(commit, { ...visible, revision: 8 });
+  editor.frame(commit, { ...visible, editableToolCallId: 'otra' });
+  editor.received({ ...commit, participantId: 'ajeno' }, visible);
+  editor.received({ ...commit, turnId: documentKey }, visible);
+  assert.deepEqual(editor.traceSnapshot().map(e => e.phase), ['received', 'response-observed']);
+  editorTime += 4;
+  editor.frame(commit, visible);
+  editorTime += 100; editor.received(commit, visible); editor.frame(commit, visible);
+  const trace = editor.traceSnapshot();
+  assert.deepEqual(trace.map(e => [e.phase, e.clock, e.elapsedMs]), [
+    ['received', 'editor', 35], ['response-observed', 'editor', 37], ['frame', 'editor', 41],
+  ]);
+  assert.equal(editor.snapshot()[0].ackMs, 37);
+  assert.equal(editor.snapshot()[0].firstEditableFrameMs, 41);
+  assert.doesNotMatch(JSON.stringify(trace), /SECRETO|call-0/);
+});
+
+test('un commit anterior al ACK fija la identidad y no admite la respuesta de otro hilo o turno', () => {
+  const d = createSendDiagnostics(() => 5, { trace: true });
+  d.begin(ref); d.sent(ref);
+  const server = new TurnDiagnostics(() => 60, { trace: true });
+  const thread: ChatThread = { id: 't', provider: 'codex', title: '', model: '', status: 'running', items: [], sessions: {}, createdAt: '', updatedAt: '' };
+  server.begin(thread, 'designer', 'codex', parseSettings('codex', {}), [], { sendRef: ref, preparationMs: 1, queueWaitMs: 0 });
+  const turn = thread.turnDiagnostics![0];
+  const commit = server.commit(thread, turn.id, 'call', { documentKey, revision: 3 })!;
+  d.received(commit, commit);
+  d.frame(commit, { ...commit, editableToolCallId: commit.toolCallId });
+  d.ack(ref, 'accepted', 'otro');
+  d.observe({ ...thread, id: 'otro' });
+  assert.equal(d.snapshot()[0].ackMs, null);
+  assert.equal(d.snapshot()[0].server, undefined);
+  d.ack(ref, 'accepted', thread.id);
+  d.observe(thread);
+  d.observe({ ...thread, turnDiagnostics: [{ ...turn, id: documentKey, firstResponseMs: 1 }] });
+  assert.equal(d.snapshot()[0].threadId, thread.id);
+  assert.equal(d.snapshot()[0].server?.turnId, turn.id);
+  assert.equal(d.snapshot()[0].responseObservedMs, null);
+  assert.equal(d.snapshot()[0].firstEditableFrameMs, 0);
+});
+
+test('envíos Codex con y sin captura intercalados: solo el turno que modifica el documento tiene primer frame', () => {
+  let time = 0;
+  const editor = createSendDiagnostics(() => time, { trace: true });
+  const server = new TurnDiagnostics(() => 500 + time, { trace: true });
+  const settings = parseSettings('codex', {});
+  const refs = [ref, '00000000-0000-4000-8000-000000000003'];
+  const threads = refs.map((sendRef, i) => {
+    const thread: ChatThread = { id: 't' + i, provider: 'codex', title: '', model: '', status: 'running', items: [], sessions: {}, createdAt: '', updatedAt: '' };
+    editor.begin(sendRef, thread.id);
+    if (i === 0) { editor.stage(sendRef, 'capture'); time += 15; }
+    editor.sent(sendRef);
+    server.begin(thread, 'designer', 'codex', settings, [], { sendRef, preparationMs: 0, queueWaitMs: 0 });
+    return thread;
+  });
+  for (const t of [...threads].reverse()) {
+    server.observe(t, { type: 'item.started', item: { type: 'mcp_tool_call', id: 'item_0' } });
+    editor.observe(t);
+  }
+  const id = threads[1].turnDiagnostics![0].id;
+  const revision = { documentKey, revision: 2 };
+  const commit = server.commit(threads[1], id, 'item_0', revision)!;
+  time += 4;
+  editor.received(commit, revision);
+  editor.frame({ ...commit, ref }, { ...revision, editableToolCallId: commit.toolCallId });
+  editor.frame(commit, { ...revision, editableToolCallId: commit.toolCallId });
+  time += 10;
+  const next = { ...revision, revision: 3 };
+  const later = server.commit(threads[1], id, 'item_0', next)!;
+  editor.received(later, next); editor.frame(later, { ...next, editableToolCallId: later.toolCallId });
+  assert.deepEqual(editor.snapshot().map(e => [e.captureMs, e.firstEditableFrameMs]), [[15, undefined], [null, 4]]);
+  assert.equal(editor.traceSnapshot().filter(e => e.phase === 'frame').length, 1);
+});
+
+test('cancelación, trazado desactivado y revisión expulsada no producen un frame', () => {
+  const commit = { ref, threadId: 't1', participantId: 't1', turnId: documentKey, toolCallId: 'a'.repeat(64),
+    documentKey, revision: 1, phase: 'commit', clock: 'server', elapsedMs: 5 } as const;
+  const visible = { ...commit, editableToolCallId: commit.toolCallId };
+  const off = createSendDiagnostics(() => 10);
+  off.begin(ref); off.sent(ref); off.received(commit, visible); off.frame(commit, visible);
+  assert.deepEqual(off.traceSnapshot(), []);
+  const cancelled = createSendDiagnostics(() => 10, { trace: true });
+  cancelled.begin(ref); cancelled.cancel(ref); cancelled.received(commit, visible); cancelled.frame(commit, visible);
+  assert.deepEqual(cancelled.traceSnapshot(), []);
+
+  const d = createSendDiagnostics(() => 10, { trace: true });
+  d.begin(ref); d.sent(ref);
+  for (let revision = 1; revision <= 201; revision++) d.received({ ...commit, revision }, { documentKey, revision });
+  d.frame(commit, visible);
+  const events = d.traceSnapshot();
+  assert.equal(events.length, 200);
+  assert.ok(events.every(e => e.phase === 'received' && e.revision >= 2));
+  events[0].elapsedMs = 999;
+  assert.equal(d.traceSnapshot()[0].elapsedMs, 0);
+});
+
+test("el desglose de captura se copia sin contenido y no acepta informes tardíos", () => {
+  const d = createSendDiagnostics();
+  const timing = { prepareMs: 2, resourcesMs: 4, rasterMs: 8, encodeMs: 3, reused: false, fallback: true };
+  d.begin("local");
+  d.stage("local", "capture");
+  const extra = { ...timing, text: "privado", png: "privado" };
+  d.capture("local", extra);
+  d.snapshot()[0]!.capture!.encodeMs = 80;
+  d.stage("local", "upload");
+  d.capture("local", { ...timing, reused: true });
+  assert.deepEqual(d.snapshot()[0]!.capture, timing);
 });
