@@ -1,0 +1,31 @@
+name: Accessibility barrier
+description: Something in Jav Design is hard or impossible to use with your setup.
+labels: ["accessibility"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for telling us. You do not need to know WCAG or propose a fix; describing what blocked you is enough. See the [accessibility statement](https://github.com/FrandyAquino/jav-design/blob/main/ACCESSIBILITY.md).
+  - type: textarea
+    id: barrier
+    attributes:
+      label: What blocked you
+      description: Which screen or task, what you tried and what happened.
+    validations:
+      required: true
+  - type: input
+    id: assistive
+    attributes:
+      label: Assistive technology and settings
+      placeholder: VoiceOver on macOS 15, keyboard only, 200% zoom, reduced motion…
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Browser or app, and commit
+      placeholder: Desktop app at 1a2b3c4, or Chrome 140 with npm run dev
+  - type: textarea
+    id: impact
+    attributes:
+      label: Impact
+      description: Can you finish the task another way, or are you fully blocked?
