@@ -149,7 +149,7 @@ Bocetos: convierte el adjunto en nodos nativos editables, no una imagen aplanada
 1. Orientarte: jav_get_state (documento activo, páginas, página activa, selección, pantallas, componentes, cantidad de variables).
    Trabaja en la página que corresponda pasando "page" a las herramientas (tema "pages"); sin "page" se usa la activa.
 2. Leer el oficio (trabajo visual): jav_get_guidelines("ui-craft") y jav_get_guidelines("anti-slop"); "ux" para flujos, estados y copy.
-   Antes de componer una pantalla de un tipo conocido (dashboard, precios, ajustes, login, vacío, tabla, hero, lista móvil), mira su referencia (tema "referencias").
+   Antes de componer una pantalla de un tipo conocido (dashboard, precios, ajustes, login, vacío, tabla, hero, lista móvil), consulta su id con jav_get_reference (tema "referencias").
 3. Reutilizar: jav_get_variables y jav_get_nodes sobre los componentes (reusable) antes de crear nada nuevo.
    Si faltan componentes base, jav_import_kit("shadcn") trae Button, Input, Card, Tabs, Alert… (tema "kits").
    Sin dirección visual (el pedido no trae marca, colores ni referencias): jav_list_styles → jav_get_style → jav_apply_style y construye con $style.* (tema "styles").
@@ -447,7 +447,7 @@ Componentes y detalle
 - Usa componentes del documento o de un kit; no dupliques estilos a mano.
 
 Composiciones de referencia (bien vs mal). Antes de componer una pantalla de un tipo conocido, mira su referencia
-construida (tema "referencias": jav_import_kit "${REFERENCES_KIT.id}" y jav_screenshot).
+con jav_get_reference (tema "referencias").
 - Cabecera de dashboard 1280. Bien: fila horizontal justify between, padding [24,32]; a la izquierda título 24/600 + subtítulo 14 muted con gap 4;
   a la derecha un botón primario de 40 de alto y uno secundario ghost; debajo 4 KPIs width "fill" con gap 16: etiqueta 12–14 muted, valor 32/700
   tabular, variación 12 en verde/rojo con icono. Mal: título 40 centrado, 3 botones primarios de colores distintos, KPIs con degradado,
@@ -495,10 +495,10 @@ Ocho pantallas resueltas con tokens $jav.* (más $ref.positive/$ref.negative par
 copy real en español y 0 avisos de jav_audit_design en Claro y Oscuro. Antes de componer una pantalla de un tipo conocido, mira la suya.
 
 Cómo verlas
-- jav_import_kit({kit: "${REFERENCES_KIT.id}"}) trae el índice (${REFERENCES_KIT.kit.id}) y cada referencia como frame raíz, a la derecha de lo que haya.
-  Usa una página aparte ("page") para no mezclarlas con el trabajo. Luego jav_screenshot({id}) de la que necesites y jav_get_nodes para
-  leer su estructura (auto layout, tamaños, tokens). En Oscuro: update con theme {"modo":"oscuro"} en el frame y vuelve a capturar.
-- No las copies tal cual: toma la estructura y la jerarquía, y cambia contenido, marca y densidad a lo que pida el brief.
+- jav_get_reference({id: "rf-set", mode: "claro"}) devuelve el PNG, el árbol con auto layout, los tokens resueltos y la lección de Ajustes.
+  Usa mode: "oscuro" para la otra vista. La consulta es de solo lectura y los píxeles corresponden a la composición canónica.
+- Si el encargo requiere copias editables, jav_import_kit({kit: "${REFERENCES_KIT.id}"}) añade el índice y las ocho raíces.
+- Adapta la estructura, la jerarquía, el contenido, la marca y la densidad al brief.
 
 Qué aprender de cada una (id · ancho)
 ${REFERENCE_ENTRIES.map((e) => `- ${e.title} (${e.node.id} · ${e.size}): ${e.lesson}`).join("\n")}

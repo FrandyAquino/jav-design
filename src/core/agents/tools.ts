@@ -78,6 +78,7 @@ export const TOOLS = {
   jav_get_state: { tier: "read", annotations: { title: "Estado del documento" } },
   jav_get_design_context: { tier: "read", annotations: { title: "Leer contexto del frame" } },
   jav_get_guidelines: { tier: "read", annotations: { title: "Guías" } },
+  jav_get_reference: { tier: "read", annotations: { title: "Consultar referencia de diseño" } },
   jav_get_nodes: { tier: "read", annotations: { title: "Leer nodos" } },
   jav_search_nodes: { tier: "read", annotations: { title: "Buscar nodos" } },
   jav_get_variables: { tier: "read", annotations: { title: "Leer variables" } },

@@ -46,7 +46,7 @@ const entry = (e: ReferenceEntry, i: number): JavNode => {
 const INDEX: JavNode = col("rf-index", "Referencias · Índice", [
   col("rf-index-head", "Cabecera", [
     title("rf-index-title", "Referencias", S.h3, "Título"),
-    muted("rf-index-sub", "Ocho composiciones con tokens $jav.* y la escala canónica. Míralas con jav_screenshot antes de componer una pantalla del mismo tipo.", "Subtítulo", { width: "fill", lineHeight: LEADING.relaxed }),
+    muted("rf-index-sub", "Ocho composiciones editables con tokens $jav.* y la escala canónica. También puedes consultarlas con jav_get_reference.", "Subtítulo", { width: "fill", lineHeight: LEADING.relaxed }),
   ], { width: "fill", gap: 8 }),
   ...REFERENCE_ENTRIES.map(entry),
 ], { x: 0, y: 0, width: INDEX_WIDTH, height: "hug", gap: 24, padding: 32, radius: R.lg, fill: C.surface, stroke: { color: C.line, width: 1 } });
@@ -65,7 +65,7 @@ export const REFERENCES_KIT: Kit = {
   id: "referencias",
   name: "Referencias",
   description:
-    "Ocho composiciones canónicas (few-shot visual), solo con tokens $jav.* y la escala de ui-craft: cabecera de dashboard con KPIs, precios con plan recomendado, ajustes por secciones, acceso móvil, estado vacío, tabla con barra y paginación, hero de landing y lista móvil con pestañas. Claro y Oscuro. Sin componentes: impórtalo con la demo y mira cada frame con jav_screenshot.",
+    "Copias editables de ocho composiciones canónicas: dashboard, precios, ajustes, acceso móvil, estado vacío, tabla, hero y lista móvil. Usan tokens $jav.* y la escala de ui-craft en Claro y Oscuro. Para consultarlas en solo lectura, usa jav_get_reference.",
   variables: REF_VARIABLES,
   themes: MODE_THEMES,
   kit: INDEX,

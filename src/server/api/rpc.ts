@@ -13,6 +13,7 @@ import type { EmbeddedFonts } from "../export/embeddedFonts.ts";
 import type { CacheOnlyFonts } from "../storage/fontCache.ts";
 import { createCommentsRpc } from "./commentsRpc.ts";
 import { createAuditRpc } from "./auditRpc.ts";
+import { createReferenceRpc } from "./referenceRpc.ts";
 import { createCreativeRpc } from "./creativeRpc.ts";
 import { PrototypeLinksSchema, prototypeFrames } from "../../core/model/prototype.ts";
 import { exportPrototypeHtml } from "../../core/export/prototypeHtml.ts";
@@ -438,6 +439,7 @@ export interface RpcOptions extends GuardSources {
   proposalIdentityOf?: (agent: string) => ProposalIdentity;
   proposalRenderer?: ProposalRenderer;
   proposalFonts?: CacheOnlyFonts;
+  referenceRenderer?: Parameters<typeof createReferenceRpc>[0];
   editorContextOf?: (agent: string) => EditorContextScope | undefined;
   onDocumentActivated?: (agent: string) => void;
   codeRuntime?: CodeRuntime;
@@ -680,6 +682,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     ...createCodeRpc(store, options.codeRuntime ?? createCodeRuntime(), p => rpc.batch!(p), guards, exclusive),
     ...createCommentsRpc({ store, docId, exclusive, guards }),
     ...createAuditRpc({ store, docId }),
+    getReference: createReferenceRpc(options.referenceRenderer),
     ...createCreativeRpc({ store, docId, exclusive, guards, batch: p => rpc.batch!(p) }),
     ...createMotionRpc(store, bridge, (p) => rpc.batch!(p), refuseReadOnly, docId, async (p, id) => {
       const agent = signatureOf(p);

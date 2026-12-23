@@ -24,6 +24,8 @@ import type { CodeResult } from "../core/export/code.ts";
 import { MAX_OPS_PER_BATCH } from "../core/operations/ops.ts";
 import { OP_NAMES } from "../core/operations/opNames.ts";
 import { GUIDELINE_TOPICS, OPS_BRIEF } from "./api/guidelines.ts";
+import { ReferenceInput } from "../core/library/references/read.ts";
+import type { ReferenceResult } from "./api/referenceRpc.ts";
 import { omitFontData } from "../core/export/omitFontData.ts";
 import { CATEGORY_CODES } from "../core/render/googleFonts.ts";
 import { STYLE_TAGS } from "../core/library/styles/types.ts";
@@ -699,6 +701,20 @@ server.registerTool(
   "jav_list_kits",
   { description: "Kits de componentes disponibles para importar (jav, shadcn…)." },
   () => run(() => call("listKits")),
+);
+
+server.registerTool(
+  "jav_get_reference",
+  {
+    description: "Consulta una composición canónica por su id en claro u oscuro. Devuelve un PNG, estructura con auto layout, tokens y una lección de composición. Los ids están en jav_get_guidelines con topic «referencias». Solo lectura. La imagen ilustra la referencia y no acredita el diseño del encargo.",
+    inputSchema: ReferenceInput,
+  },
+  async args => {
+    try {
+      const { data, ...metadata } = await call("getReference", args, 17_000) as ReferenceResult;
+      return { content: [{ type: "image", mimeType: "image/png", data }, { type: "text", text: JSON.stringify(metadata) }] } satisfies ToolResult;
+    } catch (err) { return failure(err); }
+  },
 );
 
 server.registerTool(
