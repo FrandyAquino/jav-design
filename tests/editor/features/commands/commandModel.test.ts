@@ -370,3 +370,138 @@ test("capturar web: va en «Documento» justo tras importar web y hereda su moti
   const blocked = buildCommands(ctx({ captureBlocked: "Ya hay una captura en curso" }));
   assert.equal(byId(blocked, "app:captureWeb")!.disabled, "Ya hay una captura en curso");
 });
+
+const ids = (list: Command[]) => list.map((c) => c.id);
+/** Lo que se ve al escribir `query` (el primero es el que ejecuta Enter). */
+const seen = (over: Partial<CommandContext>, query: string) => visibleResults(buildCommands(ctx(over)), query).list;
+
+test("verbo + capa: Enter ejecuta la acción de la selección, no otro comando (#49)", () => {
+  const expected: [string, string][] = [
+    ["ocultar capa", "menu:toggleVisible"],
+    ["borrar capa", "menu:delete"],
+    ["eliminar capa", "menu:delete"],
+    ["duplicar capa", "menu:duplicate"],
+    ["bloquear capa", "menu:toggleLock"],
+    ["agrupar capas", "menu:group"],
+    ["copiar capa", "menu:copy"],
+    ["cortar capa", "menu:cut"],
+    ["renombrar capa", "menu:rename"],
+    // Plural, sinónimos del objeto, acentos, orden de las palabras y la palabra a medio escribir.
+    ["ocultar capas", "menu:toggleVisible"],
+    ["borrar selección", "menu:delete"],
+    ["BLOQUEAR SELECCION", "menu:toggleLock"],
+    ["duplicar elemento", "menu:duplicate"],
+    ["duplicar elementos", "menu:duplicate"],
+    ["capa ocultar", "menu:toggleVisible"],
+    ["ocultar cap", "menu:toggleVisible"],
+  ];
+  for (const selection of [["cta"], ["cta", "stat-1"]]) {
+    for (const [query, id] of expected) {
+      const first = seen({ selection }, query)[0];
+      assert.equal(first?.id, id, `«${query}» con ${selection.length} capa(s)`);
+      if (id !== "menu:rename" && id !== "menu:group") assert.equal(first?.disabled, undefined, query);
+    }
+  }
+});
+
+test("verbo + capa sin selección: la acción sale primero, desactivada y con su motivo (#49)", () => {
+  for (const [query, id] of [["ocultar capa", "menu:toggleVisible"], ["borrar capa", "menu:delete"], ["eliminar capa", "menu:delete"], ["duplicar capa", "menu:duplicate"], ["bloquear capa", "menu:toggleLock"], ["agrupar capas", "menu:group"]] as const) {
+    const first = seen({}, query)[0];
+    assert.equal(first?.id, id, query);
+    assert.equal(first?.disabled, "Selecciona una capa", query);
+  }
+});
+
+test("verbo + capa conserva los motivos del menú: hijo de instancia, sin conexión y sin documento (#49)", () => {
+  const inside = seen({ selection: ["cta/btn-label"] }, "ocultar capa")[0];
+  assert.equal(inside?.id, "menu:toggleVisible");
+  assert.match(inside!.disabled!, /instancia/);
+  const offline = seen({ selection: ["cta"], connected: false }, "borrar capa")[0];
+  assert.equal(offline?.id, "menu:delete");
+  assert.match(offline!.disabled!, /conexión/);
+  const none = seen({ doc: null, pageId: "" }, "ocultar capa")[0];
+  assert.equal(none?.id, "menu:toggleVisible");
+  assert.match(none!.disabled!, /documento/);
+});
+
+test("capa ya oculta o bloqueada: «mostrar capa» y «desbloquear capa» encuentran la acción contraria (#49)", () => {
+  const doc = applyOps(starterDocument(), [{ op: "update", id: "cta", props: { visible: false, locked: true } }]).doc;
+  for (const panels of [true, false]) {
+    const show = seen({ doc, selection: ["cta"], panels }, "mostrar capa")[0];
+    assert.equal(show?.id, "menu:toggleVisible");
+    assert.equal(show?.label, "Mostrar");
+  }
+  assert.equal(seen({ doc, selection: ["cta"] }, "desbloquear capa")[0]?.label, "Desbloquear");
+});
+
+test("pedir lo que la capa ya tiene no ejecuta la acción contraria (#49)", () => {
+  const changed = applyOps(starterDocument(), [{ op: "update", id: "cta", props: { visible: false, locked: true } }]).doc;
+  const cases: [Partial<CommandContext>, string, string][] = [
+    [{ selection: ["cta"] }, "mostrar capa", "menu:toggleVisible"],
+    [{ selection: ["cta"] }, "desbloquear capa", "menu:toggleLock"],
+    [{ doc: changed, selection: ["cta"] }, "ocultar capa", "menu:toggleVisible"],
+    [{ doc: changed, selection: ["cta"] }, "bloquear capa", "menu:toggleLock"],
+  ];
+  for (const [over, query, opposite] of cases) assert.ok(!ids(seen(over, query)).includes(opposite), query);
+});
+
+test("«capa» sola no trae todas las acciones y lo que ya se encontraba sigue primero (#49)", () => {
+  const over = { selection: ["cta"] };
+  const alone = ids(seen(over, "capa"));
+  assert.equal(alone[0], "menu:forward");
+  assert.ok(!alone.includes("menu:delete") && !alone.includes("menu:toggleVisible"));
+  assert.equal(seen(over, "ocultar paneles")[0]?.id, "app:togglePanels");
+  assert.ok(ids(seen(over, "ocultar capa")).includes("app:togglePanels"));
+  assert.equal(seen(over, "seleccionar capas")[0]?.id, "app:selectAll");
+  assert.equal(seen(over, "exportar selección")[0]?.id, "app:exportHtml");
+  assert.equal(seen(over, "subir capa")[0]?.id, "menu:forward");
+  // El objeto solo sobra en las acciones de la selección: borrar una página no es borrar una capa.
+  assert.ok(!ids(seen(over, "borrar capa")).includes("app:pageDelete"));
+});
+
+test("un plural encuentra el nombre en singular (#49)", () => {
+  assert.equal(seen({ selection: ["cta"] }, "bajar capas")[0]?.id, "menu:backward");
+  assert.equal(seen({}, "generar imágenes")[0]?.id, "app:generateImage");
+  assert.equal(seen({}, "rectángulos")[0]?.id, "tool:rect");
+});
+
+/** `starterDocument` con una imagen y con las acciones de imagen disponibles (el modelo de «Quitar fondo» está listo). */
+function withImage(): Partial<CommandContext> {
+  const base = starterDocument();
+  const doc = applyOps(base, [{ op: "insert", parent: null, node: { id: "foto", type: "image", name: "Foto", x: 0, y: 0, width: 40, height: 40, src: "data:image/png;base64,iVBORw0KGgo=" } }]).doc;
+  const free = { blocked: null, hint: null };
+  return { doc, assets: { insert: { image: free, stock: free, icon: free }, process: () => ({ removeBackground: null, vectorize: null }) } };
+}
+
+test("«quitar capa» borra la capa: una acción con otro objeto en el nombre no responde a «capa» (#49)", () => {
+  const image = withImage();
+  const fondo = byId(buildCommands(ctx({ ...image, selection: ["foto"] })), "menu:removeBackground");
+  assert.equal(fondo?.disabled, undefined, "el escenario necesita «Quitar fondo» disponible");
+  for (const selection of [["foto"], ["cta"], []]) {
+    for (const query of ["quitar capa", "quitar selección", "quitar elemento"]) {
+      const found = seen({ ...image, selection }, query);
+      assert.equal(found[0]?.id, "menu:delete", `«${query}» con ${JSON.stringify(selection)}`);
+      assert.ok(!ids(found).includes("menu:removeBackground"), query);
+      assert.equal(found[0]?.disabled, selection.length ? undefined : "Selecciona una capa");
+    }
+  }
+  // Un frame permite «Crear componente», que no es crear una capa.
+  const root = starterDocument().pages[0]!.children.find((n) => n.type === "frame" && !n.reusable)!;
+  assert.equal(byId(buildCommands(ctx({ selection: [root.id] })), "menu:makeComponent")?.disabled, undefined);
+  assert.deepEqual(seen({ selection: [root.id] }, "crear capa"), []);
+  // Sin objeto, lo de siempre; y con el suyo se sigue encontrando.
+  assert.equal(seen({ ...image, selection: ["foto"] }, "quitar")[0]?.id, "menu:removeBackground");
+  assert.equal(seen({ ...image, selection: ["foto"] }, "quitar fondo")[0]?.id, "menu:removeBackground");
+});
+
+test("si el nombre habla de lo seleccionado o lleva un complemento, «capa» sí vale (#49)", () => {
+  const image = withImage();
+  assert.equal(seen({ ...image, selection: ["foto"] }, "recortar capa")[0]?.id, "menu:crop");
+  assert.equal(seen({ ...image, selection: ["foto"] }, "exportar capa")[0]?.id, "menu:exportImage");
+  assert.equal(seen({ selection: ["cta"] }, "voltear capa")[0]?.id, "menu:flipH");
+  assert.equal(seen({ selection: ["cta"] }, "subir elemento")[0]?.id, "menu:forward");
+  // Sin una imagen no se corta la capa por parecido: sale «Recortar imagen» con su motivo.
+  const crop = seen({ ...image, selection: ["cta"] }, "recortar capa")[0];
+  assert.equal(crop?.id, "menu:crop");
+  assert.match(crop!.disabled!, /imagen/);
+});
