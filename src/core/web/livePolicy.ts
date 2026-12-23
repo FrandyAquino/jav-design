@@ -7,7 +7,7 @@
 // `BAD_PORTS` y los esquemas que no son red (`file:`, `javascript:`, `chrome:`…). Y un documento no puede pedir
 // nada a una clase «más interna» que la suya (sin escalada de pública a local: `classAllowed`).
 import type { CaptureBlockKind } from "../editorProtocol.ts";
-import { type AddressClass, BAD_PORTS, JAV_FIXED_PORTS, canonicalIp, classAllowed, classifyIp, hostClass } from "./urlPolicy.ts";
+import { type AddressClass, BAD_PORTS, canonicalIp, classAllowed, classifyIp, hostClass } from "./urlPolicy.ts";
 
 export type LiveRequestKind = "navigation" | "subresource" | "worker" | "websocket";
 
@@ -21,7 +21,10 @@ export interface LiveRequest {
   initiator: AddressClass | null;
 }
 
-/** `ownIps` se relee en cada decisión (cambio de VPN o wifi), como `netPolicy.selfAddresses`. */
+/**
+ * `javPorts`: los puertos donde escucha **este** Jav (servidor real y, en `npm run dev`, Vite); sin lista fija.
+ * `ownIps` se relee en cada decisión (cambio de VPN o wifi), como `netPolicy.selfAddresses`.
+ */
 export interface LiveContext {
   javPorts: ReadonlySet<number>;
   ownIps(): ReadonlySet<string>;
@@ -68,7 +71,8 @@ function parse(req: LiveRequest, ctx: LiveContext): Parsed {
   const kind: LiveRequestKind = proto === "ws:" || proto === "wss:" ? "websocket" : req.kind;
   const port = url.port ? Number(url.port) : proto === "https:" || proto === "wss:" ? 443 : 80;
   if (!Number.isInteger(port) || port < 1 || port > 65535 || BAD_PORTS.has(port)) return { final: BLOCK_OTHER };
-  const javPort = ctx.javPorts.has(port) || JAV_FIXED_PORTS.includes(port);
+  // Solo los puertos donde Jav escucha de verdad: la persona abre su propia app en 5173 (Vite) o 4574.
+  const javPort = ctx.javPorts.has(port);
   return { host: url.hostname, port, kind, javPort };
 }
 

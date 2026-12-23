@@ -168,7 +168,7 @@ test("una pestaña cuyo Fetch.enable falla se cierra", async () => {
 test("puerto de Jav por localhost, por IP propia y por un nombre que resuelve a 127.0.0.1 → bloqueado (jav)", async () => {
   const env = await setup();
   await attachPage(env, "S1", "T1");
-  for (const url of ["http://localhost:4573/", "http://127.0.0.1:4590/x", "http://[::1]:4574/", "http://10.0.0.5:4573/", "http://jav.test:4573/"]) {
+  for (const url of ["http://localhost:4573/", "http://127.0.0.1:4590/x", "http://[::1]:4590/", "http://10.0.0.5:4573/", "http://jav.test:4573/"]) {
     assert.equal(await decision(env.sent, pause(env, "S1", url, { frameId: "T1" })), "fail", url);
   }
   const failed = env.sent.filter((s) => s.method === "Fetch.failRequest");

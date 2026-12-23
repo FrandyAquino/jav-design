@@ -62,6 +62,8 @@ La prueba `node --import tsx scripts/check-home-systems.ts` usa documentos y per
 
 ## Patrones del editor
 
+La barra del navegador integrado usa `parseCaptureAddress` para validar lo escrito y proteger el puerto del editor. El servidor y Electron vuelven a validar la navegación y sus destinos con los puertos activos de Jav. Una aplicación local en 5173 o 4574 puede abrirse cuando ese puerto no pertenece al editor o al servidor. «Importar web» por URL conserva los puertos reservados de `parseWebUrl`.
+
 Patrones de área que antes estaban en `AGENTS.md` › Patrones.
 
 - Consultas de propiedades: `swapCandidates` comparte `createSwapCycleCheck` entre candidatos de una misma consulta. La caché no sobrevive al retorno, para respetar cambios del documento mutable entre consultas. Selección múltiple usa el índice inmutable de lectura del editor para las comprobaciones visuales; las acciones de alineación/máscara/exportación conservan sus guardas canónicas.

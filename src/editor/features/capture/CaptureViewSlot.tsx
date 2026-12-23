@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import { AppWindow, Loader2, TriangleAlert } from "lucide-react";
 import { Button } from "../../ui/arc/button/button.tsx";
 import { PANEL_DRAG_ATTR, ResizeHandle, usePanelWidth } from "../../ui/ResizeHandle.tsx";
-import { getCapture, navigateCapture, publishCaptureViewRect, subscribeCapture, type CaptureState } from "../../state/capture.ts";
+import { captureReloadBlocked, getCapture, navigateCapture, publishCaptureViewRect, subscribeCapture, type CaptureState } from "../../state/capture.ts";
 import { CaptureDockedBar } from "./CaptureBar.tsx";
 import { CapturePreparingBar } from "./CapturePreparing.tsx";
 import { useCapturePresentation } from "./useCapturePresentation.ts";
@@ -47,7 +47,7 @@ export function CaptureViewSlot() {
   const r = s.readiness;
   const covered = !preparing && (s.navigating || r?.phase === "loading" || r?.phase === "failed" || (r?.phase === "stopped" && !r.usable));
   const message = preparing ? VIEW_OPENING_TEXT : covered ? (s.navigating || !r ? VIEW_LOADING_TEXT : readinessText(r)) : null;
-  const retry = (r?.phase === "failed" && r.reason !== "policy") || (r?.phase === "stopped" && !r.usable);
+  const retry = (r?.phase === "failed" && !captureReloadBlocked(r)) || (r?.phase === "stopped" && !r.usable);
   return <Slot preparing={preparing} retry={retry} message={message} devtools={s.devtools} navigating={s.navigating} url={s.url} recents={s} />;
 }
 

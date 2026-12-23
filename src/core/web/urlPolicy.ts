@@ -203,10 +203,14 @@ export function classProblem(cls: AddressClass): WebUrlProblem | null {
 }
 
 export function portProblem(port: number, cls: AddressClass, javPorts: ReadonlySet<number>): WebUrlProblem | null {
+  return checkPort(port, cls, javPorts, "import");
+}
+
+function checkPort(port: number, cls: AddressClass, javPorts: ReadonlySet<number>, mode: "import" | "navigation"): WebUrlProblem | null {
   if (!Number.isInteger(port) || port < 1 || port > 65535) return "port";
   if (BAD_PORTS.has(port)) return "badPort";
-  // En una IP pública un 4573 es de otra máquina; en el resto (loopback, propias, privadas) puede ser Jav.
-  if (cls !== "public" && (javPorts.has(port) || JAV_FIXED_PORTS.includes(port))) return "javPort";
+  // La importación automática reserva siempre los puertos fijos. La barra conoce el puerto de su ventana.
+  if (cls !== "public" && (javPorts.has(port) || (mode === "import" && JAV_FIXED_PORTS.includes(port)))) return "javPort";
   return null;
 }
 
@@ -247,7 +251,7 @@ export interface WebTarget {
  * punto final). No resuelve nombres ni decide la red privada: eso es del servidor (`netPolicy`). Sí rechaza lo
  * que se sabe sin red: esquema, credenciales, puertos y 0.0.0.0.
  */
-export function parseWebUrl(raw: string, javPorts: ReadonlySet<number>): WebTarget {
+function parseTarget(raw: string, javPorts: ReadonlySet<number>, mode: "import" | "navigation"): WebTarget {
   const s = raw.trim();
   if (!s) throw new WebUrlError("empty");
   if (s.length > MAX_URL_CHARS) throw new WebUrlError("tooLong");
@@ -268,7 +272,16 @@ export function parseWebUrl(raw: string, javPorts: ReadonlySet<number>): WebTarg
   const port = url.port ? Number(url.port) : url.protocol === "https:" ? 443 : 80;
   const literal = hostClass(url.hostname);
   if (literal === "unspecified") throw new WebUrlError("unspecified");
-  const problem = portProblem(port, literal ?? "public", javPorts);
+  const problem = checkPort(port, literal ?? "public", javPorts, mode);
   if (problem) throw new WebUrlError(problem);
   return { href: url.href, origin: url.origin, scheme: url.protocol as WebTarget["scheme"], host, port, literal };
+}
+
+export function parseWebUrl(raw: string, javPorts: ReadonlySet<number>): WebTarget {
+  return parseTarget(raw, javPorts, "import");
+}
+
+/** Solo para la dirección escrita en el navegador. El servidor y Electron validan la navegación real. */
+export function parseCaptureAddress(raw: string, editorPorts: ReadonlySet<number>): WebTarget {
+  return parseTarget(raw, editorPorts, "navigation");
 }

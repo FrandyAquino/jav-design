@@ -1099,6 +1099,7 @@ test("tras un rechazo de política una navegación nueva de la página sustituye
   await waitFor(() => session.view().readiness?.phase === "ready");
   const denied = await session.navigate(who, "http://127.0.0.1:4573/prohibido");
   assert.equal(denied.ok, false);
+  assert.equal(session.view().readiness?.reason, "jav"); // la vista dice que es Jav, no «política de red»
   assert.throws(() => session.nav(who, "reload"), isCode("noPage"));
   d.sendView({ navigation: { generation: 1, phase: "committed" } });
   d.sendView({ url: "https://example.com/nueva", navigation: { generation: 2, phase: "committed" } });

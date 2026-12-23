@@ -183,7 +183,7 @@ export const CAPTURE_SOURCES: readonly CaptureSourceName[] = Object.freeze(["hea
 
 /** Atrás, adelante y recargar de la vista integrada. */
 export const CAPTURE_READINESS_PHASES = ["loading", "settling", "ready", "partial", "failed", "stopped", "empty"] as const;
-export const CAPTURE_READINESS_REASONS = ["policy", "offline", "tls", "timeout", "http", "renderer", "network", "resources"] as const;
+export const CAPTURE_READINESS_REASONS = ["policy", "jav", "offline", "tls", "timeout", "http", "renderer", "network", "resources"] as const;
 export type CaptureReadinessReason = typeof CAPTURE_READINESS_REASONS[number];
 export interface CaptureReadiness {
   phase: typeof CAPTURE_READINESS_PHASES[number];
