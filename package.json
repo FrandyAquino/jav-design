@@ -2,6 +2,7 @@
   "name": "jav-design",
   "version": "0.1.0",
   "private": true,
+  "license": "PolyForm-Noncommercial-1.0.0",
   "description": "Canvas de diseño local donde tú y tus agentes diseñan juntos.",
   "type": "module",
   "bin": {
