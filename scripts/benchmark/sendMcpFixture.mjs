@@ -47,6 +47,8 @@ try {
   const mode = process.env.JAV_FRAME_FIXTURE_MODE;
   if (mode === "noop") {
     await call("jav_batch_design", { ops: [{ op: "update", id: "fixture-anchor", props: { fill: "#333333" } }] });
+  } else if (mode === "move") {
+    await call("jav_batch_design", { ops: [{ op: "move", id: "fixture-frame", parent: "fixture-target" }] });
   } else if (mode === "foreign") {
     await delay(800);
   } else if (mode !== "read") {

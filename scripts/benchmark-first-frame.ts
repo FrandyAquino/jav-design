@@ -12,7 +12,7 @@ import { assertSafePorts } from "./safePorts.ts";
 import { decodePng } from "./web-capture/png.ts";
 
 const arg = (name: string) => { const i = process.argv.indexOf("--" + name); return i < 0 ? undefined : process.argv[i + 1]; };
-const modes = ["base", "connect", "write", "render", "read", "noop", "foreign", "offscreen", "hidden", "resync"] as const;
+const modes = ["base", "connect", "write", "render", "move", "read", "noop", "foreign", "offscreen", "hidden", "resync"] as const;
 type Mode = typeof modes[number];
 const mode = arg("mode") ?? "base";
 assert.ok(mode === "matrix" || modes.includes(mode as Mode));
@@ -28,6 +28,11 @@ async function run(mode: Mode) {
   const marker = join(tmp, "invocations");
   const doc = blankDocument(canary);
   doc.pages[0]!.children = [{ id: "fixture-anchor", name: canary, type: "frame", x: 0, y: 0, layout: "none", clip: true, width: 460, height: 330, fill: "#333333" }];
+  if (mode === "move") {
+    const anchor = doc.pages[0]!.children[0]!;
+    doc.pages[0]!.children.push({ ...anchor, id: "fixture-target", x: 490, children: [] });
+    anchor.children = [{ id: "fixture-frame", type: "frame", layout: "none", x: 42, y: 42, width: 145, height: 96, fill: "#d521a8" }];
+  }
   let session: Awaited<ReturnType<typeof startSession>> | undefined;
   let foreign: WebSocket | undefined;
   try {

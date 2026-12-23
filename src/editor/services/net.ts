@@ -1319,7 +1319,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
         if (measured && !initialStatus) {
           try {
             const before = treeIndex(state.doc), after = treeIndex(doc);
-            probe = prepareDiagnosticFrame(measured.nodeIds, id => !!before.node(id), id => !!after.node(id), measured.backgroundChanged === true);
+            probe = prepareDiagnosticFrame(measured.nodeIds, before, after, measured.backgroundChanged === true);
           } catch { /* Un diagnóstico fallido no invalida el delta. */ }
         }
         documentRevision = msg.revision;

@@ -1,4 +1,4 @@
-import type { JavDocument } from "../model/types.ts";
+import type { JavDocument, JavNode } from "../model/types.ts";
 import { PAGE_OWNER, treeIndex, type TreeIndex } from "../model/treeIndex.ts";
 import { createDocumentDelta } from "../operations/documentDelta.ts";
 
@@ -24,10 +24,21 @@ export function canvasChanges(before: JavDocument, after: JavDocument, preferred
       owner = index.owner(owner);
     }
   };
+  // Un traslado puede modificar solo las listas de hijos, sin un delta propio de la capa.
+  const movedChildren = (children: readonly JavNode[] | undefined) => {
+    for (const { id } of children ?? []) {
+      const owner = previous.owner(id);
+      if (owner && owner !== current.owner(id)) {
+        add(previous, id);
+        add(current, id);
+      }
+    }
+  };
   for (const { id, changes } of delta.nodes) {
+    if (changes.some(({ path }) => !path.length || path[0] === "children")) movedChildren(current.node(id)?.children);
     if (!changes.some(change => !metadata.has(change.path[0] ?? "") && change.path[0] !== "children")) {
       const a = previous.node(id)?.children, b = current.node(id)?.children;
-      // El alta o la baja aporta su propio id. Solo la reordenación pura necesita al contenedor como testigo.
+      // Una reordenación dentro del contenedor también puede cambiar su presentación.
       if (!a || !b || a.length !== b.length || !a.some((node, i) => node.id !== b[i]?.id)) continue;
     }
     add(current, id);
@@ -41,6 +52,7 @@ export function canvasChanges(before: JavDocument, after: JavDocument, preferred
     const oldPages = new Map(before.pages.map(page => [page.id, page]));
     for (const page of after.pages) {
       const oldPage = oldPages.get(page.id);
+      if (oldPage?.children !== page.children) movedChildren(page.children);
       if (page.background !== oldPage?.background || resources && page.background?.startsWith("$")) backgrounds.add(page.id);
       if (page.id !== preferredPage) continue;
       const reordered = oldPage?.children.length === page.children.length && oldPage.children.some((node, i) => node.id !== page.children[i]?.id);
@@ -49,5 +61,5 @@ export function canvasChanges(before: JavDocument, after: JavDocument, preferred
   }
   const preferred = nodes.has(preferredPage) || backgrounds.has(preferredPage);
   const pageId = preferred ? preferredPage : nodes.keys().next().value ?? backgrounds.values().next().value;
-  return pageId && { pageId, nodeIds: [...(nodes.get(pageId) ?? [])], backgroundChanged: backgrounds.has(pageId) };
+  return pageId ? { pageId, nodeIds: [...(nodes.get(pageId) ?? [])], backgroundChanged: backgrounds.has(pageId) } : undefined;
 }

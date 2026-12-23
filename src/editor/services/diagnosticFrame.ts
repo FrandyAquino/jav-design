@@ -1,5 +1,6 @@
 import { MAX_DIAGNOSTIC_NODES } from "../../core/agents/canvasChanges.ts";
 import type { FrameObservation } from "../../core/agents/diagnosticEvents.ts";
+import type { TreeIndex } from "../../core/model/treeIndex.ts";
 
 const selectors = { canvas: '[aria-label="Canvas de diseño"]', world: '[data-jav-world]' };
 
@@ -31,13 +32,15 @@ function find(world: Element, id: string) {
 }
 
 /** La muestra anterior vive durante la comprobación. Al informe solo llegan estados y tiempos. */
-export function prepareDiagnosticFrame(ids: string[], existed: (id: string) => boolean, survives: (id: string) => boolean, backgroundChanged: boolean) {
+export function prepareDiagnosticFrame(ids: string[], previous: TreeIndex, updated: TreeIndex, backgroundChanged: boolean) {
   const view = canvas();
   if (!view || !Array.isArray(ids) || ids.length > MAX_DIAGNOSTIC_NODES ||
       !ids.every(id => typeof id === "string" && id.length <= 256)) return;
   const before = ids.map(id => {
     const element = find(view.world, id);
-    return { id, element, existed: existed(id), survives: survives(id), visible: !!element && intersects(element, view.viewport) };
+    const from = previous.owner(id), to = updated.owner(id);
+    return { id, element, parent: element?.parentElement, existed: !!from, survives: !!to,
+      moved: !!from && !!to && from !== to, visible: !!element && intersects(element, view.viewport) };
   });
   const background = backgroundChanged ? getComputedStyle(view.viewport).backgroundColor : undefined;
   const changed = new Set<Element>();
@@ -83,7 +86,8 @@ export function prepareDiagnosticFrame(ids: string[], existed: (id: string) => b
         const inserted = shown && !old.existed && old.survives;
         const removed = old.visible && !old.survives && !next;
         const repainted = !!next && next === old.element && changed.has(next) && (shown || old.visible);
-        if (inserted || removed || repainted) {
+        const moved = old.moved && (old.visible || shown) && (next !== old.element || next?.parentElement !== old.parent);
+        if (inserted || removed || moved || repainted) {
           finish("observed");
           return;
         }
