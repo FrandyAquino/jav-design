@@ -9,6 +9,14 @@ test("parseNumberDraft: número completo con punto o coma decimal; el resto es n
   for (const bad of ["12abc", "1e", "-", "", "1.000,5", "1,2,3"]) assert.equal(parseNumberDraft(bad), null, bad);
 });
 
+test("parseNumberDraft: formas válidas y texto que no es un número completo", () => {
+  const valid: [string, number][] = [["1.5", 1.5], ["1,5", 1.5], [" 12 ", 12], ["-3", -3], ["+4", 4], ["-0,25", -0.25], [".5", 0.5], [",5", 0.5], ["5.", 5], ["0", 0]];
+  for (const [raw, expected] of valid) assert.equal(parseNumberDraft(raw), expected, JSON.stringify(raw));
+  for (const raw of ["  ", "+", ".", ",", "abc", "1e3", "1.234,5", "1 2", "12px", "--1", "NaN", "Infinity", "0x10", "9".repeat(400)]) {
+    assert.equal(parseNumberDraft(raw), null, JSON.stringify(raw));
+  }
+});
+
 test("parseNumValueDraft conserva una $variable", () => {
   assert.equal(parseNumValueDraft(" $gap "), "$gap");
   assert.equal(parseNumValueDraft("12abc"), null);
