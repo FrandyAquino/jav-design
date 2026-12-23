@@ -105,9 +105,19 @@ function readEntries(raw: unknown[]): CaptureHistoryEntry[] {
 export async function createDesktopCaptureHistory(dir: string, remember: boolean): Promise<DesktopCaptureHistory> {
   const file = captureHistoryFile(dir);
   const temporary = historyEntries(Date.now);
-  let saved = remember ? historyEntries(Date.now, readEntries(await file.load())) : null;
+  let saved: ReturnType<typeof historyEntries> | null = null;
+  let restore = false;
+  const loadSaved = async () => {
+    const snapshot = await file.load();
+    // Un borrado o un cambio de perfil durante la lectura tiene prioridad.
+    if (!remember || saved) return;
+    temporary.clear();
+    saved = historyEntries(Date.now, readEntries(snapshot?.entries ?? []));
+    restore = snapshot?.restore === true;
+  };
+  if (remember) await loadSaved();
   let loading: Promise<void> | undefined;
-  let pending: CaptureHistoryEntry[] | undefined;
+  let pending: { entries: CaptureHistoryEntry[]; restore: boolean } | undefined;
   let saving: Promise<void> | undefined;
   const active = () => (remember ? saved : null) ?? temporary;
 
@@ -120,10 +130,11 @@ export async function createDesktopCaptureHistory(dir: string, remember: boolean
           const snapshot = pending;
           pending = undefined;
           try {
-            await file.save(snapshot);
+            await file.save(snapshot.entries, snapshot.restore);
           } catch {
             // Si cambió durante la escritura, el estado más reciente también contiene el borrado.
-            pending ??= snapshot;
+            if (pending) continue;
+            pending = snapshot;
             throw new Error("No se pudo guardar o borrar el historial del navegador de captura.");
           }
         }
@@ -135,7 +146,7 @@ export async function createDesktopCaptureHistory(dir: string, remember: boolean
   };
 
   const persist = (snapshot: CaptureHistoryEntry[]) => {
-    pending = snapshot;
+    pending = { entries: snapshot, restore };
     void flush().catch(() => {});
   };
 
@@ -148,7 +159,16 @@ export async function createDesktopCaptureHistory(dir: string, remember: boolean
 
   return {
     list: () => active().list(),
-    addVisit: (url) => add("visit", desktopVisitOf(url)),
+    addVisit(url) {
+      const visit = desktopVisitOf(url);
+      if (remember && saved) {
+        // Si la última página se excluye, guardar solo la decisión de no abrir una visita anterior.
+        const changed = restore !== !!visit;
+        restore = !!visit;
+        if (changed && !visit) persist(saved.list());
+      }
+      add("visit", visit);
+    },
     addSearch: (query) => add("search", desktopSearchOf(query)),
     remove(id) {
       const entries = active();
@@ -159,26 +179,17 @@ export async function createDesktopCaptureHistory(dir: string, remember: boolean
       temporary.clear();
       // Sustituir la lista también si hay una lectura en curso: esa lectura ya no puede restaurarla.
       saved = historyEntries(Date.now);
+      restore = false;
       persist([]);
     },
     async setRemember(enabled) {
       if (enabled !== remember) temporary.clear();
       remember = enabled;
       if (!enabled || saved) return;
-      loading ??= (async () => {
-        try {
-          const entries = readEntries(await file.load());
-          if (remember) {
-            temporary.clear();
-            saved ??= historyEntries(Date.now, entries);
-          }
-        } finally {
-          loading = undefined;
-        }
-      })();
+      loading ??= loadSaved().finally(() => { loading = undefined; });
       await loading;
     },
     flush,
-    lastVisit: () => (remember ? saved?.lastVisit() : null) ?? null,
+    lastVisit: () => (remember && restore ? saved?.lastVisit() : null) ?? null,
   };
 }

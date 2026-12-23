@@ -326,7 +326,6 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
   const chosen = new WeakMap<WebSocket, Lane>();
   const isNative = (ws: WebSocket) => deps.desktop?.isNative(ws) === true;
   const nativeHistory = deps.desktop?.history;
-  const historyFor = (ws: WebSocket) => isNative(ws) && nativeHistory ? nativeHistory : history;
   let restorePending = !!nativeHistory && settings.get().remember;
   const opening = new WeakMap<WebSocket, symbol>();
   // Tras activar Recordar, las páginas de una partición temporal no pasan al perfil persistente.
@@ -334,6 +333,7 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
   const canRecord = (ws: WebSocket) => !temporary.has(ws) || !settings.get().remember;
   const pickLane = (ws: WebSocket): Lane => (desktopLane && isNative(ws) && deps.desktop!.session.available() ? desktopLane : headedLane);
   const laneOf = (ws: WebSocket): Lane => chosen.get(ws) ?? pickLane(ws);
+  const historyFor = (ws: WebSocket) => laneOf(ws).desktop && isNative(ws) && nativeHistory ? nativeHistory : history;
   const stateBody = (lane: Lane, v: CaptureView): Body => (desktopLane ? captureStateMessageFor(v, lane.name) : captureStateMessage(v));
 
   // ── `capture:state` solo al dueño, ≤ 4/s ──
@@ -394,6 +394,10 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
       // solo al cambiar de página: otros cambios de estado (elegir, cargar, DevTools) no vuelven a registrar la misma
       // visita, que la persona pudo haber quitado del historial.
       const href = v?.state === "open" && typeof v.href === "string" ? v.href : null;
+      if (lane.desktop && v.state === "open" && v.url && v.href === null && !v.loading && !v.loadError &&
+          !v.blocked && (!v.readiness || v.readiness.usable) && canRecord(ws)) {
+        nativeHistory?.addVisit(null);
+      }
       if (href !== lastVisit.get(lane)) {
         lastVisit.set(lane, href);
         if (href && canRecord(ws)) historyFor(ws)?.addVisit(href);
@@ -740,8 +744,8 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
         const url = searchUrl(settings.get().engine, query);
         // `searchUrl` ya recorta el texto para que la URL quepa; nunca se registra algo que no se puede abrir.
         if (!url || url.length > DESKTOP_CAPTURE_LIMITS.urlChars) throw new CaptureError("convert");
-        if (canRecord(ws)) browserHistory?.addSearch(browserHistory === nativeHistory ? msg.query : query);
         const r = await view.navigate(who, url);
+        if (r.ok && view.owner() === who && canRecord(ws)) browserHistory?.addSearch(browserHistory === nativeHistory ? msg.query : query);
         body = r.ok ? { ok: true } : { ok: false, blocked: r.blocked };
       } else if (msg.action === "clear" && view.clearInspection) {
         view.clearInspection(who);

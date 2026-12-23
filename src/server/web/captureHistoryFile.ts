@@ -50,17 +50,17 @@ export function captureHistoryFile(dir: string) {
   const tmp = `${path}.tmp`;
 
   return {
-    async load(): Promise<unknown[]> {
+    async load(): Promise<{ entries: unknown[]; restore: boolean } | null> {
       try {
-        if (!await privateDirectory(dir)) return [];
+        if (!await privateDirectory(dir)) return null;
         const before = await lstat(path, { bigint: true });
-        if (!before.isFile() || before.nlink !== 1n || before.size > MAX_BYTES) return [];
-        if (!WINDOWS && (before.mode & 0o077n) !== 0n) return [];
+        if (!before.isFile() || before.nlink !== 1n || before.size > MAX_BYTES) return null;
+        if (!WINDOWS && (before.mode & 0o077n) !== 0n) return null;
         const handle = await open(path, constants.O_RDONLY | NOFOLLOW | NONBLOCK);
         try {
           const info = await handle.stat({ bigint: true });
-          if (!info.isFile() || info.dev !== before.dev || info.ino !== before.ino || info.nlink !== 1n) return [];
-          if (info.size > MAX_BYTES || (!WINDOWS && (info.mode & 0o077n) !== 0n)) return [];
+          if (!info.isFile() || info.dev !== before.dev || info.ino !== before.ino || info.nlink !== 1n) return null;
+          if (info.size > MAX_BYTES || (!WINDOWS && (info.mode & 0o077n) !== 0n)) return null;
           const data = Buffer.alloc(MAX_BYTES + 1);
           let size = 0;
           while (size < data.length) {
@@ -68,17 +68,17 @@ export function captureHistoryFile(dir: string) {
             if (!bytesRead) break;
             size += bytesRead;
           }
-          if (size > MAX_BYTES) return [];
+          if (size > MAX_BYTES) return null;
           const body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(data.subarray(0, size)));
-          return body?.v === 1 && Array.isArray(body.entries) ? body.entries : [];
+          return body?.v === 1 && Array.isArray(body.entries) ? { entries: body.entries, restore: body.restore === true } : null;
         } finally {
           await handle.close();
         }
       } catch {
-        return [];
+        return null;
       }
     },
-    async save(entries: readonly CaptureHistoryEntry[]): Promise<void> {
+    async save(entries: readonly CaptureHistoryEntry[], restore: boolean): Promise<void> {
       if (!await privateDirectory(dir)) {
         if (!entries.length) return;
         await mkdir(dir, { mode: 0o700 });
@@ -93,7 +93,7 @@ export function captureHistoryFile(dir: string) {
       try {
         try {
           if (!WINDOWS) await handle.chmod(0o600);
-          await handle.writeFile(`${JSON.stringify({ v: 1, entries })}\n`, "utf8");
+          await handle.writeFile(`${JSON.stringify({ v: 1, entries, restore })}\n`, "utf8");
           await handle.sync();
         } finally {
           await handle.close();

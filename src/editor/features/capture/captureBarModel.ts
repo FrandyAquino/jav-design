@@ -475,7 +475,7 @@ export const HISTORY_CLEAR_CONFIRM = "Confirmar borrado";
  * escritorio se guardan en este equipo las búsquedas y las visitas elegibles (no las de autenticación ni con
  * tokens). Los ajustes pueden no estar cargados al abrir el panel: el texto cubre los dos casos.
  */
-export const HISTORY_RETENTION_NOTE = "Con «Recordar sesiones», Jav Design guarda en este equipo las búsquedas y visitas que se pueden recuperar.";
+export const HISTORY_RETENTION_NOTE = "Desactivar «Recordar sesiones» pausa el guardado y conserva el historial anterior.";
 export const PARENT_LABEL = "Elemento padre";
 export const PARENT_TIP = "Sube al elemento que contiene al elegido";
 export const LOAD_OFFLINE_TEXT = "Sin conexión a internet. Comprueba la red y recarga.";

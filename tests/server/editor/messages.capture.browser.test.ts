@@ -249,6 +249,32 @@ test("un servidor nuevo recupera las búsquedas enviadas, sin repetirlas ni guar
   assert.deepEqual((await createDesktopCaptureHistory(dir, true)).list(), []);
 });
 
+test("el destino filtrado de la vista no hace que se restaure una visita anterior", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "jav-history-filtered-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const history = await createDesktopCaptureHistory(dir, true);
+  const m = make("google", { history });
+  await openNative(m);
+  assert.equal(history.lastVisit(), "https://example.com/a");
+  m.desk.emit({ state: "open", url: "example.com/auth", href: null, loading: true });
+  assert.equal(history.lastVisit(), "https://example.com/a");
+  m.desk.emit({ state: "open", url: "example.com/auth", href: null, loading: false });
+  await history.flush();
+  assert.equal((await createDesktopCaptureHistory(dir, true)).lastVisit(), null);
+});
+
+test("la reserva a Chrome externo desde Electron no mezcla perfiles ni sustituye la última visita", async () => {
+  const history = profileHistory();
+  history.addVisit("https://demo.example/anterior");
+  const m = make("google", { history });
+  m.desk.session.available = () => false;
+  const native = await openNative(m);
+  assert.deepEqual(m.h.visits, ["https://example.com/a"]);
+  assert.equal(history.lastVisit(), "https://demo.example/anterior");
+  await m.handler(native.ws, { type: "capture:history", ref: "web" });
+  assert.deepEqual(native.of("capture:history")[0]?.entries, m.h.entries());
+});
+
 test("el historial nativo se aísla de las pestañas y solo restaura una vez al abrir el panel vacío", async () => {
   const history = profileHistory();
   history.addVisit("https://demo.example/cuenta");

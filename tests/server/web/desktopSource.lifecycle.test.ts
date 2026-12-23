@@ -138,6 +138,7 @@ test("conserva la página del dueño, limpia su selección y permite otra toma s
   await setTimeout(40);
   const sentRects = d.views.filter(cmd => cmd.op === "bounds").map(cmd => cmd.rect);
   assert.deepEqual(sentRects, [rect, emptyRect]);
+  assert.ok(d.views.some(cmd => cmd.op === "bounds" && cmd.parked === true));
   assert.ok(d.views.some(cmd => cmd.op === "pickCancel"));
   assert.ok(d.calls.some(cmd => cmd.method === "Overlay.hideHighlight"));
 
@@ -275,6 +276,20 @@ test("un dueño distinto recibe una vista nueva y la pérdida del puente descart
   next.state({ url: "about:blank", requestId: next.openId() });
   await reopened;
   assert.equal(session.view().url, null);
+});
+
+test("la partición se decide al abrir y una pestaña con DevTools se destruye al cerrar", async t => {
+  let remember = true;
+  const { d, session } = harness(t, { remember: () => remember });
+  const who = Symbol();
+  const opened = session.open(who);
+  remember = false;
+  assert.ok(d.views.some(cmd => cmd.op === "open" && cmd.remember === true));
+  d.state({ requestId: d.openId(), devtools: true });
+  await opened;
+  remember = true;
+  await session.close(who);
+  assert.equal(d.views.at(-1)?.op, "close");
 });
 
 test("el ajuste debe estar activo al abrir y cerrar; una vista local o con selector pendiente se destruye", async t => {

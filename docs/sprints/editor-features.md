@@ -87,7 +87,7 @@ Patrones de área que antes estaban en `AGENTS.md` › Patrones.
 
 En escritorio se reserva el lateral al abrir el navegador. La barra flotante corresponde a Chrome en una ventana aparte. El estado de la primera vista integrada llega antes de confirmar la apertura, sin esperar el intervalo de 250 ms que agrupa los cambios siguientes. Al cerrar durante el arranque, una confirmación tardía ya no puede sustituir la nueva apertura.
 
-Con «Recordar sesiones» activo se conserva la pestaña web al cerrar el panel. Volver a abrirlo en la misma ventana permite seguir en la página sin repetir la navegación. Una toma o elección anterior se cancela. Al reiniciar la app, la primera apertura del panel intenta recuperar la última visita segura. El menú Historial permite repetir una búsqueda guardada o quitar entradas. El borrado completo también cierra la pestaña conservada.
+Con «Recordar sesiones» activo se conserva la pestaña web silenciada al cerrar el panel. Volver a abrirlo en la misma ventana permite seguir en la página sin repetir la navegación. Una toma o elección anterior se cancela. Al reiniciar la app, la primera apertura del panel intenta recuperar la última visita si es segura. El menú Historial permite repetir una búsqueda guardada o quitar entradas. El borrado completo también cierra la pestaña conservada.
 
 **Fidelidad editable de Browser Import**
 

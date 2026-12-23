@@ -491,7 +491,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       if (pendingCloses && n.requestId === undefined) return;
       if (!owner && !parkedOwner) return;
       if (n.state === "open" && n.requestId === nativeRequestId) pendingCloses = 0;
-      if (parkedOwner && (n.state !== "open" || desktopSchemeOf(n.url) !== "http")) {
+      if (parkedOwner && (n.state !== "open" || n.devtools || desktopSchemeOf(n.url) !== "http")) {
         shut();
         return;
       }
@@ -816,7 +816,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       throw e instanceof CaptureError ? e : new CaptureError("closedDuring");
     });
     opening = { ctrl, fresh, result };
-    c.view({ t: "view", op: "open", requestId: nativeRequestId });
+    c.view({ t: "view", op: "open", requestId: nativeRequestId, remember: rememberedAtOpen });
     emit();
     return result;
   }
@@ -890,7 +890,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
         readiness.commit(generation);
       }
     }
-    c.view({ t: "view", op: "bounds", rect: { x: 0, y: 0, w: 0, h: 0 } });
+    c.view({ t: "view", op: "bounds", rect: { x: 0, y: 0, w: 0, h: 0 }, parked: true });
     c.view({ t: "view", op: "pickCancel" });
     if (highlighted) {
       const gen = overlayGen;
@@ -1673,7 +1673,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       requireOwner(who);
       owner = null;
       const c = conn;
-      if (c && !c.closed() && !opening && state === "open" && rememberedAtOpen && remembers() &&
+      if (c && !c.closed() && !opening && !devtools && state === "open" && rememberedAtOpen && remembers() &&
           loadedHttpPage && !usedLocalFolder && folderRequest !== c && (!awaitingStart || requestId !== nativeRequestId)) park(who, c);
       else shut();
     },

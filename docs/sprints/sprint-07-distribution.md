@@ -173,7 +173,9 @@ Electron entrega al proceso hijo el directorio `browser-history` de su propio `u
 
 «Recordar sesiones» conserva la partición `persist:jav-capture`. Al cerrar el panel se oculta la pestaña web del mismo dueño y se invalidan sus interacciones de captura. La conexión del editor, el perfil y la vista deben seguir vigentes para recuperarla. Al salir de Jav, Chromium conserva las cookies persistentes y el almacenamiento local según las reglas del sitio. Los datos de pestaña y las cookies de sesión pueden caducar al salir. Nunca se copian credenciales al proyecto ni al historial.
 
-Desactivar Recordar usa una partición temporal en la siguiente apertura. «Cerrar sesión y borrar datos» limpia tanto la partición como el historial. Al reabrir Jav, la restauración se inicia solo al pedir el navegador. La última visita elegible vuelve a pasar por la política normal de navegación.
+La orden de apertura fija la partición que usa Electron. Desactivar Recordar pausa el guardado y usa una partición temporal en la siguiente apertura. Los datos anteriores siguen en el equipo hasta que se use «Cerrar sesión y borrar datos». La pestaña que se conserva al cerrar el panel queda silenciada hasta volver a mostrarse. Una vista con DevTools abiertas se destruye.
+
+Al reiniciar Jav, la restauración se inicia solo al pedir el navegador. Si la última página se filtró por privacidad, Jav muestra la portada y mantiene las visitas anteriores disponibles en Historial. Cuando se puede restaurar, la dirección vuelve a pasar por la política normal de navegación. La reserva a Chrome con ventana utiliza el historial en memoria.
 
 Para comprobar el cierre y la reapertura en Electron, ejecuta `node --import tsx scripts/check-desktop-capture.ts --browser-session`. La prueba observa cada montaje de la barra, modifica el contenido de una página local y verifica que al reabrir se mantengan tanto ese contenido como el instante de creación de la pestaña, el almacenamiento y las cookies. Importa el texto como capas y comprueba el borrado en un perfil desechable.
 

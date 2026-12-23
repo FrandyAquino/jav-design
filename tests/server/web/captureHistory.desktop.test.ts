@@ -135,6 +135,21 @@ test("descarta rutas sensibles, credenciales, enlaces firmados, búsquedas sensi
   assert.doesNotMatch(await readFile(file, "utf8"), /marcador|persona|diagnóstico|tipograf%C3%ADa|tema=/);
 });
 
+test("una visita filtrada conserva el historial pero no reabre otra página al reiniciar", async t => {
+  const { dir, file } = await fixture(t);
+  const first = await createDesktopCaptureHistory(dir, true);
+  first.addVisit("https://example.test/panel");
+  first.addVisit("https://example.test/auth/callback?code=privado");
+  await first.flush();
+  assert.doesNotMatch(await readFile(file, "utf8"), /callback|privado/);
+  const second = await createDesktopCaptureHistory(dir, true);
+  assert.equal(second.lastVisit(), null);
+  assert.deepEqual(second.list().map(e => e.text), ["https://example.test/panel"]);
+  second.addVisit("https://example.test/otra");
+  await second.flush();
+  assert.equal((await createDesktopCaptureHistory(dir, true)).lastVisit(), "https://example.test/otra");
+});
+
 test("los borrados ganan a las escrituras pendientes y el borrado total funciona sin recordar", async (t) => {
   const { dir, file } = await fixture(t);
   const history = await createDesktopCaptureHistory(dir, true);

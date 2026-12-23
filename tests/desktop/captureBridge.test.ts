@@ -366,6 +366,19 @@ test("bounds: como mucho uno por fotograma y gana el último; con la vista cerra
   bridge.stop();
 });
 
+test("la partición se fija en la apertura y el cierre envía la indicación de silencio", async () => {
+  const { bridge, net, v, created } = make();
+  bridge.start();
+  net.last().handlers.open();
+  net.deliver({ t: "view", op: "open", remember: true });
+  await flush();
+  assert.deepEqual(created, [{ remember: true }]);
+  net.deliver({ t: "view", op: "bounds", rect: { x: 0, y: 0, w: 0, h: 0 }, parked: true });
+  await flush();
+  assert.deepEqual(v.rects.at(-1), { x: 0, y: 0, w: 0, h: 0, parked: true });
+  bridge.stop();
+});
+
 test("vista: se crea con «Recordar sesiones» de los ajustes, sube su estado y solo los eventos de la lista blanca", async () => {
   const { bridge, net, v, created, ready } = make();
   await ready();

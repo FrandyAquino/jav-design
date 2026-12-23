@@ -312,6 +312,8 @@ class FakeDebugger extends Emitter {
 }
 
 class FakeContents extends Emitter {
+  muted = false;
+  setAudioMuted(muted: boolean) { this.muted = muted; }
   readonly debugger = new FakeDebugger();
   url = "";
   destroyed = false;
@@ -673,7 +675,13 @@ test("vista: rectángulo del editor → límites; vacío → oculta", async () =
   assert.equal(t.v.visible, true);
   t.view.setRect({ x: 0, y: 0, w: 0, h: 0 });
   assert.equal(t.v.visible, false);
+  assert.equal(t.c.muted, false, "un menú no silencia la pestaña");
+  t.view.setRect({ x: 0, y: 0, w: 0, h: 0, parked: true });
+  assert.equal(t.c.muted, true);
+  t.view.setRect({ x: 0, y: 0, w: 0, h: 0 });
+  assert.equal(t.c.muted, true, "permanece en silencio hasta que vuelva a verse");
   t.view.setRect({ x: 1100, y: 0, w: 600, h: 400 });
+  assert.equal(t.c.muted, false);
   assert.deepEqual(t.v.bounds, { x: 1100, y: 0, width: 100, height: 400 });
   t.view.close();
 });

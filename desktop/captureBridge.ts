@@ -350,7 +350,7 @@ export function createCaptureBridge(deps: CaptureBridgeDeps): CaptureBridge {
     if (!sendText({ t: "evt", method, params: method === "Network.loadingFailed" ? { requestId: p.requestId } : p, ...(session !== undefined ? { sessionId: session } : {}) })) log("puente:eventoDescartado");
   };
 
-  async function openView(): Promise<void> {
+  async function openView(rememberAtOpen?: boolean): Promise<void> {
     if (view) {
       const s = view.state();
       if (s.state !== "closed" && s.state !== "crashed") return sendState(s);
@@ -362,7 +362,8 @@ export function createCaptureBridge(deps: CaptureBridgeDeps): CaptureBridge {
     opening = token;
     let remember = true;
     try {
-      remember = (await deps.remember()) !== false;
+      // La orden del servidor fija el perfil de esta apertura. Solo un puente antiguo necesita leer el archivo.
+      remember = rememberAtOpen ?? ((await deps.remember()) !== false);
     } catch {
       // Ajustes ilegibles: el valor por defecto de D10.
       log("puente:ajustes");
@@ -491,7 +492,8 @@ export function createCaptureBridge(deps: CaptureBridgeDeps): CaptureBridge {
       case "bounds": {
         const r = rec(m.rect);
         if (!isCoord(r.x) || !isCoord(r.y) || !isCoord(r.w) || !isCoord(r.h)) return log("puente:vista");
-        return queueRect({ x: r.x, y: r.y, w: r.w, h: r.h });
+        const parked = m.parked === true && r.w === 0 && r.h === 0;
+        return queueRect({ x: r.x, y: r.y, w: r.w, h: r.h, ...(parked && { parked: true }) });
       }
       case "device":
         // La emulación la aplica el servidor por CDP (`Emulation.setDeviceMetricsOverride`); aquí solo se valida.
@@ -501,7 +503,7 @@ export function createCaptureBridge(deps: CaptureBridgeDeps): CaptureBridge {
     if (typeof op !== "string" || !VIEW_OPS.includes(op)) return log("puente:vista");
     switch (op as ViewOp) {
       case "open":
-        return openView();
+        return openView(typeof m.remember === "boolean" ? m.remember : undefined);
       case "close":
         return closeView();
       case "back":
