@@ -1545,3 +1545,77 @@ test('entrega del runner: un turno sin mutación no lanza crítica, cambio human
     assert.equal(t.deliveryVerification?.status, 'stale');
   }, { deliveryTracking: true });
 });
+
+// ── Herramientas sin resultado al cerrar el turno (issue 34) ──────────────────
+
+/** Una herramienta con resultado y otra abierta, con los eventos de cada proveedor. */
+function openToolTurn(t: ChatThread) {
+  if (t.provider === "claude") {
+    const use = (id: string, name: string) => applyClaudeEvent(t, { type: "assistant", message: { content: [{ type: "tool_use", id, name: `mcp__jav-design__${name}`, input: {} }] } });
+    use("ok", "jav_get_state");
+    applyClaudeEvent(t, { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "ok", content: "listo" }] } });
+    use("open", "jav_batch_design");
+  } else {
+    const start = (id: string, tool: string) => applyCodexEvent(t, { type: "item.started", item: { id, type: "mcp_tool_call", tool, arguments: {} } });
+    start("ok", "jav_get_state");
+    applyCodexEvent(t, { type: "item.completed", item: { id: "ok", type: "mcp_tool_call", tool: "jav_get_state", status: "completed", error: null } });
+    start("open", "jav_batch_design");
+  }
+}
+const toolStates = (t: ChatThread) => t.items.filter((i) => i.kind === "tool").map((i) => [i.tool, i.status]);
+const UNCONFIRMED = [["jav_get_state", "done"], ["jav_batch_design", "unconfirmed"]];
+
+for (const provider of ["claude", "codex"] as const) {
+  test(`cierre del turno (${provider}): la herramienta sin resultado queda sin confirmar y la anterior conserva su éxito`, async () => {
+    await withRunner(async (runner) => {
+      runner.keepRunning = true;
+      const open = async () => {
+        const t = await runner.send({ provider, prompt: "Diseña" });
+        openToolTurn(t);
+        return t;
+      };
+
+      const normal = await open();
+      await runner.end(normal.id);
+      assert.equal(normal.status, "idle");
+      assert.deepEqual(toolStates(normal), UNCONFIRMED, "salida normal");
+
+      const failed = await open();
+      await runner.end(failed.id, 1);
+      assert.equal(failed.status, "error");
+      assert.deepEqual(toolStates(failed), UNCONFIRMED, "fallo sin evento de error");
+
+      const reported = await open();
+      if (provider === "claude") applyClaudeEvent(reported, { type: "result", is_error: true, subtype: "error_during_execution" });
+      else applyCodexEvent(reported, { type: "turn.failed", error: { message: "límite" } });
+      await runner.end(reported.id, 1);
+      assert.equal(reported.status, "error");
+      assert.equal(reported.items.filter((i) => i.kind === "error").length, 1);
+      assert.deepEqual(toolStates(reported), UNCONFIRMED, "fallo con evento de error");
+
+      const stopped = await open();
+      runner.stop(stopped.id);
+      await runner.end(stopped.id, 143);
+      assert.equal(stopped.items.at(-1)!.text, "Detenido");
+      assert.deepEqual(toolStates(stopped), UNCONFIRMED, "detención manual");
+    });
+  });
+}
+
+test("historial: al reabrir, lo que corría queda sin confirmar y los estados cerrados no cambian", async () => {
+  await withRunner(async (runner, _gc, dir) => {
+    runner.keepRunning = true;
+    const closed = await runner.send({ provider: "claude", prompt: "Uno" });
+    openToolTurn(closed);
+    await runner.end(closed.id, 1);
+    // El servidor se apaga con este turno en marcha.
+    const cut = await runner.send({ provider: "codex", prompt: "Dos" });
+    openToolTurn(cut);
+    await runner.save();
+
+    const again = new TestRunner(dir, { port: 1, mcp, bins: { claude: "/bin/x", codex: "/bin/y" }, context: async () => ({ docId: "d", docName: "D", selection: [] }) });
+    await again.init();
+    assert.deepEqual(toolStates(again.threads.get(closed.id)!), UNCONFIRMED);
+    assert.deepEqual(toolStates(again.threads.get(cut.id)!), UNCONFIRMED);
+  });
+});
