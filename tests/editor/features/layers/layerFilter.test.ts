@@ -10,7 +10,7 @@ import {
   layerKindOf,
   type LayerQuery,
 } from "../../../../src/editor/features/layers/layerFilter.ts";
-import { isOpen, neighborFocus, pathTo, tabbableRowId, visibleRows } from "../../../../src/editor/features/layers/layerTreeModel.ts";
+import { firstMatchRowId, isOpen, neighborFocus, pathTo, tabbableRowId, visibleRows } from "../../../../src/editor/features/layers/layerTreeModel.ts";
 
 /**
  * Página: «Pantalla» (frame) › «Cabecera» (frame) › «Título Única» (texto) + «Logo» (icono oculto);
@@ -199,6 +199,40 @@ test("renombrar, ocultar o bloquear cambia el resultado (se deriva del árbol, s
   tree[1] = { ...tree[1]!, locked: undefined, visible: false };
   assert.deepEqual([...filterLayers(tree, q({ state: "locked" }))!.matches], []);
   assert.deepEqual([...filterLayers(tree, q({ state: "hidden" }))!.matches].sort(), ["bg", "logo"]);
+});
+
+test("primera coincidencia con filtro", () => {
+  // Árbol del issue #54: los contenedores son contexto; ↓ desde el buscador debe ir a la primera coincidencia.
+  const tree = [
+    {
+      type: "frame",
+      id: "inicio",
+      name: "Pantalla inicio",
+      children: [
+        { type: "frame", id: "cab", name: "Cabecera", children: [{ type: "rect", id: "cta", name: "Botón comprar" }] },
+        { type: "frame", id: "hero", name: "Hero", children: [{ type: "rect", id: "ver", name: "Botón ver más" }] },
+      ],
+    },
+    { type: "frame", id: "cart", name: "Carrito", children: [{ type: "rect", id: "pagar", name: "Botón pagar" }] },
+  ] as JavNode[];
+  const r = filterLayers(tree, q({ text: "boton" }))!;
+  const rows = visibleRows(tree, {}, r);
+  assert.deepEqual(rows.map((x) => [x.node.id, x.match]), [
+    ["inicio", false],
+    ["cab", false],
+    ["cta", true],
+    ["hero", false],
+    ["ver", true],
+    ["cart", false],
+    ["pagar", true],
+  ]);
+  // Sin selección, con «Carrito» seleccionado o con foco previo en «Hero»: la primera coincidencia es «cta».
+  assert.equal(firstMatchRowId(rows), "cta");
+  assert.equal(tabbableRowId(rows.map((x) => x.node.id), "hero", ["cart"]), "hero", "la tabbable de Tab sigue igual");
+  // Sin coincidencias no hay destino.
+  assert.equal(firstMatchRowId(visibleRows(tree, {}, filterLayers(tree, q({ text: "zzz" })))), null);
+  // Sin filtro no hay coincidencias que buscar: el caller usa la fila tabbable.
+  assert.equal(firstMatchRowId(visibleRows(tree, {}, null)), "inicio");
 });
 
 test("sin nombre: busca por la etiqueta que se ve (texto o tipo)", () => {
