@@ -8,7 +8,7 @@ import type { Op } from "./ops.ts";
 import { expandInstance, findResolved } from "../render/resolve.ts";
 import { parentLayoutOf } from "../render/style.ts";
 import { isFreeChild } from "../model/layout.ts";
-import { containerRefOf, layoutParentOf, parseSlotRef, slotHostId } from "../model/slots.ts";
+import { clearSlotsOf, containerRefOf, layoutParentOf, parseSlotRef, slotHostId, slotOwner } from "../model/slots.ts";
 import { locate, walk, type Located } from "../model/tree.ts";
 import { apply, composeTransform, nodeMatrix, transformCss } from "../model/transform.ts";
 import type { JavDocument, JavNode, Layout, ParentLayout, ThemeAxis, Variable } from "../model/types.ts";
@@ -86,11 +86,15 @@ export function pasteOps(doc: JavDocument, payload: ClipboardPayload, parentId: 
   const parent = slotRef ? (findResolved(doc, parentId!) ?? slotRef.inst) : parentId ? locate(doc, parentId)?.node : null;
   if (parentId && !slotRef && parent?.type !== "frame" && parent?.type !== "group") throw new Error("solo se puede pegar dentro de un frame o un grupo");
   const free = !parent || (parent.layout ?? "none") === "none";
+  const inComponent = !slotRef && !!parent && (!!parent.reusable || !!slotOwner(doc, parent.id));
   const copies = cloneDocumentData(payload.nodes), ids = new Map<string, string>(), taken = collectIds(doc);
+  // Pegar solo conserva como componentes los estados interactivos; los demás pierden sus slots (#22).
+  const keep = interactiveComponentIds(copies), demoted = new Set<string>();
+  walk(copies, (n) => { if (n.reusable && !keep.has(n.id)) demoted.add(n.id); });
+  clearSlotsOf(copies, demoted);
   let hasReferences = false;
   walk(copies, (n) => { if (n.prototype?.length || n.motion) hasReferences = true; });
   if (hasReferences) {
-    const keep = interactiveComponentIds(copies);
     walk(copies, (n) => { const old = n.id; n.id = newId(taken); ids.set(old, n.id); if (!keep.has(old)) delete n.reusable; });
     remapPrototype(copies, ids);
   remapMotion(copies, ids);
@@ -99,6 +103,8 @@ export function pasteOps(doc: JavDocument, payload: ClipboardPayload, parentId: 
     const node = hasReferences ? n as unknown as Record<string, unknown> : withoutIds(n);
     // El slot lo decide el destino (spec 030): copiado de un slot y pegado en otro sitio no arrastra el suyo.
     delete node.slotOf;
+    // Un slot solo vale dentro de un componente: pegado fuera, el hueco pasa a ser un frame normal.
+    if (!inComponent) delete node.slot;
     if (free) {
       const b = payload.bounds[payload.nodes[i]!.id]?.inner ?? payload.bounds[payload.nodes[i]!.id];
       node.x = Math.round((n.x ?? b?.x ?? 0) + offset);

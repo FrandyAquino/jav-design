@@ -715,6 +715,8 @@ function makeCopy(doc: JavDocument, ctx: Ctx, original: JavNode, spec: CopySpec,
 
   const map = new Map<string, string>();
   const copy = cloneWithNewIds(original, ctx, map);
+  // La copia deja de ser componente: sus huecos pasan a capas normales (#22, como en duplicatePage).
+  if (copy.reusable) clearSlotsOf([copy], new Set([copy.id]));
   delete copy.reusable;
   if (props) {
     assertGroupProps(copy, props, `${where}props`);

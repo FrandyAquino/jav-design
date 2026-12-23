@@ -174,3 +174,24 @@ test("Escala de contenido de un slot libre: se coloca respecto al frame slot", (
   const inFlow = scalePatches(doc, ["b1"], { b1: box(0, 0, 50, 20) }, { x: 0, y: 0 }, 2, (_id, d) => d);
   assert.equal(inFlow.patches.b1?.x, undefined);
 });
+
+test("pegar un componente con slots: queda como frame normal sin slots (#22)", () => {
+  const doc = fixture();
+  const card = locate(doc, "card")!.node;
+  const payload: ClipboardPayload = { kind: CLIPBOARD_MARK, nodes: [card], bounds: {} } as ClipboardPayload;
+  const { doc: after } = applyOps(doc, pasteOps(doc, payload, null, 24));
+  const pasted = after.pages[0].children.at(-1)!;
+  assert.equal(pasted.reusable, undefined);
+  walk([pasted], (n) => assert.equal(n.slot, undefined, n.id));
+  assert.deepEqual(pasted.children!.map((n) => n.name), card.children!.map((n) => n.name));
+});
+
+test("pegar un slot: fuera de un componente es un frame normal; dentro de su componente sigue siendo slot", () => {
+  const doc = fixture();
+  const hole = locate(doc, "card-actions")!.node;
+  const payload = { kind: CLIPBOARD_MARK, nodes: [hole], bounds: {} } as ClipboardPayload;
+  const outside = applyOps(doc, pasteOps(doc, payload, null, 24)).doc;
+  assert.equal(outside.pages[0].children.at(-1)!.slot, undefined);
+  const inside = applyOps(doc, pasteOps(doc, payload, "card", 0)).doc;
+  assert.deepEqual(locate(inside, "card")!.node.children!.at(-1)!.slot, {});
+});
