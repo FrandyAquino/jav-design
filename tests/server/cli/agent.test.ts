@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ChatThread, ProviderInfo } from "../../../src/core/agents/chat.ts";
-import { agentOutcome, chooseAgent, sendMessage } from "../../../src/server/cli/agent.ts";
+import { agentOutcome, chooseAgent, sendMessage, toolsUsed } from "../../../src/server/cli/agent.ts";
 import { CliError } from "../../../src/server/cli/errors.ts";
 
 const provider = (id: ProviderInfo["id"], available: boolean, models: ProviderInfo["models"] = []): ProviderInfo => ({ id, label: id, agentName: id, available, models });
@@ -53,7 +53,7 @@ test("agent:send campo a campo: Diseñador, sin crítica ni selección", () => {
 
 const thread = (patch: Partial<ChatThread>): ChatThread =>
   ({ id: "t1", provider: "claude", model: "", title: "", status: "idle", items: [], sessions: {}, createdAt: "", updatedAt: "", ...patch }) as ChatThread;
-const item = (kind: "user" | "assistant" | "error" | "status", text: string) => ({ id: 1, kind, text, at: "" });
+const item = (kind: "user" | "assistant" | "tool" | "error" | "status", text: string) => ({ id: 1, kind, text, at: "" });
 
 test("fin del encargo: solo tras verlo trabajar, sin cola, con error si lo hubo", () => {
   assert.equal(agentOutcome(thread({ status: "idle" }), false).state, "running");
@@ -63,4 +63,10 @@ test("fin del encargo: solo tras verlo trabajar, sin cola, con error si lo hubo"
   const err = agentOutcome(thread({ status: "error", items: [item("error", "boom")] as never }), true);
   assert.deepEqual(err, { state: "error", message: "boom" });
   assert.equal(agentOutcome(thread({ status: "idle", items: [item("status", "Detenido")] as never }), true).state, "error");
+});
+
+test("herramientas usadas: solo un resultado favorable cuenta como bien", () => {
+  const tool = (name: string, status: string) => ({ ...item("tool", ""), tool: name, status });
+  const t = thread({ items: [tool("jav_get_state", "done"), tool("jav_screenshot", "error"), tool("jav_batch_design", "unconfirmed")] as never });
+  assert.deepEqual(toolsUsed(t), [{ tool: "jav_get_state", ok: true }, { tool: "jav_screenshot", ok: false }, { tool: "jav_batch_design", ok: false }]);
 });
