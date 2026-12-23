@@ -24,7 +24,7 @@ test("evidencia RPC usa raíces exactas, alcance real y revisión antes/después
   } };
   const raw = createRpc(store, bridge, new AttachmentStore(dir));
   const reads: DeliveryRead[] = [];
-  const wrapped = withDeliveryEvidence(raw, { store, contextOf: () => ({ docId: store.active }), observe: event => reads.push(event) });
+  const wrapped = withDeliveryEvidence(raw, { store, contextOf: () => undefined, observe: event => reads.push(event) });
   try {
     await raw.batch({ ops: [
       { op: "insert", node: { type: "frame", id: "a", width: 100, height: 100, children: [{ type: "rect", id: "child", width: 10, height: 10 }] } },

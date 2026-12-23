@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { AgentProvider, AgentRole, ChatThread, SessionTokens } from '../../core/agents/chat.ts';
 import { DESIGN_CRITERIA_VERSION } from '../../core/agents/contextualDesign.ts';
+import { DiagnosticEvents, type DiagnosticRevision, type DiagnosticTurn, type DiagnosticStage, type ServerStage, type DiagnosticCommit } from '../../core/agents/diagnosticEvents.ts';
 import { MAX_TURN_DIAGNOSTICS, type TurnDiagnostic } from '../../core/agents/deliveryVerification.ts';
 import type { AgentSettings } from '../../core/agents/settings.ts';
 
@@ -11,6 +12,12 @@ const sessionId = (value: unknown): string | undefined => typeof value === 'stri
 
 interface Active {
   record: TurnDiagnostic;
+  trace?: DiagnosticTurn;
+  sawText?: boolean;
+  token?: string;
+  windowId?: string;
+  firstCommit?: boolean;
+  milestones?: Map<ServerStage, number>;
   started: number;
   initialSession?: string;
   session?: string;
@@ -32,9 +39,90 @@ export function cumulativeTokenDelta(before: SessionTokens | undefined, after: S
 /** Metadatos locales del turno real lanzado; los cuerpos solo se usan para la huella y no se guardan aquí. */
 export class TurnDiagnostics {
   private active = new WeakMap<ChatThread, Active>();
-  constructor(private clock = () => performance.now()) {}
+  private readonly events?: DiagnosticEvents;
+  private readonly tokens = new Map<string, { thread: ChatThread; active: Active }>();
+  constructor(private clock = () => performance.now(), private readonly options?: { trace?: boolean; stage?: (windowId: string, event: DiagnosticStage) => void }) {
+    if (options?.trace) this.events = new DiagnosticEvents();
+  }
+
+  openObservation(thread: ChatThread, windowId: string | undefined, token = randomUUID()) {
+    const active = this.active.get(thread);
+    if (!active?.trace || !windowId) return;
+    active.token = token;
+    active.windowId = windowId;
+    active.milestones = new Map();
+    this.tokens.set(token, { thread, active });
+    return token;
+  }
+
+  windowForToken(token: string) {
+    const active = this.tokens.get(token)?.active;
+    return active && !active.firstCommit ? active.windowId : undefined;
+  }
+
+  stageForToken(token: string, phase: 'mcp-connected' | 'mcp-listed' | 'first-rpc') {
+    const turn = this.tokens.get(token);
+    if (!turn) return false;
+    this.stage(turn.active, phase);
+    return true;
+  }
+
+  commitForToken(token: string, call: string, revision: DiagnosticRevision, rpcAt: number): DiagnosticCommit | undefined {
+    const turn = this.tokens.get(token);
+    if (!turn || turn.active.firstCommit) return;
+    const event = this.commit(turn.thread, turn.active.record.id, call, revision, this.elapsed(turn.active, rpcAt));
+    if (event) turn.active.firstCommit = true;
+    return event;
+  }
+
+  processStarted(thread: ChatThread, phase: 'process-spawned' | 'runtime-started', token: string | undefined) {
+    const active = this.active.get(thread);
+    if (token && active?.token === token) this.stage(active, phase);
+  }
+
+  stopObservation(thread: ChatThread) {
+    const active = this.active.get(thread);
+    if (!active?.token) return;
+    this.stage(active, 'stopped');
+    this.tokens.delete(active.token);
+    delete active.token;
+  }
+
+  private elapsed(active: Active, at = this.clock()) { return Math.max(0, Math.round(at - active.started)); }
+
+  private stage(active: Active, phase: ServerStage) {
+    if (!active.trace || active.milestones?.has(phase) || active.milestones?.has('stopped')) return;
+    const elapsedMs = this.elapsed(active);
+    const event = { ...active.trace, phase, clock: 'server', elapsedMs } as const;
+    this.events?.record(event);
+    active.milestones?.set(phase, elapsedMs);
+    if (active.windowId) {
+      try { this.options?.stage?.(active.windowId, event); } catch { /* Diagnóstico auxiliar. */ }
+    }
+  }
+
+  traceSnapshot() { return this.events?.snapshot() ?? []; }
+
+  /** El llamante conserva la identidad del turno que originó el commit, aunque el hilo avance. */
+  commit(thread: ChatThread, turnId: string, rawCallId: string, revision: DiagnosticRevision, rpcStartedMs?: number) {
+    const active = this.active.get(thread);
+    if (!active?.trace || active.trace.turnId !== turnId) return;
+    const toolCallId = this.toolId(turnId, rawCallId);
+    if (!toolCallId) return;
+    const event = this.events?.record({ ...active.trace, toolCallId, documentKey: revision.documentKey, revision: revision.revision,
+      phase: 'commit', clock: 'server', elapsedMs: this.elapsed(active), rpcStartedMs });
+    return event?.phase === 'commit' ? event : undefined;
+  }
+
+  private toolId(turnId: string, raw: unknown) {
+    if (typeof raw !== 'string' || !raw.length || raw.length > 200) return;
+    // El id opaco del proveedor puede incluir rutas. Nunca sale del proceso en claro.
+    return createHash('sha256').update(turnId).update('\0').update(raw).digest('hex');
+  }
 
   begin(thread: ChatThread, role: AgentRole, provider: AgentProvider, settings: AgentSettings, promptParts: readonly string[], timing?: { sendRef: string; preparationMs: number; queueWaitMs: number }) {
+    const expiredToken = this.active.get(thread)?.token;
+    if (expiredToken) this.tokens.delete(expiredToken);
     const started = this.clock();
     const record: TurnDiagnostic = {
       id: randomUUID(), role, provider,
@@ -48,7 +136,12 @@ export class TurnDiagnostics {
     thread.turnDiagnostics = [...(thread.turnDiagnostics ?? []).slice(-(MAX_TURN_DIAGNOSTICS - 1)), record];
     const initialSession = sessionId(thread.sessions[role]);
     const baseline = Object.fromEntries(Object.entries(thread.usage?.bySession ?? {}).map(([id, tokens]) => [id, { ...tokens }]));
-    this.active.set(thread, { record, started, initialSession, session: initialSession, baseline, calls: new Set(), errors: new Set() });
+    const active: Active = { record, started, initialSession, session: initialSession, baseline, calls: new Set(), errors: new Set() };
+    this.active.set(thread, active);
+    if (this.events && timing) {
+      const turn = { ref: timing.sendRef, threadId: thread.id, turnId: record.id, participantId: thread.team?.participantId ?? thread.id };
+      if (this.events.record({ ...turn, phase: 'turn-start', clock: 'server', elapsedMs: 0 })) active.trace = turn;
+    }
   }
 
   observe(thread: ChatThread, raw: unknown) {
@@ -57,13 +150,33 @@ export class TurnDiagnostics {
     const record = active.record, item = object(ev.item), message = object(ev.message);
     const elapsed = () => Math.max(0, Math.round(this.clock() - active.started));
     // session de API es identidad local, no confirma que el proveedor esté listo.
-    if (record.providerStartupMs === null && (ev.type === 'thread.started' || (ev.type === 'system' && ev.subtype === 'init'))) record.providerStartupMs = elapsed();
+    if (record.providerStartupMs === null && (ev.type === 'thread.started' || (ev.type === 'system' && ev.subtype === 'init'))) {
+      record.providerStartupMs = elapsed();
+      this.stage(active, 'provider-start');
+    }
     const text = (value: unknown) => typeof value === 'string' && value.trim().length > 0;
     const blocks = ev.type === 'assistant' && Array.isArray(message?.content) ? message.content : [];
-    const content = (ev.type === 'text' && text(ev.text)) || ev.type === 'tool_start'
-      || ((ev.type === 'item.started' || ev.type === 'item.updated' || ev.type === 'item.completed') && (item?.type === 'mcp_tool_call' || (item?.type === 'agent_message' && text(item.text))))
-      || blocks.some(raw => { const block = object(raw); return block?.type === 'tool_use' || (block?.type === 'text' && text(block.text)); });
-    if (record.firstResponseMs === null && content) record.firstResponseMs = elapsed();
+    const itemEvent = ev.type === 'item.started' || ev.type === 'item.updated' || ev.type === 'item.completed';
+    const toolItem = itemEvent && item?.type === 'mcp_tool_call';
+    const hasText = (ev.type === 'text' && text(ev.text)) || (itemEvent && item?.type === 'agent_message' && text(item.text))
+      || blocks.some(raw => { const block = object(raw); return block?.type === 'text' && text(block.text); });
+    if (record.firstResponseMs === null && (hasText || toolItem || ev.type === 'tool_start' || blocks.some(raw => object(raw)?.type === 'tool_use'))) record.firstResponseMs = elapsed();
+    if (active.trace) {
+      if (!active.sawText && hasText) {
+        active.sawText = true;
+        this.stage(active, 'first-text');
+      }
+      const tool = (id: unknown) => {
+        const toolCallId = this.toolId(record.id, id);
+        if (toolCallId) this.events?.record({ ...active.trace!, phase: 'tool', clock: 'server', toolCallId, elapsedMs: elapsed() });
+      };
+      // En producción el transporte observa los RPC reales. El transcript sigue contando actividad del proveedor.
+      if (!active.windowId) {
+        if (toolItem) tool(item.id);
+        if (ev.type === 'tool_start') tool(ev.ref);
+        for (const raw of blocks) { const block = object(raw); if (block?.type === 'tool_use') tool(block.id); }
+      }
+    }
     if (ev.type === 'thread.started') active.session = sessionId(ev.thread_id);
     if (ev.type === 'system' && ev.subtype === 'init') active.session = sessionId(ev.session_id);
     if (ev.type === 'session') active.session = sessionId(ev.id);
@@ -128,6 +241,11 @@ export class TurnDiagnostics {
     if (!active) return;
     active.record.durationMs = Math.max(0, Math.round(this.clock() - active.started));
     active.record.outcome = outcome;
+    if (outcome === 'stopped' && (!active.windowId || active.token)) this.stage(active, 'stopped');
+    if (active.token) {
+      if (!active.firstCommit && outcome !== 'stopped') this.stage(active, outcome === 'success' ? 'no-change' : 'turn-error');
+      this.tokens.delete(active.token);
+    }
     active.record.verification = thread.deliveryVerification?.status;
     this.active.delete(thread);
   }

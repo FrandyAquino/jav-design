@@ -27,6 +27,7 @@ import {
 
 test("toolLabel traduce herramientas conocidas y nunca muestra jav_* crudo", () => {
   assert.equal(toolLabel("jav_screenshot"), "Captura");
+  assert.equal(toolLabel("jav_get_reference"), "Consultando referencia");
   assert.equal(toolLabel("jav_algo_nuevo"), "Paso de Jav");
   assert.equal(toolLabel(undefined), "Paso");
   assert.equal(toolLabel("Bash"), "Bash");

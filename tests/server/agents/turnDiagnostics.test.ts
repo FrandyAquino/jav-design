@@ -133,3 +133,65 @@ test('diagnóstico: tope de llamadas explícito sin crecer los ids del turno', (
   assert.equal(t.turnDiagnostics![0]!.toolCalls, 4096);
   assert.equal(t.turnDiagnostics![0]!.toolCountsTruncated, true);
 });
+
+const refA = '00000000-0000-4000-8000-000000000001';
+const refB = '00000000-0000-4000-8000-000000000002';
+const timing = (sendRef: string) => ({ sendRef, preparationMs: 2, queueWaitMs: 0 });
+
+test('dos turnos Codex intercalados separan init, texto, herramienta y commit incluso fuera de orden', () => {
+  let now = 100;
+  const recorder = new TurnDiagnostics(() => now, { trace: true });
+  const a = thread(), b = thread();
+  b.id = 't2'; b.team = { id: 'team', participantId: 'member-2', target: { docId: 'privado', pageId: 'privado', frameId: 'privado' } };
+  recorder.begin(a, 'designer', 'codex', settings, ['SECRETO'], timing(refA));
+  now += 3;
+  recorder.begin(b, 'designer', 'codex', settings, [], timing(refB));
+  const turnA = a.turnDiagnostics![0].id, turnB = b.turnDiagnostics![0].id;
+  recorder.observe(b, { type: 'thread.started', thread_id: 'sesion-privada' });
+  const item = { id: '/privado/call-0', type: 'mcp_tool_call', arguments: { imagen: 'SECRETO' } };
+  now += 5;
+  recorder.observe(b, { type: 'item.completed', item });
+  now += 2;
+  recorder.observe(b, { type: 'item.started', item });
+  const revision = { documentKey: refA, revision: 8 };
+  assert.equal(recorder.commit(b, turnA, item.id, revision), undefined);
+  const commit = recorder.commit(a, turnA, item.id, revision)!;
+  now += 1;
+  recorder.observe(a, { type: 'item.updated', item });
+  recorder.observe(b, { type: 'item.completed', item: { type: 'agent_message', text: 'SECRETO' } });
+  recorder.observe(b, { type: 'text', text: 'más texto' });
+  recorder.finish(b, 'stopped');
+  assert.equal(recorder.commit(b, turnB, item.id, revision), undefined);
+  recorder.observe(b, { type: 'item.started', item: { ...item, id: 'tardío' } });
+  recorder.finish(a, 'success');
+  const events = recorder.traceSnapshot();
+  const first = events.filter(e => e.ref === refA), second = events.filter(e => e.ref === refB);
+  assert.deepEqual(first.map(e => [e.phase, e.elapsedMs]), [['turn-start', 0], ['commit', 10], ['tool', 11]]);
+  assert.deepEqual(second.map(e => [e.phase, e.elapsedMs]), [['turn-start', 0], ['provider-start', 0], ['tool', 5], ['first-text', 8], ['stopped', 8]]);
+  assert.ok(second.every(e => e.turnId === turnB && e.participantId === 'member-2'));
+  assert.equal(first.find(e => e.phase === 'tool')?.toolCallId, commit.toolCallId);
+  assert.notEqual(second.find(e => e.phase === 'tool')?.toolCallId, commit.toolCallId);
+  assert.doesNotMatch(JSON.stringify(events), /SECRETO|privado|sesion-privada|imagen|más texto/);
+});
+
+test('200 eventos recientes e independientes del diagnóstico histórico y del modo optativo', () => {
+  for (const enabled of [false, true]) {
+    const t = thread(), recorder = new TurnDiagnostics(() => 1, { trace: enabled });
+    recorder.begin(t, 'designer', 'codex', settings, [], timing(refA));
+    for (let i = 0; i < 210; i++) recorder.observe(t, { type: 'item.started', item: { type: 'mcp_tool_call', id: String(i) } });
+    const id = t.turnDiagnostics![0].id;
+    assert.equal(recorder.commit(t, id, '4', { documentKey: '/privado', revision: 2 }), undefined);
+    assert.equal(recorder.commit(t, id, '4', { documentKey: refA, revision: NaN }), undefined);
+    recorder.finish(t, 'success');
+    assert.equal(t.turnDiagnostics![0].toolCalls, 210);
+    assert.equal(t.turnDiagnostics![0].firstResponseMs, 0);
+    assert.equal(recorder.traceSnapshot().length, enabled ? 200 : 0);
+    assert.ok(recorder.traceSnapshot().every(e => e.phase === 'tool'));
+    assert.doesNotMatch(JSON.stringify(t.turnDiagnostics), /toolCallId|turn-start|documentKey/);
+  }
+  const legacy = thread(), recorder = new TurnDiagnostics(() => 0, { trace: true });
+  recorder.begin(legacy, 'designer', 'codex', settings, []);
+  recorder.observe(legacy, { type: 'text', text: 'antiguo' });
+  assert.deepEqual(recorder.traceSnapshot(), []);
+  assert.equal(legacy.turnDiagnostics![0].firstResponseMs, 0);
+});

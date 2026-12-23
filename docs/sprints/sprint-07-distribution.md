@@ -11,6 +11,8 @@ El servidor de escritorio usa el módulo nativo de Turso/libSQL instalado para e
 
 El menú Archivo y ⌘N o Ctrl+N comunican `jav:new-document` al renderer. Inicio abre su selector y el editor usa el diálogo de documento. Solo la confirmación crea un archivo.
 
+El paquete de escritorio, la CLI y el VSIX llevan las imágenes de referencia en `server/reference-images/`. Las copia `packageCodeRuntime`. Son recursos del servidor y no forman parte de la descarga inicial del editor. Tras cambiar las composiciones, actualiza las imágenes y el índice con `node --import tsx scripts/gen-reference-images.ts`.
+
 ### Papelera y carpeta de proyectos
 
 El servidor comunica `doc:native-files` al socket nativo cuando está disponible el canal de archivos del padre y no se trata de una sesión IDE. El renderer pierde la capacidad al desconectarse. El servidor comprueba el socket en cada operación y revalida el documento en su candado. `server/documentFileIpc.ts` y `desktop/documentFileBridge.ts` solo aceptan ids de documentos y referencias correlacionadas. El padre fija la carpeta, rechaza enlaces y verifica la identidad del archivo antes de moverlo.

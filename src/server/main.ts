@@ -147,6 +147,8 @@ const apiRuntime = createApiRuntime({
   mcp: agentMcp,
   cwd: join(homedir(), ".jav-design", "agent"),
 });
+const homeIndex = new HomeIndex(store, privateDirOf(process.env));
+const hub = new EditorHub(store, IDE_HISTORY ? undefined : () => homeIndex.listForEditor());
 const agents = new AgentRunner(store.dir, {
   port: JAV_PORT,
   mcp: agentMcp,
@@ -155,6 +157,7 @@ const agents = new AgentRunner(store.dir, {
   skills: skillStore,
   checkpoints,
   deliveryTracking: true,
+  diagnosticStage: (windowId, event) => hub.diagnosticStage(windowId, event),
   context: (scope) => editorAgentContext(store, scope),
 });
 await agents.init();
@@ -165,13 +168,15 @@ store.on(COMMITTED_EVENT, (event: CommittedEvent) => {
   agents.observeDeliveryMutation({ agent: event.agent, before: { docId: before.docId, roots: before.roots }, after });
 });
 store.on("removed", (docId: string, doc: CommittedEvent["prev"] | undefined) => {
-  if (!doc) return;
+  if (!doc) { agents.invalidateDeliveryResults(docId); return; }
   const before = deliverySnapshot(docId, doc, "");
   agents.observeDeliveryMutation({ agent: "Tú", before: { docId, roots: before.roots }, after: { docId, revision: store.headRevision(docId), roots: {} } });
 });
 
-const homeIndex = new HomeIndex(store, privateDirOf(process.env));
-const hub = new EditorHub(store, IDE_HISTORY ? undefined : () => homeIndex.listForEditor());
+store.on(COMMITTED_EVENT, (event: CommittedEvent) => {
+  agents.sendObservation.committed(event, (windowId, event, record) => hub.diagnosticCommit(windowId, event, record));
+});
+
 // Librerías compartidas (spec 032): un índice para todo el servidor (caché de hashes por documento) e ids de
 // librería y prefijos con el generador criptográfico (`randomInt` no tiene sesgo de módulo).
 const libraries = new LibraryIndex(store);
@@ -385,7 +390,11 @@ const rpc: Rpc = withDeliveryEvidence({
   ...webRpc.http,
   ...assets.http,
   importSvg: svgWithIcons.importSvg,
-}, { store, contextOf: agent => agents.editorContextOf(agent), observe: event => agents.observeDeliveryRead(event) });
+}, {
+  store, contextOf: agent => agents.editorContextOf(agent),
+  viewOf: windowId => hub.bridge.connected() ? hub.bridge.views?.().find(view => view.windowId === windowId) : undefined,
+  authorize: (agent, token, method) => agents.deliveryAccess(agent, token, method),
+});
 const access = createAccessPolicy(JAV_PORT, DEV_PORT);
 const reportPresence = createPresenceReporter(store, (entry) => hub.broadcast({ type: "presence", entry }));
 // Sprint 6 · renombrar, duplicar y borrar: solo el WS del editor (nunca `rpc`/MCP). Borrar se rechaza con un agente,
@@ -430,6 +439,7 @@ store.on("removed", (id: string, doc: { library?: { id?: unknown } } | undefined
 const server = createServer(
   createHttpHandler({
     mcpRegistration,
+    sendObservation: agents.sendObservation,
     access,
     rpc,
     store,

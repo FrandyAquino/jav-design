@@ -61,7 +61,7 @@ test("contenido remoto y cuotas fallan explícitamente, no se recortan silencios
   await assert.rejects(proposalHtml(doc(), "root", abort.signal), /cancelado/);
 });
 
-function fakeBrowser(failAt?: string) {
+function fakeBrowser(failAt?: string, rootHeight = 120) {
   let kills = 0, closes = 0;
   const calls: { method: string; params: CdpParams }[] = [];
   let pendingReject: ((error: Error) => void) | undefined;
@@ -74,7 +74,10 @@ function fakeBrowser(failAt?: string) {
       if (method === "Target.createTarget") return { targetId: "target" };
       if (method === "Target.attachToTarget") return { sessionId: "session" };
       if (method === "Page.getFrameTree") return { frameTree: { frame: { id: "frame" } } };
-      if (method === "Runtime.evaluate") return { result: { value: true } };
+      if (method === "Runtime.evaluate") {
+        const measure = params.expression === "document.body.firstElementChild.offsetHeight";
+        return { result: { value: measure ? rootHeight : true } };
+      }
       if (method === "Page.captureScreenshot") {
         if (failAt === "hang") return new Promise((_resolve, reject) => { pendingReject = reject; });
         return { data: "cGl4ZWxz" };
@@ -86,6 +89,21 @@ function fakeBrowser(failAt?: string) {
   return { calls, get kills() { return kills; }, get closes() { return closes; }, adapters: { chromePath: "/fake/chrome", launch: async () => chrome, cdp: () => client } };
 }
 const prepared = { html: "<html></html>", width: 320, height: 240, limitations: [] };
+test("la referencia hug usa el alto de la caja del editor y rechaza una medición fuera de límites", async () => {
+  const fit = { ...prepared, fitRootHeight: true as const };
+  const f = fakeBrowser();
+  const image = await captureProposal(fit, signal(), f.adapters);
+  assert.equal(image.height, 120);
+  assert.deepEqual(f.calls.find(c => c.method === "Page.captureScreenshot")?.params.clip,
+    { x: 0, y: 0, width: 320, height: 120, scale: 1 });
+  for (const h of [0, 241, 120.5]) {
+    const bad = fakeBrowser(undefined, h);
+    await assert.rejects(captureProposal(fit, signal(), bad.adapters), /altura medida/);
+    assert.equal(bad.calls.some(c => c.method === "Page.captureScreenshot"), false);
+    assert.equal(bad.kills, 1);
+  }
+});
+
 test("captura aislada: scripts/red/descargas bloqueados, salida solo imagen y cleanup al terminar/fallar", async () => {
   const f = fakeBrowser(); const result = await captureProposal(prepared, signal(), f.adapters);
   assert.deepEqual(result, { data: "cGl4ZWxz", width: 320, height: 240, limitations: [] });

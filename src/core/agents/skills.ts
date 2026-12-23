@@ -10,7 +10,7 @@ import { DECK_GUIDE } from "./deckGuide.ts";
 
 export type SkillSource = "jav" | "user";
 /** Versión del texto de las siete skills integradas; no versiona archivos de la persona. */
-export const BUILTIN_SKILLS_VERSION = "2";
+export const BUILTIN_SKILLS_VERSION = "3";
 export type BuiltinSkillName = "estados" | "movil" | "accesible" | "copy" | "variables" | "revisar-rapido" | "deck";
 
 /** Lo que ve el editor (nunca el cuerpo). */
@@ -151,11 +151,11 @@ const BUILTINS: readonly BuiltinSkill[] = [
       "Aplica: revisar lo trabajado antes de entregar y corregir defectos verificables dentro del encargo.",
       "No aplica: no es una autorización para rediseñar el documento. Si el turno es de solo lectura, informa hallazgos sin escribir; preferencias estéticas y problemas ajenos se proponen, no se corrigen automáticamente.",
       "",
-      "1. Toma una jav_screenshot de cada pantalla o componente que tocaste.",
+      "1. Toma una jav_screenshot y ejecuta jav_audit_design de cada frame raíz que tocaste. Añade capturas por sección si falta detalle o contenido, la pantalla es larga o compleja, o tienes una duda o un defecto que comprobar.",
       "2. Repasa: alineación y espaciado consistentes, jerarquía clara (qué se lee primero), textos cortados o desbordados, contraste suficiente, componentes y variables del documento en vez de valores sueltos.",
       "3. Busca restos: capas vacías, nombres por defecto, elementos fuera de su contenedor (jav_search_nodes ayuda).",
-      "4. Contrasta cada hallazgo con el encargo y el contexto (móvil táctil o escritorio denso). Arregla solo lo autorizado con jav_batch_design, conserva ids, contenido y vecinos y vuelve a capturar la revisión actual.",
-      "5. Termina con un resumen de dos o tres líneas: qué hiciste y qué queda pendiente, si algo.",
+      "4. Contrasta cada hallazgo con el encargo y el contexto (móvil táctil o escritorio denso). Arregla solo lo autorizado con jav_batch_design, conserva ids, contenido y vecinos y vuelve a capturar y auditar las raíces afectadas en la revisión vigente.",
+      "5. Termina con un resumen de dos o tres líneas: qué hiciste y qué queda pendiente, incluida cualquier evidencia vigente que falte.",
       "Ejemplo: «Revisa y corrige solo el ancho de Fecha a 240 px» permite width: 240 en Fecha. Conserva el resto del cartel, sus dos acentos y sus fuentes; no conviertas una preferencia por un solo color en un defecto.",
     ].join("\n"),
   },

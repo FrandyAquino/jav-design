@@ -41,17 +41,26 @@ test("mcp.ts: batch usa el resumen y las instrucciones llevan el bucle de verifi
   for (const part of ["nunca []", "nunca children, type ni id", "instancia/idHijo", "attachment:<id>", "data:image/", "nombre exacto que devuelve jav_get_state"])
     assert.ok(tool.includes(part), part);
   const shot = MCP.slice(MCP.indexOf('"jav_screenshot"'), MCP.indexOf("inputSchema", MCP.indexOf('"jav_screenshot"')));
-  assert.match(shot, /reintenta una vez.*no des la sección por verificada/);
+  assert.match(shot, /fallo transitorio.*reintenta una vez/);
+  assert.match(shot, /editor está cerrado.*resuelve esa precondición/);
+  assert.match(shot, /Si falta evidencia vigente, dilo en la entrega/);
   const start = MCP.indexOf("instructions:");
   const instructions = MCP.slice(start, MCP.indexOf("},", start));
   for (const part of ["jav_get_state", "'workflow'", "'ui-craft'", "'anti-slop'", "jav_batch_design", "jav_screenshot", "jav_audit_design", "'critique'"])
     assert.ok(instructions.includes(part), part);
+  assert.match(instructions, /agrupar secciones compatibles.*límites atómicos/);
+  assert.match(instructions, /jav_screenshot y jav_audit_design de cada frame raíz modificado/);
+  assert.match(instructions, /Captura secciones si la pantalla es larga o compleja/);
 });
 
 test("workflow apunta al oficio y a la auditoría antes de entregar", () => {
   const w = guidelines("workflow");
   for (const part of ['"ui-craft"', '"anti-slop"', "jav_audit_design", '"critique"']) assert.ok(w.includes(part), part);
-  assert.match(w, /Si la captura falla, reintenta una vez/);
+  assert.match(w, /una sola raíz y un brief resuelto.*agrupar secciones compatibles/);
+  assert.match(w, /En pantallas largas o complejas.*jav_screenshot por sección/);
+  assert.match(w, /fallo transitorio.*reintenta una vez.*resuelve esa precondición/);
+  assert.match(w, /jav_screenshot y jav_audit_design de cada frame raíz modificado/);
+  assert.match(w, /vuelve a capturar y auditar las raíces afectadas en la revisión vigente/);
 });
 
 test("números canónicos coherentes entre temas", () => {
@@ -73,6 +82,7 @@ test("landing: secciones como opciones, eyebrow opcional", () => {
   assert.doesNotMatch(landing, /nav → hero/);
   assert.doesNotMatch(landing, /Cada sección abre con/);
   assert.match(landing, /eyebrow es opcional/);
+  assert.match(landing, /frame raíz completo.*página es larga.*jav_screenshot sobre la sección/);
 });
 
 test("anti-slop y critique: lista, comprobación y rúbrica JSON", () => {
@@ -89,6 +99,8 @@ test("skill pública: estructura, punteros a guías y bucle con auditoría", () 
   const flow = SKILL.slice(SKILL.indexOf("## Flujo"), SKILL.indexOf("## Reglas de oro"));
   assert.match(flow, /^## Flujo\n\n1\. /);
   assert.match(flow, /jav_audit_design/);
+  assert.match(flow, /agrupar secciones compatibles dentro de los límites atómicos/);
+  assert.match(flow, /capturar y auditar las raíces afectadas tras corregir/);
   assert.ok(SKILL.indexOf("## Entrega a desarrollo") > SKILL.indexOf("## Ejemplo mínimo"));
   for (const topic of ["prototype", "motion", "states", "responsive", "code"]) assert.ok(SKILL.includes(`jav_get_guidelines("${topic}")`), topic);
   assert.ok(!SKILL.includes("600 millones píxeles"));

@@ -131,7 +131,12 @@ test("entorno de Claude/Codex sin claves de assets; `scrubSecretEnv` las borra e
   for (const k of ASSET_SECRET_ENV) assert.ok(!(k in env), k);
   assert.deepEqual([...ASSET_SECRET_ENV], ["JAV_OPENAI_API_KEY", "UNSPLASH_ACCESS_KEY"]);
   // El spawn real usa este entorno (no `process.env` entero).
-  assert.match(src("agents/runner.ts"), /spawn\(command\.command, command\.args, \{\s*cwd: this\.workdir,\s*env: agentProcessEnv\(process\.env\),/);
+  assert.match(src("agents/runner.ts"), /spawn\(command\.command, command\.args, \{\s*cwd: this\.workdir,\s*env: agentProcessEnv\(process\.env, deliveryToken, diagnosticToken\),/);
+  const scoped = agentProcessEnv(env, "entrega", "diagnóstico");
+  assert.equal(scoped.JAV_DELIVERY_TURN, "entrega");
+  assert.equal(scoped.JAV_DIAGNOSTIC_TURN, "diagnóstico");
+  assert.equal(agentProcessEnv(scoped).JAV_DELIVERY_TURN, undefined);
+  assert.equal(agentProcessEnv(scoped).JAV_DIAGNOSTIC_TURN, undefined);
 });
 
 test("main.ts: lee la configuración y borra las claves antes de crear ningún servicio", () => {

@@ -9,6 +9,7 @@ export async function packageCodeRuntime(serverDir: string): Promise<void> {
   const require = createRequire(import.meta.url);
   const compiler = dirname(require.resolve("esbuild-wasm/package.json"));
   await mkdir(serverDir, { recursive: true });
+  await cp(new URL("../src/server/export/reference-images/", import.meta.url), join(serverDir, "reference-images"), { recursive: true });
   await cp(compiler, join(serverDir, "node_modules", "esbuild-wasm"), { recursive: true });
   await writeFile(join(serverDir, "code-react.js"), await trustedReactBundle());
 }

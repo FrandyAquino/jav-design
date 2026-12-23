@@ -87,7 +87,14 @@ test("builtinSkill: búsqueda sin prototipo", () => {
 // ── Skills de Jav ────────────────────────────────────────────────────
 
 test("el corpus contextual se identifica para comparar evaluaciones", () => {
-  assert.equal(Reflect.get(skillCatalog, "BUILTIN_SKILLS_VERSION"), "2");
+  assert.equal(Reflect.get(skillCatalog, "BUILTIN_SKILLS_VERSION"), "3");
+});
+
+test("revisar-rapido comprueba la raíz y repite ambas lecturas si corrige", () => {
+  const body = builtinSkill("revisar-rapido")!.body;
+  assert.match(body, /jav_screenshot y ejecuta jav_audit_design de cada frame raíz/);
+  assert.match(body, /capturas por sección si falta detalle o contenido/);
+  assert.match(body, /vuelve a capturar y auditar las raíces afectadas en la revisión vigente/);
 });
 
 test("cada skill declara aplicación, límite y ejemplo sin ampliar el catálogo", () => {

@@ -26,9 +26,19 @@ La captura incluye revisión y SHA-256 canónico del documento solicitado. El ed
 
 `hasObjectiveDefects` señala incidencias de las auditorías sin atribuirlas automáticamente al encargo ni a cada raíz de una auditoría múltiple. Contraste y tokens ausentes usan la clasificación de `designEvidence.ts`; señales contextuales no bloquean por sí solas. Una incidencia preexistente fuera de alcance no da permiso para rediseñar esa parte.
 
-Cada Crítico automático empieza sin heredar las capturas del diseñador y debe obtener sus propias lecturas actuales. `reviewStep` no publica «El Crítico aprobó el diseño» sin evidencia vigente. Si falta evidencia, está obsoleta o quedan incidencias estáticas, termina con una explicación y sin programar escrituras correctivas. Las correcciones ordinarias de la crítica siguen limitadas por las rondas elegidas. No se añaden rondas para satisfacer el verificador.
+Cada Crítico automático comienza con las marcas de captura y auditoría vacías y debe solicitar ambas herramientas. `reviewStep` exige evidencia vigente para publicar «El Crítico aprobó el diseño». Si falta evidencia, está obsoleta o quedan incidencias estáticas, termina con una explicación y sin programar escrituras correctivas. Las correcciones ordinarias siguen limitadas por las rondas elegidas.
 
 Al reiniciar, una certificación guardada pasa a `stale`. Los historiales antiguos sin este campo siguen siendo legibles y no se certifican retroactivamente. La recuperación de cola, checkpoints y orquestación mantiene su régimen de pausa y no replay.
+
+## Reutilización dentro de una ronda automática
+
+El Diseñador puede dejar un PNG acreditado y el resultado completo de una auditoría para el Crítico automático de esa misma ronda. Cada llamada del Crítico sigue entrando por su RPC, pasa sus comprobaciones y registra una lectura con su propia identidad. Recibe el PNG original y la auditoría con sus hallazgos, limitaciones y recuentos. Las solicitudes de medidas siguen su recorrido habitual y la rúbrica del Crítico decide el veredicto con independencia de las comprobaciones estáticas.
+
+La capacidad efímera del MCP se entrega en el entorno del turno. HTTP la lee de la cabecera del MCP local, y el runner comprueba la firma exacta, el turno activo y la herramienta permitida. Las respuestas previas requieren el mismo documento fijado al enviar, la ventana del editor y su generación, la misma revisión de DocStore, el mismo alcance y las mismas opciones. El RPC conserva diferencias entre solicitudes explícitas y ambiguas. Los resultados de capturas parciales de hijos solo sirven como lectura de esos hijos. Las huellas de todas las raíces de la evidencia se vuelven a comprobar antes de reutilizar.
+
+Un commit invalida las entradas del documento incluso cuando solo cambia una raíz ajena o se deshace al mismo contenido. La captura y la auditoría que certifiquen una raíz deben pertenecer a la misma revisión. Una revisión distinta durante la petición, fallo, preview, captura sin recibo o auditoría truncada impide reutilizar ese resultado. Cambiar el alcance, el encuadre o las opciones, cerrar la ventana o salir al inicio lleva de nuevo a la ruta normal. Un hit representa el snapshot confirmado del documento. El renderer solo observa parches transitorios del editor cuando toma una captura nueva.
+
+La caché privada en memoria tiene 64 entradas y un presupuesto compartido de 16 MiB de carga contabilizada. Una imagen admite hasta 6 Mi caracteres base64, y cada entrada hasta 512 KiB de metadatos, clave y huellas de un máximo de 256 raíces. Al superar el presupuesto se descartan las entradas menos recientes. Cerrar la ronda, detener o interrumpir elimina las respuestas y revoca la capacidad. Al restaurar, el servidor empieza con la caché vacía. Los resultados también pueden obtenerse de forma normal tras un descarte.
 
 ## Metadatos por turno
 
@@ -48,3 +58,14 @@ Los errores MCP de Codex con `result.isError:true` también cierran la herramien
 ## Evidencia local y límites
 
 Pruebas aisladas: `deliveryVerification.test.ts`, `turnDiagnostics.test.ts`, `reviewChain.test.ts`, escenarios nuevos de `runner.test.ts`, `threadDelta.test.ts` y `transcriptStats.test.ts`. Cubren cambios y concurrencia, raíces erróneas, previews, fallos, eliminaciones, no-op/plan, crítica sin evidencia, acumulados/reset y compatibilidad antigua. El runner usa procesos simulados; no prueban CLIs pagados, render visual real ni app empaquetada. La validez del renderer y la revisión de captura dependen además del contrato de captura del editor y del wrapper RPC.
+
+`node --import tsx scripts/bench/delivery-reuse.ts 64` compara el mismo runner, RPC, auditor y documento sintético con y sin reuso. El bridge simulado genera y codifica un PNG RGB de 780 × 780 con zlib. Tres repeticiones de calentamiento y 64 medidas por escenario en Apple M5 (macOS arm64, Node 24.22.2). Los p95 están en milisegundos.
+
+| Escenario | Verificación p95 | Hasta el veredicto p95 | Renders / auditorías físicas |
+| --- | ---: | ---: | ---: |
+| Revisión vigente, control | 40,566 | 41,645 | 128 / 128 |
+| Revisión vigente, con reuso | 20,206 | 21,056 | 64 / 64 |
+| Cambio de revisión, control | 37,850 | 39,094 | 128 / 128 |
+| Cambio de revisión, con reuso | 36,940 | 38,562 | 128 / 128 |
+
+Cada escenario conserva 128 lecturas lógicas de cada herramienta. En esta corrida, el p95 de verificación bajó 50,2 % en el caso elegible. El tiempo al veredicto incluye el encadenamiento simulado y excluye inferencia, transporte y raster de escritorio. La prueba de transporte usa por separado el MCP stdio y HTTP en localhost con proveedor simulado. Las pruebas `deliveryReuse.test.ts` y `deliveryResults.test.ts` ejercen aislamiento, límites, validez del resultado y veredicto.
