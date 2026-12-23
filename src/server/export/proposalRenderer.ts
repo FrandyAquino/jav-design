@@ -157,7 +157,8 @@ export async function captureProposal(prepared: Awaited<ReturnType<typeof propos
     signal.throwIfAborted();
     let height = prepared.height;
     if (prepared.fitRootHeight) {
-      const measured = await send("Runtime.evaluate", { expression: "Math.ceil(document.body.firstElementChild.getBoundingClientRect().height)", returnByValue: true });
+      // El editor captura offsetHeight a 1×. Redondear siempre hacia arriba añadía una fila a los altos fraccionarios.
+      const measured = await send("Runtime.evaluate", { expression: "document.body.firstElementChild.offsetHeight", returnByValue: true });
       const h = (measured.result as CdpParams)?.value;
       if (typeof h !== "number" || !Number.isSafeInteger(h) || h < 1 || h > height)
         throw new Error("La altura medida no cabe en la vista de referencia.");
