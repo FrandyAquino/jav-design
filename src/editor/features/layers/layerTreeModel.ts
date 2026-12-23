@@ -60,6 +60,14 @@ export function tabbableRowId(visible: readonly string[], focusId: string | null
   return visible.find((id) => selected.has(id)) ?? visible[0] ?? null;
 }
 
+/**
+ * Primera fila que cumple el filtro (no contexto). Con filtro, ↓ desde el buscador va aquí: la primera fila visible
+ * suele ser un ancestro atenuado. Null si no hay coincidencias.
+ */
+export function firstMatchRowId(rows: readonly Pick<VisibleRow, "node" | "match">[]): string | null {
+  return rows.find((r) => r.match)?.node.id ?? null;
+}
+
 /** Fila que hereda el foco cuando la enfocada deja de verse: la siguiente de las que se veían antes, si no la anterior. */
 export function neighborFocus(prevVisible: readonly string[], visible: readonly string[], goneId: string): string | null {
   const i = prevVisible.indexOf(goneId);

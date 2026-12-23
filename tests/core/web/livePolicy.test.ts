@@ -135,10 +135,11 @@ test("ownIps se relee en cada decisión (cambio de VPN o wifi)", () => {
   assert.ok(calls >= 3);
 });
 
-test("decisiones inmutables y puertos fijos de Jav aunque el contexto no los traiga", () => {
-  const c: LiveContext = { javPorts: new Set(), ownIps: () => new Set() };
+test("solo bloquea los puertos donde escucha Jav: el Vite de la persona en 5173 o un 4574 se abren", () => {
+  const c: LiveContext = { javPorts: new Set([4573]), ownIps: () => new Set() };
   assert.deepEqual(decideLive(nav("http://127.0.0.1:4573/"), c), JAVB);
-  assert.deepEqual(decideLive(nav("http://localhost:5173/"), c), JAVB);
+  assert.deepEqual(decideLive(nav("http://localhost:5173/"), c), ALLOW);
+  assert.deepEqual(decideLive(nav("http://[::1]:4574/"), c), ALLOW);
   const d = decideLive(nav("http://localhost:3000/"), c);
   assert.ok(Object.isFrozen(d));
 });

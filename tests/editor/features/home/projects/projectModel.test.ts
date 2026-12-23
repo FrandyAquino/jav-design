@@ -40,3 +40,16 @@ test("al renombrar se evita repetir nombres o sobrescribir otra revisión", () =
   assert.ok(renameProblem(group, rows.map(row => ({ ...row, name: "Renombrado" })), proposals));
   assert.ok(suggestNames(group, rows, () => "s".repeat(120)).every(name => name.length <= 120));
 });
+
+test("Proyectos busca por palabras, en cualquier orden y con guiones o guiones bajos en el nombre", () => {
+  const named = ["Rediseño app móvil", "dashboard-ventas", "Landing_Primavera"].map((name, i) => ({ name, id: "w" + i, updatedAt: documents[i]!.updatedAt }));
+  const { rows } = projectIndex(named, [], "az");
+  const names = (query: string) => filterProjects(rows, query, "all").visible.map(row => row.name);
+  assert.deepEqual(names("landing primavera"), ["Landing_Primavera"]);
+  assert.deepEqual(names("dashboard ventas"), ["dashboard-ventas"]);
+  assert.deepEqual(names("app rediseño"), ["Rediseño app móvil"]);
+  assert.deepEqual(names("rediseno movil"), ["Rediseño app móvil"]);
+  assert.deepEqual(names("dashboard primavera"), []);
+  assert.deepEqual(names("_"), ["Landing_Primavera"]);
+  assert.equal(names("  ").length, 3);
+});

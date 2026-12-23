@@ -19,6 +19,18 @@ function closeTool(thread: ChatThread, ref: string, ok: boolean, detail?: string
   return true;
 }
 
+/**
+ * Fin del turno (o reapertura tras un corte): una herramienta sin resultado queda sin confirmar, acabe como acabe el
+ * turno; solo su propio resultado la marca como hecha o fallida. Un mensaje a medio escribir deja de estar en curso.
+ */
+export function closeOpenItems(thread: ChatThread) {
+  for (const item of thread.items) {
+    if (item.status !== "running") continue;
+    if (item.kind === "tool") item.status = "unconfirmed";
+    else delete item.status;
+  }
+}
+
 /** Primera frase útil de un error de herramienta, sin etiquetas ni volcados JSON. */
 export function shortError(detail: string): string {
   const clean = detail

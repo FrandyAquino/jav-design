@@ -339,6 +339,19 @@ test("flujo con servidor: aviso de vista no disponible, elegir/cancelar con Esc,
   assert.equal(submitCaptureAddress(), false);
   assert.equal(out().length, before);
   assert.equal(getCapture().addressProblem, capitalize(webUrlMessage("javPort")));
+  // Estas apps locales no están en el puerto de la ventana. El servidor aún valida el destino.
+  for (const address of ["localhost:5173", "127.0.0.1:4574", "[::1]:5173"]) {
+    setCaptureAddress(address);
+    assert.equal(submitCaptureAddress(), true, address);
+    const request = out().at(-1)!;
+    assert.deepEqual(request, { type: "capture:navigate", ref: request.ref, url: `http://${address}/` });
+    ws.reply({ type: "capture:navigated", ref: request.ref, ok: true });
+    await tick();
+  }
+  ws.reply({ type: "capture:state", ...embeddedView({ readiness: { phase: "failed", reason: "jav", generation: 2, usable: false, pending: 0, failed: 0 }, canBack: true }) });
+  const beforeReload = out().length;
+  assert.equal(navigateCapture("reload"), false);
+  assert.equal(out().length, beforeReload);
   setCaptureAddress("localhost:3000");
   assert.equal(submitCaptureAddress(), true);
   const nav = out().at(-1)!;

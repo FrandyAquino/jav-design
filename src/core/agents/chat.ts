@@ -129,7 +129,8 @@ export interface ChatItem {
   text: string;
   /** Herramienta sin prefijo MCP (`jav_batch_design`, `Bash`…). */
   tool?: string;
-  status?: "running" | "done" | "error";
+  /** `unconfirmed`: el turno se cerró sin el resultado de la herramienta; no se sabe si llegó a hacer su trabajo. */
+  status?: "running" | "done" | "error" | "unconfirmed";
   /** Rol que produjo el mensaje (o al que se dirigió, en mensajes del usuario). */
   role?: AgentRole;
   /** Id de la llamada en el stream del proveedor, para cerrar la herramienta. */

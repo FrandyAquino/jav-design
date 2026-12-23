@@ -235,9 +235,12 @@ function sendShellPath() {
 /** Puente con el servidor que lanzó esta app; `null` si se reutiliza uno ajeno (sin token ni puente). */
 let captureBridge: CaptureBridge | null = null;
 
-/** Puertos de Jav (como el servidor: el real, el por defecto y el de Vite) que la vista nunca puede abrir. */
+/**
+ * Puertos donde escucha Jav y que la vista nunca puede abrir: el real, el predeterminado (otra instancia) y Vite solo
+ * con JAV_DEV=1. Sin el 5173 fijo: suele ser el Vite de la propia app de la persona.
+ */
 const captureJavPorts = (): ReadonlySet<number> =>
-  new Set([port, DEFAULT_PORT, Number(process.env.JAV_DEV_PORT ?? 5173)].filter((n) => Number.isInteger(n) && n > 0));
+  new Set([port, DEFAULT_PORT, ...(process.env.JAV_DEV === "1" ? [Number(process.env.JAV_DEV_PORT ?? 5173)] : [])].filter((n) => Number.isInteger(n) && n > 0));
 
 /** «Abrir carpeta…»: diálogo nativo y `checkFolder` (ni la carpeta personal, ni la privada de Jav, ni perfiles). */
 async function chooseCaptureFolder(): Promise<string | null> {

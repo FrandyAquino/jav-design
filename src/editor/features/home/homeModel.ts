@@ -1,3 +1,4 @@
+import { foldText } from "../../../core/model/text.ts";
 import type { RecentDocument } from "../../state/recentDocuments.ts";
 
 /** Home sorting stays metadata-only; visual previews use a separate bounded read-only service. */
@@ -6,11 +7,29 @@ export type HomeView = "recent" | "projects" | "systems";
 
 const collator = new Intl.Collator("es", { numeric: true });
 const dateFormat = new Intl.DateTimeFormat("es", { day: "numeric", month: "short", year: "numeric" });
-const normalize = (value: string) => value.normalize("NFD").replace(/\p{Diacritic}/gu, "").trim().toLocaleLowerCase("es");
+
+/** `text` conserva los separadores; `phrase` los iguala a un espacio para que «dashboard-ventas» sea «dashboard ventas». */
+export interface SearchKey { text: string; phrase: string; words: string[] }
+export function searchKey(value: string): SearchKey {
+  const text = foldText(value);
+  const words = text.split(/[\s\-_./]+/).filter(Boolean);
+  return { text, phrase: words.join(" "), words };
+}
+
+/** 0 no coincide · 1 están todas las palabras · 2 la frase seguida · 3 el nombre entero · 4 idéntico, con sus separadores. */
+export function matchRank(name: SearchKey, query: SearchKey): number {
+  if (!query.text) return 0;
+  if (name.text === query.text) return 4;
+  // Sin palabras solo quedan separadores: se buscan tal cual para no vaciar la lista al empezar a escribir «_borrador».
+  if (!query.phrase) return name.text.includes(query.text) ? 2 : 0;
+  if (name.phrase === query.phrase) return 3;
+  if (name.phrase.includes(query.phrase)) return 2;
+  return query.words.every(word => name.phrase.includes(word)) ? 1 : 0;
+}
 
 export function searchMatches(name: string, query: string): boolean {
-  if (!query) return true;
-  return normalize(name).includes(normalize(query));
+  const key = searchKey(query);
+  return !key.text || matchRank(searchKey(name), key) > 0;
 }
 
 export function projectRows<T extends HomeDocument>(documents: readonly T[], recent: readonly RecentDocument[], query: string, view: "recent" | "projects"): T[] {

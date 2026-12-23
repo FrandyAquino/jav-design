@@ -8,6 +8,7 @@ import { judgeSettings } from "./groupThreads.ts";
 import { isSkillName } from "../../core/agents/skills.ts";
 import { MAX_PROMPT } from "./turnInput.ts";
 import { persistable, QUEUE_ID } from "./queue.ts";
+import { closeOpenItems } from "./transcript.ts";
 
 // Historial del chat (`documents/.agents.json`) al arrancar: cada hilo guardado se revalida antes de volver al
 // runner (ajustes, grupo, juez, adjuntos), porque de él salen argumentos del CLI, zonas y permisos del RPC.
@@ -117,7 +118,7 @@ export function restoreThread(t: ChatThread & { sessionId?: string }): ChatThrea
   }
   const first = t.items.find((i) => i.kind === "user");
   if (first) t.title = threadTitle(first.text);
-  for (const i of t.items) if (i.status === "running") i.status = "error";
+  closeOpenItems(t);
   return t;
 }
 

@@ -302,7 +302,11 @@ const svgWithIcons = createSvgRpc({ batch: (p) => baseRpc.batch!(p), iconJobs: a
 // se leen en cada decisión (el real se conoce al escuchar); las IPs propias, también (VPN, wifi).
 const captureEnabled = process.env.JAV_WEB_IMPORT !== "0";
 // Vista viva de los puertos (`livePorts`): cada miembro se resuelve contra lo que `webPorts()` da en ese momento.
-const liveJavPorts = livePorts(webPorts);
+// El navegador de captura solo protege los puertos donde escucha Jav (sin el 5173 fijo: es el Vite de la persona).
+const liveJavPorts = livePorts(() => {
+  const address = server.address();
+  return [JAV_PORT, ...(DEV_PORT === null ? [] : [DEV_PORT]), ...(address && typeof address === "object" ? [address.port] : [])];
+});
 const captureSettings = captureEnabled ? await createLiveCaptureSettings(createCaptureSettingsFile(privateDirOf(process.env))) : null;
 // El historial de Electron pertenece a su perfil. Las pestañas web siguen con su historial en memoria.
 const captureHistory = captureSettings ? createCaptureHistory() : null;

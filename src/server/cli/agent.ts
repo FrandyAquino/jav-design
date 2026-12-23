@@ -103,7 +103,7 @@ export function lastText(thread: ChatThread, kind: "assistant" | "error"): strin
   return null;
 }
 
-/** Herramientas que usó el agente (nombre y si terminó bien), para el resultado. */
+/** Herramientas que usó el agente (nombre y si devolvió un resultado favorable), para el resultado. */
 export function toolsUsed(thread: ChatThread): { tool: string; ok: boolean }[] {
-  return thread.items.filter((i) => i.kind === "tool" && i.tool).map((i) => ({ tool: String(i.tool), ok: i.status !== "error" })).slice(-100);
+  return thread.items.filter((i) => i.kind === "tool" && i.tool).map((i) => ({ tool: String(i.tool), ok: i.status === "done" })).slice(-100);
 }
