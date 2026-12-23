@@ -941,7 +941,7 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
         expect(NAME, JSON.stringify(navs) === '["back"]', `capture:nav: ${JSON.stringify(navs)}`);
 
         // «Dirección»: un puerto de Jav en local se rechaza sin mandar nada; Esc descarta el borrador sin cerrar la barra.
-        await typeAddress(p, "localhost:4573");
+        await typeAddress(p, "localhost:" + await p.eval<string>("location.port"));
         await p.key("Enter", "Enter", 13);
         await p.wait(200);
         const problem = await p.eval<{ alert: string | null; invalid: string | null; described: boolean }>(`(() => { const i = ${BAR}?.querySelector("[data-capture-address]"); const a = document.getElementById(i?.getAttribute("aria-describedby") ?? ""); return { alert: a?.getAttribute("role") === "alert" ? a.textContent.trim() : null, invalid: i?.getAttribute("aria-invalid") ?? null, described: !!a }; })()`);
@@ -952,11 +952,18 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
         expect(NAME, afterEsc?.address === SHORT_URL && afterEsc.invalid === null, `Esc no descartó el borrador: ${JSON.stringify(afterEsc)}`);
         const sent = (await log(p)).sent.map((m) => m.type);
         expect(NAME, !sent.includes("capture:navigate") && !sent.includes("capture:close"), `la dirección rechazada o Esc mandaron: ${JSON.stringify(sent)}`);
-        await typeAddress(p, "example.com/tienda");
-        await p.key("Enter", "Enter", 13);
-        await p.wait(250);
-        const navigate = (await log(p)).sent.filter((m) => m.type === "capture:navigate").at(-1);
-        expect(NAME, navigate?.url === "https://example.com/tienda", `capture:navigate: ${JSON.stringify(navigate)}`);
+        // El doble intercepta los envíos antes del servidor. No se abre ninguna app real de la persona.
+        for (const [input, url] of [
+          ["localhost:5173", "http://localhost:5173/"],
+          ["127.0.0.1:4574", "http://127.0.0.1:4574/"],
+          ["example.com/tienda", "https://example.com/tienda"],
+        ] as const) {
+          await typeAddress(p, input);
+          await p.key("Enter", "Enter", 13);
+          await p.wait(250);
+          const navigate = (await log(p)).sent.filter((m) => m.type === "capture:navigate").at(-1);
+          expect(NAME, navigate?.url === url, `capture:navigate para ${input}: ${JSON.stringify(navigate)}`);
+        }
 
         // «Dispositivo» (en «Opciones de captura»): el check cambia cuando el servidor lo confirma (capture:deviceChanged).
         await pickMenuItem(p, `${BAR}?.querySelector('button[aria-label="Opciones de captura"]')`, "Tablet · 768");
