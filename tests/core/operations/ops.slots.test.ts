@@ -451,6 +451,12 @@ test("duplicate y repeat de un componente con slots: la copia es un frame normal
     assert.deepEqual(copy.children!.map((n) => [n.name, n.width, n.slot]), [["Contenido", 50, undefined]], ops[0].op);
     assert.deepEqual(locate(doc, "hole")!.node.slot, {}, "el original conserva su slot");
   }
+  // Si la copia se pide como componente, sigue siendo componente con sus slots.
+  for (const ops of [[{ op: "duplicate", id: "tile", as: "copy", props: { reusable: true } }], [{ op: "repeat", id: "tile", items: [{ as: "copy", props: { reusable: true } }] }]] as Op[][]) {
+    const { doc, bindings } = applyOps(source, ops);
+    const copy = locate(doc, bindings.copy)!.node;
+    assert.deepEqual([copy.reusable, copy.children![0].slot], [true, {}], ops[0].op);
+  }
 });
 
 test("duplicate de un frame con un componente dentro: el componente anidado conserva sus slots", () => {
