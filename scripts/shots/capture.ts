@@ -1452,9 +1452,11 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
         expect(NAME, (await bar(p))?.buttons.some(b => b.label === "Detener carga") === true, "Falta Detener carga");
         await clickLabel(p, "Detener carga");
         expect(NAME, (await log(p)).sent.some(m => m.op === "stop"), "No se envió Detener");
-        await injectView(p, { readiness: { ...readiness, phase: "failed", reason: "policy" } });
-        await p.wait(200);
-        expect(NAME, await p.eval<boolean>(`!!${BAR}?.querySelector('button[aria-label="Recargar"][aria-disabled="true"]') && ![...document.querySelectorAll("[data-capture-view] button")].some(b => b.textContent.trim() === "Reintentar carga")`), "Un bloqueo por política ofreció reintentar la dirección");
+        for (const reason of ["policy", "jav"]) {
+          await injectView(p, { readiness: { ...readiness, phase: "failed", reason } });
+          await p.wait(200);
+          expect(NAME, await p.eval<boolean>(`!!${BAR}?.querySelector('button[aria-label="Recargar"][aria-disabled="true"]') && ![...document.querySelectorAll("[data-capture-view] button")].some(b => b.textContent.trim() === "Reintentar carga")`), `El bloqueo ${reason} ofreció reintentar la dirección`);
+        }
         await injectView(p, { readiness: { ...readiness, phase: "failed", reason: "http", status: 503 } });
         await p.wait(250);
         const b = await bar(p);

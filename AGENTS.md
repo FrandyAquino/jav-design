@@ -140,7 +140,7 @@ Las capturas canónicas por tramos comparten la caja CSS y el lienzo de salida. 
 
 ### Escritorio
 
-En el navegador integrado, la barra de dirección y la red de captura validan la navegación con los puertos de Jav de la instancia. Mantener la reserva adicional de `JAV_FIXED_PORTS` en la importación automática por URL y los demás clientes de `parseWebUrl`. Ver `docs/sprints/editor-features.md`.
+La barra del navegador integrado comprueba el puerto del editor actual. El servidor y Electron validan los puertos activos de Jav antes de navegar. Mantener la reserva adicional de `JAV_FIXED_PORTS` en la importación automática por URL y los demás clientes de `parseWebUrl`. Ver `docs/sprints/editor-features.md`.
 
 La carga de la ventana se invalida al iniciar una navegación del documento principal. Las miniaturas de Inicio y los cambios de fragmento conservan el estado. El MCP de desarrollo usa un directorio aparte del paquete salvo perfil privado explícito. T3 admite un proyecto o todo el entorno mediante el host. Mantén las pruebas de lectura ligadas al alcance elegido. Ver `docs/sprints/sprint-07-distribution.md`.
 
