@@ -7,6 +7,7 @@ import type { Fill, JavNode, NodeProps, Paint, PaintProps, SolidPaint, ThemeMode
 import { sendOps } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { Section, useDraft } from "../../ui/fields.tsx";
+import { parseNumberDraft } from "../../ui/numberDraft.ts";
 import { EyeButton, IconButton } from "./InspectorControls.tsx";
 import { PaintPopover } from "./PaintPopover.tsx";
 import {
@@ -26,7 +27,7 @@ import {
 
 const ROW = "grid h-7 grid-cols-[12px_28px_minmax(0,1fr)_52px_24px_24px] items-center gap-1.5";
 const fieldClass =
-  "h-7 w-full min-w-0 rounded-md border border-transparent bg-field px-2 text-fg outline-none transition-colors duration-150 hover:border-line focus:border-accent motion-reduce:transition-none";
+  "h-7 w-full min-w-0 rounded-md border border-transparent bg-field px-2 text-fg outline-none transition-colors duration-150 hover:border-line focus-visible:border-focus motion-reduce:transition-none";
 /** Tras enviar un cambio con vista previa, la vista previa se quita al llegar el documento (o a este plazo, si falla). */
 const PREVIEW_TTL = 1500;
 
@@ -214,7 +215,7 @@ export function FillSection({ id, node, modes }: { id: string; node: JavNode; mo
                       aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
                       data-tip={rows.length > 1 ? `${row.ariaLabel}. ⌥↑/⌥↓ para reordenar` : row.ariaLabel}
                       onKeyDown={(e) => onSwatchKeyDown(e, i)}
-                      className={`relative block size-7 overflow-hidden rounded-md border border-line bg-checker aria-expanded:border-accent ${row.hidden ? "opacity-50" : ""}`}
+                      className={`relative block size-7 overflow-hidden rounded-md border border-line bg-checker aria-expanded:border-focus ${row.hidden ? "opacity-50" : ""}`}
                     >
                       <span aria-hidden className="absolute inset-0" style={{ background: paintPreviewCss(doc, row.paint, modes) }} />
                     </button>
@@ -284,32 +285,21 @@ function SolidValue({ value, label, onCommit }: { value: string; label: string; 
 
 /** Opacidad de la capa en % (0–100; se ajusta al rango). Enter o salir guardan; Esc deshace. */
 function OpacityInput({ value, onCommit }: { value: number; onCommit: (n: number) => void }) {
-  const [draft, setDraft] = useState(String(value));
-  useEffect(() => setDraft(String(value)), [value]);
-  const commit = () => {
-    const n = Number.parseFloat(draft);
-    const clamped = Number.isFinite(n) ? Math.round(Math.min(100, Math.max(0, n))) : value;
-    // Lo que no cambia el valor guardado (vacío, texto, 150 con 100 ya puesto) vuelve a mostrar el guardado.
-    setDraft(String(clamped));
-    if (clamped !== value) onCommit(clamped);
-  };
+  // Lo que no cambia el valor guardado (vacío, texto, «12abc», 150 con 100 ya puesto) vuelve a mostrar el guardado.
+  const draft = useDraft(String(value), (raw) => {
+    const n = parseNumberDraft(raw);
+    if (n === null) return false;
+    const clamped = Math.round(Math.min(100, Math.max(0, n)));
+    if (clamped === value) return false;
+    onCommit(clamped);
+  });
   return (
     <div className="relative min-w-0">
       <input
         aria-label="Opacidad del relleno"
         inputMode="numeric"
         className={`${fieldClass} pr-4 text-right text-[12px] tabular-nums`}
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") e.currentTarget.blur();
-          if (e.key === "Escape") {
-            setDraft(String(value));
-            const el = e.currentTarget;
-            requestAnimationFrame(() => el.blur());
-          }
-        }}
+        {...draft}
       />
       <span aria-hidden className="pointer-events-none absolute top-1/2 right-1.5 -translate-y-1/2 text-[11px] text-muted">
         %

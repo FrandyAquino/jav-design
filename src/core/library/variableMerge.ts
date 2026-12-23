@@ -66,9 +66,10 @@ function freeName(name: string, taken: (candidate: string) => boolean): string {
 }
 
 /**
- * Decide, por cada variable de `names` (D9): nueva → se añade; igual → nada; poseída por el vínculo → se
- * actualiza; distinta → conflicto resuelto con `mode`. Los ejes de `source.themes` se encajan con
- * `mergeKitThemes`; los que no caben salen en `droppedAxes`. Los alias de lo copiado siguen a los renombres.
+ * Decide, por cada variable de `names` (D9): nueva → se añade; igual → nada, salvo un alias cuyo destino se
+ * renombra, que se copia con otro nombre; poseída por el vínculo → se actualiza; distinta → conflicto resuelto
+ * con `mode`. Los ejes de `source.themes` se encajan con `mergeKitThemes`; los que no caben salen en
+ * `droppedAxes`. Los alias de lo copiado siguen a los renombres.
  */
 export function mergeVariables(
   target: JavDocument,
@@ -98,6 +99,10 @@ export function mergeVariables(
   const taken = (candidate: string) =>
     Object.hasOwn(target.variables, candidate) || Object.hasOwn(variables, candidate) || chosen.has(candidate) || incoming.has(candidate);
 
+  // Iguales a las de aquí: al final se comprueba si algún renombre les cambia el destino.
+  const same = new Map<string, Variable>();
+  /** Renombradas en otra pasada del vínculo y sin cambios: nombre en el destino → valor del origen. */
+  const settled = new Map<string, Variable>();
   const seen = new Set<string>();
   for (const name of names) {
     if (typeof name !== "string" || seen.has(name) || !validName(name)) continue;
@@ -111,6 +116,7 @@ export function mergeVariables(
     if (before !== undefined && link) {
       const here = own(target.variables, before);
       if (!here || !sameVariable(here, copied)) variables[before] = copied;
+      else settled.set(before, copied);
       chosen.add(before);
       owned.add(before);
       continue;
@@ -126,7 +132,10 @@ export function mergeVariables(
       if (link) owned.add(at);
       continue;
     }
-    if (sameVariable(here, copied)) continue;
+    if (sameVariable(here, copied)) {
+      same.set(name, copied);
+      continue;
+    }
     if (link && owned.has(name)) {
       variables[name] = copied;
       continue;
@@ -142,6 +151,29 @@ export function mergeVariables(
       renamed.set(name, renameTo);
       if (link) owned.add(renameTo);
     }
+  }
+
+  // Un alias escrito igual deja de ser el mismo si su destino se renombró: se copia también, y con él los que
+  // apuntan a él. Cada copia puede arrastrar a otra, así que se repite hasta que ninguna cambie.
+  for (let grew = renamed.size > 0; grew; ) {
+    grew = false;
+    for (const [name, copied] of same) {
+      if (sameVariable(copied, renameVariableRefs(copied, renamed))) continue;
+      same.delete(name);
+      if (link && owned.has(name)) {
+        variables[name] = copied;
+        continue;
+      }
+      const at = freeName(name, taken);
+      variables[at] = copied;
+      chosen.add(at);
+      renamed.set(name, at);
+      if (link) owned.add(at);
+      grew = true;
+    }
+  }
+  for (const [at, copied] of settled) {
+    if (!sameVariable(copied, renameVariableRefs(copied, renamed))) variables[at] = copied;
   }
 
   // Los alias de lo copiado apuntan a los nombres de este documento.

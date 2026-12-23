@@ -66,7 +66,7 @@ const Cell = memo(function Cell({
         setLibraryDrag(e, itemOf(set, name));
         e.dataTransfer.setDragImage(e.currentTarget, 16, 16);
       }}
-      className={`grid size-8 place-items-center rounded-md transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent motion-reduce:transition-none ${
+      className={`grid size-8 place-items-center rounded-md transition-colors duration-150 focus-visible:outline-offset-[-2px] focus-visible:outline-focus motion-reduce:transition-none ${
         "text-muted hover:bg-field hover:text-fg focus-visible:bg-panel-hi focus-visible:text-fg"
       } ${disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer active:bg-panel-hi"}`}
     >
@@ -230,7 +230,7 @@ export function IconGrid({ query, onCount }: { query: string; onCount: (active: 
                   type="button"
                   data-tip={seeInText(o.set)}
                   onClick={() => chooseSet(o.set)}
-                  className="rounded-sm text-accent-soft hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+                  className="rounded-sm text-accent-soft hover:underline focus-visible:outline-focus"
                 >
                   En {ICON_SET_OPTIONS.find((x) => x.value === o.set)!.label}: {o.count}
                 </button>

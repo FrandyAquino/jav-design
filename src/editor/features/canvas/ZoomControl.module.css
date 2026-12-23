@@ -1,5 +1,6 @@
-/* Pen · «Zoom Control»: a la derecha del carril (14 + 48 + 14 px) y a 14 px del borde inferior. */
-.zoom { position: absolute; bottom: 14px; left: 76px; z-index: 40; display: flex; height: 32px; align-items: center; gap: 2px; padding: 0 3px; border-radius: 10px; font-family: var(--shell-font); }
+.zoom { position: absolute; bottom: 14px; left: 14px; z-index: 40; display: flex; height: 32px; align-items: center; gap: 2px; padding: 0 3px; border-radius: 10px; font-family: var(--shell-font); }
+/* En lienzos bajos, dejar libre el final del carril para Reglas y Paneles. */
+@container (height < 640px) { .zoom { left: 76px; } }
 .step, .value { display: grid; height: 26px; place-items: center; border: 0; border-radius: 7px; background: transparent; transition: background-color var(--duration-fast, 120ms) var(--ease-standard, ease); }
 .step { width: 26px; color: var(--shell-muted); }
 .step svg { stroke-width: 2; }

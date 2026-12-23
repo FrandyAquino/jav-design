@@ -196,7 +196,7 @@ export function LibrariesPanel() {
           placeholder="Buscar componentes o kits"
           aria-label="Buscar en librerías"
           spellCheck={false}
-          className={`h-[38px] w-full min-w-0 rounded-xl border border-transparent bg-[var(--shell-ground)] pl-[35px] text-[16px] text-[var(--shell-ink)] shadow-[inset_2px_2px_4px_var(--shell-sh),inset_-2px_-2px_4px_var(--shell-hi)] outline-none transition-colors duration-150 placeholder:text-[var(--shell-faint)] focus:border-[var(--shell-accent)] motion-reduce:transition-none ${query ? "pr-9" : "pr-3"}`}
+          className={`h-[38px] w-full min-w-0 rounded-xl border border-transparent bg-[var(--shell-ground)] pl-[35px] text-[16px] text-[var(--shell-ink)] shadow-[inset_2px_2px_4px_var(--shell-sh),inset_-2px_-2px_4px_var(--shell-hi)] outline-none transition-colors duration-150 placeholder:text-[var(--shell-faint)] focus-visible:border-focus motion-reduce:transition-none ${query ? "pr-9" : "pr-3"}`}
         />
         {query && (
           <button

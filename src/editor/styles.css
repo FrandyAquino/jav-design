@@ -91,11 +91,14 @@ body[data-jav-motion="reduce"] :where(*:not([data-jav-world], [data-jav-world] *
   scroll-behavior: auto !important;
 }
 
-/* Foco visible y consistente en todo el chrome (el teclado lo necesita; el ratón no lo ve).
-   En la capa base para que las utilidades de cada componente puedan ajustarlo. */
+/* Los contenedores reciben foco al cerrar menús o volver de un campo. El indicador de
+   teclado corresponde al control activo, nunca al perímetro de la zona de trabajo. */
 @layer base {
+  :where(html, body, #root, .jav-canvas-main, .jav-panel, .jav-sheet, [role="tabpanel"]):focus {
+    outline: none;
+  }
   :where(button, a, [role="separator"], [role="radio"], [role="tab"], [role="treeitem"], summary):focus-visible {
-    outline: 2px solid var(--color-accent);
+    outline: 1px solid var(--focus-outline);
     outline-offset: 2px;
   }
 }

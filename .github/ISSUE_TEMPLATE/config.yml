@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/FrandyAquino/jav-design/security/advisories/new
+    about: Report security problems privately. Do not open a public issue.
+  - name: Contributor guide
+    url: https://github.com/FrandyAquino/jav-design/blob/main/CONTRIBUTING.md
+    about: Set up the project, run the checks and open a pull request.

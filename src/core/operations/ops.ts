@@ -29,7 +29,7 @@ import { notePropProblem } from "../model/note.ts";
 import { speakerNotesPropProblem } from "../model/speakerNotes.ts";
 import { devHandoffKey, devHandoffPropProblem } from '../model/devHandoff.ts';
 import { checkCodeConnect } from '../model/codeConnect.ts';
-import { checkSlots, flatSlotIndex, parseSlotRef, slotLabel, slotsOf } from "../model/slots.ts";
+import { checkSlots, clearSlotsOf, flatSlotIndex, parseSlotRef, slotLabel, slotsOf } from "../model/slots.ts";
 import { componentCycleMessage, componentCycles } from "../model/componentCycles.ts";
 import { checkVariantSets, setOfVariant } from "../model/componentVariants.ts";
 import { checkComponentProps } from "../model/componentProps.ts";
@@ -715,6 +715,8 @@ function makeCopy(doc: JavDocument, ctx: Ctx, original: JavNode, spec: CopySpec,
 
   const map = new Map<string, string>();
   const copy = cloneWithNewIds(original, ctx, map);
+  // La copia deja de ser componente (salvo `props.reusable: true`): sus huecos pasan a capas normales (#22).
+  if (copy.reusable && props?.reusable !== true) clearSlotsOf([copy], new Set([copy.id]));
   delete copy.reusable;
   if (props) {
     assertGroupProps(copy, props, `${where}props`);
@@ -1030,16 +1032,18 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
       remapPrototype(children, map);
   remapMotion(children, map);
       // Las copias de componentes pasan a frames normales; las instancias siguen apuntando a los originales.
-      let demoted = 0;
+      const demoted = new Set<string>();
       const keep = new Set([...interactiveComponentIds(page.children)].map(id => map.get(id)));
       walk(children, (n) => {
-        if (n.reusable && !keep.has(n.id)) {
-          delete n.reusable;
-          demoted++;
-        }
+        if (n.reusable && !keep.has(n.id)) demoted.add(n.id);
         mark(ctx, n.id);
       });
-      if (demoted > 0) {
+      // Un slot solo existe dentro de su componente: se limpia mientras aún se sabe quién es el dueño.
+      clearSlotsOf(children, demoted);
+      walk(children, (n) => {
+        if (demoted.has(n.id)) delete n.reusable;
+      });
+      if (demoted.size > 0) {
         ctx.warnings.push(`op[${index}] · los componentes de «${page.name}» se copiaron como frames normales; las instancias siguen apuntando a los originales`);
       }
       const copy: JavPage = {

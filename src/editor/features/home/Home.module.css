@@ -1,7 +1,7 @@
 .root { position:fixed; inset:0; z-index:40; display:flex; color:var(--ink); background:var(--paper); }
 .root button { cursor:pointer; user-select:none; }
 .root button:disabled { opacity:.55; cursor:default; }
-.root button:focus-visible { outline:2px solid var(--orange); outline-offset:2px; }
+.root button:focus-visible { outline: 1px solid var(--focus-outline); outline-offset:2px; }
 .root small { margin-left:auto; color:var(--muted); font-size:12px; white-space:nowrap; }
 .root kbd { display:inline-grid; place-items:center; padding:0 6px; min-width:20px; height:20px; font:inherit; font-weight:500; color:var(--secondary); box-shadow:var(--tiny); border-radius:5px; }
 .root svg { flex:none; stroke-width:1.7; }
@@ -59,7 +59,7 @@
 .primaryActions { display:flex; align-items:center; gap:8px; flex:none; }
 .search { display:flex; align-items:center; height:36px; width:clamp(168px,24cqw,280px); gap:8px; padding:0 6px 0 10px; border-radius:12px; box-shadow:var(--inset); color:var(--secondary); }
 .search input { flex:1; min-width:0; outline:none!important; font-size:14px; color:var(--ink); }
-.search:not([data-filtering=true]):focus-within:has(input:not(:placeholder-shown)),.search[data-focus=true]:not([data-filtering=true]):focus-within { outline:1px solid var(--orange); }
+.search:not([data-filtering=true]):focus-within:has(input:not(:placeholder-shown)),.search[data-focus=true]:not([data-filtering=true]):focus-within { outline: 1px solid var(--focus-outline); }
 .search input::placeholder { color:var(--muted); }
 .search button { display:grid; place-items:center; width:24px; height:24px; }
 .importButton,.newButton { box-shadow:var(--small); border-radius:12px; height:36px; font-size:14px; }

@@ -23,7 +23,7 @@ import {
 } from "./launchModel.ts";
 
 const INPUT =
-  "h-7 w-full min-w-0 rounded-md border border-transparent bg-panel px-2 text-[12px] text-fg outline-none transition-colors duration-150 placeholder:text-muted hover:border-line focus:border-accent aria-invalid:border-danger/60 motion-reduce:transition-none";
+  "h-7 w-full min-w-0 rounded-md border border-transparent bg-panel px-2 text-[12px] text-fg outline-none transition-colors duration-150 placeholder:text-muted hover:border-line focus-visible:border-focus aria-invalid:border-danger/60 motion-reduce:transition-none";
 /** `SelectInput` sobre `bg-panel` (su disparador es `bg-field`). */
 const ON_PANEL = "[&_[aria-haspopup]]:bg-panel";
 

@@ -94,7 +94,7 @@ export function ShareDialog() {
               onClick={() => {
                 if (!busy && !blocker) void createShare(analytics);
               }}
-              className={`flex h-8 items-center justify-center gap-1.5 self-start rounded-md bg-accent px-3 text-[12px] font-medium text-white hover:bg-accent-hi focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${busy || blocker ? "cursor-not-allowed opacity-50" : ""}`}
+              className={`flex h-8 items-center justify-center gap-1.5 self-start rounded-md bg-accent px-3 text-[12px] font-medium text-white hover:bg-accent-hi focus-visible:outline-offset-2 focus-visible:outline-focus ${busy || blocker ? "cursor-not-allowed opacity-50" : ""}`}
             >
               {state.pending === "create" && <Loader2 size={13} aria-hidden className="animate-spin motion-reduce:animate-none" />}
               {state.pending === "create" ? "Creando snapshot…" : "Crear snapshot del estado actual"}

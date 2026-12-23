@@ -113,7 +113,7 @@ export async function renderProposal(doc: JavDocument, id: string, signal: Abort
 }
 
 /** Adaptadores sustituibles en pruebas: el contrato de cancelación se prueba sin abrir procesos reales. */
-export async function captureProposal(prepared: Awaited<ReturnType<typeof proposalHtml>>, signal: AbortSignal, adapters: {
+export async function captureProposal(prepared: Awaited<ReturnType<typeof proposalHtml>> & { fitRootHeight?: true }, signal: AbortSignal, adapters: {
   chromePath?: string;
   launch?: typeof launchChrome;
   cdp?: typeof createCdp;
@@ -155,10 +155,21 @@ export async function captureProposal(prepared: Awaited<ReturnType<typeof propos
       await new Promise(resolve => setTimeout(resolve, 20));
     }
     signal.throwIfAborted();
-    const shot = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false, fromSurface: true });
+    let height = prepared.height;
+    if (prepared.fitRootHeight) {
+      // El editor captura offsetHeight a 1×. Redondear siempre hacia arriba añadía una fila a los altos fraccionarios.
+      const measured = await send("Runtime.evaluate", { expression: "document.body.firstElementChild.offsetHeight", returnByValue: true });
+      const h = (measured.result as CdpParams)?.value;
+      if (typeof h !== "number" || !Number.isSafeInteger(h) || h < 1 || h > height)
+        throw new Error("La altura medida no cabe en la vista de referencia.");
+      height = h;
+    }
+    const shot = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false, fromSurface: true,
+      ...(prepared.fitRootHeight ? { clip: { x: 0, y: 0, width: prepared.width, height, scale: 1 } } : {}),
+    });
     if (typeof shot.data !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(shot.data) || Buffer.byteLength(shot.data, "base64") > LIMITS.imageBytes)
       throw new Error("La imagen temporal supera el límite o es inválida.");
     signal.throwIfAborted();
-    return { data: shot.data, width: prepared.width, height: prepared.height, limitations: prepared.limitations };
+    return { data: shot.data, width: prepared.width, height, limitations: prepared.limitations };
   } finally { signal.removeEventListener("abort", abort); client?.close(); await chrome?.kill(); }
 }

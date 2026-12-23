@@ -12,7 +12,7 @@ import type { Prefs } from '../agent/prefs.ts';
 import { groupColorVar } from '../canvas/agentColors.ts';
 import { activeTeam, activityLabel, loadHiddenTeams, phaseLabel, roleLabel, saveHiddenTeams, taskLabel, teamActions, teamConflictText, teamHidden, teamProgress, teamsOfDoc, withHiddenTeam } from './teamModel.ts';
 
-const FIELD = 'w-full rounded-md border border-line bg-panel p-2 text-[12px] text-fg outline-none focus:border-accent disabled:opacity-50';
+const FIELD = 'w-full rounded-md border border-line bg-panel p-2 text-[12px] text-fg outline-none focus-visible:border-focus disabled:opacity-50';
 const LIST = 'm-0 flex list-none flex-col gap-1.5 p-0';
 
 /**

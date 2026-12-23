@@ -56,7 +56,7 @@
   --color-muted: #a1a1aa;
   /* Segundo nivel de énfasis; ambos textos secundarios conservan contraste AA. */
   --color-muted-hi: #b5b5bf;
-  /* Azul de marca para primarios, selección y foco; texto pequeño usa accent-soft. */
+  /* Azul de marca para acciones principales y selección. El texto pequeño usa accent-soft. */
   --color-accent: #0362f3;
   /* Hover de botones bg-accent con texto blanco (4,7:1). */
   --color-accent-hi: #1a6cf5;

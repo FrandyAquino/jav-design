@@ -16,7 +16,7 @@
 .sort span { flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .sort > svg:last-of-type { color:var(--secondary); }
 .sort select { position:absolute; inset:0; opacity:0; width:100%; height:100%; cursor:pointer; }
-.sort:has(:focus-visible),.item:has(.link:focus-visible) { outline:2px solid var(--orange); outline-offset:2px; }
+.sort:has(:focus-visible),.item:has(.link:focus-visible) { outline: 1px solid var(--focus-outline); outline-offset:2px; }
 .toggle { flex:none; gap:2px; padding:3px; border-radius:10px; box-shadow:var(--inset); }
 .toggle button { display:grid; place-items:center; width:30px; height:26px; border-radius:7px; color:var(--secondary); }
 .toggle button[aria-pressed=true] { box-shadow:var(--tiny); background:var(--paper); color:var(--orange); }

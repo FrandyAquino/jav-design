@@ -1,25 +1,25 @@
-import { PanelLeft } from "lucide-react";
+import { Columns3 } from "lucide-react";
 import { useEditor } from "../../state/store.ts";
+import { Button } from "../../ui/arc/button/button.tsx";
+import styles from "./Toolbar.module.css";
 
-/**
- * Mostrar u ocultar los paneles laterales a la vista (antes solo en «⋯» y ⌘\). Vive en la barra de herramientas
- * del canvas, que sigue visible con los paneles ocultos: así siempre hay un camino de vuelta.
- */
 export function PanelsToggle() {
   const panels = useEditor((s) => s.panels);
-  const label = panels ? "Ocultar paneles" : "Mostrar paneles";
   return (
-    <button
+    <Button
       type="button"
-      data-tip={label}
-      data-tip-key="⌘\"
-      aria-label={label}
-      aria-pressed={!panels}
-      aria-keyshortcuts="Meta+\"
+      variant="ghost"
+      size="sm"
+      className={styles.tool}
+      data-active={!panels || undefined}
+      data-tip={panels ? "Ocultar ambos paneles" : "Mostrar ambos paneles"}
+      data-tip-side="right"
+      aria-label={panels ? "Ocultar paneles" : "Mostrar paneles"}
+      aria-controls="editor-panel-left editor-panel-right"
+      aria-keyshortcuts={"Meta+\\ Control+\\"}
       onClick={() => useEditor.getState().togglePanels()}
-      className="flex h-8 items-center rounded-lg px-2 text-muted transition-colors duration-150 hover:bg-field hover:text-fg motion-reduce:transition-none"
     >
-      <PanelLeft size={17} aria-hidden />
-    </button>
+      <Columns3 size={17} aria-hidden />
+    </Button>
   );
 }

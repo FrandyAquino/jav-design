@@ -53,6 +53,20 @@ export function isSlotFrame(node: JavNode | null | undefined): boolean {
   return !!node && node.type === "frame" && !!node.slot && typeof node.slot === "object";
 }
 
+/**
+ * Quita `slot` de los frames cuyo componente (ancestro reusable más cercano, estricto) está en `owners`: van a
+ * dejar de ser componentes y sus huecos pasan a capas normales. Llamar antes de quitarles `reusable`.
+ */
+export function clearSlotsOf(nodes: readonly JavNode[], owners: ReadonlySet<string>): void {
+  const visit = (list: readonly JavNode[], owner: string | null) => {
+    for (const n of list) {
+      if (owner !== null && owners.has(owner)) delete n.slot;
+      if (n.children) visit(n.children, n.reusable ? n.id : owner);
+    }
+  };
+  visit(nodes, null);
+}
+
 /** Componente (ancestro reusable más cercano, estricto) dueño del frame `id`, o null. */
 export function slotOwner(doc: JavDocument, id: string): JavNode | null {
   const path = pathTo(doc, id);

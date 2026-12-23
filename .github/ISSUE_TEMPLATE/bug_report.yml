@@ -1,0 +1,77 @@
+name: Bug report
+description: Something in Jav Design does not work as expected.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a problem. Search [open issues](https://github.com/FrandyAquino/jav-design/issues) first. For security problems, use a [private report](https://github.com/FrandyAquino/jav-design/security/advisories/new) instead.
+        Use synthetic data. Leave real documents, credentials and private logs out of the issue.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened
+      description: Describe the problem in one or two sentences.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open a new document
+        2. Select a frame
+        3. Press …
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where does it happen
+      multiple: true
+      options:
+        - Editor in the browser (npm run dev / npm start)
+        - Desktop app (Electron)
+        - MCP or external agent
+        - Agent chat in the editor
+        - Export (React, HTML, image, PDF)
+        - Import (web, Figma, SVG, .jav)
+        - CLI or IDE extension
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Commit or version
+      description: Output of `git rev-parse --short HEAD`, or the app version.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: macOS 15.5 (arm64), Node.js 24.22.2, Chrome 140
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Screenshots, logs or test case
+      description: Paste relevant console or server output, or attach screenshots made with sample data.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I reproduced this on the latest `main`.
+          required: true
+        - label: This report contains no credentials, private documents or personal data.
+          required: true

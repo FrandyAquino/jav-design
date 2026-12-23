@@ -129,6 +129,15 @@ test("errores: detalle solo si el sufijo parece error, máscara de ids/rutas/dí
   assert.ok(maskError("x".repeat(500)).length <= 120);
 });
 
+test("varios lotes con verificación final no sugieren capturar cada sección", () => {
+  const report = analyzeTranscripts([thread([
+    user(), ...Array.from({ length: 4 }, () => tool("jav_batch_design", "designer")),
+    tool("jav_screenshot", "designer"), tool("jav_audit_design", "designer"),
+  ])]);
+  assert.equal(report.verification.screenshotsPerBatch, 0.25);
+  assert.deepEqual(report.recommendations, []);
+});
+
 test("las recomendaciones salen ordenadas y con cifras", () => {
   const items = [user()];
   for (let i = 0; i < 4; i++) items.push(tool("jav_batch_design", "designer", false, "a · Error: op[0]: página \"x\" no existe"), tool("jav_batch_design", "designer"));

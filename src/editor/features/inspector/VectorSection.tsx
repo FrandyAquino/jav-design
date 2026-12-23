@@ -44,15 +44,17 @@ export function VectorSection({ id, node, onEditPoints }: { id: string; node: Ja
   return (
     <Section title={VECTOR_TITLE[kind]}>
       {kind === "polygon" && (
-        <NumberInput label="Lados" title={VECTOR_COPY.sidesTip} value={pointCountOf(node)} onCommit={(v) => send(pointCountBatch(node, v))} />
+        <NumberInput label="Lados" title={VECTOR_COPY.sidesTip} value={pointCountOf(node)} min={3} max={60} onCommit={(v) => send(pointCountBatch(node, v))} />
       )}
       {kind === "star" && (
         <Grid>
-          <NumberInput label="Puntas" title={VECTOR_COPY.sidesTip} value={pointCountOf(node)} onCommit={(v) => send(pointCountBatch(node, v))} />
+          <NumberInput label="Puntas" title={VECTOR_COPY.sidesTip} value={pointCountOf(node)} min={3} max={60} onCommit={(v) => send(pointCountBatch(node, v))} />
           <NumberInput
             label="Radio interior"
             title={VECTOR_COPY.innerTip}
             value={innerPercentOf(node.innerRadius)}
+            min={1}
+            max={100}
             onCommit={(v) => send(innerRadiusBatch(node, v))}
           />
         </Grid>

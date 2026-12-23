@@ -77,6 +77,9 @@ export interface SessionOptions {
   port?: number;
   /** Checkout desde el que se arranca `src/server/main.ts` (A/B contra otra rama); por defecto, este repo. */
   serverRoot?: string;
+  /** Bootstrap de fixtures que instrumentan el servidor de pruebas. */
+  serverEntry?: string;
+  serverEnv?: NodeJS.ProcessEnv;
 }
 
 export async function startSession(opts: SessionOptions): Promise<Session> {
@@ -125,11 +128,11 @@ export async function startSession(opts: SessionOptions): Promise<Session> {
     await mkdir(docsDir);
     for (const [id, doc] of Object.entries(opts.docs)) await writeFile(join(docsDir, `${id}.jav`), JSON.stringify(doc));
     const env: NodeJS.ProcessEnv = {
-      ...process.env, JAV_PORT: String(port), JAV_DOCS_DIR: docsDir, JAV_PRIVATE_DIR: join(tmp, "private"),
+      ...(opts.serverEnv ?? process.env), JAV_PORT: String(port), JAV_DOCS_DIR: docsDir, JAV_PRIVATE_DIR: join(tmp, "private"),
       JAV_FONTS_OFFLINE: "1", JAV_FONTS_CACHE_DIR: join(tmp, "fonts"), JAV_SPAWN: "0", JAV_WEB_IMPORT: "0",
     };
     env.JAV_DIST_DIR = distDir;
-    children.push(spawn(process.execPath, ["--import", "tsx", "src/server/main.ts"], { cwd: resolve(opts.serverRoot ?? ROOT), env, stdio: "ignore", detached: process.platform !== "win32" }));
+    children.push(spawn(process.execPath, ["--import", "tsx", opts.serverEntry ?? "src/server/main.ts"], { cwd: resolve(opts.serverRoot ?? ROOT), env, stdio: "ignore", detached: process.platform !== "win32" }));
     await until(async () => (await fetch(`http://127.0.0.1:${port}/api/health`)).ok, 30_000, 100);
     const executable = findChrome();
     children.push(spawn(executable, [

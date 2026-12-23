@@ -42,7 +42,7 @@
 }
 .dialog > * { flex: none; }
 .dialog button { cursor: pointer; user-select: none; }
-.dialog button:focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; }
+.dialog button:focus-visible { outline: 1px solid var(--focus-outline); outline-offset: 2px; }
 .dialog svg { flex: none; }
 .header, .options, .search, .switcher, .switcher button, .row, .clear {
   display: flex;
@@ -61,7 +61,8 @@
 .text h2 { font-size: 18px; line-height: 22px; letter-spacing: -.3px; font-weight: 600; }
 .text p { margin-top: 2px; color: var(--secondary); }
 .search { gap: 8px; width: 300px; height: 40px; padding: 0 12px; color: var(--secondary); }
-.search[data-focus=true]:focus-within, .row[aria-pressed=true] { outline: 1.5px solid var(--orange); }
+.search[data-focus=true]:focus-within { outline: 1px solid var(--focus-outline); }
+.row[aria-pressed=true] { outline: 1.5px solid var(--orange); }
 .search input { min-width: 0; flex: 1; font-size: 16px; line-height: 20px; outline: none; color: var(--ink); caret-color: var(--orange); }
 .search input::placeholder { color: var(--muted); opacity: 1; }
 .search span:not(:empty) {
@@ -119,7 +120,7 @@
 }
 .keyboard button[data-lit=true] { background: var(--lit); color: white; box-shadow: inset 0 1px #ffffff40,var(--small); }
 .panel[data-dim=true] button[data-lit=false]:not(:hover,:focus-visible) { opacity: .55; }
-.keyboard button:hover { outline: 1px solid var(--orange); }
+.keyboard button:hover { outline: 1px solid var(--focus-outline); }
 .keyboard button:active, .close:active { box-shadow: var(--inset); }
 .hint { text-align: center; overflow-wrap: anywhere; max-width: 100%; }
 .list, .related { display: flex; flex-direction: column; gap: 4px; min-width: 0; }

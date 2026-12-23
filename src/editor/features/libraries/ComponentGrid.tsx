@@ -177,7 +177,7 @@ export function ComponentGrid({ items, total, disabled, hasJav, searching, pendi
               const r = e.currentTarget.getBoundingClientRect();
               e.dataTransfer.setDragImage(e.currentTarget, e.clientX - r.left, e.clientY - r.top);
             }}
-            className={`flex min-w-0 flex-col rounded-lg border border-line bg-canvas transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent ${
+            className={`flex min-w-0 flex-col rounded-lg border border-line bg-canvas transition-colors duration-150 focus-visible:outline-offset-[-1px] focus-visible:outline-focus ${
               disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer hover:border-panel-hi hover:bg-panel-hi/40"
             }`}
           >

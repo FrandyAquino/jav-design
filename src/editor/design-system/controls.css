@@ -1,4 +1,11 @@
 /* Primitivas del chrome. Ningún selector alcanza el contenido de los documentos. */
+@utility outline-focus {
+  outline: 1px solid var(--focus-outline);
+}
+@utility border-focus {
+  border-color: var(--focus-outline);
+}
+
 @layer components {
   .jav-field {
     height: var(--jav-control-size);
@@ -14,7 +21,7 @@
     transition: border-color var(--jav-motion-feedback) var(--ease-jav-out), background-color var(--jav-motion-feedback) var(--ease-jav-out);
   }
   .jav-field:hover { border-color: var(--color-line); }
-  .jav-field:focus { border-color: var(--color-accent); }
+  .jav-field:focus-visible { border-color: var(--focus-outline); }
   .jav-field::placeholder { color: var(--color-muted); }
   .jav-field:disabled { opacity: 0.45; cursor: not-allowed; }
   .jav-popover {

@@ -248,12 +248,43 @@ test("buildClaudeArgs: esfuerzo alto por defecto al diseñar; Crítico, plan y e
   assert.ok(buildClaudeArgs({ ...base, settings, role: "designer", team: true }).args.includes("mcp__jav-design__jav_team_message"));
 });
 
+test("ambos CLI reenvían las identidades del turno al MCP sin incluir los valores en argv", async () => {
+  const { buildClaudeArgs, buildCodexArgs } = await import("../../../src/server/agents/cli.ts");
+  const { parseSettings } = await import("../../../src/core/agents/settings.ts");
+  const input = { prompt: "x", role: "designer" as const, mcp: { command: "/bin/mcp", args: [] },
+    port: 4573, deliveryTurnEnv: true, diagnosticTurnEnv: true };
+  const keys = ["JAV_DELIVERY_TURN", "JAV_DIAGNOSTIC_TURN"];
+  const claude = buildClaudeArgs({ ...input, settings: parseSettings("claude", {}) }).args;
+  const env = JSON.parse(claude[claude.indexOf("--mcp-config") + 1]!).mcpServers["jav-design"].env;
+  for (const key of keys) assert.equal(env[key], "${" + key + "}");
+  const codex = buildCodexArgs({ ...input, settings: parseSettings("codex", {}) }).args;
+  assert.ok(codex.includes("mcp_servers.jav-design.env_vars=" + JSON.stringify(keys)));
+  assert.ok(codex.includes("shell_environment_policy.exclude=" + JSON.stringify(keys)));
+});
+
 test("el diseñador verifica el frame raíz también en ediciones pequeñas y el Crítico clasifica el alcance", async () => {
   const { systemPrompt } = await import("../../../src/server/agents/prompts.ts");
   const designer = systemPrompt("designer");
   for (const t of ["también en ediciones pequeñas", "jav_screenshot y jav_audit_design del frame raíz", "dentro del alcance del encargo"]) assert.ok(designer.includes(t), t);
   const critic = systemPrompt("critic");
   for (const t of ["frame raíz que contiene las capas tocadas", "(preexistente, fuera del encargo)", "conserva su gravedad real"]) assert.ok(critic.includes(t), t);
+});
+
+test("el diseñador agrupa secciones compatibles y reserva capturas parciales para revisar detalle", async () => {
+  const { systemPrompt } = await import("../../../src/server/agents/prompts.ts");
+  for (const role of ["designer", "ui", "ux"] as const) {
+    const prompt = systemPrompt(role);
+    assert.match(prompt, /una sola raíz con el brief resuelto.*agrupar secciones compatibles.*límites atómicos/);
+    assert.match(prompt, /pantalla sencilla pasa directo a verificar el frame raíz/);
+    assert.match(prompt, /Añade capturas de sección si la pantalla es larga o compleja.*duda o un defecto/);
+    assert.match(prompt, /Tras corregir, repite ambas lecturas de las raíces afectadas en la revisión vigente/);
+    assert.match(prompt, /Si falta una lectura vigente, informa/);
+  }
+  for (const role of ["designer", "ui", "ux", "critic"] as const) {
+    assert.ok(systemPrompt(role).includes("jav_screenshot({id, scale: 2, context: 0}) y jav_audit_design({ids: [id]})"), role);
+  }
+  assert.match(systemPrompt("critic"), /Tu propia jav_screenshot de cada frame raíz/);
+  assert.match(systemPrompt("critic"), /Tu propia jav_audit_design sobre esos frames/);
 });
 
 test("criterio contextual: brief y sistema prevalecen sobre preferencias de estilo", async () => {

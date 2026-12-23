@@ -1,6 +1,7 @@
 import { z } from "zod";
-import { auditDesign } from "../../core/agents/designAudit.ts";
+import { auditDesign, type DesignAudit } from "../../core/agents/designAudit.ts";
 import type { DocStore } from "../storage/documents.ts";
+import { DELIVERY_REPLAY, type DeliveryReplay } from "./deliveryCall.ts";
 
 const ScopeSchema = z.object({
   page: z.string().min(1).max(200).optional(),
@@ -13,9 +14,11 @@ export function createAuditRpc({ store, docId }: {
   docId: (params: Record<string, unknown>) => string;
 }) {
   return {
-    async auditDesign(params: Record<string, unknown>) {
+    async auditDesign(params: Record<string, unknown> & { [DELIVERY_REPLAY]?: DeliveryReplay }) {
       const scope = ScopeSchema.parse({ page: params.page, ids: params.ids });
-      return auditDesign(await store.get(docId(params)), scope);
+      const doc = await store.get(docId(params));
+      const reused = params[DELIVERY_REPLAY]?.() as DesignAudit | undefined;
+      return reused ?? auditDesign(doc, scope);
     },
   };
 }

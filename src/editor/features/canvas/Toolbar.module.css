@@ -1,7 +1,17 @@
-.dock { position: absolute; inset-block: 14px; left: 14px; z-index: 40; display: flex; max-height: calc(100% - 32px); flex-direction: column; align-items: flex-start; justify-content: center; gap: 8px; pointer-events: none; }
-.rail { display: flex; width: 48px; min-height: 0; flex-direction: column; align-items: center; gap: 2px; padding: 5px; overflow-y: auto; border-radius: 16px; pointer-events: auto; scrollbar-width: none; }
-.rail > * { flex-shrink: 0; }
-.tool[class], .rail :global([data-jav-assets-trigger]), .board > button { position: relative; display: grid; width: 36px; min-width: 36px; height: 36px; min-height: 36px; flex: none; place-items: center; padding: 0; border: 0; border-radius: 10px; color: var(--shell-muted); background: transparent; transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard); }
+.dock { position: absolute; inset-block: 14px; left: 14px; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; pointer-events: none; }
+.restore { position: absolute; top: 0; pointer-events: auto; }
+/* Reservar el botón de 36 px y la separación sin desplazar el centro del carril. */
+.dock:has(> .restore) { padding-block: 44px; }
+@container (height < 640px) {
+  .dock:has(> .restore) { padding-bottom: 0; }
+  .dock { --tool-height: 32px; }
+  .dock .rail { gap: 1px; }
+}
+.rail { display: flex; width: 48px; min-height: 0; flex-direction: column; align-items: center; gap: 2px; padding: 5px; border-radius: 16px; pointer-events: auto; }
+/* Solo la lista se desplaza. Los 4 px interiores dejan espacio al contorno de foco de cada herramienta. */
+.toolList { display: flex; flex-direction: column; align-items: center; align-self: stretch; min-height: 0; gap: inherit; margin: -4px; padding: 4px; scroll-padding: 4px; overflow-y: auto; scrollbar-width: none; }
+.toolList > * { flex-shrink: 0; }
+.tool[class], .rail :global([data-jav-assets-trigger]), .board > button { position: relative; display: grid; width: 36px; min-width: 36px; height: var(--tool-height, 36px); min-height: var(--tool-height, 36px); flex: none; place-items: center; padding: 0; border: 0; border-radius: 10px; color: var(--shell-muted); background: transparent; transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard); }
 .tool[data-active], .tool[aria-pressed="true"], .board > button[data-jav-rulers-toggle][aria-pressed="true"] { color: var(--shell-ink); background: var(--shell-pressed); box-shadow: inset 2px 2px 4px var(--shell-sh), inset -2px -2px 4px var(--shell-hi); }
 .tool:hover:not(:disabled), .tool[data-open], .rail :global([data-jav-assets-trigger]):hover, .rail :global([data-jav-assets-trigger][data-state="open"]), .board > button:hover { color: var(--shell-ink); background: var(--shell-active); }
 .groupGlyph { position: relative; display: grid; width: 32px; height: 32px; place-items: center; }

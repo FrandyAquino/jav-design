@@ -139,7 +139,7 @@ export function FontUploadDialog({
                       value={e.family}
                       onChange={(ev) => update(i, { family: ev.target.value })}
                       aria-invalid={errors[i] === undefined || !errors[i]?.startsWith("Familia") ? undefined : true}
-                      className={`h-7 w-full min-w-0 rounded-md border border-transparent bg-field px-2 text-[12px] text-fg outline-none transition-colors duration-150 hover:border-line focus:border-accent motion-reduce:transition-none ${
+                      className={`h-7 w-full min-w-0 rounded-md border border-transparent bg-field px-2 text-[12px] text-fg outline-none transition-colors duration-150 hover:border-line focus-visible:border-focus motion-reduce:transition-none ${
                         errors[i]?.startsWith("Familia") ? "ring-2 ring-danger/60" : ""
                       }`}
                     />

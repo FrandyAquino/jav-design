@@ -14,7 +14,7 @@ import {
   type SlotRow,
 } from "./slotSectionModel.ts";
 
-const BTN_FOCUS = "outline-none focus-visible:outline-2 focus-visible:outline-accent";
+const BTN_FOCUS = "outline-none focus-visible:outline-focus";
 const DISABLED = "cursor-not-allowed opacity-40";
 
 /**

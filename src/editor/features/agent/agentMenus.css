@@ -18,7 +18,6 @@
   --color-muted-hi: var(--shell-muted);
   --color-accent: var(--shell-accent);
   --color-accent-soft: var(--shell-accent);
-  --focus-outline: var(--shell-accent);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -48,7 +47,7 @@
 .jav-am-search > svg { flex: none; }
 .jav-am-search input { width: 100%; min-width: 0; border: 0; outline: none; background: transparent; color: var(--shell-ink); font: inherit; font-size: 13px; line-height: 16px; }
 .jav-am-search input::placeholder { color: var(--shell-faint); }
-.jav-am-search:focus-within { box-shadow: inset 2px 2px 4px var(--shell-sh), inset -2px -2px 4px var(--shell-hi), 0 0 0 1px var(--shell-accent); }
+.jav-am-search:has(:focus-visible) { outline: 1px solid var(--focus-outline); outline-offset: -1px; }
 
 .jav-am-group { margin: 0; padding: 8px 10px 4px; color: var(--shell-faint); font-size: 11px; font-weight: 500; line-height: 13px; }
 .jav-am-divider { flex: none; height: 9px; padding: 4px 8px; }
@@ -64,7 +63,7 @@
 .jav-am-item::-webkit-details-marker { display: none; }
 .jav-am-item[data-top] { align-items: flex-start; }
 .jav-am-item:hover:not([aria-disabled="true"]), .jav-am-item[data-active]:not([data-current]) { background: var(--shell-active); }
-.jav-am-item:focus-visible { outline: 2px solid var(--shell-accent); outline-offset: -2px; }
+.jav-am-item:focus-visible { outline: 1px solid var(--focus-outline); outline-offset: -2px; }
 .jav-am-item[data-current], .jav-am-item[aria-checked="true"][data-raise] { background: var(--shell-ground); box-shadow: -2px -2px 4px var(--shell-hi), 2px 2px 4px var(--shell-sh); }
 .jav-am-item[data-current] .jav-am-text > span:first-child { font-weight: 600; }
 .jav-am-item[aria-disabled="true"] { cursor: not-allowed; }
@@ -107,7 +106,7 @@
 .jav-effort-level { display: flex; min-width: 0; flex: 1; flex-direction: column; align-items: stretch; justify-content: flex-end; gap: 8px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--shell-muted); font: inherit; font-size: 10px; line-height: 12px; text-align: center; white-space: nowrap; cursor: pointer; }
 .jav-effort-level:nth-child(n + 5) { color: var(--shell-faint); }
 .jav-effort-level[aria-checked="true"] { color: var(--shell-ink); font-weight: 600; }
-.jav-effort-level:focus-visible { outline: 2px solid var(--shell-accent); outline-offset: 2px; }
+.jav-effort-level:focus-visible { outline: 1px solid var(--focus-outline); outline-offset: 2px; }
 .jav-effort-bar { display: block; border: 1px solid var(--shell-faint2); border-radius: 6px 6px 3px 3px; background: var(--shell-ground); box-shadow: -1px -1px 2px var(--shell-hi), 1px 1px 2px var(--shell-sh); transition: background-color var(--duration-fast, 120ms) var(--ease-standard, ease), border-color var(--duration-fast, 120ms) var(--ease-standard, ease); }
 .jav-effort-level:hover .jav-effort-bar { border-color: var(--shell-muted); }
 .jav-effort-level[data-filled] .jav-effort-bar, .jav-effort-level[aria-checked="true"] .jav-effort-bar { border-color: var(--shell-accent); background: var(--shell-accent-soft); box-shadow: none; }
@@ -127,7 +126,7 @@
 .jav-mode-cards { display: flex; flex-direction: column; gap: 6px; padding: 2px 4px 6px; }
 .jav-mode-card { display: flex; width: 100%; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid transparent; border-radius: 11px; background: var(--shell-ground); color: var(--shell-ink); font: inherit; text-align: left; cursor: pointer; box-shadow: inset 2px 2px 4px var(--shell-sh), inset -2px -2px 4px var(--shell-hi); }
 .jav-mode-card[aria-checked="true"] { border-color: var(--shell-accent); box-shadow: -3px -3px 6px var(--shell-hi), 3px 3px 6px var(--shell-sh); }
-.jav-mode-card:focus-visible { outline: 2px solid var(--shell-accent); outline-offset: 2px; }
+.jav-mode-card:focus-visible { outline: 1px solid var(--focus-outline); outline-offset: 2px; }
 .jav-mode-card .jav-am-text > span:first-child { font-weight: 500; }
 .jav-mode-card[aria-checked="true"] .jav-am-text > span:first-child { font-weight: 600; }
 .jav-mode-card-dot { display: grid; width: 14px; height: 18px; flex: none; place-items: center; }
@@ -161,14 +160,14 @@
 .jav-lane[data-on] .jav-lane-avatar { background: linear-gradient(180deg, var(--shell-primary-top), var(--shell-primary-bottom)); color: #fff; box-shadow: none; }
 .jav-lane[aria-checked="true"] { color: var(--shell-ink); font-weight: 600; }
 .jav-lane[aria-disabled="true"] { cursor: not-allowed; opacity: .4; }
-.jav-lane:focus-visible { outline: 2px solid var(--shell-accent); outline-offset: 1px; }
+.jav-lane:focus-visible { outline: 1px solid var(--focus-outline); outline-offset: 1px; }
 /* Segmentado hundido (No · 1 · 2 …). */
 .jav-agent-chips { display: flex; gap: 2px; padding: 3px; border-radius: 9px; background: var(--shell-ground); box-shadow: inset 2px 2px 4px var(--shell-sh), inset -2px -2px 4px var(--shell-hi); }
 .jav-agent-chips > button { display: grid; height: 26px; min-width: 0; flex: 1; place-items: center; padding: 0 4px; border: 0; border-radius: 7px; background: transparent; color: var(--shell-muted); font: inherit; font-size: 11px; line-height: 13px; font-variant-numeric: tabular-nums; cursor: pointer; }
 .jav-agent-chips > button:hover:not([aria-disabled="true"]) { color: var(--shell-ink); }
 .jav-agent-chips > button[aria-checked="true"] { background: var(--shell-ground); color: var(--shell-ink); font-weight: 600; box-shadow: -2px -2px 4px var(--shell-hi), 2px 2px 4px var(--shell-sh); }
 .jav-agent-chips > button[aria-disabled="true"] { cursor: not-allowed; opacity: .4; }
-.jav-agent-chips > button:focus-visible { outline: 2px solid var(--shell-accent); outline-offset: -2px; }
+.jav-agent-chips > button:focus-visible { outline: 1px solid var(--focus-outline); outline-offset: -2px; }
 
 /* Opciones del mensaje (Pen · «Popover · Opciones»): permisos como selector en relieve y plan como interruptor. */
 .jav-run-options.jav-agent-menu[data-state] { gap: 2px; }
@@ -181,7 +180,7 @@
 .jav-run-options .jav-permissions-expanded:is(:hover, [data-state="open"]) { background: var(--shell-ground); box-shadow: inset 2px 2px 4px var(--shell-sh), inset -2px -2px 4px var(--shell-hi); }
 .jav-plan-switch { display: flex; height: 20px; align-items: center; padding: 0; border: 0; border-radius: 10px; background: transparent; cursor: pointer; }
 .jav-plan-switch[aria-disabled="true"] { cursor: not-allowed; }
-.jav-plan-switch:focus-visible { outline: 2px solid var(--shell-accent); outline-offset: 2px; }
+.jav-plan-switch:focus-visible { outline: 1px solid var(--focus-outline); outline-offset: 2px; }
 
 @media (prefers-reduced-motion: reduce) {
   .jav-am-item, .jav-am-switch, .jav-am-switch::after, .jav-effort-bar, .jav-model-advanced > summary .jav-am-chevron, .jav-thread-row .jav-thread-delete { transition: none; }

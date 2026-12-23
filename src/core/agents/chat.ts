@@ -302,6 +302,7 @@ export const PROVIDERS: Omit<ProviderInfo, "available">[] = [
 export const TOOL_LABELS: Record<string, string> = {
   jav_get_state: "Leyendo el estado",
   jav_get_guidelines: "Guías",
+  jav_get_reference: "Consultando referencia",
   jav_batch_design: "Diseñando",
   jav_get_nodes: "Midiendo nodos",
   jav_search_nodes: "Buscando",

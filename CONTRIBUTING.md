@@ -98,3 +98,9 @@ Changes to files covered by [CODEOWNERS](.github/CODEOWNERS) require owner revie
 ### Maintaining CI
 
 Keep [ci.yml](.github/workflows/ci.yml), [performance.yml](.github/workflows/performance.yml), the `required` job’s dependency list and the five required GitHub Actions names in the `main` ruleset in sync. Keep the review rule separate from mandatory checks. Branch deletion and force pushes are blocked.
+
+## License of contributions
+
+Jav Design is distributed under the [PolyForm Noncommercial License 1.0.0](LICENSE). By submitting a pull request, you confirm that you have the right to submit the work and you agree that your contribution is licensed under the same terms. You also grant the maintainer a perpetual, worldwide, royalty-free right to use, modify and relicense your contribution, including under commercial terms. This keeps the project able to offer commercial licenses.
+
+Everyone taking part in the project follows the [Code of Conduct](CODE_OF_CONDUCT.md). Report security problems privately as described in [SECURITY.md](SECURITY.md).
