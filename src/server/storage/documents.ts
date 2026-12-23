@@ -438,6 +438,23 @@ export class DocStore extends EventEmitter {
   }
 
   /**
+   * ¿Consta que el archivo ya no está? `fileInfo` responde `null` ante cualquier fallo de lectura; aquí solo vale
+   * «no existe», para que un permiso o un disco que falla no pase por borrado. El documento activo o con cambios por
+   * guardar tampoco cuenta: su próximo guardado vuelve a escribir el archivo.
+   */
+  async isGone(id: string): Promise<boolean> {
+    const file = this.path(id);
+    const alive = () => id === this.active || this.dirty.has(id) || this.writes.has(id) || this.removing.has(id);
+    if (alive()) return false;
+    try {
+      await lstat(file);
+      return false;
+    } catch (err) {
+      return (err as NodeJS.ErrnoException).code === "ENOENT" && !alive();
+    }
+  }
+
+  /**
    * Spec 032 · S2: documento para leerlo como librería u origen de una copia. Solo si su archivo es regular
    * (`lstat`) y pesa ≤ `maxBytes` **antes** de leerlo; si no, `null`. El que ya está en memoria se devuelve tal
    * cual (es la versión buena, con cambios sin guardar). Si no, se abre con `O_NOFOLLOW` (un enlace colado

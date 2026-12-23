@@ -52,16 +52,38 @@ export function createBranchesRpc({ store, branches, exclusive, inUse }: Deps) {
     }
     return r;
   };
+  const present = async (id: string) => await regularDocumentId(store, id) !== null;
+  /** Relee el registro y clasifica su fusión pendiente si el original sigue ahí. Dentro de los candados de ambos documentos. */
+  const refresh = async (id: string): Promise<BranchRecord | null> => {
+    const current = await branches.get(id);
+    if (!current?.pendingMerge || !await present(current.sourceId)) return current;
+    return reconcile(current).catch(() => current);
+  };
+  const orphaned = async (r: BranchRecord) => await store.isGone(r.branchId) || await store.isGone(r.sourceId);
+  /**
+   * Libera las plazas de las ramas que perdieron su documento o su original. Solo al crear: listar no descarta bases,
+   * así que un archivo recuperado de la Papelera vuelve a tener su rama. Una intención sin resolver se conserva.
+   */
+  const releaseOrphans = async () => {
+    let failed: unknown = null;
+    for (const r of await branches.list()) {
+      if (!await orphaned(r)) continue;
+      await both(r.sourceId, r.branchId, async () => {
+        const current = await refresh(r.id);
+        if (current && !current.pendingMerge && await orphaned(current)) await branches.remove(current.id);
+      }).catch((err: unknown) => { failed = err; });
+    }
+    // Una sola línea aunque falle el disco entero; el límite se vuelve a contar después y sigue mandando.
+    if (failed) console.error("[jav] no se pudo liberar la plaza de alguna rama borrada:", failed);
+  };
   return {
     async list(p: { id: unknown }) {
       const id = await existing(p.id);
       const items: ReturnType<typeof branchInfo>[] = [];
       for (const r of (await branches.list()).filter(r => r.sourceId === id || r.branchId === id)) {
-        const fresh = r.pendingMerge ? await both(r.sourceId, r.branchId, async () => {
-          const current = await record(id, r.id);
-          return reconcile(current).catch(() => current);
-        }) : r;
-        items.push(branchInfo(fresh));
+        const fresh = r.pendingMerge ? await both(r.sourceId, r.branchId, () => refresh(r.id)) : r;
+        // Una fusión sin confirmar se muestra aunque falte un documento: su respaldo sigue haciendo falta.
+        if (fresh && (fresh.pendingMerge || (await present(fresh.sourceId) && await present(fresh.branchId)))) items.push(branchInfo(fresh));
       }
       return { branches: items };
     },
@@ -72,6 +94,8 @@ export function createBranchesRpc({ store, branches, exclusive, inUse }: Deps) {
       if (creating) throw new BranchError("Ya se está creando una rama.");
       creating = true;
       try {
+        // Antes del candado del original: liberar toma los de ambos documentos y no puede anidarse con él.
+        await releaseOrphans();
         return await exclusive(id, async () => {
           await existing(id);
           if ((await branches.list()).length >= BRANCH_LIMITS.count) throw new BranchError("Ya hay 50 ramas guardadas.");
