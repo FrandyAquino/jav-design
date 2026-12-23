@@ -6,6 +6,7 @@ import { clipboardExtras, MAX_PASTE_COMPONENT_NODES, planPaste } from "../../../
 import { applyOps, type Op } from "../../../src/core/operations/ops.ts";
 import { applyVariablesPatch } from "../../../src/core/model/themes.ts";
 import { locate } from "../../../src/core/model/tree.ts";
+import { resolveColor } from "../../../src/core/render/resolve.ts";
 import type { JavDocument, JavNode } from "../../../src/core/model/types.ts";
 
 const NOW = "2026-11-03T10:00:00.000Z";
@@ -78,6 +79,25 @@ test("otro documento: variables nuevas, iguales y en conflicto por modo", () => 
   assert.equal(t.color, "$color.primary-2");
   const replace = planPaste(app(), "app", payload, null, 0, "replace");
   assert.deepEqual(replace.variables?.["color.primary"], { type: "color", value: "#0000ff" });
+});
+
+test("pegar con «Renombrar» conserva el color de una capa que usa un alias (#28)", () => {
+  const withAlias = (name: string, brand: string, children: JavNode[]) => {
+    const doc = base(name, children);
+    doc.variables = { "color.brand": { type: "color", value: brand }, "color.semantic": { type: "color", value: "$color.brand" } };
+    return doc;
+  };
+  const rect = (id: string): JavNode => ({ id, type: "rect", width: 10, height: 10, fill: "$color.semantic" });
+  const target = withAlias("Destino", "#ff0000", [rect("local")]);
+  const payload = copy(withAlias("Origen", "#0000ff", [rect("copied")]), ["copied"], "origen");
+  for (const variables of [payload.variables!, Object.fromEntries(Object.entries(payload.variables!).reverse())]) {
+    const { doc } = commit(target, planPaste(target, "destino", { ...payload, variables }, null, 0, "rename"));
+    const colorOf = (n: JavNode) => resolveColor(doc, n.fill as string);
+    const [local, pasted] = doc.pages[0].children;
+    assert.equal(colorOf(pasted), "#0000ff", "la capa pegada conserva el azul del origen");
+    assert.equal(colorOf(local), "#ff0000", "la capa del destino conserva su rojo");
+    assert.deepEqual(doc.variables["color.semantic"], target.variables["color.semantic"]);
+  }
 });
 
 test("instancias: mismo id se queda, desvinculada con components, error sin ellos", () => {
