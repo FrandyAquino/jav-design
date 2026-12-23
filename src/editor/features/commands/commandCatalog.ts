@@ -21,6 +21,13 @@ export type CommandGroup =
 export const NO_DOC = "Abre o crea un documento";
 export const OFFLINE = "Sin conexión con el servidor Jav";
 
+/** Ajustar y abrir la pizarra son locales. Deshacer y rehacer requieren además el servidor. */
+export function viewActionReasons({ hasDoc, connected }: { hasDoc: boolean; connected: boolean }) {
+  const noDoc = hasDoc ? undefined : NO_DOC;
+  const history = noDoc ?? (connected ? undefined : OFFLINE);
+  return { undo: history, redo: history, fit: noDoc, board: noDoc };
+}
+
 const ONE = "Selecciona una capa";
 const SHAPE = "Selecciona una forma o un trazado";
 const IMAGE = "Selecciona una imagen";

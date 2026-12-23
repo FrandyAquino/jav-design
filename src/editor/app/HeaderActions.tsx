@@ -10,7 +10,7 @@ import { openShare } from '../state/share.ts';
 import { useEditor } from '../state/store.ts';
 import { useDrawing } from '../state/drawing.ts';
 import { toggleWhiteboard, useWhiteboard } from '../features/whiteboard/whiteboard.ts';
-import { NO_DOC, OFFLINE } from '../features/commands/commandCatalog.ts';
+import { OFFLINE, viewActionReasons } from '../features/commands/commandCatalog.ts';
 import { SETTINGS_MENU_LABEL } from '../features/assets/providerSettingsModel.ts';
 import { GENERAL_SETTINGS_MENU_LABEL, GENERAL_SETTINGS_TIP } from '../features/settings/generalSettingsModel.ts';
 import type { CollaborationPanelKind } from '../features/collaboration/CollaborationMenu.tsx';
@@ -21,13 +21,6 @@ import styles from './TopBar.module.css';
 
 export const headerActionsTrigger = () => document.querySelector<HTMLElement>('[data-jav-header-actions]') ?? undefined;
 type Choose = (action: () => void) => void;
-
-/** Motivos de «Vista y edición»: los mismos textos que la paleta ⌘K (`commandCatalog`), una sola fuente. */
-export function viewActionReasons({ hasDoc, connected }: { hasDoc: boolean; connected: boolean }) {
-  const noDoc = hasDoc ? undefined : NO_DOC;
-  const offline = connected ? undefined : OFFLINE;
-  return { undo: noDoc ?? offline, redo: noDoc ?? offline, fit: noDoc, board: noDoc };
-}
 
 function Action({ icon: Icon, label, shortcut, detail, disabled, onClick, newDocument = false, marker }: {
   icon: LucideIcon; label: string; shortcut?: string; detail?: string; disabled?: boolean; onClick: () => void; newDocument?: boolean; marker?: string;
