@@ -100,6 +100,9 @@ test("descarta rutas sensibles, credenciales, enlaces firmados, búsquedas sensi
     "https://fixture.authkit.app/",
     "https://fixture.auth0.com/",
     "https://example.test/reset-password/abc",
+    "https://example.test/reset/codigo",
+    "https://example.test/invite/codigo",
+    "https://example.test/activate/codigo",
     "file:///Users/persona/proyecto/index.html",
     "jav-local://identidad/index.html",
     "https://www.google.com/search?q=texto",
@@ -108,6 +111,7 @@ test("descarta rutas sensibles, credenciales, enlaces firmados, búsquedas sensi
   for (const query of [
     "  contraseña=marcador  ",
     "API key marcador",
+    "login=marcador",
     "pa\u200Bssword marcador",
     "access%255Ftoken=marcador",
     "usuario@example.test",
@@ -120,12 +124,13 @@ test("descarta rutas sensibles, credenciales, enlaces firmados, búsquedas sensi
   ]) history.addSearch(query);
 
   assert.deepEqual(history.list(), []);
+  history.addSearch("ejemplos de login");
   history.addVisit("https://example.test/dise%C3%B1o?tema=claro#tipograf%C3%ADa");
   history.addSearch("  diseño\n tipográfico ");
   await history.flush();
   const reopened = await createDesktopCaptureHistory(dir, true);
   assert.deepEqual(reopened.list().map((e) => e.text), [
-    "diseño tipográfico", "https://example.test/dise%C3%B1o",
+    "diseño tipográfico", "https://example.test/dise%C3%B1o", "ejemplos de login",
   ]);
   assert.doesNotMatch(await readFile(file, "utf8"), /marcador|persona|diagnóstico|tipograf%C3%ADa|tema=/);
 });
