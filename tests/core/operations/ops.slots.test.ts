@@ -4,7 +4,7 @@ import { zoneViolations } from "../../../src/core/agents/zones.ts";
 import { blankDocument } from "../../../src/core/library/starter.ts";
 import { parseNodeInput, repairDocument } from "../../../src/core/model/schema.ts";
 import { checkSlots } from "../../../src/core/model/slots.ts";
-import { locate } from "../../../src/core/model/tree.ts";
+import { locate, walk } from "../../../src/core/model/tree.ts";
 import type { JavDocument, JavNode } from "../../../src/core/model/types.ts";
 import { applyOps, type Op } from "../../../src/core/operations/ops.ts";
 import { createRevertRecord, planRevert, recordCommit } from "../../../src/core/operations/revert.ts";
@@ -276,6 +276,69 @@ test("duplicate y repeat de una instancia con contenido: ids nuevos y slotOf cop
   const toSlot = run([{ op: "duplicate", id: "a1", parent: "c1/card-body", index: 0, as: "d" }]);
   assert.equal(node(toSlot.doc, "c1")?.children?.[0]?.id, toSlot.bindings.d);
   assert.equal(node(toSlot.doc, toSlot.bindings.d)?.slotOf, "card-body");
+});
+
+test("duplicatePage: el componente copiado pierde sus slots y las instancias conservan contenido y referencia (#22)", () => {
+  const source = fixture();
+  const before = structuredClone(source);
+  const pageId = source.pages[0].id;
+  const { doc, bindings, entries } = run([{ op: "duplicatePage", page: pageId, as: "copy" }], source);
+  assert.equal(doc.pages.length, source.pages.length + 1);
+  assert.equal(entries.length, 1);
+  assert.deepEqual(source, before, "el documento de partida no cambia: deshacer es volver a él");
+
+  const originalIds = new Set<string>();
+  walk(source.pages[0].children, (n) => void originalIds.add(n.id));
+  const copy = doc.pages.find((p) => p.id === bindings.copy)!;
+  walk(copy.children, (n) => {
+    assert.ok(!originalIds.has(n.id), `id repetido: ${n.id}`);
+    assert.equal(n.reusable, undefined);
+    assert.equal(n.slot, undefined);
+  });
+
+  // La capa del slot sigue ahí, con su geometría.
+  const card = copy.children.find((n) => n.name === "Tarjeta")!;
+  const { id: _id, slot: _slot, ...body } = node(source, "card-body")!;
+  const { id: _copyId, ...copiedBody } = card.children!.find((n) => n.name === "Cuerpo")!;
+  assert.deepEqual(copiedBody, body);
+
+  // La instancia rellena apunta al componente original y mantiene su contenido en cada slot.
+  const inst = copy.children.find((n) => n.name === "Pantalla")!.children![0];
+  assert.equal(inst.ref, "card");
+  assert.deepEqual(inst.children?.map((c) => c.slotOf), ["card-body", "card-body", "card-actions"]);
+
+  // Los originales conservan sus slots y la copia se puede editar.
+  assert.deepEqual(node(doc, "card-body")?.slot, { suggested: ["row"] });
+  const slotLayer = card.children!.find((n) => n.name === "Cuerpo")!.id;
+  assert.equal(run([{ op: "insert", parent: slotLayer, node: { type: "text", text: "Libre" } }], doc).entries.length, 1);
+});
+
+test("duplicatePage: basta un componente con un slot vacío (#22)", () => {
+  const source = applyOps(blankDocument("Mínimo"), [
+    { op: "insert", node: { type: "frame", id: "tile", name: "Tarjeta", reusable: true, width: 100, height: 100, children: [{ type: "frame", id: "hole", name: "Contenido", width: 50, height: 50, slot: {} }] } },
+  ]).doc;
+  const { doc } = applyOps(source, [{ op: "duplicatePage", page: source.pages[0].id }]);
+  assert.equal(doc.pages.length, source.pages.length + 1);
+});
+
+test("duplicatePage: los estados interactivos siguen siendo componentes y conservan sus slots (#22)", () => {
+  const variant = (id: string, estado: string, x: number): JavNode => ({
+    type: "frame", id, name: estado, reusable: true, x, y: 0, width: 100, height: 40, variant: { estado },
+    children: [{ type: "frame", id: `${id}-hole`, name: "Hueco", width: 20, height: 20, slot: {} }],
+  });
+  const source = applyOps(blankDocument("Estados"), [
+    {
+      op: "insert",
+      node: {
+        type: "frame", id: "set", name: "Botón", width: 300, height: 40,
+        variantSet: { axes: [{ id: "estado", name: "Estado", values: ["Base", "Hover"] }], states: { hover: { estado: "Hover" } } },
+        children: [variant("v-base", "Base", 0), variant("v-hover", "Hover", 150)],
+      },
+    },
+  ]).doc;
+  const { doc, bindings } = applyOps(source, [{ op: "duplicatePage", page: source.pages[0].id, as: "copy" }]);
+  const variants = doc.pages.find((p) => p.id === bindings.copy)!.children[0].children!;
+  assert.deepEqual(variants.map((n) => [n.reusable, n.children![0].slot]), [[true, {}], [true, {}]]);
 });
 
 test("boolean de contenido de un slot: el resultado hereda el slotOf", () => {
