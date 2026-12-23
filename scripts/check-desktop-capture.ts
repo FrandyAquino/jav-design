@@ -2,7 +2,7 @@
  * Acreditación con Electron real de la vista de captura integrada (spec 066 · fase 4, F4-T8). **Manual, nunca en CI.**
  *
  *   npx tsx scripts/check-desktop-capture.ts [--iterations 20] [--takes 3] [--out .factory/desktop-capture]
- *     [--skip-build] [--probe-only | --app-only | --selected-card | --navigation | --inspector]
+ *     [--skip-build] [--probe-only | --app-only | --selected-card | --navigation | --inspector | --browser-session]
  *
  * Dos partes, las dos con el Electron de `node_modules/electron` y en carpetas temporales (borradas al salir):
  *
@@ -28,6 +28,8 @@
  * 4913 fixtures (dos sitios: `127.0.0.1` y `localhost`), 4914 depuración remota de la app. Nunca red real: la página
  * solo pide a los fixtures locales; lo demás debe bloquearse. Sale con 1 si falla una comprobación, 2 si no se puede
  * arrancar (Electron ausente o argumentos inválidos). SIGINT y SIGTERM esperan la limpieza y salen con 130 y 143.
+ * `--browser-session`: abre desde «Navegador web», cierra con la X y reabre la pestaña sin recargar con
+ * «Recordar sesiones». Importa sus capas y verifica el borrado de cookies y almacenamiento en el perfil temporal.
  * Informe en `<out>/report.json`.
  */
 import assert from "node:assert/strict";
@@ -43,6 +45,7 @@ import { join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { setTimeout as delay } from "node:timers/promises";
 import { parseCaptureReadiness } from "../src/core/editorProtocol.ts";
+import type { JavNode } from "../src/core/model/types.ts";
 import type { DesktopStartup } from "../desktop/startup.ts";
 import { build } from "esbuild";
 import WebSocket, { WebSocketServer } from "ws";
@@ -54,6 +57,7 @@ import { checkFullPagePartial } from "./desktop-capture/fullPagePartial.ts";
 import { checkFullPage, checkFullPageDecisionUI } from "./desktop-capture/fullPage.ts";
 import { checkInspector } from "./desktop-capture/inspector.ts";
 import { checkNavigation } from "./desktop-capture/navigation.ts";
+import { browserSessionFixture, checkBrowserSession, SESSION_PAGE } from "./desktop-capture/browserSession.ts";
 import { checkSelectedCard, reopenSelectedCard } from "./desktop-capture/selectedCard.ts";
 import { buildCaptureApp, captureBuildIdentity, verifiedCaptureBuild } from "./desktop-capture/buildEvidence.ts";
 import { compareCatalogPair, PIXEL_PAIRS, type PixelPair, type RegionWitnesses, type RoundTripStage } from "./desktop-capture/roundTripEvidence.ts";
@@ -76,9 +80,14 @@ const fidelityPage = flag("fidelity-page");
 const fidelity = flag("fidelity") || fidelityPage;
 const selectedCard = flag("selected-card") || fidelity;
 const navigationCheck = flag("navigation");
-const runProbe = !fullPageCheck && !inspectorCheck && !navigationCheck && !selectedCard && !flag("app-only");
+const browserSessionCheck = flag("browser-session");
+const focusedApp = fullPageCheck || inspectorCheck || navigationCheck || selectedCard || browserSessionCheck;
+const runProbe = !focusedApp && !flag("app-only");
 const runApp = !flag("probe-only");
-if ((selectedCard || navigationCheck || inspectorCheck || fullPageCheck) && !runApp) throw new Error("El escenario seleccionado necesita la app de escritorio");
+if (focusedApp && !runApp) throw new Error("El escenario seleccionado necesita la app de escritorio");
+if (browserSessionCheck && (fullPageCheck || inspectorCheck || navigationCheck || selectedCard || qualification)) {
+  throw new Error("--browser-session se ejecuta por separado");
+}
 if (!Number.isInteger(iterations) || iterations < 1 || iterations > 500 || !Number.isInteger(takes) || takes < 1 || takes > 50) {
   console.error("--iterations (1–500) y --takes (1–50) deben ser enteros.");
   process.exit(2);
@@ -164,6 +173,7 @@ const appCheck = (name: string, ok: boolean, detail = "") => {
 const PNG_1PX = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
 const FIXTURE_FILES = new Set(["estado-vivo.html", "dialogo.html", "tabla.html", "browser-import.html", "inspector.html", "full-page.html", "m4-partial.html"]);
 const hits = { jav: 0, local: 0, fixture: 0 };
+let browserSessionDocuments = 0;
 
 const html = (body: string, title = "Sonda") => `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${title}</title></head><body>${body}</body></html>`;
 
@@ -179,6 +189,10 @@ function fixtureHandler(origin: string, otherOrigin: string) {
       res.end(body);
     };
     const path = url.pathname;
+    if (browserSessionCheck && browserSessionFixture(path, req.headers.cookie, res)) {
+      if (path === SESSION_PAGE) browserSessionDocuments++;
+      return;
+    }
     if (navigationCheck && path === "/m2-slow.html") {
       if (!slowPageReleased) await new Promise<void>(resolve => { releaseNavigation = resolve; res.once("close", resolve); });
       if (!res.destroyed) send(200, "text/html", html("<h1>Lista</h1>"));
@@ -589,7 +603,7 @@ async function app(tmp: string, metrics: Record<string, unknown>, buildId: strin
     await editor.send("Page.enable");
     await editor.send("Runtime.enable");
     await editor.send("Page.addScriptToEvaluateOnNewDocument", { source: WS_HOOK });
-    if (selectedCard || navigationCheck || inspectorCheck || fullPageCheck) {
+    if (focusedApp) {
       const editorUrl = new URL(editorTarget.url);
       editorUrl.searchParams.set("view", "editor");
       await editor.send("Page.navigate", { url: editorUrl.href });
@@ -614,6 +628,29 @@ async function app(tmp: string, metrics: Record<string, unknown>, buildId: strin
       until(`${type} (${ref})`, async () => (await received()).find((x) => x.m.type === type && x.m.ref === ref), ms, 20);
     const lastState = async () => [...(await received())].reverse().find((x) => x.m.type === "capture:state")?.m;
 
+    if (browserSessionCheck) {
+      const url = `http://127.0.0.1:${PORTS.fixtureA}${SESSION_PAGE}`;
+      await checkBrowserSession({
+        editor: ed, url, until, send, reply, received, check: appCheck,
+        documentRequests: () => browserSessionDocuments,
+        async openPage() {
+          const target = await until("pestaña del fixture de sesión", async () => (await targets()).find(t => t.type === "page" && t.url === url));
+          const guest = await Cdp.open(target.webSocketDebuggerUrl);
+          return { id: target.id, eval: guest.eval.bind(guest), close: () => guest.close() };
+        },
+        async capturedNodes(id) {
+          const response = await fetch(origin + "/api/rpc", {
+            method: "POST", headers: { "content-type": "application/json", "x-jav-client": "qa" },
+            body: JSON.stringify({ method: "getNodes", params: { ids: [id], depth: 12 } }),
+            signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+          });
+          const body = await response.json() as { ok: boolean; result?: { nodes: JavNode[] }; error?: string };
+          assert.ok(response.ok && body.ok && body.result, body.error ?? "No se encontraron las capas capturadas");
+          return body.result.nodes;
+        },
+      });
+      return;
+    }
     if (fullPageCheck) {
       const fullPageContext = {
         editor: ed, origin, fixture: `http://127.0.0.1:${PORTS.fixtureA}`, send, reply, lastState,
@@ -1001,7 +1038,7 @@ async function main(): Promise<number> {
       }
     }
     if (runApp) {
-      currentStage = inspectorCheck ? "inspector" : navigationCheck ? "navigation" : fullPageCheck ? "full-page" : "native-app";
+      currentStage = browserSessionCheck ? "browser-session" : inspectorCheck ? "inspector" : navigationCheck ? "navigation" : fullPageCheck ? "full-page" : "native-app";
       await app(tmp, metrics, identity!.manifest.buildId, record);
     }
   } catch (error) {

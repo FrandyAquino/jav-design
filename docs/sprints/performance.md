@@ -20,6 +20,12 @@ La [verificación de entrega](../agents/delivery-verification.md) exige que ambo
 
 Si se edita el mismo documento durante una escritura, el estado sigue pendiente hasta que se publique la revisión nueva. Si ya venció su temporizador de autoguardado, `flush()` también espera esa escritura en cola. Las pruebas controlan el temporizador de 250 ms y comprueban el estado y el contenido real del archivo en ambos órdenes.
 
+## Apertura del navegador integrado
+
+La primera vista de escritorio se envía antes de confirmar la apertura, aunque el servidor ya haya publicado el estado de preparación. Las siguientes actualizaciones conservan el intervalo habitual de 250 ms. El panel reserva el ancho definitivo desde su montaje y solo anima la opacidad. Por tanto, la vista nativa evita una sucesión de cambios de tamaño durante la entrada.
+
+En el escenario `--browser-session` del [arnés nativo](sprint-07-distribution.md#perfil-del-navegador-integrado) se exige una sola navegación al documento de prueba entre la primera visita, el cierre del panel, la reapertura y la captura.
+
 ## Inicio y línea de tiempo
 
 La pantalla en `src/editor/features/home/` solicita `getHomeSummary` al recibir el listado del editor. Los cambios de búsqueda, intervalo y selección son locales. La galería monta 24 proyectos por tanda. La línea de tiempo monta hasta tres grupos con un máximo de cuatro portadas por pila y conserva la selección durante la navegación por teclado. Las miniaturas mantienen su caché de 6 MiB y el límite de dos solicitudes simultáneas. El editor usa Inter Tight local en esta pantalla.

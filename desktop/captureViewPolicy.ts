@@ -51,6 +51,8 @@ export function capturePreferences() {
 
 /** Rectángulo que publica el editor (px CSS de su página). `w = h = 0` → vista oculta. */
 export interface ViewRect {
+  /** La X conserva la pestaña sin sonido. Un menú superpuesto solo la oculta. */
+  parked?: boolean;
   x: number;
   y: number;
   w: number;

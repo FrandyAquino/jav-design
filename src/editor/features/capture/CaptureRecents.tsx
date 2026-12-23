@@ -6,7 +6,7 @@ import { OPEN_FOLDER_LABEL, RECENTS_DELETE_FAILED_TEXT, RECENTS_FOLDER_TIP, BUSY
 /**
  * Portada del panel del navegador sin página abierta: «Webs recientes» con un clic para volver a abrirlas. La vista
  * nativa está oculta mientras no hay página, así que esto es lo que se ve. El historial es dato privado del servidor:
- * se pide al montar (no se guarda en el editor ni en disco).
+ * se pide al montar (el editor no lo guarda; con «Recordar sesiones» lo conserva el escritorio).
  */
 export function CaptureRecents({ s }: { s: Pick<CaptureState, "history" | "phase" | "navigating"> }) {
   const [failed, setFailed] = useState(false);

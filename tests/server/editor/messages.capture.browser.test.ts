@@ -3,6 +3,9 @@
 // «Elemento padre» solo para el dueño y «Cerrar sesión y borrar datos» vacía también el historial. Sin Electron ni red.
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import type { WebSocket } from "ws";
 import type { CaptureHistoryEntry, CaptureSearchEngine } from "../../../src/core/web/captureSearch.ts";
@@ -15,6 +18,7 @@ import {
   type CaptureMessageDeps,
 } from "../../../src/server/editor/captureMessages.ts";
 import { CaptureError, type CaptureView } from "../../../src/server/web/captureSource.ts";
+import { createCaptureHistory, createDesktopCaptureHistory } from "../../../src/server/web/captureHistory.ts";
 
 type Sent = Record<string, unknown>;
 
@@ -25,7 +29,7 @@ function socket() {
   return { ws, sent, of: (type: string) => sent.filter((m) => m.type === type) };
 }
 
-function fakeSession(kind: "headed" | "desktop") {
+function fakeSession(kind: "headed" | "desktop", blank = false) {
   let owner: symbol | null = null;
   let view: CaptureView = { state: "closed", url: null };
   const listeners = new Set<(v: CaptureView) => void>();
@@ -43,7 +47,7 @@ function fakeSession(kind: "headed" | "desktop") {
     async open(who: symbol) {
       if (owner !== null && owner !== who) throw new CaptureError("otherOwner");
       owner = who;
-      emit({ state: "open", url: "example.com/a", href: "https://example.com/a", ...(kind === "desktop" ? { picked: true } : {}) });
+      emit(blank ? { state: "open", url: null } : { state: "open", url: "example.com/a", href: "https://example.com/a", ...(kind === "desktop" ? { picked: true } : {}) });
     },
     async close(who: symbol) {
       if (owner === who) owner = null;
@@ -101,9 +105,13 @@ function fakeHistory() {
   return { history, visits, searches, entries: () => entries };
 }
 
-function make(engine: CaptureSearchEngine = "duckduckgo") {
+function make(engine: CaptureSearchEngine = "duckduckgo", opts: {
+  history?: NonNullable<CaptureMessageDeps["desktop"]>["history"];
+  blank?: boolean;
+  discardParked?: () => void;
+} = {}) {
   const headed = fakeSession("headed");
-  const desk = fakeSession("desktop");
+  const desk = fakeSession("desktop", opts.blank);
   const h = fakeHistory();
   const natives = new Set<WebSocket>();
   let settings = { remember: true, engine };
@@ -125,7 +133,7 @@ function make(engine: CaptureSearchEngine = "duckduckgo") {
       return 0;
     },
     clearTimer: () => {},
-    desktop: { session: desk.session, capture, isNative: (ws) => natives.has(ws) },
+    desktop: { session: Object.assign(desk.session, { discardParked: opts.discardParked }), history: opts.history, capture, isNative: (ws) => natives.has(ws) },
   });
   return { handler, headed, desk, h, natives, settings: () => settings };
 }
@@ -203,6 +211,124 @@ test("capture:history y capture:historyDelete: cualquier socket del editor; id c
   assert.equal(m.h.entries().length, 1);
   await m.handler(a.ws, { type: "capture:historyDelete", ref: "d3", all: true });
   assert.deepEqual(a.of("capture:history").at(-1), { type: "capture:history", ref: "d3", ok: true, entries: [] });
+});
+
+function profileHistory() {
+  const history = createCaptureHistory();
+  const tracking: boolean[] = [];
+  let writes = 0;
+  return {
+    ...history, tracking, writes: () => writes,
+    lastVisit: () => history.list().find(e => e.kind === "visit")?.text ?? null,
+    async setRemember(remember: boolean) { tracking.push(remember); },
+    async flush() { writes++; },
+  };
+}
+
+test("un servidor nuevo recupera las búsquedas enviadas, sin repetirlas ni guardar el enlace de acceso", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "jav-history-ws-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const history = await createDesktopCaptureHistory(dir, true);
+  const initial = make("duckduckgo", { history, blank: true });
+  const s = await openNative(initial);
+  await initial.handler(s.ws, { type: "capture:search", ref: "buscar", query: "  diseño de paneles  " });
+  const page = (href: string) => initial.desk.emit({ state: "open", url: new URL(href).host, href });
+  page("https://fixture.authkit.app/");
+  page("https://demo.example/auth/callback");
+  page("https://demo.example/resumen");
+  await initial.handler(s.ws, { type: "capture:close", ref: "cerrar" });
+  await history.flush();
+
+  const next = make("duckduckgo", { history: await createDesktopCaptureHistory(dir, true), blank: true });
+  const reopened = await openNative(next);
+  assert.deepEqual(next.desk.navigations, ["https://demo.example/resumen"]);
+  await next.handler(reopened.ws, { type: "capture:history", ref: "listar" });
+  const entries = reopened.of("capture:history").at(-1)!.entries as CaptureHistoryEntry[];
+  assert.deepEqual(entries.map(entry => entry.text), ["https://demo.example/resumen", "diseño de paneles"]);
+  await next.handler(reopened.ws, { type: "capture:historyDelete", all: true, ref: "borrar" });
+  assert.deepEqual((await createDesktopCaptureHistory(dir, true)).list(), []);
+});
+
+test("el destino filtrado de la vista no hace que se restaure una visita anterior", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "jav-history-filtered-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const history = await createDesktopCaptureHistory(dir, true);
+  const m = make("google", { history });
+  await openNative(m);
+  assert.equal(history.lastVisit(), "https://example.com/a");
+  m.desk.emit({ state: "open", url: "example.com/auth", href: null, loading: true });
+  assert.equal(history.lastVisit(), "https://example.com/a");
+  m.desk.emit({ state: "open", url: "example.com/auth", href: null, loading: false });
+  await history.flush();
+  assert.equal((await createDesktopCaptureHistory(dir, true)).lastVisit(), null);
+});
+
+test("la reserva a Chrome externo desde Electron no mezcla perfiles ni sustituye la última visita", async () => {
+  const history = profileHistory();
+  history.addVisit("https://demo.example/anterior");
+  const m = make("google", { history });
+  m.desk.session.available = () => false;
+  const native = await openNative(m);
+  assert.deepEqual(m.h.visits, ["https://example.com/a"]);
+  assert.equal(history.lastVisit(), "https://demo.example/anterior");
+  await m.handler(native.ws, { type: "capture:history", ref: "web" });
+  assert.deepEqual(native.of("capture:history")[0]?.entries, m.h.entries());
+});
+
+test("el historial nativo se aísla de las pestañas y solo restaura una vez al abrir el panel vacío", async () => {
+  const history = profileHistory();
+  history.addVisit("https://demo.example/cuenta");
+  const m = make("google", { history, blank: true });
+  const tab = socket();
+  await m.handler(tab.ws, { type: "capture:history", ref: "web" });
+  assert.deepEqual(tab.of("capture:history")[0]?.entries, m.h.entries());
+  await m.handler(tab.ws, { type: "capture:historyDelete", all: true, ref: "web" });
+  assert.equal(history.list().length, 1);
+  assert.equal(m.desk.navigations.length, 0);
+  const s = await openNative(m);
+  assert.deepEqual(m.desk.navigations, ["https://demo.example/cuenta"]);
+  await m.handler(s.ws, { type: "capture:close", ref: "c" });
+  await m.handler(s.ws, { type: "capture:open", ref: "o2" });
+  assert.equal(m.desk.navigations.length, 1);
+  await m.handler(s.ws, { type: "capture:search", ref: "s", query: "tipografía" });
+  assert.equal(history.list()[0]?.text, "tipografía");
+  assert.deepEqual(m.h.searches, []);
+  await m.handler(s.ws, { type: "capture:historyDelete", id: history.list()[0]!.id, ref: "borrar" });
+  assert.equal(history.writes(), 1);
+  assert.deepEqual(history.list().map(e => e.kind), ["visit"]);
+  await m.handler(s.ws, { type: "capture:clearData", ref: "todo" });
+  assert.equal(history.writes(), 2);
+  assert.deepEqual(history.list(), []);
+});
+
+test("no se reemplaza una página viva ni se guardan visitas de una pestaña temporal al activar Recordar", async () => {
+  const history = profileHistory();
+  history.addVisit("https://demo.example/anterior");
+  let discarded = 0;
+  const m = make("bing", { history, discardParked: () => discarded++ });
+  const s = await openNative(m);
+  assert.deepEqual(m.desk.navigations, []);
+  await m.handler(s.ws, { type: "capture:close", ref: "c" });
+  await m.handler(s.ws, { type: "capture:saveSettings", remember: false, ref: "no" });
+  assert.equal(discarded, 1);
+  await m.handler(s.ws, { type: "capture:open", ref: "temporal" });
+  await m.handler(s.ws, { type: "capture:saveSettings", remember: true, ref: "sí" });
+  assert.deepEqual(history.tracking, [false, true]);
+  m.desk.emit({ state: "open", url: "ejemplo.test/oculto", href: "https://ejemplo.test/oculto" });
+  await m.handler(s.ws, { type: "capture:search", ref: "s", query: "temporal" });
+  assert.ok(history.list().every(e => !/oculto|temporal/.test(e.text)));
+});
+
+test("un fallo al borrar el historial no se comunica como éxito", async () => {
+  const history = profileHistory();
+  history.flush = async () => { throw new Error("ruta privada"); };
+  const m = make("google", { history });
+  const s = await openNative(m);
+  for (const type of ["capture:historyDelete", "capture:clearData"]) {
+    await m.handler(s.ws, { type, all: true, ref: "fallo" });
+    assert.equal(s.sent.at(-1)?.ok, false);
+    assert.doesNotMatch(JSON.stringify(s.sent), /ruta privada/);
+  }
 });
 
 test("«Cerrar sesión y borrar datos» vacía también el historial", async () => {

@@ -72,6 +72,7 @@ export interface CaptureContents {
   };
   loadURL(url: string): Promise<void>;
   reload(): void;
+  setAudioMuted?(muted: boolean): void;
   stop?(): void;
   getURL(): string;
   isDestroyed(): boolean;
@@ -257,6 +258,7 @@ export function createCaptureView<V extends CaptureViewInstance, S extends Captu
   let loading = false;
   let loadError: CaptureLoadError | null = null;
   let previewSize: { width: number; height: number } | null = null;
+  let mutedWhileParked = false;
   let navigation: DesktopNavigation | undefined = { generation: 0, phase: "committed" };
   let attemptUrl: string | null = null;
   let pendingStart = false;
@@ -649,10 +651,18 @@ export function createCaptureView<V extends CaptureViewInstance, S extends Captu
       previewSize = b ? { width: b.width, height: b.height } : null;
       if (!b) {
         view.setVisible(false);
+        if (rect.parked && alive()) {
+          contents.setAudioMuted?.(true);
+          mutedWhileParked = true;
+        }
         return;
       }
       view.setBounds(b);
       view.setVisible(true);
+      if (mutedWhileParked && alive()) {
+        contents.setAudioMuted?.(false);
+        mutedWhileParked = false;
+      }
     },
     async openFolder(root) {
       if (!requireOpen()) throw new Error("vista cerrada");

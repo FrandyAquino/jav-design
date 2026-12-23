@@ -167,6 +167,18 @@ que abrirlas se anuncia (`devtools: true`) y bloquea el CDP **aunque Electron 44
 la página y los estados de carga no tienen comprobación propia en el script (sí en `npm test` con puente simulado).
 
 
+### Perfil del navegador integrado
+
+Electron entrega al proceso hijo el directorio `browser-history` de su propio `userData`. El bloqueo de instancia única permite un único escritor por perfil. El servidor retira la ruta del entorno antes de lanzar otras herramientas. El historial nativo solo se consulta en el WebSocket de la ventana de escritorio y las pestañas web mantienen un historial independiente en memoria.
+
+«Recordar sesiones» conserva la partición `persist:jav-capture`. Al cerrar el panel se oculta la pestaña web del mismo dueño y se invalidan sus interacciones de captura. La conexión del editor, el perfil y la vista deben seguir vigentes para recuperarla. Al salir de Jav, Chromium conserva las cookies persistentes y el almacenamiento local según las reglas del sitio. Los datos de pestaña y las cookies de sesión pueden caducar al salir. Nunca se copian credenciales al proyecto ni al historial.
+
+La orden de apertura fija la partición que usa Electron. Desactivar Recordar pausa el guardado y usa una partición temporal en la siguiente apertura. Los datos anteriores siguen en el equipo hasta que se use «Cerrar sesión y borrar datos». La pestaña que se conserva al cerrar el panel queda silenciada hasta volver a mostrarse. Una vista con DevTools abiertas se destruye.
+
+Al reiniciar Jav, la restauración se inicia solo al pedir el navegador. Si la última página se filtró por privacidad, Jav muestra la portada y mantiene las visitas anteriores disponibles en Historial. Cuando se puede restaurar, la dirección vuelve a pasar por la política normal de navegación. La reserva a Chrome con ventana utiliza el historial en memoria.
+
+Para comprobar el cierre y la reapertura en Electron, ejecuta `node --import tsx scripts/check-desktop-capture.ts --browser-session`. La prueba observa cada montaje de la barra, modifica el contenido de una página local y verifica que al reabrir se mantengan tanto ese contenido como el instante de creación de la pestaña, el almacenamiento y las cookies. Importa el texto como capas y comprueba el borrado en un perfil desechable.
+
 ### Tarjeta web editable y descarga sin conexión
 
 `npx tsx scripts/check-desktop-capture.ts --selected-card --out .factory/selected-card` abre el catálogo de prueba en la vista integrada, elige el SVG de un botón, sube al artículo e importa la selección. Compara la identidad y las cajas de puntero, vista previa y frame. Envía los cambios de título y ancho por el socket del editor y pulsa «Descargar sitio estático» en el mismo turno. Tras deshacer la edición, un solo deshacer quita tanto la tarjeta como la fuente propia. Cierra la app y el servidor original y vuelve a abrir el archivo descargado en un perfil nuevo de Chrome con HTTP(S) bloqueado.

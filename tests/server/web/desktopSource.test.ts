@@ -650,7 +650,8 @@ test("navegador integrado: Esc en la página (`pickEscape`) cancela la elección
   });
   const who = Symbol("dueño");
   await session.open(who);
-  assert.equal(session.view().href, "https://example.com/a");
+  assert.equal(session.view().url, "example.com/a");
+  assert.equal(session.view().href, null, "una URL con token no queda en el historial");
   const picking = session.pick(who, new AbortController().signal);
   await waitFor(() => d.views.some((v) => v.op === "pick"));
   d.ws.send(JSON.stringify({ t: "pickEscape" }));

@@ -53,7 +53,13 @@ test("quitar una entrada y vaciar; la lista devuelta es una copia", () => {
   assert.deepEqual(h.list(), []);
 });
 
-test("nunca toca el disco: el módulo no importa E/S de archivos", async () => {
+test("cada historial web tiene su propia lista en memoria", () => {
+  const first = make();
+  first.addSearch("recetas");
+  assert.deepEqual(make().list(), []);
+});
+
+test("el historial separa la E/S de archivos en el módulo privado", async () => {
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("../../../src/server/web/captureHistory.ts", import.meta.url), "utf8");
   assert.doesNotMatch(src, /from "node:fs|from "node:path|JAV_PRIVATE_DIR\b.*=|writeFile|rename\(/);

@@ -74,7 +74,7 @@ import { createCaptureRpc } from "./api/captureRpc.ts";
 import { createRasterCommit, createWebCommit } from "./api/webCommit.ts";
 import { createCaptureMessageHandler } from "./editor/captureMessages.ts";
 import { createCaptureSettingsFile, createLiveCaptureSettings } from "./web/captureSettings.ts";
-import { createCaptureHistory } from "./web/captureHistory.ts";
+import { createCaptureHistory, createDesktopCaptureHistory } from "./web/captureHistory.ts";
 import { findChrome } from "./web/chrome.ts";
 import { createHeadedCaptureSession } from "./web/headedSource.ts";
 import { livePorts } from "./web/livePorts.ts";
@@ -103,6 +103,8 @@ scrubSecretEnv(process.env);
 // Escritorio (fase 5): Node ya leyó la caché de compilación al arrancar; ningún hijo (agentes, Chrome, plugins) la hereda.
 // Nunca una caché de compilación heredada: su bytecode correría aquí sin firma (revisión de seguridad, fase 5).
 delete process.env.NODE_COMPILE_CACHE;
+const browserHistoryDir = process.env.JAV_CAPTURE_HISTORY_DIR;
+delete process.env.JAV_CAPTURE_HISTORY_DIR;
 
 // Sprint 7 · sesión IDE: la extensión fija una carpeta privada y duradera por documento para el historial (fuera de
 // su carpeta temporal) y el `.jav` de la sesión es una copia del archivo del usuario. Sin `JAV_IDE_DOC`, nada cambia.
@@ -306,9 +308,11 @@ const liveJavPorts = livePorts(() => {
   return [JAV_PORT, ...(DEV_PORT === null ? [] : [DEV_PORT]), ...(address && typeof address === "object" ? [address.port] : [])];
 });
 const captureSettings = captureEnabled ? await createLiveCaptureSettings(createCaptureSettingsFile(privateDirOf(process.env))) : null;
-// Navegador integrado: historial de búsquedas y páginas solo en memoria (nunca en disco). Solo lo usan los `capture:*`
-// del WS del editor.
+// El historial de Electron pertenece a su perfil. Las pestañas web siguen con su historial en memoria.
 const captureHistory = captureSettings ? createCaptureHistory() : null;
+const desktopHistory = captureSettings && process.send && browserHistoryDir && isAbsolute(browserHistoryDir)
+  ? await createDesktopCaptureHistory(browserHistoryDir, captureSettings.get().remember)
+  : undefined;
 const captureSession = captureSettings
   ? createHeadedCaptureSession({
       chromePath: findChrome(process.env, process.platform),
@@ -332,6 +336,7 @@ const desktopBridge = captureSettings && process.send
 const desktopCapture = desktopBridge
   ? createDesktopCaptureSession({
       bridge: desktopBridge,
+      remember: () => captureSettings?.get().remember === true,
       decoderPool,
       javPorts: liveJavPorts,
       ownIps: () => new Set(selfAddresses()),
@@ -360,7 +365,7 @@ const captureMessages = captureSession && captureSettings
       capture: captureRpcFor(captureSession),
       session: captureSession,
       // Solo el socket del renderer nativo (`hub.isNativeEditor`) controla la vista integrada.
-      ...(desktopCapture ? { desktop: { session: desktopCapture, capture: captureRpcFor(desktopCapture), isNative: (ws) => hub.isNativeEditor(ws) } } : {}),
+      ...(desktopCapture ? { desktop: { session: desktopCapture, capture: captureRpcFor(desktopCapture), isNative: (ws) => hub.isNativeEditor(ws), history: desktopHistory } } : {}),
       settings: captureSettings,
       ...(captureHistory ? { history: captureHistory } : {}),
       // Documento activo y la página de este socket (o la activa), fijados en el momento de `take`.
@@ -536,6 +541,7 @@ async function shutdown(reason: string) {
     // Cierra el navegador de captura (y su grupo de procesos) y guarda o borra `capture-last.json`.
     await captureSession?.dispose().catch(() => {});
     await desktopCapture?.dispose().catch(() => {});
+    await desktopHistory?.flush().catch(() => console.warn("[jav] No se pudo guardar el historial del navegador."));
     desktopBridge?.dispose();
     registries.dispose();
     await plugins.dispose().catch(() => {});
