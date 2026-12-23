@@ -1,6 +1,6 @@
 import { presenceLabel } from '../../lib/teamPresenceIdentity.ts';
 import { stopTeamFollow, useTeams } from '../../state/teams.ts';
-import { ordinaryTeamMember } from '../teams/teamModel.ts';
+import { latestFollowAction, ordinaryTeamMember } from '../teams/teamModel.ts';
 import { trackTeamFollow } from '../teams/teamFollow.ts';
 import { MIN_ZOOM } from "../../lib/camera.ts";
 import { prefersReducedMotion as reduceMotion } from "../../state/editorPreferences.ts";
@@ -18,8 +18,6 @@ export const LIVE_MS = 9000;
 /** Si tocaste el canvas hace menos de esto, la cámara no te quita el control. */
 const USER_GRACE_MS = 3000;
 const LOOK_ACTIONS = new Set(["Mirando", "Capturando", "Buscando", "Revisando variables"]);
-/** Solo lo que cambia el lienzo mueve la cámara: mirar o capturar no debe arrastrarte a otro sitio. */
-const FOLLOW_ACTIONS = new Set(["Diseñando", "Importando kit", "Deshaciendo"]);
 
 /** Agentes del chat con un encargo en curso (con la misma firma que su presencia): siguen "vivos" mientras piensan. */
 function workingAgents(threads: Record<string, ChatThread>): Set<string> {
@@ -329,15 +327,9 @@ function useFollowAgent(viewportRef: RefObject<HTMLDivElement | null>, lastIds: 
       if (useTeams.getState().following) return;
       if (s.docId !== prev.docId || !s.follow) cancel();
       if (s.presence === prev.presence || !s.follow) return;
-      // Al expirar una sesión no repetir la última acción de las que quedan.
-      const changed = Object.entries(s.presence).find(([id, entry]) => prev.presence[id] !== entry);
+      const changed = latestFollowAction(s, prev.presence, useTeams.getState().teams, lastIds.current);
       if (!changed) return;
-      const [id, latest] = changed;
-      if (latest.scan || !latest.nodeIds.length || !FOLLOW_ACTIONS.has(latest.action)) return;
-      if (ordinaryTeamMember(latest, s.threads, useTeams.getState().teams)) return;
-      if (latest.docId && latest.docId !== s.docId) return;
-      const key = latest.nodeIds.join(",");
-      if (lastIds.current.get(id) === key) return;
+      const { id, entry: latest, key } = changed;
       const found = presencePage(s.doc, latest);
       const page = found && s.doc?.pages.some((p) => p.id === found) ? found : s.pageId;
       lastIds.current.set(id, key);

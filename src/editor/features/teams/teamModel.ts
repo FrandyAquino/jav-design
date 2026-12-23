@@ -1,7 +1,7 @@
 import type { ChatThread } from '../../../core/agents/chat.ts';
 import type { JavDocument } from '../../../core/model/types.ts';
 import { PAGE_OWNER, treeIndex } from '../../../core/model/treeIndex.ts';
-import type { AgentPresence } from '../../state/store.ts';
+import type { AgentPresence, EditorState } from '../../state/store.ts';
 import { isTeamPresence, presenceLabel } from '../../lib/teamPresenceIdentity.ts';
 import { agentColor, groupColorVar } from '../canvas/agentColors.ts';
 import type { Conflict } from '../../../core/operations/revert.ts';
@@ -73,6 +73,27 @@ export function ordinaryTeamMember(p: AgentPresence, threads: Record<string, Cha
   if (p.sessionId) return false;
   const member = p.agent.split(' · ')[0];
   return isTeamPresence(p.agent, threads) || Object.values(teams).some(t => t.participants.some(person => person.id === member));
+}
+
+const FOLLOW_ACTIONS = new Set(["Diseñando", "Importando kit", "Deshaciendo"]);
+
+/** Un cuadro puede agrupar lecturas y ediciones de varios agentes. Solo una edición nueva mueve la cámara. */
+export function latestFollowAction(
+  state: Pick<EditorState, "presence" | "threads" | "docId">,
+  previous: EditorState["presence"],
+  teams: Record<string, TeamState>,
+  lastIds: ReadonlyMap<string, string>,
+) {
+  let latest: { id: string; entry: AgentPresence; key: string } | undefined;
+  for (const [id, entry] of Object.entries(state.presence)) {
+    if (previous[id] === entry || entry.scan || !entry.nodeIds.length || !FOLLOW_ACTIONS.has(entry.action)) continue;
+    if (entry.docId && entry.docId !== state.docId) continue;
+    if (latest && latest.entry.at > entry.at) continue;
+    if (ordinaryTeamMember(entry, state.threads, teams)) continue;
+    const key = entry.nodeIds.join(",");
+    if (lastIds.get(id) !== key) latest = { id, entry, key };
+  }
+  return latest;
 }
 
 export function framePresenceModel(presence: readonly TeamPresence[], teams: Record<string,TeamState>, ordinary: Record<string,AgentPresence>, threads: Record<string,ChatThread>, docId:string, pageId:string, now:number, doc?: JavDocument | null) {

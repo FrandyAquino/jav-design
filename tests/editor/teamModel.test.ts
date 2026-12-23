@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { TeamState, TeamPresence, TeamTask, TeamTaskState } from '../../src/core/agents/team.ts';
 import { blankDocument } from '../../src/core/library/starter.ts';
-import { visiblePresence,teamProgress } from '../../src/editor/features/teams/teamModel.ts';
+import { latestFollowAction,visiblePresence,teamProgress } from '../../src/editor/features/teams/teamModel.ts';
 import { clipPolygon } from '../../src/editor/features/teams/presenceGeometry.ts';
 import { receiveTeam,useTeams } from '../../src/editor/state/teams.ts';
 const target={docId:'doc',pageId:'page',frameId:'frame'};
@@ -174,6 +174,21 @@ test('rotated polygon clipping stays within clipping frame for either winding',(
     assert.ok(result.every(p=>p.x>=0&&p.x<=10&&p.y>=0&&p.y<=20));
   }
   assert.deepEqual(clipPolygon(diamond,rect.map(p=>({x:p.x+100,y:p.y}))),[]);
+});
+
+test("el seguimiento elige la edición más reciente aunque lleguen lecturas en el mismo cuadro", () => {
+  const edit = { agent: "Nova", action: "Diseñando", docId: "doc", nodeIds: ["frame"], at: 12 };
+  const read = { ...edit, agent: "Leo", action: "Mirando", at: 14, scan: { id: "s", method: "getNodes", phase: "start" } as const };
+  const earlier = { ...edit, agent: "Sol", nodeIds: ["otro"], at: 10 };
+  const newer = { ...edit, agent: "Luna", nodeIds: ["igual"], at: 20 };
+  const lastIds = new Map([["newer", "igual"]]);
+  const previous = { untouched: { ...edit, at: 22 } };
+  for (const changes of [{ read, edit, earlier }, { earlier, edit, read }]) {
+    const presence = { ...previous, newer, foreign: { ...edit, docId: "otro", at: 15 }, ...changes };
+    assert.deepEqual(latestFollowAction({ docId: "doc", threads: {}, presence }, previous, {}, lastIds),
+      { id: "edit", entry: edit, key: "frame" });
+  }
+  assert.equal(latestFollowAction({ docId: "doc", threads: {}, presence: { read, ...previous } }, previous, {}, lastIds), undefined);
 });
 
 test('ordinary external frame presence uses server activity and TTL, team identities never duplicate', async()=>{

@@ -494,8 +494,9 @@ check(v["jav.text.size.h2"]?.value === 32 && v["jav.text.weight.semibold"]?.valu
 
 // ---------- 7. Páginas e imágenes del chat (spec 007) ----------
 console.log("\n· Páginas e imágenes (spec 007)");
-// El paso 5 dejó Chrome en el React compilado: vuelve al editor, sin «Seguir al agente» para comprobar que la vista no cambia.
-await send("Page.navigate", { url: `http://localhost:${PORT}/` });
+// La raíz abre Inicio y solo monta el escenario de captura. Para comprobar la página visible
+// después de exportar, vuelve al editor con el panel Páginas y desactiva «Seguir al agente».
+await send("Page.navigate", { url: `http://localhost:${PORT}/?view=editor` });
 await sleep(1500);
 await evaluate(`(localStorage.setItem("jav.follow", "0"), true)`);
 await send("Page.reload", { ignoreCache: true });
