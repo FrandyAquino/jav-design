@@ -10,7 +10,7 @@ g.window ??= new EventTarget();
 
 const { connect } = await import("../../../src/editor/services/net.ts");
 const { useEditor } = await import("../../../src/editor/state/store.ts");
-const { closeCapture, getCapture, openCapture, resetCaptureForTests } = await import("../../../src/editor/state/capture.ts");
+const { clearCaptureData, closeCapture, getCapture, loadCaptureHistory, openCapture, resetCaptureForTests } = await import("../../../src/editor/state/capture.ts");
 
 class FakeSocket {
   static OPEN = 1;
@@ -87,6 +87,23 @@ test("escritorio: estado antes que la respuesta no vuelve a la reserva", async (
   ws.reply({ type: "capture:opened", ref: opens()[0]!.ref, ok: true });
   await tick();
   assert.equal(shown(), "docked");
+});
+
+test("borrar datos cierra el lateral e impide que un historial en vuelo vuelva a mostrar visitas", async t => {
+  const { ws, opens, frames, shown } = await harness(t);
+  openCapture();
+  ws.reply(desktop);
+  ws.reply({ type: "capture:opened", ref: opens()[0]!.ref, ok: true });
+  await tick();
+  const history = loadCaptureHistory();
+  const old = frames().at(-1)!.ref;
+  const clear = clearCaptureData();
+  ws.reply({ type: "capture:cleared", ref: frames().at(-1)!.ref, ok: true });
+  await clear;
+  ws.reply({ type: "capture:history", ref: old, ok: true, entries: [{ id: "12345678", kind: "visit", text: "https://ejemplo.com/", at: 10 }] });
+  await history;
+  assert.deepEqual(getCapture().history, []);
+  assert.equal(shown(), "none");
 });
 
 test("Chrome externo confirmado por aviso o por estado headed pasa a la barra flotante", async (t) => {

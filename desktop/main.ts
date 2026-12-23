@@ -178,6 +178,8 @@ async function startServer() {
     JAV_BUILD_ID,
     JAV_DESKTOP_PID: String(process.pid),
     JAV_NATIVE_RENDERER_ID: rendererId,
+    // El bloqueo de instancia única protege este perfil de escrituras desde otra app o desde DEV.
+    JAV_CAPTURE_HISTORY_DIR: join(app.getPath("userData"), "browser-history"),
     JAV_DOCS_DIR: docsDir,
     JAV_DIST_DIR: dev ? join(repo, "dist") : join(resources, "editor"),
     ...(dev ? {} : { JAV_MCP_BUNDLE: join(resources, "server", "mcp.mjs"), ELECTRON_RUN_AS_NODE: "1" }),

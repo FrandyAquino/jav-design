@@ -29,7 +29,7 @@ function socket() {
 const tick = () => new Promise((r) => setImmediate(r));
 
 /** Sesión falsa común (Chrome con ventana o vista integrada). */
-function fakeSession(kind: "headed" | "desktop") {
+function fakeSession(kind: "headed" | "desktop", emitOpening = false) {
   let owner: symbol | null = null;
   let view: CaptureView = { state: "closed", url: null };
   const listeners = new Set<(v: CaptureView) => void>();
@@ -51,6 +51,7 @@ function fakeSession(kind: "headed" | "desktop") {
       calls.open!.push(who);
       if (owner !== null && owner !== who) throw new CaptureError("otherOwner");
       owner = who;
+      if (emitOpening) emit({ state: "opening", url: null });
       emit(kind === "desktop" ? { state: "open", url: "example.com/a", canBack: true, canForward: false, picked: false, devtools: false } : { state: "open", url: "example.com/a" });
     },
     async close(who: symbol) {
@@ -114,9 +115,9 @@ function fakeCapture() {
   return { capture, reqs };
 }
 
-function make(opts: { desktop?: boolean; holdTimers?: boolean } = {}) {
+function make(opts: { desktop?: boolean; holdTimers?: boolean; emitOpening?: boolean } = {}) {
   const headed = fakeSession("headed");
-  const desk = fakeSession("desktop");
+  const desk = fakeSession("desktop", opts.emitOpening);
   const headedCapture = fakeCapture();
   const deskCapture = fakeCapture();
   const natives = new Set<WebSocket>();
@@ -161,6 +162,22 @@ test("la fuente se elige por socket: renderer nativo con puente → vista integr
   assert.equal(h.headedCapture.reqs.length, 1);
 });
 
+test("el primer estado integrado llega antes del recibo aunque el temporizador de estado no avance", async () => {
+  const h = make({ holdTimers: true, emitOpening: true });
+  const native = socket();
+  h.natives.add(native.ws);
+  for (const ref of ["primera", "segunda"]) {
+    const from = native.sent.length;
+    await h.handler(native.ws, { type: "capture:open", ref });
+    const messages = native.sent.slice(from);
+    const opened = messages.findIndex(m => m.type === "capture:opened" && m.ref === ref && m.ok);
+    const docked = messages.findIndex(m => m.type === "capture:state" && m.state === "open" && m.embedded);
+    assert.ok(docked >= 0 && docked < opened);
+    assert.equal(messages.filter(m => m.type === "capture:state" && m.state === "open").length, 1);
+    await h.handler(native.ws, { type: "capture:close", ref: "cerrar" });
+  }
+});
+
 test("renderer nativo sin puente → Chrome con ventana con el aviso fijo", async () => {
   const h = make();
   const native = socket();
@@ -170,6 +187,30 @@ test("renderer nativo sin puente → Chrome con ventana con el aviso fijo", asyn
   assert.equal(h.headed.calls.open!.length, 1);
   assert.deepEqual(native.of("capture:opened")[0], { type: "capture:opened", ref: "o1", ok: true, notice: CAPTURE_EMBED_UNAVAILABLE });
   assert.equal(CAPTURE_EMBED_UNAVAILABLE, "La vista integrada no está disponible; se usará una ventana de Chrome.");
+});
+
+test("cerrar y reabrir invalida el recibo tardío sin volver a publicar la vista anterior", async () => {
+  const h = make({ holdTimers: true, emitOpening: true });
+  const native = socket();
+  h.natives.add(native.ws);
+  const open = h.desk.session.open;
+  let finish!: () => void;
+  const first = new Promise<void>(resolve => { finish = resolve; });
+  h.desk.session.open = async who => {
+    await open(who);
+    await first;
+  };
+  const old = h.handler(native.ws, { type: "capture:open", ref: "A" });
+  await tick();
+  await h.handler(native.ws, { type: "capture:close", ref: "X" });
+  h.desk.session.open = open;
+  await h.handler(native.ws, { type: "capture:open", ref: "B" });
+  const count = native.of("capture:state").length;
+  finish();
+  await old;
+  assert.equal(native.of("capture:state").length, count);
+  assert.deepEqual(native.of("capture:opened").map(({ ref, ok }) => [ref, ok]), [["B", true], ["A", false]]);
+  assert.equal(h.desk.session.view().state, "open");
 });
 
 test("sin vista integrada (sin puente en el servidor), capture:state y capture:opened son los de la fase 2", async () => {

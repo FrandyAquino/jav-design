@@ -46,7 +46,7 @@ export function CapturePreparingBar({ onRelease }: { onRelease: (hadFocus: boole
 
   return (
     <div ref={root} className="shrink-0 border-b border-line">
-      <div data-jav-ignore="" role="group" aria-label={CAPTURE_BAR_LABEL} aria-busy="true" onKeyDown={onKeyDown} className="flex min-w-0 items-center gap-1 bg-panel p-1.5">
+      <div data-jav-ignore="" role="group" aria-label={CAPTURE_BAR_LABEL} data-capture-embedded="preparing" aria-busy="true" onKeyDown={onKeyDown} className="flex min-w-0 items-center gap-1 bg-panel p-1.5">
         {/* Esqueleto de la dirección: mismo alto y radio que el campo real. */}
         <div aria-hidden className="h-[var(--control-height-md)] min-w-0 flex-1 animate-pulse rounded-[var(--radius-control)] bg-field motion-reduce:animate-none" />
         <Button

@@ -199,6 +199,7 @@ test("cliente: búsqueda solo con texto (sin URL ni buscador), historial validad
 
   const cleared = reduceCapture({ ...open(), history: entries }, { type: "cleared" });
   assert.deepEqual(cleared.history, []);
+  assert.equal(cleared.bar, "hidden");
 });
 
 test("textos del historial: sin esquema, con el tipo en el nombre accesible y hora corta", () => {

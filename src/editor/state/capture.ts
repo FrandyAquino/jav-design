@@ -425,10 +425,11 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
         ...s,
         settings: { remember: e.remember, engine: isSearchEngine(e.engine) ? e.engine : DEFAULT_SEARCH_ENGINE },
         pendingRemember: e.saved && e.browserOpen ? e.remember : e.browserOpen ? s.pendingRemember : null,
+        history: e.saved && s.settings?.remember !== e.remember ? null : s.history,
       };
     case "cleared":
       // Borrar datos también vacía el historial (el servidor lo borra con lo demás).
-      return { ...s, ...IDLE, ...NO_EMBED, browser: "closed", url: null, blocked: null, pendingRemember: null, history: [] };
+      return { ...s, ...IDLE, ...NO_EMBED, bar: "hidden", browser: "closed", url: null, blocked: null, pendingRemember: null, history: [] };
     case "candidateClear":
       return s.picking && (s.candidate?.activeKey ?? s.hoverKey) === e.key ? { ...s, candidate: null, hoverKey: null, hoverLabel: null } : s;
     case "inspectionClear":
@@ -748,6 +749,7 @@ const errorCode = (err: unknown) => (err instanceof CaptureRequestError ? err.co
 
 /** Turno de la última apertura: la respuesta (o el fallo) de una anterior, cerrada o sustituida, no pisa la actual. */
 let openSeq = 0;
+let historySeq = 0;
 
 function requestOpen(): void {
   if (state.browser === "opening" || state.browser === "open") return;
@@ -1076,12 +1078,18 @@ export function setCaptureSuggest(patch: { open?: boolean; active?: number }): v
 /** Pide el historial al servidor (al enfocar «Dirección» o abrir «Historial»). */
 export function loadCaptureHistory(): Promise<void> {
   if (!useEditor.getState().connected) return Promise.resolve();
-  return captureClient.history().then((entries) => dispatch({ type: "history", entries }));
+  const seq = ++historySeq;
+  return captureClient.history().then((entries) => {
+    if (seq === historySeq) dispatch({ type: "history", entries });
+  });
 }
 
 /** Quita una entrada (`id`) o todo el historial (`"all"`). Rechaza con texto fijo. */
 export function deleteCaptureHistory(target: string | "all"): Promise<void> {
-  return captureClient.historyDelete(target).then((entries) => dispatch({ type: "history", entries }));
+  const seq = ++historySeq;
+  return captureClient.historyDelete(target).then((entries) => {
+    if (seq === historySeq) dispatch({ type: "history", entries });
+  });
 }
 
 /** Volver a navegar espera la confirmación nativa antes de liberar un bloqueo. */
@@ -1211,13 +1219,21 @@ export function loadCaptureSettings(): Promise<void> {
 
 /** Ajustes › «Recordar sesiones». Con el navegador abierto vale en la próxima apertura. Rechaza con texto fijo. */
 export function saveCaptureSettings(remember: boolean): Promise<void> {
-  return captureClient.saveSettings(remember).then((reply) => dispatch({ type: "settings", ...reply, saved: true }));
+  return captureClient.saveSettings(remember).then((reply) => {
+    historySeq++;
+    dispatch({ type: "settings", ...reply, saved: true });
+    if (state.embedded) void loadCaptureHistory().catch(() => {});
+  });
 }
 
 /** «Cerrar sesión y borrar datos» (tras la confirmación de dos clics de la UI). Rechaza con texto fijo. */
 export function clearCaptureData(): Promise<void> {
   if (job) cancelCapture();
-  return captureClient.clearData().then(() => dispatch({ type: "cleared" }));
+  return captureClient.clearData().then(() => {
+    openSeq++;
+    historySeq++;
+    dispatch({ type: "cleared" });
+  });
 }
 
 /** El frame llega por `doc:delta` tras `capture:done`: se selecciona y encuadra solo en el documento fijado. */
@@ -1264,6 +1280,8 @@ function onPush(push: CapturePush): void {
   }
   else {
     navSequence++;
+    openSeq++;
+    historySeq++;
     if (state.pageProposal) clearPageProposal();
     dispatch({ type: "disconnected" });
     if (attempt) {
@@ -1301,6 +1319,7 @@ export function resetCaptureForTests(): void {
   proposalTimer = null;
   navSequence++;
   openSeq++;
+  historySeq++;
   pickJob = null;
   viewRects.reset();
   state = INITIAL_CAPTURE_STATE;

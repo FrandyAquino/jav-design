@@ -47,7 +47,7 @@ export function desktopVisitOf(raw: unknown): string | null {
   if (hostAndPath === null || parameters === null || /[\p{Cc}\p{Cf}]/u.test(hostAndPath + parameters)) return null;
   if (sensitive(hostAndPath) || sensitive(parameters)) return null;
   // Proveedores que inician sesión desde la raíz de un subdominio.
-  if (/^(?:accounts|login|id)\./i.test(url.hostname)) return null;
+  if (/^(?:accounts|login|id)\./i.test(url.hostname) || /(?:^|\.)(?:authkit\.app|auth0\.com|okta\.com|login\.microsoftonline\.com)\.?$/i.test(url.hostname)) return null;
   return visit;
 }
 

@@ -1241,7 +1241,7 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
 
     ...barState(
       "capture-history",
-      "Navegador integrado · «Historial»: búsquedas y páginas (más recientes primero, sin https://), hora corta, X para quitar una y «Borrar historial» en dos clics; el pie dice que solo dura la sesión",
+      "Navegador integrado · Historial con búsquedas, páginas, borrado por entrada, confirmación de borrado y aviso de privacidad",
       async (p, NAME) => {
         await p.eval(`(localStorage.removeItem(${JSON.stringify(SLOT_KEY)}), true)`);
         await p.viewport(2100, 1000);
@@ -1259,7 +1259,7 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
         await p.eval(`(() => { const el = [...document.querySelectorAll('[role="dialog"][aria-label="Historial"] button')].find((b) => b.textContent.trim() === "Borrar historial"); if (!el) return false; ${CLICK} return true; })()`);
         await p.wait(150);
         const info = await p.eval<{ confirm: boolean; note: string; rows: string[] }>(`(() => { const d = document.querySelector('[role="dialog"][aria-label="Historial"]'); return { confirm: [...(d?.querySelectorAll("button") ?? [])].some((b) => b.textContent.trim() === "Confirmar borrado"), note: d?.querySelector(".border-t p")?.textContent.trim() ?? "", rows: [...(d?.querySelectorAll("li button[aria-label]") ?? [])].filter((b) => !b.getAttribute("aria-label").startsWith("Quitar")).map((b) => b.getAttribute("aria-label")) }; })()`);
-        expect(NAME, info.confirm && info.note.includes("al cerrar Jav Design") && info.rows[0] === "Búsqueda: pan de masa madre", `panel: ${JSON.stringify(info)}`);
+        expect(NAME, info.confirm && info.note.includes("Recordar sesiones") && info.rows[0] === "Búsqueda: pan de masa madre", `panel: ${JSON.stringify(info)}`);
         expect(NAME, (await log(p)).sent.every((m) => !(m.type === "capture:historyDelete" && m.all)), "el primer clic ya borró");
         notes[NAME] = JSON.stringify(info);
       },
@@ -1558,14 +1558,14 @@ export function statesCapture(ctx: S8Ctx): Record<string, S8State> {
           const sw = await p.eval<{ checked: string | null; tip: string | null } | null>(`(() => { const s = document.querySelector('[data-jav-setting="captureRemember"] [role="switch"]'); return s ? { checked: s.getAttribute("aria-checked"), tip: s.getAttribute("data-tip") ?? s.closest("[data-tip]")?.getAttribute("data-tip") ?? null } : null; })()`);
           expect(name, loaded && sw?.checked === "true", `«Recordar sesiones»: ${JSON.stringify(sw)}`);
           const help = await p.eval<string>(`[...document.querySelectorAll('[data-jav-setting="captureRemember"] p')].map((x) => x.textContent.trim()).join(" | ")`);
-          expect(name, help === "Al apagarlo no se borra lo guardado.", `ayuda: «${help}»`);
+          expect(name, help.includes("Al apagarlo no se borra lo guardado") && help.includes("Cerrar sesión y borrar datos"), `ayuda: «${help}»`);
           // «Recordar sesiones» una sola vez: la etiqueta del Switch, sin título repetido.
           const titles = await p.eval<number>(`[...document.querySelectorAll('[data-jav-setting="captureRemember"] h4, [data-jav-setting="captureRemember"] *')].filter((x) => x.children.length === 0 && x.textContent.trim() === "Recordar sesiones").length`);
           expect(name, titles === 1, `«Recordar sesiones» aparece ${titles} veces`);
           const row = () => p.eval<{ label: string; help: string; status: string }>(`(() => { const r = ${ROW}; return { label: r?.querySelector("button")?.textContent.trim() ?? "", help: r?.querySelector("div p")?.textContent.trim() ?? "", status: r?.querySelector('[role="status"]')?.textContent.trim() ?? "" }; })()`);
           let r = await row();
           expect(name, r.label === "Cerrar sesión y borrar datos", `botón: ${JSON.stringify(r)}`);
-          expect(name, r.help === (step === 1 ? "Borra cookies y sesiones guardadas del navegador de captura. Se cerrará el navegador de captura." : "Borra cookies y sesiones guardadas del navegador de captura."), `ayuda del borrado: «${r.help}»`);
+          expect(name, r.help.includes("Borra cookies, sesiones, búsquedas y visitas guardadas") && r.help.includes("Se cerrará el navegador de captura.") === (step === 1), `ayuda del borrado: «${r.help}»`);
           if (step >= 1) {
             await p.eval(`(() => { const el = ${ROW}?.querySelector("button"); if (!el) return false; ${CLICK} return true; })()`);
             await p.wait(200);

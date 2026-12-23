@@ -157,7 +157,8 @@ export async function checkBrowserSession({ editor, url, openPage, documentReque
   await open();
   const reopened = await readPage();
   assert.deepEqual(reopened, first, "La X debe conservar la pestaña, el documento y la sesión");
-  assert.equal(await editor.eval(`document.querySelector(${JSON.stringify(ADDRESS)}).value`), url);
+  const target = new URL(url);
+  assert.equal(await editor.eval(`document.querySelector(${JSON.stringify(ADDRESS)}).value`), target.host + target.pathname);
 
   const done = await action(PRIMARY, "capture:done");
   assert.ok(typeof done.id === "string" && done.id, "La captura de capas debe devolver la raíz insertada");

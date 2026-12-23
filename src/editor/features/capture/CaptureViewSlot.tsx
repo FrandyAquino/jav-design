@@ -150,7 +150,7 @@ function Slot({ preparing, retry, message, devtools, navigating, url, recents }:
       data-view-hidden={hidden ? "" : undefined}
       data-capture-maximized={maximized ? "" : undefined}
       // Ampliado: cubre paneles y lienzo de la fila (sin desmontarlos); junto al lienzo, a su derecha.
-      className={`@container flex flex-col bg-panel ${maximized ? "absolute inset-0 z-50" : "relative shrink-0 border-l border-line"}`}
+      className={`@container flex animate-fade-in flex-col bg-panel motion-reduce:animate-none ${maximized ? "absolute inset-0 z-50" : "relative shrink-0 border-l border-line"}`}
       style={maximized ? undefined : { width }}
     >
       {preparing ? <CapturePreparingBar onRelease={(hadFocus) => hadFocus && setRestoreAddress(true)} /> : <CaptureDockedBar />}
@@ -167,7 +167,7 @@ function Slot({ preparing, retry, message, devtools, navigating, url, recents }:
         ) : (
         /* Debajo de la vista nativa: solo se ve cuando está oculta (o en el navegador, donde no hay vista). */
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center">
-          {navigating || preparing ? <Loader2 size={16} aria-hidden className="animate-spin text-muted" /> : <AppWindow size={16} aria-hidden className="text-muted" />}
+          {navigating || preparing ? <Loader2 size={16} aria-hidden className="animate-spin text-muted motion-reduce:animate-none" /> : <AppWindow size={16} aria-hidden className="text-muted" />}
           <p className="max-w-full truncate text-[12px] text-muted" data-tip={hidden ? undefined : page?.tip}>
             {message ?? (hidden ? VIEW_HIDDEN_TEXT : navigating ? VIEW_LOADING_TEXT : page?.text ?? VIEW_SLOT_LABEL)}
           </p>

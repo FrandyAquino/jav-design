@@ -295,7 +295,7 @@ export const VIEW_RESIZE_LABEL = "Ancho de la vista de captura";
 export const VIEW_HIDDEN_TEXT = "La vista vuelve al cerrar el menú o el diálogo.";
 export const VIEW_LOADING_TEXT = "Cargando la página…";
 /** Estado de la apertura nativa mientras el lateral espera la fuente del servidor (la barra flotante no se pinta). */
-export const VIEW_OPENING_TEXT = "Abriendo el navegador…";
+export const VIEW_OPENING_TEXT = OPENING_TEXT;
 
 /** Lo que se pinta del navegador de captura: nada, el lateral (ya con vista o reservado), o la barra flotante. */
 export type CapturePresentation = "none" | "preparing" | "docked" | "floating";
@@ -475,7 +475,7 @@ export const HISTORY_CLEAR_CONFIRM = "Confirmar borrado";
  * escritorio se guardan en este equipo las búsquedas y las visitas elegibles (no las de autenticación ni con
  * tokens). Los ajustes pueden no estar cargados al abrir el panel: el texto cubre los dos casos.
  */
-export const HISTORY_RETENTION_NOTE = "Con «Recordar sesiones», el escritorio guarda en este equipo las búsquedas y visitas elegibles; si no, solo esta sesión.";
+export const HISTORY_RETENTION_NOTE = "Con «Recordar sesiones», Jav Design guarda en este equipo las búsquedas y visitas que se pueden recuperar.";
 export const PARENT_LABEL = "Elemento padre";
 export const PARENT_TIP = "Sube al elemento que contiene al elegido";
 export const LOAD_OFFLINE_TEXT = "Sin conexión a internet. Comprueba la red y recarga.";

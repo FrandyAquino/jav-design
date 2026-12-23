@@ -97,6 +97,8 @@ test("descarta rutas sensibles, credenciales, enlaces firmados, búsquedas sensi
     "https://example.test/pagina#access_token=marcador",
     "https://example.test/a/eyJfixture.other.signature",
     "https://accounts.example.test/",
+    "https://fixture.authkit.app/",
+    "https://fixture.auth0.com/",
     "https://example.test/reset-password/abc",
     "file:///Users/persona/proyecto/index.html",
     "jav-local://identidad/index.html",
