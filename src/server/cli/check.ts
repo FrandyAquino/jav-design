@@ -213,17 +213,26 @@ export async function runCheckFile(path: string): Promise<CheckReport> {
   return report;
 }
 
+/** Nombre para el resumen legible: «…» final si el informe lo acortó. */
+const humanName = (r: CheckReport) => `«${r.document?.name ?? ""}${r.document?.nameTruncated ? "…" : ""}»`;
+
+/** Mensaje en una línea de hasta 200 caracteres; «…» solo si se perdió texto (no por normalizar espacios). */
+const humanMessage = (message: string) => {
+  const full = oneLine(message, Number.MAX_SAFE_INTEGER);
+  return full.length > 200 ? `${full.slice(0, 200)}…` : full;
+};
+
 export function renderCheckHuman(r: CheckReport): string {
   const lines: string[] = [];
   if (r.valid && r.problem) {
-    lines.push(`jav check: ${r.problem.message} (${r.problem.code}) · «${r.document?.name ?? ""}»`);
+    lines.push(`jav check: ${r.problem.message} (${r.problem.code}) · ${humanName(r)}`);
   } else if (!r.valid) {
     lines.push(`jav check: NO VÁLIDO (${r.problem?.code}) · ${r.problem?.message ?? ""}`);
   } else {
     const s = r.summary!;
-    lines.push(`jav check: ${r.exitCode === CHECK_EXIT.ok ? "válido" : "válido con errores de auditoría"} · «${r.document?.name ?? ""}» · ${r.document?.pages} página(s), ${s.nodes} capa(s)`);
+    lines.push(`jav check: ${r.exitCode === CHECK_EXIT.ok ? "válido" : "válido con errores de auditoría"} · ${humanName(r)} · ${r.document?.pages} página(s), ${s.nodes} capa(s)`);
     lines.push(`auditoría: ${s.errors} error(es), ${s.warnings} aviso(s), ${s.info} informativo(s)`);
-    for (const f of r.findings ?? []) if (f.severity !== "info") lines.push(`  [${f.severity === "error" ? "error" : "aviso"}] ${f.kind} · ${f.message.length > 200 ? `${oneLine(f.message, 200)}…` : oneLine(f.message, 200)}`);
+    for (const f of r.findings ?? []) if (f.severity !== "info") lines.push(`  [${f.severity === "error" ? "error" : "aviso"}] ${f.kind} · ${humanMessage(f.message)}`);
     if (r.truncated) lines.push(`  … hallazgos recortados (ver --json)`);
   }
   if (r.file) lines.push(`archivo: ${r.file.bytes} bytes, sha256 ${r.file.sha256.slice(0, 16)}… · intacto: ${r.file.unchanged ? "sí" : "NO"}`);

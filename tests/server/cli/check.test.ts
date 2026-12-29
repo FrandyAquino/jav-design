@@ -210,3 +210,27 @@ test("jav check: el resumen legible marca con … los mensajes acortados", () =>
   r.findings = [{ id: "x", kind: "contrast", severity: "error", nodeIds: ["a"], message: "M".repeat(250), suggestion: "" }];
   assert.match(renderCheckHuman(r), /M{200}…/);
 });
+
+test("jav check: el resumen legible marca con … un nombre de documento acortado (auditado y sin auditar)", () => {
+  const long = "N".repeat(200);
+  const doc = clean();
+  doc.name = long;
+  const bytes = Buffer.from(JSON.stringify(doc));
+  assert.match(renderCheckHuman(checkBytes(bytes, sha256(bytes))), new RegExp(`«N{80}…»`));
+  const short = Buffer.from(JSON.stringify(clean()));
+  assert.doesNotMatch(renderCheckHuman(checkBytes(short, sha256(short))).split("\n")[0]!, /…»/);
+  const big = fixture(Array.from({ length: MAX_CHECK_NODES + 1 }, (_, i) => ({ id: `r${i}`, type: "rect", width: 1, height: 1 }) as JavNode));
+  big.name = long;
+  const bigBytes = Buffer.from(JSON.stringify(big));
+  const r = checkBytes(bigBytes, sha256(bigBytes));
+  assert.equal(r.problem?.code, "budget");
+  assert.match(renderCheckHuman(r), new RegExp(`«N{80}…»`));
+});
+
+test("jav check: normalizar espacios de un mensaje no añade …", () => {
+  const bytes = Buffer.from(JSON.stringify(flawed()));
+  const r = checkBytes(bytes, sha256(bytes));
+  r.findings = [{ id: "x", kind: "contrast", severity: "error", nodeIds: ["a"], message: `${"M".repeat(190)}${" ".repeat(30)}fin`, suggestion: "" }];
+  assert.doesNotMatch(renderCheckHuman(r), /…\n/);
+  assert.match(renderCheckHuman(r), /M{190} fin\n/);
+});
