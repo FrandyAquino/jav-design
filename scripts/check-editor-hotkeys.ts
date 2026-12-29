@@ -45,15 +45,21 @@ function fixture(prefix: string): JavDocument {
   return doc;
 }
 
-/** Registra lo que el editor envía por su WebSocket (tipo y documento) sin tocar la app. */
+/**
+ * Registra lo que el editor envía por su WebSocket (tipo, documento, intención y las ops resumidas) y, en la fase de
+ * cada pulsación, si acabó anulada tras todo el despacho. Sin tocar la app.
+ */
 const INIT = `(() => {
   window.__sent = [];
+  window.__keys = [];
   const send = WebSocket.prototype.send;
   WebSocket.prototype.send = function (data) {
     window.__javWs = this;
-    try { const m = JSON.parse(data); window.__sent.push({ type: m.type, docId: m.docId ?? null }); } catch {}
+    try { const m = JSON.parse(data); window.__sent.push({ type: m.type, docId: m.docId ?? null, intent: m.intent ?? null, ops: m.ops ? JSON.stringify(m.ops).slice(0, 4000) : null }); } catch {}
     return send.call(this, data);
   };
+  // En captura (Inicio para la propagación en #root) y leído al terminar el despacho: lo que quedó anulado.
+  addEventListener('keydown', (e) => { const r = { code: e.code, repeat: e.repeat, prevented: false }; window.__keys.push(r); setTimeout(() => { r.prevented = e.defaultPrevented; }); }, true);
 })();`;
 
 // ── Teclado ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -86,20 +92,35 @@ const k = (key: string, code: string, ...mods: ModName[]): Press => ({ key, code
 
 const js = (v: unknown) => JSON.stringify(v);
 const mark = (s: Session) => s.page.evaluate<number>("window.__sent.length");
-const sentSince = (s: Session, from: number) => s.page.evaluate<{ type: string; docId: string | null }[]>(`window.__sent.slice(${from})`);
+interface Sent { type: string; docId: string | null; intent: string | null; ops: string | null }
+const sentSince = (s: Session, from: number) => s.page.evaluate<Sent[]>(`window.__sent.slice(${from})`);
+const keysSince = (s: Session, from: number) => s.page.evaluate<{ code: string; repeat: boolean; prevented: boolean }[]>(`window.__keys.slice(${from})`);
+const keyMark = (s: Session) => s.page.evaluate<number>("window.__keys.length");
+const layerIds = (s: Session) => s.page.evaluate<string[]>(`[...document.querySelectorAll('[role=treeitem]')].map(r => r.dataset.layerId)`);
 const count = async (s: Session, from: number, type: string) => (await sentSince(s, from)).filter((m) => m.type === type).length;
 /** Herramienta activa según la barra (botón suelto o grupo con su herramienta elegida). */
 const tool = (s: Session) => s.page.evaluate<string>(`[...document.querySelectorAll('[role=group][aria-label^="Herramientas"] [aria-pressed="true"]')]
-  .map(b => (b.getAttribute('aria-description') ?? '').replace('Herramienta activa: ', '') || b.getAttribute('aria-label')).join('|')`);
+  .map(b => (b.getAttribute('aria-description') ?? '').replace('Herramienta activa: ', '') || b.getAttribute('aria-label'))
+  .filter(t => !/^(Persona|Seguir)/.test(t ?? '')).join('|')`);
 const selection = (s: Session) => s.page.evaluate<string[]>(`[...document.querySelectorAll('[role=treeitem][aria-selected="true"]')].map(r => r.dataset.layerId)`);
 const zoom = (s: Session) => s.page.evaluate<string>(`document.querySelector('[role=group][aria-label="Zoom"] button[aria-label^="Zoom "]')?.textContent ?? ''`);
 const visible = (s: Session, sel: string) => s.page.evaluate<boolean>(`(() => { const e = document.querySelector(${js(sel)}); return !!e && e.getClientRects().length > 0 && !e.closest('[hidden]'); })()`);
 const pageName = (s: Session) => s.page.evaluate<string>(`document.querySelector('[data-jav-world]')?.closest('[data-page-id]')?.dataset.pageId ?? [...document.querySelectorAll('[role=treeitem]')].map(r => r.dataset.layerId).join(',')`);
 
+/**
+ * Selecciona por el árbol de Capas con una interacción por fila (cada clic en su propio fotograma, esperando a que
+ * la fila esté pintada y elegida). Si la selección no llega a ser exactamente `ids`, la corrida falla.
+ */
 async function select(s: Session, ...ids: string[]) {
-  await s.page.evaluate(`(() => { const rows = ${js(ids)}.map(id => document.querySelector('[role="treeitem"][data-layer-id=' + JSON.stringify(id) + ']'));
-    rows.forEach((r, i) => r?.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: i > 0 }))); })()`);
-  await until(async () => js((await selection(s)).sort()) === js([...ids].sort()) || null, 5000).catch(() => undefined);
+  for (const [i, id] of ids.entries()) {
+    const row = `document.querySelector('[role="treeitem"][data-layer-id=' + ${js(js(id))} + ']')`;
+    if (!(await waitFor(s, `!!${row}`, 5000))) throw new Error(`select: no hay fila para ${id}`);
+    await s.page.evaluate(`${row}.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: ${i > 0} })), true`);
+    await frames(s, 2);
+    const want = js(ids.slice(0, i + 1).sort());
+    const ok = await waitFor(s, `JSON.stringify([...document.querySelectorAll('[role=treeitem][aria-selected="true"]')].map(r => r.dataset.layerId).sort()) === ${js(want)}`, 5000);
+    if (!ok) throw new Error(`select: se esperaba ${want} y hay ${js(await selection(s))}`);
+  }
   // Fuera del árbol: el foco en una fila no debe decidir la prueba (salvo cuando se prueba a propósito).
   await s.page.evaluate("document.activeElement?.blur(), document.body.focus()");
 }
@@ -122,14 +143,24 @@ async function settle(s: Session) {
   await new Promise((r) => setTimeout(r, 120));
 }
 
-/** Pulsa y cuenta mensajes de `type` (exactamente `n`). */
-async function sends(s: Session, name: string, p: Press, type: string, n: number) {
+interface OpExpect { intent?: RegExp; ids?: string[] }
+/** Pulsa y cuenta mensajes de `type` (exactamente `n`); con `want`, el lote es el esperado (intención y capas). */
+async function sends(s: Session, name: string, p: Press, type: string, n: number, want?: OpExpect) {
   const from = await mark(s);
   await press(s, p);
   await settle(s);
-  const got = await count(s, from, type);
-  check(`${name}: ${n} × «${type}»`, got === n, { got, sent: await sentSince(s, from) });
+  const got = (await sentSince(s, from)).filter((m) => m.type === type);
+  const op = got[0];
+  const okOp = !want || (!!op && (!want.intent || want.intent.test(op.intent ?? "")) && (want.ids ?? []).every((id) => (op.ops ?? "").includes(JSON.stringify(id))));
+  check(`${name}: ${n} × «${type}»${want ? " con el lote esperado" : ""}`, got.length === n && okOp, { n: got.length, sent: got.map((m) => ({ intent: m.intent, ops: m.ops?.slice(0, 300) })) });
 }
+/** Deshace y espera a que el documento confirmado vuelva al estado pedido (no un tiempo fijo). */
+async function undoUntil(s: Session, expr: string, name: string) {
+  await press(s, k("z", "KeyZ", "meta"));
+  if (!(await waitFor(s, expr, 8000))) throw new Error(`deshacer «${name}»: el documento no volvió a su estado`);
+}
+const hasLayer = (id: string) => `!!document.querySelector('[role=treeitem][data-layer-id=${js(id)}]')`;
+const rootsAre = (ids: string[]) => `(() => { const r = [...document.querySelectorAll('[role=treeitem][aria-level="1"]')].map(e => e.dataset.layerId); return ${js(ids)}.every(id => r.includes(id)); })()`;
 
 // ── Corrida ─────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -175,65 +206,88 @@ try {
   await press(s, k("Escape", "Escape"));
   await settle(s);
 
-  // ── Edición: una pulsación = un lote ──
+  // ── Edición: una pulsación = un lote, y el lote correcto ──
+  const nLayers = async () => (await layerIds(s)).length;
+  const layersAre = (n: number) => `document.querySelectorAll('[role=treeitem]').length === ${n}`;
+  const base = await nLayers();
   await select(s, "hk-c");
-  await sends(s, "⌘D duplica", k("d", "KeyD", "meta"), "ops", 1);
-  await sends(s, "⌘D mantenido (5 repeticiones) duplica una vez", { ...k("d", "KeyD", "meta"), repeats: 5 }, "ops", 1);
-  await sends(s, "Ctrl+D también duplica («⌘ o Ctrl»)", k("d", "KeyD", "ctrl"), "ops", 1);
+  await sends(s, "⌘D duplica", k("d", "KeyD", "meta"), "ops", 1, { intent: /Duplicar/, ids: ["hk-c"] });
+  await waitFor(s, layersAre(base + 1), 8000);
+  await sends(s, "⌘D mantenido (5 repeticiones) duplica una vez", { ...k("d", "KeyD", "meta"), repeats: 5 }, "ops", 1, { intent: /Duplicar/ });
+  {
+    const kf = await keyMark(s);
+    await press(s, { ...k("d", "KeyD", "meta"), repeats: 2 });
+    const held = (await keysSince(s, kf)).filter((e) => e.code === "KeyD").map((e) => e.prevented);
+    check("⌘D mantenido: cada repetición queda anulada (el navegador no recibe ⌘D)", js(held) === js([true, true, true]), held);
+  }
+  await waitFor(s, layersAre(base + 3), 8000);
+  await sends(s, "Ctrl+D también duplica («⌘ o Ctrl»)", k("d", "KeyD", "ctrl"), "ops", 1, { intent: /Duplicar/ });
   await sends(s, "⇧⌘D (modificador de más) no duplica", k("D", "KeyD", "meta", "shift"), "ops", 0);
   const doc1 = await docOf();
+  await waitFor(s, layersAre(base + 4), 8000);
   {
     const from = await mark(s);
-    await press(s, k("z", "KeyZ", "meta"));
-    await settle(s);
+    await undoUntil(s, layersAre(base + 3), "duplicar");
     const undos = (await sentSince(s, from)).filter((m) => m.type === "undo");
     check("⌘Z deshace una vez con la identidad del documento visible", undos.length === 1 && undos[0]!.docId === doc1, undos);
   }
   await sends(s, "Ctrl+Z también deshace", k("z", "KeyZ", "ctrl"), "undo", 1);
+  check("… y el documento confirma el deshacer", await waitFor(s, layersAre(base + 2), 8000));
   await sends(s, "⇧⌘Z rehace", k("Z", "KeyZ", "meta", "shift"), "redo", 1);
+  check("… y el documento confirma el rehacer", await waitFor(s, layersAre(base + 3), 8000));
   await sends(s, "⌘Y rehace", k("y", "KeyY", "meta"), "redo", 1);
-  await sends(s, "⌘Z mantenido repite (historial)", { ...k("z", "KeyZ", "meta"), repeats: 2 }, "undo", 3);
+  check("… y el documento confirma el rehacer", await waitFor(s, layersAre(base + 4), 8000));
+  await sends(s, "⌘Z mantenido repite (historial)", { ...k("z", "KeyZ", "meta"), repeats: 3 }, "undo", 4);
+  check("… y el documento vuelve al estado inicial", await waitFor(s, layersAre(base), 8000));
   await select(s, "hk-d");
-  await sends(s, "→ mueve la selección", k("ArrowRight", "ArrowRight"), "ops", 1);
+  await sends(s, "→ mueve la selección", k("ArrowRight", "ArrowRight"), "ops", 1, { ids: ["hk-d"] });
   await sends(s, "→ mantenida repite (3 repeticiones = 4 lotes)", { ...k("ArrowRight", "ArrowRight"), repeats: 3 }, "ops", 4);
-  await sends(s, "⇧→ mueve con paso mayor", k("ArrowRight", "ArrowRight", "shift"), "ops", 1);
-  await sends(s, "⇧H voltea", k("H", "KeyH", "shift"), "ops", 1);
-  await sends(s, "⇧V voltea", k("V", "KeyV", "shift"), "ops", 1);
-  await sends(s, "⌘] sube una capa", k("]", "BracketRight", "meta"), "ops", 1);
-  await sends(s, "⌥⌘[ envía al fondo", k("“", "BracketLeft", "meta", "alt"), "ops", 1);
-  await sends(s, "⇧⌘H oculta", k("H", "KeyH", "meta", "shift"), "ops", 1);
-  await sends(s, "⇧⌘H otra vez muestra", k("H", "KeyH", "meta", "shift"), "ops", 1);
-  await sends(s, "⇧⌘L bloquea", k("L", "KeyL", "meta", "shift"), "ops", 1);
-  await sends(s, "⇧⌘L desbloquea", k("L", "KeyL", "meta", "shift"), "ops", 1);
+  await sends(s, "⇧→ mueve con paso mayor", k("ArrowRight", "ArrowRight", "shift"), "ops", 1, { ids: ["hk-d"] });
+  await sends(s, "⇧H voltea", k("H", "KeyH", "shift"), "ops", 1, { ids: ["hk-d"] });
+  await sends(s, "⇧V voltea", k("V", "KeyV", "shift"), "ops", 1, { ids: ["hk-d"] });
+  await sends(s, "⌘] sube una capa", k("]", "BracketRight", "meta"), "ops", 1, { intent: /Ordenar/ });
+  await sends(s, "⌥⌘[ envía al fondo", k("“", "BracketLeft", "meta", "alt"), "ops", 1, { intent: /Ordenar/ });
+  await sends(s, "⇧⌘H oculta", k("H", "KeyH", "meta", "shift"), "ops", 1, { ids: ["hk-d"] });
+  await sends(s, "⇧⌘H otra vez muestra", k("H", "KeyH", "meta", "shift"), "ops", 1, { ids: ["hk-d"] });
+  await sends(s, "⇧⌘L bloquea", k("L", "KeyL", "meta", "shift"), "ops", 1, { ids: ["hk-d"] });
+  await sends(s, "⇧⌘L desbloquea", k("L", "KeyL", "meta", "shift"), "ops", 1, { ids: ["hk-d"] });
   await select(s, "hk-c", "hk-d");
-  await sends(s, "⌘G agrupa", k("g", "KeyG", "meta"), "ops", 1);
+  await sends(s, "⌘G agrupa c y d", k("g", "KeyG", "meta"), "ops", 1, { ids: ["hk-c", "hk-d"] });
+  check("… el documento tiene c y d dentro de un grupo nuevo", await waitFor(s, `!${rootsAre(["hk-c"])} && !${rootsAre(["hk-d"])}`, 8000));
   await sends(s, "⇧⌘G desagrupa", k("G", "KeyG", "meta", "shift"), "ops", 1);
+  check("… c y d vuelven a la raíz", await waitFor(s, rootsAre(["hk-c", "hk-d"]), 8000));
   await select(s, "hk-c", "hk-d");
-  await sends(s, "⌥⌘G envuelve en frame (mantenido: una vez)", { ...k("©", "KeyG", "meta", "alt"), repeats: 3 }, "ops", 1);
-  await press(s, k("z", "KeyZ", "meta"));
+  await sends(s, "⌥⌘G envuelve en frame (mantenido: una vez)", { ...k("©", "KeyG", "meta", "alt"), repeats: 3 }, "ops", 1, { ids: ["hk-c", "hk-d"] });
+  await waitFor(s, `!${rootsAre(["hk-c"])}`, 8000);
+  await undoUntil(s, rootsAre(["hk-c", "hk-d"]), "envolver");
   await select(s, "hk-c", "hk-d");
-  await sends(s, "⌥⇧U une la selección", k("Dead", "KeyU", "alt", "shift"), "ops", 1);
-  await press(s, k("z", "KeyZ", "meta"));
+  await sends(s, "⌥⇧U une la selección", k("Dead", "KeyU", "alt", "shift"), "ops", 1, { ids: ["hk-c", "hk-d"] });
+  await waitFor(s, `!${hasLayer("hk-d")}`, 8000);
+  await undoUntil(s, `${hasLayer("hk-c")} && ${hasLayer("hk-d")}`, "unir");
   await select(s, "hk-c");
-  await sends(s, "⌘E convierte en trazado", k("e", "KeyE", "meta"), "ops", 1);
-  await press(s, k("z", "KeyZ", "meta"));
+  await sends(s, "⌘E convierte en trazado", k("e", "KeyE", "meta"), "ops", 1, { intent: /trazado/, ids: ["hk-c"] });
+  await settle(s);
+  await undoUntil(s, hasLayer("hk-c"), "convertir en trazado");
   await select(s, "hk-f1");
-  await sends(s, "⌥⌘K crea componente (mejora: ⌥K escribe «˚» en Mac)", k("˚", "KeyK", "meta", "alt"), "ops", 1);
-  await press(s, k("z", "KeyZ", "meta"));
+  await sends(s, "⌥⌘K crea componente (mejora: ⌥K escribe «˚» en Mac)", k("˚", "KeyK", "meta", "alt"), "ops", 1, { intent: /Crear componente/, ids: ["hk-f1"] });
+  await settle(s);
+  await undoUntil(s, hasLayer("hk-f1"), "crear componente");
   await select(s, "hk-c", "hk-d");
-  await sends(s, "⌃⌘M usa como máscara", k("m", "KeyM", "ctrl", "meta"), "ops", 1);
-  await press(s, k("z", "KeyZ", "meta"));
+  await sends(s, "⌃⌘M usa como máscara", k("m", "KeyM", "ctrl", "meta"), "ops", 1, { ids: ["hk-c", "hk-d"] });
+  await waitFor(s, `!${rootsAre(["hk-c"])}`, 8000);
+  await undoUntil(s, rootsAre(["hk-c", "hk-d"]), "máscara");
   await select(s, "hk-c");
   await press(s, k("F2", "F2"));
   check("F2 renombra la capa (campo de nombre)", await waitFor(s, `document.activeElement?.tagName === 'INPUT'`));
   await press(s, k("Escape", "Escape"));
   await select(s, "hk-d");
-  await sends(s, "Supr borra", k("Delete", "Delete"), "ops", 1);
-  await press(s, k("z", "KeyZ", "meta"));
+  await sends(s, "Supr borra d", k("Delete", "Delete"), "ops", 1, { intent: /Borrar/, ids: ["hk-d"] });
+  await waitFor(s, `!${hasLayer("hk-d")}`, 8000);
+  await undoUntil(s, hasLayer("hk-d"), "borrar");
   await select(s, "hk-d");
-  await sends(s, "⌫ mantenido borra una vez", { ...k("Backspace", "Backspace"), repeats: 4 }, "ops", 1);
-  await press(s, k("z", "KeyZ", "meta"));
-  await settle(s);
+  await sends(s, "⌫ mantenido borra una vez", { ...k("Backspace", "Backspace"), repeats: 4 }, "ops", 1, { intent: /Borrar/, ids: ["hk-d"] });
+  await waitFor(s, `!${hasLayer("hk-d")}`, 8000);
+  await undoUntil(s, hasLayer("hk-d"), "borrar");
 
   // ── Perder el foco con una tecla pulsada ──
   await select(s, "hk-d");
@@ -241,15 +295,46 @@ try {
     const from = await mark(s);
     await press(s, { ...k("Backspace", "Backspace"), up: false });
     await s.page.evaluate("window.dispatchEvent(new Event('blur')), window.dispatchEvent(new Event('focus')), true");
-    await settle(s);
-    await press(s, k("z", "KeyZ", "meta"));
+    await waitFor(s, `!${hasLayer("hk-d")}`, 8000);
+    await undoUntil(s, hasLayer("hk-d"), "borrar tras perder el foco");
     await select(s, "hk-d");
     await press(s, k("Backspace", "Backspace"));
     await settle(s);
     const ops = (await sentSince(s, from)).filter((m) => m.type === "ops").length;
     check("⌫ pulsado sin soltar, pérdida de foco y otra pulsación: dos borrados (la segunda no se pierde)", ops === 2, { ops });
-    await press(s, k("z", "KeyZ", "meta"));
+    await waitFor(s, `!${hasLayer("hk-d")}`, 8000);
+    await undoUntil(s, hasLayer("hk-d"), "borrar");
   }
+
+  // ── Tecla mantenida al cambiar de contexto: una repetición nunca ejecuta un comando «once» ──
+  const heldAcross = async (name: string, p: Press, before: () => Promise<void>, transition: () => Promise<void>) => {
+    await before();
+    const mods = (p.mods ?? []).reduce((m, n) => m | MOD[n], 0);
+    const baseKey = { key: p.key, code: p.code, modifiers: mods, windowsVirtualKeyCode: vk(p.code) };
+    await s.page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...baseKey });
+    await frames(s);
+    await transition();
+    await settle(s);
+    const from = await mark(s);
+    const kf = await keyMark(s);
+    for (let i = 0; i < 3; i++) await s.page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...baseKey, autoRepeat: true });
+    await s.page.send("Input.dispatchKeyEvent", { type: "keyUp", ...baseKey });
+    await settle(s);
+    const ops = (await sentSince(s, from)).filter((m) => m.type === "ops");
+    const reps = (await keysSince(s, kf)).filter((e) => e.code === p.code && e.repeat).map((e) => e.prevented);
+    check(`${name}: las repeticiones no ejecutan nada y quedan anuladas`, ops.length === 0 && reps.length === 3 && reps.every(Boolean), { ops: ops.map((m) => m.intent), reps });
+  };
+  await heldAcross("Supr mantenido de Interactuar a Seleccionar (marco elegido)", k("Delete", "Delete"),
+    async () => { await select(s, "hk-f1"); await press(s, k("i", "KeyI")); },
+    async () => { await press(s, k("v", "KeyV")); });
+  check("… y el marco sigue ahí", await waitFor(s, hasLayer("hk-f1"), 2000));
+  await heldAcross("⌘D mantenido al cerrar un modal", k("d", "KeyD", "meta"),
+    async () => { await select(s, "hk-c"); await press(s, k("?", "Slash", "shift")); await waitFor(s, `!!document.querySelector('[role=dialog][aria-modal="true"]')`); },
+    async () => { await closeLayers(s); });
+  await heldAcross("⌘G mantenido al volver de Inicio", k("g", "KeyG", "meta"),
+    async () => { await select(s, "hk-c", "hk-d"); await s.page.evaluate(`document.querySelector('[data-jav-home-trigger]').click()`); await waitFor(s, `!!document.querySelector('[data-jav-home]')`, 15_000); },
+    async () => { await press(s, k("Escape", "Escape")); await press(s, k("Escape", "Escape")); await waitFor(s, `!document.querySelector('[data-jav-home]')`, 5000); });
+  await settle(s);
 
   // ── Vista ──
   await press(s, k("0", "Digit0", "meta"));
@@ -287,10 +372,14 @@ try {
   check("⇧R alterna las reglas una vez", (await visible(s, "[data-jav-rulers]")) !== rulers);
   await press(s, k("R", "KeyR", "shift"));
   check("⇧R otra vez las devuelve", (await visible(s, "[data-jav-rulers]")) === rulers);
-  const snapBefore = await s.page.evaluate<number>("window.__sent.length");
+  // Ajuste a píxeles: el estado se guarda en `jav.canvas.pixel`; mantenida (3 repeticiones) alterna una sola vez.
+  const snap = () => s.page.evaluate<string | null>(`localStorage.getItem('jav.canvas.pixel')`);
+  const snap0 = await snap();
+  await press(s, { ...k("'", "Quote", "meta"), repeats: 3 });
+  const snap1 = await snap();
+  check("⌘' mantenido alterna el ajuste a píxeles una vez", snap1 !== null && snap1 !== snap0, { snap0, snap1 });
   await press(s, k("'", "Quote", "meta"));
-  await press(s, k("'", "Quote", "meta"));
-  check("⌘' alterna el ajuste a píxeles sin errores", (await s.page.evaluate<number>("window.__sent.length")) >= snapBefore);
+  check("⌘' otra vez lo devuelve", (await snap()) === (snap0 ?? (snap1 === "1" ? "0" : "1")), { snap0, now: await snap() });
   const pageBefore = await pageName(s);
   await press(s, k("PageDown", "PageDown"));
   await settle(s);
@@ -389,12 +478,31 @@ try {
     await settle(s);
     const sent = (await sentSince(s, from)).filter((m) => m.type === "ops" || m.type === "undo");
     check("con Inicio encima, ningún atajo del editor retenido llega al documento", sent.length === 0, sent);
-    await press(s, { ...k("k", "KeyK", "meta"), repeats: 2 });
+    {
+      const kf = await keyMark(s);
+      await press(s, { ...k("k", "KeyK", "meta"), repeats: 2 });
+      const held = (await keysSince(s, kf)).filter((e) => e.code === "KeyK").map((e) => e.prevented);
+      check("Inicio: ⌘K mantenido queda anulado en cada repetición", js(held) === js([true, true, true]), held);
+    }
     check("Inicio: ⌘K activa la búsqueda", await waitFor(s, `document.activeElement?.closest('[data-jav-home]') && (document.activeElement.tagName === 'INPUT' || !!document.querySelector('[data-jav-home] [role=listbox], [data-jav-home] [role=combobox]'))`));
     await press(s, k("Escape", "Escape"));
     await press(s, k("Escape", "Escape"));
     await press(s, k("Escape", "Escape"));
     check("Escape por pasos cierra Inicio", await waitFor(s, `!document.querySelector('[data-jav-home]')`, 5000));
+  }
+  // ⌘N y ⌘O mantenidos en Inicio: una acción, todas las repeticiones anuladas (ni ventana ni «Abrir» del navegador).
+  await s.page.send("Page.setInterceptFileChooserDialog", { enabled: true });
+  for (const [key, code, name] of [["n", "KeyN", "⌘N"], ["o", "KeyO", "⌘O"]] as const) {
+    await s.page.evaluate(`document.querySelector('[data-jav-home-trigger]').click()`);
+    if (!(await waitFor(s, `!!document.querySelector('[data-jav-home]')`, 15_000))) throw new Error("Inicio no se abre");
+    await settle(s);
+    await s.page.evaluate(`document.querySelector('[data-jav-home]').focus(), true`);
+    const kf = await keyMark(s);
+    await press(s, { ...k(key, code, "meta"), repeats: 2 });
+    const held = (await keysSince(s, kf)).filter((e) => e.code === code).map((e) => e.prevented);
+    check(`Inicio: ${name} mantenido queda anulado en cada repetición`, js(held) === js([true, true, true]), held);
+    for (let i = 0; i < 4 && await s.page.evaluate<boolean>(`!!document.querySelector('[data-jav-home]')`); i++) { await press(s, k("Escape", "Escape")); await new Promise((r) => setTimeout(r, 200)); }
+    if (!(await waitFor(s, `!document.querySelector('[data-jav-home]')`, 5000))) throw new Error("Inicio no se cierra");
   }
   await settle(s);
   await press(s, k("r", "KeyR"));
@@ -451,6 +559,12 @@ try {
     await press(s, k("r", "KeyR"));
     check("otro documento: las herramientas siguen", (await tool(s)).includes("Rectángulo"));
     await press(s, k("v", "KeyV"));
+    // Vuelta al primero con ⌘G pulsado; ya en él se eligen dos capas sin soltar: las repeticiones no agrupan.
+    await heldAcross("⌘G mantenido durante un cambio de documento", k("g", "KeyG", "meta"), async () => {}, async () => {
+      await s.page.evaluate(`window.__javWs.send(JSON.stringify({ type: "open", id: "hk" })), true`);
+      if (!(await waitFor(s, hasLayer("hk-c"), 15_000))) throw new Error("no vuelve al primer documento");
+      await select(s, "hk-c", "hk-d");
+    });
   }
 
   check("sin errores de JavaScript en la página", s.page.errors.length === 0, s.page.errors);

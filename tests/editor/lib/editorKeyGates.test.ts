@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { matchesKeyboardEvent } from "@tanstack/react-hotkeys";
-import type { CommandId } from "../../../src/core/keyboard/commands.ts";
+import { keyboardCommand, type CommandId } from "../../../src/core/keyboard/commands.ts";
 import type { KeyPlatform } from "../../../src/core/keyboard/types.ts";
 import { backKeys, frontKeys } from "../../../src/editor/lib/arrangeKeys.ts";
 import { enabledWithTool } from "../../../src/editor/lib/editorKeyGates.ts";
@@ -23,7 +23,7 @@ function fires(event: KeyboardEvent, platform: KeyPlatform = "mac", tool = "sele
 }
 const us = (code: string, mods: Mods = {}, platform: KeyPlatform = "mac") => usEvent(code, mods, platform);
 const raw = (spec: KeySpec) => keyEvent(spec);
-const repeatsOnce = (id: CommandId) => hotkeyDeclaration(id, "mac").options.requireReset === true;
+const repeatsOnce = (id: CommandId) => keyboardCommand(id).repeat === "once";
 
 test("Interactuar: salir, ayuda, herramientas, historial, zoom, páginas y paneles siguen valiendo", () => {
   for (const [e, label] of [

@@ -5,7 +5,7 @@ import { manageDocument, openDocument } from "../../services/net.ts";
 import { importDocumentFiles, isImportingDocuments, onImportingDocuments } from "../../state/importDocuments.ts";
 import { getRecentDocuments, subscribeRecentDocuments } from "../../state/recentDocuments.ts";
 import { useEditor } from "../../state/store.ts";
-import { commandKeyHandler, type CommandAction } from "../../state/appHotkeys.ts";
+import { commandKeyHandler } from "../../state/appHotkeys.ts";
 import { keyPlatform } from "../../lib/keyboardScope.ts";
 import { NewDocumentButton } from "../documents/NewDocument.tsx";
 import { Button } from "../../ui/arc/button/button.tsx";
@@ -297,23 +297,25 @@ export default function Home({ onClose, onOpenLibraries }: { onClose: () => void
   const popoverOwns = (target: EventTarget | null) =>
     (target instanceof Element && !!target.closest(".jav-popover")) || !!root.current?.querySelector('.jav-popover[data-state="open"], dialog[open]');
   /** Atajos de Inicio (ámbito `home` del registro), despachados desde `onKeyDown` (`commandKeyHandler`). `false` = la tecla sigue su camino. */
-  const homeAction = (run: () => void): CommandAction => (event) => {
-    if (event.isComposing || popoverOwns(event.target)) return false;
-    run();
+  /** Teclas que no son de Inicio aunque coincidan: IME, un popover o diálogo propio, ⌘I fuera de Sistemas. */
+  const notHome = (event: globalThis.KeyboardEvent, id: string) => {
+    if (event.isComposing) return true;
+    if (id === "home.escape") return false; // su escalonado decide (la preparación va antes que los popovers)
+    if (id === "home.importSystems" && view !== "systems") return true;
+    return popoverOwns(event.target);
   };
   const homeKeys = commandKeyHandler({
-    "home.search": homeAction(activateSearch),
-    "home.newDocument": homeAction(newProject),
-    "home.import": homeAction(importFiles),
-    "home.importSystems": (event) => (view === "systems" ? homeAction(importFiles)(event) : false),
+    "home.search": activateSearch,
+    "home.newDocument": newProject,
+    "home.import": importFiles,
+    "home.importSystems": importFiles,
     // Escalonado: la preparación del proyecto nuevo → la búsqueda. Cerrar Inicio es la última capa (`onKeyDown`).
     "home.escape": (event) => {
-      if (event.isComposing) return false;
       if (preparing) { setCreatedId(null); search.current?.focus(); return; }
       if (popoverOwns(event.target) || !timeline || busy || !(input || lookup.palette)) return false;
       clearSearch();
     },
-  }, HOME_PLATFORM);
+  }, HOME_PLATFORM, { guard: notHome });
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.defaultPrevented || event.nativeEvent.isComposing) return;
     if (homeKeys(event.nativeEvent) && event.nativeEvent.defaultPrevented) return;
