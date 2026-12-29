@@ -935,7 +935,9 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
       case "ops": {
         const ref = typeof msg.ref === 'string' ? refOf(msg.ref) : undefined;
         try {
-        if (msg.docId !== undefined && msg.docId !== store.active) throw new Error("Cambió el documento. Vuelve a preparar la inserción.");
+        // #15: el documento que muestra la ventana es obligatorio. Los documentos en blanco comparten id de página,
+        // así que sin él un lote retrasado se resolvería contra el activo que otra ventana eligió.
+        if (typeof msg.docId !== "string" || msg.docId !== store.active) throw new Error("Cambió el documento. Vuelve a preparar la inserción.");
         // Sin `page`, la activa (la que resuelve rpc.batch).
         const result = await rpc.batch({
           docId: store.active,

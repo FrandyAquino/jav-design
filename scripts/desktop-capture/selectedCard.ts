@@ -238,7 +238,7 @@ export async function checkSelectedCard({ editor, openGuest, navigate, origin, d
   if (qualification && !fullPage) {
     // La tarjeta usa la fuente propia. El control negativo solicita Inter en una edición reversible.
     await editor.eval(`window.__f4.ws.send(${JSON.stringify(JSON.stringify({
-      type: "ops", ops: [{ op: "update", id: title.id, props: { fontFamily: "Inter" } }],
+      type: "ops", docId, ops: [{ op: "update", id: title.id, props: { fontFamily: "Inter" } }],
     }))}); true`);
     await confirm();
     await rename(fontSheet, fontSheet + ".disabled");
@@ -256,7 +256,7 @@ export async function checkSelectedCard({ editor, openGuest, navigate, origin, d
     await confirm();
   }
   const downloadMark = (await downloadRequests()).length;
-  const edit = { type: "ops", ops: [{ op: "update", id: title.id, props: { text: "Plan editado" } }, { op: "update", id: rootId, props: { width: 333 } }] };
+  const edit = { type: "ops", docId, ops: [{ op: "update", id: title.id, props: { text: "Plan editado" } }, { op: "update", id: rootId, props: { width: 333 } }] };
   // Mismo socket y mismo turno: la barrera de descarga tiene que esperar estas ediciones.
   await editor.eval(`window.__f4.ws.send(${JSON.stringify(JSON.stringify(edit))}); (${download}).click(); true`);
   await waitFor("descarga de index.html", async () => {

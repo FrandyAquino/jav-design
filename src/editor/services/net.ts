@@ -270,7 +270,9 @@ export const sendOps = (ops: Op[], intent?: string, variables?: Record<string, V
     }); } catch(error){showError(String(error));return;}
   }
   const page = target?.page ?? state.pageId;
-  send({ type: "ops", ops, intent, ...(target ? { docId: target.docId } : {}), ...(page ? { page } : {}), ...(variables ? { variables } : {}) });
+  // #15: siempre el documento que muestra la ventana; el servidor rechaza un lote sin él.
+  const docId = target?.docId ?? state.docId;
+  send({ type: "ops", ops, intent, ...(docId ? { docId } : {}), ...(page ? { page } : {}), ...(variables ? { variables } : {}) });
 };
 
 /** Guardados explícitos: el borrador solo se cierra tras el commit confirmado. */
@@ -287,10 +289,10 @@ export function sendConfirmedOps(input: { docId: string; page: string; ops: Op[]
  * documentos (T6); el servidor vuelve a validarlo todo (`applyOps` + zod + `applyVariablesPatch`).
  */
 export const sendOpsPatch = (ops: Op[], intent: string, patch: { variables?: Record<string, Variable>; themes?: Record<string, ThemeAxisInput> }) => {
-  const page = useEditor.getState().pageId;
+  const { docId, pageId: page } = useEditor.getState();
   const variables = patch.variables && Object.keys(patch.variables).length ? patch.variables : undefined;
   const themes = patch.themes && Object.keys(patch.themes).length ? patch.themes : undefined;
-  send({ type: "ops", ops, intent, ...(page ? { page } : {}), ...(variables ? { variables } : {}), ...(themes ? { themes } : {}) });
+  send({ type: "ops", ops, intent, ...(docId ? { docId } : {}), ...(page ? { page } : {}), ...(variables ? { variables } : {}), ...(themes ? { themes } : {}) });
 };
 /** Cuánto se espera el eco `{type:"page"}` de un cambio de página local antes de volver a aceptar la del servidor. */
 const PAGE_ECHO_MS = 2000;
