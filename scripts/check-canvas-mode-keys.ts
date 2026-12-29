@@ -432,6 +432,38 @@ async function quiet(name: string, from: number, leak: number, key: string) {
   check(name, !sent.length && !leaked.length, { sent, leaked });
 }
 
+/**
+ * Empujón del EDITOR con repeticiones que llegan juntas (hilo principal ocupado o repetición rápida del sistema):
+ * cada pulsación mueve 1 px aunque el documento aún no haya confirmado la anterior, y cada ⌘Z deshace exactamente una.
+ */
+async function editorNudgeBurst() {
+  await select(s, "hm-path");
+  const base = await pathPoints("hm-path");
+  const from = await mark(s);
+  // Pulsación y 3 repeticiones en el mismo instante: sin esperar fotogramas ni ecos entre ellas.
+  await s.page.evaluate(`(() => {
+    const fire = (repeat) => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', code: 'ArrowRight', repeat, bubbles: true, cancelable: true }));
+    document.body.focus(); fire(false); fire(true); fire(true); fire(true);
+    document.body.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowRight', code: 'ArrowRight', bubbles: true }));
+    return true;
+  })()`);
+  await settle(s);
+  const ops = await count(s, from, "ops");
+  check("empujón en ráfaga: 4 pulsaciones sin eco = 4 lotes y 4 px (ninguna se pierde)", ops === 4 && await geometryIs("hm-path", shifted(base, 4)), { ops, base, now: await pathPoints("hm-path") });
+  const steps: number[] = [];
+  for (let i = 0; i < 4; i++) {
+    await press(s, k("z", "KeyZ", "meta"));
+    await geometryIs("hm-path", shifted(base, 3 - i), 3000);
+    steps.push((await pathPoints("hm-path"))[0]!.x - base[0]!.x);
+  }
+  check("empujón en ráfaga: cada ⌘Z deshace exactamente 1 px (3, 2, 1, 0)", js(steps) === js([3, 2, 1, 0]), { steps });
+  // Justo después (dentro del plazo de los ecos): una pulsación nueva parte de donde dejó el último ⌘Z.
+  await press(s, k("ArrowRight", "ArrowRight"));
+  check("empujón tras deshacer la ráfaga: 1 px desde la posición deshecha (lo pendiente no revive)", await geometryIs("hm-path", shifted(base, 1)), { base, now: await pathPoints("hm-path") });
+  await press(s, k("z", "KeyZ", "meta"));
+  await geometryIs("hm-path", base);
+}
+
 async function heldKeys() {
   await s.page.evaluate("document.activeElement?.blur(), document.body.focus(), true");
   await press(s, k("v", "KeyV"));
@@ -690,6 +722,7 @@ try {
   await s.open(INIT);
   await settle(s);
   await canvasModes();
+  await editorNudgeBurst();
   await heldKeys();
   check("sin errores de JavaScript en la página", s.page.errors.length === 0, s.page.errors);
 } catch (err) {
