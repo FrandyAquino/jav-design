@@ -10,7 +10,6 @@ import type { Op } from "../../core/operations/ops.ts";
 import { collectIds, locate } from "../../core/model/tree.ts";
 import { slotHostId } from "../../core/model/slots.ts";
 import { activePage, isAbsolute, isLocked, pageRoots } from "../lib/doc.ts";
-import { nudgeBase, recordNudge, settleNudge, type NudgeTrack } from "../lib/nudgeTrack.ts";
 import { chunkOps, confirmHint, confirmMessage, deletedMessage, deleteOps, needsConfirm, planDeletion, trimName, type DeletionPlan } from "../lib/deletion.ts";
 import { dismissToast, pushToast } from "./toasts.ts";
 import { boundsOf, nodeEl, parentIdOf } from "../lib/dom.ts";
@@ -283,36 +282,18 @@ export function askAgent() {
 }
 
 /** Flechas: mueve lo que se puede mover libremente y no está bloqueado. */
-/** Empujones enviados sin eco todavía (`lib/nudgeTrack.ts`): la siguiente pulsación parte de su posición. */
-let nudgeTrack: NudgeTrack | null = null;
-// Cada revisión que llega asienta las capas cuyo último empujón ya está en el documento.
-useEditor.subscribe((s, prev) => {
-  if (!nudgeTrack || s.doc === prev.doc) return;
-  const doc = s.doc;
-  nudgeTrack = settleNudge(nudgeTrack, s.docId, (id) => {
-    const n = doc ? locate(doc, id)?.node : null;
-    return n ? { x: n.x ?? 0, y: n.y ?? 0 } : null;
-  });
-});
-
 export function nudgeSelection(dx: number, dy: number): boolean {
-  const { doc, docId } = useEditor.getState();
+  const { doc } = useEditor.getState();
   if (!doc) return false;
   const movable = editableSelection().filter((id) => isAbsolute(doc, id) && !isLocked(doc, id));
   if (!movable.length) return false;
-  const now = Date.now();
-  const sent: Record<string, { from: { x: number; y: number }; to: { x: number; y: number } }> = {};
   sendOps(
     movable.map((id) => {
       const n = locate(doc, id)!.node;
-      const from = nudgeBase(nudgeTrack, docId, id, { x: n.x ?? 0, y: n.y ?? 0 }, now);
-      const to = { x: from.x + dx, y: from.y + dy };
-      sent[id] = { from, to };
-      return { op: "update", id, props: to };
+      return { op: "update", id, props: { x: (n.x ?? 0) + dx, y: (n.y ?? 0) + dy } };
     }),
     "Mover",
   );
-  nudgeTrack = recordNudge(nudgeTrack, docId, sent, now);
   return true;
 }
 
