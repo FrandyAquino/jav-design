@@ -27,7 +27,7 @@ El perfil administrado muestra dos herramientas. `jav_get_state` permite identif
 | `id`, `docId`, `page` | Identificadores exactos. Si omites el frame se requiere una selección inequívoca en el editor |
 | `format` | `react` por defecto, `html` o `structure`. Un turno sin exportación recibe estructura |
 | `capture` | `false` omite la imagen. El valor predeterminado solicita una vista previa |
-| `viewportWidth` | Ancho CSS de 1 a 4000 para el perfil adaptable. En un frame fijo usa la caja diseñada |
+| `viewportWidth` | Ancho CSS de 1 a 4000 para el perfil adaptable. En un frame fijo usa la caja diseñada. Un frame anidado en una raíz adaptable se proyecta a ese ancho, igual que la captura: `layers` y el código traen solo los valores efectivos. La raíz adaptable conserva sus perfiles |
 | `contextId`, `check` | Con `check: true`, comprueba vigencia antes de aplicar la propuesta |
 | `contextId`, `cursor` | Recupera la siguiente parte del mismo JSON |
 
@@ -59,7 +59,7 @@ jav handoff assets "$CONTEXT_ID" src/assets --export < recursos.json
 
 Una coincidencia explícita válida prevalece. Dos coincidencias compatibles quedan pendientes. Si hay temas, overrides o perfiles que el componente no representa, se conserva la representación generada. Para persistir una asociación, usa **Dev → Code Connect** en el componente reutilizable o conjunto de variantes.
 
-`assets` recibe el array `assets`. La persona autoriza el destino en el editor. La carpeta de salida debe ser nueva y su padre debe existir. Solo se entregan los archivos de la revisión y se contrastan sus huellas. El cliente recibe metadatos. Configura las rutas según tu empaquetador. Vite resuelve las fuentes relativas al CSS y una imagen en un atributo `src` relativo se busca desde el HTML servido. Comprueba SVG normalizados y recursos ausentes. La CLI no descarga fuentes remotas.
+`assets` recibe el array `assets`. La persona autoriza el destino en el editor. La carpeta de salida debe ser nueva y su padre debe existir. Solo se entregan los archivos de la revisión y se contrastan sus huellas. El servidor prepara las imágenes y fuentes del frame una vez por contexto y revisión y la reutiliza en cada archivo; una edición durante la entrega la invalida. El cliente recibe metadatos. Configura las rutas según tu empaquetador. Vite resuelve las fuentes relativas al CSS y una imagen en un atributo `src` relativo se busca desde el HTML servido. Comprueba SVG normalizados y recursos ausentes. La CLI no descarga fuentes remotas.
 
 ## Verificar la pantalla integrada
 
