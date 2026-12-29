@@ -8,6 +8,7 @@ import { cropProblem } from "../../state/cropActions.ts";
 import { clipLabel, knownLinkState, libraryOfNode, OPENABLE } from "../../state/libraries.ts";
 import type { LinkStatus } from "../../../core/library/sync.ts";
 import { maskKeys, maskState } from "../../state/maskActions.ts";
+import { backKeys, frontKeys } from "../../lib/arrangeKeys.ts";
 import { sourceProblem, variantSource } from "../agent/launchModel.ts";
 import { variantOfNode } from "../agent/variantsModel.ts";
 import { slotItems } from "./slotMenu.ts";
@@ -207,10 +208,10 @@ export function buildMenu(
       { action: "flipV", label: "Voltear en vertical", keys: "Shift+V", disabled: flipLocked },
     ],
     [
-      { action: "front", label: "Traer al frente", keys: "Alt+Meta+]", disabled: inside },
+      { action: "front", label: "Traer al frente", keys: frontKeys(), disabled: inside },
       { action: "forward", label: "Subir una capa", keys: "Meta+]", disabled: inside },
       { action: "backward", label: "Bajar una capa", keys: "Meta+[", disabled: inside },
-      { action: "back", label: "Enviar al fondo", keys: "Alt+Meta+[", disabled: inside },
+      { action: "back", label: "Enviar al fondo", keys: backKeys(), disabled: inside },
     ],
   ];
 

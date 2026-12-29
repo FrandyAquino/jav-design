@@ -5,7 +5,7 @@ import type { JavDocument } from "../../../../src/core/model/types.ts";
 import { applyOps, type Op } from "../../../../src/core/operations/ops.ts";
 import { MASK_PROBLEMS } from "../../../../src/core/operations/mask.ts";
 import { buildMenu, type MenuItem } from "../../../../src/editor/features/canvas/contextMenuModel.ts";
-import { canMask, isMaskShortcut, maskKeys, maskState } from "../../../../src/editor/state/maskActions.ts";
+import { canMask, maskKeys, maskState } from "../../../../src/editor/state/maskActions.ts";
 
 const PNG = "data:image/png;base64,iVBORw0KGgo=";
 const noParent = () => null;
@@ -41,17 +41,6 @@ function seed(): JavDocument {
 test("maskKeys: ⌃⌘M en Mac y Ctrl+Alt+M fuera", () => {
   assert.equal(maskKeys(true), "Control+Meta+M");
   assert.equal(maskKeys(false), "Control+Alt+M");
-});
-
-test("isMaskShortcut: por código y con los modificadores exactos de cada sistema", () => {
-  const e = (o: Partial<KeyboardEvent>) => ({ code: "KeyM", ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...o });
-  assert.equal(isMaskShortcut(e({ ctrlKey: true, metaKey: true }), true), true);
-  assert.equal(isMaskShortcut(e({ metaKey: true }), true), false, "⌘M a secas es de Electron");
-  assert.equal(isMaskShortcut(e({ ctrlKey: true, metaKey: true, altKey: true }), true), false);
-  assert.equal(isMaskShortcut(e({ ctrlKey: true, altKey: true }), false), true);
-  assert.equal(isMaskShortcut(e({ ctrlKey: true, metaKey: true }), false), false);
-  assert.equal(isMaskShortcut(e({ ctrlKey: true, metaKey: true, code: "KeyN" }), true), false);
-  assert.equal(isMaskShortcut(e({ ctrlKey: true, metaKey: true, shiftKey: true }), true), false);
 });
 
 test("menú: «Usar como máscara» con atajo y habilitada con forma abajo + capa encima", () => {

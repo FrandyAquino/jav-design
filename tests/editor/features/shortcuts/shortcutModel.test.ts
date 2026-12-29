@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { EXTRA_TOOL_LETTERS, TOOL_KEYS } from "../../../../src/editor/features/canvas/toolKeys.ts";
+import { KEYBOARD_COMMANDS } from "../../../../src/core/keyboard/commands.ts";
 import { findShortcuts, highlightedKeys, indexShortcuts, suggestionsFor } from "../../../../src/editor/features/shortcuts/shortcutModel.ts";
 
 const { main, full } = indexShortcuts(true);
@@ -18,7 +18,9 @@ test("El catálogo inicial de Pen cubre todas las letras reales de herramienta y
   assert.equal(full.total, 81);
   const tools = main.groups[0]!.items;
   const keys = highlightedKeys(tools, findShortcuts(main, ""));
-  const expected = [...Object.keys(TOOL_KEYS), ...EXTRA_TOOL_LETTERS].map(key => key.toUpperCase());
+  // Letras reales de herramienta: las del registro (`core/keyboard`), sin modificadores.
+  const expected = KEYBOARD_COMMANDS.filter(c => c.group === "Herramientas").flatMap(c => c.keys.default)
+    .flatMap(b => (b.kind === "chord" && !b.chord.shift ? [b.chord.key ?? b.chord.code!.replace("Key", "")] : []));
   assert.deepEqual([...keys.keys()].sort(), [...expected, "Shift", "Space"].sort());
   assert.equal(keys.get("Shift"), "+L flecha");
   assert.equal(keys.get("Space"), "Mover lienzo");

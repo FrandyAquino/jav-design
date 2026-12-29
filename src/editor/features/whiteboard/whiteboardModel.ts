@@ -1,6 +1,5 @@
 import { locate } from "../../../core/model/tree.ts";
 import type { JavDocument } from "../../../core/model/types.ts";
-import type { KeyLike } from "../canvas/interactKeys.ts";
 import type { Tool } from "../../state/store.ts";
 
 /**
@@ -44,10 +43,6 @@ export function enterBoard(view: BoardView): { saved: BoardSaved; next: BoardVie
 export function exitBoard(saved: BoardSaved, view: BoardView): BoardView {
   return { panels: view.panels || saved.panels, tool: view.tool };
 }
-
-/** N sin modificadores: herramienta Nota. Por código (independiente de la distribución) y sin repetición. */
-export const isNoteShortcut = (e: KeyLike & { repeat?: boolean }): boolean =>
-  !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.repeat && (e.code === "KeyN" || (!e.code && e.key.toLowerCase() === "n"));
 
 /** Modos con teclas propias en los que N no cambia de herramienta (no interrumpe ni aplica nada por sorpresa). */
 export function noteToolBlocker(s: { presenting: unknown; crop: unknown; pathEdit: unknown; editingText: string | null; doc: unknown }): string | null {

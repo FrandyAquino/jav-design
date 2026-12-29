@@ -125,7 +125,7 @@ export interface CommandContext {
   theme?: "light" | "dark";
 }
 
-/** Herramientas de la barra inferior (mismos nombres y teclas que `Toolbar.tsx` y `useShortcuts`). */
+/** Herramientas de la barra inferior (mismos nombres y teclas que `Toolbar.tsx` y el registro `core/keyboard`). */
 const TOOLS: { tool: Tool; label: string; keys?: string; keywords: string }[] = [
   { tool: "select", label: "Seleccionar", keys: "V", keywords: "herramienta mover puntero cursor" },
   { tool: "frame", label: "Frame", keys: "F", keywords: "herramienta marco pantalla contenedor artboard" },
@@ -468,12 +468,6 @@ export function resolveCommand(commands: readonly Command[], id: string): { comm
   if (!c) return { command: null, reason: "Esta acción ya no está disponible con la selección actual" };
   if (c.disabled) return { command: null, reason: c.disabled };
   return { command: c, reason: null };
-}
-
-/** ⌘K en Mac, Ctrl+K fuera (la app trata ⌘ y Ctrl igual). Sin ⌥ (⌥⌘K = crear componente) ni ⇧, ni repetición o IME. */
-export function isPaletteShortcut(e: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; repeat: boolean; isComposing?: boolean }): boolean {
-  if (e.repeat || e.isComposing || e.altKey || e.shiftKey) return false;
-  return (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k";
 }
 
 /** Modos con teclas propias en los que ⌘K no abre la paleta (no interrumpe lo que se está haciendo). */

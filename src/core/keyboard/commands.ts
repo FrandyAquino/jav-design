@@ -1,16 +1,18 @@
 import type { Binding, Chord, CommandSpec, LogicalKeyName, PhysicalCodeName } from "./types.ts";
 
 /**
- * Registro de atajos de la app: UNA declaración por comando, tal y como se comporta HOY (fase 1, sin migrar
- * manejadores). Fuentes: `app/useShortcuts.ts`, `features/canvas/{canvasShortcuts,interactKeys,toolKeys}.ts`,
- * `state/maskActions.ts`, los modos del lienzo (trazado, pluma, recorte, arrastres), la presentación
+ * Registro de atajos de la app: UNA declaración por comando. Desde la fase 2 los ámbitos `editor`, `interact`,
+ * `ide` y `home` se escuchan desde aquí (`app/EditorHotkeys.tsx`, `features/home/Home.tsx`, vía `state/appHotkeys.ts`);
+ * el resto sigue describiendo lo que hacen sus oyentes de siempre: los modos del lienzo (trazado, pluma, recorte, arrastres), la presentación
  * (`lib/presentKeys.ts`), el prototipo, Capturar web, el compositor del chat, las filas de Capas/Páginas, Inicio,
  * el código en el canvas, los avisos y `desktop/menu.ts`.
  *
  * Reglas:
- * - Se declara la combinación PRETENDIDA con modificadores exactos. Los alias accidentales del código actual
- *   (Mayús o ⌥ de más que hoy también valen) NO se copian: la tabla comentada de
- *   `tests/core/keyboard/parity.test.ts` los enumera para que el dueño decida.
+ * - Se declara la combinación PRETENDIDA con modificadores exactos. Los alias accidentales de los oyentes que aún no
+ *   se han migrado (Mayús o ⌥ de más) NO se copian: la tabla comentada de `tests/core/keyboard/parity.test.ts` los
+ *   enumera. En los ámbitos migrados ya no existen: TanStack exige los modificadores exactos.
+ * - `repeat: "once"` en todo lo que crea una transacción o abre algo: solo repiten las flechas, el zoom, el historial,
+ *   las páginas, Escape y las herramientas.
  * - `primary` = «⌘ o Ctrl en cualquier sistema», la compatibilidad de hoy (`metaKey || ctrlKey`).
  * - Las teclas de widgets (listas, menús, árboles, campos, `role=radiogroup`…) no van aquí: siguen siendo locales.
  * - `undocumented: true` marca lo que funciona pero no aparece en la ayuda, la paleta ni el menú contextual.
@@ -33,7 +35,7 @@ const base = { matching: "logical", when: "always", repeat: "allow", typing: "bl
 
 export const KEYBOARD_COMMANDS = [
   // ── IDE ────────────────────────────────────────────────────────────────────────────────────────────────
-  { ...base, id: "ide.save", label: "Guardar en el IDE", group: "Documento", scope: "ide", keys: all(key("S", P)), typing: "allow", undocumented: true,
+  { ...base, id: "ide.save", label: "Guardar en el IDE", group: "Documento", scope: "ide", keys: all(key("S", P)), typing: "allow", undocumented: true, repeat: "once",
     note: "Antes que cualquier otro filtro: vale también con el foco en un campo. Fuera del IDE la tecla sigue su camino." },
 
   // ── Editor: herramientas ───────────────────────────────────────────────────────────────────────────────
@@ -54,23 +56,23 @@ export const KEYBOARD_COMMANDS = [
     note: "En Interactuar no vale: `allowedInInteract` solo deja ⇧0/⇧1/⇧2 con Mayús." },
 
   // ── Editor: selección ──────────────────────────────────────────────────────────────────────────────────
-  { ...base, id: "editor.selectAll", label: "Seleccionar todo", group: "Selección", scope: "editor", keys: all(key("A", P)), when: "documentOpen" },
-  { ...base, id: "editor.selectSimilar", label: "Seleccionar similares", group: "Selección", scope: "editor", keys: all(code("KeyA", PA)), matching: "physical", when: "selection" },
+  { ...base, id: "editor.selectAll", label: "Seleccionar todo", group: "Selección", scope: "editor", keys: all(key("A", P)), when: "documentOpen", repeat: "once" },
+  { ...base, id: "editor.selectSimilar", label: "Seleccionar similares", group: "Selección", scope: "editor", keys: all(code("KeyA", PA)), matching: "physical", when: "selection", repeat: "once" },
   { ...base, id: "editor.escape", label: "Volver a Seleccionar · seleccionar contenedor", group: "Selección", scope: "editor", alsoIn: ["interact"], keys: all(key("Escape")),
     note: "Una sola acción con dos efectos: con otra herramienta vuelve a Seleccionar; con Seleccionar sube al contenedor." },
   { ...base, id: "editor.enter", label: "Entrar en el grupo · editar texto, puntos o recorte", group: "Selección", scope: "editor", keys: all(key("Enter")), when: "singleSelection",
     note: "Según la capa: texto o nota → editar; vector → puntos; imagen → recorte; contenedor → primer hijo. Las dos últimas no se repiten." },
-  { ...base, id: "editor.contextMenu", label: "Menú de acciones", group: "Selección", scope: "editor", keys: all(key("F10", S), key("ContextMenu")),
+  { ...base, id: "editor.contextMenu", label: "Menú de acciones", group: "Selección", scope: "editor", keys: all(key("F10", S), key("ContextMenu")), repeat: "once",
     note: "La tecla Menú (ContextMenu) funciona pero la ayuda solo enseña ⇧F10." },
 
   // ── Editor: edición ────────────────────────────────────────────────────────────────────────────────────
   { ...base, id: "editor.undo", label: "Deshacer", group: "Edición", scope: "editor", alsoIn: ["interact"], keys: all(key("Z", P)), when: "documentOpen" },
   { ...base, id: "editor.redo", label: "Rehacer", group: "Edición", scope: "editor", alsoIn: ["interact"], keys: all(key("Z", PS), key("Y", P)), when: "documentOpen",
     note: "⌘Y / Ctrl+Y es una alternativa que funciona pero ni la ayuda ni la paleta la enseñan." },
-  { ...base, id: "editor.duplicate", label: "Duplicar", group: "Edición", scope: "editor", keys: all(key("D", P)), when: "selection" },
+  { ...base, id: "editor.duplicate", label: "Duplicar", group: "Edición", scope: "editor", keys: all(key("D", P)), when: "selection", repeat: "once" },
   { ...base, id: "editor.delete", label: "Borrar", group: "Edición", scope: "editor", keys: all(key("Backspace"), key("Delete")), when: "editableSelection", repeat: "once",
     note: "Supr es alternativa de Retroceso (la ayuda solo enseña ⌫). La repetición nunca cuenta como la segunda pulsación de un borrado grande." },
-  { ...base, id: "editor.rename", label: "Renombrar capa", group: "Edición", scope: "editor", keys: all(key("F2")), when: "singleSelection" },
+  { ...base, id: "editor.rename", label: "Renombrar capa", group: "Edición", scope: "editor", keys: all(key("F2")), when: "singleSelection", repeat: "once" },
   { ...base, id: "editor.copyHtml", label: "Copiar como HTML", group: "Edición", scope: "editor", keys: all(code("KeyC", PA)), matching: "physical", when: "selection", repeat: "once" },
   { ...base, id: "editor.flatten", label: "Convertir en trazado", group: "Edición", scope: "editor", keys: all(code("KeyE", P)), matching: "physical", when: "selection", repeat: "once" },
   { ...base, id: "editor.mask", label: "Usar como máscara · quitar máscara", group: "Edición", scope: "editor", matching: "physical", when: "selection", repeat: "once",
@@ -84,21 +86,25 @@ export const KEYBOARD_COMMANDS = [
   { ...base, id: "editor.nudgeLarge", label: "Mover selección · paso mayor", group: "Edición", scope: "editor", keys: all(...arrows(S)), when: "documentOpen" },
 
   // ── Editor: organizar y componentes ────────────────────────────────────────────────────────────────────
-  { ...base, id: "editor.group", label: "Agrupar", group: "Organizar", scope: "editor", keys: all(key("G", P)), when: "selection" },
-  { ...base, id: "editor.ungroup", label: "Desagrupar", group: "Organizar", scope: "editor", keys: all(key("G", PS)), when: "selection" },
-  { ...base, id: "editor.wrapFrame", label: "Envolver en frame", group: "Organizar", scope: "editor", keys: all(code("KeyG", PA)), matching: "physical", when: "selection" },
-  { ...base, id: "editor.autoLayout", label: "Auto layout", group: "Organizar", scope: "editor", keys: all(key("A", S)), when: "selection" },
-  { ...base, id: "editor.flipH", label: "Voltear en horizontal", group: "Organizar", scope: "editor", keys: all(code("KeyH", S)), matching: "physical", when: "selection" },
-  { ...base, id: "editor.flipV", label: "Voltear en vertical", group: "Organizar", scope: "editor", keys: all(code("KeyV", S)), matching: "physical", when: "selection" },
-  { ...base, id: "editor.forward", label: "Subir una capa", group: "Organizar", scope: "editor", keys: all(code("BracketRight", P)), matching: "physical", when: "selection" },
-  { ...base, id: "editor.backward", label: "Bajar una capa", group: "Organizar", scope: "editor", keys: all(code("BracketLeft", P)), matching: "physical", when: "selection" },
-  { ...base, id: "editor.front", label: "Traer al frente", group: "Organizar", scope: "editor", keys: all(code("BracketRight", PA)), matching: "physical", when: "selection" },
-  { ...base, id: "editor.back", label: "Enviar al fondo", group: "Organizar", scope: "editor", keys: all(code("BracketLeft", PA)), matching: "physical", when: "selection" },
-  { ...base, id: "editor.toggleVisibility", label: "Ocultar · mostrar", group: "Organizar", scope: "editor", keys: all(code("KeyH", PS)), matching: "physical", when: "selection" },
-  { ...base, id: "editor.toggleLock", label: "Bloquear · desbloquear", group: "Organizar", scope: "editor", keys: all(code("KeyL", PS)), matching: "physical", when: "selection" },
-  { ...base, id: "editor.makeComponent", label: "Crear componente", group: "Componentes", scope: "editor", keys: all(key("K", PA)), when: "selection",
+  { ...base, id: "editor.group", label: "Agrupar", group: "Organizar", scope: "editor", keys: all(key("G", P)), when: "selection", repeat: "once" },
+  { ...base, id: "editor.ungroup", label: "Desagrupar", group: "Organizar", scope: "editor", keys: all(key("G", PS)), when: "selection", repeat: "once" },
+  { ...base, id: "editor.wrapFrame", label: "Envolver en frame", group: "Organizar", scope: "editor", keys: all(code("KeyG", PA)), matching: "physical", when: "selection", repeat: "once" },
+  { ...base, id: "editor.autoLayout", label: "Auto layout", group: "Organizar", scope: "editor", keys: all(key("A", S)), when: "selection", repeat: "once" },
+  { ...base, id: "editor.flipH", label: "Voltear en horizontal", group: "Organizar", scope: "editor", keys: all(code("KeyH", S)), matching: "physical", when: "selection", repeat: "once" },
+  { ...base, id: "editor.flipV", label: "Voltear en vertical", group: "Organizar", scope: "editor", keys: all(code("KeyV", S)), matching: "physical", when: "selection", repeat: "once" },
+  { ...base, id: "editor.forward", label: "Subir una capa", group: "Organizar", scope: "editor", keys: all(code("BracketRight", P)), matching: "physical", when: "selection", repeat: "once" },
+  { ...base, id: "editor.backward", label: "Bajar una capa", group: "Organizar", scope: "editor", keys: all(code("BracketLeft", P)), matching: "physical", when: "selection", repeat: "once" },
+  { ...base, id: "editor.front", label: "Traer al frente", group: "Organizar", scope: "editor", matching: "physical", when: "selection", repeat: "once",
+    keys: { default: [code("BracketRight", PA)], windows: [code("BracketRight", PS)] },
+    note: "En Windows Ctrl+Mayús+]: Ctrl+Alt es AltGr y en teclados como el español AltGr+] escribe «]». Mac y Linux conservan ⌥⌘]." },
+  { ...base, id: "editor.back", label: "Enviar al fondo", group: "Organizar", scope: "editor", matching: "physical", when: "selection", repeat: "once",
+    keys: { default: [code("BracketLeft", PA)], windows: [code("BracketLeft", PS)] },
+    note: "En Windows Ctrl+Mayús+[ (AltGr+[ escribe «[» en el teclado español). Mac y Linux conservan ⌥⌘[." },
+  { ...base, id: "editor.toggleVisibility", label: "Ocultar · mostrar", group: "Organizar", scope: "editor", keys: all(code("KeyH", PS)), matching: "physical", when: "selection", repeat: "once" },
+  { ...base, id: "editor.toggleLock", label: "Bloquear · desbloquear", group: "Organizar", scope: "editor", keys: all(code("KeyL", PS)), matching: "physical", when: "selection", repeat: "once" },
+  { ...base, id: "editor.makeComponent", label: "Crear componente", group: "Componentes", scope: "editor", keys: all(key("K", PA)), when: "selection", repeat: "once",
     note: "Lógica (`e.key`), a diferencia del resto de combinaciones con ⌥: en Mac ⌥K escribe «˚» y hoy no dispara." },
-  { ...base, id: "editor.detach", label: "Desvincular instancia", group: "Componentes", scope: "editor", keys: all(code("KeyB", PA)), matching: "physical", when: "selection" },
+  { ...base, id: "editor.detach", label: "Desvincular instancia", group: "Componentes", scope: "editor", keys: all(code("KeyB", PA)), matching: "physical", when: "selection", repeat: "once" },
 
   // ── Editor: vista, páginas, ayuda ──────────────────────────────────────────────────────────────────────
   { ...base, id: "editor.palette", label: "Buscar acciones (paleta de comandos)", group: "Vista", scope: "editor", alsoIn: ["interact"], keys: all(key("K", P)), when: "paletteAllowed", repeat: "once" },
@@ -110,7 +116,7 @@ export const KEYBOARD_COMMANDS = [
     note: "⌘0/Ctrl+0 por letra y ⇧0 por código (con Mayús la tecla cambia según la distribución)." },
   { ...base, id: "editor.fit", label: "Ajustar a pantalla", group: "Vista", scope: "editor", alsoIn: ["interact"], keys: all(code("Digit1", S)), matching: "physical", when: "documentOpen" },
   { ...base, id: "editor.zoomSelection", label: "Zoom a la selección", group: "Vista", scope: "editor", alsoIn: ["interact"], keys: all(code("Digit2", S)), matching: "physical", when: "selection" },
-  { ...base, id: "editor.togglePanels", label: "Mostrar u ocultar paneles", group: "Vista", scope: "editor", alsoIn: ["interact"], keys: all(code("Backslash", P)), matching: "physical" },
+  { ...base, id: "editor.togglePanels", label: "Mostrar u ocultar paneles", group: "Vista", scope: "editor", alsoIn: ["interact"], keys: all(code("Backslash", P)), matching: "physical", repeat: "once" },
   { ...base, id: "editor.toggleRulers", label: "Reglas y guías", group: "Vista", scope: "editor", keys: all(code("KeyR", S)), matching: "physical", repeat: "once" },
   { ...base, id: "editor.togglePixelSnap", label: "Ajuste a píxeles", group: "Vista", scope: "editor", keys: all(key("'", P), code("Quote", P)), matching: "mixed", repeat: "once",
     note: "Por letra y por código: en distribuciones como la española la tecla de ' está en otro sitio." },
@@ -124,12 +130,12 @@ export const KEYBOARD_COMMANDS = [
   { ...base, id: "interact.scrollLarge", label: "Desplazar el frame activo · paso mayor", group: "Vista", scope: "interact", keys: all(...arrows(S)), undocumented: true, note: "400 px." },
 
   // ── Inicio ─────────────────────────────────────────────────────────────────────────────────────────────
-  { ...base, id: "home.search", label: "Buscar en Recientes", group: "Documento", scope: "home", keys: all(key("K", P)), repeat: "once", undocumented: true },
-  { ...base, id: "home.newDocument", label: "Nuevo documento", group: "Documento", scope: "home", keys: all(key("N", P)), repeat: "once", undocumented: true },
-  { ...base, id: "home.import", label: "Importar documento", group: "Documento", scope: "home", keys: all(key("O", P)), repeat: "once", undocumented: true },
-  { ...base, id: "home.importSystems", label: "Importar en Sistemas de diseño", group: "Documento", scope: "home", keys: all(key("I", P)), repeat: "once", undocumented: true,
+  { ...base, id: "home.search", label: "Buscar en Recientes", group: "Documento", scope: "home", typing: "allow", keys: all(key("K", P)), repeat: "once", undocumented: true },
+  { ...base, id: "home.newDocument", label: "Nuevo documento", group: "Documento", scope: "home", typing: "allow", keys: all(key("N", P)), repeat: "once", undocumented: true },
+  { ...base, id: "home.import", label: "Importar documento", group: "Documento", scope: "home", typing: "allow", keys: all(key("O", P)), repeat: "once", undocumented: true },
+  { ...base, id: "home.importSystems", label: "Importar en Sistemas de diseño", group: "Documento", scope: "home", typing: "allow", keys: all(key("I", P)), repeat: "once", undocumented: true,
     note: "Solo en la vista Sistemas; en las demás la tecla no hace nada." },
-  { ...base, id: "home.escape", label: "Cancelar la preparación · limpiar la búsqueda", group: "Documento", scope: "home", keys: all(key("Escape")), undocumented: true,
+  { ...base, id: "home.escape", label: "Cancelar la preparación · limpiar la búsqueda", group: "Documento", scope: "home", typing: "allow", keys: all(key("Escape")), undocumented: true,
     note: "Escalonado: preparación → búsqueda. El cierre de Inicio de `App.tsx` es otra capa." },
 
   // ── Editar trazado ─────────────────────────────────────────────────────────────────────────────────────

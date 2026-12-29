@@ -74,7 +74,7 @@ export interface PlatformBindings {
 
 /**
  * Ámbito donde vive el comando. Dos comandos del mismo ámbito no pueden compartir combinación (hay prueba).
- * - `editor`: atajos globales del lienzo (`app/useShortcuts.ts`).
+ * - `editor`: atajos globales del lienzo (`app/EditorHotkeys.tsx`).
  * - `interact`: los del editor que siguen valiendo con la herramienta Interactuar, más el desplazamiento.
  * - `ide`: guardar en el IDE (el único que vale también escribiendo en un campo).
  * - `home`: Inicio montado (`features/home/Home.tsx`).
@@ -130,7 +130,7 @@ export type RepeatPolicy = "allow" | "once";
  * Con el foco en un campo de texto:
  * - `block`: el comando no se ejecuta (la tecla es del campo).
  * - `targetOnly`: solo cuando el campo ES el objetivo del comando (el compositor del chat).
- * - `allow`: se ejecuta igualmente (guardar en el IDE).
+ * - `allow`: se ejecuta igualmente (guardar en el IDE, los de Inicio: ⌘K/⌘N con el foco en su buscador).
  */
 export type TypingPolicy = "block" | "targetOnly" | "allow";
 

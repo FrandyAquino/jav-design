@@ -4,7 +4,7 @@ import { matchesKeyboardEvent, parseHotkey, validateHotkey, type RawHotkeyChord 
 import { KEYBOARD_COMMANDS, type CommandId } from "../../../src/core/keyboard/commands.ts";
 import { scopesOf } from "../../../src/core/keyboard/resolve.ts";
 import { KEY_PLATFORMS, type CommandSpec, type KeyPlatform, type KeyScope } from "../../../src/core/keyboard/types.ts";
-import { commandDefinitions, hotkeyDeclaration, hotkeyOptions, scopeDeclarations } from "../../../src/editor/state/appHotkeys.ts";
+import { commandCallback, commandDefinitions, commandKeyHandler, hotkeyDeclaration, hotkeyOptions, scopeDeclarations } from "../../../src/editor/state/appHotkeys.ts";
 import { keyEvent, usEvent, type KeySpec } from "../../helpers/keyEvents.ts";
 
 const commands: readonly CommandSpec[] = KEYBOARD_COMMANDS;
@@ -37,19 +37,19 @@ test("cada acorde del registro es válido para TanStack 1.1.0 y su objeto equiva
 test("valores por defecto explícitos: nada se deja al `'auto'` ni a la detección de TanStack", () => {
   const editor = hotkeyOptions(commands.find((c) => c.id === "editor.undo")!, "windows");
   assert.deepEqual(editor, {
-    platform: "windows", scope: "editor", ignoreInputs: true, ignoreDefaultPrevented: true, capture: false, stopPropagation: false,
-    preventDefault: true, eventType: "keydown", requireReset: false, conflictBehavior: "error",
+    platform: "windows", scope: "editor", ignoreInputs: false, ignoreDefaultPrevented: true, capture: false, stopPropagation: false,
+    preventDefault: false, eventType: "keydown", requireReset: false, conflictBehavior: "error",
   });
   const path = hotkeyOptions(commands.find((c) => c.id === "pathEdit.escape")!, "mac");
   assert.equal(path.capture, true, "los modos del lienzo escuchan en captura, como hoy");
   assert.equal(path.stopPropagation, true);
-  assert.equal(hotkeyOptions(commands.find((c) => c.id === "ide.save")!, "mac").ignoreInputs, false, "guardar en el IDE vale en campos");
   assert.equal(hotkeyDeclaration("composer.send", "mac").targetKind, "element", "el compositor registra sobre su campo");
   assert.equal(hotkeyDeclaration("editor.undo", "mac").targetKind, "document");
   for (const c of commands) {
     const o = hotkeyOptions(c, "linux");
-    assert.equal(o.requireReset, c.repeat === "once", `${c.id}: repetición`);
-    assert.equal(o.ignoreInputs, c.typing === "block", `${c.id}: escribir`);
+    assert.equal(o.requireReset, false, `${c.id}: la repetición «once» la decide commandCallback, no TanStack`);
+    assert.equal(o.ignoreInputs, false, `${c.id}: la protección al escribir es la de Jav (commandCallback)`);
+    assert.equal(o.preventDefault, false, `${c.id}: preventDefault lo decide la acción`);
     assert.equal(o.ignoreDefaultPrevented, true, c.id);
   }
 });
@@ -179,6 +179,86 @@ test("definiciones de useHotkeys: una por combinación exacta, el mismo callback
   const cb = () => {};
   const defs = commandDefinitions({ "editor.redo": cb }, "windows");
   assert.equal(defs.length, 4, "Ctrl+Mayús+Z, Win+Mayús+Z, Ctrl+Y, Win+Y");
-  assert.ok(defs.every((d) => d.callback === cb && d.options?.platform === "windows" && d.options?.scope === "editor"));
+  assert.ok(defs.every((d) => d.callback === defs[0]!.callback && d.options?.platform === "windows" && d.options?.scope === "editor"));
   assert.ok(defs.every((d) => !Array.isArray(d.hotkey)), "alternativas, nunca una secuencia");
+});
+
+test("envoltorio: la acción decide preventDefault; una guarda o un campo dejan la tecla sin tocar", () => {
+  const event = (target: unknown = null) => {
+    let prevented = 0;
+    return { e: { target, preventDefault: () => void prevented++ } as unknown as KeyboardEvent, prevented: () => prevented };
+  };
+  const calls: string[] = [];
+  const used = event();
+  commandCallback("editor.undo", () => void calls.push("undo"))(used.e, {} as never);
+  assert.deepEqual([calls, used.prevented()], [["undo"], 1]);
+  const unused = event();
+  commandCallback("editor.escape", () => false)(unused.e, {} as never);
+  assert.equal(unused.prevented(), 0, "Escape no anula la tecla, como antes");
+  const guarded = event();
+  commandCallback("editor.delete", () => void calls.push("delete"), () => true)(guarded.e, {} as never);
+  assert.deepEqual([calls.length, guarded.prevented()], [1, 0], "la guarda del dueño gana");
+  // `isTypingTarget` necesita DOM; sin él (Node) ningún objetivo es un campo. La protección real la prueba
+  // `scripts/check-editor-hotkeys.ts` en Chrome con cada tipo de campo.
+});
+
+test("commandKeyHandler (onKeyDown de Inicio): mismos acordes, repetición «once» y preventDefault según la acción", () => {
+  const calls: string[] = [];
+  const handle = commandKeyHandler({ "home.newDocument": () => void calls.push("nuevo"), "home.importSystems": () => false }, "mac");
+  const ev = (spec: KeySpec) => { const e = keyEvent(spec) as KeyboardEvent & { prevented?: number }; e.prevented = 0; (e as { preventDefault: () => void }).preventDefault = () => void e.prevented!++; return e; };
+  const n = ev({ key: "n", code: "KeyN", metaKey: true });
+  assert.equal(handle(n), true);
+  assert.deepEqual([calls, n.prevented], [["nuevo"], 1]);
+  const held = ev({ key: "n", code: "KeyN", metaKey: true, repeat: true });
+  assert.equal(handle(held), true, "reconocida");
+  // Corregido tras la revisión: antes esta prueba esperaba `prevented = 0`, y eso dejaba ⌘N mantenido al navegador
+  // (ventana nueva). La repetición de un comando que es nuestro se anula sin ejecutarse.
+  assert.deepEqual([calls.length, held.prevented], [1, 1], "la repetición no repite un comando «once», pero se anula");
+  const shifted = ev({ key: "N", code: "KeyN", metaKey: true, shiftKey: true });
+  assert.equal(handle(shifted), false, "⇧⌘N (modificador de más) ya no es Nuevo documento");
+  const i = ev({ key: "i", code: "KeyI", metaKey: true });
+  assert.equal(handle(i), true);
+  assert.equal(i.prevented, 0, "fuera de Sistemas la acción no usa la tecla");
+});
+
+const fakeEvent = (over: Record<string, unknown> = {}) => {
+  const e = { repeat: false, target: null, prevented: 0, composedPath: () => [], ...over } as unknown as KeyboardEvent & { prevented: number };
+  (e as { preventDefault: () => void }).preventDefault = () => void e.prevented++;
+  return e;
+};
+
+test("repetición «once»: la primera repetición tras activarse el ámbito no ejecuta y se anula; las «allow» repiten", () => {
+  for (const id of ["editor.delete", "editor.duplicate", "editor.group", "editor.toggleVisibility", "home.newDocument"] as CommandId[]) {
+    let runs = 0;
+    const cb = commandCallback(id, () => void runs++);
+    const first = fakeEvent({ repeat: true }); // tecla mantenida desde Interactuar, Inicio, un modal u otro documento
+    cb(first, {} as never);
+    assert.deepEqual([runs, first.prevented], [0, 1], `${id}: repetición sin pulsación propia`);
+    const fresh = fakeEvent();
+    cb(fresh, {} as never);
+    assert.deepEqual([runs, fresh.prevented], [1, 1], `${id}: una pulsación nueva sí ejecuta`);
+  }
+  let nudges = 0;
+  const nudge = commandCallback("editor.nudge", () => void nudges++);
+  for (let i = 0; i < 3; i++) nudge(fakeEvent({ repeat: i > 0 }), {} as never);
+  assert.equal(nudges, 3, "las flechas repiten");
+});
+
+test("repetición de una tecla que no es nuestra (escribiendo, guarda) no se toca", () => {
+  const input = { nodeType: 1, tagName: "INPUT", isContentEditable: false, closest: () => null };
+  const typing = fakeEvent({ repeat: true, target: input, composedPath: () => [input] });
+  commandCallback("editor.duplicate", () => assert.fail("no debe ejecutarse"))(typing, {} as never);
+  assert.equal(typing.prevented, 0);
+  const guarded = fakeEvent({ repeat: true });
+  commandCallback("editor.duplicate", () => assert.fail("no debe ejecutarse"), () => true)(guarded, {} as never);
+  assert.equal(guarded.prevented, 0);
+});
+
+test("shadow DOM: la protección al escribir mira el campo real (composedPath), no el anfitrión", () => {
+  const host = { nodeType: 1, tagName: "JAV-WIDGET", isContentEditable: false, closest: () => null };
+  const field = { nodeType: 1, tagName: "INPUT", isContentEditable: false, closest: () => null };
+  let runs = 0;
+  const e = fakeEvent({ target: host, composedPath: () => [field, host] });
+  commandCallback("tool.rect", () => void runs++)(e, {} as never);
+  assert.deepEqual([runs, e.prevented], [0, 0]);
 });
