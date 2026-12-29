@@ -124,7 +124,7 @@ async function suite(label: string, cards: number) {
       const marker = `e${++seq}x`;
       const seen = new Promise<number>((r) => pending.set(marker, r));
       const t0 = performance.now();
-      sock.send(JSON.stringify({ type: "ops", ops: [{ op: "update", id: `c${i % cards}-body`, props: { text: marker } }] }));
+      sock.send(JSON.stringify({ type: "ops", docId, ops: [{ op: "update", id: `c${i % cards}-body`, props: { text: marker } }] }));
       const t1 = await Promise.race([seen, sleep(10_000).then(() => NaN)]);
       if (i >= 50 && !Number.isNaN(t1)) editorMs.push(t1 - t0);
     }

@@ -110,7 +110,7 @@ test("doc:trash rechaza una edición del mismo documento que aún no terminó en
     documents: { trash: () => assert.fail("no debe llegar al almacén") } as unknown as DocumentRpc,
   });
   const { ws, sent } = socket();
-  const editing = handle(ws, msg({ type: "ops", ref: "op", ops: [] }));
+  const editing = handle(ws, msg({ type: "ops", ref: "op", docId: "a", ops: [] }));
   try {
     await handle(ws, msg({ type: "doc:trash", ref: "t", id: "a", name: "A" }));
     assert.deepEqual(sent, [{ type: "doc:managed", ref: "t", action: "trash", ok: false, error: DOCUMENT_ERRORS.pending }]);
@@ -192,7 +192,7 @@ test("la confirmación del sitio espera las ediciones del socket y comunica un l
     launcher: {} as Parameters<typeof createEditorMessageHandler>[0]["launcher"],
   });
   const { ws, sent } = socket();
-  const batch = () => handle(ws, msg({ type: "ops", ref: "op", ops: [] }));
+  const batch = () => handle(ws, msg({ type: "ops", ref: "op", docId: "a", ops: [] }));
   const confirm = () => handle(ws, msg({ type: "doc:confirm", ref: "export", docId: "a" }));
   const edit = batch();
   const receipt = confirm();

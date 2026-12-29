@@ -196,7 +196,9 @@ test("flujo con servidor: problema local sin enviar, progreso, cancelar, error y
   assert.equal(s.phase, "running");
   assert.equal(s.step, "launch");
   const first = out()[0]!;
-  assert.deepEqual({ ...first, ref: undefined }, { type: "web:import", ref: undefined, url: "http://localhost:3000/", device: "mobile", selector: "#precios" });
+  const shown = useEditor.getState();
+  // #15: manda el documento y la página que muestra para que el servidor los compare.
+  assert.deepEqual({ ...first, ref: undefined }, { type: "web:import", ref: undefined, url: "http://localhost:3000/", device: "mobile", selector: "#precios", docId: shown.docId, page: shown.pageId });
   // Mientras importa, los campos no cambian y otro envío no sale.
   setWebImportField({ url: "otra" });
   assert.equal(getWebImport().url, "http://localhost:3000/");

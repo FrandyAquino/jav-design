@@ -61,7 +61,8 @@ function make(web?: Pick<WebRpc, "runWebImport">) {
   return createEditorMessageHandler({
     hub: {} as EditorHub,
     rpc: {} as Rpc,
-    store: {} as DocStore,
+    // La ventana muestra «d1»/«p1», que también es el destino del servidor.
+    store: { active: "d1", activePage: () => "p1" } as unknown as DocStore,
     agents: {} as AgentRunner,
     launcher: {} as Parameters<typeof createEditorMessageHandler>[0]["launcher"],
     ...(web ? { web } : {}),
@@ -69,14 +70,14 @@ function make(web?: Pick<WebRpc, "runWebImport">) {
 }
 
 const importMsg = (extra: Record<string, unknown> = {}) =>
-  ({ type: "web:import", ref: "r1", url: "localhost:3000", device: "mobile", selector: "#precios", ...extra }) as unknown as EditorMessage;
+  ({ type: "web:import", ref: "r1", url: "localhost:3000", device: "mobile", selector: "#precios", docId: "d1", page: "p1", ...extra }) as unknown as EditorMessage;
 const tick = () => new Promise((r) => setImmediate(r));
 
-test("web:import: campo a campo y «Tú» aunque el mensaje traiga agent/chat/docId/group/parentId", async () => {
+test("web:import: campo a campo y «Tú» aunque el mensaje traiga agent/chat/group/parentId (docId/page solo se comparan)", async () => {
   const fake = fakeWeb();
   const handle = make(fake.web);
   const a = socket();
-  const done = handle(a.ws, importMsg({ agent: "Nova · Diseñador", chat: true, docId: "otro", group: { id: "g1" }, parentId: "x", width: 999 }));
+  const done = handle(a.ws, importMsg({ agent: "Nova · Diseñador", chat: true, group: { id: "g1" }, parentId: "x", width: 999 }));
   await tick();
   assert.deepEqual(fake.calls[0]!.input, { url: "localhost:3000", device: "mobile", selector: "#precios", agent: "Tú", embedFonts: true });
   fake.release();

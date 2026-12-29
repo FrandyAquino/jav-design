@@ -42,7 +42,7 @@ function png(i: number) {
   ]);
 }
 
-async function setup(t: { after: (fn: () => Promise<void>) => void }, count: number) {
+async function setup(t: { after: (fn: () => Promise<void>) => void }, count: number, clock?: Parameters<typeof createDesignContext>[0]["clock"]) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), "jav-design-assets-")));
   const out = join(dir, "proyecto");
   const store = new DocStore(join(dir, "docs"));
@@ -84,7 +84,9 @@ async function setup(t: { after: (fn: () => Promise<void>) => void }, count: num
       prepared++;
       return handoffSource(...args);
     },
+    ...(clock ? { clock } : {}),
   });
+  t.after(async () => get.dispose());
   await (await import("node:fs/promises")).mkdir(out);
   return { store, rpc, get, out, prepared: () => prepared, consents: () => consents };
 }
@@ -117,4 +119,53 @@ test("una edición durante la entrega de recursos la invalida (#38)", async (t) 
   };
   await assert.rejects(materializeAssets(reader, context.contextId, context.assets, out, "assets"), /cambió|caducó/);
   assert.deepEqual(await readdir(out), []);
+});
+
+test("los recursos preparados caducan con un temporizador, sin esperar otra petición (#38)", async (t) => {
+  let now = 1_000;
+  const timers: { fn: () => void; at: number; unref: boolean; cleared: boolean }[] = [];
+  const clock = {
+    now: () => now,
+    setTimeout: (fn: () => void, ms: number) => {
+      const timer = { fn, at: now + ms, unref: false, cleared: false };
+      timers.push(timer);
+      return { unref: () => { timer.unref = true; }, timer };
+    },
+    clearTimeout: (handle: unknown) => { (handle as { timer: { cleared: boolean } }).timer.cleared = true; },
+  };
+  const { get, out } = await setup(t, 6, clock);
+  const context = (await get({ id: "screen", capture: false })) as { contextId: string; assets: { id: string }[] };
+  await get({ contextId: context.contextId, assetId: context.assets[0]!.id, destination: join(out, "assets"), [DESIGN_CLI]: true });
+  assert.deepEqual(get.held(), { tickets: 1, pages: get.held().pages, assets: true });
+  const live = timers.filter(x => !x.cleared);
+  assert.ok(live.length >= 1 && live.every(x => x.unref), "temporizador sin retener el proceso");
+  now = Math.max(...live.map(x => x.at));
+  for (const x of live) if (!x.cleared) x.fn();
+  assert.deepEqual(get.held(), { tickets: 0, pages: 0, assets: false });
+  assert.equal(timers.filter(x => !x.cleared && x.at > now).length, 0, "sin nada vivo no queda temporizador");
+});
+
+test("al cerrar, el contexto suelta los recursos y cancela su temporizador (#38)", async (t) => {
+  const handles: { cleared: boolean }[] = [];
+  const clock = {
+    now: () => Date.now(),
+    setTimeout: () => { const h = { cleared: false, unref: () => {} }; handles.push(h); return h; },
+    clearTimeout: (h: unknown) => { (h as { cleared: boolean }).cleared = true; },
+  };
+  const { get } = await setup(t, 2, clock);
+  await get({ id: "screen", capture: false });
+  assert.ok(handles.some(h => !h.cleared));
+  get.dispose();
+  assert.ok(handles.every(h => h.cleared));
+  assert.deepEqual(get.held(), { tickets: 0, pages: 0, assets: false });
+});
+
+test("disposeRpc suelta los contextos de diseño del RPC (#38)", async (t) => {
+  const { rpc } = await setup(t, 1);
+  const { disposeRpc } = await import("../../../src/server/api/rpc.ts");
+  const held = (rpc.getDesignContext as unknown as { held: () => { tickets: number } }).held;
+  await rpc.getDesignContext!({ id: "screen", capture: false });
+  assert.equal(held().tickets, 1);
+  disposeRpc(rpc);
+  assert.equal(held().tickets, 0);
 });

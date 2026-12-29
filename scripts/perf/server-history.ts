@@ -187,13 +187,13 @@ async function suite(nodes: number) {
     for (let i = 0; i < ROUNDS + WARM; i++) {
       const keep = i >= WARM;
       const card = `c${(i * 37) % cards}`;
-      await profiled("nudge", keep, () => step("nudge", { type: "ops", ops: [{ op: "update", id: `${card}-card`, props: { x: 10 + i } }] }, keep));
+      await profiled("nudge", keep, () => step("nudge", { type: "ops", docId: "benchmark", ops: [{ op: "update", id: `${card}-card`, props: { x: 10 + i } }] }, keep));
       await sleep(30);
       await profiled("undo", keep, () => step("undo", { type: "undo" }, keep));
       await sleep(30);
       await profiled("redo", keep, () => step("redo", { type: "redo" }, keep));
       await sleep(30);
-      await profiled("text", keep, () => step("text", { type: "ops", ops: [{ op: "update", id: `${card}-title`, props: { text: `Título medido ${i}` } }] }, keep));
+      await profiled("text", keep, () => step("text", { type: "ops", docId: "benchmark", ops: [{ op: "update", id: `${card}-title`, props: { text: `Título medido ${i}` } }] }, keep));
       // Guardado agrupado (250 ms después del último cambio), fuera de las ventanas de interacción.
       await profiled("save", keep, () => sleep(400));
     }
