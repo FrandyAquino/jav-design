@@ -117,3 +117,11 @@ export function aboutVersion(identity: ChannelIdentity, version: string, build: 
   const date = build.builtAt && !Number.isNaN(Date.parse(build.builtAt)) ? build.builtAt.slice(0, 10) : "desconocida";
   return `${version} · Nightly · ${commit} · ${date}`;
 }
+
+/** Título de ventana de un canal no productivo: sustituye «Jav Design» por su nombre o lo añade al final. */
+export function nightlyTitle(title: string, productName: string): string {
+  const clean = title.trim();
+  if (!clean) return productName;
+  if (clean.includes(productName)) return clean;
+  return /\bJav Design\b/.test(clean) ? clean.replace(/\bJav Design\b/, productName) : `${clean} · ${productName}`;
+}

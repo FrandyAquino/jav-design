@@ -32,7 +32,7 @@ import { NATIVE_EDIT_SCOPE } from "./editScope.ts";
 import { NATIVE_RENDERER_QUERY } from "../src/core/editorProtocol.ts";
 import { MCP_CLIENT_NAMES } from "../src/core/agents/mcpConnections.ts";
 import { attachMcpBridge } from "./mcpBridge.ts";
-import { aboutVersion, CHANNEL_PORTS, channelIdentity, channelPaths, isDesktopChannel } from "./channel.ts";
+import { aboutVersion, nightlyTitle, CHANNEL_PORTS, channelIdentity, channelPaths, isDesktopChannel } from "./channel.ts";
 import { attachDocumentFileBridge } from "./documentFileBridge.ts";
 import type { DesktopStartup } from "./startup.ts";
 import { menuTemplate } from "./menu.ts";
@@ -526,6 +526,13 @@ async function createWindow() {
     if (platform !== "darwin") for (const w of snapshotWindows.values()) if (!w.isDestroyed()) w.close();
   });
 
+  // Nightly: el título de la ventana (Ventana, Mission Control, ⌘Tab) siempre dice el canal, aunque el editor lo cambie.
+  if (identity.channel !== "production") {
+    window.on("page-title-updated", (event, title) => {
+      event.preventDefault();
+      window.setTitle(nightlyTitle(title, identity.productName));
+    });
+  }
   // Solo se navega dentro del editor (mismo origen exacto); snapshots en su ventana; https en el navegador.
   guardNavigation(window.webContents);
   window.webContents.on("did-create-window", (child, details) => {

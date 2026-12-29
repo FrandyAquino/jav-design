@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
-import { aboutVersion, CHANNEL_PORTS, channelFromArgs, channelIdentity, channelPaths, DESKTOP_CHANNELS, isDesktopChannel, withoutChannel } from "../../desktop/channel.ts";
+import { aboutVersion, nightlyTitle, CHANNEL_PORTS, channelFromArgs, channelIdentity, channelPaths, DESKTOP_CHANNELS, isDesktopChannel, withoutChannel } from "../../desktop/channel.ts";
 import { APP_ID } from "../../desktop/platform.ts";
 import { JAV_APP_PORTS, JAV_FIXED_PORTS } from "../../src/core/web/urlPolicy.ts";
 
@@ -71,6 +71,16 @@ describe("canales de escritorio · carpetas", () => {
     assert.equal(aboutVersion(prod, "0.1.0", { commit: "a".repeat(40), builtAt: "2026-12-29T10:00:00Z" }), "0.1.0");
     assert.equal(aboutVersion(nightly, "0.1.0", { commit: "abcdef0123456789", builtAt: "2026-12-29T10:00:00Z" }), "0.1.0 · Nightly · abcdef0 · 2026-12-29");
     assert.equal(aboutVersion(nightly, "0.1.0", { commit: "<x>", builtAt: "nunca" }), "0.1.0 · Nightly · desconocido · desconocida");
+  });
+});
+
+describe("canales de escritorio · título de ventana", () => {
+  it("Nightly siempre muestra su nombre", () => {
+    assert.equal(nightlyTitle("Jav Design", "Jav Design Nightly"), "Jav Design Nightly");
+    assert.equal(nightlyTitle("Landing — Jav Design", "Jav Design Nightly"), "Landing — Jav Design Nightly");
+    assert.equal(nightlyTitle("Landing", "Jav Design Nightly"), "Landing · Jav Design Nightly");
+    assert.equal(nightlyTitle("  ", "Jav Design Nightly"), "Jav Design Nightly");
+    assert.equal(nightlyTitle("Jav Design Nightly", "Jav Design Nightly"), "Jav Design Nightly");
   });
 });
 
