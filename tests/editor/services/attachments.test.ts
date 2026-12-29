@@ -9,6 +9,8 @@ import {
   isTraySnapshotCurrent,
   detachTray,
   setDraft,
+  consumeDraft,
+  draftSnapshot,
   switchTray,
   focusAfterClose,
   galleryMove,
@@ -159,4 +161,24 @@ test("el rechazo local restaura texto, skill y adjuntos a la bandeja sin duplica
   assert.deepEqual(useTray.getState().items, items);
   assert.equal(useSkillChips.getState().new, "design");
   assert.deepEqual(deliveries.getSnapshot(), []);
+});
+
+test('#32 confirmar un lanzamiento solo vacía el texto enviado desde su bandeja de origen', () => {
+  useTray.setState({ current: 'new', draft: 'Mejora el frame', items: [], drafts: { new: 'Mejora el frame', a: 'guardar borrador A' }, trays: {} });
+  const origin = draftSnapshot();
+  // ACK diferido: la persona abre otra conversación con su propio borrador.
+  switchTray('a');
+  consumeDraft(origin);
+  assert.equal(useTray.getState().draft, 'guardar borrador A');
+  assert.equal(useTray.getState().drafts.a, 'guardar borrador A');
+  assert.equal(useTray.getState().drafts.new, undefined);
+  // Una edición posterior del origen se conserva.
+  setDraft('Mejora el frame y más', 'new');
+  consumeDraft(origin);
+  assert.equal(useTray.getState().drafts.new, 'Mejora el frame y más');
+  // Recorrido normal: sin cambiar de hilo se limpia lo enviado.
+  switchTray('new');
+  const again = draftSnapshot();
+  consumeDraft(again);
+  assert.equal(useTray.getState().draft, '');
 });

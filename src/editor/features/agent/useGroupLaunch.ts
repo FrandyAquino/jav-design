@@ -8,7 +8,7 @@ import { nodeEl } from "../../lib/dom.ts";
 import { withMaterialized } from "../../lib/canvasMount.ts";
 import { useEditor } from "../../state/store.ts";
 import { requestTeam, showError } from "../../services/net.ts";
-import { setDraft } from "../../services/attachments.ts";
+import { consumeDraft, draftSnapshot } from "../../services/attachments.ts";
 import { teamCheck, teamReadonly, toTeamRequest } from "./teamLaunch.ts";
 import { runningGroupCount } from "./groupModel.ts";
 import {
@@ -180,10 +180,12 @@ export function useGroupLaunch({ multi, setMulti, thread, prefs, setPrefs, provi
   const launchTeam = async (draft: LaunchDraft) => {
     const check = teamCheck(doc, docId, selection, text, pageId);
     if (!check.target) return showError(check.problem);
+    // La bandeja activa puede cambiar antes del ACK: se fija la de origen y el texto enviado (#32).
+    const origin = draftSnapshot();
     setLaunching(true);
     try {
       await requestTeam(toTeamRequest(draft, { task: text, target: check.target, budgetUsd: prefs.settings[draft.rows[0]!.provider]?.budgetUsd }));
-      setDraft("");
+      consumeDraft(origin);
       exit(true);
     } catch (e) {
       showError(e instanceof Error ? e.message : String(e));

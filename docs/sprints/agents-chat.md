@@ -20,6 +20,8 @@ El editor agrupa la proyección para el cuadro siguiente, ignora duplicados y so
 
 `reviewRoute` calcula el próximo envío según proveedor, rol, permisos y rondas. El menú modifica los ajustes del proveedor del hilo abierto. `savedReview` usa los valores que acompañan al plan y a la cola aunque se haya cambiado el borrador. Una selección explícita de `same` se comprueba antes de modificar la sesión del crítico. Si la preferencia falta, se conserva la política anterior. No extrapolar la identidad de un proveedor API a partir de una etiqueta libre. Ver [perfiles API](sprint-07-distribution.md).
 
+El botón «Diseñar» del compositor muestra siempre las rondas de crítica del siguiente envío (`reviewBadge`): «×0/×1/×3» en paneles estrechos y «Sin crítica/1 ronda/3 rondas» desde 420 px de compositor. La etiqueta accesible las anuncia también con cero. Con el indicador, «Plan activo» se acorta a «Plan» por debajo de 360 px para que Enviar siga dentro. Prueba en navegador: `ui-shots --states agent-review-rounds` (CLI simulado, conversación ya iniciada, 320 y 680 px).
+
 #### Lecturas MCP y cancelación
 
 El cliente MCP pasa la señal del SDK a las lecturas `jav_get_nodes`, `jav_search_nodes` y `jav_screenshot`. El cierre HTTP cancela también la solicitud pendiente al puente de capturas. La autorización y la resolución del destino preceden a la emisión. `READ_PRESENCE` es un símbolo interno. Solo la primera de las salidas por éxito, error o cancelación cierra la llamada. No usar la presencia como acreditación de revisión visual. Sin `id` ni `page`, `jav_screenshot` y `jav_export_image` resuelven la misma página implícita que anuncia `getState` (la única ventana visible con selección o la activa del almacén); con selecciones en páginas distintas devuelven un error que pide `page` (#39, `tests/server/api/rpc.implicitPage.test.ts`).
@@ -29,6 +31,8 @@ El runner crea una referencia efímera por turno de equipo y la incluye en el en
 #### Envío de la selección
 
 En el menú «+», dejar activado «Enviar la selección como contexto» y desactivar la captura automática permite enviar la estructura sin añadir esa imagen. Los adjuntos manuales se conservan. Con captura, el plazo compartido de captura y subida sigue siendo de cuatro segundos. Un fallo ordinario muestra el aviso de envío sin imagen. Si cambia el documento, la revisión, la página, la selección ordenada, la conexión, los parches de edición o la edición de texto durante la preparación, se cancela el envío. La bandeja recupera texto, skill y adjuntos o conserva un rechazo recuperable si hay otro borrador. No se repite una subida incierta.
+
+Lanzar un equipo («Mejorar el frame seleccionado») fija la bandeja y el texto al enviar (`draftSnapshot`). La confirmación diferida usa `consumeDraft`: solo vacía la bandeja de origen si aún contiene ese texto. Nunca toca el borrador de otra conversación ni ediciones posteriores; un rechazo conserva el borrador y el chat activo.
 
 `javSendDiagnostics.snapshot()` incluye, cuando hay desglose de captura, `capture.prepareMs`, `resourcesMs`, `rasterMs`, `encodeMs`, `reused` y `fallback`. Las cifras pertenecen al reloj del editor. `captureMs` incluye la carga del módulo y la espera de montaje. `uploadMs` es independiente. En cancelaciones tempranas puede faltar el detalle. Estos datos son locales y no incluyen la imagen ni las claves de la caché.
 

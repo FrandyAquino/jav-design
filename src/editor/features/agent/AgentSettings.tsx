@@ -121,7 +121,7 @@ export function ComposerOptions({ settings, critic, onChange, planAvailable, onP
     trigger={open => <button type="button" aria-label="Opciones del mensaje" data-plan={plan ? "on" : "off"} data-permission={permission.id}
       data-tip={`${permission.label} · ${plan ? "Plan activado" : "Sin plan previo"}. Se aplica al próximo mensaje.`}
       data-state={open ? "open" : "closed"} className="jav-composer-options-trigger">
-      <SlidersHorizontal size={12} aria-hidden /><span>{plan ? "Plan activo" : "Opciones"}</span>
+      <SlidersHorizontal size={12} aria-hidden /><span>{plan ? <>Plan<span className="jav-plan-long"> activo</span></> : "Opciones"}</span>
       {permission.id !== DEFAULT_MODE && <span className="jav-options-indicator" aria-label={permission.label} />}
     </button>}>
     {() => <>
