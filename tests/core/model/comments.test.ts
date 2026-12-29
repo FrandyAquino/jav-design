@@ -86,3 +86,23 @@ test("visual HTML, prototype and shared snapshot never publish comments or their
     assert.equal(html.includes("PRIVATE_COMMENT_BODY"), false);
   }
 });
+
+test("point anchors never walk the layers, even across a batch of moves (#30)", async () => {
+  const { commentLayerVisits } = await import("../../../src/core/model/comments.ts");
+  const frames = Array.from({ length: 20 }, (_, f) => ({ id: `f${f}`, type: "frame" as const, width: 10, height: 10, children: Array.from({ length: 5 }, (_, r) => ({ id: `f${f}r${r}`, type: "rect" as const, width: 1, height: 1 })) }));
+  const base: JavDocument = { ...doc(), pages: [{ id: "page", name: "Page", children: frames }, { id: "other", name: "Other", children: [] }] };
+  const point = { ...withComment().comments![0]!, anchor: { kind: "point" as const, pageId: "page", x: 5, y: 6, label: "" } };
+  const pointDoc: JavDocument = { ...base, comments: [point] };
+  const moves = Array.from({ length: 10 }, (_, i) => ({ op: "move" as const, id: `f${i}`, parent: null, index: 19 }));
+  const before = commentLayerVisits.count;
+  const moved = applyOps(pointDoc, moves).doc;
+  assert.equal(commentLayerVisits.count - before, 0);
+  assert.deepEqual(moved.comments?.[0]?.anchor, point.anchor);
+  assert.equal(applyOps(pointDoc, [{ op: "deletePage", page: "page" }]).doc.comments?.[0]?.anchor.orphaned, true);
+  // Con un ancla de nodo sí hay que recorrer, y el ancla sigue a su capa entre páginas.
+  const nodeDoc: JavDocument = { ...base, comments: [{ ...point, anchor: { kind: "node", nodeId: "f3r1", pageId: "page", label: "" } }] };
+  const start = commentLayerVisits.count;
+  const across = applyOps(nodeDoc, [{ op: "move", id: "f3", parent: null, page: "other" }]).doc;
+  assert.ok(commentLayerVisits.count > start);
+  assert.equal(across.comments?.[0]?.anchor.pageId, "other");
+});
