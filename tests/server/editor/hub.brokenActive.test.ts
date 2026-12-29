@@ -96,3 +96,30 @@ for (const [kind, content, cause] of [
     }
   });
 }
+
+// Sin ningún proyecto sano el error se relanza (y main.ts lo registra): tampoco lleva contenido del archivo.
+for (const [kind, content, cause] of [
+  ["JSON roto", 'SECRETO-7f3a-NO-FILTRAR {', "el archivo no es JSON válido"],
+  ["esquema inválido", JSON.stringify({ name: 1, pages: "SECRETO-7f3a-NO-FILTRAR", SECRETO_7f3a: true }), "el contenido no es un documento Jav válido"],
+] as const) {
+  test(`sin proyecto sano (${kind}): el error relanzado no lleva contenido del archivo`, async () => {
+    const dir = await mkdtemp(join(tmpdir(), "jav-broken-only-"));
+    await writeFile(join(dir, ".jav-state.json"), JSON.stringify({ active: "a", pages: {} }));
+    await writeFile(join(dir, "a.jav"), content);
+    const store = new DocStore(dir);
+    try {
+      await store.init();
+      const hub = new EditorHub(store);
+      const { ws } = socket();
+      hub.add(ws);
+      const error = await hub.sendDoc(ws).then(() => undefined, (err: unknown) => err);
+      assert.ok(error instanceof Error, "se relanza");
+      assert.match(error.message, new RegExp(`«a».*${cause}`));
+      assert.doesNotMatch(`${error.message}\n${error.stack ?? ""}\n${String((error as Error & { cause?: unknown }).cause ?? "")}`, /SECRETO|7f3a/);
+      hub.remove(ws);
+    } finally {
+      await store.flush();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+}
