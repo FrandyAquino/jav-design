@@ -10,6 +10,7 @@ import { Section, useDraft } from "../../ui/fields.tsx";
 import { parseNumberDraft } from "../../ui/numberDraft.ts";
 import { EyeButton, IconButton } from "./InspectorControls.tsx";
 import { PaintPopover } from "./PaintPopover.tsx";
+import { FOCUS_ROW, useRemoveFocus } from "./removeFocus.ts";
 import {
   addPaint,
   addPaintBlocker,
@@ -41,6 +42,7 @@ export function FillSection({ id, node, modes }: { id: string; node: JavNode; mo
   const fill = (node as unknown as PaintProps).fill;
   const rows = fillRows({ fill }, doc, modes);
   const [announce, setAnnounce] = useState("");
+  const removal = useRemoveFocus(fill);
   const refocus = useRef<number | null>(null);
   const [drag, setDrag] = useState<{ from: number; slot: number } | null>(null);
   const rowEls = useRef<(HTMLDivElement | null)[]>([]);
@@ -162,7 +164,10 @@ export function FillSection({ id, node, modes }: { id: string; node: JavNode; mo
           <span role="status" aria-live="polite" className="sr-only">
             {announce}
           </span>
-          <IconButton title="Añadir relleno" disabled={blocker} onClick={() => send(addPaint(fill, doc))}>
+          <span role="status" aria-live="polite" className="sr-only">
+            {removal.announcement}
+          </span>
+          <IconButton title="Añadir relleno" focusRole="add" disabled={blocker} onClick={() => send(addPaint(fill, doc))}>
             <Plus size={12} aria-hidden />
           </IconButton>
         </>
@@ -179,6 +184,7 @@ export function FillSection({ id, node, modes }: { id: string; node: JavNode; mo
                 key={i}
                 role="group"
                 aria-label={`Relleno ${i + 1}`}
+                {...{ [FOCUS_ROW]: i }}
                 ref={(el) => {
                   rowEls.current[i] = el;
                 }}
@@ -226,7 +232,14 @@ export function FillSection({ id, node, modes }: { id: string; node: JavNode; mo
                 </div>
                 <OpacityInput value={row.opacity} onCommit={(n) => send(setPaintOpacity(fill, i, n))} />
                 <EyeButton hidden={row.hidden} noun="relleno" onClick={() => send(togglePaint(fill, i))} />
-                <IconButton title="Quitar relleno" onClick={() => send(removePaint(fill, i))}>
+                <IconButton
+                  title="Quitar relleno"
+                  focusRole="remove"
+                  onClick={() => {
+                    removal.arm(i, rows.length, "Relleno quitado");
+                    send(removePaint(fill, i));
+                  }}
+                >
                   <Minus size={12} aria-hidden />
                 </IconButton>
               </div>

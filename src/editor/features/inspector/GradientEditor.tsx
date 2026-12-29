@@ -8,6 +8,7 @@ import { showError } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { ColorInput, Grid, NumberInput } from "../../ui/fields.tsx";
 import { IconButton } from "./InspectorControls.tsx";
+import { focusAfterRemove } from "./removeFocus.ts";
 import {
   addStopAt,
   addStopBlocker,
@@ -153,7 +154,9 @@ export function GradientEditor({ paint, modes, onChange }: { paint: GradientPain
   const removeSelected = () => {
     const next = removeStop(stops, sel);
     if (!next) return;
-    setSelected(Math.min(sel, next.length - 1));
+    // El botón sigue montado (y enfocado); la parada elegida pasa a la siguiente, o a la anterior si era la última.
+    const target = focusAfterRemove(sel, stops.length);
+    setSelected(target.kind === "row" ? target.index : 0);
     commitStops(next);
   };
 

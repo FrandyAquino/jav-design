@@ -1,4 +1,5 @@
 import { ArrowDown, ArrowRight, BetweenHorizontalStart, BetweenVerticalStart, Minus, Square, SquareDashed } from "lucide-react";
+import { useEffect, useRef } from "react";
 import type { JavNode, NodeProps, NumValue, Overflow } from "../../../core/model/types.ts";
 import { overflowOf, overflowPatch } from "../../../core/model/overflow.ts";
 import { sendOps, updateNode } from "../../services/net.ts";
@@ -21,6 +22,14 @@ export function AutoLayoutSection({ id, node }: { id: string; node: JavNode }) {
   const commit = (props: Partial<Record<keyof NodeProps, unknown>>) => updateNode(id, props);
   const doc = useEditor((st) => st.doc);
   const layout = node.layout ?? "none";
+  // «Quitar auto layout» se desmonta al llegar el documento: el foco pasa a la dirección elegida («Libre»).
+  const refocus = useRef<Element | null>(null);
+  useEffect(() => {
+    const section = refocus.current;
+    if (!section || layout !== "none") return;
+    refocus.current = null;
+    section.querySelector<HTMLElement>("[role=radio][aria-checked=true], .jav-section-toggle")?.focus();
+  }, [layout]);
   const note = overflowNote(node, isMac());
   const overflow = overflowOf(node);
   const setOverflow = (mode: Overflow) => doc && sendOps([{ op: "update", id, props: overflowPatch(mode, inheritedOverflow(doc, id)) }], "Desbordamiento");
@@ -31,7 +40,13 @@ export function AutoLayoutSection({ id, node }: { id: string; node: JavNode }) {
     <Section
       title="Auto layout"
       action={layout !== "none" && (
-        <IconButton title="Quitar auto layout" onClick={() => commit({ layout: null })}>
+        <IconButton
+          title="Quitar auto layout"
+          onClick={() => {
+            refocus.current = document.activeElement?.closest(".jav-panel-section") ?? null;
+            commit({ layout: null });
+          }}
+        >
           <Minus size={12} aria-hidden />
         </IconButton>
       )}
