@@ -240,3 +240,36 @@ test("«Mostrar» se vincula en vectores y grupos (D12.4)", () => {
   assert.equal(find(exp, "b1/sm-path")?.visible, false);
   assert.equal(find(exp, "b1/sm-group")?.visible, false);
 });
+
+/** #31: dos variantes con una instancia anidada «Contenido»; `sharedRef` decide si apuntan al mismo componente. */
+function nestedFixture(sharedRef: boolean): JavDocument {
+  const variantWith = (id: string, v: string, ref: string) => ({
+    type: "frame", id, name: `Tarjeta ${v}`, reusable: true, width: 100, height: 40, variant: { tone: v },
+    children: [{ type: "instance", id: `${id}-content`, name: "Contenido", ref }],
+  });
+  return applyOps(blankDocument("Anidadas"), [
+    { op: "insert", node: { type: "frame", id: "inner-a", name: "Interior A", reusable: true, y: 3000, width: 50, height: 20, children: [{ type: "text", id: "inner-a-t", name: "Texto", text: "Uno" }] } },
+    { op: "insert", node: { type: "frame", id: "inner-b", name: "Interior B", reusable: true, x: 80, y: 3000, width: 50, height: 20, children: [{ type: "text", id: "inner-b-t", name: "Texto", text: "Dos" }] } },
+    { op: "insert", node: { type: "frame", id: "cards", name: "Tarjeta", y: 2000, width: 400, height: 100, variantSet: { axes: [{ id: "tone", name: "Tono", values: ["a", "b"] }] },
+      children: [variantWith("va", "a", "inner-a"), variantWith("vb", "b", sharedRef ? "inner-a" : "inner-b")] } },
+    { op: "insert", node: { type: "instance", id: "card", ref: "va", x: 0, y: 0 } },
+    { op: "update", id: "card/va-content/inner-a-t", props: { text: "Personalizado" } },
+  ] as Op[]).doc;
+}
+
+test("setInstance · avisa si un override anidado se queda sin capa al cambiar de variante (#31)", () => {
+  const result = applyOps(nestedFixture(false), [{ op: "setInstance", id: "card", variant: { tone: "b" } }]);
+  assert.equal(node(result.doc, "card").ref, "vb");
+  assert.ok(Object.hasOwn(node(result.doc, "card").overrides ?? {}, "vb-content/inner-a-t"), "el override se conserva para volver con ⌘Z o con otra variante");
+  assert.equal(result.warnings.filter((w) => /capa/.test(w) && w.includes("Tarjeta b")).length, 1, result.warnings.join("\n"));
+});
+
+test("setInstance · sin aviso cuando la anidada comparte referencia y el override sigue aplicándose (#31)", () => {
+  const result = applyOps(nestedFixture(true), [{ op: "setInstance", id: "card", variant: { tone: "b" } }]);
+  assert.deepEqual(result.warnings, []);
+  const expanded = expandInstance(result.doc, node(result.doc, "card"))!;
+  const texts: string[] = [];
+  const visit = (n: JavNode) => { if (n.type === "text") texts.push(String(n.text)); n.children?.forEach(visit); };
+  visit(expanded);
+  assert.deepEqual(texts, ["Personalizado"]);
+});

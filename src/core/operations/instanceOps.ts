@@ -2,7 +2,8 @@ import { foldText } from "../model/text.ts";
 import { labelOf, layerPath, matchLayer, ownRecord, pickVariant, setOfVariant, variantSetInfo, type VariantSetInfo } from "../model/componentVariants.ts";
 import { bindingOwnerOf, propDefsOf, propOwnerOf } from "../model/componentProps.ts";
 import { reservedKeyMessage, reservedSegment } from "../model/schema.ts";
-import { locate } from "../model/tree.ts";
+import { locate, walk } from "../model/tree.ts";
+import { expandInstance } from "../render/resolve.ts";
 import type { ComponentPropDef, JavDocument, JavNode, PropValue } from "../model/types.ts";
 import type { Op } from "./ops.ts";
 
@@ -149,6 +150,26 @@ function switchVariant(doc: JavDocument, inst: JavNode, from: JavNode, to: JavNo
         : `«${labelOf(inst)}»: ${n} cambios no tienen capa equivalente en «${labelOf(to)}» y se quitaron`,
     );
   }
+  const unreachable = unreachableNested(doc, inst);
+  if (unreachable > 0) {
+    // Se conservan (⌘Z o volver a una variante que los alcance los recupera); solo se avisa de que no se pintan.
+    warnings.push(
+      unreachable === 1
+        ? `«${labelOf(inst)}»: 1 cambio de una instancia anidada no alcanza ninguna capa en «${labelOf(to)}» y no se aplica`
+        : `«${labelOf(inst)}»: ${unreachable} cambios de instancias anidadas no alcanzan ninguna capa en «${labelOf(to)}» y no se aplican`,
+    );
+  }
+}
+
+/** Claves `anidada/hijo` de `inst` que, ya con la variante nueva, no llegan a ninguna capa expandida (D6). */
+function unreachableNested(doc: JavDocument, inst: JavNode): number {
+  const keys = Object.keys(ownRecord(inst.overrides) ?? {}).filter((key) => key.includes("/"));
+  if (keys.length === 0) return 0;
+  const expanded = expandInstance(doc, { ...inst, overrides: undefined });
+  if (!expanded) return 0;
+  const ids = new Set<string>();
+  walk([expanded], (n) => { ids.add(n.id); });
+  return keys.filter((key) => !ids.has(`${inst.id}/${key}`)).length;
 }
 
 /**
