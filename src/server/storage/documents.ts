@@ -605,7 +605,11 @@ export class DocStore extends EventEmitter {
         });
       }
     } catch (err) {
-      throw Object.assign(new Error(`"${id}.jav" no se puede abrir: ${err instanceof Error ? err.message : String(err)}`), { [UNREADABLE]: cause });
+      // #24: el mensaje del analizador puede citar el archivo; solo sale la causa del catálogo y, para JSON, la posición.
+      // `cause` cambia dentro del try; TypeScript no sigue esa asignación hasta aquí.
+      const reason = cause as UnreadableCause;
+      const position = reason === "json" && err instanceof Error ? /\bposition (\d+)/.exec(err.message)?.[1] : undefined;
+      throw Object.assign(new Error(`No se puede abrir el proyecto «${id}»: ${UNREADABLE_REASONS[reason]}${position ? ` (posición ${position})` : ""}.`), { [UNREADABLE]: reason });
     }
     doc.variables ??= {};
     // Tamaño aproximado del primer guardado (decide si compensa serializar en el hilo aparte).

@@ -169,3 +169,25 @@ test("disposeRpc suelta los contextos de diseño del RPC (#38)", async (t) => {
   disposeRpc(rpc);
   assert.equal(held().tickets, 0);
 });
+
+test("tras cerrar, una consulta nueva se rechaza y no retiene nada (#38)", async (t) => {
+  const { get } = await setup(t, 1);
+  get.dispose();
+  await assert.rejects(get({ id: "screen", capture: false }), /cerr/i);
+  assert.deepEqual(get.held(), { tickets: 0, pages: 0, assets: false });
+});
+
+test("una consulta en curso al cerrar no vuelve a guardar tickets ni programa temporizador (#38)", async (t) => {
+  const handles: { cleared: boolean }[] = [];
+  const clock = {
+    now: () => Date.now(),
+    setTimeout: () => { const h = { cleared: false, unref: () => {} }; handles.push(h); return h; },
+    clearTimeout: (h: unknown) => { (h as { cleared: boolean }).cleared = true; },
+  };
+  const { get } = await setup(t, 1, clock);
+  const pending = get({ id: "screen", capture: false });
+  get.dispose();
+  await assert.rejects(pending, /cerr/i);
+  assert.deepEqual(get.held(), { tickets: 0, pages: 0, assets: false });
+  assert.ok(handles.every(h => h.cleared), "sin temporizador vivo");
+});

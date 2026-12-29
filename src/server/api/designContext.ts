@@ -131,6 +131,9 @@ export function createDesignContext({ store, bridge, guards, options, exclusive,
   // no en la siguiente petición, que puede no llegar nunca.
   let timer: unknown;
   let timerAt = Infinity;
+  // Cerrar es definitivo: una consulta nueva o en curso no vuelve a guardar nada ni a programar el temporizador.
+  let disposed = false;
+  const alive = () => { if (disposed) throw Error("El contexto de diseño se cerró con el servidor."); };
   const purge = () => {
     const now = clock.now();
     for (const [key, value] of tickets)
@@ -141,6 +144,7 @@ export function createDesignContext({ store, bridge, guards, options, exclusive,
       }
   };
   const schedule = () => {
+    if (disposed) return;
     let next = Infinity;
     for (const value of tickets.values()) next = Math.min(next, value.expires);
     if (next === timerAt) return;
@@ -157,8 +161,12 @@ export function createDesignContext({ store, bridge, guards, options, exclusive,
     (timer as { unref?: () => void } | undefined)?.unref?.();
   };
   const handler = async (raw: Params) => {
-    try { return await respond(raw); }
-    finally { schedule(); }
+    alive();
+    try {
+      const response = await respond(raw);
+      alive();
+      return response;
+    } finally { schedule(); }
   };
   const respond = async (raw: Params) => {
     const checked = query.safeParse(raw);
@@ -192,7 +200,9 @@ export function createDesignContext({ store, bridge, guards, options, exclusive,
     const canExport = () =>
       !guards.isReadOnly(agent) && (!chat || signatureForms(agent).every((a) => options.exportsAllowedOf?.(a) === true));
     const result = await exclusive(docId, async () => {
+      alive();
       const doc = await store.get(docId);
+      alive();
       if (store.active !== docId) throw stale();
       await guards.assertGroupDoc(agent, docId);
       const zone = guards.zoneFor(agent, docId)?.zoneId ?? (guards.groupDocFor(agent) ? scope?.selection[0] : undefined);
@@ -338,6 +348,7 @@ export function createDesignContext({ store, bridge, guards, options, exclusive,
     if (p.assetId) {
       if (format === "structure") throw Error("El contexto no permite exportar recursos.");
       if (assetCache && (assetCache.contextId !== contextId || assetCache.revision !== revision)) assetCache = undefined;
+      alive();
       const cache = (assetCache ??= { contextId, revision, files: prepare(doc, projected(), pageId).files });
       const file = [...cache.files.values()].find((f) => f.meta.id === p.assetId);
       if (!file) throw Error("El recurso no pertenece al frame.");
@@ -386,7 +397,7 @@ export function createDesignContext({ store, bridge, guards, options, exclusive,
     const response = boundedPayload(
       { ...header, capture, status: capture.status === "unavailable" ? "partial" : "ok" },
       payload,
-      (part) => remember(contextId, part),
+      (part) => { alive(); remember(contextId, part); },
       p.cursor,
     );
     if (!previous) {
@@ -395,6 +406,7 @@ export function createDesignContext({ store, bridge, guards, options, exclusive,
         tickets.delete(oldest);
         evict(oldest);
       }
+      alive();
       tickets.set(contextId, ticket);
     }
     return { ...response, ...(image && { image }) };
@@ -402,6 +414,7 @@ export function createDesignContext({ store, bridge, guards, options, exclusive,
   return Object.assign(handler, {
     /** Cierre del servidor: suelta todo y cancela el temporizador. */
     dispose() {
+      disposed = true;
       if (timer !== undefined) clock.clearTimeout(timer);
       timer = undefined;
       timerAt = Infinity;
