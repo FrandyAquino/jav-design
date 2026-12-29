@@ -79,7 +79,15 @@ async function checkOverview() {
     await session.rpc("batch", { ops: [{ op: "update", id: "drag-root", props: { rotation, width: 400, height: 260 } }] });
     await key("@", "Digit2", 50, 8);
     // Espera explícita al mapa visible (antes, 300 ms fijos y una lectura que podía dar null).
-    const mapReady = await until(() => page.evaluate<boolean>(`(() => { const e = document.querySelector('${map}'); const r = e?.getBoundingClientRect(); return !!r && r.width > 0 && r.height > 0; })()`), 5000).then(() => true, () => false);
+    // …y a que la cámara de ⇧2 termine de moverse (los tiradores se colocan con el zoom vigente).
+    let lastCamera = "", stableReads = 0;
+    const mapReady = await until(async () => {
+      const visibleMap = await page.evaluate<boolean>(`(() => { const e = document.querySelector('${map}'); const r = e?.getBoundingClientRect(); return !!r && r.width > 0 && r.height > 0; })()`);
+      const now = await camera();
+      stableReads = visibleMap && now === lastCamera ? stableReads + 1 : 0;
+      lastCamera = now;
+      return stableReads >= 4;
+    }, 5000).then(() => true, () => false);
     if (!mapReady) {
       const ctx = await page.evaluate(`({ url: location.href, dpr: devicePixelRatio, mapa: !!document.querySelector('${map}'), plegado: document.querySelector('${toggle}')?.getAttribute('aria-pressed') ?? null, seleccion: [...document.querySelectorAll('[role=treeitem][aria-selected="true"]')].map(r => r.dataset.layerId) })`);
       check(`el minimapa aparece (DPR ${dpr}) · ${JSON.stringify(ctx)}`, false);
