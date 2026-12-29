@@ -169,7 +169,8 @@ function make(opts: { session?: ReturnType<typeof fakeSession>; now?: () => numb
   return { handler, send, session: s, capture: c, timers, targets };
 }
 
-const take = (extra: Record<string, unknown> = {}) => ({ type: "capture:take", ref: "t1", region: "viewport", delayMs: 0, ...extra });
+// La ventana manda el documento y la página que muestra (#15); el servidor solo los compara con `targetOf`.
+const take = (extra: Record<string, unknown> = {}) => ({ type: "capture:take", ref: "t1", region: "viewport", delayMs: 0, expectedDocId: "doc-activo", expectedPageId: "pagina-1", ...extra });
 
 async function openAs(h: ReturnType<typeof make>, ws: WebSocket) {
   await h.send(ws, { type: "capture:open", ref: "o1" });
@@ -516,7 +517,7 @@ test("messages.ts: sin captura, cada capture:* con respuesta responde disabled; 
 
 test("reenvío durante y después de la toma, y recuperación tras perder el ACK", async () => {
   let now = 0;
-  const target = { docId: "original", pageId: "p1" };
+  const target = { docId: "doc-activo", pageId: "pagina-1" };
   const h = make({ now: () => now, target });
   const a = socket(), b = socket();
   await openAs(h, a.ws);
@@ -540,7 +541,7 @@ test("reenvío durante y después de la toma, y recuperación tras perder el ACK
   target.pageId = "p2";
   await recover(receipt);
   assert.equal(b.of("capture:done").at(-1)?.unknown, true);
-  target.pageId = "p1";
+  target.pageId = "pagina-1";
   await recover(receipt);
   assert.equal(b.of("capture:done").at(-1)?.id, "c1");
   now += 5 * 60_000;
@@ -626,7 +627,7 @@ test("propuesta parcial: el plazo de decisión es independiente, solo el dueño 
 test("propuesta parcial: expiración, cambio de destino y desconexión descartan la escritura", async () => {
   for (const action of ["expire", "target", "close"] as const) {
     let now = 0;
-    const target = { docId: "d", pageId: "p" };
+    const target = { docId: "doc-activo", pageId: "pagina-1" };
     const h = make({ now: () => now, target }), a = socket();
     await openAs(h, a.ws);
     const p = await proposePage(h, a, async () => assert.fail("se ejecutó una decisión obsoleta"));
@@ -697,4 +698,14 @@ test("una cancelación que no pidió la persona (vista, destino) responde «stal
   h.capture.calls.at(-1)!.fail(new CaptureError("canceled"));
   await sending;
   assert.equal(a.of("capture:done").at(-1)?.code, "stale");
+});
+
+test("#15: una toma sin documento o página esperados se rechaza; nunca se toma el activo por defecto", async () => {
+  const h = make(), a = socket();
+  await openAs(h, a.ws);
+  for (const [i, extra] of [{ expectedDocId: undefined, expectedPageId: undefined }, { expectedPageId: undefined }, { expectedDocId: undefined }, { expectedPageId: 3 }].entries()) {
+    await h.send(a.ws, take({ ref: `s${i}`, ...extra }));
+    assert.equal(a.of("capture:done").at(-1)?.ok, false, JSON.stringify(extra));
+  }
+  assert.equal(h.capture.calls.length, 0);
 });
