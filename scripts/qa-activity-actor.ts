@@ -193,9 +193,9 @@ try {
   await shot('light-wide-agent-flash');
   assert.ok(!(await announced('qa-a')).label.includes('editada por un agente'), 'la capa de la persona no se anuncia');
 
-  // 4. Filtro de Actividad: 3 de la persona (renombrar, duplicar, renombrar) y 1 de agente; el sistema no es persona.
+  // 4. Filtro de Actividad: 3 de la persona (renombrar, duplicar, renombrar) y 1 de agente; el sistema solo en Todo.
   await openActivity();
-  await until(async () => await peopleCount() === 3 && await agentCount() >= 1, `recuentos de Actividad (${await counts()})`);
+  await until(async () => await peopleCount() === 3 && await agentCount() === 1, `recuentos de Actividad (${await counts()})`);
   results.activityCounts = await counts();
   // «Actividad de agentes» (línea de tiempo de la sesión) solo lista el lote del agente.
   const timelineCount = () => evaluate<number>(`Number(/Actividad de agentes · (\\d+)/.exec(document.querySelector('.jav-activity')?.textContent ?? '')?.[1] ?? 0)`);
@@ -208,7 +208,7 @@ try {
   // 5. Reconexión: recargar repone el historial con su actor; nada destella de nuevo.
   await load('qa-a');
   await openActivity();
-  await until(async () => await peopleCount() === 3, `recuentos tras recargar (${await counts()})`);
+  await until(async () => await peopleCount() === 3 && await agentCount() === 1, `recuentos tras recargar (${await counts()})`);
   results.afterReload = await counts();
   // La barra puede seguir nombrando al agente real (su lote tiene menos de 8 s); nunca a la persona.
   for (const node of ['qa-a', 'qa-c', created]) await assertQuiet(node, `tras recargar ${node}`, 'Persona: Claude · Diseñador trabajando');
@@ -223,12 +223,13 @@ try {
   await assertQuiet('qa-b', 'persona en B', 'Persona: Claude · Diseñador trabajando');
   await rpc('batch', { docId: docB, agent: 'Codex', ops: [{ op: 'update', id: 'qa-b', props: { name: 'B por agente' } }] });
   await until(async () => (await announced('qa-b')).label.includes('editada por un agente'), 'anuncio de agente en B', 4000);
+  await until(async () => await peopleCount() === 1 && await agentCount() === 1, `recuentos de B (${await counts()})`);
   results.docB = { state: await announced('qa-b'), counts: await counts() };
   await theme('light');
   await shot('light-narrow-doc-b-agent');
   await rpc('openDocument', { id: docA });
   await until(() => evaluate<boolean>(`!!document.querySelector('[data-layer-id="qa-a"]')`), 'vuelta a A');
-  await until(async () => await peopleCount() === 3, `recuentos de A al volver (${await counts()})`);
+  await until(async () => await peopleCount() === 3 && await agentCount() === 1, `recuentos de A al volver (${await counts()})`);
   results.backToA = await counts();
   await assertQuiet('qa-a', 'volver a A', ['Codex trabajando', 'Persona: Claude · Diseñador trabajando']);
   await theme('dark');
