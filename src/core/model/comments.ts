@@ -35,9 +35,6 @@ export type CommentAnchor = z.infer<typeof CommentAnchorSchema>;
 export type CommentMessage = z.infer<typeof CommentMessageSchema>;
 export type CommentThread = z.infer<typeof CommentThreadSchema>;
 
-/** Capas visitadas al reubicar anclas de nodo; las pruebas lo leen para comprobar que las de punto no recorren nada. */
-export const commentLayerVisits = { count: 0 };
-
 /** A deleted anchor never attaches to a later node reusing its old id. Undo restores the original snapshot. */
 export function detachLostComments(doc: JavDocument): void {
   if (!doc.comments?.length) return;
@@ -48,7 +45,6 @@ export function detachLostComments(doc: JavDocument): void {
   const nodePages = new Map<string, string>();
   if (wanted.size > 0) {
     for (const page of doc.pages) walk(page.children, node => {
-      commentLayerVisits.count++;
       if (wanted.has(node.id)) nodePages.set(node.id, page.id);
     });
   }
