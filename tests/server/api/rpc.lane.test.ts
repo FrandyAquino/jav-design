@@ -131,7 +131,7 @@ test("WS ops con `lane`: se ignora, no llega a rpc.batch (espía) ni como texto 
     calls.push(p);
     return { ok: true };
   });
-  const msg = { type: "ops", ref: "r1", ops: [bigInsert(2)], lane: "import", [String(BATCH_LANE)]: "import" } as unknown as EditorMessage;
+  const msg = { type: "ops", ref: "r1", docId, ops: [bigInsert(2)], lane: "import", [String(BATCH_LANE)]: "import" } as unknown as EditorMessage;
   await handle(ws, msg);
   assert.equal(calls.length, 1);
   const params = calls[0]!;
@@ -143,7 +143,7 @@ test("WS ops con `lane`: se ignora, no llega a rpc.batch (espía) ni como texto 
 
 test("WS ops con `lane` y 2001 nodos: el lote sigue con el tope de 2000", async () => {
   const { ws, sent, handle } = wsHandler((p) => rpc.batch!(p));
-  await handle(ws, { type: "ops", ref: "r2", ops: [bigInsert(MAX_CREATED_PER_BATCH + 1)], lane: "import" } as unknown as EditorMessage);
+  await handle(ws, { type: "ops", ref: "r2", docId, ops: [bigInsert(MAX_CREATED_PER_BATCH + 1)], lane: "import" } as unknown as EditorMessage);
   assert.equal(sent.length, 1);
   assert.equal(sent[0]!.ok, false);
   assert.match(String(sent[0]!.error), /el lote crea más de 2000 nodos/);

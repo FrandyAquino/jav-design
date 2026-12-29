@@ -76,7 +76,19 @@ interface Dependencies {
   icons: (doc: JavDocument, roots: readonly JavNode[]) => Promise<IconResolver | undefined>;
   /** Preparación del frame (imágenes y fuentes). Inyectable para medir cuántas veces se ejecuta. */
   prepare?: typeof handoffSource;
+  /** Reloj y temporizadores (inyectables en pruebas) para soltar lo caducado sin esperar otra petición. */
+  clock?: DesignClock;
 }
+export interface DesignClock {
+  now(): number;
+  setTimeout(fn: () => void, ms: number): unknown;
+  clearTimeout(handle: unknown): void;
+}
+const systemClock: DesignClock = {
+  now: () => Date.now(),
+  setTimeout: (fn, ms) => setTimeout(fn, ms),
+  clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+};
 const stale = () => Error("El contexto cambió o caducó. Vuelve a consultar el frame.");
 
 function choices(doc: JavDocument, ids: string[], zone?: string) {
@@ -96,7 +108,7 @@ function choices(doc: JavDocument, ids: string[], zone?: string) {
   return [...candidates.values()];
 }
 
-export function createDesignContext({ store, bridge, guards, options, exclusive, icons, prepare = handoffSource }: Dependencies) {
+export function createDesignContext({ store, bridge, guards, options, exclusive, icons, prepare = handoffSource, clock = systemClock }: Dependencies) {
   // Una sola entrega de recursos preparada a la vez: queda ligada al contexto y a la revisión,
   // así una exportación de N archivos prepara el frame una vez y una edición la invalida.
   let assetCache: { contextId: string; revision: string; files: ReturnType<typeof handoffSource>["files"] } | undefined;
@@ -115,7 +127,40 @@ export function createDesignContext({ store, bridge, guards, options, exclusive,
     pages.set(key, page);
     while (cacheBytes > 32 * 1024 * 1024 && pages.size) evict(pages.keys().next().value!);
   };
-  return async (raw: Params) => {
+  // #38: lo caducado (tickets, páginas y recursos preparados) se suelta con un temporizador que no retiene el proceso,
+  // no en la siguiente petición, que puede no llegar nunca.
+  let timer: unknown;
+  let timerAt = Infinity;
+  const purge = () => {
+    const now = clock.now();
+    for (const [key, value] of tickets)
+      if (value.expires <= now) {
+        tickets.delete(key);
+        evict(key);
+        if (assetCache?.contextId === key) assetCache = undefined;
+      }
+  };
+  const schedule = () => {
+    let next = Infinity;
+    for (const value of tickets.values()) next = Math.min(next, value.expires);
+    if (next === timerAt) return;
+    if (timer !== undefined) clock.clearTimeout(timer);
+    timer = undefined;
+    timerAt = next;
+    if (next === Infinity) return;
+    timer = clock.setTimeout(() => {
+      timer = undefined;
+      timerAt = Infinity;
+      purge();
+      schedule();
+    }, Math.max(0, next - clock.now()));
+    (timer as { unref?: () => void } | undefined)?.unref?.();
+  };
+  const handler = async (raw: Params) => {
+    try { return await respond(raw); }
+    finally { schedule(); }
+  };
+  const respond = async (raw: Params) => {
     const checked = query.safeParse(raw);
     if (!checked.success) throw Error("Parámetros de contexto inválidos.");
     const p = checked.data;
@@ -125,12 +170,7 @@ export function createDesignContext({ store, bridge, guards, options, exclusive,
     const local = raw[DESIGN_CLI] === true && !chat;
     const signal = raw[DESIGN_ABORT];
     signal?.throwIfAborted();
-    for (const [key, value] of tickets)
-      if (value.expires <= Date.now()) {
-        tickets.delete(key);
-        evict(key);
-        if (assetCache?.contextId === key) assetCache = undefined;
-      }
+    purge();
     const previous = p.contextId ? tickets.get(p.contextId) : undefined;
     if (p.contextId && (!previous || previous.agent !== agent || previous.chat !== chat)) throw stale();
     if ((p.check || p.reference || p.assetId || p.cursor || p.inventory || p.bindings) && !previous) throw stale();
@@ -221,7 +261,7 @@ export function createDesignContext({ store, bridge, guards, options, exclusive,
         pageId,
         frameId,
         revision: store.headRevision(docId),
-        expires: Date.now() + DESIGN_LIMITS.ttlMs,
+        expires: clock.now() + DESIGN_LIMITS.ttlMs,
         windowId: view?.windowId,
         generation: view?.generation,
         viewportWidth,
@@ -238,7 +278,7 @@ export function createDesignContext({ store, bridge, guards, options, exclusive,
       if (
         store.active !== docId ||
         store.headRevision(docId) !== revision ||
-        ticket.expires <= Date.now() ||
+        ticket.expires <= clock.now() ||
         (windowId &&
           !views.some(
             (v) => v.windowId === windowId && !v.home && (!ticket.implicit || v.generation === generation) && v.docId === docId,
@@ -359,4 +399,17 @@ export function createDesignContext({ store, bridge, guards, options, exclusive,
     }
     return { ...response, ...(image && { image }) };
   };
+  return Object.assign(handler, {
+    /** Cierre del servidor: suelta todo y cancela el temporizador. */
+    dispose() {
+      if (timer !== undefined) clock.clearTimeout(timer);
+      timer = undefined;
+      timerAt = Infinity;
+      tickets.clear();
+      for (const key of [...pages.keys()]) evict(key);
+      assetCache = undefined;
+    },
+    /** Cuánto retiene (pruebas): número de tickets y páginas, y si hay recursos preparados. */
+    held: () => ({ tickets: tickets.size, pages: pages.size, assets: assetCache !== undefined }),
+  });
 }

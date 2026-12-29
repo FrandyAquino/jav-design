@@ -474,6 +474,8 @@ const WS_HOOK = `(() => {
           this.addEventListener("message", (e) => {
             try {
               const m = JSON.parse(e.data);
+              // Documento y página que muestra el editor (#15): \`capture:take\` los manda como esperados.
+              if (m && (m.type === "doc" || m.type === "page") && typeof m.id === "string" && typeof m.page === "string") window.__f4.shown = { expectedDocId: m.id, expectedPageId: m.page };
               if (m && typeof m.type === "string" && (m.type.startsWith("capture:") || m.type === "doc:confirmed")) window.__f4.msgs.push({ at: performance.now(), m });
             } catch {}
           });
@@ -620,7 +622,9 @@ async function app(tmp: string, metrics: Record<string, unknown>, buildId: strin
     const send = async (body: Record<string, unknown>): Promise<{ ref: string; sentAt: number }> => {
       // `capture:cancel` lleva el `ref` de lo que cancela.
       const ref = typeof body.ref === "string" ? body.ref : `f4t8-${++refN}`;
-      const sentAt = await ed.eval<number>(`(() => { const t = performance.now(); window.__f4.ws.send(${JSON.stringify(JSON.stringify({ ...body, ref }))}); return t; })()`);
+      // Una toma lleva el documento y la página que muestra el editor, como el editor real (#15).
+      const shown = body.type === "capture:take" ? "...(window.__f4.shown ?? {}), " : "";
+      const sentAt = await ed.eval<number>(`(() => { const t = performance.now(); window.__f4.ws.send(JSON.stringify({ ${shown}...${JSON.stringify({ ...body, ref })} })); return t; })()`);
       return { ref, sentAt };
     };
     const received = () => ed.eval<Received[]>("window.__f4.msgs");

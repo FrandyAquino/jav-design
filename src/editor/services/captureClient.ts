@@ -525,7 +525,10 @@ export function createCaptureClient(transport: CaptureTransport) {
         "capture:take",
         KIND.take,
         {
-          ...(input.operationId ? { operationId: input.operationId, operationSeq: ++operationSeq, expectedGeneration: input.expectedGeneration, expectedDocId: input.expectedDocId, expectedPageId: input.expectedPageId } : {}),
+          ...(input.operationId ? { operationId: input.operationId, operationSeq: ++operationSeq, expectedGeneration: input.expectedGeneration } : {}),
+          // #15: siempre el documento y la página que muestra la ventana; el servidor rechaza una toma sin ellos.
+          ...(input.expectedDocId !== undefined ? { expectedDocId: input.expectedDocId } : {}),
+          ...(input.expectedPageId !== undefined ? { expectedPageId: input.expectedPageId } : {}),
           region: input.region,
           delayMs: input.delayMs,
           ...(input.prepareOffscreen ? { prepareOffscreen: true } : {}),

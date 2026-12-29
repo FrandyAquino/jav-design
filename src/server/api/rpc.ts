@@ -537,6 +537,14 @@ export async function listIcons(p: Params) {
   return { sets, icons, matches };
 }
 
+/** Cierres por RPC, fuera del objeto: sus claves son métodos invocables por `POST /api/rpc`. */
+const rpcDisposers = new WeakMap<Rpc, () => void>();
+/** Apagado del servidor: suelta los recursos con temporizador del RPC (contextos de diseño preparados, #38). */
+export function disposeRpc(rpc: Rpc) {
+  rpcDisposers.get(rpc)?.();
+  rpcDisposers.delete(rpc);
+}
+
 export function createRpc(store: DocStore, bridge: EditorBridge, attachments: AttachmentSource, options: RpcOptions = {}): Rpc {
   const scopeOf = (p: Params) => options.editorContextOf?.(signatureOf(p));
   const docId = (p: Params) => (typeof p.docId === "string" && p.docId ? p.docId : scopeOf(p)?.docId ?? store.active);
@@ -689,8 +697,9 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     return { result, page, varWarnings };
   };
 
+  const designContext = createDesignContext({store,bridge,guards,options,exclusive,icons:iconResolverFor});
   const rpc: Rpc = {
-    getDesignContext: createDesignContext({store,bridge,guards,options,exclusive,icons:iconResolverFor}),
+    getDesignContext: designContext,
     ...createProposalPreviewRpc({ store, guards, exclusive,
       identityOf: options.proposalIdentityOf, render: options.proposalRenderer, fonts: options.proposalFonts,
       prepare: async (before, p) => {
@@ -1308,5 +1317,6 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       return { text: guidelines(str(p.topic, "topic")) };
     },
   };
+  rpcDisposers.set(rpc, () => designContext.dispose());
   return rpc;
 }

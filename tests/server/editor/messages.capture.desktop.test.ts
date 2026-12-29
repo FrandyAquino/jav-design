@@ -156,8 +156,8 @@ test("la fuente se elige por socket: renderer nativo con puente → vista integr
   // El estado de una fuente solo va a su dueño.
   assert.ok(native.of("capture:state").every((m) => m.source === "desktop"));
 
-  await h.handler(native.ws, { type: "capture:take", ref: "t1", region: "viewport", delayMs: 0 });
-  await h.handler(tab.ws, { type: "capture:take", ref: "t2", region: "viewport", delayMs: 0 });
+  await h.handler(native.ws, { type: "capture:take", ref: "t1", expectedDocId: "d", expectedPageId: "p", region: "viewport", delayMs: 0 });
+  await h.handler(tab.ws, { type: "capture:take", ref: "t2", expectedDocId: "d", expectedPageId: "p", region: "viewport", delayMs: 0 });
   assert.equal(h.deskCapture.reqs.length, 1);
   assert.equal(h.headedCapture.reqs.length, 1);
 });
@@ -263,7 +263,7 @@ test("«Elegir elemento»: capture:picked solo con la etiqueta; «Elemento» sol
   const native = socket();
   h.natives.add(native.ws);
   await h.handler(native.ws, { type: "capture:open", ref: "o1" });
-  await h.handler(native.ws, { type: "capture:take", ref: "t0", region: "element", delayMs: 0 });
+  await h.handler(native.ws, { type: "capture:take", ref: "t0", expectedDocId: "d", expectedPageId: "p", region: "element", delayMs: 0 });
   assert.equal(native.of("capture:done")[0]!.code, "convert", "sin elegir nada");
   assert.equal(h.deskCapture.reqs.length, 0);
   await h.handler(native.ws, { type: "capture:pick", ref: "p1" });
@@ -271,14 +271,14 @@ test("«Elegir elemento»: capture:picked solo con la etiqueta; «Elemento» sol
   assert.deepEqual(picked, { type: "capture:picked", ref: "p1", ok: true, label: "form · 120×31", path: ["body", "form"] });
   assert.ok(!JSON.stringify(native.sent).includes(CANARY));
   assert.equal(native.of("capture:state").at(-1)!.picked, true);
-  await h.handler(native.ws, { type: "capture:take", ref: "t1", region: "element", delayMs: 0, backendNodeId: 999 });
+  await h.handler(native.ws, { type: "capture:take", ref: "t1", expectedDocId: "d", expectedPageId: "p", region: "element", delayMs: 0, backendNodeId: 999 });
   assert.deepEqual(h.deskCapture.reqs, [{ region: "element", delayMs: 0, componentize: true }], "el id lo pone la sesión, no el cliente");
 
   // «Elemento» nunca con Chrome con ventana.
   const tab = socket();
   const h2 = make();
   await h2.handler(tab.ws, { type: "capture:open", ref: "o" });
-  await h2.handler(tab.ws, { type: "capture:take", ref: "t", region: "element", delayMs: 0 });
+  await h2.handler(tab.ws, { type: "capture:take", ref: "t", expectedDocId: "d", expectedPageId: "p", region: "element", delayMs: 0 });
   assert.equal(tab.of("capture:done")[0]!.code, "convert");
   assert.equal(h2.headedCapture.reqs.length, 0);
 
@@ -386,7 +386,7 @@ test("Escape nativo descarta la propuesta vigente y avisa al editor dueño", asy
   h.deskCapture.capture.take = async () => {
     throw new CapturePagePartial({reasons:["end"],start:0,end:600,extent:1000,steps:0,missingImages:0,pendingImages:0,panes:[]}, [], async () => assert.fail("se insertó una propuesta descartada"));
   };
-  await h.handler(a.ws, {type:"capture:take",ref:"take",region:"page",delayMs:0});
+  await h.handler(a.ws, {type:"capture:take",ref:"take", expectedDocId: "d", expectedPageId: "p",region:"page",delayMs:0});
   const proposal = a.of("capture:done").at(-1)?.proposal as {id:string};
   assert.ok(proposal?.id);
   const escape = h.desk.getEscape();

@@ -466,8 +466,9 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
       // Ya admitida, pero su recibo caducó. Un reenvío tardío nunca vuelve a insertar.
       if (sequence <= (lastOperation.get(ws) ?? 0)) return reply(unknown());
     }
-    if ((msg.expectedDocId !== undefined && msg.expectedDocId !== target.docId) ||
-      (msg.expectedPageId !== undefined && msg.expectedPageId !== target.pageId)) return reply({ ok: false, ...failure("stale") });
+    // #15: la ventana manda el documento y la página que muestra; `targetOf` (el activo del servidor) puede ir por
+    // delante de lo que pintó si otra ventana cambió de proyecto. Sin identidad o distinta, se rechaza sin capturar.
+    if (msg.expectedDocId !== target.docId || msg.expectedPageId !== target.pageId) return reply({ ok: false, ...failure("stale") });
     // Fuera de las listas: rechazo sin tocar la sesión ni el documento.
     if (!CAPTURE_REGIONS.includes(region) || !CAPTURE_DELAYS.includes(delayMs) || typeof componentize !== "boolean" || !CAPTURE_OUTPUTS.includes(output as CaptureOutput)) return reply({ ok: false, ...failure("convert") });
     // «Elemento» (F4-T4): solo en la vista integrada y con algo elegido; la raíz la pone la sesión, nunca el cliente.
