@@ -125,3 +125,26 @@ test("doc:catalog concurrentes comparten la lectura sin devolver una lista anter
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("terminateAll cancela la espera de una lectura de catálogo en cola sin listar", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "jav-catalog-stop-"));
+  await writeFile(join(dir, "a.jav"), JSON.stringify(blankDocument("A")));
+  const store = new DocStore(dir);
+  try {
+    await store.init();
+    let lists = 0;
+    const hub = new EditorHub(store, () => { lists++; return store.list(); });
+    await hub.refreshCatalog();
+    const base = lists;
+    const queued = hub.refreshCatalog();
+    await tick();
+    const t0 = performance.now();
+    hub.terminateAll();
+    await queued;
+    assert.ok(performance.now() - t0 < 100, "no espera la separación de 250 ms");
+    assert.equal(lists, base, "tras cerrar no se vuelve a listar");
+  } finally {
+    await store.flush();
+    await rm(dir, { recursive: true, force: true });
+  }
+});

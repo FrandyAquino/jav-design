@@ -89,12 +89,17 @@ async function editViaWs(port: number, ops: unknown[], intent: string): Promise<
   });
   const errors: string[] = [];
   const activity: { agent: string; summary: string }[] = [];
+  // El servidor exige el documento que muestra esta conexión (#15): se toma del snapshot que le envió.
+  let shown: { docId: string; page: string } | undefined;
   ws.on("message", (raw) => {
-    const m = JSON.parse(String(raw)) as { type?: string; message?: string; entry?: { agent?: string; summary?: string } };
+    const m = JSON.parse(String(raw)) as { type?: string; id?: unknown; page?: unknown; message?: string; entry?: { agent?: string; summary?: string } };
+    if (m.type === "doc" && typeof m.id === "string" && typeof m.page === "string") shown = { docId: m.id, page: m.page };
     if (m.type === "error") errors.push(String(m.message));
     if (m.type === "activity" && m.entry) activity.push({ agent: String(m.entry.agent), summary: String(m.entry.summary) });
   });
-  ws.send(JSON.stringify({ type: "ops", ops, intent }));
+  for (let i = 0; i < 200 && !shown; i++) await delay(25);
+  if (!shown) throw new Error("el servidor no envió el documento a esta conexión");
+  ws.send(JSON.stringify({ type: "ops", ops, intent, docId: shown.docId, page: shown.page }));
   await delay(400);
   ws.close();
   if (errors.length) throw new Error(`el servidor rechazó las ops: ${errors.join("; ")}`);
