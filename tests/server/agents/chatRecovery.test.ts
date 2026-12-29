@@ -136,3 +136,58 @@ test("un guardado periódico antiguo no pisa una intención síncrona más nueva
     assert.deepEqual(readRecoveryFile(file), { revision: "intención" });
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+test("#33: un mensaje quitado durante su preparación no reaparece si la skill falla", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "jav-chat-removed-fail-"));
+  let block = false;
+  let fail!: (err: Error) => void;
+  let entered!: () => void;
+  const loading = new Promise<void>(resolve => { entered = resolve; });
+  const gate = new Promise<void>((_, reject) => { fail = reject; });
+  gate.catch(() => {});
+  const first = make(dir, { skills: { read: async () => { if (block) { entered(); await gate; } return { body: "Guía" }; } } });
+  let second: RecoveryRunner | undefined;
+  let pending: Promise<ChatThread> | undefined;
+  try {
+    const thread = await first.send({ provider: "claude", prompt: "primero" });
+    const queued = await first.submit({ provider: "claude", threadId: thread.id, prompt: "quitar", skill: "custom-slow" });
+    thread.status = "idle"; thread.queuePaused = true;
+    block = true;
+    pending = first.queueAction(thread.id, "resume");
+    await loading;
+    await first.queueAction(thread.id, "remove", queued.queueId);
+    const errorsBefore = thread.items.filter(i => i.kind === "error").length;
+    fail(new Error("la skill ya no está disponible"));
+    await pending;
+    assert.equal(thread.queue?.some(m => m.id === queued.queueId) ?? false, false, "no reaparece en memoria");
+    assert.equal(thread.items.filter(i => i.kind === "error").length, errorsBefore, "sin error del elemento quitado");
+    assert.equal(first.launches, 1);
+    await first.save();
+    second = make(dir); await second.init();
+    assert.equal(second.threads.get(thread.id)?.queue?.length ?? 0, 0, "no reaparece tras recargar");
+    assert.equal(second.launches, 0);
+  } finally {
+    fail(new Error("fin")); await pending?.catch(() => {});
+    await first.save(); if (second) await second.save();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("#33: un fallo de preparación de un mensaje que sigue en cola lo conserva y pausa", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "jav-chat-keep-fail-"));
+  let broken = false;
+  const first = make(dir, { skills: { read: async () => { if (broken) throw new Error("la skill ya no está disponible"); return { body: "Guía" }; } } });
+  try {
+    const thread = await first.send({ provider: "claude", prompt: "primero" });
+    const queued = await first.submit({ provider: "claude", threadId: thread.id, prompt: "conservar", skill: "custom-slow" });
+    thread.status = "idle"; thread.queuePaused = true;
+    broken = true;
+    await first.queueAction(thread.id, "resume");
+    assert.equal(thread.queue?.[0]?.id, queued.queueId);
+    assert.equal(thread.queuePaused, true);
+    assert.equal(thread.items.at(-1)?.kind, "error");
+  } finally {
+    await first.save();
+    await rm(dir, { recursive: true, force: true });
+  }
+});

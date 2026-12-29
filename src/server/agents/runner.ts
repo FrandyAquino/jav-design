@@ -1326,6 +1326,8 @@ export class AgentRunner extends EventEmitter {
       await this.save();
     } catch (err) {
       if (this.threads.get(thread.id) !== thread) return;
+      // Quitado de la cola durante las lecturas: la retirada confirmada gana también si la preparación falla.
+      if (wasQueued && !consumed && !thread.queue?.some(m => m.id === msg.id) && thread.queueInFlight?.id !== msg.id) return;
       if (timing) timing.waitingSince = performance.now();
       if (!consumed && thread.queueInFlight?.id === msg.id) delete thread.queueInFlight;
       if (err instanceof ShuttingDown || err instanceof StartCancelled) {
