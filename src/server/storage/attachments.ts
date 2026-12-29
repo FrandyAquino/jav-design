@@ -185,6 +185,14 @@ export class AttachmentStore {
     return { ...meta, bytes: _data.byteLength };
   }
 
+  /** Metadatos y contenido de una sola lectura validada (preparar un turno sin releer el archivo). */
+  async get(id: string): Promise<(StoredAttachment & { data: Buffer }) | null> {
+    const found = await this.load(id);
+    if (!found) return null;
+    const { bytes: data, ...meta } = found;
+    return { ...meta, bytes: data.byteLength, data };
+  }
+
   /** Contenido del adjunto (validado igual que `info`). */
   async read(id: string): Promise<Buffer | null> {
     return (await this.load(id))?.bytes ?? null;
