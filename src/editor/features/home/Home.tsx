@@ -1,3 +1,4 @@
+import { DamagedProjectNotices } from "../documents/DamagedProjectNotice.tsx";
 import { ArrowLeft, Ban, Sparkles, FileDown, LoaderCircle, PanelLeft, Plus, Search, X } from "lucide-react";
 import { lazy, Suspense, useDeferredValue, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { createDocumentConfirmed, DocumentCreationError } from "../../services/createDocument.ts";
@@ -424,6 +425,8 @@ export default function Home({ onClose, onOpenLibraries }: { onClose: () => void
           <input ref={files} type="file" accept=".jav,.fig" multiple hidden aria-label="Importar documentos desde Inicio" onChange={event => { const selected = [...(event.currentTarget.files ?? [])]; event.currentTarget.value = ""; if (connected && !busy && selected.length) void importDocumentFiles(selected, "menu"); }} />
           {!connected && (!loading || connectionDelayed) && <p role="status" className={styles.notice}>Sin conexión. Tus proyectos volverán a estar disponibles al reconectar.</p>}
           {(importing || creating || pending || duplicating) && <p role="status" className={styles.notice}><LoaderCircle size={14} aria-hidden className="animate-spin motion-reduce:animate-none" />{creating ? "Creando proyecto…" : pending ? "Abriendo…" : duplicating ? "Duplicando…" : "Importando documentos…"}</p>}
+          {/* #24: avisos de proyecto dañado en el flujo de Inicio (la región viva está en la raíz de la app). */}
+          <DamagedProjectNotices />
           {(message || serverError) && <div role="alert" className={`${styles.notice} ${styles.error}`}><p>{message || serverError}</p><Button size="sm" variant="ghost" aria-label="Cerrar aviso de Inicio" onClick={() => { setMessage(null); useEditor.setState({ error: null }); }}><X size={13} aria-hidden /></Button></div>}
 
           {uncertain && <Button size="sm" variant="secondary" onClick={() => { changeView("projects"); setUncertain(false); }}>Revisar proyectos antes de volver a crear</Button>}

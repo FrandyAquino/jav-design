@@ -1,7 +1,8 @@
-import { AppWindow, Check, ChevronDown, Copy, FileUp, Globe, Loader2, PencilLine, Trash2 } from "lucide-react";
+import { AppWindow, Check, ChevronDown, Copy, Download, FileUp, Globe, Loader2, PencilLine, Trash2 } from "lucide-react";
 import { useRef, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import { openDocument } from "../../services/net.ts";
 import { duplicateDocument, getDocumentsUi, openDeleteDocument, openRenameDocument, subscribeDocumentsUi } from "../../state/documents.ts";
+import { downloadDocument } from "../../state/downloadDocument.ts";
 import { importDocumentFiles, isImportingDocuments, onImportingDocuments } from "../../state/importDocuments.ts";
 import { useEditor } from "../../state/store.ts";
 import { getCapture, openCapture, subscribeCapture } from "../../state/capture.ts";
@@ -121,6 +122,16 @@ export function DocumentsMenu() {
               onRun={() => {
                 close();
                 void duplicateDocument(docId);
+              }}
+            />
+            <Action
+              icon={<Download size={14} />}
+              label="Descargar .jav"
+              tip={`Guarda «${currentName}» como archivo para abrirlo en otro equipo`}
+              blocked={manageBlocked}
+              onRun={() => {
+                close();
+                void downloadDocument(docId);
               }}
             />
             <Action

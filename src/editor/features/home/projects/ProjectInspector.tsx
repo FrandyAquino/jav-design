@@ -1,4 +1,4 @@
-import { ArrowUpRight, Copy, File, FolderOpen, Pencil, Trash2 } from "lucide-react";
+import { ArrowUpRight, Copy, Download, File, FolderOpen, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { DocumentPreview } from "../DocumentPreview.tsx";
 import type { PreviewInfo } from "../previewClient.ts";
@@ -12,6 +12,8 @@ export interface ProjectActions {
   rename: (batch: Project[]) => void;
   trash: (doc: Project, details?: PreviewInfo) => void;
   reveal: (doc: Project) => void;
+  /** Descarga el `.jav` para pasarlo a otra persona (web y escritorio). */
+  download: (doc: Project) => void;
   busy: boolean;
   native: boolean;
 }
@@ -60,6 +62,7 @@ export function ProjectInspector({ doc, folder, actions, today, kitSize }: {
         <ArrowUpRight size={16} />Abrir en el editor<kbd aria-hidden>↵</kbd>
       </button>
       <button disabled={busy} onClick={() => actions.duplicate(doc.id)}><Copy size={14} />Duplicar</button>
+      <button disabled={busy} title="Descargar .jav" aria-label="Descargar .jav" onClick={() => actions.download(doc)}><Download size={15} /></button>
       <button disabled={busy || !actions.native} title={actions.native ? "Mostrar en la carpeta" : "Disponible en la app de escritorio"} aria-label="Mostrar en la carpeta" onClick={() => actions.reveal(doc)}><FolderOpen size={15} /></button>
       <button disabled={busy || !actions.native} title={actions.native ? "Mover a la Papelera" : "Disponible en la app de escritorio"} aria-label="Mover a la Papelera" onClick={() => actions.trash(doc, info)}><Trash2 size={14} /></button>
     </div>

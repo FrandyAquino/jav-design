@@ -17018,8 +17018,9 @@ function statesCommands(): Record<string, ShotState> {
       run: async (p) => {
         const NAME = "commands-export";
         await reset(p);
-        // El enlace de descarga se intercepta (sin diálogo de guardado en el navegador de pruebas) y se pide el archivo de verdad.
-        await p.eval(`(() => { window.__dl = []; window.__origClick = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function () { if ((this.getAttribute("href") ?? "").startsWith("/api/export")) window.__dl.push(this.getAttribute("href")); else window.__origClick.call(this); }; return true; })()`);
+        // La descarga va por fetch + blob: (la app de escritorio cancela los enlaces directos a /api/export): se anota
+        // la URL pedida, se suprime el clic en el blob (sin diálogo de guardado) y luego se pide el archivo de verdad.
+        await p.eval(`(() => { window.__dl = []; window.__origFetch = window.fetch; window.fetch = function (input, init) { const url = typeof input === "string" ? input : input.url; if (url.startsWith("/api/export")) window.__dl.push(url); return window.__origFetch.call(this, input, init); }; window.__origClick = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function () { if ((this.getAttribute("href") ?? "").startsWith("blob:")) return; window.__origClick.call(this); }; return true; })()`);
         try {
           const run = async (query: string, id: string) => {
             await cmdK(p);
@@ -17031,7 +17032,7 @@ function statesCommands(): Record<string, ShotState> {
             await p.wait(500);
             expect(NAME, !(await isOpen(p)), `«${query}»: la paleta siguió abierta`);
           };
-          const fetched = (href: string) => p.eval<{ status: number; type: string; body: string }>(`fetch(${JSON.stringify(href)}).then(async (r) => ({ status: r.status, type: r.headers.get("content-type") ?? "", body: (await r.text()).slice(0, 400000) }))`);
+          const fetched = (href: string) => p.eval<{ status: number; type: string; body: string }>(`(window.__origFetch ?? fetch)(${JSON.stringify(href)}).then(async (r) => ({ status: r.status, type: r.headers.get("content-type") ?? "", body: (await r.text()).slice(0, 400000) }))`);
           const pageId = await p.eval<string>(`document.querySelector('[role="listbox"][aria-label="Páginas"] [aria-selected="true"]')?.getAttribute("data-page-id") ?? ""`);
           const sample = await p.eval<string>(`(document.querySelector('[data-jav-world] [data-jav-type="text"]')?.textContent ?? "").trim().slice(0, 24)`);
 
@@ -17051,7 +17052,7 @@ function statesCommands(): Record<string, ShotState> {
           const react = await fetched(dl[1] ?? "");
           expect(NAME, react.status === 200 && /export (default )?(function|const)/.test(react.body) && /className=/.test(react.body), `archivo React inválido: ${react.status} ${react.type} ${react.body.slice(0, 120)}`);
         } finally {
-          await p.eval(`(() => { if (window.__origClick) HTMLAnchorElement.prototype.click = window.__origClick; return true; })()`);
+          await p.eval(`(() => { if (window.__origClick) HTMLAnchorElement.prototype.click = window.__origClick; if (window.__origFetch) window.fetch = window.__origFetch; return true; })()`);
         }
       },
     },
