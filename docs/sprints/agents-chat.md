@@ -30,6 +30,8 @@ El runner crea una referencia efímera por turno de equipo y la incluye en el en
 
 En el menú «+», dejar activado «Enviar la selección como contexto» y desactivar la captura automática permite enviar la estructura sin añadir esa imagen. Los adjuntos manuales se conservan. Con captura, el plazo compartido de captura y subida sigue siendo de cuatro segundos. Un fallo ordinario muestra el aviso de envío sin imagen. Si cambia el documento, la revisión, la página, la selección ordenada, la conexión, los parches de edición o la edición de texto durante la preparación, se cancela el envío. La bandeja recupera texto, skill y adjuntos o conserva un rechazo recuperable si hay otro borrador. No se repite una subida incierta.
 
+Lanzar un equipo («Mejorar el frame seleccionado») fija la bandeja y el texto al enviar (`draftSnapshot`). La confirmación diferida usa `consumeDraft`: solo vacía la bandeja de origen si aún contiene ese texto. Nunca toca el borrador de otra conversación ni ediciones posteriores; un rechazo conserva el borrador y el chat activo.
+
 `javSendDiagnostics.snapshot()` incluye, cuando hay desglose de captura, `capture.prepareMs`, `resourcesMs`, `rasterMs`, `encodeMs`, `reused` y `fallback`. Las cifras pertenecen al reloj del editor. `captureMs` incluye la carga del módulo y la espera de montaje. `uploadMs` es independiente. En cancelaciones tempranas puede faltar el detalle. Estos datos son locales y no incluyen la imagen ni las claves de la caché.
 
 #### Correlación del envío y herramientas
