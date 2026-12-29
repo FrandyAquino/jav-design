@@ -45,6 +45,9 @@ interface PendingRequest {
   timer: NodeJS.Timeout;
 }
 
+/** Separación mínima entre dos lecturas de la carpeta pedidas con `doc:catalog`. */
+const CATALOG_REFRESH_MIN_MS = 250;
+
 /**
  * Editores conectados por WebSocket: difusión de mensajes, sincronización del documento activo
  * (snapshot o delta por revisión) y peticiones al editor (capturas) con su respuesta `result`.
@@ -162,8 +165,40 @@ export class EditorHub {
     }
   }
 
-  /** Vuelve a listar la carpeta (cambios externos); solo publica si el catálogo cambió. */
-  async refreshCatalog() {
+  /** Lectura de `doc:catalog` que aún no ha empezado a listar: una petición nueva puede unirse a ella. */
+  private catalogQueued: Promise<void> | null = null;
+  /** Lectura de `doc:catalog` que ya está listando la carpeta. */
+  private catalogListing: Promise<void> | null = null;
+  private catalogRefreshedAt = -Infinity;
+
+  /**
+   * Vuelve a listar la carpeta (cambios externos); solo publica si el catálogo cambió. Las peticiones concurrentes
+   * comparten lectura sin recibir una lista anterior a ellas: se unen a la que aún no empezó o esperan a la siguiente
+   * tras la que está en curso. Como mucho una lectura en curso y otra en cola, separadas por `CATALOG_REFRESH_MIN_MS`.
+   */
+  refreshCatalog(): Promise<void> {
+    if (this.catalogQueued) return this.catalogQueued;
+    const previous = this.catalogListing;
+    const self: { run?: Promise<void> } = {};
+    const run = (async () => {
+      // Siempre tras una espera: `self.run` ya está asignado cuando se compara abajo.
+      await (previous ? previous.catch(() => {}) : Promise.resolve());
+      const run = self.run!;
+      const wait = this.catalogRefreshedAt + CATALOG_REFRESH_MIN_MS - Date.now();
+      if (wait > 0) await new Promise(r => setTimeout(r, wait));
+      // Desde aquí la lista es posterior a cada petición que se unió a esta lectura.
+      if (this.catalogQueued === run) this.catalogQueued = null;
+      this.catalogListing = run;
+      this.catalogRefreshedAt = Date.now();
+      try { await this.refreshCatalogNow(); }
+      finally { if (this.catalogListing === run) this.catalogListing = null; }
+    })();
+    self.run = run;
+    this.catalogQueued = run;
+    return run;
+  }
+
+  private async refreshCatalogNow() {
     const previous = this.catalog;
     const version = ++this.catalogVersion;
     this.catalog = null;

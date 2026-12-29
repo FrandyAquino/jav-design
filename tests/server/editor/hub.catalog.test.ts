@@ -76,3 +76,49 @@ test("ocho cambios de capas con 240 proyectos no enumeran la carpeta ni reenvía
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("doc:catalog concurrentes comparten la lectura sin devolver una lista anterior a la petición", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "jav-catalog-burst-"));
+  await writeFile(join(dir, "a.jav"), JSON.stringify(blankDocument("A")));
+  const store = new DocStore(dir);
+  try {
+    await store.init();
+    let lists = 0;
+    const gates: (() => void)[] = [];
+    let gated = false;
+    const hub = new EditorHub(store, async () => {
+      lists++;
+      if (gated) await new Promise<void>(r => gates.push(r));
+      return store.list();
+    });
+    const { ws, sent } = socket();
+    hub.add(ws);
+    hub.subscribe(ws, 1);
+    await hub.sendDoc(ws);
+    const base = lists;
+    gated = true;
+    const first = hub.refreshCatalog();
+    await tick();
+    assert.equal(lists, base + 1);
+    // Llega un archivo y una ráfaga de peticiones mientras se lista: la lectura en curso empezó antes que ellas.
+    await writeFile(join(dir, "b.jav"), JSON.stringify(blankDocument("B")));
+    let settled = 0;
+    const burst = Array.from({ length: 20 }, () => hub.refreshCatalog().then(() => { settled++; }));
+    await tick();
+    assert.equal(lists, base + 1, "la ráfaga no lanza más lecturas mientras hay una en curso");
+    gates.shift()!();
+    await first;
+    assert.equal(settled, 0, "la lectura anterior a la ráfaga no la resuelve");
+    for (let i = 0; i < 100 && gates.length === 0; i++) await new Promise(r => setTimeout(r, 10));
+    assert.equal(lists, base + 2, "toda la ráfaga comparte una sola lectura nueva");
+    gates.shift()!();
+    await Promise.all(burst);
+    await tick(); await tick();
+    assert.equal(lists, base + 2);
+    assert.equal((sent.at(-1)?.documents as unknown[]).length, 2);
+    hub.remove(ws);
+  } finally {
+    await store.flush();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
