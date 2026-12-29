@@ -47,7 +47,7 @@ test("valores por defecto explícitos: nada se deja al `'auto'` ni a la detecci�
   assert.equal(hotkeyDeclaration("editor.undo", "mac").targetKind, "document");
   for (const c of commands) {
     const o = hotkeyOptions(c, "linux");
-    assert.equal(o.requireReset, c.repeat === "once", `${c.id}: repetición`);
+    assert.equal(o.requireReset, false, `${c.id}: la repetición «once» la decide commandCallback, no TanStack`);
     assert.equal(o.ignoreInputs, false, `${c.id}: la protección al escribir es la de Jav (commandCallback)`);
     assert.equal(o.preventDefault, false, `${c.id}: preventDefault lo decide la acción`);
     assert.equal(o.ignoreDefaultPrevented, true, c.id);
@@ -211,10 +211,54 @@ test("commandKeyHandler (onKeyDown de Inicio): mismos acordes, repetición «onc
   assert.deepEqual([calls, n.prevented], [["nuevo"], 1]);
   const held = ev({ key: "n", code: "KeyN", metaKey: true, repeat: true });
   assert.equal(handle(held), true, "reconocida");
-  assert.deepEqual([calls.length, held.prevented], [1, 0], "la repetición no repite un comando «once»");
+  // Corregido tras la revisión: antes esta prueba esperaba `prevented = 0`, y eso dejaba ⌘N mantenido al navegador
+  // (ventana nueva). La repetición de un comando que es nuestro se anula sin ejecutarse.
+  assert.deepEqual([calls.length, held.prevented], [1, 1], "la repetición no repite un comando «once», pero se anula");
   const shifted = ev({ key: "N", code: "KeyN", metaKey: true, shiftKey: true });
   assert.equal(handle(shifted), false, "⇧⌘N (modificador de más) ya no es Nuevo documento");
   const i = ev({ key: "i", code: "KeyI", metaKey: true });
   assert.equal(handle(i), true);
   assert.equal(i.prevented, 0, "fuera de Sistemas la acción no usa la tecla");
+});
+
+const fakeEvent = (over: Record<string, unknown> = {}) => {
+  const e = { repeat: false, target: null, prevented: 0, composedPath: () => [], ...over } as unknown as KeyboardEvent & { prevented: number };
+  (e as { preventDefault: () => void }).preventDefault = () => void e.prevented++;
+  return e;
+};
+
+test("repetición «once»: la primera repetición tras activarse el ámbito no ejecuta y se anula; las «allow» repiten", () => {
+  for (const id of ["editor.delete", "editor.duplicate", "editor.group", "editor.toggleVisibility", "home.newDocument"] as CommandId[]) {
+    let runs = 0;
+    const cb = commandCallback(id, () => void runs++);
+    const first = fakeEvent({ repeat: true }); // tecla mantenida desde Interactuar, Inicio, un modal u otro documento
+    cb(first, {} as never);
+    assert.deepEqual([runs, first.prevented], [0, 1], `${id}: repetición sin pulsación propia`);
+    const fresh = fakeEvent();
+    cb(fresh, {} as never);
+    assert.deepEqual([runs, fresh.prevented], [1, 1], `${id}: una pulsación nueva sí ejecuta`);
+  }
+  let nudges = 0;
+  const nudge = commandCallback("editor.nudge", () => void nudges++);
+  for (let i = 0; i < 3; i++) nudge(fakeEvent({ repeat: i > 0 }), {} as never);
+  assert.equal(nudges, 3, "las flechas repiten");
+});
+
+test("repetición de una tecla que no es nuestra (escribiendo, guarda) no se toca", () => {
+  const input = { nodeType: 1, tagName: "INPUT", isContentEditable: false, closest: () => null };
+  const typing = fakeEvent({ repeat: true, target: input, composedPath: () => [input] });
+  commandCallback("editor.duplicate", () => assert.fail("no debe ejecutarse"))(typing, {} as never);
+  assert.equal(typing.prevented, 0);
+  const guarded = fakeEvent({ repeat: true });
+  commandCallback("editor.duplicate", () => assert.fail("no debe ejecutarse"), () => true)(guarded, {} as never);
+  assert.equal(guarded.prevented, 0);
+});
+
+test("shadow DOM: la protección al escribir mira el campo real (composedPath), no el anfitrión", () => {
+  const host = { nodeType: 1, tagName: "JAV-WIDGET", isContentEditable: false, closest: () => null };
+  const field = { nodeType: 1, tagName: "INPUT", isContentEditable: false, closest: () => null };
+  let runs = 0;
+  const e = fakeEvent({ target: host, composedPath: () => [field, host] });
+  commandCallback("tool.rect", () => void runs++)(e, {} as never);
+  assert.deepEqual([runs, e.prevented], [0, 0]);
 });

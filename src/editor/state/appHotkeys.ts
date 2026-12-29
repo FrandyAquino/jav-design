@@ -21,7 +21,10 @@ import { isTypingTarget } from "../lib/keyboardScope.ts";
  * - `ignoreDefaultPrevented`: `true`. Un componente que ya usó la tecla no la comparte.
  * - Fase (`capture`): la de hoy por ámbito. Los modos del lienzo, la presentación, el prototipo y los avisos escuchan
  *   en captura y paran la propagación; el editor escucha en burbuja y no la para.
- * - `requireReset`: `true` para `repeat: "once"` (la tecla mantenida no repite).
+ * - `requireReset`: `false`. `repeat: "once"` lo resuelve `commandCallback` mirando `event.repeat`: el
+ *   `requireReset` de TanStack solo bloquea después de que ESE registro haya disparado (una tecla mantenida al
+ *   activarse un ámbito, al volver de Inicio o de un modal disparaba en su primera repetición) y, al saltarse la
+ *   repetición, dejaba de anularla (⌘D mantenido acababa en el atajo del navegador).
  * - `scope`: el ámbito del registro; el destino lo pone quien registra (documento, ventana del público o un elemento).
  * - `conflictBehavior: "error"`: un choque dentro del mismo destino es un error, no un aviso en consola.
  * - `platform`: siempre explícita (nunca la detección de TanStack), para que las pruebas sean deterministas.
@@ -67,7 +70,7 @@ export function hotkeyOptions(cmd: CommandSpec, platform: KeyPlatform): CommandH
     stopPropagation: capture,
     preventDefault: false,
     eventType: "keydown",
-    requireReset: cmd.repeat === "once",
+    requireReset: false,
     conflictBehavior: "error",
   };
 }
@@ -105,12 +108,22 @@ export interface CommandHotkeyOptions {
   readonly guard?: (event: KeyboardEvent, id: CommandId) => boolean;
 }
 
-/** Envoltorio común: protección al escribir, guarda del dueño y `preventDefault` según la acción. */
+/** Destino real de la tecla: dentro de un shadow DOM, `event.target` es el anfitrión y no el campo. */
+const realTarget = (event: KeyboardEvent): EventTarget | null => event.composedPath?.()[0] ?? event.target;
+
+/**
+ * Envoltorio común. Si la tecla no es del comando (se está escribiendo, la guarda del dueño la rechaza), no se toca.
+ * Si es suya, ejecutar y consumir van por separado: la repetición de un comando `once` se anula SIN ejecutarse,
+ * también la primera que llega (tecla mantenida al activarse el ámbito, tras un modal o un cambio de documento).
+ */
 export function commandCallback(id: CommandId, action: CommandAction, guard?: CommandHotkeyOptions["guard"]): HotkeyCallback {
-  const blockTyping = keyboardCommand(id).typing === "block";
+  const cmd = keyboardCommand(id);
+  const blockTyping = cmd.typing === "block";
+  const once = cmd.repeat === "once";
   return (event) => {
-    if (blockTyping && isTypingTarget(event.target)) return;
+    if (blockTyping && isTypingTarget(realTarget(event))) return;
     if (guard?.(event, id)) return;
+    if (once && event.repeat) { event.preventDefault(); return; }
     if (action(event) !== false) event.preventDefault();
   };
 }
@@ -145,7 +158,6 @@ export function commandKeyHandler(
   return (event) => {
     for (const id of Object.keys(actions) as CommandId[]) {
       if (!matchesCommand(id, event, platform)) continue;
-      if (event.repeat && keyboardCommand(id).repeat === "once") return true;
       commandCallback(id, actions[id]!, options.guard)(event, {} as Parameters<HotkeyCallback>[1]);
       return true;
     }
