@@ -2,6 +2,7 @@ import { imagesToPdf } from "../../core/export/pdf.ts";
 import { activePage } from "../lib/doc.ts";
 import { pageOf } from "../../core/model/pages.ts";
 import { EXPORT_MIME } from "../../core/model/types.ts";
+import { saveBlob } from "../services/fileDownload.ts";
 import { showError } from "../services/net.ts";
 import type { screenshot } from "../services/screenshot.ts";
 import { slidesOf } from "../lib/slides.ts";
@@ -31,18 +32,7 @@ function base64Bytes(data: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
-function save(blob: Blob, fileName: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = fileName;
-  a.style.display = "none";
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  // El navegador lee la URL después del clic: se revoca más tarde, no en el acto.
-  setTimeout(() => URL.revokeObjectURL(url), 30_000);
-}
+const save = saveBlob;
 
 /** Captura y descarga una capa; lanza con el motivo si no se pudo. Devuelve el aviso si se redujo la escala. */
 async function exportOne(id: string): Promise<string | null> {
