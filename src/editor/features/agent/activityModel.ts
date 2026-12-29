@@ -82,22 +82,20 @@ function shorten(text: string): string {
 }
 
 /**
- * ¿Lo hizo una persona? Con actor comprobado manda el servidor («Persona: Nova» también es persona; un agente que
- * firme «Tú» no lo es). Sin origen comprobado (`unknown` o servidor anterior) solo cuenta la firma reservada «Tú»,
- * para clasificar el filtro; el destello y «editada por un agente» nunca se deciden aquí.
+ * Filtros por actor comprobado por el servidor, nunca por la firma: Personas = `human`, Agentes = `agent`. Sistema,
+ * `unknown` y entradas sin actor (servidor anterior) solo aparecen en Todo.
  */
-export const isPerson = (entry: { agent: string; actor?: ActorKind }) =>
-  entry.actor === "human" || ((entry.actor === undefined || entry.actor === "unknown") && entry.agent === EDITOR_SIGNATURE);
+const FILTER_ACTOR: Record<Exclude<ActivityFilter, "all">, ActorKind> = { people: "human", agents: "agent" };
 export const authorLabel = (agent: string) => (agent === EDITOR_SIGNATURE ? "Persona" : agent);
 
 export function filterActivity<T extends EntryLike>(entries: readonly T[], filter: ActivityFilter): T[] {
   if (filter === "all") return [...entries];
-  return entries.filter((e) => (filter === "people") === isPerson(e));
+  return entries.filter((e) => e.actor === FILTER_ACTOR[filter]);
 }
 
 export function activityCounts(entries: readonly EntryLike[]): Record<ActivityFilter, number> {
-  const people = entries.reduce((n, e) => n + (isPerson(e) ? 1 : 0), 0);
-  return { all: entries.length, people, agents: entries.length - people };
+  const count = (actor: ActorKind) => entries.reduce((n, e) => n + (e.actor === actor ? 1 : 0), 0);
+  return { all: entries.length, people: count("human"), agents: count("agent") };
 }
 
 /** Partes de la frase: lo que va entre «comillas» se destaca (Pen · «Desc Target»). */

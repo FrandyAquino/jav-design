@@ -1,6 +1,6 @@
 import { damagedNoticeKey, type DamagedNotice } from "../../core/model/damagedProject.ts";
 import { ActivityJournal } from "./activityJournal.ts";
-import { createActivityActors, currentActorKind } from "./activityActor.ts";
+import { createActivityActors, currentActorKind } from "../agents/activityActor.ts";
 import type { CommitReceipt, JournalMessage } from "../../core/agents/activityJournal.ts";
 import type { TeamPresence, TeamState } from "../../core/agents/team.ts";
 import { treeIndex } from "../../core/model/treeIndex.ts";

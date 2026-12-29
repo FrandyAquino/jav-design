@@ -42,7 +42,7 @@ import { handleApiProviderMessage } from "../agents/api/editorMessages.ts";
 import type { ProfileStore } from "../agents/api/profileStore.ts";
 import type { DocStore } from "../storage/documents.ts";
 import type { EditorHub } from "./hub.ts";
-import { asEditor } from "./activityActor.ts";
+import { withActor } from "../agents/activityActor.ts";
 
 export type EditorMessage =
   | {type:"screenshot:stage";reqId:number;stage:string}
@@ -673,9 +673,9 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
     return state;
   }
 
-  // Todo lo que llega por este socket es de la persona; el actor final lo decide la firma del commit.
+  // Lo que llega por este socket lo hace la persona: actor fijado al recibir el mensaje, no por nombre ni firma.
   return function handle(ws: WebSocket, msg: EditorMessage) {
-    return asEditor(() => hub.humans?.get(ws)?.name, () => handleMessage(ws, msg));
+    return withActor("human", () => handleMessage(ws, msg));
   };
 
   async function handleMessage(ws: WebSocket, msg: EditorMessage) {

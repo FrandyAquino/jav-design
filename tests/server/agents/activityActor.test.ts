@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { spawn } from "node:child_process";
 import type { WebSocket } from "ws";
 import type { AgentRunner } from "../../../src/server/agents/runner.ts";
 import { createRpc, type EditorBridge } from "../../../src/server/api/rpc.ts";
@@ -10,7 +11,7 @@ import { createDocLocks } from "../../../src/server/api/docLocks.ts";
 import { createVersionsRpc } from "../../../src/server/api/versionsRpc.ts";
 import { SYSTEM_SIGNATURE } from "../../../src/core/agents/signature.ts";
 import { EditorHub } from "../../../src/server/editor/hub.ts";
-import { asEditor, createActivityActors } from "../../../src/server/editor/activityActor.ts";
+import { createActivityActors, withActor } from "../../../src/server/agents/activityActor.ts";
 import { createEditorMessageHandler, type EditorMessage } from "../../../src/server/editor/messages.ts";
 import { AttachmentStore } from "../../../src/server/storage/attachments.ts";
 import { DocStore } from "../../../src/server/storage/documents.ts";
@@ -101,28 +102,83 @@ test("actividad tipada por origen: persona del editor, agente del RPC, sistema y
   }
 });
 
-test("el contexto del editor solo acredita sus propias firmas y no se filtra a trabajo concurrente", async () => {
+function memoryActors() {
   const listeners: ((entry: { id: number; agent: string }) => void)[] = [];
   const actors = createActivityActors({ on: (_e: "activity", l: (entry: { id: number; agent: string }) => void) => listeners.push(l) });
   const emit = (id: number, agent: string) => { for (const l of listeners) l({ id, agent }); };
+  const kind = (id: number) => actors.attach({ id, agent: "" }).actor;
+  return { emit, kind };
+}
+
+test("commit pendiente: renombrar o desconectar la conexión antes del commit no convierte a la persona en agente", async () => {
+  for (const change of ["rename", "disconnect"] as const) {
+    const dir = await mkdtemp(join(tmpdir(), "jav-actor-pending-"));
+    const store = new DocStore(dir);
+    try {
+      await store.init();
+      const a = await store.create("A", "blank");
+      await store.activate(a);
+      const hub = new EditorHub(store);
+      const real = createRpc(store, { connected: () => false, request: async () => { throw new Error("sin editor"); } }, new AttachmentStore(dir));
+      let release!: () => void;
+      const gate = new Promise<void>(r => { release = r; });
+      let reached!: () => void;
+      const waiting = new Promise<void>(r => { reached = r; });
+      const rpc = { ...real, batch: async (params: Record<string, unknown>) => { reached(); await gate; return real.batch!(params); } } as typeof real;
+      let peer: { name: string } | undefined = { name: "Lucía" };
+      const remote = Object.create(hub) as EditorHub;
+      Object.defineProperty(remote, "humans", { value: { get: () => peer } });
+      const handle = createEditorMessageHandler({ hub: remote, rpc, store, agents: {} as AgentRunner,
+        launcher: {} as Parameters<typeof createEditorMessageHandler>[0]["launcher"] });
+      const sent: Record<string, unknown>[] = [];
+      const ws = { send: (s: string) => sent.push(JSON.parse(s)) } as unknown as WebSocket;
+      const page = (await store.get(a)).pages[0]!.id;
+      const pending = handle(ws, { type: "ops", ref: "p", docId: a, page, ops: [{ op: "insert", parent: null, node: { type: "frame", id: "f", width: 1, height: 1 } }] } as unknown as EditorMessage);
+      await waiting;
+      peer = change === "rename" ? { name: "Otra persona" } : undefined;
+      release();
+      await pending;
+      assert.equal(sent.at(-1)?.ok, true, String(sent.at(-1)?.error));
+      assert.equal(store.activity.at(-1)!.agent, "Persona: Lucía");
+      assert.equal(hub.activityActors.attach(store.activity.at(-1)!).actor, "human", change);
+    } finally {
+      await store.flush();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+test("trabajo de agente lanzado desde un mensaje de la persona: el límite explícito lo fija como agente", async () => {
+  const { emit, kind } = memoryActors();
+  const runChild = (boundary: boolean, id: number, agent: string) => new Promise<void>((done, fail) => {
+    const start = () => spawn(process.execPath, ["-e", "process.stdout.write('ok')"], { stdio: ["ignore", "pipe", "ignore"] });
+    const child = boundary ? withActor("agent", start) : start();
+    child.stdout!.once("data", () => emit(id, agent));
+    child.once("error", fail);
+    child.once("close", () => done());
+  });
+  await withActor("human", async () => {
+    // Como el runner: el proceso del CLI y sus callbacks nacen con `agent`, aunque firmen con cualquier nombre.
+    await runChild(true, 1, "Persona: Lucía");
+    await runChild(true, 2, "Tú");
+    // Como un trabajador de equipo: el lote se envuelve explícitamente.
+    await withActor("agent", async () => { await Promise.resolve(); emit(3, "Equipo · Nova"); });
+    // Sin límite, el trabajo heredaría a la persona (por eso los límites son obligatorios).
+    await runChild(false, 4, "Nova · Diseñador");
+    emit(5, "Jav Design");
+  });
+  assert.deepEqual([1, 2, 3, 4, 5].map(kind), ["agent", "agent", "agent", "human", "system"]);
+});
+
+test("el actor fijado no se filtra a trabajo concurrente ni cambia con la firma", async () => {
+  const { emit, kind } = memoryActors();
   let release!: () => void;
   const gate = new Promise<void>(r => { release = r; });
-  let peer: string | undefined = "Nova";
-  const editor = asEditor(() => peer, async () => {
-    await gate;
-    emit(1, "Persona: Nova");
-    // Un agente lanzado desde un mensaje del editor hereda el contexto, pero firma con su nombre.
-    emit(2, "Nova · Diseñador");
-    emit(3, "Persona: Otra");
-    emit(4, "Tú");
-    peer = undefined;
-    emit(5, "Persona: Nova");
-  });
-  emit(6, "Persona: Nova"); // concurrente, fuera del contexto
+  const editor = withActor("human", async () => { await gate; emit(1, "Persona: Nova"); emit(2, "Nova · Diseñador"); });
+  emit(3, "Persona: Nova"); // concurrente, fuera del contexto
   release();
   await editor;
-  emit(7, SYSTEM_SIGNATURE);
-  emit(8, "Tú");
-  const kinds = [1, 2, 3, 4, 5, 6, 7, 8, 99].map(id => actors.attach({ id, agent: "" }).actor);
-  assert.deepEqual(kinds, ["human", "agent", "agent", "human", "agent", "agent", "system", "unknown", "unknown"]);
+  emit(4, SYSTEM_SIGNATURE);
+  emit(5, "Tú");
+  assert.deepEqual([1, 2, 3, 4, 5, 99].map(kind), ["human", "human", "agent", "system", "unknown", "unknown"]);
 });

@@ -3,34 +3,29 @@ import type { ActorKind } from "../../core/agents/activityActor.ts";
 import { EDITOR_SIGNATURE, SYSTEM_SIGNATURE } from "../../core/agents/signature.ts";
 
 /**
- * Origen del commit en curso. El manejador del WS del editor ejecuta cada mensaje dentro de este contexto; el
- * contexto sigue a la promesa hasta el `emit("activity")` síncrono de DocStore. Solo cuenta como persona una firma
- * que el propio servidor asigna a ese socket («Tú» o «Persona: <nombre de la conexión>»): el trabajo de agentes que
- * un mensaje lance hereda el contexto, pero firma con su propio nombre y sigue siendo de un agente.
+ * Actor del trabajo en curso, fijado al empezar cada operación y heredado por sus promesas hasta el
+ * `emit("activity")`/`"committed"` síncrono de DocStore. Es un valor inmutable: renombrar o desconectar la conexión
+ * mientras el commit espera no lo cambia, y nunca se deduce comparando nombres.
+ *  - El WS del editor ejecuta cada mensaje como `human`.
+ *  - Los límites donde arranca trabajo de agentes dentro del proceso (proceso del CLI, lote de un trabajador de
+ *    equipo) lo vuelven a fijar como `agent`, así no heredan el contexto de la persona que los lanzó.
  */
-const origin = new AsyncLocalStorage<{ isHumanSignature(agent: string): boolean }>();
+const origin = new AsyncLocalStorage<ActorKind>();
 
-/**
- * Ejecuta `work` como mensaje del WS del editor. `peerName` devuelve el nombre con el que la conexión se unió a la
- * presencia de personas (si lo hizo); se lee en el momento del commit.
- */
-export function asEditor<T>(peerName: () => string | undefined, work: () => T): T {
-  return origin.run({
-    isHumanSignature: (agent) => {
-      if (agent === EDITOR_SIGNATURE) return true;
-      const name = peerName();
-      return name !== undefined && agent === `Persona: ${name}`;
-    },
-  }, work);
+/** Ejecuta `work` (y lo que encadene) con el actor `kind`. */
+export function withActor<T>(kind: "human" | "agent", work: () => T): T {
+  return origin.run(kind, work);
 }
 
 /**
- * Actor del commit que se está registrando ahora mismo. Fuera del editor, «Tú» es una firma que cualquier cliente
- * del RPC puede escribir: ni persona ni agente comprobados, `unknown`.
+ * Actor del commit que se está registrando ahora mismo. Lo firmado por Jav es `system` en cualquier contexto. Sin
+ * contexto (RPC por HTTP: MCP, scripts, paneles del editor que usan HTTP) no hay origen comprobado: «Tú» es una
+ * firma que cualquier cliente puede escribir y queda `unknown`; el resto es de un agente.
  */
 export function currentActorKind(agent: string): ActorKind {
-  if (origin.getStore()?.isHumanSignature(agent)) return "human";
   if (agent === SYSTEM_SIGNATURE) return "system";
+  const fixed = origin.getStore();
+  if (fixed) return fixed;
   return agent === EDITOR_SIGNATURE ? "unknown" : "agent";
 }
 
