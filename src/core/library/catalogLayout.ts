@@ -196,3 +196,42 @@ export function matchesQuery(text: string, query: string): boolean {
   const hay = foldText(text);
   return words.every((w) => hay.includes(w));
 }
+
+export type InsertionMode = "canvas" | "free" | "flow-end" | "flow-after";
+export interface InsertionPreview {
+  target: InsertionTarget;
+  parentName: string | null;
+  mode: InsertionMode;
+  /** Hermano tras el que se insertará en auto layout. */
+  afterName?: string;
+}
+
+/**
+ * Destino de un clic en Librerías sin medir el lienzo: llama a `clickTarget` (la misma función que inserta),
+ * así el padre, el índice y el modo mostrados son los que se usarán. Las cajas solo afectan a x/y, que aquí
+ * no se muestran. Al confirmar se vuelve a calcular con el documento y la selección vigentes.
+ */
+export function previewClickTarget(doc: JavDocument, selection: string[], ref?: string): InsertionPreview {
+  const target = clickTarget(doc, selection, { x: 0, y: 0 }, { w: 0, h: 0 }, () => null, ref);
+  if (target.parent === null) return { target, parentName: null, mode: "canvas" };
+  const parent = containerNode(doc, target.parent);
+  const parentName = parent?.name ?? target.parent.split("/").pop() ?? target.parent;
+  if (!parent || !isFlow(parent)) return { target, parentName, mode: "free" };
+  if (target.index === undefined) return { target, parentName, mode: "flow-end" };
+  const after = parent.children?.[target.index - 1];
+  return { target, parentName, mode: "flow-after", ...(after ? { afterName: after.name ?? after.id } : {}) };
+}
+
+/** Frase en español del destino. Nombres del documento como texto, nunca HTML. */
+export function describeInsertion(p: InsertionPreview): { place: string; detail: string } {
+  switch (p.mode) {
+    case "canvas":
+      return { place: "Lienzo de la página", detail: "Centrado en la vista. Selecciona un frame para insertar dentro." };
+    case "free":
+      return { place: `«${p.parentName}»`, detail: "Layout libre: se centra en la parte visible y puede quedar encima de otras capas. Jav no cambia el layout." };
+    case "flow-end":
+      return { place: `«${p.parentName}»`, detail: "Al final del auto layout." };
+    case "flow-after":
+      return { place: `«${p.parentName}»`, detail: p.afterName ? `En el auto layout, después de «${p.afterName}».` : "En el auto layout." };
+  }
+}

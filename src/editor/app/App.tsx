@@ -9,6 +9,7 @@ import { ContextMenu } from "../features/canvas/ContextMenu.tsx";
 import { ShortcutsDialog } from "./ShortcutsDialog.tsx";
 import { CommandPalette } from "../features/commands/CommandPalette.tsx";
 import { PasteConflictDialog } from "../features/libraries/PasteConflictDialog.tsx";
+import { ReturnToInstance } from "../features/libraries/ReturnToInstance.tsx";
 import { CropSendDialog } from "../features/agent/CropSendDialog.tsx";
 import { GeneralSettingsDialog } from "../features/settings/GeneralSettingsDialog.tsx";
 import { HandoffConsentDialog } from "../features/handoff/HandoffConsentDialog.tsx";
@@ -175,6 +176,7 @@ export function App() {
           <CaptureStage />
           {editorMounted && <>
             <Toolbar />
+            <ReturnToInstance />
             <PanelToggle side="right" restore floating className="absolute top-3.5 right-3.5 z-40" />
           </>}
           <ToastLayer />
