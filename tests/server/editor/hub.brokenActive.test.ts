@@ -70,3 +70,56 @@ test("un espacio IDE ligado a su archivo no salta a otro proyecto", async () => 
     await rm(history, { recursive: true, force: true });
   }
 });
+
+// El aviso dañado no debe llevar fragmentos del archivo ni rutas: mensaje fijo y causa de un catálogo cerrado.
+for (const [kind, content, cause] of [
+  ["JSON roto", '{"name": "SECRETO-7f3a-NO-FILTRAR", oops', "el archivo no es JSON válido"],
+  ["esquema inválido", JSON.stringify({ name: 1, pages: "SECRETO-7f3a-NO-FILTRAR", SECRETO_7f3a: true }), "el contenido no es un documento Jav válido"],
+] as const) {
+  test(`aviso de proyecto dañado (${kind}): sin contenido del archivo ni rutas`, async () => {
+    const dir = await fixture();
+    await writeFile(join(dir, "a.jav"), content);
+    const store = new DocStore(dir);
+    try {
+      await store.init();
+      const hub = new EditorHub(store);
+      const { ws, sent } = socket();
+      hub.add(ws);
+      await hub.sendDoc(ws);
+      const message = String(sent.find(m => m.type === "error")?.message);
+      assert.equal(message, `No se pudo abrir el proyecto «a» (${cause}); se abrió otro proyecto y el archivo quedó sin cambios.`);
+      assert.doesNotMatch(message, /SECRETO|7f3a|\.jav|\//);
+      hub.remove(ws);
+    } finally {
+      await store.flush();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+}
+
+// Sin ningún proyecto sano el error se relanza (y main.ts lo registra): tampoco lleva contenido del archivo.
+for (const [kind, content, cause] of [
+  ["JSON roto", 'SECRETO-7f3a-NO-FILTRAR {', "el archivo no es JSON válido"],
+  ["esquema inválido", JSON.stringify({ name: 1, pages: "SECRETO-7f3a-NO-FILTRAR", SECRETO_7f3a: true }), "el contenido no es un documento Jav válido"],
+] as const) {
+  test(`sin proyecto sano (${kind}): el error relanzado no lleva contenido del archivo`, async () => {
+    const dir = await mkdtemp(join(tmpdir(), "jav-broken-only-"));
+    await writeFile(join(dir, ".jav-state.json"), JSON.stringify({ active: "a", pages: {} }));
+    await writeFile(join(dir, "a.jav"), content);
+    const store = new DocStore(dir);
+    try {
+      await store.init();
+      const hub = new EditorHub(store);
+      const { ws } = socket();
+      hub.add(ws);
+      const error = await hub.sendDoc(ws).then(() => undefined, (err: unknown) => err);
+      assert.ok(error instanceof Error, "se relanza");
+      assert.match(error.message, new RegExp(`«a».*${cause}`));
+      assert.doesNotMatch(`${error.message}\n${error.stack ?? ""}\n${String((error as Error & { cause?: unknown }).cause ?? "")}`, /SECRETO|7f3a/);
+      hub.remove(ws);
+    } finally {
+      await store.flush();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+}

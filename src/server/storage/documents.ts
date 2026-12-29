@@ -201,6 +201,19 @@ export interface HomeSystemCreation {
   revision: string;
 }
 
+/** Causa de un proyecto ilegible (#24): catálogo cerrado, sin rutas ni contenido del archivo. */
+type UnreadableCause = "json" | "schema" | "read";
+const UNREADABLE = Symbol("unreadable");
+const UNREADABLE_REASONS: Record<UnreadableCause, string> = {
+  json: "el archivo no es JSON válido",
+  schema: "el contenido no es un documento Jav válido",
+  read: "el archivo no se pudo leer",
+};
+function unreadableCauseOf(error: unknown): UnreadableCause {
+  const cause = error instanceof Error ? (error as Error & { [UNREADABLE]?: unknown })[UNREADABLE] : undefined;
+  return cause === "json" || cause === "schema" ? cause : "read";
+}
+
 export class DocStore extends EventEmitter {
   private docs = new Map<string, JavDocument>();
   private loading = new Map<string, Promise<JavDocument>>();
@@ -568,10 +581,13 @@ export class DocStore extends EventEmitter {
   /** JSON → documento validado (reparando valores inválidos, con aviso en la actividad). Lanza si no se puede abrir. */
   private parseDocument(id: string, raw: string, quiet = false): JavDocument {
     let doc: JavDocument;
+    let cause: UnreadableCause = "schema";
     try {
       // Un .jav puede venir de fuera (descargado, compartido): pasa por las mismas reglas que las ops.
       // Si trae valores inválidos se descartan esos valores (con aviso) en vez de impedir abrirlo.
-      const parsed = JSON.parse(raw) as JavDocument;
+      let parsed: JavDocument;
+      try { parsed = JSON.parse(raw) as JavDocument; }
+      catch (err) { cause = "json"; throw err; }
       if (raw.length >= COMPILE_FROM_CHARS) ensureCompiledNodeSchema();
       let dropped: string[] = [];
       try {
@@ -589,7 +605,11 @@ export class DocStore extends EventEmitter {
         });
       }
     } catch (err) {
-      throw new Error(`"${id}.jav" no se puede abrir: ${err instanceof Error ? err.message : String(err)}`);
+      // #24: el mensaje del analizador puede citar el archivo; solo sale la causa del catálogo y, para JSON, la posición.
+      // `cause` cambia dentro del try; TypeScript no sigue esa asignación hasta aquí.
+      const reason = cause as UnreadableCause;
+      const position = reason === "json" && err instanceof Error ? /\bposition (\d+)/.exec(err.message)?.[1] : undefined;
+      throw Object.assign(new Error(`No se puede abrir el proyecto «${id}»: ${UNREADABLE_REASONS[reason]}${position ? ` (posición ${position})` : ""}.`), { [UNREADABLE]: reason });
     }
     doc.variables ??= {};
     // Tamaño aproximado del primer guardado (decide si compensa serializar en el hilo aparte).
@@ -946,7 +966,8 @@ export class DocStore extends EventEmitter {
       if (candidate === id || this.removing.has(candidate)) continue;
       try { await this.get(candidate); } catch { continue; }
       if (this.active !== id) return;
-      const reason = error instanceof Error ? error.message : String(error);
+      // #24: el texto del error puede llevar fragmentos del archivo; al editor solo va una causa del catálogo.
+      const reason = UNREADABLE_REASONS[unreadableCauseOf(error)];
       this.unavailable = { id, message: `No se pudo abrir el proyecto «${id}» (${reason}); se abrió otro proyecto y el archivo quedó sin cambios.` };
       await this.activate(candidate);
       return;
