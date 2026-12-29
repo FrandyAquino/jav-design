@@ -27,7 +27,7 @@ El perfil administrado muestra dos herramientas. `jav_get_state` permite identif
 | `id`, `docId`, `page` | Identificadores exactos. Si omites el frame se requiere una selección inequívoca en el editor |
 | `format` | `react` por defecto, `html` o `structure`. Un turno sin exportación recibe estructura |
 | `capture` | `false` omite la imagen. El valor predeterminado solicita una vista previa |
-| `viewportWidth` | Ancho CSS de 1 a 4000 para el perfil adaptable. En un frame fijo usa la caja diseñada |
+| `viewportWidth` | Ancho CSS de 1 a 4000 para el perfil adaptable. En un frame fijo usa la caja diseñada. Un frame anidado en una raíz adaptable se proyecta a ese ancho, igual que la captura: `layers` y el código traen solo los valores efectivos. La raíz adaptable conserva sus perfiles |
 | `contextId`, `check` | Con `check: true`, comprueba vigencia antes de aplicar la propuesta |
 | `contextId`, `cursor` | Recupera la siguiente parte del mismo JSON |
 

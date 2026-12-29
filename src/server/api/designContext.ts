@@ -9,6 +9,7 @@ import { designComponents, MAX_DESIGN_COMPONENTS } from "../../core/handoff/comp
 import { codeConnectProblem, type CodeConnectDef } from "../../core/model/codeConnect.ts";
 import { findResolved } from "../../core/render/resolve.ts";
 import { responsiveRoot, profileAt } from "../../core/model/responsive.ts";
+import { projectedFrame } from "../../core/handoff/designContext.ts";
 import type { JavDocument, JavNode } from "../../core/model/types.ts";
 import type { IconResolver } from "../../core/render/iconSets.ts";
 import type { DocStore } from "../storage/documents.ts";
@@ -287,7 +288,7 @@ export function createDesignContext({ store, bridge, guards, options, exclusive,
     const header = { ...identity, format, codeAllowed: canExport() };
     if (p.cursor && page)
       return boundedPayload({ ...header, status: "ok", capture: { status: "omitted" } }, {}, () => {}, p.cursor, page);
-    const source = handoffSource(doc, frame, pageId);
+    const source = handoffSource(doc, projectedFrame(doc, frame, frameId, viewportWidth), pageId);
     if (p.inventory || p.bindings) {
       if (format !== "react") throw Error("Se requiere un contexto React con permiso de exportación.");
       const candidates = designComponents(source.clean, source.clean.pages[0]!.children[0]!);
