@@ -167,6 +167,21 @@ async function clickAt(s: Session, x: number, y: number) {
 const keyDown = (s: Session, key: string, code: string) => s.page.send("Input.dispatchKeyEvent", { type: key === " " ? "keyDown" : "rawKeyDown", key, code, windowsVirtualKeyCode: vk(code), ...(key === " " ? { text: " " } : {}) });
 const keyUp = (s: Session, key: string, code: string) => s.page.send("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode: vk(code) });
 
+interface PathNode { x: number; y: number; width: number; height: number; viewBox: number[]; paths: { points: { x: number; y: number }[] }[]; crop?: unknown }
+const nodeOf = async (id: string) => ((await s.rpc("getNodes", { ids: [id], depth: 0 })) as unknown as { nodes: PathNode[] }).nodes[0]!;
+/** Puntos del trazado en coordenadas de la página (lo que se ve), redondeados a 0,01 px. */
+async function pathPoints(id: string): Promise<{ x: number; y: number }[]> {
+  const n = await nodeOf(id);
+  const sx = n.width / (n.viewBox[2] || 1), sy = n.height / (n.viewBox[3] || 1);
+  return n.paths.flatMap((p) => p.points.map((q) => ({ x: Math.round((n.x + q.x * sx) * 100) / 100, y: Math.round((n.y + q.y * sy) * 100) / 100 })));
+}
+const shifted = (a: { x: number; y: number }[], dx: number, dy = 0) => a.map((p) => ({ x: Math.round((p.x + dx) * 100) / 100, y: Math.round((p.y + dy) * 100) / 100 }));
+/** Espera a que la geometría confirmada sea `want` (el lote y el deshacer son asíncronos). */
+async function geometryIs(id: string, want: { x: number; y: number }[], ms = 4000): Promise<boolean> {
+  return until(async () => js(await pathPoints(id)) === js(want) || null, ms).then(() => true, () => false);
+}
+const rowCount = () => s.page.evaluate<number>(`document.querySelectorAll('[role=treeitem]').length`);
+
 async function canvasModes() {
   await s.page.evaluate(`window.__javWs.send(JSON.stringify({ type: "open", id: "hm" })), true`);
   const opened = await waitFor(s, `!!document.querySelector('[role=treeitem][data-layer-id="hm-path"]')`, 15_000);
@@ -218,7 +233,9 @@ async function canvasModes() {
     await settle(s);
     const sent = await sentSince(s, from);
     check("pluma: ⌫ quita un punto sin borrar capas; ↵ mantenido termina una sola vez (1 lote)", sent.filter((m) => m.type === "ops").length === 1 && !sent.some((m) => m.type === "undo"), sent);
+    const rows = await rowCount();
     await press(s, k("z", "KeyZ", "meta"));
+    check("pluma: el trazado creado es una capa nueva y ⌘Z la quita", await waitFor(s, `document.querySelectorAll('[role=treeitem]').length === ${rows - 1}`), { rows, after: await rowCount() });
   }
   await press(s, k("p", "KeyP"));
   {
@@ -245,6 +262,17 @@ async function canvasModes() {
     await settle(s);
     const after = await count(s, from, "ops");
     check("trazado: → mantenida (6 repeticiones) no envía nada hasta soltar y luego un solo lote", before === 0 && after === 1, { before, after });
+  }
+  {
+    // Lo mismo midiendo la geometría: 7 pulsaciones (1 + 6 repeticiones) = 7 px a la derecha; ⌘Z la devuelve.
+    await press(s, k("z", "KeyZ", "meta"));
+    const base = await pathPoints("hm-path");
+    await press(s, { ...k("ArrowRight", "ArrowRight"), repeats: 6 });
+    check("trazado: el empujón mueve todos los puntos 7 px (en ejes del lienzo)", await geometryIs("hm-path", shifted(base, 7)), { base, now: await pathPoints("hm-path") });
+    await press(s, k("z", "KeyZ", "meta"));
+    check("trazado: ⌘Z deshace el empujón entero de una vez", await geometryIs("hm-path", base), await pathPoints("hm-path"));
+    await press(s, k("Z", "KeyZ", "meta", "shift"));
+    await geometryIs("hm-path", shifted(base, 7));
   }
   {
     const from = await mark(s);
@@ -305,9 +333,12 @@ async function canvasModes() {
     await settle(s);
   }
   await press(s, k("ArrowLeft", "ArrowLeft"));
+  const imgBefore = js(await nodeOf("hm-img"));
   await sends(s, "recorte: ↵ mantenido aplica una vez", { ...k("Enter", "Enter"), repeats: 3 }, "ops", 1);
   check("recorte: … y sale del modo", !(await barOpen(s, "Recortar imagen")));
+  check("recorte: la imagen queda recortada en el documento", await until(async () => (await nodeOf("hm-img")).crop !== undefined || null, 4000).then(() => true, () => false), await nodeOf("hm-img"));
   await press(s, k("z", "KeyZ", "meta"));
+  check("recorte: ⌘Z devuelve la imagen exactamente como estaba", await until(async () => js(await nodeOf("hm-img")) === imgBefore || null, 4000).then(() => true, () => false), { antes: imgBefore, ahora: await nodeOf("hm-img") });
 
   // ── Espacio mantenido: mano temporal y su limpieza ──
   await s.page.evaluate("document.activeElement?.blur(), true");
@@ -436,44 +467,120 @@ async function heldKeys() {
     check("mantenido · Trazado: Esc suelta los puntos y sus repeticiones no bajan la escalera (sigue editando)", await barOpen(s, "Editar trazado"));
     await quiet("mantenido · Trazado: … sin lotes ni repeticiones sin consumir", from, leak, "Escape");
   }
-  // ⌘ pulsado: macOS no envía el keyup de la flecha; soltar ⌘ confirma el empujón (una vez).
+  // ⌘ pulsado: macOS no envía el keyup de la flecha; soltar ⌘ confirma el empujón (una vez). El keyup de la
+  // flecha NO llega nunca (como en macOS): lo que sigue comprueba que no queda un dueño perdido.
   await press(s, k("a", "KeyA", "meta"));
   {
+    const base = await pathPoints("hm-path");
     const from = await mark(s);
     await hold({ ...k("ArrowLeft", "ArrowLeft"), repeats: 3 });
     await modifierKey("rawKeyDown", "Meta");
     await modifierKey("keyUp", "Meta");
     await settle(s);
     const n = await count(s, from, "ops");
-    await letGo(k("ArrowLeft", "ArrowLeft"));
-    await settle(s);
-    check("mantenido · Trazado: ← con ⌘ (sin keyup de la flecha) confirma al soltar ⌘, un solo lote", n === 1 && (await count(s, from, "ops")) === 1, { alSoltarCmd: n, total: await count(s, from, "ops") });
-    await press(s, k("z", "KeyZ", "meta"));
+    check("mantenido · Trazado: ← con ⌘ (sin keyup de la flecha) confirma al soltar ⌘, un solo lote de 4 px", n === 1 && await geometryIs("hm-path", shifted(base, -4)), { alSoltarCmd: n, base, now: await pathPoints("hm-path") });
   }
   await press(s, k("Escape", "Escape"));
   await press(s, k("Escape", "Escape"));
   check("mantenido · Trazado: Escape sale después", !(await barOpen(s, "Editar trazado")));
+  {
+    // Pulsación NUEVA de ← en el editor, tras el keyup perdido: es del editor y repite (1 + 3 = 4 lotes, 4 px).
+    // Repeticiones a ~35 ms, como la repetición real del teclado (el editor mueve sobre el documento ya confirmado).
+    await select(s, "hm-path");
+    const base = await pathPoints("hm-path");
+    const from = await mark(s), leak = await leakMark();
+    await hold(k("ArrowLeft", "ArrowLeft"));
+    for (let i = 0; i < 3; i++) {
+      await new Promise((r) => setTimeout(r, 35));
+      await s.page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "ArrowLeft", code: "ArrowLeft", windowsVirtualKeyCode: 37, autoRepeat: true });
+      await frames(s);
+    }
+    await letGo(k("ArrowLeft", "ArrowLeft"));
+    await settle(s);
+    const ops = await count(s, from, "ops");
+    check("keyup perdido: una pulsación nueva de ← en el editor mueve la capa 4 veces (no la traga el dueño viejo)", ops === 4 && await geometryIs("hm-path", shifted(base, -4)), { ops, base, leaked: await leaksSince(leak), now: await pathPoints("hm-path") });
+    let undos = 0;
+    while (undos < 4 && js(await pathPoints("hm-path")) !== js(base)) {
+      await press(s, k("z", "KeyZ", "meta"));
+      undos++;
+      await settle(s);
+    }
+    check("keyup perdido: … y ⌘Z la devuelve exactamente (sin pasarse)", js(await pathPoints("hm-path")) === js(base), { undos, now: await pathPoints("hm-path") });
+  }
+  await press(s, k("z", "KeyZ", "meta"));
 
-  // Flecha mantenida en el editor y ↵ a la vez: dentro del trazado, sus repeticiones no empujan puntos.
+  // Flecha pulsada en el editor y ↵ a la vez: dentro del trazado, sus REPETICIONES (sin pulsación nueva) no empujan.
   await select(s, "hm-path");
   {
     await hold({ ...k("ArrowRight", "ArrowRight") });
     await press(s, k("Enter", "Enter"));
     await waitFor(s, `!!document.querySelector('[aria-label="Editar trazado"]')`);
     await press(s, k("a", "KeyA", "meta"));
-    const from = await mark(s), leak = await leakMark();
-    await hold({ ...k("ArrowRight", "ArrowRight"), repeats: 3 });
-    // La pulsación de ⌘A ya soltó ⌘: reenviar la flecha como repetición de la que empezó en el editor.
+    await settle(s);
+    const base = await pathPoints("hm-path");
+    const from = await mark(s);
     for (let i = 0; i < 3; i++) await s.page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39, autoRepeat: true });
     await letGo(k("ArrowRight", "ArrowRight"));
     await settle(s);
-    const ops = await count(s, from, "ops");
-    check("mantenido · Trazado: una flecha pulsada de nuevo empuja (1 lote); las repeticiones ajenas no", ops === 1, { ops, leaked: await leaksSince(leak) });
-    await press(s, k("z", "KeyZ", "meta"));
+    check("mantenido · Trazado: las repeticiones de una flecha que empezó en el editor no empujan puntos", (await count(s, from, "ops")) === 0 && js(await pathPoints("hm-path")) === js(base), { ops: await count(s, from, "ops"), base, now: await pathPoints("hm-path") });
     await press(s, k("Escape", "Escape"));
     await press(s, k("Escape", "Escape"));
     await press(s, k("z", "KeyZ", "meta"));
   }
+
+  // Otro participante cambia el trazado mientras se mantiene la flecha: el empujón viejo no pisa su cambio.
+  await select(s, "hm-path");
+  await press(s, k("Enter", "Enter"));
+  await waitFor(s, `!!document.querySelector('[aria-label="Editar trazado"]')`);
+  await press(s, k("a", "KeyA", "meta"));
+  {
+    const from = await mark(s);
+    await hold({ ...k("ArrowRight", "ArrowRight"), repeats: 3 });
+    const remote = await nodeOf("hm-path");
+    const paths = structuredClone(remote.paths);
+    paths[0]!.points[1]!.y = 42;
+    await s.rpc("batch", { ops: [{ op: "update", id: "hm-path", props: { paths } }] });
+    await settle(s);
+    for (let i = 0; i < 2; i++) await s.page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39, autoRepeat: true });
+    await letGo(k("ArrowRight", "ArrowRight"));
+    await settle(s);
+    const after = await nodeOf("hm-path");
+    const said = await s.page.evaluate<boolean>(`[...document.querySelectorAll('[role=status]')].some(e => e.textContent.includes('Otro participante cambió el trazado'))`);
+    check("concurrente: el cambio de otro participante sobrevive al soltar la flecha (sin lote del empujón viejo)", after.paths[0]!.points[1]!.y === 42 && js(after.paths) === js(paths) && (await count(s, from, "ops")) === 0, { enviados: await count(s, from, "ops"), after: after.paths });
+    check("concurrente: … y se anuncia que el movimiento se descartó", said);
+    const base = await pathPoints("hm-path");
+    await press(s, k("ArrowRight", "ArrowRight"));
+    check("concurrente: una pulsación nueva mueve sobre la geometría nueva (1 px)", await geometryIs("hm-path", shifted(base, 1)), { base, now: await pathPoints("hm-path") });
+  }
+  await press(s, k("Escape", "Escape"));
+  await press(s, k("Escape", "Escape"));
+
+  // Flecha mantenida en Editar trazado y cambio de documento: en el otro documento, sus repeticiones no empujan.
+  await select(s, "hm-path");
+  await press(s, k("Enter", "Enter"));
+  await waitFor(s, `!!document.querySelector('[aria-label="Editar trazado"]')`);
+  await press(s, k("a", "KeyA", "meta"));
+  await hold({ ...k("ArrowRight", "ArrowRight"), repeats: 1 });
+  await s.page.evaluate(`window.__javWs.send(JSON.stringify({ type: "open", id: "hk" })), true`);
+  if (await waitFor(s, `!!document.querySelector('[role=treeitem][data-layer-id="hk-path"]')`, 15_000)) {
+    await settle(s);
+    await select(s, "hk-path");
+    await press(s, k("Enter", "Enter"));
+    await waitFor(s, `!!document.querySelector('[aria-label="Editar trazado"]')`);
+    await press(s, k("a", "KeyA", "meta"));
+    await settle(s);
+    const base = await pathPoints("hk-path");
+    const from = await mark(s);
+    for (let i = 0; i < 3; i++) await s.page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39, autoRepeat: true });
+    await letGo(k("ArrowRight", "ArrowRight"));
+    await settle(s);
+    check("otro documento: la flecha mantenida desde el anterior no empuja el trazado nuevo (hace falta pulsar)", (await count(s, from, "ops")) === 0 && js(await pathPoints("hk-path")) === js(base), { ops: await count(s, from, "ops"), base, now: await pathPoints("hk-path") });
+    await press(s, k("Escape", "Escape"));
+    await press(s, k("Escape", "Escape"));
+  } else check("otro documento: se abre", false);
+  await s.page.evaluate(`window.__javWs.send(JSON.stringify({ type: "open", id: "hm" })), true`);
+  await waitFor(s, `!!document.querySelector('[role=treeitem][data-layer-id="hm-path"]')`, 15_000);
+  await settle(s);
 
   // Recortar: ↵ mantenido entra y no aplica ni sale.
   await select(s, "hm-img");

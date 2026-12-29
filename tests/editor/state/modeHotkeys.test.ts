@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { CommandId } from "../../../src/core/keyboard/commands.ts";
+import { geometrySignature, isNudgeStale } from "../../../src/editor/features/canvas/pathEditModel.ts";
 import { modeKeyBlocked } from "../../../src/editor/lib/editorKeyGates.ts";
 import {
   MODE_PRECEDENCE,
@@ -142,7 +143,7 @@ test("tecla mantenida al SALIR de un modo: la repetición de su pulsación no ba
   assert.deepEqual(dispatchModeKey([], rep.event, "mac", owners), { scope: "pen", id: null });
   assert.ok(rep.prevented() && rep.stopped(), "no sube al contenedor ni cambia nada en el editor");
   // Un control que reclamó la tecla (menú contextual, campo de nombre) funciona igual.
-  owners.set("Escape", "widget");
+  owners.set("Escape", { by: "widget", doc: null });
   assert.deepEqual(dispatchModeKey([], probe("Escape", {}, { repeat: true }).event, "mac", owners), { scope: "widget", id: null });
   owners.delete("Escape");
   assert.equal(dispatchModeKey([], probe("Escape", {}, { repeat: true }).event, "mac", owners), null, "sin dueño ni modo: sigue su camino");
@@ -192,4 +193,46 @@ test("⌥ mantenida no se suelta con ⌘ (es un modificador que convive con otro
   assert.ok(hold.held);
   hold.keyup(probe("AltLeft", {}, { key: "Alt" }).event);
   assert.ok(!hold.held);
+});
+
+test("keyup perdido (⌘ pulsado en macOS): una pulsación NUEVA de la misma tecla no hereda el dueño viejo", () => {
+  const log: string[] = [];
+  const owners: PressOwners = new Map();
+  const path = layer("pathEdit", ["pathEdit.nudge"], log);
+  dispatchModeKey([path], probe("ArrowRight").event, "mac", owners, "d1");
+  // Sin keyup de → ; se sale del modo (Escape ×2) y se pulsa → otra vez en el editor: la pulsación nueva no es del modo…
+  assert.equal(dispatchModeKey([], probe("ArrowRight").event, "mac", owners, "d1"), null);
+  // …y sus repeticiones siguen hacia el editor (antes las tragaba el dueño perdido: 1 lote en vez de 4).
+  for (let i = 0; i < 3; i++) {
+    const rep = probe("ArrowRight", {}, { repeat: true });
+    assert.equal(dispatchModeKey([], rep.event, "mac", owners, "d1"), null);
+    assert.ok(!rep.prevented() && !rep.stopped());
+  }
+});
+
+test("la repetición solo ejecuta en la MISMA sesión del modo y en el mismo documento", () => {
+  const log: string[] = [];
+  const owners: PressOwners = new Map();
+  const first = layer("pathEdit", ["pathEdit.nudge"], log);
+  dispatchModeKey([first], probe("ArrowRight").event, "mac", owners, "d1");
+  log.length = 0;
+  // Otra sesión de Editar trazado (otra capa u otro documento): mismo ámbito, distinto registro.
+  const second = layer("pathEdit", ["pathEdit.nudge"], log);
+  const rep = probe("ArrowRight", {}, { repeat: true });
+  assert.deepEqual(dispatchModeKey([second], rep.event, "mac", owners, "d2"), { scope: "pathEdit", id: null });
+  assert.ok(rep.prevented(), "se consume (es del modo) sin empujar nada");
+  // Misma sesión pero el documento cambió por debajo: tampoco.
+  assert.deepEqual(dispatchModeKey([first], probe("ArrowRight", {}, { repeat: true }).event, "mac", owners, "d2"), { scope: "pathEdit", id: null });
+  assert.deepEqual(log, []);
+});
+
+test("empujón de puntos obsoleto: solo vale sobre la geometría de partida o la nuestra pendiente de eco", () => {
+  const keys = ["paths", "viewBox"];
+  const start = geometrySignature({ paths: [[0, 0]], viewBox: [0, 0, 1, 1] }, keys);
+  const own = geometrySignature({ paths: [[1, 0]], viewBox: [0, 0, 1, 1] }, keys);
+  const remote = geometrySignature({ paths: [[0, 42]], viewBox: [0, 0, 1, 1] }, keys);
+  assert.equal(isNudgeStale(start, start, own), false);
+  assert.equal(isNudgeStale(own, start, own), false, "el eco de nuestro lote anterior no lo invalida");
+  assert.equal(isNudgeStale(remote, start, own), true, "otro participante cambió el trazado: no se pisa");
+  assert.equal(isNudgeStale(null, start, own), true, "la capa ya no existe");
 });

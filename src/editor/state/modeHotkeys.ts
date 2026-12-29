@@ -19,10 +19,13 @@ import { useEditor } from "./store.ts";
  * Las teclas salen igualmente del registro: el emparejado es el de TanStack (`matchesCommand`), con modificadores
  * exactos, la protección al escribir y la política de repetición del registro. No hay otro clasificador.
  *
- * Repeticiones (tecla mantenida al entrar o salir de un modo): cada tecla recuerda qué ámbito usó su pulsación
- * inicial hasta soltarla. Una repetición solo ejecuta el comando si es de repetición libre y el mismo ámbito usó la
- * pulsación; si el modo la reconoce pero la pulsación empezó en otro sitio (o es de una vez), se consume sin
- * ejecutar nada; y la repetición de una pulsación que usó un modo ya cerrado tampoco baja al editor.
+ * Repeticiones (tecla mantenida al entrar o salir de un modo): cada tecla recuerda qué REGISTRO (la sesión del modo
+ * montada, no solo su ámbito) y qué documento usaron su pulsación inicial hasta soltarla. Una repetición solo
+ * ejecuta el comando si es de repetición libre y la misma sesión, en el mismo documento, usó la pulsación; si el modo
+ * la reconoce pero la pulsación empezó en otro sitio (otra sesión, otro documento, el editor, o es de una vez), se
+ * consume sin ejecutar nada; y la repetición de una pulsación que usó un modo ya cerrado tampoco baja al editor.
+ * Toda pulsación nueva (no repetición) borra lo anterior de su tecla, y soltar ⌘/Ctrl lo borra todo: macOS no envía
+ * el keyup de una tecla soltada con ⌘ pulsado, y un dueño perdido no puede quedarse las repeticiones de otra pulsación.
  */
 
 /** Ámbitos del registro que escuchan aquí, de más prioritario a menos. */
@@ -46,8 +49,15 @@ export interface ModeLayer {
   readonly immediate?: boolean;
 }
 
-/** Quién usó la pulsación inicial de cada tecla, hasta soltarla (`widget` = un control local que la reclamó). */
-export type PressOwners = Map<string, ModeScope | "widget">;
+/** Quién usó la pulsación inicial de una tecla: el registro concreto (o `widget`, un control local) y el documento. */
+export interface PressOwner {
+  readonly by: ModeLayer | "widget";
+  readonly doc: string | null;
+}
+/** Dueño de la pulsación vigente de cada tecla, hasta soltarla o pulsarla de nuevo. */
+export type PressOwners = Map<string, PressOwner>;
+
+const ownerScope = (o: PressOwner): ModeScope | "widget" => (o.by === "widget" ? "widget" : o.by.scope);
 
 const keyId = (e: Pick<KeyboardEvent, "code" | "key">): string => e.code || e.key;
 
@@ -88,7 +98,13 @@ export interface ModeDispatch {
  * Reparte una pulsación entre los modos montados. Puro salvo por el evento y las acciones (se prueba sin DOM).
  * Devuelve quién la consumió, o `null` si no es de ningún modo (sigue su camino sin tocar).
  */
-export function dispatchModeKey(layers: readonly ModeLayer[], e: KeyboardEvent, platform: KeyPlatform, owners: PressOwners): ModeDispatch | null {
+export function dispatchModeKey(
+  layers: readonly ModeLayer[],
+  e: KeyboardEvent,
+  platform: KeyPlatform,
+  owners: PressOwners,
+  doc: string | null = null,
+): ModeDispatch | null {
   const k = keyId(e);
   if (e.repeat) {
     const owner = owners.get(k);
@@ -97,19 +113,22 @@ export function dispatchModeKey(layers: readonly ModeLayer[], e: KeyboardEvent, 
       if (owner === undefined) return null;
       // La pulsación la usó un modo (o un control) que ya no la quiere: su repetición no baja al editor.
       consume(e, false);
-      return { scope: owner, id: null };
+      return { scope: ownerScope(owner), id: null };
     }
-    if (owner === hit.layer.scope && keyboardCommand(hit.id).repeat === "allow" && hit.action(e) !== false) {
+    const same = owner?.by === hit.layer && owner.doc === doc;
+    if (same && keyboardCommand(hit.id).repeat === "allow" && hit.action(e) !== false) {
       consume(e, hit.layer.immediate);
       return { scope: hit.layer.scope, id: hit.id };
     }
     consume(e, hit.layer.immediate);
-    return { scope: owner ?? hit.layer.scope, id: null };
+    return { scope: owner ? ownerScope(owner) : hit.layer.scope, id: null };
   }
+  // Pulsación nueva: lo que quedara de una anterior (keyup perdido) ya no cuenta.
+  owners.delete(k);
   for (const hit of candidates(layers, e, platform)) {
     if (hit.action(e) === false) continue;
     consume(e, hit.layer.immediate);
-    owners.set(k, hit.layer.scope);
+    owners.set(k, { by: hit.layer, doc });
     return { scope: hit.layer.scope, id: hit.id };
   }
   return null;
@@ -121,21 +140,43 @@ const platform = keyPlatform();
 const layers: ModeLayer[] = [];
 const owners: PressOwners = new Map();
 let installed = false;
+const currentDoc = (): string | null => useEditor.getState().docId || null;
 
 function onKeyDown(e: KeyboardEvent) {
+  // Antes de cualquier salida: una pulsación nueva nunca hereda el dueño de otra (aunque la use un menú o un campo).
+  if (!e.repeat) owners.delete(keyId(e));
   // Un componente que ya usó la tecla no la comparte; las capas de interfaz visibles se quedan sus teclas.
   if (e.defaultPrevented || hasForegroundLayer()) return;
-  dispatchModeKey(layers, e, platform, owners);
+  dispatchModeKey(layers, e, platform, owners, currentDoc());
 }
+function onKeyUp(e: KeyboardEvent) {
+  // Soltar ⌘/Ctrl concilia los keyup que macOS no envía mientras están pulsadas.
+  if (e.key === "Meta" || e.key === "Control") owners.clear();
+  else owners.delete(keyId(e));
+}
+const clearOwners = () => owners.clear();
+const onHidden = () => document.hidden && owners.clear();
 
 function install() {
   if (installed || typeof window === "undefined") return;
   installed = true;
   // Se queda instalado: la repetición de una pulsación de un modo ya cerrado también debe consumirse.
   window.addEventListener("keydown", onKeyDown, true);
-  window.addEventListener("keyup", (e) => owners.delete(keyId(e)), true);
-  window.addEventListener("blur", () => owners.clear());
-  document.addEventListener("visibilitychange", () => document.hidden && owners.clear());
+  window.addEventListener("keyup", onKeyUp, true);
+  window.addEventListener("blur", clearOwners);
+  document.addEventListener("visibilitychange", onHidden);
+}
+
+// Recarga en caliente (desarrollo): el módulo nuevo instala su propio oyente; el viejo se retira.
+if (import.meta.hot) {
+  import.meta.hot.dispose(() => {
+    if (!installed) return;
+    installed = false;
+    window.removeEventListener("keydown", onKeyDown, true);
+    window.removeEventListener("keyup", onKeyUp, true);
+    window.removeEventListener("blur", clearOwners);
+    document.removeEventListener("visibilitychange", onHidden);
+  });
 }
 
 /** Registra un ámbito. Dentro del mismo ámbito gana el último montado. Devuelve la baja. */
@@ -154,7 +195,7 @@ export function registerModeLayer(layer: ModeLayer): () => void {
  */
 export function claimPress(e: KeyboardEvent): void {
   install();
-  if (!e.repeat) owners.set(keyId(e), "widget");
+  if (!e.repeat) owners.set(keyId(e), { by: "widget", doc: currentDoc() });
 }
 
 /** Registra las acciones de un ámbito; siempre lee las del último render (sin volver a registrar). */

@@ -23,6 +23,9 @@ import {
   constrain45,
   constrainAxis,
   deletedAnnouncement,
+  geometrySignature,
+  isNudgeStale,
+  STALE_NUDGE_ANNOUNCE,
   editablePaths,
   hasRef,
   hitTest,
@@ -439,26 +442,55 @@ function PathEditSession({ id, viewportRef }: { id: string; viewportRef: RefObje
   };
 
   // Teclado (D11), ámbito `pathEdit` de `state/modeHotkeys.ts`: lo que se usa aquí no llega a los atajos del editor.
-  const nudgeRef = useRef<{ base: SubPath[]; frame: EditFrame; refs: PointRef[]; x: number; y: number } | null>(null);
-  /** Envía el desplazamiento acumulado con flechas como un solo lote. */
+  interface PendingNudge {
+    base: SubPath[]; frame: EditFrame; refs: PointRef[]; x: number; y: number;
+    /** Documento y huellas de la geometría al empezar y de la nuestra pendiente de eco (`isNudgeStale`). */
+    docId: string; keys: string[]; start: string | null; own: string | null;
+  }
+  const nudgeRef = useRef<PendingNudge | null>(null);
+  /** Tras descartar un empujón obsoleto, el resto de esa pulsación no mueve nada: hace falta pulsar de nuevo. */
+  const staleRef = useRef(false);
+  const docGeometry = (keys: readonly string[]) => {
+    const s = useEditor.getState();
+    return geometrySignature(s.doc ? locate(s.doc, id)?.node : null, keys);
+  };
+  /** Otro participante cambió el trazado mientras se mantenía la flecha: fuera la vista previa, sin enviar nada. */
+  const dropStale = (n: PendingNudge): boolean => {
+    if (useEditor.getState().docId === n.docId && !isNudgeStale(docGeometry(n.keys), n.start, n.own)) return false;
+    nudgeRef.current = null;
+    staleRef.current = true;
+    if (liveRef.current && !liveRef.current.committed) {
+      setLive(null);
+      useEditor.getState().setPatches({});
+    }
+    say(STALE_NUDGE_ANNOUNCE);
+    return true;
+  };
+  /** Envía el desplazamiento acumulado con flechas como un solo lote (si sigue valiendo sobre el documento). */
   const flushNudge = () => {
     const n = nudgeRef.current;
     nudgeRef.current = null;
-    if (!n) return;
+    if (!n || dropStale(n)) return;
     const b = screenDeltaToBox({ ...n.frame, zoom: 1 }, { x: n.x, y: n.y });
     commit(movePoints(n.base, n.refs, b.x, b.y), n.frame);
   };
   const nudge = (e: KeyboardEvent) => {
     if (drag.current) return;
+    if (!e.repeat) staleRef.current = false;
+    if (staleRef.current) return;
     const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
     if (!dir) return;
     // Un gesto = un lote: mientras la tecla se mantiene, el desplazamiento se acumula en la vista previa
     // y se envía una sola vez al soltar (keyup, o perder el foco: `useKeyRelease`).
     let n = nudgeRef.current;
+    if (n && dropStale(n)) return;
     if (!n) {
       const g = current();
-      if (!g || !selected.length) return;
-      n = nudgeRef.current = { base: g.paths, frame: g.frame, refs: selected, x: 0, y: 0 };
+      const s = useEditor.getState();
+      if (!g || !selected.length || !s.docId) return;
+      const own = geometry(g.paths, g.frame)?.patch ?? null;
+      const keys = own ? Object.keys(own) : [];
+      n = nudgeRef.current = { base: g.paths, frame: g.frame, refs: selected, x: 0, y: 0, docId: s.docId, keys, start: docGeometry(keys), own: geometrySignature(own, keys) };
     }
     const step = e.shiftKey ? 10 : 1;
     n.x += dir[0]! * step;
