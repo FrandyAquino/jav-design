@@ -9,22 +9,27 @@ import { CommentsPanel } from "../comments/CommentsPanel.tsx";
 import { creativeRpc, startCreativeAgent } from "./client.ts";
 import { creativeBrief, type CreativeTask } from "./brief.ts";
 import { SketchInput } from "./SketchInput.tsx";
+import type { DesignAudit } from "../../../core/agents/designAudit.ts";
+import { AuditResults } from "./AuditResults.tsx";
+import { acceptAudit, createEnvelope, recallAudit, rememberAudit, resolveTarget, type AuditSession } from "./auditNavigation.ts";
 
 const field = "w-full min-w-0 rounded-md border border-line bg-field px-3 py-2 text-sm text-fg";
 const button = "rounded-md bg-accent px-3 py-2 text-sm font-medium text-white disabled:opacity-40";
 const tabs = [["comments", "Comentarios"], ["sketch", "Boceto"], ["audit", "Auditoría"], ["brand", "Marca"], ["content", "Contenido"], ["formats", "Formatos e idiomas"]] as const;
-type Tab = typeof tabs[number][0];
-interface AuditReport { findings: { id: string; message: string; suggestion: string; severity: string; nodeIds: string[] }[]; limitations: string[]; truncated: boolean }
+export type Tab = typeof tabs[number][0];
 interface Copies { copies: { id: string; name: string; language?: string; format?: string }[]; warnings: string[] }
 
-export function CreativePanel({ docId, pageId, close }: { docId: string; pageId: string; close: () => void }) {
-  const [tab, setTab] = useState<Tab>("comments"), [brief, setBrief] = useState("");
+export function CreativePanel({ docId, pageId, close, initialTab, reopen }: { docId: string; pageId: string; close: () => void; initialTab?: Tab; reopen?: (tab: Tab) => void }) {
+  const [tab, setTab] = useState<Tab>(initialTab ?? "comments"), [brief, setBrief] = useState("");
   const [source, setSource] = useState<{ blob: Blob; name: string } | null>(null);
   const [preview, setPreview] = useState(""), [url, setUrl] = useState("");
   const [overwrite, setOverwrite] = useState(false), [languages, setLanguages] = useState("en, fr");
   const [formats, setFormats] = useState<string[]>(["post", "story", "banner"]);
   const [busy, setBusy] = useState(false), [notice, setNotice] = useState("");
-  const [audit, setAudit] = useState<AuditReport | null>(null);
+  const [audit, setAudit] = useState<AuditSession | null>(() => recallAudit(docId));
+  // Con el informe a un lado el lienzo queda libre para editar; solo queda una barra no modal para volver.
+  const [aside, setAside] = useState(false);
+  const navigating = useRef(false);
   const [brand, setBrand] = useState<{ style: JavStyle | null } | null>(null);
   const [prepared, setPrepared] = useState<Copies | null>(null);
   const locked = useRef(false), alive = useRef(true), dialog = useRef<HTMLDivElement>(null);
@@ -34,14 +39,48 @@ export function CreativePanel({ docId, pageId, close }: { docId: string; pageId:
   const frame = doc && selection.length === 1 ? locate(doc, selection[0])?.node : null;
   const rootFrame = frame?.type === "frame" && doc?.pages.some(p => p.children.some(n => n.id === frame.id)) ? frame : null;
   useEffect(() => {
-    dialog.current?.focus();
-    const off = useEditor.subscribe(s => { if (s.docId !== docId || s.pageId !== pageId) close(); });
+    const last = recallAudit(docId)?.lastTarget;
+    const target = initialTab === "audit" && last ? dialog.current?.querySelector<HTMLElement>(`[data-audit-target="${CSS.escape(last)}"]`) : null;
+    (target ?? dialog.current)?.focus();
+    // Ir a una capa de otra página cambia la página a propósito; cualquier otro cambio de destino cierra.
+    const off = useEditor.subscribe(s => { if (s.docId !== docId || (s.pageId !== pageId && !navigating.current)) close(); });
     return () => { alive.current = false; pending.current?.abort(); cancelWeb.current?.(); off(); };
-  }, [docId, pageId, close]);
+  }, [docId, pageId, close, initialTab]);
   useEffect(() => { if (!source) { setPreview(""); return; } const p = URL.createObjectURL(source.blob); setPreview(p); return () => URL.revokeObjectURL(p); }, [source]);
-  // Un informe o copias preparadas pertenecen a esta selección, no a la siguiente.
+  // Las copias preparadas pertenecen a esta selección. El informe no: lleva su propio alcance y antigüedad.
   const selectionKey = selection.join("\0");
-  useEffect(() => { setAudit(null); setPrepared(null); }, [selectionKey]);
+  useEffect(() => { setPrepared(null); }, [selectionKey]);
+  useEffect(() => { if (!aside && audit?.lastTarget) dialog.current?.querySelector<HTMLElement>(`[data-audit-target="${CSS.escape(audit.lastTarget)}"]`)?.focus(); }, [aside]); // eslint-disable-line react-hooks/exhaustive-deps
+  const analyze = (scopeIds: string[] | null) => void run(async () => {
+    const s = useEditor.getState();
+    const envelope = createEnvelope(s, scopeIds);
+    if (!envelope) throw new Error("No hay un documento abierto.");
+    const report = await rpc<DesignAudit>("auditDesign", envelope.scopeIds ? { ids: envelope.scopeIds } : {});
+    check();
+    const accepted = acceptAudit(envelope, useEditor.getState());
+    if (!accepted) throw new Error("Cambió el documento o la página durante el análisis; el resultado se ha descartado.");
+    const next = { envelope: accepted, report, lastTarget: null };
+    rememberAudit(next); setAudit(next);
+    requestAnimationFrame(() => dialog.current?.querySelector<HTMLElement>("#audit-results-title")?.focus());
+  });
+  const navigate = (target: string) => {
+    if (!audit || locked.current) return;
+    const s = useEditor.getState();
+    const r = resolveTarget(audit.envelope, s, target);
+    if (r.status === "foreign") { setNotice("Este informe es de otro documento: vuelve a analizar."); return; }
+    if (r.status === "missing") { setNotice(`La capa «${r.previousName}» ya no existe. No se busca otra con el mismo nombre; vuelve a analizar.`); return; }
+    const next = { ...audit, lastTarget: target };
+    rememberAudit(next); setAudit(next); setNotice("");
+    if (r.otherPage) { navigating.current = true; s.setPage(r.pageId); }
+    const now = useEditor.getState();
+    if (now.docId !== docId || now.pageId !== r.pageId) { setNotice("No se pudo abrir la página de la capa."); return; }
+    now.setSelection([r.selectId]); now.requestFit([r.selectId]);
+    setAside(true);
+  };
+  const back = () => {
+    if (useEditor.getState().pageId !== pageId && reopen) { reopen("audit"); return; }
+    navigating.current = false; setAside(false);
+  };
   const check = () => { const s = useEditor.getState(); if (!alive.current || !s.connected || s.docId !== docId || s.pageId !== pageId) throw new Error("Cambió el destino. Vuelve a abrir Herramientas IA."); };
   const run = async (action: () => Promise<void>) => {
     if (locked.current) return;
@@ -66,6 +105,11 @@ export function CreativePanel({ docId, pageId, close }: { docId: string; pageId:
     check(); return a;
   };
   const takeFile = (file?: File) => { if (!file || locked.current) return; if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) { setNotice("Usa PNG, JPG, WebP o GIF."); return; } setSource({ blob: file, name: file.name }); };
+  if (aside && audit) return <div role="region" aria-label="Informe de auditoría" className="fixed bottom-4 left-1/2 z-50 flex max-w-[calc(100vw-24px)] -translate-x-1/2 items-center gap-2 rounded-lg border border-line bg-panel px-3 py-2 text-xs text-fg shadow-xl">
+    <span className="min-w-0 truncate">Auditoría · {audit.report.findings.length} hallazgos</span>
+    <button type="button" autoFocus onClick={back} className="rounded bg-accent px-2 py-1 font-medium text-white">Volver al informe</button>
+    <button type="button" aria-label="Cerrar herramientas IA" onClick={close} className="rounded px-2 py-1 hover:bg-field">Cerrar</button>
+  </div>;
   return <div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-3" onPointerDown={e => { if (e.target === e.currentTarget && !busy) close(); }}>
     <div ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="creative-title" className="flex max-h-[92vh] w-[min(760px,100%)] min-w-0 flex-col rounded-xl border border-line bg-panel text-fg shadow-2xl" onPaste={e => { e.stopPropagation(); const file = [...e.clipboardData.files].find(f => f.type.startsWith("image/")); if (file && (tab === "sketch" || tab === "brand")) { e.preventDefault(); takeFile(file); } }} onKeyDown={e => {
       e.stopPropagation();
@@ -98,8 +142,8 @@ export function CreativePanel({ docId, pageId, close }: { docId: string; pageId:
         {tab === "content" ? <button type="button" disabled={busy || !connected || !selection.length || !brief.trim()} className={button} onClick={() => void run(() => send("content"))}>Generar contenido con Codex</button> : null}
         {tab === "audit" ? <>
           <p className="text-sm text-muted">Revisa {selection.length ? "la selección" : "el documento"} sin cambiarlo. Para buscar tokens sin usar en todo el documento, deselecciona las capas antes de abrir las herramientas.</p>
-          <div className="flex flex-wrap gap-2"><button type="button" disabled={busy || !connected} className={button} onClick={() => void run(async () => { const result = await rpc<AuditReport>("auditDesign", selection.length ? { ids: selection } : {}); check(); setAudit(result); })}>Analizar diseño</button><button type="button" disabled={busy || !connected} className="rounded border border-line px-3 py-2 text-sm" onClick={() => void run(() => send("audit"))}>Pedir revisión al Crítico</button></div>
-          {audit ? <div aria-label="Resultados de auditoría" className="space-y-3"><p className="text-sm font-medium">{audit.findings.length} hallazgos{audit.truncated ? " mostrados; selecciona un alcance menor para ver los restantes" : ""}</p>{audit.findings.map(f => <article key={f.id} className="rounded-lg border border-line p-3 text-xs"><p className="font-semibold">{f.message}</p><p className="mt-1 text-muted">{f.suggestion}</p><p className="mt-1 text-muted">{f.nodeIds.join(", ")}</p></article>)}{audit.limitations.map(l => <p key={l} className="text-xs text-muted">{l}</p>)}</div> : null}
+          <div className="flex flex-wrap gap-2"><button type="button" disabled={busy || !connected} className={button} onClick={() => analyze(selection.length ? selection : null)}>Analizar diseño</button><button type="button" disabled={busy || !connected} className="rounded border border-line px-3 py-2 text-sm" onClick={() => void run(() => send("audit"))}>Pedir revisión al Crítico</button></div>
+          {audit ? <AuditResults session={audit} busy={busy || !connected} onNavigate={navigate} onRerun={() => analyze(audit.envelope.scopeIds)} /> : null}
         </> : null}
         {tab === "formats" ? <>
           <p className="text-sm">{rootFrame ? `Origen: ${rootFrame.name ?? rootFrame.id}` : "Selecciona un frame raíz antes de abrir las herramientas."}</p>

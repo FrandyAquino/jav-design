@@ -1,5 +1,6 @@
 import type { S8Ctx, S8State } from "./sprint8Present.ts";
 import type { Page } from "./page.ts";
+import { clickHeaderAction } from "./headerActions.ts";
 
 async function input(p: Page, selector: string, value: string) {
   await p.eval(`(()=>{const el=document.querySelector(${JSON.stringify(selector)});if(!el)throw new Error('Missing input');const proto=el.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(proto,'value').set.call(el,${JSON.stringify(value)});el.dispatchEvent(new Event('input',{bubbles:true}));})()`);
@@ -22,7 +23,8 @@ export function statesSprint12(ctx: S8Ctx): Record<string, S8State> {
     return id;
   }
   async function open(p: Page, tab?: string) {
-    await p.click('[aria-label="Herramientas IA"]');
+    // La entrada vive en «Más acciones › Diseñar» desde que la cabecera se limitó a seis accesos.
+    await clickHeaderAction(p, "Diseñar", "Herramientas IA");
     await until(p, () => p.eval<boolean>('!!document.querySelector("[aria-labelledby=creative-title]")'));
     if (tab) await p.clickText(tab);
   }
@@ -96,6 +98,40 @@ export function statesSprint12(ctx: S8Ctx): Record<string, S8State> {
       await p.viewport(620, 800); await p.wait(120); await shotAs(p, "s12-comments-narrow");
       expect(name, await p.eval<boolean>('(()=>{const r=document.querySelector("[aria-labelledby=creative-title]").getBoundingClientRect();return r.left>=0&&r.right<=innerWidth})()'), "dialog cabe en ventana estrecha");
       await p.viewport(); await p.click('[aria-label="Cerrar herramientas IA"]');
+    } },
+    "s12-audit-actionable": { about: "U4: hallazgo → seleccionar y centrar capa, barra no modal, retorno de foco, desactualizado, borrado y repetir", timeout: 120000, run: async p => {
+      const name = "s12-audit-actionable", docId = await seed(p);
+      await rpc("batch", { docId, ops: [{ op: "insert", parent: "s12-frame", node: { id: "s12-long", type: "text", name: "Largo", text: "Un texto muy largo que no cabe en una caja tan estrecha y baja", x: 400, y: 300, width: 40, height: 20, fontSize: 16, fill: "#000000" } }] });
+      await p.wait(300); await open(p, "Auditoría");
+      await p.clickText("Analizar diseño"); await until(p, () => p.eval<boolean>(`!!document.querySelector('[data-audit-freshness="current"]')`));
+      expect(name, await p.eval<boolean>(`document.activeElement?.id==="audit-results-title"`), "el foco pasa al título de resultados");
+      expect(name, await p.eval<boolean>(`document.body.textContent.includes("Estimado")&&document.body.textContent.includes("sin medir el render")`), "el desborde de texto queda marcado como estimado");
+      expect(name, await p.eval<boolean>(`!!document.querySelector('[data-audit-target="s12-title"]')`), "hallazgo de contraste enlaza su capa");
+      for (const theme of ["dark", "light"]) {
+        await p.eval(`(()=>{const b=document.querySelector('[aria-label^="Cambiar a tema"]');if(document.body.getAttribute("data-jav-theme")!==${JSON.stringify(theme)})b?.click();})()`); await p.wait(200);
+        await shotAs(p, `s12-audit-results-${theme}-wide`);
+        await p.viewport(620, 800); await p.wait(150);
+        expect(name, await p.eval<boolean>('(()=>{const r=document.querySelector("[aria-labelledby=creative-title]").getBoundingClientRect();return r.left>=0&&r.right<=innerWidth})()'), `diálogo cabe en ventana estrecha (${theme})`);
+        await shotAs(p, `s12-audit-results-${theme}-narrow`);
+        await p.viewport(); await p.wait(150);
+      }
+      await p.click('[data-audit-target="s12-title"]'); await p.wait(250);
+      const sel = await p.eval<string[]>(`(()=>{const ids=[...document.querySelectorAll('[data-layer-id][aria-selected="true"]')].map(e=>e.getAttribute('data-layer-id'));return ids})()`);
+      expect(name, sel.includes("s12-title"), `capa exacta seleccionada (${sel.join(",")})`);
+      expect(name, await p.eval<boolean>(`!document.querySelector("[aria-labelledby=creative-title]")&&!!document.querySelector('[aria-label="Informe de auditoría"]')`), "barra no modal libera el lienzo");
+      await shotAs(p, "s12-audit-aside");
+      await p.clickText("Volver al informe"); await p.wait(250);
+      expect(name, await p.eval<boolean>(`document.activeElement?.getAttribute("data-audit-target")==="s12-title"`), "volver devuelve el foco al destino visitado");
+      await rpc("batch", { docId, ops: [{ op: "update", id: "s12-title", props: { name: "Titular" } }, { op: "delete", id: "s12-box" }] }); await p.wait(400);
+      expect(name, await p.eval<boolean>(`!!document.querySelector('[data-audit-freshness="stale"]')&&document.body.textContent.includes("antes «Título»")`), "cambio posterior: desactualizado y renombre visible");
+      await shotAs(p, "s12-audit-stale");
+      await rpc("batch", { docId, ops: [{ op: "delete", id: "s12-long" }] }); await p.wait(400);
+      expect(name, await p.eval<boolean>(`document.body.textContent.includes("«Largo» · ya no existe")&&!document.querySelector('[data-audit-target="s12-long"]')`), "capa borrada no navega");
+      await p.clickText("Volver a analizar"); await until(p, () => p.eval<boolean>(`!!document.querySelector('[data-audit-freshness="current"]')`));
+      expect(name, await p.eval<boolean>(`!document.body.textContent.includes("ya no existe")`), "repetir análisis refresca el informe");
+      await shotAs(p, "s12-audit-rerun");
+      await p.key("Escape", "Escape", 27); await p.wait(150);
+      expect(name, await p.eval<boolean>(`!document.querySelector("[aria-labelledby=creative-title]")`), "Escape cierra");
     } },
     "s12-creative": { about: "Auditoría sin mutación, dibujo real, formatos editables y guía persistida", timeout: 120000, run: async p => {
       const name = "s12-creative", docId = await seed(p); await open(p, "Auditoría");
