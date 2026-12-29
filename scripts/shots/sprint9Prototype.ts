@@ -116,6 +116,51 @@ export function statesSprint9Prototype(ctx: S8Ctx): Record<string, S8State> {
         notes[name] = "Rechazo de fullscreen SIMULADO por función del fixture; no acredita fullscreen nativo.";
       },
     },
+    "prototype-overview": {
+      about: "U7: resumen del flujo con enlaces rotos/ocultos, localizar por teclado, capacidades por salida, claro/oscuro y 320 px, cero ops",
+      timeout: 60000,
+      run: async (p) => {
+        const name = "prototype-overview", id = await seed(p);
+        await rpc("batch", { docId: id, ops: [
+          { op: "insert", node: { id: "proto-hidden", name: "Oculto", type: "frame", x: 2400, width: 300, height: 200, visible: false } },
+          { op: "insert", node: { id: "proto-orphan", name: "Suelto", type: "frame", x: 2800, width: 300, height: 200 } },
+        ] });
+        await rpc("setPrototypeLinks", { docId: id, id: "proto-a", links: [{ trigger: "click", action: "navigate", targetId: "proto-b" }] });
+        // Enlaces que el editor ya no podría escribir: un destino que se borra y otro que se oculta después.
+        await rpc("setPrototypeLinks", { docId: id, id: "proto-hover", links: [{ trigger: "hover", action: "navigate", targetId: "proto-orphan" }] });
+        await rpc("batch", { docId: id, ops: [{ op: "update", id: "proto-orphan", props: { visible: false } }] });
+        await rpc("batch", { docId: id, ops: [{ op: "insert", node: { id: "proto-orphan2", name: "Suelto", type: "frame", x: 3200, width: 300, height: 200 } }] });
+        await p.wait(300); await ctx.takeOps(p);
+        await p.tab("Diseño"); await p.click('[data-layer-id="proto-a"]'); await openInspector(p); await p.wait(500);
+        const text = () => p.eval<string>(`document.querySelector('[aria-label="Flujo del prototipo"]')?.textContent ?? ''`);
+        const flow = await text();
+        expect(name, flow.includes("Inicio:") && flow.includes("1 enlace no funciona") && flow.includes("El destino está oculto"), "explica el destino oculto");
+        expect(name, flow.includes("Sin camino desde el inicio") && flow.includes("Suelto"), "lista frames sin camino");
+        await p.eval(`document.querySelector('aside[aria-label="Panel derecho"] details summary')?.click()`); await p.wait(150);
+        expect(name, await p.eval<boolean>(`(()=>{const t=document.querySelector('aside[aria-label="Panel derecho"] details')?.textContent??'';return t.includes('HTML interactivo')&&t.includes('React + Tailwind')&&t.includes('Sitio estático')&&t.includes('Solo «Jugar»');})()`), "capacidades por salida");
+        await p.eval(`document.querySelector('[aria-label="Flujo del prototipo"]').scrollIntoView({block:'start'})`); await p.wait(120);
+        await shotAs(p, `${name}-light`);
+        // Teclado: Enter en «Ir» localiza el destino sin editar.
+        await p.eval(`document.querySelector('button[aria-label="Ir al destino Destino"]').focus()`);
+        expect(name, await p.eval<boolean>(`getComputedStyle(document.activeElement).outlineStyle!=='none'`), "foco visible con --focus-outline");
+        await p.key("Enter", "Enter", 13); await p.wait(300);
+        expect(name, JSON.stringify((await rpc<{ selection: string[] }>("getState", { docId: id })).selection) === '["proto-b"]', "Ir selecciona el destino");
+        await p.click('[data-layer-id="proto-a"]'); await p.wait(300);
+        await p.eval(`[...document.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')==='Cambiar a tema oscuro')?.click()`); await p.wait(250);
+        await p.eval(`document.querySelector('[aria-label="Flujo del prototipo"]')?.scrollIntoView({block:'start'})`); await p.wait(120);
+        await shotAs(p, `${name}-dark`);
+        await p.eval(`document.querySelector('[role="separator"][aria-label="Ancho del panel derecho"]').focus()`);
+        await p.key("Home", "Home", 36); await p.wait(150);
+        await p.eval(`document.querySelector('[aria-label="Flujo del prototipo"]')?.scrollIntoView({block:'start'})`); await p.wait(120);
+        expect(name, await p.eval<boolean>(`(()=>{const s=document.querySelector('[aria-label="Flujo del prototipo"]'),panel=document.querySelector('aside[aria-label="Panel derecho"]');return !!s&&s.getBoundingClientRect().right<=panel.getBoundingClientRect().right+0.5;})()`), "cabe en 320 px");
+        await shotAs(p, `${name}-narrow-dark`);
+        // Revisión nueva: un destino borrado aparece como inexistente sin recargar.
+        await rpc("batch", { docId: id, ops: [{ op: "delete", id: "proto-b" }] }); await p.wait(400);
+        expect(name, (await text()).includes("El destino ya no existe"), "estado obsoleto tras borrar el destino");
+        expect(name, (await ctx.takeOps(p)).length === 0, "el resumen y localizar no emiten ops");
+        notes[name] = "Fixture temporal aislado; localizar solo cambia página/selección/cámara.";
+      },
+    },
     "prototype-html-offline": {
       about: "HTML generado sin conexión al servidor: click/overlay/back/restart/delay; sin API ni mutaciones",
       timeout: 60000,
