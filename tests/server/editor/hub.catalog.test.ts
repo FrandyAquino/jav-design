@@ -60,9 +60,12 @@ test("ocho cambios de capas con 240 proyectos no enumeran la carpeta ni reenvía
     assert.equal(refreshed.type, "doc:delta");
     assert.equal((refreshed.documents as unknown[]).length, 241);
     const after = lists;
+    const already = sent.length;
     await hub.refreshCatalog();
+    // El autoguardado puede avisar (`doc:save`) durante la espera entre lecturas: se fuerza para que sea determinista.
+    await store.flush();
     await tick(); await tick();
-    assert.equal(sent.at(-1), refreshed, "sin cambios no se reenvía nada");
+    assert.deepEqual(sent.slice(already).filter(m => m.type !== "doc:save"), [], "sin cambios no se reenvía nada");
     assert.equal(lists, after + 1);
 
     // Reconectar recibe el catálogo vigente.
