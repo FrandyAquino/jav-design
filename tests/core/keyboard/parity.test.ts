@@ -8,15 +8,11 @@ import { bindingsFor, chordSignature, commandAccelerator, commandChords, concret
 import type { CommandSpec, KeyPlatform } from "../../../src/core/keyboard/types.ts";
 import { starterDocument } from "../../../src/core/library/starter.ts";
 import { composerKeyAction } from "../../../src/editor/features/agent/queueModel.ts";
-import { isPixelSnapShortcut, isRulersShortcut, zoomShortcut } from "../../../src/editor/features/canvas/canvasShortcuts.ts";
 import { buildMenu, type MenuItem } from "../../../src/editor/features/canvas/contextMenuModel.ts";
-import { allowedInInteract } from "../../../src/editor/features/canvas/interactKeys.ts";
 import { barKeyAction } from "../../../src/editor/features/capture/captureBarModel.ts";
-import { buildCommands, isPaletteShortcut, type CommandContext } from "../../../src/editor/features/commands/commandModel.ts";
+import { buildCommands, type CommandContext } from "../../../src/editor/features/commands/commandModel.ts";
 import { shortcutCatalog } from "../../../src/editor/features/shortcuts/shortcutCatalog.ts";
-import { isNoteShortcut } from "../../../src/editor/features/whiteboard/whiteboardModel.ts";
 import { presenterCommand, type PresenterCommand } from "../../../src/editor/lib/presentKeys.ts";
-import { isMaskShortcut } from "../../../src/editor/state/maskActions.ts";
 import { hotkeyDeclaration } from "../../../src/editor/state/appHotkeys.ts";
 import { ALL_MODS, modsLabel, usEvent } from "../../helpers/keyEvents.ts";
 
@@ -320,20 +316,12 @@ const presenterId = (c: PresenterCommand | null): string | null => {
 const pick = <T extends string>(map: Partial<Record<T, string>>, value: T | null): string | null => (value === null ? null : (map[value] ?? null));
 
 interface Classifier { name: string; ids: readonly CommandId[]; legacy: (e: KeyboardEvent, platform: KeyPlatform) => string | null }
-/** Los de Interactuar que pasan por el filtro (paleta, presentar y desplazar salen antes en `useShortcuts`). */
-const INTERACT_FILTERED = commands
-  .filter((c) => (c.scope === "interact" || c.alsoIn?.includes("interact")) && !["editor.palette", "editor.present", "editor.presentPresenter", "interact.scroll", "interact.scrollLarge"].includes(c.id))
-  .map((c) => c.id as CommandId);
+/**
+ * Clasificadores de los ámbitos que todavía no escuchan por el registro. Los del editor (`zoomShortcut`,
+ * `isPixelSnapShortcut`, `isRulersShortcut`, `isMaskShortcut`, `isPaletteShortcut`, `isNoteShortcut`,
+ * `allowedInInteract`) se borraron en la fase 2: ahora el registro ES el comportamiento (`editorKeyGates.test.ts`).
+ */
 const CLASSIFIERS: Classifier[] = [
-  { name: "zoomShortcut", ids: ["editor.zoomIn", "editor.zoomOut", "editor.zoom100", "editor.fit"],
-    legacy: (e) => pick({ in: "editor.zoomIn", out: "editor.zoomOut", actual: "editor.zoom100", fit: "editor.fit" }, zoomShortcut(e)) },
-  { name: "isPixelSnapShortcut", ids: ["editor.togglePixelSnap"], legacy: (e) => (isPixelSnapShortcut(e) ? "editor.togglePixelSnap" : null) },
-  { name: "isRulersShortcut", ids: ["editor.toggleRulers"], legacy: (e) => (isRulersShortcut(e) ? "editor.toggleRulers" : null) },
-  { name: "isMaskShortcut", ids: ["editor.mask"], legacy: (e, p) => (isMaskShortcut(e, p === "mac") ? "editor.mask" : null) },
-  { name: "isPaletteShortcut", ids: ["editor.palette"], legacy: (e) => (isPaletteShortcut(e) ? "editor.palette" : null) },
-  { name: "isNoteShortcut", ids: ["tool.note"], legacy: (e) => (isNoteShortcut(e) ? "tool.note" : null) },
-  // allowedInInteract es un filtro (sí/no): se compara con «algún comando de Interactuar».
-  { name: "allowedInInteract", ids: INTERACT_FILTERED, legacy: (e) => (allowedInInteract(e) ? "permitido" : null) },
   { name: "presenterCommand", ids: Object.values(PRESENTER), legacy: (e) => presenterId(presenterCommand(e, true)) },
   { name: "composerKeyAction", ids: ["composer.send", "composer.interrupt"],
     legacy: (e, p) => pick({ send: "composer.send", queue: "composer.send", interrupt: "composer.interrupt" }, composerKeyAction(e, true, p === "mac")) },
@@ -353,8 +341,7 @@ function classifierDisagreements(): string[] {
         for (const mods of ALL_MODS) {
           const e = usEvent(code, mods, platform);
           const legacy = cl.legacy(e, platform);
-          let registry = registryHit(cl.ids, e, platform);
-          if (cl.name === "allowedInInteract" && registry) registry = "permitido";
+          const registry = registryHit(cl.ids, e, platform);
           if (legacy === registry) continue;
           const k = `${cl.name} | actual=${legacy ?? "—"} registro=${registry ?? "—"} | ${code}`;
           const byPlatform = groups.get(k) ?? new Map<KeyPlatform, string[]>();
@@ -374,44 +361,17 @@ function classifierDisagreements(): string[] {
 // ── Ramas en línea (no exportadas) de los manejadores actuales ──────────────────────────────────────────
 
 /**
- * Lo que los manejadores con ramas en línea (`useShortcuts`, Inicio, trazado, pluma) aceptan hoy y el registro no,
+ * Lo que los manejadores con ramas en línea que aún no se han migrado (trazado, pluma) aceptan hoy y el registro no,
  * o al revés. No se pueden ejecutar sin DOM, así que cada fila cita la línea que lo decide (leída en esta fase) y la
  * prueba comprueba el lado del registro: si `actual` dispara, el registro NO; si `actual` falla, el registro SÍ.
  */
 interface InlineException { id: CommandId; platform: KeyPlatform; code: string; mods: { meta?: boolean; ctrl?: boolean; alt?: boolean; shift?: boolean }; actual: "dispara" | "no dispara"; ref: string; key?: string }
 const INLINE_EXCEPTIONS: readonly InlineException[] = [
-  // ── Modificadores de más que hoy también valen (accidentales; el registro los rechaza) ──
-  { id: "editor.duplicate", platform: "mac", code: "KeyD", mods: { meta: true, shift: true }, actual: "dispara", ref: "app/useShortcuts.ts:162 `mod && key === \"d\"`" },
-  { id: "editor.duplicate", platform: "windows", code: "KeyD", mods: { ctrl: true, alt: true }, actual: "dispara", ref: "app/useShortcuts.ts:162" },
-  { id: "editor.togglePanels", platform: "mac", code: "Backslash", mods: { meta: true, shift: true }, actual: "dispara", ref: "app/useShortcuts.ts:151 `mod && e.code === \"Backslash\"`" },
-  { id: "editor.togglePanels", platform: "windows", code: "Backslash", mods: { ctrl: true, alt: true }, actual: "dispara", ref: "app/useShortcuts.ts:151" },
-  { id: "tool.frame", platform: "mac", code: "KeyF", mods: { shift: true }, actual: "dispara", ref: "app/useShortcuts.ts:242 `TOOL_KEYS[e.key.toLowerCase()]` sin mirar Mayús (⇧F/⇧O/⇧T/⇧P/⇧K/⇧I/⇧Z)" },
-  { id: "tool.zoom", platform: "windows", code: "KeyZ", mods: { shift: true }, actual: "dispara", ref: "app/useShortcuts.ts:242" },
-  { id: "editor.rename", platform: "mac", code: "F2", mods: { alt: true }, actual: "dispara", ref: "app/useShortcuts.ts:148 `!mod && e.key === \"F2\"` (⌥ y ⇧ valen)" },
-  { id: "editor.rename", platform: "windows", code: "F2", mods: { shift: true }, actual: "dispara", ref: "app/useShortcuts.ts:148" },
-  { id: "editor.delete", platform: "mac", code: "Backspace", mods: { meta: true }, actual: "dispara", ref: "app/useShortcuts.ts:199 sin comprobar modificadores (⌘⌫ borra la selección)" },
-  { id: "editor.delete", platform: "windows", code: "Delete", mods: { ctrl: true, shift: true }, actual: "dispara", ref: "app/useShortcuts.ts:199" },
-  { id: "editor.nudge", platform: "mac", code: "ArrowLeft", mods: { alt: true }, actual: "dispara", ref: "app/useShortcuts.ts:223 + lib/editorPreferences.ts:156 `nudgeDelta(key, shift)` ignora ⌥ y ⌘" },
-  { id: "editor.nudge", platform: "windows", code: "ArrowUp", mods: { ctrl: true }, actual: "dispara", ref: "app/useShortcuts.ts:223" },
-  { id: "editor.escape", platform: "mac", code: "Escape", mods: { meta: true }, actual: "dispara", ref: "app/useShortcuts.ts:209 `key === \"escape\"` con cualquier modificador" },
-  { id: "editor.enter", platform: "mac", code: "Enter", mods: { shift: true }, actual: "dispara", ref: "app/useShortcuts.ts:212 (⇧↵ y ⌥↵ entran)" },
-  { id: "editor.enter", platform: "windows", code: "Enter", mods: { alt: true }, actual: "dispara", ref: "app/useShortcuts.ts:212" },
-  { id: "editor.contextMenu", platform: "windows", code: "ContextMenu", key: "ContextMenu", mods: { ctrl: true }, actual: "dispara", ref: "app/useShortcuts.ts:114 `e.key === \"ContextMenu\"` con cualquier modificador" },
-  { id: "editor.forward", platform: "mac", code: "BracketRight", mods: { meta: true, shift: true }, actual: "dispara", ref: "app/useShortcuts.ts:131 (⇧ no se mira en ⌘[ ⌘])" },
-  { id: "editor.toggleVisibility", platform: "windows", code: "KeyH", mods: { ctrl: true, alt: true, shift: true }, actual: "dispara", ref: "app/useShortcuts.ts:136 (⌥ no se mira)" },
-  { id: "editor.toggleLock", platform: "mac", code: "KeyL", mods: { meta: true, alt: true, shift: true }, actual: "dispara", ref: "app/useShortcuts.ts:139 (⌥ no se mira)" },
-  { id: "editor.detach", platform: "windows", code: "KeyB", mods: { ctrl: true, alt: true, shift: true }, actual: "dispara", ref: "app/useShortcuts.ts:142 (⇧ no se mira)" },
-  { id: "editor.undo", platform: "windows", code: "KeyZ", mods: { ctrl: true, alt: true }, actual: "dispara", ref: "app/useShortcuts.ts:155 (⌥ no se mira; en Mac ⌥Z escribe «Ω» y no llega)" },
-  { id: "editor.redo", platform: "windows", code: "KeyY", mods: { ctrl: true, shift: true }, actual: "dispara", ref: "app/useShortcuts.ts:159 (⇧ no se mira)" },
-  { id: "editor.autoLayout", platform: "windows", code: "KeyA", mods: { alt: true, shift: true }, actual: "dispara", ref: "app/useShortcuts.ts:176 (⌥ no se mira)" },
-  { id: "editor.prevPage", platform: "mac", code: "PageUp", mods: { shift: true }, actual: "dispara", ref: "app/useShortcuts.ts:186 (⇧ no se mira)" },
-  { id: "home.newDocument", platform: "mac", code: "KeyN", mods: { meta: true, shift: true }, actual: "dispara", ref: "features/home/Home.tsx:303 (⇧ no se mira; también ⌃⌘)" },
+  // ── Modificadores de más que hoy también valen (accidentales; el registro los rechaza). Los del editor y de Inicio
+  //    desaparecieron al migrarlos en la fase 2 (TanStack exige los modificadores exactos); quedan los modos del lienzo. ──
   { id: "pathEdit.exit", platform: "mac", code: "Enter", mods: { shift: true }, actual: "dispara", ref: "features/canvas/PathEditLayer.tsx:474 (⇧ y ⌥ valen)" },
   { id: "pathEdit.undoPending", platform: "windows", code: "KeyZ", mods: { ctrl: true, alt: true }, actual: "dispara", ref: "features/canvas/PathEditLayer.tsx:518 (⌥ no se mira)" },
   { id: "pen.finish", platform: "mac", code: "Enter", mods: { shift: true }, actual: "dispara", ref: "features/canvas/PenLayer.tsx:131 (⇧ no se mira)" },
-  // ── Lo contrario: hoy NO dispara y con el registro (TanStack) sí. Cambio de comportamiento al migrar (fase 2) ──
-  { id: "editor.makeComponent", platform: "mac", code: "KeyK", mods: { meta: true, alt: true }, actual: "no dispara", ref: "app/useShortcuts.ts:165 `key === \"k\"`: ⌥K escribe «˚»; TanStack usa el keyCode y acierta" },
-  { id: "editor.zoom100", platform: "windows", code: "Digit0", key: "à", mods: { ctrl: true }, actual: "no dispara", ref: "features/canvas/canvasShortcuts.ts:22 `e.key === \"0\"`: en AZERTY Ctrl+à; TanStack usa la posición de la fila de números" },
 ];
 
 test("ramas en línea: el registro hace lo contrario que el código actual en cada fila de la tabla (y nada más se comprueba aquí)", () => {
@@ -509,27 +469,9 @@ const SURFACE_EXCEPTIONS: readonly string[] = [
 ];
 
 const CLASSIFIER_EXCEPTIONS: readonly string[] = [
-  // Interactuar deja pasar ⌘C/Ctrl+C (copiar es un evento `copy`, no un comando del registro).
-  "allowedInInteract | actual=permitido registro=— | KeyC @mac+windows | Meta Control Control+Meta",
-  // El filtro de Interactuar (y el Escape del editor) aceptan Escape con CUALQUIER modificador; el registro declara Escape solo.
-  "allowedInInteract | actual=permitido registro=— | Escape @mac+windows | Meta Control Control+Meta Alt Alt+Meta Control+Alt Control+Alt+Meta Shift Shift+Meta Control+Shift Control+Shift+Meta Alt+Shift Alt+Shift+Meta Control+Alt+Shift Control+Alt+Shift+Meta",
-  // Alias accidentales del filtro de Interactuar: ⌃⌘ a la vez, ⌘⇧Y, ⌘⇧= con ⌃… (`mod = metaKey || ctrlKey` sin exigir uno).
-  "allowedInInteract | actual=permitido registro=— | Backslash @mac+windows | Control+Meta",
-  "allowedInInteract | actual=permitido registro=— | Digit0 @mac+windows | Control+Meta",
-  "allowedInInteract | actual=permitido registro=— | Equal @mac+windows | Control+Meta Control+Shift+Meta",
-  "allowedInInteract | actual=permitido registro=— | KeyY @mac+windows | Control+Meta Shift+Meta Control+Shift Control+Shift+Meta",
-  "allowedInInteract | actual=permitido registro=— | KeyZ @mac+windows | Control+Meta Control+Shift+Meta",
-  "allowedInInteract | actual=permitido registro=— | Minus @mac+windows | Control+Meta",
   // La barra de Capturar web mira solo `e.key`: Enter y Escape con cualquier modificador capturan / cierran.
   "barKeyAction | actual=capture.close registro=— | Escape @mac+windows | Meta Control Control+Meta Alt Alt+Meta Control+Alt Control+Alt+Meta Shift Shift+Meta Control+Shift Control+Shift+Meta Alt+Shift Alt+Shift+Meta Control+Alt+Shift Control+Alt+Shift+Meta",
   "barKeyAction | actual=capture.take registro=— | Enter @mac+windows | Meta Control Control+Meta Alt Alt+Meta Control+Alt Control+Alt+Meta Shift Shift+Meta Control+Shift Control+Shift+Meta Alt+Shift Alt+Shift+Meta Control+Alt+Shift Control+Alt+Shift+Meta",
-  // «⌘ o Ctrl» se implementa como `metaKey || ctrlKey`: con los DOS pulsados también dispara. El registro solo
-  // acepta cada uno por separado (alternativas exactas).
-  "isPaletteShortcut | actual=editor.palette registro=— | KeyK @mac+windows | Control+Meta",
-  "isPixelSnapShortcut | actual=editor.togglePixelSnap registro=— | Quote @mac+windows | Control+Meta",
-  "zoomShortcut | actual=editor.zoom100 registro=— | Digit0 @mac+windows | Control+Meta",
-  "zoomShortcut | actual=editor.zoomIn registro=— | Equal @mac+windows | Control+Meta Control+Shift+Meta",
-  "zoomShortcut | actual=editor.zoomOut registro=— | Minus @mac+windows | Control+Meta",
   // INTENCIONAL según `presentKeys.ts` («salvo Esc»): Escape termina con cualquier modificador. El registro lo
   // declara sin modificadores; la fase 4 decide si añade alternativas o un comodín.
   "presenterCommand | actual=presentation.escape registro=— | Escape @mac+windows | Meta Control Control+Meta Alt Alt+Meta Control+Alt Control+Alt+Meta Shift Shift+Meta Control+Shift Control+Shift+Meta Alt+Shift Alt+Shift+Meta Control+Alt+Shift Control+Alt+Shift+Meta",

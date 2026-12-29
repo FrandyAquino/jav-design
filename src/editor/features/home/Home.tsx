@@ -5,6 +5,8 @@ import { manageDocument, openDocument } from "../../services/net.ts";
 import { importDocumentFiles, isImportingDocuments, onImportingDocuments } from "../../state/importDocuments.ts";
 import { getRecentDocuments, subscribeRecentDocuments } from "../../state/recentDocuments.ts";
 import { useEditor } from "../../state/store.ts";
+import { commandKeyHandler, type CommandAction } from "../../state/appHotkeys.ts";
+import { keyPlatform } from "../../lib/keyboardScope.ts";
 import { NewDocumentButton } from "../documents/NewDocument.tsx";
 import { Button } from "../../ui/arc/button/button.tsx";
 import { openGeneralSettings } from "../../state/editorPreferences.ts";
@@ -24,6 +26,7 @@ import { SORTS, type ProjectSort } from "./projects/projectModel.ts";
 import workspace from "../../ui/workspace/workspace.module.css";
 import styles from "./Home.module.css";
 
+const HOME_PLATFORM = keyPlatform();
 const HomeSystems = lazy(() => import("./HomeSystems.tsx"));
 const ProjectLibrary = lazy(() => import("./ProjectLibrary.tsx"));
 const PIN_KEY = "jav.home.pins.v1";
@@ -290,24 +293,34 @@ export default function Home({ onClose, onOpenLibraries }: { onClose: () => void
     lookup.rewind();
     lookup.setPalette(true);
   };
+  /** Un popover o un diálogo nativo abiertos dentro de Inicio se quedan sus teclas. */
+  const popoverOwns = (target: EventTarget | null) =>
+    (target instanceof Element && !!target.closest(".jav-popover")) || !!root.current?.querySelector('.jav-popover[data-state="open"], dialog[open]');
+  /** Atajos de Inicio (ámbito `home` del registro), despachados desde `onKeyDown` (`commandKeyHandler`). `false` = la tecla sigue su camino. */
+  const homeAction = (run: () => void): CommandAction => (event) => {
+    if (event.isComposing || popoverOwns(event.target)) return false;
+    run();
+  };
+  const homeKeys = commandKeyHandler({
+    "home.search": homeAction(activateSearch),
+    "home.newDocument": homeAction(newProject),
+    "home.import": homeAction(importFiles),
+    "home.importSystems": (event) => (view === "systems" ? homeAction(importFiles)(event) : false),
+    // Escalonado: la preparación del proyecto nuevo → la búsqueda. Cerrar Inicio es la última capa (`onKeyDown`).
+    "home.escape": (event) => {
+      if (event.isComposing) return false;
+      if (preparing) { setCreatedId(null); search.current?.focus(); return; }
+      if (popoverOwns(event.target) || !timeline || busy || !(input || lookup.palette)) return false;
+      clearSearch();
+    },
+  }, HOME_PLATFORM);
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+    if (homeKeys(event.nativeEvent) && event.nativeEvent.defaultPrevented) return;
     const target = event.target as HTMLElement;
-    if (preparing && event.key === "Escape") {
-      event.preventDefault();
-      setCreatedId(null);
-      search.current?.focus();
-      return;
-    }
-    if (target.closest(".jav-popover") || root.current?.querySelector('.jav-popover[data-state="open"], dialog[open]')) return;
-    if ((event.metaKey || event.ctrlKey) && !event.altKey) {
-      const action = { k: activateSearch, n: newProject, o: importFiles, i: view === "systems" ? importFiles : undefined }[event.key.toLowerCase()];
-      if (action) { event.preventDefault(); if (!event.repeat) action(); }
-      return;
-    }
-    if (timeline && !busy && (input || lookup.palette) && event.key === "Escape") {
-      event.preventDefault(); clearSearch(); return;
-    }
+    if (popoverOwns(target)) return;
+    // ⌘/Ctrl + tecla es de los atajos de Inicio (o del navegador): nunca abre, mueve ni busca aquí.
+    if ((event.metaKey || event.ctrlKey) && !event.altKey) return;
     if (timeline && target === search.current && term && !busy && term === input.trim()) {
       const count = lookup.empty ? lookup.alternatives.length : lookup.hits.length;
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {

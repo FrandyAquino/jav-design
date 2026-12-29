@@ -21,7 +21,7 @@ import { TooltipLayer } from "../ui/Tooltip.tsx";
 import { ToastLayer } from "../ui/Toast.tsx";
 import { TopBar } from "./TopBar.tsx";
 import { useClipboard } from "./useClipboard.ts";
-import { useShortcuts } from "./useShortcuts.ts";
+import { EditorHotkeys } from "./EditorHotkeys.tsx";
 import { publishSelection, showError } from "../services/net.ts";
 import { useEditor } from "../state/store.ts";
 import { onImportNotice } from "../state/importFiles.ts";
@@ -124,7 +124,6 @@ export function App() {
     useEditor.getState().setPanel("left", true);
     requestAnimationFrame(() => document.getElementById("left-tab-libraries")?.click());
   }, [closeHome]);
-  useShortcuts();
   useClipboard();
   useErrorEvent();
   // Aquí y no en AgentChat: el chat solo está montado con la pestaña Agente abierta (spec 022 · D3).
@@ -152,6 +151,7 @@ export function App() {
       onCut={(event) => { if (homeOpen) event.stopPropagation(); }}
       onPaste={(event) => { if (homeOpen) event.stopPropagation(); }}
     >
+    <EditorHotkeys active={!homeOpen} />
     <div inert={homeOpen} className="jav-shell flex h-dvh flex-col">
       {editorMounted && <TopBar homeOpen={homeOpen} onHome={openHome} />}
       <div className="jav-stage">

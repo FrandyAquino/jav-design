@@ -127,7 +127,7 @@ try {
       assert.equal(c["editor.enter"], undefined, `${platform} ${field}: Enter es del campo`);
       assert.equal(c["ide.save"], 1, `${platform} ${field}: guardar en el IDE vale escribiendo`);
     }
-    // Enter sobre un botón lo activa; no entra en el grupo.
+    // Enter sobre un botón lo activa; no entra en el grupo (guarda `controlOwnsKey`, la misma que usa el editor).
     await reset();
     await focus("#btn");
     await press("Enter", "Enter");

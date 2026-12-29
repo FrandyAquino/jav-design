@@ -6,7 +6,6 @@ import { applyOps } from "../../../../src/core/operations/ops.ts";
 import {
   buildCommands,
   groupResults,
-  isPaletteShortcut,
   normalizeSearch,
   paletteBlocker,
   resolveCommand,
@@ -186,19 +185,6 @@ test("resolveCommand revalida contra el catálogo actual: lo desactivado o desap
   assert.equal(stale.command, null);
   assert.match(stale.reason!, /Selecciona/);
   assert.equal(resolveCommand(now, "menu:pickVariant").command, null);
-});
-
-test("⌘K / Ctrl+K abre; K, ⌥⌘K, ⇧⌘K, repetición y composición no", () => {
-  const e = (over: Partial<Parameters<typeof isPaletteShortcut>[0]>) =>
-    isPaletteShortcut({ key: "k", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat: false, isComposing: false, ...over });
-  assert.equal(e({ metaKey: true }), true);
-  assert.equal(e({ ctrlKey: true, key: "K" }), true);
-  assert.equal(e({}), false, "K sola es la herramienta Escala");
-  assert.equal(e({ metaKey: true, altKey: true }), false, "⌥⌘K crea componente");
-  assert.equal(e({ metaKey: true, shiftKey: true }), false);
-  assert.equal(e({ metaKey: true, repeat: true }), false);
-  assert.equal(e({ metaKey: true, isComposing: true }), false);
-  assert.equal(e({ metaKey: true, key: "j" }), false);
 });
 
 test("la paleta no se abre en recorte, edición de trazado, presentación ni editando texto", () => {

@@ -4,7 +4,7 @@ import { matchesKeyboardEvent, parseHotkey, validateHotkey, type RawHotkeyChord 
 import { KEYBOARD_COMMANDS, type CommandId } from "../../../src/core/keyboard/commands.ts";
 import { scopesOf } from "../../../src/core/keyboard/resolve.ts";
 import { KEY_PLATFORMS, type CommandSpec, type KeyPlatform, type KeyScope } from "../../../src/core/keyboard/types.ts";
-import { commandDefinitions, hotkeyDeclaration, hotkeyOptions, scopeDeclarations } from "../../../src/editor/state/appHotkeys.ts";
+import { commandCallback, commandDefinitions, commandKeyHandler, hotkeyDeclaration, hotkeyOptions, scopeDeclarations } from "../../../src/editor/state/appHotkeys.ts";
 import { keyEvent, usEvent, type KeySpec } from "../../helpers/keyEvents.ts";
 
 const commands: readonly CommandSpec[] = KEYBOARD_COMMANDS;
@@ -37,19 +37,19 @@ test("cada acorde del registro es válido para TanStack 1.1.0 y su objeto equiva
 test("valores por defecto explícitos: nada se deja al `'auto'` ni a la detección de TanStack", () => {
   const editor = hotkeyOptions(commands.find((c) => c.id === "editor.undo")!, "windows");
   assert.deepEqual(editor, {
-    platform: "windows", scope: "editor", ignoreInputs: true, ignoreDefaultPrevented: true, capture: false, stopPropagation: false,
-    preventDefault: true, eventType: "keydown", requireReset: false, conflictBehavior: "error",
+    platform: "windows", scope: "editor", ignoreInputs: false, ignoreDefaultPrevented: true, capture: false, stopPropagation: false,
+    preventDefault: false, eventType: "keydown", requireReset: false, conflictBehavior: "error",
   });
   const path = hotkeyOptions(commands.find((c) => c.id === "pathEdit.escape")!, "mac");
   assert.equal(path.capture, true, "los modos del lienzo escuchan en captura, como hoy");
   assert.equal(path.stopPropagation, true);
-  assert.equal(hotkeyOptions(commands.find((c) => c.id === "ide.save")!, "mac").ignoreInputs, false, "guardar en el IDE vale en campos");
   assert.equal(hotkeyDeclaration("composer.send", "mac").targetKind, "element", "el compositor registra sobre su campo");
   assert.equal(hotkeyDeclaration("editor.undo", "mac").targetKind, "document");
   for (const c of commands) {
     const o = hotkeyOptions(c, "linux");
     assert.equal(o.requireReset, c.repeat === "once", `${c.id}: repetición`);
-    assert.equal(o.ignoreInputs, c.typing === "block", `${c.id}: escribir`);
+    assert.equal(o.ignoreInputs, false, `${c.id}: la protección al escribir es la de Jav (commandCallback)`);
+    assert.equal(o.preventDefault, false, `${c.id}: preventDefault lo decide la acción`);
     assert.equal(o.ignoreDefaultPrevented, true, c.id);
   }
 });
@@ -179,6 +179,42 @@ test("definiciones de useHotkeys: una por combinación exacta, el mismo callback
   const cb = () => {};
   const defs = commandDefinitions({ "editor.redo": cb }, "windows");
   assert.equal(defs.length, 4, "Ctrl+Mayús+Z, Win+Mayús+Z, Ctrl+Y, Win+Y");
-  assert.ok(defs.every((d) => d.callback === cb && d.options?.platform === "windows" && d.options?.scope === "editor"));
+  assert.ok(defs.every((d) => d.callback === defs[0]!.callback && d.options?.platform === "windows" && d.options?.scope === "editor"));
   assert.ok(defs.every((d) => !Array.isArray(d.hotkey)), "alternativas, nunca una secuencia");
+});
+
+test("envoltorio: la acción decide preventDefault; una guarda o un campo dejan la tecla sin tocar", () => {
+  const event = (target: unknown = null) => {
+    let prevented = 0;
+    return { e: { target, preventDefault: () => void prevented++ } as unknown as KeyboardEvent, prevented: () => prevented };
+  };
+  const calls: string[] = [];
+  const used = event();
+  commandCallback("editor.undo", () => void calls.push("undo"))(used.e, {} as never);
+  assert.deepEqual([calls, used.prevented()], [["undo"], 1]);
+  const unused = event();
+  commandCallback("editor.escape", () => false)(unused.e, {} as never);
+  assert.equal(unused.prevented(), 0, "Escape no anula la tecla, como antes");
+  const guarded = event();
+  commandCallback("editor.delete", () => void calls.push("delete"), () => true)(guarded.e, {} as never);
+  assert.deepEqual([calls.length, guarded.prevented()], [1, 0], "la guarda del dueño gana");
+  // `isTypingTarget` necesita DOM; sin él (Node) ningún objetivo es un campo. La protección real la prueba
+  // `scripts/check-editor-hotkeys.ts` en Chrome con cada tipo de campo.
+});
+
+test("commandKeyHandler (onKeyDown de Inicio): mismos acordes, repetición «once» y preventDefault según la acción", () => {
+  const calls: string[] = [];
+  const handle = commandKeyHandler({ "home.newDocument": () => void calls.push("nuevo"), "home.importSystems": () => false }, "mac");
+  const ev = (spec: KeySpec) => { const e = keyEvent(spec) as KeyboardEvent & { prevented?: number }; e.prevented = 0; (e as { preventDefault: () => void }).preventDefault = () => void e.prevented!++; return e; };
+  const n = ev({ key: "n", code: "KeyN", metaKey: true });
+  assert.equal(handle(n), true);
+  assert.deepEqual([calls, n.prevented], [["nuevo"], 1]);
+  const held = ev({ key: "n", code: "KeyN", metaKey: true, repeat: true });
+  assert.equal(handle(held), true, "reconocida");
+  assert.deepEqual([calls.length, held.prevented], [1, 0], "la repetición no repite un comando «once»");
+  const shifted = ev({ key: "N", code: "KeyN", metaKey: true, shiftKey: true });
+  assert.equal(handle(shifted), false, "⇧⌘N (modificador de más) ya no es Nuevo documento");
+  const i = ev({ key: "i", code: "KeyI", metaKey: true });
+  assert.equal(handle(i), true);
+  assert.equal(i.prevented, 0, "fuera de Sistemas la acción no usa la tecla");
 });

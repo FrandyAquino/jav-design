@@ -7,6 +7,7 @@ import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { CommandId } from "../../src/core/keyboard/commands.ts";
 import type { KeyPlatform } from "../../src/core/keyboard/types.ts";
+import { controlOwnsKey } from "../../src/editor/lib/editorKeyGates.ts";
 import { useCommandHotkeys } from "../../src/editor/state/appHotkeys.ts";
 
 declare global {
@@ -24,7 +25,8 @@ const IDS: CommandId[] = ["editor.shortcuts", "editor.nudge", "tool.select", "ed
 const handlers = Object.fromEntries(IDS.map((id) => [id, () => void (window.counts[id] = (window.counts[id] ?? 0) + 1)]));
 
 function Registered() {
-  useCommandHotkeys(handlers, platform);
+  // Como `app/EditorHotkeys.tsx`: las teclas de un control enfocado son suyas (guarda del dueño).
+  useCommandHotkeys(handlers, platform, { guard: controlOwnsKey });
   return null;
 }
 

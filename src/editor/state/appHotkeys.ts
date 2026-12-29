@@ -1,27 +1,33 @@
-import { useHotkeys, type UseHotkeyDefinition, type UseHotkeyTarget } from "@tanstack/react-hotkeys";
+import { matchesKeyboardEvent, useHotkeys, type UseHotkeyDefinition, type UseHotkeyTarget } from "@tanstack/react-hotkeys";
 import type { HotkeyCallback, HotkeyChordOptions, LogicalKey, PhysicalKeyCode, RawHotkeyChord } from "@tanstack/react-hotkeys";
 import { KEYBOARD_COMMANDS, keyboardCommand, type CommandId } from "../../core/keyboard/commands.ts";
 import { commandChords, type ConcreteChord } from "../../core/keyboard/resolve.ts";
 import type { CommandSpec, KeyPlatform, KeyScope, LogicalKeyName, PhysicalCodeName } from "../../core/keyboard/types.ts";
+import { isTypingTarget } from "../lib/keyboardScope.ts";
 
 /**
- * Adaptador del registro (`core/keyboard`) a TanStack Hotkeys 1.1.0. Fase 1: nadie lo monta todavía; los manejadores
- * de siempre (`useShortcuts`, modos del lienzo…) siguen siendo los únicos que escuchan. Al migrar una familia se
- * borra su manejador antiguo en el mismo cambio: nunca dos oyentes para un comando.
+ * Adaptador del registro (`core/keyboard`) a TanStack Hotkeys 1.1.0. Desde la fase 2 escuchan por aquí los ámbitos
+ * `editor`, `interact`, `ide` y `home` (`app/EditorHotkeys.tsx`, `features/home/Home.tsx`); los modos del lienzo, la
+ * presentación, el prototipo, Capturar web, el compositor, las filas y los avisos siguen con sus oyentes hasta su
+ * fase. Al migrar una familia se borra su manejador antiguo en el mismo cambio: nunca dos oyentes para un comando.
  *
  * Todo valor por defecto de TanStack que difiere de Jav se fija aquí de forma explícita:
- * - `ignoreInputs`: `true` (TanStack usa `'auto'`, que deja pasar Ctrl/Meta, Escape y F1–F24 en los campos). Solo
- *   `typing: "allow"` (guardar en el IDE) y los comandos de un campo concreto (`targetOnly`) lo apagan.
- * - `ignoreDefaultPrevented`: `true`. Un componente que ya usó la tecla no la comparte (como hoy en `useShortcuts`).
+ * - `ignoreInputs`: `false`, y la protección al escribir la aplica `isTypingTarget` (campos, contenteditable, solo
+ *   lectura incluidos, `[data-text-region]` y `[data-jav-code-runtime]`) en el envoltorio de cada comando con
+ *   `typing: "block"`. El filtro de TanStack no sirve tal cual: deja pasar campos de solo lectura y la región del
+ *   chat, y en cambio se queda las letras de un `role=tree` (las herramientas valen hoy con una fila de Capas enfocada).
+ * - `preventDefault`: `false`. Lo decide el envoltorio: el comando lo anula salvo que su acción devuelva `false`
+ *   (Escape, Enter sobre un texto, flechas sin selección… como hasta ahora), y una tecla protegida nunca se anula.
+ * - `ignoreDefaultPrevented`: `true`. Un componente que ya usó la tecla no la comparte.
  * - Fase (`capture`): la de hoy por ámbito. Los modos del lienzo, la presentación, el prototipo y los avisos escuchan
  *   en captura y paran la propagación; el editor escucha en burbuja y no la para.
  * - `requireReset`: `true` para `repeat: "once"` (la tecla mantenida no repite).
- * - `scope`: el ámbito del registro; el destino lo pone quien registra (documento, ventana del público o el campo).
+ * - `scope`: el ámbito del registro; el destino lo pone quien registra (documento, ventana del público o un elemento).
  * - `conflictBehavior: "error"`: un choque dentro del mismo destino es un error, no un aviso en consola.
  * - `platform`: siempre explícita (nunca la detección de TanStack), para que las pruebas sean deterministas.
  *
- * Las guardas propias de Jav más estrictas que TanStack (`[data-text-region]`, `[data-jav-code-runtime]`, capas en
- * primer plano, controles enfocados, diálogos modales) siguen en el dueño del comando como `enabled`.
+ * Las guardas del dueño que miran el evento (controles enfocados, capas en primer plano, diálogos) van en `guard`;
+ * las que solo miran el estado (Interactuar), en `enabled`, para que el comando apagado no compita por la tecla.
  */
 
 // Comprobación en compilación: cada tecla del registro existe en los tipos publicados de TanStack.
@@ -55,11 +61,11 @@ export function hotkeyOptions(cmd: CommandSpec, platform: KeyPlatform): CommandH
   return {
     platform,
     scope: cmd.scope,
-    ignoreInputs: cmd.typing === "block",
+    ignoreInputs: false,
     ignoreDefaultPrevented: true,
     capture,
     stopPropagation: capture,
-    preventDefault: true,
+    preventDefault: false,
     eventType: "keydown",
     requireReset: cmd.repeat === "once",
     conflictBehavior: "error",
@@ -82,23 +88,75 @@ export function scopeDeclarations(scope: KeyScope, platform: KeyPlatform): Comma
   return KEYBOARD_COMMANDS.filter((c: CommandSpec) => c.scope === scope || c.alsoIn?.includes(scope)).map((c) => hotkeyDeclaration(c.id, platform));
 }
 
+/** ¿Este evento es una de las combinaciones del comando? (Para widgets que reaccionan a la misma tecla, como la paleta abierta.) */
+export function matchesCommand(id: CommandId, event: KeyboardEvent, platform: KeyPlatform): boolean {
+  return hotkeyDeclaration(id, platform).chords.some((c) => matchesKeyboardEvent(event, c, platform));
+}
+
+/** Acción de un comando. `false` = no la ha usado: la tecla sigue su camino sin `preventDefault`. */
+export type CommandAction = (event: KeyboardEvent) => boolean | void;
+
+export interface CommandHotkeyOptions {
+  /** Elemento donde escuchar (por defecto, el documento). */
+  readonly target?: UseHotkeyTarget;
+  /** Estado del que depende que el comando compita por la tecla (sin evento). Se lee en cada pulsación. */
+  readonly enabled?: (id: CommandId) => boolean;
+  /** Guarda que mira el evento: `true` = la tecla no es del comando (sin `preventDefault`). */
+  readonly guard?: (event: KeyboardEvent, id: CommandId) => boolean;
+}
+
+/** Envoltorio común: protección al escribir, guarda del dueño y `preventDefault` según la acción. */
+export function commandCallback(id: CommandId, action: CommandAction, guard?: CommandHotkeyOptions["guard"]): HotkeyCallback {
+  const blockTyping = keyboardCommand(id).typing === "block";
+  return (event) => {
+    if (blockTyping && isTypingTarget(event.target)) return;
+    if (guard?.(event, id)) return;
+    if (action(event) !== false) event.preventDefault();
+  };
+}
+
 /** Definiciones de `useHotkeys` para comandos y sus acciones: un callback por comando, una entrada por combinación. */
 export function commandDefinitions(
-  handlers: Partial<Record<CommandId, HotkeyCallback>>,
+  actions: Partial<Record<CommandId, CommandAction>>,
   platform: KeyPlatform,
-  target?: UseHotkeyTarget,
+  options: CommandHotkeyOptions = {},
 ): UseHotkeyDefinition[] {
-  return (Object.keys(handlers) as CommandId[]).flatMap((id) => {
-    const callback = handlers[id]!;
+  const { target, enabled, guard } = options;
+  return (Object.keys(actions) as CommandId[]).flatMap((id) => {
+    const callback = commandCallback(id, actions[id]!, guard);
     const d = hotkeyDeclaration(id, platform);
-    return d.chords.map((hotkey) => ({ hotkey, callback, options: { ...d.options, ...(target ? { target } : {}), meta: { name: keyboardCommand(id).label } } }));
+    const extra = { ...(target ? { target } : {}), ...(enabled ? { enabled: () => enabled(id) } : {}), meta: { name: keyboardCommand(id).label } };
+    return d.chords.map((hotkey) => ({ hotkey, callback, options: { ...d.options, ...extra } }));
   });
 }
 
 /**
- * Registra comandos del registro con sus acciones. El dueño conserva la elegibilidad real dentro del callback (o con
- * `enabled`); este gancho solo traduce las teclas. Todavía sin uso en la app (fase 1).
+ * Despachador para un `onKeyDown` de React: mismos acordes, emparejador de TanStack, envoltorio y política de
+ * repetición que `useCommandHotkeys`, pero dentro del árbol de React. Lo usa Inicio: vive detrás del
+ * `stopPropagation` con el que `App` aísla al editor retenido y sus hijos tienen `onKeyDown` propios que deben ir
+ * antes, así que un oyente de TanStack (que React registra en el documento, tras los manejadores delegados) nunca
+ * recibiría la tecla. Devuelve si algún comando la reconoció (aunque su acción no la usara).
  */
-export function useCommandHotkeys(handlers: Partial<Record<CommandId, HotkeyCallback>>, platform: KeyPlatform, target?: UseHotkeyTarget): void {
-  useHotkeys(commandDefinitions(handlers, platform, target));
+export function commandKeyHandler(
+  actions: Partial<Record<CommandId, CommandAction>>,
+  platform: KeyPlatform,
+  options: Pick<CommandHotkeyOptions, "guard"> = {},
+): (event: KeyboardEvent) => boolean {
+  return (event) => {
+    for (const id of Object.keys(actions) as CommandId[]) {
+      if (!matchesCommand(id, event, platform)) continue;
+      if (event.repeat && keyboardCommand(id).repeat === "once") return true;
+      commandCallback(id, actions[id]!, options.guard)(event, {} as Parameters<HotkeyCallback>[1]);
+      return true;
+    }
+    return false;
+  };
+}
+
+/**
+ * Registra comandos del registro con sus acciones. El dueño conserva la elegibilidad real (en la acción, `enabled` o
+ * `guard`); este gancho solo traduce las teclas.
+ */
+export function useCommandHotkeys(actions: Partial<Record<CommandId, CommandAction>>, platform: KeyPlatform, options?: CommandHotkeyOptions): void {
+  useHotkeys(commandDefinitions(actions, platform, options));
 }

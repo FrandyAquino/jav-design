@@ -33,7 +33,7 @@ WCAG 2.2/APG: teclado operable, nombre/rol/valor, errores vinculados, foco visib
 ## Fuentes del proyecto
 
 - `src/editor/ui/Popover.tsx` (`popoverTriggerOf`), `ui/EditorDialog.tsx`, `ui/useReducedMotion.ts`: capas, asociación de trigger y movimiento explícito.
-- `src/editor/features/home/Home.tsx`, `app/useShortcuts.ts`, `features/canvas/useCanvasKeys.ts` y capas drawing/crop/path: aislamiento de teclado.
+- `src/editor/features/home/Home.tsx`, `app/EditorHotkeys.tsx` (con `state/appHotkeys.ts`), `features/canvas/useCanvasKeys.ts` y capas drawing/crop/path: aislamiento de teclado.
 - `src/editor/features/agent/{Conversation,Composer,ModelPicker,ModePicker,AgentSettings}.tsx`, `useComposerSend.ts`, `deliveryLedger.ts`: propietario de UI y entrega. Verificar la ruta vigente con `rg --files`; no inventar un módulo si se movió.
 - `src/editor/state/store.ts`, `renderStore.ts`, `services/net.ts`, `core/agents/threadDelta.ts`, `server/editor/threadPublisher.ts`: identidad y sincronización.
 - `src/server/api`, `server/registries/settings.ts`, `core/operations`: guardas, secretos y mutación atómica. UI nunca sustituye estas fronteras.
