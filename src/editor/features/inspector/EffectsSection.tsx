@@ -24,6 +24,7 @@ import {
   type EffectsPatch,
 } from "./effectsModel.ts";
 import { EyeButton, IconButton } from "./InspectorControls.tsx";
+import { FOCUS_ROW, useRemoveFocus } from "./removeFocus.ts";
 
 /** Lo que un vector no admite (spec 020 · D13): su sombra es un `drop-shadow` que sigue la forma. */
 const VECTOR_INNER_REASON = "Las sombras interiores no se aplican a vectores";
@@ -39,6 +40,7 @@ export function EffectsSection({ id, node, modes }: { id: string; node: JavNode;
   const vector = isVector(node);
   const commit = (patch: EffectsPatch | null) => patch && sendOps([{ op: "update", id, props: { ...patch } }], "Efectos");
   const [announce, setAnnounce] = useState("");
+  const removal = useRemoveFocus(rows.map((r) => r.key).join());
   const list = useRef<HTMLDivElement>(null);
   // Tras reordenar, el foco sigue a la sombra movida (las filas van por índice: la del índice viejo es otra).
   const pendingFocus = useRef<number | null>(null);
@@ -65,9 +67,14 @@ export function EffectsSection({ id, node, modes }: { id: string; node: JavNode;
     <Section
       title="Efectos"
       action={
-        <IconButton title="Añadir efecto" disabled={addEffectBlocker(node)} onClick={() => commit(addEffect(node))}>
-          <Plus size={12} aria-hidden />
-        </IconButton>
+        <>
+          <span role="status" aria-live="polite" className="sr-only">
+            {removal.announcement}
+          </span>
+          <IconButton title="Añadir efecto" focusRole="add" disabled={addEffectBlocker(node)} onClick={() => commit(addEffect(node))}>
+            <Plus size={12} aria-hidden />
+          </IconButton>
+        </>
       }
     >
       {rows.length > 0 && (
@@ -80,6 +87,7 @@ export function EffectsSection({ id, node, modes }: { id: string; node: JavNode;
               <div
                 key={row.key}
                 data-effect-row={row.key}
+                {...{ [FOCUS_ROW]: r }}
                 role="group"
                 aria-label={`${EFFECT_TYPE_OPTIONS.find((o) => o.value === row.type)?.label ?? "Efecto"} ${r + 1}`}
                 className={`flex flex-col gap-2 ${r > 0 ? "border-t border-line/60 pt-2" : ""}`}
@@ -101,7 +109,14 @@ export function EffectsSection({ id, node, modes }: { id: string; node: JavNode;
                   ) : (
                     <span aria-hidden className="size-6 shrink-0" />
                   )}
-                  <IconButton title="Quitar efecto" onClick={() => commit(removeEffect(node, row))}>
+                  <IconButton
+                    title="Quitar efecto"
+                    focusRole="remove"
+                    onClick={() => {
+                      removal.arm(r, rows.length, "Efecto quitado");
+                      commit(removeEffect(node, row));
+                    }}
+                  >
                     <Minus size={12} aria-hidden />
                   </IconButton>
                 </div>
