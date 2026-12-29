@@ -377,3 +377,13 @@ test("audit: una cadena larga de alias marca como usadas todas sus variables", (
   for (let i = 0; i < n; i++) doc.variables[`c${i}`] = { type: "color", value: i === n - 1 ? "#000000" : `$c${i + 1}` };
   assert.equal(auditDesign(doc).findings.some((f) => f.kind === "unused-token"), false);
 });
+
+test("audit: declara las capas omitidas de un hallazgo y los hallazgos omitidos por regla", () => {
+  const doc = fixture(Array.from({ length: 150 }, (_, i) => text(`t${i}`, "$missing", { y: i * 40 })));
+  const f = auditDesign(doc).findings.find((x) => x.kind === "missing-token")!;
+  assert.equal(f.nodeIds.length, 100);
+  assert.equal(f.omittedNodeIds, 50);
+  const frames = Array.from({ length: 100 }, (_, i) => text(`u${i}`, "rgba(0,0,0,0.5)", { name: "N".repeat(100), y: i * 40 }));
+  assert.equal(auditDesign(fixture(frames)).kindCapped, true);
+  assert.equal(auditDesign(fixture([text("ok", "#000000")])).kindCapped, undefined);
+});

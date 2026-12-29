@@ -184,3 +184,29 @@ test("jav check: un nombre de documento acortado se declara", () => {
   const short = Buffer.from(JSON.stringify(clean()));
   assert.equal(checkBytes(short, sha256(short)).document?.nameTruncated, undefined);
 });
+
+test("jav check: las omisiones de la auditoría (capas por hallazgo y hallazgos por regla) se suman y se declaran", async () => {
+  const ids = Array.from({ length: 150 }, (_, i) => `t-${i}`);
+  const doc = fixture(ids.map((id, i) => ({ id, type: "text", text: "Hola", color: "$missing", fontSize: 16, width: 120, height: 30, y: i * 40 }) as JavNode));
+  const p = await put("missing-150.jav", JSON.stringify(doc));
+  const r = await runCheckFile(p);
+  const f = r.findings!.find((x) => x.kind === "missing-token")!;
+  assert.equal(f.nodeIds.length, 20);
+  assert.equal(f.omittedNodeIds, 130);
+  const bin = spawnSync(process.execPath, [resolve("bin/jav.mjs"), "check", p, "--json"], { encoding: "utf8" });
+  assert.equal(JSON.parse(bin.stdout).findings.find((x: { kind: string }) => x.kind === "missing-token").omittedNodeIds, 130);
+
+  // 100 textos semitransparentes (contraste no evaluable): la regla muestra 60 y el informe debe declararlo.
+  const texts = Array.from({ length: 100 }, (_, i) => ({ id: `u-${i}`, name: "N".repeat(100), type: "text", text: "Hola", color: "rgba(0,0,0,0.5)", fontSize: 16, width: 120, height: 30, y: i * 40 }) as JavNode);
+  const q = await put("per-rule.jav", JSON.stringify(fixture(texts)));
+  const r2 = await runCheckFile(q);
+  assert.ok((r2.summary!.byKind["contrast-unknown"] ?? 0) > r2.findings!.filter((x) => x.kind === "contrast-unknown").length);
+  assert.equal(r2.truncated, true);
+});
+
+test("jav check: el resumen legible marca con … los mensajes acortados", () => {
+  const bytes = Buffer.from(JSON.stringify(flawed()));
+  const r = checkBytes(bytes, sha256(bytes));
+  r.findings = [{ id: "x", kind: "contrast", severity: "error", nodeIds: ["a"], message: "M".repeat(250), suggestion: "" }];
+  assert.match(renderCheckHuman(r), /M{200}…/);
+});
