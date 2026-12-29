@@ -31,6 +31,7 @@ import { CAPTURE_RESULT_KEYS, CapturePagePartial, captureFailureOf, type Capture
 import { CAPTURE_SETTINGS_INVALID, CAPTURE_SETTINGS_SAVE_FAILED, CaptureSettingsError, type LiveCaptureSettings } from "../web/captureSettings.ts";
 import { CaptureError, type CaptureView, type LiveCaptureSession } from "../web/captureSource.ts";
 import type { DesktopCaptureSession } from "../web/desktopSource.ts";
+import { ensureCompiledNodeSchema } from "../storage/compiledSchemas.ts";
 
 /**
  * «Capturar web» por el WS del editor (spec 066 · fase 2, F2-T9; C8). Único canal de la captura en vivo: no hay
@@ -815,6 +816,10 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
         // El renderer nativo sin vista integrada (sin puente) usa Chrome con ventana, con aviso.
         const notice = body.ok && desktopLane && lane === headedLane && isNative(ws) ? { notice: CAPTURE_EMBED_UNAVAILABLE } : {};
         send(ws, { type: "capture:opened", ref, ...body, ...notice });
+        // El lote de cada toma valida un árbol de miles de nodos. Con el esquema compilado ese tramo baja y no se
+        // degrada entre tomas (Node 26: de ≈ 5 a ≈ 10 ms tras la cuarta captura con el parser interpretado; ver
+        // performance.md). Compilar cuesta ≈ 25 ms una sola vez: se hace al abrir, tras el ACK, y nunca dentro de una toma.
+        if (body.ok) setTimeout(ensureCompiledNodeSchema, 0);
         // Primer estado al nuevo dueño sin esperar al siguiente cambio de la sesión.
         if (body.ok && !lane.desktop && session.owner() === who) pushState(who, session.view(), lane);
         return;
