@@ -29,6 +29,8 @@ interface DocumentClient {
   docId?: string;
   /** Última revisión enviada a este cliente (null: necesita snapshot). */
   revision: number | null;
+  /** Ya se le avisó de este activo ilegible sustituido (issue #24). */
+  warned?: string;
 }
 
 interface PendingRequest {
@@ -428,11 +430,18 @@ export class EditorHub {
   }
 
   /** Envía el documento activo: delta a quien lo admite y está al día con la base, snapshot al resto. */
-  async sendDoc(ws?: WebSocket, forceSnapshot = false) {
+  async sendDoc(ws?: WebSocket, forceSnapshot = false): Promise<void> {
     const { store } = this;
     const id = store.active;
     const revision = this.revision;
-    const doc = await store.get(id);
+    let doc: JavDocument;
+    try {
+      doc = await store.get(id);
+    } catch (error) {
+      // Un activo dañado no deja al editor sin catálogo: se abre otro proyecto sano (salvo en una sesión IDE).
+      await store.replaceUnreadableActive(id, error);
+      return this.sendDoc(ws, forceSnapshot);
+    }
     const documents = await this.listDocuments();
     const latest = await store.get(id);
     // Una apertura o edición puede terminar mientras se listan los documentos: nunca se publica un snapshot obsoleto.
@@ -484,6 +493,10 @@ export class EditorHub {
         client.revision = revision;
         client.docId = id;
         this.syncJournal(target, client);
+        const unavailable = store.unavailable;
+        if (unavailable && client.warned !== unavailable.message && this.send(target, JSON.stringify({ type: "error", message: unavailable.message }))) {
+          client.warned = unavailable.message;
+        }
       }
     }
     if (this.editors.size && (!ws || !this.published)) this.published = { id, revision, doc };
