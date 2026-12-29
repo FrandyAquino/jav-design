@@ -60,6 +60,8 @@ export type EditorMessage =
   | { type: "agent:resync"; id: string }
   | { type: "doc:subscribe"; protocol: number; scans?: number; timeline?: number }
   | { type: "doc:resync" }
+  /** Vuelve a listar la carpeta (cambios externos); el catálogo solo se reenvía si cambió (issue #25). */
+  | { type: "doc:catalog" }
   | { type: "doc:retry-save"; id: string; revision: number }
   | { type: "doc:confirm"; docId: string; ref: string }
   | PenEditMessage
@@ -79,8 +81,9 @@ export type EditorMessage =
       variables?: Record<string, Variable | null>;
       themes?: Record<string, ThemeAxisInput | null>;
     }
-  | { type: "undo" }
-  | { type: "redo" }
+  /** `docId`: el documento que la ventana tiene delante; si ya no es el que ve el socket, se rechaza. */
+  | { type: "undo"; docId?: string }
+  | { type: "redo"; docId?: string }
   | { type: "selection"; ids: string[]; docId?: string; page?: string; home?: boolean }
   /** Parche de variables y/o ejes de tema (al menos uno); `null` borra. Un solo commit. */
   | { type: "variables"; variables?: Record<string, Variable | null>; themes?: Record<string, ThemeAxisInput | null> }
@@ -938,10 +941,18 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
         return rpc.importKit({ kit: msg.kit, includeDemo: msg.includeDemo, agent: USER });
       // Por el RPC (mismo candado que lotes y gestionar documentos), con el activo de ahora fijado: un deshacer no se
       // cuela en mitad de un borrado ni cambia el nombre que la persona confirmó.
+      // El destino es el documento que ya recibió este socket: un clic retrasado tras un cambio de proyecto desde otra
+      // ventana se rechaza sin tocar las pilas del nuevo activo.
+      case "doc:catalog":
+        return hub.refreshCatalog?.();
       case "undo":
-        return rpc.undo({ docId: store.active, agent: USER });
-      case "redo":
-        return rpc.redo({ docId: store.active, agent: USER });
+      case "redo": {
+        const target = hub.visibleDocument?.(ws);
+        if (!target || (msg.docId !== undefined && msg.docId !== target)) {
+          throw new Error(`Cambió el documento. ${msg.type === "undo" ? "Deshacer" : "Rehacer"} no se aplicó; vuelve a intentarlo.`);
+        }
+        return msg.type === "undo" ? rpc.undo({ docId: target, agent: USER }) : rpc.redo({ docId: target, agent: USER });
+      }
       case "selection":
         if (msg.docId !== undefined && msg.docId !== store.active) return;
         hub.setView?.(ws, msg);

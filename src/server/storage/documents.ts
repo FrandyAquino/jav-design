@@ -249,6 +249,8 @@ export class DocStore extends EventEmitter {
   maxFileBytes = MAX_DOCUMENT_FILE_BYTES;
   active = "";
   selection: string[] = [];
+  /** Último activo que no se pudo abrir y se sustituyó por otro proyecto sano (issue #24); se avisa al editor. */
+  unavailable: { id: string; message: string } | null = null;
   activity: Activity[] = [];
 
   private readonly hostCopy: boolean;
@@ -934,8 +936,27 @@ export class DocStore extends EventEmitter {
     }
   }
 
+  /**
+   * El activo no se puede abrir ni recuperar: en un espacio normal se activa el primer proyecto sano sin tocar el
+   * dañado. Una sesión IDE (`hostCopy`) está ligada a su archivo y nunca abre otro contenido en su lugar.
+   */
+  async replaceUnreadableActive(id: string, error: unknown): Promise<void> {
+    if (this.hostCopy || this.active !== id) throw error;
+    for (const candidate of await this.fileIds()) {
+      if (candidate === id || this.removing.has(candidate)) continue;
+      try { await this.get(candidate); } catch { continue; }
+      if (this.active !== id) return;
+      const reason = error instanceof Error ? error.message : String(error);
+      this.unavailable = { id, message: `No se pudo abrir el proyecto «${id}» (${reason}); se abrió otro proyecto y el archivo quedó sin cambios.` };
+      await this.activate(candidate);
+      return;
+    }
+    throw error;
+  }
+
   async activate(id: string) {
     await this.get(id);
+    if (this.unavailable?.id === id) this.unavailable = null;
     if (this.removing.has(id)) throw new Error(`el documento "${id}" se está borrando`);
     this.active = id;
     this.evictReadCache();

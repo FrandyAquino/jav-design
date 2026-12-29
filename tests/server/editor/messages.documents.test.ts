@@ -155,7 +155,7 @@ test("ref largo o no texto se acota", async () => {
   assert.equal(sent[1]!.ref, null);
 });
 
-test("undo/redo del WS pasan por el RPC (mismo candado) con el documento activo fijado y firmados «Tú»", async () => {
+test("undo/redo del WS pasan por el RPC (mismo candado) con el documento visible fijado y firmados «Tú»", async () => {
   const calls: { method: string; params: unknown }[] = [];
   const rpc = {
     undo: async (params: unknown) => (calls.push({ method: "undo", params }), { undone: true }),
@@ -163,14 +163,16 @@ test("undo/redo del WS pasan por el RPC (mismo candado) con el documento activo 
   } as unknown as Rpc;
   const store = { active: "a", undo: () => assert.fail("no llama al almacén directamente"), redo: () => assert.fail("no llama al almacén directamente") } as unknown as DocStore;
   const handle = createEditorMessageHandler({
-    hub: {} as EditorHub,
+    hub: { visibleDocument: () => "a" } as unknown as EditorHub,
     rpc,
     store,
     agents: {} as AgentRunner,
     launcher: {} as Parameters<typeof createEditorMessageHandler>[0]["launcher"],
   });
   const { ws } = socket();
-  await handle(ws, msg({ type: "undo", docId: "otro", agent: "Nova" }));
+  // Issue #23: un docId que no es el que ve el socket se rechaza en vez de redirigirse al activo.
+  await assert.rejects(handle(ws, msg({ type: "undo", docId: "otro", agent: "Nova" })), /Cambió el documento/);
+  await handle(ws, msg({ type: "undo", docId: "a", agent: "Nova" }));
   await handle(ws, msg({ type: "redo" }));
   assert.deepEqual(calls, [
     { method: "undo", params: { docId: "a", agent: "Tú" } },
