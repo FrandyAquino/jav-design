@@ -54,6 +54,7 @@ export type AppAction =
   | "exportTheme"
   | "exportHtml"
   | "exportPdf"
+  | "downloadDocument"
   | "generateImage"
   | "stockPhotos"
   | "generateIcon"
@@ -226,6 +227,7 @@ function exportCommands(ctx: CommandContext): Command[] {
       hint: singleName ?? (page ? `«${page.name}»` : undefined),
       run: { kind: "app", action: "exportHtml" },
     },
+    { id: "app:downloadDocument", label: "Descargar proyecto (.jav)", group: "Exportar", keywords: "exportar guardar archivo compartir compañero jav", disabled: pageReason, hint: ctx.doc ? `«${ctx.doc.name}»` : undefined, run: { kind: "app", action: "downloadDocument" } },
     { id: "app:exportPdf", label: "Exportar presentación (PDF)", group: "Exportar", keywords: "descargar diapositivas slides", disabled: !ctx.doc ? NO_DOC : (slides ?? (ctx.slideCount > 200 ? "Máximo 200 diapositivas" : undefined)), run: { kind: "app", action: "exportPdf" } },
   ];
 }

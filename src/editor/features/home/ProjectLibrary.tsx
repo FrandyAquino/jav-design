@@ -2,6 +2,7 @@ import { Copy, FolderOpen, Pencil } from "lucide-react";
 import { useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useEditor } from "../../state/store.ts";
 import { manageDocument } from "../../services/net.ts";
+import { downloadDocument, TOO_LARGE_HINT } from "../../state/downloadDocument.ts";
 import type { CreatorProps } from "./HomePanels.tsx";
 import type { HomeDocument } from "./homeModel.ts";
 import type { Summary } from "./useHomeSummary.ts";
@@ -67,6 +68,12 @@ export default function ProjectLibrary({ documents, query, today, summary, loadi
       try { await manageDocument("reveal", { id: doc.id }); }
       catch (error) { setWarning(error instanceof Error ? error.message : "No se pudo mostrar el archivo."); }
       finally { setRevealing(false); }
+    },
+    download: async doc => {
+      setWarning("");
+      const result = await downloadDocument(doc.id, { toast: false });
+      if (!result.ok && result.error) setWarning(result.error);
+      else if (result.ok && result.tooLarge) setWarning(`«${result.name}» descargado. ${TOO_LARGE_HINT}`);
     },
   }), [busy, native, open, duplicate]);
   const mode = (value: boolean) => {

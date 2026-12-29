@@ -17,6 +17,7 @@ import type { GoogleFontCache } from "../storage/fontCache.ts";
 import type { AccessPolicy } from "./access.ts";
 import { createAttachmentsHandler, isAttachmentRoute } from "./attachments.ts";
 import { createExportHandler } from "./exports.ts";
+import { createDocumentDownloadHandler, DOCUMENT_DOWNLOAD_PATH } from "./documentDownload.ts";
 import { DESIGN_ABORT, DESIGN_CLI } from "../api/designContext.ts";
 import { DELIVERY_CALL, DELIVERY_TURN_HEADER, isDeliveryMethod } from "../api/deliveryCall.ts";
 import { createFontsHandler, isFontRoute } from "./fonts.ts";
@@ -50,12 +51,13 @@ interface Deps {
   onRpc?: (method: string, params: Record<string, unknown>, result: unknown) => void;
 }
 
-/** Rutas HTTP: /api/rpc (MCP y scripts), /api/attachments, /api/fonts, /api/models, /api/export, /api/health y el editor estático. */
+/** Rutas HTTP: /api/rpc (MCP y scripts), /api/attachments, /api/fonts, /api/models, /api/export, /api/document, /api/health y el editor estático. */
 export function createHttpHandler({ access, rpc, store, attachments, fonts, models, shares, dist, frameAncestors, observeRpc, onRead, onRpc, mcpRegistration, sendObservation }: Deps) {
   const handleShare = createShareHandler(shares ?? { read: async () => null });
   const handleAttachments = createAttachmentsHandler(attachments, access);
   const handleFonts = createFontsHandler(fonts, access);
   const handleExport = createExportHandler(rpc, store);
+  const handleDocumentDownload = createDocumentDownloadHandler(store, access);
   const handleModels = createModelsHandler(models ?? { read: async () => null });
 
   async function handleRpc(req: IncomingMessage, res: ServerResponse) {
@@ -143,6 +145,7 @@ export function createHttpHandler({ access, rpc, store, attachments, fonts, mode
       if (isFontRoute(req, url)) return await handleFonts(req, res, url);
       if (isModelRoute(req, url)) return await handleModels(req, res);
       if (url.pathname === "/api/export" && req.method === "GET") return await handleExport(res, url);
+      if (url.pathname === DOCUMENT_DOWNLOAD_PATH && req.method === "GET") return await handleDocumentDownload(req, res, url);
       if (url.pathname === "/api/health") return json(res, 200, await rpc.health({}));
       return await serveStatic(dist, req, res, url.pathname);
     } catch (err) {

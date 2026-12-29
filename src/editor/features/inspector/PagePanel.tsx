@@ -8,6 +8,7 @@ import { renderResourcesOf } from "../../lib/renderResources.ts";
 import { colorVariableName, mergeSwatches, pageColors, pageFonts, replaceColorOps, type PageSwatch } from "../../lib/pageStyles.ts";
 import { sendOps, showError } from "../../services/net.ts";
 import { clearPageGuides } from "../../state/canvasAidsActions.ts";
+import { downloadExport, exportUrl } from "../../state/downloadExport.ts";
 import { useEditor } from "../../state/store.ts";
 import { ColorInput, Field, Section, Switch, TextInput } from "../../ui/fields.tsx";
 import { uiNameError } from "../layers/PagesPanel.tsx";
@@ -238,16 +239,17 @@ function ExportSection({ page, docName }: { page: JavPage; docName: string }) {
   return (
     <Section title="Exportar página" action={<Download size={14} aria-hidden className="text-[var(--shell-muted)]" />}>
       <div className="flex gap-2">
-        <a
+        <button
+          type="button"
           className={button}
-          // Con la página vacía sigue enfocable (anuncia aria-disabled y su motivo), pero no descarga.
-          href={`/api/export?format=html&page=${encodeURIComponent(page.id)}`}
+          // Con la página vacía sigue enfocable (anuncia aria-disabled y su motivo), pero no descarga. Va por
+          // `fetch` + `blob:`: un enlace directo a /api/export lo cancela la app de escritorio.
           aria-disabled={empty || undefined}
           data-tip={disabledTip ?? "Página HTML autocontenida"}
-          onClick={(e) => empty && e.preventDefault()}
+          onClick={() => !empty && void downloadExport(exportUrl("html", { page: page.id }))}
         >
           <Code size={15} aria-hidden /> HTML
-        </a>
+        </button>
         <button type="button" className={button} aria-disabled={empty || busy || undefined} data-tip={disabledTip ?? "Imagen PNG a 2×"} onClick={() => !empty && !busy && void png()}>
           <ImageIcon size={15} aria-hidden /> {busy ? "Exportando…" : "PNG"}
         </button>
