@@ -52,8 +52,8 @@ export function assertInstalled(bins: Record<AgentProvider, string | null>, prov
 /** Tope del base64 de imágenes que se manda a Claude por turno. */
 export const MAX_TURN_BASE64 = 30 * 1024 * 1024;
 
-/** Lo que el runner necesita del `AttachmentStore` (permite dobles en pruebas). */
-export type AttachmentAccess = Pick<AttachmentStore, "info" | "read" | "gc">;
+/** Lo que el runner necesita del `AttachmentStore` (permite dobles en pruebas; `get` evita leer dos veces). */
+export type AttachmentAccess = Pick<AttachmentStore, "info" | "read" | "gc"> & Partial<Pick<AttachmentStore, "get">>;
 
 /** Adjunto tal como llega del editor: solo el id y un nombre sugerido. Tipo y medidas los deriva el servidor. */
 export interface AttachmentInput {
@@ -69,7 +69,18 @@ export interface TurnImage {
   data?: string;
 }
 
+/** Adjuntos validados con una lectura cada uno; `images` construye el base64 sin volver al disco. */
+export interface PreparedAttachments {
+  attachments: ChatAttachment[];
+  images(): TurnImage[];
+}
+
 export interface TurnAttachments {
+  /**
+   * Una lectura validada por adjunto (existencia, tipo, medidas y tope agregado), sin codificar. El base64 solo se
+   * construye si el turno arranca ya (`images`); un mensaje que va a la cola lo descarta y `load` revalida al arrancar.
+   */
+  prepare(provider: AgentProvider, requested: readonly AttachmentInput[]): Promise<PreparedAttachments>;
   /** Valida los adjuntos pedidos contra el store: máx. 6, ids existentes, tipo y medidas del disco, nombre limpio. */
   resolve(requested: readonly AttachmentInput[]): Promise<ChatAttachment[]>;
   /** Prepara las imágenes de un turno: rutas absolutas del store y, para Claude y API, el base64 (tope por turno). */
@@ -83,19 +94,53 @@ export interface TurnAttachments {
 const UNAVAILABLE = "los adjuntos no están disponibles en este servidor";
 const gone = (id: string) => `el adjunto "${id}" no existe (¿se borró la conversación?)`;
 
+const TOO_HEAVY = "las imágenes de este mensaje pesan demasiado para el agente (máx. 30 MB en total)";
+const base64Length = (bytes: number) => Math.ceil(bytes / 3) * 4;
+
+type Fetched = { type: ChatAttachment["type"]; width: number; height: number; bytes: number; path: string; data?: Buffer };
+
 export function createTurnAttachments(store: AttachmentAccess | undefined): TurnAttachments {
-  const resolve: TurnAttachments["resolve"] = async (requested) => {
+  /** Una sola carga validada del store; con `content`, también los bytes (de la misma lectura si hay `get`). */
+  const fetch = async (s: AttachmentAccess, id: string, content: boolean): Promise<Fetched> => {
+    if (s.get) {
+      const found = await s.get(id);
+      if (!found) throw new Error(gone(id));
+      return content ? found : { ...found, data: undefined };
+    }
+    const info = await s.info(id);
+    if (!info) throw new Error(gone(id));
+    if (!content) return info;
+    const data = await s.read(id);
+    if (!data) throw new Error(gone(id));
+    return { ...info, data };
+  };
+
+  const encode = (provider: AgentProvider, items: readonly { attachment: ChatAttachment; found: Fetched }[]): TurnImage[] => {
+    const out: TurnImage[] = [];
+    let total = 0;
+    for (const { attachment, found } of items) {
+      if (!isAbsolute(found.path)) throw new Error("ruta de adjunto inválida");
+      // Codex recibe la ruta; Claude y los proveedores por API, el base64.
+      if (provider === "codex") { out.push({ attachment, path: found.path }); continue; }
+      if (!found.data) throw new Error(gone(attachment.id));
+      total += base64Length(found.data.byteLength);
+      if (total > MAX_TURN_BASE64) throw new Error(TOO_HEAVY);
+      out.push({ attachment, path: found.path, data: found.data.toString("base64") });
+    }
+    return out;
+  };
+
+  const collect = async (requested: readonly AttachmentInput[], content: boolean) => {
     if (!requested.length) return [];
     if (requested.length > MAX_ATTACHMENTS) throw new Error(`máximo ${MAX_ATTACHMENTS} imágenes por mensaje`);
     if (!store) throw new Error(UNAVAILABLE);
-    const out: ChatAttachment[] = [];
+    const out: { attachment: ChatAttachment; found: Fetched }[] = [];
     for (const req of requested) {
       const id = typeof req?.id === "string" ? req.id : "";
       if (!ATTACHMENT_ID.test(id)) throw new Error("adjunto inválido");
-      if (out.some((a) => a.id === id)) continue;
-      const info = await store.info(id);
-      if (!info) throw new Error(gone(id));
-      out.push({
+      if (out.some((a) => a.attachment.id === id)) continue;
+      const info = await fetch(store, id, content);
+      out.push({ found: info, attachment: {
         id,
         type: info.type,
         width: info.width,
@@ -103,42 +148,39 @@ export function createTurnAttachments(store: AttachmentAccess | undefined): Turn
         bytes: info.bytes,
         name: cleanAttachmentName(typeof req.name === "string" ? req.name : "", info.type),
         source: isAttachmentSource(req.source) ? req.source : "upload",
-      });
+      } });
     }
     return out;
   };
 
+  const resolve: TurnAttachments["resolve"] = async (requested) => (await collect(requested, false)).map((a) => a.attachment);
+
+  const prepare: TurnAttachments["prepare"] = async (provider, requested) => {
+    const items = await collect(requested, provider !== "codex");
+    // El tope agregado se comprueba al aceptar, por el tamaño del base64 que saldría, sin construirlo.
+    if (provider !== "codex" && items.reduce((sum, a) => sum + base64Length(a.found.bytes), 0) > MAX_TURN_BASE64) throw new Error(TOO_HEAVY);
+    for (const { found } of items) if (!isAbsolute(found.path)) throw new Error("ruta de adjunto inválida");
+    let encoded: TurnImage[] | undefined;
+    return { attachments: items.map((a) => a.attachment), images: () => (encoded ??= encode(provider, items)) };
+  };
+
+  // Al arrancar se vuelve a leer y validar: el archivo pudo cambiar o desaparecer mientras el mensaje esperaba.
   const load: TurnAttachments["load"] = async (provider, attachments) => {
     if (!attachments?.length) return [];
     if (!store) throw new Error(UNAVAILABLE);
-    const out: TurnImage[] = [];
-    let total = 0;
-    for (const attachment of attachments) {
-      const info = await store.info(attachment.id);
-      if (!info) throw new Error(gone(attachment.id));
-      if (!isAbsolute(info.path)) throw new Error("ruta de adjunto inválida");
-      // Codex recibe la ruta; Claude y los proveedores por API, el base64.
-      if (provider === "codex") {
-        out.push({ attachment, path: info.path });
-        continue;
-      }
-      const bytes = await store.read(attachment.id);
-      if (!bytes) throw new Error(gone(attachment.id));
-      const data = bytes.toString("base64");
-      total += data.length;
-      if (total > MAX_TURN_BASE64) throw new Error("las imágenes de este mensaje pesan demasiado para el agente (máx. 30 MB en total)");
-      out.push({ attachment, path: info.path, data });
-    }
-    return out;
+    const items: { attachment: ChatAttachment; found: Fetched }[] = [];
+    for (const attachment of attachments) items.push({ attachment, found: await fetch(store, attachment.id, provider !== "codex") });
+    return encode(provider, items);
   };
 
   return {
+    prepare,
     resolve,
     load,
     async check(provider, requested) {
       if (requested === undefined) return;
       if (!Array.isArray(requested)) throw new Error("adjuntos inválidos");
-      await load(provider, await resolve(requested));
+      await prepare(provider, requested);
     },
     async gc(threads, waiting, olderThanMs) {
       if (!store) return [];

@@ -83,8 +83,9 @@ export function createGroupTurns(host: GroupTurnHost): GroupTurns {
       const name = checkedName(agentName);
       const role: AgentRole = "designer";
       const rounds = Math.max(0, Math.min(MAX_REVIEW_ROUNDS, Math.floor(Number(input.review) || 0)));
-      const attachments = await host.attachments.resolve(requested);
-      const images = await host.attachments.load(provider.id, attachments);
+      const prepared = await host.attachments.prepare(provider.id, requested);
+      const attachments = prepared.attachments;
+      const images = prepared.images();
 
       const thread = newThread(provider.id, prompt, name, { settings, group: checked });
       push(thread, { kind: "user", text: prompt, role, ...(attachments.length ? { attachments } : {}) });

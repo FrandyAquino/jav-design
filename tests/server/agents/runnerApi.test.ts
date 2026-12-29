@@ -308,3 +308,17 @@ test("planes y colas antiguos sin huella requieren una nueva elección y no cons
     assert.equal(rt.turns.length, 1);
   });
 });
+
+test("#35: borrar un hilo con un turno por API en curso olvida también la sesión que abra ese turno", async () => {
+  await withRunner(async (runner, rt) => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    rt.next(async (_input, emit) => { await gate; emit({ type: "session", id: "api-late00000000" }); });
+    const thread = await runner.send({ provider: "api", prompt: "hola" });
+    runner.remove(thread.id);
+    release();
+    for (let i = 0; i < 50 && !rt.forgotten.includes("api-late00000000"); i++) await settle();
+    assert.ok(rt.forgotten.includes("api-late00000000"));
+    assert.equal(runner.threads.has(thread.id), false);
+  });
+});
