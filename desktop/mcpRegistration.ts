@@ -15,8 +15,10 @@ type Options = Parameters<typeof managedLaunch>[0] & {
   home: string;
   env: NodeJS.ProcessEnv;
   confirm: (client: Client, action: Exclude<Action, "status">) => Promise<boolean>;
+  /** Entrada MCP del canal (`desktop/channel.ts`): «jav-design» en producción, «jav-design-nightly» en Nightly. */
+  name?: string;
 };
-const NAME = "jav-design";
+const MCP_NAME_RE = /^jav-design(?:-[a-z]+)?$/;
 const scope = "user";
 const unknown = () => new Error("No se pudo comprobar el registro. Revisa la CLI antes de volver a intentarlo.");
 
@@ -52,12 +54,12 @@ export function registrationTools(home: string, env: NodeJS.ProcessEnv) {
   return { executable, path };
 }
 
-function cli(binary: string, env: NodeJS.ProcessEnv, cwd: string) {
+function cli(binary: string, env: NodeJS.ProcessEnv, cwd: string, NAME: string) {
   return (args: string[]) => new Promise<string | null>((resolve, reject) => {
     const child = execFile(binary, ["mcp", ...args], { cwd, env, timeout: 6_000, maxBuffer: 128 * 1024, shell: false, killSignal: "SIGKILL" },
       (error, output, stderr) => {
         if (!error) resolve(output);
-        else if (args[0] === "get" && error.code === 1 && stderr.trim() === "Error: No MCP server named 'jav-design' found.") resolve(null);
+        else if (args[0] === "get" && error.code === 1 && stderr.trim() === `Error: No MCP server named '${NAME}' found.`) resolve(null);
         else reject(unknown());
       });
     child.stdin?.end();
@@ -80,7 +82,7 @@ async function jsonFile(path: string, limit: number): Promise<unknown> {
   }
 }
 
-async function inspect(client: Client, expected: Config, run: Cli, claudeFile: string) {
+async function inspect(client: Client, expected: Config, run: Cli, claudeFile: string, NAME: string) {
   if (client === "claude") {
     // «claude mcp get» puede lanzar el servidor indicado. Antes de usarlo, contrastar sin ejecutar
     // la entrada de usuario completa, incluidos los límites entre argumentos con espacios.
@@ -91,7 +93,7 @@ async function inspect(client: Client, expected: Config, run: Cli, claudeFile: s
     const entries = file.mcpServers;
     if (!entries || typeof entries !== "object" || Array.isArray(entries)) throw unknown();
     if (!(NAME in entries)) return "absent";
-    const entry = entries[NAME];
+    const entry = (entries as Record<string, unknown>)[NAME];
     if (!isDeepStrictEqual(entry, expected) && !isDeepStrictEqual(entry, { ...expected, type: "stdio" })) return "conflict";
     const result = await run(["get", NAME]);
     if (!result?.includes("Scope: User config") || !result.includes("JAV_MCP_PROFILE=" + expected.env.JAV_MCP_PROFILE)) throw unknown();
@@ -107,7 +109,7 @@ async function inspect(client: Client, expected: Config, run: Cli, claudeFile: s
   return isDeepStrictEqual(normalized, { type: "stdio", env_vars: [], cwd: null, ...expected }) ? "existing" : "conflict";
 }
 
-function command(client: Client, action: "connect" | "disconnect", entry: Config) {
+function command(client: Client, action: "connect" | "disconnect", entry: Config, NAME: string) {
   if (action === "disconnect") return client === "claude" ? ["remove", "--scope", scope, NAME] : ["remove", NAME];
   if (client === "claude") return ["add-json", "--scope", scope, NAME, JSON.stringify(entry)];
   return ["add", NAME, ...Object.entries(entry.env).flatMap(([key, value]) => ["--env", key + "=" + value]), "--", entry.command, ...entry.args];
@@ -116,6 +118,8 @@ function command(client: Client, action: "connect" | "disconnect", entry: Config
 /** El recibo nunca guarda el comando de un tercero ni ninguna variable de entorno. */
 export function createDesktopRegistration(options: Options) {
   const { home, env, privateDir, confirm } = options;
+  const NAME = options.name ?? "jav-design";
+  if (!MCP_NAME_RE.test(NAME)) throw new Error("Nombre MCP no válido.");
   const tools = registrationTools(home, env);
   const executionEnv: NodeJS.ProcessEnv = {
     HOME: home, PATH: tools.path, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1",
@@ -144,13 +148,13 @@ export function createDesktopRegistration(options: Options) {
     try {
       await mkdir(directory, { mode: 0o700, recursive: true });
       cwd = await mkdtemp(join(directory, "consulta-"));
-      const run = cli(binary, executionEnv, cwd);
+      const run = cli(binary, executionEnv, cwd, NAME);
       const expected = managedLaunch(options, client);
       const profile = client === "claude" ? claudeFile : executionEnv.CODEX_HOME || join(home, ".codex");
       const receipt = { client, scope, fingerprint: createHash("sha256").update(JSON.stringify({ profile, expected })).digest("hex") };
       const path = join(directory, client + ".json");
       const read = async (): Promise<McpConnectionState> => {
-        const found = await inspect(client, expected, run, claudeFile);
+        const found = await inspect(client, expected, run, claudeFile, NAME);
         const owned = isDeepStrictEqual(await jsonFile(path, 2048), receipt);
         if (owned && found !== "existing") await rm(path, { force: true });
         return { ...base, availability: "installed", registration: owned && found === "existing" ? "managed" : found };
@@ -162,7 +166,7 @@ export function createDesktopRegistration(options: Options) {
       if (!await confirm(client, action)) return { ...before, note: "Operación cancelada. Se conservó el registro anterior." };
       const fresh = await read();
       if (fresh.registration !== required) return { ...fresh, note: "El registro cambió durante la confirmación." };
-      const accepted = await run(command(client, action, expected)).then(() => true, () => false);
+      const accepted = await run(command(client, action, expected, NAME)).then(() => true, () => false);
       const after = await read();
       if (!accepted) return { ...after, note: "La CLI no confirmó la operación. Se volvió a consultar el registro." };
       if (action === "connect" && after.registration === "existing") {

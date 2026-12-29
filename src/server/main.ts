@@ -79,6 +79,7 @@ import { createCaptureHistory, createDesktopCaptureHistory } from "./web/capture
 import { findChrome } from "./web/chrome.ts";
 import { createHeadedCaptureSession } from "./web/headedSource.ts";
 import { livePorts } from "./web/livePorts.ts";
+import { JAV_APP_PORTS } from "../core/web/urlPolicy.ts";
 import { createDesktopBridge, routeUpgrades } from "./web/desktopBridge.ts";
 import { createDesktopCaptureSession } from "./web/desktopSource.ts";
 
@@ -313,7 +314,8 @@ const captureEnabled = process.env.JAV_WEB_IMPORT !== "0";
 // El navegador de captura solo protege los puertos donde escucha Jav (sin el 5173 fijo: es el Vite de la persona).
 const liveJavPorts = livePorts(() => {
   const address = server.address();
-  return [JAV_PORT, ...(DEV_PORT === null ? [] : [DEV_PORT]), ...(address && typeof address === "object" ? [address.port] : [])];
+  // También los puertos preferidos de las apps de producción y Nightly: una no puede capturar a la otra.
+  return [JAV_PORT, ...JAV_APP_PORTS, ...(DEV_PORT === null ? [] : [DEV_PORT]), ...(address && typeof address === "object" ? [address.port] : [])];
 });
 const captureSettings = captureEnabled ? await createLiveCaptureSettings(createCaptureSettingsFile(privateDirOf(process.env))) : null;
 // El historial de Electron pertenece a su perfil. Las pestañas web siguen con su historial en memoria.

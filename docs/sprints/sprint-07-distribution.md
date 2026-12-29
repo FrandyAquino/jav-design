@@ -111,6 +111,39 @@ pertenecen exclusivamente al harness existente, no al comando de apertura normal
 en `tests/desktop/startup.test.ts` y `tests/scripts/desktopRebuild.test.ts`; las pruebas sintéticas no sustituyen
 una apertura nativa del artefacto firmado.
 
+### Canales Producción y Nightly
+
+«Jav Design» y «Jav Design Nightly» se instalan y abren a la vez en el mismo Mac. `desktop/channel.ts · channelIdentity` es la única definición. El canal se elige al compilar (`--channel`), queda en `main.cjs` (`define JAV_CHANNEL`) y en `build-identity.json · channel`, y nunca se lee del entorno.
+
+| Valor | Producción | Nightly |
+|---|---|---|
+| Nombre, ejecutable y `userData` | Jav Design | Jav Design Nightly |
+| appId / AppUserModelID | `studio.jav.design` | `studio.jav.design.nightly` |
+| Ejecutable Linux | `jav-design` | `jav-design-nightly` |
+| Puerto preferido | 4573 | 4583 |
+| Documentos | `~/Documents/Jav Design` | `~/Documents/Jav Design Nightly` |
+| Carpeta privada | `~/.jav-design/private` | `~/.jav-design-nightly/private` |
+| Entrada MCP | `jav-design` | `jav-design-nightly` |
+| Build / salida | `build/desktop` · `release/` | `build/desktop-nightly` · `release-nightly/` |
+| Icono | `desktop/AppIcon.icon`, `icon.png` | `desktop/nightly/` (`scripts/gen-nightly-icon.ts`) |
+
+- El candado de instancia única, el perfil de Chromium, `server.log` y `window.json` viven en `userData`, que es propio de cada canal. `JAV_DOCS_DIR`, `JAV_PRIVATE_DIR`, `JAV_USER_DATA_DIR` y `JAV_PORT` siguen sirviendo para pruebas aisladas.
+- `/api/health` devuelve `channel`. Una app solo considera suyo un servidor de su canal, y los puertos de ambos canales cuentan como puertos de Jav en la importación web (`JAV_FIXED_PORTS`), en la captura en vivo (`JAV_APP_PORTS`) y en la vista de captura (`captureJavPorts`).
+- El MCP administrado apunta al descriptor de su carpeta privada. El de Nightly lleva además `JAV_PORT=4583`.
+- Las cachés de fuentes (`~/.jav-design/fonts`) y modelos (`~/.jav-design/models`) se comparten. Las fuentes se escriben de forma atómica (temporal y `rename`, nombres por hash, `O_NOFOLLOW`). Si la cuota de un canal expulsa un archivo del otro, se vuelve a descargar. El modelo es de solo lectura y se verifica por tamaño y hash. Las exportaciones de agentes (`~/.jav-design/exports`), las skills y la carpeta de trabajo de los agentes también se comparten.
+- `.jav`: producción exporta el UTI y es la dueña (`rank: Owner`). Nightly solo lo importa (`LSHandlerRank` Alternate) y aparece en «Abrir con». En Windows y Linux Nightly no registra asociación.
+- Copiar proyectos: en Nightly, Archivo › «Importar desde Jav Design…» abre la carpeta de producción y pasa cada archivo por `importDocument` de Nightly. La carpeta de producción solo se lee.
+- «Acerca de» de Nightly muestra `versión · Nightly · commit · fecha`. El nombre aparece en el menú de la app y en la ventana.
+
+```
+npm run desktop:build   -- --channel nightly    # release-nightly/mac-arm64/Jav Design Nightly.app + recibo
+npm run desktop:rebuild -- --channel nightly --open
+npm run desktop:smoke   -- --channel nightly
+npm run desktop:install -- --channel nightly [--dest /carpeta]   # producción solo con --channel production
+```
+
+`desktop:install` comprueba el recibo, la identidad y `codesign`. Se niega si esa app está abierta y copia con `ditto` a una carpeta temporal del destino. Vuelve a verificar la copia, aparta la versión anterior y la borra solo cuando la nueva se ha verificado. Nunca toca el otro canal. `desktop:rebuild` solo se niega por instancias de su propio canal.
+
 ### Descargas del editor en escritorio
 
 `desktop/navigation.ts · isAllowedDownload` solo deja salir `blob:` del origen del editor, `data:` y la descarga de un snapshot propio; `guardDownloads` (`desktop/main.ts`) cancela el resto. Por eso el editor nunca descarga con un `<a href="/api/…">`: `editor/services/fileDownload.ts · fetchDownload` pide el archivo y lo guarda como `blob:` (menú Exportar, menú del documento, panel de página, paleta y Proyectos de Inicio; `.jav` por `GET /api/document`). Acreditación manual con la app real sin ventana: `npx tsx scripts/check-desktop-downloads.ts [--skip-build]` (carpetas temporales, llavero simulado, `JAV_SMOKE_HIDDEN=1` solo con `JAV_ALLOW_DEBUG=1` sin empaquetar, comprobación de 0 ventanas en pantalla con CGWindowList, control negativo de enlace directo; informe en `.factory/desktop-downloads/report.json`).

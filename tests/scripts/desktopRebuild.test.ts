@@ -10,7 +10,8 @@ import { conflictingDesktops, rebuildOptions, waitForDesktop } from "../../scrip
 import { assertSafePorts } from "../../scripts/safePorts.ts";
 
 test("argumentos estrictos y CLI real sin construir ni abrir", () => {
-  assert.deepEqual(rebuildOptions(["--open", "--timeout-ms", "500"]), { open: true, verifyOnly: false, help: false, timeoutMs: 500 });
+  assert.deepEqual(rebuildOptions(["--open", "--timeout-ms", "500"]), { channel: "production", open: true, verifyOnly: false, help: false, timeoutMs: 500 });
+  assert.equal(rebuildOptions(["--channel", "nightly", "--open"]).channel, "nightly");
   for (const args of [["--wat"], ["--open", "--open"], ["--timeout-ms"], ["--timeout-ms", "NaN"], ["--timeout-ms", "0"], ["--timeout-ms", "120001"], ["--verify-only", "--open"]]) assert.throws(() => rebuildOptions(args));
   const script = resolve("scripts/rebuild-desktop.ts");
   assert.match(execFileSync(process.execPath, ["--import", "tsx", script, "--help"], { encoding: "utf8" }), /no instala/);
@@ -27,6 +28,18 @@ test("preflight distingue generado/instalado y jamás confunde otra app con Jav"
   ];
   assert.deepEqual(conflictingDesktops(rows, "/repo/release/Jav Design.app", false).map(row => row.pid), [1]);
   assert.deepEqual(conflictingDesktops(rows, "/repo/release/Jav Design.app", true).map(row => row.pid), [1, 2]);
+});
+
+test("cada canal solo se niega por sus propias instancias", () => {
+  const rows = [
+    { pid: 1, parent: 0, started: "now", command: "/Applications/Jav Design.app/Contents/MacOS/Jav Design" },
+    { pid: 2, parent: 0, started: "now", command: "/Applications/Jav Design Nightly.app/Contents/MacOS/Jav Design Nightly" },
+    { pid: 3, parent: 0, started: "now", command: "/repo/release-nightly/mac-arm64/Jav Design Nightly.app/Contents/MacOS/Jav Design Nightly" },
+  ];
+  const nightly = "/repo/release-nightly/mac-arm64/Jav Design Nightly.app";
+  assert.deepEqual(conflictingDesktops(rows, nightly, false, "Jav Design Nightly").map(row => row.pid), [3]);
+  assert.deepEqual(conflictingDesktops(rows, nightly, true, "Jav Design Nightly").map(row => row.pid), [2, 3]);
+  assert.deepEqual(conflictingDesktops(rows, "/repo/release/mac-arm64/Jav Design.app", true).map(row => row.pid), [1]);
 });
 
 test("hash incluye contenido y destino de symlinks sin recorrerlos", async () => {

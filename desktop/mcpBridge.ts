@@ -7,11 +7,13 @@ import { DesktopMcpRequestSchema, type McpConnectionState } from "../src/core/ag
 import { privateDirOf } from "../src/server/assets/settings.ts";
 import { mcpDirectory, ownsMcpProfile } from "../src/server/mcpInstance.ts";
 import { createDesktopRegistration, registrationTools } from "./mcpRegistration.ts";
+import type { ChannelIdentity } from "./channel.ts";
 
 /** El ejecutable y la ruta de entrada se calculan en el padre. El renderer no puede elegirlos. */
 export function attachMcpBridge(
   child: ChildProcess,
   repo: string | undefined,
+  identity: Pick<ChannelIdentity, "channel" | "defaultPort" | "mcpServerName">,
   confirm: Parameters<typeof createDesktopRegistration>[0]["confirm"],
 ) {
   const home = homedir();
@@ -19,7 +21,7 @@ export function attachMcpBridge(
   const privateDir = mcpDirectory(privateDirOf(env), repo ? "source" : "desktop", env.JAV_PRIVATE_DIR);
   const command = repo ? registrationTools(home, env).executable("node") : process.execPath;
   const run = command && createDesktopRegistration({
-    home, env, privateDir,
+    home, env, privateDir, name: identity.mcpServerName,
     async confirm(client, action) {
       const deadline = Date.now() + 55_000;
       return await confirm(client, action) && Date.now() < deadline && child.connected && !!child.pid &&
@@ -27,7 +29,9 @@ export function attachMcpBridge(
     },
     launch: repo
       ? { command, args: ["--import", pathToFileURL(createRequire(join(repo, "package.json")).resolve("tsx")).href, join(repo, "src/server/mcp.ts")] }
-      : { command, args: [join(process.resourcesPath, "server", "mcp.mjs")], env: { ELECTRON_RUN_AS_NODE: "1" } },
+      : { command, args: [join(process.resourcesPath, "server", "mcp.mjs")], env: { ELECTRON_RUN_AS_NODE: "1",
+        // Nightly: su MCP apunta a su puerto también fuera del perfil administrado. Producción conserva su entrada.
+        ...(identity.channel === "production" ? {} : { JAV_PORT: String(identity.defaultPort) }) } },
   });
   child.on("message", (message: unknown) => {
     const parsed = DesktopMcpRequestSchema.safeParse(message);

@@ -11,7 +11,11 @@ type Attempt = Pick<McpConnectionState, "challenge" | "verifiedAt" | "capture" |
   registration: McpConnectionState["registration"];
 };
 
+/** Entrada MCP: la app Nightly fija `jav-design-nightly` al lanzar su servidor; cualquier otro valor, la de siempre. */
+const mcpName = () => process.env.JAV_MCP_SERVER_NAME === "jav-design-nightly" ? "jav-design-nightly" : "jav-design";
+
 function instructions(config: Options, client: McpClient, scope: string) {
+  const name = mcpName();
   const server = managedLaunch(config, client, scope);
   if (client === "t3") {
     const global = scope === T3_ENVIRONMENT_SCOPE;
@@ -20,14 +24,14 @@ function instructions(config: Options, client: McpClient, scope: string) {
         : "Solicito conectar Jav Design solo al proyecto indicado.",
       "Comprueba el alcance y pide autorización si aún no la tienes. Consulta primero el entorno y las entradas del proyecto con t3_mcp_servers_read. Conserva las configuraciones ajenas.",
       "Si el nombre está libre, usa t3_mcp_server_update con estos datos y vuelve a leer el registro para comprobar el alta.",
-      JSON.stringify({ ...(!global ? { projectId: scope } : {}), name: "jav-design", server }, null, 2),
+      JSON.stringify({ ...(!global ? { projectId: scope } : {}), name, server }, null, 2),
     ].join("\n");
   }
   const program = client === "codex" ? "Codex CLI" : "Claude Code";
   return [
     `Conecta Jav Design con ${program} por stdio para mi usuario. Conserva cualquier entrada existente.`,
-    "Comprueba la configuración sin ejecutar servidores desconocidos. Solo si jav-design está libre, pide mi autorización, añade esta entrada con la CLI y compruébala.",
-    JSON.stringify({ name: "jav-design", ...server }, null, 2),
+    `Comprueba la configuración sin ejecutar servidores desconocidos. Solo si ${name} está libre, pide mi autorización, añade esta entrada con la CLI y compruébala.`,
+    JSON.stringify({ name, ...server }, null, 2),
   ].join("\n");
 }
 
