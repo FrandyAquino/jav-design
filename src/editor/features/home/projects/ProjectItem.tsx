@@ -1,4 +1,4 @@
-import { ArrowUpRight, Copy, Ellipsis, FolderOpen, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import { ArrowUpRight, Copy, Download, Ellipsis, FolderOpen, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { memo, type KeyboardEvent } from "react";
 import { Popover } from "../../../ui/Popover.tsx";
 import { DocumentPreview } from "../DocumentPreview.tsx";
@@ -16,6 +16,7 @@ function ProjectMenu({ doc, actions, pinned, toggle }: {
       [ArrowUpRight, "Abrir en el editor", () => actions.open(doc)],
       [Pencil, "Renombrar", () => actions.rename([doc])],
       [Copy, "Duplicar", () => actions.duplicate(doc.id)],
+      [Download, "Descargar .jav", () => actions.download(doc)],
       [pinned ? PinOff : Pin, pinned ? "Desfijar" : "Fijar proyecto", () => toggle(doc.id)],
       [FolderOpen, "Mostrar en la carpeta", () => actions.reveal(doc)],
       [Trash2, "Mover a la Papelera", () => actions.trash(doc)],

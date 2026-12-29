@@ -111,6 +111,10 @@ pertenecen exclusivamente al harness existente, no al comando de apertura normal
 en `tests/desktop/startup.test.ts` y `tests/scripts/desktopRebuild.test.ts`; las pruebas sintéticas no sustituyen
 una apertura nativa del artefacto firmado.
 
+### Descargas del editor en escritorio
+
+`desktop/navigation.ts · isAllowedDownload` solo deja salir `blob:` del origen del editor, `data:` y la descarga de un snapshot propio; `guardDownloads` (`desktop/main.ts`) cancela el resto. Por eso el editor nunca descarga con un `<a href="/api/…">`: `editor/services/fileDownload.ts · fetchDownload` pide el archivo y lo guarda como `blob:` (menú Exportar, menú del documento, panel de página, paleta y Proyectos de Inicio; `.jav` por `GET /api/document`). Acreditación manual con la app real sin ventana: `npx tsx scripts/check-desktop-downloads.ts [--skip-build]` (carpetas temporales, llavero simulado, `JAV_SMOKE_HIDDEN=1` solo con `JAV_ALLOW_DEBUG=1` sin empaquetar, comprobación de 0 ventanas en pantalla con CGWindowList, control negativo de enlace directo; informe en `.factory/desktop-downloads/report.json`).
+
 ### Inspector nativo del marco principal (M1)
 
 En Electron, `before-mouse-event` recoge las coordenadas de la vista y consume el clic durante «Elegir elemento». La rueda conserva su función. El puente anuncia `nativePointer` y solo transmite fase y coordenadas acotadas. En esta modalidad se desactiva la búsqueda visual interna de Chromium. El servidor agrupa movimientos pendientes, resuelve el punto del viewport con `document.elementFromPoint` en el mundo aislado y localiza el control interactivo más cercano. Un iframe devuelve su elemento contenedor. La ruta avanzada de Electron transforma las coordenadas de presentación al espacio lógico del viewport. `inspectionTarget.ts` conserva para la elección las identidades de las migas. El editor recibe claves opacas y etiquetas saneadas. Al capturar, la sesión comprueba la clave del bloqueo y el extractor solicita el fantasma con la caja de ese nodo.
