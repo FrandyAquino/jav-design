@@ -73,7 +73,7 @@ type ServerMessage = JournalMessage | TeamResponse | TeamStateEvent | {type:'tea
   | { type: "doc"; activitySession?: string; receipt?: CommitReceipt; id: string; page?: string; revision?: number; doc: JavDocument; documents: DocInfo[]; saveStatus?: DocumentSaveStatus }
   | { type: "agent:diagnostic-stage"; event: DiagnosticStage }
   | { type: "agent:diagnostic-commit"; commit: DiagnosticCommit; pageKey: string; headRevision: string; status: FrameObservation }
-  | { type: "doc:delta"; receipt?: CommitReceipt; diagnostic?: DiagnosticDelta; id: string; baseRevision: number; revision: number; delta: DocumentDelta; documents: DocInfo[]; saveStatus?: DocumentSaveStatus }
+  | { type: "doc:delta"; receipt?: CommitReceipt; diagnostic?: DiagnosticDelta; id: string; baseRevision: number; revision: number; delta: DocumentDelta; documents?: DocInfo[]; saveStatus?: DocumentSaveStatus }
   | { type: "doc:save"; id: string; revision: number; status: DocumentSaveStatus }
   | { type: "page"; id: string; page: string }
   | { type: "activity"; entry: ActivityEntry }
@@ -332,6 +332,12 @@ export const updateNode = (id: string, props: Record<string, unknown>) => {
  */
 const boundProps = (props: Record<string, unknown>) => (props.visible === null ? { ...props, visible: true } : props);
 // El servidor solo aplica la acción al documento que esta ventana ya recibió.
+/**
+ * El catálogo de proyectos viaja solo cuando cambia (issue #25). Al volver a la ventana se pide que el servidor
+ * vuelva a listar la carpeta por si otro programa añadió, cambió o borró archivos.
+ */
+export const refreshCatalog = () => send({ type: "doc:catalog" });
+if (typeof window !== "undefined") window.addEventListener("focus", refreshCatalog);
 export const undo = () => send({ type: "undo", docId: useEditor.getState().docId });
 export const redo = () => send({ type: "redo", docId: useEditor.getState().docId });
 export const openDocument = (id: string) => send({ type: "open", id });
@@ -1411,7 +1417,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
         documentRevision = msg.revision;
         if (batchTraceEnabled && !measured) receiveCommit(doc, msg.receipt, documentRevision, state.timeline?.session);
         const missingPage = !doc.pages.some(p => p.id === state.pageId);
-        useEditor.setState({ doc, documents: msg.documents, saveStatus: msg.saveStatus ?? null, patches: patchesForIncomingDocument(msg.id, missingPage ? doc.pages[0]?.id ?? '' : state.pageId, doc, state.patches), ...(missingPage ? enterPage(state, state.docId, doc.pages[0]?.id ?? '') : {}) });
+        useEditor.setState({ doc, documents: msg.documents ?? state.documents, saveStatus: msg.saveStatus ?? null, patches: patchesForIncomingDocument(msg.id, missingPage ? doc.pages[0]?.id ?? '' : state.pageId, doc, state.patches), ...(missingPage ? enterPage(state, state.docId, doc.pages[0]?.id ?? '') : {}) });
         if (missingPage) { clearHumanCursor(); publishHuman(); }
         if (measured) {
           const { commit } = measured;

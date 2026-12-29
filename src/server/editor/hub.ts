@@ -15,7 +15,7 @@ import type { JavDocument } from "../../core/model/types.ts";
 import type { EditorBridge } from "../api/rpc.ts";
 import { canvasChanges } from "../../core/agents/canvasChanges.ts";
 import type { DiagnosticCommit, DiagnosticDelta, DiagnosticRevision, DiagnosticStage, FrameObservation } from "../../core/agents/diagnosticEvents.ts";
-import type { CommittedEvent, DocStore } from "../storage/documents.ts";
+import type { CommittedEvent, DocInfo, DocStore } from "../storage/documents.ts";
 
 /** Lo máximo que se encola para un editor suspendido antes de cortarlo (no acumula documentos sin fin). */
 const MAX_BUFFERED = 32 * 1024 * 1024;
@@ -29,6 +29,8 @@ interface DocumentClient {
   docId?: string;
   /** Última revisión enviada a este cliente (null: necesita snapshot). */
   revision: number | null;
+  /** Versión del catálogo de proyectos que ya tiene (issue #25): un delta solo lo lleva si cambió. */
+  catalog?: number;
   /** Ya se le avisó de este activo ilegible sustituido (issue #24). */
   warned?: string;
 }
@@ -132,6 +134,60 @@ export class EditorHub {
   private diagnosticCommits = new Map<WebSocket, { before: JavDocument; after: JavDocument; docId: string; marker: DiagnosticDelta; at: number }>();
   private reqSeq = 0;
   private scheduled = false;
+  /**
+   * Catálogo de proyectos versionado aparte del documento (issue #25): una edición de capas no vuelve a enumerar la
+   * carpeta. Se invalida al abrir, crear, renombrar, duplicar o borrar (`documents`/`active`), al conectar y con la
+   * actualización explícita `doc:catalog` para cambios externos.
+   */
+  private catalog: { version: number; documents: DocInfo[] } | null = null;
+  private catalogVersion = 0;
+  private catalogLoad: Promise<{ version: number; documents: DocInfo[] }> | null = null;
+
+  private invalidateCatalog() {
+    this.catalog = null;
+    this.catalogLoad = null;
+    this.catalogVersion++;
+  }
+
+  private async currentCatalog() {
+    if (this.catalog) return this.catalog;
+    const version = this.catalogVersion;
+    const load = this.catalogLoad ??= Promise.resolve(this.listDocuments()).then(documents => ({ version, documents }));
+    try {
+      const loaded = await load;
+      if (this.catalogVersion === version) this.catalog = loaded;
+      return loaded;
+    } finally {
+      if (this.catalogLoad === load) this.catalogLoad = null;
+    }
+  }
+
+  /** Vuelve a listar la carpeta (cambios externos); solo publica si el catálogo cambió. */
+  async refreshCatalog() {
+    const previous = this.catalog;
+    const version = ++this.catalogVersion;
+    this.catalog = null;
+    this.catalogLoad = null;
+    const loaded = await this.currentCatalog();
+    if (previous && loaded.version === version && JSON.stringify(previous.documents) === JSON.stringify(loaded.documents)) {
+      // Sin cambios: los clientes al día conservan su versión y no se envía nada.
+      this.catalog = { ...loaded, version: previous.version };
+      this.catalogVersion = previous.version;
+      return;
+    }
+    this.receipt = undefined;
+    this.revision++;
+    this.scheduleDoc();
+  }
+
+  /** El nombre del activo cambia con sus propias ediciones: se actualiza su entrada sin enumerar la carpeta. */
+  private catalogWith(catalog: { version: number; documents: DocInfo[] }, id: string, doc: JavDocument) {
+    const index = catalog.documents.findIndex(d => d.id === id);
+    if (index < 0 || catalog.documents[index].name === doc.name || this.catalog !== catalog) return catalog;
+    const documents = catalog.documents.slice();
+    documents[index] = { ...documents[index], name: doc.name, updatedAt: doc.meta?.updatedAt ?? documents[index].updatedAt };
+    return this.catalog = { version: ++this.catalogVersion, documents };
+  }
 
   private journal: ActivityJournal;
   private receipt?: CommitReceipt;
@@ -206,10 +262,12 @@ export class EditorHub {
       this.receipt = undefined;
       this.contentRevision = ++this.revision;
       this.published = null;
+      this.invalidateCatalog();
       this.scheduleDoc();
     });
     // Renombrar, duplicar o borrar otro documento: la lista viaja con el documento activo (delta vacío si no cambió).
     store.on("documents", () => {
+      this.invalidateCatalog();
       this.receipt = undefined;
       this.revision++;
       this.scheduleDoc();
@@ -288,6 +346,8 @@ export class EditorHub {
     if (nativeRenderer) this.nativeEditors.add(ws);
     this.threadUpdates.add(ws);
     this.clients.set(ws, { incremental: false, revision: null });
+    // Una conexión nueva ve el catálogo vigente, también si la carpeta cambió desde fuera.
+    this.invalidateCatalog();
   }
 
   remove(ws: WebSocket) {
@@ -442,17 +502,19 @@ export class EditorHub {
       await store.replaceUnreadableActive(id, error);
       return this.sendDoc(ws, forceSnapshot);
     }
-    const documents = await this.listDocuments();
+    let catalog = await this.currentCatalog();
     const latest = await store.get(id);
     // Una apertura o edición puede terminar mientras se listan los documentos: nunca se publica un snapshot obsoleto.
     if (store.active !== id || this.revision !== revision || latest !== doc) {
       this.scheduleDoc();
       return;
     }
+    catalog = this.catalogWith(catalog, id, doc);
+    const documents = catalog.documents;
     const published = this.published;
     const saveStatus = store.saveStatus(id);
     const snapshots = new Map<string, string>();
-    let delta: string | undefined;
+    const deltas = new Map<boolean, string>();
     for (const target of ws ? [ws] : this.editors) {
       const client = this.clients.get(target);
       const pending = this.diagnosticCommits.get(target);
@@ -463,13 +525,15 @@ export class EditorHub {
       }
       let data: string;
       if (!forceSnapshot && client.incremental && published?.id === id && client.revision === published.revision && published.revision !== revision) {
-        const message = { type: "doc:delta", id, baseRevision: published.revision, revision, saveStatus, delta: createDocumentDelta(published.doc, doc), documents };
+        const withCatalog = client.catalog !== catalog.version;
+        const message = { type: "doc:delta", id, baseRevision: published.revision, revision, saveStatus, delta: createDocumentDelta(published.doc, doc), ...(withCatalog && { documents }) };
         if (pending && pending.docId === id && pending.before === published.doc && pending.after === doc && pending.marker.commit.revision === revision) {
           data = JSON.stringify({ ...message, diagnostic: { ...pending.marker,
             publishedMs: pending.marker.commit.elapsedMs + Math.round(performance.now() - pending.at) } });
         } else {
           if (pending) this.diagnosticUnavailable(target, pending.marker, "superseded");
-          data = delta ??= JSON.stringify(message);
+          data = deltas.get(withCatalog) ?? JSON.stringify(message);
+          deltas.set(withCatalog, data);
         }
       } else {
         if (pending) this.diagnosticUnavailable(target, pending.marker, "resync");
@@ -492,6 +556,7 @@ export class EditorHub {
       if (this.send(target, data)) {
         client.revision = revision;
         client.docId = id;
+        client.catalog = catalog.version;
         this.syncJournal(target, client);
         const unavailable = store.unavailable;
         if (unavailable && client.warned !== unavailable.message && this.send(target, JSON.stringify({ type: "error", message: unavailable.message }))) {

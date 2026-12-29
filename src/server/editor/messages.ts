@@ -60,6 +60,8 @@ export type EditorMessage =
   | { type: "agent:resync"; id: string }
   | { type: "doc:subscribe"; protocol: number; scans?: number; timeline?: number }
   | { type: "doc:resync" }
+  /** Vuelve a listar la carpeta (cambios externos); el catálogo solo se reenvía si cambió (issue #25). */
+  | { type: "doc:catalog" }
   | { type: "doc:retry-save"; id: string; revision: number }
   | { type: "doc:confirm"; docId: string; ref: string }
   | PenEditMessage
@@ -941,6 +943,8 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
       // cuela en mitad de un borrado ni cambia el nombre que la persona confirmó.
       // El destino es el documento que ya recibió este socket: un clic retrasado tras un cambio de proyecto desde otra
       // ventana se rechaza sin tocar las pilas del nuevo activo.
+      case "doc:catalog":
+        return hub.refreshCatalog?.();
       case "undo":
       case "redo": {
         const target = hub.visibleDocument?.(ws);
