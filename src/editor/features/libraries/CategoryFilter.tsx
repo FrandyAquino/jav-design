@@ -41,11 +41,11 @@ export function CategoryFilter({ categories, total, value, onChange }: { categor
             onClick={() => onChange(o.id)}
             onKeyDown={onKeyDown}
             className={`flex h-6 items-center gap-1 rounded-md px-2 text-[11px] leading-[13px] transition-colors duration-150 motion-reduce:transition-none ${
-              on ? "bg-[var(--shell-active)] font-medium text-[var(--shell-ink)]" : "text-[var(--shell-muted)] hover:bg-[var(--shell-active)] hover:text-[var(--shell-ink)]"
+              on ? "bg-[var(--shell-pressed)] font-medium text-[var(--shell-ink)] shadow-[inset_0_0_0_1px_var(--shell-border)]" : "text-[var(--shell-muted)] hover:bg-[var(--shell-active)] hover:text-[var(--shell-ink)]"
             }`}
           >
             {o.name}
-            <span aria-hidden className="text-[var(--shell-faint)] tabular-nums">{o.count}</span>
+            <span aria-hidden className={`tabular-nums ${on ? "text-[var(--shell-ink)]" : "text-[var(--shell-muted)]"}`}>{o.count}</span>
           </button>
         );
       })}

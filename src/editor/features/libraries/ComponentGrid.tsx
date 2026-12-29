@@ -202,7 +202,7 @@ export function ComponentGrid({ items, total, disabled, hasJav, searching, pendi
               <Component size={12} aria-hidden className="mt-px shrink-0 text-component" />
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate text-[11px] leading-[14px] text-muted">{name}</span>
-                <span aria-hidden className="truncate text-[10px] leading-[13px] text-[var(--shell-faint)] tabular-nums">{size}</span>
+                <span aria-hidden className="truncate text-[10px] leading-[13px] text-[var(--shell-muted)] tabular-nums">{size}</span>
               </span>
             </div>
           </div>

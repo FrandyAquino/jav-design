@@ -56,3 +56,17 @@ test("la vista previa del destino usa clickTarget y explica el modo", () => {
   assert.match(describeInsertion(previewClickTarget(doc, ["a"])).detail, /después de «Título»/);
   assert.match(describeInsertion(previewClickTarget(doc, ["board"])).detail, /no cambia el layout/);
 });
+
+test("una categoría sin coincidencias no cuenta como «nada coincide» si hay resultados en otras", async () => {
+  const { discoveryResults } = await import("../../../src/core/library/componentDiscovery.ts");
+  const items = categorizeComponents(arcDoc());
+  const r = discoveryResults(items, "arc", "reserva");
+  assert.equal(r.shown.length, 0);
+  assert.ok(r.matchesAll > 0, "Booking sigue en Especiales");
+  assert.equal(r.elsewhere, r.matchesAll);
+  const none = discoveryResults(items, "arc", "zzz-inexistente");
+  assert.equal(none.matchesAll, 0);
+  const all = discoveryResults(items, "todas", "reserva");
+  assert.equal(all.shown.length, all.matchesAll);
+  assert.equal(all.elsewhere, 0);
+});

@@ -1,7 +1,7 @@
 import { zoomAt } from "../lib/camera.ts";
 import { CLIPBOARD_MARK, arrangeOps, detachOps, groupOps, nodeIdsText, parseClipboard, parseNodeIdsText, pasteOps, ungroupOps, type ArrangeMode, type ClipboardPayload, type GroupKind } from "../../core/operations/edit.ts";
 import { codeSelection } from "../lib/codeTarget.ts";
-import { getComponentReturn, setComponentReturn } from "./componentReturn.ts";
+import { getComponentReturn, resolveReturn, setComponentReturn } from "./componentReturn.ts";
 import { similarIds } from "../../core/operations/similar.ts";
 import type { AttachmentType } from "../../core/agents/chat.ts";
 import { MAX_CANVAS_IMAGE_BYTES } from "../../core/agents/chat.ts";
@@ -160,15 +160,15 @@ export function returnToInstance(): boolean {
   const back = getComponentReturn();
   const { doc, docId } = useEditor.getState();
   setComponentReturn(null);
-  if (!back || !doc || docId !== back.docId) return false;
-  const found = locate(doc, back.instanceId);
-  if (!found || found.page.id !== back.pageId) {
-    showError("La instancia de origen ya no existe");
+  if (!back) return false;
+  const r = resolveReturn(doc, docId, back);
+  if (!r.ok) {
+    if (r.reason !== "document") showError(r.reason === "detached" ? "La instancia de origen se desvinculó del componente" : "La instancia de origen ya no existe");
     return false;
   }
-  useEditor.getState().setPage(found.page.id);
-  useEditor.getState().setSelection([found.node.id]);
-  useEditor.getState().requestFit([found.node.id]);
+  useEditor.getState().setPage(r.pageId);
+  useEditor.getState().setSelection([r.id]);
+  useEditor.getState().requestFit([r.id]);
   return true;
 }
 

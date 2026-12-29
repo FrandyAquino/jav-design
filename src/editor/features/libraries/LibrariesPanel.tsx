@@ -2,7 +2,7 @@ import { ArrowRight, ChevronDown, Library, Search, X } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 import { KITS } from "../../../core/library/kits.ts";
 import { kitMatcher, matchesQuery } from "../../../core/library/catalog.ts";
-import { categorizeComponents, matchesWithAliases, presentCategories, searchTextOf } from "../../../core/library/componentDiscovery.ts";
+import { categorizeComponents, discoveryResults, presentCategories } from "../../../core/library/componentDiscovery.ts";
 import { describeInsertion, previewClickTarget } from "../../../core/library/catalogLayout.ts";
 import { CategoryFilter, ALL_CATEGORIES } from "./CategoryFilter.tsx";
 import { liveRecent, loadRecent, pruneRecent } from "./recentComponents.ts";
@@ -136,10 +136,8 @@ export function LibrariesPanel() {
   // Una categoría que ya no existe (se borró su sección) vuelve a «Todas» sin escribir nada.
   const category = categories.some((c) => c.id === categoryPick) ? categoryPick : ALL_CATEGORIES;
   const showCategories = categories.length > 1 || categories.some((c) => c.id !== "sin-categoria");
-  const foundComponents = useMemo(
-    () => categorized.filter((c) => (category === ALL_CATEGORIES || c.category.id === category) && matchesWithAliases(searchTextOf(c), q)).map((c) => c.node),
-    [categorized, category, q],
-  );
+  const results = useMemo(() => discoveryResults(categorized, category, q, ALL_CATEGORIES), [categorized, category, q]);
+  const foundComponents = useMemo(() => results.shown.map((c) => c.node), [results]);
   const recent = useMemo(() => {
     if (!docId) return { ids: [] as string[], changed: false };
     const byId = new Set(allComponents.map((n) => n.id));
@@ -186,7 +184,7 @@ export function LibrariesPanel() {
     setPending(id);
     importKit(id, false);
   };
-  const nothing = !!q && foundComponents.length === 0 && foundKits.length === 0 && iconTotal === 0;
+  const nothing = !!q && results.matchesAll === 0 && foundKits.length === 0 && iconTotal === 0;
 
   const focusFirstOption = () => {
     const root = rootRef.current;
@@ -285,7 +283,14 @@ export function LibrariesPanel() {
                   </div>
                 )}
                 {!q && category === ALL_CATEGORIES && recentNodes.length > 0 && <h4 className="m-0 px-3 text-[11px] font-medium text-[var(--shell-muted)]">Todos</h4>}
+                {foundComponents.length === 0 && results.elsewhere > 0 ? (
+                  <div role="status" className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 pt-1 text-[12px] text-[var(--shell-muted)]">
+                    <span>Nada en esta categoría · {results.elsewhere} en otras</span>
+                    <button type="button" onClick={() => setCategory(ALL_CATEGORIES)} className="rounded-md px-1.5 py-0.5 font-medium text-[var(--shell-accent)] hover:bg-[var(--shell-active)]">Ver en Todas</button>
+                  </div>
+                ) : (
                 <ComponentGrid scrollRef={scrollRef} items={foundComponents} total={allComponents.length} disabled={disabled} hasJav={inDoc.jav === true} searching={!!q || category !== ALL_CATEGORIES} pending={pending !== null} onAddJav={() => addKit("jav")} categoryOf={category === ALL_CATEGORIES ? (id) => categoryById.get(id) : undefined} describedBy="lib-destination" onActive={setActiveRef} />
+                )}
               </div>
             )}
           </div>

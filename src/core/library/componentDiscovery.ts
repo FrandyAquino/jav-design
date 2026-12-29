@@ -95,3 +95,13 @@ export function matchesWithAliases(text: string, query: string): boolean {
 export function searchTextOf(item: CategorizedComponent): string {
   return `${item.node.name ?? ""} ${item.node.id} ${item.category.name}`;
 }
+
+/**
+ * Resultados del panel: lo visible en la categoría elegida y cuántos coinciden en todas. «Nada coincide»
+ * depende solo de `matchesAll`; una categoría vacía muestra su propio aviso sin ocultar el filtro.
+ */
+export function discoveryResults(items: readonly CategorizedComponent[], category: string, query: string, all = "todas") {
+  const matching = items.filter((c) => matchesWithAliases(searchTextOf(c), query));
+  const shown = category === all ? matching : matching.filter((c) => c.category.id === category);
+  return { shown, matchesAll: matching.length, elsewhere: matching.length - shown.length };
+}
