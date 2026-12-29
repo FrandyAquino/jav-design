@@ -1,3 +1,4 @@
+import { DamagedProjectNotice } from "../features/documents/DamagedProjectNotice.tsx";
 import { configureMotionRenderer } from "../services/motionRenderer.ts";
 configureMotionRenderer(async (host, signal) => { const m = await import("../features/motion/captureRenderer.tsx"); signal.throwIfAborted(); return m.mountMotionRenderer(host, signal); });
 import { WifiOff, X } from "lucide-react";
@@ -232,6 +233,8 @@ export function App() {
         <div className="flex flex-col items-center gap-4"><p role="status" className="text-[13px] text-muted">Abriendo Inicio…</p><button className="jav-action rounded px-3 py-2 text-[12px]" onClick={closeHome}>Volver al editor</button></div>
       </div>
     }><Home onClose={closeHome} onOpenLibraries={openLibraries} /></Suspense>}
+    {/* #24: fuera del editor inerte y por encima de Inicio; uno solo para Inicio y el editor. */}
+    {!isIdeCanvas() && <DamagedProjectNotice />}
     </div>
   );
 }

@@ -37,9 +37,12 @@ test("con A dañado y B sano, el editor recibe B, A queda intacto y se informa d
     assert.ok(doc, "llega un snapshot");
     assert.equal(doc.id, "b");
     assert.ok((doc.documents as { id: string }[]).some(d => d.id === "b"));
-    const warning = sent.find(m => m.type === "error");
-    assert.match(String(warning?.message), /no se pudo abrir/i);
-    assert.match(String(warning?.message), /«a»/);
+    // Aviso estructurado y persistente (lo pinta Inicio y el editor), no un error genérico de 6 s que Inicio tapa.
+    assert.deepEqual(sent.filter(m => m.type === "doc:notice"), [{ type: "doc:notice", kind: "unreadable", id: "a", cause: "json" }]);
+    assert.equal(sent.filter(m => m.type === "error").length, 0);
+    // Una vez por conexión: otra publicación no lo repite.
+    await hub.sendDoc(ws, true);
+    assert.equal(sent.filter(m => m.type === "doc:notice").length, 1);
     await store.flush();
     assert.equal(await readFile(join(dir, "a.jav"), "utf8"), "{ esto no es json");
     hub.remove(ws);
@@ -86,9 +89,12 @@ for (const [kind, content, cause] of [
       const { ws, sent } = socket();
       hub.add(ws);
       await hub.sendDoc(ws);
-      const message = String(sent.find(m => m.type === "error")?.message);
+      const message = String(store.unavailable?.message);
       assert.equal(message, `No se pudo abrir el proyecto «a» (${cause}); se abrió otro proyecto y el archivo quedó sin cambios.`);
       assert.doesNotMatch(message, /SECRETO|7f3a|\.jav|\//);
+      const notice = sent.find(m => m.type === "doc:notice");
+      assert.deepEqual(Object.keys(notice ?? {}).sort(), ["cause", "id", "kind", "type"]);
+      assert.doesNotMatch(JSON.stringify(sent.filter(m => m.type !== "doc")), /SECRETO|7f3a/);
       hub.remove(ws);
     } finally {
       await store.flush();
@@ -123,3 +129,29 @@ for (const [kind, content, cause] of [
     }
   });
 }
+
+test("último proyecto dañado con historial: se avisa de que se restauró una versión anterior y se apartó la copia", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "jav-broken-recovered-"));
+  let store = new DocStore(dir);
+  try {
+    await store.init();
+    const id = await store.create("Bueno", "blank");
+    await store.activate(id);
+    await store.commit(id, { ...await store.get(id), name: "Bueno 2" }, { agent: "Tú", summary: "Nombre", nodeIds: [] });
+    await store.flush();
+    await writeFile(join(dir, `${id}.jav`), "SECRETO-7f3a-NO-FILTRAR {");
+    store = new DocStore(dir);
+    await store.init();
+    const hub = new EditorHub(store);
+    const { ws, sent } = socket();
+    hub.add(ws);
+    await hub.sendDoc(ws);
+    assert.equal(sent.find(m => m.type === "doc")?.id, id);
+    assert.deepEqual(sent.filter(m => m.type === "doc:notice"), [{ type: "doc:notice", kind: "recovered", id, name: "Bueno 2" }]);
+    assert.doesNotMatch(JSON.stringify(sent.filter(m => m.type !== "doc")), /SECRETO|7f3a/);
+    hub.remove(ws);
+  } finally {
+    await store.flush();
+    await rm(dir, { recursive: true, force: true });
+  }
+});

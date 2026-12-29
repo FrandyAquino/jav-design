@@ -78,6 +78,7 @@ Jav Design es un canvas donde una persona y varios agentes diseñan juntos. El u
 
 ### Avisos y conexión
 - Errores: aviso `role="alert"` con "Error · {mensaje}" y botón X (`aria-label="Cerrar aviso"`); se cierra solo a los 6 s.
+- Proyecto dañado (#24): no es un error que caduca. `DamagedProjectNotice` (abajo al centro, `fixed z-50`, fuera del editor inerte) se ve igual en Inicio y en el editor, uno solo y hasta que se cierra; nombra el proyecto, la causa del catálogo, que el archivo no se modificó (o que se restauró la última versión buena y se apartó la copia) y qué hacer. Se anuncia una vez por un `role="status"` siempre montado y nunca roba el foco.
 - Sin conexión con documento cargado: banda sobre el canvas `role="status" aria-live="polite"` que desaparece sola al reconectar. El estado lleva icono y texto, no solo un punto de color.
 
 ### Avisos (toasts) y borrado seguro

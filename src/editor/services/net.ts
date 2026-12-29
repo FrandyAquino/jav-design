@@ -1,3 +1,4 @@
+import { receiveDocNotice } from "../state/docNotice.ts";
 import { applyThreadDelta, reconcileThreadSnapshot, type ThreadDelta } from "../../core/agents/threadDelta.ts";
 import type { TeamWsRequest, TeamResponse, TeamStateEvent } from '../../core/agents/teamProtocol.ts';
 import { withActiveEntry } from "../lib/activeCatalog.ts";
@@ -80,6 +81,8 @@ type ServerMessage = JournalMessage | TeamResponse | TeamStateEvent | {type:'tea
   | { type: "activity"; entry: ActivityEntry }
   | { type: "activity:history"; entries: ActivityEntry[] }
   | { type: "error"; message: string }
+  // #24: lo valida campo a campo `parseDamagedNotice` (dato hostil).
+  | { type: "doc:notice"; kind?: unknown; id?: unknown; cause?: unknown; name?: unknown }
   | { type: "screenshot"; reqId: number; docId?: unknown; documentHash?: unknown; revision?: unknown; id?: string; page: string; scale: number; context?: number; expand?: unknown; format?: unknown; maxSide?: unknown; layout?: unknown }
   | ({ type: "motion:export"; reqId: number } & import("../../core/export/motion.ts").MotionExportRequest)
   | { type: "pptx:scene"; reqId: number; docId: string; pageId: string; revision: string; documentHash: string }
@@ -1741,6 +1744,10 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
     case "capture:folder":
     case "capture:history":
       captureClient.receive(msg);
+      return;
+    case "doc:notice":
+      // #24: aviso de proyecto dañado, persistente y fuera del editor inerte (también se ve en Inicio).
+      receiveDocNotice(msg);
       return;
     case "error":
       // Si falló el cambio de página (el servidor cita su id) no llegará su eco; otros errores no lo tocan.

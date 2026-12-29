@@ -1,3 +1,4 @@
+import { damagedNoticeKey, type DamagedNotice } from "../../core/model/damagedProject.ts";
 import { ActivityJournal } from "./activityJournal.ts";
 import type { CommitReceipt, JournalMessage } from "../../core/agents/activityJournal.ts";
 import type { TeamPresence, TeamState } from "../../core/agents/team.ts";
@@ -32,7 +33,8 @@ interface DocumentClient {
   /** Versión del catálogo de proyectos que ya tiene (issue #25): un delta solo lo lleva si cambió. */
   catalog?: number;
   /** Ya se le avisó de este activo ilegible sustituido (issue #24). */
-  warned?: string;
+  /** Avisos de proyecto dañado ya enviados a esta conexión (`kind:id`). */
+  notified?: Set<string>;
 }
 
 interface PendingRequest {
@@ -608,9 +610,14 @@ export class EditorHub {
         client.docId = id;
         client.catalog = catalog.version;
         this.syncJournal(target, client);
-        const unavailable = store.unavailable;
-        if (unavailable && client.warned !== unavailable.message && this.send(target, JSON.stringify({ type: "error", message: unavailable.message }))) {
-          client.warned = unavailable.message;
+        // #24: aviso estructurado (id + causa cerrada o nombre), una vez por conexión; lo pintan Inicio y el editor.
+        const notices: DamagedNotice[] = [];
+        if (store.unavailable) notices.push({ kind: "unreadable", id: store.unavailable.id, cause: store.unavailable.cause });
+        if (store.recovered && store.recovered.id === id) notices.push({ kind: "recovered", id: store.recovered.id, name: store.recovered.name });
+        for (const notice of notices) {
+          const key = damagedNoticeKey(notice);
+          if (client.notified?.has(key)) continue;
+          if (this.send(target, JSON.stringify({ type: "doc:notice", ...notice }))) (client.notified ??= new Set()).add(key);
         }
       }
     }

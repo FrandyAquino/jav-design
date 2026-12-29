@@ -4,6 +4,7 @@ import type { JavDocument } from "../../../src/core/model/types.ts";
 import { MAX_PRESENCE_ENTRIES } from "../../../src/core/editorProtocol.ts";
 import { confirmSiteRevision, connect, onAgentError, requestHistory, sendOps, sendToAgent, uploadAttachment } from "../../../src/editor/services/net.ts";
 import { useEditor } from "../../../src/editor/state/store.ts";
+import { dismissDocNotice, useDocNotice } from "../../../src/editor/state/docNotice.ts";
 
 /** WebSocket falso: guarda lo enviado y deja inyectar mensajes del servidor. */
 class FakeSocket {
@@ -369,4 +370,24 @@ test("restaurar una lectura no cambia la selección y su cierre no depende del t
     assert.ok(Object.values(useEditor.getState().presence).every(p=>!p.reading));
     assert.deepEqual(useEditor.getState().selection,["a"]);
   } finally { useEditor.setState(original,true); }
+});
+
+test("#24: doc:notice queda como aviso persistente (no el error de 6 s) y cerrarlo lo descarta también al reconectar", async () => {
+  useEditor.setState({ error: null });
+  socket().receive({ type: "doc:notice", kind: "unreadable", id: "roto", cause: "json" });
+  assert.deepEqual(useDocNotice.getState().notice, { kind: "unreadable", id: "roto", cause: "json" });
+  assert.equal(useEditor.getState().error, null, "no usa el aviso rojo que caduca y queda bajo Inicio");
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(useDocNotice.getState().notice, "no caduca solo");
+  dismissDocNotice();
+  assert.equal(useDocNotice.getState().notice, null);
+  socket().receive({ type: "doc:notice", kind: "unreadable", id: "roto", cause: "json" });
+  assert.equal(useDocNotice.getState().notice, null, "el mismo aviso no vuelve tras cerrarlo");
+  for (const bad of [{ kind: "unreadable", id: "x", cause: "SECRETO" }, { kind: "otro", id: "x" }, { kind: "recovered", id: "a/b\n" }]) {
+    socket().receive({ type: "doc:notice", ...bad });
+    assert.equal(useDocNotice.getState().notice, null, JSON.stringify(bad));
+  }
+  socket().receive({ type: "doc:notice", kind: "recovered", id: "bueno", name: "Bueno 2" });
+  assert.deepEqual(useDocNotice.getState().notice, { kind: "recovered", id: "bueno", name: "Bueno 2" });
+  dismissDocNotice();
 });
