@@ -186,17 +186,19 @@ export function createMcpClient(profile: string) {
   }
 
   return {
-    async call(method: string, params: Record<string, unknown> = {}, timeoutMs = 75_000): Promise<unknown> {
+    async call(method: string, params: Record<string, unknown> = {}, timeoutMs = 75_000, signal?: AbortSignal): Promise<unknown> {
+      signal?.throwIfAborted();
       const { owner, route } = check();
       if (!["getState", "getDesignContext"].includes(method)) throw new Error("El perfil MCP solo permite leer el diseño.");
       const at = Date.now();
       const nonce = randomUUID();
       const signature = sign(owner, "request", at, nonce, route, method, params);
       const response = await fetch(`http://127.0.0.1:${owner.port}/api/rpc`, {
-        method: "POST", redirect: "error", signal: AbortSignal.timeout(timeoutMs),
+        method: "POST", redirect: "error", signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
         headers: { "content-type": "application/json", "x-jav-client": "mcp-managed", "x-jav-proof": encode({ at, nonce, route, signature }) },
         body: JSON.stringify({ method, params }),
       }).catch(error => {
+        if (signal?.aborted) throw new Error("Lectura de Jav Design cancelada.", { cause: error });
         if (error instanceof Error && error.name === "TimeoutError") throw new Error("La lectura de Jav Design agotó el plazo.", { cause: error });
         throw closed();
       });

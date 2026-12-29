@@ -22,7 +22,7 @@ El editor agrupa la proyección para el cuadro siguiente, ignora duplicados y so
 
 #### Lecturas MCP y cancelación
 
-El cliente MCP pasa la señal del SDK a las lecturas `jav_get_nodes`, `jav_search_nodes` y `jav_screenshot`. El cierre HTTP cancela también la solicitud pendiente al puente de capturas. La autorización y la resolución del destino preceden a la emisión. `READ_PRESENCE` es un símbolo interno. Solo la primera de las salidas por éxito, error o cancelación cierra la llamada. No usar la presencia como acreditación de revisión visual.
+El cliente MCP pasa la señal del SDK a las lecturas `jav_get_nodes`, `jav_search_nodes` y `jav_screenshot`. El cierre HTTP cancela también la solicitud pendiente al puente de capturas. La autorización y la resolución del destino preceden a la emisión. `READ_PRESENCE` es un símbolo interno. Solo la primera de las salidas por éxito, error o cancelación cierra la llamada. No usar la presencia como acreditación de revisión visual. Sin `id` ni `page`, `jav_screenshot` y `jav_export_image` resuelven la misma página implícita que anuncia `getState` (la única ventana visible con selección o la activa del almacén); con selecciones en páginas distintas devuelven un error que pide `page` (#39, `tests/server/api/rpc.implicitPage.test.ts`).
 
 El runner crea una referencia efímera por turno de equipo y la incluye en el entorno de su MCP como `JAV_TEAM_READ_REF`. El cliente la reenvía por `x-jav-team-read` en las tres lecturas. Debe coincidir con el hilo activo y la identidad interna de participante. No guardarla en la conversación ni mostrarla en diagnósticos. Tiene alcance visual y no autoriza ninguna herramienta. Detalle del protocolo en [equipos](sprint-16-teams.md).
 
