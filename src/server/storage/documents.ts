@@ -1,3 +1,4 @@
+import { UNREADABLE_REASONS, type UnreadableCause } from "../../core/model/damagedProject.ts";
 import { DOCUMENT_FILE_ID_RE, isDocumentId } from "../../core/model/documentName.ts";
 import type { DocumentSaveStatus } from "../../core/editorProtocol.ts";
 import { SYSTEM_SIGNATURE } from "../../core/agents/signature.ts";
@@ -202,13 +203,7 @@ export interface HomeSystemCreation {
 }
 
 /** Causa de un proyecto ilegible (#24): catálogo cerrado, sin rutas ni contenido del archivo. */
-type UnreadableCause = "json" | "schema" | "read";
 const UNREADABLE = Symbol("unreadable");
-const UNREADABLE_REASONS: Record<UnreadableCause, string> = {
-  json: "el archivo no es JSON válido",
-  schema: "el contenido no es un documento Jav válido",
-  read: "el archivo no se pudo leer",
-};
 function unreadableCauseOf(error: unknown): UnreadableCause {
   const cause = error instanceof Error ? (error as Error & { [UNREADABLE]?: unknown })[UNREADABLE] : undefined;
   return cause === "json" || cause === "schema" ? cause : "read";
@@ -263,7 +258,9 @@ export class DocStore extends EventEmitter {
   active = "";
   selection: string[] = [];
   /** Último activo que no se pudo abrir y se sustituyó por otro proyecto sano (issue #24); se avisa al editor. */
-  unavailable: { id: string; message: string } | null = null;
+  unavailable: { id: string; message: string; cause: UnreadableCause } | null = null;
+  /** Proyecto dañado que se abrió con la última versión buena del historial en esta sesión (aviso para el editor). */
+  recovered: { id: string; name: string } | null = null;
   activity: Activity[] = [];
 
   private readonly hostCopy: boolean;
@@ -967,8 +964,9 @@ export class DocStore extends EventEmitter {
       try { await this.get(candidate); } catch { continue; }
       if (this.active !== id) return;
       // #24: el texto del error puede llevar fragmentos del archivo; al editor solo va una causa del catálogo.
-      const reason = UNREADABLE_REASONS[unreadableCauseOf(error)];
-      this.unavailable = { id, message: `No se pudo abrir el proyecto «${id}» (${reason}); se abrió otro proyecto y el archivo quedó sin cambios.` };
+      const cause = unreadableCauseOf(error);
+      const reason = UNREADABLE_REASONS[cause];
+      this.unavailable = { id, cause, message: `No se pudo abrir el proyecto «${id}» (${reason}); se abrió otro proyecto y el archivo quedó sin cambios.` };
       await this.activate(candidate);
       return;
     }
@@ -1617,6 +1615,7 @@ export class DocStore extends EventEmitter {
         await this.history.keepDamaged(id, raw);
         doc = good;
         pushWarning(p.warnings, "recovered");
+        this.recovered = { id, name: good.name };
         this.log({ agent: SYSTEM_SIGNATURE, summary: `«${good.name}» estaba dañado; se abrió la última versión buena del historial`, nodeIds: [], docId: id });
         // El archivo dañado (ya apartado) se reescribe con la versión buena.
         dirty = true;
