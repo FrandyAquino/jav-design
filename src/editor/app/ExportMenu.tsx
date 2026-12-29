@@ -1,15 +1,17 @@
-import { Code2, FileCode2, FileDown, ImageDown, Palette } from "lucide-react";
+import { Code2, Download, FileCode2, FileDown, ImageDown, Palette } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
 import { locate } from "../../core/model/tree.ts";
 import type { JavDocument } from "../../core/model/types.ts";
 import { activePage } from "../lib/doc.ts";
 import { locateInEditor } from "../lib/documentLookup.ts";
 import { slidesOf } from "../lib/slides.ts";
+import { downloadDocument } from "../state/downloadDocument.ts";
+import { downloadExport, exportUrl, type ExportFormat } from "../state/downloadExport.ts";
 import { downloadPresentationPdf, downloadSelectionImages } from "../state/exportImage.ts";
 import { presentationBlocked, presentationDetail, selectionExportDetail } from "../state/exportImageModel.ts";
 import { useEditor } from "../state/store.ts";
 
-function MenuItem({ icon, title, detail, href, onClick, disabled, disabledTip = "Selecciona un frame para exportar" }: { icon: ReactNode; title: string; detail: string; href?: string; onClick?: () => void; disabled?: boolean; disabledTip?: string }) {
+function MenuItem({ icon, title, detail, onClick, disabled, disabledTip = "Selecciona un frame para exportar" }: { icon: ReactNode; title: string; detail: string; onClick?: () => void; disabled?: boolean; disabledTip?: string }) {
   const cls = `flex w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left focus-visible:outline-offset-[-2px] ${disabled ? "cursor-not-allowed opacity-50" : "hover:bg-field"}`;
   const body = (
     <>
@@ -27,13 +29,6 @@ function MenuItem({ icon, title, detail, href, onClick, disabled, disabledTip = 
       </button>
     );
   }
-  if (href) {
-    return (
-      <a role="menuitem" className={cls} href={href} onClick={onClick}>
-        {body}
-      </a>
-    );
-  }
   return (
     <button role="menuitem" className={cls} onClick={onClick}>
       {body}
@@ -45,8 +40,7 @@ function MenuItem({ icon, title, detail, href, onClick, disabled, disabledTip = 
 export function exportTargets(doc: JavDocument | null, selection: string[], pageId: string) {
   const selected = selection.length === 1 && !selection[0].includes("/") ? selection[0] : null;
   const selectedName = selected && doc ? (locate(doc, selected)?.node.name ?? selected) : null;
-  const scope = selected ? `&node=${encodeURIComponent(selected)}` : pageId ? `&page=${encodeURIComponent(pageId)}` : "";
-  return { selected, selectedName, href: (format: string) => `/api/export?format=${format}${scope}` };
+  return { selected, selectedName, href: (format: ExportFormat) => exportUrl(format, { node: selected, page: pageId }) };
 }
 
 // Solo existe con el menú abierto: lee la selección viva (las URL de exportar nunca llevan un nodo anterior)
@@ -55,7 +49,14 @@ export function ExportMenu({ close }: { close: () => void }) {
   const selection = useEditor((s) => s.selection);
   const doc = useEditor((s) => s.doc);
   const pageId = useEditor((s) => s.pageId);
+  const docId = useEditor((s) => s.docId);
+  const connected = useEditor((s) => s.connected);
   const { selected, selectedName, href: q } = exportTargets(doc, selection, pageId);
+  // Por `fetch` + `blob:`: un enlace directo a /api/export lo cancela la app de escritorio.
+  const download = (format: ExportFormat) => () => {
+    close();
+    void downloadExport(q(format));
+  };
   const slidePage = useEditor((s) => activePage(s));
   const pageName = doc?.pages.find((p) => p.id === pageId)?.name;
   const imageDetail = useMemo(() => selectionExportDetail(doc, selection, locateInEditor), [doc, selection]);
@@ -69,14 +70,13 @@ export function ExportMenu({ close }: { close: () => void }) {
       <p className="truncate px-2.5 pt-1 pb-1.5 text-[11px] text-muted" data-tip={selectedName ? `Exportar selección: ${selectedName}` : emptyHint}>
         {selectedName ? `Exportar selección: ${selectedName}` : emptyHint}
       </p>
-      <MenuItem icon={<Code2 size={14} />} title="React + Tailwind (.tsx)" detail="Componente con los componentes Jav como funciones" href={q("react")} onClick={close} disabled={!selected} />
-      <MenuItem icon={<Palette size={14} />} title="Tema Tailwind (.css)" detail="@theme con los tokens que usa la selección" href={q("theme")} onClick={close} disabled={!selected} />
+      <MenuItem icon={<Code2 size={14} />} title="React + Tailwind (.tsx)" detail="Componente con los componentes Jav como funciones" onClick={download("react")} disabled={!selected} />
+      <MenuItem icon={<Palette size={14} />} title="Tema Tailwind (.css)" detail="@theme con los tokens que usa la selección" onClick={download("theme")} disabled={!selected} />
       <MenuItem
         icon={<FileCode2 size={14} />}
         title={selected ? "HTML" : "Exportar HTML de la página"}
         detail={selected ? "Página con la selección" : `Todo lo que hay en ${pageName ? `«${pageName}»` : "la página activa"}`}
-        href={q("html")}
-        onClick={close}
+        onClick={download("html")}
       />
       <MenuItem
         icon={<ImageDown size={14} />}
@@ -99,6 +99,18 @@ export function ExportMenu({ close }: { close: () => void }) {
         }}
         disabled={slidesBlocked !== null}
         disabledTip={slidesBlocked ?? undefined}
+      />
+      <div role="separator" className="my-1 h-px bg-line" />
+      <MenuItem
+        icon={<Download size={14} />}
+        title="Proyecto Jav (.jav)"
+        detail="Todo el proyecto, para abrirlo en otro equipo"
+        onClick={() => {
+          close();
+          void downloadDocument(docId);
+        }}
+        disabled={!doc || !docId || !connected}
+        disabledTip={!connected ? "Sin conexión con el servidor" : "Abre un documento para descargarlo"}
       />
     </div>
   );

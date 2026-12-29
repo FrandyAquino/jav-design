@@ -46,10 +46,29 @@ export function classifyUrl(url: string, editorOrigin: string): NavDecision {
 export const snapshotUrl = (editorOrigin: string, token: string) => `${editorOrigin}/s/${token}`;
 export const snapshotDownloadUrl = (editorOrigin: string, token: string) => `${editorOrigin}/s/${token}/download`;
 
-/** Nombre de archivo de una descarga, sin carpetas ni caracteres que Windows no admite. */
+/**
+ * ¿Puede salir esta descarga? Solo `blob:` del origen del editor, `data:` y la descarga de un snapshot propio. Un enlace
+ * directo a `/api/…` se cancela: el editor descarga por `fetch` + `blob:` (`editor/services/fileDownload.ts`).
+ */
+export function isAllowedDownload(url: string, editorOrigin: string): boolean {
+  return url.startsWith(`blob:${editorOrigin}/`) || url.startsWith("data:") || classifyUrl(url, editorOrigin).kind === "snapshot-download";
+}
+
+/**
+ * Nombre de archivo de una descarga, sin carpetas ni caracteres que Windows no admite. La extensión se conserva al
+ * recortar y al sustituir un nombre reservado (un `.jav` sigue siendo `.jav`).
+ */
 export function safeDownloadName(name: string): string {
   const base = name.split(/[\\/]/).pop() ?? "";
-  const clean = base.replace(/[\u0000-\u001f<>:"|?*]/g, "_").replace(/^[.\s]+|[.\s]+$/g, "").slice(0, 120);
-  const reserved = /^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i.test(clean);
-  return clean && !reserved ? clean : "snapshot.html";
+  const clean = base.replace(/[\u0000-\u001f<>:"|?*]/g, "_").replace(/^[.\s]+|[.\s]+$/g, "");
+  const ext = /\.[A-Za-z0-9]{1,10}$/.exec(clean)?.[0] ?? "";
+  // Tope en unidades UTF-16 (≤ 240 bytes en UTF-8, bajo los 255 de APFS/NTFS) sin partir un par sustituto.
+  let stem = "";
+  for (const ch of clean.slice(0, clean.length - ext.length)) {
+    if (stem.length + ch.length > 120 - ext.length) break;
+    stem += ch;
+  }
+  stem = stem.replace(/[.\s]+$/g, "");
+  const reserved = /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(stem.split(".")[0] ?? "");
+  return stem && !reserved ? stem + ext : `snapshot${ext || ".html"}`;
 }

@@ -32,7 +32,7 @@ import { attachMcpBridge } from "./mcpBridge.ts";
 import { attachDocumentFileBridge } from "./documentFileBridge.ts";
 import type { DesktopStartup } from "./startup.ts";
 import { menuTemplate } from "./menu.ts";
-import { classifyUrl, safeDownloadName, snapshotUrl } from "./navigation.ts";
+import { classifyUrl, isAllowedDownload, safeDownloadName, snapshotUrl } from "./navigation.ts";
 import { allowPermissionCheck, allowPermissionRequest } from "./permissions.ts";
 import {
   APP_ID,
@@ -52,6 +52,7 @@ declare const JAV_BUILD_ID: string;
 // JAV_PORT / JAV_DOCS_DIR permiten probar la app sin tocar el servidor ni los documentos reales.
 const DEFAULT_PORT = Number(process.env.JAV_PORT ?? 4573);
 const dev = !app.isPackaged;
+const smokeHidden = dev && process.env.JAV_ALLOW_DEBUG === "1" && process.env.JAV_SMOKE_HIDDEN === "1";
 const repo = app.getAppPath();
 const platform = process.platform;
 // Perfil aislado para pruebas (ventana, registro del servidor y perfil de Chromium); antes de `ready`.
@@ -407,8 +408,7 @@ function openSnapshot(token: string) {
 function guardDownloads() {
   session.defaultSession.on("will-download", (_event, item) => {
     const url = item.getURL();
-    const allowed = url.startsWith(`blob:${origin()}/`) || url.startsWith("data:") || classifyUrl(url, origin()).kind === "snapshot-download";
-    if (!allowed) return item.cancel();
+    if (!isAllowedDownload(url, origin())) return item.cancel();
     const name = safeDownloadName(item.getFilename());
     const smokeDir = process.env.JAV_ALLOW_DEBUG === "1" ? process.env.JAV_SMOKE_DOWNLOAD_DIR : undefined;
     if (smokeDir && isAbsolute(smokeDir)) item.setSavePath(join(smokeDir, name));
@@ -472,7 +472,9 @@ async function createWindow() {
     },
   });
   creatingWindow = false;
-  window.once("ready-to-show", () => window.show());
+  // Pruebas locales sin ventana (`scripts/check-desktop-downloads.ts`): solo con depuración explícita, nunca empaquetada.
+  if (smokeHidden) app.dock?.hide();
+  else window.once("ready-to-show", () => window.show());
   // did-start-loading también se dispara al cargar las miniaturas de Inicio en sus iframes.
   // Solo reemplazar el documento principal invalida la carga de la ventana.
   window.webContents.on("did-start-navigation", ({ isMainFrame, isSameDocument }) => {

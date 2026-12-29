@@ -11,6 +11,8 @@ import { busySlots, ensureAssetStatus, getAssets, openGenerateImage, openIconDia
 import { openGeneralSettings } from "../../state/editorPreferences.ts";
 import { openNewDocument } from "../../state/newDocument.ts";
 import { downloadPresentationPdf } from "../../state/exportImage.ts";
+import { downloadDocument } from "../../state/downloadDocument.ts";
+import { downloadExport, exportUrl, type ExportFormat } from "../../state/downloadExport.ts";
 import { isImportingDocuments } from "../../state/importDocuments.ts";
 import { startPresentation } from "../../state/presentation.ts";
 import { useEditor } from "../../state/store.ts";
@@ -70,13 +72,10 @@ export const currentCommands = (): Command[] => buildCommands(currentContext());
 export const refreshCommandSources = () => ensureAssetStatus();
 
 /** Descarga de `/api/export` como en el menú Exportar: selección única o, si no, la página activa. */
-function download(format: "react" | "theme" | "html") {
+function download(format: ExportFormat) {
   const s = useEditor.getState();
   const one = s.selection.length === 1 && !s.selection[0]!.includes("/") ? s.selection[0]! : null;
-  const scope = one ? `&node=${encodeURIComponent(one)}` : s.pageId ? `&page=${encodeURIComponent(s.pageId)}` : "";
-  const a = document.createElement("a");
-  a.href = `/api/export?format=${format}${scope}`;
-  a.click();
+  void downloadExport(exportUrl(format, { node: one, page: s.pageId }));
 }
 
 /** Abre un flujo de la barra superior pulsando su propio control (popover o selector de archivos). */
@@ -148,6 +147,7 @@ const APP: Record<AppAction, () => void> = {
   exportTheme: () => download("theme"),
   exportHtml: () => download("html"),
   exportPdf: () => void downloadPresentationPdf(activePage(useEditor.getState())?.id),
+  downloadDocument: () => void downloadDocument(useEditor.getState().docId),
   generateImage: () => openGenerateImage(),
   stockPhotos: () => openStockPhotos(),
   generateIcon: () => openIconDialog(),
