@@ -651,6 +651,14 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
   const codeMessage = createCodeMessageHandler(rpc);
   /** Importación de web en curso por socket (con su `ref`): `web:cancel` y el cierre del socket la cancelan. */
   const webImports = new Map<WebSocket, { ref: string | null; controller: AbortController }>();
+  /** Documento activo y página de esta ventana (o la activa), como `targetOf` de «Capturar web». */
+  const webTargetOf = (ws: WebSocket): { docId: string; pageId: string } | undefined => {
+    if (typeof store.activePage !== "function" || typeof store.active !== "string" || !store.active) return undefined;
+    const docId = store.active;
+    const peer = hub.humans?.get(ws);
+    const pageId = store.activePage(docId, peer?.docId === docId ? (peer.pageId ?? undefined) : undefined);
+    return pageId ? { docId, pageId } : undefined;
+  };
 
   type Edits = { docId: string; pending: Set<Promise<unknown>>; failed: boolean };
   const edits = new WeakMap<WebSocket, Edits>();
@@ -803,6 +811,9 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
         };
         if (!web) return reply({ ok: false, error: WEB_UNAVAILABLE });
         if (webImports.has(ws)) return reply({ ok: false, error: WEB_RUNNING, code: "busy" });
+        // #15: el destino es el de esta ventana en este instante (documento activo y su página), fijado antes de
+        // cualquier espera; el cliente no lo manda y lo que traiga el mensaje se ignora.
+        const target = webTargetOf(ws);
         const controller = new AbortController();
         const entry = { ref, controller };
         webImports.set(ws, entry);
@@ -823,6 +834,7 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
             },
             {
               signal: controller.signal,
+              ...(target ? { target } : {}),
               onStep: (step) => {
                 if (!controller.signal.aborted) ws.send(JSON.stringify({ type: "web:progress", ref, step }));
               },

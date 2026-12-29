@@ -86,6 +86,12 @@ export interface WebImportInput {
 export interface WebImportHooks {
   onStep?: (step: WebImportStep) => void;
   signal?: AbortSignal;
+  /**
+   * Destino fijado por el servidor (WS del editor) antes de la primera espera: el documento y la página de la ventana
+   * que pidió la importación. Nunca sale del mensaje del cliente. Con él, buscar sitio y confirmar el lote usan esa
+   * identidad aunque otra ventana active otro documento o página mientras se carga la web (#15).
+   */
+  target?: { docId: string; pageId: string };
 }
 
 /** Etiqueta del lote en el feed y en el historial (un ⌘Z). */
@@ -94,6 +100,7 @@ export const WEB_CHAT_MESSAGE = "Los agentes del chat de Jav no pueden importar 
 export const WEB_GROUP_MESSAGE = "Los agentes en paralelo no pueden importar webs.";
 export const WEB_DISABLED_MESSAGE = "La importación de webs está desactivada (JAV_WEB_IMPORT=0).";
 export const WEB_BUSY_MESSAGE = "Ya hay una importación de web en curso; espera a que termine.";
+export const WEB_TARGET_GONE_MESSAGE = "El documento o la página donde empezó la importación ya no existe; no se ha insertado nada.";
 const TOO_COMPLEX = WEB_TOO_COMPLEX;
 const EMPTY = WEB_EMPTY;
 
@@ -192,7 +199,9 @@ export function createWebRpc(deps: WebRpcDeps) {
     const parent = parentParam(input.parentId);
     let x = coordParam(input.x, "x");
     let y = coordParam(input.y, "y");
-    const docId = docIdParam(input.docId);
+    const pinned = hooks.target;
+    const docId = pinned ? pinned.docId : docIdParam(input.docId);
+    const page = pinned?.pageId;
     if (importer.busy()) throw new Error(WEB_BUSY_MESSAGE);
 
     let last: WebImportStep | null = null;
@@ -236,8 +245,20 @@ export function createWebRpc(deps: WebRpcDeps) {
 
     // El tramo común (imágenes → fuentes → lote) vive en `webCommit.ts`. El sitio se busca antes: así el lote
     // recibe la posición ya resuelta; los pasos que ve el editor siguen siendo `images` → `insert`.
+    // El destino fijado debe seguir existiendo: si no, se avisa sin escribir en otro documento ni en otra página.
+    if (pinned) {
+      const doc = await deps.docOf?.(pinned.docId).catch(() => null);
+      if (deps.docOf && (!doc || !doc.pages.some((p) => p.id === pinned.pageId))) throw new Error(WEB_TARGET_GONE_MESSAGE);
+    }
+    const at = { ...(docId ? { docId } : {}), ...(page ? { page } : {}) };
     if (parent === null && x === undefined && y === undefined) {
-      const space = (await findSpace({ ...(docId ? { docId } : {}) })) as { x?: unknown; y?: unknown };
+      let space: { x?: unknown; y?: unknown };
+      try {
+        space = (await findSpace(at)) as { x?: unknown; y?: unknown };
+      } catch (e) {
+        if (pinned) throw new Error(WEB_TARGET_GONE_MESSAGE, { cause: e });
+        throw e;
+      }
       if (typeof space?.x === "number" && Number.isFinite(space.x)) x = space.x;
       if (typeof space?.y === "number" && Number.isFinite(space.y)) y = space.y;
     }
@@ -250,7 +271,7 @@ export function createWebRpc(deps: WebRpcDeps) {
         ...(Array.isArray(capture.fonts) ? { fonts: capture.fonts } : {}),
         name: webImportName(target.host, device, width, selector),
         label: IMPORT_WEB_LABEL,
-        placement: { ...(docId ? { docId } : {}), parentId: parent, ...(x !== undefined ? { x } : {}), ...(y !== undefined ? { y } : {}) },
+        placement: { ...at, parentId: parent, ...(x !== undefined ? { x } : {}), ...(y !== undefined ? { y } : {}) },
         agent,
         embedFonts: input.embedFonts === true,
         origin: originOf(capture.origin, target.origin),
