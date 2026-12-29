@@ -170,6 +170,9 @@ export class EditorHub {
   /** Lectura de `doc:catalog` que ya está listando la carpeta. */
   private catalogListing: Promise<void> | null = null;
   private catalogRefreshedAt = -Infinity;
+  /** Espera de la lectura en cola; `terminateAll` la corta y la lectura ya no lista. */
+  private catalogDelay: { timer: ReturnType<typeof setTimeout>; resolve: () => void } | null = null;
+  private terminated = false;
 
   /**
    * Vuelve a listar la carpeta (cambios externos); solo publica si el catálogo cambió. Las peticiones concurrentes
@@ -185,7 +188,14 @@ export class EditorHub {
       await (previous ? previous.catch(() => {}) : Promise.resolve());
       const run = self.run!;
       const wait = this.catalogRefreshedAt + CATALOG_REFRESH_MIN_MS - Date.now();
-      if (wait > 0) await new Promise(r => setTimeout(r, wait));
+      if (wait > 0) {
+        await new Promise<void>(resolve => { this.catalogDelay = { timer: setTimeout(resolve, wait), resolve }; });
+        this.catalogDelay = null;
+      }
+      if (this.terminated) {
+        if (this.catalogQueued === run) this.catalogQueued = null;
+        return;
+      }
       // Desde aquí la lista es posterior a cada petición que se unió a esta lectura.
       if (this.catalogQueued === run) this.catalogQueued = null;
       this.catalogListing = run;
@@ -404,6 +414,11 @@ export class EditorHub {
   }
 
   terminateAll() {
+    this.terminated = true;
+    if (this.catalogDelay) {
+      clearTimeout(this.catalogDelay.timer);
+      this.catalogDelay.resolve();
+    }
     for (const ws of this.editors) ws.terminate();
   }
 
