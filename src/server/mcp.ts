@@ -122,7 +122,7 @@ async function call(method: string, params: Record<string, unknown> = {}, timeou
   // Firma, origen e identidad visual los aporta el proceso que envía la llamada.
   const { agent: _agent, chat: _chat, presenceSessionId: _session, ...rest } = params;
   const input = presenceSessionId && hasPresenceAction(method) ? { ...rest, presenceSessionId } : rest;
-  if (managed) return managed.call(method, input, timeoutMs);
+  if (managed) return managed.call(method, input, timeoutMs, signal);
   signal?.throwIfAborted();
   await ensureServer();
   const timeout = timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined;
@@ -249,7 +249,7 @@ server.registerTool(
       "detail 'concise': páginas, raíces, selección, nombres de tokens y recuentos de componentes/librerías, sin valores ni listas pesadas.",
     inputSchema: { docId, page, detail, ...(managed ? { verificationCode:z.string().max(64).optional().describe("Código de comprobación de Ajustes de Jav Design") } : {}) },
   },
-  (args) => run(() => call("getState", args)),
+  (args, extra) => run(() => call("getState", args, undefined, extra.signal)),
 );
 
 server.registerTool(
@@ -262,9 +262,10 @@ server.registerTool(
       capture:z.boolean().optional(), viewportWidth:z.number().int().min(1).max(4000).optional(),
       contextId:z.string().uuid().optional(), cursor:z.string().max(80).optional(), check:z.boolean().optional() },
   },
-  async (args) => {
+  async (args, extra) => {
     try {
-      const { image, ...result } = await call("getDesignContext", args, 35_000) as Record<string, unknown>;
+      // La señal del SDK cierra el RPC al cancelar: el servidor libera la captura y avisa al puente.
+      const { image, ...result } = await call("getDesignContext", args, 35_000, extra.signal) as Record<string, unknown>;
       const content:ToolResult["content"] = [{type:"text", text:JSON.stringify(result)}];
       if (typeof image === "string") content.push({type:"image", mimeType:"image/png", data:image});
       return {content};
