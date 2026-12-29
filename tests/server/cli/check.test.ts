@@ -1,0 +1,123 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { after, before, test } from "node:test";
+import { starterDocument } from "../../../src/core/library/starter.ts";
+import type { JavDocument, JavNode } from "../../../src/core/model/types.ts";
+import { CHECK_EXIT, CHECK_RULES_VERSION, checkBytes, jsonDepthExceeds, MAX_CHECK_DEPTH, runCheckFile } from "../../../src/server/cli/check.ts";
+import { MAX_INPUT_BYTES, sha256 } from "../../../src/server/cli/files.ts";
+
+let dir: string;
+before(async () => {
+  dir = await mkdtemp(join(tmpdir(), "jav-clitest-check-"));
+});
+after(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+function fixture(children: JavNode[]): JavDocument {
+  const doc = starterDocument();
+  doc.variables = {};
+  doc.pages = [{ id: "page", name: "Página", background: "#ffffff", children }];
+  return doc;
+}
+const clean = () => fixture([{ id: "t", type: "text", text: "Hola", color: "#000000", fontSize: 16, width: 120, height: 30 } as JavNode]);
+// Texto blanco sobre blanco: error de contraste.
+const flawed = () => fixture([{ id: "bad", type: "text", text: "Hola", color: "#ffffff", fontSize: 16, width: 120, height: 30 } as JavNode]);
+
+async function put(name: string, data: string | Buffer) {
+  const p = join(dir, name);
+  await writeFile(p, data);
+  return p;
+}
+
+test("jav check: documento válido sin errores → 0, informe versionado", async () => {
+  const r = await runCheckFile(await put("ok.jav", JSON.stringify(clean())));
+  assert.equal(r.exitCode, CHECK_EXIT.ok);
+  assert.equal(r.valid, true);
+  assert.equal(r.rulesVersion, CHECK_RULES_VERSION);
+  assert.equal(r.summary?.errors, 0);
+  assert.equal(r.file?.unchanged, true);
+});
+
+test("jav check: hallazgos de gravedad error → 10 y la lista los incluye", async () => {
+  const r = await runCheckFile(await put("bad.jav", JSON.stringify(flawed())));
+  assert.equal(r.exitCode, CHECK_EXIT.findings);
+  assert.equal(r.valid, true);
+  assert.ok(r.findings?.some((f) => f.severity === "error" && f.nodeIds.includes("bad")));
+});
+
+test("jav check: inválido, ilegible, demasiado grande o anidado → 3 con código estable", async () => {
+  const cases: [string, string | Buffer, string][] = [
+    ["json.jav", "{nope", "json"],
+    ["enc.jav", Buffer.from([0xff, 0xfe, 0x00]), "encoding"],
+    ["doc.jav", JSON.stringify({ format: "otro" }), "document"],
+    ["deep.jav", `${"[".repeat(MAX_CHECK_DEPTH + 1)}${"]".repeat(MAX_CHECK_DEPTH + 1)}`, "too-deep"],
+  ];
+  for (const [name, data, code] of cases) {
+    const r = await runCheckFile(await put(name, data));
+    assert.equal(r.exitCode, CHECK_EXIT.invalid, name);
+    assert.equal(r.problem?.code, code, name);
+  }
+  assert.equal((await runCheckFile(join(dir, "missing.jav"))).problem?.code, "unreadable");
+  await mkdir(join(dir, "folder.jav"));
+  assert.equal((await runCheckFile(join(dir, "folder.jav"))).problem?.code, "unreadable");
+  const big = await put("big.jav", Buffer.alloc(MAX_INPUT_BYTES + 1, 32));
+  const r = await runCheckFile(big);
+  assert.equal(r.problem?.code, "too-large");
+  assert.equal(r.file, null);
+  if (process.platform !== "win32" && process.getuid?.() !== 0) {
+    const locked = await put("locked.jav", JSON.stringify(clean()));
+    await chmod(locked, 0o000);
+    assert.equal((await runCheckFile(locked)).problem?.code, "unreadable");
+    await chmod(locked, 0o600);
+  }
+});
+
+test("jav check: un documento reparable no se repara (solo lectura estricta)", () => {
+  const doc = clean() as unknown as Record<string, unknown>;
+  doc.children = [];
+  const bytes = Buffer.from(JSON.stringify(doc));
+  assert.equal(checkBytes(bytes, sha256(bytes)).problem?.code, "document");
+});
+
+test("jav check: profundidad ignora llaves dentro de cadenas", () => {
+  assert.equal(jsonDepthExceeds(JSON.stringify({ a: "[[[[[[\\\"{{{{" }), 2), false);
+  assert.equal(jsonDepthExceeds("[[[", 2), true);
+});
+
+test("jav check: mismo archivo → mismo JSON; bytes intactos; capas de código inertes", async () => {
+  const doc = clean();
+  doc.pages[0]!.children.push({ id: "code-root", type: "frame", x: 400, width: 200, height: 200, fill: "#ffffff",
+    code: { kind: "react", source: "throw new Error('no debe ejecutarse')" } } as JavNode);
+  const text = JSON.stringify(doc);
+  const p = await put("code.jav", text);
+  const link = join(dir, "link.jav");
+  await symlink(p, link);
+  const a = await runCheckFile(p);
+  const b = await runCheckFile(link);
+  assert.equal(a.valid, true);
+  assert.equal(JSON.stringify(a), JSON.stringify(b));
+  assert.equal(await readFile(p, "utf8"), text);
+});
+
+test("jav check: el binario respeta JSON, códigos de salida y no cambia la CLI existente", async () => {
+  const bin = resolve("bin/jav.mjs");
+  const ok = await put("bin-ok.jav", JSON.stringify(clean()));
+  const before = await readFile(ok);
+  const run = (...args: string[]) => spawnSync(process.execPath, [bin, ...args], { encoding: "utf8", env: { ...process.env, PATH: "" } });
+  const j = run("check", ok, "--json");
+  assert.equal(j.status, 0);
+  assert.equal(JSON.parse(j.stdout).valid, true);
+  assert.equal(j.stdout.trim().split("\n").length, 1);
+  assert.deepEqual(await readFile(ok), before);
+  const human = run("check", await put("bin-bad.jav", JSON.stringify(flawed())));
+  assert.equal(human.status, CHECK_EXIT.findings);
+  assert.match(human.stdout, /válido con errores de auditoría/);
+  assert.equal(run("check", "{x").status, CHECK_EXIT.invalid);
+  assert.equal(run("check").status, CHECK_EXIT.usage);
+  assert.match(run("check", "--help").stdout, /Códigos de salida/);
+  assert.match(run("--help").stdout, /jav check/);
+});
