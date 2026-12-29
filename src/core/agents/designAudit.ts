@@ -39,6 +39,8 @@ export interface AuditFinding {
   measurement?: "estimated";
   /** Modo de tema («Modo · Oscuro») donde aparece el fallo, si no es el predeterminado. */
   mode?: string;
+  /** Capas afectadas que no caben en `nodeIds` (tope de 100 por hallazgo). Opcional y aditivo. */
+  omittedNodeIds?: number;
 }
 export interface AuditOptions { page?: string; ids?: string[] }
 export interface DesignAudit {
@@ -53,6 +55,8 @@ export interface DesignAudit {
   scope: { page: string | null; ids: string[] | null };
   limitations: string[];
   truncated: boolean;
+  /** Alguna regla con tope por tipo omitió hallazgos (`summary.byKind` los cuenta). Opcional y aditivo. */
+  kindCapped?: true;
 }
 
 type RGB = [number, number, number];
@@ -194,20 +198,26 @@ function auditInModes(doc: JavDocument, options: AuditOptions, baseModes: ThemeM
     if (CRAFT_KINDS.has(finding.kind) && shown >= MAX_PER_KIND) { kindCapped = true; return; }
     if (pending.length >= MAX_PENDING) { result.truncated = true; return; }
     perKind.set(finding.kind, shown + 1);
-    pending.push({ ...finding, nodeIds: finding.nodeIds.slice(0, 100) });
+    const omitted = finding.nodeIds.length - 100;
+    pending.push({ ...finding, nodeIds: finding.nodeIds.slice(0, 100), ...(omitted > 0 ? { omittedNodeIds: (finding.omittedNodeIds ?? 0) + omitted } : {}) });
   };
   const used = new Set<string>();
   // Capas reales del documento (por identidad): el contenido de un slot sigue siéndolo dentro de una expansión.
   const real = new WeakSet<JavNode>();
   const absent = new Map<string, Set<string>>();
-  const allRefs = (name: string) => {
-    if (used.has(name)) return;
-    used.add(name);
-    const variable = Object.hasOwn(doc.variables, name) ? doc.variables[name] : undefined;
-    if (!variable) return;
-    for (const value of [variable.value, ...Object.values(variable.values ?? {})]) {
-      const target = aliasTarget(value);
-      if (target !== null) allRefs(target);
+  // Iterativo: cada variable se visita una vez y la pila no crece con la longitud de las cadenas de alias.
+  const allRefs = (start: string) => {
+    const pendingRefs = [start];
+    while (pendingRefs.length) {
+      const name = pendingRefs.pop()!;
+      if (used.has(name)) continue;
+      used.add(name);
+      const variable = Object.hasOwn(doc.variables, name) ? doc.variables[name] : undefined;
+      if (!variable) continue;
+      for (const value of [variable.value, ...Object.values(variable.values ?? {})]) {
+        const target = aliasTarget(value);
+        if (target !== null && !used.has(target)) pendingRefs.push(target);
+      }
     }
   };
   const usage = (nodes: JavNode[]) => nodes.forEach((node) => { nodeReferences(node).forEach((ref) => allRefs(ref)); real.add(node); usage(node.children ?? []); });
@@ -394,6 +404,7 @@ function auditInModes(doc: JavDocument, options: AuditOptions, baseModes: ThemeM
   result.findings = ordered.slice(0, MAX_FINDINGS).map(([f], i) => ({ id: `audit-${i + 1}`, ...f }));
   if (colorsOmitted) result.limitations.push(`La comparación de colores próximos se limita a los primeros ${MAX_COLOR_GROUPS} colores.`);
   if (expansionCapped) result.limitations.push(`Se expandieron instancias hasta ${MAX_AUDIT_EXPANDED} capas; el resto figura como instance-unchecked.`);
+  if (kindCapped) result.kindCapped = true;
   if (kindCapped) result.limitations.push(`Cada regla de oficio (y «contraste no evaluable») muestra como mucho ${MAX_PER_KIND} hallazgos; summary.byKind cuenta todos.`);
   if (result.truncated) result.limitations.push(`Se muestran los primeros ${MAX_FINDINGS} hallazgos. Los recuentos incluyen los demás.`);
   return result;

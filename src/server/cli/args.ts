@@ -43,6 +43,7 @@ export interface CliOptions {
 export type ParsedArgs = { kind: "help" } | { kind: "version" } | { kind: "run"; options: CliOptions };
 
 export const USAGE = `Uso:
+  jav check <archivo.jav> [--json]                        Valida y audita sin modificar (jav check --help)
   jav handoff --help                                      Componentes, recursos y comparación visual
   jav -i entrada.jav -o salida.jav -p "encargo"          Un agente edita una copia y la guarda
   jav -i entrada.jav --image salida.png                    Solo renderiza (sin agente)
