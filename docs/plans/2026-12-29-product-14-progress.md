@@ -10,7 +10,7 @@ U15 está integrado mediante PR19 (merge f3c0aa33d9bd38789644ac23ef5237e561f3ed1
 | U16, atribución tipada | 9170f054d80101d9cca5b01aeb15a8a46e7e4eaf | QA y gates focalizados pasan. Revisión bloquea por cambio de identidad al renombrar/desconectar durante commit pendiente y filtro de agentes que incluye sistema/desconocidos. Opus corrige origen inmutable y filtros tipados. |
 | U2, descubrimiento | d07b21c0594116980eb12ccd358c9bf9d5eb9e1f | Revisión independiente detectó desaparición del selector de categorías sin resultados y contraste insuficiente de textos nuevos. Suite completa 6533/6533, cero fallos/omisiones, 280,4 s. Checkout liberado para corregir categorías/contraste y reforzar retorno a instancias eliminadas o separadas. |
 | U4, auditoría accionable | fa9dad9f7e3c2f5495233aef3e51dff69e4f1bcf | PR https://github.com/ImRLopezAG/jav-design/pull/21 en borrador. Cabeza anterior: suite 6531/6531. Correcciones iniciales verificadas; revisión nueva exige generación de conexión para evitar secuencia repetida tras reinicio y fallback de foco cuando el destino está deshabilitado. Opus corrige ambos. |
-| U13, CLI de lectura | 9d0f7ee29111fe93680cbada210e3509d1b1f7b2 | PR https://github.com/ImRLopezAG/jav-design/pull/20 en borrador. Build, cli:build y presupuesto pasan; gzip inicial 664908 B. Revisión verifica omisiones corregidas; pendiente elipsis del nombre truncado en salida humana. Suite completa 6542/6542, cero fallos/omisiones, 281,1 s. Checkout liberado para la corrección final de presentación; la cabeza posterior requiere verificación propia. |
+| U13, CLI de lectura | 814a072f556307a0dcad868165d20cd368afeef1 | PR https://github.com/ImRLopezAG/jav-design/pull/20 en borrador. Build, cli:build y presupuesto pasan; gzip inicial 664908 B. Revisión final sin bloqueantes; todos los hallazgos previos corregidos. Suite final 6544/6544, cero fallos/omisiones, 306,5 s; checkout limpio en cabeza exacta. GitHub: dos checks pasan y dos siguen pendientes; no integrado. |
 
 ## Verificación y decisiones de ejecución
 
@@ -25,7 +25,7 @@ U15 está integrado mediante PR19 (merge f3c0aa33d9bd38789644ac23ef5237e561f3ed1
 ## Evidencia local
 
 - Suite U15: `/tmp/jav-product-14-b1-full.log`; QA `/tmp/u15-qa-green/report.json` y PNG adyacentes, inspeccionados en ambos temas y anchos.
-- Suite U13: `/tmp/jav-product-14-u13-full.log`.
+- Suite U13 final: `/tmp/jav-product-14-u13-final-full.log`; cabeza anterior: `/tmp/jav-product-14-u13-full.log`.
 - Suite U4: `/tmp/jav-product-14-u4-full.log`.
 - Suite U2: `/tmp/jav-product-14-u2-full.log`.
 - Capturas U2: `/Users/imrlopez/dev/t3/jav-design/t3-02adc567-f10e88d0b6a52b88/.factory/shots/20261229-232458/`; revisión independiente inspeccionó búsqueda, anchuras y retorno.
