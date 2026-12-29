@@ -505,3 +505,31 @@ test("si el nombre habla de lo seleccionado o lleva un complemento, «capa» sí
   assert.equal(crop?.id, "menu:crop");
   assert.match(crop!.disabled!, /imagen/);
 });
+
+test("⌘K «100» o «tamaño real» encuentra «Zoom al 100 %», con ⌘0 y el motivo de Vista sin documento (#50)", () => {
+  const zoom = buildCommands(ctx()).find((c) => c.id === "app:zoom100");
+  assert.ok(zoom, "existe el comando");
+  assert.equal(zoom.label, "Zoom al 100 %");
+  assert.equal(zoom.group, "Vista");
+  assert.equal(zoom.keys, "Meta+0");
+  assert.equal(zoom.disabled, undefined);
+  assert.match(`${zoom.label} ${zoom.keywords}`, /100/);
+  assert.match(zoom.keywords ?? "", /tamaño real/);
+  const fit = buildCommands(ctx({ doc: null })).find((c) => c.id === "app:fit");
+  assert.equal(buildCommands(ctx({ doc: null })).find((c) => c.id === "app:zoom100")?.disabled, fit?.disabled);
+});
+
+test("⌘K «tema», «claro» u «oscuro» encuentra el cambio directo de tema, con la etiqueta del destino (#48)", () => {
+  for (const [theme, label] of [["light", "Cambiar a tema oscuro"], ["dark", "Cambiar a tema claro"]] as const) {
+    const list = buildCommands(ctx({ theme, doc: null, connected: false }));
+    const cmd = byId(list, "app:toggleTheme");
+    assert.ok(cmd, theme);
+    assert.equal(cmd.label, label);
+    assert.equal(cmd.group, "Ajustes");
+    assert.equal(cmd.disabled, undefined, "preferencia local: sin documento ni conexión también");
+    assert.deepEqual(cmd.run, { kind: "app", action: "toggleTheme" });
+    for (const query of ["tema", "claro", "oscuro", "tema oscuro"]) {
+      assert.equal(searchCommands(list, query)[0]?.id, "app:toggleTheme", `${theme} · «${query}»`);
+    }
+  }
+});

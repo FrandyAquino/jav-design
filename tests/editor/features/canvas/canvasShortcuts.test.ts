@@ -24,3 +24,17 @@ test("⇧R alterna reglas; R sola (Rectángulo) y ⇧⌘R no", () => {
 test("Z (herramienta Zoom) vale también en Interactuar", () => {
   assert.equal(allowedInInteract(k("z", "KeyZ")), true);
 });
+
+test("Zoom por teclado: ⌘0/Ctrl+0 y ⇧0 van al 100 %; ⇧1 sigue encuadrando (#50)", async () => {
+  const { zoomShortcut } = await import("../../../../src/editor/features/canvas/canvasShortcuts.ts");
+  assert.equal(zoomShortcut(k("0", "Digit0", { metaKey: true })), "actual");
+  assert.equal(zoomShortcut(k("0", "Digit0", { ctrlKey: true })), "actual");
+  assert.equal(zoomShortcut(k("=", "Digit0", { shiftKey: true })), "actual", "⇧0 por código: la tecla cambia según la distribución");
+  assert.equal(zoomShortcut(k("!", "Digit1", { shiftKey: true })), "fit");
+  assert.equal(zoomShortcut(k("=", "Equal", { metaKey: true })), "in");
+  assert.equal(zoomShortcut(k("-", "Minus", { ctrlKey: true })), "out");
+  assert.equal(zoomShortcut(k("0", "Digit0")), null, "0 suelto no hace nada");
+  assert.equal(zoomShortcut(k("0", "Digit0", { metaKey: true, altKey: true })), null);
+  assert.equal(allowedInInteract(k("=", "Digit0", { shiftKey: true })), true, "⇧0 también en Interactuar");
+  assert.equal(allowedInInteract(k("0", "Digit0", { metaKey: true })), true);
+});

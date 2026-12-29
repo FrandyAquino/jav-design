@@ -177,6 +177,16 @@ export function zoomStep(out: boolean) {
   s.setCamera(zoomAt(c, { x: window.innerWidth / 2 - 240, y: window.innerHeight / 2 }, out ? 1 / 1.25 : 1.25));
 }
 
+/**
+ * Zoom al 100 % centrado en el lienzo (#50): una sola acción para el número del control, ⌘0/⇧0 y la paleta.
+ * `center` en píxeles del viewport; sin él, el mismo centro que ⌘+/⌘−.
+ */
+export function zoomTo100(center?: { x: number; y: number }) {
+  const s = useEditor.getState();
+  const c = s.camera;
+  s.setCamera(zoomAt(c, center ?? { x: window.innerWidth / 2 - 240, y: window.innerHeight / 2 }, 1 / c.zoom));
+}
+
 /** RePág/AvPág: página anterior o siguiente, sin dar la vuelta. */
 export function stepPage(dir: -1 | 1) {
   const s = useEditor.getState();

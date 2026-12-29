@@ -5,10 +5,11 @@ import { parentIdOf } from "../../lib/dom.ts";
 import { isIdeCanvas } from "../../lib/ide.ts";
 import { slidesOf } from "../../lib/slides.ts";
 import { openDocument, redo, undo } from "../../services/net.ts";
-import { selectAll, zoomStep } from "../../state/actions.ts";
+import { selectAll, zoomStep, zoomTo100 } from "../../state/actions.ts";
 import { clearPageGuides, togglePixelSnap, toggleRulers } from "../../state/canvasAidsActions.ts";
 import { busySlots, ensureAssetStatus, getAssets, openGenerateImage, openIconDialog, openProviderSettings, openStockPhotos } from "../../state/assets.ts";
-import { openGeneralSettings } from "../../state/editorPreferences.ts";
+import { getPreferences, openGeneralSettings } from "../../state/editorPreferences.ts";
+import { toggleTheme } from "../../ui/ThemeToggle.tsx";
 import { openNewDocument } from "../../state/newDocument.ts";
 import { downloadPresentationPdf } from "../../state/exportImage.ts";
 import { isImportingDocuments } from "../../state/importDocuments.ts";
@@ -61,6 +62,7 @@ export function currentContext(): CommandContext {
     importBlocked: !s.connected ? "Sin conexión con el servidor Jav" : isImportingDocuments() ? "Ya se está importando un documento" : null,
     webBlocked: !s.connected ? OFFLINE_REASON : webRunning ? BUSY_REASON : null,
     captureBlocked: captureBlockedReason(s.connected, getCapture().phase),
+    theme: getPreferences().prefs.theme,
   };
 }
 
@@ -118,6 +120,7 @@ const APP: Record<AppAction, () => void> = {
   zoomIn: () => zoomStep(false),
   zoomOut: () => zoomStep(true),
   fit: () => useEditor.getState().requestFit(),
+  zoom100: () => zoomTo100(),
   togglePanels: () => useEditor.getState().togglePanels(),
   toggleGrid: () => useEditor.getState().setShowGrid(!useEditor.getState().showGrid),
   toggleSnap: () => useEditor.getState().setSnap(!useEditor.getState().snap),
@@ -153,6 +156,7 @@ const APP: Record<AppAction, () => void> = {
   generateIcon: () => openIconDialog(),
   providerSettings: () => openProviderSettings(),
   generalSettings: () => openGeneralSettings(),
+  toggleTheme: () => toggleTheme(),
   shortcuts: () => useEditor.setState({ shortcutsOpen: true }),
 };
 

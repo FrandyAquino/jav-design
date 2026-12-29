@@ -111,6 +111,7 @@ export function shortcutCatalog(mac: boolean) {
       title: "Vista",
       items: [
         ["Zoom", [gesture(`${mod} + rueda`, "Meta"), "Meta+Plus", "Meta+Minus"]],
+        ["Zoom al 100 %", ["Meta+0", "Shift+0"], "Tamaño real, como en el navegador"],
         ["Ajustar a pantalla · a la selección", ["Shift+1", "Shift+2"]],
         ["Desplazar un frame sin salir de diseño", [gesture(`${alt} + rueda`, "Alt")]],
         ["Reglas y guías (arrastra desde una regla)", ["Shift+R"]],
