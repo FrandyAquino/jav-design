@@ -18,10 +18,11 @@ test("El catálogo inicial de Pen cubre todas las letras reales de herramienta y
   assert.equal(full.total, 81);
   const tools = main.groups[0]!.items;
   const keys = highlightedKeys(tools, findShortcuts(main, ""));
-  // Letras reales de herramienta: las del registro (`core/keyboard`), sin modificadores.
+  // Letras reales de herramienta: las del registro (`core/keyboard`), sin modificadores; Espacio también sale de ahí
+  // (`canvas.panHold`, la mano temporal mantenida).
   const expected = KEYBOARD_COMMANDS.filter(c => c.group === "Herramientas").flatMap(c => c.keys.default)
     .flatMap(b => (b.kind === "chord" && !b.chord.shift ? [b.chord.key ?? b.chord.code!.replace("Key", "")] : []));
-  assert.deepEqual([...keys.keys()].sort(), [...expected, "Shift", "Space"].sort());
+  assert.deepEqual([...keys.keys()].sort(), [...expected, "Shift"].sort());
   assert.equal(keys.get("Shift"), "+L flecha");
   assert.equal(keys.get("Space"), "Mover lienzo");
   assert.ok(main.groups.every((group, i) => group.items.every(item => full.groups[i]!.items.includes(item))));
