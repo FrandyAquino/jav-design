@@ -6,7 +6,7 @@ import { isDeepPick } from "./deepSelect.ts";
 import { cancelGesture } from "./canvasPointerUp.ts";
 import { hasForegroundLayer, isTypingTarget } from "../../lib/keyboardScope.ts";
 import { isCanvasGestureCurrent } from "../../state/canvasGesture.ts";
-import { useKeyHold, useKeyRelease, useModeHotkeys } from "../../state/modeHotkeys.ts";
+import { keyTarget, useKeyHold, useKeyRelease, useModeHotkeys } from "../../state/modeHotkeys.ts";
 import { useEditor } from "../../state/store.ts";
 
 // Controles que Espacio debe poder activar: el lienzo no intercepta la tecla sobre ellos.
@@ -48,7 +48,7 @@ export function useCanvasKeys(ctlRef: RefObject<CanvasCtl | null>): { space: boo
   const space = useKeyHold({
     key: "canvas.panHold",
     // Fuera de campos, de los controles que Espacio activa y de las capas de interfaz.
-    accept: (e) => !hasForegroundLayer() && !isTypingTarget(e.target) && !activatable(e.target),
+    accept: (e) => !hasForegroundLayer() && !isTypingTarget(keyTarget(e)) && !activatable(keyTarget(e)),
     preventDefault: true,
   });
   // ⌥ es un modificador, no un comando: su estado lo leen las medidas, el cursor de Zoom y los gestos.
@@ -61,7 +61,7 @@ export function useCanvasKeys(ctlRef: RefObject<CanvasCtl | null>): { space: boo
       if (!ctl) return;
       // En un campo, ⌥ es del campo (caracteres especiales): no se mide.
       if (!held) updateMeasure(ctl, false);
-      else if (!isTypingTarget(e?.target ?? null)) updateMeasure(ctl, true);
+      else if (!e || !isTypingTarget(keyTarget(e))) updateMeasure(ctl, true);
     },
   });
 

@@ -51,6 +51,9 @@ export type PressOwners = Map<string, ModeScope | "widget">;
 
 const keyId = (e: Pick<KeyboardEvent, "code" | "key">): string => e.code || e.key;
 
+/** Destino real de la tecla (dentro de un shadow DOM, `event.target` es el anfitrión), como `commandCallback`. */
+export const keyTarget = (e: KeyboardEvent): EventTarget | null => e.composedPath?.()[0] ?? e.target;
+
 function consume(e: KeyboardEvent, immediate: boolean | undefined) {
   e.preventDefault();
   if (immediate) e.stopImmediatePropagation();
@@ -68,7 +71,7 @@ function* candidates(layers: readonly ModeLayer[], e: KeyboardEvent, platform: K
     for (const id of Object.keys(actions) as CommandId[]) {
       if (!matchesCommand(id, e, platform)) continue;
       if (layer.enabled && !layer.enabled(id)) continue;
-      if (keyboardCommand(id).typing === "block" && isTypingTarget(e.target)) continue;
+      if (keyboardCommand(id).typing === "block" && isTypingTarget(keyTarget(e))) continue;
       if (layer.guard?.(e, id)) continue;
       yield { layer, id, action: actions[id]! };
     }

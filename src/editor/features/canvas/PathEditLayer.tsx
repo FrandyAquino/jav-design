@@ -10,7 +10,7 @@ import { modeKeyBlocked } from "../../lib/editorKeyGates.ts";
 import { hasForegroundLayer, isTypingTarget } from "../../lib/keyboardScope.ts";
 import { sendOps } from "../../services/net.ts";
 import { deleteSelection } from "../../state/actions.ts";
-import { useKeyHold, useKeyRelease, useModeHotkeys } from "../../state/modeHotkeys.ts";
+import { keyTarget, useKeyHold, useKeyRelease, useModeHotkeys } from "../../state/modeHotkeys.ts";
 import { useEditor } from "../../state/store.ts";
 import { canEditPoints, enterPathEdit, exitPathEdit } from "../../state/vectorActions.ts";
 import { PathEditBar } from "./PathEditBar.tsx";
@@ -516,7 +516,7 @@ function PathEditSession({ id, viewportRef }: { id: string; viewportRef: RefObje
     (e) => (e.key.startsWith("Arrow") || e.key === "Meta" || e.key === "Control") && flushNudge(),
     (cause) => (cause === "unmount" || cause === "document" ? (nudgeRef.current = null) : flushNudge()),
   );
-  const space = useKeyHold({ key: "canvas.panHold", accept: (e) => !hasForegroundLayer() && !isTypingTarget(e.target) && !isControl(e.target) });
+  const space = useKeyHold({ key: "canvas.panHold", accept: (e) => !hasForegroundLayer() && !isTypingTarget(keyTarget(e)) && !isControl(keyTarget(e)) });
   useKeyHold({ key: (e) => e.key === "Alt", accept: () => !hasForegroundLayer(), releaseOnSystemKey: false, onChange: (held) => setAlt(held) });
 
   // Al salir (desmontar) no debe quedar una vista previa colgada de un gesto a medias.
