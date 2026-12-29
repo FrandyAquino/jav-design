@@ -1,5 +1,6 @@
 import { damagedNoticeKey, type DamagedNotice } from "../../core/model/damagedProject.ts";
 import { ActivityJournal } from "./activityJournal.ts";
+import { createActivityActors } from "./activityActor.ts";
 import type { CommitReceipt, JournalMessage } from "../../core/agents/activityJournal.ts";
 import type { TeamPresence, TeamState } from "../../core/agents/team.ts";
 import { EDITOR_SIGNATURE } from "../../core/agents/signature.ts";
@@ -294,7 +295,11 @@ export class EditorHub {
     this.broadcast({ type: "team:state", state, presence });
   }
 
+  /** Actor tipado de cada entrada de actividad (B2); se suscribe primero para leer el origen del commit. */
+  readonly activityActors: ReturnType<typeof createActivityActors>;
+
   constructor(private store: DocStore, private readonly listDocuments = () => store.list()) {
+    this.activityActors = createActivityActors(store);
     this.journal = this.newJournal();
     store.on("committed", (event: CommittedEvent) => this.committed(event));
     store.on("change", (id: string) => {
@@ -306,7 +311,7 @@ export class EditorHub {
     store.on("active", () => {
       this.journal = this.newJournal();
       this.proposals = new WeakMap();
-      if (store.activity) this.broadcast({ type: "activity:history", entries: store.activity.filter(e => e.docId === store.active) });
+      if (store.activity) this.broadcast({ type: "activity:history", entries: store.activity.filter(e => e.docId === store.active).map(e => this.activityActors.attach(e)) });
       for (const client of this.clients.values()) { client.session = undefined; client.docId = undefined; }
       for (const [ws, pending] of this.diagnosticCommits) this.diagnosticUnavailable(ws, pending.marker, "superseded");
       this.diagnosticCommits.clear();

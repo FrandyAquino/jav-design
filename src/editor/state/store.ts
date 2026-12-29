@@ -1,3 +1,4 @@
+import type { ActorKind } from "../../core/agents/activityActor.ts";
 import { useDrawing } from "./drawing.ts";
 import { create } from "zustand";
 import type { DocumentSaveStatus, PresenceEntry } from "../../core/editorProtocol.ts";
@@ -74,6 +75,8 @@ export interface ActivityEntry {
   docId: string;
   /** Página donde ocurrió (si el cambio fue en una página concreta). */
   pageId?: string;
+  /** Tipo de actor decidido por el servidor según el origen (B2). Sin él, `unknown`: nunca se anuncia como agente. */
+  actor?: ActorKind;
 }
 
 export interface AgentPresence extends PresenceEntry {

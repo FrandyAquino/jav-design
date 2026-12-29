@@ -403,3 +403,20 @@ test("#24: dos avisos en la misma conexión se conservan juntos y se cierran por
   dismissDocNotice("recovered:sustituto");
   assert.deepEqual(useDocNotice.getState().notices, []);
 });
+
+test("B2: solo la actividad con actor `agent` destella; persona, sistema y entradas sin actor no", () => {
+  useEditor.setState({ flash: {}, activity: [] });
+  const entry = (id: number, agent: string, actor: string | undefined, node: string) =>
+    ({ id, at: new Date().toISOString(), agent, summary: "cambio", nodeIds: [node], docId: "d1", ...(actor ? { actor } : {}) });
+  socket().receive({ type: "activity", entry: entry(1, "Tú", "human", "h1") });
+  socket().receive({ type: "activity", entry: entry(2, "Persona: Claude", "human", "h2") });
+  socket().receive({ type: "activity", entry: entry(3, "Jav Design", "system", "s") });
+  socket().receive({ type: "activity", entry: entry(4, "Nova", undefined, "legacy") });
+  socket().receive({ type: "activity", entry: entry(5, "Persona: Ana", "agent", "a") });
+  assert.deepEqual(Object.keys(useEditor.getState().flash), ["a"]);
+  assert.equal(useEditor.getState().flash.a?.agent, "Persona: Ana");
+  assert.equal(useEditor.getState().activity.length, 5);
+  // Reconexión: el historial conserva el actor tipado tal cual.
+  socket().receive({ type: "activity:history", entries: [entry(6, "Persona: Claude", "human", "h3")] });
+  assert.equal(useEditor.getState().activity[0]?.actor, "human");
+});

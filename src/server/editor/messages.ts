@@ -42,6 +42,7 @@ import { handleApiProviderMessage } from "../agents/api/editorMessages.ts";
 import type { ProfileStore } from "../agents/api/profileStore.ts";
 import type { DocStore } from "../storage/documents.ts";
 import type { EditorHub } from "./hub.ts";
+import { asHuman } from "./activityActor.ts";
 
 export type EditorMessage =
   | {type:"screenshot:stage";reqId:number;stage:string}
@@ -230,6 +231,11 @@ export type AssetsWs = Pick<AssetsRpc, "status" | "generateImage" | "stockSearch
 
 /** Lo que hace el editor pasa por el mismo RPC que los agentes, firmado como la persona. */
 const USER = EDITOR_SIGNATURE;
+/**
+ * Mensajes que confirman ediciones de la persona (B2): su actividad sale con actor `human` aunque la firma visible
+ * sea «Persona: …». Ninguno lanza agentes (heredarían el contexto). Lo demás conserva su origen.
+ */
+const HUMAN_COMMITS: ReadonlySet<string> = new Set(["ops", "pen:paste", "pen:images", "kit", "undo", "redo", "variables", "fonts", "doc:import", "web:import"]);
 
 
 const PICK_ACTION_MESSAGE = 'acción desconocida: usa "archive" (archivar) o "delete" (borrar)';
@@ -689,9 +695,9 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
       }
       return;
     }
-    if (!isEditorDocumentEdit(msg.type, msg as Record<string, unknown>)) return dispatch(ws, msg);
+    if (!isEditorDocumentEdit(msg.type, msg as Record<string, unknown>)) return HUMAN_COMMITS.has(msg.type) ? asHuman(() => dispatch(ws, msg)) : dispatch(ws, msg);
     const state = editsFor(ws);
-    const work = dispatch(ws, msg, state).catch(err => { state.failed = true; throw err; });
+    const work = (HUMAN_COMMITS.has(msg.type) ? asHuman(() => dispatch(ws, msg, state)) : dispatch(ws, msg, state)).catch(err => { state.failed = true; throw err; });
     state.pending.add(work);
     try { return await work; } finally { state.pending.delete(work); }
   };

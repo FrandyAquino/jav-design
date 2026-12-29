@@ -439,7 +439,7 @@ const plugins = await createPluginsRpc({ store, exclusive: docLocks, batch: base
 const homeSystems = createHomeSystemMessages({ store, libraries, exclusive: docLocks, randomId, inUse: busyOf });
 const onEditorMessage = createEditorMessageHandler({ hub, rpc: baseRpc, teams: teamsRpc, store, agents, launcher, skills: skillStore, checkpoints, web: webRpc, assets, assetSettings, documents, versions, apiProfiles, share: shareRpc, plugins, branches, registries, capture: captureMessages, mcpRegistration, homeSystems });
 
-store.on("activity", (entry) => { if (entry.docId === store.active) hub.broadcast({ type: "activity", entry }); });
+store.on("activity", (entry) => { if (entry.docId === store.active) hub.broadcast({ type: "activity", entry: hub.activityActors.attach(entry) }); });
 store.on("history", (docId: string) => hub.broadcast({ type: "history:changed", docId }));
 // Página activa cambiada (editor, deshacer que la quita…). `id` es el documento.
 store.on("page", (docId: string, page: string) => hub.broadcastPage(docId, page));
@@ -506,7 +506,7 @@ wss.on("connection", (ws, req) => {
   if (!ide && hub.isNativeEditor(ws) && desktopDocuments.available()) {
     ws.send(JSON.stringify({ type: "doc:native-files", available: true }));
   }
-  ws.send(JSON.stringify({ type: "activity:history", entries: store.activity.filter(e => e.docId === store.active) }));
+  ws.send(JSON.stringify({ type: "activity:history", entries: store.activity.filter(e => e.docId === store.active).map(e => hub.activityActors.attach(e)) }));
   hub.threadUpdates.initial(ws, { providers: agents.providers(), capabilities: CAPABILITIES, threads: agents.list() });
   for (const state of teams.list()) {
     ws.send(JSON.stringify({ type: "team:state", state, presence: teams.presence(state) }));
