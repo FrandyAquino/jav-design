@@ -173,3 +173,14 @@ test("jav check: si se omiten capas de un hallazgo se declara el recorte y los i
   const bin = spawnSync(process.execPath, [resolve("bin/jav.mjs"), "check", p, "--json"], { encoding: "utf8" });
   assert.equal(JSON.parse(bin.stdout).truncated, true);
 });
+
+test("jav check: un nombre de documento acortado se declara", () => {
+  const doc = clean();
+  doc.name = "N".repeat(200);
+  const bytes = Buffer.from(JSON.stringify(doc));
+  const r = checkBytes(bytes, sha256(bytes));
+  assert.equal(r.document?.name.length, 80);
+  assert.equal(r.document?.nameTruncated, true);
+  const short = Buffer.from(JSON.stringify(clean()));
+  assert.equal(checkBytes(short, sha256(short)).document?.nameTruncated, undefined);
+});

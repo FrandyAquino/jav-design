@@ -48,7 +48,8 @@ El arnés `scripts/benchmark/desktopSession.ts` espera a que la carga inicial de
   escribe, ejecuta capas de código o plugins ni sigue recursos. Los errores de validación son diagnósticos cerrados, sin claves
   ni valores del documento. El JSON es determinista: `reportVersion`, `rulesVersion`, sha256 y `unchanged`, sin rutas ni reloj.
   Pesa ≤ 256 KiB, con ≤ 200 hallazgos acotados campo a campo. Las capas que no caben se omiten (los ids incluidos son exactos) y
-  `omittedNodeIds` las cuenta. Si se omite o corta cualquier dato, `truncated: true`. Salida 0 si es válido y no tiene errores,
+  `omittedNodeIds` las cuenta. Si se omite o corta cualquier dato de un hallazgo, `truncated: true`; un nombre de documento
+  acortado lleva `document.nameTruncated: true`. Salida 0 si es válido y no tiene errores,
   10 si tiene hallazgos de gravedad «error», 11 si es válido pero excede el presupuesto (`budget`), 3 si es ilegible, demasiado
   grande, demasiado anidado o no válido, 2 si hay un error de uso y 1 si falla la auditoría (`audit-failed`).
 - `extension/` y `server/ide/`: servidor aislado por documento, snapshot/recarga por IPC y ancestros exactos

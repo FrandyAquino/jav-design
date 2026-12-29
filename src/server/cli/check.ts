@@ -62,7 +62,7 @@ export interface CheckReport {
   file: { bytes: number; sha256: string; unchanged: boolean } | null;
   valid: boolean;
   problem?: { code: CheckProblem; message: string };
-  document?: { name: string; pages: number; nodes: number };
+  document?: { name: string; nameTruncated?: boolean; pages: number; nodes: number };
   summary?: DesignAudit["summary"];
   findings?: CheckFinding[];
   truncated?: boolean;
@@ -124,7 +124,10 @@ export function checkBytes(bytes: Uint8Array, sha256: string): CheckReport {
   }
   let nodes = 0;
   for (const page of doc.pages) walk(page.children, () => { nodes++; });
-  const document = { name: oneLine(typeof doc.name === "string" ? doc.name : "", 80), pages: doc.pages.length, nodes };
+  const rawName = typeof doc.name === "string" ? doc.name : "";
+  const name = oneLine(rawName, 80);
+  // `nameTruncated` declara que el nombre se acortó (más de 80 caracteres o espacios/controles normalizados).
+  const document = { name, ...(name !== rawName ? { nameTruncated: true } : {}), pages: doc.pages.length, nodes };
   if (nodes > MAX_CHECK_NODES || Object.keys(doc.variables ?? {}).length > MAX_CHECK_VARIABLES) {
     return { ok: false, exitCode: CHECK_EXIT.notAudited, ...base(), file, valid: true, document,
       problem: { code: "budget", message: `documento válido; sin auditar: pasa de ${MAX_CHECK_NODES} capas o ${MAX_CHECK_VARIABLES} variables` } };
