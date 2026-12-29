@@ -11,7 +11,7 @@ import styles from "./Home.module.css";
 
 export function HomeSidebar({ view, loading, projects, count, today, change, open, shortcuts, settings, connected, busy, folder, importFiles }: {
   view: HomeView; loading: boolean; projects: HomeDocument[]; count: number; today: number; change: (view: HomeView) => void;
-  open: (id: string) => void; shortcuts: () => void; settings: () => void; connected: boolean; busy: boolean; folder?: string; importFiles: () => void;
+  open: (id: string) => void; shortcuts: () => void; settings: (from: HTMLElement) => void; connected: boolean; busy: boolean; folder?: string; importFiles: () => void;
 }) {
   const [expanded, setExpanded] = useState(true);
   const pieces = Math.min(12, count);
@@ -35,7 +35,7 @@ export function HomeSidebar({ view, loading, projects, count, today, change, ope
         {close => <div className="grid w-64 gap-3 p-3 text-xs"><strong>Nuevo en Inicio</strong><p>Explora tus proyectos por fecha de guardado. Muévete con las flechas y pulsa Intro para abrir la selección.</p><p>Usa el menú de la vista previa para fijar proyectos en la barra lateral.</p><button className="jav-action rounded-md p-2" onClick={close}>Entendido</button></div>}
       </Popover>
     </nav>
-    <button className={styles.settings} disabled={busy} onClick={settings}><Settings />Ajustes</button>
+    <button className={styles.settings} data-jav-home-settings="" disabled={busy} onClick={event => settings(event.currentTarget)}><Settings />Ajustes</button>
     <div className={styles.storage}>
       <div><HardDrive size={16} /><div><strong>Espacio local</strong>{folder || "En este equipo"}</div>
         <button title="Ver proyectos locales" aria-label="Ver proyectos locales" onClick={() => change("projects")} disabled={busy}><FolderOpen size={14} /></button>

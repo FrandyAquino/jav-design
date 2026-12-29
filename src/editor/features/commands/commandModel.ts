@@ -60,6 +60,7 @@ export type AppAction =
   | "generateIcon"
   | "providerSettings"
   | "generalSettings"
+  | "toggleTheme"
   | "shortcuts";
 
 export type CommandRun =
@@ -119,6 +120,8 @@ export interface CommandContext {
   webBlocked: string | null;
   /** «Capturar web…» (spec 066): sin conexión o con una captura en curso. */
   captureBlocked: string | null;
+  /** Tema aplicado del editor: la etiqueta del cambio directo nombra el destino. Sin él, Claro. */
+  theme?: "light" | "dark";
 }
 
 /** Herramientas de la barra inferior (mismos nombres y teclas que `Toolbar.tsx` y `useShortcuts`). */
@@ -347,7 +350,10 @@ export function buildCommands(ctx: CommandContext): Command[] {
     run: { kind: "tab", tab: t.tab },
   }));
   // Preferencias locales del navegador: no dependen del documento ni del servidor.
-  const settings: Command[] = [{ id: "app:generalSettings", label: GENERAL_SETTINGS_MENU_LABEL, group: "Ajustes", keywords: "preferencias configuración tema claro oscuro apariencia animaciones movimiento reducir zoom invertir rueda flechas paso mover", run: { kind: "app", action: "generalSettings" } }];
+  const settings: Command[] = [
+    { id: "app:toggleTheme", label: ctx.theme === "dark" ? "Cambiar a tema claro" : "Cambiar a tema oscuro", group: "Ajustes", keywords: "tema claro oscuro apariencia modo noche día luz", run: { kind: "app", action: "toggleTheme" } },
+    { id: "app:generalSettings", label: GENERAL_SETTINGS_MENU_LABEL, group: "Ajustes", keywords: "preferencias configuración tema claro oscuro apariencia animaciones movimiento reducir zoom invertir rueda flechas paso mover", run: { kind: "app", action: "generalSettings" } },
+  ];
   const help: Command[] = [{ id: "app:shortcuts", label: "Atajos de teclado", group: "Ayuda", keys: "?", keywords: "teclas ayuda combinaciones", run: { kind: "app", action: "shortcuts" } }];
   return [...history, ...selectionCommands(ctx), ...editTextCommands(ctx), ...tools, ...viewCommands(ctx), ...tabs, ...documentCommands(ctx), ...exportCommands(ctx), ...assetCommands(ctx), ...settings, ...help];
 }

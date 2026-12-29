@@ -8,6 +8,7 @@ import { useEditor } from "../../state/store.ts";
 import { NewDocumentButton } from "../documents/NewDocument.tsx";
 import { Button } from "../../ui/arc/button/button.tsx";
 import { openGeneralSettings } from "../../state/editorPreferences.ts";
+import { ThemeToggle } from "../../ui/ThemeToggle.tsx";
 import { startPresentation } from "../../state/presentation.ts";
 import { HomePanels, HomeSidebar } from "./HomePanels.tsx";
 import { calendarDay, savedLabel, timelineItems, timelineWindow, type Range } from "./timelineModel.ts";
@@ -369,7 +370,6 @@ export default function Home({ onClose, onOpenLibraries }: { onClose: () => void
     : `Ningún proyecto coincide con «${term}»`
     : preparing ? "Abriendo el nuevo proyecto…" : loading ? "Leyendo los proyectos guardados en este equipo…" : welcome ? "Crea tu primer proyecto · Jav Starter está en Todos los proyectos" : empty ? "Aún no hay proyectos en este equipo · crea uno o importa un archivo .jav"
     : count + " en este equipo" + (latest ? " · el último lo guardaste " + savedLabel(latest.updatedAt, today).replace(", ", " a las ").toLowerCase() : "");
-  const leave = (action: () => void) => { onClose(); requestAnimationFrame(action); };
   return <div ref={root} role="dialog" aria-modal="true" aria-labelledby="jav-home-title" data-jav-home="" onKeyDown={onKeyDown} data-sidebar={!collapsed} className={`${styles.root} ${workspace.theme}`}
     onDragOver={event => { event.preventDefault(); event.stopPropagation(); }}
     onDrop={event => {
@@ -380,12 +380,14 @@ export default function Home({ onClose, onOpenLibraries }: { onClose: () => void
       }
     }}>
     {!collapsed && <HomeSidebar view={view} loading={loading} projects={pinned} count={documents.length} today={today} change={changeView} open={open}
-      shortcuts={() => useEditor.setState({ shortcutsOpen: true })} settings={() => leave(() => openGeneralSettings())}
+      shortcuts={() => useEditor.setState({ shortcutsOpen: true })} settings={from => openGeneralSettings(from)}
       connected={connected} busy={busy && !uncertain} folder={summary.summary?.folder} importFiles={importFiles} />}
     <div className={styles.workspace} data-empty-search={lookup.empty}>
       <header className={`jav-home-titlebar ${styles.titlebar}`} data-collapsed={collapsed}>
         <button aria-label={collapsed ? "Mostrar barra lateral" : "Ocultar barra lateral"} aria-expanded={!collapsed} onClick={() => setCollapsed(value => !value)}><PanelLeft size={16} /></button>
         <span>Mi espacio de diseño</span><span>/</span><span>{COPY[view].title}</span>
+        {/* #48: el tema cambia sin salir de Inicio; es la misma preferencia que la cabecera y Ajustes. */}
+        <ThemeToggle className={styles.themeToggle} />
         {hasDocument && <button disabled={!!creating || projectCreating || preparing || duplicating || systemBusy} onClick={onClose}><ArrowLeft size={16} />Volver al editor<kbd>Esc</kbd></button>}
       </header>
       <main ref={main} className={styles.main} inert={lookup.palette}>

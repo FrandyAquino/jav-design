@@ -145,6 +145,24 @@ try {
   await check("document.querySelectorAll('[data-home-document]').length===0&&document.querySelector('[data-jav-home] [role=status]')?.textContent.length>0", "Search has an honest empty state");
   await input('[data-jav-home] input[aria-label="Buscar documentos"]', "Alfa");
   await check("document.querySelectorAll('[data-home-document]').length===1", "Project search filters real document names");
+  // #48: tema y Ajustes desde Inicio sin cerrarlo; la vista, la búsqueda y la barra lateral siguen ahí.
+  const homeKept = `!!document.querySelector('[data-jav-home]')&&document.querySelector('#jav-home-title')?.textContent==='Todos los proyectos'&&document.querySelector('[data-jav-home] input[aria-label="Buscar documentos"]').value==='Alfa'&&document.querySelectorAll('[data-home-document]').length===1&&document.querySelector('[data-jav-home]').dataset.sidebar==='true'`;
+  const themeNow = await p.evaluate<string>("document.body.dataset.javTheme");
+  await shot(`home-${themeNow}`);
+  await click("[data-jav-home] [data-jav-theme-toggle]");
+  const themeNext = themeNow === "dark" ? "light" : "dark";
+  await wait(`document.body.dataset.javTheme===${JSON.stringify(themeNext)}&&!document.documentElement.dataset.javThemeReveal`);
+  await check(`JSON.parse(localStorage.getItem('jav.editorPrefs')||'{}').theme===${JSON.stringify(themeNext)}`, "El tema de Inicio escribe la misma preferencia que la cabecera");
+  await check(homeKept, "Cambiar el tema en Inicio conserva vista, búsqueda y barra lateral");
+  await shot(`home-${themeNext}`);
+  await click("[data-jav-home] [data-jav-home-settings]");
+  await wait("!!document.querySelector('[data-jav-general-settings]')");
+  await check(homeKept, "Ajustes se abre encima de Inicio sin cerrarlo");
+  await key("Escape");
+  await wait("!document.querySelector('[data-jav-general-settings]')");
+  await check(`${homeKept}&&document.activeElement===document.querySelector('[data-jav-home] [data-jav-home-settings]')`, "Al cerrar Ajustes, el foco vuelve al botón Ajustes de Inicio");
+  await click("[data-jav-home] [data-jav-theme-toggle]");
+  await wait(`document.body.dataset.javTheme===${JSON.stringify(themeNow)}&&!document.documentElement.dataset.javThemeReveal`);
   await openProject("project-a");
   await wait("!document.querySelector('[data-jav-home]')");
   await check("window.__workspaceDoc.id==='project-a'", "Project opens only on authoritative document identity");

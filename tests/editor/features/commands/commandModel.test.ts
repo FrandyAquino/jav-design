@@ -518,3 +518,18 @@ test("⌘K «100» o «tamaño real» encuentra «Zoom al 100 %», con ⌘0 y el
   const fit = buildCommands(ctx({ doc: null })).find((c) => c.id === "app:fit");
   assert.equal(buildCommands(ctx({ doc: null })).find((c) => c.id === "app:zoom100")?.disabled, fit?.disabled);
 });
+
+test("⌘K «tema», «claro» u «oscuro» encuentra el cambio directo de tema, con la etiqueta del destino (#48)", () => {
+  for (const [theme, label] of [["light", "Cambiar a tema oscuro"], ["dark", "Cambiar a tema claro"]] as const) {
+    const list = buildCommands(ctx({ theme, doc: null, connected: false }));
+    const cmd = byId(list, "app:toggleTheme");
+    assert.ok(cmd, theme);
+    assert.equal(cmd.label, label);
+    assert.equal(cmd.group, "Ajustes");
+    assert.equal(cmd.disabled, undefined, "preferencia local: sin documento ni conexión también");
+    assert.deepEqual(cmd.run, { kind: "app", action: "toggleTheme" });
+    for (const query of ["tema", "claro", "oscuro", "tema oscuro"]) {
+      assert.equal(searchCommands(list, query)[0]?.id, "app:toggleTheme", `${theme} · «${query}»`);
+    }
+  }
+});
