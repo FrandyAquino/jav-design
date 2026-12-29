@@ -16,6 +16,8 @@ La vista inicial de Pen `c0S3Ar` agrupa 29 acciones. El botón de teclado altern
 
 Verificación con `tests/editor/features/shortcuts/shortcutModel.test.ts` y `node --import tsx scripts/check-shortcuts.ts` después de compilar. El segundo usa un perfil y documentos aislados, comprueba las medidas de los seis frames, el foco, los mensajes de red y el tiempo entre la entrada y el cambio de DOM.
 
+Zoom (#50): ⌘0/Ctrl+0 y ⇧0 van al 100 %, como el tamaño real del navegador; ⇧1 encuadra y ⇧2 ajusta a la selección. El número del control del lienzo, la paleta («Zoom al 100 %») y los atajos usan la misma acción `zoomTo100` (`state/actions.ts`) y `zoomShortcut` (`canvas/canvasShortcuts.ts`). En «Más acciones», la entrada se llama «Ajustar a pantalla» y muestra el zoom actual como dato secundario fuera del nombre accesible: ninguna etiqueta «Zoom N %» encuadra.
+
 El signo final de `Ctrl++` y `⌘+` identifica la tecla de acercar. Estas combinaciones y sus equivalentes de alejar consultan la entrada Zoom de Vista incluso desde el catálogo reducido.
 
 ## Lienzo vacío y estado del archivo

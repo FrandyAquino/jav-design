@@ -505,3 +505,16 @@ test("si el nombre habla de lo seleccionado o lleva un complemento, «capa» sí
   assert.equal(crop?.id, "menu:crop");
   assert.match(crop!.disabled!, /imagen/);
 });
+
+test("⌘K «100» o «tamaño real» encuentra «Zoom al 100 %», con ⌘0 y el motivo de Vista sin documento (#50)", () => {
+  const zoom = buildCommands(ctx()).find((c) => c.id === "app:zoom100");
+  assert.ok(zoom, "existe el comando");
+  assert.equal(zoom.label, "Zoom al 100 %");
+  assert.equal(zoom.group, "Vista");
+  assert.equal(zoom.keys, "Meta+0");
+  assert.equal(zoom.disabled, undefined);
+  assert.match(`${zoom.label} ${zoom.keywords}`, /100/);
+  assert.match(zoom.keywords ?? "", /tamaño real/);
+  const fit = buildCommands(ctx({ doc: null })).find((c) => c.id === "app:fit");
+  assert.equal(buildCommands(ctx({ doc: null })).find((c) => c.id === "app:zoom100")?.disabled, fit?.disabled);
+});

@@ -240,7 +240,7 @@ try {
   for (const [category, labels] of [
     ["Diseñar", ["Herramientas IA", "Motion", "Jugar prototipo"]],
     ["Documento", ["Nuevo documento", "Historial y versiones", "Compartir snapshot"]],
-    ["Vista y edición", ["Deshacer", "Rehacer", "Ocultar paneles", "Zoom"]],
+    ["Vista y edición", ["Deshacer", "Rehacer", "Ocultar paneles", "Ajustar a pantalla"]],
     ["Colaboración", ["Ramas", "Personas", "Plugins"]],
     ["Ajustes", ["Ajustes generales", "Proveedores de imágenes", "Atajos de teclado"]],
   ] as const) {

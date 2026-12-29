@@ -26,6 +26,7 @@ export type AppAction =
   | "zoomIn"
   | "zoomOut"
   | "fit"
+  | "zoom100"
   | "togglePanels"
   | "toggleGrid"
   | "toggleSnap"
@@ -259,6 +260,7 @@ function viewCommands(ctx: CommandContext): Command[] {
   return [
     { id: "app:zoomIn", label: "Acercar", group: "Vista", keys: "Meta+Plus", keywords: "zoom ampliar más", disabled: noDoc, run: { kind: "app", action: "zoomIn" } },
     { id: "app:zoomOut", label: "Alejar", group: "Vista", keys: "Meta+Minus", keywords: "zoom reducir menos", disabled: noDoc, run: { kind: "app", action: "zoomOut" } },
+    { id: "app:zoom100", label: "Zoom al 100 %", group: "Vista", keys: "Meta+0", keywords: "zoom tamaño real restablecer cien 100% actual", disabled: noDoc, run: { kind: "app", action: "zoom100" } },
     { id: "app:fit", label: "Ajustar a pantalla", group: "Vista", keys: "Shift+1", keywords: "zoom encuadrar todo", disabled: noDoc, run: { kind: "app", action: "fit" } },
     { id: "app:togglePanels", label: ctx.panels ? "Ocultar paneles" : "Mostrar paneles", group: "Vista", keys: "Meta+\\", keywords: "capas inspector barra lateral", run: { kind: "app", action: "togglePanels" } },
     { id: "app:toggleGrid", label: ctx.showGrid ? "Ocultar cuadrícula de puntos" : "Mostrar cuadrícula de puntos", group: "Vista", keywords: "rejilla grid", run: { kind: "app", action: "toggleGrid" } },

@@ -5,7 +5,7 @@ import { parentIdOf } from "../../lib/dom.ts";
 import { isIdeCanvas } from "../../lib/ide.ts";
 import { slidesOf } from "../../lib/slides.ts";
 import { openDocument, redo, undo } from "../../services/net.ts";
-import { selectAll, zoomStep } from "../../state/actions.ts";
+import { selectAll, zoomStep, zoomTo100 } from "../../state/actions.ts";
 import { clearPageGuides, togglePixelSnap, toggleRulers } from "../../state/canvasAidsActions.ts";
 import { busySlots, ensureAssetStatus, getAssets, openGenerateImage, openIconDialog, openProviderSettings, openStockPhotos } from "../../state/assets.ts";
 import { openGeneralSettings } from "../../state/editorPreferences.ts";
@@ -118,6 +118,7 @@ const APP: Record<AppAction, () => void> = {
   zoomIn: () => zoomStep(false),
   zoomOut: () => zoomStep(true),
   fit: () => useEditor.getState().requestFit(),
+  zoom100: () => zoomTo100(),
   togglePanels: () => useEditor.getState().togglePanels(),
   toggleGrid: () => useEditor.getState().setShowGrid(!useEditor.getState().showGrid),
   toggleSnap: () => useEditor.getState().setSnap(!useEditor.getState().snap),

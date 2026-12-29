@@ -9,5 +9,23 @@ import type { KeyLike } from "./interactKeys.ts";
 export const isPixelSnapShortcut = (e: KeyLike): boolean =>
   (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key === "'" || e.code === "Quote");
 
+/**
+ * Zoom por teclado (#50). ⌘0/Ctrl+0 es el tamaño real, como en el navegador; ⇧0 es el mismo 100 % sin modificador
+ * (por código: con ⇧ la tecla cambia según la distribución) y ⇧1 encuadra todo.
+ */
+export function zoomShortcut(e: KeyLike): "in" | "out" | "actual" | "fit" | null {
+  const mod = e.metaKey || e.ctrlKey;
+  if (e.altKey) return null;
+  if (mod) {
+    if (e.key === "=" || e.key === "+") return "in";
+    if (e.key === "-") return "out";
+    if (e.key === "0" && !e.shiftKey) return "actual";
+    return null;
+  }
+  if (e.shiftKey && e.code === "Digit0") return "actual";
+  if (e.shiftKey && e.code === "Digit1") return "fit";
+  return null;
+}
+
 /** ⇧R: reglas y guías. Sin ⌘/Ctrl ni ⌥ (⇧⌘R recarga en el navegador). */
 export const isRulersShortcut = (e: KeyLike): boolean => e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && e.code === "KeyR";
