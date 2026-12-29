@@ -202,3 +202,22 @@ test("tras web:cancel, un web:import inmediato del mismo socket no responde «en
     { type: "web:imported", ref: "r2", ok: true, ...RESULT },
   ]);
 });
+
+test("#21: web:cancel después del commit no oculta el resultado: llega el éxito definitivo", async () => {
+  let release: () => void = () => {};
+  const web: Pick<WebRpc, "runWebImport"> = {
+    async runWebImport(_input, hooks = {}) {
+      hooks.onStep?.("insert");
+      await new Promise<void>((r) => (release = r)); // el lote ya está confirmado: abortar no lo deshace
+      return RESULT;
+    },
+  };
+  const handle = make(web);
+  const a = socket();
+  const done = handle(a.ws, importMsg());
+  await tick();
+  await handle(a.ws, { type: "web:cancel", ref: "r1" } as EditorMessage);
+  release();
+  await done;
+  assert.deepEqual(a.sent.filter((m) => m.type === "web:imported"), [{ type: "web:imported", ref: "r1", ok: true, ...RESULT }]);
+});

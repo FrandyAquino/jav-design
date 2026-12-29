@@ -346,7 +346,7 @@ Accesibilidad: diálogo `role="dialog" aria-modal="true" aria-labelledby`, foco 
 | Cancelada | Vuelve a lleno; aviso «Importación cancelada». |
 | Error del servidor | Lleno + bloque `role="alert"` 12 px `text-danger` con el motivo completo (hasta 3 líneas, `break-words`). |
 | Éxito | Diálogo cerrado, frame seleccionado y encuadrado, aviso. |
-| Sin conexión durante la importación | Error «se perdió la conexión con el servidor; la importación se canceló» (el servidor cancela al cerrarse el socket). |
+| Sin conexión durante la importación | Resultado incierto: «Se perdió la conexión antes de saber si la web se importó. Revisa el documento antes de volver a importarla.» (#21; el servidor cancela al cerrarse el socket, pero pudo haber confirmado ya). |
 | Desbordado | URL muy larga: el campo hace scroll horizontal (nativo); errores largos envuelven. |
 | Ancho mínimo | Diálogo `w-[min(440px,100%)]` en `p-4`: a 360 px de ventana los segmentados de dispositivo pasan a solo el nombre («Escritorio», «Tablet», «Móvil») con el ancho en `data-tip` (contenedor `@container`, umbral 400 px). |
 | Reduced motion | Sin `animate-pop-in`/`fade-in` (`motion-reduce:animate-none`); el spinner se mantiene (jav-motion lo permite). |

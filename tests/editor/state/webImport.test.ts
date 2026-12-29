@@ -205,17 +205,25 @@ test("flujo con servidor: problema local sin enviar, progreso, cancelar, error y
   assert.equal(getWebImport().step, "load");
   ws.reply({ type: "web:progress", ref: first.ref, step: "<script>" });
   assert.equal(getWebImport().step, "load");
+  // Cancelar (#21): se pide al servidor y se espera su respuesta definitiva antes de anunciar nada.
   cancelWebImport();
   s = getWebImport();
+  assert.equal(s.phase, "running");
+  assert.equal(s.canceling, true);
+  assert.deepEqual(out()[1], { type: "web:cancel", ref: first.ref });
+  assert.equal(useToasts.getState().toasts.find((x) => x.group === WEB_IMPORT_TOAST_GROUP), undefined);
+  assert.equal(submitWebImport(), false, "mientras se cancela no se puede repetir");
+  cancelWebImport();
+  assert.equal(out().length, 2, "un segundo Cancelar no manda otro web:cancel");
+  // El servidor confirma la cancelación anterior al commit: ahora sí, idle y aviso.
+  ws.reply({ type: "web:imported", ref: first.ref, ok: false, error: "Importación cancelada", code: "canceled" });
+  await tick();
+  s = getWebImport();
   assert.equal(s.phase, "idle");
+  assert.equal(s.canceling, false);
   assert.equal(s.open, true);
   assert.equal(s.error, null);
-  assert.deepEqual(out()[1], { type: "web:cancel", ref: first.ref });
   assert.equal(useToasts.getState().toasts.find((x) => x.group === WEB_IMPORT_TOAST_GROUP)?.message, WEB_IMPORT_CANCELED_TOAST);
-  // La respuesta tardía de la cancelada no cambia nada.
-  ws.reply({ type: "web:imported", ref: first.ref, ok: false, error: "importación cancelada" });
-  await tick();
-  assert.equal(getWebImport().error, null);
 
   // Error del servidor: idle, abierto, motivo con el prefijo.
   assert.equal(submitWebImport(), true);
@@ -232,7 +240,9 @@ test("flujo con servidor: problema local sin enviar, progreso, cancelar, error y
   ws.readyState = 3;
   ws.onclose?.();
   await tick();
-  assert.equal(getWebImport().error, "No se pudo importar la web: se perdió la conexión con el servidor; la importación se canceló");
+  // #21: la respuesta se perdió; no se afirma que se canceló ni que falló.
+  assert.equal(getWebImport().error, "Se perdió la conexión antes de saber si la web se importó. Revisa el documento antes de volver a importarla.");
+  assert.equal(getWebImport().uncertain, true);
 
   // Éxito: cierra, aviso y, cuando el frame llega al documento, selección + encuadre.
   dispose();
@@ -257,4 +267,72 @@ test("flujo con servidor: problema local sin enviar, progreso, cancelar, error y
   assert.deepEqual(useEditor.getState().selection, ["web"]);
   assert.equal(useEditor.getState().fitRequest, fitBefore + 1);
   assert.equal(useEditor.getState().tool, "select");
+});
+
+test("#21: un éxito en tránsito tras Cancelar se enseña una vez y no se anuncia cancelación", async (t) => {
+  const g = globalThis as unknown as { WebSocket: unknown; location: unknown };
+  const saved = { ws: g.WebSocket, location: g.location };
+  g.WebSocket = FakeSocket;
+  g.location = { protocol: "http:", host: "127.0.0.1:4573", port: "4573" };
+  const dispose = connect();
+  t.after(() => {
+    dispose();
+    g.WebSocket = saved.ws;
+    g.location = saved.location;
+    resetWebImportForTests();
+  });
+  const ws = FakeSocket.last!;
+  ws.open();
+  resetWebImportForTests();
+  useToasts.setState({ toasts: [] });
+  const msgs = () => ws.sent.map((x) => JSON.parse(x) as { type: string; ref: string });
+  openWebImport();
+  setWebImportField({ url: "localhost:3000" });
+  assert.equal(submitWebImport(), true);
+  const ref = msgs().find((m) => m.type === "web:import")!.ref;
+  ws.reply({ type: "web:progress", ref, step: "insert" });
+  cancelWebImport();
+  // El servidor ya había confirmado el lote: su éxito llega después del web:cancel.
+  ws.reply({ type: "web:imported", ref, ok: true, id: "web", name: "localhost · Escritorio 1440", origin: "http://localhost:3000", nodes: 26, texts: 8, images: 0, warnings: [] });
+  await tick();
+  const s = getWebImport();
+  assert.equal(s.phase, "idle");
+  assert.equal(s.canceling, false);
+  assert.equal(s.open, false);
+  const toasts = useToasts.getState().toasts.filter((x) => x.group === WEB_IMPORT_TOAST_GROUP).map((x) => x.message);
+  assert.ok(!toasts.includes(WEB_IMPORT_CANCELED_TOAST));
+  assert.ok(toasts.some((m) => m.startsWith("Web importada")));
+  assert.equal(msgs().filter((m) => m.type === "web:import").length, 1);
+});
+
+test("#21: desconexión tras Cancelar → resultado incierto con aviso, nunca «cancelada»", async (t) => {
+  const g = globalThis as unknown as { WebSocket: unknown; location: unknown };
+  const saved = { ws: g.WebSocket, location: g.location };
+  g.WebSocket = FakeSocket;
+  g.location = { protocol: "http:", host: "127.0.0.1:4573", port: "4573" };
+  const dispose = connect();
+  t.after(() => {
+    dispose();
+    g.WebSocket = saved.ws;
+    g.location = saved.location;
+    resetWebImportForTests();
+  });
+  const ws = FakeSocket.last!;
+  ws.open();
+  resetWebImportForTests();
+  useToasts.setState({ toasts: [] });
+  openWebImport();
+  setWebImportField({ url: "localhost:3000" });
+  assert.equal(submitWebImport(), true);
+  cancelWebImport();
+  closeWebImport();
+  ws.readyState = 3;
+  ws.onclose?.();
+  await tick();
+  const s = getWebImport();
+  assert.equal(s.phase, "idle");
+  assert.equal(s.uncertain, true);
+  assert.match(s.error ?? "", /Revisa el documento antes de volver a importarla/);
+  const toasts = useToasts.getState().toasts.filter((x) => x.group === WEB_IMPORT_TOAST_GROUP).map((x) => x.message);
+  assert.deepEqual(toasts, [s.error]);
 });

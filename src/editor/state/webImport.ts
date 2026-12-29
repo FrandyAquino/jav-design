@@ -2,7 +2,7 @@ import { type WebImportStep } from "../../core/editorProtocol.ts";
 import { locate } from "../../core/model/tree.ts";
 import { WEB_DEVICES, type WebDevice } from "../../core/web/devices.ts";
 import { JAV_FIXED_PORTS, WebUrlError, normalizeUrlInput, parseWebUrl } from "../../core/web/urlPolicy.ts";
-import { WebImportCanceled, importWeb, type ImportWebResult } from "../services/net.ts";
+import { WebImportCanceled, WebImportUncertain, importWeb, type ImportWebResult } from "../services/net.ts";
 import { useEditor } from "./store.ts";
 import { pushToast } from "./toasts.ts";
 
@@ -18,6 +18,10 @@ export interface WebImportState {
   open: boolean;
   phase: "idle" | "running";
   step: WebImportStep | null;
+  /** Se pidió cancelar y se espera la respuesta definitiva del servidor (pudo haber insertado ya, #21). */
+  canceling: boolean;
+  /** El error es un resultado incierto: la web pudo importarse o no; hay que revisar el documento. */
+  uncertain: boolean;
   startedAt: number | null;
   /** Error del servidor (o de la conexión) ya listo para enseñar, con mayúscula inicial. */
   error: string | null;
@@ -34,6 +38,7 @@ export interface WebImportState {
 export const WEB_IMPORT_TOAST_GROUP = "web-import";
 export const WEB_IMPORT_EVENT = "jav:import-web";
 export const WEB_IMPORT_CANCELED_TOAST = "Importación cancelada";
+export const WEB_IMPORT_CANCELING = "Cancelando…";
 export const MAX_SELECTOR_CHARS = 200;
 export const SELECTOR_EMPTY = "Escribe el selector del elemento";
 export const SELECTOR_TOO_LONG = `El selector es demasiado largo (máx. ${MAX_SELECTOR_CHARS} caracteres)`;
@@ -134,6 +139,8 @@ let state: WebImportState = {
   open: false,
   phase: "idle",
   step: null,
+  canceling: false,
+  uncertain: false,
   startedAt: null,
   error: null,
   url: "",
@@ -187,7 +194,7 @@ export function closeWebImport(): void {
 
 export function setWebImportField(patch: Partial<Pick<WebImportState, "url" | "device" | "mode" | "selector">>): void {
   if (state.phase === "running") return;
-  set({ ...patch, error: null, ...(patch.url !== undefined ? { showProblem: false } : {}) });
+  set({ ...patch, error: null, uncertain: false, ...(patch.url !== undefined ? { showProblem: false } : {}) });
 }
 
 /** Al salir de «Dirección»: se muestra ya normalizada y, si hay problema, bajo el campo. */
@@ -197,14 +204,14 @@ export function normalizeWebImportUrl(): void {
   set({ url, showProblem: url.trim() !== "" });
 }
 
-/** Esc con la importación en curso: cancela y vuelve a «lleno» (otra Esc cierra). */
+/**
+ * Esc o «Cancelar» con la importación en curso: pide cancelar y espera el resultado definitivo (#21). El servidor
+ * pudo haber insertado ya las capas: hasta que responda no se anuncia nada ni se permite repetir.
+ */
 export function cancelWebImport(): void {
-  if (state.phase !== "running") return;
-  const current = job;
-  job = null;
-  current?.cancel();
-  set({ phase: "idle", step: null, startedAt: null, error: null });
-  pushToast({ message: WEB_IMPORT_CANCELED_TOAST, tone: "info", actions: [], duration: 4000, group: WEB_IMPORT_TOAST_GROUP });
+  if (state.phase !== "running" || state.canceling) return;
+  set({ canceling: true });
+  job?.cancel();
 }
 
 /**
@@ -225,20 +232,32 @@ export function submitWebImport(): boolean {
     if (job === handle) set({ step });
   });
   job = handle;
-  set({ url, phase: "running", step: "launch", startedAt: Date.now(), error: null, showProblem: false });
+  set({ url, phase: "running", step: "launch", canceling: false, uncertain: false, startedAt: Date.now(), error: null, showProblem: false });
   handle.promise.then(
     (result) => {
       if (job !== handle) return;
       job = null;
-      set({ phase: "idle", step: null, startedAt: null, open: false });
+      // Un éxito tras pedir cancelar también es un éxito: el frame ya existe (una vez) y se enseña.
+      set({ phase: "idle", step: null, canceling: false, startedAt: null, open: false });
       pushToast({ ...successToast(result), tone: "info", actions: [], group: WEB_IMPORT_TOAST_GROUP });
       revealWhenPresent(result.id);
     },
     (err: unknown) => {
-      if (err instanceof WebImportCanceled || job !== handle) return;
+      if (job !== handle) return;
       job = null;
+      if (err instanceof WebImportCanceled) {
+        set({ phase: "idle", step: null, canceling: false, startedAt: null, error: null });
+        pushToast({ message: WEB_IMPORT_CANCELED_TOAST, tone: "info", actions: [], duration: 4000, group: WEB_IMPORT_TOAST_GROUP });
+        return;
+      }
+      if (err instanceof WebImportUncertain) {
+        set({ phase: "idle", step: null, canceling: false, startedAt: null, error: err.message, uncertain: true });
+        // También con el diálogo cerrado: la persona debe revisar el documento antes de repetir.
+        pushToast({ message: err.message, tone: "info", actions: [], duration: 8000, group: WEB_IMPORT_TOAST_GROUP });
+        return;
+      }
       const reason = err instanceof Error && err.message ? err.message : String(err);
-      set({ phase: "idle", step: null, startedAt: null, error: webErrorText(reason) });
+      set({ phase: "idle", step: null, canceling: false, startedAt: null, error: webErrorText(reason) });
     },
   );
   return true;
@@ -283,6 +302,6 @@ export function deviceLabel(device: WebDevice): string {
 export function resetWebImportForTests(): void {
   job = null;
   opener = null;
-  state = { ...state, open: false, phase: "idle", step: null, startedAt: null, error: null, url: "", device: "desktop", mode: "page", selector: "", showProblem: false };
+  state = { ...state, open: false, phase: "idle", step: null, canceling: false, uncertain: false, startedAt: null, error: null, url: "", device: "desktop", mode: "page", selector: "", showProblem: false };
   listeners.forEach((fn) => fn());
 }

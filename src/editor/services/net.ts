@@ -592,11 +592,26 @@ export interface WebImportInput {
   selector?: string;
 }
 
-/** Rechazo de `importWeb` al cancelar desde el editor: no es un error que haya que enseñar. */
+/** El servidor confirmó que la importación se canceló antes de insertar nada: no es un error que haya que enseñar. */
 export class WebImportCanceled extends Error {
   constructor() {
     super("importación cancelada");
     this.name = "WebImportCanceled";
+  }
+}
+
+/**
+ * La respuesta definitiva no llegó (conexión perdida o sin respuesta a tiempo): el servidor pudo haber insertado
+ * las capas o no. Se enseña aparte para que la persona revise el documento antes de repetir (#21).
+ */
+export class WebImportUncertain extends Error {
+  constructor(cause: "lost" | "late") {
+    super(
+      cause === "lost"
+        ? "Se perdió la conexión antes de saber si la web se importó. Revisa el documento antes de volver a importarla."
+        : "El servidor no confirmó a tiempo si la web se importó. Revisa el documento antes de volver a importarla.",
+    );
+    this.name = "WebImportUncertain";
   }
 }
 
@@ -622,9 +637,10 @@ export function webResultOf(msg: Record<string, unknown>): ImportWebResult | nul
 }
 
 /**
- * `web:import` → `web:progress`* → `web:imported` (solo a este socket). `cancel()` manda `web:cancel` y rechaza
- * con `WebImportCanceled`; la respuesta que llegue después se ignora (ya no hay `ref` pendiente). Rechaza con
- * un Error cuyo `message` es el motivo: sin conexión, `ok:false` del servidor, 60 s o conexión perdida.
+ * `web:import` → `web:progress`* → `web:imported` (solo a este socket). `cancel()` solo manda `web:cancel`: la
+ * promesa sigue esperando el resultado definitivo, porque el servidor pudo haber confirmado ya el lote (#21). Se
+ * cierra con el éxito (aunque se pidiera cancelar), con `WebImportCanceled` si el servidor confirma la cancelación,
+ * con `WebImportUncertain` si se pierde la conexión o pasan 60 s, o con un Error con el motivo del servidor.
  */
 export function importWeb(input: WebImportInput, onStep: (step: WebImportStep) => void): { promise: Promise<ImportWebResult>; cancel(): void } {
   noteDocumentEdit("web:import");
@@ -639,8 +655,8 @@ export function importWeb(input: WebImportInput, onStep: (step: WebImportStep) =
       kind: "web",
       timeoutMs: WEB_IMPORT_CLIENT_TIMEOUT_MS,
       onTimeout: cancelOnServer,
-      late: () => new Error("el servidor no respondió a tiempo; la importación se canceló"),
-      lost: () => new Error("se perdió la conexión con el servidor; la importación se canceló"),
+      late: () => new WebImportUncertain("late"),
+      lost: () => new WebImportUncertain("lost"),
       data: onStep,
     },
     // Campo a campo: el servidor no acepta nada más (firma «Tú», página y documento son suyos).
@@ -650,9 +666,7 @@ export function importWeb(input: WebImportInput, onStep: (step: WebImportStep) =
   return {
     promise: started.promise,
     cancel: () => {
-      if (!requests.has(ref)) return;
-      cancelOnServer();
-      requests.settle(ref, { ok: false, error: new WebImportCanceled() });
+      if (requests.has(ref, "web")) cancelOnServer();
     },
   };
 }
@@ -1669,6 +1683,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
     case "web:imported": {
       const value = msg.ok ? webResultOf(msg) : null;
       if (value) requests.settle(msg.ref, { ok: true, value }, "web");
+      else if (msg.code === "canceled") requests.settle(msg.ref, { ok: false, error: new WebImportCanceled() }, "web");
       else requests.settle(msg.ref, { ok: false, error: new Error(typeof msg.error === "string" && msg.error ? msg.error : "el servidor no pudo importar la web") }, "web");
       return;
     }
