@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { locate } from "../../../core/model/tree.ts";
 import type { ChatAttachment } from "../../../core/agents/chat.ts";
 import type { JavStyle } from "../../../core/library/styles/types.ts";
-import { importWeb, uploadAttachment } from "../../services/net.ts";
+import { confirmDocumentRevision, documentSequence, importWeb, uploadAttachment } from "../../services/net.ts";
 import { withRequestDeadline } from "../../services/requestDeadline.ts";
 import { useEditor } from "../../state/store.ts";
 import { CommentsPanel } from "../comments/CommentsPanel.tsx";
@@ -50,14 +50,25 @@ export function CreativePanel({ docId, pageId, close, initialTab, reopen }: { do
   // Las copias preparadas pertenecen a esta selección. El informe no: lleva su propio alcance y antigüedad.
   const selectionKey = selection.join("\0");
   useEffect(() => { setPrepared(null); }, [selectionKey]);
-  useEffect(() => { if (!aside && audit?.lastTarget) dialog.current?.querySelector<HTMLElement>(`[data-audit-target="${CSS.escape(audit.lastTarget)}"]`)?.focus(); }, [aside]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Al volver: el destino visitado si sigue existiendo; si se borró, el título del informe y, en último caso, el diálogo.
+  const returnFocus = useRef(false);
+  useEffect(() => {
+    if (aside || !returnFocus.current) return;
+    returnFocus.current = false;
+    const root = dialog.current, last = audit?.lastTarget;
+    const target = last ? root?.querySelector<HTMLElement>(`[data-audit-target="${CSS.escape(last)}"]:not(:disabled)`) : null;
+    (target ?? root?.querySelector<HTMLElement>("#audit-results-title") ?? root)?.focus();
+  }, [aside]); // eslint-disable-line react-hooks/exhaustive-deps
   const analyze = (scopeIds: string[] | null) => void run(async () => {
-    const s = useEditor.getState();
-    const envelope = createEnvelope(s, scopeIds);
-    if (!envelope) throw new Error("No hay un documento abierto.");
-    const report = await rpc<DesignAudit>("auditDesign", envelope.scopeIds ? { ids: envelope.scopeIds } : {});
+    // Sin revisión confirmada el análisis sigue, pero el informe queda «sin verificar», nunca «actual».
+    const proof = await confirmDocumentRevision(docId).catch(() => null);
     check();
-    const accepted = acceptAudit(envelope, useEditor.getState());
+    const view = () => ({ ...useEditor.getState(), sequence: documentSequence() });
+    const envelope = createEnvelope(view(), scopeIds, proof);
+    if (!envelope) throw new Error("No hay un documento abierto.");
+    const report = await rpc<DesignAudit & { revision?: string }>("auditDesign", envelope.scopeIds ? { ids: envelope.scopeIds } : {});
+    check();
+    const accepted = acceptAudit(envelope, view(), report.revision);
     if (!accepted) throw new Error("Cambió el documento o la página durante el análisis; el resultado se ha descartado.");
     const next = { envelope: accepted, report, lastTarget: null };
     rememberAudit(next); setAudit(next);
@@ -66,7 +77,7 @@ export function CreativePanel({ docId, pageId, close, initialTab, reopen }: { do
   const navigate = (target: string) => {
     if (!audit || locked.current) return;
     const s = useEditor.getState();
-    const r = resolveTarget(audit.envelope, s, target);
+    const r = resolveTarget(audit.envelope, { ...s, sequence: documentSequence() }, target);
     if (r.status === "foreign") { setNotice("Este informe es de otro documento: vuelve a analizar."); return; }
     if (r.status === "missing") { setNotice(`La capa «${r.previousName}» ya no existe. No se busca otra con el mismo nombre; vuelve a analizar.`); return; }
     const next = { ...audit, lastTarget: target };
@@ -79,7 +90,7 @@ export function CreativePanel({ docId, pageId, close, initialTab, reopen }: { do
   };
   const back = () => {
     if (useEditor.getState().pageId !== pageId && reopen) { reopen("audit"); return; }
-    navigating.current = false; setAside(false);
+    navigating.current = false; returnFocus.current = true; setAside(false);
   };
   const check = () => { const s = useEditor.getState(); if (!alive.current || !s.connected || s.docId !== docId || s.pageId !== pageId) throw new Error("Cambió el destino. Vuelve a abrir Herramientas IA."); };
   const run = async (action: () => Promise<void>) => {

@@ -101,8 +101,18 @@ export function statesSprint12(ctx: S8Ctx): Record<string, S8State> {
     } },
     "s12-audit-actionable": { about: "U4: hallazgo → seleccionar y centrar capa, barra no modal, retorno de foco, desactualizado, borrado y repetir", timeout: 120000, run: async p => {
       const name = "s12-audit-actionable", docId = await seed(p);
-      await rpc("batch", { docId, ops: [{ op: "insert", parent: "s12-frame", node: { id: "s12-long", type: "text", name: "Largo", text: "Un texto muy largo que no cabe en una caja tan estrecha y baja", x: 400, y: 300, width: 40, height: 20, fontSize: 16, fill: "#000000" } }] });
-      await p.wait(300); await open(p, "Auditoría");
+      await rpc("batch", { docId, ops: [
+        { op: "insert", parent: "s12-frame", node: { id: "s12-long", type: "text", name: "Largo", text: "Un texto muy largo que no cabe en una caja tan estrecha y baja", x: 400, y: 300, width: 40, height: 20, fontSize: 16, fill: "#000000" } },
+        { op: "insert", node: { id: "s12-cmp", type: "frame", reusable: true, name: "Botón", x: 800, y: 0, width: 160, height: 48, fill: "#ffffff", children: [{ id: "s12-cmp-label", type: "text", name: "Etiqueta", text: "Comprar", x: 16, y: 12, width: 120, height: 24, fontSize: 14, fill: "#cfcfcf" }] } },
+        { op: "insert", parent: "s12-frame", node: { id: "s12-inst", type: "instance", ref: "s12-cmp", name: "Botón oferta", x: 400, y: 200 } },
+      ] });
+      await p.wait(300); await p.click('[data-layer-id="s12-frame"]'); await open(p, "Auditoría");
+      // R1: una revisión analizada distinta de la confirmada nunca se presenta como actual.
+      await p.eval(`(()=>{window.__u4Fetch=window.fetch;window.fetch=async(...a)=>{const r=await window.__u4Fetch(...a);if(String(a[0])==='/api/rpc'&&String(a[1]?.body).includes('"auditDesign"')){const j=await r.clone().json();j.result.revision='otra-revision';return new Response(JSON.stringify(j),{status:r.status,headers:{'Content-Type':'application/json'}});}return r;};})()`);
+      await p.clickText("Analizar diseño"); await until(p, () => p.eval<boolean>(`!!document.querySelector('[data-audit-freshness="unverified"]')`));
+      expect(name, await p.eval<boolean>(`document.body.textContent.includes("Sin verificar: el servidor analizó otra revisión")`), "revisión analizada distinta queda sin verificar");
+      await shotAs(p, "s12-audit-unverified");
+      await p.eval(`window.fetch=window.__u4Fetch;delete window.__u4Fetch`);
       await p.clickText("Analizar diseño"); await until(p, () => p.eval<boolean>(`!!document.querySelector('[data-audit-freshness="current"]')`));
       expect(name, await p.eval<boolean>(`document.activeElement?.id==="audit-results-title"`), "el foco pasa al título de resultados");
       expect(name, await p.eval<boolean>(`document.body.textContent.includes("Estimado")&&document.body.textContent.includes("sin medir el render")`), "el desborde de texto queda marcado como estimado");
@@ -122,10 +132,24 @@ export function statesSprint12(ctx: S8Ctx): Record<string, S8State> {
       await shotAs(p, "s12-audit-aside");
       await p.clickText("Volver al informe"); await p.wait(250);
       expect(name, await p.eval<boolean>(`document.activeElement?.getAttribute("data-audit-target")==="s12-title"`), "volver devuelve el foco al destino visitado");
+      // R3: la capa interna de la instancia se navega por su ruta exacta.
+      expect(name, await p.eval<boolean>(`!!document.querySelector('[data-audit-target="s12-inst/s12-cmp-label"]')?.textContent.includes("capa interna de «Botón oferta»")`), "destino interno de instancia con etiqueta precisa");
+      await p.click('[data-audit-target="s12-inst/s12-cmp-label"]'); await p.wait(300);
+      expect(name, await p.eval<boolean>(`document.body.textContent.includes("s12-inst/s12-cmp-label")`), "inspector muestra la ruta interna exacta seleccionada");
+      await shotAs(p, "s12-audit-instance-child");
+      await p.clickText("Volver al informe"); await p.wait(250);
+      // R2: borrar el destino visitado con la barra abierta y volver deja el foco dentro del diálogo.
+      await p.click('[data-audit-target="s12-long"]'); await p.wait(250);
+      await rpc("batch", { docId, ops: [{ op: "delete", id: "s12-long" }] }); await p.wait(400);
+      await p.clickText("Volver al informe"); await p.wait(250);
+      expect(name, await p.eval<boolean>(`document.activeElement?.id==="audit-results-title"`), "destino borrado: foco al título del informe");
+      let inside = true;
+      for (let i = 0; i < 40; i++) { await p.key("Tab", "Tab", 9); inside &&= await p.eval<boolean>(`!!document.activeElement?.closest("[aria-labelledby=creative-title]")`); }
+      expect(name, inside, "Tab no sale del diálogo tras volver");
+      await shotAs(p, "s12-audit-return-deleted");
       await rpc("batch", { docId, ops: [{ op: "update", id: "s12-title", props: { name: "Titular" } }, { op: "delete", id: "s12-box" }] }); await p.wait(400);
       expect(name, await p.eval<boolean>(`!!document.querySelector('[data-audit-freshness="stale"]')&&document.body.textContent.includes("antes «Título»")`), "cambio posterior: desactualizado y renombre visible");
       await shotAs(p, "s12-audit-stale");
-      await rpc("batch", { docId, ops: [{ op: "delete", id: "s12-long" }] }); await p.wait(400);
       expect(name, await p.eval<boolean>(`document.body.textContent.includes("«Largo» · ya no existe")&&!document.querySelector('[data-audit-target="s12-long"]')`), "capa borrada no navega");
       await p.clickText("Volver a analizar"); await until(p, () => p.eval<boolean>(`!!document.querySelector('[data-audit-freshness="current"]')`));
       expect(name, await p.eval<boolean>(`!document.body.textContent.includes("ya no existe")`), "repetir análisis refresca el informe");

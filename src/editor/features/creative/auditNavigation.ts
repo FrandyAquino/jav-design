@@ -3,48 +3,54 @@ import type { JavDocument } from "../../../core/model/types.ts";
 import { findResolvedInEditor, locateInEditor } from "../../lib/documentLookup.ts";
 
 /**
- * Sobre local de un análisis: documento, página, alcance y el snapshot exacto que el editor tenía al pedirlo.
- * Los snapshots son inmutables: otro objeto `doc` significa que llegó al menos un cambio confirmado después.
+ * Sobre local de un análisis: documento, página, alcance, snapshot (para nombres previos) y la revisión del
+ * servidor que el editor confirmó tener aplicada al pedirlo. Solo se acredita «actual» si el servidor analizó
+ * exactamente esa revisión y el editor sigue en la misma secuencia.
  */
+export interface RevisionProof { revision: string; sequence: number }
 export interface AuditEnvelope {
   docId: string;
   pageId: string;
   scopeIds: string[] | null;
   doc: JavDocument;
-  /** El documento cambió mientras el servidor analizaba: el informe nace desactualizado. */
-  changedDuringRun: boolean;
+  proof: RevisionProof | null;
+  /** Revisión que el servidor dice haber analizado (ausente en respuestas reutilizadas). */
+  analyzedRevision: string | null;
 }
 
 export interface AuditSession { envelope: AuditEnvelope; report: DesignAudit; lastTarget: string | null }
 
-export type AuditFreshness = "current" | "stale" | "foreign";
+export type AuditFreshness = "current" | "stale" | "unverified" | "foreign";
 
 /** Máximo de capas enlazadas por hallazgo; el resto se cuenta sin listarse. */
 export const MAX_LISTED_TARGETS = 8;
 
-export interface EditorView { docId: string; pageId: string; doc: JavDocument | null }
+export interface EditorView { docId: string; pageId: string; doc: JavDocument | null; sequence: number | null }
 
-export function createEnvelope(view: EditorView, scopeIds: string[] | null): AuditEnvelope | null {
+export function createEnvelope(view: EditorView, scopeIds: string[] | null, proof: RevisionProof | null): AuditEnvelope | null {
   if (!view.doc) return null;
-  return { docId: view.docId, pageId: view.pageId, scopeIds: scopeIds?.length ? [...scopeIds] : null, doc: view.doc, changedDuringRun: false };
+  return { docId: view.docId, pageId: view.pageId, scopeIds: scopeIds?.length ? [...scopeIds] : null, doc: view.doc, proof, analyzedRevision: null };
 }
+
+const verified = (e: AuditEnvelope): boolean => !!e.proof && e.analyzedRevision === e.proof.revision;
 
 /**
  * Decide si una respuesta tardía puede mostrarse. Nunca se adjunta a otro documento ni a otra página;
  * si solo cambió la revisión, se conserva marcada como desactualizada.
  */
-export function acceptAudit(envelope: AuditEnvelope, view: EditorView): AuditEnvelope | null {
+export function acceptAudit(envelope: AuditEnvelope, view: EditorView, analyzedRevision: string | undefined): AuditEnvelope | null {
   if (view.docId !== envelope.docId || view.pageId !== envelope.pageId || !view.doc) return null;
-  return view.doc === envelope.doc ? envelope : { ...envelope, changedDuringRun: true };
+  return { ...envelope, analyzedRevision: typeof analyzedRevision === "string" ? analyzedRevision : null };
 }
 
 export function auditFreshness(envelope: AuditEnvelope, view: EditorView): AuditFreshness {
   if (view.docId !== envelope.docId) return "foreign";
-  return !envelope.changedDuringRun && view.doc === envelope.doc ? "current" : "stale";
+  if (!verified(envelope)) return "unverified";
+  return view.sequence === envelope.proof!.sequence ? "current" : "stale";
 }
 
 export type TargetResolution =
-  | { status: "ok"; id: string; selectId: string; pageId: string; pageName: string; name: string; renamed: boolean; previousName: string; viaInstance: boolean; otherPage: boolean }
+  | { status: "ok"; id: string; selectId: string; pageId: string; pageName: string; name: string; renamed: boolean; previousName: string; viaInstance: boolean; instanceName: string | null; otherPage: boolean }
   | { status: "missing"; id: string; previousName: string }
   | { status: "foreign"; id: string };
 
@@ -55,7 +61,8 @@ const nameOf = (doc: JavDocument, id: string): string => {
 
 /**
  * Revalida un destino contra el snapshot vigente del mismo documento. Un id borrado queda como borrado:
- * nunca se busca por nombre ni en otro archivo. Las capas internas de una instancia seleccionan la instancia.
+ * nunca se busca por nombre ni en otro archivo. Las capas internas de una instancia conservan su ruta exacta
+ * (`instancia/hijo`), que el editor selecciona y centra como cualquier capa.
  */
 export function resolveTarget(envelope: AuditEnvelope, view: EditorView, id: string): TargetResolution {
   if (view.docId !== envelope.docId || !view.doc) return { status: "foreign", id };
@@ -66,8 +73,9 @@ export function resolveTarget(envelope: AuditEnvelope, view: EditorView, id: str
   if (!current || !root) return { status: "missing", id, previousName };
   const name = current.name?.trim() || current.id;
   return {
-    status: "ok", id, selectId: rootId === id ? id : rootId, pageId: root.page.id, pageName: root.page.name ?? root.page.id,
-    name, renamed: name !== previousName, previousName, viaInstance: rootId !== id, otherPage: root.page.id !== view.pageId,
+    status: "ok", id, selectId: id, pageId: root.page.id, pageName: root.page.name ?? root.page.id,
+    name, renamed: name !== previousName, previousName, viaInstance: rootId !== id,
+    instanceName: rootId !== id ? root.node.name?.trim() || root.node.id : null, otherPage: root.page.id !== view.pageId,
   };
 }
 
@@ -112,7 +120,10 @@ export function findingEvidence(finding: AuditFinding): string[] {
 export function freshnessLabel(freshness: AuditFreshness, envelope: AuditEnvelope): string {
   if (freshness === "current") return "Revisión actual";
   if (freshness === "foreign") return "Informe de otro documento";
-  return envelope.changedDuringRun ? "Desactualizado: el documento cambió durante el análisis" : "Desactualizado: el documento cambió después del análisis";
+  if (freshness === "unverified") return envelope.proof && envelope.analyzedRevision
+    ? "Sin verificar: el servidor analizó otra revisión que la de este editor"
+    : "Sin verificar: no se pudo confirmar qué revisión se analizó";
+  return "Desactualizado: el documento cambió después del análisis";
 }
 
 /** Último informe por documento abierto; reabrir las herramientas lo recupera sin mezclar archivos. */
