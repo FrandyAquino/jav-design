@@ -2919,7 +2919,8 @@ const STATES: Record<string, ShotState> = {
     run: async (p) => {
       const NAME = "flip-shortcut";
       await seedRot(p, [{ id: ROT, type: "text", name: "Texto", x: 0, y: ROT_Y, text: "Volteado →", fontSize: 48, fontWeight: 700, color: "#5b4bff" }], []);
-      const tool = () => p.eval<string>(`document.querySelector('[role="group"][aria-label="Herramientas"] button[aria-pressed="true"]')?.getAttribute("aria-label") ?? ""`);
+      // La herramienta activa la dice el grupo de la barra («Selección» con `aria-description` «Herramienta activa: …»).
+      const tool = () => toolPressed(p);
       // Sin selección: ⇧H no hace nada ni cambia de herramienta.
       expect(NAME, (await p.eval<number>(SELECTED_ROWS)) === 0, "esperaba la selección vacía");
       await p.keyMod("H", "KeyH", 72, 8);
@@ -3418,8 +3419,13 @@ const STATES: Record<string, ShotState> = {
       await p.key("k", "KeyK", 75);
       await p.wait(200);
       expect(NAME, (await toolPressed(p)) === "Escala", `herramienta pulsada: «${await toolPressed(p)}»`);
-      const kbd = await p.eval<string | null>(`document.querySelector('button[aria-label="Escala"]')?.getAttribute("aria-keyshortcuts") ?? null`);
-      expect(NAME, kbd === "K", `aria-keyshortcuts del botón Escala: ${kbd}`);
+      // Escala es una opción del menú del grupo de selección (no un botón suelto): se abre el menú para leerla.
+      await p.eval(`(() => { const g = [...document.querySelectorAll('[role="group"][aria-label="Herramientas"] button[aria-haspopup="menu"]')].find(b => b.getAttribute("aria-description") === "Herramienta activa: Escala"); g?.click(); return !!g; })()`);
+      await p.wait(250);
+      const kbd = await p.eval<string | null>(`document.querySelector('[role^="menuitem"][aria-label="Escala"]')?.getAttribute("aria-keyshortcuts") ?? null`);
+      expect(NAME, kbd === "K", `aria-keyshortcuts de la opción Escala: ${kbd}`);
+      await p.key("Escape", "Escape", 27);
+      await p.wait(200);
       const hs = await handlesOf(p);
       expect(NAME, hs.length === 8 && !hs.some((h) => h.startsWith("rotate-")), `tiradores con Escala: ${hs.join(", ")} (8 y sin zonas de rotación)`);
       // ScaleBar: entra con animate-fade-in y nada con reduced motion; el campo, hover de 150 ms.
@@ -6727,7 +6733,12 @@ async function waitCrop23(p: Page, ms = 3000) {
   }
   return false;
 }
-const cropAnnounce23 = (p: Page) => p.eval<string>(`[...document.querySelectorAll('[role="status"]')].map((s) => s.textContent.trim()).find((t) => /^Recort/.test(t)) ?? ""`);
+/**
+ * Región de anuncios del recorte: la que dice uno de sus avisos (`CROP_NOTICE` de `state/cropActions.ts`). Antes se
+ * tomaba el primer `role=status` que empezaba por «Recort», y la ruta de la selección profunda («Recorte») lo tapaba.
+ */
+const CROP_NOTICES = ["Recortando imagen. Enter aplica, Esc cancela.", "Recorte aplicado", "Recorte cancelado", "Sin cambios en el recorte"];
+const cropAnnounce23 = (p: Page) => p.eval<string>(`[...document.querySelectorAll('[role="status"]')].map((s) => s.textContent.trim()).find((t) => ${JSON.stringify(CROP_NOTICES)}.includes(t)) ?? ""`);
 /** Entra en recorte con Enter sobre la imagen seleccionada. */
 async function enterCrop23(p: Page) {
   await blur14(p);
@@ -16698,7 +16709,8 @@ function statesCommands(): Record<string, ShotState> {
   const PALETTE = `document.querySelector('[role="dialog"][data-jav-commands]')`;
   const isOpen = (p: Page) => p.eval<boolean>(`!!${PALETTE}`);
   const roots = (p: Page) => p.eval<number>(`document.querySelectorAll('[data-jav-world] > [data-jav-id]').length`);
-  const tool = (p: Page) => p.eval<string>(`document.querySelector('[role="group"][aria-label="Herramientas"] [aria-pressed="true"]')?.getAttribute("aria-label") ?? ""`);
+  // La herramienta activa la dice el grupo de la barra («Selección» con `aria-description` «Herramienta activa: …»).
+  const tool = (p: Page) => toolPressed(p);
   const options = (p: Page) =>
     p.eval<{ label: string; disabled: boolean; selected: boolean; id: string }[]>(
       `[...(${PALETTE}?.querySelectorAll('[role="option"]') ?? [])].map((o) => ({ label: o.querySelector("span span")?.textContent ?? "", disabled: o.getAttribute("aria-disabled") === "true", selected: o.getAttribute("aria-selected") === "true", id: o.getAttribute("data-command") ?? "" }))`,
