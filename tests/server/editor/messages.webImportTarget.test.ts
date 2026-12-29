@@ -51,7 +51,7 @@ function socket() {
 }
 
 /** Handler real con captura retenida: `release()` la resuelve con `basic.json`. */
-function setup() {
+function setup(visibleDocument?: () => string | undefined) {
   let release: () => void = () => {};
   const importer = {
     busy: () => false,
@@ -70,7 +70,7 @@ function setup() {
     importLane: false,
     docOf: (id) => store.get(id),
   });
-  const hub = { humans: { get: () => undefined } } as unknown as EditorHub;
+  const hub = { humans: { get: () => undefined }, ...(visibleDocument ? { visibleDocument } : {}) } as unknown as EditorHub;
   const handle = createEditorMessageHandler({ hub, rpc, store, agents: {} as AgentRunner, launcher: {} as Parameters<typeof createEditorMessageHandler>[0]["launcher"], web });
   return { handle, release: () => release() };
 }
@@ -129,4 +129,24 @@ test("si se elimina la página de destino: se informa el motivo y no se escribe 
   assert.deepEqual(await rootsOf(a), [0]);
   assert.deepEqual(await rootsOf(b), [0]);
   assert.deepEqual(store.selection, selection);
+});
+
+test("#23: si este socket aún muestra otro proyecto, se rechaza sin escribir en el activo", async () => {
+  const { handle } = setup(() => undefined);
+  const s = socket();
+  await handle(s.ws, importMsg);
+  assert.deepEqual(replyOf(s.sent), { type: "web:imported", ref: "r1", ok: false, error: "Cambió el documento. La importación no se inició; vuelve a intentarlo." });
+  assert.deepEqual(await rootsOf(a), [0]);
+  assert.deepEqual(await rootsOf(b), [0]);
+});
+
+test("#23: con el activo visible en este socket, la importación se fija en él", async () => {
+  const { handle, release } = setup(() => a);
+  const s = socket();
+  const done = handle(s.ws, importMsg);
+  await tick();
+  release();
+  await done;
+  assert.equal(replyOf(s.sent).ok, true, String(replyOf(s.sent).error));
+  assert.deepEqual(await rootsOf(a), [1]);
 });

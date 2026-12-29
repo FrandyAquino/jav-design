@@ -1,5 +1,6 @@
 import { applyThreadDelta, reconcileThreadSnapshot, type ThreadDelta } from "../../core/agents/threadDelta.ts";
 import type { TeamWsRequest, TeamResponse, TeamStateEvent } from '../../core/agents/teamProtocol.ts';
+import { withActiveEntry } from "../lib/activeCatalog.ts";
 import { receiveTeam, removeTeam, useTeams } from '../state/teams.ts';
 import { useHumanPresence } from '../state/humanPresence.ts';
 import type { HumanPeer } from '../../core/collaboration/presence.ts';
@@ -1386,7 +1387,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       useEditor.setState({
         doc: msg.doc,
         saveStatus: msg.saveStatus ?? null,
-        documents: msg.documents,
+        documents: withActiveEntry(msg.documents, msg.id, msg.doc),
         patches: patchesForIncomingDocument(msg.id, page, msg.doc, state.patches),
         ...(moved ? enterPage(state, msg.id, page) : {}),
         ...(switched ? { flash: {}, presence: {}, timeline: null } : {}),
@@ -1431,7 +1432,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
         documentRevision = msg.revision;
         if (batchTraceEnabled && !measured) receiveCommit(doc, msg.receipt, documentRevision, state.timeline?.session);
         const missingPage = !doc.pages.some(p => p.id === state.pageId);
-        useEditor.setState({ doc, documents: msg.documents ?? state.documents, saveStatus: msg.saveStatus ?? null, patches: patchesForIncomingDocument(msg.id, missingPage ? doc.pages[0]?.id ?? '' : state.pageId, doc, state.patches), ...(missingPage ? enterPage(state, state.docId, doc.pages[0]?.id ?? '') : {}) });
+        useEditor.setState({ doc, documents: withActiveEntry(msg.documents ?? state.documents, msg.id, doc), saveStatus: msg.saveStatus ?? null, patches: patchesForIncomingDocument(msg.id, missingPage ? doc.pages[0]?.id ?? '' : state.pageId, doc, state.patches), ...(missingPage ? enterPage(state, state.docId, doc.pages[0]?.id ?? '') : {}) });
         if (missingPage) { clearHumanCursor(); publishHuman(); }
         if (measured) {
           const { commit } = measured;

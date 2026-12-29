@@ -51,7 +51,9 @@ const js = (v: unknown) => JSON.stringify(v);
 
 async function select(s: Session, id: string) {
   await s.page.evaluate(`document.querySelector('[role="treeitem"][data-layer-id=${js(id)}]').click()`);
-  await until(() => s.page.evaluate<boolean>(`!!document.querySelector('#editor-panel-right [aria-label="Quitar relleno"], #editor-panel-right [aria-label="Añadir relleno"]')`), 5000);
+  // El Inspector de la capa anterior también tiene «Relleno»: se espera a que muestre la capa pedida.
+  const shown = js(`Copiar id ${id}`);
+  await until(() => s.page.evaluate<boolean>(`!!document.querySelector('#editor-panel-right [aria-label=${shown}]') && !!document.querySelector('#editor-panel-right [aria-label="Quitar relleno"], #editor-panel-right [aria-label="Añadir relleno"]')`), 5000);
 }
 
 /** Enfoca (como lo haría Tab) el botón n-ésimo con esa etiqueta, dentro del panel o del editor de pintura. */
