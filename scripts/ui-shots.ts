@@ -10873,7 +10873,7 @@ function emptyChatInfo(p: Page) {
  * además hay texto) están dentro y ningún control de la fila se sale del compositor.
  */
 async function checkComposer(p: Page, state: string, label: string, need: "send" | "stop" | "both" = "send") {
-  const r = await p.eval<{ model: string; shown: string; rung: string; sw: number; cw: number; pill: [number, number]; buttons: string[]; inside: string[]; outside: string[]; width: number } | null>(`(() => {
+  const r = await p.eval<{ model: string; shown: string; rung: string; sw: number; cw: number; pill: [number, number]; buttons: string[]; inside: string[]; outside: string[]; overlap: string[]; width: number } | null>(`(() => {
     const ta = document.querySelector('textarea[aria-label="Mensaje para el agente"]');
     const box = ta?.closest('[class*="@container"]');
     const pill = box?.querySelector('button[aria-label^="Modelo:"]');
@@ -10894,6 +10894,8 @@ async function checkComposer(p: Page, state: string, label: string, need: "send"
       buttons: rowButtons.map(named).filter((n) => right.includes(n)),
       inside: rowButtons.filter(inside).map(named),
       outside: rowButtons.filter((el) => !inside(el)).map(named),
+      // Un botón de la derecha tapado por otro control cuenta como fuera aunque su caja esté dentro (#61).
+      overlap: rowButtons.filter((el) => right.includes(named(el))).flatMap((el) => { const a = el.getBoundingClientRect(); return rowButtons.filter((o) => o !== el && !o.contains(el) && !el.contains(o)).filter((o) => { const c = o.getBoundingClientRect(); return c.width > 0 && c.left < a.right - 0.5 && c.right > a.left + 0.5 && c.top < a.bottom - 0.5 && c.bottom > a.top + 0.5; }).map((o) => named(el) + " ↔ " + named(o)); }),
       width: Math.round(b.width),
     };
   })()`);
@@ -10906,6 +10908,7 @@ async function checkComposer(p: Page, state: string, label: string, need: "send"
   const wanted = need === "send" ? ["Enviar"] : need === "stop" ? ["Detener"] : ["Detener", "Poner en cola"];
   for (const w of wanted) expect(state, r.inside.includes(w), `${label}: falta «${w}» dentro del compositor ${where}; botones: ${JSON.stringify(r.buttons)}`);
   expect(state, r.outside.length === 0, `${label}: controles fuera del compositor ${where}: ${r.outside.join(", ")}`);
+  expect(state, r.overlap.length === 0, `${label}: controles solapados ${where}: ${r.overlap.join(", ")}`);
 }
 
 /** Avisos visibles (texto principal de cada uno), botones de la capa y lo anunciado por role="status". */
@@ -11618,6 +11621,70 @@ function states022(): Record<string, ShotState> {
         expect("agent-slash-chip", r.value.trim() === "", `el token «/esta» debía desaparecer del texto: «${r.value}»`);
         expect("agent-slash-chip", r.focused, "el foco no sigue en el área de texto tras elegir");
         expect("agent-slash-chip", !r.open, "la lista sigue abierta tras elegir");
+      },
+    },
+    "agent-review-rounds": {
+      about: "#61 · Conversación ya iniciada (CLI simulado): «Diseñar» muestra 0, 1 y 3 rondas de crítica en texto visible a 320 y 680 px, anunciadas y sin iniciar turnos",
+      run: async (p) => {
+        const NAME = "agent-review-rounds";
+        await prefs022(p, { review: 0, role: "designer" }, { provider: "claude", patch: { permissions: { level: "documents", export: false, remoteImages: false } } });
+        await p.eval(`localStorage.setItem("jav.panel.right", "320")`);
+        await remountChat(p);
+        await openNewChat(p);
+        control022({ sleep: 1, reply: "Listo." });
+        await type020(p, "Ajusta el título");
+        await enter022(p);
+        expect(NAME, await until022(p, `${PANEL_TEXT}.includes("Listo.") && document.querySelector('button[aria-label="Enviar"]')`, 10000), "la conversación simulada no respondió");
+        control022(null);
+        const trigger = `document.querySelector('.jav-composer-actions button[aria-label^="Rol:"]')`;
+        for (const w of [320, 680]) {
+          await p.eval(`localStorage.setItem("jav.panel.right", "${w}")`);
+          await p.reload();
+          await p.tab("Agente");
+          // Registro propio de agent:send (la recarga quita los de otros estados).
+          await p.eval(`(() => { if (!WebSocket.prototype.__javRoundsSpy) { const send = WebSocket.prototype.send; WebSocket.prototype.send = function (d) { try { const m = JSON.parse(String(d)); if (m.type === "agent:send") (window.__javRoundsSent ??= []).push(m); } catch {} return send.call(this, d); }; WebSocket.prototype.__javRoundsSpy = true; } window.__javRoundsSent ??= []; return true; })()`);
+          await until022(p, trigger, 6000);
+          // La recarga abre una conversación nueva: se vuelve a la ya iniciada (con su respuesta en pantalla).
+          for (let i = 0; i < 4 && !(await p.eval<boolean>(`${PANEL_TEXT}.includes("Listo.")`)); i++) {
+            await p.click('[aria-label="Cambiar de conversación"]');
+            await p.eval<boolean>(`(() => { const el = [...document.querySelectorAll('[role="menuitemradio"]')].find((b) => (b.textContent ?? "").includes("Ajusta el título")); if (!el) return false; ${CLICK} return true; })()`);
+            await p.wait(500);
+          }
+          expect(NAME, await p.eval<boolean>(`${PANEL_TEXT}.includes("Listo.") && !document.querySelector('section[aria-labelledby="empty-ideas"]')`), `a ${w} px no está abierta la conversación iniciada`);
+          for (const n of [0, 1, 3]) {
+            const calls = fakeLog().length;
+            const sends = await p.eval<number>(`(window.__javRoundsSent ?? []).length`);
+            await p.click('.jav-composer-actions button[aria-label^="Rol:"]');
+            for (let i = 0; i < 6; i++) {
+              const cur = await p.eval<number>(`Number(document.querySelector('.jav-am-stepper > span')?.textContent ?? -1)`);
+              if (cur === n || cur < 0) break;
+              await p.click(`button[aria-label="${cur < n ? "Más" : "Menos"} rondas de crítica"]`);
+              await p.wait(80);
+            }
+            await p.key("Escape", "Escape", 27);
+            await p.wait(200);
+            const r = await p.eval<{ text: string; label: string; aside: number }>(`(() => { const b = ${trigger}; return { text: b?.innerText.replace(/\\s+/g, " ").trim() ?? "", label: b?.getAttribute("aria-label") ?? "", aside: Math.round(b?.closest("aside")?.getBoundingClientRect().width ?? 0) }; })()`);
+            const short = `×${n}`, long = n === 0 ? "Sin crítica" : `${n} ${n === 1 ? "ronda" : "rondas"}`;
+            const want = w <= 400 ? short : long;
+            expect(NAME, r.text === `Diseñar ${want}`, `a ${w} px (inspector ${r.aside}) con ${n} rondas se ve «${r.text}», esperaba «Diseñar ${want}»`);
+            expect(NAME, r.label.includes(`Crítica automática: ${n === 0 ? "desactivada" : long}`), `etiqueta accesible sin las rondas: «${r.label}»`);
+            expect(NAME, (await p.eval<number>(`(window.__javRoundsSent ?? []).length`)) === sends, "abrir el selector o cambiar las rondas inició un turno");
+            expect(NAME, fakeLog().length === calls, "el CLI simulado recibió una llamada sin enviar");
+            await checkComposer(p, NAME, `${w} px · ${n} rondas`);
+            const shot = (await p.send("Page.captureScreenshot", { format: "png" })) as { result?: { data?: string } };
+            writeFileSync(join(OUT, `${NAME}-${w}-${n}.png`), Buffer.from(String(shot.result?.data), "base64"));
+          }
+        }
+        // El siguiente envío lleva las rondas que muestra el indicador (3, lo último elegido).
+        control022({ sleep: 1, reply: "Listo otra vez." });
+        await type020(p, "Y el subtítulo");
+        await enter022(p);
+        expect(NAME, await until022(p, `(window.__javRoundsSent ?? []).length > 0`, 6000), "no salió el siguiente envío");
+        const next = await p.eval<{ review?: number } | null>(`(window.__javRoundsSent ?? []).at(-1) ?? null`);
+        expect(NAME, next?.review === 3, `el siguiente envío pidió ${next?.review} rondas, esperaba 3`);
+        await until022(p, `${PANEL_TEXT}.includes("Listo otra vez.")`, 15000);
+        control022(null);
+        await p.eval(`localStorage.setItem("jav.panel.right", "340")`);
       },
     },
     "agent-slash-sent": {

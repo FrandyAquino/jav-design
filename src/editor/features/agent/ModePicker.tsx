@@ -4,6 +4,7 @@ import { PILL } from "./AgentSettings.tsx";
 import { Popover } from "../../ui/Popover.tsx";
 import type { Prefs } from "./prefs.ts";
 import { reviewChoices, withReviewer } from "./reviewRoute.ts";
+import { reviewBadge } from "./reviewBadge.ts";
 import { MODE_LABEL, ROLE_SHORT, ROLE_STYLE, roleInfo } from "./roles.ts";
 
 export function RolePicker({ prefs, setPrefs, provider, grouped, summary }: {
@@ -17,7 +18,7 @@ export function RolePicker({ prefs, setPrefs, provider, grouped, summary }: {
   const settings = prefs.settings[provider];
   const reason = prefs.role === "critic" ? "No aplica al Crítico" : settings.permissions.level === "read" ? "No aplica en solo lectura" : null;
   const review = reason ? 0 : prefs.review;
-  const rounds = `Crítica automática: ${review} ${review === 1 ? "ronda" : "rondas"}`;
+  const badge = reviewBadge(review, reason);
   const choices = !grouped && review > 0 ? reviewChoices(provider) : [];
   return (
     <div className="shrink-0">
@@ -29,18 +30,19 @@ export function RolePicker({ prefs, setPrefs, provider, grouped, summary }: {
         className="jav-agent-menu jav-role-menu w-[290px] max-h-[min(440px,70vh)] overflow-y-auto"
         trigger={(open) => (
           <button
-            // El chip de rondas y, bajo 360 px, el nombre del modo desaparecen de la píldora, pero no de aquí.
-            aria-label={`Rol: ${role.label}. ${review > 0 ? rounds + ". " : ""}${summary}`}
+            // El chip se ve siempre (#61); su texto corto o largo depende del ancho, la etiqueta accesible no.
+            aria-label={`Rol: ${role.label}. ${badge ? badge.label + ". " : ""}${summary}`}
             data-tip={summary}
             className={`${PILL} jav-role-trigger`}
             data-state={open ? "open" : "closed"}
           >
             <span className={`size-2 shrink-0 rounded-full ${ROLE_STYLE[prefs.role].dot}`} />
             <span className="whitespace-nowrap text-[12px]">{ROLE_SHORT[prefs.role]}</span>
-            {review > 0 && (
-              <span aria-hidden className="flex shrink-0 items-center gap-0.5 rounded-full bg-panel-hi px-1.5 py-px text-[11px] font-medium text-muted-hi tabular-nums @max-[540px]:hidden">
+            {badge && (
+              <span aria-hidden className="jav-review-badge" data-review={review}>
                 <RefreshCw size={10} />
-                {review}
+                <span className="jav-review-short">{badge.short}</span>
+                <span className="jav-review-long">{badge.long}</span>
               </span>
             )}
             <ChevronDown size={13} aria-hidden className="-mr-0.5 shrink-0 @max-[500px]:hidden" />
