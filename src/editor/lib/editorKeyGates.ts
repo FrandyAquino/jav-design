@@ -26,3 +26,18 @@ const CONTROL_KEYS: ReadonlySet<string> = new Set(["Backspace", "Delete", "Enter
 export function controlOwnsKey(e: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "target">): boolean {
   return CONTROL_KEYS.has(e.key) && !e.metaKey && !e.ctrlKey && e.target instanceof Element && !!e.target.closest(CONTROLS);
 }
+
+const LAYERED = "[role=menu], [role=dialog], [role=listbox], [aria-modal=true]";
+
+/**
+ * Guarda común de los modos del lienzo (pluma, trazado, recorte): dentro de un menú, un diálogo o una lista la tecla
+ * es suya; sobre un control enfocado, Enter y las flechas también. Retroceso y Supr siguen siendo del modo aunque el
+ * foco se quede en un botón de su barra (borran puntos, como antes de la fase 3).
+ */
+export function modeKeyBlocked(e: Pick<KeyboardEvent, "key" | "target">): boolean {
+  // Sin `instanceof`: vale también fuera del DOM (pruebas).
+  const el = e.target as Element | null;
+  if (el?.nodeType !== 1) return false;
+  if (el.closest(LAYERED)) return true;
+  return (e.key === "Enter" || e.key.startsWith("Arrow")) && !!el.closest(CONTROLS);
+}

@@ -1144,7 +1144,7 @@ export function statesSprint7(ctx: S7Ctx): Record<string, S7State> {
       const inner = (expr: string) => `document.getElementById("f").contentDocument.${expr}`;
       await until(p, `${inner(`querySelector('header')`)} && ${inner(`querySelector('[aria-label="Canvas de diseño"]')`)}`, 20_000, "el editor dentro del iframe");
       await p.wait(1200);
-      const chrome = await p.eval<{ docsMenu: boolean; newDoc: boolean; name: string; history: boolean }>(`(() => { const d = document.getElementById("f").contentDocument; return { docsMenu: !!d.querySelector('header button[aria-label^="Documento:"]'), newDoc: !!d.querySelector('[data-jav-new-document]'), name: d.querySelector("header span.truncate")?.textContent ?? "", history: !!d.querySelector('header button[aria-label="Historial y versiones"]') }; })()`);
+      const chrome = await p.eval<{ docsMenu: boolean; newDoc: boolean; name: string; history: boolean }>(`(() => { const d = document.getElementById("f").contentDocument; return { docsMenu: !!d.querySelector('header button[aria-label^="Documento:"]'), newDoc: !!d.querySelector('[data-jav-new-document]'), name: d.querySelector('header nav[aria-label="Documento"] .jav-document-control span')?.textContent ?? "", history: !!d.querySelector('header button[aria-label="Historial y versiones"]') }; })()`);
       expect(N, !chrome.docsMenu && !chrome.newDoc, `la TopBar de IDE muestra gestión de documentos: ${fmt(chrome)}`);
       expect(N, chrome.name === "S7 IDE guardar", `la TopBar no muestra el nombre del documento: «${chrome.name}»`);
       // Clic real en el canvas vacío (foco dentro del iframe) y pulsaciones reales.
@@ -1180,8 +1180,17 @@ export function statesSprint7(ctx: S7Ctx): Record<string, S7State> {
       notes[`${N}-palette`] = `comandos de la paleta que mencionan documentos en IDE: ${fmt(docCmds)} (de ${palette.length})`;
       await press(p, Esc);
       // Compartir dentro del IDE: el texto debe decir que el enlace dura lo que el documento abierto y que hay que descargar el HTML.
-      const sb = await p.eval<{ x: number; y: number } | null>(`(() => { const b = document.getElementById("f").contentDocument.querySelector('header button[aria-label="Compartir snapshot"]'); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-      expect(N, !!sb, "no hay botón «Compartir snapshot» en la TopBar del IDE");
+      // Compartir vive en «Más acciones › Documento» (la cabecera tiene seis accesos visibles). Ruta con puntero real.
+      const frameCenter = (sel: string) => p.eval<{ x: number; y: number } | null>(`(() => { const b = [...document.getElementById("f").contentDocument.querySelectorAll(${JSON.stringify(sel)})].find(e => e.getClientRects().length); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+      const frameClick = async (sel: string) => {
+        const c = await frameCenter(sel);
+        if (c) for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await p.send("Input.dispatchMouseEvent", { type, x: c.x, y: c.y, button: type === "mouseMoved" ? "none" : "left", clickCount: 1 });
+        await p.wait(250);
+        return !!c;
+      };
+      const opened = (await frameClick("[data-jav-more-trigger]")) && (await frameClick('.jav-popover[data-state="open"] [role="menuitem"][aria-label="Documento"]'));
+      const sb = opened ? await frameCenter('.jav-popover[data-state="open"] [role="menuitem"][aria-label="Compartir snapshot"]') : null;
+      expect(N, !!sb, "no hay «Compartir snapshot» en Más acciones › Documento del IDE");
       if (sb) {
         for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await p.send("Input.dispatchMouseEvent", { type, x: sb.x, y: sb.y, button: type === "mouseMoved" ? "none" : "left", clickCount: 1 });
         await p.wait(700);
@@ -1194,9 +1203,11 @@ export function statesSprint7(ctx: S7Ctx): Record<string, S7State> {
         await p.wait(300);
       }
       await shotAs(p, "s7-ide-canvas"); // el iframe `?ide=1` (la captura final del estado es el editor normal)
-      // Fuera del iframe, ⌘S no se intercepta.
-      await p.send("Page.navigate", { url: `http://localhost:${ctx.port}/` });
-      await p.wait(2500);
+      // Fuera del iframe, ⌘S no se intercepta. En el EDITOR (`?view=editor`): Inicio para la propagación sin anular la
+      // tecla, así que en `/` la sonda no la vería; además, el estado siguiente recarga esta URL y necesita el editor.
+      await p.send("Page.navigate", { url: `http://localhost:${ctx.port}/?view=editor` });
+      await until(p, `!!document.querySelector('[aria-label="Canvas de diseño"]')`, 20_000, "el editor fuera del IDE");
+      await p.wait(800);
       await p.eval(`(() => { window.__sdp = []; window.addEventListener("keydown", (e) => { if (e.key.toLowerCase() === "s") window.__sdp.push(e.defaultPrevented); }); return true; })()`);
       await p.keyMod("s", "KeyS", 83, META);
       await p.wait(200);

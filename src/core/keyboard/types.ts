@@ -78,6 +78,7 @@ export interface PlatformBindings {
  * - `interact`: los del editor que siguen valiendo con la herramienta Interactuar, más el desplazamiento.
  * - `ide`: guardar en el IDE (el único que vale también escribiendo en un campo).
  * - `home`: Inicio montado (`features/home/Home.tsx`).
+ * - `canvas`: teclas MANTENIDAS del lienzo (Espacio = mano temporal); no son comandos por pulsación.
  * - `pathEdit`, `pen`, `crop`: modos del lienzo con teclas propias (capturan antes que el editor).
  * - `gesture`: arrastres en curso (transformación, recuadro de zoom, guía, dibujo).
  * - `presentation`: dentro de la presentación (`lib/presentKeys.ts`).
@@ -90,7 +91,7 @@ export interface PlatformBindings {
  * - `native`: menú nativo de Electron (`desktop/menu.ts`).
  */
 export type KeyScope =
-  | "editor" | "interact" | "ide" | "home"
+  | "editor" | "interact" | "ide" | "home" | "canvas"
   | "pathEdit" | "pen" | "crop" | "gesture"
   | "presentation" | "prototype" | "capture" | "captureAddress" | "composer"
   | "layerRow" | "pageRow" | "codeRuntime" | "toast" | "native";
@@ -117,6 +118,7 @@ export type Eligibility =
   | "penDraftPoints"
   | "cropReady"
   | "gestureActive"
+  | "canvasHold"
   | "gotoPending"
   | "composerGroup"
   | "composerPlanAvailable"

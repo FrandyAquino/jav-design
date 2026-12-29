@@ -3,16 +3,18 @@ import type { Binding, Chord, CommandSpec, LogicalKeyName, PhysicalCodeName } fr
 /**
  * Registro de atajos de la app: UNA declaración por comando. Desde la fase 2 los ámbitos `editor`, `interact`,
  * `ide` y `home` se escuchan desde aquí (`app/EditorHotkeys.tsx`, `features/home/Home.tsx`, vía `state/appHotkeys.ts`);
- * el resto sigue describiendo lo que hacen sus oyentes de siempre: los modos del lienzo (trazado, pluma, recorte, arrastres), la presentación
- * (`lib/presentKeys.ts`), el prototipo, Capturar web, el compositor del chat, las filas de Capas/Páginas, Inicio,
- * el código en el canvas, los avisos y `desktop/menu.ts`.
+ * desde la fase 3 también los modos del lienzo (`pathEdit`, `pen`, `crop`, `gesture`, `toast`: `state/modeHotkeys.ts`), las filas
+ * de Capas/Páginas (`layerRow`, `pageRow`) y la tecla mantenida `canvas`. El resto sigue describiendo lo que hacen sus oyentes de
+ * siempre: la presentación (`lib/presentKeys.ts`), el prototipo, Capturar web, el compositor del chat, el código en el canvas
+ * y `desktop/menu.ts`.
  *
  * Reglas:
  * - Se declara la combinación PRETENDIDA con modificadores exactos. Los alias accidentales de los oyentes que aún no
  *   se han migrado (Mayús o ⌥ de más) NO se copian: la tabla comentada de `tests/core/keyboard/parity.test.ts` los
  *   enumera. En los ámbitos migrados ya no existen: TanStack exige los modificadores exactos.
  * - `repeat: "once"` en todo lo que crea una transacción o abre algo: solo repiten las flechas, el zoom, el historial,
- *   las páginas, Escape y las herramientas.
+ *   las páginas, el Escape del editor y las herramientas. El Escape de los modos es de una vez: mantenerlo no baja la
+ *   escalera entera.
  * - `primary` = «⌘ o Ctrl en cualquier sistema», la compatibilidad de hoy (`metaKey || ctrlKey`).
  * - Las teclas de widgets (listas, menús, árboles, campos, `role=radiogroup`…) no van aquí: siguen siendo locales.
  * - `undocumented: true` marca lo que funciona pero no aparece en la ayuda, la paleta ni el menú contextual.
@@ -54,6 +56,10 @@ export const KEYBOARD_COMMANDS = [
   { ...base, id: "tool.line", label: "Línea", group: "Herramientas", scope: "editor", alsoIn: ["interact"], keys: all(code("KeyL")), matching: "physical", when: "boardTool" },
   { ...base, id: "tool.arrow", label: "Flecha", group: "Herramientas", scope: "editor", keys: all(code("KeyL", S)), matching: "physical", when: "boardTool",
     note: "En Interactuar no vale: `allowedInInteract` solo deja ⇧0/⇧1/⇧2 con Mayús." },
+
+  // ── Lienzo: teclas mantenidas ──────────────────────────────────────────────────────────────────────────
+  { ...base, id: "canvas.panHold", label: "Mover lienzo (mantener Espacio)", group: "Herramientas", scope: "canvas", keys: all(code("Space")), matching: "physical", when: "canvasHold",
+    note: "Tecla MANTENIDA, no un comando por pulsación: la acepta el keydown (fuera de campos y controles) y la suelta el keyup de la misma tecla, perder el foco, ocultar la pestaña, cambiar de documento o desmontar, sea cual sea la elegibilidad en ese momento (`state/modeHotkeys.ts · useKeyHold`). También en Editar trazado." },
 
   // ── Editor: selección ──────────────────────────────────────────────────────────────────────────────────
   { ...base, id: "editor.selectAll", label: "Seleccionar todo", group: "Selección", scope: "editor", keys: all(key("A", P)), when: "documentOpen", repeat: "once" },
@@ -139,9 +145,9 @@ export const KEYBOARD_COMMANDS = [
     note: "Escalonado: preparación → búsqueda. El cierre de Inicio de `App.tsx` es otra capa." },
 
   // ── Editar trazado ─────────────────────────────────────────────────────────────────────────────────────
-  { ...base, id: "pathEdit.escape", label: "Salir (por pasos)", group: "Editar trazado", scope: "pathEdit", keys: all(key("Escape")),
-    note: "Escalonado: arrastre → submodo Pluma → puntos elegidos → salir." },
-  { ...base, id: "pathEdit.exit", label: "Salir", group: "Editar trazado", scope: "pathEdit", keys: all(key("Enter")) },
+  { ...base, id: "pathEdit.escape", label: "Salir (por pasos)", group: "Editar trazado", scope: "pathEdit", keys: all(key("Escape")), repeat: "once",
+    note: "Escalonado: arrastre → submodo Pluma → puntos elegidos → salir. Un paso por pulsación: mantener Esc no baja la escalera entera." },
+  { ...base, id: "pathEdit.exit", label: "Salir", group: "Editar trazado", scope: "pathEdit", keys: all(key("Enter")), repeat: "once" },
   { ...base, id: "pathEdit.moveMode", label: "Mover puntos", group: "Editar trazado", scope: "pathEdit", keys: all(code("KeyV")), matching: "physical" },
   { ...base, id: "pathEdit.penMode", label: "Pluma", group: "Editar trazado", scope: "pathEdit", keys: all(code("KeyP")), matching: "physical" },
   { ...base, id: "pathEdit.deletePoints", label: "Borrar puntos", group: "Editar trazado", scope: "pathEdit", keys: all(key("Delete"), key("Backspace")), when: "pathPointsSelected", repeat: "once", undocumented: true,
@@ -155,19 +161,19 @@ export const KEYBOARD_COMMANDS = [
 
   // ── Pluma ──────────────────────────────────────────────────────────────────────────────────────────────
   { ...base, id: "pen.finish", label: "Terminar trazado", group: "Pluma", scope: "pen", keys: all(key("Enter")), repeat: "once", undocumented: true },
-  { ...base, id: "pen.escape", label: "Terminar, descartar o salir", group: "Pluma", scope: "pen", keys: all(key("Escape")), undocumented: true,
+  { ...base, id: "pen.escape", label: "Terminar, descartar o salir", group: "Pluma", scope: "pen", keys: all(key("Escape")), repeat: "once", undocumented: true,
     note: "Según los puntos: ≥2 termina (o descarta sin conexión), 1 descarta, 0 vuelve a Seleccionar." },
   { ...base, id: "pen.undoPoint", label: "Quitar el último punto", group: "Pluma", scope: "pen", keys: all(key("Backspace"), key("Delete"), code("KeyZ", P)), matching: "mixed", when: "penDraftPoints", undocumented: true,
     note: "El borrador gana al Deshacer del documento." },
 
   // ── Recortar ───────────────────────────────────────────────────────────────────────────────────────────
   { ...base, id: "crop.apply", label: "Aplicar", group: "Recortar", scope: "crop", keys: all(key("Enter")), when: "cropReady", repeat: "once" },
-  { ...base, id: "crop.cancel", label: "Cancelar", group: "Recortar", scope: "crop", keys: all(key("Escape")), note: "Primero cancela el arrastre; después el recorte." },
+  { ...base, id: "crop.cancel", label: "Cancelar", group: "Recortar", scope: "crop", keys: all(key("Escape")), repeat: "once", note: "Primero cancela el arrastre; después el recorte." },
   { ...base, id: "crop.nudge", label: "Mover la imagen", group: "Recortar", scope: "crop", keys: all(...arrows()), when: "cropReady" },
   { ...base, id: "crop.nudgeLarge", label: "Mover la imagen · paso mayor", group: "Recortar", scope: "crop", keys: all(...arrows(S)), when: "cropReady", undocumented: true },
 
   // ── Arrastres en curso ─────────────────────────────────────────────────────────────────────────────────
-  { ...base, id: "gesture.cancel", label: "Cancelar el arrastre", group: "Arrastre", scope: "gesture", keys: all(key("Escape")), when: "gestureActive", undocumented: true,
+  { ...base, id: "gesture.cancel", label: "Cancelar el arrastre", group: "Arrastre", scope: "gesture", keys: all(key("Escape")), repeat: "once", when: "gestureActive", undocumented: true,
     note: "Transformación, recuadro de Zoom, guía de regla o dibujo: cancela antes que el Escape del editor." },
 
   // ── Presentación ───────────────────────────────────────────────────────────────────────────────────────
@@ -205,7 +211,7 @@ export const KEYBOARD_COMMANDS = [
   { ...base, id: "capture.navigate", label: "Ir a la dirección", group: "Capturar web", scope: "captureAddress", keys: all(key("Enter")), typing: "targetOnly", undocumented: true },
   { ...base, id: "codeRuntime.stop", label: "Detener el código", group: "Código", scope: "codeRuntime", keys: all(key("Escape")), typing: "targetOnly", undocumented: true,
     note: "El resto de teclas son entrada del componente, nunca atajos del editor." },
-  { ...base, id: "toast.dismiss", label: "Cerrar el aviso de confirmación", group: "Avisos", scope: "toast", keys: all(key("Escape")), when: "confirmToast", undocumented: true,
+  { ...base, id: "toast.dismiss", label: "Cerrar el aviso de confirmación", group: "Avisos", scope: "toast", keys: all(key("Escape")), repeat: "once", when: "confirmToast", undocumented: true,
     note: "Captura y `stopImmediatePropagation`, salvo con un diálogo modal abierto." },
 
   // ── Compositor del chat ────────────────────────────────────────────────────────────────────────────────
@@ -219,13 +225,14 @@ export const KEYBOARD_COMMANDS = [
   { ...base, id: "composer.exitGroup", label: "Salir del modo grupo", group: "Agente", scope: "composer", keys: all(key("Escape")), typing: "targetOnly", when: "composerGroup", undocumented: true },
 
   // ── Filas enfocadas de Capas y Páginas ─────────────────────────────────────────────────────────────────
-  { ...base, id: "layerRow.contextMenu", label: "Menú de la capa", group: "Capas", scope: "layerRow", keys: all(key("F10", S), key("ContextMenu")),
+  { ...base, id: "layerRow.contextMenu", label: "Menú de la capa", group: "Capas", scope: "layerRow", keys: all(key("F10", S), key("ContextMenu")), repeat: "once",
     note: "Primero elige la fila enfocada (puede no estar seleccionada)." },
-  { ...base, id: "layerRow.rename", label: "Renombrar la capa enfocada", group: "Capas", scope: "layerRow", keys: all(key("F2")) },
-  { ...base, id: "pageRow.rename", label: "Renombrar la página enfocada", group: "Páginas", scope: "pageRow", keys: all(key("F2")), undocumented: true },
-  { ...base, id: "pageRow.moveUp", label: "Mover página hacia arriba", group: "Páginas", scope: "pageRow", keys: all(key("ArrowUp", { alt: true })),
+  { ...base, id: "layerRow.rename", label: "Renombrar la capa enfocada", group: "Capas", scope: "layerRow", keys: all(key("F2")), repeat: "once" },
+  { ...base, id: "pageRow.rename", label: "Renombrar la página enfocada", group: "Páginas", scope: "pageRow", keys: all(key("F2")), repeat: "once", undocumented: true },
+  { ...base, id: "pageRow.contextMenu", label: "Menú de la página", group: "Páginas", scope: "pageRow", keys: all(key("F10", S), key("ContextMenu")), repeat: "once", undocumented: true },
+  { ...base, id: "pageRow.moveUp", label: "Mover página hacia arriba", group: "Páginas", scope: "pageRow", keys: all(key("ArrowUp", { alt: true })), repeat: "once",
     note: "Solo en la fila de la página; la paleta lo enseña sin decirlo." },
-  { ...base, id: "pageRow.moveDown", label: "Mover página hacia abajo", group: "Páginas", scope: "pageRow", keys: all(key("ArrowDown", { alt: true })) },
+  { ...base, id: "pageRow.moveDown", label: "Mover página hacia abajo", group: "Páginas", scope: "pageRow", keys: all(key("ArrowDown", { alt: true })), repeat: "once" },
 
   // ── Menú nativo (Electron) ─────────────────────────────────────────────────────────────────────────────
   { ...base, id: "native.newDocument", label: "Nuevo documento", group: "Documento", scope: "native", nativeOwner: "electron",
