@@ -4,7 +4,7 @@ import { EventEmitter } from "node:events";
 import { mkdir } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { criticProviderFor, crossCriticSettings, groupSettings, parseSettings, toolsFor, type AgentSettings } from "../../core/agents/settings.ts";
 import { parseJudgeLink, type ThreadGroup } from "../../core/agents/group.ts";
@@ -35,7 +35,7 @@ import { PROCESS_STOP_TIMEOUT_MS, processGroupOptions, resolveLaunch, superviseP
 import * as groups from "./groupThreads.ts";
 import { assertGroupRoom, createNameReservations, judgeSettings } from "./groupThreads.ts";
 import { createGroupTurns, type GroupTurns } from "./groupTurns.ts";
-import { blankThread, restoreThread, readHistory, writeHistory, writeHistorySync } from "./history.ts";
+import { blankThread, mergeQueueJournal, restoreThread, readHistory, writeHistory, writeHistorySync, writeQueueJournal, writeQueueJournalSync } from "./history.ts";
 import { criticAttachments, criticSkillNote, INTERRUPT_STATUS, turnMessage, type AgentContext } from "./prompts.ts";
 import {
   closeCheckpoint,
@@ -219,6 +219,12 @@ export class AgentRunner extends EventEmitter {
   private saving: Promise<void> = Promise.resolve();
   private bins: Record<AgentProvider, string | null>;
   private readonly file: string;
+  /** Diario de la cola junto al historial (se deriva de `file`). */
+  private get queueFile(): string { return join(dirname(this.file), ".agents-queue.json"); }
+  /** Escrituras del diario de cola en orden: cada una toma el estado vigente al empezar. */
+  private queueWrites: Promise<void> = Promise.resolve();
+  /** Mensajes encolados cuya confirmación durable aún no terminó: no se desencolan antes. */
+  private confirming = new WeakSet<QueuedMessage>();
   private readonly workdir: string;
 
   constructor(dataDir: string, private opts: AgentRunnerOptions) {
@@ -259,6 +265,7 @@ export class AgentRunner extends EventEmitter {
   private async load() {
     try {
       const saved = await readHistory(this.file);
+      mergeQueueJournal(this.queueFile, saved);
       for (const t of saved) {
         restoreDeliveryMetadata(t);
         this.threads.set(t.id, restoreThread(t));
@@ -365,8 +372,13 @@ export class AgentRunner extends EventEmitter {
           if (this.starting.has(thread.id) || this.stopped.has(thread.id)) throw new Error(STOPPING_ERROR);
           if ((thread.queue?.length ?? 0) > MAX_QUEUE) throw new Error(QUEUE_FULL_ERROR);
           thread.queueInFlight = msg;
-          try { writeHistorySync(this.file, this.list()); } catch (err) { delete thread.queueInFlight; throw err; }
           this.interrupting.set(thread.id, msg);
+          try { await this.commitQueue(); } catch (err) {
+            if (this.interrupting.get(thread.id) === msg) this.interrupting.delete(thread.id);
+            if (thread.queueInFlight === msg) delete thread.queueInFlight;
+            throw err;
+          }
+          if (this.interrupting.get(thread.id) !== msg) return { thread };
           const timing = this.sendTimings.get(msg);
           if (timing) { timing.preparationMs = performance.now() - preparingAt; timing.waitingSince = performance.now(); }
           this.halt(thread.id);
@@ -384,7 +396,9 @@ export class AgentRunner extends EventEmitter {
         (thread.queue ??= []).push(msg);
         const timing = this.sendTimings.get(msg);
         if (timing) { timing.preparationMs = performance.now() - preparingAt; timing.waitingSince = performance.now(); }
-        try { writeHistorySync(this.file, this.list()); } catch (err) { takeQueued(thread, msg.id); throw err; }
+        this.confirming.add(msg);
+        try { await this.commitQueue(); } catch (err) { takeQueued(thread, msg.id); throw err; }
+        finally { this.confirming.delete(msg); }
         this.touch(thread);
         if (!this.busy(thread)) void this.drain(thread);
         return { thread, queueId: msg.id };
@@ -780,7 +794,7 @@ export class AgentRunner extends EventEmitter {
       this.interrupting.delete(threadId);
       delete thread.queueInFlight;
       requeueFront(thread, pending);
-      try { writeHistorySync(this.file, this.list()); }
+      try { this.commitQueueSync(); }
       finally { this.halt(threadId); }
       return;
     }
@@ -847,10 +861,22 @@ export class AgentRunner extends EventEmitter {
     this.checkQueuedTarget(thread, thread.queue!.find(m => m.id === id)!);
     const msg = takeQueued(thread, id)!;
     thread.queueInFlight = msg;
-    try { writeHistorySync(this.file, this.list()); } catch (err) { delete thread.queueInFlight; requeueFront(thread, msg); throw err; }
-    if (thread.status === "running") {
-      this.interrupting.set(threadId, msg);
-      this.halt(threadId);
+    // Mientras se confirma, el hilo queda reservado: si trabaja, el mensaje ya espera a interrumpir (un cierre natural
+    // lo envía a él y no al siguiente de la cola); si no, cuenta como arrancando y nadie más lo desencola.
+    const running = thread.status === "running";
+    const confirm = new AbortController();
+    if (running) this.interrupting.set(threadId, msg);
+    else this.starting.set(threadId, confirm);
+    try { await this.commitQueue(); } catch (err) {
+      if (running ? this.interrupting.get(threadId) === msg : true) {
+        if (running) this.interrupting.delete(threadId);
+        delete thread.queueInFlight;
+        requeueFront(thread, msg);
+      }
+      throw err;
+    } finally { if (!running && this.starting.get(threadId) === confirm) this.finishStart(threadId); }
+    if (running) {
+      if (this.interrupting.get(threadId) === msg) this.halt(threadId);
       this.touch(thread);
       return thread;
     }
@@ -878,6 +904,9 @@ export class AgentRunner extends EventEmitter {
     if (removed) this.forgetApi(removed);
     this.threads.delete(threadId);
     this.turnRoles.delete(threadId);
+    if (removed?.queue?.length || removed?.queueInFlight) {
+      try { this.commitQueueSync(); } catch (err) { console.error("[jav] no se pudo guardar la cola:", err); }
+    }
     this.emit("removed", threadId);
     this.scheduleSave();
     this.scheduleGc();
@@ -1281,6 +1310,7 @@ export class AgentRunner extends EventEmitter {
   private drain(thread: Thread): Promise<void> {
     if (this.shuttingDown || thread.queuePaused || !thread.queue?.length || thread.pendingPlan?.ready || this.busy(thread)) return Promise.resolve();
     const msg = thread.queue[0]!;
+    if (this.confirming.has(msg)) return Promise.resolve();
     return this.runQueued(thread, msg, false);
   }
 
@@ -1314,7 +1344,7 @@ export class AgentRunner extends EventEmitter {
       // Consumir antes de lanzar: una caída entre ambos pasos deja una intención incierta, nunca un reenvío.
       takeQueued(thread, msg.id);
       thread.queueInFlight = msg;
-      try { writeHistorySync(this.file, this.list()); consumed = true; } catch (err) {
+      try { this.commitQueueSync(); consumed = true; } catch (err) {
         delete thread.queueInFlight;
         requeueFront(thread, msg);
         throw err;
@@ -1347,7 +1377,7 @@ export class AgentRunner extends EventEmitter {
         push(thread, { kind: "error", text: err instanceof Error ? err.message : String(err), role: msg.role });
         pauseQueue(thread);
       }
-      try { writeHistorySync(this.file, this.list()); } catch (saveError) { console.error("[jav] no se pudo guardar la cola en pausa:", saveError); }
+      try { this.commitQueueSync(); } catch (saveError) { console.error("[jav] no se pudo guardar la cola en pausa:", saveError); }
       this.touch(thread);
       if (interrupted && !launched) this.emit("settled", thread.id);
     } finally {
@@ -1396,7 +1426,28 @@ export class AgentRunner extends EventEmitter {
   save(): Promise<void> {
     clearTimeout(this.saveTimer);
     this.saveTimer = undefined;
-    this.saving = this.saving.catch(() => {}).then(() => writeHistory(this.file, this.list()));
+    const queue = this.commitQueue();
+    // Su fallo se informa por `saving`; sin este manejador, un fallo previo del historial lo dejaría sin atender.
+    queue.catch(() => {});
+    this.saving = this.saving.catch(() => {}).then(() => writeHistory(this.file, this.list())).then(() => queue);
     return this.saving;
+  }
+
+  /**
+   * Confirma de forma durable la cola de todos los hilos en `.agents-queue.json`. E/S asíncrona y en orden; el coste
+   * depende solo de las colas, no del historial. El ACK de encolar y el lanzamiento esperan a esta promesa.
+   */
+  /**
+   * Confirmación síncrona del diario (consumir antes de lanzar, «Detener» con una interrupción pendiente, borrar):
+   * pesa lo que pesan las colas, no el historial. Una escritura asíncrona más antigua en vuelo ya no la pisa.
+   */
+  protected commitQueueSync(): void {
+    writeQueueJournalSync(this.queueFile, this.list());
+  }
+
+  protected commitQueue(): Promise<void> {
+    const run = this.queueWrites.catch(() => {}).then(() => writeQueueJournal(this.queueFile, this.list()));
+    this.queueWrites = run;
+    return run;
   }
 }

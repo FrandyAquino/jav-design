@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { TeamTargetSchema } from "../../core/agents/team.ts";
 import { readRecoveryFile, writeRecoveryFile, writeRecoveryFileAsync } from "./chatRecoveryStorage.ts";
 import { ATTACHMENT_ID, MAX_QUEUE, MAX_ATTACHMENTS, MAX_REVIEW_ROUNDS, threadTitle, type AgentProvider, type ChatThread } from "../../core/agents/chat.ts";
@@ -139,4 +140,58 @@ export async function readHistory(file: string): Promise<(ChatThread & { session
   if (value === undefined) return [];
   if (!Array.isArray(value)) throw new Error("Historial de chat inválido");
   return value as (ChatThread & { sessionId?: string })[];
+}
+
+// Diario de la cola (`.agents-queue.json`): confirma encolar, consumir e interrumpir sin reescribir el historial de
+// todos los hilos. Solo lleva los hilos con cola o intención en curso, sin mensajes ni diagnósticos: su coste no crece
+// con el historial ajeno. Si existe, manda sobre los campos de cola de `.agents.json`; sin él (historiales anteriores)
+// se usa lo que traiga el historial.
+const MAX_QUEUE_JOURNAL_BYTES = 8 * 1024 * 1024;
+
+interface QueueJournal { version: 1; threads: ChatThread[] }
+
+function queueJournalOf(threads: readonly ChatThread[]): QueueJournal {
+  const entries = threads.filter((t) => t.queue?.length || t.queueInFlight).map((t) => {
+    const { items: _items, turnDiagnostics: _diagnostics, ...rest } = persistable(t);
+    return { ...rest, items: [] } as ChatThread;
+  });
+  return { version: 1, threads: entries };
+}
+
+/** Sin colas ni diario previo no hay nada que confirmar: el historial basta (y no se crea un archivo vacío). */
+const nothingToJournal = (file: string, journal: QueueJournal) => !journal.threads.length && !existsSync(file);
+
+export function writeQueueJournalSync(file: string, threads: readonly ChatThread[]): void {
+  if (nothingToJournal(file, queueJournalOf(threads))) return;
+  writeRecoveryFile(file, queueJournalOf(threads), MAX_QUEUE_JOURNAL_BYTES);
+}
+
+export async function writeQueueJournal(file: string, threads: readonly ChatThread[]): Promise<void> {
+  if (nothingToJournal(file, queueJournalOf(threads))) return;
+  await writeRecoveryFileAsync(file, queueJournalOf(threads), MAX_QUEUE_JOURNAL_BYTES);
+}
+
+/** Aplica el diario sobre el historial leído (en sitio). Un diario con otra forma impide arrancar: nunca se ignora. */
+export function mergeQueueJournal(file: string, saved: (ChatThread & { sessionId?: string })[]): void {
+  const value = readRecoveryFile(file, MAX_QUEUE_JOURNAL_BYTES) as Partial<QueueJournal> | undefined;
+  if (value === undefined) return;
+  if (!value || value.version !== 1 || !Array.isArray(value.threads)) throw new Error("Diario de cola inválido");
+  const byId = new Map<string, ChatThread>();
+  for (const t of value.threads) {
+    if (!t || typeof t.id !== "string" || byId.has(t.id) || !Array.isArray(t.items) || t.items.length) throw new Error("Diario de cola inválido");
+    byId.set(t.id, t);
+  }
+  for (const t of saved) {
+    delete t.queue;
+    delete t.queueInFlight;
+    delete t.queueVersion;
+    const entry = byId.get(t.id);
+    if (!entry) continue;
+    byId.delete(t.id);
+    if (entry.queue !== undefined) t.queue = entry.queue;
+    if (entry.queueInFlight !== undefined) t.queueInFlight = entry.queueInFlight;
+    if (entry.queueVersion !== undefined) t.queueVersion = entry.queueVersion;
+  }
+  // Hilo nuevo que aún no llegó al historial periódico: vuelve con sus ajustes y su cola, sin mensajes.
+  saved.push(...byId.values());
 }
