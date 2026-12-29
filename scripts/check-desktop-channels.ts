@@ -220,6 +220,14 @@ try {
     try {
       native[app.channel] = execFileSync("osascript", ["-e", `tell application "System Events" to tell (first process whose unix id is ${app.child.pid}) to get {name, name of every window, name of menu bar item 2 of menu bar 1}`], { encoding: "utf8", timeout: 10_000 }).trim();
     } catch (error) { native[app.channel] = `no verificado (${name}): ${(error as Error).message.split("\n")[0]}`; }
+    // LaunchServices (sin permisos): nombre de la app en la barra de menús y bundle id del proceso en marcha.
+    const asn = execFileSync("lsappinfo", ["find", `pid=${app.child.pid}`], { encoding: "utf8" }).trim();
+    const info = execFileSync("lsappinfo", ["info", "-only", "name", "-only", "bundleid", asn], { encoding: "utf8" });
+    const shown = /^"([^"]+)"/.exec(info.trim())?.[1];
+    const bundle = /bundleID="([^"]+)"/.exec(info)?.[1];
+    assert.equal(shown, name, `${app.channel}: nombre en la barra de menús`);
+    assert.equal(bundle, channelIdentity(app.channel).appId, `${app.channel}: bundle id`);
+    native[`${app.channel}LaunchServices`] = { name: shown, bundleId: bundle };
   }
   report.nativeNames = native;
   // Icono empaquetado de cada canal, extraído del .icns sin abrir la app.
