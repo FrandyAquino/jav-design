@@ -75,7 +75,7 @@ export interface ActivityEntry {
   docId: string;
   /** Página donde ocurrió (si el cambio fue en una página concreta). */
   pageId?: string;
-  /** Tipo de actor decidido por el servidor según el origen (B2). Sin él, `unknown`: nunca se anuncia como agente. */
+  /** Tipo de actor decidido por el servidor según el origen. Sin él, `unknown`: nunca se anuncia como agente. */
   actor?: ActorKind;
 }
 

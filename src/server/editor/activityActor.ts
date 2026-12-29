@@ -1,24 +1,37 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { ActorKind } from "../../core/agents/activityActor.ts";
-import { SYSTEM_SIGNATURE } from "../../core/agents/signature.ts";
+import { EDITOR_SIGNATURE, SYSTEM_SIGNATURE } from "../../core/agents/signature.ts";
 
 /**
- * Origen del commit en curso (B2). El manejador del WS del editor envuelve solo los mensajes que confirman ediciones
- * de la persona; el contexto sigue a la promesa hasta el `emit("activity")` síncrono de DocStore. Lo que no pasa por
- * ahí (RPC de MCP, lanzador, equipos) es de un agente; las entradas firmadas por Jav sin contexto humano, del sistema.
- * No se envuelve nada que lance agentes: su trabajo heredaría el contexto humano.
+ * Origen del commit en curso. El manejador del WS del editor ejecuta cada mensaje dentro de este contexto; el
+ * contexto sigue a la promesa hasta el `emit("activity")` síncrono de DocStore. Solo cuenta como persona una firma
+ * que el propio servidor asigna a ese socket («Tú» o «Persona: <nombre de la conexión>»): el trabajo de agentes que
+ * un mensaje lance hereda el contexto, pero firma con su propio nombre y sigue siendo de un agente.
  */
-const origin = new AsyncLocalStorage<"human">();
+const origin = new AsyncLocalStorage<{ isHumanSignature(agent: string): boolean }>();
 
-/** Ejecuta `work` como edición confirmada por una persona desde el editor. */
-export function asHuman<T>(work: () => T): T {
-  return origin.run("human", work);
+/**
+ * Ejecuta `work` como mensaje del WS del editor. `peerName` devuelve el nombre con el que la conexión se unió a la
+ * presencia de personas (si lo hizo); se lee en el momento del commit.
+ */
+export function asEditor<T>(peerName: () => string | undefined, work: () => T): T {
+  return origin.run({
+    isHumanSignature: (agent) => {
+      if (agent === EDITOR_SIGNATURE) return true;
+      const name = peerName();
+      return name !== undefined && agent === `Persona: ${name}`;
+    },
+  }, work);
 }
 
-/** Actor del commit que se está registrando ahora mismo. */
+/**
+ * Actor del commit que se está registrando ahora mismo. Fuera del editor, «Tú» es una firma que cualquier cliente
+ * del RPC puede escribir: ni persona ni agente comprobados, `unknown`.
+ */
 export function currentActorKind(agent: string): ActorKind {
-  if (origin.getStore() === "human") return "human";
-  return agent === SYSTEM_SIGNATURE ? "system" : "agent";
+  if (origin.getStore()?.isHumanSignature(agent)) return "human";
+  if (agent === SYSTEM_SIGNATURE) return "system";
+  return agent === EDITOR_SIGNATURE ? "unknown" : "agent";
 }
 
 type Entry = { id: number; agent: string };

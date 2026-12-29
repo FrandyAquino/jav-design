@@ -1,9 +1,8 @@
 import { damagedNoticeKey, type DamagedNotice } from "../../core/model/damagedProject.ts";
 import { ActivityJournal } from "./activityJournal.ts";
-import { createActivityActors } from "./activityActor.ts";
+import { createActivityActors, currentActorKind } from "./activityActor.ts";
 import type { CommitReceipt, JournalMessage } from "../../core/agents/activityJournal.ts";
 import type { TeamPresence, TeamState } from "../../core/agents/team.ts";
-import { EDITOR_SIGNATURE } from "../../core/agents/signature.ts";
 import { treeIndex } from "../../core/model/treeIndex.ts";
 import { ThreadPublisher } from "./threadPublisher.ts";
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -272,7 +271,8 @@ export class EditorHub {
   }
 
   private committed(event: CommittedEvent) {
-    if (event.docId !== this.journal.docId || event.agent === EDITOR_SIGNATURE) return;
+    // Solo commits de agentes: la línea de tiempo usa el mismo actor por origen que la actividad.
+    if (event.docId !== this.journal.docId || currentActorKind(event.agent) !== "agent") return;
     const proposal = this.proposals.get(event.next);
     this.proposals.delete(event.next);
     const activity = this.store.activity.at(-1);
@@ -295,7 +295,7 @@ export class EditorHub {
     this.broadcast({ type: "team:state", state, presence });
   }
 
-  /** Actor tipado de cada entrada de actividad (B2); se suscribe primero para leer el origen del commit. */
+  /** Actor tipado de cada entrada de actividad; se suscribe primero para leer el origen del commit. */
   readonly activityActors: ReturnType<typeof createActivityActors>;
 
   constructor(private store: DocStore, private readonly listDocuments = () => store.list()) {

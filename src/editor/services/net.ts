@@ -1489,7 +1489,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       return;
     case "activity": {
       const flash = Object.fromEntries(Object.entries(state.flash).filter(([, f]) => f.until > Date.now()));
-      // La firma visible no decide nada: solo el actor tipado del servidor anuncia un agente (B2).
+      // La firma visible no decide nada: solo el actor tipado del servidor anuncia un agente.
       if (isAgentActivity(msg.entry)) {
         const until = Date.now() + 2600;
         for (const id of msg.entry.nodeIds) flash[id] = { agent: msg.entry.agent, until };

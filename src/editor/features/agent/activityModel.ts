@@ -82,11 +82,12 @@ function shorten(text: string): string {
 }
 
 /**
- * ¿Lo hizo una persona? Con actor tipado manda el servidor (B2: «Persona: Nova» también es persona). Sin actor
- * (servidor anterior) solo la firma reservada «Tú»; `unknown` explícito no se atribuye a nadie y cuenta fuera de Personas.
+ * ¿Lo hizo una persona? Con actor comprobado manda el servidor («Persona: Nova» también es persona; un agente que
+ * firme «Tú» no lo es). Sin origen comprobado (`unknown` o servidor anterior) solo cuenta la firma reservada «Tú»,
+ * para clasificar el filtro; el destello y «editada por un agente» nunca se deciden aquí.
  */
 export const isPerson = (entry: { agent: string; actor?: ActorKind }) =>
-  entry.actor === undefined ? entry.agent === EDITOR_SIGNATURE : entry.actor === "human";
+  entry.actor === "human" || ((entry.actor === undefined || entry.actor === "unknown") && entry.agent === EDITOR_SIGNATURE);
 export const authorLabel = (agent: string) => (agent === EDITOR_SIGNATURE ? "Persona" : agent);
 
 export function filterActivity<T extends EntryLike>(entries: readonly T[], filter: ActivityFilter): T[] {
