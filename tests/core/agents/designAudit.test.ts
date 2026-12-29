@@ -369,3 +369,11 @@ test("audit: una raíz con alto hug o con sombra no vuelve incierto el contraste
   ]);
   assert.equal(auditDesign(near).summary.contrastUnknown, 1);
 });
+
+test("audit: una cadena larga de alias marca como usadas todas sus variables", () => {
+  const doc = fixture([text("label", "$c0")]);
+  const n = 20000;
+  doc.variables = {};
+  for (let i = 0; i < n; i++) doc.variables[`c${i}`] = { type: "color", value: i === n - 1 ? "#000000" : `$c${i + 1}` };
+  assert.equal(auditDesign(doc).findings.some((f) => f.kind === "unused-token"), false);
+});

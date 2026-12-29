@@ -42,11 +42,14 @@ El arnés `scripts/benchmark/desktopSession.ts` espera a que la carga inicial de
 - `core/agents/api*` y `server/agents/api/`: adaptadores de streaming, perfiles privados, conversaciones y MCP
   con las mismas herramientas permitidas. Las claves nunca van a argumentos, vistas ni transcripciones.
 - `server/cli/`: runtime y Chrome aislados, entrada protegida y salidas atómicas. Los fixtures no prueban proveedores reales.
-- `jav check <archivo.jav> [--json]` (`server/cli/check.ts`, U13): validación y auditoría de solo lectura. Solo lee un archivo regular
+- `jav check <archivo.jav> [--json]` (`server/cli/check.ts`): validación y auditoría de solo lectura. Solo lee un archivo regular
   explícito (≤ 16 MiB, ≤ 256 niveles comprobados antes de parsear) con `validateDocument` sin `repairDocument` y `auditDesign`.
-  No arranca servidor, Chrome ni proveedores. Tampoco usa la red, escribe, ejecuta capas de código o plugins ni sigue recursos.
-  El JSON es determinista: `reportVersion`, `rulesVersion`, sha256, `unchanged` y sin rutas ni reloj. Salida 0 si es válido y no tiene errores,
-  10 si tiene hallazgos de gravedad «error», 3 si es ilegible, demasiado grande, demasiado anidado o no válido, y 2 si hay un error de uso.
+  Antes de auditar exige ≤ 50 000 capas y ≤ 10 000 variables. No arranca servidor, Chrome ni proveedores. Tampoco usa la red,
+  escribe, ejecuta capas de código o plugins ni sigue recursos. Los errores de validación son diagnósticos cerrados, sin claves
+  ni valores del documento. El JSON es determinista: `reportVersion`, `rulesVersion`, sha256 y `unchanged`, sin rutas ni reloj.
+  Pesa ≤ 256 KiB, con ≤ 200 hallazgos acotados campo a campo; si se recorta, `truncated: true`. Salida 0 si es válido y no tiene errores,
+  10 si tiene hallazgos de gravedad «error», 11 si es válido pero excede el presupuesto (`budget`), 3 si es ilegible, demasiado
+  grande, demasiado anidado o no válido, 2 si hay un error de uso y 1 si falla la auditoría (`audit-failed`).
 - `extension/` y `server/ide/`: servidor aislado por documento, snapshot/recarga por IPC y ancestros exactos
   autorizados para el iframe. La instancia normal conserva `frame-ancestors 'none'`.
   `DocStoreOptions.historyParent/hostCopy` y `JAV_IDE_HISTORY_DIR` separan el historial de la copia temporal;

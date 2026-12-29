@@ -5,8 +5,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
 import { starterDocument } from "../../../src/core/library/starter.ts";
+import type { AuditFinding } from "../../../src/core/agents/designAudit.ts";
 import type { JavDocument, JavNode } from "../../../src/core/model/types.ts";
-import { CHECK_EXIT, CHECK_RULES_VERSION, checkBytes, jsonDepthExceeds, MAX_CHECK_DEPTH, runCheckFile } from "../../../src/server/cli/check.ts";
+import { CHECK_EXIT, CHECK_RULES_VERSION, checkBytes, jsonDepthExceeds, MAX_CHECK_DEPTH, MAX_CHECK_NODES, MAX_CHECK_REPORT_BYTES, fitFindings, renderCheckHuman, runCheckFile } from "../../../src/server/cli/check.ts";
 import { MAX_INPUT_BYTES, sha256 } from "../../../src/server/cli/files.ts";
 
 let dir: string;
@@ -120,4 +121,39 @@ test("jav check: el binario respeta JSON, códigos de salida y no cambia la CLI 
   assert.equal(run("check").status, CHECK_EXIT.usage);
   assert.match(run("check", "--help").stdout, /Códigos de salida/);
   assert.match(run("--help").stdout, /jav check/);
+});
+
+test("jav check: los errores de validación son diagnósticos cerrados, sin contenido del documento", async () => {
+  const marker = "MARCADOR_PRIVADO_7f3a";
+  const doc = clean() as unknown as Record<string, unknown>;
+  doc.variables = { [`${marker} nombre`]: { type: "color", value: marker } };
+  const bytes = Buffer.from(JSON.stringify(doc));
+  const r = checkBytes(bytes, sha256(bytes));
+  assert.equal(r.problem?.code, "document");
+  assert.ok(!JSON.stringify(r).includes(marker));
+  assert.ok(!renderCheckHuman(r).includes(marker));
+});
+
+test("jav check: el informe JSON tiene tamaño acotado y el recorte se declara", () => {
+  const bytes = Buffer.from(JSON.stringify(flawed()));
+  const report = checkBytes(bytes, sha256(bytes));
+  const huge = "é".repeat(4000);
+  const many: AuditFinding[] = Array.from({ length: 500 }, (_, i) => ({ id: `f${i}`, kind: "contrast", severity: "error",
+    nodeIds: Array.from({ length: 100 }, (_, j) => `${huge}${j}`), message: huge, suggestion: huge, variable: huge, mode: huge, value: huge }));
+  const r = fitFindings({ ...report, truncated: false }, many);
+  assert.ok(Buffer.byteLength(JSON.stringify(r)) <= MAX_CHECK_REPORT_BYTES);
+  assert.equal(r.truncated, true);
+  assert.ok(r.findings!.length > 0 && r.findings!.length < many.length);
+  assert.ok(r.findings!.every((f) => f.nodeIds.length <= 20 && f.message.length <= 300));
+  assert.equal(fitFindings({ ...report, truncated: false }, many.slice(0, 1)).truncated, false);
+});
+
+test("jav check: un documento que excede el presupuesto de auditoría da un informe estable sin auditar", () => {
+  const children = Array.from({ length: MAX_CHECK_NODES + 1 }, (_, i) => ({ id: `r${i}`, type: "rect", width: 1, height: 1 }) as JavNode);
+  const bytes = Buffer.from(JSON.stringify(fixture(children)));
+  const r = checkBytes(bytes, sha256(bytes));
+  assert.equal(r.valid, true);
+  assert.equal(r.exitCode, CHECK_EXIT.notAudited);
+  assert.equal(r.problem?.code, "budget");
+  assert.equal(r.findings, undefined);
 });

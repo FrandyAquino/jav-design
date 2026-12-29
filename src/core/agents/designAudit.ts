@@ -200,14 +200,19 @@ function auditInModes(doc: JavDocument, options: AuditOptions, baseModes: ThemeM
   // Capas reales del documento (por identidad): el contenido de un slot sigue siéndolo dentro de una expansión.
   const real = new WeakSet<JavNode>();
   const absent = new Map<string, Set<string>>();
-  const allRefs = (name: string) => {
-    if (used.has(name)) return;
-    used.add(name);
-    const variable = Object.hasOwn(doc.variables, name) ? doc.variables[name] : undefined;
-    if (!variable) return;
-    for (const value of [variable.value, ...Object.values(variable.values ?? {})]) {
-      const target = aliasTarget(value);
-      if (target !== null) allRefs(target);
+  // Iterativo: cada variable se visita una vez y la pila no crece con la longitud de las cadenas de alias.
+  const allRefs = (start: string) => {
+    const pendingRefs = [start];
+    while (pendingRefs.length) {
+      const name = pendingRefs.pop()!;
+      if (used.has(name)) continue;
+      used.add(name);
+      const variable = Object.hasOwn(doc.variables, name) ? doc.variables[name] : undefined;
+      if (!variable) continue;
+      for (const value of [variable.value, ...Object.values(variable.values ?? {})]) {
+        const target = aliasTarget(value);
+        if (target !== null && !used.has(target)) pendingRefs.push(target);
+      }
     }
   };
   const usage = (nodes: JavNode[]) => nodes.forEach((node) => { nodeReferences(node).forEach((ref) => allRefs(ref)); real.add(node); usage(node.children ?? []); });

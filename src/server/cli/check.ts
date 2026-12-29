@@ -1,12 +1,14 @@
-// `jav check <archivo.jav>` (U13): validación y auditoría de solo lectura de un archivo local explícito.
+// `jav check <archivo.jav>`: validación y auditoría de solo lectura de un archivo local explícito.
 // Sin servidor, red, proveedor, reparación ni escritura: lee el archivo una vez por su descriptor (archivo regular,
 // acotado), comprueba la anidación antes de parsear, valida con `validateDocument` sin `repairDocument` y audita con
 // `auditDesign` (puros). Las capas de código, plugins y referencias a recursos son datos: nunca se ejecutan ni se
-// siguen. El informe no depende del reloj ni de la ruta, así el mismo archivo produce el mismo JSON.
+// siguen. El informe no depende del reloj ni de la ruta, así el mismo archivo produce el mismo JSON. Los errores de
+// validación se informan con diagnósticos cerrados (nunca el texto de la excepción, que cita claves y valores).
+import { walk } from "../../core/model/tree.ts";
 import { auditDesign, type AuditFinding, type DesignAudit } from "../../core/agents/designAudit.ts";
 import { validateDocument } from "../../core/model/schema.ts";
 import { oneLine } from "../../core/model/text.ts";
-import { CliError, EXIT, errorText } from "./errors.ts";
+import { CliError, EXIT } from "./errors.ts";
 import { currentHash, MAX_INPUT_BYTES, readInput } from "./files.ts";
 
 /** Versión del formato del informe JSON: cambia si se quitan o renombran claves. */
@@ -17,6 +19,11 @@ export const CHECK_RULES_VERSION = "2026.12-1";
 export const MAX_CHECK_DEPTH = 256;
 /** Hallazgos en el informe (el resumen cuenta todos). */
 export const MAX_CHECK_FINDINGS = 200;
+/** Tope del informe JSON serializado (bytes UTF-8): los hallazgos que no caben se recortan y se declara. */
+export const MAX_CHECK_REPORT_BYTES = 256 * 1024;
+/** Presupuesto de trabajo antes de auditar: capas (sin expandir instancias) y variables. */
+export const MAX_CHECK_NODES = 50_000;
+export const MAX_CHECK_VARIABLES = 10_000;
 
 /** Códigos de salida de `jav check` (documentados en `--help` y en sprint-07). */
 export const CHECK_EXIT = {
@@ -28,6 +35,8 @@ export const CHECK_EXIT = {
   invalid: EXIT.input,
   /** Documento válido con al menos un hallazgo de gravedad «error». */
   findings: 10,
+  /** Documento válido que no se auditó por exceder el presupuesto de trabajo. */
+  notAudited: 11,
 } as const;
 
 export const CHECK_USAGE = `Uso: jav check <archivo.jav> [--json]
@@ -39,9 +48,10 @@ Códigos de salida:
   0   válido, sin hallazgos de gravedad «error»
   3   ilegible, no es un archivo regular, pasa de ${MAX_INPUT_BYTES} bytes o ${MAX_CHECK_DEPTH} niveles, o no es un .jav válido
   10  válido, con hallazgos de gravedad «error»
-  2   argumentos inválidos · 1 error interno`;
+  11  válido, sin auditar: más de ${MAX_CHECK_NODES} capas o ${MAX_CHECK_VARIABLES} variables
+  2   argumentos inválidos · 1 error interno (también si la auditoría falla)`;
 
-export type CheckProblem = "unreadable" | "too-large" | "too-deep" | "encoding" | "json" | "document";
+export type CheckProblem = "unreadable" | "too-large" | "too-deep" | "encoding" | "json" | "document" | "budget" | "audit-failed";
 
 export interface CheckReport {
   ok: boolean;
@@ -84,7 +94,8 @@ function invalid(file: CheckReport["file"], code: CheckProblem, message: string)
 
 /** Clasifica un fallo de lectura de `readInput` sin repetir rutas ni contenido. */
 function readProblem(e: unknown): { code: CheckProblem; message: string } {
-  const message = e instanceof CliError ? e.message : `entrada: ${errorText(e, 200)}`;
+  // Los mensajes de `readInput` son plantillas fijas (sin contenido); cualquier otro error se resume.
+  const message = e instanceof CliError ? e.message : "entrada: no se pudo leer";
   return { code: /pesa \d+ bytes|tope/.test(message) ? "too-large" : "unreadable", message };
 }
 
@@ -108,24 +119,61 @@ export function checkBytes(bytes: Uint8Array, sha256: string): CheckReport {
   let doc;
   try {
     doc = validateDocument(parsed, "documento");
-  } catch (e) {
-    return invalid(file, "document", `documento Jav no válido: ${errorText(e, 300)}`);
+  } catch {
+    return invalid(file, "document", "entrada: no es un documento Jav válido para esta versión de las reglas");
   }
-  const audit = auditDesign(doc);
-  const findings = audit.findings.slice(0, MAX_CHECK_FINDINGS);
+  let nodes = 0;
+  for (const page of doc.pages) walk(page.children, () => { nodes++; });
+  const document = { name: oneLine(typeof doc.name === "string" ? doc.name : "", 80), pages: doc.pages.length, nodes };
+  if (nodes > MAX_CHECK_NODES || Object.keys(doc.variables ?? {}).length > MAX_CHECK_VARIABLES) {
+    return { ok: false, exitCode: CHECK_EXIT.notAudited, ...base(), file, valid: true, document,
+      problem: { code: "budget", message: `documento válido; sin auditar: pasa de ${MAX_CHECK_NODES} capas o ${MAX_CHECK_VARIABLES} variables` } };
+  }
+  let audit: DesignAudit;
+  try {
+    audit = auditDesign(doc);
+  } catch {
+    return { ok: false, exitCode: CHECK_EXIT.internal, ...base(), file, valid: true, document,
+      problem: { code: "audit-failed", message: "documento válido; la auditoría no pudo completarse" } };
+  }
   const errors = audit.summary.errors;
-  return {
+  const report: CheckReport = {
     ok: errors === 0,
     exitCode: errors === 0 ? CHECK_EXIT.ok : CHECK_EXIT.findings,
     ...base(),
     file,
     valid: true,
-    document: { name: oneLine(typeof doc.name === "string" ? doc.name : "", 80), pages: doc.pages.length, nodes: audit.summary.nodes },
+    document: { ...document, nodes: audit.summary.nodes },
     summary: audit.summary,
-    findings,
-    truncated: audit.truncated || findings.length < audit.findings.length,
+    findings: [],
+    truncated: audit.truncated,
     limitations: audit.limitations,
   };
+  return fitFindings(report, audit.findings);
+}
+
+/** Añade hallazgos acotados campo a campo mientras el informe completo quepa en el tope; si no, lo declara. */
+export function fitFindings(report: CheckReport, findings: readonly AuditFinding[]): CheckReport {
+  report.findings = [];
+  let size = Buffer.byteLength(JSON.stringify(report)) + 16;
+  for (const f of findings) {
+    const finding = boundFinding(f);
+    const bytes = Buffer.byteLength(JSON.stringify(finding)) + 1;
+    if (report.findings.length >= MAX_CHECK_FINDINGS || size + bytes > MAX_CHECK_REPORT_BYTES) { report.truncated = true; break; }
+    report.findings.push(finding);
+    size += bytes;
+  }
+  return report;
+}
+
+const MAX_FINDING_IDS = 20;
+function boundFinding(f: AuditFinding): AuditFinding {
+  const out: AuditFinding = { ...f, nodeIds: f.nodeIds.slice(0, MAX_FINDING_IDS).map((id) => oneLine(id, 120)),
+    message: oneLine(f.message, 300), suggestion: oneLine(f.suggestion, 300) };
+  if (f.variable !== undefined) out.variable = oneLine(f.variable, 120);
+  if (f.mode !== undefined) out.mode = oneLine(f.mode, 80);
+  if (typeof f.value === "string") out.value = oneLine(f.value, 60);
+  return out;
 }
 
 export async function runCheckFile(path: string): Promise<CheckReport> {
@@ -144,7 +192,9 @@ export async function runCheckFile(path: string): Promise<CheckReport> {
 
 export function renderCheckHuman(r: CheckReport): string {
   const lines: string[] = [];
-  if (!r.valid) {
+  if (r.valid && r.problem) {
+    lines.push(`jav check: ${r.problem.message} (${r.problem.code}) · «${r.document?.name ?? ""}»`);
+  } else if (!r.valid) {
     lines.push(`jav check: NO VÁLIDO (${r.problem?.code}) · ${r.problem?.message ?? ""}`);
   } else {
     const s = r.summary!;
@@ -174,6 +224,6 @@ export async function runCheck(argv: readonly string[]): Promise<number> {
   }
   const report = await runCheckFile(rest[0]);
   if (json) process.stdout.write(`${JSON.stringify(report)}\n`);
-  else (report.valid ? process.stdout : process.stderr).write(`${renderCheckHuman(report)}\n`);
+  else (report.valid && !report.problem ? process.stdout : process.stderr).write(`${renderCheckHuman(report)}\n`);
   return report.exitCode;
 }
