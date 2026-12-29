@@ -331,8 +331,9 @@ export const updateNode = (id: string, props: Record<string, unknown>) => {
  * `default`, que puede ser `false`. Para la propiedad, mostrar es `true`.
  */
 const boundProps = (props: Record<string, unknown>) => (props.visible === null ? { ...props, visible: true } : props);
-export const undo = () => send({ type: "undo" });
-export const redo = () => send({ type: "redo" });
+// El servidor solo aplica la acción al documento que esta ventana ya recibió.
+export const undo = () => send({ type: "undo", docId: useEditor.getState().docId });
+export const redo = () => send({ type: "redo", docId: useEditor.getState().docId });
 export const openDocument = (id: string) => send({ type: "open", id });
 export const createDocument = (name: string, template: string) => send({ type: "create", name, template });
 export const importKit = (kit: string, includeDemo = true) => send({ type: "kit", kit, includeDemo });

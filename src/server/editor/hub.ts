@@ -347,6 +347,12 @@ export class EditorHub {
       (revision === undefined || (revision >= this.contentRevision && revision <= (this.clients.get(ws)?.revision ?? -1)));
   }
 
+  /** Documento que este socket tiene delante: el del último snapshot o delta recibido, si sigue siendo el activo. */
+  visibleDocument(ws: WebSocket): string | undefined {
+    const docId = this.clients.get(ws)?.docId;
+    return docId !== undefined && docId === this.store.active ? docId : undefined;
+  }
+
   retrySave(ws: WebSocket, id: string, revision: number) {
     // Un cambio en la lista de otros proyectos puede haber adelantado la revisión del hub.
     if (id !== this.store.active || !Number.isSafeInteger(revision) || this.clients.get(ws)?.revision !== revision) return;
