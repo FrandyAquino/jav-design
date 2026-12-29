@@ -334,8 +334,9 @@ export class AgentRunner extends EventEmitter {
     // `group` y `agentName` nunca salen de `input`: solo los pone `sendGrouped`.
     const settings = thread?.judge ? judgeSettings(parsed) : thread?.group ? groupSettings(parsed) : parsed;
     // Antes de tocar nada: un adjunto inválido o una skill que no existe no dejan rastro en la conversación.
-    const attachments = await this.inputs.resolve(requested);
-    const images = await this.inputs.load(provider.id, attachments);
+    // Una lectura por adjunto; el base64 solo se construye si el turno arranca ya (la cola revalida al arrancar).
+    const prepared = await this.inputs.prepare(provider.id, requested);
+    const attachments = prepared.attachments;
     const body = skillName === undefined ? undefined : await readSkill(this.opts.skills, skillName);
     if (this.shuttingDown) throw new ShuttingDown();
     const msg: QueuedMessage = {
@@ -397,7 +398,7 @@ export class AgentRunner extends EventEmitter {
     thread.agentName ??= this.freeName(input.agentNames);
     const timing = this.sendTimings.get(msg);
     if (timing) timing.preparationMs = performance.now() - preparingAt;
-    await this.run(thread, msg, { body, images });
+    await this.run(thread, msg, { body, images: prepared.images() });
     return { thread };
   }
 
