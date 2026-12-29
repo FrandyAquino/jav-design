@@ -57,11 +57,13 @@ No se añade hosting, base de datos de contenido, sincronización continua de re
 - KTD4. U3 posee el contrato de recibos de entrega; U11 y U14 lo consumen después. Los recibos se vinculan a contexto, documento, raíz, revisión y consumidor autorizado. Alternativa: aceptar texto libre del chat como verificación.
 - KTD5. Para U9 se propone mantener `text` como texto completo compatible y añadir intervalos opcionales de formato sobre índices UTF-16. Los intervalos deben ser ordenados, no solapados, acotados y coherentes con el texto; los límites no cortan pares sustitutos. Alternativa: HTML almacenado, descartada por seguridad y divergencia entre exportaciones. La prueba de conservación y edición determina viabilidad antes de implementar el recorrido completo.
 - KTD6. Las preferencias de descubrimiento y presets permanecen locales y acotadas; no conceden autoridad. Los requisitos y recibos de importación que deban viajar con el documento requieren campos opcionales validados, no un archivo privado de política nuevo.
+- KTD8. El paquete React autónomo usa la representación visual generada aunque haya Code Connect; el flujo de adaptación al proyecto conserva sus imports explícitos. Alternativa descartada: prometer un paquete independiente que depende de fuentes privadas no incluidas.
+- KTD9. U3 añade recepción de recibos solo en la utilidad local autorizada por `DESIGN_CLI`, manteniendo el catálogo MCP administrado de dos lecturas. El servidor exige el consumidor original, consentimiento vigente y contexto actual; conocer un contextId no basta. El resumen histórico acotado se guarda en estado privado por documento, separado del `.jav`, mediante un servicio inyectado. No contiene rutas, fuentes ni comandos. La aceptación solo entra por WS del editor con docId, raíz, revisión y recibo esperado; nunca por ops/MCP. Copiar/importar no copia aceptaciones; undo o cualquier cambio de revisión vuelve histórica la evidencia sin recuperarla como vigente. U11 guarda únicamente requisitos editables en el documento y reutiliza esta aceptación privada. Alternativa descartada: aceptación como propiedad común de nodo.
 - KTD7. Los workers implementan en worktrees preparados por T3, como máximo cinco simultáneos. Se serializan cambios de contratos compartidos. No tocar escritorio, scripts de escritorio ni almacenamiento/rendimiento salvo necesidad demostrada y coordinación.
 
 ### Dependencies and Ownership
 
-Ola A: U15, U16, U2, U4, U13. Ola B: U7 después de U15; U1 después de U7; U12 después de U7. Ola C: U3 después de U1; U14 y U11 después de U3, serializados por DevPanel; U5 después de U16. Ola D: U6, U8 después de U4 por CreativePanel, U10. Ola E: U9 sola tras las demás unidades.
+Ola A: U15, U16, U2, U4, U13. Ola B: U7 después de U15; U1 después de U7; U12 después de U1. Ola C: U3 después de U1; U11 después de U3 y U14 después de U11, serializados por DevPanel; U5 después de U16. Ola D: U6, U8 después de U4 por CreativePanel, U10. Ola E: U9 sola tras las demás unidades.
 
 Cada unidad posee sus archivos de feature, pruebas espejo y documento de área. Los cambios en AGENTS.md, tipos/protocolo, catálogo, entradas de inspector y `scripts/ui-shots.ts` se mantienen mínimos y se rebasan antes de revisión final. La primera unidad que necesita un contrato compartido lo crea; las demás lo reutilizan.
 
@@ -69,10 +71,12 @@ Cada unidad posee sus archivos de feature, pruebas espejo y documento de área. 
 flowchart TB
   U15 --> U7
   U7 --> U1
-  U7 --> U12
+  U1 --> U12
+  U12 --> U6
   U1 --> U3
   U3 --> U11
-  U3 --> U14
+  U11 --> U14
+  U11 --> U10
   U16 --> U5
   U4 --> U8
   A[Unidades anteriores integradas] --> U9
@@ -101,7 +105,7 @@ stateDiagram-v2
 
 **Seguridad:** nombres internos deterministas, límites antes de comprimir, solo adjuntos seleccionados, sin rutas arbitrarias ni descargas remotas de fuentes. Dependencias explícitas no equivalen a instalación automática.
 
-**Aceptación/pruebas:** fixtures de variantes, tokens e iconos compilan con el contenido entregado; enlace de prototipo advierte antes de descargar y en manifiesto; recursos ausentes y fuentes offline se explican; revisión cambiada cancela; descarga usa fetch/blob. Dependencias: U7. Tamaño M.
+**Aceptación/pruebas:** fixtures de variantes, tokens, iconos y Code Connect compilan con el contenido entregado; enlace de prototipo advierte antes de descargar y en manifiesto; recursos ausentes y fuentes offline se explican; revisión cambiada cancela; descarga usa fetch/blob. Dependencias: U7. Tamaño M.
 
 ### U2. Component discovery and placement
 
@@ -119,7 +123,7 @@ stateDiagram-v2
 
 **Datos y archivos:** `editor/features/handoff/DevPanel.tsx` y módulo diferido de recorrido; `server/api/designContext.ts`, `server/cli/{handoff,compareDesign}.ts`, contrato `docs/agents/design-handoff.md`, `sprint-11-handoff.md`; recibo acotado con contexto, consumidor y revisión, sin fuentes ni salida de comandos.
 
-**Seguridad:** solo host/CLI autorizado aporta recibos; editor solo recibe proyección y acepta como persona. Nunca ampliar registro de repositorios. Enlaces a artefactos no abren rutas arbitrarias.
+**Seguridad:** KTD9 fija canal, persistencia e invalidación. Solo host/CLI autorizado aporta recibos; editor solo recibe proyección y acepta como persona. Nunca ampliar registro de repositorios. Enlaces a artefactos no abren rutas arbitrarias.
 
 **Aceptación/pruebas:** fixture local completo sin proveedor; error, cancelación, contexto caducado, ventana distinta, consumidor distinto y cambio posterior quedan pendientes/históricos; no aceptación vigente con recibo antiguo. Dependencias: U1. Tamaño L; detener si el canal seguro de recibos excede esta versión.
 
@@ -145,13 +149,13 @@ stateDiagram-v2
 
 ### U6. Width and theme comparison
 
-**Flujo y alcance:** una raíz → tres anchos de perfiles existentes × hasta dos modos elegidos → seis vistas de solo lectura y overflow disponible con procedencia. Fuera: breakpoints arbitrarios nuevos y copias persistidas.
+**Flujo y alcance:** una raíz responsive → tres anchos de perfiles existentes × hasta dos modos elegidos → seis vistas de solo lectura y overflow disponible con procedencia. Para raíces fijas, conservar tamaño diseñado y mostrar viewport/recorte explícito en vez de cambiar su geometría. Fuera: breakpoints arbitrarios nuevos y copias persistidas.
 
 **Datos y archivos:** feature diferida junto a `features/responsive/`, resolver `core/model/responsive.ts`, reutilizar `handoffCapture.ts` y captura existente; pruebas y `sprint-10-responsive-site-code.md`. Estado efímero; no protocolo de edición.
 
 **Seguridad:** colas de captura seriales, límites de píxeles/tiempo, cancelación y liberación; no fuentes remotas nuevas.
 
-**Aceptación/pruebas:** contraste en modo alterno y overflow estrecho detectados, cerrar/cambiar documento cancela, exactamente cero ops y baseline exportado intacto. Dependencias: contratos existentes; integración después de U12. Tamaño M.
+**Aceptación/pruebas:** fixtures de raíz fija y responsive; contraste en modo alterno y overflow estrecho detectados, cerrar/cambiar documento cancela, exactamente cero ops y baseline exportado intacto. Dependencias: contratos existentes; integración después de U12. Tamaño M.
 
 ### U7. Prototype overview and export disclosure
 
@@ -211,7 +215,7 @@ stateDiagram-v2
 
 **Seguridad:** nunca deducir por nombre; advertir nesting inválido sin ejecutar contenido. Ninguna autoridad ni red nueva.
 
-**Aceptación/pruebas:** heading, regiones y alt se guardan, deshacen y exportan; quitar vuelve a representación por defecto; selección múltiple/instancias y valores inválidos tratados. Dependencias: U7. Tamaño M.
+**Aceptación/pruebas:** heading, regiones y alt se guardan, deshacen y exportan; quitar vuelve a representación por defecto; selección múltiple/instancias y valores inválidos tratados. Dependencias: U1. Tamaño M.
 
 ### U13. Read-only validation CLI
 
@@ -231,7 +235,7 @@ stateDiagram-v2
 
 **Seguridad:** preset es solo valores sugeridos, sin rutas/secretos/ejecución. Selección y permisos explícitos prevalecen; ids obsoletos requieren revisión.
 
-**Aceptación/pruebas:** repetir requiere menos elecciones, alcance siempre visible, preset corrupto/obsoleto no se aplica, proveedor no cambia por cargarlo. Dependencias: U3, serializar con U11. Tamaño S/M.
+**Aceptación/pruebas:** repetir requiere menos elecciones, alcance siempre visible, preset corrupto/obsoleto no se aplica, proveedor no cambia por cargarlo. Dependencias: U11. Tamaño S/M.
 
 ### U15. B1 prototype fitting
 
@@ -269,7 +273,7 @@ Antes de cada unidad reproducir el defecto o fijar el contrato con prueba que fa
 | GitHub | checks requeridos del head revisado aprobados antes de merge |
 | Integración | repetir gates de conjunto después de cada ola y al final |
 
-No relajar pruebas, límites ni fixtures. Fallos de teamRuntime de cinco workers y cli/e2e SIGTERM se repiten aislados y se contrastan con base; no se declaran flakes por intuición. Un skip de plataforma se documenta como bloqueo del gate, no se oculta. El baseline histórico es 664908 bytes; medir la base local antes de atribuir diferencias.
+El recibo de cero skips corresponde a la suite completa en macOS con Chrome por cada head. La CI Linux conserva su único skip nativo cubierto por el job macOS; Required CI debe aprobar sus cuatro dependencias directas. No relajar pruebas, límites ni fixtures. Fallos de teamRuntime de cinco workers y cli/e2e SIGTERM se repiten aislados y se contrastan con base; no se declaran flakes por intuición. Un skip de plataforma se documenta como bloqueo del gate, no se oculta. El baseline histórico es 664908 bytes; medir la base local antes de atribuir diferencias.
 
 ---
 
