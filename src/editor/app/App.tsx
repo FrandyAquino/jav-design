@@ -1,4 +1,5 @@
-import { DamagedProjectNotice } from "../features/documents/DamagedProjectNotice.tsx";
+import { DamagedProjectAnnouncer, DamagedProjectNotices } from "../features/documents/DamagedProjectNotice.tsx";
+import { useDocNotice } from "../state/docNotice.ts";
 import { configureMotionRenderer } from "../services/motionRenderer.ts";
 configureMotionRenderer(async (host, signal) => { const m = await import("../features/motion/captureRenderer.tsx"); signal.throwIfAborted(); return m.mountMotionRenderer(host, signal); });
 import { WifiOff, X } from "lucide-react";
@@ -131,6 +132,7 @@ export function App() {
   // Aquí y no en AgentChat: el chat solo está montado con la pestaña Agente abierta (spec 022 · D3).
   useAgentNotifications();
   const error = useEditor((s) => s.error);
+  const hasDamagedNotice = useDocNotice((s) => s.notices.length > 0);
   const connected = useEditor((s) => s.connected);
   const hasDocument = useEditor((s) => s.doc !== null);
   const presenting = useEditor((s) => s.presenting !== null);
@@ -155,6 +157,12 @@ export function App() {
     >
     <div inert={homeOpen} className="jav-shell flex h-dvh flex-col">
       {editorMounted && <TopBar homeOpen={homeOpen} onHome={openHome} />}
+      {/* #24: en el flujo, entre la barra y el lienzo: empuja el contenido en vez de tapar herramientas o avisos. */}
+      {editorMounted && !homeOpen && !isIdeCanvas() && hasDamagedNotice && (
+        <div data-testid="damaged-project-strip" className="flex max-h-[40dvh] shrink-0 flex-col items-center gap-2 overflow-y-auto px-3 pt-2">
+          <DamagedProjectNotices />
+        </div>
+      )}
       <div className="jav-stage">
       <div className="jav-canvas-card">
         {editorMounted && <LayersPanel />}
@@ -234,7 +242,9 @@ export function App() {
       </div>
     }><Home onClose={closeHome} onOpenLibraries={openLibraries} /></Suspense>}
     {/* #24: fuera del editor inerte y por encima de Inicio; uno solo para Inicio y el editor. */}
-    {!isIdeCanvas() && <DamagedProjectNotice />}
+    {!isIdeCanvas() && <>
+      <DamagedProjectAnnouncer />
+    </>}
     </div>
   );
 }

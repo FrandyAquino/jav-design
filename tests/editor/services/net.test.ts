@@ -374,20 +374,32 @@ test("restaurar una lectura no cambia la selección y su cierre no depende del t
 
 test("#24: doc:notice queda como aviso persistente (no el error de 6 s) y cerrarlo lo descarta también al reconectar", async () => {
   useEditor.setState({ error: null });
-  socket().receive({ type: "doc:notice", kind: "unreadable", id: "roto", cause: "json" });
-  assert.deepEqual(useDocNotice.getState().notice, { kind: "unreadable", id: "roto", cause: "json" });
+  const roto = { kind: "unreadable", id: "roto", cause: "json" };
+  socket().receive({ type: "doc:notice", ...roto });
+  assert.deepEqual(useDocNotice.getState().notices, [roto]);
   assert.equal(useEditor.getState().error, null, "no usa el aviso rojo que caduca y queda bajo Inicio");
   await new Promise((r) => setTimeout(r, 20));
-  assert.ok(useDocNotice.getState().notice, "no caduca solo");
-  dismissDocNotice();
-  assert.equal(useDocNotice.getState().notice, null);
-  socket().receive({ type: "doc:notice", kind: "unreadable", id: "roto", cause: "json" });
-  assert.equal(useDocNotice.getState().notice, null, "el mismo aviso no vuelve tras cerrarlo");
+  assert.equal(useDocNotice.getState().notices.length, 1, "no caduca solo");
+  socket().receive({ type: "doc:notice", ...roto });
+  assert.equal(useDocNotice.getState().notices.length, 1, "repetido no se duplica");
+  dismissDocNotice("unreadable:roto");
+  assert.deepEqual(useDocNotice.getState().notices, []);
+  socket().receive({ type: "doc:notice", ...roto });
+  assert.deepEqual(useDocNotice.getState().notices, [], "el mismo aviso no vuelve tras cerrarlo");
   for (const bad of [{ kind: "unreadable", id: "x", cause: "SECRETO" }, { kind: "otro", id: "x" }, { kind: "recovered", id: "a/b\n" }]) {
     socket().receive({ type: "doc:notice", ...bad });
-    assert.equal(useDocNotice.getState().notice, null, JSON.stringify(bad));
+    assert.deepEqual(useDocNotice.getState().notices, [], JSON.stringify(bad));
   }
-  socket().receive({ type: "doc:notice", kind: "recovered", id: "bueno", name: "Bueno 2" });
-  assert.deepEqual(useDocNotice.getState().notice, { kind: "recovered", id: "bueno", name: "Bueno 2" });
-  dismissDocNotice();
+});
+
+test("#24: dos avisos en la misma conexión se conservan juntos y se cierran por separado", () => {
+  const a = { kind: "unreadable", id: "ultimo", cause: "schema" };
+  const b = { kind: "recovered", id: "sustituto", name: "Sustituto" };
+  socket().receive({ type: "doc:notice", ...a });
+  socket().receive({ type: "doc:notice", ...b });
+  assert.deepEqual(useDocNotice.getState().notices, [a, b], "el segundo no sustituye al primero");
+  dismissDocNotice("unreadable:ultimo");
+  assert.deepEqual(useDocNotice.getState().notices, [b]);
+  dismissDocNotice("recovered:sustituto");
+  assert.deepEqual(useDocNotice.getState().notices, []);
 });

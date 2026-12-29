@@ -32,7 +32,6 @@ interface DocumentClient {
   revision: number | null;
   /** Versión del catálogo de proyectos que ya tiene (issue #25): un delta solo lo lleva si cambió. */
   catalog?: number;
-  /** Ya se le avisó de este activo ilegible sustituido (issue #24). */
   /** Avisos de proyecto dañado ya enviados a esta conexión (`kind:id`). */
   notified?: Set<string>;
 }
@@ -69,10 +68,18 @@ export class EditorHub {
     void next.finally(() => { if (this.humanPending.get(ws) === next) this.humanPending.delete(ws); }).catch(() => {});
     return next;
   }
+  /**
+   * Documento activo para la presencia, o nada si no se puede leer: la presencia de un editor que aún no recibió el
+   * primer snapshot puede llegar antes de sustituir un activo dañado; ese caso lo cuenta `doc:notice` (#24), no un
+   * error genérico con el motivo del analizador.
+   */
+  private presenceDoc(id: string) {
+    return this.store.get(id).catch(() => null);
+  }
   humanUpdate(ws: WebSocket, raw: Record<string, unknown>) {
     return this.humanTask(ws, async () => {
-      const id = this.store.active, doc = await this.store.get(id);
-      if (this.store.active === id) this.humans.update(ws, raw, id, doc);
+      const id = this.store.active, doc = await this.presenceDoc(id);
+      if (doc && this.store.active === id) this.humans.update(ws, raw, id, doc);
     });
   }
   humanPage(ws: WebSocket, pageId: string, docId?: string) {
@@ -89,8 +96,8 @@ export class EditorHub {
   }
   humanSelection(ws: WebSocket, ids: unknown, docId?: string, pageId?: string) {
     return this.humanTask(ws, async () => {
-      const id = this.store.active, doc = await this.store.get(id);
-      if (this.store.active !== id || (docId !== undefined && docId !== id)) return;
+      const id = this.store.active, doc = await this.presenceDoc(id);
+      if (!doc || this.store.active !== id || (docId !== undefined && docId !== id)) return;
       if (pageId && this.humans.get(ws)?.pageId !== pageId) this.humans.setPage(ws, id, pageId, doc);
       this.humans.setSelection(ws, ids, id, doc);
     });

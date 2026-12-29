@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -149,6 +149,64 @@ test("último proyecto dañado con historial: se avisa de que se restauró una v
     assert.equal(sent.find(m => m.type === "doc")?.id, id);
     assert.deepEqual(sent.filter(m => m.type === "doc:notice"), [{ type: "doc:notice", kind: "recovered", id, name: "Bueno 2" }]);
     assert.doesNotMatch(JSON.stringify(sent.filter(m => m.type !== "doc")), /SECRETO|7f3a/);
+    hub.remove(ws);
+  } finally {
+    await store.flush();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("último proyecto ilegible y su sustituto restaurado del historial: la misma conexión recibe los dos avisos", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "jav-broken-both-"));
+  let store = new DocStore(dir);
+  try {
+    await store.init();
+    const b = await store.create("Sustituto", "blank");
+    await store.activate(b);
+    await store.commit(b, { ...await store.get(b), name: "Sustituto 2" }, { agent: "Tú", summary: "Nombre", nodeIds: [] });
+    await store.flush();
+    // `a` (sin historial) es el último activo y no se puede leer; `b` también está dañado pero tiene historial.
+    // Solo esos dos proyectos: el de arranque que crea la carpeta vacía sería un sustituto sano.
+    for (const name of await readdir(dir)) if (name.endsWith(".jav") && name !== `${b}.jav`) await rm(join(dir, name));
+    await writeFile(join(dir, "a.jav"), "SECRETO-7f3a-NO-FILTRAR {");
+    await writeFile(join(dir, `${b}.jav`), "{ roto");
+    await writeFile(join(dir, ".jav-state.json"), JSON.stringify({ active: "a", pages: {} }));
+    store = new DocStore(dir);
+    await store.init();
+    const hub = new EditorHub(store);
+    const { ws, sent } = socket();
+    hub.add(ws);
+    await hub.sendDoc(ws);
+    assert.equal(sent.find(m => m.type === "doc")?.id, b);
+    assert.deepEqual(sent.filter(m => m.type === "doc:notice"), [
+      { type: "doc:notice", kind: "unreadable", id: "a", cause: "json" },
+      { type: "doc:notice", kind: "recovered", id: b, name: "Sustituto 2" },
+    ]);
+    await hub.sendDoc(ws, true);
+    assert.equal(sent.filter(m => m.type === "doc:notice").length, 2, "cada uno una sola vez");
+    assert.doesNotMatch(JSON.stringify(sent.filter(m => m.type !== "doc")), /SECRETO|7f3a/);
+    hub.remove(ws);
+  } finally {
+    await store.flush();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("la presencia que llega antes de sustituir el activo ilegible no manda un error genérico (lo cubre doc:notice)", async () => {
+  const dir = await fixture();
+  const store = new DocStore(dir);
+  try {
+    await store.init();
+    const hub = new EditorHub(store);
+    const { ws, sent } = socket();
+    hub.add(ws);
+    hub.joinHuman(ws, "Persona");
+    // El editor manda su presencia antes de recibir el primer snapshot: el activo sigue siendo el dañado.
+    await hub.humanUpdate(ws, { docId: "", pageId: "", selection: [], cursor: null });
+    await hub.humanSelection(ws, []);
+    await hub.sendDoc(ws);
+    assert.equal(sent.find(m => m.type === "doc")?.id, "b");
+    assert.equal(sent.filter(m => m.type === "doc:notice").length, 1);
     hub.remove(ws);
   } finally {
     await store.flush();
