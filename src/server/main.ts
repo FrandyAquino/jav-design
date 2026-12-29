@@ -50,7 +50,7 @@ import { createAssetHttp } from "./assets/http.ts";
 import { assetEnvSnapshot, createAssetSettingsFile, createLiveAssetSettings, privateDirOf } from "./assets/settings.ts";
 import { createAssetJobs, type AssetJobs } from "./assets/jobs.ts";
 import { createLiveAssetProviders } from "./assets/providers.ts";
-import { createRpc, type Rpc } from "./api/rpc.ts";
+import { createRpc, disposeRpc, type Rpc } from "./api/rpc.ts";
 import { createWebRpc } from "./api/webRpc.ts";
 import { EditorHub } from "./editor/hub.ts";
 import { announceAssetJob, assetJobsMessage, createEditorMessageHandler, createLibraryChangeNotifier, type EditorMessage } from "./editor/messages.ts";
@@ -579,6 +579,7 @@ async function shutdown(reason: string) {
     const agentsStopped = await stoppingAgents;
     if (!agentsStopped) console.error("[jav] no se confirmó la parada de todos los agentes antes de guardar");
     checkpoints.dispose();
+    disposeRpc(baseRpc);
     const [documents, chat] = await Promise.allSettled([store.flush(), agents.save()]);
     if (documents.status === "rejected") console.error("[jav] no se pudo guardar antes de salir: documentos", documents.reason);
     if (chat.status === "rejected") console.error("[jav] no se pudo guardar antes de salir: chat", chat.reason);
