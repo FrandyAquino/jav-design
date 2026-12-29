@@ -474,7 +474,7 @@ server.registerTool(
   {
     description:
       "Captura PNG de un nodo renderizado en el editor (requiere el editor abierto), aunque esté en otra página; la vista del usuario no cambia. " +
-      `Sin id captura la página entera (page, o la activa; context se ignora). context (px de canvas, 0–${CAPTURE_LIMITS.maxContext}) incluye` + " lo que rodea al nodo " +
+      `Sin id captura la página entera (page, o la activa que anuncia jav_get_state; si hay selecciones en páginas distintas, pide page; context se ignora). context (px de canvas, 0–${CAPTURE_LIMITS.maxContext}) incluye` + " lo que rodea al nodo " +
       "para ver cómo encaja con sus vecinos; el texto indica dónde queda el nodo en la imagen. Verifica el frame raíz por su id y añade capturas de sección si es largo o complejo, falta detalle o contenido, o hay una duda o un defecto que comprobar. " +
       "Los frames con scroll (overflow) salen en su posición inicial; expand: true (con id y sin context) despliega su contenido. " +
       "Para revisar detalle usa scale: 2 y captura el frame o la sección concreta (id) en vez de una página larga entera. " +
