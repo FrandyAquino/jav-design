@@ -129,3 +129,16 @@ test("auditoría accionable: una capa interna de instancia conserva su ruta exac
   assert.equal(r.name, "Etiqueta");
   assert.equal(r.instanceName, "Botón 1");
 });
+
+test("auditoría accionable: tras reinicio o reconexión, la misma secuencia numérica con otro snapshot no vuelve a «actual»", () => {
+  const doc = fixture();
+  const view = { docId: "d1", pageId: "p1", doc, sequence: 4 };
+  const ok = acceptAudit(createEnvelope(view, null, { revision: "e1-4", sequence: 4 })!, view, "e1-4")!;
+  assert.equal(auditFreshness(ok, view), "current");
+  assert.equal(auditFreshness(ok, { ...view, sequence: null }), "stale");
+  // El servidor reinició y repite la secuencia 4 con otro contenido: el snapshot es otro objeto.
+  const restarted = { ...view, doc: renamed(doc, "gray", "Otro"), sequence: 4 };
+  assert.equal(auditFreshness(ok, restarted), "stale");
+  // Incluso con el mismo contenido, un snapshot nuevo no reacredita sin volver a confirmar.
+  assert.equal(auditFreshness(ok, { ...view, doc: structuredClone(doc), sequence: 4 }), "stale");
+});

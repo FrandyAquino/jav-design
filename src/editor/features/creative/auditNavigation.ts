@@ -46,7 +46,9 @@ export function acceptAudit(envelope: AuditEnvelope, view: EditorView, analyzedR
 export function auditFreshness(envelope: AuditEnvelope, view: EditorView): AuditFreshness {
   if (view.docId !== envelope.docId) return "foreign";
   if (!verified(envelope)) return "unverified";
-  return view.sequence === envelope.proof!.sequence ? "current" : "stale";
+  // La secuencia puede repetirse tras reiniciar el servidor o reconectar: exige también el mismo snapshot inmutable
+  // que existía al confirmar. Cualquier snapshot nuevo (delta, resync, reconexión) no se reacredita sin reconfirmar.
+  return view.sequence === envelope.proof!.sequence && view.doc === envelope.doc ? "current" : "stale";
 }
 
 export type TargetResolution =

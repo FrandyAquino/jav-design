@@ -157,6 +157,40 @@ export function statesSprint12(ctx: S8Ctx): Record<string, S8State> {
       await p.key("Escape", "Escape", 27); await p.wait(150);
       expect(name, await p.eval<boolean>(`!document.querySelector("[aria-labelledby=creative-title]")`), "Escape cierra");
     } },
+    "s12-audit-cross-page-offline": { about: "U4: destino en otra página; volver sin conexión (destinos desactivados) enfoca el título y Tab queda contenido", timeout: 120000, run: async p => {
+      const name = "s12-audit-cross-page-offline";
+      // Gancho propio y temporal: guarda los sockets y, sin conexión, desvía las reconexiones a un puerto cerrado y permitido (los puertos «inseguros» lanzan y cortarían el reintento).
+      await p.send("Page.enable", {});
+      const hook = await p.send("Page.addScriptToEvaluateOnNewDocument", { source: `(()=>{const N=window.WebSocket;class H extends N{constructor(u,...r){super(window.__u4Offline?'ws://127.0.0.1:47999/':u,...r);(window.__u4Sockets??=[]).push(this);}}window.WebSocket=H;})()` }) as { identifier?: string; result?: { identifier?: string } };
+      const hookId = hook.identifier ?? hook.result?.identifier;
+      try {
+      const docId = await seed(p);
+      await rpc("batch", { docId, ops: [{ op: "addPage", name: "Otra" }, { op: "insert", page: "Otra", node: { id: "s12-p2", type: "frame", name: "Segunda", width: 300, height: 120, fill: "#ffffff", children: [{ id: "s12-p2-text", type: "text", name: "Lejano", text: "Texto en otra página", x: 16, y: 16, width: 240, height: 24, fontSize: 16, fill: "#d6d6d6" }] } }] });
+      await p.wait(400); await p.click('[data-layer-id="s12-p2"]').catch(() => false);
+      // Alcance de todo el documento: sin selección.
+      await p.click('[data-layer-id="s12-frame"]'); await p.key("Escape", "Escape", 27); await p.wait(150);
+      await open(p, "Auditoría"); await p.clickText("Analizar diseño");
+      await until(p, () => p.eval<boolean>(`!!document.querySelector('[data-audit-target="s12-p2-text"]')`));
+      expect(name, await p.eval<boolean>(`document.querySelector('[data-audit-target="s12-p2-text"]').textContent.includes("en la página «Otra»")`), "destino de otra página señalado");
+      await p.click('[data-audit-target="s12-p2-text"]'); await p.wait(400);
+      expect(name, await p.eval<boolean>(`!!document.querySelector('[aria-label="Informe de auditoría"]')&&document.body.textContent.includes("s12-p2-text")`), "cambió de página y seleccionó la capa");
+      // Sin conexión: las reconexiones apuntan a un puerto cerrado y se cierran los sockets vivos (gancho global de ui-shots).
+      await p.eval(`(()=>{window.__u4Offline=true;for(const s of window.__u4Sockets??[])try{s.close()}catch{}})()`);
+      await p.wait(800);
+      await p.clickText("Volver al informe"); await p.wait(400);
+      expect(name, await p.eval<boolean>(`!!document.querySelector('[data-audit-target="s12-p2-text"]')?.disabled`), "sin conexión el destino está desactivado");
+      expect(name, await p.eval<boolean>(`document.activeElement?.id==="audit-results-title"`), "volver entre páginas sin conexión enfoca el título del informe");
+      let inside = true;
+      for (let i = 0; i < 30; i++) { await p.key("Tab", "Tab", 9); inside &&= await p.eval<boolean>(`!!document.activeElement?.closest("[aria-labelledby=creative-title]")`); }
+      expect(name, inside, "Tab no sale del diálogo sin conexión");
+      await shotAs(p, "s12-audit-offline-return");
+      // La regresión de reconexión con secuencia repetida vive en la prueba unitaria: aquí solo se restaura la página.
+      await p.eval(`window.__u4Offline=false`);
+      } finally {
+        if (hookId) await p.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: hookId });
+        await p.eval(`window.__u4Offline=false`).catch(() => undefined); await p.reload(); await p.wait(600);
+      }
+    } },
     "s12-creative": { about: "Auditoría sin mutación, dibujo real, formatos editables y guía persistida", timeout: 120000, run: async p => {
       const name = "s12-creative", docId = await seed(p); await open(p, "Auditoría");
       await p.clickText("Analizar diseño"); await until(p, () => p.eval<boolean>(`!!document.querySelector('[aria-label="Resultados de auditoría"]')`));

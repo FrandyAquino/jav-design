@@ -19,6 +19,15 @@ const tabs = [["comments", "Comentarios"], ["sketch", "Boceto"], ["audit", "Audi
 export type Tab = typeof tabs[number][0];
 interface Copies { copies: { id: string; name: string; language?: string; format?: string }[]; warnings: string[] }
 
+/** Foco al volver al informe: destino visitado si existe y está activo; si no, título del informe; si no, el diálogo. */
+function focusAuditReturn(root: HTMLElement | null, last: string | null | undefined) {
+  if (!root) return;
+  const target = last ? root.querySelector<HTMLElement>(`[data-audit-target="${CSS.escape(last)}"]:not(:disabled)`) : null;
+  const next = target ?? (last ? root.querySelector<HTMLElement>("#audit-results-title") : null) ?? root;
+  next.focus();
+  if (document.activeElement !== next) root.focus();
+}
+
 export function CreativePanel({ docId, pageId, close, initialTab, reopen }: { docId: string; pageId: string; close: () => void; initialTab?: Tab; reopen?: (tab: Tab) => void }) {
   const [tab, setTab] = useState<Tab>(initialTab ?? "comments"), [brief, setBrief] = useState("");
   const [source, setSource] = useState<{ blob: Blob; name: string } | null>(null);
@@ -40,8 +49,7 @@ export function CreativePanel({ docId, pageId, close, initialTab, reopen }: { do
   const rootFrame = frame?.type === "frame" && doc?.pages.some(p => p.children.some(n => n.id === frame.id)) ? frame : null;
   useEffect(() => {
     const last = recallAudit(docId)?.lastTarget;
-    const target = initialTab === "audit" && last ? dialog.current?.querySelector<HTMLElement>(`[data-audit-target="${CSS.escape(last)}"]`) : null;
-    (target ?? dialog.current)?.focus();
+    focusAuditReturn(dialog.current, initialTab === "audit" ? last : null);
     // Ir a una capa de otra página cambia la página a propósito; cualquier otro cambio de destino cierra.
     const off = useEditor.subscribe(s => { if (s.docId !== docId || (s.pageId !== pageId && !navigating.current)) close(); });
     return () => { alive.current = false; pending.current?.abort(); cancelWeb.current?.(); off(); };
@@ -55,9 +63,7 @@ export function CreativePanel({ docId, pageId, close, initialTab, reopen }: { do
   useEffect(() => {
     if (aside || !returnFocus.current) return;
     returnFocus.current = false;
-    const root = dialog.current, last = audit?.lastTarget;
-    const target = last ? root?.querySelector<HTMLElement>(`[data-audit-target="${CSS.escape(last)}"]:not(:disabled)`) : null;
-    (target ?? root?.querySelector<HTMLElement>("#audit-results-title") ?? root)?.focus();
+    focusAuditReturn(dialog.current, audit?.lastTarget ?? null);
   }, [aside]); // eslint-disable-line react-hooks/exhaustive-deps
   const analyze = (scopeIds: string[] | null) => void run(async () => {
     // Sin revisión confirmada el análisis sigue, pero el informe queda «sin verificar», nunca «actual».
