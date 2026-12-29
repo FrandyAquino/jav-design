@@ -1188,6 +1188,8 @@ export class AgentRunner extends EventEmitter {
       )
       .then((code) => {
         if (!current()) return;
+        // Hilo borrado durante el turno: la sesión nueva que pudo abrir también se olvida, ya sin turno en curso.
+        if (this.threads.get(thread.id) !== thread) this.forgetApi(thread);
         clearTimeout(pending);
         if (state.item) applyApiEvent(thread, { type: "message_end" }, role, state);
         this.apiTurns.delete(thread.id);
