@@ -1,5 +1,5 @@
 import { AlertTriangle, ChevronRight, Eye, EyeOff, Link2, Lock, Unlock } from "lucide-react";
-import { memo, useEffect, useRef, type KeyboardEvent } from "react";
+import { memo, useEffect, useId, useRef, type KeyboardEvent } from "react";
 import type { JavNode } from "../../../core/model/types.ts";
 import { layerLabel } from "../../lib/doc.ts";
 import { updateNode } from "../../services/net.ts";
@@ -8,6 +8,8 @@ import { useEditor } from "../../state/store.ts";
 import type { LayerFilterResult } from "./layerFilter.ts";
 import { dropLayer, dropPosition, useDnd, useTreeFocus } from "./layerTreeState.ts";
 import { NAV_KEYS, type LayerRowModel, type NavKey } from "./layerWindow.ts";
+import { isMac } from "../../ui/tooltipModel.ts";
+import { layerRowStateSuffix } from "./layerRowLabel.ts";
 import { LayerTypeIcon } from "./LayerTypeIcon.tsx";
 import { slotRowSuffix } from "./slotLayers.ts";
 import { bindMark, isSetRow } from "./variantLayers.ts";
@@ -52,6 +54,10 @@ function RenameInput({ initial, onDone }: { initial: string; onDone: (value: str
   );
 }
 
+/** F2 renombra; ⌘⇧H oculta y ⌘⇧L bloquea la selección (sustituyen a los botones, fuera del nombre de la fila). */
+const MOD = isMac() ? "Meta" : "Control";
+const ROW_SHORTCUTS = `F2 ${MOD}+Shift+H ${MOD}+Shift+L`;
+
 /** Teclas de navegación que resuelve el árbol sobre el modelo de filas (también hacia filas sin montar). */
 export type RowNav = (index: number, key: NavKey) => void;
 
@@ -94,6 +100,7 @@ export const LayerRow = memo(function LayerRow({
   const setEditing = (v: boolean) => useEditor.setState({ renaming: v ? node.id : null });
   const locked = node.locked === true;
   const rowRef = useRef<HTMLDivElement>(null);
+  const labelId = useId();
   const finish = (value: string | null, byKeyboard: boolean) => {
     setEditing(false);
     const next = value?.trim();
@@ -146,7 +153,9 @@ export const LayerRow = memo(function LayerRow({
       <div
         ref={rowRef}
         role="treeitem"
-        aria-keyshortcuts="F2"
+        aria-keyshortcuts={ROW_SHORTCUTS}
+        // El nombre sale solo del nombre con sus sufijos: plegar, bloquear y ocultar no entran en él.
+        aria-labelledby={editing ? undefined : labelId}
         data-layer-id={node.id}
         data-layer-context={context ? "" : undefined}
         aria-level={depth + 1}
@@ -230,6 +239,7 @@ export const LayerRow = memo(function LayerRow({
           // Con chip de variante el nombre solo toma el sobrante (flex-1) pero no baja de 40 px; el chip (≤ 96 px)
           // se recorta después: sus valores dicen más que el nombre, que suele repetirlos.
           <span
+            id={labelId}
             data-tip={name}
             className={`${variant ? "min-w-10" : "min-w-0"} ${slot?.chip ? "flex-auto" : bound ? "shrink" : "flex-1"} truncate ${node.reusable || isSet || node.type === "instance" ? "text-component" : ""} ${context ? "opacity-60" : ""}`}
           >
@@ -237,6 +247,7 @@ export const LayerRow = memo(function LayerRow({
             {slot && <span className="sr-only">{slotRowSuffix(slot)}</span>}
             {variant && <span className="sr-only">{variant.suffix}</span>}
             {bound && <span className="sr-only">{bound.suffix}</span>}
+            <span className="sr-only">{layerRowStateSuffix(node, { agent: flashing })}</span>
             {context && <span className="sr-only">, contiene coincidencias</span>}
           </span>
         )}
