@@ -1,9 +1,9 @@
-import { hasForegroundLayer } from "../../lib/keyboardScope.ts";
 import { useEffect, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { MAX_PAGE_GUIDES } from "../../../core/model/canvasGuides.ts";
 import type { PageGuide } from "../../../core/model/types.ts";
 import { activePage } from "../../lib/doc.ts";
 import { sendOps, showError } from "../../services/net.ts";
+import { useModeHotkeys } from "../../state/modeHotkeys.ts";
 import { useEditor } from "../../state/store.ts";
 import { PrecisionControls } from "./PrecisionControls.tsx";
 import {
@@ -58,19 +58,8 @@ export function Rulers({ viewportRef }: { viewportRef: RefObject<HTMLDivElement 
   const size = useViewportSize(viewportRef);
   const [drag, setDrag] = useState<GuideDrag | null>(null);
 
-  // Esc cancela el arrastre de una guía sin tocar el documento.
-  useEffect(() => {
-    if (!drag) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (hasForegroundLayer()) return;
-      if (e.key !== "Escape") return;
-      e.preventDefault();
-      e.stopPropagation();
-      setDrag(null);
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [drag]);
+  // Esc cancela el arrastre de una guía sin tocar el documento (`gesture.cancel`, antes que el Escape del editor).
+  useModeHotkeys("gesture", { "gesture.cancel": () => setDrag(null) }, { enabled: () => drag !== null });
 
   if (!show || !size || !page) return null;
   const { zoom } = camera;

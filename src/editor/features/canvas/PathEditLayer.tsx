@@ -1,4 +1,3 @@
-import { hasForegroundLayer } from "../../lib/keyboardScope.ts";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { isFreeChild } from "../../../core/model/layout.ts";
 import type { Vec } from "../../../core/model/path.ts";
@@ -7,8 +6,11 @@ import type { JavDocument, NodeProps, PathPoint, SubPath } from "../../../core/m
 import { cutSegment, deletePoints, insertPoint, moveHandle, movePoints, rebasePath, toggleSmooth, type PointRef } from "../../../core/operations/pathEdit.ts";
 import type { Op } from "../../../core/operations/ops.ts";
 import { idPath, nodeEl, orientedRect } from "../../lib/dom.ts";
+import { modeKeyBlocked } from "../../lib/editorKeyGates.ts";
+import { hasForegroundLayer, isTypingTarget } from "../../lib/keyboardScope.ts";
 import { sendOps } from "../../services/net.ts";
 import { deleteSelection } from "../../state/actions.ts";
+import { useKeyHold, useKeyRelease, useModeHotkeys } from "../../state/modeHotkeys.ts";
 import { useEditor } from "../../state/store.ts";
 import { canEditPoints, enterPathEdit, exitPathEdit } from "../../state/vectorActions.ts";
 import { PathEditBar } from "./PathEditBar.tsx";
@@ -91,8 +93,6 @@ type Drag =
   | { kind: "handle"; base: SubPath[]; frame: EditFrame; ref: PointRef; which: "in" | "out"; moved: boolean; next: SubPath[] }
   | { kind: "pen"; start: Vec; at: Vec; base: SubPath[]; frame: EditFrame; target: PenTarget; drag: Vec | null; alt: boolean; next: SubPath[] | null };
 
-const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName));
-const inPopup = (t: EventTarget | null) => t instanceof Element && !!t.closest("[role=menu], [role=dialog], [role=listbox], [aria-modal=true]");
 const CONTROL = "button, a[href], summary, [role=button], [role^=menuitem], [role=radio], [role=tab], [role=option], [role=switch], [role=slider]";
 const isControl = (t: EventTarget | null) => t instanceof Element && !!t.closest(CONTROL);
 
@@ -113,7 +113,6 @@ function PathEditSession({ id, viewportRef }: { id: string; viewportRef: RefObje
   const [hover, setHover] = useState<EditHit | null>(null);
   const [pointer, setPointer] = useState<Vec | null>(null);
   const [alt, setAlt] = useState(false);
-  const [space, setSpace] = useState(false);
   /** Primer punto de un subtrayecto nuevo con la Pluma: local hasta el segundo (D11; un subtrayecto de 1 punto no se envía). */
   const [pending, setPendingState] = useState<PathPoint | null>(null);
   const pendingRef = useRef<PathPoint | null>(null);
@@ -439,7 +438,7 @@ function PathEditSession({ id, viewportRef }: { id: string; viewportRef: RefObje
     useEditor.setState({ contextMenu: { x: e.clientX, y: e.clientY, source: "canvas" } });
   };
 
-  // Teclado en captura (D11): lo que se usa aquí no llega a los atajos de App.
+  // Teclado (D11), ámbito `pathEdit` de `state/modeHotkeys.ts`: lo que se usa aquí no llega a los atajos del editor.
   const nudgeRef = useRef<{ base: SubPath[]; frame: EditFrame; refs: PointRef[]; x: number; y: number } | null>(null);
   /** Envía el desplazamiento acumulado con flechas como un solo lote. */
   const flushNudge = () => {
@@ -449,99 +448,76 @@ function PathEditSession({ id, viewportRef }: { id: string; viewportRef: RefObje
     const b = screenDeltaToBox({ ...n.frame, zoom: 1 }, { x: n.x, y: n.y });
     commit(movePoints(n.base, n.refs, b.x, b.y), n.frame);
   };
-  const keyRef = useRef<(e: KeyboardEvent) => void>(() => {});
-  keyRef.current = (e: KeyboardEvent) => {
-    if (e.type === "keydown" && hasForegroundLayer()) return;
-    if (e.type === "keyup" && e.key.startsWith("Arrow")) flushNudge();
-    if (e.code === "Space" && !isTyping(e.target) && !isControl(e.target)) setSpace(e.type === "keydown");
-    if (e.key === "Alt") setAlt(e.type === "keydown");
-    if (e.type !== "keydown" || isTyping(e.target) || inPopup(e.target)) return;
-    const control = isControl(e.target);
-    const mod = e.metaKey || e.ctrlKey;
-    const consume = () => {
-      e.preventDefault();
-      e.stopPropagation();
-    };
-    const key = e.key;
-    if (key === "Escape") {
-      consume();
-      if (drag.current) cancelDrag();
-      else if (mode === "pen") setMode("move");
-      else if (selected.length) setPoints([]);
-      else exitPathEdit();
-      return;
-    }
-    if (key === "Enter" && !mod && !control) {
-      consume();
-      exitPathEdit();
-      return;
-    }
-    if ((key === "Delete" || key === "Backspace") && !mod) {
-      consume();
-      if (e.repeat || drag.current) return;
-      if (pendingRef.current) return setPending(null);
+  const nudge = (e: KeyboardEvent) => {
+    if (drag.current) return;
+    const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (!dir) return;
+    // Un gesto = un lote: mientras la tecla se mantiene, el desplazamiento se acumula en la vista previa
+    // y se envía una sola vez al soltar (keyup, o perder el foco: `useKeyRelease`).
+    let n = nudgeRef.current;
+    if (!n) {
       const g = current();
       if (!g || !selected.length) return;
-      const n = clampRefs(g.paths, selected).length;
-      setPoints([]);
-      const next = deletePoints(g.paths, selected);
-      commit(next, g.frame, next.length ? deletedAnnouncement(n) : undefined);
-      return;
+      n = nudgeRef.current = { base: g.paths, frame: g.frame, refs: selected, x: 0, y: 0 };
     }
-    if (key.startsWith("Arrow") && !mod && !e.altKey && !control) {
-      consume();
-      if (drag.current) return;
-      const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[key];
-      if (!dir) return;
-      // Un gesto = un lote: mientras la tecla se mantiene, el desplazamiento se acumula en la vista previa
-      // y se envía una sola vez al soltar (keyup).
-      let nudge = nudgeRef.current;
-      if (!nudge) {
+    const step = e.shiftKey ? 10 : 1;
+    n.x += dir[0]! * step;
+    n.y += dir[1]! * step;
+    // En ejes del lienzo (lo que se ve), aunque la capa esté girada.
+    const b = screenDeltaToBox({ ...n.frame, zoom: 1 }, { x: n.x, y: n.y });
+    preview(movePoints(n.base, n.refs, b.x, b.y), n.frame);
+  };
+  /** Cualquier otra tecla del modo cierra antes el empujón en curso: un gesto, un lote, sin mezclarse. */
+  const after = (run: () => void) => () => {
+    flushNudge();
+    run();
+  };
+  useModeHotkeys(
+    "pathEdit",
+    {
+      "pathEdit.escape": after(() => {
+        if (drag.current) cancelDrag();
+        else if (mode === "pen") setMode("move");
+        else if (selected.length) setPoints([]);
+        else exitPathEdit();
+      }),
+      "pathEdit.exit": after(() => exitPathEdit()),
+      // Siempre se queda la tecla: Supr nunca llega al editor (borraría la capa entera).
+      "pathEdit.deletePoints": after(() => {
+        if (drag.current) return;
+        if (pendingRef.current) return setPending(null);
         const g = current();
         if (!g || !selected.length) return;
-        nudge = nudgeRef.current = { base: g.paths, frame: g.frame, refs: selected, x: 0, y: 0 };
-      }
-      const step = e.shiftKey ? 10 : 1;
-      nudge.x += dir[0]! * step;
-      nudge.y += dir[1]! * step;
-      // En ejes del lienzo (lo que se ve), aunque la capa esté girada.
-      const b = screenDeltaToBox({ ...nudge.frame, zoom: 1 }, { x: nudge.x, y: nudge.y });
-      preview(movePoints(nudge.base, nudge.refs, b.x, b.y), nudge.frame);
-      return;
-    }
-    if (mod && !e.altKey && !e.shiftKey && e.code === "KeyA") {
-      consume();
-      const g = current();
-      if (g) setPoints(allRefs(g.paths));
-      return;
-    }
-    if (mod && !e.shiftKey && e.code === "KeyZ" && pendingRef.current) {
+        const n = clampRefs(g.paths, selected).length;
+        setPoints([]);
+        const next = deletePoints(g.paths, selected);
+        commit(next, g.frame, next.length ? deletedAnnouncement(n) : undefined);
+      }),
+      "pathEdit.nudge": nudge,
+      "pathEdit.nudgeLarge": nudge,
+      "pathEdit.selectAllPoints": after(() => {
+        const g = current();
+        if (g) setPoints(allRefs(g.paths));
+      }),
       // Deshacer dentro del borrador: quita el primer punto suelto, sin tocar el historial.
-      consume();
-      setPending(null);
-      return;
-    }
-    if (!mod && !e.altKey && !e.shiftKey && (e.code === "KeyV" || e.code === "KeyP")) {
-      consume();
-      setMode(e.code === "KeyV" ? "move" : "pen");
-    }
-  };
-  useEffect(() => {
-    const h = (e: KeyboardEvent) => keyRef.current(e);
-    const reset = () => {
-      flushNudge();
-      setAlt(false);
-      setSpace(false);
-    };
-    window.addEventListener("keydown", h, true);
-    window.addEventListener("keyup", h, true);
-    window.addEventListener("blur", reset);
-    return () => {
-      window.removeEventListener("keydown", h, true);
-      window.removeEventListener("keyup", h, true);
-      window.removeEventListener("blur", reset);
-    };
-  }, []);
+      "pathEdit.undoPending": after(() => setPending(null)),
+      "pathEdit.moveMode": after(() => setMode("move")),
+      "pathEdit.penMode": after(() => setMode("pen")),
+    },
+    {
+      // Sin punto pendiente, ⌘Z sigue hacia el Deshacer del documento.
+      enabled: (id) => id !== "pathEdit.undoPending" || !!pendingRef.current,
+      guard: modeKeyBlocked,
+    },
+  );
+  // Soltar la flecha (o ⌘/Ctrl: macOS no envía el keyup de una tecla soltada con ⌘ pulsado), perder el foco,
+  // ocultar la pestaña o cambiar de documento confirman el empujón; desmontar lo descarta (vista previa abajo).
+  useKeyRelease(
+    (e) => (e.key.startsWith("Arrow") || e.key === "Meta" || e.key === "Control") && flushNudge(),
+    (cause) => (cause === "unmount" || cause === "document" ? (nudgeRef.current = null) : flushNudge()),
+  );
+  const space = useKeyHold({ key: "canvas.panHold", accept: (e) => !hasForegroundLayer() && !isTypingTarget(e.target) && !isControl(e.target) });
+  useKeyHold({ key: (e) => e.key === "Alt", accept: () => !hasForegroundLayer(), releaseOnSystemKey: false, onChange: (held) => setAlt(held) });
 
   // Al salir (desmontar) no debe quedar una vista previa colgada de un gesto a medias.
   useEffect(

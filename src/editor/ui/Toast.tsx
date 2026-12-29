@@ -1,32 +1,31 @@
 import { X } from "lucide-react";
 import { useEffect, useRef, useState, type FocusEvent } from "react";
+import { useModeHotkeys } from "../state/modeHotkeys.ts";
 import { dismissToast, useToasts, type Toast, type ToastAction } from "../state/toasts.ts";
 
 /**
  * Capa de avisos (toasts): abajo al centro de `<main>`, encima de la barra de herramientas. Genérica: pinta lo que
  * haya en `state/toasts.ts`. Nunca roba el foco; el texto se anuncia por una región `role="status"` que existe
- * siempre (montada vacía). Esc solo se consume si hay una confirmación abierta.
+ * siempre (montada vacía). Esc solo se consume si hay una confirmación abierta y ningún menú o diálogo encima.
  */
 export function ToastLayer() {
   const toasts = useToasts((s) => s.toasts);
   const last = toasts[toasts.length - 1];
   const hasConfirm = toasts.some((t) => t.tone === "confirm");
 
-  useEffect(() => {
-    if (!hasConfirm) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      // Un diálogo modal (galería…) es la capa más reciente: Esc es suyo, una sola cosa cada vez.
-      if (document.querySelector('[aria-modal="true"]')) return;
-      const confirm = useToasts.getState().toasts.findLast((t) => t.tone === "confirm");
-      if (!confirm) return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      dismissToast(confirm.id);
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [hasConfirm]);
+  // `toast.dismiss` (`state/modeHotkeys.ts`): por encima de los modos y arrastres, por debajo de los menús y
+  // diálogos visibles (una sola capa por Escape: la de arriba).
+  useModeHotkeys(
+    "toast",
+    {
+      "toast.dismiss": () => {
+        const confirm = useToasts.getState().toasts.findLast((t) => t.tone === "confirm");
+        if (!confirm) return false;
+        dismissToast(confirm.id);
+      },
+    },
+    { enabled: () => hasConfirm, immediate: true },
+  );
 
   return (
     <div

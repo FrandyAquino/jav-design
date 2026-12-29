@@ -60,7 +60,7 @@ const CATALOG: Record<string, CommandId[]> = {
   "Herramientas›Línea · flecha": ["tool.line", "tool.arrow"],
   "Herramientas›Escala": ["tool.scale"],
   "Herramientas›Interactuar": ["tool.interact"],
-  "Herramientas›Mover lienzo": ["tool.hand"],
+  "Herramientas›Mover lienzo": ["tool.hand", "canvas.panHold"],
   "Herramientas›Zoom": ["tool.zoom"],
   "Selección›Seleccionar todo": ["editor.selectAll"],
   "Selección›Seleccionar similares": ["editor.selectSimilar"],
@@ -358,29 +358,11 @@ function classifierDisagreements(): string[] {
   }).sort();
 }
 
-// ── Ramas en línea (no exportadas) de los manejadores actuales ──────────────────────────────────────────
-
-/**
- * Lo que los manejadores con ramas en línea que aún no se han migrado (trazado, pluma) aceptan hoy y el registro no,
- * o al revés. No se pueden ejecutar sin DOM, así que cada fila cita la línea que lo decide (leída en esta fase) y la
- * prueba comprueba el lado del registro: si `actual` dispara, el registro NO; si `actual` falla, el registro SÍ.
- */
-interface InlineException { id: CommandId; platform: KeyPlatform; code: string; mods: { meta?: boolean; ctrl?: boolean; alt?: boolean; shift?: boolean }; actual: "dispara" | "no dispara"; ref: string; key?: string }
-const INLINE_EXCEPTIONS: readonly InlineException[] = [
-  // ── Modificadores de más que hoy también valen (accidentales; el registro los rechaza). Los del editor y de Inicio
-  //    desaparecieron al migrarlos en la fase 2 (TanStack exige los modificadores exactos); quedan los modos del lienzo. ──
-  { id: "pathEdit.exit", platform: "mac", code: "Enter", mods: { shift: true }, actual: "dispara", ref: "features/canvas/PathEditLayer.tsx:474 (⇧ y ⌥ valen)" },
-  { id: "pathEdit.undoPending", platform: "windows", code: "KeyZ", mods: { ctrl: true, alt: true }, actual: "dispara", ref: "features/canvas/PathEditLayer.tsx:518 (⌥ no se mira)" },
-  { id: "pen.finish", platform: "mac", code: "Enter", mods: { shift: true }, actual: "dispara", ref: "features/canvas/PenLayer.tsx:131 (⇧ no se mira)" },
-];
-
-test("ramas en línea: el registro hace lo contrario que el código actual en cada fila de la tabla (y nada más se comprueba aquí)", () => {
-  for (const row of INLINE_EXCEPTIONS) {
-    const e = row.key ? usEvent(row.code, row.mods, row.platform, { key: row.key }) : usEvent(row.code, row.mods, row.platform, row.code === "KeyK" ? { keyCode: 75 } : {});
-    const fires = hotkeyDeclaration(row.id, row.platform).chords.some((c) => matchesKeyboardEvent(e, c, row.platform));
-    assert.equal(fires, row.actual === "no dispara", `${row.id} ${modsLabel(row.mods)}+${row.code} @${row.platform} (${row.ref})`);
-  }
-});
+// ── Ramas en línea ──────────────────────────────────────────────────────────────────────────────────────
+// Desde la fase 3 no queda ninguna: los modos del lienzo (trazado, pluma, recorte, arrastres, avisos) y las filas de
+// Capas y Páginas escuchan por el registro (`state/modeHotkeys.ts`, `commandKeyHandler`). Sus alias accidentales
+// (⇧↵ que salía de Editar trazado o terminaba la Pluma, ⌥⌘Z que quitaba el punto pendiente) desaparecieron con los
+// modificadores exactos; lo prueba `tests/editor/state/modeHotkeys.test.ts`.
 
 test("las fuentes (ayuda, paleta, menú contextual, menú nativo) coinciden con el registro salvo las excepciones", () => {
   const found = surfaceDisagreements();
@@ -422,9 +404,6 @@ const SURFACE_EXCEPTIONS: readonly string[] = [
   // Mayús+↵ en el compositor es el salto de línea nativo del textarea, no un comando.
   "ayuda | enseña algo que el registro no tiene | Agente›Enviar · nueva línea Shift+Enter @mac",
   "ayuda | enseña algo que el registro no tiene | Agente›Enviar · nueva línea Shift+Enter @windows",
-  // Espacio es una tecla MANTENIDA (mano temporal, `useCanvasKeys`), no un comando: su ciclo de vida sigue local.
-  "ayuda | enseña algo que el registro no tiene | Herramientas›Mover lienzo Space @mac",
-  "ayuda | enseña algo que el registro no tiene | Herramientas›Mover lienzo Space @windows",
   // En PC la ayuda escribe «Meta+Enter» y `formatShortcut` lo pinta «Ctrl+↵» (bien), pero el lector de pantalla oye
   // Meta, y Meta+↵ en Windows NO interrumpe (`composerKeyAction` exige el modificador del sistema). Decidir: ARIA
   // desde el registro (`ariaKeyshortcuts`) en la fase 5.
