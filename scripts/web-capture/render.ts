@@ -115,6 +115,9 @@ const HOOK = `(() => {
       this.addEventListener("message", (e) => {
         try {
           const raw = String(e.data);
+          // Documento y página que muestra el editor (#15): \`web:import\` los manda para que el servidor los compare.
+          const head = /^\{"type":"(doc|page)","id":"([^"]+)","page":"([^"]+)"/.exec(raw.slice(0, 600));
+          if (head) window.__javWcShown = { docId: head[2], page: head[3] };
           if (!raw.includes('"web:')) return;
           const m = JSON.parse(raw);
           if (m.type === "web:progress" || m.type === "web:imported") (window.__javWcIn ??= []).push({ type: m.type, ref: m.ref, step: m.step, raw: m.type === "web:imported" ? raw : "" });
@@ -371,7 +374,7 @@ export async function startRenderSession(options: RenderSessionOptions = {}): Pr
       const fallbackMark = fallbacks.length;
       const ref = `wc066-${++n}`;
       const t0 = performance.now();
-      await evaluate(`(window.__javWcIn = [], window.__javWcSocket.send(${JSON.stringify(JSON.stringify({ type: "web:import", ref, url, device }))}), true)`);
+      await evaluate(`(window.__javWcIn = [], window.__javWcSocket.send(JSON.stringify({ ...${JSON.stringify({ type: "web:import", ref, url, device })}, ...(window.__javWcShown ?? {}) })), true)`);
       type InMsg = { type: string; ref?: string; step?: string; raw: string };
       const deadline = Date.now() + RENDER_LIMITS.importMs;
       let msgs: InMsg[] = [];

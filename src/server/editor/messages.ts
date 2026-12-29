@@ -111,7 +111,7 @@ export type EditorMessage =
    * Importar una web (spec 025 · D9): responde solo a este socket con `web:progress {ref, step}`* y un único
    * `web:imported {ref, ok: true, ...ImportWebResult}` | `{ref, ok: false, error, code?}`. Campo a campo y firmado «Tú».
    */
-  | { type: "web:import"; ref: string; url: string; device?: string; selector?: string }
+  | { type: "web:import"; ref: string; url: string; device?: string; selector?: string; docId?: unknown; page?: unknown }
   /** Cancela la importación de este socket con ese `ref`; de otro socket u otro `ref` no hace nada. */
   | { type: "web:cancel"; ref: string }
   /**
@@ -812,14 +812,16 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
         };
         if (!web) return reply({ ok: false, error: WEB_UNAVAILABLE });
         if (webImports.has(ws)) return reply({ ok: false, error: WEB_RUNNING, code: "busy" });
-        // #15 + #23: el activo solo es el destino de esta ventana si ya lo recibió; si otra ventana cambió de proyecto
-        // y este socket aún muestra el anterior, no se importa en un documento que la persona no ve.
-        if (typeof hub.visibleDocument === "function" && store.active && !hub.visibleDocument(ws)) {
+        // #15 + #23: el destino lo fija el servidor (documento activo y página de esta ventana), antes de cualquier
+        // espera. La ventana manda el documento y la página que está mostrando solo para compararlos: el último
+        // snapshot enviado puede no haberse pintado aún si otra ventana activó otro proyecto. Sin identidad, o con
+        // una distinta, se rechaza antes de lanzar Chrome; nunca se usa la del cliente como destino.
+        const target = webTargetOf(ws);
+        if (!target || typeof msg.docId !== "string" || typeof msg.page !== "string" ||
+          msg.docId !== target.docId || msg.page !== target.pageId ||
+          (typeof hub.visibleDocument === "function" && hub.visibleDocument(ws) !== target.docId)) {
           return reply({ ok: false, error: WEB_DOCUMENT_CHANGED });
         }
-        // #15: el destino es el de esta ventana en este instante (documento activo y su página), fijado antes de
-        // cualquier espera; el cliente no lo manda y lo que traiga el mensaje se ignora.
-        const target = webTargetOf(ws);
         const controller = new AbortController();
         const entry = { ref, controller };
         webImports.set(ws, entry);

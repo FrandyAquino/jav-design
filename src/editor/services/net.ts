@@ -660,8 +660,12 @@ export function importWeb(input: WebImportInput, onStep: (step: WebImportStep) =
       lost: () => new WebImportUncertain("lost"),
       data: onStep,
     },
-    // Campo a campo: el servidor no acepta nada más (firma «Tú», página y documento son suyos).
-    (r) => ws.send(JSON.stringify({ type: "web:import", ref: r, url: input.url, device: input.device, ...(input.selector ? { selector: input.selector } : {}) })),
+    // Campo a campo (firma «Tú»). Documento y página son los que esta ventana muestra: el servidor solo los compara
+    // con su destino y rechaza si no coinciden; nunca los usa como destino.
+    (r) => {
+      const { docId, pageId } = useEditor.getState();
+      ws.send(JSON.stringify({ type: "web:import", ref: r, url: input.url, device: input.device, ...(input.selector ? { selector: input.selector } : {}), docId, page: pageId }));
+    },
   );
   ref = started.ref;
   return {

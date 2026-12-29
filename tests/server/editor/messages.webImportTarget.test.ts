@@ -51,12 +51,13 @@ function socket() {
 }
 
 /** Handler real con captura retenida: `release()` la resuelve con `basic.json`. */
-function setup(visibleDocument?: () => string | undefined) {
+function setup(visibleDocument?: () => string | undefined, onCapture?: () => void) {
   let release: () => void = () => {};
   const importer = {
     busy: () => false,
     capture: () =>
       new Promise<WebCapture>((resolve) => {
+        onCapture?.();
         release = () => resolve({ tree: BASIC, images: new Map(), origin: "http://localhost:3000", blocked: 0 });
       }),
   };
@@ -76,7 +77,11 @@ function setup(visibleDocument?: () => string | undefined) {
 }
 
 const tick = () => new Promise((r) => setTimeout(r, 5));
-const importMsg = { type: "web:import", ref: "r1", url: "localhost:3000", device: "desktop", docId: "otro", page: "otra" } as unknown as EditorMessage;
+let importMsg = {} as EditorMessage;
+beforeEach(async () => {
+  // La ventana manda lo que muestra (A y su primera página); campos extra como `parentId` se ignoran.
+  importMsg = { type: "web:import", ref: "r1", url: "localhost:3000", device: "desktop", docId: a, page: (await store.get(a)).pages[0]!.id, parentId: "x" } as unknown as EditorMessage;
+});
 const rootsOf = async (doc: string) => (await store.get(doc)).pages.map((p) => p.children.length);
 const replyOf = (sent: Record<string, unknown>[]) => sent.find((m) => m.type === "web:imported")!;
 
@@ -118,7 +123,7 @@ test("si se elimina la página de destino: se informa el motivo y no se escribe 
   await store.setActivePage(a, second!.id);
   const { handle, release } = setup();
   const s = socket();
-  const done = handle(s.ws, importMsg);
+  const done = handle(s.ws, { ...importMsg, page: second!.id } as unknown as EditorMessage);
   await tick();
   await store.setActivePage(a, first!.id);
   await rpc.batch!({ docId: a, ops: [{ op: "deletePage", page: second!.id }] });
@@ -149,4 +154,32 @@ test("#23: con el activo visible en este socket, la importación se fija en él"
   await done;
   assert.equal(replyOf(s.sent).ok, true, String(replyOf(s.sent).error));
   assert.deepEqual(await rootsOf(a), [1]);
+});
+
+// Revisión de #15: el último snapshot ENVIADO no es lo que la ventana ya pintó. La ventana manda el documento y la
+// página que muestra; el servidor solo los compara con su estado y rechaza antes de lanzar Chrome.
+test("#15: el servidor ya envió B pero la ventana aún muestra A → se rechaza sin capturar ni escribir", async () => {
+  await store.activate(b);
+  let captured = 0;
+  const { handle } = setup(() => b, () => { captured++; });
+  const s = socket();
+  const pageA = (await store.get(a)).pages[0]!.id;
+  await handle(s.ws, { ...importMsg, docId: a, page: pageA } as unknown as EditorMessage);
+  assert.deepEqual(replyOf(s.sent), { type: "web:imported", ref: "r1", ok: false, error: "Cambió el documento. La importación no se inició; vuelve a intentarlo." });
+  assert.equal(captured, 0);
+  assert.deepEqual(await rootsOf(a), [0]);
+  assert.deepEqual(await rootsOf(b), [0]);
+});
+
+test("#15: sin documento o página del cliente se rechaza; nunca se toma el activo por defecto", async () => {
+  let captured = 0;
+  const { handle } = setup(() => a, () => { captured++; });
+  const pageA = (await store.get(a)).pages[0]!.id;
+  for (const extra of [{}, { docId: a }, { page: pageA }, { docId: a, page: 7 }, { docId: a, page: "otra" }]) {
+    const s = socket();
+    await handle(s.ws, { type: "web:import", ref: "r1", url: "localhost:3000", device: "desktop", ...extra } as unknown as EditorMessage);
+    assert.equal(replyOf(s.sent).ok, false, JSON.stringify(extra));
+  }
+  assert.equal(captured, 0);
+  assert.deepEqual(await rootsOf(a), [0]);
 });
