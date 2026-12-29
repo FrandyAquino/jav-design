@@ -22,7 +22,7 @@
 
 ## Instalación
 
-Necesitas [Git](https://git-scm.com/downloads) y [Node.js 24](https://nodejs.org/en/download) con npm. GitHub Actions usa Node.js 24.22.2. Puedes diseñar y exportar sin contratar servicios de IA.
+Necesitas [Git](https://git-scm.com/downloads) y [Node.js 26](https://nodejs.org/en/download) con npm. GitHub Actions usa Node.js 26.15.1. Puedes diseñar y exportar sin contratar servicios de IA.
 
 ```sh
 git clone https://github.com/FrandyAquino/jav-design.git
