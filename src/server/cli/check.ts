@@ -64,7 +64,7 @@ export interface CheckReport {
   problem?: { code: CheckProblem; message: string };
   document?: { name: string; pages: number; nodes: number };
   summary?: DesignAudit["summary"];
-  findings?: AuditFinding[];
+  findings?: CheckFinding[];
   truncated?: boolean;
   limitations?: string[];
 }
@@ -157,23 +157,41 @@ export function fitFindings(report: CheckReport, findings: readonly AuditFinding
   report.findings = [];
   let size = Buffer.byteLength(JSON.stringify(report)) + 16;
   for (const f of findings) {
-    const finding = boundFinding(f);
+    const { finding, clipped } = boundFinding(f);
     const bytes = Buffer.byteLength(JSON.stringify(finding)) + 1;
     if (report.findings.length >= MAX_CHECK_FINDINGS || size + bytes > MAX_CHECK_REPORT_BYTES) { report.truncated = true; break; }
     report.findings.push(finding);
     size += bytes;
+    if (clipped) report.truncated = true;
   }
   return report;
 }
 
 const MAX_FINDING_IDS = 20;
-function boundFinding(f: AuditFinding): AuditFinding {
-  const out: AuditFinding = { ...f, nodeIds: f.nodeIds.slice(0, MAX_FINDING_IDS).map((id) => oneLine(id, 120)),
-    message: oneLine(f.message, 300), suggestion: oneLine(f.suggestion, 300) };
-  if (f.variable !== undefined) out.variable = oneLine(f.variable, 120);
-  if (f.mode !== undefined) out.mode = oneLine(f.mode, 80);
-  if (typeof f.value === "string") out.value = oneLine(f.value, 60);
-  return out;
+const MAX_ID_CHARS = 120;
+
+/** Hallazgo del informe: `omittedNodeIds` cuenta las capas que no caben (los ids incluidos son exactos). */
+export type CheckFinding = AuditFinding & { omittedNodeIds?: number };
+
+/** Acota un hallazgo y dice si perdió algo: ids que no caben se omiten (nunca se acortan) y los textos se recortan. */
+function boundFinding(f: AuditFinding): { finding: CheckFinding; clipped: boolean } {
+  let clipped = false;
+  // La auditoría ya entrega textos de una línea; aquí solo se acota la longitud y se declara si se corta.
+  const text = (value: string, max: number) => {
+    if (value.length <= max) return value;
+    clipped = true;
+    return value.slice(0, max);
+  };
+  const nodeIds = f.nodeIds.filter((id) => id.length <= MAX_ID_CHARS).slice(0, MAX_FINDING_IDS);
+  const finding: CheckFinding = { ...f, nodeIds, message: text(f.message, 300), suggestion: text(f.suggestion, 300) };
+  if (nodeIds.length < f.nodeIds.length) {
+    finding.omittedNodeIds = f.nodeIds.length - nodeIds.length;
+    clipped = true;
+  }
+  if (f.variable !== undefined) finding.variable = text(f.variable, 120);
+  if (f.mode !== undefined) finding.mode = text(f.mode, 80);
+  if (typeof f.value === "string") finding.value = text(f.value, 60);
+  return { finding, clipped };
 }
 
 export async function runCheckFile(path: string): Promise<CheckReport> {

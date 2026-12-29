@@ -145,7 +145,9 @@ test("jav check: el informe JSON tiene tamaño acotado y el recorte se declara",
   assert.equal(r.truncated, true);
   assert.ok(r.findings!.length > 0 && r.findings!.length < many.length);
   assert.ok(r.findings!.every((f) => f.nodeIds.length <= 20 && f.message.length <= 300));
-  assert.equal(fitFindings({ ...report, truncated: false }, many.slice(0, 1)).truncated, false);
+  assert.equal(fitFindings({ ...report, truncated: false }, many.slice(0, 1)).truncated, true);
+  const small: AuditFinding = { id: "s", kind: "contrast", severity: "error", nodeIds: ["a"], message: "m", suggestion: "s" };
+  assert.equal(fitFindings({ ...report, truncated: false }, [small]).truncated, false);
 });
 
 test("jav check: un documento que excede el presupuesto de auditoría da un informe estable sin auditar", () => {
@@ -156,4 +158,18 @@ test("jav check: un documento que excede el presupuesto de auditoría da un info
   assert.equal(r.exitCode, CHECK_EXIT.notAudited);
   assert.equal(r.problem?.code, "budget");
   assert.equal(r.findings, undefined);
+});
+
+test("jav check: si se omiten capas de un hallazgo se declara el recorte y los ids incluidos son exactos", async () => {
+  const ids = Array.from({ length: 21 }, (_, i) => `label-${i}`);
+  const doc = fixture(ids.map((id, i) => ({ id, type: "text", text: "Hola", color: "$missing", fontSize: 16, width: 120, height: 30, y: i * 40 }) as JavNode));
+  const p = await put("missing-token.jav", JSON.stringify(doc));
+  const r = await runCheckFile(p);
+  const f = r.findings?.find((x) => x.kind === "missing-token");
+  assert.ok(f);
+  assert.ok(f.nodeIds.every((id) => ids.includes(id)));
+  assert.equal(r.truncated, true);
+  assert.equal(f.nodeIds.length + (f.omittedNodeIds ?? 0), 21);
+  const bin = spawnSync(process.execPath, [resolve("bin/jav.mjs"), "check", p, "--json"], { encoding: "utf8" });
+  assert.equal(JSON.parse(bin.stdout).truncated, true);
 });
