@@ -59,7 +59,7 @@ jav handoff assets "$CONTEXT_ID" src/assets --export < recursos.json
 
 Una coincidencia explícita válida prevalece. Dos coincidencias compatibles quedan pendientes. Si hay temas, overrides o perfiles que el componente no representa, se conserva la representación generada. Para persistir una asociación, usa **Dev → Code Connect** en el componente reutilizable o conjunto de variantes.
 
-`assets` recibe el array `assets`. La persona autoriza el destino en el editor. La carpeta de salida debe ser nueva y su padre debe existir. Solo se entregan los archivos de la revisión y se contrastan sus huellas. El cliente recibe metadatos. Configura las rutas según tu empaquetador. Vite resuelve las fuentes relativas al CSS y una imagen en un atributo `src` relativo se busca desde el HTML servido. Comprueba SVG normalizados y recursos ausentes. La CLI no descarga fuentes remotas.
+`assets` recibe el array `assets`. La persona autoriza el destino en el editor. La carpeta de salida debe ser nueva y su padre debe existir. Solo se entregan los archivos de la revisión y se contrastan sus huellas. El servidor prepara las imágenes y fuentes del frame una vez por contexto y revisión y la reutiliza en cada archivo; una edición durante la entrega la invalida. El cliente recibe metadatos. Configura las rutas según tu empaquetador. Vite resuelve las fuentes relativas al CSS y una imagen en un atributo `src` relativo se busca desde el HTML servido. Comprueba SVG normalizados y recursos ausentes. La CLI no descarga fuentes remotas.
 
 ## Verificar la pantalla integrada
 
