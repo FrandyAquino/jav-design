@@ -139,3 +139,19 @@ test("#57: un adjunto que cambia o desaparece en cola falla al arrancar; recuper
     await again.save();
   });
 });
+
+test("#57: un adjunto aceptado que al arrancar supera el tope o deja de ser imagen se rechaza, también para Codex", async () => {
+  await withStore(async (store, ids) => {
+    const inputs = createTurnAttachments(store);
+    const oversized = await inputs.prepare("claude", [{ id: ids[0]! }]);
+    const notImage = await inputs.prepare("claude", [{ id: ids[1]! }]);
+    const codex = await inputs.prepare("codex", [{ id: ids[2]! }]);
+    // Más de 5 MB (el tope por adjunto) con cabecera PNG válida: no se lee entero ni se sirve.
+    await writeFile((await store.info(ids[0]!))!.path, png(6 * MiB, 7));
+    await writeFile((await store.info(ids[1]!))!.path, Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>"));
+    await writeFile((await store.info(ids[2]!))!.path, png(6 * MiB, 8));
+    await assert.rejects(inputs.load("claude", oversized.attachments), /no existe/);
+    await assert.rejects(inputs.load("claude", notImage.attachments), /no existe/);
+    await assert.rejects(inputs.load("codex", codex.attachments), /no existe/);
+  });
+});
