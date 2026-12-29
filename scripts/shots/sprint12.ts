@@ -23,6 +23,8 @@ export function statesSprint12(ctx: S8Ctx): Record<string, S8State> {
     return id;
   }
   async function open(p: Page, tab?: string) {
+    // Tras recargar, el disparador de «Más acciones» aparece cuando el editor ya montó la cabecera.
+    await until(p, () => p.eval<boolean>(`!!document.querySelector('[data-jav-more-trigger]')?.getClientRects().length`), 15000);
     // La entrada vive en «Más acciones › Diseñar» desde que la cabecera se limitó a seis accesos.
     await clickHeaderAction(p, "Diseñar", "Herramientas IA");
     await until(p, () => p.eval<boolean>('!!document.querySelector("[aria-labelledby=creative-title]")'));
@@ -118,7 +120,10 @@ export function statesSprint12(ctx: S8Ctx): Record<string, S8State> {
       expect(name, await p.eval<boolean>(`document.body.textContent.includes("Estimado")&&document.body.textContent.includes("sin medir el render")`), "el desborde de texto queda marcado como estimado");
       expect(name, await p.eval<boolean>(`!!document.querySelector('[data-audit-target="s12-title"]')`), "hallazgo de contraste enlaza su capa");
       for (const theme of ["dark", "light"]) {
-        await p.eval(`(()=>{const b=document.querySelector('[aria-label^="Cambiar a tema"]');if(document.body.getAttribute("data-jav-theme")!==${JSON.stringify(theme)})b?.click();})()`); await p.wait(200);
+        await p.eval(`(()=>{const b=document.querySelector('[aria-label^="Cambiar a tema"]');if(document.body.getAttribute("data-jav-theme")!==${JSON.stringify(theme)})b?.click();})()`);
+        // Tema aplicado y transición de revelado terminada (ThemeToggle quita data-jav-theme-reveal al acabar), más dos frames de pintura.
+        await until(p, () => p.eval<boolean>(`document.body.getAttribute("data-jav-theme")===${JSON.stringify(theme)}&&!document.documentElement.hasAttribute("data-jav-theme-reveal")`));
+        await p.eval(`new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))`);
         await shotAs(p, `s12-audit-results-${theme}-wide`);
         await p.viewport(620, 800); await p.wait(150);
         expect(name, await p.eval<boolean>('(()=>{const r=document.querySelector("[aria-labelledby=creative-title]").getBoundingClientRect();return r.left>=0&&r.right<=innerWidth})()'), `diálogo cabe en ventana estrecha (${theme})`);
