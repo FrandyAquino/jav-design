@@ -181,7 +181,7 @@ function withNavigator<T>(platform: KeyPlatform, run: () => T): T {
 function advertised(): Advertised[] {
   const out: Advertised[] = [];
   for (const platform of PLATFORMS) {
-    const { groups, extra } = shortcutCatalog(platform === "mac");
+    const { groups, extra } = shortcutCatalog(platform === "mac", platform);
     for (const section of [...groups, ...extra]) {
       for (const [label, bindings] of [...section.items, ...(section.more ?? [])]) {
         const name = `${section.title}›${label}`;

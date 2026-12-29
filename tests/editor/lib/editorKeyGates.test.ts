@@ -3,7 +3,9 @@ import { test } from "node:test";
 import { matchesKeyboardEvent } from "@tanstack/react-hotkeys";
 import type { CommandId } from "../../../src/core/keyboard/commands.ts";
 import type { KeyPlatform } from "../../../src/core/keyboard/types.ts";
+import { backKeys, frontKeys } from "../../../src/editor/lib/arrangeKeys.ts";
 import { enabledWithTool } from "../../../src/editor/lib/editorKeyGates.ts";
+import { shortcutCatalog } from "../../../src/editor/features/shortcuts/shortcutCatalog.ts";
 import { hotkeyDeclaration, scopeDeclarations } from "../../../src/editor/state/appHotkeys.ts";
 import { keyEvent, usEvent, type KeySpec, type Mods } from "../../helpers/keyEvents.ts";
 
@@ -136,4 +138,40 @@ test("repetición: solo navegación, zoom, historial y herramientas; lo transacc
   for (const id of ["editor.nudge", "editor.nudgeLarge", "interact.scroll", "editor.zoomIn", "editor.undo", "editor.redo", "editor.prevPage", "editor.escape"] as CommandId[]) {
     assert.ok(!repeatsOnce(id), id);
   }
+});
+
+test("frente/fondo en Windows (decisión del dueño): Ctrl+Mayús+] y Ctrl+Mayús+[; AltGr escribe «]» y «[» sin disparar nada", () => {
+  // Teclado español en Windows: la posición BracketRight es «+» (Mayús «*», AltGr «]»); BracketLeft es la muerta «`»
+  // (Mayús «^», AltGr «[»).
+  assert.deepEqual(fires(raw({ key: "*", code: "BracketRight", ctrlKey: true, shiftKey: true }), "windows"), ["editor.front"]);
+  assert.deepEqual(fires(raw({ key: "Dead", code: "BracketLeft", ctrlKey: true, shiftKey: true }), "windows"), ["editor.back"]);
+  assert.deepEqual(fires(raw({ key: "]", code: "BracketRight", ctrlKey: true, altKey: true, altGraph: true }), "windows"), [], "AltGr+] escribe «]»");
+  assert.deepEqual(fires(raw({ key: "[", code: "BracketLeft", ctrlKey: true, altKey: true, altGraph: true }), "windows"), [], "AltGr+[ escribe «[»");
+  assert.deepEqual(fires(raw({ key: "]", code: "BracketRight", ctrlKey: true, altKey: true }), "windows"), [], "Ctrl+Alt+] ya no es «Traer al frente» en Windows");
+  // Ctrl+] sigue siendo «Subir una capa» y ya no acepta Mayús de más (el alias accidental que chocaría con el frente).
+  // En español esa tecla escribe «+»: el emparejador reconoce también «Acercar» (⌘+), pero TanStack elige la
+  // coincidencia física (puntuación 2·3+1 frente a 2·3) y solo se ejecuta «Subir una capa», como el orden del manejador
+  // antiguo. `scripts/check-editor-hotkeys.ts` lo comprueba en Chrome (un lote y el zoom sin cambiar).
+  assert.deepEqual(fires(raw({ key: "+", code: "BracketRight", ctrlKey: true }), "windows"), ["editor.forward", "editor.zoomIn"]);
+  assert.deepEqual(fires(raw({ key: "`", code: "BracketLeft", ctrlKey: true }), "windows"), ["editor.backward"]);
+  // Mac y Linux conservan ⌥⌘] / Ctrl+Alt+].
+  assert.deepEqual(fires(us("BracketRight", { meta: true, alt: true }, "mac")), ["editor.front"]);
+  assert.deepEqual(fires(us("BracketRight", { meta: true, shift: true }, "mac")), [], "⇧⌘] no es nada en Mac");
+  assert.deepEqual(fires(us("BracketLeft", { ctrl: true, alt: true }, "linux"), "linux"), ["editor.back"]);
+  // En Linux, Chromium informa AltGr como AltGraph sin Ctrl ni Alt: no llega a ser Ctrl+Alt+].
+  assert.deepEqual(fires(raw({ key: "]", code: "BracketRight", altGraph: true }), "linux"), []);
+});
+
+test("frente/fondo: lo que enseñan la ayuda, el menú y la paleta coincide con lo que hace el teclado en cada sistema", () => {
+  assert.equal(frontKeys("windows"), "Shift+Meta+]");
+  assert.equal(backKeys("windows"), "Shift+Meta+[");
+  assert.equal(frontKeys("mac"), "Alt+Meta+]");
+  assert.equal(backKeys("linux"), "Alt+Meta+[");
+  const row = (platform: KeyPlatform) => {
+    const { groups, extra } = shortcutCatalog(platform === "mac", platform);
+    return [...groups, ...extra].flatMap((g) => [...g.items, ...(g.more ?? [])]).find(([label]) => label === "Traer al frente · enviar al fondo")![1];
+  };
+  assert.deepEqual(row("windows"), ["Shift+Meta+]", "Shift+Meta+["]);
+  assert.deepEqual(row("mac"), ["Alt+Meta+]", "Alt+Meta+["]);
+  assert.deepEqual(row("linux"), ["Alt+Meta+]", "Alt+Meta+["]);
 });
