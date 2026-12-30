@@ -64,7 +64,7 @@ test("enterWebFrameCamera respeta el lado mínimo en px, los límites de zoom y 
   assert.equal(canShowLive({ x: 0, y: 0, w: 5, h: 5 }, 8), true);
   // Frame móvil al 25 % que cabe, pero su barra (≥ 500 px) se saldría por la derecha: se desplaza lo justo.
   const frame = { x: 0, y: 0, w: 390, h: 844 };
-  const cam = enterWebFrameCamera(frame, { x: 800, y: 100, zoom: 0.25 }, size);
+  const cam = enterWebFrameCamera(frame, { x: 800, y: 100, zoom: 0.25 }, size, { barMin: 500 });
   assert.equal(cam.zoom, 0.25);
   assert.ok(cam.x + 500 <= 1000 - 16 + 1e-9);
 });

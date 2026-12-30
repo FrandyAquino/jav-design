@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { ArrowLeft, ArrowRight, Camera, ExternalLink, Globe, Layers, Loader2, Maximize, Monitor, MousePointerClick, RotateCw, Smartphone, Tablet, TriangleAlert, WifiOff, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Camera, Check, MoreHorizontal, ExternalLink, Globe, Layers, Loader2, Maximize, Monitor, MousePointerClick, RotateCw, Smartphone, Tablet, TriangleAlert, WifiOff, X } from "lucide-react";
 import { webFrameOf, type WebFrame } from "../../../core/model/webFrame.ts";
 import type { JavNode } from "../../../core/model/types.ts";
 import { WEB_DEVICES, type WebDevice } from "../../../core/web/devices.ts";
@@ -46,6 +46,7 @@ import {
 } from "../../state/webFrame.ts";
 import { HIDDEN_VIEW_RECT, isNativeShell, VIEW_OVERLAY_SELECTOR } from "../capture/captureBarModel.ts";
 import { HistoryMenu } from "../capture/CaptureHistory.tsx";
+import { Popover } from "../../ui/Popover.tsx";
 import { RULER_SIZE } from "./rulerModel.ts";
 import { MAX_ZOOM, MIN_ZOOM } from "../../lib/camera.ts";
 import { canShowLive, enterWebFrameCamera, frameOnScreen, isTransformed, liveViewRect, visualBox, type Box } from "./webFrameModel.ts";
@@ -171,8 +172,9 @@ function WebFrameBar({ node, web, live }: { node: JavNode; web: WebFrame; live: 
   // Parte del frame: la barra va siempre pegada a su borde superior (sin pinzarla a los bordes del lienzo), así se
   // mueve con él al arrastrar, hacer zoom o desplazar, y sale de la vista con él.
   const bar = useRef<HTMLDivElement>(null);
-  // Ventana de navegador: la barra mide lo que el frame (con un mínimo para que quepan los controles, también con la web viva) y se apoya en él.
-  const barWidth = Math.max(box.w, 500);
+  // Ventana de navegador: la barra mide exactamente lo que el frame (también uno móvil o muy alejado). Lo que no cabe
+  // pasa al menú «Más» por consultas de contenedor: estrecha, solo dirección, «Interactuar» y «Más».
+  const barWidth = Math.max(box.w, BAR_MIN_W);
   const navDisabled = !nativeLive || exiting;
 
   return (
@@ -190,12 +192,16 @@ function WebFrameBar({ node, web, live }: { node: JavNode; web: WebFrame; live: 
       <span aria-hidden className="mr-1 hidden shrink-0 items-center gap-1.5 @[560px]:flex">
         <span className="size-2.5 rounded-full bg-[#ff5f57]" /><span className="size-2.5 rounded-full bg-[#febc2e]" /><span className="size-2.5 rounded-full bg-[#28c840]" />
       </span>
-      <BarButton label="Atrás" disabled={navDisabled || !capture.canBack} onClick={() => navigateCapture("back")}><ArrowLeft size={14} aria-hidden /></BarButton>
-      <BarButton label="Adelante" disabled={navDisabled || !capture.canForward} onClick={() => navigateCapture("forward")}><ArrowRight size={14} aria-hidden /></BarButton>
+      <span data-bar-wide="" className="hidden @[480px]:contents">
+        <BarButton label="Atrás" disabled={navDisabled || !capture.canBack} onClick={() => navigateCapture("back")}><ArrowLeft size={14} aria-hidden /></BarButton>
+        <BarButton label="Adelante" disabled={navDisabled || !capture.canForward} onClick={() => navigateCapture("forward")}><ArrowRight size={14} aria-hidden /></BarButton>
+      </span>
+      <span className="hidden @[180px]:contents">
       <BarButton label={nativeLive ? "Recargar" : "Abrir la web"} disabled={exiting || (!nativeLive && !connected)} onClick={() => (nativeLive ? navigateCapture("reload") : startWebLive(node.id))}>
         {loading ? <Loader2 size={14} aria-hidden className="animate-spin motion-reduce:animate-none" /> : <RotateCw size={14} aria-hidden />}
       </BarButton>
-      <label className="relative flex h-7 min-w-[80px] flex-1 items-center gap-1.5 rounded-full bg-canvas/70 px-3 ring-1 ring-line/60 focus-within:ring-accent/70">
+      </span>
+      <label className="relative hidden h-7 min-w-0 flex-1 @[160px]:flex items-center gap-1.5 rounded-full bg-canvas/70 px-3 ring-1 ring-line/60 focus-within:ring-accent/70">
         <Globe size={13} aria-hidden className="shrink-0 text-muted" />
         <span className="sr-only">{nativeLive ? "Dirección o búsqueda" : "Dirección"}</span>
         <input
@@ -217,7 +223,9 @@ function WebFrameBar({ node, web, live }: { node: JavNode; web: WebFrame; live: 
           placeholder={nativeLive ? "Dirección o búsqueda" : "Dirección"}
         />
       </label>
+      {/* Historial siempre a mano con la web viva (también en móvil): es un panel propio, no cabe dentro de «Más». */}
       {nativeLive && <HistoryMenu s={capture} />}
+      <span data-bar-wide="" className="hidden @[480px]:contents">
       <div role="radiogroup" aria-label="Dispositivo" className="flex shrink-0 items-center">
         {(Object.keys(DEVICE_ICONS) as WebDevice[]).map((d) => {
           const Icon = DEVICE_ICONS[d];
@@ -230,6 +238,8 @@ function WebFrameBar({ node, web, live }: { node: JavNode; web: WebFrame; live: 
         })}
       </div>
       <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-line" />
+      </span>
+      <span aria-hidden className="flex-1 @[160px]:hidden" />
       <TextButton
         label={exiting ? "Guardando la imagen…" : live ? "Volver a editar (Esc)" : "Interactuar con la web (doble clic)"}
         text={exiting ? "Guardando…" : live ? "Editar" : "Interactuar"}
@@ -240,6 +250,7 @@ function WebFrameBar({ node, web, live }: { node: JavNode; web: WebFrame; live: 
       >
         {exiting ? <Loader2 size={14} aria-hidden className="animate-spin motion-reduce:animate-none" /> : <MousePointerClick size={14} aria-hidden />}
       </TextButton>
+      <span data-bar-wide="" className="hidden @[480px]:contents">
       <TextButton label="Convertir en capas editables (se crea un frame nuevo a la derecha)" text={importing ? "Convirtiendo…" : "Capas"} disabled={importing || !connected} onClick={() => reproduceWebFrame(node.id)}>
         {importing ? <Loader2 size={14} aria-hidden className="animate-spin motion-reduce:animate-none" /> : <Layers size={14} aria-hidden />}
       </TextButton>
@@ -249,12 +260,66 @@ function WebFrameBar({ node, web, live }: { node: JavNode; web: WebFrame; live: 
         </BarButton>
       )}
       <BarButton label="Pantalla completa" disabled={exiting} onClick={() => presentWebFrame(node, live)}><Maximize size={14} aria-hidden /></BarButton>
+      </span>
+      <span className="contents @[480px]:hidden">
+        <BarMoreMenu node={node} web={web} live={live} nativeLive={nativeLive} navDisabled={navDisabled} exiting={exiting} importing={importing} connected={connected} capture={capture} />
+      </span>
       {problem && (
         <p id={`web-problem-${node.id}`} role="alert" data-jav-chrome="" className="absolute top-full left-0 mt-1 max-w-[360px] rounded-md border border-line bg-panel px-2 py-1 text-[11px] text-fg shadow-lg">
           {problem}
         </p>
       )}
     </div>
+  );
+}
+
+/** Ancho mínimo de la barra: con el frame muy alejado siguen cabiendo «Interactuar», Historial (vivo) y «Más». */
+const BAR_MIN_W = 112;
+const MENU_ITEM = "flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-left text-[12px] text-fg transition-colors duration-150 hover:bg-panel-hi aria-disabled:text-muted/50 aria-disabled:hover:bg-transparent motion-reduce:transition-none";
+
+/** Barra estrecha (frame móvil o alejado): lo que no cabe, en un menú. Al abrirse oculta la web viva (`role="menu"`). */
+function BarMoreMenu({ node, web, live, nativeLive, navDisabled, exiting, importing, connected, capture }: {
+  node: JavNode; web: WebFrame; live: WebLive | null; nativeLive: boolean; navDisabled: boolean; exiting: boolean; importing: boolean; connected: boolean; capture: CaptureState;
+}) {
+  const item = (label: string, icon: ReactNode, disabled: boolean, run: () => void, close: () => void) => (
+    <button type="button" role="menuitem" aria-disabled={disabled || undefined} className={MENU_ITEM} onClick={() => { if (disabled) return; close(); run(); }}>
+      {icon}{label}
+    </button>
+  );
+  return (
+    <Popover
+      align="right"
+      label="Más acciones del navegador"
+      className="min-w-[220px] p-1"
+      trigger={(open) => (
+        <button type="button" aria-label="Más acciones del navegador" data-tip="Más" className={`grid size-7 shrink-0 place-items-center rounded-md transition-colors duration-150 motion-reduce:transition-none ${open ? "bg-panel-hi text-fg" : "text-muted hover:bg-panel-hi hover:text-fg"}`}>
+          <MoreHorizontal size={14} aria-hidden />
+        </button>
+      )}
+    >
+      {(close) => (
+        <>
+          {item("Atrás", <ArrowLeft size={14} aria-hidden />, navDisabled || !capture.canBack, () => navigateCapture("back"), close)}
+          {item("Adelante", <ArrowRight size={14} aria-hidden />, navDisabled || !capture.canForward, () => navigateCapture("forward"), close)}
+          {item(nativeLive ? "Recargar" : "Abrir la web", <RotateCw size={14} aria-hidden />, exiting || (!nativeLive && !connected), () => (nativeLive ? navigateCapture("reload") : startWebLive(node.id)), close)}
+          <div role="separator" className="my-1 h-px bg-line" />
+          {(Object.keys(DEVICE_ICONS) as WebDevice[]).map((d) => {
+            const Icon = DEVICE_ICONS[d];
+            return (
+              <button key={d} type="button" role="menuitemradio" aria-checked={web.device === d} aria-disabled={exiting || undefined} className={MENU_ITEM}
+                onClick={() => { if (exiting) return; close(); setWebFrameDevice(node.id, d); if (nativeLive) void setCaptureDevice(d).then(() => setCaptureZoom("frame")); }}>
+                <Icon size={14} aria-hidden />{WEB_DEVICES[d].label} · {WEB_DEVICES[d].width}
+                {web.device === d && <Check size={13} aria-hidden className="ml-auto text-accent" />}
+              </button>
+            );
+          })}
+          <div role="separator" className="my-1 h-px bg-line" />
+          {item(importing ? "Convirtiendo…" : "Convertir en capas", <Layers size={14} aria-hidden />, importing || !connected, () => reproduceWebFrame(node.id), close)}
+          {nativeLive && live && item("Captura", <Camera size={14} aria-hidden />, exiting || capture.phase !== "idle" || !webLivePageReady(live, capture), () => void snapshotWebFrame(live), close)}
+          {item("Pantalla completa", <Maximize size={14} aria-hidden />, exiting, () => presentWebFrame(node, live), close)}
+        </>
+      )}
+    </Popover>
   );
 }
 

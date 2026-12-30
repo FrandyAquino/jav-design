@@ -38,7 +38,7 @@ export const LIVE_MIN_SIDE = 40;
 
 /**
  * Cámara al volver vivo un frame: conserva el zoom si el frame cabe y se puede usar, y desplaza lo mínimo para que el
- * frame y su barra (que mide al menos `barMin` px) queden dentro del lienzo, fuera de las herramientas (`left`) y del
+ * frame y su barra (que mide lo que él, con un mínimo de `barMin` px) queden dentro del lienzo, fuera de las herramientas (`left`) y del
  * zoom (`bottom`). Solo cambia de escala lo justo: baja hasta que quepa, o sube hasta el lado mínimo de la vista
  * nativa, siempre dentro de `minZoom`–`maxZoom` (los del lienzo). Nunca encuadra «a pantalla completa» un frame que
  * ya se ve. `top` = espacio fijo arriba (las reglas, si están).
@@ -49,7 +49,7 @@ export function enterWebFrameCamera(
   size: { w: number; h: number },
   opts: { inset?: number; left?: number; bottom?: number; top?: number; barMin?: number; minZoom?: number; maxZoom?: number } = {},
 ): Cam {
-  const { inset = 16, left = 64, bottom = 56, top = 0, barMin = 500, minZoom = 0.05, maxZoom = 8 } = opts;
+  const { inset = 16, left = 64, bottom = 56, top = 0, barMin = 112, minZoom = 0.05, maxZoom = 8 } = opts;
   const minX = left + inset, maxX = size.w - inset;
   const minY = top + BAR_SPACE + inset, maxY = size.h - bottom;
   const availW = Math.max(1, maxX - minX), availH = Math.max(1, maxY - minY);
