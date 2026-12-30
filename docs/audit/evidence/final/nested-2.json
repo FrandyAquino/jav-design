@@ -1,0 +1,80 @@
+{
+  "mode": "nested",
+  "dpr": 2,
+  "errors": [],
+  "blocked": [],
+  "webkit": "27.2",
+  "equal": true,
+  "camera": "translate(48px, 92px) scale(1)",
+  "start": {
+    "width": 778,
+    "height": 832,
+    "scroll": 0,
+    "marks": 5,
+    "top": 229.82995,
+    "clipped": true,
+    "rotated": true,
+    "visible": 0
+  },
+  "scrolled": {
+    "width": 778,
+    "height": 832,
+    "scroll": 140,
+    "marks": 5,
+    "top": 148,
+    "clipped": true,
+    "rotated": true,
+    "visible": 2
+  },
+  "small": {
+    "width": 298,
+    "height": 532,
+    "scroll": 140,
+    "marks": 4,
+    "top": 148,
+    "clipped": true,
+    "rotated": true,
+    "visible": 1
+  },
+  "smallAfterShot": {
+    "width": 298,
+    "height": 532,
+    "scroll": 140,
+    "marks": 4,
+    "top": 148,
+    "clipped": true,
+    "rotated": true,
+    "visible": 1
+  },
+  "restored": {
+    "width": 778,
+    "height": 0,
+    "scroll": 0,
+    "marks": 0,
+    "top": null,
+    "clipped": false,
+    "rotated": false,
+    "visible": 0
+  },
+  "afterScreenshot": {
+    "width": 778,
+    "height": 832,
+    "scroll": 0,
+    "marks": 5,
+    "top": 229.82995,
+    "clipped": true,
+    "rotated": true,
+    "visible": 0
+  },
+  "assignments": {
+    "qa0": "●Teo · Trabajando · Ámbito asignado",
+    "qa1": "●Luna · Trabajando · Ámbito asignado",
+    "qa2": "●Ciro · Trabajando · Ámbito asignado",
+    "qa3": "●Sol · Trabajando · Ámbito asignado",
+    "qa4": "●Mara · Trabajando · Ámbito asignado"
+  },
+  "flashes": 1,
+  "result": {
+    "complete": true
+  }
+}

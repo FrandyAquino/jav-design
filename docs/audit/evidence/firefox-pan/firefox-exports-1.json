@@ -1,0 +1,72 @@
+{
+  "mode": "exports",
+  "dpr": 1,
+  "errors": [],
+  "blocked": [],
+  "firefox": "159.0",
+  "images": [
+    {
+      "compact": false,
+      "i": 0,
+      "target": "f1860",
+      "png": "b7242174d840782e748642632439aa0320563373a8606670bca7c8236a98a3fe",
+      "width": 240,
+      "height": 200,
+      "ink": 1800,
+      "sha256": "763a7db389e3d3c03fefc71e04e7b2f06b42e34e6d4000ff5bb2b47b604cffee"
+    },
+    {
+      "compact": false,
+      "i": 1,
+      "target": "f1860",
+      "png": "b7242174d840782e748642632439aa0320563373a8606670bca7c8236a98a3fe",
+      "width": 240,
+      "height": 200,
+      "ink": 1800,
+      "sha256": "763a7db389e3d3c03fefc71e04e7b2f06b42e34e6d4000ff5bb2b47b604cffee"
+    },
+    {
+      "compact": false,
+      "i": 2,
+      "target": "f1860",
+      "png": "b7242174d840782e748642632439aa0320563373a8606670bca7c8236a98a3fe",
+      "width": 240,
+      "height": 200,
+      "ink": 1800,
+      "sha256": "763a7db389e3d3c03fefc71e04e7b2f06b42e34e6d4000ff5bb2b47b604cffee"
+    },
+    {
+      "compact": true,
+      "i": 0,
+      "target": "f1860",
+      "png": "d191d96cb9cfe610d8ff23e7eec54b3ca182b6cd1c3ae8ea6932f5dc881f38a0",
+      "width": 240,
+      "height": 200,
+      "ink": 1800,
+      "sha256": "763a7db389e3d3c03fefc71e04e7b2f06b42e34e6d4000ff5bb2b47b604cffee"
+    },
+    {
+      "compact": true,
+      "i": 1,
+      "target": "f1860",
+      "png": "d191d96cb9cfe610d8ff23e7eec54b3ca182b6cd1c3ae8ea6932f5dc881f38a0",
+      "width": 240,
+      "height": 200,
+      "ink": 1800,
+      "sha256": "763a7db389e3d3c03fefc71e04e7b2f06b42e34e6d4000ff5bb2b47b604cffee"
+    },
+    {
+      "compact": true,
+      "i": 2,
+      "target": "f1860",
+      "png": "d191d96cb9cfe610d8ff23e7eec54b3ca182b6cd1c3ae8ea6932f5dc881f38a0",
+      "width": 240,
+      "height": 200,
+      "ink": 1800,
+      "sha256": "763a7db389e3d3c03fefc71e04e7b2f06b42e34e6d4000ff5bb2b47b604cffee"
+    }
+  ],
+  "result": {
+    "equal": true
+  }
+}

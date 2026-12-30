@@ -1,0 +1,244 @@
+{
+  "metrics": {
+    "prior": {
+      "cpuMs": {
+        "n": 20,
+        "median": 3230,
+        "p95": 4240,
+        "worst": 4250
+      },
+      "homeMs": {
+        "n": 20,
+        "median": 2543,
+        "p95": 3547,
+        "worst": 3654
+      },
+      "enterMs": {
+        "n": 20,
+        "median": 451,
+        "p95": 667,
+        "worst": 887
+      },
+      "combinedMs": {
+        "n": 20,
+        "median": 3000.5,
+        "p95": 4321,
+        "worst": 4372
+      },
+      "stalled": 1,
+      "hit": {
+        "n": 20,
+        "median": 2659,
+        "p95": 3513,
+        "worst": null
+      },
+      "clickToHit": {
+        "n": 20,
+        "median": 446,
+        "p95": 512,
+        "worst": null
+      }
+    },
+    "candidate": {
+      "cpuMs": {
+        "n": 20,
+        "median": 300,
+        "p95": 410,
+        "worst": 460
+      },
+      "homeMs": {
+        "n": 20,
+        "median": 416.5,
+        "p95": 513,
+        "worst": 862
+      },
+      "enterMs": {
+        "n": 20,
+        "median": 2423,
+        "p95": 3046,
+        "worst": 4230
+      },
+      "combinedMs": {
+        "n": 20,
+        "median": 2833.5,
+        "p95": 3465,
+        "worst": 4743
+      },
+      "stalled": 0,
+      "hit": {
+        "n": 20,
+        "median": 2452.5,
+        "p95": 2942,
+        "worst": 3099
+      },
+      "clickToHit": {
+        "n": 20,
+        "median": 2045,
+        "p95": 2516,
+        "worst": 2646
+      }
+    },
+    "captureStart": {
+      "n": 30,
+      "median": 1,
+      "p95": 2,
+      "worst": 2
+    },
+    "startToMark": {
+      "n": 30,
+      "median": 7.5,
+      "p95": 17,
+      "worst": 18
+    },
+    "dpr1": {
+      "1": {
+        "n": 20,
+        "median": 15,
+        "p95": 16,
+        "worst": 16
+      },
+      "5": {
+        "n": 20,
+        "median": 29,
+        "p95": 29,
+        "worst": 31
+      },
+      "12": {
+        "n": 20,
+        "median": 32.5,
+        "p95": 33,
+        "worst": 33
+      },
+      "sessions": {
+        "n": 30,
+        "median": 31,
+        "p95": 32,
+        "worst": 32
+      },
+      "map": {
+        "n": 165,
+        "median": 17,
+        "p95": 20,
+        "worst": 58,
+        "byGesture": [
+          23,
+          19,
+          19
+        ]
+      },
+      "hidden": {
+        "n": 152,
+        "median": 17,
+        "p95": 19,
+        "worst": 87,
+        "byGesture": [
+          20,
+          18,
+          19
+        ]
+      }
+    },
+    "dpr2": {
+      "1": {
+        "n": 20,
+        "median": 15.5,
+        "p95": 16,
+        "worst": 16
+      },
+      "5": {
+        "n": 20,
+        "median": 29,
+        "p95": 30,
+        "worst": 30
+      },
+      "12": {
+        "n": 20,
+        "median": 33,
+        "p95": 33,
+        "worst": 33
+      },
+      "sessions": {
+        "n": 30,
+        "median": 31,
+        "p95": 32,
+        "worst": 33
+      },
+      "map": {
+        "n": 138,
+        "median": 17,
+        "p95": 19,
+        "worst": 22,
+        "byGesture": [
+          19,
+          18,
+          18
+        ]
+      },
+      "hidden": {
+        "n": 135,
+        "median": 17,
+        "p95": 19,
+        "worst": 20,
+        "byGesture": [
+          20,
+          18,
+          18
+        ]
+      }
+    },
+    "lastTarget": {
+      "n": 25,
+      "median": 21,
+      "p95": 25,
+      "worst": 25
+    },
+    "gaps": 25,
+    "pan": {
+      "n": 88,
+      "median": 17,
+      "p95": 18,
+      "worst": 18
+    },
+    "overviewtrue": {
+      "gap": {
+        "n": 20,
+        "median": 584.5,
+        "p95": 626,
+        "worst": 640
+      },
+      "elements": {
+        "n": 20,
+        "median": 10000,
+        "p95": 10000,
+        "worst": 10000
+      }
+    },
+    "overviewfalse": {
+      "gap": {
+        "n": 20,
+        "median": 1986,
+        "p95": 2091,
+        "worst": 2105
+      },
+      "elements": {
+        "n": 20,
+        "median": 50000,
+        "p95": 50000,
+        "worst": 50000
+      }
+    }
+  },
+  "observations": [
+    "S06 aperturas de referencia sin selección confirmada: 1",
+    "S03 gesto aislado sobre 20 ms, DPR 1 mapa true"
+  ],
+  "failures": [
+    "S18 restauración a DPR 1",
+    "S18 restauración a DPR 2",
+    "S13 muestra de cuadro sin contorno al cambiar de destino",
+    "S11 nombre de cada trabajador en el lienzo",
+    "S09 reuse",
+    "S09 canonicalParity",
+    "S16 sin API de tareas largas"
+  ]
+}

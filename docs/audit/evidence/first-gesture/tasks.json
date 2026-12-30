@@ -1,0 +1,2944 @@
+{
+  "engine": "Firefox",
+  "node": "v24.22.2",
+  "pairs": 20,
+  "samples": [
+    {
+      "i": 0,
+      "compact": false,
+      "first": 1086,
+      "end": 2086,
+      "roots": 3040,
+      "elements": 30400,
+      "grouped": 0,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 65243,
+      "innerWindowID": 8589934593,
+      "begin": 195.733125,
+      "endMark": 2240.578958,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 2390.757792,
+          "end": 2470.608208,
+          "ms": 79.85041600000022
+        },
+        {
+          "kind": "LongTask",
+          "start": 2550.608333,
+          "end": 2690.437458,
+          "ms": 139.82912499999975
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 347.580958,
+          "end": 1238.100333,
+          "ms": 890.5193750000001
+        },
+        {
+          "kind": "LongTask",
+          "start": 1240.920833,
+          "end": 1423.623917,
+          "ms": 182.703084
+        },
+        {
+          "kind": "LongTask",
+          "start": 1433.366125,
+          "end": 1502.13575,
+          "ms": 68.7696249999999
+        },
+        {
+          "kind": "LongTask",
+          "start": 1540.017458,
+          "end": 1625.526792,
+          "ms": 85.50933399999985
+        },
+        {
+          "kind": "LongTask",
+          "start": 1628.825875,
+          "end": 1704.180875,
+          "ms": 75.35500000000002
+        },
+        {
+          "kind": "LongTask",
+          "start": 1757.561917,
+          "end": 1899.470083,
+          "ms": 141.90816599999994
+        }
+      ],
+      "maxMs": 890.5193750000001
+    },
+    {
+      "i": 0,
+      "compact": true,
+      "first": 496,
+      "end": 1503,
+      "roots": 3040,
+      "elements": 6080,
+      "grouped": 3040,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 65286,
+      "innerWindowID": 8589934593,
+      "begin": 187.071292,
+      "endMark": 1652.584375,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 1838.090417,
+          "end": 1918.4805,
+          "ms": 80.390083
+        },
+        {
+          "kind": "LongTask",
+          "start": 1998.474292,
+          "end": 2138.269375,
+          "ms": 139.79508299999975
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 329.375042,
+          "end": 582.561792,
+          "ms": 253.18674999999996
+        },
+        {
+          "kind": "LongTask",
+          "start": 591.670542,
+          "end": 643.170958,
+          "ms": 51.50041600000009
+        },
+        {
+          "kind": "LongTask",
+          "start": 645.368625,
+          "end": 812.281,
+          "ms": 166.912375
+        },
+        {
+          "kind": "LongTask",
+          "start": 819.216542,
+          "end": 875.994375,
+          "ms": 56.77783299999999
+        },
+        {
+          "kind": "LongTask",
+          "start": 952.465958,
+          "end": 1025.995458,
+          "ms": 73.5295000000001
+        }
+      ],
+      "maxMs": 253.18674999999996
+    },
+    {
+      "i": 1,
+      "compact": true,
+      "first": 430,
+      "end": 1434,
+      "roots": 3040,
+      "elements": 6080,
+      "grouped": 3040,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 65647,
+      "innerWindowID": 8589934593,
+      "begin": 186.707083,
+      "endMark": 1585.95975,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 1731.915042,
+          "end": 1811.371875,
+          "ms": 79.45683299999996
+        },
+        {
+          "kind": "LongTask",
+          "start": 1891.381708,
+          "end": 2030.822542,
+          "ms": 139.44083400000022
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 323.337708,
+          "end": 578.471,
+          "ms": 255.13329199999998
+        },
+        {
+          "kind": "LongTask",
+          "start": 581.141667,
+          "end": 750.8365,
+          "ms": 169.69483300000002
+        },
+        {
+          "kind": "LongTask",
+          "start": 761.451417,
+          "end": 813.99825,
+          "ms": 52.54683299999999
+        },
+        {
+          "kind": "LongTask",
+          "start": 856.490167,
+          "end": 927.840167,
+          "ms": 71.34999999999991
+        },
+        {
+          "kind": "LongTask",
+          "start": 943.743625,
+          "end": 1041.665083,
+          "ms": 97.92145800000014
+        }
+      ],
+      "maxMs": 255.13329199999998
+    },
+    {
+      "i": 1,
+      "compact": false,
+      "first": 1200,
+      "end": 2204,
+      "roots": 3040,
+      "elements": 30400,
+      "grouped": 0,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 65704,
+      "innerWindowID": 8589934593,
+      "begin": 187.46675,
+      "endMark": 2354.23525,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 2466.616917,
+          "end": 2545.848167,
+          "ms": 79.23125000000027
+        },
+        {
+          "kind": "LongTask",
+          "start": 2625.873208,
+          "end": 2766.117042,
+          "ms": 140.24383399999988
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 330.1945,
+          "end": 1212.184167,
+          "ms": 881.9896669999998
+        },
+        {
+          "kind": "LongTask",
+          "start": 1220.201208,
+          "end": 1347.9445,
+          "ms": 127.74329200000011
+        },
+        {
+          "kind": "LongTask",
+          "start": 1349.702042,
+          "end": 1522.880083,
+          "ms": 173.17804100000012
+        },
+        {
+          "kind": "LongTask",
+          "start": 1568.984792,
+          "end": 1644.665792,
+          "ms": 75.68100000000004
+        },
+        {
+          "kind": "LongTask",
+          "start": 1644.684375,
+          "end": 1730.646167,
+          "ms": 85.96179200000006
+        },
+        {
+          "kind": "LongTask",
+          "start": 1739.144875,
+          "end": 1878.516167,
+          "ms": 139.37129200000004
+        }
+      ],
+      "maxMs": 881.9896669999998
+    },
+    {
+      "i": 2,
+      "compact": false,
+      "first": 1042,
+      "end": 2042,
+      "roots": 3040,
+      "elements": 30400,
+      "grouped": 0,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 65732,
+      "innerWindowID": 8589934593,
+      "begin": 189.792542,
+      "endMark": 2195.355375,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 2322.411,
+          "end": 2402.511625,
+          "ms": 80.10062500000004
+        },
+        {
+          "kind": "LongTask",
+          "start": 2482.517417,
+          "end": 2621.865625,
+          "ms": 139.3482079999999
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 333.745875,
+          "end": 1192.469667,
+          "ms": 858.723792
+        },
+        {
+          "kind": "LongTask",
+          "start": 1194.831292,
+          "end": 1311.062875,
+          "ms": 116.231583
+        },
+        {
+          "kind": "LongTask",
+          "start": 1319.738875,
+          "end": 1391.412542,
+          "ms": 71.67366700000002
+        },
+        {
+          "kind": "LongTask",
+          "start": 1395.423958,
+          "end": 1538.154542,
+          "ms": 142.7305839999999
+        },
+        {
+          "kind": "LongTask",
+          "start": 1579.20275,
+          "end": 1651.654375,
+          "ms": 72.45162500000015
+        },
+        {
+          "kind": "LongTask",
+          "start": 1695.942667,
+          "end": 1835.44625,
+          "ms": 139.50358299999994
+        }
+      ],
+      "maxMs": 858.723792
+    },
+    {
+      "i": 2,
+      "compact": true,
+      "first": 500,
+      "end": 1508,
+      "roots": 3040,
+      "elements": 6080,
+      "grouped": 3040,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 65760,
+      "innerWindowID": 8589934593,
+      "begin": 187.352917,
+      "endMark": 1660.309,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 1771.534167,
+          "end": 1850.652917,
+          "ms": 79.11874999999986
+        },
+        {
+          "kind": "LongTask",
+          "start": 1930.713208,
+          "end": 2071.335833,
+          "ms": 140.6226250000002
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 332.643458,
+          "end": 588.662583,
+          "ms": 256.01912500000003
+        },
+        {
+          "kind": "LongTask",
+          "start": 597.020083,
+          "end": 649.521208,
+          "ms": 52.501125
+        },
+        {
+          "kind": "LongTask",
+          "start": 651.587875,
+          "end": 808.874667,
+          "ms": 157.286792
+        },
+        {
+          "kind": "LongTask",
+          "start": 817.663542,
+          "end": 917.869042,
+          "ms": 100.20550000000003
+        }
+      ],
+      "maxMs": 256.01912500000003
+    },
+    {
+      "i": 3,
+      "compact": true,
+      "first": 490,
+      "end": 1493,
+      "roots": 3040,
+      "elements": 6080,
+      "grouped": 3040,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 65785,
+      "innerWindowID": 8589934593,
+      "begin": 189.34275,
+      "endMark": 1645.054958,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 1761.836375,
+          "end": 1841.056917,
+          "ms": 79.22054200000002
+        },
+        {
+          "kind": "LongTask",
+          "start": 1921.068458,
+          "end": 2060.840083,
+          "ms": 139.77162500000009
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 328.514417,
+          "end": 580.947625,
+          "ms": 252.43320800000004
+        },
+        {
+          "kind": "LongTask",
+          "start": 589.754792,
+          "end": 640.326792,
+          "ms": 50.572
+        },
+        {
+          "kind": "LongTask",
+          "start": 641.343,
+          "end": 799.547375,
+          "ms": 158.20437500000003
+        },
+        {
+          "kind": "LongTask",
+          "start": 808.475875,
+          "end": 909.636083,
+          "ms": 101.16020800000001
+        }
+      ],
+      "maxMs": 252.43320800000004
+    },
+    {
+      "i": 3,
+      "compact": false,
+      "first": 1092,
+      "end": 2094,
+      "roots": 3040,
+      "elements": 30400,
+      "grouped": 0,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 65814,
+      "innerWindowID": 8589934593,
+      "begin": 185.863417,
+      "endMark": 2243.987083,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 2400.860708,
+          "end": 2480.5985,
+          "ms": 79.7377919999999
+        },
+        {
+          "kind": "LongTask",
+          "start": 2560.624667,
+          "end": 2700.128708,
+          "ms": 139.50404100000014
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 325.111625,
+          "end": 1174.22375,
+          "ms": 849.1121250000001
+        },
+        {
+          "kind": "LongTask",
+          "start": 1182.117958,
+          "end": 1240.836,
+          "ms": 58.71804199999997
+        },
+        {
+          "kind": "LongTask",
+          "start": 1242.470208,
+          "end": 1356.78975,
+          "ms": 114.31954199999996
+        },
+        {
+          "kind": "LongTask",
+          "start": 1361.666458,
+          "end": 1467.665,
+          "ms": 105.99854200000004
+        },
+        {
+          "kind": "LongTask",
+          "start": 1475.638583,
+          "end": 1563.04375,
+          "ms": 87.40516700000012
+        },
+        {
+          "kind": "LongTask",
+          "start": 1577.213,
+          "end": 1710.170583,
+          "ms": 132.9575830000001
+        }
+      ],
+      "maxMs": 849.1121250000001
+    },
+    {
+      "i": 4,
+      "compact": false,
+      "first": 1043,
+      "end": 2048,
+      "roots": 3040,
+      "elements": 30400,
+      "grouped": 0,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 65987,
+      "innerWindowID": 8589934593,
+      "begin": 187.96825,
+      "endMark": 2197.846167,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 2313.66625,
+          "end": 2393.361875,
+          "ms": 79.69562499999984
+        },
+        {
+          "kind": "LongTask",
+          "start": 2473.365042,
+          "end": 2613.490625,
+          "ms": 140.125583
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 335.523167,
+          "end": 1190.360083,
+          "ms": 854.836916
+        },
+        {
+          "kind": "LongTask",
+          "start": 1192.581417,
+          "end": 1305.821208,
+          "ms": 113.23979099999997
+        },
+        {
+          "kind": "LongTask",
+          "start": 1314.121292,
+          "end": 1387.231375,
+          "ms": 73.11008300000003
+        },
+        {
+          "kind": "LongTask",
+          "start": 1391.561542,
+          "end": 1536.542083,
+          "ms": 144.98054100000013
+        },
+        {
+          "kind": "LongTask",
+          "start": 1578.577958,
+          "end": 1650.171,
+          "ms": 71.59304199999997
+        },
+        {
+          "kind": "LongTask",
+          "start": 1689.792708,
+          "end": 1827.742208,
+          "ms": 137.94949999999994
+        }
+      ],
+      "maxMs": 854.836916
+    },
+    {
+      "i": 4,
+      "compact": true,
+      "first": 510,
+      "end": 1510,
+      "roots": 3040,
+      "elements": 6080,
+      "grouped": 3040,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 66107,
+      "innerWindowID": 8589934593,
+      "begin": 192.463792,
+      "endMark": 1667.486542,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 1793.621208,
+          "end": 1874.293167,
+          "ms": 80.67195900000002
+        },
+        {
+          "kind": "LongTask",
+          "start": 1954.301125,
+          "end": 2093.419833,
+          "ms": 139.11870799999997
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 342.513833,
+          "end": 605.748708,
+          "ms": 263.234875
+        },
+        {
+          "kind": "LongTask",
+          "start": 614.139833,
+          "end": 665.409625,
+          "ms": 51.26979200000005
+        },
+        {
+          "kind": "LongTask",
+          "start": 666.438917,
+          "end": 822.924,
+          "ms": 156.48508300000003
+        },
+        {
+          "kind": "LongTask",
+          "start": 831.650458,
+          "end": 935.372292,
+          "ms": 103.72183400000006
+        }
+      ],
+      "maxMs": 263.234875
+    },
+    {
+      "i": 5,
+      "compact": true,
+      "first": 436,
+      "end": 1441,
+      "roots": 3040,
+      "elements": 6080,
+      "grouped": 3040,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 66135,
+      "innerWindowID": 8589934593,
+      "begin": 187.004292,
+      "endMark": 1593.036958,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 1764.137375,
+          "end": 1843.477208,
+          "ms": 79.339833
+        },
+        {
+          "kind": "LongTask",
+          "start": 1923.505458,
+          "end": 2063.528458,
+          "ms": 140.02299999999968
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 330.798,
+          "end": 585.272167,
+          "ms": 254.47416699999997
+        },
+        {
+          "kind": "LongTask",
+          "start": 587.511833,
+          "end": 756.779167,
+          "ms": 169.267334
+        },
+        {
+          "kind": "LongTask",
+          "start": 764.5035,
+          "end": 818.066417,
+          "ms": 53.56291699999997
+        },
+        {
+          "kind": "LongTask",
+          "start": 861.828083,
+          "end": 937.153042,
+          "ms": 75.32495900000004
+        },
+        {
+          "kind": "LongTask",
+          "start": 985.5285,
+          "end": 1053.475708,
+          "ms": 67.94720799999993
+        }
+      ],
+      "maxMs": 254.47416699999997
+    },
+    {
+      "i": 5,
+      "compact": false,
+      "first": 1283,
+      "end": 2292,
+      "roots": 3040,
+      "elements": 30400,
+      "grouped": 0,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 66164,
+      "innerWindowID": 8589934593,
+      "begin": 186.584,
+      "endMark": 2444.89825,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 2553.002875,
+          "end": 2632.562708,
+          "ms": 79.5598329999998
+        },
+        {
+          "kind": "LongTask",
+          "start": 2712.548708,
+          "end": 2853.044833,
+          "ms": 140.49612500000012
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 284.488417,
+          "end": 367.295542,
+          "ms": 82.80712499999998
+        },
+        {
+          "kind": "LongTask",
+          "start": 388.218042,
+          "end": 1296.262708,
+          "ms": 908.044666
+        },
+        {
+          "kind": "LongTask",
+          "start": 1304.208875,
+          "end": 1433.669583,
+          "ms": 129.46070800000007
+        },
+        {
+          "kind": "LongTask",
+          "start": 1435.528917,
+          "end": 1600.5165,
+          "ms": 164.98758299999986
+        },
+        {
+          "kind": "LongTask",
+          "start": 1646.300792,
+          "end": 1728.91375,
+          "ms": 82.61295799999994
+        },
+        {
+          "kind": "LongTask",
+          "start": 1728.92875,
+          "end": 1816.339292,
+          "ms": 87.41054199999985
+        },
+        {
+          "kind": "LongTask",
+          "start": 1827.226875,
+          "end": 1962.001208,
+          "ms": 134.77433299999984
+        }
+      ],
+      "maxMs": 908.044666
+    },
+    {
+      "i": 6,
+      "compact": false,
+      "first": 1265,
+      "end": 2268,
+      "roots": 3040,
+      "elements": 30400,
+      "grouped": 0,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 66826,
+      "innerWindowID": 8589934593,
+      "begin": 256.789542,
+      "endMark": 2480.617542,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 2609.549958,
+          "end": 2688.492417,
+          "ms": 78.94245899999987
+        },
+        {
+          "kind": "LongTask",
+          "start": 2768.496542,
+          "end": 2908.323542,
+          "ms": 139.82700000000023
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 415.034792,
+          "end": 1473.364375,
+          "ms": 1058.3295830000002
+        },
+        {
+          "kind": "LongTask",
+          "start": 1476.900583,
+          "end": 1617.023042,
+          "ms": 140.12245899999994
+        },
+        {
+          "kind": "LongTask",
+          "start": 1625.17425,
+          "end": 1727.63,
+          "ms": 102.45575000000008
+        },
+        {
+          "kind": "LongTask",
+          "start": 1740.565958,
+          "end": 1836.586,
+          "ms": 96.0200420000001
+        },
+        {
+          "kind": "LongTask",
+          "start": 1840.589833,
+          "end": 1921.766542,
+          "ms": 81.17670900000007
+        },
+        {
+          "kind": "LongTask",
+          "start": 1973.16725,
+          "end": 2123.165167,
+          "ms": 149.99791700000014
+        }
+      ],
+      "maxMs": 1058.3295830000002
+    },
+    {
+      "i": 6,
+      "compact": true,
+      "first": 494,
+      "end": 1498,
+      "roots": 3040,
+      "elements": 6080,
+      "grouped": 3040,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 66979,
+      "innerWindowID": 8589934593,
+      "begin": 222.160208,
+      "endMark": 1679.404833,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 1841.14525,
+          "end": 1920.991792,
+          "ms": 79.846542
+        },
+        {
+          "kind": "LongTask",
+          "start": 2000.976958,
+          "end": 2140.374458,
+          "ms": 139.3974999999998
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 386.913542,
+          "end": 674.56475,
+          "ms": 287.651208
+        },
+        {
+          "kind": "LongTask",
+          "start": 676.81075,
+          "end": 847.995875,
+          "ms": 171.18512499999997
+        },
+        {
+          "kind": "LongTask",
+          "start": 853.730125,
+          "end": 910.664333,
+          "ms": 56.93420800000001
+        },
+        {
+          "kind": "LongTask",
+          "start": 914.650625,
+          "end": 973.596833,
+          "ms": 58.946207999999956
+        },
+        {
+          "kind": "LongTask",
+          "start": 1090.814458,
+          "end": 1155.845,
+          "ms": 65.03054199999997
+        }
+      ],
+      "maxMs": 287.651208
+    },
+    {
+      "i": 7,
+      "compact": true,
+      "first": 462,
+      "end": 1469,
+      "roots": 3040,
+      "elements": 6080,
+      "grouped": 3040,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 67084,
+      "innerWindowID": 8589934593,
+      "begin": 191.238958,
+      "endMark": 1624.465917,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 1795.131333,
+          "end": 1875.485292,
+          "ms": 80.35395900000003
+        },
+        {
+          "kind": "LongTask",
+          "start": 1955.519625,
+          "end": 2094.256833,
+          "ms": 138.737208
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 341.978833,
+          "end": 615.233917,
+          "ms": 273.255084
+        },
+        {
+          "kind": "LongTask",
+          "start": 617.398208,
+          "end": 780.784375,
+          "ms": 163.386167
+        },
+        {
+          "kind": "LongTask",
+          "start": 786.303125,
+          "end": 839.968625,
+          "ms": 53.66549999999995
+        },
+        {
+          "kind": "LongTask",
+          "start": 883.685708,
+          "end": 957.549667,
+          "ms": 73.86395900000002
+        },
+        {
+          "kind": "LongTask",
+          "start": 1008.461667,
+          "end": 1077.792042,
+          "ms": 69.330375
+        }
+      ],
+      "maxMs": 273.255084
+    },
+    {
+      "i": 7,
+      "compact": false,
+      "first": 1095,
+      "end": 2100,
+      "roots": 3040,
+      "elements": 30400,
+      "grouped": 0,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 67109,
+      "innerWindowID": 8589934593,
+      "begin": 185.614542,
+      "endMark": 2252.652917,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 2417.34275,
+          "end": 2497.071125,
+          "ms": 79.72837500000014
+        },
+        {
+          "kind": "LongTask",
+          "start": 2577.072458,
+          "end": 2717.382958,
+          "ms": 140.31050000000005
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 334.363125,
+          "end": 1181.127583,
+          "ms": 846.7644579999999
+        },
+        {
+          "kind": "LongTask",
+          "start": 1189.176917,
+          "end": 1245.834708,
+          "ms": 56.65779100000009
+        },
+        {
+          "kind": "LongTask",
+          "start": 1247.222167,
+          "end": 1360.227375,
+          "ms": 113.00520800000004
+        },
+        {
+          "kind": "LongTask",
+          "start": 1365.619125,
+          "end": 1473.848042,
+          "ms": 108.22891700000014
+        },
+        {
+          "kind": "LongTask",
+          "start": 1481.21575,
+          "end": 1574.459208,
+          "ms": 93.24345799999992
+        },
+        {
+          "kind": "LongTask",
+          "start": 1593.954292,
+          "end": 1729.552042,
+          "ms": 135.59775000000013
+        }
+      ],
+      "maxMs": 846.7644579999999
+    },
+    {
+      "i": 8,
+      "compact": false,
+      "first": 1167,
+      "end": 2171,
+      "roots": 3040,
+      "elements": 30400,
+      "grouped": 0,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 67137,
+      "innerWindowID": 8589934593,
+      "begin": 186.65225,
+      "endMark": 2322.625875,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 2421.187083,
+          "end": 2500.250833,
+          "ms": 79.06375000000025
+        },
+        {
+          "kind": "LongTask",
+          "start": 2580.250958,
+          "end": 2719.511458,
+          "ms": 139.26049999999987
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 329.615667,
+          "end": 1179.125417,
+          "ms": 849.5097499999999
+        },
+        {
+          "kind": "LongTask",
+          "start": 1186.236625,
+          "end": 1316.301083,
+          "ms": 130.06445800000006
+        },
+        {
+          "kind": "LongTask",
+          "start": 1317.844875,
+          "end": 1480.758417,
+          "ms": 162.913542
+        },
+        {
+          "kind": "LongTask",
+          "start": 1526.361583,
+          "end": 1600.955125,
+          "ms": 74.59354199999984
+        },
+        {
+          "kind": "LongTask",
+          "start": 1600.969875,
+          "end": 1687.913542,
+          "ms": 86.943667
+        },
+        {
+          "kind": "LongTask",
+          "start": 1698.215375,
+          "end": 1833.071875,
+          "ms": 134.8565000000001
+        }
+      ],
+      "maxMs": 849.5097499999999
+    },
+    {
+      "i": 8,
+      "compact": true,
+      "first": 511,
+      "end": 1514,
+      "roots": 3040,
+      "elements": 6080,
+      "grouped": 3040,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 67165,
+      "innerWindowID": 8589934593,
+      "begin": 191.760333,
+      "endMark": 1661.079917,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 1782.027375,
+          "end": 1861.403292,
+          "ms": 79.37591700000007
+        },
+        {
+          "kind": "LongTask",
+          "start": 1941.413125,
+          "end": 2082.218333,
+          "ms": 140.80520799999977
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 350.684208,
+          "end": 598.603875,
+          "ms": 247.919667
+        },
+        {
+          "kind": "LongTask",
+          "start": 606.889375,
+          "end": 657.678667,
+          "ms": 50.789292000000046
+        },
+        {
+          "kind": "LongTask",
+          "start": 658.777042,
+          "end": 817.073833,
+          "ms": 158.29679099999998
+        },
+        {
+          "kind": "LongTask",
+          "start": 827.0405,
+          "end": 927.695708,
+          "ms": 100.65520800000002
+        }
+      ],
+      "maxMs": 247.919667
+    },
+    {
+      "i": 9,
+      "compact": true,
+      "first": 499,
+      "end": 1502,
+      "roots": 3040,
+      "elements": 6080,
+      "grouped": 3040,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 67206,
+      "innerWindowID": 8589934593,
+      "begin": 187.23875,
+      "endMark": 1652.822083,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 1774.155667,
+          "end": 1853.845667,
+          "ms": 79.69000000000005
+        },
+        {
+          "kind": "LongTask",
+          "start": 1933.84275,
+          "end": 2073.622958,
+          "ms": 139.7802079999999
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 337.379583,
+          "end": 590.40475,
+          "ms": 253.025167
+        },
+        {
+          "kind": "LongTask",
+          "start": 648.2985,
+          "end": 808.273583,
+          "ms": 159.97508300000004
+        },
+        {
+          "kind": "LongTask",
+          "start": 817.666458,
+          "end": 923.12725,
+          "ms": 105.46079199999997
+        }
+      ],
+      "maxMs": 253.025167
+    },
+    {
+      "i": 9,
+      "compact": false,
+      "first": 1091,
+      "end": 2096,
+      "roots": 3040,
+      "elements": 30400,
+      "grouped": 0,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 67257,
+      "innerWindowID": 8589934593,
+      "begin": 188.442833,
+      "endMark": 2248.820542,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 2343.986958,
+          "end": 2423.37,
+          "ms": 79.38304199999993
+        },
+        {
+          "kind": "LongTask",
+          "start": 2503.387,
+          "end": 2643.797625,
+          "ms": 140.41062499999998
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 330.046208,
+          "end": 1175.200083,
+          "ms": 845.153875
+        },
+        {
+          "kind": "LongTask",
+          "start": 1182.78175,
+          "end": 1240.22325,
+          "ms": 57.441499999999905
+        },
+        {
+          "kind": "LongTask",
+          "start": 1243.8965,
+          "end": 1406.180542,
+          "ms": 162.284042
+        },
+        {
+          "kind": "LongTask",
+          "start": 1410.395333,
+          "end": 1517.042417,
+          "ms": 106.64708399999995
+        },
+        {
+          "kind": "LongTask",
+          "start": 1526.793917,
+          "end": 1614.365375,
+          "ms": 87.57145800000012
+        },
+        {
+          "kind": "LongTask",
+          "start": 1628.820792,
+          "end": 1758.939625,
+          "ms": 130.118833
+        }
+      ],
+      "maxMs": 845.153875
+    },
+    {
+      "i": 10,
+      "compact": false,
+      "first": 1038,
+      "end": 2045,
+      "roots": 3040,
+      "elements": 30400,
+      "grouped": 0,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 67326,
+      "innerWindowID": 8589934593,
+      "begin": 190.90925,
+      "endMark": 2200.070708,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 2313.315208,
+          "end": 2392.609375,
+          "ms": 79.29416700000002
+        },
+        {
+          "kind": "LongTask",
+          "start": 2472.63125,
+          "end": 2612.31475,
+          "ms": 139.6835000000001
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 334.067083,
+          "end": 1190.386042,
+          "ms": 856.3189590000001
+        },
+        {
+          "kind": "LongTask",
+          "start": 1193.066208,
+          "end": 1387.576583,
+          "ms": 194.51037500000007
+        },
+        {
+          "kind": "LongTask",
+          "start": 1387.758042,
+          "end": 1486.281,
+          "ms": 98.52295800000002
+        },
+        {
+          "kind": "LongTask",
+          "start": 1496.082083,
+          "end": 1562.639083,
+          "ms": 66.55700000000002
+        },
+        {
+          "kind": "LongTask",
+          "start": 1568.850375,
+          "end": 1648.698583,
+          "ms": 79.84820800000011
+        },
+        {
+          "kind": "LongTask",
+          "start": 1654.062958,
+          "end": 1733.049583,
+          "ms": 78.986625
+        },
+        {
+          "kind": "LongTask",
+          "start": 1783.670542,
+          "end": 1928.294833,
+          "ms": 144.62429099999986
+        }
+      ],
+      "maxMs": 856.3189590000001
+    },
+    {
+      "i": 10,
+      "compact": true,
+      "first": 429,
+      "end": 1437,
+      "roots": 3040,
+      "elements": 6080,
+      "grouped": 3040,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 67598,
+      "innerWindowID": 8589934593,
+      "begin": 181.922042,
+      "endMark": 1583.251292,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 1762.933292,
+          "end": 1841.571125,
+          "ms": 78.637833
+        },
+        {
+          "kind": "LongTask",
+          "start": 1921.578708,
+          "end": 2061.505542,
+          "ms": 139.92683399999987
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 320.649333,
+          "end": 572.471292,
+          "ms": 251.82195899999994
+        },
+        {
+          "kind": "LongTask",
+          "start": 574.800583,
+          "end": 739.748125,
+          "ms": 164.947542
+        },
+        {
+          "kind": "LongTask",
+          "start": 742.804042,
+          "end": 801.100833,
+          "ms": 58.296790999999985
+        },
+        {
+          "kind": "LongTask",
+          "start": 806.366625,
+          "end": 890.471792,
+          "ms": 84.10516700000005
+        },
+        {
+          "kind": "LongTask",
+          "start": 918.199625,
+          "end": 975.288167,
+          "ms": 57.088542000000075
+        },
+        {
+          "kind": "LongTask",
+          "start": 1008.904292,
+          "end": 1076.135708,
+          "ms": 67.23141599999997
+        }
+      ],
+      "maxMs": 251.82195899999994
+    },
+    {
+      "i": 11,
+      "compact": true,
+      "first": 502,
+      "end": 1502,
+      "roots": 3040,
+      "elements": 6080,
+      "grouped": 3040,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 67623,
+      "innerWindowID": 8589934593,
+      "begin": 185.809042,
+      "endMark": 1650.509792,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 1773.97975,
+          "end": 1852.623833,
+          "ms": 78.64408300000014
+        },
+        {
+          "kind": "LongTask",
+          "start": 1932.639,
+          "end": 2072.342292,
+          "ms": 139.70329199999992
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 333.380167,
+          "end": 592.861958,
+          "ms": 259.481791
+        },
+        {
+          "kind": "LongTask",
+          "start": 650.581083,
+          "end": 808.820625,
+          "ms": 158.23954199999991
+        },
+        {
+          "kind": "LongTask",
+          "start": 818.323917,
+          "end": 960.317667,
+          "ms": 141.99374999999998
+        }
+      ],
+      "maxMs": 259.481791
+    },
+    {
+      "i": 11,
+      "compact": false,
+      "first": 1095,
+      "end": 2102,
+      "roots": 3040,
+      "elements": 30400,
+      "grouped": 0,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 67680,
+      "innerWindowID": 8589934593,
+      "begin": 185.900542,
+      "endMark": 2250.686,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 2394.056833,
+          "end": 2473.740083,
+          "ms": 79.68325000000004
+        },
+        {
+          "kind": "LongTask",
+          "start": 2553.776542,
+          "end": 2693.610208,
+          "ms": 139.833666
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 324.4625,
+          "end": 1176.858542,
+          "ms": 852.396042
+        },
+        {
+          "kind": "LongTask",
+          "start": 1182.648542,
+          "end": 1239.955958,
+          "ms": 57.3074160000001
+        },
+        {
+          "kind": "LongTask",
+          "start": 1243.678833,
+          "end": 1402.758917,
+          "ms": 159.08008400000017
+        },
+        {
+          "kind": "LongTask",
+          "start": 1406.112833,
+          "end": 1512.2515,
+          "ms": 106.13866700000017
+        },
+        {
+          "kind": "LongTask",
+          "start": 1526.930167,
+          "end": 1697.119208,
+          "ms": 170.1890410000001
+        }
+      ],
+      "maxMs": 852.396042
+    },
+    {
+      "i": 12,
+      "compact": false,
+      "first": 1161,
+      "end": 2167,
+      "roots": 3040,
+      "elements": 30400,
+      "grouped": 0,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 67708,
+      "innerWindowID": 8589934593,
+      "begin": 188.389208,
+      "endMark": 2318.972125,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 2420.944208,
+          "end": 2500.25775,
+          "ms": 79.31354200000033
+        },
+        {
+          "kind": "LongTask",
+          "start": 2580.264875,
+          "end": 2719.973958,
+          "ms": 139.7090830000002
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 326.243792,
+          "end": 1174.861708,
+          "ms": 848.6179159999999
+        },
+        {
+          "kind": "LongTask",
+          "start": 1182.3415,
+          "end": 1310.723958,
+          "ms": 128.38245800000004
+        },
+        {
+          "kind": "LongTask",
+          "start": 1312.234833,
+          "end": 1476.04825,
+          "ms": 163.81341700000007
+        },
+        {
+          "kind": "LongTask",
+          "start": 1518.33575,
+          "end": 1590.61,
+          "ms": 72.27424999999994
+        },
+        {
+          "kind": "LongTask",
+          "start": 1590.6245,
+          "end": 1676.62225,
+          "ms": 85.99775
+        },
+        {
+          "kind": "LongTask",
+          "start": 1685.188125,
+          "end": 1827.840208,
+          "ms": 142.65208300000018
+        }
+      ],
+      "maxMs": 848.6179159999999
+    },
+    {
+      "i": 12,
+      "compact": true,
+      "first": 503,
+      "end": 1509,
+      "roots": 3040,
+      "elements": 6080,
+      "grouped": 3040,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 67759,
+      "innerWindowID": 8589934593,
+      "begin": 182.528708,
+      "endMark": 1655.180083,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 1755.6905,
+          "end": 1835.342083,
+          "ms": 79.65158300000007
+        },
+        {
+          "kind": "LongTask",
+          "start": 1915.361375,
+          "end": 2055.436042,
+          "ms": 140.07466699999986
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 327.917958,
+          "end": 592.87525,
+          "ms": 264.95729200000005
+        },
+        {
+          "kind": "LongTask",
+          "start": 649.773667,
+          "end": 770.729875,
+          "ms": 120.95620799999995
+        },
+        {
+          "kind": "LongTask",
+          "start": 779.475667,
+          "end": 892.716958,
+          "ms": 113.24129099999993
+        }
+      ],
+      "maxMs": 264.95729200000005
+    },
+    {
+      "i": 13,
+      "compact": true,
+      "first": 432,
+      "end": 1438,
+      "roots": 3040,
+      "elements": 6080,
+      "grouped": 3040,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 67802,
+      "innerWindowID": 8589934593,
+      "begin": 186.466917,
+      "endMark": 1588.000875,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 1762.540708,
+          "end": 1842.747083,
+          "ms": 80.20637499999998
+        },
+        {
+          "kind": "LongTask",
+          "start": 1922.769125,
+          "end": 2061.60075,
+          "ms": 138.83162500000003
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 325.7045,
+          "end": 577.827417,
+          "ms": 252.12291699999997
+        },
+        {
+          "kind": "LongTask",
+          "start": 580.550792,
+          "end": 744.084792,
+          "ms": 163.534
+        },
+        {
+          "kind": "LongTask",
+          "start": 755.228417,
+          "end": 805.244375,
+          "ms": 50.015957999999955
+        },
+        {
+          "kind": "LongTask",
+          "start": 808.463042,
+          "end": 894.047583,
+          "ms": 85.58454100000006
+        },
+        {
+          "kind": "LongTask",
+          "start": 896.171208,
+          "end": 967.37475,
+          "ms": 71.20354199999997
+        },
+        {
+          "kind": "LongTask",
+          "start": 980.292958,
+          "end": 1046.287042,
+          "ms": 65.99408399999993
+        }
+      ],
+      "maxMs": 252.12291699999997
+    },
+    {
+      "i": 13,
+      "compact": false,
+      "first": 1046,
+      "end": 2053,
+      "roots": 3040,
+      "elements": 30400,
+      "grouped": 0,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 67827,
+      "innerWindowID": 8589934593,
+      "begin": 184.964125,
+      "endMark": 2202.417292,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 2391.088833,
+          "end": 2470.644375,
+          "ms": 79.55554200000006
+        },
+        {
+          "kind": "LongTask",
+          "start": 2550.653875,
+          "end": 2691.117167,
+          "ms": 140.4632919999999
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 336.798708,
+          "end": 1193.003333,
+          "ms": 856.2046250000001
+        },
+        {
+          "kind": "LongTask",
+          "start": 1195.221875,
+          "end": 1313.349375,
+          "ms": 118.12750000000005
+        },
+        {
+          "kind": "LongTask",
+          "start": 1321.828875,
+          "end": 1396.969875,
+          "ms": 75.14100000000008
+        },
+        {
+          "kind": "LongTask",
+          "start": 1398.908917,
+          "end": 1494.828125,
+          "ms": 95.91920800000003
+        },
+        {
+          "kind": "LongTask",
+          "start": 1538.151167,
+          "end": 1611.4685,
+          "ms": 73.31733299999996
+        },
+        {
+          "kind": "LongTask",
+          "start": 1660.592,
+          "end": 1795.375708,
+          "ms": 134.78370799999993
+        }
+      ],
+      "maxMs": 856.2046250000001
+    },
+    {
+      "i": 14,
+      "compact": false,
+      "first": 1170,
+      "end": 2175,
+      "roots": 3040,
+      "elements": 30400,
+      "grouped": 0,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 67902,
+      "innerWindowID": 8589934593,
+      "begin": 200.29575,
+      "endMark": 2337.09325,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 2464.189375,
+          "end": 2543.085458,
+          "ms": 78.89608300000009
+        },
+        {
+          "kind": "LongTask",
+          "start": 2623.120458,
+          "end": 2763.291167,
+          "ms": 140.170709
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 348.172125,
+          "end": 1258.729375,
+          "ms": 910.5572499999998
+        },
+        {
+          "kind": "LongTask",
+          "start": 1267.679,
+          "end": 1329.804083,
+          "ms": 62.125082999999904
+        },
+        {
+          "kind": "LongTask",
+          "start": 1331.258542,
+          "end": 1455.741708,
+          "ms": 124.48316599999998
+        },
+        {
+          "kind": "LongTask",
+          "start": 1459.182583,
+          "end": 1572.155792,
+          "ms": 112.973209
+        },
+        {
+          "kind": "LongTask",
+          "start": 1587.605333,
+          "end": 1776.221,
+          "ms": 188.61566700000003
+        }
+      ],
+      "maxMs": 910.5572499999998
+    },
+    {
+      "i": 14,
+      "compact": true,
+      "first": 504,
+      "end": 1511,
+      "roots": 3040,
+      "elements": 6080,
+      "grouped": 3040,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 67955,
+      "innerWindowID": 8589934593,
+      "begin": 188.903042,
+      "endMark": 1663.350042,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 1833.334042,
+          "end": 1913.146417,
+          "ms": 79.81237499999997
+        },
+        {
+          "kind": "LongTask",
+          "start": 1993.154708,
+          "end": 2132.677708,
+          "ms": 139.52300000000014
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 336.176583,
+          "end": 594.451333,
+          "ms": 258.27475
+        },
+        {
+          "kind": "LongTask",
+          "start": 602.636542,
+          "end": 654.094542,
+          "ms": 51.458000000000084
+        },
+        {
+          "kind": "LongTask",
+          "start": 655.130708,
+          "end": 812.426167,
+          "ms": 157.29545899999994
+        },
+        {
+          "kind": "LongTask",
+          "start": 821.482417,
+          "end": 919.713375,
+          "ms": 98.23095799999999
+        }
+      ],
+      "maxMs": 258.27475
+    },
+    {
+      "i": 15,
+      "compact": true,
+      "first": 502,
+      "end": 1504,
+      "roots": 3040,
+      "elements": 6080,
+      "grouped": 3040,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 68013,
+      "innerWindowID": 8589934593,
+      "begin": 193.371292,
+      "endMark": 1661.95225,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 1841.62575,
+          "end": 1921.065667,
+          "ms": 79.43991700000015
+        },
+        {
+          "kind": "LongTask",
+          "start": 2001.058833,
+          "end": 2139.775667,
+          "ms": 138.71683399999984
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 344.427292,
+          "end": 599.369417,
+          "ms": 254.94212499999998
+        },
+        {
+          "kind": "LongTask",
+          "start": 607.324417,
+          "end": 658.939833,
+          "ms": 51.61541599999998
+        },
+        {
+          "kind": "LongTask",
+          "start": 659.995417,
+          "end": 821.529125,
+          "ms": 161.53370800000005
+        },
+        {
+          "kind": "LongTask",
+          "start": 828.624417,
+          "end": 925.664833,
+          "ms": 97.04041600000005
+        },
+        {
+          "kind": "LongTask",
+          "start": 956.242417,
+          "end": 1006.347875,
+          "ms": 50.105458
+        }
+      ],
+      "maxMs": 254.94212499999998
+    },
+    {
+      "i": 15,
+      "compact": false,
+      "first": 1251,
+      "end": 2252,
+      "roots": 3040,
+      "elements": 30400,
+      "grouped": 0,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 68256,
+      "innerWindowID": 8589934593,
+      "begin": 193.837542,
+      "endMark": 2409.410958,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 2547.620417,
+          "end": 2626.434667,
+          "ms": 78.8142499999999
+        },
+        {
+          "kind": "LongTask",
+          "start": 2706.445167,
+          "end": 2845.658583,
+          "ms": 139.21341600000005
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 344.797417,
+          "end": 1251.512292,
+          "ms": 906.7148749999999
+        },
+        {
+          "kind": "LongTask",
+          "start": 1261.715167,
+          "end": 1406.358833,
+          "ms": 144.64366599999994
+        },
+        {
+          "kind": "LongTask",
+          "start": 1407.837083,
+          "end": 1580.517875,
+          "ms": 172.6807920000001
+        },
+        {
+          "kind": "LongTask",
+          "start": 1629.400583,
+          "end": 1704.731167,
+          "ms": 75.33058399999982
+        },
+        {
+          "kind": "LongTask",
+          "start": 1704.746292,
+          "end": 1794.7565,
+          "ms": 90.01020799999992
+        },
+        {
+          "kind": "LongTask",
+          "start": 1809.371875,
+          "end": 1961.313833,
+          "ms": 151.9419579999999
+        }
+      ],
+      "maxMs": 906.7148749999999
+    },
+    {
+      "i": 16,
+      "compact": false,
+      "first": 1176,
+      "end": 2180,
+      "roots": 3040,
+      "elements": 30400,
+      "grouped": 0,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 68292,
+      "innerWindowID": 8589934593,
+      "begin": 186.326375,
+      "endMark": 2330.144625,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 2434.266667,
+          "end": 2514.145083,
+          "ms": 79.87841600000002
+        },
+        {
+          "kind": "LongTask",
+          "start": 2594.153208,
+          "end": 2734.297917,
+          "ms": 140.1447089999997
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 328.33775,
+          "end": 1186.059625,
+          "ms": 857.7218750000001
+        },
+        {
+          "kind": "LongTask",
+          "start": 1192.479375,
+          "end": 1321.967458,
+          "ms": 129.4880830000002
+        },
+        {
+          "kind": "LongTask",
+          "start": 1325.562833,
+          "end": 1486.0115,
+          "ms": 160.4486670000001
+        },
+        {
+          "kind": "LongTask",
+          "start": 1528.545167,
+          "end": 1600.37625,
+          "ms": 71.83108300000004
+        },
+        {
+          "kind": "LongTask",
+          "start": 1600.388583,
+          "end": 1684.156458,
+          "ms": 83.767875
+        },
+        {
+          "kind": "LongTask",
+          "start": 1696.306667,
+          "end": 1827.947958,
+          "ms": 131.6412909999999
+        }
+      ],
+      "maxMs": 857.7218750000001
+    },
+    {
+      "i": 16,
+      "compact": true,
+      "first": 464,
+      "end": 1466,
+      "roots": 3040,
+      "elements": 6080,
+      "grouped": 3040,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 68329,
+      "innerWindowID": 8589934593,
+      "begin": 183.829167,
+      "endMark": 1615.435625,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 1758.619292,
+          "end": 1838.553917,
+          "ms": 79.93462499999987
+        },
+        {
+          "kind": "LongTask",
+          "start": 1918.567625,
+          "end": 2057.622125,
+          "ms": 139.05449999999996
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 324.098125,
+          "end": 609.777458,
+          "ms": 285.67933300000004
+        },
+        {
+          "kind": "LongTask",
+          "start": 613.616375,
+          "end": 781.346792,
+          "ms": 167.7304170000001
+        },
+        {
+          "kind": "LongTask",
+          "start": 792.211292,
+          "end": 845.110125,
+          "ms": 52.89883300000008
+        },
+        {
+          "kind": "LongTask",
+          "start": 887.022042,
+          "end": 957.812125,
+          "ms": 70.79008299999998
+        },
+        {
+          "kind": "LongTask",
+          "start": 972.77275,
+          "end": 1041.119583,
+          "ms": 68.34683299999995
+        }
+      ],
+      "maxMs": 285.67933300000004
+    },
+    {
+      "i": 17,
+      "compact": true,
+      "first": 435,
+      "end": 1441,
+      "roots": 3040,
+      "elements": 6080,
+      "grouped": 3040,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 68373,
+      "innerWindowID": 8589934593,
+      "begin": 182.300375,
+      "endMark": 1587.281875,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 1751.039875,
+          "end": 1831.310167,
+          "ms": 80.27029200000015
+        },
+        {
+          "kind": "LongTask",
+          "start": 1911.310625,
+          "end": 2050.490083,
+          "ms": 139.17945800000007
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 321.224375,
+          "end": 578.466917,
+          "ms": 257.24254199999996
+        },
+        {
+          "kind": "LongTask",
+          "start": 581.070167,
+          "end": 743.081958,
+          "ms": 162.01179100000002
+        },
+        {
+          "kind": "LongTask",
+          "start": 753.402458,
+          "end": 805.15075,
+          "ms": 51.74829199999999
+        },
+        {
+          "kind": "LongTask",
+          "start": 847.316667,
+          "end": 918.521708,
+          "ms": 71.20504099999994
+        },
+        {
+          "kind": "LongTask",
+          "start": 962.519083,
+          "end": 1030.631125,
+          "ms": 68.11204200000009
+        }
+      ],
+      "maxMs": 257.24254199999996
+    },
+    {
+      "i": 17,
+      "compact": false,
+      "first": 1084,
+      "end": 2086,
+      "roots": 3040,
+      "elements": 30400,
+      "grouped": 0,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 68438,
+      "innerWindowID": 8589934593,
+      "begin": 197.925167,
+      "endMark": 2247.570625,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 2409.97875,
+          "end": 2489.814792,
+          "ms": 79.8360419999999
+        },
+        {
+          "kind": "LongTask",
+          "start": 2569.806375,
+          "end": 2709.374292,
+          "ms": 139.56791699999985
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 341.98625,
+          "end": 1242.856333,
+          "ms": 900.870083
+        },
+        {
+          "kind": "LongTask",
+          "start": 1245.463,
+          "end": 1455.024917,
+          "ms": 209.561917
+        },
+        {
+          "kind": "LongTask",
+          "start": 1455.145292,
+          "end": 1553.325375,
+          "ms": 98.18008299999997
+        },
+        {
+          "kind": "LongTask",
+          "start": 1564.042458,
+          "end": 1635.916625,
+          "ms": 71.87416700000017
+        },
+        {
+          "kind": "LongTask",
+          "start": 1642.954625,
+          "end": 1733.10775,
+          "ms": 90.15312499999982
+        },
+        {
+          "kind": "LongTask",
+          "start": 1736.474417,
+          "end": 1817.19,
+          "ms": 80.71558300000015
+        },
+        {
+          "kind": "LongTask",
+          "start": 1872.481,
+          "end": 2025.061208,
+          "ms": 152.58020800000008
+        }
+      ],
+      "maxMs": 900.870083
+    },
+    {
+      "i": 18,
+      "compact": false,
+      "first": 1028,
+      "end": 2029,
+      "roots": 3040,
+      "elements": 30400,
+      "grouped": 0,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 68471,
+      "innerWindowID": 8589934593,
+      "begin": 183.969292,
+      "endMark": 2177.496125,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 2339.553292,
+          "end": 2418.781458,
+          "ms": 79.22816599999987
+        },
+        {
+          "kind": "LongTask",
+          "start": 2498.78,
+          "end": 2639.269208,
+          "ms": 140.48920799999996
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 323.004083,
+          "end": 1172.93175,
+          "ms": 849.9276669999999
+        },
+        {
+          "kind": "LongTask",
+          "start": 1175.764125,
+          "end": 1362.20425,
+          "ms": 186.44012500000008
+        },
+        {
+          "kind": "LongTask",
+          "start": 1367.48075,
+          "end": 1457.900667,
+          "ms": 90.41991700000017
+        },
+        {
+          "kind": "LongTask",
+          "start": 1476.621667,
+          "end": 1631.007875,
+          "ms": 154.38620800000012
+        },
+        {
+          "kind": "LongTask",
+          "start": 1712.340958,
+          "end": 1844.789583,
+          "ms": 132.448625
+        }
+      ],
+      "maxMs": 849.9276669999999
+    },
+    {
+      "i": 18,
+      "compact": true,
+      "first": 559,
+      "end": 1564,
+      "roots": 3040,
+      "elements": 6080,
+      "grouped": 3040,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 68517,
+      "innerWindowID": 8589934593,
+      "begin": 204.597667,
+      "endMark": 1729.688,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 1861.506792,
+          "end": 1940.89925,
+          "ms": 79.39245800000003
+        },
+        {
+          "kind": "LongTask",
+          "start": 2020.881417,
+          "end": 2160.479458,
+          "ms": 139.59804099999974
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 359.30875,
+          "end": 720.262625,
+          "ms": 360.953875
+        },
+        {
+          "kind": "LongTask",
+          "start": 723.714875,
+          "end": 929.437208,
+          "ms": 205.72233300000005
+        },
+        {
+          "kind": "LongTask",
+          "start": 935.202583,
+          "end": 999.933958,
+          "ms": 64.73137499999996
+        },
+        {
+          "kind": "LongTask",
+          "start": 1005.978167,
+          "end": 1072.806333,
+          "ms": 66.82816600000001
+        },
+        {
+          "kind": "LongTask",
+          "start": 1129.184458,
+          "end": 1210.525333,
+          "ms": 81.3408750000001
+        },
+        {
+          "kind": "LongTask",
+          "start": 1210.540708,
+          "end": 1261.43175,
+          "ms": 50.89104199999997
+        },
+        {
+          "kind": "LongTask",
+          "start": 1287.921875,
+          "end": 1376.263792,
+          "ms": 88.34191699999997
+        }
+      ],
+      "maxMs": 360.953875
+    },
+    {
+      "i": 19,
+      "compact": true,
+      "first": 1051,
+      "end": 2132,
+      "roots": 3040,
+      "elements": 6080,
+      "grouped": 3040,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 68672,
+      "innerWindowID": 8589934593,
+      "begin": 452.597792,
+      "endMark": 2518.154167,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 2786.407958,
+          "end": 2866.353458,
+          "ms": 79.94550000000027
+        },
+        {
+          "kind": "LongTask",
+          "start": 2946.349625,
+          "end": 3086.739208,
+          "ms": 140.38958300000013
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 644.63175,
+          "end": 708.495583,
+          "ms": 63.863833
+        },
+        {
+          "kind": "LongTask",
+          "start": 735.990458,
+          "end": 1433.265958,
+          "ms": 697.2755
+        },
+        {
+          "kind": "LongTask",
+          "start": 1437.511667,
+          "end": 1910.011458,
+          "ms": 472.49979099999996
+        },
+        {
+          "kind": "LongTask",
+          "start": 1919.277333,
+          "end": 2032.671917,
+          "ms": 113.3945839999999
+        },
+        {
+          "kind": "LongTask",
+          "start": 2037.737208,
+          "end": 2178.699333,
+          "ms": 140.96212500000001
+        },
+        {
+          "kind": "LongTask",
+          "start": 2198.705333,
+          "end": 2287.635417,
+          "ms": 88.93008400000008
+        },
+        {
+          "kind": "LongTask",
+          "start": 2318.026333,
+          "end": 2463.657167,
+          "ms": 145.63083400000005
+        }
+      ],
+      "maxMs": 697.2755
+    },
+    {
+      "i": 19,
+      "compact": false,
+      "first": 2799,
+      "end": 4285,
+      "roots": 3040,
+      "elements": 30400,
+      "grouped": 0,
+      "transform": "translate(230px, -950px) scale(0.05)",
+      "viewport": [
+        778,
+        832
+      ],
+      "rowCount": 27360,
+      "control": [
+        80,
+        140
+      ],
+      "pid": 68837,
+      "innerWindowID": 8589934593,
+      "begin": 454.861792,
+      "endMark": 4629.828083,
+      "controls": [
+        {
+          "kind": "LongTask",
+          "start": 4825.155917,
+          "end": 4904.922125,
+          "ms": 79.766208
+        },
+        {
+          "kind": "LongTask",
+          "start": 4984.903375,
+          "end": 5124.848917,
+          "ms": 139.9455420000004
+        }
+      ],
+      "tasks": [
+        {
+          "kind": "LongTask",
+          "start": 678.204,
+          "end": 761.03125,
+          "ms": 82.82725000000005
+        },
+        {
+          "kind": "LongTask",
+          "start": 784.449583,
+          "end": 2929.290083,
+          "ms": 2144.8405
+        },
+        {
+          "kind": "LongTask",
+          "start": 2932.663417,
+          "end": 3143.552792,
+          "ms": 210.88937499999975
+        },
+        {
+          "kind": "LongTask",
+          "start": 3143.8165,
+          "end": 3478.768167,
+          "ms": 334.95166700000027
+        },
+        {
+          "kind": "LongTask",
+          "start": 3498.623708,
+          "end": 3654.132875,
+          "ms": 155.5091669999997
+        },
+        {
+          "kind": "LongTask",
+          "start": 3673.239208,
+          "end": 4055.092208,
+          "ms": 381.85300000000007
+        },
+        {
+          "kind": "LongTask",
+          "start": 4076.655875,
+          "end": 4551.130875,
+          "ms": 474.4749999999999
+        },
+        {
+          "kind": "LongTask",
+          "start": 4551.1615,
+          "end": 4618.078542,
+          "ms": 66.91704200000004
+        }
+      ],
+      "maxMs": 2144.8405
+    }
+  ],
+  "complete": true,
+  "version": "159.0",
+  "summary": {
+    "individual": {
+      "longest": {
+        "n": 20,
+        "median": 857.0204170000001,
+        "p95": 1058.3295830000002,
+        "worst": 2144.8405
+      },
+      "elements": {
+        "n": 20,
+        "median": 30400,
+        "p95": 30400,
+        "worst": 30400
+      }
+    },
+    "compact": {
+      "longest": {
+        "n": 20,
+        "median": 256.6308335,
+        "p95": 360.953875,
+        "worst": 697.2755
+      },
+      "elements": {
+        "n": 20,
+        "median": 6080,
+        "p95": 6080,
+        "worst": 6080
+      }
+    },
+    "taskReduction": 0.7005545860875331,
+    "elementReduction": 0.8,
+    "pass": true
+  }
+}

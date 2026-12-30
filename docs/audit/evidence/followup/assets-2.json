@@ -1,0 +1,81 @@
+{
+  "mode": "assets",
+  "dpr": 2,
+  "errors": [],
+  "blocked": [],
+  "webkit": "27.2",
+  "measurements": {
+    "fastToDom": [
+      {
+        "mean": 0.0095703125,
+        "max": 1,
+        "ink": 3333
+      },
+      {
+        "mean": 0.017269736842105265,
+        "max": 1,
+        "ink": 12990
+      },
+      {
+        "mean": 0.008671875,
+        "max": 1,
+        "ink": 1704
+      },
+      {
+        "mean": 0,
+        "max": 0,
+        "ink": 40960
+      }
+    ],
+    "canonicalToDom": [
+      {
+        "mean": 0.0095703125,
+        "max": 1,
+        "ink": 3333
+      },
+      {
+        "mean": 0.017269736842105265,
+        "max": 1,
+        "ink": 12990
+      },
+      {
+        "mean": 0.008671875,
+        "max": 1,
+        "ink": 1704
+      },
+      {
+        "mean": 0,
+        "max": 0,
+        "ink": 40960
+      }
+    ],
+    "between": [
+      {
+        "mean": 0,
+        "max": 0,
+        "ink": 3315
+      },
+      {
+        "mean": 0,
+        "max": 0,
+        "ink": 12978
+      },
+      {
+        "mean": 0,
+        "max": 0,
+        "ink": 1695
+      },
+      {
+        "mean": 0,
+        "max": 0,
+        "ink": 40960
+      }
+    ],
+    "cancelled": true,
+    "blank": true
+  },
+  "result": {
+    "same": true,
+    "dom": true
+  }
+}

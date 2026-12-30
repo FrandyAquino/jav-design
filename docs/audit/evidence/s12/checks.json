@@ -1,0 +1,46 @@
+{
+  "providerCalls": 0,
+  "results": [
+    {
+      "scenario": "read",
+      "mockCalls": 80,
+      "completed": true
+    },
+    {
+      "scenario": "limit",
+      "mockCalls": 6,
+      "stop": "Reserva insuficiente",
+      "completed": false
+    },
+    {
+      "scenario": "invalid",
+      "mockCalls": 1,
+      "stop": "Solicitud o respuesta sin verificar",
+      "completed": false
+    },
+    {
+      "scenario": "incomplete",
+      "mockCalls": 1,
+      "stop": "Solicitud o respuesta sin verificar",
+      "completed": false
+    },
+    {
+      "scenario": "empty",
+      "mockCalls": 1,
+      "stop": "Solicitud o respuesta sin verificar",
+      "completed": false
+    },
+    {
+      "scenario": "multiple",
+      "mockCalls": 2,
+      "stop": "Solicitud o respuesta sin verificar",
+      "completed": false
+    },
+    {
+      "scenario": "http",
+      "mockCalls": 1,
+      "stop": "HTTP 429",
+      "completed": false
+    }
+  ]
+}

@@ -1,0 +1,82 @@
+{
+  "date": "2026-12-24",
+  "base": "0e8d2310a5d8ab0221e04918fdfe85066887d05f",
+  "branch": "main",
+  "commitCreated": false,
+  "platform": "macOS 27.0.1 arm64, Apple M5",
+  "node": "v24.22.2",
+  "browser": false,
+  "electron": false,
+  "providerCalls": false,
+  "isolatedProfiles": true,
+  "independentReviews": [
+    "OpenAI S17",
+    "OpenAI S18",
+    "OpenAI integration"
+  ],
+  "testCommand": "node --import tsx --test --test-concurrency=4 --import ./tests/helpers/freezeSharedRoots.ts \"tests/**/*.test.ts\"",
+  "full": [
+    "ℹ tests 6407",
+    "ℹ suites 12",
+    "ℹ pass 6348",
+    "ℹ fail 0",
+    "ℹ cancelled 0",
+    "ℹ skipped 59",
+    "ℹ todo 0",
+    "ℹ duration_ms 195072.668292"
+  ],
+  "typecheck": 0,
+  "build": 0,
+  "buildWarning": "INEFFECTIVE_DYNAMIC_IMPORT googleFonts.ts",
+  "lint": {
+    "scope": "changed code and wave7 diagnostics",
+    "errors": 0,
+    "warnings": 1,
+    "newWarnings": 0,
+    "existing": "Canvas.tsx variables useMemo"
+  },
+  "http": {
+    "web": 200,
+    "proxyHealth": 200,
+    "serverHealth": 200
+  },
+  "diffCheck": 0,
+  "preservedIncomingChanges": [
+    "docs/sprints/sprint-06-editor.md",
+    "scripts/ui-shots.ts",
+    "src/editor/features/layers/LayerRow.tsx",
+    "src/editor/features/layers/LayersTree.tsx",
+    "src/editor/features/layers/layerWindow.ts",
+    "tests/editor/features/layers/layerWindow.test.ts"
+  ],
+  "verifiedCodeSha256": {
+    "scripts/benchmark-interactions.ts": "bff29aa9c5b169b8333b08a8e28e74d296f02b4f5067112ac87528e9afef8e7f",
+    "scripts/benchmark-multi-selection.ts": "61f09b4112c7fc20350499df000852516c8c40a4e3db8942876058e9d3c9abd6",
+    "scripts/benchmark/geometryReads.ts": "4f5ec4120b1a251c5e6492ea9a6ce1b665df74e286e41759d16bb965000c47da",
+    "scripts/qa-agent-scan.ts": "2ed3042ce2bf5f6c5f11e4a8bf799553cb5d051b5e47f61020c39136a3bc9e12",
+    "src/editor/features/canvas/Canvas.tsx": "76f0cf065ca9578d4d1e4c5222e231d92440cebef71c705876f389b7c2982f7a",
+    "src/editor/features/canvas/Overlay.tsx": "7ff6b92d349cd9511c7032f047dbd0500ae27bae04eee88be4699b0ce60c2521",
+    "src/editor/features/canvas/observeCanvas.ts": "68564a9a72147383f1b41a49c9bead64f4b33821cad94fdddd6c782fdc62e47e",
+    "src/editor/features/teams/TeamPresenceOverlay.tsx": "817244e3042ef91ed528ce073daa5b9b7e83eb895ebc654863a4c52f49f32210",
+    "src/editor/features/teams/presenceGeometry.ts": "8c777e8bfaa73cf4bd3254ecf536ff3732ea64d3a2e2b616c2305bc80445c17c",
+    "src/editor/lib/canvasMount.ts": "eb0b1fdecc4e7925476bdfacfacae568d6be664589b4dd89147093cd10dbe839",
+    "src/editor/services/net.ts": "3879abaddec640304129c8e96aea78f1b224db1a0eebaff5f941422a3060e886",
+    "tests/editor/features/canvas/canvas-perf.test.ts": "9d5e500523d455d1ca8e5889f23f4daca79b263d8eabe1a76942e1f979ebca10",
+    "tests/editor/features/canvas/observeCanvas.test.ts": "b2187ade4a98e82d8c89874cd9173dc01ba84d20f833952e8669959916799158",
+    "tests/editor/features/teams/presenceGeometry.test.ts": "213093842c4a7251e4062ee7e828e37738bc3a154d8db439308096d222071862",
+    "tests/editor/lib/canvasMount.test.ts": "ad5dd2572ab9f344e6cf023660931cf6556c794be60eea320b7d1719fcbd579d",
+    "tests/editor/services/net.test.ts": "0f98618dbcf930a9d18bcc60b4b59b573034d69baccdcdb93256d953c344cc44"
+  },
+  "diagnosticSha256": {
+    "docs/audit/benchmarks/wave7-geometry.mjs": "70b28d494bd573cbb27d48fbd6fac51670d56d3754080104ed21daa31935be72",
+    "docs/audit/benchmarks/wave7-labels.mjs": "9505d708b5e9daab412aece96177381b675d3a72c36061e4cfa961e22bf595ce",
+    "docs/audit/benchmarks/wave7-lifecycle.mjs": "7a8f93b35ee91718e8edac4774ebdc5fc52c6a54c5fa08c31d29fd63cdeb84f9",
+    "docs/audit/benchmarks/wave7-scan.mjs": "27a9c723b417cf08749c42a252ea179eeec974f650ad1a22a7f31699ceba980b"
+  },
+  "evidenceSha256": {
+    "geometry.json": "bdff7c1e7b838751b7d6bff18f9566695104561d306ddf867af655a2f69e617d",
+    "labels.json": "3cb796bdc2c59ca4e6757d6e7baca7d780008bd14c6e4704f9ba90636fd17c39",
+    "lifecycle.json": "bb19091ccb7dfafb92cd7e3d8affb7565fda1276e050b7d4d555894cc8a04d85",
+    "scan.json": "7513a4e9626978f840ec2167b7d650501de6fd3d63ae48305eed17d1d5a1e843"
+  }
+}

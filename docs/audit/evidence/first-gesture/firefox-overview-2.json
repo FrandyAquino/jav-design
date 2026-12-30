@@ -1,0 +1,710 @@
+{
+  "mode": "overview",
+  "dpr": 2,
+  "errors": [],
+  "blocked": [],
+  "firefox": "159.0",
+  "font": "inter-tight-latin-wght-normal-DX-nOvPD.woff2",
+  "samples": [
+    {
+      "enabled": false,
+      "hits": {
+        "row4": [
+          "row4"
+        ],
+        "rect3": [
+          "rect3"
+        ],
+        "rot5": [
+          "rot5"
+        ],
+        "line": [
+          "line"
+        ]
+      },
+      "captures": {
+        "rows": {
+          "width": 800,
+          "height": 480,
+          "ink": 19585,
+          "sha256": "648b4851dee0a7db04577771acb25241e0c9be48fea029391a841cab77d8da5f"
+        },
+        "rect": {
+          "width": 800,
+          "height": 480,
+          "ink": 204800,
+          "sha256": "3775dc728e7d8380fa9f3207e1be1162e963a8be3ece6957c97bbeac4843e909"
+        },
+        "remote7": {
+          "width": 180,
+          "height": 160,
+          "ink": 28800,
+          "sha256": "036a65a042621599ca636de025fdc07cb1bc1a9b706e3079a4691aab0a17e258"
+        }
+      },
+      "entries": [
+        "event",
+        "first-input",
+        "largest-contentful-paint",
+        "mark",
+        "measure",
+        "navigation",
+        "paint",
+        "resource"
+      ],
+      "camera": "translate(160px, 220px) scale(0.05)",
+      "zoom": 0.05000000074505806,
+      "compact": [],
+      "before": {
+        "compact": false,
+        "labels": [
+          "Código 0 · Edición y control 0192837465",
+          "Código 1 · Edición y control 0192837465",
+          "Código 2 · Edición y control 0192837465",
+          "Código 3 · Edición y control 0192837465",
+          "Código 4 · Edición y control 0192837465",
+          "Código 5 · Edición y control 0192837465",
+          "Código 6 · Edición y control 0192837465",
+          "Código 7 · Edición y control 0192837465",
+          "Código 8 · Edición y control 0192837465",
+          "Código 9 · Edición y control 0192837465",
+          "Código 10 · Edición y control 0192837465",
+          "Código 11 · Edición y control 0192837465"
+        ],
+        "boxes": [
+          [
+            1,
+            0.5,
+            15.350006103515625,
+            1
+          ],
+          [
+            1,
+            2.5,
+            15.166671752929688,
+            1
+          ],
+          [
+            1,
+            4.5,
+            15.333328247070312,
+            1
+          ],
+          [
+            1,
+            6.5,
+            15.350006103515625,
+            1
+          ],
+          [
+            1,
+            8.5,
+            15.366668701171875,
+            1
+          ],
+          [
+            1,
+            10.5,
+            15.316665649414062,
+            1
+          ],
+          [
+            1,
+            12.5,
+            15.350006103515625,
+            1
+          ],
+          [
+            1,
+            14.5,
+            15.300003051757812,
+            1
+          ],
+          [
+            1,
+            16.5,
+            15.350006103515625,
+            1
+          ],
+          [
+            1,
+            18.5,
+            15.350006103515625,
+            1
+          ],
+          [
+            1,
+            20.5,
+            15.683334350585938,
+            1
+          ],
+          [
+            1,
+            22.5,
+            15.5,
+            1
+          ]
+        ],
+        "image": {
+          "width": 80,
+          "height": 48,
+          "ink": 478,
+          "sha256": "ab671a8094fd141f32aa56ce8dcac3518eece9630f71204d7df00fdbb1f5c5b4"
+        }
+      },
+      "font": "loaded",
+      "after": {
+        "compact": false,
+        "labels": [
+          "Código 0 · Edición y control 0192837465",
+          "Código 1 · Edición y control 0192837465",
+          "Código 2 · Edición y control 0192837465",
+          "Código 3 · Edición y control 0192837465",
+          "Código 4 · Edición y control 0192837465",
+          "Código 5 · Edición y control 0192837465",
+          "Código 6 · Edición y control 0192837465",
+          "Código 7 · Edición y control 0192837465",
+          "Código 8 · Edición y control 0192837465",
+          "Código 9 · Edición y control 0192837465",
+          "Código 10 · Edición y control 0192837465",
+          "Código 11 · Edición y control 0192837465"
+        ],
+        "boxes": [
+          [
+            1,
+            0.5,
+            13.833328247070312,
+            1
+          ],
+          [
+            1,
+            2.5,
+            13.649993896484375,
+            1
+          ],
+          [
+            1,
+            4.5,
+            13.816665649414062,
+            1
+          ],
+          [
+            1,
+            6.5,
+            13.833328247070312,
+            1
+          ],
+          [
+            1,
+            8.5,
+            13.850006103515625,
+            1
+          ],
+          [
+            1,
+            10.5,
+            13.816665649414062,
+            1
+          ],
+          [
+            1,
+            12.5,
+            13.816665649414062,
+            1
+          ],
+          [
+            1,
+            14.5,
+            13.783340454101562,
+            1
+          ],
+          [
+            1,
+            16.5,
+            13.816665649414062,
+            1
+          ],
+          [
+            1,
+            18.5,
+            13.816665649414062,
+            1
+          ],
+          [
+            1,
+            20.5,
+            14.116668701171875,
+            1
+          ],
+          [
+            1,
+            22.5,
+            13.933334350585938,
+            1
+          ]
+        ],
+        "image": {
+          "width": 80,
+          "height": 48,
+          "ink": 439,
+          "sha256": "a8ddc111230d45f264a5c1028051462c1c9e68502b9830831c7f1b74cfbce38e"
+        }
+      },
+      "scale": {
+        "compact": false,
+        "labels": [
+          "Fila 0",
+          "Fila 1",
+          "Fila 2",
+          "Fila 3",
+          "Fila 4",
+          "Fila 5",
+          "Fila 6",
+          "Fila 7",
+          "Fila 8"
+        ],
+        "boxes": [
+          [
+            0.4000244140625,
+            0.23333740234375,
+            1.7833404541015625,
+            0.899993896484375
+          ],
+          [
+            0.4000244140625,
+            1.23333740234375,
+            1.6333465576171875,
+            0.899993896484375
+          ],
+          [
+            0.4000244140625,
+            2.23333740234375,
+            1.7666778564453125,
+            0.899993896484375
+          ],
+          [
+            0.4000244140625,
+            3.23333740234375,
+            1.7666778564453125,
+            0.899993896484375
+          ],
+          [
+            0.4000244140625,
+            4.23333740234375,
+            1.8000030517578125,
+            0.899993896484375
+          ],
+          [
+            0.4000244140625,
+            5.23333740234375,
+            1.75,
+            0.899993896484375
+          ],
+          [
+            0.4000244140625,
+            6.23333740234375,
+            1.7833404541015625,
+            0.899993896484375
+          ],
+          [
+            0.4000244140625,
+            7.23333740234375,
+            1.73333740234375,
+            0.899993896484375
+          ],
+          [
+            0.4000244140625,
+            8.23333740234375,
+            1.7833404541015625,
+            0.899993896484375
+          ]
+        ],
+        "image": {
+          "width": 24,
+          "height": 20,
+          "ink": 55,
+          "sha256": "71dc137ab869cfc121da0d0cb7a9998247b51d0173e56cbf5ae02f05c1867be8"
+        }
+      },
+      "clip": {
+        "inside": true,
+        "outside": false,
+        "image": {
+          "width": 90,
+          "height": 48,
+          "ink": 2528,
+          "sha256": "d0b10a5b67aab8c86d25b73125f44efa61dd5a4264849612073998aae59c7ce3"
+        }
+      },
+      "editable": "row4",
+      "scroll": {
+        "before": "scroll0",
+        "top": 200,
+        "after": "scroll1"
+      },
+      "cameraAfter": "translate(160px, 220px) scale(0.05)",
+      "remoteMounted": 0
+    },
+    {
+      "enabled": true,
+      "hits": {
+        "row4": [
+          "row4"
+        ],
+        "rect3": [
+          "rect3"
+        ],
+        "rot5": [
+          "rot5"
+        ],
+        "line": [
+          "line"
+        ]
+      },
+      "captures": {
+        "rows": {
+          "width": 800,
+          "height": 480,
+          "ink": 19585,
+          "sha256": "648b4851dee0a7db04577771acb25241e0c9be48fea029391a841cab77d8da5f"
+        },
+        "rect": {
+          "width": 800,
+          "height": 480,
+          "ink": 204800,
+          "sha256": "3775dc728e7d8380fa9f3207e1be1162e963a8be3ece6957c97bbeac4843e909"
+        },
+        "remote7": {
+          "width": 180,
+          "height": 160,
+          "ink": 28800,
+          "sha256": "036a65a042621599ca636de025fdc07cb1bc1a9b706e3079a4691aab0a17e258"
+        }
+      },
+      "entries": [
+        "event",
+        "first-input",
+        "largest-contentful-paint",
+        "mark",
+        "measure",
+        "navigation",
+        "paint",
+        "resource"
+      ],
+      "camera": "translate(160px, 220px) scale(0.05)",
+      "zoom": 0.05000000074505806,
+      "compact": [
+        "rows",
+        "rect",
+        "scale"
+      ],
+      "before": {
+        "compact": true,
+        "labels": [
+          "Código 0 · Edición y control 0192837465",
+          "Código 1 · Edición y control 0192837465",
+          "Código 2 · Edición y control 0192837465",
+          "Código 3 · Edición y control 0192837465",
+          "Código 4 · Edición y control 0192837465",
+          "Código 5 · Edición y control 0192837465",
+          "Código 6 · Edición y control 0192837465",
+          "Código 7 · Edición y control 0192837465",
+          "Código 8 · Edición y control 0192837465",
+          "Código 9 · Edición y control 0192837465",
+          "Código 10 · Edición y control 0192837465",
+          "Código 11 · Edición y control 0192837465"
+        ],
+        "boxes": [
+          [
+            1,
+            0.5,
+            15.350006103515625,
+            1
+          ],
+          [
+            1,
+            2.5,
+            15.166671752929688,
+            1
+          ],
+          [
+            1,
+            4.5,
+            15.333328247070312,
+            1
+          ],
+          [
+            1,
+            6.5,
+            15.350006103515625,
+            1
+          ],
+          [
+            1,
+            8.5,
+            15.366668701171875,
+            1
+          ],
+          [
+            1,
+            10.5,
+            15.316665649414062,
+            1
+          ],
+          [
+            1,
+            12.5,
+            15.350006103515625,
+            1
+          ],
+          [
+            1,
+            14.5,
+            15.300003051757812,
+            1
+          ],
+          [
+            1,
+            16.5,
+            15.350006103515625,
+            1
+          ],
+          [
+            1,
+            18.5,
+            15.350006103515625,
+            1
+          ],
+          [
+            1,
+            20.5,
+            15.683334350585938,
+            1
+          ],
+          [
+            1,
+            22.5,
+            15.5,
+            1
+          ]
+        ],
+        "image": {
+          "width": 80,
+          "height": 48,
+          "ink": 478,
+          "sha256": "ab671a8094fd141f32aa56ce8dcac3518eece9630f71204d7df00fdbb1f5c5b4"
+        }
+      },
+      "font": "loaded",
+      "after": {
+        "compact": true,
+        "labels": [
+          "Código 0 · Edición y control 0192837465",
+          "Código 1 · Edición y control 0192837465",
+          "Código 2 · Edición y control 0192837465",
+          "Código 3 · Edición y control 0192837465",
+          "Código 4 · Edición y control 0192837465",
+          "Código 5 · Edición y control 0192837465",
+          "Código 6 · Edición y control 0192837465",
+          "Código 7 · Edición y control 0192837465",
+          "Código 8 · Edición y control 0192837465",
+          "Código 9 · Edición y control 0192837465",
+          "Código 10 · Edición y control 0192837465",
+          "Código 11 · Edición y control 0192837465"
+        ],
+        "boxes": [
+          [
+            1,
+            0.5,
+            13.833328247070312,
+            1
+          ],
+          [
+            1,
+            2.5,
+            13.649993896484375,
+            1
+          ],
+          [
+            1,
+            4.5,
+            13.816665649414062,
+            1
+          ],
+          [
+            1,
+            6.5,
+            13.833328247070312,
+            1
+          ],
+          [
+            1,
+            8.5,
+            13.850006103515625,
+            1
+          ],
+          [
+            1,
+            10.5,
+            13.816665649414062,
+            1
+          ],
+          [
+            1,
+            12.5,
+            13.816665649414062,
+            1
+          ],
+          [
+            1,
+            14.5,
+            13.783340454101562,
+            1
+          ],
+          [
+            1,
+            16.5,
+            13.816665649414062,
+            1
+          ],
+          [
+            1,
+            18.5,
+            13.816665649414062,
+            1
+          ],
+          [
+            1,
+            20.5,
+            14.116668701171875,
+            1
+          ],
+          [
+            1,
+            22.5,
+            13.933334350585938,
+            1
+          ]
+        ],
+        "image": {
+          "width": 80,
+          "height": 48,
+          "ink": 439,
+          "sha256": "a8ddc111230d45f264a5c1028051462c1c9e68502b9830831c7f1b74cfbce38e"
+        }
+      },
+      "scale": {
+        "compact": true,
+        "labels": [
+          "Fila 0",
+          "Fila 1",
+          "Fila 2",
+          "Fila 3",
+          "Fila 4",
+          "Fila 5",
+          "Fila 6",
+          "Fila 7",
+          "Fila 8"
+        ],
+        "boxes": [
+          [
+            0.4000244140625,
+            0.23333740234375,
+            1.7833404541015625,
+            0.899993896484375
+          ],
+          [
+            0.4000244140625,
+            1.23333740234375,
+            1.6333465576171875,
+            0.899993896484375
+          ],
+          [
+            0.4000244140625,
+            2.23333740234375,
+            1.7666778564453125,
+            0.899993896484375
+          ],
+          [
+            0.4000244140625,
+            3.23333740234375,
+            1.7666778564453125,
+            0.899993896484375
+          ],
+          [
+            0.4000244140625,
+            4.23333740234375,
+            1.8000030517578125,
+            0.899993896484375
+          ],
+          [
+            0.4000244140625,
+            5.23333740234375,
+            1.75,
+            0.899993896484375
+          ],
+          [
+            0.4000244140625,
+            6.23333740234375,
+            1.7833404541015625,
+            0.899993896484375
+          ],
+          [
+            0.4000244140625,
+            7.23333740234375,
+            1.73333740234375,
+            0.899993896484375
+          ],
+          [
+            0.4000244140625,
+            8.23333740234375,
+            1.7833404541015625,
+            0.899993896484375
+          ]
+        ],
+        "image": {
+          "width": 24,
+          "height": 20,
+          "ink": 55,
+          "sha256": "71dc137ab869cfc121da0d0cb7a9998247b51d0173e56cbf5ae02f05c1867be8"
+        }
+      },
+      "clip": {
+        "inside": true,
+        "outside": false,
+        "image": {
+          "width": 90,
+          "height": 48,
+          "ink": 2528,
+          "sha256": "d0b10a5b67aab8c86d25b73125f44efa61dd5a4264849612073998aae59c7ce3"
+        }
+      },
+      "editable": "row4",
+      "scroll": {
+        "before": "scroll0",
+        "top": 200,
+        "after": "scroll1"
+      },
+      "cameraAfter": "translate(160px, 220px) scale(0.05)",
+      "remoteMounted": 0
+    }
+  ],
+  "visual": {
+    "before": {
+      "maxDeltaCssPx": 0,
+      "samePixels": true
+    },
+    "after": {
+      "maxDeltaCssPx": 0,
+      "samePixels": true
+    },
+    "scale": {
+      "maxDeltaCssPx": 0,
+      "samePixels": true
+    }
+  },
+  "result": {
+    "interactionAndCaptureParity": true,
+    "overviewTextPixelsEqual": true
+  }
+}

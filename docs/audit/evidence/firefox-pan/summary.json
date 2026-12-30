@@ -1,0 +1,129 @@
+{
+  "individual": {
+    "longest": {
+      "n": 20,
+      "median": 3026.812313,
+      "p95": 4749.133417,
+      "worst": 5567.822416
+    },
+    "elements": {
+      "n": 20,
+      "median": 30400,
+      "p95": 30400,
+      "worst": 30400
+    }
+  },
+  "compact": {
+    "longest": {
+      "n": 20,
+      "median": 927.326792,
+      "p95": 1321.586167,
+      "worst": 1358.683375
+    },
+    "elements": {
+      "n": 20,
+      "median": 6080,
+      "p95": 6080,
+      "worst": 6080
+    }
+  },
+  "taskReduction": 0.6936292389134338,
+  "elementReduction": 0.8,
+  "openingPass": true,
+  "parity": [
+    {
+      "dpr": 1,
+      "samePixels": true,
+      "maxDeltaCssPx": 0
+    },
+    {
+      "dpr": 2,
+      "samePixels": true,
+      "maxDeltaCssPx": 0
+    }
+  ],
+  "decodedImages": 6,
+  "initialPngBytesEqual": false,
+  "controls": [
+    {
+      "engine": "firefox",
+      "dpr": 1,
+      "ink": 17100,
+      "error": 0.04483421007230697
+    },
+    {
+      "engine": "firefox",
+      "dpr": 2,
+      "ink": 66673,
+      "error": 0.04483421007230697
+    },
+    {
+      "engine": "webkit",
+      "dpr": 1,
+      "ink": 17100,
+      "error": 0.000506035525617443
+    },
+    {
+      "engine": "webkit",
+      "dpr": 2,
+      "ink": 66690,
+      "error": 0.000506035525617443
+    }
+  ],
+  "baseline": {
+    "n": 2431,
+    "median": 8.340000000000146,
+    "p95": 16.68000000000029,
+    "max": 58.400000000001455
+  },
+  "webkit": {
+    "n": 1352,
+    "median": 17,
+    "p95": 18,
+    "max": 26
+  },
+  "firefox": {
+    "initial": {
+      "n": 68,
+      "p95": 25.019999999999982,
+      "max": 33.320000000000164
+    },
+    "runs": [
+      {
+        "n": 2454,
+        "median": 8.340000000000146,
+        "p95": 9.319999999999709,
+        "max": 33.960000000000036
+      },
+      {
+        "n": 2424,
+        "median": 8.340000000000146,
+        "p95": 16.66000000000031,
+        "max": 83.36000000000013
+      }
+    ],
+    "off": {
+      "n": 2623,
+      "median": 8.340000000000146,
+      "p95": 25.0199999999968,
+      "max": 158.42000000000007
+    }
+  },
+  "minimap": {
+    "shown": {
+      "n": 1223,
+      "median": 8.340000000000146,
+      "p95": 9.239999999999782,
+      "max": 33.340000000000146
+    },
+    "hidden": {
+      "n": 1211,
+      "median": 8.340000000000146,
+      "p95": 9.080000000001746,
+      "max": 25.019999999998618
+    }
+  },
+  "referencePanPass": true,
+  "firefoxPanPass": false,
+  "parityOK": true
+}

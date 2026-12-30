@@ -1,0 +1,292 @@
+{
+  "mode": "team",
+  "dpr": 1,
+  "errors": [],
+  "blocked": [],
+  "webkit": "27.2",
+  "result": {
+    "S08": {
+      "ok": true,
+      "screenshots": [
+        "s08-review.png"
+      ],
+      "limits": "WebKit local, mensajes WS simulados. Sin CLI, proveedor, VoiceOver ni medición de pintura o red.",
+      "review": {
+        "Entregadas para revisión": 5,
+        "Aprobadas": 0,
+        "En curso": 0,
+        "Bloqueadas": 0
+      },
+      "geometry": {
+        "panel": 320,
+        "width": 294,
+        "overflowX": 0,
+        "height": 300
+      },
+      "status": {
+        "text": "Revisando · ronda 1",
+        "atomic": "true"
+      },
+      "toDomMs": {
+        "n": 30,
+        "median": 17,
+        "p95": 17,
+        "max": 20,
+        "under100": true,
+        "ms": [
+          10,
+          17,
+          16,
+          17,
+          16,
+          17,
+          17,
+          17,
+          16,
+          17,
+          16,
+          17,
+          17,
+          17,
+          16,
+          17,
+          16,
+          17,
+          16,
+          17,
+          16,
+          17,
+          16,
+          17,
+          20,
+          14,
+          16,
+          17,
+          16,
+          17
+        ]
+      },
+      "focus": true,
+      "round2": {
+        "Entregadas para revisión": 1,
+        "Aprobadas": 0,
+        "En curso": 1,
+        "Bloqueadas": 1,
+        "Pendientes": 1,
+        "Esperando dependencia": 1
+      },
+      "stopped": {
+        "Entregadas para revisión": 1,
+        "Aprobadas": 0,
+        "En curso": 0,
+        "Bloqueadas": 1,
+        "Pendientes": 1,
+        "Esperando dependencia": 1,
+        "En pausa": 1
+      },
+      "blocked": []
+    },
+    "S11": {
+      "ok": true,
+      "screenshots": [
+        "s11-follow.png"
+      ],
+      "limits": "WebKit local, mensajes WS simulados. Sin CLI, proveedor, VoiceOver ni medición de pintura o red.",
+      "followed": [
+        {
+          "name": "Luna",
+          "scope": "qa0",
+          "before": "translate(80px, -1019.026316px) scale(0.542105)",
+          "after": "translate(374.345961px, 361.166723px) scale(0.542105)",
+          "label": "Dejar de seguir a Luna",
+          "focus": true
+        },
+        {
+          "name": "Ciro",
+          "scope": "qa1",
+          "before": "translate(374.363159px, -886.752634px) scale(0.542105)",
+          "after": "translate(349.970767px, 361.12701px) scale(0.542105)",
+          "label": "Dejar de seguir a Ciro",
+          "focus": true
+        },
+        {
+          "name": "Sol",
+          "scope": "qa2",
+          "before": "translate(349.968414px, -886.752634px) scale(0.542105)",
+          "after": "translate(325.578086px, 361.022979px) scale(0.542105)",
+          "label": "Dejar de seguir a Sol",
+          "focus": true
+        },
+        {
+          "name": "Mara",
+          "scope": "qa3",
+          "before": "translate(325.5737px, -886.752634px) scale(0.542105)",
+          "after": "translate(301.184216px, 360.978222px) scale(0.542105)",
+          "label": "Dejar de seguir a Mara",
+          "focus": true
+        },
+        {
+          "name": "Teo",
+          "scope": "qa4",
+          "before": "translate(301.178955px, -886.752634px) scale(0.542105)",
+          "after": "translate(276.78421px, 361.247366px) scale(0.542105)",
+          "label": "Dejar de seguir a Teo",
+          "focus": true
+        }
+      ],
+      "labels": [
+        {
+          "id": "qa0",
+          "label": "●Luna · Trabajando · Ámbito asignado",
+          "placement": "hidden"
+        },
+        {
+          "id": "qa1",
+          "label": "●Ciro · Trabajando · Ámbito asignado",
+          "placement": "hidden"
+        },
+        {
+          "id": "qa2",
+          "label": "●Sol · Trabajando · Ámbito asignado",
+          "placement": "hidden"
+        },
+        {
+          "id": "qa3",
+          "label": "●Mara · Trabajando · Ámbito asignado",
+          "placement": "hidden"
+        },
+        {
+          "id": "qa4",
+          "label": "●Teo · Trabajando · Ámbito asignado",
+          "placement": "hidden"
+        }
+      ],
+      "readThenWait": true,
+      "toMarksMs": {
+        "n": 30,
+        "median": 33,
+        "p95": 34,
+        "max": 35,
+        "under100": true,
+        "ms": [
+          33,
+          32,
+          33,
+          35,
+          33,
+          33,
+          32,
+          33,
+          33,
+          33,
+          32,
+          34,
+          34,
+          34,
+          33,
+          34,
+          33,
+          32,
+          33,
+          34,
+          33,
+          33,
+          34,
+          34,
+          34,
+          34,
+          34,
+          33,
+          34,
+          34
+        ]
+      },
+      "manual": {
+        "before": "translate(276.78421px, -886.752634px) scale(0.542105)",
+        "after": "translate(276.78421px, -886.752634px) scale(0.542105)",
+        "selected": 0
+      },
+      "blocked": []
+    },
+    "S15": {
+      "ok": true,
+      "screenshots": [
+        "s15-reviewer.png",
+        "s15-summary.png"
+      ],
+      "limits": "WebKit local, mensajes WS simulados. Sin CLI, proveedor, VoiceOver ni medición de pintura o red.",
+      "routes": [
+        {
+          "available": [],
+          "summary": "Codex no disponible"
+        },
+        {
+          "available": [
+            "codex"
+          ],
+          "summary": "Diseña Codex · Revisa Codex"
+        },
+        {
+          "available": [
+            "codex",
+            "claude"
+          ],
+          "summary": "Diseña Codex · Revisa Claude"
+        }
+      ],
+      "geometry": {
+        "panel": 320,
+        "width": 270,
+        "overflowX": 0,
+        "height": 16
+      },
+      "focus": true,
+      "toDomMs": {
+        "n": 30,
+        "median": 1,
+        "p95": 2,
+        "max": 2,
+        "under100": true,
+        "ms": [
+          1,
+          1,
+          2,
+          1,
+          2,
+          1,
+          1,
+          2,
+          1,
+          1,
+          1,
+          2,
+          1,
+          1,
+          2,
+          1,
+          1,
+          1,
+          2,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          2,
+          2,
+          1
+        ]
+      },
+      "choices": [
+        "Revisar solo con Codex",
+        "Preferir Claude"
+      ],
+      "restore": true,
+      "trigger": "Rol: Diseñador. Crítica automática: 1 ronda. Diseña Codex · Revisa Codex",
+      "blocked": []
+    }
+  }
+}

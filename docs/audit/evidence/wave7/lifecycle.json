@@ -1,0 +1,28 @@
+{
+  "runtime": "Node 24.22.2, React production, xmldom, synthetic layout and frame callbacks",
+  "base": {
+    "base": true,
+    "updates": 24,
+    "publications": 47,
+    "gaps": 23,
+    "observers": 24,
+    "labelTop": "120px",
+    "retainedLabel": true
+  },
+  "candidate": {
+    "base": false,
+    "updates": 24,
+    "publications": 24,
+    "gaps": 0,
+    "observers": 1,
+    "labelTop": "72px",
+    "retainedLabel": true,
+    "retainedOutline": true,
+    "reduce": true,
+    "scroll": true,
+    "end": true,
+    "disconnect": true,
+    "recovered": true,
+    "expired": true
+  }
+}

@@ -1,0 +1,2633 @@
+{
+  "mode": "capture",
+  "dpr": 1,
+  "errors": [],
+  "blocked": [],
+  "webkit": "27.2",
+  "result": {
+    "variant": "candidate",
+    "nativeDpr": 1,
+    "emulatedCaptureDpr": [
+      1,
+      2
+    ],
+    "roots": 5,
+    "counts": {
+      "intercepted": 72,
+      "uploads": 66
+    },
+    "summary": {
+      "cold": {
+        "n": 30,
+        "median": 81,
+        "p95": 86,
+        "max": 87
+      },
+      "repeat": {
+        "n": 30,
+        "median": 4,
+        "p95": 5,
+        "max": 58
+      },
+      "feedback": {
+        "n": 60,
+        "median": 8,
+        "p95": 12,
+        "max": 13
+      },
+      "toBlob": {
+        "n": 30,
+        "median": 25.5,
+        "p95": 31,
+        "max": 34
+      },
+      "upload": {
+        "n": 60,
+        "median": 4,
+        "p95": 6,
+        "max": 8
+      },
+      "clickToIntercept": {
+        "n": 60,
+        "median": 78,
+        "p95": 99,
+        "max": 103
+      },
+      "withoutCapture": {
+        "n": 6,
+        "median": 0,
+        "max": 1
+      },
+      "reusedPairs": 29,
+      "fallbacks": 0
+    },
+    "checks": {
+      "coldUnder350": true,
+      "repeatUnder100": true,
+      "feedbackUnder100": true,
+      "reuse": false,
+      "canonicalParity": true,
+      "canonicalFallback": true,
+      "noLateUpload": true
+    },
+    "warmups": [
+      {
+        "revisionLabel": 0,
+        "scale": 1,
+        "cold": {
+          "status": "queued",
+          "sendMs": 124,
+          "feedbackMs": 5,
+          "captureMs": 95,
+          "uploadMs": 22,
+          "timing": {
+            "prepareMs": 3,
+            "resourcesMs": 1,
+            "rasterMs": 83,
+            "encodeMs": 4,
+            "reused": false,
+            "fallback": false
+          },
+          "toBlobMs": [
+            4
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39073,
+            "ink": [
+              160,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "79f7ff07e5af5cd75065c0c4e700890178ba397643dac9ad65295f24840eb84f",
+            "rgba": "334ac0c347530a0c41c5b447cecc6662a21eda0733c9ccb25f16f37d8eff3258",
+            "title": "ffbae4f8a08268faa4cfdd82bf2a485c4f25e6f7edabf7993ca63ad672ab7270"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 75,
+          "feedbackMs": 14,
+          "captureMs": 54,
+          "uploadMs": 6,
+          "timing": {
+            "prepareMs": 1,
+            "resourcesMs": 0,
+            "rasterMs": 35,
+            "encodeMs": 18,
+            "reused": false,
+            "fallback": false
+          },
+          "toBlobMs": [
+            18
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39073,
+            "ink": [
+              160,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "79f7ff07e5af5cd75065c0c4e700890178ba397643dac9ad65295f24840eb84f",
+            "rgba": "334ac0c347530a0c41c5b447cecc6662a21eda0733c9ccb25f16f37d8eff3258",
+            "title": "ffbae4f8a08268faa4cfdd82bf2a485c4f25e6f7edabf7993ca63ad672ab7270"
+          }
+        }
+      },
+      {
+        "revisionLabel": 1,
+        "scale": 2,
+        "cold": {
+          "status": "queued",
+          "sendMs": 92,
+          "feedbackMs": 5,
+          "captureMs": 83,
+          "uploadMs": 3,
+          "timing": {
+            "prepareMs": 1,
+            "resourcesMs": 0,
+            "rasterMs": 53,
+            "encodeMs": 28,
+            "reused": false,
+            "fallback": false
+          },
+          "toBlobMs": [
+            28
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102472,
+            "ink": [
+              638,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "8568bc34a565e55a0dd5eef2075048f7da5b1d619098638de08d77db37a306b7",
+            "rgba": "0f52a546dcbfee00eb6b041b96b4cdb38c9436c3777985e243c69e475bf78477",
+            "title": "e06886c9854acc81d8494f90d2341429096d1b03be8132a2c6f14c00b5c79368"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 19,
+          "feedbackMs": 10,
+          "captureMs": 5,
+          "uploadMs": 3,
+          "timing": {
+            "prepareMs": 4,
+            "resourcesMs": 0,
+            "rasterMs": 0,
+            "encodeMs": 0,
+            "reused": true,
+            "fallback": false
+          },
+          "toBlobMs": [],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102472,
+            "ink": [
+              638,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "8568bc34a565e55a0dd5eef2075048f7da5b1d619098638de08d77db37a306b7",
+            "rgba": "0f52a546dcbfee00eb6b041b96b4cdb38c9436c3777985e243c69e475bf78477",
+            "title": "e06886c9854acc81d8494f90d2341429096d1b03be8132a2c6f14c00b5c79368"
+          }
+        }
+      }
+    ],
+    "pairs": [
+      {
+        "revisionLabel": 2,
+        "scale": 1,
+        "cold": {
+          "status": "queued",
+          "sendMs": 90,
+          "feedbackMs": 9,
+          "captureMs": 76,
+          "uploadMs": 4,
+          "timing": {
+            "prepareMs": 1,
+            "resourcesMs": 0,
+            "rasterMs": 53,
+            "encodeMs": 22,
+            "reused": false,
+            "fallback": false
+          },
+          "toBlobMs": [
+            22
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39063,
+            "ink": [
+              164,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "c285d36aa8f6414818b40e5f7416d13598d4df2b59db879a7562651938539d7a",
+            "rgba": "17641ce3607e8d216d9e24ce10892e7b0b85a4b83c75acd2b7b23974b96b3f9f",
+            "title": "b83c7b6aaadc472c9bffff9902df5bd0a2167d9b305c9b41a5de6eca2f1c8374"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 19,
+          "feedbackMs": 11,
+          "captureMs": 5,
+          "uploadMs": 2,
+          "timing": {
+            "prepareMs": 4,
+            "resourcesMs": 0,
+            "rasterMs": 0,
+            "encodeMs": 0,
+            "reused": true,
+            "fallback": false
+          },
+          "toBlobMs": [],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39063,
+            "ink": [
+              164,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "c285d36aa8f6414818b40e5f7416d13598d4df2b59db879a7562651938539d7a",
+            "rgba": "17641ce3607e8d216d9e24ce10892e7b0b85a4b83c75acd2b7b23974b96b3f9f",
+            "title": "b83c7b6aaadc472c9bffff9902df5bd0a2167d9b305c9b41a5de6eca2f1c8374"
+          }
+        }
+      },
+      {
+        "revisionLabel": 3,
+        "scale": 2,
+        "cold": {
+          "status": "queued",
+          "sendMs": 91,
+          "feedbackMs": 6,
+          "captureMs": 80,
+          "uploadMs": 3,
+          "timing": {
+            "prepareMs": 0,
+            "resourcesMs": 0,
+            "rasterMs": 52,
+            "encodeMs": 27,
+            "reused": false,
+            "fallback": false
+          },
+          "toBlobMs": [
+            27
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102504,
+            "ink": [
+              688,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "9229dbab9f0554ff6deb96bafe4827a284fbafd50e4db692a47be330099b0a81",
+            "rgba": "69ad5ca7fbac5ee9107822def24a5845578945ecacc33902009d39b2dcb0b199",
+            "title": "81730b429e771b22955692db5ef1bbc8f6bcbebf7a28e4ca14ea3c5faa51d507"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 71,
+          "feedbackMs": 9,
+          "captureMs": 58,
+          "uploadMs": 3,
+          "timing": {
+            "prepareMs": 0,
+            "resourcesMs": 0,
+            "rasterMs": 33,
+            "encodeMs": 24,
+            "reused": false,
+            "fallback": false
+          },
+          "toBlobMs": [
+            24
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102504,
+            "ink": [
+              688,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "9229dbab9f0554ff6deb96bafe4827a284fbafd50e4db692a47be330099b0a81",
+            "rgba": "69ad5ca7fbac5ee9107822def24a5845578945ecacc33902009d39b2dcb0b199",
+            "title": "81730b429e771b22955692db5ef1bbc8f6bcbebf7a28e4ca14ea3c5faa51d507"
+          }
+        }
+      },
+      {
+        "revisionLabel": 4,
+        "scale": 1,
+        "cold": {
+          "status": "queued",
+          "sendMs": 85,
+          "feedbackMs": 7,
+          "captureMs": 74,
+          "uploadMs": 3,
+          "timing": {
+            "prepareMs": 1,
+            "resourcesMs": 0,
+            "rasterMs": 52,
+            "encodeMs": 20,
+            "reused": false,
+            "fallback": false
+          },
+          "toBlobMs": [
+            20
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39038,
+            "ink": [
+              160,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "67c74eea2177e822497bb756c8e073dfaa5c7cfcc9726996de8ff96622691c79",
+            "rgba": "3a4d89e330b2e592de95533e5003688dd69dff586d248fb6e0c885750c0be924",
+            "title": "74dc45aa63be7a5375bfd6c3d5a7e73bef1324f464566539867d3b2a533d799e"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 11,
+          "feedbackMs": 3,
+          "captureMs": 4,
+          "uploadMs": 3,
+          "timing": {
+            "prepareMs": 4,
+            "resourcesMs": 0,
+            "rasterMs": 0,
+            "encodeMs": 0,
+            "reused": true,
+            "fallback": false
+          },
+          "toBlobMs": [],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39038,
+            "ink": [
+              160,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "67c74eea2177e822497bb756c8e073dfaa5c7cfcc9726996de8ff96622691c79",
+            "rgba": "3a4d89e330b2e592de95533e5003688dd69dff586d248fb6e0c885750c0be924",
+            "title": "74dc45aa63be7a5375bfd6c3d5a7e73bef1324f464566539867d3b2a533d799e"
+          }
+        }
+      },
+      {
+        "revisionLabel": 5,
+        "scale": 2,
+        "cold": {
+          "status": "queued",
+          "sendMs": 94,
+          "feedbackMs": 3,
+          "captureMs": 86,
+          "uploadMs": 4,
+          "timing": {
+            "prepareMs": 1,
+            "resourcesMs": 0,
+            "rasterMs": 51,
+            "encodeMs": 34,
+            "reused": false,
+            "fallback": false
+          },
+          "toBlobMs": [
+            34
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102861,
+            "ink": [
+              704,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "ea44c3b575dc0479bf35819129194a59b21979239ce72885986e77d0d901411b",
+            "rgba": "4febb963bf44160694f37746001ce152b0720673bea52bf4c8be41fdc5db5f55",
+            "title": "47326c656c8039d05453f29b7448687283d6b8b3ef46cd9ee076c77156b78f95"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 20,
+          "feedbackMs": 12,
+          "captureMs": 4,
+          "uploadMs": 3,
+          "timing": {
+            "prepareMs": 4,
+            "resourcesMs": 0,
+            "rasterMs": 0,
+            "encodeMs": 0,
+            "reused": true,
+            "fallback": false
+          },
+          "toBlobMs": [],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102861,
+            "ink": [
+              704,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "ea44c3b575dc0479bf35819129194a59b21979239ce72885986e77d0d901411b",
+            "rgba": "4febb963bf44160694f37746001ce152b0720673bea52bf4c8be41fdc5db5f55",
+            "title": "47326c656c8039d05453f29b7448687283d6b8b3ef46cd9ee076c77156b78f95"
+          }
+        }
+      },
+      {
+        "revisionLabel": 6,
+        "scale": 1,
+        "cold": {
+          "status": "queued",
+          "sendMs": 86,
+          "feedbackMs": 6,
+          "captureMs": 76,
+          "uploadMs": 3,
+          "timing": {
+            "prepareMs": 0,
+            "resourcesMs": 1,
+            "rasterMs": 53,
+            "encodeMs": 22,
+            "reused": false,
+            "fallback": false
+          },
+          "toBlobMs": [
+            22
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39246,
+            "ink": [
+              168,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "48d16f322ddefa594d53cfd614abe0a1c93faef502ca38e369b891e107aedf8c",
+            "rgba": "09c215c06841e1fbcc96a753545acdb58071aba7ddc6e85d574d6b8a83e0acb4",
+            "title": "d1a6a02c6a3c52e8e2e69d64a718821a4e0b74bf593c356f8158264ae43b937e"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 21,
+          "feedbackMs": 11,
+          "captureMs": 4,
+          "uploadMs": 4,
+          "timing": {
+            "prepareMs": 4,
+            "resourcesMs": 0,
+            "rasterMs": 0,
+            "encodeMs": 0,
+            "reused": true,
+            "fallback": false
+          },
+          "toBlobMs": [],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39246,
+            "ink": [
+              168,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "48d16f322ddefa594d53cfd614abe0a1c93faef502ca38e369b891e107aedf8c",
+            "rgba": "09c215c06841e1fbcc96a753545acdb58071aba7ddc6e85d574d6b8a83e0acb4",
+            "title": "d1a6a02c6a3c52e8e2e69d64a718821a4e0b74bf593c356f8158264ae43b937e"
+          }
+        }
+      },
+      {
+        "revisionLabel": 7,
+        "scale": 2,
+        "cold": {
+          "status": "queued",
+          "sendMs": 99,
+          "feedbackMs": 9,
+          "captureMs": 84,
+          "uploadMs": 5,
+          "timing": {
+            "prepareMs": 1,
+            "resourcesMs": 0,
+            "rasterMs": 54,
+            "encodeMs": 28,
+            "reused": false,
+            "fallback": false
+          },
+          "toBlobMs": [
+            28
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102691,
+            "ink": [
+              662,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "1f31f03d6af915bfe57646e5d283799aa8252d8da97b20a0cf02492aaf8bbf33",
+            "rgba": "dd9e0c3bb7486965f8d72e0d83105408b1c7f4a9fbe4a2b1c0b96399335f4240",
+            "title": "35c818af4d6d85cae7041e89d8c6c53a5a2ff693314ac760d9a9dee7e72459ac"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 17,
+          "feedbackMs": 8,
+          "captureMs": 4,
+          "uploadMs": 3,
+          "timing": {
+            "prepareMs": 4,
+            "resourcesMs": 0,
+            "rasterMs": 0,
+            "encodeMs": 0,
+            "reused": true,
+            "fallback": false
+          },
+          "toBlobMs": [],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102691,
+            "ink": [
+              662,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "1f31f03d6af915bfe57646e5d283799aa8252d8da97b20a0cf02492aaf8bbf33",
+            "rgba": "dd9e0c3bb7486965f8d72e0d83105408b1c7f4a9fbe4a2b1c0b96399335f4240",
+            "title": "35c818af4d6d85cae7041e89d8c6c53a5a2ff693314ac760d9a9dee7e72459ac"
+          }
+        }
+      },
+      {
+        "revisionLabel": 8,
+        "scale": 1,
+        "cold": {
+          "status": "queued",
+          "sendMs": 95,
+          "feedbackMs": 8,
+          "captureMs": 83,
+          "uploadMs": 3,
+          "timing": {
+            "prepareMs": 1,
+            "resourcesMs": 0,
+            "rasterMs": 60,
+            "encodeMs": 22,
+            "reused": false,
+            "fallback": false
+          },
+          "toBlobMs": [
+            22
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39248,
+            "ink": [
+              169,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "5c87e3628410b72006c200a41147f8383651183985546f5c362e9fca924ebd32",
+            "rgba": "a2f7b2405bcd3ab30f47f2e361b7fc57866124954b685fa0d9bee9a2dc8149b6",
+            "title": "97c8cbb98358f4f8d4a40d041651674886c49bb71b22afa2107d90d50856257a"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 21,
+          "feedbackMs": 12,
+          "captureMs": 4,
+          "uploadMs": 4,
+          "timing": {
+            "prepareMs": 4,
+            "resourcesMs": 0,
+            "rasterMs": 0,
+            "encodeMs": 0,
+            "reused": true,
+            "fallback": false
+          },
+          "toBlobMs": [],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39248,
+            "ink": [
+              169,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "5c87e3628410b72006c200a41147f8383651183985546f5c362e9fca924ebd32",
+            "rgba": "a2f7b2405bcd3ab30f47f2e361b7fc57866124954b685fa0d9bee9a2dc8149b6",
+            "title": "97c8cbb98358f4f8d4a40d041651674886c49bb71b22afa2107d90d50856257a"
+          }
+        }
+      },
+      {
+        "revisionLabel": 9,
+        "scale": 2,
+        "cold": {
+          "status": "queued",
+          "sendMs": 95,
+          "feedbackMs": 6,
+          "captureMs": 82,
+          "uploadMs": 6,
+          "timing": {
+            "prepareMs": 0,
+            "resourcesMs": 0,
+            "rasterMs": 53,
+            "encodeMs": 28,
+            "reused": false,
+            "fallback": false
+          },
+          "toBlobMs": [
+            28
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102948,
+            "ink": [
+              719,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "5c8e697de92f9fdc7f433cfa710910418a9e0f53a7a24db843d8391f5a1bbf39",
+            "rgba": "d87713a71eb7bfd58d3b7436c3607867bbd0093c5168c6758802906214cc5bab",
+            "title": "efe9d0335fb0b9f88ae43cb880ee184e6c49cd83916caf49682a7b285a8a717a"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 14,
+          "feedbackMs": 6,
+          "captureMs": 5,
+          "uploadMs": 2,
+          "timing": {
+            "prepareMs": 3,
+            "resourcesMs": 0,
+            "rasterMs": 0,
+            "encodeMs": 0,
+            "reused": true,
+            "fallback": false
+          },
+          "toBlobMs": [],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102948,
+            "ink": [
+              719,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "5c8e697de92f9fdc7f433cfa710910418a9e0f53a7a24db843d8391f5a1bbf39",
+            "rgba": "d87713a71eb7bfd58d3b7436c3607867bbd0093c5168c6758802906214cc5bab",
+            "title": "efe9d0335fb0b9f88ae43cb880ee184e6c49cd83916caf49682a7b285a8a717a"
+          }
+        }
+      },
+      {
+        "revisionLabel": 10,
+        "scale": 1,
+        "cold": {
+          "status": "queued",
+          "sendMs": 87,
+          "feedbackMs": 5,
+          "captureMs": 78,
+          "uploadMs": 3,
+          "timing": {
+            "prepareMs": 2,
+            "resourcesMs": 0,
+            "rasterMs": 55,
+            "encodeMs": 21,
+            "reused": false,
+            "fallback": false
+          },
+          "toBlobMs": [
+            21
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39090,
+            "ink": [
+              150,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "2ca8ed155af7ea4f7e164e6e52293843d1d9a1a5a1bdc2a07b8f1cbfe9fa9a8f",
+            "rgba": "0031f069549a27570921c12e501728b1fe0b848235f375574be49f72ef78bf2e",
+            "title": "43e95abaf9c0c6649bcfb7950e916220d54f720d5b402be5c68669e34ac71cfa"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 20,
+          "feedbackMs": 12,
+          "captureMs": 4,
+          "uploadMs": 2,
+          "timing": {
+            "prepareMs": 4,
+            "resourcesMs": 0,
+            "rasterMs": 0,
+            "encodeMs": 0,
+            "reused": true,
+            "fallback": false
+          },
+          "toBlobMs": [],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39090,
+            "ink": [
+              150,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "2ca8ed155af7ea4f7e164e6e52293843d1d9a1a5a1bdc2a07b8f1cbfe9fa9a8f",
+            "rgba": "0031f069549a27570921c12e501728b1fe0b848235f375574be49f72ef78bf2e",
+            "title": "43e95abaf9c0c6649bcfb7950e916220d54f720d5b402be5c68669e34ac71cfa"
+          }
+        }
+      },
+      {
+        "revisionLabel": 11,
+        "scale": 2,
+        "cold": {
+          "status": "queued",
+          "sendMs": 95,
+          "feedbackMs": 6,
+          "captureMs": 83,
+          "uploadMs": 5,
+          "timing": {
+            "prepareMs": 1,
+            "resourcesMs": 1,
+            "rasterMs": 54,
+            "encodeMs": 27,
+            "reused": false,
+            "fallback": false
+          },
+          "toBlobMs": [
+            27
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102492,
+            "ink": [
+              593,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "f0e18c108e0d661b8e2fb2bcf15edf9f7c162fdaf5e36f8852a87806a5ca83db",
+            "rgba": "15fc4ad1667cb9b07a80056b939c5c5ba8f2b164a415ea31f704d4391534d076",
+            "title": "82174529145bc1863e5d870259ae007b8d67f46f3d9f29b6e67c3a5d032ed05b"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 16,
+          "feedbackMs": 8,
+          "captureMs": 5,
+          "uploadMs": 2,
+          "timing": {
+            "prepareMs": 4,
+            "resourcesMs": 0,
+            "rasterMs": 0,
+            "encodeMs": 0,
+            "reused": true,
+            "fallback": false
+          },
+          "toBlobMs": [],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102492,
+            "ink": [
+              593,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "f0e18c108e0d661b8e2fb2bcf15edf9f7c162fdaf5e36f8852a87806a5ca83db",
+            "rgba": "15fc4ad1667cb9b07a80056b939c5c5ba8f2b164a415ea31f704d4391534d076",
+            "title": "82174529145bc1863e5d870259ae007b8d67f46f3d9f29b6e67c3a5d032ed05b"
+          }
+        }
+      },
+      {
+        "revisionLabel": 12,
+        "scale": 1,
+        "cold": {
+          "status": "queued",
+          "sendMs": 88,
+          "feedbackMs": 6,
+          "captureMs": 76,
+          "uploadMs": 4,
+          "timing": {
+            "prepareMs": 0,
+            "resourcesMs": 0,
+            "rasterMs": 54,
+            "encodeMs": 22,
+            "reused": false,
+            "fallback": false
+          },
+          "toBlobMs": [
+            22
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 38914,
+            "ink": [
+              154,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "3f92374034964d9e202dbefce2f21e416c11f4746f9b806dd89564774499afb3",
+            "rgba": "da03db4db12a38009bc35729b2d51977cfcbfc11bd138014ffc707cc84eb7d96",
+            "title": "0ad50cd41209dcc5d5109facd6a54f4411ba8a3bcd13b0a77581303a7f1216c8"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 22,
+          "feedbackMs": 12,
+          "captureMs": 5,
+          "uploadMs": 4,
+          "timing": {
+            "prepareMs": 4,
+            "resourcesMs": 0,
+            "rasterMs": 0,
+            "encodeMs": 0,
+            "reused": true,
+            "fallback": false
+          },
+          "toBlobMs": [],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 38914,
+            "ink": [
+              154,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "3f92374034964d9e202dbefce2f21e416c11f4746f9b806dd89564774499afb3",
+            "rgba": "da03db4db12a38009bc35729b2d51977cfcbfc11bd138014ffc707cc84eb7d96",
+            "title": "0ad50cd41209dcc5d5109facd6a54f4411ba8a3bcd13b0a77581303a7f1216c8"
+          }
+        }
+      },
+      {
+        "revisionLabel": 13,
+        "scale": 2,
+        "cold": {
+          "status": "queued",
+          "sendMs": 96,
+          "feedbackMs": 7,
+          "captureMs": 83,
+          "uploadMs": 5,
+          "timing": {
+            "prepareMs": 0,
+            "resourcesMs": 0,
+            "rasterMs": 54,
+            "encodeMs": 28,
+            "reused": false,
+            "fallback": false
+          },
+          "toBlobMs": [
+            28
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102562,
+            "ink": [
+              643,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "e43dd0ce888ec1cbadbca98eaf0f77587f5b185bea921d3e8a1469ded8b9370b",
+            "rgba": "de2cc2c369c6f845621eda7f3d900a170144d9a024ed683a22d40c88bed0afb7",
+            "title": "faaebacf946ec2e275b793c42e3a6887055947527808215d27f485a23cc67885"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 15,
+          "feedbackMs": 6,
+          "captureMs": 4,
+          "uploadMs": 2,
+          "timing": {
+            "prepareMs": 4,
+            "resourcesMs": 0,
+            "rasterMs": 0,
+            "encodeMs": 0,
+            "reused": true,
+            "fallback": false
+          },
+          "toBlobMs": [],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102562,
+            "ink": [
+              643,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "e43dd0ce888ec1cbadbca98eaf0f77587f5b185bea921d3e8a1469ded8b9370b",
+            "rgba": "de2cc2c369c6f845621eda7f3d900a170144d9a024ed683a22d40c88bed0afb7",
+            "title": "faaebacf946ec2e275b793c42e3a6887055947527808215d27f485a23cc67885"
+          }
+        }
+      },
+      {
+        "revisionLabel": 14,
+        "scale": 1,
+        "cold": {
+          "status": "queued",
+          "sendMs": 88,
+          "feedbackMs": 7,
+          "captureMs": 76,
+          "uploadMs": 4,
+          "timing": {
+            "prepareMs": 0,
+            "resourcesMs": 0,
+            "rasterMs": 54,
+            "encodeMs": 22,
+            "reused": false,
+            "fallback": false
+          },
+          "toBlobMs": [
+            22
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 38911,
+            "ink": [
+              150,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "69670640b4281146d010ea337b057a9816b3d70fe48d4c4716c97667cc6a0604",
+            "rgba": "bf3588f405b9740261c549206c8fc855a212b60dab29433c08b594fa345db206",
+            "title": "43c3ee2125bf2ea487db14319db11523fba29603030324feaebbb3347d22905c"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 19,
+          "feedbackMs": 11,
+          "captureMs": 4,
+          "uploadMs": 3,
+          "timing": {
+            "prepareMs": 4,
+            "resourcesMs": 0,
+            "rasterMs": 0,
+            "encodeMs": 0,
+            "reused": true,
+            "fallback": false
+          },
+          "toBlobMs": [],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 38911,
+            "ink": [
+              150,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "69670640b4281146d010ea337b057a9816b3d70fe48d4c4716c97667cc6a0604",
+            "rgba": "bf3588f405b9740261c549206c8fc855a212b60dab29433c08b594fa345db206",
+            "title": "43c3ee2125bf2ea487db14319db11523fba29603030324feaebbb3347d22905c"
+          }
+        }
+      },
+      {
+        "revisionLabel": 15,
+        "scale": 2,
+        "cold": {
+          "status": "queued",
+          "sendMs": 96,
+          "feedbackMs": 6,
+          "captureMs": 84,
+          "uploadMs": 5,
+          "timing": {
+            "prepareMs": 1,
+            "resourcesMs": 0,
+            "rasterMs": 54,
+            "encodeMs": 28,
+            "reused": false,
+            "fallback": false
+          },
+          "toBlobMs": [
+            28
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102941,
+            "ink": [
+              659,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "6d6f2aadcb774dd8cde74d8c17cf4e0d1abd8e64fa45ec3a3f79716503aa2e40",
+            "rgba": "85ec54a72931dbc41911ebcf6675dc88ea9af7049b8192fbef4b7828c1c58b5f",
+            "title": "81f4e2cb20e4fa36e8a1baf7cf11f2e42c4abb8230c19abcda4814c540af7e8e"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 16,
+          "feedbackMs": 8,
+          "captureMs": 5,
+          "uploadMs": 2,
+          "timing": {
+            "prepareMs": 4,
+            "resourcesMs": 0,
+            "rasterMs": 0,
+            "encodeMs": 0,
+            "reused": true,
+            "fallback": false
+          },
+          "toBlobMs": [],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102941,
+            "ink": [
+              659,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "6d6f2aadcb774dd8cde74d8c17cf4e0d1abd8e64fa45ec3a3f79716503aa2e40",
+            "rgba": "85ec54a72931dbc41911ebcf6675dc88ea9af7049b8192fbef4b7828c1c58b5f",
+            "title": "81f4e2cb20e4fa36e8a1baf7cf11f2e42c4abb8230c19abcda4814c540af7e8e"
+          }
+        }
+      },
+      {
+        "revisionLabel": 16,
+        "scale": 1,
+        "cold": {
+          "status": "queued",
+          "sendMs": 89,
+          "feedbackMs": 8,
+          "captureMs": 76,
+          "uploadMs": 3,
+          "timing": {
+            "prepareMs": 1,
+            "resourcesMs": 0,
+            "rasterMs": 54,
+            "encodeMs": 21,
+            "reused": false,
+            "fallback": false
+          },
+          "toBlobMs": [
+            21
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39127,
+            "ink": [
+              158,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "7765a7d7652c6f7cc92fe7ac47783f82713b37afff33178d74e6214367928bff",
+            "rgba": "45449068e98209461d068f2af0f40ff5ee27aa8b0d29872c63127e627880cd68",
+            "title": "bd05659a6d418cc5f29acd47ee042584811f94cb588485611cceed5f52f65b1d"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 21,
+          "feedbackMs": 13,
+          "captureMs": 4,
+          "uploadMs": 3,
+          "timing": {
+            "prepareMs": 4,
+            "resourcesMs": 0,
+            "rasterMs": 0,
+            "encodeMs": 0,
+            "reused": true,
+            "fallback": false
+          },
+          "toBlobMs": [],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39127,
+            "ink": [
+              158,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "7765a7d7652c6f7cc92fe7ac47783f82713b37afff33178d74e6214367928bff",
+            "rgba": "45449068e98209461d068f2af0f40ff5ee27aa8b0d29872c63127e627880cd68",
+            "title": "bd05659a6d418cc5f29acd47ee042584811f94cb588485611cceed5f52f65b1d"
+          }
+        }
+      },
+      {
+        "revisionLabel": 17,
+        "scale": 2,
+        "cold": {
+          "status": "queued",
+          "sendMs": 96,
+          "feedbackMs": 6,
+          "captureMs": 84,
+          "uploadMs": 5,
+          "timing": {
+            "prepareMs": 0,
+            "resourcesMs": 1,
+            "rasterMs": 54,
+            "encodeMs": 28,
+            "reused": false,
+            "fallback": false
+          },
+          "toBlobMs": [
+            28
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102727,
+            "ink": [
+              617,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "74fe5974594a4992a41ca3ef4885905c38db210b29c3007e811d3347d16b3208",
+            "rgba": "782c4c1f3ef481ee6ce62ff22f7a8648d1d16e788250c8ef6a15ad306b96f58a",
+            "title": "ada7cb664c1b4706d24a2be4e32de29335fe303cd56ffde477256ea0781ff639"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 16,
+          "feedbackMs": 8,
+          "captureMs": 5,
+          "uploadMs": 2,
+          "timing": {
+            "prepareMs": 4,
+            "resourcesMs": 0,
+            "rasterMs": 0,
+            "encodeMs": 0,
+            "reused": true,
+            "fallback": false
+          },
+          "toBlobMs": [],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102727,
+            "ink": [
+              617,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "74fe5974594a4992a41ca3ef4885905c38db210b29c3007e811d3347d16b3208",
+            "rgba": "782c4c1f3ef481ee6ce62ff22f7a8648d1d16e788250c8ef6a15ad306b96f58a",
+            "title": "ada7cb664c1b4706d24a2be4e32de29335fe303cd56ffde477256ea0781ff639"
+          }
+        }
+      },
+      {
+        "revisionLabel": 18,
+        "scale": 1,
+        "cold": {
+          "status": "queued",
+          "sendMs": 91,
+          "feedbackMs": 9,
+          "captureMs": 77,
+          "uploadMs": 4,
+          "timing": {
+            "prepareMs": 0,
+            "resourcesMs": 1,
+            "rasterMs": 54,
+            "encodeMs": 22,
+            "reused": false,
+            "fallback": false
+          },
+          "toBlobMs": [
+            22
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39116,
+            "ink": [
+              159,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "b7a7be5fd14047732405acde710e2c70b3909447c17b4e84e53e7f0c4420a17a",
+            "rgba": "6cb1f68a93f52ca7d70eba1d33ea816894dd58ca8be014f130efeb0da774c844",
+            "title": "1cbdc096cd956aa4a81f68e709fb28387d4293bfe6abc8b0463933b506ce2c10"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 21,
+          "feedbackMs": 11,
+          "captureMs": 4,
+          "uploadMs": 4,
+          "timing": {
+            "prepareMs": 4,
+            "resourcesMs": 0,
+            "rasterMs": 0,
+            "encodeMs": 0,
+            "reused": true,
+            "fallback": false
+          },
+          "toBlobMs": [],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39116,
+            "ink": [
+              159,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "b7a7be5fd14047732405acde710e2c70b3909447c17b4e84e53e7f0c4420a17a",
+            "rgba": "6cb1f68a93f52ca7d70eba1d33ea816894dd58ca8be014f130efeb0da774c844",
+            "title": "1cbdc096cd956aa4a81f68e709fb28387d4293bfe6abc8b0463933b506ce2c10"
+          }
+        }
+      },
+      {
+        "revisionLabel": 19,
+        "scale": 2,
+        "cold": {
+          "status": "queued",
+          "sendMs": 98,
+          "feedbackMs": 7,
+          "captureMs": 84,
+          "uploadMs": 6,
+          "timing": {
+            "prepareMs": 0,
+            "resourcesMs": 1,
+            "rasterMs": 54,
+            "encodeMs": 29,
+            "reused": false,
+            "fallback": false
+          },
+          "toBlobMs": [
+            29
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 103017,
+            "ink": [
+              674,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "bc56d1fd125c0bb9293b7b02b645ef0778f00f95cafd3d1168409d5d6e255160",
+            "rgba": "dfd8e11f9002e60d0c27c5bd6377dbdc5141bcf4fbfee7cfd9e8f7c6c0efd9c9",
+            "title": "dc2baf0f01c8f4299a5461aa01e50f86d5497bef9b9886697d951090c77fc7e1"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 15,
+          "feedbackMs": 7,
+          "captureMs": 4,
+          "uploadMs": 3,
+          "timing": {
+            "prepareMs": 4,
+            "resourcesMs": 0,
+            "rasterMs": 0,
+            "encodeMs": 0,
+            "reused": true,
+            "fallback": false
+          },
+          "toBlobMs": [],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 103017,
+            "ink": [
+              674,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "bc56d1fd125c0bb9293b7b02b645ef0778f00f95cafd3d1168409d5d6e255160",
+            "rgba": "dfd8e11f9002e60d0c27c5bd6377dbdc5141bcf4fbfee7cfd9e8f7c6c0efd9c9",
+            "title": "dc2baf0f01c8f4299a5461aa01e50f86d5497bef9b9886697d951090c77fc7e1"
+          }
+        }
+      },
+      {
+        "revisionLabel": 20,
+        "scale": 1,
+        "cold": {
+          "status": "queued",
+          "sendMs": 90,
+          "feedbackMs": 8,
+          "captureMs": 76,
+          "uploadMs": 4,
+          "timing": {
+            "prepareMs": 0,
+            "resourcesMs": 0,
+            "rasterMs": 54,
+            "encodeMs": 22,
+            "reused": false,
+            "fallback": false
+          },
+          "toBlobMs": [
+            22
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39108,
+            "ink": [
+              164,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "b37493dc64a61d7fea5b79b67b0fd8b63518d84645aa09f6bb245233b2080279",
+            "rgba": "037c902b6322582e2c565086b3516cf00c70eb0d682ca119ff7f9441288bd802",
+            "title": "ca309f4dec8a263bcbe99842a1cf06e1f7578a63d5794612f35475730b2a32a5"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 22,
+          "feedbackMs": 12,
+          "captureMs": 5,
+          "uploadMs": 4,
+          "timing": {
+            "prepareMs": 3,
+            "resourcesMs": 0,
+            "rasterMs": 0,
+            "encodeMs": 0,
+            "reused": true,
+            "fallback": false
+          },
+          "toBlobMs": [],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39108,
+            "ink": [
+              164,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "b37493dc64a61d7fea5b79b67b0fd8b63518d84645aa09f6bb245233b2080279",
+            "rgba": "037c902b6322582e2c565086b3516cf00c70eb0d682ca119ff7f9441288bd802",
+            "title": "ca309f4dec8a263bcbe99842a1cf06e1f7578a63d5794612f35475730b2a32a5"
+          }
+        }
+      },
+      {
+        "revisionLabel": 21,
+        "scale": 2,
+        "cold": {
+          "status": "queued",
+          "sendMs": 97,
+          "feedbackMs": 7,
+          "captureMs": 83,
+          "uploadMs": 6,
+          "timing": {
+            "prepareMs": 0,
+            "resourcesMs": 0,
+            "rasterMs": 54,
+            "encodeMs": 29,
+            "reused": false,
+            "fallback": false
+          },
+          "toBlobMs": [
+            29
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102769,
+            "ink": [
+              640,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "65835af7ff21e6b57cc88066b7aeb6abdcc362015be024bf41f7dcef63e126ff",
+            "rgba": "1c8e06c1bf7b2a2cbe37b8d21806222d4f20a7fda20c91fa16c34fac4bafba7a",
+            "title": "4e957ceb11cef4f5523df265172f37a55a8c5903d39a7f540e0524eb3aa73ac9"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 19,
+          "feedbackMs": 7,
+          "captureMs": 4,
+          "uploadMs": 6,
+          "timing": {
+            "prepareMs": 4,
+            "resourcesMs": 0,
+            "rasterMs": 0,
+            "encodeMs": 0,
+            "reused": true,
+            "fallback": false
+          },
+          "toBlobMs": [],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102769,
+            "ink": [
+              640,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "65835af7ff21e6b57cc88066b7aeb6abdcc362015be024bf41f7dcef63e126ff",
+            "rgba": "1c8e06c1bf7b2a2cbe37b8d21806222d4f20a7fda20c91fa16c34fac4bafba7a",
+            "title": "4e957ceb11cef4f5523df265172f37a55a8c5903d39a7f540e0524eb3aa73ac9"
+          }
+        }
+      },
+      {
+        "revisionLabel": 22,
+        "scale": 1,
+        "cold": {
+          "status": "queued",
+          "sendMs": 94,
+          "feedbackMs": 9,
+          "captureMs": 79,
+          "uploadMs": 4,
+          "timing": {
+            "prepareMs": 0,
+            "resourcesMs": 0,
+            "rasterMs": 55,
+            "encodeMs": 24,
+            "reused": false,
+            "fallback": false
+          },
+          "toBlobMs": [
+            24
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 38942,
+            "ink": [
+              168,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "8dba7b9e174332a16791d3057c06c60a914d9d6fdb54e35d66ad6525af370e9e",
+            "rgba": "abf5ada67150da52825c871e31367460017ab35344adbe054d07ec50c858292d",
+            "title": "bbcadaa218438c35d845db23231ff82f68d52368ec3405f4acfb5ae01864c20d"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 10,
+          "feedbackMs": 2,
+          "captureMs": 4,
+          "uploadMs": 3,
+          "timing": {
+            "prepareMs": 4,
+            "resourcesMs": 0,
+            "rasterMs": 0,
+            "encodeMs": 0,
+            "reused": true,
+            "fallback": false
+          },
+          "toBlobMs": [],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 38942,
+            "ink": [
+              168,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "8dba7b9e174332a16791d3057c06c60a914d9d6fdb54e35d66ad6525af370e9e",
+            "rgba": "abf5ada67150da52825c871e31367460017ab35344adbe054d07ec50c858292d",
+            "title": "bbcadaa218438c35d845db23231ff82f68d52368ec3405f4acfb5ae01864c20d"
+          }
+        }
+      },
+      {
+        "revisionLabel": 23,
+        "scale": 2,
+        "cold": {
+          "status": "queued",
+          "sendMs": 101,
+          "feedbackMs": 7,
+          "captureMs": 87,
+          "uploadMs": 6,
+          "timing": {
+            "prepareMs": 1,
+            "resourcesMs": 0,
+            "rasterMs": 55,
+            "encodeMs": 31,
+            "reused": false,
+            "fallback": false
+          },
+          "toBlobMs": [
+            31
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102817,
+            "ink": [
+              690,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "0d975f6a714df2b03c1d0ec865b7d97234850e711888114ec0e7600dc6a614f1",
+            "rgba": "20de93c93401909aa68c017fa00c48f1798128072691c6acb8e3269bfdce0899",
+            "title": "08b138c00cfa7d745104b6577eb17c10af298e9c05138c047c74e59730a88177"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 17,
+          "feedbackMs": 8,
+          "captureMs": 5,
+          "uploadMs": 3,
+          "timing": {
+            "prepareMs": 4,
+            "resourcesMs": 0,
+            "rasterMs": 0,
+            "encodeMs": 0,
+            "reused": true,
+            "fallback": false
+          },
+          "toBlobMs": [],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102817,
+            "ink": [
+              690,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "0d975f6a714df2b03c1d0ec865b7d97234850e711888114ec0e7600dc6a614f1",
+            "rgba": "20de93c93401909aa68c017fa00c48f1798128072691c6acb8e3269bfdce0899",
+            "title": "08b138c00cfa7d745104b6577eb17c10af298e9c05138c047c74e59730a88177"
+          }
+        }
+      },
+      {
+        "revisionLabel": 24,
+        "scale": 1,
+        "cold": {
+          "status": "queued",
+          "sendMs": 92,
+          "feedbackMs": 9,
+          "captureMs": 78,
+          "uploadMs": 4,
+          "timing": {
+            "prepareMs": 1,
+            "resourcesMs": 0,
+            "rasterMs": 55,
+            "encodeMs": 22,
+            "reused": false,
+            "fallback": false
+          },
+          "toBlobMs": [
+            22
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 38929,
+            "ink": [
+              164,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "2428f3eb8bb9718ff2d63a7695ad2b4ba820f8fb439304f09c8d21874a99dce3",
+            "rgba": "78b8af925824e8ab10b090cb07629775b831b2a194ecf9624afc3886a0105a98",
+            "title": "0999132b142588c8f66960fc2dc6069772bffc50324169a3e97efcc701e034ea"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 21,
+          "feedbackMs": 12,
+          "captureMs": 4,
+          "uploadMs": 2,
+          "timing": {
+            "prepareMs": 4,
+            "resourcesMs": 0,
+            "rasterMs": 0,
+            "encodeMs": 0,
+            "reused": true,
+            "fallback": false
+          },
+          "toBlobMs": [],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 38929,
+            "ink": [
+              164,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "2428f3eb8bb9718ff2d63a7695ad2b4ba820f8fb439304f09c8d21874a99dce3",
+            "rgba": "78b8af925824e8ab10b090cb07629775b831b2a194ecf9624afc3886a0105a98",
+            "title": "0999132b142588c8f66960fc2dc6069772bffc50324169a3e97efcc701e034ea"
+          }
+        }
+      },
+      {
+        "revisionLabel": 25,
+        "scale": 2,
+        "cold": {
+          "status": "queued",
+          "sendMs": 96,
+          "feedbackMs": 7,
+          "captureMs": 83,
+          "uploadMs": 5,
+          "timing": {
+            "prepareMs": 2,
+            "resourcesMs": 0,
+            "rasterMs": 53,
+            "encodeMs": 28,
+            "reused": false,
+            "fallback": false
+          },
+          "toBlobMs": [
+            28
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 103186,
+            "ink": [
+              706,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "d0997bd132f3367261f7f58b471422d0ceba83e8917df916fe7593fee7517561",
+            "rgba": "2eaadb686e073efa89d1c91135a360b1e27a9bd5b1b795239c3056272a98cb46",
+            "title": "b319dd628a087592b4b2a3ed4742dbbe5edb39f1464e3c7e4a42c9373f458071"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 16,
+          "feedbackMs": 8,
+          "captureMs": 4,
+          "uploadMs": 3,
+          "timing": {
+            "prepareMs": 4,
+            "resourcesMs": 0,
+            "rasterMs": 0,
+            "encodeMs": 0,
+            "reused": true,
+            "fallback": false
+          },
+          "toBlobMs": [],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 103186,
+            "ink": [
+              706,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "d0997bd132f3367261f7f58b471422d0ceba83e8917df916fe7593fee7517561",
+            "rgba": "2eaadb686e073efa89d1c91135a360b1e27a9bd5b1b795239c3056272a98cb46",
+            "title": "b319dd628a087592b4b2a3ed4742dbbe5edb39f1464e3c7e4a42c9373f458071"
+          }
+        }
+      },
+      {
+        "revisionLabel": 26,
+        "scale": 1,
+        "cold": {
+          "status": "queued",
+          "sendMs": 91,
+          "feedbackMs": 8,
+          "captureMs": 77,
+          "uploadMs": 4,
+          "timing": {
+            "prepareMs": 1,
+            "resourcesMs": 0,
+            "rasterMs": 53,
+            "encodeMs": 23,
+            "reused": false,
+            "fallback": false
+          },
+          "toBlobMs": [
+            23
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39143,
+            "ink": [
+              172,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "3bb825069ecd45be5c2bbbaad9d8d3ebe25b7b3168186b3d2761d4f172074907",
+            "rgba": "a6742f759c86d9b529639fa6e57e90dfa213f3ac9c8288c68394d2509f960af3",
+            "title": "0b039d1087a8df825b1ae707c8a15cc59658e6e0afdf1cecfa1f4e285a60a905"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 21,
+          "feedbackMs": 12,
+          "captureMs": 4,
+          "uploadMs": 4,
+          "timing": {
+            "prepareMs": 4,
+            "resourcesMs": 0,
+            "rasterMs": 0,
+            "encodeMs": 0,
+            "reused": true,
+            "fallback": false
+          },
+          "toBlobMs": [],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39143,
+            "ink": [
+              172,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "3bb825069ecd45be5c2bbbaad9d8d3ebe25b7b3168186b3d2761d4f172074907",
+            "rgba": "a6742f759c86d9b529639fa6e57e90dfa213f3ac9c8288c68394d2509f960af3",
+            "title": "0b039d1087a8df825b1ae707c8a15cc59658e6e0afdf1cecfa1f4e285a60a905"
+          }
+        }
+      },
+      {
+        "revisionLabel": 27,
+        "scale": 2,
+        "cold": {
+          "status": "queued",
+          "sendMs": 103,
+          "feedbackMs": 12,
+          "captureMs": 84,
+          "uploadMs": 6,
+          "timing": {
+            "prepareMs": 1,
+            "resourcesMs": 0,
+            "rasterMs": 54,
+            "encodeMs": 29,
+            "reused": false,
+            "fallback": false
+          },
+          "toBlobMs": [
+            29
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102991,
+            "ink": [
+              664,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "3f7d196ec59da0042d119282c476c7b73f9f60c6c2f17779bf5ca88224881923",
+            "rgba": "870941544dae97e85b7a594b5559a8fccd507344220bbe42fb1f5528fdbf7a9b",
+            "title": "048720073e1bc34ca9c82bba2e53a2dadf4a13626588447ca8ed69a9e8902d52"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 17,
+          "feedbackMs": 8,
+          "captureMs": 4,
+          "uploadMs": 3,
+          "timing": {
+            "prepareMs": 4,
+            "resourcesMs": 0,
+            "rasterMs": 0,
+            "encodeMs": 0,
+            "reused": true,
+            "fallback": false
+          },
+          "toBlobMs": [],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102991,
+            "ink": [
+              664,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "3f7d196ec59da0042d119282c476c7b73f9f60c6c2f17779bf5ca88224881923",
+            "rgba": "870941544dae97e85b7a594b5559a8fccd507344220bbe42fb1f5528fdbf7a9b",
+            "title": "048720073e1bc34ca9c82bba2e53a2dadf4a13626588447ca8ed69a9e8902d52"
+          }
+        }
+      },
+      {
+        "revisionLabel": 28,
+        "scale": 1,
+        "cold": {
+          "status": "queued",
+          "sendMs": 94,
+          "feedbackMs": 9,
+          "captureMs": 77,
+          "uploadMs": 6,
+          "timing": {
+            "prepareMs": 1,
+            "resourcesMs": 0,
+            "rasterMs": 54,
+            "encodeMs": 22,
+            "reused": false,
+            "fallback": false
+          },
+          "toBlobMs": [
+            22
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39142,
+            "ink": [
+              173,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "b66e2e478d4f939ff099cb636ef117c32272b893f0aa2e1a16fc081d9315d656",
+            "rgba": "e435d586d3e4aea2323778bd0ac89068a9830e50d3cee6763f074847e4370287",
+            "title": "4a7a6f9fb6ce6e7b486cacfcb36cd15ed5c35ef9a5b35be8ba517fd06f0fb7fd"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 21,
+          "feedbackMs": 13,
+          "captureMs": 5,
+          "uploadMs": 2,
+          "timing": {
+            "prepareMs": 3,
+            "resourcesMs": 0,
+            "rasterMs": 0,
+            "encodeMs": 0,
+            "reused": true,
+            "fallback": false
+          },
+          "toBlobMs": [],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39142,
+            "ink": [
+              173,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "b66e2e478d4f939ff099cb636ef117c32272b893f0aa2e1a16fc081d9315d656",
+            "rgba": "e435d586d3e4aea2323778bd0ac89068a9830e50d3cee6763f074847e4370287",
+            "title": "4a7a6f9fb6ce6e7b486cacfcb36cd15ed5c35ef9a5b35be8ba517fd06f0fb7fd"
+          }
+        }
+      },
+      {
+        "revisionLabel": 29,
+        "scale": 2,
+        "cold": {
+          "status": "queued",
+          "sendMs": 98,
+          "feedbackMs": 7,
+          "captureMs": 84,
+          "uploadMs": 6,
+          "timing": {
+            "prepareMs": 0,
+            "resourcesMs": 1,
+            "rasterMs": 55,
+            "encodeMs": 28,
+            "reused": false,
+            "fallback": false
+          },
+          "toBlobMs": [
+            28
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 103263,
+            "ink": [
+              721,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "6780fa314380481e19d80e68d980a63ab10d48605b627e2ed11e236cd6d7b261",
+            "rgba": "2de72c3fbd2d5e19ec23e40cc6567c01cf4324f7ada6d86ccb66cbc9157c6b9a",
+            "title": "891b1b63061a0d953f4742c8d001004b699e7e0b64a1682f60c368f5e2edd88a"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 16,
+          "feedbackMs": 8,
+          "captureMs": 4,
+          "uploadMs": 2,
+          "timing": {
+            "prepareMs": 4,
+            "resourcesMs": 0,
+            "rasterMs": 0,
+            "encodeMs": 0,
+            "reused": true,
+            "fallback": false
+          },
+          "toBlobMs": [],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 103263,
+            "ink": [
+              721,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "6780fa314380481e19d80e68d980a63ab10d48605b627e2ed11e236cd6d7b261",
+            "rgba": "2de72c3fbd2d5e19ec23e40cc6567c01cf4324f7ada6d86ccb66cbc9157c6b9a",
+            "title": "891b1b63061a0d953f4742c8d001004b699e7e0b64a1682f60c368f5e2edd88a"
+          }
+        }
+      },
+      {
+        "revisionLabel": 30,
+        "scale": 1,
+        "cold": {
+          "status": "queued",
+          "sendMs": 88,
+          "feedbackMs": 7,
+          "captureMs": 77,
+          "uploadMs": 3,
+          "timing": {
+            "prepareMs": 1,
+            "resourcesMs": 0,
+            "rasterMs": 53,
+            "encodeMs": 22,
+            "reused": false,
+            "fallback": false
+          },
+          "toBlobMs": [
+            22
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39090,
+            "ink": [
+              162,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "0a0a7ac34100f389070007d03562cd286a8cb8f1901b313a1a934ee9a27f9992",
+            "rgba": "759d14d30868f04e6fceb7338efafb3bb56225c6abea2291ab2664bff1c6ba75",
+            "title": "afdb2ba2e7bc0f4a547507f6654ee3f856d1bd134a18eaedb47e93f0074e23c8"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 22,
+          "feedbackMs": 12,
+          "captureMs": 4,
+          "uploadMs": 4,
+          "timing": {
+            "prepareMs": 4,
+            "resourcesMs": 0,
+            "rasterMs": 0,
+            "encodeMs": 0,
+            "reused": true,
+            "fallback": false
+          },
+          "toBlobMs": [],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39090,
+            "ink": [
+              162,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "0a0a7ac34100f389070007d03562cd286a8cb8f1901b313a1a934ee9a27f9992",
+            "rgba": "759d14d30868f04e6fceb7338efafb3bb56225c6abea2291ab2664bff1c6ba75",
+            "title": "afdb2ba2e7bc0f4a547507f6654ee3f856d1bd134a18eaedb47e93f0074e23c8"
+          }
+        }
+      },
+      {
+        "revisionLabel": 31,
+        "scale": 2,
+        "cold": {
+          "status": "queued",
+          "sendMs": 99,
+          "feedbackMs": 7,
+          "captureMs": 83,
+          "uploadMs": 8,
+          "timing": {
+            "prepareMs": 0,
+            "resourcesMs": 1,
+            "rasterMs": 53,
+            "encodeMs": 28,
+            "reused": false,
+            "fallback": false
+          },
+          "toBlobMs": [
+            28
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102929,
+            "ink": [
+              631,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "4999b69db4859c94aa370b05520e64bfd0de827df7a8da665b328d900270c345",
+            "rgba": "bb7203cef57a0d75badb1dcc92e52e463d706c4b7b5d852bf7756c5ba6ffcb75",
+            "title": "fe1d40848f2f79374e1d162381222f19db8c805412d40df1c38cb53e01b3b47b"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 16,
+          "feedbackMs": 8,
+          "captureMs": 4,
+          "uploadMs": 3,
+          "timing": {
+            "prepareMs": 4,
+            "resourcesMs": 0,
+            "rasterMs": 0,
+            "encodeMs": 0,
+            "reused": true,
+            "fallback": false
+          },
+          "toBlobMs": [],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102929,
+            "ink": [
+              631,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "4999b69db4859c94aa370b05520e64bfd0de827df7a8da665b328d900270c345",
+            "rgba": "bb7203cef57a0d75badb1dcc92e52e463d706c4b7b5d852bf7756c5ba6ffcb75",
+            "title": "fe1d40848f2f79374e1d162381222f19db8c805412d40df1c38cb53e01b3b47b"
+          }
+        }
+      }
+    ],
+    "canonical": [
+      {
+        "scale": 1,
+        "status": "queued",
+        "sendMs": 474,
+        "feedbackMs": 3,
+        "captureMs": 446,
+        "uploadMs": 24,
+        "timing": {
+          "prepareMs": 0,
+          "resourcesMs": 0,
+          "rasterMs": 442,
+          "encodeMs": 3,
+          "reused": false,
+          "fallback": true
+        },
+        "toBlobMs": [
+          3
+        ],
+        "uploads": 1,
+        "attachments": 1,
+        "source": "selection",
+        "image": {
+          "width": 720,
+          "height": 496,
+          "bytes": 39063,
+          "ink": [
+            164,
+            153,
+            167,
+            165,
+            163
+          ],
+          "png": "c285d36aa8f6414818b40e5f7416d13598d4df2b59db879a7562651938539d7a",
+          "rgba": "17641ce3607e8d216d9e24ce10892e7b0b85a4b83c75acd2b7b23974b96b3f9f",
+          "title": "b83c7b6aaadc472c9bffff9902df5bd0a2167d9b305c9b41a5de6eca2f1c8374",
+          "diff": {
+            "changedChannels": 0,
+            "max": 0,
+            "mean": 0
+          }
+        },
+        "dom": {
+          "scale": 1,
+          "cold": {
+            "max": 1,
+            "mean": 0.03962053571428571
+          },
+          "canonical": {
+            "max": 1,
+            "mean": 0.03962053571428571
+          }
+        }
+      },
+      {
+        "scale": 2,
+        "status": "queued",
+        "sendMs": 481,
+        "feedbackMs": 13,
+        "captureMs": 459,
+        "uploadMs": 8,
+        "timing": {
+          "prepareMs": 0,
+          "resourcesMs": 0,
+          "rasterMs": 431,
+          "encodeMs": 27,
+          "reused": false,
+          "fallback": true
+        },
+        "toBlobMs": [
+          27
+        ],
+        "uploads": 1,
+        "attachments": 1,
+        "source": "selection",
+        "image": {
+          "width": 1440,
+          "height": 992,
+          "bytes": 102504,
+          "ink": [
+            688,
+            572,
+            636,
+            622,
+            635
+          ],
+          "png": "9229dbab9f0554ff6deb96bafe4827a284fbafd50e4db692a47be330099b0a81",
+          "rgba": "69ad5ca7fbac5ee9107822def24a5845578945ecacc33902009d39b2dcb0b199",
+          "title": "81730b429e771b22955692db5ef1bbc8f6bcbebf7a28e4ca14ea3c5faa51d507",
+          "diff": {
+            "changedChannels": 0,
+            "max": 0,
+            "mean": 0
+          }
+        }
+      }
+    ],
+    "off": [
+      {
+        "status": "queued",
+        "sendMs": 1,
+        "feedbackMs": null,
+        "captureMs": null,
+        "uploadMs": null,
+        "timing": null,
+        "toBlobMs": [],
+        "uploads": 0,
+        "attachments": 0
+      },
+      {
+        "status": "queued",
+        "sendMs": 0,
+        "feedbackMs": null,
+        "captureMs": null,
+        "uploadMs": null,
+        "timing": null,
+        "toBlobMs": [],
+        "uploads": 0,
+        "attachments": 0
+      },
+      {
+        "status": "queued",
+        "sendMs": 0,
+        "feedbackMs": null,
+        "captureMs": null,
+        "uploadMs": null,
+        "timing": null,
+        "toBlobMs": [],
+        "uploads": 0,
+        "attachments": 0
+      },
+      {
+        "status": "queued",
+        "sendMs": 0,
+        "feedbackMs": null,
+        "captureMs": null,
+        "uploadMs": null,
+        "timing": null,
+        "toBlobMs": [],
+        "uploads": 0,
+        "attachments": 0
+      },
+      {
+        "status": "queued",
+        "sendMs": 1,
+        "feedbackMs": null,
+        "captureMs": null,
+        "uploadMs": null,
+        "timing": null,
+        "toBlobMs": [],
+        "uploads": 0,
+        "attachments": 0
+      },
+      {
+        "status": "queued",
+        "sendMs": 0,
+        "feedbackMs": null,
+        "captureMs": null,
+        "uploadMs": null,
+        "timing": null,
+        "toBlobMs": [],
+        "uploads": 0,
+        "attachments": 0
+      }
+    ],
+    "cancel": {
+      "status": "cancelled",
+      "feedbackMs": 4,
+      "captureMs": 47,
+      "uploadMs": null,
+      "timing": {
+        "prepareMs": 0,
+        "resourcesMs": 1,
+        "rasterMs": 40,
+        "encodeMs": 6,
+        "reused": false,
+        "fallback": false
+      },
+      "toBlobMs": [
+        19
+      ],
+      "uploads": 0
+    }
+  }
+}

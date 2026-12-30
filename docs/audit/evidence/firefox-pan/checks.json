@@ -1,0 +1,123 @@
+{
+  "date": "2026-12-29",
+  "base": "0e8d2310a5d8ab0221e04918fdfe85066887d05f",
+  "local": true,
+  "platform": "Apple M5, macOS arm64 27.0.1",
+  "node": "v24.22.2",
+  "firefox": "159.0",
+  "webkit": "27.2",
+  "playwrightCore": "1.65.0",
+  "headless": true,
+  "providerCalls": 0,
+  "chromeLaunched": false,
+  "electronLaunched": false,
+  "review": "OpenAI, revisión estática independiente de la integración",
+  "typecheck": 0,
+  "build": 0,
+  "focused": 24,
+  "eslint": {
+    "exit": 0,
+    "warning": "Canvas.tsx variables react-hooks/exhaustive-deps"
+  },
+  "buildWarning": "INEFFECTIVE_DYNAMIC_IMPORT googleFonts.ts",
+  "suite": [
+    "ℹ tests 6414",
+    "ℹ suites 12",
+    "ℹ pass 6355",
+    "ℹ fail 0",
+    "ℹ cancelled 0",
+    "ℹ skipped 59",
+    "ℹ todo 0",
+    "ℹ duration_ms 221274.696875"
+  ],
+  "command": "node --import tsx --test --test-concurrency=4 --import ./tests/helpers/freezeSharedRoots.ts \"tests/**/*.test.ts\"",
+  "checks": {
+    "controls": 80,
+    "intervals": 379,
+    "pairedWins": 20,
+    "worstCalibrationMs": 10.886417000000165
+  },
+  "sourcesCompared": 2240,
+  "differences": [],
+  "changes": {
+    "scripts/benchmark-overview-perf.ts": {
+      "before": "cb0082f5b05f9adbbb402e14ee69d28d8a292ae4baa7e4236a2df3894badc491",
+      "after": "811cc33eea929b3a171be8ed076aece22588f60f627ff28e2e5bea01f15a7bc1"
+    },
+    "scripts/qa-canvas-drag.ts": {
+      "before": "2cd3373fdee5ece9737974430349f83420f65f71230df9bac7894d0b3ff45657",
+      "after": "e6a5d5fc16b29c85cd34c29a719b3cbdd21b06a8e64da89cf7de7ac93673e9d2"
+    },
+    "src/editor/features/canvas/Canvas.tsx": {
+      "before": "43e22417bd7a743bd8c04709f94f199e059940328e068e55d9d56bec99af8a2e",
+      "after": "08a1ed981aa527d87090c54a4a2001e0ba07c3622f35457ba182ff71d69db2e0"
+    },
+    "src/editor/features/canvas/cullModel.ts": {
+      "before": "6e4b616493ce97bfdb3339ba630f743004fca718a9228fcf44bd994684597a84",
+      "after": "f0a60a1fcb63cb4d05b8a8b32667bf0bf1c7b1117a60fa68559bf2f549b9de29"
+    },
+    "src/editor/features/overview/DocumentOverview.tsx": {
+      "before": "5e4bf4c9ffcf0a7eacd7611da02534527a20d770bff506fd81a4b1f50621e6a8",
+      "after": "1c7bd4c8d31f1aecbafba6f9a9a2a0f8b4696a413f8458a82e6bd6714cb9bc79"
+    },
+    "src/editor/features/overview/minimap.ts": {
+      "before": "15ab0d1686174ae0c09ba9b2c356d765ed9abc551f82265cddc4e243d8d506c0",
+      "after": "ac7f005b711a9354681bacbf8a003a6e7d692c04c0d4224ed436f6093c474cce"
+    },
+    "tests/editor/features/canvas/cullModel.test.ts": {
+      "before": "806fffef77ac28235b5a2e8d4e8a35af85888c1b24543b0556da25349c16ff29",
+      "after": "da7a0be7238beea729a20c56d89f2d5cbf1e4135634b879fb49f844bbbfa9cda"
+    },
+    "tests/editor/features/overview/minimap.test.ts": {
+      "before": "6407b706f6f14390ccb5e85db145887de245629ece4dfd26c7325916a4e58ce5",
+      "after": "fc50c9a03e8da475caf8a88e644c3e0f9df5a8d0f51bced546fe331ffd3db936"
+    }
+  },
+  "runner": {
+    "docs/audit/benchmarks/final/exports.mjs": "83af71515183498857cca007d03b074bed6c4bd332cebe891c6dac34da96f7e4",
+    "docs/audit/benchmarks/final/minimap.mjs": "7518b5cfe82473add732824a6b43ea2ca2a6721547f6faccfc6d110acda0913c",
+    "docs/audit/benchmarks/final/overview.mjs": "2fc4732c6fcd4f226a6a7e1040a7a958a23ccc0e67debd040afbf3a2f810fbd0",
+    "docs/audit/benchmarks/final/pan.mjs": "ed92cef24dae68a34bbe45fee65973e58b7addb76b77feb071c08bdcf685c3a3",
+    "docs/audit/benchmarks/final/resize.mjs": "bbc54856265f2b63ef4f32b49033e75cf30eee6f8417e21845f3d6f1dbce12e8",
+    "docs/audit/benchmarks/final/run.mjs": "6a1963d04d7d108bd3b1895276c0bc9dfee0d903ad2e87258e9c3de23751fafc",
+    "docs/audit/benchmarks/final/scale.mjs": "2e47ec854b3661f39f88901b8269a3b9dedb45a8e14523fa0c1c7ee8dcace460",
+    "docs/audit/benchmarks/final/verify.mjs": "600f340b73bea24a490f9378cb2b3f4e52eba095eefa21627442e56c9607082e",
+    "docs/audit/benchmarks/s16/firefox.mjs": "0b6555c30272549b3d77d4c1a6c97e126ecb0cc445d59300d121a75b7e93321e",
+    "docs/audit/benchmarks/s16/tasks.mjs": "13a58fed5f4e0fd89509398ecc8312df38fc83aae4b4a0208ec2f08e7dc6a848",
+    "docs/audit/benchmarks/s16/trace.mjs": "c5247d25eaee628213f03700515063c1e9bb6b9b5340ac3f25f314524f397cd5",
+    "docs/audit/benchmarks/s16/verify.mjs": "5401ad978657d69aaa3405e7593c169b0bebdc45d51850c8361d7ccc1a460514"
+  },
+  "artifacts": {
+    "cold-markers.json": "3eab249882aa9f969fdb797115bc6afa132d2b2ac4e0f18dafa04fe031843e86",
+    "cold.json": "df77a520f98cf7011bb05cfc2b0fe4887090106550fc9a23ac494df2219b47a0",
+    "css-control.json": "c2bbd5342d158d65c67236aa7061cf7076c11bf0c53a40e9f740818f97230edb",
+    "firefox-before.json": "bd3bf52fba29408c1dcaf2e607607d42c601aba42e56cc78b9936b49f4894727",
+    "firefox-exports-1.json": "bacc91dca6fdd281a247fee539859d0d7ba573d11f4e55ba3c48c2dc88fec48b",
+    "firefox-minimap-1.json": "15ed2ccfc29d34e6426f214ca17beb88b6fad06a43a13d855854320b16b80760",
+    "firefox-minimap-2.json": "04285e48cb1ba5019c4780c2fc611580f5871e34a9e46a36171fa7200d4934d7",
+    "firefox-overview-1.json": "c5336f94f18309122b3883b9a7e2f3da62dac07492b60dce80543db95dd18327",
+    "firefox-overview-2.json": "43d195b4adff4e57a380c8ec6ef9998aa4c8f6096f6fe0b0f58feb0fe57d770e",
+    "firefox-pan-a.json": "7a26e15de0a3e0a5f4fd4fbd3a3d1b8086d2a58a7582db12bf540d71e22a0cd2",
+    "firefox-pan-b.json": "fc977c0664bb63dc14292f1e6963cada0c7a19c9d5780f7518bc8341d10589bf",
+    "firefox-pan-off.json": "57b63a9955f66b7bc171284b419206bb23d35e57c1468354996dad18f50d1fcf",
+    "firefox-scale-1.json": "2bf3b7f7aae5c4992611fd434c552cc4d4eb9e2010f34a4043063c0e0de4d571",
+    "firefox-scale-B.json": "dc5f876ed2c20723231448dda6bde39fe8154a0c07dc1d32000c00821c460162",
+    "firefox-scale-C.json": "b10b7418d896433b118bb6f7cc7eb625e591a9c120e0d1f8cb347b65b8c97e00",
+    "firefox-scale-D.json": "0fc4136f0cb260df635f6afb5647138ed7c007f116688aa629cf4640fcbf7922",
+    "map-2.png": "e8db0e06f1a4c18c1ecf64911d6d4f822b92b518bc9ad9e6b8176bb0a2d5964d",
+    "markers.json": "4cdc3f05de16945bbe99e987df8efdf5d7242074000802da98e9d5d10fa12eb4",
+    "minimap-control.json": "2291f6e1103b2f5071379ded5d25c8e532c64ef6619968c4257f8392f2079cdd",
+    "other-2.png": "0d31aaa5fb65408e361a9bba1f0734092e01c6929703cd3068f4151d7fdd5f7e",
+    "pilots.json": "0b53b9cdd651f758a6e83cbfee0fe071af974b5bd801228c0ba4b82985ff214d",
+    "resize-1.json": "243b794e82dbdcdea3a2793f3320bc2f34f9d2a2da7e41484abd2791ed39448b",
+    "resize-2.json": "2b4a01a2036b228b26ee00f42783bd44c8c9eb1efc65e8786cf4111f1b87dd45",
+    "root-false.png": "b7242174d840782e748642632439aa0320563373a8606670bca7c8236a98a3fe",
+    "root-true.png": "d191d96cb9cfe610d8ff23e7eec54b3ca182b6cd1c3ae8ea6932f5dc881f38a0",
+    "summary.json": "91435e0007d884d84349665db6efd995b65b4519b0290eae83560b9ed32cd63a",
+    "svg-2.png": "53bcf27fce73eb226b02b9c2b7871d95599eed51655a29fae28ff6467fdeb930",
+    "tasks.json": "5bbf84267c9e1687398fd63b78620a095b17de090f20ed8e69255cd306e9b022",
+    "webkit-minimap-1.json": "92742ec1b8b5abd8e0c804242d178ea67e1b6244721b8446828ba1d0e34f5bcb",
+    "webkit-minimap-2.json": "540d90bdec4c2de465020d6e0904ab724a76bf3462350be0e0ff6522ec8877c7",
+    "webkit-pan.json": "0c82f6793733ee38075019e23409589c3b3ed0329b7a588d04a853503d6e4170"
+  }
+}
