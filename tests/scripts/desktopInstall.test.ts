@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { installOptions, installPlan, recoverInstall, runInstall, receiptProblem, runningInstalled, sameDir } from "../../scripts/desktopInstall.ts";
@@ -167,7 +167,15 @@ test("sustitución entre la comprobación y el borrado: lo ajeno vuelve a su sit
     // Tras colocar la copia, otro proceso la cambia por la suya y la instalación falla: el rollback aparta lo que hay,
     // ve que no es su copia y lo devuelve.
     assert.throws(() => runInstall("nightly", artifact, dest, "h", { ...fakeDeps, step: (s) => {
-      if (s === "placed") { rmSync(join(dest, APP), { recursive: true }); mkdirSync(join(dest, APP, "Contents"), { recursive: true }); writeFileSync(join(dest, APP, "Contents", "version"), "ajena"); throw new Error("fallo simulado"); }
+      if (s === "placed") {
+        // La ajena existe antes de quitar la copia: si no, en Linux puede reutilizar su inodo y pasar por la registrada.
+        const foreign = join(root, "ajena.app");
+        mkdirSync(join(foreign, "Contents"), { recursive: true });
+        writeFileSync(join(foreign, "Contents", "version"), "ajena");
+        rmSync(join(dest, APP), { recursive: true });
+        renameSync(foreign, join(dest, APP));
+        throw new Error("fallo simulado");
+      }
     } }), /no es de esta instalación; se dejó en su sitio/);
     assert.equal(version(dest), "ajena");
     assert.ok(!readdirSync(dest).some((n) => n.includes(".trash-")), "sin restos apartados");
