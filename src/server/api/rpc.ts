@@ -769,6 +769,8 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       const desktopPid = /^\d+$/.test(rawDesktopPid) ? Number(rawDesktopPid) : NaN;
       return {
         ok: true, app: "Jav Design", instance: process.env.JAV_INSTANCE_ID ?? null,
+        // Canal que fija la app de escritorio al lanzarlo: producción y Nightly nunca reutilizan el servidor de la otra.
+        channel: process.env.JAV_DESKTOP_CHANNEL === "nightly" ? "nightly" : "production",
         buildId: process.env.JAV_BUILD_ID ?? null, pid: process.pid,
         desktopPid: Number.isSafeInteger(desktopPid) && desktopPid > 0 ? desktopPid : null,
         active: store.active, editorConnected: bridge.connected(), nativeRendererConnected: bridge.nativeConnected?.() ?? false,

@@ -3,9 +3,12 @@ import { readFile } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
 import { startupStatus, type DesktopStartup, type StartupStatus } from "../desktop/startup.ts";
 import type { NativeProcessRow } from "./sprint15/nativeProcesses.ts";
+import { channelFromArgs, withoutChannel, type DesktopChannel } from "../desktop/channel.ts";
 
-export function rebuildOptions(args: string[]) {
-  const options = { open: false, verifyOnly: false, help: false, timeoutMs: 30_000 };
+export function rebuildOptions(all: string[]) {
+  const channel: DesktopChannel = channelFromArgs(all);
+  const args = withoutChannel(all);
+  const options = { channel, open: false, verifyOnly: false, help: false, timeoutMs: 30_000 };
   const seen = new Set<string>();
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
@@ -32,8 +35,15 @@ export function desktopProcesses(): NativeProcessRow[] {
   });
 }
 
-export function conflictingDesktops(rows: readonly NativeProcessRow[], artifact: string, opening: boolean): NativeProcessRow[] {
-  return rows.filter(row => row.command.startsWith(`${artifact}/Contents/`) || opening && /(?:^|\/)Jav Design\.app\/Contents\//.test(row.command));
+const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Procesos que impiden reconstruir o abrir **este** canal: los del propio artefacto y, al abrir, cualquier
+ * `<productName>.app` del mismo canal (otra copia instalada). La app del otro canal nunca cuenta como conflicto.
+ */
+export function conflictingDesktops(rows: readonly NativeProcessRow[], artifact: string, opening: boolean, productName = "Jav Design"): NativeProcessRow[] {
+  const sameChannel = new RegExp(`(?:^|/)${escapeRe(productName)}\\.app/Contents/`);
+  return rows.filter(row => row.command.startsWith(`${artifact}/Contents/`) || opening && sameChannel.test(row.command));
 }
 
 export async function waitForDesktop(startupFile: string, expected: { buildId: string; desktopPid: number; executable: string }, timeoutMs: number) {

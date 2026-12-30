@@ -1,6 +1,7 @@
 /**
  * Compila la app de escritorio:
- *   npx tsx scripts/build-desktop.ts         → build/desktop (main de Electron + servidor y MCP empaquetados)
+ *   npx tsx scripts/build-desktop.ts                    → build/desktop (main de Electron + servidor y MCP empaquetados)
+ *   npx tsx scripts/build-desktop.ts --channel nightly  → build/desktop-nightly (canal fijado en main.cjs y la identidad)
  * El editor (dist/) lo compila `vite build` antes; electron-builder empaqueta el resultado.
  */
 import { build, version as esbuildVersion } from "esbuild";
@@ -11,9 +12,13 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hashTree, sourceIdentity, type DesktopBuildManifest } from "./desktopBuild.ts";
 import { compileMcp } from "../src/server/mcpWeb.ts";
+import { channelFromArgs, channelIdentity } from "../desktop/channel.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
-const OUT = join(ROOT, "build", "desktop");
+const channel = channelFromArgs(process.argv.slice(2));
+const identity = channelIdentity(channel);
+// Cada canal compila en su carpeta: construir uno nunca borra el del otro.
+const OUT = join(ROOT, identity.buildDir);
 const source = sourceIdentity(ROOT);
 const editorHash = hashTree(join(ROOT, "dist"));
 const electronVersion = (JSON.parse(readFileSync(join(ROOT, "node_modules/electron/package.json"), "utf8")) as { version: string }).version;
@@ -51,7 +56,8 @@ for (const name of Object.keys(driver.optionalDependencies)) {
 
 // El id también fija el runtime realmente generado, no solo sus fuentes/configuración.
 const serverHash = hashTree(join(OUT, "server"));
-const buildId = createHash("sha256").update(JSON.stringify({ ...source, editorHash, serverHash, seedDirectory: join(ROOT, "documents"), node: process.version, electronVersion, esbuildVersion })).digest("hex");
+const builtAt = new Date().toISOString();
+const buildId = createHash("sha256").update(JSON.stringify({ ...source, editorHash, serverHash, seedDirectory: join(ROOT, "documents"), channel, node: process.version, electronVersion, esbuildVersion })).digest("hex");
 await build({
   entryPoints: [join(ROOT, "desktop", "main.ts")],
   outfile: join(OUT, "main.cjs"),
@@ -60,7 +66,11 @@ await build({
   format: "cjs",
   target: "node22",
   external: ["electron"],
-  define: { JAV_SEED_DIR: JSON.stringify(join(ROOT, "documents")), JAV_BUILD_ID: JSON.stringify(buildId) },
+  define: {
+    JAV_SEED_DIR: JSON.stringify(join(ROOT, "documents")), JAV_BUILD_ID: JSON.stringify(buildId),
+    // El canal queda fijado en el binario: la app nunca lo toma del entorno.
+    JAV_CHANNEL: JSON.stringify(channel), JAV_BUILD_COMMIT: JSON.stringify(source.commit), JAV_BUILT_AT: JSON.stringify(builtAt),
+  },
   logLevel: "warning",
 });
 
@@ -68,9 +78,9 @@ if (sourceIdentity(ROOT).sourceHash !== source.sourceHash || hashTree(join(ROOT,
   throw new Error("Las fuentes o el editor cambiaron durante la compilación. Repite el build cuando terminen las ediciones.");
 }
 const manifest: DesktopBuildManifest = {
-  schema: 1, buildId, ...source, builtAt: new Date().toISOString(), node: process.version, electron: electronVersion,
+  schema: 1, buildId, channel, ...source, builtAt, node: process.version, electron: electronVersion,
   hashes: { main: hashTree(join(OUT, "main.cjs")), server: serverHash, editor: editorHash },
 };
 writeFileSync(join(OUT, "build-identity.json"), `${JSON.stringify(manifest, null, 2)}\n`);
 
-console.log(`App de escritorio compilada en ${OUT}`);
+console.log(`App de escritorio (${identity.productName}) compilada en ${OUT}`);

@@ -18,22 +18,25 @@ export interface MenuActions {
   exportHtml: () => void;
   undo: () => void;
   redo: () => void;
+  /** Solo Nightly: Archivo › «Importar desde Jav Design…» (lee la carpeta de producción, nunca escribe en ella). */
+  importFromProduction?: () => void;
 }
 
-export function menuTemplate(platform: NodeJS.Platform, dev: boolean, actions: MenuActions): MenuItemConstructorOptions[] {
+/** `appName`: nombre del canal (`desktop/channel.ts`) en el menú de la app y «Acerca de». */
+export function menuTemplate(platform: NodeJS.Platform, dev: boolean, actions: MenuActions, appName = "Jav Design"): MenuItemConstructorOptions[] {
   const mac = platform === "darwin";
   const appMenu: MenuItemConstructorOptions[] = mac
     ? [
         {
-          label: "Jav Design",
+          label: appName,
           submenu: [
-            { role: "about", label: "Acerca de Jav Design" },
+            { role: "about", label: `Acerca de ${appName}` },
             { type: "separator" },
-            { role: "hide", label: "Ocultar Jav Design" },
+            { role: "hide", label: `Ocultar ${appName}` },
             { role: "hideOthers", label: "Ocultar otros" },
             { role: "unhide", label: "Mostrar todo" },
             { type: "separator" },
-            { role: "quit", label: "Salir de Jav Design" },
+            { role: "quit", label: `Salir de ${appName}` },
           ],
         },
       ]
@@ -48,6 +51,7 @@ export function menuTemplate(platform: NodeJS.Platform, dev: boolean, actions: M
       submenu: [
         { label: "Nuevo documento", accelerator: "CmdOrCtrl+N", click: actions.newDocument },
         { label: "Abrir…", accelerator: "CmdOrCtrl+O", click: actions.open },
+        ...(actions.importFromProduction ? [{ label: "Importar desde Jav Design…", click: actions.importFromProduction }] : []),
         { label: "Importar web…", click: actions.importWeb },
         // Sin acción, sin entrada: nunca un elemento de menú que no hace nada.
         ...(actions.captureWeb ? [{ label: "Capturar web…", click: actions.captureWeb }] : []),
@@ -83,6 +87,6 @@ export function menuTemplate(platform: NodeJS.Platform, dev: boolean, actions: M
       ],
     },
     mac ? { role: "windowMenu", label: "Ventana" } : { label: "Ventana", submenu: [{ role: "minimize", label: "Minimizar" }] },
-    ...(mac ? [] : [{ label: "Ayuda", submenu: [{ role: "about", label: "Acerca de Jav Design" }] } as MenuItemConstructorOptions]),
+    ...(mac ? [] : [{ label: "Ayuda", submenu: [{ role: "about", label: `Acerca de ${appName}` }] } as MenuItemConstructorOptions]),
   ];
 }

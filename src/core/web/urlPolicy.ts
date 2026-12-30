@@ -6,8 +6,12 @@ export type WebUrlProblem =
   | "empty" | "invalid" | "tooLong" | "scheme" | "credentials" | "port" | "badPort" | "javPort"
   | "unspecified" | "private" | "forbidden" | "escalation";
 
-/** Puertos de Jav aunque el servidor corra en otro: 4573 (servidor), 4574 (pruebas del chat), 5173 (Vite). */
-export const JAV_FIXED_PORTS: readonly number[] = [4573, 4574, 5173];
+/**
+ * Puertos de Jav aunque el servidor corra en otro: 4573 (servidor y app de producción), 4583 (app Nightly,
+ * `desktop/channel.ts`), 4574 (pruebas del chat), 5173 (Vite).
+ */
+export const JAV_APP_PORTS: readonly number[] = [4573, 4583];
+export const JAV_FIXED_PORTS: readonly number[] = [...JAV_APP_PORTS, 4574, 5173];
 
 /** «Bad ports» del estándar Fetch: servicios que no son HTTP (protocolo cruzado contra SMTP, IRC, X11…). */
 export const BAD_PORTS: ReadonlySet<number> = new Set([

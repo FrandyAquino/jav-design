@@ -18,6 +18,7 @@ export default tseslint.config(
       "dist/**",
       "build/**",
       "release/**",
+      "release-nightly/**",
       "documents/**",
       ".factory/**",
       ".claude/worktrees/**",

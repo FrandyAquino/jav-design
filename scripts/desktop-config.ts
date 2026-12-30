@@ -10,8 +10,14 @@
  * integrador de AppImage lo instala.
  */
 import { APP_ID, JAV_MIME } from "../desktop/platform.ts";
+import { channelIdentity, type DesktopChannel } from "../desktop/channel.ts";
 
-export const PRODUCT_NAME = "Jav Design";
+/** Nombre de producción (compatibilidad); cada canal tiene el suyo en `channelIdentity`. */
+export const PRODUCT_NAME = channelIdentity("production").productName;
+
+/** UTI de los `.jav`: lo exporta producción; Nightly solo lo importa (no reclama el tipo). */
+const JAV_UTI = `${APP_ID}.document`;
+const javUti = { UTTypeIdentifier: JAV_UTI, UTTypeDescription: "Documento Jav", UTTypeConformsTo: ["public.json", "public.data"], UTTypeTagSpecification: { "public.filename-extension": ["jav"], "public.mime-type": [JAV_MIME] } };
 
 export type DesktopOs = "mac" | "win" | "linux";
 export type DesktopArch = "arm64" | "x64";
@@ -30,24 +36,36 @@ export function unpackedDir(os: DesktopOs, arch: DesktopArch): string {
   return arch === "arm64" ? "linux-arm64-unpacked" : "linux-unpacked";
 }
 
-export function desktopBuilderConfig() {
+/**
+ * Producción conserva exactamente su configuración de siempre. Nightly cambia nombre, appId, ejecutable, icono y
+ * carpetas, y no declara `fileAssociations`: en macOS se ofrece en «Abrir con» (`LSHandlerRank` Alternate) sin
+ * reclamar el tipo; en Windows y Linux no registra asociación (el doble clic sigue en producción).
+ */
+export function desktopBuilderConfig(channel: DesktopChannel = "production") {
+  const id = channelIdentity(channel);
+  const nightly = channel !== "production";
+  const b = id.buildDir;
   return {
-    appId: APP_ID,
-    productName: PRODUCT_NAME,
-    directories: { output: "release", buildResources: "desktop" },
-    files: ["build/desktop/main.cjs", "package.json", "!**/node_modules/**"],
+    appId: id.appId,
+    productName: id.productName,
+    directories: { output: id.releaseDir, buildResources: "desktop" },
+    files: [`${b}/main.cjs`, "package.json", "!**/node_modules/**"],
+    // El `main` de package.json apunta al build de producción (`electron .`); Nightly empaqueta el suyo.
+    ...(nightly ? { extraMetadata: { main: `${b}/main.cjs`, productName: id.productName } } : {}),
     extraResources: [
-      { from: "build/desktop/build-identity.json", to: "build-identity.json" },
+      { from: `${b}/build-identity.json`, to: "build-identity.json" },
       { from: "dist", to: "editor" },
-      { from: "build/desktop/server", to: "server" },
+      { from: `${b}/server`, to: "server" },
       // electron-builder omite node_modules en el recorrido general de recursos.
-      { from: "build/desktop/server/node_modules/esbuild-wasm", to: "server/node_modules/esbuild-wasm", filter: ["**/*"] },
-      { from: "build/desktop/server/node_modules/tailwindcss", to: "server/node_modules/tailwindcss", filter: ["**/*"] },
+      { from: `${b}/server/node_modules/esbuild-wasm`, to: "server/node_modules/esbuild-wasm", filter: ["**/*"] },
+      { from: `${b}/server/node_modules/tailwindcss`, to: "server/node_modules/tailwindcss", filter: ["**/*"] },
     ],
     // Sin icono propio por asociación: cada plataforma usa el de la app en su formato (.icns/.ico).
-    fileAssociations: [
-      { ext: "jav", name: "Documento Jav", description: "Documento de Jav Design", role: "Editor", rank: "Owner", mimeType: JAV_MIME },
-    ],
+    ...(nightly ? {} : {
+      fileAssociations: [
+        { ext: "jav", name: "Documento Jav", description: "Documento de Jav Design", role: "Editor", rank: "Owner", mimeType: JAV_MIME },
+      ],
+    }),
     electronLanguages: ["es", "en"],
     electronFuses: {
       // El servidor y el MCP corren como Node dentro del propio ejecutable (ELECTRON_RUN_AS_NODE).
@@ -64,24 +82,20 @@ export function desktopBuilderConfig() {
       category: "public.app-category.graphics-design",
       // Icon Composer (macOS 26): sin `Assets.car` el sistema encierra el icono en una placa gris y lo recorta.
       // electron-builder compila `desktop/AppIcon.icon` con `actool` (Xcode 26) y genera también el `.icns`.
-      icon: "AppIcon.icon",
+      icon: id.macIcon,
       target: [{ target: "dir", arch: ["arm64"] }],
       // Sin identidad: `package-desktop.ts` firma ad hoc después (`codesign --sign -`), como hasta ahora en ARM.
       identity: null,
       darkModeSupport: true,
-      extendInfo: {
-        UTExportedTypeDeclarations: [
-          {
-            UTTypeIdentifier: `${APP_ID}.document`,
-            UTTypeDescription: "Documento Jav",
-            UTTypeConformsTo: ["public.json", "public.data"],
-            UTTypeTagSpecification: { "public.filename-extension": ["jav"], "public.mime-type": [JAV_MIME] },
-          },
-        ],
-      },
+      extendInfo: nightly
+        ? {
+            UTImportedTypeDeclarations: [javUti],
+            CFBundleDocumentTypes: [{ CFBundleTypeName: "Documento Jav", CFBundleTypeRole: "Editor", LSHandlerRank: "Alternate", LSItemContentTypes: [JAV_UTI] }],
+          }
+        : { UTExportedTypeDeclarations: [javUti] },
     },
     win: {
-      icon: "icon.png",
+      icon: id.pngIcon,
       target: [
         { target: "nsis", arch: ["x64", "arm64"] },
         { target: "zip", arch: ["x64", "arm64"] },
@@ -96,18 +110,18 @@ export function desktopBuilderConfig() {
       allowToChangeInstallationDirectory: true,
       createDesktopShortcut: true,
       createStartMenuShortcut: true,
-      // Los documentos viven en Documentos\Jav Design: desinstalar nunca los borra.
+      // Los documentos viven en Documentos\<nombre del canal>: desinstalar nunca los borra.
       deleteAppDataOnUninstall: false,
     },
     linux: {
-      icon: "icon.png",
+      icon: id.pngIcon,
       // Sin espacios: el `.desktop` y los lanzadores lo invocan por nombre.
-      executableName: "jav-design",
+      executableName: id.executableName,
       category: "Graphics",
       synopsis: "Canvas de diseño local con agentes",
       description: "Canvas de diseño local donde tú y tus agentes diseñan juntos.",
-      maintainer: PRODUCT_NAME,
-      vendor: PRODUCT_NAME,
+      maintainer: id.productName,
+      vendor: id.productName,
       target: [
         { target: "AppImage", arch: ["x64", "arm64"] },
         { target: "deb", arch: ["x64", "arm64"] },
