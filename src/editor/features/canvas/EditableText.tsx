@@ -10,7 +10,7 @@ import { matchesCommand } from "../../state/appHotkeys.ts";
 import { useEditor } from "../../state/store.ts";
 import { pushToast } from "../../state/toasts.ts";
 import { editorText, paintRuns, readSelection, writeSelection } from "./richTextDom.ts";
-import { confirmedState, editKind, reconcileConfirmed, UNCERTAIN_SAVE, nextGeneration, pinCurrent, planTextSave, sameState, TextEditHistory, type EditKind, type HistoryEntry, type TextEditPin } from "./editableTextSave.ts";
+import { acceptedBase, confirmedState, editKind, reconcileConfirmed, UNCERTAIN_SAVE, nextGeneration, pinCurrent, planTextSave, sameState, TextEditHistory, type EditKind, type HistoryEntry, type TextEditPin } from "./editableTextSave.ts";
 import css from "./EditableText.module.css";
 
 const platform = keyPlatform();
@@ -143,6 +143,8 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
   // Un resultado sin comprobar bloquea esta edición: ni lo que ya estaba en cola ni nada posterior se envía (aunque la
   // guarda lo rechazaría). Solo se sale con Esc, sin reenviar.
   const uncertain = useRef(false);
+  /** Lote aceptado al cerrar sin poder leer su resultado: solo impide enviar lo que quede (ver `acceptedBase`). */
+  const unreliable = useRef(false);
   const [latched, setLatched] = useState(false);
   const latch = () => { uncertain.current = true; setLatched(true); };
   const doSave = async (): Promise<boolean> => {
@@ -158,12 +160,13 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
       // `doc:confirm` informa una sola vez de un lote rechazado antes en este socket (p. ej. un conflicto ya avisado)
       // y limpia la marca; este lote ya fue aceptado, así que un segundo intento da la revisión de verdad.
       const confirm = () => confirmPendingEdits(target.docId).then(() => true, () => false);
-      const reached = (await confirm()) || (current() && (await confirm()));
+      const here = () => useEditor.getState().docId === target.docId;
+      const reached = (await confirm()) || (here() && (await confirm()));
       if (!current()) {
         // Aceptado con la edición ya cerrada: es la base de lo que quede por guardar (`saveDetached`).
-        const state = useEditor.getState();
-        const seen = reconcileConfirmed(reached && state.docId === target.docId ? confirmedState(state.doc, id) : null, snapshot);
-        saved.current = seen.kind === "confirmed" ? seen.state : snapshot;
+        const base = acceptedBase(reached && here() ? confirmedState(useEditor.getState().doc, id) : null, snapshot, bound);
+        saved.current = base.saved;
+        unreliable.current = !base.reliable;
         return false;
       }
       const outcome = reconcileConfirmed(reached ? confirmedState(useEditor.getState().doc, id) : null, snapshot);
@@ -233,6 +236,10 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
     const state = useEditor.getState();
     const plan = planTextSave(state.docId === docId ? state.doc : null, id, draft.current, saved.current);
     if (!plan) return;
+    if (unreliable.current) {
+      keep("No se guardó lo último que escribiste: no se pudo comprobar el cambio anterior.");
+      return;
+    }
     try {
       await sendConfirmedOps({ docId, page: pageId, intent: plan.intent, ops: plan.ops });
     } catch (err) {

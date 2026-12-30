@@ -4,7 +4,7 @@ import { blankDocument } from "../../../../src/core/library/starter.ts";
 import { validateDocument } from "../../../../src/core/model/schema.ts";
 import { textRunsKey } from "../../../../src/core/model/textRuns.ts";
 import { applyOps } from "../../../../src/core/operations/ops.ts";
-import { confirmedState, reconcileConfirmed, editKind, pinCurrent, planTextSave, TextEditHistory, HISTORY_MAX, type TextState } from "../../../../src/editor/features/canvas/editableTextSave.ts";
+import { acceptedBase, confirmedState, reconcileConfirmed, editKind, pinCurrent, planTextSave, TextEditHistory, HISTORY_MAX, type TextState } from "../../../../src/editor/features/canvas/editableTextSave.ts";
 import type { JavDocument } from "../../../../src/core/model/types.ts";
 
 const doc = (): JavDocument => {
@@ -142,4 +142,15 @@ test("solo es confirmado lo leído de la revisión alcanzada con el texto enviad
   assert.deepEqual(reconcileConfirmed(null, sent), { kind: "uncertain" });
   // Otro actor cambió el texto entre el lote y la revisión leída.
   assert.deepEqual(reconcileConfirmed({ text: "Otro", runs: undefined }, sent), { kind: "uncertain" });
+});
+
+test("aceptado con la edición cerrada: la base es lo confirmado, lo enviado o ninguna fiable", () => {
+  const sent = { text: "Hola ya", runs: undefined };
+  const seen = { text: "Hola ya", runs: [{ start: 0, end: 4, bold: true }] };
+  assert.deepEqual(acceptedBase(seen, sent, true), { saved: seen, reliable: true });
+  assert.deepEqual(acceptedBase(null, sent, false), { saved: sent, reliable: true });
+  assert.deepEqual(acceptedBase(null, sent, true), { saved: sent, reliable: false });
+  // Otro actor cambió el texto entre medias: la guarda con lo enviado lo detecta; en uno vinculado no se arriesga.
+  assert.deepEqual(acceptedBase({ text: "Ajeno", runs: undefined }, sent, false), { saved: sent, reliable: true });
+  assert.equal(acceptedBase({ text: "Ajeno", runs: undefined }, sent, true).reliable, false);
 });

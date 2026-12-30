@@ -54,6 +54,16 @@ export function reconcileConfirmed(confirmed: TextState | null, submitted: TextS
   return confirmed && confirmed.text === submitted.text ? { kind: "confirmed", state: confirmed } : { kind: "uncertain" };
 }
 
+/**
+ * Base para lo que quede por guardar cuando un lote se ACEPTÓ con la edición ya cerrada. Sin revisión que lo confirme,
+ * un texto propio vale tal como se envió (texto y tramos van explícitos y la guarda del servidor detecta cambios
+ * ajenos). En uno vinculado los tramos los decide el componente: sin leerlos no hay base fiable y no se envía más.
+ */
+export function acceptedBase(confirmed: TextState | null, submitted: TextState, bound: boolean): { saved: TextState; reliable: boolean } {
+  const seen = reconcileConfirmed(confirmed, submitted);
+  return seen.kind === "confirmed" ? { saved: seen.state, reliable: true } : { saved: submitted, reliable: !bound };
+}
+
 /** ¿Sigue vigente el destino fijado? (misma edición montada, mismo documento y página, capa en edición). */
 export function pinCurrent(pin: TextEditPin, alive: number, state: { docId: string; pageId: string; editingText: string | null }): boolean {
   return alive === pin.generation && state.docId === pin.docId && state.pageId === pin.pageId && state.editingText === pin.id;

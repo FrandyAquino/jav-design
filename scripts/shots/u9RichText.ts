@@ -400,6 +400,10 @@ export function statesU9RichText(ctx: S8Ctx): Record<string, S8State> {
         await ctx.rpc("batch", { docId, ops: [
           { op: "insert", node: { id: "x-a", type: "text", x: 40, y: 40, width: 420, fontSize: 28, color: "#7c3aed", text: "Uno" } },
           { op: "insert", node: { id: "x-b", type: "text", x: 40, y: 240, width: 420, fontSize: 28, color: "#7c3aed", text: "Dos" } },
+          { op: "insert", node: { id: "x-c", type: "frame", name: "Botón", reusable: true, x: 520, y: 40, width: 240, padding: 12, layout: "vertical", fill: "#f4f4f5", componentProps: [{ id: "label", name: "Etiqueta", type: "text", default: "Comprar" }], children: [
+            { id: "x-c-label", type: "text", fontSize: 20, color: "#111111", text: "Comprar", bind: { text: "label" } },
+          ] } },
+          { op: "insert", node: { id: "x-i", type: "instance", ref: "x-c", x: 520, y: 240 } },
           { op: "addPage", id: "x-p2", name: "Otra" },
         ], agent: "ui-shots" });
         await p.reload();
@@ -441,6 +445,33 @@ export function statesU9RichText(ctx: S8Ctx): Record<string, S8State> {
         await key(p, "Escape", "Escape", 27);
         ctx.expect(name, await until(p, `!${EDITOR}`), "Esc cierra");
         ctx.expect(name, JSON.stringify((await node("x-b")).textRuns) === JSON.stringify([{ start: 0, end: 3, bold: true }]), "⌘B mantenido aplica la negrita una vez");
+
+        // Lote aceptado cuyo resultado no se puede leer, con más texto pendiente al salir. Propio: se guarda todo.
+        // Vinculado: no hay base fiable, no se envía nada más y el texto se ofrece para copiar.
+        await p.eval(`(() => { const send = WebSocket.prototype.send; window.__xSend = send; window.__xOps = 0; WebSocket.prototype.send = function (d) {
+          if (typeof d === "string" && d.includes('"type":"doc:confirm"')) return send.call(this, JSON.stringify({ ...JSON.parse(d), docId: "no-existe" }));
+          if (typeof d === "string" && d.includes('"type":"ops"')) { window.__xOps++; setTimeout(() => send.call(this, d), 500); return; }
+          return send.call(this, d); }; })()`);
+        await type("x-a", "Base");
+        await p.eval(select(0, 2));
+        await key(p, "b", "KeyB", 66, undefined, META);
+        await p.eval(select(4, 4));
+        await p.send("Input.insertText", { text: " y más" });
+        await click(await at("x-a", 90));
+        ctx.expect(name, await saved("x-a", "Base y más"), "sin lectura de vuelta, un texto propio se guarda entero");
+        await p.eval("window.__xOps = 0");
+        await type("x-i/x-c-label", "Pagar");
+        await p.eval(`(${EDITOR})?.blur()`);
+        await p.eval(select(5, 5));
+        await p.eval(`(${EDITOR})?.focus()`);
+        await p.eval(select(5, 5));
+        await p.send("Input.insertText", { text: " ya" });
+        await click(await at("x-a", 90));
+        ctx.expect(name, await until(p, `!!document.querySelector('[role="region"][aria-label="Avisos"]')?.textContent?.includes('No se guardó lo último que escribiste')`), "vinculado: se avisa y se ofrece copiar");
+        ctx.expect(name, (await p.eval<number>("window.__xOps")) === 1, "sin enviar un segundo lote");
+        ctx.expect(name, JSON.stringify((await node("x-i")).propValues) === JSON.stringify({ label: "Pagar" }), "queda lo aceptado");
+        await p.eval(`WebSocket.prototype.send = window.__xSend`);
+        await p.eval(`document.querySelector('[role="region"][aria-label="Avisos"] button[aria-label]')?.click()`);
 
         // Conflicto al salir con un clic: no se pisa lo ajeno y el texto se ofrece para copiar.
         await type("x-b", "Mi versión");
