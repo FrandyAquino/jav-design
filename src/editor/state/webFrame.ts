@@ -11,7 +11,7 @@ import { addressIntent } from "../../core/web/captureSearch.ts";
 import { isWebDevice, type WebDevice } from "../../core/web/devices.ts";
 import { WebUrlError, browserTabProblem, normalizeUrlInput, parseWebUrl } from "../../core/web/urlPolicy.ts";
 import { importWeb, sendConfirmedOps, sendOps, WebImportCanceled } from "../services/net.ts";
-import { getCapture, takeCapture, type CaptureState } from "./capture.ts";
+import { captureSourceBlocked, getCapture, subscribeCapture, takeCapture, type CaptureState } from "./capture.ts";
 import { presentFrame } from "./presentation.ts";
 import { rootBoxes } from "../lib/canvasMount.ts";
 import { pageRoots } from "../lib/doc.ts";
@@ -284,20 +284,65 @@ export function confirmedFrameUrl(live: Pick<WebLive, "navigation"> | null | und
 export const WEB_FRAME_EXIT_MS = 8000;
 export const WEB_FRAME_SNAPSHOT_FAILED = "No se pudo guardar la imagen de la web en el frame";
 export const WEB_FRAME_SNAPSHOT_UNCERTAIN = "Todavía no se sabe si la imagen se guardó en el frame";
+/** Espera máxima a que la página termine de asentarse tras navegar antes de sacar la imagen. */
+export const WEB_FRAME_SETTLE_MS = 5000;
+export const WEB_FRAME_SNAPSHOT_UNSETTLED = "La página seguía cargando: el frame conserva la imagen anterior";
 
-/** ¿Puede la vista integrada sacar ahora una imagen de lo visible, y es la página de esta apertura? */
-function canSnapshot(live: WebLive): boolean {
-  const c = getCapture();
-  return c.host === "canvas" && c.embedded && c.browser === "open" && !!c.url && c.phase === "idle" && !c.navigating && !c.loading && !c.loadError && !c.devtools && webLivePageReady(live, c);
+/** ¿Enseña la vista integrada la página de esta apertura, sin error ni DevTools? (puede estar aún asentándose) */
+function liveViewOf(live: WebLive, c: CaptureState): boolean {
+  return c.host === "canvas" && c.embedded && c.browser === "open" && !!c.url && !c.loadError && !c.devtools && webLivePageReady(live, c);
+}
+
+/**
+ * ¿Puede sacar ahora una imagen de lo visible? Las mismas condiciones de `takeCapture`: tras navegar (un enlace, una
+ * ruta de la app) la página pasa un momento por `loading`/`settling` y la toma se rechazaría.
+ */
+export function webFrameSnapshotReady(live: WebLive, c: CaptureState = getCapture()): boolean {
+  return liveViewOf(live, c) && c.phase === "idle" && !c.uncertain && !c.picking && !c.parenting && !captureSourceBlocked(c);
+}
+
+/** ¿La vista es de esta apertura pero todavía no se puede capturar (cargando, asentándose u otra toma en curso)? */
+export function webFrameSnapshotPending(live: WebLive, c: CaptureState = getCapture()): boolean {
+  return liveViewOf(live, c) && !webFrameSnapshotReady(live, c);
+}
+
+const canSnapshot = (live: WebLive) => webFrameSnapshotReady(live) || webFrameSnapshotPending(live);
+
+/** Espera (como mucho `ms`) a que la vista se pueda capturar. false si deja de ser de esta apertura o se agota. */
+function waitSnapshotReady(live: WebLive, ms: number): Promise<boolean> {
+  if (webFrameSnapshotReady(live)) return Promise.resolve(true);
+  return new Promise<boolean>((resolve) => {
+    const finish = (ok: boolean) => {
+      clearTimeout(timer);
+      unsubscribe();
+      resolve(ok);
+    };
+    const check = () => {
+      const current = useWebFrame.getState().live;
+      if (current?.generation !== live.generation) return finish(false);
+      if (webFrameSnapshotReady(live)) return finish(true);
+      if (!webFrameSnapshotPending(live)) finish(false);
+    };
+    const timer = setTimeout(() => finish(false), ms);
+    const unsubscribe = subscribeCapture(check);
+  });
 }
 
 /**
  * «Captura» (barra) y salir del modo vivo: la imagen de lo visible pasa a ser el relleno del frame (un lote, un ⌘Z),
  * así el frame enseña la web sin cargar nada. Resuelve true si se guardó; un fallo se dice con un aviso.
  */
-export function snapshotWebFrame(owner: WebLive): Promise<boolean> {
-  const s = useEditor.getState();
-  if (s.docId !== owner.docId || s.pageId !== owner.pageId || !canSnapshot(owner)) return Promise.resolve(false);
+export async function snapshotWebFrame(owner: WebLive): Promise<boolean> {
+  const same = () => {
+    const s = useEditor.getState();
+    return s.docId === owner.docId && s.pageId === owner.pageId;
+  };
+  if (!same() || !canSnapshot(owner)) return false;
+  if (!(await waitSnapshotReady(owner, WEB_FRAME_SETTLE_MS))) {
+    if (same() && useWebFrame.getState().live?.generation === owner.generation) pushToast({ message: WEB_FRAME_SNAPSHOT_UNSETTLED, tone: "info", actions: [], duration: 5000, group: WEB_FRAME_TOAST_GROUP });
+    return false;
+  }
+  if (!same()) return false;
   return new Promise<boolean>((resolve) => {
     let done = false;
     const finish = (ok: boolean, late = false) => {
@@ -355,6 +400,20 @@ export function isWebFrameRoot(id: string): boolean {
 }
 
 export const WEB_FRAME_LAYERS_NO_SESSION = "Importada desde la dirección del frame, sin tu sesión";
+export const WEB_FRAME_LAYERS_BUSY = "Espera a que la web termine de cargar para convertirla en capas";
+
+/**
+ * Con este frame vivo, ¿por qué no se puede convertir ahora (cargando, navegando, capturando, DevTools, saliendo, en
+ * otra página)? null si se puede o si el frame no está vivo (entonces va por la importación aislada).
+ */
+export function webLayersBusy(id: string): string | null {
+  const live = useWebFrame.getState().live;
+  if (!live || live.rootId !== id) return null;
+  const s = useEditor.getState();
+  if (live.exiting || s.docId !== live.docId || s.pageId !== live.pageId || !canSnapshot(live)) return WEB_FRAME_LAYERS_BUSY;
+  return null;
+}
+
 /** Plazo máximo con «Convirtiendo…» en la toma desde la web viva. */
 export const WEB_FRAME_LAYERS_MS = 30_000;
 export const WEB_FRAME_LAYERS_HINT = "Para convertir justo lo que ves (con sesión iniciada), abre la web con «Interactuar» y pulsa «Capas».";
@@ -375,7 +434,13 @@ export function reproduceWebFrame(id: string): boolean {
     return false;
   }
   const live = useWebFrame.getState().live;
-  if (live && live.rootId === id && !live.exiting && s.docId === live.docId && s.pageId === live.pageId && canSnapshot(live)) {
+  // Con este frame vivo nunca se cae a la importación aislada: daría la página sin sesión o una ruta anterior.
+  const busy = webLayersBusy(id);
+  if (busy) {
+    pushToast({ message: busy, tone: "info", actions: [], duration: 4000, group: WEB_FRAME_TOAST_GROUP });
+    return false;
+  }
+  if (live && live.rootId === id) {
     useWebFrame.setState({ importing: id });
     // Una toma incierta se reconcilia en el lateral sin cerrar su espera: el botón no queda bloqueado más del plazo.
     let timer: ReturnType<typeof setTimeout> | undefined;

@@ -654,6 +654,8 @@ type Attempt = {
   fillFrame?: string;
   /** `id`: la raíz insertada o rellenada, cuando se guardó. */
   settled?: (ok: boolean, id?: string) => void;
+  /** «Capas» del frame web: capas editables aunque el lateral prefiera imagen; lo hereda el panel de su propuesta. */
+  layers?: boolean;
 };
 let attempt: Attempt | null = null;
 let navSequence = 0;
@@ -915,11 +917,14 @@ export function takeCapture(region = state.region, pane?: number, frame?: { fill
   const target = { docId: editor.docId, pageId: editor.pageId };
   if (frame && (region !== "viewport" || pane !== undefined || !state.embedded)) return false;
   if (frame && opts?.layers) return false;
-  const settled = frame?.settled ?? opts?.settled;
-  const current: Attempt = { operationId: crypto.randomUUID(), target, ...(frame ? { fillFrame: frame.fillFrame } : {}), ...(settled ? { settled } : {}) };
+  // Elegir un panel de la propuesta es otra toma de la misma petición: conserva sus capas y su desenlace.
+  const inherited = pane !== undefined ? proposalAttempt : null;
+  const layers = !!(opts?.layers ?? inherited?.layers);
+  const settled = frame?.settled ?? opts?.settled ?? inherited?.settled;
+  const current: Attempt = { operationId: crypto.randomUUID(), target, ...(frame ? { fillFrame: frame.fillFrame } : {}), ...(settled ? { settled } : {}), ...(layers ? { layers } : {}) };
   // Un frame web siempre «Como imagen», solo en esta toma: la preferencia del lateral no cambia. «Capas» del frame
   // web vivo fuerza capas editables, también solo en esta toma.
-  const imageOutput = !opts?.layers && (!!frame || (state.output === "image" && state.embedded && pane === undefined));
+  const imageOutput = !layers && (!!frame || (state.output === "image" && state.embedded && pane === undefined));
   const handle = captureClient.take({
     operationId: current.operationId, expectedGeneration: state.readiness?.generation,
     expectedDocId: target.docId, expectedPageId: target.pageId, region,
@@ -936,7 +941,7 @@ export function takeCapture(region = state.region, pane?: number, frame?: { fill
   }
   if (proposalId) clearPageProposal();
   // La región es parámetro de la toma; solo las del lateral la recuerdan (un frame web no cambia «Lo visible»).
-  if (!frame && !opts?.layers) dispatch({ type: "field", region });
+  if (!frame && !layers) dispatch({ type: "field", region });
   job = handle;
   attempt = current;
   dispatch({ type: "take", target, now: Date.now(), ...(frame ? { immediate: true } : {}) });
@@ -1013,6 +1018,7 @@ function closePageProposal(reason: "manual" | "expired" | "stale", notifyServer 
   if (!proposal) return;
   clearPageProposal();
   if (notifyServer) void captureClient.decidePage(proposal.id, false).promise.catch(() => {});
+  current?.settled?.(false);
   if (reason === "expired") dispatch({ type: "failed", error: CAPTURE_PROPOSAL_EXPIRED, code: "timeout", target: current?.target });
   else if (reason === "stale") dispatch({ type: "failed", error: CAPTURE_PROPOSAL_STALE, code: "stale", stale: true });
 }
