@@ -206,4 +206,3 @@ export function runInstall(channel: DesktopChannel, artifact: string, dest: stri
     releaseLock(plan.lock, pid);
   }
 }
-
