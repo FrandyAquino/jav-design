@@ -282,3 +282,7 @@ U10 followup PR35 fusionado concinco checksverdes, reviewestática clara y6750su
 U12 b152ab54dd6b4e7053131ca71249ed3923ac8532 restaura fixturelegacy byteidénticoalbase (padre diffvacío confirmado), preserva altvacío legado sininferirnombre y distinguemodelo/UI unset/decorativa; raíces/props/variantes semánticas incluidas. Autor474focalizadas/types/lint163/build/bundle668949/consumercompile/4browser. Padre inspecciona darknarrowwarning. PR36 actualizado; revisiónfresh en curso, suiteencola trasU11.
 
 U11 ebd0963 sesión84762exit0:6709/6709cero fallos/omisiones/cancelaciones222,58s (`/tmp/jav-product-14-u11-final-full.log`). PR34 conflictingtrasU10guard; autor mergeactualintegration sinrebase/force preservandoambasvalidaciones, gates/browser/mergehead nuevo requeriráreview/suite. U12b152ab54 suiteexacta fijainiciada `/tmp/jav-product-14-u12-release-*`, revisiónindependiente sigueactiva.
+
+U12 reviewb152ab54 requiere3fixes: instanceroot guarda semantic/alt pero resolverlosignora, raícescomponentReact enlazadas permiten anchornested, avisoscontradicen prioridad efectiva y omiten enlacenameless.111focalizadas/types/consumer/frozenfixture correctos. Autorplan listo, sineditar durante suite56580.
+
+U11 merge6cd102ca738861ccf38443726dd73c234f83e6d7 padres ebd0963/5912e936. Conflicto soloops.ts imports+guard, autorconserva ambosvalidadores.1158focalizadas/types/lint163/build/bundle/36browser pasan, reviewermerge fresco activo, suiteencola trasU12.
