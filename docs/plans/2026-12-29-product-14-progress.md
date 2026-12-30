@@ -314,3 +314,5 @@ U12 bbee8df60d9d2f59f4102687bebe509eba42a308 corrige swapalias bajoenlace(congel
 U12 reviewer bbee8df119focalizadasconfreeze/types reporta3bloqueos: swapcongelado pierde valorinstancia(no-default), CodeConnect ignora metadata sinaviso, expansióndepthtruncada no-null da falso sinnombre. Autorcorrige sinfullsuite/freeze; preferir preservaciónselección callsiteexpandido ydisclosure honesta CodeConnect/unknowntruncation. Stopautorizado si exige rediseñomayor; no aceptarparcialcomocompleto.
 
 U14 8e81412e3a79340bbfded13bd9140569c487506a corrigepersistUTF8+roundtrip, fingerprintdesignComponentsnested, notices/focus yformato trasACK. Autor34focalizadas/types/lint163/build/bundle669267/browserexactformat+teclado/error/stale, padreinspeccionafocusdark. Reviewerfresh activo, PR37mergeable; fullsuite trasreview.
+
+U14 review8e8141234focalizadasconfreeze/types confirma3fixesprevios peroP2 ACKtardío ejecutaonFormat trasunmount/cambiodestino oelecciónmanualposterior. Autorcorrigecontinuaciónligadaalciclo/destino/generación ypruebasACKdemorado; nofullsuite hasta reviewclaro.
