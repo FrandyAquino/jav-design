@@ -10,15 +10,16 @@ const ScopeSchema = z.object({
 
 /** Audit has no write capability; critics and ordinary readers share the exact analysis. */
 export function createAuditRpc({ store, docId }: {
-  store: Pick<DocStore, "get">;
+  store: Pick<DocStore, "getVersioned">;
   docId: (params: Record<string, unknown>) => string;
 }) {
   return {
-    async auditDesign(params: Record<string, unknown> & { [DELIVERY_REPLAY]?: DeliveryReplay }) {
+    async auditDesign(params: Record<string, unknown> & { [DELIVERY_REPLAY]?: DeliveryReplay }): Promise<DesignAudit & { revision?: string }> {
       const scope = ScopeSchema.parse({ page: params.page, ids: params.ids });
-      const doc = await store.get(docId(params));
+      // Documento y revisión del mismo instante: el editor solo acredita «actual» si coincide con la que confirmó.
+      const { doc, revision } = await store.getVersioned(docId(params));
       const reused = params[DELIVERY_REPLAY]?.() as DesignAudit | undefined;
-      return reused ?? auditDesign(doc, scope);
+      return reused ?? { ...auditDesign(doc, scope), revision };
     },
   };
 }

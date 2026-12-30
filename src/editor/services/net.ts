@@ -253,6 +253,24 @@ export async function confirmPendingEdits(docId: string): Promise<void> {
   }
 }
 
+/** Secuencia del documento ya aplicada en este editor, o null si no está sincronizado. */
+export const documentSequence = (): number | null => hasSynchronizedDocument() ? documentRevision : null;
+
+/**
+ * Revisión del servidor que este editor ya tiene aplicada, tras confirmar sus ediciones enviadas.
+ * Rechaza si el editor aún no alcanzó esa secuencia: no hay revisión común que acreditar.
+ */
+export async function confirmDocumentRevision(docId: string): Promise<{ revision: string; sequence: number }> {
+  const ws = socket;
+  const { revision, sequence } = await request<{ revision: string; sequence: number }>("doc:confirm", { docId }, {
+    timeoutMs: 15_000, offline: () => new Error(OFFLINE), lost: () => new Error(OFFLINE), late: () => new Error(LATE),
+  });
+  if (ws !== socket || awaitingSnapshot || useEditor.getState().docId !== docId || documentRevision !== sequence) {
+    throw new Error("El documento cambió mientras se confirmaba su revisión. Vuelve a intentarlo.");
+  }
+  return { revision, sequence };
+}
+
 function send(message: { type: string; [key: string]: unknown }) {
   noteDocumentEdit(message.type, message as Record<string, unknown>);
   if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
