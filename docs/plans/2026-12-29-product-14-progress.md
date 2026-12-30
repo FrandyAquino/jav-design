@@ -258,3 +258,7 @@ Integración e37a277a sesión82859 exit1:6730total/6729pass/1fail/0skip262,51s (
 U11 f3f6b060 PR34 draft:288focalizadas y13browser reportados, captura histórico/huérfano oscuroestrecho inspeccionada. Revisión independiente30focalizadas/types encuentra tres P2: freshness tras refresh fallido, remap addVariantOps, retirada humana individual ausente. Opus corrige los tres; no merge.
 
 U6 PR31 fusionado con cinco checks verdes, reviewclara y6634suite exact61746310; merge36453478. Integración completa se repetirá sin cambios a tests ni presupuestos.
+
+Integración e4321dbb sesión75533 exit0:6749/6749, cero fallos/omisiones/cancelaciones,252,46s. Build/types/lint163/bundle668755 aprobados (`/tmp/jav-product-14-post-u6-*`); no cambios a tests/plazos tras fallo anterior.
+
+U11 correcciones7802ed4dad3e0d0696fca442cdd7e41bdf17f689: freshness ligado al snapshot, remap variantes, retirada humana currentcheck. Autor629focalizadas/25browser/gates; captura refreshfallido inspeccionada. PR34 actualizado; revisor nuevo y suitefinal en curso. U10 seguimiento pequeño enOpus comprueba contrato frame-only de importReceipt en update/equivalentes; no tocar UI ni ampliar alcance.
