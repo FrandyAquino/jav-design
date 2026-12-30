@@ -3,7 +3,7 @@
  * El script `install-desktop.ts` ejecuta los pasos; aquí solo se decide qué se toca y en qué orden.
  */
 import { randomUUID } from "node:crypto";
-import { closeSync, linkSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeSync } from "node:fs";
+import { closeSync, constants, fstatSync, linkSync, lstatSync, openSync, readFileSync, readSync, realpathSync, renameSync, rmSync, writeSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { channelFromArgs, channelIdentity, withoutChannel, type DesktopChannel } from "../desktop/channel.ts";
 import type { NativeProcessRow } from "./sprint15/nativeProcesses.ts";
@@ -122,7 +122,7 @@ function canonicalPlan(channel: DesktopChannel, dest: string, attempt: string) {
   const plan = installPlan(channel, real, attempt);
   const app = `${plan.productName}.app`;
   return {
-    ...plan, dest: real, attempt,
+    ...plan, dest: real, attempt, channel,
     lock: join(real, `.${app}.install-lock`),
     record: join(real, `.${app}.install-txn.json`),
     trash: (n: number) => join(real, `.${app}.trash-${attempt}-${n}`),
@@ -182,24 +182,58 @@ interface TxnRecord {
   ids: { target: DirIdentity | null; staging: DirIdentity | null };
 }
 
+/** Id de intento: `<ms>-<pid>-<8 hex>`. Las rutas se derivan de él; el registro nunca guarda rutas. */
+export const ATTEMPT_RE = /^\d{13}-\d{1,10}-[0-9a-f]{8}$/;
+const RECORD_MAX_BYTES = 2048;
+const DIGITS = /^\d{1,30}$/;
+
 function writeRecord(plan: Plan, r: TxnRecord) {
-  writeAtomic(plan.record, JSON.stringify({ ...r, ids: { target: enc(r.ids.target), staging: enc(r.ids.staging) } }), plan.attempt, false);
+  writeAtomic(plan.record, JSON.stringify({ v: 1, attempt: r.attempt, phase: r.phase, ids: { target: enc(r.ids.target), staging: enc(r.ids.staging) } }), plan.attempt, false);
 }
 
-function readRecord(plan: Plan): TxnRecord | "invalid" | null {
-  const s = lstatOrNull(plan.record);
-  if (!s) return null;
+function strictIdentity(v: unknown): DirIdentity | null | "invalid" {
+  if (v === null) return null;
+  if (!v || typeof v !== "object" || Array.isArray(v)) return "invalid";
+  const o = v as Record<string, unknown>;
+  if (Object.keys(o).sort().join() !== "birthtimeNs,dev,ino" || ![o.dev, o.ino, o.birthtimeNs].every((x) => typeof x === "string" && DIGITS.test(x))) return "invalid";
+  return dec(o) ?? "invalid";
+}
+
+/**
+ * Lee el registro sin seguir enlaces: archivo normal de este usuario, sin escritura para otros, ≤ 2 KiB y con campos
+ * exactos. Las rutas de destino, copia y versión anterior se derivan del canal, el destino canónico y el id.
+ * Devuelve `null` si no hay registro y `{ problem }` si existe pero no es fiable (no se toca nada).
+ */
+function readRecord(plan: Plan): TxnRecord | { problem: string } | null {
+  let fd: number;
+  try { fd = openSync(plan.record, constants.O_RDONLY | constants.O_NOFOLLOW); }
+  catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") return null;
+    return { problem: code === "ELOOP" ? "es un enlace simbólico" : `no se puede leer (${code})` };
+  }
   try {
-    if (!s.isFile() || s.size > 8192) return "invalid";
-    const v = JSON.parse(readFileSync(plan.record, "utf8")) as Record<string, unknown>;
-    const ids = v.ids as { target?: unknown; staging?: unknown } | undefined;
-    const paths = [v.target, v.previous, v.staging];
-    // Solo rutas dentro de este destino y con los nombres de este canal.
-    if (typeof v.attempt !== "string" || (v.phase !== "staging" && v.phase !== "ready") || v.target !== plan.target ||
-        !paths.every((x) => typeof x === "string" && x.startsWith(`${plan.dest}/.${plan.productName}.app.`) || x === plan.target)) return "invalid";
-    return { attempt: v.attempt, phase: v.phase, target: plan.target, previous: v.previous as string, staging: v.staging as string,
-      ids: { target: dec(ids?.target), staging: dec(ids?.staging) } };
-  } catch { return "invalid"; }
+    const s = fstatSync(fd);
+    if (!s.isFile()) return { problem: "no es un archivo normal" };
+    if (process.getuid && s.uid !== process.getuid()) return { problem: `es de otro usuario (uid ${s.uid})` };
+    if ((s.mode & 0o022) !== 0) return { problem: `otros pueden escribirlo (permisos ${(s.mode & 0o777).toString(8)})` };
+    if (s.size > RECORD_MAX_BYTES) return { problem: `es demasiado grande (${s.size} bytes)` };
+    const buffer = Buffer.alloc(s.size);
+    readSync(fd, buffer, 0, s.size, 0);
+    let v: unknown;
+    try { v = JSON.parse(buffer.toString("utf8")); } catch { return { problem: "no es JSON válido" }; }
+    const o = v as Record<string, unknown>;
+    if (!o || typeof o !== "object" || Array.isArray(o) || Object.keys(o).sort().join() !== "attempt,ids,phase,v" || o.v !== 1) return { problem: "sus campos no son los esperados" };
+    if (typeof o.attempt !== "string" || !ATTEMPT_RE.test(o.attempt)) return { problem: "el id de intento no es válido" };
+    if (o.phase !== "staging" && o.phase !== "ready") return { problem: "la fase no es válida" };
+    const ids = o.ids as Record<string, unknown> | null;
+    if (!ids || typeof ids !== "object" || Array.isArray(ids) || Object.keys(ids).sort().join() !== "staging,target") return { problem: "las huellas no son válidas" };
+    const target = strictIdentity(ids.target);
+    const staging = strictIdentity(ids.staging);
+    if (target === "invalid" || staging === "invalid" || (o.phase === "ready" && !staging)) return { problem: "las huellas no son válidas" };
+    const derived = installPlan(plan.channel, plan.dest, o.attempt);
+    return { attempt: o.attempt, phase: o.phase, target: plan.target, previous: derived.previous, staging: derived.staging, ids: { target, staging } };
+  } finally { closeSync(fd); }
 }
 
 /**
@@ -227,7 +261,10 @@ export function recoverInstall(channel: DesktopChannel, dest: string, attempt = 
   const ambiguous: string[] = [];
   const r = readRecord(plan);
   if (r === null) return { done, ambiguous };
-  if (r === "invalid") throw new Error(`El registro de instalación ${plan.record} no es válido. Revísalo y bórralo a mano.`);
+  if ("problem" in r) {
+    throw new Error(`El registro de instalación ${plan.record} ${r.problem}; no se tocó nada. Comprueba que es tuyo y qué ` +
+      `carpetas «.${plan.productName}.app.*» hay junto a él; restaura o borra a mano lo que corresponda y después borra el registro.`);
+  }
   const target = identityOf(plan.target);
   const previous = identityOf(r.previous);
   const staging = identityOf(r.staging);
@@ -260,7 +297,7 @@ export function recoverInstall(channel: DesktopChannel, dest: string, attempt = 
 /** Instala `artifact` en `dest` para `channel`. Devuelve si reemplazó una versión anterior y lo recuperado. */
 export function runInstall(channel: DesktopChannel, artifact: string, dest: string, expectedHash: string, deps: InstallDeps) {
   const pid = deps.pid ?? process.pid;
-  const plan = canonicalPlan(channel, dest, `${Date.now()}-${pid}-${randomUUID().slice(0, 8)}`);
+  const plan = canonicalPlan(channel, dest, `${Date.now()}-${pid}-${randomUUID().replace(/-/g, "").slice(0, 8)}`);
   const step = deps.step ?? (() => {});
   acquireLock(plan, pid, deps.alive ?? isAlive);
   const notes: string[] = [];
@@ -309,7 +346,7 @@ export function runInstall(channel: DesktopChannel, artifact: string, dest: stri
     // La copia temporal, si sigue ahí, solo se retira si es la registrada de este intento.
     if (recordWritten) {
       const r = readRecord(plan);
-      if (r && r !== "invalid" && r.attempt === plan.attempt) {
+      if (r && !("problem" in r) && r.attempt === plan.attempt) {
         if (r.ids.staging) deleteOwned(plan, plan.staging, r.ids.staging, notes, 3);
         if (!lstatOrNull(plan.staging) && (lstatOrNull(plan.target) || !r.ids.target)) rmSync(plan.record, { force: true });
       }
@@ -317,3 +354,18 @@ export function runInstall(channel: DesktopChannel, artifact: string, dest: stri
     releaseLock(plan);
   }
 }
+
+/**
+ * Una producción instalada sin canal en su identidad es anterior a Nightly: no conoce el puerto 4583 ni el puerto
+ * publicado por Nightly (limitación documentada en sprint-07-distribution.md hasta actualizarla).
+ */
+export function productionNotice(channel: DesktopChannel, dest: string): string | null {
+  if (channel !== "nightly") return null;
+  const file = join(dest, `${channelIdentity("production").productName}.app`, "Contents", "Resources", "build-identity.json");
+  if (!lstatOrNull(file)) return null;
+  try {
+    if ((JSON.parse(readFileSync(file, "utf8")) as { channel?: unknown }).channel !== undefined) return null;
+  } catch { /* identidad ilegible: también es anterior */ }
+  return "Aviso: la versión de producción instalada es anterior a los canales y no bloquea el puerto de Nightly al importar o capturar una web. Actualízala para cerrar ese hueco.";
+}
+

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { installOptions, installPlan, recoverInstall, runInstall, receiptProblem, runningInstalled, sameDir } from "../../scripts/desktopInstall.ts";
@@ -185,5 +185,63 @@ test("recuperación con algo que no coincide con el registro: se detiene, lo nom
     const before = readdirSync(dest).sort();
     assert.throws(() => recoverInstall("nightly", dest), /ambiguo; no se tocó nada\. Revisa: .*previous-/);
     assert.deepEqual(readdirSync(dest).sort(), before);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("registro de transacción ajeno o malformado: no se toca nada, se nombra el archivo y se explica qué revisar", () => {
+  const { root, dest } = fixture();
+  try {
+    const record = join(realpathSync(dest), `.${APP}.install-txn.json`);
+    const ok = { target: { dev: "1", ino: "2", birthtimeNs: "3" }, staging: { dev: "1", ino: "4", birthtimeNs: "5" } };
+    const good = { v: 1, attempt: "1798593787359-123-0a1b2c3d", phase: "ready", ids: ok };
+    // Una carpeta ajena que un registro con rutas podría intentar borrar.
+    mkdirSync(join(root, "ajena"));
+    const cases: [string, string | object, number?][] = [
+      ["rutas a otras carpetas", { ...good, staging: join(root, "ajena"), previous: join(root, "ajena") }],
+      ["`..` en el id", { ...good, attempt: "../../ajena" }],
+      ["alias del destino en el id", { ...good, attempt: `1798593787359-123-0a1b2c3d/../../${APP}` }],
+      ["huella malformada", { ...good, ids: { target: { dev: "1", ino: "x", birthtimeNs: "3" }, staging: ok.staging } }],
+      ["huella con campos de más", { ...good, ids: { target: { ...ok.target, path: "/" }, staging: ok.staging } }],
+      ["fase ready sin copia", { ...good, ids: { target: ok.target, staging: null } }],
+      ["campos de más", { ...good, extra: 1 }],
+      ["JSON roto", "{"],
+      ["demasiado grande", JSON.stringify({ ...good, pad: "x".repeat(4096) })],
+      ["escribible por otros", good, 0o666],
+    ];
+    const before = () => readdirSync(dest).sort().join() + readdirSync(root).sort().join();
+    for (const [name, content, mode] of cases) {
+      writeFileSync(record, typeof content === "string" ? content : JSON.stringify(content), { mode: 0o600 });
+      if (mode) chmodSync(record, mode);
+      const snapshot = before();
+      assert.throws(() => recoverInstall("nightly", dest), (e: Error) => e.message.includes(record) && /no se tocó nada\. Comprueba/.test(e.message), name);
+      assert.equal(before(), snapshot, `${name}: nada cambió`);
+      assert.ok(existsSync(join(root, "ajena")), name);
+      assert.equal(version(dest), "anterior", name);
+      rmSync(record);
+    }
+    // Registro que es un enlace simbólico (aunque apunte a un registro válido): no se sigue.
+    writeFileSync(join(root, "valido.json"), JSON.stringify(good), { mode: 0o600 });
+    symlinkSync(join(root, "valido.json"), record);
+    assert.throws(() => recoverInstall("nightly", dest), /enlace simbólico; no se tocó nada/);
+    rmSync(record);
+    // Un registro bien formado de un intento propio: las rutas se derivan del id y del destino canónico.
+    writeFileSync(record, JSON.stringify({ ...good, phase: "staging", ids: { target: null, staging: null } }), { mode: 0o600 });
+    assert.deepEqual(recoverInstall("nightly", dest), { done: [], ambiguous: [] });
+    assert.ok(!existsSync(record));
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("aviso al instalar Nightly junto a una producción anterior a los canales", async () => {
+  const { productionNotice } = await import("../../scripts/desktopInstall.ts");
+  const root = mkdtempSync(join(tmpdir(), "jav-aviso-"));
+  try {
+    assert.equal(productionNotice("nightly", root), null, "sin producción instalada");
+    const resources = join(root, "Jav Design.app", "Contents", "Resources");
+    mkdirSync(resources, { recursive: true });
+    writeFileSync(join(resources, "build-identity.json"), JSON.stringify({ schema: 1, buildId: "x" }));
+    assert.match(productionNotice("nightly", root)!, /anterior a los canales/);
+    assert.equal(productionNotice("production", root), null);
+    writeFileSync(join(resources, "build-identity.json"), JSON.stringify({ schema: 1, channel: "production" }));
+    assert.equal(productionNotice("nightly", root), null);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

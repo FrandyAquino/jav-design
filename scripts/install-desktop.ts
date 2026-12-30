@@ -13,7 +13,7 @@ import { join, resolve } from "node:path";
 import { channelIdentity } from "../desktop/channel.ts";
 import { unpackedDir } from "./desktop-config.ts";
 import { hashTree, manifestChannel, readBuildManifest } from "./desktopBuild.ts";
-import { installOptions, receiptProblem, runInstall, runningInstalled } from "./desktopInstall.ts";
+import { installOptions, productionNotice, receiptProblem, runInstall, runningInstalled } from "./desktopInstall.ts";
 import { desktopProcesses } from "./desktopRebuild.ts";
 
 function main() {
@@ -47,7 +47,11 @@ function main() {
     hash: hashTree,
     running: (target) => runningInstalled(desktopProcesses(), target).length > 0,
   });
-  console.log(JSON.stringify({ channel: options.channel, installed: result.target, buildId: manifest.buildId, commit: manifest.commit, artifactHash, signingVerified: true, replacedPrevious: result.replacedPrevious, recovered: result.recovered }, null, 2));
+  console.log(JSON.stringify({ channel: options.channel, installed: result.target, buildId: manifest.buildId, commit: manifest.commit, artifactHash, signingVerified: true, replacedPrevious: result.replacedPrevious, recovered: result.recovered, review: result.review }, null, 2));
+  // Restos que se conservaron porque no eran de esta instalación o no se pudieron identificar: la persona decide.
+  for (const note of result.review) console.warn(`Revisa: ${note}`);
+  const notice = productionNotice(options.channel, options.dest);
+  if (notice) console.warn(notice);
 }
 
 try { main(); } catch (error) { console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 1; }
