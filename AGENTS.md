@@ -258,7 +258,7 @@ Vista de captura integrada (spec 066 · D13, C9): `desktop/captureView.ts` + `ca
 | Sprint 9 | Prototipos, motion, estados interactivos (040–042) | `docs/sprints/sprint-09-prototypes-motion-states.md` |
 | Sprint 10 | Breakpoints, sitio estático, código en el canvas (043–045) | `docs/sprints/sprint-10-responsive-site-code.md` |
 | Sprint 11 | Handoff: panel Dev, comparar versiones, tokens, Code Connect (047–049) | `docs/sprints/sprint-11-handoff.md` |
-| Sprint 12 | Comentarios, auditoría, guía de marca, variantes de formato/idioma (050–053) | `docs/sprints/sprint-12-ai.md` |
+| Sprint 12 | Comentarios, auditoría, guía de marca, variantes de formato/idioma (050–053), escenarios de contenido locales (U8, `expectedText` + `expectedScope`) | `docs/sprints/sprint-12-ai.md` |
 | Sprint 13 | Presencia humana, ramas, plugins, analíticas de compartir (054–057) | `docs/sprints/sprint-13-collab.md` |
 | Sprint 14 | Tablas, gráficos, texto en trazado, minimapa (058–061) | `docs/sprints/sprint-14-editor-plus.md` |
 | Sprint 15 | Registries shadcn | `docs/sprints/sprint-15-registries.md` |

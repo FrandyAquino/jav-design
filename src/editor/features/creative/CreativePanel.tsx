@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { locate } from "../../../core/model/tree.ts";
 import type { ChatAttachment } from "../../../core/agents/chat.ts";
 import type { JavStyle } from "../../../core/library/styles/types.ts";
@@ -13,9 +13,11 @@ import type { DesignAudit } from "../../../core/agents/designAudit.ts";
 import { AuditResults } from "./AuditResults.tsx";
 import { acceptAudit, createEnvelope, recallAudit, rememberAudit, resolveTarget, type AuditSession } from "./auditNavigation.ts";
 
+// Diferida: los escenarios solo se descargan al abrir su pestaña.
+const ScenariosTab = lazy(() => import("./scenarios/ScenariosTab.tsx"));
 const field = "w-full min-w-0 rounded-md border border-line bg-field px-3 py-2 text-sm text-fg";
 const button = "rounded-md bg-accent px-3 py-2 text-sm font-medium text-white disabled:opacity-40";
-const tabs = [["comments", "Comentarios"], ["sketch", "Boceto"], ["audit", "Auditoría"], ["brand", "Marca"], ["content", "Contenido"], ["formats", "Formatos e idiomas"]] as const;
+const tabs = [["comments", "Comentarios"], ["sketch", "Boceto"], ["audit", "Auditoría"], ["brand", "Marca"], ["content", "Contenido"], ["scenarios", "Escenarios"], ["formats", "Formatos e idiomas"]] as const;
 export type Tab = typeof tabs[number][0];
 interface Copies { copies: { id: string; name: string; language?: string; format?: string }[]; warnings: string[] }
 
@@ -162,6 +164,7 @@ export function CreativePanel({ docId, pageId, close, initialTab, reopen }: { do
           <div className="flex flex-wrap gap-2"><button type="button" disabled={busy || !connected} className={button} onClick={() => analyze(selection.length ? selection : null)}>Analizar diseño</button><button type="button" disabled={busy || !connected} className="rounded border border-line px-3 py-2 text-sm" onClick={() => void run(() => send("audit"))}>Pedir revisión al Crítico</button></div>
           {audit ? <AuditResults session={audit} busy={busy || !connected} onNavigate={navigate} onRerun={() => analyze(audit.envelope.scopeIds)} /> : null}
         </> : null}
+        {tab === "scenarios" ? <Suspense fallback={<p role="status" className="text-xs text-muted">Cargando escenarios…</p>}><ScenariosTab docId={docId} root={rootFrame ?? null} busy={busy} run={run} check={check} /></Suspense> : null}
         {tab === "formats" ? <>
           <p className="text-sm">{rootFrame ? `Origen: ${rootFrame.name ?? rootFrame.id}` : "Selecciona un frame raíz antes de abrir las herramientas."}</p>
           <div className="space-y-2 rounded-lg border border-line p-4"><h3 className="text-sm font-semibold">Adaptar a formatos</h3>{[["post", "Post · 1080 × 1080"], ["story", "Story · 1080 × 1920"], ["banner", "Banner · 1200 × 628"]].map(([id, name]) => <label key={id} className="flex items-center gap-2 text-xs"><input type="checkbox" disabled={busy} checked={formats.includes(id)} onChange={e => setFormats(prev => e.target.checked ? [...prev, id] : prev.filter(v => v !== id))} />{name}</label>)}<button type="button" disabled={busy || !connected || !rootFrame || !formats.length} className={button} onClick={() => void run(async () => { const result = await rpc<Copies>("resizeDesign", { id: rootFrame!.id, formats }); check(); setNotice(`Creadas ${result.copies.length} copias. ${result.warnings.join(" ")}`); })}>Crear formatos editables</button></div>
