@@ -290,3 +290,7 @@ U11 merge6cd102ca738861ccf38443726dd73c234f83e6d7 padres ebd0963/5912e936. Confl
 U12 b152ab54 suite56580exit0:6751/6751ceroomisiones265,28s; liberadoparafixes. Nuevof9a5911f3e451678d4ff4081be0605b1691c415c resuelve3hallazgos,autor1526focalizadas/consumer/gates/browser, fixtureintacto. Revisorfresh y suiteexacthead `/tmp/jav-product-14-u12-final-*` activos.
 
 U11 merge6cd102c suite95001exit0:6768/6768cero fallos/omisiones/cancelaciones221,16s (`/tmp/jav-product-14-u11-merged-full.log`). Reviewmergeclara542focalizadas/types; PR34mergeable CI3pass1pending, nofusionado.
+
+U11 PR34 fusionado concinco checksverdes, reviewmergeclara y6768suite exact6cd102c; mergedc31c9c9. U14 iniciadoOpus desdeeste merge: presets locales sugerenciasrevisadas sin rutas/secretos/autoridad niaceptaciones, provider nuncaautocambia. IntegraciónpostU11 encola.
+
+U12 f9a5911 revisión103focalizadas/types requiere2casos: callableinstance dentroouterlink genera nestedanchor, warningsignoran innerlinkomitido/altdecorativa. Plan conservador: inlinefallback para TODASinstancias bajoenlace (evita variantesruntime), traversalcomparte contextoenlace; autorlisto, suite28926 siguefija.
