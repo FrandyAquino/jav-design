@@ -322,3 +322,5 @@ U12 bc631d14f6e3929e1bbb6bed07778c0809774f8c: linkedbound-swaps expandencallsite
 U14 a0624eec64b8c6a5a5f26bfcb2a4be5fb7e65840 formatGate ligaACK a target/generación/ticketúnico, respeta manualABA/targetABA. Autor35focalizadas/gates669267/browserACKdemorado+keyboard/error; reviewerfresh antesfullsuite.
 
 U12 reviewbc631d14124focalizadas/types:2pendientes CodeConnectwalk omiteinstancerefsnested y expansionComplete omitecomponentProps heredadasdelvariantset. U14 reviewa0624ee35focalizadas/types:ticketnuevo noinvalidaanterior trascolapsar/reabrir yneedsFormatbypass permitesuccessfalso. Ambosdevueltosautoregresionesholísticas; nofullsuite/merge hasta reviewclaro.
+
+U12 a3eeb38104314fbaa7b338583aad5470dd748022 reemplazaprecheckduplicado por expandInstanceComplete usandoresolverreal; CodeConnect inspeccionaárbolefectivo/referencias, variantsetdefaults resueltos. Autor1684focalizadasconfreeze/consumer/browser/gates669170(+218Bresolver), reviewerfresh activo antesfullsuite.
