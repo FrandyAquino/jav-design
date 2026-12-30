@@ -72,11 +72,8 @@ flowchart TB
   U15 --> U7
   U7 --> U1
   U1 --> U12
-  U12 --> U6
-  U1 --> U3
   U3 --> U11
   U11 --> U14
-  U11 --> U10
   U16 --> U5
   U4 --> U8
   A[Unidades anteriores integradas] --> U9
@@ -195,7 +192,7 @@ stateDiagram-v2
 
 **Seguridad:** guardar solo origen sin usuario/contraseña/query/fragmento, ni texto de página ni rutas locales; ningún URL de recibo se consulta automáticamente. Reparar solo mediante acción existente confirmada.
 
-**Aceptación/pruebas:** persistencia tras reabrir, recurso ausente enlazado cuando se conoce, capa eliminada, undo de reparación, URL sanitizada y recibo truncado honestamente. Dependencias: ninguna, después de contratos de modelo de U11. Tamaño M.
+**Aceptación/pruebas:** persistencia tras reabrir, recurso ausente enlazado cuando se conoce, capa eliminada, undo de reparación, URL sanitizada y recibo truncado honestamente. Dependencias: ninguna; se implementa antes de U11 para separar cambios del modelo. Tamaño M.
 
 ### U11. Frame acceptance requirements
 
@@ -285,3 +282,5 @@ Cada unidad tiene implementación completa, documentos actualizados, pruebas y c
 Ajuste de ejecución: U3 se inicia antes del merge de U1 porque usa los formatos existentes de design-context y su canal CLI; sus archivos de entrega/recibos no se solapan con el paquete ZIP. Se mantiene U12 después de U1 por cambios compartidos de exportación. U11/U14 esperan U3, y texto enriquecido sigue último y solo. Alternativa descartada: bloquear trabajo de recibos sin dependencia técnica en ZIP.
 
 Ajuste de ejecución U6: la comparación de ancho/tema usa resolvers existentes y estado efímero; U12 no es dependencia técnica. Se inicia en paralelo con propiedad de archivos separada, sin cambiar los exportadores de U1, el flujo de U3 ni la revisión de U5.
+
+Ajuste de ejecución U10: el recibo de importación no usa aceptación ni recibos de entrega; se implementa antes de U11 para evitar solapamiento en el modelo. Cinco implementadores como máximo; cualquier serialización protegida requiere coordinación explícita.
