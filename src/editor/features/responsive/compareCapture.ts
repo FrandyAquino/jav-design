@@ -1,10 +1,9 @@
-import { cellRoot, classifyOverflow, COMPARE_LIMITS, FALLBACK_FONT, evaluateContrast, thumbScale, type CompareCell, type FontUsable, type ContrastFinding, type ContrastSample, type MeasuredBox, type OverflowFinding } from "../../../core/model/responsiveCompare.ts";
+import { cellRoot, classifyOverflow, COMPARE_LIMITS, evaluateContrast, thumbScale, type CompareCell, type ContrastFinding, type ContrastSample, type MeasuredBox, type OverflowFinding } from "../../../core/model/responsiveCompare.ts";
 import type { JavDocument, JavNode } from "../../../core/model/types.ts";
 import { waitForIcons } from "../../lib/canvasIcons.ts";
-import { googleFont } from "../../../core/render/googleFonts.ts";
-import { chainIsLocal, parseUnicodeRange, type CoverageProbes } from "./fontCoverage.ts";
 import { canvasPngBlob, rasterCanvas, releaseCanvas } from "../../services/rasterize.ts";
 import { withStage } from "../../services/screenshot.ts";
+import { SYSTEM_FONT_NOTE, systemFontRule } from "./systemFonts.ts";
 
 export interface CellResult {
   url: string;
@@ -21,7 +20,6 @@ export interface CellResult {
   contrastChecked: number;
   measuredTruncated: boolean;
   pinnedTheme: string[];
-  fontFallbacks: string[];
   imagesOmitted: number;
   /** Textos no evaluados por el tope de muestras. */
   contrastSkipped: number;
@@ -42,64 +40,7 @@ function namesOf(root: JavNode): Map<string, string> {
   return names;
 }
 
-const unquote = (family: string) => family.replace(/^["']|["']$/g, "");
-
-/**
- * ¿El navegador pinta ya este texto con la fuente CSS completa sin pedir ningún archivo? Recorre la cadena por glifo
- * (`chainIsLocal`). Una familia del catálogo o del documento sin caras declaradas todavía no ha llegado: se trata como
- * una cara sin cargar que lo cubre todo.
- */
-export function fontUsableIn(doc: JavDocument, fonts: FontFaceSet = document.fonts): FontUsable {
-  const noLocal = (window as { __javCompareNoLocalFallback?: boolean }).__javCompareNoLocalFallback === true;
-  const faces = [...fonts];
-  const ctx = document.createElement("canvas").getContext("2d");
-  const pending = (family: string) => !!googleFont(family) || Object.values(doc.fonts ?? {}).some((f) => f.family === family);
-  return (font, text) => {
-    const m = /^(italic\s+)?(\d+)\s+\d+px\s+(.+)$/.exec(font);
-    if (!m || !ctx) return false;
-    const style = m[1] ? "italic " : "", weight = m[2]!, chain = m[3]!;
-    if (noLocal && chain.includes(`"${FALLBACK_FONT}"`)) return false;
-    const width = (families: string, char: string) => { ctx.font = `${style}${weight} 72px ${families}`; return ctx.measureText(char).width; };
-    const probes: CoverageProbes = {
-      declaredRanges: (family) => {
-        const own = faces.filter((face) => unquote(face.family) === family);
-        if (!own.length) return pending(family) ? [[0, 0x10ffff]] : null;
-        return own.flatMap((face) => parseUnicodeRange(face.unicodeRange));
-      },
-      loaded: (family, char) => faces.some((face) => unquote(face.family) === family) && fonts.check(`${style}${weight} 16px "${family}"`, char),
-      // Si la familia tiene el glifo, el ancho no depende de la genérica de detrás; si coincide con las genéricas
-      // solas, no lo tiene. Solo se mide con caras locales o ya cargadas: no dispara descargas.
-      localHas: (family, char) => {
-        const a = width(`"${family}", monospace`, char), b = width(`"${family}", serif`, char);
-        return a === b && !(a === width("monospace", char) && b === width("serif", char));
-      },
-    };
-    try {
-      return chainIsLocal(chain, text, probes);
-    } catch {
-      return false;
-    }
-  };
-}
-
-let fallbackFace: Promise<boolean> | null = null;
-/**
- * La reserva es una cara solo `local()`, registrada una vez. Sin ella (o con `window.__javCompareNoLocalFallback` en las
- * pruebas del navegador) la cadena de reserva no cuenta como pintable y la vista que la necesite se rechaza.
- */
-export function ensureFallbackFace(): Promise<boolean> {
-  fallbackFace ??= (async () => {
-    const face = new FontFace(FALLBACK_FONT, "local('Arial'), local('Helvetica Neue'), local('Helvetica'), local('Liberation Sans'), local('DejaVu Sans'), local('Noto Sans'), local('Segoe UI')");
-    try {
-      await face.load();
-      document.fonts.add(face);
-      return true;
-    } catch {
-      return false;
-    }
-  })();
-  return fallbackFace;
-}
+let token = 0;
 
 const painted = (cs: CSSStyleDeclaration) => (cs.backgroundImage && cs.backgroundImage !== "none" ? null : cs.backgroundColor);
 const composited = (cs: CSSStyleDeclaration) =>
@@ -168,16 +109,29 @@ function measure(rootEl: HTMLElement, root: JavNode, imageBacked: ReadonlySet<st
  */
 export async function captureCell(doc: JavDocument, pageId: string, pageName: string, source: JavNode, cell: CompareCell, signal: AbortSignal): Promise<CellResult> {
   const started = performance.now();
-  await ensureFallbackFace();
-  signal.throwIfAborted();
-  const plan = cellRoot(doc, source, cell, fontUsableIn(doc));
-  return withStage(pageId, pageName, async (world) => {
-    const el = world.querySelector<HTMLElement>(`:scope > [data-jav-id="${CSS.escape(plan.root.id)}"]`);
+  const plan = cellRoot(doc, source, cell);
+  // Id propio de la copia: la regla de fuentes no alcanza a otras capturas del escenario ni al lienzo.
+  const rootToken = `jav-compare-${++token}`;
+  const root = { ...plan.root, id: rootToken };
+  const imageBacked = new Set(plan.imageBacked.map((id) => (id === plan.root.id ? rootToken : id)));
+  const style = document.createElement("style");
+  style.dataset.javCompareFonts = "";
+  style.textContent = systemFontRule(rootToken);
+  document.head.appendChild(style);
+  // `withStage` puede rechazar por plazo o cancelación mientras el raster sigue: la regla se quita cuando acaba de verdad.
+  let inner: Promise<unknown> = Promise.resolve();
+  try {
+  return await withStage(pageId, pageName, (world) => (inner = shoot(world)) as Promise<CellResult>, signal, root);
+  } finally {
+    void inner.catch(() => undefined).finally(() => style.remove());
+  }
+  async function shoot(world: HTMLElement): Promise<CellResult> {
+    const el = world.querySelector<HTMLElement>(`:scope > [data-jav-id="${CSS.escape(rootToken)}"]`);
     if (!el) throw new Error("La raíz no llegó a montarse.");
-    const warnings: string[] = ["Miniatura con fuentes del sistema: no se incrustan ni descargan fuentes. La medición usa las ya cargadas."];
+    const warnings: string[] = [SYSTEM_FONT_NOTE];
     if (!(await waitForIcons(el, 2000))) warnings.push("Algunos iconos no cargaron a tiempo.");
     signal.throwIfAborted();
-    const m = measure(el, plan.root, new Set(plan.imageBacked));
+    const m = measure(el, { ...root, name: plan.root.name ?? plan.root.id }, imageBacked);
     const overflow = classifyOverflow(m.width, cell.width, m.boxes, plan.viewportClip);
     const height = Math.min(m.height, COMPARE_LIMITS.maxRasterHeight);
     const scale = thumbScale(m.width, m.height);
@@ -190,7 +144,7 @@ export async function captureCell(doc: JavDocument, pageId: string, pageName: st
       const result: CellResult = {
         url, width: m.width, height, rootHeight: m.height, heightCapped: m.height > height, responsive: plan.responsive,
         viewportClip: plan.viewportClip, overflow, contrast: [...m.contrast, ...plan.unevaluated.map((u) => ({ kind: "unknown" as const, id: u.id, name: u.name, reason: `${u.kind}: contraste no medido` }))], contrastChecked: m.checked, contrastSkipped: m.skipped, measuredTruncated: m.truncated,
-        pinnedTheme: plan.pinnedTheme, fontFallbacks: plan.fontFallbacks, imagesOmitted: plan.imagesOmitted, warnings, ms: Math.round(performance.now() - started),
+        pinnedTheme: plan.pinnedTheme, imagesOmitted: plan.imagesOmitted, warnings, ms: Math.round(performance.now() - started),
       };
       url = null;
       return result;
@@ -198,5 +152,5 @@ export async function captureCell(doc: JavDocument, pageId: string, pageName: st
       if (url) URL.revokeObjectURL(url);
       releaseCanvas(canvas);
     }
-  }, signal, plan.root);
+  }
 }

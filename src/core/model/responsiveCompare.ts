@@ -1,11 +1,8 @@
 import type { JavDocument, JavNode } from './types.ts';
 import { RESPONSIVE_WIDTHS, type ResponsiveProfile } from './responsiveProps.ts';
 import { resolveResponsiveTree } from './responsive.ts';
-import { expandInstance, resolveNumber } from '../render/resolve.ts';
-import { safeFont } from '../render/style.ts';
-import { applyTheme, defaultModes } from '../render/theme.ts';
+import { expandInstance } from '../render/resolve.ts';
 import { compactFill, paintsOf } from './paints.ts';
-import type { ThemeModes } from './types.ts';
 
 /**
  * Comparación de anchos × modos (U6): plan puro de las vistas de solo lectura y las cuentas de contraste y
@@ -68,8 +65,6 @@ export function planComparison(doc: Pick<JavDocument, 'themes'>, modes: readonly
 export interface CellRoot {
   /** Árbol efímero ya expandido (instancias incluidas) y sin recursos que haría falta pedir. */
   root: JavNode;
-  /** Familias que no estaban cargadas: se pintan con la reserva para no pedir archivos de fuente. */
-  fontFallbacks: string[];
   /** Imágenes no `data:` que se omiten para no hacer peticiones nuevas. */
   imagesOmitted: number;
   imageBacked: string[];
@@ -88,7 +83,7 @@ export interface CellRoot {
  * Raíz efímera de una vista: la responsive se resuelve con el mismo resolver de siempre al ancho del perfil; la fija
  * conserva su geometría diseñada (nunca se redimensiona) y el recorte del viewport se informa aparte.
  */
-export function cellRoot(doc: JavDocument, source: JavNode, cell: CompareCell, fontUsable: FontUsable = () => true): CellRoot {
+export function cellRoot(doc: JavDocument, source: JavNode, cell: CompareCell): CellRoot {
   const responsive = source.responsive?.enabled === true;
   // Primero el recuento acotado (mismas expansiones que pinta NodeView); solo después se expande de verdad.
   const { nodes, pinnedTheme } = countExpanded(doc, source, cell.mode?.axisId);
@@ -96,38 +91,14 @@ export function cellRoot(doc: JavDocument, source: JavNode, cell: CompareCell, f
   // La fija se expande sin perfil: conserva su geometría diseñada.
   const resolved = resolveResponsiveTree(doc, source, cell.width, responsive);
   const theme = cell.mode ? { ...resolved.theme, [cell.mode.axisId]: cell.mode.modeId } : resolved.theme;
-  const gated = gateResources(doc, { ...resolved, x: 0, y: 0, ...(theme ? { theme } : {}) }, fontUsable);
+  const gated = gateResources({ ...resolved, x: 0, y: 0, ...(theme ? { theme } : {}) });
   const designedWidth = !responsive && typeof source.width === 'number' ? source.width : null;
   return { ...gated, responsive, designedWidth, viewportClip: designedWidth === null ? 0 : Math.max(0, designedWidth - cell.width), nodes, pinnedTheme: pinnedTheme.slice(0, 8) };
-}
-
-export const FALLBACK_FONT = 'Jav Reserva';
-/**
- * ¿Se pinta ya este texto con esta fuente CSS completa (estilo, peso y la cadena entera de familias, reservas web
- * incluidas) sin descargar nada? Lo decide el editor con `document.fonts.check`, que no carga caras.
- */
-export type FontUsable = (font: string, text: string) => boolean;
-
-/** Cadenas exactas que emite el renderer por superficie (style.ts, table.ts, vector.ts, chart.ts). */
-const textChain = (family: string) => `"${family}", "Inter Variable", system-ui, sans-serif`;
-const tableChain = (family: string) => `"${family}", sans-serif`;
-const CHART_CHAIN = 'Inter, sans-serif';
-const fontOf = (chain: string, weight: number, italic = false) => `${italic ? 'italic ' : ''}${weight} 16px ${chain}`;
-
-/** Cadenas de un dato (tabla, gráfico) para saber qué rangos Unicode se pintarán; acotado. */
-function stringsIn(value: unknown, out: string[] = [], budget = { left: 4000 }): string[] {
-  if (budget.left <= 0) return out;
-  if (typeof value === 'string') { out.push(value.slice(0, budget.left)); budget.left -= value.length; }
-  else if (typeof value === 'number') out.push(String(value));
-  else if (Array.isArray(value)) for (const item of value) stringsIn(item, out, budget);
-  else if (value && typeof value === 'object') for (const item of Object.values(value)) stringsIn(item, out, budget);
-  return out;
 }
 
 export type SurfaceKind = 'tabla' | 'gráfico' | 'texto en trazado';
 export interface GatedRoot {
   root: JavNode;
-  fontFallbacks: string[];
   imagesOmitted: number;
   /** Capas cuyo relleno o imagen se omitió: un texto encima o dentro no tiene fondo conocido. */
   imageBacked: string[];
@@ -136,53 +107,22 @@ export interface GatedRoot {
 }
 
 /**
- * Copia sin peticiones. Cada superficie que pinta texto se comprueba con la fuente CSS exacta del renderer. Si haría
- * falta descargar algo, se prueba la misma cadena empezando por «Jav Reserva» (cara solo `local()`); si tampoco se
- * puede pintar ya, la vista no se monta. El gráfico fija Inter en su SVG y no admite reserva. Las imágenes y rellenos
- * de imagen que no sean `data:` se quitan y su capa queda marcada.
+ * Copia sin peticiones de imagen: las imágenes y rellenos de imagen que no sean `data:` se quitan y su capa queda
+ * marcada. Las fuentes no se tocan aquí: la vista se pinta con fuentes genéricas del sistema (ver `compareCapture.ts`).
  */
-export function gateResources(doc: JavDocument, root: JavNode, fontUsable: FontUsable): GatedRoot {
-  const fallbacks = new Set<string>();
+export function gateResources(root: JavNode): GatedRoot {
   const imageBacked: string[] = [];
   const unevaluated: GatedRoot['unevaluated'] = [];
   let imagesOmitted = 0;
   const inline = (src: unknown) => typeof src === 'string' && src.startsWith('data:image/');
-  const refuse = (what: string) => { throw new Error(`${what} necesitaría descargar fuentes; esta vista no se compara.`); };
-  /** `null` = se pinta tal cual; `FALLBACK_FONT` = con la reserva; si ninguna, se rechaza la vista. */
-  const decide = (family: string, chain: (f: string) => string, uses: { weight: number; italic?: boolean }[], text: string, label: string) => {
-    const ok = (f: string) => uses.every((use) => fontUsable(fontOf(chain(f), use.weight, use.italic), text || ' '));
-    if (ok(family)) return null;
-    if (ok(FALLBACK_FONT)) { fallbacks.add(family); return FALLBACK_FONT; }
-    return refuse(`«${label}» (${family})`);
-  };
-  const visit = (node: JavNode, inherited: ThemeModes): JavNode => {
-    // Lo oculto no se pinta ni pide recursos: se copia tal cual y no cuenta como reserva.
+  const visit = (node: JavNode): JavNode => {
+    // Lo oculto no se pinta ni pide recursos: se copia tal cual.
     if (node.visible === false) return node;
-    const modes = applyTheme(doc, inherited, node.theme);
     const out: JavNode = { ...node };
     const label = node.name ?? node.id;
-    if (node.type === 'text') {
-      const weight = Math.round(resolveNumber(doc, node.fontWeight, 400, modes));
-      const swap = decide(safeFont(doc, node.fontFamily, modes), textChain, [{ weight, italic: node.fontStyle === 'italic' }], node.text ?? '', label);
-      if (swap) out.fontFamily = swap;
-    }
-    if (node.type === 'table') {
-      // Celdas 400 y cabecera 600, sin cursiva: los estilos del nodo no llegan a la tabla.
-      const uses = node.table?.header ? [{ weight: 400 }, { weight: 600 }] : [{ weight: 400 }];
-      const swap = decide(safeFont(doc, node.fontFamily, modes), tableChain, uses, stringsIn(node.table).join(' '), label);
-      if (swap) out.fontFamily = swap;
-      unevaluated.push({ id: node.id, name: label, kind: 'tabla' });
-    }
-    if (node.pathText) {
-      // El SVG del trazado solo fija la familia: peso y estilo normales.
-      const swap = decide(safeFont(doc, node.pathText.font, modes), textChain, [{ weight: 400 }], node.pathText.text, label);
-      if (swap) out.pathText = { ...node.pathText, font: swap };
-      unevaluated.push({ id: node.id, name: label, kind: 'texto en trazado' });
-    }
-    if (node.chart) {
-      if (!fontUsable(fontOf(CHART_CHAIN, 400), stringsIn(node.chart).join(' ') || ' ')) refuse(`El gráfico «${label}» (Inter)`);
-      unevaluated.push({ id: node.id, name: label, kind: 'gráfico' });
-    }
+    if (node.type === 'table') unevaluated.push({ id: node.id, name: label, kind: 'tabla' });
+    if (node.pathText) unevaluated.push({ id: node.id, name: label, kind: 'texto en trazado' });
+    if (node.chart) unevaluated.push({ id: node.id, name: label, kind: 'gráfico' });
     let omitted = 0;
     if (node.type === 'image' && node.src !== undefined && !inline(node.src)) { omitted++; delete out.src; }
     if (node.fill !== undefined) {
@@ -191,11 +131,10 @@ export function gateResources(doc: JavDocument, root: JavNode, fontUsable: FontU
       if (kept.length !== paints.length) { omitted += paints.length - kept.length; const fill = compactFill(kept); if (fill === null) delete out.fill; else Object.assign(out, { fill }); }
     }
     if (omitted) { imagesOmitted += omitted; imageBacked.push(node.id); }
-    if (node.children) out.children = node.children.map((child) => visit(child, modes));
+    if (node.children) out.children = node.children.map(visit);
     return out;
   };
-  const gated = visit(root, defaultModes(doc));
-  return { root: gated, fontFallbacks: [...fallbacks].slice(0, 8), imagesOmitted, imageBacked, unevaluated: unevaluated.slice(0, 40) };
+  return { root: visit(root), imagesOmitted, imageBacked, unevaluated: unevaluated.slice(0, 40) };
 }
 
 /**

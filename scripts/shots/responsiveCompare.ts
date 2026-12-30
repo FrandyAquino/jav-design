@@ -33,6 +33,11 @@ export function compareFixture(): JavDocument {
         { id: 'c-weight', type: 'text', name: 'Peso variable', text: 'Peso por modo', fontSize: 18, color: '$tinta', fontFamily: 'Roboto', fontWeight: '$peso', visible: false, breakpoints: { mobile: { visible: true } } },
         { id: 'c-pathbox', type: 'frame', name: 'Caja trazado', width: 300, height: 60, visible: false, breakpoints: { mobile: { visible: true } }, children: [{ id: 'c-path', type: 'path', name: 'Texto en trazado', width: 300, height: 60, paths: [{ points: [{ x: 0, y: 50 }, { x: 150, y: 5 }, { x: 300, y: 50 }] }], viewBox: [0, 0, 300, 60], pathText: { text: 'Curva Pacifico', size: 18, font: 'Pacifico', color: '#0f172a', offset: 0 } }] },
         { id: 'c-table', type: 'table', name: 'Tabla de precios', width: 300, height: 80, fontFamily: 'Roboto', fontWeight: 700, visible: false, breakpoints: { mobile: { visible: true } }, table: { columns: [1, 1], rows: [['Plan', 'Precio'], ['Base', '10']], header: true } },
+        // Casos del revisor: familia con otra caja, mayúsculas por textTransform, espacios tipográficos y tabla larga con Ω al final.
+        { id: 'c-case', type: 'text', name: 'Caja distinta', text: 'pacifico en minúsculas', fontSize: 16, color: '$tinta', fontFamily: 'pacifico', visible: false, breakpoints: { mobile: { visible: true } } },
+        { id: 'c-upper', type: 'text', name: 'Mayúsculas', text: 'transformado ǆ', textTransform: 'uppercase', fontWeight: 650, fontSize: 16, color: '$tinta', fontFamily: 'Lobster', visible: false, breakpoints: { mobile: { visible: true } } },
+        { id: 'c-spaces', type: 'text', name: 'Espacios', text: 'a\u00a0b\u2009c\u202fd', fontSize: 16, color: '$tinta', fontFamily: 'NoExiste', visible: false, breakpoints: { mobile: { visible: true } } },
+        { id: 'c-longtable', type: 'table', name: 'Tabla larga', width: 300, height: 40, fontFamily: 'Roboto', visible: false, breakpoints: { mobile: { visible: true } }, table: { columns: [1], rows: [['x'.repeat(1900)], ['x'.repeat(1900)], ['x'.repeat(1900)], ['Ω final']], header: false } },
         { id: 'c-font', type: 'text', name: 'Fuente nueva', text: 'Lobster nuevo', fontSize: 20, color: '$tinta', fontFamily: 'Lobster', visible: false, breakpoints: { mobile: { visible: true } } },
       ] },
     // Familia inexistente con glifos cirílicos: su cadena cae a "Inter Variable", cuyo subconjunto no está cargado.
@@ -54,6 +59,8 @@ export function statesResponsiveCompare(ctx: S8Ctx): Record<string, S8State> {
     return false;
   };
   const inDialog = (p: Page, label: string) => p.eval<boolean>(`(()=>{const b=[...document.querySelectorAll('${dialog} button')].find(b=>b.textContent?.trim()===${JSON.stringify(label)});b?.click();return !!b;})()`);
+  const loadedFaces = (p: Page) => p.eval<string[]>(`[...document.fonts].filter(f => f.status !== 'unloaded').map(f => f.family + '|' + f.weight + '|' + f.style + '|' + f.unicodeRange).sort()`);
+  const newRequests = (p: Page) => p.eval<string[]>(`performance.getEntriesByType('resource').slice(window.__u6Before).map(e => e.name).filter(n => !n.startsWith('blob:') && !n.startsWith('data:'))`);
   const statusIs = (re: string) => `/${re}/.test(document.querySelector('${dialog} [role="status"]')?.textContent ?? '')`;
   const toggleTheme = async (p: Page) => { await p.click('[data-jav-theme-toggle]'); await p.wait(500); };
   return {
@@ -68,11 +75,17 @@ export function statesResponsiveCompare(ctx: S8Ctx): Record<string, S8State> {
       expect(name, await p.eval<boolean>(`document.activeElement?.type==='checkbox'`), 'focus lands on first mode');
       await shotAs(p, 'compare-open');
       await p.eval(`performance.setResourceTimingBufferSize(100000); window.__u6Before = performance.getEntriesByType('resource').length`);
+      const facesBefore = await loadedFaces(p);
       await inDialog(p, 'Comparar');
       expect(name, await waitFor(p, statusIs('Comparación (lista|parcial)')), 'six previews finish');
       await p.wait(500);
-      const requests = await p.eval<string[]>(`performance.getEntriesByType('resource').slice(window.__u6Before).map(e => e.name).filter(n => !n.startsWith('blob:') && !n.startsWith('data:'))`);
+      const requests = await newRequests(p);
       expect(name, requests.length === 0, `no new requests during comparison ${JSON.stringify(requests.slice(0, 5))}`);
+      // Segunda prueba, independiente de la caché HTTP: ninguna cara de fuente pasa a cargando o cargada.
+      const facesAfter = await loadedFaces(p);
+      expect(name, JSON.stringify(facesAfter) === JSON.stringify(facesBefore), `no font face loaded by the comparison ${JSON.stringify(facesAfter.filter(f => !facesBefore.includes(f)).slice(0, 5))}`);
+      expect(name, (await p.eval<number>(`document.querySelectorAll('style[data-jav-compare-fonts]').length`)) === 0, 'system font rule removed after the run');
+      expect(name, /fuentes genéricas del sistema[\s\S]*fidelidad tipográfica desconocida/.test(await text(p)), 'typographic approximation disclosed on cards');
       const body = await text(p);
       expect(name, (await p.eval<number>(`document.querySelectorAll('${dialog} img[alt^="Vista previa"]').length`)) === 6, 'six images');
       const overflowCards = await p.eval<string[]>(`[...document.querySelectorAll('${dialog} section')].filter(s=>/Banda fija sale \\d+ px/.test(s.textContent)).map(s=>s.getAttribute('aria-label'))`);
@@ -81,14 +94,9 @@ export function statesResponsiveCompare(ctx: S8Ctx): Record<string, S8State> {
       expect(name, /Desktop · 1440 px · Claro[\s\S]*?Contraste AA: \d+ textos? evaluados? sin fallos/.test(body), 'light mode passes');
       const fadedCard = await p.eval<string>(`[...document.querySelectorAll('${dialog} section')].find(s => s.getAttribute('aria-label') === 'Desktop · 1440 px · Claro')?.textContent ?? ''`);
       expect(name, /No evaluable: \d+ textos? \(opacidad/.test(fadedCard) && !/Texto tenue/.test(fadedCard.split('No evaluable')[0] ?? ''), `opacity text is not evaluable, not a pass: ${fadedCard.slice(0, 300)}`);
-      expect(name, /Móvil · 390 px · Claro[\s\S]*Fuente no cargada, medida con la reserva \(fidelidad desconocida\): [^.]*Lobster/.test(body), 'unused font falls back explicitly');
-      expect(name, !fadedCard.includes('Lobster'), 'hidden text at Desktop is not reported as a fallback');
       expect(name, /fondo de imagen omitido/.test(fadedCard) && !/Sobre imagen/.test(fadedCard.split('No evaluable')[0] ?? ''), 'text over omitted image is unknown, not a pass');
-      expect(name, /Móvil · 390 px · Claro[\s\S]*Fuente no cargada[^.]*Pacifico/.test(body), 'path text font gated');
       const mobileCard = await p.eval<string>(`[...document.querySelectorAll('${dialog} section')].find(s => s.getAttribute('aria-label') === 'Móvil · 390 px · Claro')?.textContent ?? ''`);
       expect(name, /tabla: contraste no medido/.test(mobileCard) && /texto en trazado: contraste no medido/.test(mobileCard), `table/path text listed as not evaluated ${mobileCard.slice(0, 400)}`);
-      // Roboto ya pinta aquí sin pedir nada (cero peticiones arriba); el caso 700 cargada / 400 sin cargar lo cubre la prueba del core.
-      ctx.notes[`${name}-roboto`] = /Fuente no cargada[^.]*Roboto/.test(mobileCard) ? 'Roboto con reserva' : 'Roboto ya cargada';
       await p.eval(`[...document.querySelectorAll('${dialog} section')].find(s => s.getAttribute('aria-label') === 'Móvil · 390 px · Claro')?.scrollIntoView({ block: 'start' })`);
       await p.wait(200);
       await shotAs(p, 'compare-mobile-cards');
@@ -96,18 +104,6 @@ export function statesResponsiveCompare(ctx: S8Ctx): Record<string, S8State> {
       const uiTheme = () => p.eval<string>(`document.body.dataset.javTheme ?? 'desconocido'`);
       await shotAs(p, `compare-responsive-${await uiTheme()}-ui`);
       await toggleTheme(p); await shotAs(p, `compare-responsive-${await uiTheme()}-ui`); await toggleTheme(p);
-      // Sin fuente local de reserva: las vistas que la necesitan fallan de forma segura y no piden nada.
-      await p.eval(`window.__javCompareNoLocalFallback = true; window.__u6Before = performance.getEntriesByType('resource').length`);
-      await inDialog(p, 'Volver a comparar');
-      expect(name, await waitFor(p, statusIs('Comparación (lista|parcial)')), 'no-fallback run finishes');
-      const noFallback = await p.eval<Record<string, string>>(`Object.fromEntries([...document.querySelectorAll('${dialog} section')].map(s => [s.getAttribute('aria-label'), s.textContent]))`);
-      expect(name, /necesitaría descargar fuentes/.test(noFallback['Móvil · 390 px · Claro'] ?? '') && /necesitaría descargar fuentes/.test(noFallback['Móvil · 390 px · Oscuro'] ?? ''), 'mobile previews fail safely without local fallback');
-      await p.eval(`[...document.querySelectorAll('${dialog} section')].find(s => s.getAttribute('aria-label') === 'Móvil · 390 px · Claro')?.scrollIntoView({ block: 'start' })`);
-      await p.wait(200);
-      await shotAs(p, 'compare-no-local-fallback');
-      const noFallbackRequests = await p.eval<string[]>(`performance.getEntriesByType('resource').slice(window.__u6Before).map(e => e.name).filter(n => !n.startsWith('blob:') && !n.startsWith('data:'))`);
-      expect(name, noFallbackRequests.length === 0, `no requests without local fallback ${JSON.stringify(noFallbackRequests.slice(0, 5))}`);
-      await p.eval(`delete window.__javCompareNoLocalFallback`);
       // Teclado: Escape cierra y devuelve el foco al disparador.
       await p.key('Escape', 'Escape', 27); await p.wait(600);
       const after = await p.eval<string>(`JSON.stringify({open:!!document.querySelector('${dialog}'),focus:document.activeElement?.outerHTML.slice(0,120)})`);
@@ -124,15 +120,15 @@ export function statesResponsiveCompare(ctx: S8Ctx): Record<string, S8State> {
       await rpc('batch', { docId, ops: [{ op: 'update', id: 'c-glyph-t', props: { text: `Glifo ${glyphChar}${glyphChar}` } }] }); await p.wait(400);
       await p.clickText('Comparar anchos y temas'); await p.wait(300);
       await p.eval(`window.__u6Before = performance.getEntriesByType('resource').length`);
+      const glyphFacesBefore = await loadedFaces(p);
       await inDialog(p, 'Comparar');
-      expect(name, await waitFor(p, statusIs('Comparación (lista|parcial)')), 'glyph previews finish');
-      const glyphRequests = await p.eval<string[]>(`performance.getEntriesByType('resource').slice(window.__u6Before).map(e => e.name).filter(n => !n.startsWith('blob:') && !n.startsWith('data:'))`);
+      expect(name, await waitFor(p, statusIs('Comparación lista')), 'glyph previews finish');
+      expect(name, JSON.stringify(await loadedFaces(p)) === JSON.stringify(glyphFacesBefore), 'no font face loaded by the glyph run');
+      const glyphRequests = await newRequests(p);
       expect(name, glyphRequests.length === 0, `no requests for uncached glyph subset ${JSON.stringify(glyphRequests.slice(0, 5))}`);
-      const glyph = await text(p);
-      const outcome = await p.eval<Record<string, string>>(`Object.fromEntries([...document.querySelectorAll('${dialog} section')].map(s => [s.getAttribute('aria-label'), /necesitaría descargar fuentes/.test(s.textContent) ? 'rechazada' : /Fuente no cargada[^.]*NoExiste/.test(s.textContent) ? 'reserva' : 'normal']))`);
-      expect(name, Object.keys(outcome).length === 6 && Object.entries(outcome).every(([label, state]) => label.startsWith('Móvil') ? ['rechazada', 'reserva'].includes(state) : state === 'normal'), `uncached glyph: mobile rejected or on local fallback, others normal ${JSON.stringify(outcome)}`);
-      ctx.notes[`${name}-glyph`] = `glifo U+${glyphChar.codePointAt(0)!.toString(16).toUpperCase()}: ${JSON.stringify(outcome)}`;
-      void glyph;
+      const outcome = await p.eval<Record<string, string>>(`Object.fromEntries([...document.querySelectorAll('${dialog} section')].map(s => [s.getAttribute('aria-label'), s.querySelector('img') ? 'capturada' : 'sin imagen']))`);
+      expect(name, Object.keys(outcome).length === 6 && Object.values(outcome).every((v) => v === 'capturada'), `uncached glyph: all six previews render with system fonts ${JSON.stringify(outcome)}`);
+      ctx.notes[`${name}-glyph`] = `glifo U+${glyphChar.codePointAt(0)!.toString(16).toUpperCase()}`;
       expect(name, await p.eval<boolean>(`!document.fonts.check('400 16px "Inter Variable"', ${JSON.stringify(glyphChar)})`), 'subset still not loaded afterwards');
       await shotAs(p, 'compare-uncached-glyph');
       await p.key('Escape', 'Escape', 27); await p.wait(300);
