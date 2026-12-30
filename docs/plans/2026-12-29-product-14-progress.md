@@ -298,3 +298,7 @@ U12 f9a5911 revisión103focalizadas/types requiere2casos: callableinstance dentr
 IntegraciónpostU11 f73f52ea sesión35152exit0:6768/6768cero fallos/omisiones/cancelaciones223,43s. Build/types/lint163/bundle669266 pasan (`/tmp/jav-product-14-post-u11-*`), margen6574B.
 
 U12 f9a5911 suite28926exit1:6756total/6755pass/1fail/0skip223,16s, testnuevo instancia mutaba rootcongelado trasapplyOps. Fix4f8bab97be447da3b1547a68cc3b0d30dc60ce4d usaopsinmutables, mantienehelper/fixtures; autor1528focalizadasconfreeze/consumer/browser/gatesgzip668934. Corrige nestedcallables coninline bajoenlace y warningscontextuales. Reviewerfresh activo; suiteexacthead fija `/tmp/jav-product-14-u12-corrected-*`.
+
+U12 review4f8bab97 requiere2casosadicionales: swapalias emitecomponentcall antesguarda inLink, warningsframe directo noresuelve instanciasdescendientes (falso sinnombre conBeta).113focalizadasconfreeze/types/fixtures pasan. Autorplanread mientras suite45511 fija.
+
+U14 baec08df2b931b398543c873cdd6db86a739561a PR37draft,31focalizadas/types/lint163/build/bundle669285/browser reportados; falta QAteclado/foco yassertformatoexacto. Reviewerfresh activo. Padreinspeccionanarrowdarkscopewarning. Presetlocal8/16KiB formato/checklist/fingerprint opaco, no provider/destinos/rutas/autoridad/receipts; checklist optinatomicexpectedRequirements.
