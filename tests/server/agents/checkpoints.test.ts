@@ -468,3 +468,54 @@ test("U5: un punto restaurado no inventa raíces ni se considera vigente y no re
   const again = recorder({ recoveryFile });
   assert.equal(again.infos("t1")[0]!.review!.restored, true);
 });
+
+test("U5: mover una capa entre raíces proyecta la de origen y la de destino", async () => {
+  const r = recorder();
+  await commitAs("Tú", [{ op: "insert", node: { type: "frame", id: "destino", width: 10, height: 10, children: [] } }]);
+  r.open("t1", 1, [NOVA]);
+  await commitAs(NOVA, [{ op: "move", id: "a", parent: "destino", index: 0 }]);
+  const roots = r.close("t1")[0]!.review!.roots.map((x) => x.id).sort();
+  assert.deepEqual(roots, ["box", "destino"]);
+});
+
+test("U5: cada cambio de interferencia posterior se difunde, no solo el primero", async () => {
+  const changes: string[] = [];
+  const r = recorder({ onChange: (t) => changes.push(t) });
+  r.open("t1", 1, [NOVA]);
+  await commitAs(NOVA, [{ op: "update", id: "a", props: { width: 77 } }, { op: "update", id: "b", props: { width: 78 } }]);
+  r.close("t1");
+  await commitAs("Tú", [{ op: "insert", node: { type: "rect", id: "suelto", width: 1, height: 1 } }]);
+  changes.length = 0;
+  await commitAs("Tú", [{ op: "update", id: "a", props: { width: 3 } }]);
+  assert.deepEqual(changes, ["t1"]);
+  await commitAs(LUNA, [{ op: "update", id: "b", props: { width: 4 } }]);
+  assert.deepEqual(changes, ["t1", "t1"]);
+  assert.deepEqual(r.infos("t1")[0]!.review!.laterEdits, { you: 1, sameAgent: 0, other: 1 });
+  // Un commit que no cambia el resumen no reenvía el hilo.
+  await commitAs("Tú", [{ op: "update", id: "suelto", props: { width: 2 } }]);
+  assert.deepEqual(changes, ["t1", "t1"]);
+});
+
+test("U5: identidad exacta del encargo: la misma firma en otro hilo o encargo no se mezcla", async () => {
+  const r = recorder();
+  r.open("t1", 1, [NOVA]);
+  await commitAs(NOVA, [{ op: "update", id: "a", props: { width: 50 } }]);
+  // Otro hilo toma la firma «Nova»: cierra el encargo de t1 y lo siguiente es solo de t2.
+  r.open("t2", 9, [NOVA]);
+  await commitAs("Tú", [{ op: "insert", node: { type: "frame", id: "otra", width: 5, height: 5, children: [] } }]);
+  await commitAs(NOVA, [{ op: "update", id: "otra", props: { width: 6 } }]);
+  r.close("t2");
+  const [t1] = r.infos("t1");
+  const [t2] = r.infos("t2");
+  assert.equal(t1!.state, "ready");
+  assert.deepEqual(t1!.review!.roots, [{ id: "box" }]);
+  assert.deepEqual(t2!.review!.roots, [{ id: "otra" }]);
+  assert.equal(t2!.itemId, 9);
+  // El siguiente encargo del mismo hilo tiene su propio punto; el anterior lo ve como cambio posterior del mismo agente.
+  r.open("t2", 11, [NOVA]);
+  await commitAs(NOVA, [{ op: "update", id: "otra", props: { width: 7 } }]);
+  r.close("t2");
+  const list = r.infos("t2");
+  assert.deepEqual(list.map((c) => c.itemId), [9, 11]);
+  assert.deepEqual(list[0]!.review!.laterEdits, { you: 0, sameAgent: 1, other: 0 });
+});

@@ -249,10 +249,12 @@ export function createCheckpointRecorder(opts: CheckpointRecorderOptions): Check
     const next = rootIndex(e.next);
     const prev = rootIndex(e.prev);
     for (const id of scratch.nodes.keys()) {
-      const root = next.get(id) ?? prev.get(id);
-      if (root === undefined) continue;
-      if (!roots.has(root) && roots.size >= MAX_REVIEW_ROOTS * 4) { p.rootsTruncated = true; continue; }
-      roots.set(root, !next.has(root));
+      // Mover una capa entre raíces toca las dos: la de origen y la de destino.
+      for (const root of new Set([prev.get(id), next.get(id)])) {
+        if (root === undefined) continue;
+        if (!roots.has(root) && roots.size >= MAX_REVIEW_ROOTS * 4) { p.rootsTruncated = true; continue; }
+        roots.set(root, !next.has(root));
+      }
     }
     // Una raíz que vuelve a existir (o desaparece) en un commit posterior del encargo actualiza su estado.
     for (const root of roots.keys()) roots.set(root, !next.has(root));
@@ -339,16 +341,18 @@ export function createCheckpointRecorder(opts: CheckpointRecorderOptions): Check
       }
       noteRoots(own, e);
     }
-    // Solo se difunde el paso a «histórico» (0 → 1); los siguientes commits no reenvían el hilo.
-    const turnedHistorical = new Set<string>();
+    // Se difunde cuando cambia el resumen visible (paso a histórico o recuento de interferencia), no en cada commit.
+    const summaryOf = (p: Point) => `${p.laterCommits ? 1 : 0}:${JSON.stringify(reviewOf(p).laterEdits)}`;
+    const watched: { p: Point; before: string }[] = [];
     for (const list of points.values()) for (const p of list) {
       if (p === own || p.docId !== e.docId || p.state === "open") continue;
-      if (!p.laterCommits) turnedHistorical.add(p.threadId);
+      watched.push({ p, before: summaryOf(p) });
       p.laterCommits = (p.laterCommits ?? 0) + 1;
     }
     noteForeign(e, own);
     persistConfirmed();
-    for (const threadId of turnedHistorical) opts.onChange?.(threadId);
+    const changed = new Set(watched.filter(({ p, before }) => summaryOf(p) !== before).map(({ p }) => p.threadId));
+    for (const threadId of changed) opts.onChange?.(threadId);
   };
   store.on(COMMITTED_EVENT, onCommitted);
 
