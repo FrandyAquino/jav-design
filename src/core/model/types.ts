@@ -269,6 +269,8 @@ export interface NodeProps {
   code?: import("./codeLayer.ts").CodeLayer;
   prototype?: import("./prototype.ts").PrototypeLink[];
   speakerNotes?: string;
+  /** Solo frame raíz de «Importar web» (U10): recibo acotado, dato inerte. No se pinta, no se exporta, no va en overrides. */
+  importReceipt?: import("./importReceipt.ts").ImportReceipt;
   /** Instrucciones de implementación, sin conversación ni efectos en el render. */
   devAnnotation?: string;
   /** Estado de entrega del frame; no se hereda en instancias. */

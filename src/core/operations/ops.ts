@@ -2,6 +2,7 @@ import { dataValueMatches } from "../model/dataRead.ts";
 import { dataDocumentProblem, dataNodeProblem } from "../model/dataNode.ts";
 import { responsiveProblem, responsiveExpected, responsiveEditable } from "../model/responsive.ts";
 import { remapMotion } from "../model/motion.ts";
+import { remapReceipt } from "../model/importReceipt.ts";
 import { detachLostComments } from "../model/comments.ts";
 import { motionProblem } from "../model/motion.ts";
 import { codeLayerExpected, codeLayerProblem } from "../model/codeLayer.ts";
@@ -629,6 +630,10 @@ function cloneWithNewIds(node: JavNode, ctx: Ctx, map: Map<string, string>): Jav
     for (const c of n.children ?? []) renew(c);
   };
   renew(copy);
+  // U10: las capas afectadas del recibo apuntan a las copias; las que no están en la copia dejan de enlazarse.
+  walk([copy], (n) => {
+    if (n.importReceipt) n.importReceipt = remapReceipt(n.importReceipt, map);
+  });
   return copy;
 }
 

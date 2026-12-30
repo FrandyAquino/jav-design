@@ -151,6 +151,8 @@ export type EditorMessage =
   | { type: "agent:skills" }
   /** «Deshacer lo que hizo Nova» (D7): responde `agent:reverted` o `agent:error`. */
   | { type: "agent:revert"; ref: string; threadId: string; checkpointId: string }
+  /** U5 · «Revisar cambios»: resumen sin valores del encargo exacto. Responde `agent:reviewed` o `agent:error`. */
+  | { type: "agent:review"; ref: string; threadId: string; checkpointId: string; docId: string }
   /** Varios agentes en paralelo (spec 021 · D12): `spec` es un `LaunchSpec` sin validar; lo valida el lanzador. */
   | { type: "team:request"; ref:string; action:string; spec?:unknown; teamId?:string; objective?:unknown; expectedGeneration?:number }
   | { type: "agent:launch"; ref: string; spec: unknown }
@@ -207,7 +209,7 @@ interface Deps {
   /** Skills del usuario (spec 022 · D4). Sin él, `agent:skills` responde solo las de Jav… si el runner las tiene. */
   skills?: Pick<SkillStore, "list">;
   /** Puntos de control (D7). Sin él, `agent:revert` responde que el punto ya no existe. */
-  checkpoints?: Pick<CheckpointRecorder, "revert">;
+  checkpoints?: Pick<CheckpointRecorder, "revert"> & Partial<Pick<CheckpointRecorder, "changes">>;
   /** Importar una web (spec 025). Sin él, `web:import` responde que está desactivada. */
   web?: Pick<WebRpc, "runWebImport">;
   /** Assets con IA (spec 034). Sin él, los `assets:*` responden «desactivada». */
@@ -1153,6 +1155,28 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
             conflicts: outcome.conflicts.map((c) => ({ id: c.id, name: c.name, reason: c.reason })),
           }),
         );
+        return;
+      }
+      case "agent:review": {
+        const ref = refOf(msg.ref);
+        try {
+          const { threadId, checkpointId, docId } = msg;
+          if (typeof threadId !== "string" || !THREAD_ID.test(threadId)) throw new Error("la conversación ya no existe");
+          if (!checkpoints?.changes || typeof checkpointId !== "string" || !SHORT_ID.test(checkpointId)) throw new Error(CHECKPOINT_MISSING);
+          if (typeof docId !== "string" || !docId || docId.length > 128) throw new Error("Falta el documento del encargo");
+          const summary = checkpoints.changes(threadId, checkpointId, docId);
+          // Reconstruido campo a campo: ids, nombres y claves; ningún valor del punto de control.
+          ws.send(JSON.stringify({
+            type: "agent:reviewed", ref, threadId, checkpointId, docId,
+            total: summary.total,
+            ...(summary.truncated ? { truncated: true } : {}),
+            ...(summary.tooBig ? { tooBig: true } : {}),
+            entries: summary.entries.map((e) => ({ kind: e.kind, id: e.id, name: e.name, change: e.change, fields: [...e.fields], ...(e.moved ? { moved: true } : {}), ...(e.changedAfter ? { changedAfter: true } : {}) })),
+          }));
+        } catch (err) {
+          ws.send(JSON.stringify({ type: "agent:error", ref, message: errorText(err) }));
+          throw err;
+        }
         return;
       }
       case "agent:launch": {

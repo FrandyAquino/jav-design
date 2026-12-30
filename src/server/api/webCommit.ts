@@ -1,5 +1,6 @@
 import { EDITOR_SIGNATURE } from "../../core/agents/signature.ts";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
+import { MAX_RECEIPT_TARGETS, receiptOrigin, type ImportReceipt } from "../../core/model/importReceipt.ts";
 import { MAX_ATTACHMENT_SIDE, MAX_CANVAS_BATCH_BYTES, MAX_CANVAS_IMAGE_BYTES } from "../../core/agents/chat.ts";
 import { encodeBase64, fontFaceKey, isFontWeightRange, sniffFont } from "../../core/model/fontInfo.ts";
 import type { FontInput } from "../../core/model/fontsPatch.ts";
@@ -12,7 +13,7 @@ import { collectIds } from "../../core/model/tree.ts";
 import type { JavDocument } from "../../core/model/types.ts";
 import type { Op } from "../../core/operations/ops.ts";
 import type { WebDevice } from "../../core/web/devices.ts";
-import { capturePageName, MAX_WEB_WARNINGS, WEB_WARNINGS, webImportOp, type WebImageRef } from "../../core/web/webImport.ts";
+import { capturePageName, MAX_WEB_WARNINGS, missingPlaceholders, WEB_WARNINGS, webImportOp, type WebImageRef } from "../../core/web/webImport.ts";
 import { isValidatedWebTree, parseWebTree, WEB_LIMITS, WEB_LIMITS_LANE, webTreeCutByNodes, WebTreeError, type WebTree } from "../../core/web/webTree.ts";
 import { isLaneTree, markLaneTree } from "../web/extractV2.ts";
 import { FONT_CAPTURE_LIMITS } from "../web/fonts.ts";
@@ -107,6 +108,33 @@ export interface CommitInput {
   componentize?: boolean;
   /** Host saneado para el nombre de la página nueva del carril (nunca texto de la página). Por defecto «web». */
   host?: string;
+  /** U10: guardar el recibo acotado en el frame raíz, dentro del mismo lote. Solo «Importar web». */
+  receipt?: boolean;
+}
+
+/**
+ * U10: recibo del frame importado. Los marcadores de recurso ausente reciben ids explícitos (aleatorios, sin texto de la
+ * página) para enlazarlos desde el recibo en el mismo lote; los que pasan del tope solo se cuentan.
+ */
+function attachReceipt(node: NodeInput, input: CommitInput, stats: { nodes: number; texts: number; images: number; svgs: number; placeholders: number }, issues: ImportReceipt["issues"], blocked: number) {
+  const origin = receiptOrigin(input.origin);
+  if (!origin || node.type !== "frame") return;
+  const tag = randomBytes(8).toString("hex");
+  const placeholders = missingPlaceholders(node);
+  const ids = placeholders.slice(0, MAX_RECEIPT_TARGETS).map((p, i) => (p.id = `imp-${tag}-${i}`));
+  const missing = issues.find((i) => i.code === "images")?.count ?? 0;
+  const count = (n: number) => (Number.isInteger(n) && n > 0 ? Math.min(n, 10_000_000) : 0);
+  node.importReceipt = {
+    v: 1,
+    kind: "web",
+    origin,
+    scope: input.element ? "element" : "page",
+    device: input.device,
+    width: Math.max(1, Math.min(100_000, Math.round(typeof node.width === "number" ? node.width : input.width ?? 1))),
+    counts: { nodes: count(stats.nodes), texts: count(stats.texts), images: count(stats.images), svgs: count(stats.svgs), placeholders: count(stats.placeholders), blocked: count(blocked) },
+    issues: issues.map((i) => ({ code: i.code, count: count(i.count) })).filter((i) => i.count > 0),
+    missing: { ids, total: Math.max(missing, placeholders.length) },
+  };
 }
 
 export interface CommitHooks {
@@ -419,6 +447,7 @@ export function createWebCommit(deps: WebCommitDeps): WebCommit {
       let warnings = converted.warnings;
       if (op.op !== "insert") throw new WebCommitError("convert", "webImportOp no devolvió un insert");
       const capped = staged?.capPlacements(op.node as NodeInput);
+      if (input.receipt === true && !componentize && !staged) attachReceipt(op.node as NodeInput, input, stats, converted.issues, blocked);
 
       // Solo lo que el lote entiende: firma, documento, página y etiqueta. Nada de la página viaja fuera de `ops`.
       // Con la página nueva, `addPage` + `insert` en esa página, en el mismo lote (un commit, un ⌘Z).

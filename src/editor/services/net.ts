@@ -1,3 +1,4 @@
+import { parseTaskChangeSummary, type TaskChangeSummary } from "../../core/operations/revertSummary.ts";
 import { isAgentActivity } from "../../core/agents/activityActor.ts";
 import { receiveDocNotice } from "../state/docNotice.ts";
 import { applyThreadDelta, reconcileThreadSnapshot, type ThreadDelta } from "../../core/agents/threadDelta.ts";
@@ -102,6 +103,7 @@ type ServerMessage = JournalMessage | TeamResponse | TeamStateEvent | {type:'tea
   | { type: "agent:queued"; ref: string; threadId: string; queueId: string }
   | { type: "agent:skills"; skills: SkillInfo[]; dir: string; errors: SkillError[] }
   | { type: "agent:reverted"; ref: string; threadId: string; checkpointId: string; reverted: number; conflicts: RevertConflict[] }
+  | { type: "agent:reviewed"; ref: string; threadId: string; checkpointId: string; docId: string; total: number; entries: unknown[]; truncated?: true; tooBig?: true }
   | PresenceEvent
   | { type: "fonts:result"; ref: string; ok: boolean; ids?: string[]; warnings?: string[]; error?: string }
   | { type: "doc:imported"; ref: string; ok: boolean; id?: string; name?: string; dropped?: unknown; droppedCount?: unknown; error?: string }
@@ -189,6 +191,8 @@ export function requestCode(operation: "configure" | "run" | "session", body: Re
 }
 export function cancelCode(docId: string, id: string) { send({ type: "code:cancel", docId, id }); }
 let documentRevision: number | null = null;
+/** Revisión sincronizada del documento abierto (null sin snapshot): se asigna antes de publicar el `doc` del store. */
+export const syncedDocumentRevision = (): number | null => documentRevision;
 let awaitingSnapshot = false;
 let snapshotTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -1235,10 +1239,10 @@ export interface PickedVariant {
   deleted: number;
 }
 
-type VariantKind = "judge" | "pick" | "revert";
+type VariantKind = "judge" | "pick" | "revert" | "review";
 /** El lote de elegir es un paso del documento; lanzar al Crítico, reservar un nombre: ninguno tarda tanto. */
 const VARIANT_TIMEOUT_MS = 30_000;
-const REQUEST_TYPE: Record<VariantKind, string> = { judge: "agent:judge", pick: "agent:pickVariant", revert: "agent:revert" };
+const REQUEST_TYPE: Record<VariantKind, string> = { judge: "agent:judge", pick: "agent:pickVariant", revert: "agent:revert", review: "agent:review" };
 
 /**
  * `agent:judge` / `agent:pickVariant` / `agent:revert`: solo la respuesta del tipo pedido (`agent:judging`,
@@ -1275,6 +1279,11 @@ export const pickVariant = (groupId: string, zoneId: string, action: PickAction)
  */
 export const revertCheckpoint = (threadId: string, checkpointId: string): Promise<RevertedCheckpoint> =>
   requestVariant("revert", { threadId, checkpointId }, "El servidor no confirmó el deshacer a tiempo.");
+
+/** U5 · Resumen sin valores de lo que cambió un encargo exacto (solo el editor; `docId` del encargo). */
+export interface ReviewedTask { threadId: string; checkpointId: string; docId: string; summary: TaskChangeSummary }
+export const reviewTaskChanges = (threadId: string, checkpointId: string, docId: string): Promise<ReviewedTask> =>
+  requestVariant("review", { threadId, checkpointId, docId }, "El servidor no envió el resumen del encargo a tiempo.");
 
 /** Detiene a todos los agentes de un grupo que sigan trabajando. Detener a uno es `stopAgent`. */
 export const stopGroup = (groupId: string) => send({ type: "agent:stopGroup", groupId });
@@ -1586,7 +1595,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
     }
     case "agent:error":
       sendDiagnostics.reject(msg.ref);
-      for (const kind of ["judge", "pick", "revert"] as const) {
+      for (const kind of ["judge", "pick", "revert", "review"] as const) {
         requests.settle(msg.ref, { ok: false, error: new Error(typeof msg.message === "string" && msg.message ? msg.message : "El servidor rechazó la petición.") }, `variant:${kind}`);
       }
       for (const listener of agentErrorListeners) listener(msg.ref, msg.message);
@@ -1615,6 +1624,13 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
     case "agent:skills":
       useEditor.setState({ skills: parseSkillsMessage(msg) });
       return;
+    case "agent:reviewed": {
+      if (!isText(msg.threadId) || !isText(msg.checkpointId) || !isText(msg.docId)) return;
+      const summary = parseTaskChangeSummary(msg);
+      if (!summary) return;
+      requests.settle(msg.ref, { ok: true, value: { threadId: msg.threadId, checkpointId: msg.checkpointId, docId: msg.docId, summary } }, "variant:review");
+      return;
+    }
     case "agent:reverted": {
       if (!isText(msg.threadId) || !isText(msg.checkpointId)) return;
       const value: RevertedCheckpoint = { threadId: msg.threadId, checkpointId: msg.checkpointId, reverted: count(msg.reverted), conflicts: parseConflicts(msg.conflicts) };

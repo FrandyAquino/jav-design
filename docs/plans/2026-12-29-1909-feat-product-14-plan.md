@@ -72,11 +72,8 @@ flowchart TB
   U15 --> U7
   U7 --> U1
   U1 --> U12
-  U12 --> U6
-  U1 --> U3
   U3 --> U11
   U11 --> U14
-  U11 --> U10
   U16 --> U5
   U4 --> U8
   A[Unidades anteriores integradas] --> U9
@@ -125,7 +122,7 @@ stateDiagram-v2
 
 **Seguridad:** KTD9 fija canal, persistencia e invalidación. Solo host/CLI autorizado aporta recibos; editor solo recibe proyección y acepta como persona. Nunca ampliar registro de repositorios. Enlaces a artefactos no abren rutas arbitrarias.
 
-**Aceptación/pruebas:** fixture local completo sin proveedor; error, cancelación, contexto caducado, ventana distinta, consumidor distinto y cambio posterior quedan pendientes/históricos; no aceptación vigente con recibo antiguo. Dependencias: U1. Tamaño L; detener si el canal seguro de recibos excede esta versión.
+**Aceptación/pruebas:** fixture local completo sin proveedor; error, cancelación, contexto caducado, ventana distinta, consumidor distinto y cambio posterior quedan pendientes/históricos; no aceptación vigente con recibo antiguo. Dependencias: contexto y CLI existentes; puede implementarse en paralelo a U1 sin tocar sus exportadores. Tamaño L; detener si el canal seguro de recibos excede esta versión.
 
 ### U4. Actionable audit results
 
@@ -139,7 +136,7 @@ stateDiagram-v2
 
 ### U5. Agent change review summary
 
-**Flujo y alcance:** encargo → Revisar cambios → raíces realmente modificadas, antes/después, evidencia pendiente e interferencia humana → historial/comparación → aceptación humana o undo seguro existente. Fuera: rollback por fragmentos y reproducir encargos recuperados.
+**Flujo y alcance (revisión autorizada):** encargo → Revisar cambios → raíces realmente modificadas, lista acotada de capas y nombres de propiedades sin valores previos, captura actual rotulada, comprobaciones e interferencia humana → aceptación humana o undo seguro existente. Declarar que no hay imagen anterior. Fuera: antes/después histórico, rollback por fragmentos y reproducir encargos recuperados. La comparación histórica se documenta como propuesta separada con presupuesto, privacidad y seguridad.
 
 **Datos y archivos:** `features/agent/{checkpointModel,AgentTimeline}`, módulo de resumen; `features/history/VersionCompare.tsx`; proyección acotada en API/agentes solo cuando los datos existentes no bastan. Documentos `agents-chat.md`, `docs/agents/delivery-verification.md`.
 
@@ -155,7 +152,7 @@ stateDiagram-v2
 
 **Seguridad:** colas de captura seriales, límites de píxeles/tiempo, cancelación y liberación; no fuentes remotas nuevas.
 
-**Aceptación/pruebas:** fixtures de raíz fija y responsive; contraste en modo alterno y overflow estrecho detectados, cerrar/cambiar documento cancela, exactamente cero ops y baseline exportado intacto. Dependencias: contratos existentes; integración después de U12. Tamaño M.
+**Aceptación/pruebas:** fixtures de raíz fija y responsive; contraste en modo alterno y overflow estrecho detectados, cerrar/cambiar documento cancela, exactamente cero ops y baseline exportado intacto. Dependencias: contratos existentes; puede avanzar antes de U12 sin modificar campos semánticos/exportadores. Tamaño M.
 
 ### U7. Prototype overview and export disclosure
 
@@ -195,7 +192,7 @@ stateDiagram-v2
 
 **Seguridad:** guardar solo origen sin usuario/contraseña/query/fragmento, ni texto de página ni rutas locales; ningún URL de recibo se consulta automáticamente. Reparar solo mediante acción existente confirmada.
 
-**Aceptación/pruebas:** persistencia tras reabrir, recurso ausente enlazado cuando se conoce, capa eliminada, undo de reparación, URL sanitizada y recibo truncado honestamente. Dependencias: ninguna, después de contratos de modelo de U11. Tamaño M.
+**Aceptación/pruebas:** persistencia tras reabrir, recurso ausente enlazado cuando se conoce, capa eliminada, undo de reparación, URL sanitizada y recibo truncado honestamente. Dependencias: ninguna; se implementa antes de U11 para separar cambios del modelo. Tamaño M.
 
 ### U11. Frame acceptance requirements
 
@@ -280,3 +277,10 @@ El recibo de cero skips corresponde a la suite completa en macOS con Chrome por 
 ## Definition of Done
 
 Cada unidad tiene implementación completa, documentos actualizados, pruebas y capturas de su head, revisión independiente sin bloqueantes y PR integrado con checks aprobados, o un motivo explícito de detención. El informe final enumera las 16 unidades con URL, SHA, checks, revisión, decisiones, cambios de formato/protocolo, bundle antes/después, pruebas finales y capturas absolutas. No presentar una parte como la primera versión completa si faltan criterios del informe.
+
+
+Ajuste de ejecución: U3 se inicia antes del merge de U1 porque usa los formatos existentes de design-context y su canal CLI; sus archivos de entrega/recibos no se solapan con el paquete ZIP. Se mantiene U12 después de U1 por cambios compartidos de exportación. U11/U14 esperan U3, y texto enriquecido sigue último y solo. Alternativa descartada: bloquear trabajo de recibos sin dependencia técnica en ZIP.
+
+Ajuste de ejecución U6: la comparación de ancho/tema usa resolvers existentes y estado efímero; U12 no es dependencia técnica. Se inicia en paralelo con propiedad de archivos separada, sin cambiar los exportadores de U1, el flujo de U3 ni la revisión de U5.
+
+Ajuste de ejecución U10: el recibo de importación no usa aceptación ni recibos de entrega; se implementa antes de U11 para evitar solapamiento en el modelo. Cinco implementadores como máximo; cualquier serialización protegida requiere coordinación explícita.
