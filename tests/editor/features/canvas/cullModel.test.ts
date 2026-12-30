@@ -6,6 +6,7 @@ import {
   clipsChildren,
   componentDeps,
   createInteractionPins,
+  createMountCandidates,
   createValidity,
   cullGeometry,
   depsFor,
@@ -17,6 +18,7 @@ import {
   modelBox,
   modelPaintBounds,
   mountedRoots,
+  sameMountedRoots,
   nodesById,
   outlineExtent,
   rootIdOf,
@@ -26,9 +28,20 @@ import {
   usesGeometryVariables,
   viewBox,
   type CacheEntry,
+  type CullInput,
   type PaintBounds,
   type WorldBox,
 } from "../../../../src/editor/features/canvas/cullModel.ts";
+
+test("las mismas raíces montadas permiten reutilizar el árbol solo si no cambia la pertenencia", () => {
+  const visible = new Set(["a", "b"]);
+  assert.ok(sameMountedRoots(visible, new Set(["b", "a"])));
+  assert.ok(!sameMountedRoots(visible, new Set(["a", "c"])));
+  assert.ok(!sameMountedRoots(visible, new Set(["a"])));
+  assert.ok(sameMountedRoots(null, null));
+  assert.ok(!sameMountedRoots(null, new Set()));
+  assert.ok(!sameMountedRoots(new Set(), null));
+});
 
 test("viewBox pasa la cámara a unidades del mundo con margen", () => {
   assert.deepEqual(viewBox({ x: 0, y: 0, zoom: 1 }, 1000, 500, 0), { x: 0, y: 0, w: 1000, h: 500 });
@@ -300,6 +313,58 @@ test("F1: buscar y validar una raíz no escala con el número de raíces", () =>
   assert.deepEqual(cost(2000), cost(10));
 });
 
+test("el primer paneo consulta solo la franja precalculada y respeta la histéresis de cada paso", () => {
+  const { roots } = cardsDoc(5000);
+  const bounds = new Map(roots.map(({ id }, i) => [id, { x: i % 20 * 260, y: Math.floor(i / 20) * 220, w: 240, h: 200 }]));
+  const candidates = createMountCandidates();
+  const query = (step: CullInput) => mountedRoots({ ...step, roots: candidates(step) });
+  const pinned = new Set<string>(), keep = new Set<string>();
+  let previous = new Set<string>();
+  const input = (y: number): CullInput => ({
+    roots, bounds, pinned, keep, previous, regions: [],
+    inner: viewBox({ x: 64, y, zoom: 1 }, 778, 832, 0.5),
+    outer: viewBox({ x: 64, y, zoom: 1 }, 778, 832, 1),
+  });
+  const distant = viewBox({ x: 0, y: 0, zoom: 0.05 }, 778, 832, 1);
+  assert.ok(candidates({ ...input(64), inner: distant, outer: distant }).length > 1000);
+  previous = query(input(64));
+  assert.ok(candidates(input(64)).length < 200, "al acercarse se descarta la franja de la vista general");
+  for (let i = 1; i <= 60; i++) {
+    const step = input(64 - i * 7);
+    const reads = mapGets(() => { previous = query(step); });
+    assert.ok(reads < 200, `paso ${i}: ${reads} lecturas para 5.000 raíces`);
+    assert.deepEqual([...previous], [...mountedRoots(step)]);
+  }
+});
+
+test("la preselección respeta saltos de cámara, zoom, capturas, fijaciones y cambios de documento y medida", () => {
+  const { roots } = cardsDoc(512);
+  const bounds = new Map<string, PaintBounds>(roots.map(({ id }, i) => [id, { x: i * 200, y: i % 3 * 20, w: 50, h: 60 }]));
+  bounds.delete("card-500");
+  bounds.set("card-499", "empty");
+  const candidates = createMountCandidates();
+  let state: CullInput = { roots, bounds, pinned: new Set(), keep: new Set(), previous: new Set(), regions: [],
+    inner: { x: 0, y: 0, w: 400, h: 200 }, outer: { x: -100, y: -50, w: 600, h: 300 } };
+  const check = (patch: Partial<CullInput>) => {
+    state = { ...state, ...patch };
+    const next = mountedRoots({ ...state, roots: candidates(state) });
+    assert.deepEqual([...next], [...mountedRoots(state)]);
+    state.previous = next;
+  };
+  check({});
+  check({ keep: new Set(["card-498"]) });
+  check({ pinned: new Set(["card-499", "card-497"]) });
+  check({ bounds: new Map(bounds).set("card-496", state.inner) });
+  check({ roots: [...roots].reverse() });
+  check({ regions: [{ x: 99000, y: 0, w: 40, h: 300 }] });
+  check({ regions: [], pinned: new Set(), keep: new Set() });
+  for (const x of [-200, -199, -50000, 750, 0]) {
+    for (const zoom of [1, 0.05, 3]) {
+      check({ inner: viewBox({ x, y: 0, zoom }, 800, 600, 0.5), outer: viewBox({ x, y: 0, zoom }, 800, 600, 1) });
+    }
+  }
+});
+
 test("F1: el índice plano conserva «gana el último» y los ids que aparecen invalidan", () => {
   const first: JavNode = { id: "dup", type: "rect", width: 1, height: 1 };
   const last: JavNode = { id: "dup", type: "rect", width: 2, height: 2 };
@@ -375,6 +440,10 @@ test("F6: la clave de fijación se memoiza: llamarla en cada cambio del store no
   const after = gets;
   for (let i = 0; i < 50; i++) pins(selection, null, rootOf, bounds, keep, inner);
   assert.equal(gets, after, "mismas entradas: sin trabajo");
+  const moved = { ...inner, x: 500 };
+  assert.deepEqual(interactionPinIds(pins(selection, null, rootOf, bounds, keep, moved)), selection);
+  assert.equal(gets, after, "la cámara cambia la visibilidad sin volver a resolver el id");
+  assert.equal(pins(selection, null, rootOf, bounds, keep, inner), "");
   pins([...selection], null, rootOf, bounds, keep, inner);
   assert.ok(gets > after, "una selección nueva se vuelve a calcular");
 });

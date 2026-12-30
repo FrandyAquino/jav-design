@@ -145,7 +145,7 @@ test("borrado: 3+ capas que no son pantallas no repiten «capas» en la confirma
 
 test("borrado: chunkOps respeta el máximo de ops y de nodos creados sin cambiar el orden", () => {
   const dels = Array.from({ length: 95 }, (_, i) => ({ op: "delete" as const, id: `n${i}` }));
-  const chunks = chunkOps(dels);
+  const chunks = chunkOps(dels, 40);
   assert.deepEqual(chunks.map((c) => c.length), [40, 40, 15]);
   assert.deepEqual(chunks.flat(), dels);
   const ins = (kids: number) => ({ op: "insert" as const, parent: null, node: frame(`f${kids}`, "F", Array.from({ length: kids }, (_, i) => rect(`k${kids}-${i}`))) });

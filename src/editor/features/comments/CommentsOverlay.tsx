@@ -69,6 +69,6 @@ export function CommentsOverlay({ onOpen }: { onOpen: () => void }) {
     return () => controller.abort();
   }, [doc, docId, pageId, size, responsive]);
   return <div ref={host} className="pointer-events-none absolute inset-0" aria-label="Comentarios en canvas">
-    {pins.map(pin => <button key={pin.id} className="pointer-events-auto absolute grid size-6 place-items-center rounded-full bg-accent text-white shadow-sm" style={{ left: camera.x + pin.x * camera.zoom, top: camera.y + pin.y * camera.zoom }} aria-label={`Abrir comentario: ${pin.label.slice(0, 100)}`} onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); selectComment(docId, pin.id); onOpen(); }}><MessageSquare size={13} /></button>)}
+    {pins.map(pin => <button key={pin.id} data-jav-chrome="" className="pointer-events-auto absolute grid size-6 place-items-center rounded-full bg-accent text-white shadow-sm" style={{ left: camera.x + pin.x * camera.zoom, top: camera.y + pin.y * camera.zoom }} aria-label={`Abrir comentario: ${pin.label.slice(0, 100)}`} onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); selectComment(docId, pin.id); onOpen(); }}><MessageSquare size={13} /></button>)}
   </div>;
 }

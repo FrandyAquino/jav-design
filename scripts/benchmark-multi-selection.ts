@@ -1,10 +1,12 @@
-/** Selección real aislada: --roots 400 | --doc ruta.jav --page 1; --selected 5 --tab design|variables --dist ruta --dev --profile --out archivo. */
+/** Selección real aislada: --roots 400 | --doc ruta.jav --page 1; --selected 5 --tab design|variables --dist ruta --dev --profile --out archivo.
+ * --geometry atribuye las lecturas del lazo en una corrida aparte, sin perfil ni latencias. */
 import { mkdir, writeFile, readFile } from "node:fs/promises";
 import { dirname, resolve, join } from "node:path";
 import { blankDocument } from "../src/core/library/starter.ts";
 import type { JavNode } from "../src/core/model/types.ts";
 import { validateDocument } from "../src/core/model/schema.ts";
 import { ROOT, freePort, startSession, sleep, until } from "./benchmark/harness.ts";
+import { measureGeometry } from "./benchmark/geometryReads.ts";
 import { assertSafePorts } from "./safePorts.ts";
 
 const arg = (name: string) => { const i = process.argv.indexOf(`--${name}`); return i < 0 ? undefined : process.argv[i + 1]; };
@@ -14,9 +16,11 @@ const tab = arg("tab") ?? "design";
 if (!["design", "variables"].includes(tab)) throw new Error("--tab: design o variables");
 const dev = process.argv.includes("--dev");
 const profile = process.argv.includes("--profile");
+const geometry = process.argv.includes("--geometry");
+if (geometry && profile) throw new Error("--geometry y --profile requieren corridas separadas");
 const selected = arg("selected") === undefined ? null : Number(arg("selected"));
 if (selected !== null && (!Number.isSafeInteger(selected) || selected < 2)) throw new Error("--selected debe ser entero >=2");
-const out = resolve(arg("out") ?? ".factory/multi-selection/report.json");
+const out = resolve(arg("out") ?? (geometry ? ".factory/multi-selection/geometry.json" : ".factory/multi-selection/report.json"));
 let doc = blankDocument("Selección múltiple aislada");
 let pageIndex = 0;
 const columns = Math.ceil(Math.sqrt(count * 1.6));
@@ -48,7 +52,19 @@ const key = async (key: string, code: string, windowsVirtualKeyCode: number, mod
 const mouse = (type: string, x: number, y: number, down = false, modifiers = 0) => page.send("Input.dispatchMouseEvent", { type, x, y, modifiers, button: type === "mouseMoved" && !down ? "none" : "left", buttons: down ? 1 : 0, clickCount: 1 });
 const metrics = async () => Object.fromEntries(((await page.send("Performance.getMetrics")).metrics as { name: string; value: number }[]).map(m => [m.name, m.value]));
 interface Profile { nodes: { id: number; callFrame: { functionName: string; url: string; lineNumber: number } }[]; samples?: number[]; timeDeltas?: number[] }
+async function checkedState(name: string) {
+  const state = await page.evaluate(`({mounted:document.querySelectorAll('[data-jav-world] [data-jav-id]').length,selectionBoxes:document.querySelectorAll('div[class*="border-[1.5px]"]').length})`);
+  const expected = name === "select-subset" ? selected! : count;
+  if (["select-all", "select-subset", "marquee"].includes(name) && state.selectionBoxes !== expected + 5) throw new Error(`${name}: selección incompleta (${state.selectionBoxes} cajas, se esperaban ${expected + 5})`);
+  return state;
+}
 const scenario = async (name: string, act: () => Promise<void>) => {
+  if (geometry) {
+    const run = async () => { await act(); await sleep(350); };
+    if (name === "marquee") results[name] = { geometry: await measureGeometry(page, run), ...await checkedState(name) };
+    else { await run(); await checkedState(name); }
+    return;
+  }
   const before = await metrics();
   await page.evaluate(`(()=>{const frames=[];let stopped=false,last=performance.now(),frame=0;const tick=()=>{const now=performance.now();frames.push(now-last);last=now;if(!stopped)frame=requestAnimationFrame(tick)};window.__multiStop=()=>{stopped=true;cancelAnimationFrame(frame);delete window.__multiStop;return frames};frame=requestAnimationFrame(tick)})()`);
   if (profile) { await page.send("Profiler.enable"); await page.send("Profiler.start"); }
@@ -67,9 +83,7 @@ const scenario = async (name: string, act: () => Promise<void>) => {
     hot = cpu.nodes.map(n => ({ ms: self.get(n.id) ?? 0, fn: n.callFrame.functionName, url: n.callFrame.url, line: n.callFrame.lineNumber + 1 })).filter(n => n.ms > 0).sort((a, b) => b.ms - a.ms).slice(0, 25);
     await writeFile(out.replace(/\.json$/, `-${name}.cpuprofile`), JSON.stringify(cpu));
   }
-  const state = await page.evaluate(`({mounted:document.querySelectorAll('[data-jav-world] [data-jav-id]').length,selectionBoxes:document.querySelectorAll('div[class*="border-[1.5px]"]').length})`);
-  const expected = name === "select-subset" ? selected! : count;
-  if (["select-all", "select-subset", "marquee"].includes(name) && state.selectionBoxes !== expected + 5) throw new Error(`${name}: selección incompleta (${state.selectionBoxes} cajas, se esperaban ${expected + 5})`);
+  const state = await checkedState(name);
   const selectionIds = (await session.rpc("getState", { detail: "concise" })).selection;
   results[name] = { wallMs: Math.round(wallMs), cpuMs: Math.round((after.TaskDuration! - before.TaskDuration!) * 1000), scriptMs: Math.round((after.ScriptDuration! - before.ScriptDuration!) * 1000), layoutMs: Math.round((after.LayoutDuration! - before.LayoutDuration!) * 1000), heapMB: Math.round(after.JSHeapUsedSize! / 1048576), maxFrameMs: Math.round(Math.max(...frames)), framesOver33: frames.filter(f => f > 33).length, frameSamples: frames.length, selectionIds, ...state, hot };
   console.log(name, JSON.stringify(results[name]));
@@ -135,6 +149,6 @@ try {
   if (page.errors.length) throw new Error(page.errors.join("\n"));
   complete = true;
 } finally {
-  await writeFile(out, JSON.stringify({ count, selected, fixture: arg("doc") ? "document-copy" : "synthetic", tab, dev, profile, runtime: session.runtime, complete, results, errors: page.errors }, null, 2));
+  await writeFile(out, JSON.stringify({ count, selected, fixture: arg("doc") ? "document-copy" : "synthetic", tab, dev, profile, geometry, runtime: session.runtime, complete, results, errors: page.errors }, null, 2));
   await vite?.close(); await session.close();
 }

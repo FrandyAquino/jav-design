@@ -127,7 +127,7 @@ try {
   await until(()=>p.evaluate(`!!document.querySelector('[role="dialog"][aria-label="Opciones del mensaje"]')`));
   await click('button[aria-label^="Permisos:"]');
   await until(()=>p.evaluate(`!!document.querySelector('[role="menu"][aria-label="Permisos del agente"]')`));
-  assert.equal(await p.evaluate(`document.querySelectorAll('[aria-label="Permisos del agente"] [role="menuitemradio"]').length`),3,'opciones agrupadas conservan los tres permisos');
+  assert.equal(await p.evaluate(`document.querySelectorAll('[aria-label="Permisos del agente"] [role="radio"]').length`),3,'opciones agrupadas conservan los tres permisos');
   await key('Escape','Escape',27);
   await until(()=>p.evaluate(`!document.querySelector('[role="menu"][aria-label="Permisos del agente"]')&&!!document.querySelector('[role="dialog"][aria-label="Opciones del mensaje"]')&&document.activeElement?.getAttribute('aria-label')?.startsWith('Permisos:')`));
   const planBefore=await p.evaluate(`document.querySelector('button[aria-label="Modo plan"]').getAttribute('aria-pressed')`);

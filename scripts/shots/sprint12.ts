@@ -1,3 +1,4 @@
+import { clickHeaderAction } from "./headerActions.ts";
 import type { S8Ctx, S8State } from "./sprint8Present.ts";
 import type { Page } from "./page.ts";
 
@@ -22,7 +23,7 @@ export function statesSprint12(ctx: S8Ctx): Record<string, S8State> {
     return id;
   }
   async function open(p: Page, tab?: string) {
-    await p.click('[aria-label="Herramientas IA"]');
+    await clickHeaderAction(p, "Diseñar", "Herramientas IA");
     await until(p, () => p.eval<boolean>('!!document.querySelector("[aria-labelledby=creative-title]")'));
     if (tab) await p.clickText(tab);
   }

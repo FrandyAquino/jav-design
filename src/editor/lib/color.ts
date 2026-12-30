@@ -1,3 +1,5 @@
+import { isSafeColor } from "../../core/model/safe.ts";
+
 let probe: CanvasRenderingContext2D | null | undefined;
 
 /**
@@ -16,6 +18,10 @@ export function cssRgba(color: string): [number, number, number, number] | null 
   const [r, g, b, a] = probe.getImageData(0, 0, 1, 1).data;
   return [r!, g!, b!, a!];
 }
+
+/** Color que además el navegador sabe pintar: `isSafeColor` deja pasar cualquier palabra («nada») y la capa desaparecería. */
+export const isPaintableColor = (value: string): boolean =>
+  isSafeColor(value) && (value.trim().startsWith("$") || (/gradient\(/i.test(value) ? CSS.supports("background-image", value.replace(/\$[\w.-]+/g, "red")) : cssRgba(value) !== null));
 
 /** ¿Es claro? (luminancia relativa WCAG > 0,4). null si no se puede saber. */
 export function isLight(color: string): boolean | null {
@@ -42,4 +48,13 @@ export function toHex(color: string): string | null {
   if (hexes.size >= 4096) hexes.clear();
   hexes.set(color, hex);
   return hex;
+}
+
+/** Color con el que se abre un selector nativo, que solo entiende `#rrggbb`: `#f00`, `teal` o uno con transparencia incluidos. Null si no es un color. */
+export function pickerHex(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  if (/^#[0-9a-f]{6}$/i.test(value)) return value;
+  const short = /^#([0-9a-f])([0-9a-f])([0-9a-f])[0-9a-f]?$/i.exec(value);
+  if (short) return `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}`;
+  return /^#[0-9a-f]{8}$/i.test(value) ? value.slice(0, 7) : toHex(value);
 }

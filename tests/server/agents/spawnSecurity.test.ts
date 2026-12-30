@@ -668,6 +668,7 @@ const seedHero = (ctx: Ctx, children = 2) => ctx.base.batch!({ agent: "Tú", ops
 const variantParams = (models: string[], extra: Record<string, unknown> = {}) => ({
   mode: "variants",
   sourceId: "h1",
+  judge: true,
   agents: models.map((model) => ({ model })),
   agent: EXTERNAL,
   ...extra,

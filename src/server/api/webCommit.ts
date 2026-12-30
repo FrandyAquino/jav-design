@@ -1,4 +1,5 @@
 import { EDITOR_SIGNATURE } from "../../core/agents/signature.ts";
+import { webFrameOf, type WebFrame } from "../../core/model/webFrame.ts";
 import { createHash } from "node:crypto";
 import { MAX_ATTACHMENT_SIDE, MAX_CANVAS_BATCH_BYTES, MAX_CANVAS_IMAGE_BYTES } from "../../core/agents/chat.ts";
 import { encodeBase64, fontFaceKey, isFontWeightRange, sniffFont } from "../../core/model/fontInfo.ts";
@@ -19,7 +20,7 @@ import { FONT_CAPTURE_LIMITS } from "../web/fonts.ts";
 import { ATTACHMENT_PREFIX, resolveAttachmentSources } from "../storage/attachments.ts";
 import { CaptureError } from "../web/captureSource.ts";
 import type { CapturedFont, CapturedImage } from "../web/types.ts";
-import { BATCH_WEB_IMPORT, WebFontConflict, BATCH_LANE, IMPORT_LANE_ENABLED } from "./batchGuard.ts";
+import { BATCH_GUARD, BATCH_WEB_IMPORT, WebFontConflict, BATCH_LANE, IMPORT_LANE_ENABLED } from "./batchGuard.ts";
 import type { ImportWebResult, WebRpcDeps } from "./webRpc.ts";
 
 /**
@@ -489,6 +490,10 @@ export function createWebCommit(deps: WebCommitDeps): WebCommit {
   };
 }
 
+const WEB_FRAME_GONE = "el frame web ya no está en la página o cambió su dirección";
+const rootOf = (doc: Pick<JavDocument, "pages"> | null | undefined, page: string, id: string) =>
+  doc?.pages.find((p) => p.id === page)?.children.find((n) => n.id === id);
+
 /** Entrada de «Como imagen»: franjas ya capturadas (px CSS) y el sitio donde cae la imagen. */
 export interface RasterCommitInput {
   tiles: { bytes: Uint8Array; y: number; h: number }[];
@@ -498,6 +503,10 @@ export interface RasterCommitInput {
   name: string;
   label: "Capturar web";
   placement: { docId: string; page: string; x: number; y: number };
+  /** Frame web vivo: en vez de insertar, la imagen (una sola franja) pasa a ser el relleno de este frame raíz. */
+  fillFrame?: string;
+  /** Dirección y dispositivo del frame al admitir la toma (`pinWebFrame`): si cambian después, no se escribe. */
+  fillFrameWeb?: WebFrame;
   agent: string;
   origin: string;
   device: WebDevice;
@@ -505,6 +514,14 @@ export interface RasterCommitInput {
 }
 
 export type RasterCommit = (input: RasterCommitInput, hooks: CommitHooks) => Promise<ImportWebResult>;
+
+/** Lee, antes de sacar los píxeles, el frame web raíz que recibirá la imagen; su dirección queda fijada para el lote. */
+export async function pinWebFrame(docOf: WebCommitDeps["docOf"] | undefined, target: { docId: string; pageId: string }, id: string, openedUrl: string | undefined): Promise<WebFrame> {
+  const doc = docOf ? await docOf(target.docId).catch(() => null) : null;
+  const web = webFrameOf(rootOf(doc, target.pageId, id));
+  if (!web || web.url !== openedUrl) throw new WebCommitError("batch", WEB_FRAME_GONE);
+  return web;
+}
 
 /**
  * «Como imagen»: una imagen (o un frame con franjas apiladas si la región es alta) en un solo lote firmado, con las
@@ -515,6 +532,19 @@ export function createRasterCommit(deps: Pick<WebCommitDeps, "batch">): RasterCo
   return async function commitRaster(input, hooks) {
     const { name, label, agent, placement, w, h } = input;
     if (!input.tiles.length || !(w > 0) || !(h > 0)) throw new WebCommitError("convert", WEB_EMPTY);
+    let frameGuard: ((current: JavDocument) => void) | undefined;
+    if (input.fillFrame !== undefined) {
+      // Solo el relleno de un frame web raíz de la página fijada, el mismo que se leyó antes de sacar los píxeles.
+      const fillFrame = input.fillFrame;
+      const expected = input.fillFrameWeb;
+      if (!expected) throw new WebCommitError("batch", WEB_FRAME_GONE);
+      // `update` localiza el id en cualquier página: entre esta lectura y el candado otro actor puede mover el frame,
+      // quitarle `web` o cambiar su dirección. Se vuelve a comprobar con el documento que el lote va a modificar.
+      frameGuard = (current) => {
+        const now = webFrameOf(rootOf(current, placement.page, fillFrame));
+        if (!now || now.url !== expected.url || now.device !== expected.device) throw new WebCommitError("batch", WEB_FRAME_GONE);
+      };
+    }
     hooks.onImages?.();
     hooks.assertCurrent?.();
     const staged = stagedImages();
@@ -532,7 +562,12 @@ export function createRasterCommit(deps: Pick<WebCommitDeps, "batch">): RasterCo
     const node: NodeInput = children.length === 1
       ? ({ ...(children[0] as object), name, x: placement.x, y: placement.y } as NodeInput)
       : ({ type: "frame", name, x: placement.x, y: placement.y, width: Math.round(w), height: Math.round(h), clip: true, children } as unknown as NodeInput);
-    const ops: Op[] = [{ op: "insert", parent: null, node, as: ALIAS } as Op];
+    // Frame web: una franja (lo visible cabe siempre en una) como relleno de imagen del frame; un lote, un ⌘Z.
+    if (input.fillFrame !== undefined && children.length !== 1) throw new WebCommitError("convert", WEB_TOO_COMPLEX);
+    const src = (children[0] as { src?: string } | undefined)?.src;
+    const ops: Op[] = input.fillFrame !== undefined
+      ? [{ op: "update", id: input.fillFrame, props: { fill: { type: "image", src, fit: "cover", position: [0.5, 0] } } } as Op]
+      : [{ op: "insert", parent: null, node, as: ALIAS } as Op];
     const params: Params = {
       ops: await resolveAttachmentSources(ops, staged),
       intent: label,
@@ -540,6 +575,7 @@ export function createRasterCommit(deps: Pick<WebCommitDeps, "batch">): RasterCo
       docId: placement.docId,
       page: placement.page,
       [BATCH_WEB_IMPORT]: { fonts: [], signal: hooks.signal, assertCurrent: hooks.assertCurrent, verifySelection: hooks.verifySelection, operationId: hooks.operationId },
+      ...(frameGuard ? { [BATCH_GUARD]: frameGuard } : {}),
     };
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
     hooks.signal?.throwIfAborted();
@@ -547,10 +583,10 @@ export function createRasterCommit(deps: Pick<WebCommitDeps, "batch">): RasterCo
     try {
       result = (await deps.batch(params)) as { bindings?: Record<string, string> };
     } catch (e) {
-      if (e instanceof CaptureError || hooks.signal?.aborted) throw e;
+      if (e instanceof CaptureError || e instanceof WebCommitError || hooks.signal?.aborted) throw e;
       throw new WebCommitError("batch", prefixedWebError(BATCH_FAILED));
     }
-    const id = result?.bindings?.[ALIAS];
+    const id = input.fillFrame ?? result?.bindings?.[ALIAS];
     if (typeof id !== "string") throw new WebCommitError("batch", "el lote no devolvió el id de la imagen capturada");
     return {
       id,

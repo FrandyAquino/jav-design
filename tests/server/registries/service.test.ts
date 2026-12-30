@@ -24,7 +24,7 @@ async function context() {
   const storage = createRegistryStore(join(dir, 'private')); let current = fixture('Original');
   const service = new RegistryService({ documents, storage, exclusive: createDocLocks(), resolve: async () => structuredClone(current.graph), convert: async () => structuredClone(current.kit) });
   const reopen = async () => { await documents.flush(); const reopened = new DocStore(join(dir, 'documents')); await reopened.init(); return { documents: reopened, service: new RegistryService({ documents: reopened, storage: createRegistryStore(join(dir, 'private')), exclusive: createDocLocks(), resolve: async () => structuredClone(current.graph), convert: async () => structuredClone(current.kit) }) }; };
-  return { documents, storage, service, reopen, next: (text: string) => { current = fixture(text); }, close: async () => { await documents.flush(); await rm(dir, {recursive: true, force: true}); } };
+  return { documents, storage, service, reopen, next: (text: string, edit?: (doc: RegistryConvertedKit['document']) => void) => { current = fixture(text); edit?.(current.kit.document); }, close: async () => { await documents.flush(); await rm(dir, {recursive: true, force: true}); } };
 }
 test('registry preview does not write, owner is fixed, install is deduplicated and no-op preserves document identity', async () => {
   const c = await context(); const owner = {}, other = {}, signal = new AbortController().signal;
@@ -155,4 +155,45 @@ test('commit durable seguido de fallo metadata se reconcilia al reiniciar sin re
   try{const before=await restarted.documents.get(installed.docId as string);const review=await restarted.service.check(owner,row.id,signal);assert.equal(review.changed,false);assert.equal(await restarted.documents.get(installed.docId as string),before);await restarted.documents.undo(installed.docId as string,'Tú');assert.equal((await restarted.documents.get(installed.docId as string)).pages[0]!.children[0]!.children![0]!.text,'Original');}
   finally{await restarted.documents.flush();}
  }finally{await c.close();}
+});
+
+test('C12: la primera instalación de un kit con una dirección de frame web se rechaza sin escribir nada', async () => {
+  const c = await context(), owner = {}, signal = new AbortController().signal;
+  try {
+    const { WEB_FRAME_AGENT_MESSAGE } = await import('../../../src/core/model/webFrame.ts');
+    c.next('Con web', (doc) => { doc.pages[0]!.children[0]!.web = { url: 'https://ejemplo.test/precios', device: 'desktop' }; });
+    const preview = await c.service.prepare(owner, ['https://example.com/button.json'], signal);
+    const before = (await c.documents.list()).length;
+    await assert.rejects(c.service.install(owner, preview.token, 'Tú', false, () => {}), (e: unknown) => e instanceof Error && e.message === WEB_FRAME_AGENT_MESSAGE);
+    assert.equal((await c.documents.list()).length, before);
+    assert.equal((await c.storage.list()).length, 0);
+  } finally { await c.close(); }
+});
+
+test('C12: la actualización de un kit de registry no copia `web` al consumidor salvo desde el editor', async () => {
+  const c = await context(), owner = {}, signal = new AbortController().signal;
+  try {
+    const { EDITOR_ORIGIN } = await import('../../../src/server/api/editorOrigin.ts');
+    const { WEB_FRAME_AGENT_MESSAGE } = await import('../../../src/core/model/webFrame.ts');
+    const preview = await c.service.prepare(owner, ['https://example.com/button.json'], signal);
+    const installed = await c.service.install(owner, preview.token, 'Tú', false, () => {});
+    const sourceId = installed.docId as string; const source = { docId: sourceId, doc: await c.documents.get(sourceId) };
+    const { planUse } = await import('../../../src/core/library/sync.ts'); const consumerId = await c.documents.create('Consumer');
+    const used = planUse(await c.documents.get(consumerId), source, ['component'], { prefix: 'labcd_', pageId: 'library-page', now: new Date().toISOString() });
+    used.doc.libraries![0].registryBase = await c.service.captureSource(source);
+    await c.documents.commit(consumerId, used.doc, { agent: 'Tú', summary: 'Use', nodeIds: [] });
+    // El kit (dato hostil para el consumidor) trae ahora una dirección en su componente.
+    const kit = structuredClone(await c.documents.get(sourceId));
+    kit.pages[0]!.children[0]!.web = { url: 'https://ejemplo.test/precios', device: 'desktop' };
+    await c.documents.commit(sourceId, kit, { agent: 'Tú', summary: 'Kit', nodeIds: [] });
+    const before = JSON.stringify(await c.documents.get(consumerId));
+    for (const agent of ['Tú', 'Claude', 'Persona: Ana']) {
+      await assert.rejects(c.service.updateConsumer({ action: 'update', library: sourceId, agent }, consumerId, () => {}), (e: unknown) => e instanceof Error && e.message === WEB_FRAME_AGENT_MESSAGE, agent);
+    }
+    assert.equal(JSON.stringify(await c.documents.get(consumerId)), before, 'sin commit');
+    const done = await c.service.updateConsumer({ action: 'update', library: sourceId, agent: 'Tú', [EDITOR_ORIGIN]: true } as Record<string, unknown>, consumerId, () => {});
+    assert.ok(done);
+    const copied = (await c.documents.get(consumerId)).pages.flatMap((p) => p.children).find((n) => n.id === 'labcd_component');
+    assert.deepEqual(copied?.web, { url: 'https://ejemplo.test/precios', device: 'desktop' });
+  } finally { await c.close(); }
 });

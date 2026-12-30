@@ -51,5 +51,13 @@ export function isChatCaller(params: object, isChatAgent?: (agent: string) => bo
 /** Firma de lo que hace la persona desde el editor (también deshacer un encargo). Es un nombre reservado. */
 export const EDITOR_SIGNATURE = "Tú";
 
+const PERSON_PREFIX = "Persona: ";
+/** Firma de una persona con presencia en el documento: su nombre sale en la actividad. */
+export const personSignature = (name: string): string => `${PERSON_PREFIX}${name}`;
+/** ¿Es de una persona y no de un agente? Solo presentación (cursores, destellos, filtros): nunca concede permisos. */
+export const isPersonSignature = (agent: string | undefined): boolean => agent === EDITOR_SIGNATURE || !!agent?.startsWith(PERSON_PREFIX);
+/** Nombre visible de esa persona. */
+export const personName = (agent: string): string => (agent.startsWith(PERSON_PREFIX) ? agent.slice(PERSON_PREFIX.length) : "Persona");
+
 /** Firma de lo que hace Jav por su cuenta (versiones automáticas, reparaciones, la sesión de un IDE). */
 export const SYSTEM_SIGNATURE = "Jav Design";

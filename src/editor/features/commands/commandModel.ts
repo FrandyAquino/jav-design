@@ -1,3 +1,5 @@
+import { motionRoots } from "../../../core/model/motion.ts";
+import { prototypeFrames } from "../../../core/model/prototype.ts";
 import type { ChatThread } from "../../../core/agents/chat.ts";
 import type { JavDocument } from "../../../core/model/types.ts";
 import { MAX_PAGES } from "../../../core/model/pages.ts";
@@ -9,6 +11,7 @@ import { buildMenu, type AssetMenuInput, type MenuAction, type MenuItem } from "
 import { visiblePages } from "../libraries/sharedLibrariesModel.ts";
 import { GENERAL_SETTINGS_MENU_LABEL } from "../settings/generalSettingsModel.ts";
 import { BOARD_TOOL_REASON, isBoardTool } from "../whiteboard/whiteboardModel.ts";
+import { arrangeCommands, type ArrangeRun } from "./arrangeCommands.ts";
 import { MENU_META, NO_DOC, OFFLINE, type CommandGroup } from "./commandCatalog.ts";
 
 export type { CommandGroup } from "./commandCatalog.ts";
@@ -43,6 +46,8 @@ export type AppAction =
   | "pageMoveUp"
   | "pageMoveDown"
   | "editText"
+  | "findLayers"
+  | "reopenTab"
   | "present"
   | "presentPresenter"
   | "presentTour"
@@ -50,6 +55,7 @@ export type AppAction =
   | "newDocument"
   | "importDocuments"
   | "importWeb"
+  | "newWebFrame"
   | "captureWeb"
   | "exportReact"
   | "exportTheme"
@@ -62,10 +68,19 @@ export type AppAction =
   | "providerSettings"
   | "generalSettings"
   | "toggleTheme"
+  | "creativeTools"
+  | "motion"
+  | "playPrototype"
+  | "history"
+  | "share"
+  | "branches"
+  | "people"
+  | "plugins"
   | "shortcuts";
 
 export type CommandRun =
   | { kind: "menu"; action: MenuAction }
+  | ArrangeRun
   | { kind: "tool"; tool: Tool }
   | { kind: "tab"; tab: InspectorTab }
   | { kind: "page"; pageId: string }
@@ -108,6 +123,8 @@ export interface CommandContext {
   showRulers?: boolean;
   pixelSnap?: boolean;
   guideCount?: number;
+  /** Hay una pestaña cerrada que se puede reabrir. */
+  closedTab?: boolean;
   /** Modo pizarra activo (estado local del editor; ausente = no). */
   whiteboard?: boolean;
   tool: Tool;
@@ -263,6 +280,7 @@ function viewCommands(ctx: CommandContext): Command[] {
     { id: "app:pageDelete", label: "Borrar página", group: "Páginas", keywords: "eliminar quitar", danger: true, disabled: needPage ?? (pages.length <= 1 ? "Un documento necesita al menos una página" : undefined), ...(current && !needPage && pages.length > 1 ? { hint: `«${current.name}»` } : {}), run: { kind: "app", action: "pageDelete" } },
   ];
   return [
+    { id: "app:findLayers", label: "Buscar capas…", group: "Selección", keys: "Meta+F", keywords: "encontrar texto nombre lienzo find", disabled: noDoc ?? (ctx.rootCount ? undefined : "La página está vacía"), run: { kind: "app", action: "findLayers" } },
     { id: "app:zoomIn", label: "Acercar", group: "Vista", keys: "Meta+Plus", keywords: "zoom ampliar más", disabled: noDoc, run: { kind: "app", action: "zoomIn" } },
     { id: "app:zoomOut", label: "Alejar", group: "Vista", keys: "Meta+Minus", keywords: "zoom reducir menos", disabled: noDoc, run: { kind: "app", action: "zoomOut" } },
     { id: "app:zoom100", label: "Zoom al 100 %", group: "Vista", keys: "Meta+0", keywords: "zoom tamaño real restablecer cien 100% actual", disabled: noDoc, run: { kind: "app", action: "zoom100" } },
@@ -295,11 +313,19 @@ function viewCommands(ctx: CommandContext): Command[] {
 
 function documentCommands(ctx: CommandContext): Command[] {
   const offline = ctx.connected ? undefined : OFFLINE;
+  const noDoc = ctx.doc ? undefined : NO_DOC;
   return [
     { id: "app:newDocument", label: "Nuevo documento…", group: "Documento", keywords: "crear proyecto plantilla kit", disabled: offline, run: { kind: "app", action: "newDocument" } },
     { id: "app:importDocuments", label: "Importar documento (.jav, .fig)…", group: "Documento", keywords: "abrir archivo figma subir", disabled: ctx.importBlocked ?? undefined, run: { kind: "app", action: "importDocuments" } },
+    { id: "app:newWebFrame", label: "Nuevo frame web…", group: "Documento", keywords: "web url página sitio vivo interactuar iframe", disabled: offline, run: { kind: "app", action: "newWebFrame" } },
     { id: "app:importWeb", label: "Importar web…", group: "Documento", keywords: "url página sitio capturar", disabled: ctx.webBlocked ?? undefined, run: { kind: "app", action: "importWeb" } },
     { id: "app:captureWeb", label: "Capturar web…", group: "Documento", keywords: "capturar navegador web página sesión", disabled: ctx.captureBlocked ?? undefined, run: { kind: "app", action: "captureWeb" } },
+    { id: "app:history", label: "Historial y versiones", group: "Documento", keywords: "versiones recuperar restaurar guardar cambios anteriores", disabled: noDoc, run: { kind: "app", action: "history" } },
+    { id: "app:share", label: "Compartir snapshot", group: "Documento", keywords: "enlace enviar publicar link compañero", disabled: noDoc, run: { kind: "app", action: "share" } },
+    { id: "app:branches", label: "Ramas de documento", group: "Documento", keywords: "branch fusionar colaboración", disabled: noDoc, run: { kind: "app", action: "branches" } },
+    { id: "app:people", label: "Personas", group: "Documento", keywords: "colaboración presencia equipo invitar", disabled: noDoc, run: { kind: "app", action: "people" } },
+    { id: "app:plugins", label: "Plugins", group: "Documento", keywords: "extensiones complementos", disabled: noDoc, run: { kind: "app", action: "plugins" } },
+    { id: "app:reopenTab", label: "Reabrir la última pestaña cerrada", group: "Documento", keys: "Shift+Meta+T", keywords: "recuperar volver documento", disabled: offline ?? (ctx.closedTab ? undefined : "No has cerrado ninguna pestaña"), run: { kind: "app", action: "reopenTab" } },
     ...ctx.documents.map((d): Command => ({
       id: `doc:${d.id}`,
       label: `Abrir documento «${d.name}»`,
@@ -351,13 +377,24 @@ export function buildCommands(ctx: CommandContext): Command[] {
     ...(noDoc ? { disabled: noDoc } : ctx.tab === t.tab && ctx.panels && ctx.rightPanel ? { hint: "Abierta" } : {}),
     run: { kind: "tab", tab: t.tab },
   }));
+  // Las mismas condiciones que comprueban sus lanzadores: ofrecerlos y fallar después no ayuda a nadie.
+  const doc = ctx.doc;
+  const noMotion = !doc ? NO_DOC : motionRoots(doc).some((n) => n.id === ctx.selection[0]) ? undefined : "Selecciona un frame raíz";
+  const noPrototype = !doc ? NO_DOC
+    : prototypeFrames(doc).some((n) => n.id === ctx.selection[0] || doc.pages.find((p) => p.id === ctx.pageId)?.children.includes(n)) ? undefined
+    : "La página no tiene frames visibles";
+  const design: Command[] = [
+    { id: "app:creativeTools", label: "Herramientas IA", group: "Paneles", keywords: "auditoría accesibilidad guía de marca variantes formato idioma traducir boceto creativo", disabled: noDoc, run: { kind: "app", action: "creativeTools" } },
+    { id: "app:motion", label: "Motion", group: "Paneles", keywords: "animar animación línea de tiempo movimiento vídeo", disabled: noMotion, run: { kind: "app", action: "motion" } },
+    { id: "app:playPrototype", label: "Reproducir prototipo", group: "Paneles", keywords: "probar jugar enlaces interacciones flujo", disabled: noPrototype, run: { kind: "app", action: "playPrototype" } },
+  ];
   // Preferencias locales del navegador: no dependen del documento ni del servidor.
   const settings: Command[] = [
     { id: "app:toggleTheme", label: ctx.theme === "dark" ? "Cambiar a tema claro" : "Cambiar a tema oscuro", group: "Ajustes", keywords: "tema claro oscuro apariencia modo noche día luz", run: { kind: "app", action: "toggleTheme" } },
     { id: "app:generalSettings", label: GENERAL_SETTINGS_MENU_LABEL, group: "Ajustes", keywords: "preferencias configuración tema claro oscuro apariencia animaciones movimiento reducir zoom invertir rueda flechas paso mover", run: { kind: "app", action: "generalSettings" } },
   ];
   const help: Command[] = [{ id: "app:shortcuts", label: "Atajos de teclado", group: "Ayuda", keys: "?", keywords: "teclas ayuda combinaciones", run: { kind: "app", action: "shortcuts" } }];
-  return [...history, ...selectionCommands(ctx), ...editTextCommands(ctx), ...tools, ...viewCommands(ctx), ...tabs, ...documentCommands(ctx), ...exportCommands(ctx), ...assetCommands(ctx), ...settings, ...help];
+  return [...history, ...selectionCommands(ctx), ...editTextCommands(ctx), ...arrangeCommands(ctx), ...tools, ...viewCommands(ctx), ...tabs, ...design, ...documentCommands(ctx), ...exportCommands(ctx), ...assetCommands(ctx), ...settings, ...help];
 }
 
 /** Cómo se nombra lo seleccionado al buscar una acción (ya normalizado y en singular). */
@@ -432,7 +469,11 @@ function scoreOf(c: Command, tokens: readonly string[]): number | null {
  */
 export function searchCommands(commands: readonly Command[], query: string): Command[] {
   const q = normalizeSearch(query);
-  if (!q) return [...commands];
+  if (!q) {
+    // Sin búsqueda solo se ofrece lo que se puede hacer ahora; lo demás aparece, con su motivo, al buscarlo.
+    const ready = commands.filter((c) => !c.disabled);
+    return ready.length ? ready : [...commands];
+  }
   const tokens = q.split(" ");
   const scored: { c: Command; score: number; i: number }[] = [];
   commands.forEach((c, i) => {
@@ -470,18 +511,4 @@ export function resolveCommand(commands: readonly Command[], id: string): { comm
   return { command: c, reason: null };
 }
 
-/** ⌘K en Mac, Ctrl+K fuera (la app trata ⌘ y Ctrl igual). Sin ⌥ (⌥⌘K = crear componente) ni ⇧, ni repetición o IME. */
-export function isPaletteShortcut(e: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; repeat: boolean; isComposing?: boolean }): boolean {
-  if (e.repeat || e.isComposing || e.altKey || e.shiftKey) return false;
-  return (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k";
-}
-
-/** Modos con teclas propias en los que ⌘K no abre la paleta (no interrumpe lo que se está haciendo). */
-export function paletteBlocker(s: { crop: unknown; pathEdit: unknown; presenting: unknown; editingText: string | null; contextMenu: unknown; shortcutsOpen: boolean }): string | null {
-  if (s.presenting) return "presentando";
-  if (s.crop) return "recortando una imagen";
-  if (s.pathEdit) return "editando un trazado";
-  if (s.editingText) return "editando un texto";
-  if (s.contextMenu || s.shortcutsOpen) return "hay otro menú abierto";
-  return null;
-}
+export { isPaletteShortcut, paletteBlocker } from "./paletteKeys.ts";

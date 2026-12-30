@@ -5,6 +5,7 @@ import {
   MOTION_PROPERTIES,
   MOTION_EASINGS,
   motionRoots,
+  insertedKeyframe,
   type Motion,
   type MotionTrack,
 } from "../../../core/model/motion.ts";
@@ -12,12 +13,19 @@ import { locate, walk } from "../../../core/model/tree.ts";
 import type { JavDocument, JavNode } from "../../../core/model/types.ts";
 import { useEditor } from "../../state/store.ts";
 import { MotionStage } from "./MotionStage.tsx";
+import surface from "../../ui/toolSurface.module.css";
 import {
   exportMotion,
   type MotionFormat,
 } from "../../services/motionExport.tsx";
 const control =
-  "w-full min-w-0 rounded border border-line bg-field px-2 py-1 text-xs text-fg";
+  "mt-1 w-full min-w-0 bg-field px-2 text-[12px] text-fg";
+const PROPERTY_LABELS: Record<MotionTrack["property"], string> = {
+  x: "Posición X", y: "Posición Y", width: "Ancho", height: "Alto", rotation: "Rotación", opacity: "Opacidad", fill: "Relleno",
+};
+const EASING_LABELS: Record<(typeof MOTION_EASINGS)[number], string> = {
+  linear: "Lineal", hold: "Sin transición", "ease-in": "Acelera", "ease-out": "Frena", "ease-in-out": "Acelera y frena",
+};
 export default function MotionPanel({
   snapshot,
   docId,
@@ -111,12 +119,17 @@ export default function MotionPanel({
     return () => cancelAnimationFrame(raf);
   }, [playing, loop, draft.durationMs]);
   useEffect(() => {
-    dialog.current?.querySelector<HTMLElement>("button")?.focus();
+    dialog.current?.querySelector<HTMLElement>("[data-motion-play]")?.focus();
     const key = (e: KeyboardEvent) => {
       e.stopImmediatePropagation();
       if (e.key === "Escape") {
         e.preventDefault();
         close();
+      }
+      // Espacio reproduce o pausa, salvo en un control que ya lo use.
+      if (e.key === " " && !(e.target instanceof Element && e.target.closest("button,input,select"))) {
+        e.preventDefault();
+        if (!e.repeat) dialog.current?.querySelector<HTMLElement>("[data-motion-play]")?.click();
       }
       if (e.key === "Tab") {
         const all = [
@@ -180,9 +193,9 @@ export default function MotionPanel({
       );
       return;
     }
+    // En medio de una pista, el valor que se ve en ese instante: añadirlo no cambia la animación.
     const raw = target[property],
-      value =
-        property === "fill"
+      value = property === "fill"
           ? /^#[0-9a-f]{6}$/i.test(String(raw))
             ? String(raw)
             : "#000000"
@@ -191,7 +204,9 @@ export default function MotionPanel({
             : property === "opacity"
               ? 1
               : 0;
-    const k = { timeMs, value, easing: "linear" as const };
+    const k = track.keyframes.length
+      ? insertedKeyframe(track, timeMs)
+      : { timeMs, value, easing: "linear" as const };
     track.keyframes.push(k);
     track.keyframes.sort((a, b) => a.timeMs - b.timeMs);
     edit(next);
@@ -303,21 +318,22 @@ export default function MotionPanel({
       role="dialog"
       aria-modal="true"
       aria-label="Motion"
-      className="fixed inset-0 z-[100] flex min-w-0 flex-col bg-panel text-fg"
+      className={`${surface.surface} fixed inset-0 z-[100] flex min-w-0 flex-col bg-panel text-fg`}
     >
-      <header className="flex flex-wrap items-center gap-3 border-b border-line p-3 text-sm">
-        <strong>Motion · {source.name ?? frameId}</strong>
+      <header className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2.5">
+        <h2 className="min-w-0 truncate text-[13px] font-semibold">Motion · {source.name ?? frameId}</h2>
+        <span role="status" className="min-w-0 flex-1 basis-64 px-2 text-[12px] text-muted">
+          {notice}
+        </span>
+        <button onClick={reload}>Recargar pistas</button>
         <button onClick={close}>Cerrar Motion</button>
         <button
+          data-primary=""
           disabled={!valid.success || stale || progress !== null}
           onClick={() => void save()}
         >
           Guardar Motion
         </button>
-        <button onClick={reload}>Recargar pistas</button>
-        <span role="status" className="min-w-0 flex-1 basis-64 text-xs">
-          {notice}
-        </span>
       </header>
       <div className="flex min-h-0 flex-1 flex-wrap overflow-auto">
         <div
@@ -334,8 +350,9 @@ export default function MotionPanel({
               />
             )}
           </div>
-          <div className="mt-4 flex flex-wrap items-center gap-3 text-xs">
+          <div className="mt-5 flex flex-wrap items-center gap-3 text-[12px]">
             <button
+              data-motion-play=""
               disabled={!valid.success || stale}
               onClick={() => {
                 if (time >= draft.durationMs) setTime(0);
@@ -352,20 +369,20 @@ export default function MotionPanel({
             >
               Reiniciar Motion
             </button>
-            <label>
+            <label className="flex items-center gap-1.5">
               <input
                 type="checkbox"
                 checked={loop}
                 onChange={(e) => setLoop(e.target.checked)}
-              />{" "}
-              Loop
+              />
+              Repetir
             </label>
-            <output aria-label="Tiempo actual">{Math.round(time)} ms</output>
+            <output aria-label="Tiempo actual" className="w-16 text-right tabular-nums text-muted">{Math.round(time)} ms</output>
           </div>
         </div>
         <aside
           aria-label="Propiedades Motion"
-          className="flex min-w-0 flex-col gap-3 overflow-auto border-l border-line p-3 text-xs"
+          className="flex min-w-0 flex-col gap-3 overflow-auto border-l border-line p-4 text-[12px]"
           style={{ width: 320, maxWidth: "100%" }}
         >
           <div className="grid grid-cols-2 gap-2">
@@ -401,7 +418,7 @@ export default function MotionPanel({
             </label>
           </div>
           <label>
-            Nodo
+            Capa
             <select
               aria-label="Nodo Motion"
               className={control}
@@ -431,16 +448,15 @@ export default function MotionPanel({
                   disabled={!!motionPropertyProblem(latestRoot, nodeId, p)}
                   value={p}
                 >
-                  {p}
+                  {PROPERTY_LABELS[p]}
                 </option>
               ))}
             </select>
           </label>
           <p className="text-muted">
-            Dimensiones: solo píxeles numéricos. x/y requieren posición libre;
-            no convierten auto layout. Fill: sólido #rrggbb; no variables,
-            degradados ni texto. Valores del borrador se previsualizan sin
-            modificar el documento.
+            La posición necesita una capa libre; el tamaño, píxeles fijos; el
+            relleno, un color sólido. Lo que pruebas aquí no cambia el diseño
+            hasta guardar.
           </p>
           <button
             disabled={!!motionPropertyProblem(latestRoot, nodeId, property)}
@@ -450,7 +466,7 @@ export default function MotionPanel({
           </button>
           {activeKey && (
             <fieldset className="flex min-w-0 flex-col gap-2">
-              <legend>Keyframe seleccionado</legend>
+              <legend className="mb-2 font-semibold">Keyframe seleccionado</legend>
               <label>
                 Tiempo (ms)
                 <input
@@ -484,7 +500,7 @@ export default function MotionPanel({
                 />
               </label>
               <label>
-                Easing saliente
+                Curva de salida
                 <select
                   aria-label="Easing keyframe"
                   className={control}
@@ -496,7 +512,7 @@ export default function MotionPanel({
                   }
                 >
                   {MOTION_EASINGS.map((v) => (
-                    <option key={v}>{v}</option>
+                    <option key={v} value={v}>{EASING_LABELS[v]}</option>
                   ))}
                 </select>
               </label>
@@ -519,7 +535,7 @@ export default function MotionPanel({
             <p role="alert">{valid.error.issues[0]?.message}</p>
           )}
           <label>
-            Exportar formato
+            Formato de exportación
             <select
               aria-label="Formato Motion"
               className={control}
@@ -551,10 +567,12 @@ export default function MotionPanel({
       </div>
       <section
         aria-label="Línea de tiempo"
-        className="max-h-[35vh] min-h-40 shrink-0 overflow-auto border-t border-line p-3 text-xs"
+        className="max-h-[35vh] min-h-40 shrink-0 overflow-auto border-t border-line px-4 py-3 text-[12px]"
       >
-        <label className="flex items-center gap-3">
-          Cabezal
+        {/* Cabezal, regla y pistas comparten columnas: 144 px de nombre, el tiempo y 108 px para el valor exacto. */}
+        <div style={{ minWidth: 640 }}>
+        <div className="flex items-center">
+          <span className="w-36 shrink-0">Cabezal</span>
           <input
             aria-label="Cabezal Motion"
             type="range"
@@ -562,7 +580,7 @@ export default function MotionPanel({
             max={draft.durationMs}
             step={1}
             value={time}
-            className="min-w-0 flex-1"
+            className="-mx-2 min-w-0 flex-1"
             onChange={(e) => {
               setPlaying(false);
               setTime(Number(e.target.value));
@@ -571,7 +589,8 @@ export default function MotionPanel({
           <input
             aria-label="Tiempo Motion"
             type="number"
-            className={`${control} max-w-24`}
+            className={control}
+            style={{ width: 96, marginLeft: 20, marginTop: 0 }}
             min={0}
             max={draft.durationMs}
             value={Math.round(time)}
@@ -582,21 +601,26 @@ export default function MotionPanel({
               );
             }}
           />
-        </label>
-        <div style={{ minWidth: 640 }}>
-          <div className="ml-36 flex justify-between p-2 text-muted">
+        </div>
+          <div className="relative ml-36 h-8 text-[11px] tabular-nums text-muted" style={{ marginRight: 108 }}>
             {[0, 0.25, 0.5, 0.75, 1].map((t) => (
-              <span key={t}>{Math.round(t * draft.durationMs)} ms</span>
+              <span key={t} className="absolute top-2 -translate-x-1/2 whitespace-nowrap" style={{ left: `${t * 100}%` }}>{Math.round(t * draft.durationMs)} ms</span>
             ))}
           </div>
+          {draft.tracks.length === 0 && (
+            <p className="border-t border-line py-4 text-center text-muted">
+              Sin pistas todavía. Elige capa y propiedad, mueve el cabezal y añade un keyframe.
+            </p>
+          )}
           {draft.tracks.map((t, ti) => (
             <div
               key={`${t.nodeId}:${t.property}`}
               className="flex h-9 items-center border-t border-line"
+              style={{ paddingRight: 108 }}
             >
               <span className="w-36 shrink-0 truncate pr-2">
                 {nodes.find((n) => n.id === t.nodeId)?.name ?? t.nodeId} ·{" "}
-                {t.property}
+                {PROPERTY_LABELS[t.property]}
               </span>
               <div
                 className="relative h-full flex-1 bg-field"
@@ -650,7 +674,7 @@ export default function MotionPanel({
                       setTime(k.timeMs);
                       setPlaying(false);
                     }}
-                    className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 px-1 text-lg aria-pressed:text-accent"
+                    className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 px-1 text-[15px] leading-none text-muted-hi hover:text-fg aria-pressed:text-accent"
                     style={{ left: `${(k.timeMs / draft.durationMs) * 100}%` }}
                   >
                     ◆

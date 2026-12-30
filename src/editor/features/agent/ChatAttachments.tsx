@@ -1,42 +1,9 @@
-/** Imágenes del chat (spec 007 B1–B3, spec 009 D): clip, bandeja, capa de soltar, imágenes del historial y galería. */
-import { ImageOff, Loader2, Maximize2, Paperclip, X } from "lucide-react";
+/** Imágenes del chat (spec 007 B1–B3, spec 009 D): bandeja, capa de soltar, imágenes del historial y galería. */
+import { ImageOff, Loader2, Maximize2, X } from "lucide-react";
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
-import { MAX_ATTACHMENTS, attachmentUrl, type ChatAttachment } from "../../../core/agents/chat.ts";
-import { ACCEPT, MAX_MESSAGE, addFiles, describeAttachment, filesOf, focusAfterClose, removeFromTray, trayItemInfo, trayThumbSrc, useTray } from "../../services/attachments.ts";
+import { attachmentUrl, type ChatAttachment } from "../../../core/agents/chat.ts";
+import { addFiles, describeAttachment, filesOf, focusAfterClose, removeFromTray, trayItemInfo, trayThumbSrc, useTray } from "../../services/attachments.ts";
 import { ImageGallery, type GalleryItem } from "./ImageGallery.tsx";
-
-export function AttachButton() {
-  const count = useTray((s) => s.items.length);
-  const full = count >= MAX_ATTACHMENTS;
-  const input = useRef<HTMLInputElement>(null);
-  return (
-    <>
-      <button
-        aria-label={full ? `Adjuntar imagen. ${MAX_MESSAGE}` : "Adjuntar imagen"}
-        data-tip={full ? MAX_MESSAGE : "Adjuntar imagen (PNG, JPG, WebP o GIF)"}
-        aria-disabled={full || undefined}
-        onClick={() => !full && input.current?.click()}
-        className={`grid size-8 shrink-0 place-items-center rounded-full text-muted transition-colors duration-150 motion-reduce:transition-none ${full ? "cursor-not-allowed opacity-40" : "hover:bg-panel-hi hover:text-fg"}`}
-      >
-        <Paperclip size={16} />
-      </button>
-      <input
-        ref={input}
-        type="file"
-        accept={ACCEPT}
-        multiple
-        hidden
-        tabIndex={-1}
-        onChange={(e) => {
-          const files = [...(e.currentTarget.files ?? [])];
-          // Permite volver a elegir el mismo archivo.
-          e.currentTarget.value = "";
-          void addFiles(files);
-        }}
-      />
-    </>
-  );
-}
 
 /**
  * Miniatura ampliable (bandeja 56 px, mensajes 72 px): imagen entera con `object-contain` sobre `bg-canvas`

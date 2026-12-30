@@ -55,6 +55,7 @@ export function VectorSection({ id, node, onEditPoints }: { id: string; node: Ja
             value={innerPercentOf(node.innerRadius)}
             min={1}
             max={100}
+            percent
             onCommit={(v) => send(innerRadiusBatch(node, v))}
           />
         </Grid>

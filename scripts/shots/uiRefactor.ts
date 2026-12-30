@@ -361,7 +361,7 @@ export function statesUiRefactor(ctx: S8Ctx): Record<string, S8State> {
         return button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
       })()`), "los paneles siguen accesibles al desplazar las herramientas");
       await shotAs(p, `${name}-scrolled`);
-      await checkFocus(lastTool, "Navegador web");
+      await checkFocus(lastTool, "Frame web");
       await shotAs(p, `${name}-last-focus`);
       await p.viewport(960, 600);
       expect(name, JSON.stringify(await documentState()) === before && (await ctx.takeOps(p)).length === 0, "menús y herramientas no escriben el documento");
@@ -493,7 +493,7 @@ export function statesUiRefactor(ctx: S8Ctx): Record<string, S8State> {
       await visibleClick(p, `${home} [aria-label=${JSON.stringify(`Abrir ${destinationName}`)}]`);
       await until(p, `!document.querySelector('[data-jav-home]')&&document.querySelector('[data-layer-id="ui-home-destination"]')`, "el snapshot del destino abierto");
       expect(name, (await rpc<{ active: string }>("listDocuments", {})).active === destination, "Inicio abre de verdad el documento en el servidor");
-      expect(name, await p.eval<boolean>(`document.activeElement===document.querySelector('[data-jav-home-trigger]')`), "abrir documento restaura foco al disparador Inicio");
+      expect(name, await p.eval<boolean>(`document.activeElement===document.querySelector('[data-jav-viewport]')`), "abrir documento deja el foco en el lienzo");
       await shotAs(p, `${name}-opened`);
     }, "ui-refactor-home"),
 

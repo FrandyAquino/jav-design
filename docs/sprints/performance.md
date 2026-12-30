@@ -2,6 +2,12 @@
 
 Documento autoritativo de esta área, movido desde `AGENTS.md` (que conserva el resumen, las reglas transversales y la seguridad). Si cambias el área, actualiza este archivo en el mismo cambio.
 
+## Geometría y reservas del lienzo
+
+`retainCanvasIds()` devuelve un actualizador para una reserva visual. Publica una vez por cambio de conjunto, sin liberar primero los destinos comunes. Pasar `[]` al desmontar. La reserva no acredita que el DOM esté listo. Mantener `materialize` y `reportMounted` para las operaciones que necesitan confirmación. La función de limpieza de `observeCanvas` expone `.invalidate()`. Solo el observador de las marcas usa `watchPresence: false`, porque los cambios de destino ya se miden en el efecto de layout antes de pintar. El resto de consumidores mantiene el comportamiento anterior.
+
+Los bancos de interacciones y selección múltiple aceptan `--geometry` para atribuir lecturas por ubicación, cuadro, mundo y revisión observada. La sonda intercepta `getBoundingClientRect` solo durante el ensayo y altera los tiempos. Separar sus resultados de CPU y latencia. Las [mediciones de la ola 7](../audit/WAVE_7_RESULTS.md#s17) no justifican reutilizar cajas en producción.
+
 ## Del envío a la entrega de un frame
 
 Con el editor compilado, `node --import tsx scripts/benchmark-first-frame.ts --mode matrix` separa el primer RPC del primer cambio visible. Usa Chrome, el MCP real y un CLI simulado. Comprueba los píxeles del fixture y los casos en que no se puede acreditar el cambio. Los tiempos del servidor y del editor se analizan por separado. El [contrato del diagnóstico](../agents/send-diagnostics.md) describe los hitos y los límites.
@@ -22,6 +28,16 @@ El worker valida por separado el árbol copiado y el traducido. El presupuesto d
 
 `tests/server/editor/penMessages.test.ts` recorre el pegado de 20 secciones con 10.000 capas, la publicación del delta, Deshacer, Rehacer, edición y reapertura. También comprueba 60 imágenes, una revisión obsoleta, entradas inválidas y el tamaño final. El banco de píxeles requiere una referencia de Pen del mismo tamaño. Si la exportación reduce el lado mayor al máximo de 4.000 px, comprueba la representación a escala 1 en el lienzo antes de atribuir diferencias al conversor.
 
+## Paneo con muchas raíces
+
+En páginas de 256 raíces o más, `useRootCulling` conserva una sola lista de candidatas en el orden de la página. La zona de búsqueda cubre ambas cajas de la cámara y añade un tercio del lado corto de la caja exterior como margen por cada lado. Solo se descartan cajas conocidas que no se cruzan con esa zona y no están fijadas. `mountedRoots` sigue aplicando el recorte exacto y la histéresis del último render confirmado en cada paso. `WorldRoots` filtra esa misma lista. El margen de búsqueda no monta elementos adicionales.
+
+Se vuelve a recorrer la página al salir de esa zona, si su ancho o alto supera tres veces el de la nueva caja exterior, o al cambiar la identidad de raíces, límites de pintura, fijaciones o raíces conservadas. Las solicitudes por región pasan por el recorrido completo. El montaje completo, la primera medida del viewport y la virtualización desactivada conservan las raíces originales. El selector de selección y hover resuelve los ids de las raíces una vez por destino e índice, y vuelve a comprobar sus cajas con cada cambio de cámara. La prueba en `cullModel.test.ts` compara el orden exacto de cada paso con un recorrido completo, incluido el acercamiento desde la vista general.
+
+`WorldRoots` conserva los hijos mientras coincidan el array de raíces, la sustitución responsive, el conjunto de ids montados y el detalle. En vista compacta también comprueba las raíces fijadas. El orden de pintura sigue el array del documento. `null` monta la página completa y un conjunto vacío no monta ninguna raíz. Los cambios de una suscripción de `NodeView` siguen llegando aunque se reutilice el árbol.
+
+Con 500 cajas o más, `DenseMap` pinta las cajas en un canvas del tamaño del control por el DPR. El coste de almacenamiento de píxeles depende del control. Una nueva lista de cajas, el tema o un cambio de resolución o tamaño invalidan la textura. La cámara solo actualiza su transformación y el marco HTML. El ráster añade una unidad de mundo en ambos ejes para representar cajas de tamaño cero. Si falta el contexto 2D o se pierde, se usa SVG. El minimapa es independiente de `jav.overviewDetail` y queda fuera de las exportaciones. Para repetir la validación local usar el [banco S16](../audit/benchmarks/s16/README.md).
+
 ## Vista lejana de ramas fijas
 
 En páginas grandes el primer montaje espera las dimensiones del viewport en el efecto de layout, salvo solicitudes explícitas. Para un ajuste completo con todas las cajas conocidas, sin vista responsive ni edición provisional, `useCanvasView` adelanta el encuadre al mismo ciclo. Las ramas intrínsecas siguen la ruta de medición. La consulta de raíces conserva los márgenes y la histéresis existentes.
@@ -29,6 +45,8 @@ En páginas grandes el primer montaje espera las dimensiones del viewport en el 
 A zoom de hasta 10 % con virtualización activa, `overviewModel.ts` reconoce filas de texto simple con tipografía uniforme, mismo origen horizontal y espaciado regular. Agrupa hasta 128 filas en texto preformateado, compensando el interlineado. Para rectángulos del mismo color opaco genera trazados SVG con un máximo de 128 rectángulos cada uno. Los planes se guardan por identidad inmutable de nodo. El padre conserva su geometría y su recorte. Se excluyen entre otros casos scroll, rotación, máscaras, auto layout, efectos incompatibles y texto variable. La contención CSS existente sigue siendo independiente de esta representación.
 
 La edición, la selección y los pedidos de montaje por id conservan la raíz detallada. Las capturas de región o página y los modos Interactuar, Desarrollo y responsive recuperan el render ordinario. El escenario temporal no habilita esta optimización. Para comparar, usar `localStorage["jav.overviewDetail"] = "off"` y recargar. Retirar la clave y recargar para volver al modo normal. `jav.virtualize = "off"` desactiva también esta ruta.
+
+En la [matriz WebKit](../audit/FOLLOWUP.md#s16) se verificaron los píxeles, el recorte, la edición y los impactos a dos densidades. El [banco de Gecko](../audit/benchmarks/s16/README.md) mide la tarea de apertura directamente en el hilo de la pestaña. El intervalo entre cuadros se conserva por separado. El [informe S16](../audit/S16_RESULTS.md) recoge la diferencia de paneo entre motores.
 
 Los [controles de la sexta ola](../audit/WAVE_6_RESULTS.md#s16) comparan marcado SSR y visibilidad por modelo. Para acreditar tiempos de apertura, pan, tipografía y píxeles se necesita una ejecución gráfica independiente.
 
@@ -44,7 +62,9 @@ La presencia de lectura deriva destinos del índice por snapshot. El editor agru
 
 `selectionCaptureCache.ts` conserva como máximo un PNG rápido de 5 MiB durante diez segundos desde el inicio de la captura, con referencia débil al documento. La clave exige el mismo snapshot, mundo materializado, documento, página, selección ordenada, región, escala y fondo. Al reutilizar se comprueban fuentes, viewport y CSS efectivo del rasterizador. Sus hojas están limitadas a dos millones de caracteres. Las mutaciones del mundo, cabecera y atributos ancestrales, el scroll interno y las cargas de fuentes invalidan la entrada. Solo se ignora el atributo `data-jav-containment` del mundo que el montaje temporal apaga y restaura. No ampliar esa excepción a los hijos.
 
-Se omite la reutilización con imágenes, contenido vivo, animaciones, recursos pendientes, avisos o rasterización de reserva. `localStorage["jav.captureFast"] = "off"` usa el camino canónico sin reutilización. Una captura válida se sube en cada envío. Al preparar los clones se revisa el presupuesto de 8 ms cada 128 elementos. Desde 512 elementos se cede también antes del segundo clonado y antes de serializar el SVG. La clonación nativa de una raíz y la serialización individual todavía pueden ocupar el hilo. Los ensayos de Node en [la tercera ola](../audit/WAVE_3_RESULTS.md) comprueban la lógica. La paridad de píxeles y las latencias de navegador siguen pendientes.
+Se omite la reutilización con imágenes, contenido vivo, animaciones, recursos pendientes, avisos o rasterización de reserva. `localStorage["jav.captureFast"] = "off"` usa el camino canónico sin reutilización. Una captura válida se sube en cada envío. Al preparar los clones se revisa el presupuesto de 8 ms cada 128 elementos. Desde 512 elementos se cede también antes del segundo clonado y antes de serializar el SVG. La clonación nativa de una raíz y la serialización individual todavía pueden ocupar el hilo. Los ensayos de Node en [la tercera ola](../audit/WAVE_3_RESULTS.md) comprueban la lógica. La [verificación con WebKit](../audit/FOLLOWUP.md#s09) compara la referencia del DOM y las dos rutas de captura, y separa la medición de reutilización sin instrumentación gráfica.
+
+Durante la entrada se conservan las referencias de las fuentes y la promesa `document.fonts.ready`. Un aviso tardío del mismo ciclo resuelto no descarta la entrada por sí solo. Un ciclo nuevo, un error, otra identidad o una huella distinta la invalidan. La comprobación al leer y al terminar conserva los límites de plazo y tamaño.
 
 ## Guardado independiente al cerrar
 
@@ -176,6 +196,7 @@ En Chrome 158 hubo 3572 píxeles distintos entre los PNG (0,067 %) y 154 776 ent
 
 Medido el 2026-12-04 en local (darwin-arm64, Apple M5, Chrome 158.0.8127.107, Node 24.22, árbol sin commit sobre `8f3f28b`) con `npx tsx scripts/bench/web-capture.ts --iterations 20 --extractor v1,v2` por tramos (fixtures en dos tramos y `tabla` con 100, 2000 y 10 000 filas por separado; JSON en `.factory/perf/{pre,post}-*.json`). p50 de 20 corridas; los totales incluyen el arranque de Chrome, la carga y el asentado (≈ 1,1 s fijos), así que el ±5 % entre corridas es ruido.
 
+- **Arranque del editor**: `CropLayer.tsx` conserva la entrada del recorte y carga `CropSession.tsx` al recortar. `pasteTarget.ts` planea el pegado sin `applyOps`, que llevaría la validación de zod al JS inicial. El tope de 660 KB se mantiene (657 KB medidos).
 - **Coste de v2**: `DOMSnapshot.captureSnapshot` no se puede acotar por región ni por altura. Con `tabla@2000` (20 024 elementos, 10,6 MB) cuesta ≈ 240–300 ms en Chrome; quitar los 55 estilos lo bajaría a ≈ 100 ms, pero todos se usan (`snapshotStyle`/`snapshotText`) y quitar `includePaintOrder`/`includeDOMRects` ahorra < 10 %/≈ 20 % a cambio de orden de pintura y recortes. No se ha recortado la petición.
 - **Hilo calentado** (`core/web/snapshot/snapshotWarmup.ts`): el hilo nace en `launch` y, mientras la página carga, decodifica una vez un snapshot sintético propio (≈ 25–35 ms en ese hueco). `decode` (plan + tree) en fixtures pequeños: 12,5–17,5 → 4,7–8,9 ms; `tabla@100`: 34,5 → 20,3 ms; `tabla@2000`: 74 → 68 ms.
 - **`preferV1`** (`extractV2.ts · V2_AUTO_MAX_ELEMENTS` = 6000 = `WEB_LIMITS.maxVisited`): en `auto`, una página con más elementos **comparables** que eso va a v1 sin pedir el snapshot. El sondeo da dos cuentas: la total (todo el documento y las sombras abiertas, para el tope de 50 000) y la comparable con v1 (desde `<body>`, sin `script`/`style`/`template`/`noscript`/… ni el interior de SVG, imágenes y campos), que es la del corte; antes el corte usaba la total y `head`, scripts o un SVG con miles de trazados mandaban a v1 una página pequeña. La curva de abajo se midió con la cuenta total, que en `tabla` difiere en ≈ 10 elementos. Curva medida (v2 forzado, 10 corridas): 6024 elementos +6,9 %, 8024 +10,8 %, 10 024 +18 %, 20 024 +22–28 %. v1 deja de recorrer a los 6000 y v2 tampoco compone más, así que por encima v2 paga el snapshot entero sin poder ganar.
@@ -355,3 +376,7 @@ El árbol serializado a 2000 filas fue de 360 610 caracteres en v1 frente a 333 
 La compilación aislada, `npm run typecheck` y `npm test` pasaron. La suite ejecutó 5882 pruebas, sin fallos ni omitidas (112,15 s de reloj), con entorno limpio, directorios temporales y proveedores de prueba. Esa ejecución empezó antes de incorporar `releaseEvidence.test.ts`; la verificación final del arnés integrado registra esa prueba por separado.
 
 Control adicional con el ejecutable de Chrome 158 directamente en `CHROME_PATH`, sin el lanzador temporal: el arnés de captura en vivo completó las 100 tomas medidas con cero fallos de integridad y de umbral. La tabla registró 504,1 ms p50, 537,4 ms p95 y un bloqueo de Node de 9,5 ms p50. El control de puertos registró cero accesos al servidor de Jav y se comprobó la reapertura del perfil persistente. Informe local: `.factory/m6-native-integration/live-direct/report.json`.
+
+## Paleta ⌘K diferida
+
+La paleta se carga aparte (`loadPalette` en `app/App.tsx`) y se precarga 1,5 s después de arrancar para respetar el tope del JS inicial. Sus atajos viven en `features/commands/paletteKeys.ts`, que sí es del arranque.

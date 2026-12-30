@@ -157,7 +157,7 @@ export function ComponentGrid({ items, total, disabled, hasJav, searching, pendi
   };
 
   return (
-    <div ref={gridRef} role="listbox" aria-label="Componentes" className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-2 px-3 pt-1">
+    <div ref={gridRef} role="listbox" data-jav-inline-list="" aria-label="Componentes" className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-2 px-3 pt-1">
       {items.map((node, i) => {
         const name = node.name ?? node.id;
         return (

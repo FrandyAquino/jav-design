@@ -10,7 +10,7 @@ export type Corner = "nw" | "ne" | "sw" | "se";
 
 export const ROTATION_SNAP = 15;
 
-const IDENTITY: Mat2 = [1, 0, 0, 1];
+export const IDENTITY: Mat2 = [1, 0, 0, 1];
 
 const rotationOf = (n: TransformProps): number => (typeof n.rotation === "number" && Number.isFinite(n.rotation) ? n.rotation : 0);
 
@@ -129,6 +129,10 @@ export function flipPatch(n: TransformProps, axis: "x" | "y"): { rotation: numbe
   return axis === "x" ? { rotation, flipX: n.flipX ? null : true } : { rotation, flipY: n.flipY ? null : true };
 }
 
+/** Sitio, tamaño y giro propios de una capa, para comprobar que nadie los cambió mientras se decidía algo con ellos. */
+export const geometryKey = (n: { x?: unknown; y?: unknown; width?: unknown; height?: unknown; rotation?: unknown }): string =>
+  JSON.stringify([n.x ?? null, n.y ?? null, n.width ?? null, n.height ?? null, n.rotation ?? null]);
+
 /** Tiradores de redimensionado: cuatro esquinas y cuatro lados (spec 014 · D1). */
 export type Handle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
 
@@ -138,6 +142,8 @@ export interface ResizeOptions {
   absolute: boolean;
   keepRatio?: boolean;
   fromCenter?: boolean;
+  /** Con `keepRatio` en una esquina, eje que manda; sin él, el que más cambió. */
+  lead?: "x" | "y";
   /** Límites de tamaño del nodo (spec 015 · D7): se recortan antes de colocar el ancla, así el borde opuesto no se mueve. */
   limits?: { minW?: number; maxW?: number; minH?: number; maxH?: number };
   /** Redondeo de tamaño y posición (Sprint 6 · B): entero por defecto; sin ajuste a píxeles, centésimas. */
@@ -201,7 +207,7 @@ export function resizeBox(
   let writeH = sign.y !== 0;
   if (keepRatio) {
     const ratio = start.w / start.h;
-    const widthLeads = sign.y === 0 || (sign.x !== 0 && Math.abs(rw - start.w) / start.w >= Math.abs(rh - start.h) / start.h);
+    const widthLeads = sign.y === 0 || (sign.x !== 0 && (opts.lead ? opts.lead === "x" : Math.abs(rw - start.w) / start.w >= Math.abs(rh - start.h) / start.h));
     if (widthLeads) rh = Math.max(1, snapPx(Math.max(1, rw))) / ratio;
     else rw = Math.max(1, snapPx(Math.max(1, rh))) * ratio;
     writeW = writeH = true;
@@ -235,6 +241,33 @@ export function resizeBox(
   out.x = snapPx(cx - width / 2);
   out.y = snapPx(cy - height / 2);
   return out;
+}
+
+const MIRROR_X: Record<Handle, Handle> = { nw: "ne", ne: "nw", w: "e", e: "w", sw: "se", se: "sw", n: "n", s: "s" };
+const MIRROR_Y: Record<Handle, Handle> = { nw: "sw", sw: "nw", n: "s", s: "n", ne: "se", se: "ne", e: "e", w: "w" };
+
+/**
+ * Como `resizeBox`, pero al pasar del borde opuesto la caja crece hacia el otro lado (como en Figma). `crossed` dice
+ * en qué ejes locales, para voltear el contenido que lo necesite.
+ */
+export function resizeAcross(start: Box, t: TransformProps, handle: Handle, delta: { x: number; y: number }, opts: ResizeOptions): { patch: ReturnType<typeof resizeBox>; crossed: { x: boolean; y: boolean } } {
+  const sign = handleSign(handle), m = nodeMatrix(t), k = opts.fromCenter ? 2 : 1;
+  const local = apply(invert(m), delta);
+  const w = start.w + sign.x * local.x * k, h = start.h + sign.y * local.y * k;
+  const crossed = { x: opts.absolute && w < 0, y: opts.absolute && h < 0 };
+  if (!crossed.x && !crossed.y) return { patch: resizeBox(start, t, handle, delta, opts), crossed };
+  // El eje que manda con Mayús sale del gesto original: en la caja reflejada el recorrido es otro y la medida saltaría.
+  const lead = Math.abs(w - start.w) / start.w >= Math.abs(h - start.h) / start.h ? "x" : "y";
+  // La caja reflejada en su ancla, arrastrada desde el tirador contrario hasta el mismo punto.
+  const shift = apply(m, { x: crossed.x && !opts.fromCenter ? -sign.x * start.w : 0, y: crossed.y && !opts.fromCenter ? -sign.y * start.h : 0 });
+  const mirrored = apply(m, { x: crossed.x ? (sign.x * (w + start.w)) / k : local.x, y: crossed.y ? (sign.y * (h + start.h)) / k : local.y });
+  const other = crossed.x ? MIRROR_X[handle] : handle;
+  const patch = resizeBox({ ...start, x: start.x + shift.x, y: start.y + shift.y }, t, crossed.y ? MIRROR_Y[other] : other, mirrored, { ...opts, lead });
+  // Con el ancla en el borde de inicio `resizeBox` no escribe la posición, pero aquí cambió respecto al original.
+  const round = opts.round ?? Math.round;
+  if (patch.x === undefined && shift.x !== 0) patch.x = round(start.x + shift.x);
+  if (patch.y === undefined && shift.y !== 0) patch.y = round(start.y + shift.y);
+  return { patch, crossed };
 }
 
 /**
@@ -280,7 +313,7 @@ export interface GroupItem {
  * el tamaño sale del eje local estirado y el centro se mapea con el afín de la caja común.
  * Un eje cuyo factor local es exactamente 1 no se escribe (así no pasa a fijo un hug/fill que no se tocó).
  */
-export function groupResizeRect(item: GroupItem, groupStart: Box, groupEnd: Box, round: (value: number) => number = Math.round): { x?: number; y?: number; width?: number; height?: number } {
+export function groupResizeRect(item: GroupItem, groupStart: Box, groupEnd: Box, round: (value: number) => number = Math.round, crossed = { x: false, y: false }): { x?: number; y?: number; width?: number; height?: number } {
   const sx = groupStart.w > 0 ? groupEnd.w / groupStart.w : 1;
   const sy = groupStart.h > 0 ? groupEnd.h / groupStart.h : 1;
   const f = localAxisScale(item.A, sx, sy);
@@ -291,8 +324,10 @@ export function groupResizeRect(item: GroupItem, groupStart: Box, groupEnd: Box,
   if (f.x !== 1) out.width = width;
   if (f.y !== 1) out.height = height;
   if (!item.absolute) return out;
-  const cx = groupEnd.x + (item.center.x - groupStart.x) * sx;
-  const cy = groupEnd.y + (item.center.y - groupStart.y) * sy;
+  // Al cruzar el borde opuesto el orden se invierte: lo que estaba a la izquierda queda a la derecha.
+  const across = (at: number, size: number, flipped: boolean) => (flipped ? size - at : at);
+  const cx = groupEnd.x + across((item.center.x - groupStart.x) * sx, groupEnd.w, crossed.x);
+  const cy = groupEnd.y + across((item.center.y - groupStart.y) * sy, groupEnd.h, crossed.y);
   const d = apply(item.toParent, { x: cx - item.center.x, y: cy - item.center.y });
   if (d.x !== 0 || width !== box.w) out.x = round(box.x + d.x + (box.w - width) / 2);
   if (d.y !== 0 || height !== box.h) out.y = round(box.y + d.y + (box.h - height) / 2);

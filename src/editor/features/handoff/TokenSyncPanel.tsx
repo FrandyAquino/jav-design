@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { exportTokens, parseTokens, planTokenImport, TOKEN_TEXT_LIMIT, tokenSourceFingerprint, type TokenFormat, type TokenPlan } from "../../../core/handoff/tokenSync.ts";
 import { sendConfirmedOps } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
+import { FileField } from "../../ui/FileField.tsx";
+import { panelButton, panelField, panelLabel } from "../../ui/panelControls.ts";
 
 export type TokenApplyRequest = Parameters<typeof sendConfirmedOps>[0];
 interface Preview { plan: TokenPlan; request: TokenApplyRequest; before: NonNullable<ReturnType<typeof useEditor.getState>["doc"]>["variables"] }
@@ -12,7 +14,7 @@ const FORMATS: { value: TokenFormat; label: string; file: string }[] = [
 ];
 
 /** El host puede sustituir el transporte; la aplicación siempre espera el commit confirmado del servidor. */
-export default function TokenSyncPanel({ onApply = sendConfirmedOps }: { onApply?: (request: TokenApplyRequest) => Promise<void> }) {
+export default function TokenSyncPanel({ onApply = sendConfirmedOps }: { onApply?: (request: TokenApplyRequest) => Promise<unknown> }) {
   const doc = useEditor(s => s.doc);
   const docId = useEditor(s => s.docId);
   const connected = useEditor(s => s.connected);
@@ -82,21 +84,20 @@ export default function TokenSyncPanel({ onApply = sendConfirmedOps }: { onApply
     } catch (e) { setError(e instanceof Error ? e.message : "No se pudieron exportar los tokens"); }
   };
   if (!doc) return null;
-  const btn = "rounded-md border border-line bg-field px-2 py-1.5 text-xs text-fg disabled:opacity-40";
-  return <section aria-label="Sincronización de tokens" data-jav-token-sync="" className="flex min-w-0 flex-col gap-3 border-t border-line p-3 text-xs text-fg">
-    <h3 className="font-semibold">Tokens del repositorio</h3>
+  const btn = panelButton;
+  return <section aria-label="Sincronización de tokens" data-jav-token-sync="" className="flex min-w-0 flex-col gap-3 text-xs text-fg">
     <p className="text-muted">Importa y exporta archivos. Revisa los cambios antes de aplicar; las variables ausentes se conservan.</p>
-    <label className="flex flex-col gap-1">Formato
-      <select aria-label="Formato de tokens" disabled={pending} value={format} onChange={e => { setFormat(e.target.value as TokenFormat); edit(text); }} className="rounded border border-line bg-field p-2">
+    <label className={panelLabel}>Formato
+      <select aria-label="Formato de tokens" disabled={pending} value={format} onChange={e => { setFormat(e.target.value as TokenFormat); edit(text); }} className={panelField}>
         {FORMATS.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}
       </select>
     </label>
-    <div className="flex flex-wrap gap-2">
-      <label className={btn}>Importar archivo<input aria-label="Importar archivo de tokens" type="file" accept=".css,.json" disabled={pending} className="mt-1 block max-w-full text-[11px]" onChange={e => { const file = e.target.files?.[0]; if (file) void readFile(file); e.target.value = ""; }} /></label>
+    <div className="flex flex-wrap items-end justify-between gap-2">
+      <FileField label="Archivo de tokens (.css o .json)" accept=".css,.json" disabled={pending} onFile={file => { if (file) void readFile(file); }} />
       <button type="button" className={btn} onClick={download}>Exportar tokens</button>
     </div>
-    <textarea aria-label="Contenido de tokens" spellCheck={false} disabled={pending} value={text} maxLength={TOKEN_TEXT_LIMIT} onChange={e => edit(e.target.value)} rows={6} className="min-w-0 resize-y rounded-md border border-line bg-field p-2 font-mono text-[11px]" placeholder="Pega aquí CSS o JSON…" />
-    <button type="button" disabled={pending || !text.trim()} onClick={inspect} className={btn}>Revisar cambios</button>
+    <textarea aria-label="Contenido de tokens" spellCheck={false} disabled={pending} value={text} maxLength={TOKEN_TEXT_LIMIT} onChange={e => edit(e.target.value)} rows={6} className={`${panelField} min-h-28! font-mono!`} placeholder="Pega aquí CSS o JSON…" />
+    <button type="button" disabled={pending || !text.trim()} onClick={inspect} className={btn} data-primary="">Revisar cambios</button>
     {preview && <div className="flex min-w-0 flex-col gap-2 rounded border border-line p-2">
       <p>{preview.plan.added.length} nuevas · {preview.plan.changed.length} a reemplazar · {preview.plan.unchanged.length} sin cambios · {preview.plan.changedThemes.length} ejes modificados</p>
       <ul className="max-h-48 space-y-2 overflow-auto break-all font-mono text-[11px]">

@@ -113,7 +113,7 @@ export function ProjectDialog({ dialog, rows, folder, today, close }: Props) {
       </label>)}</div>}
       {!pending && (warning || failure) && <p role="alert">{failure || warning}</p>}
       <div className={css.footer}>
-        {!removing && <span title={folder}>Se {multiple ? "renombran los archivos" : "renombra el archivo"} en {folder}</span>}
+        {!removing && <span title={folder}>{multiple ? "Cambia el nombre de los proyectos" : "Cambia el nombre del proyecto"}; el archivo no se mueve de {folder}</span>}
         <button type="button" disabled={pending} onClick={close}>{failure ? "Cerrar" : "Cancelar"}<kbd>Esc</kbd></button>
         <button type="submit" disabled={pending || !!warning || !!failure || (!removing && !changed.length)}>
           {removing && <Trash2 size={14} />}{pending ? "Guardando…" : removing ? "Mover a la Papelera" : multiple ? `Renombrar ${changed.length}` : "Renombrar"}

@@ -9,6 +9,7 @@ import { commitSize, flowPosition, setAbsolute } from "../../state/constraintAct
 import { useEditor } from "../../state/store.ts";
 import { BoxField, NumberInput, Section, SizeInput, Switch } from "../../ui/fields.tsx";
 import { showAbsoluteSwitch } from "./layoutChildModel.ts";
+import { AlignInParentRow } from "./AlignRow.tsx";
 import { SizeLimitsRow } from "./SizeLimitsRow.tsx";
 import { TransformRow } from "./TransformRow.tsx";
 import { isShape } from "./vectorModel.ts";
@@ -47,6 +48,7 @@ export function PositionSection({ id, node, source }: { id: string; node: JavNod
   return (
     <Section title="Posición y tamaño">
       {switchable && <Switch label="Posición absoluta" tip={ABSOLUTE_TIP} checked={source?.absolute === true} onChange={(v) => setAbsolute(id, v)} />}
+      <AlignInParentRow id={id} />
       {absolute && (
         <div className="jav-box-row">
           <NumberInput box label="X" value={node.x ?? 0} onCommit={(v) => typeof v === "number" && commit({ x: v })} />

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { noteBox, stickyNoteOp } from "../../../core/library/stickyNote.ts";
+import { noteColor } from "../../state/noteColor.ts";
 import { collectIds } from "../../../core/model/tree.ts";
 import { sendOps } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
@@ -98,7 +99,7 @@ function editWhenReady(frameId: string, textId: string) {
 export function createNote(start: { x: number; y: number }, end: { x: number; y: number }, round: (v: number) => number): void {
   const s = useEditor.getState();
   if (!s.doc) return;
-  const { op, ids } = stickyNoteOp(collectIds(s.doc), noteBox(start, end, round));
+  const { op, ids } = stickyNoteOp(collectIds(s.doc), noteBox(start, end, round), { color: noteColor() });
   sendOps([op], "Nota");
   s.setTool("select");
   s.setSelection([ids.frame]);

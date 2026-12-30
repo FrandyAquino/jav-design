@@ -1,5 +1,5 @@
 import { useMemo, type SyntheticEvent } from "react";
-import { Crosshair, Eraser, Flashlight, Keyboard, PenLine, Presentation, Route, Scan, X, ZoomIn, ZoomOut, type LucideIcon } from "lucide-react";
+import { Crosshair, Eraser, Flashlight, Keyboard, PenLine, Presentation, Proportions, Route, Scan, X, ZoomIn, ZoomOut, type LucideIcon } from "lucide-react";
 import { stopPresentation } from "../../state/presentation.ts";
 import { runPresenterCommand, usePresentSession, type PresenterCommand } from "../../state/presentationSession.ts";
 import { useEditor } from "../../state/store.ts";
@@ -43,11 +43,14 @@ interface ToolButtonProps {
   expanded?: boolean;
   /** Motivo por el que no se puede (sigue enfocable, con el motivo en el tooltip). */
   blocked?: string | null;
+  /** No aplica en este modo: no se pinta. */
+  disabled?: boolean;
   onRun: () => void;
 }
 
-function ToolButton({ variant, label, keys, icon: Icon, pressed, expanded, blocked, onRun }: ToolButtonProps) {
+function ToolButton({ variant, label, keys, icon: Icon, pressed, expanded, blocked, disabled, onRun }: ToolButtonProps) {
   const skin = SKIN[variant];
+  if (disabled) return null;
   const active = pressed === true || expanded === true;
   return (
     <button
@@ -92,6 +95,7 @@ export function PresentTools({ variant }: PresentToolsProps) {
   const view = usePresentSession((s) => s.view);
   const help = usePresentSession((s) => s.help);
   const camera = usePresentSession((s) => s.camera);
+  const frameFit = usePresentSession((s) => s.frameFit);
   const hasInk = usePresentSession((s) => s.ink.some((k) => k.slideId === slideId));
 
   const box = useMemo(() => stageBox(doc, pageId, slideId, mode), [doc, pageId, slideId, mode]);
@@ -138,6 +142,8 @@ export function PresentTools({ variant }: PresentToolsProps) {
         onRun={run({ kind: "zoom", dir: "out" })}
       />
       <ToolButton variant={variant} label="Encajar" keys="Z" icon={Scan} blocked={fitted ? "Ya se ve entera" : null} onRun={run({ kind: "fit" })} />
+      {/* «Ajustar» ↔ «100 %»: un frame alto se ajusta al ancho y se desplaza; pulsado, píxeles reales. */}
+      <ToolButton variant={variant} label="Tamaño real (100 %)" keys="A" icon={Proportions} pressed={frameFit === "actual"} disabled={mode === "tour"} onRun={run({ kind: "frameFit" })} />
       <Separator variant={variant} />
       <ToolButton variant={variant} label="Tour por el lienzo" keys="T" icon={Route} pressed={mode === "tour"} onRun={run({ kind: "toggleMode" })} />
       <ToolButton

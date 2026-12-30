@@ -1,5 +1,9 @@
 import { toSvg } from "html-to-image";
-import { checkCanvasDimensions } from "html-to-image/es/util.js";
+import { applyStyle } from "html-to-image/es/apply-style.js";
+import { cloneNode } from "html-to-image/es/clone-node.js";
+import { embedImages } from "html-to-image/es/embed-images.js";
+import { embedWebFonts } from "html-to-image/es/embed-webfonts.js";
+import { checkCanvasDimensions, nodeToDataURL } from "html-to-image/es/util.js";
 
 /**
  * `toCanvas`/`toPng` de html-to-image sin depender de `requestAnimationFrame`.
@@ -10,7 +14,7 @@ import { checkCanvasDimensions } from "html-to-image/es/util.js";
  * tiempo». Visto en hosts reales (Cursor/VS Code con la ventana sin foco y ocluida, `.factory/extension/*`): el
  * iframe y el nodo tienen caja, pero ningún `requestAnimationFrame` llega.
  *
- * Aquí el SVG lo genera `toSvg` (mismo clonado, fuentes e imágenes embebidas) y la imagen se espera con `onload` +
+ * Aquí se usa `toSvg` (en selección se corrigen los tamaños de letra) y la imagen se espera con `onload` +
  * `decode()`, que no necesitan frames; el lienzo se monta igual que en `toCanvas` (tamaños, `pixelRatio`, fondo,
  * tope de 16 384 px), así que con la página visible el resultado es el mismo.
  */
@@ -22,6 +26,7 @@ export interface RasterOptions {
   canvasHeight?: number;
   backgroundColor?: string;
   cacheBust?: boolean;
+  selectionFonts?: boolean;
 }
 
 /** Tope de espera de `decode()` una vez cargada la imagen: un navegador que no lo resuelva no bloquea la captura. */
@@ -54,10 +59,47 @@ export function loadImage(url: string): Promise<HTMLImageElement> {
   });
 }
 
+/** Sin cssText, html-to-image 1.11 trunca cada tamaño a píxeles enteros y resta 0,1 px.
+ * Corregimos solo los nodos que clonó uno a uno. Los SVG se copian en bloque y
+ * los estilos generados para pseudoelementos se añaden al final de los hijos. */
+export function restoreFontSizes(source: Element, clone: Element) {
+  if (source.localName !== clone.localName) return;
+  const style = (clone as HTMLElement).style;
+  if (style?.fontSize) style.fontSize = getComputedStyle(source).fontSize;
+  if (source.localName === "svg" || source.shadowRoot) return;
+  for (let i = 0; i < source.children.length && i < clone.children.length; i++) {
+    restoreFontSizes(source.children[i]!, clone.children[i]!);
+  }
+}
+
+/** En WebKit el foreignObject redondea la línea antes de que drawImage amplíe la imagen.
+ * A 2×, hacer el layout en la resolución de salida preserva la línea base a medio px CSS. */
+export function selectionLayoutScale(options: RasterOptions, computed: CSSStyleDeclaration): number {
+  return options.selectionFonts && options.pixelRatio === 2 && !computed.cssText && CSS.supports("zoom", "2") ? 2 : 1;
+}
+
+async function selectionSvg(node: HTMLElement, options: RasterOptions, computed: CSSStyleDeclaration, signal?: AbortSignal) {
+  const clone = await cloneNode(node, options, true);
+  signal?.throwIfAborted();
+  if (!clone) throw new Error("No se pudo clonar la región de captura");
+  restoreFontSizes(node, clone);
+  await embedWebFonts(clone, options);
+  signal?.throwIfAborted();
+  await embedImages(clone, options);
+  signal?.throwIfAborted();
+  applyStyle(clone, options);
+  const scale = selectionLayoutScale(options, computed);
+  if (scale !== 1) clone.style.zoom = String(scale);
+  return nodeToDataURL(clone, options.width * scale, options.height * scale);
+}
+
 /** No tocar lo ya pintado hasta que el tramo esté decodificado y vigente. */
 export async function paintRasterLayer(canvas: HTMLCanvasElement, node: HTMLElement, options: RasterOptions, signal?: AbortSignal) {
   signal?.throwIfAborted();
-  const svg = await toSvg(node, options);
+  const computed = options.selectionFonts ? getComputedStyle(node) : undefined;
+  const svg = computed && !computed.cssText
+    ? await selectionSvg(node, options, computed, signal)
+    : await toSvg(node, options);
   signal?.throwIfAborted();
   const img = await loadImage(svg);
   try {

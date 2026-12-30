@@ -1,12 +1,13 @@
-import { reorderIndex } from "../../../core/operations/edit.ts";
 import type { Op } from "../../../core/operations/ops.ts";
-import { isSlotFrame, slotContent, slotHostId, slotsOf } from "../../../core/model/slots.ts";
+import { isSlotFrame, slotContent, containerRefOf, slotHostId, slotsOf } from "../../../core/model/slots.ts";
 import { locate } from "../../../core/model/tree.ts";
 import type { JavDocument, JavNode } from "../../../core/model/types.ts";
+import { blockMoves } from "../canvas/dropTarget.ts";
+import { containerChildren } from "../canvas/slotPick.ts";
 
 /**
- * Capas con slots (spec 030 · D10). Puro: qué dice cada fila de contenido de una instancia y a dónde va una capa
- * al soltarla en el árbol. El panel solo lo pinta y manda el `move`.
+ * Capas con slots (spec 030 · D10). Puro: qué dice cada fila de contenido de una instancia y a dónde van las capas
+ * al soltarlas en el árbol. El panel solo lo pinta y manda el `move`.
  */
 
 export type LayerDropPos = "before" | "after" | "inside";
@@ -47,41 +48,25 @@ export function acceptsInside(doc: JavDocument | null, node: JavNode): boolean {
   return slotsOf(doc, node.ref).length === 1;
 }
 
-/**
- * `move` para soltar `movingId` respecto a la fila `targetId`, o null si no hay nada que hacer
- * (misma posición, destino inválido o junto a contenido huérfano).
- */
-export function layerDropMove(doc: JavDocument, movingId: string, targetId: string, pos: LayerDropPos): Extract<Op, { op: "move" }> | null {
-  if (movingId === targetId) return null;
+/** ¿Puede caer ahí el bloque entero? */
+function layerDropValid(doc: JavDocument, ids: readonly string[], targetId: string, pos: LayerDropPos): boolean {
   const target = locate(doc, targetId);
-  const current = locate(doc, movingId);
-  if (!target || !current) return null;
+  if (!target) return false;
+  // Dentro de una de las capas que se mueven no hay sitio.
+  for (let up = target.parent; up; up = locate(doc, up.id)?.parent ?? null) if (ids.includes(up.id)) return false;
+  if (pos === "inside") return !ids.includes(targetId) && acceptsInside(doc, target.node);
+  return target.parent?.type !== "instance" || slotHostId(doc, targetId) !== null;
+}
 
-  if (pos === "inside") {
-    const node = target.node;
-    if (node.type === "instance") {
-      const slots = node.ref ? slotsOf(doc, node.ref) : [];
-      if (slots.length !== 1) return null;
-      return { op: "move", id: movingId, parent: `${node.id}/${slots[0].id}` };
-    }
-    if (node.type !== "frame" && node.type !== "group") return null;
-    if (isSlotFrame(node)) return null;
-    return { op: "move", id: movingId, parent: targetId };
-  }
-
-  const at = pos === "after" ? 1 : 0;
-  // Junto a contenido de un slot: se mueve a ese slot, con índice dentro del slot.
-  if (target.parent?.type === "instance") {
-    const host = slotHostId(doc, targetId);
-    if (!host) return null; // huérfano: no hay slot en el que caer
-    const slotId = target.node.slotOf!;
-    const inSlot = target.parent.children!.filter((c) => c.slotOf === slotId);
-    const index = reorderIndex(inSlot, movingId, inSlot.findIndex((c) => c.id === targetId) + at);
-    if (current.parent?.id === target.parent.id && current.node.slotOf === slotId && inSlot.indexOf(current.node) === index) return null;
-    return { op: "move", id: movingId, parent: host, index };
-  }
-
-  const index = reorderIndex(target.siblings, movingId, target.index + at);
-  if (current.parent?.id === target.parent?.id && current.page === target.page && current.index === index) return null;
-  return { op: "move", id: movingId, parent: target.parent?.id ?? null, index };
+/** Movimientos de un lote: el bloque entra junto y en orden en el hueco; los justos, cada uno sobre el resultado del anterior. */
+export function layerDropMoves(doc: JavDocument, ids: readonly string[], targetId: string, pos: LayerDropPos): Extract<Op, { op: "move" }>[] {
+  // Un destino que no vale lo es para todo el bloque.
+  const target = locate(doc, targetId);
+  if (!target || !layerDropValid(doc, ids, targetId, pos)) return [];
+  const inside = pos === "inside";
+  const only = inside && target.node.type === "instance" ? slotsOf(doc, target.node.ref!)[0]!.id : null;
+  const parent = only ? `${targetId}/${only}` : inside ? targetId : containerRefOf(doc, targetId);
+  const siblings = (parent ? containerChildren(doc, parent) : target.siblings).map((n) => n.id);
+  const at = inside ? siblings.length : siblings.indexOf(targetId) + (pos === "after" ? 1 : 0);
+  return blockMoves(siblings, ids, at).map(({ id, index }) => ({ op: "move", id, parent, index }));
 }

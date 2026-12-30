@@ -19,7 +19,7 @@ test("GOTO_MAX_DIGITS: 200 diapositivas caben", () => {
 
 test("presenterCommand: navegación y letras", () => {
   assert.deepEqual(presenterCommand(key("ArrowRight"), false), { kind: "nav", action: "next" });
-  assert.deepEqual(presenterCommand(key(" ", { shiftKey: true }), false), { kind: "nav", action: "prev" });
+  assert.deepEqual(presenterCommand(key(" ", { shiftKey: true }), false), { kind: "nav", action: "prev", step: "page" });
   assert.deepEqual(presenterCommand(key("End"), false), { kind: "nav", action: "last" });
   assert.deepEqual(presenterCommand(key("L"), false), { kind: "tool", tool: "laser" });
   assert.deepEqual(presenterCommand(key("d"), false), { kind: "tool", tool: "draw" });
@@ -90,4 +90,17 @@ test("announcementFor", () => {
   assert.equal(announcementFor({ kind: "toggleView" }, ctx), "Diapositiva en esta ventana");
   assert.equal(announcementFor({ kind: "digit", digit: "1" }, ctx), null);
   assert.equal(announcementFor({ kind: "help" }, ctx), null);
+});
+
+test("presenterCommand: ↑/↓ desplazan una línea y espacio/páginas una página antes de cambiar; ←/→ siempre cambian; A alterna 100 %", () => {
+  assert.deepEqual(presenterCommand(key("ArrowDown"), false), { kind: "nav", action: "next", step: "line" });
+  assert.deepEqual(presenterCommand(key("ArrowUp"), false), { kind: "nav", action: "prev", step: "line" });
+  assert.deepEqual(presenterCommand(key("PageDown"), false), { kind: "nav", action: "next", step: "page" });
+  assert.deepEqual(presenterCommand(key("PageUp"), false), { kind: "nav", action: "prev", step: "page" });
+  assert.deepEqual(presenterCommand(key(" "), false), { kind: "nav", action: "next", step: "page" });
+  assert.deepEqual(presenterCommand(key("ArrowLeft"), false), { kind: "nav", action: "prev" });
+  assert.deepEqual(presenterCommand(key("Home"), false), { kind: "nav", action: "first" });
+  assert.deepEqual(presenterCommand(key("a"), false), { kind: "frameFit" });
+  assert.deepEqual(presenterCommand(key("A", { shiftKey: true }), false), { kind: "frameFit" });
+  assert.equal(presenterCommand(key("a", { metaKey: true }), false), null);
 });

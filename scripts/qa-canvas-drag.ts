@@ -21,12 +21,12 @@ const doc = applyOps(blankDocument("Arrastre aislado"), [
 interface Box { x: number; y: number; w: number; h: number }
 interface View { selection: string[]; root: Box; child: Box; overlay: Box | null; zoom: number }
 const session = await startSession({ docs: { benchmark: doc }, distDir: arg("dist") });
-const checks: { name: string; passed: boolean }[] = [];
+const checks: { name: string; passed: boolean; detail?: string }[] = [];
 let completed = false;
 const states: Record<string, View> = {};
 interface MotionSample { time: number; root: Box; overlay: Box | null; error: number }
 let motionSamples: MotionSample[] = [];
-const check = (name: string, passed: boolean) => { checks.push({ name, passed }); if (!passed) console.error(`FALLA: ${name}`); };
+const check = (name: string, passed: boolean, detail?: string) => { checks.push({ name, passed, ...(detail ? { detail } : {}) }); if (!passed) console.error(`FALLA: ${name}${detail ? ` (${detail})` : ""}`); };
 const point = (selector: string) => session.page.evaluate<{ x: number; y: number }>(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
 const mouse = (type: string, p: { x: number; y: number }, down = false) => session.page.send("Input.dispatchMouseEvent", { type, ...p, button: type === "mouseMoved" && !down ? "none" : "left", buttons: down ? 1 : 0, clickCount: 1 });
 const key = async (key: string, code: string, windowsVirtualKeyCode: number, modifiers = 0) => {
@@ -50,9 +50,48 @@ const capture = async (name: string) => { const shot = await session.page.send("
 const reset = async () => { await session.rpc("batch", { ops: [{ op: "update", id: "drag-root", props: { x: 0, y: 0 } }, { op: "update", id: "drag-child", props: { x: 40, y: 50 } }] }); await sleep(120); await selectRoot(); };
 const rootPosition = async () => (await session.rpc("getNodes", { ids: ["drag-root"], depth: 0 })).nodes[0] as { x: number; y: number };
 
+/** Umbral de arrastre en píxeles de pantalla, Mayús fija el eje y Alt duplica al soltar (un solo deshacer). */
+async function checkModifiers() {
+  const press = (type: string, p: { x: number; y: number }, modifiers: number, down = false) => session.page.send("Input.dispatchMouseEvent", { type, ...p, button: type === "mouseMoved" && !down ? "none" : "left", buttons: down ? 1 : 0, clickCount: 1, modifiers });
+  const roots = () => session.page.evaluate<string[]>(`[...document.querySelectorAll('[data-jav-world] > [data-jav-id]')].map(e=>e.getAttribute('data-jav-id'))`);
+  await selectRoot();
+  const from = await point('[data-jav-label="drag-root"]');
+  await press("mousePressed", from, 0, true);
+  await press("mouseMoved", { x: from.x + 2, y: from.y + 1 }, 0, true); await sleep(60);
+  await press("mouseReleased", { x: from.x + 2, y: from.y + 1 }, 0); await sleep(120);
+  const still = await rootPosition();
+  check("un temblor de 2 px no mueve el frame", still.x === 0 && still.y === 0);
+  await selectRoot();
+  const { zoom } = await measure();
+  const shiftFrom = await point('[data-jav-label="drag-root"]');
+  await press("mousePressed", shiftFrom, 8, true);
+  for (let i = 1; i <= 6; i++) await press("mouseMoved", { x: shiftFrom.x + 15 * i, y: shiftFrom.y + 2 * i }, 8, true);
+  await sleep(60);
+  await press("mouseReleased", { x: shiftFrom.x + 90, y: shiftFrom.y + 12 }, 8); await sleep(150);
+  const locked = await rootPosition();
+  check("Mayús fija el eje dominante", locked.y === 0 && Math.abs(locked.x - Math.round(90 / zoom)) <= 1, JSON.stringify({ locked, zoom }));
+  await session.rpc("undo"); await sleep(120);
+  await selectRoot();
+  const before = await roots();
+  const altFrom = await point('[data-jav-label="drag-root"]');
+  await press("mousePressed", altFrom, 1, true);
+  for (let i = 1; i <= 6; i++) await press("mouseMoved", { x: altFrom.x, y: altFrom.y + 50 * i }, 1, true);
+  await sleep(60);
+  await press("mouseReleased", { x: altFrom.x, y: altFrom.y + 300 }, 1); await sleep(200);
+  const after = await roots();
+  const copy = after.find((id) => !before.includes(id));
+  const original = await rootPosition();
+  const selected = (await measure()).selection.join();
+  const copyNode = copy ? (await session.rpc("getNodes", { ids: [copy], depth: 0 })).nodes[0] as { x: number; y: number } : null;
+  check("Alt al arrastrar duplica, deja el original y elige la copia", !!copy && original.x === 0 && original.y === 0 && selected === copy && !!copyNode && Math.abs(copyNode.y - Math.round(300 / zoom)) <= 1, JSON.stringify({ copy, copyNode, original, selected, zoom }));
+  await session.rpc("undo"); await sleep(150);
+  check("un deshacer quita la copia", (await roots()).length === before.length);
+  await selectRoot();
+}
+
 async function checkOverview() {
   const { page } = session;
-  const map = 'svg[aria-label="Minimapa"]';
+  const map = '[role="img"][aria-label="Minimapa"]';
   const toggle = 'button[aria-label$=" minimapa"]';
   const camera = () => page.evaluate<string>("document.querySelector('[data-jav-world]').style.transform");
   const overviewBox = () => page.evaluate<string>(`JSON.stringify(document.querySelector('${toggle}').closest('[data-jav-ignore]').getBoundingClientRect())`);
@@ -84,7 +123,7 @@ async function checkOverview() {
     for (const [i, side] of sides.entries()) {
       const target = { x: svg.x + (i % 2 ? svg.w - 12 : 12), y: svg.y + (i % 4 < 2 ? 12 : svg.h - 12) };
       const p = await placeHandle(side, target);
-      const hit = await page.evaluate(`document.elementsFromPoint(${p.x}, ${p.y})[0]?.getAttribute('data-jav-handle')`);
+      const hit = await page.evaluate(`document.elementsFromPoint(${p.x}, ${p.y})[0]?.closest('[data-jav-handle]')?.getAttribute('data-jav-handle')`);
       check(`${side} recibe el puntero sobre el mapa (DPR ${dpr}, ${rotation}°)`, hit === side);
     }
     await session.rpc("batch", { ops: [{ op: "update", id: "drag-root", props: { rotation: 0 } }] });
@@ -250,6 +289,7 @@ try {
   await mouse("mouseReleased", { x: cancelFrom.x + 60, y: cancelFrom.y + 20 });
   await sleep(100);
   check("Escape cancela sin guardar", (await rootPosition()).x === 0);
+  await checkModifiers();
   if (process.argv.includes("--overview")) {
     await checkOverview();
     await checkEmptyClearance();

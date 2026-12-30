@@ -78,8 +78,8 @@ function Details({ view, onNewConversation, close }: { view: MeterView; onNewCon
 
 /**
  * Medidor de uso de la conversación (spec 022 · D2) para la cabecera del chat. No pinta nada si el hilo no tiene
- * datos de uso. Necesita un ancestro `@container` (la raíz de `AgentChat`, ancho del panel): por debajo de 330 px
- * solo queda el anillo, así el panel por defecto (340) enseña «anillo + 38 %» y a 320 la cabecera no se desborda. `onNewConversation`: lo mismo que el botón «Nueva conversación» de la cabecera.
+ * datos de uso. Necesita un ancestro `@container` (la raíz de `AgentChat`, ancho del panel): por debajo de 300 px
+ * solo queda el anillo, así el panel por defecto (340, con 314 útiles) enseña «anillo + 38 %» y a 320 px la cabecera no se desborda. `onNewConversation`: lo mismo que el botón «Nueva conversación» de la cabecera.
  */
 export function ContextMeter({ thread, onNewConversation }: { thread: ChatThread; onNewConversation: () => void }) {
   const view = meterView(thread);
@@ -100,7 +100,7 @@ export function ContextMeter({ thread, onNewConversation }: { thread: ChatThread
           className={`flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-1.5 text-[11px] tabular-nums transition-colors duration-150 hover:bg-field motion-reduce:transition-none ${tone} ${view.tone === "ok" ? "hover:text-fg" : ""} ${open ? "bg-field" : ""}`}
         >
           <Ring fraction={view.ring} />
-          {view.short && <span className="@max-[330px]:hidden">{view.short}</span>}
+          {view.short && <span className="@max-[300px]:hidden">{view.short}</span>}
         </button>
       )}
     >

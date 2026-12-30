@@ -3,7 +3,6 @@ import {
   arrange,
   askAgent,
   copyAsHtml,
-  copyAsPng,
   copyAsReact,
   copySelection,
   deleteSelection,
@@ -13,6 +12,8 @@ import {
   group,
   makeComponent,
   pasteFromMenu,
+  pasteReplace,
+  pasteStyle,
   renameSelection,
   resetInstance,
   selectChildren,
@@ -30,12 +31,16 @@ import { requestVariants } from "../agent/variantsIntent.ts";
 import { pickCurrentVariant } from "./pickVariantAction.ts";
 import { convertToSlot, removeSlot } from "../../state/slotActions.ts";
 import { addVariant, combineAsVariants, createPropFromLayer } from "../../state/variantActions.ts";
-import { flipSelection } from "../../state/transformActions.ts";
+import { flipSelection, rotateSelection } from "../../state/transformActions.ts";
 import { booleanSelection, enterPathEdit, flattenSelection } from "../../state/vectorActions.ts";
 import { enterCrop } from "../../state/cropActions.ts";
 import { toggleMask } from "../../state/maskActions.ts";
-import { downloadSelectionImages } from "../../state/exportImage.ts";
+import { openExportDialog } from "../../services/exportDialogState.ts";
+import { copyAsPng, copyAsSvg } from "../../services/copyExportImage.ts";
+import { copyTailwind } from "../code/copyTailwind.ts";
 import { useEditor } from "../../state/store.ts";
+import { presentFrame } from "../../state/presentation.ts";
+import { startLiveFrame } from "../../state/canvasLive.ts";
 import { unlockedPath } from "../../lib/doc.ts";
 import { idPath, nodeEl } from "../../lib/dom.ts";
 import { openLibrarySourceOfSelection } from "../../state/libraries.ts";
@@ -58,6 +63,8 @@ const RUN: Record<MenuAction, () => void> = {
   copy: () => void copySelection(false),
   cut: () => void copySelection(true),
   paste: () => void pasteFromMenu(),
+  pasteReplace: () => void pasteReplace(),
+  pasteStyle: () => void pasteStyle(),
   duplicate: duplicateSelection,
   delete: () => deleteSelection(),
   rename: renameSelection,
@@ -78,6 +85,8 @@ const RUN: Record<MenuAction, () => void> = {
   autoLayout: addAutoLayout,
   flipH: () => flipSelection("x"),
   flipV: () => flipSelection("y"),
+  rotateRight: () => rotateSelection(90),
+  rotateLeft: () => rotateSelection(-90),
   editPoints: () => void enterPathEdit(),
   crop: () => void enterCrop(),
   mask: toggleMask,
@@ -105,12 +114,23 @@ const RUN: Record<MenuAction, () => void> = {
   toggleVisible: toggleVisibility,
   toggleLock,
   zoomSelection: zoomToSelection,
+  presentFrame: () => {
+    const id = selectedOne();
+    if (id) presentFrame(id);
+  },
+  liveFrame: () => {
+    const id = selectedOne();
+    if (id) startLiveFrame(id);
+  },
   fit: () => useEditor.getState().requestFit(),
   togglePanels: () => useEditor.getState().togglePanels(),
   copyPng: () => void copyAsPng(),
-  exportImage: () => void downloadSelectionImages(),
+  copySvg: () => void copyAsSvg(),
+  exportImage: () => openExportDialog(),
   copyReact: () => void copyAsReact(),
   copyHtml: () => void copyAsHtml(),
+  copyHtmlTailwind: () => void copyTailwind("html"),
+  copyTailwindCss: () => void copyTailwind("css"),
   askAgent,
   requestVariants: () => {
     useEditor.getState().setTab("agent");

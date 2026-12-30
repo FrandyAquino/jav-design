@@ -1,3 +1,4 @@
+import { panelField } from "../../ui/panelControls.ts";
 import { ChevronRight, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { DECK_LABELS, DECK_LIMITS, DECK_TEMPLATES, deckOps } from "../../../core/library/decks.ts";
@@ -45,7 +46,7 @@ export function DeckControls({ pageId }: { pageId: string }) {
     useEditor.getState().setActiveThread(null);
     useEditor.getState().setTab("agent");
   };
-  const field = "w-full rounded bg-field p-1.5 text-[12px]";
+  const field = `${panelField} mt-1`;
   // Pen ha4WG · «Brief Card»: tarjeta en relieve que despliega plantillas y el encargo del deck.
   return <div className="flex shrink-0 flex-col text-[12px]">
     <button type="button" className="flex h-[50px] w-full min-w-0 items-center gap-2.5 rounded-xl bg-[var(--shell-ground)] px-3 text-left shadow-[-3px_-3px_6px_var(--shell-hi),3px_3px_6px_var(--shell-sh)] transition-shadow duration-150 active:shadow-[inset_2px_2px_4px_var(--shell-sh),inset_-2px_-2px_4px_var(--shell-hi)] aria-expanded:shadow-[inset_2px_2px_4px_var(--shell-sh),inset_-2px_-2px_4px_var(--shell-hi)] motion-reduce:transition-none" aria-expanded={open} onClick={() => setOpen(!open)}>

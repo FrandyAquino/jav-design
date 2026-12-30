@@ -150,7 +150,7 @@ export function PagesPanel() {
         <PanelToggle side="left" />
       </div>
       {open && (
-        <div id={listId} role="listbox" aria-label="Páginas" aria-orientation="vertical" className={styles.pageList}>
+        <div id={listId} role="listbox" data-jav-inline-list="" aria-label="Páginas" aria-orientation="vertical" className={styles.pageList}>
           {pages.map((p, i) => (
             <PageRow key={p.id} page={p} index={i} total={pages.length} active={p.id === active} tabbable={p.id === tabbableId} agents={busy.out.get(p.id) ?? []} />
           ))}

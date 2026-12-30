@@ -58,3 +58,15 @@ export function stopPresentation(): void {
   if (useEditor.getState().presenting) useEditor.setState({ presenting: null });
   requestEnd();
 }
+
+/**
+ * Pantalla completa de un frame raíz: el presentador de siempre, directamente en ese frame. Un frame alto (landing)
+ * se ajusta al ancho y se desplaza con rueda, trackpad y teclado (`lib/presentScroll.ts`); «A» alterna «100 %». La
+ * selección y la cámara del lienzo no cambian, así que Esc vuelve exactamente a donde estabas.
+ */
+export function presentFrame(id: string): void {
+  const s = useEditor.getState();
+  if (!s.doc) return;
+  if (!(s.selection.length === 1 && s.selection[0] === id)) s.setSelection([id]);
+  startPresentation();
+}

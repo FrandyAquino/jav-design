@@ -1,5 +1,5 @@
 import { isVariantSet, labelOf, ownRecord, setOfVariant } from "./componentVariants.ts";
-import { components, locate } from "./tree.ts";
+import { components, locate, walk } from "./tree.ts";
 import type { ComponentPropDef, JavDocument, JavNode, JavPage, PropBinding, PropValue } from "./types.ts";
 
 /**
@@ -183,6 +183,23 @@ function containedComponents(doc: JavDocument, comp: JavNode): string[] {
   }
   for (const def of propDefsOf(doc, comp.id)) if (def.type === "swap" && typeof def.default === "string") out.push(def.default);
   return out;
+}
+
+/** Capas que dejarían de verse bien si `component` ya no fuera un componente: sus instancias y quien lo tiene elegido (o por defecto) en una propiedad de intercambio. */
+export function componentUses(doc: JavDocument, component: string): number {
+  let uses = 0;
+  const swapsOf = new Map<string, Set<string>>();
+  const swaps = (ref: string, id: string) => {
+    let ids = swapsOf.get(ref);
+    if (!ids) swapsOf.set(ref, (ids = new Set(propDefsOf(doc, ref).filter((d) => d.type === "swap").map((d) => d.id))));
+    return ids.has(id);
+  };
+  for (const page of doc.pages) walk(page.children, (n) => {
+    if (n.type === "instance" && n.ref === component) uses++;
+    else if (n.type === "instance" && n.ref && Object.entries(ownRecord(n.propValues) ?? {}).some(([id, v]) => v === component && swaps(n.ref!, id))) uses++;
+    else if (Array.isArray(n.componentProps) && defsOfOwner(n).some((d) => d.type === "swap" && d.default === component)) uses++;
+  });
+  return uses;
 }
 
 /** D3: ¿intercambiar a `compId` en propiedades de `ownerId` crearía un ciclo? */

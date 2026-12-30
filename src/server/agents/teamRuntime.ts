@@ -16,6 +16,7 @@ import type { AgentRunner } from "./runner.ts";
 import type { DocStore } from "../storage/documents.ts";
 import type { Exclusive } from "../api/docLocks.ts";
 import type { Rpc } from "../api/rpc.ts";
+import { assertWebFrameOrigin } from "../api/editorOrigin.ts";
 import {
   TeamStorage,
   MAX_STORED_TEAMS,
@@ -475,8 +476,9 @@ export class TeamRuntime {
       generation: r.state.generation,
     };
   }
-  revert(id: string, generation: unknown) {
-    return this.control(() => this.revertNow(id, generation));
+  /** `origin` lleva la marca del editor (`editorOriginOf`): sin ella, revertir no repone direcciones de frame web. */
+  revert(id: string, generation: unknown, origin: object = {}) {
+    return this.control(() => this.revertNow(id, generation, origin));
   }
   archive(id: string, generation: unknown) {
     return this.control(async () => {
@@ -492,7 +494,7 @@ export class TeamRuntime {
       return { archived: id };
     });
   }
-  private async revertNow(id: string, generation: unknown) {
+  private async revertNow(id: string, generation: unknown, origin: object) {
     const r = this.get(id);
     this.expected(r, generation);
     if (
@@ -506,6 +508,8 @@ export class TeamRuntime {
       const current = await this.deps.store.get(r.state.target.docId),
         plan = planRevert(r.checkpoint, current);
       if (plan.reverted.length) {
+        // Antes de persistir la intención: un rechazo no puede dejar el checkpoint a medias.
+        assertWebFrameOrigin(origin, current, plan.doc);
         r.intent = {
           before: teamHash(current),
           after: teamHash(plan.doc),

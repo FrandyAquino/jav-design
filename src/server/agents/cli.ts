@@ -96,6 +96,8 @@ export function buildClaudeArgs(input: TurnArgsInput & { images?: readonly Claud
     ...(images.length ? ["--input-format", "stream-json"] : []),
     "--output-format", "stream-json",
     "--verbose",
+    // Texto y lotes según se escriben: la persona ve avanzar el turno desde el primer segundo.
+    "--include-partial-messages",
     "--mcp-config", JSON.stringify(config),
     "--strict-mcp-config",
     // Sin herramientas integradas (ni shell ni archivos) y sin tu configuración global (allowlists, hooks).
@@ -104,12 +106,13 @@ export function buildClaudeArgs(input: TurnArgsInput & { images?: readonly Claud
     // Solo las herramientas que conceden los permisos de la conversación.
     "--allowedTools", ...tools.map((t) => `mcp__jav-design__${t}`),
     "--permission-mode", "dontAsk",
-    "--append-system-prompt", planning ? `${systemPrompt(role, input.team)}\n\n${PLAN_PROMPT}` : systemPrompt(role, input.team),
+    // Sustituye al de Claude Code: sin herramientas de código, sus instrucciones solo restan foco y tiempo.
+    "--system-prompt", planning ? `${systemPrompt(role, input.team)}\n\n${PLAN_PROMPT}` : systemPrompt(role, input.team),
   ];
   if (settings.model) args.push("--model", settings.model);
   // Los turnos de equipo llevan el esfuerzo que fija el coordinador; sin él, el del modelo. Los de grupo, el elegido
   // o el del modelo (el `high` por defecto es solo para un chat individual).
-  const effort = input.team ? settings.effort : effectiveEffort("claude", settings, role, planning, grouped);
+  const effort = input.team ? settings.effort : effectiveEffort("claude", settings, role, planning);
   if (effort) args.push("--effort", effort);
   if (settings.budgetUsd) args.push("--max-budget-usd", String(settings.budgetUsd));
   const session = safeSession(input.session);
@@ -160,7 +163,8 @@ export function buildCodexArgs(input: TurnArgsInput & { images?: readonly string
     ...CODEX_DISABLED.flatMap((f) => ["--disable", f]),
   ];
   if (settings.model) options.push("-m", settings.model);
-  if (settings.effort) options.push("-c", `model_reasoning_effort=${toml(settings.effort)}`);
+  const effort = input.team ? settings.effort : effectiveEffort("codex", settings, role, planning);
+  if (effort) options.push("-c", `model_reasoning_effort=${toml(effort)}`);
   // `--image=` (forma con `=`): el flag es variádico y se tragaría `-` o la sesión.
   options.push(...images);
   const session = safeSession(input.session);

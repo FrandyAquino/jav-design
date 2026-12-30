@@ -1,5 +1,5 @@
 import { FilePlus, LoaderCircle } from "lucide-react";
-import { memo, useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { memo, useEffect, useEffectEvent, useId, useRef, useState, type FocusEvent } from "react";
 import { DOCUMENT_NAME_MAX, documentNameProblem } from "../../../core/model/documentName.ts";
 import { createDocumentConfirmed, DocumentCreationError } from "../../services/createDocument.ts";
 import { useEditor } from "../../state/store.ts";
@@ -42,6 +42,13 @@ export default function NewDocumentForm({ close, initialName = "Proyecto Jav", i
   const [uncertain, setUncertain] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const request = useRef<AbortController | null>(null);
+  // El nombre propuesto llega seleccionado: escribir lo sustituye. Solo la primera vez, para no estorbar al corregirlo.
+  const selected = useRef(false);
+  const selectOnce = (event: FocusEvent<HTMLInputElement>) => {
+    if (selected.current) return;
+    selected.current = true;
+    event.currentTarget.select();
+  };
   const issueId = useId();
   const problem = documentNameProblem(name);
   const message = error ?? problem ?? (!connected ? "Se perdió la conexión con Jav." : null);
@@ -91,7 +98,7 @@ export default function NewDocumentForm({ close, initialName = "Proyecto Jav", i
       </div>
       <div className={css.name}>
         <FilePlus size={16} aria-hidden />
-        <input autoFocus aria-label="Nombre del documento" autoComplete="off" maxLength={DOCUMENT_NAME_MAX}
+        <input autoFocus onFocus={selectOnce} aria-label="Nombre del documento" autoComplete="off" maxLength={DOCUMENT_NAME_MAX}
           value={name} readOnly={locked} aria-invalid={!!problem} aria-describedby={message ? issueId : undefined}
           onChange={event => { setName(event.currentTarget.value); setError(null); }}
           onKeyDown={event => {

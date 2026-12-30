@@ -15,13 +15,13 @@ export { MAX_EXPLORE };
 
 /** Valores de los selectores 1…6 y de «Explorar variaciones». */
 export const AGENT_COUNTS = [1, 2, 3, 4, 5, 6] as const;
-export const EXPLORE_COUNTS = [0, 1, 2, 3, 4, 5] as const;
+export const EXPLORE_COUNTS = [0, 1, 2, 3, 4, 5, 6] as const;
 
 /** Los tres modos con 2+ agentes: `team` es «Mejorar el frame seleccionado» (equipo coordinado, D7). */
 export type BaseMode = "split" | "compare" | "team";
 
 export const BASE_MODE_OPTIONS: { value: BaseMode; label: string; hint: string }[] = [
-  { value: "split", label: "Repartir el trabajo", hint: "Un orquestador divide tu encargo y cada agente hace una parte." },
+  { value: "split", label: "Repartir el trabajo", hint: "Un coordinador divide tu encargo y cada agente hace una parte del mismo diseño." },
   { value: "compare", label: "Versiones separadas", hint: "Todos hacen el mismo encargo, cada uno en su frame, para comparar." },
   { value: "team", label: TEAM_LABEL, hint: TEAM_HINT },
 ];

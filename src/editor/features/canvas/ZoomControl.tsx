@@ -26,7 +26,7 @@ export const ZoomControl = memo(function ZoomControl({ viewportRef }: { viewport
     const s = useEditor.getState();
     s.setCamera(zoomAt(s.camera, center(), factor));
   };
-  return <div data-jav-ignore="" role="group" aria-label="Zoom" className={`jav-glass ${styles.zoom}`} style={rulers ? { marginLeft: RULER_SIZE } : undefined}
+  return <div data-jav-ignore="" data-jav-chrome="" role="group" aria-label="Zoom" className={`jav-glass ${styles.zoom}`} style={rulers ? { marginLeft: RULER_SIZE } : undefined}
     onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
     <button type="button" className={styles.step} aria-label="Alejar" data-tip="Alejar" aria-keyshortcuts="Meta+-" aria-disabled={atMin || undefined}
       onClick={() => { if (!atMin) zoomBy(1 / STEP); }}><Minus size={13} aria-hidden /></button>

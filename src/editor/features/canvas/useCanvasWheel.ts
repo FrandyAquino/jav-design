@@ -1,5 +1,6 @@
 // Rueda del lienzo (spec 017 · D5): pan, scroll de frames (Interactuar o ⌥ en diseño) y zoom hacia el cursor.
 // Las reglas son de `wheelModel.ts`; aquí solo se lee el DOM y se aplica el plan.
+import { stopPanInertia } from "./panInertia.ts";
 import { useEffect, type RefObject } from "react";
 import { currentPreferences } from "../../state/editorPreferences.ts";
 import { notePointer, scrollersAt, setActiveScroller } from "../../state/interactActions.ts";
@@ -32,6 +33,7 @@ export function useCanvasWheel(viewportRef: RefObject<HTMLDivElement | null>, cl
     if (!vp) return;
     let latch: Latch | null = null;
     const onWheel = (e: WheelEvent) => {
+      stopPanInertia();
       if (e.target instanceof Element && e.target.closest("[data-jav-code-runtime]")) { e.preventDefault(); return; }
       // Una lista del chrome dentro del lienzo (p. ej. «Vista general») desplaza su contenido de forma nativa.
       // Un nodo de texto no tiene `closest`: se mira desde su elemento padre.
@@ -53,7 +55,7 @@ export function useCanvasWheel(viewportRef: RefObject<HTMLDivElement | null>, cl
       if (plan.kind === "zoom" || plan.kind === "pan") {
         const b = plan.kind === "zoom" ? vp.getBoundingClientRect() : null;
         // «Invertir dirección del zoom» (Ajustes generales) solo cambia el zoom; el pan sigue al sistema.
-        const next = wheelCamera(c, plan, { px: b ? e.clientX - b.left : 0, py: b ? e.clientY - b.top : 0, deltaY: e.deltaY, invertZoom: currentPreferences().invertZoom }, clampZoom);
+        const next = wheelCamera(c, plan, { px: b ? e.clientX - b.left : 0, py: b ? e.clientY - b.top : 0, deltaY: normalizeDelta(e, false).dy, invertZoom: currentPreferences().invertZoom }, clampZoom);
         if (next) s.setCamera(next);
       } else if (plan.kind === "scroll") {
         els[chain.findIndex((x) => x.id === plan.id)]?.scrollTo({ left: plan.left, top: plan.top, behavior: "instant" });
@@ -66,6 +68,7 @@ export function useCanvasWheel(viewportRef: RefObject<HTMLDivElement | null>, cl
     vp.addEventListener("wheel", onWheel, { passive: false });
     vp.addEventListener("pointermove", onMove, { passive: true });
     return () => {
+      stopPanInertia();
       vp.removeEventListener("wheel", onWheel);
       vp.removeEventListener("pointermove", onMove);
     };

@@ -4,7 +4,7 @@ import { createShareHandler, isShareRoute } from "./share.ts";
 import { READ_PRESENCE, observeRead, type BeginRead } from "../api/readPresence.ts";
 import { BATCH_RESULT_GUARD } from "../api/batchGuard.ts";
 import type { JavDocument } from "../../core/model/types.ts";
-import { signatureOf } from "../../core/agents/signature.ts";
+import { EDITOR_SIGNATURE, EXTERNAL_SIGNATURE, isPersonSignature, signatureOf } from "../../core/agents/signature.ts";
 import type { Rpc } from "../api/rpc.ts";
 import { HOME_PREVIEW_ABORT, HOME_PREVIEW_EDITOR } from "../api/homePreview.ts";
 import { HOME_SEARCH_ABORT, HOME_SUMMARY_EDITOR } from "../api/homeSummary.ts";
@@ -56,7 +56,7 @@ export function createHttpHandler({ access, rpc, store, attachments, fonts, mode
   const handleShare = createShareHandler(shares ?? { read: async () => null });
   const handleAttachments = createAttachmentsHandler(attachments, access);
   const handleFonts = createFontsHandler(fonts, access);
-  const handleExport = createExportHandler(rpc, store);
+  const handleExport = createExportHandler(rpc, store, access);
   const handleDocumentDownload = createDocumentDownloadHandler(store, access);
   const handleModels = createModelsHandler(models ?? { read: async () => null });
 
@@ -79,6 +79,8 @@ export function createHttpHandler({ access, rpc, store, attachments, fonts, mode
       if (signed && !mcpRegistration) throw Error("Esta instancia no admite conexiones administradas.");
       const managed = signed ? await mcpRegistration!.authorize(req.headers,method,params) : undefined;
       if (managed) params = managed.params;
+      // Las personas solo firman desde el WebSocket del editor: por aquí ese nombre sería el de un agente disfrazado.
+      if (typeof params.agent === "string" && params.agent !== EDITOR_SIGNATURE && isPersonSignature(params.agent)) params = { ...params, agent: EXTERNAL_SIGNATURE };
       const homeIndexMethod = method === "getHomeSummary" || method === "getHomeSearchIndex";
       if ((method === "getHomePreview" || homeIndexMethod) && (req.headers["x-jav-client"] !== "editor" || typeof req.headers.origin !== "string" || !access.isAllowedOrigin(req.headers.origin))) {
         return json(res, 403, { ok: false, error: "Inicio requiere el editor del mismo origen." });
@@ -144,7 +146,7 @@ export function createHttpHandler({ access, rpc, store, attachments, fonts, mode
       if (isAttachmentRoute(req, url)) return await handleAttachments(req, res, url);
       if (isFontRoute(req, url)) return await handleFonts(req, res, url);
       if (isModelRoute(req, url)) return await handleModels(req, res);
-      if (url.pathname === "/api/export" && req.method === "GET") return await handleExport(res, url);
+      if (url.pathname === "/api/export" && req.method === "GET") return await handleExport(req, res, url);
       if (url.pathname === DOCUMENT_DOWNLOAD_PATH && req.method === "GET") return await handleDocumentDownload(req, res, url);
       if (url.pathname === "/api/health") return json(res, 200, await rpc.health({}));
       return await serveStatic(dist, req, res, url.pathname);

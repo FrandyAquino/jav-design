@@ -1,5 +1,8 @@
+import { inUndoGesture, repeatedGesture } from "./undoGesture.ts";
+import { setDraft, useTray } from "../services/attachments.ts";
+import { notesText } from "../../core/model/note.ts";
 import { zoomAt } from "../lib/camera.ts";
-import { CLIPBOARD_MARK, arrangeOps, detachOps, groupOps, nodeIdsText, parseClipboard, parseNodeIdsText, pasteOps, ungroupOps, type ArrangeMode, type ClipboardPayload, type GroupKind } from "../../core/operations/edit.ts";
+import { CLIPBOARD_MARK, arrangeOps, detachOps, flowStepOps, groupOps, nodeIdsText, parseClipboard, parseNodeIdsText, pasteOps, ungroupOps, type ArrangeMode, type ClipboardPayload, type GroupKind } from "../../core/operations/edit.ts";
 import { codeSelection } from "../lib/codeTarget.ts";
 import { similarIds } from "../../core/operations/similar.ts";
 import type { AttachmentType } from "../../core/agents/chat.ts";
@@ -7,18 +10,28 @@ import { MAX_CANVAS_IMAGE_BYTES } from "../../core/agents/chat.ts";
 import { newId } from "../../core/model/id.ts";
 import { sniffImage, type ImageInfo } from "../../core/model/imageInfo.ts";
 import type { Op } from "../../core/operations/ops.ts";
-import { collectIds, locate } from "../../core/model/tree.ts";
+import { componentUses } from "../../core/model/componentProps.ts";
+import { collectIds, locate, walk } from "../../core/model/tree.ts";
 import { slotHostId } from "../../core/model/slots.ts";
-import { activePage, isAbsolute, isLocked, pageRoots } from "../lib/doc.ts";
+import { activePage, isAbsolute, isLocked, topLayers, pageRoots } from "../lib/doc.ts";
 import { chunkOps, confirmHint, confirmMessage, deletedMessage, deleteOps, needsConfirm, planDeletion, trimName, type DeletionPlan } from "../lib/deletion.ts";
 import { dismissToast, pushToast } from "./toasts.ts";
 import { boundsOf, nodeEl, parentIdOf } from "../lib/dom.ts";
-import { sendOps, sendOpsPatch, showError } from "../services/net.ts";
+import { afterTravel, guardResponsiveOps, sendConfirmedOps, sendOps, sendOpsPatch, showError } from "../services/net.ts";
 import { clipboardExtras, planPaste, type PastePlan } from "../../core/operations/pastePlan.ts";
-import type { VariableConflictMode } from "../../core/model/types.ts";
+import type { JavDocument, JavNode, VariableConflictMode } from "../../core/model/types.ts";
 import { askPasteConflict } from "./pasteConflicts.ts";
+import { pasteStyleOps } from "../lib/pasteStyle.ts";
+import { expandInstance, INSTANCE_LOOK, instanceChanged } from "../../core/render/resolve.ts";
+import { targetsOf } from "../../core/operations/flip.ts";
+import { MAX_OPS_EDITOR } from "../../core/operations/limits.ts";
+import { anchorsHold, planPasteReplace, replaceAnchors, type ReplaceAnchor } from "../lib/pasteReplace.ts";
 import { exportIconResolver } from "../lib/canvasIcons.ts";
+import { duplicateOps } from "../lib/smartDuplicate.ts";
+import { rootBoxes } from "../lib/canvasMount.ts";
+import { copiesOf, currentTarget, duplicateAndSelect, reselectWhenUndone, sendAndSelect } from "./selectCopies.ts";
 import { useEditor } from "./store.ts";
+import { confirmCut, forgetCut, notePaste, pasteTarget, placePasted, rememberCut, type PasteSpot } from "./pasteTarget.ts";
 
 /** Selección editable: sin nodos internos de instancias. */
 const editableSelection = () => useEditor.getState().selection.filter((id) => !id.includes("/"));
@@ -36,7 +49,8 @@ let lastCopy: ClipboardPayload | null = null;
 
 export function copyPayload(): ClipboardPayload | null {
   const { doc, docId, camera } = useEditor.getState();
-  const ids = editableSelection();
+  // Con un padre y su hija elegidos, la hija ya va dentro del padre.
+  const ids = doc ? topLayers(doc, editableSelection()) : [];
   if (!doc || ids.length === 0) return null;
   const nodes = ids.map((id) => locate(doc, id)?.node).filter((n) => !!n);
   // Spec 032 · D10: origen, variables, ejes y componentes para pegar en otro documento (opcionales).
@@ -69,22 +83,113 @@ export async function copySelection(cut: boolean) {
 }
 
 /** Pegar desde el menú: el portapapeles del sistema si deja leerlo, si no lo último copiado aquí. */
-export async function pasteFromMenu() {
-  let payload: ClipboardPayload | null;
+async function readClipboardPayload(): Promise<ClipboardPayload | null> {
   try {
     // Si el sistema deja leer y hay otra cosa (texto de otra app), no se pega una copia vieja de Jav.
-    payload = clipboardPayload(await navigator.clipboard.readText());
+    return clipboardPayload(await navigator.clipboard.readText());
   } catch {
     // Lectura bloqueada (permiso o app de escritorio): lo último copiado en el editor.
-    payload = lastCopy;
+    return lastCopy;
   }
+}
+
+export async function pasteFromMenu() {
+  const payload = await readClipboardPayload();
   if (payload) paste(payload);
   else showError("No hay nada que pegar: copia capas de Jav primero");
 }
 
+const withComponents = (doc: JavDocument, components: JavNode[]): JavDocument =>
+  components.length ? { ...doc, pages: [{ id: "portapapeles", name: "", children: components }, ...doc.pages] } : doc;
+
+/** ⌥⌘V: el aspecto de la primera capa copiada en las elegidas, en un solo lote. El destino se fija antes de leer el portapapeles. */
+export async function pasteStyle() {
+  const { docId, pageId, selection } = useEditor.getState();
+  if (!selection.length) return;
+  const payload = await readClipboardPayload();
+  const s = useEditor.getState();
+  if (!s.doc || s.docId !== docId || s.pageId !== pageId || s.selection !== selection) return;
+  const copied = payload?.nodes[0];
+  if (!copied) return showError("No hay ningún estilo que pegar: copia antes una capa con ⌘C");
+  attempt(() => {
+    // Una instancia guarda solo sus cambios: su aspecto es el del componente ya aplicado.
+    // Con las definiciones que viajan en la copia: el mismo id puede ser otro componente en este documento.
+    const source = copied.type === "instance" ? expandInstance(withComponents(s.doc!, [...(payload.components ?? []), ...payload.nodes]), copied) : copied;
+    if (!source) return showError("El componente de la capa copiada no está en este documento");
+    const ops = pasteStyleOps(s.doc!, source, targetsOf(s.doc!, selection).filter((t) => !isLocked(s.doc!, t.id)));
+    if (ops.length > MAX_OPS_EDITOR) return showError(`Se puede pegar el estilo en ${MAX_OPS_EDITOR} capas a la vez como mucho.`);
+    if (ops.length) sendOps(ops, "Pegar estilo");
+  });
+}
+
+/** Aviso de un plan de pegado (varios avisos: el primero y cuántos más). Lo comparten «Pegar» y «Pegar para reemplazar». */
+function pushPasteWarnings(warnings: readonly string[]) {
+  if (!warnings.length) return;
+  const [first, ...rest] = warnings;
+  pushToast({ message: first!, hint: rest.length ? (rest.length === 1 ? rest[0] : `y ${rest.length} avisos más`) : undefined, tone: "info", actions: [], duration: 6000, group: "paste" });
+}
+
+const replaceInfo = (message: string) => void pushToast({ message, tone: "info", actions: [], duration: 5000, group: "paste-replace" });
+
+/**
+ * ⇧⌘R / «Pegar para reemplazar»: las capas elegidas se sustituyen por las copiadas, en un solo lote (un ⌘Z).
+ * El destino (documento, página y capas) se fija ANTES de leer el portapapeles: si cambia mientras se espera, no se
+ * reemplaza nada. Las capas nuevas solo se eligen si el servidor confirmó el lote y la persona sigue donde estaba.
+ */
+export async function pasteReplace() {
+  const origin = { docId: useEditor.getState().docId, pageId: useEditor.getState().pageId, selection: [...useEditor.getState().selection] };
+  // Página y padre reales de cada capa elegida: la selección y la página visible pueden seguir iguales aunque otro
+  // editor haya movido la capa a otra página o contenedor.
+  const doc0 = useEditor.getState().doc;
+  const anchors = doc0 ? replaceAnchors(doc0, origin.selection) : new Map<string, ReplaceAnchor | null>();
+  const payload = await readClipboardPayload();
+  const now = () => useEditor.getState();
+  const sameDestination = () => now().docId === origin.docId && now().pageId === origin.pageId && now().selection.length === origin.selection.length && now().selection.every((id, i) => id === origin.selection[i]);
+  if (!now().doc) return;
+  if (!sameDestination()) return replaceInfo("La selección cambió mientras se leía el portapapeles: no se reemplazó nada. Vuelve a intentarlo.");
+  // El plan y el envío siguen en el mismo tick que esta comprobación: no queda hueco para otro cambio.
+  if (!anchorsHold(now().doc!, anchors)) return replaceInfo("Una capa elegida cambió de página o de contenedor mientras se leía el portapapeles: no se reemplazó nada. Vuelve a intentarlo.");
+  if (!payload) return void showError("No hay nada que pegar: copia capas de Jav primero");
+  const result = planPasteReplace(now().doc!, origin.docId, payload, origin.selection);
+  if ("problem" in result) return replaceInfo(result.problem);
+  const { plan } = result;
+  // La misma guarda de estructura que el resto de lotes (vista previa responsive).
+  const ops = guardResponsiveOps(plan.ops);
+  if (!ops) return;
+  const variables = plan.variables && Object.keys(plan.variables).length ? plan.variables : undefined;
+  const themes = plan.themes && Object.keys(plan.themes).length ? plan.themes : undefined;
+  try {
+    await sendConfirmedOps({ docId: origin.docId, page: origin.pageId, ops, intent: "Pegar para reemplazar", ...(variables ? { variables } : {}), ...(themes ? { themes } : {}) });
+  } catch (err) {
+    return void showError(err instanceof Error ? err.message : String(err));
+  }
+  pushPasteWarnings(plan.warnings);
+  if (sameDestination()) now().setSelection(plan.ids);
+}
+
+/** ⌘D pulsados mientras se confirma el anterior: cada uno parte de las copias ya elegidas. */
+let duplicating: { selection: readonly string[]; docId: string; queued: number } | null = null;
+const MAX_QUEUED = 8;
+
 export function duplicateSelection() {
-  const ids = editableSelection();
-  if (ids.length) sendOps(ids.map((id) => ({ op: "duplicate", id })), "Duplicar");
+  const { doc, docId, pageId, selection } = useEditor.getState();
+  if (duplicating && duplicating.selection === selection && duplicating.docId === docId) {
+    duplicating.queued = Math.min(duplicating.queued + 1, MAX_QUEUED);
+    return;
+  }
+  const ids = doc ? topLayers(doc, editableSelection()) : [];
+  if (!doc || !ids.length) return;
+  // Otra selección es otro encargo: lo pendiente del anterior se olvida.
+  const run = { selection, docId, queued: 0 };
+  duplicating = run;
+  const { ops, repeat } = duplicateOps(doc, ids, copiesOf(ids), () => rootBoxes(doc, pageId));
+  void duplicateAndSelect(ops, "Duplicar", { reveal: true, repeat, onSettled: (selected) => {
+    if (duplicating !== run) return;
+    duplicating = null;
+    if (!selected || run.queued === 0) return;
+    duplicateSelection();
+    if (duplicating) (duplicating as { queued: number }).queued = run.queued - 1;
+  } });
 }
 
 /** Mostrar u ocultar: si alguna está visible se ocultan todas; si todas están ocultas se muestran. */
@@ -112,10 +217,25 @@ export function arrange(mode: ArrangeMode) {
   if (ops.length) sendOps(ops, "Ordenar");
 }
 
+/** ⌥⌘K: cada frame elegido pasa a ser componente; lo que no es un frame se envuelve en uno. */
 export function makeComponent() {
   const { doc } = useEditor.getState();
-  const frames = editableSelection().filter((id) => doc && locate(doc, id)?.node.type === "frame" && !locate(doc, id)?.node.reusable);
-  if (frames.length) sendOps(frames.map((id) => ({ op: "update", id, props: { reusable: true } })), "Crear componente");
+  if (!doc) return;
+  const nodes = editableSelection().flatMap((id) => locate(doc, id)?.node ?? []);
+  const frames: Op[] = nodes.filter((n) => n.type === "frame" && !n.reusable).map((n) => ({ op: "update", id: n.id, props: { reusable: true } }));
+  const loose = nodes.filter((n) => n.type !== "frame" && !n.reusable);
+  // Los frames y lo suelto, en un solo lote: un ⌘Z lo deshace entero.
+  if (loose.length) return group("component", loose.length === 1 ? loose[0]!.name : undefined, { ids: loose.map((n) => n.id), also: frames });
+  if (frames.length) sendOps(frames, "Crear componente");
+}
+
+/** «Reutilizable» del Inspector. Un componente con instancias no deja de serlo: se quedarían vacías. */
+export function setReusable(id: string, on: boolean): void {
+  const { doc } = useEditor.getState();
+  if (!doc) return;
+  const uses = on ? 0 : componentUses(doc, id);
+  if (uses) return void pushToast({ message: `${uses === 1 ? "Una capa usa" : `${uses} capas usan`} este componente: desvincúlalas o elige otro en ellas antes`, tone: "info", actions: [], duration: 5000, group: "component" });
+  sendOps([{ op: "update", id, props: { reusable: on || null }, ...(on ? {} : { expectedUnused: true as const }) }], on ? "Crear componente" : "Quitar componente");
 }
 
 function selectedInstance() {
@@ -129,10 +249,10 @@ export function detachInstance() {
   if (inst) attempt(() => sendOps(detachOps(useEditor.getState().doc!, inst.id), "Desvincular instancia"));
 }
 
-/** «Restablecer cambios»: quita overrides y valores de propiedades (spec 031 · D13) en un lote. */
+/** «Restablecer cambios»: quita overrides, valores de propiedades (spec 031 · D13) y el aspecto propio, en un lote. Conserva sitio y tamaño. */
 export function resetInstance() {
   const inst = selectedInstance();
-  if (inst && (inst.overrides || inst.propValues)) sendOps([{ op: "update", id: inst.id, props: { overrides: null, propValues: null } }], "Restablecer instancia");
+  if (inst && instanceChanged(inst)) sendOps([{ op: "update", id: inst.id, props: { overrides: null, propValues: null, ...Object.fromEntries(INSTANCE_LOOK.filter((key) => inst[key] !== undefined).map((key) => [key, null])) } }], "Restablecer instancia");
 }
 
 export function goToMainComponent() {
@@ -143,10 +263,29 @@ export function goToMainComponent() {
     showError("El componente de esta instancia ya no existe");
     return;
   }
+  const { docId } = useEditor.getState();
   // Puede vivir en otra página: se entra en ella (enterPage vacía la selección) y luego se elige y encuadra.
   useEditor.getState().setPage(found.page.id);
   useEditor.getState().setSelection([found.node.id]);
   useEditor.getState().requestFit([found.node.id]);
+  pushToast({
+    message: "Estás en el componente principal",
+    tone: "info",
+    duration: 8000,
+    group: "main-component",
+    actions: [{ label: "Volver a la instancia", run: () => returnToInstance(docId, inst!.id) }],
+  });
+}
+
+function returnToInstance(docId: string, id: string) {
+  const s = useEditor.getState();
+  if (s.docId !== docId) return;
+  // Pudo moverse de página mientras tanto: manda dónde está ahora.
+  const now = s.doc && locate(s.doc, id);
+  if (!now) return showError("Esa instancia ya no existe");
+  if (s.pageId !== now.page.id) s.setPage(now.page.id);
+  useEditor.getState().setSelection([id]);
+  useEditor.getState().requestFit([id]);
 }
 
 /** Esc: de un hijo a su contenedor; sin contenedor (o con varias capas), vacía la selección. */
@@ -210,20 +349,6 @@ export function renameSelection() {
   useEditor.setState({ renaming: selection[0]! });
 }
 
-export async function copyAsPng() {
-  const { selection, docId } = useEditor.getState();
-  if (selection.length !== 1) return;
-  try {
-    const { screenshot } = await import("../services/screenshot.ts");
-    if (useEditor.getState().docId !== docId) throw new Error("El documento cambió antes de la captura.");
-    const shot = await screenshot({ id: selection[0]!, scale: 2 });
-    const blob = await (await fetch(`data:image/png;base64,${shot.data}`)).blob();
-    await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-  } catch (err) {
-    showError(`No se pudo copiar como PNG: ${err instanceof Error ? err.message : String(err)}`);
-  }
-}
-
 export async function copyAsReact() {
   const ids = editableSelection();
   if (ids.length !== 1) return;
@@ -276,24 +401,36 @@ export async function copyAsHtml() {
 }
 
 /** Abre el chat con la selección como contexto y el foco en el mensaje. */
+/** Abre el chat. Con notas adhesivas elegidas, su texto pasa al mensaje (detrás de lo que hubiera escrito). */
 export function askAgent() {
-  useEditor.getState().setTab("agent");
+  const { doc, selection, setTab } = useEditor.getState();
+  const note = doc ? notesText(doc, selection) : null;
+  if (note) {
+    const draft = useTray.getState().draft.trimEnd();
+    setDraft(draft ? `${draft}\n\n${note}` : note);
+  }
+  setTab("agent");
   requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Mensaje para el agente"]')?.focus());
 }
 
-/** Flechas: mueve lo que se puede mover libremente y no está bloqueado. */
+/** Flechas: mueve lo que se puede mover libremente y no está bloqueado; en un auto layout, cambia el orden. */
 export function nudgeSelection(dx: number, dy: number): boolean {
   const { doc } = useEditor.getState();
   if (!doc) return false;
-  const movable = editableSelection().filter((id) => isAbsolute(doc, id) && !isLocked(doc, id));
-  if (!movable.length) return false;
-  sendOps(
+  const movable = topLayers(doc, editableSelection()).filter((id) => isAbsolute(doc, id) && !isLocked(doc, id));
+  if (!movable.length) {
+    const flowing = topLayers(doc, editableSelection()).filter((id) => !isLocked(doc, id));
+    const ops = flowing.length ? flowStepOps(doc, flowing, Math.sign(dx), Math.sign(dy)) : null;
+    if (ops?.length) inUndoGesture(repeatedGesture(`reorder:${flowing.join()}`), () => sendOps(ops, "Reordenar"));
+    return ops !== null;
+  }
+  inUndoGesture(repeatedGesture(`nudge:${movable.join()}`), () => sendOps(
     movable.map((id) => {
       const n = locate(doc, id)!.node;
       return { op: "update", id, props: { x: (n.x ?? 0) + dx, y: (n.y ?? 0) + dy } };
     }),
     "Mover",
-  );
+  ));
   return true;
 }
 
@@ -369,6 +506,9 @@ const anyPresent = (ids: readonly string[]) => {
 };
 
 function runDeletion(plan: DeletionPlan, cut: boolean) {
+  if (cut) rememberCut(plan.ids);
+  // Dónde se borró: el aviso y la selección que vuelve solo valen ahí.
+  const { docId, pageId } = useEditor.getState();
   // El servidor rechaza lotes de más de 40 ops: borrados grandes van en varios.
   for (const batch of chunkOps(deleteOps(plan))) sendOps(batch, cut ? "Cortar" : "Borrar");
   useEditor.getState().setSelection([]);
@@ -383,15 +523,33 @@ function runDeletion(plan: DeletionPlan, cut: boolean) {
   const timer = setTimeout(stop, DELETE_ECHO_MS);
   const unsubscribe = useEditor.subscribe((s, prev) => {
     if (done) return;
-    if (s.error && s.error !== prev.error) return stop();
+    if (s.docId !== docId || s.pageId !== pageId) return stop();
+    if (s.error && s.error !== prev.error) { if (cut) forgetCut(); return stop(); }
     if (s.doc !== prev.doc && !anyPresent(plan.ids)) {
       stop();
-      showDeleted(plan, cut);
+      if (cut) confirmCut();
+      showDeleted(plan, cut, docId, pageId);
+      reselectWhenBack(plan.ids);
     }
   });
 }
 
-function showDeleted(plan: DeletionPlan, cut: boolean) {
+let stopReselect = () => {};
+/** ⌘Z tras borrar devuelve también la selección, si al volver no hay nada elegido ni se cambió de sitio. Vale también tras pegar lo cortado y deshacer las dos cosas. */
+function reselectWhenBack(ids: readonly string[]) {
+  stopReselect();
+  const { docId, pageId } = useEditor.getState();
+  stopReselect = useEditor.subscribe((s, prev) => {
+    if (s.docId !== docId || s.pageId !== pageId) return stopReselect();
+    if (s.doc === prev.doc || !s.doc || !anyPresent(ids)) return;
+    const doc = s.doc;
+    stopReselect();
+    if (s.selection.length) return;
+    s.setSelection(ids.filter((id) => locate(doc, id)?.page.id === pageId));
+  });
+}
+
+function showDeleted(plan: DeletionPlan, cut: boolean, docId: string, pageId: string | null) {
   const message = deletedMessage(plan, cut);
   const full = `${cut ? "Cortaste" : "Borraste"} ${plan.names.map((n) => `«${n}»`).join(" y ")}`;
   const trimmed = plan.names.some((n) => n !== trimName(n));
@@ -408,7 +566,8 @@ function showDeleted(plan: DeletionPlan, cut: boolean) {
     onClose: () => unsubscribe(),
   });
   unsubscribe = useEditor.subscribe((s, prev) => {
-    if (s.doc !== prev.doc && anyPresent(plan.ids)) dismissToast(toastId);
+    // En otro documento, «Deshacer» escribiría en el equivocado; en otra página, sacaría a la persona de ella.
+    if (s.docId !== docId || s.pageId !== pageId || (s.doc !== prev.doc && anyPresent(plan.ids))) dismissToast(toastId);
   });
 }
 
@@ -425,22 +584,10 @@ function restoreDeleted(plan: DeletionPlan) {
   useEditor.getState().setSelection(plan.ids);
 }
 
-/** Dónde pegar: dentro del frame seleccionado, o junto al original si sigue en la página activa (mismo documento). */
-function pasteTarget(payload: ClipboardPayload): { parent: string | null; offset: number } | null {
-  const { doc, docId, selection, pageId } = useEditor.getState();
-  if (!doc) return null;
-  const copied = new Set(payload.nodes.map((n) => n.id));
-  const target = selection.length === 1 && !selection[0].includes("/") ? locate(doc, selection[0]) : null;
-  if (target?.node.type === "frame" && !copied.has(target.node.id)) return { parent: target.node.id, offset: 0 };
-  // De otro documento, un id igual aquí es casualidad: en la raíz.
-  if (typeof payload.source?.docId === "string" && payload.source.docId !== docId) return { parent: null, offset: 24 };
-  // Junto al original solo si sigue en la página activa; si no (cortar/copiar de otra página), en la raíz.
-  const original = locate(doc, payload.nodes[0].id);
-  return { parent: original && original.page.id === pageId ? (original.parent?.id ?? null) : null, offset: 24 };
-}
+interface CurrentPaste { plan: PastePlan; ids: string[]; spot: PasteSpot; payload: ClipboardPayload }
 
 /** Plan de pegar sobre el documento actual (ids nuevos en las raíces insertadas). */
-function planCurrentPaste(payload: ClipboardPayload, mode: VariableConflictMode): { plan: PastePlan; ids: string[] } | null {
+function planCurrentPaste(payload: ClipboardPayload, mode: VariableConflictMode): CurrentPaste | null {
   const { doc, docId } = useEditor.getState();
   const where = pasteTarget(payload);
   if (!doc || !where) return null;
@@ -453,18 +600,19 @@ function planCurrentPaste(payload: ClipboardPayload, mode: VariableConflictMode)
     (op.node as Record<string, unknown>).id = id;
     ids.push(id);
   }
-  return { plan, ids };
+  return { plan, ids, spot: placePasted(plan.ops, where, payload), payload };
 }
 
 /** Un solo lote «Pegar» (ops + variables + ejes: un commit, un ⌘Z) y selección de lo pegado. */
-function sendPaste({ plan, ids }: { plan: PastePlan; ids: string[] }) {
-  if (plan.variables || plan.themes) sendOpsPatch(plan.ops, "Pegar", { variables: plan.variables, themes: plan.themes });
-  else sendOps(plan.ops, "Pegar");
+function sendPaste({ plan, ids, spot, payload }: CurrentPaste) {
+  const sent = plan.variables || plan.themes ? sendOpsPatch(plan.ops, "Pegar", { variables: plan.variables, themes: plan.themes }) : sendOps(plan.ops, "Pegar");
+  // Un lote rechazado por la guarda de responsive no deja elegidos ids que no existen.
+  if (!sent) return;
+  const before = useEditor.getState().selection;
   useEditor.getState().setSelection(ids);
-  if (plan.warnings.length) {
-    const [first, ...rest] = plan.warnings;
-    pushToast({ message: first!, hint: rest.length ? (rest.length === 1 ? rest[0] : `y ${rest.length} avisos más`) : undefined, tone: "info", actions: [], duration: 6000, group: "paste" });
-  }
+  notePaste(payload, spot);
+  if (ids.length) reselectWhenUndone(ids[0]!, before);
+  pushPasteWarnings(plan.warnings);
 }
 
 /**
@@ -473,7 +621,7 @@ function sendPaste({ plan, ids }: { plan: PastePlan; ids: string[] }) {
  * elección, vuelve a planear sobre el documento de ese momento. Cancelar no envía nada.
  */
 export function paste(payload: ClipboardPayload) {
-  attempt(() => {
+  afterTravel(() => attempt(() => {
     const first = planCurrentPaste(payload, "keep");
     if (!first) return;
     if (!first.plan.conflicts.length) {
@@ -489,23 +637,25 @@ export function paste(payload: ClipboardPayload) {
         if (next) sendPaste(next);
       });
     });
-  });
+  }));
 }
 
 /** Nombre del lote de cada forma de agrupar (spec 016 · D9). */
-const GROUP_LABEL: Record<GroupKind, string> = { group: "Agrupar", frame: "Envolver en frame", autoLayout: "Auto layout" };
+const GROUP_LABEL: Record<GroupKind | "component", string> = { group: "Agrupar", frame: "Envolver en frame", autoLayout: "Auto layout", component: "Crear componente" };
 
 /** ⌘G crea un `group`; ⌥⌘G envuelve en un frame «Frame»; Mayús+A, en un frame con auto layout. Selecciona el contenedor nuevo. */
-export function group(kind: GroupKind) {
+export function group(kind: GroupKind | "component", name = "Componente", part?: { ids: string[]; also: Op[] }) {
   attempt(() => {
     const { doc, camera } = useEditor.getState();
-    const ids = editableSelection();
+    const ids = part?.ids ?? editableSelection();
     if (!doc || ids.length === 0) return;
-    const ops = groupOps(doc, ids, boundsOf(ids, camera.zoom), kind);
+    const ops = groupOps(doc, ids, boundsOf(ids, camera.zoom), kind === "component" ? "frame" : kind);
     const id = newId(collectIds(doc));
-    (ops[0] as { node: Record<string, unknown> }).node.id = id;
-    sendOps(ops, GROUP_LABEL[kind]);
-    useEditor.getState().setSelection([id]);
+    Object.assign((ops[0] as { node: Record<string, unknown> }).node, { id, ...(kind === "component" ? { name, reusable: true } : {}) });
+    const also = part?.also ?? [], before = editableSelection();
+    if (!sendOps([...ops, ...also], GROUP_LABEL[kind])) return;
+    useEditor.getState().setSelection([...also.flatMap((op) => ("id" in op ? [op.id] : [])), id]);
+    reselectWhenUndone(id, before);
   });
 }
 
@@ -574,7 +724,7 @@ export function selectSimilar() {
     return;
   }
   setSelection(ids);
-  similarToast(`${ids.length} capas parecidas seleccionadas`);
+  similarToast(ids.length === 1 ? "1 capa seleccionada" : `${ids.length} capas parecidas seleccionadas`);
 }
 
 function readAsDataUrl(blob: Blob): Promise<string> {
@@ -595,9 +745,8 @@ const MIME: Record<AttachmentType, string> = { png: "image/png", jpeg: "image/jp
  * Inserta imágenes como nodos `image` (data URI) en la raíz de la página activa, en la posición del canvas indicada.
  * El tipo se decide por magic bytes (`sniffImage`), nunca por la extensión ni por `File.type`.
  */
-export async function insertImages(files: File[], at: { x: number; y: number }) {
+export async function insertImages(files: File[], at: { x: number; y: number }, target = currentTarget()) {
   if (!useEditor.getState().doc || files.length === 0) return;
-  const ids: string[] = [];
   const ops: Op[] = [];
   let x = at.x;
   for (const file of files) {
@@ -632,12 +781,50 @@ export async function insertImages(files: File[], at: { x: number; y: number }) 
   const doc = useEditor.getState().doc;
   if (!doc || ops.length === 0) return;
   const taken = collectIds(doc);
-  for (const op of ops) {
-    if (op.op !== "insert") continue;
-    const id = newId(taken);
-    (op.node as Record<string, unknown>).id = id;
-    ids.push(id);
-  }
-  sendOps(ops, "Imagen");
-  useEditor.getState().setSelection(ids);
+  ops.forEach((op, i) => {
+    if (op.op !== "insert") return;
+    (op.node as Record<string, unknown>).id = newId(taken);
+    op.as = `imagen-${i}`;
+  });
+  await sendAndSelect(ops, "Imagen", target);
+}
+
+const LAYER_SEARCH = '#editor-panel-left input[aria-label="Buscar capas"]';
+
+/** ⌘F: abre Capas y enfoca su buscador (nombre, texto e id de la página). */
+export function focusLayerSearch(): void {
+  useEditor.getState().setPanel("left", true);
+  const focus = () => {
+    const input = document.querySelector<HTMLInputElement>(LAYER_SEARCH);
+    input?.focus();
+    input?.select();
+    return !!input;
+  };
+  requestAnimationFrame(() => {
+    if (focus()) return;
+    document.getElementById("left-tab-layers")?.click();
+    requestAnimationFrame(focus);
+  });
+}
+
+/** Lleva la capa a la vista sin cambiar el zoom: no mueve nada si ya se ve entera y la centra si no. */
+export function revealLayer(id: string): void {
+  useEditor.getState().setSelection([id]);
+  if (nodeEl(id)) return centerLayer(id);
+  // Lejos de la cámara no está montada: al elegirla se monta, y se mide en el fotograma siguiente.
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const s = useEditor.getState();
+    if (s.selection.length !== 1 || s.selection[0] !== id) return;
+    if (nodeEl(id)) centerLayer(id);
+    else s.requestFit([id]);
+  }));
+}
+
+function centerLayer(id: string) {
+  const s = useEditor.getState();
+  const box = nodeEl(id)?.getBoundingClientRect();
+  const view = document.querySelector("[data-jav-viewport]")?.getBoundingClientRect();
+  if (!view || !box) return;
+  if (box.left >= view.left && box.top >= view.top && box.right <= view.right && box.bottom <= view.bottom) return;
+  s.setCamera({ ...s.camera, x: s.camera.x + (view.left + view.right - box.left - box.right) / 2, y: s.camera.y + (view.top + view.bottom - box.top - box.bottom) / 2 });
 }

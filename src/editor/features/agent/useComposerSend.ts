@@ -5,7 +5,7 @@ import { deckSendProblem, useDeckIntent } from "./deckIntent.ts";
  */
 import { type Delivery } from "../../../core/editorProtocol.ts";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type RefObject } from "react";
-import { MAX_ATTACHMENTS, parseAgentNames } from "../../../core/agents/chat.ts";
+import { MAX_ATTACHMENTS, parseAgentNames, type ChatItem } from "../../../core/agents/chat.ts";
 import type { AgentSettings } from "../../../core/agents/settings.ts";
 import { captureForSend, captureTraySnapshot, isTraySnapshotCurrent, detachTray, setDraft, SELECTION_CAPTURE_MS, useTray } from "../../services/attachments.ts";
 import { captureAgentReplyFocus, launchAgents, onAgentError, onAgentLaunched, requestSkills, sendToAgent, showError } from "../../services/net.ts";
@@ -18,6 +18,7 @@ import { catalogOf, slashComboboxProps } from "./SlashMenu.tsx";
 import { applyPick, firstActive, moveActive, pickable, slashKeyAction, slashToken, slashView, type SlashOption } from "./slashModel.ts";
 import type { useGroupLaunch } from "./useGroupLaunch.ts";
 import type { LaunchDraft } from "./launchModel.ts";
+import { withMentionIds } from "./mentions.ts";
 import type { ComposerThread } from './composerThread.ts';
 import { sendContextProblem, watchCaptureContext } from "./sendContext.ts";
 import { sendDiagnostics } from '../../services/sendDiagnostics.ts';
@@ -47,6 +48,8 @@ export function useComposerSend(o: {
   review: number;
   /** Capas seleccionadas (para la captura automática). */
   selected: number;
+  /** El mensaje ya salió (o quedó en cola). */
+  onSent?: () => void;
   input: RefObject<HTMLTextAreaElement | null>;
 }) {
   const { thread, prefs, multi, group } = o;
@@ -179,6 +182,7 @@ export function useComposerSend(o: {
     const prompt = text;
     const chip = skill ?? undefined;
     const base = tray.flatMap((i) => (i.attachment ? [i.attachment] : []));
+    const outgoing = withMentionIds(prompt, trayKey);
     const sent = detachTray();
     setDraft("", sent.tray);
     setChip(sent.tray, null);
@@ -208,8 +212,8 @@ export function useComposerSend(o: {
     const ref = sendToAgent({
       threadId,
       provider,
-      settings: settingsToSend(o.settings, deck ? "designer" : prefs.role),
-      prompt,
+      settings: settingsToSend(o.settings, deck ? "designer" : prefs.role, prefs.experiment),
+      prompt: outgoing,
       role: deck ? "designer" : prefs.role,
       review: deck ? 0 : o.review,
       withSelection: deck ? false : prefs.withSelection,
@@ -219,10 +223,30 @@ export function useComposerSend(o: {
       ...(running ? { delivery: delivery ?? "queue" } : {}),
     }, destination, sendRef);
     holdDelivery({ ref, ...(threadId ? { threadId } : {}), tray: sent.tray, payload: { text: prompt, ...(deck ? { skill: "deck", deck } : chip ? { skill: chip } : {}), items: shot ? [...sent.items, { key: `selection-${ref}`, name: shot.name, attachment: shot, source: shot.source }] : sent.items } });
+    o.onSent?.();
+  };
+
+  /** Reenvía un mensaje cuyo turno falló, con sus propios adjuntos y skill. No usa ni vacía la bandeja. */
+  const resend = async (item: ChatItem) => {
+    if (!thread || running || !item.text.trim() || settlingCrop.current || !(await settleCrop())) return;
+    if (useEditor.getState().threads[thread.id]?.status === "running") return;
+    sendToAgent({
+      threadId: thread.id,
+      provider,
+      settings: settingsToSend(o.settings, item.role === "critic" ? "critic" : "designer", prefs.experiment),
+      prompt: item.text,
+      role: item.role === "critic" ? "critic" : "designer",
+      review: item.role === "critic" ? 0 : o.review,
+      withSelection: prefs.withSelection,
+      agentNames: parseAgentNames(prefs.agentNames),
+      ...(item.attachments?.length ? { attachments: item.attachments } : {}),
+      ...(item.skill ? { skill: item.skill } : {}),
+    });
   };
 
   return {
     state,
+    resend,
     capture,
     running,
     skill,

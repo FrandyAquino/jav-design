@@ -4,7 +4,7 @@ import { exportHtml } from "../../../src/core/export/exportHtml.ts";
 import { exportReact } from "../../../src/core/export/exportReact.ts";
 import { blankDocument } from "../../../src/core/library/starter.ts";
 import { stickyNoteOp } from "../../../src/core/library/stickyNote.ts";
-import { cutAtNote, isNoteNode, NOTE_TYPE_MESSAGE, notePropProblem, noteTextOf } from "../../../src/core/model/note.ts";
+import { cutAtNote, isNoteNode, NOTE_TYPE_MESSAGE, notePropProblem, notesText, noteTextOf } from "../../../src/core/model/note.ts";
 import { JavValidationError, parseNodeInput, parseUpdateProps, repairDocument, validateDocument } from "../../../src/core/model/schema.ts";
 import { collectIds, locate } from "../../../src/core/model/tree.ts";
 import type { JavDocument, JavNode } from "../../../src/core/model/types.ts";
@@ -76,4 +76,13 @@ test("noteTextOf: primer hijo de texto directo", () => {
   assert.equal(noteTextOf({ id: "f", type: "frame", children: [] }), undefined);
   assert.equal(isNoteNode({ type: "text", note: true }), false);
   assert.equal(isNoteNode(null), false);
+});
+
+test("notesText: solo si todo lo elegido son notas con texto", () => {
+  const note = (id: string, text: string) => ({ id, type: "frame", note: true, children: [{ id: `${id}-t`, type: "text", text }] });
+  const doc = { pages: [{ id: "p", name: "P", children: [note("n1", " Hero más alto "), note("n2", "Sin sombras"), note("n3", ""), { id: "f", type: "frame", children: [] }] }] } as unknown as JavDocument;
+  assert.equal(notesText(doc, ["n1", "n2"]), "Hero más alto\n\nSin sombras");
+  assert.equal(notesText(doc, ["n1", "f"]), null);
+  assert.equal(notesText(doc, ["n3"]), null);
+  assert.equal(notesText(doc, []), null);
 });

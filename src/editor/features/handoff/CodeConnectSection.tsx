@@ -4,8 +4,9 @@ import { locate } from "../../../core/model/tree.ts";
 import { sendConfirmedOps } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { Section } from "../../ui/fields.tsx";
+import { panelButton, panelField, panelLabel } from "../../ui/panelControls.ts";
 
-const control = "w-full min-w-0 rounded-md border border-line bg-field px-2 py-1.5 text-xs text-fg outline-none focus-visible:border-focus";
+const control = panelField;
 interface Draft { module: string; exported: string; props: string; slots: string; expected: string }
 
 export default function CodeConnectSection({ id }: { id: string }) {
@@ -17,7 +18,7 @@ export default function CodeConnectSection({ id }: { id: string }) {
   if (!owner) return null;
   if (owner.id !== id) return <Section title="Code Connect">
     <p className="text-xs text-muted">La conexión se configura en {owner.name ?? owner.id}.</p>
-    <button className={control} onClick={() => useEditor.getState().setSelection([owner.id])}>Seleccionar componente</button>
+    <button className={panelButton} onClick={() => useEditor.getState().setSelection([owner.id])}>Seleccionar componente</button>
   </Section>;
   return <ConnectionEditor key={`${docId}:${id}`} id={id} />;
 }
@@ -67,18 +68,18 @@ function ConnectionEditor({ id }: { id: string }) {
     <p className="text-xs text-muted">Usa tu componente de React en la exportación. Jav conserva el diseño del canvas y no ejecuta el código del repositorio.</p>
     {!draft ? <>
       {saved && <p className="break-all font-mono text-xs text-fg">{saved.module} · {saved.export}</p>}
-      <button className={control} disabled={!connected} onClick={edit}>{saved ? "Editar conexión" : "Conectar componente"}</button>
+      <button className={panelButton} disabled={!connected} onClick={edit}>{saved ? "Editar conexión" : "Conectar componente"}</button>
     </> : <fieldset disabled={pending} className="flex min-w-0 flex-col gap-2 disabled:opacity-60">
-      <label className="text-xs text-muted-hi">Módulo<input aria-label="Módulo del componente" className={control} maxLength={256} placeholder="@/components/button" value={draft.module} onChange={e => setDraft({ ...draft, module: e.target.value })} /></label>
-      <label className="text-xs text-muted-hi">Export<input aria-label="Export del componente" className={control} maxLength={64} placeholder="Button o default" value={draft.exported} onChange={e => setDraft({ ...draft, exported: e.target.value })} /></label>
-      <label className="text-xs text-muted-hi">Propiedades y ejes<textarea aria-label="Mapeo de propiedades Code Connect" className={`${control} min-h-20 font-mono`} maxLength={10000} spellCheck={false} value={draft.props} onChange={e => setDraft({ ...draft, props: e.target.value })} /></label>
+      <label className={panelLabel}>Módulo<input aria-label="Módulo del componente" className={control} maxLength={256} placeholder="@/components/button" value={draft.module} onChange={e => setDraft({ ...draft, module: e.target.value })} /></label>
+      <label className={panelLabel}>Export<input aria-label="Export del componente" className={control} maxLength={64} placeholder="Button o default" value={draft.exported} onChange={e => setDraft({ ...draft, exported: e.target.value })} /></label>
+      <label className={panelLabel}>Propiedades y ejes<textarea aria-label="Mapeo de propiedades Code Connect" className={`${control} min-h-20! font-mono!`} maxLength={10000} spellCheck={false} value={draft.props} onChange={e => setDraft({ ...draft, props: e.target.value })} /></label>
       <p className="text-[11px] text-muted">Objeto JSON: id Jav → prop del repo. Ej.: {`{"label":"title"}`}. Sin mapeo, conserva el nombre.</p>
-      <label className="text-xs text-muted-hi">Slots<textarea aria-label="Mapeo de slots Code Connect" className={`${control} min-h-16 font-mono`} maxLength={10000} spellCheck={false} value={draft.slots} onChange={e => setDraft({ ...draft, slots: e.target.value })} /></label>
+      <label className={panelLabel}>Slots<textarea aria-label="Mapeo de slots Code Connect" className={`${control} min-h-16! font-mono!`} maxLength={10000} spellCheck={false} value={draft.slots} onChange={e => setDraft({ ...draft, slots: e.target.value })} /></label>
       <p className="text-[11px] text-muted">Nombre del slot → prop React. Ej.: {`{"Acciones":"footer"}`}. Un slot sin mapeo usa children.</p>
-      <div className="flex flex-wrap gap-3 text-xs">
-        <button disabled={!connected} className="text-accent-soft disabled:opacity-50" onClick={() => void save()}>{pending ? "Guardando…" : "Guardar conexión"}</button>
-        <button onClick={() => { setDraft(null); setMessage(""); }}>Cancelar conexión</button>
-        {saved && <button disabled={!connected} className="text-danger disabled:opacity-50" onClick={() => void save(true)}>Quitar conexión</button>}
+      <div className="flex flex-wrap gap-2">
+        <button disabled={!connected} className={panelButton} data-primary="" onClick={() => void save()}>{pending ? "Guardando…" : "Guardar conexión"}</button>
+        <button className={panelButton} onClick={() => { setDraft(null); setMessage(""); }}>Cancelar conexión</button>
+        {saved && <button disabled={!connected} className={panelButton} data-quiet="" onClick={() => void save(true)}>Quitar conexión</button>}
       </div>
     </fieldset>}
     {message && <p role="status" className="break-words text-xs text-muted-hi">{message}</p>}

@@ -27,5 +27,15 @@ export function zoomShortcut(e: KeyLike): "in" | "out" | "actual" | "fit" | null
   return null;
 }
 
+/**
+ * ⌘] y ⌘[ (con ⌥, al frente y al fondo), por código porque ⌥ cambia `e.key` en Mac. En teclados en español esa tecla
+ * física escribe «+»: ahí ⌘+ sigue siendo acercar.
+ */
+export function arrangeShortcut(e: KeyLike): "front" | "back" | "forward" | "backward" | null {
+  if (!(e.metaKey || e.ctrlKey) || (e.code !== "BracketRight" && e.code !== "BracketLeft") || zoomShortcut(e)) return null;
+  const up = e.code === "BracketRight";
+  return e.altKey ? (up ? "front" : "back") : up ? "forward" : "backward";
+}
+
 /** ⇧R: reglas y guías. Sin ⌘/Ctrl ni ⌥ (⇧⌘R recarga en el navegador). */
 export const isRulersShortcut = (e: KeyLike): boolean => e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && e.code === "KeyR";

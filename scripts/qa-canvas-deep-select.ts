@@ -1,8 +1,10 @@
 /**
  * Selección de capas anidadas con clics reales, servidor y documentos aislados: --dist ruta/dist --iterations 5 --out carpeta.
- * Compara cuántos gestos hacen falta con ⌘clic + ⌘doble clic por niveles y con el clic normal (selección profunda)
- * sobre los mismos objetivos, comprueba ocultas, bloqueadas, superpuestas («Seleccionar capa»), la ruta del hover
- * (y que ⌘ la quita) y Escape, y mide por separado la respuesta de cada gesto (pointerdown → cuadro con la selección pintada).
+ * Modelo de Figma: el clic normal va por niveles (hijo directo del marco raíz, luego hermanos de la selección; el doble
+ * clic entra un nivel) y ⌘clic llega a la capa más profunda en un gesto. Cuenta gestos de ambos caminos sobre los mismos
+ * objetivos, comprueba ocultas, bloqueadas, superpuestas («Seleccionar capa»), hermanos, que el hover coincide con el
+ * clic, la ruta (solo mientras se mantiene ⌘) y Escape/Enter, y mide por separado la respuesta de cada gesto
+ * (pointerdown → cuadro con la selección pintada).
  */
 import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -77,14 +79,14 @@ const dblclick = async (p: Point, modifiers = 0) => { await click(p, modifiers);
 let empty: Point = { x: 0, y: 0 };
 const clear = async () => { await click(empty); await until(async () => (await selection()).length === 0, 1500); await sleep(30); };
 
-/** ⌘clic + ⌘dobles clics por niveles hasta llegar a `t` (o rendirse a los 10). Devuelve gestos o null. */
+/** Clic + dobles clics por niveles (sin modificadores) hasta llegar a `t` (o rendirse a los 10). Devuelve gestos o null. */
 async function byLevels(t: Target, p: Point): Promise<{ gestures: number; clicks: number } | null> {
   await clear();
-  await click(p, META); await sleep(60);
+  await click(p); await sleep(60);
   if ((await selection()).join() === t.id) return { gestures: 1, clicks: 1 };
   for (let i = 1; i <= 10; i++) {
     const before = (await selection()).join();
-    await dblclick(p, META); await sleep(80);
+    await dblclick(p); await sleep(80);
     const now = (await selection()).join();
     if (now === t.id) return { gestures: 1 + i, clicks: 1 + 2 * i };
     if (now === before) return null;
@@ -92,6 +94,13 @@ async function byLevels(t: Target, p: Point): Promise<{ gestures: number; clicks
   return null;
 }
 
+/** Caja de hover pintada por el Overlay, en píxeles de pantalla. */
+const hoverBox = () => ev<{ x: number; y: number; w: number; h: number } | null>(`(()=>{const b=document.querySelector('[data-jav-overlay] [class*="border-accent/70"]')??document.querySelector('[class*="border-accent/70"]');if(!b)return null;const r=b.getBoundingClientRect();return{x:r.x,y:r.y,w:r.width,h:r.height}})()`);
+const boxMatches = async (id: string) => {
+  const b = await hoverBox();
+  const r = await ev<{ x: number; y: number; w: number; h: number }>(`(()=>{const r=document.querySelector('[data-jav-world] [data-jav-id=${JSON.stringify(id)}]').getBoundingClientRect();return{x:r.x,y:r.y,w:r.width,h:r.height}})()`);
+  return !!b && Math.abs(b.x - r.x) < 2 && Math.abs(b.y - r.y) < 2 && Math.abs(b.w - r.w) < 2 && Math.abs(b.h - r.h) < 2;
+};
 const p50 = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.floor((s.length - 1) / 2)]! : null; };
 const report: Record<string, unknown> = {};
 try {
@@ -115,15 +124,41 @@ try {
     const levels = await byLevels(t, p);
     await clear();
     await armLatency(t.id);
-    await click(p);
+    await click(p, META);
     const deepOk = await waitSelection(t.id);
-    rows.push({ target: t.name, id: t.id, depth: t.depth, before: levels ?? "inalcanzable", after: deepOk ? { gestures: 1, clicks: 1 } : "falla" });
-    check(`el clic normal llega a ${t.name} en un gesto`, deepOk, (await selection()).join());
+    rows.push({ target: t.name, id: t.id, depth: t.depth, levels: levels ?? "inalcanzable", deep: deepOk ? { gestures: 1, clicks: 1 } : "falla" });
+    check(`⌘clic llega a ${t.name} en un gesto`, deepOk, (await selection()).join());
   }
   report.clicks = rows;
-  // Sin selección, el primer ⌘clic ya elige «Key figures»: 1 clic + 4 dobles clics (desde «Principal», 5 dobles clics).
-  check("por niveles (⌘), Cifra exige un clic y cuatro dobles clics", (rows[0] as { before: { gestures: number } }).before?.gestures === 5);
-  check("por niveles, el velo bloqueado impide llegar a su contenido", (rows[3] as { before: unknown }).before === "inalcanzable");
+  const levelsOf = (i: number) => (rows[i] as { levels: { gestures: number } | string }).levels;
+  const gesturesOf = (i: number) => { const l = levelsOf(i); return typeof l === "string" ? null : l.gestures; };
+  // Sin selección, el clic ya elige «Key figures» (hijo directo del marco raíz): 1 clic + 4 dobles clics hasta la cifra.
+  check("por niveles, Cifra exige un clic y cuatro dobles clics", gesturesOf(0) === 5, JSON.stringify(levelsOf(0)));
+  check("por niveles, el texto del botón está a un doble clic del botón", gesturesOf(2) === 2, JSON.stringify(levelsOf(2)));
+  check("por niveles, el velo bloqueado no impide entrar en la tarjeta de debajo", gesturesOf(3) === 2, JSON.stringify(levelsOf(3)));
+
+  // Primer clic: el hijo directo del marco raíz; el fondo vacío del marco elige el marco.
+  await clear();
+  await click(await centerOf("cifra"));
+  check("el primer clic elige el hijo directo del marco raíz", await waitSelection("key-figures"));
+  await clear();
+  await click(await insetOf("principal", 0.5, 0.65));
+  check("el fondo vacío del marco raíz elige el marco", await waitSelection("principal"));
+  // Hermanos: con «Columna derecha» elegida, un clic sobre la izquierda elige su hermana, no el contenedor.
+  await clear();
+  await dblclick(await insetOf("col-der", 0.5, 0.85)); await sleep(80);
+  await dblclick(await insetOf("col-der", 0.5, 0.85)); await sleep(80);
+  const colDer = (await selection()).join();
+  await click(await centerOf("cifra-leads"));
+  check("con una selección, el clic elige entre sus hermanas", colDer === "col-der" && await waitSelection("col-izq"), `${colDer} → ${(await selection()).join()}`);
+
+  // Hover = clic: sin ⌘ la caja de hover es la del clic por niveles; con ⌘, la de la capa profunda.
+  await clear();
+  await mouse("mouseMoved", await centerOf("cifra")); await sleep(80);
+  check("el hover sin ⌘ marca lo mismo que elegiría el clic", await boxMatches("key-figures"));
+  await mouse("mouseMoved", await centerOf("cifra"), { modifiers: META }); await sleep(80);
+  check("el hover con ⌘ marca la capa profunda", await boxMatches("cifra"));
+  await mouse("mouseMoved", empty); await sleep(60);
 
   // Ocultas: la capa oculta encima de la cifra no intercepta (lo cubre el primer objetivo); tampoco aparece en el menú.
   // Superpuestas: en la zona común de A y B, el clic elige lo de encima y «Seleccionar capa» llega a A.
@@ -153,21 +188,21 @@ try {
   check("«Seleccionar capa» ofrece la cifra y omite la capa oculta de encima", hiddenMenu.includes("Cifra") && !hiddenMenu.includes("Capa oculta"), hiddenMenu.join(" | "));
   await key("keyDown", "Escape", "Escape", 27); await key("keyUp", "Escape", "Escape", 27); await sleep(60);
 
-  // Ruta del hover profundo, ⌘ la quita sin mover el puntero, y Escape para volver al contenedor.
+  // La ruta solo aparece mientras se mantiene ⌘ (selección profunda), y Escape vuelve al contenedor.
   await clear();
   const cifra = await centerOf("cifra");
   await mouse("mouseMoved", cifra); await sleep(80);
+  check("sin ⌘ no hay ruta", await ev("!document.querySelector('[data-jav-deep-route]')"));
+  await key("keyDown", "Meta", "MetaLeft", 91, META); await sleep(80);
   const route = await ev<string | null>(`document.querySelector('[data-jav-deep-route]')?.getAttribute('aria-label') ?? null`);
   report.route = route;
   await session.page.send("Page.captureScreenshot", { format: "png" }).then((s: { data: string }) => writeFile(join(out, "ruta.png"), Buffer.from(s.data, "base64")));
   check("el hover muestra la ruta del objetivo profundo", !!route && route.includes("Principal") && route.endsWith("Cifra"), route ?? "sin ruta");
   const chip = await ev<{ inside: boolean; last: string }>(`(()=>{const c=document.querySelector('[data-jav-deep-route]'),v=document.querySelector('[aria-label="Canvas de diseño"]').getBoundingClientRect();if(!c)return{inside:false,last:''};const l=c.lastElementChild.getBoundingClientRect(),r=c.getBoundingClientRect();return{inside:r.left>=v.left&&r.right<=v.right&&l.right<=r.right+0.5,last:c.lastElementChild.textContent}})()`).catch(() => ({ inside: false, last: "" }));
   check("la ruta accesible es completa y el objetivo se ve entero dentro del lienzo", !!route?.includes("Key figures › Fila 1") && chip.inside && chip.last.endsWith("Cifra"), JSON.stringify(chip));
-  await key("keyDown", "Meta", "MetaLeft", 91, META); await sleep(80);
-  check("mantener ⌘ (por niveles) quita la ruta sin mover el puntero", await ev("!document.querySelector('[data-jav-deep-route]')"));
   await key("keyUp", "Meta", "MetaLeft", 91); await sleep(80);
-  check("soltar ⌘ devuelve la ruta", await ev("!!document.querySelector('[data-jav-deep-route]')"));
-  await click(cifra); await waitSelection("cifra");
+  check("soltar ⌘ quita la ruta sin mover el puntero", await ev("!document.querySelector('[data-jav-deep-route]')"));
+  await click(cifra, META); await waitSelection("cifra");
   await key("keyDown", "Escape", "Escape", 27); await key("keyUp", "Escape", "Escape", 27);
   check("Escape tras el clic profundo sube al contenedor", await waitSelection("card-calls"));
   await key("keyDown", "Escape", "Escape", 27); await key("keyUp", "Escape", "Escape", 27);
@@ -175,14 +210,22 @@ try {
   await key("keyDown", "Enter", "Enter", 13); await key("keyUp", "Enter", "Enter", 13);
   check("Enter vuelve a entrar un nivel", await waitSelection("card-calls"));
 
+  // Un Enter de verdad lleva su carácter: abrir la edición no puede sustituir el texto recién seleccionado.
+  await clear(); await click(cifra, META); await waitSelection("cifra");
+  const value = `document.querySelector('[data-jav-id="cifra"]').innerText`, before = await ev<string>(value);
+  await session.page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r", unmodifiedText: "\r" });
+  await key("keyUp", "Enter", "Enter", 13); await sleep(150);
+  check("Enter edita el texto elegido sin borrarlo", await ev<string>(value) === before && await ev<boolean>("document.activeElement?.isContentEditable === true"), JSON.stringify(await ev(value)));
+  await key("keyDown", "Escape", "Escape", 27); await key("keyUp", "Escape", "Escape", 27); await sleep(150);
+
   // Respuesta por gesto: el mismo objetivo, medida por separado (no suma gestos).
-  const lat: Record<"⌘clic" | "⌘doble clic" | "clic profundo", number[]> = { "⌘clic": [], "⌘doble clic": [], "clic profundo": [] };
+  const lat: Record<"clic" | "doble clic" | "⌘clic profundo", number[]> = { clic: [], "doble clic": [], "⌘clic profundo": [] };
   const keyFigures = await centerOf("cifra");
   for (let i = 0; i < iterations; i++) {
-    await clear(); await armLatency("key-figures"); await click(keyFigures, META); const a = await latency(); if (a !== null) lat["⌘clic"].push(a);
-    await sleep(60); await armLatency("fila-1"); await mouse("mousePressed", keyFigures, { down: true, clickCount: 2, modifiers: META }); await mouse("mouseReleased", keyFigures, { clickCount: 2, modifiers: META });
-    const b = await latency(); if (b !== null) lat["⌘doble clic"].push(b);
-    await clear(); await armLatency("cifra"); await click(keyFigures); const c = await latency(); if (c !== null) lat["clic profundo"].push(c);
+    await clear(); await armLatency("key-figures"); await click(keyFigures); const a = await latency(); if (a !== null) lat.clic.push(a);
+    await sleep(60); await armLatency("fila-1"); await mouse("mousePressed", keyFigures, { down: true, clickCount: 2 }); await mouse("mouseReleased", keyFigures, { clickCount: 2 });
+    const b = await latency(); if (b !== null) lat["doble clic"].push(b);
+    await clear(); await armLatency("cifra"); await click(keyFigures, META); const c = await latency(); if (c !== null) lat["⌘clic profundo"].push(c);
   }
   report.latencyMs = Object.fromEntries(Object.entries(lat).map(([k, v]) => [k, { p50: p50(v), max: v.length ? Math.max(...v) : null, n: v.length }]));
   check("se midieron todas las respuestas", Object.values(lat).every((v) => v.length === iterations));

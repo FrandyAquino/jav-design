@@ -217,6 +217,15 @@ test("classifyIp en los bordes de cada rango", () => {
     ["2002:7f00:1::", "loopback"],
     ["2002:a00:1::", "private"],
     ["2001:db8::1", "reserved"],
+    ["2001:2::1", "reserved"],
+    ["2001:20::1", "reserved"],
+    ["2001:1ff:ffff::1", "reserved"],
+    ["2001:200::1", "public"],
+    ["3ffe:ffff::1", "public"],
+    ["3fff::1", "reserved"],
+    ["3fff:fff:ffff::1", "reserved"],
+    ["3fff:1000::1", "public"],
+    ["5f00::1", "reserved"],
     ["2001:0:4136:e378:8000:63bf:3fff:fdd2", "reserved"],
     ["2606:4700:4700::1111", "public"],
     ["100::1", "reserved"],
@@ -327,4 +336,17 @@ test("dispositivos de D8", () => {
   assert.match(webUserAgent("mobile", "131.0.6778.86"), /Chrome\/131\.0\.6778\.86 Mobile Safari/);
   // Una versión rara no mete texto en la cabecera.
   assert.doesNotMatch(webUserAgent("desktop", "1\r\nCookie: x"), /Cookie|\r|\n/);
+});
+
+test("browserTabProblem: solo literales públicos o loopback fuera de los puertos de Jav", async () => {
+  const { browserTabProblem } = await import("../../../src/core/web/urlPolicy.ts");
+  const ports = new Set([4573]);
+  assert.equal(browserTabProblem("https://ejemplo.com/", ports), null);
+  assert.equal(browserTabProblem("http://localhost:3000/", ports), null);
+  assert.equal(browserTabProblem("http://169.254.169.254/", ports), "forbidden");
+  assert.equal(browserTabProblem("http://[fe80::1]:8080/", ports), "forbidden");
+  assert.equal(browserTabProblem("http://192.168.0.1/", ports), "forbidden");
+  assert.equal(browserTabProblem("http://0.0.0.0:3000/", ports), "unspecified");
+  assert.equal(browserTabProblem("http://localhost:4573/", ports), "javPort");
+  assert.equal(browserTabProblem("javascript:alert(1)", ports), "scheme");
 });

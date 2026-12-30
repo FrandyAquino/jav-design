@@ -1,4 +1,5 @@
 import { presenceLabel } from '../../lib/teamPresenceIdentity.ts';
+import { useFollowDraft } from "./useFollowDraft.ts";
 import { stopTeamFollow, useTeams } from '../../state/teams.ts';
 import { latestFollowAction, ordinaryTeamMember } from '../teams/teamModel.ts';
 import { trackTeamFollow } from '../teams/teamFollow.ts';
@@ -343,4 +344,5 @@ function useFollowAgent(viewportRef: RefObject<HTMLDivElement | null>, lastIds: 
       unsubscribeTeam();
     };
   }, [viewportRef, lastIds]);
+  useFollowDraft(viewportRef, lastUser);
 }

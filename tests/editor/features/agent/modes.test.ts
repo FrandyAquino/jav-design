@@ -14,7 +14,7 @@ test("modos: sin ajustes guardados, los de por defecto (Editar)", () => {
 });
 
 test("modos: el modelo antiguo se migra", () => {
-  assert.equal(normalizeSettings("claude", undefined, "opus").model, "claude-opus-5-5");
+  assert.equal(normalizeSettings("claude", undefined, "opus").model, "claude-opus-5-6");
 });
 
 test("modos: combinaciones antiguas nunca amplían permisos", () => {

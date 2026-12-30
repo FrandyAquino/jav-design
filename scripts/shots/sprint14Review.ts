@@ -67,7 +67,7 @@ export function statesSprint14Review({ rpc, expect, shotAs }: S8Ctx): Record<str
       const name = 's14-review-file', docId = await seed(p);
       await rpc('batch', { docId, ops: [{ op: 'insert', node: { id: 'chart-review', type: 'frame', width: 400, height: 250, chart: { format: 'csv', source: 'Mes,Total\nA,1', label: 'Mes', values: ['Total'], kind: 'bar' } } }] }); await p.wait(200);
       await p.click('[data-layer-id="chart-review"]'); await p.wait(250);
-      await p.eval(`(()=>{window.__oldFileText=File.prototype.text;File.prototype.text=function(){return new Promise(resolve=>window.__finishFile=resolve)};const dt=new DataTransfer();dt.items.add(new File(['Mes,Total\\nOld,5'],'old.csv'));const el=document.querySelector('[aria-label="Cargar datos"]');el.files=dt.files;el.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+      await p.eval(`(()=>{window.__oldFileText=File.prototype.text;File.prototype.text=function(){return new Promise(resolve=>window.__finishFile=resolve)};const dt=new DataTransfer();dt.items.add(new File(['Mes,Total\\nOld,5'],'old.csv'));const el=document.querySelector('input[type="file"][accept=".csv,.json"]');el.files=dt.files;el.dispatchEvent(new Event('change',{bubbles:true}));})()`);
       try {
         await p.eval(`(()=>{const el=document.querySelector('[aria-label="Datos del gráfico"]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(el,'Mes,Total\\nNuevo,42');el.dispatchEvent(new Event('input',{bubbles:true}));})()`); await p.wait(50);
         await p.eval(`window.__finishFile('Mes,Total\\nViejo,7')`); await p.wait(100);

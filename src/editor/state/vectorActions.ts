@@ -151,7 +151,7 @@ const SHAPE_ONLY_KEYS = ["radius", "pointCount", "innerRadius", "children"] as c
 
 /**
  * ⌘E y «Convertir en trazado»: sustituye cada rectángulo, elipse, polígono o estrella de la selección por un
- * `path` con el mismo id y estilo (un lote por cada 40 capas; ⌘Z lo devuelve). Los trazados ya lo son y se saltan.
+ * `path` con el mismo id y estilo (un lote por cada `MAX_OPS_EDITOR` capas; ⌘Z lo devuelve). Los trazados ya lo son y se saltan.
  */
 export function flattenSelection(): void {
   const { doc, selection } = useEditor.getState();
@@ -183,7 +183,7 @@ export function flattenSelection(): void {
     return;
   }
   try {
-    // > 40 capas: el servidor rechaza el lote entero (MAX_OPS_PER_BATCH); cada trozo es su propio lote.
+    // Por encima del tope el servidor rechaza el lote entero (MAX_OPS_EDITOR); cada trozo es su propio lote.
     for (const batch of chunkOps(ops)) sendOps(batch, "Convertir en trazado");
   } catch (err) {
     showError(err instanceof Error ? err.message : String(err));

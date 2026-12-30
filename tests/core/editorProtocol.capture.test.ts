@@ -33,6 +33,7 @@ test("listas cerradas de capture:*", () => {
   closedList<CaptureErrorCode>(CAPTURE_ERROR_CODES, [
     "disabled", "chromeMissing", "noPage", "notHttp", "pageTooBig", "closedDuring", "busy",
     "notOwner", "otherOwner", "profileLocked", "convert", "tooComplex", "batch", "canceled", "timeout", "stale", "disconnected",
+    "noEmbed",
   ]);
   assert.throws(() => (CAPTURE_DELAYS as CaptureDelay[]).push(1000 as CaptureDelay));
 });

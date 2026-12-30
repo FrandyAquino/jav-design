@@ -1,3 +1,4 @@
+import { pickerHex } from "../../lib/color.ts";
 import { Hash, Unlink } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { isSafeColor } from "../../../core/model/safe.ts";
@@ -14,15 +15,24 @@ const NONE_WORD: Record<Variable["type"], string> = { color: "de color", number:
  * roto. Clic o Enter la edita en el sitio; con `$` ofrece un combobox de alias. Guarda al salir o con Enter,
  * Esc deshace. Los errores no se envían: el campo queda en rojo y el mensaje sale bajo la celda.
  */
-export function VariableCell({ name, variable, axis, mode, variant }: {
+export function VariableCell(props: CellProps) {
+  const docId = useEditor((s) => s.docId);
+  // Otro documento puede tener la misma variable: su celda es otra, sin el borrador ni el color a medias de la anterior.
+  return <Cell key={`${docId}/${props.name}/${props.mode?.id ?? ""}`} {...props} />;
+}
+
+interface CellProps {
   name: string;
   variable: Variable;
   axis: ThemeAxis | null;
   mode: ThemeMode | null;
   /** `row`: campo hundido de 28 px de la lista por grupos (Pen ha4WG · «Var Value»); el foco lo marca la fila. */
   variant?: "row";
-}) {
+}
+
+function Cell({ name, variable, axis, mode, variant }: CellProps) {
   const doc = useEditor((s) => s.doc);
+  const docId = useEditor((s) => s.docId);
   const modeId = axis && mode ? mode.id : null;
   const state = useMemo(() => (doc ? cellState(doc, name, modeId) : null), [doc, name, modeId]);
 
@@ -34,6 +44,8 @@ export function VariableCell({ name, variable, axis, mode, variant }: {
   const touched = useRef(false);
   // Evita guardar dos veces (Enter + blur al desmontar) o guardar tras Esc.
   const settled = useRef(false);
+  /** Texto con el que se abrió la edición. */
+  const entered = useRef("");
   // El selector nativo emite un cambio por tick al arrastrar: se pinta al momento y se guarda uno cada 120 ms como mucho.
   const [picking, setPicking] = useState<string | null>(null);
   const pickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -65,14 +77,15 @@ export function VariableCell({ name, variable, axis, mode, variant }: {
   if (!doc || !state) return null;
 
   const send = (patch: { variables?: Record<string, Variable | null>; themes?: Parameters<typeof setVariables>[1] }) =>
-    setVariables(patch.variables ?? {}, patch.themes);
+    setVariables(patch.variables ?? {}, patch.themes, docId);
 
   const refocus = () => requestAnimationFrame(() => button.current?.focus());
 
   const start = () => {
     settled.current = false;
     touched.current = false;
-    setDraft(state.kind === "inherited" ? "" : variable.type === "number" && state.kind === "own" ? state.display.replace(".", ",") : state.display);
+    entered.current = state.kind === "inherited" ? "" : variable.type === "number" && state.kind === "own" ? state.display.replace(".", ",") : state.display;
+    setDraft(entered.current);
     setError(null);
     setActive(0);
     setListOpen(true);
@@ -86,9 +99,15 @@ export function VariableCell({ name, variable, axis, mode, variant }: {
     if (focusBack) refocus();
   };
 
-  const commit = (raw: string, focusBack: boolean) => {
+  const commit = (raw: string, focusBack: boolean, typed = true) => {
     if (settled.current) return;
-    const result = cellEdit(doc, name, modeId, raw);
+    // Sin haber escrito nada no hay cambio que guardar, aunque otra ventana haya guardado otro valor entretanto.
+    if (typed && raw === entered.current) return finish(focusBack);
+    // Un color espera hasta 120 ms: se aplica sobre la variable de ahora, no sobre la copia de cuando se eligió.
+    const now = useEditor.getState();
+    const live = now.docId === docId && now.doc ? now.doc : doc;
+    if (!Object.hasOwn(live.variables, name) || (modeId && !live.themes?.some((a) => a.modes.some((m) => m.id === modeId)))) return finish(focusBack);
+    const result = cellEdit(live, name, modeId, raw);
     if ("error" in result) {
       setError({ message: result.error, draft: raw });
       return;
@@ -130,7 +149,7 @@ export function VariableCell({ name, variable, axis, mode, variant }: {
   };
 
   const swatchColor = picking ?? (type === "color" && state.kind !== "broken" && typeof state.resolved === "string" && isSafeColor(state.resolved) ? state.resolved : null);
-  const hex6 = picking ?? (typeof state.resolved === "string" && /^#[0-9a-f]{6}$/i.test(state.resolved) ? state.resolved : "#000000");
+  const hex6 = picking ?? pickerHex(state.resolved) ?? "#000000";
 
   const pickColor = (value: string) => {
     setPicking(value);
@@ -138,7 +157,7 @@ export function VariableCell({ name, variable, axis, mode, variant }: {
       pickFlush.current = () => {};
       pickTimer.current = null;
       settled.current = false;
-      commit(value, false);
+      commit(value, false, false);
     };
     if (!pickTimer.current) pickTimer.current = setTimeout(() => pickFlush.current(), 120);
   };

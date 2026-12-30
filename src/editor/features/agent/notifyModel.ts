@@ -75,7 +75,7 @@ const titleOf = (t: ChatThread) => t.title?.trim() || "Conversación";
 /** Cuerpo genérico para hilos cuyo título escribió un agente externo (MCP) o el juez. */
 export const MCP_GROUP_BODY = "Agentes de un agente externo";
 export const JUDGE_BODY = "Crítico de variantes";
-export const LEAD_BODY = "Orquestador";
+export const LEAD_BODY = "Coordinador";
 
 /** Cuerpo de la notificación: el título solo si lo escribió la persona. */
 function bodyOf(t: ChatThread): string {

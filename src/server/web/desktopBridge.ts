@@ -136,7 +136,7 @@ export type BridgeViewCommand =
   | { t: "view"; op: "open"; requestId?: number; remember?: boolean }
   | { t: "view"; op: "pick"; nativePointer?: boolean }
   | { t: "view"; op: "navigate"; url: string; requestId?: number }
-  | { t: "view"; op: "bounds"; rect: { x: number; y: number; w: number; h: number }; parked?: true }
+  | { t: "view"; op: "bounds"; rect: { x: number; y: number; w: number; h: number }; parked?: true; canvas?: true }
   | { t: "view"; op: "device"; device: WebDevice };
 export type BridgeToDesktop =
   | { t: "cmd"; id: number; method: string; params?: Record<string, unknown>; sessionId?: string; raw?: true }
@@ -179,6 +179,8 @@ export type DesktopNotice =
   | { t: "picked"; backendNodeId: number }
   /** Esc en la página durante «Elegir elemento» (navegador integrado): cancela la elección. */
   | { t: "pickEscape" }
+  /** Esc en la página de un frame web vivo del lienzo: salir del modo vivo. */
+  | { t: "canvasEscape" }
   | { t: "cleared"; ok: boolean };
 export type DesktopToBridge =
   | { t: "res"; id: number; result?: unknown; error?: string }
@@ -392,6 +394,8 @@ export function parseDesktopMessage(raw: unknown): DesktopToBridge | null {
       return isBackendId(m.backendNodeId) ? { t: "picked", backendNodeId: m.backendNodeId } : null;
     case "pickEscape":
       return { t: "pickEscape" };
+    case "canvasEscape":
+      return { t: "canvasEscape" };
     case "cleared":
       return typeof m.ok === "boolean" ? { t: "cleared", ok: m.ok } : null;
     default:

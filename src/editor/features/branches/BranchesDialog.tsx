@@ -1,3 +1,4 @@
+import { DialogClose } from "../../ui/DialogClose.tsx";
 import { useEffect, useRef, useState } from "react";
 import { BRANCH_LIMITS, type BranchInfo, type BranchReview } from "../../../core/branches/types.ts";
 
@@ -57,7 +58,7 @@ export default function BranchesDialog({ docId, request, onOpen, onClose }: Bran
   };
   const button = "rounded-md border border-line px-3 py-1.5 text-xs disabled:opacity-40 hover:bg-field";
   return <dialog ref={dialog} aria-labelledby="branches-title" onCancel={onClose} className="m-auto w-[min(640px,calc(100vw-32px))] max-h-[85vh] overflow-auto rounded-xl border border-line bg-panel p-5 text-fg shadow-2xl backdrop:bg-black/40">
-    <header className="mb-4 flex items-center justify-between"><h2 id="branches-title" className="text-sm font-semibold">Ramas de documento</h2><button className={button} onClick={onClose}>Cerrar</button></header>
+    <header className="mb-4 flex items-center justify-between"><h2 id="branches-title" className="text-sm font-semibold">Ramas de documento</h2><DialogClose label="Cerrar ramas" onClose={onClose} /></header>
     <p className="mb-4 text-xs text-muted">Trabaja en una copia independiente y revisa sus cambios antes de fusionarla con el original.</p>
     <form className="mb-5 flex gap-2" onSubmit={(e) => { e.preventDefault(); void run("create"); }}>
       <input aria-label="Nombre de la rama" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} disabled={busy} className="min-w-0 flex-1 rounded-md border border-line bg-transparent px-2 text-sm" placeholder="Exploración alternativa" />

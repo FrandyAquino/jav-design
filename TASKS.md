@@ -384,7 +384,8 @@ Sin push ni publicación. El paquete tiene firma ad hoc local, no notarización 
 - [Estado, evidencia y límites](docs/sprint10-code-status.md). Typecheck y 3973 pruebas; QA de React/inputs/cola/cancelación, MCP stdio con imágenes, regresiones 10.1/10.2 y compilaciones desktop/CLI/VSIX. React exporta la última vista raster guardada; no DOM ni comportamiento ejecutable. Sin nueva certificación nativa de Electron/Safari/Firefox.
 
 ### 10.4 Shaders · `core` `editor` `export` · M
-- [ ] Shaders como relleno o efecto: gradiente mesh, grano, halftone, metal líquido (Paper Shaders, Figma 2026).
+- [x] Sombreadores como relleno: doce superficies generadas (malla, aurora, humo, mármol, metal líquido, seda, ondas, curvas de nivel, agua, tinta, semitono, holograma), también para agentes.
+- [ ] Sombreadores animados y como efecto sobre una capa y sus hijas.
 
 ---
 
@@ -654,7 +655,7 @@ Resultados y números en `docs/sprints/sprint-07-distribution.md` › «Vista de
 
 - [x] `scripts/check-desktop-capture.ts` + `scripts/desktop-capture/probe.ts`: sonda con los módulos reales y la app real (`electron .`) aisladas (documentos, `userData`, `JAV_PRIVATE_DIR`, llavero simulado, puertos 4910–4919); 99/102 comprobaciones; `viewRect` → `setBounds` p50 2,5 ms (presupuesto 33 ms) (sin commit).
 - [x] DevTools de la vista en blanco: `captureNet` cancelaba su interfaz (`devtools://devtools/…`, misma sesión). Permitida solo esa interfaz (`isDevtoolsFrontend`), con prueba en `tests/desktop/captureNet.test.ts` (sin commit).
-- [ ] **Escala en pantallas Retina (bloquea la aceptación de la fase 4):** con `devicePixelRatio` 2, `DOMSnapshot.captureSnapshot` da `layout.bounds` en px de dispositivo y el árbol sale al doble («Página entera» 3538 para un documento de 1769; «Elemento» h2 406×22 → 267,2×36; «Lo visible» recorta en CSS un árbol al doble). Normalizar la geometría del snapshot con el `dpr` de `readLayoutMetrics` en `extractV2`/`core/web/snapshot/*` (no son archivos de la fase 4) y comprobar el Chrome con ventana de la fase 2 en Retina.
+- [x] **Escala en pantallas Retina** (resuelto en c530959c y 994d8c68 con `deviceScale`; pruebas en `liveExtract.test.ts`). Hallazgo original: con `devicePixelRatio` 2, `DOMSnapshot.captureSnapshot` da `layout.bounds` en px de dispositivo y el árbol sale al doble («Página entera» 3538 para un documento de 1769; «Elemento» h2 406×22 → 267,2×36; «Lo visible» recorta en CSS un árbol al doble). Normalizar la geometría del snapshot con el `dpr` de `readLayoutMetrics` en `extractV2`/`core/web/snapshot/*` (no son archivos de la fase 4) y comprobar el Chrome con ventana de la fase 2 en Retina.
 - [ ] D13 asume que abrir DevTools suelta el depurador: en Electron 44 no lo suelta (la captura sigue funcionando con DevTools abiertas). La reconexión tras un `detach` real funciona (5 ms). Decidir si la UI debe avisar igualmente con DevTools abiertas (hoy no se entera).
 - [ ] Sin acreditar aquí: «Abrir carpeta…» de punta a punta en la app (diálogo nativo; `jav-local` sí, en la sonda), captura de una página `jav-local` en la app, y el artefacto empaquetado firmado (`desktop:build`; la acreditación usa `electron .`).
 
@@ -678,6 +679,21 @@ Resultados y números en `docs/sprints/sprint-07-distribution.md` › «Vista de
 - [x] Ruta de jerarquía del elegido (`capture:picked.path`, `capture:parent {levels}`), en lugar de «Elemento padre».
 - [x] Rol y nombre accesible en el recuadro de Chromium al elegir (`showAccessibilityInfo`).
 - [ ] Acreditación con Electron real de la ruta (`PATH_FN`/`ANCESTOR_FN` en una página real) y de la portada de recientes: pendiente; cubiertas con CDP simulado y `ui-shots` (`capture-breadcrumb`, `capture-recents`).
+
+## Editor, chat y agentes · mejoras de la noche (2026-12-30, sin commit)
+
+- [x] Barreras de error por zona: un trozo diferido ausente o un fallo de render ya no deja el editor en negro.
+- [x] «Volver al contenido» cuando la cámara queda lejos de todo.
+- [x] Borradores en vivo de `jav_batch_design`, esfuerzo adaptado a ediciones y lecturas ligeras (`docs/sprints/agents-chat.md`).
+- [x] Compositor y panel del chat rediseñados; el Crítico solo actúa si se pide; hasta 6 agentes repartidos o en variantes, también escribiéndolo.
+- [x] Modo «Experimenta», menciones `@capa`, renombrar conversaciones, chat ampliado, pedir a partir de notas.
+- [x] Selección al estilo de Figma, frame a pantalla completa y vivo en el lienzo, cuentagotas, aritmética en campos, pegar para reemplazar.
+- [x] Frames web vivos en el lienzo (escritorio). Prueba: `scripts/check-desktop-capture.ts --web-frame`.
+- [x] Pestañas de documentos en la cabecera, colores de nota y rótulos de frames sin solaparse.
+- [x] Rellenos de textura (grano, puntos, rejilla, líneas, damero, rayos, anillos) en el lienzo, el inspector y las exportaciones.
+- [ ] `check-desktop-capture.ts`: el p50 de `viewRect` → tamaño visible (66 ms) supera los 33 ms desde que la vista abre con «Ajustar»; medir la emulación y ajustar código o umbral.
+- [ ] Frame web: seguir el zoom durante el gesto (hoy se ajusta al terminar) y recordar el scroll al reabrir.
+- [x] Buscar capas en el lienzo (⌘F), girar 90°, volver a la instancia, alinear texto por teclado, reabrir pestaña (⇧⌘T), copiar color sin selección e inercia de la Mano.
 
 ## Ideas sin priorizar
 

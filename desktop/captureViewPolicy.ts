@@ -53,6 +53,8 @@ export function capturePreferences() {
 export interface ViewRect {
   /** La X conserva la pestaña sin sonido. Un menú superpuesto solo la oculta. */
   parked?: boolean;
+  /** La pinta un frame web vivo del lienzo: Esc en la página sale de ese modo (y no llega a la página). */
+  canvas?: boolean;
   x: number;
   y: number;
   w: number;

@@ -1,6 +1,6 @@
 import { constraintPatches, type Size2 } from "../../../core/model/constraints.ts";
 import { freeChildren, sizeLimits, type SizeLimits } from "../../../core/model/layout.ts";
-import { apply, invert, isFlipped, normalizeRotation, resizeBox, type Box, type Handle, type Mat2, type TransformProps } from "../../../core/model/transform.ts";
+import { apply, invert, isFlipped, normalizeRotation, resizeAcross, type Box, type Handle, type Mat2, type TransformProps } from "../../../core/model/transform.ts";
 import type { JavDocument, NodeProps } from "../../../core/model/types.ts";
 import { locate } from "../../../core/model/tree.ts";
 import { findResolved } from "../../../core/render/resolve.ts";
@@ -57,6 +57,8 @@ export type ResizeDrag = {
   limits: SizeLimits;
   /** Solo si es un frame con hijos libres. */
   constraints: ConstraintCtx | null;
+  /** Su dibujo se voltea al pasar el tirador del borde opuesto. */
+  mirrors?: boolean;
 };
 
 export type RotateDrag = {
@@ -121,6 +123,8 @@ export function withoutSize(patch: Partial<NodeProps>): Partial<NodeProps> {
   return rest;
 }
 
+export const MIRRORED = new Set(["path", "polygon", "star", "image", "icon"]);
+
 export function startResize(doc: JavDocument, id: string, handle: Handle, world: Point): ResizeDrag | null {
   // Como siempre, solo nodos del documento (los internos de instancias no se redimensionan desde el canvas).
   const node = locate(doc, id)?.node;
@@ -142,6 +146,7 @@ export function startResize(doc: JavDocument, id: string, handle: Handle, world:
     aligned: isIdentity(linearMatrixOf(el)),
     limits: sizeLimits(node),
     constraints: constraintCtxOf(doc, id, el),
+    mirrors: MIRRORED.has(node.type),
   };
 }
 
@@ -175,7 +180,7 @@ export function snapEdgesFor(box: Box, handle: Handle, delta: Point, keepRatio: 
  * Corrige un delta del mundo con el imán: redimensiona `box` (alineada a los ejes) sin redondeo, imanta los
  * bordes del tirador y devuelve el delta que lleva el borde arrastrado a su sitio imantado.
  */
-export function snapDelta(box: WorldRect, handle: Handle, delta: Point, mods: Mods, snap: SnapFn): { delta: Point; guides: WorldGuide[] } {
+export function snapDelta(box: WorldRect, handle: Handle, delta: Point, mods: Mods, snap: SnapFn, across = false): { delta: Point; guides: WorldGuide[] } {
   const s = handleSign(handle);
   const k = mods.alt ? 2 : 1;
   const edges = snapEdgesFor(box, handle, delta, mods.shift, mods.alt);
@@ -186,6 +191,9 @@ export function snapDelta(box: WorldRect, handle: Handle, delta: Point, mods: Mo
   const x = s.x < 0 ? box.x + delta.x : mods.alt ? box.x - s.x * delta.x : box.x;
   const y = s.y < 0 ? box.y + delta.y : mods.alt ? box.y - s.y * delta.y : box.y;
   const moved = { x, y, w: Math.max(1, w), h: Math.max(1, h) };
+  // Pasado el borde opuesto, el que sigue al puntero es el del otro lado.
+  if (across && w < 0) { moved.x = x + w; moved.w = -w; if (edges.x) edges.x = edges.x === "max" ? "min" : "max"; }
+  if (across && h < 0) { moved.y = y + h; moved.h = -h; if (edges.y) edges.y = edges.y === "max" ? "min" : "max"; }
   const r = snap(moved, edges);
   const out = { ...delta };
   if (edges.x === "max") out.x += r.box.x + r.box.w - (moved.x + moved.w);
@@ -214,17 +222,21 @@ export function resizePatch(
   const m = { ...mods, alt: mods.alt && d.absolute };
   let guides: WorldGuide[] = [];
   if (snap && !m.noSnap && d.aligned) {
-    const s = snapDelta(d.world0, d.handle, worldDelta, m, snap);
+    const s = snapDelta(d.world0, d.handle, worldDelta, m, snap, d.absolute);
     worldDelta = s.delta;
     guides = s.guides;
   }
-  const patch = resizeBox(start, d.t, d.handle, apply(d.toParent, worldDelta), {
+  const { patch: box, crossed } = resizeAcross(start, d.t, d.handle, apply(d.toParent, worldDelta), {
     absolute: d.absolute,
     keepRatio: m.shift,
     fromCenter: m.alt,
     limits: d.limits,
     round,
   });
+  const patch: Partial<NodeProps> & typeof box = box;
+  // Un dibujo se voltea al cruzar; un texto o una pantalla solo cambian de lado.
+  if (d.mirrors && crossed.x) patch.flipX = !d.t.flipX;
+  if (d.mirrors && crossed.y) patch.flipY = !d.t.flipY;
   // Constraints (spec 015 · D6): el eje no tocado conserva el tamaño del inicio.
   const children = childPatches(d.constraints, d.id, { w: patch.width ?? d.w, h: patch.height ?? d.h });
   // Un grupo escala su contenido (spec 016 · D6): su patch lleva solo x/y.

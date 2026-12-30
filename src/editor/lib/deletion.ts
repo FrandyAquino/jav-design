@@ -1,7 +1,7 @@
 import { pageById } from "../../core/model/pages.ts";
 import { locate, walk, type Located } from "../../core/model/tree.ts";
 import type { JavDocument } from "../../core/model/types.ts";
-import { MAX_CREATED_PER_BATCH, MAX_OPS_PER_BATCH } from "../../core/operations/limits.ts";
+import { MAX_CREATED_PER_BATCH, MAX_OPS_EDITOR } from "../../core/operations/limits.ts";
 import type { Op } from "../../core/operations/ops.ts";
 import { layerName } from "./doc.ts";
 
@@ -119,11 +119,11 @@ function created(op: Op): number {
 }
 
 /**
- * Parte un lote en trozos que el servidor acepta: ≤ `MAX_OPS_PER_BATCH` ops y ≤ `MAX_CREATED_PER_BATCH` nodos
+ * Parte un lote en trozos que el servidor acepta: ≤ `MAX_OPS_EDITOR` ops y ≤ `MAX_CREATED_PER_BATCH` nodos
  * creados (una op que sola pasa del límite va en su propio trozo y el servidor la rechazará con su error).
  * Mantiene el orden: los índices de `restore` siguen siendo válidos trozo a trozo.
  */
-export function chunkOps(ops: readonly Op[], maxOps = MAX_OPS_PER_BATCH, maxCreated = MAX_CREATED_PER_BATCH): Op[][] {
+export function chunkOps(ops: readonly Op[], maxOps = MAX_OPS_EDITOR, maxCreated = MAX_CREATED_PER_BATCH): Op[][] {
   const out: Op[][] = [];
   let cur: Op[] = [];
   let made = 0;

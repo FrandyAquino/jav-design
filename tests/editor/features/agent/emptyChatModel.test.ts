@@ -126,7 +126,16 @@ test("Diseñador · 2+ capas: 3 ideas con K", () => {
 test("Diseñador · página vacía: 4 ideas de arranque", () => {
   const s = emptySuggestions(ctxOf(docOf([])), "designer");
   assert.deepEqual(s.map((x) => x.title), ["Login móvil", "Landing de producto", "Onboarding", "Dashboard"]);
-  assert.equal(s[1]!.prompt, "Crea una landing de producto con el kit shadcn.");
+  assert.equal(s[1]!.prompt, "Diseña una landing de producto con hero, precios y preguntas frecuentes.");
+});
+
+test("Diseñador · página vacía: las ideas rotan con la semilla y no repiten dentro de un bloque", () => {
+  const ctx = ctxOf(docOf([]));
+  const next = emptySuggestions(ctx, "designer", 1).map((x) => x.title);
+  assert.deepEqual(next, ["Ajustes de cuenta", "Carrito de compra", "Perfil público", "Reservas"]);
+  assert.deepEqual(emptySuggestions(ctx, "designer", 2).map((x) => x.title), ["Login móvil", "Landing de producto", "Onboarding", "Dashboard"]);
+  assert.equal(new Set(next).size, 4);
+  assert.ok(emptySuggestions(ctx, "designer", 7).every((x) => !/shadcn/i.test(x.prompt)));
 });
 
 test("Diseñador · página con contenido y sin selección: usa el nombre de la página", () => {

@@ -62,9 +62,11 @@ export const planAllowed = (settings: AgentSettings, role: AgentRole) => role !=
  * (para cuando vuelvas a Editar o a un diseñador), pero solo se envía si el rol y el modo lo admiten.
  * Las imágenes remotas nunca salen activadas desde el compositor; «Imágenes con IA y fotos» (`assets`) sale tal cual.
  */
-export function settingsToSend(settings: AgentSettings, role: AgentRole): AgentSettings {
+export function settingsToSend(settings: AgentSettings, role: AgentRole, experiment = false): AgentSettings {
+  const { experiment: _saved, ...rest } = settings;
   return {
-    ...settings,
+    ...rest,
+    ...(experiment && role !== "critic" && settings.permissions.level !== "read" ? { experiment: true as const } : {}),
     plan: settings.plan && planAllowed(settings, role),
     permissions: { ...settings.permissions, remoteImages: false },
   };

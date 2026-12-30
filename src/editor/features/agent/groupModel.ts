@@ -11,7 +11,7 @@ import { groupColorVar } from "../canvas/agentColors.ts";
 /** Nombre del hilo juez en Conversaciones y en su chip. */
 export const JUDGE_TITLE = "Crítico de variantes";
 /** Nombre del hilo del orquestador (spec 065): planifica, dirige y revisa; no puntúa variantes. */
-export const LEAD_TITLE = "Orquestador";
+export const LEAD_TITLE = "Coordinador";
 
 /** ¿Es el hilo del orquestador de un grupo (`judge.lead`)? Comparte `judge.groupId` con el Crítico, pero no puntúa. */
 export const isLead = (t: Pick<ChatThread, "judge">): boolean => !!t.judge?.lead;

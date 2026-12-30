@@ -1,4 +1,5 @@
 import { normalizeRotation, ROTATION_SNAP } from "../../../core/model/transform.ts";
+import { evalNumberExpr } from "../../lib/numberExpr.ts";
 
 /** Campo «Rotación» del Inspector (spec 013 · B): lógica pura, sin React. */
 
@@ -11,12 +12,14 @@ export function formatRotation(deg: number | undefined): string {
   return `${rotationOf(deg)}°`;
 }
 
-/** «45», «45°», « -30 », «400» (→ 40). Texto que no es un número entero ni decimal → `null` (no se envía nada). */
-export function parseRotation(raw: string): number | null {
-  const t = raw.trim().replace(/\s*(°|deg)$/i, "");
-  if (!/^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(t)) return null;
-  const n = Number(t);
-  return Number.isFinite(n) ? normalizeRotation(n) : null;
+/**
+ * «45», «45°», « -30 », «400» (→ 40) y aritmética sobre el ángulo actual (`45*2`, `+=15`, `/2`). Texto que no
+ * es un número ni una operación válida → `null` (no se envía nada).
+ */
+export function parseRotation(raw: string, current?: number): number | null {
+  const t = raw.trim().replace(/\s*(°|º|deg)$/i, "");
+  const n = evalNumberExpr(t, current ?? null, { percentField: true });
+  return n === null ? null : normalizeRotation(n);
 }
 
 /** ↑/↓ suman ±1°; con Mayús ±15°. Normalizado a (−180, 180]. */

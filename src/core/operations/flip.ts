@@ -49,7 +49,7 @@ function findExpanded(root: JavNode, id: string, inherited: boolean): { node: Ja
  * En un override, `null` quita la clave y vuelve al valor del componente: si el componente trae un
  * valor no neutro, hay que escribir el neutro explícito (0 / false) para que el volteo se vea.
  */
-function overrideProps(patch: ReturnType<typeof flipPatch>, base: TransformProps): Record<string, unknown> {
+export function overrideProps(patch: Partial<ReturnType<typeof flipPatch>>, base: TransformProps): Record<string, unknown> {
   const out: Record<string, unknown> = { ...patch };
   if (out.rotation === null && base.rotation) out.rotation = 0;
   if (out.flipX === null && base.flipX) out.flipX = false;
@@ -73,11 +73,26 @@ function targetOf(doc: JavDocument, id: string): Target | null {
   const found = find(doc, id);
   if (!found || found.locked) return null;
   const free = isFreeChild(found.node, found.parent);
-  return { id, node: found.node, group: free ? `${found.page}:${found.parent?.id ?? ""}` : null };
+  const group = free ? `${found.page}:${found.parent?.id ?? ""}` : null;
+  if (found.node.type === "instance") {
+    // La instancia hereda el giro y el volteo de su componente: se parte de lo que se ve.
+    const { rotation: _r, flipX: _x, flipY: _y, ...bare } = found.node;
+    const base = expandInstance(doc, bare as JavNode);
+    if (base && (base.rotation || base.flipX || base.flipY)) {
+      const { rotation = base.rotation, flipX = base.flipX, flipY = base.flipY } = found.node;
+      return { id, node: { ...found.node, rotation, flipX, flipY }, group, base };
+    }
+  }
+  return { id, node: found.node, group };
+}
+
+/** Capas que se pueden transformar, sin repetir ni bloqueadas. */
+export function targetsOf(doc: JavDocument, ids: readonly string[]): Target[] {
+  return [...new Set(ids)].flatMap((id) => targetOf(doc, id) ?? []);
 }
 
 /** Caja visual (AABB en el padre): la medida o, si no hay, la de x/y/width/height numéricos girada. */
-function visualBox(node: JavNode, measured: Bounds | undefined): Bounds | null {
+export function visualBox(node: JavNode, measured: Bounds | undefined): Bounds | null {
   if (measured) return measured;
   const { x, y, width, height } = node as { x?: unknown; y?: unknown; width?: unknown; height?: unknown };
   if (typeof x !== "number" || typeof y !== "number" || typeof width !== "number" || typeof height !== "number") return null;
@@ -93,14 +108,7 @@ function visualBox(node: JavNode, measured: Bounds | undefined): Bounds | null {
  * visuales medidas en el padre (AABB). Devuelve [] si no hay nada que voltear.
  */
 export function flipOps(doc: JavDocument, ids: readonly string[], bounds: Record<string, Bounds>, axis: FlipAxis): Op[] {
-  const seen = new Set<string>();
-  const targets: Target[] = [];
-  for (const id of ids) {
-    if (seen.has(id)) continue;
-    seen.add(id);
-    const t = targetOf(doc, id);
-    if (t) targets.push(t);
-  }
+  const targets = targetsOf(doc, ids);
 
   // Desplazamiento de posición por id, solo para grupos de ≥ 2 hermanas libres con caja conocida (todo o nada).
   const shift = new Map<string, number>();

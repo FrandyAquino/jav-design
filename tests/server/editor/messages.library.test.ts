@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { WebSocket } from "ws";
 import type { AgentRunner } from "../../../src/server/agents/runner.ts";
 import { LibraryConflictError } from "../../../src/server/api/libraryRpc.ts";
+import { EDITOR_ORIGIN } from "../../../src/server/api/editorOrigin.ts";
 import type { Rpc } from "../../../src/server/api/rpc.ts";
 import type { EditorHub } from "../../../src/server/editor/hub.ts";
 import {
@@ -77,7 +78,7 @@ test("library:action campo a campo y firmado «Tú» (agent, docId, group, chat,
   const { handle, calls } = make({ library: async () => DONE });
   const { ws, sent } = socket();
   await handle(ws, msg({ type: "library:action", ref: "a1", action: "update", library: "lib-aaaaaaaaaa", to: "kit", variables: "rename", components: ["a"], ...HOSTILE }));
-  assert.deepEqual(calls, [{ method: "library", params: { action: "update", library: "lib-aaaaaaaaaa", components: ["a"], to: "kit", variables: "rename", agent: "Tú" } }]);
+  assert.deepEqual(calls, [{ method: "library", params: { action: "update", library: "lib-aaaaaaaaaa", components: ["a"], to: "kit", variables: "rename", agent: "Tú", [EDITOR_ORIGIN]: true } }]);
   assert.deepEqual(sent, [
     { type: "library:done", ref: "a1", ok: true, summary: DONE.summary, added: DONE.added, updated: [], kept: [], removed: [], warnings: ["w"], conflicts: ["$x"] },
   ]);

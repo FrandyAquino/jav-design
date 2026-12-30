@@ -4,7 +4,7 @@ import { blankDocument } from "../../../../src/core/library/starter.ts";
 import { locate } from "../../../../src/core/model/tree.ts";
 import type { JavDocument, JavNode } from "../../../../src/core/model/types.ts";
 import { applyOps } from "../../../../src/core/operations/ops.ts";
-import { acceptsInside, layerDropMove, slotRowMeta, slotRowSuffix } from "../../../../src/editor/features/layers/slotLayers.ts";
+import { acceptsInside, layerDropMoves, slotRowMeta, slotRowSuffix } from "../../../../src/editor/features/layers/slotLayers.ts";
 
 /**
  * «Tarjeta» con dos slots («Cuerpo» y «Acciones»), «Simple» con uno; en «Pantalla», c1 con contenido en los dos
@@ -63,6 +63,7 @@ function fixture(): JavDocument {
   ]).doc;
 }
 
+const layerDropMove = (doc: JavDocument, id: string, target: string, pos: "before" | "after" | "inside") => layerDropMoves(doc, [id], target, pos)[0] ?? null;
 const node = (doc: JavDocument, id: string): JavNode => locate(doc, id)!.node;
 const slotChildren = (doc: JavDocument, inst: string, slot: string) => (node(doc, inst).children ?? []).filter((c) => c.slotOf === slot).map((c) => c.id);
 /** Aplica el `move` como lo haría el servidor (prueba de que el destino es válido). */
@@ -118,13 +119,13 @@ test("un frame slot no acepta «dentro» (solo antes/después)", () => {
 test("layerDropMove «dentro»: instancia de un slot → inst/slot; con varios o ninguno, nada", () => {
   const doc = fixture();
   const move = layerDropMove(doc, "loose", "s1", "inside");
-  assert.deepEqual(move, { op: "move", id: "loose", parent: "s1/single-body" });
+  assert.deepEqual(move, { op: "move", id: "loose", parent: "s1/single-body", index: 1 });
   const after = apply(doc, move);
   assert.equal(node(after, "loose").slotOf, "single-body");
   assert.deepEqual(slotChildren(after, "s1", "single-body"), ["t1", "loose"]);
   assert.equal(layerDropMove(doc, "loose", "c1", "inside"), null);
   assert.equal(layerDropMove(doc, "loose", "p1", "inside"), null);
-  assert.deepEqual(layerDropMove(doc, "loose", "box", "inside"), { op: "move", id: "loose", parent: "box" });
+  assert.deepEqual(layerDropMove(doc, "loose", "box", "inside"), { op: "move", id: "loose", parent: "box", index: node(doc, "box").children?.length ?? 0 });
 });
 
 test("layerDropMove antes/después de contenido: inst/<slotOf> con índice dentro del slot", () => {

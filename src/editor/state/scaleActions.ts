@@ -24,7 +24,7 @@ export function scaleMessage(factor: number, detached: number): string {
 }
 
 /**
- * Envía las ops de una escala (arrastre o campo) y muestra el aviso. Más de 40 capas elegidas no caben en
+ * Envía las ops de una escala (arrastre o campo) y muestra el aviso. Más de `MAX_OPS_EDITOR` capas elegidas no caben en
  * un lote: `chunkScaleOps` las reparte y cada lote sale en orden con el mismo nombre. Sin ops, nada.
  */
 export function commitScale(result: ScaleResult, factor: number): boolean {

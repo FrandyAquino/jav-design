@@ -1,7 +1,8 @@
 import { useDeckIntent } from "./deckIntent.ts";
 import { setDraft } from "../../services/attachments.ts";
-import { Bell, BellOff, History, MessageSquare, MessageSquarePlus } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { moveToNew, NEW_TRAY_BUSY } from "./moveDraft.ts";
+import { ArrowLeft, Bell, BellOff, Ellipsis, History, SquarePen, Maximize2, Minimize2 } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PickAction } from "../../../core/agents/variants.ts";
 import { pruneTrays, switchTray, trayKeyOf } from "../../services/attachments.ts";
 import { cancelAgentReplyFocus, judgeVariants, showError, stopAgent, stopGroup } from "../../services/net.ts";
@@ -18,11 +19,12 @@ import { bellPress, bellView, type NotifyPermission } from "./notifyModel.ts";
 import type { LaunchDraft } from "./launchModel.ts";
 import { ThreadMenu } from "./ThreadMenu.tsx";
 import { type Prefs, loadPrefs, savePrefs } from "./prefs.ts";
+import { toggleChatWide, useChatLayout } from "../../state/chatLayout.ts";
 import { onVariantsRequest } from "./variantsIntent.ts";
 import { pickAndFollow } from "./pickFlow.ts";
 import { variantsDraft } from "./useGroupLaunch.ts";
-import { composerPrefs, type ComposerThread } from './composerThread.ts';
-import { Button } from '../../ui/arc/button/button.tsx';
+import { composerPrefs, writableThread, type ComposerThread } from './composerThread.ts';
+import { Popover } from "../../ui/Popover.tsx";
 import arcChat from '../../ui/arc/blocks/ai-chat/chat.module.css';
 import './agentChat.css';
 import './agentMenus.css';
@@ -68,6 +70,7 @@ export function AgentChat() {
   prefsRef.current = prefs;
   // Foco al texto cuando el lanzador se abre desde fuera del compositor.
   const [focusKey, setFocusKey] = useState(0);
+  const wide = useChatLayout((s) => s.wide);
   const [enterMultiKey, setEnterMultiKey] = useState(0);
   // «Pedir variantes…» (menú contextual): conversación nueva con el lanzador en Variantes sobre la selección.
   useEffect(
@@ -99,7 +102,11 @@ export function AgentChat() {
   // Bandeja y borrador son por hilo (viven en el store de adjuntos, fuera del compositor, para sobrevivir a la vista de
   // actividad): al cambiar de conversación se muestra la de ese hilo y las imágenes no viajan a otro agente.
   // Layout effect: el cambio se aplica antes de pintar, sin un fotograma con la bandeja del hilo anterior.
-  useLayoutEffect(() => switchTray(trayKeyOf(activeId)), [activeId]);
+  const target = writableThread(composerThread);
+  const targetId = target?.id ?? null;
+  useLayoutEffect(() => switchTray(trayKeyOf(targetId)), [targetId]);
+  // «Solo revisar» es para un mensaje: al cambiar de conversación se vuelve al Diseñador.
+  useEffect(() => setPrefsState((p) => (p.role === "designer" ? p : { ...p, role: "designer" })), [activeId]);
   // Hilo borrado: se descartan su bandeja y su borrador (y se liberan sus object URLs).
   useEffect(() => {
     pruneTrays(key => key in useEditor.getState().threads);
@@ -132,27 +139,57 @@ export function AgentChat() {
     if (useDeckIntent.getState().request) setDraft("", "new");
     useDeckIntent.setState({ request: null });
     useEditor.getState().setActiveThread(null);
+    // También sin cambiar de hilo (ya estabas en una nueva): siempre empieza el Diseñador.
+    setPrefsState((p) => (p.role === "designer" ? p : { ...p, role: "designer" }));
+    // Conversación nueva = un agente: el borrador de varios agentes no se arrastra (lo reabre `onFreshMulti`).
+    setMulti(null);
     setView("chat");
   };
 
   return (
     <div className={`${arcChat.root} jav-chat`}>
       <div className={`${arcChat.header} jav-chat-header`}>
-        <div className="jav-chat-conversation-title"><ThreadMenu thread={thread} onNewConversation={newConversation} /></div>
-        {thread && <ContextMeter thread={thread} onNewConversation={newConversation} />}
+        {view === "activity" ? (
+          <button type="button" aria-label="Volver al chat" onClick={() => setView("chat")} className="jav-thread-title jav-thread-trigger">
+            <ArrowLeft size={14} aria-hidden className="shrink-0" />
+            <span className="truncate">Actividad del documento</span>
+          </button>
+        ) : (
+          <div className="jav-chat-conversation-title"><ThreadMenu thread={thread} onNewConversation={newConversation} /></div>
+        )}
+        {thread && view === "chat" && <ContextMeter thread={thread} onNewConversation={newConversation} />}
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
-          <HeaderButton title={bell.label} tip={bell.tip} pressed={bell.pressed} onClick={pressBell}>
-            {bell.icon === "Bell" ? <Bell size={15} /> : <BellOff size={15} />}
-          </HeaderButton>
-          <HeaderButton title="Nueva conversación" onClick={newConversation}>
-            <MessageSquarePlus size={15} />
-          </HeaderButton>
+          <button type="button" data-tip="Nueva conversación" aria-label="Nueva conversación" onClick={newConversation} className="jav-chat-header-action">
+            <SquarePen size={15} aria-hidden />
+          </button>
+          <button type="button" data-tip={wide ? "Reducir el chat" : "Ampliar el chat"} data-tip-key="⌘⇧\\" aria-label={wide ? "Reducir el chat" : "Ampliar el chat"} aria-pressed={wide} onClick={toggleChatWide} className="jav-chat-header-action">
+            {wide ? <Minimize2 size={14} aria-hidden /> : <Maximize2 size={14} aria-hidden />}
+          </button>
+          <Popover
+            align="right"
+            label="Más opciones del chat"
+            className="jav-agent-menu w-[248px]"
+            trigger={(open) => (
+              <button type="button" aria-label="Más opciones del chat" data-tip="Más opciones" data-state={open ? "open" : "closed"} className="jav-chat-header-action">
+                <Ellipsis size={15} aria-hidden />
+              </button>
+            )}
+          >
+            {(close) => (
+              <>
+                <button type="button" role="menuitemcheckbox" aria-checked={view === "activity"} aria-label="Ver actividad del documento" className="jav-am-item" onClick={() => { setView(view === "activity" ? "chat" : "activity"); close(); }}>
+                  <History size={14} aria-hidden className="jav-am-icon" />
+                  <span className="jav-am-text"><span>Actividad del documento</span><span>Quién cambió qué y cuándo</span></span>
+                </button>
+                <button type="button" role="menuitemcheckbox" aria-checked={bell.pressed} aria-label={bell.label} data-tip={bell.tip} className="jav-am-item" onClick={pressBell}>
+                  {bell.icon === "Bell" ? <Bell size={14} aria-hidden className="jav-am-icon" /> : <BellOff size={14} aria-hidden className="jav-am-icon" />}
+                  <span className="jav-am-text"><span>Avisar al terminar</span>{bell.tip && <span>{bell.tip}</span>}</span>
+                  <span aria-hidden className="jav-am-switch" />
+                </button>
+              </>
+            )}
+          </Popover>
         </div>
-      </div>
-      {/* Segmentado Chat/Actividad (Pen · «Chat Segmented»): canal hundido y opción activa en relieve. */}
-      <div role="group" aria-label="Vistas del agente" className="jav-chat-views">
-        <button type="button" className="jav-chat-view" aria-label="Volver al chat" aria-pressed={view === "chat"} onClick={() => setView("chat")}><MessageSquare size={13} aria-hidden />Chat</button>
-        <button type="button" className="jav-chat-view" aria-label="Ver actividad del documento" aria-pressed={view === "activity"} onClick={() => setView("activity")}><History size={13} aria-hidden />Actividad</button>
       </div>
       {view === "activity" ? (
         <ActivityList />
@@ -179,42 +216,11 @@ export function AgentChat() {
             />
           )}
           {thread && <DeliveryStatus thread={thread} />}
-          <Composer thread={composerThread} prefs={draftPrefs} setPrefs={setPrefs} multi={thread ? null : multi} setMulti={setMulti} focusKey={focusKey}
-            enterMultiKey={enterMultiKey} onFreshMulti={() => { newConversation(); setEnterMultiKey((k) => k + 1); }} />
+          <Composer thread={target} prefs={draftPrefs} setPrefs={setPrefs} multi={target ? null : multi} setMulti={setMulti} focusKey={focusKey}
+            enterMultiKey={enterMultiKey} onFreshMulti={() => { newConversation(); setEnterMultiKey((k) => k + 1); }}
+            onMoveToNew={() => { if (moveToNew(trayKeyOf(targetId))) newConversation(); else showError(NEW_TRAY_BUSY); }} />
         </>
       )}
     </div>
-  );
-}
-
-function HeaderButton({
-  title,
-  tip,
-  onClick,
-  active,
-  pressed,
-  children,
-}: {
-  title: string;
-  /** `data-tip` si difiere de `title` (p. ej. el motivo de la campana bloqueada). */
-  tip?: string;
-  onClick: () => void;
-  active?: boolean;
-  /** Botón conmutador (`aria-pressed`): sin fondo de activo, el icono ya dice el estado. */
-  pressed?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <Button
-      size="sm"
-      variant="ghost"
-      data-tip={tip ?? title}
-      aria-label={title}
-      aria-pressed={pressed}
-      onClick={onClick}
-      className={`jav-chat-header-action ${active ? "bg-panel-hi text-fg" : "text-muted"}`}
-    >
-      {children}
-    </Button>
   );
 }

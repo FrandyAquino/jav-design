@@ -6,6 +6,15 @@ import { useEditor } from './store.ts';
 export type RenderState = Readonly<Pick<ReturnType<typeof useEditor.getState>, 'doc' | 'docId' | 'patches' | 'editingText'>>;
 type NodeRenderState = Readonly<Pick<RenderState, 'patches' | 'editingText'>>;
 type DocumentRenderState = Readonly<Pick<RenderState, 'doc' | 'docId'>>;
+type EditorState = ReturnType<typeof useEditor.getState>;
+/** Con un borrador de agente en curso, los recursos (variables, componentes) salen del documento que se pinta. */
+let shown: { view: object; docId: string; state: DocumentRenderState } | null = null;
+function documentState(state: EditorState): DocumentRenderState {
+  const view = state.draftView;
+  if (!view || view.base !== state.doc) return state;
+  if (shown?.view !== view || shown.docId !== state.docId) shown = { view, docId: state.docId, state: { doc: view.doc, docId: state.docId } };
+  return shown.state;
+}
 type Listener = (state: RenderState, previous: RenderState) => void;
 const listeners = new Set<Listener>();
 const documents = new Set<Listener>();
@@ -17,7 +26,7 @@ const snapshot = {
 };
 function connect() {
   unsubscribe ??= useEditor.subscribe((state, previous) => {
-    const documentChanged = state.doc !== previous.doc || state.docId !== previous.docId;
+    const documentChanged = state.doc !== previous.doc || state.docId !== previous.docId || state.draftView !== previous.draftView;
     if (!documentChanged && state.patches === previous.patches && state.editingText === previous.editingText) return;
     listeners.forEach(notify => notify(state, previous));
     if (documentChanged) documents.forEach(notify => notify(state, previous));
@@ -44,7 +53,7 @@ function subscribeTo(set: Set<Listener>, listener: Listener) {
 export const renderStore = { ...snapshot, subscribe: (listener: Listener) => subscribeTo(listeners, listener) };
 /** Recursos, temas e instancias no dependen de los patches ni de la edición de texto. */
 export const renderDocumentStore = {
-  getState: (): DocumentRenderState => useEditor.getState(),
+  getState: (): DocumentRenderState => documentState(useEditor.getState()),
   getInitialState: (): DocumentRenderState => useEditor.getInitialState(),
   subscribe: (listener: Listener) => subscribeTo(documents, listener) };
 /** Un patch despierta su nodo y sus consumidores (p. ej. el grupo que lo usa como máscara). */

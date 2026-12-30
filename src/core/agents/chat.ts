@@ -39,6 +39,9 @@ export const ROLES: RoleInfo[] = [
 
 export const PICKABLE_ROLES = ROLES.filter((r) => !r.legacy);
 
+/** Largo máximo del nombre que la persona da a una conversación. */
+export const THREAD_TITLE_MAX = 80;
+
 /** Título corto de una conversación a partir del primer mensaje. */
 export function threadTitle(prompt: string): string {
   const clean = prompt
@@ -137,6 +140,8 @@ export interface ChatItem {
   ref?: string;
   /** Imágenes adjuntas a un mensaje del usuario (metadatos validados por el servidor). */
   attachments?: ChatAttachment[];
+  /** Documento desde el que se pidió: las menciones `@` del mensaje son capas suyas. */
+  docId?: string;
   /** Skill que eligió la persona para este mensaje (solo el nombre; el cuerpo nunca se guarda). Spec 022 · D4. */
   skill?: string;
   at: string;
@@ -221,6 +226,8 @@ export interface ChatThread {
   provider: AgentProvider;
   model: string;
   title: string;
+  /** El título lo puso la persona: no se vuelve a calcular desde el primer mensaje. */
+  renamed?: true;
   /** Nombre del agente de esta conversación (`AGENT_NAMES`); los hilos antiguos lo reciben al volver a usarse. */
   agentName?: string;
   status: "idle" | "running" | "error";

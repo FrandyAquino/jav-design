@@ -1,5 +1,6 @@
 import { pathD, type Vec } from "../../../core/model/path.ts";
 import type { JavDocument, JavNode, PathPoint, SubPath } from "../../../core/model/types.ts";
+import { apply, type Mat2 } from "../../../core/model/transform.ts";
 import { rebasePath } from "../../../core/operations/pathEdit.ts";
 
 /**
@@ -105,14 +106,35 @@ export interface DrawTarget {
   parent: string | null;
   origin: Vec;
   flow: boolean;
+  /** Padre girado o volteado: inversa de su matriz, centro en mundo y centro en su contenido. */
+  turn?: { m: Mat2; center: Vec; half: Vec };
+}
+
+/** Punto del mundo en el contenido del padre. */
+export function toLocal(t: Pick<DrawTarget, "origin" | "turn">, p: Vec): Vec {
+  if (!t.turn) return { x: p.x - t.origin.x, y: p.y - t.origin.y };
+  const v = apply(t.turn.m, { x: p.x - t.turn.center.x, y: p.y - t.turn.center.y });
+  return { x: v.x + t.turn.half.x, y: v.y + t.turn.half.y };
+}
+/** Esquina de una caja dibujada: en un padre girado conserva centro y tamaño, con la orientación del padre. */
+export function boxToLocal(t: Pick<DrawTarget, "origin" | "turn">, b: { x: number; y: number; w: number; h: number }): Vec {
+  const c = toLocal(t, { x: b.x + b.w / 2, y: b.y + b.h / 2 });
+  return { x: c.x - b.w / 2, y: c.y - b.h / 2 };
 }
 
 const tokenOr = (doc: JavDocument | null, name: string, fallback: string) => (doc?.variables[name] ? `$${name}` : fallback);
 const inkStroke = (doc: JavDocument | null) => ({ color: tokenOr(doc, "jav.ink", "#14131A"), width: 2 });
 
+/** El punto con sus manejadores, que solo giran. */
+function localPoint(t: DrawTarget, p: PathPoint): PathPoint {
+  const out: PathPoint = { ...p, ...toLocal(t, p) };
+  if (t.turn) for (const key of ["in", "out"] as const) { const h = p[key]; if (h) { const v = apply(t.turn.m, { x: h[0], y: h[1] }); out[key] = [v.x, v.y]; } }
+  return out;
+}
+
 /** Mundo → contenido del padre, con `rebasePath` (caja = límites exactos). En auto layout entra `absolute`. */
 function bakePath(paths: SubPath[], target: DrawTarget): Partial<JavNode> {
-  const local = paths.map((s) => ({ ...s, points: s.points.map((p) => ({ ...p, x: p.x - target.origin.x, y: p.y - target.origin.y })) }));
+  const local = paths.map((s) => ({ ...s, points: s.points.map((p) => localPoint(target, p)) }));
   const baked = rebasePath({ x: 0, y: 0, width: 0, height: 0 }, local, { free: true });
   return { ...baked, ...(target.flow ? { absolute: true } : {}) };
 }
@@ -135,6 +157,8 @@ export function draftD(draft: PenDraft, hover: Vec | null, toScreen: (p: Vec) =>
 
 export const LINE_TOOLS: ReadonlySet<string> = new Set(["line", "arrow"]);
 const BOX_TOOLS: ReadonlySet<string> = new Set(["polygon", "star"]);
+/** Herramientas cuya caja obedece a Mayús (1:1) y ⌥ (desde el centro) al dibujar. */
+export const isBoxTool = (tool: string): boolean => BOX_TOOLS.has(tool) || tool === "rect" || tool === "ellipse" || tool === "frame";
 /** ¿Esta herramienta la dibuja `drawnShape`? (las de siempre, rect/elipse/frame/texto, siguen en Canvas). */
 export const isDrawnShape = (tool: string): boolean => LINE_TOOLS.has(tool) || BOX_TOOLS.has(tool);
 
@@ -176,9 +200,10 @@ export function drawnShape(doc: JavDocument | null, d: ShapeDrag, mods: PenMods,
   if (!BOX_TOOLS.has(d.tool)) return null;
   const b = shapeBox(d.start, d.current, mods);
   const box = b.w > 4 && b.h > 4 ? b : { x: d.start.x - DEFAULT_SHAPE / 2, y: d.start.y - DEFAULT_SHAPE / 2, w: DEFAULT_SHAPE, h: DEFAULT_SHAPE };
+  const at = boxToLocal(d, box);
   const place = {
-    x: Math.round(box.x - d.origin.x),
-    y: Math.round(box.y - d.origin.y),
+    x: Math.round(at.x),
+    y: Math.round(at.y),
     width: Math.round(box.w),
     height: Math.round(box.h),
     ...(d.flow ? { absolute: true } : {}),

@@ -1,3 +1,7 @@
+import { pasteText } from "../state/pasteText.ts";
+import { createWebFrame, pastedWebUrl, WEB_FRAME_TOAST_GROUP } from "../state/webFrame.ts";
+import { viewCenter } from "../state/viewArea.ts";
+import { pushToast as pushWebToast } from "../state/toasts.ts";
 import { useEffect } from "react";
 import { CLIPBOARD_MIME, nodeIdsText } from "../../core/operations/edit.ts";
 import { clipboardPayload, copyPayload, deleteSelection, paste } from "../state/actions.ts";
@@ -32,11 +36,7 @@ export function useClipboard() {
     const onPaste = (e: ClipboardEvent) => {
       if (typing() || !e.clipboardData || useEditor.getState().tool === "interact") return;
       const files = [...e.clipboardData.files];
-      // Centro aproximado del lienzo visible, en coordenadas del canvas.
-      const center = () => {
-        const { camera } = useEditor.getState();
-        return { x: (window.innerWidth / 2 - 240 - camera.x) / camera.zoom, y: (window.innerHeight / 2 - camera.y) / camera.zoom };
-      };
+      const center = viewCenter;
       // Orden (spec 023 · D4): 1) archivos: SVG por contenido a «Importar SVG», el resto a insertImages (magic bytes).
       if (files.length) {
         e.preventDefault();
@@ -64,12 +64,23 @@ export function useClipboard() {
         void pastePen(pen, center());
         return;
       }
+      // 2d) una dirección web sola (http/https): un frame web en el centro del lienzo; no carga nada hasta activarlo.
+      const url = pastedWebUrl(e.clipboardData.getData("text/plain"));
+      if (url && !e.clipboardData.getData("text/html").includes("(figma)")) {
+        e.preventDefault();
+        const problem = createWebFrame(url);
+        if (problem) pushWebToast({ message: problem, tone: "info", actions: [], duration: 4000, group: WEB_FRAME_TOAST_GROUP });
+        return;
+      }
       // 3) texto SVG (Figma, Illustrator, un editor de código): `image/svg+xml` o `text/plain` que lo parece.
       const svg = pastedSvgText(e.clipboardData);
       if (svg) {
         e.preventDefault();
-        importSvgTexts([{ text: svg }], center());
+        void importSvgTexts([{ text: svg }], center());
+        return;
       }
+      // 4) cualquier otro texto: una capa de texto.
+      if (pasteText(e.clipboardData.getData("text/plain"))) e.preventDefault();
     };
     const copy = (e: ClipboardEvent) => onCopy(e, false);
     const cut = (e: ClipboardEvent) => onCopy(e, true);

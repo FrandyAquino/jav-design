@@ -40,20 +40,28 @@ export function collectionsOf(entries: readonly Entry[]): { name: string; count:
 }
 
 export interface VarGroup {
+  /** Prefijo completo (`jav.text.size`): identidad del grupo. Dos colecciones con el mismo grupo no se mezclan. */
+  id: string;
   key: string;
+  /** Cabecera: el grupo, o el prefijo completo si otra colección visible tiene uno igual. */
+  title: string;
   rows: Entry[];
 }
 
 /** Grupos en el orden en que aparecen; dentro, el orden del documento (el que dio quien creó la escala, de mayor a menor o al revés). */
 export function groupRows(entries: readonly Entry[]): VarGroup[] {
-  const groups = new Map<string, Entry[]>();
+  const groups = new Map<string, VarGroup>();
+  const repeated = new Map<string, number>();
   for (const entry of entries) {
+    const parts = entry[0].split(".");
+    const id = parts.slice(0, Math.min(3, parts.length - 1)).join(".");
+    const found = groups.get(id);
+    if (found) { found.rows.push(entry); continue; }
     const key = varPath(entry[0]).group;
-    const list = groups.get(key);
-    if (list) list.push(entry);
-    else groups.set(key, [entry]);
+    groups.set(id, { id, key, title: key, rows: [entry] });
+    repeated.set(key, (repeated.get(key) ?? 0) + 1);
   }
-  return [...groups].map(([key, rows]) => ({ key, rows }));
+  return [...groups.values()].map((g) => (repeated.get(g.key)! > 1 ? { ...g, title: g.id } : g));
 }
 
 /** Número en español: coma decimal y sin separador de miles (`-0,8`, `1440`). */
@@ -77,7 +85,7 @@ export function scaleKind(group: string, type: Variable["type"]): ScaleKind {
 }
 
 /** Ancho de la barra (máx. `full` px): proporcional al mayor valor absoluto del grupo, nunca menos de 2 px para que se vea. */
-export function barWidth(value: number, max: number, full = 46): number {
+export function barWidth(value: number, max: number, full = 38): number {
   if (!(max > 0) || !Number.isFinite(value)) return 2;
   return Math.max(2, Math.min(full, Math.round((full * Math.abs(value)) / max)));
 }

@@ -21,7 +21,7 @@ import { newId } from "../model/id.ts";
 import { isFreeChild } from "../model/layout.ts";
 import { collectIds, locate, walk, type Located } from "../model/tree.ts";
 import type { ComponentPropDef, ComponentPropType, JavDocument, JavNode, PropBinding, PropValue, VariantSetAxis } from "../model/types.ts";
-import { MAX_OPS_PER_BATCH } from "./limits.ts";
+import { MAX_OPS_EDITOR } from "./limits.ts";
 import type { Op } from "./ops.ts";
 
 /**
@@ -77,9 +77,9 @@ const TYPE_LABEL: Record<ComponentPropType, string> = { boolean: "booleana", tex
 const problem = (text: string): EditPlan => ({ problem: text });
 const NOTHING: EditPlan = { ops: [] };
 
-/** Un lote cabe en `MAX_OPS_PER_BATCH`: si no, el motivo (todo o nada, como cualquier lote). */
+/** Un lote cabe en `MAX_OPS_EDITOR`: si no, el motivo (todo o nada, como cualquier lote). */
 function plan(ops: Op[], select?: string): EditPlan {
-  if (ops.length > MAX_OPS_PER_BATCH) return problem(`Son demasiados cambios para un solo paso (${ops.length}; máximo ${MAX_OPS_PER_BATCH})`);
+  if (ops.length > MAX_OPS_EDITOR) return problem(`Son demasiados cambios para un solo paso (${ops.length}; máximo ${MAX_OPS_EDITOR})`);
   return select ? { ops, select } : { ops };
 }
 

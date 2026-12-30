@@ -150,3 +150,15 @@ test("Pen restaura 60 imágenes en un paso y rechaza una revisión vencida o cam
   assert.ok(store.redo(docId, agent));
   assert.deepEqual((await store.get(docId)).pages, after.pages);
 });
+
+test("Una web de Pen entra como frame web de la persona y sin consulta", async t => {
+  const { store, docId, request } = await session(t);
+  const web = { type: "browser", name: "Precios", url: "https://pen.dev/pricing?ref=1", deviceId: "phone", width: 390, height: 844 };
+  const html = `<span data-pen-node-clipboard="${Buffer.from(JSON.stringify({ remoteData: { nodes: [web] } })).toString("base64")}">`;
+  const { node } = runPenPasteJob({ html, at: { x: 0, y: 0 } });
+  const root = assignPasteIds(node, collectIds(await store.get(docId)));
+  const reply = await request({ node });
+  assert.ok(reply.ok, reply.error ?? "El editor rechazó la web");
+  const saved = (await store.get(docId)).pages[0]!.children.find((n) => n.id === root)!;
+  assert.deepEqual(saved.web, { url: "https://pen.dev/pricing", device: "mobile" });
+});

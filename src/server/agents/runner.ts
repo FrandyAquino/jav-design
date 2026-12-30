@@ -24,7 +24,11 @@ import {
   type ChatThread,
   type ProviderInfo,
   type QueuedMessage,
+  THREAD_TITLE_MAX,
+  threadTitle,
 } from "../../core/agents/chat.ts";
+import { oneLine } from "../../core/model/text.ts";
+import { seedBlock, type SeedMemory } from "../../core/agents/artDirection.ts";
 import { ASSET_SECRET_ENV } from "../assets/providers.ts";
 import { ATTACHMENT_MIME } from "../storage/attachments.ts";
 import { destinationLabel, profileUsable } from "../../core/agents/apiProfiles.ts";
@@ -57,6 +61,7 @@ import {
 } from "./queue.ts";
 import { approvedPlanPrompt, criticTurnPrompt, fixTurnPrompt, markPlanReady, reviewPlan, reviewStep, type ReviewPlan } from "./reviewChain.ts";
 import { closeOpenItems, push, streamApplier, type Json } from "./transcript.ts";
+import type { DraftOrigin, DraftPublisher } from "./drafts.ts";
 import { DeliveryRecorder, type DeliveryMutation, type DeliveryRead } from "./deliveryVerification.ts";
 import { DeliveryResults } from "./deliveryResults.ts";
 import { DELIVERY_TURN_ENV, type DeliveryMethod } from "../api/deliveryCall.ts";
@@ -153,13 +158,18 @@ export function scrubSecretEnv(env: NodeJS.ProcessEnv): void {
 export interface AgentRunnerOptions {
   /** Silencio máximo del CLI en stdout/stderr. Cero o ausente conserva los turnos silenciosos. */
   cliInactivityMs?: number;
+  /** Direcciones de arte sorteadas para los encargos que crean algo nuevo. */
+  seeds?: SeedMemory;
+  /** Vista previa en vivo de los lotes que un agente está escribiendo. */
+  drafts?: Pick<DraftPublisher, "update" | "end">;
   traceCommits?: boolean;
   diagnosticStage?: SendObservationTarget["stage"];
   /** true solo si main conecta commits confirmados y lecturas reales del RPC. */
   deliveryTracking?: boolean;
   port: number;
   mcp: McpLaunch;
-  context: (scope?: EditorContextScope) => Promise<AgentContext>;
+  /** Con `withSelection: false` la selección no aparece en ningún sitio, tampoco en el estado del documento. */
+  context: (scope?: EditorContextScope, withSelection?: boolean) => Promise<AgentContext>;
   /**
    * Adjuntos del chat. main.ts pasa el mismo `AttachmentStore` que usa el RPC:
    * `new AgentRunner(store.dir, { …, attachments })`. Sin store, enviar adjuntos da error.
@@ -239,7 +249,7 @@ export class AgentRunner extends EventEmitter {
     this.groupTurns = createGroupTurns({
       threads: this.threads,
       bins: this.bins,
-      context: () => this.opts.context(),
+      context: (withSelection) => this.opts.context(undefined, withSelection),
       attachments: this.inputs,
       names: this.names,
       newThreadId: () => this.newThreadId(),
@@ -433,6 +443,7 @@ export class AgentRunner extends EventEmitter {
         role,
         ...(msg.skill ? { skill: msg.skill } : {}),
         ...(attachments.length ? { attachments } : {}),
+        ...(ctx.docId ? { docId: ctx.docId } : {}),
       });
 
       if (!msg.withSelection) ctx.selection = [];
@@ -442,7 +453,8 @@ export class AgentRunner extends EventEmitter {
       const images = o.images.filter((i) => turnAttachments.some((a) => a.id === i.attachment.id));
       const skill = !critic && msg.skill && o.body !== undefined ? { name: msg.skill, body: o.body } : null;
       const text = critic && msg.skill ? [criticSkillNote(msg.skill), prompt].filter(Boolean).join("\n\n") : prompt;
-      const message = turnMessage(ctx, turnAttachments, text, skill, { interrupt: !!o.interrupted });
+      const art = this.artFor(thread, msg, ctx);
+      const message = turnMessage(ctx, turnAttachments, text, skill, { interrupt: !!o.interrupted, ...(art ? { art } : {}) });
 
       // Con planificación (y permisos para hacer algo), primero un plan de solo lectura que el usuario aprueba.
       if (settings.plan && !critic && settings.permissions.level !== "read") {
@@ -463,6 +475,24 @@ export class AgentRunner extends EventEmitter {
     } finally {
       if (!existing) this.finishStart(thread.id);
     }
+  }
+
+  /**
+   * Dirección de arte del turno: siempre en modo Experimento; si no, solo al empezar a crear algo (primer mensaje del
+   * Diseñador, sin selección, adjuntos ni skill, en un documento sin componentes).
+   */
+  private artFor(thread: Thread, msg: QueuedMessage, ctx: AgentContext): string {
+    const seeds = this.opts.seeds;
+    if (!seeds || msg.role === "critic" || msg.settings.permissions.level === "read" || thread.judge || thread.team) return "";
+    if (msg.settings.experiment) return seedBlock(seeds.next("experiment"));
+    const fresh = !thread.sessions[msg.role] && ctx.open === true && !ctx.selection.length && !msg.attachments?.length && !msg.skill;
+    return fresh ? seedBlock(seeds.next("base")) : "";
+  }
+
+  /** Documento y página del encargo: el borrador se pinta donde va a confirmarse, no donde mire ahora la persona. */
+  private draftOrigin(thread: ChatThread): DraftOrigin | undefined {
+    const scope = this.editorContexts.get(thread);
+    return scope ? { docId: scope.docId, page: scope.pageId } : thread.group ? { docId: thread.group.docId } : undefined;
   }
 
   private finishStart(id: string) {
@@ -604,6 +634,13 @@ export class AgentRunner extends EventEmitter {
   /** true si la firma es de un agente del chat: no puede lanzar agentes. */
   isChatAgent(agent: string): boolean {
     return !!this.teamThread(agent) || groups.isChatAgent(this.threads.values(), agent);
+  }
+
+  /** Conversación a la que pertenece una firma, o null si no es una sola (nombre repetido o desconocido). */
+  chatOwnerOf(agent: string): string | null {
+    const name = groups.nameOf(agent);
+    const own = name ? [...this.threads.values()].filter((t) => t.agentName === name || t.team?.participantId === name) : [];
+    return own.length === 1 ? own[0]!.id : null;
   }
 
   editorContextOf(agent: string): EditorContextScope | undefined {
@@ -868,6 +905,23 @@ export class AgentRunner extends EventEmitter {
     return thread;
   }
 
+  /** Nombre que la persona da a una conversación; vacío vuelve al título del primer mensaje. */
+  rename(threadId: string, title: string, was?: string) {
+    const thread = this.threads.get(threadId);
+    if (!thread) throw new Error("La conversación ya no existe.");
+    if (thread.team) throw new Error("Las conversaciones del equipo conservan su identidad e historial.");
+    if (was !== undefined && was !== thread.title) throw new Error(`Otra ventana ya cambió el nombre a «${thread.title}».`);
+    const name = oneLine(title, THREAD_TITLE_MAX);
+    const first = thread.items.find((i) => i.kind === "user");
+    const next = name || (first ? threadTitle(first.text) : thread.title);
+    if (next === thread.title && !!name === !!thread.renamed) return;
+    thread.title = next;
+    if (name) thread.renamed = true;
+    else delete thread.renamed;
+    this.emit("thread", thread);
+    this.scheduleSave();
+  }
+
   remove(threadId: string) {
     if (this.threads.get(threadId)?.team) throw new Error("Las conversaciones del equipo conservan su identidad e historial.");
     this.stop(threadId);
@@ -999,7 +1053,7 @@ export class AgentRunner extends EventEmitter {
       provider === "claude"
         ? buildClaudeArgs({ ...input, images: images.map((i) => ({ mediaType: ATTACHMENT_MIME[i.attachment.type], data: i.data ?? "" })) })
         : buildCodexArgs({ ...input, images: images.map((i) => i.path) });
-    const systemIndex = args.indexOf("--append-system-prompt");
+    const systemIndex = args.indexOf("--system-prompt");
     this.diagnostics.begin(thread, role, provider, input.settings, [systemIndex >= 0 ? args[systemIndex + 1]! : "", stdin], timing ? { ...timing, preparationMs: timing.preparationMs + performance.now() - turnAt } : undefined);
     if (planning) this.planning.add(thread.id);
     else this.planning.delete(thread.id);
@@ -1065,7 +1119,16 @@ export class AgentRunner extends EventEmitter {
   /** Lanza el proceso (protegido para que las pruebas lo sustituyan sin lanzar nada). */
   protected launch(thread: ChatThread, role: AgentRole, bin: string, args: string[], stdin: string, provider: AgentProvider = thread.provider, deliveryToken?: string, diagnosticToken?: string) {
     // Un estado por proceso (ids de mensaje ya contados para el uso); el formato es el del proveedor del turno.
-    const apply = streamApplier(provider);
+    const drafts = role === "critic" || this.planning.has(thread.id) ? undefined : this.opts.drafts;
+    const apply = streamApplier(provider, drafts && ((live) => {
+      if (live.tool === "jav_batch_design") drafts.update(thread.id, agentLabel(thread.agentName, role), live.ref, live.json, this.draftOrigin(thread));
+    }));
+    let pendingTouch: NodeJS.Timeout | undefined;
+    const flushTouch = () => {
+      clearTimeout(pendingTouch);
+      pendingTouch = undefined;
+      this.touch(thread);
+    };
     // Windows: un `.cmd` de npm se lanza como `node script` (nunca por cmd.exe); si no se puede, error del turno.
     let command: Launch;
     try {
@@ -1125,8 +1188,10 @@ export class AgentRunner extends EventEmitter {
       this.diagnostics.observe(thread, ev);
       const changed = apply(thread, ev, role);
       for (const item of thread.items.slice(before)) item.role ??= role;
-      if (changed) this.touch(thread);
-      else this.emit("heartbeat", thread);
+      if (ev?.type === "user") drafts?.end(thread.id);
+      if (changed === "partial") pendingTouch ??= setTimeout(() => { if (this.threads.get(thread.id) === thread) flushTouch(); }, API_TEXT_THROTTLE_MS);
+      else if (changed) flushTouch();
+      else if (ev?.type !== "stream_event") this.emit("heartbeat", thread);
     };
     lines.on("line", onLine);
     const onError = (err: Error) => {
@@ -1138,6 +1203,8 @@ export class AgentRunner extends EventEmitter {
     proc.stdin.on("error", onInputError);
     proc.once("close", (code) => {
       control.dispose();
+      clearTimeout(pendingTouch);
+      drafts?.end(thread.id);
       proc.off("error", onError);
       proc.stdin.off("error", onInputError);
       proc.stdout.off("data", control.activity);
@@ -1160,6 +1227,7 @@ export class AgentRunner extends EventEmitter {
     const ctl = new AbortController();
     this.apiTurns.set(thread.id, ctl);
     const state = newApiApplyState();
+    const drafts = role === "critic" || this.planning.has(thread.id) ? undefined : this.opts.drafts;
     let pending: NodeJS.Timeout | undefined;
     const flush = () => {
       clearTimeout(pending);
@@ -1170,6 +1238,11 @@ export class AgentRunner extends EventEmitter {
     const run = runtime
       ? runtime.run({ ...turn, signal: ctl.signal }, (ev) => {
           if (!current()) return;
+          if (ev.type === "tool_args") {
+            if (ev.tool === "jav_batch_design") drafts?.update(thread.id, agentLabel(thread.agentName, role), ev.ref, ev.json, this.draftOrigin(thread));
+            return;
+          }
+          if (ev.type === "tool_end") drafts?.end(thread.id);
           this.diagnostics.observe(thread, ev);
           if (applyApiEvent(thread, ev, role, state)) pending ??= setTimeout(flush, API_TEXT_THROTTLE_MS);
           else flush();
@@ -1189,6 +1262,7 @@ export class AgentRunner extends EventEmitter {
       )
       .then((code) => {
         if (!current()) return;
+        drafts?.end(thread.id);
         // Hilo borrado durante el turno: la sesión nueva que pudo abrir también se olvida, ya sin turno en curso.
         if (this.threads.get(thread.id) !== thread) this.forgetApi(thread);
         clearTimeout(pending);

@@ -82,3 +82,10 @@ test("copia de la apertura y de la retención del historial", () => {
   assert.match(HISTORY_RETENTION_NOTE, /Recordar sesiones/);
   assert.doesNotMatch(HISTORY_RETENTION_NOTE, /se borra al cerrar/);
 });
+
+test("frame web vivo: con la vista en el lienzo no se pinta ni el lateral ni la barra flotante", async () => {
+  const { capturePresentation } = await import("../../../../src/editor/features/capture/captureBarModel.ts");
+  const open = { bar: "shown" as const, browser: "open" as const, embedded: true, sourceKnown: true };
+  assert.equal(capturePresentation({ ...open, host: "canvas" }, true), "none");
+  assert.equal(capturePresentation({ ...open, host: "panel" }, true), "docked");
+});

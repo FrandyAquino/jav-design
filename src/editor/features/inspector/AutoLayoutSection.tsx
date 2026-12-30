@@ -122,7 +122,7 @@ function PaddingInput({ value, onCommit }: { value: NodeProps["padding"]; onComm
     (raw) => {
       // Valores separados por espacios o «, » con espacio (sin espacio, la coma es decimal: «1,5»). Una parte que no es un número completo ni una
       // `$variable`, o un número de partes distinto de 1, 2 o 4, se rechaza y el campo vuelve al guardado.
-      const parts = raw.trim().split(/\s*,\s+|\s+/).filter(Boolean).map(parseNumValueDraft);
+      const parts = raw.trim().split(/\s*,\s+|\s+/).filter(Boolean).map((part, _i, all) => parseNumValueDraft(part, all.length === 1 ? parseNumberDraft(text) : null));
       if (parts.length === 0) return onCommit(null);
       if (parts.some((p) => p === null)) return false;
       const ok = parts as NumValue[];
@@ -138,7 +138,7 @@ function PaddingInput({ value, onCommit }: { value: NodeProps["padding"]; onComm
   );
   const now = parseNumberDraft(draft.value);
   return (
-    <BoxField icon={SquareDashed} suffix="padding" title="Uno, dos o cuatro valores: 16 · 12 24 · 8 16 8 16">
+    <BoxField scrub icon={SquareDashed} suffix="padding" title="Uno, dos o cuatro valores: 16 · 12 24 · 8 16 8 16">
       <input aria-label="Padding" placeholder="0" inputMode="decimal" {...(now !== null || draft.value.trim() === "" ? { role: "spinbutton", "aria-valuenow": now ?? 0, "aria-valuemin": 0 } : {})} {...draft} />
     </BoxField>
   );

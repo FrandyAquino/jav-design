@@ -40,6 +40,8 @@
 .select:hover { outline:1px solid var(--focus-outline); }
 .caption,.frameName { position:absolute; text-align:left; left:0; width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .caption { top:calc(100% + 10px); }
+/* Las guías de otras tarjetas pasan por detrás del texto, no a través. */
+.card .caption { width:fit-content; max-width:100%; background:var(--stage); box-shadow:0 0 0 3px var(--stage); border-radius:4px; }
 .caption strong { overflow:hidden; text-overflow:ellipsis; }
 .frameName { bottom:calc(100% + 5px); font-weight:500; color:var(--orange); }
 .handles { z-index:5; pointer-events:none; }

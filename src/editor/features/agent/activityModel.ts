@@ -1,4 +1,4 @@
-import { EDITOR_SIGNATURE } from "../../../core/agents/signature.ts";
+import { isPersonSignature, personName } from "../../../core/agents/signature.ts";
 
 /**
  * Vista de «Actividad» (Pen ha4WG · Estado 11): todo se deriva del texto que el servidor ya escribe en el feed
@@ -79,8 +79,8 @@ function shorten(text: string): string {
   return text.replace(/^cambió la posición X y la posición Y de /u, "cambió X e Y de ").replace(/^cambió la posición ([XY]) de /u, "cambió $1 de ");
 }
 
-export const isPerson = (agent: string) => agent === EDITOR_SIGNATURE;
-export const authorLabel = (agent: string) => (isPerson(agent) ? "Persona" : agent);
+export const isPerson = isPersonSignature;
+export const authorLabel = (agent: string) => (isPerson(agent) ? personName(agent) : agent);
 
 export function filterActivity<T extends EntryLike>(entries: readonly T[], filter: ActivityFilter): T[] {
   if (filter === "all") return [...entries];

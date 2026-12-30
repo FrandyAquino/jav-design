@@ -135,7 +135,10 @@ export const openaiChatAdapter: ProtocolAdapter = {
               c.name += fn.name;
               if (first) out.push({ type: "tool", id: c.id, name: c.name });
             }
-            if (typeof fn.arguments === "string") c.args += fn.arguments;
+            if (typeof fn.arguments === "string") {
+              c.args += fn.arguments;
+              if (c.name && fn.arguments) out.push({ type: "args", index, name: c.name, json: c.args });
+            }
           }
         }
         return out;

@@ -41,6 +41,24 @@ function smallDoc(extra?: (doc: JavDocument) => void): JavDocument {
 
 const tsxOk = (tsx: string) => assert.doesNotThrow(() => transformSync(tsx, { loader: "tsx" }));
 
+test("solo la descarga HTML optativa de un frame fijo ajusta la composición al ancho", () => {
+  const doc = blankDocument("Ajuste de descarga");
+  const page = doc.pages[0]!;
+  page.children = [
+    { id: "fixed", type: "frame", width: 430, height: 240 },
+    { id: "fill", type: "frame", width: "fill", height: 240 },
+    { id: "hug", type: "frame", width: "hug", height: 240 },
+    { id: "responsive", type: "frame", width: 430, height: 240, responsive: { enabled: true }, breakpoints: { tablet: { width: 350 } } },
+  ];
+  const fit = (target: Parameters<typeof exportHtml>[1]) => exportHtml(doc, target, undefined, undefined, { fitFrame: true });
+  const wrapper = /container-type:inline-size/;
+  assert.match(fit("fixed"), /zoom:min\(1, tan\(atan2\(100cqw, 430px\)\)\)/);
+  assert.doesNotMatch(exportHtml(doc, "fixed"), wrapper);
+  assert.doesNotMatch(fit({ page: page.id }), wrapper);
+  for (const id of ["fill", "hug", "responsive"]) assert.equal(fit(id), exportHtml(doc, id));
+  assert.match(fit("responsive"), /@media \(width < 768px\)/);
+});
+
 test("opciones por defecto del contrato", () => {
   assert.deepEqual(DEFAULT_CODE_OPTIONS, { fullDocument: false, assets: true, layerAttrs: "none" });
 });

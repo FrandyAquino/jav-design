@@ -2,8 +2,7 @@ import { Boxes, Circle, Component, Diamond, Group, Hash, Image, Pentagon, Smile,
 import type { JavNode } from "../../../core/model/types.ts";
 import { isSetRow } from "./variantLayers.ts";
 
-export function LayerTypeIcon({ node }: { node: JavNode }) {
-  const size = 14;
+export function LayerTypeIcon({ node, size = 14 }: { node: JavNode; size?: number }) {
   if (node.reusable) return <Component size={size} className="text-component" />;
   // Spec 031 · D13: un conjunto de variantes es un frame, pero se distingue como componente.
   if (isSetRow(node)) return <Boxes size={size} className="text-component" />;

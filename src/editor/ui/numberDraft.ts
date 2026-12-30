@@ -1,4 +1,5 @@
 import type { NumValue } from "../../core/model/types.ts";
+import { evalNumberExpr, type NumberExprOptions } from "../lib/numberExpr.ts";
 
 /** Campos numéricos del Inspector: lectura estricta del texto y paso con ↑/↓. Lógica pura, sin React. */
 
@@ -13,10 +14,18 @@ export function parseNumberDraft(raw: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-/** Como `parseNumberDraft`, pero un `$variable` se conserva tal cual (lo valida el servidor). */
-export function parseNumValueDraft(raw: string): NumValue | null {
+/**
+ * Como `parseNumberDraft`, pero admite aritmética (`120*2`, `100/3`, `*2`, `+=8`, `50%`: ver `evalNumberExpr`; las
+ * relativas parten de `current`). Un resultado inválido es `null`.
+ */
+export function parseNumberExpr(raw: string, current?: number | null, options?: NumberExprOptions): number | null {
+  return evalNumberExpr(raw, current, options);
+}
+
+/** Como `parseNumberExpr`, pero un `$variable` se conserva tal cual (lo valida el servidor). */
+export function parseNumValueDraft(raw: string, current?: number | null, options?: NumberExprOptions): NumValue | null {
   const t = raw.trim();
-  return t.startsWith("$") ? t : parseNumberDraft(t);
+  return t.startsWith("$") ? t : parseNumberExpr(t, current, options);
 }
 
 export type StepKey = "ArrowUp" | "ArrowDown";
@@ -36,10 +45,29 @@ export function stepNumber(value: number, key: StepKey, mods: { shift?: boolean;
  * Qué confirma un campo numérico al salir: `undefined` si se rechaza (el campo vuelve al guardado) o el valor a
  * enviar. El vacío solo quita la propiedad en campos `clearable` (gap: vacío = 0); en el resto se rechaza.
  */
-export function numberCommit(draft: string, stored: string, clearable: boolean): NumValue | null | undefined {
+export function numberCommit(draft: string, stored: string, clearable: boolean, options?: NumberExprOptions): NumValue | null | undefined {
   if (draft.trim() === "") return clearable ? null : undefined;
-  const parsed = parseNumValueDraft(draft);
+  const parsed = parseNumValueDraft(draft, parseNumberDraft(stored), options);
   return parsed === null || String(parsed) === stored ? undefined : parsed;
+}
+
+/**
+ * Operación relativa escrita en un campo con valores distintos («Mixto»: anchos 100 y 200 y `*2`): se evalúa capa a
+ * capa con el valor de cada una. `null` si no hace falta (vacío, `$variable` o una expresión que vale igual para todas,
+ * que sigue el camino normal); `false` si alguna capa no puede evaluarla (p. ej. usa una variable): no se envía nada.
+ */
+export function numberEachCommit(draft: string, currents: readonly (number | null | undefined)[], options?: NumberExprOptions): number[] | null | false {
+  // En «Mixto» no hay un valor al que ponerle signo: `+10` suma 10 a cada una, como en Figma.
+  const t = draft.trim().replace(/^\+(?=[\s\d.,(])/, "+=");
+  if (t === "" || t.startsWith("$") || currents.length === 0) return null;
+  if (parseNumberExpr(t, null, options) !== null) return null;
+  const out: number[] = [];
+  for (const current of currents) {
+    const n = parseNumberExpr(t, typeof current === "number" ? current : null, options);
+    if (n === null) return false;
+    out.push(n);
+  }
+  return out;
 }
 
 /**
@@ -54,10 +82,12 @@ export function stepDraft(
   key: StepKey,
   mods: { shift?: boolean; alt?: boolean },
   bounds: { min?: number; max?: number } = {},
+  options?: NumberExprOptions,
 ): string | null {
   const t = draft.trim();
   // Solo un número escrito o un campo sin valor guardado (que arranca desde su valor efectivo, p. ej. el 0 del gap).
   // Lo escrito que no es un número (`$variable`, «12 24», vaciado) se deja como está.
-  const from = t === "" ? (stored === "" ? parseNumberDraft(fallback ?? "") : null) : parseNumberDraft(t);
+  // Una operación escrita («120*2») se resuelve antes de dar el paso, con el guardado como valor actual.
+  const from = t === "" ? (stored === "" ? parseNumberDraft(fallback ?? "") : null) : parseNumberExpr(t, parseNumberDraft(stored), options);
   return from === null ? null : String(stepNumber(from, key, mods, bounds.min, bounds.max));
 }

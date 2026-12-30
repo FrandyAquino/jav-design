@@ -16,8 +16,8 @@ test("normalizeNotes recorta al tope sin partir un par sustituto", () => {
 test("notesOps no envía nada sin cambios y usa null al vaciar", () => {
   assert.deepEqual(notesOps("s", "hola", "hola").ops, []);
   assert.deepEqual(notesOps("s", "hola", "hola\u0007").ops, []);
-  assert.deepEqual(notesOps("s", "hola", "").ops, [{ op: "update", id: "s", props: { speakerNotes: null } }]);
-  assert.deepEqual(notesOps("s", "", "nota").ops, [{ op: "update", id: "s", props: { speakerNotes: "nota" } }]);
+  assert.deepEqual(notesOps("s", "hola", "").ops, [{ op: "update", id: "s", props: { speakerNotes: null }, expectedSpeakerNotes: "hola" }]);
+  assert.deepEqual(notesOps("s", "", "nota").ops, [{ op: "update", id: "s", props: { speakerNotes: "nota" }, expectedSpeakerNotes: "" }]);
 });
 
 test("notesCounter aparece desde 4500 y avisa desde 4800", () => {

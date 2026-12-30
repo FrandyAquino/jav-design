@@ -1,14 +1,18 @@
-import { memo, useEffect, useMemo, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { isVariantSet } from "../../../core/model/componentVariants.ts";
+import { lazy, Suspense, memo, useEffect, useMemo, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { idPath, nodeEl, orientedRect, rectIn, type Mat2, type OrientedRect, type ScreenRect } from "../../lib/dom.ts";
 import { compactRoute, routeNames } from "./deepSelect.ts";
-import { isNoteNode } from "../../../core/model/note.ts";
 import { isAbsolute, layerName, pageRoots } from "../../lib/doc.ts";
 import { isLockedInEditor, locateInEditor } from "../../lib/documentLookup.ts";
 import { useEditor } from "../../state/store.ts";
+import { useTeams } from '../../state/teams.ts';
+import { useCanvasLive } from "../../state/canvasLive.ts";
+import { overlayRootKind, rootFlashes } from "../teams/presenceGeometry.ts";
 import { observeCanvas } from "./observeCanvas.ts";
 import { AgentCursors, agentColor } from "./AgentPresence.tsx";
 import { CORNERS, handlePosition, resizeCursor, rotateCursor, rotateZonePosition, sideHandleRect, visibleHandles, type Corner, type Handle, type Side } from "./handleModel.ts";
 import { transformableIds, unionRect } from "./groupDrag.ts";
+import { cornerGrabPad } from "./pointerModel.ts";
 import { formatScale } from "./scaleInput.ts";
 import { InteractBar } from "./InteractBar.tsx";
 import { SlotOverlay } from "./SlotOverlay.tsx";
@@ -16,7 +20,7 @@ import { PathEditLayer, usePathEditEntry } from "./PathEditLayer.tsx";
 import { CropLayer, useCropEntry } from "./CropLayer.tsx";
 import { useRevealSelection } from "./useRevealSelection.ts";
 import { AssetPlaceholders } from "../assets/AssetPlaceholders.tsx";
-import { CaptureBar } from "../capture/CaptureBar.tsx";
+import { CaptureBar } from "../capture/CaptureGate.tsx";
 import { CaptureGhost } from "../capture/CaptureGhost.tsx";
 import { RULER_SIZE } from "./rulerModel.ts";
 import { FrameLabels, type FrameLabel } from "./FrameLabels.tsx";
@@ -31,13 +35,14 @@ interface Measured {
   route: { full: string[]; names: string[]; r: ScreenRect } | null;
   /** Grupos «entrados» (spec 016 · D6): padre `group` de una capa seleccionada o con hover; caja discontinua. */
   entered: { id: string; o: OrientedRect }[];
-  flash: { id: string; o: OrientedRect; agent: string }[];
+  flash: { id: string; o: OrientedRect; agent: string; until: number }[];
   labels: FrameLabel[];
+  obstacles: { r: ScreenRect }[];
   labelOrigin: LabelOrigin;
   viewportWidth: number;
 }
 
-const EMPTY: Measured = { selection: [], hover: null, route: null, entered: [], flash: [], labels: [], labelOrigin: { x: 0, y: 0 }, viewportWidth: 0 };
+const EMPTY: Measured = { selection: [], hover: null, route: null, entered: [], flash: [], labels: [], obstacles: [], labelOrigin: { x: 0, y: 0 }, viewportWidth: 0 };
 
 /** Guía de alineación en pantalla: w = 0 es vertical, h = 0 es horizontal. */
 export type Guide = ScreenRect;
@@ -62,6 +67,7 @@ const IDENTITY: Mat2 = [1, 0, 0, 1];
  * Capas que solo reciben el viewport (una ref estable) y se suscriben a lo suyo. Seleccionar vuelve a renderizar el
  * Overlay; sin `memo` las renderizaba todas dentro del mismo clic sin que nada suyo cambiara (F6).
  */
+const TeamPresenceOverlay = memo(lazy(() => import("../teams/TeamPresenceOverlay.tsx")));
 const SlotOverlayLayer = memo(SlotOverlay);
 const AgentCursorsLayer = memo(AgentCursors);
 const AssetPlaceholdersLayer = memo(AssetPlaceholders);
@@ -73,7 +79,10 @@ const SIDES: readonly Side[] = ["n", "e", "s", "w"];
 const isCorner = (h: Handle): h is Corner => h.length === 2;
 
 export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, scaling = null }: OverlayProps) {
+  const teamPresence = useTeams(s => s.presence.length > 0);
+  const framePresence = useEditor(s => Object.values(s.presence).some(p => !!p.frameId || !!p.scan));
   const [m, setM] = useState<Measured>(EMPTY);
+  const bounds = useMemo(() => m.obstacles.length ? [...m.labels, ...m.obstacles] : m.labels, [m]);
   const editingText = useEditor((s) => s.editingText);
   const tool = useEditor((s) => s.tool);
   const doc = useEditor((s) => s.doc);
@@ -86,6 +95,8 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
   const editingPath = useEditor((s) => s.pathEdit?.id ?? null);
   // Recorte de imagen (spec 023 · D7): la ventana y sus tiradores sustituyen a la caja de selección.
   const cropping = useEditor((s) => s.crop?.id ?? null);
+  // Frame vivo: su copia interactiva tiene su propio borde; la caja y los tiradores del original no se pintan.
+  const liveRoot = useCanvasLive((s) => s.live?.rootId ?? null);
   // Con reglas, la etiqueta de un frame recortada arriba baja por debajo de la regla.
   const topInset = useEditor((s) => (s.showRulers ? RULER_SIZE + 4 : 4));
   useRevealSelection();
@@ -98,14 +109,14 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
     let last = "";
     let indexedRoots: ReturnType<typeof pageRoots> | undefined;
     let byId = new Map<string, ReturnType<typeof pageRoots>[number]>();
-    return observeCanvas(vp, () => {
+    const observer = observeCanvas(vp, () => {
       const s = useEditor.getState();
       if (!s.doc) return;
       const box = vp.getBoundingClientRect();
       const zoom = s.camera.zoom || 1;
       const now = Date.now();
       let deadline: number | undefined;
-      const next: Measured = { selection: [], hover: null, route: null, entered: [], flash: [], labels: [], labelOrigin: { x: 0, y: 0 }, viewportWidth: box.width };
+      const next: Measured = { selection: [], hover: null, route: null, entered: [], flash: [], labels: [], obstacles: [], labelOrigin: { x: 0, y: 0 }, viewportWidth: box.width };
       const selected = new Set(s.selection);
       for (const id of s.selection) {
         const el = nodeEl(id);
@@ -129,11 +140,10 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
         const el = nodeEl(id);
         if (el) next.entered.push({ id, o: orientedRect(el, box, zoom) });
       }
-      for (const [id, f] of Object.entries(s.flash)) {
-        if (f.until <= now) continue;
+      for (const [id, f] of rootFlashes(s.doc, s.pageId, s.flash, now)) {
         deadline = Math.min(deadline ?? Infinity, f.until);
         const el = nodeEl(id);
-        if (el) next.flash.push({ id, o: orientedRect(el, box, zoom), agent: f.agent });
+        if (el) next.flash.push({ id, o: orientedRect(el, box, zoom), agent: f.agent, until: f.until });
       }
       // Etiquetas: una lectura por raíz montada, sin buscar cada id en todo el mundo (con miles de raíces eso era
       // O(raíces × nodos) por frame). Las desmontadas por el culling están fuera de la vista: no llevan etiqueta.
@@ -146,17 +156,20 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
         indexedRoots = roots;
         byId = new Map(roots.map(n => [n.id, n]));
       }
+      const active = useTeams.getState().presence.length > 0 || Object.values(s.presence).some(p => !!p.frameId);
       for (const el of world?.children ?? []) {
         const n = byId.get(el.getAttribute("data-jav-id") ?? "");
-        // Las notas adhesivas no llevan etiqueta de frame: en una pizarra con muchas serían ruido.
-        if (!n || n.type === "text" || isNoteNode(n)) continue;
+        if (!n) continue;
+        const kind = overlayRootKind(n, active);
+        if (kind === "skip") continue;
         const r = rectIn(el, box);
         // Fuera del viewport no se pinta: no entra en el estado (ni en la comparación de cada frame).
         if (r.x > box.width || r.x + Math.max(r.w, 320) < 0 || r.y - 20 > box.height || r.y + r.h < 0) continue;
+        if (kind === "obstacle") { next.obstacles.push({ r }); continue; }
         // Medidas del frame en px del diseño (Pen ha4WG · «Frame Size»): las guardadas o, en «Ajustar»/«Llenar», las medidas.
         const w = typeof n.width === "number" ? n.width : Math.round(r.w / zoom);
         const h = typeof n.height === "number" ? n.height : Math.round(r.h / zoom);
-        next.labels.push({ id: n.id, r, name: layerName(n), component: !!n.reusable, size: `${Math.round(w)} × ${Math.round(h)}` });
+        next.labels.push({ id: n.id, r, name: layerName(n), component: !!n.reusable || isVariantSet(n), type: n.type, size: `${Math.round(w)} × ${Math.round(h)}`, ...(n.type === "frame" && n.note !== true ? { actions: true } : {}) });
       }
       const key = JSON.stringify(next);
       if (key !== last) {
@@ -165,10 +178,15 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
       }
       return deadline;
     });
+    // La primera asignación puede no cambiar ningún nodo montado.
+    const off = useTeams.subscribe((s, prev) => {
+      if (!!s.presence.length !== !!prev.presence.length) observer.invalidate();
+    });
+    return () => { off(); observer(); };
   }, [viewportRef]);
 
   const zoom = useEditor.getState().camera.zoom || 1;
-  const single = m.selection.length === 1 && !editingText && !interact && !editingPath && !cropping ? m.selection[0] : null;
+  const single = m.selection.length === 1 && !editingText && !interact && !editingPath && !cropping && m.selection[0]!.id !== liveRoot ? m.selection[0] : null;
   // Varias capas: caja común (unión de las AABB) de las no bloqueadas ni internas de instancia (D6).
   const groupIds = !single && !editingText && !interact && doc && m.selection.length > 1 ? transformable : null;
   const groupSel = groupIds ? m.selection.filter((s) => groupIds.has(s.id)) : [];
@@ -185,10 +203,13 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
 
   return (
     <div className="pointer-events-none absolute inset-0">
+      {(teamPresence || framePresence) && <Suspense fallback={null}>
+        <TeamPresenceOverlay viewportRef={viewportRef} roots={bounds} />
+      </Suspense>}
       {/* Debajo de todo: los slots son una pista del lienzo; selección, hover y agentes van encima (spec 030 · D7). */}
       <SlotOverlayLayer viewportRef={viewportRef} />
       <AgentCursorsLayer viewportRef={viewportRef} />
-      <FrameLabels labels={m.labels} origin={m.labelOrigin} viewportWidth={m.viewportWidth} topInset={topInset} selection={selection} interact={interact} />
+      <FrameLabels labels={m.labels} origin={m.labelOrigin} viewportWidth={m.viewportWidth} topInset={topInset} selection={selection} interact={interact} live={liveRoot} />
 
       {!interact && m.entered.map((g) => (
         <OrientedBox key={g.id} o={g.o} className="border border-dashed border-accent/50" />
@@ -199,10 +220,10 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
 
       {/* Lo que acaba de editar un agente: contorno con su color (el nombre lo lleva su cursor). */}
       {m.flash.map((f) => (
-        <OrientedBox key={f.id} o={f.o} className="jav-flash rounded-sm border-2 border-dashed" style={{ borderColor: agentColor(f.agent) }} />
+        <OrientedBox key={f.id + ":" + f.until} o={f.o} className="jav-flash rounded-sm border border-dashed" style={{ borderColor: agentColor(f.agent) }} />
       ))}
 
-      {!interact && m.selection.filter((s) => s.id !== editingPath && s.id !== cropping).map((s) => (
+      {!interact && m.selection.filter((s) => s.id !== editingPath && s.id !== cropping && s.id !== liveRoot).map((s) => (
         <OrientedBox key={s.id} o={s.o} className={`border-[1.5px] ${s.component || s.instance ? "border-component" : "border-accent"}`} />
       ))}
 
@@ -273,6 +294,7 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
  */
 function Handles({ handles, rotate, w, h, m }: { handles: readonly Handle[]; rotate: boolean; w: number; h: number; m: Mat2 }) {
   const mat = m;
+  const pad = cornerGrabPad(w, h);
   return (
     <>
       {SIDES.filter((side) => handles.includes(side)).map((side) => {
@@ -300,7 +322,10 @@ function Handles({ handles, rotate, w, h, m }: { handles: readonly Handle[]; rot
           data-jav-handle={c}
           className="pointer-events-auto absolute size-2 rounded-[2px] border-[1.5px] border-accent bg-white"
           style={{ ...handlePosition(c, w, h), cursor: resizeCursor(c, mat) }}
-        />
+        >
+          {/* Zona de agarre mayor que el cuadrado de 8 px (es el mismo tirador); en cajas pequeñas se encoge para no tapar el cuerpo. */}
+          {pad > 0 && <span aria-hidden className="absolute" style={{ inset: -pad - 1.5 }} />}
+        </div>
       ))}
     </>
   );

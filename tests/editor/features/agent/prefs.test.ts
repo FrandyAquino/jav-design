@@ -17,7 +17,7 @@ function withStorage(initial: Record<string, string>, fn: () => void) {
 
 test("prefs: multi por defecto, recordado y normalizado", () => {
   withStorage({}, () => {
-    assert.deepEqual(loadPrefs().multi, { mode: "split", count: 3, preset: "desktop", axis: "layout", judge: true, pickAction: "archive", sequential: null, team: false });
+    assert.deepEqual(loadPrefs().multi, { mode: "split", count: 3, preset: "desktop", axis: "layout", judge: false, pickAction: "archive", sequential: null, team: false });
     const multi = { mode: "variants", count: 4, preset: "tablet", axis: "style", judge: false, pickAction: "delete", sequential: true, team: false } as const;
     savePrefs({ ...loadPrefs(), multi });
     assert.deepEqual(loadPrefs().multi, multi);
@@ -33,10 +33,10 @@ test("prefs: multi por defecto, recordado y normalizado", () => {
     assert.equal(loadPrefs().multi.team, false);
   });
   withStorage({ "jav.agent.prefs": JSON.stringify({ multi: { mode: "otro", count: 40, preset: "watch" } }) }, () => {
-    assert.deepEqual(loadPrefs().multi, { mode: "split", count: 6, preset: "desktop", axis: "layout", judge: true, pickAction: "archive", sequential: null, team: false });
+    assert.deepEqual(loadPrefs().multi, { mode: "split", count: 6, preset: "desktop", axis: "layout", judge: false, pickAction: "archive", sequential: null, team: false });
   });
   withStorage({ "jav.agent.prefs": JSON.stringify({ multi: { mode: "variants", count: 1, axis: 3, judge: null, pickAction: "quemar" } }) }, () => {
-    assert.deepEqual(loadPrefs().multi, { mode: "variants", count: 1, preset: "desktop", axis: "layout", judge: true, pickAction: "archive", sequential: null, team: false });
+    assert.deepEqual(loadPrefs().multi, { mode: "variants", count: 1, preset: "desktop", axis: "layout", judge: false, pickAction: "archive", sequential: null, team: false });
   });
 });
 

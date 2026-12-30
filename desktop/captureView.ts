@@ -264,6 +264,8 @@ export function createCaptureView<V extends CaptureViewInstance, S extends Captu
   let pendingStart = false;
   let escapeTrap = false;
   let pointerTrap = false;
+  /** La vista la pinta un frame web vivo del lienzo (`rect.canvas`): Esc siempre sale de ese modo. */
+  let canvasMode = false;
   let closed = false;
   let lastKey = "";
   const cdpListeners = new Set<(method: string, params: unknown, sessionId?: string) => void>();
@@ -432,6 +434,17 @@ export function createCaptureView<V extends CaptureViewInstance, S extends Captu
     }
   });
   contents.on("before-input-event", (event, input) => {
+    // Frame web vivo: Esc nunca llega a la página. Devuelve el foco al editor y avisa al dueño, que sale del modo vivo.
+    if (canvasMode && !escapeTrap && !closed && isEscapeDown(input)) {
+      event.preventDefault();
+      try {
+        options.window.webContents?.focus();
+        options.onEscape?.();
+      } catch {
+        log("captureView:onEscape");
+      }
+      return;
+    }
     if (!escapeTrap || closed) return;
     if (pointerTrap && input.key !== "Escape") {
       event.preventDefault();
@@ -641,6 +654,7 @@ export function createCaptureView<V extends CaptureViewInstance, S extends Captu
     previewSize: () => previewSize,
     setRect(rect) {
       if (closed || options.window.isDestroyed()) return;
+      canvasMode = rect.canvas === true;
       let zoom = 1;
       try {
         zoom = options.zoomFactor?.() ?? 1;

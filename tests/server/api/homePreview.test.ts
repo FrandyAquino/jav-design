@@ -99,3 +99,12 @@ test("el inspector reutiliza la proyección y limita el listado de páginas sin 
   assert.equal(preview.componentCount, 1);
   assert.equal(JSON.stringify(preview.pages).includes("Actual title"), false);
 });
+
+test('los sombreadores ocultos no gastan la portada y los que no caben no se llevan el texto posterior',async()=>{
+  const waves=(visible?:boolean)=>({type:'shader',shader:'waves',...(visible===undefined?{}:{visible})});
+  const build=(fill:unknown,n:number)=>{const d=doc();d.pages[0].children[0].children=[...Array.from({length:n},(_,i)=>({id:`w-${i}`,type:'rect',width:10,height:10,fill})),{id:'fin',type:'text',text:'Texto final',fontSize:12}] as never;return d;};
+  const hidden=await renderHomePreview(build([waves(false),{type:'solid',color:'#abcdef'}],30));
+  assert.equal(hidden.limited,false);assert.ok(hidden.html?.includes('Texto final'));
+  const many=await renderHomePreview(build(waves(),120));
+  assert.equal(many.limited,true);assert.ok(many.html?.includes('Texto final'));
+});

@@ -87,9 +87,83 @@ export type Json = Record<string, any>;
 export interface StreamState {
   seen: Set<string>;
   calls: number;
+  /** Texto que se está escribiendo (`stream_event`); el evento completo lo cierra en vez de repetirlo. */
+  text?: ChatItem;
+  /** Herramientas cuyos argumentos se están escribiendo, por índice de bloque. */
+  tools: Map<number, LiveTool>;
 }
 
-export const newStreamState = (): StreamState => ({ seen: new Set(), calls: 0 });
+/** Llamada a medio escribir: `json` crece con cada trozo. */
+export interface LiveTool {
+  ref: string;
+  tool: string;
+  json: string;
+  item: ChatItem;
+  /** Longitud de `json` en el último recuento, capas contadas y dónde acabó la última: no se vuelve a leer lo anterior. */
+  counted: number;
+  layers: number;
+  scanned: number;
+}
+
+export const newStreamState = (): StreamState => ({ seen: new Set(), calls: 0, tools: new Map() });
+
+/** Tope de argumentos que se acumulan para la vista en vivo; el lote completo llega igual en su evento. */
+const LIVE_JSON_MAX = 1_000_000;
+/** Texto que se enseña creciendo; si el mensaje es más largo, el resto aparece con el evento completo. */
+const LIVE_TEXT_MAX = 24_000;
+const LAYER_TYPE = /"type"\s*:\s*"([\w-]+)"/g;
+const NOT_LAYER = new Set(["color", "number", "string", "linear", "radial", "conic", "image"]);
+
+/**
+ * Trozos de un mensaje de Claude (`--include-partial-messages`): el texto crece en su sitio y la herramienta aparece
+ * al empezar a escribirse, no medio minuto después. `onTool` recibe los argumentos según llegan.
+ */
+function applyClaudePartial(thread: ChatThread, ev: Json, state: StreamState, onTool?: (tool: LiveTool) => void): false | "partial" {
+  if (ev.parent_tool_use_id) return false;
+  const event = ev.event as Json | undefined;
+  switch (event?.type) {
+    case "message_start":
+      state.tools.clear();
+      return false;
+    case "content_block_start": {
+      const block = event.content_block as Json | undefined;
+      if (block?.type !== "tool_use" || block.name === "ToolSearch" || typeof block.id !== "string") return false;
+      const tool = String(block.name).replace(MCP_PREFIX, "");
+      const item = push(thread, { kind: "tool", tool, text: "", status: "running", ref: block.id });
+      state.tools.set(Number(event.index), { ref: block.id, tool, json: "", item, counted: 0, layers: 0, scanned: 0 });
+      return "partial";
+    }
+    case "content_block_delta": {
+      const delta = event.delta as Json | undefined;
+      if (delta?.type === "text_delta" && typeof delta.text === "string") {
+        if (!state.text) {
+          if (!delta.text.trim()) return false;
+          state.text = push(thread, { kind: "assistant", text: delta.text.trimStart().slice(0, LIVE_TEXT_MAX), status: "running" });
+        } else if (state.text.text.length < LIVE_TEXT_MAX) state.text.text = (state.text.text + delta.text).slice(0, LIVE_TEXT_MAX);
+        else return false;
+        return "partial";
+      }
+      if (delta?.type !== "input_json_delta" || typeof delta.partial_json !== "string") return false;
+      const live = state.tools.get(Number(event.index));
+      if (!live || live.json.length + delta.partial_json.length > LIVE_JSON_MAX) return false;
+      live.json += delta.partial_json;
+      onTool?.(live);
+      if (live.tool !== "jav_batch_design" || live.json.length - live.counted < 300) return false;
+      live.counted = live.json.length;
+      LAYER_TYPE.lastIndex = live.scanned;
+      for (let m = LAYER_TYPE.exec(live.json); m; m = LAYER_TYPE.exec(live.json)) {
+        live.scanned = LAYER_TYPE.lastIndex;
+        if (!NOT_LAYER.has(m[1]!)) live.layers++;
+      }
+      // Lo ya mirado no se repite; queda un margen por si la clave llegó partida.
+      live.scanned = Math.max(live.scanned, live.json.length - 64);
+      const { layers } = live;
+      live.item.text = layers ? `Dibujando · ${layers} ${layers === 1 ? "capa" : "capas"}` : "Dibujando";
+      return "partial";
+    }
+  }
+  return false;
+}
 
 /** Escribe el uso nuevo solo si cambió: un evento sin uso no migra ni toca `thread.usage`. */
 function setUsage(thread: ChatThread, base: ThreadUsage | undefined, next: ThreadUsage | undefined) {
@@ -100,11 +174,12 @@ function setUsage(thread: ChatThread, base: ThreadUsage | undefined, next: Threa
 
 /**
  * Aplicador de eventos para un proceso: `const apply = streamApplier(thread.provider)` al lanzar y
- * `apply(thread, ev, role)` por línea. Guarda su propio `StreamState`.
+ * `apply(thread, ev, role)` por línea. Guarda su propio `StreamState`. «partial» = solo creció algo a medio escribir:
+ * quien publica puede agrupar varios.
  */
-export function streamApplier(provider: AgentProvider): (thread: ChatThread, ev: Json, role: AgentRole) => boolean {
+export function streamApplier(provider: AgentProvider, onTool?: (tool: LiveTool) => void): (thread: ChatThread, ev: Json, role: AgentRole) => boolean | "partial" {
   const state = newStreamState();
-  return provider === "claude" ? (t, ev, role) => applyClaudeEvent(t, ev, role, state) : (t, ev, role) => applyCodexEvent(t, ev, role, state);
+  return provider === "claude" ? (t, ev, role) => ev?.type === "stream_event" ? applyClaudePartial(t, ev, state, onTool) : applyClaudeEvent(t, ev, role, state) : (t, ev, role) => applyCodexEvent(t, ev, role, state);
 }
 
 /**
@@ -123,10 +198,20 @@ export function applyClaudeEvent(thread: ChatThread, ev: Json, role: AgentRole =
       break;
     case "assistant":
       for (const block of ev.message?.content ?? []) {
-        if (block.type === "text" && block.text?.trim()) { push(thread, { kind: "assistant", text: block.text.trim() }); changed = true; }
+        if (block.type === "text" && block.text?.trim()) {
+          if (state.text) {
+            state.text.text = block.text.trim();
+            delete state.text.status;
+            state.text = undefined;
+          } else push(thread, { kind: "assistant", text: block.text.trim() });
+          changed = true;
+        }
         if (block.type === "tool_use" && block.name !== "ToolSearch") {
           const tool = String(block.name).replace(MCP_PREFIX, "");
-          push(thread, { kind: "tool", tool, text: toolSummary(tool, block.input), status: "running", ref: block.id });
+          const text = toolSummary(tool, block.input);
+          const live = [...state.tools.values()].find((t) => t.ref === block.id);
+          if (live) live.item.text = text;
+          else push(thread, { kind: "tool", tool, text, status: "running", ref: block.id });
           changed = true;
         }
       }

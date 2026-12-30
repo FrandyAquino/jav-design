@@ -186,3 +186,8 @@ body[data-jav-motion="reduce"] .jav-asset-shimmer {
 [data-panel-resizing]:not([data-capture-maximized]) { width: var(--panel-drag-width) !important; }
 [data-panel-resizing="left"]:not([data-capture-maximized]) { margin-left: var(--panel-drag-overlap); }
 [data-panel-resizing="right"]:not([data-capture-maximized]) { margin-right: var(--panel-drag-overlap); }
+
+/* Capas que un agente está escribiendo y aún no están en el documento: se ven, no se eligen. */
+[data-jav-id^="jdraft-"] {
+  pointer-events: none;
+}

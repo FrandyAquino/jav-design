@@ -1,6 +1,6 @@
 import { Search } from "lucide-react";
 import { useEditor } from "../../state/store.ts";
-import { paletteBlocker } from "./commandModel.ts";
+import { paletteBlocker } from "./paletteKeys.ts";
 
 /** Acceso a la paleta en la barra superior; el atajo (⌘K o Ctrl+K) sale en el tooltip por `aria-keyshortcuts`. */
 export function CommandsButton() {

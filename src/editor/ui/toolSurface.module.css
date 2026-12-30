@@ -1,0 +1,19 @@
+/* Botones y campos de las superficies de herramienta (Motion, reproductor y sección Prototipo). Se tiñen con `currentColor`:
+   sirven igual sobre el fondo del panel, en claro u oscuro, y sobre el escenario siempre negro del reproductor. */
+.surface button:not([class]) {
+  display: inline-flex; height: 30px; flex: none; align-items: center; justify-content: center; gap: 6px; padding: 0 12px;
+  border-radius: 8px; background: color-mix(in srgb, currentColor 8%, transparent); font-size: 12px; font-weight: 500; line-height: 16px;
+  white-space: nowrap; cursor: pointer; transition: background-color var(--duration-fast, 120ms) var(--ease-standard, ease);
+}
+.surface button:not([class]):hover { background: color-mix(in srgb, currentColor 14%, transparent); }
+.surface button:not([class]):active { background: color-mix(in srgb, currentColor 20%, transparent); }
+.surface button:not([class]):disabled { cursor: not-allowed; opacity: .45; }
+.surface button[data-primary]:not([class]):not(:disabled) { background: var(--color-fg); color: var(--color-panel); }
+.surface button[data-primary]:not([class]):not(:disabled):hover { background: color-mix(in srgb, var(--color-fg) 88%, transparent); }
+.surface button[data-icon]:not([class]) { width: 30px; padding: 0; background: none; }
+.surface button[data-icon]:not([class]):hover { background: color-mix(in srgb, currentColor 10%, transparent); }
+.surface :is(input:not([type="range"], [type="checkbox"]), select) { height: 30px; border-radius: 8px; font-variant-numeric: tabular-nums; }
+.surface input[type="color"] { padding: 4px; }
+.surface input:is([type="range"], [type="checkbox"]), .surface progress { accent-color: var(--color-accent); }
+@media (prefers-reduced-motion: reduce) { .surface button { transition: none; } }
+:global(body[data-jav-motion="reduce"]) .surface button { transition: none; }

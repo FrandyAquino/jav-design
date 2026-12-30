@@ -1,3 +1,6 @@
+import { textStyleKey } from "../../state/transformActions.ts";
+import { commitCanvasText } from "../../state/textEditing.ts";
+import { WebFrameFace } from "./WebFrameFace.tsx";
 import { fixedOverviewFrame, overviewOf, type TextRows, type RectBatch } from "./overviewModel.ts";
 import { registerPreview, openedPreview } from "./overviewHit.ts";
 import { canContainSubtree } from './subtreeContainment.ts';
@@ -17,7 +20,6 @@ import { VECTOR_SVG_BASE, vectorRender } from "../../../core/render/vector.ts";
 import { iconSetOf, type IconSetId } from "../../../core/render/iconSets.ts";
 import { ICON_PENDING_ATTR, useCanvasIcon } from "../../lib/canvasIcons.ts";
 import { IconGlyph } from "../../ui/IconGlyph.tsx";
-import { updateNode } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { useRenderDocumentState, useRenderNodeState } from "../../state/renderStore.ts";
 import { ThemeModesContext, useInheritedModes } from "./themeModes.tsx";
@@ -103,6 +105,7 @@ export const NodeView = memo(function CanvasNode({ node, parentLayout, instance,
   return (
     <div {...attrs}>
       {layers?.map((css, i) => <div key={i} aria-hidden="true" data-jav-paint="" style={css as CSSProperties} />)}
+      {n.type === "frame" && n.web && <WebFrameFace node={n} />}
       {own === inherited ? children : <ThemeModesContext.Provider value={own}>{children}</ThemeModesContext.Provider>}
       {codeSurface && <ActiveCodeSurface nodeId={n.id} />}
     </div>
@@ -170,6 +173,9 @@ function InstanceView({ node, parentLayout }: { node: JavNode; parentLayout: Par
 function EditableText({ id, text, style }: { id: string; text: string; style: CSSProperties }) {
   const ref = useRef<HTMLDivElement>(null);
   const setEditing = useEditor((s) => s.setEditingText);
+  // Lo que se edita es el texto de cuando se entró: si un agente u otra ventana lo cambia mientras tanto, React no
+  // reescribe lo que se está tecleando; y sin haber tecleado no se guarda nada encima de lo suyo.
+  const [before] = useState(text);
 
   useEffect(() => {
     const el = ref.current;
@@ -183,8 +189,8 @@ function EditableText({ id, text, style }: { id: string; text: string; style: CS
   }, []);
 
   const commit = () => {
-    const value = ref.current?.innerText.replace(/\n$/, "") ?? text;
-    if (value !== text) updateNode(id, { text: value });
+    const value = ref.current?.innerText.replace(/\n$/, "") ?? before;
+    commitCanvasText(id, before, value);
     setEditing(null);
   };
 
@@ -201,13 +207,15 @@ function EditableText({ id, text, style }: { id: string; text: string; style: CS
       onPointerDown={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
         e.stopPropagation();
-        if (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey))) {
+        if (e.nativeEvent.isComposing) return;
+        if (textStyleKey(e)) e.preventDefault();
+        else if (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey))) {
           e.preventDefault();
           ref.current?.blur();
         }
       }}
     >
-      {text}
+      {before}
     </div>
   );
 }

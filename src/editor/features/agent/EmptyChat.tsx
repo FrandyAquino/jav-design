@@ -1,8 +1,8 @@
 import {
-  ArrowRight, ArrowUpRight, Component, Contrast, Crosshair, File, Files, Footprints, Layers, LayoutDashboard, LayoutTemplate, LogIn,
-  Paintbrush, Palette, ScanSearch, Shuffle, Smartphone, SquarePlus, Users, Wand2, type LucideIcon,
+  ArrowUpRight, CalendarDays, Component, Contrast, Crosshair, File, Files, Footprints, Layers, LayoutDashboard, LayoutTemplate, LogIn,
+  Paintbrush, Palette, ScanSearch, Settings, ShoppingCart, Shuffle, Smartphone, SquarePlus, UserRound, Users, Wand2, type LucideIcon,
 } from "lucide-react";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { AgentRole } from "../../../core/agents/chat.ts";
 import { pageRoots } from "../../lib/doc.ts";
 import { useTray } from "../../services/attachments.ts";
@@ -12,7 +12,11 @@ import type { Prefs } from "./prefs.ts";
 
 const ICONS: Record<EmptyIcon, LucideIcon> = {
   Layers, Smartphone, Shuffle, ScanSearch, Wand2, Paintbrush, Component, LogIn, LayoutTemplate, Footprints, LayoutDashboard, SquarePlus, Palette, Contrast, Files,
+  Settings, ShoppingCart, UserRound, CalendarDays,
 };
+
+/** Cada chat vacío nuevo enseña otro bloque de ideas de arranque. */
+let ideaSeed = 0;
 
 // Glifos (↵ ⇧) en sans: en mono a 11 px se leen como cuadritos.
 const KBD = "rounded border border-line px-1 font-sans text-[11px] text-muted-hi";
@@ -33,14 +37,14 @@ export function EmptyChat({ role, prefs, setPrefs, deck = false, group = null }:
   const welcome = emptyWelcome(role, !group && prefs.settings[prefs.provider].permissions.level === "read");
   const ctx = useMemo(() => emptyContext({ doc, pageId, selection: deck ? [] : selection, withSelection: prefs.withSelection, role }), [doc, pageId, selection, prefs.withSelection, role, deck]);
   // Tres ideas, como el diseño (Pen · «Ideas»): el resto del panel queda para el compositor sin desplazar nada.
-  const ideas = useMemo(() => emptySuggestions(ctx, welcome.ideas).slice(0, 3), [ctx, welcome.ideas]);
+  const [seed] = useState(() => ideaSeed++);
+  const ideas = useMemo(() => emptySuggestions(ctx, welcome.ideas, seed).slice(0, 4), [ctx, welcome.ideas, seed]);
   const ideasKey = ideas.map((i) => i.prompt).join("|");
   const rounds = prefs.review;
 
   return (
     <div className="jav-chat-empty">
       <div className="jav-chat-welcome">
-        {/* Pen · «Agent Hero»: marca en relieve, título y descripción; arriba del panel, no centrado. */}
         <header className="jav-chat-hero">
           <span aria-hidden className="jav-chat-logo">J</span>
           <h2 className="jav-chat-title">{welcome.title}</h2>
@@ -56,15 +60,14 @@ export function EmptyChat({ role, prefs, setPrefs, deck = false, group = null }:
 
         <section aria-label="Contexto" className="jav-empty-context">
           <ContextChip ctx={ctx} elements={pageRoots(doc, pageId).length} onInclude={() => setPrefs({ withSelection: true })} />
-          {!group && (welcome.mode
-            ? <p className="jav-mode-line">{welcome.mode}</p>
-            : <ModeLine role={role} rounds={rounds} />)}
+          {/* El modo solo se cuenta cuando no es el de siempre (Diseñador sin revisión). */}
+          {!group && role !== "critic" && !welcome.mode && rounds > 0 && <ModeLine rounds={rounds} />}
         </section>
 
         {!group && (
           <section aria-labelledby="empty-ideas" className="jav-chat-ideas">
-            <h3 id="empty-ideas">Ideas para empezar</h3>
-            <div key={ideasKey} className="flex flex-col gap-1">
+            <h3 id="empty-ideas" className="sr-only">Ideas para empezar</h3>
+            <div key={ideasKey} className="jav-chat-idea-list">
               {ideas.map((s) => {
                 const Icon = ICONS[s.icon];
                 return (
@@ -78,9 +81,7 @@ export function EmptyChat({ role, prefs, setPrefs, deck = false, group = null }:
                     data-tip={s.prompt}
                     className="jav-chat-suggestion"
                   >
-                    <span className="jav-chat-suggestion-icon">
-                      <Icon size={14} aria-hidden />
-                    </span>
+                    <Icon size={14} aria-hidden className="jav-chat-suggestion-icon" />
                     <span className="jav-chat-suggestion-text">
                       <span>{s.title}</span>
                       <span>{s.description}</span>
@@ -120,34 +121,12 @@ function GroupModeLine({ group }: { group: EmptyGroup }) {
   );
 }
 
-function ModeLine({ role, rounds }: { role: AgentRole; rounds: number }) {
-  const dot = (r: "designer" | "critic") => <span aria-hidden className="jav-mode-dot" data-role={r} />;
-  if (role === "critic") {
-    return (
-      <p className="jav-mode-line">
-        {dot("critic")}
-        Crítico · Solo lectura
-      </p>
-    );
-  }
-  if (rounds < 1) {
-    return (
-      <p className="jav-mode-line">
-        {dot("designer")}
-        Diseñador construye · Sin crítica automática
-      </p>
-    );
-  }
+function ModeLine({ rounds }: { rounds: number }) {
   const n = `${rounds} ${rounds === 1 ? "ronda" : "rondas"}`;
   return (
-    <p aria-label={`Diseñador construye y el Crítico revisa, ${n}`} className="jav-mode-line">
-      <span aria-hidden className="contents">
-        {dot("designer")}
-        Diseñador construye
-        <ArrowRight size={12} />
-        {dot("critic")}
-        Crítico revisa · {n}
-      </span>
+    <p className="jav-mode-line">
+      <span aria-hidden className="jav-mode-dot" data-role="critic" />
+      El Crítico revisará cada encargo · {n}
     </p>
   );
 }

@@ -8,7 +8,7 @@ const pending = new Set<string>();
 /** `tooLarge`: pasa del tope de Importar archivo .jav; solo se abre copiándolo a la carpeta de documentos. */
 export type DownloadResult = { ok: true; name: string; tooLarge: boolean } | { ok: false; error?: string };
 
-const MB = (bytes: number) => `${Math.ceil(bytes / (1024 * 1024))} MB`;
+const MB = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${Math.ceil(bytes / (1024 * 1024))} MB`);
 export const TOO_LARGE_HINT = `Pasa de ${MB(MAX_JAV_FILE_BYTES)}, el tope de Importar archivo .jav: para abrirlo, cópialo en la carpeta de documentos de Jav.`;
 
 /**

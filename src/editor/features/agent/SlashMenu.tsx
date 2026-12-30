@@ -155,9 +155,9 @@ function Footer({ text, copyPath }: { text: string; copyPath: string | null }) {
   };
   return (
     <div className="mt-1 flex min-w-0 items-center gap-2 border-t border-line px-2.5 pt-1.5 text-[11px] text-muted">
-      <p data-tip={text} className="min-w-0 flex-1 truncate">
-        {lead}
-        {path && <span className="font-mono">{path}</span>}
+      <p data-tip={text} className="min-w-0 flex-1">
+        <span className="block truncate">{lead}</span>
+        {path && <span className="block truncate font-mono">{path}</span>}
       </p>
       {copyPath && (
         <button

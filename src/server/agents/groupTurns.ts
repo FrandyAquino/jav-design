@@ -1,6 +1,6 @@
 import { MAX_REVIEW_ROUNDS, parseAgentNames, type AgentProvider, type AgentRole, type ChatThread } from "../../core/agents/chat.ts";
 import { MAX_RUNNING_GROUP_AGENTS, parseJudgeLink, parseThreadGroup, type ThreadGroup } from "../../core/agents/group.ts";
-import { groupSettings, parseSettings } from "../../core/agents/settings.ts";
+import { groupSettings, leadSettings, parseSettings } from "../../core/agents/settings.ts";
 import type { JudgeLink } from "../../core/agents/variants.ts";
 import { groupCapMessage, judgeSettings, runningGrouped, type NameReservations } from "./groupThreads.ts";
 import { blankThread } from "./history.ts";
@@ -17,7 +17,7 @@ import { assertInstalled, assertPromptSize, installedProvider, type SendInput, t
 export interface GroupTurnHost {
   threads: Map<string, ChatThread>;
   bins: Record<AgentProvider, string | null>;
-  context(): Promise<AgentContext>;
+  context(withSelection?: boolean): Promise<AgentContext>;
   attachments: TurnAttachments;
   names: NameReservations;
   newThreadId(): string;
@@ -51,8 +51,7 @@ export function createGroupTurns(host: GroupTurnHost): GroupTurns {
   /** Mensaje del turno con el contexto actual; si falla, el nombre reservado queda libre. */
   const message = async (name: string, withSelection: boolean | undefined, attachments: Parameters<typeof turnMessage>[1], text: string) => {
     try {
-      const ctx = await host.context();
-      if (withSelection === false) ctx.selection = [];
+      const ctx = await host.context(withSelection);
       return turnMessage(ctx, attachments, text);
     } catch (err) {
       names.release([name]);
@@ -88,7 +87,7 @@ export function createGroupTurns(host: GroupTurnHost): GroupTurns {
       const images = prepared.images();
 
       const thread = newThread(provider.id, prompt, name, { settings, group: checked });
-      push(thread, { kind: "user", text: prompt, role, ...(attachments.length ? { attachments } : {}) });
+      push(thread, { kind: "user", text: prompt, role, docId: checked.docId, ...(attachments.length ? { attachments } : {}) });
       // El hilo solo se registra con el turno listo para arrancar: si el contexto o los argumentos fallan, no queda
       // un hilo de grupo a medio crear (con zona y nombre) y el nombre vuelve a estar libre.
       const msg = await message(name, input.withSelection, attachments, text);
@@ -135,8 +134,7 @@ export function createGroupTurns(host: GroupTurnHost): GroupTurns {
       if (existing) {
         if (typeof name === "string" && name && name !== existing.agentName) names.release([name]);
         assertInstalled(host.bins, existing.provider);
-        const ctx = await host.context();
-        if (input.withSelection === false) ctx.selection = [];
+        const ctx = await host.context(input.withSelection);
         const msg = turnMessage(ctx, [], text);
         // Mientras se leía el contexto pudo arrancar otro turno o borrarse la conversación.
         const current = threads.get(existing.id);
@@ -159,7 +157,8 @@ export function createGroupTurns(host: GroupTurnHost): GroupTurns {
       }
 
       const provider = installedProvider(host.bins, input.provider);
-      const settings = judgeSettings(parseSettings(provider.id, input.settings, input.model));
+      const parsed = judgeSettings(parseSettings(provider.id, input.settings, input.model));
+      const settings = checked.lead ? leadSettings(parsed) : parsed;
       const agentName = checkedName(name);
       const thread = newThread(provider.id, visible, agentName, { settings, judge: checked });
       push(thread, { kind: "user", text: visible, role });

@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { activePrototypeFrame, prototypeHotspots, type PrototypeLink } from "../../../core/model/prototype.ts";
 import { locate } from "../../../core/model/tree.ts";
 import type { JavDocument, JavNode } from "../../../core/model/types.ts";
+import surface from "../../ui/toolSurface.module.css";
 import { NodeView } from "../canvas/NodeView.tsx";
 import { PrototypeSession } from "./prototypeSession.ts";
 
@@ -93,11 +94,11 @@ export default function PrototypePlayer({ doc, start, close }: { doc: JavDocumen
   const ids = [session.state.base, ...session.state.overlays];
   return <div ref={root} role="dialog" aria-modal="true" aria-label="Reproducir prototipo" className="fixed inset-0 z-[100] flex flex-col bg-neutral-950 text-white">
     <style>{'[data-prototype-state]:focus{outline:3px solid #38bdf8!important;outline-offset:3px}'}</style>
-    <nav aria-label="Controles de prototipo" className="flex flex-wrap items-center gap-4 bg-neutral-900 p-3 text-sm">
+    <nav aria-label="Controles de prototipo" className={`${surface.surface} flex flex-wrap items-center gap-2 bg-neutral-900 px-4 py-2.5 text-[12px]`}>
       <button onClick={() => session.act({ trigger: "click", action: "back" })}>Volver</button>
       <button onClick={() => session.restart()}>Reiniciar</button>
-      <button onClick={fullscreen}>Pantalla completa</button><button onClick={close}>Salir</button>
-      <span role="status">{notice}</span>
+      <button onClick={fullscreen}>Pantalla completa</button><span role="status" className="min-w-0 flex-1 px-2 text-neutral-400">{notice}</span>
+      <button onClick={close}>Salir</button>
     </nav>
     <div ref={stage} className="relative min-h-0 flex-1 overflow-hidden" onClick={(e) => { e.preventDefault(); const h = hit(e.target, "click"); if (h) session.act(h.link); }}
       onPointerOver={(e) => { const h = hit(e.target, "hover"); if (h && !(e.relatedTarget instanceof Node && h.el.contains(e.relatedTarget))) session.act(h.link); }}>
@@ -138,7 +139,7 @@ function PrototypeLayer({ node, view, overlay, active, doc, interactions }: { no
     measure(); const observer = new ResizeObserver(measure); observer.observe(child);
     return () => observer.disconnect();
   }, [node, view]);
-  return <div data-active={String(active)} inert={!active} className={`absolute inset-0 grid place-items-center ${overlay ? "bg-black/60" : ""}`}>
+  return <div data-active={String(active)} inert={!active} className={`absolute inset-0 grid grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] place-items-center ${overlay ? "bg-black/60" : ""}`}>
     <div ref={box} style={{ position: "relative", width: size.width, height: size.height, transform: `scale(${Math.min(view.width / size.width, view.height / size.height, 1)})`, flexShrink: 0 }}>
       <NodeView node={{ ...projection.node, x: 0, y: 0 }} parentLayout="root" />
     </div>

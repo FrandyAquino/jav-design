@@ -15,6 +15,7 @@
   max-height: min(calc(100dvh - 16px),var(--radix-popover-content-available-height, 100dvh));
   backdrop-filter: blur(16px);
 }
+:global(.jav-editor-dialog[data-jav-new-document-dialog][data-state]) { background: var(--shell-sheet); }
 .panel:global(.jav-popover)[data-side="bottom"] { margin-top: 1px; }
 :global(body[data-jav-theme="dark"]) :is(.panel,:global([data-jav-new-document-dialog]))[data-state] {
   --dropdown: #1c1d23ed;

@@ -75,7 +75,7 @@ test("crossCriticSettings: modelo y esfuerzo por defecto del Crítico, sin plan;
   assert.equal(codex.plan, false);
   assert.equal(codex.budgetUsd, null);
   const claude = crossCriticSettings("claude", { ...designer, budgetUsd: 2 });
-  assert.equal(claude.model, "claude-opus-5-5");
+  assert.equal(claude.model, "claude-opus-5-6");
   assert.equal(claude.budgetUsd, 2);
 });
 

@@ -1,5 +1,5 @@
 import { useDrawing } from "../../state/drawing.ts";
-import { EDITOR_SIGNATURE } from "../../../core/agents/signature.ts";
+import { isPersonSignature } from "../../../core/agents/signature.ts";
 import { Bot, Brush, Globe, ChartColumn, Check, ChevronUp, Circle, Hash, Hand, MousePointer2, MoveUpRight, Pencil, PenTool, Pentagon, Plus, Pointer, Ruler, Scaling, ScanEye, Slash, Square, Star, StickyNote, Table2, Type, ZoomIn, type LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ROLES } from "../../../core/agents/chat.ts";
@@ -16,6 +16,7 @@ import { Button as ArcButton } from "../../ui/arc/button/button.tsx";
 import styles from "./Toolbar.module.css";
 import { closeCapture, getCapture, openCapture, subscribeCapture } from "../../state/capture.ts";
 import { captureBlockedReason } from "../capture/captureSettingsModel.ts";
+import { openWebFramePrompt } from "../../state/webFrame.ts";
 import { BROWSER_TOOL_CLOSE_TIP, BROWSER_TOOL_LABEL, BROWSER_TOOL_OPEN_TIP } from "../capture/captureBarModel.ts";
 import { RULER_SIZE } from "./rulerModel.ts";
 
@@ -128,7 +129,7 @@ function InsertGroup() {
 /** Status subscriptions stay in this control, without rerendering every drawing tool during streaming. */
 function AgentGroup() {
   const follow = useEditor(s => s.follow);
-  const last = useEditor(s => s.activity.findLast(activity => activity.agent !== EDITOR_SIGNATURE));
+  const last = useEditor(s => s.activity.findLast(activity => !isPersonSignature(activity.agent)));
   const role = useEditor(s => runningRole(s.threads));
   const lastAt = last?.at;
   const [fresh, setFresh] = useState(false);
@@ -161,22 +162,25 @@ function RulersToggle() {
     onClick={() => useEditor.getState().setShowRulers(!on)}><Ruler size={17} aria-hidden /></button>;
 }
 
-/** Navegador web (spec 066): abre o cierra el panel lateral del navegador de captura, como «Capturar web…». */
+const WEB_FRAME_TOOL_TIP = "Frame web: una web en el lienzo";
+
+/** Web: crea un frame web (dirección y dispositivo); cierra el navegador lateral si está abierto. */
 function BrowserButton() {
   const capture = useSyncExternalStore(subscribeCapture, getCapture);
   const connected = useEditor(s => s.connected);
   const open = capture.bar === "shown";
   // Cerrar también cancelaría una captura en curso: mismo bloqueo que el menú (cerrar sin conexión sí se puede).
   const blocked = captureBlockedReason(open || connected, capture.phase);
-  const tip = blocked ? `${BROWSER_TOOL_LABEL}. ${blocked}` : open ? BROWSER_TOOL_CLOSE_TIP : BROWSER_TOOL_OPEN_TIP;
+  // Entrada principal: un frame web vivo en el lienzo. Con el navegador lateral abierto, el mismo botón lo cierra.
+  const tip = blocked ? `${BROWSER_TOOL_LABEL}. ${blocked}` : open ? BROWSER_TOOL_CLOSE_TIP : WEB_FRAME_TOOL_TIP;
   return <ArcButton variant="ghost" size="sm" className={styles.tool}
-    data-tip={tip} aria-label={BROWSER_TOOL_LABEL} aria-pressed={open} data-active={open || undefined}
+    data-tip={tip} aria-label={open ? BROWSER_TOOL_LABEL : "Frame web"} aria-pressed={open} data-active={open || undefined}
     aria-disabled={blocked ? true : undefined}
     onClick={() => {
       // `aria-disabled` no frena el clic: sin esto, cerrar cancelaría la captura en curso.
       if (blocked) return;
       if (open) closeCapture();
-      else openCapture();
+      else openWebFramePrompt();
     }}><Globe size={17} aria-hidden /></ArcButton>;
 }
 
@@ -203,7 +207,7 @@ export function Toolbar() {
 
   return <div className={styles.dock} style={rulers ? { marginLeft: RULER_SIZE, marginTop: RULER_SIZE } : undefined}>
     <PanelToggle side="left" restore floating className={styles.restore} />
-    <div data-jav-ignore="" data-jav-board={board ? "" : undefined}
+    <div data-jav-ignore="" data-jav-chrome="" data-jav-board={board ? "" : undefined}
       role="group" aria-label={board ? "Herramientas de pizarra" : "Herramientas"}
       className={`jav-tool-rail jav-glass ${styles.rail}`}>
       <PanelsToggle />
@@ -232,7 +236,7 @@ export function Toolbar() {
         const element = rail.current;
         if (element) element.scrollTop = atEnd ? 0 : element.scrollHeight;
       }}><ChevronUp size={12} aria-hidden className={atEnd ? "" : "rotate-180"} /></button>}
-    <div data-jav-ignore="" onClickCapture={() => useDrawing.getState().setMode(null)} role="group" aria-label="Vista" className={`jav-glass ${styles.board}`}>
+    <div data-jav-ignore="" data-jav-chrome="" onClickCapture={() => useDrawing.getState().setMode(null)} role="group" aria-label="Vista" className={`jav-glass ${styles.board}`}>
       {/* Dentro de la pizarra, «Salir de pizarra» ocupa el sitio de las reglas: salir nunca queda escondido. */}
       {board ? <WhiteboardToggle /> : <RulersToggle />}
     </div>

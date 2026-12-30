@@ -6,13 +6,17 @@ import { updateNode } from "../../services/net.ts";
 import { openContextMenuAtSelection } from "../../state/actions.ts";
 import { useEditor } from "../../state/store.ts";
 import type { LayerFilterResult } from "./layerFilter.ts";
-import { dropLayer, dropPosition, useDnd, useTreeFocus } from "./layerTreeState.ts";
+import { dropLayer, dropPosition, endLayerDrag, selectionAfterClick, startLayerDrag, useDnd, useTreeFocus } from "./layerTreeState.ts";
 import { NAV_KEYS, type LayerRowModel, type NavKey } from "./layerWindow.ts";
 import { isMac } from "../../ui/tooltipModel.ts";
 import { layerRowStateSuffix } from "./layerRowLabel.ts";
 import { LayerTypeIcon } from "./LayerTypeIcon.tsx";
 import { slotRowSuffix } from "./slotLayers.ts";
 import { bindMark, isSetRow } from "./variantLayers.ts";
+
+/** Bloquear y Ocultar solo ocupan sitio cuando se ven: el resto del tiempo ese ancho es del nombre. Siguen siendo enfocables. */
+const actionClass = (on: boolean) =>
+  `grid h-5 shrink-0 place-items-center overflow-hidden rounded hover:bg-panel-hi ${on ? "w-5" : "-ml-1.5 w-0 opacity-0 group-focus-within:ml-0 group-focus-within:w-5 group-focus-within:opacity-100 group-hover:ml-0 group-hover:w-5 group-hover:opacity-100"}`;
 
 /** Motivo visible de que no se pueda arrastrar ni plegar mientras se filtra: el árbol filtrado no es el real. */
 export const FILTERED_DND_TIP = "Limpia la búsqueda para reordenar o plegar capas";
@@ -113,9 +117,9 @@ export const LayerRow = memo(function LayerRow({
   const bound = bindMark(node, propNames);
   const isSet = isSetRow(node);
 
-  const select = (additive: boolean) => {
+  const select = (how: "only" | "toggle" | "range") => {
     const s = useEditor.getState();
-    s.setSelection(additive ? (selected ? s.selection.filter((x) => x !== node.id) : [...s.selection, node.id]) : [node.id]);
+    s.setSelection(selectionAfterClick(node.id, s.selection, how));
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -123,7 +127,7 @@ export const LayerRow = memo(function LayerRow({
     if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
       e.preventDefault();
       e.stopPropagation();
-      if (!selected) select(false);
+      if (!selected) select("only");
       openContextMenuAtSelection("layers", e.currentTarget);
       return;
     }
@@ -136,10 +140,10 @@ export const LayerRow = memo(function LayerRow({
     switch (e.key) {
       case "Enter":
       case " ":
-        select(e.shiftKey);
+        select(e.shiftKey ? "toggle" : "only");
         break;
       case "F2":
-        select(false);
+        select("only");
         setEditing(true);
         break;
       default:
@@ -173,7 +177,7 @@ export const LayerRow = memo(function LayerRow({
         onDragStart={(e) => {
           e.dataTransfer.effectAllowed = "move";
           e.dataTransfer.setData("text/x-jav-layer", node.id);
-          useDnd.setState({ dragging: node.id });
+          startLayerDrag(node.id);
         }}
         onDragOver={(e) => {
           const dragging = useDnd.getState().dragging;
@@ -186,29 +190,29 @@ export const LayerRow = memo(function LayerRow({
         onDragLeave={() => useDnd.getState().over?.id === node.id && useDnd.setState({ over: null })}
         onDrop={(e) => {
           e.preventDefault();
-          const { dragging, over } = useDnd.getState();
-          useDnd.setState({ dragging: null, over: null });
+          const { from, over } = useDnd.getState();
+          endLayerDrag();
           if (filter) return;
-          if (dragging && over) void dropLayer(dragging, over.id, over.pos);
+          if (from && over) void dropLayer(from, over.id, over.pos);
           if (over?.pos === "inside") setOpen(true);
         }}
-        onDragEnd={() => useDnd.setState({ dragging: null, over: null })}
+        onDragEnd={endLayerDrag}
         data-selected={selected || undefined}
         className={`group absolute inset-x-0 flex h-[30px] cursor-default items-center gap-1.5 rounded-lg pr-2 text-[13px] text-[var(--shell-ink)] focus-visible:outline-offset-[-2px] ${
           selected ? "bg-[color-mix(in_srgb,var(--shell-accent)_12%,transparent)] font-semibold shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--shell-accent)_35%,transparent)]" : hovered ? "bg-[var(--shell-active)]" : "hover:bg-[var(--shell-active)]"
         } ${hidden ? "opacity-50" : orphan ? "opacity-60" : ""}`}
-        style={{ top, paddingLeft: 6 + depth * 16 }}
+        style={{ top, paddingLeft: `calc(6px + var(--layer-step) * ${depth})` }}
         onPointerEnter={() => useEditor.getState().setHover(node.id)}
         onPointerLeave={() => useEditor.getState().setHover(null)}
-        onClick={(e) => select(e.shiftKey)}
+        onClick={(e) => select(e.shiftKey ? "range" : e.metaKey || e.ctrlKey ? "toggle" : "only")}
         onContextMenu={(e) => {
           e.preventDefault();
           // Clic derecho fuera de la selección: primero se elige esa capa (como en Figma).
-          if (!selected) select(false);
+          if (!selected) select("only");
           useEditor.setState({ contextMenu: { x: e.clientX, y: e.clientY, source: "layers" } });
         }}
         onDoubleClick={() => {
-          select(false);
+          select("only");
           setEditing(true);
         }}
       >
@@ -238,10 +242,11 @@ export const LayerRow = memo(function LayerRow({
           // Con chip de slot el nombre parte de su ancho (flex-auto) y el chip, que encoge 4×, se recorta antes.
           // Con chip de variante el nombre solo toma el sobrante (flex-1) pero no baja de 40 px; el chip (≤ 96 px)
           // se recorta después: sus valores dicen más que el nombre, que suele repetirlos.
+          // `relative`: los textos `sr-only` van detrás de un nombre largo y, sin él, ensanchaban el árbol con scroll horizontal.
           <span
             id={labelId}
             data-tip={name}
-            className={`${variant ? "min-w-10" : "min-w-0"} ${slot?.chip ? "flex-auto" : bound ? "shrink" : "flex-1"} truncate ${node.reusable || isSet || node.type === "instance" ? "text-component" : ""} ${context ? "opacity-60" : ""}`}
+            className={`${variant ? "min-w-10 group-focus-within:min-w-0 group-hover:min-w-0" : "min-w-0"} ${slot?.chip ? "flex-auto" : bound ? "shrink" : "flex-1"} relative truncate ${node.reusable || isSet || node.type === "instance" ? "text-component" : ""} ${context ? "opacity-60" : ""}`}
           >
             {name}
             {slot && <span className="sr-only">{slotRowSuffix(slot)}</span>}
@@ -273,36 +278,39 @@ export const LayerRow = memo(function LayerRow({
             {slot.chip}
           </span>
         )}
-        {node.mask && !editing && <span className="shrink-0 text-[11px] text-muted">Máscara</span>}
+        {node.mask && !editing && <span className="min-w-0 truncate text-[11px] text-muted">Máscara</span>}
         {flashing && <span className="size-1.5 shrink-0 rounded-full bg-agent" data-tip="Editado por un agente" />}
-        <button
-          tabIndex={tabbable ? 0 : -1}
-          aria-label={`Bloquear «${name}»`}
-          aria-pressed={locked}
-          data-tip={locked ? "Desbloquear" : "Bloquear"}
-          className={`grid size-5 shrink-0 place-items-center rounded hover:bg-panel-hi focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 ${locked ? "opacity-100" : "opacity-0"}`}
-          onDoubleClick={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.stopPropagation();
-            updateNode(node.id, { locked: locked ? null : true });
-          }}
-        >
-          {locked ? <Lock size={12} /> : <Unlock size={12} />}
-        </button>
-        <button
-          tabIndex={tabbable ? 0 : -1}
-          aria-label={`Ocultar «${name}»`}
-          aria-pressed={hidden}
-          data-tip={hidden ? "Mostrar" : "Ocultar"}
-          className={`grid size-5 shrink-0 place-items-center rounded hover:bg-panel-hi focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 ${hidden ? "opacity-100" : "opacity-0"}`}
-          onDoubleClick={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.stopPropagation();
-            updateNode(node.id, { visible: hidden ? null : false });
-          }}
-        >
-          {hidden ? <EyeOff size={12} /> : <Eye size={12} />}
-        </button>
+        {/* Al renombrar, todo el ancho es del campo. */}
+        {!editing && <>
+          <button
+            tabIndex={tabbable ? 0 : -1}
+            aria-label={`Bloquear «${name}»`}
+            aria-pressed={locked}
+            data-tip={locked ? "Desbloquear" : "Bloquear"}
+            className={actionClass(locked)}
+            onDoubleClick={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              updateNode(node.id, { locked: locked ? null : true });
+            }}
+          >
+            {locked ? <Lock size={12} /> : <Unlock size={12} />}
+          </button>
+          <button
+            tabIndex={tabbable ? 0 : -1}
+            aria-label={`Ocultar «${name}»`}
+            aria-pressed={hidden}
+            data-tip={hidden ? "Mostrar" : "Ocultar"}
+            className={actionClass(hidden)}
+            onDoubleClick={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              updateNode(node.id, { visible: hidden ? null : false });
+            }}
+          >
+            {hidden ? <EyeOff size={12} /> : <Eye size={12} />}
+          </button>
+        </>}
       </div>
   );
 });

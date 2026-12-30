@@ -61,7 +61,8 @@ function styleTokens(node: JavNode) {
     node.letterSpacing, node.radius, node.padding, node.blur, node.backdropBlur].flat();
   for (const paint of paintsOf(node.fill)) {
     if (paint.type === "solid") values.push(paint.color);
-    else if (paint.type !== "image") for (const stop of stopsOf(paint)) values.push(stop.color);
+    else if (paint.type === "texture") values.push(paint.color);
+    else if (paint.type !== "image" && paint.type !== "shader") for (const stop of stopsOf(paint)) values.push(stop.color);
   }
   for (const stroke of strokesOf(node.stroke)) values.push(stroke.width, stroke.color);
   for (const shadow of shadowsOf(node.shadow)) values.push(shadow.color);

@@ -1,12 +1,15 @@
+import { finishTextEditing } from "../../state/textEditing.ts";
 import { hasForegroundLayer } from "../../lib/keyboardScope.ts";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { newId } from "../../../core/model/id.ts";
 import type { Vec } from "../../../core/model/path.ts";
-import { collectIds, locate } from "../../../core/model/tree.ts";
-import { idPath, nodeEl } from "../../lib/dom.ts";
+import { collectIds } from "../../../core/model/tree.ts";
+import { idPath } from "../../lib/dom.ts";
 import { sendOps } from "../../services/net.ts";
+import { registerDrawing } from "../../state/pendingDrawing.ts";
 import { useEditor } from "../../state/store.ts";
 import { pushToast } from "../../state/toasts.ts";
+import { drawTargetAt } from "./drawTarget.ts";
 import { PenBar } from "./PenBar.tsx";
 import {
   EMPTY_DRAFT,
@@ -63,14 +66,7 @@ export function PenLayer({ viewportRef, space }: { viewportRef: RefObject<HTMLDi
     const s = useEditor.getState();
     const under = document.elementsFromPoint(clientX, clientY).find((el) => !layerRef.current?.contains(el)) ?? null;
     const path = idPath(under);
-    const parent = [...path].reverse().find((id) => !id.includes("/") && locate(s.doc!, id)?.node.type === "frame") ?? null;
-    const el = parent ? nodeEl(parent) : null;
-    if (!parent || !el) return { parent: null, origin: { x: 0, y: 0 }, flow: false, page: s.pageId };
-    const r = el.getBoundingClientRect();
-    const o = toWorld(r.left, r.top);
-    const flow = (locate(s.doc!, parent)!.node.layout ?? "none") !== "none";
-    // Coordenadas del contenido: en un frame desplazado se descuenta su scroll (spec 017 · D9).
-    return { parent, origin: { x: o.x - el.scrollLeft, y: o.y - el.scrollTop }, flow, page: s.pageId };
+    return { ...drawTargetAt(s.doc!, path, toWorld), page: s.pageId };
   };
 
   const discard = () => {
@@ -109,8 +105,11 @@ export function PenLayer({ viewportRef, space }: { viewportRef: RefObject<HTMLDi
       if (s.docId !== prev.docId) latest.current.discard();
       else if (s.pageId !== prev.pageId) latest.current.finishOrDiscard(true);
     });
+    // Abrir otro documento termina antes el trazado en el suyo (`openDocument`).
+    const unregister = registerDrawing({ pending: () => draftRef.current.points.length > 0, finish: () => latest.current.finishOrDiscard(true) });
     return () => {
       unsubscribe();
+      unregister();
       latest.current.finishOrDiscard(true);
     };
   }, []);
@@ -161,7 +160,7 @@ export function PenLayer({ viewportRef, space }: { viewportRef: RefObject<HTMLDi
     if (!s.doc) return;
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
-    if (s.editingText) s.setEditingText(null);
+    finishTextEditing();
     const world = toWorld(e.clientX, e.clientY);
     const d = draftRef.current;
     if (hitsFirst(d, world, s.camera.zoom)) {

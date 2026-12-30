@@ -9,6 +9,7 @@ import { iconRefsIn } from '../../../core/render/iconRefs.ts';
 import { preloadIconGlyphs } from '../../../core/render/iconSets.ts';
 import { findResolved, resolveValue } from '../../../core/render/resolve.ts';
 import { modesAt } from '../../../core/render/theme.ts';
+import { nodeKindLabel } from '../../lib/doc.ts';
 import { codeSelection } from '../../lib/codeTarget.ts';
 import { sendConfirmedOps } from '../../services/net.ts';
 import { useEditor } from '../../state/store.ts';
@@ -115,7 +116,7 @@ export default function DevPanel() {
       <div className="jav-card flex min-w-0 items-center gap-2 px-2.5 py-2">
         {pinned ? <Pin size={13} aria-hidden className="shrink-0 text-[var(--shell-accent)]" /> : <MousePointer2 size={13} aria-hidden className="shrink-0 text-[var(--shell-faint)]" />}
         <div className="flex min-w-0 flex-1 flex-col gap-px">
-          <p className="truncate text-[13px] leading-4 font-semibold text-[var(--shell-ink)]">{node ? `${node.name ?? node.id} · ${node.type}` : 'Ninguna capa'}</p>
+          <p className="truncate text-[13px] leading-4 font-semibold text-[var(--shell-ink)]">{node ? `${node.name ?? node.id} · ${nodeKindLabel(node)}` : 'Ninguna capa'}</p>
           <p className="truncate text-[11px] leading-[13px] text-[var(--shell-muted)]">{pinned ? `Fijada · clic en otra capa para cambiar${node?.devReady ? ' · Listo para dev' : ''}` : node ? 'Bajo el cursor · clic para fijarla' : 'Pasa el cursor por el lienzo o selecciona una capa'}</p>
         </div>
       </div>
@@ -190,12 +191,8 @@ function DevMetadata({node}:{node:JavNode}) {
   const stale=!!draft && draft.expected!==devHandoffKey(node);
   return <Block title="Anotación de implementación">
     <textarea aria-label="Anotación dev" maxLength={DEV_ANNOTATION_MAX} rows={1} className="jav-well max-h-40 min-h-11 [field-sizing:content]" placeholder="Ej.: los botones usan el componente IconButton." disabled={pending} value={current.text} onChange={e=>change({text:e.target.value.replace(/\r\n?/g,'\n')})}/>
-    <div className="flex min-w-0 items-center gap-2 px-0.5" data-tip="La anotación sigue a esta capa y se oculta por debajo del 50 % de zoom.">
-      {node.type==='frame' && <label className="flex min-w-0 flex-1 items-center gap-2 text-[12px] leading-[15px] text-[var(--shell-ink)]">
-        <input type="checkbox" className="jav-well size-4 shrink-0 appearance-none rounded checked:bg-[var(--shell-accent)] checked:shadow-none" checked={current.ready} disabled={pending} onChange={e=>change({ready:e.target.checked})}/>Listo para dev
-      </label>}
-      <span className={`text-[10px] leading-3 text-[var(--shell-faint)] ${node.type==='frame' ? '' : 'flex-1'}`}>oculta &lt; 50 % zoom</span>
-    </div>
+    <p className="px-0.5 text-[11px] leading-[14px] text-[var(--shell-muted)]">La nota sigue a esta capa y se oculta por debajo del 50 % de zoom.</p>
+    {node.type==='frame' && <Switch label="Listo para dev" tip="Marca este frame como terminado para desarrollo" checked={current.ready} onChange={ready=>{if(!pending)change({ready});}} />}
     {stale && <p role="alert" className="text-[11px] text-[var(--shell-danger)]">La entrega cambió mientras editabas. Cancela para cargar el cambio recibido.</p>}
     {error && <p role="alert" className="text-[11px] text-[var(--shell-danger)]">{error}</p>}
     {draft && <div className="flex gap-2">

@@ -368,16 +368,65 @@ export function arrangeOps(doc: JavDocument, ids: string[], mode: ArrangeMode): 
         if (moving.has(final[i]!) && j >= 0 && j < final.length && !moving.has(final[j]!)) [final[i], final[j]] = [final[j]!, final[i]!];
       }
     }
-    // Recolocar en orden ascendente: lo anterior ya está en su sitio, así el índice tras quitar el nodo es exacto.
-    const work = [...current];
-    for (let i = 0; i < final.length; i++) {
-      if (work[i] === final[i]) continue;
-      const id = final[i]!;
-      work.splice(work.indexOf(id), 1);
-      work.splice(i, 0, id);
-      ops.push({ op: "move", id, parent, index: i });
-    }
+    ops.push(...reorderOps(current, final, parent));
   }
+  return ops;
+}
+
+/** Recolocar en orden ascendente: lo anterior ya está en su sitio, así el índice tras quitar el nodo es exacto. */
+function reorderOps(current: readonly string[], final: readonly string[], parent: string | null): Op[] {
+  const ops: Op[] = [];
+  const work = [...current];
+  for (let i = 0; i < final.length; i++) {
+    if (work[i] === final[i]) continue;
+    const id = final[i]!;
+    work.splice(work.indexOf(id), 1);
+    work.splice(i, 0, id);
+    ops.push({ op: "move", id, parent, index: i });
+  }
+  return ops;
+}
+
+/**
+ * Flecha sobre capas en el flujo de un auto layout: cambian de sitio con la hermana visible de al lado. Null si la
+ * selección no está en un mismo flujo o la flecha no va en su dirección; vacío si ya están en el extremo.
+ */
+export function flowStepOps(doc: JavDocument, ids: readonly string[], dx: number, dy: number): Op[] | null {
+  const located = ids.map((id) => (id.includes("/") ? null : locate(doc, id)));
+  const first = located[0];
+  if (!first?.parent || !located.every((l) => l && l.siblings === first.siblings && l.node.slotOf === first.node.slotOf && !l.node.absolute)) return null;
+  const layout = layoutParentOf(doc, first.node.id)?.layout;
+  if (layout !== (dx ? "horizontal" : "vertical")) return null;
+  const host = first.parent.type === "instance" ? slotHostId(doc, first.node.id) : null;
+  const siblings = host ? first.siblings.filter((s) => s.slotOf === first.node.slotOf) : first.siblings;
+  const moving = new Set(ids);
+  const seen = new Set(siblings.filter((n) => !n.absolute && n.visible !== false).map((n) => n.id));
+  const current = siblings.map((n) => n.id);
+  const final = [...current];
+  const step = dx + dy > 0 ? 1 : -1;
+  const order = step > 0 ? [...final.keys()].reverse() : [...final.keys()];
+  for (const i of order) {
+    const id = final[i]!;
+    if (!moving.has(id)) continue;
+    let j = i + step;
+    // Las ocultas y las `absolute` no ocupan sitio: se saltan.
+    while (final[j] !== undefined && !moving.has(final[j]!) && !seen.has(final[j]!)) j += step;
+    if (final[j] === undefined || moving.has(final[j]!)) continue;
+    final.splice(i, 1);
+    final.splice(j, 0, id);
+  }
+  // Solo se mueven las elegidas y desde donde estaban: si otra persona se llevó una, el lote no la trae de vuelta.
+  const parent = host ?? first.parent.id;
+  const ops: Op[] = [];
+  const work = [...current];
+  final.forEach((id, i) => {
+    if (!moving.has(id)) return;
+    const from = work.indexOf(id);
+    work.splice(from, 1);
+    const at = i ? work.indexOf(final[i - 1]!) + 1 : 0;
+    work.splice(at, 0, id);
+    if (at !== from) ops.push({ op: "move", id, parent, index: at, expectedParent: parent, expectedPage: first.page.id });
+  });
   return ops;
 }
 
@@ -393,7 +442,8 @@ export function detachOps(doc: JavDocument, id: string): Op[] {
   walk(inst.children ?? [], (n) => {
     content.add(n.id);
   });
-  return [{ op: "replace", id, node: detachedCopy(expanded, content, null) }];
+  // Una instancia que era a su vez componente lo sigue siendo: otras pueden depender de ella.
+  return [{ op: "replace", id, node: { ...detachedCopy(expanded, content, null), ...(inst.reusable ? { reusable: true } : {}) } }];
 }
 
 /**
@@ -449,15 +499,17 @@ function alignTargets(doc: JavDocument, ids: string[], bounds: Record<string, Bo
   for (const id of ids) {
     if (id.includes("/")) continue;
     const node = locate(doc, id)!.node;
-    let box = bounds[id];
-    if (!box) {
-      const { x, y, width, height } = node as { x?: unknown; y?: unknown; width?: unknown; height?: unknown };
-      if (typeof x !== "number" || typeof y !== "number" || typeof width !== "number" || typeof height !== "number") return [];
-      box = { x, y, w: width, h: height };
-    }
+    const box = bounds[id] ?? numericBox(doc, id);
+    if (!box) return [];
     items.push({ node, box });
   }
   return items;
+}
+
+/** Caja de una capa sin medir, si sus cuatro props son números. */
+export function numericBox(doc: JavDocument, id: string): Bounds | undefined {
+  const { x, y, width, height } = (locate(doc, id)?.node ?? {}) as { x?: unknown; y?: unknown; width?: unknown; height?: unknown };
+  return typeof x === "number" && typeof y === "number" && typeof width === "number" && typeof height === "number" ? { x, y, w: width, h: height } : undefined;
 }
 
 /** Ops que llevan el borde de cada caja a `x`/`y` (unidades locales del padre); omite las que no cambian nada. */
@@ -485,28 +537,38 @@ function moveOps(moves: { node: JavNode; box: Bounds; x?: number; y?: number }[]
 export function alignOps(doc: JavDocument, ids: string[], bounds: Record<string, Bounds>, mode: AlignMode): Op[] {
   const items = alignTargets(doc, ids, bounds);
   if (items.length < 2) return [];
-  const minX = Math.min(...items.map((i) => i.box.x));
-  const minY = Math.min(...items.map((i) => i.box.y));
-  const maxX = Math.max(...items.map((i) => i.box.x + i.box.w));
-  const maxY = Math.max(...items.map((i) => i.box.y + i.box.h));
-  return moveOps(
-    items.map(({ node, box }) => {
-      switch (mode) {
-        case "left":
-          return { node, box, x: minX };
-        case "hcenter":
-          return { node, box, x: (minX + maxX) / 2 - box.w / 2 };
-        case "right":
-          return { node, box, x: maxX - box.w };
-        case "top":
-          return { node, box, y: minY };
-        case "vcenter":
-          return { node, box, y: (minY + maxY) / 2 - box.h / 2 };
-        case "bottom":
-          return { node, box, y: maxY - box.h };
-      }
-    }),
-  );
+  const x = Math.min(...items.map((i) => i.box.x));
+  const y = Math.min(...items.map((i) => i.box.y));
+  const w = Math.max(...items.map((i) => i.box.x + i.box.w)) - x;
+  const h = Math.max(...items.map((i) => i.box.y + i.box.h)) - y;
+  return moveOps(items.map((item) => ({ ...item, ...alignedTo({ x, y, w, h }, item.box, mode) })));
+}
+
+/** Dónde queda una caja alineada con otra: solo cambia el eje de `mode`. */
+function alignedTo(outer: Bounds, box: Bounds, mode: AlignMode): { x?: number; y?: number } {
+  switch (mode) {
+    case "left":
+      return { x: outer.x };
+    case "hcenter":
+      return { x: outer.x + outer.w / 2 - box.w / 2 };
+    case "right":
+      return { x: outer.x + outer.w - box.w };
+    case "top":
+      return { y: outer.y };
+    case "vcenter":
+      return { y: outer.y + outer.h / 2 - box.h / 2 };
+    case "bottom":
+      return { y: outer.y + outer.h - box.h };
+  }
+}
+
+/** Alinea una sola capa libre con el frame que la contiene. `box`: su caja medida; sin ella, sus x/y/width/height numéricos. */
+export function alignToParentOps(doc: JavDocument, id: string, box: Bounds | undefined, parent: { x?: number; y?: number; w: number; h: number }, mode: AlignMode): Op[] {
+  const node = locate(doc, id)?.node;
+  if (!node) return [];
+  const { x, y, width, height } = node;
+  const own = box ?? (typeof x === "number" && typeof y === "number" && typeof width === "number" && typeof height === "number" ? { x, y, w: width, h: height } : null);
+  return own ? moveOps([{ node, box: own, ...alignedTo({ x: 0, y: 0, ...parent }, own, mode) }]) : [];
 }
 
 /**

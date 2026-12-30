@@ -70,6 +70,8 @@ export type ApiTurnEvent =
   | { type: "session"; id: string }
   | { type: "text"; text: string }
   | { type: "message_end" }
+  /** Llamada a medio escribir (acumulado): solo para la vista en vivo; nada se ejecuta con esto. */
+  | { type: "tool_args"; ref: string; tool: string; json: string }
   | { type: "tool_start"; ref: string; tool: string; input: unknown }
   | { type: "tool_end"; ref: string; ok: boolean; detail?: string }
   | { type: "usage"; usage: ApiCallUsage; session: string; model: string; window?: number };
@@ -252,6 +254,7 @@ export function createApiRuntime(o: ApiRuntimeOptions): ApiRuntime {
         const sse = createSseParser();
         const show = (deltas: StreamDelta[]) => {
           for (const d of deltas) {
+            if (d.type === "args") { emit({ type: "tool_args", ref: `api${step}~${d.index}`, tool: d.name.slice(0, 64), json: d.json }); continue; }
             if (d.type !== "text" || !d.text) continue;
             said = (said + d.text).slice(-2000);
             emit({ type: "text", text: d.text });

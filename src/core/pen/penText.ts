@@ -18,7 +18,6 @@ export const MAX_PEN_TEXT_CHARS = 20_000;
 
 /** Avisos propios del texto (se agrupan por texto exacto). */
 export const PEN_TEXT_WARN = {
-  justify: "Texto justificado: Jav no justifica, se alineó a la izquierda.",
   decoration: "Texto subrayado y tachado a la vez: Jav admite uno; se dejó el subrayado.",
   strokeEffects: "El trazo y los efectos de los textos no se traducen (en Jav serían de la caja, no de las letras).",
   href: "Un enlace de texto no es seguro (solo http(s), mailto, tel, #ancla o ruta) y se quitó.",
@@ -162,8 +161,7 @@ export function penTextProps(raw: PenObj, w: Size | undefined, h: Size | undefin
   const ls = penNum(raw.letterSpacing, ctx);
   if (ls) out.letterSpacing = Math.min(MAX_LETTER_SPACING, Math.max(-MAX_LETTER_SPACING, ls));
   const align = penStr(raw.textAlign, ctx);
-  if (align === "center" || align === "right") out.textAlign = align;
-  else if (align === "justify") ctx.warn(PEN_TEXT_WARN.justify);
+  if (align === "center" || align === "right" || align === "justify") out.textAlign = align;
   const va = penStr(raw.textAlignVertical, ctx);
   if (va === "middle" || va === "bottom") out.verticalAlign = va;
   const under = penBool(raw.underline, ctx) === true, strike = penBool(raw.strikethrough, ctx) === true;

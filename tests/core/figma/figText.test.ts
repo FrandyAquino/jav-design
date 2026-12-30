@@ -69,13 +69,13 @@ test("letterSpacing en píxeles y en porcentaje del tamaño", () => {
   assert.equal(ls({ value: 0, units: "PERCENT" }), undefined);
 });
 
-test("alineación horizontal y vertical; justificado → izquierda con aviso", () => {
+test("alineación horizontal y vertical; también justificado, sin aviso", () => {
   assert.equal(run(text({ textAlignHorizontal: "CENTER" })).props.textAlign, "center");
   assert.equal(run(text({ textAlignHorizontal: "RIGHT" })).props.textAlign, "right");
   assert.equal(run(text({ textAlignHorizontal: "LEFT" })).props.textAlign, undefined);
   const j = run(text({ textAlignHorizontal: "JUSTIFIED" }));
-  assert.equal(j.props.textAlign, undefined);
-  assert.deepEqual(j.keys, ["justified"]);
+  assert.equal(j.props.textAlign, "justify");
+  assert.deepEqual(j.keys, []);
   assert.equal(run(text({ textAlignVertical: "CENTER" })).props.verticalAlign, "middle");
   assert.equal(run(text({ textAlignVertical: "BOTTOM" })).props.verticalAlign, "bottom");
   assert.equal(run(text({ textAlignVertical: "TOP" })).props.verticalAlign, undefined);
@@ -228,7 +228,7 @@ test("Warnings: tope de 20 avisos en la lista", () => {
   const keys: WarningKey[] = [
     "multiStyleText", "imageMissing", "imageBudget", "instanceDetached", "instanceEmpty", "booleanFlattened", "diamond",
     "unsupportedPaint", "lumaMask", "maskFailed", "gridLayout", "nodesCapped", "tooDeep", "pathTooComplex", "blend",
-    "strokeSides", "justified", "unreadable", "orphans", "transform", "fillsCapped", "textTrimmed",
+    "strokeSides", "unreadable", "orphans", "transform", "fillsCapped", "textTrimmed",
   ];
   const w = new Warnings();
   for (const k of keys) w.add(k, undefined, 2);

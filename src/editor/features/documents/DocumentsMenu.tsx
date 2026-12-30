@@ -70,7 +70,7 @@ export function DocumentsMenu() {
         align="left"
         role="menu"
         label="Documentos"
-        className="w-[260px] max-w-[calc(100vw-16px)]"
+        className="jav-documents-popover w-[260px] max-w-[calc(100vw-16px)]"
         trigger={() => (
           <button
             data-tip={currentName}
@@ -83,8 +83,9 @@ export function DocumentsMenu() {
         )}
       >
         {(close) => (
-          <div className="flex flex-col">
-            <div className="flex max-h-[min(360px,60vh)] flex-col overflow-y-auto">
+          <div className="flex min-h-0 flex-col">
+            {/* Solo se desplaza la lista: las acciones quedan siempre a la vista. */}
+            <div className="flex max-h-[min(360px,60vh)] flex-col overflow-y-auto" style={{ minHeight: Math.min(documents.length, 3) * 32 }}>
               {documents.map((d) => (
                 <button
                   key={d.id}

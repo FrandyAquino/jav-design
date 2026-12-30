@@ -8,6 +8,7 @@ import { MAX_OPS_PER_BATCH } from "../../core/operations/limits.ts";
 import type { Op } from "../../core/operations/ops.ts";
 import { checkPenTree, PEN_CONVERT_LIMITS } from "../../core/pen/penLimits.ts";
 import { BATCH_GUARD, BATCH_RESULT_GUARD, PEN_COMMIT } from "../api/batchGuard.ts";
+import { EDITOR_ORIGIN } from "../api/editorOrigin.ts";
 import type { Rpc } from "../api/rpc.ts";
 import { docText } from "../storage/docSerializer.ts";
 import type { DocStore } from "../storage/documents.ts";
@@ -82,6 +83,8 @@ export async function commitPenEdit(msg: PenEditMessage, agent: string, store: D
   const result = await rpc.batch({
     agent, docId, page, ops, intent: msg.type === "pen:paste" ? "Pegar de Pen" : "Imágenes de Pen",
     [PEN_COMMIT]: assertCurrent,
+    // Solo se llega aquí por el WebSocket del editor: una web copiada en Pen es un gesto de la persona (C12).
+    [EDITOR_ORIGIN]: true,
     [BATCH_GUARD]: before => {
       assertCurrent();
       const target = pageById(before, page);

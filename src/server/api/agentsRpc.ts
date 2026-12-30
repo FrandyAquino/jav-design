@@ -92,7 +92,7 @@ export function createAgentsRpc({ launcher, runner, bridge, enabled }: AgentsRpc
     });
     // Variantes (V9): origen obligatorio, eje `layout` por defecto, juez por defecto; `target` lo rechaza
     // `parseLaunchSpec` («Las variantes van siempre junto al original…»).
-    const variant = variants ? { sourceId: p.sourceId, axis: p.axis ?? "layout", judge: p.judge ?? true } : undefined;
+    const variant = variants ? { sourceId: p.sourceId, axis: p.axis ?? "layout", judge: p.judge ?? false } : undefined;
     return {
       mode: p.mode,
       task: p.task,

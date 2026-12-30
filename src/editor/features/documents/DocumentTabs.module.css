@@ -1,0 +1,13 @@
+/* Pestañas discretas en el hueco libre de la cabecera: se reparten el ancho y se recortan antes de empujar nada. */
+.tabs { display: flex; min-width: 0; flex: 1 1 0; align-items: center; gap: 4px; overflow: hidden; padding: 4px; }
+.tab { position: relative; display: flex; min-width: 0; max-width: 168px; flex: 0 1 auto; border-radius: 8px; background: color-mix(in srgb, var(--shell-ink) 4%, transparent); color: var(--shell-muted); transition: background var(--duration-fast, 120ms) var(--ease-standard, ease), color var(--duration-fast, 120ms) var(--ease-standard, ease); }
+.tab:hover, .tab:focus-within { background: color-mix(in srgb, var(--shell-ink) 9%, transparent); color: var(--shell-ink); }
+.name { min-width: 48px; height: 28px; overflow: hidden; padding: 0 24px 0 10px; border-radius: 8px; font-size: 12.5px; line-height: 28px; text-align: left; text-overflow: ellipsis; white-space: nowrap; outline-offset: -2px; }
+.name[aria-disabled] { opacity: .5; }
+.close { position: absolute; top: 4px; right: 3px; display: grid; width: 20px; height: 20px; place-items: center; border-radius: 6px; opacity: 0; outline-offset: -2px; }
+.tab:hover .close, .close:focus-visible { opacity: 1; }
+.close:hover { background: color-mix(in srgb, var(--shell-ink) 10%, transparent); }
+@media (hover: none) { .close { opacity: 1; } }
+@media (max-width: 1100px) { .tabs { display: none; } }
+@media (prefers-reduced-motion: reduce) { .tab { transition: none; } }
+:global(body[data-jav-motion="reduce"]) .tab { transition: none; }

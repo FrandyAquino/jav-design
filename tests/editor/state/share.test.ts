@@ -15,6 +15,7 @@ import {
   resetShareUiForTests,
   readShareAnalytics,
   setShareTransport,
+  sharesChanged,
   shareCreateBlocker,
   shareQuotaText,
   type ShareRequest,
@@ -163,4 +164,28 @@ test("analytics opt-in is explicit and late metrics cannot cross a document chan
   useEditor.setState({ docId: "different" });
   finish({ ok: true, analytics: { views: 1, frames: [{ name: "Cover", milliseconds: 1000 }] } });
   await assert.rejects(reading, /documento cambió/);
+});
+
+test("un cambio en otra ventana vuelve a leer la lista abierta de ese documento, y solo esa", async () => {
+  openShare(null);
+  await new Promise((r) => setTimeout(r, 0));
+  sharesChanged("otro");
+  assert.equal(calls.length, 1);
+  sharesChanged("landing");
+  assert.deepEqual(calls.map((c) => c.action), ["list", "list"]);
+});
+
+test("una revocación ajena durante una creación propia se lee al terminar, también si la creación falla", async () => {
+  openShare(null); await tick();
+  let fail!: (value: Record<string, unknown>) => void;
+  reply = () => new Promise((resolve) => { fail = resolve; });
+  const creating = createShare();
+  sharesChanged("landing");
+  assert.deepEqual(calls.map((c) => c.action), ["list", "create"]);
+  reply = async () => ({ ok: true, view: view([]) });
+  fail({ ok: false, error: "No" });
+  await creating; await tick();
+  assert.deepEqual(calls.map((c) => c.action), ["list", "create", "list"]);
+  assert.equal(getShareUi().view?.items.length, 0);
+  assert.equal(getShareUi().error, "No");
 });

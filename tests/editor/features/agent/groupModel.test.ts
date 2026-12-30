@@ -241,8 +241,8 @@ test("orquestador: «N de M» con agentes y «Revisando…» al final; no puntú
   assert.equal(leadOf(reviewing, "otro"), null);
 });
 
-test("orquestador: cuenta como trabajando para el tope y se nombra en Conversaciones", () => {
+test("coordinador: cuenta como trabajando para el tope y se nombra en Conversaciones", () => {
   assert.equal(runningGroupCount([lead({ status: "running" })]), 1);
-  assert.match(threadSubtitle(lead(), NOW), /^Orquestador · /);
+  assert.match(threadSubtitle(lead(), NOW), /^Coordinador · /);
   assert.match(threadSubtitle(thread("J", { judge: { groupId: "gabc", origin: "editor" } }), NOW), /^Crítico de variantes · /);
 });

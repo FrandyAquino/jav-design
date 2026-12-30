@@ -1,3 +1,4 @@
+import { focusEditor } from "../features/home/focusEditor.ts";
 import { DamagedProjectAnnouncer, DamagedProjectNotices } from "../features/documents/DamagedProjectNotice.tsx";
 import { useDocNotice } from "../state/docNotice.ts";
 import { configureMotionRenderer } from "../services/motionRenderer.ts";
@@ -7,24 +8,27 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react"
 import { Canvas } from "../features/canvas/Canvas.tsx";
 import { ContextMenu } from "../features/canvas/ContextMenu.tsx";
 import { ShortcutsDialog } from "./ShortcutsDialog.tsx";
-import { CommandPalette } from "../features/commands/CommandPalette.tsx";
 import { PasteConflictDialog } from "../features/libraries/PasteConflictDialog.tsx";
 import { CropSendDialog } from "../features/agent/CropSendDialog.tsx";
-import { GeneralSettingsDialog } from "../features/settings/GeneralSettingsDialog.tsx";
+import { GeneralSettings } from "../features/settings/GeneralSettings.tsx";
 import { HandoffConsentDialog } from "../features/handoff/HandoffConsentDialog.tsx";
 import { CaptureStage } from "../features/canvas/CaptureStage.tsx";
-import { CaptureViewSlot } from "../features/capture/CaptureViewSlot.tsx";
+import { CaptureView } from "../features/capture/CaptureGate.tsx";
 import { Inspector } from "../features/inspector/Inspector.tsx";
 import { PanelToggle } from "../ui/PanelToggle.tsx";
 import { LayersPanel } from "../features/layers/LayersPanel.tsx";
 import { Toolbar } from "../features/canvas/Toolbar.tsx";
 import { useAgentNotifications } from "../features/agent/useAgentNotifications.ts";
 import { TooltipLayer } from "../ui/Tooltip.tsx";
+import { ErrorBoundary } from "../ui/ErrorBoundary.tsx";
+import { isMissingChunk, renderFailure } from "../lib/renderFailure.ts";
 import { ToastLayer } from "../ui/Toast.tsx";
 import { TopBar } from "./TopBar.tsx";
 import { useClipboard } from "./useClipboard.ts";
 import { useShortcuts } from "./useShortcuts.ts";
 import { publishSelection, showError } from "../services/net.ts";
+import { closeGeneralSettings } from "../state/editorPreferences.ts";
+import { stopPresentation } from "../state/presentation.ts";
 import { useEditor } from "../state/store.ts";
 import { onImportNotice } from "../state/importFiles.ts";
 import { onFigmaPasteNotice } from "../state/importFig.ts";
@@ -36,17 +40,28 @@ import { isDocumentId } from "../../core/model/documentName.ts";
 // Presentar se carga al usarlo: no entra en el bundle inicial (topes de spec 033 · D5).
 const Presenter = lazy(() => import("../features/slides/Presenter.tsx").then((m) => ({ default: m.Presenter })));
 const AudienceWindow = lazy(() => import("../features/slides/AudienceWindow.tsx"));
+const loadPalette = () => import("../features/commands/CommandPalette.tsx");
+const CommandPalette = lazy(() => loadPalette().then((m) => ({ default: m.CommandPalette })));
 const Home = lazy(() => import("../features/home/Home.tsx"));
+const AgentBubbles = lazy(() => import("../features/agent/AgentBubbles.tsx"));
 
-/** Permite forzar el aviso de error desde fuera (capturas de ui-shots): window.dispatchEvent(new CustomEvent("jav:error", { detail })). */
+/** Aviso de error pedido por evento (`ui/ErrorBoundary.tsx`, capturas de ui-shots): window.dispatchEvent(new CustomEvent("jav:error", { detail })). */
 function useErrorEvent() {
   useEffect(() => {
     const onError = (e: Event) => {
       const detail = (e as CustomEvent<unknown>).detail;
       if (typeof detail === "string" && detail) showError(detail);
     };
+    // Funciones que se cargan al usarlas (`import()` fuera de `lazy`): sin esto el botón no hacía nada.
+    const onRejection = (e: PromiseRejectionEvent) => {
+      if (isMissingChunk(e.reason)) showError(renderFailure(e.reason, "esta función").hint);
+    };
     window.addEventListener("jav:error", onError);
-    return () => window.removeEventListener("jav:error", onError);
+    window.addEventListener("unhandledrejection", onRejection);
+    return () => {
+      window.removeEventListener("jav:error", onError);
+      window.removeEventListener("unhandledrejection", onRejection);
+    };
   }, []);
 }
 
@@ -71,10 +86,16 @@ export function App() {
   );
   const homeOpen = view !== "editor";
   const editorMounted = view !== "initial-home";
+  // Burbujas de agentes: el módulo solo se carga la primera vez que algún agente trabaja, y luego se queda.
+  const agentRunning = useEditor((s) => { for (const id in s.threads) if (s.threads[id]!.status === "running") return true; return false; });
+  const [agentsSeen, setAgentsSeen] = useState(false);
+  useEffect(() => { if (agentRunning) setAgentsSeen(true); }, [agentRunning]);
   const homeVisible = useRef(homeOpen);
   homeVisible.current = homeOpen;
   const requestedEditor = useRef<string | null>(null);
   const navigationTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** Volver antes de que Inicio llegue a montarse: su limpieza no puede devolver el foco. */
+  const leaveHome = () => { closeHome(); requestAnimationFrame(() => focusEditor(true)); };
   const closeHome = useCallback(() => {
     requestedEditor.current = null;
     clearTimeout(navigationTimer.current);
@@ -136,6 +157,10 @@ export function App() {
   const connected = useEditor((s) => s.connected);
   const hasDocument = useEditor((s) => s.doc !== null);
   const presenting = useEditor((s) => s.presenting !== null);
+  const menuOpen = useEditor((s) => s.contextMenu !== null);
+  const paletteOpen = useEditor((s) => s.commandsOpen);
+  // En reposo, para que ⌘K abra al momento.
+  useEffect(() => { if (!editorMounted) return; const timer = setTimeout(() => void loadPalette().catch(() => {}), 1500); return () => clearTimeout(timer); }, [editorMounted]);
 
   // El servidor guarda la selección para que los agentes sepan qué estás mirando.
   useEffect(() => {
@@ -156,7 +181,7 @@ export function App() {
       onPaste={(event) => { if (homeOpen) event.stopPropagation(); }}
     >
     <div inert={homeOpen} className="jav-shell flex h-dvh flex-col">
-      {editorMounted && <TopBar homeOpen={homeOpen} onHome={openHome} />}
+      {editorMounted && <ErrorBoundary part="la cabecera" className="h-14 shrink-0 !flex-row !p-0"><TopBar homeOpen={homeOpen} onHome={openHome} /></ErrorBoundary>}
       {/* #24: en el flujo, entre la barra y el lienzo: empuja el contenido en vez de tapar herramientas o avisos. */}
       {editorMounted && !homeOpen && !isIdeCanvas() && hasDamagedNotice && (
         <div data-testid="damaged-project-strip" className="flex max-h-[40dvh] shrink-0 flex-col items-center gap-2 overflow-y-auto px-3 pt-2">
@@ -165,17 +190,18 @@ export function App() {
       )}
       <div className="jav-stage">
       <div className="jav-canvas-card">
-        {editorMounted && <LayersPanel />}
+        {editorMounted && <ErrorBoundary part="el panel izquierdo" className="w-60 shrink-0"><LayersPanel /></ErrorBoundary>}
         {/* Capa de composición propia y contenida: sin esto, cualquier fotograma del chrome (un hover, un borde que se
             arrastra) vuelve a recorrer en la pintura todos los nodos del lienzo (`scripts/perf/panel-probe.ts --micro`). */}
         <main className="jav-canvas-main relative isolate min-w-0 flex-1 contain-strict will-change-transform"
           data-jav-capture-only={!editorMounted && hasDocument ? "" : undefined}>
-          {editorMounted && <Canvas />}
+          {editorMounted && <ErrorBoundary part="el lienzo" className="absolute inset-0"><Canvas /></ErrorBoundary>}
           {/* El puente puede recibir una captura explícita antes de abrir el editor. */}
-          <CaptureStage />
+          <ErrorBoundary part="la captura" fallback={null}><CaptureStage /></ErrorBoundary>
           {editorMounted && <>
             <Toolbar />
             <PanelToggle side="right" restore floating className="absolute top-3.5 right-3.5 z-40" />
+            {agentsSeen && <ErrorBoundary part="los agentes" fallback={null}><Suspense fallback={null}><AgentBubbles /></Suspense></ErrorBoundary>}
           </>}
           <ToastLayer />
           <ImportAnnouncer />
@@ -192,6 +218,7 @@ export function App() {
           {error && (
             <div
               role="alert"
+              data-jav-chrome=""
               className={`absolute left-1/2 z-30 flex max-w-[min(560px,calc(100%-24px))] -translate-x-1/2 items-start gap-2 rounded-lg border border-danger/40 bg-panel py-2 pr-1.5 pl-3 text-[12px] text-fg shadow-xl ${!connected && hasDocument ? "top-11" : "top-3"}`}
             >
               <p className="min-w-0 flex-1 py-0.5 break-words">
@@ -217,30 +244,32 @@ export function App() {
           )}
         </main>
         {/* Spec 066 · F4-T7: vista integrada del navegador de captura (escritorio), a la derecha del lienzo. */}
-        {editorMounted && <CaptureViewSlot />}
-        {editorMounted && <Inspector />}
+        {editorMounted && <CaptureView />}
+        {editorMounted && <ErrorBoundary part="el panel derecho" className="w-72 shrink-0"><Inspector /></ErrorBoundary>}
       </div>
       </div>
-      <ContextMenu />
+      <ErrorBoundary part="el menú" toast resetKey={menuOpen} onError={() => useEditor.setState({ contextMenu: null })}><ContextMenu /></ErrorBoundary>
       <ShortcutsDialog />
-      <CommandPalette />
+      <ErrorBoundary part="la paleta de comandos" toast resetKey={paletteOpen} onError={() => useEditor.setState({ commandsOpen: false })}>{paletteOpen && <Suspense fallback={null}><CommandPalette /></Suspense>}</ErrorBoundary>
       <PasteConflictDialog />
       <CropSendDialog />
-      <GeneralSettingsDialog />
+      <ErrorBoundary part="los ajustes" toast onError={closeGeneralSettings}><GeneralSettings /></ErrorBoundary>
       <HandoffConsentDialog />
       <TooltipLayer />
       {presenting && (
-        <Suspense fallback={null}>
-          <Presenter />
-          <AudienceWindow />
-        </Suspense>
+        <ErrorBoundary part="la presentación" exit={{ label: "Salir de la presentación", run: stopPresentation }} className="fixed inset-0 z-50 bg-canvas">
+          <Suspense fallback={null}>
+            <Presenter />
+            <AudienceWindow />
+          </Suspense>
+        </ErrorBoundary>
       )}
     </div>
-    {homeOpen && <Suspense fallback={
-      <div role="dialog" aria-modal="true" aria-label="Inicio" tabIndex={-1} ref={(element) => element?.focus()} onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); closeHome(); } }} className="fixed inset-0 z-40 grid place-items-center bg-canvas text-fg">
-        <div className="flex flex-col items-center gap-4"><p role="status" className="text-[13px] text-muted">Abriendo Inicio…</p><button className="jav-action rounded px-3 py-2 text-[12px]" onClick={closeHome}>Volver al editor</button></div>
+    {homeOpen && <ErrorBoundary part="Inicio" className="fixed inset-0 z-40 bg-canvas"><Suspense fallback={
+      <div role="dialog" aria-modal="true" aria-label="Inicio" tabIndex={-1} ref={(element) => element?.focus()} onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); leaveHome(); } }} className="fixed inset-0 z-40 grid place-items-center bg-canvas text-fg">
+        <div className="flex flex-col items-center gap-4"><p role="status" className="text-[13px] text-muted">Abriendo Inicio…</p><button className="jav-action rounded px-3 py-2 text-[12px]" onClick={leaveHome}>Volver al editor</button></div>
       </div>
-    }><Home onClose={closeHome} onOpenLibraries={openLibraries} /></Suspense>}
+    }><Home onClose={closeHome} onOpenLibraries={openLibraries} /></Suspense></ErrorBoundary>}
     {/* #24: fuera del editor inerte y por encima de Inicio; uno solo para Inicio y el editor. */}
     {!isIdeCanvas() && <>
       <DamagedProjectAnnouncer />

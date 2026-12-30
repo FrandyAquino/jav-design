@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   MotionSchema,
+  insertedKeyframe,
   motionValue,
   evaluateMotion,
 } from "../../../src/core/model/motion.ts";
@@ -250,4 +251,12 @@ test('motion: removing the last timeline does not bypass validation when motion 
   assert.deepEqual(locate(applyOps(cleared, [{ op: 'update', id: 'root', props: { motion: timeline() } }]).doc, 'root')!.node.motion, timeline());
   assert.throws(() => applyOps(cleared, [{ op: 'update', id: 'child', props: { motion: timeline() } }]), /motion: timeline/);
   assert.throws(() => applyOps(cleared, [{ op: 'update', id: 'root', props: { motion: { ...timeline(), tracks: [{ ...timeline().tracks[0], nodeId: 'missing' }] } } }]), /motion: destino/);
+});
+
+test("un keyframe en medio de un tramo parado lo deja parado hasta el siguiente", () => {
+  const track = { nodeId: "a", property: "x" as const, keyframes: [{ timeMs: 0, value: 0, easing: "hold" as const }, { timeMs: 1000, value: 100, easing: "linear" as const }] };
+  const k = insertedKeyframe(track, 500);
+  assert.deepEqual(k, { timeMs: 500, value: 0, easing: "hold" });
+  const next = { ...track, keyframes: [track.keyframes[0]!, k, track.keyframes[1]!] };
+  for (const t of [250, 500, 750, 999, 1000]) assert.equal(motionValue(next, t), motionValue(track, t));
 });

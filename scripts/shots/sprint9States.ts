@@ -1,3 +1,4 @@
+import { clickHeaderAction } from "./headerActions.ts";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 /** Solo mediante ui-shots --blank-docs: servidor, documentos y Chrome privados. */
@@ -32,16 +33,16 @@ export function statesSprint9States(ctx:S8Ctx):Record<string,S8State> {
    const name='states-editor-player',docId=await seed(p);
    await p.tab('Diseño');await p.click('[data-layer-id="states-set"]');await p.wait(350);
    await p.clickText('Configurar estados');
-   for(const state of ['Hover','Pressed','Focus'])await select(p,`${state} · Estado`,state.toLowerCase());
-   await p.eval(`document.querySelector('select[aria-label="Focus · Estado"]').scrollIntoView({block:'center'})`);
+   for(const [label,state] of [['Al pasar','hover'],['Al pulsar','pressed'],['Con foco','focus']])await select(p,`${label} · Estado`,state!);
+   await p.eval(`document.querySelector('select[aria-label="Con foco · Estado"]').scrollIntoView({block:'center'})`);
    await p.eval(`document.querySelector('[role="separator"][aria-label="Ancho del panel derecho"]').focus()`);await p.key('Home','Home',36);await p.wait(80);
-   expect(name,await p.eval<boolean>(`(()=>{const panel=document.querySelector('aside[aria-label="Panel derecho"]'),selects=[...panel.querySelectorAll('select')];return Math.round(panel.getBoundingClientRect().width)===320&&selects.every(s=>s.getBoundingClientRect().right<=panel.getBoundingClientRect().right)})()`),'selectores caben en panel 320 px');
+   expect(name,await p.eval<boolean>(`(()=>{const panel=document.querySelector('aside[aria-label="Panel derecho"]'),selects=[...panel.querySelectorAll('select')];return Math.round(panel.getBoundingClientRect().width)===330&&selects.every(s=>s.getBoundingClientRect().right<=panel.getBoundingClientRect().right)})()`),'selectores caben en panel 320 px');
    await shotAs(p,'states-inspector-draft');await p.clickText('Guardar estados');await p.wait(300);
    const read=await rpc<{nodes:{variantSet:{states:unknown}}[]}>('getNodes',{docId,ids:['states-set'],depth:0});
    expect(name,!!read.nodes[0]?.variantSet?.states,'UI guarda mapping por WS/batch');
    await rpc('setPrototypeLinks',{docId,id:'states-one',links:[{trigger:'click',action:'overlay',targetId:'states-overlay'}]});await p.wait(200);
    const saved=await rpc<{nodes:unknown[]}>('getNodes',{docId,depth:20});writeFileSync(join(ctx.out,'states-fixture.jav'),JSON.stringify({format:'jav',version:2,name:'Estados QA privado',variables:{},pages:[{id:'qa',name:'QA',children:saved.nodes}]}));
-   await p.click('[data-layer-id="states-screen"]');await p.clickText('Jugar prototipo');await p.wait(350);await p.move(2,2);
+   await p.click('[data-layer-id="states-screen"]');await clickHeaderAction(p,'Diseñar','Reproducir prototipo');await p.wait(350);await p.move(2,2);
    expect(name,await p.eval<boolean>(`document.activeElement?.dataset.javId==='states-one'`) && await color(p,'states-one')===focus,'el foco inicial pinta Focus antes de otra interacción');
    await shotAs(p,'states-initial-focus');
    // El foco en la barra deja una base limpia antes de enfocar componentes explícitamente.
@@ -96,7 +97,7 @@ export function statesSprint9States(ctx:S8Ctx):Record<string,S8State> {
    await rpc('setPrototypeLinks',{docId,id:'states-one',links:[{trigger:'click',action:'navigate',targetId:'states-overlay'}]});await p.wait(200);
    await p.tab('Diseño');await p.click('[data-layer-id="states-set"]');await p.wait(200);
    expect(name,await p.eval<boolean>(`document.body.textContent.includes('Configuración incompleta')`),'inspector avisa combinación ausente');await shotAs(p,'states-incomplete');
-   await p.click('[data-layer-id="states-screen"]');await p.clickText('Jugar prototipo');await p.wait(200);await p.move(3,3);await p.eval(`document.querySelector('${PLAYER} button').focus()`);await ctx.takeOps(p);
+   await p.click('[data-layer-id="states-screen"]');await clickHeaderAction(p,'Diseñar','Reproducir prototipo');await p.wait(200);await p.move(3,3);await p.eval(`document.querySelector('${PLAYER} button').focus()`);await ctx.takeOps(p);
    await p.hover(el('states-two'));await p.wait(70);expect(name,await color(p,'states-two')===base,'combinación ausente conserva base sin cambiar tamaño');await p.move(3,3);
    await p.eval(`(()=>{const e=document.querySelector(${JSON.stringify(el('states-two'))});e.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'touch',pointerId:8,isPrimary:true}));})()`);await p.wait(50);expect(name,await color(p,'states-two')===base,'touch simulado no activa hover');
    await p.eval(`(()=>{const e=document.querySelector(${JSON.stringify(el('states-two'))});e.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch',pointerId:8,isPrimary:true,button:0}));})()`);await p.wait(50);expect(name,await color(p,'states-two')===pressed,'touch simulado pressed');
@@ -120,7 +121,7 @@ export function statesSprint9States(ctx:S8Ctx):Record<string,S8State> {
    const name='states-focus-replacement',docId=await seed(p);
    const read=await rpc<{nodes:{variantSet:unknown}[]}>('getNodes',{docId,ids:['states-set'],depth:0});
    await rpc('batch',{docId,ops:[{op:'update',id:'states-set',props:{variantSet:{...read.nodes[0].variantSet as object,states:{focus:{state:'focus'},pressed:{state:'pressed'}}}}},{op:'replace',id:'states-lg-focus',node:{id:'states-lg-focus',type:'icon',reusable:true,variant:{size:'lg',state:'focus'},width:240,height:80,fill:'#7c3aed',icon:'circle'}}]});await p.wait(180);
-   await p.tab('Diseño');await p.click('[data-layer-id="states-screen"]');await p.clickText('Jugar prototipo');await p.wait(200);await ctx.takeOps(p);
+   await p.tab('Diseño');await p.click('[data-layer-id="states-screen"]');await clickHeaderAction(p,'Diseñar','Reproducir prototipo');await p.wait(200);await ctx.takeOps(p);
    await p.eval(`window.__statesFocusEvents=[];for(const t of ['focusin','focusout','keydown','keyup'])document.addEventListener(t,e=>window.__statesFocusEvents.push({type:e.type,target:e.target?.dataset?.javId,kind:e.target?.dataset?.javType,related:e.relatedTarget?.dataset?.javId,key:e.key}),true);document.querySelector(${JSON.stringify(el('states-two'))}).focus()`);await p.wait(100);
    expect(name,await p.eval<boolean>(`document.activeElement?.dataset.javId==='states-two'&&document.activeElement.dataset.javType==='icon'`),'focus permanece en variante icon real');
    await p.send('Input.dispatchKeyEvent',{type:'keyDown',key:' ',code:'Space',windowsVirtualKeyCode:32});await p.wait(100);
@@ -134,7 +135,7 @@ export function statesSprint9States(ctx:S8Ctx):Record<string,S8State> {
    const name='states-slot-links',docId=await seed(p);
    const read=await rpc<{nodes:{variantSet:unknown}[]}>('getNodes',{docId,ids:['states-set'],depth:0});
    await rpc('batch',{docId,ops:[{op:'update',id:'states-set',props:{variantSet:{...read.nodes[0].variantSet as object,states:{hover:{state:'hover'},pressed:{state:'pressed'},focus:{state:'focus'}}}}},...['base','hover','pressed','focus'].map(state=>({op:'insert',parent:`states-lg-${state}`,node:{id:`slot-${state}`,name:'Slot',type:'frame',slot:{},x:10,y:50,width:200,height:25}})),{op:'insert',parent:'states-two/slot-base',node:{id:'slot-link',name:'Enlace propio',type:'text',text:'Abrir overlay desde slot',prototype:[{trigger:'click',action:'overlay',targetId:'states-overlay'}],fill:'#ffffff'}}]});await p.wait(200);
-   await p.tab('Diseño');await p.click('[data-layer-id="states-screen"]');await p.clickText('Jugar prototipo');await p.wait(250);await ctx.takeOps(p);
+   await p.tab('Diseño');await p.click('[data-layer-id="states-screen"]');await clickHeaderAction(p,'Diseñar','Reproducir prototipo');await p.wait(250);await ctx.takeOps(p);
    await p.click(`${ACTIVE} [data-prototype-source="slot-link"]`);await p.wait(100);
    expect(name,await p.eval<boolean>(`!!document.querySelector(${JSON.stringify(el('states-overlay'))})`),'slot navega con su enlace propio tras cambiar variante hover');
    await p.clickText('Volver');await p.wait(80);await p.move(3,3);await p.eval(`document.querySelector('${ACTIVE} [data-prototype-source="slot-link"]').focus()`);await p.key('Enter','Enter',13);await p.wait(80);
@@ -142,11 +143,11 @@ export function statesSprint9States(ctx:S8Ctx):Record<string,S8State> {
    expect(name,(await ctx.takeOps(p)).length===0,'enlaces de slots sin ops');
   }},
   'states-draft-conflict':{about:'Concurrent mapping edit preserves draft and server data',timeout:60000,run:async p=>{
-   const name='states-draft-conflict',docId=await seed(p);await p.tab('Diseño');await p.click('[data-layer-id="states-set"]');await p.wait(300);await p.clickText('Configurar estados');await select(p,'Hover · Estado','hover');
+   const name='states-draft-conflict',docId=await seed(p);await p.tab('Diseño');await p.click('[data-layer-id="states-set"]');await p.wait(300);await p.clickText('Configurar estados');await select(p,'Al pasar · Estado','hover');
    const def={axes:[{id:'size',name:'Tamaño',values:['sm','lg']},{id:'state',name:'Estado',values:['base','hover','pressed','focus']}],states:{focus:{state:'focus'}}};
    await rpc('batch',{docId,ops:[{op:'update',id:'states-set',props:{variantSet:def}}]});await p.wait(180);await ctx.takeOps(p);await p.clickText('Guardar estados');await p.wait(120);
    expect(name,(await ctx.takeOps(p)).length===0,'borrador obsoleto no emite ops');
-   expect(name,await p.eval<boolean>(`document.body.textContent.includes('Los estados cambiaron mientras editabas')&&!!document.querySelector('select[aria-label="Hover · Estado"]')`),'avisa y conserva borrador');await shotAs(p,name);
+   expect(name,await p.eval<boolean>(`document.body.textContent.includes('Los estados cambiaron mientras editabas')&&!!document.querySelector('select[aria-label="Al pasar · Estado"]')`),'avisa y conserva borrador');await shotAs(p,name);
   }},
  };
 }

@@ -42,12 +42,20 @@ export function webUserAgent(kind: "desktop" | "mobile", chromeVersion: string):
 
 /** Escala de presentación de la vista integrada, independiente del viewport CSS capturado. */
 export const PREVIEW_ZOOMS = [50, 75, 100, "fit"] as const;
-export type PreviewZoom = typeof PREVIEW_ZOOMS[number];
-export const isPreviewZoom = (value: unknown): value is PreviewZoom => PREVIEW_ZOOMS.some(mode => mode === value);
+/**
+ * Modos de escala: los del menú del lateral y `frame`, el del frame web vivo del lienzo. En `frame` el ancho lógico es
+ * siempre el del dispositivo y la escala la del rectángulo del frame en pantalla (sigue al zoom del lienzo en los dos
+ * sentidos, entre `FRAME_SCALE_MIN` y `FRAME_SCALE_MAX`).
+ */
+export const PREVIEW_MODES = [...PREVIEW_ZOOMS, "frame"] as const;
+export type PreviewZoom = typeof PREVIEW_MODES[number];
+export const isPreviewZoom = (value: unknown): value is PreviewZoom => PREVIEW_MODES.some(mode => mode === value);
+export const FRAME_SCALE_MIN = 0.05;
+export const FRAME_SCALE_MAX = 4;
 export interface PreviewSettings { mode: PreviewZoom; scale: number; width: number }
 export function previewSettingsOf(raw: unknown): PreviewSettings | undefined {
   if (!raw || typeof raw !== "object") return;
   const { mode, scale, width } = raw as Partial<PreviewSettings>;
-  if (isPreviewZoom(mode) && typeof scale === "number" && Number.isFinite(scale) && scale > 0 && scale <= 1 &&
+  if (isPreviewZoom(mode) && typeof scale === "number" && Number.isFinite(scale) && scale > 0 && scale <= (mode === "frame" ? FRAME_SCALE_MAX : 1) &&
       typeof width === "number" && Number.isInteger(width) && width > 0 && width <= 100_000) return { mode, scale, width };
 }

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { JavDocument, JavNode } from "../../../../src/core/model/types.ts";
 import { EMPTY_LAYER_QUERY, filterLayers } from "../../../../src/editor/features/layers/layerFilter.ts";
 import { visibleRows } from "../../../../src/editor/features/layers/layerTreeModel.ts";
-import { flattenLayers, navAction, OVERSCAN, revealScrollTop, ROW_HEIGHT, TREE_PAD, treeHeight, windowRange } from "../../../../src/editor/features/layers/layerWindow.ts";
+import { flattenLayers, INDENT, indentStep, navAction, OVERSCAN, revealScrollTop, ROW_HEIGHT, TREE_PAD, ROW_RESERVE, treeHeight, windowRange } from "../../../../src/editor/features/layers/layerWindow.ts";
 import { slotRowMeta } from "../../../../src/editor/features/layers/slotLayers.ts";
 import { childPropNames, variantChips } from "../../../../src/editor/features/layers/variantLayers.ts";
 
@@ -105,6 +105,15 @@ test("50 000 filas: aplanar es lineal y la ventana monta decenas, no miles", () 
   assert.ok(ms < 1000, `aplanar 50k filas tardó ${ms} ms`);
   const r = windowRange(rows.length, 20_000 * ROW_HEIGHT, 800);
   assert.ok(r.end - r.start < 60);
+});
+
+test("indentStep reparte el ancho libre entre los niveles desplegados y nunca divide por cero", () => {
+  assert.equal(indentStep([]), `min(${INDENT}px, max(0px, 100cqw - ${ROW_RESERVE}px) / 1)`);
+  const chain = (depth: number): JavNode => ({ id: `n${depth}`, type: "frame", name: "Frame", ...(depth < 12 ? { children: [chain(depth + 1)] } : {}) });
+  const all = Object.fromEntries(Array.from({ length: 13 }, (_, i) => [`n${i}`, true]));
+  assert.match(indentStep(flattenLayers(null, [chain(0)], all, null)), /\/ 12\)$/);
+  // Lo plegado no estrecha la sangría de lo que se ve.
+  assert.match(indentStep(flattenLayers(null, [chain(0)], { ...all, n3: false }, null)), /\/ 3\)$/);
 });
 
 test("countLayers cuenta todas las capas, también las plegadas, sin recursión", async () => {

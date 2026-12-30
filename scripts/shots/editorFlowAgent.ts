@@ -120,11 +120,8 @@ async function openMenu(ctx: S8Ctx, state: string, p: S8Page, selector: string) 
 const MENUS: Record<string, { about: string; trigger: string; threads?: boolean }> = {
   conversaciones: { about: "Estado 10 · Menú · Conversaciones (Cbgw7)", trigger: 'button[aria-label="Cambiar de conversación"]', threads: true },
   modelo: { about: "Estado 10 · Menú · Modelo (Zs0zE)", trigger: "[data-jav-model-trigger]" },
-  esfuerzo: { about: "Estado 10 · Menú · Esfuerzo (CfnnT)", trigger: 'button[aria-label^="Esfuerzo:"]' },
-  adjuntar: { about: "Estado 10 · Menú · Adjuntar (ffGYh)", trigger: 'button[aria-label="Contexto y sugerencias"]' },
-  modo: { about: "Estado 10 · Menú · Modo de trabajo (i6rt2P)", trigger: 'button[aria-label^="Rol:"]' },
+  adjuntar: { about: "Estado 10 · Menú · Adjuntar (ffGYh)", trigger: 'button[aria-label="Adjuntar y opciones"]' },
   agentes: { about: "Estado 10 · Menú · Agentes (Z9cMvY)", trigger: 'button[aria-label^="Ejecución"]' },
-  opciones: { about: "Estado 10 · Menú · Opciones (vHb7x)", trigger: 'button[aria-label="Opciones del mensaje"]' },
 };
 
 /** Siete cambios de la persona como en PdWRo: crear, mover, pegar de Pen, borrar, mover y dos bordes. */
@@ -150,7 +147,7 @@ export function statesEditorFlowAgent(ctx: S8Ctx): Record<string, S8State> {
       about: `Pen ha4WG · Estado 5 (${tone}): pestaña Agente vacía con «div» como contexto, ideas y compositor`,
       run: async (p) => {
         await agentScene(ctx, p, theme);
-        ctx.expect(`editor-flow-agent-${theme}`, await p.eval<boolean>(`!!document.querySelector('.jav-chat-logo') && document.querySelectorAll('.jav-chat-suggestion').length === 3`), "hero y tres ideas para la selección");
+        ctx.expect(`editor-flow-agent-${theme}`, await p.eval<boolean>(`!!document.querySelector('.jav-chat-logo') && document.querySelectorAll('.jav-chat-suggestion').length === 4`), "hero y cuatro ideas para la selección");
         await measure(ctx, p, `editor-flow-agent-${theme}`);
       },
     };
@@ -167,7 +164,9 @@ export function statesEditorFlowAgent(ctx: S8Ctx): Record<string, S8State> {
         await selectHeaderDiv(p);
         await p.tab("Agente");
         await p.wait(200);
-        await p.click('button[aria-label="Ver actividad del documento"]');
+        await p.click('button[aria-label="Más opciones del chat"]');
+        await p.wait(250);
+        await p.click('[aria-label="Ver actividad del documento"]');
         await p.wait(400);
         await setTheme(p, theme);
         const name = `editor-flow-activity-${theme}`;

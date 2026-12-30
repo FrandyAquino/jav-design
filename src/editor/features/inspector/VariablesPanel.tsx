@@ -1,3 +1,4 @@
+import { pickerHex } from "../../lib/color.ts";
 import { ChevronsUpDown, Columns2, Layers, Plus, Search, SunMoon, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { aliasProblem, aliasTarget, MAX_AXES, type VariablesPatch } from "../../../core/model/themes.ts";
@@ -37,6 +38,7 @@ const sendPatch = (patch: VariablesPatch) => setVariables(patch.variables, patch
 
 export function VariablesPanel() {
   const doc = useEditor((s) => s.doc);
+  const docId = useEditor((s) => s.docId);
   const [query, setQuery] = useState("");
   // Prefijo con el que abre «Nueva variable» (`null`: cerrado). El «+» de la cabecera lo abre dentro de la colección.
   const [adding, setAdding] = useState<string | null>(null);
@@ -119,14 +121,17 @@ export function VariablesPanel() {
         )}
       </label>
 
-      <div className="jav-vars-cols" aria-hidden>
-        <span>Nombre</span>
-        <span>Escala</span>
-        <span>Valor · Base</span>
-      </div>
+      {/* Las tablas por modo llevan su propia cabecera. */}
+      {loose.length > 0 && (
+        <div className="jav-vars-cols" aria-hidden>
+          <span>Nombre</span>
+          <span>Escala</span>
+          <span>Valor · Base</span>
+        </div>
+      )}
 
       <div className="jav-vars-list">
-        {adding !== null && <NewVariable key={adding} doc={doc} prefix={adding} onDone={() => setAdding(null)} />}
+        {adding !== null && <NewVariable key={`${docId}/${adding}`} doc={doc} prefix={adding} onDone={() => setAdding(null)} />}
 
         {shown.length === 0 && (
           <p className="jav-vars-empty">{q ? `Nada coincide con «${query}».` : "Este documento no tiene variables todavía."}</p>
@@ -172,7 +177,7 @@ function CollectionMenu({ label, count, collections, active, total, onPick }: {
       label="Colección"
       className="min-w-[220px]"
       trigger={() => (
-        <button type="button" className="jav-raised jav-vars-collection" aria-label={`Colección: ${label}, ${count} variables`}>
+        <button type="button" className="jav-raised jav-vars-collection" aria-label={`Colección: ${label}, ${count} ${count === 1 ? "variable" : "variables"}`}>
           <Layers size={13} aria-hidden className="jav-vars-collection-icon" />
           <span className="jav-vars-collection-name">{label}</span>
           <span className="jav-vars-collection-count">{count}</span>
@@ -277,7 +282,8 @@ function NewVariable({ doc, prefix, onDone }: { doc: JavDocument; prefix: string
 
   const add = () => {
     if (!canAdd || !("value" in parsed)) return;
-    setVariables({ [clean]: { type, value: parsed.value, ...(axis ? { axis: axis.id } : {}) } });
+    // Sin conexión el formulario se queda abierto con lo escrito.
+    if (!setVariables({ [clean]: { type, value: parsed.value, ...(axis ? { axis: axis.id } : {}) } })) return;
     onDone();
   };
 
@@ -329,7 +335,7 @@ function NewVariable({ doc, prefix, onDone }: { doc: JavDocument; prefix: string
       <div className="flex items-center gap-2">
         {type === "color" && (
           <label className="relative size-8 shrink-0 cursor-pointer overflow-hidden rounded-lg border border-line has-[:focus-visible]:outline-focus" style={{ background: HEX_RE.test(value) ? value : "transparent" }}>
-            <input type="color" aria-label="Elegir color" className="absolute inset-0 cursor-pointer opacity-0" value={/^#[0-9a-f]{6}$/i.test(value) ? value : "#5b4bff"} onChange={(e) => setValue(e.target.value.toUpperCase())} />
+            <input type="color" aria-label="Elegir color" className="absolute inset-0 cursor-pointer opacity-0" value={pickerHex(value) ?? "#5b4bff"} onChange={(e) => setValue(e.target.value.toUpperCase())} />
           </label>
         )}
         <input

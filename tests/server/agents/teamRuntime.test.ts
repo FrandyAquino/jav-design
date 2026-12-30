@@ -1448,3 +1448,35 @@ test("una corrección sin plan válido conserva la ronda de las tareas anteriore
     await f.cleanup();
   }
 });
+
+test("C12: revertir un equipo no repone la dirección de un frame web salvo que lo pida la persona en el editor", async () => {
+  const { createTeamsRpc } = await import("../../../src/server/api/teamsRpc.ts");
+  const { EDITOR_ORIGIN } = await import("../../../src/server/api/editorOrigin.ts");
+  const { WEB_FRAME_AGENT_MESSAGE } = await import("../../../src/core/model/webFrame.ts");
+  const f = await fixture();
+  const { docId } = f.target;
+  const web = { url: "https://ejemplo.test/", device: "desktop" as const };
+  const webOf = async () => locate(await f.store.get(docId), "a")!.node.web;
+  const reply = f.runner.reply;
+  f.runner.reply = async (prompt, t) => {
+    const res = (await reply(prompt, t)) as { ops?: { id: string; props: Record<string, unknown> }[] };
+    for (const op of res.ops ?? []) if (op.id === "a") op.props.web = null;
+    return res;
+  };
+  try {
+    await f.store.commit(docId, applyOps(await f.store.get(docId), [{ op: "update", id: "a", props: { web } }]).doc, { agent: "Tú", summary: "Web", nodeIds: ["a"] });
+    const launched = await f.runtime.launch({ objective: "Quitar la web", target: f.target });
+    const end = await f.runtime.settled(launched.id);
+    assert.equal(end.phase, "completed", end.error ?? "");
+    assert.equal(await webOf(), undefined);
+    const api = createTeamsRpc({ teams: f.runtime, store: f.store, runner: { isChatAgent: () => false }, bridge: { connected: () => true }, enabled: true });
+    const p = { teamId: end.id, expectedGeneration: end.generation };
+    for (const agent of ["Codex", "Tú"]) await assert.rejects(api.teamRevert({ ...p, agent }), { message: WEB_FRAME_AGENT_MESSAGE });
+    assert.equal(await webOf(), undefined, "sin commit");
+    assert.equal((await f.storage.load())[0].intent, undefined, "sin intención pendiente");
+    await api.teamRevert({ ...p, agent: "Tú", [EDITOR_ORIGIN]: true } as Parameters<typeof api.teamRevert>[0]);
+    assert.deepEqual(await webOf(), web);
+  } finally {
+    await f.cleanup();
+  }
+});

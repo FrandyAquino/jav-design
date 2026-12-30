@@ -10,6 +10,7 @@ import { modelBox } from "./cullModel.ts";
 import { useEditor } from "../../state/store.ts";
 import { pixelRound } from "../../lib/camera.ts";
 import type { Drag, Point, TransformDrag } from "./canvasDrag.ts";
+import { homesOf } from "./dropTarget.ts";
 import { snapMirrors, transformPreview } from "./groupDrag.ts";
 import type { MeasureSegment } from "./measureModel.ts";
 import type { Guide } from "./Overlay.tsx";
@@ -68,10 +69,12 @@ export function snapContext(ctl: CanvasCtl, doc: JavDocument, ids: string[]): Sn
   const state = useEditor.getState();
   const guides = state.showRulers ? guideSnapTargets(activePage(state)?.guides ?? []) : null;
   // El contenido de un slot se imanta a su slot (`inst/slot`) y a los demás de ese slot.
-  const parents = new Set(ids.map((id) => containerRefOf(doc, id)));
+  const homes = homesOf(doc, ids);
+  const moving = new Set(ids);
+  const parents = new Set(ids.map((id) => { const home = homes.get(id); return home ? home.parent : containerRefOf(doc, id); }));
   if (parents.size !== 1) return { targets: guides, peers: [] };
   const parentId = [...parents][0];
-  const siblings = (parentId ? containerChildren(doc, parentId) : pageRoots(doc, state.pageId)).filter((s) => !ids.includes(s.id) && s.visible !== false);
+  const siblings = (parentId ? containerChildren(doc, parentId) : pageRoots(doc, state.pageId)).filter((s) => !moving.has(s.id) && s.visible !== false);
   // Raíces desmontadas por el culling (fuera de la vista): su caja exacta del modelo o la última medida vigente
   // (hug, auto layout, texto…); sin ninguna de las dos, no imantan.
   const measured = siblings.flatMap((s) => {
@@ -111,7 +114,7 @@ export function previewTransform(ctl: CanvasCtl, d: TransformDrag, world: Point,
 }
 
 /** Posición de inserción al reordenar dentro de un auto-layout, y línea indicadora. */
-export function reorderTarget(ctl: CanvasCtl, d: Extract<Drag, { kind: "reorder" }>, world: Point) {
+export function reorderTarget(ctl: CanvasCtl, d: Pick<Extract<Drag, { kind: "reorder" }>, "parent" | "horizontal">, world: Point) {
   const state = useEditor.getState();
   // `d.parent` puede ser `inst/slot`: los hermanos son el contenido de ese slot y el índice, el del slot.
   const siblings = containerChildren(state.doc!, d.parent);

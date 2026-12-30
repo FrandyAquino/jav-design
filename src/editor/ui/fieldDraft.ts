@@ -1,9 +1,14 @@
-export type DraftCommit = (value: string) => boolean | void;
+/**
+ * `false` rechaza; `"consumida"` aplica una operación relativa que no es un valor (`*2` sobre un campo «mixto») y
+ * no debe quedarse en el campo; cualquier otro resultado confirma y conserva el borrador.
+ */
+export type DraftCommit = (value: string) => boolean | "consumida" | void;
 
-/** Un rechazo explícito devuelve el valor guardado; una confirmación mantiene el borrador. */
+/** Un rechazo explícito o una operación consumida devuelven el valor guardado; una confirmación mantiene el borrador. */
 export function draftAfterBlur(draft: string, value: string, onCommit: DraftCommit): string {
   if (draft === value) return draft;
-  return onCommit(draft) === false ? value : draft;
+  const result = onCommit(draft);
+  return result === false || result === "consumida" ? value : draft;
 }
 
 /**

@@ -8,6 +8,8 @@
  */
 import { z } from "zod";
 import { oneLine } from "../model/text.ts";
+import type { Variable } from "../model/types.ts";
+import { parseArrange, parsePartWidth, parsePlanBackground, parsePlanTokens, type ArrangeNode } from "./arrange.ts";
 import { cleanPart, MAX_GROUP_AGENTS } from "./group.ts";
 import type { VariantAxis } from "./variants.ts";
 
@@ -31,12 +33,21 @@ export interface PlanPart {
   brief: string;
   /** Criterios verificables de «terminado». */
   criteria: string[];
+  /** Solo en «un solo diseño»: ancho en px dentro de una fila (sin él, llena). */
+  width?: number;
 }
 
 export interface OrchestraPlan {
   /** Decisiones compartidas (paleta, tipografía, espaciado, tono) que todos deben seguir. */
   decisions: string[];
   parts: PlanPart[];
+  /** Nombre del diseño (frame raíz de «un solo diseño»). */
+  name?: string;
+  /** Cómo se colocan las partes en el frame raíz; índices de `parts`. */
+  layout: ArrangeNode;
+  background?: string;
+  /** Variables nuevas que comparten todos; las que ya existan en el documento no se tocan. */
+  tokens: Record<string, Variable>;
 }
 
 export interface Direction {
@@ -62,8 +73,23 @@ const lines = (maxItems: number, maxLen: number) =>
     .optional()
     .transform((a) => (a ?? []).filter((x): x is string => typeof x === "string").map((s) => oneLine(s, maxLen)).filter(Boolean).slice(0, maxItems));
 
-const PartSchema = z.object({ name: z.string(), brief: line(BRIEF_MAX), criteria: lines(CRITERIA_MAX, CRITERION_MAX) });
-const PlanSchema = z.object({ decisions: lines(DECISIONS_MAX, DECISION_MAX), parts: z.array(z.unknown()).min(1) });
+/** Texto suelto o lista de frases: los modelos alternan las dos formas. */
+const prose = (v: unknown): unknown => (Array.isArray(v) ? v.filter((x) => typeof x === "string").join(" ") : v);
+/** Formas equivalentes de una parte (`title`, `description`, un criterio suelto): pedir el plan otra vez cuesta medio minuto. */
+const partInput = (raw: unknown): unknown => {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const p = raw as Record<string, unknown>;
+  const { criteria } = p;
+  return {
+    name: p.name ?? p.title ?? p.part, brief: prose(p.brief ?? p.description ?? p.task), width: p.width,
+    criteria: Array.isArray(criteria) ? criteria : typeof criteria === "string" ? [criteria] : undefined,
+  };
+};
+const PartSchema = z.preprocess(partInput, z.object({ name: z.string(), brief: line(BRIEF_MAX), criteria: lines(CRITERIA_MAX, CRITERION_MAX), width: z.unknown().optional() }));
+const PlanSchema = z.object({
+  decisions: lines(DECISIONS_MAX, DECISION_MAX), parts: z.array(z.unknown()).min(1),
+  name: z.unknown().optional(), layout: z.unknown().optional(), background: z.unknown().optional(), tokens: z.unknown().optional(),
+});
 const DirectionSchema = z.object({ label: z.string(), brief: line(BRIEF_MAX), dims: lines(DIMS_MAX, DIM_MAX) });
 const DirectionsSchema = z.object({ directions: z.array(z.unknown()).min(1) });
 const FixSchema = z.object({ name: z.string(), message: line(FIX_MAX) });
@@ -118,9 +144,19 @@ export function parsePlan(text: unknown, max: number): Parsed<OrchestraPlan> {
     const key = name.toLocaleLowerCase("es");
     if (seen.has(key)) return { ok: false, error: `hay dos partes con el nombre «${name}»` };
     seen.add(key);
-    parts.push({ name, brief: p.data.brief, criteria: p.data.criteria });
+    const width = parsePartWidth(p.data.width);
+    parts.push({ name, brief: p.data.brief, criteria: p.data.criteria, ...(width ? { width } : {}) });
   }
-  return { ok: true, value: { decisions: plan.data.decisions, parts } };
+  const tokens = parsePlanTokens(plan.data.tokens);
+  const background = parsePlanBackground(plan.data.background, tokens);
+  const name = typeof plan.data.name === "string" ? cleanPart(plan.data.name) : "";
+  return {
+    ok: true,
+    value: {
+      decisions: plan.data.decisions, parts, tokens, layout: parseArrange(plan.data.layout, parts.map((p) => p.name)),
+      ...(name ? { name } : {}), ...(background ? { background } : {}),
+    },
+  };
 }
 
 /** Direcciones de las variaciones: exactamente `n` (las de más se descartan), con etiquetas distintas. */

@@ -25,6 +25,18 @@ export const isNoteNode = (node: Pick<JavNode, "type" | "note"> | null | undefin
 /** Texto donde se escribe en la nota: su primer hijo directo de tipo texto. */
 export const noteTextOf = (node: JavNode): JavNode | undefined => node.children?.find((c) => c.type === "text");
 
+/** Texto de las notas elegidas, en orden, si la selección son solo notas con algo escrito; si no, null. */
+export function notesText(doc: JavDocument, ids: readonly string[]): string | null {
+  const texts: string[] = [];
+  for (const id of ids) {
+    const node = locate(doc, id)?.node;
+    if (!isNoteNode(node)) return null;
+    const text = noteTextOf(node!)?.text?.trim();
+    if (text) texts.push(text);
+  }
+  return texts.length ? texts.join("\n\n") : null;
+}
+
 /**
  * Camino de un clic (ids desde la raíz) cortado en la primera nota: lo de dentro de una nota no se elige con un clic
  * normal (sí con ⌘/Ctrl, que va a lo más profundo). Ids de instancia (`a/b`) nunca son notas.

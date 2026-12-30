@@ -8,6 +8,8 @@ import { prefersReducedMotion } from "./editorPreferences.ts";
 import { createPresentSession } from "./presentSessionCore.ts";
 import { registerSession } from "./presentLauncher.ts";
 import type { BeginOptions, PresentSession, PresenterCommand } from "./presentSessionTypes.ts";
+import type { WorldRect } from "../lib/presentCamera.ts";
+import type { Scroll, ScrollMetrics } from "../lib/presentScroll.ts";
 import { useEditor } from "./store.ts";
 
 export { createPresentSession };
@@ -77,7 +79,10 @@ export const beginStroke = (p: { x: number; y: number }, width: number): void =>
 export const extendStroke = (p: { x: number; y: number }, minDist: number): void => session.extendStroke(p, minDist);
 export const endStroke = (): void => session.endStroke();
 /** Rueda y pellizco: al puntero (mundo) y sin animar. */
-export const zoomAtPointer = (at: { x: number; y: number }, factor: number): void => session.zoomAtPointer(at, factor);
+export const zoomAtPointer = (at: { x: number; y: number }, factor: number, from?: WorldRect): void => session.zoomAtPointer(at, factor, from);
+/** Desplazamiento del frame en pantalla completa (mundo, ya acotado) y métricas de cada escenario para el teclado. */
+export const setPresentScroll = (p: Scroll): void => session.setScroll(p);
+export const reportPresentScroll = (key: string, m: ScrollMetrics | null): void => session.reportScroll(key, m);
 /** Arrastre con zoom: `d` en unidades del mundo. Sin zoom no hace nada. */
 export const panBy = (d: { x: number; y: number }): void => session.panBy(d);
 /** Dentro del gesto del botón: `window.open` lo necesita. */

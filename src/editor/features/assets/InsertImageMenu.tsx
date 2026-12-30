@@ -1,17 +1,27 @@
 import { Image, ImagePlus, Settings, Shapes, Sparkles } from "lucide-react";
-import { useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useEffect, useState, useSyncExternalStore, type ComponentType } from "react";
 import { createPortal } from "react-dom";
-import { busySlots, ensureAssetStatus, getAssets, openGenerateImage, openIconDialog, openProviderSettings, openStockPhotos, subscribeAssets } from "../../state/assets.ts";
+import { busySlots, closeAssetDialog, ensureAssetStatus, getAssets, openGenerateImage, openIconDialog, openProviderSettings, openStockPhotos, subscribeAssets } from "../../state/assets.ts";
+import { showError } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { Popover } from "../../ui/Popover.tsx";
 import { insertMenuOptions, type InsertOption } from "./assetsModel.ts";
-import { GenerateImageDialog } from "./GenerateImageDialog.tsx";
-import { IconDialog } from "./IconDialog.tsx";
-import { ProviderSettingsDialog } from "./ProviderSettingsDialog.tsx";
 import { SETTINGS_MENU_LABEL } from "./providerSettingsModel.ts";
-import { StockPhotoDialog } from "./StockPhotoDialog.tsx";
-import { VectorizePopover } from "./VectorizePopover.tsx";
-import { AssetDialogPresence } from "./assetDialogPresence.tsx";
+import { AssetDialogPresence, useAssetDialogPresence } from "./assetDialogPresence.tsx";
+
+function LoadError() {
+  const presence = useAssetDialogPresence();
+  useEffect(() => {
+    closeAssetDialog();
+    // Sin diálogo no hay salida animada que lo avise: se libera ya, o reabrirlo no enseñaría nada.
+    presence?.onExitComplete();
+    showError("No se pudo abrir el diálogo. Recarga el editor e inténtalo de nuevo.");
+  }, []);
+  return null;
+}
+
+/** Los diálogos se descargan al abrir el primero: no pesan en el arranque. */
+const AssetDialogs = lazy<ComponentType<{ kind: ModalSession["kind"] | "vectorize" }>>(() => import("./AssetDialogs.tsx").catch(() => ({ default: LoadError })));
 
 type ModalSession = { kind: "image" | "stock" | "icon" | "settings"; seq: number };
 
@@ -113,19 +123,11 @@ export function InsertImageMenu({ side = "top" }: { side?: "top" | "right" }) {
         typeof document !== "undefined" &&
         createPortal(
           <AssetDialogPresence.Provider key={visible.kind} value={{ open: modal !== null, onExitComplete: finish }}>
-          {visible.kind === "image" ? (
-            <GenerateImageDialog />
-          ) : visible.kind === "stock" ? (
-            <StockPhotoDialog />
-          ) : visible.kind === "icon" ? (
-            <IconDialog />
-          ) : (
-            <ProviderSettingsDialog />
-          )}
+            <Suspense fallback={null}><AssetDialogs kind={visible.kind} /></Suspense>
           </AssetDialogPresence.Provider>,
           document.body,
         )}
-      {dialog === "vectorize" && typeof document !== "undefined" && createPortal(<VectorizePopover />, document.body)}
+      {dialog === "vectorize" && typeof document !== "undefined" && createPortal(<Suspense fallback={null}><AssetDialogs kind="vectorize" /></Suspense>, document.body)}
       {/* Un carácter invisible alterno para que el mismo texto dos veces seguidas se vuelva a anunciar. */}
       <span role="status" aria-live="polite" className="sr-only">
         {s.announce ? `${s.announce.text}${s.announce.seq % 2 ? "\u200b" : ""}` : ""}

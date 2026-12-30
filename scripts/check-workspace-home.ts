@@ -256,7 +256,7 @@ try {
   await p.evaluate("delete document.documentElement.dataset.javDesktop");
   await p.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   for (const [category, labels] of [
-    ["Diseñar", ["Herramientas IA", "Motion", "Jugar prototipo"]],
+    ["Diseñar", ["Herramientas IA", "Motion", "Reproducir prototipo"]],
     ["Documento", ["Nuevo documento", "Historial y versiones", "Compartir snapshot"]],
     ["Vista y edición", ["Deshacer", "Rehacer", "Ocultar paneles", "Ajustar a pantalla"]],
     ["Colaboración", ["Ramas", "Personas", "Plugins"]],

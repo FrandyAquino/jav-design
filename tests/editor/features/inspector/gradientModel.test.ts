@@ -10,6 +10,7 @@ import {
   moveStop,
   normalizeStops,
   parseCssGradient,
+  stopBinding,
   removeStop,
   removeStopBlocker,
   reverseStops,
@@ -156,4 +157,15 @@ test("parseCssGradient: null con lo que no sabe leer", () => {
     "algo raro",
   ])
     assert.equal(parseCssGradient(css), null, css);
+});
+
+test("stopBinding: si otro editor quita o reordena paradas, la misma posición ya no es la misma parada", () => {
+  const stops = [{ color: "#000000", position: 0 }, { color: "#ff0000", position: 0.5 }, { color: "#ffffff", position: 1 }];
+  const bound = stopBinding("linear", stops, 1);
+  assert.equal(stopBinding("linear", stops.map((s) => ({ ...s })), 1), bound, "mismo contenido: sigue ligada");
+  assert.notEqual(stopBinding("linear", [stops[0]!, stops[2]!], 1), bound, "quitada la de en medio");
+  assert.notEqual(stopBinding("linear", [stops[0]!, { color: "#00ff00", position: 0.25 }, stops[1]!, stops[2]!], 1), bound, "otra se coló delante");
+  assert.notEqual(stopBinding("linear", [stops[0]!, { ...stops[1]!, color: "#0000ff" }, stops[2]!], 1), bound, "cambió su color");
+  assert.notEqual(stopBinding("radial", stops, 1), bound, "otro tipo de degradado");
+  assert.equal(stopBinding("linear", [], 0), "linear|0|0|null");
 });

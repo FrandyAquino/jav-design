@@ -2,12 +2,13 @@ import type { RegistriesRpc } from '../api/registriesRpc.ts';
 import { EDITOR_CONTEXT } from "../collaboration/context.ts";
 import { handleBranchRequest, type BranchesRpc } from "../api/branchesRpc.ts";
 import type { PluginsRpc } from "../api/pluginsRpc.ts";
-import { EDITOR_SIGNATURE } from "../../core/agents/signature.ts";
+import { EDITOR_SIGNATURE, personSignature } from "../../core/agents/signature.ts";
 import { createCodeMessageHandler } from "./codeMessages.ts";
 import { commitPenEdit, type PenEditMessage } from "./penMessages.ts";
+import { EDITOR_ORIGIN } from "../api/editorOrigin.ts";
 import { captureDisabledReply, type CaptureMessageHandler } from "./captureMessages.ts";
 import type { HomeSystemMessageHandler } from "./homeSystemMessages.ts";
-import { isEditorDocumentEdit, refOf, ASSET_PROCESS_KINDS, DELIVERIES, DOCUMENT_ACTIONS, MAX_IMPORT_DROPPED, MAX_IMPORT_MESSAGE_BYTES, QUEUE_ACTIONS, GROUP_RECOVERY_ACTIONS, type GroupRecoveryAction } from "../../core/editorProtocol.ts";
+import { TRAVEL_LOST, isEditorDocumentEdit, refOf, ASSET_PROCESS_KINDS, DELIVERIES, DOCUMENT_ACTIONS, MAX_IMPORT_DROPPED, MAX_IMPORT_MESSAGE_BYTES, QUEUE_ACTIONS, GROUP_RECOVERY_ACTIONS, type GroupRecoveryAction } from "../../core/editorProtocol.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { WebSocket } from "ws";
 import { isAttachmentSource, type AgentProvider, type AgentRole } from "../../core/agents/chat.ts";
@@ -67,7 +68,7 @@ export type EditorMessage =
   | PenEditMessage
   | { type: "open"; id: string }
   | { type: "create"; name: string; template?: string }
-  | { type: "kit"; kit: string; includeDemo?: boolean }
+  | { type: "kit"; kit: string; includeDemo?: boolean; docId?: string; page?: string }
   | { type: "page"; id: string; docId?: string }
   | {
       type: "ops";
@@ -78,15 +79,17 @@ export type EditorMessage =
       ops: Op[];
       intent?: string;
       page?: string;
+      /** Lotes seguidos con el mismo id son un solo Deshacer (`state/undoGesture.ts`). */
+      gesture?: string;
       variables?: Record<string, Variable | null>;
       themes?: Record<string, ThemeAxisInput | null>;
     }
   /** `docId`: el documento que la ventana tiene delante; si ya no es el que ve el socket, se rechaza. */
-  | { type: "undo"; docId?: string }
-  | { type: "redo"; docId?: string }
+  | { type: "undo"; docId?: string; ref?: string }
+  | { type: "redo"; docId?: string; ref?: string }
   | { type: "selection"; ids: string[]; docId?: string; page?: string; home?: boolean }
   /** Parche de variables y/o ejes de tema (al menos uno); `null` borra. Un solo commit. */
-  | { type: "variables"; variables?: Record<string, Variable | null>; themes?: Record<string, ThemeAxisInput | null> }
+  | { type: "variables"; docId?: string; variables?: Record<string, Variable | null>; themes?: Record<string, ThemeAxisInput | null> }
   /**
    * Fuentes propias (solo la persona, nunca los agentes): alta (`add`, base64 sin prefijo) y baja (`remove`, ids
    * `f-…`) en un solo commit. Responde a este socket con `fonts:result` y el mismo `ref`.
@@ -162,6 +165,7 @@ export type EditorMessage =
   | { type: "agent:plan"; threadId: string; approve: boolean; note?: string }
   | { type: "agent:stop"; threadId: string }
   | { type: "agent:remove"; threadId: string }
+  | { type: "agent:rename"; threadId: string; title: string; was?: string }
   /**
    * Assets con IA (spec 034 · D12, S13): todos firmados «Tú» y construidos campo a campo; las respuestas
    * (`assets:status`, `assets:started`, `assets:done`, `assets:stockResults`) van solo a este socket.
@@ -647,6 +651,16 @@ const WEB_UNAVAILABLE = "La importación de webs está desactivada (JAV_WEB_IMPO
 const WEB_RUNNING = "Ya hay una importación de web en curso; espera a que termine.";
 const WEB_CANCELED = "Importación cancelada";
 
+const socketKeys = new WeakMap<object, number>();
+let socketCount = 0;
+/** Número de la conexión dentro de este proceso. */
+function socketKey(ws: object): number {
+  const known = socketKeys.get(ws);
+  if (known) return known;
+  socketKeys.set(ws, ++socketCount);
+  return socketCount;
+}
+
 export function createEditorMessageHandler({ hub, rpc, teams, store, agents, launcher, skills, checkpoints, web, assets, assetSettings, documents, versions, apiProfiles, share, plugins, branches, registries, capture, mcpRegistration, homeSystems }: Deps) {
   const codeMessage = createCodeMessageHandler(rpc);
   /** Importación de web en curso por socket (con su `ref`): `web:cancel` y el cierre del socket la cancelan. */
@@ -710,7 +724,7 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
           const method=Object.hasOwn(methods,msg.action)?methods[msg.action]:undefined;if(!method||!teams?.[method])throw new Error("Acción de equipo no disponible.");
           const spec=msg.spec && typeof msg.spec==="object"?msg.spec as Record<string,unknown>:{};
           const context=await hub.humanContext?.(ws);
-          const result=await teams[method]({[EDITOR_CONTEXT]:context,agent:USER,objective:msg.action==="launch"?spec.objective:msg.objective,target:spec.target,options:spec.options,teamId:msg.teamId,expectedGeneration:msg.expectedGeneration});
+          const result=await teams[method]({[EDITOR_CONTEXT]:context,[EDITOR_ORIGIN]:true,agent:USER,objective:msg.action==="launch"?spec.objective:msg.objective,target:spec.target,options:spec.options,teamId:msg.teamId,expectedGeneration:msg.expectedGeneration});
           ws.send(JSON.stringify({type:"team:result",ref:refOf(msg.ref),ok:true,result}));
         }catch(error){rejected();ws.send(JSON.stringify({type:"team:result",ref:refOf(msg.ref),ok:false,error:error instanceof Error?error.message:String(error)}));}
         return;
@@ -769,6 +783,8 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
           ? await handleShareRequest(share, { action: msg.action, id: msg.id, shareId: msg.shareId, analytics: msg.analytics })
           : { ok: false, error: SHARE_ERRORS.unavailable };
         ws.send(JSON.stringify({ type: "share:result", ref: refOf(msg.ref), ...body }));
+        // Otra ventana con la lista abierta no debe seguir ofreciendo un enlace revocado.
+        if (body.ok === true && (msg.action === "create" || msg.action === "revoke")) hub.broadcast?.({ type: "share:changed", id: msg.id });
         return;
       }
       case "agent:apiProviders":
@@ -923,7 +939,7 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
         if (!ref) throw new Error("Falta la referencia del pegado de Pen.");
         try {
           const peer = hub.humans?.get(ws);
-          const warnings = await commitPenEdit(msg, peer ? `Persona: ${peer.name}` : USER, store, rpc,
+          const warnings = await commitPenEdit(msg, peer ? personSignature(peer.name) : USER, store, rpc,
             () => hub.matchesPenTarget(ws, msg.docId, msg.page, msg.type === "pen:images" ? msg.revision : undefined));
           ws.send(JSON.stringify({ type: "pen:result", ref, ok: true, warnings }));
         } catch (err) {
@@ -943,14 +959,22 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
           docId: store.active,
           ops: msg.ops,
           intent: msg.intent,
-          agent: hub.humans?.get(ws) ? `Persona: ${hub.humans?.get(ws)!.name}` : USER,
+          agent: hub.humans?.get(ws) ? personSignature(hub.humans.get(ws)!.name) : USER,
+          // La persona en el editor: única que puede poner la dirección de un frame web (`EDITOR_ORIGIN`).
+          [EDITOR_ORIGIN]: true,
+          // Dos ventanas con la misma firma nunca comparten gesto.
+          ...(typeof msg.gesture === "string" ? { gesture: `${socketKey(ws)}-${msg.gesture}` } : {}),
           ...(typeof msg.page === "string" && msg.page ? { page: msg.page } : {}),
           ...(msg.variables !== undefined ? { variables: msg.variables } : {}),
           ...(msg.themes !== undefined ? { themes: msg.themes } : {}),
           ...(msg.expectedVariables !== undefined ? { expectedVariables: msg.expectedVariables } : {}),
           ...(msg.expectedThemes !== undefined ? { expectedThemes: msg.expectedThemes } : {}),
         });
-        if (ref) ws.send(JSON.stringify({type:'ops:result',ref,ok:true}));
+        if (ref) {
+          // Los ids que recibieron los alias `as` del lote: el editor elige así sus propias copias.
+          const ids = (result as { bindings?: Record<string, string> } | undefined)?.bindings;
+          ws.send(JSON.stringify({type:'ops:result',ref,ok:true,...(ids && Object.keys(ids).length ? {ids} : {})}));
+        }
         return result;
         } catch (err) {
           if (edits) edits.failed = true;
@@ -960,7 +984,9 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
         }
       }
       case "kit":
-        return rpc.importKit({ kit: msg.kit, includeDemo: msg.includeDemo, agent: USER });
+        if (msg.docId !== undefined && msg.docId !== store.active) throw new Error("Cambió el documento. El kit no se añadió; vuelve a intentarlo.");
+        // La página que se veía al pulsar, no la última que abrió otra ventana.
+        return rpc.importKit({ docId: store.active, ...(typeof msg.page === "string" ? { page: msg.page } : {}), kit: msg.kit, includeDemo: msg.includeDemo, agent: USER });
       // Por el RPC (mismo candado que lotes y gestionar documentos), con el activo de ahora fijado: un deshacer no se
       // cuela en mitad de un borrado ni cambia el nombre que la persona confirmó.
       // El destino es el documento que ya recibió este socket: un clic retrasado tras un cambio de proyecto desde otra
@@ -969,11 +995,25 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
         return hub.refreshCatalog?.();
       case "undo":
       case "redo": {
+        const ref = typeof msg.ref === "string" ? refOf(msg.ref) : undefined;
+        try {
         const target = hub.visibleDocument?.(ws);
         if (!target || (msg.docId !== undefined && msg.docId !== target)) {
           throw new Error(`Cambió el documento. ${msg.type === "undo" ? "Deshacer" : "Rehacer"} no se aplicó; vuelve a intentarlo.`);
         }
-        return msg.type === "undo" ? rpc.undo({ docId: target, agent: USER }) : rpc.redo({ docId: target, agent: USER });
+        // `EDITOR_ORIGIN`: el deshacer de la persona puede reponer la dirección de un frame web (C12).
+        const travel = { docId: target, agent: USER, [EDITOR_ORIGIN]: true };
+        const result = await (msg.type === "undo" ? rpc.undo(travel) : rpc.redo(travel));
+        // El cambio sale antes que su confirmación: quien espera a verlo deshecho (⌘Z y ⌘V seguidos) puede seguir.
+        // Deshecho ya está: un fallo al publicarlo no es un fallo de Deshacer, solo deja sin saber qué ve esta ventana.
+        const seen = !ref || !hub.publishTo || (await hub.publishTo(ws, target).catch(() => false));
+        if (ref && !seen) ws.send(JSON.stringify({ type: "ops:result", ref, ok: false, error: TRAVEL_LOST }));
+        else if (ref) ws.send(JSON.stringify({ type: "ops:result", ref, ok: true }));
+        return result;
+        } catch (err) {
+          if (ref) ws.send(JSON.stringify({ type: "ops:result", ref, ok: false, error: errorText(err) }));
+          throw err;
+        }
       }
       case "selection":
         if (msg.docId !== undefined && msg.docId !== store.active) return;
@@ -983,7 +1023,9 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
         if (hub.humans?.get(ws)) return hub.humanSelection(ws, msg.ids, msg.docId, msg.page);
         return;
       case "variables":
+        if (msg.docId !== undefined && msg.docId !== store.active) throw new Error("Cambió el documento. Las variables no se guardaron; vuelve a intentarlo.");
         return rpc.setVariables({
+          docId: store.active,
           ...(msg.variables !== undefined ? { variables: msg.variables } : {}),
           ...(msg.themes !== undefined ? { themes: msg.themes } : {}),
           agent: USER,
@@ -1012,7 +1054,7 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
         let reply: Record<string, unknown>;
         try {
           // Campo a campo y firmado «Tú»: `agent`, `docId`, `chat` o `group` del cliente no llegan al RPC.
-          const result = (await rpc.importDocument({ content, name: importNameOf(msg.name), agent: USER })) as { id: string; dropped: string[] };
+          const result = (await rpc.importDocument({ content, name: importNameOf(msg.name), agent: USER, [EDITOR_ORIGIN]: true })) as { id: string; dropped: string[] };
           const doc = await store.get(result.id);
           reply = { type: "doc:imported", ref, ok: true, id: result.id, name: doc.name, ...droppedOf(result.dropped) };
         } catch (err) {
@@ -1054,7 +1096,7 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
         }
         let reply: Record<string, unknown>;
         try {
-          const r = (await rpc.library(params)) as LibraryActionResult;
+          const r = (await rpc.library({ ...params, [EDITOR_ORIGIN]: true })) as LibraryActionResult;
           reply = { type: "library:done", ref, ok: true, summary: r.summary, added: r.added, updated: r.updated, kept: r.kept, removed: r.removed, warnings: r.warnings, conflicts: r.conflicts };
         } catch (err) {
           // Sin relanzar: el editor muestra el texto (o el diálogo de conflictos); `{type:"error"}` daría un segundo aviso.
@@ -1235,6 +1277,9 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
         return agents.stop(msg.threadId);
       case "agent:remove":
         return agents.remove(msg.threadId);
+      case "agent:rename":
+        if (typeof msg.threadId !== "string" || typeof msg.title !== "string" || msg.title.length > 1_000) return;
+        return agents.rename(msg.threadId, msg.title, typeof msg.was === "string" ? msg.was : undefined);
       case "screenshot:stage":
         return hub.captureStage(ws, msg.reqId, msg.stage);
       case "result":

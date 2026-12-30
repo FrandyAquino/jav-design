@@ -397,3 +397,67 @@ test("Escape nativo descarta la propuesta vigente y avisa al editor dueño", asy
   await h.handler(a.ws, {type:"capture:decide",ref:"late",id:proposal.id,accept:true});
   assert.equal(a.of("capture:done").at(-1)?.ok,false);
 });
+
+test("frame web (`embedded: true`): sin vista integrada responde `noEmbed` sin abrir Chrome ni soltar nada", async () => {
+  // Escritorio sin puente y una pestaña del navegador: ninguno obtiene la vista integrada.
+  for (const bridge of [false, true]) {
+    const h = make();
+    const peer = socket();
+    if (!bridge) { h.natives.add(peer.ws); h.desk.setAvailable(false); }
+    await h.handler(peer.ws, { type: "capture:open", ref: "o1", embedded: true });
+    const opened = peer.of("capture:opened")[0]!;
+    assert.equal(opened.ok, false);
+    assert.equal(opened.code, "noEmbed");
+    assert.equal(h.headed.calls.open!.length, 0, "no abre Chrome con ventana");
+    assert.equal(h.desk.calls.open!.length, 0);
+    assert.equal(h.headed.calls.release!.length + h.desk.calls.release!.length, 0);
+  }
+  // Con puente, la misma marca abre la vista integrada.
+  const h = make();
+  const native = socket();
+  h.natives.add(native.ws);
+  await h.handler(native.ws, { type: "capture:open", ref: "o2", embedded: true });
+  assert.equal(native.of("capture:opened")[0]!.ok, true);
+  assert.equal(h.desk.calls.open!.length, 1);
+});
+
+test("navegación de la vista integrada: el acuse y `capture:state` llevan su orden (`navigationId`), nada más", async () => {
+  const h = make();
+  const native = socket();
+  h.natives.add(native.ws);
+  await h.handler(native.ws, { type: "capture:open", ref: "o1" });
+  (h.desk.session as { navigate: unknown }).navigate = async () => ({ ok: true, navigationId: 7 });
+  await h.handler(native.ws, { type: "capture:navigate", ref: "n1", url: "https://x.es/" });
+  assert.deepEqual(native.of("capture:navigated").at(-1), { type: "capture:navigated", ref: "n1", ok: true, navigationId: 7 });
+  (h.desk.session as { navigate: unknown }).navigate = async () => ({ ok: true, navigationId: -3 });
+  await h.handler(native.ws, { type: "capture:navigate", ref: "n2", url: "https://x.es/" });
+  assert.deepEqual(native.of("capture:navigated").at(-1), { type: "capture:navigated", ref: "n2", ok: true });
+  h.desk.emit({ state: "open", url: "x.es/", href: "https://x.es/", navigationId: 7, canBack: false, canForward: false, picked: false, devtools: false });
+  await tick();
+  const state = native.of("capture:state").at(-1)!;
+  assert.equal(state.navigationId, 7);
+  assert.equal(state.frameUrl, "https://x.es/");
+});
+
+test("frame web: abrirlo no restaura la última visita ni gasta la restauración del panel", async () => {
+  const headed = fakeSession("headed");
+  const desk = fakeSession("desktop");
+  const open = desk.session.open.bind(desk.session);
+  desk.session.open = async (who: symbol) => { await open(who); desk.emit({ state: "open", url: null }); };
+  const peer = socket();
+  const history = { list: () => [], lastVisit: () => "https://ejemplo.test/ultima", add: () => {}, clear: async () => {}, remove: async () => {} };
+  const handler = createCaptureMessageHandler({
+    capture: fakeCapture().capture,
+    session: headed.session,
+    settings: { get: () => ({ remember: true }) as never, update: async () => ({ remember: true }) as never },
+    targetOf: () => ({ docId: "d", pageId: "p" }),
+    desktop: { session: desk.session, capture: fakeCapture().capture, isNative: () => true, history: history as never },
+  } as CaptureMessageDeps);
+  await handler(peer.ws, { type: "capture:open", ref: "o1", embedded: true });
+  await tick();
+  assert.equal(desk.calls.navigate!.length, 0);
+  await handler(peer.ws, { type: "capture:close", ref: "c1" });
+  await handler(peer.ws, { type: "capture:open", ref: "o2" });
+  await tick();
+  assert.deepEqual(desk.calls.navigate!.map((n) => (n as { url: string }).url), ["https://ejemplo.test/ultima"]);
+});

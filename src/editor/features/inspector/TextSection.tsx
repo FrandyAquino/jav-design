@@ -12,7 +12,7 @@ import {
   Square,
   Strikethrough,
   TextAlignCenter,
-  TextAlignEnd,
+  TextAlignEnd, TextAlignJustify,
   TextAlignStart,
   Underline,
   WifiOff,
@@ -28,7 +28,7 @@ import { useFontStatus } from "../../services/fonts.ts";
 import { sendOps } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { ColorInput, Grid, NumberInput, Section, Segmented, SelectInput, Switch, TextArea, useDraft } from "../../ui/fields.tsx";
-import { parseNumberDraft } from "../../ui/numberDraft.ts";
+import { parseNumberDraft, parseNumberExpr } from "../../ui/numberDraft.ts";
 import { FontPicker } from "./FontPicker.tsx";
 import { LinkField } from "./LinkField.tsx";
 import { clampLines, fitLines, statusLine, toggleDecoration, weightOptions, type Decoration } from "./textSectionModel.ts";
@@ -79,7 +79,7 @@ export default function TextSection({ id, node, modes }: { id: string; node: Jav
 
   return (
     <Section title="Texto">
-      <TextArea value={node.text ?? ""} onCommit={(v) => commit({ text: v })} />
+      <TextArea ariaLabel="Contenido del texto" value={node.text ?? ""} onCommit={(v) => commit({ text: v })} />
 
       <FontPicker
         value={rawFamily}
@@ -146,6 +146,7 @@ export default function TextSection({ id, node, modes }: { id: string; node: Jav
             { value: "left", label: <TextAlignStart size={12} aria-hidden />, title: "Izquierda" },
             { value: "center", label: <TextAlignCenter size={12} aria-hidden />, title: "Centro" },
             { value: "right", label: <TextAlignEnd size={12} aria-hidden />, title: "Derecha" },
+            { value: "justify", label: <TextAlignJustify size={12} aria-hidden />, title: "Justificado" },
           ]}
         />
         <IconSegmented
@@ -277,12 +278,12 @@ function LinesDraft({ value, onCommit }: { value: number; onCommit: (n: number) 
   const draft = useDraft(
     String(value),
     (raw) => {
-      const n = parseNumberDraft(raw);
+      const n = parseNumberExpr(raw, value);
       if (n === null || clampLines(n) === value) return false;
       onCommit(clampLines(n));
     },
     {
-      step: (raw, key) => String(clampLines((parseNumberDraft(raw) ?? value) + (key === "ArrowUp" ? 1 : -1))),
+      step: (raw, key) => String(clampLines((parseNumberExpr(raw, value) ?? value) + (key === "ArrowUp" ? 1 : -1))),
       // Un paso que vuelve al guardado antes de la primera confirmación también se envía.
       stepCommit: (raw) => onCommit(Number(raw)),
     },

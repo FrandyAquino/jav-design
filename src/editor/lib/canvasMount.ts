@@ -1,3 +1,6 @@
+import { rotatedAabb } from "../../core/model/transform.ts";
+import type { JavDocument } from "../../core/model/types.ts";
+import { pageRoots } from "./doc.ts";
 /**
  * Contrato entre el culling del lienzo y quien necesita el DOM real de capas que pueden estar desmontadas
  * (Sprint 7 · requisito 8): capturas, exportaciones y medidas puntuales piden `materialize(…)`, esperan a que el
@@ -18,6 +21,8 @@ export interface MountRequest {
   full: boolean;
   ids: ReadonlySet<string>;
   regions: readonly WorldBox[];
+  /** Hay una captura o una medida en curso (`materialize`), no solo una reserva visual. */
+  capturing: boolean;
   /** Versión de la petición: el Canvas la confirma con `reportMounted` cuando ya está en el DOM. */
   version: number;
 }
@@ -25,12 +30,13 @@ export interface MountRequest {
 export type MaterializeTarget = { full: true } | { ids: readonly string[] } | { region: WorldBox };
 
 const active = new Map<number, MaterializeTarget>();
+const captures = new Set<number>();
 const listeners = new Set<() => void>();
 let seq = 0;
 let version = 0;
 let committed = 0;
 let attached = 0;
-let snapshot: MountRequest = { full: false, ids: new Set(), regions: [], version: 0 };
+let snapshot: MountRequest = { full: false, ids: new Set(), regions: [], capturing: false, version: 0 };
 const waiters: { version: number; resolve: () => void }[] = [];
 
 function rebuild() {
@@ -43,7 +49,7 @@ function rebuild() {
     else regions.push(t.region);
   }
   version++;
-  snapshot = { full, ids, regions, version };
+  snapshot = { full, ids, regions, capturing: captures.size > 0, version };
   for (const l of listeners) l();
 }
 
@@ -52,6 +58,21 @@ export const subscribeMount = (l: () => void) => {
   return () => listeners.delete(l);
 };
 export const mountRequest = (): MountRequest => snapshot;
+
+/** Reserva visual continua. Sustituye los destinos en una publicación, sin soltar los comunes.
+ * No confirma que exista DOM. Las capturas siguen esperando a materialize y reportMounted. */
+export function retainCanvasIds() {
+  const token = ++seq;
+  let previous = new Set<string>();
+  return (ids: readonly string[]) => {
+    const next = new Set(ids);
+    if (previous.size === next.size && ids.every(id => previous.has(id))) return;
+    previous = next;
+    if (next.size) active.set(token, { ids: [...next] });
+    else active.delete(token);
+    rebuild();
+  };
+}
 
 /** El Canvas avisa de que pintó con la petición `v` (en un layout effect, ya en el DOM). */
 export function reportMounted(v: number) {
@@ -79,10 +100,12 @@ export async function materialize(target: MaterializeTarget, signal?: AbortSigna
   signal?.throwIfAborted();
   const token = ++seq;
   active.set(token, target);
+  captures.add(token);
   rebuild();
   const wanted = version;
   const release = () => {
     signal?.removeEventListener("abort", release);
+    captures.delete(token);
     if (active.delete(token)) rebuild();
   };
   signal?.addEventListener("abort", release, { once: true });
@@ -147,4 +170,18 @@ export function publishMeasuredBoxes(boxes: ReadonlyMap<string, { node: object; 
 export function measuredRootBox(node: { id: string }): WorldBox | null {
   const entry = measured.get(node.id);
   return entry && entry.node === node ? { ...entry.box } : null;
+}
+
+/** Caja visual de cada raíz visible de la página: la medida o, sin ella, la que dicen sus propiedades. */
+export function rootBoxes(doc: JavDocument, pageId: string): Map<string, WorldBox> {
+  return new Map(pageRoots(doc, pageId).filter((n) => n.visible !== false).map((n) => {
+    // La medida del lienzo ya es la caja visual, con el giro.
+    const measured = measuredRootBox(n);
+    if (measured) return [n.id, measured];
+    const box = { x: n.x ?? 0, y: n.y ?? 0, w: typeof n.width === "number" ? n.width : 400, h: typeof n.height === "number" ? n.height : 400 };
+    if (!n.rotation) return [n.id, box];
+    // Girada ocupa otra caja, con el mismo centro.
+    const { w, h } = rotatedAabb(box.w, box.h, n.rotation);
+    return [n.id, { x: box.x + (box.w - w) / 2, y: box.y + (box.h - h) / 2, w, h }];
+  }));
 }

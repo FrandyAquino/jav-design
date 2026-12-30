@@ -600,7 +600,7 @@ class Converter {
     node.color = safeHex(font.color) ?? "#000000";
     if (font.lineHeight !== null && font.lineHeight > 0) node.lineHeight = r3(clamp(font.lineHeight / size, 0.1, 10));
     if (font.letterSpacing !== 0) node.letterSpacing = r2(clamp(font.letterSpacing, -100, 100));
-    if (font.align === "center" || font.align === "right") node.textAlign = font.align;
+    if (font.align !== "left") node.textAlign = font.align;
     if (font.transform !== "none") node.textTransform = font.transform;
     if (font.decoration !== "none") node.textDecoration = font.decoration;
     const { family, unknown, own } = pickFamily(font.families, this.own);

@@ -47,7 +47,7 @@ export async function fast(canonical = false): Promise<RasterShot> {
     box.append(layer); host.append(box); document.body.append(host);
     try {
       const raster = canonical ? rasterCanvas : selectionRasterCanvas;
-      const canvas = await raster(box, { width: region.w, height: region.h, pixelRatio: selectionScale(region, Math.min(2, Math.max(1, devicePixelRatio))), backgroundColor: background, cacheBust: true });
+      const canvas = await raster(box, { width: region.w, height: region.h, pixelRatio: selectionScale(region, Math.min(2, Math.max(1, devicePixelRatio))), backgroundColor: background, cacheBust: true, selectionFonts: true });
       return { png: canvas.toDataURL(), ms: performance.now() - start, width: canvas.width, height: canvas.height, elements, region };
     } finally { host.remove(); }
   });

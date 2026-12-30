@@ -450,6 +450,14 @@ export interface CullInput {
   previous: ReadonlySet<string>;
 }
 
+/** La lista de raíces de la página fija el orden de dibujo. null significa montar todo. */
+export function sameMountedRoots(a: ReadonlySet<string> | null, b: ReadonlySet<string> | null): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.size !== b.size) return false;
+  for (const id of a) if (!b.has(id)) return false;
+  return true;
+}
+
 /** Ids de las raíces a montar, en el orden de la página. */
 export function mountedRoots(input: CullInput): Set<string> {
   const out = new Set<string>();
@@ -460,9 +468,38 @@ export function mountedRoots(input: CullInput): Set<string> {
       continue;
     }
     if (b === "empty") continue;
-    if (intersects(b, input.inner) || (input.previous.has(r.id) && intersects(b, input.outer)) || input.regions.some((g) => intersects(b, g))) out.add(r.id);
+    if (intersects(b, input.inner) || (input.previous.has(r.id) && intersects(b, input.outer)) ||
+        (input.regions.length && input.regions.some((g) => intersects(b, g)))) out.add(r.id);
   }
   return out;
+}
+
+/** Solo se conserva la preselección espacial. El recorte exacto y la histéresis se deciden en cada movimiento.
+ * Las cajas, las raíces y los conjuntos publicados por el hook son inmutables por revisión. */
+export function createMountCandidates() {
+  let cached: Pick<CullInput, "roots" | "bounds" | "keep" | "pinned"> & { area: WorldBox; candidates: JavNode[] } | undefined;
+  return (input: CullInput) => {
+    const { roots, bounds, keep, pinned, regions, outer, inner } = input;
+    if (roots.length < 256 || regions.length) {
+      cached = undefined;
+      return roots;
+    }
+    if (!cached || cached.roots !== roots || cached.bounds !== bounds || cached.keep !== keep || cached.pinned !== pinned ||
+        cached.area.w > 3 * outer.w || cached.area.h > 3 * outer.h ||
+        !containsBox(cached.area, outer) || !containsBox(cached.area, inner)) {
+      const area = grow(union(outer, inner), Math.min(outer.w, outer.h) / 3);
+      const candidates = roots.filter(({ id }) => {
+        const box = bounds.get(id);
+        return box === undefined || keep.has(id) || pinned.has(id) || (box !== "empty" && intersects(box, area));
+      });
+      cached = { roots, bounds, keep, pinned, area, candidates };
+    }
+    return cached.candidates;
+  };
+}
+
+function containsBox(area: WorldBox, box: WorldBox) {
+  return area.x <= box.x && area.y <= box.y && area.x + area.w >= box.x + box.w && area.y + area.h >= box.y + box.h;
 }
 
 /** Raíz de cada id de la página. */
@@ -488,16 +525,24 @@ export function rootIndex(roots: readonly JavNode[]): RootLookup {
  */
 export function createInteractionPins(includeVisible = false) {
   let last: { selection: readonly string[]; hover: string | null; rootOf: RootLookup; bounds: ReadonlyMap<string, PaintBounds>; keep: ReadonlySet<string>; inner: WorldBox } | null = null;
+  let targets = new Map<string, boolean>();
   let key = "";
   return (selection: readonly string[], hover: string | null, rootOf: RootLookup, bounds: ReadonlyMap<string, PaintBounds>, keep: ReadonlySet<string>, inner: WorldBox): string => {
-    if (last && last.selection === selection && last.hover === hover && last.rootOf === rootOf && last.bounds === bounds && last.keep === keep && last.inner === inner) return key;
+    // El destino de cada hijo no cambia al mover la cámara. Solo se vuelve a comprobar su caja.
+    if (!last || last.selection !== selection || last.hover !== hover || last.rootOf !== rootOf) {
+      targets = new Map();
+      for (const id of selection) {
+        const root = rootIdOf(rootOf, id);
+        if (root) targets.set(root, true);
+      }
+      const hovered = hover && rootIdOf(rootOf, hover);
+      if (hovered && !targets.has(hovered)) targets.set(hovered, false);
+    } else if (last.bounds === bounds && last.keep === keep && last.inner === inner) return key;
     last = { selection, hover, rootOf, bounds, keep, inner };
     const out = new Set<string>();
-    for (const id of hover ? [...selection, hover] : selection) {
-      const r = rootIdOf(rootOf, id);
-      if (!r || out.has(r)) continue;
+    for (const [r, selected] of targets) {
       // En vista lejana también hay que restituir las hojas de una raíz ya visible.
-      if (includeVisible && (id !== hover || selection.includes(id))) { out.add(r); continue; }
+      if (includeVisible && selected) { out.add(r); continue; }
       if (keep.has(r)) continue;
       const b = bounds.get(r);
       if (b === undefined || (b !== "empty" && intersects(b, inner))) continue;

@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AgentRole } from "../../../src/core/agents/chat.ts";
-import { CAPABILITIES, effectiveEffort, groupSettings, modelContextTokens, parseSettings, toolsFor, type PermissionLevel } from "../../../src/core/agents/settings.ts";
+import { CAPABILITIES, effectiveEffort,
+  leadSettings, groupSettings, modelContextTokens, parseSettings, toolsFor, type PermissionLevel } from "../../../src/core/agents/settings.ts";
 import { READ_TOOLS, SPAWN_TOOLS, TEAM_TOOLS, WEB_TOOLS } from "../../../src/core/agents/tools.ts";
 
 test("ajustes: valores por defecto, alias antiguos y validación", () => {
   assert.deepEqual(parseSettings("claude", undefined), {
-    model: "claude-opus-5-5",
+    model: "claude-opus-5-6",
     effort: null,
     plan: false,
     permissions: { level: "design", export: false, remoteImages: false },
@@ -154,21 +155,21 @@ test("033 · jav_list_icons es de solo lectura: en READ_TOOLS y lo recibe el Cr�
   assert.ok(toolsFor({ level: "read", export: false, remoteImages: false }, "designer", false).includes("jav_list_icons"));
 });
 
-test("esfuerzo efectivo: alto por defecto solo al diseñar con Claude; lo elegido gana", () => {
+test("esfuerzo efectivo: contenido por defecto solo al diseñar (Opus bajo, el resto medio); lo elegido gana", () => {
   const base = parseSettings("claude", undefined);
   assert.equal(base.effort, null, "el ajuste guardado no cambia");
-  assert.equal(effectiveEffort("claude", base, "designer"), "high");
-  assert.equal(effectiveEffort("claude", base, "ui"), "high");
+  assert.equal(effectiveEffort("claude", base, "designer"), "low");
+  assert.equal(effectiveEffort("claude", parseSettings("claude", { model: "claude-sonnet-5-6" }), "ui"), "medium");
   assert.equal(effectiveEffort("claude", base, "critic"), null);
   assert.equal(effectiveEffort("claude", base, "designer", true), null);
   assert.equal(effectiveEffort("claude", parseSettings("claude", { effort: "low" }), "designer"), "low");
   assert.equal(effectiveEffort("claude", parseSettings("claude", { effort: "max" }), "critic"), "max");
-  assert.equal(effectiveEffort("codex", parseSettings("codex", undefined), "designer"), null);
-  assert.equal(effectiveEffort("claude", base, "designer", false, true), null, "grupos y variantes: por defecto del modelo");
-  assert.equal(effectiveEffort("claude", parseSettings("claude", { effort: "medium" }), "designer", false, true), "medium");
+  assert.equal(effectiveEffort("codex", parseSettings("codex", undefined), "designer"), "medium");
+  assert.equal(leadSettings(base).effort, "low", "el coordinador responde pronto");
+  assert.equal(leadSettings(parseSettings("claude", { effort: "max" })).effort, "medium");
   assert.equal(effectiveEffort("claude", parseSettings("claude", { model: "claude-haiku-5-5" }), "designer"), null, "Haiku sin esfuerzo");
   // Hilos antiguos con alias siguen migrando.
-  assert.equal(parseSettings("claude", undefined, "sonnet").model, "claude-sonnet-5-5");
+  assert.equal(parseSettings("claude", undefined, "sonnet").model, "claude-sonnet-5-6");
 });
 
 test("herramientas de equipo y registries: fuera de los turnos normales del chat", () => {
@@ -191,7 +192,7 @@ test("herramientas de equipo y registries: fuera de los turnos normales del chat
 test("Haiku no recibe esfuerzo explícito heredado al cambiar de modelo", () => {
   for (const role of ["designer", "critic"] as const) {
     for (const grouped of [false, true]) {
-      assert.equal(effectiveEffort("claude", parseSettings("claude", { model: "claude-haiku-5-5", effort: "high" }), role, false, grouped), null);
+      assert.equal(effectiveEffort("claude", parseSettings("claude", { model: "claude-haiku-5-5", effort: "high" }), role), null);
     }
   }
 });

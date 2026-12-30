@@ -1,4 +1,4 @@
-import { WEB_DEVICES, type PreviewSettings, type PreviewZoom, type WebDevice } from "../../core/web/devices.ts";
+import { FRAME_SCALE_MAX, FRAME_SCALE_MIN, WEB_DEVICES, type PreviewSettings, type PreviewZoom, type WebDevice } from "../../core/web/devices.ts";
 import { DESKTOP_MAIN_SESSION, type DesktopConnection } from "./desktopBridge.ts";
 import { CaptureError } from "./captureSource.ts";
 
@@ -23,7 +23,11 @@ export function createPreviewZoom() {
   const fit = (size: Size, device: WebDevice | null) =>
     slot ? Math.min(1, slot.width / size.width, device ? Infinity : slot.height / size.height) : 1;
   const logicalSize = (device: WebDevice | null) => device ? WEB_DEVICES[device] : viewport ?? slot;
-  const scaleFor = (next: PreviewZoom, device: WebDevice | null, logical: Size) => next === "fit" ? fit(logical, device) : next / 100;
+  /** Frame web vivo: el ancho lógico es el del dispositivo y la escala, la del frame en pantalla (también > 1). */
+  const frameScale = (logical: Size) =>
+    slot ? Math.max(FRAME_SCALE_MIN, Math.min(FRAME_SCALE_MAX, Math.round((slot.width / logical.width) * 1000) / 1000)) : 1;
+  const scaleFor = (next: PreviewZoom, device: WebDevice | null, logical: Size) =>
+    next === "fit" ? fit(logical, device) : next === "frame" ? frameScale(logical) : next / 100;
   /** Alto lógico emulado: con dispositivo, el que llena el panel a esta escala. */
   const heightFor = (device: WebDevice | null, logical: Size, s: number) =>
     device && slot ? Math.max(200, Math.min(10_000, Math.round(slot.height / s))) : logical.height;
@@ -45,7 +49,7 @@ export function createPreviewZoom() {
       const logical = logicalSize(device);
       if (!logical || !slot) return false;
       const next = scaleFor(mode, device, logical);
-      if (mode === "fit" && next !== scale) return true;
+      if ((mode === "fit" || mode === "frame") && next !== scale) return true;
       if (device && widthFor(device, logical, mode) !== appliedWidth) return true;
       return !!device && heightFor(device, logical, scale) !== appliedHeight;
     },

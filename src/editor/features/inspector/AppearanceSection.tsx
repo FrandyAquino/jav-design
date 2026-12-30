@@ -72,6 +72,7 @@ export function AppearanceSection({ id, node }: { id: string; node: JavNode }) {
           value={Math.round((node.opacity ?? 1) * 100)}
           min={0}
           max={100}
+          percent
           onCommit={(v) => {
             if (typeof v !== "number") return;
             const next = opacityPatch(v);

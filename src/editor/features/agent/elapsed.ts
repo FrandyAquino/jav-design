@@ -1,5 +1,5 @@
 /**
- * Tiempo del indicador «trabajando · …» (`Working` en `Messages.tsx`). Puro. Bajo una hora conserva segundos
+ * Tiempo del indicador «trabajando · …» (`LiveLine` en `Messages.tsx`). Puro. Bajo una hora conserva segundos
  * («9s», «4m 9s»); a partir de una hora deja de contar segundos («2 h 5 min») y a partir de un día, minutos
  * («3 d 2 h»), para que una fecha muy vieja no pinte «13586392m 9s».
  */

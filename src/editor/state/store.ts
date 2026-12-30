@@ -117,6 +117,11 @@ function loadPanels(): boolean {
   }
 }
 
+/** Vista de una página sin nada. */
+export const EMPTY_CAMERA: Camera = { x: 80, y: 80, zoom: 1 };
+
+const isEmptyCamera = (c: Camera) => c.x === EMPTY_CAMERA.x && c.y === EMPTY_CAMERA.y && c.zoom === EMPTY_CAMERA.zoom;
+
 const cameraKey = (docId: string, pageId: string) => `jav.camera.${docId}.${pageId}`;
 
 function isCamera(value: unknown): value is Camera {
@@ -131,7 +136,8 @@ export function loadCamera(docId: string, pageId: string): Camera | null {
   try {
     const raw = localStorage.getItem(cameraKey(docId, pageId));
     const value: unknown = raw ? JSON.parse(raw) : null;
-    return isCamera(value) ? { x: value.x, y: value.y, zoom: value.zoom } : null;
+    // Versiones anteriores guardaban la cámara de partida: no es un encuadre elegido, se centra el contenido.
+    return isCamera(value) && !isEmptyCamera(value) ? { x: value.x, y: value.y, zoom: value.zoom } : null;
   } catch {
     return null;
   }
@@ -140,6 +146,8 @@ export function loadCamera(docId: string, pageId: string): Camera | null {
 export function saveCamera(docId: string, pageId: string, camera: Camera) {
   if (!docId || !pageId) return;
   try {
+    // La vista de una página vacía no la eligió nadie: al volver, ya con contenido, se encuadra.
+    if (isEmptyCamera(camera)) return localStorage.removeItem(cameraKey(docId, pageId));
     localStorage.setItem(cameraKey(docId, pageId), JSON.stringify({ x: camera.x, y: camera.y, zoom: camera.zoom }));
   } catch {
     // Sin almacenamiento: la cámara se recuerda solo mientras la página está abierta.
@@ -226,6 +234,8 @@ export interface EditorState {
   editingText: string | null;
   /** Cambios locales en curso (arrastre, redimensionado) antes de confirmarlos al servidor. */
   patches: Record<string, Partial<NodeProps>>;
+  /** Lo que los agentes están escribiendo, encima de `doc` y solo para pintar (`state/drafts.ts`). */
+  draftView: import("./drafts.ts").DraftView | null;
   activity: ActivityEntry[];
   timeline: (import("../../core/agents/activityJournal.ts").AgentTimeline & { gap?: boolean }) | null;
   flash: Record<string, { agent: string; until: number }>;
@@ -336,6 +346,7 @@ export const useEditor = create<EditorState>((set, get) => ({
   providers: [],
   capabilities: null,
   threads: {},
+  draftView: null,
   activeThread: null,
   skills: null,
   stage: null,

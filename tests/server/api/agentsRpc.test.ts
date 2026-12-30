@@ -219,9 +219,9 @@ test("spawnAgents variantes: origen, eje, juez, dirección y estilo; devuelve di
   assert.equal(out.agents[1]!.style, "editorial");
   assert.equal(out.agents[2]!.part, undefined);
 
-  // Por defecto: eje layout y juez activado.
+  // Por defecto: eje layout y sin juez: la comparación se pide.
   await rpc.spawnAgents!(variants);
-  assert.deepEqual((calls.launch[1]!.raw as { variant: unknown }).variant, { sourceId: "h1", axis: "layout", judge: true });
+  assert.deepEqual((calls.launch[1]!.raw as { variant: unknown }).variant, { sourceId: "h1", axis: "layout", judge: false });
 });
 
 test("spawnAgents variantes: target, estilo en eje layout, 1 agente o sin origen → rechazo sin lanzar", async () => {

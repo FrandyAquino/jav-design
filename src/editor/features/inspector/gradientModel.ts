@@ -150,6 +150,14 @@ export function reverseStops(stops: readonly GradientStop[]): GradientStop[] {
 }
 
 /** Texto del asa para lectores de pantalla: «35 %, #FF7A45». */
+/**
+ * Identidad de la parada elegida para ligar un gesto largo (el cuentagotas): tipo de degradado, índice, número de
+ * paradas y su contenido. Si otro editor quita o reordena paradas, la misma posición pasa a ser otra parada y la
+ * firma cambia: el color ya no es para ella.
+ */
+export const stopBinding = (type: GradientPaint["type"], stops: readonly GradientStop[], index: number): string =>
+  `${type}|${index}|${stops.length}|${JSON.stringify(stops[index] ?? null)}`;
+
 export const stopValueText = (s: GradientStop) => `${Math.round(s.position * 100)} %, ${/^#[0-9a-f]{3,8}$/i.test(s.color) ? s.color.toUpperCase() : s.color}`;
 
 /** Corta por comas de primer nivel (las de `rgb(…)` no cuentan). */

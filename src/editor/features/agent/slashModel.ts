@@ -104,7 +104,7 @@ export function displayDir(dir: string): string {
 export function slashFooter(dir: string, hasUserSkills: boolean): SlashFooter {
   const shown = `${displayDir(dir || "~/.jav-design/skills")}/<nombre>/SKILL.md`;
   return {
-    text: hasUserSkills ? `Tus skills: ${shown}` : `Aún no tienes skills propias. Crea una en ${shown}`,
+    text: hasUserSkills ? `Tus skills: ${shown}` : `Crea tus skills en ${shown}`,
     copyPath: dir || null,
   };
 }

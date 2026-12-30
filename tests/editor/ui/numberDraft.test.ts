@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { numberCommit, parseNumberDraft, parseNumValueDraft, stepDraft, stepNumber } from "../../../src/editor/ui/numberDraft.ts";
+import { numberCommit, numberEachCommit, parseNumberDraft, parseNumValueDraft, stepDraft, stepNumber } from "../../../src/editor/ui/numberDraft.ts";
 
 // #16: «1,5» se guardaba como 1 y «12abc» como 12 (parseFloat leía el prefijo).
 test("parseNumberDraft: número completo con punto o coma decimal; el resto es null", () => {
@@ -47,4 +47,28 @@ test("stepDraft: solo ajusta un número escrito o un campo sin valor guardado", 
   assert.equal(stepDraft("16", "16", undefined, "ArrowUp", {}), "17");
   for (const typed of ["$heading", "", "12 24"]) assert.equal(stepDraft(typed, "8", undefined, "ArrowUp", {}), null, typed);
   assert.equal(stepDraft("", "", "0", "ArrowUp", {}), "1");
+});
+
+// Mixto: anchos 100 y 200 y «*2» no hacía nada (sin valor guardado, la relativa no valía).
+test("numberEachCommit: una relativa se calcula con el valor de cada capa", () => {
+  assert.deepEqual(numberEachCommit("*2", [100, 200]), [200, 400]);
+  assert.deepEqual(numberEachCommit("+=8", [100, 200]), [108, 208]);
+  assert.deepEqual(numberEachCommit("/2", [100, 5]), [50, 2.5]);
+  assert.deepEqual(numberEachCommit("50%", [100, 200]), [50, 100]);
+});
+
+test("numberEachCommit: lo que vale igual para todas sigue el camino normal; lo inválido o parcial no envía nada", () => {
+  for (const same of ["150", "120*2", "", "  ", "$espacio"]) assert.equal(numberEachCommit(same, [100, 200]), null, same);
+  assert.equal(numberEachCommit("*2", [100, undefined]), false, "una capa sin valor: todo o nada");
+  assert.equal(numberEachCommit("*abc", [100, 200]), false);
+  assert.equal(numberEachCommit("/0", [100, 200]), false);
+  // En un campo que ya es porcentaje, «50%» es 50 para todas (camino normal).
+  assert.equal(numberEachCommit("50%", [80, 60], { percentField: true }), null);
+});
+
+test("«+10» en un campo mixto suma a cada capa; «-10» y «10» valen igual para todas", () => {
+  assert.deepEqual(numberEachCommit("+10", [20, 140]), [30, 150]);
+  assert.deepEqual(numberEachCommit("+1,5", [1, 2]), [2.5, 3.5]);
+  assert.equal(numberEachCommit("-10", [20, 140]), null);
+  assert.equal(numberEachCommit("10", [20, 140]), null);
 });

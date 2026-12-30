@@ -40,7 +40,7 @@ export function statesSprint14({ rpc, expect, shotAs, out }: S8Ctx): Record<stri
     's14-draw': { about: 'Trazo por puntero, cancelación, texto en trayecto y undo', timeout: 120000, run: async p => {
       const name = 's14-draw', docId = await seed(p);
       await p.click('[data-layer-id="data-path"]'); await p.keyMod("@", "Digit2", 50, 8); await p.wait(250);
-      await input(p, '[aria-label="Texto en trayecto"]', 'Texto editable sobre una curva'); await p.clickText('Guardar texto'); await p.wait(250);
+      await input(p, '[aria-label="Contenido del trayecto"]', 'Texto editable sobre una curva'); await p.eval(`(()=>{const el=document.querySelector('[aria-label="Contenido del trayecto"]');el.focus();el.blur();})()`); await p.wait(250);
       expect(name, await p.eval<boolean>(`document.querySelector('[data-jav-id="data-path"] textPath')?.textContent==='Texto editable sobre una curva'`), 'textPath renderizado');
       await shotAs(p, 's14-path-text');
       await p.click('button[aria-label="Dibujar"]'); await p.click('[role="menuitemradio"][aria-label="Pincel"]'); await p.wait(250);

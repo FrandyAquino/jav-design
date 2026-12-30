@@ -12,3 +12,7 @@ El foco del editor usa el tono neutro `--focus-outline` del tema. Para los contr
 - `ui/useReducedMotion.ts` combina SO y preferencia explícita Jav; lo usan las piezas Arc. `ui/arc/motion-tokens.ts` es la tabla canónica y `ui/arc/lib/motion-tokens.ts` su reexport. No animar por token de chat ni durante gesto directo del canvas. Demos/timeout no acreditan éxito; entrega y cola esperan recibos correlacionados y nunca repiten unknown automáticamente.
 - Arc Pro se usa en el editor como producto final; no redistribuir sus fuentes como kits/exportaciones/MCP. La configuración de desarrollo contiene solo referencia a `ARC_PRO_TOKEN`; nunca token en URL, cliente, Git o logs. Los secretos configurados por UI siguen el canal privado WS existente.
 - Investigación/inventario/gates: `docs/design/arc-research/`; revisión crítica reusable: `jav-design-breaker` y su skill. Es descubrible por `agentInfo`, no un nuevo carril de fábrica ni rol del chat. Toda aprobación declara cobertura; medir latencia con árbol congelado, separar dev/build/native y no atribuir INP al siguiente RAF.
+
+## Contraste del texto secundario
+
+`--shell-muted` y `--shell-faint` (y sus equivalentes de `ui/workspace/workspace.module.css`) cumplen 4,5:1 sobre las superficies del chrome en claro y oscuro. No aclararlos para «suavizar» una etiqueta: baja el tamaño o el peso.

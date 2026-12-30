@@ -3,7 +3,7 @@ import { PenTool } from "lucide-react";
 import { useEditor } from "../../state/store.ts";
 
 const HINT = "Clic añade un punto; arrastra para curvar.";
-const ANNOUNCE = "Pluma. Clic añade un punto; arrastra para curvar. Enter termina y Esc cancela.";
+const ANNOUNCE = "Pluma. Clic añade un punto; arrastra para curvar. Enter o Esc terminan el trazado; Cancelar lo descarta.";
 
 const BUTTON =
   "h-7 shrink-0 rounded-md px-2.5 text-[12px] font-medium text-fg transition-colors duration-150 hover:bg-panel-hi active:bg-panel-hi disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent motion-reduce:transition-none";

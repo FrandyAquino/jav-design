@@ -5,7 +5,7 @@ import type { JavNode } from "../../../core/model/types.ts";
 import { pageRoots } from "../../lib/doc.ts";
 import { materialize, measuredRootBox, overviewEnabled, virtualizationEnabled } from "../../lib/canvasMount.ts";
 import { nodeEl } from "../../lib/dom.ts";
-import { useEditor, type EditorState } from "../../state/store.ts";
+import { EMPTY_CAMERA, useEditor, type EditorState } from "../../state/store.ts";
 import { useResponsive } from "../../state/responsive.ts";
 import { clampZoom } from "../../lib/camera.ts";
 import type { Point } from "./canvasDrag.ts";
@@ -59,7 +59,7 @@ export function useCanvasView(viewportRef: RefObject<HTMLDivElement | null>, roo
     const fitTarget = s.fitTarget;
     if (!vp) return;
     // Página vacía: vista por defecto (no se hereda la cámara de la página anterior).
-    if (kids.length === 0) return s.setCamera({ x: 80, y: 80, zoom: 1 });
+    if (kids.length === 0) return s.setCamera({ ...EMPTY_CAMERA });
     const ids = fitTarget ?? kids.map((n) => n.id);
     // Solo se montan y miden las raíces sin caja conocida: antes se montaba la página entera (488 ms con 10.000 nodos, F3).
     const { known, measure } = fitBoxes(ids, kids, measuredRootBox, domOnly(s));

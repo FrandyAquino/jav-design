@@ -55,7 +55,9 @@ export interface CallResult {
 }
 
 /** Trozo que se enseña mientras llega (texto) o una llamada que empieza. */
-export type StreamDelta = { type: "text"; text: string } | { type: "tool"; id: string; name: string };
+export type StreamDelta = { type: "text"; text: string } | { type: "tool"; id: string; name: string }
+  /** Argumentos escritos hasta ahora (JSON a medias); solo para la vista en vivo. */
+  | { type: "args"; index: number; name: string; json: string };
 
 export type ProviderErrorKind = "auth" | "rate" | "server" | "request" | "stream" | "filter" | "length";
 

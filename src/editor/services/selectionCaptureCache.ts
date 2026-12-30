@@ -17,25 +17,30 @@ const VOLATILE = [
   "animate", "animateTransform", "set", "[contenteditable]", "[data-jav-code-runtime]", '[style*="url(" i]',
 ].join(",");
 
-// Una fuente reemplazada por otra con la misma familia y peso también cambia el resultado.
-const faces = new WeakMap<FontFace, number>();
-let nextFace = 0;
-
-function appearance(world: HTMLElement): string | null {
+function appearance(world: HTMLElement) {
   const doc = world.ownerDocument;
   const view = doc.defaultView;
   if (!view || !world.isConnected || doc.fonts?.status !== "loaded" || doc.adoptedStyleSheets.length ||
       world.getAnimations({ subtree: true }).length || world.querySelector(VOLATILE)) return null;
+  // WebKit puede recrear el objeto JS de una fuente si se libera la última
+  // referencia. Conservarlo durante la entrada permite detectar reemplazos reales.
+  const faces = Array.from(doc.fonts);
   const fonts = [];
-  for (const face of doc.fonts) {
+  for (const face of faces) {
     if (face.status === "error" || face.status === "loading") return null;
-    if (!faces.has(face)) faces.set(face, ++nextFace);
-    fonts.push([faces.get(face), face.status, face.family, face.style, face.weight, face.stretch, face.unicodeRange,
+    fonts.push([face.status, face.family, face.style, face.weight, face.stretch, face.unicodeRange,
       face.featureSettings, face.display, face.ascentOverride, face.descentOverride, face.lineGapOverride]);
   }
   const style = view.getComputedStyle(world);
-  return JSON.stringify([view.innerWidth, view.innerHeight, view.devicePixelRatio, style.color, style.fontFamily,
+  const stamp = JSON.stringify([view.innerWidth, view.innerHeight, view.devicePixelRatio, style.color, style.fontFamily,
     style.transform, fonts]);
+  return { faces, stamp, ready: doc.fonts.ready };
+}
+
+function unchanged(entry: Entry) {
+  const current = appearance(entry.world);
+  return current?.stamp === entry.visual.stamp && current.ready === entry.visual.ready &&
+    current.faces.length === entry.visual.faces.length && current.faces.every((face, i) => face === entry.visual.faces[i]);
 }
 
 // El culling restaura este atributo al soltar la región y lo quita antes de
@@ -54,7 +59,7 @@ interface Entry {
   snapshot: WeakRef<object>;
   world: HTMLElement;
   key: string;
-  stamp: string;
+  visual: NonNullable<ReturnType<typeof appearance>>;
   shot?: CaptureBlob;
   styles?: readonly SheetSource[];
   expires: number;
@@ -83,7 +88,7 @@ export class SelectionCaptureCache {
   private valid(entry: Entry) {
     try {
       return this.entry === entry && performance.now() < entry.expires &&
-        !changed(entry.observer.takeRecords(), entry.world) && appearance(entry.world) === entry.stamp &&
+        !changed(entry.observer.takeRecords(), entry.world) && unchanged(entry) &&
         (!entry.styles || sameStyles(entry.styles, entry.world.ownerDocument));
     } catch { return false; }
   }
@@ -98,24 +103,29 @@ export class SelectionCaptureCache {
       if (!stamp) return;
       const snapshot = new WeakRef(visual.snapshot);
       const invalidate = () => { if (this.entry === entry) this.clear(); };
+      // fonts.load puede haber resuelto antes de entregar loading/loadingdone.
+      // Un ciclo posterior sustituye ready aunque termine antes del próximo envío.
+      const fontEvent = () => {
+        if (!stamp.ready || doc.fonts.status !== "loaded" || doc.fonts.ready !== stamp.ready) invalidate();
+      };
       const observer = new MutationObserver(records => { if (changed(records, world)) invalidate(); });
       const timer = setTimeout(invalidate, TTL_MS);
       const dispose = () => {
         clearTimeout(timer);
         observer.disconnect();
         world.removeEventListener("scroll", invalidate, { capture: true });
-        doc.fonts.removeEventListener("loading", invalidate);
-        doc.fonts.removeEventListener("loadingdone", invalidate);
+        doc.fonts.removeEventListener("loading", fontEvent);
+        doc.fonts.removeEventListener("loadingdone", fontEvent);
         doc.fonts.removeEventListener("loadingerror", invalidate);
       };
-      const entry: Entry = { snapshot, world, key, stamp, observer, dispose, expires: performance.now() + TTL_MS };
+      const entry: Entry = { snapshot, world, key, visual: stamp, observer, dispose, expires: performance.now() + TTL_MS };
       this.entry = entry;
       observer.observe(world, { childList: true, attributes: true, characterData: true, subtree: true });
       observer.observe(doc.head, { childList: true, attributes: true, characterData: true, subtree: true });
       for (let el = world.parentElement; el; el = el.parentElement) observer.observe(el, { attributes: true });
       world.addEventListener("scroll", invalidate, true);
-      doc.fonts.addEventListener("loading", invalidate);
-      doc.fonts.addEventListener("loadingdone", invalidate);
+      doc.fonts.addEventListener("loading", fontEvent);
+      doc.fonts.addEventListener("loadingdone", fontEvent);
       doc.fonts.addEventListener("loadingerror", invalidate);
       return (shot?: CaptureBlob, styles?: readonly SheetSource[]) => {
         if (this.entry !== entry) return;

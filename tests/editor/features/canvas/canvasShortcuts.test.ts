@@ -38,3 +38,13 @@ test("Zoom por teclado: ⌘0/Ctrl+0 y ⇧0 van al 100 %; ⇧1 sigue encuadrando 
   assert.equal(allowedInInteract(k("=", "Digit0", { shiftKey: true })), true, "⇧0 también en Interactuar");
   assert.equal(allowedInInteract(k("0", "Digit0", { metaKey: true })), true);
 });
+
+test("⌘] y ⌘[ ordenan; en un teclado en español esa tecla escribe «+» y ⌘+ acerca", async () => {
+  const { arrangeShortcut, zoomShortcut } = await import("../../../../src/editor/features/canvas/canvasShortcuts.ts");
+  assert.equal(arrangeShortcut(k("]", "BracketRight", { metaKey: true })), "forward");
+  assert.equal(arrangeShortcut(k("[", "BracketLeft", { ctrlKey: true })), "backward");
+  assert.equal(arrangeShortcut(k("‘", "BracketRight", { metaKey: true, altKey: true })), "front");
+  assert.equal(arrangeShortcut(k("+", "BracketRight", { metaKey: true })), null);
+  assert.equal(zoomShortcut(k("+", "BracketRight", { metaKey: true })), "in");
+  assert.equal(arrangeShortcut(k("]", "BracketRight")), null);
+});

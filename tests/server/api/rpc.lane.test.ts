@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
+import { EDITOR_ORIGIN } from "../../../src/server/api/editorOrigin.ts";
 import type { WebSocket } from "ws";
 import { MAX_CREATED_IMPORT_LANE, MAX_CREATED_PER_BATCH } from "../../../src/core/operations/limits.ts";
 import type { Op } from "../../../src/core/operations/ops.ts";
@@ -137,7 +138,7 @@ test("WS ops con `lane`: se ignora, no llega a rpc.batch (espía) ni como texto 
   const params = calls[0]!;
   assert.equal(Object.hasOwn(params, "lane"), false);
   assert.equal(params[BATCH_LANE], undefined);
-  assert.equal(Object.getOwnPropertySymbols(params).length, 0);
+  assert.deepEqual(Object.getOwnPropertySymbols(params), [EDITOR_ORIGIN], "solo la marca de que viene del editor");
   assert.deepEqual(sent, [{ type: "ops:result", ref: "r1", ok: true }]);
 });
 

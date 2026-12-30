@@ -25,6 +25,8 @@ import {
   type VariantSource,
 } from "./launchModel.ts";
 import { idleDraft } from "./executionModel.ts";
+import type { ParallelIntent } from "./parallelIntent.ts";
+import { withMentionIds } from "./mentions.ts";
 import { isSingle } from "./launchFlags.ts";
 import type { Prefs } from "./prefs.ts";
 import type { ComposerThread } from './composerThread.ts';
@@ -129,7 +131,8 @@ export function useGroupLaunch({ multi, setMulti, thread, prefs, setPrefs, provi
    * estilos no). Un agente y sin variaciones deja el modo grupo (el compositor de siempre).
    */
   const update = (next: LaunchDraft) => {
-    setMulti(isSingle(next) ? null : next);
+    const { fromText: _, ...own } = next;
+    setMulti(isSingle(next) ? null : own);
     const was = prefs.multi;
     const saved = multiPrefsOf(next, was);
     if (saved.mode !== was.mode || saved.count !== was.count || saved.preset !== was.preset || saved.axis !== was.axis || saved.judge !== was.judge || saved.sequential !== was.sequential || saved.team !== was.team) {
@@ -142,6 +145,16 @@ export function useGroupLaunch({ multi, setMulti, thread, prefs, setPrefs, provi
     // Desde el menú «+»: al menos dos agentes (con uno no habría grupo).
     setMulti(initialDraft({ ...prefs.multi, count: Math.max(2, prefs.multi.count) }, { provider, settings }, catalog, { appliedStyle: applied }));
     focus();
+  };
+  /**
+   * Lanzador para lo que pide el texto («haz 3 variantes», «con 6 agentes»). Las variantes parten del frame
+   * seleccionado; sin él son versiones separadas del mismo encargo. No se recuerda: es de este mensaje.
+   */
+  const fromIntent = (intent: ParallelIntent): LaunchDraft => {
+    const mode = intent.kind === "split" ? "split" : exploreProblem ? "compare" : "variants";
+    const draft = initialDraft({ ...prefs.multi, mode, count: intent.count, axis: intent.axis, team: false, sequential: false }, { provider, settings }, catalog, { appliedStyle: applied });
+    // Versiones del mismo encargo: con el modelo elegido, no repartidas entre modelos.
+    return mode === "compare" ? { ...draft, rows: draft.rows.map((r) => ({ ...r, provider, model: settings.model, effort: draft.rows[0]!.effort })) } : draft;
   };
   /** Sale del modo grupo. `quiet`: sin mover el foco (tras lanzar, el chat ya abrió al primer agente). */
   const exit = (quiet = false) => {
@@ -160,11 +173,12 @@ export function useGroupLaunch({ multi, setMulti, thread, prefs, setPrefs, provi
     const current = useEditor.getState();
     if (current.doc !== before.doc || current.pageId !== before.pageId) throw new Error("El documento cambió mientras se preparaba el grupo. Vuelve a intentarlo.");
     return toLaunchSpec(draft, {
-      task: text,
+      task: withMentionIds(text),
       permissions: settings.permissions,
       settings: prefs.settings,
       options: targets,
       review: prefs.review,
+      experiment: prefs.experiment,
       withSelection: prefs.withSelection,
       attachments,
       agentNames: prefs.agentNames,
@@ -184,7 +198,7 @@ export function useGroupLaunch({ multi, setMulti, thread, prefs, setPrefs, provi
     const origin = draftSnapshot();
     setLaunching(true);
     try {
-      await requestTeam(toTeamRequest(draft, { task: text, target: check.target, budgetUsd: prefs.settings[draft.rows[0]!.provider]?.budgetUsd }));
+      await requestTeam(toTeamRequest(draft, { task: withMentionIds(text), target: check.target, budgetUsd: prefs.settings[draft.rows[0]!.provider]?.budgetUsd }));
       consumeDraft(origin);
       exit(true);
     } catch (e) {
@@ -194,5 +208,5 @@ export function useGroupLaunch({ multi, setMulti, thread, prefs, setPrefs, provi
     }
   };
 
-  return { threads, teamProblem, launchTeam, catalog, targets, source, idle, exploreProblem, blocker, launching, setLaunching, showErrors, setShowErrors, update, enter, exit, spec };
+  return { threads, teamProblem, launchTeam, catalog, targets, source, idle, exploreProblem, blocker, launching, setLaunching, showErrors, setShowErrors, update, enter, fromIntent, exit, spec };
 }

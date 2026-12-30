@@ -6,10 +6,11 @@ import { requestCode } from "../../services/net.ts";
 import { useCodeSession } from "../../state/codeSession.ts";
 import { useEditor } from "../../state/store.ts";
 import { Section } from "../../ui/fields.tsx";
+import { panelButton, panelField, panelLabel } from "../../ui/panelControls.ts";
 import { GENERATOR_EXAMPLE, REACT_EXAMPLE } from "./examples.ts";
 
-const field = "w-full min-w-0 rounded-md bg-field p-2 text-xs text-fg focus-visible:outline-focus";
-const button = "rounded-md bg-field px-2.5 py-1.5 text-xs text-fg hover:bg-panel-hi disabled:opacity-50 focus-visible:outline-focus";
+const field = panelField;
+const button = panelButton;
 type Draft = { kind: CodeLayer["kind"]; source: string; props: string; expected: string };
 
 export default function CodeLayerSection({ id }: { id: string }) {
@@ -56,10 +57,10 @@ function CodeEditor({ node, docId }: { node: JavNode; docId: string }) {
       <p className="text-xs leading-snug text-muted">Añade un componente React o un generador de capas. Solo se ejecuta al indicarlo.</p>
       <div className="flex gap-2"><button className={button} onClick={() => example("react")}>Componente React</button><button className={button} onClick={() => example("generator")}>Generador de nodos</button></div>
     </> : <>
-      <label className="text-xs">Modo<select aria-label="Modo de código" disabled={saving} className={field} value={current.kind} onChange={e => edit({ kind: e.target.value as CodeLayer["kind"] })}><option value="react">React · TSX</option><option value="generator">Generador · nodos</option></select></label>
-      <label className="text-xs">Código<textarea aria-label="Código del frame" disabled={saving} className={`${field} min-h-48 font-mono`} spellCheck={false} maxLength={65536} value={current.source} onChange={e => edit({ source: e.target.value })} /></label>
-      <label className="text-xs">Propiedades JSON<textarea aria-label="Propiedades del código" disabled={saving} className={`${field} min-h-16 font-mono`} spellCheck={false} maxLength={65536} value={current.props} onChange={e => edit({ props: e.target.value })} /></label>
-      <div className="flex flex-wrap gap-2"><button className={button} disabled={!draft || saving || conflict} onClick={() => void save()}>Guardar código</button><button className={button} disabled={saving} onClick={() => { setDraft(null); setError(null); }}>Cancelar borrador</button><button className={button} disabled={saving} onClick={() => example(current.kind)}>Cargar ejemplo</button></div>
+      <label className={panelLabel}>Modo<select aria-label="Modo de código" disabled={saving} className={field} value={current.kind} onChange={e => edit({ kind: e.target.value as CodeLayer["kind"] })}><option value="react">React · TSX</option><option value="generator">Generador · nodos</option></select></label>
+      <label className={panelLabel}>Código<textarea aria-label="Código del frame" disabled={saving} className={`${field} min-h-48! font-mono!`} spellCheck={false} maxLength={65536} value={current.source} onChange={e => edit({ source: e.target.value })} /></label>
+      <label className={panelLabel}>Propiedades JSON<textarea aria-label="Propiedades del código" disabled={saving} className={`${field} min-h-16! font-mono!`} spellCheck={false} maxLength={65536} value={current.props} onChange={e => edit({ props: e.target.value })} /></label>
+      <div className="flex flex-wrap gap-2"><button className={button} data-primary="" disabled={!draft || saving || conflict} onClick={() => void save()}>Guardar código</button><button className={button} disabled={saving} onClick={() => { setDraft(null); setError(null); }}>Cancelar borrador</button><button className={button} disabled={saving} onClick={() => example(current.kind)}>Cargar ejemplo</button></div>
       {conflict && <p role="alert" className="text-xs text-danger">El código cambió. Tu borrador se conserva; cancela para cargar la revisión actual.</p>}
       <p className="text-[11px] leading-snug text-muted">Ejecutar y reemplazar o Guardar vista sustituyen los hijos en un paso deshacible. Previsualizar es temporal. Chrome aislado, sin red ni archivos; hasta 1920 px por lado.</p>
       <div className="flex flex-wrap gap-2">
@@ -71,7 +72,7 @@ function CodeEditor({ node, docId }: { node: JavNode; docId: string }) {
       {pending && <p role="status" className="text-xs text-muted">Preparando ejecución aislada…</p>}
       {active && <p role="status" className="text-xs text-muted">Interactúa en el frame. Esc para salir. La vista en vivo no se guarda hasta pulsar Guardar vista. Sesión de hasta 2 minutos.</p>}
       {node.code?.kind === "react" && <p className="text-[11px] leading-snug text-muted">Las exportaciones usan la última imagen guardada. No incluyen el código ni su comportamiento.</p>}
-      {node.code && <button className="text-left text-xs text-muted" disabled={saving || pending || conflict} onClick={() => void save(true)}>Quitar código y conservar resultado</button>}
+      {node.code && <button className={`${button} self-start`} data-quiet="" disabled={saving || pending || conflict} onClick={() => void save(true)}>Quitar código y conservar resultado</button>}
     </>}
     {(error || runtimeError) && <p role="alert" className="break-words text-xs text-danger">{error || runtimeError}</p>}
   </Section>;

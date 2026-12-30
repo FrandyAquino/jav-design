@@ -76,9 +76,12 @@ test("sin coincidencias devuelve una lista vacía", () => {
   assert.deepEqual(searchCommands(buildCommands(ctx()), "zzzz no existe"), []);
 });
 
-test("búsqueda vacía: todo el catálogo; agrupar respeta el orden de los resultados", () => {
+test("búsqueda vacía: solo lo que se puede hacer ahora; agrupar respeta el orden de los resultados", () => {
   const all = buildCommands(ctx());
-  assert.equal(searchCommands(all, "   ").length, all.length);
+  assert.deepEqual(searchCommands(all, "   "), all.filter((c) => !c.disabled));
+  assert.ok(searchCommands(all, "duplicar").some((c) => c.disabled), "al buscarla, la desactivada sale con su motivo");
+  const off = all.map((c) => ({ ...c, disabled: "Sin conexión" }));
+  assert.equal(searchCommands(off, "").length, off.length, "si nada está disponible se ve todo con su motivo");
   const groups = groupResults(searchCommands(all, "pagina"));
   assert.ok(groups.length >= 1);
   assert.deepEqual(groups.flatMap((g) => g.items).length, searchCommands(all, "pagina").length);
@@ -532,4 +535,31 @@ test("⌘K «tema», «claro» u «oscuro» encuentra el cambio directo de tema,
       assert.equal(searchCommands(list, query)[0]?.id, "app:toggleTheme", `${theme} · «${query}»`);
     }
   }
+});
+
+test("lo de «Más acciones» también se encuentra en la paleta", () => {
+  const doc = starterDocument();
+  const all = buildCommands(ctx({ doc, selection: [doc.pages[0]!.children.find((n) => n.type === "frame" && !n.note)!.id] }));
+  for (const [q, id] of [["historial", "app:history"], ["compartir", "app:share"], ["ramas", "app:branches"], ["personas", "app:people"], ["plugins", "app:plugins"], ["motion", "app:motion"], ["jugar prototipo", "app:playPrototype"], ["auditoria", "app:creativeTools"]] as const) {
+    assert.equal(visibleResults(all, q).list[0]?.id, id, q);
+  }
+});
+
+test("Motion y el prototipo solo se ofrecen cuando pueden abrirse", () => {
+  const empty = buildCommands(ctx({ doc: blankDocument("Vacío") }));
+  for (const id of ["app:motion", "app:playPrototype"]) {
+    assert.ok(byId(empty, id)!.disabled, id);
+    assert.ok(!searchCommands(empty, "").some((c) => c.id === id), id);
+  }
+  const without = buildCommands(ctx());
+  assert.ok(byId(without, "app:motion")!.disabled, "sin frame elegido");
+  assert.equal(byId(without, "app:playPrototype")!.disabled, undefined, "vale el primero de la página");
+});
+
+test("alinear, repartir y formato del texto se encuentran en la paleta con su motivo si no aplican", () => {
+  const all = buildCommands(ctx({ selection: [] }));
+  assert.equal(searchCommands(all, "alinear")[0]?.disabled, "Selecciona una capa");
+  assert.equal(searchCommands(buildCommands(ctx({ selection: ["cta"] })), "distribuir")[0]?.disabled, "Selecciona al menos tres capas");
+  assert.equal(searchCommands(buildCommands(ctx({ selection: ["cta"] })), "alinear izquierda")[0]?.id, "arrange:left");
+  assert.equal(searchCommands(all, "negrita")[0]?.disabled, "Selecciona un texto");
 });

@@ -1,4 +1,5 @@
 import { tableMarkup } from "./table.ts";
+import { windowsSafeBase } from "./batch.ts";
 import { pathTextHtml, PATH_TEXT_COMPONENT } from "./pathText.ts";
 import { projectChart, chartSvg } from "../render/chart.ts";
 import { projectTable } from "../render/table.ts";
@@ -1625,7 +1626,12 @@ function hasAbsoluteChild(node: JavNode): boolean {
   return node.type === "frame" && (node.layout ?? "none") !== "none" && (node.children ?? []).some((k) => k.absolute === true);
 }
 
-export const themeFileName = (doc: JavDocument) => `${slug(doc.name) || "jav"}.theme.css`;
+export const themeFileName = (doc: JavDocument) => `${windowsSafeBase(slug(doc.name) || "jav")}.theme.css`;
+
+/** Un tema compartido, con reglas adaptables para los destinos del lote. */
+export function exportDocumentTheme(doc: JavDocument, ids: string[]) {
+  return { css: themeCss(doc) + responsiveTailwind(doc, ids).css, filename: themeFileName(doc) };
+}
 
 /** Modo de escritura y documento a exportar según las opciones del panel Código (sin opciones: lo de siempre). */
 function prepared(doc: JavDocument, options: Partial<CodeOptions> | undefined, html: boolean): { doc: JavDocument; source: JavDocument; mode: GenMode } {

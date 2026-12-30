@@ -73,7 +73,7 @@ export function queueView(thread: Pick<ChatThread, "queue" | "queuePaused" | "ag
     paused,
     count: queue.length,
     header: `${paused ? "En pausa" : "En cola"} · ${queue.length}`,
-    help: paused ? null : `Se envían al terminar. ${interruptKeys(opts.mac ?? true)} interrumpe y envía ya.`,
+    help: paused ? null : `${interruptKeys(opts.mac ?? true)} envía ya`,
     rows,
     full: queue.length >= MAX_QUEUE,
   };

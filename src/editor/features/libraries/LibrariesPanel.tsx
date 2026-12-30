@@ -249,7 +249,7 @@ export function LibrariesPanel() {
         <section hidden={nothing} aria-labelledby="lib-kits-title" className="flex shrink-0 flex-col gap-1">
           <div className="flex h-[26px] min-w-0 items-center px-1 pt-1 pb-1.5">
             <h3 id="lib-kits-title" className="m-0 min-w-0 flex-1 truncate text-[13px] leading-4 font-semibold text-[var(--shell-ink)]">Copiar desde un kit</h3>
-            <span className="shrink-0 text-[12px] leading-[15px] text-[var(--shell-faint)] tabular-nums">{foundKits.length} kits</span>
+            <span className="shrink-0 text-[12px] leading-[15px] text-[var(--shell-faint)] tabular-nums">{foundKits.length} {foundKits.length === 1 ? "kit" : "kits"}</span>
           </div>
           <KitList id="lib-section-kits" kits={shownKits} disabled={disabled} inDoc={inDoc} pending={pending} onAdd={addKit} />
           {!q && foundKits.length > FEATURED_KITS.length && (

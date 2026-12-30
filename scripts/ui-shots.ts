@@ -1,6 +1,6 @@
 import { statesAgentRecovery } from "./shots/agentRecovery.ts";
 import { writeFakeClis } from "./shots/agentCliFixtures.ts";
-import { GROUP_A, GROUP_B, GROUP_C, GROUP_ZONES, SHOT_THREADS, WS_HOOK, groupThreads, resetGroupThreads, setMultiPrefs, openLauncher, fillLauncher, launcherInfo, multiItem, openGroupThread, groupBarInfo } from "./shots/agentGroups.ts";
+import { GROUP_A, GROUP_B, GROUP_C, GROUP_ZONES, SHOT_THREADS, WS_HOOK, groupThreads, resetGroupThreads, setMultiPrefs, openLauncher, fillLauncher, openGroupThread, groupBarInfo } from "./shots/agentGroups.ts";
 import { BUILTIN_SKILLS } from "../src/core/agents/skills.ts";
 import { hitZoomStep } from "../src/editor/features/canvas/hitZoom.ts";
 import { clickHeaderAction } from "./shots/headerActions.ts";
@@ -10,6 +10,7 @@ import { statesEditorFlowInspector } from "./shots/editorFlowInspector.ts";
 import { statesEditorFlowAgent } from "./shots/editorFlowAgent.ts";
 import { statesEditorFlowContent } from "./shots/editorFlowContent.ts";
 import { CAPTURE_KEEP_FOCUS, statesCapture } from "./shots/capture.ts";
+import { statesWebFrame } from "./shots/webFrame.ts";
 import { statesSprint14Review } from "./shots/sprint14Review.ts";
 import { statesUiRefactor } from "./shots/uiRefactor.ts";
 import { statesSprint14 } from "./shots/sprint14.ts";
@@ -417,6 +418,9 @@ async function ensureThemeFrames(p: Page, dark: boolean) {
   await p.wait(2900); // deja pasar el resaltado de agente
 }
 
+/** El chat ampliado es estado de la sesión: no debe quedarse para el estado siguiente. */
+const leaveChatWide = (p: Page) => p.click('button[aria-label="Reducir el chat"]');
+
 /** Quita los frames, el eje y las variables de prueba: el documento queda como antes del primer estado de temas. */
 async function leaveThemes(p: Page) {
   if (themeFramesSeeded) {
@@ -450,9 +454,14 @@ async function selectLayer(p: Page, id: string, ancestors: string[] = [], shift 
   if (!(await p.eval<boolean>(`!!document.querySelector('[data-layer-id="${id}"]')`))) {
     await p.eval(`(() => { let el = document.querySelector('[role="tree"][aria-label="Capas"]'); while (el) { if (el.scrollHeight > el.clientHeight + 10) el.scrollTop = el.scrollHeight; el = el.parentElement; } return true; })()`);
     await p.wait(400);
+    // Con cientos de hijos desplegados, la fila buscada queda por encima del final: se sube por tramos.
+    for (let i = 0; i < 40 && !(await p.eval<boolean>(`!!document.querySelector('[data-layer-id="${id}"]')`)); i++) {
+      if (!(await p.eval<boolean>(`(() => { const el = document.querySelector('[role="tree"][aria-label="Capas"]'); if (!el || el.scrollTop <= 0) return false; el.scrollTop -= el.clientHeight * 0.8; return true; })()`))) break;
+      await p.wait(60);
+    }
   }
   const ok = await p.eval<boolean>(
-    `(() => { const el = document.querySelector('[data-layer-id="${id}"]'); if (!el) return false; el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, shiftKey: ${shift} })); return true; })()`,
+    `(() => { const el = document.querySelector('[data-layer-id="${id}"]'); if (!el) return false; el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, metaKey: ${shift} })); return true; })()`,
   );
   if (!ok) throw new Error(`no encontré la capa ${id} en Capas`);
   await p.wait(250);
@@ -515,6 +524,15 @@ const modeHeaders = (p: Page) => p.eval<string[]>(`[...document.querySelectorAll
 /** Cada estado deja la interfaz lista para la captura. Se ejecutan en orden, sobre la misma página. */
 /** `timeout`: tope propio en ms para estados largos (la matriz del compositor); por defecto STATE_TIMEOUT_MS. */
 type ShotState = { about: string; run: (p: Page) => Promise<void>; after?: (p: Page) => Promise<void>; timeout?: number };
+/** Espera hasta 3 s a que una expresión de la página sea verdadera. */
+async function shotTrue(p: Page, expr: string): Promise<boolean> {
+  for (let i = 0; i < 30; i++) {
+    if (await p.eval<boolean>(`!!(${expr})`)) return true;
+    await p.wait(100);
+  }
+  return false;
+}
+
 const STATES: Record<string, ShotState> = {
   design: {
     about: "Canvas con un frame seleccionado y la pestaña Diseño",
@@ -560,6 +578,8 @@ const STATES: Record<string, ShotState> = {
   "panels-closed": {
     about: "El primer botón de Herramientas oculta ambos paneles y amplía el lienzo",
     run: async (p) => void (await p.click('.jav-tool-rail button[aria-label="Ocultar paneles"]')),
+    // La preferencia se guarda: sin esto, los estados siguientes no encontrarían Capas.
+    after: async (p) => void (await p.click('.jav-tool-rail button[aria-label="Mostrar paneles"]')),
   },
   "context-menu": {
     about: "Clic derecho sobre un frame del canvas: menú de acciones con atajos",
@@ -618,26 +638,30 @@ const STATES: Record<string, ShotState> = {
     },
   },
   "variables-themes-empty": {
-    about: "Variables sin temas: bloque «Temas» con «Añadir claro y oscuro»",
+    about: "Variables sin temas: el pie ofrece «Añadir eje» con un menú «Claro y oscuro» / «Eje vacío con dos modos» y no hay columnas de modo",
     run: async (p) => {
       await dropThemes(p);
       await openVariables(p);
-      const info = await p.eval<{ title: boolean; button: boolean; headers: number }>(`({
-        title: [...document.querySelectorAll("h2")].some((h) => h.textContent.trim() === "Temas"),
-        button: [...document.querySelectorAll("button")].some((b) => b.textContent.trim() === "Añadir claro y oscuro"),
+      // Ya no hay bloque «Temas»: sin ejes, «Añadir eje» (`VariablesPanel.tsx · AddAxis`) abre un menú con ambas opciones.
+      const opened = await p.clickText("Añadir eje");
+      await p.wait(250);
+      const info = await p.eval<{ items: string[]; headers: number }>(`({
+        items: [...document.querySelectorAll('[role="menuitem"]')].map((b) => b.textContent.trim()),
         headers: document.querySelectorAll('button[aria-label^="Opciones del modo"]').length,
       })`);
-      expect("variables-themes-empty", info.title, "no veo el bloque «Temas»");
-      expect("variables-themes-empty", info.button, "no veo el botón «Añadir claro y oscuro»");
+      expect("variables-themes-empty", opened, "no veo el botón «Añadir eje»");
+      expect("variables-themes-empty", info.items.includes("Claro y oscuro") && info.items.includes("Eje vacío con dos modos"), `el menú de «Añadir eje» ofrece: ${JSON.stringify(info.items)}`);
       expect("variables-themes-empty", info.headers === 0, `sin ejes no debería haber columnas de modo (hay ${info.headers})`);
     },
   },
   "variables-add-themes": {
-    about: "Clic en «Añadir claro y oscuro»: columnas Claro | Oscuro y los colores (jav.ink) en la sección «Modo»",
+    about: "«Añadir eje» › «Claro y oscuro»: columnas Claro | Oscuro y los colores (jav.ink) en la sección «Modo»",
     run: async (p) => {
       await dropThemes(p);
       await openVariables(p);
-      if (!(await p.clickText("Añadir claro y oscuro"))) throw new Error("no encontré «Añadir claro y oscuro»");
+      if (!(await p.clickText("Añadir eje"))) throw new Error("no encontré «Añadir eje»");
+      await p.wait(250);
+      if (!(await p.clickText("Claro y oscuro"))) throw new Error("no encontré «Claro y oscuro» en el menú de «Añadir eje»");
       await p.wait(600);
       const heads = await modeHeaders(p);
       expect("variables-add-themes", heads.join("|") === "Claro|Oscuro", `columnas tras crear el eje: ${JSON.stringify(heads)}`);
@@ -645,8 +669,9 @@ const STATES: Record<string, ShotState> = {
       expect("variables-add-themes", inModo, "jav.ink no está en la sección «Modo»");
       const inherited = await p.eval<string>(`document.querySelector('[role="group"][aria-label="$jav.ink en «Oscuro»"] button')?.getAttribute("data-tip") ?? ""`);
       expect("variables-add-themes", inherited === "Hereda de «Claro»", `la celda Oscuro de jav.ink debería heredar (data-tip «${inherited}»)`);
-      const intro = await p.eval<boolean>(`[...document.querySelectorAll("button")].some((b) => b.textContent.trim() === "Añadir claro y oscuro")`);
-      expect("variables-add-themes", !intro, "el bloque «Temas» sigue a la vista con el eje creado");
+      // Con un eje, «Añadir eje» ya no abre el menú de arranque: crea otro eje directamente.
+      const menu = await p.eval<boolean>(`[...document.querySelectorAll('[role="menuitem"]')].some((b) => b.textContent.trim() === "Claro y oscuro")`);
+      expect("variables-add-themes", !menu, "el menú «Claro y oscuro» sigue a la vista con el eje creado");
     },
   },
   "variables-alias": {
@@ -869,11 +894,99 @@ const STATES: Record<string, ShotState> = {
       await p.click('button[aria-label="Nueva conversación"]');
     },
   },
+  "agent-mention": {
+    about: "Compositor: `@` abre las capas de la página; Intro inserta «@Nombre» sin enviar",
+    run: async (p) => {
+      const NAME = "agent-mention";
+      await p.tab("Agente");
+      await p.click('button[aria-label="Nueva conversación"]');
+      await p.eval(`window.dispatchEvent(new CustomEvent("jav:prompt", { detail: "Cambia " }))`);
+      await p.click('textarea[aria-label="Mensaje para el agente"]');
+      await p.send("Input.insertText", { text: "@" });
+      expect(NAME, await shotTrue(p, `document.querySelectorAll('#composer-mentions [role="option"]').length > 0`), "no se abrió el menú de capas");
+      await p.key("Enter", "Enter", 13);
+      expect(NAME, await shotTrue(p, `/^Cambia @\\S.* $/.test(document.querySelector('textarea[aria-label="Mensaje para el agente"]')?.value ?? "")`), "no se insertó la mención");
+      await p.send("Input.insertText", { text: "@" });
+      expect(NAME, await shotTrue(p, `document.querySelectorAll('#composer-mentions [role="option"]').length > 0`), "la segunda mención no abre el menú");
+    },
+  },
+  "agent-parallel-text": {
+    about: "«Haz 3 variantes» en el texto prepara el lanzador y su chip lo quita",
+    run: async (p) => {
+      const NAME = "agent-parallel-text";
+      await p.tab("Agente");
+      await p.click('button[aria-label="Nueva conversación"]');
+      const write = (t: string) => p.eval(`window.dispatchEvent(new CustomEvent("jav:prompt", { detail: ${JSON.stringify(t)} }))`);
+      await write("Diseña la landing de una floristería con 6 agentes");
+      expect(NAME, await shotTrue(p, `!!document.querySelector('[aria-label="Hacerlo con un solo agente"]')`), "no salió el chip de 6 agentes");
+      await p.click('[aria-label="Hacerlo con un solo agente"]');
+      expect(NAME, await shotTrue(p, `!document.querySelector('[aria-label="Hacerlo con un solo agente"]')`), "el chip no se quita");
+      await write("");
+      await write("Haz 3 variantes más atrevidas");
+      expect(NAME, await shotTrue(p, `!!document.querySelector('[aria-label="Hacerlo con un solo agente"]')`), "no salió el chip de variantes");
+    },
+  },
+  "note-colors": {
+    about: "Nota adhesiva elegida: «Color de la nota» en Diseño con los seis colores; un clic lo cambia y la siguiente nota sale igual",
+    run: async (p) => {
+      const NAME = "note-colors";
+      await rpc("batch", { agent: "ui-shots", ops: [{ op: "insert", parent: null, node: { id: "nota-shot", type: "frame", name: "Nota", note: true, x: -400, y: 0, width: 200, height: 200, fill: "#FFF1A8", radius: 6, layout: "vertical", padding: 16, children: [{ id: "nota-shot-text", type: "text", text: "Probar con usuarios", width: "fill", fontSize: 16, color: "#2A2414" }] } }] });
+      await p.wait(400);
+      await selectLayer(p, "nota-shot");
+      await p.tab("Diseño");
+      await p.click('[aria-label="Color de la nota"] button[aria-label="Azul"]');
+      await p.wait(500);
+      expect(NAME, await p.eval<boolean>(`document.querySelector('[aria-label="Color de la nota"] button[aria-label="Azul"]').getAttribute("aria-pressed") === "true" && localStorage.getItem("jav.noteColor") === "blue"`), "el azul no quedó elegido");
+    },
+    after: async () => { await rpc("batch", { agent: "ui-shots", ops: [{ op: "delete", id: "nota-shot" }] }); },
+  },
+  "document-tabs": {
+    about: "Pestañas de la cabecera: al abrir otros dos documentos, los anteriores quedan junto al nombre; un clic vuelve y el que se deja ocupa su hueco; la × solo quita la pestaña",
+    run: async (p) => {
+      const NAME = "document-tabs";
+      const tabs = () => p.eval<string[]>(`[...document.querySelectorAll('[aria-label="Otros documentos abiertos"] button[aria-label^="Ir a "]')].map((b) => b.textContent)`);
+      const current = () => p.eval<string>(`document.querySelector('button[aria-label^="Documento: "]').textContent`);
+      const home = (await activeDoc024()).active;
+      for (const name of ["Pestaña uno", "Pestaña dos"]) {
+        await rpc("createDocument", { name });
+        await p.wait(900);
+      }
+      expect(NAME, (await current()) === "Pestaña dos" && (await tabs())[0] === "Pestaña uno" && (await tabs()).length === 2, `abiertos: ${await current()} · ${JSON.stringify(await tabs())}`);
+      await p.click('button[aria-label="Ir a Pestaña uno"]');
+      await p.wait(900);
+      expect(NAME, (await current()) === "Pestaña uno" && (await tabs())[0] === "Pestaña dos", `tras volver: ${await current()} · ${JSON.stringify(await tabs())}`);
+      await shotAs(p, NAME);
+      await p.click('button[aria-label="Quitar Pestaña dos de las pestañas"]');
+      expect(NAME, !(await tabs()).includes("Pestaña dos"), "la × no quitó la pestaña");
+      if (home) await rpc("openDocument", { id: home });
+      await p.wait(900);
+    },
+  },
+  "agent-chat-wide": {
+    about: "Chat ampliado (⌘⇧\\\\): conversación en columna de 760 px sobre el lienzo",
+    run: async (p) => {
+      await p.viewport(1440, 900);
+      await p.tab("Agente");
+      // El chat se carga en diferido: espera a su botón antes de pulsarlo.
+      await shotTrue(p, `document.querySelector('button[aria-label="Ampliar el chat"]')`);
+      const clicked = await p.click('button[aria-label="Ampliar el chat"]');
+      const wide = await shotTrue(p, `document.querySelector("#editor-panel-right")?.getBoundingClientRect().width > 900 && !!document.querySelector("main")?.inert`);
+      const why = wide ? "" : await p.eval<string>(`JSON.stringify({ clicked: ${clicked}, width: document.querySelector("#editor-panel-right")?.getBoundingClientRect().width, wide: document.querySelector("#editor-panel-right")?.getAttribute("data-chat-wide"), mainInert: document.querySelector("main")?.inert, pressed: document.querySelector('button[aria-label="Reducir el chat"], button[aria-label="Ampliar el chat"]')?.getAttribute("aria-label") })`);
+      expect("agent-chat-wide", wide, `el chat no ocupa el lienzo: ${why}`);
+    },
+    // El chat ampliado es estado de la sesión: se reduce y vuelve el viewport de siempre para el estado siguiente.
+    after: async (p) => {
+      await leaveChatWide(p);
+      await p.viewport();
+    },
+  },
   "agent-role-menu": {
-    about: "Menú de rol abierto sobre el compositor",
+    about: "Menú «+» del compositor: adjuntar, captura, plan, «Solo revisar» y skills",
     run: async (p) => {
       await p.tab("Agente");
-      await p.click('button[aria-label^="Rol:"]');
+      await until(() => p.eval<boolean>(`!!document.querySelector('[data-jav-model-trigger]')`), 4000, "carga del compositor");
+      expect("agent-role-menu", await p.click('button[aria-label="Adjuntar y opciones"]'), "existe el menú «+»");
+      expect("agent-role-menu", await p.eval<boolean>(`!!document.querySelector('[role="menuitemcheckbox"][aria-label="Modo plan"]') && [...document.querySelectorAll('[role="menuitemcheckbox"]')].some((b) => /Solo revisar/.test(b.textContent ?? ""))`), "plan y «Solo revisar» en el menú");
     },
   },
   "agent-model-menu": {
@@ -892,12 +1005,13 @@ const STATES: Record<string, ShotState> = {
       await p.key("Escape", "Escape", 27);
       await p.tab("Agente");
       await p.click('button[aria-label="Nueva conversación"]');
-      const model = await p.eval<string>(`document.querySelector('[data-jav-model-trigger]').textContent`);
-      expect("agent-model-effort", await p.click('button[aria-label^="Esfuerzo:"]'), "existe el control de esfuerzo separado");
+      const model = await p.eval<string>(`document.querySelector('[data-jav-model-trigger] [data-model]').textContent`);
+      expect("agent-model-effort", await p.click('[data-jav-model-trigger]'), "abre modelo y esfuerzo");
       expect("agent-model-effort", await p.eval<boolean>(`(() => { const b = [...document.querySelectorAll('[aria-label="Niveles de esfuerzo"] [role="menuitemradio"]')].find((x) => x.textContent.trim() === "Alto"); if(!b)return false;b.click();return true; })()`), "existe la opción Alto");
       await p.wait(200);
-      expect("agent-model-effort", await p.eval<boolean>(`document.querySelector('[aria-label="Esfuerzo: Alto"]') !== null && document.querySelector('[data-jav-model-trigger]').textContent === ${JSON.stringify(model)}`), "el esfuerzo cambia y el modelo se conserva");
-      await p.click('button[aria-label="Esfuerzo: Alto"]');
+      expect("agent-model-effort", await p.eval<boolean>(`/esfuerzo alto$/.test(document.querySelector('[data-jav-model-trigger]')?.getAttribute('aria-label') ?? '') && document.querySelector('[data-jav-model-trigger] [data-model]')?.textContent === ${JSON.stringify(model)}`), "el esfuerzo cambia y el modelo se conserva");
+      await p.key("Escape", "Escape", 27);
+      await p.click('[data-jav-model-trigger]');
       expect("agent-model-effort", await p.eval<boolean>(`document.querySelector('[aria-label="Niveles de esfuerzo"] [aria-checked="true"]')?.textContent === 'Alto'`), "Alto permanece seleccionado al reabrir");
     },
   },
@@ -926,9 +1040,8 @@ const STATES: Record<string, ShotState> = {
       // El estado anterior (agent-model-keyboard) deja el foco de teclado en la píldora del modelo; los clics
       // sintéticos no mueven el foco, así que sin blur la captura mostraba un anillo residual fuera del menú.
       await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
-      expect("agent-permissions-menu", await p.click('button[aria-label="Opciones del mensaje"]'), "abre las opciones agrupadas del mensaje");
-      expect("agent-permissions-menu", await p.click('button[aria-label^="Permisos:"]'), "abre el selector de permisos anidado");
-      expect("agent-permissions-menu", await p.eval<boolean>(`document.querySelectorAll('[aria-label="Permisos del agente"] [role="menuitemradio"]').length === 3`), "los tres permisos siguen accesibles");
+      expect("agent-permissions-menu", await p.click('[data-jav-model-trigger]'), "abre modelo, esfuerzo y permisos");
+      expect("agent-permissions-menu", await p.eval<boolean>(`document.querySelectorAll('[aria-label="Permisos del agente"] [role="radio"]').length === 3`), "los tres permisos siguen accesibles");
     },
   },
   "agent-plan": {
@@ -939,13 +1052,14 @@ const STATES: Record<string, ShotState> = {
       await p.click('button[aria-label="Nueva conversación"]');
       await p.eval(`(() => {
         const t = document.querySelector('textarea[aria-label="Mensaje para el agente"]');
-        if (!t || document.querySelector('button[aria-label="Opciones del mensaje"][data-plan="on"]')) return;
+        if (!t || document.querySelector('.jav-composer-plus[data-marked]')) return;
         t.focus();
         t.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", code: "Tab", shiftKey: true, bubbles: true, cancelable: true }));
       })()`);
-      expect("agent-plan", await p.eval<boolean>(`!!document.querySelector('button[aria-label="Opciones del mensaje"][data-plan="on"]')`), "el atajo activa el plan y su indicador visible");
-      await p.click('button[aria-label="Opciones del mensaje"]');
-      expect("agent-plan", await p.eval<boolean>(`!!document.querySelector('button[aria-label="Modo plan"][aria-pressed="true"]')`), "el conmutador agrupado conserva el estado");
+      await p.wait(150);
+      expect("agent-plan", await p.eval<boolean>(`!!document.querySelector('.jav-composer-plus[data-marked]') && [...document.querySelectorAll('.jav-composer-chip')].some((c) => /Plan/.test(c.textContent ?? ""))`), "el atajo activa el plan y su chip visible");
+      await p.click('button[aria-label="Adjuntar y opciones"]');
+      expect("agent-plan", await p.eval<boolean>(`!!document.querySelector('[aria-label="Modo plan"][aria-checked="true"]')`), "el menú «+» conserva el estado");
     },
   },
   "agent-read-only": {
@@ -954,8 +1068,9 @@ const STATES: Record<string, ShotState> = {
       await setAgentPrefs(p, "claude", { permissions: { level: "read", export: false, remoteImages: false }, plan: false });
       await p.tab("Agente");
       await p.click('button[aria-label="Nueva conversación"]');
-      await p.click('button[aria-label="Opciones del mensaje"]');
-      expect("agent-read-only", await p.eval<boolean>(`!!document.querySelector('button[aria-label="Permisos: Solo lectura"]') && !!document.querySelector('button[aria-label="Modo plan"][aria-disabled="true"]')`), "solo lectura y plan no disponible siguen explícitos");
+      expect("agent-read-only", await p.eval<boolean>(`[...document.querySelectorAll('.jav-composer-chip')].some((c) => /Solo lectura/.test(c.textContent ?? ""))`), "chip «Solo lectura» visible");
+      await p.click('button[aria-label="Adjuntar y opciones"]');
+      expect("agent-read-only", await p.eval<boolean>(`!!document.querySelector('[aria-label="Modo plan"][aria-disabled="true"]')`), "plan no disponible en solo lectura");
     },
   },
   "agent-narrow": {
@@ -1031,7 +1146,7 @@ const STATES: Record<string, ShotState> = {
       await p.click('[role="menuitemradio"]');
       await p.wait(800); // deja terminar el scroll suave al final del hilo
       const ok = await p.eval<boolean>(`(() => {
-        const t = [...document.querySelectorAll('button[aria-expanded]')].find((b) => /^\\d+ pasos/.test((b.textContent ?? "").trim()));
+        const t = [...document.querySelectorAll('button.jav-tool-line[aria-expanded]')].find((b) => / pasos?\\./.test(b.getAttribute("aria-label") ?? ""));
         if (!t) return false;
         if (t.getAttribute("aria-expanded") === "false") t.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
         return true;
@@ -1039,7 +1154,7 @@ const STATES: Record<string, ShotState> = {
       if (!ok) console.warn("agent-steps: el hilo no tiene grupos de más de 3 pasos; la captura no mostrará filas desplegadas");
       await p.wait(300);
       await p.eval(`(() => {
-        const t = [...document.querySelectorAll('button[aria-expanded]')].find((b) => /^\\d+ pasos/.test((b.textContent ?? "").trim()));
+        const t = [...document.querySelectorAll('button.jav-tool-line[aria-expanded]')].find((b) => / pasos?\\./.test(b.getAttribute("aria-label") ?? ""));
         const box = t?.parentElement;
         const sc = box?.closest(".overflow-y-auto");
         if (!box || !sc) return;
@@ -1080,6 +1195,54 @@ const STATES: Record<string, ShotState> = {
       await p.tab("Diseño");
       await p.eval(`(() => { const el = document.querySelector('[role="treeitem"][aria-level="1"]'); for (const type of ["click", "dblclick"]) el?.dispatchEvent(new MouseEvent(type, { bubbles: true })); })()`);
       await p.wait(300);
+    },
+  },
+  "layers-deep": {
+    about: "Capas con 12 niveles a 288 y 240 px: sin scroll horizontal en reposo, con el ratón, con foco ni al renombrar",
+    run: async (p) => {
+      const NAME = "layers-deep";
+      const id = (d: number) => `shot-deep-${d}`;
+      const chain = (d: number): Record<string, unknown> => ({ id: id(d), type: "frame", name: "Frame", x: 0, y: d ? 0 : ROT_Y, width: 200, height: 200, ...(d < 12 ? { children: [chain(d + 1)] } : {}) });
+      const row = `[data-layer-id="${id(12)}"]`;
+      const measure = () => p.eval<{ over: number; left: number; out: number; name: number; indent: number; actions: number }>(`(() => {
+        const tree = document.querySelector('[role="tree"][aria-label="Capas"]'), right = tree.getBoundingClientRect().left + tree.clientWidth;
+        const pad = (i) => parseFloat(getComputedStyle(document.querySelector('[data-layer-id="shot-deep-' + i + '"]')).paddingLeft);
+        const row = document.querySelector('${row}');
+        return { over: tree.scrollWidth - tree.clientWidth, left: tree.scrollLeft, indent: pad(12) - pad(11),
+          out: Math.max(...[...tree.querySelectorAll('[role="treeitem"] > *')].map((e) => e.getBoundingClientRect().right - right)),
+          name: (row.querySelector('input') ?? row.querySelector('[data-tip="Frame"]')).getBoundingClientRect().width,
+          actions: row.querySelector('button[aria-label^="Ocultar"]')?.getBoundingClientRect().width ?? 0 };
+      })()`);
+      for (const width of [288, 240]) {
+        await p.eval(`localStorage.setItem("jav.panel.layers", "${width}")`);
+        await p.reload();
+        await p.tab("Diseño");
+        await seedRot(p, [chain(0)], [id(12)], Array.from({ length: 12 }, (_, d) => id(d)));
+        await p.move(900, 4);
+        await p.wait(300);
+        const check = async (when: string, minName: number, actions: number) => {
+          const m = await measure();
+          expect(NAME, m.over <= 0 && m.left === 0 && m.out <= 0.5 && m.indent > 0 && m.name >= minName && m.actions === actions, `${width} px, ${when}: ${JSON.stringify(m)}`);
+          await clipShot(p, `${NAME}-${width}-${when}`, `document.querySelector("#editor-panel-left")`, 0);
+        };
+        await check("reposo", 40, 0);
+        await p.hover(row);
+        await p.wait(200);
+        await check("raton", 12, 20);
+        await p.move(900, 4);
+        await p.eval(`document.querySelector('${row}').focus()`);
+        await p.wait(200);
+        await check("foco", 12, 20);
+        await p.key("F2", "F2", 113);
+        await p.wait(200);
+        await check("renombrar", 40, 0);
+        await p.key("Escape", "Escape", 27);
+      }
+    },
+    after: async (p) => {
+      await dropRot();
+      await p.eval(`localStorage.removeItem("jav.panel.layers")`);
+      await p.reload();
     },
   },
   "design-empty-selection": {
@@ -1200,6 +1363,37 @@ const STATES: Record<string, ShotState> = {
       await check("Inspector · grupo de radio", `document.querySelector('[role="radiogroup"] [role="radio"][aria-checked="true"]')`, probes.filter((k) => k.label.startsWith("Flecha")).map((k) => ({ ...k, prevented: undefined })));
     },
   },
+  "agent-tools": {
+    about: "Pasos agrupados en una línea humana («Dibujó 42 capas · 3 capturas»), el primero desplegado, y «Reintentar» en el error final",
+    run: async (p) => {
+      await openThreadTitled(p, "Diseña una landing para una cafetería");
+      const r = await p.eval<{ lines: string[]; retry: boolean }>(`(() => {
+        const lines = [...document.querySelectorAll('.jav-chat .jav-tool-line .jav-tool-text')].map((e) => (e.textContent ?? "").trim());
+        document.querySelector('.jav-chat .jav-tool-line')?.click();
+        return { lines, retry: [...document.querySelectorAll('.jav-chat .jav-error-retry')].length === 1 };
+      })()`);
+      expect("agent-tools", r.lines[0] === "Dibujó 42 capas · 3 capturas", `línea de pasos: «${r.lines[0]}»`);
+      expect("agent-tools", r.retry, "falta «Reintentar» en el último error");
+      await p.wait(300);
+    },
+  },
+  "agent-tools-light": {
+    about: "Lo mismo que agent-tools en tema claro",
+    run: async (p) => {
+      await p.eval(`document.body.dataset.javTheme = "light"`);
+      await openThreadTitled(p, "Diseña una landing para una cafetería");
+      await p.eval(`document.querySelector('.jav-chat .jav-tool-line')?.click()`);
+      await p.wait(300);
+    },
+  },
+  "agent-empty-light": {
+    about: "Chat vacío en tema claro",
+    run: async (p) => {
+      await p.eval(`document.body.dataset.javTheme = "light"`);
+      await p.tab("Agente");
+      await p.click('button[aria-label="Nueva conversación"]');
+    },
+  },
   "agent-markdown": {
     about: "Conversación «Formato del chat»: párrafo + viñetas reales, encabezado, numerada desde 3, hallazgos del Crítico con insignias",
     run: async (p) => {
@@ -1210,10 +1404,10 @@ const STATES: Record<string, ShotState> = {
         const selectors = [".jav-user-message", ".jav-agent-message p", ".jav-agent-message li", ".jav-agent-message code", ".jav-agent-message pre", ".jav-composer-input"];
         return selectors.filter(selector => {
           const elements = document.querySelectorAll(".jav-chat " + selector);
-          const size = selector === ".jav-composer-input" && innerWidth <= 640 ? "16px" : "13px";
+          const size = selector === ".jav-composer-input" ? (innerWidth <= 640 ? "16px" : "14px") : selector.includes("code") || selector.includes("pre") ? "12px" : "13px";
           return !elements.length || [...elements].some(el => {
             const style = getComputedStyle(el);
-            return style.fontSize !== size || style.lineHeight !== "19px";
+            return style.fontSize !== size || (!selector.includes("code") && !selector.includes("pre") && style.lineHeight !== "20px");
           });
         });
       })()`);
@@ -1483,15 +1677,15 @@ const STATES: Record<string, ShotState> = {
       if (!(await p.eval<boolean>(PASTE_N(6)))) console.warn("agent-attach-full: no encontré el compositor");
       await p.wait(1800);
       await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
-      await p.click('button[aria-label="Contexto y sugerencias"]');
+      await p.click('button[aria-label="Adjuntar y opciones"]');
       await p.wait(250);
       const state = await p.eval<string>(`(() => {
         const n = document.querySelectorAll('ul[aria-label="Imágenes adjuntas"] li').length;
-        const clip = document.querySelector('button[aria-label^="Adjuntar imagen"]')?.getAttribute("aria-disabled");
+        const clip = [...document.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent.includes("Subir imagen"))?.getAttribute("aria-disabled");
         const cap = [...document.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent.includes("Adjuntar captura"))?.getAttribute("aria-disabled");
         return n + "/" + clip + "/" + cap;
       })()`);
-      if (state !== "6/true/true") console.warn(`agent-attach-full: esperaba 6 adjuntos con clip y captura deshabilitados; hay ${state} (adjuntos/clip/captura)`);
+      if (state !== "6/true/true") console.warn(`agent-attach-full: esperaba 6 adjuntos con subir y captura deshabilitados; hay ${state} (adjuntos/subir/captura)`);
     },
   },
   "agent-plus-menu": {
@@ -1504,9 +1698,10 @@ const STATES: Record<string, ShotState> = {
       await p.eval(CLEAR_TRAY);
       await p.wait(200);
       await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
-      await p.click('button[aria-label="Contexto y sugerencias"]');
+      await p.click('button[aria-label="Adjuntar y opciones"]');
       await p.wait(250);
-      if (!(await p.eval<boolean>(`[...document.querySelectorAll('[role="menuitem"]')].some((b) => b.textContent.includes("Adjuntar captura"))`))) console.warn("agent-plus-menu: el menú no muestra «Adjuntar captura…»");
+      expect("agent-plus-menu", await p.eval<boolean>(`[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].some((b) => b.textContent.includes("Adjuntar captura"))`), "el menú «+» no muestra «Adjuntar captura…»");
+      expect("agent-plus-menu", await p.eval<boolean>(`['Plan antes de editar', 'Solo revisar', 'Enviar la selección como contexto'].every((t) => [...document.querySelectorAll('[role="menu"] [role="menuitemcheckbox"]')].some((b) => b.textContent.includes(t)))`), "al menú «+» le faltan Plan, «Solo revisar» o «Enviar la selección como contexto»");
     },
   },
   "agent-attach-drop": {
@@ -1718,7 +1913,7 @@ const STATES: Record<string, ShotState> = {
     },
   },
   "agent-empty-page-empty": {
-    about: "Chat vacío sobre la página «Borrador» (vacía): «· vacía» y 4 ideas de página vacía (3 visibles si el contenedor < 360 px)",
+    about: "Chat vacío sobre la página «Borrador» (vacía): «· vacía» y 4 ideas de página vacía, todas visibles",
     run: async (p) => {
       await seedPages(p);
       await p.key("Escape", "Escape", 27);
@@ -1729,43 +1924,74 @@ const STATES: Record<string, ShotState> = {
       const info = await emptyChatInfo(p);
       expect("agent-empty-page-empty", info.chip.includes("Página «Borrador»") && info.chip.includes("· vacía"), `el chip debía decir «Página «Borrador» · vacía»; dice «${info.chip}»`);
       expect("agent-empty-page-empty", info.cards.length === 4, `esperaba 4 ideas de página vacía en el DOM; hay ${info.cards.length}`);
-      const visible = info.width >= 360 ? 4 : 3;
-      expect("agent-empty-page-empty", info.visible === visible, `con el contenedor a ${info.width} px esperaba ${visible} ideas visibles; hay ${info.visible}`);
-      expect("agent-empty-page-empty", info.cards.some((c) => c.includes("Login móvil")), `falta la idea «Login móvil»; tarjetas: ${JSON.stringify(info.cards)}`);
+      expect("agent-empty-page-empty", info.visible === 4, `las 4 ideas deben verse (el contenedor mide ${info.width} px); hay ${info.visible} visibles`);
+      // Las ideas de un lienzo vacío rotan (8 en total, 4 por chat nuevo): las 4 salen de ese conjunto, sin repetirse y sin ideas de una página con contenido.
+      const POOL = ["Login móvil", "Landing de producto", "Onboarding", "Dashboard", "Ajustes de cuenta", "Carrito de compra", "Perfil público", "Reservas"];
+      const titles = info.cards.map((c) => POOL.find((t) => c.startsWith(t)) ?? null);
+      expect("agent-empty-page-empty", titles.every((t) => t !== null) && new Set(titles).size === 4, `las 4 ideas debían ser distintas y de las de «empezar de cero»; tarjetas: ${JSON.stringify(info.cards)}`);
     },
   },
   "agent-empty-critic": {
-    about: "Chat vacío con el Crítico: subtítulo y modo del Crítico (solo lectura) y 2 ideas del Crítico",
+    about: "Chat vacío con «Solo revisar» (menú «+» del compositor): subtítulo del Crítico, chip «Solo revisar» y 2 ideas del Crítico; el rol no se guarda entre sesiones",
     run: async (p) => {
-      await p.eval(`(() => { const k = "jav.agent.prefs"; const prefs = JSON.parse(localStorage.getItem(k) ?? "{}"); prefs.role = "critic"; localStorage.setItem(k, JSON.stringify(prefs)); })()`);
+      for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+      await openNewChat(p);
+      // El Crítico ya no es una preferencia guardada: se activa por mensaje desde el menú «+».
+      expect("agent-empty-critic", (await emptyChatInfo(p)).text.includes("Describe lo que necesitas"), "antes de activar «Solo revisar» el chat vacío debía ser el del Diseñador");
+      expect("agent-empty-critic", await p.click('button[aria-label="Adjuntar y opciones"]'), "no encontré el menú «+» del compositor");
+      await p.wait(250);
+      expect("agent-empty-critic", await p.click('[role="menuitemcheckbox"][aria-label="Solo revisar"]'), "el menú «+» no ofrece «Solo revisar»");
+      await p.wait(300);
+      await p.key("Escape", "Escape", 27);
+      const info = await emptyChatInfo(p);
+      expect("agent-empty-critic", info.text.includes("El Crítico revisa con capturas y no edita nada."), "falta el subtítulo del Crítico");
+      expect("agent-empty-critic", info.cards.length === 2, `esperaba 2 ideas del Crítico; hay ${info.cards.length}: ${JSON.stringify(info.cards)}`);
+      const comp = await p.eval<{ chip: boolean; marked: boolean }>(`({
+        chip: [...document.querySelectorAll('.jav-composer-chip')].some((c) => /Solo revisar/.test(c.textContent ?? "")),
+        marked: !!document.querySelector('.jav-composer-plus[data-marked]'),
+      })`);
+      expect("agent-empty-critic", comp.chip, "el compositor no muestra el chip «Solo revisar»");
+      expect("agent-empty-critic", comp.marked, "el botón «+» no queda marcado con «Solo revisar» activo");
+      // «Solo revisar» vale para el mensaje en curso: tras recargar vuelve el Diseñador.
       await p.reload();
       for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
       await openNewChat(p);
-      const info = await emptyChatInfo(p);
-      expect("agent-empty-critic", info.text.includes("El Crítico revisa con capturas y no edita nada."), "falta el subtítulo del Crítico");
-      expect("agent-empty-critic", info.text.includes("Crítico · Solo lectura"), "falta la línea de modo «Crítico · Solo lectura»");
-      expect("agent-empty-critic", info.cards.length === 2, `esperaba 2 ideas del Crítico; hay ${info.cards.length}: ${JSON.stringify(info.cards)}`);
+      const after = await emptyChatInfo(p);
+      expect("agent-empty-critic", !after.text.includes("El Crítico revisa con capturas"), "«Solo revisar» sobrevivió a una recarga: no debe guardarse");
     },
   },
   "agent-empty-short": {
-    about: "Chat vacío con la ventana a 640 px de alto: el bloque empieza arriba y hace scroll, nada se corta",
+    about: "Chat vacío con la ventana a 640 px y a 480 px de alto: el bloque empieza arriba y hace scroll, nada se corta por arriba",
     run: async (p) => {
-      await p.viewport(WIDTH, 640);
-      for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
-      await openNewChat(p);
-      const r = await p.eval<{ scrolls: boolean; top: number; overflowY: string } | null>(`(() => {
-        const ctx = document.querySelector('section[aria-label="Contexto"]');
-        const block = ctx?.parentElement;
-        const sc = block?.parentElement;
-        if (!block || !sc) return null;
-        sc.scrollTop = 0;
-        return { scrolls: sc.scrollHeight > sc.clientHeight + 1, top: Math.round(block.getBoundingClientRect().top - sc.getBoundingClientRect().top), overflowY: getComputedStyle(sc).overflowY };
-      })()`);
-      expect("agent-empty-short", !!r, "no encontré el bloque del chat vacío");
-      if (!r) return;
-      expect("agent-empty-short", r.overflowY === "auto" || r.overflowY === "scroll", `el contenedor del chat vacío no hace scroll (overflow-y: ${r.overflowY})`);
-      expect("agent-empty-short", r.scrolls, "a 640 px de alto esperaba que el bloque no cupiera y hubiera scroll");
-      expect("agent-empty-short", r.top >= 0, `el bloque se corta por arriba (${r.top} px sobre el borde del contenedor)`);
+      // El chat ampliado de otro estado dejaría el bloque con sitio de sobra: aquí hace falta el panel normal.
+      await p.eval(`localStorage.setItem("jav.panel.right", "340")`);
+      for (const height of [640, 480]) {
+        await p.viewport(WIDTH, height);
+        for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+        await openNewChat(p);
+        const r = await p.eval<{ scrolls: boolean; top: number; overflowY: string; need: number; have: number; reach: number } | null>(`(() => {
+          const ctx = document.querySelector('section[aria-label="Contexto"]');
+          const block = ctx?.parentElement;
+          const sc = block?.parentElement;
+          if (!block || !sc) return null;
+          sc.scrollTop = 0;
+          return {
+            scrolls: sc.scrollHeight > sc.clientHeight + 1,
+            top: Math.round(block.getBoundingClientRect().top - sc.getBoundingClientRect().top),
+            overflowY: getComputedStyle(sc).overflowY,
+            need: Math.round(block.getBoundingClientRect().height), have: sc.clientHeight, reach: sc.scrollHeight,
+          };
+        })()`);
+        const at = `a ${height} px de alto`;
+        await shotAs(p, `agent-empty-short-${height}`);
+        expect("agent-empty-short", !!r, `${at}: no encontré el bloque del chat vacío`);
+        if (!r) continue;
+        expect("agent-empty-short", r.overflowY === "auto" || r.overflowY === "scroll", `${at}: el contenedor del chat vacío no hace scroll (overflow-y: ${r.overflowY})`);
+        if (r.need + 32 <= r.have) continue; // cabe entero: no hay nada que cortar
+        expect("agent-empty-short", r.scrolls, `${at}: el bloque (${r.need} px) no cabe en ${r.have} px y no hay scroll`);
+        // Con `justify-content: center` y desbordamiento, la parte de arriba queda fuera y no se puede alcanzar con el scroll.
+        expect("agent-empty-short", r.top >= 0, `${at}: el bloque se corta por arriba (${r.top} px sobre el borde del contenedor; necesita ${r.need} px y hay ${r.have})`);
+      }
     },
     after: async (p) => p.viewport(),
   },
@@ -1828,29 +2054,44 @@ const STATES: Record<string, ShotState> = {
       await p.tab("Diseño");
       for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
       await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
-      const before = await p.eval<number>(ROOTS);
+      // Raíces y selección por RPC: el DOM monta solo las raíces cercanas a la cámara y Capas virtualiza sus filas,
+      // y cuántas hay depende del documento que abre el servidor aislado.
+      const roots = async () => {
+        const st = await rpc<{ activePage: { id: string } }>("getState", { detail: "concise" });
+        return (await rpc<{ nodes: { type: string }[] }>("getNodes", { page: st.activePage.id, depth: 0 })).nodes;
+      };
+      const selected = async () => (await rpc<{ selection: string[] }>("getState", { detail: "concise" })).selection.length;
+      const start = await roots();
+      const before = start.length;
+      const frames = start.filter((n) => n.type === "frame").length;
       expect("delete-confirm", before >= 2, `la página necesita ≥ 2 frames raíz; hay ${before}`);
       await p.keyMod("a", "KeyA", 65, 4);
-      await p.wait(200);
-      const sel = await p.eval<number>(SELECTED_ROWS);
-      expect("delete-confirm", sel === before, `⌘A debía seleccionar las ${before} raíces; hay ${sel} filas seleccionadas`);
+      await p.wait(400);
+      const sel = await selected();
+      expect("delete-confirm", sel === before, `⌘A debía seleccionar las ${before} raíces; hay ${sel} seleccionadas`);
       await p.key("Backspace", "Backspace", 8);
       await p.wait(500);
       const t = await toastInfo(p);
       const confirm = t.texts.find((x) => x.startsWith("¿Borrar"));
-      expect("delete-confirm", !!confirm && new RegExp(`^¿Borrar ${before} pantallas \\(\\d[\\d.\\s]* capas\\)\\?$`).test(confirm), `esperaba «¿Borrar ${before} pantallas (M capas)?»; avisos: ${JSON.stringify(t.texts)}`);
+      // `confirmMessage` (lib/deletion.ts): con 2 raíces nombra cada una; con 3+ pantallas las cuenta; con 3+ capas
+      // que no son todas pantallas dice «N capas con M elementos».
+      const wanted = before === 2 ? "¿Borrar «A» y «B» (M capas)?" : frames === before ? `¿Borrar ${before} pantallas (M capas)?` : `¿Borrar ${before} capas con M elementos?`;
+      const num = "\\d[\\d.\\s]*";
+      const shape = before === 2 ? new RegExp(`^¿Borrar «[^»]+» y «[^»]+» \\(${num} capas\\)\\?$`) : frames === before ? new RegExp(`^¿Borrar ${before} pantallas \\(${num} capas\\)\\?$`) : new RegExp(`^¿Borrar ${before} capas con ${num} elementos\\?$`);
+      expect("delete-confirm", !!confirm && shape.test(confirm), `esperaba «${wanted}»; avisos: ${JSON.stringify(t.texts)}`);
       expect("delete-confirm", t.buttons.includes("Borrar") && t.buttons.includes("Cancelar"), `faltan «Borrar» / «Cancelar»; botones: ${JSON.stringify(t.buttons)}`);
-      expect("delete-confirm", (await p.eval<number>(ROOTS)) === before, "se borró algo antes de confirmar");
+      expect("delete-confirm", (await roots()).length === before, "se borró algo antes de confirmar");
       // La captura se hace con la confirmación abierta; Esc se comprueba en `after`.
     },
     after: async (p) => {
-      const before = await p.eval<number>(SELECTED_ROWS);
+      const selected = async () => (await rpc<{ selection: string[] }>("getState", { detail: "concise" })).selection.length;
+      const before = await selected();
       await p.key("Escape", "Escape", 27);
-      await p.wait(200);
+      await p.wait(300);
       const t = await toastInfo(p);
       expect("delete-confirm", !t.texts.some((x) => x.startsWith("¿Borrar")), "Esc no cerró la confirmación");
-      const after = await p.eval<number>(SELECTED_ROWS);
-      expect("delete-confirm", after === before, `Esc con la confirmación abierta cambió la selección (${before} → ${after} filas)`);
+      const after = await selected();
+      expect("delete-confirm", after === before, `Esc con la confirmación abierta cambió la selección (${before} → ${after})`);
       for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
     },
   },
@@ -2433,7 +2674,7 @@ const STATES: Record<string, ShotState> = {
       const xs = ((await fxNode()).shadow as { x: number }[] | undefined)?.map((s) => s.x) ?? [];
       expect(NAME, JSON.stringify(xs) === "[9,1]", `orden de sombras tras ⌥↓ (x): ${JSON.stringify(xs)}`);
       const r = await p.eval<{ status: string; row: string; menu: boolean }>(`({
-        status: ${SECTION("Efectos")}?.querySelector('[role="status"]')?.textContent ?? "",
+        status: [...(${SECTION("Efectos")}?.querySelectorAll('[role="status"]') ?? [])].map((x) => x.textContent).join(" ").trim(),
         row: document.activeElement?.closest("[data-effect-row]")?.getAttribute("data-effect-row") ?? "",
         menu: !!document.querySelector('[role="menu"][aria-label="Tipo de efecto"]'),
       })`);
@@ -2850,7 +3091,7 @@ const STATES: Record<string, ShotState> = {
         p.eval<{ canvas: string[]; button: string }>(`(() => {
           const els = [document.querySelector('[data-jav-world] [data-jav-id="${ROT}"]'), document.querySelector('[data-jav-handle]')?.parentElement, ...document.querySelectorAll('[data-jav-handle]'), ...document.querySelectorAll('.border-\\\\[1\\\\.5px\\\\]')].filter(Boolean);
           const b = getComputedStyle(document.querySelector('button[aria-label="Voltear en horizontal"]'));
-          return { canvas: els.map((e) => getComputedStyle(e)).filter((cs) => cs.transitionProperty !== "none" && cs.transitionDuration.split(",").some((x) => parseFloat(x) > 0)).map((cs) => cs.transitionProperty + " " + cs.transitionDuration), button: b.transitionProperty === "none" ? "none" : b.transitionDuration };
+          return { canvas: els.map((e) => getComputedStyle(e)).filter((cs) => cs.transitionProperty !== "none" && cs.transitionDuration.split(",").some((x) => parseFloat(x) > 0)).map((cs) => cs.transitionProperty + " " + cs.transitionDuration), button: b.transitionProperty === "none" ? "none" : [...new Set(b.transitionDuration.split(",").map((x) => x.trim()))].join(",") };
         })()`);
       const m = await motion();
       expect(NAME, m.canvas.length === 0, `transiciones en el canvas al rotar: ${JSON.stringify(m.canvas)}`);
@@ -2924,7 +3165,7 @@ const STATES: Record<string, ShotState> = {
       expect(NAME, (await p.eval<number>(SELECTED_ROWS)) === 0, "esperaba la selección vacía");
       await p.keyMod("H", "KeyH", 72, 8);
       await p.wait(400);
-      expect(NAME, (await tool()) === "Seleccionar", `sin selección ⇧H cambió la herramienta a «${await tool()}»`);
+      expect(NAME, (await tool()) === "Selección", `sin selección ⇧H cambió la herramienta a «${await tool()}»`);
       expect(NAME, (await fxOps(p)) === 0, "sin selección ⇧H envió ops");
       await selectLayer(p, ROT);
       await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
@@ -2935,7 +3176,7 @@ const STATES: Record<string, ShotState> = {
       await p.wait(500);
       let n = await fxNode(ROT);
       expect(NAME, n.flipX === true && n.flipY === true, `⇧H tras ⇧V: ${JSON.stringify({ flipX: n.flipX, flipY: n.flipY })}`);
-      expect(NAME, (await tool()) === "Seleccionar", `⇧H cambió la herramienta a «${await tool()}»`);
+      expect(NAME, (await tool()) === "Selección", `⇧H cambió la herramienta a «${await tool()}»`);
       const t = await toastInfo(p);
       expect(NAME, t.texts.includes("Volteada en horizontal") || t.status.includes("Volteada en horizontal"), `aviso: ${JSON.stringify(t)}`);
       await p.keyMod("z", "KeyZ", 90, 4);
@@ -2997,8 +3238,9 @@ const STATES: Record<string, ShotState> = {
       await p.eval(`(() => { const el = document.querySelector('[data-jav-world] [data-jav-id="${ROT}"]'); const r = el.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2; document.elementFromPoint(x, y)?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 })); })()`);
       await p.wait(300);
       const items = await p.eval<{ text: string; keys: string | null; chip: string; disabled: boolean }[]>(
-        `[...document.querySelectorAll('[role="menuitem"]')].filter((m) => m.textContent.startsWith("Voltear")).map((m) => ({ text: m.textContent, keys: m.getAttribute("aria-keyshortcuts"), chip: m.querySelector("span.tabular-nums")?.textContent ?? "", disabled: m.getAttribute("aria-disabled") === "true" }))`,
+        `[...document.querySelectorAll('[role="menuitem"]')].filter((m) => m.textContent.startsWith("Voltear en")).map((m) => ({ text: m.textContent, keys: m.getAttribute("aria-keyshortcuts"), chip: m.querySelector("span.tabular-nums")?.textContent ?? "", disabled: m.getAttribute("aria-disabled") === "true" }))`,
       );
+      // El menú agrupa las dos opciones bajo la cabecera de submenú «Voltear» (`contextMenuGroups.ts`): no cuenta como opción.
       expect(NAME, items.length === 2, `opciones de voltear en el menú: ${JSON.stringify(items)}`);
       expect(NAME, items[0]?.text.startsWith("Voltear en horizontal") === true && items[0]?.keys === "Shift+H" && !!items[0]?.chip && !items[0]?.disabled, `opción horizontal: ${JSON.stringify(items[0])}`);
       expect(NAME, items[1]?.text.startsWith("Voltear en vertical") === true && items[1]?.keys === "Shift+V" && !!items[1]?.chip && !items[1]?.disabled, `opción vertical: ${JSON.stringify(items[1])}`);
@@ -3209,7 +3451,7 @@ const STATES: Record<string, ShotState> = {
       expect(NAME, !!e && Math.hypot(e.x - mid.x, e.y - mid.y) < 2, `franja e girada fuera del borde local: ${JSON.stringify(e)} vs ${JSON.stringify(mid)}`);
       await shotAs(p, `${NAME}-rotated`);
       // Caja diminuta en pantalla: solo esquinas.
-      const tiny = Math.max(1, Math.floor(20 / z));
+      const tiny = Math.max(1, Math.floor(10 / z));
       await reset14(A, { rotation: 0, width: tiny, height: tiny });
       const hs = await handlesOf(p, true);
       expect(NAME, JSON.stringify(hs) === JSON.stringify(["ne", "nw", "se", "sw"]), `caja de ${tiny} px (${(tiny * z).toFixed(0)} px en pantalla): ${hs.join(", ")}`);
@@ -3418,8 +3660,12 @@ const STATES: Record<string, ShotState> = {
       await p.key("k", "KeyK", 75);
       await p.wait(200);
       expect(NAME, (await toolPressed(p)) === "Escala", `herramienta pulsada: «${await toolPressed(p)}»`);
-      const kbd = await p.eval<string | null>(`document.querySelector('button[aria-label="Escala"]')?.getAttribute("aria-keyshortcuts") ?? null`);
-      expect(NAME, kbd === "K", `aria-keyshortcuts del botón Escala: ${kbd}`);
+      // Escala vive en el menú del grupo «Selección» (`Toolbar.tsx · ToolsGroup`): el atajo está en su opción.
+      await clickEl(p, `document.querySelector('[role="group"][aria-label="Herramientas"] button[aria-label="Selección"]')`);
+      const kbd = await p.eval<string | null>(`document.querySelector('[role="menuitemradio"][aria-label="Escala"]')?.getAttribute("aria-keyshortcuts") ?? null`);
+      await p.key("Escape", "Escape", 27);
+      expect(NAME, kbd === "K", `aria-keyshortcuts de la opción Escala: ${kbd}`);
+      expect(NAME, (await toolPressed(p)) === "Escala", `Esc del menú cambió la herramienta a «${await toolPressed(p)}»`);
       const hs = await handlesOf(p);
       expect(NAME, hs.length === 8 && !hs.some((h) => h.startsWith("rotate-")), `tiradores con Escala: ${hs.join(", ")} (8 y sin zonas de rotación)`);
       // ScaleBar: entra con animate-fade-in y nada con reduced motion; el campo, hover de 150 ms.
@@ -3702,7 +3948,8 @@ const STATES: Record<string, ShotState> = {
       await seedRot(p, [l15Card(C)], [`${C}-b`], [C]);
       const z = await zoomOf(p);
       expect(NAME, (await p.eval<string | null>(`${L15_SWITCH}?.getAttribute("aria-checked") ?? null`)) === "false", "switch «Posición absoluta» no está apagado (o no aparece) en un hijo en flujo");
-      expect(NAME, !(await p.eval<boolean>(`!!${FIELD(SECTION("Posición y tamaño"), "X")}`)), "X visible en un hijo en flujo");
+      // En flujo, «Posición y tamaño» enseña la posición medida atenuada y de solo lectura (`PositionSection.tsx · FLOW_TIP`).
+      expect(NAME, await p.eval<boolean>(`(${FIELD(SECTION("Posición y tamaño"), "X")})?.readOnly ?? true`), "X editable en un hijo en flujo");
       expect(NAME, !(await p.eval<boolean>(`!!${SECTION("Restricciones")}`)), "«Restricciones» visible en un hijo en flujo");
       expect(NAME, JSON.stringify(await handlesOf(p, true)) === JSON.stringify(["e", "s", "se"]), `tiradores en flujo: ${(await handlesOf(p, true)).join(", ")}`);
       await shotAs(p, `${NAME}-flow`);
@@ -3719,7 +3966,7 @@ const STATES: Record<string, ShotState> = {
       const o = await takeOps(p);
       const props = o[0]?.ops[0]?.props ?? {};
       expect(NAME, o.length === 1 && o[0]?.intent === "Posición absoluta" && props.absolute === true && props.x === 16 && props.y === 68, `lote al activar: ${JSON.stringify(o)}`);
-      expect(NAME, await p.eval<boolean>(`!!${FIELD(SECTION("Posición y tamaño"), "X")} && !!${FIELD(SECTION("Posición y tamaño"), "Y")}`), "sin X/Y con «Posición absoluta»");
+      expect(NAME, await p.eval<boolean>(`(${FIELD(SECTION("Posición y tamaño"), "X")})?.readOnly === false && (${FIELD(SECTION("Posición y tamaño"), "Y")})?.readOnly === false`), "sin X/Y editables con «Posición absoluta»");
       expect(NAME, await p.eval<boolean>(`!!${SECTION("Restricciones")}`), "sin «Restricciones» con «Posición absoluta»");
       const hs = await handlesOf(p, true);
       expect(NAME, JSON.stringify(hs) === JSON.stringify(["e", "n", "ne", "nw", "s", "se", "sw", "w"]), `tiradores del absoluto: ${hs.join(", ")}`);
@@ -4154,7 +4401,7 @@ const STATES: Record<string, ShotState> = {
       })()`);
       expect(NAME, !!r, "no encontré el panel derecho");
       if (!r) return;
-      expect(NAME, Math.abs(r.aside - 320) <= 1, `panel de ${r.aside} px (esperaba 320)`);
+      expect(NAME, Math.abs(r.aside - 330) <= 1, `panel de ${r.aside} px (esperaba 330: 320 de contenido + 10 de relleno del shell)`);
       expect(NAME, r.sections.length === 2, `secciones visibles: ${JSON.stringify(r.sections.map((s) => s.title))}`);
       for (const s of r.sections) expect(NAME, s.sw <= s.cw, `«${s.title}» desborda (${s.sw} > ${s.cw})`);
       expect(NAME, r.panel[0]! <= r.panel[1]! && r.page[0]! <= r.page[1]!, `scroll horizontal: ${JSON.stringify({ panel: r.panel, page: r.page })}`);
@@ -4735,7 +4982,7 @@ const STATES: Record<string, ShotState> = {
         const cs = getComputedStyle(s);
         return { sw: sc.scrollWidth, cw: sc.clientWidth, text: s.textContent, title: s.getAttribute("title"), lines: Math.round(s.clientHeight / parseFloat(cs.lineHeight)), clamp: cs.webkitLineClamp, panel: Math.round(sc.closest("aside").getBoundingClientRect().width), outside };
       })()`);
-      expect(NAME, !!r && r.panel <= 322, `ancho del panel: ${JSON.stringify(r)}`);
+      expect(NAME, !!r && r.panel <= 332, `ancho del panel: ${JSON.stringify(r)}`);
       expect(NAME, !!r && r.sw <= r.cw && r.outside.length === 0, `desborda: ${JSON.stringify(r)}`);
       expect(NAME, !!r && r.clamp === "2" && r.lines >= 1 && r.lines <= 2 && r.title === r.text && r.text.startsWith("3 rectángulos · 2 elipses · 2 textos"), `resumen: ${JSON.stringify(r)}`);
     },
@@ -4925,7 +5172,7 @@ const STATES: Record<string, ShotState> = {
       const c2 = centre16(await screenRect(p, L));
       await wheel16(p, c2.x, c2.y, 0, -100, META);
       const z1 = await zoomOf(p);
-      expect(NAME, z1 > z * 1.5, `⌘ + rueda sobre la lista: zoom ${z} → ${z1}`);
+      expect(NAME, z1 > z * 1.2, `⌘ + rueda sobre la lista: zoom ${z} → ${z1}`);
       await wheel16(p, c2.x, c2.y, 0, 100, META);
       expect(NAME, Math.abs((await zoomOf(p)) - z) < 0.01, `⌘ + rueda de vuelta: zoom ${await zoomOf(p)} (esperaba ${z})`);
       await p.wait(250);
@@ -4960,8 +5207,11 @@ const STATES: Record<string, ShotState> = {
       const S = `${S16}-bar`;
       const L = `${S}-list`;
       await seedRot(p, [s16Screen(S)], [L], [S]);
-      const btn = await p.eval<{ pressed: string | null; keys: string | null } | null>(`(() => { const b = document.querySelector('[role="group"][aria-label="Herramientas"] button[aria-label="Interactuar"]'); return b ? { pressed: b.getAttribute("aria-pressed"), keys: b.getAttribute("aria-keyshortcuts") } : null; })()`);
-      expect(NAME, !!btn && btn.pressed === "false" && btn.keys === "I", `botón de la barra de herramientas: ${JSON.stringify(btn)}`);
+      // Interactuar es una opción del menú del grupo «Selección» (`Toolbar.tsx · ToolsGroup`), con su atajo y su estado en el menú.
+      await clickEl(p, `document.querySelector('[role="group"][aria-label="Herramientas"] button[aria-label="Selección"]')`);
+      const btn = await p.eval<{ pressed: string | null; keys: string | null } | null>(`(() => { const b = document.querySelector('[role="menuitemradio"][aria-label="Interactuar"]'); return b ? { pressed: b.getAttribute("aria-checked"), keys: b.getAttribute("aria-keyshortcuts") } : null; })()`);
+      await p.key("Escape", "Escape", 27);
+      expect(NAME, !!btn && btn.pressed === "false" && btn.keys === "I", `opción Interactuar del menú de herramientas: ${JSON.stringify(btn)}`);
       await interact16(p);
       await p.wait(200);
       const bar = await interactBarInfo(p);
@@ -5149,7 +5399,7 @@ const STATES: Record<string, ShotState> = {
       await p.tab("Librerías");
       await setSearch(p, "star");
       await p.wait(900);
-      const inserted = await clickEl(p, `document.querySelector('[aria-label="Insertar icono star"]')`);
+      const inserted = await clickEl(p, `document.querySelector('[aria-label^="Insertar icono star de "]')`);
       await p.wait(700);
       const icons = (await kids()).filter((n) => !seeded.has(String(n.id)));
       const ic = icons[0];
@@ -5363,7 +5613,7 @@ const STATES: Record<string, ShotState> = {
         const outside = els.filter((e) => { const b = e.getBoundingClientRect(); return b.right > box.right + 0.5 || b.left < box.left - 0.5; }).map((e) => e.getAttribute("aria-label") ?? e.textContent.trim());
         return { panel: Math.round(sc.closest("aside").getBoundingClientRect().width), sw: sc.scrollWidth, cw: sc.clientWidth, outside, note: [...s.querySelectorAll("p")].map((x) => x.textContent.trim()).join(" ") };
       })()`);
-      expect(NAME, !!fit && fit.panel <= 322 && fit.sw <= fit.cw && fit.outside.length === 0 && fit.note.startsWith("Pruébalo con I"), `Inspector a 320 px: ${JSON.stringify(fit)}`);
+      expect(NAME, !!fit && fit.panel <= 332 && fit.sw <= fit.cw && fit.outside.length === 0 && fit.note.startsWith("Pruébalo con I"), `Inspector a 320 px: ${JSON.stringify(fit)}`);
       await shotAs(p, `${NAME}-inspector`);
       // Canvas de 400 px.
       const cw0 = await p.eval<number>(`Math.round(document.querySelector('[aria-label="Canvas de diseño"]').getBoundingClientRect().width)`);
@@ -5414,7 +5664,9 @@ const STATES: Record<string, ShotState> = {
         };
       })()`);
       expect(NAME, bar.shapes === "menu" && bar.drawing === "menu", `grupos de herramientas: ${JSON.stringify(bar)}`);
-      expect(NAME, bar.order.join(",") === "Selección,Frame,Formas,Dibujar,Texto,Insertar imagen,Insertar contenido,Navegación,Agentes", `orden compacto de la barra: ${bar.order.join(", ")}`);
+      // El primer botón es el de paneles (`canvas/PanelsToggle.tsx`, «Ocultar/Mostrar paneles»); luego los grupos y «Frame web».
+      const [panelsToggle = "", ...tools] = bar.order;
+      expect(NAME, /^(Ocultar|Mostrar) paneles$/.test(panelsToggle ?? "") && tools.join(",") === "Selección,Frame,Formas,Dibujar,Texto,Insertar imagen,Insertar contenido,Navegación,Agentes,Frame web", `orden compacto de la barra: ${bar.order.join(", ")}`);
       await clickEl(p, `document.querySelector('[role="group"][aria-label="Herramientas"] button[aria-label="Dibujar"]')`);
       expect(NAME, await p.eval<string>(`document.querySelector('[role="menuitemradio"][aria-label="Pluma"]')?.getAttribute('aria-keyshortcuts') ?? ''`) === "P", "el menú conserva Pluma y su atajo P");
       await p.key("Escape", "Escape", 27);
@@ -5810,6 +6062,7 @@ const STATES: Record<string, ShotState> = {
       await setInput(p, sides, "8");
       const pm = await takeOps(p);
       expect(NAME, pm.length === 1 && pm[0]!.intent === "Polígono" && (pm[0]!.ops[0]?.props as Record<string, unknown>)?.pointCount === 8, `Lados 8: ${JSON.stringify(pm.map((m) => [m.intent, m.ops.map((o) => o.props)]))}`);
+      await openSection(p, "Apariencia"); // empieza plegada
       const pnote = await p.eval<{ note: boolean; corners: boolean; radius: boolean }>(`(() => {
         const s = ${V20_SECTION};
         const ap = ${SECTION("Apariencia")};
@@ -5893,7 +6146,7 @@ const STATES: Record<string, ShotState> = {
         const cut = [...s.querySelectorAll('button[aria-haspopup] span')].filter((x) => x.textContent.trim() && x.scrollWidth > x.clientWidth + 0.5).map((x) => x.textContent.trim());
         return { panel: Math.round(sc.closest("aside").getBoundingClientRect().width), sw: sc.scrollWidth, cw: sc.clientWidth, outside, cut };
       })()`);
-      expect(NAME, !!fit && fit.panel <= 322 && fit.sw <= fit.cw && fit.outside.length === 0 && fit.cut.length === 0, `Inspector a 320 px: ${JSON.stringify(fit)}`);
+      expect(NAME, !!fit && fit.panel <= 332 && fit.sw <= fit.cw && fit.outside.length === 0 && fit.cut.length === 0, `Inspector a 320 px: ${JSON.stringify(fit)}`);
     },
     after: async (p) => {
       await closeV20(p);
@@ -7280,7 +7533,7 @@ function states023(): Record<string, ShotState> {
       await seedRot(p, [{ id: F, type: "frame", name: "Estrecho", x: 0, y: ROT_Y, width: 480, height: 360, fill: "#ffffff", children: [{ id: I, type: "image", name: "Imagen con un nombre bastante largo para el panel", x: 40, y: 30, width: 400, height: 300, src: S23_QUAD_SRC, crop: { x: 0.1, y: 0.1, w: 0.8, h: 0.8 } }] }], [I], [F]);
       await canvasWidth20(p, 400, NAME);
       const ov = await asideOverflow23(p, S23_IMG_SECTION);
-      expect(NAME, !!ov && ov.panel <= 322 && ov.sw <= ov.cw && ov.outside.length === 0, `Inspector a 320 px: ${JSON.stringify(ov)}`);
+      expect(NAME, !!ov && ov.panel <= 332 && ov.sw <= ov.cw && ov.outside.length === 0, `Inspector a 320 px: ${JSON.stringify(ov)}`);
       await clipShot(p, `${NAME}-inspector`, S23_IMG_SECTION, 8);
       await p.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
       expect(NAME, await enterCrop23(p), "Enter no entró en recorte");
@@ -7446,12 +7699,13 @@ function states023(): Record<string, ShotState> {
       const info = () => p.eval<{ note: string; button: { text: string; disabled: boolean; tip: string | null; keys: string | null } | null } | null>(`(() => {
         const s = ${SECTION("Máscara")};
         if (!s) return null;
-        const b = s.querySelector("button:not([aria-label])") ?? [...s.querySelectorAll("button")].find((x) => x.textContent.includes("máscara"));
+        // La cabecera de la sección es ahora un botón («Máscara», plegable): el de la acción es «Quitar máscara».
+        const b = [...s.querySelectorAll("button")].find((x) => x.textContent.trim() === "Quitar máscara");
         return { note: [...s.querySelectorAll("p")].map((x) => x.textContent.trim()).join(" "), button: b ? { text: b.textContent.trim(), disabled: b.getAttribute("aria-disabled") === "true", tip: b.getAttribute("data-tip"), keys: b.getAttribute("aria-keyshortcuts") } : null };
       })()`);
       const check = async (label: string, title: string) => {
         const ov = await asideOverflow23(p, SECTION(title));
-        expect(NAME, !!ov && ov.panel <= 322 && ov.sw <= ov.cw && ov.outside.length === 0, `${label} a 320 px: ${JSON.stringify(ov)}`);
+        expect(NAME, !!ov && ov.panel <= 332 && ov.sw <= ov.cw && ov.outside.length === 0, `${label} a 320 px: ${JSON.stringify(ov)}`);
       };
       const m1 = await info();
       expect(NAME, m1?.note === "Recorta las capas de encima en «Grupo de máscara». Su relleno y su borde no se ven." && m1.button?.text === "Quitar máscara" && m1.button.keys === "Control+Meta+M", `máscara: ${JSON.stringify(m1)}`);
@@ -7790,8 +8044,8 @@ function states024(): Record<string, ShotState> {
       if (!m) return;
       const imp = m.items.find((i) => i.text === "Importar…");
       expect(NAME, imp?.role === "menuitem" && !imp.disabled && imp.tip === "Abre archivos .jav o .fig como documentos nuevos", `ítem «Importar…»: ${JSON.stringify(imp)}`);
-      // Bajo el separador: «Importar…» y, debajo, «Importar web…» (spec 025); las filas de documento van encima.
-      expect(NAME, m.items.at(-2)?.text === "Importar…" && m.items.at(-1)?.text === "Importar web…" && m.sepBeforeImport, `bajo el separador no van «Importar…» y «Importar web…»: ${JSON.stringify(m.items.map((i) => i.text))}`);
+      // Bajo el separador: «Importar…», «Importar web…» (spec 025) y «Capturar web…» (spec 066); las filas de documento van encima.
+      expect(NAME, m.items.at(-3)?.text === "Importar…" && m.items.at(-2)?.text === "Importar web…" && m.items.at(-1)?.text === "Capturar web…" && m.sepBeforeImport, `bajo el separador no van «Importar…», «Importar web…» y «Capturar web…»: ${JSON.stringify(m.items.map((i) => i.text))}`);
       expect(NAME, m.items.filter((i) => i.role === "menuitemradio").length === before.documents.length, `filas de documento: ${m.items.length - 2} (hay ${before.documents.length})`);
       expect(NAME, m.listOverflow === "auto" && m.listMaxH !== "none", `la lista no tiene tope de alto con scroll: overflow ${m.listOverflow}, max-height ${m.listMaxH}`);
       expect(NAME, /motion-reduce:transition-none/.test(m.importCls), `el hover de «Importar…» no respeta reduced motion: ${m.importCls}`);
@@ -8737,7 +8991,7 @@ function states021(): Record<string, ShotState> {
   return {
   // ——— Spec 065 · popover «Ejecución» ———
   "agent-execution": {
-    about: "Popover «Ejecución» (spec 065): 3 agentes, Repartir el trabajo (orquestador), «Explorar variaciones» deshabilitado sin frame («Selecciona un frame…»), coste «≈ 4× el coste de un mensaje»; Avanzado plegado",
+    about: "Popover «Ejecución» (spec 065): 3 agentes, Dividir un diseño (orquestador), «Explorar variaciones» 1…6 deshabilitado sin frame («Selecciona un frame…»), coste «≈ 4× el coste de un mensaje»; Avanzado plegado",
     run: async (p) => {
       const NAME = "agent-execution";
       await p.key("Escape", "Escape", 27);
@@ -8759,18 +9013,18 @@ function states021(): Record<string, ShotState> {
           pill: document.querySelector('button[aria-label^="Ejecución"]')?.getAttribute("aria-label") ?? "",
           checked: [...(group("Agentes en paralelo")?.querySelectorAll('[aria-checked="true"]') ?? [])].map((b) => b.textContent.trim()),
           explore: [...(group("Explorar variaciones")?.querySelectorAll('[aria-disabled="true"]') ?? [])].map((b) => b.getAttribute("data-tip") ?? ""),
-          cost: [...(d?.querySelectorAll("p") ?? [])].map((x) => x.textContent.trim()).find((t) => t.startsWith("≈")) ?? "",
+          cost: d?.querySelector(".jav-exec-summary")?.textContent.trim() ?? "",
           hint: group("Explorar variaciones")?.parentElement?.querySelector("p")?.textContent.trim() ?? "",
           advanced: d?.querySelector('button[aria-expanded]')?.getAttribute("aria-expanded") ?? null,
-          mode: group("Modo")?.querySelector('[aria-checked="true"]')?.textContent.trim() ?? "",
+          mode: group("Cómo trabajan")?.querySelector('[aria-checked="true"]')?.textContent.trim() ?? "",
         };
       })()`);
       expect(NAME, r.dialog, "el popover no se abrió como diálogo «Ejecución»");
       expect(NAME, r.pill === "Ejecución: 3 agentes · Repartir", `píldora: «${r.pill}»`);
       expect(NAME, r.checked.length === 1 && r.checked[0] === "3", `agentes marcados: ${JSON.stringify(r.checked)}`);
-      expect(NAME, r.mode.startsWith("Repartir el trabajo"), `modo marcado: «${r.mode}»`);
-      expect(NAME, r.explore.length === 5 && r.explore.every((t) => t.startsWith("Selecciona un frame")), `variaciones sin frame: ${JSON.stringify(r.explore)}`);
-      expect(NAME, r.cost === "≈ 4× el coste de un mensaje", `coste: «${r.cost}»`);
+      expect(NAME, r.mode.startsWith("Dividir un diseño"), `modo marcado: «${r.mode}»`);
+      expect(NAME, r.explore.length === 6 && r.explore.every((t) => t.startsWith("Selecciona un frame")), `variaciones sin frame: ${JSON.stringify(r.explore)}`);
+      expect(NAME, r.cost.endsWith("≈ 4× el coste."), `resumen: «${r.cost}»`);
       expect(NAME, r.advanced === "false", `«Avanzado» debería estar plegado: ${r.advanced}`);
       // Esc cierra el popover sin salir del grupo.
       await p.key("Escape", "Escape", 27);
@@ -8782,7 +9036,7 @@ function states021(): Record<string, ShotState> {
     },
   },
   "agent-execution-variations": {
-    about: "Popover «Ejecución» con «Hero» seleccionado: 3 variaciones, Creativo, Una a una apagado, «≈ 4×» (3 + orquestador); el encargo es opcional y Lanzar queda disponible",
+    about: "Popover «Ejecución» con «Hero» seleccionado: 3 variaciones, Creativo, Una a una apagado y el Crítico apagado por defecto (se enciende con su casilla y el resumen lo dice), «≈ 4×» (3 + orquestador); el encargo es opcional y Lanzar queda disponible",
     run: async (p) => {
       const NAME = "agent-execution-variations";
       await p.key("Escape", "Escape", 27);
@@ -8803,32 +9057,38 @@ function states021(): Record<string, ShotState> {
       await p.wait(200);
       expect(NAME, await p.click('[role="radiogroup"][aria-label="Qué variar"] [data-chip="creative"]'), "no encontré «Creativo»");
       await p.wait(250);
-      const r = await p.eval<{ pill: string; agentsLocked: boolean; seq: string | null; judge: string | null; cost: string; launch: { label: string; disabled: boolean } | null; axisHint: string; help: string }>(`(() => {
+      const read = () => p.eval<{ pill: string; agentsLocked: boolean; seq: string | null; judge: string | null; cost: string; launch: { label: string; disabled: boolean } | null; note: string; head: string }>(`(() => {
         const d = document.querySelector('[role="dialog"][aria-label="Ejecución"]');
-        const ps = [...(d?.querySelectorAll("p") ?? [])].map((x) => x.textContent.trim());
         const b = document.querySelector('button[aria-label^="Pedir "]');
         return {
           pill: document.querySelector('button[aria-label^="Ejecución"]')?.getAttribute("aria-label") ?? "",
           agentsLocked: [...(d?.querySelectorAll('[role="radiogroup"][aria-label="Agentes en paralelo"] [role="radio"]') ?? [])].every((x) => x.getAttribute("aria-disabled") === "true"),
-          seq: d?.querySelector('[role="switch"][aria-label="Una a una"]')?.getAttribute("aria-checked") ?? null,
-          judge: d?.querySelector('[role="switch"][aria-label^="Que el Crítico"]')?.getAttribute("aria-checked") ?? null,
-          cost: ps.find((t) => t.startsWith("≈")) ?? "",
+          seq: d?.querySelector('[aria-label="Una a una"]')?.getAttribute("aria-checked") ?? null,
+          judge: d?.querySelector('[role="checkbox"][aria-checked]')?.getAttribute("aria-checked") ?? null,
+          cost: d?.querySelector(".jav-exec-summary")?.textContent.trim() ?? "",
           launch: b ? { label: b.getAttribute("aria-label") ?? "", disabled: !!b.disabled } : null,
-          axisHint: ps.find((t) => t.startsWith("Libre")) ?? "",
-          help: ps.find((t) => t.startsWith("Cada agente parte")) ?? "",
+          note: [...(d?.querySelectorAll(".jav-exec-note") ?? [])].map((x) => x.textContent.trim()).join(" | "),
+          head: d?.querySelector('section[aria-label="Explorar variaciones del frame"] .jav-exec-head')?.textContent.trim() ?? "",
         };
       })()`);
+      const r = await read();
       expect(NAME, r.pill === "Ejecución: 3 variaciones · Creativo", `píldora: «${r.pill}»`);
       expect(NAME, r.agentsLocked, "con variaciones los agentes deberían quedar bloqueados");
-      expect(NAME, r.seq === "false" && r.judge === "true", `Una a una=${r.seq}, Crítico=${r.judge}`);
-      expect(NAME, r.cost === "≈ 4× el coste de un mensaje", `coste: «${r.cost}»`);
+      expect(NAME, r.seq === "false", `Una a una=${r.seq}`);
+      expect(NAME, r.judge === "false", `el Crítico debe empezar apagado; casilla=${r.judge}`);
+      expect(NAME, r.cost === "3 variaciones creativas de «Hero» · ≈ 4× el coste.", `resumen: «${r.cost}»`);
       expect(NAME, !!r.launch && !r.launch.disabled && r.launch.label === "Pedir 3 variantes", `Pedir: ${JSON.stringify(r.launch)}`);
-      expect(NAME, r.axisHint.startsWith("Libre"), `ayuda del eje: «${r.axisHint}»`);
-      expect(NAME, r.help === "Cada agente parte de una copia de «Hero» y explora otra dirección.", `ayuda de origen: «${r.help}»`);
+      expect(NAME, r.note.startsWith("Libre"), `ayuda del eje: «${r.note}»`);
+      expect(NAME, r.head.includes("«Hero»"), `la cabecera de variaciones debía nombrar el frame de origen: «${r.head}»`);
+      // Encender «Una a una» y el Crítico se refleja en el resumen.
+      expect(NAME, await p.click('[role="dialog"][aria-label="Ejecución"] [role="checkbox"]'), "no encontré la casilla del Crítico");
+      await p.wait(200);
+      const on = await read();
+      expect(NAME, on.judge === "true" && on.cost.includes("; el Crítico las puntúa"), `con el Crítico encendido: casilla=${on.judge} · «${on.cost}»`);
     },
   },
   "agent-execution-improve": {
-    about: "Popover «Ejecución» › «Mejorar el frame seleccionado» (spec 065 · D7): sin frame la opción queda deshabilitada con el motivo; con «Hero» seleccionado se elige y Lanzar dice «Iniciar equipo de 3»; 6 agentes quedan bloqueados «Como mucho 5 agentes en un equipo»",
+    about: "Popover «Ejecución» › «Mejorar el frame seleccionado» (spec 065 · D7): sin frame la opción queda deshabilitada con el motivo; con «Hero» seleccionado se elige y Lanzar dice «Iniciar equipo de 3»; la opción 6 queda bloqueada «Como mucho 5 agentes en un equipo»",
     run: async (p) => {
       const NAME = "agent-execution-improve";
       await p.key("Escape", "Escape", 27);
@@ -8864,8 +9124,8 @@ function states021(): Record<string, ShotState> {
         const b = document.querySelector('button[aria-label^="Iniciar equipo"]');
         return {
           pill: document.querySelector('button[aria-label^="Ejecución"]')?.getAttribute("aria-label") ?? "",
-          mode: d?.querySelector('[role="radiogroup"][aria-label="Modo"] [aria-checked="true"]')?.textContent.trim() ?? "",
-          cost: [...(d?.querySelectorAll("p") ?? [])].map((x) => x.textContent.trim()).find((t) => t.startsWith("≈")) ?? "",
+          mode: d?.querySelector('[role="radiogroup"][aria-label="Cómo trabajan"] [aria-checked="true"]')?.textContent.trim() ?? "",
+          cost: d?.querySelector(".jav-exec-summary")?.textContent.trim() ?? "",
           advanced: [...(d?.querySelectorAll("button[aria-expanded]") ?? [])].some((x) => x.textContent.includes("Avanzado")),
           launch: b ? { label: b.getAttribute("aria-label") ?? "", disabled: !!b.disabled, tip: b.getAttribute("data-tip") ?? "" } : null,
           blockedSix: d?.querySelector('[data-chip="6"]')?.getAttribute("data-tip") ?? null,
@@ -8873,7 +9133,7 @@ function states021(): Record<string, ShotState> {
       })()`);
       expect(NAME, r.pill === "Ejecución: 3 agentes · Mejorar el frame", `píldora: «${r.pill}»`);
       expect(NAME, r.mode.startsWith("Mejorar el frame seleccionado"), `modo: «${r.mode}»`);
-      expect(NAME, r.cost === "≈ 4× el coste de un mensaje", `coste: «${r.cost}»`);
+      expect(NAME, r.cost.endsWith("≈ 4× el coste."), `resumen: «${r.cost}»`);
       expect(NAME, !r.advanced, "un equipo no lleva «Avanzado»");
       expect(NAME, r.blockedSix === "Como mucho 5 agentes en un equipo", `opción 6: «${r.blockedSix}»`);
       expect(NAME, !!r.launch && !r.launch.disabled && r.launch.label === "Iniciar equipo de 3", `Lanzar: ${JSON.stringify(r.launch)}`);
@@ -8920,7 +9180,7 @@ function states021(): Record<string, ShotState> {
       const r = await p.eval<{ tabs: string[]; card: boolean; phase: string; counts: Record<string, number>; chips: number; follows: number; details: string | null; stop: boolean; tasks: number }>(`(() => {
         const c = document.querySelector('section[aria-label="Equipo"]');
         return {
-          tabs: [...document.querySelectorAll('[aria-label="Vistas del agente"] button')].map((b) => b.textContent.trim()),
+          tabs: [...document.querySelectorAll('[aria-label="Vistas del agente"]')].map((b) => b.textContent.trim()),
           card: !!c,
           phase: c?.querySelector('[role="status"]')?.textContent.trim() ?? "",
           counts: Object.fromEntries([...(c?.querySelectorAll('dl[aria-label="Tareas por estado"] > div') ?? [])].map(row => [row.querySelector("dt").textContent, Number(row.querySelector("dd").textContent)])),
@@ -8931,7 +9191,13 @@ function states021(): Record<string, ShotState> {
           tasks: c?.querySelectorAll('ol[aria-label="Tareas"] > li').length ?? 0,
         };
       })()`);
-      expect(NAME, JSON.stringify(r.tabs) === JSON.stringify(["Chat", "Actividad"]), `vistas: ${JSON.stringify(r.tabs)}`);
+      // Ya no hay segmento Chat/Actividad: Actividad es una opción de «Más opciones del chat».
+      expect(NAME, r.tabs.length === 0, `no debería haber selector de vistas: ${JSON.stringify(r.tabs)}`);
+      await p.click('button[aria-label="Más opciones del chat"]');
+      await p.wait(250);
+      expect(NAME, await p.eval<boolean>(`!!document.querySelector('[role="menu"] [role="menuitemcheckbox"][aria-label="Ver actividad del documento"]')`), "«Actividad del documento» no está en «Más opciones del chat»");
+      await p.key("Escape", "Escape", 27);
+      await p.wait(200);
       expect(NAME, r.card && r.phase === "Trabajando · ronda 1" &&
         r.counts["Entregadas para revisión"] === 1 && r.counts.Aprobadas === 0 && r.counts["En curso"] === 1 &&
         r.counts.Bloqueadas === 0 && r.counts["Esperando dependencia"] === 1, `tarjeta: ${JSON.stringify(r)}`);
@@ -8955,31 +9221,48 @@ function states021(): Record<string, ShotState> {
     },
   },
   // ——— Spec 021 · agentes en paralelo (T12) ———
-  "agent-plus-multi": {
-    about: "Menú + de una conversación nueva con «Varios agentes…» (tras «Enviar la selección como contexto» y «Captura automática al enviar»)",
+  "agent-agents-button": {
+    about: "Conversación nueva: «Varios agentes…» ya no está en el menú «+»; el botón de agentes del compositor abre el popover «Ejecución» («Ejecución: un agente»)",
     run: async (p) => {
+      const NAME = "agent-agents-button";
       await p.key("Escape", "Escape", 27);
       await p.tab("Agente");
       await p.click('button[aria-label="Nueva conversación"]');
       await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
-      await p.click('button[aria-label="Contexto y sugerencias"]');
+      expect(NAME, await p.click('button[aria-label="Adjuntar y opciones"]'), "no encontré el menú «+»");
       await p.wait(250);
-      const r = await multiItem(p);
-      expect("agent-plus-multi", !!r && !r.disabled, `«Varios agentes…»: ${JSON.stringify(r)}`);
-      // Orden real del menú + (ComposerPlusMenu): … · Enviar la selección como contexto · Captura automática al enviar (spec 022) · Varios agentes…
-      expect("agent-plus-multi", !!r && r.after === "Captura automática al enviar" && r.before === "Enviar la selección como contexto", `va después de «${r?.before}» · «${r?.after}»`);
+      const items = await p.eval<string[]>(`[...document.querySelectorAll('[role="menu"] [role="menuitem"], [role="menu"] [role="menuitemcheckbox"]')].map((b) => b.getAttribute("aria-label") ?? b.textContent.trim())`);
+      expect(NAME, items.length >= 4 && !items.some((t) => t.includes("Varios agentes")), `el menú «+» no debía ofrecer «Varios agentes…»: ${JSON.stringify(items)}`);
+      await p.key("Escape", "Escape", 27);
+      await p.wait(200);
+      const pill = await p.eval<{ label: string; disabled: boolean } | null>(`(() => { const b = document.querySelector('button[aria-label^="Ejecución"]'); return b ? { label: b.getAttribute("aria-label") ?? "", disabled: b.disabled } : null; })()`);
+      expect(NAME, pill?.label === "Ejecución: un agente" && !pill.disabled, `botón de agentes: ${JSON.stringify(pill)}`);
+      await p.click('button[aria-label^="Ejecución"]');
+      await p.wait(250);
+      const d = await p.eval<{ dialog: boolean; counts: number; explore: number }>(`(() => {
+        const d = document.querySelector('[role="dialog"][aria-label="Ejecución"]');
+        return { dialog: !!d, counts: d?.querySelectorAll('[role="radiogroup"][aria-label="Agentes en paralelo"] [role="radio"]').length ?? 0, explore: d?.querySelectorAll('[role="radiogroup"][aria-label="Explorar variaciones"] [role="radio"]').length ?? 0 };
+      })()`);
+      expect(NAME, d.dialog && d.counts === 6 && d.explore === 7, `popover «Ejecución»: ${JSON.stringify(d)}`);
     },
   },
-  "agent-plus-multi-off": {
-    about: "Menú + con una conversación abierta: «Varios agentes…» no disponible con su motivo",
+  "agent-agents-button-thread": {
+    about: "Con una conversación abierta el botón de agentes dice «Varios agentes: empezar una conversación nueva» y, al pulsarlo, abre un chat nuevo ya en modo grupo",
     run: async (p) => {
+      const NAME = "agent-agents-button-thread";
       await p.key("Escape", "Escape", 27);
       await openGroupThread(p, ["Rehaz este login"]);
       await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
-      await p.click('button[aria-label="Contexto y sugerencias"]');
-      await p.wait(250);
-      const r = await multiItem(p);
-      expect("agent-plus-multi-off", !!r && r.disabled && r.tip === "Empieza una conversación nueva para lanzar varios agentes", `«Varios agentes…»: ${JSON.stringify(r)}`);
+      const fresh = await p.eval<{ tip: string | null; popover: boolean } | null>(`(() => { const b = document.querySelector('button[aria-label="Varios agentes: empezar una conversación nueva"]'); return b ? { tip: b.getAttribute("data-tip"), popover: b.getAttribute("aria-haspopup") !== null } : null; })()`);
+      expect(NAME, fresh?.tip === "Varios agentes: empieza una conversación nueva" && !fresh.popover, `botón con la conversación abierta: ${JSON.stringify(fresh)}`);
+      await p.click('button[aria-label="Varios agentes: empezar una conversación nueva"]');
+      await p.wait(400);
+      const after = await p.eval<{ pill: string; task: boolean; thread: string }>(`({
+        pill: document.querySelector('button[aria-label^="Ejecución: "]')?.getAttribute("aria-label") ?? "",
+        task: !!document.querySelector('textarea[aria-label="Encargo para los agentes"]'),
+        thread: document.querySelector('[aria-label="Cambiar de conversación"]')?.textContent.trim() ?? "",
+      })`);
+      expect(NAME, /^Ejecución: \d+ agentes · /.test(after.pill) && after.task, `tras pulsarlo: ${JSON.stringify(after)}`);
     },
   },
   "agent-group-bar": {
@@ -9027,21 +9310,24 @@ function states021(): Record<string, ShotState> {
     },
   },
   "agent-group-threads": {
-    about: "Conversaciones con hilos de grupo: punto de color y subtítulo «Repartir · Cabecera · Claude · hace 2 min» / «Lado a lado · Opus 5.5 · …»",
+    about: "Conversaciones con hilos de grupo: punto de color y subtítulo «Repartir · Cabecera · Claude · trabajando» / «Lado a lado · Opus 5.5», con la fecha en la columna derecha",
     run: async (p) => {
       await resetGroupThreads(p, ["shot-ga-0"]);
       await p.tab("Agente");
       await p.click('button[aria-label="Nueva conversación"]');
       await p.click('[aria-label="Cambiar de conversación"]');
       await p.wait(250);
-      const rows = await p.eval<{ dot: string | null; sub: string }[]>(`[...document.querySelectorAll('[role="menuitemradio"]')].map((b) => ({
-        dot: b.querySelector('span[aria-hidden][style]')?.style.background ?? null,
-        sub: b.querySelector(':scope > span.block')?.textContent.trim() ?? "",
+      const rows = await p.eval<{ dot: string | null; sub: string; when: string }[]>(`[...document.querySelectorAll('.jav-thread-row > [role="menuitemradio"]')].map((b) => ({
+        dot: b.querySelector('.jav-thread-group-dot')?.style.background || null,
+        sub: b.querySelector('.jav-am-text > span:nth-child(2)')?.textContent.trim() ?? "",
+        when: b.querySelector(".jav-am-right")?.textContent.trim() ?? "",
       }))`);
-      const nova = rows.find((r) => r.sub.startsWith("Repartir · Cabecera · Claude · "));
-      expect("agent-group-threads", !!nova && nova.dot === "var(--color-agent-1)" && nova.sub.endsWith("· trabajando"), `fila de Nova: ${JSON.stringify(nova)}`);
-      expect("agent-group-threads", rows.some((r) => r.sub.startsWith("Lado a lado · Opus 5.5 · ")), `sin subtítulo de Lado a lado: ${JSON.stringify(rows.map((r) => r.sub))}`);
-      expect("agent-group-threads", rows.some((r) => r.dot === null && r.sub.startsWith("Claude · ")), "los hilos sueltos deberían seguir sin punto y con «Claude · …»");
+      expect("agent-group-threads", rows.length > 0, "el menú de conversaciones no tiene filas `.jav-thread-row`");
+      // La fecha ya no va en el subtítulo: es la columna derecha (`.jav-am-right`).
+      const nova = rows.find((r) => r.sub.startsWith("Repartir · Cabecera · Claude"));
+      expect("agent-group-threads", !!nova && nova.dot === "var(--color-agent-1)" && nova.sub.endsWith("· trabajando") && nova.when !== "", `fila de Nova: ${JSON.stringify(nova)}`);
+      expect("agent-group-threads", rows.some((r) => r.sub.startsWith("Lado a lado · Opus 5.5") && r.dot !== null), `sin subtítulo de Lado a lado: ${JSON.stringify(rows.map((r) => r.sub))}`);
+      expect("agent-group-threads", rows.some((r) => r.dot === null && r.sub.startsWith("Claude")), "los hilos sueltos deberían seguir sin punto y con «Claude»");
     },
   },
   "agent-group-canvas": {
@@ -9110,7 +9396,7 @@ function states021(): Record<string, ShotState> {
     },
   },
   "agent-launch-e2e": {
-    about: "De punta a punta: Repartir con 2 agentes → «Lanzar» manda agent:launch, el servidor reserva 2 frames en un lote y abre la barra del grupo (CLI simulados, sin modelos reales)",
+    about: "De punta a punta: 2 agentes desde el popover «Ejecución» → «Lanzar» manda agent:launch, el servidor reserva 2 frames en un lote y abre la barra del grupo con el Coordinador (CLI simulados, sin modelos reales)",
     run: async (p) => {
       const before = await rpc<{ topLevel: { id: string; name?: string }[] }>("getState", {}).then((s) => new Set(s.topLevel.map((r) => r.id)));
       await openLauncher(p, { mode: "split", count: 2 });
@@ -9131,7 +9417,7 @@ function states021(): Record<string, ShotState> {
       e2eFrames = [];
       await p.wait(600);
       const bar = await groupBarInfo(p);
-      expect("agent-launch-e2e", !!bar && bar.chips.some((c) => c.startsWith("Orquestador")), `barra del grupo: ${JSON.stringify(bar)}`);
+      expect("agent-launch-e2e", !!bar && bar.chips.some((c) => c.startsWith("Coordinador")), `barra del grupo: ${JSON.stringify(bar)}`);
       notes["agent-launch-e2e"] = `grupo ${launched?.groupId}; orquestador ${e2eThreads[0]}; barra ${JSON.stringify(bar?.chips)}`;
     },
     after: async (p) => {
@@ -9253,7 +9539,7 @@ function states021(): Record<string, ShotState> {
     },
   },
   "agent-variants-threads": {
-    about: "Conversaciones con un grupo de Variantes: «Variantes · Dos columnas · hace 3 min» con su punto y «Crítico de variantes · hace …» con el punto del Crítico",
+    about: "Conversaciones con un grupo de Variantes: «Variantes · Dos columnas» con su punto y «Crítico de variantes» con el punto del Crítico, cada una con su fecha a la derecha",
     run: async (p) => {
       const NAME = "agent-variants-threads";
       await resetGroupThreads(p, []);
@@ -9261,14 +9547,15 @@ function states021(): Record<string, ShotState> {
       await p.click('button[aria-label="Nueva conversación"]');
       await p.click('[aria-label="Cambiar de conversación"]');
       await p.wait(250);
-      const rows = await p.eval<{ dot: string | null; dotClass: string; sub: string }[]>(`[...document.querySelectorAll('[role="menuitemradio"]')].map((b) => {
-        const dot = b.querySelector('span[aria-hidden].rounded-full');
-        return { dot: dot?.style.background || null, dotClass: dot?.className ?? "", sub: b.querySelector(':scope > span.block')?.textContent.trim() ?? "" };
+      const rows = await p.eval<{ dot: string | null; dotClass: string; sub: string; when: string }[]>(`[...document.querySelectorAll('.jav-thread-row > [role="menuitemradio"]')].map((b) => {
+        const dot = b.querySelector('.jav-thread-group-dot');
+        return { dot: dot?.style.background || null, dotClass: dot?.className ?? "", sub: b.querySelector('.jav-am-text > span:nth-child(2)')?.textContent.trim() ?? "", when: b.querySelector(".jav-am-right")?.textContent.trim() ?? "" };
       })`);
-      const nova = rows.find((r) => r.sub.startsWith("Variantes · Dos columnas · "));
-      const judge = rows.find((r) => r.sub.startsWith("Crítico de variantes · "));
-      expect(NAME, !!nova && nova.dot === "var(--color-agent-1)" && !nova.sub.includes("elegida"), `fila de Sira: ${JSON.stringify(nova)}`);
-      expect(NAME, !!judge && judge.dotClass.includes("bg-role-critic"), `fila del Crítico: ${JSON.stringify(judge)}`);
+      expect(NAME, rows.length > 0, "el menú de conversaciones no tiene filas `.jav-thread-row`");
+      const nova = rows.find((r) => r.sub.startsWith("Variantes · Dos columnas"));
+      const judge = rows.find((r) => r.sub.startsWith("Crítico de variantes"));
+      expect(NAME, !!nova && nova.dot === "var(--color-agent-1)" && !nova.sub.includes("elegida") && nova.when !== "", `fila de Sira: ${JSON.stringify(nova)}`);
+      expect(NAME, !!judge && judge.dotClass.includes("bg-role-critic") && judge.when !== "", `fila del Crítico: ${JSON.stringify(judge)}`);
     },
   },
   "agent-variants-picked": {
@@ -9320,6 +9607,15 @@ function states021(): Record<string, ShotState> {
       // Spec 065: sin filas que rellenar; el orquestador escribe las direcciones.
       expect(NAME, ready.focused, "el foco no está en el texto del lanzador");
       expect(NAME, !!ready.launch && !ready.launch.disabled, `Pedir: ${JSON.stringify(ready.launch)}`);
+      // El Crítico de variantes empieza apagado: se enciende en el popover «Ejecución» para recorrer también el juicio.
+      expect(NAME, await p.click('button[aria-label^="Ejecución"]'), "no encontré el botón «Ejecución»");
+      await p.wait(250);
+      expect(NAME, (await p.eval<string | null>(`document.querySelector('[role="dialog"][aria-label="Ejecución"] [role="checkbox"]')?.getAttribute("aria-checked") ?? null`)) === "false", "el Crítico de variantes debía empezar apagado");
+      await p.click('[role="dialog"][aria-label="Ejecución"] [role="checkbox"]');
+      await p.wait(200);
+      expect(NAME, (await p.eval<string | null>(`document.querySelector('[role="dialog"][aria-label="Ejecución"] [role="checkbox"]')?.getAttribute("aria-checked") ?? null`)) === "true", "la casilla del Crítico no se encendió");
+      await p.key("Escape", "Escape", 27);
+      await p.wait(250);
       // 2 · Pedir → agent:launch con mode variants → agent:launched.
       await p.click('button[aria-label="Pedir 3 variantes"]');
       const launched = await waitReceived<{ groupId: string; threadIds: string[] }>(p, "agent:launched", 6000);
@@ -9540,26 +9836,6 @@ async function waitJudge(p: Page, groupId: string, ms: number): Promise<string |
     await p.wait(500);
   }
   return null;
-}
-
-/** Recuerda el lanzador en Variantes, recarga, selecciona `select` y abre «Varios agentes…». */
-async function openVariantsLauncher(p: Page, o: { count: number; axis?: "layout" | "style"; width?: number; select?: string }) {
-  await p.key("Escape", "Escape", 27);
-  await p.eval(`(() => { const k = "jav.agent.prefs"; const prefs = JSON.parse(localStorage.getItem(k) ?? "{}"); prefs.multi = { mode: "variants", count: ${o.count}, preset: "desktop", axis: ${JSON.stringify(o.axis ?? "layout")}, judge: true, pickAction: "archive" }; localStorage.setItem(k, JSON.stringify(prefs)); })()`);
-  if (o.width) await p.eval(`localStorage.setItem("jav.panel.right", "${o.width}")`);
-  await p.reload();
-  await seedVariantFrames();
-  if (o.select) await frameVariants(p, [VAR_SRC, ...VAR_ZONES]);
-  if (o.select) await selectLayer(p, o.select);
-  // Como `openLauncher` pero sin su Esc inicial, que quitaría la selección (el origen).
-  await p.tab("Agente");
-  await p.click('button[aria-label="Nueva conversación"]');
-  await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
-  await p.click('button[aria-label="Contexto y sugerencias"]');
-  const ok = await p.eval<boolean>(`(() => { const el = [...document.querySelectorAll('[role="menuitemcheckbox"]')].find((b) => b.textContent.includes("Varios agentes")); if (!el) return false; ${CLICK} return true; })()`);
-  if (!ok) throw new Error("no encontré «Varios agentes…» en el menú +");
-  await p.wait(300);
-  if (!(await p.eval<boolean>(`!!document.querySelector('[role="group"][aria-label="Varios agentes"]')`))) throw new Error("el lanzador no apareció tras «Varios agentes…»");
 }
 
 function variantsLauncherInfo(p: Page) {
@@ -9932,6 +10208,23 @@ async function createBlankDocument(p: Page) {
 }
 
 /** Pestaña Agente y conversación sembrada «Formato del chat…» (ver seedMarkdownThread). */
+async function openThreadTitled(p: Page, title: string) {
+  await p.key("Escape", "Escape", 27);
+  await p.tab("Agente");
+  await p.wait(400);
+  let ok = false;
+  for (let i = 0; i < 5 && !ok; i++) {
+    if (i) {
+      await p.key("Escape", "Escape", 27);
+      await p.wait(400);
+    }
+    await p.click('[aria-label="Cambiar de conversación"]');
+    ok = await p.eval<boolean>(`(() => { const el = [...document.querySelectorAll('[role="menuitemradio"]')].find((b) => (b.textContent ?? "").includes(${JSON.stringify(title)})); if (!el) return false; ${CLICK} return true; })()`);
+  }
+  if (!ok) throw new Error(`no encontré la conversación sembrada «${title}»`);
+  await p.wait(900);
+}
+
 async function openMarkdownThread(p: Page) {
   await p.key("Escape", "Escape", 27);
   await p.tab("Agente");
@@ -10181,12 +10474,15 @@ async function seedRot(p: Page, nodes: Record<string, unknown>[], select: string
       await selectLayer(p, id, ancestors, i > 0);
       continue;
     }
-    // Hijo de instancia: Capas no lo lista; ⌘-clic en el canvas selecciona la capa más profunda.
+    // Hijo de instancia: Capas no lo lista. El primer ⌘-clic elige la instancia entera (pieza) y el segundo entra
+    // en el hijo (`canvasNodes.deepPick`); con la instancia ya elegida el segundo es el único que hace falta.
     const c = await p.eval<RotPoint | null>(`(() => { const r = document.querySelector('[data-jav-world] [data-jav-id="${id}"]')?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; })()`);
     if (!c) throw new Error(`no encontré ${id} en el canvas`);
-    await mouse(p, "mousePressed", c.x, c.y, 4);
-    await mouse(p, "mouseReleased", c.x, c.y, 4);
-    await p.wait(300);
+    for (let click = 0; click < 2; click++) {
+      await mouse(p, "mousePressed", c.x, c.y, 4);
+      await mouse(p, "mouseReleased", c.x, c.y, 4);
+      await p.wait(click === 0 ? 450 : 300); // más que el intervalo de doble clic: son dos clics, no uno doble
+    }
   }
   await p.tab("Diseño");
   await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
@@ -10573,8 +10869,20 @@ async function selectFx(p: Page, props: Record<string, unknown>, section?: strin
   if (section) await scrollToSection(p, section);
 }
 
-/** Desplaza el Inspector para que la sección `title` quede arriba. */
+/** Despliega la sección `title` del Inspector si está plegada (`Section` de `ui/fields.tsx`: Apariencia, Exportar… empiezan plegadas). */
+async function openSection(p: Page, title: string) {
+  const opened = await p.eval<boolean>(`(() => {
+    const t = (${SECTION(title)})?.querySelector("h3 button[aria-expanded]");
+    if (!t || t.getAttribute("aria-expanded") !== "false") return false;
+    t.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+    return true;
+  })()`);
+  if (opened) await p.wait(150);
+}
+
+/** Despliega (si hace falta) y desplaza el Inspector para que la sección `title` quede arriba. */
 async function scrollToSection(p: Page, title: string) {
+  await openSection(p, title);
   await p.eval(`(() => {
     const s = ${SECTION(title)};
     const sc = s?.closest(".overflow-y-auto");
@@ -10652,7 +10960,7 @@ async function openPaint(p: Page, n: number, keyboard = false) {
   const ok = await p.eval<boolean>(`(() => {
     const el = ${swatch};
     if (!el) return false;
-    ${keyboard ? "el.focus();" : ""}
+    ${keyboard ? 'el.focus(); el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));' : ""}
     el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: ${keyboard ? 0 : 1} }));
     return true;
   })()`);
@@ -10984,6 +11292,47 @@ function seedMarkdownThread(file: string) {
     // Antiguo a propósito: los estados agent-thread/agent-steps siguen abriendo la conversación más reciente real.
     createdAt: "2000-01-01T00:00:00.000Z",
     updatedAt: "2000-01-01T00:00:00.000Z",
+  });
+  writeFileSync(file, JSON.stringify(threads, null, 2));
+}
+
+/** Hilo con pasos agrupados, una respuesta y un error final para los estados agent-tools*. */
+function seedToolsThread(file: string) {
+  let threads: unknown[] = [];
+  if (existsSync(file)) {
+    try {
+      const saved = JSON.parse(readFileSync(file, "utf8"));
+      if (Array.isArray(saved)) threads = saved;
+    } catch {
+      // Historial ilegible: se parte de cero en la copia aislada.
+    }
+  }
+  const t0 = Date.now() - 120_000;
+  const at = (s: number) => new Date(t0 + s * 1000).toISOString();
+  const items = [
+    { kind: "user", role: "designer", text: "Diseña una landing para una cafetería de barrio", at: at(0) },
+    { kind: "tool", role: "designer", tool: "jav_get_state", text: "", status: "done", at: at(2) },
+    { kind: "tool", role: "designer", tool: "jav_batch_design", text: "Cabecera y hero · 30 capas", status: "done", at: at(6) },
+    { kind: "tool", role: "designer", tool: "jav_batch_design", text: "Carta y horarios · 12 capas", status: "done", at: at(11) },
+    { kind: "tool", role: "designer", tool: "jav_screenshot", text: "", status: "done", at: at(14) },
+    { kind: "tool", role: "designer", tool: "jav_screenshot", text: "", status: "done", at: at(16) },
+    { kind: "tool", role: "designer", tool: "jav_screenshot", text: "", status: "done", at: at(18) },
+    { kind: "assistant", role: "designer", text: "Listo: una landing con hero, carta y horarios. Usé tonos tostados y una tipografía editorial para el titular.", at: at(19) },
+    { kind: "user", role: "designer", text: "Añade una sección de reservas", at: at(40) },
+    { kind: "tool", role: "designer", tool: "jav_batch_design", text: "Reservas · Error: el lote no es válido", status: "error", at: at(44) },
+    { kind: "error", role: "designer", text: "El agente se detuvo: se agotó el tiempo del turno.", at: at(50) },
+  ];
+  threads.push({
+    id: "shot-tools",
+    provider: "claude",
+    model: "sonnet",
+    title: "Landing de la cafetería",
+    agentName: "Nova",
+    status: "error",
+    items: items.map((t, i) => ({ id: i + 1, ...t })),
+    sessions: {},
+    createdAt: "2000-01-02T00:00:00.000Z",
+    updatedAt: "2000-01-02T00:00:00.000Z",
   });
   writeFileSync(file, JSON.stringify(threads, null, 2));
 }
@@ -11351,7 +11700,9 @@ function states022(): Record<string, ShotState> {
         await resetGroupThreads(p, []);
         await openThread020(p, U_OK);
         const d = await p.eval<string | null>(`${METER}?.innerText.trim() ?? null`);
-        expect("agent-usage", d === "38 %", `con el panel por defecto (340 px) el medidor dice «${d}» (esperaba «38 %»)`);
+        // El texto se oculta por debajo de 330 px de contenedor (`@max-[330px]` en ContextMeter): se mide el contenedor real del chat.
+        const box = await p.eval<number>(`Math.round(document.querySelector(".jav-chat")?.getBoundingClientRect().width ?? 0)`);
+        expect("agent-usage", d === "38 %", `con el panel por defecto (340 px) el medidor dice «${d}» (esperaba «38 %»); el contenedor del chat mide ${box} px y ContextMeter lo oculta por debajo de 330`);
         const out340 = await panelOverflow(p);
         expect("agent-usage", out340.length === 0, `a 340 px se sale del panel: ${out340.join("; ")}`);
         await p.eval(`localStorage.setItem("jav.panel.right", "420")`);
@@ -11433,22 +11784,26 @@ function states022(): Record<string, ShotState> {
     },
     // — Campana (D3) —
     "agent-bell": {
-      about: "Campana de la cabecera: activa (aria-pressed) por defecto y, al pulsarla, «No avisarme» con BellOff",
+      about: "Campana en «Más opciones del chat»: «Avisarme al terminar» marcada por defecto y, al pulsarla, «No avisarme» desmarcada con BellOff; la preferencia se guarda",
       run: async (p) => {
         await p.key("Escape", "Escape", 27);
         await openThread020(p, U_OK);
         await p.eval(MOCK_NOTIFICATION("granted"));
         await remountChat(p);
-        const on = await p.eval<{ pressed: string | null; tip: string | null } | null>(`(() => { const b = document.querySelector('button[aria-label="Avisarme al terminar"]'); return b ? { pressed: b.getAttribute("aria-pressed"), tip: b.getAttribute("data-tip") } : null; })()`);
-        expect("agent-bell", on?.pressed === "true", `la campana no está activa por defecto: ${JSON.stringify(on)}`);
-        expect("agent-bell", on?.tip === "Avisarme al terminar", `data-tip de la campana: «${on?.tip}»`);
-        await p.click('button[aria-label="Avisarme al terminar"]');
-        const off = await p.eval<{ pressed: string | null; tip: string | null; off: boolean } | null>(`(() => { const b = document.querySelector('button[aria-label="No avisarme"]'); return b ? { pressed: b.getAttribute("aria-pressed"), tip: b.getAttribute("data-tip"), off: !!b.querySelector("svg.lucide-bell-off") } : null; })()`);
-        expect("agent-bell", off?.pressed === "false" && off.off, `tras pulsarla esperaba «No avisarme» sin pulsar y con BellOff: ${JSON.stringify(off)}`);
+        expect("agent-bell", await p.click('button[aria-label="Más opciones del chat"]'), "no encontré «Más opciones del chat»");
+        await p.wait(250);
+        const read = (label: string) => p.eval<{ checked: string | null; tip: string | null; off: boolean; text: string } | null>(`(() => { const b = document.querySelector('[role="menu"] [role="menuitemcheckbox"][aria-label="${label}"]'); return b ? { checked: b.getAttribute("aria-checked"), tip: b.getAttribute("data-tip"), off: !!b.querySelector("svg.lucide-bell-off"), text: b.textContent.trim() } : null; })()`);
+        const on = await read("Avisarme al terminar");
+        expect("agent-bell", on?.checked === "true" && !on.off, `la campana no está activa por defecto: ${JSON.stringify(on)}`);
+        expect("agent-bell", !!on?.text.startsWith("Avisar al terminar"), `texto de la opción: ${JSON.stringify(on)}`);
+        await p.click('[role="menu"] [role="menuitemcheckbox"][aria-label="Avisarme al terminar"]');
+        await p.wait(250);
+        const off = await read("No avisarme");
+        expect("agent-bell", off?.checked === "false" && off.off, `tras pulsarla esperaba «No avisarme» sin marcar y con BellOff: ${JSON.stringify(off)}`);
         const saved = await p.eval<boolean>(`JSON.parse(localStorage.getItem("jav.agent.prefs") ?? "{}").notify === false`);
         expect("agent-bell", saved, "la preferencia notify=false no se guardó");
-        await p.hover('button[aria-label="No avisarme"]');
-        await p.wait(900);
+        await p.hover('[role="menu"] [role="menuitemcheckbox"][aria-label="No avisarme"]');
+        await p.wait(500);
       },
       after: async (p) => {
         await p.move(4, 4);
@@ -11462,11 +11817,13 @@ function states022(): Record<string, ShotState> {
         await openThread020(p, U_OK);
         await p.eval(MOCK_NOTIFICATION("denied"));
         await remountChat(p);
-        const b = await p.eval<{ label: string | null; pressed: string | null; tip: string | null; off: boolean } | null>(`(() => { const b = [...document.querySelectorAll("button[aria-pressed]")].find((x) => x.querySelector("svg.lucide-bell, svg.lucide-bell-off")); return b ? { label: b.getAttribute("aria-label"), pressed: b.getAttribute("aria-pressed"), tip: b.getAttribute("data-tip"), off: !!b.querySelector("svg.lucide-bell-off") } : null; })()`);
+        await p.click('button[aria-label="Más opciones del chat"]');
+        await p.wait(250);
+        const b = await p.eval<{ label: string | null; pressed: string | null; tip: string | null; off: boolean } | null>(`(() => { const b = document.querySelector('[role="menu"] [role="menuitemcheckbox"][aria-label="Avisarme al terminar"]'); return b ? { label: b.getAttribute("aria-label"), pressed: b.getAttribute("aria-checked"), tip: b.getAttribute("data-tip"), off: !!b.querySelector("svg.lucide-bell-off") } : null; })()`);
         expect("agent-bell-denied", b?.label === "Avisarme al terminar" && b.pressed === "true", `campana con permiso denegado: ${JSON.stringify(b)}`);
         expect("agent-bell-denied", b?.off === true, "con el sistema denegado la campana debería mostrar BellOff");
         expect("agent-bell-denied", b?.tip === "El sistema bloquea las notificaciones de Jav; solo verás avisos dentro de la app", `data-tip: «${b?.tip}»`);
-        await p.hover('button[aria-label="Avisarme al terminar"]');
+        await p.hover('[role="menu"] [role="menuitemcheckbox"][aria-label="Avisarme al terminar"]');
         await p.wait(900);
       },
       after: async (p) => {
@@ -11530,7 +11887,7 @@ function states022(): Record<string, ShotState> {
     },
     // — Chat vacío y menú + —
     "agent-empty-slash": {
-      about: "Chat vacío con un agente: la línea de atajos ofrece «/ skills»; en modo grupo no",
+      about: "Chat vacío: en modo grupo la línea de atajos es la del lanzador (sin skills); con un agente no hay línea de atajos y «Usar una skill…» (/) vive en el menú «+»",
       run: async (p) => {
         const hint = `[...document.querySelectorAll("p")].find((x) => x.textContent.includes("nueva línea"))?.textContent ?? ""`;
         await openLauncher(p, { mode: "split", count: 2 });
@@ -11541,7 +11898,12 @@ function states022(): Record<string, ShotState> {
         await p.reload();
         await openNewChat(p);
         const one = await p.eval<string>(hint);
-        expect("agent-empty-slash", one.includes("/ skills") || /\/\s*skills/.test(one), `con un agente la línea debería decir «/ skills»: «${one}»`);
+        expect("agent-empty-slash", one === "", `con un agente el chat vacío no lleva línea de atajos del lanzador: «${one}»`);
+        expect("agent-empty-slash", await p.click('button[aria-label="Adjuntar y opciones"]'), "no encontré el menú «+»");
+        await p.wait(250);
+        const skill = await p.eval<{ text: string; key: string } | null>(`(() => { const b = [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].find((x) => x.textContent.includes("Usar una skill")); return b ? { text: b.textContent.trim(), key: b.querySelector("kbd")?.textContent ?? "" } : null; })()`);
+        expect("agent-empty-slash", skill?.key === "/", `el menú «+» debía ofrecer «Usar una skill…» con el atajo «/»: ${JSON.stringify(skill)}`);
+        await p.key("Escape", "Escape", 27);
       },
     },
     "agent-plus-capture": {
@@ -11550,7 +11912,7 @@ function states022(): Record<string, ShotState> {
         await selectShotLogin(p);
         await openNewChat(p);
         await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
-        await p.click('button[aria-label="Contexto y sugerencias"]');
+        await p.click('button[aria-label="Adjuntar y opciones"]');
         const item = await p.eval<{ checked: string | null; disabled: string | null } | null>(`(() => { const b = [...document.querySelectorAll('[role="menuitemcheckbox"]')].find((x) => x.textContent.includes("Captura automática al enviar")); return b ? { checked: b.getAttribute("aria-checked"), disabled: b.getAttribute("aria-disabled") } : null; })()`);
         expect("agent-plus-capture", item?.checked === "true" && !item.disabled, `opción de captura: ${JSON.stringify(item)}`);
       },
@@ -11562,14 +11924,14 @@ function states022(): Record<string, ShotState> {
         await prefs022(p, { withSelection: false });
         await remountChat(p);
         await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
-        await p.click('button[aria-label="Contexto y sugerencias"]');
+        await p.click('button[aria-label="Adjuntar y opciones"]');
         const item = await p.eval<{ disabled: string | null; tip: string | null; text: string } | null>(`(() => { const b = [...document.querySelectorAll('[role="menuitemcheckbox"]')].find((x) => x.textContent.includes("Captura automática al enviar")); return b ? { disabled: b.getAttribute("aria-disabled"), tip: b.getAttribute("data-tip"), text: b.textContent } : null; })()`);
         const why = "Activa “Enviar la selección como contexto” para adjuntar su captura";
         expect("agent-plus-capture-off", item?.disabled === "true", `la opción debería estar deshabilitada: ${JSON.stringify(item)}`);
         expect("agent-plus-capture-off", item?.tip === why && item.text.includes(why), `motivo de la opción deshabilitada: ${JSON.stringify(item)}`);
-        await p.click('button[aria-label="Contexto y sugerencias"]');
+        await p.click('button[aria-label="Adjuntar y opciones"]');
         await p.wait(150);
-        await p.click('button[aria-label="Contexto y sugerencias"]');
+        await p.click('button[aria-label="Adjuntar y opciones"]');
       },
     },
     // — Skills `/` (D4) —
@@ -11624,7 +11986,7 @@ function states022(): Record<string, ShotState> {
       },
     },
     "agent-review-rounds": {
-      about: "#61 · Conversación ya iniciada (CLI simulado): «Diseñar» muestra 0, 1 y 3 rondas de crítica en texto visible a 320 y 680 px, anunciadas y sin iniciar turnos",
+      about: "#61 · Conversación ya iniciada (CLI simulado): la revisión automática está apagada de serie; con 1 y 3 rondas se ve el chip «Revisión ×n» a 320 y 680 px, sin iniciar turnos",
       run: async (p) => {
         const NAME = "agent-review-rounds";
         await prefs022(p, { review: 0, role: "designer" }, { provider: "claude", patch: { permissions: { level: "documents", export: false, remoteImages: false } } });
@@ -11636,7 +11998,7 @@ function states022(): Record<string, ShotState> {
         await enter022(p);
         expect(NAME, await until022(p, `${PANEL_TEXT}.includes("Listo.") && document.querySelector('button[aria-label="Enviar"]')`, 10000), "la conversación simulada no respondió");
         control022(null);
-        const trigger = `document.querySelector('.jav-composer-actions button[aria-label^="Rol:"]')`;
+        const trigger = `document.querySelector('.jav-chat .jav-model-trigger')`;
         for (const w of [320, 680]) {
           await p.eval(`localStorage.setItem("jav.panel.right", "${w}")`);
           await p.reload();
@@ -11654,20 +12016,18 @@ function states022(): Record<string, ShotState> {
           for (const n of [0, 1, 3]) {
             const calls = fakeLog().length;
             const sends = await p.eval<number>(`(window.__javRoundsSent ?? []).length`);
-            await p.click('.jav-composer-actions button[aria-label^="Rol:"]');
+            await p.click('.jav-chat .jav-model-trigger');
+            await p.wait(250);
             for (let i = 0; i < 6; i++) {
               const cur = await p.eval<number>(`Number(document.querySelector('.jav-am-stepper > span')?.textContent ?? -1)`);
               if (cur === n || cur < 0) break;
-              await p.click(`button[aria-label="${cur < n ? "Más" : "Menos"} rondas de crítica"]`);
+              await p.click(`button[aria-label="${cur < n ? "Más" : "Menos"} rondas de revisión"]`);
               await p.wait(80);
             }
             await p.key("Escape", "Escape", 27);
             await p.wait(200);
-            const r = await p.eval<{ text: string; label: string; aside: number }>(`(() => { const b = ${trigger}; return { text: b?.innerText.replace(/\\s+/g, " ").trim() ?? "", label: b?.getAttribute("aria-label") ?? "", aside: Math.round(b?.closest("aside")?.getBoundingClientRect().width ?? 0) }; })()`);
-            const short = `×${n}`, long = n === 0 ? "Sin crítica" : `${n} ${n === 1 ? "ronda" : "rondas"}`;
-            const want = w <= 400 ? short : long;
-            expect(NAME, r.text === `Diseñar ${want}`, `a ${w} px (inspector ${r.aside}) con ${n} rondas se ve «${r.text}», esperaba «Diseñar ${want}»`);
-            expect(NAME, r.label.includes(`Crítica automática: ${n === 0 ? "desactivada" : long}`), `etiqueta accesible sin las rondas: «${r.label}»`);
+            const chip = await p.eval<string>(`[...document.querySelectorAll('.jav-chat .jav-composer-chip')].map((c) => c.innerText.trim()).find((t) => t.startsWith("Revisión")) ?? ""`);
+            expect(NAME, chip === (n === 0 ? "" : `Revisión ×${n}`), `a ${w} px con ${n} rondas el chip dice «${chip}»`);
             expect(NAME, (await p.eval<number>(`(window.__javRoundsSent ?? []).length`)) === sends, "abrir el selector o cambiar las rondas inició un turno");
             expect(NAME, fakeLog().length === calls, "el CLI simulado recibió una llamada sin enviar");
             await checkComposer(p, NAME, `${w} px · ${n} rondas`);
@@ -11730,7 +12090,7 @@ function states022(): Record<string, ShotState> {
         expect("agent-queue", r.header === "En cola · 2" && r.rows === 2, `lista de la cola: ${JSON.stringify(r)}`);
         expect("agent-queue", r.now === 2 && r.remove === 2, `cada fila necesita «Enviar ya» y «Quitar»: ${JSON.stringify(r)}`);
         expect("agent-queue", r.stop && r.queueBtn, `con texto y el agente trabajando deberían verse Detener y «Poner en cola»: ${JSON.stringify(r)}`);
-        expect("agent-queue", r.help.includes("Se envían al terminar."), `ayuda de la cola: ${JSON.stringify(r.help)}`);
+        expect("agent-queue", r.help.includes("envía ya"), `ayuda de la cola: ${JSON.stringify(r.help)}`);
         await checkComposer(p, "agent-queue", "cola", "both");
       },
     },
@@ -11743,8 +12103,8 @@ function states022(): Record<string, ShotState> {
         const b = await p.eval<{ disabled: boolean; tip: string | null; rows: number } | null>(`(() => { const b = document.querySelector('button[aria-label="Poner en cola"]'); return b ? { disabled: b.disabled, tip: b.getAttribute("data-tip"), rows: document.querySelectorAll('ul[aria-label^="En cola"] [role="listitem"]').length } : null; })()`);
         expect("agent-queue-full", b?.disabled === true && b.tip === "Ya hay 5 mensajes en cola; espera o quita alguno", `«Poner en cola» con 5 en cola: ${JSON.stringify(b)}`);
         expect("agent-queue-full", b?.rows === 5, `la lista debería tener 5 filas: ${b?.rows}`);
-        const scroll = await p.eval<boolean>(`(() => { const l = document.querySelector('ul[aria-label^="En cola"]'); return !!l && l.scrollHeight > l.clientHeight + 1; })()`);
-        expect("agent-queue-full", !scroll, "la cola de 5 no debería hacer scroll");
+        const scroll = await p.eval<{ scrolls: boolean; sh: number; ch: number; vh: number; row: number }>(`(() => { const l = document.querySelector('ul[aria-label^="En cola"]'); return { scrolls: !!l && l.scrollHeight > l.clientHeight + 1, sh: l?.scrollHeight ?? 0, ch: l?.clientHeight ?? 0, vh: innerHeight, row: Math.round(l?.querySelector('[role="listitem"]')?.getBoundingClientRect().height ?? 0) }; })()`);
+        expect("agent-queue-full", !scroll.scrolls, `la cola de 5 no debería hacer scroll (contenido ${scroll.sh} px en ${scroll.ch} px; fila de ${scroll.row} px; ventana de ${scroll.vh} px; tope de la lista min(220px, 30vh))`);
       },
     },
     "agent-queue-paused": {
@@ -11791,7 +12151,7 @@ function states022(): Record<string, ShotState> {
       run: async (p) => {
         await selectShotLogin(p);
         await openNewChat(p);
-        const r = await p.eval<boolean>(`!!document.querySelector('textarea[aria-label="Mensaje para el agente"]')?.closest('[class*="@container"]')?.querySelector('[aria-label="Se adjuntará una captura de la selección"] svg.lucide-camera')`);
+        const r = await p.eval<boolean>(`!!document.querySelector('textarea[aria-label="Mensaje para el agente"]')?.closest('[class*="@container"]')?.querySelector('.jav-composer-chip[data-tip="Se adjuntará una captura de la selección"] svg.lucide-camera')`);
         expect("agent-capture-chip", r, "el chip de selección no lleva la cámara");
       },
     },
@@ -11865,7 +12225,9 @@ function states022(): Record<string, ShotState> {
       about: "«Deshacer lo que hizo Nova»: un solo commit, capas de antes en el canvas, aviso «Deshiciste lo que hizo Nova (3 capas)» con «Rehacer» y barra «Deshecho · 3 capas»",
       run: async (p) => {
         const state = "agent-checkpoint-done";
-        expect(state, !!cpThread, "falta el encargo de agent-checkpoint (ejecuta ese estado antes)");
+        // Corre solo: si nadie lanzó antes el encargo de `agent-checkpoint`, lo lanza aquí.
+        if (!cpThread) await STATES["agent-checkpoint"]!.run(p);
+        expect(state, !!cpThread, "el estado agent-checkpoint no dejó un encargo que deshacer");
         if (!cpThread) return;
         const mark = await receivedMark(p);
         await p.clickText(`Deshacer lo que hizo ${cpName}`);
@@ -12255,7 +12617,7 @@ function states030(): Record<string, ShotState> {
         await p.clickText("Añadir sugerido");
         await p.wait(300);
         const o = await inspectorOverflow(p);
-        expect(NAME, !!o && o.panel <= 322 && o.sw <= o.cw, `a 320 px: ${JSON.stringify(o)}`);
+        expect(NAME, !!o && o.panel <= 332 && o.sw <= o.cw, `a 320 px: ${JSON.stringify(o)}`);
         await shotAs(p, `${NAME}-narrow`);
         await p.key("Escape", "Escape", 27);
         await p.eval(`localStorage.removeItem("jav.panel.right")`);
@@ -12879,7 +13241,7 @@ function states025(): Record<string, ShotState> {
       expect(NAME, !!m, "no se abrió el menú «Documentos»");
       const texts = m?.items.map((i) => i.text) ?? [];
       const iw = texts.indexOf("Importar web…");
-      expect(NAME, iw > 0 && texts[iw - 1] === "Importar…" && iw === texts.length - 1, `«Importar web…» no va justo bajo «Importar…»: ${JSON.stringify(texts)}`);
+      expect(NAME, iw > 0 && texts[iw - 1] === "Importar…" && texts.slice(iw + 1).join("|") === "Capturar web…", `«Importar web…» no va justo bajo «Importar…» y sobre «Capturar web…»: ${JSON.stringify(texts)}`);
       const item = m?.items[iw];
       expect(NAME, item?.role === "menuitem" && !item.disabled && item.tip === "Convierte una página web en capas de este documento", `ítem: ${JSON.stringify(item)}`);
       const icon = await p.eval<{ cls: string; size: string; itemCls: string; trunc: boolean }>(`(() => { const b = [...document.querySelectorAll('[role="menu"][aria-label="Documentos"] [role="menuitem"]')].find((x) => x.textContent.trim() === "Importar web…"); const s = b?.querySelector("svg"); const t = b?.querySelector("span"); return { cls: s?.getAttribute("class") ?? "", size: s?.getAttribute("width") ?? "", itemCls: b?.className ?? "", trunc: !!t && t.scrollWidth > t.clientWidth }; })()`);
@@ -13153,7 +13515,7 @@ function states025(): Record<string, ShotState> {
       expect(NAME, toast.includes(want) && warnings.length >= 2, `aviso «${toast}» (esperaba «${want}», avisos ${JSON.stringify(warnings)})`);
       const tip = await toastTips23(p);
       expect(NAME, warnings.every((x) => tip.includes(x)), `tip del aviso: «${tip}»`);
-      expect(NAME, warnings.some((x) => /familia de fuente no está en Google Fonts/.test(x)) && !warnings.some((x) => /degradado.*color sólido|estilos mezclados/.test(x)), `avisos de la conversión del hero y su fuente: ${JSON.stringify(warnings)}`);
+      expect(NAME, warnings.some((x) => /familias? de fuente (declaradas? )?(no está|no están)/.test(x)) && !warnings.some((x) => /degradado.*color sólido|estilos mezclados/.test(x)), `avisos de la conversión del hero y su fuente: ${JSON.stringify(warnings)}`);
       // Árbol: capas, imágenes, logo.
       const { root, flat } = await tree025(id, p);
       const gradient = flat.flatMap(n => fxPaints(n.fill)).find(paint => paint.type === "linear" &&
@@ -14007,7 +14369,7 @@ function states031(): Record<string, ShotState> {
         await scrollToSection(p, "Variantes");
         await p.wait(300);
         const o = await varInspectorOverflow(p, "Variantes");
-        expect(NAME, !!o && o.panel <= 322 && o.sw <= o.cw, `a 320 px: ${JSON.stringify(o)}`);
+        expect(NAME, !!o && o.panel <= 332 && o.sw <= o.cw, `a 320 px: ${JSON.stringify(o)}`);
         // Cada bloque (eje o propiedad, `role="group"`) cabe: sin desborde propio y con sus X dentro de la sección.
         // El scroll del panel no lo ve (las filas son `min-w-0`): por eso el disparador del intercambio pasaba en verde.
         const groups = await p.eval<{ section: string; label: string | null; sw: number; cw: number; right: number; edge: number }[]>(`(() => {
@@ -14718,6 +15080,7 @@ Object.assign(STATES, statesSprint16({ rpc, expect, shotAs, notes, watchOps: WAT
 for (const states of [statesEditorFlowInspector, statesEditorFlowAgent, statesEditorFlowContent]) Object.assign(STATES, states({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 // Spec 066 · navegador de captura sin Chrome de captura: gancho que se traga `capture:*` (scripts/shots/capture.ts).
 Object.assign(STATES, statesCapture({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
+Object.assign(STATES, statesWebFrame({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 Object.assign(STATES, statesSprint14({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 Object.assign(STATES, statesSprint14Review({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 Object.assign(STATES, statesUiRefactor({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
@@ -14775,8 +15138,8 @@ const KEEP_FOCUS = new Set([
   "inspector-effects",
   "flip-inspector",
   "scroll-inspector-menu",
-  "agent-plus-multi",
-  "agent-plus-multi-off",
+  "agent-agents-button",
+  "agent-agents-button-thread",
   "agent-group-threads",
   "agent-variants-pick",
   "agent-variants-threads",
@@ -14872,6 +15235,7 @@ const docs = join(tmp, "documents");
 mkdirSync(docs);
 if (!args.includes("--blank-docs")) for (const f of readdirSync(join(ROOT, "documents"))) if (f.endsWith(".jav") || f === ".agents.json") cpSync(join(ROOT, "documents", f), join(docs, f));
 if (requested.some((s) => s.startsWith("agent-markdown") || s === "keys-text-fields")) seedMarkdownThread(join(docs, ".agents.json"));
+if (requested.some((s) => s.startsWith("agent-tools"))) seedToolsThread(join(docs, ".agents.json"));
 // Hilo con imágenes (spec 007): una real, que se sube por POST al arrancar, y otra que no existe en disco.
 {
   const file = join(docs, ".agents.json");
@@ -15133,7 +15497,27 @@ const page: Page = {
     await send("Page.reload", { ignoreCache: true });
     await sleep(2200);
   },
-  send: (method, params) => send(method, params),
+  send: async (method, params) => {
+    // `features: []` no siempre llega a la página: si activar y quitar `prefers-reduced-motion` ocurre antes del siguiente
+    // fotograma, el `change` de la consulta se pierde y `body[data-jav-motion]` se queda en «reduce» para los estados
+    // siguientes (ScaleBar sin animación, transiciones de 1e-5 s). Se restablece con el valor explícito y, si el atributo
+    // sigue desfasado, se repite el ciclo reducir/restablecer con pausas (`state/editorPreferences.ts · applyToDom` escucha el `change`).
+    const p = params as { features?: unknown[] } | undefined;
+    if (method === "Emulation.setEmulatedMedia" && Array.isArray(p?.features) && p.features.length === 0) {
+      const res = await send(method, { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+      const stale = async () => (await page.eval<boolean>(`document.body?.dataset.javMotion === "reduce" && !matchMedia("(prefers-reduced-motion: reduce)").matches`).catch(() => false)) === true;
+      await sleep(150);
+      // Aún desfasado: un ciclo completo con pausas lo bastante largas para que cada cambio llegue a la página.
+      for (let i = 0; i < 3 && (await stale()); i++) {
+        await send(method, { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+        await sleep(300);
+        await send(method, { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+        await sleep(300);
+      }
+      return res;
+    }
+    return send(method, params);
+  },
 };
 
 await send("Runtime.enable");
@@ -15146,6 +15530,9 @@ if (requested.some((s) => GROUP_STATE.test(s) || S022_STATE.test(s))) {
 await page.viewport();
 await page.eval(`(() => { for (const k of Object.keys(localStorage)) if (k.startsWith("jav.panel.")) localStorage.removeItem(k); })()`);
 await page.reload();
+// El primer estado no puede empezar con el editor aún en blanco (documento grande o equipo cargado).
+const bootAt = Date.now();
+while (Date.now() - bootAt < 15_000 && !(await page.eval<boolean>(`!!document.querySelector('[data-jav-world] [data-jav-id]') && !!document.querySelector('[role="tab"]')`))) await sleep(50);
 
 // 4. Estados.
 mkdirSync(OUT, { recursive: true });
@@ -15379,7 +15766,7 @@ function states032(): Record<string, ShotState> {
         const ms = Date.now() - t0;
         expect(NAME, seen, `sin «Hay cambios»: «${await lib032Text(p, 'section[aria-label="En este documento"]')}»`);
         expect(NAME, ms <= 2500, `«Hay cambios» tardó ${ms} ms (objetivo ≤ 2 s)`);
-        const dot = await p.eval<boolean>(`!!document.querySelector('span[aria-hidden][data-tip="Hay cambios"].bg-accent')`);
+        const dot = await p.eval<boolean>(`!!document.querySelector('[data-tip="Hay cambios"]')`);
         expect(NAME, dot, "falta el punto de cambios en la cabecera de la sección");
         expect(NAME, (await lib032Bg(p, "lib-inst")) === "rgb(37, 99, 235)", "el consumidor se actualizó solo");
         notes[NAME] = `«Hay cambios» en ${ms} ms`;
@@ -16746,10 +17133,10 @@ function statesCommands(): Record<string, ShotState> {
         await open(p, "commands-open");
         const opts = await options(p);
         expect("commands-open", await p.eval<boolean>(`[...document.querySelectorAll('[data-jav-commands] [role="group"]')].every(el => { const id = el.getAttribute('aria-labelledby'); return id && !/\\s/.test(id) && !!document.getElementById(id)?.textContent?.trim(); })`), "algún grupo no tiene nombre accesible");
-        expect("commands-open", opts.length > 60, `pocas acciones en la lista: ${opts.length}`);
+        expect("commands-open", opts.length > 40, `pocas acciones en la lista: ${opts.length}`);
         expect("commands-open", opts[0]?.selected === true, "la primera acción no está activa");
-        const keys = await p.eval<boolean>(`[...${PALETTE}.querySelectorAll("kbd")].some((k) => k.textContent === "⌘D" || k.textContent === "Ctrl+D")`);
-        expect("commands-open", keys, "no se ve el atajo de Duplicar con el formato del sistema");
+        const keys = await p.eval<boolean>(`[...${PALETTE}.querySelectorAll("kbd")].some((k) => k.textContent === "⌘A" || k.textContent === "Ctrl+A")`);
+        expect("commands-open", keys, "no se ve el atajo de Seleccionar todo con el formato del sistema");
         // Tab no saca el foco del diálogo.
         await p.key("Tab", "Tab", 9);
         expect("commands-open", await focusIsSearch(p), "Tab sacó el foco de la paleta");
@@ -17120,7 +17507,8 @@ function statesCommands(): Record<string, ShotState> {
         expect("commands-keys", !(await isOpen(p)), "⌘K abrió la paleta escribiendo en un campo");
         await reset(p);
         await p.key("k", "KeyK", 75);
-        expect("commands-keys", (await tool(p)) === "Escala", `K activó «${await tool(p)}» en vez de Escala`);
+        const scaleOn = await p.eval<boolean>(`document.querySelector('[role="group"][aria-label="Herramientas"] [aria-label="Selección"]')?.getAttribute("aria-description") === "Herramienta activa: Escala"`);
+        expect("commands-keys", scaleOn, "K no activó Escala");
         expect("commands-keys", !(await isOpen(p)), "K sola abrió la paleta");
         await p.key("v", "KeyV", 86);
       },

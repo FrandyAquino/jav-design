@@ -1,14 +1,14 @@
-import { newId } from "../../core/model/id.ts";
-import { SVG_LIMITS, SvgImportError, looksLikeSvg } from "../../core/model/svgXml.ts";
+import { SVG_LIMITS, looksLikeSvg } from "../../core/model/svgXml.ts";
 import { collectIds } from "../../core/model/tree.ts";
 import type { Op } from "../../core/operations/ops.ts";
-import { svgImportOp } from "../../core/operations/svgImport.ts";
-import { sendOps, showError } from "../services/net.ts";
+import { showError } from "../services/net.ts";
+import { currentTarget, DOCUMENT_CHANGED, sendAndSelect } from "./selectCopies.ts";
 import { insertImages } from "./actions.ts";
 import { IMPORT_BUSY, importJavFiles, isImportingJav, showIgnored, splitJavFiles } from "./importJav.ts";
 import { importDocumentFiles, isImportingDocuments } from "./importDocuments.ts";
 import { showIgnoredDocuments, splitFigFiles } from "./importFig.ts";
 import { pushToast } from "./toasts.ts";
+import { useDrawing } from "./drawing.ts";
 import { useEditor } from "./store.ts";
 
 /**
@@ -50,33 +50,6 @@ export interface SvgPlan {
   end: number;
 }
 
-/**
- * Convierte los SVG y los coloca en fila desde `at`. Puro salvo por los ids aleatorios. Lo que falla se
- * cuenta en `errors` y el resto sigue: nada del que falló llega a `ops`.
- */
-export function planSvgBatch(items: readonly SvgItem[], at: { x: number; y: number }, taken: Set<string>): SvgPlan {
-  const plan: SvgPlan = { ops: [], ids: [], warnings: [], errors: [], end: at.x };
-  let x = at.x;
-  for (const item of items) {
-    try {
-      const { op, warnings } = svgImportOp(item.text, { name: item.name ? baseName(item.name) : undefined, x: Math.round(x), y: Math.round(at.y) }, null);
-      if (op.op !== "insert") continue;
-      const id = newId(taken);
-      const node = op.node as Record<string, unknown>;
-      node.id = id;
-      plan.ops.push(op);
-      plan.ids.push(id);
-      plan.warnings.push(...warnings);
-      x += (typeof node.width === "number" ? node.width : 100) + IMPORT_GAP;
-      plan.end = x;
-    } catch (err) {
-      if (!(err instanceof SvgImportError)) throw err;
-      plan.errors.push(errorPrefix(item.name) + err.message);
-    }
-  }
-  return plan;
-}
-
 /** Aviso de «SVG importado · N elementos no se importaron» o null sin avisos (la selección ya lo dice). */
 export function importToast(warnings: readonly string[]): { message: string; tip: string } | null {
   if (warnings.length === 0) return null;
@@ -93,25 +66,36 @@ export function onImportNotice(fn: NoticeListener): () => void {
   return () => void listeners.delete(fn);
 }
 
+/** Herramienta activa, con el modo de dibujo: se toma al soltar o pegar, antes de leer nada. */
+const activeTool = () => `${useEditor.getState().tool}|${useDrawing.getState().mode ?? ""}`;
+
 /**
  * Importa SVG ya leídos: un solo lote, selecciona los frames creados y vuelve a Seleccionar. Los errores salen
  * como aviso rojo (uno por SVG); los que sí se convirtieron entran igualmente. Devuelve el borde derecho de
  * lo insertado (o `at.x` si no entró nada), para colocar a continuación otros archivos.
  */
-export function importSvgTexts(items: readonly SvgItem[], at: { x: number; y: number }): number {
+export async function importSvgTexts(items: readonly SvgItem[], at: { x: number; y: number }, target = currentTarget(), tool = activeTool()): Promise<number> {
   const state = useEditor.getState();
   if (!state.doc || items.length === 0) return at.x;
   if (items.length > MAX_SVG_FILES) {
     showError(TOO_MANY_SVG);
     return at.x;
   }
-  const plan = planSvgBatch(items, at, collectIds(state.doc));
+  // El conversor de SVG se descarga la primera vez que se usa.
+  const loaded = await import("./svgBatch.ts").catch(() => null);
+  const { doc, docId } = useEditor.getState();
+  if (!loaded) showError("No se pudo cargar el importador de SVG. Revisa la conexión y vuelve a intentarlo.");
+  if (!loaded || !doc) return at.x;
+  if (docId !== target.docId) { showError(DOCUMENT_CHANGED); return at.x; }
+  const plan = loaded.planSvgBatch(items, at, collectIds(doc));
   for (const message of plan.errors) showError(message);
   if (plan.ops.length === 0) return at.x;
-  sendOps(plan.ops, IMPORT_LABEL);
-  const s = useEditor.getState();
-  s.setSelection(plan.ids);
-  s.setTool("select");
+  // Solo se elige y se anuncia lo que el servidor confirmó.
+  if (!(await sendAndSelect(plan.ops.map((op, i) => (op.op === "insert" ? { ...op, as: `svg-${i}` } : op)), IMPORT_LABEL, target))) return at.x;
+  // La confirmación puede llegar con la persona ya en otro documento, otra página u otra herramienta: no se la interrumpe.
+  const now = useEditor.getState();
+  if (now.docId !== target.docId || now.pageId !== target.page) return plan.end;
+  if (activeTool() === tool) now.setTool("select");
   const toast = importToast(plan.warnings);
   // Sin avisos no hay toast: la selección ya lo dice y la región `status` lo anuncia.
   if (toast) pushToast({ message: toast.message, tip: toast.tip, tone: "info", actions: [], duration: 6000, group: TOAST_GROUP });
@@ -170,6 +154,7 @@ export async function readSvgFiles<F extends FileLike>(files: readonly F[]): Pro
  * a continuación, sin pisarse. Más de 10 SVG: aviso y ninguno de ellos entra.
  */
 export async function insertDroppedFiles(files: File[], at: { x: number; y: number }): Promise<void> {
+  const target = currentTarget(), tool = activeTool();
   // Spec 026 · D11: los `.fig` (por sus 8 primeros bytes; todo ZIP) van antes que los `.jav` y los SVG. Si hay
   // alguno, el gesto importa los `.fig` y los `.jav` como documentos, en su orden; lo demás se ignora con aviso.
   if (files.length > 0) {
@@ -209,9 +194,9 @@ export async function insertDroppedFiles(files: File[], at: { x: number; y: numb
     const { items, errors } = await readSvgFiles(svgs);
     for (const message of errors) showError(message);
     // Los raster van a la derecha de lo que acaba de entrar.
-    x = importSvgTexts(items, at);
+    x = await importSvgTexts(items, at, target, tool);
   }
-  if (others.length > 0) await insertImages(others, { x, y: at.y });
+  if (others.length > 0) await insertImages(others, { x, y: at.y }, target);
 }
 
 /** Texto SVG del portapapeles (`image/svg+xml` o `text/plain` que lo parece), o null. */

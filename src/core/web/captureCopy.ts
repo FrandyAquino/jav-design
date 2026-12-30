@@ -28,6 +28,8 @@ export const CAPTURE_ERROR_MESSAGES: Readonly<Record<CaptureCopyErrorCode, strin
   // La vista, el destino o la página cambiaron mientras se capturaba: nada se insertó (no es una cancelación de la persona).
   stale: "La captura se detuvo porque la página de origen o el destino cambió. Revisa la selección antes de importar.",
   disconnected: "Se perdió la conexión con el servidor; la captura se canceló.",
+  // Frame web del lienzo sin vista integrada: el servidor no abre una ventana de Chrome aparte.
+  noEmbed: "Esta ventana no puede mostrar la web dentro del lienzo.",
 });
 
 /** Propuesta de página parcial cerrada por el servidor (se fija aquí). */

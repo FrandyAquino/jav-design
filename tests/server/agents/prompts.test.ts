@@ -32,7 +32,7 @@ const layoutInput = (over: Partial<GroupBriefInput> = {}): GroupBriefInput => ({
 
 const TAIL = [
   "Usa las variables y componentes que ya hay para que todo case; si necesitas una variable, crea una nueva (no cambies las existentes). No deshagas: el historial es de todos.",
-  "Lee jav_get_guidelines('parallel') antes de empezar. Al terminar, resume en 2-3 líneas tu dirección y lo que cambiaste.",
+  "La persona mira el lienzo: tu respuesta empieza con una frase y el primer jav_batch_design, sin ensayar el diseño antes. Al terminar, resume en 2-3 líneas tu dirección y lo que cambiaste.",
 ];
 
 test("groupBrief variantes de layout: texto exacto de V4", () => {
@@ -200,9 +200,9 @@ test("systemPrompt: secciones, criterio, anti-slop, bucle y seguridad intactos; 
   const { systemPrompt, PLAN_PROMPT } = await import("../../../src/server/agents/prompts.ts");
   for (const role of ["designer", "ui", "ux"] as const) {
     const p = systemPrompt(role);
-    assert.ok(p.length < 6_000, `${role}: ${p.length}`);
-    for (const tag of ["<seguridad>", "<criterio>", "<anti-slop>", "<flujo>", "<verificacion>", "<entrega>", "<ejemplo>"]) assert.ok(p.includes(tag), `${role} ${tag}`);
-    for (const t of ["4/8/12/16/24/32/48/64/96/128", "12/14/16/20/24/32/40/56/72", "4,5:1", "≥44px", "jav_audit_design", "jav_get_guidelines('workflow')"]) assert.ok(p.includes(t), `${role} ${t}`);
+    assert.ok(p.length < 7_500, `${role}: ${p.length}`);
+    for (const tag of ["<seguridad>", "<criterio>", "<anti-slop>", "<flujo>", "<verificacion>", "<formato>", "<entrega>"]) assert.ok(p.includes(tag), `${role} ${tag}`);
+    for (const t of ["jav_audit_design", "UN lote en tu primera llamada", "No leas guías generales", "múltiplo"]) assert.ok(p.includes(t), `${role} ${t}`);
   }
   for (const role of ["designer", "ui", "ux", "critic"] as const) {
     const p = systemPrompt(role);
@@ -215,7 +215,7 @@ test("systemPrompt: secciones, criterio, anti-slop, bucle y seguridad intactos; 
   for (const t of ["<rubrica>", "jerarquia:", "pulido:", "scale 2", "jav_get_nodes", "jav_get_text_fit", "jav_get_guidelines('anti-slop')", "PUNTUACIÓN/RECOMENDADA"]) assert.ok(critic.includes(t), t);
   // El bloque json lo pide el turno de la crítica automática, no el prompt de sistema (lo comparte el juez de variantes).
   assert.ok(!critic.includes("```json") && !critic.includes('"verdict"'), "sin bloque json en el sistema");
-  assert.ok(critic.length < 6_000, String(critic.length));
+  assert.ok(critic.length < 6_500, String(critic.length));
   assert.match(PLAN_PROMPT, /PLAN LISTO/);
 });
 
@@ -225,19 +225,19 @@ test("el veredicto antiguo solo vale como línea entera", async () => {
   assert.equal(legacyApproved("no puedo dar VEREDICTO: APROBADO"), false);
 });
 
-test("buildClaudeArgs: esfuerzo alto por defecto al diseñar; Crítico, plan y equipo sin él; banderas de seguridad", async () => {
+test("buildClaudeArgs: esfuerzo contenido por defecto al diseñar; Crítico, plan y equipo sin él; banderas de seguridad", async () => {
   const { buildClaudeArgs } = await import("../../../src/server/agents/cli.ts");
   const { parseSettings } = await import("../../../src/core/agents/settings.ts");
   const base = { prompt: "x", mcp: { command: "/bin/mcp", args: [] }, port: 4573 };
   const effortOf = (args: string[]) => (args.includes("--effort") ? args[args.indexOf("--effort") + 1] : undefined);
   const settings = parseSettings("claude", undefined);
   const design = buildClaudeArgs({ ...base, settings, role: "designer" }).args;
-  assert.equal(effortOf(design), "high");
-  assert.equal(design[design.indexOf("--model") + 1], "claude-opus-5-5");
+  assert.equal(effortOf(design), "low");
+  assert.equal(design[design.indexOf("--model") + 1], "claude-opus-5-6");
   assert.equal(effortOf(buildClaudeArgs({ ...base, settings, role: "critic" }).args), undefined);
   assert.equal(effortOf(buildClaudeArgs({ ...base, settings, role: "designer", planning: true }).args), undefined);
   assert.equal(effortOf(buildClaudeArgs({ ...base, settings, role: "designer", team: true }).args), undefined);
-  assert.equal(effortOf(buildClaudeArgs({ ...base, settings, role: "designer", grouped: true }).args), undefined, "grupos/variantes sin high por defecto");
+  assert.equal(effortOf(buildClaudeArgs({ ...base, settings, role: "designer", grouped: true }).args), "low", "en paralelo, el mismo ritmo");
   assert.equal(effortOf(buildClaudeArgs({ ...base, settings: parseSettings("claude", { effort: "low" }), role: "designer", grouped: true }).args), "low");
   assert.equal(effortOf(buildClaudeArgs({ ...base, settings: parseSettings("claude", { effort: "low" }), role: "designer" }).args), "low");
   for (const flag of ["--strict-mcp-config", "--tools", "--allowedTools", "dontAsk", "--setting-sources"]) assert.ok(design.includes(flag), flag);
@@ -262,40 +262,32 @@ test("ambos CLI reenvían las identidades del turno al MCP sin incluir los valor
   assert.ok(codex.includes("shell_environment_policy.exclude=" + JSON.stringify(keys)));
 });
 
-test("el diseñador verifica el frame raíz también en ediciones pequeñas y el Crítico clasifica el alcance", async () => {
-  const { systemPrompt } = await import("../../../src/server/agents/prompts.ts");
-  const designer = systemPrompt("designer");
-  for (const t of ["también en ediciones pequeñas", "jav_screenshot y jav_audit_design del frame raíz", "dentro del alcance del encargo"]) assert.ok(designer.includes(t), t);
-  const critic = systemPrompt("critic");
-  for (const t of ["frame raíz que contiene las capas tocadas", "(preexistente, fuera del encargo)", "conserva su gravedad real"]) assert.ok(critic.includes(t), t);
-});
-
-test("el diseñador agrupa secciones compatibles y reserva capturas parciales para revisar detalle", async () => {
+test("el diseñador edita en un lote y verifica una vez lo nuevo; el Crítico clasifica el alcance", async () => {
   const { systemPrompt } = await import("../../../src/server/agents/prompts.ts");
   for (const role of ["designer", "ui", "ux"] as const) {
     const prompt = systemPrompt(role);
-    assert.match(prompt, /una sola raíz con el brief resuelto.*agrupar secciones compatibles.*límites atómicos/);
-    assert.match(prompt, /pantalla sencilla pasa directo a verificar el frame raíz/);
-    assert.match(prompt, /Añade capturas de sección si la pantalla es larga o compleja.*duda o un defecto/);
-    assert.match(prompt, /Tras corregir, repite ambas lecturas de las raíces afectadas en la revisión vigente/);
-    assert.match(prompt, /Si falta una lectura vigente, informa/);
+    assert.match(prompt, /Edición de algo que ya existe.*UN lote en tu primera llamada.*Sin captura ni auditoría/);
+    assert.match(prompt, /una sola revisión: jav_screenshot y jav_audit_design del frame raíz/);
+    assert.match(prompt, /un lote por sección/);
+    assert.match(prompt, /dentro del alcance del encargo/);
+    assert.match(prompt, /Si algo quedó sin verificar, dilo/);
   }
   for (const role of ["designer", "ui", "ux", "critic"] as const) {
     assert.ok(systemPrompt(role).includes("jav_screenshot({id, scale: 2, context: 0}) y jav_audit_design({ids: [id]})"), role);
   }
-  assert.match(systemPrompt("critic"), /Tu propia jav_screenshot de cada frame raíz/);
-  assert.match(systemPrompt("critic"), /Tu propia jav_audit_design sobre esos frames/);
+  const critic = systemPrompt("critic");
+  for (const t of ["frame raíz que contiene las capas tocadas", "(preexistente, fuera del encargo)", "conserva su gravedad real", "Tu propia jav_screenshot de cada frame raíz", "Tu propia jav_audit_design sobre esos frames"]) assert.ok(critic.includes(t), t);
 });
 
-test("criterio contextual: brief y sistema prevalecen sobre preferencias de estilo", async () => {
+test("criterio: quien diseña parte de una idea propia; el Crítico conserva el criterio contextual", async () => {
   const { systemPrompt } = await import("../../../src/server/agents/prompts.ts");
-  for (const role of ["designer", "ui", "ux", "critic"] as const) {
+  for (const role of ["designer", "ui", "ux"] as const) {
     const prompt = systemPrompt(role);
-    assert.match(prompt, /brief y sistema de diseño existente/);
-    assert.match(prompt, /escritorio operativo denso/);
-    assert.match(prompt, /no deduzcas móvil solo del ancho/);
-    assert.match(prompt, /edición acotada/);
-    assert.match(prompt, /preferencia estética no bloquea/);
-    assert.doesNotMatch(prompt, /Un solo color de acento|Espaciado solo en la escala/);
+    assert.match(prompt, /lo que pide la persona, su marca y el sistema de diseño existente/);
+    assert.match(prompt, /una idea que solo valga para ESTE encargo/);
+    assert.match(prompt, /jav\.\* que trae un documento nuevo son de fábrica/);
   }
+  const critic = systemPrompt("critic");
+  for (const re of [/brief y sistema de diseño existente/, /escritorio operativo denso/, /no deduzcas móvil solo del ancho/, /edición acotada/, /preferencia estética no bloquea/]) assert.match(critic, re);
+  assert.doesNotMatch(critic, /Un solo color de acento|Espaciado solo en la escala/);
 });

@@ -6,6 +6,13 @@ import { fitRung, modelShortLabel, rowSlack, rungLabel, MODEL_RUNGS } from "../.
 test("modelLabel: corta de todo el catálogo", () => {
   const expected: Record<string, string> = {
     "Fable 5.1": "Fable",
+    "Fable 5.2": "Fable",
+    "Opus 5.6": "Opus",
+    "Sonnet 5.6": "Sonnet",
+    "GPT-6.3 Astra": "Astra",
+    "GPT-6.2 Astra": "Astra",
+    "GPT-6.2 Sol": "Sol",
+    "GPT-6.1 Terra": "Terra",
     "Opus 5.5": "Opus",
     "Sonnet 5.5": "Sonnet",
     "Haiku 5.5": "Haiku",

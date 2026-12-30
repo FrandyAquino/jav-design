@@ -152,3 +152,119 @@ test("densidad: retina en regiones cortas, 1× en páginas altas y nunca más de
   assert.equal(rasterDensity(1440, 12_000, 2), 1);
   assert.equal(rasterDensity(6000, 800, 2), 7999 / 6000);
 });
+
+test("frame web: la imagen de lo visible pasa a ser el relleno del frame en un solo paso; nunca de otra capa", async () => {
+  const t = await target();
+  const { EDITOR_ORIGIN } = await import("../../../src/server/api/editorOrigin.ts");
+  await rpc.batch!({ agent: "Tú", [EDITOR_ORIGIN]: true, ops: [
+    { op: "insert", node: { id: "w", type: "frame", width: 40, height: 30, fill: "#e4e4e7", web: { url: "https://ejemplo.test/", device: "desktop" }, children: [] } },
+    { op: "insert", node: { id: "r", type: "rect", width: 40, height: 30 } },
+  ] });
+  const withDoc = (fillFrame: string) => createCaptureRpc({
+    session: { take: async () => { throw new Error("capas no"); }, takeImage: async () => ({ kind: "raster", host: "ejemplo.test", raster: { w: 40, h: 30, tiles: [{ bytes: png(40, 30), y: 0, h: 30 }], truncated: false } }) },
+    commit: createWebCommit({ batch: (p) => rpc.batch!(p), attachments }),
+    commitRaster: createRasterCommit({ batch: (p) => rpc.batch!(p) }),
+    docOf: (id) => store.get(id),
+    findSpace: (p) => rpc.findSpace!(p),
+    enabled: true,
+    wait: async () => {},
+  }).take(OWNER, { region: "viewport", delayMs: 0, output: "image", fillFrame, fillFrameUrl: "https://ejemplo.test/" }, t, { signal: noSignal() });
+  const before = (await store.get(t.docId)).pages[0]!.children.length;
+  const res = await withDoc("w");
+  assert.equal(res.id, "w");
+  const doc = await store.get(t.docId);
+  assert.equal(doc.pages[0]!.children.length, before, "no inserta nada");
+  const fill = locate(doc, "w")!.node.fill as unknown as { type: string; src: string };
+  assert.equal(fill.type, "image");
+  assert.match(fill.src, /^(?:attachment:|data:image\/png;base64,)/);
+  assert.deepEqual(locate(doc, "w")!.node.web, { url: "https://ejemplo.test/", device: "desktop" }, "la dirección no cambia");
+  assert.equal(store.undo(t.docId, "Tú"), true);
+  assert.equal(locate(await store.get(t.docId), "w")!.node.fill, "#e4e4e7", "un solo ⌘Z");
+  // Otra capa o un id que no existe: error honesto y sin commit.
+  for (const id of ["r", "nada"]) await assert.rejects(withDoc(id));
+  // Sin lector del documento, nunca.
+  await assert.rejects(createCaptureRpc({
+    session: { take: async () => { throw new Error("no"); }, takeImage: async () => ({ kind: "raster", host: "e", raster: { w: 40, h: 30, tiles: [{ bytes: png(40, 30), y: 0, h: 30 }], truncated: false } }) },
+    commit: createWebCommit({ batch: (p) => rpc.batch!(p), attachments }),
+    commitRaster: createRasterCommit({ batch: (p) => rpc.batch!(p) }),
+    findSpace: (p) => rpc.findSpace!(p), enabled: true, wait: async () => {},
+  }).take(OWNER, { region: "viewport", delayMs: 0, output: "image", fillFrame: "w", fillFrameUrl: "https://ejemplo.test/" }, t, { signal: noSignal() }));
+});
+
+test("frame web: si entre la comprobación y el candado el frame cambia de página o de dirección, no se escribe nada", async () => {
+  const t = await target();
+  const { EDITOR_ORIGIN } = await import("../../../src/server/api/editorOrigin.ts");
+  await rpc.batch!({ agent: "Tú", [EDITOR_ORIGIN]: true, ops: [{ op: "addPage", name: "Otra" }] });
+  const otra = (await store.get(t.docId)).pages.find((p) => p.id !== t.pageId)!.id;
+  // El frame web vive ya en OTRA página; la lectura previa a los píxeles lo vio en la fijada.
+  await rpc.batch!({ agent: "Tú", [EDITOR_ORIGIN]: true, page: otra, ops: [
+    { op: "insert", node: { id: "w", type: "frame", width: 40, height: 30, fill: "#e4e4e7", web: { url: "https://ejemplo.test/", device: "desktop" }, children: [] } },
+  ] });
+  const tile = { bytes: png(40, 30), y: 0, h: 30 };
+  const input = { tiles: [tile], w: 40, h: 30, name: "Captura", label: "Capturar web" as const, placement: { docId: t.docId, page: t.pageId, x: 0, y: 0 }, fillFrame: "w", fillFrameWeb: { url: "https://ejemplo.test/", device: "desktop" as const }, agent: "Tú", origin: "https://ejemplo.test", device: "desktop" as const };
+  const before = JSON.stringify(locate(await store.get(t.docId), "w")!.node.fill);
+  await assert.rejects(createRasterCommit({ batch: (p) => rpc.batch!(p) })(input, {}), /ya no está en la página/);
+  assert.equal(JSON.stringify(locate(await store.get(t.docId), "w")!.node.fill), before, "el frame de la otra página no recibe el relleno");
+  // Misma página, pero otra dirección guardada entre la lectura y el candado.
+  await rpc.batch!({ agent: "Tú", [EDITOR_ORIGIN]: true, ops: [{ op: "move", id: "w", page: t.pageId, parent: null }] });
+  assert.equal(locate(await store.get(t.docId), "w")!.page.id, t.pageId);
+  await assert.rejects(createRasterCommit({ batch: (p) => rpc.batch!(p) })({ ...input, fillFrameWeb: { url: "https://otra.test/", device: "desktop" } }, {}), /ya no está en la página/);
+  assert.equal(JSON.stringify(locate(await store.get(t.docId), "w")!.node.fill), before);
+  // Vigente: sí se escribe.
+  await createRasterCommit({ batch: (p) => rpc.batch!(p) })(input, {});
+  assert.equal((locate(await store.get(t.docId), "w")!.node.fill as unknown as { type: string }).type, "image");
+});
+
+test("frame web: si la dirección cambia mientras se sacan los píxeles, la imagen de la anterior no se guarda", async () => {
+  const t = await target();
+  const { EDITOR_ORIGIN } = await import("../../../src/server/api/editorOrigin.ts");
+  await rpc.batch!({ agent: "Tú", [EDITOR_ORIGIN]: true, ops: [
+    { op: "insert", node: { id: "w", type: "frame", width: 40, height: 30, fill: "#e4e4e7", web: { url: "https://ejemplo.test/", device: "desktop" }, children: [] } },
+  ] });
+  await assert.rejects(createCaptureRpc({
+    session: {
+      take: async () => { throw new Error("capas no"); },
+      takeImage: async () => {
+        await rpc.batch!({ agent: "Tú", [EDITOR_ORIGIN]: true, ops: [{ op: "update", id: "w", props: { web: { url: "https://otra.test/", device: "desktop" } } }] });
+        return { kind: "raster", host: "ejemplo.test", raster: { w: 40, h: 30, tiles: [{ bytes: png(40, 30), y: 0, h: 30 }], truncated: false } };
+      },
+    },
+    commit: createWebCommit({ batch: (p) => rpc.batch!(p), attachments }),
+    commitRaster: createRasterCommit({ batch: (p) => rpc.batch!(p) }),
+    docOf: (id) => store.get(id),
+    findSpace: (p) => rpc.findSpace!(p), enabled: true, wait: async () => {},
+  }).take(OWNER, { region: "viewport", delayMs: 0, output: "image", fillFrame: "w", fillFrameUrl: "https://ejemplo.test/" }, t, { signal: noSignal() }));
+  const node = locate(await store.get(t.docId), "w")!.node;
+  assert.equal(node.fill, "#e4e4e7");
+  assert.equal(node.web!.url, "https://otra.test/", "la edición ajena se conserva");
+});
+
+test("frame web: si el frame ya guarda otra dirección al pulsar Captura, no recibe la imagen de la web que sigue abierta", async () => {
+  const t = await target();
+  const { EDITOR_ORIGIN } = await import("../../../src/server/api/editorOrigin.ts");
+  await rpc.batch!({ agent: "Tú", [EDITOR_ORIGIN]: true, ops: [
+    { op: "insert", node: { id: "w", type: "frame", width: 40, height: 30, fill: "#e4e4e7", web: { url: "https://otra.test/", device: "desktop" }, children: [] } },
+  ] });
+  let shots = 0;
+  await assert.rejects(createCaptureRpc({
+    session: { take: async () => { throw new Error("capas no"); }, takeImage: async () => { shots++; throw new Error("no"); } },
+    commit: createWebCommit({ batch: (p) => rpc.batch!(p), attachments }),
+    commitRaster: createRasterCommit({ batch: (p) => rpc.batch!(p) }),
+    docOf: (id) => store.get(id),
+    findSpace: (p) => rpc.findSpace!(p), enabled: true, wait: async () => {},
+  }).take(OWNER, { region: "viewport", delayMs: 0, output: "image", fillFrame: "w", fillFrameUrl: "https://ejemplo.test/" }, t, { signal: noSignal() }));
+  assert.equal(shots, 0);
+  assert.equal(locate(await store.get(t.docId), "w")!.node.fill, "#e4e4e7");
+  // Guardar la dirección al salir compara la anterior bajo el candado: la edición de otra ventana gana.
+  await assert.rejects(rpc.batch!({ agent: "Tú", [EDITOR_ORIGIN]: true, docId: t.docId, ops: [
+    { op: "update", id: "w", props: { web: { url: "https://ejemplo.test/b", device: "desktop" } }, expectedWeb: JSON.stringify({ url: "https://ejemplo.test/", device: "desktop" }) },
+  ] }), /cambió mientras/);
+  // Tampoco si el frame dejó de ser raíz de esa página con la misma dirección.
+  await rpc.batch!({ agent: "Tú", [EDITOR_ORIGIN]: true, docId: t.docId, ops: [
+    { op: "insert", node: { id: "caja", type: "frame", width: 90, height: 90, children: [] } }, { op: "move", id: "w", parent: "caja" },
+  ] });
+  await assert.rejects(rpc.batch!({ agent: "Tú", [EDITOR_ORIGIN]: true, docId: t.docId, ops: [
+    { op: "update", id: "w", props: { web: { url: "https://ejemplo.test/b", device: "desktop" } }, expectedWeb: JSON.stringify({ url: "https://otra.test/", device: "desktop" }) },
+  ] }), /cambió/);
+  assert.equal(locate(await store.get(t.docId), "w")!.node.web!.url, "https://otra.test/");
+});

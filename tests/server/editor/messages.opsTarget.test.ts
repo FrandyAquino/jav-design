@@ -39,6 +39,21 @@ test("ops sin documento, o de otro documento, no escriben en el activo", async (
     await handle(ws, { type: "ops", ref: "o", ops: [add], page, docId: b } as unknown as EditorMessage);
     assert.equal(sent.at(-1)?.ok, true, String(sent.at(-1)?.error));
     assert.equal((await store.get(b)).pages[0]!.children.length, 1);
+    // Variables y kits, igual: van al documento y la página que se veían al pulsar.
+    const brand = { marca: { type: "color", value: "#ff5500" } };
+    await assert.rejects(Promise.resolve(handle(ws, { type: "variables", docId: a, variables: brand } as unknown as EditorMessage)), /Cambió el documento/);
+    await assert.rejects(Promise.resolve(handle(ws, { type: "kit", docId: a, kit: "shadcn", includeDemo: false } as unknown as EditorMessage)), /Cambió el documento/);
+    assert.equal((await store.get(b)).variables.marca, undefined);
+    await handle(ws, { type: "variables", docId: b, variables: brand } as unknown as EditorMessage);
+    assert.equal((await store.get(b)).variables.marca?.value, "#ff5500");
+    await handle(ws, { type: "ops", ref: "o", ops: [{ op: "addPage", name: "Otra" }], page, docId: b } as unknown as EditorMessage);
+    if (sent.at(-1)?.ok) {
+      const other = (await store.get(b)).pages.find((p) => p.name === "Otra")!.id;
+      await store.setActivePage(b, other);
+      await handle(ws, { type: "kit", docId: b, page, kit: "shadcn", includeDemo: false } as unknown as EditorMessage);
+      assert.equal((await store.get(b)).pages.find((p) => p.id === other)!.children.length, 0);
+      assert.ok((await store.get(b)).pages[0]!.children.length > 1);
+    } else assert.fail(String(sent.at(-1)?.error));
   } finally {
     await store.flush();
     await rm(dir, { recursive: true, force: true });

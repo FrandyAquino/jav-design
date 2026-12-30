@@ -2,6 +2,7 @@
 // devuelve siempre el `fill` compacto (D9) listo para un `update`.
 import { MAX_CANVAS_IMAGE_BYTES } from "../../../core/agents/chat.ts";
 import { compactFill, isCssGradient, MAX_FILLS, MAX_IMAGE_FILLS, paintsOf, stopsOf } from "../../../core/model/paints.ts";
+import { MAX_SHADER_COLORS, MIN_SHADER_COLORS, SHADER_DEFAULTS } from "../../../core/model/shaders.ts";
 import { sniffImage } from "../../../core/model/imageInfo.ts";
 import { isSafeSrc } from "../../../core/model/safe.ts";
 import { resolveValue } from "../../../core/render/resolve.ts";
@@ -13,6 +14,9 @@ import {
   type ImageFit,
   type JavDocument,
   type Paint,
+  type Shader,
+  type Texture,
+  type TexturePaint,
   type ThemeModes,
 } from "../../../core/model/types.ts";
 import { parseCssGradient } from "./gradientModel.ts";
@@ -31,8 +35,41 @@ export const PAINT_TYPE_LABELS: Readonly<Record<PaintType, string>> = {
   linear: "Lineal",
   radial: "Radial",
   angular: "Angular",
+  texture: "Textura",
+  shader: "Sombreador",
   image: "Imagen",
 };
+
+export const TEXTURE_LABELS: Readonly<Record<Texture, string>> = {
+  grain: "Grano",
+  dots: "Puntos",
+  grid: "Rejilla",
+  lines: "Líneas",
+  checker: "Damero",
+  rays: "Rayos",
+  rings: "Anillos",
+};
+
+export const SHADER_LABELS: Readonly<Record<Shader, string>> = {
+  mesh: "Malla de color",
+  aurora: "Aurora",
+  smoke: "Humo",
+  marble: "Mármol",
+  liquid: "Metal líquido",
+  silk: "Seda",
+  waves: "Ondas",
+  contour: "Curvas de nivel",
+  caustics: "Agua",
+  ink: "Tinta",
+  halftone: "Semitono",
+  holo: "Holograma",
+};
+
+/** Cambia de trama: conserva color y capa, y vuelve a las medidas de fábrica (px y grados no son comparables). */
+export function withTexture(paint: TexturePaint, texture: Texture): TexturePaint {
+  const color = texture === "grain" && !/^#[0-9a-f]{6}$/i.test(paint.color ?? "") ? undefined : paint.color;
+  return { ...baseOf(paint), type: "texture", texture, ...(color !== undefined && { color }) };
+}
 
 export const FIT_OPTIONS: readonly { value: ImageFit; label: string; tip: string }[] = [
   { value: "cover", label: "Rellenar", tip: "Cubre toda la capa; recorta lo que sobra" },
@@ -113,6 +150,14 @@ export function fillRows(node: { fill?: Fill }, doc: JavDocument, modes?: ThemeM
     if (paint.type === "image") {
       const fit = FIT_OPTIONS.find((f) => f.value === (paint.fit ?? "cover"))?.label ?? "Rellenar";
       return { ...base, kind: "image", label: `Imagen · ${fit}`, ariaLabel: `Editar relleno ${n}: imagen` };
+    }
+    if (paint.type === "texture") {
+      const name = TEXTURE_LABELS[paint.texture];
+      return { ...base, kind: "texture", label: `Textura · ${name}`, ariaLabel: `Editar relleno ${n}: textura ${name.toLowerCase()}` };
+    }
+    if (paint.type === "shader") {
+      const name = SHADER_LABELS[paint.shader];
+      return { ...base, kind: "shader", label: name, ariaLabel: `Editar relleno ${n}: sombreador ${name.toLowerCase()}` };
     }
     return { ...base, kind: paint.type, label: PAINT_TYPE_LABELS[paint.type], ariaLabel: `Editar relleno ${n}: degradado ${GRADIENT_NAMES[paint.type]}` };
   });
@@ -206,6 +251,22 @@ export function convertPaint(paint: Paint, type: PaintType): Paint | null {
   if (type === "image") return null;
   const base = baseOf(paint);
   if (paint.type === "image") return convertPaint({ type: "solid", color: DEFAULT_PAINT_COLOR, ...base }, type);
+  // Una trama solo tiene un color: pasa por la sólida en los dos sentidos.
+  if (paint.type === "texture") return convertPaint({ type: "solid", color: paint.color ?? "#000000", ...base }, type);
+  // Sombreador ↔ degradado conserva la paleta; a los demás tipos llega su primer color.
+  if (paint.type === "shader") {
+    const colors = paint.colors ?? SHADER_DEFAULTS[paint.shader];
+    if (type === "solid" || type === "texture") return convertPaint({ type: "solid", color: colors[0]!, ...base }, type);
+    return convertPaint({ type: "linear", stops: colors.map((color, i) => ({ color, position: i / (colors.length - 1) })), ...base }, type);
+  }
+  if (type === "shader") {
+    const colors = (paint.type === "solid" ? [] : stopsOf(paint).map((s) => s.color)).filter((c) => /^#[0-9a-f]{6}$/i.test(c)).slice(0, MAX_SHADER_COLORS);
+    return { type, shader: "mesh", ...(colors.length >= MIN_SHADER_COLORS && { colors }), ...base };
+  }
+  if (type === "texture") {
+    const color = paint.type === "solid" ? paint.color : (stopsOf(paint)[0]?.color ?? "#000000");
+    return { type, texture: "dots", color: isCssGradient(color) || color === "transparent" ? "#000000" : color, ...base };
+  }
   if (type === "solid") {
     const first = paint.type === "solid" ? paint.color : (stopsOf(paint)[0]?.color ?? DEFAULT_PAINT_COLOR);
     return { type: "solid", color: first, ...base };

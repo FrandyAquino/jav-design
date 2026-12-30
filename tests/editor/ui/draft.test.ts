@@ -4,6 +4,12 @@ import { draftAfterBlur, nextDraft } from "../../../src/editor/ui/fieldDraft.ts"
 
 // Un commit rechazado (onCommit → false) devuelve el borrador al valor guardado; si aplica o no dice nada, se queda.
 
+test("draftAfterBlur: una operación ya aplicada capa a capa se consume y el campo vuelve al marcador de «mixto»", () => {
+  // `*2` sobre anchos 100 y 200: el guardado sigue siendo «mixto» («»), y conservar `*2` lo aplicaría otra vez al salir de nuevo.
+  assert.equal(draftAfterBlur("*2", "", () => "consumida"), "");
+  assert.equal(draftAfterBlur("*2", "", () => false), "", "rechazada: también vuelve al guardado");
+});
+
 test("draftAfterBlur: rechazado vuelve al guardado; aplicado o sin cambios se queda", () => {
   const calls: string[] = [];
   const reject = (v: string) => (calls.push(v), false);

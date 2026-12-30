@@ -135,7 +135,7 @@ test("degradado → color de reserva + aviso; texto con familia de Google, desco
   assert.equal(p.fontFamily, "Inter");
   assert.equal(p.fontStyle, "italic");
   assert.equal(p.textDecoration, "underline");
-  assert.equal(p.textAlign, undefined); // justify → left (por defecto)
+  assert.equal(p.textAlign, "justify");
   assert.equal(p.color, "#0f172acc");
   assert.equal(p.lineHeight, undefined); // normal
   const foot = texts.find((t) => t.text === "© 2026")!;

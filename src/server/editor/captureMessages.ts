@@ -1,4 +1,6 @@
 import { randomBytes } from "node:crypto";
+import { webFrameUrl } from "../../core/model/webFrame.ts";
+import { isNodeIdParam } from "../../core/model/safe.ts";
 import type { WebSocket } from "ws";
 import {
   CAPTURE_BLOCK_KINDS,
@@ -220,8 +222,18 @@ export function captureStateMessageFor(v: CaptureView, source: CaptureSourceName
     devtools: desktop && v?.devtools === true,
     loading: desktop && v?.loading === true,
     loadError: desktop && v?.loadError !== undefined && v.loadError !== null && CAPTURE_LOAD_ERRORS.includes(v.loadError) ? v.loadError : null,
+    // Frame web vivo (C12): la dirección confirmada que se guardaría al salir, en la forma canónica del documento
+    // (`origen + ruta`, sin consulta, fragmento ni credenciales, ≤ 2048). Sale de `href`, que ya filtró páginas de
+    // acceso y búsquedas; null si no vale.
+    ...(desktop && webFrameUrl(v?.href) ? { frameUrl: webFrameUrl(v.href) } : {}),
+    ...(desktop && Number.isSafeInteger(v?.canvasEscape) && v.canvasEscape! >= 0 ? { canvasEscape: v.canvasEscape } : {}),
+    ...(desktop && Number.isSafeInteger(v?.navigationId) && v.navigationId! >= 0 ? { navigationId: v.navigationId } : {}),
   };
 }
+
+/** `navigationId` del acuse, solo si es un entero seguro no negativo. */
+const navigationIdOf = (r: { navigationId?: unknown }): Body =>
+  Number.isSafeInteger(r.navigationId) && (r.navigationId as number) >= 0 ? { navigationId: r.navigationId } : {};
 
 /** Resumen de `capture:done`: exactamente `CAPTURE_RESULT_KEYS` (cifras y nombres de Jav, sin texto de la página). */
 function summaryOf(result: unknown): Body {
@@ -480,6 +492,13 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
     const captureKey = targetKey ?? selectedKey;
     const generation = session.view().readiness?.generation;
     if (msg.expectedGeneration !== undefined && generation !== msg.expectedGeneration) return reply({ ok: false, ...failure("stale") });
+    // Frame web vivo (C12): la imagen es el relleno de ese frame. Solo «Como imagen» de lo visible, en la vista
+    // integrada, con un id de nodo válido; que sea un frame web raíz de la página fijada lo comprueba el lote.
+    const fillFrame = msg.fillFrame;
+    if (fillFrame !== undefined && (output !== "image" || region !== "viewport" || lane.desktop === null || !isNodeIdParam(fillFrame))) return reply({ ok: false, ...failure("convert") });
+    // Dirección con la que esta ventana abrió la web: si el frame ya guarda otra, los píxeles no son suyos.
+    const fillFrameUrl = msg.fillFrameUrl;
+    if (fillFrame !== undefined && (typeof fillFrameUrl !== "string" || webFrameUrl(fillFrameUrl) !== fillFrameUrl)) return reply({ ok: false, ...failure("convert") });
     const prepareOffscreen = msg.prepareOffscreen;
     if (prepareOffscreen !== undefined && (region !== "page" || typeof prepareOffscreen !== "boolean")) return reply({ ok: false, ...failure("convert") });
     let paneId: number | undefined;
@@ -546,7 +565,7 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
             (selectedKey && (session.view().inspection?.activeKey ?? lane.desktop?.pickedKeys?.().at(-1)) !== selectedKey) ||
             !sameTarget(targetOf(ws), target)) throw new CaptureError("canceled");
       };
-      const result = await lane.capture.take(who, { region, delayMs, componentize, ...(output === "image" ? { output: "image" as const } : {}), ...(prepareOffscreen ? { prepareOffscreen } : {}), ...(paneId !== undefined ? { paneId } : {}), ...(operationId ? { operationId } : {}), ...(captureKey ? { targetKey: captureKey } : {}) }, { docId: target.docId, pageId: target.pageId }, {
+      const result = await lane.capture.take(who, { region, delayMs, componentize, ...(output === "image" ? { output: "image" as const } : {}), ...(typeof fillFrame === "string" ? { fillFrame, fillFrameUrl: fillFrameUrl as string } : {}), ...(prepareOffscreen ? { prepareOffscreen } : {}), ...(paneId !== undefined ? { paneId } : {}), ...(operationId ? { operationId } : {}), ...(captureKey ? { targetKey: captureKey } : {}) }, { docId: target.docId, pageId: target.pageId }, {
         signal,
         assertCurrent,
         onCountdown: (seconds) => {
@@ -655,7 +674,7 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
     const d = lane.desktop;
     const owns = d !== null && lane.session.owner() === who;
     if (msg.type === "capture:viewRect") {
-      if (owns) d!.viewRect(who, { x: msg.x as number, y: msg.y as number, w: msg.w as number, h: msg.h as number });
+      if (owns) d!.viewRect(who, { x: msg.x as number, y: msg.y as number, w: msg.w as number, h: msg.h as number, ...(msg.canvas === true ? { canvas: true } : {}) });
       return;
     }
     const type = DESKTOP_REPLY_TYPE[msg.type]!;
@@ -668,7 +687,7 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
         case "capture:navigate": {
           if (typeof msg.url !== "string") throw new CaptureError("convert");
           const r = await view.navigate(who, msg.url);
-          body = r.ok ? { ok: true } : { ok: false, blocked: r.blocked };
+          body = r.ok ? { ok: true, ...navigationIdOf(r) } : { ok: false, blocked: r.blocked };
           break;
         }
         case "capture:nav": {
@@ -748,7 +767,7 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
         if (!url || url.length > DESKTOP_CAPTURE_LIMITS.urlChars) throw new CaptureError("convert");
         const r = await view.navigate(who, url);
         if (r.ok && view.owner() === who && canRecord(ws)) browserHistory?.addSearch(browserHistory === nativeHistory ? msg.query : query);
-        body = r.ok ? { ok: true } : { ok: false, blocked: r.blocked };
+        body = r.ok ? { ok: true, ...navigationIdOf(r) } : { ok: false, blocked: r.blocked };
       } else if (msg.action === "clear" && view.clearInspection) {
         view.clearInspection(who);
         body = { ok: true, cleared: true };
@@ -779,6 +798,9 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
     const session = lane.session;
     switch (msg.type) {
       case "capture:open": {
+        // Frame web del lienzo (`embedded: true`): solo la vista integrada. Sin puente no se abre Chrome aparte ni se
+        // suelta lo que este socket tuviera abierto; el editor lo dice y ofrece la captura guardada.
+        if (msg.embedded === true && lane !== desktopLane) return send(ws, { type: "capture:opened", ref, ok: false, ...failure("noEmbed") });
         const attempt = Symbol("open");
         opening.set(ws, attempt);
         // La fuente se fija al abrir: si antes este socket era dueño en la otra, la suelta.
@@ -803,7 +825,8 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
         opening.delete(ws);
         // Un ACK sin fuente hacía aparecer la barra de Chrome durante los 250 ms de agrupación.
         if (body.ok && lane.desktop && session.owner() === who) {
-          if (restorePending) {
+          // Un frame web abre su propia dirección: ni carga la última visita ni gasta la restauración del panel.
+          if (restorePending && msg.embedded !== true) {
             restorePending = false;
             const url = settings.get().remember && nativeHistory?.lastVisit();
             if (url && session.view().url === null) {

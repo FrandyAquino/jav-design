@@ -2,7 +2,7 @@ import { damagedNoticeKey, type DamagedNotice } from "../../core/model/damagedPr
 import { ActivityJournal } from "./activityJournal.ts";
 import type { CommitReceipt, JournalMessage } from "../../core/agents/activityJournal.ts";
 import type { TeamPresence, TeamState } from "../../core/agents/team.ts";
-import { EDITOR_SIGNATURE } from "../../core/agents/signature.ts";
+import { isPersonSignature } from "../../core/agents/signature.ts";
 import { treeIndex } from "../../core/model/treeIndex.ts";
 import { ThreadPublisher } from "./threadPublisher.ts";
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -271,7 +271,7 @@ export class EditorHub {
   }
 
   private committed(event: CommittedEvent) {
-    if (event.docId !== this.journal.docId || event.agent === EDITOR_SIGNATURE) return;
+    if (event.docId !== this.journal.docId || isPersonSignature(event.agent)) return;
     const proposal = this.proposals.get(event.next);
     this.proposals.delete(event.next);
     const activity = this.store.activity.at(-1);
@@ -629,6 +629,27 @@ export class EditorHub {
       }
     }
     if (this.editors.size && (!ws || !this.published)) this.published = { id, revision, doc };
+  }
+
+  /**
+   * Publica ya `docId` y vuelve cuando este socket ha recibido su revisión de ahora u otra posterior (`true`).
+   * Otras ediciones a la vez aplazan el envío; si pasa el plazo o se abre otro documento devuelve `false`: no se sabe qué ve esa ventana.
+   */
+  async publishTo(ws: WebSocket, docId: string, timeoutMs = 5_000): Promise<boolean> {
+    const wanted = this.revision, limit = performance.now() + timeoutMs;
+    const seen = () => { const c = this.clients.get(ws); return c?.docId === docId && (c.revision ?? -1) >= wanted; };
+    while (!seen()) {
+      const left = limit - performance.now();
+      if (!this.clients.has(ws) || this.store.active !== docId || left <= 0) return false;
+      const sent = this.sendDoc();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<void>((done) => { timer = setTimeout(done, left); });
+      // Si gana el plazo, el fallo tardío del envío ya no le importa a nadie.
+      sent.catch(() => undefined);
+      await Promise.race([sent, late]).finally(() => clearTimeout(timer));
+      if (!seen()) await new Promise((next) => setTimeout(next, 5));
+    }
+    return true;
   }
 
   /** La secuencia del socket identifica lo que ve el editor; la revisión del almacén protege el GET. */

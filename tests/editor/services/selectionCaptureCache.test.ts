@@ -107,6 +107,34 @@ test("un resultado tardío, descartado, vacío, demasiado grande o con mutacione
   assert.equal(cache.read(visual), undefined);
 });
 
+test("los avisos ya resueltos de la misma carga no invalidan el PNG, un ciclo nuevo sí", t => {
+  const { cache, visual, shot, doc, active } = fixture(t);
+  const fonts = Object.assign(doc.fonts, { ready: Promise.resolve(doc.fonts) });
+  const seed = () => {
+    const finish = cache.begin(visual);
+    fonts.dispatchEvent(new Event("loading"));
+    fonts.dispatchEvent(new Event("loadingdone"));
+    finish?.(shot, []);
+    assert.equal(cache.read(visual)?.blob, shot.blob);
+  };
+  for (const change of [
+    () => { fonts.ready = Promise.resolve(fonts); },
+    () => { fonts.status = "loading"; fonts.dispatchEvent(new Event("loading")); fonts.status = "loaded"; },
+    () => { fonts.dispatchEvent(new Event("loadingerror")); },
+    () => { fonts.faces[0]!.family = "Arial"; },
+    () => { fonts.faces[0] = { ...fonts.faces[0]! }; },
+  ]) {
+    seed();
+    change();
+    assert.equal(cache.read(visual), undefined);
+    assert.equal(active(), 0);
+  }
+  const finish = cache.begin(visual);
+  fonts.ready = Promise.resolve(fonts);
+  finish?.(shot, []);
+  assert.equal(cache.read(visual), undefined);
+});
+
 test("recursos volátiles, fuentes pendientes y hojas opacas permiten capturar sin guardar", t => {
   const { cache, visual, doc, world, active, shot: fixtureShot } = fixture(t);
   world.querySelector = () => ({});

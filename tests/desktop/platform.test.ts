@@ -85,7 +85,7 @@ describe("entorno por plataforma", () => {
 
 describe("menú por plataforma", () => {
   const noop = () => {};
-  const actions: MenuActions = { newDocument: noop, open: noop, importWeb: noop, revealDocuments: noop, exportReact: noop, exportHtml: noop, undo: noop, redo: noop };
+  const actions: MenuActions = { newDocument: noop, open: noop, importWeb: noop, revealDocuments: noop, exportReact: noop, exportHtml: noop, undo: noop, redo: noop, closeTab: noop };
   const roles = (t: ReturnType<typeof menuTemplate>): string[] =>
     t.flatMap((m) => [m.role ?? "", ...(Array.isArray(m.submenu) ? m.submenu.map((i) => String(i.role ?? i.label ?? "")) : [])]);
 

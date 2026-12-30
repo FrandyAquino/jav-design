@@ -6,10 +6,10 @@ import { FILTERED_DND_TIP } from "./LayerRow.tsx";
 import { resetLayerQuery, setLayerQuery, useLayerQuery } from "./layerTreeState.ts";
 
 /**
- * En «Buscar capas», Esc borra el texto y ↓ enfoca la primera coincidencia cuando hay un filtro.
+ * En «Buscar capas», Esc borra el texto, Enter / ⇧Enter recorren las coincidencias en el lienzo y ↓ enfoca la primera coincidencia cuando hay un filtro.
  * El contador va en una región `status` para que el lector anuncie cuántas coinciden.
  */
-export function LayerSearch({ treeId, result, onLeaveDown }: { treeId: string; result: LayerFilterResult | null; onLeaveDown: () => void }) {
+export function LayerSearch({ treeId, result, onLeaveDown, onStep }: { treeId: string; result: LayerFilterResult | null; onLeaveDown: () => void; onStep: (dir: 1 | -1) => void }) {
   const query = useLayerQuery((s) => s.query);
   const filtersOpen = useLayerQuery((s) => s.filtersOpen);
   const input = useRef<HTMLInputElement>(null);
@@ -40,6 +40,9 @@ export function LayerSearch({ treeId, result, onLeaveDown }: { treeId: string; r
                 e.preventDefault();
                 e.stopPropagation();
                 setLayerQuery({ text: "" });
+              } else if (e.key === "Enter" && result?.matchCount && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                onStep(e.shiftKey ? -1 : 1);
               } else if (e.key === "ArrowDown" && result?.matchCount !== 0) {
                 e.preventDefault();
                 onLeaveDown();

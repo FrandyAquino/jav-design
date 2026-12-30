@@ -4,6 +4,7 @@
 // `progress`, `countdown`) se validan aquí campo a campo antes de llegar al estado. No importa `server/` ni
 // `net.ts` en tiempo de ejecución: `net.ts` crea la instancia con su transporte.
 import { PAGE_COMMIT_MS, PAGE_DECISION_MS, readPageCoverage, readPagePreparation, type PagePreparationProgress, type PageProposal } from "../../core/web/pageCoverage.ts";
+import { webFrameUrl } from "../../core/model/webFrame.ts";
 import {
   CAPTURE_BLOCK_KINDS,
   CAPTURE_COMPONENTIZE_DEFAULT,
@@ -119,7 +120,21 @@ export interface CaptureView {
   /** Navegador integrado: la página carga, o no cargó (sin conexión u otro fallo). */
   loading?: boolean;
   loadError?: CaptureLoadError | null;
+  /** Dirección confirmada en forma canónica de frame web (`origen + ruta`), o null. Solo para guardar, nunca se pinta. */
+  frameUrl?: string | null;
+  /** Cuántas veces se pulsó Esc en la página de un frame web vivo (contador de la sesión): un cambio = salir. */
+  canvasEscape?: number;
+  /** Orden de navegación a la que pertenece la página (y `frameUrl`): se compara con `CaptureNavigated.navigationId`. */
+  navigationId?: number;
 }
+
+/** Acuse de una navegación: bloqueada por la red, o enviada con su orden (`navigationId`, creciente en la sesión). */
+export interface CaptureNavigated {
+  blocked: CaptureBlockKind | null;
+  navigationId?: number;
+}
+
+const isNavigationId = (x: unknown): x is number => Number.isSafeInteger(x) && (x as number) >= 0;
 
 /** Respuesta de `capture:open`: el aviso fijo si el renderer nativo no tiene vista integrada (nunca otro texto). */
 export interface CaptureOpenReply {
@@ -132,6 +147,8 @@ export interface CaptureViewRect {
   y: number;
   w: number;
   h: number;
+  /** La vista la pinta un frame web vivo del lienzo: Esc en la página sale del modo vivo (y vuelve el foco al editor). */
+  canvas?: boolean;
 }
 
 /** Elemento elegido: etiqueta «{etiqueta} · {w}×{h}» y ruta (`body` … elegido), ambas ya comprobadas. */
@@ -328,6 +345,9 @@ export function captureViewOf(msg: Record<string, unknown>): CaptureView | null 
     devtools: flag(msg.devtools),
     loading: flag(msg.loading),
     loadError: desktop && CAPTURE_LOAD_ERRORS.includes(msg.loadError as CaptureLoadError) ? (msg.loadError as CaptureLoadError) : null,
+    ...(desktop && typeof msg.frameUrl === "string" && webFrameUrl(msg.frameUrl) === msg.frameUrl ? { frameUrl: msg.frameUrl } : {}),
+    ...(desktop && Number.isSafeInteger(msg.canvasEscape) && (msg.canvasEscape as number) >= 0 ? { canvasEscape: msg.canvasEscape as number } : {}),
+    ...(desktop && isNavigationId(msg.navigationId) ? { navigationId: msg.navigationId } : {}),
   };
 }
 
@@ -368,11 +388,12 @@ export function captureViewRectOf(rect: CaptureViewRect): CaptureViewRect {
   const y = int(rect.y, -max);
   const w = int(rect.w, 0);
   const h = int(rect.h, 0);
-  if (!Number.isFinite(x) || !Number.isFinite(y) || !(w > 0) || !(h > 0)) return { x: Number.isFinite(x) ? x : 0, y: Number.isFinite(y) ? y : 0, w: 0, h: 0 };
-  return { x, y, w, h };
+  const canvas = rect.canvas === true ? { canvas: true } : {};
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !(w > 0) || !(h > 0)) return { x: Number.isFinite(x) ? x : 0, y: Number.isFinite(y) ? y : 0, w: 0, h: 0, ...canvas };
+  return { x, y, w, h, ...canvas };
 }
 
-const sameRect = (a: CaptureViewRect | null, b: CaptureViewRect) => !!a && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
+const sameRect = (a: CaptureViewRect | null, b: CaptureViewRect) => !!a && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h && a.canvas === b.canvas;
 
 export interface FrameScheduler {
   request(fn: () => void): unknown;
@@ -505,8 +526,8 @@ export function createCaptureClient(transport: CaptureTransport) {
 
   return {
     /** `capture:open`: abre (o reabre) el navegador; este socket pasa a ser el dueño. */
-    open(): Promise<CaptureOpenReply> {
-      return start<CaptureOpenReply>("capture:open", KIND.open, {}, CAPTURE_CLIENT_TIMEOUTS.open).promise;
+    open(options: { embedded?: boolean } = {}): Promise<CaptureOpenReply> {
+      return start<CaptureOpenReply>("capture:open", KIND.open, options.embedded === true ? { embedded: true } : {}, CAPTURE_CLIENT_TIMEOUTS.open).promise;
     },
     close(): Promise<void> {
       return start<void>("capture:close", KIND.close, {}, CAPTURE_CLIENT_TIMEOUTS.close).promise;
@@ -515,7 +536,7 @@ export function createCaptureClient(transport: CaptureTransport) {
      * Campo a campo: el servidor fija documento, página, firma y sitio (nada de eso sale de aquí). `componentize`
      * (F3-T7) solo viaja si difiere de `CAPTURE_COMPONENTIZE_DEFAULT`: ausente vale lo mismo en el servidor.
      */
-    take(input: { expectedGeneration?: number; operationId?: string; expectedDocId?: string; expectedPageId?: string; targetKey?: string; prepareOffscreen?: boolean; pane?: number; proposalId?: string; region: CaptureRegionKind; delayMs: CaptureDelay; componentize?: boolean; output?: CaptureOutput }, onEvent: (event: CaptureTakeEvent) => void): CaptureTakeHandle {
+    take(input: { expectedGeneration?: number; operationId?: string; expectedDocId?: string; expectedPageId?: string; targetKey?: string; prepareOffscreen?: boolean; pane?: number; proposalId?: string; region: CaptureRegionKind; delayMs: CaptureDelay; componentize?: boolean; output?: CaptureOutput; fillFrame?: string; fillFrameUrl?: string }, onEvent: (event: CaptureTakeEvent) => void): CaptureTakeHandle {
       if (!isCaptureRegion(input.region) || !isCaptureDelay(input.delayMs) || (input.componentize !== undefined && typeof input.componentize !== "boolean")) {
         return { ref: "", promise: Promise.reject(new CaptureRequestError(FALLBACK_TEXT, null)), cancel: () => {} };
       }
@@ -536,6 +557,8 @@ export function createCaptureClient(transport: CaptureTransport) {
           ...(input.targetKey ? { targetKey: input.targetKey } : {}),
           ...(input.componentize !== undefined && input.componentize !== CAPTURE_COMPONENTIZE_DEFAULT ? { componentize: input.componentize } : {}),
           ...(input.output === "image" ? { output: "image" } : {}),
+          // Frame web vivo: la imagen de lo visible pasa a ser el relleno de ese frame (solo con «Como imagen»).
+          ...(input.output === "image" && input.fillFrame ? { fillFrame: input.fillFrame, fillFrameUrl: input.fillFrameUrl } : {}),
         },
         CAPTURE_CLIENT_TIMEOUTS.take + input.delayMs,
         { data: onEvent, onTimeout: cancelOnServer },
@@ -578,18 +601,18 @@ export function createCaptureClient(transport: CaptureTransport) {
      * Campo «Dirección» de la vista integrada: la URL ya normalizada y comprobada en el editor; el servidor la vuelve a
      * pasar por `decideLive`. Resuelve `blocked` si la red de la captura la bloqueó (no es un error de la barra).
      */
-    navigate(url: string): Promise<{ blocked: CaptureBlockKind | null }> {
+    navigate(url: string): Promise<CaptureNavigated> {
       if (typeof url !== "string" || !url || url.length > DESKTOP_CAPTURE_LIMITS.urlChars || CONTROL.test(url)) return rejected();
-      return start<{ blocked: CaptureBlockKind | null }>("capture:navigate", KIND.navigate, { url }, CAPTURE_CLIENT_TIMEOUTS.navigate).promise;
+      return start<CaptureNavigated>("capture:navigate", KIND.navigate, { url }, CAPTURE_CLIENT_TIMEOUTS.navigate).promise;
     },
     /**
      * Texto de la barra que no es una dirección: el servidor construye la URL con el buscador de los ajustes (aquí solo
      * viaja el texto, en una línea y con tope). Misma respuesta que `navigate`.
      */
-    search(raw: string): Promise<{ blocked: CaptureBlockKind | null }> {
+    search(raw: string): Promise<CaptureNavigated> {
       const query = cleanQuery(raw);
       if (!query) return rejected();
-      return start<{ blocked: CaptureBlockKind | null }>("capture:search", KIND.navigate, { query }, CAPTURE_CLIENT_TIMEOUTS.navigate).promise;
+      return start<CaptureNavigated>("capture:search", KIND.navigate, { query }, CAPTURE_CLIENT_TIMEOUTS.navigate).promise;
     },
     /** «Elemento padre» / ruta: el antepasado `levels` niveles arriba (1 por defecto) pasa a ser el elegido. */
     parent(levels = 1, targetKey?: string): Promise<CapturePicked> {
@@ -656,7 +679,7 @@ export function createCaptureClient(transport: CaptureTransport) {
     viewRect(rect: CaptureViewRect): boolean {
       if (!transport.isOpen()) return false;
       const r = captureViewRectOf(rect);
-      return transport.send({ type: "capture:viewRect", x: r.x, y: r.y, w: r.w, h: r.h });
+      return transport.send({ type: "capture:viewRect", x: r.x, y: r.y, w: r.w, h: r.h, ...(r.canvas ? { canvas: true } : {}) });
     },
     /** Suscripción a `capture:state` y a la conexión perdida. */
     onPush(fn: (push: CapturePush) => void): () => void {
@@ -723,7 +746,7 @@ export function createCaptureClient(transport: CaptureTransport) {
           // Bloqueada por la red de la captura: respuesta válida con su tipo (la barra muestra el aviso de bloqueo).
           const blocked = CAPTURE_BLOCK_KINDS.includes(msg.blocked as CaptureBlockKind) ? (msg.blocked as CaptureBlockKind) : null;
           if (msg.ok !== true && blocked) return requests.settle(ref, { ok: true, value: { blocked } }, KIND.navigate);
-          return reply(KIND.navigate, msg.ok === true, { blocked: null });
+          return reply(KIND.navigate, msg.ok === true, { blocked: null, ...(isNavigationId(msg.navigationId) ? { navigationId: msg.navigationId } : {}) });
         }
         case "capture:picked": {
           if (requests.has(ref, KIND.children)) {

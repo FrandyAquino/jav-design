@@ -1,23 +1,29 @@
+import { isWebFrameRoot, useWebFrame } from "../../state/webFrame.ts";
 import './subtreeContainment.css';
 import { releasePreviews } from './overviewHit.ts';
 import { checkEditableFrame } from "../../services/editableFrame.ts";
-import { useTeams } from '../../state/teams.ts';
 import { useDrawing } from "../../state/drawing.ts";
 import { useResponsive } from "../../state/responsive.ts";
 import { resolveResponsiveTree } from "../../../core/model/responsive.ts";
-import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { idPath } from '../../lib/dom.ts';
+import { lazy, memo, Suspense, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { JavNode } from "../../../core/model/types.ts";
+import { BackToContent } from "./BackToContent.tsx";
+import { ErrorBoundary } from "../../ui/ErrorBoundary.tsx";
+import { sameMountedRoots } from "./cullModel.ts";
+import { pointedLayer } from './deepSelect.ts';
 import { pageById } from "../../../core/model/pages.ts";
 import { resolveColor } from "../../../core/render/resolve.ts";
 import { isLight } from "../../lib/color.ts";
 import { pageRoots } from "../../lib/doc.ts";
 import type { ScreenRect } from "../../lib/dom.ts";
+import { shownDocument } from "../../state/drafts.ts";
 import { useEditor } from "../../state/store.ts";
+import { useCanvasLive } from "../../state/canvasLive.ts";
 import { backdropStyle } from "./canvasBackdrop.ts";
 import type { CanvasCtl } from "./canvasController.ts";
 import type { Drag, Point } from "./canvasDrag.ts";
 import { canvasPointerDown } from "./canvasPointerDown.ts";
-import { canvasPointerMove } from "./canvasPointerMove.ts";
+import { canvasPointerMove, settleDrag } from "./canvasPointerMove.ts";
 import { cancelGesture, canvasContextMenu, canvasDoubleClick, canvasPointerUp } from "./canvasPointerUp.ts";
 import { ColumnGrids, GapLayer, MeasureLayer, PixelGrid } from "./CanvasAids.tsx";
 import { CanvasEmpty } from "./CanvasEmpty.tsx";
@@ -39,24 +45,46 @@ import { useCanvasWheel } from "./useCanvasWheel.ts";
 import { useRootCulling } from "./useRootCulling.ts";
 const DocumentOverview = lazy(() => import("../overview/DocumentOverview.tsx"));
 const DrawingOverlay = lazy(() => import("../drawing/DrawingOverlay.tsx"));
-const TeamPresenceOverlay = lazy(() => import("../teams/TeamPresenceOverlay.tsx"));
 const HumanOverlay = lazy(() => import("../collaboration/HumanOverlay.tsx"));
 const DevOverlay = lazy(() => import('../handoff/DevOverlay.tsx'));
+const LiveFrame = lazy(() => import("./LiveFrame.tsx"));
+// Frame web (barra, modo vivo): solo se descarga con un frame web elegido o vivo.
+const WebFrameLayer = lazy(() => import("./WebFrameLayer.tsx"));
+const WebFramePrompt = lazy(() => import("./WebFramePrompt.tsx"));
 const CommentsOverlay = lazy(() => import("../comments/CommentsOverlay.tsx").then(m => ({ default: m.CommentsOverlay })));
+
+interface WorldRootsProps {
+  roots: readonly JavNode[];
+  mounted: ReadonlySet<string> | null;
+  responsiveRoot: JavNode | null;
+  overview: boolean;
+  pinned: ReadonlySet<string>;
+}
+
+// Desplazar la cámara solo cambia la transformación del mundo mientras se mantengan
+// las mismas raíces y su nivel de detalle. NodeView conserva sus suscripciones locales.
+const WorldRoots = memo(function WorldRoots({ roots, mounted, responsiveRoot, overview, pinned }: WorldRootsProps) {
+  const visible = mounted ? roots.filter(n => mounted.has(n.id)) : roots;
+  // Una capa que no se puede pintar deja su hueco vacío; el resto del lienzo sigue. Se reintenta al cambiar.
+  return visible.map(n => <ErrorBoundary key={n.id} part={`«${n.name ?? n.type}»`} resetKey={n} toast>
+    <NodeView node={responsiveRoot?.id === n.id ? responsiveRoot : n}
+      parentLayout="root" codeSurface overview={overview && !pinned.has(n.id) ? true : undefined} />
+  </ErrorBoundary>);
+}, (a, b) => a.roots === b.roots && a.responsiveRoot === b.responsiveRoot && a.overview === b.overview &&
+  (!a.overview || a.pinned === b.pinned) && sameMountedRoots(a.mounted, b.mounted));
 
 /**
  * Lienzo: compone el mundo (nodos), las capas de ayuda y los gestos. La lógica de cada gesto vive en
  * `canvasPointerDown/Move/Up.ts` sobre un `CanvasCtl` (refs y setters de aquí); este componente solo conecta.
  */
 export function Canvas() {
-  const teamPresence = useTeams(s => s.presence.length > 0);
-  const framePresence = useEditor(s => Object.values(s.presence).some(p => !!p.frameId || !!p.scan));
   const drawing = useDrawing(s => Boolean(s.mode || s.draft));
   const responsivePreview = useResponsive(s=>s.preview);
   const responsiveDocId = useEditor(s=>s.docId);
   const doc = useEditor((s) => s.doc);
   const pageId = useEditor((s) => s.pageId);
-  const roots = useEditor((s) => pageRoots(s.doc, s.pageId));
+  // Lo que se pinta incluye lo que un agente está escribiendo; `doc` sigue siendo el confirmado.
+  const roots = useEditor((s) => pageRoots(shownDocument(s), s.pageId));
   const responsiveActive = responsivePreview?.docId===responsiveDocId && roots.some(n=>n.id===responsivePreview.rootId&&n.responsive?.enabled);
   // La cámara no cambia el árbol responsive: conservar sus nodos permite que NodeView omita repintados.
   const responsiveRoot = useMemo(() => {
@@ -67,6 +95,7 @@ export function Canvas() {
   const camera = useEditor((s) => s.camera);
   useLayoutEffect(() => setHitZoom(camera.zoom), [camera.zoom]);
   const tool = useEditor((s) => s.tool);
+  const live = useCanvasLive((s) => s.live !== null);
   const dev = useEditor(s => s.tab === 'dev');
   const showGrid = useEditor((s) => s.showGrid);
   const pageBackground = useEditor((s) => (s.doc ? (pageById(s.doc, s.pageId) ?? s.doc.pages[0])?.background : undefined));
@@ -78,6 +107,10 @@ export function Canvas() {
     return { background, light: background ? isLight(background) : null, gradient: !!background && background.includes("gradient(") };
   }, [pageBackground, variables]);
   const viewportRef = useRef<HTMLDivElement>(null);
+  const webLive = useWebFrame((s) => !!s.live);
+  const webSelected = useEditor((s) => s.selection.length === 1 && !!s.doc && isWebFrameRoot(s.selection[0]!));
+  const webFrame = webLive || webSelected;
+  const webPrompt = useWebFrame((s) => s.prompt);
   useLayoutEffect(() => checkEditableFrame(doc, viewportRef.current), [doc]);
   const drag = useRef<Drag | null>(null);
   const lastWorld = useRef<Point>({ x: 0, y: 0 });
@@ -96,7 +129,7 @@ export function Canvas() {
   const [line, setLine] = useState<{ a: Point; b: Point } | null>(null);
   const view = useCanvasView(viewportRef, roots);
   // Culling (Sprint 7 · requisito 8): solo las raíces que pueden verse, más las que una interacción necesita.
-  const { mounted, overview, pinned } = useRootCulling(viewportRef, roots, !responsiveActive && !dev && tool !== "interact", boxRect?.scope);
+  const { mounted, candidates, overview, pinned } = useRootCulling(viewportRef, roots, !responsiveActive && !dev && tool !== "interact", boxRect?.scope);
   const { space, alt } = useCanvasKeys(ctlRef);
 
   const ctl: CanvasCtl = {
@@ -124,22 +157,23 @@ export function Canvas() {
       ref={viewportRef}
       tabIndex={-1}
       aria-label="Canvas de diseño"
+      data-jav-viewport=""
       data-jav-interact={tool === "interact" ? "" : undefined}
       data-jav-tool={tool}
-      className="relative h-full w-full overflow-hidden select-none outline-none"
+      className="absolute inset-0 overflow-hidden select-none outline-none"
       style={{ cursor, ...backdropStyle(backdrop, camera, showGrid) }}
       onPointerDown={(e) => {
-        if(responsiveActive){const id=(e.target as Element).closest('[data-jav-id]')?.getAttribute('data-jav-id');if(id)useEditor.getState().setSelection([id]);return;}
+        if(responsiveActive){const id=pointedLayer(e.target as Element);if(id)useEditor.getState().setSelection([id]);return;}
         if(dev && e.button===0 && !space && tool!=='hand') {
-          const id=idPath(e.target as Element).at(-1);useEditor.getState().setSelection(id?[id]:[]);return;
+          const id=pointedLayer(e.target as Element);useEditor.getState().setSelection(id?[id]:[]);return;
         }
         canvasPointerDown(ctl,e);
       }}
       onPointerMove={(e) => {
-        if(dev && !drag.current){useEditor.getState().setHover(idPath(e.target as Element).at(-1)??null);return;}
+        if(dev && !drag.current){useEditor.getState().setHover(pointedLayer(e.target as Element));return;}
         canvasPointerMove(ctl,e);
       }}
-      onPointerUp={(e) => canvasPointerUp(ctl, e)}
+      onPointerUp={(e) => { settleDrag(ctl, e); canvasPointerUp(ctl, e); }}
       onPointerCancel={() => cancelGesture(ctl)}
       onLostPointerCapture={() => { if (drag.current) cancelGesture(ctl); }}
       onPointerLeave={() => {
@@ -162,14 +196,17 @@ export function Canvas() {
         // El zoom del hit-test de vectores no va aquí (`hitZoom.ts`): heredado, recalcularía el estilo de todo el mundo.
         style={{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`, transformOrigin: "0 0" }}
       >
-        {roots.map((n) => (!mounted || mounted.has(n.id) ? <NodeView key={n.id} node={responsiveRoot?.id === n.id ? responsiveRoot : n} parentLayout="root" codeSurface overview={overview && !pinned.has(n.id) ? true : undefined} /> : null))}
+        <WorldRoots roots={candidates} mounted={mounted} responsiveRoot={responsiveRoot} overview={overview} pinned={pinned} />
       </div>
+      {/* Frame vivo (Interactuar en el sitio): copia interactiva encima del suyo, con la misma cámara. */}
+      {live && <Suspense fallback={null}><LiveFrame viewportRef={viewportRef} /></Suspense>}
+      {webFrame && <Suspense fallback={null}><WebFrameLayer viewportRef={viewportRef} /></Suspense>}
+      {webPrompt && <Suspense fallback={null}><WebFramePrompt /></Suspense>}
       {/* Ayudas encima del contenido y debajo de la selección: columnas y rejilla de píxeles. */}
       <div className="pointer-events-none absolute inset-0">
         <ColumnGrids viewportRef={viewportRef} />
         <PixelGrid camera={camera} />
       </div>
-      {(teamPresence || framePresence) && <Suspense fallback={null}><TeamPresenceOverlay viewportRef={viewportRef} /></Suspense>}
       <Overlay viewportRef={viewportRef} box={boxRect} guides={guides} dropLine={dropLine} rotating={rotating?.angle ?? null} scaling={scaling} />
       {!!doc?.comments?.length && <Suspense fallback={null}><CommentsOverlay onOpen={() => { void import("../creative/launcher.tsx").then(m => m.openCreativeTools()); }} /></Suspense>}
       <div className="pointer-events-none absolute inset-0">
@@ -179,6 +216,7 @@ export function Canvas() {
       <Rulers viewportRef={viewportRef} />
       <Suspense fallback={null}><DocumentOverview viewportRef={viewportRef} /></Suspense>
       <ZoomControl viewportRef={viewportRef} />
+      {!live && !webLive && <BackToContent viewportRef={viewportRef} />}
       {drawing && <Suspense fallback={null}><DrawingOverlay /></Suspense>}
       {tool === "scale" && <ScaleBar />}
       {line && <LinePreview a={line.a} b={line.b} />}

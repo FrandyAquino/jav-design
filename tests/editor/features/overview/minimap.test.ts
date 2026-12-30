@@ -1,6 +1,21 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { contentBounds, mapBounds, mapPoint } from '../../../../src/editor/features/overview/minimap.ts';
+import { contentBounds, mapBounds, mapPoint, mapTransform } from '../../../../src/editor/features/overview/minimap.ts';
+
+test('la proyección de la textura invierte el clic incluso con raíces puntuales y cámara exterior', () => {
+  for (const extent of [{ x: -75, y: -10, w: 0, h: 0 }, { x: -700, y: 120, w: 5180, h: 54980 }]) {
+    for (const viewport of [{ x: 0, y: 0, w: 778, h: 832 }, { x: -75000, y: 80000, w: 15560, h: 16640 }]) {
+      const bounds = mapBounds([extent], viewport);
+      const [, x, y, sx, sy] = mapTransform(extent, bounds).match(/^translate\((.+)%, (.+)%\) scale\((.+), (.+)\)$/)!.map(Number);
+      assert.ok(sx > 0 && sy > 0);
+      for (const t of [0, 0.37, 1]) {
+        const hit = mapPoint(bounds, x / 100 + t * sx, y / 100 + t * sy);
+        assert.ok(Math.abs(hit.x - extent.x - t * (extent.w + 1)) < 1e-8);
+        assert.ok(Math.abs(hit.y - extent.y - t * (extent.h + 1)) < 1e-8);
+      }
+    }
+  }
+});
 test('minimapa contiene raíces negativas y viewport; el clic invierte coordenadas', () => {
   const bounds = mapBounds([{ x: -200, y: 100, w: 300, h: 200 }], { x: 0, y: 0, w: 500, h: 400 });
   assert.ok(bounds.x <= -200 && bounds.x + bounds.w >= 500);
