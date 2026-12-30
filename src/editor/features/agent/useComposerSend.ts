@@ -60,7 +60,7 @@ export function useComposerSend(o: {
   const connected = useEditor((s) => s.connected);
   const pendingDeliveries = useSyncExternalStore(deliveries.subscribe, deliveries.getSnapshot);
   const waiting = pendingDeliveries.some(entry => entry.tray === trayKey && entry.status === "pending");
-  const launchRef = useRef<string | null>(null);
+  const launchRef = useRef<{ ref: string; tray: string } | null>(null);
   // Bandeja que está capturando la selección (el spinner solo sale en esa conversación).
   const [capturingTray, setCapturingTray] = useState<string | null>(null);
   const running = thread?.status === "running";
@@ -86,25 +86,29 @@ export function useComposerSend(o: {
   });
 
   const state = waiting ? { ...readyState, enabled: false, busy: true, tip: "Esperando confirmación…" } : readyState;
+  const launchBlocker = waiting || capturingTray === trayKey ? state.tip : group.blocker;
 
   // El efecto de confirmación se monta una vez: siempre llama a la última versión.
   const exitRef = useRef(group.exit);
   exitRef.current = group.exit;
   const setLaunching = group.setLaunching;
   useEffect(() => {
-    const ref = launchRef.current;
+    const ref = launchRef.current?.ref;
     if (ref && pendingDeliveries.some(entry => entry.ref === ref && entry.status !== 'pending')) setLaunching(false);
   }, [pendingDeliveries, setLaunching]);
 
   // Solo gestiona el modo visual; las entregas sobreviven al desmontaje en deliveries.ts.
   useEffect(() => {
-    const error = onAgentError(ref => { if (ref === launchRef.current) { launchRef.current = null; setLaunching(false); } });
+    const error = onAgentError(ref => { if (ref === launchRef.current?.ref) { launchRef.current = null; setLaunching(false); } });
     const accepted = onAgentLaunched(ref => {
-      if (ref !== launchRef.current) return;
-      launchRef.current = null; setLaunching(false); exitRef.current(true);
+      const origin = launchRef.current;
+      if (ref !== origin?.ref) return;
+      launchRef.current = null;
+      setLaunching(false);
+      if (useTray.getState().current === origin.tray) exitRef.current(true);
     });
     return () => { error(); accepted(); };
-  }, []);
+  }, [setLaunching]);
 
   const preparingLaunch = useRef(false);
   /** Resolviendo un recorte abierto antes de enviar: el borrador sigue en el compositor y no se puede enviar dos veces. */
@@ -131,11 +135,11 @@ export function useComposerSend(o: {
     if (!thread && useDeckIntent.getState().request) { showError("El deck requiere una conversación normal."); return; }
     if (!multi) return;
     group.setShowErrors(true);
-    if (group.blocker || group.launching || preparingLaunch.current || settlingCrop.current) return;
-    if (!(await settleCrop())) return;
+    if (launchBlocker || group.launching || preparingLaunch.current || settlingCrop.current) return;
+    const origin = captureTraySnapshot(trayKey);
+    if (!(await settleCrop()) || useTray.getState().current !== trayKey || !isTraySnapshotCurrent(origin)) return;
     // «Mejorar el frame»: equipo coordinado, no `agent:launch`.
     if (multi.team) return void group.launchTeam(multi);
-    const origin = captureTraySnapshot(trayKey);
     const focusOwner = captureAgentReplyFocus();
     const attachments = origin.items.flatMap((i) => (i.attachment ? [{ id: i.attachment.id, name: i.attachment.name, source: i.attachment.source }] : []));
     setLaunching(true);
@@ -143,7 +147,7 @@ export function useComposerSend(o: {
     let ref: string;
     try {
       const spec = await group.spec(multi, attachments);
-      if (!isTraySnapshotCurrent(origin)) throw new Error('El borrador o sus adjuntos cambiaron mientras se preparaba el grupo. No se envió.');
+      if (useTray.getState().current !== trayKey || !isTraySnapshotCurrent(origin)) throw new Error('La conversación, el borrador o sus adjuntos cambiaron mientras se preparaba el grupo. No se envió.');
       ref = launchAgents(spec, focusOwner);
     } catch (err) {
       setLaunching(false);
@@ -153,7 +157,7 @@ export function useComposerSend(o: {
       preparingLaunch.current = false;
     }
     const sent = detachTray(origin.tray);
-    launchRef.current = ref;
+    launchRef.current = { ref, tray: origin.tray };
     holdDelivery({ ref, tray: sent.tray, launch: true, payload: { text: origin.text, items: sent.items } });
     setLaunching(true);
     setDraft("", origin.tray);
@@ -246,6 +250,7 @@ export function useComposerSend(o: {
 
   return {
     state,
+    launchBlocker,
     resend,
     capture,
     running,
