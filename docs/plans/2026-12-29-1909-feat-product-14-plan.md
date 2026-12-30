@@ -155,7 +155,7 @@ stateDiagram-v2
 
 **Seguridad:** colas de captura seriales, límites de píxeles/tiempo, cancelación y liberación; no fuentes remotas nuevas.
 
-**Aceptación/pruebas:** fixtures de raíz fija y responsive; contraste en modo alterno y overflow estrecho detectados, cerrar/cambiar documento cancela, exactamente cero ops y baseline exportado intacto. Dependencias: contratos existentes; integración después de U12. Tamaño M.
+**Aceptación/pruebas:** fixtures de raíz fija y responsive; contraste en modo alterno y overflow estrecho detectados, cerrar/cambiar documento cancela, exactamente cero ops y baseline exportado intacto. Dependencias: contratos existentes; puede avanzar antes de U12 sin modificar campos semánticos/exportadores. Tamaño M.
 
 ### U7. Prototype overview and export disclosure
 
@@ -283,3 +283,5 @@ Cada unidad tiene implementación completa, documentos actualizados, pruebas y c
 
 
 Ajuste de ejecución: U3 se inicia antes del merge de U1 porque usa los formatos existentes de design-context y su canal CLI; sus archivos de entrega/recibos no se solapan con el paquete ZIP. Se mantiene U12 después de U1 por cambios compartidos de exportación. U11/U14 esperan U3, y texto enriquecido sigue último y solo. Alternativa descartada: bloquear trabajo de recibos sin dependencia técnica en ZIP.
+
+Ajuste de ejecución U6: la comparación de ancho/tema usa resolvers existentes y estado efímero; U12 no es dependencia técnica. Se inicia en paralelo con propiedad de archivos separada, sin cambiar los exportadores de U1, el flujo de U3 ni la revisión de U5.

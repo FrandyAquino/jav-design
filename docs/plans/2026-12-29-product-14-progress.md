@@ -101,3 +101,5 @@ El coordinador autorizó explícitamente cambiar U5 a «resumen de lo cambiado»
 Opus retoma U5; U1 sigue corrigiendo sus bloqueos. Continúa el resto del plan hasta completar o detener cada unidad explícitamente.
 
 U3 iniciado con Opus desde `f3ec936a`, en paralelo a las correcciones de U1 y U5. La dependencia con U1 era de secuencia, no del protocolo: el contexto/CLI existente aporta los formatos necesarios. Se prohíbe editar exportadores/menú de U1 y checkpoints de U5. `fix/open-issues` se volvió a consultar: ya integrado, sin nuevos commits. Plan autoritativo actualizado para U3 y el nuevo alcance autorizado de U5.
+
+U6 iniciado desde `9873ba11` con Opus, usando responsive/temas existentes sin depender técnicamente de U12. Cuatro implementadores activos (U1, U3, U5, U6), con archivos separados; suites completas solo por el padre y serializadas. U12 espera exportadores de U1; U11/U14 esperan recibos de U3; U9 sigue último y solo.
