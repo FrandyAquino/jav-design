@@ -11909,6 +11909,23 @@ function states022(): Record<string, ShotState> {
         await p.clickText("Aceptado · Quitar");
         await p.wait(200);
         await shotAs(p, `${state}-vigente`);
+        // Carreras de la captura actual: cerrar en vuelo no deja imagen ni error; un commit durante la captura la
+        // deja marcada como desactualizada al terminar.
+        await p.clickText("Capturar ahora «Insignia nueva»");
+        await p.eval(`document.querySelector("[data-jav-task-capture] button")?.focus()`);
+        await p.key("Escape", "Escape", 27);
+        await p.wait(300);
+        await p.clickText("Revisar cambios");
+        await until022(p, `!!document.querySelector("[data-jav-task-capture]")`, 6000);
+        await p.wait(1500);
+        const afterCancel = await p.eval<{ img: boolean; alert: string }>(`({ img: !!document.querySelector("[data-jav-task-capture] img"), alert: document.querySelector("[data-jav-task-capture] [role=alert]")?.textContent ?? "" })`);
+        expect(state, !afterCancel.img && !afterCancel.alert, `cerrar durante la captura dejó imagen o error: ${JSON.stringify(afterCancel)}`);
+        await p.clickText("Capturar ahora «Insignia nueva»");
+        await rpcBatch([{ op: "insert", node: { id: "u5-carrera", type: "frame", name: "Carrera", x: 0, y: -5400, width: 20, height: 20, children: [] } }]);
+        const raced = await until022(p, `!!document.querySelector("[data-jav-task-capture] figcaption")`, 15000);
+        const racedCaption = await p.eval<string>(`document.querySelector("[data-jav-task-capture] figcaption")?.textContent ?? ""`);
+        expect(state, raced && racedCaption.includes("desactualizada"), `captura con commit en vuelo: ${racedCaption}`);
+        await rpcBatch([{ op: "delete", id: "u5-carrera" }]);
         // Un commit ajeno al encargo (otra raíz) vuelve histórica la tarjeta; no toca sus unidades, así que deshacer sigue limpio.
         await rpcBatch([{ op: "insert", node: { id: "u5-ajena", type: "frame", name: "Ajena", x: 0, y: -5600, width: 40, height: 40, children: [] } }]);
         await rpcBatch([{ op: "delete", id: "u5-ajena" }]);
