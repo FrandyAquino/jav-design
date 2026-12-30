@@ -48,11 +48,6 @@ export function semanticBehavior(node: JavNode, opts: { ignoreLink?: boolean } =
   return { kind: "none" };
 }
 
-/** Etiqueta estructural que de verdad se exporta (un enlace o un alt la anulan). */
-const tagOf = (node: JavNode): StaticSemantic | null => {
-  const b = semanticBehavior(node);
-  return b.kind === "tag" ? b.tag : null;
-};
 const isHeading = (s: StaticSemantic | null) => s !== null && (HEADINGS as readonly string[]).includes(s);
 
 /** Hijos que cuentan para la estructura: los grupos no tienen etiqueta propia y se atraviesan. */
@@ -75,32 +70,50 @@ function someDescendant(node: JavNode, test: (n: JavNode) => boolean, budget = {
 
 /**
  * ¿Tendrá nombre accesible un enlace? Cuenta solo lo que se exporta como nombre: texto visible no vacío y
- * imágenes descritas con `alt`. Capas ocultas o decorativas no cuentan; el nombre de la capa, nunca.
+ * imágenes descritas con `alt`. Capas ocultas o decorativas no cuentan; el nombre de la capa, nunca. Bajo el
+ * enlace todo enlace interno se omite al exportar, así que los descendientes se resuelven sin su `href`.
  */
-export function hasAccessibleText(node: JavNode, budget = { left: 5000 }): boolean {
+export function hasAccessibleText(node: JavNode, budget = { left: 5000 }, inLink = false): boolean {
   if (--budget.left < 0 || node.visible === false) return false;
-  const b = semanticBehavior(node);
+  const b = semanticBehavior(node, { ignoreLink: inLink });
   if (b.kind === "hidden") return false;
   if (b.kind === "image") return true;
   if (node.type === "text" && (node.text ?? "").trim()) return true;
-  return (node.children ?? []).some((c) => hasAccessibleText(c, budget));
+  return (node.children ?? []).some((c) => hasAccessibleText(c, budget, true));
+}
+
+/** Etiqueta efectiva de un antepasado: los que están bajo un enlace se resuelven sin su `href`, como al exportar. */
+function ancestorContext(ancestors: readonly JavNode[]): { tags: (StaticSemantic | null)[]; insideLink: boolean } {
+  // `ancestors` va de cerca a lejos: el contexto de enlace se acumula desde el más lejano.
+  const out: (StaticSemantic | null)[] = new Array(ancestors.length).fill(null);
+  let inLink = false;
+  for (let i = ancestors.length - 1; i >= 0; i--) {
+    const b = semanticBehavior(ancestors[i]!, { ignoreLink: inLink });
+    out[i] = b.kind === "tag" ? b.tag : null;
+    if (b.kind === "link") inLink = true;
+  }
+  return { tags: out, insideLink: inLink };
 }
 
 /**
  * Advertencias de la capa ya resuelta (`node`, con overrides aplicados) y sus antepasados de cerca a lejos,
- * derivadas del comportamiento efectivo. Son avisos: el documento sigue siendo válido y no se «arregla» nada.
+ * derivadas del comportamiento efectivo (el mismo resolvedor y contexto de enlace que la exportación).
+ * Son avisos: el documento sigue siendo válido y no se «arregla» nada.
  */
 export function semanticIssues(node: JavNode, ancestors: readonly JavNode[]): string[] {
   const issues: string[] = [];
-  const b = semanticBehavior(node);
-  const insideLink = ancestors.some((a) => semanticBehavior(a).kind === "link");
+  const { tags, insideLink } = ancestorContext(ancestors);
+  const b = semanticBehavior(node, { ignoreLink: insideLink });
+  // Descendientes en el mismo contexto: bajo un enlace, los suyos también se omiten.
+  const innerTag = (n: JavNode) => { const c = semanticBehavior(n, { ignoreLink: insideLink }); return c.kind === "tag" ? c.tag : null; };
   if (node.semantic !== undefined && !isStaticSemantic(node.semantic) || node.semantic !== undefined && node.type !== "text" && node.type !== "frame") {
     issues.push("Esta etiqueta no se exporta en este tipo de capa.");
   }
+  // Un enlace bajo otro se omite al exportar: se avisa y la capa sigue con su alt o etiqueta reales.
+  if (insideLink && (node.type === "text" || node.type === "frame") && isSafeHref(node.href)) issues.push("Enlace dentro de otro enlace: se exporta sin este enlace.");
   if (b.kind === "link") {
-    if (insideLink) issues.push("Enlace dentro de otro enlace: se exporta sin este enlace.");
-    else if (!hasAccessibleText(node)) issues.push("Enlace sin texto visible ni imagen descrita: no tendrá nombre accesible.");
-    if (node.semantic !== undefined || node.alt !== undefined) issues.push("Tiene enlace: se exporta como enlace y la etiqueta y el texto alternativo se ignoran.");
+    if (!hasAccessibleText(node)) issues.push("Enlace sin texto visible ni imagen descrita: no tendrá nombre accesible.");
+    if ((node.semantic !== undefined || node.alt !== undefined)) issues.push("Tiene enlace: se exporta como enlace y la etiqueta y el texto alternativo se ignoran.");
     return issues;
   }
   if (b.kind === "image" || b.kind === "hidden") {
@@ -113,19 +126,19 @@ export function semanticIssues(node: JavNode, ancestors: readonly JavNode[]): st
   if (node.type === "image") issues.push("Sin texto alternativo: se exporta como antes, sin descripción verificada. Descríbela o márcala como decorativa.");
   if (b.kind !== "tag") return issues;
   const tag = b.tag;
-  if (isHeading(tag) && !hasAccessibleText(node)) issues.push("Encabezado sin texto.");
-  const parent = ancestors.find((a) => a.type !== "group");
-  const parentTag = parent ? tagOf(parent) : null;
+  if (isHeading(tag) && !hasAccessibleText(node, undefined, insideLink)) issues.push("Encabezado sin texto.");
+  const parentAt = ancestors.findIndex((a) => a.type !== "group");
+  const parentTag = parentAt >= 0 ? tags[parentAt] : null;
   if (tag === "li" && parentTag !== "ul" && parentTag !== "ol") issues.push("Un elemento de lista debe estar directamente dentro de una lista.");
-  if ((tag === "ul" || tag === "ol") && structuralChildren(node).some((c) => tagOf(c) !== "li")) {
+  if ((tag === "ul" || tag === "ol") && structuralChildren(node).some((c) => innerTag(c) !== "li")) {
     issues.push("Las capas directas de una lista deberían ser elementos de lista.");
   }
-  if ((isHeading(tag) || tag === "p") && someDescendant(node, (n) => tagOf(n) !== null)) {
+  if ((isHeading(tag) || tag === "p") && someDescendant(node, (n) => innerTag(n) !== null)) {
     issues.push("Un encabezado o párrafo no debería contener otras etiquetas estructurales.");
   }
-  if (ancestors.some((a) => { const t = tagOf(a); return isHeading(t) || t === "p"; })) {
+  if (tags.some((t) => isHeading(t) || t === "p")) {
     issues.push("Está dentro de un encabezado o párrafo.");
   }
-  if (tag === "main" && ancestors.some((a) => tagOf(a) === "main")) issues.push("Contenido principal dentro de otro contenido principal.");
+  if (tag === "main" && tags.includes("main")) issues.push("Contenido principal dentro de otro contenido principal.");
   return issues;
 }

@@ -61,3 +61,16 @@ test("estructura con etiquetas efectivas: un padre ul anulado por alt o enlace n
   assert.match(semanticIssues(li, [frame({ semantic: "ul", href: "#a" })]).join(), /dentro de una lista/);
   assert.match(semanticIssues(frame({ semantic: "ul", children: [{ id: "a", type: "text", text: "x", semantic: "li", href: "#a" }] }), []).join(), /elementos de lista/);
 });
+
+test("contexto de enlace heredado: un enlace interno con alt vacío deja sin nombre al exterior y no dice «alt ignorado»", () => {
+  const inner: JavNode = { id: "in", type: "frame", href: "#dentro", alt: "", children: [{ id: "t", type: "text", text: "Comprar" }] };
+  const outer = frame({ href: "#fuera", children: [inner] });
+  assert.match(semanticIssues(outer, []).join(), /no tendrá nombre accesible/);
+  const issues = semanticIssues(inner, [outer]).join(" | ");
+  assert.match(issues, /dentro de otro enlace/);
+  assert.match(issues, /Decorativo/);
+  assert.doesNotMatch(issues, /se ignoran/);
+  // Sin el exterior, el mismo frame es un enlace con nombre (su texto) y sí ignora el alt.
+  assert.match(semanticIssues(inner, []).join(), /se ignoran/);
+  assert.doesNotMatch(semanticIssues(inner, []).join(), /nombre accesible/);
+});

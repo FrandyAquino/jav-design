@@ -204,10 +204,39 @@ test("raíz de instancia: semantic y alt se guardan como override de la raíz, s
   assert.equal(semanticsState(doc, ["c-tag"]).altText, "Insignia");
   assert.match(exportHtml(doc, "c-tag"), /role="img" aria-label="Insignia"/);
   // Quitar con null vuelve al valor del componente.
-  patch(doc, "tag", { semantic: "aside" });
-  doc = applyOps(doc, [{ op: "update", id: "c-tag", props: { semantic: null, alt: null } }]).doc;
+  // Documento ya confirmado: sus raíces compartidas están congeladas, así que también aquí se usan ops.
+  doc = applyOps(doc, [{ op: "update", id: "tag", props: { semantic: "aside" } }, { op: "update", id: "c-tag", props: { semantic: null, alt: null } }]).doc;
   const st = semanticsState(doc, ["c-tag"]);
   assert.equal(st.semantic, "aside");
   assert.equal(st.altMode, "unset");
   transformSync(exportReact(doc, "screen").tsx, { loader: "tsx" });
+});
+
+test("instancias dentro de un enlace se expanden en línea: sin <a> anidado aunque otra variante o la raíz tengan enlace", () => {
+  const doc = variantsFixture();
+  // La variante elegida (md · normal) no tiene enlace; otra variante del conjunto sí.
+  const variants = locate(doc, "btn-set")!.node.children ?? [];
+  const other = variants.find((v) => v.id !== "btn-md-normal")!;
+  other.href = "#otra";
+  patch(doc, "tag", { href: "#raiz" });
+  const screen = locate(doc, "screen")!.node;
+  screen.children = [{ id: "u12-outer", type: "frame", name: "Envoltorio", href: "https://example.com/fuera", width: 300, height: 200, layout: "vertical", children: [
+    { id: "u12-b", type: "instance", ref: "btn-md-normal", propValues: { label: "Pagar" } },
+    { id: "u12-t", type: "instance", ref: "tag" },
+    { id: "u12-c", type: "instance", ref: "card", propValues: { showBadge: false }, overrides: { "card-title": { text: "Resumen" } } },
+  ] }, { id: "u12-free", type: "instance", ref: "tag" }];
+  const tsx = exportReact(doc, "screen").tsx;
+  const screenFn = tsx.slice(tsx.lastIndexOf("export function"));
+  const outer = screenFn.slice(screenFn.indexOf('href="https://example.com/fuera"'), screenFn.indexOf("</a>"));
+  assert.doesNotMatch(outer, /<(Boton|Etiqueta|Tarjeta)\b/, "nada llamable dentro del enlace");
+  assert.match(outer, />Pagar</, "props de la instancia conservadas");
+  assert.match(outer, />Resumen</, "override conservado");
+  assert.match(outer, /\bhidden\b[^"]*"[^>]*data-name="Insignia"/, "booleana a false conservada (insignia oculta)");
+  assert.match(outer, /enlace omitido: dentro de otro enlace/);
+  assert.match(screenFn, /<Etiqueta\b/, "fuera del enlace sigue siendo una llamada");
+  const fnName = screenFn.match(/export function (\w+)/)![1]!;
+  const html = renderFn(tsx, fnName);
+  const inner = html.slice(html.indexOf('href="https://example.com/fuera"'));
+  const firstClose = inner.indexOf("</a>");
+  assert.equal(inner.slice(0, firstClose).match(/<a /g)?.length ?? 0, 0, `un solo <a> en el envoltorio: ${html}`);
 });

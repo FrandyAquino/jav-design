@@ -1205,7 +1205,9 @@ class Generator {
       const probe = node.ref ? this.spec(node.ref, false) : null;
       // Una instancia que tiene que marcar un tema no puede ser una llamada (el componente no recibe atributos).
       const plain = this.marks(modes, from) === NO_MARKS;
-      const spec = comp && probe && plain && reactCallable(node, probe) ? this.spec(node.ref!) : null;
+      // Dentro de un enlace nunca es una llamada (U12): el componente podría abrir su propio `<a>` en cualquier
+      // variante o prop; expandido en línea, los enlaces internos se omiten como en HTML.
+      const spec = !inLink && comp && probe && plain && reactCallable(node, probe) ? this.spec(node.ref!) : null;
       if (comp && spec) {
         // `absolute` es del sitio de la instancia (nunca el del componente); los límites, de la instancia o del componente.
         const sized = {
@@ -1237,7 +1239,7 @@ class Generator {
       }
       const expanded = expandInstance(this.doc, node);
       if (!expanded) return `${indent}{/* componente "${commentSafe(node.ref ?? "")}" no encontrado */}`;
-      if (node.ref && codeConnectOf(this.doc, node.ref)) this.warnings.add(`Code Connect: ${node.name ?? node.id} conserva el diseño expandido porque tiene overrides o temas no representables por el componente del repo.`);
+      if (node.ref && codeConnectOf(this.doc, node.ref)) this.warnings.add(inLink ? `Code Connect: ${node.name ?? node.id} conserva el diseño expandido porque está dentro de un enlace.` : `Code Connect: ${node.name ?? node.id} conserva el diseño expandido porque tiene overrides o temas no representables por el componente del repo.`);
       return this.node(expanded, ctx, indent, undefined, modes, from, inLink, isolate);
     }
 
