@@ -1,3 +1,4 @@
+import type { TextRun } from "./textRuns.ts";
 /** Tamaño de un nodo: píxeles fijos, llenar el padre o ajustarse al contenido. */
 export type Size = number | "fill" | "hug";
 
@@ -210,6 +211,8 @@ export interface NodeProps {
   justify?: Justify;
   wrap?: boolean;
   text?: string;
+  /** U9 · tramos con negrita/cursiva/enlace sobre `text` (índices UTF-16). Léelos con `core/model/textRuns.ts`. */
+  textRuns?: TextRun[];
   fontSize?: NumValue;
   fontWeight?: NumValue;
   fontFamily?: string;

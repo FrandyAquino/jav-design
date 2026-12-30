@@ -4,6 +4,7 @@ import { responsiveProblem, responsiveExpected, responsiveEditable } from "../mo
 import { remapMotion } from "../model/motion.ts";
 import { remapReceipt, importReceiptPropProblem } from "../model/importReceipt.ts";
 import { devRequirementsPropProblem, remapRequirements, requirementsKey } from "../model/devRequirements.ts";
+import { overrideTextRunsProblem, textRunsKey, textRunsPropProblem, withRemappedRuns, type TextRun } from "../model/textRuns.ts";
 import { detachLostComments } from "../model/comments.ts";
 import { motionProblem } from "../model/motion.ts";
 import { codeLayerExpected, codeLayerProblem } from "../model/codeLayer.ts";
@@ -48,7 +49,7 @@ import { batchFeatures, changedSourcePages, cowDocument, onOwnedRoots, touchedPa
  */
 export type Op =
   | { op: "insert"; parent?: string | null; page?: string; index?: number; node: unknown; as?: string }
-  | { op: "update"; id: string; props: unknown; expectedText?: string; expectedScope?: { page: string; root: string }; expectedPathText?: string; expectedChart?: string; expectedTable?: string; expectedVariantSet?: string; expectedResponsive?: string; expectedCodeLayer?: string; expectedDev?: string; expectedRequirements?: string; expectedCodeConnect?: string }
+  | { op: "update"; id: string; props: unknown; expectedText?: string; expectedScope?: { page: string; root: string }; expectedPathText?: string; expectedChart?: string; expectedTable?: string; expectedVariantSet?: string; expectedResponsive?: string; expectedCodeLayer?: string; expectedDev?: string; expectedRequirements?: string; expectedCodeConnect?: string; expectedTextRuns?: string }
   | { op: "replace"; id: string; node: unknown; as?: string }
   | { op: "delete"; id: string }
   | { op: "move"; id: string; parent?: string | null; page?: string; index?: number }
@@ -140,6 +141,10 @@ export function applyOps(source: JavDocument, ops: Op[], opts: ApplyOptions = {}
   ops.forEach((op,index)=>{
     if (op?.op === "update" && op.expectedScope !== undefined && !inTextScope(source, op.id, op.expectedScope)) throw new JavOpError(index, "El texto quedó fuera de su raíz. Revisa el escenario y vuelve a aplicarlo.");
     if (op?.op === "update" && op.expectedText !== undefined && !textMatches(findResolved(source, op.id), op.expectedText)) throw new JavOpError(index, "El texto cambió. Revisa el escenario y vuelve a aplicarlo.");
+    if (op?.op === "update" && op.expectedTextRuns !== undefined) {
+      const node = typeof op.id === "string" ? findResolved(source, op.id) : null;
+      if (node?.type !== "text" || textRunsKey(node.text, node.textRuns) !== op.expectedTextRuns) throw new JavOpError(index, "El texto cambió mientras lo editabas. Tu borrador sigue abierto: revísalo y vuelve a guardar.");
+    }
     if (op?.op === "update" && op.expectedPathText !== undefined && !dataValueMatches(findResolved(source, op.id)?.pathText, op.expectedPathText)) throw new JavOpError(index, "El texto del trayecto cambió. Conserva el borrador y vuelve a abrirlo.");
     if (op?.op === "update" && op.expectedChart !== undefined && !dataValueMatches(findResolved(source, op.id)?.chart, op.expectedChart)) throw new JavOpError(index, "Los datos cambiaron. Conserva el borrador y vuelve a abrirlo.");
     if (op?.op === "update" && op.expectedTable !== undefined && !dataValueMatches(findResolved(source, op.id)?.table, op.expectedTable)) throw new JavOpError(index, "La tabla cambió. Conserva el borrador y vuelve a abrirlo.");
@@ -320,7 +325,7 @@ function checkOverrideTypes(pages: JavPage[], doc: JavDocument, ctx: Ctx) {
         const type = overrideTarget(types, key);
         const problem = type && type !== "group" ? vectorPropProblem(type, withoutMask(patch)) : null;
         if (problem) throw new JavOpError(opIndex, `overrides.${key}: ${problem}`);
-        const cropMask = type ? dataNodeProblem(type, patch) ?? cropMaskPropProblem(type, patch) : null;
+        const cropMask = (type ? dataNodeProblem(type, patch) ?? cropMaskPropProblem(type, patch) : null) ?? overrideTextRunsProblem(type ?? undefined, patch);
         if (cropMask) throw new JavOpError(opIndex, `overrides.${key}: ${cropMask}`);
       }
     });
@@ -865,13 +870,16 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
       if (op.expectedVariantSet !== undefined && (typeof op.expectedVariantSet !== "string" || JSON.stringify(locate(doc, id)?.node.variantSet ?? null) !== op.expectedVariantSet)) {
         throw new Error("Los estados cambiaron mientras editabas. Cancela el borrador y vuelve a abrirlo.");
       }
-      const props = parseUpdateProps(op.props);
-      checkPatchIcons(ctx, props, id);
-      const keys = Object.keys(props);
+      const parsed = parseUpdateProps(op.props);
+      checkPatchIcons(ctx, parsed, id);
+      const keys = Object.keys(parsed);
       const found = locate(doc, id);
       if (found) {
+        const props = found.node.type === "text" ? withRemappedRuns(found.node, parsed) : parsed;
         assertGroupProps(found.node, props, "props");
         applyProps(found.node, props);
+        const runsProblem = textRunsPropProblem(found.node.type, found.node);
+        if (runsProblem) throw new Error(`props: ${runsProblem}`);
         mark(ctx, id);
         ctx.entries.push({ index, op: "update", target: labelOf(found.node, doc), page: pageLabel(found.page), keys });
         return;
@@ -883,6 +891,8 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
         const inst = located?.node;
         if (located && inst?.type === "instance") {
           const key = id.slice(slash + 1);
+          const existing = inst.overrides && Object.hasOwn(inst.overrides, key) ? inst.overrides[key] : undefined;
+          const props = existing ? withRemappedRuns(existing as { text?: string; textRuns?: TextRun[] }, parsed) : parsed;
           assertOverridable(props, "props");
           assertOverrideGroupProps(doc, inst, key, props, "props");
           patchOverride(inst, key, props);

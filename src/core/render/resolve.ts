@@ -1,3 +1,4 @@
+import { withRemappedRuns } from "../model/textRuns.ts";
 import type { RenderResources } from "./resources.ts";
 import { responsiveProps } from "../model/responsiveProps.ts";
 import type { ResponsiveProfile } from "../model/responsiveProps.ts";
@@ -198,7 +199,11 @@ function expand(doc: JavDocument, original: JavNode, depth: number, budget: Expa
   for (const [key, patch] of Object.entries(inst.overrides ?? {})) {
     const targetId = `${prefix}/${key}`;
     walk([root], (n) => {
-      if (n.id === targetId) Object.assign(n, budget.options?.profile ? responsiveProps(patch,budget.options.profile) : patch);
+      if (n.id !== targetId) return;
+      const applied = budget.options?.profile ? responsiveProps(patch,budget.options.profile) : patch;
+      // U9: un override de solo texto conserva las marcas del componente con el mismo remapeo que una edición.
+      Object.assign(n, n.type === "text" ? withRemappedRuns(n, applied) : applied);
+      if (n.textRuns === null) delete n.textRuns;
     });
   }
   placeSlotContent(doc, inst, root);

@@ -1,3 +1,4 @@
+import { withRemappedRuns } from "../model/textRuns.ts";
 import { ownRecord } from "../model/componentVariants.ts";
 import { effectivePropValues } from "../model/componentProps.ts";
 import { locate } from "../model/tree.ts";
@@ -32,7 +33,11 @@ export function bindProps(doc: JavDocument, inst: JavNode, comp: JavNode, root: 
       const text = Object.hasOwn(bind, "text") ? bind.text : undefined;
       if (n.type === "text" && typeof text === "string" && values.has(text)) {
         const v = values.get(text);
-        if (typeof v === "string") n.text = v;
+        // U9: la prop sustituye el texto y las marcas se remapean con la misma regla (mismo texto = mismas marcas).
+        if (typeof v === "string") {
+          Object.assign(n, withRemappedRuns(n, { text: v }));
+          if (n.textRuns === null) delete n.textRuns;
+        }
       }
       const ref = Object.hasOwn(bind, "ref") ? bind.ref : undefined;
       if (n.type === "instance" && typeof ref === "string" && values.has(ref)) {

@@ -1,0 +1,136 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { blankDocument } from "../../../src/core/library/starter.ts";
+import { parseNodeInput, repairDocument, validateDocument } from "../../../src/core/model/schema.ts";
+import { applyOps } from "../../../src/core/operations/ops.ts";
+import { expandInstance } from "../../../src/core/render/resolve.ts";
+import { linkAt, rangeHas, remapRuns, setLink, textRunsKey, textRunsProblem, textSegments, toggleMark, type TextRun } from "../../../src/core/model/textRuns.ts";
+import type { JavDocument } from "../../../src/core/model/types.ts";
+
+const NORMAL = { bold: false, italic: false };
+const TEXT = "Hola 😀 mundo";
+
+test("valida forma, coherencia, pares sustitutos, enlaces y tipo", () => {
+  const runs = [{ start: 0, end: 4, bold: true }, { start: 5, end: 7, italic: true, href: "https://jav.design" }];
+  assert.deepEqual(parseNodeInput({ type: "text", text: TEXT, textRuns: runs }).textRuns, runs);
+  assert.throws(() => parseNodeInput({ type: "rect", textRuns: runs }), /solo un nodo de texto/);
+  assert.throws(() => parseNodeInput({ type: "text", text: TEXT, textRuns: [{ start: 0, end: 6, bold: true }] }), /emoji/);
+  assert.throws(() => parseNodeInput({ type: "text", text: "abc", textRuns: [{ start: 0, end: 9, bold: true }] }), /final del texto/);
+  assert.throws(() => parseNodeInput({ type: "text", text: "abcd", textRuns: [{ start: 0, end: 2, bold: true }, { start: 1, end: 3, italic: true }] }), /solaparse/);
+  assert.throws(() => parseNodeInput({ type: "text", text: "abcd", textRuns: [{ start: 0, end: 2, bold: true }, { start: 2, end: 3, bold: true }] }), /contiguos/);
+  assert.throws(() => parseNodeInput({ type: "text", text: "abcd", textRuns: [{ start: 0, end: 2 }] }), /bold, italic o href/);
+  assert.throws(() => parseNodeInput({ type: "text", text: "abcd", textRuns: [{ start: 0, end: 2, href: "javascript:alert(1)" }] }), /enlace no permitido/);
+  assert.throws(() => parseNodeInput({ type: "text", text: "abcd", textRuns: [{ start: 0, end: 2, bold: true, html: "<b>" }] }));
+  assert.throws(() => parseNodeInput({ type: "text", text: "a".repeat(600), textRuns: Array.from({ length: 257 }, (_, i) => ({ start: i * 2, end: i * 2 + 1, bold: true })) }), /máximo 256/);
+});
+
+test("remapeo: lo común conserva marcas, lo insertado hereda de la izquierda y el enlace no se extiende al borde", () => {
+  const runs: TextRun[] = [{ start: 2, end: 7, bold: true }];
+  // Mismo texto = mismos tramos.
+  assert.deepEqual(remapRuns(TEXT, runs, TEXT), runs);
+  // Insertar dentro del tramo lo amplía (IME, emoji, salto de línea).
+  assert.deepEqual(remapRuns(TEXT, runs, "Hola 日本😀 mundo"), [{ start: 2, end: 9, bold: true }]);
+  assert.deepEqual(remapRuns(TEXT, runs, "Hola 😀👍\n mundo"), [{ start: 2, end: 10, bold: true }]);
+  // Borrar el tramo entero lo quita; borrar antes lo desplaza.
+  assert.equal(remapRuns(TEXT, runs, "Homundo"), undefined);
+  assert.deepEqual(remapRuns(TEXT, runs, "la 😀 mundo"), [{ start: 0, end: 5, bold: true }]);
+  // Al final de un enlace se escribe sin enlace pero con negrita.
+  const link: TextRun[] = [{ start: 0, end: 4, bold: true, href: "https://a.b" }];
+  assert.deepEqual(remapRuns("Hola", link, "Hola!"), [{ start: 0, end: 4, bold: true, href: "https://a.b" }, { start: 4, end: 5, bold: true }]);
+  // Dentro del enlace sí sigue el enlace.
+  assert.deepEqual(remapRuns("Hola", link, "Hoola"), [{ start: 0, end: 5, bold: true, href: "https://a.b" }]);
+  // Nunca corta un emoji aunque el cambio comparta su primera mitad.
+  const emoji: TextRun[] = [{ start: 0, end: 2, italic: true }];
+  const out = remapRuns("😀", emoji, "😃");
+  assert.equal(textRunsProblem("😃", out ?? []), null);
+});
+
+test("alternar negrita/cursiva respeta el estilo del nodo y deja tramos canónicos", () => {
+  const on = toggleMark("Hola mundo", undefined, 0, 4, "bold", NORMAL);
+  assert.deepEqual(on, [{ start: 0, end: 4, bold: true }]);
+  assert.equal(rangeHas("Hola mundo", on, 0, 4, "bold", NORMAL), true);
+  assert.equal(toggleMark("Hola mundo", on, 0, 4, "bold", NORMAL), undefined);
+  // Nodo en negrita: quitarla a una palabra guarda `bold: false`.
+  const off = toggleMark("Hola mundo", undefined, 5, 10, "bold", { bold: true, italic: false });
+  assert.deepEqual(off, [{ start: 5, end: 10, bold: false }]);
+  // Cursiva en nodo cursiva: quitarla da `italic: false`.
+  assert.deepEqual(toggleMark("ab", undefined, 0, 1, "italic", { bold: false, italic: true }), [{ start: 0, end: 1, italic: false }]);
+  // Un rango que corta un emoji se amplía.
+  assert.deepEqual(toggleMark(TEXT, undefined, 5, 6, "bold", NORMAL), [{ start: 5, end: 7, bold: true }]);
+});
+
+test("enlaces por rango y segmentos para pintar", () => {
+  const runs = setLink("Ver más aquí", [{ start: 0, end: 3, bold: true }], 8, 12, "https://jav.design");
+  assert.deepEqual(runs, [{ start: 0, end: 3, bold: true }, { start: 8, end: 12, href: "https://jav.design" }]);
+  assert.equal(linkAt("Ver más aquí", runs, 8, 12), "https://jav.design");
+  assert.equal(linkAt("Ver más aquí", runs, 0, 12), null);
+  assert.deepEqual(textSegments("Ver más aquí", runs), [{ text: "Ver", bold: true }, { text: " más " }, { text: "aquí", href: "https://jav.design" }]);
+  assert.equal(setLink("Ver más aquí", runs, 8, 12, null)?.length, 1);
+});
+
+const doc = (): JavDocument => {
+  const d = blankDocument("Runs");
+  d.pages[0]!.children = [
+    { id: "t", type: "text", text: "Hola mundo", textRuns: [{ start: 5, end: 10, bold: true }] },
+    { id: "card", type: "frame", reusable: true, children: [{ id: "card-title", type: "text", text: "Precio bajo", textRuns: [{ start: 0, end: 6, italic: true }] }] },
+    { id: "inst", type: "instance", ref: "card" },
+  ];
+  return validateDocument(d);
+};
+
+test("update de texto remapea los tramos en el mismo lote; tramos explícitos inválidos fallan entero", () => {
+  const d = doc();
+  // «gran » entra tras un espacio sin marcas: queda normal y «mundo» conserva la negrita desplazada.
+  const r = applyOps(d, [{ op: "update", id: "t", props: { text: "Hola gran mundo" } }]);
+  assert.deepEqual(r.doc.pages[0]!.children[0]!.textRuns, [{ start: 10, end: 15, bold: true }]);
+  const inside = applyOps(d, [{ op: "update", id: "t", props: { text: "Hola mun-do" } }]);
+  assert.deepEqual(inside.doc.pages[0]!.children[0]!.textRuns, [{ start: 5, end: 11, bold: true }]);
+  assert.throws(() => applyOps(d, [{ op: "update", id: "t", props: { text: "Hi", textRuns: [{ start: 0, end: 5, bold: true }] } }]), /final del texto/);
+  // El documento de entrada no cambia (todo o nada).
+  assert.equal(d.pages[0]!.children[0]!.text, "Hola mundo");
+  // Borrar todo el texto deja de guardar tramos.
+  assert.equal(applyOps(d, [{ op: "update", id: "t", props: { text: "" } }]).doc.pages[0]!.children[0]!.textRuns, undefined);
+});
+
+test("guarda de edición concurrente con expectedTextRuns", () => {
+  const d = doc();
+  const key = textRunsKey("Hola mundo", [{ start: 5, end: 10, bold: true }]);
+  assert.doesNotThrow(() => applyOps(d, [{ op: "update", id: "t", expectedTextRuns: key, props: { text: "Hola mundo!", textRuns: [{ start: 5, end: 11, bold: true }] } }]));
+  assert.throws(() => applyOps(d, [{ op: "update", id: "t", expectedTextRuns: textRunsKey("Otro", undefined), props: { text: "x" } }]), /cambió mientras lo editabas/);
+});
+
+test("overrides y props de texto: una sola regla de remapeo; runs en override exigen su text", () => {
+  const d = doc();
+  const same = applyOps(d, [{ op: "update", id: "inst/card-title", props: { text: "Precio bajo" } }]).doc;
+  const inst = same.pages[0]!.children[2]!;
+  assert.deepEqual(expandInstance(same, inst)?.children?.[0]?.textRuns, [{ start: 0, end: 6, italic: true }]);
+  const other = applyOps(d, [{ op: "update", id: "inst/card-title", props: { text: "Precios bajos" } }]).doc;
+  assert.deepEqual(expandInstance(other, other.pages[0]!.children[2]!)?.children?.[0]?.textRuns, [{ start: 0, end: 13, italic: true }]);
+  // (lo que cambia empieza tras «Precio», en cursiva: la parte nueva hereda esa cursiva)
+  assert.throws(() => applyOps(d, [{ op: "update", id: "inst/card-title", props: { textRuns: [{ start: 0, end: 2, bold: true }] } }]), /necesita su propio text/);
+  const own = applyOps(d, [{ op: "update", id: "inst/card-title", props: { text: "Oferta", textRuns: [{ start: 0, end: 6, bold: true }] } }]).doc;
+  assert.deepEqual(expandInstance(own, own.pages[0]!.children[2]!)?.children?.[0]?.textRuns, [{ start: 0, end: 6, bold: true }]);
+  // Editar después solo el texto del override remapea sus propios tramos.
+  const edited = applyOps(own, [{ op: "update", id: "inst/card-title", props: { text: "Oferta!" } }]).doc;
+  assert.deepEqual(edited.pages[0]!.children[2]!.overrides?.["card-title"]?.textRuns, [{ start: 0, end: 7, bold: true }]);
+});
+
+test("duplicar copia texto y tramos", () => {
+  const r = applyOps(doc(), [{ op: "duplicate", id: "t", as: "copia" }]);
+  const copy = r.doc.pages[0]!.children[1]!;
+  assert.deepEqual(copy.textRuns, [{ start: 5, end: 10, bold: true }]);
+});
+
+test("un documento plano abre y se repara sin cambios; tramos incoherentes guardados se descartan al reparar", () => {
+  const plain = blankDocument("Plano");
+  plain.pages[0]!.children = [{ id: "p", type: "text", text: "Sin formato" }];
+  const before = JSON.stringify(plain);
+  assert.deepEqual(repairDocument(structuredClone(plain)), []);
+  assert.equal(JSON.stringify(validateDocument(structuredClone(plain))), before);
+  const broken = blankDocument("Roto") as JavDocument;
+  broken.pages[0]!.children = [{ id: "b", type: "text", text: "ab", textRuns: [{ start: 0, end: 9, bold: true }] }];
+  assert.throws(() => validateDocument(structuredClone(broken)));
+  const repaired = structuredClone(broken);
+  assert.deepEqual(repairDocument(repaired), ["b.textRuns"]);
+  assert.equal(validateDocument(repaired).pages[0]!.children[0]!.textRuns, undefined);
+});
