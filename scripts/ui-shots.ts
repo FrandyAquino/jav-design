@@ -12059,6 +12059,46 @@ function states022(): Record<string, ShotState> {
         writeFileSync(join(OUT, `${state}.json`), JSON.stringify(log, null, 2));
       },
     },
+    "agent-checkpoint-review-refresh": {
+      about: "U5 · La tarjeta de un encargo terminado sigue abierta mientras otro encargo y la persona editan sus capas: el resumen se vuelve a pedir, marca la interferencia por fila y Aceptar nunca usa un resumen viejo",
+      run: async (p) => {
+        const state = "agent-checkpoint-review-refresh";
+        expect(state, !!cpThread, "falta el encargo de agent-checkpoint (ejecuta ese estado antes)");
+        if (!cpThread) return;
+        await p.tab("Agente");
+        await p.clickText("Revisar cambios");
+        expect(state, await until022(p, `document.querySelectorAll("[data-jav-task-changes] li").length === 3`, 8000), "no llegó el primer resumen");
+        const rows = () => p.eval<string[]>(`[...document.querySelectorAll("[data-jav-task-changes] li")].map((li) => li.textContent)`);
+        const acceptState = () => p.eval<{ text: string; disabled: boolean; desc: string }>(`(() => { const b = [...document.querySelectorAll("[data-jav-task-review] button")].find((x) => x.hasAttribute("aria-pressed")); return { text: b?.textContent ?? "", disabled: b?.getAttribute("aria-disabled") === "true", desc: b?.getAttribute("aria-description") ?? "" }; })()`);
+        expect(state, !(await acceptState()).disabled, `Aceptar debería estar disponible con el resumen vigente: ${JSON.stringify(await acceptState())}`);
+        await p.clickText("Aceptar cambios");
+        await p.wait(200);
+        expect(state, (await acceptState()).text === "Aceptado · Quitar", "no se aceptó");
+
+        // Carrera: la persona («Tú») cambia una capa del encargo; el resumen se vuelve a pedir y la fila lo marca.
+        let mark = await receivedMark(p);
+        const human = await fetch(`http://127.0.0.1:${PORT}/api/rpc`, { method: "POST", headers: { "content-type": "application/json", "x-jav-client": "ui-shots" }, body: JSON.stringify({ method: "batch", params: { ops: [{ op: "update", id: CP_B, props: { width: 190 } }], agent: "Tú" } }) });
+        expect(state, ((await human.json()) as { ok: boolean }).ok, "no pude editar como «Tú»");
+        expect(state, !!(await waitReceived(p, "agent:reviewed", 8000, mark)), "el resumen no se volvió a pedir tras la edición humana");
+        expect(state, await until022(p, `[...document.querySelectorAll("[data-jav-task-changes] li")].some((li) => li.textContent === "Insignia oferta · añadida · cambiada después por otra firma")`, 8000), `la fila no marcó la interferencia: ${JSON.stringify(await rows())}`);
+        const afterHuman = await acceptState();
+        expect(state, afterHuman.text === "Retirar aceptación anulada", `la aceptación con el resumen anterior debía anularse: ${JSON.stringify(afterHuman)}`);
+
+        // Otro encargo del mismo agente toca una capa del primero con la tarjeta abierta: también se vuelve a pedir.
+        mark = await receivedMark(p);
+        control022({ sleep: 1, gap: 300, batches: [[{ op: "update", id: CP_A, props: { width: 200 } }]], reply: "Ensanché la insignia." });
+        await send020(p, "Ensancha la insignia nueva");
+        const finished = await until022(p, `document.querySelectorAll("svg.lucide-rotate-ccw").length >= 2`, 30000);
+        control022(null);
+        expect(state, finished, "el segundo encargo no terminó con su barra");
+        expect(state, await until022(p, `(window.__javReceived ?? []).slice(${mark}).filter((m) => m.type === "agent:reviewed").length >= 1`, 8000), "el resumen no se volvió a pedir tras el segundo encargo");
+        const reviewed = await p.eval<number>(`(window.__javReceived ?? []).slice(${mark}).filter((m) => m.type === "agent:reviewed").length`);
+        // El encargo trae 1 commit y el cierre del punto: con la puerta de una sola petición bastan pocas respuestas.
+        expect(state, reviewed <= 4, `peticiones no acotadas: ${reviewed} resúmenes por un encargo de un commit`);
+        expect(state, (await p.eval<boolean>(`!!document.querySelector("[data-jav-task-review]")`)), "la tarjeta se cerró sola");
+        await shotAs(p, `${state}-tras-encargo`);
+      },
+    },
     "agent-checkpoint-done": {
       about: "«Deshacer lo que hizo Nova»: un solo commit, capas de antes en el canvas, aviso «Deshiciste lo que hizo Nova (3 capas)» con «Rehacer» y barra «Deshecho · 3 capas»",
       run: async (p) => {
