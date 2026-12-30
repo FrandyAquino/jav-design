@@ -60,10 +60,28 @@ export function draftValue(rows: DraftRow[]): DevRequirement[] | null {
   });
 }
 
+export interface StatusTicket { seq: number; doc: unknown; gen: number }
+
 /**
- * Vigencia del estado del servidor en el panel: solo es vigente si se pidió con el mismo snapshot del documento que
- * se ve ahora y no hay otra petición en curso. Cualquier delta (también uno que no toca los requisitos) lo invalida
- * al instante; un fallo o una respuesta de una petición anterior lo dejan inválido hasta una respuesta correcta.
+ * Vigencia y orden del estado del servidor en el panel. Lecturas y mutaciones (aceptar, comprobar, retirar) comparten
+ * contador: solo se aplica la respuesta de la última petición. El estado es vigente si una respuesta correcta se pidió
+ * con el snapshot del documento que se ve y sin cambios privados posteriores (`invalidate`, p. ej. otra ventana retiró
+ * una comprobación). Un fallo nunca confirma: tras una invalidación sigue inválido hasta una respuesta correcta.
  */
-export const isStatusFresh = (requestedFor: unknown, current: unknown, loading: boolean) =>
-  !loading && requestedFor != null && requestedFor === current;
+export function createStatusTracker() {
+  let seq = 0, gen = 0;
+  let confirmed: { doc: unknown; gen: number } | null = null;
+  return {
+    invalidate() { gen++; },
+    begin(doc: unknown): StatusTicket { return { seq: ++seq, doc, gen }; },
+    isLatest: (t: StatusTicket) => t.seq === seq,
+    /** Respuesta correcta: la confirma si sigue siendo la última petición; `false` si llegó tarde y se descarta. */
+    confirm(t: StatusTicket) {
+      if (t.seq !== seq) return false;
+      confirmed = { doc: t.doc, gen: t.gen };
+      return true;
+    },
+    fresh: (doc: unknown, loading: boolean) => !loading && !!confirmed && confirmed.doc === doc && confirmed.gen === gen,
+  };
+}
+export type StatusTracker = ReturnType<typeof createStatusTracker>;

@@ -4,7 +4,7 @@ import { REQUIREMENT_LIMITS, requirementsKey } from '../../../core/model/devRequ
 import type { HandoffStatus } from '../../../core/handoff/receipts.ts';
 import type { JavNode } from '../../../core/model/types.ts';
 import { findResolved } from '../../../core/render/resolve.ts';
-import { requestHandoff, sendConfirmedOps } from '../../services/net.ts';
+import { sendConfirmedOps, type requestHandoff } from '../../services/net.ts';
 import { useEditor } from '../../state/store.ts';
 import { addDraft, draftOf, draftValue, linkableLayers, requirementRows, type DraftRow, type Evidence } from './requirementsModel.ts';
 
@@ -18,8 +18,8 @@ const EVIDENCE: Record<Evidence, { icon: typeof UserCheck; color: string; label:
  * Requisitos de aceptación del frame entregado (U11). Editar usa las ops de diseño normales; comprobar es una acción
  * humana por el WS del editor que el servidor liga a documento, frame, revisión y lista exacta.
  */
-export default function RequirementsSection({ frame, status, fresh, busy, onStatus }: {
-  frame: JavNode; status: HandoffStatus | null; fresh: boolean; busy: boolean; onStatus: (s: HandoffStatus, sentFor: unknown) => void;
+export default function RequirementsSection({ frame, status, fresh, busy, mutate }: {
+  frame: JavNode; status: HandoffStatus | null; fresh: boolean; busy: boolean; mutate: (body: Parameters<typeof requestHandoff>[0]) => Promise<void>;
 }) {
   const docId = useEditor((s) => s.docId), page = useEditor((s) => s.pageId), connected = useEditor((s) => s.connected);
   const [draft, setDraft] = useState<{ rows: DraftRow[]; expected: string } | null>(null);
@@ -41,9 +41,8 @@ export default function RequirementsSection({ frame, status, fresh, busy, onStat
   const check = (requirementId: string, action: 'check' | 'withdraw') => {
     if (!status?.requirementsKey || checking) return;
     setChecking(requirementId); setError('');
-    const sent = useEditor.getState().doc;
-    requestHandoff({ type: 'handoff:requirement', docId, frameId: frame.id, revision: status.revision, requirementsKey: status.requirementsKey, requirementId, action })
-      .then((value) => onStatus(value as HandoffStatus, sent), (e: Error) => setError(e.message))
+    mutate({ type: 'handoff:requirement', docId, frameId: frame.id, revision: status.revision, requirementsKey: status.requirementsKey, requirementId, action })
+      .catch((e: Error) => setError(e.message))
       .finally(() => setChecking(null));
   };
   const canAct = fresh && !busy && connected && !!status?.requirementsKey && checking === null;

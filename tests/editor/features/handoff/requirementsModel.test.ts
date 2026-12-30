@@ -41,21 +41,52 @@ test('borrador: tope de cinco, ids estables, texto recortado y validación en es
   assert.deepEqual(linkableLayers(frame), [{ id: 'cta', label: 'Botón' }]);
 });
 
-test('vigencia: un cambio de snapshot la invalida al instante y un fallo o respuesta antigua no la recupera', async () => {
-  const { isStatusFresh } = await import('../../../../src/editor/features/handoff/requirementsModel.ts');
-  const d1 = {}, d2 = {};
-  let requestedFor: unknown = d1;
-  assert.equal(isStatusFresh(requestedFor, d1, false), true);
-  // Edición del diseño con la misma lista de requisitos: otro snapshot.
-  assert.equal(isStatusFresh(requestedFor, d2, false), false);
-  // Petición en curso: no vigente aunque coincida.
-  assert.equal(isStatusFresh(d2, d2, true), false);
-  // Falló la recarga: `requestedFor` no cambia y sigue inválido.
-  assert.equal(isStatusFresh(requestedFor, d2, false), false);
-  // Respuesta de una petición enviada con d1 que llega tarde: sigue inválido.
-  requestedFor = d1;
-  assert.equal(isStatusFresh(requestedFor, d2, false), false);
-  requestedFor = d2;
-  assert.equal(isStatusFresh(requestedFor, d2, false), true);
-  assert.equal(isStatusFresh(null, null, false), false);
+test('vigencia: un cambio de snapshot invalida y un fallo o respuesta antigua no la recupera', async () => {
+  const { createStatusTracker } = await import('../../../../src/editor/features/handoff/requirementsModel.ts');
+  const t = createStatusTracker(), d1 = {}, d2 = {};
+  assert.equal(t.fresh(d1, false), false);
+  const a = t.begin(d1);
+  assert.equal(t.confirm(a), true);
+  assert.equal(t.fresh(d1, false), true);
+  assert.equal(t.fresh(d1, true), false, 'con petición en curso no es vigente');
+  assert.equal(t.fresh(d2, false), false, 'otro snapshot (edición sin tocar requisitos)');
+  t.begin(d2); // la recarga falla: no se confirma
+  assert.equal(t.fresh(d2, false), false);
+  const late = t.begin(d1), fresh = t.begin(d2);
+  assert.equal(t.confirm(late), false, 'respuesta antigua descartada');
+  assert.equal(t.confirm(fresh), true);
+  assert.equal(t.fresh(d2, false), true);
+});
+
+test('cambio privado (otra ventana retira) + recarga fallida: sigue inválido hasta una respuesta correcta', async () => {
+  const { createStatusTracker } = await import('../../../../src/editor/features/handoff/requirementsModel.ts');
+  const t = createStatusTracker(), d = {};
+  t.confirm(t.begin(d));
+  assert.equal(t.fresh(d, false), true);
+  t.invalidate(); // handoff:changed con el mismo snapshot
+  assert.equal(t.fresh(d, false), false);
+  t.begin(d); // falla
+  assert.equal(t.fresh(d, false), false);
+  // Una respuesta pedida ANTES del cambio privado tampoco confirma aunque sea la última.
+  const t2 = createStatusTracker();
+  const before = t2.begin(d);
+  t2.invalidate();
+  assert.equal(t2.confirm(before), true);
+  assert.equal(t2.fresh(d, false), false);
+  t.confirm(t.begin(d));
+  assert.equal(t.fresh(d, false), true);
+});
+
+test('lecturas y mutaciones comparten orden: la más reciente gana en ambos sentidos', async () => {
+  const { createStatusTracker } = await import('../../../../src/editor/features/handoff/requirementsModel.ts');
+  const d = {};
+  let t = createStatusTracker();
+  const read = t.begin(d), check = t.begin(d);
+  assert.equal(t.confirm(check), true, 'la mutación posterior se aplica');
+  assert.equal(t.confirm(read), false, 'la lectura anterior que llega tarde se descarta');
+  t = createStatusTracker();
+  const mutation = t.begin(d), reread = t.begin(d);
+  assert.equal(t.confirm(mutation), false, 'la mutación anterior que llega tarde se descarta');
+  assert.equal(t.isLatest(reread), true);
+  assert.equal(t.confirm(reread), true);
 });

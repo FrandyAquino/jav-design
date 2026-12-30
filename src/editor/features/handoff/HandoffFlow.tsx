@@ -1,11 +1,11 @@
 import { Check, CircleDashed, Clock, History, RefreshCw, TriangleAlert } from 'lucide-react';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useReducer, useRef, useState } from 'react';
 import type { HandoffStatus } from '../../../core/handoff/receipts.ts';
 import type { JavNode } from '../../../core/model/types.ts';
 import { findResolved } from '../../../core/render/resolve.ts';
 import { requestHandoff } from '../../services/net.ts';
 import { useEditor } from '../../state/store.ts';
-import { isStatusFresh } from './requirementsModel.ts';
+import { createStatusTracker } from './requirementsModel.ts';
 import RequirementsSection from './RequirementsSection.tsx';
 import { flowModel, mappedComponents, scoreLabel, STATUS_LABEL, type StepTone } from './handoffFlow.ts';
 
@@ -25,28 +25,32 @@ const COMMANDS = 'jav handoff reference "$CONTEXT_ID" <ancho>\njav handoff compa
 export default function HandoffFlow({ frame }: { frame: JavNode }) {
   const docId = useEditor((s) => s.docId), doc = useEditor((s) => s.doc), connected = useEditor((s) => s.connected);
   const [status, setStatus] = useState<HandoffStatus | null>(null);
-  // U11: snapshot del documento con el que se pidió el estado vigente; cualquier otro lo invalida (`isStatusFresh`).
-  const [statusFor, setStatusFor] = useState<unknown>(null);
+  // U11: orden común de lecturas y mutaciones y vigencia por snapshot + cambios privados (`createStatusTracker`).
+  const tracker = useRef(createStatusTracker()).current;
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
   const docRef = useRef(doc);
   docRef.current = doc;
   // Error de consulta (se limpia al recargar) y de aceptación (se conserva tras recargar para explicar el rechazo).
   const [loadError, setLoadError] = useState(''), [acceptError, setAcceptError] = useState(''), [loading, setLoading] = useState(false);
   const [reviewedFor, setReviewedFor] = useState<string | null>(null), [accepting, setAccepting] = useState(false);
   const [now, setNow] = useState(() => Date.now());
-  const seq = useRef(0);
   const reviewId = useId();
   const frameId = frame.id;
 
+  /** Toda petición que devuelve el estado pasa por aquí: solo la última se aplica y solo un éxito confirma. */
+  const send = useCallback((body: Parameters<typeof requestHandoff>[0], read: boolean) => {
+    const ticket = tracker.begin(docRef.current);
+    if (read) setLoading(true);
+    return requestHandoff(body).then(
+      (value) => { if (tracker.confirm(ticket)) { setStatus(value as HandoffStatus); setNow(Date.now()); if (read) setLoadError(''); } },
+      (e: Error) => { if (tracker.isLatest(ticket)) rerender(); throw e; },
+    ).finally(() => { if (tracker.isLatest(ticket)) setLoading(false); });
+  }, [tracker]);
   const load = useCallback(() => {
     if (!docId || !connected) return;
-    const mine = ++seq.current;
-    const sent = docRef.current;
-    setLoading(true);
-    requestHandoff({ type: 'handoff:status', docId, frameId }).then(
-      (value) => { if (mine === seq.current) { setStatus(value as HandoffStatus); setStatusFor(sent); setLoadError(''); setNow(Date.now()); } },
-      (e: Error) => { if (mine === seq.current) setLoadError(e.message); },
-    ).finally(() => { if (mine === seq.current) setLoading(false); });
-  }, [docId, frameId, connected]);
+    send({ type: 'handoff:status', docId, frameId }, true).catch((e: Error) => setLoadError(e.message));
+  }, [docId, frameId, connected, send]);
+  const mutate = useCallback((body: Parameters<typeof requestHandoff>[0]) => send(body, false).catch((e: Error) => { load(); throw e; }), [send, load]);
 
   // Cualquier cambio del documento puede dejar histórico el recibo: se vuelve a pedir el estado (agrupado).
   useEffect(() => {
@@ -54,10 +58,11 @@ export default function HandoffFlow({ frame }: { frame: JavNode }) {
     return () => clearTimeout(timer);
   }, [load, doc]);
   useEffect(() => {
-    const changed = (e: Event) => { if ((e as CustomEvent<string>).detail === docId) load(); };
+    // Cambio privado (p. ej. otra ventana comprobó o retiró): invalida al instante, antes de recargar.
+    const changed = (e: Event) => { if ((e as CustomEvent<string>).detail === docId) { tracker.invalidate(); rerender(); load(); } };
     window.addEventListener('jav:handoff-changed', changed);
     return () => window.removeEventListener('jav:handoff-changed', changed);
-  }, [docId, load]);
+  }, [docId, load, tracker]);
   // Al caducar un contexto la vista cambia sin esperar a otra petición.
   useEffect(() => {
     const next = Math.min(...(status?.contexts.map((c) => c.expires).filter((t) => t > now) ?? []));
@@ -74,11 +79,9 @@ export default function HandoffFlow({ frame }: { frame: JavNode }) {
     if (!current || !status || accepting) return;
     setAccepting(true);
     setAcceptError('');
-    const sent = docRef.current;
-    requestHandoff({ type: 'handoff:accept', docId, frameId, revision: status.revision, receiptId: current.id }).then(
-      (value) => { setStatus(value as HandoffStatus); setStatusFor(sent); },
-      (e: Error) => { setAcceptError(e.message); load(); },
-    ).finally(() => setAccepting(false));
+    mutate({ type: 'handoff:accept', docId, frameId, revision: status.revision, receiptId: current.id })
+      .catch((e: Error) => setAcceptError(e.message))
+      .finally(() => setAccepting(false));
   };
   const review = (id: string) => {
     const editor = useEditor.getState();
@@ -113,8 +116,8 @@ export default function HandoffFlow({ frame }: { frame: JavNode }) {
           </li>;
         })}
       </ol>
-      <RequirementsSection frame={frame} status={status} busy={loading || accepting} fresh={isStatusFresh(statusFor, doc, loading)}
-        onStatus={(s, sent) => { setStatus(s); setStatusFor(sent); }} />
+      <RequirementsSection frame={frame} status={status} busy={loading || accepting} fresh={tracker.fresh(doc, loading)}
+        mutate={mutate} />
       {current && current.status !== 'match' && current.failedRegions?.length ? <div className="flex flex-col gap-1">
         <p className="text-[11px] font-semibold text-[var(--shell-ink)]">Capas con diferencias</p>
         <ul className="m-0 flex list-none flex-wrap gap-1 p-0">

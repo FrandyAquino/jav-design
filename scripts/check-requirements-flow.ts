@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createMcpClient, mcpProfile } from "../src/server/mcpInstance.ts";
-import { ROOT, startSession, until, type Session } from "./benchmark/harness.ts";
+import { ROOT, startSession, until, type Page, type Session } from "./benchmark/harness.ts";
 import { fixture } from "./design-handoff/fixture.ts";
 import { assertSafePorts } from "./safePorts.ts";
 
@@ -52,6 +52,35 @@ async function shot(s: Session, name: string) {
   const file = join(out, `${name}.png`);
   await writeFile(file, Buffer.from(data, "base64"));
   shots.push(file);
+}
+/** Segunda ventana real del editor en el mismo Chrome (pestaña nueva por CDP), con su propio WebSocket. */
+async function secondWindow(s: Session): Promise<{ page: Page; close: () => void }> {
+  const target = (await (await fetch(`http://127.0.0.1:${s.debugPort}/json/new?about:blank`, { method: "PUT" })).json()) as { webSocketDebuggerUrl: string };
+  const socket = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((r, j) => { socket.onopen = r; socket.onerror = j; });
+  let seq = 0;
+  const waiting = new Map<number, (v: { result?: unknown; error?: unknown }) => void>();
+  const errors: string[] = [];
+  socket.onmessage = (event) => {
+    const m = JSON.parse(String(event.data));
+    if (m.id) { waiting.get(m.id)?.(m); waiting.delete(m.id); }
+    if (m.method === "Runtime.exceptionThrown") errors.push(String(m.params.exceptionDetails?.exception?.description ?? "error").slice(0, 500));
+  };
+  const send = (method: string, params: Record<string, unknown> = {}) => new Promise<never>((ok, fail) => {
+    const id = ++seq;
+    waiting.set(id, (m) => (m.error ? fail(new Error(JSON.stringify(m.error))) : ok(m.result as never)));
+    socket.send(JSON.stringify({ id, method, params }));
+  });
+  const evaluate = async <T,>(expression: string): Promise<T> => {
+    const r = (await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })) as { result: { value: T }; exceptionDetails?: unknown };
+    if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails).slice(0, 500));
+    return r.result.value;
+  };
+  await send("Runtime.enable");
+  await send("Emulation.setDeviceMetricsOverride", { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false });
+  await send("Page.navigate", { url: `http://127.0.0.1:${s.port}/?view=editor` });
+  await until(() => evaluate<boolean>(`!!document.querySelector('[data-jav-world]')?.children.length && !!document.querySelector('[role="treeitem"]')`).then((v) => v || null), 60_000);
+  return { page: { send, evaluate, errors, console: [] } as unknown as Page, close: () => socket.close() };
 }
 const viewport = (s: Session, width: number) => s.page.send("Emulation.setDeviceMetricsOverride", { width, height: 1000, deviceScaleFactor: 1, mobile: false });
 
@@ -115,21 +144,21 @@ try {
 
   // Retirar una comprobación hecha por error (teclado), con estado ocupado y vuelta a comprobar.
   const action = (id: string) => js<string | null>(s, `document.querySelector('[data-jav-requirement="${id}"] [data-jav-requirement-action]')?.dataset.javRequirementAction ?? null`);
-  const press = async (id: string) => {
-    await expect(`acción de ${id} habilitada`, () => js<boolean>(s, `document.querySelector('[data-jav-requirement="${id}"] [data-jav-requirement-action]')?.disabled === false`));
-    await js(s, `document.querySelector('[data-jav-requirement="${id}"] [data-jav-requirement-action]').focus()`);
-    await enter(s);
+  const press = async (w: Session, id: string) => {
+    await expect(`acción de ${id} habilitada`, () => js<boolean>(w, `document.querySelector('[data-jav-requirement="${id}"] [data-jav-requirement-action]')?.disabled === false`));
+    await js(w, `document.querySelector('[data-jav-requirement="${id}"] [data-jav-requirement-action]').focus()`);
+    await enter(w);
   };
   await expect("r1 se puede volver a comprobar", async () => (await action("r1")) === "check");
-  await press("r1");
+  await press(s, "r1");
   await expect("comprobado de nuevo", async () => (await attr(s, "r1", "evidence")) === "current" && (await action("r1")) === "withdraw");
   await shot(s, "8-retirar-disponible-oscuro-ancho");
-  await press("r1");
+  await press(s, "r1");
   await expect("retirada humana: deja de ser vigente", async () => (await attr(s, "r1", "evidence")) !== "current" && (await action("r1")) === "check");
   await shot(s, "9-retirada-oscuro-ancho");
 
   // Recarga fallida tras una edición que no toca los requisitos: la evidencia no vuelve a mostrarse vigente.
-  await press("r1");
+  await press(s, "r1");
   await expect("vigente antes de la edición", async () => (await attr(s, "r1", "evidence")) === "current");
   await js(s, `(() => { const send = WebSocket.prototype.send; window.__u11send = send; WebSocket.prototype.send = function (data) {
     if (typeof data === "string" && data.includes('"handoff:status"')) data = data.replace(/"docId":"[^"]*"/, '"docId":"no-existe"');
@@ -144,6 +173,34 @@ try {
   await js(s, `(() => { WebSocket.prototype.send = window.__u11send; })()`);
   await click(s, '[data-jav-handoff-flow] [role=alert] button');
   await expect("recarga correcta: histórica según el servidor", async () => (await attr(s, "r1", "evidence")) === "historical");
+
+  // Dos ventanas: la otra ventana retira la comprobación (solo cambia el estado privado, no el documento) mientras la
+  // recarga de esta falla. La comprobación no debe volver a mostrarse vigente; solo una respuesta correcta confirma.
+  await press(s, "r1");
+  await expect("vigente antes de la retirada ajena", async () => (await attr(s, "r1", "evidence")) === "current");
+  const other = await secondWindow(s);
+  const w2 = { ...s, page: other.page } as Session;
+  await click(w2, '[data-page-id="screens"]');
+  await click(w2, '[data-layer-id="card"]');
+  await js(w2, `[...document.querySelectorAll('[role="tab"]')].find(t => t.textContent.trim() === 'Dev')?.click()`);
+  await click(w2, "[data-jav-handoff-pick]");
+  await expect("la otra ventana ve la comprobación vigente", async () => (await attr(w2, "r1", "evidence")) === "current");
+  await js(s, `(() => { const send = WebSocket.prototype.send; window.__u11send2 = send; WebSocket.prototype.send = function (data) {
+    if (typeof data === "string" && data.includes('"handoff:status"')) data = data.replace(/"docId":"[^"]*"/, '"docId":"no-existe"');
+    return send.call(this, data); }; })()`);
+  await press(w2, "r1");
+  await expect("la otra ventana retiró la comprobación", async () => (await attr(w2, "r1", "evidence")) !== "current");
+  await expect("cambio privado invalida al instante en esta ventana", async () => (await attr(s, "r1", "evidence")) !== "current");
+  await expect("recarga fallida con error visible", () => js<boolean>(s, `!!document.querySelector('[data-jav-handoff-flow] [role=alert]')`));
+  await new Promise((r) => setTimeout(r, 800));
+  checks.push({ name: "tras el fallo la retirada ajena no reaparece como vigente", ok: (await attr(s, "r1", "evidence")) !== "current" });
+  checks.push({ name: "tras el fallo no se puede actuar", ok: await js<boolean>(s, `document.querySelector('[data-jav-requirement="r1"] [data-jav-requirement-action]')?.disabled === true`) });
+  await shot(s, "11-retirada-ajena-recarga-fallida-oscuro-ancho");
+  await js(s, `(() => { WebSocket.prototype.send = window.__u11send2; })()`);
+  await click(s, '[data-jav-handoff-flow] [role=alert] button');
+  await expect("recarga correcta: sin comprobación vigente", async () => (await attr(s, "r1", "evidence")) !== "current" && (await js<string | null>(s, `document.querySelector('[data-jav-requirement="r1"] [data-jav-requirement-action]')?.dataset.javRequirementAction ?? null`)) === "check");
+  checks.push({ name: "segunda ventana sin errores de JavaScript", ok: other.page.errors.length === 0 });
+  other.close();
 
   checks.push({ name: "sin errores de JavaScript", ok: s.page.errors.length === 0 });
   await writeFile(join(out, "report.json"), JSON.stringify({ checks, shots, errors: s.page.errors }, null, 2) + "\n");
