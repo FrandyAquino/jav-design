@@ -284,3 +284,9 @@ Ajuste de ejecución: U3 se inicia antes del merge de U1 porque usa los formatos
 Ajuste de ejecución U6: la comparación de ancho/tema usa resolvers existentes y estado efímero; U12 no es dependencia técnica. Se inicia en paralelo con propiedad de archivos separada, sin cambiar los exportadores de U1, el flujo de U3 ni la revisión de U5.
 
 Ajuste de ejecución U10: el recibo de importación no usa aceptación ni recibos de entrega; se implementa antes de U11 para evitar solapamiento en el modelo. Cinco implementadores como máximo; cualquier serialización protegida requiere coordinación explícita.
+
+### Decisiones previas de U9 (2026-12-30)
+
+La investigación de Opus confirma texto plano, editor plaintext-only y escena PPTX sin intervalos. Se decide enlace mediante barra accesible sin atajo nuevo: ⌘K ya está ocupado y no se añade otra combinación difícil de descubrir. PPTX ampliará su escena validada para conservar formato mixto; alternativa de aplanar con aviso descartada cuando se puede conservar representación. La compatibilidad prometida es abrir/guardar documentos antiguos en la versión nueva sin pérdida; un archivo nuevo con intervalos puede ser rechazado por versiones antiguas estrictas, comportamiento que debe probarse y documentarse. No se afirma lectura inversa compatible.
+
+El contrato de intervalos sigue en revisión antes de código: marcas deben permitir desactivar negrita/cursiva heredada, cambios válidos no descartan intervalos silenciosamente, texto reemplazado mediante props/overrides debe usar una política coherente y los enlaces anidados se suprimen con aviso en la salida. No se cambia KnownPropDifferences para ocultar deriva de tipos. El inicio de implementación espera integración de U12/U14.
