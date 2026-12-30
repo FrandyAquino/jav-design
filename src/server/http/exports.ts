@@ -1,5 +1,9 @@
 import type { ServerResponse } from "node:http";
 import { pageParam, reactIds, type Rpc } from "../api/rpc.ts";
+import { reactPackagePreflight } from "../../core/export/reactPackage.ts";
+import { isDocumentId } from "../../core/model/documentName.ts";
+import { isNodeIdParam } from "../../core/model/safe.ts";
+import { reactPackageFor, STALE_PACKAGE, zipPackage } from "../export/reactPackage.ts";
 import type { DocStore } from "../storage/documents.ts";
 import { errorMessage, json } from "./respond.ts";
 
@@ -9,6 +13,25 @@ export function createExportHandler(rpc: Rpc, store: DocStore) {
     const node = url.searchParams.get("node") || undefined;
     const pageRef = url.searchParams.get("page") || undefined;
     const format = url.searchParams.get("format") ?? "html";
+    if (format === "react-package") {
+      // Paquete React (U1): `preflight=1` devuelve el resumen JSON con la revisión; la descarga exige esa revisión.
+      const docId = url.searchParams.get("docId") ?? "";
+      const preflight = url.searchParams.get("preflight") === "1";
+      const revision = url.searchParams.get("revision") ?? undefined;
+      if (!node || pageRef || url.searchParams.has("nodes") || !isDocumentId(docId) || !isNodeIdParam(node) || (!preflight && !revision) || (revision !== undefined && !/^[\w.:-]{1,64}$/.test(revision))) {
+        return json(res, 400, { ok: false, error: "El paquete React necesita docId, una sola capa (node) y, para descargar, la revisión revisada." });
+      }
+      try {
+        const pkg = await reactPackageFor(store, docId, node, preflight ? undefined : revision);
+        if (preflight) return json(res, 200, { ok: true, preflight: reactPackagePreflight(pkg) });
+        const zip = zipPackage(pkg);
+        res.writeHead(200, { "content-type": "application/zip", "content-disposition": `attachment; filename="${pkg.fileName}"`, "cache-control": "no-store", "X-Jav-Revision": pkg.manifest.document.revision });
+        return res.end(zip);
+      } catch (err) {
+        const message = errorMessage(err);
+        return json(res, message === STALE_PACKAGE ? 409 : 400, { ok: false, error: message });
+      }
+    }
     if (format === "site") {
       if (!node || pageRef || url.searchParams.has("nodes") || !url.searchParams.get("docId")) {
         return json(res, 400, { ok: false, error: "El sitio necesita docId y un único frame raíz (node)." });

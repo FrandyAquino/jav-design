@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { assessExport, EXPORT_ASSESS_MAX_NODES, EXPORT_CAPABILITIES, EXPORT_FEATURES, EXPORT_OUTPUTS } from "../../../src/core/export/capabilities.ts";
 import { exportCode } from "../../../src/core/export/code.ts";
+import { buildReactPackage } from "../../../src/core/export/reactPackage.ts";
 import { exportPrototypeHtml } from "../../../src/core/export/prototypeHtml.ts";
 import { siteBody } from "../../../src/core/export/site.ts";
 import { blankDocument } from "../../../src/core/library/starter.ts";
@@ -29,6 +30,9 @@ function everything(): JavDocument {
 
 const outputs = (doc: JavDocument): Record<string, string> => ({
   react: ((r) => `${r.code}\n${r.css ?? ""}`)(exportCode(doc, { ids: ["screen"] }, "react-tailwind", { fullDocument: true })),
+  // El paquete sin README ni manifiesto: esos repiten las notas del catálogo, no lo que exporta el generador.
+  "react-package": buildReactPackage(doc, "screen", { docId: "d", revision: "1" }).files
+    .filter((f) => typeof f.data === "string" && !/README|jav-package/.test(f.path)).map((f) => f.data).join("\n"),
   html: exportCode(doc, { ids: ["screen"] }, "html-css", { fullDocument: true }).code,
   "prototype-html": exportPrototypeHtml(doc, "screen").html,
   site: siteBody(doc, "screen", () => null),

@@ -1,3 +1,4 @@
+import { emittedFontFamilies, mapThemeImage, withSrcLayer } from "../render/srcMapper.ts";
 import { tableMarkup } from "./table.ts";
 import { pathTextHtml, PATH_TEXT_COMPONENT } from "./pathText.ts";
 import { projectChart, chartSvg } from "../render/chart.ts";
@@ -229,7 +230,8 @@ function literalCss(v: Variable, kind: TokenKind, value: VariableValue | undefin
 function cssValue(doc: JavDocument, name: string, v: Variable, raw: VariableValue, modes: ThemeModes): string {
   const kind = tokenKind(doc, name);
   const target = aliasTarget(raw);
-  if (target === null) return literalCss(v, kind, raw);
+  // Paquete React (U1): el colector decide qué texto de variable emite el tema (sin colector, el mismo valor).
+  if (target === null) return literalCss(v, kind, v.type === "string" && typeof raw === "string" ? mapThemeImage(name, raw) : raw);
   const dest = Object.hasOwn(doc.variables, target) ? doc.variables[target] : undefined;
   const resolved = resolveVariable(doc, target, modes);
   if (!dest || dest.type !== v.type || resolved.problem) return literalCss(v, kind, undefined);
@@ -392,7 +394,8 @@ export function themeCss(doc: JavDocument): string {
   const google = documentGoogleHref(doc);
   if (google) header += `${header.endsWith(".") ? "" : "."} Fuentes de Google: añade <link rel="stylesheet" href="${google}"> en index.html`;
   // Fuentes propias en `data:` (un @font-face vale en cualquier posición de la hoja).
-  const faces = fontFaceCss(doc);
+  // Paquete React (U1): solo las caras de las familias emitidas; sin colector, todas (el .tsx suelto no cambia).
+  const faces = fontFaceCss(doc, emittedFontFamilies());
   let css = `${header} */\n${faces.length ? `${faces.join("\n")}\n` : ""}@theme {\n${theme.join("\n")}\n}\n`;
   if (root.length) css += `\n:root {\n${root.join("\n")}\n}\n`;
 
@@ -1135,7 +1138,12 @@ class Generator {
    * JSX de un nodo. `modes` son los modos heredados; `from`, contra qué se comparan para marcar el tema
    * (en la raíz exportada, los predeterminados; en el resto, los heredados).
    */
-  node(
+  /** Capa en emisión para el colector de recursos del paquete (sin colector no hace nada). */
+  node(...args: Parameters<Generator["emitNode"]>): string {
+    return withSrcLayer(args[0].id, () => this.emitNode(...args));
+  }
+
+  emitNode(
     node: JavNode,
     ctx: Context,
     indent: string,

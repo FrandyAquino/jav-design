@@ -240,3 +240,43 @@ BrowserintegradoU10 sesión7562exit0,2estadoslight/darknarrow sinerrors/failures
 U1 mergehead66599899cae94cc68bec62ba22cab3013eb7e103 padres8bbab24/ccfd13d2, pushsinforce. Únicoconflicto ui-shots imports/registro: conserva statesReactPackage ystatesImportReceipt. Docs/AGENTS automáticos conservados según autor. Gates987focalizadas/ceroomisiones/types/lint163/build/consumer/browser5estados pasan, gzip668468. Revisiónindependiente merge/fullfinaldiff en curso; nueva suiteencola trasU6. Suite6654previa pertenece a8bbab24, no amergehead.
 
 U6 sesión16114 recogidaexit1:6634total/6633pass/1fail/0skip242,13s exact7836a58f. Únicofallo guardiaoverflow.test115 por result.overflow en ResponsiveCompareDialog137/138. Autor autorizado rename coherente métrica nueva sinexcepciones/syntaxbypass ni debilitar guardia, checkoutliberado. U1 merged66599899 suiteexacta limpia/fija iniciada `/tmp/jav-product-14-u1-merged-full.log`, sesión52381; revisiónmerge en curso.
+
+U1 merged66599899 revisiónsinbloqueadores:345focalizadas/typecheck, comparaciónambospadres/remerge-diff,7estadosU1+4U10 conservados, reciboU10 no cambia bytespaquete. PR29 actualizado, suite52381 sigue fija.
+
+U3 PR30 fusionado tras retrymacOS ycinco checksverdes, revisiónclara y6636suite: merge3e550d7c3461c6c8b9fd798fe41dcbb7b6abebeb, head2ca1c353. Padre actualizadofastforward. Validaciónintegrada encola serial; U11 iniciado conOpus desdeeste merge (U10 incluido). DecisiónU11: hasta5requisitos≤240caracteres/idsestables/vínculosopcionales; texto inerte editable, aceptaciónhumana privada editor-only vinculadaa revisión/requisitos, nunca inferida de comparaciónframe ni editable poragente. U14 despuésU11; U9últimosolo.
+
+U1 merged66599899 sesión52381 recogida exit0: 6709/6709 pruebas, cero fallos/omisiones/cancelaciones, 219,48s; `/tmp/jav-product-14-u1-merged-full.log`. PR29 mergeable, CI todavía pendiente; no fusionado.
+
+U6 final6174631016f0bdb92193871e20de0efe61e71c74 renombra métrica overflowFindings/local outside sin alterar guardias. Revisión independiente sin bloqueadores, 43 focalizadas y typecheck pasan. Autor49 focalizadas/gates/browser, gzip666352. Suite final serial iniciada con checkout fijo, `/tmp/jav-product-14-u6-final-{build,full}.log`.
+
+U6 sesión7763 exit0: 6634/6634, cero fallos/omisiones/cancelaciones,222,92s exact61746310; `/tmp/jav-product-14-u6-final-full.log`. CI aún pendiente, no fusionado.
+
+Integración postU3 a3ab49c3: build/typecheck/lint163/bundle668226 aprobados, logs `/tmp/jav-product-14-post-u3-*`; suite completa pendiente. U1 cinco checks verdes, PR29 fusionado merge2d21ef00 tras revisión y6709pruebas. Captura final dark-narrow de `.factory/shots/u1m/` inspeccionada: disclosures y descarga legibles. U12 iniciado conOpus desde2d21ef00, contrato separado button/link y controles heading/landmark/alt existentes.
+
+Integración e37a277a sesión82859 exit1:6730total/6729pass/1fail/0skip262,51s (`/tmp/jav-product-14-post-u1-full.log`). Único fallo desktopBridge.test499 tokenTtlMs60, respuesta401 al token nuevo. Test e implementación idénticos al base534483e1; aislado18/18 pasa en595,72ms (`/tmp/jav-product-14-post-u1-bridge-isolated.log`). No se modifica prueba/plazo ni se declara suite aprobada. Build/types/lint163/bundle668746 pasaron.
+
+U11 f3f6b060 PR34 draft:288focalizadas y13browser reportados, captura histórico/huérfano oscuroestrecho inspeccionada. Revisión independiente30focalizadas/types encuentra tres P2: freshness tras refresh fallido, remap addVariantOps, retirada humana individual ausente. Opus corrige los tres; no merge.
+
+U6 PR31 fusionado con cinco checks verdes, reviewclara y6634suite exact61746310; merge36453478. Integración completa se repetirá sin cambios a tests ni presupuestos.
+
+Integración e4321dbb sesión75533 exit0:6749/6749, cero fallos/omisiones/cancelaciones,252,46s. Build/types/lint163/bundle668755 aprobados (`/tmp/jav-product-14-post-u6-*`); no cambios a tests/plazos tras fallo anterior.
+
+U11 correcciones7802ed4dad3e0d0696fca442cdd7e41bdf17f689: freshness ligado al snapshot, remap variantes, retirada humana currentcheck. Autor629focalizadas/25browser/gates; captura refreshfallido inspeccionada. PR34 actualizado; revisor nuevo y suitefinal en curso. U10 seguimiento pequeño enOpus comprueba contrato frame-only de importReceipt en update/equivalentes; no tocar UI ni ampliar alcance.
+
+U11 revisión7802ed4 detecta P1 adicional: cambio privado entreventanas + refreshfallido vuelve aceptaciónretirada vigente porque snapshotigual; lecturas/mutaciones debencompartir orden. Autor planifica generacióneinvalidación común. Suite7802ed4 sesión24382 exit0:6707/6707, ceroomisiones/fallos/cancelaciones248,66s (`/tmp/jav-product-14-u11-release-full.log`); checkout liberado parafix, no merge.
+
+U10 followup fef77ea8c7bb548ca1b1234c2239f7cc1c576a66 confirma/fija update importReceipt en noframe usando validación compartida existente. PR35 draft, 895focalizadas/types/lint163/build/bundle delautor; reviewerestático sinbloqueadores, runtime noarranca por depsfaltantes. Sin UI nueva. Suiteparent exacthead iniciada `/tmp/jav-product-14-u10-followup-{build,full}.log`, checkout fijo.
+
+U12 inicial2c7a574c3650bada1b0c5387e22737f8093159bb PR36 draft, autor460focalizadas/browser/gates, gzip668927. Bloqueos conocidos devueltos antesreview: raízcomponentReact ignora semantic; fallbackalt infiere nombrecapa. Decisión: conservar semánticaexplícita enraíces y eliminar fallbacknombre, undefined noesdecorativoexplícito, tests actualizan contrato sin debilitación. Autor reportó pushorigin(upstream) rechazado403 sin escritura; reiterada prohibiciónabsoluta y URLfork explícita. No se oculta incidente.
+
+U10followup fef77ea8 sesión97767 recogidaexit0:6750/6750, ceroomisiones/fallos/cancelaciones292,49s (`/tmp/jav-product-14-u10-followup-full.log`). PR35 mergeable, reviewestática sinbloqueadores; cinco checks aúnnoverdes (3pass/1pending), nofusionado.
+
+U11 ebd0963a891f67224e723df45d1c895379343108 incorpora generacióndeestado privado y ordenúnico lectura/mutación. Autor242focalizadas/36browser×3 corridas/gates; screenshot retiradaajena+refreshfallido inspeccionado. Revisorfresh en curso y suiteexacthead fija `/tmp/jav-product-14-u11-final-*`.
+
+U12 corrección4f2be2b añade semánticaraíces y elimina nombrescomoalt, pero alteró fixturelegacy congelado. Padre devuelve: restaurarfixtureexacto y conservar serializaciónlegacy altvacío sin nombre; unset sigue distinto enmodelo/UI conadvertencia, no decisiónaccesibleverificada. Corrige decisiónanterior delpadre sobre atributoausente para no violar fixtureinmutable; no merge/review hasta nuevohead.
+
+U11 ebd0963 revisor independiente sinbloqueadores en diffcompleto/fixfinal,53focalizadas/typecheck/diffcheck pasan. Padre vio captura de retiradaprivada y browserautor36×3; suite84762 siguefija. PR34 checks1pass3pending, nofusionado.
+
+U10 followup PR35 fusionado concinco checksverdes, reviewestática clara y6750suite exactfef77ea8; mergebd9dfc90. Padre actualizadofastforward, integraciónfinal conU11 pendiente.
+
+U12 b152ab54dd6b4e7053131ca71249ed3923ac8532 restaura fixturelegacy byteidénticoalbase (padre diffvacío confirmado), preserva altvacío legado sininferirnombre y distinguemodelo/UI unset/decorativa; raíces/props/variantes semánticas incluidas. Autor474focalizadas/types/lint163/build/bundle668949/consumercompile/4browser. Padre inspecciona darknarrowwarning. PR36 actualizado; revisiónfresh en curso, suiteencola trasU11.
