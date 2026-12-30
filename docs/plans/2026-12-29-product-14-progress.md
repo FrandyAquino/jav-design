@@ -252,3 +252,9 @@ U6 final6174631016f0bdb92193871e20de0efe61e71c74 renombra métrica overflowFindi
 U6 sesión7763 exit0: 6634/6634, cero fallos/omisiones/cancelaciones,222,92s exact61746310; `/tmp/jav-product-14-u6-final-full.log`. CI aún pendiente, no fusionado.
 
 Integración postU3 a3ab49c3: build/typecheck/lint163/bundle668226 aprobados, logs `/tmp/jav-product-14-post-u3-*`; suite completa pendiente. U1 cinco checks verdes, PR29 fusionado merge2d21ef00 tras revisión y6709pruebas. Captura final dark-narrow de `.factory/shots/u1m/` inspeccionada: disclosures y descarga legibles. U12 iniciado conOpus desde2d21ef00, contrato separado button/link y controles heading/landmark/alt existentes.
+
+Integración e37a277a sesión82859 exit1:6730total/6729pass/1fail/0skip262,51s (`/tmp/jav-product-14-post-u1-full.log`). Único fallo desktopBridge.test499 tokenTtlMs60, respuesta401 al token nuevo. Test e implementación idénticos al base534483e1; aislado18/18 pasa en595,72ms (`/tmp/jav-product-14-post-u1-bridge-isolated.log`). No se modifica prueba/plazo ni se declara suite aprobada. Build/types/lint163/bundle668746 pasaron.
+
+U11 f3f6b060 PR34 draft:288focalizadas y13browser reportados, captura histórico/huérfano oscuroestrecho inspeccionada. Revisión independiente30focalizadas/types encuentra tres P2: freshness tras refresh fallido, remap addVariantOps, retirada humana individual ausente. Opus corrige los tres; no merge.
+
+U6 PR31 fusionado con cinco checks verdes, reviewclara y6634suite exact61746310; merge36453478. Integración completa se repetirá sin cambios a tests ni presupuestos.
