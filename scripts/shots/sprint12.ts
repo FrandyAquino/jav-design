@@ -232,6 +232,19 @@ export function statesSprint12(ctx: S8Ctx): Record<string, S8State> {
       await shotAs(p, "s12-scenarios-stale");
       await p.clickText("Usar el texto actual como base");
       await until(p, () => p.eval<boolean>(`!!document.querySelector('[data-scenario-status="ready"]')`));
+      // Grupo de escenarios con flechas: el foco y la vista previa se mueven juntos.
+      await p.eval(`document.querySelector('[aria-label="Escenario en vista previa"] [role=radio][tabindex="0"]').focus()`);
+      await p.key("Home", "Home", 36); await p.wait(120);
+      expect(name, await p.eval<boolean>(`document.activeElement?.textContent==="Original"&&!document.querySelector('[data-scenario-preview]')`), "Inicio enfoca «Original» y libera la vista previa");
+      await p.key("ArrowRight", "ArrowRight", 39); await p.wait(150);
+      expect(name, await p.eval<boolean>(`document.activeElement?.getAttribute("aria-checked")==="true"&&document.activeElement?.textContent==="Largo"&&!!document.querySelector('[data-scenario-preview]')`), "flecha derecha elige y enfoca el escenario");
+      // Texto movido a otra raíz de la misma página: el escenario se bloquea y no envía nada.
+      await rpc("batch", { docId, ops: [{ op: "insert", node: { id: "s12-other", type: "frame", name: "Otra raíz", x: 800, width: 200, height: 100 } }, { op: "move", id: "s12-title", parent: "s12-other" }] });
+      await until(p, () => p.eval<boolean>(`!!document.querySelector('[data-scenario-status="stale"]')`));
+      expect(name, await p.eval<boolean>(`[...document.querySelectorAll('button')].find(b=>b.textContent==="Aplicar al documento")?.disabled===true`) && await p.eval<number>("window.__u8Ops") === 0, "un texto movido a otra raíz bloquea aplicar sin ops");
+      await shotAs(p, "s12-scenarios-moved");
+      await rpc("batch", { docId, ops: [{ op: "move", id: "s12-title", parent: "s12-frame", index: 0 }, { op: "delete", id: "s12-other" }] });
+      await until(p, () => p.eval<boolean>(`!!document.querySelector('[data-scenario-status="ready"]')`));
       // Teclado: Volver al original con Enter, y Aplicar con Enter.
       await p.eval(`[...document.querySelectorAll('button')].find(b=>b.textContent==="Volver al original").focus()`); await enter(p); await p.wait(150);
       expect(name, await p.eval<boolean>(`!document.querySelector('[data-scenario-preview]')`), "volver al original con teclado libera la vista previa");
@@ -250,6 +263,17 @@ export function statesSprint12(ctx: S8Ctx): Record<string, S8State> {
       await p.click('[aria-label="Canvas de diseño"]'); await p.keyMod("z", "KeyZ", 90, 4);
       await until(p, async () => (await texts())[0] === "Café de la casa", 8000);
       expect(name, (await texts())[1] === "Cambio ajeno", "un solo ⌘Z devuelve todos los textos al estado previo");
+      // Cambiar de documento con la vista previa abierta cierra el panel y la libera sin enviar ops.
+      await p.reload(); await p.wait(400); await p.tab("Diseño"); await p.click('[data-layer-id="s12-frame"]');
+      await open(p, "Escenarios"); await until(p, () => p.eval<boolean>(`!!document.querySelector('#scenarios-title')`));
+      await p.eval(`document.querySelector('[aria-label="Escenario en vista previa"] [role=radio]:not(:first-child)').click()`);
+      await until(p, () => p.eval<boolean>(`!!document.querySelector('[data-scenario-preview]')`));
+      await p.eval(`(()=>{window.__u8Ops=0;const send=WebSocket.prototype.send;window.__u8Send=send;WebSocket.prototype.send=function(d){if(String(d).includes('"type":"ops"'))window.__u8Ops++;return send.call(this,d);};})()`);
+      const other = await rpc<{ id: string }>("createDocument", { name: "U8 otro documento", template: "blank" });
+      await rpc("openDocument", { id: other.id });
+      await until(p, () => p.eval<boolean>(`!document.querySelector("[aria-labelledby=creative-title]")&&!document.querySelector('[data-scenario-preview]')`), 10000);
+      expect(name, await p.eval<number>("window.__u8Ops") === 0, "cambiar de documento libera la vista previa sin ops");
+      await p.eval(`WebSocket.prototype.send=window.__u8Send`);
     } },
     "s12-creative": { about: "Auditoría sin mutación, dibujo real, formatos editables y guía persistida", timeout: 120000, run: async p => {
       const name = "s12-creative", docId = await seed(p); await open(p, "Auditoría");

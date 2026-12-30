@@ -1,11 +1,13 @@
 import type { JavDocument, JavNode } from "../model/types.ts";
 import type { Op } from "../operations/ops.ts";
 import { RESERVED_KEYS } from "../model/safe.ts";
+import { MAX_OPS_PER_BATCH } from "../operations/limits.ts";
 
 /**
  * Escenarios de contenido locales (U8): mapas acotados id de texto → texto plano sobre una raíz. Viven en las
  * preferencias del navegador, nunca en el `.jav`: previsualizar no toca el documento y aplicar es un lote de `update`
- * con `expectedText`, que el servidor vuelve a comprobar bajo su candado (todo o nada, un deshacer).
+ * con `expectedText` y `expectedScope`, que el servidor vuelve a comprobar bajo su candado (todo o nada, un deshacer).
+ * Los textos se guardan exactos: lo que no cumple `validText` se rechaza al crear o editar, nunca se recorta.
  */
 export type ScenarioPreset = "normal" | "long" | "empty" | "error";
 export interface ContentScenario {
@@ -27,18 +29,19 @@ export type ScenarioStatus =
   | { kind: "stale"; changed: string[]; missing: string[] };
 
 export const MAX_SCENARIOS = 12;
-export const MAX_TARGETS = 200;
+/** Un escenario entero cabe en un lote: nunca se reparte en varios commits. */
+export const MAX_TARGETS = MAX_OPS_PER_BATCH;
 export const MAX_TEXT = 2000;
 export const MAX_NAME = 60;
 export const MAX_ROOTS = 40;
 export const MAX_STORE_CHARS = 512 * 1024;
 
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
-// Controles (salvo salto de línea y tabulador) y marcas bidireccionales que pueden disfrazar el texto.
-const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+// Controles (salvo tabulador, salto y retorno de carro) y marcas bidireccionales que pueden disfrazar el texto.
+const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
 
-export const cleanText = (value: string): string => value.replace(CONTROL, "").slice(0, MAX_TEXT);
-export const cleanName = (value: string): string => cleanText(value).replace(/\s+/g, " ").trim().slice(0, MAX_NAME);
+export const validText = (value: unknown): value is string => typeof value === "string" && value.length <= MAX_TEXT && !CONTROL.test(value);
+export const cleanName = (value: string): string => value.replace(new RegExp(CONTROL.source, "g"), "").replace(/\s+/g, " ").trim().slice(0, MAX_NAME);
 export const emptyStore = (): ScenarioStore => ({ v: 1, roots: {} });
 const keyOf = (docId: string, rootId: string) => `${docId}\u0000${rootId}`;
 
@@ -47,41 +50,56 @@ function rootOf(doc: JavDocument, rootId: string): JavNode | null {
   return null;
 }
 
-/** Textos propios de la raíz en orden visual del árbol. No entra en instancias: sus textos son del componente. */
-export function textTargets(doc: JavDocument, rootId: string): TextTarget[] | null {
-  const root = rootOf(doc, rootId);
-  if (!root) return null;
-  const out: TextTarget[] = [];
+export interface RootScope { page: string; targets: TextTarget[]; skipped: number; tooMany: boolean }
+
+/**
+ * Textos propios de la raíz en orden del árbol. No entra en instancias (sus textos son del componente): las cuenta
+ * en `skipped` para avisar. Con más de `MAX_TARGETS` textos la raíz no admite escenarios (`tooMany`).
+ */
+export function scopeOf(doc: JavDocument, rootId: string): RootScope | null {
+  const page = doc.pages.find(p => p.children.some(n => n.id === rootId));
+  const root = page && rootOf(doc, rootId);
+  if (!page || !root) return null;
+  const targets: TextTarget[] = [];
+  let skipped = 0, total = 0;
   const visit = (nodes: JavNode[] | undefined) => {
     for (const n of nodes ?? []) {
-      if (out.length >= MAX_TARGETS) return;
-      if (n.type === "text" && ID.test(n.id)) out.push({ id: n.id, name: n.name ?? n.id, text: n.text ?? "" });
-      if (n.type !== "instance") visit(n.children);
+      if (n.type === "instance") { skipped++; continue; }
+      if (n.type === "text") { total++; if (targets.length < MAX_TARGETS && ID.test(n.id)) targets.push({ id: n.id, name: n.name ?? n.id, text: n.text ?? "" }); }
+      visit(n.children);
     }
   };
   visit(root.children);
-  return out;
+  return { page: page.id, targets, skipped, tooMany: total > MAX_TARGETS };
 }
+
+export const textTargets = (doc: JavDocument, rootId: string): TextTarget[] | null => scopeOf(doc, rootId)?.targets ?? null;
 
 export function presetText(preset: ScenarioPreset, original: string): string {
   if (preset === "empty") return "";
   if (preset === "error") return "Error: no se pudo cargar el contenido.";
   if (preset === "long") {
     const base = original.trim() || "Texto de ejemplo";
-    return cleanText(Array.from({ length: 4 }, () => base).join(" "));
+    // Por puntos de código: cortar por unidades UTF-16 podría dejar medio emoji.
+    return Array.from(Array.from({ length: 4 }, () => base).join(" ")).reduce((out, ch) => out.length + ch.length <= MAX_TEXT ? out + ch : out, "");
   }
-  return cleanText(original);
+  return original;
 }
 
 const PRESET_NAMES: Record<ScenarioPreset, string> = { normal: "Normal", long: "Largo", empty: "Vacío", error: "Error" };
 export const presetName = (preset: ScenarioPreset) => PRESET_NAMES[preset];
 
-export function createScenario(doc: JavDocument, rootId: string, name: string, preset: ScenarioPreset, origin: string | null = null, id = randomId()): ContentScenario | null {
-  const targets = textTargets(doc, rootId);
-  if (!targets || !targets.length) return null;
+/** Crea o explica por qué no: lo que se crea vuelve idéntico al releerlo de las preferencias. */
+export function createScenario(doc: JavDocument, rootId: string, name: string, preset: ScenarioPreset, origin: string | null = null, id = randomId()): { scenario: ContentScenario } | { error: string } {
+  const scope = scopeOf(doc, rootId);
+  if (!scope) return { error: "La raíz ya no existe." };
+  if (scope.tooMany) return { error: `Esta raíz tiene más de ${MAX_TARGETS} textos y no cabe en un solo paso. Crea escenarios sobre una raíz más pequeña.` };
+  if (!scope.targets.length) return { error: "Esta raíz no tiene textos propios que variar." };
+  const bad = scope.targets.filter(t => !validText(t.text) || !validText(presetText(preset, t.text)));
+  if (bad.length) return { error: `No se admiten textos de más de ${MAX_TEXT} caracteres ni con caracteres de control: ${bad.slice(0, 3).map(t => `«${cleanName(t.name)}»`).join(", ")}.` };
   const baseline: Record<string, string> = {}, texts: Record<string, string> = {};
-  for (const t of targets) { baseline[t.id] = t.text; texts[t.id] = presetText(preset, t.text); }
-  return { id, name: cleanName(name) || presetName(preset), baseline, texts, origin, createdAt: Date.now() };
+  for (const t of scope.targets) { baseline[t.id] = t.text; texts[t.id] = presetText(preset, t.text); }
+  return { scenario: { id, name: cleanName(name) || presetName(preset), baseline, texts, origin: origin && origin.length <= 200 ? origin : null, createdAt: Date.now() } };
 }
 
 function randomId(): string {
@@ -122,13 +140,15 @@ export function scenarioStatus(doc: JavDocument, rootId: string, scenario: Conte
 
 /** Ops del lote de aplicar, o null si el escenario no está vigente o no cambia nada. */
 export function applyScenarioOps(doc: JavDocument, rootId: string, scenario: ContentScenario): Op[] | null {
-  if (scenarioStatus(doc, rootId, scenario).kind !== "ready") return null;
+  const scope = scopeOf(doc, rootId);
+  if (!scope || scope.tooMany || scenarioStatus(doc, rootId, scenario).kind !== "ready") return null;
   const ops: Op[] = [];
   for (const [id, before] of Object.entries(scenario.baseline)) {
-    const text = cleanText(scenario.texts[id] ?? before);
-    if (text !== before) ops.push({ op: "update", id, props: { text }, expectedText: JSON.stringify(before) });
+    const text = scenario.texts[id] ?? before;
+    if (!validText(text)) return null;
+    if (text !== before) ops.push({ op: "update", id, props: { text }, expectedText: JSON.stringify(before), expectedScope: { page: scope.page, root: rootId } });
   }
-  return ops.length ? ops : null;
+  return ops.length && ops.length <= MAX_OPS_PER_BATCH ? ops : null;
 }
 
 export function scenariosFor(store: ScenarioStore, docId: string, rootId: string): ContentScenario[] {
@@ -157,13 +177,13 @@ export const forgetRoot = (store: ScenarioStore, docId: string, rootId: string):
   return { v: 1, roots: rest };
 };
 
-const isText = (v: unknown): v is string => typeof v === "string" && v.length <= MAX_TEXT;
 function textMap(value: unknown): Record<string, string> | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const entries = Object.entries(value as Record<string, unknown>);
   if (!entries.length || entries.length > MAX_TARGETS) return null;
   const out: Record<string, string> = {};
-  for (const [k, v] of entries) { if (!ID.test(k) || RESERVED_KEYS.has(k) || !isText(v)) return null; out[k] = cleanText(v); }
+  // Exacto o nada: el mismo criterio que al crear, sin normalizar (un CRLF sigue siendo CRLF).
+  for (const [k, v] of entries) { if (!ID.test(k) || RESERVED_KEYS.has(k) || !validText(v)) return null; out[k] = v; }
   return out;
 }
 function parseScenario(value: unknown): ContentScenario | null {
@@ -173,7 +193,7 @@ function parseScenario(value: unknown): ContentScenario | null {
   if (typeof v.id !== "string" || !ID.test(v.id) || typeof v.name !== "string" || !baseline || !texts) return null;
   if (Object.keys(texts).some(k => !Object.hasOwn(baseline, k))) return null;
   const name = cleanName(v.name);
-  if (!name) return null;
+  if (!name || name !== v.name) return null;
   const origin = typeof v.origin === "string" && v.origin.length <= 200 ? v.origin : null;
   return { id: v.id, name, baseline, texts, origin, createdAt: typeof v.createdAt === "number" && Number.isFinite(v.createdAt) ? v.createdAt : 0 };
 }
