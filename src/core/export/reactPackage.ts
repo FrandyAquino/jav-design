@@ -25,8 +25,8 @@ export const REACT_PACKAGE_MAX_BYTES = 24 * 1024 * 1024;
 export const REACT_PACKAGE_MAX_MISSING = 50;
 /** Nodos recorridos como máximo al inventariar las referencias alcanzables. */
 const INVENTORY_MAX_NODES = 20_000;
-/** PNG transparente de 1×1: sustituye cada imagen que no se incluye (nunca `src` vacío, que pediría la página). */
-const PLACEHOLDER_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+/** PNG RGBA de 1×1 con alfa 0 (comprobado decodificando en las pruebas): sustituye cada imagen que no se incluye (nunca `src` vacío, que pediría la página). */
+const PLACEHOLDER_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=";
 const PLACEHOLDER_FILE = "public/assets/jav-sin-recurso.png";
 
 /** Versiones verificadas con `scripts/check-react-export.ts` (compilación real sin red con el node_modules del repo). */
@@ -179,17 +179,87 @@ function categoryOf(src: string): MissingCategory {
   if (/^[a-z][a-z0-9+.-]*:/i.test(src)) return /^file:/i.test(src) ? "local" : "other";
   return "local";
 }
-/** Texto de variable que parece una dirección: con esquema (salvo imágenes `data:`) o `//`. */
-const looksLikeUrl = (s: string) => /^[a-z][a-z0-9+.-]*:/i.test(s) && !isLocalImage(s) || s.includes("//");
+const aliasOf = (x: unknown) => (typeof x === "string" && x.startsWith("$") ? x.slice(1) : null);
 
 /**
- * Copia del documento sin destinos de enlace ni recursos que el paquete no puede incluir (KTD8 · U1): todo `src` que no
- * sea una imagen `data:` pasa al marcador transparente y todo `href` se omite, en todas las páginas (el tema completo
- * también sale del documento entero). Las variables de texto con aspecto de dirección se vacían. Devuelve, por id de
- * capa, la categoría de lo sustituido; se informa después solo lo alcanzable desde la raíz.
+ * Valores finales posibles de `$name` en cualquier modo, siguiendo alias como `resolveVariable` (máx. 8 saltos,
+ * sin ciclos, mismo tipo). `null` si la variable falta o la cadena está rota en algún modo.
  */
-function withoutExternalRefs(doc: JavDocument): { doc: JavDocument; byLayer: Map<string, MissingCategory>; variables: string[] } {
+function variableCandidates(vars: JavDocument["variables"], name: string): { values: string[]; chain: Set<string> } | null {
+  const values: string[] = [], chain = new Set<string>();
+  const visit = (n: string, path: string[], type: string | undefined): boolean => {
+    if (path.includes(n) || path.length > 8 || !Object.hasOwn(vars, n)) return false;
+    const v = vars[n]!;
+    if (type !== undefined && v.type !== type) return false;
+    chain.add(n);
+    for (const raw of [v.value, ...Object.values(v.values ?? {})]) {
+      const target = aliasOf(raw);
+      if (target !== null) { if (!visit(target, [...path, n], v.type)) return false; }
+      else if (typeof raw === "string") values.push(raw);
+      else return false;
+    }
+    return true;
+  };
+  return visit(name, [], undefined) ? { values, chain } : null;
+}
+
+/**
+ * Variables alcanzadas desde un uso que NO es `src` (texto, color, cualquier otra propiedad) y las que estas
+ * referencian por alias: conservan su valor tal cual aunque una imagen también las use.
+ */
+function nonResourceVariables(doc: JavDocument): Set<string> {
+  const direct = new Set<string>();
+  const scan = (value: unknown, key: string, depth: number) => {
+    if (depth > 256) return;
+    if (typeof value === "string") { const n = aliasOf(value); if (n !== null && key !== "src") direct.add(n); return; }
+    if (value === null || typeof value !== "object") return;
+    if (Array.isArray(value)) { for (const v of value) scan(v, key, depth + 1); return; }
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) scan(v, k, depth + 1);
+  };
+  for (const p of doc.pages) scan(p.children, "children", 0);
+  const out = new Set<string>(), stack = [...direct];
+  while (stack.length) {
+    const n = stack.pop()!;
+    if (out.has(n) || !Object.hasOwn(doc.variables, n)) continue;
+    out.add(n);
+    const v = doc.variables[n]!;
+    for (const raw of [v.value, ...Object.values(v.values ?? {})]) { const t = aliasOf(raw); if (t !== null) stack.push(t); }
+  }
+  return out;
+}
+
+/**
+ * Copia del documento sin destinos de enlace ni recursos que el paquete no puede incluir (KTD8 · U1), en todas las
+ * páginas (el tema completo también sale del documento entero):
+ * - todo `href` se omite;
+ * - un `src` literal que no es imagen `data:` pasa al marcador transparente;
+ * - un `src` `$variable` se resuelve en todos sus modos y alias: si todo es `data:`, se conserva; si no, y la
+ *   variable solo se usa como imagen, se sustituyen en ella los valores no locales; si también se usa como texto, su
+ *   valor (dato del documento) se conserva y es la capa la que recibe el marcador, con un aviso;
+ * - una variable que falta, rota o con ciclos en un `src` también da el marcador.
+ * Las variables que nadie usa como imagen no se tocan: su texto es contenido del documento.
+ * Devuelve, por id de capa, la categoría de lo sustituido; se informa después solo lo alcanzable desde la raíz.
+ */
+function withoutExternalRefs(doc: JavDocument): { doc: JavDocument; byLayer: Map<string, MissingCategory>; warnings: string[] } {
   const byLayer = new Map<string, MissingCategory>();
+  const textUsed = nonResourceVariables(doc);
+  const sanitize = new Set<string>(), mixed = new Set<string>();
+  const mark = (layer: string, category: MissingCategory) => { if (!byLayer.has(layer)) byLayer.set(layer, category); };
+  const resolveSrc = (src: string, layer: string): string => {
+    const name = aliasOf(src);
+    if (name === null) {
+      if (isLocalImage(src)) return src;
+      mark(layer, categoryOf(src));
+      return PLACEHOLDER_PNG;
+    }
+    const found = variableCandidates(doc.variables, name);
+    if (!found) { mark(layer, "other"); return PLACEHOLDER_PNG; }
+    if (found.values.every(isLocalImage)) return src;
+    mark(layer, "variable");
+    if ([...found.chain].some((n) => textUsed.has(n))) { mixed.add(name); return PLACEHOLDER_PNG; }
+    for (const n of found.chain) sanitize.add(n);
+    return src;
+  };
   const copy = (value: unknown, layer: string, depth: number): unknown => {
     if (depth > 256 || value === null || typeof value !== "object") return value;
     if (Array.isArray(value)) return value.map((v) => copy(v, layer, depth + 1));
@@ -198,27 +268,19 @@ function withoutExternalRefs(doc: JavDocument): { doc: JavDocument; byLayer: Map
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(obj)) {
       if (k === "href") continue;
-      if (k === "src" && typeof v === "string" && !isLocalImage(v)) {
-        if (!byLayer.has(own)) byLayer.set(own, categoryOf(v));
-        out[k] = PLACEHOLDER_PNG;
-        continue;
-      }
-      out[k] = copy(v, own, depth + 1);
+      out[k] = k === "src" && typeof v === "string" ? resolveSrc(v, own) : copy(v, own, depth + 1);
     }
     return out;
   };
-  const variables: string[] = [];
-  const vars: JavDocument["variables"] = {};
-  for (const [name, v] of Object.entries(doc.variables)) {
-    if (v.type !== "string") { vars[name] = v; continue; }
-    let hit = false;
-    const clean = (x: unknown) => (typeof x === "string" && looksLikeUrl(x) ? ((hit = true), "") : x);
-    const values = v.values ? Object.fromEntries(Object.entries(v.values).map(([m, x]) => [m, clean(x)])) : undefined;
-    vars[name] = { ...v, value: clean(v.value) as typeof v.value, ...(values ? { values: values as typeof v.values } : {}) };
-    if (hit) variables.push(name);
-  }
   const pages = doc.pages.map((p) => ({ ...p, children: copy(p.children, "", 0) as JavNode[] }));
-  return { doc: { ...doc, pages, variables: vars }, byLayer, variables: variables.sort() };
+  const vars: JavDocument["variables"] = {};
+  const clean = <T>(x: T): T => (typeof x === "string" && aliasOf(x) === null && !isLocalImage(x) ? (PLACEHOLDER_PNG as T) : x);
+  for (const [name, v] of Object.entries(doc.variables)) {
+    if (!sanitize.has(name)) { vars[name] = v; continue; }
+    vars[name] = { ...v, value: clean(v.value), ...(v.values ? { values: Object.fromEntries(Object.entries(v.values).map(([m, x]) => [m, clean(x)])) as typeof v.values } : {}) };
+  }
+  const warnings = [...mixed].sort().map((n) => `La variable $${n} se usa como imagen y como texto: su valor se conserva en el tema como texto del documento; las imágenes que la usan llevan el marcador transparente.`);
+  return { doc: { ...doc, pages, variables: vars }, byLayer, warnings };
 }
 
 /** Capas alcanzables desde la raíz: su subárbol y, por cada instancia, el del componente (acotado). */
@@ -264,7 +326,7 @@ const MISSING_LABEL: Record<MissingCategory, string> = {
   attachment: "Adjunto no incorporado",
   local: "Ruta local",
   other: "Otra dirección",
-  variable: "Variable de texto con una dirección (vaciada)",
+  variable: "Imagen de una variable con una dirección no incluida",
 };
 
 function readme(m: ReactPackageManifest): string {
@@ -376,12 +438,11 @@ export function buildReactPackage(frozen: JavDocument, rootId: string, identity:
   const devDependencies: Record<string, string> = { ...REACT_PACKAGE_DEV_DEPENDENCIES };
 
   const assessment: ExportAssessment = assessExport(frozen, "react-package", [rootNode]);
-  const warnings = [...exp.warnings];
+  const warnings = [...exp.warnings, ...clean.warnings];
   if (connected) warnings.push("Code Connect: el paquete usa el componente generado; no importa módulos de tu repositorio.");
   const reach = reachableLayers(frozen, rootNode);
   const allMissing: ReactPackageAssets["missing"] = [
     ...[...clean.byLayer].filter(([id]) => reach.ids.has(id)).map(([layer, category]) => ({ category, layer })),
-    ...clean.variables.map((name) => ({ category: "variable" as const, layer: `$${name}` })),
   ];
   const missing = allMissing.slice(0, REACT_PACKAGE_MAX_MISSING);
   const placeholder = usedAssets.some((a) => a.path === PLACEHOLDER_FILE) ? PLACEHOLDER_FILE : null;

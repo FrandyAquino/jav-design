@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { inflateSync } from "node:zlib";
 import { test } from "node:test";
 import { buildReactPackage, isSafePackagePath, reactPackagePreflight, REACT_PACKAGE_MAX_ASSETS, REACT_PACKAGE_MAX_MISSING, ReactPackageError, utf8Length, type ReactPackage } from "../../../src/core/export/reactPackage.ts";
 import { blankDocument } from "../../../src/core/library/starter.ts";
@@ -89,11 +90,16 @@ test("package: no resource or link URL reaches any delivered file; placeholders 
     { id: "blob", type: "image", src: "blob:http://x/1", width: 10, height: 10 },
     { id: "link", type: "text", text: "Ir", href: SECRET_URL },
     { id: "inst", type: "instance", ref: "card", overrides: { "card-img": { src: SECRET_URL } } },
+    { id: "varimg", type: "image", src: "$foto", width: 10, height: 10 },
+    { id: "aliasimg", type: "image", src: "$alias", width: 10, height: 10 },
   ], [
     { id: "card", type: "frame", reusable: true, width: 20, height: 20, children: [{ id: "card-img", type: "image", src: PNG, width: 5, height: 5 }] },
     { id: "unrelated", type: "image", src: SECRET_URL.replace("a.png", "b.png"), width: 5, height: 5 },
   ]);
-  doc.variables["enlace"] = { type: "string", value: SECRET_URL };
+  // Variables usadas SOLO como imagen: su valor remoto se sustituye también en el tema.
+  doc.variables["foto"] = { type: "string", value: SECRET_URL };
+  doc.variables["alias"] = { type: "string", value: "$destino" };
+  doc.variables["destino"] = { type: "string", value: SECRET_URL.replace("a.png", "c.png") };
   const pkg = buildReactPackage(doc, "screen", ID);
   const all = everythingDelivered(pkg);
   for (const leak of LEAKS) assert.ok(!all.includes(leak), `se filtra ${leak}`);
@@ -103,11 +109,71 @@ test("package: no resource or link URL reaches any delivered file; placeholders 
   assert.ok(ph && pkg.files.some((f) => f.path === ph), "marcador transparente incluido");
   assert.ok(tsx.includes(`/${ph!.slice("public/".length)}`));
   const missing = pkg.manifest.assets.missing.map((m) => `${m.category}:${m.layer}`).sort();
-  assert.deepEqual(missing, ["attachment:adj", "local:rel", "other:blob", "remote:fillimg", "remote:inst", "remote:remote", "variable:$enlace"]);
+  assert.deepEqual(missing, ["attachment:adj", "local:rel", "other:blob", "remote:fillimg", "remote:inst", "remote:remote", "variable:aliasimg", "variable:varimg"]);
   assert.equal(pkg.manifest.assets.missingTruncated, false);
   // Los enlaces se omiten y se declaran.
   assert.ok(pkg.manifest.limits.some((l) => l.feature === "hrefs" && l.support === "none"));
   assert.match(textOf(pkg, "README.md"), /Enlaces web de capas/);
+});
+
+const IMG2 = "data:image/png;base64,iVBORw0KGgoAAAAB";
+
+test("package: an image variable resolved to inline data in every mode keeps its file; mixed modes replace only the remote one", () => {
+  const doc = fixture([{ id: "ph", type: "image", name: "Foto", src: "$photo", width: 10, height: 10 }, { id: "mx", type: "image", name: "Mixta", src: "$mixta", width: 10, height: 10 }]);
+  doc.themes = [{ id: "modo", name: "Modo", modes: [{ id: "claro", name: "Claro" }, { id: "oscuro", name: "Oscuro" }] }] as unknown as JavDocument["themes"];
+  doc.variables["photo"] = { type: "string", axis: "modo", value: PNG, values: { oscuro: IMG2 } } as unknown as JavDocument["variables"][string];
+  doc.variables["mixta"] = { type: "string", axis: "modo", value: PNG, values: { oscuro: SECRET_URL } } as unknown as JavDocument["variables"][string];
+  const pkg = buildReactPackage(doc, "screen", ID);
+  const all = everythingDelivered(pkg);
+  for (const leak of LEAKS) assert.ok(!all.includes(leak), `se filtra ${leak}`);
+  const theme = textOf(pkg, pkg.manifest.theme);
+  const tsx = textOf(pkg, "src/PantallaReserva.tsx");
+  const delivered = pkg.files.filter((f) => f.path.startsWith("public/assets/") && f.path !== pkg.manifest.assets.placeholder).map((f) => f.path.slice("public".length));
+  assert.ok(delivered.length >= 2, "las dos imágenes de $photo van como archivos");
+  for (const d of delivered) assert.ok(theme.includes(d) || tsx.includes(d), `${d} se usa`);
+  assert.deepEqual(pkg.manifest.assets.missing, [{ category: "variable", layer: "mx" }]);
+  assert.ok(!pkg.manifest.assets.missing.some((m) => m.layer === "ph"));
+});
+
+test("package: ordinary text variables are delivered unchanged and never reported", () => {
+  const doc = fixture([{ id: "t", type: "text", text: "$horario" }]);
+  doc.variables["horario"] = { type: "string", value: "Horario: 9 a 5" };
+  doc.variables["sep"] = { type: "string", value: "A // B" };
+  doc.variables["web"] = { type: "string", value: "https://example.com/contacto" };
+  const pkg = buildReactPackage(doc, "screen", ID);
+  const theme = textOf(pkg, pkg.manifest.theme);
+  for (const v of ["Horario: 9 a 5", "A // B", "https://example.com/contacto"]) assert.ok(theme.includes(v), `conserva «${v}»`);
+  assert.deepEqual(pkg.manifest.assets.missing, []);
+  assert.equal(pkg.manifest.assets.placeholder, null);
+});
+
+test("package: a variable used both as image and as text keeps its text; the image gets the placeholder and a warning", () => {
+  const doc = fixture([{ id: "t", type: "text", text: "$ambos" }, { id: "im", type: "image", src: "$ambos", width: 5, height: 5 }]);
+  doc.variables["ambos"] = { type: "string", value: "https://example.com/visible.png" };
+  const pkg = buildReactPackage(doc, "screen", ID);
+  assert.ok(textOf(pkg, pkg.manifest.theme).includes("https://example.com/visible.png"), "el texto del documento se conserva");
+  assert.ok(!/src=\{?["'`]https:/.test(textOf(pkg, "src/PantallaReserva.tsx")), "ninguna imagen apunta a la dirección");
+  assert.deepEqual(pkg.manifest.assets.missing, [{ category: "variable", layer: "im" }]);
+  assert.ok(pkg.manifest.warnings.some((w) => w.includes("$ambos")));
+});
+
+test("package: broken or cyclic image variables get the placeholder", () => {
+  const doc = fixture([{ id: "c", type: "image", src: "$a", width: 5, height: 5 }, { id: "m", type: "image", src: "$nada", width: 5, height: 5 }]);
+  doc.variables["a"] = { type: "string", value: "$b" };
+  doc.variables["b"] = { type: "string", value: "$a" };
+  const pkg = buildReactPackage(doc, "screen", ID);
+  assert.deepEqual(pkg.manifest.assets.missing.map((m) => `${m.category}:${m.layer}`).sort(), ["other:c", "other:m"]);
+});
+
+test("placeholder is a real 1×1 RGBA PNG with alpha 0", () => {
+  const doc = fixture([{ id: "r", type: "image", src: "https://x.example/a.png", width: 1, height: 1 }]);
+  const pkg = buildReactPackage(doc, "screen", ID);
+  const png = Buffer.from(file(pkg, pkg.manifest.assets.placeholder!) as Uint8Array);
+  assert.equal(png.readUInt32BE(16), 1); assert.equal(png.readUInt32BE(20), 1);
+  assert.equal(png[24], 8); assert.equal(png[25], 6);
+  const idat = png.indexOf("IDAT");
+  const len = png.readUInt32BE(idat - 4);
+  assert.deepEqual([...inflateSync(png.subarray(idat + 4, idat + 4 + len))], [0, 0, 0, 0, 0]);
 });
 
 test("package: missing references are bounded and truncation is reported", () => {
