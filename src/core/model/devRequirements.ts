@@ -68,10 +68,9 @@ export function requirementLinks(root: JavNode): Map<string, { state: Requiremen
     if (node.children) stack.push(...node.children);
   }
   return new Map(
-    (root.devRequirements ?? []).map((r) => {
-      if (!r.layer) return [r.id, { state: "none" as const }];
-      const node = inside.get(r.layer);
-      return [r.id, node ? { state: "linked" as const, node } : { state: "orphaned" as const }];
+    (root.devRequirements ?? []).map((r): [string, { state: RequirementLink; node?: JavNode }] => {
+      const node = r.layer ? inside.get(r.layer) : undefined;
+      return [r.id, { state: !r.layer ? "none" : node ? "linked" : "orphaned", ...(node && { node }) }];
     }),
   );
 }
