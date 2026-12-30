@@ -1,3 +1,77 @@
+# Product 14: cierre de ejecución
+
+Estado final, 30 de diciembre de 2026. Las 16 unidades están integradas en `feat/product-14`; ninguna quedó sin entregar. Cinco se declaran con alcance reducido para no confundir sus límites con funciones implementadas. Esta sección sustituye los estados intermedios del registro histórico que sigue.
+
+PR38 se integró como `1a0b3853` después de revisión independiente sin bloqueos, suite local 6855/6855 y cinco checks verdes. Se incorporó después el fork `fix/open-issues` en `b29014d12ea9add1274e5189b5febdb03936fc71`, sin conflictos, mediante **`829f8479d7afbc5736a79c599918c5c222c143da`**. Ese es el commit exacto de todas las pruebas finales siguientes. El cierre posterior solo modifica documentación; no cambia código, pruebas, fixtures ni presupuestos.
+
+Todas las PR de la tabla tuvieron revisión independiente sin bloqueos y cinco checks GitHub verdes antes de integrarse. Se realizaron revisiones defensivas en las áreas con archivos, URLs, CLI, MCP, WS o agentes. No se abrió PR de esta integración hacia `fix/open-issues`, main ni el repositorio original.
+
+| Unidad | Estado final | Alcance y límites | PR | Cabeza de PR evaluada |
+|---|---|---|---|---|
+| U1 · Paquete React | Entregado | Componente visual autónomo; no implementa navegación ni comportamiento del prototipo. | [PR 29](https://github.com/ImRLopezAG/jav-design/pull/29) | `66599899cae94cc68bec62ba22cab3013eb7e103` |
+| U2 · Descubrimiento de componentes | Entregado | Categorías, búsqueda, destino, recientes y retorno a instancia. | [PR 23](https://github.com/ImRLopezAG/jav-design/pull/23) | `ad54bd2b0a5443046964ae2396d748731b7a9a38` |
+| U3 · Entrega guiada | Entregado | Contexto, comparación y aceptación separados; comportamiento siempre requiere comprobación externa. | [PR 30](https://github.com/ImRLopezAG/jav-design/pull/30) | `2ca1c35355e305558fb7feb99a6b45a463ec7a67` |
+| U4 · Auditoría accionable | Entregado | Localizar capa, vigencia, límites y repetir; no certifica accesibilidad. | [PR 21](https://github.com/ImRLopezAG/jav-design/pull/21) | `4b5c920f93c05c213cdeafe55c34ca2bccb63317` |
+| U5 · Resumen de cambios de agentes | Entregado con alcance reducido | Sin imagen histórica ni diff visual antes/después. Lista de cambios reales y captura actual; reducción autorizada. | [PR 28](https://github.com/ImRLopezAG/jav-design/pull/28) | `7ef5ae277b1652c07d23486e41cdbcd8219d345e` |
+| U6 · Anchos × temas | Entregado con alcance reducido | Hasta seis vistas; fuentes genéricas del sistema, sin fidelidad tipográfica exacta ni imágenes externas. Contraste solo donde es medible. | [PR 31](https://github.com/ImRLopezAG/jav-design/pull/31) | `6174631016f0bdb92193871e20de0efe61e71c74` |
+| U7 · Flujo de prototipo y capacidades | Entregado | Lista accesible de inicio, destinos, roturas y capacidades por exportación. | [PR 24](https://github.com/ImRLopezAG/jav-design/pull/24) | `8c97efdd5237a7778b600832f0f8f38d389abac9` |
+| U8 · Escenarios locales | Entregado con alcance reducido | Hasta 40 textos propios de una raíz; sin texto dentro de instancias ni mapas de propiedades de componentes. | [PR 25](https://github.com/ImRLopezAG/jav-design/pull/25) | `e108746341e42eb3f308f71cdfd687fcc852ec03` |
+| U9 · Texto enriquecido | Entregado con alcance reducido | Negrita/cursiva/enlaces; no se formatea texto vinculado a props. Un valor React nuevo en ejecución sale plano; ZIP/raster no conservan navegación. | [PR 38](https://github.com/ImRLopezAG/jav-design/pull/38) | `31b02e2de2f426674ba4a462e28a4b2719bd0809` |
+| U10 · Recibo de importación y reparación | Entregado | Importación web; origen sanitizado, aproximaciones, recursos ausentes y reparación existente. Incluye seguimiento PR35. | [PR 32](https://github.com/ImRLopezAG/jav-design/pull/32) | `c07956e623eaef6b0fe3d71e408dbb407caccddc` |
+| U11 · Requisitos del frame | Entregado | Hasta cinco requisitos y comprobaciones humanas privadas ligadas a revisión/lista exactas. | [PR 34](https://github.com/ImRLopezAG/jav-design/pull/34) | `6cd102ca738861ccf38443726dd73c234f83e6d7` |
+| U12 · Semántica accesible | Entregado | Heading/landmark/alt explícitos. Button/link especificados por separado; no controles funcionales nuevos ni inferencia por nombre. | [PR 36](https://github.com/ImRLopezAG/jav-design/pull/36) | `f2fff363d2af7040bcf884e0c284b03bcad98935` |
+| U13 · Validación CLI de solo lectura | Entregado | Archivo explícito, salida determinista y exit status; sin proveedores, red ni ejecución del contenido. | [PR 20](https://github.com/ImRLopezAG/jav-design/pull/20) | `814a072f556307a0dcad868165d20cd368afeef1` |
+| U14 · Presets de entrega | Entregado con alcance reducido | Guarda formato/checklist y huella de Code Connect; no copia mapeos/tokens ni guarda o cambia proveedor/destino. | [PR 37](https://github.com/ImRLopezAG/jav-design/pull/37) | `a0adc8e4beaf926bb531d5fda4e7e919986400f8` |
+| U15 · B1: encuadre del prototipo | Entregado | Escala y centra sin recortar esquinas ni hotspots. | [PR 19](https://github.com/ImRLopezAG/jav-design/pull/19) | `d0882f5e4a4c95f6f7954c827e963b5ca1bda890` |
+| U16 · B2: atribución del actor | Entregado | Identidad tipada; los cambios humanos no se anuncian como cambios de agente. | [PR 22](https://github.com/ImRLopezAG/jav-design/pull/22) | `a67755a8121acef793ef65da9e374e58115035f2` |
+
+Seguimiento de U10: [PR35](https://github.com/ImRLopezAG/jav-design/pull/35), cabeza `fef77ea8c7bb548ca1b1234c2239f7cc1c576a66`, también integrado con revisión y cinco checks verdes.
+
+## Validación final de integración
+
+- Node 26.15.1 mediante fnm, Chrome for Testing 159, documentos y datos privados temporales, proveedores simulados. Build antes de pruebas; checkout sin cambios durante la ejecución.
+- Build, typecheck y lint: pasan; **0 errores y 163 advertencias** de lint (máximo166).
+- Suite completa: **6899/6899**, 17 suites, **0 fallos, 0 omisiones, 0 cancelaciones**, 385168,079 ms. Comando: `npx tsx --test --test-concurrency=2 --import ./tests/helpers/freezeSharedRoots.ts 'tests/**/*.test.ts'`. Sesión7018 terminada y recogida exit0.
+- Bundle inicial: **671466 B gzip**; base664908 B, aumento6558 B; límite675840 B, margen4374 B. Presupuesto sin cambios.
+- Navegador: **29 estados distintos, 31 ejecuciones válidas**, cero errores JS y cero aserciones fallidas en los informes finales. Grupos independientes: audit, compare, package, discovery, prototype, scenarios, agent-summary, agent-keys, agent-refresh, rich, receipt, semantics, presets. Claro/oscuro y ancho/estrecho en los recorridos aplicables; capturas intermedias inspeccionadas.
+- Handoff: **16/16**. Requisitos: **36/36**. Encaje de prototipo: **138/138**. Atribución de actor: `passed: true` (personas/agentes, reconexión y cambio de documento). Compilación real React/ZIP con tsc y Vite: pasa (57 comprobaciones impresas, dependencias locales).
+- Logs: `/tmp/jav-product-14-final-{build,types,lint,bundle,full}.log`; resultados de cada arnés en `/tmp/jav-product-14-final-<grupo>.log` y `-exit.txt`. Informes browser: `/tmp/jav-product-14-final-<grupo>/report.json`.
+- La primera corrida combinada fue cancelada con143: omitía el setup `agent-checkpoint` y mezclaba estados incompatibles de selección. Un segundo grupo mezcló revisión histórica con teclado/refresco que necesitan checkpoints nuevos. No se cuentan esas corridas como verdes. Audit y compare pasaron aislados; cada escenario de agentes pasó desde un checkpoint fresco. No se cambió ninguna aserción, fixture, tiempo ni implementación para conseguirlo.
+- CI de PR38 falló una vez preparando el runtime npm de registry (límite existente60s, archivo idéntico a la base); rerun sin cambios pasó los cinco checks. La validación conjunta posterior al merge de base es local; no se afirma una nueva ejecución GitHub sobre829f8479.
+
+## Decisiones, formato y protocolo
+
+- Paneles/edición enriquecida/empaquetado cargan bajo demanda para conservar el presupuesto.
+- `.jav` añade campos opcionales validados: `textRuns` (máximo256 intervalos UTF-16, sin HTML ni cortes de pares sustitutos), `importReceipt` solo en frames (origen sin ruta/query/credenciales y códigos acotados), `devRequirements` solo en frames (máximo5, texto inerte). Los documentos antiguos sin esos campos abren y guardan sin cambios. **Las versiones antiguas estrictas rechazan documentos que contienen los campos nuevos**; no se promete compatibilidad hacia atrás ni descarte silencioso. Se comprobó con el cargador real de534483e.
+- El overflow efectivo de rich text se rechaza sin reparar automáticamente componentes compartidos: se preserva el original en lugar de perder formato de otras instancias. La edición mantiene borrador ante resultado incierto y no reenvía automáticamente.
+- Operaciones: guardas de texto/tramos/requisitos/alcance (`expectedText`, `expectedTextRuns`, `expectedRequirements`, `expectedScope`), lotes atómicos con identidad documental. Actor tipado desde origen autenticado; la etiqueta visible no concede autoridad.
+- Handoff: recibos privados ligados a identidad gestionada y revisión; aceptación y comprobación/retirada humanas solo por WS del editor (`handoff:status`, `handoff:accept`, `handoff:requirement`). No se concede acceso al repositorio al chat, ni herramientas para que un agente apruebe su propia entrega. Una firma local gestionada no es una atestación del sistema operativo.
+- Escenarios y presets viven localmente, sin nuevos campos `.jav`. El paquete React usa el formato `react-package` en la ruta de exportación existente, manifiesto versionado y límites200 archivos/150 imágenes/24MiB; no instala ni descarga al empaquetar. CLI validate/audit no escribe ni abre recursos.
+- U5 usa resumen acotado y captura actual: se descartó reconstruir un pasado desde checkpoints privados. U6 usa fuentes del sistema para no acceder a red. U8 limita el lote a textos propios; U14 conserva una huella de mapeos, no rutas/importaciones. No hay decisiones exclusivas del propietario pendientes; ampliar esos límites sería trabajo futuro.
+- La comparación visual no demuestra comportamiento ni cumplimiento de requisitos. No se realizó un estudio de cinco usuarios, certificación WCAG ni una nueva acreditación manual Electron de todas las funciones; CI de cada PR sí incluyó paquete macOS.
+
+## Capturas finales inspeccionadas
+
+- [u1-package-dark-narrow.png](/tmp/jav-product-14-final-package/u1-package-dark-narrow.png)
+- [u2-category-dark-narrow-focus.png](/tmp/jav-product-14-final-discovery/u2-category-dark-narrow-focus.png)
+- [s12-audit-results-dark-narrow.png](/tmp/jav-product-14-final-audit/s12-audit-results-dark-narrow.png)
+- [agent-checkpoint-review-keys-tema-a.png](/tmp/jav-product-14-final-agent-keys/agent-checkpoint-review-keys-tema-a.png)
+- [compare-responsive-light-ui.png](/tmp/jav-product-14-final-compare/compare-responsive-light-ui.png)
+- [prototype-overview-narrow-dark.png](/tmp/jav-product-14-final-prototype/prototype-overview-narrow-dark.png)
+- [s12-scenarios-light-narrow.png](/tmp/jav-product-14-final-scenarios/s12-scenarios-light-narrow.png)
+- [u9-rich-text-dark-narrow-saved.png](/tmp/jav-product-14-final-rich/u9-rich-text-dark-narrow-saved.png)
+- [u9-rich-text-light-unknown-send.png](/tmp/jav-product-14-final-rich/u9-rich-text-light-unknown-send.png)
+- [u10-receipt-dark-narrow-receipt.png](/tmp/jav-product-14-final-receipt/u10-receipt-dark-narrow-receipt.png)
+- [u12-semantics-dark-narrow-warning.png](/tmp/jav-product-14-final-semantics/u12-semantics-dark-narrow-warning.png)
+- [handoff-presets-review-dark.png](/tmp/jav-product-14-final-presets/handoff-presets-review-dark.png)
+- [7-error-oscuro-estrecho.png](/Users/imrlopez/dev/t3/jav-design/t3-e730b947-98378193d5855896/.factory/handoff-flow/7-error-oscuro-estrecho.png)
+- [11-retirada-ajena-recarga-fallida-oscuro-ancho.png](/Users/imrlopez/dev/t3/jav-design/t3-e730b947-98378193d5855896/.factory/requirements-flow/11-retirada-ajena-recarga-fallida-oscuro-ancho.png)
+- [dark-narrow-after-reload.png](/Users/imrlopez/dev/t3/jav-design/t3-e730b947-98378193d5855896/.factory/shots/activity-actor/dark-narrow-after-reload.png)
+
+- [dark-720-grande.png](/Users/imrlopez/dev/t3/jav-design/t3-e730b947-98378193d5855896/.factory/prototype-fit/1798629861072/dark-720-grande.png)
+
+## Registro histórico (los estados siguientes son intermedios)
+
 # Product 14: registro de ejecución
 
 Estado al 30 de diciembre de 2026, 00:38 UTC. Este registro distingue pruebas locales de aprobación para integrar. El plan autoritativo es `2026-12-29-1909-feat-product-14-plan.md`.

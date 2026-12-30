@@ -180,7 +180,7 @@ stateDiagram-v2
 
 **Datos y archivos:** KTD5 debe probarse primero en `core/model/{types,schema,text}`, operaciones, render de texto, edición del canvas, búsqueda, overrides, MCP y todos los exportadores. Documentar formato y lectura por versiones antiguas en `editor-features.md` y AGENTS.md.
 
-**Seguridad:** URLs con esquema permitido, apertura solo por gesto en contextos compatibles; links inertes al editar. Intervalos y texto acotados; no HTML guardado. Versiones antiguas pueden perder formato nuevo al guardar y deben quedar documentadas sin promesa de roundtrip inverso.
+**Seguridad:** URLs con esquema permitido, apertura solo por gesto en contextos compatibles; links inertes al editar. Intervalos y texto acotados; no HTML guardado. Versiones antiguas estrictas rechazan documentos con los campos nuevos; se documenta la incompatibilidad sin prometer roundtrip inverso.
 
 **Aceptación/pruebas:** frase mixta con emoji y composición IME conserva selección, save/open, undo/redo, copy, instancias/overrides, búsqueda y lectura/escritura MCP. HTML/React/SVG/raster/PDF/PPTX/sitio/prototipo/motion conservan representación aplicable o límite explícito verificado. Dependencias: todas las demás, sola. Tamaño L; detener si no se puede probar el contrato completo.
 
