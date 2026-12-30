@@ -244,3 +244,7 @@ U6 sesión16114 recogidaexit1:6634total/6633pass/1fail/0skip242,13s exact7836a58
 U1 merged66599899 revisiónsinbloqueadores:345focalizadas/typecheck, comparaciónambospadres/remerge-diff,7estadosU1+4U10 conservados, reciboU10 no cambia bytespaquete. PR29 actualizado, suite52381 sigue fija.
 
 U3 PR30 fusionado tras retrymacOS ycinco checksverdes, revisiónclara y6636suite: merge3e550d7c3461c6c8b9fd798fe41dcbb7b6abebeb, head2ca1c353. Padre actualizadofastforward. Validaciónintegrada encola serial; U11 iniciado conOpus desdeeste merge (U10 incluido). DecisiónU11: hasta5requisitos≤240caracteres/idsestables/vínculosopcionales; texto inerte editable, aceptaciónhumana privada editor-only vinculadaa revisión/requisitos, nunca inferida de comparaciónframe ni editable poragente. U14 despuésU11; U9últimosolo.
+
+U1 merged66599899 sesión52381 recogida exit0: 6709/6709 pruebas, cero fallos/omisiones/cancelaciones, 219,48s; `/tmp/jav-product-14-u1-merged-full.log`. PR29 mergeable, CI todavía pendiente; no fusionado.
+
+U6 final6174631016f0bdb92193871e20de0efe61e71c74 renombra métrica overflowFindings/local outside sin alterar guardias. Revisión independiente sin bloqueadores, 43 focalizadas y typecheck pasan. Autor49 focalizadas/gates/browser, gzip666352. Suite final serial iniciada con checkout fijo, `/tmp/jav-product-14-u6-final-{build,full}.log`.
