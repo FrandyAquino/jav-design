@@ -188,6 +188,32 @@ test("validated: a responsive selected root maps its own image fill in the respo
   assert.ok((textOf(pkg, pkg.manifest.entry) + textOf(pkg, pkg.manifest.theme)).includes(ref));
 });
 
+test("validated: a rejected image variable (direct or aliased) never leaves its address in any delivered text file", () => {
+  const doc = validFixture(
+    [{ id: "a", type: "image", src: "$photo", width: 10, height: 10 }, { id: "b", type: "image", src: "$alias", width: 10, height: 10 }],
+    [],
+    { photo: { type: "string", value: "attachment:photo-secreto" }, alias: { type: "string", value: "$destino" }, destino: { type: "string", value: "attachment:destino-secreto" } },
+  );
+  const pkg = buildReactPackage(doc, "screen", ID);
+  for (const f of pkg.files) if (typeof f.data === "string") assert.ok(!/attachment:|secreto/.test(f.data), `${f.path} conserva la dirección`);
+  assert.ok(!JSON.stringify(reactPackagePreflight(pkg)).includes("secreto"));
+  assert.ok(/--photo: "\.\/assets\/jav-sin-recurso\.png"/.test(textOf(pkg, pkg.manifest.theme)), "el tema conserva la clave con el marcador");
+  assert.deepEqual(pkg.manifest.assets.missing.map((m) => `${m.category}:${m.layer}`).sort(), ["variable:a", "variable:b"]);
+});
+
+test("validated: a variable used as image and as text keeps its text value and warns", () => {
+  const doc = validFixture(
+    [{ id: "img", type: "image", src: "$mixta", width: 10, height: 10 }, { id: "t", type: "text", text: "$mixta" }],
+    [],
+    { mixta: { type: "string", value: "attachment:visible" } },
+  );
+  const pkg = buildReactPackage(doc, "screen", ID);
+  assert.ok(textOf(pkg, pkg.manifest.theme).includes("attachment:visible"), "el texto del documento se conserva en el tema");
+  assert.ok(!/src="attachment:/.test(textOf(pkg, pkg.manifest.entry)), "la imagen no apunta a la dirección");
+  assert.ok(pkg.manifest.warnings.some((w) => w.includes("$mixta")), "avisa del uso mixto");
+  assert.match(textOf(pkg, "README.md"), /\$mixta/);
+});
+
 const SECRET_URL = "https://usuario:clave@cdn.secreto.example/ruta-privada/a.png?token=SECRETO#frag";
 const LEAKS = ["SECRETO", "ruta-privada", "cdn.secreto.example", "usuario:clave", "./local-privado.png", "attachment:adj", "blob:", "file:"];
 /** Todo lo entregado: archivos de texto, binarios como latin1 y la revisión previa. */

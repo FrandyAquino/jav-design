@@ -185,29 +185,10 @@ function categoryOf(src: string): Exclude<MissingCategory, "variable"> {
   if (/^[a-z][a-z0-9+.-]*:/i.test(src)) return /^file:/i.test(src) ? "local" : "other";
   return "local";
 }
+/** Saltos de alias como `resolveVariable` (MAX_ALIAS_DEPTH = 8). */
+const MAX_ALIAS_HOPS = 8;
 const aliasOf = (x: unknown) => (typeof x === "string" && x.startsWith("$") ? x.slice(1) : null);
 
-/**
- * Valores finales posibles de `$name` en cualquier modo, siguiendo alias como `resolveVariable` (máx. 8 saltos,
- * sin ciclos, mismo tipo). `null` si la variable falta o la cadena está rota en algún modo.
- */
-function variableCandidates(vars: JavDocument["variables"], name: string): { values: string[]; chain: Set<string> } | null {
-  const values: string[] = [], chain = new Set<string>();
-  const visit = (n: string, path: string[], type: string | undefined): boolean => {
-    if (path.includes(n) || path.length > 8 || !Object.hasOwn(vars, n)) return false;
-    const v = vars[n]!;
-    if (type !== undefined && v.type !== type) return false;
-    chain.add(n);
-    for (const raw of [v.value, ...Object.values(v.values ?? {})]) {
-      const target = aliasOf(raw);
-      if (target !== null) { if (!visit(target, [...path, n], v.type)) return false; }
-      else if (typeof raw === "string") values.push(raw);
-      else return false;
-    }
-    return true;
-  };
-  return visit(name, [], undefined) ? { values, chain } : null;
-}
 
 /**
  * Variables alcanzadas desde un uso que NO es `src` (texto, color, cualquier otra propiedad) y las que estas
@@ -289,21 +270,46 @@ function collector(doc: JavDocument): { mapper: SrcMapper; result: Collected } {
     byData.set(data, file);
     return assetRef(file);
   };
+  /** Variables de la cadena de alias de `name` (también rota o con ciclo), acotada a `MAX_ALIAS_HOPS` saltos. */
+  const aliasChain = (name: string): Set<string> => {
+    const chain = new Set<string>();
+    let frontier = [name];
+    for (let hop = 0; hop <= MAX_ALIAS_HOPS && frontier.length; hop++) {
+      const next: string[] = [];
+      for (const n of frontier) {
+        if (chain.has(n) || !Object.hasOwn(doc.variables, n)) continue;
+        chain.add(n);
+        const v = doc.variables[n]!;
+        for (const r of [v.value, ...Object.values(v.values ?? {})]) { const t = aliasOf(r); if (t !== null) next.push(t); }
+      }
+      frontier = next;
+    }
+    return chain;
+  };
+  /**
+   * Una imagen emitida desde `$name`: su cadena cuenta como recurso para el tema. Si el valor no se entrega (`notLocal`)
+   * y la cadena también se usa como texto, el texto se conserva y se avisa.
+   */
+  const registerResource = (name: string, notLocal: boolean) => {
+    const chain = aliasChain(name);
+    for (const n of chain) resourceVars.add(n);
+    if (notLocal && [...chain].some((n) => textUsed.has(n))) mixed.add(name);
+  };
   const mapper: SrcMapper = {
     image(value, raw, layer) {
       const name = aliasOf(raw);
-      if (name !== null) for (const n of variableCandidates(doc.variables, name)?.chain ?? []) resourceVars.add(n);
+      if (name !== null) registerResource(name, !isLocalImage(value));
       if (isLocalImage(value)) {
         const leaf = layer?.split("/").pop() ?? "";
         return fileFor(value, name ?? (leaf ? String(locate(doc, leaf)?.node.name ?? leaf) : "imagen"));
       }
       report(layer, name !== null ? "variable" : categoryOf(value));
-      if (name !== null && [...(variableCandidates(doc.variables, name)?.chain ?? [])].some((n) => textUsed.has(n))) mixed.add(name);
       return placeholder();
     },
     rejected(value, raw, layer) {
       // Lo que el render descartaría (variable rota o fuente no admitida) nunca da `src` vacío: va al marcador.
       const name = aliasOf(raw);
+      if (name !== null) registerResource(name, true);
       report(layer, name !== null ? "variable" : value === undefined ? categoryOf(raw) : categoryOf(value));
       return placeholder();
     },
