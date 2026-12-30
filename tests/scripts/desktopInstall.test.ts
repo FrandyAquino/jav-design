@@ -4,7 +4,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { installOptions, installPlan, recoverInstall, runInstall, receiptProblem, runningInstalled } from "../../scripts/desktopInstall.ts";
+import { installOptions, installPlan, recoverInstall, runInstall, receiptProblem, runningInstalled, sameDir } from "../../scripts/desktopInstall.ts";
 
 test("desktop:install exige nombrar el canal, también producción", () => {
   assert.throws(() => installOptions([]), /--channel/);
@@ -100,6 +100,13 @@ test("dos instalaciones a la vez: la segunda se niega mientras la primera tiene 
     assert.equal(code, 0);
     assert.equal(version(dest), "nueva");
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("una carpeta nueva con el inodo reutilizado no se confunde con la copia de este intento", () => {
+  const copia = { dev: 1n, ino: 42n, birthtimeNs: 1_000n };
+  assert.equal(sameDir(copia, { ...copia }), true);
+  assert.equal(sameDir(copia, { ...copia, birthtimeNs: 2_000n }), false);
+  assert.equal(sameDir(copia, null), false);
 });
 
 test("el rollback solo retira la copia de este intento y nunca sigue enlaces", () => {

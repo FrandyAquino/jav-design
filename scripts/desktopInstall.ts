@@ -85,6 +85,17 @@ const lstatOrNull = (path: string) => {
   try { return lstatSync(path); } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return null; throw error; }
 };
 
+/** Huella de una carpeta concreta. El inodo solo no basta: ext4 lo reutiliza en cuanto se borra la carpeta. */
+export interface DirIdentity { dev: bigint; ino: bigint; birthtimeNs: bigint }
+
+export const sameDir = (a: DirIdentity | null, b: DirIdentity | null) =>
+  !!a && !!b && a.dev === b.dev && a.ino === b.ino && a.birthtimeNs === b.birthtimeNs;
+
+function identityOf(path: string): DirIdentity | null {
+  try { const { dev, ino, birthtimeNs } = lstatSync(path, { bigint: true }); return { dev, ino, birthtimeNs }; }
+  catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return null; throw error; }
+}
+
 /** Una carpeta normal (`.app`), nunca un enlace: no se sigue ni se borra a través de él. */
 function assertAppDir(path: string, what: string) {
   const s = lstatOrNull(path);
@@ -174,7 +185,7 @@ export function runInstall(channel: DesktopChannel, artifact: string, dest: stri
     if (lstatOrNull(plan.staging) || lstatOrNull(plan.previous)) throw new Error("La ruta temporal ya existe. No se toca.");
     if (deps.running(plan.target)) throw new Error(`${plan.productName} está abierta. Ciérrala normalmente y vuelve a instalar.`);
     deps.copy(artifact, plan.staging);
-    const staged = assertAppDir(plan.staging, "La copia");
+    const staged = assertAppDir(plan.staging, "La copia") && identityOf(plan.staging);
     if (!staged) throw new Error("La copia no se creó.");
     step("staged");
     if (deps.hash(plan.staging) !== expectedHash) throw new Error("La copia no coincide con el artefacto.");
@@ -191,9 +202,8 @@ export function runInstall(channel: DesktopChannel, artifact: string, dest: stri
       if (deps.hash(plan.target) !== expectedHash) throw new Error("La app instalada no coincide con el artefacto.");
       deps.verify(plan.target);
     } catch (error) {
-      // Solo se retira la app si sigue siendo la copia de este intento (mismo inodo), y la anterior vuelve a su sitio.
-      const now = lstatOrNull(plan.target);
-      if (placed && now && now.ino === staged.ino && now.dev === staged.dev) rmSync(plan.target, { recursive: true, force: true });
+      // Solo se retira la app si sigue siendo la copia de este intento (`sameDir`), y la anterior vuelve a su sitio.
+      if (placed && sameDir(identityOf(plan.target), staged)) rmSync(plan.target, { recursive: true, force: true });
       if (moved && lstatOrNull(plan.previous) && !lstatOrNull(plan.target)) renameSync(plan.previous, plan.target);
       throw error;
     }
