@@ -125,7 +125,7 @@ stateDiagram-v2
 
 **Seguridad:** KTD9 fija canal, persistencia e invalidación. Solo host/CLI autorizado aporta recibos; editor solo recibe proyección y acepta como persona. Nunca ampliar registro de repositorios. Enlaces a artefactos no abren rutas arbitrarias.
 
-**Aceptación/pruebas:** fixture local completo sin proveedor; error, cancelación, contexto caducado, ventana distinta, consumidor distinto y cambio posterior quedan pendientes/históricos; no aceptación vigente con recibo antiguo. Dependencias: U1. Tamaño L; detener si el canal seguro de recibos excede esta versión.
+**Aceptación/pruebas:** fixture local completo sin proveedor; error, cancelación, contexto caducado, ventana distinta, consumidor distinto y cambio posterior quedan pendientes/históricos; no aceptación vigente con recibo antiguo. Dependencias: contexto y CLI existentes; puede implementarse en paralelo a U1 sin tocar sus exportadores. Tamaño L; detener si el canal seguro de recibos excede esta versión.
 
 ### U4. Actionable audit results
 
@@ -139,7 +139,7 @@ stateDiagram-v2
 
 ### U5. Agent change review summary
 
-**Flujo y alcance:** encargo → Revisar cambios → raíces realmente modificadas, antes/después, evidencia pendiente e interferencia humana → historial/comparación → aceptación humana o undo seguro existente. Fuera: rollback por fragmentos y reproducir encargos recuperados.
+**Flujo y alcance (revisión autorizada):** encargo → Revisar cambios → raíces realmente modificadas, lista acotada de capas y nombres de propiedades sin valores previos, captura actual rotulada, comprobaciones e interferencia humana → aceptación humana o undo seguro existente. Declarar que no hay imagen anterior. Fuera: antes/después histórico, rollback por fragmentos y reproducir encargos recuperados. La comparación histórica se documenta como propuesta separada con presupuesto, privacidad y seguridad.
 
 **Datos y archivos:** `features/agent/{checkpointModel,AgentTimeline}`, módulo de resumen; `features/history/VersionCompare.tsx`; proyección acotada en API/agentes solo cuando los datos existentes no bastan. Documentos `agents-chat.md`, `docs/agents/delivery-verification.md`.
 
@@ -280,3 +280,6 @@ El recibo de cero skips corresponde a la suite completa en macOS con Chrome por 
 ## Definition of Done
 
 Cada unidad tiene implementación completa, documentos actualizados, pruebas y capturas de su head, revisión independiente sin bloqueantes y PR integrado con checks aprobados, o un motivo explícito de detención. El informe final enumera las 16 unidades con URL, SHA, checks, revisión, decisiones, cambios de formato/protocolo, bundle antes/después, pruebas finales y capturas absolutas. No presentar una parte como la primera versión completa si faltan criterios del informe.
+
+
+Ajuste de ejecución: U3 se inicia antes del merge de U1 porque usa los formatos existentes de design-context y su canal CLI; sus archivos de entrega/recibos no se solapan con el paquete ZIP. Se mantiene U12 después de U1 por cambios compartidos de exportación. U11/U14 esperan U3, y texto enriquecido sigue último y solo. Alternativa descartada: bloquear trabajo de recibos sin dependencia técnica en ZIP.
