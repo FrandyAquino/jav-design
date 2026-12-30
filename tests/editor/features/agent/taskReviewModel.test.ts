@@ -138,3 +138,25 @@ test("cambios globales: sin raíces propias, la evidencia de raíces afectadas v
   const missingOwn = cp({ review: { roots: [{ id: "otra" }], laterCommits: 0, laterEdits: later, global } });
   assert.equal(reviewModel(thread({ checkpoints: [missingOwn], deliveryVerification: verified(["hero"]) }), missingOwn, ctx).evidence.kind, "none");
 });
+
+test("alcance de entrega parcial: nunca «completas» ni «actuales», aunque las filas publicadas lo estén", () => {
+  const rows = Array.from({ length: 256 }, (_, i) => ({ docId: "d1", rootId: i ? `r${i}` : "hero", revision: "e-3", captured: true, audited: true }));
+  const global = { variables: 1, themes: 0, pages: 0, components: 0 };
+  const big = cp({ review: { roots: [{ id: "hero" }], laterCommits: 0, laterEdits: later, global } });
+  const flagged = { status: "unverified" as const, reason: "La entrega supera el límite de raíces verificables", hasObjectiveDefects: true as const, scopeIncomplete: true as const, roots: rows };
+  const m = reviewModel(thread({ checkpoints: [big], deliveryVerification: flagged }), big, ctx);
+  assert.equal(m.evidence.kind, "missing");
+  assert.match(m.evidence.text, /supera el límite.*256/);
+  // Evidencia antigua sin la marca: una lista en el tope sin `verified` también es parcial.
+  const { scopeIncomplete: _drop, ...old } = flagged;
+  assert.equal(reviewModel(thread({ checkpoints: [big], deliveryVerification: old }), big, ctx).evidence.kind, "missing");
+  // Un valor que no es exactamente `true` no cuenta como marca, pero el tope sigue protegiendo.
+  assert.equal(reviewModel(thread({ checkpoints: [big], deliveryVerification: { ...old, scopeIncomplete: "sí" as unknown as true } }), big, ctx).evidence.kind, "missing");
+});
+
+test("componente anidado: evidencia del catálogo y de la pantalla que lo usa vale como cambio global", () => {
+  const c = cp({ review: { roots: [{ id: "hero" }], laterCommits: 0, laterEdits: later, global: { variables: 0, themes: 0, pages: 0, components: 1 } } });
+  const m = reviewModel(thread({ checkpoints: [c], deliveryVerification: verified(["hero", "pie"]) }), c, ctx);
+  assert.equal(m.evidence.kind, "current");
+  assert.match(m.evidence.text, /1 raíz afectada por cambios globales/);
+});

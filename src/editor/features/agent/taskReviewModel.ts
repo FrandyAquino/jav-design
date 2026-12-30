@@ -1,4 +1,5 @@
 import type { ChatThread, CheckpointInfo } from "../../../core/agents/chat.ts";
+import { MAX_DELIVERY_ROOTS } from "../../../core/agents/deliveryVerification.ts";
 import { locate } from "../../../core/model/tree.ts";
 import type { JavDocument } from "../../../core/model/types.ts";
 
@@ -74,6 +75,10 @@ function evidenceOf(thread: ChatThread, cp: CheckpointInfo, historical: string |
   const sameDocOnly = checked.every((r) => r.docId === cp.docId);
   const covered = [...applied].every((id) => checked.some((r) => r.rootId === id));
   const extra = checked.filter((r) => !applied.has(r.rootId)).length;
+  // Alcance parcial: marca explícita del servidor o, en evidencia antigua sin ella, lista en el tope sin `verified`.
+  if (sameDocOnly && (v.scopeIncomplete === true || (v.roots.length >= MAX_DELIVERY_ROOTS && v.status !== "verified"))) {
+    return { kind: "missing", text: `La entrega supera el límite de raíces verificables: solo se comprobaron ${checked.length}; no está completa.` };
+  }
   if (!sameDocOnly || !covered || !checked.length || (extra > 0 && !cp.review?.global)) return none("Las comprobaciones del hilo no corresponden exactamente a este encargo.");
   if (v.status === "stale") return { kind: "stale", text: "La captura o auditoría quedó desactualizada por un cambio posterior." };
   const captured = checked.filter((r) => r.captured).length;

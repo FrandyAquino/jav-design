@@ -569,3 +569,18 @@ test("U5: changes() de un punto restaurado sale del registro persistido, sin rel
   const restored = recorder({ recoveryFile });
   assert.deepEqual(restored.changes("t1", "c1", doc).entries.map((e) => [e.id, e.fields]), [["a", ["width"]]]);
 });
+
+test("U5: editar dentro de un componente anidado en un catálogo cuenta el componente en cada commit", async () => {
+  await commitAs("Tú", [{ op: "insert", node: { type: "frame", id: "catalogo", name: "Catálogo", width: 400, height: 200, children: [
+    { type: "frame", id: "chip", name: "Chip", reusable: true, width: 80, height: 24, children: [{ type: "text", id: "chip-label", text: "Hola" }] },
+    { type: "frame", id: "tag", name: "Tag", reusable: true, width: 80, height: 24, children: [] },
+  ] } }]);
+  const r = recorder();
+  r.open("t1", 1, [NOVA]);
+  await commitAs(NOVA, [{ op: "update", id: "chip-label", props: { text: "Adiós" } }]);
+  assert.deepEqual(r.infos("t1")[0]!.review!.roots, [{ id: "catalogo" }]);
+  assert.equal(r.infos("t1")[0]!.review!.global?.components, 1);
+  // Otro componente bajo la misma raíz ya registrada también cuenta.
+  await commitAs(NOVA, [{ op: "update", id: "tag", props: { width: 90 } }]);
+  assert.deepEqual(r.close("t1")[0]!.review!.global, { variables: 0, themes: 0, pages: 0, components: 2 });
+});

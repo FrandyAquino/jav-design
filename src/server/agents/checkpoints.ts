@@ -123,17 +123,24 @@ interface Point {
   intent?: { before: string; after: string };
   /** U5 · solo en memoria (no se persiste): raíz → eliminada tras el último commit propio. */
   roots?: Map<string, boolean>;
-  /** Raíces tocadas que son componentes reutilizables: sus instancias en otras raíces también cambian. */
+  /** Componentes reutilizables tocados (raíz o anidados): sus instancias en otras raíces también cambian. */
   componentRoots?: Set<string>;
   rootsTruncated?: true;
   laterCommits?: number;
   restored?: true;
 }
 
-const rootNode = (doc: JavDocument, id: string) => {
-  for (const page of doc.pages) for (const node of page.children) if (node.id === id) return node;
-  return undefined;
-};
+/** Padre y si es reutilizable, por nodo, de un documento inmutable (COW): una vez por objeto. */
+interface ParentEntry { id: string; parent: string | null; reusable: boolean }
+const parentIndexes = new WeakMap<JavDocument, Map<string, ParentEntry>>();
+function parentIndex(doc: JavDocument): Map<string, ParentEntry> {
+  let index = parentIndexes.get(doc);
+  if (index) return index;
+  index = new Map();
+  for (const page of doc.pages) walk(page.children, (node, parent) => { index!.set(node.id, { id: node.id, parent: parent?.id ?? null, reusable: node.reusable === true }); });
+  parentIndexes.set(doc, index);
+  return index;
+}
 
 /** Raíz de cada nodo de un documento inmutable (COW): se calcula una vez por objeto. */
 const rootIndexes = new WeakMap<JavDocument, Map<string, string>>();
@@ -280,7 +287,20 @@ export function createCheckpointRecorder(opts: CheckpointRecorderOptions): Check
         const added = !roots.has(root);
         if (added && roots.size >= MAX_REVIEW_ROOTS * 4) { p.rootsTruncated = true; continue; }
         roots.set(root, !next.has(root));
-        if (added && (rootNode(e.next, root) ?? rootNode(e.prev, root))?.reusable) (p.componentRoots ??= new Set()).add(root);
+
+      }
+    }
+    // Componentes reutilizables tocados en cada commit, también anidados o dentro de una raíz ya registrada: sus
+    // instancias en otras raíces cambian (cambio global).
+    const nextParents = parentIndex(e.next);
+    const prevParents = parentIndex(e.prev);
+    for (const id of scratch.nodes.keys()) {
+      for (const index of [prevParents, nextParents]) {
+        for (let at = index.get(id), guard = 0; at && guard < 256; at = at.parent ? index.get(at.parent) : undefined, guard++) {
+          if (!at.reusable) continue;
+          const set = (p.componentRoots ??= new Set());
+          if (set.has(at.id) || set.size < MAX_REVIEW_ROOTS * 4) set.add(at.id);
+        }
       }
     }
     // Una raíz que vuelve a existir (o desaparece) en un commit posterior del encargo actualiza su estado.
