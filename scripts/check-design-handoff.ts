@@ -6,12 +6,12 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { compareDesign, type DesignReference } from "../src/server/cli/compareDesign.ts";
@@ -49,6 +49,7 @@ const report = {
   docId: "handoff", pageId: "screens", revision: "", results, stages: {} as Record<string, number>,
   receipts: [] as { name: string; status: string; result: unknown }[],
   owners: [] as string[],
+  signals: [] as { delay: number; code: number | null; outcome: string; added: number }[],
   consumer: "",
   panel: [] as { step: string; tones: Record<string, string | null>; shot: string }[],
   component: undefined as Awaited<ReturnType<typeof prepareProject>>["component"],
@@ -242,7 +243,7 @@ async function run(editor: Session, app: NonNullable<typeof browser>) {
     assert.ok(failed?.failed && failed.different > 0);
     if (name === "icono-ausente") {
       assert.equal((await submit(name, base, defect)).status, "recorded");
-      await panel("diferencias", { implementation: "done", visual: "warning", behavior: "unchecked", acceptance: "waiting" });
+      await panel("diferencias", { implementation: "unchecked", visual: "warning", behavior: "unchecked", acceptance: "waiting" });
       const cited = await editor.page.evaluate<string>(`document.querySelector('[data-jav-handoff-flow]').innerText`);
       assert.match(cited, /Capas con diferencias/);
     }
@@ -273,18 +274,45 @@ async function run(editor: Session, app: NonNullable<typeof browser>) {
     aborted.abort();
     await assert.rejects(run(["compare", card.contextId, "384", "pantalla.png", "medidas.json", join(files, "cancelado")], aborted.signal));
     assert.equal(report.receipts.length, before);
+    // Señal real a ese proceso exacto en distintos momentos: el resultado debe ser veraz frente a lo registrado.
+    const stored = async () => {
+      const dir = join(editor.docsDir, "../private/handoff-receipts");
+      const names = await readdir(dir).catch(() => [] as string[]);
+      let n = 0;
+      for (const f of names.filter(f => f.endsWith(".json"))) n += (JSON.parse(await readFile(join(dir, f), "utf8")) as { receipts: unknown[] }).receipts.length;
+      return n;
+    };
+    for (const delay of [150, 200, 240, 280, 320, 360, 400, 800]) {
+      const before = await stored();
+      const child = spawn(process.execPath, [join(ROOT, "bin/jav.mjs"), "handoff", "compare", card.contextId, "384", "pantalla.png", "medidas.json", join(files, `senal-${delay}`)], {
+        cwd: files, env: { HOME: tmp, PATH: process.env.PATH, JAV_PRIVATE_DIR: join(editor.docsDir, "../private") }, stdio: ["ignore", "pipe", "ignore"],
+      });
+      let out = "";
+      child.stdout!.on("data", (d: Buffer) => { out += d; });
+      const exit = new Promise<number | null>(r => child.once("exit", code => r(code)));
+      setTimeout(() => { if (child.exitCode === null && child.pid) process.kill(child.pid, "SIGTERM"); }, delay);
+      const code = await exit;
+      const json = JSON.parse(out.trim().split("\n").pop() || "{}") as { exitCode?: number; receipt?: { status: string } };
+      const added = (await stored()) - before;
+      const outcome = json.receipt?.status ?? "sin-recibo";
+      report.signals.push({ delay, code, outcome, added });
+      // Veraz: «registrado» implica uno nuevo; sin envío o rechazado, ninguno; incierto admite ambos.
+      if (outcome === "recorded") assert.equal(added, 1);
+      else if (outcome === "uncertain") assert.ok(added === 0 || added === 1);
+      else assert.equal(added, 0, JSON.stringify(json));
+    }
     const { stdout } = await run(["compare", card.contextId, "384", "pantalla.png", "medidas.json", join(files, "resultado-384")]);
     const cli = JSON.parse(stdout) as { status: string; exitCode: number; receipt: { status: string; id?: string } };
     report.receipts.push({ name: "cli-compare", status: cli.status, result: cli.receipt });
     assert.equal(cli.status, "match");
     assert.equal(cli.exitCode, 0);
     assert.equal(cli.receipt.status, "recorded", JSON.stringify(cli.receipt));
-    await panel("coincide", { visual: "done", acceptance: "waiting" });
+    await panel("coincide", { implementation: "unchecked", visual: "done", acceptance: "waiting" });
     // Aceptación humana con teclado en el editor; ni el MCP ni la CLI pueden aceptar.
     await editor.page.evaluate(`document.querySelector('[data-jav-handoff-flow] .jav-btn-primary').focus()`);
     for (const type of ["keyDown", "keyUp"])
       await editor.page.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) });
-    await panel("aceptada", { visual: "done", acceptance: "done" });
+    await panel("aceptada", { implementation: "unchecked", visual: "done", acceptance: "done" });
     report.consumer = await editor.page.evaluate<string>(`document.querySelector('[data-jav-handoff-step="context"]')?.textContent ?? ''`);
     assert.match(report.consumer, /codex:user/);
     await assert.rejects(reader.call("getDesignContext", { contextId: base.ref.contextId, accept: true }), /inválidos/);

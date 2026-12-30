@@ -104,14 +104,18 @@ Compatibilidad: un MCP directo sin firma sigue leyendo y la CLI sigue usando sus
 | `viewportWidth` | 1–4000 |
 | `referenceSha256`, `actualSha256` | Hex de 64. El artefacto guardado es la huella de la imagen comparada (o de la referencia) |
 | `score` | Porcentaje 0–100 de píxeles dentro de tolerancia, como `compareDesign` |
-| `different`, `pixels`, `regions`, `overflow`, `clipped` | Cifras acotadas |
+| `different`, `pixels`, `regions`, `overflowed`, `clipped` | Cifras acotadas. `overflowed` es el veredicto de la medición del proyecto, no una propiedad de capa |
 | `failedRegions` | Hasta 10 ids de capas medidas en la referencia |
 
 El servidor no se fía del estado declarado (`receiptProblem` en `core/handoff/receipts.ts`). `match` exige la huella medida, `score` ≥ 100, `different` 0, regiones sin fallos y sin desbordamiento ni recorte. `different` exige las mismas cifras y al menos un motivo medido. Las capas citadas deben coincidir con las que fallan. Un recibo incoherente se rechaza.
 
+Cobertura: al servir cada referencia, el servidor anota para esa ejecución su tamaño real y sus regiones medidas (recuento y hasta 256 ids). El tamaño es `round(ancho·escala) × round(alto·escala)`, la misma cuenta que `compareDesign`. El recibo debe declarar `regions.checked` igual al recuento. `pixels` debe ser exactamente ese tamaño en `match` y al menos ese tamaño en `different`, porque una diferencia de tamaño compara el lienzo mayor. Las capas que fallan deben ser de esa referencia. Estas cifras las calcula la CLI local dentro del mismo perfil firmado: el servidor comprueba que sean coherentes con lo que sirvió, no que los píxeles sean honestos.
+
+Cancelación: si la CLI se cancela antes de enviar el recibo, no envía nada. Si se cancela o se pierde la conexión con el envío en curso, la salida dice `receipt.status: "uncertain"`, porque Jav pudo registrarlo. Comprueba el panel Dev antes de repetir; la CLI nunca reenvía sola. Solo una respuesta de rechazo de Jav es `rejected`.
+
 El servidor guarda hasta 20 recibos por documento en `JAV_PRIVATE_DIR/handoff-receipts/` (0700/0600, escritura atómica, 256 KiB por archivo), fuera del `.jav`. No guarda rutas, código, comandos, imágenes ni el texto de la CLI. Un recibo es vigente solo si su revisión es la actual. Cualquier commit (también renombrar una capa o el documento, que `DocStore.rename` confirma como commit), deshacer, rehacer o reinicio crea otra revisión, así que el recibo y su aceptación pasan a ser históricos. Nunca vuelven a quedar vigentes. Copiar o importar nodos y documentos no copia aceptaciones.
 
-La aceptación es humana y solo llega por el WS del editor (`handoff:accept`). Dentro del candado compartido del documento (el mismo de los commits) se vuelven a comprobar la ventana del socket, el documento activo, el frame, la revisión y el recibo esperado antes de escribir. En Dev, el destino es el frame que la persona confirma con «Entregar»: nunca se amplía a un antepasado y seleccionar una capa interior para revisar diferencias lo conserva. El comportamiento queda «Sin comprobar»: la utilidad compara imagen y geometría, no interacción.
+La aceptación es humana y solo llega por el WS del editor (`handoff:accept`). Dentro del candado compartido del documento (el mismo de los commits) se vuelven a comprobar la ventana del socket, el documento activo, el frame, la revisión y el recibo esperado antes de escribir. En Dev, el destino es el frame que la persona confirma con «Entregar»: nunca se amplía a un antepasado y seleccionar una capa interior para revisar diferencias lo conserva. El comportamiento queda «Sin comprobar»: la utilidad compara imagen y geometría, no interacción. La implementación externa queda «Sin verificar» aunque haya recibo: el recibo prueba que se ejecutó una comparación, no que el trabajo esté terminado.
 
 ## Reproducción aislada
 

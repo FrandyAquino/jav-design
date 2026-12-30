@@ -10,7 +10,7 @@ import { codeConnectProblem, type CodeConnectDef } from "../../core/model/codeCo
 import { findResolved } from "../../core/render/resolve.ts";
 import { responsiveRoot, profileAt } from "../../core/model/responsive.ts";
 import { projectedFrame } from "../../core/handoff/designContext.ts";
-import { RECEIPT_LIMITS, ReceiptInputSchema, receiptProblem, type ContextSummary } from "../../core/handoff/receipts.ts";
+import { RECEIPT_LIMITS, ReceiptInputSchema, receiptProblem, type ContextSummary, type ReceiptCoverage } from "../../core/handoff/receipts.ts";
 import type { ReceiptStore } from "../handoff/receiptStore.ts";
 import type { JavDocument, JavNode } from "../../core/model/types.ts";
 import type { IconResolver } from "../../core/render/iconSets.ts";
@@ -82,10 +82,10 @@ interface Ticket extends CaptureTarget {
   referenceGranted?: boolean;
   assetDestination?: string;
   /** Referencias servidas a la utilidad local: huella del PNG → ancho, y capas medidas. Solo ellas admiten recibo. */
-  served?: Map<string, { width: number; run?: string }>;
+  /** Por huella del PNG servido: ancho de vista, ejecución y cobertura real de esa referencia (acotada). */
+  served?: Map<string, { viewport: number; run?: string; coverage: ReceiptCoverage }>;
   /** Ruta autenticada que creó el contexto; inmutable. Sin ella (MCP directo sin firma) el contexto no admite recibos. */
   owner?: ConsumerRoute;
-  regions?: Set<string>;
 }
 interface Dependencies {
   store: DocStore;
@@ -340,14 +340,12 @@ export function createDesignContext({ store, bridge, guards, options, exclusive,
         throw Error("Este contexto no tiene un consumidor autenticado y no admite recibos. Vuelve a leer el frame desde un cliente MCP administrado.");
       if (route?.client !== "cli") throw Error("Usa la utilidad de exportación local.");
       const served = ticket.served?.get(input.referenceSha256);
-      if (!ticket.referenceGranted || !served || served.width !== input.viewportWidth)
+      if (!ticket.referenceGranted || !served || served.viewport !== input.viewportWidth)
         throw Error("La comparación no corresponde a una referencia autorizada de este contexto.");
       if (!served.run || served.run !== p.run)
         throw Error("La comparación no procede de la ejecución que obtuvo la referencia. Repite jav handoff compare.");
-      const incoherent = receiptProblem(input);
+      const incoherent = receiptProblem(input, served.coverage);
       if (incoherent) throw Error(incoherent);
-      if (input.failedRegions?.some((name) => !ticket.regions?.has(name)))
-        throw Error("La comparación cita capas que no se midieron.");
       const { referenceSha256, actualSha256, ...summary } = input;
       const saved = await receipts.record({
         ...summary, docId, frameId, revision, contextId, consumer: routeLabel(ticket.owner), check: "visual",
@@ -399,9 +397,15 @@ export function createDesignContext({ store, bridge, guards, options, exclusive,
       if (!reference) throw Error("Referencia no disponible.");
       const served = (ticket.served ??= new Map());
       if (served.size >= 8) served.delete(served.keys().next().value!);
-      served.set(createHash("sha256").update(Buffer.from(image, "base64")).digest("hex"), { width: reference.viewportWidth, ...(p.run && { run: p.run }) });
-      const regions = (ticket.regions ??= new Set());
-      for (const { name } of reference.regions) if (regions.size < 2048) regions.add(name);
+      // Misma cuenta que `compareDesign` (`fits`): el PNG mide round(ancho·escala) × round(alto·escala).
+      const coverage: ReceiptCoverage = {
+        pixels: Math.round(reference.width * reference.scale) * Math.round(reference.height * reference.scale),
+        regions: reference.regions.length,
+        names: new Set(reference.regions.slice(0, 256).map((r) => r.name)),
+      };
+      served.set(createHash("sha256").update(Buffer.from(image, "base64")).digest("hex"), {
+        viewport: reference.viewportWidth, ...(p.run && { run: p.run }), coverage,
+      });
       return { image, reference: { ...reference, contextId } };
     }
     const projected = () => projectedFrame(doc, frame, frameId, viewportWidth);

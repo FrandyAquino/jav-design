@@ -36,7 +36,8 @@ export const ReceiptInputSchema = z.strictObject({
   pixels: count.optional(),
   regions: z.strictObject({ checked: z.int().min(0).max(256), failed: z.int().min(0).max(256) }).optional(),
   failedRegions: z.array(z.string().regex(/^[^\p{Cc}\p{Cf}]{1,512}$/u)).max(RECEIPT_LIMITS.failedRegions).optional(),
-  overflow: z.boolean().optional(),
+  /** Veredicto de la medición del proyecto (desbordó o recortó), no una propiedad de nodo. */
+  overflowed: z.boolean().optional(),
   clipped: z.boolean().optional(),
 });
 export type ReceiptInput = z.infer<typeof ReceiptInputSchema>;
@@ -61,7 +62,8 @@ export const ReceiptSchema = z.strictObject({
   pixels: count.optional(),
   regions: z.strictObject({ checked: z.int().min(0).max(256), failed: z.int().min(0).max(256) }).optional(),
   failedRegions: z.array(z.string().regex(/^[^\p{Cc}\p{Cf}]{1,512}$/u)).max(RECEIPT_LIMITS.failedRegions).optional(),
-  overflow: z.boolean().optional(),
+  /** Veredicto de la medición del proyecto (desbordó o recortó), no una propiedad de nodo. */
+  overflowed: z.boolean().optional(),
   clipped: z.boolean().optional(),
   at: z.number().int().nonnegative(),
   accepted: z.strictObject({ at: z.number().int().nonnegative(), withDifferences: z.boolean() }).optional(),
@@ -73,15 +75,35 @@ export type HandoffReceipt = z.infer<typeof ReceiptSchema>;
  * de píxeles, regiones comprobadas sin fallos y sin desbordamiento ni recorte. `different` exige la imagen y las
  * cifras y al menos un motivo. El resto no se acepta nunca y solo se registra como historia.
  */
-export function receiptProblem(r: ReceiptInput): string | undefined {
+/**
+ * Cobertura que el servidor entregó en esa referencia y ejecución: la comparación debe cubrirla entera.
+ * Las cifras las calcula la CLI local dentro del mismo perfil firmado; el servidor solo comprueba su coherencia
+ * con lo que sirvió, no que los píxeles sean honestos.
+ */
+export interface ReceiptCoverage {
+  /** Píxeles de la imagen de referencia (`round(width·scale) × round(height·scale)`, como `compareDesign`). */
+  pixels: number;
+  /** Regiones medidas en la referencia servida y, acotados, sus ids. */
+  regions: number;
+  names: ReadonlySet<string>;
+}
+
+export function receiptProblem(r: ReceiptInput, coverage?: ReceiptCoverage): string | undefined {
+  if (coverage && r.failedRegions?.some((name) => !coverage.names.has(name))) return "La comparación cita capas que no se midieron.";
   if (r.regions && r.regions.failed > r.regions.checked) return "Hay más capas con fallos que capas comprobadas.";
   if (r.different !== undefined && r.pixels !== undefined && r.different > r.pixels) return "Hay más píxeles distintos que píxeles comparados.";
   if (r.failedRegions && r.regions && r.failedRegions.length !== Math.min(r.regions.failed, RECEIPT_LIMITS.failedRegions))
     return "Las capas citadas no coinciden con las que fallan.";
   if (!isAcceptable(r.status)) return undefined;
-  if (!r.actualSha256 || r.score === undefined || !r.pixels || r.different === undefined || !r.regions || r.overflow === undefined || r.clipped === undefined)
+  if (!r.actualSha256 || r.score === undefined || !r.pixels || r.different === undefined || !r.regions || r.overflowed === undefined || r.clipped === undefined)
     return "La comparación está incompleta.";
-  const clean = r.score >= DESIGN_THRESHOLDS.minScore && r.different === 0 && r.regions.failed === 0 && !r.overflow && !r.clipped;
+  if (coverage) {
+    if (r.regions.checked !== coverage.regions) return "La comparación no cubre todas las regiones de la referencia.";
+    // Sin diferencia de tamaño la comparación cubre exactamente la referencia; con ella, el lienzo mayor.
+    if (r.status === "match" ? r.pixels !== coverage.pixels : r.pixels < coverage.pixels)
+      return "La comparación no cubre toda la imagen de la referencia.";
+  }
+  const clean = r.score >= DESIGN_THRESHOLDS.minScore && r.different === 0 && r.regions.failed === 0 && !r.overflowed && !r.clipped;
   if (r.status === "match" && !clean) return "La comparación declara coincidencia con diferencias medidas.";
   if (r.status === "different" && clean) return "La comparación declara diferencias sin ninguna medida que las respalde.";
   return undefined;

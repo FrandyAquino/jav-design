@@ -73,7 +73,8 @@ export function flowModel(status: HandoffStatus, now: number): FlowModel {
       ? { key: 'context', title: 'Contexto capturado', tone: 'historical', detail: 'El contexto es de otra revisión o caducó. Pide al cliente externo que vuelva a leer el frame.' }
       : { key: 'context', title: 'Contexto capturado', tone: 'waiting', detail: 'Pendiente. El cliente externo lee el frame con jav_get_design_context.' };
   const implementation: FlowStep = current
-    ? { key: 'implementation', title: 'Implementación externa', tone: 'done', detail: 'La utilidad local devolvió una comparación para esta revisión.' }
+    // Un recibo prueba que se ejecutó una comparación, no que la implementación esté terminada: nunca «hecho».
+    ? { key: 'implementation', title: 'Implementación externa', tone: 'unchecked', detail: 'Sin verificar: Jav no ve el repositorio. La comparación visual solo mide la pantalla capturada.' }
     : { key: 'implementation', title: 'Implementación externa', tone: 'waiting', detail: history.length ? 'Esperando una comparación de la revisión actual. Las anteriores son históricas.' : 'Esperando implementación externa. Jav no accede al repositorio.' };
   const visual: FlowStep = current
     ? { key: 'visual', title: 'Comparación visual', ...VISUAL[current.status] }

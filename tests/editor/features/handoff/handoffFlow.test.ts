@@ -30,6 +30,9 @@ test('recorrido: contexto capturado no implica implementación ni comparación',
 
 test('recorrido: solo un recibo vigente y completo se puede aceptar; el comportamiento nunca se da por comprobado', () => {
   assert.equal(flowModel(base({ receipts: [receipt()] }), 0).canAccept, true);
+  // Ningún recibo (coincida o no) marca la implementación como hecha.
+  for (const status of ['match', 'different', 'unverified', 'stale', 'incomparable'] as const)
+    assert.equal(flowModel(base({ receipts: [receipt({ status })] }), 0).steps[1]!.tone, 'unchecked', status);
   assert.equal(flowModel(base({ receipts: [receipt({ status: 'different' })] }), 0).steps[2]!.tone, 'warning');
   assert.equal(flowModel(base({ receipts: [receipt({ status: 'unverified' })] }), 0).canAccept, false);
   const old = flowModel(base({ receipts: [receipt({ current: false, accepted: { at: 1, withDifferences: false } })] }), 0);

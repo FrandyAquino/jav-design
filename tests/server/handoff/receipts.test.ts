@@ -68,13 +68,14 @@ async function setup(t: { after: (fn: () => Promise<void>) => void }) {
     request: async (type, payload) => {
       if (type === "handoff:consent") return consent;
       if (type === "screenshot")
-        return { data: IMAGE, mimeType: "image/png", width: 40, height: 20, scale: 1, revision: payload.revision, documentHash: payload.documentHash };
+        return { data: IMAGE, mimeType: "image/png", width: 40, height: 20, scale: 1, revision: payload.revision, documentHash: payload.documentHash,
+          layout: [{ id: "txt", x: 0, y: 0, width: 10, height: 5 }] };
       throw Error("inesperado");
     },
   };
   const locks = createDocLocks();
   const rpc = createRpc(store, bridge, new AttachmentStore(dir), { exclusive: locks });
-  await rpc.batch!({ ops: [{ op: "insert", node: { id: "card", type: "frame", name: "Ficha", width: 40, height: 20 } }] });
+  await rpc.batch!({ ops: [{ op: "insert", node: { id: "card", type: "frame", name: "Ficha", width: 40, height: 20, children: [{ id: "txt", type: "text", text: "Hola" }] } }] });
   const notices: string[] = [];
   const receipts = createReceiptStore({ dir: join(dir, "private", "handoff-receipts"), now: () => now });
   let visible: string | undefined = store.active;
@@ -94,7 +95,7 @@ async function setup(t: { after: (fn: () => Promise<void>) => void }) {
   const cli = (p: Record<string, unknown>) => get({ run: RUN, ...p, [DESIGN_CLI]: true, [DESIGN_CONSUMER]: CLI });
   const receipt = (extra: Record<string, unknown> = {}) => ({
     status: "match", viewportWidth: 40, referenceSha256: REF_SHA, actualSha256: ACTUAL, score: 100, pixels: 800, different: 0,
-    regions: { checked: 3, failed: 0 }, overflow: false, clipped: false, ...extra,
+    regions: { checked: 1, failed: 0 }, overflowed: false, clipped: false, ...extra,
   });
   return {
     dir, store, rpc, get, cli, editor, receipt, notices, receipts, locks,
@@ -121,7 +122,7 @@ test("recibo: solo la utilidad local con referencia autorizada registra una comp
   await s.cli({ contextId, reference: true, viewportWidth: 40 });
   await assert.rejects(s.cli({ contextId, receipt: s.receipt({ referenceSha256: "c".repeat(64) }) }), /referencia autorizada/);
   await assert.rejects(s.cli({ contextId, receipt: s.receipt({ viewportWidth: 41 }) }), /referencia autorizada/);
-  await assert.rejects(s.cli({ contextId, receipt: s.receipt({ status: "different", score: 90, different: 80, regions: { checked: 3, failed: 1 }, failedRegions: ["otra"] }) }), /no se midieron/);
+  await assert.rejects(s.cli({ contextId, receipt: s.receipt({ status: "different", score: 90, different: 80, regions: { checked: 1, failed: 1 }, failedRegions: ["otra"] }) }), /no se midieron/);
   await assert.rejects(s.cli({ contextId, receipt: { ...s.receipt(), path: "/tmp/x" } }), /inválidos/);
   await assert.rejects(s.cli({ contextId, agent: "Chat", receipt: s.receipt() }), /contexto|local/);
   const saved = (await s.cli({ contextId, receipt: s.receipt() })) as { status: string; receiptId: string };
@@ -254,18 +255,29 @@ test("recibo: el servidor no confía en el estado declarado", async (t) => {
     [{ actualSha256: undefined }, /incompleta/],
     [{ score: 99.93 }, /coincidencia con diferencias/],
     [{ different: 1 }, /coincidencia con diferencias/],
-    [{ regions: { checked: 3, failed: 1 }, failedRegions: [] }, /citadas|coincidencia/],
-    [{ overflow: true }, /coincidencia con diferencias/],
+    [{ regions: { checked: 1, failed: 1 }, failedRegions: [] }, /citadas|coincidencia/],
+    [{ overflowed: true }, /coincidencia con diferencias/],
     [{ clipped: true }, /coincidencia con diferencias/],
     [{ status: "different" }, /sin ninguna medida/],
     [{ regions: { checked: 1, failed: 2 } }, /más capas/],
     [{ different: 900 }, /más píxeles/],
+    // Cobertura frente a la referencia servida (40×20 a escala 1, una región «txt»).
+    [{ regions: { checked: 0, failed: 0 } }, /todas las regiones/],
+    [{ regions: { checked: 2, failed: 0 } }, /todas las regiones/],
+    [{ pixels: 799 }, /toda la imagen/],
+    [{ pixels: 801 }, /toda la imagen/],
+    [{ status: "different", score: 50, different: 100, pixels: 799 }, /toda la imagen/],
+    [{ status: "different", score: 90, different: 80, regions: { checked: 1, failed: 1 }, failedRegions: ["otra"] }, /no se midieron/],
   ];
   for (const [extra, error] of bad) {
     const input = extra.referenceSha256 ? extra : s.receipt(extra);
     await assert.rejects(s.cli({ contextId, receipt: input }), error, JSON.stringify(extra));
   }
   assert.equal((await s.editor({ type: "handoff:status" })).result!.receipts.length, 0);
+  // Cobertura completa legítima: coincidencia exacta y diferencia con lienzo mayor que cita la capa medida.
+  assert.equal(((await s.cli({ contextId, receipt: s.receipt() })) as { status: string }).status, "recorded");
+  const larger = s.receipt({ status: "different", score: 80, different: 200, pixels: 1000, regions: { checked: 1, failed: 1 }, failedRegions: ["txt"] });
+  assert.equal(((await s.cli({ contextId, receipt: larger })) as { status: string }).status, "recorded");
 });
 
 test("recibo: una llamada cancelada no registra nada", async (t) => {
