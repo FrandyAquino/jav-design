@@ -15,6 +15,8 @@ export interface RunOptions<R> {
   /** Documento, revisión o raíz ya no son los del inicio. */
   isStale: () => boolean;
   onCell: (key: string, state: CellState<R>) => void;
+  /** Libera un resultado que llega cuando ya no se va a publicar (cancelado u obsoleto). */
+  dispose?: (result: R) => void;
   signal: AbortSignal;
   cellTimeoutMs?: number;
   totalTimeoutMs?: number;
@@ -44,7 +46,12 @@ export async function runComparison<R>(opts: RunOptions<R>): Promise<RunEnd> {
     const signal = AbortSignal.any([opts.signal, timeout]);
     try {
       const result = await opts.capture(cell, signal);
-      if (opts.isStale()) { end = "stale"; opts.onCell(cell.key, { status: "cancelled" }); continue; }
+      if (opts.signal.aborted || opts.isStale()) {
+        opts.dispose?.(result);
+        end = opts.signal.aborted ? "cancelled" : "stale";
+        opts.onCell(cell.key, { status: "cancelled" });
+        continue;
+      }
       opts.onCell(cell.key, { status: "done", result });
     } catch (error) {
       if (opts.signal.aborted) { end = "cancelled"; opts.onCell(cell.key, { status: "cancelled" }); continue; }

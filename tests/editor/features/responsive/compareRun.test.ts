@@ -71,3 +71,21 @@ test('el plazo total corta las vistas restantes', async () => {
   assert.equal(end, 'timeout');
   assert.equal(h.log.filter(([, s]) => s === 'done').length, 2);
 });
+
+test('un resultado que llega tras cancelar u obsoleto se libera, nunca se publica', async () => {
+  const disposed: string[] = [];
+  const abort = new AbortController();
+  // Captura que ignora la señal y resuelve tarde, como un raster que no se puede interrumpir.
+  const late = async (cell: { key: string }) => { if (cell.key === cells[0]!.key) abort.abort(); await new Promise((r) => setTimeout(r, 2)); return cell.key; };
+  const states: Record<string, string> = {};
+  const end = await runComparison({ cells, capture: late, onCell: (k, s) => { states[k] = s.status; }, dispose: (r) => disposed.push(r), isStale: () => false, signal: abort.signal });
+  assert.equal(end, 'cancelled');
+  assert.deepEqual(disposed, [cells[0]!.key]);
+  assert.ok(Object.values(states).every((s) => s !== 'done'));
+
+  const gone: string[] = [];
+  let doc = 1;
+  const end2 = await runComparison({ cells, capture: async (c) => { doc = 2; return c.key; }, onCell: () => {}, dispose: (r) => gone.push(r), isStale: () => doc !== 1, signal: new AbortController().signal });
+  assert.equal(end2, 'stale');
+  assert.deepEqual(gone, [cells[0]!.key]);
+});

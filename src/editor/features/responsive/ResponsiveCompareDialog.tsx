@@ -67,11 +67,9 @@ export default function ResponsiveCompareDialog({ rootId, onClose, returnFocus }
       signal: abort.signal,
       isStale: () => { const s = useEditor.getState(); return s.doc !== startedDoc || s.docId !== docId; },
       capture: (cell, signal) => captureCell(startedDoc, page.id, page.name, source, cell, signal),
+      dispose: (result) => URL.revokeObjectURL(result.url),
       onCell: (key, state) => {
-        if (state.status === "done") {
-          if (abort.signal.aborted) { URL.revokeObjectURL(state.result.url); return; }
-          urls.current.push(state.result.url);
-        }
+        if (state.status === "done") urls.current.push(state.result.url);
         setStates((prev) => ({ ...prev, [key]: state }));
       },
     });
@@ -153,12 +151,15 @@ function CellBody({ cell, result, title }: { cell: CompareCell; result: CellResu
             <ul className="ml-3 list-disc">{overflow.slice(0, 5).map((f, i) => <li key={i}>{"name" in f ? f.name : ""}{f.kind === "outside" ? ` sale ${f.px} px de la raíz` : " no cabe en su caja"}</li>)}</ul>
           </li>
         )}
-        {fails.length === 0 ? <li>Contraste AA: {result.contrastChecked} textos evaluados sin fallos.</li> : (
+        {fails.length === 0 ? <li>Contraste AA: {result.contrastChecked} {result.contrastChecked === 1 ? "texto evaluado" : "textos evaluados"} sin fallos.</li> : (
           <li className="text-danger">Contraste insuficiente ({fails.length}):
             <ul className="ml-3 list-disc">{fails.slice(0, 5).map((f) => f.kind === "fail" && <li key={f.id}>{f.name}: {f.ratio.toLocaleString("es")}:1 (mín. {f.required.toLocaleString("es")}:1)</li>)}</ul>
           </li>
         )}
-        {unknown.length > 0 && <li className="text-muted">No evaluable: {unknown.length} textos ({unknown[0]!.kind === "unknown" ? unknown[0]!.reason : ""}{unknown.length > 1 ? "…" : ""}).</li>}
+        {unknown.length > 0 && <li className="text-muted">No evaluable: {unknown.length} {unknown.length === 1 ? "texto" : "textos"} ({unknown[0]!.kind === "unknown" ? unknown[0]!.reason : ""}{unknown.length > 1 ? "…" : ""}).</li>}
+        {result.contrastSkipped > 0 && <li className="text-muted">Contraste no evaluado en {result.contrastSkipped} textos más (tope de {COMPARE_LIMITS.maxContrastSamples}).</li>}
+        {result.fontFallbacks.length > 0 && <li className="text-muted">Fuente no cargada, medida con la reserva (fidelidad desconocida): {result.fontFallbacks.join(", ")}.</li>}
+        {result.imagesOmitted > 0 && <li className="text-muted">{result.imagesOmitted} {result.imagesOmitted === 1 ? "imagen omitida" : "imágenes omitidas"} para no hacer peticiones nuevas.</li>}
         {result.pinnedTheme.length > 0 && <li className="text-muted">Con tema propio (no cambian): {result.pinnedTheme.join(", ")}.</li>}
         {result.heightCapped && <li className="text-muted">Miniatura recortada a {COMPARE_LIMITS.maxRasterHeight} px de alto de {result.rootHeight}.</li>}
         {result.measuredTruncated && <li className="text-muted">Medición parcial: solo las primeras {COMPARE_LIMITS.maxMeasured} capas.</li>}

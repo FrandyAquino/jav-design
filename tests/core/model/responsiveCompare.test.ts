@@ -4,7 +4,7 @@ import { starterDocument } from '../../../src/core/library/starter.ts';
 import { exportHtml } from '../../../src/core/export/exportHtml.ts';
 import { validateDocument } from '../../../src/core/model/schema.ts';
 import {
-  cellRoot, classifyOverflow, COMPARE_LIMITS, compareModes, contrastRatio, defaultCompareModes, evaluateContrast,
+  cellRoot, classifyOverflow, FALLBACK_FONT, COMPARE_LIMITS, compareModes, contrastRatio, defaultCompareModes, evaluateContrast,
   parseCssColor, planComparison, thumbScale,
 } from '../../../src/core/model/responsiveCompare.ts';
 import type { JavDocument, JavNode } from '../../../src/core/model/types.ts';
@@ -66,7 +66,54 @@ test('raíz fija: conserva la geometría diseñada y declara el recorte del view
 test('tope de capas antes de montar', () => {
   const doc = fixture();
   const big = { id: 'big', type: 'frame', width: 100, children: Array.from({ length: COMPARE_LIMITS.maxNodes }, (_, i) => ({ id: `n${i}`, type: 'frame' })) } as JavNode;
-  assert.throws(() => cellRoot(doc, big, planComparison(doc, [])[0]!), /como mucho/);
+  assert.throws(() => cellRoot(doc, big, planComparison(doc, [])[0]!), /más de 3000/);
+});
+
+test('el tope cuenta las instancias expandidas antes de montar (fija y responsive) y tolera referencias cíclicas', () => {
+  const doc = fixture();
+  const comp = { id: 'mil', type: 'frame', reusable: true, x: 9000, width: 10, children: Array.from({ length: 1000 }, (_, i) => ({ id: `m${i}`, type: 'frame' })) } as JavNode;
+  const fixed = { id: 'muchas', type: 'frame', x: 0, y: 2000, width: 800, height: 600, children: [0, 1, 2, 3].map((i) => ({ id: `i${i}`, type: 'instance', ref: 'mil' })) } as JavNode;
+  doc.pages[0]!.children.push(comp, fixed, { ...fixed, id: 'muchas-web', y: 4000, responsive: { enabled: true }, children: fixed.children!.map((c) => ({ ...c, id: `w${c.id}` })) });
+  const [cell] = planComparison(doc, []);
+  assert.throws(() => cellRoot(doc, fixed, cell!), /más de 3000 capas/);
+  assert.throws(() => cellRoot(doc, root(doc, 'muchas-web'), cell!), /más de 3000 capas/);
+  // Dos instancias (2003 capas) sí caben y la fija conserva su geometría y sus instancias sin expandir.
+  const two = { ...fixed, id: 'dos', children: fixed.children!.slice(0, 2) } as JavNode;
+  const ok = cellRoot(doc, two, cell!);
+  assert.equal(ok.nodes, 2003);
+  assert.equal(ok.root.width, 800);
+  assert.equal(ok.root.children![0]!.children!.length, 1000);
+  assert.equal(two.children![0]!.type, 'instance');
+  // Ciclo A → B → A: el expansor corta la cadena y el recuento termina.
+  doc.pages[0]!.children.push({ id: 'ca', type: 'frame', reusable: true, children: [{ id: 'ca-b', type: 'instance', ref: 'cb' }] } as JavNode, { id: 'cb', type: 'frame', reusable: true, children: [{ id: 'cb-a', type: 'instance', ref: 'ca' }] } as JavNode);
+  const loop = { id: 'loop', type: 'frame', width: 100, children: [{ id: 'l1', type: 'instance', ref: 'ca' }] } as JavNode;
+  assert.ok(cellRoot(doc, loop, cell!).nodes < 10);
+});
+
+test('sin peticiones nuevas: fuentes no cargadas pasan a la reserva por modo e imágenes no inline se omiten', () => {
+  const doc = fixture();
+  doc.variables!.letra = { type: 'string', value: 'Arial', axis: 'modo', values: { oscuro: 'Lobster' } } as never;
+  const data = 'data:image/png;base64,iVBORw0KGgo=';
+  const src = { id: 'rec', type: 'frame', width: 400, children: [
+    { id: 'rec-t', type: 'text', text: 'Ω', fontFamily: '$letra' },
+    { id: 'rec-img', type: 'image', src: 'attachment:abc', width: 10, height: 10 },
+    { id: 'rec-ok', type: 'image', src: data, width: 10, height: 10 },
+    { id: 'rec-fill', type: 'frame', width: 10, height: 10, fill: [{ type: 'image', src: 'https://x.test/a.png' }, { type: 'solid', color: '#fff' }] },
+  ] } as unknown as JavNode;
+  const [claro, oscuro] = planComparison(doc, defaultCompareModes(doc));
+  const usable = (family: string) => family !== 'Lobster';
+  const light = cellRoot(doc, src, claro!, usable), dark = cellRoot(doc, src, oscuro!, usable);
+  assert.deepEqual(light.fontFallbacks, []);
+  assert.equal(light.root.children![0]!.fontFamily, '$letra');
+  assert.deepEqual(dark.fontFallbacks, ['Lobster']);
+  assert.equal(dark.root.children![0]!.fontFamily, FALLBACK_FONT);
+  assert.equal(dark.imagesOmitted, 2);
+  assert.equal(dark.root.children![1]!.src, undefined);
+  assert.equal(dark.root.children![2]!.src, data);
+  assert.equal(dark.root.children![3]!.fill, '#fff');
+  assert.equal((src.children![1] as JavNode).src, 'attachment:abc');
+  const hidden = cellRoot(doc, { ...src, children: [{ ...src.children![0]!, visible: false }] }, oscuro!, usable);
+  assert.deepEqual(hidden.fontFallbacks, []);
 });
 
 test('desbordamiento estrecho sembrado: capa fuera, texto que no cabe y viewport', () => {
@@ -90,6 +137,9 @@ test('contraste: falla en el modo alterno, pasa en el claro y no inventa con fon
   assert.equal(evaluateContrast({ ...base, color: 'rgb(0,0,0)', backgrounds: [null] })?.kind, 'unknown');
   assert.equal(evaluateContrast({ ...base, color: 'rgb(0,0,0)', backgrounds: ['rgba(255, 255, 255, 0.5)'] })?.kind, 'unknown');
   assert.equal(evaluateContrast({ ...base, color: 'oklch(0.5 0 0)', backgrounds: ['rgb(255,255,255)'] })?.kind, 'unknown');
+  // Negro al 10 % sobre blanco no es 21:1: la opacidad (y la fusión, filtros o capas encima) quedan no evaluables.
+  const faded = evaluateContrast({ ...base, color: 'rgb(0, 0, 0)', backgrounds: ['rgb(255, 255, 255)'], unsupported: 'opacidad o fusión en la capa o un antepasado' });
+  assert.deepEqual(faded && { kind: faded.kind, reason: faded.kind === 'unknown' && faded.reason }, { kind: 'unknown', reason: 'opacidad o fusión en la capa o un antepasado' });
   assert.equal(Math.round(contrastRatio(parseCssColor('rgb(0 0 0)')!, parseCssColor('rgb(255 255 255 / 100%)')!)), 21);
 });
 

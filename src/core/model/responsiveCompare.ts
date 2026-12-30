@@ -1,7 +1,11 @@
 import type { JavDocument, JavNode } from './types.ts';
 import { RESPONSIVE_WIDTHS, type ResponsiveProfile } from './responsiveProps.ts';
 import { resolveResponsiveTree } from './responsive.ts';
-import { walk } from './tree.ts';
+import { expandInstance } from '../render/resolve.ts';
+import { safeFont } from '../render/style.ts';
+import { applyTheme, defaultModes } from '../render/theme.ts';
+import { compactFill, paintsOf } from './paints.ts';
+import type { ThemeModes } from './types.ts';
 
 /**
  * Comparación de anchos × modos (U6): plan puro de las vistas de solo lectura y las cuentas de contraste y
@@ -21,6 +25,8 @@ export const COMPARE_LIMITS = {
   totalTimeoutMs: 45000,
   /** Elementos medidos por vista y hallazgos que se conservan por tipo. */
   maxMeasured: 4000,
+  /** Textos cuyo contraste se evalúa por vista (cada uno recorre antepasados y hermanas). */
+  maxContrastSamples: 200,
   maxFindings: 40,
 } as const;
 
@@ -60,7 +66,12 @@ export function planComparison(doc: Pick<JavDocument, 'themes'>, modes: readonly
 }
 
 export interface CellRoot {
+  /** Árbol efímero ya expandido (instancias incluidas) y sin recursos que haría falta pedir. */
   root: JavNode;
+  /** Familias que no estaban cargadas: se pintan con la reserva para no pedir archivos de fuente. */
+  fontFallbacks: string[];
+  /** Imágenes no `data:` que se omiten para no hacer peticiones nuevas. */
+  imagesOmitted: number;
   responsive: boolean;
   /** Ancho diseñado de una raíz fija (px) o `null` si no es numérico (se mide en el DOM). */
   designedWidth: number | null;
@@ -75,20 +86,72 @@ export interface CellRoot {
  * Raíz efímera de una vista: la responsive se resuelve con el mismo resolver de siempre al ancho del perfil; la fija
  * conserva su geometría diseñada (nunca se redimensiona) y el recorte del viewport se informa aparte.
  */
-export function cellRoot(doc: JavDocument, source: JavNode, cell: CompareCell): CellRoot {
+export function cellRoot(doc: JavDocument, source: JavNode, cell: CompareCell, fontUsable: FontUsable = () => true): CellRoot {
   const responsive = source.responsive?.enabled === true;
-  const resolved = responsive ? resolveResponsiveTree(doc, source, cell.width) : source;
+  // Primero el recuento acotado (mismas expansiones que pinta NodeView); solo después se expande de verdad.
+  const { nodes, pinnedTheme } = countExpanded(doc, source, cell.mode?.axisId);
+  if (nodes > COMPARE_LIMITS.maxNodes) throw new Error(`La raíz tiene más de ${COMPARE_LIMITS.maxNodes} capas al expandir sus instancias; la comparación no la monta.`);
+  // La fija se expande sin perfil: conserva su geometría diseñada.
+  const resolved = resolveResponsiveTree(doc, source, cell.width, responsive);
+  const theme = cell.mode ? { ...resolved.theme, [cell.mode.axisId]: cell.mode.modeId } : resolved.theme;
+  const gated = gateResources(doc, { ...resolved, x: 0, y: 0, ...(theme ? { theme } : {}) }, fontUsable);
+  const designedWidth = !responsive && typeof source.width === 'number' ? source.width : null;
+  return { ...gated, responsive, designedWidth, viewportClip: designedWidth === null ? 0 : Math.max(0, designedWidth - cell.width), nodes, pinnedTheme: pinnedTheme.slice(0, 8) };
+}
+
+export const FALLBACK_FONT = 'Jav Reserva';
+/** ¿Se pinta ya `family` para ese texto sin descargar nada? Lo decide el editor con `document.fonts.check`. */
+export type FontUsable = (family: string, use: { text: string; weight: number; italic: boolean }) => boolean;
+
+/**
+ * Copia sin peticiones: las familias que el navegador tendría que descargar (según `fontUsable`, con los modos
+ * efectivos de cada texto) pasan a una familia inexistente, así se pinta la reserva ya cargada; las imágenes y rellenos
+ * de imagen que no sean `data:` se quitan.
+ */
+export function gateResources(doc: JavDocument, root: JavNode, fontUsable: FontUsable) {
+  const fallbacks = new Set<string>();
+  let imagesOmitted = 0;
+  const inline = (src: unknown) => typeof src === 'string' && src.startsWith('data:image/');
+  const visit = (node: JavNode, inherited: ThemeModes): JavNode => {
+    // Lo oculto no se pinta ni pide recursos: se copia tal cual y no cuenta como reserva.
+    if (node.visible === false) return node;
+    const modes = applyTheme(doc, inherited, node.theme);
+    const out: JavNode = { ...node };
+    if (node.type === 'text') {
+      const family = safeFont(doc, node.fontFamily, modes);
+      const weight = typeof node.fontWeight === 'number' ? node.fontWeight : 400;
+      if (!fontUsable(family, { text: node.text ?? '', weight, italic: node.fontStyle === 'italic' })) { fallbacks.add(family); out.fontFamily = FALLBACK_FONT; }
+    }
+    if (node.type === 'image' && node.src !== undefined && !inline(node.src)) { imagesOmitted++; delete out.src; }
+    if (node.fill !== undefined) {
+      const paints = paintsOf(node.fill);
+      const kept = paints.filter((paint) => paint.type !== 'image' || inline(paint.src));
+      if (kept.length !== paints.length) { imagesOmitted += paints.length - kept.length; const fill = compactFill(kept); if (fill === null) delete out.fill; else Object.assign(out, { fill }); }
+    }
+    if (node.children) out.children = node.children.map((child) => visit(child, modes));
+    return out;
+  };
+  return { root: visit(root, defaultModes(doc)), fontFallbacks: [...fallbacks].slice(0, 8), imagesOmitted };
+}
+
+/**
+ * Capas que se pintarán, expandiendo instancias con el expansor acotado de siempre (cadena sin ciclos y tope propio),
+ * y se para en cuanto pasa del límite: el trabajo nunca supera `maxNodes` más una expansión.
+ */
+export function countExpanded(doc: JavDocument, root: JavNode, axisId?: string): { nodes: number; pinnedTheme: string[] } {
+  const max = COMPARE_LIMITS.maxNodes;
   let nodes = 0;
   const pinnedTheme: string[] = [];
-  walk([resolved], (node, parent) => {
+  const stack: { node: JavNode; top: boolean }[] = [{ node: root, top: true }];
+  while (stack.length && nodes <= max) {
+    const { node, top } = stack.pop()!;
     nodes++;
-    if (parent && cell.mode && node.theme && Object.hasOwn(node.theme, cell.mode.axisId)) pinnedTheme.push(node.name ?? node.id);
-  });
-  if (nodes > COMPARE_LIMITS.maxNodes) throw new Error(`La raíz tiene ${nodes} capas; la comparación admite como mucho ${COMPARE_LIMITS.maxNodes}.`);
-  const theme = cell.mode ? { ...resolved.theme, [cell.mode.axisId]: cell.mode.modeId } : resolved.theme;
-  const root: JavNode = { ...resolved, x: 0, y: 0, ...(theme ? { theme } : {}) };
-  const designedWidth = !responsive && typeof source.width === 'number' ? source.width : null;
-  return { root, responsive, designedWidth, viewportClip: designedWidth === null ? 0 : Math.max(0, designedWidth - cell.width), nodes, pinnedTheme: pinnedTheme.slice(0, 8) };
+    if (!top && axisId && node.theme && Object.hasOwn(node.theme, axisId) && pinnedTheme.length < 8) pinnedTheme.push(node.name ?? node.id);
+    const expanded = node.type === 'instance' ? expandInstance(doc, node) : null;
+    // La raíz de la expansión es la propia instancia: solo se recorren sus hijos.
+    for (const child of (expanded ?? node).children ?? []) stack.push({ node: child, top: false });
+  }
+  return { nodes, pinnedTheme };
 }
 
 // ── Contraste ──────────────────────────────────────────────────────────────
@@ -134,6 +197,8 @@ export interface ContrastSample {
   fontWeight: number;
   /** Fondos de abajo arriba (el más cercano al texto al final); `null` = imagen, degradado u otro no evaluable. */
   backgrounds: (string | null)[];
+  /** Composición que la cuenta no modela (opacidad, fusión, filtro, capa superpuesta): el resultado es no evaluable. */
+  unsupported?: string;
 }
 export type ContrastFinding =
   | { kind: 'fail'; id: string; name: string; ratio: number; required: number }
@@ -141,6 +206,7 @@ export type ContrastFinding =
 
 /** Contraste de un texto sobre la pila de fondos sólidos medida; sin fondo opaco o con imagen, no evaluable. */
 export function evaluateContrast(sample: ContrastSample): ContrastFinding | null {
+  if (sample.unsupported) return { kind: 'unknown', id: sample.id, name: sample.name, reason: sample.unsupported };
   const fg = parseCssColor(sample.color);
   if (!fg) return { kind: 'unknown', id: sample.id, name: sample.name, reason: 'color de texto no evaluable' };
   let bg: Rgba = { r: 0, g: 0, b: 0, a: 0 };
