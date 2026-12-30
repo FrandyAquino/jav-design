@@ -73,3 +73,9 @@ El informe aprobado exige vistas antes/después. `Point.rec` contiene unidades p
 - U5 / PR28 detenido: revisión final de `ab56dacf` además encuentra dos P2: cambios globales de variables omiten raíces afectadas; evidencia completa con defectos objetivos se presenta como comprobaciones pendientes. 49 pruebas focalizadas pasan, pero no acreditan esos casos. Se conservan como hallazgos abiertos, sin integrar.
 - U1 delegado a Opus desde `fa92a948` usando el catálogo compartido. El paquete será autónomo mediante salida visual generada incluso con Code Connect, sin fuentes/importaciones privadas ni instalaciones automáticas.
 - Se inicia verificación de integración conjunta con U7/U8 y la nueva serialización. No se modifica el checkout durante la suite.
+
+## Integración conjunta verificada
+
+Cabeza exacta `9295ca148797cf037ac00a11c6efe2d4419b8289`: build, typecheck, lint (163 advertencias), presupuesto y suite completa pasan. **6615/6615**, cero fallos/cancelaciones/omisiones, 351,27 s, en `/tmp/jav-product-14-wave-b-full.log`. Bundle inicial **666337 B gzip** frente a 675840 B: 9503 B disponibles. La base original fue 664908 B (aumento 1429 B).
+
+Los escenarios de navegador `prototype-overview,s12-scenarios` pasan juntos, sin errores JS ni comprobaciones fallidas: `/tmp/jav-product-14-wave-b-shots/report.json`. Capturas inspeccionadas en esa carpeta: `prototype-overview-light.png`, `prototype-overview-narrow-dark.png`, `s12-scenarios-light-narrow.png`, `s12-scenarios-dark-wide.png`. El escenario de prototipo comprueba el panel de 320 px; la calificación de viewport 1024 permanece en la evidencia propia de U7. Escenarios comprueba vista previa sin ops, estados obsoletos/trasladados, teclado, aplicación atómica y undo. No se acredita escritorio nativo.
