@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ChatThread, CheckpointInfo } from "../../../../src/core/agents/chat.ts";
 import type { JavDocument } from "../../../../src/core/model/types.ts";
-import { acceptanceKey, acceptanceView, reviewModel } from "../../../../src/editor/features/agent/taskReviewModel.ts";
+import { acceptanceKey, acceptanceView, globalText, reviewModel } from "../../../../src/editor/features/agent/taskReviewModel.ts";
 
 const doc = {
   version: 2, name: "Landing",
@@ -113,4 +113,28 @@ test("la aceptación local se anula cuando el encargo deja de estar vigente", ()
 test("la aceptación es de un encargo exacto: otro punto, hilo o documento no la comparte", () => {
   const keys = new Set([acceptanceKey("t1", cp()), acceptanceKey("t2", cp()), acceptanceKey("t1", cp({ id: "c2" })), acceptanceKey("t1", cp({ docId: "d2" }))]);
   assert.equal(keys.size, 4);
+});
+
+test("auditoría completa con incidencias no se presenta como «faltan comprobaciones»", () => {
+  const v = { status: "unverified" as const, reason: "r", hasObjectiveDefects: true as const, roots: ["hero", "pie"].map((rootId) => ({ docId: "d1", rootId, revision: "e-3", captured: true, audited: true })) };
+  const m = reviewModel(thread({ deliveryVerification: v }), cp(), ctx);
+  assert.equal(m.evidence.kind, "findings");
+  assert.match(m.evidence.text, /completas con incidencias.*Capturas: 2 de 2 · Auditorías: 2 de 2/);
+  const partial = { ...v, roots: v.roots.map((r, i) => (i ? { ...r, audited: false } : r)) };
+  assert.equal(reviewModel(thread({ deliveryVerification: partial }), cp(), ctx).evidence.kind, "missing");
+});
+
+test("cambios globales: sin raíces propias, la evidencia de raíces afectadas vale y se dice por qué", () => {
+  const global = { variables: 2, themes: 0, pages: 0, components: 0 };
+  const onlyVars = cp({ review: { roots: [], laterCommits: 0, laterEdits: later, global } });
+  const m = reviewModel(thread({ checkpoints: [onlyVars], deliveryVerification: verified(["hero", "pie"]) }), onlyVars, ctx);
+  assert.equal(m.evidence.kind, "current");
+  assert.match(m.evidence.text, /2 raíces afectadas por cambios globales/);
+  assert.match(globalText(onlyVars) ?? "", /2 variables o guías/);
+  // Sin cambios globales, raíces comprobadas de más siguen sin atribuirse.
+  const plain = cp({ review: { roots: [{ id: "hero" }], laterCommits: 0, laterEdits: later } });
+  assert.equal(reviewModel(thread({ checkpoints: [plain], deliveryVerification: verified(["hero", "pie"]) }), plain, ctx).evidence.kind, "none");
+  // Una raíz aplicada sin comprobar nunca se cubre con las globales.
+  const missingOwn = cp({ review: { roots: [{ id: "otra" }], laterCommits: 0, laterEdits: later, global } });
+  assert.equal(reviewModel(thread({ checkpoints: [missingOwn], deliveryVerification: verified(["hero"]) }), missingOwn, ctx).evidence.kind, "none");
 });

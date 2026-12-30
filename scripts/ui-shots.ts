@@ -11885,7 +11885,7 @@ function states022(): Record<string, ShotState> {
         const card = () => p.eval<{ text: string; roots: string[]; accept: { pressed: string | null; disabled: boolean } | null }>(`(() => {
           const c = document.querySelector("[data-jav-task-review]");
           const accept = [...(c?.querySelectorAll("button") ?? [])].find((b) => b.hasAttribute("aria-pressed"));
-          return { text: c?.textContent ?? "", roots: [...(c?.querySelectorAll("li") ?? [])].map((li) => li.firstElementChild?.textContent ?? ""),
+          return { text: c?.textContent ?? "", roots: [...(c?.querySelectorAll("ul:not([data-jav-task-changes]) > li") ?? [])].map((li) => li.firstElementChild?.textContent ?? ""),
             accept: accept ? { pressed: accept.getAttribute("aria-pressed"), disabled: accept.getAttribute("aria-disabled") === "true" } : null };
         })()`);
         const first = await card();
@@ -11893,6 +11893,16 @@ function states022(): Record<string, ShotState> {
         // Sin Crítico ni capturas: el servidor deja la entrega sin comprobar y la tarjeta lo dice (nunca «actual»).
         expect(state, first.text.includes("Faltan comprobaciones. Capturas: 0 de 3 · Auditorías: 0 de 3"), `la revisión no debe inventar evidencia: ${first.text}`);
         expect(state, first.accept?.disabled === false && first.accept.pressed === "false", `aceptar: ${JSON.stringify(first.accept)}`);
+        // Resumen sin valores por agent:review y captura del estado actual por la ruta de captura del editor.
+        const listed = await until022(p, `document.querySelectorAll("[data-jav-task-changes] li").length === 3`, 6000);
+        const changes = await p.eval<string[]>(`[...document.querySelectorAll("[data-jav-task-changes] li")].map((li) => li.textContent)`);
+        expect(state, listed && changes.includes("Tarjeta base · modificada: fill") && changes.includes("Insignia nueva · añadida") && changes.includes("Insignia oferta · añadida"), `capas y propiedades: ${JSON.stringify(changes)}`);
+        expect(state, !changes.some((c) => /#|2563eb/i.test(c)), `el resumen no debe llevar valores: ${JSON.stringify(changes)}`);
+        expect(state, (await card()).text.includes("No hay imagen de antes del encargo"), "falta el aviso de que no hay imagen anterior");
+        await p.clickText("Capturar ahora «Tarjeta base»");
+        const captured = await until022(p, `!!document.querySelector("[data-jav-task-capture] img")?.naturalWidth`, 15000);
+        const caption = await p.eval<string>(`document.querySelector("[data-jav-task-capture] figcaption")?.textContent ?? ""`);
+        expect(state, captured && caption.startsWith("Captura actual de «Tarjeta base» · estado actual"), `captura actual: ${caption}`);
         await p.clickText("Aceptar cambios");
         await p.wait(200);
         expect(state, (await card()).accept?.pressed === "true", "aceptar no quedó marcado");
@@ -11906,6 +11916,8 @@ function states022(): Record<string, ShotState> {
         expect(state, stale, `la tarjeta no pasó a histórica: ${(await card()).text}`);
         const later = await card();
         expect(state, later.accept?.disabled === true, `aceptar debería desactivarse en histórico: ${JSON.stringify(later.accept)}`);
+        const staleCaption = await p.eval<string>(`document.querySelector("[data-jav-task-capture] figcaption")?.textContent ?? ""`);
+        expect(state, staleCaption.includes("desactualizada"), `la captura actual no se marcó desactualizada: ${staleCaption}`);
         expect(state, later.text.includes("No hay comparación antes/después de este encargo") && later.text.includes("Abrir historial del documento"), "la comparación debe declararse no disponible y el historial nombrarse como tal");
         await shotAs(p, `${state}-historica`);
         // El otro tema del chrome, con el botón real de la cabecera.
@@ -11926,7 +11938,7 @@ function states022(): Record<string, ShotState> {
         await p.tab("Agente");
         const active = () => p.eval<{ text: string; inCard: boolean; tag: string }>(`(() => { const a = document.activeElement; return { text: (a?.textContent ?? "").trim(), inCard: !!a?.closest("[data-jav-task-review]"), tag: a?.tagName ?? "" }; })()`);
         const tabTo = async (label: string, back = false) => {
-          for (let i = 0; i < 40; i++) {
+          for (let i = 0; i < 80; i++) {
             if ((await active()).text === label) return true;
             if (back) await p.keyMod("Tab", "Tab", 9, 8); else await p.key("Tab", "Tab", 9);
           }
@@ -11969,7 +11981,7 @@ function states022(): Record<string, ShotState> {
           const rgba = (c) => { cx.clearRect(0, 0, 1, 1); cx.fillStyle = "#000"; cx.fillStyle = c; cx.fillRect(0, 0, 1, 1); const d = cx.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
           const bgOf = (el) => { const layers = []; for (let e = el; e; e = e.parentElement) { const c = rgba(getComputedStyle(e).backgroundColor); if (c[3] > 0) { layers.push(c); if (c[3] >= 1) break; } } let out = [255, 255, 255]; for (const c of layers.reverse()) out = out.map((v, i) => v * (1 - c[3]) + c[i] * c[3]); return out; };
           const lum = (c) => { const [r, g, b] = c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
-          const els = [...document.querySelectorAll("[data-jav-task-review] p, [data-jav-task-review] li > span, [data-jav-task-review] button")];
+          const els = [...document.querySelectorAll("[data-jav-task-review] p, [data-jav-task-review] ul:not([data-jav-task-changes]) > li > span, [data-jav-task-review] button")];
           const toggle = [...document.querySelectorAll("button")].find((b) => /^(Revisar cambios|Cerrar revisión)$/.test(b.textContent.trim())); if (toggle) els.push(toggle);
           return els.map((el) => { const bg = bgOf(el); const f = rgba(getComputedStyle(el).color); const op = Number(getComputedStyle(el).opacity) * (el.closest('[aria-disabled="true"]') ? 1 : 1); const fg = bg.map((v, i) => v * (1 - f[3] * op) + f[i] * f[3] * op); const [a, b] = [lum(fg), lum(bg)].sort((x, y) => y - x); return { label: el.textContent.trim().slice(0, 40) + (el.getAttribute("aria-disabled") === "true" ? " [desactivado]" : ""), ratio: Math.round(((a + 0.05) / (b + 0.05)) * 100) / 100 }; });
         })()`);
@@ -12001,7 +12013,7 @@ function states022(): Record<string, ShotState> {
         // Raíz eliminada después: histórica, la fila dice «ya no existe» y no ofrece Inspeccionar.
         await rpcBatch([{ op: "delete", id: CP_B }]);
         await until022(p, `(document.querySelector("[data-jav-task-review]")?.textContent ?? "").includes("ya no existe")`, 6000);
-        const rows = await p.eval<{ name: string; button: boolean }[]>(`[...document.querySelectorAll("[data-jav-task-review] li")].map((li) => ({ name: li.firstElementChild?.textContent ?? "", button: !!li.querySelector("button") }))`);
+        const rows = await p.eval<{ name: string; button: boolean }[]>(`[...document.querySelectorAll("[data-jav-task-review] ul:not([data-jav-task-changes]) > li")].map((li) => ({ name: li.firstElementChild?.textContent ?? "", button: !!li.querySelector("button") }))`);
         log.removedRows = rows;
         expect(state, rows.some((r) => r.name === `${CP_B} · ya no existe` && !r.button), `raíz eliminada: ${JSON.stringify(rows)}`);
         const voided = await p.eval<string>(`document.querySelector("[data-jav-task-review]")?.textContent ?? ""`);
@@ -12013,7 +12025,7 @@ function states022(): Record<string, ShotState> {
         await rpc("openDocument", { id: other });
         await until022(p, `[...document.querySelectorAll("[data-jav-task-review] button")].some((b) => b.textContent.trim() === "Inspeccionar" && b.getAttribute("aria-disabled") === "true")`, 8000);
         const away = await p.eval<{ text: string; disabled: boolean; tip: string; desc: string }[]>(`[...document.querySelectorAll("[data-jav-task-review] button")].map((b) => ({ text: b.textContent.trim(), disabled: b.getAttribute("aria-disabled") === "true", tip: b.getAttribute("data-tip") ?? "", desc: b.getAttribute("aria-description") ?? "" }))`);
-        const awayRows = await p.eval<string[]>(`[...document.querySelectorAll("[data-jav-task-review] li")].map((li) => li.firstElementChild?.textContent ?? "")`);
+        const awayRows = await p.eval<string[]>(`[...document.querySelectorAll("[data-jav-task-review] ul:not([data-jav-task-changes]) > li")].map((li) => li.firstElementChild?.textContent ?? "")`);
         log.otherDocRows = awayRows;
         expect(state, awayRows.length === 3 && awayRows.every((r) => r.endsWith(" · sin comprobar")), `filas con otro documento abierto: ${JSON.stringify(awayRows)}`);
         expect(state, away.filter((b) => b.disabled).every((b) => b.desc && b.desc === b.tip), `motivos accesibles de los desactivados: ${JSON.stringify(away)}`);

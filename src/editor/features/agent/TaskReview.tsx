@@ -3,7 +3,9 @@ import type { ChatThread, CheckpointInfo } from "../../../core/agents/chat.ts";
 import { locate } from "../../../core/model/tree.ts";
 import { openHistory } from "../../state/history.ts";
 import { useEditor } from "../../state/store.ts";
-import { acceptanceKey, acceptanceView, COMPARISON_NOTE, reviewModel } from "./taskReviewModel.ts";
+import { TaskChangeList } from "./TaskChangeList.tsx";
+import { TaskCurrentCapture } from "./TaskCurrentCapture.tsx";
+import { acceptanceKey, acceptanceView, COMPARISON_NOTE, globalText, reviewModel } from "./taskReviewModel.ts";
 
 const readAccepted = (key: string) => {
   try { return localStorage.getItem(key) === "1"; } catch { return false; }
@@ -12,7 +14,7 @@ const writeAccepted = (key: string, value: boolean) => {
   try { if (value) localStorage.setItem(key, "1"); else localStorage.removeItem(key); } catch { /* almacenamiento no disponible: solo en memoria */ }
 };
 
-const TONE = { current: "text-ok", missing: "text-fg", stale: "text-fg", none: "text-muted" } as const;
+const TONE = { current: "text-ok", findings: "text-fg", missing: "text-fg", stale: "text-fg", none: "text-muted" } as const;
 const btn = "h-7 rounded-md bg-panel-hi px-2.5 text-[11.5px] font-medium text-fg transition-colors duration-150 hover:bg-field aria-disabled:cursor-not-allowed aria-disabled:opacity-40 motion-reduce:transition-none";
 
 /**
@@ -77,6 +79,9 @@ export function TaskReview({ thread, checkpoint, onClose }: { thread: ChatThread
           </ul>
         )}
       </div>
+      {globalText(checkpoint) && <p>{globalText(checkpoint)}</p>}
+      <TaskChangeList threadId={thread.id} checkpointId={checkpoint.id} docId={checkpoint.docId} />
+      <TaskCurrentCapture roots={m.roots.filter((r) => r.state === "present")} disabledReason={openDocReason("capturarla")} />
       <p className={TONE[m.evidence.kind]}>{m.evidence.text}</p>
       {m.interference && <p>{m.interference}</p>}
       {view === "invalidated" && <p role="status" className="text-fg">Tu aceptación anterior ya no vale: el encargo dejó de estar vigente.</p>}

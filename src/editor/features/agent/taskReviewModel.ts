@@ -19,6 +19,8 @@ export interface ReviewRoot {
 export type ReviewEvidence =
   | { kind: "current"; text: string }
   | { kind: "missing"; text: string }
+  /** Captura y auditoría completas de cada raíz, pero la auditoría encontró incidencias estáticas. */
+  | { kind: "findings"; text: string }
   | { kind: "stale"; text: string }
   | { kind: "none"; text: string };
 
@@ -67,14 +69,20 @@ function evidenceOf(thread: ChatThread, cp: CheckpointInfo, historical: string |
   if (!v || v.status === "not-required" || !isNewest(thread, cp)) return none("No hay capturas ni auditorías de este encargo.");
   const applied = new Set((cp.review?.roots ?? []).filter((r) => !r.removed).map((r) => r.id));
   const checked = v.roots.filter((r) => !r.removed);
-  const exact = checked.length === applied.size && checked.every((r) => r.docId === cp.docId && applied.has(r.rootId));
-  if (!exact) return none("Las comprobaciones del hilo no corresponden exactamente a estas raíces.");
+  // Cada raíz aplicada debe estar comprobada. Raíces comprobadas de más solo se admiten si el encargo tiene cambios
+  // globales (variables, temas, páginas, componentes) que las afectan; nunca se inventan como «cambiadas».
+  const sameDocOnly = checked.every((r) => r.docId === cp.docId);
+  const covered = [...applied].every((id) => checked.some((r) => r.rootId === id));
+  const extra = checked.filter((r) => !applied.has(r.rootId)).length;
+  if (!sameDocOnly || !covered || !checked.length || (extra > 0 && !cp.review?.global)) return none("Las comprobaciones del hilo no corresponden exactamente a este encargo.");
   if (v.status === "stale") return { kind: "stale", text: "La captura o auditoría quedó desactualizada por un cambio posterior." };
   const captured = checked.filter((r) => r.captured).length;
   const audited = checked.filter((r) => r.audited).length;
   const counts = `Capturas: ${captured} de ${checked.length} · Auditorías: ${audited} de ${checked.length}`;
-  if (v.status === "verified") return { kind: "current", text: `Captura y auditoría actuales de cada raíz. ${counts}${v.hasObjectiveDefects ? " · con incidencias" : ""}` };
-  return { kind: "missing", text: `Faltan comprobaciones. ${counts}` };
+  const scope = extra > 0 ? ` (incluye ${plural(extra, "raíz afectada", "raíces afectadas")} por cambios globales)` : "";
+  if (v.status === "verified") return { kind: "current", text: `Captura y auditoría actuales de cada raíz${scope}. ${counts}` };
+  if (captured === checked.length && audited === checked.length && v.hasObjectiveDefects) return { kind: "findings", text: `Comprobaciones completas con incidencias estáticas en la auditoría${scope}. ${counts}` };
+  return { kind: "missing", text: `Faltan comprobaciones${scope}. ${counts}` };
 }
 
 function interferenceOf(cp: CheckpointInfo): string | null {
@@ -86,6 +94,19 @@ function interferenceOf(cp: CheckpointInfo): string | null {
     e.other ? `${plural(e.other, "unidad", "unidades")} de otra firma` : "",
   ].filter(Boolean);
   return parts.length ? `Cambiadas después: ${parts.join(" · ")}. Deshacer las respeta.` : null;
+}
+
+/** «Cambios globales: 2 variables · 1 componente»: recuentos sin inventar qué raíces afectan. */
+export function globalText(cp: CheckpointInfo): string | null {
+  const g = cp.review?.global;
+  if (!g) return null;
+  const parts = [
+    g.variables ? plural(g.variables, "variable o guía", "variables o guías") : "",
+    g.themes ? plural(g.themes, "eje de tema", "ejes de tema") : "",
+    g.pages ? plural(g.pages, "página", "páginas") : "",
+    g.components ? plural(g.components, "componente reutilizable", "componentes reutilizables") : "",
+  ].filter(Boolean);
+  return `Cambios globales: ${parts.join(" · ")}. Pueden afectar a raíces que no aparecen en la lista.`;
 }
 
 export function reviewModel(thread: ChatThread, cp: CheckpointInfo, ctx: ReviewContext): TaskReviewModel {
