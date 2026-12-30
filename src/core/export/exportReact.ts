@@ -17,6 +17,7 @@ import { blurPx, boxEdgeCss, boxShadows, fillCss, gradientCss, imagePositionCss,
 import { isCssGradient, paintsOf, strokesOf } from "../model/paints.ts";
 import { fontSlug } from "../render/googleFonts.ts";
 import { codeRoots, DEFAULT_PAGE_BACKGROUND, escapeHtml, EXTERNAL_LINK_ATTRS, externalizeImages, fontHead, htmlComment, htmlDocument, isExternalHref, layerAttr, linkOf, OMITTED_LINK_NOTE, usesBlend } from "./exportHtml.ts";
+import { staticSemantics, type ExportSemantics } from "./semantics.ts";
 import { canonicalIcon, FALLBACK_ICON } from "../render/icons.ts";
 import { assertIconGlyphs, iconAttribution, iconGlyphOf, iconUse, inlineIconSvg, type IconUse } from "./exportHtml.ts";
 import { ICON_PATH_PATTERN, ICON_SET_INFO, iconCatalogIfLoaded, iconSetOf, type IconGlyph, type IconResolver } from "../render/iconSets.ts";
@@ -1036,6 +1037,16 @@ class Generator {
     return this.mode.html ? `${name}="${escapeHtml(value)}"` : jsxAttr(name, value);
   }
 
+  /** U12 · etiqueta y ARIA explícitas de la capa (las mismas que en HTML estático); nunca del nombre. */
+  semantics(node: JavNode): ExportSemantics | null {
+    const sem = staticSemantics(node, null);
+    return sem.tag === "div" && !sem.attrs.length ? null : sem;
+  }
+
+  semAttrs(sem: ExportSemantics | null): string {
+    return sem ? sem.attrs.map(([k, v]) => ` ${this.at(k, v)}`).join("") : "";
+  }
+
   /** Estilo en línea: `style={{…}}` en JSX, `style="…"` escapado en HTML. */
   st(style: InlineStyle | null): string {
     if (!this.mode.html) return styleAttr(style);
@@ -1249,11 +1260,12 @@ class Generator {
     if (isVector(node)) return this.vector(node, classes, indent, modes, mark.attrs);
     if (node.type === "text") {
       const prop = textBinding?.get(node.id);
-      const tag = link ? "a" : "p";
+      const sem = link ? null : this.semantics(node);
+      const tag = link ? "a" : sem && sem.tag !== "div" ? sem.tag : sem?.attrs.length ? "div" : "p";
       const content = prop ? `{${prop}}` : this.mode.html ? escapeHtml(node.text ?? "") : jsxText(node.text ?? "");
       const clamp = textClampStyle(node);
       const inner = this.responsive.ids.has(node.id) ? `<span ${this.cls([responsiveClass(node.id+"#text")])}>${content}</span>` : clamp ? `<span ${this.cls([`line-clamp-${clamp.WebkitLineClamp}`])}>${content}</span>` : content;
-      return `${omitted}${indent}<${tag}${linkAttr} ${this.cls(classes)}${style}${mark.attrs}>${inner}</${tag}>`;
+      return `${omitted}${indent}<${tag}${linkAttr}${this.semAttrs(sem)} ${this.cls(classes)}${style}${mark.attrs}>${inner}</${tag}>`;
     }
     const resolvedIcon = node.type === "icon" ? resolveValue(this.doc, node.icon, own) : undefined;
     const iconName = typeof resolvedIcon === "string" ? resolvedIcon : undefined;
@@ -1286,20 +1298,22 @@ class Generator {
       if (isValidCrop(node.crop)) return this.croppedImage(node, node.crop, classes, style, indent, own, mark.attrs);
       return `${indent}<img ${this.at("src", safeSrc(this.doc, node.src, own) ?? "")} ${this.at("alt", node.alt ?? node.name ?? "")} ${this.cls(classes)}${style}${mark.attrs}${this.end("img")}`;
     }
-    const tag = link ? "a" : "div";
+    const sem = link ? null : this.semantics(node);
+    const tag = link ? "a" : sem?.tag ?? "div";
+    const semAttrs = this.semAttrs(sem);
     // Frame slot del componente que se está escribiendo: dentro va su prop (nunca vacío autocerrado).
     const slotProp = node.type === "frame" ? this.slotBinding?.get(node.id) : undefined;
     if (slotProp) {
       const inner = [...layers, `${indent}  {${slotProp}}`].join("\n");
-      return `${omitted}${indent}<${tag}${linkAttr} ${this.cls(classes)}${style}${label}>\n${inner}\n${indent}</${tag}>`;
+      return `${omitted}${indent}<${tag}${linkAttr}${semAttrs} ${this.cls(classes)}${style}${label}>\n${inner}\n${indent}</${tag}>`;
     }
     const kids = node.children ?? [];
-    if (!kids.length && !layers.length) return `${omitted}${indent}<${tag}${linkAttr} ${this.cls(classes)}${style}${label}${this.end(tag)}`;
+    if (!kids.length && !layers.length) return `${omitted}${indent}<${tag}${linkAttr}${semAttrs} ${this.cls(classes)}${style}${label}${this.end(tag)}`;
     const inner = [
       ...layers,
       ...kids.map((k) => this.node(k, parentLayoutOf(node), indent + "  ", textBinding, own, own, inLink || link !== null)),
     ].join("\n");
-    return `${omitted}${indent}<${tag}${linkAttr} ${this.cls(classes)}${style}${label}>\n${inner}\n${indent}</${tag}>`;
+    return `${omitted}${indent}<${tag}${linkAttr}${semAttrs} ${this.cls(classes)}${style}${label}>\n${inner}\n${indent}</${tag}>`;
   }
 
   /**
