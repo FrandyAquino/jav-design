@@ -9,7 +9,7 @@ import { sendConfirmedOps } from "../../services/net.ts";
 import { matchesCommand } from "../../state/appHotkeys.ts";
 import { useEditor } from "../../state/store.ts";
 import { editorText, paintRuns, readSelection, writeSelection } from "./richTextDom.ts";
-import { nextGeneration, pinCurrent, planTextSave, type TextEditPin } from "./editableTextSave.ts";
+import { editKind, nextGeneration, pinCurrent, planTextSave, sameState, TextEditHistory, type EditKind, type HistoryEntry, type TextEditPin } from "./editableTextSave.ts";
 import css from "./EditableText.module.css";
 
 const platform = keyPlatform();
@@ -79,11 +79,34 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
     return () => { alive.current = 0; };
   }, []);
 
+  // `beforeinput` nativo (el `onBeforeInput` de React no informa de borrados ni de `inputType`).
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const onBefore = (e: InputEvent) => {
+      // Deshacer/rehacer desde el menú del sistema: también el historial local.
+      if (e.inputType === "historyUndo" || e.inputType === "historyRedo") {
+        e.preventDefault();
+        if (e.inputType === "historyUndo") undoLocal();
+        else redoLocal();
+        return;
+      }
+      if (!composing.current) before.current = { entry: entryNow(), kind: editKind(e.inputType) };
+    };
+    el.addEventListener("beforeinput", onBefore);
+    return () => el.removeEventListener("beforeinput", onBefore);
+  });
+
   useEffect(() => {
     const onSel = () => { if (ref.current && document.activeElement === ref.current) refreshMarks(); };
     document.addEventListener("selectionchange", onSel);
     return () => document.removeEventListener("selectionchange", onSel);
   });
+
+  // Historial local (⌘Z/⇧⌘Z mientras se edita): repintar el DOM borra el deshacer nativo del navegador.
+  const history = useRef(new TextEditHistory());
+  const before = useRef<{ entry: HistoryEntry; kind: EditKind } | null>(null);
+  const entryNow = (): HistoryEntry => ({ ...draft.current, sel: (ref.current && readSelection(ref.current)) ?? lastSel.current });
 
   /** Lee el DOM, remapea los tramos y vuelve a pintar conservando la selección. */
   const sync = () => {
@@ -91,6 +114,9 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
     if (!el || composing.current) return;
     const sel = readSelection(el);
     const text = editorText(el);
+    const step = before.current;
+    before.current = null;
+    if (text !== draft.current.text) history.current.record(step?.entry ?? { ...draft.current, sel: lastSel.current }, step?.kind ?? "other", Date.now());
     draft.current = { text, runs: remapRuns(draft.current.text, draft.current.runs, text) };
     paintRuns(el, text, draft.current.runs);
     if (sel) writeSelection(el, Math.min(sel[0], text.length), Math.min(sel[1], text.length));
@@ -109,7 +135,18 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
     try {
       await sendConfirmedOps({ docId: target.docId, page: target.pageId, intent: plan.intent, ops: plan.ops });
       if (alive.current !== target.generation) return false;
-      saved.current = snapshot;
+      // Invariante: `saved` es siempre el estado RESUELTO confirmado (base de la siguiente guarda). El borrador solo
+      // se sustituye si nadie lo tocó mientras se guardaba; lo escrito después se conserva y se guarda en la siguiente.
+      saved.current = plan.expected;
+      if (sameState(draft.current, snapshot) && !sameState(plan.expected, snapshot)) {
+        draft.current = plan.expected;
+        const el = ref.current;
+        if (el) {
+          const sel = readSelection(el);
+          paintRuns(el, plan.expected.text, plan.expected.runs);
+          if (sel && document.activeElement === el) writeSelection(el, Math.min(sel[0], plan.expected.text.length), Math.min(sel[1], plan.expected.text.length));
+        }
+      }
       setError(null);
       return true;
     } catch (err) {
@@ -123,12 +160,34 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
 
   /** Cierra la edición solo tras confirmar y solo si sigue siendo esta (nunca otra edición abierta después). */
   const finish = () => {
-    void save().then((ok) => { if (ok && current()) setEditing(null); });
+    void save().then((ok) => {
+      if (!ok || !current()) return;
+      // Si se siguió editando mientras llegaba la confirmación, no se cierra: con el foco dentro la edición sigue;
+      // sin él, se guarda también lo nuevo antes de cerrar.
+      const focused = ref.current === document.activeElement || !!barRef.current?.contains(document.activeElement);
+      if (focused) return;
+      if (!sameState(draft.current, saved.current)) finish();
+      else setEditing(null);
+    });
   };
+
+  /** Restaura un paso del historial local (texto, tramos y selección) sin guardar: se guarda al formatear o salir. */
+  const restore = (entry: HistoryEntry | null) => {
+    const el = ref.current;
+    if (!el || !entry) return;
+    draft.current = { text: entry.text, runs: entry.runs };
+    paintRuns(el, entry.text, entry.runs);
+    el.focus();
+    if (entry.sel) writeSelection(el, Math.min(entry.sel[0], entry.text.length), Math.min(entry.sel[1], entry.text.length));
+    refreshMarks();
+  };
+  const undoLocal = () => restore(history.current.undo(entryNow()));
+  const redoLocal = () => restore(history.current.redo(entryNow()));
 
   const applyRuns = (runs: TextRun[] | undefined, sel: [number, number]) => {
     const el = ref.current;
     if (!el) return;
+    history.current.record({ ...draft.current, sel }, "format", Date.now());
     draft.current = { text: draft.current.text, runs };
     paintRuns(el, draft.current.text, runs);
     el.focus();
@@ -179,6 +238,17 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
     e.stopPropagation();
     const native = e.nativeEvent;
     if (native.isComposing) return;
+    // ⌘Z/⇧⌘Z (los mismos atajos del editor) recorren el historial local mientras se edita.
+    if (matchesCommand("editor.undo", native, platform)) {
+      e.preventDefault();
+      undoLocal();
+      return;
+    }
+    if (matchesCommand("editor.redo", native, platform)) {
+      e.preventDefault();
+      redoLocal();
+      return;
+    }
     if (matchesCommand("textEdit.bold", native, platform)) {
       e.preventDefault();
       format("bold");
@@ -252,7 +322,7 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
         aria-label="Texto de la capa"
         style={{ ...style, outline: "none", cursor: "text", minWidth: 4 }}
         onInput={sync}
-        onCompositionStart={() => { composing.current = true; }}
+        onCompositionStart={() => { composing.current = true; before.current = { entry: entryNow(), kind: "ime" }; }}
         onCompositionEnd={() => { composing.current = false; sync(); }}
         onBlur={(e) => { if (!inBar(e.relatedTarget)) finish(); }}
         onPointerDown={(e) => e.stopPropagation()}

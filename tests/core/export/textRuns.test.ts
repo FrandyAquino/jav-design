@@ -112,3 +112,17 @@ test("alineación vertical: un único contenedor en línea dentro de la caja fle
   const { tsx } = exportReact(doc, "screen");
   assert.match(tsx, /flex flex-col justify-center"><span><strong className="font-bold">Hola<\/strong>\{" mundo"\}<\/span><\/p>/);
 });
+
+test("React y paquete: una instancia cuyo texto coincide con la capa pero no con el defecto de la prop conserva sus marcas", () => {
+  const doc = docWith([
+    { id: "card", type: "frame", name: "Card", reusable: true, width: 200, height: 80, layout: "vertical", componentProps: [{ id: "label", name: "Etiqueta", type: "text", default: "ab more" }], children: [{ id: "card-t", type: "text", text: "ab", bind: { text: "label" }, textRuns: [{ start: 0, end: 1, bold: true }] }] },
+    { id: "screen", type: "frame", width: 400, height: 300, layout: "vertical", children: [{ id: "i", type: "instance", ref: "card", overrides: { "card-t": { text: "ab" } } }] },
+  ]);
+  const { tsx } = exportReact(doc, "screen");
+  assert.doesNotMatch(tsx, /<Card label="ab"/);
+  assert.match(tsx, /<span><strong className="font-bold">a<\/strong>b<\/span>/);
+  const pkg = buildReactPackage(doc, "screen", { docId: "d", revision: "1" });
+  const files = pkg.files.map((f) => (typeof f.data === "string" ? f.data : "")).join("\n");
+  assert.match(files, /<span><strong className="font-bold">a<\/strong>b<\/span>/);
+  assert.match(exportHtml(doc), /<span><strong style="font-weight:700">a<\/strong>b<\/span>/);
+});

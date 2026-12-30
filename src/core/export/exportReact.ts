@@ -1074,26 +1074,37 @@ class Generator {
   }
 
   /**
-   * U9 · ¿La llamada perdería formato? Un texto que la instancia cambia (override o prop) y cuyas marcas efectivas
-   * no son las del texto por defecto: la función solo formatea el texto por defecto, así que la instancia se expande.
+   * U9 · ¿La llamada pintaría otras marcas que el lienzo? Se compara la salida real de la función (formato solo
+   * cuando el valor es el por defecto de la prop, remapeado desde la capa) con las marcas efectivas de la instancia
+   * (las propias del override o las de la capa remapeadas al valor). Si difieren, la instancia se expande.
    */
   richNeedsInline(inst: JavNode, comp: JavNode, model: PropModel | undefined): boolean {
     const layers = new Map<string, JavNode>();
     walk(comp.children ?? [], (n) => { if (n.type === "text") layers.set(n.id, n); });
+    const same = (a: readonly TextRun[] | undefined, b: readonly TextRun[] | undefined) => JSON.stringify(a?.length ? a : null) === JSON.stringify(b?.length ? b : null);
+    const defaultOf = (layer: JavNode): string => {
+      const bound = model?.boundText.get(layer.id);
+      const def = bound ? model!.props.find((p) => p.id === bound.prop) : undefined;
+      return def && def.type === "text" ? def.default : layer.text ?? "";
+    };
+    /** Marcas que pinta la función con `value` en esa capa. */
+    const called = (layer: JavNode, value: string) => (value === defaultOf(layer) ? remapRuns(layer.text ?? "", layer.textRuns, value) : undefined);
+    const effective = (layer: JavNode, value: string, own?: TextRun[]) => (own !== undefined ? own : remapRuns(layer.text ?? "", layer.textRuns, value));
     for (const [key, patch] of Object.entries(inst.overrides ?? {})) {
       const layer = layers.get(key);
       const text = (patch as { text?: unknown }).text;
-      if (!layer || typeof text !== "string" || text === (layer.text ?? "")) continue;
-      if (remapRuns(layer.text ?? "", layer.textRuns, text)?.length || (patch as { textRuns?: TextRun[] }).textRuns?.length) return true;
+      if (!layer || typeof text !== "string") continue;
+      if (!same(effective(layer, text, (patch as { textRuns?: TextRun[] }).textRuns), called(layer, text))) return true;
     }
     if (!model) return false;
     const values = ownRecord(inst.propValues);
     for (const [id, bound] of model.boundText) {
-      const def = model.props.find((p) => p.id === bound.prop);
-      const own: unknown = values && Object.hasOwn(values, bound.prop) ? values[bound.prop] : undefined;
       const layer = locate(this.doc, id)?.node;
-      if (!layer || !def || def.type !== "text" || typeof own !== "string" || own === def.default) continue;
-      if (remapRuns(layer.text ?? "", layer.textRuns, own)?.length) return true;
+      const def = model.props.find((p) => p.id === bound.prop);
+      if (!layer || !def || def.type !== "text" || (inst.overrides && Object.hasOwn(inst.overrides, id))) continue;
+      const own: unknown = values && Object.hasOwn(values, bound.prop) ? values[bound.prop] : undefined;
+      const value = typeof own === "string" ? own : def.default;
+      if (!same(effective(layer, value), called(layer, value))) return true;
     }
     return false;
   }

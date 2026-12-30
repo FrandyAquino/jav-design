@@ -28,7 +28,7 @@ const select = (start: number, end: number) => `(() => {
   const r = document.createRange(); const [a, ao] = at(${start}); const [b, bo] = at(${end});
   r.setStart(a, ao); r.setEnd(b, bo); const s = getSelection(); s.removeAllRanges(); s.addRange(r); return true; })()`;
 
-const html = `(${EDITOR})?.innerHTML ?? ''`;
+const html = `((${EDITOR})?.innerHTML ?? '')`;
 
 const ptr = (p: S8Page, type: string, x: number, y: number, clicks = 1) =>
   p.send("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" ? "none" : "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: type === "mouseMoved" ? 0 : clicks, pointerType: "mouse" });
@@ -202,6 +202,63 @@ export function statesU9RichText(ctx: S8Ctx): Record<string, S8State> {
             const binst = await node("u9-binst");
             ctx.expect(name, JSON.stringify(binst.propValues) === JSON.stringify({ label: "Comprar ya" }) && !binst.overrides, `la propiedad se guarda confirmada, sin override ni tramos (${JSON.stringify(binst)})`);
 
+            // 11. Deshacer DENTRO de la edición: escribir, borrar y formatear se deshacen y rehacen sin salir.
+            const VA = "Frase con negrita y cursiva";
+            const vaText = `((${EDITOR})?.textContent ?? '')`;
+            ctx.expect(name, await dblclick(p, "u9-va"), "se edita el texto alineado");
+            await p.eval(select(VA.length, VA.length));
+            await p.send("Input.insertText", { text: "X" });
+            ctx.expect(name, await until(p, `${vaText} === ${JSON.stringify(VA + "X")}`), "se escribe X");
+            await key(p, "z", "KeyZ", 90, undefined, META);
+            ctx.expect(name, await until(p, `${vaText} === ${JSON.stringify(VA)}`), "⌘Z mientras se edita quita la X");
+            await key(p, "z", "KeyZ", 90, undefined, META | 8);
+            ctx.expect(name, await until(p, `${vaText} === ${JSON.stringify(VA + "X")}`), "⇧⌘Z la vuelve a poner");
+            await key(p, "Backspace", "Backspace", 8);
+            ctx.expect(name, await until(p, `${vaText} === ${JSON.stringify(VA)}`), "Retroceso la borra");
+            await key(p, "z", "KeyZ", 90, undefined, META);
+            ctx.expect(name, await until(p, `${vaText} === ${JSON.stringify(VA + "X")}`), "⌘Z deshace el borrado");
+            await key(p, "z", "KeyZ", 90, undefined, META);
+            await p.eval(select(0, 5));
+            await key(p, "b", "KeyB", 66, undefined, META);
+            ctx.expect(name, await until(p, `${html}.includes('font-weight: 700;">Frase</span>')`), "⌘B pone en negrita «Frase»");
+            await key(p, "z", "KeyZ", 90, undefined, META);
+            ctx.expect(name, await until(p, `!${html}.includes('font-weight: 700;">Frase</span>') && ${vaText} === ${JSON.stringify(VA)}`), `⌘Z deshace el formato sin salir (${await p.eval<string>(html)} | ${await p.eval<string>(vaText)})`);
+            await key(p, "Escape", "Escape", 27);
+            ctx.expect(name, await until(p, `!${EDITOR}`), "Esc cierra");
+            const vaSaved = await node("u9-va");
+            ctx.expect(name, vaSaved.text === VA && JSON.stringify(vaSaved.textRuns) === JSON.stringify([{ start: 10, end: 17, bold: true }, { start: 20, end: 27, italic: true }]), `lo guardado es lo que se ve tras deshacer (${JSON.stringify(vaSaved)})`);
+
+            // 12. Confirmación tardía en la misma edición: lo escrito mientras llega se conserva y no se cierra.
+            await p.eval(`(() => { const send = WebSocket.prototype.send; window.__u9Send = send; WebSocket.prototype.send = function (data) { if (typeof data === "string" && data.includes('"type":"ops"')) { setTimeout(() => send.call(this, data), 1500); return; } return send.call(this, data); }; })()`);
+            ctx.expect(name, await dblclick(p, "u9-va"), "se vuelve a editar");
+            await p.eval(select(0, 5));
+            await key(p, "b", "KeyB", 66, undefined, META);
+            await p.eval(select(VA.length, VA.length));
+            await p.send("Input.insertText", { text: "Z" });
+            await p.wait(2200);
+            ctx.expect(name, !!(await p.eval<boolean>(`!!${EDITOR}`)) && (await p.eval<string>(vaText)) === VA + "Z", "tras la confirmación tardía la edición sigue con la Z");
+            ctx.expect(name, await p.eval<boolean>(`${html}.includes('font-weight: 700;">Frase</span>')`), "y conserva la negrita");
+            const caret = await p.eval<number | null>(`(() => { const el = ${EDITOR}; const s = getSelection(); if (!el || !s.rangeCount) return null; const r = document.createRange(); r.setStart(el, 0); r.setEnd(s.focusNode, s.focusOffset); return r.toString().length; })()`);
+            ctx.expect(name, caret === VA.length + 1, `el cursor sigue tras la Z (${caret})`);
+            await key(p, "Escape", "Escape", 27);
+            await p.wait(1800);
+            await p.eval(`WebSocket.prototype.send = window.__u9Send`);
+            ctx.expect(name, await until(p, `!${EDITOR}`), "Esc guarda lo nuevo y cierra");
+            const late = await node("u9-va");
+            ctx.expect(name, late.text === VA + "Z" && JSON.stringify(late.textRuns?.[0]) === JSON.stringify({ start: 0, end: 5, bold: true }), `se guardan la negrita y la Z (${JSON.stringify(late)})`);
+
+            // 13. Propiedad vinculada con override con formato: editar escribe la propiedad y la siguiente edición no da conflicto falso.
+            await ctx.rpc("batch", { docId, ops: [{ op: "update", id: "u9-binst/u9-bcard-label", props: { text: "Comprar ya", textRuns: [{ start: 0, end: 7, bold: true }] } }], agent: "ui-shots" });
+            for (const extra of ["!", "?"]) {
+              ctx.expect(name, await dblclick(p, "u9-binst/u9-bcard-label"), `se edita el texto vinculado (${extra})`);
+              await p.eval(`(() => { const el = ${EDITOR}; const n = el.textContent.length; const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let last = null; for (let t = w.nextNode(); t; t = w.nextNode()) last = t; const r = document.createRange(); r.setStart(last, last.data.length); r.collapse(true); getSelection().removeAllRanges(); getSelection().addRange(r); return n; })()`);
+              await p.send("Input.insertText", { text: extra });
+              await key(p, "Escape", "Escape", 27);
+              ctx.expect(name, await until(p, `!${EDITOR}`), `se guarda sin conflicto (${extra})`);
+            }
+            const bseq = await node("u9-binst");
+            ctx.expect(name, JSON.stringify(bseq.propValues) === JSON.stringify({ label: "Comprar ya!?" }) && !bseq.overrides, `propiedad confirmada y override con formato retirado (${JSON.stringify(bseq)})`);
+
             // 10. Cambiar de documento con una edición abierta: no se guarda en ningún documento ni se cierra otra edición.
             ctx.expect(name, await dblclick(p, "u9-va"), "se abre otra edición");
             await p.eval(select(0, 0));
@@ -210,7 +267,7 @@ export function statesU9RichText(ctx: S8Ctx): Record<string, S8State> {
             await ctx.rpc("openDocument", { id: otherId });
             await p.wait(800);
             ctx.expect(name, !(await p.eval<boolean>(`!!${EDITOR}`)), "la edición se cancela al cambiar de documento");
-            ctx.expect(name, (await node("u9-va")).text === "Frase con negrita y cursiva", "el borrador cancelado no se escribe en su documento");
+            ctx.expect(name, (await node("u9-va")).text === "Frase con negrita y cursivaZ", "el borrador cancelado no se escribe en su documento");
             const otherRoots = (await ctx.rpc<{ nodes: unknown[] }>("getNodes", { docId: otherId })).nodes;
             ctx.expect(name, otherRoots.length === 0, "ni en el documento nuevo");
           } finally {
