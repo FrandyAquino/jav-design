@@ -1,6 +1,8 @@
 // Spec 031 · D10: compila de verdad la exportación React de variantes y propiedades (tsc estricto + Vite + Tailwind v4).
 // Spec 033 · D9: además una pantalla con iconos de las tres familias (Lucide, Material en línea, Phosphor de
 // `@phosphor-icons/react` del node_modules del repo) y las demos de los kits Folio, Pulso y Brote, en un segundo proyecto.
+// U1: además el paquete React (.zip) de variantes + tokens + Code Connect y de iconos, tal cual se entrega
+// (su package.json, tsconfig y vite.config.ts), con el node_modules del repo enlazado: sin red ni instalación.
 // Uso: npx tsx scripts/check-react-export.ts [--keep]. Sale con 1 si algo falla.
 // Solo escribe en un `mkdtemp` del sistema (lo borra en `finally` salvo `--keep`); `tsc` se lanza con `spawnSync`,
 // sin shell y con argumentos fijos. `variantsFixture` y `buildReactProject` los usa también `ui-shots` (variants-export).
@@ -10,6 +12,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { exportReact, type ReactExport } from "../src/core/export/exportReact.ts";
+import { buildReactPackage, type ReactPackage } from "../src/core/export/reactPackage.ts";
 import { kitById, kitDocument } from "../src/core/library/kits.ts";
 import { locate } from "../src/core/model/tree.ts";
 import { iconRefsIn } from "../src/core/render/iconRefs.ts";
@@ -380,6 +383,63 @@ export async function buildReactProject(files: Record<string, string>, options: 
   }
 }
 
+/**
+ * U1: escribe el paquete tal cual (archivos de texto y binarios), enlaza el node_modules del repo y compila con el
+ * `tsconfig.json` y el `vite.config.ts` que trae el propio paquete. Devuelve el directorio y el CSS/JS compilados.
+ */
+export async function buildDeliveredPackage(pkg: ReactPackage, options: { keep?: boolean } = {}): Promise<{ dir: string; css: string; js: string }> {
+  const dir = mkdtempSync(join(tmpdir(), "jav-react-pkg-"));
+  try {
+    for (const f of pkg.files) {
+      const path = resolve(dir, f.path);
+      if (!path.startsWith(dir + sep)) throw new Error(`ruta fuera del paquete: ${f.path}`);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, f.data);
+    }
+    symlinkSync(join(ROOT, "node_modules"), join(dir, "node_modules"), "dir");
+    typecheckReactProject(dir);
+    const { build } = await import("vite");
+    const dist = join(dir, "dist");
+    await build({ root: dir, configFile: join(dir, "vite.config.ts"), logLevel: "warn", build: { outDir: dist, emptyOutDir: true } });
+    const assets = join(dist, "assets");
+    const read = (ext: string) => readdirSync(assets).filter((f) => f.endsWith(ext)).map((f) => readFileSync(join(assets, f), "utf8")).join("\n");
+    return { dir, css: read(".css"), js: read(".js") };
+  } catch (error) {
+    if (!options.keep) removeReactProject(dir);
+    else console.error(`paquete conservado en ${dir}`);
+    throw error;
+  }
+}
+
+const PKG_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+const PKG_PNG_DARK = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=";
+
+/** Variantes con un token y el botón conectado por Code Connect a un módulo que el paquete NO trae. */
+export function packageFixture(): JavDocument {
+  const doc = variantsFixture();
+  doc.variables["marca"] = { type: "color", value: "#4f46e5" };
+  const set = doc.pages[0]!.children.find((n) => n.id === "btn-set");
+  if (set) set.codeConnect = { module: "@/components/ui/button", export: "Button" };
+  const screen = locate(doc, "screen")?.node;
+  if (screen) {
+    screen.fill = "$marca";
+    // Imágenes por variable (con modos y alias), literal y de relleno: el tema las lleva como rutas del paquete y
+    // Vite no debe interpretarlas como módulos CSS.
+    screen.children = [
+      ...(screen.children ?? []),
+      { id: "pkg-foto", type: "image", name: "Foto", src: "$foto", width: 16, height: 16 },
+      { id: "pkg-literal", type: "image", name: "Literal", src: PKG_PNG_DARK, width: 16, height: 16 },
+      { id: "pkg-relleno", type: "frame", name: "Relleno", width: 16, height: 16, fill: [{ type: "image", src: "$alias-foto" }] as unknown as JavNode["fill"] },
+      { id: "pkg-texto", type: "text", name: "Texto", text: "Consulta ./assets/foto.png" },
+    ];
+  }
+  doc.themes = [{ id: "modo", name: "Modo", modes: [{ id: "claro", name: "Claro" }, { id: "oscuro", name: "Oscuro" }] }] as unknown as JavDocument["themes"];
+  doc.variables["foto"] = { type: "string", axis: "modo", value: PKG_PNG, values: { oscuro: PKG_PNG_DARK } } as unknown as JavDocument["variables"][string];
+  doc.variables["alias-foto"] = { type: "string", value: "$foto" };
+  doc.variables["sin-usar"] = { type: "string", value: PKG_PNG_DARK };
+  return doc;
+}
+
 /** Selector CSS escapado de una clase de Tailwind (`w-[120px]` → `.w-\[120px\]`). */
 export const classSelector = (cls: string) => `.${cls.replace(/[^a-zA-Z0-9_-]/g, (c) => `\\${c}`)}`;
 
@@ -442,6 +502,40 @@ async function main(): Promise<number> {
   } finally {
     if (iconsDir && !keep) removeReactProject(iconsDir);
     else if (iconsDir) console.log(`proyecto conservado en ${iconsDir}`);
+  }
+  // U1: paquetes entregados (variantes + tokens + Code Connect, e iconos de las tres familias).
+  for (const [label, make] of [
+    ["variantes, tokens y Code Connect", async () => buildReactPackage(packageFixture(), "screen", { docId: "check", revision: "1" })],
+    ["iconos", async () => { const doc = iconsFixture(); await ensureIconCatalogs(); const root = locate(doc, "icons-screen")!.node; return buildReactPackage(doc, "icons-screen", { docId: "check", revision: "1" }, await preloadIconGlyphs(iconRefsIn(doc, [root]))); }],
+  ] as const) {
+    let pkgDir: string | null = null;
+    try {
+      const pkg = await make();
+      const started = Date.now();
+      const built = await buildDeliveredPackage(pkg, { keep });
+      pkgDir = built.dir;
+      console.log(`✓ paquete React (${label}): tsc estricto y vite build con su propia configuración (${Date.now() - started} ms)`);
+      const entry = pkg.files.find((f) => f.path === pkg.manifest.entry)!.data as string;
+      check(!/@\/components\//.test(entry), `el paquete (${label}) no importa módulos del repositorio`);
+      check(pkg.files.some((f) => f.path === "jav-package.json") && pkg.files.some((f) => f.path === "README.md"), `el paquete (${label}) trae manifiesto y README`);
+      if (label.startsWith("variantes")) {
+        check(built.css.includes("--color-marca"), "el CSS compilado del paquete tiene el token marca");
+        // Efectivas: la literal y el modo predeterminado de $foto (también vía $alias-foto); el modo oscuro no lo lee el código.
+        const included = pkg.manifest.assets.included;
+        check(included.length === 2 && included.every((p) => entry.includes(p.slice("public/".length))), `el paquete entrega exactamente las imágenes que usa el TSX: ${included.join(", ")}`);
+        check(!pkg.files.some((f) => typeof f.data === "string" && /data:image\//.test(f.data)), "ningún archivo de texto del paquete lleva imágenes en base64");
+        check(pkg.manifest.assets.omittedTokens.includes("$sin-usar"), "la variable de imagen sin usar se declara omitida");
+        check(built.js.includes("Consulta ./assets/foto.png"), "el texto con una ruta llega intacto al JS compilado");
+        check(/\.\/assets\//.test(built.js) || /\.\/assets\//.test(built.css), "las rutas de imagen siguen relativas a la página tras compilar");
+        for (const text of FIXTURE_TEXTS) check(built.js.includes(text), `el JS compilado del paquete tiene «${text}»`);
+      } else check(/["'`]house["'`]/.test(built.js), "el JS compilado del paquete de iconos tiene Lucide house");
+    } catch (error) {
+      failures.push(error instanceof Error ? error.message : String(error));
+      console.error(`✗ ${failures[failures.length - 1]}`);
+    } finally {
+      if (pkgDir && !keep) removeReactProject(pkgDir);
+      else if (pkgDir) console.log(`paquete conservado en ${pkgDir}`);
+    }
   }
   console.log(failures.length ? `\n${failures.length} fallos` : "\ncheck-react-export: todo bien");
   return failures.length ? 1 : 0;

@@ -10,6 +10,7 @@ import { statesEditorFlowInspector } from "./shots/editorFlowInspector.ts";
 import { statesEditorFlowAgent } from "./shots/editorFlowAgent.ts";
 import { statesEditorFlowContent } from "./shots/editorFlowContent.ts";
 import { statesLibraryDiscovery } from "./shots/libraryDiscovery.ts";
+import { statesReactPackage } from "./shots/reactPackage.ts";
 import { statesImportReceipt } from "./shots/importReceipt.ts";
 import { CAPTURE_KEEP_FOCUS, statesCapture } from "./shots/capture.ts";
 import { statesSprint14Review } from "./shots/sprint14Review.ts";
@@ -14955,7 +14956,7 @@ Object.assign(STATES, statesSprint9States({ rpc, expect, shotAs, notes, watchOps
 Object.assign(STATES, statesSprint11Handoff({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 Object.assign(STATES, statesSprint15({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 Object.assign(STATES, statesSprint16({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
-for (const states of [statesEditorFlowInspector, statesEditorFlowAgent, statesEditorFlowContent, statesLibraryDiscovery, statesImportReceipt]) Object.assign(STATES, states({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
+for (const states of [statesEditorFlowInspector, statesEditorFlowAgent, statesEditorFlowContent, statesLibraryDiscovery, statesReactPackage, statesImportReceipt]) Object.assign(STATES, states({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 // Spec 066 · navegador de captura sin Chrome de captura: gancho que se traga `capture:*` (scripts/shots/capture.ts).
 Object.assign(STATES, statesCapture({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 Object.assign(STATES, statesSprint14({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));

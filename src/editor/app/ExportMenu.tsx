@@ -1,4 +1,4 @@
-import { Code2, Download, FileCode2, FileDown, ImageDown, Palette } from "lucide-react";
+import { Code2, Download, FileCode2, FileDown, ImageDown, Package, Palette } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
 import { locate } from "../../core/model/tree.ts";
 import type { JavDocument } from "../../core/model/types.ts";
@@ -9,6 +9,7 @@ import { downloadDocument } from "../state/downloadDocument.ts";
 import { downloadExport, exportUrl, type ExportFormat } from "../state/downloadExport.ts";
 import { downloadPresentationPdf, downloadSelectionImages } from "../state/exportImage.ts";
 import { presentationBlocked, presentationDetail, selectionExportDetail } from "../state/exportImageModel.ts";
+import { openReactPackage } from "../state/reactPackageUi.ts";
 import { useEditor } from "../state/store.ts";
 
 function MenuItem({ icon, title, detail, onClick, disabled, disabledTip = "Selecciona un frame para exportar" }: { icon: ReactNode; title: string; detail: string; onClick?: () => void; disabled?: boolean; disabledTip?: string }) {
@@ -71,6 +72,18 @@ export function ExportMenu({ close }: { close: () => void }) {
         {selectedName ? `Exportar selección: ${selectedName}` : emptyHint}
       </p>
       <MenuItem icon={<Code2 size={14} />} title="React + Tailwind (.tsx)" detail="Componente con los componentes Jav como funciones" onClick={download("react")} disabled={!selected} />
+      <MenuItem
+        icon={<Package size={14} />}
+        title="Paquete React (.zip)"
+        detail="Proyecto Vite listo para compilar, con tema e imágenes"
+        onClick={() => {
+          if (!selected || !docId) return;
+          close();
+          openReactPackage({ docId, nodeId: selected, nodeName: selectedName ?? selected });
+        }}
+        disabled={!selected || !docId || !connected}
+        disabledTip={!connected ? "Sin conexión con el servidor" : "Selecciona un frame para exportar"}
+      />
       <MenuItem icon={<Palette size={14} />} title="Tema Tailwind (.css)" detail="@theme con los tokens que usa la selección" onClick={download("theme")} disabled={!selected} />
       <MenuItem
         icon={<FileCode2 size={14} />}

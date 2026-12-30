@@ -93,3 +93,39 @@ test("sitio: descarga index.html y exige la identidad explícita del documento",
   assert.match(await res.text(), /Content-Security-Policy/);
   assert.equal((await get(`format=site&docId=${encodeURIComponent(store.active)}&node=missing`)).status, 400);
 });
+
+// U1 · paquete React: revisión previa, descarga ligada a la revisión y cancelación si cambió.
+test("paquete React: preflight con identidad, ZIP determinista y revisión cambiada cancela", async () => {
+  const docId = store.active;
+  const pre = await get(`format=react-package&preflight=1&docId=${docId}&node=hero`);
+  assert.equal(pre.status, 200);
+  const { preflight } = await pre.json() as { preflight: { revision: string; docId: string; files: { path: string }[]; root: { id: string } } };
+  assert.equal(preflight.docId, docId);
+  assert.equal(preflight.root.id, "hero");
+  assert.ok(preflight.files.some((f) => f.path === "jav-package.json"));
+  const q = `format=react-package&docId=${docId}&node=hero&revision=${encodeURIComponent(preflight.revision)}`;
+  const a = await get(q), b = await get(q);
+  assert.equal(a.status, 200);
+  assert.equal(a.headers.get("content-type"), "application/zip");
+  assert.match(a.headers.get("content-disposition") ?? "", /filename="hero-react\.zip"/);
+  const zipA = Buffer.from(await a.arrayBuffer()), zipB = Buffer.from(await b.arrayBuffer());
+  assert.equal(zipA.readUInt32LE(0), 0x04034b50);
+  assert.ok(zipA.equals(zipB), "misma revisión, mismos bytes");
+  assert.ok(zipA.includes(Buffer.from("hero-react/jav-package.json")));
+  const rpc = createRpc(store, bridge, new AttachmentStore(dir));
+  await rpc.batch({ ops: [{ op: "update", id: "hero", props: { name: "Hero 2" } }] });
+  const stale = await get(q);
+  assert.equal(stale.status, 409);
+  assert.match(((await stale.json()) as { error: string }).error, /Cambió la revisión/);
+});
+
+test("paquete React: parámetros inválidos son 400 sin construir nada", async () => {
+  const docId = store.active;
+  for (const q of [
+    `format=react-package&docId=${docId}&node=hero`,
+    `format=react-package&preflight=1&node=hero`,
+    `format=react-package&preflight=1&docId=../x&node=hero`,
+    `format=react-package&preflight=1&docId=${docId}&nodes=hero`,
+    `format=react-package&preflight=1&docId=${docId}&node=nope`,
+  ]) assert.equal((await get(q)).status, 400, q);
+});
