@@ -191,7 +191,10 @@ test("identidad: solo la misma ruta autenticada continúa el contexto; la CLI fi
   const check = (route: typeof A | undefined) => s.get({ contextId, check: true, ...(route && { [DESIGN_CONSUMER]: route }) });
   assert.equal(((await check(A)) as { status: string }).status, "current");
   for (const other of [B, A2, undefined]) await assert.rejects(check(other), /contexto cambió/, JSON.stringify(other));
+  // La CLI firmada sí revalida (solo vigencia) el contexto de otro dueño; sin su marca local, no.
+  assert.equal(((await s.cli({ contextId, check: true })) as { status: string }).status, "current");
   await assert.rejects(s.get({ contextId, check: true, [DESIGN_CONSUMER]: CLI }), /contexto cambió/);
+  await assert.rejects(s.get({ contextId, cursor: "a".repeat(64) + ".1", [DESIGN_CLI]: true, [DESIGN_CONSUMER]: CLI }), /contexto cambió/);
   // La ruta no se puede declarar como parámetro: el esquema rechaza claves desconocidas.
   await assert.rejects(s.get({ contextId, check: true, designConsumer: A }), /inválidos/);
   // Un contexto de B no admite el recibo de una referencia obtenida para el de A.

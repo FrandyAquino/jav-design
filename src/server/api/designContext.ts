@@ -208,7 +208,8 @@ export function createDesignContext({ store, bridge, guards, options, exclusive,
     if (p.contextId && (!previous || previous.agent !== agent || previous.chat !== chat)) throw stale();
     // Un contexto con dueño autenticado solo lo continúa la misma ruta; la CLI firmada solo para sus operaciones
     // locales, que piden consentimiento nombrando a ese dueño. Los contextos sin dueño conservan el comportamiento previo.
-    const cliOperation = !!(p.reference || p.assetId || p.inventory || p.bindings || p.receipt);
+    // `check` solo devuelve vigencia: la CLI lo usa para revalidar recursos y comparaciones antes de publicarlos.
+    const cliOperation = !!(p.check || p.reference || p.assetId || p.inventory || p.bindings || p.receipt);
     if (previous?.owner && !sameRoute(previous.owner, route) && !(local && route?.client === "cli" && cliOperation)) throw stale();
     if ((p.check || p.reference || p.assetId || p.cursor || p.inventory || p.bindings || p.receipt) && !previous) throw stale();
     if ((p.reference || p.assetId || p.destination || p.inventory || p.bindings || p.receipt) && !local)

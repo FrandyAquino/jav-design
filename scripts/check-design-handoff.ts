@@ -18,7 +18,8 @@ import { compareDesign, type DesignReference } from "../src/server/cli/compareDe
 import { current } from "../src/server/cli/handoffAssets.ts";
 import { receiptOf } from "../src/server/cli/handoff.ts";
 import { sha256 } from "../src/server/cli/files.ts";
-import { createMcpClient, mcpProfile } from "../src/server/mcpInstance.ts";
+import { createMcpClient, managedLaunch, mcpProfile } from "../src/server/mcpInstance.ts";
+import { fileURLToPath } from "node:url";
 import { findChrome } from "./benchmark/chrome.ts";
 import { ROOT, startSession, until, type Session } from "./benchmark/harness.ts";
 import { fixture } from "./design-handoff/fixture.ts";
@@ -47,6 +48,8 @@ const report = {
   client: "Cliente de prueba MCP stdio", registration: "Perfil temporal sin alta personal",
   docId: "handoff", pageId: "screens", revision: "", results, stages: {} as Record<string, number>,
   receipts: [] as { name: string; status: string; result: unknown }[],
+  owners: [] as string[],
+  consumer: "",
   panel: [] as { step: string; tones: Record<string, string | null>; shot: string }[],
   component: undefined as Awaited<ReturnType<typeof prepareProject>>["component"],
   assets: [] as string[], ok: false, failure: "",
@@ -99,9 +102,14 @@ async function run(editor: Session, app: NonNullable<typeof browser>) {
   const state = () => tool<{ document: { id: string }; activePage: { id: string }; selection: string[] }>("jav_get_state", { detail: "concise" });
   const context = (args: Record<string, unknown> = {}) => tool<Context>("jav_get_design_context", args, true);
   await timed("stdio", async () => {
+    // Cliente administrado real con ruta «codex»: la misma descripción de lanzador que registra el servidor de fuentes
+    // (main.ts · registeredMcp) y `managedLaunch` de producción. La firma la valida el servidor; aquí no se simula nada.
+    const registered = { command: process.execPath, args: ["--import", import.meta.resolve("tsx"), fileURLToPath(new URL("../src/server/mcp.ts", import.meta.url))] };
+    const codex = managedLaunch({ privateDir: join(editor.docsDir, "../private"), launch: registered } as Parameters<typeof managedLaunch>[0], "codex");
+    void profile;
     await mcp.connect(new StdioClientTransport({
-      command: process.execPath, args: ["--import", "tsx", "src/server/mcp.ts"], cwd: ROOT,
-      env: { HOME: tmp, JAV_PORT: String(ports.jav), JAV_MCP_PROFILE: profile, JAV_MCP_AUTOSTART: "0", JAV_FONTS_OFFLINE: "1" },
+      command: codex.command, args: codex.args, cwd: ROOT,
+      env: { HOME: tmp, JAV_PORT: String(ports.jav), JAV_MCP_AUTOSTART: "0", JAV_FONTS_OFFLINE: "1", ...codex.env },
     }));
     assert.deepEqual((await mcp.listTools()).tools.map(t => t.name).sort(), ["jav_get_design_context", "jav_get_state"]);
     const initial = await state();
@@ -179,7 +187,11 @@ async function run(editor: Session, app: NonNullable<typeof browser>) {
     report.panel.push({ step, tones: seen, shot });
   };
 
+  const owners: string[] = [];
   const decide = async <T>(work:Promise<T>, allow=true) => {
+    // El diálogo de consentimiento nombra al dueño autenticado del contexto.
+    void until(() => editor.page.evaluate<string | null>(`document.querySelector('[data-handoff-owner]')?.textContent ?? null`), 10_000)
+      .then((text) => owners.push(text), () => owners.push("sin diálogo"));
     const [result] = await Promise.all([work, click(editor, allow ? "[data-handoff-allow]" : "[data-handoff-deny]")]);
     return result;
   };
@@ -273,6 +285,8 @@ async function run(editor: Session, app: NonNullable<typeof browser>) {
     for (const type of ["keyDown", "keyUp"])
       await editor.page.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) });
     await panel("aceptada", { visual: "done", acceptance: "done" });
+    report.consumer = await editor.page.evaluate<string>(`document.querySelector('[data-jav-handoff-step="context"]')?.textContent ?? ''`);
+    assert.match(report.consumer, /codex:user/);
     await assert.rejects(reader.call("getDesignContext", { contextId: base.ref.contextId, accept: true }), /inválidos/);
   });
   project.close();
@@ -307,6 +321,8 @@ async function run(editor: Session, app: NonNullable<typeof browser>) {
     assert.notEqual(changed.revision, card.revision);
     assert.match(changed.code.code, /Paleta nueva/);
   });
+  report.owners = owners;
+  assert.ok(owners.length > 0 && owners.every(o => o.includes("codex:user")), JSON.stringify(owners));
   assert.deepEqual(editor.page.errors, []);
 }
 
