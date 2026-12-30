@@ -1052,11 +1052,12 @@ class Generator {
   }
 
   /** Raíz de un componente: mismo orden enlace > alt > etiqueta que cualquier capa y que el HTML (U12). */
-  rootTag(comp: JavNode): { tag: string; attrs: string } {
+  rootTag(comp: JavNode): { tag: string; attrs: string; link: boolean } {
     const link = linkOf(comp);
     const sem = staticSemantics(comp, link);
     const href = link ? ` ${this.at("href", link)}${isExternalHref(link) ? EXTERNAL_LINK_ATTRS : ""}` : "";
-    return { tag: sem.tag, attrs: href + this.semAttrs(sem) };
+    // `link`: los hijos se generan dentro de un enlace (un `<a>` anidado se omite, como en HTML).
+    return { tag: sem.tag, attrs: href + this.semAttrs(sem), link: link !== null };
   }
 
   semAttrs(sem: ExportSemantics | null): string {
@@ -1476,15 +1477,15 @@ class Generator {
     this.slotBinding = spec.slotProps.size ? spec.slotProps : undefined;
     // Un grupo raíz coloca a sus hijos como un frame libre (sin cambios), pero su máscara sigue siendo invisible.
     const groupRoot = comp.type === "group";
+    const root = this.rootTag(comp);
     const inner = [
       ...layers,
-      ...(comp.children ?? []).map((k) => this.node(k, comp.layout ?? "none", "      ", spec.textProps, compModes, compModes, false, false, groupRoot)),
+      ...(comp.children ?? []).map((k) => this.node(k, comp.layout ?? "none", "      ", spec.textProps, compModes, compModes, root.link, false, groupRoot)),
     ].join("\n");
     this.slotBinding = undefined;
     const slotNames = [...spec.slotProps.values()];
     const sig = [...params.map((p) => `${p.prop} = ${p.def}`), ...slotNames, `className = ${JSON.stringify(defaults.join(" "))}`].join(", ");
     const types = [...params.map((p) => `${p.prop}?: string`), ...slotNames.map((s) => `${s}?: ReactNode`), "className?: string"].join("; ");
-    const root = this.rootTag(comp);
     const open = `<${root.tag}${root.attrs} className={\`${rootClass} \${className}\`}${style}${mark.attrs}>`;
     const body = inner ? `    ${open}\n${inner}\n    </${root.tag}>` : `    <${root.tag}${root.attrs} className={\`${rootClass} \${className}\`}${style}${mark.attrs} />`;
     return `export function ${spec.fn}({ ${sig} }: { ${types} }) {\n  return (\n${body}\n  );\n}`;
@@ -1608,12 +1609,12 @@ class Generator {
     const style = styleAttr(rootMask ? { ...(paint.style ?? {}), ...rootMask } : paint.style);
     const layers = (paint.layers ?? []).map((l) => `      <div aria-hidden className="${LAYER_CLASSES}"${styleAttr(l)} />`);
     const groupRoot = comp.type === "group";
+    const root = this.rootTag(comp);
     const inner = [
       ...layers,
-      ...(comp.children ?? []).map((k) => this.node(k, comp.layout ?? "none", "      ", textBinding, compModes, compModes, false, false, groupRoot)),
+      ...(comp.children ?? []).map((k) => this.node(k, comp.layout ?? "none", "      ", textBinding, compModes, compModes, root.link, false, groupRoot)),
     ].join("\n");
     const cls = inSet ? `\${className ?? ${JSON.stringify(defaults.join(" "))}}` : "\${className}";
-    const root = this.rootTag(comp);
     const open = `<${root.tag}${root.attrs} className={\`${rootClass} ${cls}\`}${style}${mark.attrs}`;
     const body = inner ? `    ${open}>\n${inner}\n    </${root.tag}>` : `    ${open} />`;
     return { body, defaults };

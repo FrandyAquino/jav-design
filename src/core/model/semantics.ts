@@ -1,3 +1,4 @@
+import { isSafeHref } from "./safe.ts";
 import { STATIC_SEMANTICS, type JavNode, type NodeType, type StaticSemantic } from "./types.ts";
 
 /**
@@ -27,10 +28,31 @@ export function semanticSupport(type: NodeType | string): { semantics: readonly 
 
 export const isStaticSemantic = (value: unknown): value is StaticSemantic => typeof value === "string" && SEMANTIC_SET.has(value);
 
-/** Etiqueta estructural efectiva (ignora la que el tipo no exporta, igual que los exportadores). */
-const tagOf = (node: JavNode): StaticSemantic | null =>
-  (node.type === "text" || node.type === "frame") && isStaticSemantic(node.semantic) ? node.semantic : null;
+/**
+ * Comportamiento exportado de una capa: única fuente de la prioridad enlace > alt > etiqueta que usan los
+ * exportadores (core/export/semantics.ts) y las advertencias del inspector. Nunca mira el nombre.
+ */
+export type SemanticBehavior =
+  | { kind: "link"; href: string }
+  | { kind: "image"; label: string }
+  | { kind: "hidden" }
+  | { kind: "tag"; tag: StaticSemantic }
+  | { kind: "none" };
 
+export function semanticBehavior(node: JavNode, opts: { ignoreLink?: boolean } = {}): SemanticBehavior {
+  if (!opts.ignoreLink && (node.type === "text" || node.type === "frame") && isSafeHref(node.href)) return { kind: "link", href: node.href };
+  if (node.alt !== undefined && (node.type === "image" || node.type === "rect" || node.type === "frame")) {
+    return node.alt ? { kind: "image", label: node.alt } : { kind: "hidden" };
+  }
+  if ((node.type === "text" || node.type === "frame") && isStaticSemantic(node.semantic)) return { kind: "tag", tag: node.semantic };
+  return { kind: "none" };
+}
+
+/** Etiqueta estructural que de verdad se exporta (un enlace o un alt la anulan). */
+const tagOf = (node: JavNode): StaticSemantic | null => {
+  const b = semanticBehavior(node);
+  return b.kind === "tag" ? b.tag : null;
+};
 const isHeading = (s: StaticSemantic | null) => s !== null && (HEADINGS as readonly string[]).includes(s);
 
 /** Hijos que cuentan para la estructura: los grupos no tienen etiqueta propia y se atraviesan. */
@@ -52,23 +74,46 @@ function someDescendant(node: JavNode, test: (n: JavNode) => boolean, budget = {
 }
 
 /**
- * Advertencias de la capa ya resuelta (`node`, con overrides aplicados) y sus antepasados de cerca a lejos.
- * Son avisos: el documento sigue siendo válido y la exportación hace lo descrito, sin «arreglar» nada.
+ * ¿Tendrá nombre accesible un enlace? Cuenta solo lo que se exporta como nombre: texto visible no vacío y
+ * imágenes descritas con `alt`. Capas ocultas o decorativas no cuentan; el nombre de la capa, nunca.
+ */
+export function hasAccessibleText(node: JavNode, budget = { left: 5000 }): boolean {
+  if (--budget.left < 0 || node.visible === false) return false;
+  const b = semanticBehavior(node);
+  if (b.kind === "hidden") return false;
+  if (b.kind === "image") return true;
+  if (node.type === "text" && (node.text ?? "").trim()) return true;
+  return (node.children ?? []).some((c) => hasAccessibleText(c, budget));
+}
+
+/**
+ * Advertencias de la capa ya resuelta (`node`, con overrides aplicados) y sus antepasados de cerca a lejos,
+ * derivadas del comportamiento efectivo. Son avisos: el documento sigue siendo válido y no se «arregla» nada.
  */
 export function semanticIssues(node: JavNode, ancestors: readonly JavNode[]): string[] {
   const issues: string[] = [];
-  const tag = tagOf(node);
-  const linked = (node.type === "text" || node.type === "frame") && typeof node.href === "string" && node.href !== "";
-  if (node.semantic !== undefined && !tag) issues.push("Esta etiqueta no se exporta en este tipo de capa.");
-  if (linked && (tag || node.alt !== undefined)) issues.push("Tiene enlace: se exporta como enlace y la semántica se ignora.");
-  if (tag && node.alt !== undefined && node.type === "frame") issues.push("El texto alternativo tiene prioridad: el frame se exporta como imagen.");
-  if (node.alt !== undefined && node.type === "frame" && (node.children?.length ?? 0) > 0) {
-    issues.push("Como imagen, el contenido de sus capas queda oculto a los lectores de pantalla.");
+  const b = semanticBehavior(node);
+  const insideLink = ancestors.some((a) => semanticBehavior(a).kind === "link");
+  if (node.semantic !== undefined && !isStaticSemantic(node.semantic) || node.semantic !== undefined && node.type !== "text" && node.type !== "frame") {
+    issues.push("Esta etiqueta no se exporta en este tipo de capa.");
   }
-  if (node.type === "image" && node.alt === undefined) {
-    issues.push("Sin texto alternativo: se exporta como antes, sin descripción verificada. Descríbela o márcala como decorativa.");
+  if (b.kind === "link") {
+    if (insideLink) issues.push("Enlace dentro de otro enlace: se exporta sin este enlace.");
+    else if (!hasAccessibleText(node)) issues.push("Enlace sin texto visible ni imagen descrita: no tendrá nombre accesible.");
+    if (node.semantic !== undefined || node.alt !== undefined) issues.push("Tiene enlace: se exporta como enlace y la etiqueta y el texto alternativo se ignoran.");
+    return issues;
   }
-  if (isHeading(tag) && node.type === "text" && !(node.text ?? "").trim()) issues.push("Encabezado sin texto.");
+  if (b.kind === "image" || b.kind === "hidden") {
+    if (isStaticSemantic(node.semantic) && node.type === "frame") issues.push("El texto alternativo tiene prioridad: el frame se exporta como imagen.");
+    if (node.type === "frame" && (node.children?.length ?? 0) > 0) {
+      issues.push(b.kind === "image" ? "Como imagen, el contenido de sus capas queda oculto a los lectores de pantalla." : "Decorativo: el frame y sus capas quedan ocultos a los lectores de pantalla.");
+    }
+    return issues;
+  }
+  if (node.type === "image") issues.push("Sin texto alternativo: se exporta como antes, sin descripción verificada. Descríbela o márcala como decorativa.");
+  if (b.kind !== "tag") return issues;
+  const tag = b.tag;
+  if (isHeading(tag) && !hasAccessibleText(node)) issues.push("Encabezado sin texto.");
   const parent = ancestors.find((a) => a.type !== "group");
   const parentTag = parent ? tagOf(parent) : null;
   if (tag === "li" && parentTag !== "ul" && parentTag !== "ol") issues.push("Un elemento de lista debe estar directamente dentro de una lista.");
@@ -78,7 +123,7 @@ export function semanticIssues(node: JavNode, ancestors: readonly JavNode[]): st
   if ((isHeading(tag) || tag === "p") && someDescendant(node, (n) => tagOf(n) !== null)) {
     issues.push("Un encabezado o párrafo no debería contener otras etiquetas estructurales.");
   }
-  if (tag && ancestors.some((a) => { const t = tagOf(a); return isHeading(t) || t === "p"; })) {
+  if (ancestors.some((a) => { const t = tagOf(a); return isHeading(t) || t === "p"; })) {
     issues.push("Está dentro de un encabezado o párrafo.");
   }
   if (tag === "main" && ancestors.some((a) => tagOf(a) === "main")) issues.push("Contenido principal dentro de otro contenido principal.");

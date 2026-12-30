@@ -79,6 +79,8 @@ export const INSTANCE_PROPS: (keyof NodeProps)[] = [
   "shadow", "clip", "overflow", "layout", "gap", "padding", "align", "justify", "wrap", "theme", "blendMode", "blur", "backdropBlur",
   "rotation", "flipX", "flipY",
   "absolute", "constraintX", "constraintY", "minWidth", "maxWidth", "minHeight", "maxHeight",
+  // U12: semántica explícita de la raíz de la instancia (quitarla con null vuelve a la del componente).
+  "semantic", "alt",
 ];
 
 /** Props de la raíz del componente que describen su sitio en *su* padre: la instancia no las hereda. */

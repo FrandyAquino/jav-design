@@ -151,3 +151,63 @@ test("imagen sin alt: nunca el nombre de la capa (alt=\"\" previo); descrita y d
     assert.match(deco, /alt=""|aria-hidden="true"/);
   }
 });
+
+import { createElement, type ComponentType } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createRequire } from "node:module";
+import { semanticsState } from "../../../src/editor/features/inspector/semanticsModel.ts";
+
+/** Compila el TSX y renderiza la función `name` con sus valores por defecto: estructura real, no solo texto. */
+function renderFn(tsx: string, name: string): string {
+  const req = createRequire(import.meta.url);
+  const js = transformSync(tsx, { loader: "tsx", format: "cjs", jsx: "automatic" }).code;
+  const mod: { exports: Record<string, unknown> } = { exports: {} };
+  const stub = new Proxy({}, { get: () => () => null });
+  new Function("module", "exports", "require", js)(mod, mod.exports, (id: string) => (id === "lucide-react" ? stub : req(id)));
+  return renderToStaticMarkup(createElement(mod.exports[name] as ComponentType));
+}
+
+test("raíz enlazada: los enlaces internos se omiten en funciones simples, con props y variantes (sin <a> anidado)", () => {
+  const doc = variantsFixture();
+  patch(doc, "tag", { href: "https://example.com/beta" });
+  patch(doc, "tag-text", { href: "#dentro" });
+  patch(doc, "card", { href: "#tarjeta" });
+  patch(doc, "card-title", { href: "#titulo" });
+  for (const v of locate(doc, "btn-set")!.node.children ?? []) {
+    v.href = "#boton";
+    for (const c of v.children ?? []) if (c.type === "text") c.href = "#etiqueta";
+  }
+  const tsx = exportReact(doc, "screen").tsx;
+  for (const [fn, note] of [["Etiqueta", 1], ["Tarjeta", 1], ["Boton", 5]] as const) {
+    const body = fnBody(tsx, fn);
+    assert.equal(body.match(/enlace omitido: dentro de otro enlace/g)?.length, note, `${fn}: nota de enlace omitido`);
+    assert.doesNotMatch(body, /href="#(dentro|titulo|etiqueta)"/, `${fn}: sin enlace interno`);
+  }
+  for (const fn of ["Etiqueta", "Tarjeta", "Boton"]) {
+    const html = renderFn(tsx, fn);
+    assert.equal(html.match(/<a /g)?.length, 1, `${fn} renderiza un solo <a>: ${html}`);
+    assert.ok(html.startsWith("<a "), `${fn}: la raíz es el enlace`);
+  }
+  // HTML estático hace lo mismo con la instancia expandida.
+  assert.doesNotMatch(exportHtml(doc, "c-tag"), /href="#dentro"/);
+});
+
+test("raíz de instancia: semantic y alt se guardan como override de la raíz, se ven, se exportan y quitarlos hereda", () => {
+  let doc = variantsFixture();
+  doc = applyOps(doc, [{ op: "update", id: "c-tag", props: { semantic: "nav" } }]).doc;
+  assert.equal(semanticsState(doc, ["c-tag"]).semantic, "nav", "el inspector ve el valor de la instancia");
+  assert.equal(locate(doc, "tag")!.node.semantic, undefined, "el componente no cambia");
+  assert.match(exportHtml(doc, "c-tag"), /^<nav |<nav /m);
+  const tsx = exportReact(doc, "screen").tsx;
+  assert.match(tsx, /<nav [^>]*data-name="Etiqueta"/, "la instancia se expande con su etiqueta");
+  doc = applyOps(doc, [{ op: "update", id: "c-tag", props: { alt: "Insignia" } }]).doc;
+  assert.equal(semanticsState(doc, ["c-tag"]).altText, "Insignia");
+  assert.match(exportHtml(doc, "c-tag"), /role="img" aria-label="Insignia"/);
+  // Quitar con null vuelve al valor del componente.
+  patch(doc, "tag", { semantic: "aside" });
+  doc = applyOps(doc, [{ op: "update", id: "c-tag", props: { semantic: null, alt: null } }]).doc;
+  const st = semanticsState(doc, ["c-tag"]);
+  assert.equal(st.semantic, "aside");
+  assert.equal(st.altMode, "unset");
+  transformSync(exportReact(doc, "screen").tsx, { loader: "tsx" });
+});

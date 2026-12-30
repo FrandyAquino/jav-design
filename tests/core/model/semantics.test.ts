@@ -39,3 +39,25 @@ test("imagen sin alt: se avisa sin inventar descripción; decorativa o descrita 
   assert.deepEqual(semanticIssues(img({ alt: "Ana sonríe" }), []), []);
   assert.doesNotMatch(semanticIssues(img({}), []).join(), /Retrato/);
 });
+
+test("avisos según el comportamiento efectivo: con enlace solo cuentan los del enlace", () => {
+  const n = frame({ href: "#a", semantic: "nav", alt: "x", children: [{ id: "c", type: "text", text: "Ir" }] });
+  const issues = semanticIssues(n, []);
+  assert.equal(issues.length, 1, issues.join(" | "));
+  assert.match(issues[0], /se exporta como enlace/);
+});
+
+test("enlace sin nombre accesible: frame vacío o con capas ocultas/decorativas avisa; texto o imagen descrita no", () => {
+  assert.match(semanticIssues(frame({ href: "#a" }), []).join(), /no tendrá nombre accesible/);
+  assert.match(semanticIssues(frame({ href: "#a", name: "Comprar ahora", children: [{ id: "i", type: "image", alt: "" }, { id: "t", type: "text", text: "Hola", visible: false }] }), []).join(), /no tendrá nombre accesible/);
+  assert.deepEqual(semanticIssues(frame({ href: "#a", children: [{ id: "i", type: "image", alt: "Carrito" }] }), []), []);
+  assert.deepEqual(semanticIssues({ id: "t", type: "text", text: "Ver más", href: "#a" }, []), []);
+  assert.match(semanticIssues({ id: "t", type: "text", text: "x", href: "#b" }, [frame({ href: "#a" })]).join(), /dentro de otro enlace/);
+});
+
+test("estructura con etiquetas efectivas: un padre ul anulado por alt o enlace no valida sus li", () => {
+  const li: JavNode = { id: "t", type: "text", text: "x", semantic: "li" };
+  assert.match(semanticIssues(li, [frame({ semantic: "ul", alt: "Lista" })]).join(), /dentro de una lista/);
+  assert.match(semanticIssues(li, [frame({ semantic: "ul", href: "#a" })]).join(), /dentro de una lista/);
+  assert.match(semanticIssues(frame({ semantic: "ul", children: [{ id: "a", type: "text", text: "x", semantic: "li", href: "#a" }] }), []).join(), /elementos de lista/);
+});

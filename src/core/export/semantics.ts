@@ -1,4 +1,4 @@
-import { isStaticSemantic } from "../model/semantics.ts";
+import { semanticBehavior } from "../model/semantics.ts";
 import type { JavNode } from "../model/types.ts";
 
 /** Etiqueta y atributos ARIA (sin escapar) que comparten la exportación HTML y la React (U12). */
@@ -10,11 +10,12 @@ export interface ExportSemantics { tag: string; attrs: ReadonlyArray<readonly [s
  */
 export function staticSemantics(node: JavNode, link: string | null): ExportSemantics {
   if (link) return { tag: "a", attrs: [] };
-  if (node.alt !== undefined && (node.type === "image" || node.type === "rect" || node.type === "frame")) {
-    return { tag: "div", attrs: node.alt ? [["role", "img"], ["aria-label", node.alt]] : [["aria-hidden", "true"]] };
-  }
-  const semantic = node.semantic;
-  if (!isStaticSemantic(semantic) || node.type !== "text" && node.type !== "frame") return { tag: "div", attrs: [] };
+  // Sin `link` (no hay o está dentro de otro enlace) se decide sin el href, como siempre.
+  const b = semanticBehavior(node, { ignoreLink: true });
+  if (b.kind === "image") return { tag: "div", attrs: [["role", "img"], ["aria-label", b.label]] };
+  if (b.kind === "hidden") return { tag: "div", attrs: [["aria-hidden", "true"]] };
+  if (b.kind !== "tag") return { tag: "div", attrs: [] };
+  const semantic = b.tag;
   if (semantic === "ul" || semantic === "ol") return { tag: "div", attrs: [["role", "list"]] };
   if (semantic === "li") return { tag: "div", attrs: [["role", "listitem"]] };
   if (node.type === "frame" && semantic === "p") return { tag: "div", attrs: [["role", "paragraph"]] };
