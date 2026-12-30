@@ -12,7 +12,16 @@ import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node
  *   carpetas o archivos ocultos (~/.ssh, ~/.zshrc…), con extensión fija y sin pisar archivos
  *   que no generó Jav Design salvo `overwrite: true`.
  */
-export const EXPORT_ROOT = join(homedir(), ".jav-design", "exports");
+export const EXPORT_ROOT = exportRootOf(process.env);
+
+/**
+ * `JAV_EXPORT_ROOT` (absoluta) la fija la app Nightly al lanzar su servidor y sus agentes: cada canal escribe en su
+ * carpeta y nunca reemplaza un archivo generado por el otro. Sin ella, la de siempre.
+ */
+export function exportRootOf(env: NodeJS.ProcessEnv): string {
+  const root = env.JAV_EXPORT_ROOT?.trim();
+  return root && isAbsolute(root) && !root.includes("\0") ? root : join(homedir(), ".jav-design", "exports");
+}
 
 /** Marcas que llevan los archivos generados por Jav Design (se pueden reemplazar sin preguntar). */
 export const GENERATED_MARKERS = ["Generado por Jav Design", "generado por Jav Design", 'content="Jav Design"'];

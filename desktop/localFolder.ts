@@ -86,6 +86,8 @@ export const SENSITIVE_HOME_DIRS: readonly string[] = Object.freeze([
   ".password-store",
   ".local",
   join(".jav-design", "private"),
+  // Carpeta de datos de Jav Design Nightly (privados, exportaciones, trabajo de agentes): `desktop/channel.ts`.
+  ".jav-design-nightly",
 ]);
 
 export function contentTypeFor(path: string): string {

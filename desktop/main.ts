@@ -23,6 +23,8 @@ import { privateDirOf } from "../src/server/assets/settings.ts";
 import { captureProfileDir } from "../src/server/web/captureProfile.ts";
 import { createCaptureSettingsFile } from "../src/server/web/captureSettings.ts";
 import { selfAddresses } from "../src/server/web/netPolicy.ts";
+import { channelsDirOf, createPeerPorts, removeChannelPort, writeChannelPort } from "../src/server/web/channelPorts.ts";
+import { livePorts } from "../src/server/web/livePorts.ts";
 import { allowAudienceWindow, audienceWindowOptions, createAudienceRegistry } from "./audience.ts";
 import { bridgeUrl, type CaptureBridge, captureSchemes, captureTokenIpc, childServerEnv, createCaptureBridge, wsConnect } from "./captureBridge.ts";
 import { clearCaptureData, createCaptureView } from "./captureView.ts";
@@ -31,8 +33,8 @@ import { readJavFile } from "./files.ts";
 import { NATIVE_EDIT_SCOPE } from "./editScope.ts";
 import { NATIVE_RENDERER_QUERY } from "../src/core/editorProtocol.ts";
 import { MCP_CLIENT_NAMES } from "../src/core/agents/mcpConnections.ts";
-import { attachMcpBridge } from "./mcpBridge.ts";
-import { aboutVersion, nightlyTitle, CHANNEL_PORTS, channelIdentity, channelPaths, isDesktopChannel } from "./channel.ts";
+import { attachMcpBridge, packagedMcpBundle } from "./mcpBridge.ts";
+import { aboutVersion, nightlyTitle, protectedFolders, CHANNEL_PORTS, channelIdentity, channelPaths, isDesktopChannel } from "./channel.ts";
 import { attachDocumentFileBridge } from "./documentFileBridge.ts";
 import type { DesktopStartup } from "./startup.ts";
 import { menuTemplate } from "./menu.ts";
@@ -195,6 +197,9 @@ async function startServer() {
     JAV_INSTANCE_ID: instanceId,
     JAV_DESKTOP_CHANNEL: identity.channel,
     JAV_MCP_SERVER_NAME: identity.mcpServerName,
+    // Nightly: exportaciones y carpeta de trabajo de los agentes propias (producción conserva las de siempre).
+    ...(paths.exports ? { JAV_EXPORT_ROOT: paths.exports } : {}),
+    ...(paths.agentWorkdir ? { JAV_AGENT_WORKDIR: paths.agentWorkdir } : {}),
     JAV_BUILD_ID,
     JAV_DESKTOP_PID: String(process.pid),
     JAV_NATIVE_RENDERER_ID: rendererId,
@@ -202,7 +207,7 @@ async function startServer() {
     JAV_CAPTURE_HISTORY_DIR: join(app.getPath("userData"), "browser-history"),
     JAV_DOCS_DIR: docsDir,
     JAV_DIST_DIR: dev ? join(repo, "dist") : join(resources, "editor"),
-    ...(dev ? {} : { JAV_MCP_BUNDLE: join(resources, "server", "mcp.mjs"), ELECTRON_RUN_AS_NODE: "1" }),
+    ...(dev ? {} : { JAV_MCP_BUNDLE: packagedMcpBundle(resources), ELECTRON_RUN_AS_NODE: "1" }),
     // Fase 5 · caché de compilación de V8 para `server.mjs` (≈ 50 ms menos al arrancar). Node la lee al iniciar; el
     // servidor la quita de su entorno para que no la hereden agentes, Chrome ni plugins.
   });
@@ -259,8 +264,11 @@ let captureBridge: CaptureBridge | null = null;
  * Puertos donde escucha Jav y que la vista nunca puede abrir: el real, el predeterminado (otra instancia) y Vite solo
  * con JAV_DEV=1. Sin el 5173 fijo: suele ser el Vite de la propia app de la persona.
  */
+/** Puerto vivo y verificado de la otra app (producción/Nightly), aunque no sea el preferido (`channelPorts.ts`). */
+const channelsDir = channelsDirOf(process.env);
+const peerPorts = createPeerPorts({ dir: channelsDir, self: identity.channel });
 const captureJavPorts = (): ReadonlySet<number> =>
-  new Set([port, DEFAULT_PORT, ...CHANNEL_PORTS, ...(process.env.JAV_DEV === "1" ? [Number(process.env.JAV_DEV_PORT ?? 5173)] : [])].filter((n) => Number.isInteger(n) && n > 0));
+  new Set([port, DEFAULT_PORT, ...CHANNEL_PORTS, ...peerPorts.ports(), ...(process.env.JAV_DEV === "1" ? [Number(process.env.JAV_DEV_PORT ?? 5173)] : [])].filter((n) => Number.isInteger(n) && n > 0));
 
 /** «Abrir carpeta…»: diálogo nativo y `checkFolder` (ni la carpeta personal, ni la privada de Jav, ni perfiles). */
 async function chooseCaptureFolder(): Promise<string | null> {
@@ -273,7 +281,11 @@ async function chooseCaptureFolder(): Promise<string | null> {
   const checked = await checkFolder(picked, {
     home: homedir(),
     // `userData` guarda la partición persistente de la vista (cookies de la persona), el registro y la ventana.
-    forbidden: [privateDir, captureProfileDir(privateDir), docsDir, app.getPath("userData")],
+    // Las carpetas sensibles de los dos canales (producción y Nightly), no solo las de esta app.
+    forbidden: [captureProfileDir(privateDir), ...protectedFolders({
+      platform, home: homedir(), documents: app.getPath("documents"), appData: app.getPath("appData"),
+      current: { userData: app.getPath("userData"), documents: docsDir, privateDir, exports: paths.exports, agentWorkdir: paths.agentWorkdir },
+    })],
   });
   if (!checked.ok) {
     void dialog.showMessageBox({ type: "warning", message: "No se puede abrir esa carpeta", detail: checked.problem });
@@ -306,7 +318,7 @@ function startCaptureBridge() {
           onState,
           onEscape,
           onPointer,
-          live: { javPorts: captureJavPorts(), ownIps: () => new Set(selfAddresses()) },
+          live: { javPorts: livePorts(() => captureJavPorts()), ownIps: () => new Set(selfAddresses()) },
           editorOrigin: origin(),
           lookup: async (host) => (await dnsLookup(host, { all: true, verbatim: true })).map((a) => a.address),
           log: (code) => console.warn(`[jav] captura: ${code}`),
@@ -786,6 +798,12 @@ if (!app.requestSingleInstanceLock({ ...secondInstanceData(process.argv, process
         return response === 1 && parent === win && !parent.isDestroyed() && !quitting;
       });
       serverReady = true;
+      // Anuncia el puerto real a la otra app (solo si el servidor es el nuestro); se retira al salir.
+      if (server) {
+        try { writeChannelPort(channelsDir, { channel: identity.channel, port, instance: instanceId }); }
+        catch (err) { console.warn("[jav] No se pudo anunciar el puerto del canal:", err instanceof Error ? err.message : err); }
+      }
+      peerPorts.start();
       reportStartup("server-ready");
       buildMenu();
       await createWindow();
@@ -815,6 +833,8 @@ if (!app.requestSingleInstanceLock({ ...secondInstanceData(process.argv, process
     }
     quitting = true;
     captureBridge?.stop();
+    peerPorts.stop();
+    try { removeChannelPort(channelsDir, identity.channel, instanceId); } catch { /* sin descriptor */ }
     const child = server;
     if (!child?.pid) return;
     event.preventDefault();

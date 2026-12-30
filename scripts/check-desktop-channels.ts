@@ -73,11 +73,12 @@ async function launch(channel: DesktopChannel): Promise<Running> {
   const resources = join(app, "Contents", "Resources");
   assert.ok(existsSync(exe), `falta ${exe}: npm run desktop:build -- --channel ${channel}`);
   assert.equal(manifestChannel(readBuildManifest(join(resources, "build-identity.json"))), channel);
-  const dirs = Object.fromEntries(["docs", "userData", "private", "fonts", "skills", "models"].map((d) => [d, join(tmp, channel, d)]));
+  const dirs = Object.fromEntries(["docs", "userData", "private", "fonts", "skills", "models", "exports", "agent"].map((d) => [d, join(tmp, channel, d)]));
   for (const d of Object.values(dirs)) await mkdir(d, { recursive: true });
   const cdpPort = await freePort();
   const env: NodeJS.ProcessEnv = {
     ...process.env, JAV_DOCS_DIR: dirs.docs, JAV_USER_DATA_DIR: dirs.userData, JAV_PRIVATE_DIR: dirs.private,
+    JAV_EXPORT_ROOT: dirs.exports, JAV_AGENT_WORKDIR: dirs.agent, JAV_CHANNELS_DIR: join(tmp, "channels"),
     JAV_FONTS_CACHE_DIR: dirs.fonts, JAV_FONTS_OFFLINE: "1", JAV_SKILLS_DIR: dirs.skills, JAV_MODELS_DIR: dirs.models, JAV_ALLOW_DEBUG: "1",
   };
   delete env.ELECTRON_RUN_AS_NODE;
@@ -162,11 +163,18 @@ const exited = (child: ChildProcess, ms: number) => new Promise<number | null>((
 
 try {
   const preferredFree = { production: await portFree(4573), nightly: await portFree(4583) };
+  // Con `--occupy-nightly`, 4583 está ocupado: Nightly cae a un puerto libre al azar que producción debe conocer.
+  const occupy = args.includes("--occupy-nightly") ? createServer() : null;
+  if (occupy) await new Promise<void>((r) => occupy.listen(4583, "127.0.0.1", r));
   const prod = await launch("production");
   const night = await launch("nightly");
+  occupy?.close();
+  if (occupy) assert.notEqual(night.port, 4583, "Nightly debía caer a un puerto libre");
   report.ports = { production: prod.port, nightly: night.port, preferredFree };
   if (preferredFree.production) assert.equal(prod.port, 4573);
-  if (preferredFree.nightly) assert.equal(night.port, 4583);
+  if (preferredFree.nightly && !occupy) assert.equal(night.port, 4583);
+  // Descriptores verificados: cada servidor conoce el puerto vivo del otro (se refrescan cada 2 s).
+  await sleep(2500);
   assert.notEqual(prod.port, night.port);
 
   const [hp, hn] = [await health(prod.port), await health(night.port)];
@@ -207,10 +215,11 @@ try {
         await rpc(from, "importWeb", { url: `http://127.0.0.1:${port}/`, agent: "Tú" });
         blocked[key] = "ALCANZADO";
       } catch (error) { blocked[key] = (error as Error).message.slice(0, 160); }
-      assert.notEqual(blocked[key], "ALCANZADO", key);
+      assert.match(blocked[key]!, /propio Jav Design/, key);
     }
   }
   report.webImport = blocked;
+  report.channelDescriptors = await readdir(join(tmp, "channels"));
 
   // Nombres nativos (menú de la app y título de ventana) vistos por el sistema. Requiere permiso de Accesibilidad:
   // sin él se registra el error y no se da por comprobado.

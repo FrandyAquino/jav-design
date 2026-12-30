@@ -25,6 +25,11 @@ export interface ChannelIdentity {
   documentsFolder: string;
   /** Carpeta privada relativa a la carpeta personal; `null` = la predeterminada del servidor (`~/.jav-design/private`). */
   privateDir: readonly string[] | null;
+  /**
+   * Carpeta de datos escribibles propia del canal (exportaciones de agentes y carpeta de trabajo), relativa a la
+   * personal; `null` = las de siempre bajo `~/.jav-design`.
+   */
+  dataDir: readonly string[] | null;
   /** Nombre de la entrada en la configuración MCP de Claude Code, Codex y T3. */
   mcpServerName: string;
   /** Carpeta intermedia del build (relativa al repositorio). */
@@ -45,6 +50,7 @@ const IDENTITIES: Record<DesktopChannel, ChannelIdentity> = {
     defaultPort: 4573,
     documentsFolder: "Jav Design",
     privateDir: null,
+    dataDir: null,
     mcpServerName: "jav-design",
     buildDir: "build/desktop",
     releaseDir: "release",
@@ -59,6 +65,7 @@ const IDENTITIES: Record<DesktopChannel, ChannelIdentity> = {
     defaultPort: 4583,
     documentsFolder: "Jav Design Nightly",
     privateDir: [".jav-design-nightly", "private"],
+    dataDir: [".jav-design-nightly"],
     mcpServerName: "jav-design-nightly",
     buildDir: "build/desktop-nightly",
     releaseDir: "release-nightly",
@@ -99,10 +106,14 @@ export function withoutChannel(args: readonly string[]): string[] {
  */
 export function channelPaths(identity: ChannelIdentity, opts: {
   platform: NodeJS.Platform; home: string; documents: string; appData: string;
-  env: { JAV_DOCS_DIR?: string; JAV_PRIVATE_DIR?: string };
+  env: { JAV_DOCS_DIR?: string; JAV_PRIVATE_DIR?: string; JAV_EXPORT_ROOT?: string; JAV_AGENT_WORKDIR?: string };
 }) {
   const p = opts.platform === "win32" ? win32 : posix;
+  const data = identity.dataDir ? p.join(opts.home, ...identity.dataDir) : undefined;
   return {
+    /** `undefined` = las del servidor (`~/.jav-design/exports` y `~/.jav-design/agent`), producción sin cambios. */
+    exports: opts.env.JAV_EXPORT_ROOT?.trim() || (data ? p.join(data, "exports") : undefined),
+    agentWorkdir: opts.env.JAV_AGENT_WORKDIR?.trim() || (data ? p.join(data, "agent") : undefined),
     userData: p.join(opts.appData, identity.productName),
     documents: opts.env.JAV_DOCS_DIR || p.join(opts.documents, identity.documentsFolder),
     /** `undefined` = el servidor usa su predeterminada (producción, sin cambios). */
@@ -124,4 +135,26 @@ export function nightlyTitle(title: string, productName: string): string {
   if (!clean) return productName;
   if (clean.includes(productName)) return clean;
   return /\bJav Design\b/.test(clean) ? clean.replace(/\bJav Design\b/, productName) : `${clean} · ${productName}`;
+}
+
+/**
+ * Carpetas que «Abrir carpeta…» nunca puede servir, de **los dos** canales: perfil privado (claves, perfil de
+ * captura, índice, MCP), documentos, `userData` (perfil de Chromium con las cookies de la vista) y datos de agentes.
+ * Se calculan las rutas predeterminadas de ambos más las efectivas de esta app (que pueden venir de variables de
+ * prueba).
+ */
+export function protectedFolders(opts: {
+  platform: NodeJS.Platform; home: string; documents: string; appData: string;
+  current: { userData: string; documents: string; privateDir: string; exports?: string; agentWorkdir?: string };
+}): string[] {
+  const p = opts.platform === "win32" ? win32 : posix;
+  const out = new Set<string>(Object.values(opts.current).filter((v): v is string => !!v));
+  for (const channel of DESKTOP_CHANNELS) {
+    const paths = channelPaths(IDENTITIES[channel], { ...opts, env: {} });
+    out.add(paths.userData);
+    out.add(paths.documents);
+    out.add(paths.privateDir ?? p.join(opts.home, ".jav-design", "private"));
+    for (const extra of [paths.exports, paths.agentWorkdir]) if (extra) out.add(extra);
+  }
+  return [...out];
 }

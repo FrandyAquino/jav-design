@@ -130,8 +130,8 @@ const buildIdentity = readBuildManifest(join(resources, "build-identity.json"));
 assert.equal(manifestChannel(buildIdentity), channel, `el paquete es del canal ${manifestChannel(buildIdentity)}, no de ${channel}`);
 const tmp = await mkdtemp(join(tmpdir(), "jav-desktop-native-"));
 const dirs = Object.fromEntries(
-  ["docs", "userData", "private", "fonts", "skills", "models", "downloads", "exports", "inbox"].map((d) => [d, join(tmp, d)]),
-) as Record<"docs" | "userData" | "private" | "fonts" | "skills" | "models" | "downloads" | "exports" | "inbox", string>;
+  ["docs", "userData", "private", "fonts", "skills", "models", "downloads", "exports", "inbox", "agent", "channels"].map((d) => [d, join(tmp, d)]),
+) as Record<"docs" | "userData" | "private" | "fonts" | "skills" | "models" | "downloads" | "exports" | "inbox" | "agent" | "channels", string>;
 for (const d of Object.values(dirs)) await mkdir(d, { recursive: true });
 // Snapshots incrustan sus fuentes: la caché temporal empieza vacía y el servidor pide a Google Fonts solo lo que use el
 // documento (Inter). `--offline-fonts` lo impide (el snapshot fallará sin la fuente en caché).
@@ -151,6 +151,10 @@ const env: NodeJS.ProcessEnv = {
   JAV_SKILLS_DIR: dirs.skills,
   JAV_MODELS_DIR: dirs.models,
   JAV_SMOKE_DOWNLOAD_DIR: dirs.downloads,
+  // Exportaciones de agentes, carpeta de trabajo y descriptores de canal también temporales.
+  JAV_EXPORT_ROOT: dirs.exports,
+  JAV_AGENT_WORKDIR: dirs.agent,
+  JAV_CHANNELS_DIR: dirs.channels,
   JAV_ALLOW_DEBUG: "1",
 };
 delete env.ELECTRON_RUN_AS_NODE;

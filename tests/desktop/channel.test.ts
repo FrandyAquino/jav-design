@@ -12,7 +12,7 @@ describe("canales de escritorio · identidad", () => {
   it("producción conserva exactamente los valores de siempre", () => {
     assert.deepEqual(prod, {
       channel: "production", productName: "Jav Design", appId: APP_ID, executableName: "jav-design", defaultPort: 4573,
-      documentsFolder: "Jav Design", privateDir: null, mcpServerName: "jav-design", buildDir: "build/desktop", releaseDir: "release",
+      documentsFolder: "Jav Design", privateDir: null, dataDir: null, mcpServerName: "jav-design", buildDir: "build/desktop", releaseDir: "release",
       macIcon: "AppIcon.icon", pngIcon: "icon.png",
     });
   });
@@ -51,8 +51,8 @@ describe("canales de escritorio · carpetas", () => {
   it("rutas reales calculadas, distintas y sin escribir nada", () => {
     const p = channelPaths(prod, { ...base, platform: "darwin", env: {} });
     const n = channelPaths(nightly, { ...base, platform: "darwin", env: {} });
-    assert.deepEqual(p, { userData: "/Users/a/Library/Application Support/Jav Design", documents: "/Users/a/Documents/Jav Design", privateDir: undefined });
-    assert.deepEqual(n, { userData: "/Users/a/Library/Application Support/Jav Design Nightly", documents: "/Users/a/Documents/Jav Design Nightly", privateDir: "/Users/a/.jav-design-nightly/private" });
+    assert.deepEqual(p, { exports: undefined, agentWorkdir: undefined, userData: "/Users/a/Library/Application Support/Jav Design", documents: "/Users/a/Documents/Jav Design", privateDir: undefined });
+    assert.deepEqual(n, { exports: "/Users/a/.jav-design-nightly/exports", agentWorkdir: "/Users/a/.jav-design-nightly/agent", userData: "/Users/a/Library/Application Support/Jav Design Nightly", documents: "/Users/a/Documents/Jav Design Nightly", privateDir: "/Users/a/.jav-design-nightly/private" });
   });
 
   it("Windows: rutas propias por canal", () => {
@@ -92,7 +92,32 @@ describe("canales de escritorio · main.ts", () => {
     assert.match(main, /channel !== identity\.channel\) return "other"/);
     assert.match(main, /JAV_DESKTOP_CHANNEL: identity\.channel/);
     assert.match(main, /app\.setPath\("userData"/);
+    assert.match(main, /JAV_EXPORT_ROOT: paths\.exports/);
+    assert.match(main, /JAV_AGENT_WORKDIR: paths\.agentWorkdir/);
+    const server = await readFile(new URL("../../src/server/main.ts", import.meta.url), "utf8");
+    // La raíz llega a los agentes sin tocar el lanzador registrado (identidad de la conexión administrada).
+    assert.match(server, /env: \{ \.\.\.sharedAgentMcp\.env, JAV_EXPORT_ROOT: exportRoot \}/);
+    assert.match(server, /launch: registeredMcp/);
     const build = await readFile(new URL("../../scripts/build-desktop.ts", import.meta.url), "utf8");
     assert.match(build, /JAV_CHANNEL: JSON\.stringify\(channel\)/);
+  });
+});
+
+describe("canales de escritorio · «Abrir carpeta…»", () => {
+  it("protege privados, documentos, perfiles y datos de los dos canales", async () => {
+    const { protectedFolders } = await import("../../desktop/channel.ts");
+    const { folderProblem } = await import("../../desktop/localFolder.ts");
+    const base = { platform: "darwin" as const, home: "/Users/a", documents: "/Users/a/Documents", appData: "/Users/a/Library/Application Support" };
+    // Esta app es producción con carpetas de prueba: aun así quedan protegidas las de Nightly y las reales de producción.
+    const forbidden = protectedFolders({ ...base, current: { userData: "/tmp/u", documents: "/tmp/d", privateDir: "/tmp/p" } });
+    for (const path of [
+      "/Users/a/.jav-design-nightly/private", "/Users/a/.jav-design-nightly/private/capture-profile", "/Users/a/.jav-design/private",
+      "/Users/a/Documents/Jav Design", "/Users/a/Documents/Jav Design Nightly", "/Users/a/Documents/Jav Design Nightly/sub",
+      "/Users/a/Library/Application Support/Jav Design", "/Users/a/Library/Application Support/Jav Design Nightly",
+      "/Users/a/.jav-design-nightly/exports", "/Users/a/.jav-design-nightly/agent", "/tmp/u", "/tmp/d", "/tmp/p",
+    ]) assert.ok(folderProblem(path, { home: base.home, forbidden }), path);
+    assert.equal(folderProblem("/Users/a/Proyectos/web", { home: base.home, forbidden }), null);
+    // También por la lista fija de la carpeta personal, aunque no se pase como prohibida.
+    assert.ok(folderProblem("/Users/a/.jav-design-nightly/otra", { home: base.home, forbidden: [] }));
   });
 });

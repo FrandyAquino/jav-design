@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { assertNoRemoteUrls, ExportPathError, exportTarget, findRemoteUrl, writeGenerated } from "../../../src/server/storage/exports.ts";
+import { assertNoRemoteUrls, ExportPathError, exportRootOf, exportTarget, findRemoteUrl, writeGenerated } from "../../../src/server/storage/exports.ts";
 
 const root = mkdtempSync(join(tmpdir(), "jav-exports-"));
 
@@ -93,4 +93,11 @@ test("writeGenerated escribe binario tal cual y con las mismas protecciones", as
   symlinkSync(join(sandboxRoot, "fuera.png"), link);
   await assert.rejects(writeGenerated(link, bytes, { allowedExt: [".png"], sandboxRoot, overwrite: true }), /enlace simbólico/);
   assert.equal(existsSync(join(sandboxRoot, "fuera.png")), false);
+});
+
+test("raíz de exportación por canal: JAV_EXPORT_ROOT absoluta o la de siempre", () => {
+  assert.equal(exportRootOf({}), join(homedir(), ".jav-design", "exports"));
+  assert.equal(exportRootOf({ JAV_EXPORT_ROOT: "/Users/a/.jav-design-nightly/exports" }), "/Users/a/.jav-design-nightly/exports");
+  assert.equal(exportRootOf({ JAV_EXPORT_ROOT: "relativa" }), join(homedir(), ".jav-design", "exports"));
+  assert.equal(exportRootOf({ JAV_EXPORT_ROOT: "  " }), join(homedir(), ".jav-design", "exports"));
 });

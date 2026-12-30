@@ -5,9 +5,12 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DesktopMcpRequestSchema, type McpConnectionState } from "../src/core/agents/mcpConnections.ts";
 import { privateDirOf } from "../src/server/assets/settings.ts";
-import { mcpDirectory, ownsMcpProfile } from "../src/server/mcpInstance.ts";
+import { mcpDirectory, ownsMcpProfile, packagedMcpLaunch } from "../src/server/mcpInstance.ts";
 import { createDesktopRegistration, registrationTools } from "./mcpRegistration.ts";
 import type { ChannelIdentity } from "./channel.ts";
+
+/** Ruta del MCP empaquetado; `main.ts` pasa la misma al servidor como `JAV_MCP_BUNDLE`. */
+export const packagedMcpBundle = (resourcesPath: string) => join(resourcesPath, "server", "mcp.mjs");
 
 /** El ejecutable y la ruta de entrada se calculan en el padre. El renderer no puede elegirlos. */
 export function attachMcpBridge(
@@ -29,9 +32,8 @@ export function attachMcpBridge(
     },
     launch: repo
       ? { command, args: ["--import", pathToFileURL(createRequire(join(repo, "package.json")).resolve("tsx")).href, join(repo, "src/server/mcp.ts")] }
-      : { command, args: [join(process.resourcesPath, "server", "mcp.mjs")], env: { ELECTRON_RUN_AS_NODE: "1",
-        // Nightly: su MCP apunta a su puerto también fuera del perfil administrado. Producción conserva su entrada.
-        ...(identity.channel === "production" ? {} : { JAV_PORT: String(identity.defaultPort) }) } },
+      // La misma definición que verifica el servidor (`main.ts · registeredMcp`, con `JAV_MCP_BUNDLE`).
+      : packagedMcpLaunch(command, packagedMcpBundle(process.resourcesPath)),
   });
   child.on("message", (message: unknown) => {
     const parsed = DesktopMcpRequestSchema.safeParse(message);

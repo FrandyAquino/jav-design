@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { installOptions, installPlan, receiptProblem, runningInstalled } from "../../scripts/desktopInstall.ts";
+import { spawn, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { installOptions, installPlan, recoverInstall, runInstall, receiptProblem, runningInstalled } from "../../scripts/desktopInstall.ts";
 
 test("desktop:install exige nombrar el canal, también producción", () => {
   assert.throws(() => installOptions([]), /--channel/);
@@ -37,4 +41,84 @@ test("el recibo debe ser del canal, del artefacto y con firma nativa", () => {
   assert.ok(receiptProblem({ ...ok, signingVerified: false }, expected));
   assert.ok(receiptProblem({ ...ok, cross: true }, expected));
   assert.ok(receiptProblem({ ...ok, buildId: "c" }, expected));
+});
+
+const child = new URL("./fixtures/installChild.ts", import.meta.url).pathname;
+const APP = "Jav Design Nightly.app";
+
+function fixture() {
+  const root = mkdtempSync(join(tmpdir(), "jav-install-test-"));
+  const artifact = join(root, "build", APP);
+  mkdirSync(join(artifact, "Contents"), { recursive: true });
+  writeFileSync(join(artifact, "Contents", "version"), "nueva");
+  const dest = join(root, "Applications");
+  mkdirSync(join(dest, APP, "Contents"), { recursive: true });
+  writeFileSync(join(dest, APP, "Contents", "version"), "anterior");
+  return { root, artifact, dest };
+}
+const version = (dest: string) => readFileSync(join(dest, APP, "Contents", "version"), "utf8");
+const run = (artifact: string, dest: string, killAt = "") =>
+  spawnSync(process.execPath, ["--import", "tsx", child, artifact, dest, killAt], { encoding: "utf8" });
+
+test("interrumpir en cada paso nunca deja el destino sin app y el siguiente intento lo recupera", () => {
+  for (const step of ["locked", "staged", "verified", "moved-previous", "placed", "done"]) {
+    const { root, artifact, dest } = fixture();
+    try {
+      const killed = run(artifact, dest, step);
+      assert.equal(killed.signal, "SIGKILL", step);
+      const after = readdirSync(dest);
+      // Entre los dos renombres la app puede faltar, pero la anterior queda apartada para recuperarla.
+      assert.ok(after.includes(APP) || after.some((n) => n.startsWith(`.${APP}.previous-`)), `${step}: ${after}`);
+      const ok = run(artifact, dest);
+      assert.equal(ok.status, 0, `${step}: ${ok.stderr}`);
+      assert.equal(version(dest), "nueva", step);
+      assert.deepEqual(readdirSync(dest), [APP], `${step}: sin restos ni candado`);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  }
+});
+
+test("solo recuperar (sin instalar) devuelve la anterior tras morir entre los dos renombres", () => {
+  const { root, artifact, dest } = fixture();
+  try {
+    assert.equal(run(artifact, dest, "moved-previous").signal, "SIGKILL");
+    assert.ok(!readdirSync(dest).includes(APP));
+    const actions = recoverInstall("nightly", dest);
+    assert.ok(actions.some((a) => a.startsWith("restaurada")), actions.join());
+    assert.equal(version(dest), "anterior");
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("dos instalaciones a la vez: la segunda se niega mientras la primera tiene el candado", async () => {
+  const { root, artifact, dest } = fixture();
+  try {
+    const first = spawn(process.execPath, ["--import", "tsx", child, artifact, dest, "", "3000"], { stdio: ["ignore", "pipe", "pipe"] });
+    await new Promise<void>((resolve) => first.stdout.on("data", (d) => { if (String(d).includes("locked")) resolve(); }));
+    const second = run(artifact, dest);
+    assert.equal(second.status, 1);
+    assert.match(second.stderr, /Otra instalación \(PID \d+\)/);
+    const code = await new Promise<number | null>((resolve) => first.once("exit", resolve));
+    assert.equal(code, 0);
+    assert.equal(version(dest), "nueva");
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("el rollback solo retira la copia de este intento y nunca sigue enlaces", () => {
+  const { root, artifact, dest } = fixture();
+  try {
+    const deps = { copy: (from: string, to: string) => spawnSync("cp", ["-R", from, to]), verify: () => {}, running: () => false };
+    // La verificación final falla: vuelve la anterior.
+    let calls = 0;
+    assert.throws(() => runInstall("nightly", artifact, dest, "h", { ...deps, hash: () => (++calls === 1 ? "h" : "otro") }), /no coincide/);
+    assert.equal(version(dest), "anterior");
+    assert.deepEqual(readdirSync(dest), [APP]);
+    // Si otro proceso sustituye la app tras colocarla, el rollback no la borra.
+    assert.throws(() => runInstall("nightly", artifact, dest, "h", { ...deps, hash: () => "h", step: (s) => {
+      if (s === "placed") { rmSync(join(dest, APP), { recursive: true }); mkdirSync(join(dest, APP, "Contents"), { recursive: true }); writeFileSync(join(dest, APP, "Contents", "version"), "ajena"); throw new Error("fallo simulado"); }
+    } }), /fallo simulado/);
+    assert.equal(version(dest), "ajena");
+    // Un destino que es un enlace no se toca.
+    rmSync(join(dest, APP), { recursive: true });
+    symlinkSync(join(root, "build"), join(dest, APP));
+    assert.throws(() => runInstall("nightly", artifact, dest, "h", { ...deps, hash: () => "h" }), /no es una carpeta normal/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
