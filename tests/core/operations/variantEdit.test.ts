@@ -329,3 +329,20 @@ test("U11: añadir variante remapea las capas de los requisitos (sin huérfanos 
   assert.notEqual(layer, "b-md-icon");
   assert.equal(copy.children!.some((c) => c.id === layer), true);
 });
+
+test("U10: añadir variante remapea las capas del recibo de importación", () => {
+  const before = fixture();
+  node(before, "b-md").importReceipt = {
+    v: 1, kind: "web", origin: "https://example.com", scope: "page", device: "desktop", width: 1280,
+    counts: { nodes: 2, texts: 0, images: 1, svgs: 0, placeholders: 1, blocked: 0 },
+    issues: [], missing: { ids: ["b-md-icon"], total: 3 },
+  };
+  const doc = apply(before, addVariantOps(before, "b-md"));
+  const copy = locate(doc, "b-md")!.parent!.children![1]!;
+  const { ids, total } = copy.importReceipt!.missing;
+  assert.equal(total, 3);
+  assert.equal(ids.length, 1);
+  assert.notEqual(ids[0], "b-md-icon");
+  assert.equal(copy.children!.some((c) => c.id === ids[0]), true);
+  assert.deepEqual(locate(doc, "b-md")!.node.importReceipt!.missing.ids, ["b-md-icon"]);
+});
