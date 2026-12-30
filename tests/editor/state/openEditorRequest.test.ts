@@ -8,6 +8,8 @@ test("orden de eventos: una apertura nativa pedida antes de volver a Inicio no d
   const clicInicio = 1_500;
   // Pedida antes del clic y entregada después: pierde.
   assert.equal(acceptOpenEditor({ docId: "primero", requestedAt: pedido }, clicInicio), null);
+  // Empate en el mismo milisegundo: gana la navegación de la persona.
+  assert.equal(acceptOpenEditor({ docId: "primero", requestedAt: clicInicio }, clicInicio), null);
   // Pedida después de la última vuelta a Inicio (p. ej. otro doble clic): abre el editor.
   assert.equal(acceptOpenEditor({ docId: "segundo", requestedAt: 2_000 }, clicInicio), "segundo");
   // Sin volver nunca a Inicio, cualquier apertura nativa vale.
