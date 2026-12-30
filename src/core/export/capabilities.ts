@@ -8,7 +8,7 @@ import type { JavDocument, JavNode } from "../model/types.ts";
  * anclada a una prueba sobre el exportador real (`tests/core/export/capabilities.test.ts`); si un exportador
  * cambia, cambia aquí y en esa prueba en el mismo commit. Nunca se deduce soporte de nombres de capas.
  */
-export const EXPORT_OUTPUTS = ["react", "html", "prototype-html", "site"] as const;
+export const EXPORT_OUTPUTS = ["react", "react-package", "html", "prototype-html", "site"] as const;
 export type ExportOutput = (typeof EXPORT_OUTPUTS)[number];
 export const EXPORT_FEATURES = ["links", "states", "motion", "fonts", "code", "codeConnect", "hrefs"] as const;
 export type ExportFeature = (typeof EXPORT_FEATURES)[number];
@@ -41,6 +41,19 @@ export const EXPORT_CAPABILITIES: Readonly<Record<ExportOutput, ExportOutputInfo
       fonts: { support: "partial", note: "Las fuentes propias van incrustadas en el CSS; las de Google necesitan el <link> que indica la cabecera de la hoja de tema. Inter, la predeterminada, no entra en ese enlace: tu proyecto debe cargarla." },
       code: { support: "partial", note: STATIC_CODE },
       codeConnect: { support: "partial", note: "Las instancias conectadas se importan del módulo de tu repositorio: ese código no se incluye y su comportamiento es el tuyo. Con overrides, temas o perfiles responsive no representables se usa el componente generado y el archivo lo avisa." },
+      hrefs: { support: "full", note: "Los enlaces web válidos de textos y frames se conservan." },
+    },
+  },
+  "react-package": {
+    label: "Paquete React (.zip)",
+    summary: "Proyecto Vite + React + Tailwind v4 autónomo: componente visual, tema completo, imágenes locales, manifiesto y README. No se instala ni se ejecuta.",
+    features: {
+      links: { support: "none", note: "No incluye navegación ni overlays del prototipo: los botones enlazados son visuales." },
+      states: { support: "partial", note: "Cada estado llega como un valor de la propiedad de variante; el componente no cambia solo con hover, pressed ni focus: conecta tú esa lógica." },
+      motion: { support: "none", note: "Las animaciones no se exportan; usa la exportación de Motion (vídeo, GIF o Lottie)." },
+      fonts: { support: "partial", note: "Las fuentes propias van incrustadas en el tema; las de Google se enlazan en index.html y necesitan red; Inter y las demás no se incluyen: el manifiesto las lista." },
+      code: { support: "partial", note: STATIC_CODE },
+      codeConnect: { support: "partial", note: "No importa módulos de tu repositorio: las instancias conectadas usan el componente generado para que el paquete compile solo." },
       hrefs: { support: "full", note: "Los enlaces web válidos de textos y frames se conservan." },
     },
   },

@@ -1,6 +1,7 @@
 import { isIdeCanvas } from "../lib/ide.ts";
 import { getHistoryUi, subscribeHistoryUi } from "../state/history.ts";
 import { getShareUi, subscribeShareUi } from "../state/share.ts";
+import { getReactPackageUi, subscribeReactPackageUi } from "../state/reactPackageUi.ts";
 import { ChevronDown, Download } from "lucide-react";
 import { lazy, Suspense, useCallback, useState, useSyncExternalStore } from "react";
 import { WebImportDialog } from "../features/import/WebImportDialog.tsx";
@@ -19,11 +20,13 @@ import styles from "./TopBar.module.css";
 const preloadHome = () => { void import("../features/home/Home.tsx"); };
 const CollaborationPanels = lazy(() => import("../features/collaboration/CollaborationMenu.tsx").then(m => ({ default: m.CollaborationPanels })));
 const HistoryDialog = lazy(() => import("../features/history/HistoryDialog.tsx").then((m) => ({ default: m.HistoryDialog })));
+const ReactPackageDialog = lazy(() => import("../features/export/ReactPackageDialog.tsx").then((m) => ({ default: m.ReactPackageDialog })));
 const ShareDialog = lazy(() => import("../features/share/ShareDialog.tsx").then((m) => ({ default: m.ShareDialog })));
 
 export function TopBar({ homeOpen = false, onHome }: { homeOpen?: boolean; onHome?: () => void }) {
   const historyOpen = useSyncExternalStore(subscribeHistoryUi, () => getHistoryUi().open);
   const shareOpen = useSyncExternalStore(subscribeShareUi, () => getShareUi().open);
+  const packageOpen = useSyncExternalStore(subscribeReactPackageUi, () => getReactPackageUi().open);
   const [collaboration, setCollaboration] = useState<CollaborationPanelKind | null>(null);
   const closeCollaboration = useCallback(() => {
     setCollaboration(null);
@@ -72,6 +75,7 @@ export function TopBar({ homeOpen = false, onHome }: { homeOpen?: boolean; onHom
     <WebImportDialog />
     <NewDocumentDialog />
     {historyOpen && <Suspense fallback={<span role="status" className="sr-only">Abriendo historial…</span>}><HistoryDialog /></Suspense>}
+    {packageOpen && <Suspense fallback={<span role="status" className="sr-only">Abriendo paquete React…</span>}><ReactPackageDialog /></Suspense>}
     {shareOpen && <Suspense fallback={<span role="status" className="sr-only">Abriendo snapshots…</span>}><ShareDialog /></Suspense>}
     {collaboration && <Suspense fallback={<span role="status" className="sr-only">Abriendo colaboración…</span>}><CollaborationPanels panel={collaboration} close={closeCollaboration} /></Suspense>}
   </>;
