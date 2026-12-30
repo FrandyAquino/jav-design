@@ -310,3 +310,5 @@ U14 reviewer28focalizadasconfreeze/types encuentra3P2: save/read inconsistentes 
 BrowserintegradoU11 sesión40346exit0:36/36checks, ceroerroresJS ambasventanas. Padreinspeccionacaptura11 retiradaajena+refreshfallido en `.factory/requirements-flow/`; informe/log `/tmp/jav-product-14-post-u11-browser.log`.
 
 U12 bbee8df60d9d2f59f4102687bebe509eba42a308 corrige swapalias bajoenlace(congeladovaloractual+aviso), slotruntimeavisado, warningsexpandeninstancias conbudget5000/unknown. Autor1532focalizadasconfreeze/types/lint163/build/bundle668936/consumer/browser; reviewerfresh activo, PR36mergeable CIpendiente. Suite se inicia trasreview paraevitarbloquearcheckoutinnecesariamente.
+
+U12 reviewer bbee8df119focalizadasconfreeze/types reporta3bloqueos: swapcongelado pierde valorinstancia(no-default), CodeConnect ignora metadata sinaviso, expansióndepthtruncada no-null da falso sinnombre. Autorcorrige sinfullsuite/freeze; preferir preservaciónselección callsiteexpandido ydisclosure honesta CodeConnect/unknowntruncation. Stopautorizado si exige rediseñomayor; no aceptarparcialcomocompleto.
