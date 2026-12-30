@@ -3,6 +3,7 @@ import { inflateSync } from "node:zlib";
 import { test } from "node:test";
 import { buildReactPackage, isSafePackagePath, reactPackagePreflight, REACT_PACKAGE_MAX_ASSETS, REACT_PACKAGE_MAX_MISSING, ReactPackageError, utf8Length, type ReactPackage } from "../../../src/core/export/reactPackage.ts";
 import { blankDocument } from "../../../src/core/library/starter.ts";
+import { validateDocument } from "../../../src/core/model/schema.ts";
 import type { JavDocument, JavNode } from "../../../src/core/model/types.ts";
 
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
@@ -139,6 +140,54 @@ test("review: a text variable holding an image in an unselected layer ships no b
   assert.deepEqual(pkg.manifest.assets.omittedTokens, ["$photo"]);
 });
 
+/** Documento que pasa `validateDocument`, como los que guarda el servidor. */
+function validFixture(children: JavNode[], extra: JavNode[] = [], vars: JavDocument["variables"] = {}): JavDocument {
+  const doc = blankDocument("Review");
+  doc.variables = vars;
+  doc.pages[0]!.children = [{ id: "screen", name: "Screen", type: "frame", width: 100, height: 100, children }, ...extra];
+  return validateDocument(doc);
+}
+const VALID_IMG = "data:image/png;base64,iVBORw0KGgoAAAAC";
+
+test("validated: a $variable resolving to an attachment gets the placeholder and is reported, never src=\"\"", () => {
+  const pkg = buildReactPackage(validFixture([{ id: "img", type: "image", src: "$photo", width: 10, height: 10 }], [], { photo: { type: "string", value: "attachment:photo" } }), "screen", ID);
+  const tsx = file(pkg, pkg.manifest.entry) as string;
+  assert.ok(!/src=""/.test(tsx), "sin src vacío");
+  assert.equal(pkg.manifest.assets.placeholder, "public/assets/jav-sin-recurso.png");
+  assert.ok(tsx.includes("./assets/jav-sin-recurso.png"));
+  assert.deepEqual(pkg.manifest.assets.missing, [{ category: "variable", layer: "img" }]);
+  assert.match(textOf(pkg, "README.md"), /img/);
+});
+
+test("validated: an unrelated responsive frame's image fill is not shipped for an empty selected root", () => {
+  const pkg = buildReactPackage(validFixture([], [{ id: "other", type: "frame", width: 100, height: 100, responsive: { enabled: true }, fill: [{ type: "image", src: VALID_IMG }] } as unknown as JavNode]), "screen", ID);
+  assert.deepEqual(pkg.manifest.assets.included, []);
+  assert.deepEqual(assetPaths(pkg), []);
+  assert.ok(!base64In(pkg));
+});
+
+test("validated: fonts outside the selected root are neither listed nor linked", () => {
+  const pkg = buildReactPackage(validFixture([], [{ id: "other", type: "text", text: "Outside", fontFamily: "Roboto" }]), "screen", ID);
+  assert.deepEqual(pkg.manifest.fonts, { google: [], embedded: [], missing: [] });
+  assert.ok(!textOf(pkg, "index.html").includes("fonts.googleapis.com"));
+});
+
+test("validated: a responsive selected root still ships its own image and uses no base64", () => {
+  const pkg = buildReactPackage(validFixture([{ id: "pic", type: "image", name: "pic", src: VALID_IMG, width: 10, height: 10 }], []), "screen", ID);
+  assert.deepEqual(assetPaths(pkg), ["public/assets/pic.png"]);
+  assert.ok(!base64In(pkg));
+});
+
+test("validated: a responsive selected root maps its own image fill in the responsive CSS too", () => {
+  const doc = blankDocument("Review");
+  doc.pages[0]!.children = [{ id: "screen", name: "Screen", type: "frame", width: 100, height: 100, responsive: { enabled: true }, fill: [{ type: "image", src: VALID_IMG }], children: [] } as unknown as JavNode];
+  const pkg = buildReactPackage(validateDocument(doc), "screen", ID);
+  assert.equal(assetPaths(pkg).length, 1);
+  assert.ok(!base64In(pkg), "ni el TSX ni el CSS responsive llevan base64");
+  const ref = assetPaths(pkg)[0]!.slice("public/".length);
+  assert.ok((textOf(pkg, pkg.manifest.entry) + textOf(pkg, pkg.manifest.theme)).includes(ref));
+});
+
 const SECRET_URL = "https://usuario:clave@cdn.secreto.example/ruta-privada/a.png?token=SECRETO#frag";
 const LEAKS = ["SECRETO", "ruta-privada", "cdn.secreto.example", "usuario:clave", "./local-privado.png", "attachment:adj", "blob:", "file:"];
 /** Todo lo entregado: archivos de texto, binarios como latin1 y la revisión previa. */
@@ -224,7 +273,7 @@ test("package: broken or cyclic image variables get the placeholder", () => {
   doc.variables["a"] = { type: "string", value: "$b" };
   doc.variables["b"] = { type: "string", value: "$a" };
   const pkg = buildReactPackage(doc, "screen", ID);
-  assert.deepEqual(pkg.manifest.assets.missing.map((m) => `${m.category}:${m.layer}`).sort(), ["other:c", "other:m"]);
+  assert.deepEqual(pkg.manifest.assets.missing.map((m) => `${m.category}:${m.layer}`).sort(), ["variable:c", "variable:m"]);
 });
 
 test("placeholder is a real 1×1 RGBA PNG with alpha 0", () => {

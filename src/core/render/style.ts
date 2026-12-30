@@ -1,4 +1,4 @@
-import { mapImageSrc, noteFont } from "./srcMapper.ts";
+import { mapImageSrc, mapRejectedSrc, noteFont } from "./srcMapper.ts";
 import type { RenderResources } from "./resources.ts";
 import { blendOf, isInset, legacyEdges, px, simpleFill } from "./cssPrimitives.ts";
 import { boxEdgeCss, boxShadows, effectCss, fillCss, imagePositionCss, outlineCss, SIDE_OFFSET, type ColorFormat } from "./paint.ts";
@@ -393,7 +393,8 @@ export function safeFont(doc: RenderResources, value: string | undefined, modes?
 export function safeSrc(doc: RenderResources, value: string | undefined, modes?: ThemeModes): string | undefined {
   if (!value) return undefined;
   const v = resolveValue(doc, value, modes);
-  return typeof v === "string" && isSafeSrc(v) && !v.startsWith("$") ? mapImageSrc(v, value) : undefined;
+  if (typeof v === "string" && isSafeSrc(v) && !v.startsWith("$")) return mapImageSrc(v, value);
+  return mapRejectedSrc(typeof v === "string" ? v : undefined, value);
 }
 
 /** Expand layout shorthands before diffing viewport snapshots: a later longhand reset must not undo its shorthand. */

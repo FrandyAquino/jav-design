@@ -1,7 +1,6 @@
 import { assessExport, type ExportAssessment } from "./capabilities.ts";
 import { exportReact } from "./exportReact.ts";
 import { documentFontUsage, googleEntries, googleHref as css2Href, isDocumentFamily } from "./fonts.ts";
-import { isSafeSrc } from "../model/safe.ts";
 import { locate } from "../model/tree.ts";
 import type { JavDocument, JavNode } from "../model/types.ts";
 import type { IconResolver } from "../render/iconSets.ts";
@@ -26,17 +25,6 @@ export const REACT_PACKAGE_MAX_MISSING = 50;
 /** PNG RGBA de 1×1 con alfa 0 (comprobado decodificando en las pruebas): sustituye cada imagen que no se incluye (nunca `src` vacío, que pediría la página). */
 const PLACEHOLDER_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=";
 const PLACEHOLDER_NAME = "jav-sin-recurso.png";
-/**
- * Marcadores internos de la copia (nunca salen: el colector los convierte en la ruta del marcador) para lo que el render
- * descartaría, con su categoría. Son `data:image` para que el render los pase al colector.
- */
-const MARKERS: Record<Exclude<MissingCategory, "variable">, string> = {
-  remote: "data:image/png;base64,amF2LXJlbW90ZQ==",
-  attachment: "data:image/png;base64,amF2LWFkanVudG8=",
-  local: "data:image/png;base64,amF2LWxvY2Fs",
-  other: "data:image/png;base64,amF2LW90cm8=",
-};
-const MARKER_CATEGORY = new Map(Object.entries(MARKERS).map(([category, data]) => [data, category as MissingCategory]));
 const PLACEHOLDER_FILE = `public/assets/${PLACEHOLDER_NAME}`;
 /** Ruta que el documento copiado usa para un recurso: relativa a la página (los archivos van en `public/assets/`). */
 const assetRef = (file: string) => `./assets/${file}`;
@@ -246,7 +234,7 @@ function nonResourceVariables(doc: JavDocument): Set<string> {
   return out;
 }
 
-/** Copia sin `href` en ninguna capa ni override; cada `src` que el render descartaría (variable rota, literal no seguro) pasa al marcador. */
+/** Copia sin `href` en ninguna capa ni override (los destinos de enlace nunca se entregan). */
 function prepareDocument(doc: JavDocument): JavDocument {
   const copy = (value: unknown, depth: number): unknown => {
     if (depth > 256 || value === null || typeof value !== "object") return value;
@@ -254,12 +242,6 @@ function prepareDocument(doc: JavDocument): JavDocument {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
       if (k === "href") continue;
-      if (k === "src" && typeof v === "string") {
-        const name = aliasOf(v);
-        // Lo que el render descartaría (src vacío) va al marcador: variable rota o literal no seguro (`blob:`…).
-        out[k] = name !== null ? (variableCandidates(doc.variables, name) ? v : MARKERS.other) : isSafeSrc(v) ? v : MARKERS[categoryOf(v)];
-        continue;
-      }
       out[k] = copy(v, depth + 1);
     }
     return out;
@@ -310,8 +292,6 @@ function collector(doc: JavDocument): { mapper: SrcMapper; result: Collected } {
   const mapper: SrcMapper = {
     image(value, raw, layer) {
       const name = aliasOf(raw);
-      const marked = MARKER_CATEGORY.get(raw);
-      if (marked) { report(layer, marked); return placeholder(); }
       if (name !== null) for (const n of variableCandidates(doc.variables, name)?.chain ?? []) resourceVars.add(n);
       if (isLocalImage(value)) {
         const leaf = layer?.split("/").pop() ?? "";
@@ -319,6 +299,12 @@ function collector(doc: JavDocument): { mapper: SrcMapper; result: Collected } {
       }
       report(layer, name !== null ? "variable" : categoryOf(value));
       if (name !== null && [...(variableCandidates(doc.variables, name)?.chain ?? [])].some((n) => textUsed.has(n))) mixed.add(name);
+      return placeholder();
+    },
+    rejected(value, raw, layer) {
+      // Lo que el render descartaría (variable rota o fuente no admitida) nunca da `src` vacío: va al marcador.
+      const name = aliasOf(raw);
+      report(layer, name !== null ? "variable" : value === undefined ? categoryOf(raw) : categoryOf(value));
       return placeholder();
     },
     token(name, value) {
