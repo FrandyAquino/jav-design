@@ -60,6 +60,8 @@ export function statesImportReceipt(ctx: S8Ctx): Record<string, S8State> {
         timeout: 120_000,
         run: async (p) => {
           const { server, port } = await serve();
+          // Los estados siguientes trabajan sobre el documento activo: se devuelve el que había al terminar.
+          const previous = (await ctx.rpc<{ active: string }>("listDocuments", {})).active;
           try {
             for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
             const { id: docId } = await ctx.rpc<{ id: string }>("createDocument", { name: `shot-u10-${theme}${narrow ? "-n" : ""}`, template: "blank" });
@@ -111,6 +113,7 @@ export function statesImportReceipt(ctx: S8Ctx): Record<string, S8State> {
             await p.eval(`${receiptSection}?.querySelector('[role="alert"], [role="status"]')?.scrollIntoView({ block: "center" })`);
             await ctx.shotAs(p, `${name}-gone`);
           } finally {
+            await ctx.rpc("openDocument", { id: previous }).catch(() => undefined);
             await p.viewport();
             server.close();
           }
