@@ -59,7 +59,7 @@ import { checkInspector } from "./desktop-capture/inspector.ts";
 import { checkNavigation } from "./desktop-capture/navigation.ts";
 import { browserSessionFixture, checkBrowserSession, SESSION_PAGE } from "./desktop-capture/browserSession.ts";
 import { checkSelectedCard, reopenSelectedCard } from "./desktop-capture/selectedCard.ts";
-import { checkWebFrame, WEB_FRAME_FIXTURE } from "./desktop-capture/webFrame.ts";
+import { checkWebFrame, WEB_FRAME_FIXTURE, WEB_FRAME_FIXTURE_B } from "./desktop-capture/webFrame.ts";
 import { buildCaptureApp, captureBuildIdentity, verifiedCaptureBuild } from "./desktop-capture/buildEvidence.ts";
 import { compareCatalogPair, PIXEL_PAIRS, type PixelPair, type RegionWitnesses, type RoundTripStage } from "./desktop-capture/roundTripEvidence.ts";
 import { hashTree } from "./desktopBuild.ts";
@@ -217,6 +217,7 @@ function fixtureHandler(origin: string, otherOrigin: string) {
       webFrameDocuments++;
       return send(200, "text/html; charset=utf-8", WEB_FRAME_FIXTURE);
     }
+    if (webFrameCheck && (path === "/web-frame-b.html" || path === "/web-frame-b/ruta")) return send(200, "text/html; charset=utf-8", WEB_FRAME_FIXTURE_B);
     if (path === "/__hits") return send(200, "application/json", JSON.stringify(hits));
     if (path === "/probe.html")
       return send(200, "text/html; charset=utf-8", html(`<h1>Sonda ${CANARY_PAGE}</h1><p id="t">Texto de prueba</p><img src="/pixel.png" width="8" height="8" alt="x"><iframe src="${otherOrigin}/frame.html" width="300" height="80"></iframe>`));
@@ -671,7 +672,7 @@ async function app(tmp: string, metrics: Record<string, unknown>, buildId: strin
         editor: ed, url, out: outDir, until, check: appCheck, received, lastState,
         pageRequests: () => webFrameDocuments,
         async openGuest() {
-          const target = await until("vista del frame web", async () => (await targets()).find(t => t.type === "page" && t.url === url));
+          const target = await until("vista del frame web", async () => (await targets()).find(t => t.type === "page" && t.url.startsWith(`http://127.0.0.1:${PORTS.fixtureA}/web-frame`)));
           return Cdp.open(target.webSocketDebuggerUrl);
         },
         async nodes(ids) {

@@ -35,6 +35,11 @@ export function CaptureFullPage({ state, now, blocker, embedded = false, onFocus
   return <Proposal proposal={proposal} now={now} onFocusLost={onFocusLost} />;
 }
 
+/** La propuesta de página parcial, también para «Capas» del frame web (allí no hay barra de captura). */
+export function CapturePageProposal(props: { proposal: NonNullable<PageState["pageProposal"]>; now: number; onFocusLost?: () => void }) {
+  return <Proposal {...props} />;
+}
+
 function Proposal({ proposal, now, onFocusLost }: { proposal: NonNullable<PageState["pageProposal"]>; now: number; onFocusLost?: () => void }) {
   const { coverage } = proposal;
   const section = useRef<HTMLElement>(null);

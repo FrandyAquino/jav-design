@@ -608,10 +608,68 @@ test("frame web: agotar el plazo de la imagen queda pendiente de confirmación, 
   ws.reply({ type: "capture:state", state: "open", url: "ejemplo.com/app", source: "desktop", embedded: true, canBack: false, canForward: false, picked: false, devtools: false, navigationId: 1 });
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const saving = snapshotWebFrame({ docId: "d1", pageId: "p1", rootId: "w", url: "https://ejemplo.com/app", generation: 1, navigation: 1 });
+  for (let i = 0; i < 10; i++) await Promise.resolve();
   assert.equal((JSON.parse(ws.sent.at(-1)!) as { type: string }).type, "capture:take");
   t.mock.timers.tick(WEB_FRAME_EXIT_MS);
   assert.equal(await saving, false);
   const messages = useToasts.getState().toasts.map((x) => x.message);
   assert.ok(messages.includes(WEB_FRAME_SNAPSHOT_UNCERTAIN), messages.join());
   assert.ok(!messages.includes(WEB_FRAME_SNAPSHOT_FAILED));
+});
+
+test("frame web: salir justo tras navegar espera a que la página se asiente y entonces guarda la imagen", async (t) => {
+  const saved = { ws: g.WebSocket, location: g.location };
+  g.WebSocket = FakeSocket;
+  g.location = { protocol: "http:", host: "127.0.0.1:4573", port: "4573", search: "" };
+  const dispose = connect();
+  const { useToasts, dismissToast } = await import("../../../src/editor/state/toasts.ts");
+  t.after(() => { t.mock.timers.reset(); dispose(); g.WebSocket = saved.ws; g.location = saved.location; resetCaptureForTests(); useWebFrame.setState({ live: null }); for (const x of useToasts.getState().toasts) dismissToast(x.id); });
+  const { snapshotWebFrame, webFrameSnapshotPending, webFrameSnapshotReady, WEB_FRAME_SETTLE_MS, WEB_FRAME_SNAPSHOT_FAILED, WEB_FRAME_SNAPSHOT_UNSETTLED } = await import("../../../src/editor/state/webFrame.ts");
+  const { openCaptureOnCanvas } = await import("../../../src/editor/state/capture.ts");
+  const { useWebFrame } = await import("../../../src/editor/state/webFrame.ts");
+  const micro = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
+  const ws = FakeSocket.last!;
+  ws.open();
+  resetCaptureForTests();
+  useEditor.setState({ docId: "d1", pageId: "p1", connected: true });
+  openCaptureOnCanvas();
+  const opened = JSON.parse(ws.sent.at(-1)!) as { ref: string };
+  ws.reply({ type: "capture:opened", ref: opened.ref, ok: true });
+  await tick();
+  const view = (phase: string) => ({ type: "capture:state", state: "open", url: "ejemplo.com/b", source: "desktop", embedded: true, canBack: true, canForward: false, picked: false, devtools: false, navigationId: 1, readiness: { phase, generation: 3, usable: true, pending: 0, failed: 0 } });
+  const live = { docId: "d1", pageId: "p1", rootId: "w", url: "https://ejemplo.com/a", generation: 7, navigation: 1 };
+  useWebFrame.setState({ live });
+  const takes = () => ws.sent.map((m) => JSON.parse(m) as { type: string }).filter((m) => m.type === "capture:take").length;
+
+  // Tras un enlace o una ruta de la app la página pasa por «settling»: antes la toma se rechazaba y salía el fallo.
+  ws.reply(view("settling"));
+  assert.equal(webFrameSnapshotReady(live), false);
+  assert.equal(webFrameSnapshotPending(live), true);
+  const saving = snapshotWebFrame(live);
+  await tick();
+  assert.equal(takes(), 0, "no se pide la toma mientras se asienta");
+  ws.reply(view("ready"));
+  await tick();
+  assert.equal(takes(), 1, "lista la página, se toma la imagen");
+  const take = ws.sent.map((m) => JSON.parse(m) as { type: string; ref: string }).filter((m) => m.type === "capture:take").at(-1)!;
+  ws.reply({ type: "capture:done", ref: take.ref, ok: true, id: "w", name: "x", origin: "ejemplo.com", device: "desktop", width: 300, height: 200, nodes: 1, texts: 0, images: 1, svgs: 0, placeholders: 0, blocked: 0, warnings: [], components: 0 });
+  assert.equal(await saving, true);
+  assert.ok(!useToasts.getState().toasts.some((x) => x.message === WEB_FRAME_SNAPSHOT_FAILED));
+
+  // Si no llega a asentarse en el plazo, se dice que el frame conserva la imagen anterior (sin el fallo genérico).
+  resetCaptureForTests();
+  openCaptureOnCanvas();
+  const reopened = JSON.parse(ws.sent.at(-1)!) as { ref: string };
+  ws.reply({ type: "capture:opened", ref: reopened.ref, ok: true });
+  await tick();
+  ws.reply(view("settling"));
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const before = takes();
+  const waiting = snapshotWebFrame(live);
+  await micro();
+  t.mock.timers.tick(WEB_FRAME_SETTLE_MS);
+  assert.equal(await waiting, false);
+  assert.equal(takes(), before, "sin toma");
+  const messages = useToasts.getState().toasts.map((x) => x.message);
+  assert.ok(messages.includes(WEB_FRAME_SNAPSHOT_UNSETTLED), messages.join());
 });
