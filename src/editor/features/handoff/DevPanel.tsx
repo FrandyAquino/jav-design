@@ -20,6 +20,7 @@ import { handoffTarget } from './handoffFlow.ts';
 const TokenSyncPanel = lazy(()=>import('./TokenSyncPanel.tsx'));
 const CodeConnectSection = lazy(()=>import('./CodeConnectSection.tsx'));
 const HandoffFlow = lazy(()=>import('./HandoffFlow.tsx'));
+const HandoffPresets = lazy(()=>import('./HandoffPresets.tsx'));
 const FORMATS: { value: CodeFormat; label: string }[] = [{ value: 'html-css', label: 'HTML + CSS' }, { value: 'react-tailwind', label: 'React + Tailwind' }];
 /** Vista del código: el resto se copia entero. */
 const SHOWN = 60000;
@@ -134,6 +135,7 @@ export default function DevPanel() {
           {handoff.target ? `Cambiar la entrega a «${handoff.candidate.name ?? handoff.candidate.id}»` : `Entregar «${handoff.candidate.name ?? handoff.candidate.id}»`}
         </button>}
         {handoff.target && <Suspense fallback={<p className="text-[11px] text-[var(--shell-muted)]">Cargando la entrega…</p>}><HandoffFlow key={`${docId}:${handoff.target.id}`} frame={handoff.target} /></Suspense>}
+        {handoff.target && <Suspense fallback={null}><HandoffPresets key={`${docId}:${handoff.target.id}`} frame={handoff.target} format={format === 'react-tailwind' ? 'react-tailwind' : 'html-css'} onFormat={f=>{setFormat(f);setCopied(false);}} /></Suspense>}
       </Block>
     </>}
     {specs && <>

@@ -24,6 +24,7 @@ import { statesSprint10Site } from "./shots/sprint10Site.ts";
 import { statesSprint10Code } from "./shots/sprint10Code.ts";
 import { statesSprint9States } from "./shots/sprint9States.ts";
 import { statesSprint11Handoff } from './shots/sprint11Handoff.ts';
+import { statesU14HandoffPresets } from './shots/u14HandoffPresets.ts';
 import { statesSprint12 } from "./shots/sprint12.ts";
 import { statesSprint9Motion } from "./shots/sprint9Motion.ts";
 import { statesSprint9Prototype } from "./shots/sprint9Prototype.ts";
@@ -14956,6 +14957,7 @@ Object.assign(STATES, statesSprint10Site({ rpc, expect, shotAs, notes, watchOps:
 Object.assign(STATES, statesSprint10Code({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 Object.assign(STATES, statesSprint9States({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 Object.assign(STATES, statesSprint11Handoff({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
+Object.assign(STATES, statesU14HandoffPresets({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 Object.assign(STATES, statesSprint15({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 Object.assign(STATES, statesSprint16({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
 for (const states of [statesEditorFlowInspector, statesEditorFlowAgent, statesEditorFlowContent, statesLibraryDiscovery, statesReactPackage, statesImportReceipt]) Object.assign(STATES, states({ rpc, expect, shotAs, notes, watchOps: WATCH_OPS, takeOps, port: PORT, debugPort: DEBUG_PORT, out: OUT }));
