@@ -593,10 +593,13 @@ const STATES: Record<string, ShotState> = {
     after: async (p) => void (await p.tab("Capas")),
   },
   "panels-closed": {
-    about: "El primer botón de Herramientas oculta ambos paneles y amplía el lienzo",
-    run: async (p) => void (await p.click('.jav-tool-rail button[aria-label="Ocultar paneles"]')),
+    about: "El botón de paneles de la cabecera oculta ambos paneles y amplía el lienzo",
+    run: async (p) => {
+      expect("panels-closed", await p.click('header button[data-panel-toggle="both"][aria-label="Ocultar paneles"]'), "falta el botón de paneles en la cabecera");
+      expect("panels-closed", await p.eval<boolean>(`document.getElementById('editor-panel-left').hidden && document.getElementById('editor-panel-right').hidden`), "los paneles siguen visibles");
+    },
     // La preferencia se guarda: sin esto, los estados siguientes no encontrarían Capas.
-    after: async (p) => void (await p.click('.jav-tool-rail button[aria-label="Mostrar paneles"]')),
+    after: async (p) => void (await p.click('header button[data-panel-toggle="both"][aria-label="Mostrar paneles"]')),
   },
   "context-menu": {
     about: "Clic derecho sobre un frame del canvas: menú de acciones con atajos",
@@ -5682,9 +5685,9 @@ const STATES: Record<string, ShotState> = {
         };
       })()`);
       expect(NAME, bar.shapes === "menu" && bar.drawing === "menu", `grupos de herramientas: ${JSON.stringify(bar)}`);
-      // El primer botón es el de paneles (`canvas/PanelsToggle.tsx`, «Ocultar/Mostrar paneles»); luego los grupos y «Frame web».
-      const [panelsToggle = "", ...tools] = bar.order;
-      expect(NAME, /^(Ocultar|Mostrar) paneles$/.test(panelsToggle ?? "") && tools.join(",") === "Selección,Frame,Formas,Dibujar,Texto,Insertar imagen,Insertar contenido,Navegación,Agentes,Frame web", `orden compacto de la barra: ${bar.order.join(", ")}`);
+      // Los paneles se controlan desde la cabecera (`ui/PanelToggle.tsx`): la barra empieza por los grupos y acaba en «Frame web».
+      const tools = bar.order;
+      expect(NAME, tools.join(",") === "Selección,Frame,Formas,Dibujar,Texto,Insertar imagen,Insertar contenido,Navegación,Agentes,Frame web", `orden compacto de la barra: ${bar.order.join(", ")}`);
       await clickEl(p, `document.querySelector('[role="group"][aria-label="Herramientas"] button[aria-label="Dibujar"]')`);
       expect(NAME, await p.eval<string>(`document.querySelector('[role="menuitemradio"][aria-label="Pluma"]')?.getAttribute('aria-keyshortcuts') ?? ''`) === "P", "el menú conserva Pluma y su atajo P");
       await p.key("Escape", "Escape", 27);

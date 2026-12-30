@@ -218,7 +218,7 @@ async function run(editor: Session, app: NonNullable<typeof browser>) {
   const dist = await timed("compilar control", () => project!.compile());
   const control = await check("control", "match", base, await app.capture(dist, card, 384));
   await timed("recorrido de entrega", async () => {
-    await editor.page.evaluate(`[...document.querySelectorAll('[role="tab"]')].find(t => t.textContent.trim() === 'Dev')?.click()`);
+    await editor.page.evaluate(`(() => { const tabs = () => [...document.querySelectorAll('[role="tab"]')]; tabs().find(t => t.textContent.trim() === 'Código')?.click(); return new Promise(r => requestAnimationFrame(() => { tabs().find(t => t.textContent.trim() === 'Dev')?.click(); r(!!document.getElementById('inspector-tab-dev')); })); })()`);
     // El destino lo confirma la persona: sin pulsar «Entregar», Dev no muestra recorrido.
     assert.equal(await editor.page.evaluate<boolean>(`!!document.querySelector('[data-jav-handoff-flow]')`), false);
     await click(editor, "[data-jav-handoff-pick]");

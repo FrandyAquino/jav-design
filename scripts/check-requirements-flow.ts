@@ -90,7 +90,7 @@ try {
   await s.open();
   await click(s, '[data-page-id="screens"]');
   await click(s, '[data-layer-id="card"]');
-  await js(s, `[...document.querySelectorAll('[role="tab"]')].find(t => t.textContent.trim() === 'Dev')?.click()`);
+  await js(s, `(() => { const tabs = () => [...document.querySelectorAll('[role="tab"]')]; tabs().find(t => t.textContent.trim() === 'Código')?.click(); return new Promise(r => requestAnimationFrame(() => { tabs().find(t => t.textContent.trim() === 'Dev')?.click(); r(!!document.getElementById('inspector-tab-dev')); })); })()`);
   await click(s, "[data-jav-handoff-pick]");
   await expect("estado vacío visible", () => js<boolean>(s, `/Sin requisitos/.test(document.querySelector('[data-jav-requirements]')?.innerText ?? '')`));
   await shot(s, "1-vacio-oscuro-ancho");
@@ -182,7 +182,7 @@ try {
   const w2 = { ...s, page: other.page } as Session;
   await click(w2, '[data-page-id="screens"]');
   await click(w2, '[data-layer-id="card"]');
-  await js(w2, `[...document.querySelectorAll('[role="tab"]')].find(t => t.textContent.trim() === 'Dev')?.click()`);
+  await js(w2, `(() => { const tabs = () => [...document.querySelectorAll('[role="tab"]')]; tabs().find(t => t.textContent.trim() === 'Código')?.click(); return new Promise(r => requestAnimationFrame(() => { tabs().find(t => t.textContent.trim() === 'Dev')?.click(); r(!!document.getElementById('inspector-tab-dev')); })); })()`);
   await click(w2, "[data-jav-handoff-pick]");
   await expect("la otra ventana ve la comprobación vigente", async () => (await attr(w2, "r1", "evidence")) === "current");
   await js(s, `(() => { const send = WebSocket.prototype.send; window.__u11send2 = send; WebSocket.prototype.send = function (data) {

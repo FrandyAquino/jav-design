@@ -136,7 +136,7 @@ export function Inspector() {
               <div className="flex min-h-0 flex-1 flex-col">
                 <CodeViewSwitch dev={tab === "dev"} onChange={(dev) => setTab(dev ? "dev" : "code")} />
                 <div id="inspector-code-view" role="tabpanel" aria-labelledby={tab === "dev" ? "inspector-tab-dev" : "inspector-subtab-code"} className="min-h-0 flex-1">
-                  <ErrorBoundary part={tab === "dev" ? "el panel Dev" : "el panel de código"} className="h-full">
+                  <ErrorBoundary part={tab === "dev" ? "el panel Dev" : "el panel de código"} resetKey={tab} className="h-full">
                     <Suspense fallback={null}>{tab === "dev" ? <DevPanel /> : <CodePanel />}</Suspense>
                   </ErrorBoundary>
                 </div>
