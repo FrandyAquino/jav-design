@@ -83,4 +83,3 @@ export function prototypeStartFrame(doc: JavDocument, selection: readonly string
   const frames = prototypeFrames(doc), page = doc.pages.find((p) => p.id === pageId);
   return frames.find((n) => n.id === selection[0]) ?? frames.find((n) => page?.children.includes(n)) ?? null;
 }
-
