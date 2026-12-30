@@ -144,4 +144,3 @@ export function statesU12Semantics(ctx: S8Ctx): Record<string, S8State> {
   }
   return states;
 }
-
