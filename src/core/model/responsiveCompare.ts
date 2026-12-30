@@ -73,6 +73,7 @@ export interface CellRoot {
   /** Imágenes no `data:` que se omiten para no hacer peticiones nuevas. */
   imagesOmitted: number;
   imageBacked: string[];
+  unevaluated: GatedRoot['unevaluated'];
   responsive: boolean;
   /** Ancho diseñado de una raíz fija (px) o `null` si no es numérico (se mide en el DOM). */
   designedWidth: number | null;
@@ -101,8 +102,17 @@ export function cellRoot(doc: JavDocument, source: JavNode, cell: CompareCell, f
 }
 
 export const FALLBACK_FONT = 'Jav Reserva';
-/** ¿Se pinta ya `family` para ese texto sin descargar nada? Lo decide el editor con `document.fonts.check`. */
-export type FontUsable = (family: string, use: { text: string; weight: number; italic: boolean }) => boolean;
+/**
+ * ¿Se pinta ya este texto con esta fuente CSS completa (estilo, peso y la cadena entera de familias, reservas web
+ * incluidas) sin descargar nada? Lo decide el editor con `document.fonts.check`, que no carga caras.
+ */
+export type FontUsable = (font: string, text: string) => boolean;
+
+/** Cadenas exactas que emite el renderer por superficie (style.ts, table.ts, vector.ts, chart.ts). */
+const textChain = (family: string) => `"${family}", "Inter Variable", system-ui, sans-serif`;
+const tableChain = (family: string) => `"${family}", sans-serif`;
+const CHART_CHAIN = 'Inter, sans-serif';
+const fontOf = (chain: string, weight: number, italic = false) => `${italic ? 'italic ' : ''}${weight} 16px ${chain}`;
 
 /** Cadenas de un dato (tabla, gráfico) para saber qué rangos Unicode se pintarán; acotado. */
 function stringsIn(value: unknown, out: string[] = [], budget = { left: 4000 }): string[] {
@@ -114,46 +124,64 @@ function stringsIn(value: unknown, out: string[] = [], budget = { left: 4000 }):
   return out;
 }
 
+export type SurfaceKind = 'tabla' | 'gráfico' | 'texto en trazado';
 export interface GatedRoot {
   root: JavNode;
   fontFallbacks: string[];
   imagesOmitted: number;
   /** Capas cuyo relleno o imagen se omitió: un texto encima o dentro no tiene fondo conocido. */
   imageBacked: string[];
+  /** Superficies con texto cuyo contraste no se mide (se informan como no evaluables). */
+  unevaluated: { id: string; name: string; kind: SurfaceKind }[];
 }
 
 /**
- * Copia sin peticiones. Cada superficie que pinta texto (texto, tabla, texto en trazado, gráfico) se comprueba con su
- * familia, peso y estilo efectivos en sus modos; si el navegador tendría que descargar algo, pasa a «Jav Reserva»
- * (cara solo `local()`). El gráfico fija Inter en su SVG: si no se puede pintar ya, la vista no se monta. Las imágenes
- * y rellenos de imagen que no sean `data:` se quitan y su capa queda marcada.
+ * Copia sin peticiones. Cada superficie que pinta texto se comprueba con la fuente CSS exacta del renderer. Si haría
+ * falta descargar algo, se prueba la misma cadena empezando por «Jav Reserva» (cara solo `local()`); si tampoco se
+ * puede pintar ya, la vista no se monta. El gráfico fija Inter en su SVG y no admite reserva. Las imágenes y rellenos
+ * de imagen que no sean `data:` se quitan y su capa queda marcada.
  */
 export function gateResources(doc: JavDocument, root: JavNode, fontUsable: FontUsable): GatedRoot {
   const fallbacks = new Set<string>();
   const imageBacked: string[] = [];
+  const unevaluated: GatedRoot['unevaluated'] = [];
   let imagesOmitted = 0;
   const inline = (src: unknown) => typeof src === 'string' && src.startsWith('data:image/');
-  const usable = (family: string, weights: number[], italic: boolean, text: string) =>
-    weights.every((weight) => fontUsable(family, { text, weight, italic }));
+  const refuse = (what: string) => { throw new Error(`${what} necesitaría descargar fuentes; esta vista no se compara.`); };
+  /** `null` = se pinta tal cual; `FALLBACK_FONT` = con la reserva; si ninguna, se rechaza la vista. */
+  const decide = (family: string, chain: (f: string) => string, uses: { weight: number; italic?: boolean }[], text: string, label: string) => {
+    const ok = (f: string) => uses.every((use) => fontUsable(fontOf(chain(f), use.weight, use.italic), text || ' '));
+    if (ok(family)) return null;
+    if (ok(FALLBACK_FONT)) { fallbacks.add(family); return FALLBACK_FONT; }
+    return refuse(`«${label}» (${family})`);
+  };
   const visit = (node: JavNode, inherited: ThemeModes): JavNode => {
     // Lo oculto no se pinta ni pide recursos: se copia tal cual y no cuenta como reserva.
     if (node.visible === false) return node;
     const modes = applyTheme(doc, inherited, node.theme);
     const out: JavNode = { ...node };
-    const weight = Math.round(resolveNumber(doc, node.fontWeight, 400, modes));
-    const italic = node.fontStyle === 'italic';
-    if (node.type === 'text' || node.type === 'table') {
-      const family = safeFont(doc, node.fontFamily, modes);
-      const text = node.type === 'text' ? node.text ?? '' : stringsIn(node.table).join(' ');
-      const weights = node.type === 'table' && node.table?.header ? [weight, 600] : [weight];
-      if (!usable(family, weights, italic, text)) { fallbacks.add(family); out.fontFamily = FALLBACK_FONT; }
+    const label = node.name ?? node.id;
+    if (node.type === 'text') {
+      const weight = Math.round(resolveNumber(doc, node.fontWeight, 400, modes));
+      const swap = decide(safeFont(doc, node.fontFamily, modes), textChain, [{ weight, italic: node.fontStyle === 'italic' }], node.text ?? '', label);
+      if (swap) out.fontFamily = swap;
+    }
+    if (node.type === 'table') {
+      // Celdas 400 y cabecera 600, sin cursiva: los estilos del nodo no llegan a la tabla.
+      const uses = node.table?.header ? [{ weight: 400 }, { weight: 600 }] : [{ weight: 400 }];
+      const swap = decide(safeFont(doc, node.fontFamily, modes), tableChain, uses, stringsIn(node.table).join(' '), label);
+      if (swap) out.fontFamily = swap;
+      unevaluated.push({ id: node.id, name: label, kind: 'tabla' });
     }
     if (node.pathText) {
-      const family = safeFont(doc, node.pathText.font, modes);
-      if (!usable(family, [weight], italic, node.pathText.text)) { fallbacks.add(family); out.pathText = { ...node.pathText, font: FALLBACK_FONT }; }
+      // El SVG del trazado solo fija la familia: peso y estilo normales.
+      const swap = decide(safeFont(doc, node.pathText.font, modes), textChain, [{ weight: 400 }], node.pathText.text, label);
+      if (swap) out.pathText = { ...node.pathText, font: swap };
+      unevaluated.push({ id: node.id, name: label, kind: 'texto en trazado' });
     }
-    if (node.chart && !usable('Inter', [400], false, stringsIn(node.chart).join(' '))) {
-      throw new Error(`El gráfico «${node.name ?? node.id}» usa Inter sin cargar; esta vista no se compara para no descargar fuentes.`);
+    if (node.chart) {
+      if (!fontUsable(fontOf(CHART_CHAIN, 400), stringsIn(node.chart).join(' ') || ' ')) refuse(`El gráfico «${label}» (Inter)`);
+      unevaluated.push({ id: node.id, name: label, kind: 'gráfico' });
     }
     let omitted = 0;
     if (node.type === 'image' && node.src !== undefined && !inline(node.src)) { omitted++; delete out.src; }
@@ -167,7 +195,7 @@ export function gateResources(doc: JavDocument, root: JavNode, fontUsable: FontU
     return out;
   };
   const gated = visit(root, defaultModes(doc));
-  return { root: gated, fontFallbacks: [...fallbacks].slice(0, 8), imagesOmitted, imageBacked };
+  return { root: gated, fontFallbacks: [...fallbacks].slice(0, 8), imagesOmitted, imageBacked, unevaluated: unevaluated.slice(0, 40) };
 }
 
 /**

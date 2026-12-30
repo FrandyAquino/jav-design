@@ -101,7 +101,7 @@ test('sin peticiones nuevas: fuentes no cargadas pasan a la reserva por modo e i
     { id: 'rec-fill', type: 'frame', width: 10, height: 10, fill: [{ type: 'image', src: 'https://x.test/a.png' }, { type: 'solid', color: '#fff' }] },
   ] } as unknown as JavNode;
   const [claro, oscuro] = planComparison(doc, defaultCompareModes(doc));
-  const usable = (family: string) => family !== 'Lobster';
+  const usable = (font: string) => !font.includes('"Lobster"');
   const light = cellRoot(doc, src, claro!, usable), dark = cellRoot(doc, src, oscuro!, usable);
   assert.deepEqual(light.fontFallbacks, []);
   assert.equal(light.root.children![0]!.fontFamily, '$letra');
@@ -149,30 +149,52 @@ test('miniatura acotada', () => {
   assert.equal(thumbScale(390, 100000), 480 / COMPARE_LIMITS.maxRasterHeight);
 });
 
-test('el gate usa la tipografía efectiva de todas las superficies: peso variable por modo, tabla, texto en trazado y gráfico', () => {
+test('el gate comprueba la fuente CSS exacta del renderer en cada superficie', () => {
   const doc = fixture();
   doc.variables!.peso = { type: 'number', value: 400, axis: 'modo', values: { oscuro: 900 } } as never;
   const src = { id: 'tip', type: 'frame', width: 400, children: [
-    { id: 'tip-t', type: 'text', text: 'Peso', fontFamily: 'Roboto', fontWeight: '$peso' },
-    { id: 'tip-p', type: 'path', width: 100, height: 20, fontWeight: 400, pathText: { text: 'Curva', size: 14, font: 'Pacifico', color: '#000', offset: 0 }, paths: [], viewBox: [0, 0, 100, 20] },
+    { id: 'tip-t', type: 'text', text: 'Peso', fontFamily: 'Roboto', fontWeight: '$peso', fontStyle: 'italic' },
+    { id: 'tip-p', type: 'path', width: 100, height: 20, fontWeight: 900, fontStyle: 'italic', pathText: { text: 'Curva', size: 14, font: 'Pacifico', color: '#000', offset: 0 }, paths: [], viewBox: [0, 0, 100, 20] },
   ] } as unknown as JavNode;
   const seen: string[] = [];
-  const usable = (family: string, use: { weight: number }) => { seen.push(`${family}:${use.weight}`); return !(family === 'Roboto' && use.weight === 900) && family !== 'Pacifico'; };
+  const usable = (font: string) => { seen.push(font); return !font.includes('900 16px "Roboto"') && !font.includes('"Pacifico"'); };
   const [claro, oscuro] = planComparison(doc, defaultCompareModes(doc));
-  const light = cellRoot(doc, src, claro!, usable);
-  assert.equal(light.root.children![0]!.fontFamily, 'Roboto');
+  assert.equal(cellRoot(doc, src, claro!, usable).root.children![0]!.fontFamily, 'Roboto');
   const dark = cellRoot(doc, src, oscuro!, usable);
-  assert.ok(seen.includes('Roboto:900'));
+  // Texto: cursiva, peso resuelto en el modo y la cadena completa con la reserva web del renderer.
+  assert.ok(seen.includes('italic 900 16px "Roboto", "Inter Variable", system-ui, sans-serif'));
+  // Trazado: el SVG solo fija la familia, así que se comprueba 400 normal aunque el nodo diga 900 cursiva.
+  assert.ok(seen.includes('400 16px "Pacifico", "Inter Variable", system-ui, sans-serif'));
   assert.equal(dark.root.children![0]!.fontFamily, FALLBACK_FONT);
   assert.equal(dark.root.children![1]!.pathText!.font, FALLBACK_FONT);
   assert.deepEqual(dark.fontFallbacks.sort(), ['Pacifico', 'Roboto']);
-  // Una tabla con cabecera exige también el 600; un gráfico con Inter sin cargar no se monta.
-  const table = { id: 'tab', type: 'frame', width: 100, children: [{ id: 'tab-t', type: 'table', fontFamily: 'Roboto', table: { header: true, rows: [['Ω']] } }] } as unknown as JavNode;
-  const weights: number[] = [];
-  cellRoot(doc, table, claro!, (_f, use) => { weights.push(use.weight); return true; });
-  assert.deepEqual(weights, [400, 600]);
+  assert.deepEqual(dark.unevaluated, [{ id: 'tip-p', name: 'tip-p', kind: 'texto en trazado' }]);
+});
+
+test('familia inexistente con un glifo de un subconjunto web sin cargar: reserva o rechazo, nunca aceptar', () => {
+  const doc = fixture();
+  const src = { id: 'gl', type: 'frame', width: 100, children: [{ id: 'gl-t', type: 'text', text: 'Ωmega', fontFamily: 'NoExiste' }] } as unknown as JavNode;
+  // Simula el navegador: "NoExiste" no tiene caras; la cadena cae a "Inter Variable", cuyo griego no está cargado.
+  const interGreekLoaded = (loaded: boolean) => (font: string, text: string) => !/[Ͱ-Ͽ]/.test(text) || !font.includes('"Inter Variable"') || loaded;
+  const [cell] = planComparison(doc, []);
+  assert.throws(() => cellRoot(doc, src, cell!, interGreekLoaded(false)), /necesitaría descargar fuentes/);
+  assert.equal(cellRoot(doc, src, cell!, interGreekLoaded(true)).root.children![0]!.fontFamily, 'NoExiste');
+  // Si la cadena original no vale pero la de reserva sí, se usa la reserva.
+  const onlyFallback = (font: string) => font.includes(`"${FALLBACK_FONT}"`);
+  assert.equal(cellRoot(doc, src, cell!, onlyFallback).root.children![0]!.fontFamily, FALLBACK_FONT);
+});
+
+test('tabla: se comprueban los estilos reales de las celdas (400/600 normal), no el peso del nodo', () => {
+  const doc = fixture();
+  const table = { id: 'tab', type: 'frame', width: 100, children: [{ id: 'tab-t', type: 'table', name: 'Precios', fontFamily: 'Roboto', fontWeight: 700, table: { header: true, rows: [['Ω']] } }] } as unknown as JavNode;
+  const fonts: string[] = [];
+  // Roboto 700 está cargada; 400 no: con el peso del nodo daría por buena la tabla.
+  const gated = cellRoot(doc, table, planComparison(doc, [])[0]!, (font) => { fonts.push(font); return !font.startsWith('400 16px "Roboto"'); });
+  assert.deepEqual(fonts.slice(0, 2), ['400 16px "Roboto", sans-serif', '400 16px "Jav Reserva", sans-serif']);
+  assert.equal(gated.root.children![0]!.fontFamily, FALLBACK_FONT);
+  assert.deepEqual(gated.unevaluated, [{ id: 'tab-t', name: 'Precios', kind: 'tabla' }]);
   const chart = { id: 'gr', type: 'frame', width: 100, children: [{ id: 'gr-c', type: 'frame', chart: { type: 'bar', series: [] } }] } as unknown as JavNode;
-  assert.throws(() => cellRoot(doc, chart, claro!, (family) => family !== 'Inter'), /no se compara para no descargar fuentes/);
+  assert.throws(() => cellRoot(doc, chart, planComparison(doc, [])[0]!, (font) => !font.includes('Inter, sans-serif')), /gráfico.*necesitaría descargar fuentes/);
 });
 
 test('una capa con imagen omitida queda marcada para no dar por bueno el contraste encima', () => {
