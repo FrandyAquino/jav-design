@@ -16,6 +16,7 @@ import { Segmented, Switch } from '../../ui/fields.tsx';
 import { CodeBlock } from '../code/CodeBlock.tsx';
 import { devSpecs } from './devSpecs.ts';
 import { handoffTarget } from './handoffFlow.ts';
+import { createFormatGate, type FormatTicket } from './formatGate.ts';
 
 const TokenSyncPanel = lazy(()=>import('./TokenSyncPanel.tsx'));
 const CodeConnectSection = lazy(()=>import('./CodeConnectSection.tsx'));
@@ -89,6 +90,14 @@ export default function DevPanel() {
   // U3: el destino lo confirma la persona; revisar una capa interior no lo cambia ni lo amplía.
   const [pinnedHandoff, setPinnedHandoff] = useState<{ docId: string; frameId: string } | null>(null);
   const handoff = handoffTarget(doc, docId, selection, pinnedHandoff);
+  // U14: un preset solo cambia el formato si, al confirmarse, el destino es el mismo y no hubo elección manual.
+  const formatGate = useRef(createFormatGate()).current;
+  formatGate.setTarget(handoff.target ? `${docId}:${handoff.target.id}` : '');
+  const presetFormat = (ticket: FormatTicket, next: CodeFormat) => {
+    if (!formatGate.accept(ticket)) return false;
+    setFormat(next); setCopied(false);
+    return true;
+  };
   // Tokens (`$space`) resueltos con los modos efectivos del nodo, como los pinta el lienzo.
   const specs = useMemo(() => {
     if (!node || !doc || !id) return null;
@@ -135,7 +144,7 @@ export default function DevPanel() {
           {handoff.target ? `Cambiar la entrega a «${handoff.candidate.name ?? handoff.candidate.id}»` : `Entregar «${handoff.candidate.name ?? handoff.candidate.id}»`}
         </button>}
         {handoff.target && <Suspense fallback={<p className="text-[11px] text-[var(--shell-muted)]">Cargando la entrega…</p>}><HandoffFlow key={`${docId}:${handoff.target.id}`} frame={handoff.target} /></Suspense>}
-        {handoff.target && <Suspense fallback={null}><HandoffPresets key={`${docId}:${handoff.target.id}`} frame={handoff.target} format={format === 'react-tailwind' ? 'react-tailwind' : 'html-css'} onFormat={f=>{setFormat(f);setCopied(false);}} /></Suspense>}
+        {handoff.target && <Suspense fallback={null}><HandoffPresets key={`${docId}:${handoff.target.id}`} frame={handoff.target} format={format === 'react-tailwind' ? 'react-tailwind' : 'html-css'} formatTicket={formatGate.ticket} onFormat={presetFormat} /></Suspense>}
       </Block>
     </>}
     {specs && <>
@@ -179,7 +188,7 @@ export default function DevPanel() {
     <hr className="jav-divider" />
     <Block title="Especificación y código">
       <div className="flex min-w-0 items-center gap-2">
-        <div className="jav-seg min-w-0 flex-1"><Segmented label="Formato dev" value={format} options={FORMATS} onChange={v=>{setFormat(v);setCopied(false);}} /></div>
+        <div className="jav-seg min-w-0 flex-1"><Segmented label="Formato dev" value={format} options={FORMATS} onChange={v=>{formatGate.manual();setFormat(v);setCopied(false);}} /></div>
         <button type="button" className="jav-btn jav-btn-square" aria-label={copied ? 'Copiado' : 'Copiar código'} data-tip={copied ? 'Copiado' : 'Copiar código'} disabled={!result || 'error' in result}
           onClick={()=>{ if (result && !('error' in result)) copy(result.code+(result.css ? `\n\n${result.css}` : '')); }}>
           {copied ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}

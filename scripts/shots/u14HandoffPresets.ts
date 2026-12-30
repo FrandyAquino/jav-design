@@ -86,6 +86,29 @@ export function statesU14HandoffPresets(ctx: S8Ctx): Record<string, S8State> {
       await p.eval(`(()=>{const s=Storage.prototype;[s.setItem,s.removeItem]=window.__u14Set;})()`);
       expect(name, await p.eval<boolean>(`!!document.querySelector('[data-jav-handoff-presets] [role="alert"]')?.textContent.includes('No se pudo guardar')&&!!document.querySelector('[data-jav-preset-review]')&&[...document.querySelector('[data-jav-preset-select]').options].some(o=>o.textContent==='Checkout web')`), 'fallo al borrar: preset conservado y error visible');
       await p.clickText('Cancelar');
+      // Confirmación retrasada: la elección manual (ABA) o el cambio de destino mientras espera mandan sobre el preset.
+      const holdAck = (ms: number) => p.eval(`(()=>{const o=WebSocket.prototype.send;window.__u14Hold=o;WebSocket.prototype.send=function(d){try{const m=JSON.parse(d);if(m.type==='ops'&&m.intent==='Aplicar preset de entrega'){setTimeout(()=>o.call(this,d),${ms});return;}}catch{}return o.call(this,d)};})()`);
+      const release = () => p.eval(`WebSocket.prototype.send=window.__u14Hold`);
+      const resetPb = () => rpc('batch', { docId, ops: [{ op: 'update', id: 'pb', props: { devRequirements: null } }] }).then(() => p.wait(400));
+      const startApply = async () => { await choose(p, '[data-jav-preset-select]', 'Checkout web'); await p.click('[data-jav-preset-write]'); await p.click('[data-jav-preset-apply]'); await p.wait(100); };
+      await resetPb(); await holdAck(1200); await startApply();
+      expect(name, await p.eval<boolean>(`document.querySelector('[data-jav-preset-apply]')?.textContent==='Aplicando…'`), 'pendiente: Aplicando…');
+      await p.clickText('React + Tailwind'); await p.clickText('HTML + CSS'); // ABA manual
+      await p.wait(1600); await release();
+      expect(name, await waitCode('html'), 'ABA manual durante la espera: el formato elegido a mano se conserva');
+      expect(name, await p.eval<boolean>(`!!document.querySelector('[data-jav-handoff-presets] [role="status"]')?.textContent.includes('El formato no cambió')`), 'aviso honesto: checklist aplicado sin cambiar formato');
+      const abaRead = await rpc<{ nodes: { devRequirements?: unknown[] }[] }>('getNodes', { docId, ids: ['pb'] });
+      expect(name, abaRead.nodes[0]?.devRequirements?.length === 2, 'el checklist confirmado sí se escribió (sin reintento)');
+      await shotAs(p, 'handoff-presets-manual-wins-dark');
+      await resetPb(); await holdAck(1200); await startApply();
+      await p.click('[data-layer-id="pa"]'); await p.wait(150); await p.click('[data-jav-handoff-pick]'); // cambio de destino: desmonta el anterior
+      await p.wait(1700); await release();
+      expect(name, await waitCode('html'), 'cambio de destino durante la espera: el formato de la nueva entrega no cambia');
+      expect(name, await p.eval<boolean>(`document.querySelector('[data-jav-handoff-flow] p')?.textContent.includes('Checkout')`), 'la navegación no se bloquea: la entrega nueva es Checkout');
+      await p.click('[data-layer-id="pb"]'); await p.wait(150); await p.click('[data-jav-handoff-pick]'); await p.wait(400);
+      await resetPb(); await holdAck(600); await startApply(); await p.wait(1000); await release();
+      expect(name, await waitCode('react'), 'mismo destino y sin elección manual: la confirmación retrasada aplica el formato');
+      await p.clickText('HTML + CSS');
       await p.viewport(900, 760); await p.wait(250);
       await choose(p, '[data-jav-preset-select]', 'Checkout web');
       expect(name, await p.eval<boolean>(`(()=>{const panel=document.querySelector('[aria-label="Panel derecho"]');return !panel||panel.scrollWidth<=panel.clientWidth+1})()`), 'sin desborde en estrecho');

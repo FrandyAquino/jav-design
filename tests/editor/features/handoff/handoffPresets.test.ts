@@ -115,3 +115,17 @@ test('huella: sigue instancias anidadas (raíz → exterior → interior) y tole
   const r2: JavNode = { id: 'r2', type: 'frame', children: [{ id: 'x', type: 'instance', ref: 'c' }] };
   assert.match(mappingKey(r2, { version: 2, pages: [{ id: 'p', name: 'P', children: [r2, cyc] }], variables: {} } as unknown as JavDocument), /^[0-9a-f]+$/);
 });
+
+test('puerta de formato: solo aplica con el mismo destino y sin elección manual posterior (también ABA)', async () => {
+  const { createFormatGate } = await import('../../../../src/editor/features/handoff/formatGate.ts');
+  const g = createFormatGate();
+  g.setTarget('d1:f');
+  const t1 = g.ticket();
+  assert.equal(g.accept(t1), true, 'mismo destino y sin cambios: aplica');
+  assert.equal(g.accept(t1), false, 'un ticket se consume una sola vez');
+  const t2 = g.ticket(); g.manual(); assert.equal(g.accept(t2), false, 'elección manual mientras espera');
+  const t3 = g.ticket(); g.manual(); g.manual(); assert.equal(g.accept(t3), false, 'ABA: volver al mismo valor sigue contando');
+  const t4 = g.ticket(); g.setTarget('d1:g'); assert.equal(g.accept(t4), false, 'otro destino');
+  const t5 = g.ticket(); g.setTarget('d1:f'); g.setTarget('d1:g'); assert.equal(g.accept(t5), false, 'ABA de destino');
+  g.setTarget('d1:g'); const t6 = g.ticket(); g.setTarget('d1:g'); assert.equal(g.accept(t6), true, 'reafirmar el mismo destino no invalida');
+});

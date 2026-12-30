@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { requirementsKey } from '../../../core/model/devRequirements.ts';
 import { locate } from '../../../core/model/tree.ts';
 import type { JavNode } from '../../../core/model/types.ts';
+import type { FormatTicket } from './formatGate.ts';
 import { sendConfirmedOps } from '../../services/net.ts';
 import { useEditor } from '../../state/store.ts';
 import { loadPresets, PRESET_LIMITS, presetFromCurrent, removePreset, reviewPreset, savePreset, storePresets, type PresetFormat, type PresetStore } from './handoffPresets.ts';
@@ -15,7 +16,11 @@ const newId = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.
  * frame actual con una op atómica y solo si la persona lo marca y confirma. Nunca cambia el destino, el proveedor
  * ni las comprobaciones humanas.
  */
-export default function HandoffPresets({ frame, format, onFormat }: { frame: JavNode; format: PresetFormat; onFormat: (f: PresetFormat) => void }) {
+export default function HandoffPresets({ frame, format, formatTicket, onFormat }: {
+  frame: JavNode; format: PresetFormat; formatTicket: () => FormatTicket;
+  /** `false` si el destino cambió o hubo una elección manual desde el ticket: entonces no toca el formato. */
+  onFormat: (ticket: FormatTicket, f: PresetFormat) => boolean;
+}) {
   const doc = useEditor((s) => s.doc), docId = useEditor((s) => s.docId), page = useEditor((s) => s.pageId), connected = useEditor((s) => s.connected);
   const [store, setStore] = useState<PresetStore>(loadPresets);
   const [picked, setPicked] = useState('');
@@ -54,11 +59,17 @@ export default function HandoffPresets({ frame, format, onFormat }: { frame: Jav
     if (live.docId !== docId || !live.doc || requirementsKey(locate(live.doc, frame.id)?.node) !== seenKey) { notice('', 'La entrega cambió durante la revisión. Vuelve a elegir el preset.'); return; }
     const ops = writeChecklist && review.checklistOps ? [review.checklistOps] : [];
     const target = preset.format, changeFormat = review.formatChange;
-    if (!ops.length) { if (changeFormat) onFormat(target); notice(changeFormat ? 'Formato aplicado. El frame no cambió.' : 'Nada que aplicar.'); pick(''); selectRef.current?.focus(); return; }
+    if (!ops.length) { if (changeFormat) onFormat(formatTicket(), target); notice(changeFormat ? 'Formato aplicado. El frame no cambió.' : 'Nada que aplicar.'); pick(''); selectRef.current?.focus(); return; }
     // El formato solo cambia tras la confirmación del checklist: nunca un preset aplicado a medias.
+    // El ticket se toma al enviar: si mientras tanto cambia la entrega o eliges otro formato, esa elección manda.
+    const ticket = formatTicket();
     once.current = true; setBusy(true); notice('');
     sendConfirmedOps({ docId, page, intent: 'Aplicar preset de entrega', ops })
-      .then(() => { if (changeFormat) onFormat(target); notice('Preset aplicado. Puedes deshacer el checklist con ⌘Z.'); pick(''); refocus.current = true; },
+      .then(() => {
+        const kept = changeFormat && !onFormat(ticket, target);
+        notice(kept ? 'Checklist aplicado. El formato no cambió porque elegiste otro o cambió la entrega mientras se confirmaba.' : 'Preset aplicado. Puedes deshacer el checklist con ⌘Z.');
+        pick(''); refocus.current = true;
+      },
         (e: Error) => notice('', `No se aplicó el preset (${e.message}). Si el resultado es dudoso, revisa los requisitos del frame antes de volver a aplicar; no se reintenta solo.`))
       .finally(() => { once.current = false; setBusy(false); });
   };
