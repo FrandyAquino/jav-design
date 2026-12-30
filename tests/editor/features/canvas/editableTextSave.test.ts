@@ -4,7 +4,7 @@ import { blankDocument } from "../../../../src/core/library/starter.ts";
 import { validateDocument } from "../../../../src/core/model/schema.ts";
 import { textRunsKey } from "../../../../src/core/model/textRuns.ts";
 import { applyOps } from "../../../../src/core/operations/ops.ts";
-import { confirmedState, editKind, pinCurrent, planTextSave, TextEditHistory, HISTORY_MAX, type TextState } from "../../../../src/editor/features/canvas/editableTextSave.ts";
+import { confirmedState, reconcileConfirmed, editKind, pinCurrent, planTextSave, TextEditHistory, HISTORY_MAX, type TextState } from "../../../../src/editor/features/canvas/editableTextSave.ts";
 import type { JavDocument } from "../../../../src/core/model/types.ts";
 
 const doc = (): JavDocument => {
@@ -133,4 +133,13 @@ test("texto vinculado con marcas distintas de lo confirmado y mismo texto: no ha
   // Con texto nuevo sí hay plan, y nunca lleva tramos.
   const plan = planTextSave(d, "inst/card-title", { text: "Precio!", runs: [{ start: 0, end: 7, bold: true }] }, saved)!;
   assert.ok(plan.ops.every((op) => op.op !== "update" || JSON.stringify(op.props) === "{}"));
+});
+
+test("solo es confirmado lo leído de la revisión alcanzada con el texto enviado; lo enviado nunca se da por confirmado", () => {
+  const sent = { text: "Hola!", runs: undefined };
+  assert.deepEqual(reconcileConfirmed({ text: "Hola!", runs: [{ start: 0, end: 5, bold: true }] }, sent), { kind: "confirmed", state: { text: "Hola!", runs: [{ start: 0, end: 5, bold: true }] } });
+  // Revisión no alcanzada o capa desaparecida.
+  assert.deepEqual(reconcileConfirmed(null, sent), { kind: "uncertain" });
+  // Otro actor cambió el texto entre el lote y la revisión leída.
+  assert.deepEqual(reconcileConfirmed({ text: "Otro", runs: undefined }, sent), { kind: "uncertain" });
 });

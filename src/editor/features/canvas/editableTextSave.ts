@@ -43,6 +43,17 @@ export function confirmedState(doc: JavDocument | null, id: string): TextState |
   return node?.type === "text" ? { text: node.text ?? "", runs: node.textRuns?.length ? node.textRuns : undefined } : null;
 }
 
+/** Aviso cuando el servidor aceptó el lote pero este editor no pudo comprobar el resultado. Nunca se reenvía. */
+export const UNCERTAIN_SAVE = "El servidor aceptó el cambio, pero este editor no pudo comprobar el resultado. No se reenviará: pulsa Esc para cerrar y revisa el texto.";
+
+/**
+ * Resultado de un guardado aceptado: solo es «confirmado» lo leído de la revisión alcanzada y con el texto enviado
+ * (en otro caso hubo un cambio ajeno entre medias o la revisión no llegó). Nunca se toma lo enviado por confirmado.
+ */
+export function reconcileConfirmed(confirmed: TextState | null, submitted: TextState): { kind: "confirmed"; state: TextState } | { kind: "uncertain" } {
+  return confirmed && confirmed.text === submitted.text ? { kind: "confirmed", state: confirmed } : { kind: "uncertain" };
+}
+
 /** ¿Sigue vigente el destino fijado? (misma edición montada, mismo documento y página, capa en edición). */
 export function pinCurrent(pin: TextEditPin, alive: number, state: { docId: string; pageId: string; editingText: string | null }): boolean {
   return alive === pin.generation && state.docId === pin.docId && state.pageId === pin.pageId && state.editingText === pin.id;

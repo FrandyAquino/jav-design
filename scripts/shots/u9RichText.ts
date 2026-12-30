@@ -72,7 +72,7 @@ export function statesU9RichText(ctx: S8Ctx): Record<string, S8State> {
       const name = `u9-rich-text-${theme}${narrow ? "-narrow" : ""}`;
       states[name] = {
         about: `U9: negrita, cursiva y enlace por tramos con IME y conflicto (${theme}${narrow ? ", estrecho" : ""})`,
-        timeout: 120_000,
+        timeout: 180_000,
         run: async (p) => {
           const previous = (await ctx.rpc<{ active: string }>("listDocuments", {})).active;
           const { id: docId } = await ctx.rpc<{ id: string }>("createDocument", { name: `shot-u9-${theme}${narrow ? "-n" : ""}`, template: "blank" });
@@ -198,7 +198,7 @@ export function statesU9RichText(ctx: S8Ctx): Record<string, S8State> {
             await p.send("Input.insertText", { text: " ya" });
             await key(p, "b", "KeyB", 66, undefined, META);
             await key(p, "Escape", "Escape", 27);
-            ctx.expect(name, await until(p, `!${EDITOR}`), "Esc guarda y cierra");
+            ctx.expect(name, await until(p, `!${EDITOR}`), `Esc guarda y cierra (${await p.eval<string>(`${BAR}?.textContent ?? ''`)})`);
             const binst = await node("u9-binst");
             ctx.expect(name, JSON.stringify(binst.propValues) === JSON.stringify({ label: "Comprar ya" }) && !binst.overrides, `la propiedad se guarda confirmada, sin override ni tramos (${JSON.stringify(binst)})`);
 
@@ -275,6 +275,25 @@ export function statesU9RichText(ctx: S8Ctx): Record<string, S8State> {
             const hidden = await node("u9-binst");
             ctx.expect(name, JSON.stringify(hidden.propValues) === JSON.stringify({ label: "Comprar ya!?12" }) && !hidden.overrides, `propiedad confirmada (${JSON.stringify(hidden)})`);
             ctx.expect(name, await until(p, `!![...document.querySelectorAll('[data-jav-world] [data-jav-run]')].find((s) => s.textContent === 'Comprar' && getComputedStyle(s).fontWeight === '700')`), "la instancia pinta la negrita del componente");
+
+            // 15. Revisión confirmada inalcanzable (solo en claro y ancho: espera el plazo de 15 s): no se da por guardado,
+            // el borrador sigue abierto con un aviso y nada se reenvía.
+            if (theme === "light" && !narrow) {
+              await p.eval(`(() => { const send = WebSocket.prototype.send; window.__u9Send2 = send; WebSocket.prototype.send = function (data) { if (typeof data === "string" && data.includes('"type":"doc:confirm"')) return; return send.call(this, data); }; window.__u9Ops = 0; const s2 = WebSocket.prototype.send; WebSocket.prototype.send = function (data) { if (typeof data === "string" && data.includes('"type":"ops"')) window.__u9Ops++; return s2.call(this, data); }; })()`);
+              ctx.expect(name, await dblclick(p, "u9-va"), "se edita sin revisión alcanzable");
+              await p.eval(select(0, 5));
+              await key(p, "i", "KeyI", 73, undefined, META);
+              ctx.expect(name, await until(p, `!!${BAR}?.querySelector('[role="alert"]')?.textContent?.includes('no pudo comprobar el resultado')`, 45000), "aviso de resultado sin comprobar");
+              ctx.expect(name, !!(await p.eval<boolean>(`!!${EDITOR}`)), "la edición sigue abierta");
+              ctx.expect(name, (await p.eval<number>("window.__u9Ops")) === 1, "el lote se envió una sola vez (sin reenvío)");
+              await ctx.shotAs(p, `${name}-uncertain`);
+              await key(p, "Escape", "Escape", 27);
+              ctx.expect(name, await until(p, `!${EDITOR}`), "Esc cierra sin reenviar");
+              ctx.expect(name, (await p.eval<number>("window.__u9Ops")) === 1, "cerrar no reenvía");
+              await p.eval(`WebSocket.prototype.send = window.__u9Send2`);
+              const va = await node("u9-va");
+              ctx.expect(name, JSON.stringify(va.textRuns?.[0]) === JSON.stringify({ start: 0, end: 5, bold: true, italic: true }), `el servidor tiene el lote aceptado una vez (${JSON.stringify(va.textRuns)})`);
+            }
 
             // 10. Cambiar de documento con una edición abierta: no se guarda en ningún documento ni se cierra otra edición.
             ctx.expect(name, await dblclick(p, "u9-va"), "se abre otra edición");

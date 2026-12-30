@@ -171,15 +171,12 @@ test("cambiar una propiedad de texto tras un override con formato lo quita enter
   assert.deepEqual(expandInstance(r.doc, inst)?.children?.[0]?.textRuns, [{ start: 0, end: 6, italic: true }]);
 });
 
-test("el tope de 256 tramos vale en toda resolución: texto, override y propiedad nunca generan 257", () => {
+test("el tope de 256 tramos vale para el texto resuelto: texto, propiedad y override rechazan el lote entero", () => {
   const text = "ab".repeat(256);
   const runs: TextRun[] = Array.from({ length: 256 }, (_, i) => (i === 255 ? { start: 510, end: 512, bold: true, href: "https://a.b" } : { start: i * 2, end: i * 2 + 1, bold: true }));
-  // Escribir al final del enlace cortaría el enlace con un tramo nuevo: en el tope, lo escrito hereda también el enlace.
-  const out = remapRuns(text, runs, `${text}!`)!;
-  assert.equal(out.length, 256);
-  assert.deepEqual(out.at(-1), { start: 510, end: 513, bold: true, href: "https://a.b" });
-  // Por debajo del tope la regla normal sigue igual (el enlace no se extiende).
-  assert.deepEqual(remapRuns("Hola", [{ start: 0, end: 4, href: "https://a.b", bold: true }], "Hola!")?.length, 2);
+  // La regla no cambia en el tope: escribir al final del enlace no lo extiende (257 tramos).
+  assert.equal(remapRuns(text, runs, `${text}!`)?.length, 257);
+  assert.deepEqual(remapRuns(text, runs, `${text}!`)?.at(-1), { start: 512, end: 513, bold: true });
   const d = blankDocument("Tope");
   d.pages[0]!.children = [
     { id: "big", type: "text", text, textRuns: runs },
@@ -187,14 +184,16 @@ test("el tope de 256 tramos vale en toda resolución: texto, override y propieda
     { id: "i", type: "instance", ref: "c" },
   ];
   const ok = validateDocument(d);
-  const updated = applyOps(ok, [
-    { op: "update", id: "big", props: { text: `${text}!` } },
-    { op: "setInstance", id: "i", props: { label: `${text}!` } },
-  ]).doc;
-  assert.equal(updated.pages[0]!.children[0]!.textRuns!.length, 256);
-  assert.equal(expandInstance(updated, updated.pages[0]!.children[2]!)?.children?.[0]?.textRuns?.length, 256);
-  const over = applyOps(ok, [{ op: "update", id: "i/c-t", props: { text: `${text}?` } }]).doc;
-  assert.equal(expandInstance(over, over.pages[0]!.children[2]!)?.children?.[0]?.textRuns?.length, 256);
-  // Un documento guardado así se vuelve a validar entero.
-  assert.doesNotThrow(() => validateDocument(structuredClone(updated)));
+  assert.throws(() => applyOps(ok, [{ op: "update", id: "big", props: { text: `${text}!` } }]), /máximo 256 tramos/);
+  assert.throws(() => applyOps(ok, [{ op: "setInstance", id: "i", props: { label: `${text}!` } }]), /máximo 256 tramos en el texto resuelto/);
+  assert.throws(() => applyOps(ok, [{ op: "update", id: "i/c-t", props: { text: `${text}?` } }]), /máximo 256 tramos en el texto resuelto/);
+  // Todo o nada: el documento de entrada no cambia.
+  assert.equal(ok.pages[0]!.children[2]!.propValues, undefined);
+  // Guardado por otra vía: la validación lo rechaza y la reparación devuelve la instancia al texto del componente.
+  const stored = structuredClone(ok);
+  stored.pages[0]!.children[2]!.propValues = { label: `${text}!` };
+  assert.throws(() => validateDocument(structuredClone(stored)), /texto resuelto/);
+  const repaired = structuredClone(stored);
+  assert.deepEqual(repairDocument(repaired), ["i.propValues.label"]);
+  assert.doesNotThrow(() => validateDocument(repaired));
 });

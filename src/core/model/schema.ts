@@ -28,6 +28,7 @@ import { ImportReceiptSchema, importReceiptPropProblem } from "./importReceipt.t
 import { devAnnotationProblem, devHandoffPropProblem, DEV_ANNOTATION_MAX } from './devHandoff.ts';
 import { DevRequirementsSchema, devRequirementsPropProblem } from './devRequirements.ts';
 import { TextRunsSchema, overrideTextRunsProblem, textRunsPropProblem } from './textRuns.ts';
+import { effectiveTextRunsProblem, overCapInstances } from './textRunsEffective.ts';
 import { codeConnectProblem, codeConnectPropProblem, checkCodeConnect } from './codeConnect.ts';
 import { MAX_AXIS_VALUES, MAX_VARIANT_AXES, VARIANT_NAME_MAX } from "./componentVariants.ts";
 import { MAX_COMPONENT_PROPS, MAX_PROP_TEXT, MAX_SWAP_PREFERRED, PROP_ID, RESERVED_PROP_IDS, repairComponentModel } from "./componentProps.ts";
@@ -1080,6 +1081,23 @@ export function repairDocument(raw: JavDocument | JavDocumentV1): string[] {
   });
   const motionRootIds = new Set(pages.flatMap(p => p.children.filter(n => n.type === "frame" && !n.note).map(n => n.id)));
   for (const p of pages) walk(p.children, n => { if (n.motion && !motionRootIds.has(n.id)) { delete n.motion; dropped.push(`${n.id}.motion`); } });
+  // U9: una instancia cuyo texto resuelto pasa del tope vuelve al texto del componente (que sí cabe).
+  const overCap = new Set(overCapInstances(doc));
+  if (overCap.size) for (const p of pages) walk(p.children, n => {
+    if (!overCap.has(n.id)) return;
+    for (const [child, patch] of Object.entries(n.overrides ?? {})) {
+      const record = patch as Record<string, unknown>;
+      if (!Object.hasOwn(record, "text") && !Object.hasOwn(record, "textRuns")) continue;
+      delete record.text; delete record.textRuns;
+      dropped.push(`${n.id}/${child}.text`);
+      if (Object.keys(record).length === 0) delete n.overrides![child];
+    }
+    if (n.overrides && Object.keys(n.overrides).length === 0) delete n.overrides;
+    if (n.propValues && typeof n.propValues === "object") {
+      for (const [k, v] of Object.entries(n.propValues)) if (typeof v === "string") { delete (n.propValues as Record<string, unknown>)[k]; dropped.push(`${n.id}.propValues.${k}`); }
+      if (Object.keys(n.propValues).length === 0) delete n.propValues;
+    }
+  });
   return dropped;
 }
 
@@ -1397,6 +1415,8 @@ export function validateDocument(raw: unknown, where = "documento"): JavDocument
   if (codeError) throw new JavValidationError(codeError);
   const connectionError = checkCodeConnect(doc);
   if (connectionError) throw new JavValidationError(connectionError);
+  const runsError = effectiveTextRunsProblem(doc);
+  if (runsError) throw new JavValidationError(runsError);
   return doc;
 }
 

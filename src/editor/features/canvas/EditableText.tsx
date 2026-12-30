@@ -9,7 +9,7 @@ import { confirmPendingEdits, sendConfirmedOps } from "../../services/net.ts";
 import { matchesCommand } from "../../state/appHotkeys.ts";
 import { useEditor } from "../../state/store.ts";
 import { editorText, paintRuns, readSelection, writeSelection } from "./richTextDom.ts";
-import { confirmedState, editKind, nextGeneration, pinCurrent, planTextSave, sameState, TextEditHistory, type EditKind, type HistoryEntry, type TextEditPin } from "./editableTextSave.ts";
+import { confirmedState, editKind, reconcileConfirmed, UNCERTAIN_SAVE, nextGeneration, pinCurrent, planTextSave, sameState, TextEditHistory, type EditKind, type HistoryEntry, type TextEditPin } from "./editableTextSave.ts";
 import css from "./EditableText.module.css";
 
 const platform = keyPlatform();
@@ -134,13 +134,19 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
     if (!plan) return true;
     try {
       await sendConfirmedOps({ docId: target.docId, page: target.pageId, intent: plan.intent, ops: plan.ops });
-      // La confirmación del lote puede llegar antes que su delta: se espera a tener aplicada la revisión confirmada y
-      // se lee de ella el estado RESUELTO (incluye cambios ajenos del componente). Sin ella, lo enviado queda como
-      // base y una diferencia real la detectará la guarda del siguiente guardado (conflicto, nunca sobrescritura).
-      await confirmPendingEdits(target.docId).catch(() => undefined);
-      if (alive.current !== target.generation) return false;
-      const confirmed = confirmedState(useEditor.getState().doc, id);
-      const next = confirmed && confirmed.text === snapshot.text ? confirmed : snapshot;
+      // La confirmación del lote puede llegar antes que su delta: hay que alcanzar la revisión confirmada y leer de
+      // ella el estado RESUELTO. Si no se alcanza, o el destino ya no es este, nada se da por confirmado ni se reenvía.
+      // `doc:confirm` informa una sola vez de un lote rechazado antes en este socket (p. ej. un conflicto ya avisado)
+      // y limpia la marca; este lote ya fue aceptado, así que un segundo intento da la revisión de verdad.
+      const confirm = () => confirmPendingEdits(target.docId).then(() => true, () => false);
+      const reached = (await confirm()) || (current() && (await confirm()));
+      if (!current()) return false;
+      const outcome = reconcileConfirmed(reached ? confirmedState(useEditor.getState().doc, id) : null, snapshot);
+      if (outcome.kind === "uncertain") {
+        setError(UNCERTAIN_SAVE);
+        return false;
+      }
+      const next = outcome.state;
       // Invariante: `saved` es la base de la siguiente guarda. El borrador solo se sustituye si nadie lo tocó.
       saved.current = next;
       if (bound && !sameState(draft.current, snapshot)) {
@@ -168,7 +174,7 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
       setError(null);
       return true;
     } catch (err) {
-      if (alive.current !== target.generation) return false;
+      if (!current()) return false;
       const message = err instanceof Error ? err.message.replace(/^op\[\d+\]: /, "") : "No se pudo guardar el texto.";
       setError(`${message} Tu borrador sigue abierto; pulsa Esc para descartarlo.`);
       return false;

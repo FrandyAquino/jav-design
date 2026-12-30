@@ -5,6 +5,7 @@ import { remapMotion } from "../model/motion.ts";
 import { remapReceipt, importReceiptPropProblem } from "../model/importReceipt.ts";
 import { devRequirementsPropProblem, remapRequirements, requirementsKey } from "../model/devRequirements.ts";
 import { overrideTextRunsProblem, textRunsKey, textRunsPropProblem, withRemappedRuns, type TextRun } from "../model/textRuns.ts";
+import { effectiveTextRunsProblem } from "../model/textRunsEffective.ts";
 import { detachLostComments } from "../model/comments.ts";
 import { motionProblem } from "../model/motion.ts";
 import { codeLayerExpected, codeLayerProblem } from "../model/codeLayer.ts";
@@ -244,6 +245,9 @@ export function applyOps(source: JavDocument, ops: Op[], opts: ApplyOptions = {}
   if (codeError) throw new JavOpError(ctx.opIndex, codeError);
   const prototypeProblem = features.has("prototype") ? prototypeBatchProblem(source, doc) : null;
   if (prototypeProblem) throw new JavOpError(ctx.opIndex, prototypeProblem);
+  // U9: el tope de tramos vale también para el texto resuelto (props y overrides remapean); todo o nada.
+  const runsProblem = effectiveTextRunsProblem(doc);
+  if (runsProblem) throw new JavOpError(ctx.opIndex, runsProblem);
   doc.meta.updatedAt = new Date().toISOString();
   return { doc, bindings: ctx.bindings, changed: [...ctx.changed], warnings: ctx.warnings, entries: ctx.entries, pages: ctx.pages };
 }
