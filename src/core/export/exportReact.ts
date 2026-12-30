@@ -1044,11 +1044,11 @@ class Generator {
   }
 
   /**
-   * `alt` de `<img>` (U12): solo el explícito. Vacío = decorativa (`alt=""`); sin definir no se inventa nada:
-   * no hay atributo (el inspector lo avisa), igual que el HTML estático no le da nombre. Nunca el nombre de la capa.
+   * `alt` de `<img>` (U12): solo el explícito; nunca el nombre de la capa. Sin definir conserva la salida previa
+   * `alt=""` (compatibilidad), que no es una decisión de accesibilidad verificada: el inspector lo avisa.
    */
   imgAlt(node: JavNode): string {
-    return node.alt === undefined ? "" : ` ${this.at("alt", node.alt)}`;
+    return ` ${this.at("alt", node.alt ?? "")}`;
   }
 
   /** Raíz de un componente: mismo orden enlace > alt > etiqueta que cualquier capa y que el HTML (U12). */
@@ -1309,7 +1309,9 @@ class Generator {
       // En modo capas la imagen es una capa más (un `<img>` no puede tener hijos).
       if (layers.length) {
         const imgClasses = classes.filter((cl) => !cl.startsWith("object-"));
-        return `${indent}<div${this.semAttrs(this.semantics(node))} ${this.cls(imgClasses)}${style}${mark.attrs}>\n${layers.join("\n")}\n${indent}</div>`;
+        // Sin `alt` se conserva la salida previa (rol con nombre vacío), nunca el nombre de la capa.
+        const imgAttrs = node.alt === undefined ? ` role="img" ${this.at("aria-label", "")}` : this.semAttrs(this.semantics(node));
+        return `${indent}<div${imgAttrs} ${this.cls(imgClasses)}${style}${mark.attrs}>\n${layers.join("\n")}\n${indent}</div>`;
       }
       if (isValidCrop(node.crop)) return this.croppedImage(node, node.crop, classes, style, indent, own, mark.attrs);
       return `${indent}<img ${this.at("src", safeSrc(this.doc, node.src, own) ?? "")}${this.imgAlt(node)} ${this.cls(classes)}${style}${mark.attrs}${this.end("img")}`;

@@ -136,14 +136,18 @@ test("sin campos, la raíz de componente sigue siendo un <div> y ningún nombre 
   assert.doesNotMatch(tsx, /<nav|<button|role="button"|role="img"|aria-label="(Navegación principal|Botón comprar|Botón)"/);
 });
 
-test("imagen sin alt: ningún nombre de capa como alternativa en HTML, React ni modo capas; alt vacío sigue siendo decorativa", () => {
+test("imagen sin alt: nunca el nombre de la capa (alt=\"\" previo); descrita y decorativa exactas", () => {
   const img = (extra: Partial<JavNode>): JavNode => ({ id: "pic", type: "image", name: "Retrato de Ana", width: 40, height: 40, src: "https://example.com/a.png", ...extra });
-  for (const extra of [{}, { opacity: 0.5, fill: "#ff000080" }] as Partial<JavNode>[]) {
+  const out = (extra: Partial<JavNode>) => {
     const doc = docWith([{ id: "screen", type: "frame", width: 100, height: 100, children: [img(extra)] }]);
-    for (const out of [exportHtml(doc), exportReact(doc, "screen").tsx]) {
-      assert.doesNotMatch(out, /(alt|aria-label)="Retrato|role="img"/);
-    }
-    const decorative = docWith([{ id: "screen", type: "frame", width: 100, height: 100, children: [img({ ...extra, alt: "" })] }]);
-    assert.match(exportReact(decorative, "screen").tsx, /alt=""|aria-hidden="true"/);
+    return { html: exportHtml(doc), tsx: exportReact(doc, "screen").tsx };
+  };
+  for (const layers of [{}, { opacity: 0.5, fill: "#ff000080" }] as Partial<JavNode>[]) {
+    const unset = out(layers);
+    for (const o of [unset.html, unset.tsx]) assert.doesNotMatch(o, /(alt|aria-label)="Retrato/);
+    assert.match(unset.tsx, /alt=""|role="img" aria-label=""/);
+    assert.match(out({ ...layers, alt: "Ana sonríe" }).tsx, /alt="Ana sonríe"|role="img" aria-label="Ana sonríe"/);
+    const deco = out({ ...layers, alt: "" }).tsx;
+    assert.match(deco, /alt=""|aria-hidden="true"/);
   }
 });

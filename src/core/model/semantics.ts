@@ -66,7 +66,7 @@ export function semanticIssues(node: JavNode, ancestors: readonly JavNode[]): st
     issues.push("Como imagen, el contenido de sus capas queda oculto a los lectores de pantalla.");
   }
   if (node.type === "image" && node.alt === undefined) {
-    issues.push("Sin texto alternativo: se exporta sin nombre accesible. Descríbela o márcala como decorativa.");
+    issues.push("Sin texto alternativo: se exporta como antes, sin descripción verificada. Descríbela o márcala como decorativa.");
   }
   if (isHeading(tag) && node.type === "text" && !(node.text ?? "").trim()) issues.push("Encabezado sin texto.");
   const parent = ancestors.find((a) => a.type !== "group");

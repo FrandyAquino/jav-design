@@ -54,8 +54,8 @@ test("React: caja relative overflow-hidden con las clases del nodo y la imagen c
   const img = lines[imgAt];
   const box = lines[imgAt - 1];
   assert.match(img, /className="absolute max-w-none" style=\{\{"left":"-100%","top":"0%","width":"200%","height":"100%"\}\} \/>/);
-  // U12: sin `alt` explícito no hay atributo; el nombre «Foto» nunca es la alternativa.
-  assert.doesNotMatch(img, /alt=/);
+  // U12: sin `alt` explícito se conserva el `alt=""` previo; el nombre «Foto» nunca es la alternativa.
+  assert.match(img, /alt=""/);
   const boxClasses = box.match(/className="([^"]*)"/)![1].split(" ");
   for (const c of ["absolute", "left-[12px]", "top-[16px]", "w-[320px]", "h-[180px]", "overflow-hidden", "rounded-[8px]"]) assert.ok(boxClasses.includes(c), `${c} en ${box}`);
   // `fit` no se aplica y `relative` no pisa a `absolute`.
@@ -66,7 +66,7 @@ test("React: caja relative overflow-hidden con las clases del nodo y la imagen c
   for (const m of tsx.matchAll(/className="([^"]*)"/g)) assert.doesNotMatch(m[1], /%|url\(/);
 
   const html = render(tsx, name);
-  assert.match(html, /<div class="[^"]*overflow-hidden[^"]*"><img src="data:image\/png;base64,[^"]*" class="absolute max-w-none" style="left:-100%;top:0%;width:200%;height:100%"\/><\/div>/);
+  assert.match(html, /<div class="[^"]*overflow-hidden[^"]*"><img src="data:image\/png;base64,[^"]*" alt="" class="absolute max-w-none" style="left:-100%;top:0%;width:200%;height:100%"\/><\/div>/);
 });
 
 test("React en auto layout: la caja recortada lleva relative (bloque contenedor del <img>)", () => {
