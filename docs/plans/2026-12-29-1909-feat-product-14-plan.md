@@ -184,6 +184,36 @@ stateDiagram-v2
 
 **Aceptación/pruebas:** frase mixta con emoji y composición IME conserva selección, save/open, undo/redo, copy, instancias/overrides, búsqueda y lectura/escritura MCP. HTML/React/SVG/raster/PDF/PPTX/sitio/prototipo/motion conservan representación aplicable o límite explícito verificado. Dependencias: todas las demás, sola. Tamaño L; detener si no se puede probar el contrato completo.
 
+**Contrato decidido (primera versión pequeña, aprobada por el padre antes de producción):**
+
+- Almacenamiento: `textRuns?: {start,end,bold?,italic?,href?}[]` solo en `type: "text"`, sobre índices UTF-16 de `text`; ordenados, sin solaparse, sin cortar pares sustitutos, canónicos, ≤ 256, con al menos una marca; `href` con `isSafeHref`. Nunca HTML. En un nodo, `[]` se rechaza (se omite); en un override, `[]` = sin formato.
+- Herencia: marca ausente = la del nodo; `bold: true|false` → 700|400; `italic: true|false` → cursiva|normal. Nunca se normaliza contra el nodo al guardar; la barra guarda `undefined` cuando el valor coincide con el del nodo.
+- Una sola regla de remapeo (`remapRuns`) para editar, overrides de solo texto y props de texto: prefijo y sufijo comunes conservan marcas; lo insertado hereda de la izquierda (de la derecha al principio); un enlace solo se extiende dentro de sí mismo. Mismo texto = mismas marcas. La regla no cambia en el tope: cortar un enlace puede dar 257 tramos y entonces el lote entero se rechaza (nodos y texto resuelto de instancias con `expandInstance`, también al validar un documento guardado, sin reparación automática; ver la decisión de preservación). Los tramos explícitos inválidos también rechazan el lote (borrador conservado en el editor).
+- Overrides: `textRuns` solo junto a su `text`. Editar después solo el `text` del override remapea sus propios tramos.
+- Edición: `plaintext-only` con trozos pintados por código; nada se guarda en composición IME; ⌘B/⌘I en `commands.ts` (`textEdit.*`, documentados en el título de los botones); enlace solo desde la barra accesible por teclado (sin atajo nuevo). Cada formato y la salida = un `update` confirmado con `expectedTextRuns`; conflicto → `role="alert"`, borrador abierto, Esc descarta. El texto vinculado a una propiedad no se formatea.
+- Exportación: enlaces de tramo dentro de un enlace se escriben sin `<a>` con aviso; la función React formatea su texto por defecto y una instancia con otro texto con formato se expande en línea; solo un valor nuevo de la prop en tiempo de ejecución sale sin formato (aviso). Se mantienen los límites de enlaces existentes (paquete sin enlaces, raster sin interactividad).
+- Compatibilidad: documentos planos sin cambios; una versión anterior a U9 rechaza abrir un documento con `textRuns`.
+
+**Evidencia de compatibilidad (ejecución del cargador real, no copia del esquema):** `git archive 534483e src/core` en un directorio temporal y `node --import tsx scripts/check-old-loader.ts <dir>` (validar → `repairDocument` → validar, el orden de `DocStore`): `plain: abre`; `textRuns`, `importReceipt` y `devRequirements`: `RECHAZA: … Unrecognized key`. Sobre la base actual (`cce05318`): `plain: abre`, `textRuns: RECHAZA` (antes de U9), `importReceipt: abre tras reparar`, `devRequirements: abre`. Por eso se corrigen las notas de compatibilidad de U10 y U11 (decían «descarta el campo»). Prueba IME previa en Chrome 159 real: `plaintext-only` conserva los `span`, la composición y los offsets UTF-16.
+
+**Matriz de evidencia:**
+
+| Recorrido | Resultado verificado | Evidencia |
+|---|---|---|
+| Modelo, validación, límites, repair | tramos canónicos; inválidos rechazados; repair descarta incoherentes; plano idéntico | `tests/core/model/textRuns.test.ts` |
+| Edición de texto / IME / emoji / salto | remapeo en el mismo lote; sin guardado durante composición | test de modelo + `u9-rich-text-*` (CDP `imeSetComposition`) |
+| Formato ⌘B/⌘I, quitar marca del nodo | `bold/italic` explícitos y `false` | tests de modelo/export + `u9-rich-text-*` |
+| Enlace por teclado, error, inerte | barra con Tab; error accesible; `span` sin `<a>` en el lienzo | `u9-rich-text-*` |
+| Atómico, docId, conflicto | un `update` confirmado con `expectedTextRuns`; borrador abierto; Esc descarta | test `expectedTextRuns` + `u9-rich-text-*` |
+| Undo/redo, guardar/reabrir | ⌘Z/⇧⌘Z por guardado; recarga conserva | `u9-rich-text-*` |
+| Duplicar, copiar/pegar | texto, tramos y override con formato | test de modelo (`duplicate`, `pasteOps`) |
+| Overrides / props / variables | regla única; mismo texto conserva; `text` nunca resuelve variables (literal) | tests de modelo (`expandInstance`), lectura de `resolve.ts` |
+| HTML / sitio / compartir / prototipo | `runsHtml`; anidado sin `<a>` con aviso; compartir valida `<em>` | `tests/core/export/textRuns.test.ts` |
+| React / React ZIP | clases Tailwind; función formatea el defecto; no defecto en línea; paquete sin enlaces | `tests/core/export/textRuns.test.ts` |
+| PPTX | `parts` editables validados en el servidor | `tests/core/export/textRuns.test.ts` |
+| SVG / raster / PDF / Motion / Lottie | render real del lienzo (Lottie: texto nunca nativo) | `nativeLottiePossible` lo excluye; captura canónica sin cambios |
+| MCP / contexto de diseño / búsqueda | nodos completos con tramos; concisa da número; búsqueda sobre `text` | `conciseView.ts`, guía de ops |
+
 ### U10. Import receipt and repair
 
 **Flujo y alcance:** importación web confirmada → recibo persistente acotado → origen sanitizado, alcance, aproximaciones y recursos ausentes → localizar capa y usar reparación existente. Fuera: nuevas capturas, subir límites o atribuir precisión no medida.

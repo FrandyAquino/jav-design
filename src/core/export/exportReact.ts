@@ -1,3 +1,4 @@
+import { remapRuns, textSegments, type TextRun } from "../model/textRuns.ts";
 import { emittedFontFamilies, mapThemeImage, withSrcLayer } from "../render/srcMapper.ts";
 import { tableMarkup } from "./table.ts";
 import { pathTextHtml, PATH_TEXT_COMPONENT } from "./pathText.ts";
@@ -8,7 +9,7 @@ import { responsiveRoot } from "../model/responsive.ts";
 import { blendOf, isInset, legacyEdges, px, simpleFill } from "../render/cssPrimitives.ts";
 import { createSwapCycleCheck } from "../model/componentProps.ts";
 import { expandInstance, MISSING_COLOR, resolveColor, resolveNumber, resolveVariable, resolveValue } from "../render/resolve.ts";
-import { commentSafe, cssSafe, isSafeFont, isSafeThemeId } from "../model/safe.ts";
+import { commentSafe, cssSafe, isSafeFont, isSafeHref, isSafeThemeId } from "../model/safe.ts";
 import { aliasTarget, isDarkMode } from "../model/themes.ts";
 import { applyTheme, defaultModes, modesAt } from "../render/theme.ts";
 import { iconComponent } from "../render/icons.ts";
@@ -1037,6 +1038,69 @@ class Generator {
     return this.mode.html ? `${name}="${escapeHtml(value)}"` : jsxAttr(name, value);
   }
 
+  /**
+   * U9 · texto con tramos: `<a>` > `<strong>` > `<em>` con clases de Tailwind (700, cursiva, subrayado del enlace con
+   * el color del texto); quitar la marca del nodo es `font-normal`/`not-italic`. Sin tramos, el texto de siempre.
+   */
+  runsMarkup(text: string, runs: readonly TextRun[] | undefined, linksAllowed: boolean): { markup: string; omittedLink: boolean } {
+    const plain = (t: string) => (this.mode.html ? escapeHtml(t) : jsxText(t));
+    if (!runs?.length) return { markup: plain(text), omittedLink: false };
+    let omittedLink = false;
+    const markup = textSegments(text, runs).map((seg) => {
+      let out = this.mode.html ? escapeHtml(seg.text) : seg.text && /[{}<>&\n]|^\s|\s$/.test(seg.text) ? `{${JSON.stringify(seg.text)}}` : seg.text;
+      if (seg.italic === true) out = `<em ${this.cls(["italic"])}>${out}</em>`;
+      else if (seg.italic === false) out = `<span ${this.cls(["not-italic"])}>${out}</span>`;
+      if (seg.bold === true) out = `<strong ${this.cls(["font-bold"])}>${out}</strong>`;
+      else if (seg.bold === false) out = `<span ${this.cls(["font-normal"])}>${out}</span>`;
+      if (seg.href !== undefined) {
+        if (linksAllowed && isSafeHref(seg.href)) out = `<a ${this.at("href", seg.href)}${isExternalHref(seg.href) ? EXTERNAL_LINK_ATTRS : ""} ${this.cls(["underline", "text-inherit"])}>${out}</a>`;
+        else {
+          if (!linksAllowed) omittedLink = true;
+          out = `<span ${this.cls(["underline"])}>${out}</span>`;
+        }
+      }
+      return out;
+    }).join("");
+    // Un solo contenedor en línea (como en HTML y en el lienzo): con alineación vertical el texto es `flex`.
+    return { markup: `<span>${markup}</span>`, omittedLink };
+  }
+
+  /** Valor por defecto de una prop de texto mientras se escribe su componente: la del modelo o el texto de la capa. */
+  textDefault(prop: string, node: JavNode): string | undefined {
+    const def = this.propCtx?.model.props.find((p) => p.id === prop && p.type === "text");
+    if (def && def.type === "text") return def.default;
+    return node.text ?? "";
+  }
+
+  /**
+   * U9 · ¿La llamada pintaría otras marcas que el lienzo? Lo efectivo se lee de la instancia RESUELTA por el
+   * resolvedor común (`expandInstance`: props, luego overrides, con la regla de remapeo); la función pinta formato
+   * solo si el valor de la capa es el por defecto de su prop (remapeado desde la capa). Si difieren, se expande.
+   */
+  richNeedsInline(inst: JavNode, comp: JavNode, model: PropModel | undefined, textProps: ReadonlyMap<string, string>): boolean {
+    const targets = new Set<string>([...textProps.keys(), ...(model ? model.boundText.keys() : [])]);
+    if (!targets.size) return false;
+    const expanded = expandInstance(this.doc, inst);
+    if (!expanded) return true;
+    const resolved = new Map<string, JavNode>();
+    const prefix = `${inst.id}/`;
+    walk([expanded], (n) => { if (n.type === "text" && n.id.startsWith(prefix)) resolved.set(n.id.slice(prefix.length), n); });
+    const same = (a: readonly TextRun[] | undefined, b: readonly TextRun[] | undefined) => JSON.stringify(a?.length ? a : null) === JSON.stringify(b?.length ? b : null);
+    let rich = false;
+    walk(comp.children ?? [], (layer) => {
+      if (rich || layer.type !== "text" || !targets.has(layer.id)) return;
+      const bound = model?.boundText.get(layer.id);
+      const def = bound ? model!.props.find((p) => p.id === bound.prop) : undefined;
+      const fallback = def && def.type === "text" ? def.default : layer.text ?? "";
+      const actual = resolved.get(layer.id);
+      if (!actual) { rich = true; return; }
+      const value = actual.text ?? "";
+      const called = value === fallback ? remapRuns(layer.text ?? "", layer.textRuns, value) : undefined;
+      if (!same(actual.textRuns, called)) rich = true;
+    });
+    return rich;
+  }
+
   /** U12 · etiqueta y ARIA explícitas de la capa (las mismas que en HTML estático); nunca del nombre. */
   semantics(node: JavNode): ExportSemantics | null {
     const sem = staticSemantics(node, null);
@@ -1209,7 +1273,7 @@ class Generator {
       // variante o prop; expandido en línea, los enlaces internos se omiten como en HTML.
       const frozen = probe?.model ? unsafeSwaps(probe.model, (n) => linkOf(n) !== null).size > 0 : false;
       // Con un intercambio fijo (enlace o metadatos que la llamada no lleva), una llamada ignoraría la prop: se expande.
-      const spec = !inLink && !frozen && comp && probe && plain && reactCallable(node, probe) ? this.spec(node.ref!) : null;
+      const spec = !inLink && !frozen && comp && probe && plain && reactCallable(node, probe) && !this.richNeedsInline(node, comp, probe.model, probe.textProps) ? this.spec(node.ref!) : null;
       if (comp && spec) {
         // `absolute` es del sitio de la instancia (nunca el del componente); los límites, de la instancia o del componente.
         const sized = {
@@ -1283,7 +1347,17 @@ class Generator {
       const prop = textBinding?.get(node.id);
       const sem = link ? null : this.semantics(node);
       const tag = link ? "a" : sem && sem.tag !== "div" ? sem.tag : sem?.attrs.length ? "div" : "p";
-      const content = prop ? `{${prop}}` : this.mode.html ? escapeHtml(node.text ?? "") : jsxText(node.text ?? "");
+      const linksAllowed = !(inLink || link !== null);
+      const rich = this.runsMarkup(node.text ?? "", node.textRuns, linksAllowed);
+      const def = prop ? this.textDefault(prop, node) : undefined;
+      // U9: con prop, la función aplica el formato al texto por defecto (remapeado con la misma regla); un valor nuevo
+      // de la prop en tiempo de ejecución se pinta sin formato. Las instancias con otro texto con formato se expanden.
+      const markedDefault = prop && def !== undefined ? remapRuns(node.text ?? "", node.textRuns, def) : undefined;
+      if (markedDefault?.length) this.warnings.add("Texto con formato: la función del componente aplica el formato al texto por defecto; un valor nuevo de la prop en tiempo de ejecución se pinta sin formato.");
+      const content = prop
+        ? markedDefault?.length ? `{${prop} === ${JSON.stringify(def)} ? ${this.runsMarkup(def!, markedDefault, linksAllowed).markup} : ${prop}}` : `{${prop}}`
+        : rich.markup;
+      if (!prop && rich.omittedLink) this.warnings.add(`Enlace de un tramo omitido en ${node.name ?? node.id}: el texto ya está dentro de otro enlace.`);
       const clamp = textClampStyle(node);
       const inner = this.responsive.ids.has(node.id) ? `<span ${this.cls([responsiveClass(node.id+"#text")])}>${content}</span>` : clamp ? `<span ${this.cls([`line-clamp-${clamp.WebkitLineClamp}`])}>${content}</span>` : content;
       return `${omitted}${indent}<${tag}${linkAttr}${this.semAttrs(sem)} ${this.cls(classes)}${style}${mark.attrs}>${inner}</${tag}>`;

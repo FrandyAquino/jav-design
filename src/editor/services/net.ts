@@ -310,11 +310,17 @@ export const sendOps = (ops: Op[], intent?: string, variables?: Record<string, V
 };
 
 /** Guardados explícitos: el borrador solo se cierra tras el commit confirmado. */
+/**
+ * U9 · el lote se envió pero no se sabe si se aplicó (sin respuesta a tiempo o conexión perdida después de enviarlo).
+ * Distinto de un rechazo explícito del servidor (`Error`) y de «sin conexión» (no se llegó a enviar).
+ */
+export class UnknownSaveOutcome extends Error {}
+
 export function sendConfirmedOps(input: { docId: string; page: string; ops: Op[]; intent: string; variables?: unknown; themes?: unknown; expectedVariables?: string; expectedThemes?: string }): Promise<void> {
   return request<void>('ops', input, {
     kind: 'ops', timeoutMs: 30_000,
-    late: () => new Error('No se confirmó el guardado. Revisa el documento antes de reintentar.'),
-    lost: () => new Error('Se perdió la conexión antes de confirmar el guardado.'),
+    late: () => new UnknownSaveOutcome('No se confirmó el guardado. Revisa el documento antes de reintentar.'),
+    lost: () => new UnknownSaveOutcome('Se perdió la conexión antes de confirmar el guardado.'),
     offline: () => new Error('Sin conexión con el servidor Jav'),
   });
 }

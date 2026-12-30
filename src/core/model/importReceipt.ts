@@ -8,8 +8,8 @@ import { isNodeIdParam } from "./safe.ts";
  * (esquema + host[:puerto], sin usuario, ruta, query ni fragmento) e ids de capas acotados. Ningún texto de la
  * página, mensaje de error de la fuente, ruta local ni credencial. Nada del recibo se consulta por red.
  *
- * Documentos anteriores no lo tienen y no cambian. Una versión anterior de la app que lea un documento con
- * recibo lo descarta al validar (`repairDocument` quita claves desconocidas) y el resto se abre igual.
+ * Documentos anteriores no lo tienen y no cambian. Una versión de la app anterior a U10 rechaza abrir un documento
+ * con recibo: el esquema de nodo es estricto y su `repairDocument` no quita claves desconocidas.
  */
 
 export const IMPORT_RECEIPT_VERSION = 1;

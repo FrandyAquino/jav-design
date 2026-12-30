@@ -90,6 +90,7 @@ Text: text, fontSize, fontWeight, fontFamily, color, lineHeight (multiplicador),
 Texto: fontFamily (Google Fonts por nombre exacto, p. ej. "Playfair Display", o una fuente propia del documento), fontStyle "italic",
 textDecoration "underline"|"line-through", textTransform "uppercase"|"lowercase"|"capitalize", verticalAlign "top"|"middle"|"bottom"
 (con alto fijo), maxLines 1–20 (trunca con …), href "https://…" (texto o frame; se usa al exportar). Ancho automático: width/height "hug";
+Formato por tramos: textRuns [{start,end,bold?,italic?,href?}] en índices UTF-16 de text (ordenados, sin solapar, sin cortar emojis, máx. 256; false quita la marca del nodo). Cambiar text sin textRuns los remapea; un override con textRuns necesita su text ([] = sin formato).
 alto automático: width número o "fill" y height "hug"; fijo: los dos números. Busca fuentes con jav_list_fonts; guía: jav_get_guidelines("typography").
 Usa tokens de tipografía: fontSize "$jav.text.size.h2", fontWeight "$jav.text.weight.bold", lineHeight "$jav.text.leading.tight",
 letterSpacing "$jav.text.tracking.tight" (shadcn: "$text.size.h2", "$text.weight.semibold", "$text.leading.normal", "$text.tracking.h2").

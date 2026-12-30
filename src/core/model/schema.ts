@@ -27,6 +27,8 @@ import { disallowedSpeakerNotesKeys, MAX_SPEAKER_NOTES, SPEAKER_NOTES_CONTROL_ME
 import { ImportReceiptSchema, importReceiptPropProblem } from "./importReceipt.ts";
 import { devAnnotationProblem, devHandoffPropProblem, DEV_ANNOTATION_MAX } from './devHandoff.ts';
 import { DevRequirementsSchema, devRequirementsPropProblem } from './devRequirements.ts';
+import { TextRunsSchema, overrideTextRunsProblem, textRunsPropProblem } from './textRuns.ts';
+import { effectiveTextRunsProblem } from './textRunsEffective.ts';
 import { codeConnectProblem, codeConnectPropProblem, checkCodeConnect } from './codeConnect.ts';
 import { MAX_AXIS_VALUES, MAX_VARIANT_AXES, VARIANT_NAME_MAX } from "./componentVariants.ts";
 import { MAX_COMPONENT_PROPS, MAX_PROP_TEXT, MAX_SWAP_PREFERRED, PROP_ID, RESERVED_PROP_IDS, repairComponentModel } from "./componentProps.ts";
@@ -397,6 +399,7 @@ const visualPropsShape = {
   justify: z.enum(["start", "center", "end", "between", "around"]),
   wrap: z.boolean(),
   text: z.string(),
+  textRuns: TextRunsSchema,
   fontSize: num,
   fontWeight: num,
   fontFamily: z.string().refine(isSafeFont, "fontFamily inválido: solo letras, números, espacios, puntos, _ y -"),
@@ -673,7 +676,7 @@ function parseNode(raw: unknown, where: string, stored: boolean): NodeInput {
   if (children && type !== "frame" && type !== "group" && type !== "instance") {
     throw new JavValidationError(`${where}: solo los frames, los grupos y las instancias pueden tener children (tipo "${type}")`);
   }
-  const cropMask = cropMaskPropProblem(type, rest) ?? layoutGridProblem(type, rest) ?? notePropProblem(type, rest) ?? speakerNotesPropProblem(type, rest) ?? devHandoffPropProblem(type, rest) ?? slideTransitionProblem(type, rest) ?? importReceiptPropProblem(type, rest) ?? devRequirementsPropProblem(type, rest);
+  const cropMask = cropMaskPropProblem(type, rest) ?? layoutGridProblem(type, rest) ?? notePropProblem(type, rest) ?? speakerNotesPropProblem(type, rest) ?? devHandoffPropProblem(type, rest) ?? slideTransitionProblem(type, rest) ?? importReceiptPropProblem(type, rest) ?? devRequirementsPropProblem(type, rest) ?? textRunsPropProblem(type, rest);
   if (cropMask) throw new JavValidationError(`${where}: ${cropMask}`);
   const connectionError = codeConnectPropProblem(type, rest);
   if (connectionError) throw new JavValidationError(`${where}: ${connectionError}`);
@@ -1046,12 +1049,14 @@ export function repairDocument(raw: JavDocument | JavDocumentV1): string[] {
     if (devHandoffPropProblem(node.type, node)) dropKeys(target, ['devReady'], node.id);
     if (importReceiptPropProblem(node.type, node)) dropKeys(target, ['importReceipt'], node.id);
     if (devRequirementsPropProblem(node.type, node)) dropKeys(target, ['devRequirements'], node.id);
+    if (textRunsPropProblem(node.type, node)) dropKeys(target, ['textRuns'], node.id);
     if (node.codeConnect && (codeConnectPropProblem(node.type,node) || (!node.reusable && !node.variantSet) || node.variant)) dropKeys(target,['codeConnect'],node.id);
     if (slideTransitionProblem(node.type, node)) dropKeys(target, ["slideTransition"], node.id);
     repairNodeTheme(doc.themes, node, node.id, dropped);
     for (const [child, patch] of Object.entries(node.overrides ?? {})) {
       clean(patch, `${node.id}/${child}`);
       const childType = overrideTarget(typeOf, child);
+      if (overrideTextRunsProblem(childType ?? undefined, patch)) dropKeys(patch, ['textRuns'], `${node.id}/${child}`);
       const wrongKeys = childType && childType !== "group" ? disallowedVectorKeys(childType, patch) : [];
       dropKeys(patch, wrongKeys, `${node.id}/${child}`);
       const themeDropped = repairNodeTheme(doc.themes, patch, `${node.id}/${child}`, dropped);
@@ -1076,6 +1081,9 @@ export function repairDocument(raw: JavDocument | JavDocumentV1): string[] {
   });
   const motionRootIds = new Set(pages.flatMap(p => p.children.filter(n => n.type === "frame" && !n.note).map(n => n.id)));
   for (const p of pages) walk(p.children, n => { if (n.motion && !motionRootIds.has(n.id)) { delete n.motion; dropped.push(`${n.id}.motion`); } });
+  // U9: un texto RESUELTO de instancia por encima del tope (props/overrides que remapean un formato del componente) no
+  // se repara: arreglarlo exigiría tocar componentes compartidos o perder formato válido. `validateDocument` lo
+  // rechaza con un error preciso y el archivo queda intacto (decisión de la primera versión).
   return dropped;
 }
 
@@ -1334,7 +1342,7 @@ export function validateDocument(raw: unknown, where = "documento"): JavDocument
       const childType = overrideTarget(typeOf, child);
       const problem = childType && childType !== "group" ? vectorPropProblem(childType, withoutMask(patch)) : null;
       if (problem) throw new JavValidationError(`${path}.overrides.${child}: ${problem}`);
-      const cropMask = childType ? dataNodeProblem(childType, patch) ?? cropMaskPropProblem(childType, patch) : null;
+      const cropMask = (childType ? dataNodeProblem(childType, patch) ?? cropMaskPropProblem(childType, patch) : null) ?? overrideTextRunsProblem(childType ?? undefined, patch);
       if (cropMask) throw new JavValidationError(`${path}.overrides.${child}: ${cropMask}`);
     }
     children?.forEach((c, i) => check(c, `${path}.children[${i}]`));
@@ -1393,6 +1401,8 @@ export function validateDocument(raw: unknown, where = "documento"): JavDocument
   if (codeError) throw new JavValidationError(codeError);
   const connectionError = checkCodeConnect(doc);
   if (connectionError) throw new JavValidationError(connectionError);
+  const runsError = effectiveTextRunsProblem(doc);
+  if (runsError) throw new JavValidationError(runsError);
   return doc;
 }
 
