@@ -11,7 +11,8 @@ import type { JavDocument } from "../../../core/model/types.ts";
 export interface ReviewRoot {
   id: string;
   name: string;
-  state: "present" | "missing" | "removed";
+  /** `unknown`: el documento del encargo no está abierto; no se puede comprobar si sigue existiendo. */
+  state: "present" | "missing" | "removed" | "unknown";
   pageId?: string;
 }
 
@@ -49,7 +50,7 @@ function historicalReason(thread: ChatThread, cp: CheckpointInfo): string | null
   if (cp.state === "reverted") return "Ya deshiciste este encargo; la tarjeta muestra lo que hizo entonces.";
   if (!review) return "El servidor no envía el detalle de este encargo; abre el historial para compararlo.";
   if (review.restored) return "Encargo recuperado al reiniciar: sin raíces ni comprobaciones vigentes. No se relanza nada.";
-  if (review.laterCommits > 0) return "El documento cambió después de este encargo; compara una versión nueva en el historial.";
+  if (review.laterCommits > 0) return "El documento cambió después de este encargo; esta revisión ya no describe el estado actual.";
   return null;
 }
 
@@ -94,7 +95,7 @@ export function reviewModel(thread: ChatThread, cp: CheckpointInfo, ctx: ReviewC
     if (r.removed) return { id: r.id, name: r.id, state: "removed" };
     const at = sameDoc ? locate(ctx.doc!, r.id) : null;
     if (at && !at.parent) return { id: r.id, name: at.node.name || r.id, state: "present", pageId: at.page.id };
-    return { id: r.id, name: r.id, state: sameDoc ? "missing" : "present" };
+    return { id: r.id, name: r.id, state: sameDoc ? "missing" : "unknown" };
   });
   const open = thread.status === "running" || cp.state === "open";
   return {
@@ -108,3 +109,19 @@ export function reviewModel(thread: ChatThread, cp: CheckpointInfo, ctx: ReviewC
     canAccept: !historical && !open,
   };
 }
+
+/**
+ * Estado de la aceptación local frente al encargo actual. Una aceptación guardada deja de valer en cuanto la tarjeta
+ * es histórica (el documento cambió, se deshizo o se reinició): se muestra como anulada y solo se puede retirar.
+ */
+export type AcceptanceView = "none" | "accepted" | "invalidated";
+export function acceptanceView(stored: boolean, m: Pick<TaskReviewModel, "historical" | "canAccept">): AcceptanceView {
+  if (!stored) return "none";
+  return m.historical ? "invalidated" : "accepted";
+}
+
+/**
+ * Lo que ofrece hoy la comparación. No existe una instantánea previa por encargo (crearla sería almacenamiento nuevo):
+ * el botón abre el historial de versiones guardadas del documento y lo dice, sin prometer un antes/después del encargo.
+ */
+export const COMPARISON_NOTE = "No hay comparación antes/después de este encargo: el historial compara versiones guardadas del documento.";

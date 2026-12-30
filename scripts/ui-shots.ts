@@ -11906,7 +11906,7 @@ function states022(): Record<string, ShotState> {
         expect(state, stale, `la tarjeta no pasó a histórica: ${(await card()).text}`);
         const later = await card();
         expect(state, later.accept?.disabled === true, `aceptar debería desactivarse en histórico: ${JSON.stringify(later.accept)}`);
-        expect(state, later.text.includes("Comparar versión nueva"), "falta la comparación nueva en histórico");
+        expect(state, later.text.includes("No hay comparación antes/después de este encargo") && later.text.includes("Abrir historial del documento"), "la comparación debe declararse no disponible y el historial nombrarse como tal");
         await shotAs(p, `${state}-historica`);
         // El otro tema del chrome, con el botón real de la cabecera.
         const toggled = await p.eval<boolean>(`(() => { const b = document.querySelector('button[aria-label^="Cambiar a tema"]'); b?.click(); return !!b; })()`);
@@ -11983,33 +11983,43 @@ function states022(): Record<string, ShotState> {
         await p.wait(900);
         for (const k of ["contrastA", "contrastB"] as const) for (const c of log[k] as { label: string; ratio: number }[]) if (!c.label.endsWith("[desactivado]")) expect(state, c.ratio >= 4.5, `${k}: contraste ${c.ratio} < 4,5 en «${c.label}»`);
         // Escape dentro de la tarjeta y retorno del foco al botón que la abrió.
-        expect(state, await tabTo("Ver historial", true) || await tabTo("Ver historial"), "no vuelvo a la tarjeta por teclado");
+        expect(state, await tabTo("Abrir historial del documento", true) || await tabTo("Abrir historial del documento"), "no vuelvo a la tarjeta por teclado");
         await p.key("Escape", "Escape", 27);
         await p.wait(300);
         log.afterEscape = { open: await p.eval<boolean>(`!!document.querySelector("[data-jav-task-review]")`), active: await active() };
         expect(state, !(log.afterEscape as { open: boolean }).open, `Escape no cierra la revisión: ${JSON.stringify(log.afterEscape)}`);
-        // Cerrar con el propio botón: el foco se queda en él.
-        await p.eval(`[...document.querySelectorAll("button")].find((b) => /^(Revisar cambios|Cerrar revisión)$/.test(b.textContent.trim()))?.focus()`);
-        if (await p.eval<boolean>(`!!document.querySelector("[data-jav-task-review]")`)) { await press("Enter"); await p.wait(200); }
-        log.afterToggleClose = await active();
+        expect(state, (log.afterEscape as { active: { text: string } }).active.text === "Revisar cambios", `el foco no volvió a «Revisar cambios» tras Escape: ${JSON.stringify(log.afterEscape)}`);
+        const stillSelected = await p.eval<string[]>(`[...document.querySelectorAll('[data-layer-id][aria-selected="true"]')].map((e) => e.getAttribute("data-layer-id"))`);
+        expect(state, stillSelected.includes(CP_BASE), `Escape de la tarjeta bajó al editor y quitó la selección: ${JSON.stringify(stillSelected)}`);
+        // Aceptar ahora y comprobar que se anula al volverse histórica.
+        await p.eval(`[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Revisar cambios")?.focus()`);
         await press("Enter");
         await until022(p, `!!document.querySelector("[data-jav-task-review]")`, 3000);
+        expect(state, await tabTo("Aceptar cambios"), "Tab no llega a «Aceptar cambios» (2)");
+        await press("Enter");
+        await p.wait(200);
         // Raíz eliminada después: histórica, la fila dice «ya no existe» y no ofrece Inspeccionar.
         await rpcBatch([{ op: "delete", id: CP_B }]);
         await until022(p, `(document.querySelector("[data-jav-task-review]")?.textContent ?? "").includes("ya no existe")`, 6000);
         const rows = await p.eval<{ name: string; button: boolean }[]>(`[...document.querySelectorAll("[data-jav-task-review] li")].map((li) => ({ name: li.firstElementChild?.textContent ?? "", button: !!li.querySelector("button") }))`);
         log.removedRows = rows;
         expect(state, rows.some((r) => r.name === `${CP_B} · ya no existe` && !r.button), `raíz eliminada: ${JSON.stringify(rows)}`);
+        const voided = await p.eval<string>(`document.querySelector("[data-jav-task-review]")?.textContent ?? ""`);
+        expect(state, voided.includes("Tu aceptación anterior ya no vale") && voided.includes("Retirar aceptación anulada"), `la aceptación no se anuló al volverse histórica: ${voided}`);
         await shotAs(p, `${state}-raiz-eliminada`);
         // Otro documento: Inspeccionar e historial quedan desactivados con motivo; activarlos no navega.
         const home = (await rpc<{ document: { id: string } }>("getState", {})).document.id;
         const { id: other } = await rpc<{ id: string }>("createDocument", { name: "u5-otro" });
         await rpc("openDocument", { id: other });
         await until022(p, `[...document.querySelectorAll("[data-jav-task-review] button")].some((b) => b.textContent.trim() === "Inspeccionar" && b.getAttribute("aria-disabled") === "true")`, 8000);
-        const away = await p.eval<{ text: string; disabled: boolean; tip: string }[]>(`[...document.querySelectorAll("[data-jav-task-review] button")].map((b) => ({ text: b.textContent.trim(), disabled: b.getAttribute("aria-disabled") === "true", tip: b.getAttribute("data-tip") ?? "" }))`);
+        const away = await p.eval<{ text: string; disabled: boolean; tip: string; desc: string }[]>(`[...document.querySelectorAll("[data-jav-task-review] button")].map((b) => ({ text: b.textContent.trim(), disabled: b.getAttribute("aria-disabled") === "true", tip: b.getAttribute("data-tip") ?? "", desc: b.getAttribute("aria-description") ?? "" }))`);
+        const awayRows = await p.eval<string[]>(`[...document.querySelectorAll("[data-jav-task-review] li")].map((li) => li.firstElementChild?.textContent ?? "")`);
+        log.otherDocRows = awayRows;
+        expect(state, awayRows.length === 3 && awayRows.every((r) => r.endsWith(" · sin comprobar")), `filas con otro documento abierto: ${JSON.stringify(awayRows)}`);
+        expect(state, away.filter((b) => b.disabled).every((b) => b.desc && b.desc === b.tip), `motivos accesibles de los desactivados: ${JSON.stringify(away)}`);
         log.otherDoc = away;
         expect(state, away.filter((b) => b.text === "Inspeccionar").every((b) => b.disabled && b.tip.startsWith("Abre «")), `otro documento: ${JSON.stringify(away)}`);
-        expect(state, away.some((b) => /historial|versión nueva/.test(b.text) && b.disabled), `historial en otro documento: ${JSON.stringify(away)}`);
+        expect(state, away.some((b) => b.text === "Abrir historial del documento" && b.disabled), `historial en otro documento: ${JSON.stringify(away)}`);
         await p.eval(`[...document.querySelectorAll("[data-jav-task-review] button")].find((b) => b.textContent.trim() === "Inspeccionar")?.click()`);
         await p.wait(400);
         const stillOther = (await rpc<{ document: { id: string } }>("getState", {})).document.id;

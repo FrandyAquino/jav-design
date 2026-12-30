@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ChatThread, CheckpointInfo } from "../../../../src/core/agents/chat.ts";
 import type { JavDocument } from "../../../../src/core/model/types.ts";
-import { acceptanceKey, reviewModel } from "../../../../src/editor/features/agent/taskReviewModel.ts";
+import { acceptanceKey, acceptanceView, reviewModel } from "../../../../src/editor/features/agent/taskReviewModel.ts";
 
 const doc = {
   version: 2, name: "Landing",
@@ -83,8 +83,10 @@ test("checkpoint restaurado: histórico, sin raíces inventadas, sin relanzar", 
 test("deshecho, servidor antiguo, otro documento y raíz desaparecida", () => {
   assert.match(reviewModel(thread(), cp({ state: "reverted" }), ctx).historical ?? "", /deshiciste/);
   assert.match(reviewModel(thread(), cp({ review: undefined }), ctx).historical ?? "", /no envía/);
-  const away = reviewModel(thread(), cp(), { ...ctx, docId: "d2" });
+  const away = reviewModel(thread(), cp({ review: { roots: [{ id: "hero" }, { id: "x", removed: true }], laterCommits: 0, laterEdits: later } }), { ...ctx, docId: "d2" });
   assert.equal(away.canSelect, false);
+  // Con otro documento abierto no se afirma que la raíz exista: queda desconocida; la eliminada lo sigue diciendo.
+  assert.deepEqual(away.roots.map((r) => r.state), ["unknown", "removed"]);
   const gone = reviewModel(thread(), cp({ review: { roots: [{ id: "nada" }, { id: "x", removed: true }], laterCommits: 0, laterEdits: later } }), ctx);
   assert.deepEqual(gone.roots.map((r) => r.state), ["missing", "removed"]);
 });
@@ -96,4 +98,19 @@ test("un encargo abierto o trabajando no se puede aceptar", () => {
 
 test("clave de aceptación ligada al punto, documento e hilo exactos", () => {
   assert.equal(acceptanceKey("t1", cp()), "jav.taskReview.v1:t1:d1:c1");
+});
+
+test("la aceptación local se anula cuando el encargo deja de estar vigente", () => {
+  const vigente = reviewModel(thread(), cp(), ctx);
+  assert.equal(acceptanceView(false, vigente), "none");
+  assert.equal(acceptanceView(true, vigente), "accepted");
+  const despues = reviewModel(thread(), cp({ review: { roots: [{ id: "hero" }], laterCommits: 1, laterEdits: later } }), ctx);
+  assert.equal(acceptanceView(true, despues), "invalidated");
+  assert.equal(acceptanceView(true, reviewModel(thread(), cp({ state: "reverted" }), ctx)), "invalidated");
+  assert.equal(acceptanceView(true, reviewModel(thread(), cp({ review: { roots: [], laterCommits: 0, laterEdits: later, restored: true } }), ctx)), "invalidated");
+});
+
+test("la aceptación es de un encargo exacto: otro punto, hilo o documento no la comparte", () => {
+  const keys = new Set([acceptanceKey("t1", cp()), acceptanceKey("t2", cp()), acceptanceKey("t1", cp({ id: "c2" })), acceptanceKey("t1", cp({ docId: "d2" }))]);
+  assert.equal(keys.size, 4);
 });

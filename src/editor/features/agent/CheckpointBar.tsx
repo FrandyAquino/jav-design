@@ -1,5 +1,5 @@
 import { Check, RotateCcw } from "lucide-react";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import type { ChatThread, CheckpointInfo } from "../../../core/agents/chat.ts";
 import { locate } from "../../../core/model/tree.ts";
 import { redo, revertCheckpoint, showError } from "../../services/net.ts";
@@ -38,6 +38,9 @@ export function CheckpointBar({ thread, checkpoint, animate = false }: { thread:
   const connected = useEditor((s) => s.connected);
   const [pending, setPending] = useState(false);
   const [reviewing, setReviewing] = useState(false);
+  const reviewButton = useRef<HTMLButtonElement>(null);
+  // Escape en la tarjeta: se cierra y el foco vuelve al botón que la abrió.
+  const closeReview = () => { setReviewing(false); reviewButton.current?.focus(); };
   const [conflicts, setConflicts] = useState<ConflictInfo[] | null>(() => conflictsById.get(checkpoint.id) ?? null);
 
   const block = revertBlock(thread, checkpoint, { running: thread.status === "running", activeDocId, connected, pending });
@@ -45,13 +48,13 @@ export function CheckpointBar({ thread, checkpoint, animate = false }: { thread:
   const box = `mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-line px-3 py-2 text-[11.5px] text-muted ${animate ? "animate-fade-in motion-reduce:animate-none" : ""}`;
 
   const reviewToggle = (
-    <button type="button" aria-expanded={reviewing} onClick={() => setReviewing((v) => !v)} className="h-7 shrink-0 rounded-md px-2.5 text-[11.5px] font-medium text-muted-hi transition-colors duration-150 hover:bg-field motion-reduce:transition-none">
+    <button ref={reviewButton} type="button" aria-expanded={reviewing} onClick={() => setReviewing((v) => !v)} className="h-7 shrink-0 rounded-md px-2.5 text-[11.5px] font-medium text-muted-hi transition-colors duration-150 hover:bg-field motion-reduce:transition-none">
       {reviewing ? "Cerrar revisión" : "Revisar cambios"}
     </button>
   );
   const review = reviewing && (
     <Suspense fallback={<p role="status" className="px-3 py-2 text-[11.5px] text-muted">Cargando revisión…</p>}>
-      <TaskReview thread={thread} checkpoint={checkpoint} />
+      <TaskReview thread={thread} checkpoint={checkpoint} onClose={closeReview} />
     </Suspense>
   );
 
