@@ -1,4 +1,5 @@
 import { EDITOR_CONTEXT, type EditorContextScope } from "../collaboration/context.ts";
+import { withActor } from "./activityActor.ts";
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { mkdir } from "node:fs/promises";
@@ -1081,12 +1082,13 @@ export class AgentRunner extends EventEmitter {
       return;
     }
     // Sin ELECTRON_RUN_AS_NODE (lo hereda el servidor dentro de la app de escritorio) ni claves de assets (D6).
-    const proc = spawn(command.command, command.args, {
+    // El proceso y sus callbacks son trabajo del agente aunque lo lance un mensaje de la persona.
+    const proc = withActor("agent", () => spawn(command.command, command.args, {
       cwd: this.workdir,
       env: agentProcessEnv(process.env, deliveryToken, diagnosticToken),
       ...processGroupOptions(process.platform),
       stdio: ["pipe", "pipe", "pipe"],
-    });
+    }));
     const current = (): boolean => this.procs.get(thread.id) === control;
     const control = superviseProcess(proc, {
       current,

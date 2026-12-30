@@ -1,3 +1,4 @@
+import { isAgentActivity } from "../../core/agents/activityActor.ts";
 import { receiveDocNotice } from "../state/docNotice.ts";
 import { applyThreadDelta, reconcileThreadSnapshot, type ThreadDelta } from "../../core/agents/threadDelta.ts";
 import type { TeamWsRequest, TeamResponse, TeamStateEvent } from '../../core/agents/teamProtocol.ts';
@@ -24,7 +25,7 @@ import { historyChanged, setHistoryTransport, type HistoryRequest } from "../sta
 import { setShareTransport, type ShareRequest } from "../state/share.ts";
 import { handleApiProvidersReply, setApiProvidersTransport } from "../state/apiProviders.ts";
 import type { LaunchSpec } from "../../core/agents/group.ts";
-import { EDITOR_SIGNATURE, EXTERNAL_SIGNATURE } from "../../core/agents/signature.ts";
+import { EXTERNAL_SIGNATURE } from "../../core/agents/signature.ts";
 import type { PickAction } from "../../core/agents/variants.ts";
 import { isAttachmentSource, type AgentProvider, type AgentRole, type AttachmentSource, type AttachmentType, type ChatAttachment, type ChatThread, type ProviderInfo } from "../../core/agents/chat.ts";
 import type { SkillError, SkillInfo } from "../../core/agents/skills.ts";
@@ -1506,7 +1507,8 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       return;
     case "activity": {
       const flash = Object.fromEntries(Object.entries(state.flash).filter(([, f]) => f.until > Date.now()));
-      if (msg.entry.agent !== EDITOR_SIGNATURE) {
+      // La firma visible no decide nada: solo el actor tipado del servidor anuncia un agente.
+      if (isAgentActivity(msg.entry)) {
         const until = Date.now() + 2600;
         for (const id of msg.entry.nodeIds) flash[id] = { agent: msg.entry.agent, until };
       }

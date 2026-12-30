@@ -1,5 +1,5 @@
 import { useDrawing } from "../../state/drawing.ts";
-import { EDITOR_SIGNATURE } from "../../../core/agents/signature.ts";
+import { isAgentActivity } from "../../../core/agents/activityActor.ts";
 import { Bot, Brush, Globe, ChartColumn, Check, ChevronUp, Circle, Hash, Hand, MousePointer2, MoveUpRight, Pencil, PenTool, Pentagon, Plus, Pointer, Ruler, Scaling, ScanEye, Slash, Square, Star, StickyNote, Table2, Type, ZoomIn, type LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ROLES } from "../../../core/agents/chat.ts";
@@ -128,7 +128,7 @@ function InsertGroup() {
 /** Status subscriptions stay in this control, without rerendering every drawing tool during streaming. */
 function AgentGroup() {
   const follow = useEditor(s => s.follow);
-  const last = useEditor(s => s.activity.findLast(activity => activity.agent !== EDITOR_SIGNATURE));
+  const last = useEditor(s => s.activity.findLast(isAgentActivity));
   const role = useEditor(s => runningRole(s.threads));
   const lastAt = last?.at;
   const [fresh, setFresh] = useState(false);

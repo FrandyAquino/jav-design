@@ -42,6 +42,7 @@ import { handleApiProviderMessage } from "../agents/api/editorMessages.ts";
 import type { ProfileStore } from "../agents/api/profileStore.ts";
 import type { DocStore } from "../storage/documents.ts";
 import type { EditorHub } from "./hub.ts";
+import { withActor } from "../agents/activityActor.ts";
 
 export type EditorMessage =
   | {type:"screenshot:stage";reqId:number;stage:string}
@@ -672,7 +673,12 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
     return state;
   }
 
-  return async function handle(ws: WebSocket, msg: EditorMessage) {
+  // Lo que llega por este socket lo hace la persona: actor fijado al recibir el mensaje, no por nombre ni firma.
+  return function handle(ws: WebSocket, msg: EditorMessage) {
+    return withActor("human", () => handleMessage(ws, msg));
+  };
+
+  async function handleMessage(ws: WebSocket, msg: EditorMessage) {
     if (msg.type === "doc:confirm") {
       const ref = refOf(msg.ref);
       try {
@@ -694,7 +700,7 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
     const work = dispatch(ws, msg, state).catch(err => { state.failed = true; throw err; });
     state.pending.add(work);
     try { return await work; } finally { state.pending.delete(work); }
-  };
+  }
 
   async function dispatch(ws: WebSocket, msg: Exclude<EditorMessage, { type: "doc:confirm" }>, edits?: Edits) {
     const rejected = () => { if (edits) edits.failed = true; };
