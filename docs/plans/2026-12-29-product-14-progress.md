@@ -194,3 +194,9 @@ U1 revisión994342f: tres defectos en documentos validados: colector activo en p
 U3 revisión2ca1c353 sin bloqueadores concretos,40focalizadas pasan; incertidumbre transporte solo simulada se declara. Suite final exacta iniciada checkout limpio/fijo en `/tmp/jav-product-14-u3-release-full.log`, sesión36197; no liberar hasta recoger resultado. PR30 actualizado, CI pendiente.
 
 U10 c07956e623eaef6b0fe3d71e408dbb407caccddc: autor corrige remapeo paste con idmap y lectura/error/busy/finally, añade Space/fallolectura/targetborrado y exportesidénticos sinmetadata. 1867focalizadas/cero omisiones/gates/browser, gzip667733. Nueva revisión independiente en curso; no suite aún.
+
+Navegador integrado U5 en7707e54c: sesión59114 salida0,2estados checkpoint/refresco, sin errors/failures en `/tmp/jav-product-14-post-u5-shots/report.json`; captura refresco inspeccionada por padre. U10 revisiónc07956e sin bloqueadores,19focalizadas pasan; evidencia/confirmación/alcance/deshacer/export revisados, no browsernuevo. PR32 actualizado, suite en cola trasU3.
+
+U6 bb1c63aff8ef111c8a0f869bf0c40a52a5e7f0fe adopta solución conservadora aprobada: todas las superficies del preview usan system-ui/sans-serif bajo CSS temporal exclusivo, y texto/linebreak/overflow tipográfico se declaran aproximados/fidelidaddesconocida. Elimina heurística glifos; conserva layout/modos/contraste soportado/cajas fijas. Autor39focalizadas/gates/browserredgreen sinrequests ni cambiosfontloaded, gzip666341. Nueva revisión verifica alcance/lifecycle de regla antesmontaje/despuésfinreal y transparencia de medición.
+
+U1 8746e6e31339f20c7ff908ad15f694ea860fac7e limita colector a emisiónreal y proyecciónresponsive seleccionada, observa fuentesinválidas resueltas para placeholder/avisos; autor470focalizadas/gates/consumer/browser, gzip666882. Nueva revisión completa con fixturesvalidados, no suite todavía.
