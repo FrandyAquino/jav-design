@@ -7,7 +7,12 @@ export interface DeliveryVerification {
   roots: { docId: string; rootId: string; revision: string; captured: boolean; audited: boolean; removed?: true }[];
   /** La auditoría puede abarcar varias raíces; no atribuye sus incidencias a cada una. */
   hasObjectiveDefects?: true;
+  /** La entrega superó el límite de raíces verificables: `roots` es parcial y nunca acredita completitud. */
+  scopeIncomplete?: true;
 }
+
+/** Tope de raíces que publica la evidencia; una lista que lo alcanza sin `verified` se trata como parcial. */
+export const MAX_DELIVERY_ROOTS = 256;
 
 /** Solo metadatos acotados; no contiene prompts, resultados de herramientas ni valores del documento. */
 export interface TurnDiagnostic {

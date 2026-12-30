@@ -11873,6 +11873,233 @@ function states022(): Record<string, ShotState> {
         await p.wait(300);
       },
     },
+    "agent-checkpoint-review": {
+      about: "U5 · «Revisar cambios» del encargo E2E: 3 raíces confirmadas, sin comprobaciones atribuidas, aceptar explícito; un commit posterior ajeno la vuelve histórica y desactiva aceptar",
+      run: async (p) => {
+        const state = "agent-checkpoint-review";
+        expect(state, !!cpThread, "falta el encargo de agent-checkpoint (ejecuta ese estado antes)");
+        if (!cpThread) return;
+        await p.tab("Agente");
+        await p.clickText("Revisar cambios");
+        const ready = await until022(p, `!!document.querySelector("[data-jav-task-review]")`, 6000);
+        expect(state, ready, "no se abrió la tarjeta de revisión (módulo diferido)");
+        const card = () => p.eval<{ text: string; roots: string[]; accept: { pressed: string | null; disabled: boolean } | null }>(`(() => {
+          const c = document.querySelector("[data-jav-task-review]");
+          const accept = [...(c?.querySelectorAll("button") ?? [])].find((b) => b.hasAttribute("aria-pressed"));
+          return { text: c?.textContent ?? "", roots: [...(c?.querySelectorAll("ul:not([data-jav-task-changes]) > li") ?? [])].map((li) => li.firstElementChild?.textContent ?? ""),
+            accept: accept ? { pressed: accept.getAttribute("aria-pressed"), disabled: accept.getAttribute("aria-disabled") === "true" } : null };
+        })()`);
+        const first = await card();
+        expect(state, ["Tarjeta base", "Insignia nueva", "Insignia oferta"].every((n) => first.roots.includes(n)) && first.roots.length === 3, `raíces de la revisión: ${JSON.stringify(first.roots)}`);
+        // Sin Crítico ni capturas: el servidor deja la entrega sin comprobar y la tarjeta lo dice (nunca «actual»).
+        expect(state, first.text.includes("Faltan comprobaciones. Capturas: 0 de 3 · Auditorías: 0 de 3"), `la revisión no debe inventar evidencia: ${first.text}`);
+        expect(state, first.accept?.disabled === false && first.accept.pressed === "false", `aceptar: ${JSON.stringify(first.accept)}`);
+        // Resumen sin valores por agent:review y captura del estado actual por la ruta de captura del editor.
+        const listed = await until022(p, `document.querySelectorAll("[data-jav-task-changes] li").length === 3`, 6000);
+        const changes = await p.eval<string[]>(`[...document.querySelectorAll("[data-jav-task-changes] li")].map((li) => li.textContent)`);
+        expect(state, listed && changes.includes("Tarjeta base · modificada: fill") && changes.includes("Insignia nueva · añadida") && changes.includes("Insignia oferta · añadida"), `capas y propiedades: ${JSON.stringify(changes)}`);
+        expect(state, !changes.some((c) => /#|2563eb/i.test(c)), `el resumen no debe llevar valores: ${JSON.stringify(changes)}`);
+        expect(state, (await card()).text.includes("No hay imagen de antes del encargo"), "falta el aviso de que no hay imagen anterior");
+        await p.clickText("Capturar ahora «Tarjeta base»");
+        const captured = await until022(p, `!!document.querySelector("[data-jav-task-capture] img")?.naturalWidth`, 15000);
+        const caption = await p.eval<string>(`document.querySelector("[data-jav-task-capture] figcaption")?.textContent ?? ""`);
+        expect(state, captured && caption.startsWith("Captura actual de «Tarjeta base» · estado actual"), `captura actual: ${caption}`);
+        await p.clickText("Aceptar cambios");
+        await p.wait(200);
+        expect(state, (await card()).accept?.pressed === "true", "aceptar no quedó marcado");
+        await p.clickText("Aceptado · Quitar");
+        await p.wait(200);
+        await shotAs(p, `${state}-vigente`);
+        // Carreras de la captura actual: cerrar en vuelo no deja imagen ni error; un commit durante la captura la
+        // deja marcada como desactualizada al terminar.
+        await p.clickText("Capturar ahora «Insignia nueva»");
+        await p.eval(`document.querySelector("[data-jav-task-capture] button")?.focus()`);
+        await p.key("Escape", "Escape", 27);
+        await p.wait(300);
+        await p.clickText("Revisar cambios");
+        await until022(p, `!!document.querySelector("[data-jav-task-capture]")`, 6000);
+        await p.wait(1500);
+        const afterCancel = await p.eval<{ img: boolean; alert: string }>(`({ img: !!document.querySelector("[data-jav-task-capture] img"), alert: document.querySelector("[data-jav-task-capture] [role=alert]")?.textContent ?? "" })`);
+        expect(state, !afterCancel.img && !afterCancel.alert, `cerrar durante la captura dejó imagen o error: ${JSON.stringify(afterCancel)}`);
+        await p.clickText("Capturar ahora «Insignia nueva»");
+        await rpcBatch([{ op: "insert", node: { id: "u5-carrera", type: "frame", name: "Carrera", x: 0, y: -5400, width: 20, height: 20, children: [] } }]);
+        const raced = await until022(p, `!!document.querySelector("[data-jav-task-capture] figcaption")`, 15000);
+        const racedCaption = await p.eval<string>(`document.querySelector("[data-jav-task-capture] figcaption")?.textContent ?? ""`);
+        expect(state, raced && racedCaption.includes("desactualizada"), `captura con commit en vuelo: ${racedCaption}`);
+        await rpcBatch([{ op: "delete", id: "u5-carrera" }]);
+        // Un commit ajeno al encargo (otra raíz) vuelve histórica la tarjeta; no toca sus unidades, así que deshacer sigue limpio.
+        await rpcBatch([{ op: "insert", node: { id: "u5-ajena", type: "frame", name: "Ajena", x: 0, y: -5600, width: 40, height: 40, children: [] } }]);
+        await rpcBatch([{ op: "delete", id: "u5-ajena" }]);
+        const stale = await until022(p, `(document.querySelector("[data-jav-task-review]")?.textContent ?? "").includes("El documento cambió después")`, 6000);
+        expect(state, stale, `la tarjeta no pasó a histórica: ${(await card()).text}`);
+        const later = await card();
+        expect(state, later.accept?.disabled === true, `aceptar debería desactivarse en histórico: ${JSON.stringify(later.accept)}`);
+        const staleCaption = await p.eval<string>(`document.querySelector("[data-jav-task-capture] figcaption")?.textContent ?? ""`);
+        expect(state, staleCaption.includes("desactualizada"), `la captura actual no se marcó desactualizada: ${staleCaption}`);
+        expect(state, later.text.includes("No hay comparación antes/después de este encargo") && later.text.includes("Abrir historial del documento"), "la comparación debe declararse no disponible y el historial nombrarse como tal");
+        await shotAs(p, `${state}-historica`);
+        // El otro tema del chrome, con el botón real de la cabecera.
+        const toggled = await p.eval<boolean>(`(() => { const b = document.querySelector('button[aria-label^="Cambiar a tema"]'); b?.click(); return !!b; })()`);
+        expect(state, toggled, "no encontré el botón de tema");
+        await p.wait(900);
+        await shotAs(p, `${state}-historica-otro-tema`);
+        await p.eval(`document.querySelector('button[aria-label^="Cambiar a tema"]')?.click()`);
+        await p.wait(900);
+      },
+    },
+    "agent-checkpoint-review-keys": {
+      about: "U5 · QA de teclado de «Revisar cambios» sobre el encargo E2E: abrir, Inspeccionar una raíz real, aceptar/quitar, Escape y foco, contraste medido, raíz eliminada y otro documento",
+      run: async (p) => {
+        const state = "agent-checkpoint-review-keys";
+        expect(state, !!cpThread, "falta el encargo de agent-checkpoint (ejecuta ese estado antes)");
+        if (!cpThread) return;
+        await p.tab("Agente");
+        const active = () => p.eval<{ text: string; inCard: boolean; tag: string }>(`(() => { const a = document.activeElement; return { text: (a?.textContent ?? "").trim(), inCard: !!a?.closest("[data-jav-task-review]"), tag: a?.tagName ?? "" }; })()`);
+        const tabTo = async (label: string, back = false) => {
+          for (let i = 0; i < 80; i++) {
+            if ((await active()).text === label) return true;
+            if (back) await p.keyMod("Tab", "Tab", 9, 8); else await p.key("Tab", "Tab", 9);
+          }
+          return false;
+        };
+        // Tecla real con su texto: sin `text`, CDP no activa botones con Enter/Espacio.
+        const press = async (key: "Enter" | " ") => {
+          const ev = key === "Enter" ? { key, code: "Enter", windowsVirtualKeyCode: 13, text: "\r" } : { key, code: "Space", windowsVirtualKeyCode: 32, text: " " };
+          await p.send("Input.dispatchKeyEvent", { type: "keyDown", ...ev });
+          await p.send("Input.dispatchKeyEvent", { type: "keyUp", ...ev });
+          await p.wait(150);
+        };
+        const log: Record<string, unknown> = {};
+        // Punto de partida de teclado: el botón de deshacer de la barra (sin ratón después).
+        await p.eval(`[...document.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith("Deshacer lo que hizo"))?.focus()`);
+        expect(state, await tabTo("Revisar cambios"), "Tab no llega a «Revisar cambios»");
+        await press("Enter");
+        const opened = await until022(p, `!!document.querySelector("[data-jav-task-review]")`, 6000);
+        expect(state, opened, "Enter no abrió la revisión");
+        log.afterOpen = await active();
+        expect(state, await tabTo("Inspeccionar"), "Tab no llega a «Inspeccionar»");
+        await press("Enter");
+        await p.wait(500);
+        const sel = await p.eval<string[]>(`[...document.querySelectorAll('[data-layer-id][aria-selected="true"]')].map((e) => e.getAttribute("data-layer-id"))`);
+        log.selection = sel;
+        expect(state, sel.length === 1 && sel[0] === CP_BASE, `Inspeccionar no seleccionó la raíz real: ${JSON.stringify(sel)}`);
+        log.afterInspect = await active();
+        expect(state, (await active()).inCard, `el foco salió de la tarjeta tras Inspeccionar: ${JSON.stringify(log.afterInspect)}`);
+        expect(state, await tabTo("Aceptar cambios"), "Tab no llega a «Aceptar cambios»");
+        await press("Enter");
+        await p.wait(200);
+        log.afterAccept = await active();
+        expect(state, (await active()).text === "Aceptado · Quitar", `aceptar por teclado: ${JSON.stringify(log.afterAccept)}`);
+        await press(" ");
+        await p.wait(200);
+        expect(state, (await active()).text === "Aceptar cambios", `quitar por teclado: ${JSON.stringify(await active())}`);
+        // Contraste medido (texto nuevo y botones) contra el fondo efectivo, en ambos temas.
+        const contrast = () => p.eval<{ label: string; ratio: number }[]>(`(() => {
+          const cv = document.createElement("canvas"); cv.width = cv.height = 1; const cx = cv.getContext("2d", { willReadFrequently: true });
+          const rgba = (c) => { cx.clearRect(0, 0, 1, 1); cx.fillStyle = "#000"; cx.fillStyle = c; cx.fillRect(0, 0, 1, 1); const d = cx.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
+          const bgOf = (el) => { const layers = []; for (let e = el; e; e = e.parentElement) { const c = rgba(getComputedStyle(e).backgroundColor); if (c[3] > 0) { layers.push(c); if (c[3] >= 1) break; } } let out = [255, 255, 255]; for (const c of layers.reverse()) out = out.map((v, i) => v * (1 - c[3]) + c[i] * c[3]); return out; };
+          const lum = (c) => { const [r, g, b] = c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+          const els = [...document.querySelectorAll("[data-jav-task-review] p, [data-jav-task-review] ul:not([data-jav-task-changes]) > li > span, [data-jav-task-review] button")];
+          const toggle = [...document.querySelectorAll("button")].find((b) => /^(Revisar cambios|Cerrar revisión)$/.test(b.textContent.trim())); if (toggle) els.push(toggle);
+          return els.map((el) => { const bg = bgOf(el); const f = rgba(getComputedStyle(el).color); const op = Number(getComputedStyle(el).opacity) * (el.closest('[aria-disabled="true"]') ? 1 : 1); const fg = bg.map((v, i) => v * (1 - f[3] * op) + f[i] * f[3] * op); const [a, b] = [lum(fg), lum(bg)].sort((x, y) => y - x); return { label: el.textContent.trim().slice(0, 40) + (el.getAttribute("aria-disabled") === "true" ? " [desactivado]" : ""), ratio: Math.round(((a + 0.05) / (b + 0.05)) * 100) / 100 }; });
+        })()`);
+        log.contrastA = await contrast();
+        await shotAs(p, `${state}-tema-a`);
+        await p.eval(`document.querySelector('button[aria-label^="Cambiar a tema"]')?.click()`);
+        await p.wait(900);
+        log.contrastB = await contrast();
+        await shotAs(p, `${state}-tema-b`);
+        await p.eval(`document.querySelector('button[aria-label^="Cambiar a tema"]')?.click()`);
+        await p.wait(900);
+        for (const k of ["contrastA", "contrastB"] as const) for (const c of log[k] as { label: string; ratio: number }[]) if (!c.label.endsWith("[desactivado]")) expect(state, c.ratio >= 4.5, `${k}: contraste ${c.ratio} < 4,5 en «${c.label}»`);
+        // Escape dentro de la tarjeta y retorno del foco al botón que la abrió.
+        expect(state, await tabTo("Abrir historial del documento", true) || await tabTo("Abrir historial del documento"), "no vuelvo a la tarjeta por teclado");
+        await p.key("Escape", "Escape", 27);
+        await p.wait(300);
+        log.afterEscape = { open: await p.eval<boolean>(`!!document.querySelector("[data-jav-task-review]")`), active: await active() };
+        expect(state, !(log.afterEscape as { open: boolean }).open, `Escape no cierra la revisión: ${JSON.stringify(log.afterEscape)}`);
+        expect(state, (log.afterEscape as { active: { text: string } }).active.text === "Revisar cambios", `el foco no volvió a «Revisar cambios» tras Escape: ${JSON.stringify(log.afterEscape)}`);
+        const stillSelected = await p.eval<string[]>(`[...document.querySelectorAll('[data-layer-id][aria-selected="true"]')].map((e) => e.getAttribute("data-layer-id"))`);
+        expect(state, stillSelected.includes(CP_BASE), `Escape de la tarjeta bajó al editor y quitó la selección: ${JSON.stringify(stillSelected)}`);
+        // Aceptar ahora y comprobar que se anula al volverse histórica.
+        await p.eval(`[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Revisar cambios")?.focus()`);
+        await press("Enter");
+        await until022(p, `!!document.querySelector("[data-jav-task-review]")`, 3000);
+        expect(state, await tabTo("Aceptar cambios"), "Tab no llega a «Aceptar cambios» (2)");
+        await press("Enter");
+        await p.wait(200);
+        // Raíz eliminada después: histórica, la fila dice «ya no existe» y no ofrece Inspeccionar.
+        await rpcBatch([{ op: "delete", id: CP_B }]);
+        await until022(p, `(document.querySelector("[data-jav-task-review]")?.textContent ?? "").includes("ya no existe")`, 6000);
+        const rows = await p.eval<{ name: string; button: boolean }[]>(`[...document.querySelectorAll("[data-jav-task-review] ul:not([data-jav-task-changes]) > li")].map((li) => ({ name: li.firstElementChild?.textContent ?? "", button: !!li.querySelector("button") }))`);
+        log.removedRows = rows;
+        expect(state, rows.some((r) => r.name === `${CP_B} · ya no existe` && !r.button), `raíz eliminada: ${JSON.stringify(rows)}`);
+        const voided = await p.eval<string>(`document.querySelector("[data-jav-task-review]")?.textContent ?? ""`);
+        expect(state, voided.includes("Tu aceptación anterior ya no vale") && voided.includes("Retirar aceptación anulada"), `la aceptación no se anuló al volverse histórica: ${voided}`);
+        await shotAs(p, `${state}-raiz-eliminada`);
+        // Otro documento: Inspeccionar e historial quedan desactivados con motivo; activarlos no navega.
+        const home = (await rpc<{ document: { id: string } }>("getState", {})).document.id;
+        const { id: other } = await rpc<{ id: string }>("createDocument", { name: "u5-otro" });
+        await rpc("openDocument", { id: other });
+        await until022(p, `[...document.querySelectorAll("[data-jav-task-review] button")].some((b) => b.textContent.trim() === "Inspeccionar" && b.getAttribute("aria-disabled") === "true")`, 8000);
+        const away = await p.eval<{ text: string; disabled: boolean; tip: string; desc: string }[]>(`[...document.querySelectorAll("[data-jav-task-review] button")].map((b) => ({ text: b.textContent.trim(), disabled: b.getAttribute("aria-disabled") === "true", tip: b.getAttribute("data-tip") ?? "", desc: b.getAttribute("aria-description") ?? "" }))`);
+        const awayRows = await p.eval<string[]>(`[...document.querySelectorAll("[data-jav-task-review] ul:not([data-jav-task-changes]) > li")].map((li) => li.firstElementChild?.textContent ?? "")`);
+        log.otherDocRows = awayRows;
+        expect(state, awayRows.length === 3 && awayRows.every((r) => r.endsWith(" · sin comprobar")), `filas con otro documento abierto: ${JSON.stringify(awayRows)}`);
+        expect(state, away.filter((b) => b.disabled).every((b) => b.desc && b.desc === b.tip), `motivos accesibles de los desactivados: ${JSON.stringify(away)}`);
+        log.otherDoc = away;
+        expect(state, away.filter((b) => b.text === "Inspeccionar").every((b) => b.disabled && b.tip.startsWith("Abre «")), `otro documento: ${JSON.stringify(away)}`);
+        expect(state, away.some((b) => b.text === "Abrir historial del documento" && b.disabled), `historial en otro documento: ${JSON.stringify(away)}`);
+        await p.eval(`[...document.querySelectorAll("[data-jav-task-review] button")].find((b) => b.textContent.trim() === "Inspeccionar")?.click()`);
+        await p.wait(400);
+        const stillOther = (await rpc<{ document: { id: string } }>("getState", {})).document.id;
+        expect(state, stillOther === other, "Inspeccionar en otro documento cambió de documento");
+        await shotAs(p, `${state}-otro-documento`);
+        await rpc("openDocument", { id: home });
+        await p.wait(800);
+        writeFileSync(join(OUT, `${state}.json`), JSON.stringify(log, null, 2));
+      },
+    },
+    "agent-checkpoint-review-refresh": {
+      about: "U5 · La tarjeta de un encargo terminado sigue abierta mientras otro encargo y la persona editan sus capas: el resumen se vuelve a pedir, marca la interferencia por fila y Aceptar nunca usa un resumen viejo",
+      run: async (p) => {
+        const state = "agent-checkpoint-review-refresh";
+        expect(state, !!cpThread, "falta el encargo de agent-checkpoint (ejecuta ese estado antes)");
+        if (!cpThread) return;
+        await p.tab("Agente");
+        await p.clickText("Revisar cambios");
+        expect(state, await until022(p, `document.querySelectorAll("[data-jav-task-changes] li").length === 3`, 8000), "no llegó el primer resumen");
+        const rows = () => p.eval<string[]>(`[...document.querySelectorAll("[data-jav-task-changes] li")].map((li) => li.textContent)`);
+        const acceptState = () => p.eval<{ text: string; disabled: boolean; desc: string }>(`(() => { const b = [...document.querySelectorAll("[data-jav-task-review] button")].find((x) => x.hasAttribute("aria-pressed")); return { text: b?.textContent ?? "", disabled: b?.getAttribute("aria-disabled") === "true", desc: b?.getAttribute("aria-description") ?? "" }; })()`);
+        expect(state, !(await acceptState()).disabled, `Aceptar debería estar disponible con el resumen vigente: ${JSON.stringify(await acceptState())}`);
+        await p.clickText("Aceptar cambios");
+        await p.wait(200);
+        expect(state, (await acceptState()).text === "Aceptado · Quitar", "no se aceptó");
+
+        // Carrera: la persona («Tú») cambia una capa del encargo; el resumen se vuelve a pedir y la fila lo marca.
+        let mark = await receivedMark(p);
+        const human = await fetch(`http://127.0.0.1:${PORT}/api/rpc`, { method: "POST", headers: { "content-type": "application/json", "x-jav-client": "ui-shots" }, body: JSON.stringify({ method: "batch", params: { ops: [{ op: "update", id: CP_B, props: { width: 190 } }], agent: "Tú" } }) });
+        expect(state, ((await human.json()) as { ok: boolean }).ok, "no pude editar como «Tú»");
+        expect(state, !!(await waitReceived(p, "agent:reviewed", 8000, mark)), "el resumen no se volvió a pedir tras la edición humana");
+        expect(state, await until022(p, `[...document.querySelectorAll("[data-jav-task-changes] li")].some((li) => li.textContent === "Insignia oferta · añadida · cambiada después por otra firma")`, 8000), `la fila no marcó la interferencia: ${JSON.stringify(await rows())}`);
+        const afterHuman = await acceptState();
+        expect(state, afterHuman.text === "Retirar aceptación anulada", `la aceptación con el resumen anterior debía anularse: ${JSON.stringify(afterHuman)}`);
+
+        // Otro encargo del mismo agente toca una capa del primero con la tarjeta abierta: también se vuelve a pedir.
+        mark = await receivedMark(p);
+        control022({ sleep: 1, gap: 300, batches: [[{ op: "update", id: CP_A, props: { width: 200 } }]], reply: "Ensanché la insignia." });
+        await send020(p, "Ensancha la insignia nueva");
+        const finished = await until022(p, `document.querySelectorAll("svg.lucide-rotate-ccw").length >= 2`, 30000);
+        control022(null);
+        expect(state, finished, "el segundo encargo no terminó con su barra");
+        expect(state, await until022(p, `(window.__javReceived ?? []).slice(${mark}).filter((m) => m.type === "agent:reviewed").length >= 1`, 8000), "el resumen no se volvió a pedir tras el segundo encargo");
+        const reviewed = await p.eval<number>(`(window.__javReceived ?? []).slice(${mark}).filter((m) => m.type === "agent:reviewed").length`);
+        // El encargo trae 1 commit y el cierre del punto: con la puerta de una sola petición bastan pocas respuestas.
+        expect(state, reviewed <= 4, `peticiones no acotadas: ${reviewed} resúmenes por un encargo de un commit`);
+        expect(state, (await p.eval<boolean>(`!!document.querySelector("[data-jav-task-review]")`)), "la tarjeta se cerró sola");
+        await shotAs(p, `${state}-tras-encargo`);
+      },
+    },
     "agent-checkpoint-done": {
       about: "«Deshacer lo que hizo Nova»: un solo commit, capas de antes en el canvas, aviso «Deshiciste lo que hizo Nova (3 capas)» con «Rehacer» y barra «Deshecho · 3 capas»",
       run: async (p) => {

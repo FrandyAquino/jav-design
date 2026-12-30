@@ -177,3 +177,15 @@ test('entrega: volver al mismo contenido no resucita evidencia anterior ni lectu
   read(recorder, t, a, 'screenshot', { after: back });
   assert.equal(t.deliveryVerification?.status, 'stale');
 });
+
+test('entrega: más de 256 raíces publica scopeIncomplete y nunca verifica; una entrega normal no lo lleva', () => {
+  const { t, recorder } = begin();
+  const many = (rev: string) => Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`r${i}`, `${rev}-${i}`]));
+  recorder.mutation([t], t, { agent: 'a', before: snapshot('0', many('0')), after: snapshot('1', many('1')) });
+  assert.equal(t.deliveryVerification?.scopeIncomplete, true);
+  assert.equal(t.deliveryVerification?.roots.length, 256);
+  assert.notEqual(t.deliveryVerification?.status, 'verified');
+  const normal = begin();
+  normal.recorder.mutation([normal.t], normal.t, { agent: 'a', before: snapshot('0'), after: snapshot('1') });
+  assert.equal(normal.t.deliveryVerification?.scopeIncomplete, undefined);
+});
