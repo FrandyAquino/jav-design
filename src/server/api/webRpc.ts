@@ -279,6 +279,7 @@ export function createWebRpc(deps: WebRpcDeps) {
         device,
         element: !!selector,
         width,
+        receipt: true,
         ...(lane ? { lane: true, host: target.host } : {}),
       },
       { ...(hooks.signal ? { signal: hooks.signal } : {}), onImages: () => step("images"), onInsert: () => step("insert") },

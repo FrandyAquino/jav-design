@@ -15,6 +15,7 @@
 import { oneLine } from "../model/text.ts";
 import { isSafeColor, isSafeFont } from "../model/safe.ts";
 import type { NodeInput } from "../model/schema.ts";
+import type { ReceiptIssue } from "../model/importReceipt.ts";
 import { STATIC_SEMANTICS, type Paint, type ImageCrop, type Shadow, type StaticSemantic, type Stroke, type StrokeSide } from "../model/types.ts";
 import { isValidCrop } from "../model/crop.ts";
 import { compactFill, MAX_BLUR } from "../model/paints.ts";
@@ -70,6 +71,23 @@ export interface WebImportResult {
   /** Familias de `options.fonts` que usa algún texto (nombre exacto): solo esas se suben al documento. */
   fonts: string[];
   stats: { nodes: number; texts: number; images: number; svgs: number; placeholders: number; skipped: number };
+  /** U10: las mismas aproximaciones que `warnings`, como código y cifra (sin truncar ni texto). */
+  issues: { code: ReceiptIssue; count: number }[];
+}
+
+/** U10: marcadores de imagen o SVG ausentes creados por la conversión (identidad de objeto, nunca por nombre). */
+const MISSING_PLACEHOLDERS = new WeakSet<object>();
+
+/** Marcadores de recurso ausente que siguen en el árbol final, en orden de documento. */
+export function missingPlaceholders(root: NodeInput): NodeInput[] {
+  const out: NodeInput[] = [];
+  const stack = [root];
+  while (stack.length) {
+    const node = stack.pop()!;
+    if (MISSING_PLACEHOLDERS.has(node)) out.push(node);
+    if (node.children) for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]!);
+  }
+  return out;
 }
 
 /** Nodos que puede crear una importación (el lote admite `MAX_CREATED_PER_BATCH`; margen de 100). */
@@ -709,6 +727,7 @@ class Converter {
     if (!ref || !isWebImageSrc(ref.src)) {
       this.missingImages++;
       const placeholder = this.gray(p, "Imagen no disponible");
+      MISSING_PLACEHOLDERS.add(placeholder);
       if (alt !== undefined) placeholder.alt = alt;
       if (this.tree.v === 2) {
         this.paint({ radius: n.style.radius, insetClip: n.style.insetClip }, p.w, p.h, placeholder);
@@ -751,7 +770,9 @@ class Converter {
     if (!converted || kids.length === 0) {
       if (!this.take(1)) return this.skip();
       this.missingImages++;
-      return [this.gray(p, this.tree.v === 2 ? "SVG no disponible" : "Imagen no disponible")];
+      const placeholder = this.gray(p, this.tree.v === 2 ? "SVG no disponible" : "Imagen no disponible");
+      MISSING_PLACEHOLDERS.add(placeholder);
+      return [placeholder];
     }
     const count = countNodes(kids) + 1;
     if (!this.take(count)) return this.skip();
@@ -1055,8 +1076,28 @@ export function webTreeToNode(tree: WebTree, options: WebImportOptions): WebImpo
   const blocked = Number.isInteger(options.blocked) && options.blocked! > 0 ? options.blocked! : 0;
   if (blocked > 0) warnings.push(WEB_WARNINGS.blocked(blocked));
 
+  const sum = (m: Map<unknown, number>) => [...m.values()].reduce((a, b) => a + b, 0);
+  const issues: { code: ReceiptIssue; count: number }[] = (
+    [
+      ["height", tree.counts.cut.height && tree.page.measuredH > WEB_LIMITS.maxPageHeight ? Math.round(tree.page.measuredH) : 0],
+      ["nodes", cutNodes ? conv.nodes : 0],
+      ["partialSvgs", tree.counts.partialSvgs],
+      ["visual", sum(conv.visualIssues)],
+      ["layout", sum(conv.layoutIssues)],
+      ["images", conv.missingImages],
+      ["fonts", conv.unknownFonts.size],
+      ["gradients", conv.gradients],
+      ["placeholders", conv.placeholders],
+      ["mixed", conv.mixed],
+      ["transformed", conv.transformed],
+      ["pseudo", tree.counts.pseudo],
+      ["blocked", blocked],
+    ] as [ReceiptIssue, number][]
+  ).flatMap(([code, count]) => (Number.isInteger(count) && count > 0 ? [{ code, count }] : []));
+
   return {
     node,
+    issues,
     warnings: warnings.slice(0, MAX_WEB_WARNINGS),
     fonts: [...conv.ownFonts],
     stats: {
@@ -1080,7 +1121,7 @@ export function webImportOp(
   options: WebImportOptions,
   parent: string | null,
   scale: WebImportScaleOptions = {},
-): { op: Op; warnings: string[]; fonts: string[]; stats: WebImportResult["stats"]; components: { components: number; instances: number } } {
+): { op: Op; warnings: string[]; fonts: string[]; stats: WebImportResult["stats"]; issues: WebImportResult["issues"]; components: { components: number; instances: number } } {
   const converted = webTreeToNode(tree, options);
   let { node, warnings } = converted;
   const components = { components: 0, instances: 0 };
@@ -1095,5 +1136,5 @@ export function webImportOp(
       warnings = warnings.length < MAX_WEB_WARNINGS ? [...warnings, notice] : [...warnings.slice(0, MAX_WEB_WARNINGS - 1), notice];
     }
   }
-  return { op: { op: "insert", parent, node, as: "web" }, warnings, fonts: converted.fonts, stats: converted.stats, components };
+  return { op: { op: "insert", parent, node, as: "web" }, warnings, fonts: converted.fonts, stats: converted.stats, issues: converted.issues, components };
 }
