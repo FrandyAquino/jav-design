@@ -43,6 +43,9 @@ export function compareFixture(): JavDocument {
     // Familia inexistente con glifos cirílicos: su cadena cae a "Inter Variable", cuyo subconjunto no está cargado.
     { id: 'c-glyph', type: 'frame', name: 'Glifo sin cargar', x: 0, y: 2600, responsive: { enabled: true }, width: 600, height: 'hug', padding: 24, fill: '#ffffff', layout: 'vertical',
       children: [{ id: 'c-glyph-t', type: 'text', name: 'Texto cirílico', text: 'Жизнь и слово', fontSize: 24, color: '#000000', fontFamily: 'NoExiste', visible: false, breakpoints: { mobile: { visible: true } } }, { id: 'c-glyph-base', type: 'text', name: 'Base', text: 'Visible en todos', fontSize: 16, color: '#000000', fontFamily: 'Arial' }] },
+    // Raíz fija alta: la miniatura queda limitada por el alto y el sombreado debe medirse sobre la imagen pintada.
+    { id: 'c-tall', type: 'frame', name: 'Pantalla alta', x: 3000, y: 0, width: 1200, height: 3000, fill: '#e2e8f0', layout: 'vertical', padding: 40,
+      children: [{ id: 'c-tall-title', type: 'text', name: 'Título alto', text: 'Raíz fija alta', fontSize: 48, color: '#0f172a' }] },
     { id: 'c-fixed', type: 'frame', name: 'Pantalla fija', x: 1600, y: 0, width: 1200, height: 600, fill: '#f1f5f9', layout: 'vertical', padding: 40,
       children: [{ id: 'c-fixed-title', type: 'text', name: 'Título fijo', text: 'Geometría diseñada', fontSize: 40, color: '#0f172a', fontFamily: 'Arial' }] },
   ];
@@ -61,6 +64,18 @@ export function statesResponsiveCompare(ctx: S8Ctx): Record<string, S8State> {
   const inDialog = (p: Page, label: string) => p.eval<boolean>(`(()=>{const b=[...document.querySelectorAll('${dialog} button')].find(b=>b.textContent?.trim()===${JSON.stringify(label)});b?.click();return !!b;})()`);
   const loadedFaces = (p: Page) => p.eval<string[]>(`[...document.fonts].filter(f => f.status !== 'unloaded').map(f => f.family + '|' + f.weight + '|' + f.style + '|' + f.unicodeRange).sort()`);
   const newRequests = (p: Page) => p.eval<string[]>(`performance.getEntriesByType('resource').slice(window.__u6Before).map(e => e.name).filter(n => !n.startsWith('blob:') && !n.startsWith('data:'))`);
+  /** Cajas de miniatura y sombreado por tarjeta, en px de pantalla. */
+  const thumbGeometry = (p: Page) => p.eval<{ label: string; img: number[]; box: number[]; shade: number[] | null; natural: number[] }[]>(`[...document.querySelectorAll('${dialog} section')].filter(s => s.querySelector('[data-jav-compare-thumb]')).map(s => { const r = e => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; }; const img = s.querySelector('[data-jav-compare-thumb] img'); const shade = s.querySelector('[data-jav-compare-viewport]'); return { label: s.getAttribute('aria-label'), img: r(img), box: r(s.querySelector('[data-jav-compare-thumb]')), shade: shade ? r(shade) : null, natural: [img.naturalWidth, img.naturalHeight] }; })`);
+  /** La imagen llena su caja sin bandas, con su proporción, y el sombreado empieza en ancho/1200 de la imagen y acaba en su borde. */
+  const checkTall = (geometry: Awaited<ReturnType<typeof thumbGeometry>>) => geometry.map((g) => {
+    const [l, t, r, b] = g.img, w = r - l, h = b - t;
+    const close = (a: number, c: number, tol = 1.5) => Math.abs(a - c) <= tol;
+    const fills = g.box.every((v, i) => close(v, g.img[i]!));
+    const ratio = close(w / h, g.natural[0]! / g.natural[1]!, 0.02);
+    const width = Number(/(\d+) px/.exec(g.label)![1]);
+    const shadeOk = width >= 1200 ? g.shade === null : !!g.shade && close(g.shade[0]!, l + (w * width) / 1200, 2.5) && close(g.shade[2]!, r) && close(g.shade[1]!, t) && close(g.shade[3]!, b);
+    return { label: g.label, ok: fills && ratio && shadeOk && h <= 321, fills, ratio, shadeOk, h: Math.round(h) };
+  });
   const statusIs = (re: string) => `/${re}/.test(document.querySelector('${dialog} [role="status"]')?.textContent ?? '')`;
   const toggleTheme = async (p: Page) => { await p.click('[data-jav-theme-toggle]'); await p.wait(500); };
   return {
@@ -143,6 +158,26 @@ export function statesResponsiveCompare(ctx: S8Ctx): Record<string, S8State> {
       expect(name, fixed.includes('Recorte del viewport: 810 px fuera (geometría diseñada)') && fixed.includes('Recorte del viewport: 432 px fuera'), 'fixed viewport clip explicit');
       expect(name, fixed.includes('Fija: geometría diseñada, sin redimensionar.'), 'fixed retains geometry');
       await shotAs(p, 'compare-fixed');
+      await p.key('Escape', 'Escape', 27); await p.wait(300);
+      // Raíz fija alta en ventana ancha y estrecha: geometría del sombreado sobre la imagen real.
+      await p.click('[data-layer-id="c-tall"]'); await p.wait(300);
+      await p.clickText('Comparar anchos y temas'); await p.wait(300);
+      await inDialog(p, 'Comparar');
+      expect(name, await waitFor(p, statusIs('Comparación lista')), 'tall fixed previews finish');
+      for (const [label, size] of [['wide', null], ['narrow', [900, 900]]] as const) {
+        if (size) { await p.viewport(size[0], size[1]); await p.wait(400); }
+        const checks = checkTall(await thumbGeometry(p));
+        expect(name, checks.length === 6 && checks.every((c) => c.ok), `tall fixed shade matches rendered image (${label}) ${JSON.stringify(checks.filter((c) => !c.ok))}`);
+        await p.eval(`[...document.querySelectorAll('${dialog} section')].find(s => s.getAttribute('aria-label')?.startsWith('Tablet'))?.scrollIntoView({ block: 'start' })`);
+        await p.wait(200);
+        await shotAs(p, `compare-tall-fixed-${label}`);
+      }
+      await p.viewport(); await p.wait(300);
+      await p.key('Escape', 'Escape', 27); await p.wait(300);
+      await p.click('[data-layer-id="c-fixed"]'); await p.wait(300);
+      await p.clickText('Comparar anchos y temas'); await p.wait(300);
+      await inDialog(p, 'Comparar');
+      await waitFor(p, statusIs('Comparación lista'));
       // Narrow window: the grid stays usable.
       await p.viewport(900, 900); await p.wait(300); await shotAs(p, 'compare-fixed-narrow'); await p.viewport();
 

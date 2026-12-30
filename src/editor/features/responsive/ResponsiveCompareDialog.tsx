@@ -7,6 +7,9 @@ import { Button } from "../../ui/arc/button/button.tsx";
 import { captureCell, type CellResult } from "./compareCapture.ts";
 import { runComparison, type CellState, type RunEnd } from "./compareRun.ts";
 
+/** Alto máximo de la miniatura en la tarjeta (px CSS). */
+const THUMB_MAX_HEIGHT = 320;
+
 const END_TEXT: Record<RunEnd, string> = {
   done: "Comparación lista.",
   partial: "Comparación parcial: alguna vista falló.",
@@ -137,11 +140,16 @@ function CellBody({ cell, result, title }: { cell: CompareCell; result: CellResu
   const unknown = result.contrast.filter((f) => f.kind === "unknown");
   return (
     <>
-      <div className="relative overflow-hidden rounded bg-field" style={{ aspectRatio: `${result.width} / ${Math.max(1, result.height)}`, maxHeight: 320 }}>
-        <img src={result.url} alt={`Vista previa ${title}`} className="block h-full w-full object-contain object-top" draggable={false} />
-        {viewportPct < 100 && (
-          <div aria-hidden="true" className="absolute inset-y-0 right-0 border-l-2 border-dashed border-danger bg-black/45" style={{ left: `${viewportPct}%` }} />
-        )}
+      {/* La caja interior tiene exactamente la proporción de la imagen (alto máximo 320 px): el sombreado del viewport
+          se calcula sobre la imagen pintada, no sobre el hueco que deja una raíz alta. */}
+      <div className="flex justify-center rounded bg-field">
+        <div data-jav-compare-thumb="" className="relative max-w-full overflow-hidden"
+          style={{ aspectRatio: `${result.width} / ${Math.max(1, result.height)}`, width: `min(100%, ${(THUMB_MAX_HEIGHT * result.width) / Math.max(1, result.height)}px)` }}>
+          <img src={result.url} alt={`Vista previa ${title}`} className="block h-full w-full" draggable={false} />
+          {viewportPct < 100 && (
+            <div aria-hidden="true" data-jav-compare-viewport="" className="absolute inset-y-0 right-0 border-l-2 border-dashed border-danger bg-black/45" style={{ left: `${viewportPct}%` }} />
+          )}
+        </div>
       </div>
       <ul className="flex flex-col gap-1 text-[11px]">
         <li>{result.responsive ? "Responsive: resuelta con los breakpoints del documento." : "Fija: geometría diseñada, sin redimensionar."}</li>
