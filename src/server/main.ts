@@ -50,7 +50,9 @@ import { createAssetHttp } from "./assets/http.ts";
 import { assetEnvSnapshot, createAssetSettingsFile, createLiveAssetSettings, privateDirOf } from "./assets/settings.ts";
 import { createAssetJobs, type AssetJobs } from "./assets/jobs.ts";
 import { createLiveAssetProviders } from "./assets/providers.ts";
-import { createRpc, disposeRpc, type Rpc } from "./api/rpc.ts";
+import { createRpc, disposeRpc, handoffContextsOf, type Rpc } from "./api/rpc.ts";
+import { createReceiptStore } from "./handoff/receiptStore.ts";
+import { createHandoffMessages } from "./editor/handoffMessages.ts";
 import { createWebRpc } from "./api/webRpc.ts";
 import { EditorHub } from "./editor/hub.ts";
 import { announceAssetJob, assetJobsMessage, createEditorMessageHandler, createLibraryChangeNotifier, type EditorMessage } from "./editor/messages.ts";
@@ -201,7 +203,11 @@ const shareRpc = createShareRpc({ store, exclusive: docLocks, shares, fonts, ori
 // El Crítico de variantes (spec 019 · V6) solo mira: el RPC (y applyStyle, vía createRpc) rechaza toda mutación suya.
 const codeRuntime = createCodeRuntime();
 let registryService: RegistryService;
+// U3 · recibos de entrega: historial privado por documento, fuera del `.jav`.
+const handoffReceipts = createReceiptStore({ dir: join(privateDirOf(process.env), "handoff-receipts") });
 const baseRpc = createRpc(store, hub.bridge, attachments, {
+  handoffReceipts,
+  onHandoffReceipt: docId => hub.broadcast({ type: "handoff:changed", docId }),
   proposalIdentityOf: agent => teams.previewIdentity(agent),
   proposalFonts: fonts.cacheOnly(),
   registrySource: source => registryService.captureSource(source),
@@ -437,7 +443,11 @@ await branchStore.init();
 const branches = createBranchesRpc({ store, branches: branchStore, exclusive: docLocks, inUse: busyOf });
 const plugins = await createPluginsRpc({ store, exclusive: docLocks, batch: baseRpc.batch!, directory: join(privateDirOf(process.env), "plugins") });
 const homeSystems = createHomeSystemMessages({ store, libraries, exclusive: docLocks, randomId, inUse: busyOf });
-const onEditorMessage = createEditorMessageHandler({ hub, rpc: baseRpc, teams: teamsRpc, store, agents, launcher, skills: skillStore, checkpoints, web: webRpc, assets, assetSettings, documents, versions, apiProfiles, share: shareRpc, plugins, branches, registries, capture: captureMessages, mcpRegistration, homeSystems });
+const onEditorMessage = createEditorMessageHandler({ hub, rpc: baseRpc, teams: teamsRpc, store, agents, launcher, skills: skillStore, checkpoints, web: webRpc, assets, assetSettings, documents, versions, apiProfiles, share: shareRpc, plugins, branches, registries, capture: captureMessages, mcpRegistration, homeSystems, handoff: createHandoffMessages({
+  store, receipts: handoffReceipts, contexts: handoffContextsOf(baseRpc),
+  changed: docId => hub.broadcast({ type: "handoff:changed", docId }),
+  exclusive: docLocks, viewDocOf: ws => hub.visibleDocOf(ws),
+}) });
 
 store.on("activity", (entry) => { if (entry.docId === store.active) hub.broadcast({ type: "activity", entry: hub.activityActors.attach(entry) }); });
 store.on("history", (docId: string) => hub.broadcast({ type: "history:changed", docId }));

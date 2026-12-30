@@ -15,9 +15,11 @@ import { useEditor } from '../../state/store.ts';
 import { Segmented, Switch } from '../../ui/fields.tsx';
 import { CodeBlock } from '../code/CodeBlock.tsx';
 import { devSpecs } from './devSpecs.ts';
+import { handoffTarget } from './handoffFlow.ts';
 
 const TokenSyncPanel = lazy(()=>import('./TokenSyncPanel.tsx'));
 const CodeConnectSection = lazy(()=>import('./CodeConnectSection.tsx'));
+const HandoffFlow = lazy(()=>import('./HandoffFlow.tsx'));
 const FORMATS: { value: CodeFormat; label: string }[] = [{ value: 'html-css', label: 'HTML + CSS' }, { value: 'react-tailwind', label: 'React + Tailwind' }];
 /** Vista del código: el resto se copia entero. */
 const SHOWN = 60000;
@@ -83,6 +85,9 @@ export default function DevPanel() {
   const node = doc && id ? findResolved(doc,id) : null;
   const selected = doc && selection.length === 1 ? locate(doc,selection[0]!)?.node : null;
   const pinned = !following;
+  // U3: el destino lo confirma la persona; revisar una capa interior no lo cambia ni lo amplía.
+  const [pinnedHandoff, setPinnedHandoff] = useState<{ docId: string; frameId: string } | null>(null);
+  const handoff = handoffTarget(doc, docId, selection, pinnedHandoff);
   // Tokens (`$space`) resueltos con los modos efectivos del nodo, como los pinta el lienzo.
   const specs = useMemo(() => {
     if (!node || !doc || !id) return null;
@@ -121,6 +126,16 @@ export default function DevPanel() {
       </div>
       <Switch label="Inspeccionar al pasar el cursor" tip={pinned ? 'Suelta la capa fijada y sigue al cursor' : 'Desactívalo para fijar la capa bajo el cursor'} checked={!pinned} onChange={setHoverMode} />
     </Block>
+    {(handoff.target || handoff.candidate || handoff.missing) && <>
+      <hr className="jav-divider" />
+      <Block title="Entregar al proyecto" meta="externo">
+        {handoff.missing && <p role="status" className="text-[11px] text-[var(--shell-muted)]">El frame de la entrega ya no existe. Elige otro frame.</p>}
+        {handoff.candidate && <button type="button" className="jav-btn self-start" data-jav-handoff-pick="" onClick={() => setPinnedHandoff({ docId, frameId: handoff.candidate!.id })}>
+          {handoff.target ? `Cambiar la entrega a «${handoff.candidate.name ?? handoff.candidate.id}»` : `Entregar «${handoff.candidate.name ?? handoff.candidate.id}»`}
+        </button>}
+        {handoff.target && <Suspense fallback={<p className="text-[11px] text-[var(--shell-muted)]">Cargando la entrega…</p>}><HandoffFlow key={`${docId}:${handoff.target.id}`} frame={handoff.target} /></Suspense>}
+      </Block>
+    </>}
     {specs && <>
       <hr className="jav-divider" />
       <Block title="Medidas" meta="px">

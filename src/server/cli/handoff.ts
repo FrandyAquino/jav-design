@@ -1,12 +1,15 @@
+import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { z } from "zod";
-import { createMcpClient, mcpDirectory, mcpProfile } from "../mcpInstance.ts";
+import { createMcpClient, JavRejected, mcpDirectory, mcpProfile } from "../mcpInstance.ts";
 import { privateDirOf } from "../assets/settings.ts";
 import { sandboxed } from "../storage/exports.ts";
 import { readInput } from "./files.ts";
 import { CliError, EXIT } from "./errors.ts";
-import { current, materializeAssets } from "./handoffAssets.ts";
-import { compareDesign, type DesignReference } from "./compareDesign.ts";
+import { current, materializeAssets, type LocalReader } from "./handoffAssets.ts";
+import { compareDesign, type DesignComparison, type DesignReference } from "./compareDesign.ts";
+import { sha256 } from "./files.ts";
+import { RECEIPT_LIMITS, type ReceiptInput } from "../../core/handoff/receipts.ts";
 
 const help = [
   "jav handoff inspect <ruta-relativa.tsx>  (components por stdin)",
@@ -35,6 +38,49 @@ async function input() {
     chunks.push(chunk);
   }
   return parse(Buffer.concat(chunks));
+}
+
+/** Resumen para Jav (U3): cifras, huellas e ids de capa. Ni rutas, ni texto, ni imágenes. */
+export function receiptOf(report: DesignComparison, referenceSha256: string): ReceiptInput {
+  const failed = report.regions?.filter((r) => r.failed).map((r) => r.name) ?? [];
+  // Veredicto de la medición del proyecto (no un nodo): se renombra para no confundirlo con el desbordamiento de capas.
+  const { overflow: overflowed, clipped } = report;
+  return {
+    status: report.status,
+    viewportWidth: report.viewportWidth,
+    referenceSha256,
+    ...(report.actualSha256 && { actualSha256: report.actualSha256 }),
+    ...(report.score !== undefined && { score: report.score }),
+    ...(report.different !== undefined && { different: report.different }),
+    ...(report.pixels !== undefined && { pixels: report.pixels }),
+    ...(report.regions && { regions: { checked: report.regions.length, failed: failed.length } }),
+    ...(failed.length && { failedRegions: failed.slice(0, RECEIPT_LIMITS.failedRegions) }),
+    ...(overflowed !== undefined && { overflowed }),
+    ...(clipped !== undefined && { clipped }),
+    referenceSize: report.referenceSize,
+    ...(report.actualSize && { actualSize: report.actualSize }),
+  };
+}
+
+/**
+ * Resultado del envío del recibo. `uncertain`: se cortó la conexión o se canceló con el envío en curso, y Jav pudo
+ * registrarlo; nunca se afirma que no exista ni se reenvía solo. Solo una respuesta de rechazo de Jav es `rejected`.
+ */
+export type ReceiptOutcome =
+  | { status: "not-sent" }
+  | { status: "recorded"; id?: string }
+  | { status: "rejected"; error: string }
+  | { status: "uncertain"; error: string };
+
+export async function submitReceipt(reader: LocalReader, params: Record<string, unknown>, signal: AbortSignal): Promise<ReceiptOutcome> {
+  if (signal.aborted) return { status: "not-sent" };
+  try {
+    const result = await reader.call("getDesignContext", params, 30_000, signal);
+    return { status: "recorded", id: (result as { receiptId?: string } | null)?.receiptId };
+  } catch (error) {
+    if (error instanceof JavRejected) return { status: "rejected", error: error.message.slice(0, 200) };
+    return { status: "uncertain", error: "La comparación pudo registrarse. Revisa el panel Dev de Jav antes de repetirla." };
+  }
 }
 
 async function execute(argv: readonly string[], signal: AbortSignal) {
@@ -69,8 +115,11 @@ async function execute(argv: readonly string[], signal: AbortSignal) {
   ) {
     throw new CliError("usage", "Revisa jav handoff --help y el ancho en píxeles CSS.");
   }
+  // Correlación de esta ejecución: el recibo solo vale para la referencia que obtuvo este mismo proceso.
+  const run = randomUUID();
   const { reference, image } = (await reader.call("getDesignContext", {
     contextId,
+    run,
     reference: true,
     viewportWidth: Number(arg),
   })) as { reference: DesignReference; image: string };
@@ -78,10 +127,14 @@ async function execute(argv: readonly string[], signal: AbortSignal) {
   if (action === "reference") return { reference };
   const png = await readInput(pngPath!);
   const manifest = await readInput(manifestPath!, 1024 * 1024);
-  return compareDesign(Buffer.from(image, "base64"), png.bytes, reference, parse(manifest.bytes), resolve(outDir!), {
+  const referencePng = Buffer.from(image, "base64");
+  const report = await compareDesign(referencePng, png.bytes, reference, parse(manifest.bytes), resolve(outDir!), {
     signal,
     revalidate: () => current(reader, contextId).catch(() => false),
   });
+  // El recibo se registra por el mismo canal autorizado; si Jav lo rechaza, el informe local sigue siendo válido.
+  const receipt = await submitReceipt(reader, { contextId, run, receipt: receiptOf(report, sha256(referencePng)) }, signal);
+  return { ...report, receipt };
 }
 
 export async function runHandoff(argv: readonly string[]): Promise<number> {
@@ -92,8 +145,12 @@ export async function runHandoff(argv: readonly string[]): Promise<number> {
   process.once("SIGTERM", terminate);
   try {
     const result = await execute(argv, controller.signal);
-    controller.signal.throwIfAborted();
-    const exitCode = "status" in result && result.status !== "match" ? EXIT.render : EXIT.ok;
+    // Con un recibo ya enviado, la cancelación no oculta su resultado (registrado, rechazado o incierto).
+    const aborted = controller.signal.aborted;
+    if (aborted && !("receipt" in result && result.receipt.status !== "not-sent")) controller.signal.throwIfAborted();
+    const exitCode = aborted
+      ? controller.signal.reason === EXIT.sigterm ? EXIT.sigterm : EXIT.sigint
+      : "status" in result && result.status !== "match" ? EXIT.render : EXIT.ok;
     process.stdout.write(JSON.stringify({ ok: exitCode === 0, exitCode, ...result }) + "\n");
     return exitCode;
   } catch (err) {

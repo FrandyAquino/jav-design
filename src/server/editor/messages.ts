@@ -7,6 +7,7 @@ import { createCodeMessageHandler } from "./codeMessages.ts";
 import { commitPenEdit, type PenEditMessage } from "./penMessages.ts";
 import { captureDisabledReply, type CaptureMessageHandler } from "./captureMessages.ts";
 import type { HomeSystemMessageHandler } from "./homeSystemMessages.ts";
+import type { HandoffMessageHandler } from "./handoffMessages.ts";
 import { isEditorDocumentEdit, refOf, ASSET_PROCESS_KINDS, DELIVERIES, DOCUMENT_ACTIONS, MAX_IMPORT_DROPPED, MAX_IMPORT_MESSAGE_BYTES, QUEUE_ACTIONS, GROUP_RECOVERY_ACTIONS, type GroupRecoveryAction } from "../../core/editorProtocol.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { WebSocket } from "ws";
@@ -48,6 +49,7 @@ export type EditorMessage =
   | {type:"screenshot:stage";reqId:number;stage:string}
   | { type:"mcp:request"; ref:string; request:unknown }
   | { type: "home-system:request"; ref: string; request: unknown }
+  | { type: "handoff:status" | "handoff:accept"; ref: string; [key: string]: unknown }
   | ({ type: "branch:request" } & Record<string, unknown>)
   | ({ type: "plugin:request" } & Record<string, unknown>)
   | ({ type: "human:join" | "human:update" } & Record<string, unknown>)
@@ -198,6 +200,8 @@ export type EditorMessage =
 
 interface Deps {
   homeSystems?: HomeSystemMessageHandler;
+  /** U3 · estado y aceptación humana de la entrega (`handoffMessages.ts`). */
+  handoff?: HandoffMessageHandler;
   mcpRegistration?: Pick<import("../mcpRegistration.ts").McpRegistration, "request">;
   hub: EditorHub;
   rpc: Rpc;
@@ -650,7 +654,7 @@ const WEB_UNAVAILABLE = "La importación de webs está desactivada (JAV_WEB_IMPO
 const WEB_RUNNING = "Ya hay una importación de web en curso; espera a que termine.";
 const WEB_CANCELED = "Importación cancelada";
 
-export function createEditorMessageHandler({ hub, rpc, teams, store, agents, launcher, skills, checkpoints, web, assets, assetSettings, documents, versions, apiProfiles, share, plugins, branches, registries, capture, mcpRegistration, homeSystems }: Deps) {
+export function createEditorMessageHandler({ hub, rpc, teams, store, agents, launcher, skills, checkpoints, web, assets, assetSettings, documents, versions, apiProfiles, share, plugins, branches, registries, capture, mcpRegistration, homeSystems, handoff }: Deps) {
   const codeMessage = createCodeMessageHandler(rpc);
   /** Importación de web en curso por socket (con su `ref`): `web:cancel` y el cierre del socket la cancelan. */
   const webImports = new Map<WebSocket, { ref: string | null; controller: AbortController }>();
@@ -711,6 +715,11 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
       case "home-system:request":
         if (homeSystems) return homeSystems(ws, msg.ref, msg.request);
         ws.send(JSON.stringify({ type: "home-system:result", ref: refOf(msg.ref), ok: false, error: "Importar sistemas no está disponible." }));
+        return;
+      case "handoff:status":
+      case "handoff:accept":
+        if (handoff) return handoff(ws, msg);
+        ws.send(JSON.stringify({ type: "handoff:result", ref: refOf(msg.ref), ok: false, error: "La entrega guiada no está disponible." }));
         return;
       case "team:request": {
         const methods:Record<string,string>={launch:"teamLaunch",status:"teamStatus",correct:"teamCorrect",stop:"teamStop",resume:"teamResume",revert:"teamRevert",archive:"teamArchive"};
