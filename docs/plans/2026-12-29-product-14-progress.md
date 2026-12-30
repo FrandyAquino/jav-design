@@ -302,3 +302,7 @@ U12 f9a5911 suite28926exit1:6756total/6755pass/1fail/0skip223,16s, testnuevo ins
 U12 review4f8bab97 requiere2casosadicionales: swapalias emitecomponentcall antesguarda inLink, warningsframe directo noresuelve instanciasdescendientes (falso sinnombre conBeta).113focalizadasconfreeze/types/fixtures pasan. Autorplanread mientras suite45511 fija.
 
 U14 baec08df2b931b398543c873cdd6db86a739561a PR37draft,31focalizadas/types/lint163/build/bundle669285/browser reportados; falta QAteclado/foco yassertformatoexacto. Reviewerfresh activo. Padreinspeccionanarrowdarkscopewarning. Presetlocal8/16KiB formato/checklist/fingerprint opaco, no provider/destinos/rutas/autoridad/receipts; checklist optinatomicexpectedRequirements.
+
+U12 4f8bab97 suite45511exit0:6758/6758cero fallos/omisiones/cancelaciones236,78s (`/tmp/jav-product-14-u12-corrected-full.log`), checkoutliberado para2fixesreview, no merge.
+
+U14 reviewer28focalizadasconfreeze/types encuentra3P2: save/read inconsistentes whitespace+tamañoserializado, fingerprintnorecorrecomponentesnested, pickborra éxito/errorstorage. Devueltoautor ademásQAteclado/formatoexacto y aplicaciónformato solotrasACKchecklist; noautoridadnueva detectada. Ambosautores corrigen. BrowserintegradoU11 iniciado sobrebuildpostU11.
