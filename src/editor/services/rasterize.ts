@@ -22,10 +22,6 @@ export interface RasterOptions {
   canvasHeight?: number;
   backgroundColor?: string;
   cacheBust?: boolean;
-  /** No incrustar fuentes web (html-to-image las pediría por red). */
-  skipFonts?: boolean;
-  /** Nodos que no entran en el raster. */
-  filter?: (node: HTMLElement) => boolean;
 }
 
 /** Tope de espera de `decode()` una vez cargada la imagen: un navegador que no lo resuelva no bloquea la captura. */

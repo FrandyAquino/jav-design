@@ -69,6 +69,7 @@ export interface CellRoot {
   imagesOmitted: number;
   imageBacked: string[];
   unevaluated: GatedRoot['unevaluated'];
+  unevaluatedTotal: number;
   responsive: boolean;
   /** Ancho diseñado de una raíz fija (px) o `null` si no es numérico (se mide en el DOM). */
   designedWidth: number | null;
@@ -102,8 +103,10 @@ export interface GatedRoot {
   imagesOmitted: number;
   /** Capas cuyo relleno o imagen se omitió: un texto encima o dentro no tiene fondo conocido. */
   imageBacked: string[];
-  /** Superficies con texto cuyo contraste no se mide (se informan como no evaluables). */
+  /** Superficies con texto cuyo contraste no se mide (se informan como no evaluables), como mucho 40. */
   unevaluated: { id: string; name: string; kind: SurfaceKind }[];
+  /** Total de esas superficies visibles, también las que no caben en la lista. */
+  unevaluatedTotal: number;
 }
 
 /**
@@ -134,7 +137,7 @@ export function gateResources(root: JavNode): GatedRoot {
     if (node.children) out.children = node.children.map(visit);
     return out;
   };
-  return { root: visit(root), imagesOmitted, imageBacked, unevaluated: unevaluated.slice(0, 40) };
+  return { root: visit(root), imagesOmitted, imageBacked, unevaluated: unevaluated.slice(0, COMPARE_LIMITS.maxFindings), unevaluatedTotal: unevaluated.length };
 }
 
 /**

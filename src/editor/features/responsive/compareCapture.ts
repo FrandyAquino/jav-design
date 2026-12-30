@@ -1,7 +1,8 @@
 import { cellRoot, classifyOverflow, COMPARE_LIMITS, evaluateContrast, thumbScale, type CompareCell, type ContrastFinding, type ContrastSample, type MeasuredBox, type OverflowFinding } from "../../../core/model/responsiveCompare.ts";
 import type { JavDocument, JavNode } from "../../../core/model/types.ts";
 import { waitForIcons } from "../../lib/canvasIcons.ts";
-import { canvasPngBlob, rasterCanvas, releaseCanvas } from "../../services/rasterize.ts";
+import { toSvg } from "html-to-image";
+import { canvasPngBlob, loadImage, releaseCanvas, releaseImage } from "../../services/rasterize.ts";
 import { withStage } from "../../services/screenshot.ts";
 import { SYSTEM_FONT_NOTE, systemFontRule } from "./systemFonts.ts";
 
@@ -21,6 +22,8 @@ export interface CellResult {
   measuredTruncated: boolean;
   pinnedTheme: string[];
   imagesOmitted: number;
+  /** Tablas, gráficos o texto en trazado que no caben en la lista de no evaluables. */
+  unevaluatedOmitted: number;
   /** Textos no evaluados por el tope de muestras. */
   contrastSkipped: number;
   warnings: string[];
@@ -41,6 +44,33 @@ function namesOf(root: JavNode): Map<string, string> {
 }
 
 let token = 0;
+
+/**
+ * Miniatura de la franja superior sin relayout: el SVG se genera con el tamaño real de la raíz (el clon conserva su
+ * alto y su contenido alineado abajo sigue abajo) y solo se dibuja en el lienzo la franja de `cropHeight` px CSS.
+ */
+async function rasterTop(el: HTMLElement, width: number, height: number, cropHeight: number, scale: number, signal: AbortSignal): Promise<HTMLCanvasElement> {
+  signal.throwIfAborted();
+  const svg = await toSvg(el, { width, height, skipFonts: true });
+  signal.throwIfAborted();
+  const img = await loadImage(svg);
+  const canvas = document.createElement("canvas");
+  try {
+    signal.throwIfAborted();
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(cropHeight * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("el navegador no pudo crear el lienzo de la miniatura");
+    // Origen en px CSS de la imagen del SVG (su tamaño intrínseco es width × height).
+    ctx.drawImage(img, 0, 0, width, cropHeight, 0, 0, canvas.width, canvas.height);
+    return canvas;
+  } catch (error) {
+    releaseCanvas(canvas);
+    throw error;
+  } finally {
+    releaseImage(img);
+  }
+}
 
 const painted = (cs: CSSStyleDeclaration) => (cs.backgroundImage && cs.backgroundImage !== "none" ? null : cs.backgroundColor);
 const composited = (cs: CSSStyleDeclaration) =>
@@ -135,7 +165,7 @@ export async function captureCell(doc: JavDocument, pageId: string, pageName: st
     const overflow = classifyOverflow(m.width, cell.width, m.boxes, plan.viewportClip);
     const height = Math.min(m.height, COMPARE_LIMITS.maxRasterHeight);
     const scale = thumbScale(m.width, m.height);
-    const canvas = await rasterCanvas(el, { pixelRatio: scale, width: Math.max(1, m.width), height: Math.max(1, height), skipFonts: true }, signal);
+    const canvas = await rasterTop(el, Math.max(1, m.width), Math.max(1, m.height), Math.max(1, height), scale, signal);
     let url: string | null = null;
     try {
       url = URL.createObjectURL(await canvasPngBlob(canvas, signal));
@@ -144,6 +174,7 @@ export async function captureCell(doc: JavDocument, pageId: string, pageName: st
       const result: CellResult = {
         url, width: m.width, height, rootHeight: m.height, heightCapped: m.height > height, responsive: plan.responsive,
         viewportClip: plan.viewportClip, overflow, contrast: [...m.contrast, ...plan.unevaluated.map((u) => ({ kind: "unknown" as const, id: u.id, name: u.name, reason: `${u.kind}: contraste no medido` }))], contrastChecked: m.checked, contrastSkipped: m.skipped, measuredTruncated: m.truncated,
+        unevaluatedOmitted: plan.unevaluatedTotal - plan.unevaluated.length,
         pinnedTheme: plan.pinnedTheme, imagesOmitted: plan.imagesOmitted, warnings, ms: Math.round(performance.now() - started),
       };
       url = null;

@@ -160,3 +160,11 @@ test('una capa con imagen omitida queda marcada para no dar por bueno el contras
   assert.deepEqual(gated.imageBacked, ['fondo-img']);
   assert.equal(gated.root.fill, '#ffffff');
 });
+
+test('las superficies no evaluadas conservan su total aunque la lista se acote', () => {
+  const doc = fixture();
+  const src = { id: 'muchas-tablas', type: 'frame', width: 400, children: Array.from({ length: 41 }, (_, i) => ({ id: `t${i}`, type: 'table', table: { columns: [1], rows: [['x']] } })) } as unknown as JavNode;
+  const gated = cellRoot(doc, src, planComparison(doc, [])[0]!);
+  assert.equal(gated.unevaluated.length, 40);
+  assert.equal(gated.unevaluatedTotal, 41);
+});

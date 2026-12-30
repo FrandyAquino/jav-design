@@ -46,6 +46,12 @@ export function compareFixture(): JavDocument {
     // Raíz fija alta: la miniatura queda limitada por el alto y el sombreado debe medirse sobre la imagen pintada.
     { id: 'c-tall', type: 'frame', name: 'Pantalla alta', x: 3000, y: 0, width: 1200, height: 3000, fill: '#e2e8f0', layout: 'vertical', padding: 40,
       children: [{ id: 'c-tall-title', type: 'text', name: 'Título alto', text: 'Raíz fija alta', fontSize: 48, color: '#0f172a' }] },
+    // Más alta que el tope de raster (4000 px): el bloque rojo alineado abajo no debe aparecer en la franja recortada.
+    { id: 'c-huge', type: 'frame', name: 'Pantalla enorme', x: 4400, y: 0, width: 1200, height: 6000, fill: '#e2e8f0', layout: 'vertical', justify: 'end', padding: 40,
+      children: [{ id: 'c-huge-foot', type: 'frame', name: 'Pie rojo', width: 'fill', height: 300, fill: '#ff0000' }] },
+    // 41 tablas visibles: la lista de no evaluables se acota a 40 pero el total se informa.
+    { id: 'c-tables', type: 'frame', name: 'Muchas tablas', x: 5800, y: 0, width: 400, height: 'hug', layout: 'vertical', gap: 2, fill: '#ffffff',
+      children: Array.from({ length: 41 }, (_, i) => ({ id: `c-t${i}`, type: 'table', width: 300, height: 30, table: { columns: [1], rows: [[`Fila ${i}`]], header: false } })) },
     { id: 'c-fixed', type: 'frame', name: 'Pantalla fija', x: 1600, y: 0, width: 1200, height: 600, fill: '#f1f5f9', layout: 'vertical', padding: 40,
       children: [{ id: 'c-fixed-title', type: 'text', name: 'Título fijo', text: 'Geometría diseñada', fontSize: 40, color: '#0f172a', fontFamily: 'Arial' }] },
   ];
@@ -76,6 +82,13 @@ export function statesResponsiveCompare(ctx: S8Ctx): Record<string, S8State> {
     const shadeOk = width >= 1200 ? g.shade === null : !!g.shade && close(g.shade[0]!, l + (w * width) / 1200, 2.5) && close(g.shade[2]!, r) && close(g.shade[1]!, t) && close(g.shade[3]!, b);
     return { label: g.label, ok: fills && ratio && shadeOk && h <= 321, fills, ratio, shadeOk, h: Math.round(h) };
   });
+  /** Clic en una capa del panel tras desplazarla a la vista (la lista crece con las fixtures). */
+  const pick = async (p: Page, id: string) => {
+    // Lista virtualizada: se recorre su contenedor desde arriba hasta que la fila existe.
+    const found = await p.eval<boolean>(`(async () => { const any = document.querySelector('[data-layer-id]'); let box = any?.parentElement; while (box && !(box.scrollHeight > box.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(box).overflowY))) box = box.parentElement; if (box) box.scrollTop = 0; for (let i = 0; i < 60; i++) { const el = document.querySelector('[data-layer-id="${id}"]'); if (el) { el.scrollIntoView({ block: 'center' }); return true; } if (!box) return false; box.scrollTop += box.clientHeight * 0.8; await new Promise(r => requestAnimationFrame(() => r(null))); } return false; })()`);
+    await p.wait(150);
+    return found && p.click(`[data-layer-id="${id}"]`);
+  };
   const statusIs = (re: string) => `/${re}/.test(document.querySelector('${dialog} [role="status"]')?.textContent ?? '')`;
   const toggleTheme = async (p: Page) => { await p.click('[data-jav-theme-toggle]'); await p.wait(500); };
   return {
@@ -84,7 +97,7 @@ export function statesResponsiveCompare(ctx: S8Ctx): Record<string, S8State> {
       const { id: docId } = await rpc<{ id: string }>('importDocument', { content: JSON.stringify(compareFixture()), name: 'QA anchos', strict: true, open: true });
       const baseline = JSON.stringify(await rpc('exportHtml', { docId }));
       await p.reload(); await p.wait(600); await p.eval(ctx.watchOps); await p.tab('Diseño');
-      await p.click('[data-layer-id="c-web"]'); await p.wait(300);
+      await pick(p, 'c-web'); await p.wait(300);
       expect(name, await p.clickText('Comparar anchos y temas'), 'entry button in responsive section');
       expect(name, await waitFor(p, `!!document.querySelector('${dialog}')`, 5000), 'lazy dialog opens');
       expect(name, await p.eval<boolean>(`document.activeElement?.type==='checkbox'`), 'focus lands on first mode');
@@ -128,7 +141,7 @@ export function statesResponsiveCompare(ctx: S8Ctx): Record<string, S8State> {
       expect(name, await p.eval<boolean>(`getComputedStyle(document.querySelector('[data-jav-world] [data-jav-id="c-web"]')).width==='1440px'`), 'canvas edit profile untouched');
 
       // Glifo de un subconjunto web sin cargar con familia inexistente: se rechaza o va a la reserva local, sin pedir nada.
-      await p.click('[data-layer-id="c-glyph"]'); await p.wait(300);
+      await pick(p, 'c-glyph'); await p.wait(300);
       // Un glifo de una cara de "Inter Variable" declarada pero sin cargar (el primer punto de su unicode-range).
       const glyphChar = await p.eval<string>(`(() => { for (const f of document.fonts) { if (f.family.replace(/["']/g, '') !== 'Inter Variable' || f.status !== 'unloaded') continue; const m = /U\\+([0-9A-F]+)/i.exec(f.unicodeRange); if (m) { const c = String.fromCodePoint(parseInt(m[1], 16)); if (!document.fonts.check('400 16px "Inter Variable"', c)) return c; } } return ''; })()`);
       expect(name, glyphChar !== '', 'precondition: an unloaded Inter Variable subset exists');
@@ -150,7 +163,7 @@ export function statesResponsiveCompare(ctx: S8Ctx): Record<string, S8State> {
       expect(name, (await ctx.takeOps(p)).length === 0, 'zero ops after glyph run');
 
       // Raíz fija: no se redimensiona, el recorte del viewport se muestra.
-      await p.click('[data-layer-id="c-fixed"]'); await p.wait(300);
+      await pick(p, 'c-fixed'); await p.wait(300);
       await p.clickText('Comparar anchos y temas'); await p.wait(300);
       await inDialog(p, 'Comparar');
       expect(name, await waitFor(p, statusIs('Comparación (lista|parcial)')), 'fixed previews finish');
@@ -160,7 +173,7 @@ export function statesResponsiveCompare(ctx: S8Ctx): Record<string, S8State> {
       await shotAs(p, 'compare-fixed');
       await p.key('Escape', 'Escape', 27); await p.wait(300);
       // Raíz fija alta en ventana ancha y estrecha: geometría del sombreado sobre la imagen real.
-      await p.click('[data-layer-id="c-tall"]'); await p.wait(300);
+      await pick(p, 'c-tall'); await p.wait(300);
       await p.clickText('Comparar anchos y temas'); await p.wait(300);
       await inDialog(p, 'Comparar');
       expect(name, await waitFor(p, statusIs('Comparación lista')), 'tall fixed previews finish');
@@ -174,7 +187,24 @@ export function statesResponsiveCompare(ctx: S8Ctx): Record<string, S8State> {
       }
       await p.viewport(); await p.wait(300);
       await p.key('Escape', 'Escape', 27); await p.wait(300);
-      await p.click('[data-layer-id="c-fixed"]'); await p.wait(300);
+      // Raíz de 6000 px: la franja de 4000 se recorta sin relayout (el pie rojo de abajo queda fuera).
+      await pick(p, 'c-huge'); await p.wait(300);
+      await p.clickText('Comparar anchos y temas'); await p.wait(300);
+      await inDialog(p, 'Comparar');
+      expect(name, await waitFor(p, statusIs('Comparación lista')), 'huge fixed previews finish');
+      const redShare = await p.eval<number[]>(`Promise.all([...document.querySelectorAll('${dialog} [data-jav-compare-thumb] img')].map(async (img) => { await img.decode(); const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight; const x = c.getContext('2d'); x.drawImage(img, 0, 0); const d = x.getImageData(0, 0, c.width, c.height).data; let red = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 200 && d[i + 1] < 60 && d[i + 2] < 60) red++; return red / (d.length / 4); }))`);
+      expect(name, redShare.length === 6 && redShare.every((r) => r === 0), `bottom-aligned content stays outside the 4000 px crop ${JSON.stringify(redShare)}`);
+      expect(name, /Miniatura recortada a 4000 px de alto de 6000/.test(await text(p)), 'crop disclosed');
+      await shotAs(p, 'compare-huge-fixed');
+      await p.key('Escape', 'Escape', 27); await p.wait(300);
+      await pick(p, 'c-tables'); await p.wait(300);
+      await p.clickText('Comparar anchos y temas'); await p.wait(300);
+      await inDialog(p, 'Comparar');
+      expect(name, await waitFor(p, statusIs('Comparación lista')), 'tables previews finish');
+      const tablesCard = await p.eval<string>(`[...document.querySelectorAll('${dialog} section')][0]?.textContent ?? ''`);
+      expect(name, /No evaluable: 40 textos/.test(tablesCard) && /Contraste no medido en 1 superficie más/.test(tablesCard), `41 tables: 40 listed and 1 more disclosed ${tablesCard.slice(0, 300)}`);
+      await p.key('Escape', 'Escape', 27); await p.wait(300);
+      await pick(p, 'c-fixed'); await p.wait(300);
       await p.clickText('Comparar anchos y temas'); await p.wait(300);
       await inDialog(p, 'Comparar');
       await waitFor(p, statusIs('Comparación lista'));
@@ -196,7 +226,7 @@ export function statesResponsiveCompare(ctx: S8Ctx): Record<string, S8State> {
       await p.key('Escape', 'Escape', 27); await p.wait(200);
 
       // Cambio de documento con la hoja abierta: se cierra y cancela sin errores.
-      await p.click('[data-layer-id="c-web"]'); await p.wait(200);
+      await pick(p, 'c-web'); await p.wait(200);
       await p.clickText('Comparar anchos y temas'); await p.wait(300); await inDialog(p, 'Comparar'); await p.wait(60);
       const other = await rpc<{ id: string }>('importDocument', { content: JSON.stringify(starterDocument()), name: 'Otro', strict: true, open: false });
       await rpc('openDocument', { id: other.id }); await p.wait(1200);

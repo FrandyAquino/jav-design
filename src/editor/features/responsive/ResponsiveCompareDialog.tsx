@@ -165,6 +165,7 @@ function CellBody({ cell, result, title }: { cell: CompareCell; result: CellResu
           </li>
         )}
         {unknown.length > 0 && <li className="text-muted">No evaluable: {unknown.length} {unknown.length === 1 ? "texto" : "textos"} ({[...new Set(unknown.map((f) => (f.kind === "unknown" ? f.reason : "")))].join("; ")}).</li>}
+        {result.unevaluatedOmitted > 0 && <li className="text-muted">Contraste no medido en {result.unevaluatedOmitted} {result.unevaluatedOmitted === 1 ? "superficie más" : "superficies más"} (tablas, gráficos o texto en trazado) que no caben en la lista.</li>}
         {result.contrastSkipped > 0 && <li className="text-muted">Contraste no evaluado en {result.contrastSkipped} textos más (tope de {COMPARE_LIMITS.maxContrastSamples}).</li>}
         {result.imagesOmitted > 0 && <li className="text-muted">{result.imagesOmitted} {result.imagesOmitted === 1 ? "imagen omitida" : "imágenes omitidas"} para no hacer peticiones nuevas.</li>}
         {result.pinnedTheme.length > 0 && <li className="text-muted">Con tema propio (no cambian): {result.pinnedTheme.join(", ")}.</li>}
