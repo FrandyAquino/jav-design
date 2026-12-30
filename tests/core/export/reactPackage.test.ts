@@ -176,6 +176,65 @@ test("placeholder is a real 1×1 RGBA PNG with alpha 0", () => {
   assert.deepEqual([...inflateSync(png.subarray(idat + 4, idat + 4 + len))], [0, 0, 0, 0, 0]);
 });
 
+const IMG3 = "data:image/png;base64,iVBORw0KGgoAAAAC";
+const IMG4 = "data:image/png;base64,iVBORw0KGgoAAAAD";
+const assetPaths = (pkg: ReactPackage) => pkg.files.filter((f) => f.path.startsWith("public/assets/")).map((f) => f.path).sort();
+const base64In = (pkg: ReactPackage) => pkg.files.some((f) => typeof f.data === "string" && /data:image\/png;base64/.test(f.data));
+
+test("package: empty root with an unused image variable delivers no asset bytes; the token key stays", () => {
+  const doc = fixture([]);
+  doc.variables["unused"] = { type: "string", value: IMG3 };
+  const pkg = buildReactPackage(doc, "screen", ID);
+  assert.ok(!assetPaths(pkg).some((p) => p.includes("unused")), "sin public/assets/unused.png");
+  assert.ok(!base64In(pkg), "sin base64 en ningún archivo");
+  assert.match(textOf(pkg, pkg.manifest.theme), /--unused/);
+  assert.deepEqual(pkg.manifest.assets.omittedTokens, ["$unused"]);
+  assert.match(textOf(pkg, "README.md"), /\$unused/);
+});
+
+test("package: visible text equal to an asset path is delivered exactly", () => {
+  const doc = fixture([
+    { id: "logo", type: "image", name: "logo", src: PNG, width: 10, height: 10 },
+    { id: "t1", type: "text", text: "Consulta ./assets/logo.png" },
+    { id: "t2", type: "text", text: "$ruta" },
+  ]);
+  doc.variables["ruta"] = { type: "string", value: "/assets/x.png y ./assets/logo.png" };
+  const pkg = buildReactPackage(doc, "screen", ID);
+  const tsx = textOf(pkg, "src/PantallaReserva.tsx");
+  assert.ok(tsx.includes("Consulta ./assets/logo.png"), "el texto no cambia");
+  assert.ok(textOf(pkg, pkg.manifest.theme).includes("/assets/x.png y ./assets/logo.png"), "la variable de texto no cambia");
+  assert.deepEqual(assetPaths(pkg), ["public/assets/logo.png"]);
+  assert.match(tsx, /src="\.\/assets\/logo\.png"/);
+});
+
+test("package: variant sets, overrides and aliased mode variables deliver exactly the reachable images", () => {
+  const doc = fixture([
+    { id: "inst", type: "instance", ref: "v-a" },
+    { id: "ov", type: "instance", ref: "card", overrides: { "card-img": { src: IMG4 } } },
+    { id: "al", type: "image", name: "alias", src: "$alias", width: 5, height: 5 },
+  ], [
+    { id: "vset", type: "frame", name: "Botón", variantSet: { axes: [{ id: "estado", name: "Estado", values: ["a", "b"] }] }, children: [
+      { id: "v-a", type: "frame", name: "A", reusable: true, variant: { estado: "a" }, width: 10, height: 10, children: [{ id: "v-a-img", type: "image", name: "va", src: PNG, width: 5, height: 5 }] },
+      { id: "v-b", type: "frame", name: "B", reusable: true, variant: { estado: "b" }, width: 10, height: 10, children: [{ id: "v-b-img", type: "image", name: "vb", src: IMG2, width: 5, height: 5 }] },
+    ] },
+    { id: "card", type: "frame", name: "Card", reusable: true, width: 10, height: 10, children: [{ id: "card-img", type: "image", name: "ci", src: IMG3, width: 5, height: 5 }] },
+    { id: "ajeno", type: "frame", name: "Ajeno", reusable: true, width: 10, height: 10, children: [{ id: "ajeno-img", type: "image", name: "ajeno", src: "data:image/png;base64,iVBORw0KGgoAAAAE", width: 5, height: 5 }] },
+  ] as unknown as JavNode[]);
+  doc.themes = [{ id: "modo", name: "Modo", modes: [{ id: "claro", name: "Claro" }, { id: "oscuro", name: "Oscuro" }] }] as unknown as JavDocument["themes"];
+  doc.variables["alias"] = { type: "string", value: "$destino" };
+  doc.variables["destino"] = { type: "string", axis: "modo", value: "data:image/png;base64,iVBORw0KGgoAAAAF", values: { oscuro: "data:image/png;base64,iVBORw0KGgoAAAAG" } } as unknown as JavDocument["variables"][string];
+  const pkg = buildReactPackage(doc, "screen", ID);
+  const paths = assetPaths(pkg);
+  const all = pkg.files.filter((f) => typeof f.data === "string").map((f) => f.data).join("\n");
+  // Las dos variantes (el código incluye ambas), el override, el componente de la instancia y los dos modos del alias.
+  for (const name of ["va", "vb", "ci", "destino"]) assert.ok(paths.some((p) => p.includes(name)), `entrega ${name}: ${paths}`);
+  assert.equal(paths.filter((p) => p.includes("destino")).length, 2, "los dos modos del alias");
+  assert.ok(!paths.some((p) => p.includes("ajeno")), "el componente ajeno no");
+  for (const p of paths) assert.ok(all.includes(p.slice("public/".length)), `${p} se referencia`);
+  assert.ok(!base64In(pkg));
+  assert.deepEqual(pkg.manifest.assets.missing, []);
+});
+
 test("package: missing references are bounded and truncation is reported", () => {
   const doc = fixture(Array.from({ length: 60 }, (_, i) => ({ id: `r${i}`, type: "image" as const, src: `https://x.example/${i}.png`, width: 1, height: 1 })));
   const pkg = buildReactPackage(doc, "screen", ID);

@@ -4,7 +4,7 @@ import { downloadUrl, missingSummary, parsePreflight, preflightUrl, staleReason 
 import type { ReactPackagePreflight } from "../../../../src/core/export/reactPackage.ts";
 
 const target = { docId: "doc a", nodeId: "hero&x", nodeName: "Hero" };
-const pre = { docId: "doc a", revision: "e-3", root: { id: "hero&x", name: "Hero" }, fileName: "hero-react.zip", bytes: 10, files: [], dependencies: {}, devDependencies: {}, fonts: { google: [], embedded: [], missing: [] }, assets: { included: [], placeholder: null, missing: [], missingTruncated: false }, limits: [], limitsTruncated: false, warnings: [] } satisfies ReactPackagePreflight;
+const pre = { docId: "doc a", revision: "e-3", root: { id: "hero&x", name: "Hero" }, fileName: "hero-react.zip", bytes: 10, files: [], dependencies: {}, devDependencies: {}, fonts: { google: [], embedded: [], missing: [] }, assets: { included: [], placeholder: null, missing: [], missingTruncated: false, omittedTokens: [] }, limits: [], limitsTruncated: false, warnings: [] } satisfies ReactPackagePreflight;
 
 test("URLs fix document, layer and reviewed revision, encoded", () => {
   assert.equal(preflightUrl(target), "/api/export?format=react-package&preflight=1&docId=doc%20a&node=hero%26x");

@@ -1,8 +1,8 @@
 import { assessExport, type ExportAssessment } from "./capabilities.ts";
-import { externalizeImages } from "./exportHtml.ts";
 import { exportReact } from "./exportReact.ts";
 import { fontUsage, googleEntries, googleHref as css2Href, isDocumentFamily } from "./fonts.ts";
-import { locate } from "../model/tree.ts";
+import { setOfVariant } from "../model/componentVariants.ts";
+import { locate, walk } from "../model/tree.ts";
 import type { JavDocument, JavNode } from "../model/types.ts";
 import type { IconResolver } from "../render/iconSets.ts";
 import { defaultModes } from "../render/theme.ts";
@@ -27,7 +27,11 @@ export const REACT_PACKAGE_MAX_MISSING = 50;
 const INVENTORY_MAX_NODES = 20_000;
 /** PNG RGBA de 1×1 con alfa 0 (comprobado decodificando en las pruebas): sustituye cada imagen que no se incluye (nunca `src` vacío, que pediría la página). */
 const PLACEHOLDER_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=";
-const PLACEHOLDER_FILE = "public/assets/jav-sin-recurso.png";
+const PLACEHOLDER_NAME = "jav-sin-recurso.png";
+const PLACEHOLDER_FILE = `public/assets/${PLACEHOLDER_NAME}`;
+/** Ruta que el documento copiado usa para un recurso: relativa a la página (los archivos van en `public/assets/`). */
+const assetRef = (file: string) => `./assets/${file}`;
+const IMAGE_EXT: Record<string, string> = { png: "png", jpeg: "jpg", jpg: "jpg", gif: "gif", webp: "webp", avif: "avif", "svg+xml": "svg", bmp: "bmp" };
 
 /** Versiones verificadas con `scripts/check-react-export.ts` (compilación real sin red con el node_modules del repo). */
 export const REACT_PACKAGE_DEPENDENCIES = {
@@ -73,6 +77,11 @@ export interface ReactPackageAssets {
   placeholder: string | null;
   missing: { category: MissingCategory; layer: string }[];
   missingTruncated: boolean;
+  /**
+   * Variables con imágenes `data:` que la raíz no usa como recurso: el tema conserva su clave, pero su valor pasa al
+   * marcador para no entregar bytes ajenos a la selección.
+   */
+  omittedTokens: string[];
 }
 
 export interface ReactPackageManifest {
@@ -229,76 +238,135 @@ function nonResourceVariables(doc: JavDocument): Set<string> {
 }
 
 /**
- * Copia del documento sin destinos de enlace ni recursos que el paquete no puede incluir (KTD8 · U1), en todas las
- * páginas (el tema completo también sale del documento entero):
- * - todo `href` se omite;
- * - un `src` literal que no es imagen `data:` pasa al marcador transparente;
- * - un `src` `$variable` se resuelve en todos sus modos y alias: si todo es `data:`, se conserva; si no, y la
- *   variable solo se usa como imagen, se sustituyen en ella los valores no locales; si también se usa como texto, su
- *   valor (dato del documento) se conserva y es la capa la que recibe el marcador, con un aviso;
- * - una variable que falta, rota o con ciclos en un `src` también da el marcador.
- * Las variables que nadie usa como imagen no se tocan: su texto es contenido del documento.
- * Devuelve, por id de capa, la categoría de lo sustituido; se informa después solo lo alcanzable desde la raíz.
+ * Nodos que pinta la raíz: su subárbol y, por cada id de componente reutilizable que aparezca en ellos (`ref`, swaps,
+ * preferidos…), ese componente con su conjunto de variantes entero, porque el código generado incluye todas. Acotado.
  */
-function withoutExternalRefs(doc: JavDocument): { doc: JavDocument; byLayer: Map<string, MissingCategory>; warnings: string[] } {
-  const byLayer = new Map<string, MissingCategory>();
+function reachableLayers(doc: JavDocument, root: JavNode): { ids: Set<string>; truncated: boolean } {
+  const reusable = new Map<string, JavNode>();
+  for (const p of doc.pages) walk(p.children, (n) => { if (n.reusable) reusable.set(n.id, n); });
+  const ids = new Set<string>(), queued = new Set<string>();
+  let budget = INVENTORY_MAX_NODES, truncated = false;
+  const pending: JavNode[] = [root];
+  const refsIn = (value: unknown, depth: number) => {
+    if (depth > 64) return;
+    if (typeof value === "string") {
+      if (reusable.has(value) && !queued.has(value)) {
+        queued.add(value);
+        const set = setOfVariant(doc, value);
+        pending.push(set ?? reusable.get(value)!);
+      }
+      return;
+    }
+    if (value === null || typeof value !== "object") return;
+    for (const v of Array.isArray(value) ? value : Object.values(value)) refsIn(v, depth + 1);
+  };
+  const visit = (n: JavNode, depth: number) => {
+    if (budget-- <= 0 || depth > 64) { truncated = true; return; }
+    if (ids.has(n.id)) return;
+    ids.add(n.id);
+    const { children, ...own } = n;
+    refsIn(own, 0);
+    for (const c of children ?? []) visit(c, depth + 1);
+  };
+  while (pending.length && !truncated) visit(pending.pop()!, 0);
+  return { ids, truncated };
+}
+
+interface ResourceMap {
+  doc: JavDocument;
+  /** Archivos de imagen entregados: nombre → `data:` original. */
+  files: Map<string, string>;
+  placeholderUsed: boolean;
+  missing: ReactPackageAssets["missing"];
+  omittedTokens: string[];
+  truncated: boolean;
+  warnings: string[];
+}
+
+/**
+ * Mapeo estructurado de recursos (KTD8 · U1) sobre una copia del documento, antes de generar: el exportador escribe
+ * él mismo las rutas resultantes y su salida se entrega byte a byte, sin reescribir texto.
+ * - Todo `href` se omite.
+ * - En las capas alcanzables desde la raíz, un `src` literal `data:` pasa a `./assets/<archivo>` (solo esos se
+ *   entregan) y cualquier otro al marcador transparente.
+ * - Un `src` `$variable` se resuelve en todos sus modos y alias: si todo es `data:` o la variable solo se usa como
+ *   imagen, se conserva la referencia y sus valores se mapean (locales → archivo, otros → marcador); si también se usa
+ *   como texto y algún valor no es local, su valor queda intacto y la capa lleva el marcador con un aviso. Una
+ *   variable ausente, rota o con ciclos también da el marcador.
+ * - Las variables con imágenes `data:` que ninguna capa alcanzable usa como recurso conservan su clave con el
+ *   marcador (`omittedTokens`); el resto de variables, incluido cualquier texto, no se toca.
+ */
+function mapResources(doc: JavDocument, root: JavNode): ResourceMap {
+  const reach = reachableLayers(doc, root);
   const textUsed = nonResourceVariables(doc);
-  const sanitize = new Set<string>(), mixed = new Set<string>();
-  const mark = (layer: string, category: MissingCategory) => { if (!byLayer.has(layer)) byLayer.set(layer, category); };
-  const resolveSrc = (src: string, layer: string): string => {
+  const files = new Map<string, string>(), byData = new Map<string, string>();
+  const missing: ReactPackageAssets["missing"] = [];
+  const reported = new Set<string>();
+  const resourceVars = new Set<string>(), mixed = new Set<string>();
+  let placeholderUsed = false;
+  const placeholder = () => { placeholderUsed = true; return assetRef(PLACEHOLDER_NAME); };
+  const report = (layer: string, category: MissingCategory) => { if (!reported.has(layer)) { reported.add(layer); missing.push({ category, layer }); } };
+  const fileFor = (data: string, hint: string): string => {
+    const known = byData.get(data);
+    if (known) return assetRef(known);
+    if (files.size >= REACT_PACKAGE_MAX_ASSETS) throw new ReactPackageError(`El paquete usa más de ${REACT_PACKAGE_MAX_ASSETS} imágenes; el máximo es ${REACT_PACKAGE_MAX_ASSETS}.`);
+    const mime = /^data:image\/([a-z0-9.+-]+);/i.exec(data)![1]!.toLowerCase();
+    const base = slug(hint).slice(0, 40) || "imagen";
+    let file = `${base}.${IMAGE_EXT[mime] ?? "img"}`;
+    for (let i = 2; files.has(file) || file === PLACEHOLDER_NAME; i++) file = `${base}-${i}.${IMAGE_EXT[mime] ?? "img"}`;
+    files.set(file, data);
+    byData.set(data, file);
+    return assetRef(file);
+  };
+  const resolveSrc = (src: string, layer: string, hint: string): string => {
     const name = aliasOf(src);
     if (name === null) {
-      if (isLocalImage(src)) return src;
-      mark(layer, categoryOf(src));
-      return PLACEHOLDER_PNG;
+      if (isLocalImage(src)) return fileFor(src, hint);
+      report(layer, categoryOf(src));
+      return placeholder();
     }
     const found = variableCandidates(doc.variables, name);
-    if (!found) { mark(layer, "other"); return PLACEHOLDER_PNG; }
-    if (found.values.every(isLocalImage)) return src;
-    mark(layer, "variable");
-    if ([...found.chain].some((n) => textUsed.has(n))) { mixed.add(name); return PLACEHOLDER_PNG; }
-    for (const n of found.chain) sanitize.add(n);
+    if (!found) { report(layer, "other"); return placeholder(); }
+    const allLocal = found.values.every(isLocalImage);
+    if (!allLocal) report(layer, "variable");
+    if (!allLocal && [...found.chain].some((n) => textUsed.has(n))) { mixed.add(name); return placeholder(); }
+    for (const n of found.chain) resourceVars.add(n);
     return src;
   };
-  const copy = (value: unknown, layer: string, depth: number): unknown => {
+  const copy = (value: unknown, layer: string | null, hint: string, depth: number): unknown => {
     if (depth > 256 || value === null || typeof value !== "object") return value;
-    if (Array.isArray(value)) return value.map((v) => copy(v, layer, depth + 1));
+    if (Array.isArray(value)) return value.map((v) => copy(v, layer, hint, depth + 1));
     const obj = value as Record<string, unknown>;
-    const own = typeof obj.id === "string" && typeof obj.type === "string" ? obj.id : layer;
+    const isNode = typeof obj.id === "string" && typeof obj.type === "string";
+    const own = isNode ? (reach.ids.has(obj.id as string) ? (obj.id as string) : null) : layer;
+    const ownHint = isNode ? String(obj.name ?? obj.id) : hint;
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(obj)) {
       if (k === "href") continue;
-      out[k] = k === "src" && typeof v === "string" ? resolveSrc(v, own) : copy(v, own, depth + 1);
+      // Solo se mapean los recursos de capas alcanzables: lo demás no llega a la salida.
+      out[k] = k === "src" && typeof v === "string" && own !== null ? resolveSrc(v, own, ownHint) : copy(v, own, ownHint, depth + 1);
     }
     return out;
   };
-  const pages = doc.pages.map((p) => ({ ...p, children: copy(p.children, "", 0) as JavNode[] }));
+  const pages = doc.pages.map((p) => ({ ...p, children: copy(p.children, null, "", 0) as JavNode[] }));
   const vars: JavDocument["variables"] = {};
-  const clean = <T>(x: T): T => (typeof x === "string" && aliasOf(x) === null && !isLocalImage(x) ? (PLACEHOLDER_PNG as T) : x);
-  for (const [name, v] of Object.entries(doc.variables)) {
-    if (!sanitize.has(name)) { vars[name] = v; continue; }
-    vars[name] = { ...v, value: clean(v.value), ...(v.values ? { values: Object.fromEntries(Object.entries(v.values).map(([m, x]) => [m, clean(x)])) as typeof v.values } : {}) };
+  const omittedTokens: string[] = [];
+  for (const name of Object.keys(doc.variables).sort()) {
+    const v = doc.variables[name]!;
+    const raws = [v.value, ...Object.values(v.values ?? {})];
+    let map: ((x: unknown) => unknown) | null = null;
+    if (resourceVars.has(name) && !textUsed.has(name)) {
+      map = (x) => (typeof x !== "string" || aliasOf(x) !== null ? x : isLocalImage(x) ? fileFor(x, name) : placeholder());
+    } else if (!textUsed.has(name) && raws.some((x) => typeof x === "string" && isLocalImage(x))) {
+      omittedTokens.push(`$${name}`);
+      map = (x) => (typeof x === "string" && isLocalImage(x) ? placeholder() : x);
+    }
+    vars[name] = map
+      ? { ...v, value: map(v.value) as typeof v.value, ...(v.values ? { values: Object.fromEntries(Object.entries(v.values).map(([m, x]) => [m, map!(x)])) as typeof v.values } : {}) }
+      : v;
   }
   const warnings = [...mixed].sort().map((n) => `La variable $${n} se usa como imagen y como texto: su valor se conserva en el tema como texto del documento; las imágenes que la usan llevan el marcador transparente.`);
-  return { doc: { ...doc, pages, variables: vars }, byLayer, warnings };
-}
-
-/** Capas alcanzables desde la raíz: su subárbol y, por cada instancia, el del componente (acotado). */
-function reachableLayers(doc: JavDocument, root: JavNode): { ids: Set<string>; truncated: boolean } {
-  const ids = new Set<string>(), seenRefs = new Set<string>();
-  let budget = INVENTORY_MAX_NODES, truncated = false;
-  const visit = (n: JavNode, depth: number) => {
-    if (budget-- <= 0 || depth > 64) { truncated = true; return; }
-    ids.add(n.id);
-    if (n.type === "instance" && typeof n.ref === "string" && !seenRefs.has(n.ref)) {
-      seenRefs.add(n.ref);
-      const comp = locate(doc, n.ref)?.node;
-      if (comp) visit(comp, depth + 1);
-    }
-    for (const c of n.children ?? []) visit(c, depth + 1);
-  };
-  visit(root, 0);
-  return { ids, truncated };
+  return { doc: { ...doc, pages, variables: vars }, files, placeholderUsed, missing, omittedTokens, truncated: reach.truncated, warnings };
 }
 
 const TSCONFIG = {
@@ -374,7 +442,7 @@ ${m.fonts.missing.length ? `- No incluidas, cárgalas en tu proyecto: ${m.fonts.
 
 ## Recursos que faltan
 
-${m.assets.missing.length ? `Se sustituyen por \`${m.assets.placeholder ?? "un marcador transparente"}\`. Por seguridad no se guarda su dirección: vuelve a enlazarlas en tu proyecto.\n\n` : ""}${list(m.assets.missing.map((x) => `${MISSING_LABEL[x.category]}: ${x.layer}`), "Ninguno: todas las imágenes locales están en public/assets/.")}${m.assets.missingTruncated ? "\n- La lista se cortó: hay más referencias sin incluir." : ""}
+${m.assets.missing.length ? `Se sustituyen por \`${m.assets.placeholder ?? "un marcador transparente"}\`. Por seguridad no se guarda su dirección: vuelve a enlazarlas en tu proyecto.\n\n` : ""}${list(m.assets.missing.map((x) => `${MISSING_LABEL[x.category]}: ${x.layer}`), "Ninguno: todas las imágenes locales están en public/assets/.")}${m.assets.missingTruncated ? "\n- La lista se cortó: hay más referencias sin incluir." : ""}${m.assets.omittedTokens.length ? `\n\nVariables del tema con imágenes que esta raíz no usa (se conserva la clave con el marcador): ${m.assets.omittedTokens.map(mdLine).join(", ")}` : ""}
 
 ## Lo que no se conserva
 
@@ -403,21 +471,13 @@ export function buildReactPackage(frozen: JavDocument, rootId: string, identity:
   if (!found || rootId.includes("/")) throw new ReactPackageError("La capa elegida ya no existe. Vuelve a seleccionarla.");
   const rootNode = found.node;
   const { doc: standalone, connected } = withoutCodeConnect(frozen);
-  const clean = withoutExternalRefs(standalone);
-  const assets: { file: string; data: string }[] = [];
-  const external = externalizeImages(clean.doc, (file, data) => assets.push({ file, data }));
-  const exp = exportReact(external.doc, rootId, undefined, icons);
-  // Rutas públicas: `/assets/…` vale igual desde el JSX y desde el CSS del tema.
-  const tsx = exp.tsx.replaceAll("./assets/", "/assets/");
-  const css = exp.css.replaceAll("./assets/", "/assets/");
-  // El marcador se entrega con un nombre fijo, sin datos del documento.
-  const placeholderFile = assets.find((a) => a.data === PLACEHOLDER_PNG)?.file;
-  const usedAssets = assets
-    .filter((a) => tsx.includes(`/assets/${a.file}`) || css.includes(`/assets/${a.file}`))
-    .map((a) => (a.file === placeholderFile ? { ...a, path: PLACEHOLDER_FILE } : { ...a, path: `public/assets/${a.file}` }));
-  const fixedTsx = placeholderFile ? tsx.replaceAll(`/assets/${placeholderFile}`, `/${PLACEHOLDER_FILE.slice("public/".length)}`) : tsx;
-  const fixedCss = placeholderFile ? css.replaceAll(`/assets/${placeholderFile}`, `/${PLACEHOLDER_FILE.slice("public/".length)}`) : css;
-  if (usedAssets.length > REACT_PACKAGE_MAX_ASSETS) throw new ReactPackageError(`El paquete usa ${usedAssets.length} imágenes; el máximo es ${REACT_PACKAGE_MAX_ASSETS}.`);
+  const mapped = mapResources(standalone, rootNode);
+  const exp = exportReact(mapped.doc, rootId, undefined, icons);
+  // La salida del exportador se entrega tal cual: las rutas ya salen del documento mapeado.
+  const tsx = exp.tsx;
+  const css = exp.css;
+  const usedAssets = [...mapped.files].map(([file, data]) => ({ path: `public/assets/${file}`, data }));
+  if (mapped.placeholderUsed) usedAssets.push({ path: PLACEHOLDER_FILE, data: PLACEHOLDER_PNG });
 
   const usage = fontUsage(frozen, [{ node: rootNode, modes: defaultModes(frozen) }]);
   const entries = googleEntries(frozen, usage, { skipDefault: true });
@@ -438,14 +498,10 @@ export function buildReactPackage(frozen: JavDocument, rootId: string, identity:
   const devDependencies: Record<string, string> = { ...REACT_PACKAGE_DEV_DEPENDENCIES };
 
   const assessment: ExportAssessment = assessExport(frozen, "react-package", [rootNode]);
-  const warnings = [...exp.warnings, ...clean.warnings];
+  const warnings = [...exp.warnings, ...mapped.warnings];
   if (connected) warnings.push("Code Connect: el paquete usa el componente generado; no importa módulos de tu repositorio.");
-  const reach = reachableLayers(frozen, rootNode);
-  const allMissing: ReactPackageAssets["missing"] = [
-    ...[...clean.byLayer].filter(([id]) => reach.ids.has(id)).map(([layer, category]) => ({ category, layer })),
-  ];
-  const missing = allMissing.slice(0, REACT_PACKAGE_MAX_MISSING);
-  const placeholder = usedAssets.some((a) => a.path === PLACEHOLDER_FILE) ? PLACEHOLDER_FILE : null;
+  const missing = mapped.missing.slice(0, REACT_PACKAGE_MAX_MISSING);
+  const placeholder = mapped.placeholderUsed ? PLACEHOLDER_FILE : null;
 
   // Tope de bytes ANTES de decodificar: tamaño exacto del base64 validado.
   const assetSizes = usedAssets.map((a) => {
@@ -462,8 +518,8 @@ export function buildReactPackage(frozen: JavDocument, rootId: string, identity:
   const theme = `src/${exp.themeFile}`;
   const pkgName = `${base}-jav`.replace(/^[._-]+/, "");
   const files: ReactPackageFile[] = [
-    { path: entry, data: fixedTsx },
-    { path: theme, data: fixedCss },
+    { path: entry, data: tsx },
+    { path: theme, data: css },
     { path: "src/index.css", data: `@import "tailwindcss";\n@import "./${exp.themeFile}";\n\nbody {\n  margin: 0;\n}\n` },
     { path: "src/main.tsx", data: `import { StrictMode } from "react";\nimport { createRoot } from "react-dom/client";\nimport "./index.css";\nimport { ${exp.name} } from "./${exp.name}";\n\ncreateRoot(document.getElementById("root")!).render(\n  <StrictMode>\n    <${exp.name} />\n  </StrictMode>,\n);\n` },
     { path: "index.html", data: `<!doctype html>\n<html lang="es">\n  <head>\n    <meta charset="utf-8" />\n    <meta name="viewport" content="width=device-width, initial-scale=1" />\n    <title>${htmlEscape(rootName)}</title>\n${googleHref ? `    <link rel="stylesheet" href="${htmlEscape(googleHref)}" />\n` : ""}  </head>\n  <body>\n    <div id="root"></div>\n    <script type="module" src="/src/main.tsx"></script>\n  </body>\n</html>\n` },
@@ -483,7 +539,7 @@ export function buildReactPackage(frozen: JavDocument, rootId: string, identity:
     dependencies,
     devDependencies,
     fonts,
-    assets: { included: usedAssets.filter((a) => a.path !== PLACEHOLDER_FILE).map((a) => a.path), placeholder, missing, missingTruncated: allMissing.length > missing.length || reach.truncated },
+    assets: { included: usedAssets.filter((a) => a.path !== PLACEHOLDER_FILE).map((a) => a.path), placeholder, missing, missingTruncated: mapped.missing.length > missing.length || mapped.truncated, omittedTokens: mapped.omittedTokens },
     limits: assessment.limits.map(({ feature, label, support, note }) => ({ feature, label, support, note })),
     limitsTruncated: assessment.truncated,
     warnings,

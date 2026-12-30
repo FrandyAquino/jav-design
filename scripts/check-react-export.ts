@@ -411,6 +411,9 @@ export async function buildDeliveredPackage(pkg: ReactPackage, options: { keep?:
   }
 }
 
+const PKG_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+const PKG_PNG_DARK = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=";
+
 /** Variantes con un token y el botón conectado por Code Connect a un módulo que el paquete NO trae. */
 export function packageFixture(): JavDocument {
   const doc = variantsFixture();
@@ -418,7 +421,22 @@ export function packageFixture(): JavDocument {
   const set = doc.pages[0]!.children.find((n) => n.id === "btn-set");
   if (set) set.codeConnect = { module: "@/components/ui/button", export: "Button" };
   const screen = locate(doc, "screen")?.node;
-  if (screen) screen.fill = "$marca";
+  if (screen) {
+    screen.fill = "$marca";
+    // Imágenes por variable (con modos y alias), literal y de relleno: el tema las lleva como rutas del paquete y
+    // Vite no debe interpretarlas como módulos CSS.
+    screen.children = [
+      ...(screen.children ?? []),
+      { id: "pkg-foto", type: "image", name: "Foto", src: "$foto", width: 16, height: 16 },
+      { id: "pkg-literal", type: "image", name: "Literal", src: PKG_PNG, width: 16, height: 16 },
+      { id: "pkg-relleno", type: "frame", name: "Relleno", width: 16, height: 16, fill: [{ type: "image", src: "$alias-foto" }] as unknown as JavNode["fill"] },
+      { id: "pkg-texto", type: "text", name: "Texto", text: "Consulta ./assets/foto.png" },
+    ];
+  }
+  doc.themes = [{ id: "modo", name: "Modo", modes: [{ id: "claro", name: "Claro" }, { id: "oscuro", name: "Oscuro" }] }] as unknown as JavDocument["themes"];
+  doc.variables["foto"] = { type: "string", axis: "modo", value: PKG_PNG, values: { oscuro: PKG_PNG_DARK } } as unknown as JavDocument["variables"][string];
+  doc.variables["alias-foto"] = { type: "string", value: "$foto" };
+  doc.variables["sin-usar"] = { type: "string", value: PKG_PNG_DARK };
   return doc;
 }
 
@@ -502,6 +520,10 @@ async function main(): Promise<number> {
       check(pkg.files.some((f) => f.path === "jav-package.json") && pkg.files.some((f) => f.path === "README.md"), `el paquete (${label}) trae manifiesto y README`);
       if (label.startsWith("variantes")) {
         check(built.css.includes("--color-marca"), "el CSS compilado del paquete tiene el token marca");
+        check(pkg.manifest.assets.included.length >= 2 && pkg.manifest.assets.included.every((p) => pkg.files.some((f) => f.path === p)), `el paquete entrega las imágenes alcanzables: ${pkg.manifest.assets.included.join(", ")}`);
+        check(pkg.manifest.assets.omittedTokens.includes("$sin-usar"), "la variable de imagen sin usar se declara omitida");
+        check(built.js.includes("Consulta ./assets/foto.png"), "el texto con una ruta llega intacto al JS compilado");
+        check(/\.\/assets\//.test(built.js) || /\.\/assets\//.test(built.css), "las rutas de imagen siguen relativas a la página tras compilar");
         for (const text of FIXTURE_TEXTS) check(built.js.includes(text), `el JS compilado del paquete tiene «${text}»`);
       } else check(/["'`]house["'`]/.test(built.js), "el JS compilado del paquete de iconos tiene Lucide house");
     } catch (error) {
