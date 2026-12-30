@@ -368,3 +368,5 @@ U9 db1e87f2c95d96a0e06468442848bb52f74fcb17 autor2031focalizadas/gates/gzip67108
 U9 341bd485d532aa09596eff7fb0507aecbfbd8583 restablece remapnormal y validaciónefectivacompartida (expande si>=192tramos), rechazaatómico yrepair; confirmaciónincierta conserva draft/sinreplay. Autor2032focalizadas/gates/lint163/gzip671261/browserincldocconfirmdrop pasa. Freshproduct6924b5ea y defensiva0b232dbd revisan umbral/repair/revisión/ACK ydiffcompleto; nofullsuite.
 
 U9 defensiva341bd485 requiere2P2estáticos: estadoincierto nofrena savesyaencolados, repairreseteainstancia perodefaultcomponente puede seguirproduciendo257. Revisor noejecutótests porfaltatsx; autor debeprobar queueformat+blurconfirmdrop unaúnicaop y defaultoverflowrepair preservandotexto/valores siempreposible. Productreviewen curso; nofullsuite.
+
+U9 product341bd48533focalizadaspass confirma queueuncertainty y P1repairborra valores/overridesválidos ajenos; añadeP2PPTX richPartspermiteeditable dentro maxLines y exportatextooculto sintruncado. Autor preservaráfallbackraster ydatosindependientes, sumadoadefaultoverflowrepair. Ordenprop/override, capatómico ycloseprogress verificadoscorregidos.
