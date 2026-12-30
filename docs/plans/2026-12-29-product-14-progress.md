@@ -232,3 +232,7 @@ U1 retry95301 también terminó-1 sin totales, esta vez mucho antes enmodeltests
 U3 CI macOScancelado por máximo20m; RequiredCI falla correctamente. ci_logs no entrega log, confirma timeout. ci_rerun T3 rechazado por cuenta sinadmin; fallback autorizado GH_TOKENImRLopezAG ejecutó `gh run rerun 52659758047 --failed` conexit0, sin modificar tiempos/tests. Sigue sinmerge.
 
 Browser integraciónU10 light/darknarrow iniciado no-build en `/tmp/jav-product-14-post-u10-shots`; suite integrada reiniciada previamente6670/6670confirmada.
+
+U1 8bbab24 suite finalmenteconfirmada: sesión14506exit0,6654/6654/cero fallos/omisiones/cancelaciones205,69s (`/tmp/jav-product-14-u1-confirmed-full.log`). PR29 ahora conflicting tras integraciones; autor autorizado merge(no rebase/force) de forkfeat/product-14 y resoluciónpreservandofeatures, gates/browser, nuevohead requeriráreview/suite. No aceptarchecks inexistentes comoverde.
+
+BrowserintegradoU10 sesión7562exit0,2estadoslight/darknarrow sinerrors/failures en `/tmp/jav-product-14-post-u10-shots/report.json`; capturadarknarrow inspeccionada. U6 exact7836a58f suitefinal limpia/fija iniciada en `/tmp/jav-product-14-u6-release-full.log`.
