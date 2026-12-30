@@ -354,9 +354,16 @@ export function isWebFrameRoot(id: string): boolean {
   return !!s.doc && !!webFrameOf(pageRoots(s.doc, s.pageId).find((n) => n.id === id));
 }
 
+export const WEB_FRAME_LAYERS_NO_SESSION = "Importada desde la dirección del frame, sin tu sesión";
+/** Plazo máximo con «Convirtiendo…» en la toma desde la web viva. */
+export const WEB_FRAME_LAYERS_MS = 30_000;
+export const WEB_FRAME_LAYERS_HINT = "Para convertir justo lo que ves (con sesión iniciada), abre la web con «Interactuar» y pulsa «Capas».";
+
 /**
- * «Reproducir en el lienzo»: la importación de siempre (capas editables, Chrome aislado sin sesión) con la dirección
- * y el dispositivo del frame; el resultado se coloca a su derecha. Dos pasos de deshacer: importar y colocar.
+ * «Convertir en capas». Con la web viva en la vista integrada se toma lo visible de esa misma página (la sesión, la
+ * navegación y el estado de la persona) como capas editables, la página entera como «Importar página entera» del lateral, y se coloca a la derecha del frame. Sin web viva, la
+ * importación de siempre (Chrome aislado sin sesión) con la dirección y el dispositivo del frame; el resultado se
+ * coloca a su derecha. Dos pasos de deshacer: importar y colocar.
  */
 export function reproduceWebFrame(id: string): boolean {
   const s = useEditor.getState();
@@ -367,30 +374,35 @@ export function reproduceWebFrame(id: string): boolean {
     pushToast({ message: WEB_FRAME_OFFLINE, tone: "info", actions: [], duration: 4000, group: WEB_FRAME_TOAST_GROUP });
     return false;
   }
+  const live = useWebFrame.getState().live;
+  if (live && live.rootId === id && !live.exiting && s.docId === live.docId && s.pageId === live.pageId && canSnapshot(live)) {
+    useWebFrame.setState({ importing: id });
+    // Una toma incierta se reconcilia en el lateral sin cerrar su espera: el botón no queda bloqueado más del plazo.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const done = () => { clearTimeout(timer); if (useWebFrame.getState().importing === id) useWebFrame.setState({ importing: null }); };
+    timer = setTimeout(done, WEB_FRAME_LAYERS_MS);
+    const from = { docId: s.docId, page: s.pageId };
+    const chosen = s.selection.join();
+    const place = besideFrame(node);
+    const settled = (ok: boolean, rootId?: string) => {
+      done();
+      if (ok && rootId) placeBeside(id, rootId, place, from, chosen);
+    };
+    if (!takeCapture("page", undefined, undefined, { layers: true, settled })) done();
+    return useWebFrame.getState().importing === id;
+  }
   useWebFrame.setState({ importing: id });
   // El resultado se coloca en la página donde se pidió, aunque la persona ya mire otra; allí ni se elige ni se encuadra nada.
   const from = { docId: s.docId, page: s.pageId };
   const chosen = s.selection.join();
   const handle = importWeb({ url: web.url, device: web.device }, () => {});
-  const place = { x: (typeof node.x === "number" ? node.x : 0) + (typeof node.width === "number" ? node.width : 0) + 80, y: typeof node.y === "number" ? node.y : 0 };
+  const place = besideFrame(node);
   handle.promise.then(
     (result) => {
       useWebFrame.setState({ importing: null });
-      pushToast({ message: `Web reproducida en el lienzo · ${result.nodes === 1 ? "1 capa" : `${result.nodes} capas`}`, tone: "info", actions: [], duration: 4000, group: WEB_FRAME_TOAST_GROUP });
-      whenPresent(result.id, () => {
-        // Si otra persona ya la movió de página o la metió en un frame, el servidor rechaza la colocación.
-        const op = { op: "update", id: result.id, props: place, expectedPage: from.page, expectedParent: null } as never;
-        // Se elige y se encuadra con la colocación confirmada, y solo si la persona sigue donde lo pidió, sin otra
-        // selección ni nada a medio escribir. Rechazada o sin respuesta, la web queda donde llegó y no se toca la vista.
-        sendConfirmedOps({ docId: from.docId, page: from.page, ops: [op], intent: "Colocar web reproducida" }).then(() => {
-          whenPresent(result.id, () => {
-            const st = useEditor.getState();
-            if (st.pageId !== from.page || st.selection.join() !== chosen || isBusyEditing(st)) return;
-            st.setSelection([result.id]);
-            st.requestFit([id, result.id]);
-          }, from, true, (found) => !found.parent && found.node.x === place.x && found.node.y === place.y);
-        }, () => {});
-      }, from, true);
+      const count = result.nodes === 1 ? "1 capa" : `${result.nodes} capas`;
+      pushToast({ message: `${WEB_FRAME_LAYERS_NO_SESSION} · ${count}`, hint: WEB_FRAME_LAYERS_HINT, tone: "info", actions: [], duration: 7000, group: WEB_FRAME_TOAST_GROUP });
+      placeBeside(id, result.id, place, from, chosen);
     },
     (err: unknown) => {
       useWebFrame.setState({ importing: null });
@@ -400,6 +412,29 @@ export function reproduceWebFrame(id: string): boolean {
     },
   );
   return true;
+}
+
+/** A la derecha del frame web, alineada arriba, con 80 px de aire. */
+function besideFrame(node: JavNode): { x: number; y: number } {
+  return { x: (typeof node.x === "number" ? node.x : 0) + (typeof node.width === "number" ? node.width : 0) + 80, y: typeof node.y === "number" ? node.y : 0 };
+}
+
+/** Coloca la raíz convertida junto a su frame web (un paso de deshacer propio). */
+function placeBeside(frameId: string, rootId: string, place: { x: number; y: number }, from: { docId: string; page: string }, chosen: string): void {
+  whenPresent(rootId, () => {
+    // Si otra persona ya la movió de página o la metió en un frame, el servidor rechaza la colocación.
+    const op = { op: "update", id: rootId, props: place, expectedPage: from.page, expectedParent: null } as never;
+    // Se elige y se encuadra con la colocación confirmada, y solo si la persona sigue donde lo pidió, sin otra
+    // selección ni nada a medio escribir. Rechazada o sin respuesta, la web queda donde llegó y no se toca la vista.
+    sendConfirmedOps({ docId: from.docId, page: from.page, ops: [op], intent: "Colocar web reproducida" }).then(() => {
+      whenPresent(rootId, () => {
+        const st = useEditor.getState();
+        if (st.pageId !== from.page || (st.selection.join() !== chosen && st.selection.join() !== rootId) || isBusyEditing(st)) return;
+        st.setSelection([rootId]);
+        st.requestFit([frameId, rootId]);
+      }, from, true, (found) => !found.parent && found.node.x === place.x && found.node.y === place.y);
+    }, () => {});
+  }, from, true);
 }
 
 /** Texto, trazado, vista previa de un gesto o un campo con foco: cambiar la selección o la cámara lo interrumpiría. */
