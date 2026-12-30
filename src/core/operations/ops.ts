@@ -2,7 +2,7 @@ import { dataValueMatches } from "../model/dataRead.ts";
 import { dataDocumentProblem, dataNodeProblem } from "../model/dataNode.ts";
 import { responsiveProblem, responsiveExpected, responsiveEditable } from "../model/responsive.ts";
 import { remapMotion } from "../model/motion.ts";
-import { remapReceipt } from "../model/importReceipt.ts";
+import { remapReceipt, importReceiptPropProblem } from "../model/importReceipt.ts";
 import { detachLostComments } from "../model/comments.ts";
 import { motionProblem } from "../model/motion.ts";
 import { codeLayerExpected, codeLayerProblem } from "../model/codeLayer.ts";
@@ -789,7 +789,7 @@ function makeCopy(doc: JavDocument, ctx: Ctx, original: JavNode, spec: CopySpec,
  * tipos, las de vector); `null` las limpia y se acepta, salvo `paths: null` en un path (se quedaría sin forma).
  */
 function assertGroupProps(node: JavNode, props: Record<string, unknown>, where: string) {
-  const cropMask = dataNodeProblem(node.type, props) ?? cropMaskPropProblem(node.type, props) ?? layoutGridProblem(node.type, props) ?? notePropProblem(node.type, props) ?? speakerNotesPropProblem(node.type, props) ?? devHandoffPropProblem(node.type, props) ?? slideTransitionProblem(node.type, props);
+  const cropMask = dataNodeProblem(node.type, props) ?? cropMaskPropProblem(node.type, props) ?? layoutGridProblem(node.type, props) ?? notePropProblem(node.type, props) ?? speakerNotesPropProblem(node.type, props) ?? devHandoffPropProblem(node.type, props) ?? slideTransitionProblem(node.type, props) ?? importReceiptPropProblem(node.type, props);
   if (cropMask) throw new Error(`${where}: ${cropMask}`);
   const problem = isGroup(node) ? groupPropProblem(props) : vectorPropProblem(node.type, withoutMask(props));
   if (problem) throw new Error(`${where}: ${problem}`);

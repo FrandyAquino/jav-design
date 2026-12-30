@@ -111,3 +111,16 @@ test("exportar ignora el recibo: mismo HTML y mismo código con y sin él", asyn
   }
   assert.ok(!exportHtml(withR).includes("shop.example"));
 });
+
+test("update: el recibo solo se escribe en frames; null lo limpia", async () => {
+  const { applyOps } = await import("../../../src/core/operations/ops.ts");
+  const d = doc();
+  assert.throws(() => applyOps(d, [{ op: "update", id: "ph", props: { importReceipt: receipt({ missing: { ids: [], total: 0 } }) } }]), /solo un frame lleva recibo/);
+  assert.equal(d.pages[0]!.children.at(-1)!.children![0]!.importReceipt, undefined);
+  const cleared = applyOps(d, [{ op: "update", id: "ph", props: { importReceipt: null } }]).doc;
+  assert.equal(cleared.pages[0]!.children.at(-1)!.children![0]!.importReceipt, undefined);
+  const framed = applyOps(d, [{ op: "update", id: "web", props: { importReceipt: receipt({ origin: "https://otra.example" }) } }]).doc;
+  assert.equal(framed.pages[0]!.children.at(-1)!.importReceipt?.origin, "https://otra.example");
+  const removed = applyOps(d, [{ op: "update", id: "web", props: { importReceipt: null } }]).doc;
+  assert.equal(removed.pages[0]!.children.at(-1)!.importReceipt, undefined);
+});
