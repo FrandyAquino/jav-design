@@ -93,3 +93,9 @@ La revisión de `092d4d7` halló tres bloqueos: parámetros de URL conservados e
 Decisión: el paquete visual omite destinos href y recursos no materializados, con avisos explícitos de capacidades; no usa heurísticas para adivinar credenciales. Los recursos omitidos se sustituyen por placeholder local determinista, y el inventario limita metadatos sin copiar URLs sensibles. El exportador de archivo único conserva su comportamiento. El presupuesto se consume antes de decodificar imágenes o codificar textos completos. El test de Escape exige el botón Exportar exacto como destino de foco.
 
 La suite `/tmp/jav-product-14-u1-full.log` terminó de forma anormal (salida -1), sin totales finales. No se cuenta como verde ni se atribuye a una prueba concreta. No quedaba proceso de suite del checkout. Se repetirá sobre la cabeza corregida; no se debilitan pruebas ni presupuestos.
+
+## U5 reanudado con alcance autorizado
+
+El coordinador autorizó explícitamente cambiar U5 a «resumen de lo cambiado», sin antes/después: raíces confirmadas, lista acotada de capas y nombres de propiedades (sin valores previos), captura actual rotulada como actual, comprobaciones/vigencia, interferencias y undo seguro. La interfaz declara que no hay imagen anterior. Esta decisión reversible sustituye la detención previa sin relajar AGENTS ni reconstruir pasado. Se corrigen además los dos P2 pendientes y se exige nueva revisión y suite antes de integrar PR28. Las capturas históricas quedan en una propuesta separada con presupuesto de disco, privacidad y seguridad.
+
+Opus retoma U5; U1 sigue corrigiendo sus bloqueos. Continúa el resto del plan hasta completar o detener cada unidad explícitamente.
