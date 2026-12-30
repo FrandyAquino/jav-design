@@ -80,6 +80,36 @@ async function selectLayer(p: S8Page, id: string) {
   await p.wait(250);
 }
 
+const activePage = (p: S8Page) => p.eval<string>(`document.querySelector('[data-page-id][aria-selected="true"]')?.getAttribute("data-page-id") ?? ""`);
+/** Id de la selección única según el Inspector (el chip de id junto al nombre). */
+const selectedInInspector = (p: S8Page) => p.eval<string>(`(() => { const all = [...document.querySelectorAll('[aria-label^="Copiar id "]')]; return all.length === 1 ? all[0].getAttribute("aria-label").slice("Copiar id ".length) : all.length ? "varias" : ""; })()`);
+
+/** Contraste de un texto contra su fondo real, componiendo los fondos semitransparentes de los ancestros. */
+const CONTRAST_JS = `(() => {
+  const parse = (c) => { const m = c.match(/[\\d.]+/g)?.map(Number) ?? [0, 0, 0, 0]; return [m[0], m[1], m[2], m.length > 3 ? m[3] : 1]; };
+  const bgOf = (el) => {
+    const layers = [];
+    for (let e = el; e; e = e.parentElement) { const c = parse(getComputedStyle(e).backgroundColor); if (c[3] > 0) { layers.push(c); if (c[3] >= 1) break; } }
+    let out = [255, 255, 255];
+    for (const c of layers.reverse()) out = out.map((v, i) => v * (1 - c[3]) + c[i] * c[3]);
+    return out;
+  };
+  const lum = ([r, g, b]) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+  const ratio = (el) => { const fg = parse(getComputedStyle(el).color); const bg = bgOf(el); const a = lum(fg.slice(0, 3)), b = lum(bg); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); };
+  const out = [];
+  const add = (what, el) => { if (el) out.push([what, ratio(el)]); };
+  const empty = document.getElementById("lib-category-empty");
+  add("aviso de categoría vacía", empty?.querySelector("span"));
+  add("botón «Ver en Todas»", empty?.querySelector("button"));
+  const radios = [...document.querySelectorAll('[role="radiogroup"] [role="radio"]')];
+  const on = radios.find((r) => r.getAttribute("aria-checked") === "true"), off = radios.find((r) => r.getAttribute("aria-checked") !== "true");
+  add("categoría elegida", on); add("recuento de la elegida", on?.querySelector("span"));
+  add("categoría sin elegir", off); add("recuento sin elegir", off?.querySelector("span"));
+  const dest = document.getElementById("lib-destination");
+  add("destino (título)", dest?.querySelector("span")); add("destino (detalle)", dest?.querySelector("span:last-child"));
+  return out;
+})()`;
+
 const destination = (p: S8Page) => p.eval<string>(`document.getElementById("lib-destination")?.textContent ?? ""`);
 const mountedThumbs = (p: S8Page) => p.eval<number>(`[...document.querySelectorAll("[data-jav-thumb]")].filter((t) => t.childElementCount > 0).length`);
 
@@ -113,25 +143,32 @@ export function statesLibraryDiscovery(ctx: S8Ctx): Record<string, S8State> {
           ctx.expect(`u2-category-${suffix}`, dest.includes("Confirmation") && dest.includes("final del auto layout"), `destino: «${dest}»`);
           const thumbs = await mountedThumbs(p);
           ctx.expect(`u2-category-${suffix}`, thumbs < 60, `miniaturas montadas: ${thumbs} (deben ser solo las cercanas)`);
-          const pageBefore = await p.eval<string>(`document.querySelector('[data-jav-world]')?.closest("[data-page-id]")?.getAttribute("data-page-id") ?? location.search`);
+          const st = `u2-category-${suffix}`;
+          const pageBefore = await activePage(p);
+          ctx.expect(st, pageBefore !== "", `página activa leída de Páginas: «${pageBefore}»`);
           await p.eval(ctx.watchOps);
           await p.eval(`document.querySelector('[role="listbox"][aria-label="Componentes"] [role="option"]')?.click()`);
           await p.wait(700);
           const sent = await ctx.takeOps(p);
-          ctx.expect(`u2-category-${suffix}`, sent.length === 1 && sent[0]!.ops.length === 1 && sent[0]!.ops[0]!.op === "insert", `un lote con una inserción (${JSON.stringify(sent.map((s) => s.ops.map((o) => o.op)))})`);
+          ctx.expect(st, sent.length === 1 && sent[0]!.ops.length === 1 && sent[0]!.ops[0]!.op === "insert", `un lote con una inserción (${JSON.stringify(sent.map((s) => s.ops.map((o) => o.op)))})`);
           const insertedId = (sent[0]?.ops[0] as { node?: { id?: string } } | undefined)?.node?.id ?? "";
-          ctx.expect(`u2-category-${suffix}`, !!insertedId && (await p.eval<boolean>(`!!document.querySelector('[data-jav-world] [data-jav-id="${insertedId}"]')`)), `la instancia insertada se pinta (${insertedId})`);
-          // Deshacer real del editor: un ⌘Z quita la inserción entera y no cambia de página.
+          const painted = () => p.eval<boolean>(`!!document.querySelector('[data-jav-world] [data-jav-id="${insertedId}"]')`);
+          ctx.expect(st, !!insertedId && (await painted()), `la instancia insertada se pinta (${insertedId})`);
+          ctx.expect(st, (await activePage(p)) === pageBefore, "tras insertar sigue la misma página");
+          const selected = await selectedInInspector(p);
+          ctx.expect(st, selected === insertedId, `la selección es la instancia insertada: «${selected}»`);
+          // Deshacer real del editor: un ⌘Z quita la inserción entera.
           await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
           await p.keyMod("z", "KeyZ", 90, 4);
           await p.wait(700);
-          ctx.expect(`u2-category-${suffix}`, !(await p.eval<boolean>(`!!document.querySelector('[data-jav-world] [data-jav-id="${insertedId}"]')`)), "un ⌘Z quita la instancia insertada");
+          ctx.expect(st, !(await painted()), "un ⌘Z quita la instancia insertada");
           const kept = await p.eval<boolean>(`!!document.querySelector('[data-jav-world] [data-jav-id="u2-title"]') && !!document.querySelector('[data-jav-world] [data-jav-id="u2-body"]')`);
-          ctx.expect(`u2-category-${suffix}`, kept, "deshacer no toca el resto del frame");
-          await p.keyMod("z", "KeyZ", 90, 5);
+          ctx.expect(st, kept, "deshacer no toca el resto del frame");
+          ctx.expect(st, (await activePage(p)) === pageBefore, "tras deshacer sigue la misma página");
+          await p.keyMod("z", "KeyZ", 90, 12);
           await p.wait(700);
-          const pageAfter = await p.eval<string>(`document.querySelector('[data-jav-world]')?.closest("[data-page-id]")?.getAttribute("data-page-id") ?? location.search`);
-          ctx.expect(`u2-category-${suffix}`, pageBefore === pageAfter, "la inserción no cambia de página");
+          ctx.expect(st, await painted(), "⇧⌘Z rehace la inserción");
+          ctx.expect(st, (await activePage(p)) === pageBefore, "tras rehacer sigue la misma página");
           // Volver a «Todas» muestra Recientes.
           await p.eval(`document.querySelector('[role="radiogroup"] [role="radio"]')?.click()`);
           await p.wait(400);
@@ -161,42 +198,50 @@ export function statesLibraryDiscovery(ctx: S8Ctx): Record<string, S8State> {
     }
   }
   for (const theme of ["light", "dark"] as const) {
-    states[`u2-category-empty-${theme}`] = {
-      about: `U2: «reserva» con la categoría «Componentes»: aviso local «Nada en esta categoría», el filtro sigue visible y con foco (${theme})`,
-      run: async (p) => {
-        const name = `u2-category-empty-${theme}`;
-        await arcDocument(ctx, p, false);
-        await tab(p, "Librerías");
-        await search(p, "reserva");
-        await p.eval(`document.querySelector('[role="radiogroup"][aria-label="Categoría de componentes"] [aria-checked="true"]')?.focus()`);
-        await p.key("ArrowRight", "ArrowRight", 39);
-        await p.wait(300);
-        const state = await p.eval<{ group: boolean; focus: string; status: string; nothing: boolean }>(`({
-          group: !!document.querySelector('[role="radiogroup"][aria-label="Categoría de componentes"]')?.getClientRects().length,
-          focus: document.activeElement?.getAttribute("aria-label") ?? "",
-          status: [...document.querySelectorAll('[role="status"]')].map((s) => s.textContent).join(" | "),
-          nothing: [...document.querySelectorAll('[role="status"]')].some((s) => /Nada coincide/.test(s.textContent ?? "")),
-        })`);
-        ctx.expect(name, state.group, "el filtro de categorías sigue visible");
-        ctx.expect(name, state.focus.startsWith("Componentes"), `el foco sigue en «Componentes»: «${state.focus}»`);
-        ctx.expect(name, /Nada en esta categoría · \d+ en otras/.test(state.status) && !state.nothing, `aviso local: «${state.status}»`);
-        const colors = await p.eval<{ size: string; count: string; bg: string }>(`(() => {
-          const count = document.querySelector('[role="radiogroup"] [role="radio"] span');
-          const panel = document.querySelector('#lib-own-title')?.closest("section");
-          let el = panel, bg = "";
-          while (el && (!bg || bg === "rgba(0, 0, 0, 0)")) { bg = getComputedStyle(el).backgroundColor; el = el.parentElement; }
-          return { size: "", count: getComputedStyle(count).color, bg };
-        })()`);
-        notes[name] = `color de los recuentos ${colors.count} sobre ${colors.bg}`;
-        await setTheme(p, theme);
-        await ctx.shotAs(p, `${name}-before`);
-        await p.eval(`[...document.querySelectorAll("button")].find((b) => b.textContent === "Ver en Todas")?.click()`);
-        await p.wait(400);
-        const shown = await p.eval<number>(`document.querySelectorAll('[role="listbox"][aria-label="Componentes"] [role="option"]').length`);
-        ctx.expect(name, shown > 0, `«Ver en Todas» muestra ${shown} resultados`);
-      },
-      after: restore,
-    };
+    for (const narrow of [false, true]) {
+      for (const key of ["Enter", "Space"] as const) {
+        const name = `u2-category-empty-${theme}${narrow ? "-narrow" : ""}${key === "Space" ? "-space" : ""}`;
+        states[name] = {
+          about: `U2: «reserva» en «Componentes»: aviso local, filtro visible con foco; «Ver en Todas» con ${key} lleva el foco a «Todas» (${theme}${narrow ? ", estrecho" : ""})`,
+          run: async (p) => {
+            await arcDocument(ctx, p, narrow);
+            await tab(p, "Librerías");
+            await search(p, "reserva");
+            await p.eval(`document.querySelector('[role="radiogroup"][aria-label="Categoría de componentes"] [aria-checked="true"]')?.focus()`);
+            await p.key("ArrowRight", "ArrowRight", 39);
+            await p.wait(300);
+            const state = await p.eval<{ group: boolean; focus: string; status: string; nothing: boolean }>(`({
+              group: !!document.querySelector('[role="radiogroup"][aria-label="Categoría de componentes"]')?.getClientRects().length,
+              focus: document.activeElement?.getAttribute("aria-label") ?? "",
+              status: document.getElementById("lib-category-empty")?.textContent ?? "",
+              nothing: [...document.querySelectorAll('[role="status"]')].some((s) => /Nada coincide/.test(s.textContent ?? "")),
+            })`);
+            ctx.expect(name, state.group, "el filtro de categorías sigue visible");
+            ctx.expect(name, state.focus.startsWith("Componentes"), `el foco sigue en «Componentes»: «${state.focus}»`);
+            ctx.expect(name, /Nada en esta categoría · \d+ en otras/.test(state.status) && !state.nothing, `aviso local: «${state.status}»`);
+            await setTheme(p, theme);
+            // Contraste medido en el navegador de todo el texto nuevo del panel (WCAG AA, 4,5:1).
+            const ratios = await p.eval<[string, number][]>(CONTRAST_JS);
+            for (const [what, ratio] of ratios) ctx.expect(name, ratio >= 4.5, `contraste de ${what}: ${ratio.toFixed(2)}:1`);
+            notes[name] = ratios.map(([w, r]) => `${w} ${r.toFixed(2)}:1`).join(" · ");
+            await p.eval(`[...document.querySelectorAll("button")].find((b) => b.textContent === "Ver en Todas")?.focus()`);
+            await p.wait(100);
+            await ctx.shotAs(p, `${name}-before`);
+            if (key === "Enter") await p.key("Enter", "Enter", 13);
+            else await p.key(" ", "Space", 32);
+            await p.wait(400);
+            const after = await p.eval<{ focus: string; checked: string; shown: number }>(`({
+              focus: document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.tagName ?? "",
+              checked: document.querySelector('[role="radiogroup"] [aria-checked="true"]')?.getAttribute("aria-label") ?? "",
+              shown: document.querySelectorAll('[role="listbox"][aria-label="Componentes"] [role="option"]').length,
+            })`);
+            ctx.expect(name, after.checked.startsWith("Todas") && after.shown > 0, `«Ver en Todas» elige Todas y muestra ${after.shown} resultados`);
+            ctx.expect(name, after.focus.startsWith("Todas"), `el foco pasa a «Todas»: «${after.focus}»`);
+          },
+          after: restore,
+        };
+      }
+    }
   }
   states["u2-return-instance"] = {
     about: "U2: tras «Ir al componente principal», el aviso «Volver a la instancia» devuelve a la instancia de origen",
@@ -248,7 +293,6 @@ export function statesLibraryDiscovery(ctx: S8Ctx): Record<string, S8State> {
     },
     after: restore,
   });
-  const activePage = (p: S8Page) => p.eval<string>(`document.querySelector('[data-page-id][aria-selected="true"]')?.getAttribute("data-page-id") ?? ""`);
   const errorText = (p: S8Page) => p.eval<string>(`document.querySelector('[role="alert"]')?.textContent ?? ""`);
   states["u2-return-page"] = returnCase("u2-return-page", "U2: instancia en otra página; volver cambia a esa página y la selecciona", async () => {}, async (p) => {
     const page = await activePage(p);
