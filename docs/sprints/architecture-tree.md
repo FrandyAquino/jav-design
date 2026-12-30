@@ -28,7 +28,7 @@ Módulos de fiabilidad y evaluación:
 src/
   core/        Dominio puro (sin Node, DOM ni React). Lo comparten servidor y editor.
     assets/      Spec 034: contratos, límites y mensajes (`assets.ts`), vectorización pura (`trace.ts`), entrada/salida del modelo de fondo (`matte.ts`) y contrato de Ajustes › Proveedores de imágenes (`settings.ts`: parche sin secretos, vista «configurada»/origen).
-    model/       Tipos .jav, esquema zod, árbol, páginas, ids, clonado, validadores (safe.ts), slots de componentes (slots.ts), variantes y propiedades de componente (`componentVariants.ts`, `componentProps.ts`, spec 031), notas del presentador (`speakerNotes.ts`, spec 036).
+    model/       Tipos .jav, esquema zod, árbol, páginas, ids, clonado, validadores (safe.ts), slots de componentes (slots.ts), variantes y propiedades de componente (`componentVariants.ts`, `componentProps.ts`, spec 031), notas del presentador (`speakerNotes.ts`, spec 036), recibo de importación web (`importReceipt.ts`, `importReceiptTree.ts`, U10).
     operations/  applyOps (lotes atómicos), edición (pegar, agrupar, alinear), informe de lotes, delta de documento y puntos de control (`revert.ts`: `recordCommit`/`planRevert`, deshacer solo lo de un agente).
     render/      nodeStyle (CSS), resolución de instancias y variables, iconos (spec 033: `iconSets.ts` con Lucide, Material Symbols y Phosphor; datos en `iconsets/`, fragmentos solo por `import()`).
                  Spec 023: importar SVG (`model/svgXml.ts` tokenizador, `model/svgGeometry.ts` matrices y formas, `operations/svgImport.ts` + `svgStyle.ts` conversión), recorte (`model/crop.ts`) y máscaras (`model/mask.ts`, `operations/mask.ts`, `render/mask.ts`).

@@ -23,7 +23,8 @@ export function receiptHeadline(r: ImportReceipt): string {
 
 export function receiptCounts(r: ImportReceipt): string {
   const c = r.counts;
-  return `${fmt(c.nodes)} capas · ${fmt(c.texts)} textos · ${fmt(c.images)} imágenes · ${fmt(c.svgs)} SVG`;
+  const n = (v: number, one: string, many: string) => `${fmt(v)} ${v === 1 ? one : many}`;
+  return `${n(c.nodes, "capa", "capas")} · ${n(c.texts, "texto", "textos")} · ${n(c.images, "imagen", "imágenes")} · ${fmt(c.svgs)} SVG`;
 }
 
 export const receiptIssues = (r: ImportReceipt): string[] => r.issues.map((i) => RECEIPT_ISSUE_LABELS[i.code](i.count));

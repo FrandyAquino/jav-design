@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { blankDocument } from "../../../src/core/library/starter.ts";
-import { ImportReceiptSchema, MAX_RECEIPT_TARGETS, receiptOrigin, receiptRootOf, type ImportReceipt } from "../../../src/core/model/importReceipt.ts";
+import { ImportReceiptSchema, MAX_RECEIPT_TARGETS, receiptOrigin, type ImportReceipt } from "../../../src/core/model/importReceipt.ts";
+import { receiptRootOf } from "../../../src/core/model/importReceiptTree.ts";
 import { NOT_OVERRIDABLE, parseNodeInput, repairDocument, validateDocument } from "../../../src/core/model/schema.ts";
 import type { JavDocument } from "../../../src/core/model/types.ts";
 

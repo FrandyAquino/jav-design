@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { isNodeIdParam } from "./safe.ts";
-export { receiptRootOf, receiptTargets, type ReceiptTargetState } from "./importReceiptTree.ts";
 
 /**
  * Recibo de importación web (U10): campo opcional `importReceipt` en el frame raíz que creó «Importar web».
