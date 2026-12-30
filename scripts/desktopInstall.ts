@@ -368,4 +368,3 @@ export function productionNotice(channel: DesktopChannel, dest: string): string 
   } catch { /* identidad ilegible: también es anterior */ }
   return "Aviso: la versión de producción instalada es anterior a los canales y no bloquea el puerto de Nightly al importar o capturar una web. Actualízala para cerrar ese hueco.";
 }
-
