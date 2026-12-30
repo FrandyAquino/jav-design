@@ -12317,6 +12317,19 @@ function states022(): Record<string, ShotState> {
         await selectLayer(p, "shot-chat-frame-1");
         await p.tab("Agente");
         expect(name, (await included()).includes("Segundo frame"), "no se adjuntó el segundo frame");
+        await p.click('button[aria-label="No enviar la selección como contexto"]');
+        await p.click('button[aria-label="Adjuntar y opciones"]');
+        const option = '[role="menuitemcheckbox"]:has(.lucide-crosshair)';
+        expect(name, await p.eval<boolean>(`document.querySelector('${option}')?.getAttribute("aria-checked") === "true"
+          && !document.querySelector('[role="menuitemcheckbox"]:has(.lucide-scan)')?.hasAttribute("aria-disabled")`), "la × alteró los controles globales del menú +");
+        await p.click(option);
+        await p.key("Escape", "Escape", 27);
+        expect(name, await p.eval<boolean>(`JSON.parse(localStorage.getItem("jav.agent.prefs")).withSelection === false`), "el menú + no desactivó el ajuste global");
+        await selectLayer(p, "shot-chat-frame-0");
+        await p.tab("Agente");
+        expect(name, !(await included()), "cambiar de frame ignoró la desactivación global");
+        await checkSend(false);
+        await p.clickText("Activar selección");
         await checkSend(true);
         await p.eval(`window.__javSendFilters.pop(); true`);
       },

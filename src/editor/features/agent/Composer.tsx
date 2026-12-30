@@ -43,7 +43,7 @@ export const Composer = memo(function Composer({
   multi,
   setMulti,
   focusKey,
-  selectionDisabled,
+  globalPrefs,
   onMoveToNew,
 }: {
   thread: ComposerThread | undefined;
@@ -54,8 +54,8 @@ export const Composer = memo(function Composer({
   setMulti: (draft: LaunchDraft | null) => void;
   /** Cambia cuando alguien de fuera abre el lanzador (p. ej. «Pedir variantes…» del menú contextual): foco al texto. */
   focusKey?: number;
-  /** Preferencia global, independiente de quitar el chip de una selección concreta. */
-  selectionDisabled: boolean;
+  /** Los interruptores de «+» leen el ajuste guardado, aunque el borrador omita la selección actual. */
+  globalPrefs: Prefs;
   /** Lleva este borrador (texto, imágenes y skill) a una conversación nueva (lo pedido en paralelo desde un hilo abierto). */
   onMoveToNew?: () => void;
 }) {
@@ -214,7 +214,7 @@ export const Composer = memo(function Composer({
         </button>
       </span>,
     );
-  } else if (thread && !inspection && selected.count > 0 && selectionDisabled && !deck) {
+  } else if (thread && !inspection && selected.count > 0 && !globalPrefs.withSelection && !deck) {
     chips.push(
       <button key="selection" type="button" className="jav-composer-chip jav-composer-chip-action"
         data-tip="Volver a incluir la selección en este chat y los siguientes" onClick={() => { setPrefs({ withSelection: true }); focusInput(); }}>
@@ -323,7 +323,7 @@ export const Composer = memo(function Composer({
         {problem && <p id="composer-problem" role="status" className="jav-composer-problem">{!connected && <WifiOff size={12} aria-hidden />}{problem}</p>}
         <div className="jav-composer-actions">
           <ComposerPlusMenu
-            prefs={prefs}
+            prefs={globalPrefs}
             setPrefs={setPrefs}
             full={full}
             deck={deck}

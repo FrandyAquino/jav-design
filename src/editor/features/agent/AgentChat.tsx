@@ -217,7 +217,7 @@ export function AgentChat() {
           )}
           {thread && <DeliveryStatus thread={thread} />}
           <Composer thread={target} prefs={draftPrefs} setPrefs={setPrefs} multi={multi} setMulti={setMulti} focusKey={focusKey}
-            selectionDisabled={!prefs.withSelection}
+            globalPrefs={prefs}
             onMoveToNew={() => { if (moveToNew(trayKeyOf(targetId))) newConversation(); else showError(NEW_TRAY_BUSY); }} />
         </>
       )}
