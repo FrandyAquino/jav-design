@@ -286,3 +286,7 @@ U11 ebd0963 sesión84762exit0:6709/6709cero fallos/omisiones/cancelaciones222,58
 U12 reviewb152ab54 requiere3fixes: instanceroot guarda semantic/alt pero resolverlosignora, raícescomponentReact enlazadas permiten anchornested, avisoscontradicen prioridad efectiva y omiten enlacenameless.111focalizadas/types/consumer/frozenfixture correctos. Autorplan listo, sineditar durante suite56580.
 
 U11 merge6cd102ca738861ccf38443726dd73c234f83e6d7 padres ebd0963/5912e936. Conflicto soloops.ts imports+guard, autorconserva ambosvalidadores.1158focalizadas/types/lint163/build/bundle/36browser pasan, reviewermerge fresco activo, suiteencola trasU12.
+
+U12 b152ab54 suite56580exit0:6751/6751ceroomisiones265,28s; liberadoparafixes. Nuevof9a5911f3e451678d4ff4081be0605b1691c415c resuelve3hallazgos,autor1526focalizadas/consumer/gates/browser, fixtureintacto. Revisorfresh y suiteexacthead `/tmp/jav-product-14-u12-final-*` activos.
+
+U11 merge6cd102c suite95001exit0:6768/6768cero fallos/omisiones/cancelaciones221,16s (`/tmp/jav-product-14-u11-merged-full.log`). Reviewmergeclara542focalizadas/types; PR34mergeable CI3pass1pending, nofusionado.
