@@ -104,7 +104,8 @@ export function runsHtml(text: string, runs: readonly TextRun[] | undefined, lin
     }
     return out;
   }).join("");
-  return { html, omittedLink };
+  // Un solo contenedor en línea: con alineación vertical el texto es `flex` y cada trozo sería un elemento flex.
+  return { html: `<span>${html}</span>`, omittedLink };
 }
 
 /** Un enlace dentro de otro no vale en HTML: se omite el de dentro y se deja este aviso. */

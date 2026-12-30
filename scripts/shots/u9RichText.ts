@@ -56,9 +56,14 @@ const FIXTURE = [
     { id: "u9-card-title", type: "text", fontSize: 22, color: "#111111", text: "Precio bajo", textRuns: [{ start: 0, end: 6, italic: true }] },
   ] } },
   { op: "insert", node: { id: "u9-inst", type: "instance", ref: "u9-card", x: 400, y: 200 } },
+  { op: "insert", node: { id: "u9-va", type: "text", x: 40, y: 340, width: 360, height: 120, verticalAlign: "middle", fontSize: 24, color: "#7c3aed", fill: "#ede9fe", text: "Frase con negrita y cursiva", textRuns: [{ start: 10, end: 17, bold: true }, { start: 20, end: 27, italic: true }] } },
+  { op: "insert", node: { id: "u9-bcard", type: "frame", name: "Botón", reusable: true, x: 440, y: 340, width: 240, padding: 12, layout: "vertical", fill: "#f4f4f5", componentProps: [{ id: "label", name: "Etiqueta", type: "text", default: "Comprar" }], children: [
+    { id: "u9-bcard-label", type: "text", fontSize: 20, color: "#111111", text: "Comprar", bind: { text: "label" } },
+  ] } },
+  { op: "insert", node: { id: "u9-binst", type: "instance", ref: "u9-bcard", x: 440, y: 440 } },
 ];
 
-type Node = { text?: string; textRuns?: { start: number; end: number; bold?: boolean; italic?: boolean; href?: string }[]; overrides?: Record<string, { text?: string; textRuns?: unknown[] }> };
+type Node = { propValues?: Record<string, unknown>; text?: string; textRuns?: { start: number; end: number; bold?: boolean; italic?: boolean; href?: string }[]; overrides?: Record<string, { text?: string; textRuns?: unknown[] }> };
 
 export function statesU9RichText(ctx: S8Ctx): Record<string, S8State> {
   const states: Record<string, S8State> = {};
@@ -155,9 +160,8 @@ export function statesU9RichText(ctx: S8Ctx): Record<string, S8State> {
             await p.eval(`document.body.dataset.javTheme = ${JSON.stringify(theme)}`);
             ctx.expect(name, await until(p, `!!document.querySelector('[data-jav-world] [data-jav-run-href="https://jav.design"]')`), "tras recargar se ven los tramos guardados");
 
-            // Ajustar a pantalla: en estrecho la instancia queda fuera de la vista.
-            await key(p, "!", "Digit1", 49, undefined, 8);
-            await p.wait(300);
+            // En estrecho la instancia queda fuera de la vista: este paso usa el ancho normal y luego vuelve.
+            if (narrow) { await p.viewport(); await p.wait(300); }
             // 6. Instancia: formato propio en su texto (override con texto y tramos).
             ctx.expect(name, await dblclick(p, "u9-inst/u9-card-title"), "se edita el texto de la instancia");
             await p.eval(select(7, 11));
@@ -166,6 +170,7 @@ export function statesU9RichText(ctx: S8Ctx): Record<string, S8State> {
             await until(p, `!${EDITOR}`);
             const inst = await node("u9-inst");
             ctx.expect(name, JSON.stringify(inst.overrides?.["u9-card-title"]) === JSON.stringify({ text: "Precio bajo", textRuns: [{ start: 0, end: 6, italic: true }, { start: 7, end: 11, bold: true }] }), `override con su texto y tramos (${JSON.stringify(inst.overrides)})`);
+            if (narrow) { await p.viewport(960, 760); await p.wait(300); await key(p, "!", "Digit1", 49, undefined, 8); await p.wait(300); }
 
             // 7. Conflicto: otro actor cambia el texto mientras se edita; formatear no pisa y conserva el borrador.
             ctx.expect(name, await dblclick(p, "u9-text"), "se vuelve a editar el texto");
@@ -179,6 +184,35 @@ export function statesU9RichText(ctx: S8Ctx): Record<string, S8State> {
             await key(p, "Escape", "Escape", 27);
             ctx.expect(name, await until(p, `!${EDITOR}`), "Esc descarta el borrador en conflicto");
             ctx.expect(name, (await node("u9-text")).text === "Cambio externo", "descartar no escribe nada");
+
+            // 8. Alineación vertical: los trozos comparten línea base dentro de la caja centrada (medido en el lienzo).
+            const line = await p.eval<{ n: number; bottoms: number[]; box: number[] }>(`(() => { const el = document.querySelector('[data-jav-world] [data-jav-id="u9-va"]'); const wrap = el?.querySelector(':scope > [data-jav-runs]'); const runs = [...(wrap?.querySelectorAll('[data-jav-run]') ?? [])]; const r = el.getBoundingClientRect(); const w = wrap.getBoundingClientRect(); return { n: el.children.length, bottoms: runs.map((s) => Math.round(s.getBoundingClientRect().bottom)), box: [Math.round(r.top), Math.round(r.bottom), Math.round(w.top), Math.round(w.bottom)] }; })()`);
+            ctx.expect(name, line.n === 1 && line.bottoms.length === 2 && line.bottoms[0] === line.bottoms[1], `un solo contenedor y misma línea (${JSON.stringify(line)})`);
+            ctx.expect(name, Math.abs((line.box[2]! - line.box[0]!) - (line.box[1]! - line.box[3]!)) <= 2, "el texto queda centrado en vertical");
+            await ctx.shotAs(p, `${name}-vertical`);
+
+            // 9. Texto vinculado a una propiedad: se edita con guardado confirmado de la propiedad; sin formato.
+            ctx.expect(name, await dblclick(p, "u9-binst/u9-bcard-label"), "se edita el texto vinculado");
+            ctx.expect(name, await until(p, `${BAR}?.textContent?.includes('vinculado a una propiedad') ?? false`), "la barra explica que el formato es del componente");
+            await p.eval(select(7, 7));
+            await p.send("Input.insertText", { text: " ya" });
+            await key(p, "b", "KeyB", 66, undefined, META);
+            await key(p, "Escape", "Escape", 27);
+            ctx.expect(name, await until(p, `!${EDITOR}`), "Esc guarda y cierra");
+            const binst = await node("u9-binst");
+            ctx.expect(name, JSON.stringify(binst.propValues) === JSON.stringify({ label: "Comprar ya" }) && !binst.overrides, `la propiedad se guarda confirmada, sin override ni tramos (${JSON.stringify(binst)})`);
+
+            // 10. Cambiar de documento con una edición abierta: no se guarda en ningún documento ni se cierra otra edición.
+            ctx.expect(name, await dblclick(p, "u9-va"), "se abre otra edición");
+            await p.eval(select(0, 0));
+            await p.send("Input.insertText", { text: "X" });
+            const { id: otherId } = await ctx.rpc<{ id: string }>("createDocument", { name: `shot-u9-otro-${theme}${narrow ? "-n" : ""}`, template: "blank" });
+            await ctx.rpc("openDocument", { id: otherId });
+            await p.wait(800);
+            ctx.expect(name, !(await p.eval<boolean>(`!!${EDITOR}`)), "la edición se cancela al cambiar de documento");
+            ctx.expect(name, (await node("u9-va")).text === "Frase con negrita y cursiva", "el borrador cancelado no se escribe en su documento");
+            const otherRoots = (await ctx.rpc<{ nodes: unknown[] }>("getNodes", { docId: otherId })).nodes;
+            ctx.expect(name, otherRoots.length === 0, "ni en el documento nuevo");
           } finally {
             await p.viewport();
             if (previous) await ctx.rpc("openDocument", { id: previous }).catch(() => undefined);

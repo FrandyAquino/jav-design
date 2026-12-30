@@ -1062,7 +1062,8 @@ class Generator {
       }
       return out;
     }).join("");
-    return { markup, omittedLink };
+    // Un solo contenedor en línea (como en HTML y en el lienzo): con alineación vertical el texto es `flex`.
+    return { markup: `<span>${markup}</span>`, omittedLink };
   }
 
   /** Valor por defecto de una prop de texto mientras se escribe su componente: la del modelo o el texto de la capa. */
@@ -1351,7 +1352,7 @@ class Generator {
       const markedDefault = prop && def !== undefined ? remapRuns(node.text ?? "", node.textRuns, def) : undefined;
       if (markedDefault?.length) this.warnings.add("Texto con formato: la función del componente aplica el formato al texto por defecto; un valor nuevo de la prop en tiempo de ejecución se pinta sin formato.");
       const content = prop
-        ? markedDefault?.length ? `{${prop} === ${JSON.stringify(def)} ? <>${this.runsMarkup(def!, markedDefault, linksAllowed).markup}</> : ${prop}}` : `{${prop}}`
+        ? markedDefault?.length ? `{${prop} === ${JSON.stringify(def)} ? ${this.runsMarkup(def!, markedDefault, linksAllowed).markup} : ${prop}}` : `{${prop}}`
         : rich.markup;
       if (!prop && rich.omittedLink) this.warnings.add(`Enlace de un tramo omitido en ${node.name ?? node.id}: el texto ya está dentro de otro enlace.`);
       const clamp = textClampStyle(node);

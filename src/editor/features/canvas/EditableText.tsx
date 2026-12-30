@@ -1,18 +1,18 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { isSafeHref } from "../../../core/model/safe.ts";
-import { linkAt, rangeHas, remapRuns, setLink, textRunsKey, toggleMark, type BaseMarks, type TextRun } from "../../../core/model/textRuns.ts";
+import { linkAt, rangeHas, remapRuns, setLink, toggleMark, type BaseMarks, type TextRun } from "../../../core/model/textRuns.ts";
 import type { JavNode } from "../../../core/model/types.ts";
 import { boundEditOps } from "../../../core/operations/instanceOps.ts";
 import { keyPlatform } from "../../lib/keyboardScope.ts";
-import { sendConfirmedOps, updateNode } from "../../services/net.ts";
+import { sendConfirmedOps } from "../../services/net.ts";
 import { matchesCommand } from "../../state/appHotkeys.ts";
 import { useEditor } from "../../state/store.ts";
 import { editorText, paintRuns, readSelection, writeSelection } from "./richTextDom.ts";
+import { nextGeneration, pinCurrent, planTextSave, type TextEditPin } from "./editableTextSave.ts";
 import css from "./EditableText.module.css";
 
 const platform = keyPlatform();
-const sameRuns = (a: readonly TextRun[] | undefined, b: readonly TextRun[] | undefined) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /**
  * Texto en edición en el lienzo (U9). React pinta el contenedor una vez; los hijos (trozos con marcas) los
@@ -31,6 +31,14 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
   const composing = useRef(false);
   const lastSel = useRef<[number, number] | null>(null);
   const chain = useRef<Promise<boolean>>(Promise.resolve(true));
+  // Destino fijado al montar; `alive` deja de coincidir al desmontar (cambio de documento, página o capa).
+  const pin = useRef<TextEditPin | null>(null);
+  const alive = useRef(0);
+  if (!pin.current) {
+    const { docId, pageId } = useEditor.getState();
+    pin.current = { docId, pageId, id, generation: nextGeneration() };
+    alive.current = pin.current.generation;
+  }
   const [error, setError] = useState<string | null>(null);
   const [link, setLinkState] = useState<{ value: string; error: string | null } | null>(null);
   const [marks, setMarks] = useState({ bold: false, italic: false });
@@ -41,7 +49,6 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
     const doc = useEditor.getState().doc;
     return !!doc && boundEditOps(doc, id, { text: initialText }) !== null;
   }, [id, initialText]);
-  const isOverride = id.includes("/");
 
   const refreshMarks = () => {
     const el = ref.current;
@@ -68,6 +75,11 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
   }, []);
 
   useEffect(() => {
+    alive.current = pin.current!.generation;
+    return () => { alive.current = 0; };
+  }, []);
+
+  useEffect(() => {
     const onSel = () => { if (ref.current && document.activeElement === ref.current) refreshMarks(); };
     document.addEventListener("selectionchange", onSel);
     return () => document.removeEventListener("selectionchange", onSel);
@@ -85,25 +97,23 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
     refreshMarks();
   };
 
+  const current = () => pinCurrent(pin.current!, alive.current, useEditor.getState());
+
+  /** Guarda el borrador tal como está al ejecutarse, solo si el destino fijado sigue vigente antes y después. */
   const doSave = async (): Promise<boolean> => {
-    const { text, runs } = draft.current;
-    const prev = saved.current;
-    if (text === prev.text && sameRuns(runs, prev.runs)) return true;
-    if (bound) {
-      updateNode(id, { text });
-      saved.current = { text, runs };
-      return true;
-    }
-    // Si las marcas son las que el servidor obtendría remapeando, basta el texto (un override sigue al componente).
-    const derived = remapRuns(prev.text, prev.runs, text);
-    const props: Record<string, unknown> = sameRuns(runs, derived) && text !== prev.text ? { text } : { text, textRuns: runs ?? (isOverride ? [] : null) };
-    const { docId, pageId } = useEditor.getState();
+    if (!current()) return false;
+    const target = pin.current!;
+    const snapshot = { ...draft.current };
+    const plan = planTextSave(useEditor.getState().doc, id, snapshot, saved.current);
+    if (!plan) return true;
     try {
-      await sendConfirmedOps({ docId, page: pageId, intent: "Editar texto", ops: [{ op: "update", id, expectedTextRuns: textRunsKey(prev.text, prev.runs), props }] });
-      saved.current = { text, runs };
+      await sendConfirmedOps({ docId: target.docId, page: target.pageId, intent: plan.intent, ops: plan.ops });
+      if (alive.current !== target.generation) return false;
+      saved.current = snapshot;
       setError(null);
       return true;
     } catch (err) {
+      if (alive.current !== target.generation) return false;
       const message = err instanceof Error ? err.message.replace(/^op\[\d+\]: /, "") : "No se pudo guardar el texto.";
       setError(`${message} Tu borrador sigue abierto; pulsa Esc para descartarlo.`);
       return false;
@@ -111,8 +121,9 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
   };
   const save = () => (chain.current = chain.current.then(doSave, doSave));
 
+  /** Cierra la edición solo tras confirmar y solo si sigue siendo esta (nunca otra edición abierta después). */
   const finish = () => {
-    void save().then((ok) => { if (ok) setEditing(null); });
+    void save().then((ok) => { if (ok && current()) setEditing(null); });
   };
 
   const applyRuns = (runs: TextRun[] | undefined, sel: [number, number]) => {

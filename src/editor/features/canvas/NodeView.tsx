@@ -4,7 +4,7 @@ import { canContainSubtree } from './subtreeContainment.ts';
 import type { RenderResources } from "../../../core/render/resources.ts";
 import { createNodeResourcesSelector } from "../../lib/renderResources.ts";
 import { createInstanceExpansionSelector } from "./instanceExpansion.ts";
-import { lazy, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { lazy, memo, Suspense, useCallback, useId, useLayoutEffect, useMemo, useState, type CSSProperties } from "react";
 import { useCodeSession } from "../../state/codeSession.ts";
 import { nodeLayers, nodeStyle, parentLayoutOf, textClampStyle } from "../../../core/render/style.ts";
 import { applyTheme } from "../../../core/render/theme.ts";
@@ -178,7 +178,8 @@ function InstanceView({ node, parentLayout }: { node: JavNode; parentLayout: Par
 /** Texto con tramos (U9): un `span` por trozo con marcas; los enlaces son inertes en el lienzo (nunca `<a>`). */
 function RunsText({ text, runs }: { text: string; runs: TextRun[] | undefined }) {
   if (!runs?.length) return <>{text}</>;
-  return <>{textSegments(text, runs).map((seg, i) => seg.bold === undefined && seg.italic === undefined && seg.href === undefined ? seg.text : <span key={i} data-jav-run="" style={segmentCss(seg)} {...(seg.href ? { "data-jav-run-href": seg.href } : {})}>{seg.text}</span>)}</>;
+  // Un solo contenedor en línea: con alineación vertical el texto es `flex` y cada trozo sería un elemento flex.
+  return <span data-jav-runs="">{textSegments(text, runs).map((seg, i) => seg.bold === undefined && seg.italic === undefined && seg.href === undefined ? seg.text : <span key={i} data-jav-run="" style={segmentCss(seg)} {...(seg.href ? { "data-jav-run-href": seg.href } : {})}>{seg.text}</span>)}</span>;
 }
 
 /** Nodo icono: el contenedor ya tiene su tamaño, así que mientras el fragmento carga queda vacío sin mover nada. */

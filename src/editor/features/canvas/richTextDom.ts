@@ -14,7 +14,9 @@ export function editorText(el: HTMLElement): string {
 /** Pinta texto y tramos dentro de `el`. Un salto final lleva un `<br>` para que el navegador muestre la línea. */
 export function paintRuns(el: HTMLElement, text: string, runs: readonly TextRun[] | undefined): void {
   const doc = el.ownerDocument;
-  const frag = doc.createDocumentFragment();
+  // Un solo contenedor en línea (como `RunsText`): con alineación vertical el editor es `flex`.
+  const frag = doc.createElement("span");
+  frag.dataset.javRuns = "";
   for (const seg of textSegments(text, runs)) {
     if (seg.bold === undefined && seg.italic === undefined && seg.href === undefined) {
       frag.append(seg.text);

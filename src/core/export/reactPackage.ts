@@ -215,15 +215,24 @@ function nonResourceVariables(doc: JavDocument): Set<string> {
   return out;
 }
 
+/**
+ * U9 · marca de enlace sin destino para los tramos del paquete: no es un `href` seguro, así que el exportador
+ * escribe el trozo subrayado como `span` (el aspecto del enlace) sin `<a>` ni dirección.
+ */
+const INERT_RUN_LINK = "#";
+
 /** Copia sin `href` en ninguna capa ni override (los destinos de enlace nunca se entregan). */
 function prepareDocument(doc: JavDocument): JavDocument {
-  const copy = (value: unknown, depth: number): unknown => {
+  const copy = (value: unknown, depth: number, inRuns = false): unknown => {
     if (depth > 256 || value === null || typeof value !== "object") return value;
-    if (Array.isArray(value)) return value.map((v) => copy(v, depth + 1));
+    if (Array.isArray(value)) return value.map((v) => copy(v, depth + 1, inRuns));
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      if (k === "href") continue;
-      out[k] = copy(v, depth + 1);
+      if (k === "href") {
+        if (inRuns) out[k] = INERT_RUN_LINK;
+        continue;
+      }
+      out[k] = copy(v, depth + 1, k === "textRuns");
     }
     return out;
   };

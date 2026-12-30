@@ -57,7 +57,7 @@ test("React: la función conserva el formato del texto por defecto; una instanci
   ] }]);
   const { tsx, warnings } = exportReact(doc, "screen");
   // Función: formato del texto por defecto y valor nuevo sin formato (con aviso honesto).
-  assert.match(tsx, /\{title === "Precio bajo" \? <><em className="italic">Precio<\/em>\{" bajo"\}<\/> : title\}/);
+  assert.match(tsx, /\{title === "Precio bajo" \? <span><em className="italic">Precio<\/em>\{" bajo"\}<\/span> : title\}/);
   assert.ok(warnings.some((w) => /valor nuevo de la prop en tiempo de ejecución se pinta sin formato/.test(w)));
   // Mismo texto = llamada sin prop; otro texto con formato remapeado y texto con sus propios tramos = en línea.
   assert.match(tsx, /<Card className=/);
@@ -74,15 +74,17 @@ test("React: una propiedad de texto con valor distinto del predeterminado conser
     { id: "val", type: "instance", ref: "card", propValues: { label: "Precio rebajado" } },
   ] }]);
   const { tsx } = exportReact(doc, "screen");
-  assert.match(tsx, /\{label === "Precio bajo" \? <><em className="italic">Precio<\/em>\{" bajo"\}<\/> : label\}/);
+  assert.match(tsx, /\{label === "Precio bajo" \? <span><em className="italic">Precio<\/em>\{" bajo"\}<\/span> : label\}/);
   assert.match(tsx, /<em className="italic">Precio<\/em>\{" rebajado"\}/);
   assert.doesNotMatch(tsx, /label="Precio rebajado"/);
 });
 
-test("paquete React: los enlaces se quitan (límite existente) y negrita/cursiva se conservan", () => {
+test("paquete React: los enlaces se quitan (límite existente) y negrita/cursiva y el subrayado del enlace se conservan", () => {
   const pkg = buildReactPackage(docWith([screen()]), "screen", { docId: "d", revision: "1" });
   const files = pkg.files.map((f) => (typeof f.data === "string" ? f.data : "")).join("\n");
   assert.doesNotMatch(files, /jav\.design/);
+  assert.doesNotMatch(files, /<a |href=/);
+  assert.match(files, /<span className="underline">ver<\/span>/);
   assert.match(files, /<strong className="font-bold">Hola<\/strong>/);
   assert.match(files, /<em className="italic">😀<\/em>/);
 });
@@ -101,4 +103,12 @@ test("PPTX: trozos con formato absoluto; deben coincidir con el texto", () => {
   const scene = parsePptxScene({ ...base, slides: [{ id: "s", name: "S", width: 100, height: 100, objects: [{ ...box, kind: "text", text: "Hola mundo", parts }] }] });
   assert.deepEqual((scene.slides[0]!.objects[0] as { parts?: unknown }).parts, parts);
   assert.throws(() => parsePptxScene({ ...base, slides: [{ id: "s", name: "S", width: 100, height: 100, objects: [{ ...box, kind: "text", text: "Otro", parts }] }] }), /no coinciden/);
+});
+
+test("alineación vertical: un único contenedor en línea dentro de la caja flex (HTML y React)", () => {
+  const doc = docWith([{ id: "screen", type: "frame", width: 400, height: 200, children: [{ id: "t", type: "text", width: 300, height: 100, verticalAlign: "middle", text: "Hola mundo", textRuns: [{ start: 0, end: 4, bold: true }] }] }]);
+  const html = exportHtml(doc);
+  assert.match(html, /display:flex;flex-direction:column;justify-content:center"[^>]*><span><strong style="font-weight:700">Hola<\/strong> mundo<\/span><\/div>/);
+  const { tsx } = exportReact(doc, "screen");
+  assert.match(tsx, /flex flex-col justify-center"><span><strong className="font-bold">Hola<\/strong>\{" mundo"\}<\/span><\/p>/);
 });

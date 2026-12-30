@@ -166,11 +166,14 @@ export async function capturePptxScene(request: PptxSceneRequest, signal: AbortS
 }
 
 /** Trozos de un texto con tramos (U9) con su formato calculado; null si el contenido no es solo texto y trozos. */
-function richParts(el: Element): { text: string; bold: boolean; italic: boolean; underline: boolean }[] | null {
-  if (!el.querySelector("span[data-jav-run]")) return null;
+function richParts(outer: Element): { text: string; bold: boolean; italic: boolean; underline: boolean }[] | null {
+  if (!outer.querySelector("span[data-jav-run]")) return null;
+  // Los trozos van dentro de un único `span[data-jav-runs]` (directo o dentro del span de `maxLines`).
+  const el = outer.querySelector("span[data-jav-runs]");
+  if (!el) return null;
   const parts: { text: string; bold: boolean; italic: boolean; underline: boolean }[] = [];
   // `text-decoration` no se hereda en el estilo calculado: el subrayado del nodo vale para todos sus trozos.
-  const nodeUnderline = getComputedStyle(el).textDecorationLine.includes("underline");
+  const nodeUnderline = getComputedStyle(outer).textDecorationLine.includes("underline");
   for (const child of el.childNodes) {
     const isRun = child instanceof HTMLElement && child.tagName === "SPAN" && child.hasAttribute("data-jav-run") && child.children.length === 0;
     if (!isRun && child.nodeType !== Node.TEXT_NODE) return null;

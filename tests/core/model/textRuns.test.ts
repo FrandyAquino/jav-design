@@ -145,3 +145,40 @@ test("un documento plano abre y se repara sin cambios; tramos incoherentes guard
   assert.deepEqual(repairDocument(repaired), ["b.textRuns"]);
   assert.equal(validateDocument(repaired).pages[0]!.children[0]!.textRuns, undefined);
 });
+
+test("validateDocument rechaza un override guardado con tramos sin su texto o incoherentes; repair los quita", () => {
+  const bad = doc();
+  bad.pages[0]!.children[2]!.overrides = { "card-title": { textRuns: [{ start: 0, end: 2, bold: true }] } };
+  assert.throws(() => validateDocument(structuredClone(bad)), /necesita su propio text/);
+  const far = doc();
+  far.pages[0]!.children[2]!.overrides = { "card-title": { text: "ab", textRuns: [{ start: 0, end: 9, bold: true }] } };
+  assert.throws(() => validateDocument(structuredClone(far)), /final del texto/);
+  const repaired = structuredClone(bad);
+  assert.deepEqual(repairDocument(repaired), ["inst/card-title.textRuns"]);
+  assert.equal(validateDocument(repaired).pages[0]!.children[2]!.overrides, undefined);
+});
+
+test("cambiar una propiedad de texto tras un override con formato lo quita entero en el mismo lote", () => {
+  const d = doc();
+  const card = d.pages[0]!.children[1]!;
+  card.componentProps = [{ id: "label", name: "Etiqueta", type: "text", default: "Precio bajo" }];
+  card.children![0]!.bind = { text: "label" };
+  const rich = applyOps(validateDocument(d), [{ op: "update", id: "inst/card-title", props: { text: "Oferta", textRuns: [{ start: 0, end: 6, bold: true }] } }]).doc;
+  const r = applyOps(rich, [{ op: "setInstance", id: "inst", props: { label: "Precio rebajado" } }]);
+  const inst = r.doc.pages[0]!.children[2]!;
+  assert.equal(inst.overrides?.["card-title"], undefined);
+  // La prop manda y las marcas del componente se remapean con la regla única.
+  assert.deepEqual(expandInstance(r.doc, inst)?.children?.[0]?.textRuns, [{ start: 0, end: 6, italic: true }]);
+});
+
+test("el tope de 256 tramos vale también para el estado generado: el lote entero se rechaza", () => {
+  const text = "ab".repeat(256);
+  const runs: TextRun[] = Array.from({ length: 256 }, (_, i) => (i === 255 ? { start: 510, end: 512, bold: true, href: "https://a.b" } : { start: i * 2, end: i * 2 + 1, bold: true }));
+  const d = blankDocument("Tope");
+  d.pages[0]!.children = [{ id: "big", type: "text", text, textRuns: runs }];
+  const ok = validateDocument(d);
+  // Escribir al final del enlace crea un tramo nuevo (negrita sin enlace): serían 257.
+  assert.equal(remapRuns(text, runs, `${text}!`)?.length, 257);
+  assert.throws(() => applyOps(ok, [{ op: "update", id: "big", props: { text: `${text}!` } }]), /máximo 256 tramos/);
+  assert.equal(ok.pages[0]!.children[0]!.text, text);
+});

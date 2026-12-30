@@ -46,6 +46,8 @@ const sameMarks = (a: TextMarks, b: TextMarks) => a.bold === b.bold && a.italic 
 
 /** Problema de coherencia de unos tramos ya validados por forma contra su texto; null si son canónicos. */
 export function textRunsProblem(text: string, runs: readonly TextRun[]): string | null {
+  // También para tramos generados (remapeo, alternar, enlace): el tope vale para el estado resultante.
+  if (runs.length > TEXT_RUN_LIMITS.max) return `textRuns: máximo ${TEXT_RUN_LIMITS.max} tramos`;
   let prev: TextRun | null = null;
   for (const r of runs) {
     if (r.start >= r.end) return "textRuns: cada tramo necesita start < end";

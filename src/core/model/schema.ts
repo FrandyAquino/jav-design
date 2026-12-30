@@ -1338,7 +1338,7 @@ export function validateDocument(raw: unknown, where = "documento"): JavDocument
       const childType = overrideTarget(typeOf, child);
       const problem = childType && childType !== "group" ? vectorPropProblem(childType, withoutMask(patch)) : null;
       if (problem) throw new JavValidationError(`${path}.overrides.${child}: ${problem}`);
-      const cropMask = childType ? dataNodeProblem(childType, patch) ?? cropMaskPropProblem(childType, patch) : null;
+      const cropMask = (childType ? dataNodeProblem(childType, patch) ?? cropMaskPropProblem(childType, patch) : null) ?? overrideTextRunsProblem(childType ?? undefined, patch);
       if (cropMask) throw new JavValidationError(`${path}.overrides.${child}: ${cropMask}`);
     }
     children?.forEach((c, i) => check(c, `${path}.children[${i}]`));
