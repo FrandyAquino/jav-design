@@ -3,7 +3,6 @@ import { test } from "node:test";
 import { blankDocument } from "../../../src/core/library/starter.ts";
 import { parseNodeInput, repairDocument, validateDocument } from "../../../src/core/model/schema.ts";
 import { applyOps } from "../../../src/core/operations/ops.ts";
-import { walk } from "../../../src/core/model/tree.ts";
 import { CLIPBOARD_MARK, pasteOps } from "../../../src/core/operations/edit.ts";
 import { expandInstance } from "../../../src/core/render/resolve.ts";
 import { linkAt, rangeHas, remapRuns, setLink, textRunsKey, textRunsProblem, textSegments, toggleMark, type TextRun } from "../../../src/core/model/textRuns.ts";
