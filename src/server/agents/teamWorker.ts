@@ -1,4 +1,5 @@
 import { assertNoRemoteUrls } from "../storage/exports.ts";
+import { withActor } from "./activityActor.ts";
 import { z } from "zod";
 import {
   assertTeamTarget,
@@ -123,7 +124,8 @@ export class TeamWorker {
               };
               this.deps.store.on(COMMITTED_EVENT, committed);
               try {
-                const batch = await this.deps.batch({
+                // Commit del trabajador: actor `agent` explícito, no el de quien lanzó el equipo.
+                const batch = await withActor("agent", () => this.deps.batch({
                   docId: r.state.target.docId,
                   page: r.state.target.pageId,
                   agent: "Equipo · " + p.name,
@@ -171,7 +173,7 @@ export class TeamWorker {
                     await this.deps.storage.save(r);
                     signal.throwIfAborted();
                   },
-                });
+                }));
                 applied = true;
                 if (committedRevision && !signal.aborted) {
                   const activity = new TeamActivity();

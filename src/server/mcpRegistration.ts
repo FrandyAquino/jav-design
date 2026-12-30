@@ -119,6 +119,8 @@ export function createMcpRegistration(options: Options) {
     }
     return {
       localCli: client === "cli",
+      /** Ruta verificada por la firma de la prueba (U3): identidad del consumidor, nunca un parámetro. */
+      route: proof.route,
       params: { ...rest, agent: EXTERNAL_SIGNATURE },
       receipt: "",
       async complete(result: unknown) {

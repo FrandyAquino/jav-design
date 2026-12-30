@@ -16,6 +16,11 @@ export function HandoffConsentDialog() {
         <p className="break-words">
           La utilidad local de Jav solicita acceso a <strong>{item.name}</strong> ({item.frameId}).
         </p>
+        <p className="break-words text-xs" data-handoff-owner="">
+          {item.owner
+            ? <>Contexto obtenido por <code className="rounded bg-field px-1">{item.owner}</code>. Solo ese contexto podrá registrar comparaciones.</>
+            : "Contexto de un cliente sin conexión administrada: podrá leerse, pero no registrar comparaciones."}
+        </p>
         {item.destination ? (
           <>
             <p>Podrá copiar las imágenes y fuentes usadas por el frame. El cliente indica esta carpeta de destino.</p>

@@ -694,3 +694,24 @@ Resultados y números en `docs/sprints/sprint-07-distribution.md` › «Vista de
 - [x] Cerrar procesos y perfiles al interrumpir el verificador de captura web. Probado en macOS arm64 con SIGINT y SIGTERM en las cuatro etapas. Implementación en `3639b937`.
 - [x] Cerrar los procesos y perfiles del verificador de Electron ante SIGINT o SIGTERM, incluido el arranque temprano y la reapertura sin conexión. Implementación en `3b0d6fe9`.
 - [x] Capturar tarjetas de dashboard con sus métricas y vectores editables, y proyectar el panel principal cuando cabe en la carcasa. Implementación en `7016d58e`.
+
+## Producto 14 · cierre
+
+Integración verificada en `829f8479d7afbc5736a79c599918c5c222c143da`; estados y límites completos en [el registro final](docs/plans/2026-12-29-product-14-progress.md).
+
+- [x] U1 · Paquete React. Entregado. Commit `66599899`; PR 29.
+- [x] U2 · Descubrimiento de componentes. Entregado. Commit `ad54bd2b`; PR 23.
+- [x] U3 · Entrega guiada. Entregado. Commit `2ca1c353`; PR 30.
+- [x] U4 · Auditoría accionable. Entregado. Commit `4b5c920f`; PR 21.
+- [x] U5 · Resumen de cambios de agentes. Entregado con alcance reducido. Commit `7ef5ae27`; PR 28.
+- [x] U6 · Anchos × temas. Entregado con alcance reducido. Commit `61746310`; PR 31.
+- [x] U7 · Flujo de prototipo y capacidades. Entregado. Commit `8c97efdd`; PR 24.
+- [x] U8 · Escenarios locales. Entregado con alcance reducido. Commit `e1087463`; PR 25.
+- [x] U9 · Texto enriquecido. Entregado con alcance reducido. Commit `31b02e2d`; PR 38.
+- [x] U10 · Recibo de importación y reparación. Entregado. Commit `c07956e6`; PR 32.
+- [x] U11 · Requisitos del frame. Entregado. Commit `6cd102ca`; PR 34.
+- [x] U12 · Semántica accesible. Entregado. Commit `f2fff363`; PR 36.
+- [x] U13 · Validación CLI de solo lectura. Entregado. Commit `814a072f`; PR 20.
+- [x] U14 · Presets de entrega. Entregado con alcance reducido. Commit `a0adc8e4`; PR 37.
+- [x] U15 · B1: encuadre del prototipo. Entregado. Commit `d0882f5e`; PR 19.
+- [x] U16 · B2: atribución del actor. Entregado. Commit `a67755a8`; PR 22.

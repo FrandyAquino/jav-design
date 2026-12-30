@@ -2,6 +2,7 @@ import { useResponsive } from "../../state/responsive.ts";
 import { responsiveRoot } from "../../../core/model/responsive.ts";
 const ResponsiveSection = lazy(()=>import("../responsive/ResponsiveSection.tsx"));
 const CodeLayerSection = lazy(() => import("../codeLayers/CodeLayerSection.tsx"));
+const ImportReceiptSection = lazy(() => import("../import/ImportReceiptSection.tsx"));
 import { Check, Component, Copy, Crop, Hash, Image as ImageIcon, Type, type LucideIcon } from "lucide-react";
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { findResolvedInEditor, locateInEditor } from "../../lib/documentLookup.ts";
@@ -46,6 +47,7 @@ import { ColorInput, Section, Segmented, Switch, TextInput } from "../../ui/fiel
 import { Tabs, TabsList, TabsTrigger } from "../../ui/arc/tabs/tabs.tsx";
 import panelStyles from "../layers/EditorPanels.module.css";
 import { PanelToggle } from "../../ui/PanelToggle.tsx";
+import { receiptRootOf } from "../../../core/model/importReceiptTree.ts";
 
 // Diferida: la sección «Texto» arrastra el catálogo de Google Fonts (~70 KB), que el chunk principal no carga.
 const AgentChat = lazy(() => import("../agent/AgentChat.tsx").then((m) => ({ default: m.AgentChat })));
@@ -56,6 +58,7 @@ const TextSection = lazy(() => import("./TextSection.tsx"));
 const CodePanel = lazy(() => import("../code/CodePanel.tsx"));
 const PathTextSection = lazy(() => import("../drawing/PathTextSection.tsx"));
 const DataSection = lazy(() => import("../data/DataSection.tsx"));
+const SemanticsSection = lazy(() => import("./SemanticsSection.tsx"));
 const DevPanel = lazy(() => import('../handoff/DevPanel.tsx'));
 
 export function Inspector() {
@@ -259,6 +262,9 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
   // Vectores (spec 020 · D13): sección propia y pintura como una forma.
   const vector = isShape(node.type);
   const themable = isFrame || isGroup || source?.type === "instance";
+  // U10: el recibo solo se carga si la capa está en un frame importado con recibo.
+  const semanticIds = useMemo(() => [id], [id]);
+  const hasReceipt = useMemo(() => !insideInstance && receiptRootOf(doc, id) !== null, [doc, id, insideInstance]);
 
   if (responsivePreview?.docId===docId && responsiveRoot(doc,id)?.id===responsivePreview.rootId) return <Suspense fallback={null}><ResponsiveSection id={id}/></Suspense>;
   return (
@@ -344,6 +350,7 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
       {painted && <FillSection id={id} node={node} modes={modes} />}
       {painted && <StrokeSection id={id} node={node} modes={modes} />}
       {!isGroup && <EffectsSection id={id} node={node} modes={modes} />}
+      <Suspense fallback={null}><SemanticsSection ids={semanticIds} /></Suspense>
       {source && !insideInstance && <ExportSection id={id} node={source} />}
       <PropBindingSection id={id} />
 
@@ -370,6 +377,7 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
       )}
 
       {source && !insideInstance && <><button className="w-full border-t border-line p-3 text-left text-xs" aria-expanded={prototypeOpen} onClick={() => setPrototypeOpen(!prototypeOpen)}>Prototipo</button>{prototypeOpen && <Suspense fallback={null}><PrototypeSection id={id} /></Suspense>}</>}
+      {hasReceipt && <Suspense fallback={null}><ImportReceiptSection id={id} /></Suspense>}
       <Suspense fallback={null}><ResponsiveSection id={id}/></Suspense>
       {!node.chart && <Suspense fallback={null}><CodeLayerSection id={id}/></Suspense>}
     </div>

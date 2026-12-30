@@ -8,7 +8,9 @@ const coordinate = z.number().finite().min(-1000000).max(1000000);
 const side = z.number().finite().positive().max(PPTX_LIMITS.side);
 const color = z.string().regex(/^[0-9A-Fa-f]{6}$/);
 const box = { name: label, x: coordinate, y: coordinate, width: side, height: side, rotation: z.number().finite().min(-36000).max(36000), opacity: z.number().min(0).max(1) };
-const text = z.object({ ...box, kind: z.literal("text"), text: xmlText(100000), fontFace: xmlText(200), fontSize: z.number().positive().max(2000), color, bold: z.boolean(), italic: z.boolean(), align: z.enum(["left", "center", "right", "justify"]), margin: z.tuple([z.number().min(0).max(16384), z.number().min(0).max(16384), z.number().min(0).max(16384), z.number().min(0).max(16384)]).optional(), valign: z.enum(["top", "middle", "bottom"]).optional(), underline: z.boolean().optional(), strike: z.boolean().optional(), lineSpacing: z.number().positive().max(4000).optional(), charSpacing: z.number().finite().min(-100).max(100).optional() }).strict();
+/** U9 · trozos con formato propio (absoluto: negrita, cursiva y subrayado de cada trozo); juntos forman `text`. */
+const textPart = z.object({ text: xmlText(100000), bold: z.boolean(), italic: z.boolean(), underline: z.boolean() }).strict();
+const text = z.object({ ...box, kind: z.literal("text"), text: xmlText(100000), parts: z.array(textPart).min(1).max(256).optional(), fontFace: xmlText(200), fontSize: z.number().positive().max(2000), color, bold: z.boolean(), italic: z.boolean(), align: z.enum(["left", "center", "right", "justify"]), margin: z.tuple([z.number().min(0).max(16384), z.number().min(0).max(16384), z.number().min(0).max(16384), z.number().min(0).max(16384)]).optional(), valign: z.enum(["top", "middle", "bottom"]).optional(), underline: z.boolean().optional(), strike: z.boolean().optional(), lineSpacing: z.number().positive().max(4000).optional(), charSpacing: z.number().finite().min(-100).max(100).optional() }).strict();
 const shape = z.object({ ...box, kind: z.literal("shape"), shape: z.enum(["rect", "roundRect", "ellipse"]), fill: color.optional(), stroke: color.optional(), fillOpacity: z.number().min(0).max(1).optional(), strokeOpacity: z.number().min(0).max(1).optional(), strokeWidth: z.number().min(0).max(1000).optional(), radius: z.number().min(0).max(PPTX_LIMITS.side).optional() }).strict();
 const image = z.object({ ...box, kind: z.literal("image"), data: z.string().max(Math.ceil(PPTX_LIMITS.imageBytes * 4 / 3) + 100).regex(/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/) }).strict();
 export const PptxSceneSchema = z.object({
@@ -20,6 +22,7 @@ export const PptxSceneSchema = z.object({
   let bytes = 0;
   for (const slide of scene.slides) for (const o of slide.objects) {
     objects++;
+    if (o.kind === "text" && o.parts && o.parts.map((p) => p.text).join("") !== o.text) ctx.addIssue({ code: "custom", message: "Los trozos de un texto PPTX no coinciden con su texto" });
     bytes += o.kind === "image" ? o.data.length : o.kind === "text" ? o.text.length * 4 : 200;
   }
   if (objects > PPTX_LIMITS.objects || bytes > PPTX_LIMITS.totalBytes) ctx.addIssue({ code: "custom", message: "La escena PPTX supera el límite de objetos o tamaño" });

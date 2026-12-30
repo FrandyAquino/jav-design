@@ -7,6 +7,8 @@ export interface HandoffConsent {
   frameId: string;
   name: string;
   destination?: string;
+  /** Consumidor autenticado del contexto (`cliente:alcance`) o `null` si no es atribuible. */
+  owner?: string | null;
   expires: number;
 }
 

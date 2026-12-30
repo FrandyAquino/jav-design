@@ -178,6 +178,9 @@ export function createMcpInstance({ privateDir, instance = randomUUID(), launch 
   return { start, current, dispose, authorize };
 }
 
+/** Jav respondió y rechazó la operación: el resultado es cierto (nada se aplicó). Cualquier otro error es incierto. */
+export class JavRejected extends Error {}
+
 /** Nunca sigue al servidor que ocupe el puerto anterior ni inicia un almacén propio. */
 export function createMcpClient(profile: string) {
   let selected: z.infer<typeof Profile> | undefined;
@@ -213,7 +216,7 @@ export function createMcpClient(profile: string) {
       });
       check();
       const body = await response.json() as { ok: boolean; result?: unknown; error?: string };
-      if (!body.ok) throw new Error(body.error ?? "Jav Design rechazó la lectura.");
+      if (!body.ok) throw new JavRejected(body.error ?? "Jav Design rechazó la lectura.");
       if (response.headers.get("x-jav-receipt") !== sign(owner, "response", nonce, body.result)) throw changed();
       return body.result;
     },

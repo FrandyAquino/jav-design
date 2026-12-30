@@ -1,6 +1,8 @@
 import { normalizeInteractiveStates } from "../model/interactiveStates.ts";
 import { remapMotion } from "../model/motion.ts";
 import { remapPrototype } from "../model/prototype.ts";
+import { remapRequirements } from "../model/devRequirements.ts";
+import { remapReceipt } from "../model/importReceipt.ts";
 import { cloneDocumentData } from "../model/clone.ts";
 import {
   MAX_AXIS_VALUES,
@@ -179,6 +181,10 @@ function cloneFresh(node: JavNode, taken: Set<string>): JavNode {
   renew(copy);
   remapPrototype([copy], ids);
   remapMotion([copy], ids);
+  // U11: los requisitos siguen a sus capas copiadas (sin huérfanos falsos).
+  walk([copy], (n) => { if (n.devRequirements) n.devRequirements = remapRequirements(n.devRequirements, ids); });
+  // U10: el recibo de importación señala los marcadores de la copia, no los del original.
+  walk([copy], (n) => { if (n.importReceipt) n.importReceipt = remapReceipt(n.importReceipt, ids); });
   return copy;
 }
 

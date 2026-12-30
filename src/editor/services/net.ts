@@ -1,3 +1,5 @@
+import { parseTaskChangeSummary, type TaskChangeSummary } from "../../core/operations/revertSummary.ts";
+import { isAgentActivity } from "../../core/agents/activityActor.ts";
 import { receiveDocNotice } from "../state/docNotice.ts";
 import { applyThreadDelta, reconcileThreadSnapshot, type ThreadDelta } from "../../core/agents/threadDelta.ts";
 import type { TeamWsRequest, TeamResponse, TeamStateEvent } from '../../core/agents/teamProtocol.ts';
@@ -24,7 +26,7 @@ import { historyChanged, setHistoryTransport, type HistoryRequest } from "../sta
 import { setShareTransport, type ShareRequest } from "../state/share.ts";
 import { handleApiProvidersReply, setApiProvidersTransport } from "../state/apiProviders.ts";
 import type { LaunchSpec } from "../../core/agents/group.ts";
-import { EDITOR_SIGNATURE, EXTERNAL_SIGNATURE } from "../../core/agents/signature.ts";
+import { EXTERNAL_SIGNATURE } from "../../core/agents/signature.ts";
 import type { PickAction } from "../../core/agents/variants.ts";
 import { isAttachmentSource, type AgentProvider, type AgentRole, type AttachmentSource, type AttachmentType, type ChatAttachment, type ChatThread, type ProviderInfo } from "../../core/agents/chat.ts";
 import type { SkillError, SkillInfo } from "../../core/agents/skills.ts";
@@ -70,6 +72,8 @@ type ServerMessage = JournalMessage | TeamResponse | TeamStateEvent | {type:'tea
   | { type: "agent:providers"; providers: ProviderInfo[] }
   | ({ type: "agent:apiProviders" } & Record<string, unknown>)
   | ({ type: "history:result"; ref: string } & Record<string, unknown>)
+  | ({ type: "handoff:result"; ref: string; ok: boolean; error?: string; result?: unknown })
+  | { type: "handoff:changed"; docId: string }
   | { type: "history:changed"; docId: string }
   | { type: "doc:native-files"; available: boolean }
   | { type: "doc"; activitySession?: string; receipt?: CommitReceipt; id: string; page?: string; revision?: number; doc: JavDocument; documents: DocInfo[]; saveStatus?: DocumentSaveStatus }
@@ -101,6 +105,7 @@ type ServerMessage = JournalMessage | TeamResponse | TeamStateEvent | {type:'tea
   | { type: "agent:queued"; ref: string; threadId: string; queueId: string }
   | { type: "agent:skills"; skills: SkillInfo[]; dir: string; errors: SkillError[] }
   | { type: "agent:reverted"; ref: string; threadId: string; checkpointId: string; reverted: number; conflicts: RevertConflict[] }
+  | { type: "agent:reviewed"; ref: string; threadId: string; checkpointId: string; docId: string; total: number; entries: unknown[]; truncated?: true; tooBig?: true }
   | PresenceEvent
   | { type: "fonts:result"; ref: string; ok: boolean; ids?: string[]; warnings?: string[]; error?: string }
   | { type: "doc:imported"; ref: string; ok: boolean; id?: string; name?: string; dropped?: unknown; droppedCount?: unknown; error?: string }
@@ -183,11 +188,19 @@ export function requestHistory(request_: HistoryRequest): Promise<Record<string,
   return request("history:request", { ...request_ }, { kind: "history", timeoutMs: 30_000, late: () => new Error(LATE), lost: () => new Error(OFFLINE), offline: () => new Error(OFFLINE) });
 }
 
+/** U3 · estado y aceptación humana de la entrega. El servidor revalida documento, frame, revisión y recibo. */
+export function requestHandoff(body: { type: "handoff:status" | "handoff:accept" | "handoff:requirement"; docId: string; frameId: string; revision?: string; receiptId?: string; requirementsKey?: string; requirementId?: string; action?: "check" | "withdraw" }): Promise<unknown> {
+  const { type, ...rest } = body;
+  return request(type, rest, { kind: "handoff", timeoutMs: 15_000, late: () => new Error(LATE), lost: () => new Error(OFFLINE), offline: () => new Error(OFFLINE) });
+}
+
 export function requestCode(operation: "configure" | "run" | "session", body: Record<string, unknown>): Promise<unknown> {
   return request("code:request", { ...body, operation }, { kind: "code", timeoutMs: 40_000, late: () => new Error(LATE), lost: () => new Error(OFFLINE), offline: () => new Error(OFFLINE), onTimeout: () => cancelCode(String(body.docId), String(body.id)) });
 }
 export function cancelCode(docId: string, id: string) { send({ type: "code:cancel", docId, id }); }
 let documentRevision: number | null = null;
+/** Revisión sincronizada del documento abierto (null sin snapshot): se asigna antes de publicar el `doc` del store. */
+export const syncedDocumentRevision = (): number | null => documentRevision;
 let awaitingSnapshot = false;
 let snapshotTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -253,6 +266,24 @@ export async function confirmPendingEdits(docId: string): Promise<void> {
   }
 }
 
+/** Secuencia del documento ya aplicada en este editor, o null si no está sincronizado. */
+export const documentSequence = (): number | null => hasSynchronizedDocument() ? documentRevision : null;
+
+/**
+ * Revisión del servidor que este editor ya tiene aplicada, tras confirmar sus ediciones enviadas.
+ * Rechaza si el editor aún no alcanzó esa secuencia: no hay revisión común que acreditar.
+ */
+export async function confirmDocumentRevision(docId: string): Promise<{ revision: string; sequence: number }> {
+  const ws = socket;
+  const { revision, sequence } = await request<{ revision: string; sequence: number }>("doc:confirm", { docId }, {
+    timeoutMs: 15_000, offline: () => new Error(OFFLINE), lost: () => new Error(OFFLINE), late: () => new Error(LATE),
+  });
+  if (ws !== socket || awaitingSnapshot || useEditor.getState().docId !== docId || documentRevision !== sequence) {
+    throw new Error("El documento cambió mientras se confirmaba su revisión. Vuelve a intentarlo.");
+  }
+  return { revision, sequence };
+}
+
 function send(message: { type: string; [key: string]: unknown }) {
   noteDocumentEdit(message.type, message as Record<string, unknown>);
   if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
@@ -279,11 +310,17 @@ export const sendOps = (ops: Op[], intent?: string, variables?: Record<string, V
 };
 
 /** Guardados explícitos: el borrador solo se cierra tras el commit confirmado. */
+/**
+ * U9 · el lote se envió pero no se sabe si se aplicó (sin respuesta a tiempo o conexión perdida después de enviarlo).
+ * Distinto de un rechazo explícito del servidor (`Error`) y de «sin conexión» (no se llegó a enviar).
+ */
+export class UnknownSaveOutcome extends Error {}
+
 export function sendConfirmedOps(input: { docId: string; page: string; ops: Op[]; intent: string; variables?: unknown; themes?: unknown; expectedVariables?: string; expectedThemes?: string }): Promise<void> {
   return request<void>('ops', input, {
     kind: 'ops', timeoutMs: 30_000,
-    late: () => new Error('No se confirmó el guardado. Revisa el documento antes de reintentar.'),
-    lost: () => new Error('Se perdió la conexión antes de confirmar el guardado.'),
+    late: () => new UnknownSaveOutcome('No se confirmó el guardado. Revisa el documento antes de reintentar.'),
+    lost: () => new UnknownSaveOutcome('Se perdió la conexión antes de confirmar el guardado.'),
     offline: () => new Error('Sin conexión con el servidor Jav'),
   });
 }
@@ -1216,10 +1253,10 @@ export interface PickedVariant {
   deleted: number;
 }
 
-type VariantKind = "judge" | "pick" | "revert";
+type VariantKind = "judge" | "pick" | "revert" | "review";
 /** El lote de elegir es un paso del documento; lanzar al Crítico, reservar un nombre: ninguno tarda tanto. */
 const VARIANT_TIMEOUT_MS = 30_000;
-const REQUEST_TYPE: Record<VariantKind, string> = { judge: "agent:judge", pick: "agent:pickVariant", revert: "agent:revert" };
+const REQUEST_TYPE: Record<VariantKind, string> = { judge: "agent:judge", pick: "agent:pickVariant", revert: "agent:revert", review: "agent:review" };
 
 /**
  * `agent:judge` / `agent:pickVariant` / `agent:revert`: solo la respuesta del tipo pedido (`agent:judging`,
@@ -1256,6 +1293,11 @@ export const pickVariant = (groupId: string, zoneId: string, action: PickAction)
  */
 export const revertCheckpoint = (threadId: string, checkpointId: string): Promise<RevertedCheckpoint> =>
   requestVariant("revert", { threadId, checkpointId }, "El servidor no confirmó el deshacer a tiempo.");
+
+/** U5 · Resumen sin valores de lo que cambió un encargo exacto (solo el editor; `docId` del encargo). */
+export interface ReviewedTask { threadId: string; checkpointId: string; docId: string; summary: TaskChangeSummary }
+export const reviewTaskChanges = (threadId: string, checkpointId: string, docId: string): Promise<ReviewedTask> =>
+  requestVariant("review", { threadId, checkpointId, docId }, "El servidor no envió el resumen del encargo a tiempo.");
 
 /** Detiene a todos los agentes de un grupo que sigan trabajando. Detener a uno es `stopAgent`. */
 export const stopGroup = (groupId: string) => send({ type: "agent:stopGroup", groupId });
@@ -1488,7 +1530,8 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       return;
     case "activity": {
       const flash = Object.fromEntries(Object.entries(state.flash).filter(([, f]) => f.until > Date.now()));
-      if (msg.entry.agent !== EDITOR_SIGNATURE) {
+      // La firma visible no decide nada: solo el actor tipado del servidor anuncia un agente.
+      if (isAgentActivity(msg.entry)) {
         const until = Date.now() + 2600;
         for (const id of msg.entry.nodeIds) flash[id] = { agent: msg.entry.agent, until };
       }
@@ -1566,7 +1609,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
     }
     case "agent:error":
       sendDiagnostics.reject(msg.ref);
-      for (const kind of ["judge", "pick", "revert"] as const) {
+      for (const kind of ["judge", "pick", "revert", "review"] as const) {
         requests.settle(msg.ref, { ok: false, error: new Error(typeof msg.message === "string" && msg.message ? msg.message : "El servidor rechazó la petición.") }, `variant:${kind}`);
       }
       for (const listener of agentErrorListeners) listener(msg.ref, msg.message);
@@ -1595,6 +1638,13 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
     case "agent:skills":
       useEditor.setState({ skills: parseSkillsMessage(msg) });
       return;
+    case "agent:reviewed": {
+      if (!isText(msg.threadId) || !isText(msg.checkpointId) || !isText(msg.docId)) return;
+      const summary = parseTaskChangeSummary(msg);
+      if (!summary) return;
+      requests.settle(msg.ref, { ok: true, value: { threadId: msg.threadId, checkpointId: msg.checkpointId, docId: msg.docId, summary } }, "variant:review");
+      return;
+    }
     case "agent:reverted": {
       if (!isText(msg.threadId) || !isText(msg.checkpointId)) return;
       const value: RevertedCheckpoint = { threadId: msg.threadId, checkpointId: msg.checkpointId, reverted: count(msg.reverted), conflicts: parseConflicts(msg.conflicts) };
@@ -1665,6 +1715,13 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       return;
     case "history:result":
       requests.settle(msg.ref, { ok: true, value: msg }, "history");
+      return;
+    case "handoff:result":
+      requests.settle(msg.ref, msg.ok ? { ok: true, value: msg.result } : { ok: false, error: new Error(msg.error || "No se pudo consultar la entrega.") }, "handoff");
+      return;
+    case "handoff:changed":
+      // Aviso sin contenido: el recorrido abierto vuelve a pedir su estado.
+      window.dispatchEvent(new CustomEvent("jav:handoff-changed", { detail: msg.docId }));
       return;
     case 'team:state': presentTeam(msg); return;
     case 'team:archived': teamUpdates.delete(msg.id); removeTeam(msg.id); return;

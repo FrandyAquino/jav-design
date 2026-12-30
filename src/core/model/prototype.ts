@@ -77,3 +77,9 @@ export function prototypeHotspots(doc: JavDocument, frame: string): JavNode[] {
   if (root) visit(root);
   return out;
 }
+
+/** Frame de inicio como Jugar y la descarga: el frame raíz seleccionado o el primero visible de la página. */
+export function prototypeStartFrame(doc: JavDocument, selection: readonly string[], pageId: string | null): JavNode | null {
+  const frames = prototypeFrames(doc), page = doc.pages.find((p) => p.id === pageId);
+  return frames.find((n) => n.id === selection[0]) ?? frames.find((n) => page?.children.includes(n)) ?? null;
+}
