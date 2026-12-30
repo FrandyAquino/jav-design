@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { ArrowLeft, ArrowRight, Camera, Check, MoreHorizontal, ExternalLink, Globe, Layers, Loader2, Maximize, Monitor, MousePointerClick, RotateCw, Smartphone, Tablet, TriangleAlert, WifiOff, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Camera, Check, MoreHorizontal, ExternalLink, Globe, Layers, Loader2, Maximize, Monitor, MousePointerClick, RotateCw, Scaling, ScanSearch, Smartphone, Tablet, TriangleAlert, WifiOff, X } from "lucide-react";
 import { webFrameOf, type WebFrame } from "../../../core/model/webFrame.ts";
 import type { JavNode } from "../../../core/model/types.ts";
 import { WEB_DEVICES, type WebDevice } from "../../../core/web/devices.ts";
@@ -29,6 +29,7 @@ import {
   exitWebLive,
   markWebLiveUnavailable,
   reproduceWebFrame,
+  resetWebFrameSize,
   setWebFrameDevice,
   setWebFrameUrl,
   setWebPresenting,
@@ -37,6 +38,7 @@ import {
   stopWebLive,
   syncWebFrameUrl,
   useWebFrame,
+  webFrameResized,
   webLivePageReady,
   openWebFrameTab,
   webFrameTabProblem,
@@ -49,7 +51,7 @@ import { HistoryMenu } from "../capture/CaptureHistory.tsx";
 import { Popover } from "../../ui/Popover.tsx";
 import { RULER_SIZE } from "./rulerModel.ts";
 import { MAX_ZOOM, MIN_ZOOM } from "../../lib/camera.ts";
-import { canShowLive, enterWebFrameCamera, frameOnScreen, isTransformed, liveViewRect, visualBox, type Box } from "./webFrameModel.ts";
+import { canShowLive, enterWebFrameCamera, fitWebFrameCamera, frameOnScreen, isTransformed, liveViewRect, visualBox, type Box } from "./webFrameModel.ts";
 
 const native = isNativeShell(typeof navigator === "undefined" ? undefined : navigator.userAgent);
 const num = (v: unknown, fallback: number) => (typeof v === "number" && Number.isFinite(v) ? v : fallback);
@@ -259,6 +261,10 @@ function WebFrameBar({ node, web, live }: { node: JavNode; web: WebFrame; live: 
           <Camera size={14} aria-hidden />
         </BarButton>
       )}
+      {webFrameResized(node) && (
+        <BarButton label={`Tamaño real (${sizeLabel(web)})`} disabled={exiting} onClick={() => resetWebFrameToDevice(node.id, nativeLive)}><Scaling size={14} aria-hidden /></BarButton>
+      )}
+      <BarButton label="Ajustar a la vista" onClick={() => fitFrame(node, web)}><ScanSearch size={14} aria-hidden /></BarButton>
       <BarButton label="Pantalla completa" disabled={exiting} onClick={() => presentWebFrame(node, live)}><Maximize size={14} aria-hidden /></BarButton>
       </span>
       <span className="contents @[480px]:hidden">
@@ -271,6 +277,14 @@ function WebFrameBar({ node, web, live }: { node: JavNode; web: WebFrame; live: 
       )}
     </div>
   );
+}
+
+const sizeLabel = (web: WebFrame) => `${WEB_DEVICES[web.device].width} × ${WEB_DEVICES[web.device].height}`;
+
+/** Vuelve el frame al tamaño de su dispositivo; con la web viva, la vista se reajusta al ancho nuevo. */
+function resetWebFrameToDevice(id: string, nativeLive: boolean): void {
+  resetWebFrameSize(id);
+  if (nativeLive) void setCaptureZoom("frame");
 }
 
 /** Ancho mínimo de la barra: con el frame muy alejado siguen cabiendo «Interactuar», Historial (vivo) y «Más». */
@@ -316,6 +330,8 @@ function BarMoreMenu({ node, web, live, nativeLive, navDisabled, exiting, import
           <div role="separator" className="my-1 h-px bg-line" />
           {item(importing ? "Convirtiendo…" : "Convertir en capas", <Layers size={14} aria-hidden />, importing || !connected, () => reproduceWebFrame(node.id), close)}
           {nativeLive && live && item("Captura", <Camera size={14} aria-hidden />, exiting || capture.phase !== "idle" || !webLivePageReady(live, capture), () => void snapshotWebFrame(live), close)}
+          {webFrameResized(node) && item(`Tamaño real (${sizeLabel(web)})`, <Scaling size={14} aria-hidden />, exiting, () => resetWebFrameToDevice(node.id, nativeLive), close)}
+          {item("Ajustar a la vista", <ScanSearch size={14} aria-hidden />, false, () => fitFrame(node, web), close)}
           {item("Pantalla completa", <Maximize size={14} aria-hidden />, exiting, () => presentWebFrame(node, live), close)}
         </>
       )}
@@ -352,12 +368,12 @@ function TextButton({ label, text, onClick, disabled, primary, pressed, children
       aria-pressed={pressed}
       aria-disabled={disabled || undefined}
       onClick={() => { if (!disabled) onClick(); }}
-      className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-1.5 text-[12px] font-medium transition-colors duration-150 @[720px]:px-2.5 motion-reduce:transition-none ${
+      className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-1.5 text-[12px] font-medium transition-colors duration-150 @[780px]:px-2.5 motion-reduce:transition-none ${
         disabled ? "text-muted/50" : primary ? "bg-accent text-white hover:bg-accent-hi" : "text-fg hover:bg-panel-hi"
       }`}
     >
       {children}
-      <span className="hidden @[720px]:inline">{text}</span>
+      <span className="hidden @[780px]:inline">{text}</span>
     </button>
   );
 }
@@ -449,6 +465,15 @@ function enterFrame(node: JavNode, web: WebFrame, rulers: boolean) {
   const next = enterWebFrameCamera(boxOf(node, web), s.camera, { w: vp.clientWidth, h: vp.clientHeight }, { top: rulers ? RULER_SIZE : 0, minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM });
   const c = s.camera;
   if (Math.abs(next.x - c.x) > 0.5 || Math.abs(next.y - c.y) > 0.5 || Math.abs(next.zoom - c.zoom) > 1e-4) s.setCamera(next);
+}
+
+/** «Ajustar a la vista»: el frame (su caja visual, con la barra encima) tan grande como quepa y centrado en el lienzo. */
+function fitFrame(node: JavNode, web: WebFrame) {
+  const vp = document.querySelector<HTMLElement>("[data-jav-viewport]");
+  if (!vp) return;
+  const s = useEditor.getState();
+  const r = typeof node.rotation === "number" && Number.isFinite(node.rotation) ? node.rotation : 0;
+  s.setCamera(fitWebFrameCamera(visualBox(boxOf(node, web), r), { w: vp.clientWidth, h: vp.clientHeight }, { top: s.showRulers ? RULER_SIZE : 0, minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM }));
 }
 
 // ── Frame girado o volteado ─────────────────────────────────────────────────────────────────────────
