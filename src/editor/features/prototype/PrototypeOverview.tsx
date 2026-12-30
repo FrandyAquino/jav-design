@@ -31,9 +31,15 @@ function locateLayer(docId: string, id: string, frame: boolean): void {
 const findIn = (nodes: JavDocument["pages"][number]["children"], id: string): boolean =>
   nodes.some((n) => n.id === id || (n.children ? findIn(n.children, id) : false));
 
-/** Recuento de todo el documento; si no se pudo calcular, se dice en vez de dar solo la cifra visible. */
-const problemsText = (total: number | null, listed: number): string =>
-  total === null ? `Al menos ${listed} enlaces no funcionan` : total === 1 ? "1 enlace no funciona" : `${total} enlaces no funcionan`;
+/**
+ * Recuento de todo el documento, independiente de las filas visibles. `null`: superó el tope y no se sabe cuántos hay.
+ * Si hay más de los listados, se dice cuántos faltan.
+ */
+const problemsText = (total: number | null, listed: number): string => {
+  if (total === null) return listed ? `Al menos ${listed} enlaces no funcionan; hay enlaces sin revisar porque el flujo es demasiado grande` : "Hay enlaces sin revisar: el flujo es demasiado grande";
+  const head = total === 1 ? "1 enlace no funciona" : `${total} enlaces no funcionan`;
+  return total > listed ? `${head} (${total - listed} más sin listar)` : head;
+};
 /** Qué se ha revisado: es orientativo, no la comprobación previa exacta de una exportación. */
 const scopeText = (output: string): string => output === "prototype-html"
   ? "Revisado: todos los frames del prototipo."
@@ -64,13 +70,14 @@ export default function PrototypeOverview() {
         ? <p className="text-muted">Inicio: <button className={btn} aria-label={`Ir al inicio ${overview.start.name ?? overview.start.id}`} onClick={() => locateLayer(docId, overview.start!.id, true)}>{overview.start.name ?? overview.start.id}</button> · {overview.reachable ? `${overview.reachable.length} de ${overview.frames.length} frames alcanzables` : "alcance sin calcular: el flujo es demasiado grande"}</p>
         : <p className="text-muted">Esta página no tiene un frame raíz visible para empezar; selecciona uno.</p>}
       {!overview.links.length && <p className="text-muted">Ninguna capa tiene enlaces todavía. Selecciona una capa dentro de un frame y usa «Añadir enlace».</p>}
-      {problems.length > 0 && <><p role="status" className="text-danger">{problemsText(overview.problems, problems.length)}</p><ul aria-label="Enlaces que no funcionan" className="min-w-0">{problems.map(row)}</ul></>}
+      {(overview.problems !== 0 || problems.length > 0) && <p role="status" className="text-danger">{problemsText(overview.problems, problems.length)}</p>}
+      {problems.length > 0 && <ul aria-label="Enlaces que no funcionan" className="min-w-0">{problems.map(row)}</ul>}
       {working.length > 0 && <ul aria-label="Enlaces que funcionan" className="min-w-0">{working.map(row)}</ul>}
       {overview.unreachable && overview.unreachable.length > 0 && <div className="flex min-w-0 flex-col gap-0.5">
         <p className="text-muted">Sin camino desde el inicio:</p>
         <ul aria-label="Frames sin camino desde el inicio" className="flex min-w-0 flex-wrap gap-1">{overview.unreachable.map((n) => <li key={n.id}><button className={btn} aria-label={`Ir al frame ${n.name ?? n.id}`} onClick={() => locateLayer(docId, n.id, true)}>{n.name ?? n.id}</button></li>)}</ul>
       </div>}
-      {overview.truncated && <p className="text-muted">Se muestran los primeros {overview.links.length} enlaces{overview.reachable ? "; el alcance y el recuento usan todos" : ""}.</p>}
+      {overview.truncated && <p className="text-muted">Se muestran {overview.links.length} enlaces, primero los que no funcionan{overview.reachable ? "; el alcance y el recuento usan todos" : ""}.</p>}
     </section>
     <details className="min-w-0">
       <summary className="cursor-pointer font-medium text-fg">Qué conserva cada exportación</summary>

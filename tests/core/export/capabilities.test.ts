@@ -168,11 +168,44 @@ test("Code Connect: React imports the repo component and falls back on unreprese
   const html = exportCode(doc, { ids: ["screen"] }, "html-css", { fullDocument: true }).code;
   assert.doesNotMatch(html, /@\/ui\/button/);
   assert.equal(EXPORT_CAPABILITIES.html.features.codeConnect.support, "none");
-  assert.ok(!assessExport(doc, "react", [doc.pages[0]!.children[0]!]).used.includes("codeConnect"));
+  // Exportar el componente conectado directamente también importa el módulo (React lo trata como instancia).
+  const direct = exportCode(connected(), { ids: ["button"] }, "react-tailwind", { fullDocument: true });
+  assert.match(direct.code, /from "@\/ui\/button"/);
+  assert.ok(assessExport(connected(), "react", [connected().pages[0]!.children[0]!]).used.includes("codeConnect"));
 });
 
 test("assessment states its scope", () => {
   const doc = connected();
   assert.equal(assessExport(doc, "react", [doc.pages[0]!.children[1]!]).scope, "roots");
   assert.equal(assessExport(doc, "react").scope, "document");
+});
+
+test("Code Connect: a connected instance nested inside another component is detected like the real export", () => {
+  const doc = connected();
+  doc.pages[0]!.children = [
+    doc.pages[0]!.children[0]!,
+    { id: "card", type: "frame", reusable: true, children: [{ id: "card-btn", type: "instance", ref: "button" }] },
+    { id: "screen", type: "frame", children: [{ id: "inst", type: "instance", ref: "card" }] },
+  ];
+  const screen = doc.pages[0]!.children[2]!;
+  const react = exportCode(doc, { ids: ["screen"] }, "react-tailwind", { fullDocument: true });
+  assert.match(react.code, /from "@\/ui\/button"/);
+  const a = assessExport(doc, "react", [screen]);
+  assert.ok(a.limits.some((l) => l.feature === "codeConnect" && l.support === "partial"), JSON.stringify(a));
+  assert.equal(a.truncated, false);
+  assert.doesNotMatch(exportCode(doc, { ids: ["screen"] }, "html-css", { fullDocument: true }).code, /@\/ui\/button/);
+  assert.ok(assessExport(doc, "html", [screen]).limits.some((l) => l.feature === "codeConnect" && l.support === "none"));
+});
+
+test("Code Connect: a connected instance placed in a slot is detected like the real export", () => {
+  const doc = connected();
+  doc.pages[0]!.children = [
+    doc.pages[0]!.children[0]!,
+    { id: "shell", type: "frame", reusable: true, children: [{ id: "body", name: "Cuerpo", type: "frame", slot: {} }] },
+    { id: "screen", type: "frame", children: [{ id: "inst", type: "instance", ref: "shell", children: [{ id: "slotted", type: "instance", ref: "button", slotOf: "body" }] }] },
+  ];
+  const screen = doc.pages[0]!.children[2]!;
+  const react = exportCode(doc, { ids: ["screen"] }, "react-tailwind", { fullDocument: true });
+  assert.match(react.code, /from "@\/ui\/button"/);
+  assert.ok(assessExport(doc, "react", [screen]).used.includes("codeConnect"));
 });

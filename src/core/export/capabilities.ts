@@ -133,12 +133,16 @@ export function assessExport(doc: JavDocument, output: ExportOutput, roots?: rea
     if (typeof n.href === "string" && n.href) found.add("hrefs");
     if (paintsText(n)) found.add("fonts");
     if (n.variantSet?.states) found.add("states");
+    // Exportar un componente conectado directamente también importa su módulo: React lo trata como instancia.
+    if (n.reusable && codeConnectOf(doc, n.id)) found.add("codeConnect");
     if (n.type === "instance") {
-      if (typeof n.ref === "string") {
-        if (stateful.has(n.ref)) found.add("states");
-        if (codeConnectOf(doc, n.ref)) found.add("codeConnect");
-      }
-      const expanded = expandInstance(doc, n);
+      if (typeof n.ref === "string" && stateful.has(n.ref)) found.add("states");
+      // Las anidadas pierden `ref` al expandirse: el aviso de cada expansión (también las anidadas) conserva el origen.
+      const expanded = expandInstance(doc, n, 0, { expanded: (original) => {
+        if (typeof original.ref !== "string") return;
+        if (codeConnectOf(doc, original.ref)) found.add("codeConnect");
+        if (stateful.has(original.ref)) found.add("states");
+      } });
       if (expanded) { budget++; visit(expanded, depth + 1); }
       return;
     }

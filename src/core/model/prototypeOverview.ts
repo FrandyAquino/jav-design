@@ -45,6 +45,7 @@ export function prototypeOverview(doc: JavDocument, startId: string | null): Pro
   // Se clasifican todos los enlaces (hasta el tope de alcance); solo los primeros se listan.
   const edges = new Map<string, string[]>();
   let problems = 0, total = 0, reachKnown = true;
+  const problemRows: PrototypeOverviewLink[] = [], workingRows: PrototypeOverviewLink[] = [];
   for (const [, at] of index) {
     for (const l of at.node.prototype ?? []) {
       if (++total > PROTOTYPE_REACH_MAX_LINKS) { reachKnown = false; truncated = true; break; }
@@ -55,13 +56,17 @@ export function prototypeOverview(doc: JavDocument, startId: string | null): Pro
       else if (at.hiddenPath) status = "sourceHidden";
       if (status !== "ok" && status !== "back") problems++;
       if (status === "ok") edges.set(at.root.id, [...(edges.get(at.root.id) ?? []), l.targetId!]);
-      if (links.length >= PROTOTYPE_OVERVIEW_MAX_LINKS) { truncated = true; continue; }
-      links.push({ sourceId: at.node.id, sourceName: nameOf(at.node), frameId: valid.has(at.root.id) ? at.root.id : null,
+      const bad = status !== "ok" && status !== "back";
+      // Los problemas van primero: un enlace roto más allá del tope sigue siendo localizable.
+      if ((bad ? problemRows : workingRows).length >= PROTOTYPE_OVERVIEW_MAX_LINKS) { truncated = true; continue; }
+      (bad ? problemRows : workingRows).push({ sourceId: at.node.id, sourceName: nameOf(at.node), frameId: valid.has(at.root.id) ? at.root.id : null,
         trigger: l.trigger, action: l.action, ...(l.delayMs ? { delayMs: l.delayMs } : {}),
         ...(l.targetId ? { targetId: l.targetId } : {}), ...(target ? { targetName: nameOf(target.node), targetPageId: target.page } : {}), status });
     }
     if (!reachKnown) break;
   }
+  links.push(...problemRows, ...workingRows.slice(0, Math.max(0, PROTOTYPE_OVERVIEW_MAX_LINKS - problemRows.length)));
+  if (links.length < problemRows.length + workingRows.length) truncated = true;
   const start = startId ? valid.get(startId) ?? null : null;
   let reachable: string[] | null = null;
   if (start && reachKnown) {

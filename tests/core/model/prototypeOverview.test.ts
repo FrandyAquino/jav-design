@@ -108,3 +108,19 @@ test("over the reach cap the overview says reachability is unknown instead of cl
   assert.equal(o.problems, null);
   assert.equal(o.truncated, true);
 });
+
+test("problems are listed first so known errors past the cap stay visible", () => {
+  const doc = blankDocument("Prioridad");
+  const ok: JavNode[] = Array.from({ length: PROTOTYPE_OVERVIEW_MAX_LINKS }, (_, i) => ({ id: `ok${i}`, type: "text", text: "x", prototype: [{ trigger: "click", action: "navigate", targetId: "end" }] }));
+  const bad: JavNode[] = Array.from({ length: PROTOTYPE_OVERVIEW_MAX_LINKS + 1 }, (_, i) => ({ id: `bad${i}`, type: "text", text: "x", prototype: [{ trigger: "click", action: "navigate", targetId: "nope" }] }));
+  doc.pages[0]!.children = [{ id: "root", type: "frame", children: [...ok, ...bad] }, { id: "end", type: "frame" }];
+  const o = prototypeOverview(doc, "root");
+  assert.equal(o.problems, PROTOTYPE_OVERVIEW_MAX_LINKS + 1);
+  assert.equal(o.links.length, PROTOTYPE_OVERVIEW_MAX_LINKS);
+  assert.ok(o.links.every((l) => l.status === "missing"));
+  assert.equal(o.truncated, true);
+  doc.pages[0]!.children[0]!.children = [...ok, bad[0]!];
+  const one = prototypeOverview(doc, "root");
+  assert.equal(one.problems, 1);
+  assert.ok(one.links.some((l) => l.sourceId === "bad0"));
+});
