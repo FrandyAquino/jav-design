@@ -74,3 +74,13 @@ test("contexto de enlace heredado: un enlace interno con alt vacío deja sin nom
   assert.match(semanticIssues(inner, []).join(), /se ignoran/);
   assert.doesNotMatch(semanticIssues(inner, []).join(), /nombre accesible/);
 });
+
+test("árbol no evaluado entero: sin expansor o con presupuesto agotado es «desconocido», nunca «sin nombre»", () => {
+  const withInstance = frame({ href: "#a", children: [{ id: "i", type: "instance", ref: "x" }] });
+  const issues = semanticIssues(withInstance, []).join();
+  assert.match(issues, /No se pudo comprobar/);
+  assert.doesNotMatch(issues, /no tendrá nombre accesible/);
+  const deep: JavNode = frame({ href: "#a", children: Array.from({ length: 6000 }, (_, i) => ({ id: `r${i}`, type: "rect" as const })) });
+  assert.doesNotMatch(semanticIssues(deep, []).join(), /no tendrá nombre accesible/);
+  assert.match(semanticIssues(deep, []).join(), /No se pudo comprobar/);
+});

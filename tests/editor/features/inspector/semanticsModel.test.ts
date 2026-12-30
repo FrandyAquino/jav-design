@@ -60,3 +60,28 @@ test("un valor actual que el tipo no ofrece se muestra igual, sin opciones de bo
   assert.ok(opts.includes("nav"));
   assert.ok(!opts.some((v) => /button|^a$/.test(v)));
 });
+
+import { variantsFixture } from "../../../../scripts/check-react-export.ts";
+import { locate } from "../../../../src/core/model/tree.ts";
+
+test("avisos con instancias expandidas: el texto del componente da nombre al enlace; uno vacío u oculto avisa", () => {
+  const named = variantsFixture();
+  const screen = locate(named, "screen")!.node;
+  screen.href = "#fuera";
+  screen.children = [{ id: "s-tag", type: "instance", ref: "tag" }];
+  assert.doesNotMatch(semanticsState(named, ["screen"]).issues.join(), /nombre accesible|No se pudo/);
+  const hidden = variantsFixture();
+  const s2 = locate(hidden, "screen")!.node;
+  s2.href = "#fuera";
+  s2.children = [{ id: "s-tag", type: "instance", ref: "tag", overrides: { "tag-text": { visible: false } } }];
+  assert.match(semanticsState(hidden, ["screen"]).issues.join(), /no tendrá nombre accesible/);
+});
+
+test("lista con una instancia cuyo componente es un li: sin aviso de lista", () => {
+  const doc = variantsFixture();
+  locate(doc, "tag")!.node.semantic = "li";
+  const screen = locate(doc, "screen")!.node;
+  screen.semantic = "ul";
+  screen.children = [{ id: "s-tag", type: "instance", ref: "tag" }];
+  assert.deepEqual(semanticsState(doc, ["screen"]).issues, []);
+});

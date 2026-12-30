@@ -50,20 +50,42 @@ export function semanticBehavior(node: JavNode, opts: { ignoreLink?: boolean } =
 
 const isHeading = (s: StaticSemantic | null) => s !== null && (HEADINGS as readonly string[]).includes(s);
 
-/** Hijos que cuentan para la estructura: los grupos no tienen etiqueta propia y se atraviesan. */
-function structuralChildren(node: JavNode): JavNode[] {
+/**
+ * Recorrido del árbol efectivo: `expand` sustituye una instancia por su expansión (props, overrides y variante
+ * ya aplicados) y `budget` acota el trabajo. Agotar el presupuesto o no poder expandir marca el resultado como
+ * incompleto: nunca se afirma algo que no se comprobó.
+ */
+const INCOMPLETE = "No se pudo comprobar todo el contenido (demasiadas capas o un componente sin resolver).";
+export type Expand = (node: JavNode) => JavNode | null;
+interface Walk { left: number; incomplete: boolean; expand?: Expand }
+const newWalk = (expand?: Expand): Walk => ({ left: 5000, incomplete: false, expand });
+
+function effective(node: JavNode, walk: Walk): JavNode | null {
+  if (node.type !== "instance") return node;
+  const expanded = walk.expand?.(node) ?? null;
+  if (!expanded) walk.incomplete = true;
+  return expanded;
+}
+
+/** Hijos que cuentan para la estructura: los grupos no tienen etiqueta propia y se atraviesan; las instancias se expanden. */
+function structuralChildren(node: JavNode, walk: Walk): JavNode[] {
   const out: JavNode[] = [];
-  for (const child of node.children ?? []) {
-    if (child.type === "group") out.push(...structuralChildren(child));
+  for (const raw of node.children ?? []) {
+    if (--walk.left < 0) { walk.incomplete = true; break; }
+    const child = effective(raw, walk);
+    if (!child) continue;
+    if (child.type === "group") out.push(...structuralChildren(child, walk));
     else out.push(child);
   }
   return out;
 }
 
-function someDescendant(node: JavNode, test: (n: JavNode) => boolean, budget = { left: 5000 }): boolean {
-  for (const child of node.children ?? []) {
-    if (--budget.left < 0) return false;
-    if (test(child) || someDescendant(child, test, budget)) return true;
+function someDescendant(node: JavNode, test: (n: JavNode) => boolean, walk: Walk): boolean {
+  for (const raw of node.children ?? []) {
+    if (--walk.left < 0) { walk.incomplete = true; return false; }
+    const child = effective(raw, walk);
+    if (!child) continue;
+    if (test(child) || someDescendant(child, test, walk)) return true;
   }
   return false;
 }
@@ -72,14 +94,23 @@ function someDescendant(node: JavNode, test: (n: JavNode) => boolean, budget = {
  * ¿Tendrá nombre accesible un enlace? Cuenta solo lo que se exporta como nombre: texto visible no vacío y
  * imágenes descritas con `alt`. Capas ocultas o decorativas no cuentan; el nombre de la capa, nunca. Bajo el
  * enlace todo enlace interno se omite al exportar, así que los descendientes se resuelven sin su `href`.
+ * `"unknown"`: el árbol no se pudo evaluar entero (presupuesto agotado o instancia sin expandir).
  */
-export function hasAccessibleText(node: JavNode, budget = { left: 5000 }, inLink = false): boolean {
-  if (--budget.left < 0 || node.visible === false) return false;
+export function hasAccessibleText(node: JavNode, opts: { inLink?: boolean; expand?: Expand } = {}): boolean | "unknown" {
+  const walk = newWalk(opts.expand);
+  const found = textIn(node, walk, opts.inLink ?? false);
+  return found ? true : walk.incomplete ? "unknown" : false;
+}
+
+function textIn(raw: JavNode, walk: Walk, inLink: boolean): boolean {
+  if (--walk.left < 0) { walk.incomplete = true; return false; }
+  const node = effective(raw, walk);
+  if (!node || node.visible === false) return false;
   const b = semanticBehavior(node, { ignoreLink: inLink });
   if (b.kind === "hidden") return false;
   if (b.kind === "image") return true;
   if (node.type === "text" && (node.text ?? "").trim()) return true;
-  return (node.children ?? []).some((c) => hasAccessibleText(c, budget, true));
+  return (node.children ?? []).some((c) => textIn(c, walk, true));
 }
 
 /** Etiqueta efectiva de un antepasado: los que están bajo un enlace se resuelven sin su `href`, como al exportar. */
@@ -100,7 +131,7 @@ function ancestorContext(ancestors: readonly JavNode[]): { tags: (StaticSemantic
  * derivadas del comportamiento efectivo (el mismo resolvedor y contexto de enlace que la exportación).
  * Son avisos: el documento sigue siendo válido y no se «arregla» nada.
  */
-export function semanticIssues(node: JavNode, ancestors: readonly JavNode[]): string[] {
+export function semanticIssues(node: JavNode, ancestors: readonly JavNode[], expand?: Expand): string[] {
   const issues: string[] = [];
   const { tags, insideLink } = ancestorContext(ancestors);
   const b = semanticBehavior(node, { ignoreLink: insideLink });
@@ -112,7 +143,9 @@ export function semanticIssues(node: JavNode, ancestors: readonly JavNode[]): st
   // Un enlace bajo otro se omite al exportar: se avisa y la capa sigue con su alt o etiqueta reales.
   if (insideLink && (node.type === "text" || node.type === "frame") && isSafeHref(node.href)) issues.push("Enlace dentro de otro enlace: se exporta sin este enlace.");
   if (b.kind === "link") {
-    if (!hasAccessibleText(node)) issues.push("Enlace sin texto visible ni imagen descrita: no tendrá nombre accesible.");
+    const named = hasAccessibleText(node, { expand });
+    if (named === false) issues.push("Enlace sin texto visible ni imagen descrita: no tendrá nombre accesible.");
+    if (named === "unknown") issues.push(INCOMPLETE);
     if ((node.semantic !== undefined || node.alt !== undefined)) issues.push("Tiene enlace: se exporta como enlace y la etiqueta y el texto alternativo se ignoran.");
     return issues;
   }
@@ -126,19 +159,23 @@ export function semanticIssues(node: JavNode, ancestors: readonly JavNode[]): st
   if (node.type === "image") issues.push("Sin texto alternativo: se exporta como antes, sin descripción verificada. Descríbela o márcala como decorativa.");
   if (b.kind !== "tag") return issues;
   const tag = b.tag;
-  if (isHeading(tag) && !hasAccessibleText(node, undefined, insideLink)) issues.push("Encabezado sin texto.");
+  const named = isHeading(tag) ? hasAccessibleText(node, { inLink: insideLink, expand }) : true;
+  if (named === false) issues.push("Encabezado sin texto.");
+  if (named === "unknown") issues.push(INCOMPLETE);
+  const walk = newWalk(expand);
   const parentAt = ancestors.findIndex((a) => a.type !== "group");
   const parentTag = parentAt >= 0 ? tags[parentAt] : null;
   if (tag === "li" && parentTag !== "ul" && parentTag !== "ol") issues.push("Un elemento de lista debe estar directamente dentro de una lista.");
-  if ((tag === "ul" || tag === "ol") && structuralChildren(node).some((c) => innerTag(c) !== "li")) {
+  if ((tag === "ul" || tag === "ol") && structuralChildren(node, walk).some((c) => innerTag(c) !== "li")) {
     issues.push("Las capas directas de una lista deberían ser elementos de lista.");
   }
-  if ((isHeading(tag) || tag === "p") && someDescendant(node, (n) => innerTag(n) !== null)) {
+  if ((isHeading(tag) || tag === "p") && someDescendant(node, (n) => innerTag(n) !== null, walk)) {
     issues.push("Un encabezado o párrafo no debería contener otras etiquetas estructurales.");
   }
   if (tags.some((t) => isHeading(t) || t === "p")) {
     issues.push("Está dentro de un encabezado o párrafo.");
   }
+  if (walk.incomplete && !issues.includes(INCOMPLETE)) issues.push(INCOMPLETE);
   if (tag === "main" && tags.includes("main")) issues.push("Contenido principal dentro de otro contenido principal.");
   return issues;
 }

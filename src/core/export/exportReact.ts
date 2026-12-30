@@ -1325,6 +1325,8 @@ class Generator {
     // Frame slot del componente que se está escribiendo: dentro va su prop (nunca vacío autocerrado).
     const slotProp = node.type === "frame" ? this.slotBinding?.get(node.id) : undefined;
     if (slotProp) {
+      // El contenido del slot llega en tiempo de ejecución: no se puede comprobar; se avisa del límite.
+      if (inLink || link) this.warnings.add(`Accesibilidad: el slot «${slotProp}» queda dentro de un enlace; no le pases enlaces ni botones (no se anidan).`);
       const inner = [...layers, `${indent}  {${slotProp}}`].join("\n");
       return `${omitted}${indent}<${tag}${linkAttr}${semAttrs} ${this.cls(classes)}${style}${label}>\n${inner}\n${indent}</${tag}>`;
     }
@@ -1575,7 +1577,10 @@ class Generator {
     if (node.type !== "instance") return null;
     const swap = model.boundSwap.get(node.id);
     const alias = swap ? aliases.get(swap.prop) : undefined;
-    if (alias) {
+    // Dentro de un enlace el intercambio no puede ser dinámico: cualquier componente elegido podría abrir su
+    // propio `<a>`. Se exporta fijo con su valor actual (expandido en línea) y se avisa.
+    if (alias && inLink) this.warnings.add(`Accesibilidad: el intercambio «${swap!.prop}» está dentro de un enlace y se exporta fijo con su valor actual (sin anidar enlaces).`);
+    if (alias && !inLink) {
       const own = node.ref ? locate(this.doc, node.ref)?.node : undefined;
       const def = model.props.find((p) => p.id === swap!.prop);
       const comp = own?.reusable ? own : def ? locate(this.doc, String(def.default))?.node : undefined;

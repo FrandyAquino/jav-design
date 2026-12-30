@@ -1,5 +1,6 @@
 import { SEMANTIC_LABEL, semanticIssues, semanticSupport, HEADINGS, LANDMARKS, isStaticSemantic } from "../../../core/model/semantics.ts";
 import type { JavDocument, JavNode, StaticSemantic } from "../../../core/model/types.ts";
+import { expandInstance } from "../../../core/render/resolve.ts";
 import { findResolvedInEditor, locateInEditor } from "../../lib/documentLookup.ts";
 
 /** U12 · estado del inspector de semántica para una o varias capas. Solo campos explícitos; nunca el nombre. */
@@ -75,7 +76,7 @@ export function semanticsState(doc: JavDocument, selected: readonly string[]): S
   const semantic = shared((n) => (isStaticSemantic(n.semantic) ? n.semantic : NONE) as SemanticChoice);
   const altMode = shared((n): AltMode => (n.alt === undefined ? "unset" : n.alt === "" ? "decorative" : "described"));
   const altText = shared((n) => n.alt ?? "");
-  const issues = nodes.length === 1 ? semanticIssues(nodes[0]!, ancestorsOf(doc, ids[0]!)) : [];
+  const issues = nodes.length === 1 ? semanticIssues(nodes[0]!, ancestorsOf(doc, ids[0]!), (n) => expandInstance(doc, n)) : [];
   return { ids, options: options ?? [], semantic, alt, altMode, altText, unsupported, issues, inInstance: ids.some((id) => id.includes("/")) };
 }
 

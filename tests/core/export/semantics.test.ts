@@ -240,3 +240,21 @@ test("instancias dentro de un enlace se expanden en línea: sin <a> anidado aunq
   const firstClose = inner.indexOf("</a>");
   assert.equal(inner.slice(0, firstClose).match(/<a /g)?.length ?? 0, 0, `un solo <a> en el envoltorio: ${html}`);
 });
+
+test("intercambio dentro de una variante enlazada: fijo con su valor actual, sin <a> anidado y con aviso", () => {
+  const doc = variantsFixture();
+  for (const v of locate(doc, "btn-set")!.node.children ?? []) v.href = "#boton";
+  patch(doc, "ico-arrow", { href: "#icono" });
+  const out = exportReact(doc, "screen");
+  const boton = fnBody(out.tsx, "Boton");
+  assert.doesNotMatch(boton, /<IconSwap\b/, "sin llamada dinámica dentro del enlace");
+  assert.ok(out.warnings.some((w) => /intercambio «icon» está dentro de un enlace/.test(w)), out.warnings.join(" | "));
+  assert.ok(out.warnings.some((w) => /slot «children» queda dentro de un enlace/.test(w)), out.warnings.join(" | "));
+  const html = renderFn(out.tsx, "Boton");
+  assert.equal(html.match(/<a /g)?.length, 1, `un solo <a>: ${html}`);
+  assert.doesNotMatch(html, /href="#icono"/);
+  // Control: sin enlace en la variante, el intercambio sigue siendo dinámico.
+  const plain = variantsFixture();
+  patch(plain, "ico-arrow", { href: "#icono" });
+  assert.match(fnBody(exportReact(plain, "screen").tsx, "Boton"), /<IconSwap\b/);
+});
