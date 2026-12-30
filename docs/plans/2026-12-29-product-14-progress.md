@@ -212,3 +212,7 @@ U10 suite final exactac07956e iniciada checkoutlimpio/fijo en `/tmp/jav-product-
 U6 729a9ef2f05a35ed04d49b3ab5aa129d5d43bb3c corrige caja de thumbnail aspectratio y sombreado, browser1200×3000 wide1600/narrow900 redgreen conservado en `.factory/u6-receipts`; autor39focalizadas/gates/browser, gzip666360. Revisión independiente nueva en curso.
 
 U1 7185d49fd5b599476fbe2f77acac696981718c0e comparte registroresourceVars en image/rejected y cadenaalias8hops, preserva texto mixto con aviso, regresionesvalidadas inspeccionanZIP/tema. Autor472focalizadas/gates/consumer, gzip666882; screenshotsu1k antes de quitarhelpermuerto, affectedtests/build rerun. Revisión independiente exacthead nueva en curso.
+
+U10 suiteexactac07956e: sesión58139 salida0,6634/6634/cero fallos/omisiones/cancelaciones232,29s. Cinco checks verdes y revisiónclara: PR32 fusionado, merge34ac73c3cd4c096b822e166c040420272b539a2d. Padre actualizado por fast-forward. U3 sigue pendiente de checkmacOS antes demerge.
+
+U6 revisión729a9ef: dosP2 nuevos: html-to-image recibeheightcap4000 y relayout de raízalta en vez de recorte; listaunevaluated trunca40 sin totalomitido (41tablas infracontadas). Exige conservaralturadiseño/crop independiente y counttotalhonesto. Geometry1200×3000 anterior validada conredgreen; nofont/network/cancel/ops nuevos. Autor corrige.
