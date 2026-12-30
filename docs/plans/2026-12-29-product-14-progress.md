@@ -204,3 +204,7 @@ U1 8746e6e31339f20c7ff908ad15f694ea860fac7e limita colector a emisiónreal y pro
 U6 revisiónbb1c63a: aislamiento de fuentes/recursos/cancelación/URLs/documento sin otros bloqueos; un P2 de geometría: maxHeight320/object-contain deja márgenes laterales en raíz fija alta pero sombreado calcula límite sobre contenedor completo. Se exige superposición ligada a caja real de imagen, prueba alta wide/narrow y captura. 18 focalizadas pasan; informeverde inspeccionado, revisor no localizó reciborojo separado. Opus corrige, suite en cola.
 
 U1 revisión8746e6e: un P2 de registro de variables rechazadas. rejected() no registra cadena en resourceVars como image(); token conserva attachment:photo en temaCSS pese a placeholderTSX, y falta aviso si variable se comparte con texto. Se exige registrocompartido y regresiónvalidada que inspeccione ZIP/tema/alias/mixeduse conservandotexto. Revisor solo lecturahead porGit/capturas, no ejecutótests; no otrosbloqueos identificados.
+
+U3 suite final exacta2ca1c353: sesión36197 recogida salida0,6636/6636/cero fallos/omisiones/cancelaciones215,93s (`/tmp/jav-product-14-u3-release-full.log`). Revisiónclara/gates/browser acreditados, PR30 actualizado; CI2pasan/2pendientes al consultar, merge bloqueado solo porchecks.
+
+U10 suite final exactac07956e iniciada checkoutlimpio/fijo en `/tmp/jav-product-14-u10-release-full.log`; no editar/liberar hasta recoger salida. Revisiónclara y browserinspeccionado.
