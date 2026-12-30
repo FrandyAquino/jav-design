@@ -88,7 +88,8 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
       // Una composición IME a medias aún no pasó por `sync`: se lee del DOM, que en este punto sigue montado.
       const text = el ? editorText(el) : draft.current.text;
       if (text !== draft.current.text) draft.current = { text, runs: remapRuns(draft.current.text, draft.current.runs, text) };
-      if (!sameState(draft.current, saved.current)) void chain.current.then(saveDetached, saveDetached);
+      // Siempre tras los guardados en curso: solo entonces se sabe si falta algo (p. ej. un formato enviado y ya deshecho).
+      void chain.current.then(saveDetached, saveDetached);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

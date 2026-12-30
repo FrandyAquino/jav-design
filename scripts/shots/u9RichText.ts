@@ -434,6 +434,15 @@ export function statesU9RichText(ctx: S8Ctx): Record<string, S8State> {
         await p.send("Input.insertText", { text: " y cola" });
         await click(await at("x-a", 90));
         ctx.expect(name, await saved("x-a", "Con formato y cola"), "lo escrito durante un guardado en curso también llega");
+        // Formatear y deshacer antes de que ese guardado termine: gana lo último que vio la persona.
+        const reverted = await node("x-a");
+        ctx.expect(name, await dblclick(p, "x-a"), "se edita para formatear y deshacer");
+        await p.eval(select(12, 18));
+        await key(p, "b", "KeyB", 66, undefined, META);
+        await key(p, "z", "KeyZ", 90, undefined, META);
+        await click(await at("x-a", 90));
+        await p.wait(2500);
+        ctx.expect(name, JSON.stringify((await node("x-a")).textRuns) === JSON.stringify(reverted.textRuns), `lo deshecho no vuelve al salir (${JSON.stringify((await node("x-a")).textRuns)})`);
         await p.eval(`WebSocket.prototype.send = window.__xSend`);
         ctx.expect(name, JSON.stringify((await node("x-a")).textRuns) === JSON.stringify([{ start: 0, end: 3, bold: true }]), "con su negrita");
 
