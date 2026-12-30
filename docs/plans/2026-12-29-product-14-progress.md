@@ -262,3 +262,7 @@ U6 PR31 fusionado con cinco checks verdes, reviewclara y6634suite exact61746310;
 Integración e4321dbb sesión75533 exit0:6749/6749, cero fallos/omisiones/cancelaciones,252,46s. Build/types/lint163/bundle668755 aprobados (`/tmp/jav-product-14-post-u6-*`); no cambios a tests/plazos tras fallo anterior.
 
 U11 correcciones7802ed4dad3e0d0696fca442cdd7e41bdf17f689: freshness ligado al snapshot, remap variantes, retirada humana currentcheck. Autor629focalizadas/25browser/gates; captura refreshfallido inspeccionada. PR34 actualizado; revisor nuevo y suitefinal en curso. U10 seguimiento pequeño enOpus comprueba contrato frame-only de importReceipt en update/equivalentes; no tocar UI ni ampliar alcance.
+
+U11 revisión7802ed4 detecta P1 adicional: cambio privado entreventanas + refreshfallido vuelve aceptaciónretirada vigente porque snapshotigual; lecturas/mutaciones debencompartir orden. Autor planifica generacióneinvalidación común. Suite7802ed4 sesión24382 exit0:6707/6707, ceroomisiones/fallos/cancelaciones248,66s (`/tmp/jav-product-14-u11-release-full.log`); checkout liberado parafix, no merge.
+
+U10 followup fef77ea8c7bb548ca1b1234c2239f7cc1c576a66 confirma/fija update importReceipt en noframe usando validación compartida existente. PR35 draft, 895focalizadas/types/lint163/build/bundle delautor; reviewerestático sinbloqueadores, runtime noarranca por depsfaltantes. Sin UI nueva. Suiteparent exacthead iniciada `/tmp/jav-product-14-u10-followup-{build,full}.log`, checkout fijo.
