@@ -231,6 +231,11 @@ export interface CheckpointReview {
   laterEdits: { you: number; sameAgent: number; other: number };
   /** Cargado del archivo privado tras reiniciar: sin raíces ni recuentos posteriores fiables. */
   restored?: true;
+  /**
+   * Cambios que afectan a raíces no listadas (dependencias globales): variables/guía, ejes de tema, metadatos de
+   * página y componentes reutilizables. Solo recuentos; no se inventan las raíces afectadas.
+   */
+  global?: { variables: number; themes: number; pages: number; components: number };
 }
 
 export interface ChatThread {

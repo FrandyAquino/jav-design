@@ -13,6 +13,7 @@ import {
   type RevertKind,
   type RevertRecord,
 } from "../../core/operations/revert.ts";
+import { summarizeRecord, type TaskChangeSummary } from "../../core/operations/revertSummary.ts";
 import { COMMITTED_EVENT, type CommittedEvent, type DocStore } from "../storage/documents.ts";
 
 /**
@@ -77,6 +78,11 @@ export interface CheckpointRecorder {
   close(threadId: string): CheckpointInfo[];
   /** Resúmenes de los puntos visibles del hilo, del más antiguo al más nuevo. */
   infos(threadId: string): CheckpointInfo[];
+  /**
+   * U5 · Qué cambió un encargo: ids, nombres y nombres de propiedades, sin valores. Exige el punto visible del hilo y
+   * su documento exacto (`docId`); solo lo pide el WebSocket del editor.
+   */
+  changes(threadId: string, checkpointId: string, docId: string): TaskChangeSummary;
   /** Deshace un punto en un solo commit firmado «Tú». Lanza `Error` con el texto para la persona. */
   revert(threadId: string, checkpointId: string): Promise<RevertOutcome>;
   /** Olvida todo lo del hilo (hilo borrado). */
@@ -117,10 +123,17 @@ interface Point {
   intent?: { before: string; after: string };
   /** U5 · solo en memoria (no se persiste): raíz → eliminada tras el último commit propio. */
   roots?: Map<string, boolean>;
+  /** Raíces tocadas que son componentes reutilizables: sus instancias en otras raíces también cambian. */
+  componentRoots?: Set<string>;
   rootsTruncated?: true;
   laterCommits?: number;
   restored?: true;
 }
+
+const rootNode = (doc: JavDocument, id: string) => {
+  for (const page of doc.pages) for (const node of page.children) if (node.id === id) return node;
+  return undefined;
+};
 
 /** Raíz de cada nodo de un documento inmutable (COW): se calcula una vez por objeto. */
 const rootIndexes = new WeakMap<JavDocument, Map<string, string>>();
@@ -204,7 +217,7 @@ export function createCheckpointRecorder(opts: CheckpointRecorderOptions): Check
     }
   }
   const persist = () => {
-    if (opts.recoveryFile) writeRecoveryFile(opts.recoveryFile, { version: 1, points: [...points.values()].flat().map(({ roots: _roots, rootsTruncated: _t, laterCommits: _c, restored: _r, ...p }) => ({ ...p, rec: encodeCheckpoint(p.rec), signatures: [...p.signatures], writers: [...p.writers] })) });
+    if (opts.recoveryFile) writeRecoveryFile(opts.recoveryFile, { version: 1, points: [...points.values()].flat().map(({ roots: _roots, componentRoots: _cr, rootsTruncated: _t, laterCommits: _c, restored: _r, ...p }) => ({ ...p, rec: encodeCheckpoint(p.rec), signatures: [...p.signatures], writers: [...p.writers] })) });
   };
   // Un fallo posterior a committed nunca convierte un batch confirmado en uno fallido/reintentable.
   const persistConfirmed = () => {
@@ -231,14 +244,26 @@ export function createCheckpointRecorder(opts: CheckpointRecorderOptions): Check
       else if (p.signatures.has(writer)) later.sameAgent++;
       else later.other++;
     }
-    if (p.restored) return { roots: [], laterCommits: 0, laterEdits: later, restored: true };
+    const global = globalOf(p);
+    if (p.restored) return { roots: [], laterCommits: 0, laterEdits: later, restored: true, ...(global ? { global } : {}) };
     const all = [...(p.roots ?? new Map<string, boolean>())];
     return {
       roots: all.slice(0, MAX_REVIEW_ROOTS).map(([id, removed]) => (removed ? { id, removed: true as const } : { id })),
       ...(p.rootsTruncated || p.rec.tooBig || all.length > MAX_REVIEW_ROOTS ? { rootsTruncated: true as const } : {}),
       laterCommits: p.laterCommits ?? 0,
       laterEdits: later,
+      ...(global ? { global } : {}),
     };
+  };
+
+  const globalOf = (p: Point): CheckpointReview["global"] => {
+    const g = {
+      variables: p.rec.variables.size + (p.rec.brand ? 1 : 0),
+      themes: p.rec.themes.size,
+      pages: p.rec.pages.size,
+      components: p.componentRoots?.size ?? 0,
+    };
+    return g.variables || g.themes || g.pages || g.components ? g : undefined;
   };
 
   /** Anota las raíces que toca un commit propio (ids acotados; sin valores). */
@@ -252,8 +277,10 @@ export function createCheckpointRecorder(opts: CheckpointRecorderOptions): Check
       // Mover una capa entre raíces toca las dos: la de origen y la de destino.
       for (const root of new Set([prev.get(id), next.get(id)])) {
         if (root === undefined) continue;
-        if (!roots.has(root) && roots.size >= MAX_REVIEW_ROOTS * 4) { p.rootsTruncated = true; continue; }
+        const added = !roots.has(root);
+        if (added && roots.size >= MAX_REVIEW_ROOTS * 4) { p.rootsTruncated = true; continue; }
         roots.set(root, !next.has(root));
+        if (added && (rootNode(e.next, root) ?? rootNode(e.prev, root))?.reusable) (p.componentRoots ??= new Set()).add(root);
       }
     }
     // Una raíz que vuelve a existir (o desaparece) en un commit posterior del encargo actualiza su estado.
@@ -397,6 +424,12 @@ export function createCheckpointRecorder(opts: CheckpointRecorderOptions): Check
     },
     close,
     infos,
+    changes(threadId, checkpointId, docId) {
+      const point = recentVisible(points.get(threadId) ?? []).find((p) => p.id === checkpointId);
+      if (!point) throw new Error(CHECKPOINT_ERRORS.missing);
+      if (point.docId !== docId) throw new Error("Ese encargo es de otro documento");
+      return summarizeRecord(point.rec, point.writers, point.signatures);
+    },
     async revert(threadId, checkpointId) {
       const point = recentVisible(points.get(threadId) ?? []).find((p) => p.id === checkpointId);
       if (!point) throw new Error(CHECKPOINT_ERRORS.missing);
