@@ -85,3 +85,94 @@ test("assessment is bounded and reports truncation", () => {
   doc.pages[0]!.children = [{ id: "root", type: "frame", children: Array.from({ length: EXPORT_ASSESS_MAX_NODES + 5 }, (_, i) => ({ id: `n${i}`, type: "text", text: "x" }) as JavNode) }];
   assert.equal(assessExport(doc, "html").truncated, true);
 });
+
+// --- Revisión 1: árbol efectivo (instancias, overrides, slots), fuentes resueltas y Code Connect ---
+
+function component(): JavDocument {
+  const doc = blankDocument("Efectivo");
+  doc.pages[0]!.children = [
+    { id: "card", type: "frame", reusable: true, children: [
+      { id: "card-title", type: "text", text: "Hola", fontFamily: "Roboto" },
+      { id: "card-link", type: "text", text: "Ver", href: "https://example.com/componente" },
+    ] },
+    { id: "screen", type: "frame", width: 300, height: 200, children: [{ id: "inst", type: "instance", ref: "card" }] },
+  ];
+  return doc;
+}
+
+test("fonts: default Inter, tables and path text count because the real HTML requests them", () => {
+  const doc = blankDocument("Inter");
+  doc.pages[0]!.children = [
+    { id: "plain", type: "frame", width: 100, height: 100, children: [{ id: "t", type: "text", text: "Inter por defecto" }] },
+  ];
+  const root = doc.pages[0]!.children[0]!;
+  assert.ok(exportPrototypeHtml(doc, "plain").html.includes("fonts.googleapis.com"));
+  assert.ok(assessExport(doc, "prototype-html", [root]).used.includes("fonts"));
+  assert.ok(assessExport(doc, "html", [root]).used.includes("fonts"));
+  // React deja Inter fuera de la hoja de Google: el catálogo debe decirlo.
+  const react = exportCode(doc, { ids: ["plain"] }, "react-tailwind", { fullDocument: true });
+  assert.ok(!`${react.code}${react.css ?? ""}`.includes("fonts.googleapis.com"));
+  assert.match(EXPORT_CAPABILITIES.react.features.fonts.note, /Inter/);
+  root.children = [{ id: "tbl", type: "table", table: { columns: [120], rows: [["1"]], header: false } }];
+  assert.ok(assessExport(doc, "html", [root]).used.includes("fonts"));
+});
+
+test("instances: referenced component fonts and hrefs are found in the effective tree", () => {
+  const doc = component(), screen = doc.pages[0]!.children[1]!;
+  const html = exportCode(doc, { ids: ["screen"] }, "html-css", { fullDocument: true }).code;
+  assert.ok(html.includes("https://example.com/componente") && html.includes("Roboto"));
+  const a = assessExport(doc, "html", [screen]);
+  assert.ok(a.used.includes("hrefs") && a.used.includes("fonts"), JSON.stringify(a.used));
+});
+
+test("instances: an href set by override is found", () => {
+  const doc = component();
+  doc.pages[0]!.children[0]!.children = [{ id: "card-title", type: "text", text: "Hola" }];
+  const inst = doc.pages[0]!.children[1]!.children![0]!;
+  inst.overrides = { "card-title": { href: "https://example.com/override" } };
+  assert.ok(exportCode(doc, { ids: ["screen"] }, "html-css", { fullDocument: true }).code.includes("https://example.com/override"));
+  assert.ok(assessExport(doc, "html", [doc.pages[0]!.children[1]!]).used.includes("hrefs"));
+});
+
+test("assessment stays bounded across instance expansion and reports truncation", () => {
+  const doc = blankDocument("Expansión");
+  const many = Array.from({ length: 4000 }, (_, i) => ({ id: `k${i}`, type: "text", text: "x" }) as JavNode);
+  const insts = Array.from({ length: 200 }, (_, i) => ({ id: `i${i}`, type: "instance", ref: "big" }) as JavNode);
+  doc.pages[0]!.children = [{ id: "big", type: "frame", reusable: true, children: many }, { id: "screen", type: "frame", children: insts }];
+  const started = performance.now(), a = assessExport(doc, "html", [doc.pages[0]!.children[1]!]);
+  assert.equal(a.truncated, true);
+  assert.ok(performance.now() - started < 2000);
+});
+
+function connected(): JavDocument {
+  const doc = blankDocument("Repo");
+  doc.pages[0]!.children = [
+    { id: "button", name: "Button", type: "frame", reusable: true, width: 120, height: 40, codeConnect: { module: "@/ui/button", export: "Button" },
+      children: [{ id: "label", type: "text", text: "Hola" }] },
+    { id: "screen", type: "frame", children: [{ id: "inst", type: "instance", ref: "button" }] },
+  ];
+  return doc;
+}
+
+test("Code Connect: React imports the repo component and falls back on unrepresentable overrides; disclosure says so", () => {
+  const doc = connected(), screen = doc.pages[0]!.children[1]!;
+  const react = exportCode(doc, { ids: ["screen"] }, "react-tailwind", { fullDocument: true });
+  assert.match(react.code, /from "@\/ui\/button"/);
+  const a = assessExport(doc, "react", [screen]);
+  assert.ok(a.limits.some((l) => l.feature === "codeConnect" && l.support === "partial"));
+  assert.match(EXPORT_CAPABILITIES.react.features.codeConnect.note, /repositorio/);
+  assert.match(EXPORT_CAPABILITIES.react.features.codeConnect.note, /generado/);
+  screen.children![0]!.overrides = { label: { color: "#ff0000" } };
+  const fallback = exportCode(doc, { ids: ["screen"] }, "react-tailwind", { fullDocument: true });
+  assert.ok(fallback.warnings.some((w) => w.startsWith("Code Connect:")));
+  const html = exportCode(doc, { ids: ["screen"] }, "html-css", { fullDocument: true }).code;
+  assert.doesNotMatch(html, /@\/ui\/button/);
+  assert.equal(EXPORT_CAPABILITIES.html.features.codeConnect.support, "none");
+  assert.ok(!assessExport(doc, "react", [doc.pages[0]!.children[0]!]).used.includes("codeConnect"));
+});
+
+test("assessment states its scope", () => {
+  const doc = connected();
+  assert.equal(assessExport(doc, "react", [doc.pages[0]!.children[1]!]).scope, "roots");
+  assert.equal(assessExport(doc, "react").scope, "document");
+});

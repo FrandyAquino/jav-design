@@ -13,10 +13,19 @@ export interface PrototypeOverviewLink {
 }
 export interface PrototypeOverview {
   start: JavNode | null; frames: JavNode[]; links: PrototypeOverviewLink[];
-  /** Frames alcanzables desde el inicio por enlaces que funcionan, en orden de recorrido. */
-  reachable: string[]; unreachable: JavNode[]; problems: number; truncated: boolean;
+  /**
+   * Frames alcanzables desde el inicio por enlaces que funcionan, en orden de recorrido. `null`: sin inicio o
+   * sin calcular porque el documento supera `PROTOTYPE_REACH_MAX_LINKS`; entonces tampoco hay lista de frames sin camino.
+   */
+  reachable: string[] | null; unreachable: JavNode[] | null;
+  /** Enlaces que no funcionan en todo el documento (no solo los listados); `null` si se superó el tope. */
+  problems: number | null;
+  /** La lista se cortó en `PROTOTYPE_OVERVIEW_MAX_LINKS` o el recuento en `PROTOTYPE_REACH_MAX_LINKS`. */
+  truncated: boolean;
 }
 export const PROTOTYPE_OVERVIEW_MAX_LINKS = 300;
+/** Enlaces clasificados para el alcance y el recuento de problemas; por encima, el alcance queda sin calcular. */
+export const PROTOTYPE_REACH_MAX_LINKS = 20_000;
 const nameOf = (n: JavNode): string => n.name || (n.type === "text" && typeof n.text === "string" ? n.text.slice(0, 40) : "") || n.id;
 
 /** Lista acotada del flujo. Solo lee ids del documento actual: nunca sigue ni ejecuta enlaces. */
@@ -33,27 +42,36 @@ export function prototypeOverview(doc: JavDocument, startId: string | null): Pro
     };
     visit(root, null, false);
   }
+  // Se clasifican todos los enlaces (hasta el tope de alcance); solo los primeros se listan.
+  const edges = new Map<string, string[]>();
+  let problems = 0, total = 0, reachKnown = true;
   for (const [, at] of index) {
     for (const l of at.node.prototype ?? []) {
-      if (links.length >= PROTOTYPE_OVERVIEW_MAX_LINKS) { truncated = true; break; }
+      if (++total > PROTOTYPE_REACH_MAX_LINKS) { reachKnown = false; truncated = true; break; }
       const target = l.targetId ? index.get(l.targetId) : undefined;
       let status: PrototypeLinkStatus = l.action === "back" ? "back" : !target ? "missing" : target.parent ? "notRoot"
         : target.node.note ? "note" : target.node.visible === false ? "hidden" : target.node.type !== "frame" ? "notRoot" : "ok";
       if (!valid.has(at.root.id)) status = "sourceOutside";
       else if (at.hiddenPath) status = "sourceHidden";
+      if (status !== "ok" && status !== "back") problems++;
+      if (status === "ok") edges.set(at.root.id, [...(edges.get(at.root.id) ?? []), l.targetId!]);
+      if (links.length >= PROTOTYPE_OVERVIEW_MAX_LINKS) { truncated = true; continue; }
       links.push({ sourceId: at.node.id, sourceName: nameOf(at.node), frameId: valid.has(at.root.id) ? at.root.id : null,
         trigger: l.trigger, action: l.action, ...(l.delayMs ? { delayMs: l.delayMs } : {}),
         ...(l.targetId ? { targetId: l.targetId } : {}), ...(target ? { targetName: nameOf(target.node), targetPageId: target.page } : {}), status });
     }
+    if (!reachKnown) break;
   }
-  const start = startId ? valid.get(startId) ?? null : null, reachable: string[] = [];
-  if (start) {
+  const start = startId ? valid.get(startId) ?? null : null;
+  let reachable: string[] | null = null;
+  if (start && reachKnown) {
+    reachable = [];
     const seen = new Set([start.id]);
     for (let i = 0, queue = [start.id]; i < queue.length; i++) {
       reachable.push(queue[i]!);
-      for (const l of links) if (l.status === "ok" && l.frameId === queue[i] && !seen.has(l.targetId!)) { seen.add(l.targetId!); queue.push(l.targetId!); }
+      for (const t of edges.get(queue[i]!) ?? []) if (!seen.has(t)) { seen.add(t); queue.push(t); }
     }
   }
-  const unreachable = start ? frames.filter((n) => !reachable.includes(n.id)) : [];
-  return { start, frames, links, reachable, unreachable, problems: links.filter((l) => l.status !== "ok" && l.status !== "back").length, truncated };
+  const unreachable = start && reachable ? frames.filter((n) => !reachable.includes(n.id)) : null;
+  return { start, frames, links, reachable, unreachable, problems: reachKnown ? problems : null, truncated };
 }

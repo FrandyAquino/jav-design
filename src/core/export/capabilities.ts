@@ -1,4 +1,5 @@
-import { walk } from "../model/tree.ts";
+import { codeConnectOf } from "../model/codeConnect.ts";
+import { expandInstance } from "../render/resolve.ts";
 import type { JavDocument, JavNode } from "../model/types.ts";
 
 /**
@@ -9,7 +10,7 @@ import type { JavDocument, JavNode } from "../model/types.ts";
  */
 export const EXPORT_OUTPUTS = ["react", "html", "prototype-html", "site"] as const;
 export type ExportOutput = (typeof EXPORT_OUTPUTS)[number];
-export const EXPORT_FEATURES = ["links", "states", "motion", "fonts", "code", "hrefs"] as const;
+export const EXPORT_FEATURES = ["links", "states", "motion", "fonts", "code", "codeConnect", "hrefs"] as const;
 export type ExportFeature = (typeof EXPORT_FEATURES)[number];
 /** `full`: se conserva y funciona; `partial`: llega con una condición explícita; `none`: no llega a la salida. */
 export type ExportSupport = "full" | "partial" | "none";
@@ -21,22 +22,25 @@ export const EXPORT_FEATURE_LABELS: Record<ExportFeature, string> = {
   states: "Estados hover, pressed y focus",
   motion: "Motion",
   fonts: "Fuentes",
-  code: "Capas de código",
+  code: "Capas de código en el lienzo",
+  codeConnect: "Code Connect",
   hrefs: "Enlaces web de capas",
 };
 
+const NO_CONNECT: ExportCapability = { support: "none", note: "Code Connect no se aplica: se exporta el diseño de la instancia." };
 const STATIC_CODE = "Se exporta lo que se ve en el lienzo; la configuración de código no se ejecuta ni se incluye.";
 
 export const EXPORT_CAPABILITIES: Readonly<Record<ExportOutput, ExportOutputInfo>> = {
   react: {
     label: "React + Tailwind",
-    summary: "Componente visual estático: reproduce el diseño, no el comportamiento.",
+    summary: "Componente visual estático: reproduce el diseño, no el comportamiento. Con Code Connect importa componentes de tu repositorio.",
     features: {
       links: { support: "none", note: "No incluye navegación ni overlays del prototipo." },
       states: { support: "partial", note: "Cada estado llega como un valor de la propiedad de variante; el componente no cambia solo con hover, pressed ni focus: conecta tú esa lógica." },
       motion: { support: "none", note: "Las animaciones no se exportan; usa la exportación de Motion (vídeo, GIF o Lottie)." },
-      fonts: { support: "partial", note: "Las fuentes propias van incrustadas en el CSS; las de Google necesitan el <link> que indica la cabecera de la hoja de tema." },
+      fonts: { support: "partial", note: "Las fuentes propias van incrustadas en el CSS; las de Google necesitan el <link> que indica la cabecera de la hoja de tema. Inter, la predeterminada, no entra en ese enlace: tu proyecto debe cargarla." },
       code: { support: "partial", note: STATIC_CODE },
+      codeConnect: { support: "partial", note: "Las instancias conectadas se importan del módulo de tu repositorio: ese código no se incluye y su comportamiento es el tuyo. Con overrides, temas o perfiles responsive no representables se usa el componente generado y el archivo lo avisa." },
       hrefs: { support: "full", note: "Los enlaces web válidos de textos y frames se conservan." },
     },
   },
@@ -49,6 +53,7 @@ export const EXPORT_CAPABILITIES: Readonly<Record<ExportOutput, ExportOutputInfo
       motion: { support: "none", note: "Las animaciones no se exportan." },
       fonts: { support: "partial", note: "Las fuentes propias van incrustadas; las de Google se cargan desde su servicio y necesitan red." },
       code: { support: "partial", note: STATIC_CODE },
+      codeConnect: NO_CONNECT,
       hrefs: { support: "full", note: "Los enlaces web válidos de textos y frames se conservan." },
     },
   },
@@ -61,6 +66,7 @@ export const EXPORT_CAPABILITIES: Readonly<Record<ExportOutput, ExportOutputInfo
       motion: { support: "none", note: "Las animaciones no se reproducen en el archivo." },
       fonts: { support: "partial", note: "Las fuentes propias van incrustadas; las de Google, imágenes e iconos externos pueden necesitar red." },
       code: { support: "partial", note: STATIC_CODE },
+      codeConnect: NO_CONNECT,
       hrefs: { support: "none", note: "Los enlaces web de las capas se quitan para que solo navegue el prototipo." },
     },
   },
@@ -73,53 +79,73 @@ export const EXPORT_CAPABILITIES: Readonly<Record<ExportOutput, ExportOutputInfo
       motion: { support: "none", note: "Sin motion." },
       fonts: { support: "full", note: "Las fuentes usadas se incorporan al archivo antes de descargar; sin ellas en caché la descarga se detiene y lo explica." },
       code: { support: "partial", note: STATIC_CODE },
+      codeConnect: NO_CONNECT,
       hrefs: { support: "partial", note: "Solo enlaces http(s), mailto, tel y anclas internas; el resto se quita." },
     },
   },
 };
 
-/** Tope de nodos visitados: la evaluación es un aviso, no un recorrido completo garantizado. */
+/**
+ * Tope de nodos del árbol efectivo (instancias expandidas incluidas). Una expansión puede pasarse como mucho
+ * `MAX_EXPANDED_NODES` antes de cortar, así que el trabajo total queda acotado por la suma de ambos.
+ */
 export const EXPORT_ASSESS_MAX_NODES = 20_000;
 
 export interface ExportAssessment {
   output: ExportOutput;
+  /** `roots`: solo las raíces pedidas; `document`: todas las páginas. Es una evaluación orientativa, no la exportación. */
+  scope: "roots" | "document";
   /** Funciones que el alcance usa de verdad, en el orden de `EXPORT_FEATURES`. */
   used: ExportFeature[];
   /** Solo las usadas que no llegan completas, para avisar antes de exportar. */
   limits: (ExportCapability & { feature: ExportFeature; label: string })[];
+  /** Se agotó el tope: puede haber funciones usadas que no aparecen. */
   truncated: boolean;
 }
 
-/** Fuentes: solo cuenta la familia declarada en un texto distinta de Inter, la predeterminada. */
-const usesFonts = (node: JavNode): boolean =>
-  node.type === "text" && typeof node.fontFamily === "string" && node.fontFamily !== "Inter";
+/** Nodos que pintan texto (y piden fuente): igual que `fontUsage`, también Inter predeterminada, tablas, gráficos y texto en trazado. */
+const paintsText = (n: JavNode): boolean => n.visible !== false && (n.type === "text" || n.type === "table" || !!n.chart || !!n.pathText);
 
 /**
- * Qué funciones usa `roots` (o el documento entero) y qué limitaciones aplica `output`. Recorre como mucho
- * `EXPORT_ASSESS_MAX_NODES`; los estados se detectan por los conjuntos de variantes con `states` del documento.
+ * Qué funciones usa `roots` (o el documento entero) y qué limitaciones aplica `output`. Recorre el árbol que
+ * pintan los exportadores: expande instancias con overrides y slots (`expandInstance`) dentro de un único
+ * presupuesto compartido. Los estados se detectan por conjuntos de variantes con `states`; nunca por nombres.
  */
 export function assessExport(doc: JavDocument, output: ExportOutput, roots?: readonly JavNode[]): ExportAssessment {
   const scope = roots ?? doc.pages.flatMap((p) => p.children);
   const stateful = new Set<string>();
   let budget = EXPORT_ASSESS_MAX_NODES, truncated = false;
-  const visit = (nodes: readonly JavNode[], fn: (n: JavNode) => void) => walk([...nodes], (n) => {
-    if (budget <= 0) { truncated = true; return false; }
-    budget--; fn(n);
-  });
-  visit(doc.pages.flatMap((p) => p.children), (n) => {
+  // Conjuntos con estados: solo los componentes del documento, con su propio tope.
+  let statesBudget = EXPORT_ASSESS_MAX_NODES;
+  const findSets = (nodes: readonly JavNode[]) => { for (const n of nodes) {
+    if (statesBudget-- <= 0) { truncated = true; return; }
     if (n.variantSet?.states) for (const c of n.children ?? []) stateful.add(c.id);
-  });
-  budget = EXPORT_ASSESS_MAX_NODES;
+    if (n.children) findSets(n.children);
+  } };
+  findSets(doc.pages.flatMap((p) => p.children));
   const found = new Set<ExportFeature>();
-  visit(scope, (n) => {
+  const visit = (n: JavNode, depth: number): void => {
+    if (budget <= 0 || depth > 64) { truncated = true; return; }
+    budget--;
     if (n.prototype?.length) found.add("links");
     if (n.motion) found.add("motion");
     if (n.code) found.add("code");
     if (typeof n.href === "string" && n.href) found.add("hrefs");
-    if (n.variantSet?.states || (n.type === "instance" && typeof n.ref === "string" && stateful.has(n.ref))) found.add("states");
-    if (usesFonts(n)) found.add("fonts");
-  });
+    if (paintsText(n)) found.add("fonts");
+    if (n.variantSet?.states) found.add("states");
+    if (n.type === "instance") {
+      if (typeof n.ref === "string") {
+        if (stateful.has(n.ref)) found.add("states");
+        if (codeConnectOf(doc, n.ref)) found.add("codeConnect");
+      }
+      const expanded = expandInstance(doc, n);
+      if (expanded) { budget++; visit(expanded, depth + 1); }
+      return;
+    }
+    for (const c of n.children ?? []) visit(c, depth + 1);
+  };
+  for (const r of scope) visit(r, 0);
   const used = EXPORT_FEATURES.filter((f) => found.has(f)), info = EXPORT_CAPABILITIES[output];
   const limits = used.filter((f) => info.features[f].support !== "full").map((f) => ({ feature: f, label: EXPORT_FEATURE_LABELS[f], ...info.features[f] }));
-  return { output, used, limits, truncated };
+  return { output, scope: roots ? "roots" : "document", used, limits, truncated };
 }

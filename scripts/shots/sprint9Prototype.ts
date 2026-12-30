@@ -145,14 +145,24 @@ export function statesSprint9Prototype(ctx: S8Ctx): Record<string, S8State> {
           await p.wait(600);
           await p.eval(`document.querySelector('[aria-label="Flujo del prototipo"]')?.scrollIntoView({block:'start'})`); await p.wait(150);
         }
+        // Contraste WCAG de cada texto del resumen (flujo + capacidades abiertas) contra su fondo opaco efectivo.
+        const minContrast = () => p.eval<string>(`(()=>{const parse=c=>{const m=c.match(/[\\d.]+/g)?.map(Number)??[0,0,0,0];return {r:m[0],g:m[1],b:m[2],a:m.length>3?m[3]:1};};
+          const lum=({r,g,b})=>{const f=v=>{v/=255;return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4);};return 0.2126*f(r)+0.7152*f(g)+0.0722*f(b);};
+          const bg=el=>{for(let e=el;e;e=e.parentElement){const c=parse(getComputedStyle(e).backgroundColor);if(c.a>=0.99)return c;}return parse(getComputedStyle(document.body).backgroundColor);};
+          const root=document.querySelector('[aria-label="Flujo del prototipo"]').parentElement;let worst=99,who='';
+          for(const el of root.querySelectorAll('*')){if(![...el.childNodes].some(n=>n.nodeType===3&&n.textContent.trim()))continue;const r=el.getBoundingClientRect();if(!r.width||!r.height)continue;
+            const fg=parse(getComputedStyle(el).color),b=bg(el);const L1=lum(fg),L2=lum(b);const ratio=(Math.max(L1,L2)+0.05)/(Math.min(L1,L2)+0.05);if(ratio<worst){worst=ratio;who=el.textContent.trim().slice(0,40);}}
+          return worst.toFixed(2)+' '+who;})()`);
         await theme(false); await p.tab("Diseño"); await openFlow("proto-a");
         const flow = await flowText();
         expect(name, flow.includes("Inicio:") && flow.includes("1 enlace no funciona") && flow.includes("El destino está oculto"), "explica el destino oculto");
         expect(name, flow.includes("Sin camino desde el inicio") && flow.includes("Suelto"), "lista frames sin camino");
         await p.eval(`document.querySelector('aside[aria-label="Panel derecho"] details summary')?.click()`); await p.wait(150);
-        expect(name, await p.eval<boolean>(`(()=>{const t=document.querySelector('aside[aria-label="Panel derecho"] details')?.textContent??'';return t.includes('HTML interactivo')&&t.includes('React + Tailwind')&&t.includes('Sitio estático')&&t.includes('Enlaces del prototipo');})()`), "capacidades por salida");
+        expect(name, await p.eval<boolean>(`(()=>{const t=document.querySelector('aside[aria-label="Panel derecho"] details')?.textContent??'';return t.includes('HTML interactivo')&&t.includes('React + Tailwind')&&t.includes('Sitio estático')&&t.includes('Enlaces del prototipo')&&t.includes('Revisado: todos los frames')&&t.includes('orientativo');})()`), "capacidades por salida con alcance");
         await p.eval(`document.querySelector('[aria-label="Flujo del prototipo"]').scrollIntoView({block:'start'})`); await p.wait(150);
         await shotAs(p, `${name}-light`);
+        const light = await minContrast(); console.log(`u7 contraste mínimo claro: ${light}`);
+        expect(name, parseFloat(light) >= 4.5, `contraste ≥ 4,5:1 en claro (${light})`);
         // Teclado: foco visible y Enter real (con texto) sobre «Ir» localiza el destino sin editar.
         await p.eval(`document.querySelector('button[aria-label="Ir al destino Destino"]').focus()`);
         expect(name, await p.eval<boolean>(`document.activeElement?.getAttribute('aria-label')==='Ir al destino Destino'&&getComputedStyle(document.activeElement).outlineStyle!=='none'`), "foco visible con --focus-outline");
@@ -161,6 +171,10 @@ export function statesSprint9Prototype(ctx: S8Ctx): Record<string, S8State> {
         const sel = (await rpc<{ selection: string[] }>("getState", { docId: id })).selection;
         expect(name, JSON.stringify(sel) === '["proto-b"]', `Ir selecciona el destino (${JSON.stringify(sel)})`);
         await theme(true); await openFlow("proto-a");
+        await p.eval(`(()=>{const d=document.querySelector('aside[aria-label="Panel derecho"] details');if(d)d.open=true;})()`); await p.wait(150);
+        const dark = await minContrast(); console.log(`u7 contraste mínimo oscuro: ${dark}`);
+        expect(name, parseFloat(dark) >= 4.5, `contraste ≥ 4,5:1 en oscuro (${dark})`);
+        await p.eval(`document.querySelector('[aria-label="Flujo del prototipo"]')?.scrollIntoView({block:'start'})`); await p.wait(150);
         await shotAs(p, `${name}-dark`);
         // 320 px es el ancho mínimo y predeterminado del panel derecho: se comprueba que nada se sale.
         expect(name, await p.eval<boolean>(`(()=>{const s=document.querySelector('[aria-label="Flujo del prototipo"]'),panel=document.querySelector('aside[aria-label="Panel derecho"]');const r=panel.getBoundingClientRect();return !!s&&r.width<=330&&s.scrollWidth<=s.clientWidth&&s.getBoundingClientRect().right<=r.right+0.5;})()`), "cabe en el panel de 320 px");

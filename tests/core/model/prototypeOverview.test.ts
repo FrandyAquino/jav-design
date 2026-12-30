@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { blankDocument } from "../../../src/core/library/starter.ts";
 import { prototypeStartFrame } from "../../../src/core/model/prototype.ts";
-import { prototypeOverview, PROTOTYPE_OVERVIEW_MAX_LINKS } from "../../../src/core/model/prototypeOverview.ts";
+import { prototypeOverview, PROTOTYPE_OVERVIEW_MAX_LINKS, PROTOTYPE_REACH_MAX_LINKS } from "../../../src/core/model/prototypeOverview.ts";
 import type { JavDocument, JavNode } from "../../../src/core/model/types.ts";
 
 function fixture(): JavDocument {
@@ -52,7 +52,7 @@ test("overview classifies every destination problem and explains source problems
   assert.equal(by("toTail", "click").targetPageId, "p2");
   assert.equal(o.start?.id, "home");
   assert.deepEqual(o.reachable, ["home", "detail", "tail"]);
-  assert.deepEqual(o.unreachable.map((f) => f.id), ["orphan"]);
+  assert.deepEqual(o.unreachable!.map((f) => f.id), ["orphan"]);
   assert.equal(o.problems, 6);
   assert.equal(o.truncated, false);
   for (const l of o.links) assert.equal(typeof l.frameId === "string" || l.frameId === null, true);
@@ -61,7 +61,8 @@ test("overview classifies every destination problem and explains source problems
 test("overview without a valid start keeps the list and reports nothing reachable", () => {
   const o = prototypeOverview(fixture(), "missing-start");
   assert.equal(o.start, null);
-  assert.deepEqual(o.reachable, []);
+  assert.equal(o.reachable, null);
+  assert.equal(o.unreachable, null);
   assert.ok(o.links.length > 0);
 });
 
@@ -80,4 +81,30 @@ test("start frame follows the selected root, else the first visible root of the 
   assert.equal(prototypeStartFrame(doc, ["go"], doc.pages[0]!.id)?.id, "home");
   assert.equal(prototypeStartFrame(doc, [], "p2")?.id, "tail");
   assert.equal(prototypeStartFrame(doc, [], "nope"), null);
+});
+
+test("reachability and problem count use every link, not only the listed ones", () => {
+  const doc = blankDocument("Ruta larga");
+  const filler: JavNode[] = Array.from({ length: PROTOTYPE_OVERVIEW_MAX_LINKS + 10 }, (_, i) => ({ id: `f${i}`, type: "text", text: "x", prototype: [{ trigger: "click", action: "navigate", targetId: "nope" }] }));
+  doc.pages[0]!.children = [
+    { id: "root", type: "frame", children: [...filler, { id: "late", type: "text", text: "y", prototype: [{ trigger: "click", action: "navigate", targetId: "end" }] }] },
+    { id: "end", type: "frame" },
+  ];
+  const o = prototypeOverview(doc, "root");
+  assert.equal(o.truncated, true);
+  assert.ok(!o.links.some((l) => l.sourceId === "late"), "la ruta queda fuera de la lista visible");
+  assert.deepEqual(o.reachable, ["root", "end"]);
+  assert.deepEqual(o.unreachable, []);
+  assert.equal(o.problems, PROTOTYPE_OVERVIEW_MAX_LINKS + 10);
+});
+
+test("over the reach cap the overview says reachability is unknown instead of claiming no path", () => {
+  const doc = blankDocument("Enorme");
+  const kids: JavNode[] = Array.from({ length: PROTOTYPE_REACH_MAX_LINKS + 1 }, (_, i) => ({ id: `t${i}`, type: "text", text: "x", prototype: [{ trigger: "click", action: "navigate", targetId: "root" }] }));
+  doc.pages[0]!.children = [{ id: "root", type: "frame", children: kids }, { id: "other", type: "frame" }];
+  const o = prototypeOverview(doc, "root");
+  assert.equal(o.reachable, null);
+  assert.equal(o.unreachable, null);
+  assert.equal(o.problems, null);
+  assert.equal(o.truncated, true);
 });
