@@ -294,3 +294,7 @@ U11 merge6cd102c suite95001exit0:6768/6768cero fallos/omisiones/cancelaciones221
 U11 PR34 fusionado concinco checksverdes, reviewmergeclara y6768suite exact6cd102c; mergedc31c9c9. U14 iniciadoOpus desdeeste merge: presets locales sugerenciasrevisadas sin rutas/secretos/autoridad niaceptaciones, provider nuncaautocambia. IntegraciónpostU11 encola.
 
 U12 f9a5911 revisión103focalizadas/types requiere2casos: callableinstance dentroouterlink genera nestedanchor, warningsignoran innerlinkomitido/altdecorativa. Plan conservador: inlinefallback para TODASinstancias bajoenlace (evita variantesruntime), traversalcomparte contextoenlace; autorlisto, suite28926 siguefija.
+
+IntegraciónpostU11 f73f52ea sesión35152exit0:6768/6768cero fallos/omisiones/cancelaciones223,43s. Build/types/lint163/bundle669266 pasan (`/tmp/jav-product-14-post-u11-*`), margen6574B.
+
+U12 f9a5911 suite28926exit1:6756total/6755pass/1fail/0skip223,16s, testnuevo instancia mutaba rootcongelado trasapplyOps. Fix4f8bab97be447da3b1547a68cc3b0d30dc60ce4d usaopsinmutables, mantienehelper/fixtures; autor1528focalizadasconfreeze/consumer/browser/gatesgzip668934. Corrige nestedcallables coninline bajoenlace y warningscontextuales. Reviewerfresh activo; suiteexacthead fija `/tmp/jav-product-14-u12-corrected-*`.
