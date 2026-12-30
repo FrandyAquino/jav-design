@@ -105,7 +105,7 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
       return true;
     } catch (err) {
       const message = err instanceof Error ? err.message.replace(/^op\[\d+\]: /, "") : "No se pudo guardar el texto.";
-      setError(`${message} Pulsa Esc para descartar tu borrador.`);
+      setError(`${message} Tu borrador sigue abierto; pulsa Esc para descartarlo.`);
       return false;
     }
   };

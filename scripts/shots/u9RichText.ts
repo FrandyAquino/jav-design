@@ -1,0 +1,191 @@
+import type { S8Ctx, S8Page, S8State } from "./sprint8Present.ts";
+
+/**
+ * U9 · Texto con formato por tramos en el lienzo: seleccionar parte de un texto, ⌘B/⌘I, enlace desde la barra por
+ * teclado (con error de dirección), composición IME, emoji y salto de línea, guardado confirmado, ⌘Z, recarga,
+ * instancia con texto propio y conflicto con una escritura concurrente (borrador conservado, Esc descarta).
+ * Claro/oscuro y ancho/estrecho.
+ */
+
+const until = async (p: S8Page, expr: string, ms = 8000) => {
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) {
+    if (await p.eval<boolean>(expr)) return true;
+    await p.wait(120);
+  }
+  return false;
+};
+
+const EDITOR = `document.querySelector('[data-jav-world] [contenteditable="plaintext-only"]')`;
+const BAR = `document.querySelector('[role="toolbar"][aria-label="Formato del texto"]')`;
+
+/** Selección por índices UTF-16 sobre los nodos de texto del editor (lo mismo que hace una persona con el ratón). */
+const select = (start: number, end: number) => `(() => {
+  const el = ${EDITOR}; if (!el) return false;
+  const at = (i) => { const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let left = i, last = null;
+    for (let n = w.nextNode(); n; n = w.nextNode()) { if (left <= n.data.length) return [n, left]; left -= n.data.length; last = n; }
+    return last ? [last, last.data.length] : [el, 0]; };
+  const r = document.createRange(); const [a, ao] = at(${start}); const [b, bo] = at(${end});
+  r.setStart(a, ao); r.setEnd(b, bo); const s = getSelection(); s.removeAllRanges(); s.addRange(r); return true; })()`;
+
+const html = `(${EDITOR})?.innerHTML ?? ''`;
+
+const ptr = (p: S8Page, type: string, x: number, y: number, clicks = 1) =>
+  p.send("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" ? "none" : "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: type === "mouseMoved" ? 0 : clicks, pointerType: "mouse" });
+
+async function dblclick(p: S8Page, id: string) {
+  const at = await p.eval<{ x: number; y: number } | null>(`(() => { const r = document.querySelector('[data-jav-world] [data-jav-id="${id}"]')?.getBoundingClientRect(); return r ? { x: r.left + Math.min(20, r.width / 2), y: r.top + r.height / 2 } : null; })()`);
+  if (!at) return false;
+  await ptr(p, "mouseMoved", at.x, at.y);
+  for (const clicks of [1, 2]) {
+    await ptr(p, "mousePressed", at.x, at.y, clicks);
+    await ptr(p, "mouseReleased", at.x, at.y, clicks);
+  }
+  return until(p, `!!${EDITOR}`, 4000);
+}
+
+const key = async (p: S8Page, key: string, code: string, vk: number, text?: string, modifiers = 0) => {
+  for (const type of ["keyDown", "keyUp"]) await p.send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: vk, modifiers, ...(type === "keyDown" && text ? { text } : {}) });
+  await p.wait(120);
+};
+const META = 4;
+
+const FIXTURE = [
+  { op: "insert", node: { id: "u9-text", type: "text", x: 40, y: 40, width: 420, fontSize: 28, color: "#7c3aed", text: "Hola 😀 mundo y más" } },
+  { op: "insert", node: { id: "u9-card", type: "frame", name: "Tarjeta", reusable: true, x: 40, y: 200, width: 320, layout: "vertical", padding: 16, fill: "#f4f4f5", children: [
+    { id: "u9-card-title", type: "text", fontSize: 22, color: "#111111", text: "Precio bajo", textRuns: [{ start: 0, end: 6, italic: true }] },
+  ] } },
+  { op: "insert", node: { id: "u9-inst", type: "instance", ref: "u9-card", x: 400, y: 200 } },
+];
+
+type Node = { text?: string; textRuns?: { start: number; end: number; bold?: boolean; italic?: boolean; href?: string }[]; overrides?: Record<string, { text?: string; textRuns?: unknown[] }> };
+
+export function statesU9RichText(ctx: S8Ctx): Record<string, S8State> {
+  const states: Record<string, S8State> = {};
+  for (const theme of ["light", "dark"] as const) {
+    for (const narrow of [false, true]) {
+      const name = `u9-rich-text-${theme}${narrow ? "-narrow" : ""}`;
+      states[name] = {
+        about: `U9: negrita, cursiva y enlace por tramos con IME y conflicto (${theme}${narrow ? ", estrecho" : ""})`,
+        timeout: 120_000,
+        run: async (p) => {
+          const previous = (await ctx.rpc<{ active: string }>("listDocuments", {})).active;
+          const { id: docId } = await ctx.rpc<{ id: string }>("createDocument", { name: `shot-u9-${theme}${narrow ? "-n" : ""}`, template: "blank" });
+          const node = async (id: string) => ((await ctx.rpc<{ nodes: Node[] }>("getNodes", { docId, ids: [id], detail: "full" })).nodes[0] ?? {}) as Node;
+          const runsOf = async (id: string, want: unknown, ms = 5000) => {
+            const t0 = Date.now();
+            let last = "";
+            while (Date.now() - t0 < ms) {
+              last = JSON.stringify((await node(id)).textRuns ?? null);
+              if (last === JSON.stringify(want)) return true;
+              await p.wait(150);
+            }
+            ctx.notes[`${name}-runs`] = last;
+            return false;
+          };
+          try {
+            for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+            await ctx.rpc("batch", { docId, ops: FIXTURE, agent: "ui-shots" });
+            await p.viewport(...(narrow ? [960, 760] as const : []));
+            await p.reload();
+            await p.eval(`document.body.dataset.javTheme = ${JSON.stringify(theme)}`);
+            ctx.expect(name, await until(p, `!!document.querySelector('[data-jav-world] [data-jav-id="u9-text"]')`), "el texto aparece en el lienzo");
+            // La instancia pinta la cursiva del componente (mismo texto = mismas marcas).
+            ctx.expect(name, await p.eval<boolean>(`!![...document.querySelectorAll('[data-jav-world] [data-jav-run]')].find((s) => s.textContent === 'Precio' && getComputedStyle(s).fontStyle === 'italic')`), "componente e instancia pintan su cursiva");
+
+            // 1. Entrar a editar, seleccionar «mundo» y ⌘B.
+            ctx.expect(name, await dblclick(p, "u9-text"), "doble clic abre la edición del texto");
+            ctx.expect(name, await until(p, `!!${BAR}`), "aparece la barra de formato");
+            await p.eval(select(8, 13));
+            await p.wait(150);
+            await key(p, "b", "KeyB", 66, undefined, META);
+            ctx.expect(name, await until(p, `${html}.includes('font-weight: 700;">mundo</span>')`), "⌘B pone en negrita solo «mundo»");
+            ctx.expect(name, await until(p, `${BAR}?.querySelector('[aria-pressed="true"]')?.textContent?.includes('Negrita') ?? false`), "el botón Negrita queda pulsado");
+            ctx.expect(name, await runsOf("u9-text", [{ start: 8, end: 13, bold: true }]), "se guarda un único tramo confirmado");
+            await ctx.shotAs(p, `${name}-bold`);
+
+            // 2. ⌘I sobre «Hola», IME dentro de la negrita, emoji y salto de línea.
+            await p.eval(select(0, 4));
+            await key(p, "i", "KeyI", 73, undefined, META);
+            ctx.expect(name, await until(p, `${html}.includes('font-style: italic;">Hola</span>')`), "⌘I pone en cursiva «Hola»");
+            await p.eval(select(10, 10));
+            await p.send("Input.imeSetComposition", { text: "に", selectionStart: 1, selectionEnd: 1 });
+            await p.send("Input.imeSetComposition", { text: "日本", selectionStart: 2, selectionEnd: 2 });
+            await p.wait(100);
+            ctx.expect(name, (await node("u9-text")).text === "Hola 😀 mundo y más", "durante la composición IME no se guarda nada");
+            await p.send("Input.insertText", { text: "日本" });
+            await p.send("Input.insertText", { text: "👍" });
+            await key(p, "Enter", "Enter", 13, "\r");
+            ctx.expect(name, await until(p, `${html}.includes('font-weight: 700;">mu日本👍\\n')`), "lo escrito dentro de la negrita la hereda (IME, emoji y salto)");
+
+            // 3. Enlace por teclado desde la barra: Tab, error con una dirección no válida, luego una válida.
+            await p.eval(select(0, 4));
+            await key(p, "Tab", "Tab", 9);
+            ctx.expect(name, await until(p, `${BAR}?.contains(document.activeElement) ?? false`), "Tab lleva el foco a la barra");
+            await key(p, "Tab", "Tab", 9);
+            await key(p, "Tab", "Tab", 9);
+            ctx.expect(name, await p.eval<boolean>(`document.activeElement?.textContent === 'Enlace…'`), "el tercer control es «Enlace…»");
+            await key(p, "Enter", "Enter", 13, "\r");
+            ctx.expect(name, await until(p, `document.activeElement?.getAttribute('aria-label') === 'Dirección del enlace'`), "Enter abre el campo de dirección con el foco");
+            await p.eval(`(() => { const i = document.activeElement; const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'javascript:alert(1)'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+            await key(p, "Enter", "Enter", 13, "\r");
+            ctx.expect(name, await until(p, `!!${BAR}?.querySelector('[role="alert"]')?.textContent?.includes('Enlace no válido')`), "una dirección no válida da error accesible y no se aplica");
+            await ctx.shotAs(p, `${name}-link-error`);
+            await p.eval(`(() => { const i = document.activeElement; const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'https://jav.design'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+            await key(p, "Enter", "Enter", 13, "\r");
+            ctx.expect(name, await until(p, `${html}.includes('data-jav-run-href="https://jav.design"')`), "el enlace se aplica como tramo inerte (sin <a>)");
+            ctx.expect(name, await p.eval<boolean>(`!document.querySelector('[data-jav-world] a[href]')`), "en el lienzo no hay enlaces navegables");
+            ctx.expect(name, await until(p, `document.activeElement === ${EDITOR}`), "el foco vuelve al texto");
+
+            // 4. Salir con Escape: un guardado confirmado con texto y tramos.
+            await key(p, "Escape", "Escape", 27);
+            ctx.expect(name, await until(p, `!${EDITOR}`), "Esc cierra la edición");
+            const saved = await node("u9-text");
+            ctx.expect(name, saved.text === "Hola 😀 mu日本👍\nndo y más", `texto guardado (${JSON.stringify(saved.text)})`);
+            ctx.expect(name, JSON.stringify(saved.textRuns) === JSON.stringify([{ start: 0, end: 4, italic: true, href: "https://jav.design" }, { start: 8, end: 18, bold: true }]), `tramos guardados (${JSON.stringify(saved.textRuns)})`);
+            await ctx.shotAs(p, `${name}-saved`);
+
+            // 5. ⌘Z deshace el último paso; recargar conserva lo guardado.
+            await key(p, "z", "KeyZ", 90, undefined, META);
+            // El enlace se guardó junto con lo escrito pendiente (un único update): ⌘Z vuelve al paso de ⌘I.
+            ctx.expect(name, await runsOf("u9-text", [{ start: 0, end: 4, italic: true }, { start: 8, end: 13, bold: true }]) && (await node("u9-text")).text === "Hola 😀 mundo y más", `⌘Z deshace el último guardado (texto y enlace juntos) (${ctx.notes[`${name}-runs`] ?? ""})`);
+            await key(p, "z", "KeyZ", 90, undefined, META | 8);
+            ctx.expect(name, await runsOf("u9-text", saved.textRuns), "⇧⌘Z lo rehace");
+            await p.reload();
+            await p.eval(`document.body.dataset.javTheme = ${JSON.stringify(theme)}`);
+            ctx.expect(name, await until(p, `!!document.querySelector('[data-jav-world] [data-jav-run-href="https://jav.design"]')`), "tras recargar se ven los tramos guardados");
+
+            // Ajustar a pantalla: en estrecho la instancia queda fuera de la vista.
+            await key(p, "!", "Digit1", 49, undefined, 8);
+            await p.wait(300);
+            // 6. Instancia: formato propio en su texto (override con texto y tramos).
+            ctx.expect(name, await dblclick(p, "u9-inst/u9-card-title"), "se edita el texto de la instancia");
+            await p.eval(select(7, 11));
+            await key(p, "b", "KeyB", 66, undefined, META);
+            await key(p, "Escape", "Escape", 27);
+            await until(p, `!${EDITOR}`);
+            const inst = await node("u9-inst");
+            ctx.expect(name, JSON.stringify(inst.overrides?.["u9-card-title"]) === JSON.stringify({ text: "Precio bajo", textRuns: [{ start: 0, end: 6, italic: true }, { start: 7, end: 11, bold: true }] }), `override con su texto y tramos (${JSON.stringify(inst.overrides)})`);
+
+            // 7. Conflicto: otro actor cambia el texto mientras se edita; formatear no pisa y conserva el borrador.
+            ctx.expect(name, await dblclick(p, "u9-text"), "se vuelve a editar el texto");
+            await ctx.rpc("batch", { docId, ops: [{ op: "update", id: "u9-text", props: { text: "Cambio externo" } }], agent: "ui-shots" });
+            await p.eval(select(0, 4));
+            await key(p, "b", "KeyB", 66, undefined, META);
+            ctx.expect(name, await until(p, `!!${BAR}?.querySelector('[role="alert"]')?.textContent?.includes('cambió mientras lo editabas')`), "el conflicto se anuncia y no se guarda");
+            ctx.expect(name, !!(await p.eval<boolean>(`!!${EDITOR}`)), "el borrador sigue abierto");
+            ctx.expect(name, (await node("u9-text")).text === "Cambio externo", "el cambio ajeno no se pisa");
+            await ctx.shotAs(p, `${name}-conflict`);
+            await key(p, "Escape", "Escape", 27);
+            ctx.expect(name, await until(p, `!${EDITOR}`), "Esc descarta el borrador en conflicto");
+            ctx.expect(name, (await node("u9-text")).text === "Cambio externo", "descartar no escribe nada");
+          } finally {
+            await p.viewport();
+            if (previous) await ctx.rpc("openDocument", { id: previous }).catch(() => undefined);
+          }
+        },
+      };
+    }
+  }
+  return states;
+}

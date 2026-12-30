@@ -143,7 +143,7 @@ export function applyOps(source: JavDocument, ops: Op[], opts: ApplyOptions = {}
     if (op?.op === "update" && op.expectedText !== undefined && !textMatches(findResolved(source, op.id), op.expectedText)) throw new JavOpError(index, "El texto cambió. Revisa el escenario y vuelve a aplicarlo.");
     if (op?.op === "update" && op.expectedTextRuns !== undefined) {
       const node = typeof op.id === "string" ? findResolved(source, op.id) : null;
-      if (node?.type !== "text" || textRunsKey(node.text, node.textRuns) !== op.expectedTextRuns) throw new JavOpError(index, "El texto cambió mientras lo editabas. Tu borrador sigue abierto: revísalo y vuelve a guardar.");
+      if (node?.type !== "text" || textRunsKey(node.text, node.textRuns) !== op.expectedTextRuns) throw new JavOpError(index, "El texto cambió mientras lo editabas.");
     }
     if (op?.op === "update" && op.expectedPathText !== undefined && !dataValueMatches(findResolved(source, op.id)?.pathText, op.expectedPathText)) throw new JavOpError(index, "El texto del trayecto cambió. Conserva el borrador y vuelve a abrirlo.");
     if (op?.op === "update" && op.expectedChart !== undefined && !dataValueMatches(findResolved(source, op.id)?.chart, op.expectedChart)) throw new JavOpError(index, "Los datos cambiaron. Conserva el borrador y vuelve a abrirlo.");
