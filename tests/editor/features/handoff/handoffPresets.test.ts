@@ -129,3 +129,16 @@ test('puerta de formato: solo aplica con el mismo destino y sin elección manual
   const t5 = g.ticket(); g.setTarget('d1:f'); g.setTarget('d1:g'); assert.equal(g.accept(t5), false, 'ABA de destino');
   g.setTarget('d1:g'); const t6 = g.ticket(); g.setTarget('d1:g'); assert.equal(g.accept(t6), true, 'reafirmar el mismo destino no invalida');
 });
+
+test('puerta de formato: la última petición manda y desmontar invalida lo pendiente', async () => {
+  const { createFormatGate } = await import('../../../../src/editor/features/handoff/formatGate.ts');
+  const g = createFormatGate();
+  g.setTarget('d:f');
+  const older = g.ticket(), newer = g.ticket();
+  assert.equal(g.accept(older), false, 'un ticket más reciente invalida al anterior');
+  assert.equal(g.accept(newer), true);
+  const a = g.ticket(), b = g.ticket();
+  assert.equal(g.accept(b), true); assert.equal(g.accept(a), false, 'orden inverso: el antiguo tampoco entra');
+  const pending = g.ticket(); g.invalidate();
+  assert.equal(g.accept(pending), false, 'desmontar la sección invalida su petición pendiente');
+});

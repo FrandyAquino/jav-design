@@ -109,6 +109,25 @@ export function statesU14HandoffPresets(ctx: S8Ctx): Record<string, S8State> {
       await resetPb(); await holdAck(600); await startApply(); await p.wait(1000); await release();
       expect(name, await waitCode('react'), 'mismo destino y sin elección manual: la confirmación retrasada aplica el formato');
       await p.clickText('HTML + CSS');
+      // Plegar y volver a abrir mientras espera: manda la petición más reciente, en los dos órdenes.
+      const toggleBlock = () => p.click('section[aria-label="Entregar al proyecto"] > h3 button').then(() => p.wait(400));
+      await setValue(p, '[data-jav-handoff-presets] input', 'Solo HTML'); await p.click('[data-jav-preset-save]'); await p.wait(150);
+      await resetPb(); await holdAck(5000); await startApply();
+      await toggleBlock(); await toggleBlock();
+      await release(); // la petición nueva sale ya; la antigua sigue retenida y llega después
+      await choose(p, '[data-jav-preset-select]', 'Solo HTML');
+      expect(name, await p.eval<boolean>(`document.querySelector('[data-jav-preset-apply]')?.disabled===true`), 'sin cambios marcados no hay nada que aplicar');
+      await p.click('[data-jav-preset-write]'); await p.click('[data-jav-preset-apply]'); await p.wait(500);
+      expect(name, await p.eval<boolean>(`!!document.querySelector('[data-jav-handoff-presets] [role="status"]')?.textContent.includes('Preset aplicado')`), `petición actual con formato igual: éxito veraz a través de la puerta (${await p.eval<string>(`[...document.querySelectorAll('[data-jav-handoff-presets] [role]')].map(e=>e.getAttribute('role')+':'+e.textContent).join(' || ')`)})`);
+      await p.wait(4500);
+      expect(name, await waitCode('html'), 'la confirmación antigua tras la nueva no cambia el formato a React');
+      await p.wait(100); const latestRead = await rpc<{ nodes: { devRequirements?: unknown[] }[] }>('getNodes', { docId, ids: ['pb'] });
+      expect(name, latestRead.nodes[0]?.devRequirements?.length === 2, 'checklist de la petición nueva escrito una vez; la antigua no lo reescribe');
+      await resetPb(); await holdAck(800); await startApply();
+      await toggleBlock(); await p.wait(1300); await release(); await toggleBlock();
+      expect(name, await waitCode('html'), 'confirmación llegada con la sección plegada: el formato no cambia');
+      expect(name, await p.eval<boolean>(`!!document.querySelector('[data-jav-handoff-presets]')&&!document.querySelector('[data-jav-preset-review]')`), 'al reabrir no queda una revisión pendiente');
+      await shotAs(p, 'handoff-presets-collapse-dark');
       await p.viewport(900, 760); await p.wait(250);
       await choose(p, '[data-jav-preset-select]', 'Checkout web');
       expect(name, await p.eval<boolean>(`(()=>{const panel=document.querySelector('[aria-label="Panel derecho"]');return !panel||panel.scrollWidth<=panel.clientWidth+1})()`), 'sin desborde en estrecho');
