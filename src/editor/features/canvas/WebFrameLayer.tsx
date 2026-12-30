@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { ArrowLeft, ArrowRight, Camera, ExternalLink, Globe, Layers, Loader2, Maximize, Monitor, MousePointerClick, RotateCw, Smartphone, Tablet, TriangleAlert, WifiOff, X } from "lucide-react";
 import { webFrameOf, type WebFrame } from "../../../core/model/webFrame.ts";
 import type { JavNode } from "../../../core/model/types.ts";
 import { WEB_DEVICES, type WebDevice } from "../../../core/web/devices.ts";
 import { pageRoots } from "../../lib/doc.ts";
+import { sendOps } from "../../services/net.ts";
 import {
   closeCaptureFor,
   getCapture,
@@ -46,7 +47,8 @@ import {
 import { HIDDEN_VIEW_RECT, isNativeShell, VIEW_OVERLAY_SELECTOR } from "../capture/captureBarModel.ts";
 import { HistoryMenu } from "../capture/CaptureHistory.tsx";
 import { RULER_SIZE } from "./rulerModel.ts";
-import { fitWebFrame, frameOnScreen, liveViewRect, type Box } from "./webFrameModel.ts";
+import { MAX_ZOOM, MIN_ZOOM } from "../../lib/camera.ts";
+import { canShowLive, enterWebFrameCamera, frameOnScreen, isTransformed, liveViewRect, visualBox, type Box } from "./webFrameModel.ts";
 
 const native = isNativeShell(typeof navigator === "undefined" ? undefined : navigator.userAgent);
 const num = (v: unknown, fallback: number) => (typeof v === "number" && Number.isFinite(v) ? v : fallback);
@@ -56,25 +58,10 @@ const boxOf = (node: JavNode, web: WebFrame): Box => ({
 const toBox = (r: DOMRect): Box => ({ x: r.left, y: r.top, w: r.width, h: r.height });
 
 const DEVICE_ICONS: Record<WebDevice, typeof Monitor> = { desktop: Monitor, tablet: Tablet, mobile: Smartphone };
-/**
- * Chrome del lienzo que la vista nativa nunca tapa: lo marca cada pieza con `data-jav-chrome` (herramientas, zoom,
- * minimapa), más los accesos a paneles, las barras de los frames y las capas abiertas (menús, diálogos, avisos).
- */
-const CANVAS_CHROME = "[data-jav-chrome], [data-panel-toggle], [data-jav-live-bar]";
 /** Alto de la franja superior de la pantalla completa (título y «Salir»): la vista nativa queda debajo. */
 const PRESENT_BAR = 40;
 /** Pantalla completa: la franja con «Salir» y el hueco de la web, medidos de verdad (nunca una cuenta fija). */
 const PRESENT_BAR_SELECTOR = "[data-web-present-bar]";
-
-/** Cajas visibles de lo que tapa la vista (los elementos sin caja, ocultos o desmontados, no cuentan). */
-function coverBoxes(selector: string): Box[] {
-  const out: Box[] = [];
-  for (const el of document.querySelectorAll<HTMLElement>(selector)) {
-    const r = el.getBoundingClientRect();
-    if (r.width > 0 && r.height > 0) out.push(toBox(r));
-  }
-  return out;
-}
 
 /**
  * Frame web elegido o vivo: su barra (dirección, dispositivo, acciones) y, vivo, la web real en su sitio. Se carga
@@ -89,9 +76,25 @@ export default function WebFrameLayer({ viewportRef }: { viewportRef: RefObject<
   const connected = useEditor((s) => s.connected);
   const id = live?.rootId ?? (selection.length === 1 ? selection[0]! : null);
   // El frame vivo se busca en SU página (la del turno), no por id en cualquier sitio.
-  const node = useMemo(() => (doc && id ? pageRoots(doc, live?.pageId ?? pageId).find((n) => n.id === id) : undefined), [doc, id, live?.pageId, pageId]);
+  const saved = useMemo(() => (doc && id ? pageRoots(doc, live?.pageId ?? pageId).find((n) => n.id === id) : undefined), [doc, id, live?.pageId, pageId]);
+  // Mientras se arrastra o redimensiona, la posición va en la vista previa del gesto (`patches`), no en el documento:
+  // la barra de navegador y la web viva la siguen en el mismo fotograma, como parte del frame.
+  const patch = useEditor((s) => (id ? s.patches[id] : undefined));
+  const node = useMemo(() => (saved && patch ? ({ ...saved, ...patch } as JavNode) : saved), [saved, patch]);
   const web = webFrameOf(node);
   const liveValid = !!live && !!web && live.docId === docId && live.pageId === pageId;
+
+  // Girado o volteado se decide al abrir cada turno: girar con la web ya viva la cierra guardando lo visible (como
+  // Esc) y enderezar desde el aviso abre un turno nuevo con la dirección vigente del frame; nunca se reutiliza un turno.
+  const transformed = !!node && isTransformed(node.rotation, node.flipX, node.flipY);
+  const gen = liveValid ? live!.generation : null;
+  const [entry, setEntry] = useState<{ gen: number; transformed: boolean } | null>(null);
+  if (gen !== null && entry?.gen !== gen) setEntry({ gen, transformed });
+  const transformedLive = gen !== null && (entry?.gen === gen ? entry.transformed : transformed);
+  useEffect(() => {
+    if (gen !== null && !transformedLive && transformed) exitWebLive();
+    // `presenting` en las dependencias: salir de la pantalla completa es el primer paso de `exitWebLive`.
+  }, [gen, transformedLive, transformed, live?.presenting]);
 
   useEffect(() => {
     if (live && !liveValid) stopWebLive();
@@ -104,7 +107,9 @@ export default function WebFrameLayer({ viewportRef }: { viewportRef: RefObject<
   if (!node || !web) return null;
   return (
     <>
-      {liveValid && (native
+      {liveValid && (transformedLive
+        ? <TransformedLive node={node} web={web} transformed={transformed} />
+        : native
         ? <NativeLive key={live!.generation} node={node} web={web} live={live!} viewportRef={viewportRef} />
         : <BrowserLive key={live!.generation} node={node} web={web} />)}
       {!live?.presenting && <WebFrameBar node={node} web={web} live={liveValid ? live : null} />}
@@ -118,9 +123,20 @@ function useFrameBox(node: JavNode, web: WebFrame): Box {
   return frameOnScreen(boxOf(node, web), camera, { x: 0, y: 0, w: 0, h: 0 });
 }
 
+/** Caja visual en el lienzo: la de un frame girado es la que lo envuelve, para que la barra no flote sobre la caja sin girar. */
+function useVisualBox(node: JavNode, web: WebFrame): Box {
+  const camera = useEditor((s) => s.camera);
+  const r = typeof node.rotation === "number" && Number.isFinite(node.rotation) ? node.rotation : 0;
+  return frameOnScreen(visualBox(boxOf(node, web), r), camera, { x: 0, y: 0, w: 0, h: 0 });
+}
+
 /** «Presentar»: en escritorio, la web viva a pantalla completa; si no hay vista integrada, la captura del frame. */
 function presentWebFrame(node: JavNode, live: WebLive | null): void {
-  if (!native) return presentFrame(node.id);
+  // Sin vista integrada, o con el frame girado/volteado (la vista nativa es recta), se presenta la captura guardada.
+  if (!native || isTransformed(node.rotation, node.flipX, node.flipY)) {
+    if (live) stopWebLive();
+    return presentFrame(node.id);
+  }
   // Sin vista integrada (`unavailable`), `setWebPresenting` presenta la captura guardada del frame.
   if (live) return setWebPresenting(true);
   if (startWebLive(node.id)) setWebPresenting(true);
@@ -132,7 +148,7 @@ function presentWebFrame(node: JavNode, live: WebLive | null): void {
 const BAR_H = 40;
 
 function WebFrameBar({ node, web, live }: { node: JavNode; web: WebFrame; live: WebLive | null }) {
-  const box = useFrameBox(node, web);
+  const box = useVisualBox(node, web);
   const capture = useSyncExternalStore(subscribeCapture, getCapture);
   const importing = useWebFrame((s) => s.importing === node.id);
   const connected = useEditor((s) => s.connected);
@@ -152,22 +168,9 @@ function WebFrameBar({ node, web, live }: { node: JavNode; web: WebFrame; live: 
     if (!err) setDraft(null);
   };
 
-  // Pegado al borde derecho del lienzo, un frame estrecho dejaba los botones fuera de la vista.
+  // Parte del frame: la barra va siempre pegada a su borde superior (sin pinzarla a los bordes del lienzo), así se
+  // mueve con él al arrastrar, hacer zoom o desplazar, y sale de la vista con él.
   const bar = useRef<HTMLDivElement>(null);
-  const [{ width, vw, vh }, setSize] = useState({ width: 0, vw: 0, vh: 0 });
-  useLayoutEffect(() => {
-    const el = bar.current;
-    if (!el) return;
-    const area = el.offsetParent;
-    const measure = () => setSize({ width: el.offsetWidth, vw: area?.clientWidth ?? 0, vh: area?.clientHeight ?? 0 });
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    if (area) observer.observe(area);
-    return () => observer.disconnect();
-  }, []);
-  // Con el frame entero fuera de la vista, la barra no se queda pegada a un borde ni tapa las herramientas.
-  const away = vh > 0 && (box.y >= vh || box.y + box.h <= 0 || box.x >= vw || box.x + box.w <= 0);
   // Ventana de navegador: la barra mide lo que el frame (con un mínimo para que quepan los controles, también con la web viva) y se apoya en él.
   const barWidth = Math.max(box.w, 500);
   const navDisabled = !nativeLive || exiting;
@@ -181,8 +184,8 @@ function WebFrameBar({ node, web, live }: { node: JavNode; web: WebFrame; live: 
       aria-label="Navegador del frame web"
       onPointerDown={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
-      className={`@container absolute z-20 flex max-w-[calc(100%-16px)] items-center gap-1 rounded-t-[10px] border border-b-0 px-2 shadow-[0_-6px_20px_-8px_rgb(0_0_0/0.45)] ${live ? "border-accent/70 bg-panel" : "border-line bg-panel"}`}
-      style={{ width: barWidth, height: BAR_H, left: `max(8px, min(${box.x}px, 100% - ${width + 8}px))`, top: `max(6px, min(${box.y - BAR_H}px, 100% - ${BAR_H + 4}px))`, visibility: away ? "hidden" : undefined }}
+      className={`@container absolute z-20 flex items-center gap-1 rounded-t-[10px] border border-b-0 px-2 shadow-[0_-6px_20px_-8px_rgb(0_0_0/0.45)] ${live ? "border-accent/70 bg-panel" : "border-line bg-panel"}`}
+      style={{ width: barWidth, height: BAR_H, left: box.x, top: box.y - BAR_H }}
     >
       <span aria-hidden className="mr-1 hidden shrink-0 items-center gap-1.5 @[560px]:flex">
         <span className="size-2.5 rounded-full bg-[#ff5f57]" /><span className="size-2.5 rounded-full bg-[#febc2e]" /><span className="size-2.5 rounded-full bg-[#28c840]" />
@@ -373,11 +376,35 @@ function useLiveExit(viewportRef: RefObject<HTMLDivElement | null> | null) {
   }, [viewportRef]);
 }
 
-/** Encuadra el frame entero (con su barra) en el lienzo. */
-function fitFrame(node: JavNode, web: WebFrame) {
+/** Al volver vivo: el mismo zoom si el frame cabe y se puede usar, con el mínimo desplazamiento (nunca «pantalla completa»). */
+function enterFrame(node: JavNode, web: WebFrame, rulers: boolean) {
   const vp = document.querySelector<HTMLElement>("[data-jav-viewport]");
   if (!vp) return;
-  useEditor.getState().setCamera(fitWebFrame(boxOf(node, web), { w: vp.clientWidth, h: vp.clientHeight }));
+  const s = useEditor.getState();
+  const next = enterWebFrameCamera(boxOf(node, web), s.camera, { w: vp.clientWidth, h: vp.clientHeight }, { top: rulers ? RULER_SIZE : 0, minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM });
+  const c = s.camera;
+  if (Math.abs(next.x - c.x) > 0.5 || Math.abs(next.y - c.y) > 0.5 || Math.abs(next.zoom - c.zoom) > 1e-4) s.setCamera(next);
+}
+
+// ── Frame girado o volteado ─────────────────────────────────────────────────────────────────────────
+
+/** La web viva es un rectángulo recto: con el frame girado o volteado no se abre, se dice y se ofrece enderezarlo. */
+function TransformedLive({ node, web, transformed }: { node: JavNode; web: WebFrame; transformed: boolean }) {
+  const box = useFrameBox(node, web);
+  useLiveExit(null);
+  // Ya recto (Enderezar, el inspector o deshacer): turno nuevo, que navega a la dirección vigente del frame.
+  useEffect(() => {
+    if (transformed) return;
+    stopWebLive();
+    startWebLive(node.id);
+  }, [transformed, node.id]);
+  const straighten = () => sendOps([{ op: "update", id: node.id, props: { rotation: 0, flipX: false, flipY: false } }], "Enderezar frame web");
+  return (
+    <FrameMessage box={box} icon={<Globe size={18} aria-hidden className="text-muted" />} title="La web viva necesita el frame recto" detail="Un frame girado o volteado no puede mostrar la web real.">
+      <ActionButton onClick={straighten}>Enderezar</ActionButton>
+      <ActionButton onClick={stopWebLive}>Volver a editar</ActionButton>
+    </FrameMessage>
+  );
 }
 
 // ── Navegador (sin vista nativa) ─────────────────────────────────────────────────────────────────────────
@@ -454,7 +481,8 @@ function NativeLive({ node, web, live, viewportRef }: { node: JavNode; web: WebF
   // Entrar: encuadrar y abrir la vista integrada en modo lienzo (sin lateral). Salir: ocultarla, guardar en el frame
   // dueño la dirección confirmada y cerrar la vista, solo si siguen siendo de este turno.
   useEffect(() => {
-    if (!live.presenting) fitFrame(node, web);
+    // Entrar a la web no debe cambiar el zoom ni parecer pantalla completa: solo se desplaza lo justo para que quepa.
+    if (!live.presenting) enterFrame(node, web, rulers);
     const t = openCaptureOnCanvas();
     token.current = t;
     if (!t) {
@@ -558,7 +586,8 @@ function NativeLive({ node, web, live, viewportRef }: { node: JavNode; web: WebF
       if (!vp || blocked || !ownsCaptureCanvas(token.current)) { publishCaptureViewRect(HIDDEN_VIEW_RECT); return; }
       const presenting = !!last.current.presenting;
       if (dirty || now - measuredAt > 250) {
-        coverEls = [...document.querySelectorAll<HTMLElement>(`${VIEW_OVERLAY_SELECTOR}, ${presenting ? PRESENT_BAR_SELECTOR : CANVAS_CHROME}`)];
+        // Solo menús, diálogos, paleta y avisos ocultan la web: el chrome del lienzo (herramientas, zoom) no la apaga.
+        coverEls = [...document.querySelectorAll<HTMLElement>(presenting ? `${VIEW_OVERLAY_SELECTOR}, ${PRESENT_BAR_SELECTOR}` : VIEW_OVERLAY_SELECTOR)];
         dirty = false;
         measuredAt = now;
       }
@@ -585,12 +614,7 @@ function NativeLive({ node, web, live, viewportRef }: { node: JavNode; web: WebF
         // Las reglas ocupan el borde superior e izquierdo del lienzo: el frame tiene que caber sin ellas.
         const viewport = rulers ? { x: r.x + RULER_SIZE, y: r.y + RULER_SIZE, w: Math.max(0, r.w - RULER_SIZE), h: Math.max(0, r.h - RULER_SIZE) } : r;
         const onScreen = frameOnScreen(boxOf(n, w), useEditor.getState().camera, r);
-        // La barra del navegador se apoya en el borde superior del frame: solo tapa si se superpone de verdad (pegada
-        // arriba del lienzo), no por medio píxel de redondeo.
-        const barEl = document.querySelector<HTMLElement>("[data-web-frame-bar]");
-        const barBox = barEl ? toBox(barEl.getBoundingClientRect()) : null;
-        const all = barBox && barBox.h > 2 ? [...covers, { ...barBox, h: barBox.h - 2 }] : covers;
-        ({ rect, hidden: why } = liveViewRect(onScreen, viewport, all));
+        ({ rect, hidden: why } = liveViewRect(onScreen, viewport, covers));
       }
       setHidden((h) => (h === why ? h : why));
       publishCaptureViewRect(rect);
@@ -648,15 +672,23 @@ function NativeLive({ node, web, live, viewportRef }: { node: JavNode; web: WebF
     );
   }
   if (hidden === "invisible") return null;
-  if (hidden === "outside" || hidden === "small") {
+  if (hidden === "small" && !canShowLive(boxOf(node, web), MAX_ZOOM)) {
     return (
-      <FrameMessage box={box} icon={<Globe size={18} aria-hidden className="text-muted" />} title="La web sigue viva" detail="Encuádrala entera en el lienzo para verla y usarla.">
-        <ActionButton onClick={() => fitFrame(node, web)}>Encuadrar</ActionButton>
+      <FrameMessage box={box} icon={<Globe size={18} aria-hidden className="text-muted" />} title="Frame demasiado pequeño para la web" detail="Hazlo más grande o ábrela a pantalla completa.">
+        <ActionButton onClick={() => setWebPresenting(true)}><Maximize size={13} aria-hidden />Pantalla completa</ActionButton>
         <ActionButton onClick={exitWebLive}>Volver a editar</ActionButton>
       </FrameMessage>
     );
   }
-  if (hidden === "covered") return <FrameMessage box={box} icon={<Globe size={18} aria-hidden className="text-muted" />} title="Vista oculta mientras hay algo encima" busy />;
+  if (hidden === "outside" || hidden === "small") {
+    return (
+      <FrameMessage box={box} icon={<Globe size={18} aria-hidden className="text-muted" />} title="La web sigue viva" detail="Encuádrala entera en el lienzo para verla y usarla.">
+        <ActionButton onClick={() => enterFrame(node, web, rulers)}>Encuadrar</ActionButton>
+        <ActionButton onClick={exitWebLive}>Volver a editar</ActionButton>
+      </FrameMessage>
+    );
+  }
+  // Un menú o diálogo encima oculta la vista nativa un momento: el frame enseña su última imagen, sin mensajes.
   // Marco de la vista viva (se ve en el borde: la vista nativa ocupa el interior).
   return <div aria-hidden data-jav-ignore="" className="pointer-events-none absolute outline outline-2 outline-accent" style={{ left: box.x, top: box.y, width: box.w, height: box.h }} />;
 }

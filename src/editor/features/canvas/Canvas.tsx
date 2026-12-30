@@ -44,6 +44,8 @@ import { useCanvasView } from "./useCanvasView.ts";
 import { useCanvasWheel } from "./useCanvasWheel.ts";
 import { useRootCulling } from "./useRootCulling.ts";
 const DocumentOverview = lazy(() => import("../overview/DocumentOverview.tsx"));
+// Vista general apagada por defecto; un almacenamiento bloqueado (SecurityError) no debe impedir cargar el editor.
+const minimapEnabled = (() => { try { return globalThis.localStorage?.getItem("jav.minimap") === "1"; } catch { return false; } })();
 const DrawingOverlay = lazy(() => import("../drawing/DrawingOverlay.tsx"));
 const HumanOverlay = lazy(() => import("../collaboration/HumanOverlay.tsx"));
 const DevOverlay = lazy(() => import('../handoff/DevOverlay.tsx'));
@@ -214,7 +216,8 @@ export function Canvas() {
         <MeasureLayer segments={measure} camera={camera} />
       </div>
       <Rulers viewportRef={viewportRef} />
-      <Suspense fallback={null}><DocumentOverview viewportRef={viewportRef} /></Suspense>
+      {/* Minimapa opcional: oculto salvo `localStorage["jav.minimap"] = "1"` (tapaba el lienzo y la web viva). */}
+      {minimapEnabled && <Suspense fallback={null}><DocumentOverview viewportRef={viewportRef} /></Suspense>}
       <ZoomControl viewportRef={viewportRef} />
       {!live && !webLive && <BackToContent viewportRef={viewportRef} />}
       {drawing && <Suspense fallback={null}><DrawingOverlay /></Suspense>}

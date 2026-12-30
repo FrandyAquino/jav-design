@@ -33,15 +33,63 @@ export function liveViewRect(frame: Box, viewport: Box, covers: readonly Box[]):
   return { rect: { x: Math.round(frame.x), y: Math.round(frame.y), w: Math.round(frame.w), h: Math.round(frame.h) }, hidden: null };
 }
 
+/** Lado mínimo (px de pantalla) con el que la vista nativa se muestra (ver `liveViewRect`). */
+export const LIVE_MIN_SIDE = 40;
+
 /**
- * Cámara que encuadra el frame entero en el lienzo, con su barra encima, sin pasar de 100 %. `size` = tamaño del
- * lienzo (px), `inset` = margen en cada lado y `left` el que ocupa la barra de herramientas.
+ * Cámara al volver vivo un frame: conserva el zoom si el frame cabe y se puede usar, y desplaza lo mínimo para que el
+ * frame y su barra (que mide al menos `barMin` px) queden dentro del lienzo, fuera de las herramientas (`left`) y del
+ * zoom (`bottom`). Solo cambia de escala lo justo: baja hasta que quepa, o sube hasta el lado mínimo de la vista
+ * nativa, siempre dentro de `minZoom`–`maxZoom` (los del lienzo). Nunca encuadra «a pantalla completa» un frame que
+ * ya se ve. `top` = espacio fijo arriba (las reglas, si están).
  */
-export function fitWebFrame(frame: Box, size: { w: number; h: number }, inset = 24, left = 64): Cam {
-  const availW = Math.max(1, size.w - left - inset * 2);
-  const availH = Math.max(1, size.h - BAR_SPACE - inset * 2);
-  const zoom = Math.max(0.05, Math.min(1, availW / frame.w, availH / frame.h));
-  const x = left + inset + (availW - frame.w * zoom) / 2 - frame.x * zoom;
-  const y = BAR_SPACE + inset + (availH - frame.h * zoom) / 2 - frame.y * zoom;
+export function enterWebFrameCamera(
+  frame: Box,
+  camera: Cam,
+  size: { w: number; h: number },
+  opts: { inset?: number; left?: number; bottom?: number; top?: number; barMin?: number; minZoom?: number; maxZoom?: number } = {},
+): Cam {
+  const { inset = 16, left = 64, bottom = 56, top = 0, barMin = 500, minZoom = 0.05, maxZoom = 8 } = opts;
+  const minX = left + inset, maxX = size.w - inset;
+  const minY = top + BAR_SPACE + inset, maxY = size.h - bottom;
+  const availW = Math.max(1, maxX - minX), availH = Math.max(1, maxY - minY);
+  const fit = Math.min(availW / frame.w, availH / frame.h);
+  // Un pelo por encima del mínimo: `liveViewRect` compara en px y 77 × (40 / 77) puede quedar en 39,999…
+  const usable = (LIVE_MIN_SIDE + 0.01) / Math.max(1e-6, Math.min(frame.w, frame.h));
+  const z0 = camera.zoom > 0 ? camera.zoom : 1;
+  let zoom = z0;
+  if (zoom > fit) zoom = fit;
+  if (zoom < usable) zoom = Math.min(usable, fit);
+  zoom = Math.min(maxZoom, Math.max(minZoom, zoom));
+  // Mismo centro en pantalla al cambiar de escala.
+  const cx = frame.x + frame.w / 2, cy = frame.y + frame.h / 2;
+  let x = camera.x + cx * z0 - cx * zoom;
+  let y = camera.y + cy * z0 - cy * zoom;
+  const shift = (start: number, len: number, lo: number, hi: number) =>
+    len > hi - lo ? lo + (hi - lo - len) / 2 - start : start < lo ? lo - start : start + len > hi ? hi - (start + len) : 0;
+  // La barra empieza en el borde izquierdo del frame y mide lo que él, con un mínimo: tiene que caber entera.
+  const fx = x + frame.x * zoom, fw = frame.w * zoom, barW = Math.max(fw, barMin);
+  const dx = barW > maxX - minX ? shift(fx, fw, minX, maxX) : shift(fx, barW, minX, maxX);
+  x += dx;
+  y += shift(y + frame.y * zoom, frame.h * zoom, minY, maxY);
   return { x, y, zoom };
+}
+
+/** ¿Hay algún zoom permitido con el que el frame mida el lado mínimo de la vista nativa? */
+export function canShowLive(frame: Box, maxZoom = 8): boolean {
+  return Math.min(frame.w, frame.h) * maxZoom >= LIVE_MIN_SIDE;
+}
+
+/** ¿Está girado o volteado? La vista nativa es un rectángulo recto: con transformación no puede ocupar el frame. */
+export function isTransformed(rotation: unknown, flipX?: unknown, flipY?: unknown): boolean {
+  const r = typeof rotation === "number" && Number.isFinite(rotation) ? ((rotation % 360) + 360) % 360 : 0;
+  return (r > 0.01 && r < 359.99) || flipX === true || flipY === true;
+}
+
+/** Caja visual (eje alineado) de un frame girado sobre su centro: donde se apoya la barra del navegador. */
+export function visualBox(frame: Box, rotation: number): Box {
+  const rad = (rotation * Math.PI) / 180;
+  const c = Math.abs(Math.cos(rad)), s = Math.abs(Math.sin(rad));
+  const w = frame.w * c + frame.h * s, h = frame.w * s + frame.h * c;
+  return { x: frame.x + (frame.w - w) / 2, y: frame.y + (frame.h - h) / 2, w, h };
 }

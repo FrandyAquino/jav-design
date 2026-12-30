@@ -25,6 +25,7 @@ export async function readMap(page){
 export async function run({page:p,open,rpc,out,report}){
   await p.emulateMedia({reducedMotion:'reduce'});
   await open(()=>{
+    localStorage.setItem('jav.minimap','1');
     localStorage.setItem('jav.camera.qa.page-1',JSON.stringify({zoom:1,x:64,y:64}));
     window.mapDraws=0;
     const draw=CanvasRenderingContext2D.prototype.fillRect;

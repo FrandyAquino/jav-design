@@ -74,6 +74,8 @@ export function statesSprint14({ rpc, expect, shotAs, out }: S8Ctx): Record<stri
       await shotAs(p, 's14-export-canvas');
     } },
     's14-overview': { about: 'Minimapa, navegación a raíz desmontada y vista general', timeout: 120000, run: async p => {
+      // El minimapa está oculto por defecto: este estado lo activa con su preferencia local.
+      await p.eval(`localStorage.setItem('jav.minimap','1')`);
       const name = 's14-overview', docId = await seed(p);
       expect(name, await p.eval<boolean>(`document.querySelector('[aria-label="Minimapa"] rect')!==null`), 'minimapa muestra raíces');
       await p.clickText('Vista general'); await shotAs(p, 's14-overview-open');
@@ -108,6 +110,6 @@ export function statesSprint14({ rpc, expect, shotAs, out }: S8Ctx): Record<stri
         expect(name, await p.eval<boolean>(`!${menu}`), 'rueda fuera del menú lo cierra');
       }
       await p.viewport();
-    } },
+    }, after: async p => { await p.eval(`localStorage.removeItem('jav.minimap')`); } },
   };
 }

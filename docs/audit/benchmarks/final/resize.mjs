@@ -1,4 +1,4 @@
-/* global DOMMatrix, devicePixelRatio, document, requestAnimationFrame, window */
+/* global DOMMatrix, devicePixelRatio, document, requestAnimationFrame, window, localStorage */
 import {pagesFixture} from '../../../../scripts/benchmark/pagesFixture.ts';
 export function fixture(){
   const {doc}=pagesFixture({roots:1,sectionsPerRoot:10});
@@ -7,7 +7,7 @@ export function fixture(){
 }
 export async function run({page,open,rpc,out,report}){
   const id=fixture().pages[0].children[0].id;
-  await open();
+  await open(()=>localStorage.setItem('jav.minimap','1'));
   const locate=selector=>page.locator(selector).first().evaluate(el=>{const r=el.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};});
   await page.locator('[data-jav-label="'+id+'"]').click();
   const se='[data-jav-handle="se"]';

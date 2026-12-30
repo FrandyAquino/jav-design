@@ -549,6 +549,19 @@ const STATES: Record<string, ShotState> = {
       for (let i = 0; i < 40 && !(await p.eval<boolean>(`!!document.querySelector('[data-web-frame-bar]')`)); i++) await p.wait(100);
       expect("web-frame-bar", await p.eval<boolean>(`!!document.querySelector('[data-web-frame-bar]')`), "falta la barra del frame web");
       expect("web-frame-bar", await p.eval<boolean>(`[...document.querySelectorAll('[data-web-frame-bar] button')].some((b) => b.getAttribute('aria-label')?.startsWith('Convertir en capas'))`), "falta «Convertir en capas»");
+      // Arrastrar el frame: la barra lo sigue durante el gesto (vista previa), no al soltar.
+      const rects = () => p.eval<{ bar: { x: number; y: number }; face: { x: number; y: number } }>(`(() => { const b = document.querySelector('[data-web-frame-bar]').getBoundingClientRect(); const f = document.querySelector('[data-jav-web-face]').getBoundingClientRect(); return { bar: { x: b.left, y: b.top }, face: { x: f.left, y: f.top } }; })()`);
+      const before = await rects();
+      const sx = before.face.x + 200, sy = before.face.y + 200;
+      await p.send("Input.dispatchMouseEvent", { type: "mousePressed", x: sx, y: sy, button: "left", clickCount: 1 });
+      for (let i = 1; i <= 8; i++) { await p.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: sx + i * 15, y: sy + i * 10, button: "left", buttons: 1 }); await p.wait(16); }
+      await p.wait(100);
+      const during = await rects();
+      const dBar = { x: during.bar.x - before.bar.x, y: during.bar.y - before.bar.y }, dFace = { x: during.face.x - before.face.x, y: during.face.y - before.face.y };
+      expect("web-frame-bar", Math.abs(dFace.x) > 50 && Math.abs(dBar.x - dFace.x) < 2 && Math.abs(dBar.y - dFace.y) < 2, `la barra sigue al frame durante el arrastre: barra ${JSON.stringify(dBar)} · frame ${JSON.stringify(dFace)}`);
+      await p.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: sx + 120, y: sy + 80, button: "left", clickCount: 1 });
+      await p.wait(300);
+      expect("web-frame-bar", !(await p.eval<boolean>(`!!document.querySelector('[aria-label="Minimapa"]')`)), "el minimapa está oculto por defecto");
       // Con la web viva hay dos botones más (Historial y Captura), que sin escritorio no salen: se simulan con copias.
       const overflow = await p.eval<string[]>(`(() => {
         const bar = document.querySelector('[data-web-frame-bar]'), last = bar.querySelector(':scope > button:last-of-type'), width = bar.style.width;
