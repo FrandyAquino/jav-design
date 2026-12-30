@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { Worker } from "node:worker_threads";
 import type { JavDocument } from "../../core/model/types.ts";
 
@@ -11,6 +11,12 @@ import type { JavDocument } from "../../core/model/types.ts";
  * en el mismo orden, números con representación exacta), y la huella lo comprueba al leer cada instantánea. El código
  * del hilo es una cadena fija de este archivo (`eval: true`): no hay archivo aparte que empaquetar en escritorio, CLI
  * ni VSIX. Si el hilo no arranca o se cae, se hace en el hilo principal (`serializeDocumentSync`), igual que antes.
+ *
+ * Cadenas grandes (fotos en base64): no pasan por el `JSON.stringify` del hilo principal. `stripLargeStrings` las
+ * cambia por una marca con un nonce aleatorio del trabajo (copia solo el camino hasta ellas, el documento no se toca)
+ * y viajan aparte en el mensaje (una copia de bytes, ≈ 1 ms por 25 MB). El hilo las repone al interpretar, así que
+ * serializa el MISMO objeto: mismo texto, misma huella, misma instantánea. Si el nonce aparece fuera de las marcas
+ * (imposible salvo colisión), se manda el JSON completo como antes. Ver docs/sprints/performance.md.
  */
 
 /** Texto canónico de un documento en disco (el mismo que siempre). */
@@ -57,11 +63,19 @@ const { gzipSync } = require("node:zlib");
 const MARK = ${JSON.stringify(COMPACT_SNAPSHOT_MARK)};
 const encoder = new TextEncoder();
 const own = (b) => (b.byteOffset === 0 && b.byteLength === b.buffer.byteLength ? b : new Uint8Array(b));
+// Repone las cadenas grandes: una marca es exactamente token + índice válido; cualquier otra cosa es un error.
+const restore = (json, token, big) => JSON.parse(json, (_key, value) => {
+  if (typeof value !== "string" || !value.startsWith(token)) return value;
+  const index = Number(value.slice(token.length));
+  if (!Number.isInteger(index) || index < 0 || index >= big.length || String(index) !== value.slice(token.length)) throw new Error("marca de cadena grande inválida");
+  return big[index];
+});
 parentPort.on("message", (msg) => {
   try {
-    const bytes = encoder.encode(JSON.stringify(JSON.parse(msg.json), null, 2) + "\\n");
+    const doc = msg.big ? restore(msg.json, msg.token, msg.big) : JSON.parse(msg.json);
+    const bytes = encoder.encode(JSON.stringify(doc, null, 2) + "\\n");
     const hash = createHash("sha256").update(bytes).digest("hex");
-    const snapshot = own(gzipSync(encoder.encode(MARK + msg.json), { level: 6 }));
+    const snapshot = own(gzipSync(encoder.encode(MARK + (msg.big ? JSON.stringify(doc) : msg.json)), { level: 6 }));
     parentPort.postMessage({ id: msg.id, bytes, hash, snapshot }, [bytes.buffer, snapshot.buffer]);
   } catch (err) {
     parentPort.postMessage({ id: msg.id, error: String((err && err.message) || err) });
@@ -88,6 +102,72 @@ export interface DocumentSerializerOptions {
   workerFrom?: number;
 }
 
+/** Cadenas desde este tamaño viajan aparte al hilo (fotos, fuentes): ninguna propiedad corriente se acerca. */
+export const LARGE_STRING_CHARS = 32 * 1024;
+
+export interface StrippedDocument {
+  /** JSON compacto con las cadenas grandes cambiadas por `token + índice`. */
+  json: string;
+  token: string;
+  big: string[];
+  /** Longitud aproximada (unidades UTF-16) del JSON compacto del documento original: decide si compensa el hilo. */
+  length: number;
+}
+
+/**
+ * JSON compacto del documento sin sus cadenas grandes. Copia solo objetos y listas en el camino hasta una cadena
+ * grande; nunca modifica `doc`. `null` si el nonce aparece donde no hay marca (entonces se usa el JSON completo).
+ */
+export function stripLargeStrings(
+  doc: JavDocument,
+  minChars = LARGE_STRING_CHARS,
+  nonce: string = randomUUID(),
+  clean?: WeakSet<object>,
+): StrippedDocument | null {
+  const token = `\u0000jav-big:${nonce}:`;
+  const big: string[] = [];
+  let extra = 0;
+  const strip = (value: unknown): unknown => {
+    if (typeof value === "string") {
+      if (value.length < minChars) return value;
+      big.push(value);
+      const mark = token + (big.length - 1);
+      // Estimación (sin escapes: base64 no los tiene) frente al JSON de su marca (lleva un NUL: «\u0000», 6 caracteres).
+      extra += value.length + 2 - (mark.length + 7);
+      return mark;
+    }
+    if (value === null || typeof value !== "object") return value;
+    if (Array.isArray(value)) {
+      // Listas ya vistas sin cadenas grandes (los documentos son copia en escritura: una edición pequeña solo crea
+      // listas nuevas en su camino). Si alguien mutara una en sitio, su cadena grande iría dentro del JSON: mismo
+      // resultado, solo más lento. El `WeakSet` no retiene nada.
+      if (clean?.has(value)) return value;
+      let out: unknown[] | null = null;
+      for (let i = 0; i < value.length; i++) {
+        const next = strip(value[i]);
+        if (next !== value[i]) (out ??= value.slice())[i] = next;
+      }
+      if (!out) clean?.add(value);
+      return out ?? value;
+    }
+    const record = value as Record<string, unknown>;
+    let out: Record<string, unknown> | null = null;
+    // `for…in` (sin la lista de `Object.keys`) recorre 10.000 nodos en ≈ 0,5 ms en vez de ≈ 1,7. Solo se sustituyen
+    // propiedades propias: una heredada nunca entra en la copia (y `JSON.stringify` tampoco la escribe).
+    for (const key in record) {
+      const next = strip(record[key]);
+      if (next !== record[key] && Object.hasOwn(record, key)) (out ??= { ...record })[key] = next;
+    }
+    return out ?? value;
+  };
+  const json = JSON.stringify(strip(doc));
+  if (!big.length) return { json, token, big, length: json.length };
+  let seen = 0;
+  for (let at = json.indexOf(token.slice(1)); at >= 0; at = json.indexOf(token.slice(1), at + 1)) seen++;
+  if (seen !== big.length) return null;
+  return { json, token, big, length: json.length + extra };
+}
+
 /** Por debajo de esto (≈ 1.500 nodos) serializar en el hilo principal cuesta < 1 ms. */
 export const DEFAULT_WORKER_FROM_BYTES = 512 * 1024;
 
@@ -102,6 +182,8 @@ export class DocumentSerializer {
   private pending = new Map<number, Pending>();
   private idle: NodeJS.Timeout | null = null;
   private readonly workerFrom: number;
+  /** Listas sin cadenas grandes ya recorridas (ver `stripLargeStrings`). */
+  private readonly clean = new WeakSet<object>();
 
   constructor(options: DocumentSerializerOptions = {}) {
     this.workerFrom = options.workerFrom ?? DEFAULT_WORKER_FROM_BYTES;
@@ -109,9 +191,15 @@ export class DocumentSerializer {
 
   /** `sizeHint`: bytes del último guardado de ese documento (o `undefined` si no hay). */
   serialize(doc: JavDocument, sizeHint?: number): Promise<SerializedDocument> {
-    if (this.broken || !(this.workerFrom === 0 || (sizeHint !== undefined && sizeHint >= this.workerFrom))) {
-      return new Promise((resolve) => resolve(serializeDocumentSync(doc)));
-    }
+    if (this.broken || this.workerFrom === Infinity) return new Promise((resolve) => resolve(serializeDocumentSync(doc)));
+    // Siempre sin cadenas grandes: da el tamaño real (la pista es del guardado ANTERIOR, y una foto recién insertada
+    // la deja corta: ese primer guardado pagaba aquí texto indentado, UTF-8 y huella, 9–15 ms con 4 MB) y es justo lo
+    // que se manda al hilo. `JSON.stringify` de una foto en el hilo principal costaba hasta 30 ms (Node 24, o una
+    // cadena concatenada en Node 26).
+    const stripped = stripLargeStrings(doc, LARGE_STRING_CHARS, randomUUID(), this.clean);
+    const length = stripped?.length ?? Infinity;
+    const big = this.workerFrom === 0 || length >= this.workerFrom || (sizeHint !== undefined && sizeHint >= this.workerFrom);
+    if (!big) return new Promise((resolve) => resolve(serializeDocumentSync(doc)));
     const worker = this.ensureWorker();
     if (!worker) return new Promise((resolve) => resolve(serializeDocumentSync(doc)));
     const id = ++this.seq;
@@ -123,7 +211,9 @@ export class DocumentSerializer {
       }
       worker.ref();
       try {
-        worker.postMessage({ id, json: JSON.stringify(doc) });
+        worker.postMessage(
+          stripped?.big.length ? { id, json: stripped.json, token: stripped.token, big: stripped.big } : { id, json: stripped?.json ?? JSON.stringify(doc) },
+        );
       } catch {
         // No se pudo copiar (no debería con datos JSON): aquí mismo, con el mismo resultado o el mismo error.
         this.settleSync(id);
