@@ -306,3 +306,7 @@ U14 baec08df2b931b398543c873cdd6db86a739561a PR37draft,31focalizadas/types/lint1
 U12 4f8bab97 suite45511exit0:6758/6758cero fallos/omisiones/cancelaciones236,78s (`/tmp/jav-product-14-u12-corrected-full.log`), checkoutliberado para2fixesreview, no merge.
 
 U14 reviewer28focalizadasconfreeze/types encuentra3P2: save/read inconsistentes whitespace+tamañoserializado, fingerprintnorecorrecomponentesnested, pickborra éxito/errorstorage. Devueltoautor ademásQAteclado/formatoexacto y aplicaciónformato solotrasACKchecklist; noautoridadnueva detectada. Ambosautores corrigen. BrowserintegradoU11 iniciado sobrebuildpostU11.
+
+BrowserintegradoU11 sesión40346exit0:36/36checks, ceroerroresJS ambasventanas. Padreinspeccionacaptura11 retiradaajena+refreshfallido en `.factory/requirements-flow/`; informe/log `/tmp/jav-product-14-post-u11-browser.log`.
+
+U12 bbee8df60d9d2f59f4102687bebe509eba42a308 corrige swapalias bajoenlace(congeladovaloractual+aviso), slotruntimeavisado, warningsexpandeninstancias conbudget5000/unknown. Autor1532focalizadasconfreeze/types/lint163/build/bundle668936/consumer/browser; reviewerfresh activo, PR36mergeable CIpendiente. Suite se inicia trasreview paraevitarbloquearcheckoutinnecesariamente.
