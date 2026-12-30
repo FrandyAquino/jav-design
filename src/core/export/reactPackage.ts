@@ -1,8 +1,6 @@
 import { assessExport, type ExportAssessment } from "./capabilities.ts";
 import { exportReact } from "./exportReact.ts";
 import { fontUsage, googleEntries, googleHref as css2Href, isDocumentFamily } from "./fonts.ts";
-import { setOfVariant } from "../model/componentVariants.ts";
-import { propDefsOf } from "../model/componentProps.ts";
 import { locate } from "../model/tree.ts";
 import type { JavDocument, JavNode } from "../model/types.ts";
 import type { IconResolver } from "../render/iconSets.ts";
@@ -24,8 +22,6 @@ export const REACT_PACKAGE_MAX_ASSETS = 150;
 export const REACT_PACKAGE_MAX_BYTES = 24 * 1024 * 1024;
 /** Referencias no incluidas que se listan como máximo (con aviso de corte). */
 export const REACT_PACKAGE_MAX_MISSING = 50;
-/** Nodos recorridos como máximo al inventariar las referencias alcanzables. */
-const INVENTORY_MAX_NODES = 20_000;
 /** PNG RGBA de 1×1 con alfa 0 (comprobado decodificando en las pruebas): sustituye cada imagen que no se incluye (nunca `src` vacío, que pediría la página). */
 const PLACEHOLDER_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=";
 const PLACEHOLDER_NAME = "jav-sin-recurso.png";
@@ -238,61 +234,50 @@ function nonResourceVariables(doc: JavDocument): Set<string> {
   return out;
 }
 
-/**
- * Componentes que `n` referencia de verdad al exportarlo (dependencias tipadas, nunca cadenas sueltas): el `ref` de
- * una instancia, los valores de sus propiedades de intercambio, el `ref` y los intercambios de sus overrides, y el
- * `default`/`preferred` de las propiedades de intercambio que define. Un texto o un nombre igual a un id no cuenta.
- */
-function componentRefs(doc: JavDocument, n: JavNode): string[] {
-  const out: string[] = [];
-  const swapValues = (compId: unknown, values: unknown) => {
-    if (typeof compId !== "string" || !values || typeof values !== "object") return;
-    for (const def of propDefsOf(doc, compId)) {
-      const v = (values as Record<string, unknown>)[def.id];
-      if (def.type === "swap" && typeof v === "string") out.push(v);
-    }
-  };
-  if (n.type === "instance" && typeof n.ref === "string") {
-    out.push(n.ref);
-    swapValues(n.ref, n.propValues);
-    for (const [path, o] of Object.entries(n.overrides ?? {})) {
-      if (!o || typeof o !== "object") continue;
-      const over = o as { ref?: unknown; propValues?: unknown };
-      if (typeof over.ref === "string") out.push(over.ref);
-      const child = locate(doc, path.split("/").pop() ?? "")?.node;
-      swapValues(typeof over.ref === "string" ? over.ref : child?.ref, over.propValues);
-    }
-  }
-  for (const def of Array.isArray(n.componentProps) ? n.componentProps : []) {
-    if (def?.type !== "swap") continue;
-    if (typeof def.default === "string") out.push(def.default);
-    for (const p of Array.isArray(def.preferred) ? def.preferred : []) if (typeof p === "string") out.push(p);
-  }
-  return out;
+/** Atributo `data-jav-id` dentro de una etiqueta JSX: el texto no puede abrir etiquetas (el exportador escapa `<`). */
+const EMITTED_ID = /<[A-Za-z][^<>]*?\sdata-jav-id="([^"<>]{1,512})"/g;
+
+interface Emitted {
+  ids: Set<string>;
+  /** Por capa: claves que los overrides sustituyen en TODAS sus apariciones emitidas (su valor original no sale). */
+  replaced: Map<string, Set<string>>;
 }
 
 /**
- * Nodos que pinta la raíz: su subárbol y, por cada componente que referencie de forma tipada (`componentRefs`), ese
- * componente con su conjunto de variantes entero, porque el código generado incluye todas. Acotado.
+ * Capas que el exportador emite de verdad para `rootId`: una pasada con `layerAttrs: "ids"` (opción del propio
+ * exportador) marca cada elemento generado —funciones de componentes y todas sus variantes, instancias expandidas con
+ * sus overrides (`inst/hijo`)— y se leen esos ids. Nada se deduce de nombres, textos ni candidatos no elegidos. De una
+ * copia expandida se anotan las claves que sus overrides sustituyen: si en todas sus apariciones la imagen original
+ * queda sustituida, esa imagen no se entrega.
  */
-function reachableLayers(doc: JavDocument, root: JavNode): { ids: Set<string>; truncated: boolean } {
-  const ids = new Set<string>(), queued = new Set<string>();
-  let budget = INVENTORY_MAX_NODES, truncated = false;
-  const pending: JavNode[] = [root];
-  const visit = (n: JavNode, depth: number) => {
-    if (budget-- <= 0 || depth > 64) { truncated = true; return; }
-    if (ids.has(n.id)) return;
-    ids.add(n.id);
-    for (const ref of componentRefs(doc, n)) {
-      if (queued.has(ref)) continue;
-      queued.add(ref);
-      const comp = locate(doc, ref)?.node;
-      if (comp?.reusable) pending.push(setOfVariant(doc, ref) ?? comp);
+function emittedLayers(doc: JavDocument, rootId: string, icons?: IconResolver): Emitted {
+  const out = exportReact(doc, rootId, { layerAttrs: "ids" }, icons);
+  const ids = new Set<string>(), whole = new Set<string>();
+  const occurrences = new Map<string, Set<string>[]>();
+  for (const m of out.tsx.matchAll(EMITTED_ID)) {
+    const segs = m[1]!.split("/");
+    const leaf = segs[segs.length - 1]!;
+    for (const seg of segs.slice(0, -1)) whole.add(seg);
+    if (segs.length === 1) { whole.add(leaf); continue; }
+    const keys = new Set<string>();
+    for (let k = 0; k < segs.length - 1; k++) {
+      const inst = locate(doc, segs[k]!)?.node;
+      const over = inst?.type === "instance" ? inst.overrides?.[segs.slice(k + 1).join("/")] : undefined;
+      if (over && typeof over === "object") for (const key of Object.keys(over)) keys.add(key);
     }
-    for (const c of n.children ?? []) visit(c, depth + 1);
-  };
-  while (pending.length && !truncated) visit(pending.pop()!, 0);
-  return { ids, truncated };
+    const list = occurrences.get(leaf) ?? [];
+    list.push(keys);
+    occurrences.set(leaf, list);
+  }
+  for (const id of whole) ids.add(id);
+  const replaced = new Map<string, Set<string>>();
+  for (const [leaf, list] of occurrences) {
+    ids.add(leaf);
+    if (whole.has(leaf)) continue;
+    const common = new Set([...list[0]!].filter((key) => list.every((keys) => keys.has(key))));
+    if (common.size) replaced.set(leaf, common);
+  }
+  return { ids, replaced };
 }
 
 interface ResourceMap {
@@ -310,7 +295,7 @@ interface ResourceMap {
  * Mapeo estructurado de recursos (KTD8 · U1) sobre una copia del documento, antes de generar: el exportador escribe
  * él mismo las rutas resultantes y su salida se entrega byte a byte, sin reescribir texto.
  * - Todo `href` se omite.
- * - En las capas alcanzables desde la raíz, un `src` literal `data:` pasa a `./assets/<archivo>` (solo esos se
+ * - En las capas que el exportador emite (`emittedLayers`), un `src` literal `data:` pasa a `./assets/<archivo>` (solo esos se
  *   entregan) y cualquier otro al marcador transparente.
  * - Un `src` `$variable` se resuelve en todos sus modos y alias: si todo es `data:` o la variable solo se usa como
  *   imagen, se conserva la referencia y sus valores se mapean (locales → archivo, otros → marcador); si también se usa
@@ -319,8 +304,8 @@ interface ResourceMap {
  * - Las variables con imágenes `data:` que ninguna capa alcanzable usa como recurso conservan su clave con el
  *   marcador (`omittedTokens`); el resto de variables, incluido cualquier texto, no se toca.
  */
-function mapResources(doc: JavDocument, root: JavNode): ResourceMap {
-  const reach = reachableLayers(doc, root);
+function mapResources(doc: JavDocument, emitted: Emitted): ResourceMap {
+  const reach = { ids: emitted.ids, truncated: false };
   const textUsed = nonResourceVariables(doc);
   const files = new Map<string, string>(), byData = new Map<string, string>();
   const missing: ReactPackageAssets["missing"] = [];
@@ -367,6 +352,8 @@ function mapResources(doc: JavDocument, root: JavNode): ResourceMap {
     for (const [k, v] of Object.entries(obj)) {
       if (k === "href") continue;
       // Solo se mapean los recursos de capas alcanzables: lo demás no llega a la salida.
+      // Una clave que los overrides sustituyen en todas las apariciones no sale: no se mapea ni se entrega.
+      if (isNode && own !== null && emitted.replaced.get(own)?.has(k)) { out[k] = v; continue; }
       out[k] = k === "src" && typeof v === "string" && own !== null ? resolveSrc(v, own, ownHint) : copy(v, own, ownHint, depth + 1);
     }
     return out;
@@ -494,7 +481,8 @@ export function buildReactPackage(frozen: JavDocument, rootId: string, identity:
   if (!found || rootId.includes("/")) throw new ReactPackageError("La capa elegida ya no existe. Vuelve a seleccionarla.");
   const rootNode = found.node;
   const { doc: standalone, connected } = withoutCodeConnect(frozen);
-  const mapped = mapResources(standalone, rootNode);
+  const emitted = emittedLayers(standalone, rootId, icons);
+  const mapped = mapResources(standalone, emitted);
   const exp = exportReact(mapped.doc, rootId, undefined, icons);
   // La salida del exportador se entrega tal cual: las rutas ya salen del documento mapeado.
   const tsx = exp.tsx;
@@ -502,7 +490,10 @@ export function buildReactPackage(frozen: JavDocument, rootId: string, identity:
   const usedAssets = [...mapped.files].map(([file, data]) => ({ path: `public/assets/${file}`, data }));
   if (mapped.placeholderUsed) usedAssets.push({ path: PLACEHOLDER_FILE, data: PLACEHOLDER_PNG });
 
-  const usage = fontUsage(frozen, [{ node: rootNode, modes: defaultModes(frozen) }]);
+  // Fuentes de todo lo emitido: la raíz y cada componente (también cada variante) cuya función genera el exportador.
+  const modes = defaultModes(frozen);
+  const fontRoots = [rootNode, ...[...emitted.ids].flatMap((id) => { const n = id === rootId ? null : locate(frozen, id)?.node; return n?.reusable ? [n] : []; })];
+  const usage = fontUsage(frozen, fontRoots.map((node) => ({ node, modes })));
   const entries = googleEntries(frozen, usage, { skipDefault: true });
   const googleHref = css2Href(entries);
   const google = new Set(entries.map((e) => e.font.family.toLowerCase()));

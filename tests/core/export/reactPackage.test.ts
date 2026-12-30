@@ -75,6 +75,30 @@ test("package: only reachable local images are included as files", () => {
   assert.equal(pkg.manifest.assets.placeholder, null);
 });
 
+test("package: an image fully replaced by instance overrides is not delivered; the override image is", () => {
+  const doc = fixture([{ id: "solo", type: "instance", ref: "card", overrides: { "card-img": { src: IMG4 } } }], [
+    { id: "card", type: "frame", name: "Card", reusable: true, width: 10, height: 10, children: [{ id: "card-img", type: "image", name: "original", src: IMG3, width: 5, height: 5 }] },
+  ] as unknown as JavNode[]);
+  const pkg = buildReactPackage(doc, "screen", ID);
+  const paths = assetPaths(pkg);
+  const tsx = textOf(pkg, "src/PantallaReserva.tsx");
+  assert.equal(paths.length, 1, `solo la imagen del override: ${paths}`);
+  assert.ok(tsx.includes(paths[0]!.slice("public/".length)));
+});
+
+test("package: fonts of every emitted variant are disclosed and linked", () => {
+  const doc = fixture([{ id: "iv", type: "instance", ref: "v-a" }], [
+    { id: "vset", type: "frame", name: "Btn", variantSet: { axes: [{ id: "e", name: "E", values: ["a", "b"] }] }, children: [
+      { id: "v-a", type: "frame", name: "A", reusable: true, variant: { e: "a" }, width: 10, height: 10, children: [{ id: "va-t", type: "text", text: "a" }] },
+      { id: "v-b", type: "frame", name: "B", reusable: true, variant: { e: "b" }, width: 10, height: 10, children: [{ id: "vb-t", type: "text", text: "b", fontFamily: "Roboto" }] },
+    ] },
+  ] as unknown as JavNode[]);
+  const pkg = buildReactPackage(doc, "screen", ID);
+  assert.match(textOf(pkg, "src/PantallaReserva.tsx"), /font-roboto/);
+  assert.deepEqual(pkg.manifest.fonts.google, ["Roboto"]);
+  assert.match(textOf(pkg, "index.html"), /fonts\.googleapis\.com[^"]*Roboto/);
+});
+
 const SECRET_URL = "https://usuario:clave@cdn.secreto.example/ruta-privada/a.png?token=SECRETO#frag";
 const LEAKS = ["SECRETO", "ruta-privada", "cdn.secreto.example", "usuario:clave", "./local-privado.png", "attachment:adj", "blob:", "file:"];
 /** Todo lo entregado: archivos de texto, binarios como latin1 y la revisión previa. */
@@ -226,8 +250,10 @@ test("package: variant sets, overrides and aliased mode variables deliver exactl
   const pkg = buildReactPackage(doc, "screen", ID);
   const paths = assetPaths(pkg);
   const all = pkg.files.filter((f) => typeof f.data === "string").map((f) => f.data).join("\n");
-  // Las dos variantes (el código incluye ambas), el override, el componente de la instancia y los dos modos del alias.
-  for (const name of ["va", "vb", "ci", "destino"]) assert.ok(paths.some((p) => p.includes(name)), `entrega ${name}: ${paths}`);
+  // Las dos variantes (el código incluye ambas), la imagen del override y los dos modos del alias.
+  for (const name of ["va", "vb", "ov", "destino"]) assert.ok(paths.some((p) => p.includes(name)), `entrega ${name}: ${paths}`);
+  // La única instancia de Card sustituye su imagen: la original no se genera ni se entrega.
+  assert.ok(!paths.some((p) => p.includes("/ci")), `la imagen sustituida no se entrega: ${paths}`);
   assert.equal(paths.filter((p) => p.includes("destino")).length, 2, "los dos modos del alias");
   assert.ok(!paths.some((p) => p.includes("ajeno")), "el componente ajeno no");
   for (const p of paths) assert.ok(all.includes(p.slice("public/".length)), `${p} se referencia`);
@@ -254,8 +280,10 @@ test("package: text, names or other properties equal to a component id never shi
   const pkg = buildReactPackage(doc, "screen", ID);
   const paths = assetPaths(pkg);
   assert.ok(!paths.some((p) => p.includes("ajeno")), `el componente nombrado solo en texto no se entrega: ${paths}`);
-  // Referencias reales: instancia, valor de intercambio, default y preferido del intercambio.
-  for (const name of ["tarjeta", "ib", "ia", "ic"]) assert.ok(paths.some((p) => p.includes(`/${name}`)), `entrega ${name}: ${paths}`);
+  // Referencias reales que el código generado usa: instancia, valor de intercambio elegido y el predeterminado.
+  for (const name of ["tarjeta", "ib", "ia"]) assert.ok(paths.some((p) => p.includes(`/${name}`)), `entrega ${name}: ${paths}`);
+  // Un candidato «preferido» que nadie elige no se genera: tampoco su imagen.
+  assert.ok(!paths.some((p) => p.includes("/ic")), `el preferido no elegido no se entrega: ${paths}`);
   assert.ok(textOf(pkg, "src/PantallaReserva.tsx").includes("ajeno"), "el texto del usuario se conserva");
 });
 
