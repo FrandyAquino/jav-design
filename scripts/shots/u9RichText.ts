@@ -283,16 +283,24 @@ export function statesU9RichText(ctx: S8Ctx): Record<string, S8State> {
               ctx.expect(name, await dblclick(p, "u9-va"), "se edita sin revisión alcanzable");
               await p.eval(select(0, 5));
               await key(p, "i", "KeyI", 73, undefined, META);
+              // Mientras ese guardado espera: se escribe y se sale del texto (otro guardado queda en cola).
+              await p.eval(select(VA.length + 1, VA.length + 1));
+              await p.send("Input.insertText", { text: "Q" });
+              await p.eval(`(${EDITOR})?.blur()`);
               ctx.expect(name, await until(p, `!!${BAR}?.querySelector('[role="alert"]')?.textContent?.includes('no pudo comprobar el resultado')`, 45000), "aviso de resultado sin comprobar");
+              // Se espera más allá del plazo que tendría el guardado en cola: no se envía nunca.
+              await p.wait(16000);
               ctx.expect(name, !!(await p.eval<boolean>(`!!${EDITOR}`)), "la edición sigue abierta");
-              ctx.expect(name, (await p.eval<number>("window.__u9Ops")) === 1, "el lote se envió una sola vez (sin reenvío)");
+              ctx.expect(name, (await p.eval<number>("window.__u9Ops")) === 1, `un solo lote enviado en total, también tras la cola (${await p.eval<number>("window.__u9Ops")})`);
+              ctx.expect(name, (await p.eval<string>(vaText)).endsWith("Q"), "lo escrito sigue en el borrador");
               await ctx.shotAs(p, `${name}-uncertain`);
+              await p.eval(`(${EDITOR})?.focus()`);
               await key(p, "Escape", "Escape", 27);
               ctx.expect(name, await until(p, `!${EDITOR}`), "Esc cierra sin reenviar");
               ctx.expect(name, (await p.eval<number>("window.__u9Ops")) === 1, "cerrar no reenvía");
               await p.eval(`WebSocket.prototype.send = window.__u9Send2`);
               const va = await node("u9-va");
-              ctx.expect(name, JSON.stringify(va.textRuns?.[0]) === JSON.stringify({ start: 0, end: 5, bold: true, italic: true }), `el servidor tiene el lote aceptado una vez (${JSON.stringify(va.textRuns)})`);
+              ctx.expect(name, va.text === VA + "Z" && JSON.stringify(va.textRuns?.[0]) === JSON.stringify({ start: 0, end: 5, bold: true, italic: true }), `el servidor tiene solo el lote aceptado (${JSON.stringify(va)})`);
             }
 
             // 10. Cambiar de documento con una edición abierta: no se guarda en ningún documento ni se cierra otra edición.
@@ -306,6 +314,24 @@ export function statesU9RichText(ctx: S8Ctx): Record<string, S8State> {
             ctx.expect(name, (await node("u9-va")).text === "Frase con negrita y cursivaZ", "el borrador cancelado no se escribe en su documento");
             const otherRoots = (await ctx.rpc<{ nodes: unknown[] }>("getNodes", { docId: otherId })).nodes;
             ctx.expect(name, otherRoots.length === 0, "ni en el documento nuevo");
+
+            // 16. PPTX real: texto con tramos editable por trozos; con `maxLines` (truncado) sigue rasterizado sin mostrar lo oculto.
+            if (theme === "light" && !narrow) {
+              await ctx.rpc("batch", { docId: otherId, ops: [{ op: "insert", node: { id: "u9-slide", type: "frame", x: 0, y: 0, width: 640, height: 360, fill: "#ffffff", children: [
+                { id: "u9-ppt-rich", type: "text", x: 20, y: 20, width: 600, fontSize: 24, color: "#111111", text: "Hola negrita y enlace", textRuns: [{ start: 5, end: 12, bold: true }, { start: 15, end: 21, href: "https://jav.design" }] },
+                { id: "u9-ppt-clamp", type: "text", x: 20, y: 120, width: 120, height: 34, maxLines: 1, fontSize: 24, color: "#111111", text: "VisibleOCULTOOCULTOOCULTO", textRuns: [{ start: 0, end: 7, italic: true }] },
+              ] } }], agent: "ui-shots" });
+              await p.wait(600);
+              const res = await ctx.rpc<{ pptx: string; warnings: string[] }>("exportPresentation", { docId: otherId, format: "pptx" });
+              const { default: JSZip } = await import("jszip");
+              const zip = await JSZip.loadAsync(Buffer.from(res.pptx, "base64"));
+              const slide = await zip.file("ppt/slides/slide1.xml")!.async("string");
+              ctx.expect(name, /<a:rPr[^>]*b="1"[^>]*>(?:(?!<\/a:r>).)*<a:t>negrita<\/a:t>/s.test(slide), "PPTX: «negrita» es un trozo en negrita editable");
+              ctx.expect(name, /<a:rPr[^>]*u="sng"[^>]*>(?:(?!<\/a:r>).)*<a:t>enlace<\/a:t>/s.test(slide), "PPTX: el enlace conserva su subrayado");
+              ctx.expect(name, !slide.includes("OCULTO") && !slide.includes("Visible"), "PPTX: el texto truncado no aparece como texto (raster)");
+              ctx.expect(name, res.warnings.some((w) => w.includes("rasterizado")), `PPTX: aviso de raster (${res.warnings.join(" | ").slice(0, 200)})`);
+              ctx.notes[`${name}-pptx`] = `slide1.xml ${slide.length} B; avisos: ${res.warnings.length}`;
+            }
           } finally {
             await p.viewport();
             if (previous) await ctx.rpc("openDocument", { id: previous }).catch(() => undefined);

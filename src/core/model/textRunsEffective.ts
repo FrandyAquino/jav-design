@@ -24,18 +24,19 @@ function risky(doc: JavDocument): boolean {
   return false;
 }
 
-/** Instancias cuyo texto resuelto supera el tope (ids), o vacío. */
-export function overCapInstances(doc: JavDocument): string[] {
+/** Capas de texto resueltas por encima del tope: instancia, clave de override (ruta bajo la instancia) y texto. */
+export function overCapLayers(doc: JavDocument): { instance: string; key: string; text: string }[] {
   if (!risky(doc)) return [];
-  const out: string[] = [];
+  const out: { instance: string; key: string; text: string }[] = [];
   for (const page of doc.pages) {
     walk(page.children, (n: JavNode) => {
       if (n.type !== "instance") return;
       const expanded = expandInstance(doc, n);
       if (!expanded) return;
-      let over = false;
-      walk([expanded], (k: JavNode) => { if (!over && k.type === "text" && (k.textRuns?.length ?? 0) > TEXT_RUN_LIMITS.max) over = true; });
-      if (over) out.push(n.id);
+      const prefix = `${n.id}/`;
+      walk([expanded], (k: JavNode) => {
+        if (k.type === "text" && (k.textRuns?.length ?? 0) > TEXT_RUN_LIMITS.max && k.id.startsWith(prefix)) out.push({ instance: n.id, key: k.id.slice(prefix.length), text: k.text ?? "" });
+      });
     });
   }
   return out;
@@ -43,6 +44,6 @@ export function overCapInstances(doc: JavDocument): string[] {
 
 /** Problema para un lote o una validación: el primer texto resuelto por encima del tope. */
 export function effectiveTextRunsProblem(doc: JavDocument): string | null {
-  const [first] = overCapInstances(doc);
-  return first ? `${first}: textRuns: máximo ${TEXT_RUN_LIMITS.max} tramos en el texto resuelto de la instancia` : null;
+  const [first] = overCapLayers(doc);
+  return first ? `${first.instance}/${first.key}: textRuns: máximo ${TEXT_RUN_LIMITS.max} tramos en el texto resuelto de la instancia` : null;
 }

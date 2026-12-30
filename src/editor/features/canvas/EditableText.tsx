@@ -126,8 +126,11 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
   const current = () => pinCurrent(pin.current!, alive.current, useEditor.getState());
 
   /** Guarda el borrador tal como está al ejecutarse, solo si el destino fijado sigue vigente antes y después. */
+  // Un resultado sin comprobar bloquea esta edición: ni lo que ya estaba en cola ni nada posterior se envía (aunque la
+  // guarda lo rechazaría). Solo se sale con Esc, sin reenviar.
+  const uncertain = useRef(false);
   const doSave = async (): Promise<boolean> => {
-    if (!current()) return false;
+    if (uncertain.current || !current()) return false;
     const target = pin.current!;
     const snapshot = { ...draft.current };
     const plan = planTextSave(useEditor.getState().doc, id, snapshot, saved.current);
@@ -143,6 +146,7 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
       if (!current()) return false;
       const outcome = reconcileConfirmed(reached ? confirmedState(useEditor.getState().doc, id) : null, snapshot);
       if (outcome.kind === "uncertain") {
+        uncertain.current = true;
         setError(UNCERTAIN_SAVE);
         return false;
       }

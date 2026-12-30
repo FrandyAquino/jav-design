@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { blankDocument } from "../../../src/core/library/starter.ts";
 import { parseNodeInput, repairDocument, validateDocument } from "../../../src/core/model/schema.ts";
 import { applyOps } from "../../../src/core/operations/ops.ts";
+import { walk } from "../../../src/core/model/tree.ts";
 import { CLIPBOARD_MARK, pasteOps } from "../../../src/core/operations/edit.ts";
 import { expandInstance } from "../../../src/core/render/resolve.ts";
 import { linkAt, rangeHas, remapRuns, setLink, textRunsKey, textRunsProblem, textSegments, toggleMark, type TextRun } from "../../../src/core/model/textRuns.ts";
@@ -194,6 +195,44 @@ test("el tope de 256 tramos vale para el texto resuelto: texto, propiedad y over
   stored.pages[0]!.children[2]!.propValues = { label: `${text}!` };
   assert.throws(() => validateDocument(structuredClone(stored)), /texto resuelto/);
   const repaired = structuredClone(stored);
-  assert.deepEqual(repairDocument(repaired), ["i.propValues.label"]);
-  assert.doesNotThrow(() => validateDocument(repaired));
+  // La reparación conserva el texto y la propiedad: solo quita el formato de esa capa, y lo dice.
+  assert.deepEqual(repairDocument(repaired), ["i/c-t.textRuns"]);
+  const fixed = validateDocument(repaired);
+  const inst = fixed.pages[0]!.children[2]!;
+  assert.deepEqual(inst.propValues, { label: `${text}!` });
+  assert.deepEqual(inst.overrides, { "c-t": { text: `${text}!`, textRuns: [] } });
+  assert.equal(expandInstance(fixed, inst)?.children?.[0]?.text, `${text}!`);
+});
+
+test("reparar el tope: el origen puede ser el valor por defecto de la propiedad o una instancia anidada", () => {
+  const text = "ab".repeat(256);
+  const runs: TextRun[] = Array.from({ length: 256 }, (_, i) => (i === 255 ? { start: 510, end: 512, bold: true, href: "https://a.b" } : { start: i * 2, end: i * 2 + 1, bold: true }));
+  const d = blankDocument("Origen") as JavDocument;
+  d.pages[0]!.children = [
+    // El defecto de la propiedad difiere del texto de la capa: cualquier instancia sin valor resuelve 257.
+    { id: "c", type: "frame", reusable: true, componentProps: [{ id: "label", name: "Etiqueta", type: "text", default: `${text}!` }], children: [{ id: "c-t", type: "text", text, textRuns: runs, bind: { text: "label" } }] },
+    { id: "plain", type: "instance", ref: "c" },
+    // Un componente que anida una instancia de «c» y una instancia de ese componente.
+    { id: "outer", type: "frame", reusable: true, children: [{ id: "nested", type: "instance", ref: "c" }] },
+    { id: "o", type: "instance", ref: "outer" },
+  ];
+  // Contenido independiente de la instancia que no debe perderse al reparar.
+  (d.pages[0]!.children[0]!.componentProps as unknown[]).push({ id: "note", name: "Nota", type: "text", default: "x" });
+  d.pages[0]!.children[0]!.children!.push({ id: "other-t", type: "text", text: "otro" });
+  d.pages[0]!.children[1]!.propValues = { note: "KEEP THIS" };
+  d.pages[0]!.children[1]!.overrides = { "other-t": { text: "KEEP OVERRIDE" } };
+  assert.throws(() => validateDocument(structuredClone(d)), /texto resuelto/);
+  const repaired = structuredClone(d);
+  const notes = repairDocument(repaired);
+  assert.deepEqual(repaired.pages[0]!.children[1]!.propValues, { note: "KEEP THIS" });
+  assert.equal(repaired.pages[0]!.children[1]!.overrides?.["other-t"]?.text, "KEEP OVERRIDE");
+  assert.ok(notes.includes("plain/c-t.textRuns") && notes.includes("nested/c-t.textRuns"), notes.join(", "));
+  const fixed = validateDocument(repaired);
+  // Texto visible intacto en la instancia directa y en la anidada a través de «o».
+  const plain = fixed.pages[0]!.children[1]!;
+  assert.equal(expandInstance(fixed, plain)?.children?.[0]?.text, `${text}!`);
+  const o = expandInstance(fixed, fixed.pages[0]!.children[3]!)!;
+  let nestedText = "";
+  walk([o], (n) => { if (n.type === "text" && n.id.endsWith("/c-t")) nestedText = n.text ?? ""; });
+  assert.equal(nestedText, `${text}!`);
 });

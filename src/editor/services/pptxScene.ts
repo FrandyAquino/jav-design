@@ -145,7 +145,9 @@ export async function capturePptxScene(request: PptxSceneRequest, signal: AbortS
           const box = { name, x: rect.left + rect.width / 2 - width / 2 - origin.left, y: rect.top + rect.height / 2 - height / 2 - origin.top, width, height, rotation: Math.atan2(m[1], m[0]) * 180 / Math.PI, opacity };
           if (kind === "text") {
             // U9: los trozos de `RunsText` (un nivel de `span[data-jav-run]`) van como trozos de texto editables.
-            const parts = richParts(el);
+            // Con recorte (p. ej. `maxLines`, que mete el texto en otro span) sigue el raster: el PPTX no recorta y
+            // mostraría el texto oculto.
+            const parts = clips ? null : richParts(el);
             if (!color(cs.color) || (el.querySelector("span") && !parts) || cs.textTransform !== "none") { await raster(el, name); return; }
             add({ ...box, ...(parts ? { parts } : {}), opacity: opacity * alpha(cs.color), kind: "text", text: el.textContent ?? "", margin: [parseFloat(cs.paddingTop), parseFloat(cs.paddingRight), parseFloat(cs.paddingBottom), parseFloat(cs.paddingLeft)], fontFace: cs.fontFamily.split(",")[0]!.replace(/["']/g, "").trim(), fontSize: parseFloat(cs.fontSize), color: color(cs.color)!, bold: Number(cs.fontWeight) >= 600, italic: cs.fontStyle === "italic", underline: cs.textDecorationLine.includes("underline"), strike: cs.textDecorationLine.includes("line-through"), valign: cs.justifyContent === "center" ? "middle" : cs.justifyContent === "flex-end" ? "bottom" : "top", align: ["left", "center", "right", "justify"].includes(cs.textAlign) ? cs.textAlign as "left" | "center" | "right" | "justify" : "left", lineSpacing: parseFloat(cs.lineHeight) || undefined, charSpacing: parseFloat(cs.letterSpacing) || undefined });
           } else if (fill || border > 0) {
@@ -168,8 +170,8 @@ export async function capturePptxScene(request: PptxSceneRequest, signal: AbortS
 /** Trozos de un texto con tramos (U9) con su formato calculado; null si el contenido no es solo texto y trozos. */
 function richParts(outer: Element): { text: string; bold: boolean; italic: boolean; underline: boolean }[] | null {
   if (!outer.querySelector("span[data-jav-run]")) return null;
-  // Los trozos van dentro de un único `span[data-jav-runs]` (directo o dentro del span de `maxLines`).
-  const el = outer.querySelector("span[data-jav-runs]");
+  // Solo el contenedor directo de `RunsText`: dentro del span de `maxLines` (texto truncado) se rasteriza.
+  const el = outer.querySelector(":scope > span[data-jav-runs]");
   if (!el) return null;
   const parts: { text: string; bold: boolean; italic: boolean; underline: boolean }[] = [];
   // `text-decoration` no se hereda en el estilo calculado: el subrayado del nodo vale para todos sus trozos.
