@@ -59,7 +59,7 @@ export default function RequirementsSection({ frame, status, fresh, busy, onStat
       <ol className="m-0 flex list-none flex-col gap-2 p-0">
         {draft.rows.map((row, i) => <li key={row.id} className="jav-card flex min-w-0 flex-col gap-1.5 px-2 py-1.5">
           <div className="flex min-w-0 items-center gap-1.5">
-            <input aria-label={`Requisito ${i + 1}`} className="jav-well min-w-0 flex-1" maxLength={REQUIREMENT_LIMITS.text} value={row.text} disabled={saving}
+            <input aria-label={`Requisito ${i + 1}`} className="jav-well min-w-0 flex-1 text-[12px]" maxLength={REQUIREMENT_LIMITS.text} value={row.text} disabled={saving}
               placeholder="Ej.: el botón principal se ve sin desplazar" onChange={(e) => edit(i, { text: e.target.value.replace(/[\r\n]+/g, ' ') })}
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } }} />
             <button type="button" className="jav-btn jav-btn-square" aria-label={`Quitar el requisito ${i + 1}`} data-tip="Quitar" disabled={saving}
