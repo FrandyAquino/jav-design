@@ -334,3 +334,5 @@ U14 cc76bc0 reviewfreshsinbloqueos27focalizadasconfreeze/types. Fullsuiteexacthe
 U12 3a3ed3ecd80a483f6008bb7d3ce55e973e311f14 unsafeSwaps amplía fallback para metadata/overrideademásenlace, conservaPieza+Heart no-default HTMLReactpackage. Autor1685focalizadasconfreeze/consumer/browser/gates669163, reviewerfresh activo. U14suite28888 siguefija.
 
 U14 suite28888 exit0:6780/6780, cero fallos/omisiones/cancelaciones,267,06s en cc76bc0d. Corrección EOF única a0adc8e4beaf926bb531d5fda4e7e919986400f8; padre verifica delta sin cambios semánticos y diffcheck limpio; CI pendiente. U12 revisión3a3ed3ec clara (124 focalizadas+8 comprobaciones independientes); EOF único f2fff363d2af7040bcf884e0c284b03bcad98935, suite exacta sesión38207 en curso /tmp/jav-product-14-u12-release-*.
+
+U12 f2fff363 suite38207 exit0:6770/6770, cero fallos/omisiones/cancelaciones215,96s. Padre verifica delta EOF sin cambios semánticos/diffcheck y captura narrowlightwarning legible. PR36/37 esperan CI. U9 empieza solo investigación de contrato, sin código hasta integraciónU12/U14; Opus tarea a7188616.
