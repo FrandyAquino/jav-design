@@ -71,9 +71,9 @@ test("solo graba firmas con encargo abierto; otras firmas no cuentan como del ag
     { op: "update", id: "a", props: { width: 99 } },
   ]);
   await commitAs(LUNA, [{ op: "insert", parent: "box", node: { type: "rect", id: "luna" } }]);
-  assert.deepEqual(r.infos("t1"), [{ id: "c1", itemId: 7, docId: doc, docName: "Landing", changed: 3, state: "open" }]);
+  assert.deepEqual(r.infos("t1"), [{ id: "c1", itemId: 7, docId: doc, docName: "Landing", changed: 3, state: "open", review: { roots: [{ id: "box" }], laterCommits: 0, laterEdits: { you: 0, sameAgent: 0, other: 0 } } }]);
   const infos = r.close("t1");
-  assert.deepEqual(infos, [{ id: "c1", itemId: 7, docId: doc, docName: "Landing", changed: 3, state: "ready" }]);
+  assert.deepEqual(infos, [{ id: "c1", itemId: 7, docId: doc, docName: "Landing", changed: 3, state: "ready", review: { roots: [{ id: "box" }], laterCommits: 0, laterEdits: { you: 0, sameAgent: 0, other: 0 } } }]);
   // Tras cerrar, Nova ya no graba en ese punto.
   await commitAs(NOVA, [{ op: "insert", parent: "box", node: { type: "rect", id: "despues" } }]);
   assert.equal(r.infos("t1")[0]!.changed, 3);
@@ -411,4 +411,60 @@ test("estado privado corrupto se rechaza sin descartar evidencia", async () => {
   await writeFile(recoveryFile, body);
   assert.throws(() => recorder({ recoveryFile }));
   assert.equal(await readFile(recoveryFile, "utf8"), body);
+});
+
+// U5 · «Revisar cambios»: proyección acotada, por encargo exacto y sin valores.
+test("U5: un encargo de dos raíces proyecta ambas, las eliminadas y ningún valor", async () => {
+  const r = recorder();
+  await commitAs("Tú", [{ op: "insert", node: { type: "frame", id: "hero", name: "Hero", width: 10, height: 10 } }, { op: "insert", node: { type: "frame", id: "viejo", width: 5, height: 5 } }]);
+  r.open("t1", 3, [NOVA]);
+  await commitAs(NOVA, [{ op: "update", id: "a", props: { width: 77 } }, { op: "update", id: "hero", props: { name: "Hero nuevo" } }]);
+  await commitAs(NOVA, [{ op: "delete", id: "viejo" }]);
+  const [cp] = r.close("t1");
+  assert.deepEqual(cp!.review, { roots: [{ id: "box" }, { id: "hero" }, { id: "viejo", removed: true }], laterCommits: 0, laterEdits: { you: 0, sameAgent: 0, other: 0 } });
+  assert.doesNotMatch(JSON.stringify(cp), /Hero nuevo|77/);
+});
+
+test("U5: sin cambios no hay punto; otro hilo con la misma raíz no se agrega al encargo", async () => {
+  const r = recorder();
+  r.open("t1", 1, [NOVA]);
+  assert.deepEqual(r.close("t1"), []);
+  r.open("t2", 1, [LUNA]);
+  await commitAs(LUNA, [{ op: "update", id: "a", props: { width: 5 } }]);
+  r.close("t2");
+  assert.deepEqual(r.infos("t1"), []);
+  assert.deepEqual(r.infos("t2")[0]!.review!.roots, [{ id: "box" }]);
+});
+
+test("U5: una edición humana posterior marca el encargo como histórico y cuenta su firma", async () => {
+  const changes: string[] = [];
+  const r = recorder({ onChange: (t) => changes.push(t) });
+  r.open("t1", 1, [NOVA]);
+  await commitAs(NOVA, [{ op: "update", id: "a", props: { width: 77 } }]);
+  r.close("t1");
+  changes.length = 0;
+  await commitAs("Tú", [{ op: "update", id: "a", props: { width: 3 } }]);
+  await commitAs("Tú", [{ op: "update", id: "b", props: { width: 3 } }]);
+  const review = r.infos("t1")[0]!.review!;
+  assert.equal(review.laterCommits, 2);
+  assert.deepEqual(review.laterEdits, { you: 1, sameAgent: 0, other: 0 });
+  // Solo se difunde el paso a histórico, no cada commit.
+  assert.deepEqual(changes, ["t1"]);
+});
+
+test("U5: un punto restaurado no inventa raíces ni se considera vigente y no relanza nada", async () => {
+  const recoveryFile = join(dir, ".chat-checkpoints.json");
+  const first = recorder({ recoveryFile });
+  first.open("t1", 1, [NOVA]);
+  await commitAs(NOVA, [{ op: "update", id: "a", props: { width: 99 } }]);
+  first.close("t1");
+  first.dispose();
+  const restored = recorder({ recoveryFile });
+  const [cp] = restored.infos("t1");
+  assert.equal(cp!.state, "ready");
+  assert.deepEqual(cp!.review, { roots: [], laterCommits: 0, laterEdits: { you: 0, sameAgent: 0, other: 0 }, restored: true });
+  // La proyección en memoria no se escribe en el archivo privado.
+  restored.dispose();
+  const again = recorder({ recoveryFile });
+  assert.equal(again.infos("t1")[0]!.review!.restored, true);
 });

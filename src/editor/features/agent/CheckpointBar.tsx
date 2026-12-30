@@ -1,5 +1,5 @@
 import { Check, RotateCcw } from "lucide-react";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import type { ChatThread, CheckpointInfo } from "../../../core/agents/chat.ts";
 import { locate } from "../../../core/model/tree.ts";
 import { redo, revertCheckpoint, showError } from "../../services/net.ts";
@@ -11,6 +11,8 @@ import { changedLine, conflictTip, revertBlock, revertLabel, revertToast, revert
  * Conflictos del último deshacer de cada punto, por id. Solo llegan en la respuesta (`agent:reverted`), no en el
  * hilo: se guardan aquí para que la barra los siga contando al cambiar de conversación y volver.
  */
+const TaskReview = lazy(() => import("./TaskReview.tsx").then((m) => ({ default: m.TaskReview })));
+
 const conflictsById = new Map<string, ConflictInfo[]>();
 const REVERT_TOAST_MS = 6000;
 
@@ -35,19 +37,36 @@ export function CheckpointBar({ thread, checkpoint, animate = false }: { thread:
   const activeDocId = useEditor((s) => s.docId);
   const connected = useEditor((s) => s.connected);
   const [pending, setPending] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
   const [conflicts, setConflicts] = useState<ConflictInfo[] | null>(() => conflictsById.get(checkpoint.id) ?? null);
 
   const block = revertBlock(thread, checkpoint, { running: thread.status === "running", activeDocId, connected, pending });
   const label = revertLabel(thread);
   const box = `mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-line px-3 py-2 text-[11.5px] text-muted ${animate ? "animate-fade-in motion-reduce:animate-none" : ""}`;
 
+  const reviewToggle = (
+    <button type="button" aria-expanded={reviewing} onClick={() => setReviewing((v) => !v)} className="h-7 shrink-0 rounded-md px-2.5 text-[11.5px] font-medium text-muted-hi transition-colors duration-150 hover:bg-field motion-reduce:transition-none">
+      {reviewing ? "Cerrar revisión" : "Revisar cambios"}
+    </button>
+  );
+  const review = reviewing && (
+    <Suspense fallback={<p role="status" className="px-3 py-2 text-[11.5px] text-muted">Cargando revisión…</p>}>
+      <TaskReview thread={thread} checkpoint={checkpoint} />
+    </Suspense>
+  );
+
   if (checkpoint.state === "reverted") {
     const tip = conflicts ? conflictTip(conflicts) : null;
     return (
-      <div className={box} data-tip={tip ?? undefined}>
-        <Check size={12} className="shrink-0 text-ok" aria-hidden />
-        <span className="min-w-0">{revertedLine(checkpoint, conflicts)}</span>
-      </div>
+      <>
+        <div className={box} data-tip={tip ?? undefined}>
+          <Check size={12} className="shrink-0 text-ok" aria-hidden />
+          <span className="min-w-0">{revertedLine(checkpoint, conflicts)}</span>
+        </div>
+        {/* Fuera de la barra: su único texto sigue siendo el resultado del deshacer. */}
+        <div className="flex justify-end">{reviewToggle}</div>
+        {review}
+      </>
     );
   }
 
@@ -78,6 +97,7 @@ export function CheckpointBar({ thread, checkpoint, animate = false }: { thread:
   };
 
   return (
+    <>
     <div className={box}>
       <RotateCcw size={12} className="shrink-0" aria-hidden />
       <span className="min-w-0 flex-1 basis-[180px]">{changedLine(thread, checkpoint)}</span>
@@ -90,6 +110,9 @@ export function CheckpointBar({ thread, checkpoint, animate = false }: { thread:
       >
         {pending ? "Deshaciendo…" : label}
       </button>
+      {reviewToggle}
     </div>
+    {review}
+    </>
   );
 }

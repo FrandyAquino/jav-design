@@ -1,0 +1,99 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { ChatThread, CheckpointInfo } from "../../../../src/core/agents/chat.ts";
+import type { JavDocument } from "../../../../src/core/model/types.ts";
+import { acceptanceKey, reviewModel } from "../../../../src/editor/features/agent/taskReviewModel.ts";
+
+const doc = {
+  version: 2, name: "Landing",
+  pages: [
+    { id: "p1", name: "Inicio", children: [{ type: "frame", id: "hero", name: "Hero" }, { type: "frame", id: "pie", name: "Pie" }] },
+    { id: "p2", name: "Otra", children: [{ type: "frame", id: "ajena", name: "Ajena" }] },
+  ],
+} as unknown as JavDocument;
+
+const later = { you: 0, sameAgent: 0, other: 0 };
+const cp = (over: Partial<CheckpointInfo> = {}): CheckpointInfo => ({
+  id: "c1", itemId: 1, docId: "d1", docName: "Landing", changed: 4, state: "ready",
+  review: { roots: [{ id: "hero" }, { id: "pie" }], laterCommits: 0, laterEdits: later }, ...over,
+});
+const thread = (over: Partial<ChatThread> = {}): ChatThread => ({
+  id: "t1", provider: "claude", model: "m", title: "x", status: "idle", items: [], sessions: {},
+  checkpoints: [cp()], ...over,
+} as ChatThread);
+const ctx = { doc, docId: "d1" };
+const verified = (roots: string[], status: "verified" | "unverified" | "stale" = "verified") =>
+  ({ status, reason: "r", roots: roots.map((rootId) => ({ docId: "d1", rootId, revision: "e-3", captured: true, audited: status === "verified" })) });
+
+test("dos raíces vigentes con evidencia correlacionada exacta", () => {
+  const m = reviewModel(thread({ deliveryVerification: verified(["hero", "pie"]) }), cp(), ctx);
+  assert.equal(m.historical, null);
+  assert.deepEqual(m.roots.map((r) => [r.id, r.name, r.state]), [["hero", "Hero", "present"], ["pie", "Pie", "present"]]);
+  assert.equal(m.evidence.kind, "current");
+  assert.equal(m.canAccept, true);
+});
+
+test("evidencia de otras raíces o de otro documento no se atribuye al encargo", () => {
+  assert.equal(reviewModel(thread({ deliveryVerification: verified(["hero", "ajena"]) }), cp(), ctx).evidence.kind, "none");
+  assert.equal(reviewModel(thread({ deliveryVerification: verified(["hero"]) }), cp(), ctx).evidence.kind, "none");
+  const other = { ...verified(["hero", "pie"]), roots: verified(["hero", "pie"]).roots.map((r) => ({ ...r, docId: "d2" })) };
+  assert.equal(reviewModel(thread({ deliveryVerification: other }), cp(), ctx).evidence.kind, "none");
+});
+
+test("la evidencia del hilo solo vale para su encargo más reciente", () => {
+  const older = cp({ id: "c0", itemId: 0 });
+  const t = thread({ checkpoints: [older, cp()], deliveryVerification: verified(["hero", "pie"]) });
+  assert.equal(reviewModel(t, older, ctx).evidence.kind, "none");
+});
+
+test("captura vieja o pendiente: nunca se presenta como actual", () => {
+  assert.equal(reviewModel(thread({ deliveryVerification: verified(["hero", "pie"], "stale") }), cp(), ctx).evidence.kind, "stale");
+  const m = reviewModel(thread({ deliveryVerification: verified(["hero", "pie"], "unverified") }), cp(), ctx);
+  assert.equal(m.evidence.kind, "missing");
+  assert.match(m.evidence.text, /Auditorías: 0 de 2/);
+});
+
+test("propuesta no aplicada (equipo, not-required) no aporta evidencia ni raíces aplicadas", () => {
+  const t = thread({ deliveryVerification: { status: "not-required", reason: "propuesta", roots: [] } });
+  const m = reviewModel(t, cp({ review: { roots: [], laterCommits: 0, laterEdits: later } }), ctx);
+  assert.equal(m.evidence.kind, "none");
+  assert.equal(m.roots.length, 0);
+});
+
+test("encargo fallido con commits: se revisa lo aplicado y se avisa del error, sin entrega", () => {
+  const m = reviewModel(thread({ status: "error", deliveryVerification: verified(["hero", "pie"]) }), cp(), ctx);
+  assert.match(m.notice ?? "", /error/);
+  assert.equal(m.evidence.kind, "none");
+});
+
+test("cambios humanos posteriores: histórico, sin aceptar, con comparación nueva", () => {
+  const m = reviewModel(thread(), cp({ review: { roots: [{ id: "hero" }], laterCommits: 2, laterEdits: { you: 1, sameAgent: 0, other: 0 } } }), ctx);
+  assert.match(m.historical ?? "", /cambió después/);
+  assert.equal(m.canAccept, false);
+  assert.match(m.interference ?? "", /1 unidad.*«Tú»/);
+});
+
+test("checkpoint restaurado: histórico, sin raíces inventadas, sin relanzar", () => {
+  const m = reviewModel(thread(), cp({ review: { roots: [], laterCommits: 0, laterEdits: later, restored: true } }), ctx);
+  assert.match(m.historical ?? "", /reiniciar/);
+  assert.equal(m.canAccept, false);
+  assert.equal(m.roots.length, 0);
+});
+
+test("deshecho, servidor antiguo, otro documento y raíz desaparecida", () => {
+  assert.match(reviewModel(thread(), cp({ state: "reverted" }), ctx).historical ?? "", /deshiciste/);
+  assert.match(reviewModel(thread(), cp({ review: undefined }), ctx).historical ?? "", /no envía/);
+  const away = reviewModel(thread(), cp(), { ...ctx, docId: "d2" });
+  assert.equal(away.canSelect, false);
+  const gone = reviewModel(thread(), cp({ review: { roots: [{ id: "nada" }, { id: "x", removed: true }], laterCommits: 0, laterEdits: later } }), ctx);
+  assert.deepEqual(gone.roots.map((r) => r.state), ["missing", "removed"]);
+});
+
+test("un encargo abierto o trabajando no se puede aceptar", () => {
+  assert.equal(reviewModel(thread({ status: "running" }), cp(), ctx).canAccept, false);
+  assert.equal(reviewModel(thread(), cp({ state: "open" }), ctx).canAccept, false);
+});
+
+test("clave de aceptación ligada al punto, documento e hilo exactos", () => {
+  assert.equal(acceptanceKey("t1", cp()), "jav.taskReview.v1:t1:d1:c1");
+});

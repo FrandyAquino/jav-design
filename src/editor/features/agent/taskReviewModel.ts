@@ -1,0 +1,110 @@
+import type { ChatThread, CheckpointInfo } from "../../../core/agents/chat.ts";
+import { locate } from "../../../core/model/tree.ts";
+import type { JavDocument } from "../../../core/model/types.ts";
+
+/**
+ * U5 · «Revisar cambios»: lógica pura de la tarjeta de revisión de un encargo. Las raíces vienen de commits
+ * confirmados (proyección del punto de control), nunca del texto del agente. La evidencia del hilo solo se atribuye
+ * al encargo si coincide exactamente en documento y raíces y el encargo sigue vigente. `TaskReview.tsx` solo pinta.
+ */
+
+export interface ReviewRoot {
+  id: string;
+  name: string;
+  state: "present" | "missing" | "removed";
+  pageId?: string;
+}
+
+export type ReviewEvidence =
+  | { kind: "current"; text: string }
+  | { kind: "missing"; text: string }
+  | { kind: "stale"; text: string }
+  | { kind: "none"; text: string };
+
+export interface TaskReviewModel {
+  roots: ReviewRoot[];
+  truncated: boolean;
+  /** Motivo por el que la tarjeta es histórica (ya no describe el documento actual), o null si sigue vigente. */
+  historical: string | null;
+  evidence: ReviewEvidence;
+  interference: string | null;
+  notice: string | null;
+  canSelect: boolean;
+  canAccept: boolean;
+}
+
+export interface ReviewContext {
+  doc: JavDocument | null;
+  /** Documento abierto ahora en el editor. */
+  docId: string;
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** La aceptación es local del editor (la persona en esta ventana): nunca se envía al servidor ni la escribe un agente. */
+export const acceptanceKey = (threadId: string, cp: Pick<CheckpointInfo, "id" | "docId">) => `jav.taskReview.v1:${threadId}:${cp.docId}:${cp.id}`;
+
+function historicalReason(thread: ChatThread, cp: CheckpointInfo): string | null {
+  const review = cp.review;
+  if (cp.state === "reverted") return "Ya deshiciste este encargo; la tarjeta muestra lo que hizo entonces.";
+  if (!review) return "El servidor no envía el detalle de este encargo; abre el historial para compararlo.";
+  if (review.restored) return "Encargo recuperado al reiniciar: sin raíces ni comprobaciones vigentes. No se relanza nada.";
+  if (review.laterCommits > 0) return "El documento cambió después de este encargo; compara una versión nueva en el historial.";
+  return null;
+}
+
+function isNewest(thread: ChatThread, cp: CheckpointInfo): boolean {
+  const newest = Math.max(...(thread.checkpoints ?? []).map((c) => c.itemId));
+  return cp.itemId === newest;
+}
+
+function evidenceOf(thread: ChatThread, cp: CheckpointInfo, historical: string | null): ReviewEvidence {
+  const none = (text: string): ReviewEvidence => ({ kind: "none", text });
+  const v = thread.deliveryVerification;
+  if (historical) return none("Sin comprobaciones vigentes para este estado.");
+  if (thread.status !== "idle" || cp.state !== "ready") return none(thread.status === "error" ? "El encargo terminó con error: no hay entrega comprobada." : "Las comprobaciones se calculan al terminar el encargo.");
+  if (!v || v.status === "not-required" || !isNewest(thread, cp)) return none("No hay capturas ni auditorías de este encargo.");
+  const applied = new Set((cp.review?.roots ?? []).filter((r) => !r.removed).map((r) => r.id));
+  const checked = v.roots.filter((r) => !r.removed);
+  const exact = checked.length === applied.size && checked.every((r) => r.docId === cp.docId && applied.has(r.rootId));
+  if (!exact) return none("Las comprobaciones del hilo no corresponden exactamente a estas raíces.");
+  if (v.status === "stale") return { kind: "stale", text: "La captura o auditoría quedó desactualizada por un cambio posterior." };
+  const captured = checked.filter((r) => r.captured).length;
+  const audited = checked.filter((r) => r.audited).length;
+  const counts = `Capturas: ${captured} de ${checked.length} · Auditorías: ${audited} de ${checked.length}`;
+  if (v.status === "verified") return { kind: "current", text: `Captura y auditoría actuales de cada raíz. ${counts}${v.hasObjectiveDefects ? " · con incidencias" : ""}` };
+  return { kind: "missing", text: `Faltan comprobaciones. ${counts}` };
+}
+
+function interferenceOf(cp: CheckpointInfo): string | null {
+  const e = cp.review?.laterEdits;
+  if (!e) return null;
+  const parts = [
+    e.you ? `${plural(e.you, "unidad", "unidades")} con firma «Tú»` : "",
+    e.sameAgent ? `${plural(e.sameAgent, "unidad", "unidades")} del mismo agente en otro encargo` : "",
+    e.other ? `${plural(e.other, "unidad", "unidades")} de otra firma` : "",
+  ].filter(Boolean);
+  return parts.length ? `Cambiadas después: ${parts.join(" · ")}. Deshacer las respeta.` : null;
+}
+
+export function reviewModel(thread: ChatThread, cp: CheckpointInfo, ctx: ReviewContext): TaskReviewModel {
+  const historical = historicalReason(thread, cp);
+  const sameDoc = ctx.docId === cp.docId && ctx.doc !== null;
+  const roots: ReviewRoot[] = (cp.review?.restored ? [] : cp.review?.roots ?? []).map((r) => {
+    if (r.removed) return { id: r.id, name: r.id, state: "removed" };
+    const at = sameDoc ? locate(ctx.doc!, r.id) : null;
+    if (at && !at.parent) return { id: r.id, name: at.node.name || r.id, state: "present", pageId: at.page.id };
+    return { id: r.id, name: r.id, state: sameDoc ? "missing" : "present" };
+  });
+  const open = thread.status === "running" || cp.state === "open";
+  return {
+    roots,
+    truncated: !!cp.review?.rootsTruncated || !!cp.tooBig,
+    historical,
+    evidence: evidenceOf(thread, cp, historical),
+    interference: interferenceOf(cp),
+    notice: thread.status === "error" ? "El encargo terminó con error; revisa solo lo que llegó a aplicarse." : open ? "El encargo sigue abierto." : null,
+    canSelect: sameDoc,
+    canAccept: !historical && !open,
+  };
+}

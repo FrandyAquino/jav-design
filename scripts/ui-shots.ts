@@ -11872,6 +11872,51 @@ function states022(): Record<string, ShotState> {
         await p.wait(300);
       },
     },
+    "agent-checkpoint-review": {
+      about: "U5 · «Revisar cambios» del encargo E2E: 3 raíces confirmadas, sin comprobaciones atribuidas, aceptar explícito; un commit posterior ajeno la vuelve histórica y desactiva aceptar",
+      run: async (p) => {
+        const state = "agent-checkpoint-review";
+        expect(state, !!cpThread, "falta el encargo de agent-checkpoint (ejecuta ese estado antes)");
+        if (!cpThread) return;
+        await p.tab("Agente");
+        await p.clickText("Revisar cambios");
+        const ready = await until022(p, `!!document.querySelector("[data-jav-task-review]")`, 6000);
+        expect(state, ready, "no se abrió la tarjeta de revisión (módulo diferido)");
+        const card = () => p.eval<{ text: string; roots: string[]; accept: { pressed: string | null; disabled: boolean } | null }>(`(() => {
+          const c = document.querySelector("[data-jav-task-review]");
+          const accept = [...(c?.querySelectorAll("button") ?? [])].find((b) => b.hasAttribute("aria-pressed"));
+          return { text: c?.textContent ?? "", roots: [...(c?.querySelectorAll("li") ?? [])].map((li) => li.firstElementChild?.textContent ?? ""),
+            accept: accept ? { pressed: accept.getAttribute("aria-pressed"), disabled: accept.getAttribute("aria-disabled") === "true" } : null };
+        })()`);
+        const first = await card();
+        expect(state, ["Tarjeta base", "Insignia nueva", "Insignia oferta"].every((n) => first.roots.includes(n)) && first.roots.length === 3, `raíces de la revisión: ${JSON.stringify(first.roots)}`);
+        // Sin Crítico ni capturas: el servidor deja la entrega sin comprobar y la tarjeta lo dice (nunca «actual»).
+        expect(state, first.text.includes("Faltan comprobaciones. Capturas: 0 de 3 · Auditorías: 0 de 3"), `la revisión no debe inventar evidencia: ${first.text}`);
+        expect(state, first.accept?.disabled === false && first.accept.pressed === "false", `aceptar: ${JSON.stringify(first.accept)}`);
+        await p.clickText("Aceptar cambios");
+        await p.wait(200);
+        expect(state, (await card()).accept?.pressed === "true", "aceptar no quedó marcado");
+        await p.clickText("Aceptado · Quitar");
+        await p.wait(200);
+        await shotAs(p, `${state}-vigente`);
+        // Un commit ajeno al encargo (otra raíz) vuelve histórica la tarjeta; no toca sus unidades, así que deshacer sigue limpio.
+        await rpcBatch([{ op: "insert", node: { id: "u5-ajena", type: "frame", name: "Ajena", x: 0, y: -5600, width: 40, height: 40, children: [] } }]);
+        await rpcBatch([{ op: "delete", id: "u5-ajena" }]);
+        const stale = await until022(p, `(document.querySelector("[data-jav-task-review]")?.textContent ?? "").includes("El documento cambió después")`, 6000);
+        expect(state, stale, `la tarjeta no pasó a histórica: ${(await card()).text}`);
+        const later = await card();
+        expect(state, later.accept?.disabled === true, `aceptar debería desactivarse en histórico: ${JSON.stringify(later.accept)}`);
+        expect(state, later.text.includes("Comparar versión nueva"), "falta la comparación nueva en histórico");
+        await shotAs(p, `${state}-historica`);
+        // El otro tema del chrome, con el botón real de la cabecera.
+        const toggled = await p.eval<boolean>(`(() => { const b = document.querySelector('button[aria-label^="Cambiar a tema"]'); b?.click(); return !!b; })()`);
+        expect(state, toggled, "no encontré el botón de tema");
+        await p.wait(900);
+        await shotAs(p, `${state}-historica-otro-tema`);
+        await p.eval(`document.querySelector('button[aria-label^="Cambiar a tema"]')?.click()`);
+        await p.wait(900);
+      },
+    },
     "agent-checkpoint-done": {
       about: "«Deshacer lo que hizo Nova»: un solo commit, capas de antes en el canvas, aviso «Deshiciste lo que hizo Nova (3 capas)» con «Rehacer» y barra «Deshecho · 3 capas»",
       run: async (p) => {
