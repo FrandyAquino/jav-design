@@ -11,6 +11,7 @@ import {
   captureResultOf,
   captureViewOf,
   createCaptureClient,
+  framesOrTimeout,
   type CapturePush,
   type CaptureTakeEvent,
 } from "../../../src/editor/services/captureClient.ts";
@@ -192,4 +193,35 @@ test("capture:proposalClosed: id de 32 hex y razón del catálogo; lo demás se 
   assert.equal(client.receive({ type: "capture:proposalClosed", id, reason: "<script>" }), false);
   assert.equal(client.receive({ type: "capture:proposalClosed", id: "x", reason: "expired" }), false);
   assert.deepEqual(pushes, [{ type: "proposalClosed", id, reason: "expired" }, { type: "proposalClosed", id, reason: "stale" }, { type: "proposalClosed", id, reason: "canceled" }]);
+});
+
+test("framesOrTimeout: sin fotogramas (Electron los congela) el temporizador ejecuta una sola vez", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const frozen = { request: () => 1, cancel: mock.fn() };
+  const fn = mock.fn();
+  framesOrTimeout(frozen, 50).request(fn);
+  t.mock.timers.tick(49);
+  assert.equal(fn.mock.callCount(), 0);
+  t.mock.timers.tick(1);
+  assert.equal(fn.mock.callCount(), 1);
+  assert.equal(frozen.cancel.mock.callCount(), 1, "se cancela el fotograma pendiente");
+  t.mock.timers.tick(200);
+  assert.equal(fn.mock.callCount(), 1);
+});
+
+test("framesOrTimeout: si llega el fotograma, el temporizador ya no ejecuta; cancel anula ambos", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let pending: (() => void) | null = null;
+  const frames = { request: (f: () => void) => { pending = f; return 7; }, cancel: mock.fn() };
+  const fn = mock.fn();
+  const s = framesOrTimeout(frames, 50);
+  s.request(fn);
+  pending!();
+  t.mock.timers.tick(100);
+  assert.equal(fn.mock.callCount(), 1);
+  const other = mock.fn();
+  const h = s.request(other);
+  s.cancel(h);
+  t.mock.timers.tick(100);
+  assert.equal(other.mock.callCount(), 0);
 });

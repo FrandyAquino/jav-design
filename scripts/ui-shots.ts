@@ -549,6 +549,20 @@ const STATES: Record<string, ShotState> = {
       for (let i = 0; i < 40 && !(await p.eval<boolean>(`!!document.querySelector('[data-web-frame-bar]')`)); i++) await p.wait(100);
       expect("web-frame-bar", await p.eval<boolean>(`!!document.querySelector('[data-web-frame-bar]')`), "falta la barra del frame web");
       expect("web-frame-bar", await p.eval<boolean>(`[...document.querySelectorAll('[data-web-frame-bar] button')].some((b) => b.getAttribute('aria-label')?.startsWith('Convertir en capas'))`), "falta «Convertir en capas»");
+      // Con la web viva hay dos botones más (Historial y Captura), que sin escritorio no salen: se simulan con copias.
+      const overflow = await p.eval<string[]>(`(() => {
+        const bar = document.querySelector('[data-web-frame-bar]'), last = bar.querySelector(':scope > button:last-of-type'), width = bar.style.width;
+        const copies = [0, 1].map(() => bar.insertBefore(last.cloneNode(true), last));
+        const bad = [];
+        for (let w = 460; w <= 900; w += 4) {
+          bar.style.width = w + "px";
+          const over = Math.ceil(last.getBoundingClientRect().right - (bar.getBoundingClientRect().right - 8));
+          if (over > 0) bad.push(w + " px: +" + over);
+        }
+        copies.forEach((c) => c.remove()); bar.style.width = width;
+        return bad;
+      })()`);
+      expect("web-frame-bar", overflow.length === 0, `los botones se salen de la barra (${overflow.slice(0, 4).join(", ")})`);
     },
   },
   design: {
@@ -593,10 +607,13 @@ const STATES: Record<string, ShotState> = {
     after: async (p) => void (await p.tab("Capas")),
   },
   "panels-closed": {
-    about: "El primer botón de Herramientas oculta ambos paneles y amplía el lienzo",
-    run: async (p) => void (await p.click('.jav-tool-rail button[aria-label="Ocultar paneles"]')),
+    about: "El botón de paneles de la cabecera oculta ambos paneles y amplía el lienzo",
+    run: async (p) => {
+      expect("panels-closed", await p.click('header button[data-panel-toggle="both"][aria-label="Ocultar paneles"]'), "falta el botón de paneles en la cabecera");
+      expect("panels-closed", await p.eval<boolean>(`document.getElementById('editor-panel-left').hidden && document.getElementById('editor-panel-right').hidden`), "los paneles siguen visibles");
+    },
     // La preferencia se guarda: sin esto, los estados siguientes no encontrarían Capas.
-    after: async (p) => void (await p.click('.jav-tool-rail button[aria-label="Mostrar paneles"]')),
+    after: async (p) => void (await p.click('header button[data-panel-toggle="both"][aria-label="Mostrar paneles"]')),
   },
   "context-menu": {
     about: "Clic derecho sobre un frame del canvas: menú de acciones con atajos",
@@ -5682,9 +5699,9 @@ const STATES: Record<string, ShotState> = {
         };
       })()`);
       expect(NAME, bar.shapes === "menu" && bar.drawing === "menu", `grupos de herramientas: ${JSON.stringify(bar)}`);
-      // El primer botón es el de paneles (`canvas/PanelsToggle.tsx`, «Ocultar/Mostrar paneles»); luego los grupos y «Frame web».
-      const [panelsToggle = "", ...tools] = bar.order;
-      expect(NAME, /^(Ocultar|Mostrar) paneles$/.test(panelsToggle ?? "") && tools.join(",") === "Selección,Frame,Formas,Dibujar,Texto,Insertar imagen,Insertar contenido,Navegación,Agentes,Frame web", `orden compacto de la barra: ${bar.order.join(", ")}`);
+      // Los paneles se controlan desde la cabecera (`ui/PanelToggle.tsx`): la barra empieza por los grupos y acaba en «Frame web».
+      const tools = bar.order;
+      expect(NAME, tools.join(",") === "Selección,Frame,Formas,Dibujar,Texto,Insertar imagen,Insertar contenido,Navegación,Agentes,Frame web", `orden compacto de la barra: ${bar.order.join(", ")}`);
       await clickEl(p, `document.querySelector('[role="group"][aria-label="Herramientas"] button[aria-label="Dibujar"]')`);
       expect(NAME, await p.eval<string>(`document.querySelector('[role="menuitemradio"][aria-label="Pluma"]')?.getAttribute('aria-keyshortcuts') ?? ''`) === "P", "el menú conserva Pluma y su atajo P");
       await p.key("Escape", "Escape", 27);

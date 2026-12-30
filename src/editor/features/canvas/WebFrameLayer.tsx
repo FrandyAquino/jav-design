@@ -168,8 +168,8 @@ function WebFrameBar({ node, web, live }: { node: JavNode; web: WebFrame; live: 
   }, []);
   // Con el frame entero fuera de la vista, la barra no se queda pegada a un borde ni tapa las herramientas.
   const away = vh > 0 && (box.y >= vh || box.y + box.h <= 0 || box.x >= vw || box.x + box.w <= 0);
-  // Ventana de navegador: la barra mide lo que el frame (con un mínimo para que quepan los controles) y se apoya en él.
-  const barWidth = Math.max(box.w, 420);
+  // Ventana de navegador: la barra mide lo que el frame (con un mínimo para que quepan los controles, también con la web viva) y se apoya en él.
+  const barWidth = Math.max(box.w, 500);
   const navDisabled = !nativeLive || exiting;
 
   return (
@@ -184,7 +184,7 @@ function WebFrameBar({ node, web, live }: { node: JavNode; web: WebFrame; live: 
       className={`@container absolute z-20 flex max-w-[calc(100%-16px)] items-center gap-1 rounded-t-[10px] border border-b-0 px-2 shadow-[0_-6px_20px_-8px_rgb(0_0_0/0.45)] ${live ? "border-accent/70 bg-panel" : "border-line bg-panel"}`}
       style={{ width: barWidth, height: BAR_H, left: `max(8px, min(${box.x}px, 100% - ${width + 8}px))`, top: `max(6px, min(${box.y - BAR_H}px, 100% - ${BAR_H + 4}px))`, visibility: away ? "hidden" : undefined }}
     >
-      <span aria-hidden className="mr-1 hidden shrink-0 items-center gap-1.5 @[520px]:flex">
+      <span aria-hidden className="mr-1 hidden shrink-0 items-center gap-1.5 @[560px]:flex">
         <span className="size-2.5 rounded-full bg-[#ff5f57]" /><span className="size-2.5 rounded-full bg-[#febc2e]" /><span className="size-2.5 rounded-full bg-[#28c840]" />
       </span>
       <BarButton label="Atrás" disabled={navDisabled || !capture.canBack} onClick={() => navigateCapture("back")}><ArrowLeft size={14} aria-hidden /></BarButton>
@@ -192,7 +192,7 @@ function WebFrameBar({ node, web, live }: { node: JavNode; web: WebFrame; live: 
       <BarButton label={nativeLive ? "Recargar" : "Abrir la web"} disabled={exiting || (!nativeLive && !connected)} onClick={() => (nativeLive ? navigateCapture("reload") : startWebLive(node.id))}>
         {loading ? <Loader2 size={14} aria-hidden className="animate-spin motion-reduce:animate-none" /> : <RotateCw size={14} aria-hidden />}
       </BarButton>
-      <label className="relative flex h-7 min-w-[120px] flex-1 items-center gap-1.5 rounded-full bg-canvas/70 px-3 ring-1 ring-line/60 focus-within:ring-accent/70">
+      <label className="relative flex h-7 min-w-[80px] flex-1 items-center gap-1.5 rounded-full bg-canvas/70 px-3 ring-1 ring-line/60 focus-within:ring-accent/70">
         <Globe size={13} aria-hidden className="shrink-0 text-muted" />
         <span className="sr-only">{nativeLive ? "Dirección o búsqueda" : "Dirección"}</span>
         <input
@@ -215,7 +215,7 @@ function WebFrameBar({ node, web, live }: { node: JavNode; web: WebFrame; live: 
         />
       </label>
       {nativeLive && <HistoryMenu s={capture} />}
-      <div role="radiogroup" aria-label="Dispositivo" className="hidden items-center @[600px]:flex">
+      <div role="radiogroup" aria-label="Dispositivo" className="flex shrink-0 items-center">
         {(Object.keys(DEVICE_ICONS) as WebDevice[]).map((d) => {
           const Icon = DEVICE_ICONS[d];
           return (
@@ -231,6 +231,7 @@ function WebFrameBar({ node, web, live }: { node: JavNode; web: WebFrame; live: 
         label={exiting ? "Guardando la imagen…" : live ? "Volver a editar (Esc)" : "Interactuar con la web (doble clic)"}
         text={exiting ? "Guardando…" : live ? "Editar" : "Interactuar"}
         primary={!live}
+        pressed={!!live}
         disabled={exiting || (!live && !connected)}
         onClick={() => (live ? exitWebLive() : startWebLive(node.id))}
       >
@@ -274,12 +275,13 @@ function BarButton({ label, onClick, disabled, pressed, role, checked, children 
 }
 
 /** Botón con icono y texto (el texto solo si la barra tiene sitio). */
-function TextButton({ label, text, onClick, disabled, primary, children }: { label: string; text: string; onClick: () => void; disabled?: boolean; primary?: boolean; children: ReactNode }) {
+function TextButton({ label, text, onClick, disabled, primary, pressed, children }: { label: string; text: string; onClick: () => void; disabled?: boolean; primary?: boolean; pressed?: boolean; children: ReactNode }) {
   return (
     <button
       type="button"
       aria-label={label}
       data-tip={label}
+      aria-pressed={pressed}
       aria-disabled={disabled || undefined}
       onClick={() => { if (!disabled) onClick(); }}
       className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-1.5 text-[12px] font-medium transition-colors duration-150 @[720px]:px-2.5 motion-reduce:transition-none ${
@@ -541,24 +543,29 @@ function NativeLive({ node, web, live, viewportRef }: { node: JavNode; web: WebF
   const blocked = !!message;
   useEffect(() => {
     let frame = 0;
-    // Lo que tapa la vista (menús, diálogos, chrome) se vuelve a medir solo cuando cambia el DOM o cada 250 ms, no
-    // en cada fotograma: recorrer el documento entero 60 veces por segundo hacía lento el paneo con la web viva.
-    let covers: Box[] = [];
+    // Lo que puede tapar la vista (menús, diálogos, chrome, pines de comentario) se vuelve a buscar solo cuando cambia
+    // el DOM o cada 250 ms: recorrer el documento 60 veces por segundo hacía lento el paneo. Sus cajas sí se miden en
+    // cada fotograma, porque algunos (pines) se mueven con la cámara sin cambiar el DOM observado.
+    let coverEls: HTMLElement[] = [];
     let dirty = true;
     let measuredAt = 0;
     const observer = new MutationObserver(() => { dirty = true; });
     observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["role", "class", "hidden", "aria-modal", "open", "data-state"] });
     const markDirty = () => { dirty = true; };
     window.addEventListener("resize", markDirty);
-    const tick = (now: number) => {
-      frame = requestAnimationFrame(tick);
+    const measure = (now: number) => {
       const vp = viewportRef.current;
       if (!vp || blocked || !ownsCaptureCanvas(token.current)) { publishCaptureViewRect(HIDDEN_VIEW_RECT); return; }
       const presenting = !!last.current.presenting;
       if (dirty || now - measuredAt > 250) {
-        covers = coverBoxes(`${VIEW_OVERLAY_SELECTOR}, ${presenting ? PRESENT_BAR_SELECTOR : CANVAS_CHROME}`);
+        coverEls = [...document.querySelectorAll<HTMLElement>(`${VIEW_OVERLAY_SELECTOR}, ${presenting ? PRESENT_BAR_SELECTOR : CANVAS_CHROME}`)];
         dirty = false;
         measuredAt = now;
+      }
+      const covers: Box[] = [];
+      for (const el of coverEls) {
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) covers.push(toBox(r));
       }
       const { node: n, web: w } = frameRef.current;
       let rect: Box;
@@ -588,9 +595,16 @@ function NativeLive({ node, web, live, viewportRef }: { node: JavNode; web: WebF
       setHidden((h) => (h === why ? h : why));
       publishCaptureViewRect(rect);
     };
+    // Con la vista nativa encima, Electron puede frenar los fotogramas del editor: la cámara y un temporizador
+    // también vuelven a medir, o la vista se quedaría con el tamaño de antes tras un zoom.
+    const tick = (now: number) => { frame = requestAnimationFrame(tick); measure(now); };
+    const offCamera = useEditor.subscribe((st, prev) => { if (st.camera !== prev.camera) measure(performance.now()); });
+    const timer = setInterval(() => measure(performance.now()), 100);
     tick(performance.now());
     return () => {
       cancelAnimationFrame(frame);
+      offCamera();
+      clearInterval(timer);
       observer.disconnect();
       window.removeEventListener("resize", markDirty);
       publishCaptureViewRect(HIDDEN_VIEW_RECT);

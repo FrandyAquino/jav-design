@@ -64,7 +64,7 @@ try {
   await s.open();
   await click(s, '[data-page-id="screens"]');
   await click(s, '[data-layer-id="card"]');
-  await js(s, `[...document.querySelectorAll('[role="tab"]')].find(t => t.textContent.trim() === 'Dev')?.click()`);
+  await js(s, `(() => { const tabs = () => [...document.querySelectorAll('[role="tab"]')]; tabs().find(t => t.textContent.trim() === 'Código')?.click(); return new Promise(r => requestAnimationFrame(() => { tabs().find(t => t.textContent.trim() === 'Dev')?.click(); r(!!document.getElementById('inspector-tab-dev')); })); })()`);
   await click(s, "[data-jav-handoff-pick]");
   await until(() => s.page.evaluate<boolean>(`!!document.querySelector('[data-jav-handoff-flow] ol')`), 15_000);
   await expectTone(s, "implementation", "waiting", "sin contexto: espera implementación, sin éxito genérico");

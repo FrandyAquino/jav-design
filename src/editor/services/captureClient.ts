@@ -412,12 +412,41 @@ export function animationFrames(): FrameScheduler {
 }
 
 /**
+ * Fotograma o, si no llega, un temporizador corto: lo primero que ocurra. Con la vista nativa encima (y con el foco en
+ * la página) Electron puede congelar los fotogramas del editor; solo con `requestAnimationFrame` el rectángulo se
+ * quedaba pendiente y la vista no seguía el zoom del lienzo.
+ */
+export function framesOrTimeout(frames: FrameScheduler = animationFrames(), ms = 50): FrameScheduler {
+  return {
+    request(fn) {
+      let done = false;
+      const handle: { frame?: unknown; timer?: ReturnType<typeof setTimeout> } = {};
+      const run = () => {
+        if (done) return;
+        done = true;
+        if (handle.frame !== undefined) frames.cancel(handle.frame);
+        clearTimeout(handle.timer);
+        fn();
+      };
+      handle.timer = setTimeout(run, ms);
+      handle.frame = frames.request(run);
+      return handle;
+    },
+    cancel(h) {
+      const handle = h as { frame?: unknown; timer?: ReturnType<typeof setTimeout> };
+      if (handle.frame !== undefined) frames.cancel(handle.frame);
+      clearTimeout(handle.timer);
+    },
+  };
+}
+
+/**
  * Publicador de `capture:viewRect` (D13): guarda el último rectángulo y lo manda **como mucho una vez por
  * fotograma**, desde el propio fotograma, y solo si cambió respecto al último enviado. Mientras `enabled()` es false
  * (sin vista integrada) no se programa nada, pero el último rectángulo se conserva: `resend()` lo vuelve a mandar en
  * el próximo fotograma (al aparecer la vista o tras reconectar, cuando el escritorio no sabe dónde está).
  */
-export function createViewRectPublisher(send: (rect: CaptureViewRect) => boolean, enabled: () => boolean, frames: FrameScheduler = animationFrames()) {
+export function createViewRectPublisher(send: (rect: CaptureViewRect) => boolean, enabled: () => boolean, frames: FrameScheduler = framesOrTimeout()) {
   let latest: CaptureViewRect | null = null;
   let sent: CaptureViewRect | null = null;
   let frame: unknown = null;
