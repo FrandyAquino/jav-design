@@ -25,6 +25,8 @@ import { fixture } from "./design-handoff/fixture.ts";
 import { openProjectBrowser, prepareProject, type Context } from "./design-handoff/project.ts";
 import { assertSafePorts } from "./safePorts.ts";
 
+// Esta prueba actúa como una sola ejecución de la utilidad local: misma correlación para referencias y recibos.
+const HARNESS_RUN = "33333333-3333-4333-8333-333333333333";
 const ports = { jav: 4940, editor: 4941, chrome: 4942, project: 4943 };
 assertSafePorts(ports);
 for (const port of Object.values(ports)) {
@@ -125,7 +127,7 @@ async function run(editor: Session, app: NonNullable<typeof browser>) {
     return result;
   });
   const reference = async ({ contextId, frameId }: Context, viewportWidth: number) => {
-    const result = await reader.call("getDesignContext", { contextId, viewportWidth, reference: true }) as {
+    const result = await reader.call("getDesignContext", { contextId, viewportWidth, reference: true, run: HARNESS_RUN }) as {
       image: string; reference: DesignReference;
     };
     const ref = result.reference;
@@ -161,7 +163,7 @@ async function run(editor: Session, app: NonNullable<typeof browser>) {
 
   // U3: el recibo sale del veredicto real de `compareDesign` con el mismo resumen y canal firmado que usa la CLI.
   const submit = async (name: string, ref: Awaited<ReturnType<typeof reference>>, verdict: Awaited<ReturnType<typeof check>>) => {
-    const result = await reader.call("getDesignContext", { contextId: ref.ref.contextId, receipt: receiptOf(verdict, sha256(ref.image)) });
+    const result = await reader.call("getDesignContext", { contextId: ref.ref.contextId, run: HARNESS_RUN, receipt: receiptOf(verdict, sha256(ref.image)) });
     report.receipts.push({ name, status: verdict.status, result });
     return result as { status: string; receiptId: string };
   };

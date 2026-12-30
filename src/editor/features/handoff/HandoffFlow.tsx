@@ -116,7 +116,7 @@ export default function HandoffFlow({ frame }: { frame: JavNode }) {
         </ul>
       </div> : null}
       {current && <p className="text-[11px] text-[var(--shell-muted)]">
-        {STATUS_LABEL[current.status]} a {current.viewportWidth} px
+        {STATUS_LABEL[current.status]} a {current.viewportWidth} px · {current.consumer}
         {current.score !== undefined && ` · ${scoreLabel(current.score)} % dentro de tolerancia`}
         {current.regions && ` · ${current.regions.failed} de ${current.regions.checked} capas fallan`}
         {' · informe '}<span className="font-mono">{current.artifact.slice(0, 12)}</span>

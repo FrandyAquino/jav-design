@@ -86,7 +86,17 @@ Se contrastan las regiones medidas del diseño, hasta 40 en dos niveles, además
 
 ## Recibos de comparación
 
-Tras `compare`, la CLI envía un resumen por el mismo canal autorizado (`getDesignContext` con `receipt`, solo con el perfil local `cli`). El catálogo MCP administrado mantiene sus dos lecturas. El servidor exige el mismo consumidor que obtuvo el contexto, consentimiento vigente y una referencia servida en ese contexto: la huella del PNG y el ancho deben coincidir. También revalida documento, frame, revisión, ventana y caducidad. Conocer el `contextId` no basta. Si Jav rechaza el recibo, la salida incluye `receipt.status: "rejected"` y el informe local sigue siendo válido.
+Tras `compare`, la CLI envía un resumen por el mismo canal autorizado (`getDesignContext` con `receipt`, solo con el perfil local `cli`). El catálogo MCP administrado mantiene sus dos lecturas.
+
+**Identidad del consumidor.** El router toma la ruta (`client`, `scope`, `launcher`) de la prueba firmada del perfil administrado y la entrega como símbolo `DESIGN_CONSUMER`. Ningún parámetro ni etiqueta puede fijarla. El contexto guarda esa ruta como dueño inmutable al crearse.
+- Las continuaciones (`check`, `cursor`) exigen la misma ruta exacta. Otro cliente, otro alcance u otro lanzador reciben «contexto cambió». Esto vale aunque conozcan el `contextId`.
+- La CLI firmada (`cli:user`) solo puede hacer sus operaciones locales sobre el contexto de otro dueño. Para la referencia, la persona autoriza en Jav el contexto, el documento, el frame y la revisión, y el diálogo nombra al dueño.
+- Cada `jav handoff` genera un `run` aleatorio. El servidor anota qué ejecución recibió cada referencia (huella y ancho; hasta 8 por contexto, descartadas al caducar). Un recibo solo vale con el mismo `run`. El `run` es una correlación protegida por la misma firma; no concede autoridad por sí solo.
+- El recibo guarda `consumer` como `cliente:alcance` acotado, nunca el lanzador ni secretos.
+
+Límite de confianza: se autentica la ruta configurada dentro del perfil privado 0600 actual. Cualquier proceso del mismo usuario con acceso a ese perfil puede firmar; no hay atestación del proceso del sistema operativo.
+
+Compatibilidad: un MCP directo sin firma sigue leyendo y la CLI sigue usando sus contextos para `reference`, `assets` y `adapt`. Sin embargo, esos contextos no tienen dueño autenticado, así que no registran recibos. Jav lo explica y el panel los marca como no atribuibles. Además, revalida documento, frame, revisión, ventana y caducidad. Si Jav rechaza el recibo, la salida incluye `receipt.status: "rejected"` y el informe local sigue siendo válido.
 
 | Campo | Límite |
 |---|---|

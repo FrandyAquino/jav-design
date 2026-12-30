@@ -5,7 +5,7 @@ import { mkdtemp, readFile, readdir, realpath, rm, stat } from "node:fs/promises
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
-import { createDesignContext, DESIGN_ABORT, DESIGN_CLI } from "../../../src/server/api/designContext.ts";
+import { createDesignContext, DESIGN_ABORT, DESIGN_CLI, DESIGN_CONSUMER } from "../../../src/server/api/designContext.ts";
 import { createGuards } from "../../../src/server/api/guards.ts";
 import { createDocLocks } from "../../../src/server/api/docLocks.ts";
 import { createRpc, type EditorBridge } from "../../../src/server/api/rpc.ts";
@@ -45,6 +45,12 @@ function png(width: number, height: number) {
 const IMAGE = png(40, 20).toString("base64");
 const REF_SHA = createHash("sha256").update(Buffer.from(IMAGE, "base64")).digest("hex");
 const ACTUAL = "b".repeat(64);
+// Rutas autenticadas como las entrega el router desde la prueba firmada (aquí inyectadas directamente).
+const A = { client: "codex", scope: "user", launcher: "lanzador-1" };
+const B = { client: "claude", scope: "user", launcher: "lanzador-1" };
+const A2 = { client: "codex", scope: "user", launcher: "lanzador-2" };
+const CLI = { client: "cli", scope: "user", launcher: "" };
+const RUN = "11111111-1111-4111-8111-111111111111";
 
 async function setup(t: { after: (fn: () => Promise<void>) => void }) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), "jav-receipts-")));
@@ -85,7 +91,7 @@ async function setup(t: { after: (fn: () => Promise<void>) => void }) {
     await messages(ws, { ref: "r", docId: store.active, frameId: "card", ...msg });
     return replies.pop() as { ok: boolean; error?: string; result?: HandoffStatus };
   };
-  const cli = (p: Record<string, unknown>) => get({ ...p, [DESIGN_CLI]: true });
+  const cli = (p: Record<string, unknown>) => get({ run: RUN, ...p, [DESIGN_CLI]: true, [DESIGN_CONSUMER]: CLI });
   const receipt = (extra: Record<string, unknown> = {}) => ({
     status: "match", viewportWidth: 40, referenceSha256: REF_SHA, actualSha256: ACTUAL, score: 100, pixels: 800, different: 0,
     regions: { checked: 3, failed: 0 }, overflow: false, clipped: false, ...extra,
@@ -98,14 +104,15 @@ async function setup(t: { after: (fn: () => Promise<void>) => void }) {
   };
 }
 
-async function context(s: Awaited<ReturnType<typeof setup>>) {
-  return ((await s.get({ id: "card", capture: false })) as { contextId: string }).contextId;
+async function context(s: Awaited<ReturnType<typeof setup>>, route: typeof A | null = A) {
+  return ((await s.get({ id: "card", capture: false, ...(route && { [DESIGN_CONSUMER]: route }) })) as { contextId: string }).contextId;
 }
 
 test("recibo: solo la utilidad local con referencia autorizada registra una comparación", async (t) => {
   const s = await setup(t);
   const contextId = await context(s);
-  await assert.rejects(s.get({ contextId, receipt: s.receipt() }), /utilidad de exportación local/);
+  await assert.rejects(s.get({ contextId, receipt: s.receipt() }), /contexto cambió|utilidad de exportación local/);
+  await assert.rejects(s.get({ contextId, receipt: s.receipt(), [DESIGN_CONSUMER]: A }), /utilidad de exportación local/);
   await assert.rejects(s.cli({ contextId: "00000000-0000-4000-8000-000000000000", receipt: s.receipt() }), /contexto/);
   await assert.rejects(s.cli({ contextId, receipt: s.receipt() }), /referencia autorizada/);
   s.setConsent(false);
@@ -176,6 +183,63 @@ test("aceptación: solo el recibo vigente y comparado; un cambio posterior lo vu
   assert.match((await s.editor({ type: "handoff:accept", revision: status.revision, receiptId: unverified.receiptId })).error!, /cambió|no acredita/);
   // Un contexto antiguo tampoco registra recibos nuevos tras el cambio.
   await assert.rejects(s.cli({ contextId, receipt: s.receipt() }), /cambió|caducó/);
+});
+
+test("identidad: solo la misma ruta autenticada continúa el contexto; la CLI firmada, solo sus operaciones", async (t) => {
+  const s = await setup(t);
+  const contextId = await context(s, A);
+  const check = (route: typeof A | undefined) => s.get({ contextId, check: true, ...(route && { [DESIGN_CONSUMER]: route }) });
+  assert.equal(((await check(A)) as { status: string }).status, "current");
+  for (const other of [B, A2, undefined]) await assert.rejects(check(other), /contexto cambió/, JSON.stringify(other));
+  await assert.rejects(s.get({ contextId, check: true, [DESIGN_CONSUMER]: CLI }), /contexto cambió/);
+  // La ruta no se puede declarar como parámetro: el esquema rechaza claves desconocidas.
+  await assert.rejects(s.get({ contextId, check: true, designConsumer: A }), /inválidos/);
+  // Un contexto de B no admite el recibo de una referencia obtenida para el de A.
+  await s.cli({ contextId, reference: true, viewportWidth: 40 });
+  const other = await context(s, B);
+  await assert.rejects(s.cli({ contextId: other, receipt: s.receipt() }), /referencia autorizada/);
+  const saved = (await s.cli({ contextId, receipt: s.receipt() })) as { status: string };
+  assert.equal(saved.status, "recorded");
+  const status = (await s.editor({ type: "handoff:status" })).result!;
+  assert.equal(status.receipts[0]!.consumer, "codex:user");
+  assert.doesNotMatch(JSON.stringify(status), /lanzador/);
+});
+
+test("identidad: el recibo exige la ejecución que obtuvo la referencia y un consentimiento vigente", async (t) => {
+  const s = await setup(t);
+  const contextId = await context(s);
+  await s.cli({ contextId, reference: true, viewportWidth: 40 });
+  await assert.rejects(s.cli({ contextId, run: "22222222-2222-4222-8222-222222222222", receipt: s.receipt() }), /ejecución/);
+  const legacy = await context(s);
+  await s.get({ contextId: legacy, reference: true, viewportWidth: 40, [DESIGN_CLI]: true, [DESIGN_CONSUMER]: CLI });
+  await assert.rejects(s.get({ contextId: legacy, receipt: s.receipt(), [DESIGN_CLI]: true, [DESIGN_CONSUMER]: CLI }), /ejecución/);
+  s.advance(16 * 60_000);
+  await assert.rejects(s.cli({ contextId, receipt: s.receipt() }), /cambió o caducó/);
+});
+
+test("compatibilidad: un contexto sin firma se sigue leyendo y usando por la CLI, pero no registra recibos", async (t) => {
+  const s = await setup(t);
+  const contextId = await context(s, null);
+  assert.equal(((await s.get({ contextId, check: true })) as { status: string }).status, "current");
+  const ref = (await s.cli({ contextId, reference: true, viewportWidth: 40 })) as { reference: { contextId: string } };
+  assert.equal(ref.reference.contextId, contextId);
+  await assert.rejects(s.cli({ contextId, receipt: s.receipt() }), /no tiene un consumidor autenticado/);
+  const status = (await s.editor({ type: "handoff:status" })).result!;
+  assert.equal(status.contexts[0]!.consumer, null);
+  assert.equal(status.receipts.length, 0);
+});
+
+test("autoridad: ni el MCP ni el chat registran o aceptan", async (t) => {
+  const s = await setup(t);
+  const contextId = await context(s);
+  await s.cli({ contextId, reference: true, viewportWidth: 40 });
+  // Ruta administrada del modelo sin la utilidad local, y la misma ruta marcada como CLI sin serlo.
+  await assert.rejects(s.get({ contextId, run: RUN, receipt: s.receipt(), [DESIGN_CONSUMER]: A }), /utilidad de exportación local/);
+  await assert.rejects(s.get({ contextId, run: RUN, receipt: s.receipt(), [DESIGN_CLI]: true, [DESIGN_CONSUMER]: A }), /utilidad de exportación local/);
+  await assert.rejects(s.get({ contextId, run: RUN, receipt: s.receipt(), agent: "Chat", [DESIGN_CLI]: true, [DESIGN_CONSUMER]: CLI }), /contexto|local/);
+  // Aceptar no existe en el RPC ni en el contexto de diseño.
+  assert.equal(Object.keys(s.rpc).some((k) => /accept|handoff/i.test(k)), false);
+  await assert.rejects(s.cli({ contextId, accept: true }), /inválidos/);
 });
 
 test("recibo: el servidor no confía en el estado declarado", async (t) => {

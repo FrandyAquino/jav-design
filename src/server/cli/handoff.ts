@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { z } from "zod";
 import { createMcpClient, mcpDirectory, mcpProfile } from "../mcpInstance.ts";
@@ -89,8 +90,11 @@ async function execute(argv: readonly string[], signal: AbortSignal) {
   ) {
     throw new CliError("usage", "Revisa jav handoff --help y el ancho en píxeles CSS.");
   }
+  // Correlación de esta ejecución: el recibo solo vale para la referencia que obtuvo este mismo proceso.
+  const run = randomUUID();
   const { reference, image } = (await reader.call("getDesignContext", {
     contextId,
+    run,
     reference: true,
     viewportWidth: Number(arg),
   })) as { reference: DesignReference; image: string };
@@ -105,7 +109,7 @@ async function execute(argv: readonly string[], signal: AbortSignal) {
   });
   signal.throwIfAborted();
   // El recibo se registra por el mismo canal autorizado; si Jav lo rechaza, el informe local sigue siendo válido.
-  const receipt = await reader.call("getDesignContext", { contextId, receipt: receiptOf(report, sha256(referencePng)) })
+  const receipt = await reader.call("getDesignContext", { contextId, run, receipt: receiptOf(report, sha256(referencePng)) })
     .then((r) => ({ status: "recorded" as const, id: (r as { receiptId?: string }).receiptId }))
     .catch((error: unknown) => ({ status: "rejected" as const, error: error instanceof Error ? error.message.slice(0, 200) : "Jav no registró la comparación." }));
   return { ...report, receipt };

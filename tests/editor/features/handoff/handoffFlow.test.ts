@@ -6,7 +6,7 @@ import type { JavDocument } from '../../../../src/core/model/types.ts';
 
 const receipt = (extra: Partial<HandoffReceipt & { current: boolean }> = {}): HandoffReceipt & { current: boolean } => ({
   version: 1, id: '00000000-0000-4000-8000-000000000001', contextId: '00000000-0000-4000-8000-000000000002', docId: 'd', frameId: 'f',
-  revision: 'e-2', consumer: 'external', check: 'visual', status: 'match', viewportWidth: 820, artifact: 'a'.repeat(64), at: 1, current: true, ...extra,
+  revision: 'e-2', consumer: 'codex:user', check: 'visual', status: 'match', viewportWidth: 820, artifact: 'a'.repeat(64), at: 1, current: true, ...extra,
 });
 const base = (extra: Partial<HandoffStatus> = {}): HandoffStatus => ({ docId: 'd', frameId: 'f', revision: 'e-2', contexts: [], receipts: [], ...extra });
 
@@ -18,13 +18,14 @@ test('recorrido: sin contexto ni recibo espera, sin éxito genérico', () => {
 });
 
 test('recorrido: contexto capturado no implica implementación ni comparación', () => {
-  const model = flowModel(base({ contexts: [{ format: 'react', revision: 'e-2', expires: 10_000, referenceGranted: false }] }), 0);
+  const model = flowModel(base({ contexts: [{ format: 'react', revision: 'e-2', expires: 10_000, referenceGranted: false, consumer: 'codex:user' }] }), 0);
   assert.equal(model.steps[0]!.tone, 'done');
   assert.equal(model.steps[1]!.tone, 'waiting');
   assert.equal(model.steps[2]!.tone, 'waiting');
   // Caducado u otra revisión: histórico.
   assert.equal(flowModel(base({ contexts: [{ format: 'react', revision: 'e-2', expires: 10 }] as never }), 20).steps[0]!.tone, 'historical');
-  assert.equal(flowModel(base({ contexts: [{ format: 'react', revision: 'e-1', expires: 10_000, referenceGranted: true }] }), 0).steps[0]!.tone, 'historical');
+  assert.equal(flowModel(base({ contexts: [{ format: 'react', revision: 'e-1', expires: 10_000, referenceGranted: true, consumer: 'codex:user' }] }), 0).steps[0]!.tone, 'historical');
+  assert.equal(flowModel(base({ contexts: [{ format: 'react', revision: 'e-2', expires: 10_000, referenceGranted: false, consumer: null }] }), 0).steps[0]!.tone, 'warning');
 });
 
 test('recorrido: solo un recibo vigente y completo se puede aceptar; el comportamiento nunca se da por comprobado', () => {

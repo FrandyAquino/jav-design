@@ -48,8 +48,8 @@ export const ReceiptSchema = z.strictObject({
   docId: z.string().min(1).max(256),
   frameId: nodeId,
   revision: z.string().regex(/^[a-z0-9-]{1,64}$/),
-  /** Consumidor que obtuvo el contexto. Hoy solo el cliente externo autorizado. */
-  consumer: z.literal("external"),
+  /** Ruta autenticada (cliente:alcance del perfil administrado) que obtuvo el contexto. Etiqueta, no autoridad. */
+  consumer: z.string().regex(/^[a-z0-9-]{1,32}:[\w.-]{1,128}$/),
   check: z.literal("visual"),
   status: z.enum(RECEIPT_STATUSES),
   viewportWidth: z.int().min(1).max(4000),
@@ -96,6 +96,8 @@ export interface ContextSummary {
   revision: string;
   expires: number;
   referenceGranted: boolean;
+  /** Consumidor autenticado (`cliente:alcance`); `null` si el contexto no es atribuible y no admite recibos. */
+  consumer: string | null;
 }
 
 /** Proyección para el editor (WS `handoff:status`). `current` se calcula contra la revisión vigente. */

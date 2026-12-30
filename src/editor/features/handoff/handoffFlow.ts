@@ -64,8 +64,11 @@ export function flowModel(status: HandoffStatus, now: number): FlowModel {
   const live = status.contexts.filter((c) => c.revision === status.revision && c.expires > now);
   const current = status.receipts.find((r) => r.current);
   const history = status.receipts.filter((r) => !r.current);
-  const context: FlowStep = live.length
-    ? { key: 'context', title: 'Contexto capturado', tone: 'done', detail: `Formato ${live[0]!.format}${live.some((c) => c.referenceGranted) ? ' · referencia autorizada' : ''} · vence a las ${new Date(Math.max(...live.map((c) => c.expires))).toLocaleTimeString('es')}.` }
+  const attributable = live.filter((c) => c.consumer);
+  const context: FlowStep = live.length && !attributable.length
+    ? { key: 'context', title: 'Contexto capturado', tone: 'warning', detail: 'El contexto procede de un cliente sin conexión administrada y no admite comparaciones. Vuelve a leer el frame desde un cliente MCP administrado.' }
+    : live.length
+    ? { key: 'context', title: 'Contexto capturado', tone: 'done', detail: `${attributable[0]!.consumer} · formato ${attributable[0]!.format}${attributable.some((c) => c.referenceGranted) ? ' · referencia autorizada' : ''} · vence a las ${new Date(Math.max(...live.map((c) => c.expires))).toLocaleTimeString('es')}.` }
     : status.contexts.length
       ? { key: 'context', title: 'Contexto capturado', tone: 'historical', detail: 'El contexto es de otra revisión o caducó. Pide al cliente externo que vuelva a leer el frame.' }
       : { key: 'context', title: 'Contexto capturado', tone: 'waiting', detail: 'Pendiente. El cliente externo lee el frame con jav_get_design_context.' };
