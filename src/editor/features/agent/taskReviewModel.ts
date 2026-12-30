@@ -141,9 +141,10 @@ export function reviewModel(thread: ChatThread, cp: CheckpointInfo, ctx: ReviewC
  * es histórica (el documento cambió, se deshizo o se reinició): se muestra como anulada y solo se puede retirar.
  */
 export type AcceptanceView = "none" | "accepted" | "invalidated";
-export function acceptanceView(stored: boolean, m: Pick<TaskReviewModel, "historical" | "canAccept">): AcceptanceView {
+export function acceptanceView(stored: string | null, freshness: string, m: Pick<TaskReviewModel, "historical" | "canAccept">): AcceptanceView {
   if (!stored) return "none";
-  return m.historical ? "invalidated" : "accepted";
+  // La aceptación guarda la clave del resumen que se aceptó: cualquier commit posterior (o un valor antiguo) la anula.
+  return m.historical || stored !== freshness ? "invalidated" : "accepted";
 }
 
 /**
@@ -151,3 +152,43 @@ export function acceptanceView(stored: boolean, m: Pick<TaskReviewModel, "histor
  * el botón abre el historial de versiones guardadas del documento y lo dice, sin prometer un antes/después del encargo.
  */
 export const COMPARISON_NOTE = "No hay comparación antes/después de este encargo: el historial compara versiones guardadas del documento.";
+
+/**
+ * Identidad de frescura del resumen de un encargo. Incluye la revisión sincronizada del documento del encargo cuando
+ * está abierto: cualquier commit (también del mismo agente o de filas distintas con recuentos iguales) cambia la
+ * clave. Con otro documento abierto quedan el estado del punto y la interferencia que difunde el servidor.
+ */
+export function reviewFreshnessKey(thread: Pick<ChatThread, "id" | "status">, cp: CheckpointInfo, ctx: { docId: string; revision: number | null }): string {
+  const r = cp.review;
+  return JSON.stringify([
+    thread.id, thread.status, cp.id, cp.docId, cp.state, cp.changed, cp.tooBig ?? false,
+    r ? [r.laterCommits > 0, r.laterEdits, r.restored ?? false, r.rootsTruncated ?? false, r.global ?? null] : null,
+    ctx.docId === cp.docId ? ctx.revision : null,
+  ]);
+}
+
+/**
+ * Una sola petición en vuelo y solo la última clave cuenta: las claves que llegan mientras tanto se funden en una
+ * petición al terminar, y una respuesta de una clave ya superada se descarta.
+ */
+export function createLatestGate<T>(run: (key: string) => Promise<T>, apply: (key: string, value: T) => void, fail: (key: string, error: unknown) => void) {
+  let wanted: string | null = null;
+  let inFlight: string | null = null;
+  let settled: string | null = null;
+  let disposed = false;
+  const pump = () => {
+    if (disposed || inFlight !== null || wanted === null || wanted === settled) return;
+    const key = wanted;
+    inFlight = key;
+    run(key).then(
+      (value) => { inFlight = null; if (!disposed && key === wanted) { settled = key; apply(key, value); } pump(); },
+      (error: unknown) => { inFlight = null; if (!disposed && key === wanted) { settled = key; fail(key, error); } pump(); },
+    );
+  };
+  return {
+    request(key: string) { wanted = key; pump(); },
+    /** Reintento explícito de la clave actual (tras un error). */
+    retry() { settled = null; pump(); },
+    dispose() { disposed = true; },
+  };
+}

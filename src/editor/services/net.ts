@@ -191,6 +191,8 @@ export function requestCode(operation: "configure" | "run" | "session", body: Re
 }
 export function cancelCode(docId: string, id: string) { send({ type: "code:cancel", docId, id }); }
 let documentRevision: number | null = null;
+/** Revisión sincronizada del documento abierto (null sin snapshot): se asigna antes de publicar el `doc` del store. */
+export const syncedDocumentRevision = (): number | null => documentRevision;
 let awaitingSnapshot = false;
 let snapshotTimer: ReturnType<typeof setTimeout> | undefined;
 

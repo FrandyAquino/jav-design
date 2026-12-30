@@ -1,17 +1,18 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import type { ChatThread, CheckpointInfo } from "../../../core/agents/chat.ts";
 import { locate } from "../../../core/model/tree.ts";
 import { openHistory } from "../../state/history.ts";
+import { syncedDocumentRevision } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { TaskChangeList } from "./TaskChangeList.tsx";
 import { TaskCurrentCapture } from "./TaskCurrentCapture.tsx";
-import { acceptanceKey, acceptanceView, COMPARISON_NOTE, globalText, reviewModel } from "./taskReviewModel.ts";
+import { acceptanceKey, acceptanceView, COMPARISON_NOTE, globalText, reviewFreshnessKey, reviewModel } from "./taskReviewModel.ts";
 
-const readAccepted = (key: string) => {
-  try { return localStorage.getItem(key) === "1"; } catch { return false; }
+const readAccepted = (key: string): string | null => {
+  try { return localStorage.getItem(key); } catch { return null; }
 };
-const writeAccepted = (key: string, value: boolean) => {
-  try { if (value) localStorage.setItem(key, "1"); else localStorage.removeItem(key); } catch { /* almacenamiento no disponible: solo en memoria */ }
+const writeAccepted = (key: string, value: string | null) => {
+  try { if (value) localStorage.setItem(key, value); else localStorage.removeItem(key); } catch { /* almacenamiento no disponible: solo en memoria */ }
 };
 
 const TONE = { current: "text-ok", findings: "text-fg", missing: "text-fg", stale: "text-fg", none: "text-muted" } as const;
@@ -31,6 +32,10 @@ export function TaskReview({ thread, checkpoint, onClose }: { thread: ChatThread
   const key = acceptanceKey(thread.id, checkpoint);
   const [accepted, setAccepted] = useState(() => readAccepted(key));
   const m = reviewModel(thread, checkpoint, { doc, docId });
+  // `doc` cambia de identidad con cada snapshot o delta; la revisión sincronizada ya está asignada en ese momento.
+  const freshness = reviewFreshnessKey(thread, checkpoint, { docId, revision: doc ? syncedDocumentRevision() : null });
+  const [listFresh, setListFresh] = useState(false);
+  const onFresh = useCallback((fresh: boolean) => setListFresh(fresh), []);
 
   const select = (id: string) => {
     const s = useEditor.getState();
@@ -42,14 +47,19 @@ export function TaskReview({ thread, checkpoint, onClose }: { thread: ChatThread
     useEditor.getState().setSelection([id]);
     useEditor.getState().requestFit([id]);
   };
-  const view = acceptanceView(accepted, m);
+  const view = acceptanceView(accepted, freshness, m);
   const otherDoc = docId !== checkpoint.docId;
   const openDocReason = (what: string) => (otherDoc ? `Abre «${checkpoint.docName || "el documento"}» para ${what}` : null);
-  const acceptReason = !m.canAccept && !accepted ? "Solo puedes aceptar un encargo terminado y vigente" : null;
+  const acceptReason = view !== "none" ? null
+    : !m.canAccept ? "Solo puedes aceptar un encargo terminado y vigente"
+    : !listFresh ? "Espera al resumen actualizado del encargo"
+    : null;
   const toggle = () => {
     if (acceptReason) return;
-    writeAccepted(key, !accepted);
-    setAccepted(!accepted);
+    // Aceptar guarda la clave del resumen pintado; quitar (también una aceptación anulada) la borra.
+    const next = view === "none" ? freshness : null;
+    writeAccepted(key, next);
+    setAccepted(next);
   };
 
   return (
@@ -80,7 +90,7 @@ export function TaskReview({ thread, checkpoint, onClose }: { thread: ChatThread
         )}
       </div>
       {globalText(checkpoint) && <p>{globalText(checkpoint)}</p>}
-      <TaskChangeList threadId={thread.id} checkpointId={checkpoint.id} docId={checkpoint.docId} />
+      <TaskChangeList threadId={thread.id} checkpointId={checkpoint.id} docId={checkpoint.docId} freshness={freshness} onFresh={onFresh} />
       <TaskCurrentCapture roots={m.roots.filter((r) => r.state === "present")} disabledReason={openDocReason("capturarla")} />
       <p className={TONE[m.evidence.kind]}>{m.evidence.text}</p>
       {m.interference && <p>{m.interference}</p>}

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ChatThread, CheckpointInfo } from "../../../../src/core/agents/chat.ts";
 import type { JavDocument } from "../../../../src/core/model/types.ts";
-import { acceptanceKey, acceptanceView, globalText, reviewModel } from "../../../../src/editor/features/agent/taskReviewModel.ts";
+import { acceptanceKey, acceptanceView, createLatestGate, globalText, reviewFreshnessKey, reviewModel } from "../../../../src/editor/features/agent/taskReviewModel.ts";
 
 const doc = {
   version: 2, name: "Landing",
@@ -102,12 +102,15 @@ test("clave de aceptación ligada al punto, documento e hilo exactos", () => {
 
 test("la aceptación local se anula cuando el encargo deja de estar vigente", () => {
   const vigente = reviewModel(thread(), cp(), ctx);
-  assert.equal(acceptanceView(false, vigente), "none");
-  assert.equal(acceptanceView(true, vigente), "accepted");
+  assert.equal(acceptanceView(null, "k", vigente), "none");
+  assert.equal(acceptanceView("k", "k", vigente), "accepted");
+  // Aceptada con otro resumen (commit posterior) o valor antiguo «1»: anulada.
+  assert.equal(acceptanceView("k", "k2", vigente), "invalidated");
+  assert.equal(acceptanceView("1", "k", vigente), "invalidated");
   const despues = reviewModel(thread(), cp({ review: { roots: [{ id: "hero" }], laterCommits: 1, laterEdits: later } }), ctx);
-  assert.equal(acceptanceView(true, despues), "invalidated");
-  assert.equal(acceptanceView(true, reviewModel(thread(), cp({ state: "reverted" }), ctx)), "invalidated");
-  assert.equal(acceptanceView(true, reviewModel(thread(), cp({ review: { roots: [], laterCommits: 0, laterEdits: later, restored: true } }), ctx)), "invalidated");
+  assert.equal(acceptanceView("k", "k", despues), "invalidated");
+  assert.equal(acceptanceView("k", "k", reviewModel(thread(), cp({ state: "reverted" }), ctx)), "invalidated");
+  assert.equal(acceptanceView("k", "k", reviewModel(thread(), cp({ review: { roots: [], laterCommits: 0, laterEdits: later, restored: true } }), ctx)), "invalidated");
 });
 
 test("la aceptación es de un encargo exacto: otro punto, hilo o documento no la comparte", () => {
@@ -159,4 +162,38 @@ test("componente anidado: evidencia del catálogo y de la pantalla que lo usa va
   const m = reviewModel(thread({ checkpoints: [c], deliveryVerification: verified(["hero", "pie"]) }), c, ctx);
   assert.equal(m.evidence.kind, "current");
   assert.match(m.evidence.text, /1 raíz afectada por cambios globales/);
+});
+
+test("frescura: cualquier commit del documento del encargo cambia la clave aunque los recuentos no cambien", () => {
+  const t = thread();
+  const a = reviewFreshnessKey(t, cp(), { docId: "d1", revision: 7 });
+  assert.notEqual(a, reviewFreshnessKey(t, cp(), { docId: "d1", revision: 8 }));
+  // Con otro documento abierto la revisión ajena no cuenta, pero sí la interferencia y el estado del punto.
+  assert.equal(reviewFreshnessKey(t, cp(), { docId: "d2", revision: 1 }), reviewFreshnessKey(t, cp(), { docId: "d2", revision: 2 }));
+  assert.notEqual(reviewFreshnessKey(t, cp(), { docId: "d2", revision: 1 }), reviewFreshnessKey(t, cp({ review: { roots: [{ id: "hero" }, { id: "pie" }], laterCommits: 0, laterEdits: { you: 1, sameAgent: 0, other: 0 } } }), { docId: "d2", revision: 1 }));
+  assert.notEqual(a, reviewFreshnessKey(t, cp({ state: "reverted" }), { docId: "d1", revision: 7 }));
+});
+
+test("puerta de la última petición: una sola en vuelo, ráfagas fundidas y respuestas viejas descartadas", async () => {
+  const calls: string[] = [];
+  const resolvers = new Map<string, (v: string) => void>();
+  const applied: string[] = [];
+  const gate = createLatestGate<string>((k) => { calls.push(k); return new Promise((r) => resolvers.set(k, r)); }, (k, v) => applied.push(`${k}=${v}`), () => {});
+  gate.request("k1");
+  gate.request("k2");
+  gate.request("k3");
+  assert.deepEqual(calls, ["k1"]);
+  resolvers.get("k1")!("viejo");
+  await new Promise((r) => setTimeout(r, 0));
+  // k1 se descarta y k2 nunca se pide: solo la última clave.
+  assert.deepEqual(applied, []);
+  assert.deepEqual(calls, ["k1", "k3"]);
+  resolvers.get("k3")!("nuevo");
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(applied, ["k3=nuevo"]);
+  gate.request("k3");
+  assert.deepEqual(calls, ["k1", "k3"]);
+  gate.dispose();
+  gate.request("k4");
+  assert.deepEqual(calls, ["k1", "k3", "k4"].slice(0, 2));
 });
