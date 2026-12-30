@@ -15,7 +15,7 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
@@ -173,7 +173,10 @@ const EXPECTED_FILES = ["html.html", "code.html", "image.png", "image.pdf", "dec
  * la raíz sale del canal del paquete. Devuelve los resultados resumidos.
  */
 async function exportsOf(app: Running) {
-  const docs = await rpc<{ active: string }>(app, "listDocuments");
+  // El documento de ejemplo (tiene frames); el activo puede ser el vacío que se creó antes.
+  const list = await rpc<{ documents: { id: string; name: string }[] }>(app, "listDocuments");
+  const docs = { active: list.documents.find((d) => d.name === "Jav Starter")!.id };
+  await rpc(app, "openDocument", { id: docs.active }).catch(() => {});
   const state = await rpc<{ topLevel: { id: string }[] }>(app, "getState", { docId: docs.active });
   const id = state.topLevel[0]!.id;
   const base: Record<string, string> = { HOME, PATH: process.env.PATH ?? "/usr/bin:/bin", ELECTRON_RUN_AS_NODE: "1", JAV_PORT: String(app.port) };
@@ -280,6 +283,10 @@ try {
   }
   report.agentWorkdirs = { production: existsSync(join(HOME, ".jav-design", "agent")), nightly: existsSync(join(HOME, ".jav-design-nightly", "agent")) };
   report.handoff = { production: handoffOf(prod), nightly: handoffOf(night) };
+  // Cada canal publica su perfil MCP (el que leen `jav handoff` y los clientes administrados) en su carpeta privada.
+  const descriptorPort = (dir: string) => (JSON.parse(readFileSync(join(HOME, dir, "private", "mcp", "instance.json"), "utf8")) as { port: number }).port;
+  report.mcpDescriptors = { production: descriptorPort(".jav-design"), nightly: descriptorPort(".jav-design-nightly") };
+  assert.deepEqual(report.mcpDescriptors, { production: prod.port, nightly: night.port });
   for (const c of ["production", "nightly"] as const) assert.doesNotMatch((report.handoff as Record<string, string>)[c]!, /Abre Jav Design|no es privado|validar/, c);
 
   // Importar una web no alcanza ningún puerto de Jav (ni el propio ni el del otro canal).
