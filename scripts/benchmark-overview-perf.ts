@@ -12,9 +12,9 @@ for (let run = 0; run < runs; run++) {
   const session = await startSession({ docs: { benchmark: benchmarkDocument(10000) }, distDir: arg('dist') });
   try {
     const { page } = session;
-    await session.open();
+    await session.open(visible ? "localStorage.setItem('jav.minimap','1')" : undefined);
     await sleep(1200);
-    if (!visible) await page.evaluate(`document.querySelector('button[aria-label="Ocultar minimapa"]').click()`);
+    // Sin la preferencia `jav.minimap` el minimapa ni se monta: es el caso «off».
     await page.evaluate(`new Promise(resolve => { let steps=0; const tick=()=>{ const world=document.querySelector('[data-jav-world]');
       if(new DOMMatrix(world.style.transform).a>=1 || steps++>60) return resolve(null);
       window.dispatchEvent(new KeyboardEvent('keydown',{key:'=',code:'Equal',ctrlKey:true,metaKey:true,bubbles:true}));requestAnimationFrame(tick); }; tick(); })`);

@@ -216,7 +216,7 @@ try {
   assertSafePorts({ server: session.port, ...(session.debugPort ? { browser: session.debugPort } : {}) });
   // Electron aún puede estar resolviendo loadURL de Inicio: no abortarlo con nuestra navegación de prueba.
   await until(() => session.page.evaluate("document.readyState === 'complete'"), 30_000);
-  await session.open("localStorage.setItem('jav.canvas.snap','0');localStorage.setItem('jav.canvas.pixel','0')");
+  await session.open("localStorage.setItem('jav.canvas.snap','0');localStorage.setItem('jav.canvas.pixel','0');localStorage.setItem('jav.minimap','1')");
   await session.page.send("Emulation.setCPUThrottlingRate", { rate: cpuRate });
   await until(() => session.page.evaluate("!!document.querySelector('[data-jav-label=\"drag-root\"]')"));
   states.initial = await measure();

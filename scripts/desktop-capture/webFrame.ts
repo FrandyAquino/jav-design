@@ -1,7 +1,7 @@
 // Frame web vivo en la app de escritorio real (`check-desktop-capture.ts --web-frame`). Documentos, `userData` y
 // perfil temporales; la web es un fixture local. Comprueba con la vista integrada de verdad: crear no carga nada, la
 // vista se coloca sobre el frame, hace scroll, sigue el zoom del lienzo en los dos sentidos con el ancho del
-// dispositivo, se oculta bajo un menú y bajo un comentario, «Captura» guarda el relleno del frame, la pantalla completa
+// dispositivo, se oculta bajo un menú pero no bajo un comentario, «Captura» guarda el relleno del frame, la pantalla completa
 // deja «Salir» fuera de la vista nativa (rectángulo medido), Esc sale y reabrir no carga nada.
 import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
@@ -159,7 +159,7 @@ export async function checkWebFrame(ctx: WebFrameContext): Promise<Record<string
   check("al cerrar el menú con Esc la vista vuelve sobre el frame y sigue viva", !!back && stillLive, JSON.stringify({ back, stillLive }));
   await shot("4b-menu-cerrado");
 
-  // Un comentario sobre el frame (su botón en el lienzo, `data-jav-chrome`) también oculta la vista; resuelto, vuelve.
+  // El chrome del lienzo (aquí un comentario sobre el frame) ya no apaga la vista viva: solo la ocultan menús y diálogos.
   const fc = (await frameBox())!;
   const camera = await editor.eval<{ x: number; y: number; zoom: number }>(`(() => { const w = document.querySelector('[data-jav-world]'); const v = document.querySelector('[data-jav-viewport]').getBoundingClientRect(); const r = w.getBoundingClientRect(); const z = new DOMMatrix(getComputedStyle(w).transform).a; return { x: r.left - v.left, y: r.top - v.top, zoom: z }; })()`);
   const vp = await editor.eval<{ x: number; y: number }>(`(() => { const v = document.querySelector('[data-jav-viewport]').getBoundingClientRect(); return { x: v.left, y: v.top }; })()`);
@@ -167,18 +167,16 @@ export async function checkWebFrame(ctx: WebFrameContext): Promise<Record<string
   const created = await ctx.rpc<{ comment: { id: string; revision: number; version: string } }>("createComment", { docId: shown.expectedDocId, anchor: { kind: "point", pageId: shown.expectedPageId, ...world }, body: "Revisión del frame web" });
   const pin = await until("botón del comentario sobre el frame", () => editor.eval<{ x: number; y: number; w: number; h: number; chrome: boolean } | null>(
     `(() => { const b = document.querySelector('button[aria-label^="Abrir comentario"]'); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, chrome: b.hasAttribute('data-jav-chrome') }; })()`), 10_000).catch(() => null);
-  const underPin = await until("vista oculta bajo el comentario", async () => {
-    const r = await lastRect();
-    return r && r.w === 0 && r.h === 0 ? r : null;
-  }, 5000).catch(() => null);
+  await new Promise((r) => setTimeout(r, 600));
+  const underPin = await lastRect();
   await shot("4c-comentario");
-  check("un comentario sobre el frame oculta la vista nativa", !!pin?.chrome && !!underPin, JSON.stringify({ pin, frame: fc }));
+  check("un comentario sobre el frame no oculta la vista nativa", !!pin && !!underPin && underPin.w > 0, JSON.stringify({ pin, frame: fc }));
   await ctx.rpc("setCommentResolved", { docId: shown.expectedDocId, id: created.comment.id, expectedRevision: created.comment.revision, expectedVersion: created.comment.version, resolved: true });
   const afterPin = await until("vista de vuelta tras resolver el comentario", async () => {
     const r = await lastRect();
     return r && r.w > 0 ? r : null;
   }, 5000).catch(() => null);
-  check("resuelto el comentario, la vista vuelve sobre el frame", !!afterPin, JSON.stringify(afterPin));
+  check("resuelto el comentario, la vista sigue sobre el frame", !!afterPin, JSON.stringify(afterPin));
 
   // «Captura»: el relleno del frame pasa a ser la imagen de lo visible (y la preferencia del lateral no cambia).
   await click('[data-web-frame-bar] button[aria-label^="Captura"]');

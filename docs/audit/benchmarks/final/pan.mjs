@@ -6,8 +6,8 @@ export {fixture} from './scale.mjs';
 export async function run({page:p,open,report,save}){
   const individual=process.argv.includes('--individual');
   await open(individual
-    ? ()=>{ localStorage.setItem('jav.overviewDetail','off'); localStorage.setItem('jav.camera.qa.page-1',JSON.stringify({zoom:1,x:64,y:64})); }
-    : ()=>localStorage.setItem('jav.camera.qa.page-1',JSON.stringify({zoom:1,x:64,y:64})));
+    ? ()=>{ localStorage.setItem('jav.minimap','1'); localStorage.setItem('jav.overviewDetail','off'); localStorage.setItem('jav.camera.qa.page-1',JSON.stringify({zoom:1,x:64,y:64})); }
+    : ()=>{ localStorage.setItem('jav.minimap','1'); localStorage.setItem('jav.camera.qa.page-1',JSON.stringify({zoom:1,x:64,y:64})); });
   await p.waitForTimeout(180);
   const transform=hidden=>p.locator('[data-jav-world]').evaluate((w,hidden)=>{
     const map=document.querySelector('[aria-label="Minimapa"]');

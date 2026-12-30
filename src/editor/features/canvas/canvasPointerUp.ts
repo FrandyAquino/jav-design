@@ -200,17 +200,18 @@ export function canvasDoubleClick(e: ReactMouseEvent) {
   if (under?.closest("[data-jav-label], [data-jav-ignore]")) return;
   const path = canvasTargetPath(state.doc, null, hitPathsAt(e.clientX, e.clientY));
   if (!path.length) return;
+  // Frame web: un solo doble clic lo vuelve vivo (la web real, en su sitio), también sobre capas que tenga dentro (notas incluidas): no
+  // se entra un nivel antes. Nunca se carga sin este gesto.
+  if (isWebFrameRoot(path[0]!)) {
+    startWebLive(path[0]!);
+    return;
+  }
   const current = state.selection[0];
   // Nota adhesiva elegida: doble clic escribe en su texto y la nota sigue elegida (Esc vuelve a ella).
   const note = current && path.includes(current) ? locate(state.doc, current)?.node : null;
   const noteText = note && isNoteNode(note) ? noteTextOf(note) : undefined;
   if (noteText && !isLocked(state.doc, noteText.id)) {
     state.setEditingText(noteText.id);
-    return;
-  }
-  // Frame web: doble clic lo vuelve vivo (la web real, en su sitio). Nunca se carga sin este gesto.
-  if (path.length === 1 && isWebFrameRoot(path[0]!)) {
-    startWebLive(path[0]!);
     return;
   }
   const inPath = !!current && path.includes(current);
