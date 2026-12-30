@@ -31,7 +31,7 @@ import { onFigmaPasteNotice } from "../state/importFig.ts";
 import { isIdeCanvas } from "../lib/ide.ts";
 import { openNewDocument } from "../state/newDocument.ts";
 import { recordRecentDocument } from "../state/recentDocuments.ts";
-import { isDocumentId } from "../../core/model/documentName.ts";
+import { acceptOpenEditor } from "../state/openEditorRequest.ts";
 
 // Presentar se carga al usarlo: no entra en el bundle inicial (topes de spec 033 · D5).
 const Presenter = lazy(() => import("../features/slides/Presenter.tsx").then((m) => ({ default: m.Presenter })));
@@ -82,15 +82,17 @@ export function App() {
     const state = useEditor.getState();
     if (state.doc && state.docId) recordRecentDocument(state.docId);
   }, []);
+  const lastHomeAt = useRef(0);
   const openHome = useCallback(() => {
+    lastHomeAt.current = Date.now();
     requestedEditor.current = null;
     clearTimeout(navigationTimer.current);
     setView("home");
   }, []);
   useEffect(() => {
     const request = (event: Event) => {
-      const id = (event as CustomEvent<{ docId?: unknown }>).detail?.docId;
-      if (!isDocumentId(id)) return;
+      const id = acceptOpenEditor((event as CustomEvent).detail, lastHomeAt.current);
+      if (!id) return;
       clearTimeout(navigationTimer.current);
       requestedEditor.current = id;
       const state = useEditor.getState();

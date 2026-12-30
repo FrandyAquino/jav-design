@@ -563,6 +563,8 @@ async function createWindow() {
 // ── Acciones del menú ────────────────────────────────────────────────
 
 async function openFiles(paths: string[]) {
+  // Momento en que la persona pidió abrir: si vuelve a Inicio antes de que llegue la orden, su navegación gana.
+  const requestedAt = Date.now();
   for (const path of paths) {
     try {
       // Antes de leer: archivo normal (no enlace ni dispositivo), extensión .jav y tamaño razonable (desktop/files.ts).
@@ -571,7 +573,7 @@ async function openFiles(paths: string[]) {
         content,
         name: basename(path, extname(path)),
       });
-      await revealEditorDocument(id);
+      await revealEditorDocument(id, requestedAt);
       if (dropped.length) {
         void dialog.showMessageBox({
           type: "warning",
@@ -612,9 +614,9 @@ async function newDocument() {
 }
 
 /** An explicit native file action enters its confirmed document, including from Home. */
-async function revealEditorDocument(id: string) {
+async function revealEditorDocument(id: string, requestedAt: number) {
   if (!win || win.isDestroyed()) return;
-  await win.webContents.executeJavaScript(`window.dispatchEvent(new CustomEvent("jav:open-editor", { detail: { docId: ${JSON.stringify(id)} } }))`).catch(() => {});
+  await win.webContents.executeJavaScript(`window.dispatchEvent(new CustomEvent("jav:open-editor", { detail: { docId: ${JSON.stringify(id)}, requestedAt: ${Number(requestedAt)} } }))`).catch(() => {});
 }
 
 /** Deshacer/rehacer: en un campo de texto actúan sobre el texto; si no, sobre el documento. */
