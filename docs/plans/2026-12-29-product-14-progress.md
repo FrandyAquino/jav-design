@@ -274,3 +274,7 @@ U10followup fef77ea8 sesión97767 recogidaexit0:6750/6750, ceroomisiones/fallos/
 U11 ebd0963a891f67224e723df45d1c895379343108 incorpora generacióndeestado privado y ordenúnico lectura/mutación. Autor242focalizadas/36browser×3 corridas/gates; screenshot retiradaajena+refreshfallido inspeccionado. Revisorfresh en curso y suiteexacthead fija `/tmp/jav-product-14-u11-final-*`.
 
 U12 corrección4f2be2b añade semánticaraíces y elimina nombrescomoalt, pero alteró fixturelegacy congelado. Padre devuelve: restaurarfixtureexacto y conservar serializaciónlegacy altvacío sin nombre; unset sigue distinto enmodelo/UI conadvertencia, no decisiónaccesibleverificada. Corrige decisiónanterior delpadre sobre atributoausente para no violar fixtureinmutable; no merge/review hasta nuevohead.
+
+U11 ebd0963 revisor independiente sinbloqueadores en diffcompleto/fixfinal,53focalizadas/typecheck/diffcheck pasan. Padre vio captura de retiradaprivada y browserautor36×3; suite84762 siguefija. PR34 checks1pass3pending, nofusionado.
+
+U10 followup PR35 fusionado concinco checksverdes, reviewestática clara y6750suite exactfef77ea8; mergebd9dfc90. Padre actualizadofastforward, integraciónfinal conU11 pendiente.
