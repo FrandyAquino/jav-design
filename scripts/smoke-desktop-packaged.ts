@@ -254,8 +254,23 @@ try {
   });
   report.argvFirstLaunch = docs1.map((d) => d.name);
   assert.equal(await cdp.eval("!!document.querySelector('[data-jav-home]')"), false, "un archivo explícito entra directamente al editor");
-  await cdp.eval("document.querySelector('[data-jav-home-trigger]').click()");
-  await until("Inicio antes de abrir otro archivo", () => cdp.eval("!!document.querySelector('[data-jav-home]')"));
+  // Orden de eventos alrededor del clic en Inicio: una apertura nativa tardía (`jav:open-editor`) no debe deshacerlo.
+  await cdp.eval(`(() => { const log = window.__javOrder = []; addEventListener("jav:open-editor", (e) => log.push(["jav:open-editor", Math.round(performance.now()), e.detail]), true); })()`);
+  const openedAt = await cdp.eval<number>("Date.now()");
+  await cdp.eval("window.__javOrder.push(['clic Inicio', Math.round(performance.now())]); document.querySelector('[data-jav-home-trigger]').click()");
+  try {
+    await until("Inicio antes de abrir otro archivo", () => cdp.eval("!!document.querySelector('[data-jav-home]')"));
+    // Repetición determinista de la carrera: la misma orden que manda `openFiles` (desktop/main.ts), pedida antes
+    // del clic pero entregada después. La navegación más reciente de la persona gana.
+    const primero = docs1.find((d) => d.name === "Primero")!.id;
+    await cdp.eval(`window.dispatchEvent(new CustomEvent("jav:open-editor", { detail: { docId: ${JSON.stringify(primero)}, requestedAt: ${openedAt} } }))`);
+    await new Promise((r) => setTimeout(r, 1500));
+    assert.equal(await cdp.eval("!!document.querySelector('[data-jav-home]')"), true, "Inicio debe seguir abierto tras una apertura tardía");
+  } catch (error) {
+    console.error("Orden de eventos:", JSON.stringify(await cdp.eval("window.__javOrder")));
+    throw error;
+  }
+  report.homeAfterOpen = await cdp.eval("window.__javOrder");
 
   // 2 · Segunda instancia con otro .jav: sale sola y la primera lo importa (additionalData).
   const again = launch([second]);
