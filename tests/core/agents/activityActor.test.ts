@@ -10,4 +10,3 @@ test("solo el actor tipado `agent` se anuncia como agente; ausente o ajeno es `u
   assert.equal(actorKindOf({}), "unknown");
   assert.equal(actorKindOf({ actor: "toString" }), "unknown");
 });
-
