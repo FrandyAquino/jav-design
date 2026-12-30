@@ -18,6 +18,8 @@ export interface SrcMapper {
   token(name: string, value: string): string;
   /** Familia tipográfica efectiva que se emite. */
   font(family: string): void;
+  /** Familias emitidas hasta ahora: el tema solo incrusta sus caras propias. */
+  emittedFonts(): string[];
 }
 
 let current: SrcMapper | null = null;
@@ -54,3 +56,5 @@ export const mapRejectedSrc = (value: string | undefined, raw: string): string |
   current && layer !== null ? current.rejected(value, raw, layer) : undefined;
 export const mapThemeImage = (name: string, value: string): string => (current ? current.token(name, value) : value);
 export const noteFont = (family: string): void => { if (layer !== null) current?.font(family); };
+/** Con colector, las familias emitidas (el tema solo incrusta esas caras); sin él, `undefined` = todas. */
+export const emittedFontFamilies = (): string[] | undefined => current?.emittedFonts();

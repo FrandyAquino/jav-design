@@ -319,6 +319,7 @@ function collector(doc: JavDocument): { mapper: SrcMapper; result: Collected } {
       return value;
     },
     font(family) { result.fonts.add(family); },
+    emittedFonts() { return [...result.fonts]; },
   };
   return {
     mapper,

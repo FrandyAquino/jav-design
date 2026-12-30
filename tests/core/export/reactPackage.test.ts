@@ -214,6 +214,37 @@ test("validated: a variable used as image and as text keeps its text value and w
   assert.match(textOf(pkg, "README.md"), /\$mixta/);
 });
 
+const FACE = (family: string, data: string, weight = 400) => ({ family, weight, style: "normal" as const, format: "woff2" as const, data });
+
+test("validated: only custom fonts the emitted code uses are embedded; unused font bytes are absent", () => {
+  const doc = blankDocument("Review");
+  doc.fonts = { "f-000000000001": FACE("Acme Sans", "d09GMgAAQUNNRQ=="), "f-000000000002": FACE("Otra Propia", "d09GMgAAT1RSQQ==") } as unknown as JavDocument["fonts"];
+  doc.pages[0]!.children = [{ id: "screen", name: "Screen", type: "frame", width: 100, height: 100, children: [] }];
+  const empty = buildReactPackage(validateDocument(doc), "screen", ID);
+  const emptyTheme = textOf(empty, empty.manifest.theme);
+  assert.ok(!emptyTheme.includes("d09GMgAAQUNNRQ==") && !emptyTheme.includes("@font-face"), "raíz vacía: sin bytes de fuentes");
+  assert.deepEqual(empty.manifest.fonts.embedded, []);
+
+  // Una variante no seleccionada y un override usan las fuentes: su código va en el archivo, así que se incrustan.
+  doc.pages[0]!.children = [
+    { id: "screen", name: "Screen", type: "frame", width: 100, height: 100, children: [
+      { id: "iv", type: "instance", ref: "v-a" },
+      { id: "ov", type: "instance", ref: "card", overrides: { "card-t": { fontFamily: "Otra Propia" } } },
+    ] },
+    { id: "vset", type: "frame", name: "Btn", variantSet: { axes: [{ id: "e", name: "E", values: ["a", "b"] }] }, children: [
+      { id: "v-a", type: "frame", name: "A", reusable: true, variant: { e: "a" }, width: 10, height: 10, children: [{ id: "va-t", type: "text", text: "a" }] },
+      { id: "v-b", type: "frame", name: "B", reusable: true, variant: { e: "b" }, width: 10, height: 10, children: [{ id: "vb-t", type: "text", text: "b", fontFamily: "Acme Sans" }] },
+    ] },
+    { id: "card", type: "frame", name: "Card", reusable: true, width: 10, height: 10, children: [{ id: "card-t", type: "text", text: "c" }] },
+  ] as unknown as JavNode[];
+  const used = buildReactPackage(validateDocument(doc), "screen", ID);
+  const theme = textOf(used, used.manifest.theme);
+  assert.ok(theme.includes("d09GMgAAQUNNRQ==") && theme.includes("d09GMgAAT1RSQQ=="), "las dos caras usadas se incrustan");
+  assert.deepEqual(used.manifest.fonts.embedded, ["Acme Sans", "Otra Propia"]);
+  assert.equal(used.manifest.files.find((f) => f.path === used.manifest.theme)!.bytes, utf8Length(theme), "el manifiesto cuenta el tema entregado");
+  assert.ok(used.bytes > empty.bytes);
+});
+
 const SECRET_URL = "https://usuario:clave@cdn.secreto.example/ruta-privada/a.png?token=SECRETO#frag";
 const LEAKS = ["SECRETO", "ruta-privada", "cdn.secreto.example", "usuario:clave", "./local-privado.png", "attachment:adj", "blob:", "file:"];
 /** Todo lo entregado: archivos de texto, binarios como latin1 y la revisión previa. */

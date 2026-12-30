@@ -1,4 +1,4 @@
-import { mapThemeImage, withSrcLayer } from "../render/srcMapper.ts";
+import { emittedFontFamilies, mapThemeImage, withSrcLayer } from "../render/srcMapper.ts";
 import { tableMarkup } from "./table.ts";
 import { pathTextHtml, PATH_TEXT_COMPONENT } from "./pathText.ts";
 import { projectChart, chartSvg } from "../render/chart.ts";
@@ -394,7 +394,8 @@ export function themeCss(doc: JavDocument): string {
   const google = documentGoogleHref(doc);
   if (google) header += `${header.endsWith(".") ? "" : "."} Fuentes de Google: añade <link rel="stylesheet" href="${google}"> en index.html`;
   // Fuentes propias en `data:` (un @font-face vale en cualquier posición de la hoja).
-  const faces = fontFaceCss(doc);
+  // Paquete React (U1): solo las caras de las familias emitidas; sin colector, todas (el .tsx suelto no cambia).
+  const faces = fontFaceCss(doc, emittedFontFamilies());
   let css = `${header} */\n${faces.length ? `${faces.join("\n")}\n` : ""}@theme {\n${theme.join("\n")}\n}\n`;
   if (root.length) css += `\n:root {\n${root.join("\n")}\n}\n`;
 
