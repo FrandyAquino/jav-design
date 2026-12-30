@@ -16,6 +16,8 @@ import { promisify } from "node:util";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { compareDesign, type DesignReference } from "../src/server/cli/compareDesign.ts";
 import { current } from "../src/server/cli/handoffAssets.ts";
+import { receiptOf } from "../src/server/cli/handoff.ts";
+import { sha256 } from "../src/server/cli/files.ts";
 import { createMcpClient, mcpProfile } from "../src/server/mcpInstance.ts";
 import { findChrome } from "./benchmark/chrome.ts";
 import { ROOT, startSession, until, type Session } from "./benchmark/harness.ts";
@@ -42,6 +44,8 @@ const report = {
   version, node: process.version, platform: process.platform, arch: process.arch, chrome: "",
   client: "Cliente de prueba MCP stdio", registration: "Perfil temporal sin alta personal",
   docId: "handoff", pageId: "screens", revision: "", results, stages: {} as Record<string, number>,
+  receipts: [] as { name: string; status: string; result: unknown }[],
+  panel: [] as { step: string; tones: Record<string, string | null>; shot: string }[],
   component: undefined as Awaited<ReturnType<typeof prepareProject>>["component"],
   assets: [] as string[], ok: false, failure: "",
 };
@@ -155,6 +159,24 @@ async function run(editor: Session, app: NonNullable<typeof browser>) {
     return verdict;
   };
 
+  // U3: el recibo sale del veredicto real de `compareDesign` con el mismo resumen y canal firmado que usa la CLI.
+  const submit = async (name: string, ref: Awaited<ReturnType<typeof reference>>, verdict: Awaited<ReturnType<typeof check>>) => {
+    const result = await reader.call("getDesignContext", { contextId: ref.ref.contextId, receipt: receiptOf(verdict, sha256(ref.image)) });
+    report.receipts.push({ name, status: verdict.status, result });
+    return result as { status: string; receiptId: string };
+  };
+  const tones = () => editor.page.evaluate<Record<string, string | null>>(`Object.fromEntries([...document.querySelectorAll('[data-jav-handoff-step]')].map(e => [e.dataset.javHandoffStep, e.dataset.tone]))`);
+  const panel = async (step: string, expected: Record<string, string>) => {
+    const seen = await until(async () => {
+      const t = await tones();
+      return Object.entries(expected).every(([k, v]) => t[k] === v) ? t : null;
+    }, 15_000).catch(async () => { throw Error(`${step}: panel ${JSON.stringify(await tones())}`); });
+    const { data } = await editor.page.send("Page.captureScreenshot", { format: "png" });
+    const shot = join(out, `panel-${step}.png`);
+    await writeFile(shot, Buffer.from(data, "base64"));
+    report.panel.push({ step, tones: seen, shot });
+  };
+
   const decide = async <T>(work:Promise<T>, allow=true) => {
     const [result] = await Promise.all([work, click(editor, allow ? "[data-handoff-allow]" : "[data-handoff-deny]")]);
     return result;
@@ -180,6 +202,10 @@ async function run(editor: Session, app: NonNullable<typeof browser>) {
   report.assets = card.assets.map(a => a.mime);
   const dist = await timed("compilar control", () => project!.compile());
   const control = await check("control", "match", base, await app.capture(dist, card, 384));
+  await timed("recorrido de entrega", async () => {
+    await editor.page.evaluate(`[...document.querySelectorAll('[role="tab"]')].find(t => t.textContent.trim() === 'Dev')?.click()`);
+    await panel("referencia-autorizada", { context: "done", implementation: "waiting", visual: "waiting", behavior: "unchecked", acceptance: "waiting" });
+  });
   await timed("repetir control", async () => {
     const repeat = await check("repetido", "match", await reference(card, 384), await app.capture(dist, card, 384));
     assert.equal(repeat.buildId, control.buildId);
@@ -197,6 +223,12 @@ async function run(editor: Session, app: NonNullable<typeof browser>) {
     assert.notEqual(defect.buildId, control.buildId);
     const failed = defect.regions?.find(r => r.name === region);
     assert.ok(failed?.failed && failed.different > 0);
+    if (name === "icono-ausente") {
+      assert.equal((await submit(name, base, defect)).status, "recorded");
+      await panel("diferencias", { implementation: "done", visual: "warning", behavior: "unchecked", acceptance: "waiting" });
+      const cited = await editor.page.evaluate<string>(`document.querySelector('[data-jav-handoff-flow]').innerText`);
+      assert.match(cited, /Capas con diferencias/);
+    }
     if (region === "save") assert.equal(failed.actualBox.x - failed.referenceBox.x, 4);
   }
   await timed("compilar corrección", () => project!.compile());
@@ -204,6 +236,16 @@ async function run(editor: Session, app: NonNullable<typeof browser>) {
   const correction = await check("corregido", "match", base, fixed);
   assert.ok(!results.some(r => r.status === "different" && r.buildId === correction.buildId));
   assert.equal(correction.revision, control.revision);
+  await timed("recibo y aceptación", async () => {
+    assert.equal((await submit("corregido", base, correction)).status, "recorded");
+    await panel("coincide", { visual: "done", acceptance: "waiting" });
+    // Aceptación humana con teclado en el editor; ni el MCP ni la CLI pueden aceptar.
+    await editor.page.evaluate(`document.querySelector('[data-jav-handoff-flow] .jav-btn-primary').focus()`);
+    for (const type of ["keyDown", "keyUp"])
+      await editor.page.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) });
+    await panel("aceptada", { visual: "done", acceptance: "done" });
+    await assert.rejects(reader.call("getDesignContext", { contextId: base.ref.contextId, accept: true }), /inválidos/);
+  });
   project.close();
   project = undefined;
 
@@ -228,7 +270,9 @@ async function run(editor: Session, app: NonNullable<typeof browser>) {
     assert.equal(await editor.page.evaluate('!!document.querySelector("[data-jav-stage]")'), false);
     await editor.rpc("batch", { docId: report.docId, ops: [{ op: "update", id: "title", props: { text: "Paleta nueva" } }] });
     await assert.rejects(reference(card, 384), /contexto cambió o caducó/i);
-    await check("obsoleto", "stale", base, fixed);
+    const obsolete = await check("obsoleto", "stale", base, fixed);
+    await panel("historico", { visual: "historical", acceptance: "waiting" });
+    await assert.rejects(submit("obsoleto", base, obsolete), /cambió o caducó/);
     const changed = await context();
     assert.equal(changed.frameId, "card");
     assert.notEqual(changed.revision, card.revision);
