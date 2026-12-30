@@ -6,7 +6,7 @@ import { connect } from "../../../src/editor/services/net.ts";
 import { captureViewOf } from "../../../src/editor/services/captureClient.ts";
 import { captureStateMessageFor } from "../../../src/server/editor/captureMessages.ts";
 import { useEditor } from "../../../src/editor/state/store.ts";
-import { exitWebLive, freeWebSpot, reproduceWebFrame, resetWebFrameSize, startWebLive, syncWebFrameUrl, useWebFrame, webFrameResized } from "../../../src/editor/state/webFrame.ts";
+import { exitWebLive, freeWebSpot, reproduceWebFrame, resetWebFrameSize, startWebLive, syncWebFrameUrl, useWebFrame, webFrameResized, webLayersBusy } from "../../../src/editor/state/webFrame.ts";
 
 class FakeSocket {
   static OPEN = 1;
@@ -243,6 +243,41 @@ test("frame web: «Tamaño real» devuelve el frame redimensionado al tamaño de
     assert.equal(ops().length, 2);
   } finally {
     dispose();
+    g.WebSocket = saved.ws;
+    g.location = saved.location;
+    useEditor.setState(saved.editor, true);
+  }
+});
+
+test("frame web: «Capas» con la web viva aún sin página lista no cae a la importación aislada sin sesión", () => {
+  const g = globalThis as unknown as { WebSocket: unknown; location: unknown };
+  const saved = { ws: g.WebSocket, location: g.location, editor: useEditor.getState() };
+  g.WebSocket = FakeSocket;
+  g.location = { protocol: "http:", host: "localhost:4573", port: "4573", hostname: "localhost" };
+  const dispose = connect();
+  try {
+    const ws = FakeSocket.last!;
+    ws.open();
+    const doc = blankDocument("Web");
+    const page = doc.pages[0]!;
+    page.children = [
+      { id: "w", type: "frame", width: 1440, height: 900, web, children: [] },
+      { id: "otro", type: "frame", width: 1440, height: 900, web, children: [] },
+    ];
+    useEditor.setState({ doc, docId: "a", pageId: page.id, selection: [], connected: true });
+    const imports = () => ws.sent.map((s) => JSON.parse(s) as Record<string, unknown>).filter((m) => m.type === "web:import");
+    assert.equal(startWebLive("w"), true);
+    assert.ok(webLayersBusy("w"), "la vista no puede tomar la página todavía");
+    assert.equal(reproduceWebFrame("w"), false);
+    assert.equal(imports().length, 0, "sin importación aislada");
+    assert.equal(useWebFrame.getState().importing, null);
+    // Otro frame que no está vivo sigue por la importación aislada.
+    assert.equal(webLayersBusy("otro"), null);
+    assert.equal(reproduceWebFrame("otro"), true);
+    assert.equal(imports().length, 1);
+  } finally {
+    dispose();
+    useWebFrame.setState({ live: null, importing: null });
     g.WebSocket = saved.ws;
     g.location = saved.location;
     useEditor.setState(saved.editor, true);
