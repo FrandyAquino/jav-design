@@ -287,7 +287,7 @@ export function statesU9RichText(ctx: S8Ctx): Record<string, S8State> {
               await p.eval(select(VA.length + 1, VA.length + 1));
               await p.send("Input.insertText", { text: "Q" });
               await p.eval(`(${EDITOR})?.blur()`);
-              ctx.expect(name, await until(p, `!!${BAR}?.querySelector('[role="alert"]')?.textContent?.includes('no pudo comprobar el resultado')`, 45000), "aviso de resultado sin comprobar");
+              ctx.expect(name, await until(p, `!!${BAR}?.querySelector('[role="alert"]')?.textContent?.includes('No se pudo confirmar si el cambio se aplicó')`, 45000), "aviso de resultado sin comprobar");
               // Se espera más allá del plazo que tendría el guardado en cola: no se envía nunca.
               await p.wait(16000);
               ctx.expect(name, !!(await p.eval<boolean>(`!!${EDITOR}`)), "la edición sigue abierta");
@@ -313,12 +313,12 @@ export function statesU9RichText(ctx: S8Ctx): Record<string, S8State> {
               await p.eval(select(VA.length + 1, VA.length + 1));
               await p.send("Input.insertText", { text: "W" });
               await p.eval(`(${EDITOR})?.blur()`);
-              ctx.expect(name, await until(p, `!!${BAR}?.querySelector('[role="alert"]')?.textContent?.includes('no pudo comprobar el resultado')`, 45000), "resultado desconocido: aviso persistente");
+              ctx.expect(name, await until(p, `!!${BAR}?.querySelector('[role="alert"]')?.textContent?.includes('No se pudo confirmar si el cambio se aplicó')`, 45000), "resultado desconocido: aviso persistente");
               await p.eval(`(${EDITOR})?.focus()`);
               await p.eval(select(0, 5));
               await key(p, "i", "KeyI", 73, undefined, META);
               await p.wait(1500);
-              ctx.expect(name, await p.eval<boolean>(`!!${BAR}?.querySelector('[role="alert"]')?.textContent?.includes('no pudo comprobar el resultado')`), "el aviso no se borra al intentar formatear");
+              ctx.expect(name, await p.eval<boolean>(`!!${BAR}?.querySelector('[role="alert"]')?.textContent?.includes('No se pudo confirmar si el cambio se aplicó')`), "el aviso no se borra al intentar formatear");
               ctx.expect(name, (await p.eval<number>("window.__u9Ops3")) === 1, `un único lote en total (${await p.eval<number>("window.__u9Ops3")})`);
               ctx.expect(name, (await p.eval<string>(vaText)).endsWith("W"), "lo escrito se conserva");
               await ctx.shotAs(p, `${name}-unknown-send`);

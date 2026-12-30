@@ -4,7 +4,7 @@ import { exportHtml } from "../../../src/core/export/exportHtml.ts";
 import { exportReact } from "../../../src/core/export/exportReact.ts";
 import { buildReactPackage } from "../../../src/core/export/reactPackage.ts";
 import { parsePptxScene } from "../../../src/core/export/pptxScene.ts";
-import { validateShareHtml } from "../../../src/core/export/shareHtml.ts";
+import { prepareShareDocument, validateShareHtml } from "../../../src/core/export/shareHtml.ts";
 import { validateDocument } from "../../../src/core/model/schema.ts";
 import type { JavDocument, JavNode } from "../../../src/core/model/types.ts";
 
@@ -159,4 +159,15 @@ test("React y paquete: override de solo texto distinto del defecto conserva las 
   // «b»: la «b» común conserva sus marcas (sin formato); la llamada pinta lo mismo, así que sigue siendo llamada.
   const rb = exportReact(build("b"), "screen").tsx;
   assert.match(rb.slice(rb.indexOf("export function Screen")), /<Card label="b"/);
+});
+
+test("compartir: un enlace de tramo a este equipo pierde el destino pero conserva el subrayado; los externos siguen", () => {
+  const doc = docWith([{ id: "screen", type: "frame", width: 400, height: 200, children: [{ id: "t", type: "text", text: "Ver guía y web", textRuns: [{ start: 4, end: 8, href: "/guide" }, { start: 11, end: 14, href: "https://jav.design" }] }] }]);
+  const prepared = prepareShareDocument(doc);
+  const html = exportHtml(prepared);
+  assert.doesNotMatch(html, /\/guide|href="#"/);
+  assert.match(html, /<span style="text-decoration-line:underline">guía<\/span>/);
+  assert.match(html, /<a href="https:\/\/jav\.design"[^>]*>web<\/a>/);
+  // El documento original no cambia.
+  assert.equal(doc.pages[0]!.children[0]!.children![0]!.textRuns![0]!.href, "/guide");
 });

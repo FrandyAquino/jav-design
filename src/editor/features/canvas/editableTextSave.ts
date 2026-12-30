@@ -43,8 +43,8 @@ export function confirmedState(doc: JavDocument | null, id: string): TextState |
   return node?.type === "text" ? { text: node.text ?? "", runs: node.textRuns?.length ? node.textRuns : undefined } : null;
 }
 
-/** Aviso cuando el servidor aceptó el lote pero este editor no pudo comprobar el resultado. Nunca se reenvía. */
-export const UNCERTAIN_SAVE = "El servidor aceptó el cambio, pero este editor no pudo comprobar el resultado. No se reenviará: pulsa Esc para cerrar y revisa el texto.";
+/** Aviso cuando no se sabe si el lote se aplicó (sin respuesta, o aceptado sin revisión comprobable). Nunca se reenvía. */
+export const UNCERTAIN_SAVE = "No se pudo confirmar si el cambio se aplicó. No se reenviará: pulsa Esc para cerrar y revisa el texto.";
 
 /**
  * Resultado de un guardado aceptado: solo es «confirmado» lo leído de la revisión alcanzada y con el texto enviado
