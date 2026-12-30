@@ -124,6 +124,11 @@ function inTextScope(doc: JavDocument, id: unknown, scope: unknown): boolean {
   return visit(node.children);
 }
 
+/** Un texto sin `text` se pinta vacío: ausente y "" son el mismo contenido. Solo vale para nodos de texto. */
+function textMatches(node: JavNode | null | undefined, expected: unknown): boolean {
+  return node?.type === "text" && dataValueMatches(node.text ?? "", expected);
+}
+
 export function applyOps(source: JavDocument, ops: Op[], opts: ApplyOptions = {}): BatchResult {
   const maxCreated = maxCreatedOf(opts.maxCreated);
   if (!Array.isArray(ops) || ops.length === 0) throw new JavValidationError("ops debe ser un arreglo no vacío");
@@ -132,7 +137,7 @@ export function applyOps(source: JavDocument, ops: Op[], opts: ApplyOptions = {}
   }
   ops.forEach((op,index)=>{
     if (op?.op === "update" && op.expectedScope !== undefined && !inTextScope(source, op.id, op.expectedScope)) throw new JavOpError(index, "El texto quedó fuera de su raíz. Revisa el escenario y vuelve a aplicarlo.");
-    if (op?.op === "update" && op.expectedText !== undefined && !dataValueMatches(findResolved(source, op.id)?.text, op.expectedText)) throw new JavOpError(index, "El texto cambió. Revisa el escenario y vuelve a aplicarlo.");
+    if (op?.op === "update" && op.expectedText !== undefined && !textMatches(findResolved(source, op.id), op.expectedText)) throw new JavOpError(index, "El texto cambió. Revisa el escenario y vuelve a aplicarlo.");
     if (op?.op === "update" && op.expectedPathText !== undefined && !dataValueMatches(findResolved(source, op.id)?.pathText, op.expectedPathText)) throw new JavOpError(index, "El texto del trayecto cambió. Conserva el borrador y vuelve a abrirlo.");
     if (op?.op === "update" && op.expectedChart !== undefined && !dataValueMatches(findResolved(source, op.id)?.chart, op.expectedChart)) throw new JavOpError(index, "Los datos cambiaron. Conserva el borrador y vuelve a abrirlo.");
     if (op?.op === "update" && op.expectedTable !== undefined && !dataValueMatches(findResolved(source, op.id)?.table, op.expectedTable)) throw new JavOpError(index, "La tabla cambió. Conserva el borrador y vuelve a abrirlo.");

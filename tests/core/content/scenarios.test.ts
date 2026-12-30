@@ -162,3 +162,32 @@ test("base exacta: CRLF sobrevive a guardar y releer; lo no admitido se rechaza 
 test("instancias excluidas se cuentan para avisar", () => {
   assert.equal(scopeOf(fixture(), "card")!.skipped, 1);
 });
+
+test("texto ausente equivale a vacío: el escenario se aplica entero con applyOps real", () => {
+  const doc = applyOps(fixture(), [{ op: "insert", parent: "card", node: { id: "bare", type: "text", name: "Sin texto" } }]).doc;
+  assert.equal(Object.hasOwn(locateText(doc, "bare"), "text"), false, "el nodo no tiene propiedad text");
+  for (const preset of ["long", "error"] as const) {
+    const s = ok(createScenario(doc, "card", preset, preset));
+    assert.equal(scenarioStatus(doc, "card", s).kind, "ready");
+    const next = applyOps(doc, applyScenarioOps(doc, "card", s)!).doc;
+    assert.equal(locateText(next, "bare").text, s.texts.bare);
+    assert.equal(scenarioStatus(next, "card", s).kind, "applied");
+  }
+});
+
+test("ausente frente a vacío en concurrencia: equivalentes; un texto real ajeno sigue rechazando", () => {
+  const doc = applyOps(fixture(), [{ op: "insert", parent: "card", node: { id: "bare", type: "text" } }]).doc;
+  const ops = applyScenarioOps(doc, "card", ok(createScenario(doc, "card", "E", "error")))!;
+  const emptied = applyOps(doc, [{ op: "update", id: "bare", props: { text: "" } }]).doc;
+  assert.doesNotThrow(() => applyOps(emptied, ops), "ausente → vacío no cambia lo que se ve");
+  const filled = applyOps(doc, [{ op: "update", id: "bare", props: { text: "Ajeno" } }]).doc;
+  assert.throws(() => applyOps(filled, ops), /El texto cambió/);
+  const withEmpty = fixture(); (card(withEmpty).children![0] as JavNode).text = "";
+  const ops2 = applyScenarioOps(withEmpty, "card", ok(createScenario(withEmpty, "card", "E", "error")))!;
+  const cleared = applyOps(withEmpty, [{ op: "update", id: "title", props: { text: null } }]).doc;
+  assert.doesNotThrow(() => applyOps(cleared, ops2), "vacío → ausente también es equivalente");
+});
+
+function locateText(d: JavDocument, id: string): JavNode {
+  return card(d).children!.find(n => n.id === id)!;
+}
