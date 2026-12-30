@@ -6,7 +6,9 @@ Jav Design should be usable by people who rely on a keyboard, a screen reader, z
 
 - **Keyboard.** Controls are reachable with Tab and Shift+Tab, activate with Enter or Space and close with Escape. Closing a menu or dialog returns focus to the control that opened it. Shortcuts are listed in the editor's keyboard shortcuts panel.
 - **Focus.** Keyboard focus uses a visible outline from the theme. Pointer focus does not draw a ring.
+- **Focus is never lost.** Removing a row in the inspector moves focus to the next row, the previous one or the section's add button. Unavailable icon buttons stay focusable with `aria-disabled` and announce their reason.
 - **Names and states.** Icon-only actions have accessible names. Menus, toggles and tabs expose `aria-expanded`, `aria-selected` or `aria-pressed`. Labels are tied to their inputs, and errors and status messages are announced.
+- **Layers.** Each row in the layers tree is announced as the layer name, its type and its state (hidden, locked, mask, edited by an agent), without the labels of its inner buttons.
 - **Contrast.** Text targets 4.5:1 (3:1 for large text) and controls target 3:1, in both light and dark themes.
 - **Targets.** Interactive targets are at least 24 × 24 CSS px or have equivalent spacing.
 - **Motion.** Animations follow the system `prefers-reduced-motion` setting and the editor's own preference.

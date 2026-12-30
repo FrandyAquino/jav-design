@@ -12,6 +12,7 @@ import {
   normalizeWebImportUrl,
   setWebImportField,
   stepLabel,
+  WEB_IMPORT_CANCELING,
   submitBlocker,
   submitWebImport,
   subscribeWebImport,
@@ -198,7 +199,7 @@ export function WebImportDialog() {
                 <p aria-hidden className="flex min-w-0 items-center gap-1.5 text-[12px] text-muted-hi">
                   <Loader2 size={14} className="shrink-0 animate-spin" />
                   <span className="min-w-0 truncate">
-                    {stepLabel(s.step)}
+                    {s.canceling ? WEB_IMPORT_CANCELING : stepLabel(s.step)}
                   </span>
                   <span aria-hidden className="shrink-0 text-muted tabular-nums">
                     · {seconds} s
@@ -214,6 +215,7 @@ export function WebImportDialog() {
               ref={cancelButton}
               type="button"
               onClick={() => (running ? cancelWebImport() : closeWebImport())}
+              aria-disabled={s.canceling ? "true" : undefined}
               className="h-8 shrink-0 rounded-md bg-field px-3 text-[12px] text-fg transition-colors duration-150 hover:bg-panel-hi motion-reduce:transition-none"
             >
               Cancelar

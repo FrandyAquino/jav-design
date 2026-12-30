@@ -1,5 +1,7 @@
+import { receiveDocNotice } from "../state/docNotice.ts";
 import { applyThreadDelta, reconcileThreadSnapshot, type ThreadDelta } from "../../core/agents/threadDelta.ts";
 import type { TeamWsRequest, TeamResponse, TeamStateEvent } from '../../core/agents/teamProtocol.ts';
+import { withActiveEntry } from "../lib/activeCatalog.ts";
 import { receiveTeam, removeTeam, useTeams } from '../state/teams.ts';
 import { useHumanPresence } from '../state/humanPresence.ts';
 import type { HumanPeer } from '../../core/collaboration/presence.ts';
@@ -73,12 +75,14 @@ type ServerMessage = JournalMessage | TeamResponse | TeamStateEvent | {type:'tea
   | { type: "doc"; activitySession?: string; receipt?: CommitReceipt; id: string; page?: string; revision?: number; doc: JavDocument; documents: DocInfo[]; saveStatus?: DocumentSaveStatus }
   | { type: "agent:diagnostic-stage"; event: DiagnosticStage }
   | { type: "agent:diagnostic-commit"; commit: DiagnosticCommit; pageKey: string; headRevision: string; status: FrameObservation }
-  | { type: "doc:delta"; receipt?: CommitReceipt; diagnostic?: DiagnosticDelta; id: string; baseRevision: number; revision: number; delta: DocumentDelta; documents: DocInfo[]; saveStatus?: DocumentSaveStatus }
+  | { type: "doc:delta"; receipt?: CommitReceipt; diagnostic?: DiagnosticDelta; id: string; baseRevision: number; revision: number; delta: DocumentDelta; documents?: DocInfo[]; saveStatus?: DocumentSaveStatus }
   | { type: "doc:save"; id: string; revision: number; status: DocumentSaveStatus }
   | { type: "page"; id: string; page: string }
   | { type: "activity"; entry: ActivityEntry }
   | { type: "activity:history"; entries: ActivityEntry[] }
   | { type: "error"; message: string }
+  // #24: lo valida campo a campo `parseDamagedNotice` (dato hostil).
+  | { type: "doc:notice"; kind?: unknown; id?: unknown; cause?: unknown; name?: unknown }
   | { type: "screenshot"; reqId: number; docId?: unknown; documentHash?: unknown; revision?: unknown; id?: string; page: string; scale: number; context?: number; expand?: unknown; format?: unknown; maxSide?: unknown; layout?: unknown }
   | ({ type: "motion:export"; reqId: number } & import("../../core/export/motion.ts").MotionExportRequest)
   | { type: "pptx:scene"; reqId: number; docId: string; pageId: string; revision: string; documentHash: string }
@@ -269,7 +273,9 @@ export const sendOps = (ops: Op[], intent?: string, variables?: Record<string, V
     }); } catch(error){showError(String(error));return;}
   }
   const page = target?.page ?? state.pageId;
-  send({ type: "ops", ops, intent, ...(target ? { docId: target.docId } : {}), ...(page ? { page } : {}), ...(variables ? { variables } : {}) });
+  // #15: siempre el documento que muestra la ventana; el servidor rechaza un lote sin él.
+  const docId = target?.docId ?? state.docId;
+  send({ type: "ops", ops, intent, ...(docId ? { docId } : {}), ...(page ? { page } : {}), ...(variables ? { variables } : {}) });
 };
 
 /** Guardados explícitos: el borrador solo se cierra tras el commit confirmado. */
@@ -286,10 +292,10 @@ export function sendConfirmedOps(input: { docId: string; page: string; ops: Op[]
  * documentos (T6); el servidor vuelve a validarlo todo (`applyOps` + zod + `applyVariablesPatch`).
  */
 export const sendOpsPatch = (ops: Op[], intent: string, patch: { variables?: Record<string, Variable>; themes?: Record<string, ThemeAxisInput> }) => {
-  const page = useEditor.getState().pageId;
+  const { docId, pageId: page } = useEditor.getState();
   const variables = patch.variables && Object.keys(patch.variables).length ? patch.variables : undefined;
   const themes = patch.themes && Object.keys(patch.themes).length ? patch.themes : undefined;
-  send({ type: "ops", ops, intent, ...(page ? { page } : {}), ...(variables ? { variables } : {}), ...(themes ? { themes } : {}) });
+  send({ type: "ops", ops, intent, ...(docId ? { docId } : {}), ...(page ? { page } : {}), ...(variables ? { variables } : {}), ...(themes ? { themes } : {}) });
 };
 /** Cuánto se espera el eco `{type:"page"}` de un cambio de página local antes de volver a aceptar la del servidor. */
 const PAGE_ECHO_MS = 2000;
@@ -331,8 +337,15 @@ export const updateNode = (id: string, props: Record<string, unknown>) => {
  * `default`, que puede ser `false`. Para la propiedad, mostrar es `true`.
  */
 const boundProps = (props: Record<string, unknown>) => (props.visible === null ? { ...props, visible: true } : props);
-export const undo = () => send({ type: "undo" });
-export const redo = () => send({ type: "redo" });
+// El servidor solo aplica la acción al documento que esta ventana ya recibió.
+/**
+ * El catálogo de proyectos viaja solo cuando cambia (issue #25). Al volver a la ventana se pide que el servidor
+ * vuelva a listar la carpeta por si otro programa añadió, cambió o borró archivos.
+ */
+export const refreshCatalog = () => send({ type: "doc:catalog" });
+if (typeof window !== "undefined") window.addEventListener("focus", refreshCatalog);
+export const undo = () => send({ type: "undo", docId: useEditor.getState().docId });
+export const redo = () => send({ type: "redo", docId: useEditor.getState().docId });
 export const openDocument = (id: string) => send({ type: "open", id });
 export const createDocument = (name: string, template: string) => send({ type: "create", name, template });
 export const importKit = (kit: string, includeDemo = true) => send({ type: "kit", kit, includeDemo });
@@ -585,11 +598,26 @@ export interface WebImportInput {
   selector?: string;
 }
 
-/** Rechazo de `importWeb` al cancelar desde el editor: no es un error que haya que enseñar. */
+/** El servidor confirmó que la importación se canceló antes de insertar nada: no es un error que haya que enseñar. */
 export class WebImportCanceled extends Error {
   constructor() {
     super("importación cancelada");
     this.name = "WebImportCanceled";
+  }
+}
+
+/**
+ * La respuesta definitiva no llegó (conexión perdida o sin respuesta a tiempo): el servidor pudo haber insertado
+ * las capas o no. Se enseña aparte para que la persona revise el documento antes de repetir (#21).
+ */
+export class WebImportUncertain extends Error {
+  constructor(cause: "lost" | "late") {
+    super(
+      cause === "lost"
+        ? "Se perdió la conexión antes de saber si la web se importó. Revisa el documento antes de volver a importarla."
+        : "El servidor no confirmó a tiempo si la web se importó. Revisa el documento antes de volver a importarla.",
+    );
+    this.name = "WebImportUncertain";
   }
 }
 
@@ -615,9 +643,10 @@ export function webResultOf(msg: Record<string, unknown>): ImportWebResult | nul
 }
 
 /**
- * `web:import` → `web:progress`* → `web:imported` (solo a este socket). `cancel()` manda `web:cancel` y rechaza
- * con `WebImportCanceled`; la respuesta que llegue después se ignora (ya no hay `ref` pendiente). Rechaza con
- * un Error cuyo `message` es el motivo: sin conexión, `ok:false` del servidor, 60 s o conexión perdida.
+ * `web:import` → `web:progress`* → `web:imported` (solo a este socket). `cancel()` solo manda `web:cancel`: la
+ * promesa sigue esperando el resultado definitivo, porque el servidor pudo haber confirmado ya el lote (#21). Se
+ * cierra con el éxito (aunque se pidiera cancelar), con `WebImportCanceled` si el servidor confirma la cancelación,
+ * con `WebImportUncertain` si se pierde la conexión o pasan 60 s, o con un Error con el motivo del servidor.
  */
 export function importWeb(input: WebImportInput, onStep: (step: WebImportStep) => void): { promise: Promise<ImportWebResult>; cancel(): void } {
   noteDocumentEdit("web:import");
@@ -632,20 +661,22 @@ export function importWeb(input: WebImportInput, onStep: (step: WebImportStep) =
       kind: "web",
       timeoutMs: WEB_IMPORT_CLIENT_TIMEOUT_MS,
       onTimeout: cancelOnServer,
-      late: () => new Error("el servidor no respondió a tiempo; la importación se canceló"),
-      lost: () => new Error("se perdió la conexión con el servidor; la importación se canceló"),
+      late: () => new WebImportUncertain("late"),
+      lost: () => new WebImportUncertain("lost"),
       data: onStep,
     },
-    // Campo a campo: el servidor no acepta nada más (firma «Tú», página y documento son suyos).
-    (r) => ws.send(JSON.stringify({ type: "web:import", ref: r, url: input.url, device: input.device, ...(input.selector ? { selector: input.selector } : {}) })),
+    // Campo a campo (firma «Tú»). Documento y página son los que esta ventana muestra: el servidor solo los compara
+    // con su destino y rechaza si no coinciden; nunca los usa como destino.
+    (r) => {
+      const { docId, pageId } = useEditor.getState();
+      ws.send(JSON.stringify({ type: "web:import", ref: r, url: input.url, device: input.device, ...(input.selector ? { selector: input.selector } : {}), docId, page: pageId }));
+    },
   );
   ref = started.ref;
   return {
     promise: started.promise,
     cancel: () => {
-      if (!requests.has(ref)) return;
-      cancelOnServer();
-      requests.settle(ref, { ok: false, error: new WebImportCanceled() });
+      if (requests.has(ref, "web")) cancelOnServer();
     },
   };
 }
@@ -1365,7 +1396,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       useEditor.setState({
         doc: msg.doc,
         saveStatus: msg.saveStatus ?? null,
-        documents: msg.documents,
+        documents: withActiveEntry(msg.documents, msg.id, msg.doc),
         patches: patchesForIncomingDocument(msg.id, page, msg.doc, state.patches),
         ...(moved ? enterPage(state, msg.id, page) : {}),
         ...(switched ? { flash: {}, presence: {}, timeline: null } : {}),
@@ -1410,7 +1441,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
         documentRevision = msg.revision;
         if (batchTraceEnabled && !measured) receiveCommit(doc, msg.receipt, documentRevision, state.timeline?.session);
         const missingPage = !doc.pages.some(p => p.id === state.pageId);
-        useEditor.setState({ doc, documents: msg.documents, saveStatus: msg.saveStatus ?? null, patches: patchesForIncomingDocument(msg.id, missingPage ? doc.pages[0]?.id ?? '' : state.pageId, doc, state.patches), ...(missingPage ? enterPage(state, state.docId, doc.pages[0]?.id ?? '') : {}) });
+        useEditor.setState({ doc, documents: withActiveEntry(msg.documents ?? state.documents, msg.id, doc), saveStatus: msg.saveStatus ?? null, patches: patchesForIncomingDocument(msg.id, missingPage ? doc.pages[0]?.id ?? '' : state.pageId, doc, state.patches), ...(missingPage ? enterPage(state, state.docId, doc.pages[0]?.id ?? '') : {}) });
         if (missingPage) { clearHumanCursor(); publishHuman(); }
         if (measured) {
           const { commit } = measured;
@@ -1662,6 +1693,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
     case "web:imported": {
       const value = msg.ok ? webResultOf(msg) : null;
       if (value) requests.settle(msg.ref, { ok: true, value }, "web");
+      else if (msg.code === "canceled") requests.settle(msg.ref, { ok: false, error: new WebImportCanceled() }, "web");
       else requests.settle(msg.ref, { ok: false, error: new Error(typeof msg.error === "string" && msg.error ? msg.error : "el servidor no pudo importar la web") }, "web");
       return;
     }
@@ -1712,6 +1744,10 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
     case "capture:folder":
     case "capture:history":
       captureClient.receive(msg);
+      return;
+    case "doc:notice":
+      // #24: aviso de proyecto dañado, persistente y fuera del editor inerte (también se ve en Inicio).
+      receiveDocNotice(msg);
       return;
     case "error":
       // Si falló el cambio de página (el servidor cita su id) no llegará su eco; otros errores no lo tocan.

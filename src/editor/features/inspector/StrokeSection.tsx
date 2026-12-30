@@ -7,6 +7,7 @@ import { sendOps } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { ColorInput, Grid, NumberInput, Section, SelectInput, ToggleGroup, type ToggleOption } from "../../ui/fields.tsx";
 import { EyeButton, IconButton } from "./InspectorControls.tsx";
+import { FOCUS_ROW, useRemoveFocus } from "./removeFocus.ts";
 import { VECTOR_COPY, vectorAlignBlocker } from "./vectorModel.ts";
 import {
   STROKE_ALIGN_OPTIONS,
@@ -41,6 +42,7 @@ export function StrokeSection({ id, node, modes }: { id: string; node: JavNode; 
   const strokes = strokesOf(node.stroke);
   const commit = (stroke: StrokePatch) => sendOps([{ op: "update", id, props: { stroke } }], "Borde");
   const full = addStrokeBlocker(node.stroke);
+  const removal = useRemoveFocus(node.stroke);
   // Vectores (spec 020 · D13): trazado, polígono y estrella llevan el borde siempre centrado y sin lados.
   const vector = isVector(node);
 
@@ -48,9 +50,14 @@ export function StrokeSection({ id, node, modes }: { id: string; node: JavNode; 
     <Section
       title="Borde"
       action={
-        <IconButton title="Añadir borde" disabled={full} onClick={() => commit(addStroke(node.stroke, doc))}>
-          <Plus size={12} aria-hidden />
-        </IconButton>
+        <>
+          <span role="status" aria-live="polite" className="sr-only">
+            {removal.announcement}
+          </span>
+          <IconButton title="Añadir borde" focusRole="add" disabled={full} onClick={() => commit(addStroke(node.stroke, doc))}>
+            <Plus size={12} aria-hidden />
+          </IconButton>
+        </>
       }
     >
       {strokes.map((s, i) => {
@@ -58,13 +65,20 @@ export function StrokeSection({ id, node, modes }: { id: string; node: JavNode; 
         const locked = vector ? VECTOR_COPY.sidesLocked : sidesBlocker(s);
         const n = strokes.length > 1 ? ` ${i + 1}` : "";
         return (
-          <div key={i} role="group" aria-label={`Borde${n}`} className={`flex flex-col gap-2 ${i > 0 ? "border-t border-line/60 pt-2" : ""}`}>
+          <div key={i} {...{ [FOCUS_ROW]: i }} role="group" aria-label={`Borde${n}`} className={`flex flex-col gap-2 ${i > 0 ? "border-t border-line/60 pt-2" : ""}`}>
             <div className="flex min-w-0 items-center gap-1">
               <div className={`min-w-0 flex-1 transition-opacity duration-150 motion-reduce:transition-none ${hidden ? "opacity-50" : ""}`}>
                 <ColorInput modes={modes} value={s.color} allowEmpty={false} onCommit={(v) => v && commit(setStrokeColor(node.stroke, i, v))} />
               </div>
               <EyeButton hidden={hidden} noun="borde" onClick={() => commit(toggleStroke(node.stroke, i))} />
-              <IconButton title="Quitar borde" onClick={() => commit(removeStroke(node.stroke, i))}>
+              <IconButton
+                title="Quitar borde"
+                focusRole="remove"
+                onClick={() => {
+                  removal.arm(i, strokes.length, "Borde quitado");
+                  commit(removeStroke(node.stroke, i));
+                }}
+              >
                 <Minus size={12} aria-hidden />
               </IconButton>
             </div>

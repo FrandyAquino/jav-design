@@ -38,10 +38,17 @@ export type CommentThread = z.infer<typeof CommentThreadSchema>;
 /** A deleted anchor never attaches to a later node reusing its old id. Undo restores the original snapshot. */
 export function detachLostComments(doc: JavDocument): void {
   if (!doc.comments?.length) return;
-  const nodePages = new Map<string, string>();
   const pages = new Set(doc.pages.map(page => page.id));
-  for (const page of doc.pages) walk(page.children, node => { nodePages.set(node.id, page.id); });
-  for (const comment of doc.comments ?? []) {
+  // Solo las anclas de nodo vivas necesitan saber en qué página está cada capa: las de punto se resuelven con las páginas.
+  const wanted = new Set<string>();
+  for (const comment of doc.comments) if (comment.anchor.kind === "node" && !comment.anchor.orphaned) wanted.add(comment.anchor.nodeId);
+  const nodePages = new Map<string, string>();
+  if (wanted.size > 0) {
+    for (const page of doc.pages) walk(page.children, node => {
+      if (wanted.has(node.id)) nodePages.set(node.id, page.id);
+    });
+  }
+  for (const comment of doc.comments) {
     const anchor = comment.anchor;
     if (anchor.orphaned) continue;
     if (anchor.kind === "node") {

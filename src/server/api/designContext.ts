@@ -9,6 +9,7 @@ import { designComponents, MAX_DESIGN_COMPONENTS } from "../../core/handoff/comp
 import { codeConnectProblem, type CodeConnectDef } from "../../core/model/codeConnect.ts";
 import { findResolved } from "../../core/render/resolve.ts";
 import { responsiveRoot, profileAt } from "../../core/model/responsive.ts";
+import { projectedFrame } from "../../core/handoff/designContext.ts";
 import type { JavDocument, JavNode } from "../../core/model/types.ts";
 import type { IconResolver } from "../../core/render/iconSets.ts";
 import type { DocStore } from "../storage/documents.ts";
@@ -73,7 +74,21 @@ interface Dependencies {
   options: RpcOptions;
   exclusive: Exclusive;
   icons: (doc: JavDocument, roots: readonly JavNode[]) => Promise<IconResolver | undefined>;
+  /** Preparación del frame (imágenes y fuentes). Inyectable para medir cuántas veces se ejecuta. */
+  prepare?: typeof handoffSource;
+  /** Reloj y temporizadores (inyectables en pruebas) para soltar lo caducado sin esperar otra petición. */
+  clock?: DesignClock;
 }
+export interface DesignClock {
+  now(): number;
+  setTimeout(fn: () => void, ms: number): unknown;
+  clearTimeout(handle: unknown): void;
+}
+const systemClock: DesignClock = {
+  now: () => Date.now(),
+  setTimeout: (fn, ms) => setTimeout(fn, ms),
+  clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+};
 const stale = () => Error("El contexto cambió o caducó. Vuelve a consultar el frame.");
 
 function choices(doc: JavDocument, ids: string[], zone?: string) {
@@ -93,7 +108,10 @@ function choices(doc: JavDocument, ids: string[], zone?: string) {
   return [...candidates.values()];
 }
 
-export function createDesignContext({ store, bridge, guards, options, exclusive, icons }: Dependencies) {
+export function createDesignContext({ store, bridge, guards, options, exclusive, icons, prepare = handoffSource, clock = systemClock }: Dependencies) {
+  // Una sola entrega de recursos preparada a la vez: queda ligada al contexto y a la revisión,
+  // así una exportación de N archivos prepara el frame una vez y una edición la invalida.
+  let assetCache: { contextId: string; revision: string; files: ReturnType<typeof handoffSource>["files"] } | undefined;
   // Las continuaciones conservan únicamente JSON ya filtrado. Se descarta con su ticket.
   const tickets = new Map<string, Ticket>();
   const pages = new Map<string, ContextPage>();
@@ -109,7 +127,48 @@ export function createDesignContext({ store, bridge, guards, options, exclusive,
     pages.set(key, page);
     while (cacheBytes > 32 * 1024 * 1024 && pages.size) evict(pages.keys().next().value!);
   };
-  return async (raw: Params) => {
+  // #38: lo caducado (tickets, páginas y recursos preparados) se suelta con un temporizador que no retiene el proceso,
+  // no en la siguiente petición, que puede no llegar nunca.
+  let timer: unknown;
+  let timerAt = Infinity;
+  // Cerrar es definitivo: una consulta nueva o en curso no vuelve a guardar nada ni a programar el temporizador.
+  let disposed = false;
+  const alive = () => { if (disposed) throw Error("El contexto de diseño se cerró con el servidor."); };
+  const purge = () => {
+    const now = clock.now();
+    for (const [key, value] of tickets)
+      if (value.expires <= now) {
+        tickets.delete(key);
+        evict(key);
+        if (assetCache?.contextId === key) assetCache = undefined;
+      }
+  };
+  const schedule = () => {
+    if (disposed) return;
+    let next = Infinity;
+    for (const value of tickets.values()) next = Math.min(next, value.expires);
+    if (next === timerAt) return;
+    if (timer !== undefined) clock.clearTimeout(timer);
+    timer = undefined;
+    timerAt = next;
+    if (next === Infinity) return;
+    timer = clock.setTimeout(() => {
+      timer = undefined;
+      timerAt = Infinity;
+      purge();
+      schedule();
+    }, Math.max(0, next - clock.now()));
+    (timer as { unref?: () => void } | undefined)?.unref?.();
+  };
+  const handler = async (raw: Params) => {
+    alive();
+    try {
+      const response = await respond(raw);
+      alive();
+      return response;
+    } finally { schedule(); }
+  };
+  const respond = async (raw: Params) => {
     const checked = query.safeParse(raw);
     if (!checked.success) throw Error("Parámetros de contexto inválidos.");
     const p = checked.data;
@@ -119,11 +178,7 @@ export function createDesignContext({ store, bridge, guards, options, exclusive,
     const local = raw[DESIGN_CLI] === true && !chat;
     const signal = raw[DESIGN_ABORT];
     signal?.throwIfAborted();
-    for (const [key, value] of tickets)
-      if (value.expires <= Date.now()) {
-        tickets.delete(key);
-        evict(key);
-      }
+    purge();
     const previous = p.contextId ? tickets.get(p.contextId) : undefined;
     if (p.contextId && (!previous || previous.agent !== agent || previous.chat !== chat)) throw stale();
     if ((p.check || p.reference || p.assetId || p.cursor || p.inventory || p.bindings) && !previous) throw stale();
@@ -145,7 +200,9 @@ export function createDesignContext({ store, bridge, guards, options, exclusive,
     const canExport = () =>
       !guards.isReadOnly(agent) && (!chat || signatureForms(agent).every((a) => options.exportsAllowedOf?.(a) === true));
     const result = await exclusive(docId, async () => {
+      alive();
       const doc = await store.get(docId);
+      alive();
       if (store.active !== docId) throw stale();
       await guards.assertGroupDoc(agent, docId);
       const zone = guards.zoneFor(agent, docId)?.zoneId ?? (guards.groupDocFor(agent) ? scope?.selection[0] : undefined);
@@ -214,7 +271,7 @@ export function createDesignContext({ store, bridge, guards, options, exclusive,
         pageId,
         frameId,
         revision: store.headRevision(docId),
-        expires: Date.now() + DESIGN_LIMITS.ttlMs,
+        expires: clock.now() + DESIGN_LIMITS.ttlMs,
         windowId: view?.windowId,
         generation: view?.generation,
         viewportWidth,
@@ -231,7 +288,7 @@ export function createDesignContext({ store, bridge, guards, options, exclusive,
       if (
         store.active !== docId ||
         store.headRevision(docId) !== revision ||
-        ticket.expires <= Date.now() ||
+        ticket.expires <= clock.now() ||
         (windowId &&
           !views.some(
             (v) => v.windowId === windowId && !v.home && (!ticket.implicit || v.generation === generation) && v.docId === docId,
@@ -283,11 +340,27 @@ export function createDesignContext({ store, bridge, guards, options, exclusive,
       verify();
       return { image, reference: { ...reference, contextId } };
     }
+    const projected = () => projectedFrame(doc, frame, frameId, viewportWidth);
     const page = p.cursor ? pages.get(contextId) : undefined;
     const header = { ...identity, format, codeAllowed: canExport() };
     if (p.cursor && page)
       return boundedPayload({ ...header, status: "ok", capture: { status: "omitted" } }, {}, () => {}, p.cursor, page);
-    const source = handoffSource(doc, frame, pageId);
+    if (p.assetId) {
+      if (format === "structure") throw Error("El contexto no permite exportar recursos.");
+      if (assetCache && (assetCache.contextId !== contextId || assetCache.revision !== revision)) assetCache = undefined;
+      alive();
+      const cache = (assetCache ??= { contextId, revision, files: prepare(doc, projected(), pageId).files });
+      const file = [...cache.files.values()].find((f) => f.meta.id === p.assetId);
+      if (!file) throw Error("El recurso no pertenece al frame.");
+      if (!p.destination) throw Error("Falta el destino de los recursos.");
+      if (ticket.assetDestination !== p.destination) {
+        await authorize(p.destination);
+        ticket.assetDestination = p.destination;
+      }
+      verify();
+      return file;
+    }
+    const source = prepare(doc, projected(), pageId);
     if (p.inventory || p.bindings) {
       if (format !== "react") throw Error("Se requiere un contexto React con permiso de exportación.");
       const candidates = designComponents(source.clean, source.clean.pages[0]!.children[0]!);
@@ -308,18 +381,6 @@ export function createDesignContext({ store, bridge, guards, options, exclusive,
       verify();
       return { ...identity, code, assets, resourceWarnings, dependencies };
     }
-    if (p.assetId) {
-      if (format === "structure") throw Error("El contexto no permite exportar recursos.");
-      const file = [...source.files.values()].find((f) => f.meta.id === p.assetId);
-      if (!file) throw Error("El recurso no pertenece al frame.");
-      if (!p.destination) throw Error("Falta el destino de los recursos.");
-      if (ticket.assetDestination !== p.destination) {
-        await authorize(p.destination);
-        ticket.assetDestination = p.destination;
-      }
-      verify();
-      return file;
-    }
     const payload = designPayload(source, format, format === "structure" ? undefined : await icons(source.clean, [frame]));
     let capture: Record<string, unknown> = { status: "omitted" };
     let image: string | undefined;
@@ -336,7 +397,7 @@ export function createDesignContext({ store, bridge, guards, options, exclusive,
     const response = boundedPayload(
       { ...header, capture, status: capture.status === "unavailable" ? "partial" : "ok" },
       payload,
-      (part) => remember(contextId, part),
+      (part) => { alive(); remember(contextId, part); },
       p.cursor,
     );
     if (!previous) {
@@ -345,8 +406,23 @@ export function createDesignContext({ store, bridge, guards, options, exclusive,
         tickets.delete(oldest);
         evict(oldest);
       }
+      alive();
       tickets.set(contextId, ticket);
     }
     return { ...response, ...(image && { image }) };
   };
+  return Object.assign(handler, {
+    /** Cierre del servidor: suelta todo y cancela el temporizador. */
+    dispose() {
+      disposed = true;
+      if (timer !== undefined) clock.clearTimeout(timer);
+      timer = undefined;
+      timerAt = Infinity;
+      tickets.clear();
+      for (const key of [...pages.keys()]) evict(key);
+      assetCache = undefined;
+    },
+    /** Cuánto retiene (pruebas): número de tickets y páginas, y si hay recursos preparados. */
+    held: () => ({ tickets: tickets.size, pages: pages.size, assets: assetCache !== undefined }),
+  });
 }

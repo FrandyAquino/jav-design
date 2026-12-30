@@ -405,7 +405,7 @@ try {
       const finished = sock.next("capture:done", ref, 30_000);
       monitor.start();
       const t0 = performance.now();
-      void handle(ws, { type: "capture:take", ref, region: c.region, delayMs: 0 });
+      void handle(ws, { type: "capture:take", ref, region: c.region, delayMs: 0, expectedDocId: docId, expectedPageId: store!.activePage(docId) });
       let { msg, at } = await finished;
       if (msg.ok && typeof msg.proposal === "object" && msg.proposal !== null) {
         const proposal = msg.proposal as Msg;

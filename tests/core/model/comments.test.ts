@@ -86,3 +86,42 @@ test("visual HTML, prototype and shared snapshot never publish comments or their
     assert.equal(html.includes("PRIVATE_COMMENT_BODY"), false);
   }
 });
+
+/** Cuenta las lecturas de `children` de páginas y capas sin estado de producción. */
+function countChildReads(source: JavDocument): { doc: JavDocument; reads: () => number } {
+  let reads = 0;
+  const instrument = <T extends { children?: unknown }>(owner: T): T => {
+    const children = owner.children;
+    if (!Array.isArray(children)) return owner;
+    const kids = children.map(child => instrument(child as { children?: unknown }));
+    Object.defineProperty(owner, "children", { enumerable: true, configurable: true, get: () => { reads++; return kids; } });
+    return owner;
+  };
+  const doc = structuredClone(source);
+  doc.pages.forEach(page => instrument(page));
+  return { doc, reads: () => reads };
+}
+
+test("point anchors never walk the layers, even across a batch of moves (#30)", () => {
+  const frames = Array.from({ length: 20 }, (_, f) => ({ id: `f${f}`, type: "frame" as const, width: 10, height: 10, children: Array.from({ length: 5 }, (_, r) => ({ id: `f${f}r${r}`, type: "rect" as const, width: 1, height: 1 })) }));
+  const base: JavDocument = { ...doc(), pages: [{ id: "page", name: "Page", children: frames }, { id: "other", name: "Other", children: [] }] };
+  const point = { ...withComment().comments![0]!, anchor: { kind: "point" as const, pageId: "page", x: 5, y: 6, label: "" } };
+  const pointDoc: JavDocument = { ...base, comments: [point] };
+  const pointProbe = countChildReads(pointDoc);
+  detachLostComments(pointProbe.doc);
+  assert.equal(pointProbe.reads(), 0);
+  const moves = Array.from({ length: 10 }, (_, i) => ({ op: "move" as const, id: `f${i}`, parent: null, index: 19 }));
+  assert.deepEqual(applyOps(pointDoc, moves).doc.comments?.[0]?.anchor, point.anchor);
+  assert.equal(applyOps(pointDoc, [{ op: "deletePage", page: "page" }]).doc.comments?.[0]?.anchor.orphaned, true);
+  // Con un ancla de nodo sí hay que recorrer, y el ancla sigue a su capa entre páginas.
+  const nodeDoc: JavDocument = { ...base, comments: [{ ...point, anchor: { kind: "node", nodeId: "f3r1", pageId: "page", label: "" } }] };
+  const nodeProbe = countChildReads(nodeDoc);
+  detachLostComments(nodeProbe.doc);
+  assert.ok(nodeProbe.reads() > 0);
+  const across = applyOps(nodeDoc, [{ op: "move", id: "f3", parent: null, page: "other" }]).doc;
+  assert.equal(across.comments?.[0]?.anchor.pageId, "other");
+  assert.notEqual(across.comments?.[0]?.anchor.orphaned, true);
+  // Borrar la página que contiene la capa anclada deja el hilo huérfano.
+  const gone = applyOps(nodeDoc, [{ op: "deletePage", page: "page" }]).doc.comments?.[0]?.anchor;
+  assert.equal(gone?.orphaned, true);
+});

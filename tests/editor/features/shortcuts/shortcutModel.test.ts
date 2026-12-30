@@ -15,7 +15,7 @@ test("El catálogo inicial de Pen cubre todas las letras reales de herramienta y
   assert.deepEqual(main.groups.map(group => group.items.length), [9, 7, 7, 6]);
   assert.equal(main.total, 29);
   assert.equal(full.groups.length, 10);
-  assert.equal(full.total, 80);
+  assert.equal(full.total, 81);
   const tools = main.groups[0]!.items;
   const keys = highlightedKeys(tools, findShortcuts(main, ""));
   const expected = [...Object.keys(TOOL_KEYS), ...EXTRA_TOOL_LETTERS].map(key => key.toUpperCase());
@@ -69,4 +69,13 @@ test("el signo más al final de una combinación es la tecla de zoom", () => {
     }
     assert.ok(lookup("Ctrl", index).items.length > 10);
   }
+});
+
+test("Atajos lista el 100 % con ⌘0 y ⇧0, y ⇧1 sigue siendo Ajustar a pantalla (#50)", () => {
+  const hit = lookup("100", full).items.find(item => item.label === "Zoom al 100 %");
+  assert.ok(hit, "«100» encuentra el 100 %");
+  assert.deepEqual(hit.chips.map(chip => chip.text), ["⌘0", "⇧0"]);
+  assert.deepEqual(lookup("⌘0", full).items.map(item => item.label), ["Zoom al 100 %"]);
+  assert.equal(lookup("tamaño real", windows.full).items[0]?.chips[0]?.text, "Ctrl+0");
+  assert.ok(lookup("ajustar a pantalla", full).items.some(item => item.chips.some(chip => chip.text === "⇧1")));
 });

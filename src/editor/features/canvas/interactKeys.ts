@@ -31,8 +31,8 @@ export function allowedInInteract(e: KeyLike): boolean {
     return e.code === "Backslash" && !e.shiftKey;
   }
   if (e.altKey) return false;
-  // ⇧1 y ⇧2: ajustar a pantalla / a la selección.
-  if (e.shiftKey) return e.code === "Digit1" || e.code === "Digit2";
+  // ⇧0, ⇧1 y ⇧2: zoom al 100 %, ajustar a pantalla y a la selección.
+  if (e.shiftKey) return e.code === "Digit0" || e.code === "Digit1" || e.code === "Digit2";
   if (e.key === "PageUp" || e.key === "PageDown") return true;
   return TOOL_LETTERS.has(key);
 }

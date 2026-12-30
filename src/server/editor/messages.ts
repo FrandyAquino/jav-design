@@ -60,6 +60,8 @@ export type EditorMessage =
   | { type: "agent:resync"; id: string }
   | { type: "doc:subscribe"; protocol: number; scans?: number; timeline?: number }
   | { type: "doc:resync" }
+  /** Vuelve a listar la carpeta (cambios externos); el catálogo solo se reenvía si cambió (issue #25). */
+  | { type: "doc:catalog" }
   | { type: "doc:retry-save"; id: string; revision: number }
   | { type: "doc:confirm"; docId: string; ref: string }
   | PenEditMessage
@@ -79,8 +81,9 @@ export type EditorMessage =
       variables?: Record<string, Variable | null>;
       themes?: Record<string, ThemeAxisInput | null>;
     }
-  | { type: "undo" }
-  | { type: "redo" }
+  /** `docId`: el documento que la ventana tiene delante; si ya no es el que ve el socket, se rechaza. */
+  | { type: "undo"; docId?: string }
+  | { type: "redo"; docId?: string }
   | { type: "selection"; ids: string[]; docId?: string; page?: string; home?: boolean }
   /** Parche de variables y/o ejes de tema (al menos uno); `null` borra. Un solo commit. */
   | { type: "variables"; variables?: Record<string, Variable | null>; themes?: Record<string, ThemeAxisInput | null> }
@@ -108,7 +111,7 @@ export type EditorMessage =
    * Importar una web (spec 025 · D9): responde solo a este socket con `web:progress {ref, step}`* y un único
    * `web:imported {ref, ok: true, ...ImportWebResult}` | `{ref, ok: false, error, code?}`. Campo a campo y firmado «Tú».
    */
-  | { type: "web:import"; ref: string; url: string; device?: string; selector?: string }
+  | { type: "web:import"; ref: string; url: string; device?: string; selector?: string; docId?: unknown; page?: unknown }
   /** Cancela la importación de este socket con ese `ref`; de otro socket u otro `ref` no hace nada. */
   | { type: "web:cancel"; ref: string }
   /**
@@ -648,6 +651,15 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
   const codeMessage = createCodeMessageHandler(rpc);
   /** Importación de web en curso por socket (con su `ref`): `web:cancel` y el cierre del socket la cancelan. */
   const webImports = new Map<WebSocket, { ref: string | null; controller: AbortController }>();
+  /** Documento activo y página de esta ventana (o la activa), como `targetOf` de «Capturar web». */
+  const WEB_DOCUMENT_CHANGED = "Cambió el documento. La importación no se inició; vuelve a intentarlo.";
+  const webTargetOf = (ws: WebSocket): { docId: string; pageId: string } | undefined => {
+    if (typeof store.activePage !== "function" || typeof store.active !== "string" || !store.active) return undefined;
+    const docId = store.active;
+    const peer = hub.humans?.get(ws);
+    const pageId = store.activePage(docId, peer?.docId === docId ? (peer.pageId ?? undefined) : undefined);
+    return pageId ? { docId, pageId } : undefined;
+  };
 
   type Edits = { docId: string; pending: Set<Promise<unknown>>; failed: boolean };
   const edits = new WeakMap<WebSocket, Edits>();
@@ -800,6 +812,16 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
         };
         if (!web) return reply({ ok: false, error: WEB_UNAVAILABLE });
         if (webImports.has(ws)) return reply({ ok: false, error: WEB_RUNNING, code: "busy" });
+        // #15 + #23: el destino lo fija el servidor (documento activo y página de esta ventana), antes de cualquier
+        // espera. La ventana manda el documento y la página que está mostrando solo para compararlos: el último
+        // snapshot enviado puede no haberse pintado aún si otra ventana activó otro proyecto. Sin identidad, o con
+        // una distinta, se rechaza antes de lanzar Chrome; nunca se usa la del cliente como destino.
+        const target = webTargetOf(ws);
+        if (!target || typeof msg.docId !== "string" || typeof msg.page !== "string" ||
+          msg.docId !== target.docId || msg.page !== target.pageId ||
+          (typeof hub.visibleDocument === "function" && hub.visibleDocument(ws) !== target.docId)) {
+          return reply({ ok: false, error: WEB_DOCUMENT_CHANGED });
+        }
         const controller = new AbortController();
         const entry = { ref, controller };
         webImports.set(ws, entry);
@@ -820,6 +842,7 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
             },
             {
               signal: controller.signal,
+              ...(target ? { target } : {}),
               onStep: (step) => {
                 if (!controller.signal.aborted) ws.send(JSON.stringify({ type: "web:progress", ref, step }));
               },
@@ -912,7 +935,9 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
       case "ops": {
         const ref = typeof msg.ref === 'string' ? refOf(msg.ref) : undefined;
         try {
-        if (msg.docId !== undefined && msg.docId !== store.active) throw new Error("Cambió el documento. Vuelve a preparar la inserción.");
+        // #15: el documento que muestra la ventana es obligatorio. Los documentos en blanco comparten id de página,
+        // así que sin él un lote retrasado se resolvería contra el activo que otra ventana eligió.
+        if (typeof msg.docId !== "string" || msg.docId !== store.active) throw new Error("Cambió el documento. Vuelve a preparar la inserción.");
         // Sin `page`, la activa (la que resuelve rpc.batch).
         const result = await rpc.batch({
           docId: store.active,
@@ -938,10 +963,18 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
         return rpc.importKit({ kit: msg.kit, includeDemo: msg.includeDemo, agent: USER });
       // Por el RPC (mismo candado que lotes y gestionar documentos), con el activo de ahora fijado: un deshacer no se
       // cuela en mitad de un borrado ni cambia el nombre que la persona confirmó.
+      // El destino es el documento que ya recibió este socket: un clic retrasado tras un cambio de proyecto desde otra
+      // ventana se rechaza sin tocar las pilas del nuevo activo.
+      case "doc:catalog":
+        return hub.refreshCatalog?.();
       case "undo":
-        return rpc.undo({ docId: store.active, agent: USER });
-      case "redo":
-        return rpc.redo({ docId: store.active, agent: USER });
+      case "redo": {
+        const target = hub.visibleDocument?.(ws);
+        if (!target || (msg.docId !== undefined && msg.docId !== target)) {
+          throw new Error(`Cambió el documento. ${msg.type === "undo" ? "Deshacer" : "Rehacer"} no se aplicó; vuelve a intentarlo.`);
+        }
+        return msg.type === "undo" ? rpc.undo({ docId: target, agent: USER }) : rpc.redo({ docId: target, agent: USER });
+      }
       case "selection":
         if (msg.docId !== undefined && msg.docId !== store.active) return;
         hub.setView?.(ws, msg);

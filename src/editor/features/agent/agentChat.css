@@ -73,7 +73,15 @@
 .jav-composer-actions .jav-role-trigger { height: 26px; gap: 5px; padding: 0 8px; border-radius: 8px; background: var(--shell-pressed); color: var(--shell-ink); font-size: 12px; font-weight: 500; }
 .jav-composer-actions .jav-role-trigger > span:first-child { width: 6px; height: 6px; }
 .jav-composer-actions .jav-role-trigger > span:nth-child(2) { font-size: 12px; }
-.jav-composer-actions .jav-role-trigger > span:nth-child(3), .jav-composer-actions .jav-role-trigger > svg { display: none; }
+.jav-composer-actions .jav-role-trigger > svg { display: none; }
+/* Rondas de crítica (#61): siempre visibles; «×1» en paneles estrechos, «1 ronda» desde 420 px de compositor. */
+.jav-review-badge { display: flex; flex: none; align-items: center; gap: 3px; padding: 0 5px; border-radius: 999px; background: var(--shell-active); color: var(--shell-muted); font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.jav-review-badge > svg { width: 10px; height: 10px; flex: none; }
+.jav-review-long { display: none; }
+@container (min-width: 420px) {
+  .jav-review-long { display: inline; }
+  .jav-review-short { display: none; }
+}
 .jav-composer-actions .jav-role-trigger:is(:hover, [data-state="open"]) { background: var(--shell-active); color: var(--shell-ink); }
 /* «Agentes» y «Opciones» (Pen · «Agentes Option», «Opciones Option»): solo el icono de 12 px en el ancho del panel. */
 .jav-chat .jav-composer-agents, .jav-composer-options-trigger { display: flex; height: 26px; min-width: 24px; align-items: center; justify-content: center; gap: 4px; padding: 0 6px; border-radius: 8px; color: var(--shell-muted); font-size: 12px; white-space: nowrap; transition: background-color var(--duration-fast, 120ms) var(--ease-standard, ease), color var(--duration-fast, 120ms) var(--ease-standard, ease); }
@@ -83,6 +91,8 @@
 @container (max-width: 360px) {
   .jav-composer-agents:not([data-active]) > span, .jav-composer-agents:not([data-active]) > svg:last-child { display: none; }
   .jav-composer-options-trigger[data-plan="off"] > span:not(.jav-options-indicator) { display: none; }
+  /* Con el indicador de rondas (#61) «Plan activo» queda en «Plan» para que Enviar siga dentro a 320 px. */
+  .jav-plan-long { display: none; }
 }
 .jav-options-indicator { width: 4px; height: 4px; flex: none; border-radius: 50%; background: var(--shell-amber); }
 /* Enviar (Pen · «Send Button»): 30 × 30; apagado, presionado al 60 %; listo, degradado de marca. */

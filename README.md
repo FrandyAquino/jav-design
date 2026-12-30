@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/FrandyAquino/jav-design/actions/workflows/ci.yml"><img src="https://github.com/FrandyAquino/jav-design/actions/workflows/ci.yml/badge.svg?branch=main" alt="Continuous Integration on main" /></a>
-  <a href="https://nodejs.org/en/download"><img src="https://img.shields.io/badge/Node.js-24-39754B?logo=nodedotjs&amp;logoColor=white" alt="Node.js 24" /></a>
+  <a href="https://nodejs.org/en/download"><img src="https://img.shields.io/badge/Node.js-26-39754B?logo=nodedotjs&amp;logoColor=white" alt="Node.js 26" /></a>
   <a href="https://github.com/FrandyAquino/jav-design/issues"><img src="https://img.shields.io/github/issues/FrandyAquino/jav-design?color=DC5426&amp;label=open%20issues" alt="Open issues" /></a>
 </p>
 
@@ -27,7 +27,7 @@
 
 ## Quick start
 
-Install [Git](https://git-scm.com/downloads) and [Node.js 24](https://nodejs.org/en/download) with npm. CI uses Node.js 24.22.2. You can design and export without an AI account or API key.
+Install [Git](https://git-scm.com/downloads) and [Node.js 26](https://nodejs.org/en/download) with npm. CI uses Node.js 26.15.1. You can design and export without an AI account or API key.
 
 ```sh
 git clone https://github.com/FrandyAquino/jav-design.git

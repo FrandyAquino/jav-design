@@ -1,6 +1,7 @@
 import { Minus, Plus } from "lucide-react";
 import { memo, type RefObject } from "react";
 import { MAX_ZOOM, MIN_ZOOM, zoomAt } from "../../lib/camera.ts";
+import { zoomTo100 } from "../../state/actions.ts";
 import { useEditor } from "../../state/store.ts";
 import { RULER_SIZE } from "./rulerModel.ts";
 import styles from "./ZoomControl.module.css";
@@ -17,17 +18,20 @@ export const ZoomControl = memo(function ZoomControl({ viewportRef }: { viewport
   const atMin = useEditor(s => s.camera.zoom <= MIN_ZOOM);
   const atMax = useEditor(s => s.camera.zoom >= MAX_ZOOM);
   const rulers = useEditor(s => s.showRulers);
-  const zoomBy = (factor: number | "reset") => {
-    const s = useEditor.getState(), vp = viewportRef.current;
-    const center = vp ? { x: vp.clientWidth / 2, y: vp.clientHeight / 2 } : { x: 0, y: 0 };
-    s.setCamera(zoomAt(s.camera, center, factor === "reset" ? 1 / s.camera.zoom : factor));
+  const center = () => {
+    const vp = viewportRef.current;
+    return vp ? { x: vp.clientWidth / 2, y: vp.clientHeight / 2 } : { x: 0, y: 0 };
+  };
+  const zoomBy = (factor: number) => {
+    const s = useEditor.getState();
+    s.setCamera(zoomAt(s.camera, center(), factor));
   };
   return <div data-jav-ignore="" role="group" aria-label="Zoom" className={`jav-glass ${styles.zoom}`} style={rulers ? { marginLeft: RULER_SIZE } : undefined}
     onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
     <button type="button" className={styles.step} aria-label="Alejar" data-tip="Alejar" aria-keyshortcuts="Meta+-" aria-disabled={atMin || undefined}
       onClick={() => { if (!atMin) zoomBy(1 / STEP); }}><Minus size={13} aria-hidden /></button>
-    <button type="button" className={styles.value} aria-label={`Zoom ${percent} %. Restablecer al 100 %`} data-tip="Restablecer al 100 %"
-      onClick={() => zoomBy("reset")}>{percent} %</button>
+    <button type="button" className={styles.value} aria-label={`Zoom ${percent} %. Zoom al 100 %`} data-tip="Zoom al 100 %" aria-keyshortcuts="Meta+0"
+      onClick={() => zoomTo100(center())}>{percent} %</button>
     <button type="button" className={styles.step} aria-label="Acercar" data-tip="Acercar" aria-keyshortcuts="Meta+=" aria-disabled={atMax || undefined}
       onClick={() => { if (!atMax) zoomBy(STEP); }}><Plus size={13} aria-hidden /></button>
   </div>;

@@ -4,6 +4,7 @@ import { fontWeightBounds } from "../model/fontInfo.ts";
 import { isVariantSet } from "../model/componentVariants.ts";
 import type { JavDocument, JavNode } from "../model/types.ts";
 import { walk } from "../model/tree.ts";
+import { resolveResponsiveTree, responsiveRoot } from "../model/responsive.ts";
 import { modesAt } from "../render/theme.ts";
 
 /** Reduce el ámbito del generador del tema: no serializar tokens ni fuentes de otras pantallas. */
@@ -81,4 +82,24 @@ export function designSource(doc: JavDocument, frame: JavNode, pageId: string) {
       italic: [...usage.italic],
     })),
   };
+}
+
+/**
+ * Un frame anidado en una raíz adaptable no activa por sí solo los ajustes de su ancestro.
+ * Proyectar la raíz al ancho pedido, como la captura, y devolver el frame ya resuelto.
+ * La raíz adaptable y los frames fijos se exportan tal cual (conservan sus perfiles).
+ */
+export function projectedFrame(doc: JavDocument, frame: JavNode, frameId: string, width?: number): JavNode {
+  const root = width === undefined ? null : responsiveRoot(doc, frameId);
+  if (!root || root.id === frameId) return frame;
+  let hit: JavNode | undefined;
+  walk([resolveResponsiveTree(doc, root, width!)], (node) => {
+    if (node.id === frameId) hit = node;
+  });
+  if (!hit) return frame;
+  const strip = (node: JavNode): JavNode => {
+    const { breakpoints: _omit, ...rest } = node;
+    return { ...rest, children: node.children?.map(strip) } as JavNode;
+  };
+  return strip(hit);
 }

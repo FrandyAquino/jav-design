@@ -61,7 +61,8 @@ function make(web?: Pick<WebRpc, "runWebImport">) {
   return createEditorMessageHandler({
     hub: {} as EditorHub,
     rpc: {} as Rpc,
-    store: {} as DocStore,
+    // La ventana muestra «d1»/«p1», que también es el destino del servidor.
+    store: { active: "d1", activePage: () => "p1" } as unknown as DocStore,
     agents: {} as AgentRunner,
     launcher: {} as Parameters<typeof createEditorMessageHandler>[0]["launcher"],
     ...(web ? { web } : {}),
@@ -69,14 +70,14 @@ function make(web?: Pick<WebRpc, "runWebImport">) {
 }
 
 const importMsg = (extra: Record<string, unknown> = {}) =>
-  ({ type: "web:import", ref: "r1", url: "localhost:3000", device: "mobile", selector: "#precios", ...extra }) as unknown as EditorMessage;
+  ({ type: "web:import", ref: "r1", url: "localhost:3000", device: "mobile", selector: "#precios", docId: "d1", page: "p1", ...extra }) as unknown as EditorMessage;
 const tick = () => new Promise((r) => setImmediate(r));
 
-test("web:import: campo a campo y «Tú» aunque el mensaje traiga agent/chat/docId/group/parentId", async () => {
+test("web:import: campo a campo y «Tú» aunque el mensaje traiga agent/chat/group/parentId (docId/page solo se comparan)", async () => {
   const fake = fakeWeb();
   const handle = make(fake.web);
   const a = socket();
-  const done = handle(a.ws, importMsg({ agent: "Nova · Diseñador", chat: true, docId: "otro", group: { id: "g1" }, parentId: "x", width: 999 }));
+  const done = handle(a.ws, importMsg({ agent: "Nova · Diseñador", chat: true, group: { id: "g1" }, parentId: "x", width: 999 }));
   await tick();
   assert.deepEqual(fake.calls[0]!.input, { url: "localhost:3000", device: "mobile", selector: "#precios", agent: "Tú", embedFonts: true });
   fake.release();
@@ -201,4 +202,23 @@ test("tras web:cancel, un web:import inmediato del mismo socket no responde «en
     { type: "web:imported", ref: "r1", ok: false, error: "Importación cancelada", code: "canceled" },
     { type: "web:imported", ref: "r2", ok: true, ...RESULT },
   ]);
+});
+
+test("#21: web:cancel después del commit no oculta el resultado: llega el éxito definitivo", async () => {
+  let release: () => void = () => {};
+  const web: Pick<WebRpc, "runWebImport"> = {
+    async runWebImport(_input, hooks = {}) {
+      hooks.onStep?.("insert");
+      await new Promise<void>((r) => (release = r)); // el lote ya está confirmado: abortar no lo deshace
+      return RESULT;
+    },
+  };
+  const handle = make(web);
+  const a = socket();
+  const done = handle(a.ws, importMsg());
+  await tick();
+  await handle(a.ws, { type: "web:cancel", ref: "r1" } as EditorMessage);
+  release();
+  await done;
+  assert.deepEqual(a.sent.filter((m) => m.type === "web:imported"), [{ type: "web:imported", ref: "r1", ok: true, ...RESULT }]);
 });

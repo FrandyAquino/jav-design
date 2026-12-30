@@ -1,3 +1,4 @@
+import { damagedNoticeKey, type DamagedNotice } from "../../core/model/damagedProject.ts";
 import { ActivityJournal } from "./activityJournal.ts";
 import type { CommitReceipt, JournalMessage } from "../../core/agents/activityJournal.ts";
 import type { TeamPresence, TeamState } from "../../core/agents/team.ts";
@@ -15,7 +16,7 @@ import type { JavDocument } from "../../core/model/types.ts";
 import type { EditorBridge } from "../api/rpc.ts";
 import { canvasChanges } from "../../core/agents/canvasChanges.ts";
 import type { DiagnosticCommit, DiagnosticDelta, DiagnosticRevision, DiagnosticStage, FrameObservation } from "../../core/agents/diagnosticEvents.ts";
-import type { CommittedEvent, DocStore } from "../storage/documents.ts";
+import type { CommittedEvent, DocInfo, DocStore } from "../storage/documents.ts";
 
 /** Lo máximo que se encola para un editor suspendido antes de cortarlo (no acumula documentos sin fin). */
 const MAX_BUFFERED = 32 * 1024 * 1024;
@@ -29,6 +30,10 @@ interface DocumentClient {
   docId?: string;
   /** Última revisión enviada a este cliente (null: necesita snapshot). */
   revision: number | null;
+  /** Versión del catálogo de proyectos que ya tiene (issue #25): un delta solo lo lleva si cambió. */
+  catalog?: number;
+  /** Avisos de proyecto dañado ya enviados a esta conexión (`kind:id`). */
+  notified?: Set<string>;
 }
 
 interface PendingRequest {
@@ -40,6 +45,9 @@ interface PendingRequest {
   reject: (e: Error) => void;
   timer: NodeJS.Timeout;
 }
+
+/** Separación mínima entre dos lecturas de la carpeta pedidas con `doc:catalog`. */
+const CATALOG_REFRESH_MIN_MS = 250;
 
 /**
  * Editores conectados por WebSocket: difusión de mensajes, sincronización del documento activo
@@ -60,10 +68,18 @@ export class EditorHub {
     void next.finally(() => { if (this.humanPending.get(ws) === next) this.humanPending.delete(ws); }).catch(() => {});
     return next;
   }
+  /**
+   * Documento activo para la presencia, o nada si no se puede leer: la presencia de un editor que aún no recibió el
+   * primer snapshot puede llegar antes de sustituir un activo dañado; ese caso lo cuenta `doc:notice` (#24), no un
+   * error genérico con el motivo del analizador.
+   */
+  private presenceDoc(id: string) {
+    return this.store.get(id).catch(() => null);
+  }
   humanUpdate(ws: WebSocket, raw: Record<string, unknown>) {
     return this.humanTask(ws, async () => {
-      const id = this.store.active, doc = await this.store.get(id);
-      if (this.store.active === id) this.humans.update(ws, raw, id, doc);
+      const id = this.store.active, doc = await this.presenceDoc(id);
+      if (doc && this.store.active === id) this.humans.update(ws, raw, id, doc);
     });
   }
   humanPage(ws: WebSocket, pageId: string, docId?: string) {
@@ -80,8 +96,8 @@ export class EditorHub {
   }
   humanSelection(ws: WebSocket, ids: unknown, docId?: string, pageId?: string) {
     return this.humanTask(ws, async () => {
-      const id = this.store.active, doc = await this.store.get(id);
-      if (this.store.active !== id || (docId !== undefined && docId !== id)) return;
+      const id = this.store.active, doc = await this.presenceDoc(id);
+      if (!doc || this.store.active !== id || (docId !== undefined && docId !== id)) return;
       if (pageId && this.humans.get(ws)?.pageId !== pageId) this.humans.setPage(ws, id, pageId, doc);
       this.humans.setSelection(ws, ids, id, doc);
     });
@@ -130,6 +146,102 @@ export class EditorHub {
   private diagnosticCommits = new Map<WebSocket, { before: JavDocument; after: JavDocument; docId: string; marker: DiagnosticDelta; at: number }>();
   private reqSeq = 0;
   private scheduled = false;
+  /**
+   * Catálogo de proyectos versionado aparte del documento (issue #25): una edición de capas no vuelve a enumerar la
+   * carpeta. Se invalida al abrir, crear, renombrar, duplicar o borrar (`documents`/`active`), al conectar y con la
+   * actualización explícita `doc:catalog` para cambios externos.
+   */
+  private catalog: { version: number; documents: DocInfo[] } | null = null;
+  private catalogVersion = 0;
+  private catalogLoad: Promise<{ version: number; documents: DocInfo[] }> | null = null;
+
+  private invalidateCatalog() {
+    this.catalog = null;
+    this.catalogLoad = null;
+    this.catalogVersion++;
+  }
+
+  private async currentCatalog() {
+    if (this.catalog) return this.catalog;
+    const version = this.catalogVersion;
+    const load = this.catalogLoad ??= Promise.resolve(this.listDocuments()).then(documents => ({ version, documents }));
+    try {
+      const loaded = await load;
+      if (this.catalogVersion === version) this.catalog = loaded;
+      return loaded;
+    } finally {
+      if (this.catalogLoad === load) this.catalogLoad = null;
+    }
+  }
+
+  /** Lectura de `doc:catalog` que aún no ha empezado a listar: una petición nueva puede unirse a ella. */
+  private catalogQueued: Promise<void> | null = null;
+  /** Lectura de `doc:catalog` que ya está listando la carpeta. */
+  private catalogListing: Promise<void> | null = null;
+  private catalogRefreshedAt = -Infinity;
+  /** Espera de la lectura en cola; `terminateAll` la corta y la lectura ya no lista. */
+  private catalogDelay: { timer: ReturnType<typeof setTimeout>; resolve: () => void } | null = null;
+  private terminated = false;
+
+  /**
+   * Vuelve a listar la carpeta (cambios externos); solo publica si el catálogo cambió. Las peticiones concurrentes
+   * comparten lectura sin recibir una lista anterior a ellas: se unen a la que aún no empezó o esperan a la siguiente
+   * tras la que está en curso. Como mucho una lectura en curso y otra en cola, separadas por `CATALOG_REFRESH_MIN_MS`.
+   */
+  refreshCatalog(): Promise<void> {
+    if (this.catalogQueued) return this.catalogQueued;
+    const previous = this.catalogListing;
+    const self: { run?: Promise<void> } = {};
+    const run = (async () => {
+      // Siempre tras una espera: `self.run` ya está asignado cuando se compara abajo.
+      await (previous ? previous.catch(() => {}) : Promise.resolve());
+      const run = self.run!;
+      const wait = this.catalogRefreshedAt + CATALOG_REFRESH_MIN_MS - Date.now();
+      if (wait > 0) {
+        await new Promise<void>(resolve => { this.catalogDelay = { timer: setTimeout(resolve, wait), resolve }; });
+        this.catalogDelay = null;
+      }
+      if (this.terminated) {
+        if (this.catalogQueued === run) this.catalogQueued = null;
+        return;
+      }
+      // Desde aquí la lista es posterior a cada petición que se unió a esta lectura.
+      if (this.catalogQueued === run) this.catalogQueued = null;
+      this.catalogListing = run;
+      this.catalogRefreshedAt = Date.now();
+      try { await this.refreshCatalogNow(); }
+      finally { if (this.catalogListing === run) this.catalogListing = null; }
+    })();
+    self.run = run;
+    this.catalogQueued = run;
+    return run;
+  }
+
+  private async refreshCatalogNow() {
+    const previous = this.catalog;
+    const version = ++this.catalogVersion;
+    this.catalog = null;
+    this.catalogLoad = null;
+    const loaded = await this.currentCatalog();
+    if (previous && loaded.version === version && JSON.stringify(previous.documents) === JSON.stringify(loaded.documents)) {
+      // Sin cambios: los clientes al día conservan su versión y no se envía nada.
+      this.catalog = { ...loaded, version: previous.version };
+      this.catalogVersion = previous.version;
+      return;
+    }
+    this.receipt = undefined;
+    this.revision++;
+    this.scheduleDoc();
+  }
+
+  /** El nombre del activo cambia con sus propias ediciones: se actualiza su entrada sin enumerar la carpeta. */
+  private catalogWith(catalog: { version: number; documents: DocInfo[] }, id: string, doc: JavDocument) {
+    const index = catalog.documents.findIndex(d => d.id === id);
+    if (index < 0 || catalog.documents[index].name === doc.name || this.catalog !== catalog) return catalog;
+    const documents = catalog.documents.slice();
+    documents[index] = { ...documents[index], name: doc.name, updatedAt: doc.meta?.updatedAt ?? documents[index].updatedAt };
+    return this.catalog = { version: ++this.catalogVersion, documents };
+  }
 
   private journal: ActivityJournal;
   private receipt?: CommitReceipt;
@@ -204,10 +316,12 @@ export class EditorHub {
       this.receipt = undefined;
       this.contentRevision = ++this.revision;
       this.published = null;
+      this.invalidateCatalog();
       this.scheduleDoc();
     });
     // Renombrar, duplicar o borrar otro documento: la lista viaja con el documento activo (delta vacío si no cambió).
     store.on("documents", () => {
+      this.invalidateCatalog();
       this.receipt = undefined;
       this.revision++;
       this.scheduleDoc();
@@ -286,6 +400,8 @@ export class EditorHub {
     if (nativeRenderer) this.nativeEditors.add(ws);
     this.threadUpdates.add(ws);
     this.clients.set(ws, { incremental: false, revision: null });
+    // Una conexión nueva ve el catálogo vigente, también si la carpeta cambió desde fuera.
+    this.invalidateCatalog();
   }
 
   remove(ws: WebSocket) {
@@ -307,6 +423,11 @@ export class EditorHub {
   }
 
   terminateAll() {
+    this.terminated = true;
+    if (this.catalogDelay) {
+      clearTimeout(this.catalogDelay.timer);
+      this.catalogDelay.resolve();
+    }
     for (const ws of this.editors) ws.terminate();
   }
 
@@ -345,6 +466,12 @@ export class EditorHub {
     return this.clients.has(ws) && docId === this.store.active &&
       (!view || (!view.home && view.docId === docId && view.pageId === page)) &&
       (revision === undefined || (revision >= this.contentRevision && revision <= (this.clients.get(ws)?.revision ?? -1)));
+  }
+
+  /** Documento que este socket tiene delante: el del último snapshot o delta recibido, si sigue siendo el activo. */
+  visibleDocument(ws: WebSocket): string | undefined {
+    const docId = this.clients.get(ws)?.docId;
+    return docId !== undefined && docId === this.store.active ? docId : undefined;
   }
 
   retrySave(ws: WebSocket, id: string, revision: number) {
@@ -422,22 +549,31 @@ export class EditorHub {
   }
 
   /** Envía el documento activo: delta a quien lo admite y está al día con la base, snapshot al resto. */
-  async sendDoc(ws?: WebSocket, forceSnapshot = false) {
+  async sendDoc(ws?: WebSocket, forceSnapshot = false): Promise<void> {
     const { store } = this;
     const id = store.active;
     const revision = this.revision;
-    const doc = await store.get(id);
-    const documents = await this.listDocuments();
+    let doc: JavDocument;
+    try {
+      doc = await store.get(id);
+    } catch (error) {
+      // Un activo dañado no deja al editor sin catálogo: se abre otro proyecto sano (salvo en una sesión IDE).
+      await store.replaceUnreadableActive(id, error);
+      return this.sendDoc(ws, forceSnapshot);
+    }
+    let catalog = await this.currentCatalog();
     const latest = await store.get(id);
     // Una apertura o edición puede terminar mientras se listan los documentos: nunca se publica un snapshot obsoleto.
     if (store.active !== id || this.revision !== revision || latest !== doc) {
       this.scheduleDoc();
       return;
     }
+    catalog = this.catalogWith(catalog, id, doc);
+    const documents = catalog.documents;
     const published = this.published;
     const saveStatus = store.saveStatus(id);
     const snapshots = new Map<string, string>();
-    let delta: string | undefined;
+    const deltas = new Map<boolean, string>();
     for (const target of ws ? [ws] : this.editors) {
       const client = this.clients.get(target);
       const pending = this.diagnosticCommits.get(target);
@@ -448,13 +584,15 @@ export class EditorHub {
       }
       let data: string;
       if (!forceSnapshot && client.incremental && published?.id === id && client.revision === published.revision && published.revision !== revision) {
-        const message = { type: "doc:delta", id, baseRevision: published.revision, revision, saveStatus, delta: createDocumentDelta(published.doc, doc), documents };
+        const withCatalog = client.catalog !== catalog.version;
+        const message = { type: "doc:delta", id, baseRevision: published.revision, revision, saveStatus, delta: createDocumentDelta(published.doc, doc), ...(withCatalog && { documents }) };
         if (pending && pending.docId === id && pending.before === published.doc && pending.after === doc && pending.marker.commit.revision === revision) {
           data = JSON.stringify({ ...message, diagnostic: { ...pending.marker,
             publishedMs: pending.marker.commit.elapsedMs + Math.round(performance.now() - pending.at) } });
         } else {
           if (pending) this.diagnosticUnavailable(target, pending.marker, "superseded");
-          data = delta ??= JSON.stringify(message);
+          data = deltas.get(withCatalog) ?? JSON.stringify(message);
+          deltas.set(withCatalog, data);
         }
       } else {
         if (pending) this.diagnosticUnavailable(target, pending.marker, "resync");
@@ -477,7 +615,17 @@ export class EditorHub {
       if (this.send(target, data)) {
         client.revision = revision;
         client.docId = id;
+        client.catalog = catalog.version;
         this.syncJournal(target, client);
+        // #24: aviso estructurado (id + causa cerrada o nombre), una vez por conexión; lo pintan Inicio y el editor.
+        const notices: DamagedNotice[] = [];
+        if (store.unavailable) notices.push({ kind: "unreadable", id: store.unavailable.id, cause: store.unavailable.cause });
+        if (store.recovered && store.recovered.id === id) notices.push({ kind: "recovered", id: store.recovered.id, name: store.recovered.name });
+        for (const notice of notices) {
+          const key = damagedNoticeKey(notice);
+          if (client.notified?.has(key)) continue;
+          if (this.send(target, JSON.stringify({ type: "doc:notice", ...notice }))) (client.notified ??= new Set()).add(key);
+        }
       }
     }
     if (this.editors.size && (!ws || !this.published)) this.published = { id, revision, doc };

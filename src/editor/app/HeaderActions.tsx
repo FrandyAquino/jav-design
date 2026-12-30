@@ -22,13 +22,15 @@ import styles from './TopBar.module.css';
 export const headerActionsTrigger = () => document.querySelector<HTMLElement>('[data-jav-header-actions]') ?? undefined;
 type Choose = (action: () => void) => void;
 
-function Action({ icon: Icon, label, shortcut, detail, disabled, onClick, newDocument = false, marker }: {
-  icon: LucideIcon; label: string; shortcut?: string; detail?: string; disabled?: boolean; onClick: () => void; newDocument?: boolean; marker?: string;
+function Action({ icon: Icon, label, value, shortcut, detail, disabled, onClick, newDocument = false, marker }: {
+  icon: LucideIcon; label: string; value?: string; shortcut?: string; detail?: string; disabled?: boolean; onClick: () => void; newDocument?: boolean; marker?: string;
 }) {
   return <button type="button" role="menuitem" aria-label={label} aria-disabled={disabled || undefined}
     aria-keyshortcuts={shortcut} data-tip={detail} data-jav-new-document={newDocument ? '' : undefined} data-jav-menu-action={marker}
     className={styles.menuAction} onClick={() => { if (!disabled) onClick(); }}>
     <Icon size={15} aria-hidden /><span>{label}</span>
+    {/* Dato secundario (p. ej. el zoom actual): no forma parte del nombre accesible para no confundirse con el control del lienzo. */}
+    {value && <small className={styles.menuValue} aria-hidden>{value}</small>}
     {shortcut && <kbd>{formatShortcut(shortcut, isMac())}</kbd>}
   </button>;
 }
@@ -86,7 +88,7 @@ export function HeaderActions({ onCollaboration }: { onCollaboration: (panel: Co
         <Action icon={panels ? PanelLeftClose : PanelLeftOpen} label={panels ? 'Ocultar paneles' : 'Mostrar paneles'} shortcut="Meta+\\" onClick={() => choose(() => useEditor.getState().togglePanels())} />
         {/* Pen ha4WG: el carril Vista lleva Reglas; Pizarra entra desde aquí (y la paleta). Dentro, «Salir de pizarra» sigue en el carril. */}
         {!board && <Action icon={Kanban} label="Modo pizarra" marker="whiteboard" detail={reasons.board ?? "Notas y formas para planificar con el agente"} disabled={!!reasons.board} onClick={() => choose(() => { useDrawing.getState().setMode(null); toggleWhiteboard(); })} />}
-        <Action icon={Scan} label={`Zoom ${zoom} %. Ajustar a pantalla`} shortcut="Shift+1" disabled={!!reasons.fit} detail={reasons.fit} onClick={() => choose(() => useEditor.getState().requestFit())} />
+        <Action icon={Scan} label="Ajustar a pantalla" value={`${zoom} %`} shortcut="Shift+1" disabled={!!reasons.fit} detail={reasons.fit} onClick={() => choose(() => useEditor.getState().requestFit())} />
       </>}</Category>
       <Category label="Colaboración" icon={Users} closeRoot={closeRoot}>{choose => <>
         <Action icon={GitBranch} label="Ramas de documento" onClick={() => choose(() => onCollaboration('branches'))} />

@@ -46,7 +46,8 @@
 .titlebar span:last-of-type { color:var(--ink); }
 .titlebar button,.importButton,.newButton { display:flex; justify-content:center; align-items:center; color:var(--ink); font-weight:500; gap:8px; height:32px; border-radius:10px; box-shadow:var(--tiny); }
 .titlebar button:first-child { width:32px; color:var(--secondary); border-radius:8px; }
-.titlebar button:last-child:not(:first-child) { margin-left:auto; width:155px; padding:0 4px 0 10px; }
+.titlebar button:last-child:not(:first-child):not(.themeToggle) { width:155px; padding:0 4px 0 10px; }
+.titlebar .themeToggle { position:relative; display:grid; place-items:center; overflow:hidden; width:32px; margin-left:auto; color:var(--secondary); border-radius:8px; }
 .titlebar button:hover,.importButton:hover,.storage button:hover,.choice:hover { background:var(--stage); }
 .titlebar button:active,.importButton:active,.storage button:active,.choice:active { box-shadow:var(--inset); }
 :global(html[data-jav-desktop=mac]) .brand { padding-left:70px; -webkit-app-region:drag; gap:4px; white-space:nowrap; }

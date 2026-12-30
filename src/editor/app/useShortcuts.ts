@@ -30,9 +30,10 @@ import {
   toggleVisibility,
   ungroup,
   zoomStep,
+  zoomTo100,
   zoomToSelection,
 } from "../state/actions.ts";
-import { isPixelSnapShortcut, isRulersShortcut } from "../features/canvas/canvasShortcuts.ts";
+import { isPixelSnapShortcut, isRulersShortcut, zoomShortcut } from "../features/canvas/canvasShortcuts.ts";
 import { togglePixelSnap, toggleRulers } from "../state/canvasAidsActions.ts";
 import { enterCrop } from "../state/cropActions.ts";
 import { currentPreferences } from "../state/editorPreferences.ts";
@@ -189,12 +190,12 @@ export function useShortcuts() {
         // ⌘' / Ctrl+': antes del zoom (en algunas distribuciones ' y - comparten tecla física).
         e.preventDefault();
         if (!e.repeat) togglePixelSnap();
-      } else if (mod && (key === "=" || key === "+" || key === "-")) {
+      } else if (zoomShortcut(e)) {
         e.preventDefault();
-        zoomStep(key === "-");
-      } else if ((mod && key === "0") || (e.shiftKey && e.code === "Digit1")) {
-        e.preventDefault();
-        s.requestFit();
+        const zoom = zoomShortcut(e);
+        if (zoom === "actual") zoomTo100();
+        else if (zoom === "fit") s.requestFit();
+        else zoomStep(zoom === "out");
       } else if (key === "backspace" || key === "delete") {
         // La repetición de la tecla no cuenta como la segunda pulsación que confirma un borrado grande.
         if (e.repeat) {

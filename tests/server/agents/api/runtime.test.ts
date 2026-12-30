@@ -377,3 +377,45 @@ test("la aprobación de un plan no ejecuta una sesión vacía si se perdió el h
   await assert.rejects(rt.run(input({ session:"api-zzzzzzzzzzzz",requirePlanSession:true }),()=>{}),{message:API_TEXT.missingPlan});
   assert.equal(http.requests.length,0);
 });
+
+test("#35: olvidar una conversación con el turno en curso no la recrea al cerrarse; detener sin borrar la conserva", async () => {
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = await mkdtemp(join(tmpdir(), "jav-api-forget-"));
+  let release: () => void = () => {};
+  try {
+    let entered!: () => void;
+    const reached = new Promise<void>((r) => { entered = r; });
+    const done = msgStart() + textBlock(0, "a") + end("end_turn");
+    const http = fakeHttp([done, async () => { entered(); await new Promise<void>((r) => { release = r; }); return done; }]);
+    const rt = createApiRuntime({ profiles: profiles(), conversations: createFileConversations(dir), http, tools: fakeTools(), mcp: { command: "x", args: [] }, cwd: "/tmp" });
+    const events: ApiTurnEvent[] = [];
+    await rt.run(input({ tools: [] }), (e) => events.push(e));
+    const session = (events.find((e) => e.type === "session") as { id: string }).id;
+    const ctl = new AbortController();
+    const pending = rt.run(input({ tools: [], session, prompt: "sigue", signal: ctl.signal }), () => {});
+    await reached;
+    ctl.abort();
+    rt.forget([session]);
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(await createFileConversations(dir).load(session), null, "ausente tras el borrado");
+    release();
+    await pending.catch(() => {});
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(await createFileConversations(dir).load(session), null, "sigue ausente tras el cierre del turno");
+
+    // Detener sin borrar: el historial sigue disponible para continuar.
+    const kept: ApiTurnEvent[] = [];
+    const http2 = fakeHttp([done, async () => { entered(); await new Promise<void>((r) => { release = r; }); return done; }]);
+    const rt2 = createApiRuntime({ profiles: profiles(), conversations: createFileConversations(dir), http: http2, tools: fakeTools(), mcp: { command: "x", args: [] }, cwd: "/tmp" });
+    await rt2.run(input({ tools: [] }), (e) => kept.push(e));
+    const other = (kept.find((e) => e.type === "session") as { id: string }).id;
+    const stop = new AbortController();
+    const running = rt2.run(input({ tools: [], session: other, prompt: "sigue", signal: stop.signal }), () => {});
+    await new Promise((r) => setTimeout(r, 20));
+    stop.abort(); release();
+    await running.catch(() => {});
+    assert.ok((await createFileConversations(dir).load(other))?.turns.length, "detener conserva la conversación");
+  } finally { release(); await rm(dir, { recursive: true, force: true }); }
+});

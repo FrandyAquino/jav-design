@@ -31,6 +31,7 @@ import { CAPTURE_RESULT_KEYS, CapturePagePartial, captureFailureOf, type Capture
 import { CAPTURE_SETTINGS_INVALID, CAPTURE_SETTINGS_SAVE_FAILED, CaptureSettingsError, type LiveCaptureSettings } from "../web/captureSettings.ts";
 import { CaptureError, type CaptureView, type LiveCaptureSession } from "../web/captureSource.ts";
 import type { DesktopCaptureSession } from "../web/desktopSource.ts";
+import { ensureCompiledNodeSchema } from "../storage/compiledSchemas.ts";
 
 /**
  * «Capturar web» por el WS del editor (spec 066 · fase 2, F2-T9; C8). Único canal de la captura en vivo: no hay
@@ -466,8 +467,9 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
       // Ya admitida, pero su recibo caducó. Un reenvío tardío nunca vuelve a insertar.
       if (sequence <= (lastOperation.get(ws) ?? 0)) return reply(unknown());
     }
-    if ((msg.expectedDocId !== undefined && msg.expectedDocId !== target.docId) ||
-      (msg.expectedPageId !== undefined && msg.expectedPageId !== target.pageId)) return reply({ ok: false, ...failure("stale") });
+    // #15: la ventana manda el documento y la página que muestra; `targetOf` (el activo del servidor) puede ir por
+    // delante de lo que pintó si otra ventana cambió de proyecto. Sin identidad o distinta, se rechaza sin capturar.
+    if (msg.expectedDocId !== target.docId || msg.expectedPageId !== target.pageId) return reply({ ok: false, ...failure("stale") });
     // Fuera de las listas: rechazo sin tocar la sesión ni el documento.
     if (!CAPTURE_REGIONS.includes(region) || !CAPTURE_DELAYS.includes(delayMs) || typeof componentize !== "boolean" || !CAPTURE_OUTPUTS.includes(output as CaptureOutput)) return reply({ ok: false, ...failure("convert") });
     // «Elemento» (F4-T4): solo en la vista integrada y con algo elegido; la raíz la pone la sesión, nunca el cliente.
@@ -814,6 +816,10 @@ export function createCaptureMessageHandler(deps: CaptureMessageDeps) {
         // El renderer nativo sin vista integrada (sin puente) usa Chrome con ventana, con aviso.
         const notice = body.ok && desktopLane && lane === headedLane && isNative(ws) ? { notice: CAPTURE_EMBED_UNAVAILABLE } : {};
         send(ws, { type: "capture:opened", ref, ...body, ...notice });
+        // El lote de cada toma valida un árbol de miles de nodos. Con el esquema compilado ese tramo baja y no se
+        // degrada entre tomas (Node 26: de ≈ 5 a ≈ 10 ms tras la cuarta captura con el parser interpretado; ver
+        // performance.md). Compilar cuesta ≈ 25 ms una sola vez: se hace al abrir, tras el ACK, y nunca dentro de una toma.
+        if (body.ok) setTimeout(ensureCompiledNodeSchema, 0);
         // Primer estado al nuevo dueño sin esperar al siguiente cambio de la sesión.
         if (body.ok && !lane.desktop && session.owner() === who) pushState(who, session.view(), lane);
         return;

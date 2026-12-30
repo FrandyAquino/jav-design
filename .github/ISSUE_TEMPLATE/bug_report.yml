@@ -57,7 +57,7 @@ body:
     id: environment
     attributes:
       label: Environment
-      placeholder: macOS 15.5 (arm64), Node.js 24.22.2, Chrome 140
+      placeholder: macOS 15.5 (arm64), Node.js 26.15.1, Chrome 140
     validations:
       required: true
   - type: textarea

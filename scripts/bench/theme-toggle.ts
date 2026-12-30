@@ -1,5 +1,5 @@
 /**
- * Banco del cambio de tema de la cabecera (app/ThemeToggle.tsx) con clics reales: --dist ruta/dist --iterations 6 --cpu 1|4.
+ * Banco del cambio de tema de la cabecera (ui/ThemeToggle.tsx) con clics reales: --dist ruta/dist --iterations 6 --cpu 1|4.
  * Exige que cada cambio use el humo (falla si no). Mide por cambio: clic → fin (atributo `data-jav-theme-reveal` retirado), cuadros durante la animación (intervalos de
  * rAF, peor cuadro, cuadros > 33 ms), tareas largas y recálculos de estilo/layout (Performance.getMetrics).
  * Documento y perfil aislados; JSON en .factory/perf/.

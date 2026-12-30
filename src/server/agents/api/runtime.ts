@@ -153,7 +153,25 @@ export function createApiRuntime(o: ApiRuntimeOptions): ApiRuntime {
     return list.find(profileUsable)?.id ?? null;
   };
 
+  // Conversaciones con un turno en curso y las que se pidió olvidar mientras tanto: el guardado final del turno no
+  // recrea la sesión de un hilo ya borrado, y al cerrarse se vuelve a quitar por si un guardado ya estaba en vuelo.
+  const active = new Map<string, number>();
+  const forgotten = new Set<string>();
+  const release = (session: string) => {
+    const left = (active.get(session) ?? 1) - 1;
+    if (left > 0) { active.set(session, left); return; }
+    active.delete(session);
+    if (forgotten.delete(session)) void o.conversations.remove(session).catch(() => {});
+  };
+
   async function run(input: ApiTurnInput, emit: (e: ApiTurnEvent) => void): Promise<void> {
+    const held: string[] = [];
+    const hold = (session: string) => { active.set(session, (active.get(session) ?? 0) + 1); held.push(session); };
+    if (input.session) hold(input.session);
+    try { await runTurn(input, emit, hold); } finally { for (const session of held) release(session); }
+  }
+
+  async function runTurn(input: ApiTurnInput, emit: (e: ApiTurnEvent) => void, hold: (session: string) => void): Promise<void> {
     const id = resolveProfileId(input.profileId);
     if (!id) throw new ApiTurnError(input.profileId ? API_TEXT.missingProfile : API_TEXT.noProfiles);
     const resolved = o.profiles.resolve(id);
@@ -192,6 +210,7 @@ export function createApiRuntime(o: ApiRuntimeOptions): ApiRuntime {
     // Otro perfil u otro protocolo: los bloques opacos de uno no valen en otro, se empieza una conversación nueva.
     if (!conv || !compatible) {
       conv = { id: newConversationId(), protocol, profileId: profile.id, apiTarget, model: profile.model, turns: [] };
+      hold(conv.id);
       emit({ type: "session", id: conv.id });
     }
     conv.model = profile.model;
@@ -324,6 +343,7 @@ export function createApiRuntime(o: ApiRuntimeOptions): ApiRuntime {
    * Devuelve el error para la persona, o `null` si quedó guardado entero.
    */
   async function persist(conv: Conversation, carried: readonly string[], note: string): Promise<ApiTurnError | null> {
+    if (forgotten.has(conv.id)) return null;
     try {
       await o.conversations.save(boundConversation(conv));
       return null;
@@ -344,7 +364,11 @@ export function createApiRuntime(o: ApiRuntimeOptions): ApiRuntime {
     resolveProfileId,
     run,
     forget(sessions) {
-      for (const s of sessions) void o.conversations.remove(s).catch(() => {});
+      for (const s of sessions) {
+        // Se quita ya; con un turno en curso, además, sus guardados se omiten y se vuelve a quitar al cerrarse.
+        if (active.has(s)) forgotten.add(s);
+        void o.conversations.remove(s).catch(() => {});
+      }
     },
   };
 }

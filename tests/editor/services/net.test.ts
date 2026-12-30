@@ -4,6 +4,7 @@ import type { JavDocument } from "../../../src/core/model/types.ts";
 import { MAX_PRESENCE_ENTRIES } from "../../../src/core/editorProtocol.ts";
 import { confirmSiteRevision, connect, onAgentError, requestHistory, sendOps, sendToAgent, uploadAttachment } from "../../../src/editor/services/net.ts";
 import { useEditor } from "../../../src/editor/state/store.ts";
+import { dismissDocNotice, useDocNotice } from "../../../src/editor/state/docNotice.ts";
 
 /** WebSocket falso: guarda lo enviado y deja inyectar mensajes del servidor. */
 class FakeSocket {
@@ -141,10 +142,10 @@ test("doc con otra página activa también cambia de página", () => {
   assert.deepEqual(useEditor.getState().selection, []);
 });
 
-test("sendOps incluye la página activa", () => {
+test("sendOps incluye el documento y la página activos", () => {
   socket().receive({ type: "page", id: "d1", page: "page-2" });
   sendOps([{ op: "delete", id: "a" }], "borrar");
-  assert.deepEqual(socket().sent.at(-1), { type: "ops", ops: [{ op: "delete", id: "a" }], intent: "borrar", page: "page-2" });
+  assert.deepEqual(socket().sent.at(-1), { type: "ops", ops: [{ op: "delete", id: "a" }], intent: "borrar", docId: "d1", page: "page-2" });
 });
 
 test("setPage cambia la vista al momento y avisa al servidor", () => {
@@ -369,4 +370,36 @@ test("restaurar una lectura no cambia la selección y su cierre no depende del t
     assert.ok(Object.values(useEditor.getState().presence).every(p=>!p.reading));
     assert.deepEqual(useEditor.getState().selection,["a"]);
   } finally { useEditor.setState(original,true); }
+});
+
+test("#24: doc:notice queda como aviso persistente (no el error de 6 s) y cerrarlo lo descarta también al reconectar", async () => {
+  useEditor.setState({ error: null });
+  const roto = { kind: "unreadable", id: "roto", cause: "json" };
+  socket().receive({ type: "doc:notice", ...roto });
+  assert.deepEqual(useDocNotice.getState().notices, [roto]);
+  assert.equal(useEditor.getState().error, null, "no usa el aviso rojo que caduca y queda bajo Inicio");
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(useDocNotice.getState().notices.length, 1, "no caduca solo");
+  socket().receive({ type: "doc:notice", ...roto });
+  assert.equal(useDocNotice.getState().notices.length, 1, "repetido no se duplica");
+  dismissDocNotice("unreadable:roto");
+  assert.deepEqual(useDocNotice.getState().notices, []);
+  socket().receive({ type: "doc:notice", ...roto });
+  assert.deepEqual(useDocNotice.getState().notices, [], "el mismo aviso no vuelve tras cerrarlo");
+  for (const bad of [{ kind: "unreadable", id: "x", cause: "SECRETO" }, { kind: "otro", id: "x" }, { kind: "recovered", id: "a/b\n" }]) {
+    socket().receive({ type: "doc:notice", ...bad });
+    assert.deepEqual(useDocNotice.getState().notices, [], JSON.stringify(bad));
+  }
+});
+
+test("#24: dos avisos en la misma conexión se conservan juntos y se cierran por separado", () => {
+  const a = { kind: "unreadable", id: "ultimo", cause: "schema" };
+  const b = { kind: "recovered", id: "sustituto", name: "Sustituto" };
+  socket().receive({ type: "doc:notice", ...a });
+  socket().receive({ type: "doc:notice", ...b });
+  assert.deepEqual(useDocNotice.getState().notices, [a, b], "el segundo no sustituye al primero");
+  dismissDocNotice("unreadable:ultimo");
+  assert.deepEqual(useDocNotice.getState().notices, [b]);
+  dismissDocNotice("recovered:sustituto");
+  assert.deepEqual(useDocNotice.getState().notices, []);
 });

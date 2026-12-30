@@ -129,6 +129,21 @@ export function setDraft(text: string | ((prev: string) => string), key = useTra
   commit(useTray.getState().trays, drafts);
 }
 
+/** Bandeja y texto en el momento de enviar: lo que una confirmación diferida puede consumir (#32). */
+export interface DraftSnapshot { tray: string; text: string }
+export const draftSnapshot = (): DraftSnapshot => {
+  const { current, drafts } = useTray.getState();
+  return { tray: current, text: drafts[current] ?? "" };
+};
+
+/**
+ * Vacía el borrador de la bandeja de origen solo si aún contiene el texto enviado: cambiar de conversación
+ * o seguir escribiendo mientras llega la confirmación no debe borrar nada ajeno.
+ */
+export function consumeDraft(snap: DraftSnapshot) {
+  if ((useTray.getState().drafts[snap.tray] ?? "") === snap.text) setDraft("", snap.tray);
+}
+
 /** Descarta bandeja y borrador de hilos que ya no existen (p. ej. al borrarlos), liberando sus miniaturas. */
 export function pruneTrays(alive: (key: string) => boolean) {
   const { trays, drafts } = useTray.getState();

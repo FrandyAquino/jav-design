@@ -6,7 +6,7 @@ A good first pull request fixes one reproducible problem. Pick an [open issue](h
 
 ## Set up the project
 
-Use Git, Node.js 24.22.2 and npm. For an external contribution, [fork the repository](https://github.com/FrandyAquino/jav-design/fork) and replace `YOUR-USERNAME` with your GitHub username.
+Use Git, Node.js 26.15.1 and npm. For an external contribution, [fork the repository](https://github.com/FrandyAquino/jav-design/fork) and replace `YOUR-USERNAME` with your GitHub username.
 
 ```sh
 git clone https://github.com/YOUR-USERNAME/jav-design.git

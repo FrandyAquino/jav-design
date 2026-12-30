@@ -537,6 +537,14 @@ export async function listIcons(p: Params) {
   return { sets, icons, matches };
 }
 
+/** Cierres por RPC, fuera del objeto: sus claves son métodos invocables por `POST /api/rpc`. */
+const rpcDisposers = new WeakMap<Rpc, () => void>();
+/** Apagado del servidor: suelta los recursos con temporizador del RPC (contextos de diseño preparados, #38). */
+export function disposeRpc(rpc: Rpc) {
+  rpcDisposers.get(rpc)?.();
+  rpcDisposers.delete(rpc);
+}
+
 export function createRpc(store: DocStore, bridge: EditorBridge, attachments: AttachmentSource, options: RpcOptions = {}): Rpc {
   const scopeOf = (p: Params) => options.editorContextOf?.(signatureOf(p));
   const docId = (p: Params) => (typeof p.docId === "string" && p.docId ? p.docId : scopeOf(p)?.docId ?? store.active);
@@ -558,7 +566,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       // El nodo manda: se captura en su página aunque no sea la visible (`page` del parámetro no filtra).
       page = pageOf(doc, id) ?? pageFor(doc, source, p);
     } else {
-      page = pageFor(doc, source, p);
+      page = p.page === undefined && !scopeOf(p) ? implicitPage(doc, source, true) : pageFor(doc, source, p);
       if (!page.children.length) throw new Error(`la página «${page.name}» está vacía; no hay nada que capturar`);
     }
     if (!bridge.connected()) {
@@ -601,6 +609,21 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       result.warnings = [...prev, EXPAND_IGNORED];
     }
     return { result };
+  };
+  /** Ventanas visibles del documento activo con selección: la única que da un destino implícito a un cliente externo. */
+  const selectedViews = (id: string) => id === store.active
+    ? bridge.views?.().filter(view => view.docId === id && !view.home && view.selection.length)
+    : undefined;
+  /**
+   * Página implícita de un cliente sin ámbito: la misma que anuncia `getState` (#39). Con varias ventanas
+   * seleccionadas en páginas distintas, `strict` exige `page` en lugar de elegir la última navegada.
+   */
+  const implicitPage = (doc: JavDocument, id: string, strict = false) => {
+    const selected = selectedViews(id);
+    if (strict && selected && selected.length > 1 && new Set(selected.map(view => view.pageId)).size > 1)
+      throw new Error("hay varias ventanas con selección en páginas distintas; indica `page` (lee las páginas con jav_get_state)");
+    const view = selected?.length === 1 ? selected[0] : undefined;
+    return pageById(doc, view?.pageId ?? store.activePage(id)) ?? doc.pages[0]!;
   };
   const pageFor = (doc: JavDocument, id: string, p: Params) => {
     const scope = scopeOf(p);
@@ -674,8 +697,9 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     return { result, page, varWarnings };
   };
 
+  const designContext = createDesignContext({store,bridge,guards,options,exclusive,icons:iconResolverFor});
   const rpc: Rpc = {
-    getDesignContext: createDesignContext({store,bridge,guards,options,exclusive,icons:iconResolverFor}),
+    getDesignContext: designContext,
     ...createProposalPreviewRpc({ store, guards, exclusive,
       identityOf: options.proposalIdentityOf, render: options.proposalRenderer, fonts: options.proposalFonts,
       prepare: async (before, p) => {
@@ -785,12 +809,10 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       const doc = await store.get(id);
       const scope = scopeOf(p);
       // Igual que getDesignContext, solo una ventana visible con selección puede dar un destino implícito.
-      const selected = !scope && id === store.active
-        ? bridge.views?.().filter(view => view.docId === id && !view.home && view.selection.length)
-        : undefined;
+      const selected = !scope ? selectedViews(id) : undefined;
       const view = selected?.length === 1 ? selected[0] : undefined;
       const active = scope?.docId === id ? pageFor(doc, id, { ...p, page: scope.pageId })
-        : pageById(doc, view?.pageId ?? store.activePage(id)) ?? doc.pages[0];
+        : scope ? pageById(doc, store.activePage(id)) ?? doc.pages[0] : implicitPage(doc, id);
       const page = pageParam(doc, p, active.id);
       const ids = scope?.docId === id ? scope.selection
         : selected ? view?.selection ?? [] : !scope && id === store.active ? store.selection : [];
@@ -1295,5 +1317,6 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       return { text: guidelines(str(p.topic, "topic")) };
     },
   };
+  rpcDisposers.set(rpc, () => designContext.dispose());
   return rpc;
 }

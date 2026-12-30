@@ -208,6 +208,23 @@ async function layersSuite() {
     const mountedRows = await s.page.evaluate<number>(`document.querySelectorAll('[role="treeitem"]').length`);
     check("capas: con ~8 600 filas solo se montan decenas", mountedRows < 80, { mountedRows, treeHeightPx: rowsTotal });
     await shot(s, "layers-window-top");
+    // Nombre accesible de las filas (issue #51): una capa oculta y bloqueada lo dice; los botones internos no entran.
+    const axRoot = doc.pages[0]!.children[0]!;
+    await s.rpc("batch", { ops: [{ op: "update", id: axRoot.id, props: { visible: false, locked: true } }] });
+    await until(() => s.page.evaluate<boolean>(`document.querySelector('[role="treeitem"][data-layer-id=${JSON.stringify(axRoot.id)}] [aria-pressed="true"]') !== null`), 10_000);
+    const rowIds = await s.page.evaluate<string[]>(`[...document.querySelectorAll('[role="treeitem"]')].map((e) => e.getAttribute('data-layer-id'))`);
+    await s.page.send("Accessibility.enable");
+    const names: { id: string; name: string }[] = [];
+    for (const id of rowIds.slice(0, 20)) {
+      const { result } = await s.page.send("Runtime.evaluate", { expression: `document.querySelector('[role="treeitem"][data-layer-id=${JSON.stringify(id)}]')` });
+      const ax = await s.page.send("Accessibility.getPartialAXTree", { objectId: result.objectId, fetchRelatives: false });
+      names.push({ id, name: String(ax.nodes?.[0]?.name?.value ?? "") });
+    }
+    const axTarget = names.find((n) => n.id === axRoot.id)?.name ?? "";
+    check("capas: el nombre de una capa oculta y bloqueada dice «oculta» y «bloqueada»", /oculta/.test(axTarget) && /bloqueada/.test(axTarget), axTarget);
+    const noisy = names.filter((n) => /Desplegar|Plegar|Bloquear|Ocultar/.test(n.name));
+    check("capas: ningún treeitem lleva en su nombre los botones internos", names.length > 0 && noisy.length === 0, noisy.slice(0, 3));
+    await s.rpc("batch", { ops: [{ op: "update", id: axRoot.id, props: { visible: null, locked: null } }] });
     // Foco en la primera fila y End: la última fila (sin montar) se monta, enfoca y su ARIA es correcto.
     const first = await centerOf(s, '[role="treeitem"]');
     if (!first) throw new Error("sin filas");

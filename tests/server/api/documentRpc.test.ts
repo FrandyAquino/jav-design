@@ -337,8 +337,9 @@ test("remove + deshacer por el WS: el deshacer espera al candado; nunca se borra
   await store.activate(id);
   await store.rename(id, "Confirmado", "Tú");
   const rpc = createRpc(store, { connected: () => false, request: async () => null }, new AttachmentStore(dir), { exclusive });
+  // El socket ya recibió este documento (#23): el deshacer apunta a él y espera al candado del borrado.
   const handle = createEditorMessageHandler({
-    hub: {} as EditorHub,
+    hub: { visibleDocument: () => id } as unknown as EditorHub,
     rpc,
     store,
     agents: {} as AgentRunner,
