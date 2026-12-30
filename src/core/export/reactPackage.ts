@@ -1,10 +1,11 @@
 import { assessExport, type ExportAssessment } from "./capabilities.ts";
 import { exportReact } from "./exportReact.ts";
-import { fontUsage, googleEntries, googleHref as css2Href, isDocumentFamily } from "./fonts.ts";
+import { documentFontUsage, googleEntries, googleHref as css2Href, isDocumentFamily } from "./fonts.ts";
+import { isSafeSrc } from "../model/safe.ts";
 import { locate } from "../model/tree.ts";
 import type { JavDocument, JavNode } from "../model/types.ts";
 import type { IconResolver } from "../render/iconSets.ts";
-import { defaultModes } from "../render/theme.ts";
+import { withSrcMapper, type SrcMapper } from "../render/srcMapper.ts";
 
 /**
  * Paquete React ejecutable (U1): una raíz → carpeta Vite + React + Tailwind v4 con el componente visual generado,
@@ -25,6 +26,17 @@ export const REACT_PACKAGE_MAX_MISSING = 50;
 /** PNG RGBA de 1×1 con alfa 0 (comprobado decodificando en las pruebas): sustituye cada imagen que no se incluye (nunca `src` vacío, que pediría la página). */
 const PLACEHOLDER_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=";
 const PLACEHOLDER_NAME = "jav-sin-recurso.png";
+/**
+ * Marcadores internos de la copia (nunca salen: el colector los convierte en la ruta del marcador) para lo que el render
+ * descartaría, con su categoría. Son `data:image` para que el render los pase al colector.
+ */
+const MARKERS: Record<Exclude<MissingCategory, "variable">, string> = {
+  remote: "data:image/png;base64,amF2LXJlbW90ZQ==",
+  attachment: "data:image/png;base64,amF2LWFkanVudG8=",
+  local: "data:image/png;base64,amF2LWxvY2Fs",
+  other: "data:image/png;base64,amF2LW90cm8=",
+};
+const MARKER_CATEGORY = new Map(Object.entries(MARKERS).map(([category, data]) => [data, category as MissingCategory]));
 const PLACEHOLDER_FILE = `public/assets/${PLACEHOLDER_NAME}`;
 /** Ruta que el documento copiado usa para un recurso: relativa a la página (los archivos van en `public/assets/`). */
 const assetRef = (file: string) => `./assets/${file}`;
@@ -179,7 +191,7 @@ function base64Bytes(b64: string): number | null {
 }
 
 const isLocalImage = (s: string) => /^data:image\/[a-z0-9.+-]+;base64,/i.test(s);
-function categoryOf(src: string): MissingCategory {
+function categoryOf(src: string): Exclude<MissingCategory, "variable"> {
   if (/^(?:https?:)?\/\//i.test(src)) return "remote";
   if (/^attachment:/i.test(src)) return "attachment";
   if (/^[a-z][a-z0-9+.-]*:/i.test(src)) return /^file:/i.test(src) ? "local" : "other";
@@ -234,149 +246,96 @@ function nonResourceVariables(doc: JavDocument): Set<string> {
   return out;
 }
 
-/** Atributo `data-jav-id` dentro de una etiqueta JSX: el texto no puede abrir etiquetas (el exportador escapa `<`). */
-const EMITTED_ID = /<[A-Za-z][^<>]*?\sdata-jav-id="([^"<>]{1,512})"/g;
-
-interface Emitted {
-  ids: Set<string>;
-  /** Por capa: claves que los overrides sustituyen en TODAS sus apariciones emitidas (su valor original no sale). */
-  replaced: Map<string, Set<string>>;
-}
-
-/**
- * Capas que el exportador emite de verdad para `rootId`: una pasada con `layerAttrs: "ids"` (opción del propio
- * exportador) marca cada elemento generado —funciones de componentes y todas sus variantes, instancias expandidas con
- * sus overrides (`inst/hijo`)— y se leen esos ids. Nada se deduce de nombres, textos ni candidatos no elegidos. De una
- * copia expandida se anotan las claves que sus overrides sustituyen: si en todas sus apariciones la imagen original
- * queda sustituida, esa imagen no se entrega.
- */
-function emittedLayers(doc: JavDocument, rootId: string, icons?: IconResolver): Emitted {
-  const out = exportReact(doc, rootId, { layerAttrs: "ids" }, icons);
-  const ids = new Set<string>(), whole = new Set<string>();
-  const occurrences = new Map<string, Set<string>[]>();
-  for (const m of out.tsx.matchAll(EMITTED_ID)) {
-    const segs = m[1]!.split("/");
-    const leaf = segs[segs.length - 1]!;
-    for (const seg of segs.slice(0, -1)) whole.add(seg);
-    if (segs.length === 1) { whole.add(leaf); continue; }
-    const keys = new Set<string>();
-    for (let k = 0; k < segs.length - 1; k++) {
-      const inst = locate(doc, segs[k]!)?.node;
-      const over = inst?.type === "instance" ? inst.overrides?.[segs.slice(k + 1).join("/")] : undefined;
-      if (over && typeof over === "object") for (const key of Object.keys(over)) keys.add(key);
+/** Copia sin `href` en ninguna capa ni override; cada `src` que el render descartaría (variable rota, literal no seguro) pasa al marcador. */
+function prepareDocument(doc: JavDocument): JavDocument {
+  const copy = (value: unknown, depth: number): unknown => {
+    if (depth > 256 || value === null || typeof value !== "object") return value;
+    if (Array.isArray(value)) return value.map((v) => copy(v, depth + 1));
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (k === "href") continue;
+      if (k === "src" && typeof v === "string") {
+        const name = aliasOf(v);
+        // Lo que el render descartaría (src vacío) va al marcador: variable rota o literal no seguro (`blob:`…).
+        out[k] = name !== null ? (variableCandidates(doc.variables, name) ? v : MARKERS.other) : isSafeSrc(v) ? v : MARKERS[categoryOf(v)];
+        continue;
+      }
+      out[k] = copy(v, depth + 1);
     }
-    const list = occurrences.get(leaf) ?? [];
-    list.push(keys);
-    occurrences.set(leaf, list);
-  }
-  for (const id of whole) ids.add(id);
-  const replaced = new Map<string, Set<string>>();
-  for (const [leaf, list] of occurrences) {
-    ids.add(leaf);
-    if (whole.has(leaf)) continue;
-    const common = new Set([...list[0]!].filter((key) => list.every((keys) => keys.has(key))));
-    if (common.size) replaced.set(leaf, common);
-  }
-  return { ids, replaced };
+    return out;
+  };
+  return { ...doc, pages: doc.pages.map((p) => ({ ...p, children: copy(p.children, 0) as JavNode[] })) };
 }
 
-interface ResourceMap {
-  doc: JavDocument;
-  /** Archivos de imagen entregados: nombre → `data:` original. */
+interface Collected {
   files: Map<string, string>;
   placeholderUsed: boolean;
   missing: ReactPackageAssets["missing"];
   omittedTokens: string[];
-  truncated: boolean;
+  fonts: Set<string>;
   warnings: string[];
 }
 
 /**
- * Mapeo estructurado de recursos (KTD8 · U1) sobre una copia del documento, antes de generar: el exportador escribe
- * él mismo las rutas resultantes y su salida se entrega byte a byte, sin reescribir texto.
- * - Todo `href` se omite.
- * - En las capas que el exportador emite (`emittedLayers`), un `src` literal `data:` pasa a `./assets/<archivo>` (solo esos se
- *   entregan) y cualquier otro al marcador transparente.
- * - Un `src` `$variable` se resuelve en todos sus modos y alias: si todo es `data:` o la variable solo se usa como
- *   imagen, se conserva la referencia y sus valores se mapean (locales → archivo, otros → marcador); si también se usa
- *   como texto y algún valor no es local, su valor queda intacto y la capa lleva el marcador con un aviso. Una
- *   variable ausente, rota o con ciclos también da el marcador.
- * - Las variables con imágenes `data:` que ninguna capa alcanzable usa como recurso conservan su clave con el
- *   marcador (`omittedTokens`); el resto de variables, incluido cualquier texto, no se toca.
+ * Colector estructurado (U1 · `core/render/srcMapper.ts`): recibe cada fuente de imagen que el render resuelve al
+ * emitir —con variables, modos, overrides, herencia y variantes ya aplicados— y cada literal de texto del tema. Las
+ * imágenes `data:` emitidas pasan a `./assets/<archivo>` (solo esas se entregan); las demás, al marcador. Del tema:
+ * las imágenes `data:` nunca se emiten (el código generado no las lee), y una dirección solo se sustituye si su
+ * variable se usó como imagen y no también como texto. Nada se reescribe después en el texto generado.
  */
-function mapResources(doc: JavDocument, emitted: Emitted): ResourceMap {
-  const reach = { ids: emitted.ids, truncated: false };
+function collector(doc: JavDocument): { mapper: SrcMapper; result: Collected } {
   const textUsed = nonResourceVariables(doc);
-  const files = new Map<string, string>(), byData = new Map<string, string>();
-  const missing: ReactPackageAssets["missing"] = [];
-  const reported = new Set<string>();
-  const resourceVars = new Set<string>(), mixed = new Set<string>();
-  let placeholderUsed = false;
-  const placeholder = () => { placeholderUsed = true; return assetRef(PLACEHOLDER_NAME); };
-  const report = (layer: string, category: MissingCategory) => { if (!reported.has(layer)) { reported.add(layer); missing.push({ category, layer }); } };
+  const result: Collected = { files: new Map(), placeholderUsed: false, missing: [], omittedTokens: [], fonts: new Set(), warnings: [] };
+  const byData = new Map<string, string>(), reported = new Set<string>(), resourceVars = new Set<string>(), mixed = new Set<string>(), omitted = new Set<string>();
+  const placeholder = () => { result.placeholderUsed = true; return assetRef(PLACEHOLDER_NAME); };
+  const report = (layer: string | null, category: MissingCategory) => {
+    const key = layer?.split("/")[0] ?? "";
+    if (reported.has(key)) return;
+    reported.add(key);
+    result.missing.push({ category, layer: key || "?" });
+  };
   const fileFor = (data: string, hint: string): string => {
     const known = byData.get(data);
     if (known) return assetRef(known);
-    if (files.size >= REACT_PACKAGE_MAX_ASSETS) throw new ReactPackageError(`El paquete usa más de ${REACT_PACKAGE_MAX_ASSETS} imágenes; el máximo es ${REACT_PACKAGE_MAX_ASSETS}.`);
+    if (result.files.size >= REACT_PACKAGE_MAX_ASSETS) throw new ReactPackageError(`El paquete usa más de ${REACT_PACKAGE_MAX_ASSETS} imágenes; el máximo es ${REACT_PACKAGE_MAX_ASSETS}.`);
     const mime = /^data:image\/([a-z0-9.+-]+);/i.exec(data)![1]!.toLowerCase();
+    const ext = IMAGE_EXT[mime] ?? "img";
     const base = slug(hint).slice(0, 40) || "imagen";
-    let file = `${base}.${IMAGE_EXT[mime] ?? "img"}`;
-    for (let i = 2; files.has(file) || file === PLACEHOLDER_NAME; i++) file = `${base}-${i}.${IMAGE_EXT[mime] ?? "img"}`;
-    files.set(file, data);
+    let file = `${base}.${ext}`;
+    for (let i = 2; result.files.has(file) || file === PLACEHOLDER_NAME; i++) file = `${base}-${i}.${ext}`;
+    result.files.set(file, data);
     byData.set(data, file);
     return assetRef(file);
   };
-  const resolveSrc = (src: string, layer: string, hint: string): string => {
-    const name = aliasOf(src);
-    if (name === null) {
-      if (isLocalImage(src)) return fileFor(src, hint);
-      report(layer, categoryOf(src));
+  const mapper: SrcMapper = {
+    image(value, raw, layer) {
+      const name = aliasOf(raw);
+      const marked = MARKER_CATEGORY.get(raw);
+      if (marked) { report(layer, marked); return placeholder(); }
+      if (name !== null) for (const n of variableCandidates(doc.variables, name)?.chain ?? []) resourceVars.add(n);
+      if (isLocalImage(value)) {
+        const leaf = layer?.split("/").pop() ?? "";
+        return fileFor(value, name ?? (leaf ? String(locate(doc, leaf)?.node.name ?? leaf) : "imagen"));
+      }
+      report(layer, name !== null ? "variable" : categoryOf(value));
+      if (name !== null && [...(variableCandidates(doc.variables, name)?.chain ?? [])].some((n) => textUsed.has(n))) mixed.add(name);
       return placeholder();
-    }
-    const found = variableCandidates(doc.variables, name);
-    if (!found) { report(layer, "other"); return placeholder(); }
-    const allLocal = found.values.every(isLocalImage);
-    if (!allLocal) report(layer, "variable");
-    if (!allLocal && [...found.chain].some((n) => textUsed.has(n))) { mixed.add(name); return placeholder(); }
-    for (const n of found.chain) resourceVars.add(n);
-    return src;
+    },
+    token(name, value) {
+      if (isLocalImage(value)) { omitted.add(name); return placeholder(); }
+      if (resourceVars.has(name) && !textUsed.has(name) && !isLocalImage(value) && value !== "") return placeholder();
+      return value;
+    },
+    font(family) { result.fonts.add(family); },
   };
-  const copy = (value: unknown, layer: string | null, hint: string, depth: number): unknown => {
-    if (depth > 256 || value === null || typeof value !== "object") return value;
-    if (Array.isArray(value)) return value.map((v) => copy(v, layer, hint, depth + 1));
-    const obj = value as Record<string, unknown>;
-    const isNode = typeof obj.id === "string" && typeof obj.type === "string";
-    const own = isNode ? (reach.ids.has(obj.id as string) ? (obj.id as string) : null) : layer;
-    const ownHint = isNode ? String(obj.name ?? obj.id) : hint;
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(obj)) {
-      if (k === "href") continue;
-      // Solo se mapean los recursos de capas alcanzables: lo demás no llega a la salida.
-      // Una clave que los overrides sustituyen en todas las apariciones no sale: no se mapea ni se entrega.
-      if (isNode && own !== null && emitted.replaced.get(own)?.has(k)) { out[k] = v; continue; }
-      out[k] = k === "src" && typeof v === "string" && own !== null ? resolveSrc(v, own, ownHint) : copy(v, own, ownHint, depth + 1);
-    }
-    return out;
+  return {
+    mapper,
+    get result() {
+      result.omittedTokens = [...omitted].sort().map((n) => `$${n}`);
+      result.warnings = [...mixed].sort().map((n) => `La variable $${n} se usa como imagen y como texto: su valor se conserva en el tema como texto del documento; las imágenes que la usan llevan el marcador transparente.`);
+      return result;
+    },
   };
-  const pages = doc.pages.map((p) => ({ ...p, children: copy(p.children, null, "", 0) as JavNode[] }));
-  const vars: JavDocument["variables"] = {};
-  const omittedTokens: string[] = [];
-  for (const name of Object.keys(doc.variables).sort()) {
-    const v = doc.variables[name]!;
-    const raws = [v.value, ...Object.values(v.values ?? {})];
-    let map: ((x: unknown) => unknown) | null = null;
-    if (resourceVars.has(name) && !textUsed.has(name)) {
-      map = (x) => (typeof x !== "string" || aliasOf(x) !== null ? x : isLocalImage(x) ? fileFor(x, name) : placeholder());
-    } else if (!textUsed.has(name) && raws.some((x) => typeof x === "string" && isLocalImage(x))) {
-      omittedTokens.push(`$${name}`);
-      map = (x) => (typeof x === "string" && isLocalImage(x) ? placeholder() : x);
-    }
-    vars[name] = map
-      ? { ...v, value: map(v.value) as typeof v.value, ...(v.values ? { values: Object.fromEntries(Object.entries(v.values).map(([m, x]) => [m, map!(x)])) as typeof v.values } : {}) }
-      : v;
-  }
-  const warnings = [...mixed].sort().map((n) => `La variable $${n} se usa como imagen y como texto: su valor se conserva en el tema como texto del documento; las imágenes que la usan llevan el marcador transparente.`);
-  return { doc: { ...doc, pages, variables: vars }, files, placeholderUsed, missing, omittedTokens, truncated: reach.truncated, warnings };
 }
 
 const TSCONFIG = {
@@ -481,19 +440,19 @@ export function buildReactPackage(frozen: JavDocument, rootId: string, identity:
   if (!found || rootId.includes("/")) throw new ReactPackageError("La capa elegida ya no existe. Vuelve a seleccionarla.");
   const rootNode = found.node;
   const { doc: standalone, connected } = withoutCodeConnect(frozen);
-  const emitted = emittedLayers(standalone, rootId, icons);
-  const mapped = mapResources(standalone, emitted);
-  const exp = exportReact(mapped.doc, rootId, undefined, icons);
-  // La salida del exportador se entrega tal cual: las rutas ya salen del documento mapeado.
+  const prepared = prepareDocument(standalone);
+  const collect = collector(prepared);
+  const exp = withSrcMapper(collect.mapper, () => exportReact(prepared, rootId, undefined, icons));
+  const mapped = collect.result;
+  // La salida del exportador se entrega tal cual: las rutas las escribió el colector al emitir.
   const tsx = exp.tsx;
   const css = exp.css;
   const usedAssets = [...mapped.files].map(([file, data]) => ({ path: `public/assets/${file}`, data }));
   if (mapped.placeholderUsed) usedAssets.push({ path: PLACEHOLDER_FILE, data: PLACEHOLDER_PNG });
 
-  // Fuentes de todo lo emitido: la raíz y cada componente (también cada variante) cuya función genera el exportador.
-  const modes = defaultModes(frozen);
-  const fontRoots = [rootNode, ...[...emitted.ids].flatMap((id) => { const n = id === rootId ? null : locate(frozen, id)?.node; return n?.reusable ? [n] : []; })];
-  const usage = fontUsage(frozen, fontRoots.map((node) => ({ node, modes })));
+  // Fuentes efectivas que el exportador emitió (pesos de todo el documento para esas familias).
+  const usage = new Map([...documentFontUsage(frozen)].filter(([family]) => [...mapped.fonts].some((f) => f.toLowerCase() === family.toLowerCase())));
+  for (const f of mapped.fonts) if (![...usage.keys()].some((k) => k.toLowerCase() === f.toLowerCase())) usage.set(f, { normal: new Set([400]), italic: new Set() });
   const entries = googleEntries(frozen, usage, { skipDefault: true });
   const googleHref = css2Href(entries);
   const google = new Set(entries.map((e) => e.font.family.toLowerCase()));
@@ -553,7 +512,7 @@ export function buildReactPackage(frozen: JavDocument, rootId: string, identity:
     dependencies,
     devDependencies,
     fonts,
-    assets: { included: usedAssets.filter((a) => a.path !== PLACEHOLDER_FILE).map((a) => a.path), placeholder, missing, missingTruncated: mapped.missing.length > missing.length || mapped.truncated, omittedTokens: mapped.omittedTokens },
+    assets: { included: usedAssets.filter((a) => a.path !== PLACEHOLDER_FILE).map((a) => a.path), placeholder, missing, missingTruncated: mapped.missing.length > missing.length, omittedTokens: mapped.omittedTokens },
     limits: assessment.limits.map(({ feature, label, support, note }) => ({ feature, label, support, note })),
     limitsTruncated: assessment.truncated,
     warnings,

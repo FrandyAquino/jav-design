@@ -428,7 +428,7 @@ export function packageFixture(): JavDocument {
     screen.children = [
       ...(screen.children ?? []),
       { id: "pkg-foto", type: "image", name: "Foto", src: "$foto", width: 16, height: 16 },
-      { id: "pkg-literal", type: "image", name: "Literal", src: PKG_PNG, width: 16, height: 16 },
+      { id: "pkg-literal", type: "image", name: "Literal", src: PKG_PNG_DARK, width: 16, height: 16 },
       { id: "pkg-relleno", type: "frame", name: "Relleno", width: 16, height: 16, fill: [{ type: "image", src: "$alias-foto" }] as unknown as JavNode["fill"] },
       { id: "pkg-texto", type: "text", name: "Texto", text: "Consulta ./assets/foto.png" },
     ];
@@ -520,7 +520,10 @@ async function main(): Promise<number> {
       check(pkg.files.some((f) => f.path === "jav-package.json") && pkg.files.some((f) => f.path === "README.md"), `el paquete (${label}) trae manifiesto y README`);
       if (label.startsWith("variantes")) {
         check(built.css.includes("--color-marca"), "el CSS compilado del paquete tiene el token marca");
-        check(pkg.manifest.assets.included.length >= 2 && pkg.manifest.assets.included.every((p) => pkg.files.some((f) => f.path === p)), `el paquete entrega las imágenes alcanzables: ${pkg.manifest.assets.included.join(", ")}`);
+        // Efectivas: la literal y el modo predeterminado de $foto (también vía $alias-foto); el modo oscuro no lo lee el código.
+        const included = pkg.manifest.assets.included;
+        check(included.length === 2 && included.every((p) => entry.includes(p.slice("public/".length))), `el paquete entrega exactamente las imágenes que usa el TSX: ${included.join(", ")}`);
+        check(!pkg.files.some((f) => typeof f.data === "string" && /data:image\//.test(f.data)), "ningún archivo de texto del paquete lleva imágenes en base64");
         check(pkg.manifest.assets.omittedTokens.includes("$sin-usar"), "la variable de imagen sin usar se declara omitida");
         check(built.js.includes("Consulta ./assets/foto.png"), "el texto con una ruta llega intacto al JS compilado");
         check(/\.\/assets\//.test(built.js) || /\.\/assets\//.test(built.css), "las rutas de imagen siguen relativas a la página tras compilar");

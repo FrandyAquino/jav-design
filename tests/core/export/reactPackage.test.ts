@@ -99,6 +99,46 @@ test("package: fonts of every emitted variant are disclosed and linked", () => {
   assert.match(textOf(pkg, "index.html"), /fonts\.googleapis\.com[^"]*Roboto/);
 });
 
+/** Base64 de cada imagen entregada (sin el marcador): compara contenido, no nombres. */
+const deliveredData = (pkg: ReactPackage) => pkg.files
+  .filter((f) => f.path.startsWith("public/assets/") && f.path !== pkg.manifest.assets.placeholder)
+  .map((f) => Buffer.from(f.data as Uint8Array).toString("base64")).sort();
+const b64 = (dataUrl: string) => Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64").toString("base64");
+
+test("review: an image fill inherited from the component root survives an instance text override", () => {
+  const A = "data:image/png;base64,iVBORw0KGgoAAAAC";
+  const doc = fixture([{ id: "inst", type: "instance", ref: "card", overrides: { t: { fontSize: 20 } } }], [
+    { id: "card", name: "Card", type: "frame", reusable: true, width: 10, height: 10, fill: [{ type: "image", src: A }], children: [{ id: "t", type: "text", text: "hello" }] },
+  ] as unknown as JavNode[]);
+  const pkg = buildReactPackage(doc, "screen", ID);
+  assert.ok(!base64In(pkg), "sin data:image en el TSX ni en el tema");
+  assert.deepEqual(deliveredData(pkg), [b64(A)]);
+  const ref = assetPaths(pkg)[0]!.slice("public/".length);
+  assert.ok(textOf(pkg, "src/PantallaReserva.tsx").includes(ref));
+});
+
+test("review: nested overrides follow effective precedence; only the outer image ships", () => {
+  const A = "data:image/png;base64,iVBORw0KGgoAAAAC", B = "data:image/png;base64,iVBORw0KGgoAAAAD";
+  const doc = fixture([{ id: "outer", type: "instance", ref: "holder", overrides: { "inner/img": { src: B } } }], [
+    { id: "holder", type: "frame", reusable: true, width: 20, height: 20, children: [{ id: "inner", type: "instance", ref: "card", overrides: { img: { src: A } } }] },
+    { id: "card", type: "frame", reusable: true, width: 10, height: 10, children: [{ id: "img", type: "image", src: A, width: 5, height: 5 }] },
+  ] as unknown as JavNode[]);
+  const pkg = buildReactPackage(doc, "screen", ID);
+  const tsx = textOf(pkg, "src/PantallaReserva.tsx");
+  for (const p of assetPaths(pkg)) assert.ok(tsx.includes(p.slice("public/".length)) || textOf(pkg, pkg.manifest.theme).includes(p.slice("public/".length)), `${p} sin referencia`);
+  assert.ok(deliveredData(pkg).includes(b64(B)));
+  assert.ok(!base64In(pkg));
+});
+
+test("review: a text variable holding an image in an unselected layer ships no bytes", () => {
+  const doc = fixture([], [{ id: "other", type: "text", text: "$photo" }]);
+  doc.variables["photo"] = { type: "string", value: "data:image/png;base64,iVBORw0KGgoAAAAC" };
+  const pkg = buildReactPackage(doc, "screen", ID);
+  assert.deepEqual(deliveredData(pkg), []);
+  assert.ok(!base64In(pkg));
+  assert.deepEqual(pkg.manifest.assets.omittedTokens, ["$photo"]);
+});
+
 const SECRET_URL = "https://usuario:clave@cdn.secreto.example/ruta-privada/a.png?token=SECRETO#frag";
 const LEAKS = ["SECRETO", "ruta-privada", "cdn.secreto.example", "usuario:clave", "./local-privado.png", "attachment:adj", "blob:", "file:"];
 /** Todo lo entregado: archivos de texto, binarios como latin1 y la revisión previa. */
@@ -142,21 +182,19 @@ test("package: no resource or link URL reaches any delivered file; placeholders 
 
 const IMG2 = "data:image/png;base64,iVBORw0KGgoAAAAB";
 
-test("package: an image variable resolved to inline data in every mode keeps its file; mixed modes replace only the remote one", () => {
+test("package: an image variable delivers the value the generated code uses; a remote mode is never emitted as an address", () => {
   const doc = fixture([{ id: "ph", type: "image", name: "Foto", src: "$photo", width: 10, height: 10 }, { id: "mx", type: "image", name: "Mixta", src: "$mixta", width: 10, height: 10 }]);
   doc.themes = [{ id: "modo", name: "Modo", modes: [{ id: "claro", name: "Claro" }, { id: "oscuro", name: "Oscuro" }] }] as unknown as JavDocument["themes"];
   doc.variables["photo"] = { type: "string", axis: "modo", value: PNG, values: { oscuro: IMG2 } } as unknown as JavDocument["variables"][string];
-  doc.variables["mixta"] = { type: "string", axis: "modo", value: PNG, values: { oscuro: SECRET_URL } } as unknown as JavDocument["variables"][string];
+  doc.variables["mixta"] = { type: "string", axis: "modo", value: SECRET_URL, values: { oscuro: PNG } } as unknown as JavDocument["variables"][string];
   const pkg = buildReactPackage(doc, "screen", ID);
   const all = everythingDelivered(pkg);
   for (const leak of LEAKS) assert.ok(!all.includes(leak), `se filtra ${leak}`);
-  const theme = textOf(pkg, pkg.manifest.theme);
-  const tsx = textOf(pkg, "src/PantallaReserva.tsx");
-  const delivered = pkg.files.filter((f) => f.path.startsWith("public/assets/") && f.path !== pkg.manifest.assets.placeholder).map((f) => f.path.slice("public".length));
-  assert.ok(delivered.length >= 2, "las dos imágenes de $photo van como archivos");
-  for (const d of delivered) assert.ok(theme.includes(d) || tsx.includes(d), `${d} se usa`);
+  // El TSX usa el valor del modo predeterminado: esa imagen se entrega; la del otro modo no la lee el código generado.
+  assert.deepEqual(deliveredData(pkg), [b64(PNG)]);
+  assert.ok(!base64In(pkg), "el tema no lleva imágenes en base64");
   assert.deepEqual(pkg.manifest.assets.missing, [{ category: "variable", layer: "mx" }]);
-  assert.ok(!pkg.manifest.assets.missing.some((m) => m.layer === "ph"));
+  assert.deepEqual(pkg.manifest.assets.omittedTokens, ["$mixta", "$photo"]);
 });
 
 test("package: ordinary text variables are delivered unchanged and never reported", () => {
@@ -250,12 +288,9 @@ test("package: variant sets, overrides and aliased mode variables deliver exactl
   const pkg = buildReactPackage(doc, "screen", ID);
   const paths = assetPaths(pkg);
   const all = pkg.files.filter((f) => typeof f.data === "string").map((f) => f.data).join("\n");
-  // Las dos variantes (el código incluye ambas), la imagen del override y los dos modos del alias.
-  for (const name of ["va", "vb", "ov", "destino"]) assert.ok(paths.some((p) => p.includes(name)), `entrega ${name}: ${paths}`);
-  // La única instancia de Card sustituye su imagen: la original no se genera ni se entrega.
-  assert.ok(!paths.some((p) => p.includes("/ci")), `la imagen sustituida no se entrega: ${paths}`);
-  assert.equal(paths.filter((p) => p.includes("destino")).length, 2, "los dos modos del alias");
-  assert.ok(!paths.some((p) => p.includes("ajeno")), "el componente ajeno no");
+  // Las dos variantes (el código incluye ambas), la imagen del override (no la original de Card, sustituida en su única
+  // instancia), el modo predeterminado del alias y nada del componente ajeno.
+  assert.deepEqual(deliveredData(pkg), [b64(PNG), b64(IMG2), b64(IMG4), b64("data:image/png;base64,iVBORw0KGgoAAAAF")].sort());
   for (const p of paths) assert.ok(all.includes(p.slice("public/".length)), `${p} se referencia`);
   assert.ok(!base64In(pkg));
   assert.deepEqual(pkg.manifest.assets.missing, []);
