@@ -84,6 +84,22 @@ El manifiesto de la implementación se obtiene del DOM del proyecto. El ejemplo 
 
 Se contrastan las regiones medidas del diseño, hasta 40 en dos niveles, además de la imagen completa. La tolerancia inicial es 16 por canal. Se exige 100 % de píxeles dentro de tolerancia y coincidencia de geometría y texto para las regiones comprobadas. `match` se limita al estado y ancho medidos. `different` lleva diferencias localizadas. `stale`, `unverified` e `incomparable` no acreditan fidelidad. Cuando se pudo comparar, la carpeta nueva contiene `report.json` y `diff.png`. Los estados distintos de `match` devuelven salida no exitosa.
 
+## Recibos de comparación
+
+Tras `compare`, la CLI envía un resumen por el mismo canal autorizado (`getDesignContext` con `receipt`, solo con el perfil local `cli`). El catálogo MCP administrado mantiene sus dos lecturas. El servidor exige el mismo consumidor que obtuvo el contexto, consentimiento vigente y una referencia servida en ese contexto: la huella del PNG y el ancho deben coincidir. También revalida documento, frame, revisión, ventana y caducidad. Conocer el `contextId` no basta. Si Jav rechaza el recibo, la salida incluye `receipt.status: "rejected"` y el informe local sigue siendo válido.
+
+| Campo | Límite |
+|---|---|
+| `status` | `match`, `different`, `stale`, `unverified`, `incomparable`. Solo los dos primeros se pueden aceptar |
+| `viewportWidth` | 1–4000 |
+| `referenceSha256`, `actualSha256` | Hex de 64. El artefacto guardado es la huella de la imagen comparada (o de la referencia) |
+| `score`, `different`, `pixels`, `regions` | Cifras acotadas |
+| `failedRegions` | Hasta 10 ids de capas medidas en la referencia |
+
+El servidor guarda hasta 20 recibos por documento en `JAV_PRIVATE_DIR/handoff-receipts/` (0700/0600, escritura atómica, 256 KiB por archivo), fuera del `.jav`. No guarda rutas, código, comandos, imágenes ni el texto de la CLI. Un recibo es vigente solo si su revisión es la actual. Cualquier commit, renombrado, deshacer o reinicio crea otra revisión, así que el recibo y su aceptación pasan a ser históricos. Nunca vuelven a quedar vigentes. Copiar o importar nodos y documentos no copia aceptaciones.
+
+La aceptación es humana y solo llega por el WS del editor (`handoff:accept`). Se valida bajo una cola por documento. El comportamiento queda «Sin comprobar»: la utilidad compara imagen y geometría, no interacción.
+
 ## Reproducción aislada
 
 Con el editor compilado, `node --import tsx scripts/check-design-handoff.ts` usa Chrome, documentos temporales y un cliente MCP por stdio. Guarda informes en `.factory/design-handoff/e2e/`. La tarjeta fija comprueba un botón real del proyecto, un homónimo incompatible, una fuente variable y una imagen. Otro frame cubre 390, 767, 768, 820, 1023, 1024 y 1280 px. El arnés exige que fallen los controles con icono ausente, recorte de texto, inversión del patrón y desplazamiento de 4 px. Una edición posterior debe invalidar la comparación pendiente.

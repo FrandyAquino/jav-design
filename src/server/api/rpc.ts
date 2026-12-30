@@ -73,6 +73,8 @@ import { createPptxExporter, PPTX_ABORT } from "./pptxRpc.ts";
 import { pptxDocumentJson } from "../../core/export/pptxScene.ts";
 import { createDocLocks, type Exclusive } from "./docLocks.ts";
 import { createDesignContext } from "./designContext.ts";
+import type { ReceiptStore } from "../handoff/receiptStore.ts";
+import type { ContextSummary } from "../../core/handoff/receipts.ts";
 import { importDocumentForAgent, isAgentImport } from "./documentImport.ts";
 import { captureLayoutOf, selectionDetails, tokensSummary } from "./agentSummaries.ts";
 import { conciseBudget, conciseNode, conciseTokens, detailOf } from "./conciseView.ts";
@@ -438,6 +440,9 @@ export type Rpc = Record<string, Handler>;
 
 /** Guardas por firma (`GuardSources`: `zoneOf`, `groupDocOf`, `readOnlyOf`, del runner) y dependencias de main.ts. */
 export interface RpcOptions extends GuardSources {
+  /** U3 · historial privado de recibos de entrega y aviso sin contenido a los editores. */
+  handoffReceipts?: ReceiptStore;
+  onHandoffReceipt?: (docId: string) => void;
   exportsAllowedOf?: (agent:string) => boolean;
   proposalIdentityOf?: (agent: string) => ProposalIdentity;
   proposalRenderer?: ProposalRenderer;
@@ -539,6 +544,9 @@ export async function listIcons(p: Params) {
 
 /** Cierres por RPC, fuera del objeto: sus claves son métodos invocables por `POST /api/rpc`. */
 const rpcDisposers = new WeakMap<Rpc, () => void>();
+const rpcHandoffContexts = new WeakMap<Rpc, (docId: string, frameId: string) => ContextSummary[]>();
+/** Contextos de entrega vigentes de un frame (U3) para la proyección del editor. */
+export const handoffContextsOf = (rpc: Rpc) => rpcHandoffContexts.get(rpc);
 /** Apagado del servidor: suelta los recursos con temporizador del RPC (contextos de diseño preparados, #38). */
 export function disposeRpc(rpc: Rpc) {
   rpcDisposers.get(rpc)?.();
@@ -697,7 +705,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     return { result, page, varWarnings };
   };
 
-  const designContext = createDesignContext({store,bridge,guards,options,exclusive,icons:iconResolverFor});
+  const designContext = createDesignContext({store,bridge,guards,options,exclusive,icons:iconResolverFor,receipts:options.handoffReceipts,onHandoff:options.onHandoffReceipt});
   const rpc: Rpc = {
     getDesignContext: designContext,
     ...createProposalPreviewRpc({ store, guards, exclusive,
@@ -1318,5 +1326,6 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     },
   };
   rpcDisposers.set(rpc, () => designContext.dispose());
+  rpcHandoffContexts.set(rpc, designContext.contextsFor);
   return rpc;
 }

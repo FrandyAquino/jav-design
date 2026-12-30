@@ -154,6 +154,8 @@ Para una sola raíz con el encargo resuelto, agrupa secciones compatibles. Mant�
 
 Para consultar un ejemplo canónico usa `jav_get_reference` con el id de la guía `referencias` y el modo `claro` u `oscuro`. Reserva `jav_import_kit` para crear copias editables. La imagen de referencia nunca acredita la entrega de un frame del proyecto.
 
+Recibos de entrega (U3): solo la CLI local con consentimiento y referencia servida registra la comparación. El historial privado está en `server/handoff/`. Solo la persona acepta por el WS del editor. Cualquier revisión nueva deja el recibo histórico. Ver `docs/agents/design-handoff.md#recibos-de-comparación`.
+
 Entrega del frame al proyecto. `jav_get_design_context` usa `server/api/designContext.ts`, identidad por ventana y revisión de DocStore. La CLI local analiza el repositorio, materializa recursos y compara imágenes. Gestión del registro solo con confirmación nativa o desde el host externo. No conceder al chat acceso al repositorio, a la gestión ni a los archivos de fuentes. Contratos y pruebas en `docs/agents/design-handoff.md`.
 
 `AgentRunner` lanza Claude Code o Codex con el MCP de Jav; `toolsFor` decide las herramientas por turno a partir del catálogo `core/agents/tools.ts`; `mcp.ts` solo registra nombres del catálogo y `tests/server/mcp.catalog.test.ts` exige que coincidan. Una herramienta nueva se declara primero en el catálogo. Detalle del chat, grupos, variantes, cola, skills y deshacer por encargo: `docs/sprints/agents-chat.md`.

@@ -6,7 +6,9 @@ import { sandboxed } from "../storage/exports.ts";
 import { readInput } from "./files.ts";
 import { CliError, EXIT } from "./errors.ts";
 import { current, materializeAssets } from "./handoffAssets.ts";
-import { compareDesign, type DesignReference } from "./compareDesign.ts";
+import { compareDesign, type DesignComparison, type DesignReference } from "./compareDesign.ts";
+import { sha256 } from "./files.ts";
+import { RECEIPT_LIMITS, type ReceiptInput } from "../../core/handoff/receipts.ts";
 
 const help = [
   "jav handoff inspect <ruta-relativa.tsx>  (components por stdin)",
@@ -35,6 +37,24 @@ async function input() {
     chunks.push(chunk);
   }
   return parse(Buffer.concat(chunks));
+}
+
+/** Resumen para Jav (U3): cifras, huellas e ids de capa. Ni rutas, ni texto, ni imágenes. */
+export function receiptOf(report: DesignComparison, referenceSha256: string): ReceiptInput {
+  const failed = report.regions?.filter((r) => r.failed).map((r) => r.name) ?? [];
+  return {
+    status: report.status,
+    viewportWidth: report.viewportWidth,
+    referenceSha256,
+    ...(report.actualSha256 && { actualSha256: report.actualSha256 }),
+    ...(report.score !== undefined && { score: Math.min(1, Math.max(0, report.score)) }),
+    ...(report.different !== undefined && { different: report.different }),
+    ...(report.pixels !== undefined && { pixels: report.pixels }),
+    ...(report.regions && { regions: { checked: report.regions.length, failed: failed.length } }),
+    ...(failed.length && { failedRegions: failed.slice(0, RECEIPT_LIMITS.failedRegions) }),
+    ...(report.overflow !== undefined && { overflow: report.overflow }),
+    ...(report.clipped !== undefined && { clipped: report.clipped }),
+  };
 }
 
 async function execute(argv: readonly string[], signal: AbortSignal) {
@@ -78,10 +98,17 @@ async function execute(argv: readonly string[], signal: AbortSignal) {
   if (action === "reference") return { reference };
   const png = await readInput(pngPath!);
   const manifest = await readInput(manifestPath!, 1024 * 1024);
-  return compareDesign(Buffer.from(image, "base64"), png.bytes, reference, parse(manifest.bytes), resolve(outDir!), {
+  const referencePng = Buffer.from(image, "base64");
+  const report = await compareDesign(referencePng, png.bytes, reference, parse(manifest.bytes), resolve(outDir!), {
     signal,
     revalidate: () => current(reader, contextId).catch(() => false),
   });
+  signal.throwIfAborted();
+  // El recibo se registra por el mismo canal autorizado; si Jav lo rechaza, el informe local sigue siendo válido.
+  const receipt = await reader.call("getDesignContext", { contextId, receipt: receiptOf(report, sha256(referencePng)) })
+    .then((r) => ({ status: "recorded" as const, id: (r as { receiptId?: string }).receiptId }))
+    .catch((error: unknown) => ({ status: "rejected" as const, error: error instanceof Error ? error.message.slice(0, 200) : "Jav no registró la comparación." }));
+  return { ...report, receipt };
 }
 
 export async function runHandoff(argv: readonly string[]): Promise<number> {

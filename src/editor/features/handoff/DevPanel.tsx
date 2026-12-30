@@ -15,9 +15,11 @@ import { useEditor } from '../../state/store.ts';
 import { Segmented, Switch } from '../../ui/fields.tsx';
 import { CodeBlock } from '../code/CodeBlock.tsx';
 import { devSpecs } from './devSpecs.ts';
+import { handoffRoot } from './handoffFlow.ts';
 
 const TokenSyncPanel = lazy(()=>import('./TokenSyncPanel.tsx'));
 const CodeConnectSection = lazy(()=>import('./CodeConnectSection.tsx'));
+const HandoffFlow = lazy(()=>import('./HandoffFlow.tsx'));
 const FORMATS: { value: CodeFormat; label: string }[] = [{ value: 'html-css', label: 'HTML + CSS' }, { value: 'react-tailwind', label: 'React + Tailwind' }];
 /** Vista del código: el resto se copia entero. */
 const SHOWN = 60000;
@@ -83,6 +85,8 @@ export default function DevPanel() {
   const node = doc && id ? findResolved(doc,id) : null;
   const selected = doc && selection.length === 1 ? locate(doc,selection[0]!)?.node : null;
   const pinned = !following;
+  // U3: la entrega se hace sobre el frame raíz de la capa fijada; revisar una capa hija no cambia de entrega.
+  const root = selection.length === 1 ? handoffRoot(doc, selection[0]) : null;
   // Tokens (`$space`) resueltos con los modos efectivos del nodo, como los pinta el lienzo.
   const specs = useMemo(() => {
     if (!node || !doc || !id) return null;
@@ -121,6 +125,12 @@ export default function DevPanel() {
       </div>
       <Switch label="Inspeccionar al pasar el cursor" tip={pinned ? 'Suelta la capa fijada y sigue al cursor' : 'Desactívalo para fijar la capa bajo el cursor'} checked={!pinned} onChange={setHoverMode} />
     </Block>
+    {root && <>
+      <hr className="jav-divider" />
+      <Block title="Entregar al proyecto" meta="externo">
+        <Suspense fallback={<p className="text-[11px] text-[var(--shell-muted)]">Cargando la entrega…</p>}><HandoffFlow key={`${docId}:${root.id}`} frame={root} /></Suspense>
+      </Block>
+    </>}
     {specs && <>
       <hr className="jav-divider" />
       <Block title="Medidas" meta="px">

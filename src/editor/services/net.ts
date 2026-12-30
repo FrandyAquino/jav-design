@@ -71,6 +71,8 @@ type ServerMessage = JournalMessage | TeamResponse | TeamStateEvent | {type:'tea
   | { type: "agent:providers"; providers: ProviderInfo[] }
   | ({ type: "agent:apiProviders" } & Record<string, unknown>)
   | ({ type: "history:result"; ref: string } & Record<string, unknown>)
+  | ({ type: "handoff:result"; ref: string; ok: boolean; error?: string; result?: unknown })
+  | { type: "handoff:changed"; docId: string }
   | { type: "history:changed"; docId: string }
   | { type: "doc:native-files"; available: boolean }
   | { type: "doc"; activitySession?: string; receipt?: CommitReceipt; id: string; page?: string; revision?: number; doc: JavDocument; documents: DocInfo[]; saveStatus?: DocumentSaveStatus }
@@ -182,6 +184,12 @@ export function requestShare(request_: ShareRequest): Promise<Record<string, unk
 
 export function requestHistory(request_: HistoryRequest): Promise<Record<string, unknown>> {
   return request("history:request", { ...request_ }, { kind: "history", timeoutMs: 30_000, late: () => new Error(LATE), lost: () => new Error(OFFLINE), offline: () => new Error(OFFLINE) });
+}
+
+/** U3 · estado y aceptación humana de la entrega. El servidor revalida documento, frame, revisión y recibo. */
+export function requestHandoff(body: { type: "handoff:status" | "handoff:accept"; docId: string; frameId: string; revision?: string; receiptId?: string }): Promise<unknown> {
+  const { type, ...rest } = body;
+  return request(type, rest, { kind: "handoff", timeoutMs: 15_000, late: () => new Error(LATE), lost: () => new Error(OFFLINE), offline: () => new Error(OFFLINE) });
 }
 
 export function requestCode(operation: "configure" | "run" | "session", body: Record<string, unknown>): Promise<unknown> {
@@ -1685,6 +1693,13 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       return;
     case "history:result":
       requests.settle(msg.ref, { ok: true, value: msg }, "history");
+      return;
+    case "handoff:result":
+      requests.settle(msg.ref, msg.ok ? { ok: true, value: msg.result } : { ok: false, error: new Error(msg.error || "No se pudo consultar la entrega.") }, "handoff");
+      return;
+    case "handoff:changed":
+      // Aviso sin contenido: el recorrido abierto vuelve a pedir su estado.
+      window.dispatchEvent(new CustomEvent("jav:handoff-changed", { detail: msg.docId }));
       return;
     case 'team:state': presentTeam(msg); return;
     case 'team:archived': teamUpdates.delete(msg.id); removeTeam(msg.id); return;

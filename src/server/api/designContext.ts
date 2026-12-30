@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { DESIGN_LIMITS } from "../../core/agents/toolLimits.ts";
 import { isChatCaller, signatureOf, signatureForms } from "../../core/agents/signature.ts";
@@ -10,6 +10,8 @@ import { codeConnectProblem, type CodeConnectDef } from "../../core/model/codeCo
 import { findResolved } from "../../core/render/resolve.ts";
 import { responsiveRoot, profileAt } from "../../core/model/responsive.ts";
 import { projectedFrame } from "../../core/handoff/designContext.ts";
+import { RECEIPT_LIMITS, ReceiptInputSchema, type ContextSummary } from "../../core/handoff/receipts.ts";
+import type { ReceiptStore } from "../handoff/receiptStore.ts";
 import type { JavDocument, JavNode } from "../../core/model/types.ts";
 import type { IconResolver } from "../../core/render/iconSets.ts";
 import type { DocStore } from "../storage/documents.ts";
@@ -53,6 +55,7 @@ const query = z.strictObject({
     .array(z.strictObject({ id, mapping: z.custom<CodeConnectDef>((value) => !codeConnectProblem(value)).nullable() }))
     .max(MAX_DESIGN_COMPONENTS)
     .optional(),
+  receipt: ReceiptInputSchema.optional(),
 });
 type Params = Record<string, unknown> & { [DESIGN_ABORT]?: AbortSignal; [DESIGN_CLI]?: boolean };
 interface Ticket extends CaptureTarget {
@@ -66,6 +69,9 @@ interface Ticket extends CaptureTarget {
   zone?: string;
   referenceGranted?: boolean;
   assetDestination?: string;
+  /** Referencias servidas a la utilidad local: huella del PNG → ancho, y capas medidas. Solo ellas admiten recibo. */
+  served?: Map<string, number>;
+  regions?: Set<string>;
 }
 interface Dependencies {
   store: DocStore;
@@ -78,6 +84,10 @@ interface Dependencies {
   prepare?: typeof handoffSource;
   /** Reloj y temporizadores (inyectables en pruebas) para soltar lo caducado sin esperar otra petición. */
   clock?: DesignClock;
+  /** Historial privado de recibos (U3). Sin él, la utilidad local no puede registrar comparaciones. */
+  receipts?: ReceiptStore;
+  /** Aviso sin contenido a los editores cuando cambia la entrega de un documento (contexto, referencia o recibo). */
+  onHandoff?: (docId: string) => void;
 }
 export interface DesignClock {
   now(): number;
@@ -108,7 +118,7 @@ function choices(doc: JavDocument, ids: string[], zone?: string) {
   return [...candidates.values()];
 }
 
-export function createDesignContext({ store, bridge, guards, options, exclusive, icons, prepare = handoffSource, clock = systemClock }: Dependencies) {
+export function createDesignContext({ store, bridge, guards, options, exclusive, icons, prepare = handoffSource, clock = systemClock, receipts, onHandoff }: Dependencies) {
   // Una sola entrega de recursos preparada a la vez: queda ligada al contexto y a la revisión,
   // así una exportación de N archivos prepara el frame una vez y una edición la invalida.
   let assetCache: { contextId: string; revision: string; files: ReturnType<typeof handoffSource>["files"] } | undefined;
@@ -181,10 +191,10 @@ export function createDesignContext({ store, bridge, guards, options, exclusive,
     purge();
     const previous = p.contextId ? tickets.get(p.contextId) : undefined;
     if (p.contextId && (!previous || previous.agent !== agent || previous.chat !== chat)) throw stale();
-    if ((p.check || p.reference || p.assetId || p.cursor || p.inventory || p.bindings) && !previous) throw stale();
-    if ((p.reference || p.assetId || p.destination || p.inventory || p.bindings) && !local)
+    if ((p.check || p.reference || p.assetId || p.cursor || p.inventory || p.bindings || p.receipt) && !previous) throw stale();
+    if ((p.reference || p.assetId || p.destination || p.inventory || p.bindings || p.receipt) && !local)
       throw Error("Usa la utilidad de exportación local.");
-    if ([p.check, p.reference, p.assetId, p.cursor, p.inventory, p.bindings].filter(Boolean).length > 1)
+    if ([p.check, p.reference, p.assetId, p.cursor, p.inventory, p.bindings, p.receipt].filter(Boolean).length > 1)
       throw Error("Elige una sola operación.");
     if (
       previous &&
@@ -301,6 +311,22 @@ export function createDesignContext({ store, bridge, guards, options, exclusive,
     };
     verify();
     if (p.check) return { status: "current", revision, contextId };
+    if (p.receipt) {
+      const input = p.receipt;
+      // Conocer el contextId no basta: hace falta el consentimiento vigente y una referencia que este servidor entregó.
+      if (!receipts) throw Error("Este servidor no registra comparaciones.");
+      if (!ticket.referenceGranted || ticket.served?.get(input.referenceSha256) !== input.viewportWidth)
+        throw Error("La comparación no corresponde a una referencia autorizada de este contexto.");
+      if (input.failedRegions?.some((name) => !ticket.regions?.has(name)))
+        throw Error("La comparación cita capas que no se midieron.");
+      const { referenceSha256, actualSha256, ...summary } = input;
+      const saved = await receipts.record({
+        ...summary, docId, frameId, revision, contextId, consumer: "external", check: "visual",
+        artifact: actualSha256 ?? referenceSha256,
+      });
+      onHandoff?.(docId);
+      return { status: "recorded", receiptId: saved.id, revision };
+    }
     const authorize = async (destination?: string) => {
       if (!windowId || !local || !canExport()) throw Error("Se requiere autorización en el editor de Jav.");
       const accepted = await bridge.request(
@@ -335,9 +361,16 @@ export function createDesignContext({ store, bridge, guards, options, exclusive,
       if (!ticket.referenceGranted) {
         await authorize();
         ticket.referenceGranted = true;
+        onHandoff?.(docId);
       }
       const { image, reference } = await designCapture(bridge, doc, frame, { ...ticket, viewportWidth }, true, signal);
       verify();
+      if (!reference) throw Error("Referencia no disponible.");
+      const served = (ticket.served ??= new Map());
+      if (served.size >= 8) served.delete(served.keys().next().value!);
+      served.set(createHash("sha256").update(Buffer.from(image, "base64")).digest("hex"), reference.viewportWidth);
+      const regions = (ticket.regions ??= new Set());
+      for (const { name } of reference.regions) if (regions.size < 2048) regions.add(name);
       return { image, reference: { ...reference, contextId } };
     }
     const projected = () => projectedFrame(doc, frame, frameId, viewportWidth);
@@ -408,6 +441,7 @@ export function createDesignContext({ store, bridge, guards, options, exclusive,
       }
       alive();
       tickets.set(contextId, ticket);
+      onHandoff?.(docId);
     }
     return { ...response, ...(image && { image }) };
   };
@@ -421,6 +455,15 @@ export function createDesignContext({ store, bridge, guards, options, exclusive,
       tickets.clear();
       for (const key of [...pages.keys()]) evict(key);
       assetCache = undefined;
+    },
+    /** Contextos vigentes de un frame para el editor (U3): sin id ni contenido. */
+    contextsFor(docId: string, frameId: string): ContextSummary[] {
+      purge();
+      const now = clock.now();
+      return [...tickets.values()]
+        .filter((t) => t.docId === docId && t.frameId === frameId && t.expires > now)
+        .slice(-RECEIPT_LIMITS.contexts)
+        .map((t) => ({ format: t.format, revision: t.revision, expires: t.expires, referenceGranted: t.referenceGranted === true }));
     },
     /** Cuánto retiene (pruebas): número de tickets y páginas, y si hay recursos preparados. */
     held: () => ({ tickets: tickets.size, pages: pages.size, assets: assetCache !== undefined }),
