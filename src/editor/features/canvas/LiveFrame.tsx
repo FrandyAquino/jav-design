@@ -8,7 +8,7 @@ import { layerName, pageRoots } from "../../lib/doc.ts";
 import { nodeEl } from "../../lib/dom.ts";
 import { stopLiveFrame, useCanvasLive } from "../../state/canvasLive.ts";
 import { openCanvasLink } from "../../state/interactActions.ts";
-import { useEditor } from "../../state/store.ts";
+import { loadCamera, saveCamera, useEditor } from "../../state/store.ts";
 import { installInteractiveEvents } from "../prototype/interactiveEvents.ts";
 import { interactiveFrame } from "../prototype/interactiveRender.ts";
 import { PrototypeSession } from "../prototype/prototypeSession.ts";
@@ -106,7 +106,11 @@ function LiveWindow({ doc, root, viewportRef }: { doc: JavDocument; root: JavNod
     }
     return () => {
       const st = useEditor.getState();
-      st.setCamera(liveExitCamera(st.camera, scrolled.current.top, scrolled.current.left));
+      const { top, left } = scrolled.current;
+      if (st.docId === s.docId && st.pageId === s.pageId) return st.setCamera(liveExitCamera(st.camera, top, left));
+      // Ya se ve otra página: la cámara activa es la suya; se corrige la guardada de la página que se dejó.
+      const kept = s.docId && s.pageId ? loadCamera(s.docId, s.pageId) : null;
+      if (kept) saveCamera(s.docId!, s.pageId!, liveExitCamera(kept, top, left));
     };
   }, [entry]);
   // Otro frame del prototipo empieza arriba, como una página nueva.
@@ -183,6 +187,8 @@ function LiveWindow({ doc, root, viewportRef }: { doc: JavDocument; root: JavNod
     }
     return null;
   };
+  const hitRef = useRef(hit);
+  hitRef.current = hit;
   useEffect(() => {
     const el = wrap.current;
     if (!el) return;
@@ -192,7 +198,7 @@ function LiveWindow({ doc, root, viewportRef }: { doc: JavDocument; root: JavNod
         if (Object.entries(patch).every(([k, v]) => before[k as keyof Interaction] === v)) return old;
         return new Map(old).set(id, { ...before, ...patch });
       });
-    }, (target) => { const h = hit(target, "click"); if (h) session.act(h.link); });
+    }, (target) => { const h = hitRef.current(target, "click"); if (h) session.act(h.link); });
     events.current = dispose;
     return () => { dispose(); events.current = null; };
     // `hit` lee la sesión y el documento vigentes en cada evento.

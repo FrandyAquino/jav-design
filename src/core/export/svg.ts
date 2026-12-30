@@ -20,7 +20,7 @@ export const xml = (s: string) => s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u
 function safeAttribute(tag: string, key: string, value: string) {
   if (geometry.has(key)) return /^[-+\deE.,% ]+$/.test(value);
   if (keywords.has(key)) return /^[\w -]+$/.test(value);
-  if (paints.has(key)) return internalUrl.test(value) || /^(?:#[\da-f]{3,8}|[a-z]+|(?:rgba?|hsla?|hwb|color|oklch|oklab|lch|lab)\([\w .,%+/\-]+\))$/i.test(value);
+  if (paints.has(key)) return internalUrl.test(value) || /^(?:#[\da-f]{3,8}|[a-z]+|(?:rgba?|hsla?|hwb|color|oklch|oklab|lch|lab)\([\w .,%+/-]+\))$/i.test(value);
   if (key === "clip-path") return internalUrl.test(value);
   if (key === "d" || key === "points") return /^[MmLlHhVvCcSsQqTtAaZzeE0-9\s.,+-]+$/.test(value);
   if (key === "transform" || key === "gradientTransform") return /^(?:(?:matrix|translate|scale|rotate|skewX|skewY)\([-+\deE., ]+\) *)+$/.test(value);

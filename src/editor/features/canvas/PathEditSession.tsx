@@ -497,10 +497,12 @@ export default function PathEditSession({ id, viewportRef }: { id: string; viewp
       setMode(e.code === "KeyV" ? "move" : "pen");
     }
   };
+  const flushRef = useRef(flushNudge);
+  flushRef.current = flushNudge;
   useEffect(() => {
     const h = (e: KeyboardEvent) => keyRef.current(e);
     const reset = () => {
-      flushNudge();
+      flushRef.current();
       setAlt(false);
       setSpace(false);
     };

@@ -193,6 +193,8 @@ function textMarkup(el: HTMLElement, cs: CSSStyleDeclaration, rect: DOMRect, fam
   const ascent = metrics.measureText("Hg").fontBoundingBoxAscent;
   const range = document.createRange();
   const lines: { value: string; x: number; top: number }[] = [];
+  // Justificado, el navegador reparte el espacio entre palabras: cada una conserva su posición medida.
+  const justified = cs.textAlign === "justify";
   const parts = new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text.data);
   for (const { segment, index } of parts) {
     if (/\r|\n/.test(segment)) continue;
@@ -200,7 +202,7 @@ function textMarkup(el: HTMLElement, cs: CSSStyleDeclaration, rect: DOMRect, fam
     range.setEnd(text, index + segment.length);
     const box = range.getBoundingClientRect();
     const line = lines.at(-1);
-    if (line && Math.abs(line.top - box.top) < 0.1) line.value += segment;
+    if (line && Math.abs(line.top - box.top) < 0.1 && !(justified && /\s$/.test(line.value) && /\S/.test(segment))) line.value += segment;
     else lines.push({ value: segment, top: box.top, x: box.left });
   }
   return svgTag("text", { fill: cs.color, "font-family": family, "font-size": number(cs.fontSize), "font-weight": cs.fontWeight,
@@ -213,7 +215,7 @@ async function paintImage(url: string, size: string, offset: string, width: numb
   const blob = passiveImage.test(url) ? null : await resource(url, signal);
   const href = blob ? await dataUrl(blob) : url;
   if (!passiveImage.test(href)) throw new UnsupportedSvg("imagen en un formato que requiere rasterización");
-  let w = width, h = height;
+  let w: number, h: number;
   if (size === "cover" || size === "contain" || /auto/.test(size)) {
     const bitmap = await createImageBitmap(blob ?? await resource(href, signal));
     try {

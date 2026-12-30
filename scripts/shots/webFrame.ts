@@ -32,7 +32,7 @@ export function statesWebFrame(ctx: S8Ctx): Record<string, S8State> {
       await until(p, `document.querySelector('[data-jav-web-face]')`, 8000, "el frame web");
     } catch (err) {
       const toasts = await p.eval<string>(`[...document.querySelectorAll('[role="alert"], [role="status"]')].map((e) => e.textContent).join(" | ") + " · paste: " + JSON.stringify(window.__webPaste) + " · ids: " + [...document.querySelectorAll('[data-jav-world] [data-jav-id]')].length`);
-      throw new Error(`${(err as Error).message} · avisos: ${toasts}`);
+      throw new Error(`${(err as Error).message} · avisos: ${toasts}`, { cause: err });
     }
     await p.keyMod("1", "Digit1", 49, 8);
     await p.wait(400);

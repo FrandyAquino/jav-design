@@ -15,7 +15,6 @@ export const MAX_PASTED_TEXT = 20_000;
 
 /** Texto del portapapeles listo para una capa: saltos normalizados y sin caracteres de control. Vacío si no hay nada. */
 export const cleanPastedText = (raw: string): string =>
-  // eslint-disable-next-line no-control-regex
   raw.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").replace(/^\s*\n|\s+$/g, "").slice(0, MAX_PASTED_TEXT);
 
 /** Pega texto suelto como capa: dentro del frame elegido o, si no, en el centro de lo que se ve. False si no había texto. */

@@ -183,6 +183,19 @@ test("un texto que se queda vacío se borra, salvo en una nota o un componente",
   assert.deepEqual(sent("a", "Hola"), []);
 });
 
+test("salir de un texto vacío que otra ventana rellenó no borra la capa", () => {
+  const doc = (text: string) => applyOps(blankDocument("Prueba"), [{ op: "insert", parent: null, node: { id: "t", type: "text", text } }] as Op[]).doc;
+  const sent = (now: string, before: string, value: string) => {
+    load(doc(now), ["t"]);
+    FakeSocket.last!.sent = [];
+    commitCanvasText("t", before, value);
+    return sentOps().flatMap((m) => m.ops!).map((op) => op.op);
+  };
+  assert.deepEqual(sent("De otra ventana", "", ""), []);
+  assert.deepEqual(sent("De otra ventana", "Hola", ""), []);
+  assert.deepEqual(sent("", "", ""), ["delete"]);
+});
+
 test("vaciar el texto de una instancia o de un slot no borra ninguna capa", () => {
   const doc = applyOps(blankDocument("Prueba"), [
     { op: "insert", parent: null, node: { id: "t", type: "text", text: "Hola", reusable: true } },

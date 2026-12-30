@@ -62,7 +62,6 @@ export const Composer = memo(function Composer({
   onFreshMulti?: () => void;
 }) {
   const text = useTray((s) => s.draft);
-  const setText = setDraft;
   const providers = useEditor((s) => s.providers);
   const selection = useEditor((s) => s.selection);
   const doc = useEditor((s) => s.doc);
@@ -119,7 +118,7 @@ export const Composer = memo(function Composer({
 
   useEffect(() => {
     const onPrompt = (e: Event) => {
-      setText((e as CustomEvent<string>).detail);
+      setDraft((e as CustomEvent<string>).detail);
       input.current?.focus();
     };
     // «Reintentar» de un error: reenvía aquel mensaje tal cual; lo que haya escrito o adjunto ahora no se toca.
@@ -143,7 +142,7 @@ export const Composer = memo(function Composer({
   useLayoutEffect(() => () => {
     const { index, saved, shown } = history.current;
     history.current = { ...HISTORY_IDLE, shown: "" };
-    if (index >= 0) setText((now) => (now === shown ? saved : now), trayKey);
+    if (index >= 0) setDraft((now) => (now === shown ? saved : now), trayKey);
   }, [trayKey]);
 
   useLayoutEffect(() => {
@@ -309,7 +308,7 @@ export const Composer = memo(function Composer({
               if (step) {
                 e.preventDefault();
                 history.current = { ...step.state, shown: step.text };
-                setText(step.text);
+                setDraft(step.text);
                 const at = dir === "prev" ? 0 : step.text.length;
                 requestAnimationFrame(() => input.current?.setSelectionRange(at, at));
                 return;
@@ -341,11 +340,11 @@ export const Composer = memo(function Composer({
             review={{ on: critic && !reviewBlocked, blocked: reviewBlocked, onToggle: () => setPrefs({ role: critic ? "designer" : "critic" }) }}
             onMention={() => {
               const next = !text || /\s$/.test(text) ? `${text}@` : `${text} @`;
-              setText(next);
+              setDraft(next);
               requestAnimationFrame(() => { const el = input.current; el?.focus(); el?.setSelectionRange(next.length, next.length); if (el) mention.trackCaret(el); });
             }}
             onSkill={() => {
-              if (!text.startsWith("/")) setText(`/${text}`);
+              if (!text.startsWith("/")) setDraft(`/${text}`);
               requestAnimationFrame(() => { const el = input.current; el?.focus(); el?.setSelectionRange(1, 1); if (el) slash.trackCaret(el); });
             }}
           />

@@ -18,7 +18,8 @@ export function useMentionMenu(o: { text: string; input: RefObject<HTMLTextAreaE
   const doc = useEditor((s) => (token ? s.doc : null));
   const pageId = useEditor((s) => s.pageId);
   const query = token?.query ?? "";
-  const options = useMemo(() => (token ? mentionOptions(doc, pageId, query) : []), [!token, doc, pageId, query]);
+  const asking = !!token;
+  const options = useMemo(() => (asking ? mentionOptions(doc, pageId, query) : []), [asking, doc, pageId, query]);
   useEffect(() => setActive(0), [query, pageId]);
   const open = options.length > 0;
   const at = Math.min(active, options.length - 1);

@@ -28,7 +28,7 @@ import { useFontStatus } from "../../services/fonts.ts";
 import { sendOps } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { ColorInput, Grid, NumberInput, Section, Segmented, SelectInput, Switch, TextArea, useDraft } from "../../ui/fields.tsx";
-import { parseNumberDraft, parseNumberExpr } from "../../ui/numberDraft.ts";
+import { parseNumberExpr } from "../../ui/numberDraft.ts";
 import { FontPicker } from "./FontPicker.tsx";
 import { LinkField } from "./LinkField.tsx";
 import { clampLines, fitLines, statusLine, toggleDecoration, weightOptions, type Decoration } from "./textSectionModel.ts";

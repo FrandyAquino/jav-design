@@ -13,6 +13,9 @@ export function commitCanvasText(id: string, before: string, value: string): voi
     const found = doc ? locate(doc, id) : null;
     let kept = found?.node.type !== "text" || (!!found.parent && isNoteNode(found.parent));
     if (found && !kept) walk(found.page.children, (n) => { if (n.reusable || n.type === "instance") walk([n], (inner) => { if (inner.id === id) kept = true; }); });
+    const now = found?.node.text ?? "";
+    // Otra ventana o un agente escribió aquí mientras se editaba: lo suyo se queda.
+    if (!kept && now !== before && !now.startsWith("$")) return;
     if (found && !kept) return void sendOps([{ op: "delete", id }], "Borrar texto vacío");
   }
   if (value !== before) updateNode(id, { text: value });

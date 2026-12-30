@@ -1,6 +1,6 @@
 import { statesAgentRecovery } from "./shots/agentRecovery.ts";
 import { writeFakeClis } from "./shots/agentCliFixtures.ts";
-import { GROUP_A, GROUP_B, GROUP_C, GROUP_ZONES, SHOT_THREADS, WS_HOOK, groupThreads, resetGroupThreads, setMultiPrefs, openLauncher, fillLauncher, openGroupThread, groupBarInfo } from "./shots/agentGroups.ts";
+import { GROUP_C, GROUP_ZONES, SHOT_THREADS, WS_HOOK, groupThreads, resetGroupThreads, openLauncher, fillLauncher, openGroupThread, groupBarInfo } from "./shots/agentGroups.ts";
 import { BUILTIN_SKILLS } from "../src/core/agents/skills.ts";
 import { hitZoomStep } from "../src/editor/features/canvas/hitZoom.ts";
 import { clickHeaderAction } from "./shots/headerActions.ts";

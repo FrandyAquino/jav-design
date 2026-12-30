@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { blankDocument } from "../../../../src/core/library/starter.ts";
-import { collectIds, locate } from "../../../../src/core/model/tree.ts";
+import { locate } from "../../../../src/core/model/tree.ts";
 import { applyOps } from "../../../../src/core/operations/ops.ts";
 import { altDuplicateOps, pick, pickForDrag } from "../../../../src/editor/features/canvas/canvasNodes.ts";
 import { withCopyAliases } from "../../../../src/editor/state/selectCopies.ts";

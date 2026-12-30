@@ -477,7 +477,7 @@ function NativeLive({ node, web, live, viewportRef }: { node: JavNode; web: WebF
       devicePending.current = true;
       void setCaptureDevice(web.device, true).finally(() => { devicePending.current = false; });
     }
-  }, [capture, web.url, web.device, live, ready, unavailable]);
+  }, [capture, node.id, web.url, web.device, live, ready, unavailable]);
 
   // Esc en la página (la vista tiene el teclado): el escritorio sube el contador y devuelve el foco al editor.
   useEffect(() => {

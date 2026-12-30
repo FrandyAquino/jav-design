@@ -187,7 +187,14 @@ await until(
   async () => ((await (await fetch(`http://127.0.0.1:${PORT}/api/health`)).json()) as { editorConnected?: boolean }).editorConnected === true,
   20_000,
   "que el editor se conecte",
-);
+).catch(async (err: Error) => {
+  // La página dice por qué no se conectó; sin esto el fallo no se puede diagnosticar desde la CI.
+  const page = await Promise.race([
+    evaluate<string>("JSON.stringify({ url: location.href, estado: document.readyState, texto: document.body?.innerText.slice(0, 300) })"),
+    sleep(3000).then(() => "la página no responde"),
+  ]);
+  throw new Error(`${err.message} · ${page} · errores: ${pageErrors.join(" | ") || "ninguno"}`, { cause: err });
+});
 console.log(`servidor aislado en :${PORT} · documentos en ${DOCS} · editor conectado`);
 
 // ---------- 2. Cliente MCP por stdio ----------
@@ -304,9 +311,13 @@ const cta = JSON.parse(
 check(cta.summary?.[0]?.includes("en la instancia"), "summary de update sobre instancia/hijo", cta.summary);
 
 // Un error de validación debe volver claro y no aplicar nada.
-const bad = await client.callTool({ name: "jav_batch_design", arguments: { ops: [{ op: "insert", node: { type: "text", colour: "red" } }] } });
+const bad = await client.callTool({ name: "jav_batch_design", arguments: { ops: [{ op: "insert", node: { type: "cuadrado", name: "No válido" } }] } });
 console.log("error esperado:", (bad.content as Content[])[0].text);
 check(bad.isError === true, "un lote inválido devuelve error");
+// Una propiedad inventada no tira el lote: se descarta y el agente recibe el aviso.
+const lenient = JSON.parse((await tool("jav_batch_design", { ops: [{ op: "insert", as: "aviso", node: { type: "text", text: "Aviso", colour: "red" } }] })).text);
+check(lenient.warnings?.some((w: string) => w.includes("colour")), "una propiedad desconocida se descarta con aviso", lenient);
+await tool("jav_batch_design", { ops: [{ op: "delete", id: lenient.bindings.aviso }] });
 
 const found = JSON.parse((await tool("jav_search_nodes", { query: "login" })).text);
 console.log("búsqueda 'login':", found.results.map((r: { id: string; name: string }) => `${r.name} (${r.id})`).join(", "));

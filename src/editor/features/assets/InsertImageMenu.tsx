@@ -1,5 +1,5 @@
 import { Image, ImagePlus, Settings, Shapes, Sparkles } from "lucide-react";
-import { lazy, Suspense, useEffect, useState, useSyncExternalStore, type ComponentType } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type ComponentType } from "react";
 import { createPortal } from "react-dom";
 import { busySlots, closeAssetDialog, ensureAssetStatus, getAssets, openGenerateImage, openIconDialog, openProviderSettings, openStockPhotos, subscribeAssets } from "../../state/assets.ts";
 import { showError } from "../../services/net.ts";
@@ -10,11 +10,11 @@ import { SETTINGS_MENU_LABEL } from "./providerSettingsModel.ts";
 import { AssetDialogPresence, useAssetDialogPresence } from "./assetDialogPresence.tsx";
 
 function LoadError() {
-  const presence = useAssetDialogPresence();
+  const presence = useRef(useAssetDialogPresence());
   useEffect(() => {
     closeAssetDialog();
     // Sin diálogo no hay salida animada que lo avise: se libera ya, o reabrirlo no enseñaría nada.
-    presence?.onExitComplete();
+    presence.current?.onExitComplete();
     showError("No se pudo abrir el diálogo. Recarga el editor e inténtalo de nuevo.");
   }, []);
   return null;
