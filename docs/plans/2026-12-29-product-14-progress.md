@@ -208,3 +208,7 @@ U1 revisión8746e6e: un P2 de registro de variables rechazadas. rejected() no re
 U3 suite final exacta2ca1c353: sesión36197 recogida salida0,6636/6636/cero fallos/omisiones/cancelaciones215,93s (`/tmp/jav-product-14-u3-release-full.log`). Revisiónclara/gates/browser acreditados, PR30 actualizado; CI2pasan/2pendientes al consultar, merge bloqueado solo porchecks.
 
 U10 suite final exactac07956e iniciada checkoutlimpio/fijo en `/tmp/jav-product-14-u10-release-full.log`; no editar/liberar hasta recoger salida. Revisiónclara y browserinspeccionado.
+
+U6 729a9ef2f05a35ed04d49b3ab5aa129d5d43bb3c corrige caja de thumbnail aspectratio y sombreado, browser1200×3000 wide1600/narrow900 redgreen conservado en `.factory/u6-receipts`; autor39focalizadas/gates/browser, gzip666360. Revisión independiente nueva en curso.
+
+U1 7185d49fd5b599476fbe2f77acac696981718c0e comparte registroresourceVars en image/rejected y cadenaalias8hops, preserva texto mixto con aviso, regresionesvalidadas inspeccionanZIP/tema. Autor472focalizadas/gates/consumer, gzip666882; screenshotsu1k antes de quitarhelpermuerto, affectedtests/build rerun. Revisión independiente exacthead nueva en curso.
