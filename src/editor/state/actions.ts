@@ -1,6 +1,7 @@
 import { zoomAt } from "../lib/camera.ts";
 import { CLIPBOARD_MARK, arrangeOps, detachOps, groupOps, nodeIdsText, parseClipboard, parseNodeIdsText, pasteOps, ungroupOps, type ArrangeMode, type ClipboardPayload, type GroupKind } from "../../core/operations/edit.ts";
 import { codeSelection } from "../lib/codeTarget.ts";
+import { getComponentReturn, resolveReturn, setComponentReturn } from "./componentReturn.ts";
 import { similarIds } from "../../core/operations/similar.ts";
 import type { AttachmentType } from "../../core/agents/chat.ts";
 import { MAX_CANVAS_IMAGE_BYTES } from "../../core/agents/chat.ts";
@@ -143,10 +144,32 @@ export function goToMainComponent() {
     showError("El componente de esta instancia ya no existe");
     return;
   }
+  const from = useEditor.getState();
+  if (inst && from.docId && from.pageId) setComponentReturn({ docId: from.docId, pageId: from.pageId, instanceId: inst.id, mainId: found.node.id });
   // Puede vivir en otra página: se entra en ella (enterPage vacía la selección) y luego se elige y encuadra.
   useEditor.getState().setPage(found.page.id);
   useEditor.getState().setSelection([found.node.id]);
   useEditor.getState().requestFit([found.node.id]);
+}
+
+/**
+ * Vuelve a la instancia desde la que se abrió el principal. Revalida documento, página e instancia: si algo
+ * ya no existe, avisa y olvida la vuelta en lugar de llevar a otro sitio.
+ */
+export function returnToInstance(): boolean {
+  const back = getComponentReturn();
+  const { doc, docId } = useEditor.getState();
+  setComponentReturn(null);
+  if (!back) return false;
+  const r = resolveReturn(doc, docId, back);
+  if (!r.ok) {
+    if (r.reason !== "document") showError(r.reason === "detached" ? "La instancia de origen se desvinculó del componente" : "La instancia de origen ya no existe");
+    return false;
+  }
+  useEditor.getState().setPage(r.pageId);
+  useEditor.getState().setSelection([r.id]);
+  useEditor.getState().requestFit([r.id]);
+  return true;
 }
 
 /** Esc: de un hijo a su contenedor; sin contenedor (o con varias capas), vacía la selección. */

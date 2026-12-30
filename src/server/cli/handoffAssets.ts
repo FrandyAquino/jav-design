@@ -17,7 +17,7 @@ const asset = z.strictObject({
 });
 const response = z.object({ meta: asset, data: z.string().max(2 * DESIGN_LIMITS.assetBytes) });
 export interface LocalReader {
-  call(method: string, params: Record<string, unknown>): Promise<unknown>;
+  call(method: string, params: Record<string, unknown>, timeoutMs?: number, signal?: AbortSignal): Promise<unknown>;
 }
 export async function current(reader: LocalReader, contextId: string) {
   const receipt = await reader.call("getDesignContext", { contextId, check: true });

@@ -1,5 +1,6 @@
 import type { MenuAction } from "../canvas/contextMenuModel.ts";
 import { maskKeys } from "../../state/maskActions.ts";
+import { backKeys, frontKeys } from "../../lib/arrangeKeys.ts";
 
 export type CommandGroup =
   | "Edición"
@@ -59,10 +60,10 @@ export const MENU_META: Record<MenuAction, { group: CommandGroup; keywords: stri
   autoLayout: { group: "Organizar", keywords: "flex stack layout automático", mutates: true, need: { label: "Añadir auto layout", reason: ONE, keys: "Shift+A" } },
   flipH: { group: "Organizar", keywords: "voltear espejo reflejar", mutates: true, need: { label: "Voltear en horizontal", reason: ONE, keys: "Shift+H" } },
   flipV: { group: "Organizar", keywords: "voltear espejo reflejar", mutates: true, need: { label: "Voltear en vertical", reason: ONE, keys: "Shift+V" } },
-  front: { group: "Organizar", keywords: "orden capa delante arriba", mutates: true, need: { label: "Traer al frente", reason: ONE, keys: "Alt+Meta+]" } },
+  front: { group: "Organizar", keywords: "orden capa delante arriba", mutates: true, need: { label: "Traer al frente", reason: ONE, keys: frontKeys() } },
   forward: { group: "Organizar", keywords: "orden capa delante arriba", mutates: true, need: { label: "Subir una capa", reason: ONE, keys: "Meta+]" } },
   backward: { group: "Organizar", keywords: "orden capa detrás abajo", mutates: true, need: { label: "Bajar una capa", reason: ONE, keys: "Meta+[" } },
-  back: { group: "Organizar", keywords: "orden capa detrás abajo", mutates: true, need: { label: "Enviar al fondo", reason: ONE, keys: "Alt+Meta+[" } },
+  back: { group: "Organizar", keywords: "orden capa detrás abajo", mutates: true, need: { label: "Enviar al fondo", reason: ONE, keys: backKeys() } },
   toggleVisible: { group: "Organizar", keywords: "ocultar mostrar visibilidad ojo", mutates: true, need: { label: "Ocultar", reason: ONE, keys: "Shift+Meta+H" } },
   toggleLock: { group: "Organizar", keywords: "bloquear desbloquear candado", mutates: true, need: { label: "Bloquear", reason: ONE, keys: "Shift+Meta+L" } },
   editPoints: { group: "Vectores e imágenes", keywords: "vector nodos trazado", need: { label: "Editar puntos", reason: SHAPE, keys: "Enter" } },

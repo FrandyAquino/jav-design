@@ -7,6 +7,7 @@ import { createCodeMessageHandler } from "./codeMessages.ts";
 import { commitPenEdit, type PenEditMessage } from "./penMessages.ts";
 import { captureDisabledReply, type CaptureMessageHandler } from "./captureMessages.ts";
 import type { HomeSystemMessageHandler } from "./homeSystemMessages.ts";
+import type { HandoffMessageHandler } from "./handoffMessages.ts";
 import { isEditorDocumentEdit, refOf, ASSET_PROCESS_KINDS, DELIVERIES, DOCUMENT_ACTIONS, MAX_IMPORT_DROPPED, MAX_IMPORT_MESSAGE_BYTES, QUEUE_ACTIONS, GROUP_RECOVERY_ACTIONS, type GroupRecoveryAction } from "../../core/editorProtocol.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { WebSocket } from "ws";
@@ -42,11 +43,13 @@ import { handleApiProviderMessage } from "../agents/api/editorMessages.ts";
 import type { ProfileStore } from "../agents/api/profileStore.ts";
 import type { DocStore } from "../storage/documents.ts";
 import type { EditorHub } from "./hub.ts";
+import { withActor } from "../agents/activityActor.ts";
 
 export type EditorMessage =
   | {type:"screenshot:stage";reqId:number;stage:string}
   | { type:"mcp:request"; ref:string; request:unknown }
   | { type: "home-system:request"; ref: string; request: unknown }
+  | { type: "handoff:status" | "handoff:accept" | "handoff:requirement"; ref: string; [key: string]: unknown }
   | ({ type: "branch:request" } & Record<string, unknown>)
   | ({ type: "plugin:request" } & Record<string, unknown>)
   | ({ type: "human:join" | "human:update" } & Record<string, unknown>)
@@ -150,6 +153,8 @@ export type EditorMessage =
   | { type: "agent:skills" }
   /** «Deshacer lo que hizo Nova» (D7): responde `agent:reverted` o `agent:error`. */
   | { type: "agent:revert"; ref: string; threadId: string; checkpointId: string }
+  /** U5 · «Revisar cambios»: resumen sin valores del encargo exacto. Responde `agent:reviewed` o `agent:error`. */
+  | { type: "agent:review"; ref: string; threadId: string; checkpointId: string; docId: string }
   /** Varios agentes en paralelo (spec 021 · D12): `spec` es un `LaunchSpec` sin validar; lo valida el lanzador. */
   | { type: "team:request"; ref:string; action:string; spec?:unknown; teamId?:string; objective?:unknown; expectedGeneration?:number }
   | { type: "agent:launch"; ref: string; spec: unknown }
@@ -195,6 +200,8 @@ export type EditorMessage =
 
 interface Deps {
   homeSystems?: HomeSystemMessageHandler;
+  /** U3 · estado y aceptación humana de la entrega (`handoffMessages.ts`). */
+  handoff?: HandoffMessageHandler;
   mcpRegistration?: Pick<import("../mcpRegistration.ts").McpRegistration, "request">;
   hub: EditorHub;
   rpc: Rpc;
@@ -206,7 +213,7 @@ interface Deps {
   /** Skills del usuario (spec 022 · D4). Sin él, `agent:skills` responde solo las de Jav… si el runner las tiene. */
   skills?: Pick<SkillStore, "list">;
   /** Puntos de control (D7). Sin él, `agent:revert` responde que el punto ya no existe. */
-  checkpoints?: Pick<CheckpointRecorder, "revert">;
+  checkpoints?: Pick<CheckpointRecorder, "revert"> & Partial<Pick<CheckpointRecorder, "changes">>;
   /** Importar una web (spec 025). Sin él, `web:import` responde que está desactivada. */
   web?: Pick<WebRpc, "runWebImport">;
   /** Assets con IA (spec 034). Sin él, los `assets:*` responden «desactivada». */
@@ -647,7 +654,7 @@ const WEB_UNAVAILABLE = "La importación de webs está desactivada (JAV_WEB_IMPO
 const WEB_RUNNING = "Ya hay una importación de web en curso; espera a que termine.";
 const WEB_CANCELED = "Importación cancelada";
 
-export function createEditorMessageHandler({ hub, rpc, teams, store, agents, launcher, skills, checkpoints, web, assets, assetSettings, documents, versions, apiProfiles, share, plugins, branches, registries, capture, mcpRegistration, homeSystems }: Deps) {
+export function createEditorMessageHandler({ hub, rpc, teams, store, agents, launcher, skills, checkpoints, web, assets, assetSettings, documents, versions, apiProfiles, share, plugins, branches, registries, capture, mcpRegistration, homeSystems, handoff }: Deps) {
   const codeMessage = createCodeMessageHandler(rpc);
   /** Importación de web en curso por socket (con su `ref`): `web:cancel` y el cierre del socket la cancelan. */
   const webImports = new Map<WebSocket, { ref: string | null; controller: AbortController }>();
@@ -672,7 +679,12 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
     return state;
   }
 
-  return async function handle(ws: WebSocket, msg: EditorMessage) {
+  // Lo que llega por este socket lo hace la persona: actor fijado al recibir el mensaje, no por nombre ni firma.
+  return function handle(ws: WebSocket, msg: EditorMessage) {
+    return withActor("human", () => handleMessage(ws, msg));
+  };
+
+  async function handleMessage(ws: WebSocket, msg: EditorMessage) {
     if (msg.type === "doc:confirm") {
       const ref = refOf(msg.ref);
       try {
@@ -694,7 +706,7 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
     const work = dispatch(ws, msg, state).catch(err => { state.failed = true; throw err; });
     state.pending.add(work);
     try { return await work; } finally { state.pending.delete(work); }
-  };
+  }
 
   async function dispatch(ws: WebSocket, msg: Exclude<EditorMessage, { type: "doc:confirm" }>, edits?: Edits) {
     const rejected = () => { if (edits) edits.failed = true; };
@@ -703,6 +715,12 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
       case "home-system:request":
         if (homeSystems) return homeSystems(ws, msg.ref, msg.request);
         ws.send(JSON.stringify({ type: "home-system:result", ref: refOf(msg.ref), ok: false, error: "Importar sistemas no está disponible." }));
+        return;
+      case "handoff:status":
+      case "handoff:accept":
+      case "handoff:requirement":
+        if (handoff) return handoff(ws, msg);
+        ws.send(JSON.stringify({ type: "handoff:result", ref: refOf(msg.ref), ok: false, error: "La entrega guiada no está disponible." }));
         return;
       case "team:request": {
         const methods:Record<string,string>={launch:"teamLaunch",status:"teamStatus",correct:"teamCorrect",stop:"teamStop",resume:"teamResume",revert:"teamRevert",archive:"teamArchive"};
@@ -1147,6 +1165,28 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
             conflicts: outcome.conflicts.map((c) => ({ id: c.id, name: c.name, reason: c.reason })),
           }),
         );
+        return;
+      }
+      case "agent:review": {
+        const ref = refOf(msg.ref);
+        try {
+          const { threadId, checkpointId, docId } = msg;
+          if (typeof threadId !== "string" || !THREAD_ID.test(threadId)) throw new Error("la conversación ya no existe");
+          if (!checkpoints?.changes || typeof checkpointId !== "string" || !SHORT_ID.test(checkpointId)) throw new Error(CHECKPOINT_MISSING);
+          if (typeof docId !== "string" || !docId || docId.length > 128) throw new Error("Falta el documento del encargo");
+          const summary = checkpoints.changes(threadId, checkpointId, docId);
+          // Reconstruido campo a campo: ids, nombres y claves; ningún valor del punto de control.
+          ws.send(JSON.stringify({
+            type: "agent:reviewed", ref, threadId, checkpointId, docId,
+            total: summary.total,
+            ...(summary.truncated ? { truncated: true } : {}),
+            ...(summary.tooBig ? { tooBig: true } : {}),
+            entries: summary.entries.map((e) => ({ kind: e.kind, id: e.id, name: e.name, change: e.change, fields: [...e.fields], ...(e.moved ? { moved: true } : {}), ...(e.changedAfter ? { changedAfter: true } : {}) })),
+          }));
+        } catch (err) {
+          ws.send(JSON.stringify({ type: "agent:error", ref, message: errorText(err) }));
+          throw err;
+        }
         return;
       }
       case "agent:launch": {

@@ -1,3 +1,4 @@
+import { withSrcLayer } from "../render/srcMapper.ts";
 import { resolveResponsiveTree, RESPONSIVE_WIDTHS } from '../model/responsive.ts';
 import { locate, walk } from '../model/tree.ts';
 import type { JavDocument, JavNode, ParentLayout, ThemeModes } from '../model/types.ts';
@@ -13,16 +14,18 @@ export function prepareResponsiveExport(doc:JavDocument, targets?:string[], dyna
   if(!root.responsive?.enabled)return root;
   const trees=Object.values(RESPONSIVE_WIDTHS).map(width=>resolveResponsiveTree(doc,root,width));
   trees.forEach((tree,index)=>{
-   const visit=(node:JavNode,parent:ParentLayout,modes:ThemeModes,isRoot=false)=>{
+   const visit=(node:JavNode,parent:ParentLayout,modes:ThemeModes,isRoot=false,inSelected=false)=>{
     const selected=selectedRoots.has(node.id);
+    const emitted=inSelected||selected;
     const placed=selected?{...node,x:undefined,y:undefined,absolute:undefined}:node;
-    const css=longhandStyle(nodeStyle(doc,placed,selected?'vertical':parent,modes));if(isRoot){css.width='100%';css.maxWidth='100%';}
+    // Solo el CSS de lo seleccionado llega a la salida: solo eso cuenta como emisión para el colector del paquete (U1).
+    const css=longhandStyle(emitted?withSrcLayer(node.id,()=>nodeStyle(doc,placed,selected?'vertical':parent,modes)):nodeStyle(doc,placed,selected?'vertical':parent,modes));if(isRoot){css.width='100%';css.maxWidth='100%';}
     if(node.type==='image'&&!node.crop)css.objectFit=node.fit==='stretch'?'fill':node.fit??'cover';
-    const paint=nodeLayers(doc,node,parent,modes)??[];layerCounts.set(node.id,Math.max(layerCounts.get(node.id)??0,paint.length));
+    const paint=(emitted?withSrcLayer(node.id,()=>nodeLayers(doc,node,parent,modes)):nodeLayers(doc,node,parent,modes))??[];layerCounts.set(node.id,Math.max(layerCounts.get(node.id)??0,paint.length));
     paint.forEach((layer,i)=>{const key=node.id+'#paint'+i;const all=styles.get(key)??[];all[index]=layer;styles.set(key,all);});
     if(node.type==='text'){const clamp=styles.get(node.id+'#text')??[];clamp[index]=textClampStyle(node)??{display:'inline',overflow:'visible'};styles.set(node.id+'#text',clamp);}
     const all=styles.get(node.id)??[];all[index]=dynamicStyle?dynamicStyle(node,css):css;styles.set(node.id,all);ids.add(node.id);
-    const own=applyTheme(doc,modes,node.theme);node.children?.forEach(child=>visit(child,parentLayoutOf(node),own));
+    const own=applyTheme(doc,modes,node.theme);node.children?.forEach(child=>visit(child,parentLayoutOf(node),own,false,emitted));
    };visit(tree,'vertical',defaultModes(doc),true);
   });
   return trees[0]!;

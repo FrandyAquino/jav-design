@@ -2,6 +2,10 @@ import { dataValueMatches } from "../model/dataRead.ts";
 import { dataDocumentProblem, dataNodeProblem } from "../model/dataNode.ts";
 import { responsiveProblem, responsiveExpected, responsiveEditable } from "../model/responsive.ts";
 import { remapMotion } from "../model/motion.ts";
+import { remapReceipt, importReceiptPropProblem } from "../model/importReceipt.ts";
+import { devRequirementsPropProblem, remapRequirements, requirementsKey } from "../model/devRequirements.ts";
+import { overrideTextRunsProblem, textRunsKey, textRunsPropProblem, withRemappedRuns, type TextRun } from "../model/textRuns.ts";
+import { effectiveTextRunsProblem } from "../model/textRunsEffective.ts";
 import { detachLostComments } from "../model/comments.ts";
 import { motionProblem } from "../model/motion.ts";
 import { codeLayerExpected, codeLayerProblem } from "../model/codeLayer.ts";
@@ -46,7 +50,7 @@ import { batchFeatures, changedSourcePages, cowDocument, onOwnedRoots, touchedPa
  */
 export type Op =
   | { op: "insert"; parent?: string | null; page?: string; index?: number; node: unknown; as?: string }
-  | { op: "update"; id: string; props: unknown; expectedPathText?: string; expectedChart?: string; expectedTable?: string; expectedVariantSet?: string; expectedResponsive?: string; expectedCodeLayer?: string; expectedDev?: string; expectedCodeConnect?: string }
+  | { op: "update"; id: string; props: unknown; expectedText?: string; expectedScope?: { page: string; root: string }; expectedPathText?: string; expectedChart?: string; expectedTable?: string; expectedVariantSet?: string; expectedResponsive?: string; expectedCodeLayer?: string; expectedDev?: string; expectedRequirements?: string; expectedCodeConnect?: string; expectedTextRuns?: string }
   | { op: "replace"; id: string; node: unknown; as?: string }
   | { op: "delete"; id: string }
   | { op: "move"; id: string; parent?: string | null; page?: string; index?: number }
@@ -111,6 +115,24 @@ export function pageNotFoundMessage(ref: unknown): string {
   return `página "${String(ref)}" no existe; usa el id o el nombre que da jav_get_state`;
 }
 
+/**
+ * Guarda de alcance de los escenarios (U8), en el mismo lote que `expectedText`: la raíz sigue siendo un frame de
+ * primer nivel de esa página y el texto es descendiente propio suyo, sin pasar por instancias.
+ */
+function inTextScope(doc: JavDocument, id: unknown, scope: unknown): boolean {
+  if (typeof id !== "string" || !scope || typeof scope !== "object") return false;
+  const { page, root } = scope as { page?: unknown; root?: unknown };
+  const node = doc.pages.find(p => p.id === page)?.children.find(n => n.id === root);
+  if (!node || node.type !== "frame") return false;
+  const visit = (nodes: JavNode[] | undefined): boolean => (nodes ?? []).some(n => n.id === id ? n.type === "text" : n.type !== "instance" && visit(n.children));
+  return visit(node.children);
+}
+
+/** Un texto sin `text` se pinta vacío: ausente y "" son el mismo contenido. Solo vale para nodos de texto. */
+function textMatches(node: JavNode | null | undefined, expected: unknown): boolean {
+  return node?.type === "text" && dataValueMatches(node.text ?? "", expected);
+}
+
 export function applyOps(source: JavDocument, ops: Op[], opts: ApplyOptions = {}): BatchResult {
   const maxCreated = maxCreatedOf(opts.maxCreated);
   if (!Array.isArray(ops) || ops.length === 0) throw new JavValidationError("ops debe ser un arreglo no vacío");
@@ -118,6 +140,12 @@ export function applyOps(source: JavDocument, ops: Op[], opts: ApplyOptions = {}
     throw new JavValidationError(`máximo ${MAX_OPS_PER_BATCH} operaciones por lote; divide el trabajo`);
   }
   ops.forEach((op,index)=>{
+    if (op?.op === "update" && op.expectedScope !== undefined && !inTextScope(source, op.id, op.expectedScope)) throw new JavOpError(index, "El texto quedó fuera de su raíz. Revisa el escenario y vuelve a aplicarlo.");
+    if (op?.op === "update" && op.expectedText !== undefined && !textMatches(findResolved(source, op.id), op.expectedText)) throw new JavOpError(index, "El texto cambió. Revisa el escenario y vuelve a aplicarlo.");
+    if (op?.op === "update" && op.expectedTextRuns !== undefined) {
+      const node = typeof op.id === "string" ? findResolved(source, op.id) : null;
+      if (node?.type !== "text" || textRunsKey(node.text, node.textRuns) !== op.expectedTextRuns) throw new JavOpError(index, "El texto cambió mientras lo editabas.");
+    }
     if (op?.op === "update" && op.expectedPathText !== undefined && !dataValueMatches(findResolved(source, op.id)?.pathText, op.expectedPathText)) throw new JavOpError(index, "El texto del trayecto cambió. Conserva el borrador y vuelve a abrirlo.");
     if (op?.op === "update" && op.expectedChart !== undefined && !dataValueMatches(findResolved(source, op.id)?.chart, op.expectedChart)) throw new JavOpError(index, "Los datos cambiaron. Conserva el borrador y vuelve a abrirlo.");
     if (op?.op === "update" && op.expectedTable !== undefined && !dataValueMatches(findResolved(source, op.id)?.table, op.expectedTable)) throw new JavOpError(index, "La tabla cambió. Conserva el borrador y vuelve a abrirlo.");
@@ -217,6 +245,9 @@ export function applyOps(source: JavDocument, ops: Op[], opts: ApplyOptions = {}
   if (codeError) throw new JavOpError(ctx.opIndex, codeError);
   const prototypeProblem = features.has("prototype") ? prototypeBatchProblem(source, doc) : null;
   if (prototypeProblem) throw new JavOpError(ctx.opIndex, prototypeProblem);
+  // U9: el tope de tramos vale también para el texto resuelto (props y overrides remapean); todo o nada.
+  const runsProblem = effectiveTextRunsProblem(doc);
+  if (runsProblem) throw new JavOpError(ctx.opIndex, runsProblem);
   doc.meta.updatedAt = new Date().toISOString();
   return { doc, bindings: ctx.bindings, changed: [...ctx.changed], warnings: ctx.warnings, entries: ctx.entries, pages: ctx.pages };
 }
@@ -298,7 +329,7 @@ function checkOverrideTypes(pages: JavPage[], doc: JavDocument, ctx: Ctx) {
         const type = overrideTarget(types, key);
         const problem = type && type !== "group" ? vectorPropProblem(type, withoutMask(patch)) : null;
         if (problem) throw new JavOpError(opIndex, `overrides.${key}: ${problem}`);
-        const cropMask = type ? dataNodeProblem(type, patch) ?? cropMaskPropProblem(type, patch) : null;
+        const cropMask = (type ? dataNodeProblem(type, patch) ?? cropMaskPropProblem(type, patch) : null) ?? overrideTextRunsProblem(type ?? undefined, patch);
         if (cropMask) throw new JavOpError(opIndex, `overrides.${key}: ${cropMask}`);
       }
     });
@@ -609,6 +640,11 @@ function cloneWithNewIds(node: JavNode, ctx: Ctx, map: Map<string, string>): Jav
     for (const c of n.children ?? []) renew(c);
   };
   renew(copy);
+  // U10: las capas afectadas del recibo apuntan a las copias; las que no están en la copia dejan de enlazarse.
+  walk([copy], (n) => {
+    if (n.importReceipt) n.importReceipt = remapReceipt(n.importReceipt, map);
+    if (n.devRequirements) n.devRequirements = remapRequirements(n.devRequirements, map);
+  });
   return copy;
 }
 
@@ -764,7 +800,7 @@ function makeCopy(doc: JavDocument, ctx: Ctx, original: JavNode, spec: CopySpec,
  * tipos, las de vector); `null` las limpia y se acepta, salvo `paths: null` en un path (se quedaría sin forma).
  */
 function assertGroupProps(node: JavNode, props: Record<string, unknown>, where: string) {
-  const cropMask = dataNodeProblem(node.type, props) ?? cropMaskPropProblem(node.type, props) ?? layoutGridProblem(node.type, props) ?? notePropProblem(node.type, props) ?? speakerNotesPropProblem(node.type, props) ?? devHandoffPropProblem(node.type, props) ?? slideTransitionProblem(node.type, props);
+  const cropMask = dataNodeProblem(node.type, props) ?? cropMaskPropProblem(node.type, props) ?? layoutGridProblem(node.type, props) ?? notePropProblem(node.type, props) ?? speakerNotesPropProblem(node.type, props) ?? devHandoffPropProblem(node.type, props) ?? devRequirementsPropProblem(node.type, props) ?? slideTransitionProblem(node.type, props) ?? importReceiptPropProblem(node.type, props);
   if (cropMask) throw new Error(`${where}: ${cropMask}`);
   const problem = isGroup(node) ? groupPropProblem(props) : vectorPropProblem(node.type, withoutMask(props));
   if (problem) throw new Error(`${where}: ${problem}`);
@@ -833,17 +869,21 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
     case "update": {
       const id = ref(ctx, op.id);
       if (op.expectedDev !== undefined && devHandoffKey(locate(doc, id)?.node) !== op.expectedDev) throw new Error('Las anotaciones dev cambiaron mientras editabas. Vuelve a abrir el borrador.');
+      if (op.expectedRequirements !== undefined && requirementsKey(locate(doc, id)?.node) !== op.expectedRequirements) throw new Error('Los requisitos cambiaron mientras editabas. Vuelve a abrir el borrador.');
       if (op.expectedCodeConnect !== undefined && JSON.stringify(locate(doc, id)?.node.codeConnect ?? null) !== op.expectedCodeConnect) throw new Error('El mapeo Code Connect cambió mientras editabas. Vuelve a abrir el borrador.');
       if (op.expectedVariantSet !== undefined && (typeof op.expectedVariantSet !== "string" || JSON.stringify(locate(doc, id)?.node.variantSet ?? null) !== op.expectedVariantSet)) {
         throw new Error("Los estados cambiaron mientras editabas. Cancela el borrador y vuelve a abrirlo.");
       }
-      const props = parseUpdateProps(op.props);
-      checkPatchIcons(ctx, props, id);
-      const keys = Object.keys(props);
+      const parsed = parseUpdateProps(op.props);
+      checkPatchIcons(ctx, parsed, id);
+      const keys = Object.keys(parsed);
       const found = locate(doc, id);
       if (found) {
+        const props = found.node.type === "text" ? withRemappedRuns(found.node, parsed) : parsed;
         assertGroupProps(found.node, props, "props");
         applyProps(found.node, props);
+        const runsProblem = textRunsPropProblem(found.node.type, found.node);
+        if (runsProblem) throw new Error(`props: ${runsProblem}`);
         mark(ctx, id);
         ctx.entries.push({ index, op: "update", target: labelOf(found.node, doc), page: pageLabel(found.page), keys });
         return;
@@ -855,6 +895,8 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
         const inst = located?.node;
         if (located && inst?.type === "instance") {
           const key = id.slice(slash + 1);
+          const existing = inst.overrides && Object.hasOwn(inst.overrides, key) ? inst.overrides[key] : undefined;
+          const props = existing ? withRemappedRuns(existing as { text?: string; textRuns?: TextRun[] }, parsed) : parsed;
           assertOverridable(props, "props");
           assertOverrideGroupProps(doc, inst, key, props, "props");
           patchOverride(inst, key, props);

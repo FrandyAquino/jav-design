@@ -10,7 +10,7 @@ import { posix, win32 } from "node:path";
 
 type Platform = NodeJS.Platform;
 
-/** Debe coincidir con `appId` del empaquetado: Windows agrupa ventanas, accesos y notificaciones por él. */
+/** `appId` de producción (`desktop/channel.ts`); el UTI de los `.jav` lo declara producción con este prefijo. */
 export const APP_ID = "studio.jav.design";
 /** Tipo MIME de los `.jav` en Linux (shared-mime-info lo registra el .deb/.rpm). */
 export const JAV_MIME = "application/x-jav-design";
@@ -121,10 +121,11 @@ export function mergeSearchPath(platform: Platform, shellPath: string, current: 
  * Carpeta de documentos: `JAV_DOCS_DIR`; en desarrollo, la del repo; en la app, «Jav Design» dentro de la carpeta
  * Documentos **del sistema** (`app.getPath("documents")`: redirigida a OneDrive en Windows, XDG en Linux).
  */
-export function documentsDir(opts: { env?: string; dev: boolean; repo: string; documents: string; platform: Platform }): string {
+export function documentsDir(opts: { env?: string; dev: boolean; repo: string; documents: string; platform: Platform; folder?: string }): string {
   const p = pathOf(opts.platform);
   if (opts.env) return opts.env;
-  return opts.dev ? p.join(opts.repo, "documents") : p.join(opts.documents, "Jav Design");
+  // Cada canal tiene su carpeta (`desktop/channel.ts`); sin indicarla, la de producción.
+  return opts.dev ? p.join(opts.repo, "documents") : p.join(opts.documents, opts.folder ?? "Jav Design");
 }
 
 /** Texto del menú para mostrar la carpeta de documentos en el gestor de archivos del sistema. */

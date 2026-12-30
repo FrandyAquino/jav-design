@@ -1,9 +1,9 @@
 import { createRoot } from "react-dom/client";
 import { useEditor } from "../../state/store.ts";
-import { CreativePanel } from "./CreativePanel.tsx";
+import { CreativePanel, type Tab } from "./CreativePanel.tsx";
 
 let closing: (() => void) | null = null;
-export function openCreativeTools(opener?: HTMLElement) {
+export function openCreativeTools(opener?: HTMLElement, tab?: Tab) {
   closing?.();
   const s = useEditor.getState();
   if (!s.doc) return;
@@ -20,5 +20,5 @@ export function openCreativeTools(opener?: HTMLElement) {
     if (back?.isConnected) back.focus({ preventScroll: true });
   };
   closing = close;
-  root.render(<CreativePanel docId={s.docId} pageId={s.pageId} close={close} />);
+  root.render(<CreativePanel docId={s.docId} pageId={s.pageId} close={close} initialTab={tab} reopen={next => openCreativeTools(back ?? undefined, next)} />);
 }

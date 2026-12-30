@@ -1,3 +1,5 @@
+import { remapRuns, textSegments, type TextRun } from "../model/textRuns.ts";
+import { emittedFontFamilies, mapThemeImage, withSrcLayer } from "../render/srcMapper.ts";
 import { tableMarkup } from "./table.ts";
 import { pathTextHtml, PATH_TEXT_COMPONENT } from "./pathText.ts";
 import { projectChart, chartSvg } from "../render/chart.ts";
@@ -7,7 +9,7 @@ import { responsiveRoot } from "../model/responsive.ts";
 import { blendOf, isInset, legacyEdges, px, simpleFill } from "../render/cssPrimitives.ts";
 import { createSwapCycleCheck } from "../model/componentProps.ts";
 import { expandInstance, MISSING_COLOR, resolveColor, resolveNumber, resolveVariable, resolveValue } from "../render/resolve.ts";
-import { commentSafe, cssSafe, isSafeFont, isSafeThemeId } from "../model/safe.ts";
+import { commentSafe, cssSafe, isSafeFont, isSafeHref, isSafeThemeId } from "../model/safe.ts";
 import { aliasTarget, isDarkMode } from "../model/themes.ts";
 import { applyTheme, defaultModes, modesAt } from "../render/theme.ts";
 import { iconComponent } from "../render/icons.ts";
@@ -16,6 +18,7 @@ import { blurPx, boxEdgeCss, boxShadows, fillCss, gradientCss, imagePositionCss,
 import { isCssGradient, paintsOf, strokesOf } from "../model/paints.ts";
 import { fontSlug } from "../render/googleFonts.ts";
 import { codeRoots, DEFAULT_PAGE_BACKGROUND, escapeHtml, EXTERNAL_LINK_ATTRS, externalizeImages, fontHead, htmlComment, htmlDocument, isExternalHref, layerAttr, linkOf, OMITTED_LINK_NOTE, usesBlend } from "./exportHtml.ts";
+import { hasExplicitSemantics, staticSemantics, type ExportSemantics } from "./semantics.ts";
 import { canonicalIcon, FALLBACK_ICON } from "../render/icons.ts";
 import { assertIconGlyphs, iconAttribution, iconGlyphOf, iconUse, inlineIconSvg, type IconUse } from "./exportHtml.ts";
 import { ICON_PATH_PATTERN, ICON_SET_INFO, iconCatalogIfLoaded, iconSetOf, type IconGlyph, type IconResolver } from "../render/iconSets.ts";
@@ -30,7 +33,7 @@ import { isMaskChild, maskGroupCss } from "../render/mask.ts";
 import { cropImgBox, isValidCrop } from "../model/crop.ts";
 import { slotContent, slotHostId } from "../model/slots.ts";
 import { pathToSlot, slotSite } from "./reactSlots.ts";
-import { propAttrs, propModel, propParams, reactTypeImport, swapAlias, swapDefault, variantCondition, type PropModel } from "./reactProps.ts";
+import { propAttrs, swapMetadata, unsafeSwaps, propModel, propParams, reactTypeImport, swapAlias, swapDefault, variantCondition, type PropModel } from "./reactProps.ts";
 import { pascal, reactBindings, reactCallable } from "./reactContract.ts";
 import { codeConnectOf, type CodeConnectDef } from "../model/codeConnect.ts";
 import { connectedImport, connectedSource } from "./reactCodeConnect.ts";
@@ -229,7 +232,8 @@ function literalCss(v: Variable, kind: TokenKind, value: VariableValue | undefin
 function cssValue(doc: JavDocument, name: string, v: Variable, raw: VariableValue, modes: ThemeModes): string {
   const kind = tokenKind(doc, name);
   const target = aliasTarget(raw);
-  if (target === null) return literalCss(v, kind, raw);
+  // Paquete React (U1): el colector decide qué texto de variable emite el tema (sin colector, el mismo valor).
+  if (target === null) return literalCss(v, kind, v.type === "string" && typeof raw === "string" ? mapThemeImage(name, raw) : raw);
   const dest = Object.hasOwn(doc.variables, target) ? doc.variables[target] : undefined;
   const resolved = resolveVariable(doc, target, modes);
   if (!dest || dest.type !== v.type || resolved.problem) return literalCss(v, kind, undefined);
@@ -392,7 +396,8 @@ export function themeCss(doc: JavDocument): string {
   const google = documentGoogleHref(doc);
   if (google) header += `${header.endsWith(".") ? "" : "."} Fuentes de Google: añade <link rel="stylesheet" href="${google}"> en index.html`;
   // Fuentes propias en `data:` (un @font-face vale en cualquier posición de la hoja).
-  const faces = fontFaceCss(doc);
+  // Paquete React (U1): solo las caras de las familias emitidas; sin colector, todas (el .tsx suelto no cambia).
+  const faces = fontFaceCss(doc, emittedFontFamilies());
   let css = `${header} */\n${faces.length ? `${faces.join("\n")}\n` : ""}@theme {\n${theme.join("\n")}\n}\n`;
   if (root.length) css += `\n:root {\n${root.join("\n")}\n}\n`;
 
@@ -1033,6 +1038,96 @@ class Generator {
     return this.mode.html ? `${name}="${escapeHtml(value)}"` : jsxAttr(name, value);
   }
 
+  /**
+   * U9 · texto con tramos: `<a>` > `<strong>` > `<em>` con clases de Tailwind (700, cursiva, subrayado del enlace con
+   * el color del texto); quitar la marca del nodo es `font-normal`/`not-italic`. Sin tramos, el texto de siempre.
+   */
+  runsMarkup(text: string, runs: readonly TextRun[] | undefined, linksAllowed: boolean): { markup: string; omittedLink: boolean } {
+    const plain = (t: string) => (this.mode.html ? escapeHtml(t) : jsxText(t));
+    if (!runs?.length) return { markup: plain(text), omittedLink: false };
+    let omittedLink = false;
+    const markup = textSegments(text, runs).map((seg) => {
+      let out = this.mode.html ? escapeHtml(seg.text) : seg.text && /[{}<>&\n]|^\s|\s$/.test(seg.text) ? `{${JSON.stringify(seg.text)}}` : seg.text;
+      if (seg.italic === true) out = `<em ${this.cls(["italic"])}>${out}</em>`;
+      else if (seg.italic === false) out = `<span ${this.cls(["not-italic"])}>${out}</span>`;
+      if (seg.bold === true) out = `<strong ${this.cls(["font-bold"])}>${out}</strong>`;
+      else if (seg.bold === false) out = `<span ${this.cls(["font-normal"])}>${out}</span>`;
+      if (seg.href !== undefined) {
+        if (linksAllowed && isSafeHref(seg.href)) out = `<a ${this.at("href", seg.href)}${isExternalHref(seg.href) ? EXTERNAL_LINK_ATTRS : ""} ${this.cls(["underline", "text-inherit"])}>${out}</a>`;
+        else {
+          if (!linksAllowed) omittedLink = true;
+          out = `<span ${this.cls(["underline"])}>${out}</span>`;
+        }
+      }
+      return out;
+    }).join("");
+    // Un solo contenedor en línea (como en HTML y en el lienzo): con alineación vertical el texto es `flex`.
+    return { markup: `<span>${markup}</span>`, omittedLink };
+  }
+
+  /** Valor por defecto de una prop de texto mientras se escribe su componente: la del modelo o el texto de la capa. */
+  textDefault(prop: string, node: JavNode): string | undefined {
+    const def = this.propCtx?.model.props.find((p) => p.id === prop && p.type === "text");
+    if (def && def.type === "text") return def.default;
+    return node.text ?? "";
+  }
+
+  /**
+   * U9 · ¿La llamada pintaría otras marcas que el lienzo? Lo efectivo se lee de la instancia RESUELTA por el
+   * resolvedor común (`expandInstance`: props, luego overrides, con la regla de remapeo); la función pinta formato
+   * solo si el valor de la capa es el por defecto de su prop (remapeado desde la capa). Si difieren, se expande.
+   */
+  richNeedsInline(inst: JavNode, comp: JavNode, model: PropModel | undefined, textProps: ReadonlyMap<string, string>): boolean {
+    const targets = new Set<string>([...textProps.keys(), ...(model ? model.boundText.keys() : [])]);
+    if (!targets.size) return false;
+    const expanded = expandInstance(this.doc, inst);
+    if (!expanded) return true;
+    const resolved = new Map<string, JavNode>();
+    const prefix = `${inst.id}/`;
+    walk([expanded], (n) => { if (n.type === "text" && n.id.startsWith(prefix)) resolved.set(n.id.slice(prefix.length), n); });
+    const same = (a: readonly TextRun[] | undefined, b: readonly TextRun[] | undefined) => JSON.stringify(a?.length ? a : null) === JSON.stringify(b?.length ? b : null);
+    let rich = false;
+    walk(comp.children ?? [], (layer) => {
+      if (rich || layer.type !== "text" || !targets.has(layer.id)) return;
+      const bound = model?.boundText.get(layer.id);
+      const def = bound ? model!.props.find((p) => p.id === bound.prop) : undefined;
+      const fallback = def && def.type === "text" ? def.default : layer.text ?? "";
+      const actual = resolved.get(layer.id);
+      if (!actual) { rich = true; return; }
+      const value = actual.text ?? "";
+      const called = value === fallback ? remapRuns(layer.text ?? "", layer.textRuns, value) : undefined;
+      if (!same(actual.textRuns, called)) rich = true;
+    });
+    return rich;
+  }
+
+  /** U12 · etiqueta y ARIA explícitas de la capa (las mismas que en HTML estático); nunca del nombre. */
+  semantics(node: JavNode): ExportSemantics | null {
+    const sem = staticSemantics(node, null);
+    return sem.tag === "div" && !sem.attrs.length ? null : sem;
+  }
+
+  /**
+   * `alt` de `<img>` (U12): solo el explícito; nunca el nombre de la capa. Sin definir conserva la salida previa
+   * `alt=""` (compatibilidad), que no es una decisión de accesibilidad verificada: el inspector lo avisa.
+   */
+  imgAlt(node: JavNode): string {
+    return ` ${this.at("alt", node.alt ?? "")}`;
+  }
+
+  /** Raíz de un componente: mismo orden enlace > alt > etiqueta que cualquier capa y que el HTML (U12). */
+  rootTag(comp: JavNode): { tag: string; attrs: string; link: boolean } {
+    const link = linkOf(comp);
+    const sem = staticSemantics(comp, link);
+    const href = link ? ` ${this.at("href", link)}${isExternalHref(link) ? EXTERNAL_LINK_ATTRS : ""}` : "";
+    // `link`: los hijos se generan dentro de un enlace (un `<a>` anidado se omite, como en HTML).
+    return { tag: sem.tag, attrs: href + this.semAttrs(sem), link: link !== null };
+  }
+
+  semAttrs(sem: ExportSemantics | null): string {
+    return sem ? sem.attrs.map(([k, v]) => ` ${this.at(k, v)}`).join("") : "";
+  }
+
   /** Estilo en línea: `style={{…}}` en JSX, `style="…"` escapado en HTML. */
   st(style: InlineStyle | null): string {
     if (!this.mode.html) return styleAttr(style);
@@ -1135,7 +1230,12 @@ class Generator {
    * JSX de un nodo. `modes` son los modos heredados; `from`, contra qué se comparan para marcar el tema
    * (en la raíz exportada, los predeterminados; en el resto, los heredados).
    */
-  node(
+  /** Capa en emisión para el colector de recursos del paquete (sin colector no hace nada). */
+  node(...args: Parameters<Generator["emitNode"]>): string {
+    return withSrcLayer(args[0].id, () => this.emitNode(...args));
+  }
+
+  emitNode(
     node: JavNode,
     ctx: Context,
     indent: string,
@@ -1169,7 +1269,11 @@ class Generator {
       const probe = node.ref ? this.spec(node.ref, false) : null;
       // Una instancia que tiene que marcar un tema no puede ser una llamada (el componente no recibe atributos).
       const plain = this.marks(modes, from) === NO_MARKS;
-      const spec = comp && probe && plain && reactCallable(node, probe) ? this.spec(node.ref!) : null;
+      // Dentro de un enlace nunca es una llamada (U12): el componente podría abrir su propio `<a>` en cualquier
+      // variante o prop; expandido en línea, los enlaces internos se omiten como en HTML.
+      const frozen = probe?.model ? unsafeSwaps(probe.model, (n) => linkOf(n) !== null).size > 0 : false;
+      // Con un intercambio fijo (enlace o metadatos que la llamada no lleva), una llamada ignoraría la prop: se expande.
+      const spec = !inLink && !frozen && comp && probe && plain && reactCallable(node, probe) && !this.richNeedsInline(node, comp, probe.model, probe.textProps) ? this.spec(node.ref!) : null;
       if (comp && spec) {
         // `absolute` es del sitio de la instancia (nunca el del componente); los límites, de la instancia o del componente.
         const sized = {
@@ -1201,7 +1305,7 @@ class Generator {
       }
       const expanded = expandInstance(this.doc, node);
       if (!expanded) return `${indent}{/* componente "${commentSafe(node.ref ?? "")}" no encontrado */}`;
-      if (node.ref && codeConnectOf(this.doc, node.ref)) this.warnings.add(`Code Connect: ${node.name ?? node.id} conserva el diseño expandido porque tiene overrides o temas no representables por el componente del repo.`);
+      if (node.ref && codeConnectOf(this.doc, node.ref)) this.warnings.add(inLink ? `Code Connect: ${node.name ?? node.id} conserva el diseño expandido porque está dentro de un enlace.` : `Code Connect: ${node.name ?? node.id} conserva el diseño expandido porque tiene overrides o temas no representables por el componente del repo.`);
       return this.node(expanded, ctx, indent, undefined, modes, from, inLink, isolate);
     }
 
@@ -1241,11 +1345,22 @@ class Generator {
     if (isVector(node)) return this.vector(node, classes, indent, modes, mark.attrs);
     if (node.type === "text") {
       const prop = textBinding?.get(node.id);
-      const tag = link ? "a" : "p";
-      const content = prop ? `{${prop}}` : this.mode.html ? escapeHtml(node.text ?? "") : jsxText(node.text ?? "");
+      const sem = link ? null : this.semantics(node);
+      const tag = link ? "a" : sem && sem.tag !== "div" ? sem.tag : sem?.attrs.length ? "div" : "p";
+      const linksAllowed = !(inLink || link !== null);
+      const rich = this.runsMarkup(node.text ?? "", node.textRuns, linksAllowed);
+      const def = prop ? this.textDefault(prop, node) : undefined;
+      // U9: con prop, la función aplica el formato al texto por defecto (remapeado con la misma regla); un valor nuevo
+      // de la prop en tiempo de ejecución se pinta sin formato. Las instancias con otro texto con formato se expanden.
+      const markedDefault = prop && def !== undefined ? remapRuns(node.text ?? "", node.textRuns, def) : undefined;
+      if (markedDefault?.length) this.warnings.add("Texto con formato: la función del componente aplica el formato al texto por defecto; un valor nuevo de la prop en tiempo de ejecución se pinta sin formato.");
+      const content = prop
+        ? markedDefault?.length ? `{${prop} === ${JSON.stringify(def)} ? ${this.runsMarkup(def!, markedDefault, linksAllowed).markup} : ${prop}}` : `{${prop}}`
+        : rich.markup;
+      if (!prop && rich.omittedLink) this.warnings.add(`Enlace de un tramo omitido en ${node.name ?? node.id}: el texto ya está dentro de otro enlace.`);
       const clamp = textClampStyle(node);
       const inner = this.responsive.ids.has(node.id) ? `<span ${this.cls([responsiveClass(node.id+"#text")])}>${content}</span>` : clamp ? `<span ${this.cls([`line-clamp-${clamp.WebkitLineClamp}`])}>${content}</span>` : content;
-      return `${omitted}${indent}<${tag}${linkAttr} ${this.cls(classes)}${style}${mark.attrs}>${inner}</${tag}>`;
+      return `${omitted}${indent}<${tag}${linkAttr}${this.semAttrs(sem)} ${this.cls(classes)}${style}${mark.attrs}>${inner}</${tag}>`;
     }
     const resolvedIcon = node.type === "icon" ? resolveValue(this.doc, node.icon, own) : undefined;
     const iconName = typeof resolvedIcon === "string" ? resolvedIcon : undefined;
@@ -1273,25 +1388,31 @@ class Generator {
       // En modo capas la imagen es una capa más (un `<img>` no puede tener hijos).
       if (layers.length) {
         const imgClasses = classes.filter((cl) => !cl.startsWith("object-"));
-        return `${indent}<div role="img" ${this.at("aria-label", node.alt ?? node.name ?? "")} ${this.cls(imgClasses)}${style}${mark.attrs}>\n${layers.join("\n")}\n${indent}</div>`;
+        // Sin `alt` se conserva la salida previa (rol con nombre vacío), nunca el nombre de la capa.
+        const imgAttrs = node.alt === undefined ? ` role="img" ${this.at("aria-label", "")}` : this.semAttrs(this.semantics(node));
+        return `${indent}<div${imgAttrs} ${this.cls(imgClasses)}${style}${mark.attrs}>\n${layers.join("\n")}\n${indent}</div>`;
       }
       if (isValidCrop(node.crop)) return this.croppedImage(node, node.crop, classes, style, indent, own, mark.attrs);
-      return `${indent}<img ${this.at("src", safeSrc(this.doc, node.src, own) ?? "")} ${this.at("alt", node.alt ?? node.name ?? "")} ${this.cls(classes)}${style}${mark.attrs}${this.end("img")}`;
+      return `${indent}<img ${this.at("src", safeSrc(this.doc, node.src, own) ?? "")}${this.imgAlt(node)} ${this.cls(classes)}${style}${mark.attrs}${this.end("img")}`;
     }
-    const tag = link ? "a" : "div";
+    const sem = link ? null : this.semantics(node);
+    const tag = link ? "a" : sem?.tag ?? "div";
+    const semAttrs = this.semAttrs(sem);
     // Frame slot del componente que se está escribiendo: dentro va su prop (nunca vacío autocerrado).
     const slotProp = node.type === "frame" ? this.slotBinding?.get(node.id) : undefined;
     if (slotProp) {
+      // El contenido del slot llega en tiempo de ejecución: no se puede comprobar; se avisa del límite.
+      if (inLink || link) this.warnings.add(`Accesibilidad: el slot «${slotProp}» queda dentro de un enlace; no le pases enlaces ni botones (no se anidan).`);
       const inner = [...layers, `${indent}  {${slotProp}}`].join("\n");
-      return `${omitted}${indent}<${tag}${linkAttr} ${this.cls(classes)}${style}${label}>\n${inner}\n${indent}</${tag}>`;
+      return `${omitted}${indent}<${tag}${linkAttr}${semAttrs} ${this.cls(classes)}${style}${label}>\n${inner}\n${indent}</${tag}>`;
     }
     const kids = node.children ?? [];
-    if (!kids.length && !layers.length) return `${omitted}${indent}<${tag}${linkAttr} ${this.cls(classes)}${style}${label}${this.end(tag)}`;
+    if (!kids.length && !layers.length) return `${omitted}${indent}<${tag}${linkAttr}${semAttrs} ${this.cls(classes)}${style}${label}${this.end(tag)}`;
     const inner = [
       ...layers,
       ...kids.map((k) => this.node(k, parentLayoutOf(node), indent + "  ", textBinding, own, own, inLink || link !== null)),
     ].join("\n");
-    return `${omitted}${indent}<${tag}${linkAttr} ${this.cls(classes)}${style}${label}>\n${inner}\n${indent}</${tag}>`;
+    return `${omitted}${indent}<${tag}${linkAttr}${semAttrs} ${this.cls(classes)}${style}${label}>\n${inner}\n${indent}</${tag}>`;
   }
 
   /**
@@ -1307,7 +1428,7 @@ class Generator {
     // `absolute` (frame libre) ya es bloque contenedor; `relative` junto a `absolute` ganaría en Tailwind v4.
     if (!boxClasses.includes("absolute") && !boxClasses.includes("relative")) boxClasses.push("relative");
     boxClasses.push("overflow-hidden");
-    const img = `${indent}  <img ${this.at("src", safeSrc(this.doc, node.src, modes) ?? "")} ${this.at("alt", node.alt ?? node.name ?? "")} ${this.cls(["absolute max-w-none"])}${this.st(imgStyle)}${this.end("img")}`;
+    const img = `${indent}  <img ${this.at("src", safeSrc(this.doc, node.src, modes) ?? "")}${this.imgAlt(node)} ${this.cls(["absolute max-w-none"])}${this.st(imgStyle)}${this.end("img")}`;
     return `${indent}<div ${this.cls(boxClasses)}${style}${attrs}>\n${img}\n${indent}</div>`;
   }
 
@@ -1436,16 +1557,17 @@ class Generator {
     this.slotBinding = spec.slotProps.size ? spec.slotProps : undefined;
     // Un grupo raíz coloca a sus hijos como un frame libre (sin cambios), pero su máscara sigue siendo invisible.
     const groupRoot = comp.type === "group";
+    const root = this.rootTag(comp);
     const inner = [
       ...layers,
-      ...(comp.children ?? []).map((k) => this.node(k, comp.layout ?? "none", "      ", spec.textProps, compModes, compModes, false, false, groupRoot)),
+      ...(comp.children ?? []).map((k) => this.node(k, comp.layout ?? "none", "      ", spec.textProps, compModes, compModes, root.link, false, groupRoot)),
     ].join("\n");
     this.slotBinding = undefined;
     const slotNames = [...spec.slotProps.values()];
     const sig = [...params.map((p) => `${p.prop} = ${p.def}`), ...slotNames, `className = ${JSON.stringify(defaults.join(" "))}`].join(", ");
     const types = [...params.map((p) => `${p.prop}?: string`), ...slotNames.map((s) => `${s}?: ReactNode`), "className?: string"].join("; ");
-    const open = `<div className={\`${rootClass} \${className}\`}${style}${mark.attrs}>`;
-    const body = inner ? `    ${open}\n${inner}\n    </div>` : `    <div className={\`${rootClass} \${className}\`}${style}${mark.attrs} />`;
+    const open = `<${root.tag}${root.attrs} className={\`${rootClass} \${className}\`}${style}${mark.attrs}>`;
+    const body = inner ? `    ${open}\n${inner}\n    </${root.tag}>` : `    <${root.tag}${root.attrs} className={\`${rootClass} \${className}\`}${style}${mark.attrs} />`;
     return `export function ${spec.fn}({ ${sig} }: { ${types} }) {\n  return (\n${body}\n  );\n}`;
   }
 
@@ -1456,6 +1578,10 @@ class Generator {
     const comp = spec.model?.comps[0] ?? locate(this.doc, spec.id)!.node;
     if ((spec.model?.comps ?? [comp]).some(node => Object.keys(node.theme ?? {}).length > 0)) {
       this.warnings.add(`Code Connect: ${comp.name ?? comp.id} conserva el componente generado porque tiene temas propios no representables por el componente del repo.`);
+      return null;
+    }
+    if ((spec.model?.comps ?? [comp]).some((c) => hasExplicitSemantics(this.doc, c))) {
+      this.warnings.add(`Code Connect: ${comp.name ?? comp.id} conserva el componente generado porque tiene semántica, texto alternativo o enlaces explícitos que el componente del repo no recibe.`);
       return null;
     }
     const key = `${connection.module}\n${connection.export}`;
@@ -1531,7 +1657,11 @@ class Generator {
     if (node.type !== "instance") return null;
     const swap = model.boundSwap.get(node.id);
     const alias = swap ? aliases.get(swap.prop) : undefined;
-    if (alias) {
+    // Dentro de un enlace el intercambio no puede ser dinámico: cualquier componente elegido podría abrir su
+    // propio `<a>`. La función lo escribe fijo (el del diseño) y las instancias no la llaman (`unsafeSwaps`).
+    const unsafe = alias !== undefined && (inLink || swapMetadata(node));
+    if (unsafe) this.warnings.add(`Accesibilidad: la propiedad de intercambio «${swap!.prop}» ${inLink ? "queda dentro de un enlace" : "lleva semántica, texto alternativo o enlace propios"}: en la función del componente no tiene efecto (usa el componente del diseño, con sus metadatos) y sus instancias se exportan expandidas con el valor elegido.`);
+    if (alias && !unsafe) {
       const own = node.ref ? locate(this.doc, node.ref)?.node : undefined;
       const def = model.props.find((p) => p.id === swap!.prop);
       const comp = own?.reusable ? own : def ? locate(this.doc, String(def.default))?.node : undefined;
@@ -1567,13 +1697,14 @@ class Generator {
     const style = styleAttr(rootMask ? { ...(paint.style ?? {}), ...rootMask } : paint.style);
     const layers = (paint.layers ?? []).map((l) => `      <div aria-hidden className="${LAYER_CLASSES}"${styleAttr(l)} />`);
     const groupRoot = comp.type === "group";
+    const root = this.rootTag(comp);
     const inner = [
       ...layers,
-      ...(comp.children ?? []).map((k) => this.node(k, comp.layout ?? "none", "      ", textBinding, compModes, compModes, false, false, groupRoot)),
+      ...(comp.children ?? []).map((k) => this.node(k, comp.layout ?? "none", "      ", textBinding, compModes, compModes, root.link, false, groupRoot)),
     ].join("\n");
     const cls = inSet ? `\${className ?? ${JSON.stringify(defaults.join(" "))}}` : "\${className}";
-    const open = `<div className={\`${rootClass} ${cls}\`}${style}${mark.attrs}`;
-    const body = inner ? `    ${open}>\n${inner}\n    </div>` : `    ${open} />`;
+    const open = `<${root.tag}${root.attrs} className={\`${rootClass} ${cls}\`}${style}${mark.attrs}`;
+    const body = inner ? `    ${open}>\n${inner}\n    </${root.tag}>` : `    ${open} />`;
     return { body, defaults };
   }
 

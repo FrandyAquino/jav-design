@@ -2,11 +2,16 @@ import { File, MoreHorizontal } from "lucide-react";
 import { useEffect, useId, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { PAGE_NAME_MAX } from "../../../core/model/pages.ts";
 import type { JavPage } from "../../../core/model/types.ts";
+import { keyPlatform } from "../../lib/keyboardScope.ts";
 import { sendOps } from "../../services/net.ts";
+import { commandKeyHandler } from "../../state/appHotkeys.ts";
+import { claimPress } from "../../state/modeHotkeys.ts";
 import { useEditor } from "../../state/store.ts";
 import { visiblePages } from "../libraries/sharedLibrariesModel.ts";
 import { movePage } from "./pageActions.ts";
 import { rectOf, rowEl, uiNameError, usePagesUi, type Anchor } from "./pagesUi.ts";
+
+const platform = keyPlatform();
 
 // ——— Filas ———
 
@@ -70,9 +75,12 @@ function RenameField({ page, onDone: done }: { page: JavPage; onDone: (byKeyboar
           e.stopPropagation();
           if (e.key === "Enter") {
             e.preventDefault();
+            claimPress(e.nativeEvent);
             commit(true);
           } else if (e.key === "Escape") {
             e.preventDefault();
+            // Mantener Esc cancela el nombre y nada más: sus repeticiones no suben al lienzo desde la fila.
+            claimPress(e.nativeEvent);
             onDone(true);
           }
         }}
@@ -99,45 +107,45 @@ export function PageRow({ page, index, total, active, tabbable, agents }: { page
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.target !== e.currentTarget || e.metaKey || e.ctrlKey) return;
-    const rows = Array.from(e.currentTarget.closest('[role="listbox"]')?.querySelectorAll<HTMLElement>('[role="option"]') ?? []);
-    const i = rows.indexOf(e.currentTarget);
+    if (e.target !== e.currentTarget) return;
+    // Comandos de la página enfocada (registro `pageRow`): solo aquí, no en todo el lienzo.
+    const row = e.currentTarget;
+    const used = commandKeyHandler({
+      "pageRow.rename": () => usePagesUi.setState({ renaming: page.id }),
+      "pageRow.contextMenu": () => openMenu(rectOf(row), true),
+      "pageRow.moveUp": () => movePage(page.id, index - 1, true),
+      "pageRow.moveDown": () => movePage(page.id, index + 1, true),
+    }, platform)(e.nativeEvent);
+    if (used) {
+      // También la repetición (una página se mueve un puesto por pulsación) y sin llegar al lienzo.
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    // Navegación de la lista (ARIA): sigue siendo local.
+    const rows = Array.from(row.closest('[role="listbox"]')?.querySelectorAll<HTMLElement>('[role="option"]') ?? []);
+    const i = rows.indexOf(row);
     let target: HTMLElement | undefined;
-    if (e.altKey) {
-      if (e.key === "ArrowUp") movePage(page.id, index - 1, true);
-      else if (e.key === "ArrowDown") movePage(page.id, index + 1, true);
-      else return;
-    } else {
-      switch (e.key) {
-        case "ArrowDown":
-          target = rows[i + 1];
-          break;
-        case "ArrowUp":
-          target = rows[i - 1];
-          break;
-        case "Home":
-          target = rows[0];
-          break;
-        case "End":
-          target = rows[rows.length - 1];
-          break;
-        case "Enter":
-        case " ":
-          activate();
-          break;
-        case "F2":
-          usePagesUi.setState({ renaming: page.id });
-          break;
-        case "F10":
-          if (!e.shiftKey) return;
-          openMenu(rectOf(e.currentTarget), true);
-          break;
-        case "ContextMenu":
-          openMenu(rectOf(e.currentTarget), true);
-          break;
-        default:
-          return;
-      }
+    switch (e.key) {
+      case "ArrowDown":
+        target = rows[i + 1];
+        break;
+      case "ArrowUp":
+        target = rows[i - 1];
+        break;
+      case "Home":
+        target = rows[0];
+        break;
+      case "End":
+        target = rows[rows.length - 1];
+        break;
+      case "Enter":
+      case " ":
+        activate();
+        break;
+      default:
+        return;
     }
     e.preventDefault();
     e.stopPropagation();

@@ -12,6 +12,7 @@ documents/.jav-shares/
 .factory/
 build/
 release/
+release-nightly/
 .untangle/
 .env.local
 .context/

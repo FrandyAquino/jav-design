@@ -131,6 +131,9 @@ function same(a: unknown, b: unknown): boolean {
   return true;
 }
 
+/** Igualdad de datos del registro, para resúmenes que no deben copiar valores (`revertSummary.ts`). */
+export const sameRecordValue = same;
+
 /** Misma capa a efectos de conflicto: props y padre (la página solo en la raíz); el índice no cuenta. */
 function sameNode(a: NodeState | null, b: NodeState | null): boolean {
   if (!a || !b) return a === b;

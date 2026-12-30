@@ -1,0 +1,32 @@
+/* Barra del texto en edición (U9): fuera del mundo del lienzo, para que no escale con el zoom. */
+.bar {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--shell-border);
+  border-radius: 10px;
+  background: var(--shell-ground);
+  color: var(--shell-ink);
+  font-family: var(--shell-font);
+  font-size: 12px;
+  box-shadow: 0 6px 20px color-mix(in srgb, #000 18%, transparent);
+}
+.bar :global(.jav-btn) { height: 26px; padding: 0 8px; }
+.bar :global(.jav-btn)[aria-pressed="true"] { background: color-mix(in srgb, var(--shell-ink) 12%, var(--shell-ground)); }
+.bar :global(.jav-btn):focus-visible,
+.input:focus-visible { outline: 1px solid var(--focus-outline); outline-offset: 1px; }
+.input {
+  width: 220px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--shell-border);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.note { max-width: 260px; padding: 0 4px; color: color-mix(in srgb, var(--shell-ink) 70%, transparent); }
+.error { max-width: 300px; padding: 0 4px; color: var(--danger, #c62828); }

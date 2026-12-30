@@ -47,8 +47,8 @@ test("descriptionParts destaca lo que va entre comillas", () => {
   assert.deepEqual(descriptionParts("sin comillas"), [{ text: "sin comillas", strong: false }]);
 });
 
-test("filtro y contadores por autor: Persona = la firma del editor", () => {
-  const list = [entry("borró x", at(10, 0)), entry("borró y", at(10, 1), "Lía"), entry("borró z", at(10, 2))];
+test("filtro y contadores por actor del servidor; la etiqueta «Persona» sigue siendo de la firma del editor", () => {
+  const list = [{ ...entry("borró x", at(10, 0)), actor: "human" as const }, { ...entry("borró y", at(10, 1), "Lía"), actor: "agent" as const }, { ...entry("borró z", at(10, 2)), actor: "human" as const }];
   assert.deepEqual(activityCounts(list), { all: 3, people: 2, agents: 1 });
   assert.equal(filterActivity(list, "agents").length, 1);
   assert.equal(filterActivity(list, "people").length, 2);

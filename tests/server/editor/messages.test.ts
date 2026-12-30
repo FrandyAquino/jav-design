@@ -50,7 +50,11 @@ function make(launch: (raw: unknown, origin: LaunchOrigin) => Promise<LaunchResu
       } as unknown as Awaited<ReturnType<SkillStore["list"]>>;
     },
   };
-  const checkpoints: Pick<CheckpointRecorder, "revert"> = {
+  const checkpoints: Pick<CheckpointRecorder, "revert" | "changes"> = {
+    changes(threadId, checkpointId, docId) {
+      if (docId !== "d1") throw new Error("Ese encargo es de otro documento");
+      return { total: 1, entries: [{ kind: "node", id: "n1", name: "Hero", change: "changed", fields: ["fill"], valor: "SECRETO" } as never] };
+    },
     async revert(threadId, checkpointId): Promise<RevertOutcome> {
       reverts.push([threadId, checkpointId]);
       if (checkpointId === "cbusy") throw new Error("Detén a Nova para deshacer su trabajo");
@@ -367,6 +371,15 @@ test("agent:revert responde agent:reverted con ref y solo el resumen de conflict
   assert.deepEqual(h.sent, [
     { type: "agent:reverted", ref: "v1", threadId: "t1", checkpointId: "cabc", reverted: 3, conflicts: [{ id: "n1", name: "Hero", reason: "La cambiaste después" }] },
   ]);
+});
+
+test("agent:review responde solo ids, nombres y claves del encargo exacto; otro documento → error", async () => {
+  const h = make(ok);
+  await h.handle({ type: "agent:review", ref: "r1", threadId: "t1", checkpointId: "cabc", docId: "d1" });
+  assert.deepEqual(h.sent, [{ type: "agent:reviewed", ref: "r1", threadId: "t1", checkpointId: "cabc", docId: "d1", total: 1, entries: [{ kind: "node", id: "n1", name: "Hero", change: "changed", fields: ["fill"] }] }]);
+  await assert.rejects(h.handle({ type: "agent:review", ref: "r2", threadId: "t1", checkpointId: "cabc", docId: "d2" }), /otro documento/);
+  await assert.rejects(h.handle({ type: "agent:review", ref: "r3", threadId: "t1", checkpointId: "cabc" }), /Falta el documento/);
+  assert.ok(!JSON.stringify(h.sent).includes("SECRETO"));
 });
 
 test("agent:revert con error o ids inválidos → agent:error con su ref y mantiene el aviso", async () => {

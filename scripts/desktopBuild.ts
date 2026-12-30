@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { lstatSync, readFileSync, readdirSync, readlinkSync, existsSync } from "node:fs";
 import { join, relative } from "node:path";
+import { isDesktopChannel, type DesktopChannel } from "../desktop/channel.ts";
 
 /** Hash de nombres, tipos y contenido; no sigue symlinks de frameworks ni del workspace. */
 export function hashTree(path: string): string {
@@ -29,6 +30,8 @@ export function sourceIdentity(root: string) {
 export interface DesktopBuildManifest {
   schema: 1;
   buildId: string;
+  /** Canal fijado al compilar; los builds anteriores a Nightly no lo traen y son de producción. */
+  channel?: DesktopChannel;
   sourceHash: string;
   commit: string;
   dirty: boolean;
@@ -41,8 +44,12 @@ export interface DesktopBuildManifest {
 export function readBuildManifest(file: string): DesktopBuildManifest {
   const value = JSON.parse(readFileSync(file, "utf8")) as DesktopBuildManifest;
   if (value.schema !== 1 || !/^[a-f0-9]{64}$/.test(value.buildId) || !/^[a-f0-9]{64}$/.test(value.sourceHash) ||
+    (value.channel !== undefined && !isDesktopChannel(value.channel)) ||
     !value.hashes || ![value.hashes.main, value.hashes.server, value.hashes.editor].every(hash => typeof hash === "string" && /^[a-f0-9]{64}$/.test(hash))) {
     throw new Error(`Identidad de build inválida: ${file}`);
   }
   return value;
 }
+
+/** Canal de una identidad de build (`production` si es anterior a los canales). */
+export const manifestChannel = (manifest: DesktopBuildManifest): DesktopChannel => manifest.channel ?? "production";

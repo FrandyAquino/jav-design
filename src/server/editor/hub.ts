@@ -1,8 +1,8 @@
 import { damagedNoticeKey, type DamagedNotice } from "../../core/model/damagedProject.ts";
 import { ActivityJournal } from "./activityJournal.ts";
+import { createActivityActors, currentActorKind } from "../agents/activityActor.ts";
 import type { CommitReceipt, JournalMessage } from "../../core/agents/activityJournal.ts";
 import type { TeamPresence, TeamState } from "../../core/agents/team.ts";
-import { EDITOR_SIGNATURE } from "../../core/agents/signature.ts";
 import { treeIndex } from "../../core/model/treeIndex.ts";
 import { ThreadPublisher } from "./threadPublisher.ts";
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -271,7 +271,8 @@ export class EditorHub {
   }
 
   private committed(event: CommittedEvent) {
-    if (event.docId !== this.journal.docId || event.agent === EDITOR_SIGNATURE) return;
+    // Solo commits de agentes: la línea de tiempo usa el mismo actor por origen que la actividad.
+    if (event.docId !== this.journal.docId || currentActorKind(event.agent) !== "agent") return;
     const proposal = this.proposals.get(event.next);
     this.proposals.delete(event.next);
     const activity = this.store.activity.at(-1);
@@ -294,7 +295,11 @@ export class EditorHub {
     this.broadcast({ type: "team:state", state, presence });
   }
 
+  /** Actor tipado de cada entrada de actividad; se suscribe primero para leer el origen del commit. */
+  readonly activityActors: ReturnType<typeof createActivityActors>;
+
   constructor(private store: DocStore, private readonly listDocuments = () => store.list()) {
+    this.activityActors = createActivityActors(store);
     this.journal = this.newJournal();
     store.on("committed", (event: CommittedEvent) => this.committed(event));
     store.on("change", (id: string) => {
@@ -306,7 +311,7 @@ export class EditorHub {
     store.on("active", () => {
       this.journal = this.newJournal();
       this.proposals = new WeakMap();
-      if (store.activity) this.broadcast({ type: "activity:history", entries: store.activity.filter(e => e.docId === store.active) });
+      if (store.activity) this.broadcast({ type: "activity:history", entries: store.activity.filter(e => e.docId === store.active).map(e => this.activityActors.attach(e)) });
       for (const client of this.clients.values()) { client.session = undefined; client.docId = undefined; }
       for (const [ws, pending] of this.diagnosticCommits) this.diagnosticUnavailable(ws, pending.marker, "superseded");
       this.diagnosticCommits.clear();
@@ -458,6 +463,12 @@ export class EditorHub {
     const client = this.clients.get(ws);
     if (client) { client.revision = null; client.session = undefined; }
     return this.sendDoc(ws, true);
+  }
+
+  /** Documento visible en la ventana de este socket (sin Inicio), para acciones humanas ligadas a la ventana. */
+  visibleDocOf(ws: WebSocket): string | undefined {
+    const view = this.views.get(ws);
+    return view && !view.home ? view.docId : undefined;
   }
 
   /** El plan de imágenes se calculó sobre el árbol de esa revisión de la ventana de origen. */

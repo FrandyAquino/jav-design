@@ -208,6 +208,34 @@ export interface CheckpointInfo {
   changed: number;
   state: "open" | "ready" | "reverted";
   tooBig?: true;
+  /** U5 · proyección acotada para «Revisar cambios»; ausente en servidores antiguos. */
+  review?: CheckpointReview;
+}
+
+/** Máximo de raíces que el servidor proyecta por punto. */
+export const MAX_REVIEW_ROOTS = 24;
+
+/**
+ * Resumen revisable de un punto (U5). Solo ids y recuentos: nunca valores, argumentos ni el contenido privado
+ * del punto. Las raíces salen de commits confirmados con la firma del encargo, no del texto del agente.
+ */
+export interface CheckpointReview {
+  /** Raíces tocadas por commits del encargo; `removed` si la raíz ya no existía tras el commit. */
+  roots: { id: string; removed?: true }[];
+  /** Más raíces de las proyectadas, o un commit tan grande que no se pudo desglosar. */
+  rootsTruncated?: true;
+  /** Commits confirmados en el documento (de cualquiera, también deshacer) desde que se cerró el encargo. El hilo solo
+   * se reenvía al pasar de 0 a 1: en el editor úsalo como «hay cambios posteriores», no como recuento exacto. */
+  laterCommits: number;
+  /** Unidades del encargo que otra firma cambió después, por firma visible (no concede identidad). */
+  laterEdits: { you: number; sameAgent: number; other: number };
+  /** Cargado del archivo privado tras reiniciar: sin raíces ni recuentos posteriores fiables. */
+  restored?: true;
+  /**
+   * Cambios que afectan a raíces no listadas (dependencias globales): variables/guía, ejes de tema, metadatos de
+   * página y componentes reutilizables. Solo recuentos; no se inventan las raíces afectadas.
+   */
+  global?: { variables: number; themes: number; pages: number; components: number };
 }
 
 export interface ChatThread {

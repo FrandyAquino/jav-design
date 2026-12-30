@@ -122,6 +122,8 @@ function clearHidingOverrides(inst: JavNode, comp: JavNode, propId: string, fiel
       const patch = ownRecord(overrides[n.id]);
       if (patch && Object.hasOwn(patch, field)) {
         delete patch[field];
+        // U9: los tramos del override se miden sobre su `text`; sin él ya no valen (la prop manda, con la regla de remapeo).
+        if (field === "text") delete patch.textRuns;
         if (Object.keys(patch).length === 0) delete overrides[n.id];
       }
     }

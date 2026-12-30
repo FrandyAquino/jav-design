@@ -1,3 +1,4 @@
+import type { TextRun } from "./textRuns.ts";
 /** Tamaño de un nodo: píxeles fijos, llenar el padre o ajustarse al contenido. */
 export type Size = number | "fill" | "hug";
 
@@ -210,6 +211,8 @@ export interface NodeProps {
   justify?: Justify;
   wrap?: boolean;
   text?: string;
+  /** U9 · tramos con negrita/cursiva/enlace sobre `text` (índices UTF-16). Léelos con `core/model/textRuns.ts`. */
+  textRuns?: TextRun[];
   fontSize?: NumValue;
   fontWeight?: NumValue;
   fontFamily?: string;
@@ -269,10 +272,14 @@ export interface NodeProps {
   code?: import("./codeLayer.ts").CodeLayer;
   prototype?: import("./prototype.ts").PrototypeLink[];
   speakerNotes?: string;
+  /** Solo frame raíz de «Importar web» (U10): recibo acotado, dato inerte. No se pinta, no se exporta, no va en overrides. */
+  importReceipt?: import("./importReceipt.ts").ImportReceipt;
   /** Instrucciones de implementación, sin conversación ni efectos en el render. */
   devAnnotation?: string;
   /** Estado de entrega del frame; no se hereda en instancias. */
   devReady?: boolean;
+  /** Solo frame (U11): hasta 5 requisitos de aceptación inertes. La aceptación es estado humano privado, no va aquí. */
+  devRequirements?: import('./devRequirements.ts').DevRequirement[];
   codeConnect?: import('./codeConnect.ts').CodeConnectDef;
   slideTransition?: import("./slideTransition.ts").SlideTransition;
   /** Modo por eje para este nodo y su subárbol (`{ modo: "oscuro" }`). Los ejes que no da se heredan. */

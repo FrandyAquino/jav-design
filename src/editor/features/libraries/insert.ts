@@ -7,6 +7,7 @@ import { idPath, nodeEl, worldEl } from "../../lib/dom.ts";
 import { sendOps, showError } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { isIconSet, type IconSetId } from "../../../core/render/iconSets.ts";
+import { rememberComponent } from "./recentComponents.ts";
 
 export const LIBRARY_MIME = "application/x-jav-library";
 
@@ -122,6 +123,7 @@ function insertMountedLibraryItem(item: LibraryItem, at?: { clientX: number; cli
     }
     sendOps([{ op: "insert", parent: target.parent, ...(target.index !== undefined ? { index: target.index } : {}), node }], item.kind === "component" ? "Insertar componente" : "Insertar icono");
     state.setSelection([id]);
+    if (item.kind === "component") rememberComponent(state.docId, item.ref);
   } catch (err) {
     showError(err instanceof Error ? err.message : String(err));
   }

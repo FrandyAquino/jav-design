@@ -195,6 +195,6 @@ export class DeliveryRecorder {
     else if (surviving.some(root => root.truncated)) reason = 'La auditoría está truncada';
     else if (hasObjectiveDefects) reason = 'La auditoría detectó defectos estáticos; no se atribuyen automáticamente al encargo';
     else if (surviving.every(root => root.captured && root.audited)) { status = 'verified'; reason = 'Capturas y auditorías actuales de todas las raíces modificadas que permanecen'; }
-    thread.deliveryVerification = { status, reason, roots, ...(hasObjectiveDefects ? { hasObjectiveDefects: true as const } : {}) };
+    thread.deliveryVerification = { status, reason, roots, ...(hasObjectiveDefects ? { hasObjectiveDefects: true as const } : {}), ...(state.rootsOverLimit ? { scopeIncomplete: true as const } : {}) };
   }
 }

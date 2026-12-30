@@ -1,3 +1,4 @@
+import { mapImageSrc, mapRejectedSrc } from "./srcMapper.ts";
 import type { RenderResources } from "./resources.ts";
 /**
  * Geometría CSS de rellenos, bordes y efectos (spec 012, D3–D6). Una sola implementación para el canvas, el
@@ -35,7 +36,8 @@ const opacityOf = (p: { opacity?: number }) => clamp(finite(p.opacity, 1), 0, 1)
 /** Como `safeSrc` de style.ts (no se importa: style.ts importa este módulo). */
 function safeSrc(doc: RenderResources, value: string, modes?: ThemeModes): string | undefined {
   const v = resolveValue(doc, value, modes);
-  return typeof v === "string" && v && isSafeSrc(v) && !v.startsWith("$") ? v : undefined;
+  if (typeof v === "string" && v && isSafeSrc(v) && !v.startsWith("$")) return mapImageSrc(v, value);
+  return value ? mapRejectedSrc(typeof v === "string" ? v : undefined, value) : undefined;
 }
 
 /** Lee la forma ancha de las props de pintura de un nodo (NodeProps aún las declara con su tipo heredado). */

@@ -6,7 +6,9 @@ import { useEditor } from "../../state/store.ts";
 import { getWebImport, subscribeWebImport } from "../../state/webImport.ts";
 import { formatShortcut, isMac } from "../../ui/tooltipModel.ts";
 import { hideTooltip } from "../../ui/Tooltip.tsx";
-import { isPaletteShortcut, visibleResults } from "./commandModel.ts";
+import { visibleResults } from "./commandModel.ts";
+import { matchesCommand } from "../../state/appHotkeys.ts";
+import { keyPlatform } from "../../lib/keyboardScope.ts";
 import { currentCommands, executeCommand, refreshCommandSources } from "./commandRun.ts";
 
 /** Paleta de comandos (⌘K / Ctrl+K o el botón de la barra superior). Montada siempre; solo pinta abierta. */
@@ -59,7 +61,8 @@ function Palette() {
     input.current?.focus();
     // Esc y ⌘K en captura: cierran sin llegar al canvas, a los popovers ni a los avisos.
     const onKey = (e: globalThis.KeyboardEvent) => {
-      const toggle = isPaletteShortcut({ key: e.key, metaKey: e.metaKey, ctrlKey: e.ctrlKey, altKey: e.altKey, shiftKey: e.shiftKey, repeat: false });
+      // La misma combinación que la abre (registro `editor.palette`) la cierra.
+      const toggle = matchesCommand("editor.palette", e, keyPlatform());
       if (e.key !== "Escape" && !toggle) return;
       if (e.isComposing || e.keyCode === 229) return;
       e.preventDefault();

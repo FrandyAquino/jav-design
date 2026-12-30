@@ -42,6 +42,17 @@ El arnés `scripts/benchmark/desktopSession.ts` espera a que la carga inicial de
 - `core/agents/api*` y `server/agents/api/`: adaptadores de streaming, perfiles privados, conversaciones y MCP
   con las mismas herramientas permitidas. Las claves nunca van a argumentos, vistas ni transcripciones.
 - `server/cli/`: runtime y Chrome aislados, entrada protegida y salidas atómicas. Los fixtures no prueban proveedores reales.
+- `jav check <archivo.jav> [--json]` (`server/cli/check.ts`): validación y auditoría de solo lectura. Solo lee un archivo regular
+  explícito (≤ 16 MiB, ≤ 256 niveles comprobados antes de parsear) con `validateDocument` sin `repairDocument` y `auditDesign`.
+  Antes de auditar exige ≤ 50 000 capas y ≤ 10 000 variables. No arranca servidor, Chrome ni proveedores. Tampoco usa la red,
+  escribe, ejecuta capas de código o plugins ni sigue recursos. Los errores de validación son diagnósticos cerrados, sin claves
+  ni valores del documento. El JSON es determinista: `reportVersion`, `rulesVersion`, sha256 y `unchanged`, sin rutas ni reloj.
+  Pesa ≤ 256 KiB, con ≤ 200 hallazgos acotados campo a campo. Las capas que no caben se omiten (los ids incluidos son exactos) y
+  `omittedNodeIds` las cuenta, sumando las que ya omitió `auditDesign` (tope de 100 por hallazgo). `truncated: true` si se omite
+  o corta cualquier dato de un hallazgo o si una regla con tope (60 por tipo) omitió hallazgos (`kindCapped` de la auditoría); un nombre de documento
+  acortado lleva `document.nameTruncated: true`. Salida 0 si es válido y no tiene errores,
+  10 si tiene hallazgos de gravedad «error», 11 si es válido pero excede el presupuesto (`budget`), 3 si es ilegible, demasiado
+  grande, demasiado anidado o no válido, 2 si hay un error de uso y 1 si falla la auditoría (`audit-failed`).
 - `extension/` y `server/ide/`: servidor aislado por documento, snapshot/recarga por IPC y ancestros exactos
   autorizados para el iframe. La instancia normal conserva `frame-ancestors 'none'`.
   `DocStoreOptions.historyParent/hostCopy` y `JAV_IDE_HISTORY_DIR` separan el historial de la copia temporal;
@@ -110,6 +121,47 @@ Un timeout no cierra la app ni desbloquea diálogos automáticamente. `server.lo
 pertenecen exclusivamente al harness existente, no al comando de apertura normal. Pruebas unitarias/HTTP temporales
 en `tests/desktop/startup.test.ts` y `tests/scripts/desktopRebuild.test.ts`; las pruebas sintéticas no sustituyen
 una apertura nativa del artefacto firmado.
+
+### Canales Producción y Nightly
+
+«Jav Design» y «Jav Design Nightly» se instalan y abren a la vez en el mismo Mac. `desktop/channel.ts · channelIdentity` es la única definición. El canal se elige al compilar (`--channel`), queda en `main.cjs` (`define JAV_CHANNEL`) y en `build-identity.json · channel`, y nunca se lee del entorno.
+
+| Valor | Producción | Nightly |
+|---|---|---|
+| Nombre, ejecutable y `userData` | Jav Design | Jav Design Nightly |
+| appId / AppUserModelID | `studio.jav.design` | `studio.jav.design.nightly` |
+| Ejecutable Linux | `jav-design` | `jav-design-nightly` |
+| Puerto preferido | 4573 | 4583 |
+| Documentos | `~/Documents/Jav Design` | `~/Documents/Jav Design Nightly` |
+| Carpeta privada | `~/.jav-design/private` | `~/.jav-design-nightly/private` |
+| Entrada MCP | `jav-design` | `jav-design-nightly` |
+| Build / salida | `build/desktop` · `release/` | `build/desktop-nightly` · `release-nightly/` |
+| Icono | `desktop/AppIcon.icon`, `icon.png` | `desktop/nightly/` (`scripts/gen-nightly-icon.ts`) |
+
+- El candado de instancia única, el perfil de Chromium, `server.log` y `window.json` viven en `userData`, que es propio de cada canal. `JAV_DOCS_DIR`, `JAV_PRIVATE_DIR`, `JAV_USER_DATA_DIR` y `JAV_PORT` siguen sirviendo para pruebas aisladas.
+- `/api/health` devuelve `channel`. Una app solo considera suyo un servidor de su canal, y los puertos de ambos canales cuentan como puertos de Jav en la importación web (`JAV_FIXED_PORTS`), en la captura en vivo (`JAV_APP_PORTS`) y en la vista de captura (`captureJavPorts`).
+- El MCP administrado apunta al descriptor de su carpeta privada. El de Nightly lleva además `JAV_PORT=4583`.
+- Privados, exportaciones de agentes y carpeta de trabajo salen del **canal del paquete** (`server/channelHome.ts`): el servidor, el MCP y `jav handoff` empaquetados leen `build-identity.json` junto a `Resources/server/*.mjs`. Así un cliente MCP externo registrado desde Nightly (con solo `ELECTRON_RUN_AS_NODE` y `JAV_MCP_PROFILE`) también escribe en `~/.jav-design-nightly/exports`. El lanzador de producción no cambia. `JAV_PRIVATE_DIR`, `JAV_EXPORT_ROOT` y `JAV_AGENT_WORKDIR` solo valen como sustitución explícita: una no absoluta es un error, nunca la carpeta de producción. `scripts/check-desktop-channels.ts` exporta HTML, código, React, PNG, PDF y presentación desde el MCP del chat y desde uno externo de cada canal con una carpeta personal temporal, y comprueba que nada cae en la raíz del otro. Solo se comparten las cachés de fuentes (escritura atómica) y de modelos, y el catálogo de skills (los dos últimos, de solo lectura).
+- El lanzador del MCP empaquetado se define una sola vez (`server/mcpInstance.ts · packagedMcpLaunch`). Lo usan el servidor para verificar y el puente nativo para registrar. `tests/desktop/mcpChannels.test.ts` recorre registro → lectura con una CLI falsa en los dos canales.
+- Puerto vivo entre canales: cada app escribe `~/.jav-design/channels/<canal>.json` (0600, carpeta 0700, `JAV_CHANNELS_DIR` en pruebas) con su puerto e instancia, y lo retira al salir. La otra app, y su servidor, lo leen sin seguir enlaces y, cada 2 s, comprueban por `/api/health` el canal y la instancia antes de bloquear ese puerto en importar, capturar y la vista de captura. El servidor no empieza a escuchar, ni la app crea la vista de captura, hasta terminar el primer descubrimiento. Un puerto verificado sigue bloqueado mientras su descriptor no desaparezca ni cambie y no fallen tres comprobaciones seguidas. Limitación aceptada hasta actualizar producción: un build de producción anterior a los canales no publica descriptor ni conoce 4583. Nightly sigue bloqueando 4573 siempre, pero no conoce el puerto de ese build si cayera a uno libre, y ese build puede importar o capturar el editor de Nightly. Su «Abrir carpeta…» tampoco protege las carpetas de Nightly. `desktop:install -- --channel nightly` imprime un aviso cuando la producción instalada no tiene canal en su identidad.
+- «Abrir carpeta…» protege privados, documentos, `userData` y datos de agentes de los dos canales (`channel.ts · protectedFolders`), y `localFolder.ts` veta además `~/.jav-design-nightly` entera.
+- `.jav`: producción exporta el UTI y es la dueña (`rank: Owner`). Nightly solo lo importa (`LSHandlerRank` Alternate) y aparece en «Abrir con». En Windows y Linux Nightly no registra asociación.
+- Copiar proyectos: en Nightly, Archivo › «Importar desde Jav Design…» abre la carpeta de producción y pasa cada archivo por `importDocument` de Nightly. La carpeta de producción solo se lee.
+- «Acerca de» de Nightly muestra `versión · Nightly · commit · fecha`. El nombre aparece en el menú de la app y en la ventana.
+
+```
+npm run desktop:build   -- --channel nightly    # release-nightly/mac-arm64/Jav Design Nightly.app + recibo
+npm run desktop:rebuild -- --channel nightly --open
+npm run desktop:smoke   -- --channel nightly
+npm run desktop:install -- --channel nightly [--dest /carpeta]   # producción solo con --channel production
+```
+
+`desktop:install` comprueba el recibo, la identidad y `codesign`, y sigue tres reglas.
+- **Candado:** un archivo `.<app>.install-lock` escrito completo con otro nombre y enlazado en exclusiva. Uno vacío, ilegible o de otro usuario cuenta como ocupado y el mensaje nombra la ruta que hay que revisar. Solo se reclama si es de este usuario y su PID ya no existe.
+- **Registro de transacción:** antes de mover nada se escribe `.<app>.install-txn.json`. Solo guarda un id de intento con patrón estricto y la huella (dev/ino/birthtimeNs) del destino y de la copia; las rutas de destino, copia y versión anterior se derivan del canal, del destino canónico y de ese id. Se lee sin seguir enlaces y solo si es un archivo normal del usuario, sin escritura para otros, de 2 KiB como máximo y con campos exactos. Si no cumple, no se toca nada y el mensaje nombra el archivo. La recuperación solo restaura o borra lo que coincide con el registro; lo ambiguo se deja intacto, se nombra y el instalador lo imprime como «Revisa: …».
+- **Borrado:** nada se borra en su sitio. Primero se renombra a un nombre privado del intento, se comprueba allí y solo entonces se borra; si no era nuestro, vuelve a su sitio.
+
+`tests/scripts/desktopInstall.test.ts` lo mata con SIGKILL tras cada paso y cubre el candado sin dueño, la reutilización de PID y la sustitución entre comprobación y borrado. Se niega si esa app está abierta. Nunca toca el otro canal. `desktop:rebuild` solo se niega por instancias de su propio canal.
 
 ### Descargas del editor en escritorio
 

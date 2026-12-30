@@ -7,6 +7,7 @@ import { locate } from "../../../core/model/tree.ts";
 import type { JavDocument, JavNode } from "../../../core/model/types.ts";
 import { NodeView } from "../canvas/NodeView.tsx";
 import { PrototypeSession } from "./prototypeSession.ts";
+import { fitPrototypeFrame } from "./prototypeFit.ts";
 
 export default function PrototypePlayer({ doc, start, close }: { doc: JavDocument; start: string; close: () => void }) {
   const events = useRef<ReturnType<typeof installInteractiveEvents> | null>(null);
@@ -138,9 +139,13 @@ function PrototypeLayer({ node, view, overlay, active, doc, interactions }: { no
     measure(); const observer = new ResizeObserver(measure); observer.observe(child);
     return () => observer.disconnect();
   }, [node, view]);
+  const fit = fitPrototypeFrame(size, view);
+  // La pista ocupa la caja escalada; el frame sin escalar cuelga de su esquina.
   return <div data-active={String(active)} inert={!active} className={`absolute inset-0 grid place-items-center ${overlay ? "bg-black/60" : ""}`}>
-    <div ref={box} style={{ position: "relative", width: size.width, height: size.height, transform: `scale(${Math.min(view.width / size.width, view.height / size.height, 1)})`, flexShrink: 0 }}>
-      <NodeView node={{ ...projection.node, x: 0, y: 0 }} parentLayout="root" />
+    <div data-prototype-fit="" style={{ position: "relative", width: fit.width, height: fit.height }}>
+      <div ref={box} style={{ position: "absolute", left: 0, top: 0, width: size.width, height: size.height, transform: `scale(${fit.scale})`, transformOrigin: "0 0" }}>
+        <NodeView node={{ ...projection.node, x: 0, y: 0 }} parentLayout="root" />
+      </div>
     </div>
   </div>;
 }

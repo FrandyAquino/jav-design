@@ -1,3 +1,4 @@
+import type { ActorKind } from "../../../core/agents/activityActor.ts";
 import { EDITOR_SIGNATURE } from "../../../core/agents/signature.ts";
 
 /**
@@ -22,6 +23,7 @@ export interface ActivityKind {
 interface EntryLike {
   at: string;
   agent: string;
+  actor?: ActorKind;
   summary: string;
 }
 
@@ -79,17 +81,21 @@ function shorten(text: string): string {
   return text.replace(/^cambió la posición X y la posición Y de /u, "cambió X e Y de ").replace(/^cambió la posición ([XY]) de /u, "cambió $1 de ");
 }
 
-export const isPerson = (agent: string) => agent === EDITOR_SIGNATURE;
-export const authorLabel = (agent: string) => (isPerson(agent) ? "Persona" : agent);
+/**
+ * Filtros por actor comprobado por el servidor, nunca por la firma: Personas = `human`, Agentes = `agent`. Sistema,
+ * `unknown` y entradas sin actor (servidor anterior) solo aparecen en Todo.
+ */
+const FILTER_ACTOR: Record<Exclude<ActivityFilter, "all">, ActorKind> = { people: "human", agents: "agent" };
+export const authorLabel = (agent: string) => (agent === EDITOR_SIGNATURE ? "Persona" : agent);
 
 export function filterActivity<T extends EntryLike>(entries: readonly T[], filter: ActivityFilter): T[] {
   if (filter === "all") return [...entries];
-  return entries.filter((e) => (filter === "people") === isPerson(e.agent));
+  return entries.filter((e) => e.actor === FILTER_ACTOR[filter]);
 }
 
 export function activityCounts(entries: readonly EntryLike[]): Record<ActivityFilter, number> {
-  const people = entries.reduce((n, e) => n + (isPerson(e.agent) ? 1 : 0), 0);
-  return { all: entries.length, people, agents: entries.length - people };
+  const count = (actor: ActorKind) => entries.reduce((n, e) => n + (e.actor === actor ? 1 : 0), 0);
+  return { all: entries.length, people: count("human"), agents: count("agent") };
 }
 
 /** Partes de la frase: lo que va entre «comillas» se destaca (Pen · «Desc Target»). */
