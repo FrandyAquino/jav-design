@@ -318,3 +318,5 @@ U14 8e81412e3a79340bbfded13bd9140569c487506a corrigepersistUTF8+roundtrip, finge
 U14 review8e8141234focalizadasconfreeze/types confirma3fixesprevios peroP2 ACKtardío ejecutaonFormat trasunmount/cambiodestino oelecciónmanualposterior. Autorcorrigecontinuaciónligadaalciclo/destino/generación ypruebasACKdemorado; nofullsuite hasta reviewclaro.
 
 U12 bc631d14f6e3929e1bbb6bed07778c0809774f8c: linkedbound-swaps expandencallsite preservandovalorseleccionado, CodeConnect metadatasemántica usa generatedfallback+aviso, prechecktruncación/ciclos/missingref produceunknown. Autor1537focalizadasconfreeze/consumer/browser/gates668952, reviewerfresh activo antesfullsuite.
+
+U14 a0624eec64b8c6a5a5f26bfcb2a4be5fb7e65840 formatGate ligaACK a target/generación/ticketúnico, respeta manualABA/targetABA. Autor35focalizadas/gates669267/browserACKdemorado+keyboard/error; reviewerfresh antesfullsuite.
