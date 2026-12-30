@@ -270,3 +270,7 @@ U10 followup fef77ea8c7bb548ca1b1234c2239f7cc1c576a66 confirma/fija update impor
 U12 inicial2c7a574c3650bada1b0c5387e22737f8093159bb PR36 draft, autor460focalizadas/browser/gates, gzip668927. Bloqueos conocidos devueltos antesreview: raízcomponentReact ignora semantic; fallbackalt infiere nombrecapa. Decisión: conservar semánticaexplícita enraíces y eliminar fallbacknombre, undefined noesdecorativoexplícito, tests actualizan contrato sin debilitación. Autor reportó pushorigin(upstream) rechazado403 sin escritura; reiterada prohibiciónabsoluta y URLfork explícita. No se oculta incidente.
 
 U10followup fef77ea8 sesión97767 recogidaexit0:6750/6750, ceroomisiones/fallos/cancelaciones292,49s (`/tmp/jav-product-14-u10-followup-full.log`). PR35 mergeable, reviewestática sinbloqueadores; cinco checks aúnnoverdes (3pass/1pending), nofusionado.
+
+U11 ebd0963a891f67224e723df45d1c895379343108 incorpora generacióndeestado privado y ordenúnico lectura/mutación. Autor242focalizadas/36browser×3 corridas/gates; screenshot retiradaajena+refreshfallido inspeccionado. Revisorfresh en curso y suiteexacthead fija `/tmp/jav-product-14-u11-final-*`.
+
+U12 corrección4f2be2b añade semánticaraíces y elimina nombrescomoalt, pero alteró fixturelegacy congelado. Padre devuelve: restaurarfixtureexacto y conservar serializaciónlegacy altvacío sin nombre; unset sigue distinto enmodelo/UI conadvertencia, no decisiónaccesibleverificada. Corrige decisiónanterior delpadre sobre atributoausente para no violar fixtureinmutable; no merge/review hasta nuevohead.
