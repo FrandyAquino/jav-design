@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JavDocument, JavNode } from '../../../../src/core/model/types.ts';
 import {
-  PRESET_LIMITS, mappingKey, presetFromCurrent, readPresetStore, removePreset, reviewPreset, savePreset, writePresetStore,
+  PRESET_LIMITS, fitsLimit, mappingKey, roundTrips, presetFromCurrent, readPresetStore, removePreset, reviewPreset, savePreset, writePresetStore,
 } from '../../../../src/editor/features/handoff/handoffPresets.ts';
 
 const frame: JavNode = {
   id: 'f', type: 'frame', name: 'Checkout',
   devRequirements: [{ id: 'r1', text: 'CTA visible', layer: 'cta' }],
-  children: [{ id: 'cta', type: 'instance', ref: 'btn' }, { id: 'btn', type: 'frame', codeConnect: { module: '@/ui/button', export: 'Button', props: {}, slots: {} } }],
+  children: [{ id: 'cta', type: 'instance', ref: 'btn' }, { id: 'btn', type: 'frame', reusable: true, codeConnect: { module: '@/ui/button', export: 'Button', props: {}, slots: {} } }],
 };
 const doc = { version: 2, pages: [{ id: 'p', name: 'P', children: [frame] }], variables: {} } as unknown as JavDocument;
 
@@ -18,7 +18,7 @@ test('guarda solo valores sugeridos acotados: sin rutas, recibos, aceptaciones n
   assert.equal(p.name, 'Checkout web');
   assert.deepEqual(p.checklist, ['CTA visible']);
   assert.deepEqual(p.root, { docId: 'd1', frameId: 'f' });
-  const raw = writePresetStore(savePreset({ presets: [], corrupt: false }, p));
+  const raw = writePresetStore(savePreset({ presets: [], corrupt: false }, p)!);
   assert.ok(!/module|button|accepted|receipt|consumer|provider/i.test(raw), raw);
 });
 
@@ -37,9 +37,9 @@ test('lectura: corrupto, otra versión o fuera de límites se descarta y se avis
 
 test('tope de presets y nombres; guardar con el mismo nombre sustituye', () => {
   let s = { presets: [] as ReturnType<typeof presetFromCurrent>[], corrupt: false };
-  for (let i = 0; i < PRESET_LIMITS.presets + 3; i++) s = savePreset(s, presetFromCurrent({ name: `P${i}`, docId: 'd', frame, format: 'html-css', id: `i${i}` }));
+  for (let i = 0; i < PRESET_LIMITS.presets + 3; i++) s = savePreset(s, presetFromCurrent({ name: `P${i}`, docId: 'd', frame, format: 'html-css', id: `i${i}` }))!;
   assert.equal(s.presets.length, PRESET_LIMITS.presets);
-  s = savePreset(s, presetFromCurrent({ name: 'p11', docId: 'd', frame, format: 'react-tailwind', id: 'nuevo' }));
+  s = savePreset(s, presetFromCurrent({ name: 'p11', docId: 'd', frame, format: 'react-tailwind', id: 'nuevo' }))!;
   assert.equal(s.presets.filter((p) => p.name.toLowerCase() === 'p11').length, 1);
   assert.equal(removePreset(s, 'nuevo').presets.some((p) => p.id === 'nuevo'), false);
   assert.deepEqual(readPresetStore(writePresetStore(s)).presets, s.presets);
@@ -78,4 +78,40 @@ test('aplicar checklist sobre requisitos distintos invalida las comprobaciones h
 
 test('mappingKey depende de las conexiones alcanzables del frame', () => {
   assert.notEqual(mappingKey(frame, doc), mappingKey({ ...frame, children: [] }, doc));
+});
+
+test('representación canónica: espacios exteriores válidos en el documento se recortan y la ida y vuelta es exacta', () => {
+  const spaced: JavNode = { ...frame, devRequirements: [{ id: 'r1', text: '  CTA visible ' }] };
+  const p = presetFromCurrent({ name: 'Esp', docId: 'd', frame: spaced, format: 'html-css', id: 'e' });
+  assert.deepEqual(p.checklist, ['CTA visible']);
+  const s = savePreset({ presets: [], corrupt: false }, p)!;
+  assert.ok(s && roundTrips(s));
+  assert.deepEqual(readPresetStore(writePresetStore(s)), s);
+  assert.equal(reviewPreset(p, { docId: 'd', frame: spaced, format: 'html-css', doc }).checklistOps, null, 'el recorte no cuenta como cambio');
+});
+
+test('tope serializado real (UTF-8 y escapes): guardar que no cabe falla sin perder lo guardado', () => {
+  const big = (i: number, ch: string) => ({ ...presetFromCurrent({ name: `G${i}`, docId: 'd', frame, format: 'html-css', id: `g${i}` }), checklist: Array.from({ length: 5 }, () => ch.repeat(240)) });
+  let s = { presets: [] as ReturnType<typeof presetFromCurrent>[], corrupt: false };
+  let refused = 0;
+  for (let i = 0; i < PRESET_LIMITS.presets; i++) { const next = savePreset(s, big(i, '"')); if (next) s = next; else refused++; }
+  assert.ok(refused > 0, 'comillas escapadas superan 16 KiB y se rechazan');
+  assert.ok(fitsLimit(writePresetStore(s)) && !readPresetStore(writePresetStore(s)).corrupt, 'lo aceptado se vuelve a leer');
+  const before = writePresetStore(s);
+  assert.equal(savePreset(s, big(99, 'ñ')), null);
+  assert.equal(writePresetStore(s), before, 'el almacén previo queda intacto');
+  assert.equal(readPresetStore(JSON.stringify({ version: 1, presets: [{ id: 'u', name: 'ñ', format: 'html-css', checklist: ['ü'.repeat(240)], mappingKey: '0' }] })).corrupt, false);
+});
+
+test('huella: sigue instancias anidadas (raíz → exterior → interior) y tolera ciclos', () => {
+  const inner: JavNode = { id: 'inner', type: 'frame', reusable: true, codeConnect: { module: '@/a', export: 'A', props: {}, slots: {} } };
+  const outer: JavNode = { id: 'outer', type: 'frame', reusable: true, children: [{ id: 'oi', type: 'instance', ref: 'inner' }] };
+  const root: JavNode = { id: 'root', type: 'frame', children: [{ id: 'ro', type: 'instance', ref: 'outer' }] };
+  const mk = (inn: JavNode) => ({ version: 2, pages: [{ id: 'p', name: 'P', children: [root, outer, inn] }], variables: {} } as unknown as JavDocument);
+  const a = mappingKey(root, mk(inner));
+  const b = mappingKey(root, mk({ ...inner, codeConnect: { module: '@/b', export: 'A', props: {}, slots: {} } }));
+  assert.notEqual(a, b, 'cambiar la conexión del componente interior cambia la huella');
+  const cyc: JavNode = { id: 'c', type: 'frame', reusable: true, children: [{ id: 'ci', type: 'instance', ref: 'c' }] };
+  const r2: JavNode = { id: 'r2', type: 'frame', children: [{ id: 'x', type: 'instance', ref: 'c' }] };
+  assert.match(mappingKey(r2, { version: 2, pages: [{ id: 'p', name: 'P', children: [r2, cyc] }], variables: {} } as unknown as JavDocument), /^[0-9a-f]+$/);
 });

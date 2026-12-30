@@ -5,6 +5,13 @@ import type { Page } from './page.ts';
 // almacén dañado, claro/oscuro y ancho/estrecho.
 const setValue = (p: Page, sel: string, v: string) => p.eval(`(()=>{const e=document.querySelector(${JSON.stringify(sel)});e.scrollIntoView({block:'center'});Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,${JSON.stringify(v)});e.dispatchEvent(new Event('input',{bubbles:true}));})()`).then(() => p.wait(80));
 const choose = (p: Page, sel: string, text: string) => p.eval(`(()=>{const e=document.querySelector(${JSON.stringify(sel)});const o=[...e.options].find(o=>o.textContent===${JSON.stringify(text)});e.value=o.value;e.dispatchEvent(new Event('change',{bubbles:true}));e.scrollIntoView({block:'center'});})()`).then(() => p.wait(150));
+// Tecla real con texto (activa botones y casillas como el teclado físico).
+const press = async (p: Page, key: 'Enter' | ' ' | 'Tab', code: string, vk: number) => {
+  const text = key === 'Enter' ? '\r' : key === ' ' ? ' ' : undefined;
+  await p.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode: vk, ...(text && { text }) });
+  await p.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: vk });
+  await p.wait(150);
+};
 const theme = async (p: Page, t: 'light' | 'dark') => {
   await p.eval(`(()=>{const b=document.querySelector('[aria-label^="Cambiar a tema"]');if(document.body.getAttribute("data-jav-theme")!==${JSON.stringify(t)})b?.click();})()`);
   await p.wait(900);
@@ -40,10 +47,45 @@ export function statesU14HandoffPresets(ctx: S8Ctx): Record<string, S8State> {
       expect(name, (await ctx.takeOps(p)).length === 0, 'cargar el preset no envía ops');
       await shotAs(p, 'handoff-presets-review-light');
       await theme(p, 'dark'); await shotAs(p, 'handoff-presets-review-dark');
-      await p.click('[data-jav-preset-write]'); await p.click('[data-jav-preset-apply]'); await p.wait(400);
+      const codeIs = (fmt: 'react' | 'html') => p.eval<boolean>(`(()=>{const t=document.querySelector('[data-jav-dev-panel] pre[aria-label="Código de la capa"]')?.textContent??'';const react=/export default|className=|style=\\{\\{/.test(t);return ${JSON.stringify(fmt)}==='react'?react:(t.startsWith('<')&&!react)})()`);
+      const waitCode = async (fmt: 'react' | 'html') => { for (let i = 0; i < 30; i++) { if (await codeIs(fmt)) return true; await p.wait(100); } return false; };
+      expect(name, await waitCode('html'), `formato actual exacto: HTML + CSS antes de aplicar`);
+      // Teclado: Cancelar devuelve el foco al selector y conserva el formato.
+      await p.eval(`[...document.querySelectorAll('[data-jav-preset-review] button')].find(b=>b.textContent==='Cancelar').focus()`);
+      await press(p, 'Enter', 'Enter', 13); await p.wait(150);
+      expect(name, await p.eval<boolean>(`document.activeElement===document.querySelector('[data-jav-preset-select]')`), `Cancelar devuelve el foco al selector (${await p.eval<string>(`document.activeElement?.outerHTML.slice(0,80)`)})`);
+      await choose(p, '[data-jav-preset-select]', 'Checkout web');
+      await p.eval(`document.querySelector('[data-jav-preset-write]').focus()`); await press(p, ' ', 'Space', 32); await p.wait(80);
+      await press(p, 'Tab', 'Tab', 9); await p.wait(80);
+      expect(name, await p.eval<boolean>(`document.activeElement?.hasAttribute('data-jav-preset-apply')&&document.querySelector('[data-jav-preset-write]').checked`), 'Espacio marca la casilla y Tab lleva a Aplicar');
+      await shotAs(p, 'handoff-presets-focus-dark');
+      // Rechazo del servidor: el formato no cambia (sin aplicar a medias) y el error se conserva.
+      await p.eval(`(()=>{const o=WebSocket.prototype.send;window.__u14Send=o;WebSocket.prototype.send=function(d){try{const m=JSON.parse(d);if(m.type==='ops'&&m.intent==='Aplicar preset de entrega'){m.ops[0].expectedRequirements='"x"';return o.call(this,JSON.stringify(m));}}catch{}return o.call(this,d)};})()`);
+      await press(p, 'Enter', 'Enter', 13); await p.wait(900);
+      await p.eval(`WebSocket.prototype.send=window.__u14Send`);
+      expect(name, await p.eval<boolean>(`!!document.querySelector('[data-jav-handoff-presets] [role="alert"]')?.textContent.includes('No se aplicó')&&!!document.querySelector('[data-jav-preset-review]')`), 'rechazo visible y la revisión sigue abierta');
+      expect(name, await waitCode('html'), 'rechazo: el formato sigue en HTML + CSS');
+      const rejected = await rpc<{ nodes: { devRequirements?: unknown[] }[] }>('getNodes', { docId, ids: ['pb'] });
+      expect(name, !rejected.nodes[0]?.devRequirements, 'rechazo: el frame no cambió');
+      await shotAs(p, 'handoff-presets-error-dark');
+      await p.click('[data-jav-preset-apply]'); await p.wait(500);
       const read = await rpc<{ nodes: { devRequirements?: { text: string; layer?: string }[] }[] }>('getNodes', { docId, ids: ['pb'] });
       expect(name, read.nodes[0]?.devRequirements?.length === 2 && read.nodes[0].devRequirements.every((r) => !r.layer), 'checklist escrito con op confirmada en la raíz actual');
-      expect(name, await p.eval<boolean>(`document.querySelector('[aria-label="Formato dev"] [aria-checked="true"], [aria-label="Formato dev"] [aria-pressed="true"]')?.textContent?.includes('React')??true`), 'formato local aplicado');
+      expect(name, await waitCode('react'), 'formato exacto React + Tailwind tras la confirmación');
+      expect(name, await p.eval<boolean>(`document.querySelector('[data-jav-handoff-presets] [role="status"]')?.textContent.includes('Preset aplicado')&&document.activeElement===document.querySelector('[data-jav-preset-select]')`), `aviso de éxito conservado y foco devuelto (${await p.eval<string>(`(document.querySelector('[data-jav-handoff-presets] [role="status"]')?.textContent??'-')+' | '+document.activeElement?.outerHTML.slice(0,90)`)})`);
+      // Obsoleto: otro actor cambia los requisitos durante la revisión.
+      await p.clickText('HTML + CSS'); await choose(p, '[data-jav-preset-select]', 'Checkout web');
+      await rpc('batch', { docId, ops: [{ op: 'update', id: 'pb', props: { devRequirements: [{ id: 'r9', text: 'Cambio ajeno' }] } }] }); await p.wait(500);
+      expect(name, await p.eval<boolean>(`document.querySelector('[data-jav-preset-apply]')?.disabled===true&&document.querySelector('[data-jav-preset-review] [role="alert"]')?.textContent.includes('cambiaron')`), 'revisión obsoleta bloquea Aplicar');
+      await shotAs(p, 'handoff-presets-stale-dark');
+      await p.clickText('Cancelar');
+      // Borrar con almacenamiento que falla: el preset sigue y el error no se borra.
+      await choose(p, '[data-jav-preset-select]', 'Checkout web');
+      await p.eval(`(()=>{const s=Storage.prototype;window.__u14Set=[s.setItem,s.removeItem];s.setItem=s.removeItem=function(){throw new Error('cuota')};})()`);
+      await p.click('[data-jav-handoff-presets] button[aria-label^="Borrar el preset"]'); await p.wait(150);
+      await p.eval(`(()=>{const s=Storage.prototype;[s.setItem,s.removeItem]=window.__u14Set;})()`);
+      expect(name, await p.eval<boolean>(`!!document.querySelector('[data-jav-handoff-presets] [role="alert"]')?.textContent.includes('No se pudo guardar')&&!!document.querySelector('[data-jav-preset-review]')&&[...document.querySelector('[data-jav-preset-select]').options].some(o=>o.textContent==='Checkout web')`), 'fallo al borrar: preset conservado y error visible');
+      await p.clickText('Cancelar');
       await p.viewport(900, 760); await p.wait(250);
       await choose(p, '[data-jav-preset-select]', 'Checkout web');
       expect(name, await p.eval<boolean>(`(()=>{const panel=document.querySelector('[aria-label="Panel derecho"]');return !panel||panel.scrollWidth<=panel.clientWidth+1})()`), 'sin desborde en estrecho');

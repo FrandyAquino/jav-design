@@ -1,6 +1,6 @@
+import { designComponents } from '../../../core/handoff/componentMatch.ts';
 import { nextRequirementId, REQUIREMENT_LIMITS, requirementsKey, requirementTextProblem, type DevRequirement } from '../../../core/model/devRequirements.ts';
 import { oneLine } from '../../../core/model/text.ts';
-import { locate, walk } from '../../../core/model/tree.ts';
 import type { JavDocument, JavNode } from '../../../core/model/types.ts';
 
 /**
@@ -54,7 +54,7 @@ function parsePreset(v: unknown): HandoffPreset | null {
 /** Todo o nada: un almacén con una entrada inválida se ignora entero y se avisa; nunca se aplica a medias. */
 export function readPresetStore(raw: string | null): PresetStore {
   if (raw === null) return empty(false);
-  if (raw.length > PRESET_LIMITS.bytes) return empty(true);
+  if (raw.length > PRESET_LIMITS.bytes * 4 || !fitsLimit(raw)) return empty(true);
   let parsed: unknown;
   try { parsed = JSON.parse(raw); } catch { return empty(true); }
   const o = parsed as Record<string, unknown> | null;
@@ -70,24 +70,37 @@ export function readPresetStore(raw: string | null): PresetStore {
 
 export const writePresetStore = (s: PresetStore) => JSON.stringify({ version: PRESET_VERSION, presets: s.presets });
 
-/** Mismo nombre (sin mayúsculas) sustituye; el más reciente va primero y el más antiguo sale al llegar al tope. */
-export function savePreset(s: PresetStore, p: HandoffPreset): PresetStore {
+/** Bytes UTF-8 reales del texto serializado (comillas y escapes incluidos). */
+const byteLength = (text: string) => new TextEncoder().encode(text).length;
+export const fitsLimit = (raw: string) => byteLength(raw) <= PRESET_LIMITS.bytes;
+
+/**
+ * Mismo nombre (sin mayúsculas) sustituye; el más reciente va primero y el más antiguo sale al llegar al tope.
+ * Devuelve `null` si el resultado no se podría volver a leer (tamaño serializado o forma): el almacén no cambia.
+ */
+export function savePreset(s: PresetStore, p: HandoffPreset): PresetStore | null {
   const rest = s.presets.filter((q) => q.id !== p.id && q.name.toLowerCase() !== p.name.toLowerCase());
-  return { presets: [p, ...rest].slice(0, PRESET_LIMITS.presets), corrupt: false };
+  const next = { presets: [p, ...rest].slice(0, PRESET_LIMITS.presets), corrupt: false };
+  return roundTrips(next) ? next : null;
 }
 export const removePreset = (s: PresetStore, id: string): PresetStore => ({ presets: s.presets.filter((p) => p.id !== id), corrupt: false });
 
-/** Huella de las conexiones Code Connect que usaría la entrega (capas del frame y componentes que instancia). */
+/** Lo que se escribe tiene que leerse igual: misma validación que la lectura, antes de confirmar. */
+export function roundTrips(s: PresetStore): boolean {
+  const raw = writePresetStore(s);
+  if (!fitsLimit(raw)) return false;
+  const back = readPresetStore(raw);
+  return !back.corrupt && JSON.stringify(back.presets) === JSON.stringify(s.presets);
+}
+
+/**
+ * Huella de las conexiones Code Connect del alcance real de la entrega: los mismos componentes que recibe el
+ * contexto (`designComponents`, que sigue instancias anidadas y variantes con su propio tope y control de ciclos).
+ */
 export function mappingKey(frame: JavNode, doc: JavDocument): string {
-  const seen = new Map<string, unknown>();
-  walk([frame], (n) => {
-    if (n.codeConnect) seen.set(n.id, n.codeConnect);
-    if (n.type === 'instance' && n.ref && !seen.has(n.ref)) {
-      const comp = locate(doc, n.ref)?.node;
-      if (comp?.codeConnect) seen.set(comp.id, comp.codeConnect);
-    }
-  });
-  const text = JSON.stringify([...seen].sort(([a], [b]) => (a < b ? -1 : 1)));
+  let list: [string, unknown][];
+  try { list = designComponents(doc, frame).map((c) => [c.id, c.codeConnect ?? null]); } catch { list = []; }
+  const text = JSON.stringify(list.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
   let h = 5381;
   for (let i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
   return h.toString(16);
@@ -95,7 +108,8 @@ export function mappingKey(frame: JavNode, doc: JavDocument): string {
 
 export function presetFromCurrent(a: { name: string; docId: string; frame: JavNode; format: PresetFormat; id: string; doc?: JavDocument }): HandoffPreset {
   const name = oneLine(a.name, PRESET_LIMITS.name) || 'Preset';
-  const checklist = (a.frame.devRequirements ?? []).map((r) => r.text).slice(0, REQUIREMENT_LIMITS.max);
+  // Forma canónica (recortada y válida) para que lo guardado sea exactamente lo que el lector acepta.
+  const checklist = (a.frame.devRequirements ?? []).map((r) => r.text.trim()).filter((t) => requirementTextProblem(t) === null).slice(0, REQUIREMENT_LIMITS.max);
   const root = REF.test(a.docId) && REF.test(a.frame.id) ? { docId: a.docId, frameId: a.frame.id } : undefined;
   const doc = a.doc ?? ({ version: 2, pages: [{ id: 'p', name: '', children: [a.frame] }], variables: {} } as unknown as JavDocument);
   return { id: a.id, name, format: a.format, checklist, mappingKey: mappingKey(a.frame, doc), ...(root && { root }) };
@@ -114,7 +128,7 @@ export interface PresetReview {
 
 export function reviewPreset(p: HandoffPreset, cur: { docId: string; frame: JavNode; format: PresetFormat; doc: JavDocument }): PresetReview {
   const root = !p.root ? 'none' : p.root.docId === cur.docId && p.root.frameId === cur.frame.id ? 'same' : 'other';
-  const now = (cur.frame.devRequirements ?? []).map((r) => r.text);
+  const now = (cur.frame.devRequirements ?? []).map((r) => r.text.trim());
   const differs = p.checklist.length > 0 && JSON.stringify(now) !== JSON.stringify(p.checklist);
   let list: DevRequirement[] = [];
   if (differs) for (const text of p.checklist) list = [...list, { id: nextRequirementId(list), text }];

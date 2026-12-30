@@ -1,6 +1,7 @@
 import { Bookmark, Trash2, TriangleAlert } from 'lucide-react';
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { requirementsKey } from '../../../core/model/devRequirements.ts';
+import { locate } from '../../../core/model/tree.ts';
 import type { JavNode } from '../../../core/model/types.ts';
 import { sendConfirmedOps } from '../../services/net.ts';
 import { useEditor } from '../../state/store.ts';
@@ -28,28 +29,40 @@ export default function HandoffPresets({ frame, format, onFormat }: { frame: Jav
   const preset = store.presets.find((p) => p.id === picked) ?? null;
   const review = preset && doc ? reviewPreset(preset, { docId, frame, format, doc }) : null;
   const stale = !!review && seenKey !== null && seenKey !== requirementsKey(frame);
+  const selectRef = useRef<HTMLSelectElement>(null);
+  // El selector está deshabilitado mientras se aplica: el foco vuelve cuando deja de estarlo.
+  const refocus = useRef(false);
+  useEffect(() => { if (!busy && refocus.current) { refocus.current = false; selectRef.current?.focus(); } }, [busy]);
 
-  const persist = (next: PresetStore, ok: string) => {
-    if (!storePresets(next)) { setError('No se pudo guardar en este navegador. Los presets no cambiaron.'); return; }
-    setStore(next); setError(''); setMessage(ok);
+  const notice = (ok: string, err = '') => { setMessage(ok); setError(err); };
+  /** Escribe primero y solo entonces cambia la vista: un fallo deja el almacén y la revisión como estaban. */
+  const persist = (next: PresetStore | null, ok: string): boolean => {
+    if (!next) { notice('', 'El preset no cabe en el espacio local (16 KiB). Borra otro preset o acorta el checklist; no se cambió nada.'); return false; }
+    if (!storePresets(next)) { notice('', 'No se pudo guardar en este navegador. Los presets no cambiaron.'); return false; }
+    setStore(next); notice(ok); return true;
   };
-  const pick = (id: string) => { setPicked(id); setWriteChecklist(false); setError(''); setMessage(''); setSeenKey(id ? requirementsKey(frame) : null); };
+  /** Abrir o cerrar la revisión no toca los avisos: los limpia la siguiente acción de la persona. */
+  const pick = (id: string) => { setPicked(id); setWriteChecklist(false); setSeenKey(id ? requirementsKey(frame) : null); };
   const save = () => {
     if (!doc || !name.trim()) return;
     const p = presetFromCurrent({ name, docId, frame, format, id: newId(), doc });
-    persist(savePreset(store.corrupt ? { presets: [], corrupt: false } : store, p), `Preset «${p.name}» guardado en este equipo.`);
-    setName('');
+    if (persist(savePreset(store.corrupt ? { presets: [], corrupt: false } : store, p), `Preset «${p.name}» guardado en este equipo.`)) setName('');
   };
   const apply = () => {
     if (!review || !preset || once.current || stale) return;
-    if (review.formatChange) onFormat(preset.format);
+    const live = useEditor.getState();
+    if (live.docId !== docId || !live.doc || requirementsKey(locate(live.doc, frame.id)?.node) !== seenKey) { notice('', 'La entrega cambió durante la revisión. Vuelve a elegir el preset.'); return; }
     const ops = writeChecklist && review.checklistOps ? [review.checklistOps] : [];
-    if (!ops.length) { setMessage(review.formatChange ? 'Formato aplicado. El frame no cambió.' : 'Nada que aplicar.'); pick(''); return; }
-    once.current = true; setBusy(true); setError('');
+    const target = preset.format, changeFormat = review.formatChange;
+    if (!ops.length) { if (changeFormat) onFormat(target); notice(changeFormat ? 'Formato aplicado. El frame no cambió.' : 'Nada que aplicar.'); pick(''); selectRef.current?.focus(); return; }
+    // El formato solo cambia tras la confirmación del checklist: nunca un preset aplicado a medias.
+    once.current = true; setBusy(true); notice('');
     sendConfirmedOps({ docId, page, intent: 'Aplicar preset de entrega', ops })
-      .then(() => { setMessage('Preset aplicado. Puedes deshacer el checklist con ⌘Z.'); pick(''); }, (e: Error) => setError(e.message))
+      .then(() => { if (changeFormat) onFormat(target); notice('Preset aplicado. Puedes deshacer el checklist con ⌘Z.'); pick(''); refocus.current = true; },
+        (e: Error) => notice('', `No se aplicó el preset (${e.message}). Si el resultado es dudoso, revisa los requisitos del frame antes de volver a aplicar; no se reintenta solo.`))
       .finally(() => { once.current = false; setBusy(false); });
   };
+  const cancel = () => { pick(''); notice(''); selectRef.current?.focus(); };
 
   return <section className="flex min-w-0 flex-col gap-1.5" aria-label="Presets de entrega" data-jav-handoff-presets="">
     <p className="flex items-center gap-1.5 text-[12px] leading-[15px] font-semibold text-[var(--shell-ink)]"><Bookmark size={12} aria-hidden /> Presets de entrega</p>
@@ -60,12 +73,12 @@ export default function HandoffPresets({ frame, format, onFormat }: { frame: Jav
     </div>}
     {store.presets.length > 0 ? <div className="flex min-w-0 items-center gap-1.5">
       <label htmlFor={selectId} className="sr-only">Preset de entrega</label>
-      <select id={selectId} className="jav-well min-w-0 flex-1 text-[12px]" value={picked} disabled={busy} onChange={(e) => pick(e.target.value)} data-jav-preset-select="">
+      <select id={selectId} className="jav-well min-w-0 flex-1 text-[12px]" value={picked} disabled={busy} ref={selectRef} onChange={(e) => { notice(''); pick(e.target.value); }} data-jav-preset-select="">
         <option value="">Elegir un preset…</option>
         {store.presets.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
       </select>
       {preset && <button type="button" className="jav-btn jav-btn-square" aria-label={`Borrar el preset «${preset.name}»`} data-tip="Borrar preset" disabled={busy}
-        onClick={() => { persist(removePreset(store, preset.id), `Preset «${preset.name}» borrado.`); pick(''); }}><Trash2 size={13} aria-hidden /></button>}
+        onClick={() => { if (persist(removePreset(store, preset.id), `Preset «${preset.name}» borrado.`)) { pick(''); selectRef.current?.focus(); } }}><Trash2 size={13} aria-hidden /></button>}
     </div> : !store.corrupt && <p className="text-[11px] leading-[14px] text-[var(--shell-muted)]">Sin presets. Guarda el formato y el checklist actuales para repetirlos en otra entrega.</p>}
 
     {review && preset && <div className="jav-card flex min-w-0 flex-col gap-1.5 px-2.5 py-2" data-jav-preset-review="" role="group" aria-label={`Revisión del preset «${preset.name}»`}>
@@ -99,14 +112,14 @@ export default function HandoffPresets({ frame, format, onFormat }: { frame: Jav
           disabled={busy || stale || (writeChecklist && !connected) || (!review.formatChange && !(writeChecklist && review.checklistOps))} onClick={apply}>
           {busy ? 'Aplicando…' : 'Aplicar'}
         </button>
-        <button type="button" className="jav-btn" disabled={busy} onClick={() => pick('')}>Cancelar</button>
+        <button type="button" className="jav-btn" disabled={busy} onClick={cancel}>Cancelar</button>
       </div>
     </div>}
 
     {!preset && <div className="flex min-w-0 items-center gap-1.5">
       <label htmlFor={nameId} className="sr-only">Nombre del preset</label>
       <input id={nameId} className="jav-well min-w-0 flex-1 text-[12px]" maxLength={PRESET_LIMITS.name} placeholder="Nombre del preset" value={name} disabled={busy}
-        onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } }} />
+        onChange={(e) => { setName(e.target.value); if (error) notice(''); }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } }} />
       <button type="button" className="jav-btn" disabled={busy || !name.trim()} onClick={save} data-jav-preset-save="">Guardar</button>
     </div>}
     {error && <p role="alert" className="text-[11px] text-[var(--shell-danger)]">{error}</p>}
