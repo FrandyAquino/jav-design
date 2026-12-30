@@ -157,6 +157,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createRequire } from "node:module";
 import { semanticsState } from "../../../src/editor/features/inspector/semanticsModel.ts";
 
+/** Profundidad máxima de `<a>` en un HTML renderizado (1 = ningún enlace dentro de otro). */
+function linkDepth(html: string): number {
+  let depth = 0, max = 0;
+  for (const m of html.matchAll(/<a\b|<\/a>/g)) { depth += m[0] === "</a>" ? -1 : 1; max = Math.max(max, depth); }
+  return max;
+}
+
 /** Compila el TSX y renderiza la función `name` con sus valores por defecto: estructura real, no solo texto. */
 function renderFn(tsx: string, name: string): string {
   const req = createRequire(import.meta.url);
@@ -178,16 +185,19 @@ test("raíz enlazada: los enlaces internos se omiten en funciones simples, con p
     for (const c of v.children ?? []) if (c.type === "text") c.href = "#etiqueta";
   }
   const tsx = exportReact(doc, "screen").tsx;
-  for (const [fn, note] of [["Etiqueta", 1], ["Tarjeta", 1], ["Boton", 5]] as const) {
+  for (const fn of ["Etiqueta", "Tarjeta"]) {
     const body = fnBody(tsx, fn);
-    assert.equal(body.match(/enlace omitido: dentro de otro enlace/g)?.length, note, `${fn}: nota de enlace omitido`);
-    assert.doesNotMatch(body, /href="#(dentro|titulo|etiqueta)"/, `${fn}: sin enlace interno`);
-  }
-  for (const fn of ["Etiqueta", "Tarjeta", "Boton"]) {
+    assert.equal(body.match(/enlace omitido: dentro de otro enlace/g)?.length, 1, `${fn}: nota de enlace omitido`);
+    assert.doesNotMatch(body, /href="#(dentro|titulo)"/, `${fn}: sin enlace interno`);
     const html = renderFn(tsx, fn);
     assert.equal(html.match(/<a /g)?.length, 1, `${fn} renderiza un solo <a>: ${html}`);
     assert.ok(html.startsWith("<a "), `${fn}: la raíz es el enlace`);
   }
+  // Variantes con intercambio dentro del enlace: sin llamadas a Boton; cada instancia expandida y sin anidar.
+  assert.doesNotMatch(tsx, /<Boton\b|export function Boton\(/);
+  assert.doesNotMatch(tsx, /href="#etiqueta"/);
+  const screenHtml = renderFn(tsx, tsx.slice(tsx.lastIndexOf("export function")).match(/export function (\w+)/)![1]!);
+  assert.equal(linkDepth(screenHtml), 1, screenHtml);
   // HTML estático hace lo mismo con la instancia expandida.
   assert.doesNotMatch(exportHtml(doc, "c-tag"), /href="#dentro"/);
 });
@@ -241,20 +251,38 @@ test("instancias dentro de un enlace se expanden en línea: sin <a> anidado aunq
   assert.equal(inner.slice(0, firstClose).match(/<a /g)?.length ?? 0, 0, `un solo <a> en el envoltorio: ${html}`);
 });
 
-test("intercambio dentro de una variante enlazada: fijo con su valor actual, sin <a> anidado y con aviso", () => {
+test("intercambio dentro de una variante enlazada: las instancias se expanden con el valor elegido (no el por defecto)", () => {
   const doc = variantsFixture();
   for (const v of locate(doc, "btn-set")!.node.children ?? []) v.href = "#boton";
   patch(doc, "ico-arrow", { href: "#icono" });
   const out = exportReact(doc, "screen");
-  const boton = fnBody(out.tsx, "Boton");
-  assert.doesNotMatch(boton, /<IconSwap\b/, "sin llamada dinámica dentro del enlace");
-  assert.ok(out.warnings.some((w) => /intercambio «icon» está dentro de un enlace/.test(w)), out.warnings.join(" | "));
-  assert.ok(out.warnings.some((w) => /slot «children» queda dentro de un enlace/.test(w)), out.warnings.join(" | "));
-  const html = renderFn(out.tsx, "Boton");
-  assert.equal(html.match(/<a /g)?.length, 1, `un solo <a>: ${html}`);
+  assert.doesNotMatch(out.tsx, /<Boton\b/, "ninguna llamada que ignore la prop icon");
+  const slice = (name: string, next: string) => out.tsx.slice(out.tsx.indexOf(`data-name="${name}"`), out.tsx.indexOf(`data-name="${next}"`));
+  const heart = slice("Corazón", "Override");
+  assert.match(heart, /<Heart\b/, "b-swap conserva el corazón elegido");
+  assert.doesNotMatch(heart, /<ArrowRight\b/);
+  assert.match(slice("Pagar", "Sin icono"), />Pagar</, "props de texto conservadas");
+  assert.match(slice("Override", "Expandida"), />Pagar ya</, "override conservado");
+  assert.match(slice("Predeterminada", "Grande"), /<ArrowRight\b/, "la predeterminada sigue con la flecha");
+  const html = renderFn(out.tsx, out.tsx.slice(out.tsx.lastIndexOf("export function")).match(/export function (\w+)/)![1]!);
+  assert.equal(linkDepth(html), 1, html);
   assert.doesNotMatch(html, /href="#icono"/);
-  // Control: sin enlace en la variante, el intercambio sigue siendo dinámico.
+  // Control: sin enlace en la variante, el intercambio sigue siendo una prop de la llamada.
   const plain = variantsFixture();
   patch(plain, "ico-arrow", { href: "#icono" });
-  assert.match(fnBody(exportReact(plain, "screen").tsx, "Boton"), /<IconSwap\b/);
+  const plainTsx = exportReact(plain, "screen").tsx;
+  assert.match(plainTsx, /<Boton [^>]*icon=\{IconoCorazon\}/);
+  assert.match(fnBody(plainTsx, "Boton"), /<IconSwap\b/);
+});
+
+test("Code Connect con semántica explícita: se conserva el componente generado y se avisa", () => {
+  const doc = variantsFixture();
+  patch(doc, "tag", { semantic: "nav", alt: "Insignia", codeConnect: { module: "@/components/tag", export: "Tag" } } as Partial<JavNode>);
+  const out = exportReact(doc, "screen");
+  assert.ok(out.warnings.some((w) => /Code Connect: .*conserva el componente generado porque tiene semántica/.test(w)), out.warnings.join(" | "));
+  assert.doesNotMatch(out.tsx, /RepoTag/);
+  assert.match(fnBody(out.tsx, "Etiqueta"), /role="img" aria-label="Insignia"/);
+  const plain = variantsFixture();
+  patch(plain, "tag", { codeConnect: { module: "@/components/tag", export: "Tag" } } as Partial<JavNode>);
+  assert.match(exportReact(plain, "screen").tsx, /RepoTag/, "sin semántica el adaptador se usa como siempre");
 });

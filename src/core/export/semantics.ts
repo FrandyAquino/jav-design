@@ -23,3 +23,14 @@ export function staticSemantics(node: JavNode, link: string | null): ExportSeman
   if (node.type === "frame" && heading) return { tag: "div", attrs: [["role", "heading"], ["aria-level", heading[1]]] };
   return { tag: semantic, attrs: [] };
 }
+
+/** ¿Alguna capa del árbol (acotado) tiene `semantic`, `alt` o enlace explícitos? Un adaptador externo no los recibe. */
+export function hasExplicitSemantics(root: JavNode): boolean {
+  let left = 20_000;
+  const visit = (n: JavNode): boolean => {
+    if (--left < 0) return true;
+    if (n.semantic !== undefined || n.alt !== undefined || n.href !== undefined) return true;
+    return (n.children ?? []).some(visit);
+  };
+  return visit(root);
+}

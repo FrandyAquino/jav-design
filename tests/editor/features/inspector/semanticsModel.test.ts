@@ -85,3 +85,44 @@ test("lista con una instancia cuyo componente es un li: sin aviso de lista", () 
   screen.children = [{ id: "s-tag", type: "instance", ref: "tag" }];
   assert.deepEqual(semanticsState(doc, ["screen"]).issues, []);
 });
+
+/** Cadena de `depth` componentes anidados; el texto está solo en el último. */
+function chainDoc(depth: number): JavDocument {
+  const comps: JavNode[] = [];
+  for (let i = depth; i >= 1; i--) {
+    comps.push({ id: `c${i}`, type: "frame", reusable: true, x: i * 50, children: i === depth ? [{ id: `c${i}-t`, type: "text", text: "Fin" }] : [{ id: `c${i}-i`, type: "instance", ref: `c${i + 1}` }] });
+  }
+  return docWith([...comps, { id: "link", type: "frame", href: "#a", x: 0, y: 900, children: [{ id: "li", type: "instance", ref: "c1" }] }]);
+}
+
+test("expansión recortada por los topes: incompleto, nunca «sin nombre»; dentro del tope, nombre comprobado", () => {
+  const deep = semanticsState(chainDoc(11), ["link"]).issues.join(" | ");
+  assert.match(deep, /No se pudo comprobar/);
+  assert.doesNotMatch(deep, /no tendrá nombre accesible/);
+  assert.deepEqual(semanticsState(chainDoc(4), ["link"]).issues, []);
+  // Selección que es la propia instancia profunda: tampoco se afirma nada del contenido.
+  const sel = chainDoc(11);
+  const inst = semanticsState(applyOps(sel, [{ op: "update", id: "li", props: { x: 1 } }]).doc, ["link"]).issues.join();
+  assert.doesNotMatch(inst, /no tendrá nombre/);
+});
+
+test("referencias ausentes o ciclos: incompleto", () => {
+  const missing = docWith([{ id: "link", type: "frame", href: "#a", children: [{ id: "li", type: "instance", ref: "nada" }] }]);
+  assert.match(semanticsState(missing, ["link"]).issues.join(), /No se pudo comprobar/);
+  assert.doesNotMatch(semanticsState(missing, ["link"]).issues.join(), /no tendrá nombre/);
+});
+
+test("intercambio elegido profundo también se comprueba", () => {
+  const doc = chainDoc(11);
+  const host: JavNode = { id: "host", type: "frame", reusable: true, componentProps: [{ id: "ico", name: "Icono", type: "swap", default: "c11" }], children: [{ id: "host-i", type: "instance", ref: "c11", bind: { ref: "ico" } }] };
+  const d2 = applyOps(doc, [{ op: "insert", node: host }, { op: "insert", node: { id: "link2", type: "frame", href: "#b", children: [{ id: "h", type: "instance", ref: "host", propValues: { ico: "c1" } }] } }]).doc;
+  assert.match(semanticsState(d2, ["link2"]).issues.join(), /No se pudo comprobar/);
+});
+
+test("Code Connect: el inspector avisa de que se exporta el componente generado", () => {
+  const doc = docWith([{ id: "cc", type: "frame", reusable: true, semantic: "nav", codeConnect: { module: "@/x", export: "X" }, children: [{ id: "cc-t", type: "text", text: "Hola", semantic: "h2" }] } as JavNode]);
+  assert.match(semanticsState(doc, ["cc"]).issues.join(), /componente generado/);
+  assert.match(semanticsState(doc, ["cc-t"]).issues.join(), /componente generado/);
+  const plain = docWith([{ id: "cc", type: "frame", reusable: true, codeConnect: { module: "@/x", export: "X" }, children: [] } as JavNode]);
+  assert.doesNotMatch(semanticsState(plain, ["cc"]).issues.join(), /Code Connect/);
+});

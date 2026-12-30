@@ -17,7 +17,7 @@ import { blurPx, boxEdgeCss, boxShadows, fillCss, gradientCss, imagePositionCss,
 import { isCssGradient, paintsOf, strokesOf } from "../model/paints.ts";
 import { fontSlug } from "../render/googleFonts.ts";
 import { codeRoots, DEFAULT_PAGE_BACKGROUND, escapeHtml, EXTERNAL_LINK_ATTRS, externalizeImages, fontHead, htmlComment, htmlDocument, isExternalHref, layerAttr, linkOf, OMITTED_LINK_NOTE, usesBlend } from "./exportHtml.ts";
-import { staticSemantics, type ExportSemantics } from "./semantics.ts";
+import { hasExplicitSemantics, staticSemantics, type ExportSemantics } from "./semantics.ts";
 import { canonicalIcon, FALLBACK_ICON } from "../render/icons.ts";
 import { assertIconGlyphs, iconAttribution, iconGlyphOf, iconUse, inlineIconSvg, type IconUse } from "./exportHtml.ts";
 import { ICON_PATH_PATTERN, ICON_SET_INFO, iconCatalogIfLoaded, iconSetOf, type IconGlyph, type IconResolver } from "../render/iconSets.ts";
@@ -32,7 +32,7 @@ import { isMaskChild, maskGroupCss } from "../render/mask.ts";
 import { cropImgBox, isValidCrop } from "../model/crop.ts";
 import { slotContent, slotHostId } from "../model/slots.ts";
 import { pathToSlot, slotSite } from "./reactSlots.ts";
-import { propAttrs, propModel, propParams, reactTypeImport, swapAlias, swapDefault, variantCondition, type PropModel } from "./reactProps.ts";
+import { linkFrozenSwaps, propAttrs, propModel, propParams, reactTypeImport, swapAlias, swapDefault, variantCondition, type PropModel } from "./reactProps.ts";
 import { pascal, reactBindings, reactCallable } from "./reactContract.ts";
 import { codeConnectOf, type CodeConnectDef } from "../model/codeConnect.ts";
 import { connectedImport, connectedSource } from "./reactCodeConnect.ts";
@@ -1207,7 +1207,9 @@ class Generator {
       const plain = this.marks(modes, from) === NO_MARKS;
       // Dentro de un enlace nunca es una llamada (U12): el componente podría abrir su propio `<a>` en cualquier
       // variante o prop; expandido en línea, los enlaces internos se omiten como en HTML.
-      const spec = !inLink && comp && probe && plain && reactCallable(node, probe) ? this.spec(node.ref!) : null;
+      const frozen = probe?.model ? linkFrozenSwaps(probe.model, (n) => linkOf(n) !== null).size > 0 : false;
+      // Con un intercambio fijo (dentro de un enlace en la función), una llamada ignoraría la prop: se expande.
+      const spec = !inLink && !frozen && comp && probe && plain && reactCallable(node, probe) ? this.spec(node.ref!) : null;
       if (comp && spec) {
         // `absolute` es del sitio de la instancia (nunca el del componente); los límites, de la instancia o del componente.
         const sized = {
@@ -1504,6 +1506,10 @@ class Generator {
       this.warnings.add(`Code Connect: ${comp.name ?? comp.id} conserva el componente generado porque tiene temas propios no representables por el componente del repo.`);
       return null;
     }
+    if ((spec.model?.comps ?? [comp]).some(hasExplicitSemantics)) {
+      this.warnings.add(`Code Connect: ${comp.name ?? comp.id} conserva el componente generado porque tiene semántica, texto alternativo o enlaces explícitos que el componente del repo no recibe.`);
+      return null;
+    }
     const key = `${connection.module}\n${connection.export}`;
     const existing = this.repoImports.get(key);
     const alias = existing?.alias ?? this.uniqueName(`Repo${pascal(connection.export === "default" ? spec.fn : connection.export)}`);
@@ -1578,8 +1584,8 @@ class Generator {
     const swap = model.boundSwap.get(node.id);
     const alias = swap ? aliases.get(swap.prop) : undefined;
     // Dentro de un enlace el intercambio no puede ser dinámico: cualquier componente elegido podría abrir su
-    // propio `<a>`. Se exporta fijo con su valor actual (expandido en línea) y se avisa.
-    if (alias && inLink) this.warnings.add(`Accesibilidad: el intercambio «${swap!.prop}» está dentro de un enlace y se exporta fijo con su valor actual (sin anidar enlaces).`);
+    // propio `<a>`. La función lo escribe fijo (el del diseño) y las instancias no la llaman (`linkFrozenSwaps`).
+    if (alias && inLink) this.warnings.add(`Accesibilidad: la propiedad de intercambio «${swap!.prop}» queda dentro de un enlace: en la función del componente no tiene efecto (usa el componente del diseño) y sus instancias se exportan expandidas con el valor elegido.`);
     if (alias && !inLink) {
       const own = node.ref ? locate(this.doc, node.ref)?.node : undefined;
       const def = model.props.find((p) => p.id === swap!.prop);

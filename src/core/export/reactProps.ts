@@ -271,3 +271,23 @@ export function reactTypeImport(node: boolean, component: boolean): string {
   const names = [...(component ? ["ComponentType"] : []), ...(node ? ["ReactNode"] : [])];
   return names.length ? `import type { ${names.join(", ")} } from "react";\n` : "";
 }
+
+/**
+ * U12 · Intercambios que la función del componente no puede respetar: los vinculados a una capa dentro de un
+ * enlace (efectivo, también la raíz). Ahí el intercambio se escribe fijo y por eso sus instancias se expanden.
+ */
+export function linkFrozenSwaps(model: PropModel, linked: (node: JavNode) => boolean): Set<string> {
+  const out = new Set<string>();
+  let left = 20_000;
+  const visit = (node: JavNode, inLink: boolean) => {
+    if (--left < 0) return;
+    if (inLink && model.boundSwap.has(node.id)) out.add(model.boundSwap.get(node.id)!.prop);
+    if (node.type === "instance") return;
+    const below = inLink || linked(node);
+    for (const c of node.children ?? []) visit(c, below);
+  };
+  for (const comp of model.comps) visit(comp, false);
+  // Presupuesto agotado: conservador, ninguna instancia de este componente se llama.
+  if (left < 0) for (const p of model.props) if (p.type === "swap") out.add(p.id);
+  return out;
+}

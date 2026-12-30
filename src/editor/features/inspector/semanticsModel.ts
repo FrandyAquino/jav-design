@@ -1,6 +1,6 @@
-import { SEMANTIC_LABEL, semanticIssues, semanticSupport, HEADINGS, LANDMARKS, isStaticSemantic } from "../../../core/model/semantics.ts";
+import { INCOMPLETE, SEMANTIC_LABEL, semanticIssues, semanticSupport, HEADINGS, LANDMARKS, isStaticSemantic } from "../../../core/model/semantics.ts";
 import type { JavDocument, JavNode, StaticSemantic } from "../../../core/model/types.ts";
-import { expandInstance } from "../../../core/render/resolve.ts";
+import { expandInstance, MAX_INSTANCE_DEPTH } from "../../../core/render/resolve.ts";
 import { findResolvedInEditor, locateInEditor } from "../../lib/documentLookup.ts";
 
 /** U12 · estado del inspector de semántica para una o varias capas. Solo campos explícitos; nunca el nombre. */
@@ -55,6 +55,57 @@ function ancestorsOf(doc: JavDocument, id: string): JavNode[] {
   return chain;
 }
 
+/**
+ * ¿La expansión de `inst` será completa? Recorre por su cuenta (acotado) las referencias que la expansión podría
+ * seguir —`ref`, valores de intercambio y defaults de intercambio— y responde que no ante profundidad mayor que
+ * `MAX_INSTANCE_DEPTH`, ciclo, componente ausente o demasiadas capas. Así un árbol recortado por los topes del
+ * resolvedor (que deja huecos inertes) nunca se toma como completo.
+ */
+export function expansionComplete(doc: JavDocument, inst: JavNode, maxNodes = 5000): boolean {
+  let left = maxNodes;
+  const reusable = (id: unknown) => {
+    if (typeof id !== "string") return null;
+    const n = locateInEditor(doc, id)?.node;
+    return n?.reusable ? n : null;
+  };
+  const refsOf = (n: JavNode): unknown[] => [n.ref, ...Object.values(n.propValues ?? {})];
+  const instance = (n: JavNode, depth: number, chain: Set<string>): boolean => {
+    if (depth > MAX_INSTANCE_DEPTH) return false;
+    const comp = reusable(n.ref);
+    if (!comp || chain.has(comp.id)) return false;
+    const swaps = (comp.componentProps ?? []).filter((p) => p.type === "swap").map((p) => p.default);
+    const extra = [...refsOf(n).slice(1), ...swaps].map(reusable).filter((c): c is JavNode => c !== null && c.id !== comp.id);
+    chain.add(comp.id);
+    const ok = tree(comp, depth, chain) && extra.every((c) => !chain.has(c.id) && instance({ id: "", type: "instance", ref: c.id }, depth + 1, chain));
+    chain.delete(comp.id);
+    return ok;
+  };
+  const tree = (n: JavNode, depth: number, chain: Set<string>): boolean => {
+    for (const c of n.children ?? []) {
+      if (--left < 0) return false;
+      if (c.type === "instance" ? !instance(c, depth + 1, chain) : !tree(c, depth, chain)) return false;
+    }
+    return true;
+  };
+  return instance(inst, 0, new Set());
+}
+
+function issuesOf(doc: JavDocument, id: string, node: JavNode): string[] {
+  const expand = (n: JavNode) => (expansionComplete(doc, n) ? expandInstance(doc, n) : null);
+  const issues = semanticIssues(node, ancestorsOf(doc, id), expand);
+  // Code Connect (U12): con semántica explícita la exportación conserva el componente generado, no el del repo.
+  if (!id.includes("/") && (node.semantic !== undefined || node.alt !== undefined || node.href !== undefined)) {
+    const owner = [locateInEditor(doc, id)?.node, ...ancestorsOf(doc, id)].find((n) => n?.reusable && n.codeConnect);
+    if (owner) issues.push("Code Connect: con semántica, texto alternativo o enlace, se exporta el componente generado en lugar del del repositorio.");
+  }
+  // La propia selección viene de una expansión: si pudo quedar recortada, nada de lo dicho es definitivo.
+  const root = locateInEditor(doc, id.split("/")[0]!)?.node;
+  if (root?.type !== "instance" || expansionComplete(doc, root)) return issues;
+  // Se retiran las afirmaciones que dependen del contenido (podría faltar) y se dice que es incompleto.
+  const content = /nombre accesible|sin texto|elementos de lista|no debería contener/;
+  return [...issues.filter((i) => !content.test(i) && i !== INCOMPLETE), INCOMPLETE];
+}
+
 export function semanticsState(doc: JavDocument, selected: readonly string[]): SemanticsState {
   const ids: string[] = [];
   const nodes: JavNode[] = [];
@@ -76,7 +127,7 @@ export function semanticsState(doc: JavDocument, selected: readonly string[]): S
   const semantic = shared((n) => (isStaticSemantic(n.semantic) ? n.semantic : NONE) as SemanticChoice);
   const altMode = shared((n): AltMode => (n.alt === undefined ? "unset" : n.alt === "" ? "decorative" : "described"));
   const altText = shared((n) => n.alt ?? "");
-  const issues = nodes.length === 1 ? semanticIssues(nodes[0]!, ancestorsOf(doc, ids[0]!), (n) => expandInstance(doc, n)) : [];
+  const issues = nodes.length === 1 ? issuesOf(doc, ids[0]!, nodes[0]!) : [];
   return { ids, options: options ?? [], semantic, alt, altMode, altText, unsupported, issues, inInstance: ids.some((id) => id.includes("/")) };
 }
 

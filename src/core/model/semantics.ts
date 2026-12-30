@@ -55,7 +55,7 @@ const isHeading = (s: StaticSemantic | null) => s !== null && (HEADINGS as reado
  * ya aplicados) y `budget` acota el trabajo. Agotar el presupuesto o no poder expandir marca el resultado como
  * incompleto: nunca se afirma algo que no se comprobó.
  */
-const INCOMPLETE = "No se pudo comprobar todo el contenido (demasiadas capas o un componente sin resolver).";
+export const INCOMPLETE = "No se pudo comprobar todo el contenido (demasiadas capas o un componente sin resolver).";
 export type Expand = (node: JavNode) => JavNode | null;
 interface Walk { left: number; incomplete: boolean; expand?: Expand }
 const newWalk = (expand?: Expand): Walk => ({ left: 5000, incomplete: false, expand });
