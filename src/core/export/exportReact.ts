@@ -32,7 +32,7 @@ import { isMaskChild, maskGroupCss } from "../render/mask.ts";
 import { cropImgBox, isValidCrop } from "../model/crop.ts";
 import { slotContent, slotHostId } from "../model/slots.ts";
 import { pathToSlot, slotSite } from "./reactSlots.ts";
-import { linkFrozenSwaps, propAttrs, propModel, propParams, reactTypeImport, swapAlias, swapDefault, variantCondition, type PropModel } from "./reactProps.ts";
+import { propAttrs, swapMetadata, unsafeSwaps, propModel, propParams, reactTypeImport, swapAlias, swapDefault, variantCondition, type PropModel } from "./reactProps.ts";
 import { pascal, reactBindings, reactCallable } from "./reactContract.ts";
 import { codeConnectOf, type CodeConnectDef } from "../model/codeConnect.ts";
 import { connectedImport, connectedSource } from "./reactCodeConnect.ts";
@@ -1207,8 +1207,8 @@ class Generator {
       const plain = this.marks(modes, from) === NO_MARKS;
       // Dentro de un enlace nunca es una llamada (U12): el componente podría abrir su propio `<a>` en cualquier
       // variante o prop; expandido en línea, los enlaces internos se omiten como en HTML.
-      const frozen = probe?.model ? linkFrozenSwaps(probe.model, (n) => linkOf(n) !== null).size > 0 : false;
-      // Con un intercambio fijo (dentro de un enlace en la función), una llamada ignoraría la prop: se expande.
+      const frozen = probe?.model ? unsafeSwaps(probe.model, (n) => linkOf(n) !== null).size > 0 : false;
+      // Con un intercambio fijo (enlace o metadatos que la llamada no lleva), una llamada ignoraría la prop: se expande.
       const spec = !inLink && !frozen && comp && probe && plain && reactCallable(node, probe) ? this.spec(node.ref!) : null;
       if (comp && spec) {
         // `absolute` es del sitio de la instancia (nunca el del componente); los límites, de la instancia o del componente.
@@ -1584,9 +1584,10 @@ class Generator {
     const swap = model.boundSwap.get(node.id);
     const alias = swap ? aliases.get(swap.prop) : undefined;
     // Dentro de un enlace el intercambio no puede ser dinámico: cualquier componente elegido podría abrir su
-    // propio `<a>`. La función lo escribe fijo (el del diseño) y las instancias no la llaman (`linkFrozenSwaps`).
-    if (alias && inLink) this.warnings.add(`Accesibilidad: la propiedad de intercambio «${swap!.prop}» queda dentro de un enlace: en la función del componente no tiene efecto (usa el componente del diseño) y sus instancias se exportan expandidas con el valor elegido.`);
-    if (alias && !inLink) {
+    // propio `<a>`. La función lo escribe fijo (el del diseño) y las instancias no la llaman (`unsafeSwaps`).
+    const unsafe = alias !== undefined && (inLink || swapMetadata(node));
+    if (unsafe) this.warnings.add(`Accesibilidad: la propiedad de intercambio «${swap!.prop}» ${inLink ? "queda dentro de un enlace" : "lleva semántica, texto alternativo o enlace propios"}: en la función del componente no tiene efecto (usa el componente del diseño, con sus metadatos) y sus instancias se exportan expandidas con el valor elegido.`);
+    if (alias && !unsafe) {
       const own = node.ref ? locate(this.doc, node.ref)?.node : undefined;
       const def = model.props.find((p) => p.id === swap!.prop);
       const comp = own?.reusable ? own : def ? locate(this.doc, String(def.default))?.node : undefined;

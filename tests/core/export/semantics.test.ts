@@ -308,7 +308,9 @@ test("Code Connect: la semántica de instancias anidadas (raíz, override, varia
     apply(doc);
     const out = exportReact(doc, "screen");
     assert.doesNotMatch(out.tsx, /RepoOuter/, `${label}: no usa el adaptador`);
-    assert.ok(out.warnings.some((w) => /Outer conserva el componente generado porque tiene semántica/.test(w)), `${label}: ${out.warnings.join(" | ")}`);
+    // O se conserva el componente generado, o (intercambio con metadatos) la llamada entera se expande.
+    assert.ok(out.warnings.some((w) => /Outer conserva el componente generado porque tiene semántica|use-outer conserva el diseño expandido/.test(w)), `${label}: ${out.warnings.join(" | ")}`);
+    if (label.startsWith("intercambio")) assert.match(out.tsx, /aria-label="Pieza"/, `${label}: el alt llega a la salida`);
   }
   // Variante con semántica solo en una variante no elegida del conjunto anidado.
   const v = base();
@@ -327,4 +329,34 @@ test("Code Connect: la semántica de instancias anidadas (raíz, override, varia
   assert.match(fnBody(swapOut.tsx, "Etiqueta"), /<nav /, "el componente intercambiado conserva su <nav>");
   // Control: sin semántica en el árbol efectivo, se usa el adaptador.
   assert.match(exportReact(base(), "screen").tsx, /RepoOuter/);
+});
+
+import { buildReactPackage } from "../../../src/core/export/reactPackage.ts";
+
+test("intercambio vinculado con metadatos propios: nada se pierde; la llamada se expande con el valor elegido (HTML, React y paquete)", () => {
+  const doc = variantsFixture();
+  doc.pages[0]!.children.push({
+    id: "holder", type: "frame", name: "Soporte", reusable: true, x: 900, layout: "horizontal",
+    componentProps: [{ id: "pick", name: "Pieza", type: "swap", default: "ico-arrow", preferred: ["ico-arrow", "ico-heart"] }],
+    children: [{ id: "holder-i", type: "instance", ref: "ico-arrow", bind: { ref: "pick" }, alt: "Pieza", overrides: { "ico-arrow-glyph": { alt: "nunca" } } }],
+  } as JavNode);
+  const screen = locate(doc, "screen")!.node;
+  screen.children = [{ id: "use-holder", type: "instance", ref: "holder", propValues: { pick: "ico-heart" } }];
+  const out = exportReact(doc, "screen");
+  assert.doesNotMatch(out.tsx, /<Soporte\b|<PickSwap\b|<IconSwap\b/, "sin llamada que pierda el alt");
+  const fn = out.tsx.slice(out.tsx.lastIndexOf("export function")).match(/export function (\w+)/)![1]!;
+  const html = renderFn(out.tsx, fn);
+  assert.match(html, /role="img" aria-label="Pieza"/, html);
+  assert.match(out.tsx, /<Heart\b/, "valor elegido (corazón), no el por defecto");
+  assert.doesNotMatch(out.tsx.slice(out.tsx.indexOf('aria-label="Pieza"')), /<ArrowRight\b/);
+  assert.match(exportHtml(doc, "use-holder"), /role="img" aria-label="Pieza"/);
+  const pkg = buildReactPackage(doc, "screen", { docId: "doc-u12", revision: "1" });
+  const files = pkg.files.filter((f) => typeof f.data === "string" && f.path.endsWith(".tsx")).map((f) => f.data as string).join("\n");
+  assert.match(files, /aria-label="Pieza"/);
+  assert.match(files, /<Heart\b/);
+  // Sin metadatos en la capa vinculada, el intercambio sigue siendo una prop de la llamada.
+  const plain = variantsFixture();
+  plain.pages[0]!.children.push({ id: "holder", type: "frame", name: "Soporte", reusable: true, x: 900, componentProps: [{ id: "pick", name: "Pieza", type: "swap", default: "ico-arrow", preferred: ["ico-arrow", "ico-heart"] }], children: [{ id: "holder-i", type: "instance", ref: "ico-arrow", bind: { ref: "pick" } }] } as JavNode);
+  locate(plain, "screen")!.node.children = [{ id: "use-holder", type: "instance", ref: "holder", propValues: { pick: "ico-heart" } }];
+  assert.match(exportReact(plain, "screen").tsx, /<Soporte [^>]*pick=\{IconoCorazon\}/);
 });

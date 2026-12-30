@@ -272,16 +272,22 @@ export function reactTypeImport(node: boolean, component: boolean): string {
   return names.length ? `import type { ${names.join(", ")} } from "react";\n` : "";
 }
 
+/** Metadatos de accesibilidad que una llamada `<Alias className />` de intercambio no puede llevar. */
+export const swapMetadata = (node: JavNode): boolean =>
+  node.semantic !== undefined || node.alt !== undefined || node.href !== undefined ||
+  Object.values(node.overrides ?? {}).some((p) => p.semantic !== undefined || p.alt !== undefined || p.href !== undefined);
+
 /**
- * U12 · Intercambios que la función del componente no puede respetar: los vinculados a una capa dentro de un
- * enlace (efectivo, también la raíz). Ahí el intercambio se escribe fijo y por eso sus instancias se expanden.
+ * U12 · Intercambios que la función del componente no puede respetar: la capa vinculada está dentro de un enlace
+ * (efectivo, también la raíz) o fija metadatos propios (`swapMetadata`). La función los escribe fijos y sus
+ * instancias se expanden en línea con el valor elegido.
  */
-export function linkFrozenSwaps(model: PropModel, linked: (node: JavNode) => boolean): Set<string> {
+export function unsafeSwaps(model: PropModel, linked: (node: JavNode) => boolean): Set<string> {
   const out = new Set<string>();
   let left = 20_000;
   const visit = (node: JavNode, inLink: boolean) => {
     if (--left < 0) return;
-    if (inLink && model.boundSwap.has(node.id)) out.add(model.boundSwap.get(node.id)!.prop);
+    if (model.boundSwap.has(node.id) && (inLink || swapMetadata(node))) out.add(model.boundSwap.get(node.id)!.prop);
     if (node.type === "instance") return;
     const below = inLink || linked(node);
     for (const c of node.children ?? []) visit(c, below);
