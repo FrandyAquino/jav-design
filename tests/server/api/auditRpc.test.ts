@@ -24,6 +24,8 @@ test("audit RPC: reads persisted design for a critic, scopes and rejects bad inp
     const rpc = createAuditRpc({ store, docId: (params) => typeof params.docId === "string" ? params.docId : store.active });
     const report = await rpc.auditDesign({ docId: id, agent: "Critic", ids: ["label"] });
     assert.equal(report.summary.nodes, 1);
+    // La revisión es la que el servidor analizó, leída en el mismo instante que el documento.
+    assert.equal(report.revision, before.revision);
     assert.equal(report.summary.contrastChecked, 1);
     assert.ok(report.findings.some((f) => f.kind === "contrast" && f.nodeIds[0] === "label"));
     for (const params of [{ ids: [] }, { ids: [1] }, { page: 4 }, { ids: Array(501).fill("label") }, { ids: ["missing"] }, { page: "missing" }]) {

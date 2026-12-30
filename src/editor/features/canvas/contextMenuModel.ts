@@ -3,7 +3,7 @@ import { notesText } from "../../../core/model/note.ts";
 import type { ChatThread } from "../../../core/agents/chat.ts";
 import { MIN_VARIANTS } from "../../../core/agents/group.ts";
 import { locate } from "../../../core/model/tree.ts";
-import type { JavDocument, JavNode } from "../../../core/model/types.ts";
+import type { JavDocument } from "../../../core/model/types.ts";
 import { booleanProblem } from "../../../core/operations/booleanCheck.ts";
 import { isLocked } from "../../lib/doc.ts";
 import { replaceDisabledReason } from "../../lib/pasteReplace.ts";
@@ -11,6 +11,7 @@ import { cropProblem } from "../../state/cropActions.ts";
 import { clipLabel, knownLinkState, libraryOfNode, OPENABLE } from "../../state/libraries.ts";
 import type { LinkStatus } from "../../../core/library/sync.ts";
 import { maskKeys, maskState } from "../../state/maskActions.ts";
+import { backKeys, frontKeys } from "../../lib/arrangeKeys.ts";
 import { sourceProblem, variantSource } from "../agent/launchModel.ts";
 import { variantOfNode } from "../agent/variantsModel.ts";
 import { slotItems } from "./slotMenu.ts";
@@ -67,6 +68,7 @@ export type MenuAction =
   | "zoomSelection"
   | "presentFrame"
   | "liveFrame"
+  | "webLayers"
   | "fit"
   | "togglePanels"
   | "copyPng"
@@ -224,10 +226,10 @@ export function buildMenu(
       { action: "rotateLeft", label: "Girar 90° a la izquierda", disabled: rotateLocked },
     ],
     [
-      { action: "front", label: "Traer al frente", keys: "Alt+Meta+]", disabled: inside },
+      { action: "front", label: "Traer al frente", keys: frontKeys(), disabled: inside },
       { action: "forward", label: "Subir una capa", keys: "Meta+]", disabled: inside },
       { action: "backward", label: "Bajar una capa", keys: "Meta+[", disabled: inside },
-      { action: "back", label: "Enviar al fondo", keys: "Alt+Meta+[", disabled: inside },
+      { action: "back", label: "Enviar al fondo", keys: backKeys(), disabled: inside },
     ],
   ];
 
@@ -292,6 +294,7 @@ export function buildMenu(
       ? [
           { action: "presentFrame" as const, label: "Pantalla completa", keys: "Meta+Enter" },
           { action: "liveFrame" as const, label: node.web ? "Interactuar con la web" : "Interactuar con el frame", keys: "Shift+I" },
+          ...(node.web ? [{ action: "webLayers" as const, label: "Convertir en capas editables" }] : []),
         ]
       : []),
     { action: "copyPng", label: "Copiar como PNG", disabled: single ? undefined : "Elige una sola capa" },

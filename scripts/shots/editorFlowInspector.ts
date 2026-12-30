@@ -80,7 +80,7 @@ async function setTheme(p: Page, theme: Theme) {
 
 /** Abre los dos paneles laterales si están cerrados (mismos accesos que ui-shots). */
 async function openSidePanels(p: Page) {
-  await p.eval(`(() => { for (const side of ["left", "right"]) [...document.querySelectorAll('[data-panel-toggle="' + side + '"]')].find((b) => b.getAttribute("aria-expanded") === "false" && b.getClientRects().length)?.click(); })()`);
+  await p.eval(`(() => { [...document.querySelectorAll('[data-panel-toggle]')].find((b) => b.getAttribute("aria-expanded") === "false" && b.getClientRects().length)?.click(); })()`);
   await p.wait(300);
 }
 

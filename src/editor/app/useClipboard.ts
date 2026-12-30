@@ -6,7 +6,7 @@ import { useEffect } from "react";
 import { CLIPBOARD_MIME, nodeIdsText } from "../../core/operations/edit.ts";
 import { clipboardPayload, copyPayload, deleteSelection, paste } from "../state/actions.ts";
 import { pasteFigma, pastedFigmaHtml } from "../state/importFig.ts";
-import { pastedPenHtml, pastePen } from "../state/importPen.ts";
+import { pastedPenHtml } from "../state/penClipboardHtml.ts";
 import { importSvgTexts, insertDroppedFiles, pastedSvgText } from "../state/importFiles.ts";
 import { useEditor } from "../state/store.ts";
 
@@ -61,7 +61,12 @@ export function useClipboard() {
       const pen = pastedPenHtml(e.clipboardData);
       if (pen) {
         e.preventDefault();
-        void pastePen(pen, center());
+        // El conversor de Pen se carga al pegar; si entretanto cambió el documento o la página, no se pega en otro sitio.
+        const at = center(), { docId, pageId } = useEditor.getState();
+        void import("../state/importPen.ts").then(({ pastePen }) => {
+          const now = useEditor.getState();
+          if (now.docId === docId && now.pageId === pageId) return pastePen(pen, at);
+        });
         return;
       }
       // 2d) una dirección web sola (http/https): un frame web en el centro del lienzo; no carga nada hasta activarlo.

@@ -8,6 +8,7 @@ import { parentIdOf } from "../../lib/dom.ts";
 import { useEditor } from "../../state/store.ts";
 import { formatShortcut, isMac } from "../../ui/tooltipModel.ts";
 import { hideTooltip } from "../../ui/Tooltip.tsx";
+import { claimPress } from "../../state/modeHotkeys.ts";
 
 const MARGIN = 8;
 const SUB_WIDTH = 232;
@@ -77,6 +78,8 @@ export function ContextMenu() {
       if (e.key !== "Escape") return;
       e.stopPropagation();
       e.preventDefault();
+      // Mantener Esc cierra el menú y nada más: sus repeticiones no bajan al lienzo.
+      claimPress(e);
       // Con un submenú abierto, Esc solo lo cierra y devuelve el foco a su opción.
       const open = subRef.current;
       if (open) {

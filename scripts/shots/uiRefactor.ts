@@ -8,7 +8,7 @@ const TEXT = "ui-refactor-text";
 const KEYS = ["jav.editorPrefs", "jav.leftTab", "jav.panels.open", "jav.panels.left", "jav.panels.right", "jav.panel.layers", "jav.panel.right", "jav.lastShape"];
 const RAIL = '[role="group"][aria-label="Herramientas"]';
 const TOOL_LIST = `${RAIL} [data-jav-tool-list]`;
-const PANELS = `${RAIL} button[aria-controls="editor-panel-left editor-panel-right"]`;
+const PANELS = `header button[data-panel-toggle="both"]`;
 const SHAPES = '[aria-label="Formas"]';
 const ASSETS = '[data-jav-assets-trigger]';
 const MENU = '.jav-popover[role="menu"]';
@@ -47,11 +47,6 @@ async function visibleClick(p: Page, selector: string) {
 /** Pen ha4WG: «Modo pizarra» vive en Más acciones › Vista y edición (el carril Vista lleva Reglas). */
 const WB_CATEGORY = 'button[aria-label="Vista y edición"]';
 const WB_ACTION = '[data-jav-menu-action="whiteboard"]';
-async function enterWhiteboardByPointer(p: Page) {
-  await visibleClick(p, "[data-jav-more-trigger]");
-  await visibleClick(p, WB_CATEGORY);
-  await visibleClick(p, WB_ACTION);
-}
 async function enterWhiteboardByKeyboard(p: Page) {
   for (const selector of ["[data-jav-more-trigger]", WB_CATEGORY, WB_ACTION]) {
     await focus(p, selector);
@@ -172,97 +167,38 @@ export function statesUiRefactor(ctx: S8Ctx): Record<string, S8State> {
         await p.tab("Diseño");
       }
     }, "ui-focus-chrome"),
-    "ui-panel-controls": state("Botón conjunto en Herramientas, cierre individual, foco, persistencia y atajo global", async (p, name) => {
+    "ui-panel-controls": state("Un solo botón en la cabecera abre y cierra ambos paneles; foco, persistencia y atajo global", async (p, name) => {
       const before = JSON.stringify(await documentState());
       const shown = (side: string) => p.eval<boolean>(`!document.getElementById('editor-panel-${side}').hidden`);
-      const clickPanel = async (side: string, open: boolean) => {
-        await visibleClick(p, `${open ? "main" : `#editor-panel-${side}`} button[aria-label="${open ? "Mostrar" : "Ocultar"} panel ${side === "left" ? "izquierdo" : "derecho"}"]`);
-        expect(name, await shown(side) === open, `${side}: visibilidad ${open}`);
-        expect(name, await p.eval<boolean>(`document.activeElement?.dataset.panelToggle === '${side}' && document.activeElement.getClientRects().length > 0`), `${side}: foco vuelve al acceso visible`);
-      };
-      const checkAlignment = async (compact: boolean) => {
-        const aligned = await p.eval<boolean>(`(() => {
-          const rect = selector => document.querySelector(selector).getBoundingClientRect();
-          const tools = document.querySelector('[data-jav-tool-list]');
-          const panel = rect('main [data-panel-toggle="left"]'), rail = rect('.jav-tool-rail');
-          const view = rect('main [role="group"][aria-label="Vista"]'), zoom = rect('main [role="group"][aria-label="Zoom"]');
-          const center = r => r.left + r.width / 2;
-          return [panel, view].every(r => Math.abs(center(r) - center(rail)) < 0.5)
-            && panel.bottom < rail.top && rail.bottom < view.top && tools.scrollHeight <= tools.clientHeight + 1
-            && (${compact} ? zoom.left > view.right : zoom.left === rail.left && zoom.top > view.bottom);
-        })()`);
-        expect(name, aligned, "reapertura, herramientas y vista en el mismo eje sin solapar el zoom");
-      };
+      const both = async (open: boolean) => (await shown("left")) === open && (await shown("right")) === open;
       await shotAs(p, `${name}-headers`);
-      const toggleBoth = async (action: "Ocultar" | "Mostrar") => {
-        const selector = `${PANELS}[aria-label="${action} paneles"]`;
-        expect(name, await p.hover(selector), `${action} paneles está en Herramientas`);
-        await until(p, `document.querySelector('[role="tooltip"] span')?.textContent === '${action} ambos paneles' && document.querySelector('[role="tooltip"] kbd')?.textContent.endsWith('\\\\')`, "la ayuda del botón y su atajo");
-        await shotAs(p, `${name}-${action.toLowerCase()}`);
-        await visibleClick(p, selector);
-      };
-      await toggleBoth("Ocultar");
-      expect(name, !(await shown("left")) && !(await shown("right")), "el botón de Herramientas oculta ambos paneles");
-      await toggleBoth("Mostrar");
-      expect(name, await shown("left") && await shown("right"), "el mismo botón vuelve a abrir ambos paneles");
-      await clickPanel("right", false);
-      expect(name, await shown("left"), "cerrar inspector conserva Capas");
-      await p.reload();
-      expect(name, !(await shown("right")) && await shown("left"), "recargar conserva cierre individual");
-      await shotAs(p, `${name}-right-hidden`);
-      await clickPanel("left", false);
-      await checkAlignment(false);
+      expect(name, await p.eval<number>(`document.querySelectorAll('[data-panel-toggle]').length`) === 1, "un único acceso a los paneles");
+      await visibleClick(p, `${PANELS}[aria-label="Ocultar paneles"]`);
+      expect(name, await both(false), "el botón de la cabecera oculta ambos paneles");
       await shotAs(p, `${name}-both-hidden`);
-      await visibleClick(p, "[data-jav-rulers-toggle]");
-      await checkAlignment(false);
-      await visibleClick(p, "[data-jav-rulers-toggle]");
-      await clickPanel("right", true);
-      expect(name, !(await shown("left")), "reabrir inspector no abre Capas");
-      await p.tab("Variables");
-      expect(name, !(await shown("left")), "cambiar pestaña no abre Capas");
-      await clickPanel("left", true);
-      await p.tab("Diseño");
+      await p.reload();
+      expect(name, await both(false), "recargar conserva los paneles cerrados");
+      await visibleClick(p, `${PANELS}[aria-label="Mostrar paneles"]`);
+      expect(name, await both(true), "el mismo botón vuelve a abrir ambos paneles");
       await p.eval("document.activeElement?.blur()");
       await p.keyMod("\\", "Backslash", 220, 4);
-      expect(name, !(await shown("left")) && !(await shown("right")), "atajo oculta ambos");
+      expect(name, await both(false), "atajo oculta ambos");
       await p.keyMod("\\", "Backslash", 220, 4);
-      expect(name, await shown("left") && await shown("right"), "atajo restaura ambos");
-      await p.viewport(960, 600);
-      await p.eval("localStorage.setItem('jav.panel.right','320');localStorage.setItem('jav.panel.layers','200')");
-      await p.reload();
-      await shotAs(p, `${name}-compact-dark`);
-      await clickPanel("left", false);
-      await checkAlignment(true);
-      await shotAs(p, `${name}-compact-left-hidden`);
+      expect(name, await both(true), "atajo restaura ambos");
       await focus(p, PANELS);
       await activateFocusedButton(p);
-      expect(name, !(await shown("left")) && !(await shown("right")), "Enter oculta el único panel abierto");
+      expect(name, await both(false), "Enter oculta ambos y el botón conserva el foco");
       await activateFocusedButton(p);
-      expect(name, await shown("left") && await shown("right"), "el botón mantiene el foco y Enter restaura ambos");
-      await clickPanel("left", false);
-      await visibleClick(p, "[data-jav-rulers-toggle]");
-      await checkAlignment(true);
-      await visibleClick(p, "[data-jav-rulers-toggle]");
-      await clickPanel("left", true);
-      await clickPanel("right", false);
-      // Reabrir por teclado desde el acceso que recibió el foco al cerrar.
-      await activateFocusedButton(p);
-      expect(name, await shown("right"), "Enter reabre el inspector");
-      await p.eval("document.body.dataset.javTheme='light';document.documentElement.dataset.theme='light'");
-      await shotAs(p, `${name}-compact-light`);
-      await clickPanel("left", false);
-      await enterWhiteboardByPointer(p);
-      expect(name, !(await shown("left")) && !(await shown("right")), "pizarra suspende la vista");
-      await clickPanel("right", true);
-      await visibleClick(p, "[data-jav-whiteboard-toggle]");
-      expect(name, !(await shown("left")) && await shown("right"), "salir de pizarra conserva la vista independiente");
-      await clickPanel("left", true);
+      expect(name, await both(true), "Enter restaura ambos");
+      await p.viewport(960, 600);
+      await p.reload();
+      await shotAs(p, `${name}-compact-dark`);
       expect(name, JSON.stringify(await documentState()) === before && (await ctx.takeOps(p)).length === 0, "paneles no mutan el documento");
     }, "ui-panel-controls"),
     "ui-refactor-shell": state("Shell 1512×896 y 960×600; pestañas por flechas/Home/End y paneles semánticos", async (p, name) => {
       const before = JSON.stringify(await documentState());
       await shotAs(p, `${name}-wide`);
-      for (const [prefix, first, last, second] of [["left", "layers", "slides", "libraries"], ["inspector", "design", "dev", "variables"]]) {
+      for (const [prefix, first, last, second] of [["left", "layers", "slides", "libraries"], ["inspector", "design", "code", "variables"]]) {
         await focus(p, `#${prefix}-tab-${first}`);
         await p.key("ArrowRight", "ArrowRight", 39);
         expect(name, await focusedSelected(p, `${prefix}-tab-${second}`), `${prefix}: flecha activa la pestaña y mueve foco`);

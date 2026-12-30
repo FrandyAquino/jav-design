@@ -41,6 +41,7 @@ import { copyTailwind } from "../code/copyTailwind.ts";
 import { useEditor } from "../../state/store.ts";
 import { presentFrame } from "../../state/presentation.ts";
 import { startLiveFrame } from "../../state/canvasLive.ts";
+import { reproduceWebFrame } from "../../state/webFrame.ts";
 import { unlockedPath } from "../../lib/doc.ts";
 import { idPath, nodeEl } from "../../lib/dom.ts";
 import { openLibrarySourceOfSelection } from "../../state/libraries.ts";
@@ -121,6 +122,10 @@ const RUN: Record<MenuAction, () => void> = {
   liveFrame: () => {
     const id = selectedOne();
     if (id) startLiveFrame(id);
+  },
+  webLayers: () => {
+    const id = selectedOne();
+    if (id) reproduceWebFrame(id);
   },
   fit: () => useEditor.getState().requestFit(),
   togglePanels: () => useEditor.getState().togglePanels(),

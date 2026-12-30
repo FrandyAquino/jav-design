@@ -61,7 +61,7 @@ const SAMPLE_THREADS: [string, number][] = [
 const SOCKET_HOOK = `(()=>{const Native=window.WebSocket;window.WebSocket=class extends Native{constructor(...a){super(...a);if(String(a[0]).endsWith('/ws'))window.__flowSocket=this;}};})()`;
 
 async function openSidePanels(p: S8Page) {
-  await p.eval(`(() => { for (const side of ["left", "right"]) [...document.querySelectorAll('[data-panel-toggle="' + side + '"]')].find((b) => b.getAttribute("aria-expanded") === "false" && b.getClientRects().length)?.click(); })()`);
+  await p.eval(`(() => { [...document.querySelectorAll('[data-panel-toggle]')].find((b) => b.getAttribute("aria-expanded") === "false" && b.getClientRects().length)?.click(); })()`);
   await p.wait(300);
 }
 

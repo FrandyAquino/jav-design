@@ -9,12 +9,12 @@ import { showError } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { ColorInput, NumberInput, Segmented, SelectInput, useDraft } from "../../ui/fields.tsx";
 import { Popover } from "../../ui/Popover.tsx";
-import { GradientEditor } from "./GradientEditor.tsx";
-import { TextureBody } from "./TextureBody.tsx";
 import { parseCssGradient } from "./gradientModel.ts";
 import { BLEND_OPTIONS, convertPaint, DEFAULT_PAINT_COLOR, FIT_OPTIONS, IMAGE_ERRORS, imageError, imageMime, PAINT_TYPE_LABELS, type PaintType } from "./paintModel.ts";
 
-/** Se descarga al abrir el primer sombreador: sus doce muestras no pesan en el arranque. */
+/** Se descargan al abrir la primera capa de su tipo: no pesan en el arranque. */
+const GradientEditor = lazy(() => import("./GradientEditor.tsx").then((m) => ({ default: m.GradientEditor })));
+const TextureBody = lazy(() => import("./TextureBody.tsx").then((m) => ({ default: m.TextureBody })));
 const ShaderBody = lazy(() => import("./ShaderBody.tsx"));
 
 export type PaintChange = (p: Paint, opts?: { preview?: boolean }) => void;
@@ -137,11 +137,11 @@ function PaintBody({ paint, modes, onChange, otherImages }: { paint: Paint | nul
             }}
           />
         ) : paint?.type === "texture" ? (
-          <TextureBody paint={paint} modes={modes} onChange={onChange} />
+          <Suspense fallback={<div className="h-40" aria-busy="true" />}><TextureBody paint={paint} modes={modes} onChange={onChange} /></Suspense>
         ) : paint?.type === "shader" ? (
           <Suspense fallback={<div className="h-72" aria-busy="true" />}><ShaderBody paint={paint} onChange={onChange} /></Suspense>
         ) : paint ? (
-          <GradientEditor paint={paint as GradientPaint} modes={modes} onChange={(p, opts) => onChange(p, opts)} />
+          <Suspense fallback={<div className="h-40" aria-busy="true" />}><GradientEditor paint={paint as GradientPaint} modes={modes} onChange={(p, opts) => onChange(p, opts)} /></Suspense>
         ) : null}
         {paint && !(paint.type === "solid" && solidIsCss(doc, paint.color, modes)) && !(pendingImage && paint.type !== "image") && (
           <NumberInput

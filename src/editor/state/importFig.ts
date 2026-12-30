@@ -1,6 +1,6 @@
 import { FIG_ERRORS, FIG_LIMITS, sniffFig } from "../../core/figma/figArchive.ts";
 import { isFigmaClipboardHtml } from "../../core/figma/figClipboard.ts";
-import { FIG_CONVERT_ERRORS, FIG_CONVERT_LIMITS } from "../../core/figma/figConvert.ts";
+import { FIG_CONVERT_ERRORS, FIG_CONVERT_LIMITS } from "../../core/figma/figConvertLimits.ts";
 import { newId } from "../../core/model/id.ts";
 import type { NodeInput } from "../../core/model/schema.ts";
 import { collectIds } from "../../core/model/tree.ts";

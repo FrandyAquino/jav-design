@@ -6,7 +6,6 @@
 import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
 import { chmod, lstat, mkdir, open, rename, unlink } from "node:fs/promises";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import {
   LOCAL_URL_MAX,
@@ -18,6 +17,7 @@ import {
   type AssetSettingsView,
 } from "../../core/assets/settings.ts";
 import { type AssetConfig, localOriginOf, readAssetConfig } from "./providers.ts";
+import { channelDirs } from "../channelHome.ts";
 
 export const ASSET_SETTINGS_FILE = "assets.json";
 export const SETTINGS_SAVE_FAILED = "No se pudieron guardar los ajustes en este equipo. Revisa los permisos de la carpeta privada de Jav.";
@@ -42,8 +42,9 @@ export class AssetSettingsError extends Error {
   }
 }
 
+/** `JAV_PRIVATE_DIR` (absoluta) o la carpeta privada del canal del paquete (`channelHome.ts`). */
 export function privateDirOf(env: Record<string, string | undefined>): string {
-  return env.JAV_PRIVATE_DIR?.trim() || join(homedir(), ".jav-design", "private");
+  return channelDirs(env).privateDir;
 }
 
 export function assetEnvSnapshot(env: Record<string, string | undefined>): Record<string, string | undefined> {

@@ -1,5 +1,6 @@
 import "@fontsource-variable/inter";
 import "./styles.css";
+import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./app/App.tsx";
@@ -16,7 +17,10 @@ connect();
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <ErrorBoundary part="el editor" className="fixed inset-0 bg-canvas">
-      <App />
+      {/* Proveedor único de atajos (TanStack Hotkeys); los ámbitos se anidan dentro (`app/EditorHotkeys.tsx`, Inicio). */}
+      <HotkeysProvider>
+        <App />
+      </HotkeysProvider>
     </ErrorBoundary>
   </StrictMode>,
 );

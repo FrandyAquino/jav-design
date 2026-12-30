@@ -3,7 +3,7 @@ import { freehandNode, type DrawingPoint } from '../../../core/model/freehand.ts
 import { useDrawing } from '../../state/drawing.ts';
 import { useEditor } from '../../state/store.ts';
 import { sendConfirmedOps } from '../../services/net.ts';
-import { hasForegroundLayer, isEditableTarget } from '../../lib/keyboardScope.ts';
+import { useModeHotkeys } from '../../state/modeHotkeys.ts';
 
 export default function DrawingOverlay() {
   const mode = useDrawing(s => s.mode), draft = useDrawing(s => s.draft), camera = useEditor(s => s.camera);
@@ -13,15 +13,8 @@ export default function DrawingOverlay() {
   const clear = () => { points.current = []; active.current = null; setPreview(''); };
   useEffect(() => { clear(); }, [docId, page, mode]);
 
-  useEffect(() => {
-    const cancel = (e: KeyboardEvent) => {
-      // Los diálogos conservan sus propios niveles de Escape, incluso con el lienzo montado detrás.
-      if (hasForegroundLayer() || (active.current === null && isEditableTarget(e.target))) return;
-      if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); clear(); useDrawing.getState().setMode(null); }
-    };
-    window.addEventListener('keydown', cancel, true);
-    return () => window.removeEventListener('keydown', cancel, true);
-  }, []);
+  // Escape termina el dibujo (`gesture.cancel`): antes que el Escape del editor y después de un aviso o un menú.
+  useModeHotkeys('gesture', { 'gesture.cancel': () => { clear(); useDrawing.getState().setMode(null); } });
   const sameTarget = draft?.docId === docId && draft.page === page;
   const persist = async () => {
     const current = useDrawing.getState().draft;

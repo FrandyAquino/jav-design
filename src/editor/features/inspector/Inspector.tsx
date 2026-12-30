@@ -5,6 +5,7 @@ const ResponsiveSection = lazy(()=>import("../responsive/ResponsiveSection.tsx")
 const CodeLayerSection = lazy(() => import("../codeLayers/CodeLayerSection.tsx"));
 import { isVariantSet } from "../../../core/model/componentVariants.ts";
 import { Boxes, Check, Circle, Component, Copy, Crop, Diamond, Group, Hash, Image as ImageIcon, Pentagon, Smile, Spline, Square, Star, Table2, Type, type LucideIcon } from "lucide-react";
+const ImportReceiptSection = lazy(() => import("../import/ImportReceiptSection.tsx"));
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { findResolvedInEditor, locateInEditor } from "../../lib/documentLookup.ts";
 import { modesAt } from "../../../core/render/theme.ts";
@@ -39,7 +40,6 @@ import { PositionSection } from "./PositionSection.tsx";
 import { SlotSection } from "./SlotSection.tsx";
 import { StrokeSection } from "./StrokeSection.tsx";
 import { ThemeSection } from "./ThemeSection.tsx";
-import { VariablesPanel } from "./VariablesPanel.tsx";
 import { VectorSection } from "./VectorSection.tsx";
 import { isShape } from "./vectorModel.ts";
 import { ComponentPropsSection } from "./ComponentPropsSection.tsx";
@@ -50,8 +50,8 @@ import { VariantsSection } from "./VariantsSection.tsx";
 import { ColorInput, Section, Segmented, Switch, TextInput } from "../../ui/fields.tsx";
 import { Tabs, TabsList, TabsTrigger } from "../../ui/arc/tabs/tabs.tsx";
 import panelStyles from "../layers/EditorPanels.module.css";
-import { PanelToggle } from "../../ui/PanelToggle.tsx";
 import { useChatLayout } from "../../state/chatLayout.ts";
+import { receiptRootOf } from "../../../core/model/importReceiptTree.ts";
 
 // Diferida: la sección «Texto» arrastra el catálogo de Google Fonts (~70 KB), que el chunk principal no carga.
 const AgentChat = lazy(() => import("../agent/AgentChat.tsx").then((m) => ({ default: m.AgentChat })));
@@ -62,6 +62,9 @@ const TextSection = lazy(() => import("./TextSection.tsx"));
 const CodePanel = lazy(() => import("../code/CodePanel.tsx"));
 const PathTextSection = lazy(() => import("../drawing/PathTextSection.tsx"));
 const DataSection = lazy(() => import("../data/DataSection.tsx"));
+const SemanticsSection = lazy(() => import("./SemanticsSection.tsx"));
+// Pestaña propia: su tabla, menús de modos y celdas no pesan en el arranque.
+const VariablesPanel = lazy(() => import("./VariablesPanel.tsx").then((m) => ({ default: m.VariablesPanel })));
 const DevPanel = lazy(() => import('../handoff/DevPanel.tsx'));
 
 export function Inspector() {
@@ -85,15 +88,16 @@ export function Inspector() {
     { id: "design", label: "Diseño" },
     { id: "variables", label: "Variables" },
     { id: "agent", label: "Agente" },
+    // «Código» reúne la exportación y el handoff (Dev) con un selector interno: cinco pestañas no cabían sin apretarse.
     { id: "code", label: "Código" },
-    { id: "dev", label: "Dev" },
   ];
+  const shownTab: InspectorTab = tab === "dev" ? "code" : tab;
   return (
     // Cerrado se oculta sin desmontar: el chat conserva el borrador y el scroll.
     <aside ref={aside} id="editor-panel-right" hidden={!shown} data-chat-wide={wide || undefined} aria-label="Panel derecho" style={wide ? undefined : { width: panel.width }} className={`jav-panel ${panelStyles.panel} ${panelStyles.right}`}>
       {!wide && <ResizeHandle panel={panel} edge="left" label="Ancho del panel derecho" />}
       <div className={`jav-sheet ${panelStyles.sheetRight}`}>
-      <Tabs value={tab} onValueChange={(value) => { if (tabs.some(item => item.id === value)) setTab(value as InspectorTab); }} className={panelStyles.tabsRoot}>
+      <Tabs value={shownTab} onValueChange={(value) => { if (value !== shownTab && tabs.some(item => item.id === value)) setTab(value as InspectorTab); }} className={panelStyles.tabsRoot}>
       <div className={panelStyles.tabsHeader}>
       <TabsList aria-label="Panel">
         {tabs.map((t) => (
@@ -108,7 +112,6 @@ export function Inspector() {
           </TabsTrigger>
         ))}
       </TabsList>
-      <PanelToggle side="right" />
       </div>
       {tabs.map((item) => (
         <div
@@ -116,10 +119,10 @@ export function Inspector() {
           id={`inspector-panel-${item.id}`}
           role="tabpanel"
           aria-labelledby={`inspector-tab-${item.id}`}
-          hidden={tab !== item.id}
+          hidden={shownTab !== item.id}
           className={panelStyles.content}
         >
-          {tab === item.id && (
+          {shownTab === item.id && (
             item.id === "design" ? (
               <div className="jav-inspector-scroll min-h-0 flex-1 overflow-y-auto">
                 <ErrorBoundary part="el panel de diseño" className="h-full"><DesignTab /></ErrorBoundary>
@@ -127,14 +130,21 @@ export function Inspector() {
             ) : item.id === "variables" ? (
               // Sin scroll aquí: Variables fija cabecera y pie, y solo desplaza la lista.
               <div className="flex min-h-0 flex-1 flex-col">
-                <VariablesPanel />
+                <ErrorBoundary part="el panel de variables" className="h-full"><Suspense fallback={null}><VariablesPanel /></Suspense></ErrorBoundary>
+              </div>
+            ) : item.id === "code" ? (
+              <div className="flex min-h-0 flex-1 flex-col">
+                <CodeViewSwitch dev={tab === "dev"} onChange={(dev) => setTab(dev ? "dev" : "code")} />
+                <div id="inspector-code-view" role="tabpanel" aria-labelledby={tab === "dev" ? "inspector-tab-dev" : "inspector-subtab-code"} className="min-h-0 flex-1">
+                  <ErrorBoundary part={tab === "dev" ? "el panel Dev" : "el panel de código"} className="h-full">
+                    <Suspense fallback={null}>{tab === "dev" ? <DevPanel /> : <CodePanel />}</Suspense>
+                  </ErrorBoundary>
+                </div>
               </div>
             ) : (
               <div className="min-h-0 flex-1">
-                <ErrorBoundary part={item.id === "agent" ? "el chat" : item.id === "dev" ? "el panel Dev" : "el panel de código"} className="h-full">
-                  <Suspense fallback={null}>
-                    {item.id === "dev" ? <DevPanel /> : item.id === "agent" ? <AgentChat /> : <CodePanel />}
-                  </Suspense>
+                <ErrorBoundary part="el chat" className="h-full">
+                  <Suspense fallback={null}><AgentChat /></Suspense>
                 </ErrorBoundary>
               </div>
             )
@@ -278,6 +288,9 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
   // Vectores (spec 020 · D13): sección propia y pintura como una forma.
   const vector = isShape(node.type);
   const themable = isFrame || isGroup || source?.type === "instance";
+  // U10: el recibo solo se carga si la capa está en un frame importado con recibo.
+  const semanticIds = useMemo(() => [id], [id]);
+  const hasReceipt = useMemo(() => !insideInstance && receiptRootOf(doc, id) !== null, [doc, id, insideInstance]);
 
   if (responsivePreview?.docId===docId && responsiveRoot(doc,id)?.id===responsivePreview.rootId) return <Suspense fallback={null}><ResponsiveSection id={id}/></Suspense>;
   return (
@@ -364,6 +377,7 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
       {painted && <FillSection id={id} node={node} modes={modes} />}
       {painted && <StrokeSection id={id} node={node} modes={modes} />}
       {!isGroup && <EffectsSection id={id} node={node} modes={modes} />}
+      <Suspense fallback={null}><SemanticsSection ids={semanticIds} /></Suspense>
       {source && !insideInstance && <ExportSection id={id} node={source} />}
       <PropBindingSection id={id} />
 
@@ -394,6 +408,7 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
           <Suspense fallback={null}><PrototypeSection id={id} /></Suspense>
         </Section>
       )}
+      {hasReceipt && <Suspense fallback={null}><ImportReceiptSection id={id} /></Suspense>}
       <Suspense fallback={null}><ResponsiveSection id={id}/></Suspense>
       {!node.chart && <Suspense fallback={null}><CodeLayerSection id={id}/></Suspense>}
     </div>
@@ -427,5 +442,27 @@ function CopyIdButton({ id }: { id: string }) {
       <span className="min-w-0 truncate">{copied ? "Copiado" : id}</span>
       {copied ? <Check size={11} aria-hidden className="shrink-0" /> : <Copy size={11} aria-hidden className="shrink-0" />}
     </button>
+  );
+}
+
+/** Selector interno de «Código»: exportar código o el panel Dev (handoff, medidas, requisitos). */
+function CodeViewSwitch({ dev, onChange }: { dev: boolean; onChange: (dev: boolean) => void }) {
+  const items = [{ id: "inspector-subtab-code", label: "Código", value: false }, { id: "inspector-tab-dev", label: "Dev", value: true }] as const;
+  return (
+    <div role="tablist" aria-label="Vista de código" className="mx-3 mt-2 flex shrink-0 gap-0.5 rounded-lg bg-field p-0.5"
+      onKeyDown={(e) => {
+        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+        e.preventDefault();
+        onChange(!dev);
+        requestAnimationFrame(() => document.getElementById(dev ? "inspector-subtab-code" : "inspector-tab-dev")?.focus());
+      }}>
+      {items.map((item) => (
+        <button key={item.id} id={item.id} type="button" role="tab" aria-selected={dev === item.value} aria-controls="inspector-code-view" tabIndex={dev === item.value ? 0 : -1}
+          onClick={() => onChange(item.value)}
+          className="h-7 flex-1 rounded-md text-[12px] font-medium text-muted transition-colors duration-150 hover:text-fg aria-selected:bg-panel-hi aria-selected:text-fg motion-reduce:transition-none">
+          {item.label}
+        </button>
+      ))}
+    </div>
   );
 }

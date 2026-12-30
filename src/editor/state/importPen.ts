@@ -1,4 +1,3 @@
-import { isPenClipboardHtml } from "../../core/pen/penClipboard.ts";
 import { checkPenTree } from "../../core/pen/penLimits.ts";
 import type { NodeInput } from "../../core/model/schema.ts";
 import { convertPenPasteInWorker } from "../services/figClient.ts";
@@ -6,6 +5,7 @@ import { sendPenEdit, showError } from "../services/net.ts";
 import { penReasonOf, runPenPasteJob, type PenPasteJob, type PenPasteResult } from "../services/penPaste.ts";
 import { assignPasteIds, pasteFigma, pasteToast, type PasteSource } from "./importFig.ts";
 import { penDirFromFiles, penImagesSummary, planPenImageUpdates, readPenImageFolder, type PenDirHandle, type PenFolderResult } from "./penImages.ts";
+import { pastedPenHtml } from "./penClipboardHtml.ts";
 import { useEditor } from "./store.ts";
 import { pushToast } from "./toasts.ts";
 
@@ -60,11 +60,7 @@ function waitForRoot(docId: string, pageId: string, id: string): Promise<void> {
   });
 }
 
-/** `text/html` del portapapeles si trae el atributo de Pen (no decodifica nada), o null. */
-export function pastedPenHtml(data: { getData(type: string): string }): string | null {
-  const html = data.getData("text/html");
-  return html && isPenClipboardHtml(html) ? html : null;
-}
+export { pastedPenHtml };
 
 /** Conversión en el hilo actual (pruebas y herramientas). El editor usa el worker (`convertPenPasteInWorker`). */
 export async function convertPenPaste(html: string, at: { x: number; y: number }, images?: PenPasteJob["images"]): Promise<PenPasteResult> {

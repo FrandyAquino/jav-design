@@ -18,7 +18,7 @@ import type { AccessPolicy } from "./access.ts";
 import { createAttachmentsHandler, isAttachmentRoute } from "./attachments.ts";
 import { createExportHandler } from "./exports.ts";
 import { createDocumentDownloadHandler, DOCUMENT_DOWNLOAD_PATH } from "./documentDownload.ts";
-import { DESIGN_ABORT, DESIGN_CLI } from "../api/designContext.ts";
+import { DESIGN_ABORT, DESIGN_CLI, DESIGN_CONSUMER } from "../api/designContext.ts";
 import { DELIVERY_CALL, DELIVERY_TURN_HEADER, isDeliveryMethod } from "../api/deliveryCall.ts";
 import { createFontsHandler, isFontRoute } from "./fonts.ts";
 import { createModelsHandler, isModelRoute, type ModelStore } from "./models.ts";
@@ -93,7 +93,7 @@ export function createHttpHandler({ access, rpc, store, attachments, fonts, mode
         typeof turn === "string" && turn.length === 36 ? turn : undefined;
       const input = method === "getHomePreview" ? { ...params, [HOME_PREVIEW_EDITOR]: true, [HOME_PREVIEW_ABORT]: controller.signal }
         : homeIndexMethod ? { ...params, [HOME_SUMMARY_EDITOR]: true, [HOME_SEARCH_ABORT]: controller.signal }
-        : method === "getDesignContext" ? { ...params, [DESIGN_ABORT]: controller.signal, [DESIGN_CLI]: managed?.localCli === true }
+        : method === "getDesignContext" ? { ...params, [DESIGN_ABORT]: controller.signal, [DESIGN_CLI]: managed?.localCli === true, ...(managed && { [DESIGN_CONSUMER]: managed.route }) }
         : (method === "exportPresentation" || method === "exportMotion") ? { ...params, [PPTX_ABORT]: controller.signal }
         : (method === "runCode" || method === "codeSession") ? { ...params, [CODE_ABORT]: controller.signal }
         : method === "previewDesign" ? { ...params, [PROPOSAL_PREVIEW_ABORT]: controller.signal }

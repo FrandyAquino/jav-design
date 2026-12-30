@@ -78,6 +78,12 @@ function Preview({ node }: { node: JavNode }) {
   );
 }
 
+/** Tamaño declarado para la etiqueta; «auto» si depende del contenido o del padre. */
+export function sizeLabel(node: JavNode): string {
+  const dim = (v: unknown) => (typeof v === "number" ? String(Math.round(v)) : "auto");
+  return `${dim(node.width)}×${dim(node.height)}`;
+}
+
 function itemOf(node: JavNode): LibraryItem {
   return { kind: "component", ref: node.id, name: node.name ?? node.id };
 }
@@ -100,7 +106,7 @@ function EmptyState({ disabled, hasJav, pending, onAddJav }: { disabled: boolean
   );
 }
 
-export function ComponentGrid({ items, total, disabled, hasJav, searching, pending, onAddJav, scrollRef }: { items: JavNode[]; total: number; disabled: boolean; hasJav: boolean; searching: boolean; pending: boolean; onAddJav: () => void; scrollRef: RefObject<HTMLDivElement | null> }) {
+export function ComponentGrid({ items, total, disabled, hasJav, searching, pending, onAddJav, scrollRef, label = "Componentes", categoryOf, describedBy, onActive }: { items: JavNode[]; total: number; disabled: boolean; hasJav: boolean; searching: boolean; pending: boolean; onAddJav: () => void; scrollRef: RefObject<HTMLDivElement | null>; label?: string; categoryOf?: (id: string) => string | undefined; describedBy?: string; onActive?: (ref: string | null) => void }) {
   const gridRef = useRef<HTMLDivElement>(null);
   const observe = useMemo(() => previewWindow(scrollRef), [scrollRef]);
   const [active, setActive] = useState(0);
@@ -157,19 +163,29 @@ export function ComponentGrid({ items, total, disabled, hasJav, searching, pendi
   };
 
   return (
-    <div ref={gridRef} role="listbox" data-jav-inline-list="" aria-label="Componentes" className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-2 px-3 pt-1">
+    <div ref={gridRef} role="listbox" data-jav-inline-list="" aria-label={label} className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-2 px-3 pt-1">
       {items.map((node, i) => {
         const name = node.name ?? node.id;
+        const category = categoryOf?.(node.id);
+        const size = sizeLabel(node);
         return (
           <div
             key={node.id}
             role="option"
-            aria-label={`Insertar «${name}»`}
+            aria-selected={i === current}
+            aria-label={`Insertar «${name}»${category ? ` · ${category}` : ""} · ${size}`}
+            aria-describedby={describedBy}
             aria-disabled={disabled || undefined}
-            title={disabled ? OFFLINE_TITLE : name}
+            title={disabled ? OFFLINE_TITLE : `${name} · ${size}`}
             tabIndex={i === current ? 0 : -1}
             draggable={!disabled}
-            onFocus={() => setActive(i)}
+            onFocus={() => {
+              setActive(i);
+              onActive?.(node.id);
+            }}
+            onBlur={() => onActive?.(null)}
+            onMouseEnter={() => onActive?.(node.id)}
+            onMouseLeave={() => onActive?.(null)}
             onClick={() => insert(node)}
             onKeyDown={(e) => onKeyDown(e, i)}
             onDragStart={(e) => {
@@ -182,9 +198,12 @@ export function ComponentGrid({ items, total, disabled, hasJav, searching, pendi
             }`}
           >
             <Thumb node={node} observe={observe} />
-            <div className="flex min-w-0 items-center gap-1.5 border-t border-line px-2 py-1.5">
-              <Component size={12} aria-hidden className="shrink-0 text-component" />
-              <span className="min-w-0 flex-1 truncate text-[11px] text-muted">{name}</span>
+            <div className="flex min-w-0 items-start gap-1.5 border-t border-line px-2 py-1.5">
+              <Component size={12} aria-hidden className="mt-px shrink-0 text-component" />
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate text-[11px] leading-[14px] text-muted">{name}</span>
+                <span aria-hidden className="truncate text-[10px] leading-[13px] text-[var(--shell-muted)] tabular-nums">{size}</span>
+              </span>
             </div>
           </div>
         );

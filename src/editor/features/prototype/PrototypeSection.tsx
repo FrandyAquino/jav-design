@@ -1,5 +1,5 @@
 import { locate } from "../../../core/model/tree.ts";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { prototypeFrames, prototypeSource, type PrototypeLink } from "../../../core/model/prototype.ts";
 import { useEditor } from "../../state/store.ts";
 import { showError, updateNode } from "../../services/net.ts";
@@ -8,6 +8,8 @@ import surface from "../../ui/toolSurface.module.css";
 import { panelField } from "../../ui/panelControls.ts";
 import { playPrototype } from "./launcher.tsx";
 import { downloadPrototype } from "./download.ts";
+
+const PrototypeOverview = lazy(() => import("./PrototypeOverview.tsx"));
 
 export default function PrototypeSection({ id }: { id: string }) {
   const docId = useEditor((s) => s.docId);
@@ -52,5 +54,6 @@ function PrototypeNodeSection({ id }: { id: string }) {
         <div className="flex gap-2"><button data-primary="" disabled={draft.trigger === "afterDelay" && (!Number.isInteger(draft.delayMs) || draft.delayMs! < 100 || draft.delayMs! > 60000) || draft.action !== "back" && !frames.some((n) => n.id === draft.targetId)} onClick={() => write(editing === null ? [...links, draft] : links.map((l, i) => i === editing ? draft : l), baseline!)}>Guardar enlace</button><button onClick={() => setDraft(null)}>Cancelar</button></div>
       </div>}
     </>}
+    <Suspense fallback={<p className="text-xs text-muted">Cargando el flujo…</p>}><PrototypeOverview /></Suspense>
   </div>;
 }

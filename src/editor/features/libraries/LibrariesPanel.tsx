@@ -1,8 +1,12 @@
 import { ArrowRight, ChevronDown, Library, Search, X } from "lucide-react";
+import { flushSync } from "react-dom";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 import { KITS } from "../../../core/library/kits.ts";
 import { kitMatcher, matchesQuery } from "../../../core/library/catalog.ts";
-import { components } from "../../../core/model/tree.ts";
+import { categorizeComponents, discoveryResults, presentCategories } from "../../../core/library/componentDiscovery.ts";
+import { describeInsertion, previewClickTarget } from "../../../core/library/catalogLayout.ts";
+import { CategoryFilter, ALL_CATEGORIES } from "./CategoryFilter.tsx";
+import { liveRecent, loadRecent, pruneRecent } from "./recentComponents.ts";
 import { useEditor } from "../../state/store.ts";
 import { importKit } from "../../services/net.ts";
 import { worldEl } from "../../lib/dom.ts";
@@ -123,8 +127,37 @@ export function LibrariesPanel() {
     }
   };
 
-  const allComponents = useMemo(() => (doc ? components(doc) : []), [doc]);
-  const foundComponents = useMemo(() => allComponents.filter((c) => matchesQuery(c.name ?? c.id, q)), [allComponents, q]);
+  const docId = useEditor((s) => s.docId);
+  const selection = useEditor((s) => s.selection);
+  const categorized = useMemo(() => (doc ? categorizeComponents(doc) : []), [doc]);
+  const allComponents = useMemo(() => categorized.map((c) => c.node), [categorized]);
+  const categoryById = useMemo(() => new Map(categorized.map((c) => [c.node.id, c.category.name])), [categorized]);
+  const categories = useMemo(() => presentCategories(categorized), [categorized]);
+  const [categoryPick, setCategory] = useState<string>(ALL_CATEGORIES);
+  // Una categoría que ya no existe (se borró su sección) vuelve a «Todas» sin escribir nada.
+  const category = categories.some((c) => c.id === categoryPick) ? categoryPick : ALL_CATEGORIES;
+  const showCategories = categories.length > 1 || categories.some((c) => c.id !== "sin-categoria");
+  const results = useMemo(() => discoveryResults(categorized, category, q, ALL_CATEGORIES), [categorized, category, q]);
+  const foundComponents = useMemo(() => results.shown.map((c) => c.node), [results]);
+  const recent = useMemo(() => {
+    if (!docId) return { ids: [] as string[], changed: false };
+    const byId = new Set(allComponents.map((n) => n.id));
+    return liveRecent(loadRecent(), docId, (id) => byId.has(id));
+  }, [docId, allComponents]);
+  useEffect(() => {
+    if (docId && doc && recent.changed) pruneRecent(docId, recent.ids);
+  }, [docId, doc, recent]);
+  const recentNodes = useMemo(() => {
+    const byId = new Map(allComponents.map((n) => [n.id, n]));
+    return recent.ids.map((id) => byId.get(id)!).filter(Boolean);
+  }, [recent, allComponents]);
+  // El botón desaparece al mostrar resultados: el foco pasa a «Todas», que sigue montado y anuncia la categoría.
+  const showAllCategories = () => {
+    flushSync(() => setCategory(ALL_CATEGORIES));
+    rootRef.current?.querySelector<HTMLElement>('[role="radiogroup"] [role="radio"][aria-checked="true"]')?.focus();
+  };
+  const [activeRef, setActiveRef] = useState<string | null>(null);
+  const destination = useMemo(() => (doc ? describeInsertion(previewClickTarget(doc, selection, activeRef ?? undefined)) : null), [doc, selection, activeRef]);
   const shared = useSyncExternalStore(subscribeSharedLibraries, getSharedLibraries);
   const sharedChanges = useMemo(() => !!doc && hasChanges(linkRows(doc, shared.reply?.links ?? [])), [doc, shared.reply]);
   // Destacados primero (Pen ha4WG · «Kits Section»), luego el resto en el orden del catálogo.
@@ -157,7 +190,7 @@ export function LibrariesPanel() {
     setPending(id);
     importKit(id, false);
   };
-  const nothing = !!q && foundComponents.length === 0 && foundKits.length === 0 && iconTotal === 0;
+  const nothing = !!q && results.matchesAll === 0 && foundKits.length === 0 && iconTotal === 0;
 
   const focusFirstOption = () => {
     const root = rootRef.current;
@@ -193,7 +226,7 @@ export function LibrariesPanel() {
           value={query}
           onChange={(e) => changeQuery(e.target.value)}
           onKeyDown={onSearchKey}
-          placeholder="Buscar componentes o kits"
+          placeholder="Buscar: botón, reserva, card…"
           aria-label="Buscar en librerías"
           spellCheck={false}
           className={`h-[38px] w-full min-w-0 rounded-xl border border-transparent bg-[var(--shell-ground)] pl-[35px] text-[16px] text-[var(--shell-ink)] shadow-[inset_2px_2px_4px_var(--shell-sh),inset_-2px_-2px_4px_var(--shell-hi)] outline-none transition-colors duration-150 placeholder:text-[var(--shell-faint)] focus-visible:border-focus motion-reduce:transition-none ${query ? "pr-9" : "pr-3"}`}
@@ -241,7 +274,41 @@ export function LibrariesPanel() {
                 </p>
               </div>
             ) : (
-              <ComponentGrid scrollRef={scrollRef} items={foundComponents} total={allComponents.length} disabled={disabled} hasJav={inDoc.jav === true} searching={!!q} pending={pending !== null} onAddJav={() => addKit("jav")} />
+              <div className="flex flex-col gap-2">
+                {showCategories && <CategoryFilter categories={categories} total={allComponents.length} value={category} onChange={setCategory} />}
+                {destination && (
+                  <p id="lib-destination" aria-live="polite" className="m-0 mx-3 rounded-lg bg-[var(--shell-pressed)] px-2.5 py-1.5 text-[11px] leading-[15px] text-[var(--shell-muted)]">
+                    <span className="font-medium text-[var(--shell-ink)]">Insertar en {destination.place}</span>
+                    <span className="block text-[var(--shell-ink)]">{destination.detail}</span>
+                  </p>
+                )}
+                {!q && category === ALL_CATEGORIES && recentNodes.length > 0 && (
+                  <div className="flex flex-col gap-1">
+                    <h4 className="m-0 px-3 text-[11px] font-medium text-[var(--shell-muted)]">Recientes</h4>
+                    <ComponentGrid scrollRef={scrollRef} label="Componentes recientes" items={recentNodes} total={recentNodes.length} disabled={disabled} hasJav searching={false} pending={false} onAddJav={() => {}} categoryOf={(id) => categoryById.get(id)} describedBy="lib-destination" onActive={setActiveRef} />
+                  </div>
+                )}
+                {!q && category === ALL_CATEGORIES && recentNodes.length > 0 && <h4 className="m-0 px-3 text-[11px] font-medium text-[var(--shell-muted)]">Todos</h4>}
+                {foundComponents.length === 0 && results.elsewhere > 0 ? (
+                  <div id="lib-category-empty" role="status" className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 pt-1 text-[12px] text-[var(--shell-muted)]">
+                    <span>Nada en esta categoría · {results.elsewhere} en otras</span>
+                    <button
+                      type="button"
+                      onClick={showAllCategories}
+                      onKeyDown={(e) => {
+                        // Los oyentes globales de teclado no deben quedarse con Intro/Espacio de este botón.
+                        if (e.key !== "Enter" && e.key !== " ") return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        showAllCategories();
+                      }}
+                      className="rounded-md px-1.5 py-0.5 font-medium text-[var(--shell-ink)] underline underline-offset-2 hover:bg-[var(--shell-active)]"
+                    >Ver en Todas</button>
+                  </div>
+                ) : (
+                <ComponentGrid scrollRef={scrollRef} items={foundComponents} total={allComponents.length} disabled={disabled} hasJav={inDoc.jav === true} searching={!!q || category !== ALL_CATEGORIES} pending={pending !== null} onAddJav={() => addKit("jav")} categoryOf={category === ALL_CATEGORIES ? (id) => categoryById.get(id) : undefined} describedBy="lib-destination" onActive={setActiveRef} />
+                )}
+              </div>
             )}
           </div>
         </section>

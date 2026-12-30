@@ -1,5 +1,6 @@
 import type { MenuAction } from "../canvas/contextMenuModel.ts";
 import { maskKeys } from "../../state/maskActions.ts";
+import { backKeys, frontKeys } from "../../lib/arrangeKeys.ts";
 
 export type CommandGroup =
   | "Edición"
@@ -63,10 +64,10 @@ export const MENU_META: Record<MenuAction, { group: CommandGroup; keywords: stri
   flipV: { group: "Organizar", keywords: "voltear espejo reflejar", mutates: true, need: { label: "Voltear en vertical", reason: ONE, keys: "Shift+V" } },
   rotateRight: { group: "Organizar", keywords: "rotar rotación derecha horario", mutates: true, need: { label: "Girar 90° a la derecha", reason: ONE } },
   rotateLeft: { group: "Organizar", keywords: "rotar rotación izquierda antihorario", mutates: true, need: { label: "Girar 90° a la izquierda", reason: ONE } },
-  front: { group: "Organizar", keywords: "orden capa delante arriba", mutates: true, need: { label: "Traer al frente", reason: ONE, keys: "Alt+Meta+]" } },
+  front: { group: "Organizar", keywords: "orden capa delante arriba", mutates: true, need: { label: "Traer al frente", reason: ONE, keys: frontKeys() } },
   forward: { group: "Organizar", keywords: "orden capa delante arriba", mutates: true, need: { label: "Subir una capa", reason: ONE, keys: "Meta+]" } },
   backward: { group: "Organizar", keywords: "orden capa detrás abajo", mutates: true, need: { label: "Bajar una capa", reason: ONE, keys: "Meta+[" } },
-  back: { group: "Organizar", keywords: "orden capa detrás abajo", mutates: true, need: { label: "Enviar al fondo", reason: ONE, keys: "Alt+Meta+[" } },
+  back: { group: "Organizar", keywords: "orden capa detrás abajo", mutates: true, need: { label: "Enviar al fondo", reason: ONE, keys: backKeys() } },
   toggleVisible: { group: "Organizar", keywords: "ocultar mostrar visibilidad ojo", mutates: true, need: { label: "Ocultar", reason: ONE, keys: "Shift+Meta+H" } },
   toggleLock: { group: "Organizar", keywords: "bloquear desbloquear candado", mutates: true, need: { label: "Bloquear", reason: ONE, keys: "Shift+Meta+L" } },
   editPoints: { group: "Vectores e imágenes", keywords: "vector nodos trazado", need: { label: "Editar puntos", reason: SHAPE, keys: "Enter" } },
@@ -94,6 +95,7 @@ export const MENU_META: Record<MenuAction, { group: CommandGroup; keywords: stri
   zoomSelection: { group: "Vista", keywords: "zoom encuadrar selección", need: { label: "Zoom a la selección", reason: ONE, keys: "Shift+2" } },
   presentFrame: { group: "Vista", keywords: "presentar pantalla completa frame landing desplazar", need: { label: "Pantalla completa", reason: "Selecciona un frame raíz", keys: "Meta+Enter" } },
   liveFrame: { group: "Vista", keywords: "interactuar vivo prototipo scroll hover probar", need: { label: "Interactuar con el frame", reason: "Selecciona un frame raíz", keys: "Shift+I" } },
+  webLayers: { group: "Vista", keywords: "web capas editables convertir reproducir importar frame", mutates: true, need: { label: "Convertir en capas editables", reason: "Selecciona un frame web" } },
   fit: { group: "Vista", keywords: "" },
   togglePanels: { group: "Vista", keywords: "" },
   copyPng: { group: "Exportar", keywords: "imagen portapapeles captura", need: { label: "Copiar como PNG", reason: ONE } },

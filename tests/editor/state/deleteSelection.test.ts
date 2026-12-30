@@ -5,7 +5,6 @@ import type { JavDocument } from "../../../src/core/model/types.ts";
 import { applyOps, type Op } from "../../../src/core/operations/ops.ts";
 import { connect } from "../../../src/editor/services/net.ts";
 import { deleteSelection } from "../../../src/editor/state/actions.ts";
-import { commitCanvasText } from "../../../src/editor/state/textEditing.ts";
 import { toggleBold } from "../../../src/editor/state/transformActions.ts";
 import { useResponsive } from "../../../src/editor/state/responsive.ts";
 import { useEditor } from "../../../src/editor/state/store.ts";
@@ -162,54 +161,6 @@ test("cambiar de documento antes del eco: ni aviso ni selección en el otro", ()
   echo([{ op: "insert", parent: null, node: { id: "s0", type: "frame", children: [] } }]);
   assert.deepEqual(useEditor.getState().selection, []);
   assert.equal(toasts().length, 0);
-});
-
-test("un texto que se queda vacío se borra, salvo en una nota o un componente", () => {
-  const text = (id: string) => ({ id, type: "text", text: "Hola" });
-  const doc = applyOps(blankDocument("Prueba"), [
-    { op: "insert", parent: null, node: { id: "f", type: "frame", children: [text("a")] } },
-    { op: "insert", parent: null, node: { id: "n", type: "frame", note: true, children: [text("b")] } },
-    { op: "insert", parent: null, node: { id: "c", type: "frame", reusable: true, children: [{ id: "d", type: "frame", children: [text("e")] }] } },
-  ] as Op[]).doc;
-  const sent = (id: string, value: string) => {
-    load(doc, [id]);
-    FakeSocket.last!.sent = [];
-    commitCanvasText(id, "Hola", value);
-    return sentOps().flatMap((m) => m.ops!);
-  };
-  assert.deepEqual(sent("a", "  "), [{ op: "delete", id: "a" }]);
-  for (const id of ["b", "e"]) assert.equal(sent(id, "")[0]?.op, "update", id);
-  assert.equal(sent("a", "Adiós")[0]?.op, "update");
-  assert.deepEqual(sent("a", "Hola"), []);
-});
-
-test("salir de un texto vacío que otra ventana rellenó no borra la capa", () => {
-  const doc = (text: string) => applyOps(blankDocument("Prueba"), [{ op: "insert", parent: null, node: { id: "t", type: "text", text } }] as Op[]).doc;
-  const sent = (now: string, before: string, value: string) => {
-    load(doc(now), ["t"]);
-    FakeSocket.last!.sent = [];
-    commitCanvasText("t", before, value);
-    return sentOps().flatMap((m) => m.ops!).map((op) => op.op);
-  };
-  assert.deepEqual(sent("De otra ventana", "", ""), []);
-  assert.deepEqual(sent("De otra ventana", "Hola", ""), []);
-  assert.deepEqual(sent("", "", ""), ["delete"]);
-});
-
-test("vaciar el texto de una instancia o de un slot no borra ninguna capa", () => {
-  const doc = applyOps(blankDocument("Prueba"), [
-    { op: "insert", parent: null, node: { id: "t", type: "text", text: "Hola", reusable: true } },
-    { op: "insert", parent: null, node: { id: "card", type: "frame", reusable: true, children: [{ id: "hueco", type: "frame", slot: {} }] } },
-    { op: "insert", parent: null, node: { id: "i", type: "instance", ref: "t" } },
-    { op: "insert", parent: null, node: { id: "k", type: "instance", ref: "card" } },
-    { op: "insert", parent: "k/hueco", node: { id: "s", type: "text", text: "Hola" } },
-  ] as Op[]).doc;
-  for (const id of ["i", "s"]) {
-    load(doc, [id]);
-    FakeSocket.last!.sent = [];
-    commitCanvasText(id, "Hola", "");
-    assert.deepEqual(sentOps().flatMap((m) => m.ops!).map((op) => op.op), ["update"], id);
-  }
 });
 
 test("cambiar de página: el aviso de borrado no aparece ni se queda en la otra", () => {

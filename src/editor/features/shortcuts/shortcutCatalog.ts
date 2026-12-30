@@ -1,3 +1,6 @@
+import type { KeyPlatform } from "../../../core/keyboard/types.ts";
+import { backKeys, frontKeys } from "../../lib/arrangeKeys.ts";
+import { keyPlatform } from "../../lib/keyboardScope.ts";
 import { maskKeys } from "../../state/maskActions.ts";
 
 /** Las combinaciones usan los mismos identificadores ARIA que la barra de herramientas.
@@ -6,7 +9,8 @@ type Binding = string | { text: string; keys: string[] };
 type Action = [label: string, bindings: Binding[], detail?: string];
 interface Section { title: string; items: Action[]; more?: Action[] }
 
-export function shortcutCatalog(mac: boolean) {
+/** `platform` distingue Windows de Linux donde las teclas difieren (frente/fondo); por defecto, la de este navegador. */
+export function shortcutCatalog(mac: boolean, platform: KeyPlatform = mac ? "mac" : keyPlatform() === "linux" ? "linux" : "windows") {
   const mod = mac ? "⌘" : "Ctrl";
   const alt = mac ? "⌥" : "Alt";
   const shift = mac ? "⇧" : "Mayús";
@@ -108,7 +112,7 @@ export function shortcutCatalog(mac: boolean) {
         ["Auto layout", ["Shift+A"]],
         ["Voltear en horizontal · vertical", ["Shift+H", "Shift+V"]],
         ["Subir · bajar una capa", ["Meta+]", "Meta+["]],
-        ["Traer al frente · enviar al fondo", ["Alt+Meta+]", "Alt+Meta+["]],
+        ["Traer al frente · enviar al fondo", [frontKeys(platform), backKeys(platform)]],
         ["Ocultar · bloquear", ["Shift+Meta+H", "Shift+Meta+L"]],
       ],
     },

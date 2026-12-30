@@ -1,4 +1,5 @@
 import { resolveResponsiveTree, responsiveRoot, RESPONSIVE_WIDTHS } from "../model/responsive.ts";
+import { segmentCss, textSegments } from "../model/textRuns.ts";
 import { walk } from "../model/tree.ts";
 // Fuentes de la exportación (HTML y React): qué familias, pesos y estilos pintan los textos exportados,
 // la URL css2 de Google para las del catálogo y los `@font-face` en `data:` de las propias del documento.
@@ -39,6 +40,13 @@ export function fontUsage(doc: JavDocument, roots: { node: JavNode; modes: Theme
       const entry = out.get(key) ?? { normal: new Set<number>(), italic: new Set<number>() };
       if (Number.isFinite(weight) && weight >= 1 && weight <= 1000) (node.fontStyle === "italic" ? entry.italic : entry.normal).add(weight);
       if (node.table?.header) entry.normal.add(600);
+      // U9: cada tramo pide su propia cara; lo que no marca lo hereda del nodo.
+      for (const seg of node.type === "text" && !node.pathText ? textSegments(node.text ?? "", node.textRuns) : []) {
+        const css = segmentCss(seg);
+        const segWeight = css.fontWeight ?? weight;
+        const italic = (css.fontStyle ?? node.fontStyle) === "italic";
+        if (Number.isFinite(segWeight) && segWeight >= 1 && segWeight <= 1000) (italic ? entry.italic : entry.normal).add(segWeight);
+      }
       out.set(key, entry);
     }
     node.children?.forEach((c) => visit(c, modes, depth));

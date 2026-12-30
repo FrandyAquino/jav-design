@@ -26,12 +26,6 @@ const isMac = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(n
  */
 export const maskKeys = (mac: boolean = isMac()): string => (mac ? "Control+Meta+M" : "Control+Alt+M");
 
-/** ¿El evento es el atajo de máscara? Por código: ⌥ cambia `e.key` en Mac. */
-export function isMaskShortcut(e: Pick<KeyboardEvent, "code" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">, mac: boolean = isMac()): boolean {
-  if (e.code !== "KeyM" || e.shiftKey) return false;
-  return mac ? e.ctrlKey && e.metaKey && !e.altKey : e.ctrlKey && e.altKey && !e.metaKey;
-}
-
 /** Qué haría ⌃⌘M con esta selección. */
 export type MaskState =
   | { kind: "remove"; target: string }

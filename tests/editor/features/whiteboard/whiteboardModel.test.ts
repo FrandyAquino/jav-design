@@ -4,20 +4,14 @@ import { blankDocument } from "../../../../src/core/library/starter.ts";
 import { stickyNoteOp } from "../../../../src/core/library/stickyNote.ts";
 import { collectIds } from "../../../../src/core/model/tree.ts";
 import { applyOps } from "../../../../src/core/operations/ops.ts";
-import { allowedInInteract } from "../../../../src/editor/features/canvas/interactKeys.ts";
 import {
   BOARD_TOOLS,
   enterBoard,
   exitBoard,
   isBoardTool,
-  isNoteShortcut,
   noteToolBlocker,
   readyToEdit,
 } from "../../../../src/editor/features/whiteboard/whiteboardModel.ts";
-
-const k = (key: string, code: string, m: Partial<{ metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; repeat: boolean }> = {}) => ({
-  key, code, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...m,
-});
 
 test("pizarra: herramientas pertinentes (Nota sí; Pluma, Escala e Interactuar no)", () => {
   for (const t of ["select", "note", "text", "frame", "rect", "arrow", "hand", "zoom"] as const) assert.ok(isBoardTool(t), t);
@@ -47,17 +41,6 @@ test("entrar y salir es reversible: mismo estado de partida si nada cambió dent
       assert.deepEqual(exitBoard(t.saved, t.next), { panels, tool });
     }
   }
-});
-
-test("N: solo sin modificadores ni repetición; vale en Interactuar", () => {
-  assert.equal(isNoteShortcut(k("n", "KeyN")), true);
-  assert.equal(isNoteShortcut(k("N", "KeyN", { shiftKey: true })), false);
-  assert.equal(isNoteShortcut(k("n", "KeyN", { metaKey: true })), false, "⌘N es del navegador");
-  assert.equal(isNoteShortcut(k("n", "KeyN", { ctrlKey: true })), false);
-  assert.equal(isNoteShortcut(k("˜", "KeyN", { altKey: true })), false);
-  assert.equal(isNoteShortcut(k("n", "KeyN", { repeat: true })), false);
-  assert.equal(isNoteShortcut(k("n", "KeyB")), false, "por código: otra tecla física con «n» no cuenta");
-  assert.equal(allowedInInteract(k("n", "KeyN")), true);
 });
 
 test("N no cambia de herramienta escribiendo, recortando, editando un trazado, presentando o sin documento", () => {

@@ -87,7 +87,7 @@ function navStep(key: string): "line" | "page" | undefined {
 
 /**
  * Comando de una tecla dentro de la presentación, o null si no es suya. Con ⌘/Ctrl/⌥ no hay comando (salvo Esc): esas
- * combinaciones siguen siendo del navegador y de `useShortcuts`. Mayús sí vale (`?` y `+` lo necesitan y las letras
+ * combinaciones siguen siendo del navegador y de los atajos del editor (`app/EditorHotkeys.tsx`). Mayús sí vale (`?` y `+` lo necesitan y las letras
  * con Bloq Mayús no deben fallar). Enter solo es «ir a» si hay un número tecleado.
  */
 export function presenterCommand(e: PresenterKey & { code?: string }, gotoPending: boolean): PresenterCommand | null {

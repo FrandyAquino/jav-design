@@ -1,7 +1,9 @@
-import { hasForegroundLayer } from "../../lib/keyboardScope.ts";
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { nodeEl, orientedRect } from "../../lib/dom.ts";
+import { modeKeyBlocked } from "../../lib/editorKeyGates.ts";
+import { hasForegroundLayer } from "../../lib/keyboardScope.ts";
 import { applyBlocker, applyCrop, cancelCrop, resetCropBoxes } from "../../state/cropActions.ts";
+import { useModeHotkeys } from "../../state/modeHotkeys.ts";
 import { useEditor, type CropState } from "../../state/store.ts";
 import { CropBar } from "./CropBar.tsx";
 import {
@@ -28,11 +30,6 @@ const isCorner = (h: Handle): h is Corner => h.length === 2;
 type Drag =
   | { kind: "resize"; handle: Handle; start: CropBoxes; from: { x: number; y: number }; frame: CropFrame; mods: CropMods; last: { x: number; y: number } }
   | { kind: "move"; start: CropBoxes; from: { x: number; y: number }; frame: CropFrame; mods: CropMods; last: { x: number; y: number } };
-
-const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName));
-const inPopup = (t: EventTarget | null) => t instanceof Element && !!t.closest("[role=menu], [role=dialog], [role=listbox], [aria-modal=true]");
-const CONTROL = "button, a[href], summary, [role=button], [role^=menuitem], [role=radio], [role=tab], [role=option], [role=switch], [role=slider]";
-const isControl = (t: EventTarget | null) => t instanceof Element && !!t.closest(CONTROL);
 
 const isIdentity = (m: CropFrame["m"]) => m[0] === 1 && m[1] === 0 && m[2] === 0 && m[3] === 1;
 
@@ -141,46 +138,39 @@ export default function CropSession({ viewportRef }: { viewportRef: RefObject<HT
     return true;
   };
 
-  const keyRef = useRef<(e: KeyboardEvent) => void>(() => {});
-  keyRef.current = (e: KeyboardEvent) => {
+  // Teclas del ámbito `crop` (`state/modeHotkeys.ts`). Siempre se las queda: no llegan al editor.
+  const nudge = (e: KeyboardEvent) => {
+    const c = useEditor.getState().crop;
+    if (!c || c.status !== "ready" || drag.current) return;
+    write(nudgeImage(boxesOf(c), e.key as "ArrowLeft", e.shiftKey));
+  };
+  useModeHotkeys(
+    "crop",
+    {
+      "crop.cancel": () => { if (!cancelDrag()) cancelCrop(); },
+      // ↵ mantenido aplica una sola vez (`repeat: "once"`).
+      "crop.apply": () => { if (!drag.current && !blocked) applyCrop(); },
+      "crop.nudge": nudge,
+      "crop.nudgeLarge": nudge,
+    },
+    { guard: modeKeyBlocked },
+  );
+  // Mayús y ⌥ se actualizan en vivo aunque el puntero no se mueva: estado del arrastre, no un comando.
+  const modsRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  modsRef.current = (e: KeyboardEvent) => {
     if (e.type === "keydown" && hasForegroundLayer()) return;
-    // Mayús y ⌥ se actualizan en vivo aunque el puntero no se mueva.
     if ((e.key === "Shift" || e.key === "Alt") && drag.current) {
       drag.current.mods = { shift: e.shiftKey, alt: e.altKey };
       write(compute(drag.current));
-      return;
-    }
-    if (e.type !== "keydown" || isTyping(e.target) || inPopup(e.target)) return;
-    const control = isControl(e.target);
-    const mod = e.metaKey || e.ctrlKey;
-    const consume = () => {
-      e.preventDefault();
-      e.stopPropagation();
-    };
-    if (e.key === "Escape") {
-      consume();
-      if (!cancelDrag()) cancelCrop();
-      return;
-    }
-    if (e.key === "Enter" && !mod && !control) {
-      consume();
-      if (!e.repeat && !drag.current && !blocked) applyCrop();
-      return;
-    }
-    if (e.key.startsWith("Arrow") && !mod && !e.altKey && !control) {
-      const c = useEditor.getState().crop;
-      consume();
-      if (!c || c.status !== "ready" || drag.current) return;
-      write(nudgeImage(boxesOf(c), e.key as "ArrowLeft", e.shiftKey));
     }
   };
   useEffect(() => {
-    const h = (e: KeyboardEvent) => keyRef.current(e);
-    window.addEventListener("keydown", h, true);
-    window.addEventListener("keyup", h, true);
+    const mods = (e: KeyboardEvent) => modsRef.current(e);
+    window.addEventListener("keydown", mods, true);
+    window.addEventListener("keyup", mods, true);
     return () => {
-      window.removeEventListener("keydown", h, true);
-      window.removeEventListener("keyup", h, true);
+      window.removeEventListener("keydown", mods, true);
+      window.removeEventListener("keyup", mods, true);
     };
   }, []);
 

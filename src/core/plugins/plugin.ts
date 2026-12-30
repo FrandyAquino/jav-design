@@ -18,7 +18,7 @@ export type PluginPackage = z.infer<typeof PluginSchema>;
 export interface PluginInfo extends Omit<PluginPackage, "source"> { hash: string }
 export const PluginInfoSchema = PluginSchema.omit({ source: true }).extend({ hash: z.string().regex(/^[a-f0-9]{64}$/) });
 
-const privateKeys = new Set(["meta", "fonts", "comments", "code", "codeConnect", "speakerNotes", "devAnnotation", "devReady", "library", "libraries", "libraryRef"]);
+const privateKeys = new Set(["meta", "fonts", "comments", "code", "codeConnect", "speakerNotes", "devAnnotation", "devReady", "devRequirements", "library", "libraries", "libraryRef"]);
 /** JSON copy for the isolated process; no hidden metadata or repository source leaves the host. */
 export function pluginDocument(doc: JavDocument): unknown {
   return JSON.parse(JSON.stringify(doc, (key, value: unknown) => privateKeys.has(key) || key.startsWith("brand.guide.") ? undefined : value));

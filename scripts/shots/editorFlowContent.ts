@@ -82,12 +82,14 @@ async function setTheme(p: S8Page, theme: Theme) {
 
 /** Abre los paneles laterales desde sus accesos del lienzo si están cerrados. */
 async function openPanels(p: S8Page) {
-  await p.eval(`(() => { for (const side of ["left", "right"]) [...document.querySelectorAll('[data-panel-toggle="' + side + '"]')].find((b) => b.getAttribute("aria-expanded") === "false" && b.getClientRects().length)?.click(); })()`);
+  await p.eval(`(() => { [...document.querySelectorAll('[data-panel-toggle]')].find((b) => b.getAttribute("aria-expanded") === "false" && b.getClientRects().length)?.click(); })()`);
   await p.wait(300);
 }
 
 /** Pestaña cuyo texto empieza por `name` (Diapositivas lleva contador). */
 async function tab(p: S8Page, name: string) {
+  // «Dev» vive dentro de la pestaña «Código».
+  if (name === "Dev") await tab(p, "Código");
   const ok = await p.eval<boolean>(`(() => { const el = [...document.querySelectorAll('[role="tab"]')].find((b) => (b.textContent ?? "").trim().startsWith(${JSON.stringify(name)})); if (!el) return false; el.click(); return true; })()`);
   if (!ok) throw new Error(`editor-flow: no encontré la pestaña «${name}»`);
   await p.wait(300);

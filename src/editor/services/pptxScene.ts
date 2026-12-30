@@ -144,8 +144,12 @@ export async function capturePptxScene(request: PptxSceneRequest, signal: AbortS
           const height = parseFloat(cs.height) + (cs.boxSizing === "border-box" ? 0 : parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + border * 2);
           const box = { name, x: rect.left + rect.width / 2 - width / 2 - origin.left, y: rect.top + rect.height / 2 - height / 2 - origin.top, width, height, rotation: Math.atan2(m[1], m[0]) * 180 / Math.PI, opacity };
           if (kind === "text") {
-            if (!color(cs.color) || el.querySelector("span") || cs.textTransform !== "none") { await raster(el, name); return; }
-            add({ ...box, opacity: opacity * alpha(cs.color), kind: "text", text: el.textContent ?? "", margin: [parseFloat(cs.paddingTop), parseFloat(cs.paddingRight), parseFloat(cs.paddingBottom), parseFloat(cs.paddingLeft)], fontFace: cs.fontFamily.split(",")[0]!.replace(/["']/g, "").trim(), fontSize: parseFloat(cs.fontSize), color: color(cs.color)!, bold: Number(cs.fontWeight) >= 600, italic: cs.fontStyle === "italic", underline: cs.textDecorationLine.includes("underline"), strike: cs.textDecorationLine.includes("line-through"), valign: cs.justifyContent === "center" ? "middle" : cs.justifyContent === "flex-end" ? "bottom" : "top", align: ["left", "center", "right", "justify"].includes(cs.textAlign) ? cs.textAlign as "left" | "center" | "right" | "justify" : "left", lineSpacing: parseFloat(cs.lineHeight) || undefined, charSpacing: parseFloat(cs.letterSpacing) || undefined });
+            // U9: los trozos de `RunsText` (un nivel de `span[data-jav-run]`) van como trozos de texto editables.
+            // Con recorte (p. ej. `maxLines`, que mete el texto en otro span) sigue el raster: el PPTX no recorta y
+            // mostraría el texto oculto.
+            const parts = clips ? null : richParts(el);
+            if (!color(cs.color) || (el.querySelector("span") && !parts) || cs.textTransform !== "none") { await raster(el, name); return; }
+            add({ ...box, ...(parts ? { parts } : {}), opacity: opacity * alpha(cs.color), kind: "text", text: el.textContent ?? "", margin: [parseFloat(cs.paddingTop), parseFloat(cs.paddingRight), parseFloat(cs.paddingBottom), parseFloat(cs.paddingLeft)], fontFace: cs.fontFamily.split(",")[0]!.replace(/["']/g, "").trim(), fontSize: parseFloat(cs.fontSize), color: color(cs.color)!, bold: Number(cs.fontWeight) >= 600, italic: cs.fontStyle === "italic", underline: cs.textDecorationLine.includes("underline"), strike: cs.textDecorationLine.includes("line-through"), valign: cs.justifyContent === "center" ? "middle" : cs.justifyContent === "flex-end" ? "bottom" : "top", align: ["left", "center", "right", "justify"].includes(cs.textAlign) ? cs.textAlign as "left" | "center" | "right" | "justify" : "left", lineSpacing: parseFloat(cs.lineHeight) || undefined, charSpacing: parseFloat(cs.letterSpacing) || undefined });
           } else if (fill || border > 0) {
             add({ ...box, kind: "shape", shape: kind === "ellipse" ? "ellipse" : radius ? "roundRect" : "rect", fill, fillOpacity: alpha(cs.backgroundColor), strokeOpacity: alpha(cs.borderTopColor), ...(border > 0 ? { stroke, strokeWidth: border } : {}), radius });
           }
@@ -161,4 +165,24 @@ export async function capturePptxScene(request: PptxSceneRequest, signal: AbortS
       return parsePptxScene(scene);
     }, controller.signal);
   } finally { clearTimeout(timer); unsubscribe(); signal.removeEventListener("abort", abort); }
+}
+
+/** Trozos de un texto con tramos (U9) con su formato calculado; null si el contenido no es solo texto y trozos. */
+function richParts(outer: Element): { text: string; bold: boolean; italic: boolean; underline: boolean }[] | null {
+  if (!outer.querySelector("span[data-jav-run]")) return null;
+  // Solo el contenedor directo de `RunsText`: dentro del span de `maxLines` (texto truncado) se rasteriza.
+  const el = outer.querySelector(":scope > span[data-jav-runs]");
+  if (!el) return null;
+  const parts: { text: string; bold: boolean; italic: boolean; underline: boolean }[] = [];
+  // `text-decoration` no se hereda en el estilo calculado: el subrayado del nodo vale para todos sus trozos.
+  const nodeUnderline = getComputedStyle(outer).textDecorationLine.includes("underline");
+  for (const child of el.childNodes) {
+    const isRun = child instanceof HTMLElement && child.tagName === "SPAN" && child.hasAttribute("data-jav-run") && child.children.length === 0;
+    if (!isRun && child.nodeType !== Node.TEXT_NODE) return null;
+    const host = isRun ? child : el;
+    const cs = getComputedStyle(host);
+    const text = child.textContent ?? "";
+    if (text) parts.push({ text, bold: Number(cs.fontWeight) >= 600, italic: cs.fontStyle === "italic", underline: nodeUnderline || cs.textDecorationLine.includes("underline") });
+  }
+  return parts.length && parts.length <= 256 ? parts : null;
 }

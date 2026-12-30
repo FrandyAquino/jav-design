@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
+import { Suspense, lazy, useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { SquareDashed, TextAlignCenter, TextAlignEnd, TextAlignJustify, TextAlignStart, Trash2 } from "lucide-react";
 import type { BlendMode, NodeProps } from "../../../core/model/types.ts";
 import { maskProblem } from "../../../core/operations/mask.ts";
@@ -16,6 +16,8 @@ import { MIXED, MIXED_LABEL, multiState, placeholderOf, sharedNumber, sharedRadi
 import { BLEND_OPTIONS } from "./paintModel.ts";
 import { formatRotation, parseRotation, rotationOf, rotationProp, stepRotation } from "./rotationInput.ts";
 import { weightOptions } from "./textSectionModel.ts";
+
+const SemanticsSection = lazy(() => import("./SemanticsSection.tsx"));
 
 /**
  * «Usar como máscara» (spec 023): sin poder sigue enfocable (`aria-disabled`) y dice el motivo; activarlo no hace nada.
@@ -211,6 +213,8 @@ export function MultiInspector({ ids: selected }: { ids: string[] }) {
           />
         </Section>
       )}
+
+      <Suspense fallback={null}><SemanticsSection ids={ids} /></Suspense>
 
       <p className="px-4 py-3 text-[11px] text-muted">Bordes, efectos y auto layout se editan capa a capa.</p>
     </div>

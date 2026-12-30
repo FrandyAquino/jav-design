@@ -1,11 +1,12 @@
 import { finishTextEditing } from "../../state/textEditing.ts";
-import { hasForegroundLayer } from "../../lib/keyboardScope.ts";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { newId } from "../../../core/model/id.ts";
 import type { Vec } from "../../../core/model/path.ts";
 import { collectIds } from "../../../core/model/tree.ts";
 import { idPath } from "../../lib/dom.ts";
+import { modeKeyBlocked } from "../../lib/editorKeyGates.ts";
 import { sendOps } from "../../services/net.ts";
+import { useModeHotkeys } from "../../state/modeHotkeys.ts";
 import { registerDrawing } from "../../state/pendingDrawing.ts";
 import { useEditor } from "../../state/store.ts";
 import { pushToast } from "../../state/toasts.ts";
@@ -30,10 +31,6 @@ import {
 type Gesture = { index: number; closing: boolean; base: PenDraft };
 type Target = DrawTarget & { page: string };
 
-const TYPING = (t: HTMLElement) => t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName);
-/** Con foco en un control o dentro de un menú/diálogo, Enter y Esc son suyos. */
-const CONTROL = "button, a[href], summary, [role^=menuitem], [role=radio], [role=tab], [role=option], [role=switch]";
-const LAYERED = "[role=menu], [role=dialog], [role=listbox], [aria-modal=true]";
 
 /**
  * Pluma (spec 020 · D10): capa a toda la superficie del canvas con el borrador local. Nada va al servidor
@@ -114,44 +111,31 @@ export function PenLayer({ viewportRef, space }: { viewportRef: RefObject<HTMLDi
     };
   }, []);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (hasForegroundLayer()) return;
-      const t = e.target as HTMLElement;
-      if (e.defaultPrevented || TYPING(t) || t.closest?.(LAYERED)) return;
-      const s = useEditor.getState();
-      if (s.contextMenu || s.shortcutsOpen) return;
-      const n = draftRef.current.points.length;
-      const mod = e.metaKey || e.ctrlKey;
-      const consume = () => {
-        e.preventDefault();
-        e.stopPropagation();
-      };
-      if (e.key === "Enter" && !mod && !e.altKey) {
-        if (t.closest?.(CONTROL)) return;
-        consume();
-        if (!e.repeat) latest.current.finish(false);
-      } else if (e.key === "Escape") {
-        consume();
+  // Teclas del ámbito `pen` (`state/modeHotkeys.ts`): ganan al editor, también a su Deshacer.
+  useModeHotkeys(
+    "pen",
+    {
+      // ↵ mantenido termina una sola vez (`repeat: "once"`).
+      "pen.finish": () => { latest.current.finish(false); },
+      "pen.escape": () => {
+        const n = draftRef.current.points.length;
         if (n >= 2) {
           // Sin conexión no se puede terminar: Esc no se queda sin efecto, descarta (con aviso) y sale.
           if (!latest.current.finish(false)) {
             latest.current.finishOrDiscard(true);
-            s.setTool("select");
+            useEditor.getState().setTool("select");
           }
         } else if (n === 1) latest.current.discard();
-        else s.setTool("select");
-      } else if (n > 0 && !mod && !e.altKey && (e.key === "Backspace" || e.key === "Delete")) {
-        consume();
-        setDraft(undoPoint(draftRef.current));
-      } else if (n > 0 && mod && !e.shiftKey && !e.altKey && e.code === "KeyZ") {
-        consume();
-        setDraft(undoPoint(draftRef.current));
-      }
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, []);
+        else useEditor.getState().setTool("select");
+      },
+      "pen.undoPoint": () => { setDraft(undoPoint(draftRef.current)); },
+    },
+    {
+      // Sin puntos, ⌫ y ⌘Z siguen hacia el editor (borrar la selección, deshacer el documento).
+      enabled: (id) => id !== "pen.undoPoint" || draftRef.current.points.length > 0,
+      guard: modeKeyBlocked,
+    },
+  );
 
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     // Botón central y derecho: los resuelve el lienzo (pan, menú contextual). La barra tiene sus botones.

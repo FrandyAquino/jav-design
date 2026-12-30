@@ -46,18 +46,26 @@ export function isShareableHref(href: string): boolean {
   }
 }
 
+/** Marca de enlace sin destino de un tramo (no es un `href` seguro: sale subrayado, sin `<a>` ni dirección). */
+const INERT_RUN_LINK = "#";
+
 /**
  * Copia del documento lista para el snapshot: los enlaces que apuntan a este servidor (rutas `/…`, localhost,
  * 127.0.0.1…) se quitan, para que nada del archivo lleve de vuelta al editor, la API o a otros documentos.
  */
 export function prepareShareDocument(doc: JavDocument): JavDocument {
   const out = cloneDocumentData(doc);
-  const visit = (value: unknown, depth: number) => {
+  const visit = (value: unknown, depth: number, inRuns = false) => {
     if (depth > 256 || !value || typeof value !== "object") return;
-    if (Array.isArray(value)) return value.forEach((v) => visit(v, depth + 1));
+    if (Array.isArray(value)) return value.forEach((v) => visit(v, depth + 1, inRuns));
     const obj = value as Record<string, unknown>;
-    if (typeof obj.href === "string" && !isShareableHref(obj.href)) delete obj.href;
-    for (const child of Object.values(obj)) visit(child, depth + 1);
+    if (typeof obj.href === "string" && !isShareableHref(obj.href)) {
+      // U9: en un tramo, el destino se quita pero el trozo conserva su aspecto de enlace: `#` no es un `href`
+      // seguro, así que el exportador lo escribe como `span` subrayado sin dirección (igual que el paquete React).
+      if (inRuns) obj.href = INERT_RUN_LINK;
+      else delete obj.href;
+    }
+    for (const [key, child] of Object.entries(obj)) visit(child, depth + 1, key === "textRuns");
   };
   visit(out.pages, 0);
   visit(out.variables, 0);
@@ -249,7 +257,7 @@ ${body.html}
 `;
 }
 
-const TAGS = new Set(["html", "head", "meta", "title", "style", "body", "header", "nav", "main", "section", "div", "span", "a", "p", "strong", "small", "svg", "path", ...STATIC_SEMANTICS]);
+const TAGS = new Set(["html", "head", "meta", "title", "style", "body", "header", "nav", "main", "section", "div", "span", "a", "p", "strong", "em", "small", "svg", "path", ...STATIC_SEMANTICS]);
 const ROLES: ReadonlySet<string> = new Set(STATIC_ROLES);
 const VOID = new Set(["meta"]);
 const ATTRS = new Set([

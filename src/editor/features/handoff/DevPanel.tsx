@@ -16,9 +16,13 @@ import { useEditor } from '../../state/store.ts';
 import { Segmented, Switch } from '../../ui/fields.tsx';
 import { CodeBlock } from '../code/CodeBlock.tsx';
 import { devSpecs } from './devSpecs.ts';
+import { handoffTarget } from './handoffFlow.ts';
+import { createFormatGate, type FormatTicket } from './formatGate.ts';
 
 const TokenSyncPanel = lazy(()=>import('./TokenSyncPanel.tsx'));
 const CodeConnectSection = lazy(()=>import('./CodeConnectSection.tsx'));
+const HandoffFlow = lazy(()=>import('./HandoffFlow.tsx'));
+const HandoffPresets = lazy(()=>import('./HandoffPresets.tsx'));
 const FORMATS: { value: CodeFormat; label: string }[] = [{ value: 'html-css', label: 'HTML + CSS' }, { value: 'react-tailwind', label: 'React + Tailwind' }];
 /** Vista del código: el resto se copia entero. */
 const SHOWN = 60000;
@@ -84,6 +88,17 @@ export default function DevPanel() {
   const node = doc && id ? findResolved(doc,id) : null;
   const selected = doc && selection.length === 1 ? locate(doc,selection[0]!)?.node : null;
   const pinned = !following;
+  // U3: el destino lo confirma la persona; revisar una capa interior no lo cambia ni lo amplía.
+  const [pinnedHandoff, setPinnedHandoff] = useState<{ docId: string; frameId: string } | null>(null);
+  const handoff = handoffTarget(doc, docId, selection, pinnedHandoff);
+  // U14: un preset solo cambia el formato si, al confirmarse, el destino es el mismo y no hubo elección manual.
+  const formatGate = useRef(createFormatGate()).current;
+  formatGate.setTarget(handoff.target ? `${docId}:${handoff.target.id}` : '');
+  const presetFormat = (ticket: FormatTicket, next: CodeFormat) => {
+    if (!formatGate.accept(ticket)) return false;
+    setFormat(next); setCopied(false);
+    return true;
+  };
   // Tokens (`$space`) resueltos con los modos efectivos del nodo, como los pinta el lienzo.
   const specs = useMemo(() => {
     if (!node || !doc || !id) return null;
@@ -122,6 +137,17 @@ export default function DevPanel() {
       </div>
       <Switch label="Inspeccionar al pasar el cursor" tip={pinned ? 'Suelta la capa fijada y sigue al cursor' : 'Desactívalo para fijar la capa bajo el cursor'} checked={!pinned} onChange={setHoverMode} />
     </Block>
+    {(handoff.target || handoff.candidate || handoff.missing) && <>
+      <hr className="jav-divider" />
+      <Block title="Entregar al proyecto" meta="externo">
+        {handoff.missing && <p role="status" className="text-[11px] text-[var(--shell-muted)]">El frame de la entrega ya no existe. Elige otro frame.</p>}
+        {handoff.candidate && <button type="button" className="jav-btn self-start" data-jav-handoff-pick="" onClick={() => setPinnedHandoff({ docId, frameId: handoff.candidate!.id })}>
+          {handoff.target ? `Cambiar la entrega a «${handoff.candidate.name ?? handoff.candidate.id}»` : `Entregar «${handoff.candidate.name ?? handoff.candidate.id}»`}
+        </button>}
+        {handoff.target && <Suspense fallback={<p className="text-[11px] text-[var(--shell-muted)]">Cargando la entrega…</p>}><HandoffFlow key={`${docId}:${handoff.target.id}`} frame={handoff.target} /></Suspense>}
+        {handoff.target && <Suspense fallback={null}><HandoffPresets key={`${docId}:${handoff.target.id}`} frame={handoff.target} format={format === 'react-tailwind' ? 'react-tailwind' : 'html-css'} formatTicket={formatGate.ticket} formatInvalidate={formatGate.invalidate} onFormat={presetFormat} /></Suspense>}
+      </Block>
+    </>}
     {specs && <>
       <hr className="jav-divider" />
       <Block title="Medidas" meta="px">
@@ -163,7 +189,7 @@ export default function DevPanel() {
     <hr className="jav-divider" />
     <Block title="Especificación y código">
       <div className="flex min-w-0 items-center gap-2">
-        <div className="jav-seg min-w-0 flex-1"><Segmented label="Formato dev" value={format} options={FORMATS} onChange={v=>{setFormat(v);setCopied(false);}} /></div>
+        <div className="jav-seg min-w-0 flex-1"><Segmented label="Formato dev" value={format} options={FORMATS} onChange={v=>{formatGate.manual();setFormat(v);setCopied(false);}} /></div>
         <button type="button" className="jav-btn jav-btn-square" aria-label={copied ? 'Copiado' : 'Copiar código'} data-tip={copied ? 'Copiado' : 'Copiar código'} disabled={!result || 'error' in result}
           onClick={()=>{ if (result && !('error' in result)) copy(result.code+(result.css ? `\n\n${result.css}` : '')); }}>
           {copied ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}

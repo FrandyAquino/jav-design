@@ -1,23 +1,21 @@
 import { useDrawing } from "../../state/drawing.ts";
-import { isPersonSignature } from "../../../core/agents/signature.ts";
+import { isAgentActivity } from "../../../core/agents/activityActor.ts";
 import { Bot, Brush, Globe, ChartColumn, Check, ChevronUp, Circle, Hash, Hand, MousePointer2, MoveUpRight, Pencil, PenTool, Pentagon, Plus, Pointer, Ruler, Scaling, ScanEye, Slash, Square, Star, StickyNote, Table2, Type, ZoomIn, type LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ROLES } from "../../../core/agents/chat.ts";
 import { useEditor, type ShapeTool, type Tool } from "../../state/store.ts";
-import { PanelToggle } from "../../ui/PanelToggle.tsx";
 import { Popover } from "../../ui/Popover.tsx";
 import { formatShortcut, isMac } from "../../ui/tooltipModel.ts";
 import { ROLE_TONE, runningRole } from "../agent/roles.ts";
 import { InsertImageMenu } from "../assets/InsertImageMenu.tsx";
 import { useWhiteboard } from "../whiteboard/whiteboard.ts";
 import { WhiteboardToggle } from "../whiteboard/WhiteboardToggle.tsx";
-import { PanelsToggle } from "./PanelsToggle.tsx";
 import { Button as ArcButton } from "../../ui/arc/button/button.tsx";
 import styles from "./Toolbar.module.css";
-import { closeCapture, getCapture, openCapture, subscribeCapture } from "../../state/capture.ts";
+import { closeCapture, getCapture, subscribeCapture } from "../../state/capture.ts";
 import { captureBlockedReason } from "../capture/captureSettingsModel.ts";
 import { openWebFramePrompt } from "../../state/webFrame.ts";
-import { BROWSER_TOOL_CLOSE_TIP, BROWSER_TOOL_LABEL, BROWSER_TOOL_OPEN_TIP } from "../capture/captureBarModel.ts";
+import { BROWSER_TOOL_CLOSE_TIP, BROWSER_TOOL_LABEL } from "../capture/captureBarModel.ts";
 import { RULER_SIZE } from "./rulerModel.ts";
 
 type ToolDef = { id: Tool; icon: LucideIcon; label: string; key?: string };
@@ -129,7 +127,7 @@ function InsertGroup() {
 /** Status subscriptions stay in this control, without rerendering every drawing tool during streaming. */
 function AgentGroup() {
   const follow = useEditor(s => s.follow);
-  const last = useEditor(s => s.activity.findLast(activity => !isPersonSignature(activity.agent)));
+  const last = useEditor(s => s.activity.findLast(isAgentActivity));
   const role = useEditor(s => runningRole(s.threads));
   const lastAt = last?.at;
   const [fresh, setFresh] = useState(false);
@@ -206,12 +204,9 @@ export function Toolbar() {
   }, [board]);
 
   return <div className={styles.dock} style={rulers ? { marginLeft: RULER_SIZE, marginTop: RULER_SIZE } : undefined}>
-    <PanelToggle side="left" restore floating className={styles.restore} />
     <div data-jav-ignore="" data-jav-chrome="" data-jav-board={board ? "" : undefined}
       role="group" aria-label={board ? "Herramientas de pizarra" : "Herramientas"}
       className={`jav-tool-rail jav-glass ${styles.rail}`}>
-      <PanelsToggle />
-      <div className={styles.divider} role="separator" />
       <div className={styles.toolList} data-jav-tool-list="" ref={rail} onScroll={measureRail}>
         {board ? <ToolButton def={SELECTION[0]!} /> : <ToolsGroup label="Selección" tools={SELECTION} />}
         <ToolButton def={{ id: "frame", icon: Hash, label: "Frame", key: "F" }} />

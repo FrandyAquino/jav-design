@@ -9,13 +9,13 @@ import { Canvas } from "../features/canvas/Canvas.tsx";
 import { ContextMenu } from "../features/canvas/ContextMenu.tsx";
 import { ShortcutsDialog } from "./ShortcutsDialog.tsx";
 import { PasteConflictDialog } from "../features/libraries/PasteConflictDialog.tsx";
+import { ReturnToInstance } from "../features/libraries/ReturnToInstance.tsx";
 import { CropSendDialog } from "../features/agent/CropSendDialog.tsx";
 import { GeneralSettings } from "../features/settings/GeneralSettings.tsx";
 import { HandoffConsentDialog } from "../features/handoff/HandoffConsentDialog.tsx";
 import { CaptureStage } from "../features/canvas/CaptureStage.tsx";
 import { CaptureView } from "../features/capture/CaptureGate.tsx";
 import { Inspector } from "../features/inspector/Inspector.tsx";
-import { PanelToggle } from "../ui/PanelToggle.tsx";
 import { LayersPanel } from "../features/layers/LayersPanel.tsx";
 import { Toolbar } from "../features/canvas/Toolbar.tsx";
 import { useAgentNotifications } from "../features/agent/useAgentNotifications.ts";
@@ -25,7 +25,7 @@ import { isMissingChunk, renderFailure } from "../lib/renderFailure.ts";
 import { ToastLayer } from "../ui/Toast.tsx";
 import { TopBar } from "./TopBar.tsx";
 import { useClipboard } from "./useClipboard.ts";
-import { useShortcuts } from "./useShortcuts.ts";
+import { EditorHotkeys } from "./EditorHotkeys.tsx";
 import { publishSelection, showError } from "../services/net.ts";
 import { closeGeneralSettings } from "../state/editorPreferences.ts";
 import { stopPresentation } from "../state/presentation.ts";
@@ -35,7 +35,7 @@ import { onFigmaPasteNotice } from "../state/importFig.ts";
 import { isIdeCanvas } from "../lib/ide.ts";
 import { openNewDocument } from "../state/newDocument.ts";
 import { recordRecentDocument } from "../state/recentDocuments.ts";
-import { isDocumentId } from "../../core/model/documentName.ts";
+import { acceptOpenEditor } from "../state/openEditorRequest.ts";
 
 // Presentar se carga al usarlo: no entra en el bundle inicial (topes de spec 033 · D5).
 const Presenter = lazy(() => import("../features/slides/Presenter.tsx").then((m) => ({ default: m.Presenter })));
@@ -103,15 +103,17 @@ export function App() {
     const state = useEditor.getState();
     if (state.doc && state.docId) recordRecentDocument(state.docId);
   }, []);
+  const lastHomeAt = useRef(0);
   const openHome = useCallback(() => {
+    lastHomeAt.current = Date.now();
     requestedEditor.current = null;
     clearTimeout(navigationTimer.current);
     setView("home");
   }, []);
   useEffect(() => {
     const request = (event: Event) => {
-      const id = (event as CustomEvent<{ docId?: unknown }>).detail?.docId;
-      if (!isDocumentId(id)) return;
+      const id = acceptOpenEditor((event as CustomEvent).detail, lastHomeAt.current);
+      if (!id) return;
       clearTimeout(navigationTimer.current);
       requestedEditor.current = id;
       const state = useEditor.getState();
@@ -147,7 +149,6 @@ export function App() {
     useEditor.getState().setPanel("left", true);
     requestAnimationFrame(() => document.getElementById("left-tab-libraries")?.click());
   }, [closeHome]);
-  useShortcuts();
   useClipboard();
   useErrorEvent();
   // Aquí y no en AgentChat: el chat solo está montado con la pestaña Agente abierta (spec 022 · D3).
@@ -180,6 +181,7 @@ export function App() {
       onCut={(event) => { if (homeOpen) event.stopPropagation(); }}
       onPaste={(event) => { if (homeOpen) event.stopPropagation(); }}
     >
+    <EditorHotkeys active={!homeOpen} />
     <div inert={homeOpen} className="jav-shell flex h-dvh flex-col">
       {editorMounted && <ErrorBoundary part="la cabecera" className="h-14 shrink-0 !flex-row !p-0"><TopBar homeOpen={homeOpen} onHome={openHome} /></ErrorBoundary>}
       {/* #24: en el flujo, entre la barra y el lienzo: empuja el contenido en vez de tapar herramientas o avisos. */}
@@ -200,7 +202,7 @@ export function App() {
           <ErrorBoundary part="la captura" fallback={null}><CaptureStage /></ErrorBoundary>
           {editorMounted && <>
             <Toolbar />
-            <PanelToggle side="right" restore floating className="absolute top-3.5 right-3.5 z-40" />
+            <ReturnToInstance />
             {agentsSeen && <ErrorBoundary part="los agentes" fallback={null}><Suspense fallback={null}><AgentBubbles /></Suspense></ErrorBoundary>}
           </>}
           <ToastLayer />

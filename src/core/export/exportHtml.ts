@@ -1,4 +1,5 @@
 import { rotatedAabb } from "../model/transform.ts";
+import { textSegments, type TextRun } from "../model/textRuns.ts";
 import { tableMarkup } from "./table.ts";
 import { pathTextHtml } from "./pathText.ts";
 import { projectChart, chartSvg } from "../render/chart.ts";
@@ -13,7 +14,8 @@ import { commentSafe, isSafeHref } from "../model/safe.ts";
 import { cssText, DEFAULT_FONT, nodeLayers, nodeStyle, parentLayoutOf, textClampStyle } from "../render/style.ts";
 import { locate } from "../model/tree.ts";
 import { applyTheme, defaultModes, modesAt } from "../render/theme.ts";
-import { STATIC_SEMANTICS, type JavDocument, type JavNode, type JavPage, type ParentLayout, type ThemeModes } from "../model/types.ts";
+import { type JavDocument, type JavNode, type JavPage, type ParentLayout, type ThemeModes } from "../model/types.ts";
+import { staticSemantics } from "./semantics.ts";
 import { googleFont } from "../render/googleFonts.ts";
 import { fmt as num } from "../model/path.ts";
 import { VECTOR_SVG_BASE, vectorRender, type VectorRender } from "../render/vector.ts";
@@ -73,9 +75,44 @@ export function layerAttr(node: JavNode, mode: LayerAttrs): string {
   return "";
 }
 
+/** Contenido de un texto: con `maxLines` en un span con line-clamp; en responsive, con su clase. */
+function textInner(node: JavNode, responsive: boolean, html: string): string {
+  const clamp = textClampStyle(node);
+  return responsive ? `<span class="${responsiveClass(node.id + "#text")}">${html}</span>` : clamp ? `<span style="${escapeHtml(cssText(clamp))}">${html}</span>` : html;
+}
+
+/**
+ * U9 · texto con tramos en HTML: `<a>` > `<strong>` > `<em>` con estilos explícitos (el peso 700 y la cursiva del
+ * lienzo, no los relativos del navegador); quitar una marca del nodo es un `span` con peso 400 o estilo normal.
+ * Un enlace de tramo dentro de un enlace (del nodo o de un antepasado) se escribe sin `<a>` y lo indica
+ * `omittedLink`, que el llamador declara con un comentario.
+ */
+export function runsHtml(text: string, runs: readonly TextRun[] | undefined, linksAllowed: boolean): { html: string; omittedLink: boolean } {
+  if (!runs?.length) return { html: escapeHtml(text), omittedLink: false };
+  let omittedLink = false;
+  const html = textSegments(text, runs).map((seg) => {
+    let out = escapeHtml(seg.text);
+    if (seg.italic === true) out = `<em style="font-style:italic">${out}</em>`;
+    else if (seg.italic === false) out = `<span style="font-style:normal">${out}</span>`;
+    if (seg.bold === true) out = `<strong style="font-weight:700">${out}</strong>`;
+    else if (seg.bold === false) out = `<span style="font-weight:400">${out}</span>`;
+    if (seg.href !== undefined) {
+      if (linksAllowed && isSafeHref(seg.href)) out = `<a${linkAttrs(seg.href)} style="color:inherit;text-decoration-line:underline">${out}</a>`;
+      else {
+        if (!linksAllowed) omittedLink = true;
+        out = `<span style="text-decoration-line:underline">${out}</span>`;
+      }
+    }
+    return out;
+  }).join("");
+  // Un solo contenedor en línea: con alineación vertical el texto es `flex` y cada trozo sería un elemento flex.
+  return { html: `<span>${html}</span>`, omittedLink };
+}
+
 /** Un enlace dentro de otro no vale en HTML: se omite el de dentro y se deja este aviso. */
 export const OMITTED_LINK_NOTE = "enlace omitido: dentro de otro enlace";
 const OMITTED_LINK = `<!-- ${OMITTED_LINK_NOTE} -->`;
+const OMITTED_RUN_LINK = `<!-- enlace de un tramo omitido: el texto ya está dentro de otro enlace -->`;
 
 // ── Iconos Material y Phosphor en línea (spec 033 · D9) ─────────────────
 
@@ -125,23 +162,11 @@ export function iconAttribution(used: ReadonlySet<IconSetId>): string {
 /** `head` con la atribución de iconos delante; sin familias en línea, `head` tal cual (byte a byte). */
 const withIconHead = (head: string, use: IconUse) => [iconAttribution(use.used), head].filter(Boolean).join("\n");
 
-const SEMANTIC_TAGS: ReadonlySet<string> = new Set(STATIC_SEMANTICS);
 export const STATIC_ROLES = ["heading", "paragraph", "list", "listitem", "img"] as const;
 
-/** Las capas compuestas conservan su semántica sin imponer restricciones de anidación del HTML a sus capas. */
 function renderedSemantics(node: JavNode, link: string | null): { tag: string; attrs: string } {
-  if (link) return { tag: "a", attrs: linkAttrs(link) };
-  if (node.alt !== undefined && (node.type === "image" || node.type === "rect" || node.type === "frame")) {
-    return { tag: "div", attrs: node.alt ? ` role="img" aria-label="${escapeHtml(node.alt)}"` : ' aria-hidden="true"' };
-  }
-  const semantic = node.semantic;
-  if (!semantic || !SEMANTIC_TAGS.has(semantic) || node.type !== "text" && node.type !== "frame") return { tag: "div", attrs: "" };
-  if (semantic === "ul" || semantic === "ol") return { tag: "div", attrs: ' role="list"' };
-  if (semantic === "li") return { tag: "div", attrs: ' role="listitem"' };
-  if (node.type === "frame" && semantic === "p") return { tag: "div", attrs: ' role="paragraph"' };
-  const heading = /^h([1-6])$/.exec(semantic);
-  if (node.type === "frame" && heading) return { tag: "div", attrs: ` role="heading" aria-level="${heading[1]}"` };
-  return { tag: semantic, attrs: "" };
+  const { tag, attrs } = staticSemantics(node, link);
+  return { tag, attrs: (link ? linkAttrs(link) : "") + attrs.map(([k, v]) => ` ${k}="${escapeHtml(v)}"`).join("") };
 }
 
 /**
@@ -174,10 +199,10 @@ function render(doc: JavDocument, node: JavNode, parentLayout: ParentLayout, ind
   const open = `<${tag}${attrs} style="${escapeHtml(style)}"${name}>`;
 
   if (concrete.type === "text") {
-    const text = escapeHtml(concrete.text ?? "");
-    const clamp = textClampStyle(concrete);
-    const inner = responsive ? `<span class="${responsiveClass(concrete.id+"#text")}">${text}</span>` : clamp ? `<span style="${escapeHtml(cssText(clamp))}">${text}</span>` : text;
-    return `${omitted}${indent}${open}${inner}</${tag}>`;
+    const rich = runsHtml(concrete.text ?? "", concrete.textRuns, !(inLink || link !== null));
+    const text = rich.html;
+    if (rich.omittedLink) return `${omitted}${indent}${OMITTED_RUN_LINK}\n${indent}${open}${textInner(concrete, responsive, text)}</${tag}>`;
+    return `${omitted}${indent}${open}${textInner(concrete, responsive, text)}</${tag}>`;
   }
   const resolvedIcon = concrete.type === "icon" ? resolveValue(doc, concrete.icon, own) : undefined;
   const iconName = typeof resolvedIcon === "string" ? resolvedIcon : undefined;

@@ -334,3 +334,21 @@ export function penGesturePaths(base: readonly SubPath[], t: PenTarget, at: Vec,
   if (t.type === "second") return appendPoint(addSubpath(base, t.pending), base.length, false, point);
   return appendPoint(base, t.sub, t.atStart, point);
 }
+
+/** Huella de la geometría de una capa en las claves que escribe una edición de puntos (comparable entre revisiones). */
+export function geometrySignature(props: object | null | undefined, keys: readonly string[]): string | null {
+  if (!props) return null;
+  const record = props as Record<string, unknown>;
+  return JSON.stringify(keys.map((k) => record[k] ?? null));
+}
+
+/**
+ * ¿El empujón pendiente se calculó sobre una geometría que ya no es la del documento? Vale la de cuando empezó
+ * (`start`) y la que enviamos nosotros y aún esperamos de vuelta (`own`); cualquier otra la escribió otro
+ * participante o un agente, y confirmar entonces pisaría su cambio con la geometría vieja.
+ */
+export function isNudgeStale(now: string | null, start: string | null, own: string | null): boolean {
+  return now === null || (now !== start && now !== own);
+}
+
+export const STALE_NUDGE_ANNOUNCE = "Otro participante cambió el trazado: el movimiento con flechas se descartó. Pulsa la flecha de nuevo.";

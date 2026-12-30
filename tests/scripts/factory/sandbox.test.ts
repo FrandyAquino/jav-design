@@ -12,7 +12,8 @@ test("perfil de lista blanca: lee repo y herramientas, veta credenciales, .git, 
   assert.match(profile, /\(remote ip "localhost:4573"\)/);
   assert.match(profile, /\(literal "\/repo\/\.git\/config"\)/);
   assert.match(seatbeltProfile("/repo", { home: "/Users/ana", tmp: "/tmp", path: "", ports: [4600] }), /\(remote ip "localhost:4600"\)/);
-  assert.deepEqual(javPorts({ JAV_PORT: "4600", JAV_DEV_PORT: "x" }).sort(), [4573, 4574, 4600, 5173]);
+  assert.deepEqual(javPorts({ JAV_PORT: "4600", JAV_DEV_PORT: "x" }).sort(), [4573, 4574, 4583, 4600, 5173]);
+  assert.match(profile, /\(remote ip "localhost:4583"\)/, "la app Nightly también queda vetada");
   assert.match(profile, /\(allow file-read\* .*\(subpath "\/repo"\).*\(subpath "\/Users\/ana\/\.local\/share\/mise\/installs\/node\/24"\)/);
   // Los vetos de credenciales van después de los permisos: en SBPL manda la última regla.
   assert.ok(profile.indexOf('(subpath "/Users/ana/.ssh")') > profile.indexOf("(allow file-read*"));

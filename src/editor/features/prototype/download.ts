@@ -1,5 +1,5 @@
 import { exportPrototypeHtml } from "../../../core/export/prototypeHtml.ts";
-import { prototypeFrames } from "../../../core/model/prototype.ts";
+import { prototypeFrames, prototypeStartFrame } from "../../../core/model/prototype.ts";
 import { iconRefsIn } from "../../../core/render/iconRefs.ts";
 import { preloadIconGlyphs } from "../../../core/render/iconSets.ts";
 import { useEditor } from "../../state/store.ts";
@@ -7,7 +7,7 @@ import { pushToast } from "../../state/toasts.ts";
 export async function downloadPrototype(): Promise<void> {
   const { doc, docId, selection, pageId } = useEditor.getState();
   if (!doc) return;
-  const frames = prototypeFrames(doc), start = frames.find((n) => n.id === selection[0]) ?? frames.find((n) => doc.pages.find((p) => p.id === pageId)?.children.includes(n));
+  const frames = prototypeFrames(doc), start = prototypeStartFrame(doc, selection, pageId);
   if (!start) throw new Error("Prototipo: esta página no tiene frames raíz visibles");
   const icons = await preloadIconGlyphs(iconRefsIn(doc, frames));
   if (useEditor.getState().doc !== doc || useEditor.getState().docId !== docId) throw new Error("El documento cambió durante la exportación");

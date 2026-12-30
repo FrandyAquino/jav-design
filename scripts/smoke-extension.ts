@@ -401,7 +401,7 @@ async function runHotExit(host: Host, mode: "dev" | "vsix"): Promise<{ host: str
  * ⌘S REAL dentro del canvas (`--canvas-save`): sin permiso de Accesibilidad no hay teclado de sistema hacia el host,
  * así que el host se lanza con `--remote-debugging-port` y la pulsación (clic en el canvas + ⌘S/Ctrl+S) se manda por
  * CDP al **target del iframe del editor** (`http://127.0.0.1:<puerto>/?ide=1`, dentro del webview real). Eso ejercita
- * el manejador real del editor (`useShortcuts` → `saveInIde` → `postMessage` al shell) y el shell de la extensión
+ * el manejador real del editor (`app/EditorHotkeys.tsx` → `saveInIde` → `postMessage` al shell) y el shell de la extensión
  * (`jav-ide:save` → `workbench.action.files.save`). Una extensión «conductora» (sin runner de pruebas) abre `a.jav`,
  * lo ensucia y espera a que se limpie. Para distinguir NUESTRA ruta de un reenvío nativo del host se observa el
  * `postMessage` del iframe (se envuelve `Window.prototype.postMessage`) y `defaultPrevented` del keydown.

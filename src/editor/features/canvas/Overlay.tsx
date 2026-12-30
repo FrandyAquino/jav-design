@@ -169,7 +169,7 @@ export function Overlay({ viewportRef, box, guides, dropLine, rotating = null, s
         // Medidas del frame en px del diseño (Pen ha4WG · «Frame Size»): las guardadas o, en «Ajustar»/«Llenar», las medidas.
         const w = typeof n.width === "number" ? n.width : Math.round(r.w / zoom);
         const h = typeof n.height === "number" ? n.height : Math.round(r.h / zoom);
-        next.labels.push({ id: n.id, r, name: layerName(n), component: !!n.reusable || isVariantSet(n), type: n.type, size: `${Math.round(w)} × ${Math.round(h)}`, ...(n.type === "frame" && n.note !== true ? { actions: true } : {}) });
+        next.labels.push({ id: n.id, r, name: layerName(n), component: !!n.reusable || isVariantSet(n), type: n.type, size: `${Math.round(w)} × ${Math.round(h)}`, ...(n.type === "frame" && n.note !== true ? { actions: true } : {}), ...(n.web ? { web: true } : {}) });
       }
       const key = JSON.stringify(next);
       if (key !== last) {

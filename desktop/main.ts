@@ -4,6 +4,9 @@
  * Arranca el servidor de Jav (o reutiliza uno que ya esté corriendo, p. ej. `npm start`) y abre el
  * editor en su propia ventana. El servidor sigue escuchando en 127.0.0.1:4573, así que el MCP de
  * Claude Code / Codex y el chat de agentes funcionan igual que en el navegador.
+ *
+ * El canal (producción o Nightly, `desktop/channel.ts`) lo fija el build en `JAV_CHANNEL`: nombre, puerto, carpetas,
+ * perfil privado y MCP de cada uno son distintos para que las dos apps convivan sin tocarse.
  */
 import { spawn, execFile, type ChildProcess, type StdioOptions } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -20,6 +23,8 @@ import { privateDirOf } from "../src/server/assets/settings.ts";
 import { captureProfileDir } from "../src/server/web/captureProfile.ts";
 import { createCaptureSettingsFile } from "../src/server/web/captureSettings.ts";
 import { selfAddresses } from "../src/server/web/netPolicy.ts";
+import { channelsDirOf, createPeerPorts, removeChannelPort, writeChannelPort } from "../src/server/web/channelPorts.ts";
+import { livePorts } from "../src/server/web/livePorts.ts";
 import { allowAudienceWindow, audienceWindowOptions, createAudienceRegistry } from "./audience.ts";
 import { bridgeUrl, type CaptureBridge, captureSchemes, captureTokenIpc, childServerEnv, createCaptureBridge, wsConnect } from "./captureBridge.ts";
 import { clearCaptureData, createCaptureView } from "./captureView.ts";
@@ -28,14 +33,14 @@ import { readJavFile } from "./files.ts";
 import { NATIVE_EDIT_SCOPE } from "./editScope.ts";
 import { NATIVE_RENDERER_QUERY } from "../src/core/editorProtocol.ts";
 import { MCP_CLIENT_NAMES } from "../src/core/agents/mcpConnections.ts";
-import { attachMcpBridge } from "./mcpBridge.ts";
+import { attachMcpBridge, packagedMcpBundle } from "./mcpBridge.ts";
+import { aboutVersion, nightlyTitle, protectedFolders, CHANNEL_PORTS, channelIdentity, channelPaths, isDesktopChannel } from "./channel.ts";
 import { attachDocumentFileBridge } from "./documentFileBridge.ts";
 import type { DesktopStartup } from "./startup.ts";
 import { menuTemplate } from "./menu.ts";
 import { classifyUrl, isAllowedDownload, safeDownloadName, snapshotUrl } from "./navigation.ts";
 import { allowPermissionCheck, allowPermissionRequest } from "./permissions.ts";
 import {
-  APP_ID,
   documentsDir,
   filesFromSecondInstance,
   javPathsFromArgv,
@@ -48,16 +53,28 @@ import {
 /** Carpeta de documentos de la versión de desarrollo que se copia la primera vez (la define el build). */
 declare const JAV_SEED_DIR: string;
 declare const JAV_BUILD_ID: string;
+/** Canal fijado al compilar (`build-desktop.ts --channel`); nunca se lee del entorno. */
+declare const JAV_CHANNEL: string;
+/** Commit y fecha del build, para «Acerca de» de Nightly. */
+declare const JAV_BUILD_COMMIT: string;
+declare const JAV_BUILT_AT: string;
+
+const identity = channelIdentity(isDesktopChannel(JAV_CHANNEL) ? JAV_CHANNEL : "production");
 
 // JAV_PORT / JAV_DOCS_DIR permiten probar la app sin tocar el servidor ni los documentos reales.
-const DEFAULT_PORT = Number(process.env.JAV_PORT ?? 4573);
+const DEFAULT_PORT = Number(process.env.JAV_PORT ?? identity.defaultPort);
 const dev = !app.isPackaged;
 const smokeHidden = dev && process.env.JAV_ALLOW_DEBUG === "1" && process.env.JAV_SMOKE_HIDDEN === "1";
 const repo = app.getAppPath();
 const platform = process.platform;
 // Perfil aislado para pruebas (ventana, registro del servidor y perfil de Chromium); antes de `ready`.
-if (process.env.JAV_USER_DATA_DIR && isAbsolute(process.env.JAV_USER_DATA_DIR)) app.setPath("userData", process.env.JAV_USER_DATA_DIR);
-const docsDir = documentsDir({ env: process.env.JAV_DOCS_DIR, dev, repo, documents: app.getPath("documents"), platform });
+// Sin él, `userData` lleva el nombre del canal: también separa el candado de instancia única y el perfil de Chromium.
+const paths = channelPaths(identity, { platform, home: homedir(), documents: app.getPath("documents"), appData: app.getPath("appData"), env: process.env });
+app.setPath("userData", process.env.JAV_USER_DATA_DIR && isAbsolute(process.env.JAV_USER_DATA_DIR) ? process.env.JAV_USER_DATA_DIR : paths.userData);
+// Perfil privado del canal (claves, perfil de captura, índice de Inicio, registro MCP). Lo heredan el servidor y el
+// puente MCP; producción conserva el predeterminado (`~/.jav-design/private`).
+if (paths.privateDir) process.env.JAV_PRIVATE_DIR = paths.privateDir;
+const docsDir = documentsDir({ env: process.env.JAV_DOCS_DIR, dev, repo, documents: app.getPath("documents"), platform, folder: identity.documentsFolder });
 const stateFile = () => join(app.getPath("userData"), "window.json");
 
 let port = DEFAULT_PORT;
@@ -89,12 +106,12 @@ function reportStartup(phase: DesktopStartup["phase"], error?: string) {
   } catch (err) { console.error("No se pudo guardar el diagnóstico de arranque:", err); }
 }
 
-app.setName("Jav Design");
+app.setName(identity.productName);
 // Spec 066 · D13 (F4-T5): la carpeta local de la vista de captura (`jav-local://<token>/`) es un esquema estándar y
 // seguro, sin CORS, sin relajar la CSP, sin `fetch` privilegiado ni service workers. Tiene que ser antes de `ready`.
 protocol.registerSchemesAsPrivileged(captureSchemes());
 // Windows agrupa la barra de tareas y atribuye las notificaciones por este id: el mismo que `appId` del instalador.
-if (platform === "win32") app.setAppUserModelId(APP_ID);
+if (platform === "win32") app.setAppUserModelId(identity.appId);
 
 // ── Entorno ──────────────────────────────────────────────────────────
 
@@ -139,6 +156,8 @@ async function health(p: number): Promise<"ours" | "jav" | "other" | "none"> {
     const res = await fetch(`http://127.0.0.1:${p}/api/health`, { signal: AbortSignal.timeout(800) });
     const body = (await res.json().catch(() => null)) as { app?: string; instance?: string } | null;
     if (body?.app !== "Jav Design") return "other";
+    // Un servidor de otro canal nunca se reutiliza: para esta app es un proceso ajeno.
+    if ((body as { channel?: string }).channel !== identity.channel) return "other";
     return body.instance === instanceId ? "ours" : "jav";
   } catch {
     return (await portFree(p)) ? "none" : "other";
@@ -176,6 +195,8 @@ async function startServer() {
   const env = childServerEnv(process.env, {
     JAV_PORT: String(port),
     JAV_INSTANCE_ID: instanceId,
+    JAV_DESKTOP_CHANNEL: identity.channel,
+    JAV_MCP_SERVER_NAME: identity.mcpServerName,
     JAV_BUILD_ID,
     JAV_DESKTOP_PID: String(process.pid),
     JAV_NATIVE_RENDERER_ID: rendererId,
@@ -183,7 +204,7 @@ async function startServer() {
     JAV_CAPTURE_HISTORY_DIR: join(app.getPath("userData"), "browser-history"),
     JAV_DOCS_DIR: docsDir,
     JAV_DIST_DIR: dev ? join(repo, "dist") : join(resources, "editor"),
-    ...(dev ? {} : { JAV_MCP_BUNDLE: join(resources, "server", "mcp.mjs"), ELECTRON_RUN_AS_NODE: "1" }),
+    ...(dev ? {} : { JAV_MCP_BUNDLE: packagedMcpBundle(resources), ELECTRON_RUN_AS_NODE: "1" }),
     // Fase 5 · caché de compilación de V8 para `server.mjs` (≈ 50 ms menos al arrancar). Node la lee al iniciar; el
     // servidor la quita de su entorno para que no la hereden agentes, Chrome ni plugins.
   });
@@ -210,7 +231,7 @@ async function startServer() {
     failure = new Error(`el servidor terminó con código ${code}`);
     if (server === child) server = null;
     if (!quitting) reportStartup("failed", failure.message);
-    if (!quitting && serverReady) dialog.showErrorBox("Jav Design", `El servidor de Jav Design se detuvo (código ${code}). Cierra y vuelve a abrir la app.`);
+    if (!quitting && serverReady) dialog.showErrorBox(identity.productName, `El servidor de ${identity.productName} se detuvo (código ${code}). Cierra y vuelve a abrir la app.`);
   });
 
   const deadline = Date.now() + 12_000;
@@ -219,7 +240,7 @@ async function startServer() {
     if ((await health(port)) === "ours") return;
     await new Promise((r) => setTimeout(r, 50));
   }
-  throw new Error(`no se pudo iniciar el servidor de Jav Design en el puerto ${port}`);
+  throw new Error(`no se pudo iniciar el servidor de ${identity.productName} en el puerto ${port}`);
 }
 
 /**
@@ -240,8 +261,11 @@ let captureBridge: CaptureBridge | null = null;
  * Puertos donde escucha Jav y que la vista nunca puede abrir: el real, el predeterminado (otra instancia) y Vite solo
  * con JAV_DEV=1. Sin el 5173 fijo: suele ser el Vite de la propia app de la persona.
  */
+/** Puerto vivo y verificado de la otra app (producción/Nightly), aunque no sea el preferido (`channelPorts.ts`). */
+const channelsDir = channelsDirOf(process.env);
+const peerPorts = createPeerPorts({ dir: channelsDir, self: identity.channel });
 const captureJavPorts = (): ReadonlySet<number> =>
-  new Set([port, DEFAULT_PORT, ...(process.env.JAV_DEV === "1" ? [Number(process.env.JAV_DEV_PORT ?? 5173)] : [])].filter((n) => Number.isInteger(n) && n > 0));
+  new Set([port, DEFAULT_PORT, ...CHANNEL_PORTS, ...peerPorts.ports(), ...(process.env.JAV_DEV === "1" ? [Number(process.env.JAV_DEV_PORT ?? 5173)] : [])].filter((n) => Number.isInteger(n) && n > 0));
 
 /** «Abrir carpeta…»: diálogo nativo y `checkFolder` (ni la carpeta personal, ni la privada de Jav, ni perfiles). */
 async function chooseCaptureFolder(): Promise<string | null> {
@@ -254,7 +278,11 @@ async function chooseCaptureFolder(): Promise<string | null> {
   const checked = await checkFolder(picked, {
     home: homedir(),
     // `userData` guarda la partición persistente de la vista (cookies de la persona), el registro y la ventana.
-    forbidden: [privateDir, captureProfileDir(privateDir), docsDir, app.getPath("userData")],
+    // Las carpetas sensibles de los dos canales (producción y Nightly), no solo las de esta app.
+    forbidden: [captureProfileDir(privateDir), ...protectedFolders({
+      platform, home: homedir(), documents: app.getPath("documents"), appData: app.getPath("appData"),
+      current: { userData: app.getPath("userData"), documents: docsDir, privateDir, exports: paths.exports, agentWorkdir: paths.agentWorkdir },
+    })],
   });
   if (!checked.ok) {
     void dialog.showMessageBox({ type: "warning", message: "No se puede abrir esa carpeta", detail: checked.problem });
@@ -287,7 +315,7 @@ function startCaptureBridge() {
           onState,
           onEscape,
           onPointer,
-          live: { javPorts: captureJavPorts(), ownIps: () => new Set(selfAddresses()) },
+          live: { javPorts: livePorts(() => captureJavPorts()), ownIps: () => new Set(selfAddresses()) },
           editorOrigin: origin(),
           lookup: async (host) => (await dnsLookup(host, { all: true, verbatim: true })).map((a) => a.address),
           log: (code) => console.warn(`[jav] captura: ${code}`),
@@ -304,7 +332,7 @@ function startCaptureBridge() {
   captureBridge.start();
 }
 
-/** Registro del servidor en la app empaquetada: `server.log` en `userData` (macOS ~/Library/Application Support/Jav Design, Windows %APPDATA%\\Jav Design, Linux ~/.config/Jav Design). */
+/** Registro del servidor en la app empaquetada: `server.log` en `userData` (macOS ~/Library/Application Support/<nombre del canal>, Windows %APPDATA%\\<nombre>, Linux ~/.config/<nombre>). */
 function serverLog(): number {
   return openSync(join(app.getPath("userData"), "server.log"), "a");
 }
@@ -390,7 +418,7 @@ function openSnapshot(token: string) {
     height: 860,
     minWidth: 480,
     minHeight: 360,
-    title: "Snapshot · Jav Design",
+    title: `Snapshot · ${identity.productName}`,
     backgroundColor: "#ffffff",
     autoHideMenuBar: true,
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, webviewTag: false, javascript: false, spellcheck: false, navigateOnDragDrop: false },
@@ -456,7 +484,7 @@ async function createWindow() {
     minWidth: 960,
     minHeight: 600,
     backgroundColor: "#121214",
-    title: "Jav Design",
+    title: identity.productName,
     // En macOS el chrome del editor comparte la fila con los controles nativos de ventana.
     ...(platform === "darwin" ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 14, y: 17 } } : {}),
     show: false,
@@ -507,6 +535,13 @@ async function createWindow() {
     if (platform !== "darwin") for (const w of snapshotWindows.values()) if (!w.isDestroyed()) w.close();
   });
 
+  // Nightly: el título de la ventana (Ventana, Mission Control, ⌘Tab) siempre dice el canal, aunque el editor lo cambie.
+  if (identity.channel !== "production") {
+    window.on("page-title-updated", (event, title) => {
+      event.preventDefault();
+      window.setTitle(nightlyTitle(title, identity.productName));
+    });
+  }
   // Solo se navega dentro del editor (mismo origen exacto); snapshots en su ventana; https en el navegador.
   guardNavigation(window.webContents);
   window.webContents.on("did-create-window", (child, details) => {
@@ -528,6 +563,8 @@ async function createWindow() {
 // ── Acciones del menú ────────────────────────────────────────────────
 
 async function openFiles(paths: string[]) {
+  // Momento en que la persona pidió abrir: si vuelve a Inicio antes de que llegue la orden, su navegación gana.
+  const requestedAt = Date.now();
   for (const path of paths) {
     try {
       // Antes de leer: archivo normal (no enlace ni dispositivo), extensión .jav y tamaño razonable (desktop/files.ts).
@@ -536,7 +573,7 @@ async function openFiles(paths: string[]) {
         content,
         name: basename(path, extname(path)),
       });
-      await revealEditorDocument(id);
+      await revealEditorDocument(id, requestedAt);
       if (dropped.length) {
         void dialog.showMessageBox({
           type: "warning",
@@ -556,6 +593,20 @@ async function openDialog() {
   if (!res.canceled) await openFiles(res.filePaths);
 }
 
+/**
+ * Nightly: copia proyectos de producción. El diálogo se abre en la carpeta de producción, pero cada archivo pasa por
+ * `openFiles` (lectura con `readJavFile` e `importDocument` en el servidor de Nightly): producción solo se lee y nunca
+ * recibe un archivo escrito por Nightly.
+ */
+async function importFromProduction() {
+  const production = documentsDir({ dev: false, repo, documents: app.getPath("documents"), platform, folder: channelIdentity("production").documentsFolder });
+  const res = await dialog.showOpenDialog({
+    title: "Importar proyectos de Jav Design", buttonLabel: "Importar copia", defaultPath: production,
+    filters: [{ name: "Documentos Jav", extensions: ["jav"] }], properties: ["openFile", "multiSelections"],
+  });
+  if (!res.canceled) await openFiles(res.filePaths);
+}
+
 async function newDocument() {
   // El menú y ⌘N solo muestran el selector. La confirmación del formulario es la única escritura.
   if (!win || win.isDestroyed()) await createWindow();
@@ -563,9 +614,9 @@ async function newDocument() {
 }
 
 /** An explicit native file action enters its confirmed document, including from Home. */
-async function revealEditorDocument(id: string) {
+async function revealEditorDocument(id: string, requestedAt: number) {
   if (!win || win.isDestroyed()) return;
-  await win.webContents.executeJavaScript(`window.dispatchEvent(new CustomEvent("jav:open-editor", { detail: { docId: ${JSON.stringify(id)} } }))`).catch(() => {});
+  await win.webContents.executeJavaScript(`window.dispatchEvent(new CustomEvent("jav:open-editor", { detail: { docId: ${JSON.stringify(id)}, requestedAt: ${Number(requestedAt)} } }))`).catch(() => {});
 }
 
 /** ⌘W cierra la pestaña del documento; si el editor no tiene otra a la que ir (o no responde), la ventana. */
@@ -661,7 +712,7 @@ async function exportHtmlFile() {
 }
 
 function buildMenu() {
-  const run = (fn: () => Promise<unknown>) => () => void fn().catch((err: unknown) => dialog.showErrorBox("Jav Design", err instanceof Error ? err.message : String(err)));
+  const run = (fn: () => Promise<unknown>) => () => void fn().catch((err: unknown) => dialog.showErrorBox(identity.productName, err instanceof Error ? err.message : String(err)));
   const template = menuTemplate(platform, dev, {
     newDocument: run(newDocument),
     open: run(openDialog),
@@ -675,7 +726,8 @@ function buildMenu() {
     undo: run(() => undoRedo("undo")),
     redo: run(() => undoRedo("redo")),
     closeTab: run(closeTab),
-  });
+    ...(identity.channel === "nightly" ? { importFromProduction: run(importFromProduction) } : {}),
+  }, identity.productName);
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
@@ -719,7 +771,8 @@ if (!app.requestSingleInstanceLock({ ...secondInstanceData(process.argv, process
   void app.whenReady().then(async () => {
     // En la .app el icono lo pone electron-builder; con `electron .` el Dock mostraría el de Electron.
     if (dev) app.dock?.setIcon(join(repo, "desktop", "icon.png"));
-    app.setAboutPanelOptions({ applicationName: "Jav Design", applicationVersion: app.getVersion() });
+    // Nightly: canal, commit y fecha del build en «Acerca de», sin añadir controles al editor.
+    app.setAboutPanelOptions({ applicationName: identity.productName, applicationVersion: aboutVersion(identity, app.getVersion(), { commit: JAV_BUILD_COMMIT, builtAt: JAV_BUILT_AT }) });
     // Ningún permiso del navegador salvo escribir en el portapapeles (copiar variables, ids) y las
     // notificaciones del chat (spec 022 · D3), y solo para el origen exacto del editor (desktop/permissions.ts).
     // `fullscreen` además para presentar: editor y ventana del público registrada (spec 036 · S2).
@@ -739,7 +792,7 @@ if (!app.requestSingleInstanceLock({ ...secondInstanceData(process.argv, process
       await startServer();
       await shellPath;
       sendShellPath();
-      if (server && platform === "darwin") attachMcpBridge(server, dev ? repo : undefined, async (client, action) => {
+      if (server && platform === "darwin") attachMcpBridge(server, dev ? repo : undefined, identity, async (client, action) => {
         const parent = win;
         if (!parent || parent.isDestroyed() || !parent.isFocused() || quitting) return false;
         const name = MCP_CLIENT_NAMES[client];
@@ -748,14 +801,22 @@ if (!app.requestSingleInstanceLock({ ...secondInstanceData(process.argv, process
         const { response } = await dialog.showMessageBox(parent, {
           type: "question", buttons: ["Cancelar", claim ? "Usar esta instancia" : connect ? "Conectar" : "Desconectar"],
           defaultId: 0, cancelId: 0, noLink: true,
-          message: claim ? "¿Usar esta instancia de Jav Design?" : `¿${connect ? "Conectar" : "Desconectar"} ${name}?`,
+          message: claim ? `¿Usar esta instancia de ${identity.productName}?` : `¿${connect ? "Conectar" : "Desconectar"} ${name}?`,
           detail: claim ? "Todos los clientes del perfil MCP pasarán a esta ventana. Tendrás que abrir sesiones nuevas."
-            : connect ? `Se añadirá jav-design a la configuración de usuario de ${name}, en todos tus proyectos. Podrá leer el diseño y generar código en memoria. No podrá modificar el documento.`
-            : `Se retirará de todos tus proyectos la entrada jav-design que creó esta app para tu usuario de ${name}.`,
+            : connect ? `Se añadirá ${identity.mcpServerName} a la configuración de usuario de ${name}, en todos tus proyectos. Podrá leer el diseño y generar código en memoria. No podrá modificar el documento.`
+            : `Se retirará de todos tus proyectos la entrada ${identity.mcpServerName} que creó esta app para tu usuario de ${name}.`,
         });
         return response === 1 && parent === win && !parent.isDestroyed() && !quitting;
       });
       serverReady = true;
+      // Anuncia el puerto real a la otra app (solo si el servidor es el nuestro); se retira al salir.
+      if (server) {
+        try { writeChannelPort(channelsDir, { channel: identity.channel, port, instance: instanceId }); }
+        catch (err) { console.warn("[jav] No se pudo anunciar el puerto del canal:", err instanceof Error ? err.message : err); }
+      }
+      peerPorts.start();
+      // La vista de captura (navegación a loopback) no se crea hasta conocer el puerto vivo del otro canal.
+      await peerPorts.ready();
       reportStartup("server-ready");
       buildMenu();
       await createWindow();
@@ -763,14 +824,14 @@ if (!app.requestSingleInstanceLock({ ...secondInstanceData(process.argv, process
       if (pendingFiles.length) await openFiles(pendingFiles.splice(0));
     } catch (err) {
       reportStartup("failed", err instanceof Error ? err.message : String(err));
-      dialog.showErrorBox("Jav Design no pudo arrancar", err instanceof Error ? err.message : String(err));
+      dialog.showErrorBox(`${identity.productName} no pudo arrancar`, err instanceof Error ? err.message : String(err));
       app.quit();
       return;
     }
   });
 
   app.on("activate", () => {
-    if (!win && serverReady) void createWindow().catch((err: unknown) => dialog.showErrorBox("Jav Design", String(err)));
+    if (!win && serverReady) void createWindow().catch((err: unknown) => dialog.showErrorBox(identity.productName, String(err)));
   });
 
   app.on("window-all-closed", () => {
@@ -785,6 +846,8 @@ if (!app.requestSingleInstanceLock({ ...secondInstanceData(process.argv, process
     }
     quitting = true;
     captureBridge?.stop();
+    peerPorts.stop();
+    try { removeChannelPort(channelsDir, identity.channel, instanceId); } catch { /* sin descriptor */ }
     const child = server;
     if (!child?.pid) return;
     event.preventDefault();

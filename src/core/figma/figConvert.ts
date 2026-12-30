@@ -22,6 +22,7 @@ import { applyAffine } from "../model/svgGeometry.ts";
 import type { JavDocument, JavNode, JavPage, Layout, NodeProps, Paint, SubPath } from "../model/types.ts";
 import { MAX_POINT_COUNT, MIN_INNER_RADIUS, MIN_POINT_COUNT, pathPointTotal } from "../model/vector.ts";
 import { FigImportError } from "./figArchive.ts";
+import { FIG_CONVERT_ERRORS, FIG_CONVERT_LIMITS } from "./figConvertLimits.ts";
 import {
   detachedFrameSource, effectiveNode, enterInstance, faithfulInstance, figName, symbolOf,
   type DetachScope, type FaithfulHost, MAX_INSTANCE_DEPTH,
@@ -35,25 +36,7 @@ import { figAabb, figPlacement, isRigid, linearAffine, parentMatrix } from "./fi
 import { buildFigTree, childrenOf, subtreeSize, type FigTree } from "./figTree.ts";
 import { Warnings, arr, field, formatCount, hashHex, str, type FigMessage, type FigNode, type WarningKey } from "./figTypes.ts";
 
-export const FIG_CONVERT_LIMITS = {
-  maxNodeChanges: 200_000,
-  maxNodes: 20_000,
-  maxPasteNodes: 2000,
-  maxDepth: 64,
-  maxPages: 50,
-  maxPoints: 500_000,
-  imageBudgetChars: 16_000_000,
-  maxWarnings: 20,
-  maxDocChars: 24 * 1024 * 1024,
-} as const;
-
-/** Motivos de error de la conversión (en minúscula, «Copy exacto»). */
-export const FIG_CONVERT_ERRORS = {
-  tooManyLayers: "tiene más de 200 000 capas",
-  noPages: "no tiene páginas que importar",
-  nothingToPaste: "no hay capas que pegar",
-  tooManyPasteLayers: "tiene más de 2000 capas; copia menos a la vez o importa el archivo .fig",
-} as const;
+export { FIG_CONVERT_ERRORS, FIG_CONVERT_LIMITS };
 
 export const MASK_GROUP_NAME = "Grupo de máscara";
 export const PASTE_GROUP_NAME = "Pegado de Figma";

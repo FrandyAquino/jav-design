@@ -1,9 +1,11 @@
 import { AlertTriangle, ChevronRight, Eye, EyeOff, Link2, Lock, Unlock } from "lucide-react";
 import { memo, useEffect, useId, useRef, type KeyboardEvent } from "react";
-import type { JavNode } from "../../../core/model/types.ts";
 import { layerLabel } from "../../lib/doc.ts";
 import { updateNode } from "../../services/net.ts";
+import { keyPlatform } from "../../lib/keyboardScope.ts";
 import { openContextMenuAtSelection } from "../../state/actions.ts";
+import { commandKeyHandler } from "../../state/appHotkeys.ts";
+import { claimPress } from "../../state/modeHotkeys.ts";
 import { useEditor } from "../../state/store.ts";
 import type { LayerFilterResult } from "./layerFilter.ts";
 import { dropLayer, dropPosition, endLayerDrag, selectionAfterClick, startLayerDrag, useDnd, useTreeFocus } from "./layerTreeState.ts";
@@ -48,9 +50,12 @@ function RenameInput({ initial, onDone }: { initial: string; onDone: (value: str
         e.stopPropagation();
         if (e.key === "Enter") {
           e.preventDefault();
+          claimPress(e.nativeEvent);
           end(e.currentTarget.value, true);
         } else if (e.key === "Escape") {
           e.preventDefault();
+          // Mantener Esc cancela el nombre y nada más: sus repeticiones no suben al lienzo desde la fila.
+          claimPress(e.nativeEvent);
           end(null, true);
         }
       }}
@@ -61,6 +66,8 @@ function RenameInput({ initial, onDone }: { initial: string; onDone: (value: str
 /** F2 renombra; ⌘⇧H oculta y ⌘⇧L bloquea la selección (sustituyen a los botones, fuera del nombre de la fila). */
 const MOD = isMac() ? "Meta" : "Control";
 const ROW_SHORTCUTS = `F2 ${MOD}+Shift+H ${MOD}+Shift+L`;
+
+const platform = keyPlatform();
 
 /** Teclas de navegación que resuelve el árbol sobre el modelo de filas (también hacia filas sin montar). */
 export type RowNav = (index: number, key: NavKey) => void;
@@ -123,14 +130,27 @@ export const LayerRow = memo(function LayerRow({
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.target !== e.currentTarget || e.metaKey || e.ctrlKey || e.altKey) return;
-    if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+    if (e.target !== e.currentTarget) return;
+    // Comandos de la fila enfocada (registro `layerRow`): eligen antes la fila, que puede no estar seleccionada.
+    const row = e.currentTarget;
+    const used = commandKeyHandler({
+      "layerRow.contextMenu": () => {
+        if (!selected) select("only");
+        openContextMenuAtSelection("layers", row);
+      },
+      "layerRow.rename": () => {
+        select("only");
+        setEditing(true);
+      },
+    }, platform)(e.nativeEvent);
+    if (used) {
+      // También la repetición de la tecla: no llega al lienzo (que renombraría o abriría su propio menú).
       e.preventDefault();
       e.stopPropagation();
-      if (!selected) select("only");
-      openContextMenuAtSelection("layers", e.currentTarget);
       return;
     }
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    // Navegación del árbol (ARIA): sigue siendo local.
     if (NAV_KEYS.has(e.key)) {
       e.preventDefault();
       e.stopPropagation();
@@ -141,10 +161,6 @@ export const LayerRow = memo(function LayerRow({
       case "Enter":
       case " ":
         select(e.shiftKey ? "toggle" : "only");
-        break;
-      case "F2":
-        select("only");
-        setEditing(true);
         break;
       default:
         return;

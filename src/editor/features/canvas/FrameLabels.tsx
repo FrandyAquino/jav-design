@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { Diamond, Maximize2, MousePointerClick } from 'lucide-react';
+import { Diamond, Globe, Maximize2, MousePointerClick } from 'lucide-react';
 import type { JavNode } from '../../../core/model/types.ts';
 import { LayerTypeIcon } from '../layers/LayerTypeIcon.tsx';
 import type { ScreenRect } from '../../lib/dom.ts';
@@ -11,8 +11,9 @@ import { frameActionsPosition, frameLabelPositions, sameLabelCoordinate, type Fr
 export interface FrameLabel {
   id: string; r: ScreenRect; name: string; component: boolean; type: JavNode['type']; /** «1440 × 900» en px del diseño. */ size?: string;
   /** Frame raíz que se puede ver a pantalla completa o volver vivo. */ actions?: boolean;
+  /** Frame web: elegido o vivo, su barra de navegador ocupa el sitio de la etiqueta y de sus acciones. */ web?: boolean;
 }
-interface LabelProps extends FrameLabelPosition { id: string; name: string; component: boolean; type: JavNode['type']; size?: string; selected: boolean; interact: boolean; onHot: (id: string | null) => void }
+interface LabelProps extends FrameLabelPosition { id: string; name: string; component: boolean; type: JavNode['type']; size?: string; web?: boolean; selected: boolean; interact: boolean; onHot: (id: string | null) => void }
 
 const Label = memo(function FrameLabelView(l: LabelProps) {
   return <div
@@ -28,12 +29,12 @@ const Label = memo(function FrameLabelView(l: LabelProps) {
     style={{ left: l.x, top: l.y, width: 'max-content', maxWidth: l.maxWidth }}
   >
     {/* Pen ha4WG · «Frame Label»: icono 12 (el de su tipo, como en Capas), nombre 12/500 y medidas en tenue; un componente lleva su rombo. */}
-    {l.component ? <Diamond size={12} aria-hidden className="shrink-0" /> : <span aria-hidden className="shrink-0"><LayerTypeIcon node={{ id: l.id, type: l.type }} size={12} /></span>}
+    {l.component ? <Diamond size={12} aria-hidden className="shrink-0" /> : l.web ? <Globe size={12} aria-hidden className="shrink-0" /> : <span aria-hidden className="shrink-0"><LayerTypeIcon node={{ id: l.id, type: l.type }} size={12} /></span>}
     <span className="min-w-0 truncate">{l.name}</span>
     {/* Las medidas solo si caben junto al nombre: en frames estrechos (móviles a poco zoom) se pisarían con la vecina. */}
     {l.size && l.maxWidth >= 140 && <span className="jav-frame-label-size">{l.size}</span>}
   </div>;
-}, (a, b) => a.onHot === b.onHot && a.id === b.id && a.name === b.name && a.component === b.component && a.type === b.type && a.size === b.size && a.selected === b.selected &&
+}, (a, b) => a.onHot === b.onHot && a.id === b.id && a.web === b.web && a.name === b.name && a.component === b.component && a.type === b.type && a.size === b.size && a.selected === b.selected &&
   a.interact === b.interact && a.clamped === b.clamped && sameLabelCoordinate(a.x, b.x) &&
   sameLabelCoordinate(a.y, b.y) && sameLabelCoordinate(a.maxWidth, b.maxWidth));
 
@@ -93,10 +94,10 @@ export function FrameLabels({ labels, origin, viewportWidth, topInset, selection
   const positions = frameLabelPositions(labels.map(l => l.r), origin, viewportWidth, topInset, i => selected.has(labels[i]!.id));
   const only = selection.length === 1 ? selection[0] : null;
   return <div data-jav-label-layer="" className="pointer-events-none absolute inset-0" style={{ transform: `translate(${origin.x}px, ${origin.y}px)` }}>
-    {labels.map((l, i) => positions[i]!.maxWidth > 0 && <Label key={l.id} id={l.id} name={l.name} component={l.component} type={l.type} size={l.size} selected={selected.has(l.id)} interact={interact} onHot={onHot}
+    {labels.map((l, i) => positions[i]!.maxWidth > 0 && !(l.web && (only === l.id || live === l.id)) && <Label key={l.id} id={l.id} name={l.name} component={l.component} type={l.type} size={l.size} web={l.web} selected={selected.has(l.id)} interact={interact} onHot={onHot}
       {...positions[i]!} />)}
     {!interact && labels.map(l => {
-      if (!l.actions || (only !== l.id && hot !== l.id && live !== l.id)) return null;
+      if (!l.actions || l.web || (only !== l.id && hot !== l.id && live !== l.id)) return null;
       const p = frameActionsPosition(l.r, origin, viewportWidth, topInset);
       return <FrameActions key={`a:${l.id}`} id={l.id} name={l.name} x={p.x} y={p.y} live={live === l.id} onHot={onHot} />;
     })}

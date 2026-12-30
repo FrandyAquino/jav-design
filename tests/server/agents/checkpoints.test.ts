@@ -71,9 +71,9 @@ test("solo graba firmas con encargo abierto; otras firmas no cuentan como del ag
     { op: "update", id: "a", props: { width: 99 } },
   ]);
   await commitAs(LUNA, [{ op: "insert", parent: "box", node: { type: "rect", id: "luna" } }]);
-  assert.deepEqual(r.infos("t1"), [{ id: "c1", itemId: 7, docId: doc, docName: "Landing", changed: 3, state: "open" }]);
+  assert.deepEqual(r.infos("t1"), [{ id: "c1", itemId: 7, docId: doc, docName: "Landing", changed: 3, state: "open", review: { roots: [{ id: "box" }], laterCommits: 0, laterEdits: { you: 0, sameAgent: 0, other: 0 } } }]);
   const infos = r.close("t1");
-  assert.deepEqual(infos, [{ id: "c1", itemId: 7, docId: doc, docName: "Landing", changed: 3, state: "ready" }]);
+  assert.deepEqual(infos, [{ id: "c1", itemId: 7, docId: doc, docName: "Landing", changed: 3, state: "ready", review: { roots: [{ id: "box" }], laterCommits: 0, laterEdits: { you: 0, sameAgent: 0, other: 0 } } }]);
   // Tras cerrar, Nova ya no graba en ese punto.
   await commitAs(NOVA, [{ op: "insert", parent: "box", node: { type: "rect", id: "despues" } }]);
   assert.equal(r.infos("t1")[0]!.changed, 3);
@@ -411,4 +411,176 @@ test("estado privado corrupto se rechaza sin descartar evidencia", async () => {
   await writeFile(recoveryFile, body);
   assert.throws(() => recorder({ recoveryFile }));
   assert.equal(await readFile(recoveryFile, "utf8"), body);
+});
+
+// U5 · «Revisar cambios»: proyección acotada, por encargo exacto y sin valores.
+test("U5: un encargo de dos raíces proyecta ambas, las eliminadas y ningún valor", async () => {
+  const r = recorder();
+  await commitAs("Tú", [{ op: "insert", node: { type: "frame", id: "hero", name: "Hero", width: 10, height: 10 } }, { op: "insert", node: { type: "frame", id: "viejo", width: 5, height: 5 } }]);
+  r.open("t1", 3, [NOVA]);
+  await commitAs(NOVA, [{ op: "update", id: "a", props: { width: 77 } }, { op: "update", id: "hero", props: { name: "Hero nuevo" } }]);
+  await commitAs(NOVA, [{ op: "delete", id: "viejo" }]);
+  const [cp] = r.close("t1");
+  assert.deepEqual(cp!.review, { roots: [{ id: "box" }, { id: "hero" }, { id: "viejo", removed: true }], laterCommits: 0, laterEdits: { you: 0, sameAgent: 0, other: 0 } });
+  assert.doesNotMatch(JSON.stringify(cp), /Hero nuevo|77/);
+});
+
+test("U5: sin cambios no hay punto; otro hilo con la misma raíz no se agrega al encargo", async () => {
+  const r = recorder();
+  r.open("t1", 1, [NOVA]);
+  assert.deepEqual(r.close("t1"), []);
+  r.open("t2", 1, [LUNA]);
+  await commitAs(LUNA, [{ op: "update", id: "a", props: { width: 5 } }]);
+  r.close("t2");
+  assert.deepEqual(r.infos("t1"), []);
+  assert.deepEqual(r.infos("t2")[0]!.review!.roots, [{ id: "box" }]);
+});
+
+test("U5: una edición humana posterior marca el encargo como histórico y cuenta su firma", async () => {
+  const changes: string[] = [];
+  const r = recorder({ onChange: (t) => changes.push(t) });
+  r.open("t1", 1, [NOVA]);
+  await commitAs(NOVA, [{ op: "update", id: "a", props: { width: 77 } }]);
+  r.close("t1");
+  changes.length = 0;
+  await commitAs("Tú", [{ op: "update", id: "a", props: { width: 3 } }]);
+  await commitAs("Tú", [{ op: "update", id: "b", props: { width: 3 } }]);
+  const review = r.infos("t1")[0]!.review!;
+  assert.equal(review.laterCommits, 2);
+  assert.deepEqual(review.laterEdits, { you: 1, sameAgent: 0, other: 0 });
+  // Solo se difunde el paso a histórico, no cada commit.
+  assert.deepEqual(changes, ["t1"]);
+});
+
+test("U5: un punto restaurado no inventa raíces ni se considera vigente y no relanza nada", async () => {
+  const recoveryFile = join(dir, ".chat-checkpoints.json");
+  const first = recorder({ recoveryFile });
+  first.open("t1", 1, [NOVA]);
+  await commitAs(NOVA, [{ op: "update", id: "a", props: { width: 99 } }]);
+  first.close("t1");
+  first.dispose();
+  const restored = recorder({ recoveryFile });
+  const [cp] = restored.infos("t1");
+  assert.equal(cp!.state, "ready");
+  assert.deepEqual(cp!.review, { roots: [], laterCommits: 0, laterEdits: { you: 0, sameAgent: 0, other: 0 }, restored: true });
+  // La proyección en memoria no se escribe en el archivo privado.
+  restored.dispose();
+  const again = recorder({ recoveryFile });
+  assert.equal(again.infos("t1")[0]!.review!.restored, true);
+});
+
+test("U5: mover una capa entre raíces proyecta la de origen y la de destino", async () => {
+  const r = recorder();
+  await commitAs("Tú", [{ op: "insert", node: { type: "frame", id: "destino", width: 10, height: 10, children: [] } }]);
+  r.open("t1", 1, [NOVA]);
+  await commitAs(NOVA, [{ op: "move", id: "a", parent: "destino", index: 0 }]);
+  const roots = r.close("t1")[0]!.review!.roots.map((x) => x.id).sort();
+  assert.deepEqual(roots, ["box", "destino"]);
+});
+
+test("U5: cada cambio de interferencia posterior se difunde, no solo el primero", async () => {
+  const changes: string[] = [];
+  const r = recorder({ onChange: (t) => changes.push(t) });
+  r.open("t1", 1, [NOVA]);
+  await commitAs(NOVA, [{ op: "update", id: "a", props: { width: 77 } }, { op: "update", id: "b", props: { width: 78 } }]);
+  r.close("t1");
+  await commitAs("Tú", [{ op: "insert", node: { type: "rect", id: "suelto", width: 1, height: 1 } }]);
+  changes.length = 0;
+  await commitAs("Tú", [{ op: "update", id: "a", props: { width: 3 } }]);
+  assert.deepEqual(changes, ["t1"]);
+  await commitAs(LUNA, [{ op: "update", id: "b", props: { width: 4 } }]);
+  assert.deepEqual(changes, ["t1", "t1"]);
+  assert.deepEqual(r.infos("t1")[0]!.review!.laterEdits, { you: 1, sameAgent: 0, other: 1 });
+  // Un commit que no cambia el resumen no reenvía el hilo.
+  await commitAs("Tú", [{ op: "update", id: "suelto", props: { width: 2 } }]);
+  assert.deepEqual(changes, ["t1", "t1"]);
+});
+
+test("U5: identidad exacta del encargo: la misma firma en otro hilo o encargo no se mezcla", async () => {
+  const r = recorder();
+  r.open("t1", 1, [NOVA]);
+  await commitAs(NOVA, [{ op: "update", id: "a", props: { width: 50 } }]);
+  // Otro hilo toma la firma «Nova»: cierra el encargo de t1 y lo siguiente es solo de t2.
+  r.open("t2", 9, [NOVA]);
+  await commitAs("Tú", [{ op: "insert", node: { type: "frame", id: "otra", width: 5, height: 5, children: [] } }]);
+  await commitAs(NOVA, [{ op: "update", id: "otra", props: { width: 6 } }]);
+  r.close("t2");
+  const [t1] = r.infos("t1");
+  const [t2] = r.infos("t2");
+  assert.equal(t1!.state, "ready");
+  assert.deepEqual(t1!.review!.roots, [{ id: "box" }]);
+  assert.deepEqual(t2!.review!.roots, [{ id: "otra" }]);
+  assert.equal(t2!.itemId, 9);
+  // El siguiente encargo del mismo hilo tiene su propio punto; el anterior lo ve como cambio posterior del mismo agente.
+  r.open("t2", 11, [NOVA]);
+  await commitAs(NOVA, [{ op: "update", id: "otra", props: { width: 7 } }]);
+  r.close("t2");
+  const list = r.infos("t2");
+  assert.deepEqual(list.map((c) => c.itemId), [9, 11]);
+  assert.deepEqual(list[0]!.review!.laterEdits, { you: 0, sameAgent: 1, other: 0 });
+});
+
+test("U5: cambio solo de variables: sin raíces inventadas y con categoría global", async () => {
+  const r = recorder();
+  r.open("t1", 1, [NOVA]);
+  const next = await s.get(doc);
+  const withVar = { ...next, variables: { ...(next.variables ?? {}), "marca.color": { type: "color", value: "#123456" } } } as JavDocument;
+  await s.commit(doc, withVar, { agent: NOVA, summary: "variables", nodeIds: [] });
+  const [cp] = r.close("t1");
+  assert.deepEqual(cp!.review!.roots, []);
+  assert.deepEqual(cp!.review!.global, { variables: 1, themes: 0, pages: 0, components: 0 });
+});
+
+test("U5: tocar un componente reutilizable lo cuenta como cambio global", async () => {
+  await commitAs("Tú", [{ op: "insert", node: { type: "frame", id: "btn", name: "Botón", reusable: true, width: 10, height: 10, children: [] } }]);
+  const r = recorder();
+  r.open("t1", 1, [NOVA]);
+  await commitAs(NOVA, [{ op: "update", id: "btn", props: { width: 30 } }]);
+  assert.deepEqual(r.close("t1")[0]!.review!.global, { variables: 0, themes: 0, pages: 0, components: 1 });
+});
+
+test("U5: changes() da nombres de propiedades sin valores, del encargo y documento exactos", async () => {
+  const r = recorder();
+  r.open("t1", 1, [NOVA]);
+  await commitAs(NOVA, [
+    { op: "update", id: "a", props: { width: 77, name: "Valor secreto" } },
+    { op: "insert", parent: "box", node: { type: "rect", id: "nuevo", name: "Nuevo" } },
+    { op: "delete", id: "b" },
+  ]);
+  r.close("t1");
+  await commitAs("Tú", [{ op: "update", id: "nuevo", props: { width: 5 } }]);
+  const sum = r.changes("t1", "c1", doc);
+  const byId = Object.fromEntries(sum.entries.map((e) => [e.id, e]));
+  assert.deepEqual(byId.a, { kind: "node", id: "a", name: "Valor secreto", change: "changed", fields: ["name", "width"] });
+  assert.deepEqual(byId.nuevo, { kind: "node", id: "nuevo", name: "Nuevo", change: "added", fields: [], changedAfter: true });
+  assert.equal(byId.b!.change, "removed");
+  assert.doesNotMatch(JSON.stringify(sum), /77|#|"10"|"20"/);
+  assert.throws(() => r.changes("t1", "c1", "otro-doc"), /otro documento/);
+  assert.throws(() => r.changes("t2", "c1", doc), /ya no existe/);
+});
+
+test("U5: changes() de un punto restaurado sale del registro persistido, sin relanzar nada", async () => {
+  const recoveryFile = join(dir, ".chat-checkpoints.json");
+  const first = recorder({ recoveryFile });
+  first.open("t1", 1, [NOVA]);
+  await commitAs(NOVA, [{ op: "update", id: "a", props: { width: 99 } }]);
+  first.close("t1");
+  first.dispose();
+  const restored = recorder({ recoveryFile });
+  assert.deepEqual(restored.changes("t1", "c1", doc).entries.map((e) => [e.id, e.fields]), [["a", ["width"]]]);
+});
+
+test("U5: editar dentro de un componente anidado en un catálogo cuenta el componente en cada commit", async () => {
+  await commitAs("Tú", [{ op: "insert", node: { type: "frame", id: "catalogo", name: "Catálogo", width: 400, height: 200, children: [
+    { type: "frame", id: "chip", name: "Chip", reusable: true, width: 80, height: 24, children: [{ type: "text", id: "chip-label", text: "Hola" }] },
+    { type: "frame", id: "tag", name: "Tag", reusable: true, width: 80, height: 24, children: [] },
+  ] } }]);
+  const r = recorder();
+  r.open("t1", 1, [NOVA]);
+  await commitAs(NOVA, [{ op: "update", id: "chip-label", props: { text: "Adiós" } }]);
+  assert.deepEqual(r.infos("t1")[0]!.review!.roots, [{ id: "catalogo" }]);
+  assert.equal(r.infos("t1")[0]!.review!.global?.components, 1);
+  // Otro componente bajo la misma raíz ya registrada también cuenta.
+  await commitAs(NOVA, [{ op: "update", id: "tag", props: { width: 90 } }]);
+  assert.deepEqual(r.close("t1")[0]!.review!.global, { variables: 0, themes: 0, pages: 0, components: 2 });
 });

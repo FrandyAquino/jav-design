@@ -142,7 +142,7 @@ export interface CommandContext {
   theme?: "light" | "dark";
 }
 
-/** Herramientas de la barra inferior (mismos nombres y teclas que `Toolbar.tsx` y `useShortcuts`). */
+/** Herramientas de la barra inferior (mismos nombres y teclas que `Toolbar.tsx` y el registro `core/keyboard`). */
 const TOOLS: { tool: Tool; label: string; keys?: string; keywords: string }[] = [
   { tool: "select", label: "Seleccionar", keys: "V", keywords: "herramienta mover puntero cursor" },
   { tool: "frame", label: "Frame", keys: "F", keywords: "herramienta marco pantalla contenedor artboard" },
@@ -511,4 +511,4 @@ export function resolveCommand(commands: readonly Command[], id: string): { comm
   return { command: c, reason: null };
 }
 
-export { isPaletteShortcut, paletteBlocker } from "./paletteKeys.ts";
+export { paletteBlocker } from "./paletteKeys.ts";

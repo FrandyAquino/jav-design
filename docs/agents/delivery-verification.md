@@ -20,7 +20,7 @@ La captura incluye revisión y SHA-256 canónico del documento solicitado. El ed
 ## Estados visibles
 
 - `verified`: todas las raíces supervivientes tocadas tienen captura y auditoría actuales, y esas auditorías no reportan defectos estáticos. Significa que se completaron esas comprobaciones, no que el diseño tenga aprobación universal.
-- `unverified`: falta evidencia, no existe observación conectada, la auditoría está truncada, reporta defectos estáticos o el encargo supera 256 raíces. Las banderas `captured`/`audited` distinguen obtención de evidencia y resultado de calidad.
+- `unverified`: falta evidencia, no existe observación conectada, la auditoría está truncada, reporta defectos estáticos o el encargo supera 256 raíces. En este último caso `scopeIncomplete: true` indica que `roots` es parcial y no permite deducir completitud de las filas publicadas. Las banderas `captured`/`audited` distinguen obtención de evidencia y resultado de calidad.
 - `stale`: un cambio posterior relevante, un cambio durante una lectura o la eliminación por otra persona/agente dejó obsoleta la entrega.
 - `not-required`: planificación, lectura o turno sin cambios confirmados. También una eliminación propia confirmada si no quedan raíces modificadas que capturar; sus filas llevan `removed:true`, nunca una captura inventada. Un equipo que solo produce una propuesta queda en este estado, no en `verified`.
 

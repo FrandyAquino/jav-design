@@ -1,3 +1,4 @@
+import { mapImageSrc, mapRejectedSrc, noteFont } from "./srcMapper.ts";
 import type { RenderResources } from "./resources.ts";
 import { blendOf, isInset, legacyEdges, px, simpleFill } from "./cssPrimitives.ts";
 import { boxEdgeCss, boxShadows, effectCss, fillCss, imagePositionCss, outlineCss, SIDE_OFFSET, type ColorFormat } from "./paint.ts";
@@ -383,14 +384,17 @@ export function iconKey(name: string): string {
 /** Familia tipográfica segura (resuelve $variables); si no es válida, la de por defecto. */
 export function safeFont(doc: RenderResources, value: string | undefined, modes?: ThemeModes): string {
   const v = value === undefined ? DEFAULT_FONT : resolveValue(doc, value, modes);
-  return typeof v === "string" && isSafeFont(v) && !v.startsWith("$") ? v : DEFAULT_FONT;
+  const family = typeof v === "string" && isSafeFont(v) && !v.startsWith("$") ? v : DEFAULT_FONT;
+  noteFont(family);
+  return family;
 }
 
 /** URL de imagen segura (resuelve $variables) o undefined. */
 export function safeSrc(doc: RenderResources, value: string | undefined, modes?: ThemeModes): string | undefined {
   if (!value) return undefined;
   const v = resolveValue(doc, value, modes);
-  return typeof v === "string" && isSafeSrc(v) && !v.startsWith("$") ? v : undefined;
+  if (typeof v === "string" && isSafeSrc(v) && !v.startsWith("$")) return mapImageSrc(v, value);
+  return mapRejectedSrc(typeof v === "string" ? v : undefined, value);
 }
 
 /** Expand layout shorthands before diffing viewport snapshots: a later longhand reset must not undo its shorthand. */

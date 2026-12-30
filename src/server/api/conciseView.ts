@@ -45,6 +45,8 @@ export interface ConciseNode {
   ref?: string;
   reusable?: true;
   text?: string;
+  /** U9 · número de tramos con formato del texto (los tramos completos, con `detail` completo). */
+  textRuns?: number;
   icon?: string;
   fill?: string;
   color?: string;
@@ -78,6 +80,7 @@ export function conciseNode(node: JavNode, depth: number, budget: ConciseBudget)
   if (typeof node.ref === "string") out.ref = node.ref;
   if (node.reusable === true) out.reusable = true;
   if (typeof node.text === "string") out.text = shortText(node.text, CONCISE_LIMITS.textChars);
+  if (Array.isArray(node.textRuns) && node.textRuns.length) out.textRuns = node.textRuns.length;
   if (typeof node.icon === "string") out.icon = shortText(node.icon, CONCISE_LIMITS.nameChars);
   const fill = fillSummary(node.fill as Fill | undefined);
   if (fill !== undefined) out.fill = fill;
