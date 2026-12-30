@@ -328,3 +328,5 @@ U12 a3eeb38104314fbaa7b338583aad5470dd748022 reemplazaprecheckduplicado por expa
 U14 cc76bc0d7cddbedd4b61aa8cfd65524055193745 latestrequestwins/unmountcancel/allpaths gate;36focalizadas/gates669277/browser, padreinspeccionacollapse PNG20261230-035623. OrdenACKsuccessolder/newer acreditadounit, browserolderrejectedexpectedRequirements. Reviewerfresh activo.
 
 U12 reviewa3eeb381140focalizadasconfreeze/types unbloqueo: nonlinkboundswap PickSwap pierde metadataalt/semantic/overrides incluso generatedfallback; autor generalizaexpansióncallsiteactual cuando metadataunsafe ytestsactualpreservation, nofullsuite.
+
+U14 cc76bc0 reviewfreshsinbloqueos27focalizadasconfreeze/types. Fullsuiteexacthead fija iniciada `/tmp/jav-product-14-u14-release-*`. CIWorkflowDependencyfalla por gitdiffcheck handoffPresets.ts151 newblanklineEOF (logsT3 leídos); corregirwhitespace trasliberarcheckout, no cambiarpolíticas/deps ni rerun ciego.
