@@ -168,8 +168,8 @@ function WebFrameBar({ node, web, live }: { node: JavNode; web: WebFrame; live: 
   }, []);
   // Con el frame entero fuera de la vista, la barra no se queda pegada a un borde ni tapa las herramientas.
   const away = vh > 0 && (box.y >= vh || box.y + box.h <= 0 || box.x >= vw || box.x + box.w <= 0);
-  // Ventana de navegador: la barra mide lo que el frame (con un mínimo para que quepan los controles) y se apoya en él.
-  const barWidth = Math.max(box.w, 460);
+  // Ventana de navegador: la barra mide lo que el frame (con un mínimo para que quepan los controles, también con la web viva) y se apoya en él.
+  const barWidth = Math.max(box.w, 500);
   const navDisabled = !nativeLive || exiting;
 
   return (
@@ -184,7 +184,7 @@ function WebFrameBar({ node, web, live }: { node: JavNode; web: WebFrame; live: 
       className={`@container absolute z-20 flex max-w-[calc(100%-16px)] items-center gap-1 rounded-t-[10px] border border-b-0 px-2 shadow-[0_-6px_20px_-8px_rgb(0_0_0/0.45)] ${live ? "border-accent/70 bg-panel" : "border-line bg-panel"}`}
       style={{ width: barWidth, height: BAR_H, left: `max(8px, min(${box.x}px, 100% - ${width + 8}px))`, top: `max(6px, min(${box.y - BAR_H}px, 100% - ${BAR_H + 4}px))`, visibility: away ? "hidden" : undefined }}
     >
-      <span aria-hidden className="mr-1 hidden shrink-0 items-center gap-1.5 @[520px]:flex">
+      <span aria-hidden className="mr-1 hidden shrink-0 items-center gap-1.5 @[560px]:flex">
         <span className="size-2.5 rounded-full bg-[#ff5f57]" /><span className="size-2.5 rounded-full bg-[#febc2e]" /><span className="size-2.5 rounded-full bg-[#28c840]" />
       </span>
       <BarButton label="Atrás" disabled={navDisabled || !capture.canBack} onClick={() => navigateCapture("back")}><ArrowLeft size={14} aria-hidden /></BarButton>
@@ -192,7 +192,7 @@ function WebFrameBar({ node, web, live }: { node: JavNode; web: WebFrame; live: 
       <BarButton label={nativeLive ? "Recargar" : "Abrir la web"} disabled={exiting || (!nativeLive && !connected)} onClick={() => (nativeLive ? navigateCapture("reload") : startWebLive(node.id))}>
         {loading ? <Loader2 size={14} aria-hidden className="animate-spin motion-reduce:animate-none" /> : <RotateCw size={14} aria-hidden />}
       </BarButton>
-      <label className="relative flex h-7 min-w-[120px] flex-1 items-center gap-1.5 rounded-full bg-canvas/70 px-3 ring-1 ring-line/60 focus-within:ring-accent/70">
+      <label className="relative flex h-7 min-w-[80px] flex-1 items-center gap-1.5 rounded-full bg-canvas/70 px-3 ring-1 ring-line/60 focus-within:ring-accent/70">
         <Globe size={13} aria-hidden className="shrink-0 text-muted" />
         <span className="sr-only">{nativeLive ? "Dirección o búsqueda" : "Dirección"}</span>
         <input

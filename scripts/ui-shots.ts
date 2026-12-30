@@ -549,6 +549,20 @@ const STATES: Record<string, ShotState> = {
       for (let i = 0; i < 40 && !(await p.eval<boolean>(`!!document.querySelector('[data-web-frame-bar]')`)); i++) await p.wait(100);
       expect("web-frame-bar", await p.eval<boolean>(`!!document.querySelector('[data-web-frame-bar]')`), "falta la barra del frame web");
       expect("web-frame-bar", await p.eval<boolean>(`[...document.querySelectorAll('[data-web-frame-bar] button')].some((b) => b.getAttribute('aria-label')?.startsWith('Convertir en capas'))`), "falta «Convertir en capas»");
+      // Con la web viva hay dos botones más (Historial y Captura), que sin escritorio no salen: se simulan con copias.
+      const overflow = await p.eval<string[]>(`(() => {
+        const bar = document.querySelector('[data-web-frame-bar]'), last = bar.querySelector(':scope > button:last-of-type'), width = bar.style.width;
+        const copies = [0, 1].map(() => bar.insertBefore(last.cloneNode(true), last));
+        const bad = [];
+        for (let w = 460; w <= 900; w += 4) {
+          bar.style.width = w + "px";
+          const over = Math.ceil(last.getBoundingClientRect().right - (bar.getBoundingClientRect().right - 8));
+          if (over > 0) bad.push(w + " px: +" + over);
+        }
+        copies.forEach((c) => c.remove()); bar.style.width = width;
+        return bad;
+      })()`);
+      expect("web-frame-bar", overflow.length === 0, `los botones se salen de la barra (${overflow.slice(0, 4).join(", ")})`);
     },
   },
   design: {
