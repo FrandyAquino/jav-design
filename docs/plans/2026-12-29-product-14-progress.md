@@ -372,3 +372,5 @@ U9 defensiva341bd485 requiere2P2estáticos: estadoincierto nofrena savesyaencola
 U9 product341bd48533focalizadaspass confirma queueuncertainty y P1repairborra valores/overridesválidos ajenos; añadeP2PPTX richPartspermiteeditable dentro maxLines y exportatextooculto sintruncado. Autor preservaráfallbackraster ydatosindependientes, sumadoadefaultoverflowrepair. Ordenprop/override, capatómico ycloseprogress verificadoscorregidos.
 
 U9 ba64a273ab71838da2112cc8aae00f43206934ea latchincertidumbre frenaqueue/futuro, repair solooverride{text,runs:[]}capapreservandocontenido, PPTXrastermaxLines/clip. Autor2033focalizadas/gates/lint163/gzip671316/browser yPPTXrealzipXML pasan. Freshproductb46caf23/defensiva3bcbd2c6 activas. No fullsuitehasta clear.
+
+U9 defensivaba64a27334focalizadaspass: repair/default/nesting/independentcontent yexports sinotrohallazgo. Pendientes: sendConfirmedOps timeout/disconnect noactiva latch (solo confirmfallido), yformatborraerror permitiendolatchsinEscsalida. Autor corrigeestado persistenteincertidumbre en todosunknownoutcomes ycancelaciónindependientedeerrortransitorio; regresiónsendunknown+queue+formatafterlatch.
