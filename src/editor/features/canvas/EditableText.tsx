@@ -8,6 +8,7 @@ import { keyPlatform } from "../../lib/keyboardScope.ts";
 import { confirmPendingEdits, sendConfirmedOps, UnknownSaveOutcome } from "../../services/net.ts";
 import { matchesCommand } from "../../state/appHotkeys.ts";
 import { useEditor } from "../../state/store.ts";
+import { pushToast } from "../../state/toasts.ts";
 import { editorText, paintRuns, readSelection, writeSelection } from "./richTextDom.ts";
 import { confirmedState, editKind, reconcileConfirmed, UNCERTAIN_SAVE, nextGeneration, pinCurrent, planTextSave, sameState, TextEditHistory, type EditKind, type HistoryEntry, type TextEditPin } from "./editableTextSave.ts";
 import css from "./EditableText.module.css";
@@ -74,9 +75,22 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
+  // Al desmontar (clic en el lienzo, otra página, otra capa…) lo que falte por guardar se envía igualmente: sin esto,
+  // el guardado en cola encontraba la edición ya cerrada y el borrador se perdía. Solo Esc descarta.
+  const discarded = useRef(false);
+  const discard = () => { discarded.current = true; setEditing(null); };
+  useLayoutEffect(() => {
     alive.current = pin.current!.generation;
-    return () => { alive.current = 0; };
+    const el = ref.current;
+    return () => {
+      alive.current = 0;
+      if (discarded.current) return;
+      // Una composición IME a medias aún no pasó por `sync`: se lee del DOM, que en este punto sigue montado.
+      const text = el ? editorText(el) : draft.current.text;
+      if (text !== draft.current.text) draft.current = { text, runs: remapRuns(draft.current.text, draft.current.runs, text) };
+      if (!sameState(draft.current, saved.current)) void chain.current.then(saveDetached, saveDetached);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // `beforeinput` nativo (el `onBeforeInput` de React no informa de borrados ni de `inputType`).
@@ -145,7 +159,13 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
       // y limpia la marca; este lote ya fue aceptado, así que un segundo intento da la revisión de verdad.
       const confirm = () => confirmPendingEdits(target.docId).then(() => true, () => false);
       const reached = (await confirm()) || (current() && (await confirm()));
-      if (!current()) return false;
+      if (!current()) {
+        // Aceptado con la edición ya cerrada: es la base de lo que quede por guardar (`saveDetached`).
+        const state = useEditor.getState();
+        const seen = reconcileConfirmed(reached && state.docId === target.docId ? confirmedState(state.doc, id) : null, snapshot);
+        saved.current = seen.kind === "confirmed" ? seen.state : snapshot;
+        return false;
+      }
       const outcome = reconcileConfirmed(reached ? confirmedState(useEditor.getState().doc, id) : null, snapshot);
       if (outcome.kind === "uncertain") {
         latch();
@@ -179,7 +199,10 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
       setError(null);
       return true;
     } catch (err) {
-      if (!current()) return false;
+      if (!current()) {
+        if (err instanceof UnknownSaveOutcome) uncertain.current = true;
+        return false;
+      }
       // Enviado sin respuesta (plazo o conexión perdida): resultado desconocido, igual que una revisión inalcanzable.
       if (err instanceof UnknownSaveOutcome) {
         latch();
@@ -191,6 +214,32 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
     }
   };
   const save = () => (chain.current = chain.current.then(doSave, doSave));
+
+  /**
+   * Último guardado de una edición ya cerrada, tras los que estuvieran en curso. Misma guarda de concurrencia y un solo
+   * intento; si no se puede guardar, el texto se ofrece para copiarlo en vez de perderse en silencio.
+   */
+  const saveDetached = async (): Promise<void> => {
+    const { docId, pageId } = pin.current!;
+    const { text } = draft.current;
+    const keep = (message: string) => pushToast({
+      message, tone: "info", duration: 0,
+      actions: [{ label: "Copiar texto", run: () => void navigator.clipboard.writeText(text).catch(() => keep("No se pudo copiar el texto. Vuelve a intentarlo.")) }],
+    });
+    if (uncertain.current) {
+      keep("No se pudo confirmar si el último cambio del texto se guardó. Revisa la capa.");
+      return;
+    }
+    const state = useEditor.getState();
+    const plan = planTextSave(state.docId === docId ? state.doc : null, id, draft.current, saved.current);
+    if (!plan) return;
+    try {
+      await sendConfirmedOps({ docId, page: pageId, intent: plan.intent, ops: plan.ops });
+    } catch (err) {
+      const reason = err instanceof Error ? err.message.replace(/^op\[\d+\]: /, "") : "";
+      keep(err instanceof UnknownSaveOutcome ? "No se pudo confirmar si el texto se guardó. Revisa la capa." : `No se guardó el texto. ${reason}`.trim());
+    }
+  };
 
   /** Cierra la edición solo tras confirmar y solo si sigue siendo esta (nunca otra edición abierta después). */
   const finish = () => {
@@ -287,12 +336,13 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
     }
     if (matchesCommand("textEdit.bold", native, platform)) {
       e.preventDefault();
-      format("bold");
+      // `repeat: "once"` del registro: mantener la tecla no alterna el formato una y otra vez.
+      if (!native.repeat) format("bold");
       return;
     }
     if (matchesCommand("textEdit.italic", native, platform)) {
       e.preventDefault();
-      format("italic");
+      if (!native.repeat) format("italic");
       return;
     }
     // Tab lleva a la barra del texto (formato y enlace por teclado); Mayús+Tab desde ella vuelve aquí.
@@ -308,7 +358,7 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
     if (e.key === "Escape") {
       e.preventDefault();
       // Con un error o con la edición bloqueada, Esc cierra sin guardar ni reenviar.
-      if (error || uncertain.current) setEditing(null);
+      if (error || uncertain.current) discard();
       else ref.current?.blur();
       return;
     }
@@ -331,7 +381,7 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
     if (e.key === "Escape") {
       e.preventDefault();
       if (uncertain.current) {
-        setEditing(null);
+        discard();
         return;
       }
       if (link) setLinkState(null);

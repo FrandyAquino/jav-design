@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { starterDocument } from "../../../src/core/library/starter.ts";
+import { blankDocument, starterDocument } from "../../../src/core/library/starter.ts";
 import type { JavDocument, JavNode } from "../../../src/core/model/types.ts";
 import { exportHtml } from "../../../src/core/export/exportHtml.ts";
 import { applyOps } from "../../../src/core/operations/ops.ts";
@@ -191,3 +191,19 @@ test("ausente frente a vacío en concurrencia: equivalentes; un texto real ajeno
 function locateText(d: JavDocument, id: string): JavNode {
   return card(d).children!.find(n => n.id === id)!;
 }
+
+test("vista previa y aplicar dejan el mismo formato por tramos", () => {
+  const doc = blankDocument("Tramos");
+  doc.pages[0]!.children = [{ id: "root", type: "frame", children: [
+    { id: "t", type: "text", text: "Hello world", textRuns: [{ start: 6, end: 11, bold: true }] },
+    { id: "gone", type: "text", text: "adiós", textRuns: [{ start: 0, end: 5, italic: true }] },
+  ] }];
+  const made = createScenario(doc, "root", "Largo", "normal");
+  assert.ok("scenario" in made);
+  const s = { ...made.scenario, texts: { t: "Hello brave world", gone: "" } };
+  const preview = previewRoot(doc, "root", s)!.children!;
+  const applied = applyOps(doc, applyScenarioOps(doc, "root", s)!).doc.pages[0]!.children[0]!.children!;
+  assert.deepEqual(preview.map((n) => [n.text, n.textRuns]), applied.map((n) => [n.text, n.textRuns]));
+  assert.deepEqual(preview[0]!.textRuns, [{ start: 12, end: 17, bold: true }]);
+  assert.equal(doc.pages[0]!.children[0]!.children![0]!.text, "Hello world");
+});

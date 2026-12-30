@@ -1,3 +1,4 @@
+import { withRemappedRuns } from "../model/textRuns.ts";
 import type { JavDocument, JavNode } from "../model/types.ts";
 import type { Op } from "../operations/ops.ts";
 import { RESERVED_KEYS } from "../model/safe.ts";
@@ -111,7 +112,11 @@ export function previewRoot(doc: JavDocument, rootId: string, scenario: ContentS
   const root = rootOf(doc, rootId);
   if (!root) return null;
   const swap = (n: JavNode): JavNode => {
-    if (n.type === "text" && Object.hasOwn(scenario.texts, n.id)) return { ...n, text: scenario.texts[n.id] };
+    if (n.type === "text" && Object.hasOwn(scenario.texts, n.id)) {
+      // Misma regla de remapeo que `applyOps` al aplicar: la vista previa enseña el formato que quedará.
+      const { textRuns, ...rest } = { ...n, ...withRemappedRuns(n, { text: scenario.texts[n.id] }) } as JavNode;
+      return textRuns?.length ? { ...rest, textRuns } : rest;
+    }
     if (n.type === "instance" || !n.children) return n;
     const children = n.children.map(swap);
     return children.some((c, i) => c !== n.children![i]) ? { ...n, children } : n;

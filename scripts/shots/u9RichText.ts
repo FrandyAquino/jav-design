@@ -365,5 +365,100 @@ export function statesU9RichText(ctx: S8Ctx): Record<string, S8State> {
       };
     }
   }
+  // Salir del texto sin Esc: cada salida real guarda lo escrito (antes, un clic en el lienzo lo perdía).
+  states["u9-text-exit"] = {
+    about: "U9: clic en el lienzo, clic derecho, otro texto, otra página, guardado en curso y ⌘B mantenido no pierden texto",
+    timeout: 90_000,
+    run: async (p) => {
+      const name = "u9-text-exit";
+      const previous = (await ctx.rpc<{ active: string }>("listDocuments", {})).active;
+      const { id: docId } = await ctx.rpc<{ id: string }>("createDocument", { name: "shot-u9-exit", template: "blank" });
+      const node = async (id: string) => ((await ctx.rpc<{ nodes: Node[] }>("getNodes", { docId, ids: [id], detail: "full" })).nodes[0] ?? {}) as Node;
+      const saved = async (id: string, text: string, onCanvas = true) => {
+        const t0 = Date.now();
+        // En el servidor y de vuelta en el lienzo: reabrir antes de ese eco partiría del texto anterior (conflicto avisado).
+        while (Date.now() - t0 < 6000) {
+          if ((await node(id)).text === text && (!onCanvas || await p.eval<boolean>(`document.querySelector('[data-jav-world] [data-jav-id="${id}"]')?.textContent === ${JSON.stringify(text)}`))) return true;
+          await p.wait(100);
+        }
+        return false;
+      };
+      const type = async (id: string, text: string) => {
+        ctx.expect(name, await dblclick(p, id), `se edita ${id}`);
+        await p.eval(select(0, 100));
+        await p.send("Input.insertText", { text });
+        ctx.expect(name, await until(p, `(${EDITOR})?.textContent === ${JSON.stringify(text)}`), `se escribe «${text}»`);
+      };
+      const at = (id: string, dy: number) => p.eval<{ x: number; y: number }>(`(() => { const r = document.querySelector('[data-jav-world] [data-jav-id="${id}"]').getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 + ${dy} }; })()`);
+      const click = async (pt: { x: number; y: number }, button: "left" | "right" = "left") => {
+        await ptr(p, "mouseMoved", pt.x, pt.y);
+        for (const t of ["mousePressed", "mouseReleased"]) await p.send("Input.dispatchMouseEvent", { type: t, x: pt.x, y: pt.y, button, buttons: t === "mousePressed" ? (button === "left" ? 1 : 2) : 0, clickCount: 1, pointerType: "mouse" });
+      };
+      const toast = `!!document.querySelector('[role="region"][aria-label="Avisos"]')?.textContent?.includes('No se guardó el texto')`;
+      try {
+        for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
+        await ctx.rpc("batch", { docId, ops: [
+          { op: "insert", node: { id: "x-a", type: "text", x: 40, y: 40, width: 420, fontSize: 28, color: "#7c3aed", text: "Uno" } },
+          { op: "insert", node: { id: "x-b", type: "text", x: 40, y: 240, width: 420, fontSize: 28, color: "#7c3aed", text: "Dos" } },
+          { op: "addPage", id: "x-p2", name: "Otra" },
+        ], agent: "ui-shots" });
+        await p.reload();
+        ctx.expect(name, await until(p, `!!document.querySelector('[data-jav-world] [data-jav-id="x-b"]')`), "los textos aparecen");
+
+        await type("x-a", "Clic fuera");
+        await click(await at("x-a", 90));
+        ctx.expect(name, await saved("x-a", "Clic fuera"), "un clic en el lienzo vacío guarda lo escrito");
+        ctx.expect(name, await until(p, `!${EDITOR}`), "y cierra la edición");
+
+        await type("x-a", "Clic derecho");
+        await click(await at("x-a", 90), "right");
+        ctx.expect(name, await saved("x-a", "Clic derecho"), "el clic derecho guarda lo escrito");
+        await p.key("Escape", "Escape", 27);
+
+        await type("x-a", "Hacia otro texto");
+        ctx.expect(name, await dblclick(p, "x-b"), "doble clic en otro texto lo abre");
+        ctx.expect(name, await saved("x-a", "Hacia otro texto"), "y el anterior queda guardado");
+        await key(p, "Escape", "Escape", 27);
+        ctx.expect(name, await until(p, `!${EDITOR}`), "Esc cierra el segundo texto");
+
+        // Formato en curso (el envío sale tarde) y más texto antes del clic: se guardan los dos.
+        await p.eval(`(() => { const send = WebSocket.prototype.send; window.__xSend = send; WebSocket.prototype.send = function (d) { if (typeof d === "string" && d.includes('"type":"ops"')) { setTimeout(() => send.call(this, d), 700); return; } return send.call(this, d); }; })()`);
+        await type("x-a", "Con formato");
+        await p.eval(select(0, 3));
+        await key(p, "b", "KeyB", 66, undefined, META);
+        await p.eval(select(11, 11));
+        await p.send("Input.insertText", { text: " y cola" });
+        await click(await at("x-a", 90));
+        ctx.expect(name, await saved("x-a", "Con formato y cola"), "lo escrito durante un guardado en curso también llega");
+        await p.eval(`WebSocket.prototype.send = window.__xSend`);
+        ctx.expect(name, JSON.stringify((await node("x-a")).textRuns) === JSON.stringify([{ start: 0, end: 3, bold: true }]), "con su negrita");
+
+        // ⌘B mantenido: una sola alternancia.
+        ctx.expect(name, await dblclick(p, "x-b"), "se edita para mantener ⌘B");
+        await p.eval(select(0, 3));
+        for (let i = 0; i < 4; i++) await p.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "b", code: "KeyB", windowsVirtualKeyCode: 66, modifiers: META, ...(i ? { autoRepeat: true } : {}) });
+        await p.send("Input.dispatchKeyEvent", { type: "keyUp", key: "b", code: "KeyB", windowsVirtualKeyCode: 66, modifiers: META });
+        await key(p, "Escape", "Escape", 27);
+        ctx.expect(name, await until(p, `!${EDITOR}`), "Esc cierra");
+        ctx.expect(name, JSON.stringify((await node("x-b")).textRuns) === JSON.stringify([{ start: 0, end: 3, bold: true }]), "⌘B mantenido aplica la negrita una vez");
+
+        // Conflicto al salir con un clic: no se pisa lo ajeno y el texto se ofrece para copiar.
+        await type("x-b", "Mi versión");
+        await ctx.rpc("batch", { docId, ops: [{ op: "update", id: "x-b", props: { text: "Ajeno" } }], agent: "ui-shots" });
+        await click(await at("x-a", 90));
+        ctx.expect(name, await until(p, toast), "un conflicto al salir se avisa con «Copiar texto»");
+        ctx.expect(name, (await node("x-b")).text === "Ajeno", "sin pisar el cambio ajeno");
+        await ctx.shotAs(p, `${name}-conflict`);
+
+        // Otra página con el texto a medias (lo cambia un aviso del servidor, sin perder antes el foco).
+        await type("x-a", "Cambio de página");
+        await ctx.rpc("setActivePage", { docId, page: "x-p2" }).catch(() => null);
+        if (!(await until(p, `!${EDITOR}`, 1500))) await p.eval(`[...document.querySelectorAll('[role="treeitem"], [role="option"], button')].find((b) => b.textContent?.trim() === 'Otra')?.click()`);
+        ctx.expect(name, await saved("x-a", "Cambio de página", false), "cambiar de página guarda lo escrito");
+      } finally {
+        await ctx.rpc("openDocument", { id: previous }).catch(() => null);
+      }
+    },
+  };
   return states;
 }
