@@ -237,6 +237,12 @@ export function statesLibraryDiscovery(ctx: S8Ctx): Record<string, S8State> {
             })`);
             ctx.expect(name, after.checked.startsWith("Todas") && after.shown > 0, `«Ver en Todas» elige Todas y muestra ${after.shown} resultados`);
             ctx.expect(name, after.focus.startsWith("Todas"), `el foco pasa a «Todas»: «${after.focus}»`);
+            // Evidencia del foco recuperado antes de que el arnés quite el foco al final del estado.
+            const ring = await p.eval<{ visible: boolean; outline: string }>(`(() => { const el = document.activeElement; if (!el) return { visible: false, outline: "" }; const cs = getComputedStyle(el); return { visible: el.matches(":focus-visible"), outline: cs.outlineStyle + " " + cs.outlineWidth + " " + cs.outlineColor }; })()`);
+            ctx.expect(name, ring.visible, "«Todas» tiene :focus-visible");
+            ctx.expect(name, !ring.outline.startsWith("none") && !/ 0px /.test(ring.outline), `contorno de foco del tema visible: «${ring.outline}»`);
+            notes[name] = `${notes[name] ?? ""} · foco ${ring.outline}`;
+            await ctx.shotAs(p, `${name}-recovered`);
           },
           after: restore,
         };
