@@ -1,0 +1,34 @@
+{
+  "date": "2026-12-29",
+  "head": "0e8d2310a5d8ab0221e04918fdfe85066887d05f",
+  "node": "24.22.2",
+  "system": "macOS arm64",
+  "live": false,
+  "apiCalls": 0,
+  "spentUSD": 0,
+  "authorizedUSD": 2,
+  "chrome": false,
+  "electron": false,
+  "review": "OpenAI",
+  "lintExit": 0,
+  "tests": [
+    "\u2139 tests 8",
+    "\u2139 suites 0",
+    "\u2139 pass 8",
+    "\u2139 fail 0",
+    "\u2139 cancelled 0",
+    "\u2139 skipped 0",
+    "\u2139 todo 0",
+    "\u2139 duration_ms 1038.111917"
+  ],
+  "hashes": {
+    "docs/audit/benchmarks/final/context.mjs": "702c05988a4842ca7a17ea5c8a725f8d7d1fd118c574265ad29c97564e4fca21",
+    "docs/audit/benchmarks/s12/check.mjs": "97e5a7487c4d70b636d57de50b932d4a0edc6ed491b5f61033864af1788f0904",
+    "src/server/agents/teamPrompts.ts": "75d41821d9dac1b5f373dd116688e494e8f2b538776a2290242868ce8be94ad1",
+    "scripts/benchmark/teamContext.ts": "945b1f646c9ae147331767bc6425042ee785d06138f0c46193be050c7a03da0f",
+    "tests/server/agents/teamPrompts.test.ts": "44715b58d71321694201f1e0cc328155a35a47a4a219ccc4363f4280bd02037e",
+    "docs/audit/evidence/s12/checks.json": "a8687883c9657bef6697302137d50d5251fe87e2f4ece5d15150bf8241858a23",
+    "docs/audit/evidence/s12/context.json": "8155726ab74fe1f06eeafde29a46a9c06aaee8367a46017bf23c8db83bcc42f8",
+    "docs/audit/evidence/s12/dry.json": "6fa336eaa4d208b19a41819b737aabc359e21fe6c190b4ccd685617072f3fd5b"
+  }
+}

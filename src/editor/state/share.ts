@@ -134,16 +134,33 @@ export function closeShare(): void {
   set({ ...INITIAL, seq: ui.seq });
 }
 
+/** Solo cuenta la última lectura pedida: dos seguidas pueden responder en otro orden. */
+let listTurn = 0;
+/** Apertura en la que llegó un cambio ajeno con una petición propia en curso: se vuelve a leer al terminar. */
+let missed = -1;
+
 export async function refreshShares(): Promise<void> {
   if (!ui.open || !ui.docId) return;
-  const gen = generation;
+  const gen = generation, turn = ++listTurn;
   set({ loading: true });
   try {
     const { view } = await run({ action: "list", id: ui.docId });
-    if (gen === generation) set({ view, loading: false });
+    if (gen === generation && turn === listTurn) set({ view, loading: false });
   } catch (err) {
-    if (gen === generation) set({ loading: false, error: errorText(err, SHARE_ERRORS.list) });
+    if (gen === generation && turn === listTurn) set({ loading: false, error: errorText(err, SHARE_ERRORS.list) });
   }
+}
+
+/** Otra ventana creó o revocó un enlace de `docId`: con la lista abierta, se vuelve a leer (la petición propia ya trae la suya). */
+export function sharesChanged(docId: unknown): void {
+  if (!ui.open || ui.docId !== docId) return;
+  if (ui.pending) missed = generation;
+  else void refreshShares();
+}
+function catchUp(gen: number): void {
+  if (missed !== gen || gen !== generation) return;
+  missed = -1;
+  void refreshShares();
 }
 
 export async function createShare(analytics = false): Promise<ShareInfo | null> {
@@ -159,6 +176,8 @@ export async function createShare(analytics = false): Promise<ShareInfo | null> 
   } catch (err) {
     if (gen === generation) set({ pending: null, error: errorText(err, SHARE_ERRORS.create) });
     return null;
+  } finally {
+    catchUp(gen);
   }
 }
 
@@ -182,7 +201,9 @@ export async function confirmRevoke(): Promise<void> {
   } catch (err) {
     if (gen !== generation) return;
     set({ pending: null, confirm: null, error: errorText(err, SHARE_ERRORS.revoke) });
-    void refreshShares();
+    missed = gen;
+  } finally {
+    catchUp(gen);
   }
 }
 

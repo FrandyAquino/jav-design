@@ -8,6 +8,7 @@ import { keyPlatform } from "../../lib/keyboardScope.ts";
 import { confirmPendingEdits, sendConfirmedOps, UnknownSaveOutcome } from "../../services/net.ts";
 import { matchesCommand } from "../../state/appHotkeys.ts";
 import { useEditor } from "../../state/store.ts";
+import { textStyleKey } from "../../state/transformActions.ts";
 import { pushToast } from "../../state/toasts.ts";
 import { editorText, paintRuns, readSelection, writeSelection } from "./richTextDom.ts";
 import { acceptedBase, confirmedState, editKind, reconcileConfirmed, UNCERTAIN_SAVE, nextGeneration, pinCurrent, planTextSave, sameState, TextEditHistory, type EditKind, type HistoryEntry, type TextEditPin } from "./editableTextSave.ts";
@@ -148,14 +149,20 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
   const unreliable = useRef(false);
   const [latched, setLatched] = useState(false);
   const latch = () => { uncertain.current = true; setLatched(true); };
-  const doSave = async (): Promise<boolean> => {
+  const doSave = async (closing: boolean): Promise<boolean> => {
     if (uncertain.current || !current()) return false;
     const target = pin.current!;
     const snapshot = { ...draft.current };
-    const plan = planTextSave(useEditor.getState().doc, id, snapshot, saved.current);
+    const plan = planTextSave(useEditor.getState().doc, id, snapshot, saved.current, closing);
     if (!plan) return true;
     try {
       await sendConfirmedOps({ docId: target.docId, page: target.pageId, intent: plan.intent, ops: plan.ops });
+      if (plan.deletes) {
+        // La capa ya no existe: no hay texto que confirmar ni borrador que guardar al desmontar.
+        discarded.current = true;
+        if (current()) setEditing(null);
+        return true;
+      }
       // La confirmación del lote puede llegar antes que su delta: hay que alcanzar la revisión confirmada y leer de
       // ella el estado RESUELTO. Si no se alcanza, o el destino ya no es este, nada se da por confirmado ni se reenvía.
       // `doc:confirm` informa una sola vez de un lote rechazado antes en este socket (p. ej. un conflicto ya avisado)
@@ -217,13 +224,17 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
       return false;
     }
   };
-  const save = () => (chain.current = chain.current.then(doSave, doSave));
+  const save = (closing = false) => {
+    const run = () => doSave(closing);
+    return (chain.current = chain.current.then(run, run));
+  };
 
   /**
    * Último guardado de una edición ya cerrada, tras los que estuvieran en curso. Misma guarda de concurrencia y un solo
    * intento; si no se puede guardar, el texto se ofrece para copiarlo en vez de perderse en silencio.
    */
   const saveDetached = async (): Promise<void> => {
+    if (discarded.current) return;
     const { docId, pageId } = pin.current!;
     const { text } = draft.current;
     const keep = (message: string) => pushToast({
@@ -235,7 +246,7 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
       return;
     }
     const state = useEditor.getState();
-    const plan = planTextSave(state.docId === docId ? state.doc : null, id, draft.current, saved.current);
+    const plan = planTextSave(state.docId === docId ? state.doc : null, id, draft.current, saved.current, true);
     if (!plan) return;
     if (unreliable.current) {
       keep("No se guardó lo último que escribiste: no se pudo comprobar el cambio anterior.");
@@ -244,6 +255,8 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
     try {
       await sendConfirmedOps({ docId, page: pageId, intent: plan.intent, ops: plan.ops });
     } catch (err) {
+      // Otro escribió en la capa que se iba a borrar vacía: lo suyo se queda y no hay texto que copiar.
+      if (plan.deletes && !(err instanceof UnknownSaveOutcome)) return;
       const reason = err instanceof Error ? err.message.replace(/^op\[\d+\]: /, "") : "";
       keep(err instanceof UnknownSaveOutcome ? "No se pudo confirmar si el texto se guardó. Revisa la capa." : `No se guardó el texto. ${reason}`.trim());
     }
@@ -251,14 +264,14 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
 
   /** Cierra la edición solo tras confirmar y solo si sigue siendo esta (nunca otra edición abierta después). */
   const finish = () => {
-    void save().then((ok) => {
+    void save(true).then((ok) => {
       if (!ok || !current()) return;
       // Si se siguió editando mientras llegaba la confirmación, no se cierra: con el foco dentro la edición sigue;
       // sin él, se guarda también lo nuevo antes de cerrar.
       const focused = ref.current === document.activeElement || !!barRef.current?.contains(document.activeElement);
       if (focused) return;
       // Progreso garantizado: solo se repite si hay algo que el planificador enviaría de verdad.
-      if (planTextSave(useEditor.getState().doc, id, draft.current, saved.current)) finish();
+      if (planTextSave(useEditor.getState().doc, id, draft.current, saved.current, true)) finish();
       else setEditing(null);
     });
   };
@@ -351,6 +364,11 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
     if (matchesCommand("textEdit.italic", native, platform)) {
       e.preventDefault();
       if (!native.repeat) format("italic");
+      return;
+    }
+    // Subrayado y tamaño valen para la capa entera (los tramos solo llevan negrita, cursiva y enlace).
+    if (textStyleKey(native)) {
+      e.preventDefault();
       return;
     }
     // Tab lleva a la barra del texto (formato y enlace por teclado); Mayús+Tab desde ella vuelve aquí.

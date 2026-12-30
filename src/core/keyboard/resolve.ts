@@ -91,7 +91,7 @@ const KEY_LABEL: Partial<Record<string, string>> = {
   Home: "Inicio", End: "Fin", ContextMenu: "Menú",
 };
 /** Etiqueta de una tecla física en un teclado US: no se deduce la tecla real de otra distribución. */
-const CODE_LABEL: Partial<Record<PhysicalCodeName, string>> = { Backslash: "\\", BracketLeft: "[", BracketRight: "]", Quote: "'", Space: "Espacio" };
+const CODE_LABEL: Partial<Record<PhysicalCodeName, string>> = { Backslash: "\\", BracketLeft: "[", BracketRight: "]", Quote: "'", Space: "Espacio", Period: ".", Comma: "," };
 const keyLabel = (c: ConcreteChord): string => {
   if (c.code) return CODE_LABEL[c.code] ?? c.code.replace(/^(Key|Digit)/, "");
   return KEY_LABEL[c.key!] ?? c.key!;

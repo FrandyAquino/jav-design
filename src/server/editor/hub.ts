@@ -642,6 +642,27 @@ export class EditorHub {
     if (this.editors.size && (!ws || !this.published)) this.published = { id, revision, doc };
   }
 
+  /**
+   * Publica ya `docId` y vuelve cuando este socket ha recibido su revisión de ahora u otra posterior (`true`).
+   * Otras ediciones a la vez aplazan el envío; si pasa el plazo o se abre otro documento devuelve `false`: no se sabe qué ve esa ventana.
+   */
+  async publishTo(ws: WebSocket, docId: string, timeoutMs = 5_000): Promise<boolean> {
+    const wanted = this.revision, limit = performance.now() + timeoutMs;
+    const seen = () => { const c = this.clients.get(ws); return c?.docId === docId && (c.revision ?? -1) >= wanted; };
+    while (!seen()) {
+      const left = limit - performance.now();
+      if (!this.clients.has(ws) || this.store.active !== docId || left <= 0) return false;
+      const sent = this.sendDoc();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<void>((done) => { timer = setTimeout(done, left); });
+      // Si gana el plazo, el fallo tardío del envío ya no le importa a nadie.
+      sent.catch(() => undefined);
+      await Promise.race([sent, late]).finally(() => clearTimeout(timer));
+      if (!seen()) await new Promise((next) => setTimeout(next, 5));
+    }
+    return true;
+  }
+
   /** La secuencia del socket identifica lo que ve el editor; la revisión del almacén protege el GET. */
   async confirmDocument(ws: WebSocket, docId: string) {
     await this.sendDoc(ws);

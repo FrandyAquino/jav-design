@@ -28,6 +28,7 @@ import { WebSocketServer } from "ws";
 import { CAPABILITIES } from "../core/agents/settings.ts";
 import { createPresenceReporter } from "./agents/presence.ts";
 import { createCheckpointRecorder } from "./agents/checkpoints.ts";
+import { createSeedMemory } from "../core/agents/artDirection.ts";
 import { createLauncher } from "./agents/launcher.ts";
 import { createIconCommission } from "./agents/iconTask.ts";
 import { AgentRunner, scrubSecretEnv } from "./agents/runner.ts";
@@ -50,9 +51,10 @@ import { createAssetHttp } from "./assets/http.ts";
 import { assetEnvSnapshot, createAssetSettingsFile, createLiveAssetSettings, privateDirOf } from "./assets/settings.ts";
 import { createAssetJobs, type AssetJobs } from "./assets/jobs.ts";
 import { createLiveAssetProviders } from "./assets/providers.ts";
-import { createRpc, disposeRpc, handoffContextsOf, type Rpc } from "./api/rpc.ts";
+import { createRpc, disposeRpc, handoffContextsOf, type BatchPreview, type Rpc } from "./api/rpc.ts";
 import { createReceiptStore } from "./handoff/receiptStore.ts";
 import { createHandoffMessages } from "./editor/handoffMessages.ts";
+import { createDraftPublisher } from "./agents/drafts.ts";
 import { createWebRpc } from "./api/webRpc.ts";
 import { EditorHub } from "./editor/hub.ts";
 import { announceAssetJob, assetJobsMessage, createEditorMessageHandler, createLibraryChangeNotifier, type EditorMessage } from "./editor/messages.ts";
@@ -170,7 +172,22 @@ const apiRuntime = createApiRuntime({
 });
 const homeIndex = new HomeIndex(store, privateDirOf(process.env));
 const hub = new EditorHub(store, IDE_HISTORY ? undefined : () => homeIndex.listForEditor());
+const artSeeds = createSeedMemory();
+// Vista previa en vivo de lo que cada agente está escribiendo; el preparador lo pone el RPC al crearse.
+let previewBatch: BatchPreview | undefined;
+const drafts = createDraftPublisher({
+  activeDoc: () => store.active,
+  document: (id) => store.get(id),
+  prepare: (before, batch, docId, agent) => {
+    if (!previewBatch) throw new Error("vista previa no disponible");
+    return previewBatch(before, docId, agent, batch);
+  },
+  connected: () => hub.size > 0,
+  broadcast: (message) => hub.broadcast(message),
+});
 const agents = new AgentRunner(store.dir, {
+  seeds: artSeeds,
+  drafts,
   traceCommits: process.env.JAV_AGENT_TRACE === "1",
   cliInactivityMs: Number(process.env.JAV_CLI_INACTIVITY_MS ?? 0),
   port: JAV_PORT,
@@ -182,7 +199,7 @@ const agents = new AgentRunner(store.dir, {
   checkpoints,
   deliveryTracking: true,
   diagnosticStage: (windowId, event) => hub.diagnosticStage(windowId, event),
-  context: (scope) => editorAgentContext(store, scope),
+  context: (scope, withSelection) => editorAgentContext(store, scope, withSelection),
 });
 await agents.init();
 
@@ -197,6 +214,7 @@ store.on("removed", (docId: string, doc: CommittedEvent["prev"] | undefined) => 
   agents.observeDeliveryMutation({ agent: "Tú", before: { docId, roots: before.roots }, after: { docId, revision: store.headRevision(docId), roots: {} } });
 });
 
+store.on(COMMITTED_EVENT, (event: CommittedEvent) => drafts.committed(event.agent, event.docId));
 store.on(COMMITTED_EVENT, (event: CommittedEvent) => {
   agents.sendObservation.committed(event, (windowId, event, record) => hub.diagnosticCommit(windowId, event, record));
 });
@@ -218,6 +236,7 @@ let registryService: RegistryService;
 // U3 · recibos de entrega: historial privado por documento, fuera del `.jav`.
 const handoffReceipts = createReceiptStore({ dir: join(privateDirOf(process.env), "handoff-receipts") });
 const baseRpc = createRpc(store, hub.bridge, attachments, {
+  onBatchPreview: (preview) => { previewBatch = preview; },
   handoffReceipts,
   onHandoffReceipt: docId => hub.broadcast({ type: "handoff:changed", docId }),
   proposalIdentityOf: agent => teams.previewIdentity(agent),
@@ -232,6 +251,7 @@ const baseRpc = createRpc(store, hub.bridge, attachments, {
   zoneOf: (agent, docId) => agents.zoneOf(agent, docId),
   groupDocOf: (agent) => agents.groupDocOf(agent),
   isChatAgent: (agent) => agents.isChatAgent(agent),
+  chatOwnerOf: (agent) => agents.chatOwnerOf(agent),
   documentsAllowedOf: (agent) => agents.documentsAllowedOf(agent),
   readOnlyOf: (agent) => agents.readOnlyOf(agent),
   libraries,
@@ -245,6 +265,7 @@ const launcher = createLauncher({
   runner: agents,
   rpc: baseRpc,
   store,
+  seeds: artSeeds,
   recoveryFile: join(store.dir, ".orchestra.json"),
   // Lo que lanza un agente externo se anuncia a todos los editores (aviso con «Ver» y «Detener todos»).
   onLaunch: (e) => {
@@ -390,6 +411,7 @@ const captureRpcFor = (session: Parameters<typeof createCaptureRpc>[0]["session"
       docOf: (id) => store.get(id),
     }),
     commitRaster: createRasterCommit({ batch: (p) => baseRpc.batch!(p) }),
+    docOf: (id) => store.get(id),
     findSpace: (p) => baseRpc.findSpace!(p),
     enabled: captureEnabled,
     log: (code) => console.warn(`[jav] captura: ${code}`),
@@ -476,6 +498,7 @@ store.on("page", (docId: string, page: string) => hub.broadcastPage(docId, page)
 agents.on("thread", (thread) => hub.threadUpdates.publish(thread));
 apiProfiles.onChange(() => hub.broadcast({ type: "agent:providers", providers: agents.providers() }));
 agents.on("removed", (id: string) => {
+  drafts.end(id);
   hub.broadcast({ type: "agent:removed", id });
   assetJobs.threadSettled(id);
 });

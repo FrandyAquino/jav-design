@@ -445,3 +445,173 @@ test("Detener conserva el elemento confirmado mientras la generación y el bloqu
   assert.equal(cleared.picked, null);
   assert.equal(cleared.region, "viewport");
 });
+
+test("frame web: «Captura» manda «Como imagen» con el frame solo en esa toma; la preferencia no cambia", async (t) => {
+  const saved = { ws: g.WebSocket, location: g.location };
+  g.WebSocket = FakeSocket;
+  g.location = { protocol: "http:", host: "127.0.0.1:4573", port: "4573", search: "" };
+  const dispose = connect();
+  t.after(() => {
+    dispose();
+    g.WebSocket = saved.ws;
+    g.location = saved.location;
+    resetCaptureForTests();
+  });
+  const ws = FakeSocket.last!;
+  ws.open();
+  const out = () => ws.sent.map((s) => JSON.parse(s) as { type: string; ref: string } & Record<string, unknown>).filter((m) => m.type.startsWith("capture:"));
+  resetCaptureForTests();
+  useEditor.setState({ docId: "d1", pageId: "p1", connected: true });
+  setCaptureField({ output: "layers" });
+  const { openCaptureOnCanvas, ownsCaptureCanvas, closeCaptureFor } = await import("../../../src/editor/state/capture.ts");
+  const token = openCaptureOnCanvas();
+  assert.ok(ownsCaptureCanvas(token));
+  ws.reply({ type: "capture:opened", ref: out()[0]!.ref, ok: true });
+  await tick();
+  ws.reply({ type: "capture:state", state: "open", url: "ejemplo.com/app", source: "desktop", embedded: true, canBack: false, canForward: false, picked: false, devtools: false });
+  // Con `host: "canvas"`, el rectángulo lleva la marca del frame vivo (Esc en la página sale).
+  publishCaptureViewRect({ x: 10, y: 20, w: 300, h: 200 });
+  await new Promise((r) => setTimeout(r, 40));
+  assert.deepEqual(out().filter((m) => m.type === "capture:viewRect").at(-1), { type: "capture:viewRect", x: 10, y: 20, w: 300, h: 200, canvas: true });
+  let settled: boolean | null = null;
+  assert.equal(takeCapture("viewport", undefined, { fillFrame: "w", fillFrameUrl: "https://ejemplo.com/app", settled: (ok) => { settled = ok; } }), true);
+  const take = out().at(-1)!;
+  assert.equal(take.output, "image");
+  assert.equal(take.fillFrame, "w");
+  assert.equal(take.delayMs, 0);
+  assert.equal(getCapture().output, "layers", "la preferencia del lateral no cambia");
+  ws.reply({ type: "capture:done", ref: take.ref, ok: true, id: "w", name: "x", origin: "ejemplo.com", device: "desktop", width: 300, height: 200, nodes: 1, texts: 0, images: 1, svgs: 0, placeholders: 0, blocked: 0, warnings: [], components: 0 });
+  await tick();
+  assert.equal(settled, true);
+  // Otro turno no cierra la vista de este.
+  closeCaptureFor(token + 1);
+  assert.equal(getCapture().browser, "open");
+  // Esc en la página: el contador del servidor llega al estado.
+  ws.reply({ type: "capture:state", state: "open", url: "ejemplo.com/app", source: "desktop", embedded: true, canvasEscape: 3 });
+  assert.equal(getCapture().canvasEscape, 3);
+  closeCaptureFor(token);
+  assert.equal(ownsCaptureCanvas(token), false);
+});
+
+test("frame web: abrir en el lienzo pide vista integrada; sin ella `noEmbed` y nunca Chrome aparte", async (t) => {
+  const saved = { ws: g.WebSocket, location: g.location };
+  g.WebSocket = FakeSocket;
+  g.location = { protocol: "http:", host: "127.0.0.1:4573", port: "4573", search: "" };
+  const dispose = connect();
+  t.after(() => { dispose(); g.WebSocket = saved.ws; g.location = saved.location; resetCaptureForTests(); });
+  const ws = FakeSocket.last!;
+  ws.open();
+  const out = () => ws.sent.map((s) => JSON.parse(s) as { type: string; ref: string } & Record<string, unknown>).filter((m) => m.type.startsWith("capture:"));
+  resetCaptureForTests();
+  useEditor.setState({ docId: "d1", pageId: "p1", connected: true });
+  const { openCaptureOnCanvas } = await import("../../../src/editor/state/capture.ts");
+  openCaptureOnCanvas();
+  const open = out()[0]!;
+  assert.equal(open.type, "capture:open");
+  assert.equal(open.embedded, true);
+  ws.reply({ type: "capture:opened", ref: open.ref, ok: false, code: "noEmbed" });
+  await tick();
+  assert.equal(getCapture().errorCode, "noEmbed");
+  assert.equal(getCapture().browser, "closed");
+  // El lateral sigue abriendo como siempre (sin la marca).
+  openCapture();
+  assert.equal(out().at(-1)!.embedded, undefined);
+});
+
+test("frame web: la región y la espera son de la toma; una respuesta perdida se reconcilia como relleno y cierra la espera", async (t) => {
+  const saved = { ws: g.WebSocket, location: g.location };
+  g.WebSocket = FakeSocket;
+  g.location = { protocol: "http:", host: "127.0.0.1:4573", port: "4573", search: "" };
+  const dispose = connect();
+  const { useToasts, dismissToast } = await import("../../../src/editor/state/toasts.ts");
+  t.after(() => { dispose(); g.WebSocket = saved.ws; g.location = saved.location; resetCaptureForTests(); for (const x of useToasts.getState().toasts) dismissToast(x.id); });
+  const ws = FakeSocket.last!;
+  ws.open();
+  const out = () => ws.sent.map((s) => JSON.parse(s) as { type: string; ref: string } & Record<string, unknown>).filter((m) => m.type.startsWith("capture:"));
+  resetCaptureForTests();
+  useEditor.setState({ docId: "d1", pageId: "p1", connected: true });
+  const { openCaptureOnCanvas } = await import("../../../src/editor/state/capture.ts");
+  openCaptureOnCanvas();
+  ws.reply({ type: "capture:opened", ref: out()[0]!.ref, ok: true });
+  await tick();
+  ws.reply({ type: "capture:state", state: "open", url: "ejemplo.com/app", source: "desktop", embedded: true, canBack: false, canForward: false, picked: false, devtools: false });
+  setCaptureField({ region: "page", delayMs: 3000 });
+  let settled: boolean | null = null;
+  assert.equal(takeCapture("viewport", undefined, { fillFrame: "w", fillFrameUrl: "https://ejemplo.com/app", settled: (ok) => { settled = ok; } }), true);
+  assert.equal(getCapture().region, "page", "la región compartida no cambia");
+  assert.equal(getCapture().phase, "running", "sin cuenta atrás: la toma del frame es inmediata");
+  const take = out().at(-1)!;
+  ws.reply({ type: "capture:receipt", ref: take.ref, operationId: take.operationId, receipt: "c".repeat(32) });
+  ws.reply({ type: "capture:done", ref: take.ref, ok: false, unknown: true });
+  await tick();
+  const lookup = out().at(-1)!;
+  assert.equal(lookup.type, "capture:recover");
+  assert.equal(settled, null);
+  ws.reply({ type: "capture:done", ref: lookup.ref, ok: true, id: "w", name: "x", origin: "ejemplo.com", device: "desktop", width: 300, height: 200, nodes: 1, texts: 0, images: 1, svgs: 0, placeholders: 0, blocked: 0, warnings: [], components: 0 });
+  await tick();
+  assert.equal(settled, true, "reconciliar también resuelve la espera del frame");
+  assert.equal(getCapture().uncertain, null);
+  assert.ok(useToasts.getState().toasts.some((x) => x.message === "Captura guardada en el frame web"), "se informa el relleno, no una importación");
+  assert.equal(getCapture().region, "page");
+  assert.equal(out().filter((m) => m.type === "capture:take").length, 1, "nunca se repite la toma");
+});
+
+test("frame web: el acuse de navegación lleva su orden; la página anterior (agrupada, otro turno) no confirma nada", async () => {
+  const { confirmedFrameUrl, webLivePageReady } = await import("../../../src/editor/state/webFrame.ts");
+  let s = reduceCapture(embedded, { type: "view", view: embeddedView({ frameUrl: "https://a.test/vieja", navigationId: 5 }) });
+  assert.equal(s.navigationId, 5);
+  s = reduceCapture(s, { type: "navigateStart", url: "https://b.test/" });
+  assert.equal(s.navAck, null);
+  // Acuse antes que el estado nuevo: la página informada sigue siendo la orden 5.
+  s = reduceCapture(s, { type: "navigated", blocked: null, navigationId: 6 });
+  assert.equal(s.navAck, 6);
+  const live = { navigation: s.navAck! };
+  assert.equal(webLivePageReady(live, s), false);
+  assert.equal(confirmedFrameUrl(live, s), null, "nunca la dirección del frame anterior");
+  s = reduceCapture(s, { type: "view", view: embeddedView({ frameUrl: "https://b.test/", navigationId: 6 }) });
+  assert.equal(confirmedFrameUrl(live, s), "https://b.test/");
+  // Atrás/adelante o un enlace: órdenes posteriores siguen siendo de esta apertura.
+  s = reduceCapture(s, { type: "view", view: embeddedView({ frameUrl: "https://b.test/precios", navigationId: 7 }) });
+  assert.equal(confirmedFrameUrl(live, s), "https://b.test/precios");
+  // Segunda navegación desde la barra: entre su acuse y su estado, la página informada es la anterior.
+  let second = reduceCapture(s, { type: "navigateStart", url: "https://c.test/" });
+  second = reduceCapture(second, { type: "navigated", blocked: null, navigationId: 8 });
+  assert.equal(webLivePageReady(live, second), false);
+  assert.equal(confirmedFrameUrl(live, second), null);
+  second = reduceCapture(second, { type: "view", view: embeddedView({ frameUrl: "https://c.test/", navigationId: 8 }) });
+  assert.equal(confirmedFrameUrl(live, second), "https://c.test/");
+  assert.equal(confirmedFrameUrl({}, s), null, "sin acuse no hay dirección");
+  assert.equal(confirmedFrameUrl(live, { ...s, loading: true }), null);
+  // El cliente solo acepta enteros no negativos.
+  assert.equal(captureViewOf({ type: "capture:state", state: "open", url: "e.com/", source: "desktop", embedded: true, navigationId: -1 })!.navigationId, undefined);
+  assert.equal(captureViewOf({ type: "capture:state", state: "open", url: "e.com/", source: "desktop", embedded: true, navigationId: 3 })!.navigationId, 3);
+  assert.equal(captureViewOf({ type: "capture:state", state: "open", url: "e.com/", source: "headed", embedded: false, navigationId: 3 })!.navigationId, undefined);
+});
+
+test("frame web: agotar el plazo de la imagen queda pendiente de confirmación, no como fallo", async (t) => {
+  const saved = { ws: g.WebSocket, location: g.location };
+  g.WebSocket = FakeSocket;
+  g.location = { protocol: "http:", host: "127.0.0.1:4573", port: "4573", search: "" };
+  const dispose = connect();
+  const { useToasts, dismissToast } = await import("../../../src/editor/state/toasts.ts");
+  t.after(() => { t.mock.timers.reset(); dispose(); g.WebSocket = saved.ws; g.location = saved.location; resetCaptureForTests(); for (const x of useToasts.getState().toasts) dismissToast(x.id); });
+  const { snapshotWebFrame, WEB_FRAME_EXIT_MS, WEB_FRAME_SNAPSHOT_FAILED, WEB_FRAME_SNAPSHOT_UNCERTAIN } = await import("../../../src/editor/state/webFrame.ts");
+  const { openCaptureOnCanvas } = await import("../../../src/editor/state/capture.ts");
+  const ws = FakeSocket.last!;
+  ws.open();
+  resetCaptureForTests();
+  useEditor.setState({ docId: "d1", pageId: "p1", connected: true });
+  openCaptureOnCanvas();
+  const opened = JSON.parse(ws.sent.at(-1)!) as { ref: string };
+  ws.reply({ type: "capture:opened", ref: opened.ref, ok: true });
+  await tick();
+  ws.reply({ type: "capture:state", state: "open", url: "ejemplo.com/app", source: "desktop", embedded: true, canBack: false, canForward: false, picked: false, devtools: false, navigationId: 1 });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const saving = snapshotWebFrame({ docId: "d1", pageId: "p1", rootId: "w", url: "https://ejemplo.com/app", generation: 1, navigation: 1 });
+  assert.equal((JSON.parse(ws.sent.at(-1)!) as { type: string }).type, "capture:take");
+  t.mock.timers.tick(WEB_FRAME_EXIT_MS);
+  assert.equal(await saving, false);
+  const messages = useToasts.getState().toasts.map((x) => x.message);
+  assert.ok(messages.includes(WEB_FRAME_SNAPSHOT_UNCERTAIN), messages.join());
+  assert.ok(!messages.includes(WEB_FRAME_SNAPSHOT_FAILED));
+});

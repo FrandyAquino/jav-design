@@ -1,14 +1,20 @@
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, test } from "node:test";
+import { after, afterEach, beforeEach, test } from "node:test";
 import { blankDocument } from "../../../src/core/library/starter.ts";
 import type { JavDocument } from "../../../src/core/model/types.ts";
 import { applyOps, type Op } from "../../../src/core/operations/ops.ts";
 import { connect } from "../../../src/editor/services/net.ts";
 import { deleteSelection } from "../../../src/editor/state/actions.ts";
+import { toggleBold } from "../../../src/editor/state/transformActions.ts";
+import { useResponsive } from "../../../src/editor/state/responsive.ts";
 import { useEditor } from "../../../src/editor/state/store.ts";
 import { dismissToast, useToasts } from "../../../src/editor/state/toasts.ts";
 
 // Cableado del borrado seguro (spec 009): confirmación, eco del documento y «Restaurar».
+
+/** Sin soltar la conexión, sus plazos de 30 s retienen el proceso de pruebas. */
+let dispose: (() => void) | undefined;
+after(() => dispose?.());
 
 class FakeSocket {
   static OPEN = 1;
@@ -61,7 +67,7 @@ beforeEach(() => {
   const originalLocation = Object.getOwnPropertyDescriptor(globalThis, "location");
   Object.defineProperty(globalThis, "WebSocket", { configurable: true, writable: true, value: FakeSocket });
   Object.defineProperty(globalThis, "location", { configurable: true, value: { protocol: "http:", host: "localhost:1" } });
-  connect();
+  dispose = connect();
   FakeSocket.last!.onopen?.();
   FakeSocket.last!.sent = [];
   restore = () => {
@@ -131,4 +137,62 @@ test("Deshacer reinserta con «Restaurar», vuelve a seleccionar y no duplica lo
   echo(back);
   undo!.run();
   assert.deepEqual(sentOps().flatMap((b) => b.ops!).map((op) => (op.op === "insert" ? (op.node as { id: string }).id : op.op)), ["s1"]);
+});
+
+test("al volver lo borrado (⌘Z) recupera la selección, salvo que ya se haya elegido otra cosa", () => {
+  const back: Op[] = [{ op: "insert", parent: null, node: { id: "s0", type: "frame", name: "Pantalla 0", children: [] } }];
+  for (const other of [false, true]) {
+    load(screens(2), ["s0"]);
+    FakeSocket.last!.sent = [];
+    deleteSelection();
+    echo(sentOps()[0]!.ops!);
+    if (other) useEditor.setState({ selection: ["s1"] });
+    echo(back);
+    assert.deepEqual(useEditor.getState().selection, other ? ["s1"] : ["s0"]);
+  }
+});
+
+test("cambiar de documento antes del eco: ni aviso ni selección en el otro", () => {
+  load(screens(2), ["s0"]);
+  FakeSocket.last!.sent = [];
+  deleteSelection();
+  useEditor.setState({ docId: "otro", doc: screens(1), selection: [] });
+  echo([{ op: "delete", id: "s0" }]);
+  echo([{ op: "insert", parent: null, node: { id: "s0", type: "frame", children: [] } }]);
+  assert.deepEqual(useEditor.getState().selection, []);
+  assert.equal(toasts().length, 0);
+});
+
+test("cambiar de página: el aviso de borrado no aparece ni se queda en la otra", () => {
+  const doc = screens(2);
+  doc.pages.push({ id: "b", name: "B", children: [] });
+  load(doc, ["s0"]);
+  deleteSelection();
+  useEditor.setState({ pageId: "b" });
+  echo([{ op: "delete", id: "s0" }]);
+  assert.equal(toasts().length, 0);
+  load(doc, ["s1"]);
+  deleteSelection();
+  echo([{ op: "delete", id: "s1" }]);
+  assert.equal(toasts().length, 1);
+  useEditor.setState({ pageId: "b" });
+  assert.equal(toasts().length, 0);
+});
+
+test("⌘B mira el peso que se ve: el de la vista móvil o el de la variable", () => {
+  const doc = applyOps(blankDocument("Prueba"), [
+    { op: "insert", parent: null, node: { id: "f", type: "frame", responsive: { enabled: true }, children: [{ id: "a", type: "text", text: "Hola", fontWeight: 400, breakpoints: { mobile: { fontWeight: 700 } } }] } },
+    { op: "insert", parent: null, node: { id: "v", type: "text", text: "Hola", fontWeight: "$peso" } },
+  ] as Op[]).doc;
+  doc.variables = { ...doc.variables, peso: { type: "number", value: 700 } };
+  const weight = (id: string) => {
+    load(doc, [id]);
+    FakeSocket.last!.sent = [];
+    toggleBold();
+    return JSON.stringify(sentOps()[0]?.ops?.[0]);
+  };
+  assert.match(weight("v"), /"fontWeight":400/);
+  assert.match(weight("a"), /"fontWeight":700/);
+  useResponsive.setState({ preview: { docId: "prueba", rootId: "f", profile: "mobile" } as never });
+  try { assert.match(weight("a"), /"fontWeight":400/); } finally { useResponsive.setState({ preview: null }); }
 });

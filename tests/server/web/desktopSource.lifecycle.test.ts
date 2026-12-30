@@ -360,3 +360,20 @@ test("una apertura que agota su plazo se cierra y sus avisos etiquetados no comp
   await setImmediate();
   assert.equal(session.view().url, "example.org/pedidos");
 });
+
+test("frame web: `navigate` devuelve su orden y la vista solo la informa cuando llega la página de esa orden", async t => {
+  const { d, session, open } = harness(t);
+  const who = Symbol();
+  await open(who, { navigation: { generation: 1, phase: "committed" } });
+  const first = session.view().navigationId;
+  assert.equal(first, d.openId());
+  const reply = await session.navigate(who, urlB);
+  assert.equal(reply.ok, true);
+  const id = reply.ok ? reply.navigationId! : -1;
+  assert.ok(id > first!);
+  // El acuse ya salió; la vista aún enseña la página anterior (su orden) y sin dirección confirmable.
+  assert.equal(session.view().navigationId, first);
+  assert.equal(session.view().href ?? null, null);
+  d.state({ url: urlB, requestId: id, navigation: { generation: 2, phase: "committed" } });
+  assert.equal(session.view().navigationId, id);
+});

@@ -51,8 +51,8 @@ test("penText: estilo (peso, cursiva, espaciado, alineación, decoración, enlac
   );
   assert.ok(warnings.includes(PEN_TEXT_WARN.decoration));
   const j = penTextProps({ content: "a", textAlign: "justify", strikethrough: true, href: "javascript:alert(1)", stroke: "#000" }, undefined, undefined, ctx);
-  assert.deepEqual([j.textAlign, j.textDecoration, j.href], [undefined, "line-through", undefined]);
-  for (const w of [PEN_TEXT_WARN.justify, PEN_TEXT_WARN.href, PEN_TEXT_WARN.strokeEffects]) assert.ok(warnings.includes(w), w);
+  assert.deepEqual([j.textAlign, j.textDecoration, j.href], ["justify", "line-through", undefined]);
+  for (const w of [PEN_TEXT_WARN.href, PEN_TEXT_WARN.strokeEffects]) assert.ok(warnings.includes(w), w);
   const sub = penTextProps({ content: "a", fontFamily: "Fuente Inventada XYZ" }, undefined, undefined, ctx);
   assert.equal(sub.fontFamily, "Inter");
   assert.ok(warnings.some((w) => /Fuente Inventada/.test(w)));

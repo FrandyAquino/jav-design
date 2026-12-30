@@ -1,0 +1,137 @@
+{
+  "date": "2026-12-29",
+  "base": "0e8d2310a5d8ab0221e04918fdfe85066887d05f",
+  "local": true,
+  "platform": "Apple M5, macOS arm64 27.0.1",
+  "node": "24.22.2",
+  "firefox": "159.0",
+  "webkit": "27.2",
+  "playwrightCore": "1.65.0",
+  "headless": true,
+  "providerCalls": 0,
+  "chromeLaunched": false,
+  "electronLaunched": false,
+  "review": "Dos revisiones estáticas independientes OpenAI de la preselección y su integración",
+  "typecheck": 0,
+  "build": 0,
+  "focused": 30,
+  "eslint": {
+    "exit": 0,
+    "warning": "Canvas.tsx variables react-hooks/exhaustive-deps"
+  },
+  "buildWarning": "INEFFECTIVE_DYNAMIC_IMPORT googleFonts.ts",
+  "suite": [
+    "ℹ tests 6421",
+    "ℹ pass 6328",
+    "ℹ fail 34",
+    "ℹ cancelled 0",
+    "ℹ skipped 59"
+  ],
+  "command": "node --import tsx --test --test-concurrency=4 --import ./tests/helpers/freezeSharedRoots.ts \"tests/**/*.test.ts\"",
+  "reason": "34 git init fallidos por lanzador de Xcode bloqueado. Repetición con Git de Homebrew.",
+  "retest": [
+    "ℹ tests 40",
+    "ℹ suites 0",
+    "ℹ pass 40",
+    "ℹ fail 0",
+    "ℹ cancelled 0",
+    "ℹ skipped 0",
+    "ℹ todo 0",
+    "ℹ duration_ms 37329.991959"
+  ],
+  "retestFiles": [
+    "tests/scripts/factory/cli.test.ts",
+    "tests/scripts/factory/workspace.test.ts",
+    "tests/scripts/desktop-capture/releaseEvidence.test.ts"
+  ],
+  "controls": 80,
+  "pairedWins": 20,
+  "sourceChanges": {
+    "src/editor/features/canvas/Canvas.tsx": {
+      "before": "08a1ed981aa527d87090c54a4a2001e0ba07c3622f35457ba182ff71d69db2e0",
+      "after": "53605f3e3e83dff6772e44dd7b89e79b03bc13e560ebd5006f136a4cd4a62bf7"
+    },
+    "src/editor/features/canvas/cullModel.ts": {
+      "before": "f0a60a1fcb63cb4d05b8a8b32667bf0bf1c7b1117a60fa68559bf2f549b9de29",
+      "after": "d6ab670526a1dd3faa65cb3a67a7d73c170685b2ca0a725d6b4b53d87dd9ea4c"
+    },
+    "src/editor/features/canvas/useRootCulling.ts": {
+      "before": "32faeae8df205cae200ed684010669d8511ee3bf591fb81cbf6c1f86ea6e5b7c",
+      "after": "45818b8b0420171b2c241cb66245e9563e689c60dc9ce1f9313739d258378b5a"
+    }
+  },
+  "runner": {
+    "docs/audit/benchmarks/final/exports.mjs": "83af71515183498857cca007d03b074bed6c4bd332cebe891c6dac34da96f7e4",
+    "docs/audit/benchmarks/final/gesture.mjs": "bfaf306f501ff76090f9df433ceafd2c3ed6481f8e0d69389259d3d621658976",
+    "docs/audit/benchmarks/final/minimap.mjs": "7518b5cfe82473add732824a6b43ea2ca2a6721547f6faccfc6d110acda0913c",
+    "docs/audit/benchmarks/final/overview.mjs": "dcdcb27f9a576762fbb2a2ef11e46f5632b2dfd68a61f22b2410738582ce6dbb",
+    "docs/audit/benchmarks/final/pan.mjs": "ed92cef24dae68a34bbe45fee65973e58b7addb76b77feb071c08bdcf685c3a3",
+    "docs/audit/benchmarks/final/resize.mjs": "bbc54856265f2b63ef4f32b49033e75cf30eee6f8417e21845f3d6f1dbce12e8",
+    "docs/audit/benchmarks/final/run.mjs": "7cb37aa505bd1a164b14dafc238a0c706dd3f1989badf86c799cc95c5f082d28",
+    "docs/audit/benchmarks/final/scale.mjs": "2e47ec854b3661f39f88901b8269a3b9dedb45a8e14523fa0c1c7ee8dcace460",
+    "docs/audit/benchmarks/final/verify.mjs": "600f340b73bea24a490f9378cb2b3f4e52eba095eefa21627442e56c9607082e",
+    "docs/audit/benchmarks/s16/firefox.mjs": "0b6555c30272549b3d77d4c1a6c97e126ecb0cc445d59300d121a75b7e93321e",
+    "docs/audit/benchmarks/s16/firstGesture.mjs": "dcd27a67618f893f96b082cf4b1aa3bb7f9216119382a1d89d2b6c6fe6bf2748",
+    "docs/audit/benchmarks/s16/tasks.mjs": "13a58fed5f4e0fd89509398ecc8312df38fc83aae4b4a0208ec2f08e7dc6a848",
+    "docs/audit/benchmarks/s16/trace.mjs": "c5247d25eaee628213f03700515063c1e9bb6b9b5340ac3f25f314524f397cd5",
+    "docs/audit/benchmarks/s16/verify.mjs": "5401ad978657d69aaa3405e7593c169b0bebdc45d51850c8361d7ccc1a460514"
+  },
+  "artifacts": {
+    "before-opacity-control.json": "1a3a89171ad09c2c47d2ee861bf9681aa11058aa196649f7a3597446c6f37b52",
+    "effects.json": "671e2d0ad78329790a01d869f30a7443d30cc9f1f0113c965b4e1e9922a79b8e",
+    "environment.json": "01c0a958e907b88970e2cc08c486a8ac10893eddbd53dcdc37b7d65a2978f173",
+    "exploratory.json": "87c714af923ba899e93028f88ea4ae0b61e084d7179fe2a06e325812d040fa5a",
+    "ff-blank.json": "f512451f65488fc1cbfe45c3c85e79695ece2d17b9584dca8d360ed364b00e10",
+    "ff-eco.json": "e9a4d159a0721aac3de0c3258d31c6eaffdbf2ecfe04549d780e11ed4977c151",
+    "firefox-exports-1.json": "992e73e717acb8d9d48ccdbc4e5350cfd2602b837ed28885a6efb8b580d8e09b",
+    "firefox-minimap-1.json": "15ed2ccfc29d34e6426f214ca17beb88b6fad06a43a13d855854320b16b80760",
+    "firefox-minimap-2.json": "04285e48cb1ba5019c4780c2fc611580f5871e34a9e46a36171fa7200d4934d7",
+    "firefox-overview-1.json": "c5336f94f18309122b3883b9a7e2f3da62dac07492b60dce80543db95dd18327",
+    "firefox-overview-2.json": "43d195b4adff4e57a380c8ec6ef9998aa4c8f6096f6fe0b0f58feb0fe57d770e",
+    "firefox-pan-a.json": "49ea15e1c262f525a11b53de9c6104bf04265221405e592f7c469b9c8581bcb9",
+    "firefox-pan-b.json": "84d6eec9902c7b3aba0a09c196cc4ec1fd2ca7fe735d4d31a510a98a324368ee",
+    "firefox-pan-off.json": "696063c6cb7ce44c0bf042d66dfb03e78c7d7369ca0c9723e876b992ae4c86dc",
+    "first.json": "50adad79a93297f04e7d7fadd57eecbf032c9f640ae8bfbddede255746316e37",
+    "minimap-control.json": "8be1632a74de86ba49721c285469a6c8ba816a9690e7dac5fb893193c4045c92",
+    "new-probe.json": "b7fd3afa7562c7d1e91a752597ebd1099a023f08f598b27eb0839ecbe0aca881",
+    "new1.json": "cad2ee9effd17afbb424c8697911d653d019044a5a537a3e471b758b46ab6d4e",
+    "new2.json": "541c58cd681437ff2ba6c632bf5c47ffaba4ec2ed6010d4548c9fc70d8532853",
+    "new3.json": "d0da809b91e23f270b20b16b11c3ae28e373e4b53fd4c06d6f2dfe9096f186b9",
+    "new4.json": "6a23eb28b7785b5d6f821313fd10063e01d7846fa94e02906562b3a6148dd243",
+    "newStress.json": "ccc614d3f94a35ef2208aafa3c4976784537462b1fe6a072ec6b840652fb7073",
+    "old-probe.json": "9c5b0b57ff2df21e03f6df17c2b1d2f2d9ea65f48c6a6bede11cf49cd0159737",
+    "old1.json": "33f1c0b4b2b4ea2e87511b9103a39d441316fbdc6f2b04adbdc073ef2dcee42b",
+    "old2.json": "3863a8ace2fdfa95e53655eb88f891f95fa098e0098d80e44d42b9c5e2a5ad60",
+    "old3.json": "8e4a58fc72a073c7995eab567a9814339f2b43a270d708f6bce58db4b42fbe17",
+    "old4.json": "54b25fbf54f9b023764f65261488dea3b13562bba1aeb15617cccb86f4de25a7",
+    "oldStress.json": "780faa6c49cbaddcd9d78910d1548d19b85fb56e056bc3b7e293bd7d8dcb5074",
+    "render.json": "d4d58a53d57af0ec9f875315aeaf15b8c74994e32421ae24603fdd4905dc45d7",
+    "resize-1.json": "81ad3ad47c9176485231fa117526967fa02b757a2bdd624d4aad90817f230aaa",
+    "resize-2.json": "99d438b4d2c0f679d39ef6bdcd37d9ef4fbc4240e13f1e9e149024cb4d32974d",
+    "summary.json": "666b8fd72188527b9a1caf088555d4125ebdee884d75a28762541d25a0ddca35",
+    "tasks.json": "a871ad4e1ecda39c1d8f64eec5e9c326548d8e3fe83071f49ca7ba1d4e38ca51",
+    "webkit-blank.json": "25ba5599c7c4441ab88c11ce4c74d7908b3998f45ebe7670c0cab56754d8686e",
+    "webkit-eco.json": "3e29c4b6e680da63aa6ca1109714f679671700f8bf54de1a993d3bef6b51895b",
+    "webkit-minimap-1.json": "92742ec1b8b5abd8e0c804242d178ea67e1b6244721b8446828ba1d0e34f5bcb",
+    "webkit-minimap-2.json": "540d90bdec4c2de465020d6e0904ab724a76bf3462350be0e0ff6522ec8877c7",
+    "webkit-pan.json": "d817129bfc986a2c61f0a8d01f44f0dfef9a876dcd3ec17a7963db1f8e1376b9"
+  },
+  "retestFailedNamesMatched": 34,
+  "consolidated": {
+    "passed": 6362,
+    "skipped": 59,
+    "remainingFailures": 0
+  },
+  "firstGestureExit": 0,
+  "integratedExits": [
+    0,
+    0,
+    0,
+    0
+  ],
+  "negativeControls": [
+    "repeatedMode",
+    "noMovement",
+    "overBudget"
+  ]
+}

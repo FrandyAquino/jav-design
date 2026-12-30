@@ -115,7 +115,7 @@ async function select(s: Session, ...ids: string[]) {
   for (const [i, id] of ids.entries()) {
     const row = `document.querySelector('[role="treeitem"][data-layer-id=' + ${js(js(id))} + ']')`;
     if (!(await waitFor(s, `!!${row}`, 5000))) throw new Error(`select: no hay fila para ${id}`);
-    await s.page.evaluate(`${row}.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: ${i > 0} })), true`);
+    await s.page.evaluate(`${row}.dispatchEvent(new MouseEvent('click', { bubbles: true, metaKey: ${i > 0} })), true`);
     await frames(s, 2);
     const want = js(ids.slice(0, i + 1).sort());
     const ok = await waitFor(s, `JSON.stringify([...document.querySelectorAll('[role=treeitem][aria-selected="true"]')].map(r => r.dataset.layerId).sort()) === ${js(want)}`, 5000);
@@ -531,9 +531,9 @@ try {
   await select(s, "hk-c");
   {
     const z = await zoom(s);
-    await sends(s, "español: ⌘ + tecla de ] (escribe «+») sube una capa una vez, sin acercar", { key: "+", code: "BracketRight", mods: ["meta"] }, "ops", 1);
-    check("español: … y el zoom no cambia", (await zoom(s)) === z, { antes: z, despues: await zoom(s) });
-    await press(s, k("z", "KeyZ", "meta"));
+    await sends(s, "español: ⌘+ (en la posición de ]) no ordena capas", { key: "+", code: "BracketRight", mods: ["meta"] }, "ops", 0);
+    check("español: … y acerca", (await zoom(s)) !== z, { antes: z, despues: await zoom(s) });
+    await press(s, k("!", "Digit1", "shift"));
   }
   await press(s, { key: "à", code: "Digit0", mods: ["ctrl"] });
   check("AZERTY: Ctrl+à (posición 0) es 100 % (mejora aceptada)", (await zoom(s)).startsWith("100"), await zoom(s));

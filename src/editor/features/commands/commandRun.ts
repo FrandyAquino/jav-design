@@ -5,19 +5,26 @@ import { parentIdOf } from "../../lib/dom.ts";
 import { isIdeCanvas } from "../../lib/ide.ts";
 import { slidesOf } from "../../lib/slides.ts";
 import { openDocument, redo, undo } from "../../services/net.ts";
-import { selectAll, zoomStep, zoomTo100 } from "../../state/actions.ts";
+import { focusLayerSearch, selectAll, zoomStep, zoomTo100 } from "../../state/actions.ts";
 import { clearPageGuides, togglePixelSnap, toggleRulers } from "../../state/canvasAidsActions.ts";
 import { busySlots, ensureAssetStatus, getAssets, openGenerateImage, openIconDialog, openProviderSettings, openStockPhotos } from "../../state/assets.ts";
 import { getPreferences, openGeneralSettings } from "../../state/editorPreferences.ts";
 import { toggleTheme } from "../../ui/ThemeToggle.tsx";
+import { openHistory } from "../../state/history.ts";
+import { openShare } from "../../state/share.ts";
+import { launchCollaboration, launchCreativeTools, launchMotion, launchPrototype } from "./launchers.ts";
 import { openNewDocument } from "../../state/newDocument.ts";
-import { downloadPresentationPdf } from "../../state/exportImage.ts";
+import { openExportDialog } from "../../services/exportDialogState.ts";
 import { downloadDocument } from "../../state/downloadDocument.ts";
 import { downloadExport, exportUrl, type ExportFormat } from "../../state/downloadExport.ts";
 import { isImportingDocuments } from "../../state/importDocuments.ts";
+import { lastClosedDocument } from "../../state/documentTabs.ts";
 import { startPresentation } from "../../state/presentation.ts";
+import { alignSelection, distributeSelection } from "../../state/alignActions.ts";
+import { toggleBold, toggleTextStyle } from "../../state/transformActions.ts";
 import { useEditor } from "../../state/store.ts";
 import { getCapture, openCapture } from "../../state/capture.ts";
+import { openWebFramePrompt } from "../../state/webFrame.ts";
 import { BUSY_REASON, OFFLINE_REASON, getWebImport, openWebImport } from "../../state/webImport.ts";
 import { captureBlockedReason } from "../capture/captureSettingsModel.ts";
 import { insertMenuOptions, processReasons } from "../assets/assetsModel.ts";
@@ -49,6 +56,7 @@ export function currentContext(): CommandContext {
     follow: s.follow,
     showRulers: s.showRulers,
     pixelSnap: s.pixelSnap,
+    closedTab: lastClosedDocument(useEditor.getState().documents) !== undefined,
     guideCount: page?.guides?.length ?? 0,
     whiteboard: isWhiteboard(),
     tool: s.tool,
@@ -136,6 +144,8 @@ const APP: Record<AppAction, () => void> = {
   pageMoveUp: () => moveActivePage(-1),
   pageMoveDown: () => moveActivePage(1),
   editText: editSelectedText,
+  findLayers: () => focusLayerSearch(),
+  reopenTab: () => { const id = lastClosedDocument(useEditor.getState().documents); if (id) openDocument(id); },
   present: () => startPresentation(),
   // Abre la ventana del público: va dentro del gesto de la paleta, sin await antes.
   presentPresenter: () => startPresentation(undefined, { presenterView: true }),
@@ -145,11 +155,12 @@ const APP: Record<AppAction, () => void> = {
   // Sigue dentro del gesto (Enter o clic) de la paleta: el selector de archivos necesita esa activación.
   importDocuments: () => clickTopBar('input[data-jav-import="jav"]'),
   importWeb: () => openWebImport(),
+  newWebFrame: () => openWebFramePrompt(),
   captureWeb: () => openCapture(),
   exportReact: () => download("react"),
   exportTheme: () => download("theme"),
   exportHtml: () => download("html"),
-  exportPdf: () => void downloadPresentationPdf(activePage(useEditor.getState())?.id),
+  exportPdf: () => openExportDialog({ scope: "frames", format: "pdf", scale: 2 }),
   downloadDocument: () => void downloadDocument(useEditor.getState().docId),
   generateImage: () => openGenerateImage(),
   stockPhotos: () => openStockPhotos(),
@@ -157,6 +168,14 @@ const APP: Record<AppAction, () => void> = {
   providerSettings: () => openProviderSettings(),
   generalSettings: () => openGeneralSettings(),
   toggleTheme: () => toggleTheme(),
+  creativeTools: () => launchCreativeTools(),
+  motion: () => launchMotion(),
+  playPrototype: () => launchPrototype(),
+  history: () => openHistory(),
+  share: () => openShare(),
+  branches: () => launchCollaboration("branches"),
+  people: () => launchCollaboration("people"),
+  plugins: () => launchCollaboration("plugins"),
   shortcuts: () => useEditor.setState({ shortcutsOpen: true }),
 };
 
@@ -164,6 +183,9 @@ function run(c: Command) {
   const r = c.run;
   const s = useEditor.getState();
   if (r.kind === "menu") runMenuAction(r.action);
+  else if (r.kind === "align") alignSelection(r.mode);
+  else if (r.kind === "distribute") distributeSelection(r.axis);
+  else if (r.kind === "textStyle") r.style === "bold" ? toggleBold() : toggleTextStyle(r.style);
   else if (r.kind === "tool") s.setTool(r.tool);
   else if (r.kind === "tab") s.setTab(r.tab);
   else if (r.kind === "page") s.setPage(r.pageId);

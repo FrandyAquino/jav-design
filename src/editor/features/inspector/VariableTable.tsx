@@ -12,7 +12,7 @@ export const TYPE_GROUPS: { type: Variable["type"]; label: string }[] = [
 ];
 
 // Rejilla de la tabla (px): nombre mínimo, ancho de cada columna de modo, separación y padding de fila.
-const NAME_MIN = 96;
+const NAME_MIN = 92;
 const NAME_STICKY = 120;
 // 84 y no 76: un hex de 7 caracteres cabe sin truncar junto a la muestra. Los cortes de la spec se
 // mantienen (2 modos sin scroll a 340 px, 6 a 680 px).
@@ -87,7 +87,7 @@ export function VariableTable({
   const title = axis ? axis.name : "Sin tema";
 
   return (
-    <section aria-label={axis ? `Tema «${axis.name}»` : "Sin tema"} className="border-t border-line px-1.5 pt-1 pb-2 first:border-t-0">
+    <section aria-label={axis ? `Tema «${axis.name}»` : "Sin tema"} className="border-t border-line pt-1 pb-2 first:border-t-0">
       <div className="flex h-8 min-w-0 items-center gap-1.5 px-2">
         <h2 className="min-w-0 truncate text-[11.5px] font-semibold text-fg" data-tip={title}>
           {title}

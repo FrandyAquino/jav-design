@@ -9,6 +9,7 @@ import { isChatCaller, signatureOf } from "../../core/agents/signature.ts";
 import type { TeamRuntime } from "../agents/teamRuntime.ts";
 import type { AgentRunner } from "../agents/runner.ts";
 import type { DocStore } from "../storage/documents.ts";
+import { editorOriginOf } from "./editorOrigin.ts";
 import type { EditorBridge, Rpc } from "./rpc.ts";
 import {
   RECURSION_MESSAGE,
@@ -80,7 +81,7 @@ export function createTeamsRpc(deps: {
     },
     async teamRevert(p) {
       guard(p);
-      return teams.revert(teamId.parse(p.teamId), p.expectedGeneration);
+      return teams.revert(teamId.parse(p.teamId), p.expectedGeneration, editorOriginOf(p));
     },
     async teamArchive(p) {
       guard(p);

@@ -38,11 +38,11 @@ test("Espacio y Enter sobre un control enfocado son del control", () => {
 });
 
 test("Espacio sobre el escenario o el diálogo avanza; Enter confirma «ir a»", () => {
-  assert.deepEqual(presenterKeyCommand(key(" "), el("DIV"), false), { kind: "nav", action: "next" });
-  assert.deepEqual(presenterKeyCommand(key(" "), null, false), { kind: "nav", action: "next" });
+  assert.deepEqual(presenterKeyCommand(key(" "), el("DIV"), false), { kind: "nav", action: "next", step: "page" });
+  assert.deepEqual(presenterKeyCommand(key(" "), null, false), { kind: "nav", action: "next", step: "page" });
   assert.deepEqual(presenterKeyCommand(key("Enter"), el("DIV"), true), { kind: "goto" });
   // Un `a` sin href no es un enlace.
-  assert.deepEqual(presenterKeyCommand(key(" "), el("A"), false), { kind: "nav", action: "next" });
+  assert.deepEqual(presenterKeyCommand(key(" "), el("A"), false), { kind: "nav", action: "next", step: "page" });
 });
 
 test("en un campo de texto solo Esc es de la presentación", () => {

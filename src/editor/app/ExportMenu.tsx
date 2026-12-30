@@ -1,16 +1,23 @@
+import { ErrorBoundary } from "../ui/ErrorBoundary.tsx";
 import { Code2, Download, FileCode2, FileDown, ImageDown, Package, Palette } from "lucide-react";
-import { useMemo, type ReactNode } from "react";
+import { lazy, Suspense, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import { locate } from "../../core/model/tree.ts";
 import type { JavDocument } from "../../core/model/types.ts";
 import { activePage } from "../lib/doc.ts";
-import { locateInEditor } from "../lib/documentLookup.ts";
 import { slidesOf } from "../lib/slides.ts";
 import { downloadDocument } from "../state/downloadDocument.ts";
 import { downloadExport, exportUrl, type ExportFormat } from "../state/downloadExport.ts";
-import { downloadPresentationPdf, downloadSelectionImages } from "../state/exportImage.ts";
-import { presentationBlocked, presentationDetail, selectionExportDetail } from "../state/exportImageModel.ts";
+import { presentationBlocked, presentationDetail, SLIDE_SCALE } from "../state/exportImageModel.ts";
+import { getExportDialog, openExportDialog, subscribeExportDialog } from "../services/exportDialogState.ts";
 import { openReactPackage } from "../state/reactPackageUi.ts";
 import { useEditor } from "../state/store.ts";
+
+const ExportDialog = lazy(() => import("../features/inspector/ExportDialog.tsx"));
+
+export function ExportDialogHost() {
+  const request = useSyncExternalStore(subscribeExportDialog, getExportDialog);
+  return request ? <ErrorBoundary part="la exportación" resetKey={request} toast><Suspense fallback={null}><ExportDialog request={request} /></Suspense></ErrorBoundary> : null;
+}
 
 function MenuItem({ icon, title, detail, onClick, disabled, disabledTip = "Selecciona un frame para exportar" }: { icon: ReactNode; title: string; detail: string; onClick?: () => void; disabled?: boolean; disabledTip?: string }) {
   const cls = `flex w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left focus-visible:outline-offset-[-2px] ${disabled ? "cursor-not-allowed opacity-50" : "hover:bg-field"}`;
@@ -52,15 +59,13 @@ export function ExportMenu({ close }: { close: () => void }) {
   const pageId = useEditor((s) => s.pageId);
   const docId = useEditor((s) => s.docId);
   const connected = useEditor((s) => s.connected);
-  const { selected, selectedName, href: q } = exportTargets(doc, selection, pageId);
-  // Por `fetch` + `blob:`: un enlace directo a /api/export lo cancela la app de escritorio.
+  const { selected, selectedName, href } = exportTargets(doc, selection, pageId);
   const download = (format: ExportFormat) => () => {
     close();
-    void downloadExport(q(format));
+    void downloadExport(href(format));
   };
   const slidePage = useEditor((s) => activePage(s));
   const pageName = doc?.pages.find((p) => p.id === pageId)?.name;
-  const imageDetail = useMemo(() => selectionExportDetail(doc, selection, locateInEditor), [doc, selection]);
   // La página activa cae a la primera mientras `pageId` está vacío (documento recién abierto).
   const slideCount = useMemo(() => (doc && slidePage ? slidesOf(doc, slidePage.id).length : 0), [doc, slidePage]);
   const slidesBlocked = presentationBlocked(slideCount);
@@ -93,22 +98,22 @@ export function ExportMenu({ close }: { close: () => void }) {
       />
       <MenuItem
         icon={<ImageDown size={14} />}
-        title="Imagen"
-        detail={imageDetail ?? ""}
+        title="Imágenes y PDF"
+        detail="PNG, JPEG, WebP, SVG y PDF"
         onClick={() => {
+          openExportDialog();
           close();
-          void downloadSelectionImages();
         }}
-        disabled={!imageDetail}
-        disabledTip="Selecciona una capa para exportarla como imagen"
+        disabled={!doc}
+        disabledTip="Abre un documento para exportar"
       />
       <MenuItem
         icon={<FileDown size={14} />}
         title="Presentación (PDF)"
         detail={presentationDetail(slideCount) ?? ""}
         onClick={() => {
+          openExportDialog({ scope: "frames", format: "pdf", scale: SLIDE_SCALE });
           close();
-          void downloadPresentationPdf(slidePage?.id);
         }}
         disabled={slidesBlocked !== null}
         disabledTip={slidesBlocked ?? undefined}

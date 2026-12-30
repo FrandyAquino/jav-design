@@ -21,6 +21,8 @@ export interface AgentImportDeps {
   isChatAgent?: (agent: string) => boolean;
   /** `runner.documentsAllowedOf` (`agents/documentAccess.ts`). Sin él no hay tercera capa (pruebas). */
   documentsAllowedOf?: (agent: string) => boolean;
+  /** C12: quitar `web` de los frames del documento importado (un agente nunca trae direcciones de frames web). */
+  dropWeb?: boolean;
 }
 
 /**
@@ -57,7 +59,7 @@ export async function importDocumentForAgent(d: AgentImportDeps, p: Params): Pro
   if (p.open !== undefined && typeof p.open !== "boolean") throw new Error("open debe ser true o false");
   if (p.name === null) throw new Error("name debe ser un texto no vacío");
   const plan = checkAgentImport(p.content, { noRemote: p.noRemote === true, name: p.name as string | undefined });
-  const { id, dropped } = await d.store.importDocument(JSON.stringify(plan.doc), plan.name);
+  const { id, dropped } = await d.store.importDocument(JSON.stringify(plan.doc), plan.name, { dropWeb: d.dropWeb === true });
   // Ya validado: `DocStore` no debería reparar nada. Si lo hiciera, se dice (nunca se calla una pérdida).
   const changes = dropped.length ? [...plan.changes, `Se descartaron ${dropped.length} valores al guardar: ${dropped.slice(0, 5).join(", ")}`] : plan.changes;
   const opened = p.open !== false;

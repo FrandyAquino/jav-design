@@ -31,7 +31,7 @@ const commands: readonly CommandSpec[] = KEYBOARD_COMMANDS;
 
 // ── Firmas de lo que enseñan las fuentes ────────────────────────────────────────────────────────────────
 
-const POSITION: Record<string, string> = { "]": "BracketRight", "[": "BracketLeft", "\\": "Backslash", "'": "Quote", Plus: "+", Minus: "-", Space: "Space" };
+const POSITION: Record<string, string> = { "]": "BracketRight", "[": "BracketLeft", "\\": "Backslash", "'": "Quote", ".": "Period", ",": "Comma", Plus: "+", Minus: "-", Space: "Space" };
 /** «Shift+Meta+Z» (formato aria-keyshortcuts) → firma de posición US. */
 function ariaSignature(aria: string): string {
   const parts = aria.split("+");
@@ -64,8 +64,18 @@ const CATALOG: Record<string, CommandId[]> = {
   "Herramientas›Zoom": ["tool.zoom"],
   "Selección›Seleccionar todo": ["editor.selectAll"],
   "Selección›Seleccionar similares": ["editor.selectSimilar"],
-  "Selección›Entrar en el grupo · contenedor": ["editor.enter", "editor.escape"],
+  "Selección›Entrar en el grupo · contenedor": ["editor.enter", "editor.selectContainer"],
   "Selección›Menú de acciones": ["editor.contextMenu", "layerRow.contextMenu"],
+  "Selección›Buscar capas · siguiente · anterior": ["editor.searchLayers"],
+  "Edición›Pegar para reemplazar la selección": ["editor.pasteReplace"],
+  "Edición›Pegar estilo": ["editor.pasteStyle"],
+  "Edición›Cuentagotas": ["editor.eyedropper"],
+  "Edición›Alinear texto a la izquierda · centro · derecha · justificado": ["editor.textLeft", "editor.textCenter", "editor.textRight", "editor.textJustify"],
+  "Edición›Alinear a la izquierda · centro · derecha": ["editor.alignLeft", "editor.alignHCenter", "editor.alignRight"],
+  "Edición›Alinear arriba · en medio · abajo": ["editor.alignTop", "editor.alignVCenter", "editor.alignBottom"],
+  "Edición›Distribuir en horizontal · vertical": ["editor.distributeH", "editor.distributeV"],
+  "Edición›Negrita · cursiva · subrayado": ["editor.bold", "editor.italic", "editor.underline"],
+  "Edición›Agrandar · reducir el texto": ["editor.textLarger", "editor.textSmaller"],
   "Edición›Copiar, cortar, pegar": [],
   "Edición›Copiar como HTML": ["editor.copyHtml"],
   "Edición›Duplicar": ["editor.duplicate"],
@@ -99,6 +109,9 @@ const CATALOG: Record<string, CommandId[]> = {
   "Vista›Reglas y guías (arrastra desde una regla)": ["editor.toggleRulers"],
   "Vista›Ajuste a píxeles": ["editor.togglePixelSnap"],
   "Vista›Mostrar u ocultar paneles": ["editor.togglePanels"],
+  "Vista›Ampliar o reducir el chat": ["editor.toggleChatWide"],
+  "Vista›Volver al documento anterior": ["editor.previousDocument"],
+  "Vista›Reabrir la última pestaña cerrada": ["editor.reopenDocument"],
   "Vista›Presentar · con vista del presentador": ["editor.present", "editor.presentPresenter"],
   "Vista›Buscar acciones (paleta de comandos)": ["editor.palette"],
   "Vista›Atajos de teclado": ["editor.shortcuts"],
@@ -114,7 +127,7 @@ const CATALOG: Record<string, CommandId[]> = {
 
 /** Acciones del menú contextual (y `menu:*` de la paleta). */
 const MENU: Record<string, CommandId[]> = {
-  copy: [], cut: [], paste: [],
+  copy: [], cut: [], paste: [], pasteStyle: ["editor.pasteStyle"], pasteReplace: ["editor.pasteReplace"], presentFrame: ["editor.present"], liveFrame: ["editor.toggleLive"],
   duplicate: ["editor.duplicate"], delete: ["editor.delete"], rename: ["editor.rename"], selectParent: ["editor.escape"],
   selectSimilar: ["editor.selectSimilar"], selectAll: ["editor.selectAll"], group: ["editor.group"], wrapFrame: ["editor.wrapFrame"],
   ungroup: ["editor.ungroup"], autoLayout: ["editor.autoLayout"], flipH: ["editor.flipH"], flipV: ["editor.flipV"],
@@ -133,19 +146,22 @@ const PALETTE: Record<string, CommandId[]> = {
   "app:zoomIn": ["editor.zoomIn"], "app:zoomOut": ["editor.zoomOut"], "app:zoom100": ["editor.zoom100"], "app:fit": ["editor.fit"],
   "app:togglePanels": ["editor.togglePanels"], "app:toggleRulers": ["editor.toggleRulers"], "app:togglePixelSnap": ["editor.togglePixelSnap"],
   "app:present": ["editor.present"], "app:presentPresenter": ["editor.presentPresenter"], "app:prevPage": ["editor.prevPage"],
-  "app:nextPage": ["editor.nextPage"], "app:shortcuts": ["editor.shortcuts"],
+  "app:nextPage": ["editor.nextPage"], "app:shortcuts": ["editor.shortcuts"], "arrange:left": ["editor.alignLeft"], "arrange:hcenter": ["editor.alignHCenter"], "arrange:right": ["editor.alignRight"],
+  "arrange:top": ["editor.alignTop"], "arrange:vcenter": ["editor.alignVCenter"], "arrange:bottom": ["editor.alignBottom"],
+  "arrange:bold": ["editor.bold"], "arrange:italic": ["editor.italic"], "arrange:underline": ["editor.underline"],
+  "app:findLayers": ["editor.searchLayers"], "app:reopenTab": ["editor.reopenDocument"],
   ...Object.fromEntries(["select", "frame", "rect", "line", "arrow", "ellipse", "pen", "text", "note", "scale", "interact", "hand", "zoom"].map((t) => [`tool:${t}`, [`tool.${t}` as CommandId]])),
 };
 
 /** Elementos del menú nativo con acelerador. */
 const NATIVE: Record<string, CommandId[]> = {
   "Nuevo documento": ["native.newDocument"], "Abrir…": ["native.open"], "Exportar selección a React…": ["native.exportReact"],
-  Deshacer: ["native.undo"], Rehacer: ["native.redo"], Salir: ["native.quit"],
+  Deshacer: ["native.undo"], Rehacer: ["native.redo"], "Cerrar pestaña": ["native.closeTab"], "Cerrar ventana": ["native.closeWindow"], Salir: ["native.quit"],
 };
 
 /** Comandos que la ayuda explica con un gesto en texto («Flechas», «N + ↵»…) en vez de una combinación. */
 const GESTURE_DOCUMENTED: readonly CommandId[] = [
-  "editor.nudge", "editor.nudgeLarge", "crop.nudge",
+  "editor.nudge", "editor.nudgeLarge", "editor.opacity", "crop.nudge",
   "presentation.next", "presentation.prev", "presentation.first", "presentation.last", "presentation.gotoDigit", "presentation.goto",
 ];
 
@@ -203,7 +219,7 @@ function advertised(): Advertised[] {
 }
 
 const noop = () => {};
-const ACTIONS: MenuActions = { newDocument: noop, open: noop, importWeb: noop, revealDocuments: noop, exportReact: noop, exportHtml: noop, undo: noop, redo: noop };
+const ACTIONS: MenuActions = { newDocument: noop, open: noop, importWeb: noop, closeTab: noop, revealDocuments: noop, exportReact: noop, exportHtml: noop, undo: noop, redo: noop };
 /** Elementos del menú nativo con acelerador (incluido Salir, que además tiene el rol `quit`). */
 function nativeItems(platform: NodeJS.Platform): MenuItemConstructorOptions[] {
   const walk = (items: MenuItemConstructorOptions[]): MenuItemConstructorOptions[] =>
@@ -404,6 +420,11 @@ const SURFACE_EXCEPTIONS: readonly string[] = [
   // Mayús+↵ en el compositor es el salto de línea nativo del textarea, no un comando.
   "ayuda | enseña algo que el registro no tiene | Agente›Enviar · nueva línea Shift+Enter @mac",
   "ayuda | enseña algo que el registro no tiene | Agente›Enviar · nueva línea Shift+Enter @windows",
+  // Recorrer los resultados es del campo de búsqueda de Capas (tecla de widget), no un comando.
+  "ayuda | enseña algo que el registro no tiene | Selección›Buscar capas · siguiente · anterior Enter @mac",
+  "ayuda | enseña algo que el registro no tiene | Selección›Buscar capas · siguiente · anterior Enter @windows",
+  "ayuda | enseña algo que el registro no tiene | Selección›Buscar capas · siguiente · anterior Shift+Enter @mac",
+  "ayuda | enseña algo que el registro no tiene | Selección›Buscar capas · siguiente · anterior Shift+Enter @windows",
   // En PC la ayuda escribe «Meta+Enter» y `formatShortcut` lo pinta «Ctrl+↵» (bien), pero el lector de pantalla oye
   // Meta, y Meta+↵ en Windows NO interrumpe (`composerKeyAction` exige el modificador del sistema). Decidir: ARIA
   // desde el registro (`ariaKeyshortcuts`) en la fase 5.

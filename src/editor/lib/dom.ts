@@ -45,6 +45,12 @@ export function nodeEl(id: string): HTMLElement | null {
   return el;
 }
 
+/** Tamaño de una capa montada en sus propios ejes: sin giros ni zoom. */
+export function layoutSize(id: string): { w: number; h: number } | undefined {
+  const el = nodeEl(id);
+  return el ? { w: el.offsetWidth, h: el.offsetHeight } : undefined;
+}
+
 /**
  * Elementos de las raíces de la página, en una sola pasada por los hijos directos del mundo. Con ids
  * únicos, el hijo directo es justo lo que devolvería `nodeEl` (el primero en orden de documento), pero

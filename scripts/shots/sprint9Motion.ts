@@ -1,4 +1,5 @@
 /** Authorized isolated Chromium scenarios; no manual browser, real documents or external services. */
+import { clickHeaderAction } from "./headerActions.ts";
 import {
   mkdirSync,
   rmSync,
@@ -97,7 +98,7 @@ export function statesSprint9Motion(ctx: S8Ctx): Record<string, S8State> {
         const name = "motion-editor",
           id = await seed(p, false);
         await p.click('[data-layer-id="motion-root"]');
-        await p.clickText("Motion");
+        await clickHeaderAction(p, "Diseñar", "Motion");
         await p.wait(300);
         await input(p, "FPS Motion", "10");
         await select(p, "Nodo Motion", "motion-box");
@@ -243,7 +244,7 @@ export function statesSprint9Motion(ctx: S8Ctx): Record<string, S8State> {
         expect(
           name,
           await p.eval<boolean>(
-            `document.activeElement?.textContent==='Motion'`,
+            `document.activeElement?.getAttribute('aria-label')==='Más acciones'`,
           ),
           "restaura foco",
         );
@@ -327,7 +328,7 @@ export function statesSprint9Motion(ctx: S8Ctx): Record<string, S8State> {
           format: "gif",
         });
         await p.click('[data-layer-id="motion-root"]');
-        await p.clickText("Motion");
+        await clickHeaderAction(p, "Diseñar", "Motion");
         await p.wait(150);
         await select(p, "Formato Motion", "gif");
         await freeze();
@@ -348,7 +349,7 @@ export function statesSprint9Motion(ctx: S8Ctx): Record<string, S8State> {
           id: "motion-root",
           format: "gif",
         });
-        await p.clickText("Motion");
+        await clickHeaderAction(p, "Diseñar", "Motion");
         await p.wait(150);
         await p.clickText("Reproducir");
         await rpc("createDocument", {
@@ -382,7 +383,7 @@ export function statesSprint9Motion(ctx: S8Ctx): Record<string, S8State> {
           downloadPath: downloads,
         });
         await p.click('[data-layer-id="motion-root"]');
-        await p.clickText("Motion");
+        await clickHeaderAction(p, "Diseñar", "Motion");
         await p.wait(150);
         await p.eval(
           readFileSync(

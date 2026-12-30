@@ -116,13 +116,16 @@ export interface ViewRect {
   y: number;
   w: number;
   h: number;
+  /** La pinta un frame web vivo del lienzo (Esc en la página sale de ese modo). */
+  canvas?: boolean;
 }
 
 export interface DesktopCaptureSession extends LiveCaptureSession {
   readonly kind: "desktop";
   /** Hay puente conectado (si no, la vista integrada no está disponible). */
   available(): boolean;
-  navigate(owner: symbol, url: string): Promise<{ ok: true } | { ok: false; blocked: CaptureBlockKind }>;
+  /** `navigationId`: la orden enviada; `capture:state.navigationId` dice cuándo la página mostrada ya es la suya. */
+  navigate(owner: symbol, url: string): Promise<{ ok: true; navigationId?: number } | { ok: false; blocked: CaptureBlockKind }>;
   nav(owner: symbol, op: CaptureNavOp): void;
   /** Rectángulo de la vista; se reenvía el último cada `DESKTOP_CAPTURE_LIMITS.viewRectMs`. */
   viewRect(owner: symbol, rect: ViewRect): void;
@@ -158,7 +161,7 @@ export function viewRectOf(raw: unknown): ViewRect | null {
     out.push(Math.round(v));
   }
   const [x, y, w, h] = out as [number, number, number, number];
-  return { x, y, w, h };
+  return { x, y, w, h, ...(r.canvas === true ? { canvas: true } : {}) };
 }
 
 type DesktopScheme = "blank" | "http" | "local" | "other";
@@ -229,6 +232,8 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
   };
 
   let owner: symbol | null = null;
+  /** Esc en la página de un frame web vivo (solo crece durante la sesión). */
+  let canvasEscapes = 0;
   let parkedOwner: symbol | null = null;
   let rememberedAtOpen = false;
   let loadedHttpPage = false;
@@ -258,6 +263,8 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
   // La última orden efectivamente enviada: un intento rechazado durante DNS nunca llega a la vista.
   let nativeRequestId = 0;
   let awaitingStart = false;
+  /** Orden (`requestId`) a la que pertenece la página que la vista ya informó; -1 hasta el primer aviso. */
+  let shownRequestId = -1;
   let retryUrl: string | null = null;
   let sampleContext: number | null = null;
   let sampling: { generation: number; epoch: number } | null = null;
@@ -339,6 +346,9 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       loadError: open ? loadError : null,
       // Filtrar antes de quitar la consulta para descartar por completo una URL firmada o de acceso.
       href: open && (!hasNavigation || capturable()) ? desktopVisitOf(rawUrl) : null,
+      ...(open ? { canvasEscape: canvasEscapes } : {}),
+      // Con qué orden de navegación va `href`: un acuse puede llegar antes que este estado (se agrupa cada 250 ms).
+      ...(open && hasNavigation && shownRequestId >= 0 ? { navigationId: shownRequestId } : {}),
     };
   };
   const emit = () => {
@@ -508,6 +518,11 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
         c.view({ t: "view", op: "pickLocked" });
       } else clearInspection(owner, "escape");
     }
+    if (n.t === "canvasEscape") {
+      // Esc en la página de un frame web vivo: el dueño sale del modo vivo (contador en el estado de la vista).
+      if (owner && state === "open") { canvasEscapes++; emit(); }
+      return;
+    }
     if (n.t === "previewBounds") {
       preview.bounds(n);
       // Un cambio puntual (abrir, ampliar, volver) se encaja al momento: esperar dejaba ver la página sin escalar,
@@ -540,6 +555,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
         if (requestId !== nativeRequestId && (awaitingStart || (retryUrl && n.navigation.generation === nativeGeneration))) return;
         const nav = n.navigation;
         hasNavigation = true;
+        shownRequestId = observedId;
         if (nav.generation !== nativeGeneration) {
           retryUrl = null;
           blocked = undefined;
@@ -741,7 +757,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
     rectPending = null;
     if (!r || !conn || !owner) return;
     rectLast = performance.now();
-    conn.view({ t: "view", op: "bounds", rect: r });
+    conn.view({ t: "view", op: "bounds", rect: { x: r.x, y: r.y, w: r.w, h: r.h }, ...(r.canvas ? { canvas: true as const } : {}) });
   };
 
   function cancelGeometry() {
@@ -1804,7 +1820,7 @@ export function createDesktopCaptureSession(options: DesktopSessionOptions): Des
       emit();
       nativeRequestId = intent;
       c.view({ t: "view", op: "navigate", url: href, requestId: intent });
-      return { ok: true };
+      return { ok: true, navigationId: intent };
     },
     nav(who, op) {
       requireOwner(who);

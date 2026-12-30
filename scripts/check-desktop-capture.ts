@@ -2,7 +2,7 @@
  * Acreditación con Electron real de la vista de captura integrada (spec 066 · fase 4, F4-T8). **Manual, nunca en CI.**
  *
  *   npx tsx scripts/check-desktop-capture.ts [--iterations 20] [--takes 3] [--out .factory/desktop-capture]
- *     [--skip-build] [--probe-only | --app-only | --selected-card | --navigation | --inspector | --browser-session]
+ *     [--skip-build] [--probe-only | --app-only | --selected-card | --navigation | --inspector | --browser-session | --web-frame]
  *
  * Dos partes, las dos con el Electron de `node_modules/electron` y en carpetas temporales (borradas al salir):
  *
@@ -59,6 +59,7 @@ import { checkInspector } from "./desktop-capture/inspector.ts";
 import { checkNavigation } from "./desktop-capture/navigation.ts";
 import { browserSessionFixture, checkBrowserSession, SESSION_PAGE } from "./desktop-capture/browserSession.ts";
 import { checkSelectedCard, reopenSelectedCard } from "./desktop-capture/selectedCard.ts";
+import { checkWebFrame, WEB_FRAME_FIXTURE } from "./desktop-capture/webFrame.ts";
 import { buildCaptureApp, captureBuildIdentity, verifiedCaptureBuild } from "./desktop-capture/buildEvidence.ts";
 import { compareCatalogPair, PIXEL_PAIRS, type PixelPair, type RegionWitnesses, type RoundTripStage } from "./desktop-capture/roundTripEvidence.ts";
 import { hashTree } from "./desktopBuild.ts";
@@ -81,12 +82,16 @@ const fidelity = flag("fidelity") || fidelityPage;
 const selectedCard = flag("selected-card") || fidelity;
 const navigationCheck = flag("navigation");
 const browserSessionCheck = flag("browser-session");
-const focusedApp = fullPageCheck || inspectorCheck || navigationCheck || selectedCard || browserSessionCheck;
+const webFrameCheck = flag("web-frame");
+const focusedApp = fullPageCheck || inspectorCheck || navigationCheck || selectedCard || browserSessionCheck || webFrameCheck;
 const runProbe = !focusedApp && !flag("app-only");
 const runApp = !flag("probe-only");
 if (focusedApp && !runApp) throw new Error("El escenario seleccionado necesita la app de escritorio");
 if (browserSessionCheck && (fullPageCheck || inspectorCheck || navigationCheck || selectedCard || qualification)) {
   throw new Error("--browser-session se ejecuta por separado");
+}
+if (webFrameCheck && (fullPageCheck || inspectorCheck || navigationCheck || selectedCard || browserSessionCheck || qualification)) {
+  throw new Error("--web-frame se ejecuta por separado");
 }
 if (!Number.isInteger(iterations) || iterations < 1 || iterations > 500 || !Number.isInteger(takes) || takes < 1 || takes > 50) {
   console.error("--iterations (1–500) y --takes (1–50) deben ser enteros.");
@@ -174,6 +179,7 @@ const PNG_1PX = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUl
 const FIXTURE_FILES = new Set(["estado-vivo.html", "dialogo.html", "tabla.html", "browser-import.html", "inspector.html", "full-page.html", "m4-partial.html"]);
 const hits = { jav: 0, local: 0, fixture: 0 };
 let browserSessionDocuments = 0;
+let webFrameDocuments = 0;
 
 const html = (body: string, title = "Sonda") => `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${title}</title></head><body>${body}</body></html>`;
 
@@ -207,6 +213,10 @@ function fixtureHandler(origin: string, otherOrigin: string) {
     if (navigationCheck && path === "/m2-vector.html") return send(200, "text/html", html('<svg width="120" height="80" viewBox="0 0 120 80"><path fill="red" d="M0 0h120v80H0z"/></svg>'));
     if (navigationCheck && path === "/m2-entry") { res.writeHead(302, { location: "/m2-shell.html" }); res.end(); return; }
     if (navigationCheck && path === "/m2-app.html") return send(200, "text/html", html('<style>body{display:contents}</style><h1>Catálogo</h1><img src="/m2-missing.png" width="80" height="40">'));
+    if (webFrameCheck && path === "/web-frame.html") {
+      webFrameDocuments++;
+      return send(200, "text/html; charset=utf-8", WEB_FRAME_FIXTURE);
+    }
     if (path === "/__hits") return send(200, "application/json", JSON.stringify(hits));
     if (path === "/probe.html")
       return send(200, "text/html; charset=utf-8", html(`<h1>Sonda ${CANARY_PAGE}</h1><p id="t">Texto de prueba</p><img src="/pixel.png" width="8" height="8" alt="x"><iframe src="${otherOrigin}/frame.html" width="300" height="80"></iframe>`));
@@ -655,6 +665,37 @@ async function app(tmp: string, metrics: Record<string, unknown>, buildId: strin
       });
       return;
     }
+    if (webFrameCheck) {
+      const url = `http://127.0.0.1:${PORTS.fixtureA}/web-frame.html`;
+      metrics.webFrame = await checkWebFrame({
+        editor: ed, url, out: outDir, until, check: appCheck, received, lastState,
+        pageRequests: () => webFrameDocuments,
+        async openGuest() {
+          const target = await until("vista del frame web", async () => (await targets()).find(t => t.type === "page" && t.url === url));
+          return Cdp.open(target.webSocketDebuggerUrl);
+        },
+        async nodes(ids) {
+          const response = await fetch(origin + "/api/rpc", {
+            method: "POST", headers: { "content-type": "application/json", "x-jav-client": "qa" },
+            body: JSON.stringify({ method: "getNodes", params: { ids, depth: 0 } }),
+            signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+          });
+          const body = await response.json() as { ok: boolean; result?: { nodes: Record<string, unknown>[] } };
+          return body.result?.nodes ?? [];
+        },
+        async rpc<T>(method: string, params: Record<string, unknown>) {
+          const response = await fetch(origin + "/api/rpc", {
+            method: "POST", headers: { "content-type": "application/json", "x-jav-client": "qa" },
+            body: JSON.stringify({ method, params }),
+            signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+          });
+          const body = await response.json() as { ok: boolean; result?: T; error?: string };
+          assert.ok(response.ok && body.ok, body.error ?? `${method} falló`);
+          return body.result as T;
+        },
+      });
+      return;
+    }
     if (fullPageCheck) {
       const fullPageContext = {
         editor: ed, origin, fixture: `http://127.0.0.1:${PORTS.fixtureA}`, send, reply, lastState,
@@ -769,7 +810,9 @@ async function app(tmp: string, metrics: Record<string, unknown>, buildId: strin
     appCheck(`viewRect → setBounds visible en la página: p50 ≤ 33 ms (${iterations} iteraciones)`, rect.p50 <= 33, `p50 ${rect.p50} · p95 ${rect.p95} · máx ${rect.max} ms`);
     const zoom = await ed.eval<number>("window.devicePixelRatio");
     const inner = await pg.eval<string>("innerWidth + 'x' + innerHeight");
-    appCheck("la vista toma el tamaño del rectángulo (px CSS del editor)", inner === `${900}x${700}` || inner === `${880}x${680}`, `${inner} (dpr editor ${zoom})`);
+    // «Escritorio» con «Ajustar» por defecto: el ancho lógico es 1440 y el alto llena el panel a esa escala.
+    const fitted = [[900, 700], [880, 680]].map(([w, h]) => `1440x${Math.round(h! / (w! / 1440))}`);
+    appCheck("la vista se ajusta al rectángulo con el ancho de escritorio", fitted.includes(inner), `${inner}, esperaba ${fitted.join(" o ")} (dpr editor ${zoom})`);
 
     const waitCapturable = (after = -1) => until("vista capturable", async () => {
       const r = parseCaptureReadiness((await lastState())?.readiness);
@@ -917,8 +960,9 @@ async function app(tmp: string, metrics: Record<string, unknown>, buildId: strin
     // ── Dispositivo ──
     const dev = await send({ type: "capture:device", device: "tablet" });
     const devd = await reply("capture:deviceChanged", dev.ref);
-    const tabletWidth = await until("viewport de tablet", async () => ((await pg.eval<number>("innerWidth")) === 768 ? 768 : null), 5000).catch(() => null);
-    appCheck("capture:device tablet → innerWidth 768", devd.m.ok === true && tabletWidth === 768, `${JSON.stringify(devd.m)} · ${await pg.eval<number>("innerWidth")}`);
+    // Panel más ancho que el dispositivo: «Ajustar» usa el del panel, sin franja vacía a los lados.
+    const tabletWidth = await until("viewport de tablet", async () => ([880, 900].includes(await pg.eval<number>("innerWidth")) ? true : null), 5000).catch(() => null);
+    appCheck("capture:device tablet en un panel más ancho → ancho del panel", devd.m.ok === true && tabletWidth === true, `${JSON.stringify(devd.m)} · ${await pg.eval<number>("innerWidth")}`);
     await reply("capture:deviceChanged", (await send({ type: "capture:device", device: "desktop" })).ref);
 
     // ── «Cerrar sesión y borrar datos» de punta a punta ──
@@ -1042,7 +1086,7 @@ async function main(): Promise<number> {
       }
     }
     if (runApp) {
-      currentStage = browserSessionCheck ? "browser-session" : inspectorCheck ? "inspector" : navigationCheck ? "navigation" : fullPageCheck ? "full-page" : "native-app";
+      currentStage = webFrameCheck ? "web-frame" : browserSessionCheck ? "browser-session" : inspectorCheck ? "inspector" : navigationCheck ? "navigation" : fullPageCheck ? "full-page" : "native-app";
       await app(tmp, metrics, identity!.manifest.buildId, record);
     }
   } catch (error) {

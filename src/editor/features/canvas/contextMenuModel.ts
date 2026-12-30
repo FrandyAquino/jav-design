@@ -1,9 +1,12 @@
+import { instanceChanged } from "../../../core/render/resolve.ts";
+import { notesText } from "../../../core/model/note.ts";
 import type { ChatThread } from "../../../core/agents/chat.ts";
 import { MIN_VARIANTS } from "../../../core/agents/group.ts";
 import { locate } from "../../../core/model/tree.ts";
-import type { JavDocument, JavNode } from "../../../core/model/types.ts";
+import type { JavDocument } from "../../../core/model/types.ts";
 import { booleanProblem } from "../../../core/operations/booleanCheck.ts";
 import { isLocked } from "../../lib/doc.ts";
+import { replaceDisabledReason } from "../../lib/pasteReplace.ts";
 import { cropProblem } from "../../state/cropActions.ts";
 import { clipLabel, knownLinkState, libraryOfNode, OPENABLE } from "../../state/libraries.ts";
 import type { LinkStatus } from "../../../core/library/sync.ts";
@@ -18,6 +21,8 @@ export type MenuAction =
   | "copy"
   | "cut"
   | "paste"
+  | "pasteReplace"
+  | "pasteStyle"
   | "duplicate"
   | "delete"
   | "rename"
@@ -32,6 +37,8 @@ export type MenuAction =
   | "autoLayout"
   | "flipH"
   | "flipV"
+  | "rotateRight"
+  | "rotateLeft"
   | "editPoints"
   | "crop"
   | "mask"
@@ -59,12 +66,18 @@ export type MenuAction =
   | "toggleVisible"
   | "toggleLock"
   | "zoomSelection"
+  | "presentFrame"
+  | "liveFrame"
+  | "webLayers"
   | "fit"
   | "togglePanels"
   | "copyPng"
+  | "copySvg"
   | "exportImage"
   | "copyReact"
   | "copyHtml"
+  | "copyHtmlTailwind"
+  | "copyTailwindCss"
   | "requestVariants"
   | "pickVariant"
   | "askAgent"
@@ -178,12 +191,15 @@ export function buildMenu(
   const sameParent = parents.size === 1 ? undefined : "Elige capas del mismo contenedor";
   // Voltear vale también dentro de instancias (override); solo lo impide que todo esté bloqueado.
   const flipLocked = selection.every((id) => isLocked(doc, id)) ? "Las capas bloqueadas no se pueden voltear" : undefined;
+  const rotateLocked = flipLocked && "Las capas bloqueadas no se pueden girar";
 
   const sections: MenuItem[][] = [
     [
       { action: "copy", label: "Copiar", keys: "Meta+C", disabled: inside },
       { action: "cut", label: "Cortar", keys: "Meta+X", disabled: inside },
       { action: "paste", label: "Pegar", keys: "Meta+V" },
+      { action: "pasteStyle", label: "Pegar estilo", keys: "Alt+Meta+V" },
+      { action: "pasteReplace", label: "Pegar para reemplazar", keys: "Shift+Meta+R", disabled: replaceDisabledReason(doc, selection) },
       { action: "duplicate", label: "Duplicar", keys: "Meta+D", disabled: inside },
     ],
     [
@@ -206,6 +222,8 @@ export function buildMenu(
       { action: "autoLayout", label: node?.type === "frame" && (node.layout ?? "none") === "none" ? "Añadir auto layout" : "Envolver en auto layout", keys: "Shift+A", disabled: inside ?? sameParent },
       { action: "flipH", label: "Voltear en horizontal", keys: "Shift+H", disabled: flipLocked },
       { action: "flipV", label: "Voltear en vertical", keys: "Shift+V", disabled: flipLocked },
+      { action: "rotateRight", label: "Girar 90° a la derecha", disabled: rotateLocked },
+      { action: "rotateLeft", label: "Girar 90° a la izquierda", disabled: rotateLocked },
     ],
     [
       { action: "front", label: "Traer al frente", keys: frontKeys(), disabled: inside },
@@ -256,7 +274,7 @@ export function buildMenu(
       { action: "resetInstance", label: "Restablecer cambios", disabled: instanceChanged(node) ? undefined : "La instancia no tiene cambios" },
       { action: "detach", label: "Desvincular instancia", keys: "Alt+Meta+B", disabled: main ? undefined : "El componente ya no existe" },
     );
-  } else if (nodes.some((n) => n.type === "frame" && !n.reusable)) {
+  } else if (nodes.some((n) => n.type === "frame" && !n.reusable) || (nodes.length > 0 && !inside && nodes.every((n) => n.type !== "frame" && !n.reusable && !n.note))) {
     component.push({ action: "makeComponent", label: "Crear componente", keys: "Alt+Meta+K" });
   }
   component.push(...slotItems(doc, node));
@@ -268,18 +286,38 @@ export function buildMenu(
     { action: "toggleVisible", label: allHidden ? "Mostrar" : "Ocultar", keys: "Shift+Meta+H", disabled: inside },
     { action: "toggleLock", label: allLocked ? "Desbloquear" : "Bloquear", keys: "Shift+Meta+L", disabled: inside },
   ]);
+  // Un frame raíz se puede ver a pantalla completa o volver vivo en el lienzo (scroll real, estados y enlaces).
+  const rootFrame = !!node && node.type === "frame" && node.visible !== false && node.note !== true && !parent && doc.pages.some((p) => p.children.includes(node));
   sections.push([
     { action: "zoomSelection", label: "Zoom a la selección", keys: "Shift+2" },
+    ...(rootFrame
+      ? [
+          { action: "presentFrame" as const, label: "Pantalla completa", keys: "Meta+Enter" },
+          { action: "liveFrame" as const, label: node.web ? "Interactuar con la web" : "Interactuar con el frame", keys: "Shift+I" },
+          ...(node.web ? [{ action: "webLayers" as const, label: "Convertir en capas editables" }] : []),
+        ]
+      : []),
     { action: "copyPng", label: "Copiar como PNG", disabled: single ? undefined : "Elige una sola capa" },
     { action: "exportImage", label: "Exportar imagen", disabled: selection.length ? undefined : "Selecciona una capa para exportar" },
+    { action: "copySvg", label: "Copiar como SVG", disabled: single ? undefined : "Elige una sola capa" },
     { action: "copyReact", label: "Copiar como React", disabled: inside ?? (node ? undefined : "Elige una sola capa") },
     // Varias capas e hijos de instancia valen: se copia el fragmento de cada raíz (la instancia entera, si es un hijo).
-    { action: "copyHtml", label: "Copiar como HTML", keys: "Alt+Meta+C" },
+    ...codeCopyItems(doc, selection, nodes.length > 0),
     ...variantItems(doc, selection, threads, docId),
-    { action: "askAgent", label: "Preguntar al agente" },
+    { action: "askAgent", label: notesText(doc, selection) ? "Enviar la nota al agente" : "Preguntar al agente" },
   ]);
   sections.push([{ action: "delete", label: "Borrar", keys: "Backspace", disabled: inside, danger: true }]);
   return sections;
+}
+
+function codeCopyItems(doc: JavDocument, selection: readonly string[], hasNode: boolean): MenuItem[] {
+  const disabled = hasNode || selection.some(id => id.includes("/") && locate(doc, id.split("/")[0]!))
+    ? undefined : "Selecciona una capa para copiar";
+  return [
+    { action: "copyHtml", label: "Copiar como HTML", keys: "Alt+Meta+C", disabled },
+    { action: "copyHtmlTailwind", label: "Copiar como HTML + Tailwind", disabled },
+    { action: "copyTailwindCss", label: "Copiar CSS de Tailwind", disabled },
+  ];
 }
 
 /** Por qué no se puede abrir el origen (D7); sin estado conocido se intenta con la pista del vínculo. */
@@ -290,12 +328,6 @@ export function openSourceBlocker(name: string, status: LinkStatus | null): stri
   if (status.state === "unpublished") return `«${label}» dejó de compartirse`;
   if (status.state === "ambiguous") return "Hay 2 documentos con esta librería: elige cuál";
   return "Faltan sus componentes";
-}
-
-/** ¿La instancia tiene overrides o valores de propiedades? («Restablecer cambios» quita ambos, spec 031 · D13). */
-function instanceChanged(node: JavNode): boolean {
-  const has = (v: unknown) => !!v && typeof v === "object" && Object.keys(v).length > 0;
-  return has(node.overrides) || has(node.propValues);
 }
 
 /**

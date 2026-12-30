@@ -622,7 +622,7 @@ export function statesSprint8Present(ctx: S8Ctx): Record<string, S8State> {
       await p.wait(300);
       const bar = await p.eval<{ group: string | null; buttons: string[]; opacity: string }>(`(() => { const g = ${TOOLS}; const f = document.querySelector("[data-jav-present-floating]"); return { group: g?.getAttribute("aria-label") ?? null, buttons: [...(g?.querySelectorAll("button") ?? [])].map((b) => b.getAttribute("aria-label")), opacity: f ? getComputedStyle(f).opacity : "?" }; })()`);
       expect(N, bar.group === "Herramientas de la presentación" && bar.opacity === "1", `barra: ${fmt(bar)}`);
-      expect(N, bar.buttons.join("|") === "Láser|Dibujar|Foco|Borrar dibujos|Acercar|Alejar|Encajar|Tour por el lienzo|Vista del presentador|Atajos|Terminar", `botones de la barra: ${bar.buttons.join("|")}`);
+      expect(N, bar.buttons.join("|") === "Láser|Dibujar|Foco|Borrar dibujos|Acercar|Alejar|Encajar|Tamaño real (100 %)|Tour por el lienzo|Vista del presentador|Atajos|Terminar", `botones de la barra: ${bar.buttons.join("|")}`);
       await press(p, "Right");
       await p.wait(400);
       expect(N, (await counter(p)) === "2 / 5" && (await slideIdOf(p)) === "s8-2", `→: ${await counter(p)}`);

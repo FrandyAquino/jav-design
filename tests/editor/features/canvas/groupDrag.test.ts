@@ -9,6 +9,7 @@ import {
   clampFactor,
   groupBoxAt,
   groupPatchesFor,
+  groupResizePatches,
   scaleAnchorLocal,
   scaleAt,
   scaleCommit,
@@ -438,4 +439,39 @@ test("groupPatchesFor: un grupo en la selección escala sus hijos y su patch lle
   const out = applyOps(ctx.doc, ops);
   assert.equal(locate(out.doc, "g")!.node.width, undefined);
   assert.equal(locate(out.doc, "b")!.node.width, 200);
+});
+
+test("groupResizePatches: varias capas pasan al otro lado del borde opuesto con el orden invertido", () => {
+  const at = (x: number, w: number): GroupItem => ({ box: { x, y: 0, w, h: 50 }, center: { x: x + w / 2, y: 25 }, A: I, toParent: I, absolute: true });
+  const d = {
+    kind: "group-resize" as const, handle: "e" as const, start: { x: 200, y: 25 }, box: { x: 0, y: 0, w: 200, h: 50 },
+    items: [
+      { id: "a", item: at(0, 50), turn: { t: { rotation: 0 }, mirrors: true } },
+      { id: "b", item: at(100, 100), turn: { t: { rotation: 0 }, mirrors: false } },
+    ],
+  };
+  const { patches, box } = groupResizePatches(d, { x: -100, y: 25 }, none);
+  assert.deepEqual(box, { x: -100, y: 0, w: 100, h: 50 });
+  assert.deepEqual(patches, { a: { x: -25, width: 25, flipX: true }, b: { x: -100, width: 50 } });
+  const flow = { ...d, items: d.items.map((i) => ({ ...i, item: { ...i.item, absolute: false } })) };
+  assert.equal(groupResizePatches(flow, { x: -100, y: 25 }, none).box.w, 1);
+});
+
+test("groupPatchesFor: al cruzar, una capa girada gira al revés", () => {
+  const item: GroupItem = { box: { x: 0, y: 0, w: 100, h: 100 }, center: { x: 50, y: 50 }, A: R90, toParent: I, absolute: true };
+  const box = { x: 0, y: 0, w: 100, h: 100 };
+  const p = groupPatchesFor([{ id: "a", item, turn: { t: { rotation: 30 }, mirrors: false } }], box, { ...box, x: -100 }, Math.round, { x: true, y: false });
+  assert.deepEqual(p, { a: { x: -100, rotation: -30 } });
+});
+
+test("groupResizePatches: pasado el borde opuesto, el imán sigue al borde del puntero", () => {
+  const item: GroupItem = { box: { x: 0, y: 0, w: 200, h: 50 }, center: { x: 100, y: 25 }, A: I, toParent: I, absolute: true };
+  const d = { kind: "group-resize" as const, handle: "e" as const, start: { x: 200, y: 25 }, box: { x: 0, y: 0, w: 200, h: 50 }, items: [{ id: "a", item }] };
+  const asked: unknown[] = [];
+  const snap = (box: { x: number; y: number; w: number; h: number }, edges: { x?: string }) => {
+    asked.push(edges.x);
+    return { box: edges.x === "min" && Math.abs(box.x + 100) < 5 ? { ...box, x: -100 } : box, guides: [] };
+  };
+  assert.deepEqual(groupResizePatches(d, { x: -98, y: 25 }, none, snap as never).box, { x: -100, y: 0, w: 100, h: 50 });
+  assert.deepEqual(asked, ["min"]);
 });

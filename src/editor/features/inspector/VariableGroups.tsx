@@ -13,7 +13,7 @@ export function VariableGroups({ rows }: { rows: Entry[] }) {
   return (
     <>
       {groupRows(rows).map((g) => (
-        <GroupBlock key={g.key} group={g} />
+        <GroupBlock key={g.id} group={g} />
       ))}
     </>
   );
@@ -23,7 +23,7 @@ function GroupBlock({ group }: { group: VarGroup }) {
   const [open, setOpen] = useState(true);
   const bodyId = useId();
   const max = groupMax(group.rows);
-  const title = group.key || "Sin grupo";
+  const title = group.title || "Sin grupo";
   return (
     <section className="jav-var-group" aria-label={title} data-collapsed={!open || undefined}>
       <button type="button" className="jav-var-group-head" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen(!open)}>

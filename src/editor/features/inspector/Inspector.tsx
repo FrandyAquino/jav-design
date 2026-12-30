@@ -1,9 +1,11 @@
+import { setReusable } from "../../state/actions.ts";
 import { useResponsive } from "../../state/responsive.ts";
 import { responsiveRoot } from "../../../core/model/responsive.ts";
 const ResponsiveSection = lazy(()=>import("../responsive/ResponsiveSection.tsx"));
 const CodeLayerSection = lazy(() => import("../codeLayers/CodeLayerSection.tsx"));
+import { isVariantSet } from "../../../core/model/componentVariants.ts";
+import { Boxes, Check, Circle, Component, Copy, Crop, Diamond, Group, Hash, Image as ImageIcon, Pentagon, Smile, Spline, Square, Star, Table2, Type, type LucideIcon } from "lucide-react";
 const ImportReceiptSection = lazy(() => import("../import/ImportReceiptSection.tsx"));
-import { Check, Component, Copy, Crop, Hash, Image as ImageIcon, Type, type LucideIcon } from "lucide-react";
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { findResolvedInEditor, locateInEditor } from "../../lib/documentLookup.ts";
 import { modesAt } from "../../../core/render/theme.ts";
@@ -11,13 +13,14 @@ import { ICON_SET_INFO, iconCatalogIfLoaded, iconSetOf, loadIconCatalog, type Ic
 import { familyPatch, ICON_SET_OPTIONS, iconPlaceholder, missingHint } from "../libraries/iconPicker.ts";
 import { locate } from "../../../core/model/tree.ts";
 import type { JavNode, NodeProps } from "../../../core/model/types.ts";
-import { NODE_TYPE_LABEL, isAbsolute } from "../../lib/doc.ts";
+import { NODE_TYPE_LABEL, isAbsolute, nodeKindLabel } from "../../lib/doc.ts";
 import { sendOps, showError, updateNode } from "../../services/net.ts";
 import { useEditor, type InspectorTab } from "../../state/store.ts";
 import { useDeferredSelection } from "../../state/deferredSelection.ts";
 import { enterPathEdit } from "../../state/vectorActions.ts";
 import { cropProblem, enterCrop, removeCrop } from "../../state/cropActions.ts";
 import { ROLE_DOT, runningRole } from "../agent/roles.ts";
+import { ErrorBoundary } from "../../ui/ErrorBoundary.tsx";
 import { ResizeHandle, usePanelWidth } from "../../ui/ResizeHandle.tsx";
 import { AppearanceSection } from "./AppearanceSection.tsx";
 import { AutoLayoutSection } from "./AutoLayoutSection.tsx";
@@ -27,6 +30,8 @@ import { ExportSection } from "./ExportSection.tsx";
 import { FillSection } from "./FillSection.tsx";
 import { LayoutGridSection } from "./LayoutGridSection.tsx";
 import { MaskSection } from "./MaskSection.tsx";
+import { NoteColorSection } from "./NoteColorSection.tsx";
+import { isNoteNode } from "../../../core/model/note.ts";
 import { MultiInspector } from "./MultiInspector.tsx";
 import { PagePanel } from "./PagePanel.tsx";
 import { showConstraints } from "./layoutChildModel.ts";
@@ -35,7 +40,6 @@ import { PositionSection } from "./PositionSection.tsx";
 import { SlotSection } from "./SlotSection.tsx";
 import { StrokeSection } from "./StrokeSection.tsx";
 import { ThemeSection } from "./ThemeSection.tsx";
-import { VariablesPanel } from "./VariablesPanel.tsx";
 import { VectorSection } from "./VectorSection.tsx";
 import { isShape } from "./vectorModel.ts";
 import { ComponentPropsSection } from "./ComponentPropsSection.tsx";
@@ -46,7 +50,7 @@ import { VariantsSection } from "./VariantsSection.tsx";
 import { ColorInput, Section, Segmented, Switch, TextInput } from "../../ui/fields.tsx";
 import { Tabs, TabsList, TabsTrigger } from "../../ui/arc/tabs/tabs.tsx";
 import panelStyles from "../layers/EditorPanels.module.css";
-import { PanelToggle } from "../../ui/PanelToggle.tsx";
+import { useChatLayout } from "../../state/chatLayout.ts";
 import { receiptRootOf } from "../../../core/model/importReceiptTree.ts";
 
 // Diferida: la sección «Texto» arrastra el catálogo de Google Fonts (~70 KB), que el chunk principal no carga.
@@ -59,6 +63,8 @@ const CodePanel = lazy(() => import("../code/CodePanel.tsx"));
 const PathTextSection = lazy(() => import("../drawing/PathTextSection.tsx"));
 const DataSection = lazy(() => import("../data/DataSection.tsx"));
 const SemanticsSection = lazy(() => import("./SemanticsSection.tsx"));
+// Pestaña propia: su tabla, menús de modos y celdas no pesan en el arranque.
+const VariablesPanel = lazy(() => import("./VariablesPanel.tsx").then((m) => ({ default: m.VariablesPanel })));
 const DevPanel = lazy(() => import('../handoff/DevPanel.tsx'));
 
 export function Inspector() {
@@ -69,19 +75,29 @@ export function Inspector() {
   // Mínimo 320 porque el chat no cabe en menos.
   const panel = usePanelWidth("right", 320, 320, 680);
   const shown = useEditor((s) => s.panels && s.rightPanel);
+  const wide = useChatLayout((s) => s.wide) && tab === "agent" && shown;
+  const aside = useRef<HTMLElement>(null);
+  // Con el chat ampliado encima, lo que queda debajo sigue montado (capturas, agentes en vivo) pero no recibe foco.
+  useEffect(() => {
+    if (!wide) return;
+    const under = [...(aside.current?.parentElement?.children ?? [])].filter((el): el is HTMLElement => el instanceof HTMLElement && el !== aside.current && !el.inert);
+    for (const el of under) el.inert = true;
+    return () => { for (const el of under) el.inert = false; };
+  }, [wide]);
   const tabs: { id: InspectorTab; label: string }[] = [
     { id: "design", label: "Diseño" },
     { id: "variables", label: "Variables" },
     { id: "agent", label: "Agente" },
+    // «Código» reúne la exportación y el handoff (Dev) con un selector interno: cinco pestañas no cabían sin apretarse.
     { id: "code", label: "Código" },
-    { id: "dev", label: "Dev" },
   ];
+  const shownTab: InspectorTab = tab === "dev" ? "code" : tab;
   return (
     // Cerrado se oculta sin desmontar: el chat conserva el borrador y el scroll.
-    <aside id="editor-panel-right" hidden={!shown} aria-label="Panel derecho" style={{ width: panel.width }} className={`jav-panel ${panelStyles.panel} ${panelStyles.right}`}>
-      <ResizeHandle panel={panel} edge="left" label="Ancho del panel derecho" />
+    <aside ref={aside} id="editor-panel-right" hidden={!shown} data-chat-wide={wide || undefined} aria-label="Panel derecho" style={wide ? undefined : { width: panel.width }} className={`jav-panel ${panelStyles.panel} ${panelStyles.right}`}>
+      {!wide && <ResizeHandle panel={panel} edge="left" label="Ancho del panel derecho" />}
       <div className={`jav-sheet ${panelStyles.sheetRight}`}>
-      <Tabs value={tab} onValueChange={(value) => { if (tabs.some(item => item.id === value)) setTab(value as InspectorTab); }} className={panelStyles.tabsRoot}>
+      <Tabs value={shownTab} onValueChange={(value) => { if (value !== shownTab && tabs.some(item => item.id === value)) setTab(value as InspectorTab); }} className={panelStyles.tabsRoot}>
       <div className={panelStyles.tabsHeader}>
       <TabsList aria-label="Panel">
         {tabs.map((t) => (
@@ -96,7 +112,6 @@ export function Inspector() {
           </TabsTrigger>
         ))}
       </TabsList>
-      <PanelToggle side="right" />
       </div>
       {tabs.map((item) => (
         <div
@@ -104,24 +119,33 @@ export function Inspector() {
           id={`inspector-panel-${item.id}`}
           role="tabpanel"
           aria-labelledby={`inspector-tab-${item.id}`}
-          hidden={tab !== item.id}
+          hidden={shownTab !== item.id}
           className={panelStyles.content}
         >
-          {tab === item.id && (
+          {shownTab === item.id && (
             item.id === "design" ? (
               <div className="jav-inspector-scroll min-h-0 flex-1 overflow-y-auto">
-                <DesignTab />
+                <ErrorBoundary part="el panel de diseño" className="h-full"><DesignTab /></ErrorBoundary>
               </div>
             ) : item.id === "variables" ? (
               // Sin scroll aquí: Variables fija cabecera y pie, y solo desplaza la lista.
               <div className="flex min-h-0 flex-1 flex-col">
-                <VariablesPanel />
+                <ErrorBoundary part="el panel de variables" className="h-full"><Suspense fallback={null}><VariablesPanel /></Suspense></ErrorBoundary>
+              </div>
+            ) : item.id === "code" ? (
+              <div className="flex min-h-0 flex-1 flex-col">
+                <CodeViewSwitch dev={tab === "dev"} onChange={(dev) => setTab(dev ? "dev" : "code")} />
+                <div id="inspector-code-view" role="tabpanel" aria-labelledby={tab === "dev" ? "inspector-tab-dev" : "inspector-subtab-code"} className="min-h-0 flex-1">
+                  <ErrorBoundary part={tab === "dev" ? "el panel Dev" : "el panel de código"} className="h-full">
+                    <Suspense fallback={null}>{tab === "dev" ? <DevPanel /> : <CodePanel />}</Suspense>
+                  </ErrorBoundary>
+                </div>
               </div>
             ) : (
               <div className="min-h-0 flex-1">
-                <Suspense fallback={null}>
-                  {item.id === "dev" ? <DevPanel /> : item.id === "agent" ? <AgentChat /> : <CodePanel />}
-                </Suspense>
+                <ErrorBoundary part="el chat" className="h-full">
+                  <Suspense fallback={null}><AgentChat /></Suspense>
+                </ErrorBoundary>
               </div>
             )
           )}
@@ -145,7 +169,7 @@ function DesignTab() {
   const id = selection[0];
   const node = findResolvedInEditor(doc, id);
   if (!node) return null;
-  return <NodeInspector key={id} id={id} node={node} />;
+  return <ErrorBoundary key={id} part="el panel de esta capa" resetKey={node} className="h-full"><NodeInspector key={id} id={id} node={node} /></ErrorBoundary>;
 }
 
 /** Fila «Recortar» / «Quitar recorte» de la sección Imagen (spec 023 · D7): el motivo, si no se puede, va en el botón. */
@@ -180,7 +204,10 @@ function CropRow({ id, cropped }: { id: string; cropped: boolean }) {
 }
 
 /** Icono dentro del campo del nombre (Pen ha4WG · «Name Field»): el mismo que la capa en el árbol. */
-const NAME_ICON: Partial<Record<JavNode["type"], LucideIcon>> = { frame: Hash, text: Type, image: ImageIcon, instance: Component };
+const NAME_ICON: Record<JavNode["type"], LucideIcon> = {
+  frame: Hash, group: Group, rect: Square, ellipse: Circle, text: Type, table: Table2, image: ImageIcon,
+  icon: Smile, instance: Diamond, path: Spline, polygon: Pentagon, star: Star,
+};
 
 const ICON_LINK_TEXT: Record<IconSetId, string> = { lucide: "Ver iconos Lucide", material: "Ver Material Symbols", phosphor: "Ver iconos Phosphor" };
 
@@ -229,7 +256,7 @@ function IconFields({ id, node }: { id: string; node: JavNode }) {
           <Segmented label="Familia" value={set} onChange={(v) => void changeSet(v)} options={ICON_SET_OPTIONS} />
         </div>
       </div>
-      <TextInput value={node.icon ?? ""} placeholder={iconPlaceholder(set)} onCommit={(v) => updateNode(id, { icon: v })} />
+      <TextInput aria-label="Nombre del icono" value={node.icon ?? ""} placeholder={iconPlaceholder(set)} onCommit={(v) => updateNode(id, { icon: v })} />
       {hint && (
         <p role="status" className="text-[11px] leading-snug text-muted">
           {hint}
@@ -242,7 +269,6 @@ function IconFields({ id, node }: { id: string; node: JavNode }) {
 function NodeInspector({ id, node }: { id: string; node: JavNode }) {
   const responsivePreview = useResponsive(s=>s.preview);
   const docId = useEditor(s=>s.docId);
-  const [prototypeOpen, setPrototypeOpen] = useState(false);
   const doc = useEditor((s) => s.doc)!;
   const located = locate(doc, id);
   const source = located?.node;
@@ -270,18 +296,18 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
   return (
     <div className="jav-node-inspector">
       <Section
-        title={NODE_TYPE_LABEL[source?.type ?? node.type] ?? node.type}
+        title={nodeKindLabel(source ?? node)}
         action={isFrame && !insideInstance && (
           <button type="button" className="jav-head-toggle" aria-pressed={!!source?.reusable} aria-label="Componente reutilizable"
             data-tip={source?.reusable ? "Es un componente: se pueden crear instancias" : "Convertir en componente reutilizable"}
-            onClick={() => commit({ reusable: source?.reusable ? null : true })}>
+            onClick={() => setReusable(id, !source?.reusable)}>
             <Component size={13} aria-hidden />
           </button>
         )}
       >
         <div className="flex min-w-0 items-center gap-1.5">
           <div className="min-w-0 flex-1">
-            <TextInput icon={NAME_ICON[source?.type ?? node.type] ?? Hash} aria-label="Nombre de la capa" value={node.name ?? ""} placeholder={NODE_TYPE_LABEL[node.type]} onCommit={(v) => commit({ name: v || null })} />
+            <TextInput icon={isVariantSet(source) ? Boxes : source?.reusable ? Component : NAME_ICON[source?.type ?? node.type]} aria-label="Nombre de la capa" value={node.name ?? ""} placeholder={NODE_TYPE_LABEL[node.type]} onCommit={(v) => commit({ name: v || null })} />
           </div>
           <CopyIdButton key={id} id={id} />
         </div>
@@ -304,6 +330,7 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
       <PositionSection id={id} node={node} source={source} />
 
       <MaskSection id={id} node={node} />
+      {source && !insideInstance && isNoteNode(source) && <NoteColorSection id={id} node={source} />}
 
       {node.type === "path" && <Suspense fallback={null}><PathTextSection node={node} /></Suspense>}
       {vector && <VectorSection id={id} node={node} onEditPoints={() => enterPathEdit(id)} />}
@@ -330,7 +357,7 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
 
       {node.type === "image" && (
         <Section title="Imagen">
-          <TextInput value={node.src ?? ""} placeholder="https://…" onCommit={(v) => commit({ src: v })} />
+          <TextInput aria-label="Dirección de la imagen" value={node.src ?? ""} placeholder="https://…" onCommit={(v) => commit({ src: v })} />
           {node.crop ? (
             <p className="text-[11px] leading-snug text-muted">Con recorte, el ajuste no se aplica.</p>
           ) : (
@@ -363,7 +390,7 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
             label="Reutilizable"
             tip="Conviértelo en componente Jav para crear instancias"
             checked={!!source?.reusable}
-            onChange={(v) => commit({ reusable: v || null })}
+            onChange={(v) => setReusable(id, v)}
           />
           {source?.reusable && (
             <button
@@ -376,7 +403,11 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
         </Section>
       )}
 
-      {source && !insideInstance && <><button className="w-full border-t border-line p-3 text-left text-xs" aria-expanded={prototypeOpen} onClick={() => setPrototypeOpen(!prototypeOpen)}>Prototipo</button>{prototypeOpen && <Suspense fallback={null}><PrototypeSection id={id} /></Suspense>}</>}
+      {source && !insideInstance && (
+        <Section title="Prototipo" defaultOpen={false} summary={source.prototype?.length ? `${source.prototype.length} ${source.prototype.length === 1 ? "enlace" : "enlaces"}` : "Sin enlaces"}>
+          <Suspense fallback={null}><PrototypeSection id={id} /></Suspense>
+        </Section>
+      )}
       {hasReceipt && <Suspense fallback={null}><ImportReceiptSection id={id} /></Suspense>}
       <Suspense fallback={null}><ResponsiveSection id={id}/></Suspense>
       {!node.chart && <Suspense fallback={null}><CodeLayerSection id={id}/></Suspense>}
@@ -411,5 +442,27 @@ function CopyIdButton({ id }: { id: string }) {
       <span className="min-w-0 truncate">{copied ? "Copiado" : id}</span>
       {copied ? <Check size={11} aria-hidden className="shrink-0" /> : <Copy size={11} aria-hidden className="shrink-0" />}
     </button>
+  );
+}
+
+/** Selector interno de «Código»: exportar código o el panel Dev (handoff, medidas, requisitos). */
+function CodeViewSwitch({ dev, onChange }: { dev: boolean; onChange: (dev: boolean) => void }) {
+  const items = [{ id: "inspector-subtab-code", label: "Código", value: false }, { id: "inspector-tab-dev", label: "Dev", value: true }] as const;
+  return (
+    <div role="tablist" aria-label="Vista de código" className="mx-3 mt-2 flex shrink-0 gap-0.5 rounded-lg bg-field p-0.5"
+      onKeyDown={(e) => {
+        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+        e.preventDefault();
+        onChange(!dev);
+        requestAnimationFrame(() => document.getElementById(dev ? "inspector-subtab-code" : "inspector-tab-dev")?.focus());
+      }}>
+      {items.map((item) => (
+        <button key={item.id} id={item.id} type="button" role="tab" aria-selected={dev === item.value} aria-controls="inspector-code-view" tabIndex={dev === item.value ? 0 : -1}
+          onClick={() => onChange(item.value)}
+          className="h-7 flex-1 rounded-md text-[12px] font-medium text-muted transition-colors duration-150 hover:text-fg aria-selected:bg-panel-hi aria-selected:text-fg motion-reduce:transition-none">
+          {item.label}
+        </button>
+      ))}
+    </div>
   );
 }

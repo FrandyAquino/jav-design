@@ -19,7 +19,12 @@ for (let run = 0; run < runs; run++) {
       if(new DOMMatrix(world.style.transform).a>=1 || steps++>60) return resolve(null);
       window.dispatchEvent(new KeyboardEvent('keydown',{key:'=',code:'Equal',ctrlKey:true,metaKey:true,bubbles:true}));requestAnimationFrame(tick); }; tick(); })`);
     await sleep(500);
-    const scene = () => page.evaluate<{x:number;y:number;zoom:number;nodes:number;mapRects:number}>(`(()=>{const w=document.querySelector('[data-jav-world]'),m=new DOMMatrix(w.style.transform);return {x:m.e,y:m.f,zoom:m.a,nodes:w.querySelectorAll('[data-jav-id]').length,mapRects:document.querySelectorAll('svg[aria-label="Minimapa"] rect').length};})()`);
+    const scene = () => page.evaluate<{x:number;y:number;zoom:number;nodes:number;mapRects:number}>(`(()=>{
+      const w=document.querySelector('[data-jav-world]'),m=new DOMMatrix(w.style.transform);
+      const map=document.querySelector('[aria-label="Minimapa"]');
+      const mapRects=Number(map?.getAttribute('data-map-roots')??map?.querySelectorAll('rect').length??0);
+      return {x:m.e,y:m.f,zoom:m.a,nodes:w.querySelectorAll('[data-jav-id]').length,mapRects};
+    })()`);
     const before = await scene();
     assert.ok(before.zoom>=1 && before.nodes>0);
     assert.equal(before.mapRects>0,visible);

@@ -1,3 +1,4 @@
+import { focusEditor } from "./focusEditor.ts";
 import { DamagedProjectNotices } from "../documents/DamagedProjectNotice.tsx";
 import { ArrowLeft, Ban, Sparkles, FileDown, LoaderCircle, PanelLeft, Plus, Search, X } from "lucide-react";
 import { lazy, Suspense, useDeferredValue, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
@@ -123,6 +124,8 @@ export default function Home({ onClose, onOpenLibraries }: { onClose: () => void
     search.current?.focus({ preventScroll: true });
     search.current?.setSelectionRange(input.length, input.length);
   }, [lookup.palette, input]);
+  const returning = useRef(false);
+  const goBack = () => { returning.current = true; onClose(); };
   const finish = useRef((libraries: boolean) => { if (libraries && onOpenLibraries) onOpenLibraries(); else onClose(); });
   finish.current = libraries => { if (libraries && onOpenLibraries) onOpenLibraries(); else onClose(); };
 
@@ -130,7 +133,7 @@ export default function Home({ onClose, onOpenLibraries }: { onClose: () => void
     search.current?.focus();
     return () => {
       creation.current?.abort();
-      document.querySelector<HTMLElement>("[data-jav-home-trigger]")?.focus();
+      focusEditor(returning.current);
     };
   }, []);
 
@@ -356,7 +359,7 @@ export default function Home({ onClose, onOpenLibraries }: { onClose: () => void
     if (event.key === "Tab") setSearchFocus(true);
     if (event.key === "Escape") {
       event.preventDefault(); event.stopPropagation();
-      if (!creating && !projectCreating && !duplicating && !systemBusy) onClose();
+      if (!creating && !projectCreating && !duplicating && !systemBusy) goBack();
     } else if (event.key === "Tab" && root.current) {
       const options = focusables(root.current);
       if (!options.length) return;
@@ -404,7 +407,7 @@ export default function Home({ onClose, onOpenLibraries }: { onClose: () => void
         <span>Mi espacio de diseño</span><span>/</span><span>{COPY[view].title}</span>
         {/* #48: el tema cambia sin salir de Inicio; es la misma preferencia que la cabecera y Ajustes. */}
         <ThemeToggle className={styles.themeToggle} />
-        {hasDocument && <button disabled={!!creating || projectCreating || preparing || duplicating || systemBusy} onClick={onClose}><ArrowLeft size={16} />Volver al editor<kbd>Esc</kbd></button>}
+        {hasDocument && <button disabled={!!creating || projectCreating || preparing || duplicating || systemBusy} onClick={goBack}><ArrowLeft size={16} />Volver al editor<kbd>Esc</kbd></button>}
       </header>
       <main ref={main} className={styles.main} inert={lookup.palette}>
         <div className={styles.content} data-view={view}>

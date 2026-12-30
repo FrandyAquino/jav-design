@@ -4,7 +4,7 @@ import { useEditor } from "../../state/store.ts";
 /** Mide solo tras cambios del canvas, agrupados en un cuadro de animación.
  * Puede pedir un plazo para apagar resaltados, sin sondear mientras está inactivo.
  */
-export function observeCanvas(viewport: HTMLElement, measure: () => number | void) {
+export function observeCanvas(viewport: HTMLElement, measure: () => number | void, { watchPresence = true } = {}) {
   let frame = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
@@ -52,14 +52,14 @@ export function observeCanvas(viewport: HTMLElement, measure: () => number | voi
   const unsubscribe = useEditor.subscribe((s, prev) => {
     if (s.doc !== prev.doc || s.pageId !== prev.pageId || s.camera !== prev.camera || s.patches !== prev.patches ||
       s.selection !== prev.selection || s.hover !== prev.hover || s.hoverDeep !== prev.hoverDeep || s.flash !== prev.flash ||
-      s.presence !== prev.presence || s.editingText !== prev.editingText) invalidate();
+      (watchPresence && s.presence !== prev.presence) || s.editingText !== prev.editingText) invalidate();
   });
   viewport.addEventListener("load", invalidate, true);
   // `scroll` no burbujea: en captura, el de cualquier frame con scroll del mundo re-mide el Overlay (spec 017 · D8).
   world?.addEventListener("scroll", invalidate, { capture: true, passive: true });
   document.fonts.addEventListener("loadingdone", invalidate);
   invalidate();
-  return () => {
+  const dispose = () => {
     disposed = true;
     cancelAnimationFrame(frame);
     clearTimeout(timer);
@@ -70,4 +70,6 @@ export function observeCanvas(viewport: HTMLElement, measure: () => number | voi
     world?.removeEventListener("scroll", invalidate, { capture: true });
     document.fonts.removeEventListener("loadingdone", invalidate);
   };
+  // Un destino de equipo puede cambiar sin mutación del mundo ni del store del editor.
+  return Object.assign(dispose, { invalidate });
 }

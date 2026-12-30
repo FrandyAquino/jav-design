@@ -64,13 +64,13 @@ test("agentes 1…6 y modo; con variaciones el nº de agentes no se toca", () =>
   assert.equal(setBaseMode(e, "split", both).mode, "variants");
 });
 
-test("explorar variaciones: 1…5, vuelve al modo y nº de agentes de antes con «No»", () => {
+test("explorar variaciones: 1…6, vuelve al modo y nº de agentes de antes con «No»", () => {
   const three = setBaseMode(setAgents(idle(), 3, both), "compare", both);
   const e = setExplore(three, 4, both);
   assert.equal(e.mode, "variants");
   assert.equal(exploreOf(e), 4);
   assert.deepEqual(e.back, { mode: "compare", count: 3 });
-  assert.equal(exploreOf(setExplore(e, 9, both)), 5);
+  assert.equal(exploreOf(setExplore(e, 9, both)), 6);
   assert.equal(exploreOf(setExplore(e, 1, both)), 1);
   const back = setExplore(e, 0, both);
   assert.equal(back.mode, "compare");
@@ -133,7 +133,8 @@ test("variaciones: auto, secuencial y juez solo con 2 o más", () => {
   const d = setAxis(setExplore(idle(), 3, both), "creative");
   const spec = toLaunchSpec(d, input(d));
   assert.equal(spec.mode, "variants");
-  assert.deepEqual(spec.variant, { sourceId: "hero", axis: "creative", judge: true, auto: true });
+  // El juez (Crítico) viene apagado por defecto: se enciende a mano.
+  assert.deepEqual(spec.variant, { sourceId: "hero", axis: "creative", judge: false, auto: true });
   assert.ok(spec.agents.every((a) => a.direction === undefined && a.style === undefined));
   assert.equal(parseLaunchSpec(JSON.parse(JSON.stringify(spec))).variant!.auto, true);
   const seq = toLaunchSpec(setSequential(d, true), input(d));

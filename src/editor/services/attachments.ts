@@ -144,6 +144,21 @@ export function consumeDraft(snap: DraftSnapshot) {
   if ((useTray.getState().drafts[snap.tray] ?? "") === snap.text) setDraft("", snap.tray);
 }
 
+/** Lleva texto e imágenes de una bandeja a otra vacía. false (sin tocar nada) si el destino ya tiene algo. */
+export function moveTray(from: string, to: string): boolean {
+  const { trays, drafts } = useTray.getState();
+  if (from === to || trays[to]?.length || drafts[to]?.trim()) return false;
+  const nextTrays = { ...trays };
+  const nextDrafts = { ...drafts };
+  delete nextTrays[from];
+  delete nextDrafts[from];
+  delete nextDrafts[to];
+  if (trays[from]?.length) nextTrays[to] = trays[from];
+  if (drafts[from]) nextDrafts[to] = drafts[from];
+  commit(nextTrays, nextDrafts);
+  return true;
+}
+
 /** Descarta bandeja y borrador de hilos que ya no existen (p. ej. al borrarlos), liberando sus miniaturas. */
 export function pruneTrays(alive: (key: string) => boolean) {
   const { trays, drafts } = useTray.getState();
@@ -233,18 +248,23 @@ export async function addFiles(files: File[]) {
   let over = false;
   for (const file of files) {
     const original = file.name || "imagen";
-    const checked = await checkImage(file, original);
-    if (typeof checked === "string") {
-      showError(checked);
-      continue;
-    }
     if (free(tray) <= 0) {
       over = true;
       break;
     }
-    const name = cleanAttachmentName(original, checked.type);
+    // El hueco se reserva antes de validar: si el borrador se mueve a otra conversación mientras tanto, va con él.
     const key = nextKey();
-    setTray(tray, (prev) => [...prev, { key, name, preview: URL.createObjectURL(file), width: checked.width, height: checked.height, source: "upload" }]);
+    setTray(tray, (prev) => [...prev, { key, name: original, source: "upload" }]);
+    const checked = await checkImage(file, original);
+    if (typeof checked === "string") {
+      removeFromTray(key);
+      showError(checked);
+      continue;
+    }
+    // La quitaron (o se vació la bandeja) mientras se validaba.
+    if (!findItem(key)) continue;
+    const name = cleanAttachmentName(original, checked.type);
+    mapAll((prev) => prev.map((i) => (i.key === key ? { ...i, name, preview: URL.createObjectURL(file), width: checked.width, height: checked.height } : i)));
     // `File.type` puede venir vacío (o mal): se sube con el tipo detectado por magic bytes.
     void upload(key, file, name, "upload", checked.type);
   }

@@ -10,7 +10,7 @@ export function exportPrototypeHtml(input: JavDocument, startId?: string, icons?
   const doc = cloneDocumentData(input);
   for (const page of doc.pages) walk(page.children, (n) => { delete n.href; delete n.speakerNotes; });
   const frames = prototypeFrames(doc);
-  const statesWarning = "Los estados hover, pressed y focus de componentes solo se reproducen en Jugar del editor; este HTML conserva la variante base y los enlaces.";
+  const statesWarning = "Los estados hover, pressed y focus de componentes solo se reproducen al reproducir el prototipo en el editor; este HTML conserva la variante base y los enlaces.";
   const start = startId ?? frames[0]?.id;
   if (!start || !frames.some((n) => n.id === start)) throw new Error("Prototipo: elige un frame raíz visible");
   const heads = new Set<string>();
@@ -21,7 +21,7 @@ export function exportPrototypeHtml(input: JavDocument, startId?: string, icons?
   const data = JSON.stringify({ start, frames: frames.map((n) => ({ id: n.id, width: typeof n.width === "number" ? n.width : 800, height: typeof n.height === "number" ? n.height : 600,
     hotspots: prototypeHotspots(doc, n.id).map((h) => ({ id: h.id, links: h.prototype })) })) }).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
   const body = `<nav aria-label="Prototipo"><button id="back">Volver</button><button id="restart">Reiniciar</button><button id="fullscreen">Pantalla completa</button><span role="status" id="notice">Fuentes, imágenes e iconos externos pueden requerir red. ${statesWarning}</span></nav><main id="stage" aria-label="Prototipo interactivo"></main>${templates}<script type="application/json" id="prototype-data">${data}</script><script>${PROTOTYPE_RUNTIME}</script>`;
-  const css = `<style>nav{position:fixed;inset:0 0 auto;z-index:10;display:flex;gap:12px;padding:12px;background:#222;color:white}button{font:inherit;cursor:pointer}#stage{position:fixed;inset:60px 0 0;background:#171717}.prototype-layer{position:absolute;inset:0;display:grid;place-items:center;overflow:hidden}.prototype-layer.overlay{background:#0009}.prototype-frame{position:relative;flex:none;transform-origin:center}[data-prototype-click]{cursor:pointer}[data-prototype-click]:focus-visible{outline:3px solid #38bdf8}</style>`;
+  const css = `<style>nav{position:fixed;inset:0 0 auto;z-index:10;display:flex;gap:12px;padding:12px;background:#222;color:white}button{font:inherit;cursor:pointer}#stage{position:fixed;inset:60px 0 0;background:#171717}.prototype-layer{position:absolute;inset:0;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;overflow:hidden}.prototype-layer.overlay{background:#0009}.prototype-frame{position:relative;flex:none;transform-origin:center}[data-prototype-click]{cursor:pointer}[data-prototype-click]:focus-visible{outline:3px solid #38bdf8}</style>`;
   const html = htmlDocument(`${doc.name} · Prototipo`, [...heads, css].join("\n"), "#171717", "", body);
   return { html, warnings: [statesWarning, "Las fuentes, imágenes o iconos externos del documento pueden requerir red; la navegación funciona sin el servidor Jav."] };
 }

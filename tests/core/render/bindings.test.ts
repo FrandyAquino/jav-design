@@ -1,3 +1,4 @@
+import { componentUses } from "../../../src/core/model/componentProps.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { blankDocument } from "../../../src/core/library/starter.ts";
@@ -157,4 +158,11 @@ test("bindProps · documento sin vínculos: mismo árbol (los propValues sin ví
   });
   const withValues = expandInstance(doc, node(doc, "c2"))!;
   assert.deepEqual({ ...withValues, id: "c1", children: withValues.children!.map((c) => ({ ...c, id: c.id.replace("c2/", "c1/") })) }, plain);
+});
+
+test("un componente elegido en una propiedad de intercambio, o por defecto en ella, cuenta como usado", () => {
+  const doc = applyOps(fixture(), [{ op: "setInstance", id: "b1", props: { icon: "ico-heart" } } as never]).doc;
+  assert.equal(componentUses(doc, "ico-heart"), 1);
+  assert.throws(() => applyOps(doc, [{ op: "update", id: "ico-heart", props: { reusable: null }, expectedUnused: true }]), /Alguien acaba de usar/);
+  assert.equal(componentUses(fixture(), "ico-heart"), 0);
 });

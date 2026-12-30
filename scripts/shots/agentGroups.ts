@@ -142,7 +142,10 @@ export async function setMultiPrefs(p: Page, multi: { mode: "split" | "compare";
   await p.eval(`(() => { const k = "jav.agent.prefs"; const prefs = JSON.parse(localStorage.getItem(k) ?? "{}"); prefs.multi = { mode: ${JSON.stringify(multi.mode)}, count: ${multi.count}, preset: "desktop" }; localStorage.setItem(k, JSON.stringify(prefs)); })()`);
 }
 
-/** Conversación nueva → `+` → «Varios agentes…»: el compositor pasa a modo grupo. */
+/**
+ * Conversación nueva → botón de agentes del compositor (`ExecutionPopover`, «Ejecución») → nº de agentes (y «Versiones
+ * separadas» si es `compare`): el compositor pasa a modo grupo. «Varios agentes…» ya no está en el menú «+».
+ */
 export async function openLauncher(p: Page, o: { mode: "split" | "compare"; count: number; width?: number; reload?: boolean }) {
   await p.key("Escape", "Escape", 27);
   if (o.reload !== false) {
@@ -153,12 +156,16 @@ export async function openLauncher(p: Page, o: { mode: "split" | "compare"; coun
   await p.tab("Agente");
   await p.click('button[aria-label="Nueva conversación"]');
   await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
-  await p.click('button[aria-label="Contexto y sugerencias"]');
-  const ok = await p.eval<boolean>(`(() => { const el = [...document.querySelectorAll('[role="menuitemcheckbox"]')].find((b) => b.textContent.includes("Varios agentes")); if (!el) return false; ${CLICK} return true; })()`);
-  if (!ok) throw new Error("no encontré «Varios agentes…» en el menú +");
+  if (!(await p.click('button[aria-label^="Ejecución"]'))) throw new Error("no encontré el botón de agentes («Ejecución») del compositor");
+  await p.wait(250);
+  if (!(await p.click(`[role="radiogroup"][aria-label="Agentes en paralelo"] [data-chip="${o.count}"]`))) throw new Error(`no encontré la opción ${o.count} de «Agentes»`);
+  await p.wait(200);
+  if (o.mode === "compare" && !(await p.click('[role="radio"][data-mode="compare"]'))) throw new Error("no encontré «Versiones separadas» en el popover «Ejecución»");
+  await p.wait(200);
+  // Esc cierra el popover sin salir del grupo (spec 065).
+  await p.key("Escape", "Escape", 27);
   await p.wait(300);
-  // Spec 065: el grupo se configura en el popover «Ejecución»; el compositor solo muestra la píldora.
-  if (!(await p.eval<boolean>(`!!document.querySelector('button[aria-label^="Ejecución: "]')`))) throw new Error("el grupo no se activó tras «Varios agentes…»");
+  if (!(await p.eval<boolean>(`!!document.querySelector('button[aria-label^="Ejecución: "]')`))) throw new Error("el grupo no se activó desde el popover «Ejecución»");
 }
 
 /** Escribe el encargo y las partes como lo haría el usuario (setter nativo + input). */
@@ -172,37 +179,6 @@ export async function fillLauncher(p: Page, task: string, parts: string[]) {
   })()`);
   await p.wait(200);
 }
-
-export function launcherInfo(p: Page) {
-  return p.eval<{ rows: number; mode: string; launchDisabled: boolean; launchTip: string; invalid: number; pill: string; dots: string[]; models: string[]; where: string; sent: number }>(`(() => {
-    const g = document.querySelector('[role="group"][aria-label="Varios agentes"]');
-    const launch = document.querySelector('button[aria-label^="Lanzar"]');
-    const rows = g ? [...g.querySelectorAll('[role="listitem"]')] : [];
-    return {
-      rows: rows.length,
-      mode: g?.querySelector('[role="radio"][aria-checked="true"]')?.textContent.trim() ?? "",
-      launchDisabled: !!launch?.disabled,
-      launchTip: launch?.getAttribute("data-tip") ?? "",
-      invalid: g ? g.querySelectorAll('input[aria-invalid="true"]').length : 0,
-      pill: document.querySelector('button[aria-pressed="true"][data-tip="Volver a un agente"]')?.getAttribute("aria-label") ?? "",
-      dots: rows.map((r) => r.querySelector("span[aria-hidden][style]")?.style.background ?? ""),
-      models: g ? [...g.querySelectorAll('button[aria-label^="Modelo del agente"]')].map((b) => (b.getAttribute("aria-label") ?? "").split(": ").slice(1).join(": ")) : [],
-      where: g?.querySelector('button[aria-label^="Dónde"]')?.getAttribute("aria-label") ?? "",
-      sent: (window.__javAgentSent ?? []).filter((m) => m.type === "agent:launch").length,
-    };
-  })()`);
-}
-
-/** Opción «Varios agentes…» del menú `+` abierto. */
-export const multiItem = (p: Page) =>
-  p.eval<{ disabled: boolean; tip: string | null; after: string; before: string } | null>(`(() => {
-    const el = [...document.querySelectorAll('[role="menuitemcheckbox"]')].find((b) => b.textContent.includes("Varios agentes"));
-    if (!el) return null;
-    // Solo la etiqueta de cada opción (sin el motivo de deshabilitado que va debajo).
-    const label = (b) => ((b?.querySelector("span.flex-col > span") ?? b?.querySelector("span.flex-1") ?? b)?.textContent ?? "").trim();
-    const prev = el.previousElementSibling;
-    return { disabled: el.getAttribute("aria-disabled") === "true", tip: el.getAttribute("data-tip"), after: label(prev), before: label(prev?.previousElementSibling) };
-  })()`);
 
 /** Abre la conversación cuyo elemento del menú contiene todos los `needles`. */
 export async function openGroupThread(p: Page, needles: string[]) {

@@ -73,7 +73,7 @@ export function statesImportReceipt(ctx: S8Ctx): Record<string, S8State> {
             const result = await ctx.rpc<{ id: string; origin: string }>("importWeb", { url: `http://localhost:${port}/tienda/privada?token=abc123#pedido`, docId, agent: "Claude" });
             await p.reload();
             ctx.expect(name, await until(p, `!!document.querySelector('[data-jav-world] [data-jav-id="${result.id}"]')`), "el frame importado se pinta");
-            await p.eval(`(() => { for (const side of ["left", "right"]) [...document.querySelectorAll('[data-panel-toggle="' + side + '"]')].find((b) => b.getAttribute("aria-expanded") === "false" && b.getClientRects().length)?.click(); })()`);
+            await p.eval(`(() => { [...document.querySelectorAll('[data-panel-toggle]')].find((b) => b.getAttribute("aria-expanded") === "false" && b.getClientRects().length)?.click(); })()`);
             await p.eval(`(() => { const el = document.querySelector('[data-layer-id="${result.id}"]'); el?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })); return !!el; })()`);
             ctx.expect(name, await until(p, `!!${receiptSection}`), "aparece la sección «Recibo de importación»");
             const text = await p.eval<string>(`${receiptSection}?.textContent ?? ""`);

@@ -1,0 +1,2318 @@
+{
+  "node": "v24.22.2",
+  "syntheticDOM": true,
+  "results": {
+    "commit-text": {
+      "base": {
+        "ms": {
+          "n": 20,
+          "p50": 0.14270799999997053,
+          "p95": 0.23345799999998462,
+          "worst": 0.5135000000000218,
+          "samples": [
+            0.5135000000000218,
+            0.23345799999998462,
+            0.199292000000014,
+            0.2287499999999909,
+            0.1834999999999809,
+            0.15750000000002728,
+            0.13533299999994597,
+            0.1475830000000542,
+            0.14270799999997053,
+            0.14475000000004457,
+            0.13608299999998508,
+            0.17733299999997598,
+            0.18329100000005383,
+            0.10112500000002456,
+            0.07495800000003783,
+            0.08112500000004275,
+            0.06808300000000145,
+            0.08454100000005838,
+            0.0847079999999778,
+            0.08545900000001438
+          ]
+        },
+        "processCpuMs": {
+          "n": 20,
+          "p50": 0.146,
+          "p95": 0.54,
+          "worst": 0.644,
+          "samples": [
+            0.644,
+            0.44,
+            0.21,
+            0.54,
+            0.189,
+            0.172,
+            0.136,
+            0.154,
+            0.146,
+            0.15,
+            0.139,
+            0.184,
+            0.187,
+            0.103,
+            0.077,
+            0.086,
+            0.075,
+            0.087,
+            0.088,
+            0.087
+          ]
+        },
+        "iterations": 20,
+        "geometry": {
+          "reads": 38120,
+          "attributed": 38120,
+          "repeated": 20,
+          "barriers": {
+            "mutation": 0,
+            "scroll": 0,
+            "fonts": 0,
+            "resize": 0,
+            "load": 0
+          },
+          "buckets": [
+            {
+              "frame": 1,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 1,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 2,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 2,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 3,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 3,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 4,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 4,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 5,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 5,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 6,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 6,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 7,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 7,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 8,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 8,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 9,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 9,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 10,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 10,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 11,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 11,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 12,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 12,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 13,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 13,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 14,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 14,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 15,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 15,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 16,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 16,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 17,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 17,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 18,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 18,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 19,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 19,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 20,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 20,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            }
+          ]
+        }
+      },
+      "candidate": {
+        "ms": {
+          "n": 20,
+          "p50": 0.1522499999999809,
+          "p95": 0.24812499999995907,
+          "worst": 0.7821660000000179,
+          "samples": [
+            0.7821660000000179,
+            0.23525000000000773,
+            0.24812499999995907,
+            0.21550000000002,
+            0.18766699999991943,
+            0.14987500000006548,
+            0.1522499999999809,
+            0.13666699999998855,
+            0.16391600000008566,
+            0.1393750000000864,
+            0.22020800000007057,
+            0.16108399999995981,
+            0.21745900000007623,
+            0.17766599999993105,
+            0.0881249999999909,
+            0.06970899999998892,
+            0.07287499999995362,
+            0.08008400000005622,
+            0.08908399999995709,
+            0.09683399999994435
+          ]
+        },
+        "processCpuMs": {
+          "n": 20,
+          "p50": 0.156,
+          "p95": 0.552,
+          "worst": 1.193,
+          "samples": [
+            1.193,
+            0.552,
+            0.548,
+            0.45,
+            0.197,
+            0.153,
+            0.156,
+            0.138,
+            0.171,
+            0.142,
+            0.225,
+            0.163,
+            0.48,
+            0.18,
+            0.095,
+            0.072,
+            0.074,
+            0.083,
+            0.097,
+            0.1
+          ]
+        },
+        "iterations": 20,
+        "geometry": {
+          "reads": 38120,
+          "attributed": 38120,
+          "repeated": 20,
+          "barriers": {
+            "mutation": 0,
+            "scroll": 0,
+            "fonts": 0,
+            "resize": 0,
+            "load": 0
+          },
+          "buckets": [
+            {
+              "frame": 1,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 1,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 2,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 2,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 3,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 3,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 4,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 4,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 5,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 5,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 6,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 6,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 7,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 7,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 8,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 8,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 9,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 9,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 10,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 10,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 11,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 11,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 12,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 12,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 13,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 13,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 14,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 14,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 15,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 15,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 16,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 16,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 17,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 17,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 18,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 18,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 19,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 19,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 20,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:32:27",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 20,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/cullMeasure.ts:66:18",
+              "reads": 1905,
+              "repeated": 1,
+              "changedOver1px": 0
+            }
+          ]
+        }
+      }
+    },
+    "marquee": {
+      "base": {
+        "ms": {
+          "n": 20,
+          "p50": 0.7394160000001193,
+          "p95": 0.9238329999998314,
+          "worst": 1.0448750000000473,
+          "samples": [
+            0.9238329999998314,
+            0.8045420000000831,
+            0.7912919999998849,
+            0.782709000000068,
+            0.7815420000001723,
+            0.7477499999999964,
+            0.7255419999999049,
+            0.7271659999998974,
+            0.7207909999999629,
+            0.7202500000000782,
+            0.7169999999998709,
+            0.7251670000000559,
+            0.7437079999999696,
+            0.7219589999999698,
+            0.7178750000000491,
+            1.0448750000000473,
+            0.7447910000000775,
+            0.7394160000001193,
+            0.748792000000094,
+            0.7323340000000371
+          ]
+        },
+        "processCpuMs": {
+          "n": 20,
+          "p50": 0.739,
+          "p95": 1.105,
+          "worst": 1.528,
+          "samples": [
+            1.105,
+            0.828,
+            0.903,
+            0.783,
+            0.785,
+            0.749,
+            0.726,
+            0.728,
+            0.721,
+            0.721,
+            0.719,
+            0.725,
+            0.743,
+            0.722,
+            0.718,
+            1.528,
+            0.745,
+            0.739,
+            0.748,
+            0.733
+          ]
+        },
+        "iterations": 1,
+        "geometry": {
+          "reads": 9648,
+          "attributed": 9648,
+          "repeated": 24,
+          "barriers": {
+            "mutation": 0,
+            "scroll": 0,
+            "fonts": 0,
+            "resize": 0,
+            "load": 0
+          },
+          "buckets": [
+            {
+              "frame": 1,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 1,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 1,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 2,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 2,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 2,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 3,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 3,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 3,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 4,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 4,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 4,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 5,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 5,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 5,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 6,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 6,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 6,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 7,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 7,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 7,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 8,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 8,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 8,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 9,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 9,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 9,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 10,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 10,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 10,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 11,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 11,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 11,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 12,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 12,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 12,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 13,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 13,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 13,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 14,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 14,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 14,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 15,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 15,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 15,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 16,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 16,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 16,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 17,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 17,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 17,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 18,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 18,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 18,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 19,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 19,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 19,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 20,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 20,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 20,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 21,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 21,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 21,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 22,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 22,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 22,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 23,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 23,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 23,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 24,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 24,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 24,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            }
+          ]
+        }
+      },
+      "candidate": {
+        "ms": {
+          "n": 20,
+          "p50": 0.7380410000000666,
+          "p95": 0.9305830000000697,
+          "worst": 1.3648749999999836,
+          "samples": [
+            0.9305830000000697,
+            0.8766669999999976,
+            1.3648749999999836,
+            0.7942920000000413,
+            0.8095410000000811,
+            0.7505000000001019,
+            0.7952499999998963,
+            0.8109170000000177,
+            0.7078329999999369,
+            0.7380410000000666,
+            0.7048749999999018,
+            0.7266670000001341,
+            0.7672090000000935,
+            0.7188340000000153,
+            0.7192500000001019,
+            0.7326250000000982,
+            0.7254159999999956,
+            0.7322079999999005,
+            0.7285409999999501,
+            0.7450830000000224
+          ]
+        },
+        "processCpuMs": {
+          "n": 20,
+          "p50": 0.756,
+          "p95": 3.732,
+          "worst": 3.992,
+          "samples": [
+            3.992,
+            3.732,
+            2.848,
+            0.795,
+            1.648,
+            1.543,
+            0.789,
+            0.793,
+            0.709,
+            0.855,
+            0.705,
+            0.726,
+            0.756,
+            0.719,
+            0.719,
+            0.909,
+            0.726,
+            0.732,
+            0.729,
+            0.745
+          ]
+        },
+        "iterations": 1,
+        "geometry": {
+          "reads": 9648,
+          "attributed": 9648,
+          "repeated": 24,
+          "barriers": {
+            "mutation": 0,
+            "scroll": 0,
+            "fonts": 0,
+            "resize": 0,
+            "load": 0
+          },
+          "buckets": [
+            {
+              "frame": 1,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 1,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 1,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 2,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 2,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 2,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 3,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 3,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 3,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 4,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 4,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 4,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 5,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 5,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 5,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 6,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 6,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 6,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 7,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 7,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 7,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 8,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 8,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 8,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 9,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 9,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 9,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 10,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 10,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 10,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 11,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 11,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 11,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 12,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 12,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 12,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 13,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 13,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 13,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 14,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 14,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 14,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 15,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 15,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 15,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 16,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 16,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 16,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 17,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 17,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 17,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 18,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 18,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 18,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 19,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 19,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 19,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 20,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 20,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 20,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 21,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 21,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 21,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 22,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 22,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 22,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 23,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 23,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 23,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 24,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/useCanvasView.ts:34:36 ← src/editor/features/canvas/canvasPointerMove.ts:119:21",
+              "reads": 1,
+              "repeated": 0,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 24,
+              "world": 0,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:120:39",
+              "reads": 1,
+              "repeated": 1,
+              "changedOver1px": 0
+            },
+            {
+              "frame": 24,
+              "world": 1,
+              "revision": 0,
+              "caller": "src/editor/features/canvas/canvasPointerMove.ts:153:32 ← src/editor/features/canvas/marqueeModel.ts:36:17",
+              "reads": 400,
+              "repeated": 0,
+              "changedOver1px": 0
+            }
+          ]
+        }
+      }
+    }
+  }
+}

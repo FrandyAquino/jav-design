@@ -26,13 +26,15 @@ export function deckStates({ ctx, createFixture, st }: Helpers): Record<string, 
       ctx.expect(name, (await p.eval<number>(`document.querySelectorAll('[role="option"][aria-label*="Prueba"]').length`)) === 4, "cuatro diapositivas nuevas");
       for (const label of ["Portada", "Sección", "Contenido", "Cierre"]) ctx.expect(name, await p.eval<boolean>(`[...document.querySelectorAll('[role="option"]')].some(e => e.getAttribute('aria-label')?.includes(${JSON.stringify(`${label} · Prueba ${label}`)}))`), `plantilla ${label} con título propio`);
       await ctx.shotAs(p, name);
-      await p.eval(`localStorage.setItem('jav.panel.layers', '200')`);
+      await p.eval(`localStorage.setItem('jav.panel.layers', '240')`);
       await p.reload();
       await p.tab("Diapositivas");
       await p.clickText("Plantillas y deck desde brief");
       await p.viewport(600, 800);
-      ctx.expect(name, await p.eval<boolean>(`(() => { const panel = document.querySelector('[aria-label="Capas, librerías y diapositivas"]'); const r = panel.getBoundingClientRect(); return Math.abs(r.width - 200) <= 1 && [...panel.querySelectorAll('select,input,textarea')].every(e => { const b = e.getBoundingClientRect(); return b.left >= r.left && b.right <= r.right + 1; }); })()`), "controles dentro del panel de 200 px en ventana de 600 px");
-      await ctx.shotAs(p, `${name}-panel-200-window-600`);
+      // 240 px de contenido más el margen de la hoja (content-box, 10 px por lado).
+      const stray = await p.eval<string[]>(`(() => { const panel = document.querySelector('[aria-label="Capas, librerías y diapositivas"]'); const r = panel.getBoundingClientRect(); const out = [...panel.querySelectorAll('select,input,textarea')].filter(e => { const b = e.getBoundingClientRect(); return b.left < r.left || b.right > r.right + 1; }).map(e => (e.getAttribute('aria-label') || e.tagName) + ' ' + Math.round(e.getBoundingClientRect().right)); return Math.abs(r.width - 260) <= 1 ? out : ['ancho ' + r.width, ...out]; })()`);
+      ctx.expect(name, stray.length === 0, `controles dentro del panel de 240 px en ventana de 600 px${stray.length ? ` (${stray.join(", ")})` : ""}`);
+      await ctx.shotAs(p, `${name}-panel-240-window-600`);
     }),
     "present-deck-brief": st("Preparar brief rellena chat sin enviar ni lanzar proveedor", async (p) => {
       const name = "present-deck-brief";

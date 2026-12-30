@@ -150,7 +150,7 @@ function SingleView() {
         >
           <PresentTools variant="overlay" />
         </div>
-        <p aria-hidden="true" className={`ml-auto shrink-0 rounded-md bg-white/10 px-2.5 py-1 font-mono text-[12px] tabular-nums text-white/70 ${fade}`}>
+        <p aria-hidden="true" className={`ml-auto shrink-0 rounded-md border border-white/10 bg-black/60 px-2.5 py-1 font-mono text-[12px] tabular-nums text-white/90 backdrop-blur ${fade}`}>
           {counterText(clampIndex(rawIndex, count), count)}
         </p>
       </div>
@@ -179,6 +179,10 @@ export function Presenter() {
     }
     return () => {
       if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+      // El foco se fue con esta vista: vuelve al lienzo (ya sin `inert`), no se queda perdido en el `body`.
+      setTimeout(() => {
+        if (document.activeElement === document.body) document.querySelector<HTMLElement>("[data-jav-viewport]")?.focus({ preventScroll: true });
+      });
     };
   }, []);
 

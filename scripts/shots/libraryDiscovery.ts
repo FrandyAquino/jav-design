@@ -63,7 +63,7 @@ async function arcDocument(ctx: S8Ctx, p: S8Page, narrow: boolean) {
   }
   await p.wait(500);
   await p.key("Escape", "Escape", 27);
-  await p.eval(`(() => { for (const side of ["left", "right"]) [...document.querySelectorAll('[data-panel-toggle="' + side + '"]')].find((b) => b.getAttribute("aria-expanded") === "false" && b.getClientRects().length)?.click(); })()`);
+  await p.eval(`(() => { [...document.querySelectorAll('[data-panel-toggle]')].find((b) => b.getAttribute("aria-expanded") === "false" && b.getClientRects().length)?.click(); })()`);
   await p.wait(300);
   return id;
 }

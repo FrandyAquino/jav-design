@@ -1,5 +1,5 @@
 /**
- * npx tsx scripts/qa-hit-zoom.ts
+ * npx tsx scripts/qa-hit-zoom.ts [--dist ruta/dist]
  *
  * El trazo invisible del hit-test de un vector mide al menos 8 px de pantalla (o su borde, si es mayor) a cualquier
  * zoom (spec 020 · D12), ahora que `--jav-zoom` no se hereda desde el mundo y va por escalones redondeados hacia abajo
@@ -17,7 +17,8 @@ doc.pages[0]!.children = [
   { id: 'line', type: 'path', x: 0, y: 0, width: 400, height: 4, viewBox: [0, 0, 400, 4], stroke: { color: '#111111', width: 1 },
     paths: [{ points: [{ x: 0, y: 2 }, { x: 400, y: 2 }] }] },
 ];
-const session = await startSession({ docs: { qa: doc } });
+const distAt = process.argv.indexOf('--dist');
+const session = await startSession({ docs: { qa: doc }, ...(distAt > 0 ? { distDir: process.argv[distAt + 1] } : {}) });
 try {
   const { page } = session;
   await session.open();

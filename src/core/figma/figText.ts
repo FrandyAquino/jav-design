@@ -142,7 +142,7 @@ export function figTextProps(node: FigNode | FigNodeProps, warn: PaintContext["w
   const h = node.textAlignHorizontal;
   if (h === "CENTER") out.textAlign = "center";
   else if (h === "RIGHT") out.textAlign = "right";
-  else if (h === "JUSTIFIED") warn("justified");
+  else if (h === "JUSTIFIED") out.textAlign = "justify";
   const va = V_ALIGN[node.textAlignVertical ?? ""];
   if (va) out.verticalAlign = va;
 

@@ -8,11 +8,13 @@ import { MotionSchema, motionProblem } from "./motion.ts";
 import { CodeLayerSchema, codeLayerProblem, repairCodeLayers } from "./codeLayer.ts";
 import { PrototypeLinksSchema, prototypeSources } from "./prototype.ts";
 import { slideTransitionProblem } from "./slideTransition.ts";
+import { disallowedWebFrameKeys, namesRejectedWebHost, WebFrameSchema, webFramePropProblem } from "./webFrame.ts";
 import { z } from "zod";
 import { CommentsSchema } from "./comments.ts";
 import { MAX_PAGES, migrateDocument } from "./pages.ts";
 import { fontFaceKey, fontWeightDescriptor, FONT_WEIGHT_RANGE_MESSAGE, isFontWeightRange, MAX_FONT_BYTES, MAX_FONTS, MAX_FONTS_TOTAL_BYTES, sniffFontHead } from "./fontInfo.ts";
-import { MAX_BLUR, MAX_FILLS, MAX_IMAGE_FILLS, MAX_SHADOWS, MAX_STOPS, MAX_STROKES } from "./paints.ts";
+import { MAX_BLUR, MAX_FILLS, MAX_IMAGE_FILLS, MAX_SHADOWS, MAX_STOPS, MAX_STROKES, maxTextureSize } from "./paints.ts";
+import { MAX_SHADER_COLORS, MAX_SHADER_SEED, MIN_SHADER_COLORS } from "./shaders.ts";
 import { isSafeColor, isSafeFont, isSafeFontFile, isSafeHref, isSafeIdent, isSafePageName, isSafeSrc, isSafeStopColor, isSafeText, isSafeThemeId, isSafeThemeName, RESERVED_KEYS } from "./safe.ts";
 import { disallowedGroupKeys, groupPropProblem } from "./group.ts";
 import { isPathDataError, parsePathData } from "./path.ts";
@@ -32,7 +34,7 @@ import { effectiveTextRunsProblem } from './textRunsEffective.ts';
 import { codeConnectProblem, codeConnectPropProblem, checkCodeConnect } from './codeConnect.ts';
 import { MAX_AXIS_VALUES, MAX_VARIANT_AXES, VARIANT_NAME_MAX } from "./componentVariants.ts";
 import { MAX_COMPONENT_PROPS, MAX_PROP_TEXT, MAX_SWAP_PREFERRED, PROP_ID, RESERVED_PROP_IDS, repairComponentModel } from "./componentProps.ts";
-import { BLEND_MODES, EXPORT_FORMATS, EXPORT_SCALES, GRADIENT_COLOR_SPACES } from "./types.ts";
+import { BLEND_MODES, EXPORT_FORMATS, EXPORT_SCALES, GRADIENT_COLOR_SPACES, SHADERS, TEXTURES } from "./types.ts";
 import { LibrariesSchema, LibraryInfoSchema, LibraryRefSchema, PageLibrarySchema, repairLibraries } from "../library/shared.ts";
 import { STATIC_SEMANTICS } from "./types.ts";
 import type { DocumentFont, JavDocument, JavDocumentV1, JavNode, JavPage, NodeProps, NodeType, StrokeSide, ThemeAxis, Variable } from "./types.ts";
@@ -141,6 +143,9 @@ const stopSchema = byShape((v) =>
 const imagePosition = z.tuple([unit("position"), unit("position")]);
 const paintBase = { opacity: unit("opacity").optional(), blendMode: blendMode.optional(), visible: z.boolean().optional() };
 const STOPS_MESSAGE = `entre 2 y ${MAX_STOPS} paradas`;
+const SHADER_COLORS_MESSAGE = `colors: entre ${MIN_SHADER_COLORS} y ${MAX_SHADER_COLORS} colores`;
+const SHADER_SEED_MESSAGE = `seed: un entero entre 0 y ${MAX_SHADER_SEED}`;
+const HEX6 = /^#[0-9a-f]{6}$/i;
 const tileDimension = z.number().min(1).max(MAX_COORD);
 const gradientShape = {
   ...paintBase,
@@ -157,8 +162,29 @@ const PAINT_SCHEMAS: Record<string, z.ZodType> = {
   radial: z.object({ ...gradientShape, type: z.literal("radial") }).strict(),
   angular: z.object({ ...gradientShape, type: z.literal("angular") }).strict(),
   image: z.object({ ...paintBase, type: z.literal("image"), src, fit: z.enum(["cover", "contain", "stretch"]).optional(), position: imagePosition.optional() }).strict(),
+  texture: z.object({
+    ...paintBase,
+    type: z.literal("texture"),
+    texture: z.enum(TEXTURES, { error: `texture: usa ${TEXTURES.join(", ")}` }),
+    color: stopColor.optional(),
+    size: z.number().min(1, "size: entre 1 y 400").max(400, "size: entre 1 y 400").optional(),
+    weight: z.number().min(0.5, "weight: entre 0.5 y 400").max(400, "weight: entre 0.5 y 400").optional(),
+    angle: z.number().optional(),
+    center: z.tuple([unit("center"), unit("center")]).optional(),
+  }).strict().refine((p) => p.texture !== "grain" || p.color === undefined || HEX6.test(p.color), "el color de grain es un #rrggbb (sin $variable)")
+    .refine((p) => (p.size ?? 1) <= maxTextureSize(p.texture), "size de grain: entre 1 y 40"),
+  shader: z.object({
+    ...paintBase,
+    type: z.literal("shader"),
+    shader: z.enum(SHADERS, { error: `shader: usa ${SHADERS.join(", ")}` }),
+    colors: z.array(z.string().regex(HEX6, "colors: cada color es un #rrggbb (sin $variable)")).min(MIN_SHADER_COLORS, SHADER_COLORS_MESSAGE).max(MAX_SHADER_COLORS, SHADER_COLORS_MESSAGE).optional(),
+    scale: z.number().min(0.25, "scale: entre 0.25 y 4").max(4, "scale: entre 0.25 y 4").optional(),
+    intensity: unit("intensity").optional(),
+    angle: z.number().min(-360, "angle: entre -360 y 360").max(360, "angle: entre -360 y 360").optional(),
+    seed: z.number().int().min(0, SHADER_SEED_MESSAGE).max(MAX_SHADER_SEED, SHADER_SEED_MESSAGE).optional(),
+  }).strict(),
 };
-const PAINT_TYPE_MESSAGE = "type de relleno inválido: usa solid, linear, radial, angular o image";
+const PAINT_TYPE_MESSAGE = "type de relleno inválido: usa solid, linear, radial, angular, image, texture o shader";
 const paintSchema = (v: unknown) => {
   const type = (v as { type?: unknown }).type;
   return typeof type === "string" && Object.hasOwn(PAINT_SCHEMAS, type) ? PAINT_SCHEMAS[type] : PAINT_TYPE_MESSAGE;
@@ -406,7 +432,7 @@ const visualPropsShape = {
   color,
   lineHeight: z.union([z.number().positive(), varRef]),
   letterSpacing: num,
-  textAlign: z.enum(["left", "center", "right"]),
+  textAlign: z.enum(["left", "center", "right", "justify"]),
   fontStyle: z.enum(["normal", "italic"]),
   textDecoration: z.enum(["none", "underline", "line-through"]),
   textTransform: z.enum(["none", "uppercase", "lowercase", "capitalize"]),
@@ -466,6 +492,8 @@ const visualPropsShape = {
   motion: MotionSchema,
   code: CodeLayerSchema,
   prototype: PrototypeLinksSchema,
+  // Frame web: dirección canónica y dispositivo; datos inertes (abrir un documento nunca carga la dirección).
+  web: WebFrameSchema,
   slideTransition: z.object({
     kind: z.enum(["none", "fade", "slide", "smart"], { error: "slideTransition: tipo de transición desconocido" }),
     durationMs: z.number({ error: "slideTransition: la duración debe ser numérica" }).finite().min(80, { error: "slideTransition: mínimo 80 ms" }).max(2000, { error: "slideTransition: máximo 2000 ms" }),
@@ -556,6 +584,8 @@ const {
   code: _code,
   prototype: _prototype,
   slideTransition: _slideTransition,
+  // La dirección de un frame web es de la capa, no un estilo de instancia.
+  web: _web,
   ...overridableShape
 } = optionalShape;
 /**
@@ -587,6 +617,7 @@ export const NOT_OVERRIDABLE = [
   "prototype",
   "motion",
   "code",
+  "web",
 ] as const;
 type Removed = Exclude<keyof typeof optionalShape, keyof typeof overridableShape>;
 const notOverridableMatches: [Removed] extends [(typeof NOT_OVERRIDABLE)[number]] ? ([(typeof NOT_OVERRIDABLE)[number]] extends [Removed] ? true : false) : false = true;
@@ -676,7 +707,7 @@ function parseNode(raw: unknown, where: string, stored: boolean): NodeInput {
   if (children && type !== "frame" && type !== "group" && type !== "instance") {
     throw new JavValidationError(`${where}: solo los frames, los grupos y las instancias pueden tener children (tipo "${type}")`);
   }
-  const cropMask = cropMaskPropProblem(type, rest) ?? layoutGridProblem(type, rest) ?? notePropProblem(type, rest) ?? speakerNotesPropProblem(type, rest) ?? devHandoffPropProblem(type, rest) ?? slideTransitionProblem(type, rest) ?? importReceiptPropProblem(type, rest) ?? devRequirementsPropProblem(type, rest) ?? textRunsPropProblem(type, rest);
+  const cropMask = cropMaskPropProblem(type, rest) ?? layoutGridProblem(type, rest) ?? notePropProblem(type, rest) ?? speakerNotesPropProblem(type, rest) ?? webFramePropProblem(type, rest) ?? devHandoffPropProblem(type, rest) ?? slideTransitionProblem(type, rest) ?? importReceiptPropProblem(type, rest) ?? devRequirementsPropProblem(type, rest) ?? textRunsPropProblem(type, rest);
   if (cropMask) throw new JavValidationError(`${where}: ${cropMask}`);
   const connectionError = codeConnectPropProblem(type, rest);
   if (connectionError) throw new JavValidationError(`${where}: ${connectionError}`);
@@ -1012,6 +1043,10 @@ export function repairDocument(raw: JavDocument | JavDocumentV1): string[] {
   }
   const shape = propsShape as Record<string, z.ZodType>;
   const clean = (target: Record<string, unknown>, where: string) => {
+    if (namesRejectedWebHost(target)) {
+      target.name = "Web";
+      dropped.push(`${where}.name`);
+    }
     for (const [key, value] of Object.entries(target)) {
       if (key === "id" || key === "type" || key === "children" || key === "overrides") continue;
       const schema = Object.hasOwn(shape, key) ? shape[key] : undefined;
@@ -1046,6 +1081,7 @@ export function repairDocument(raw: JavDocument | JavDocumentV1): string[] {
     dropKeys(target, disallowedLayoutGridKeys(node.type, node), node.id);
     dropKeys(target, disallowedNoteKeys(node.type, node), node.id);
     dropKeys(target, disallowedSpeakerNotesKeys(node.type, node), node.id);
+    dropKeys(target, disallowedWebFrameKeys(node.type, node), node.id);
     if (devHandoffPropProblem(node.type, node)) dropKeys(target, ['devReady'], node.id);
     if (importReceiptPropProblem(node.type, node)) dropKeys(target, ['importReceipt'], node.id);
     if (devRequirementsPropProblem(node.type, node)) dropKeys(target, ['devRequirements'], node.id);

@@ -30,7 +30,7 @@ export interface QueueListProps {
 const OFFLINE = "Sin conexión con Jav";
 const STOPPING = "El agente se está deteniendo; espera un momento";
 const ICON_BUTTON =
-  "grid size-6 shrink-0 place-items-center rounded-md text-muted transition-colors duration-150 focus-visible:outline-offset-[-2px] motion-reduce:transition-none";
+  "grid size-7 shrink-0 place-items-center rounded-lg text-muted transition-colors duration-150 focus-visible:outline-offset-[-2px] motion-reduce:transition-none";
 
 /** La fila se va al pulsar: el foco vuelve al área de texto del compositor (con «Quitar», ahí está el texto). */
 function focusComposer(e: MouseEvent<HTMLElement>) {
@@ -50,7 +50,7 @@ export function QueueList({ thread, providers, mac, connected, stopping = false,
   const resumeBlocked = blocked ?? (first.available ? null : first.summary);
   const name = thread.agentName || "el agente";
   return (
-    <div className="flex flex-col gap-0.5 border-b border-line px-2.5 pt-2 pb-1.5">
+    <div className="jav-queue">
       <div className="flex min-h-6 min-w-0 items-center gap-2 px-1.5 text-[11px] text-muted">
         <span role="status" aria-live="polite" aria-atomic="true" className="shrink-0 font-medium text-muted-hi tabular-nums">{view.header}</span>
         {view.help && (
@@ -74,7 +74,7 @@ export function QueueList({ thread, providers, mac, connected, stopping = false,
           </button>
         )}
       </div>
-      <ul role="list" aria-label={view.header} className="max-h-[min(220px,30vh)] overflow-y-auto">
+      <ul role="list" aria-label={view.header} className="max-h-[min(248px,32vh)] overflow-y-auto">
         {rows.map(({ row, route, routeId }) => {
           const nowBlocked = blocked ?? (stopping ? STOPPING : !route.available ? route.summary : null);
           // En pausa el agente está parado: «Enviar ya» no interrumpe a nadie.
@@ -125,7 +125,7 @@ export function QueueList({ thread, providers, mac, connected, stopping = false,
                 type="button"
                 aria-label={QUEUE_TEXT.remove}
                 aria-disabled={blocked ? true : undefined}
-                data-tip={blocked ?? QUEUE_TEXT.remove}
+                data-tip={blocked ?? "Quitar: el texto vuelve al compositor para editarlo"}
                 onClick={(e) => {
                   if (blocked) return;
                   onRemove(row.id, takeBack(row.item));

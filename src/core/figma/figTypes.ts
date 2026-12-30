@@ -511,7 +511,7 @@ export type WarningKey =
   | "multiStyleText" | "fontSubstituted" | "imageMissing" | "imageBudget" | "instanceDetached" | "instanceEmpty"
   | "booleanFlattened" | "diamond" | "unsupportedPaint" | "unsupportedType" | "lumaMask" | "maskFailed"
   | "gridLayout" | "pagesCapped" | "nodesCapped" | "tooDeep" | "pathTooComplex" | "blend" | "strokeSides"
-  | "justified" | "unreadable" | "orphans" | "transform" | "fillsCapped" | "textTrimmed" | "pasteImages"
+  | "unreadable" | "orphans" | "transform" | "fillsCapped" | "textTrimmed" | "pasteImages"
   // Añadidos en T4 (casos de D8a/D9a que la lista de la spec no nombraba):
   | "paintSimplified" | "strokeImage" | "tile" | "wrapGap";
 
@@ -579,8 +579,6 @@ const COPY: Record<WarningKey, Copy> = {
     one ? "1 modo de fusión no admitido se cambió a Normal" : `${n} modos de fusión no admitidos se cambiaron a Normal`,
   strokeSides: (n, one) =>
     one ? "1 borde con grosor distinto por lado: se usó el mayor" : `${n} bordes con grosor distinto por lado: se usó el mayor`,
-  justified: (n, one) =>
-    one ? "1 texto justificado se alineó a la izquierda" : `${n} textos justificados se alinearon a la izquierda`,
   unreadable: (n, one) => (one ? "1 capa ilegible se omitió" : `${n} capas ilegibles se omitieron`),
   orphans: (n, one) => (one ? "1 capa sin padre se omitió" : `${n} capas sin padre se omitieron`),
   transform: (n, one) =>

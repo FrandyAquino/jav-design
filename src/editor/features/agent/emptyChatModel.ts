@@ -46,7 +46,8 @@ export interface EmptyContext {
 
 export type EmptyIcon =
   | "Layers" | "Smartphone" | "Shuffle" | "ScanSearch" | "Wand2" | "Paintbrush" | "Component" | "LogIn"
-  | "LayoutTemplate" | "Footprints" | "LayoutDashboard" | "SquarePlus" | "Palette" | "Contrast" | "Files";
+  | "LayoutTemplate" | "Footprints" | "LayoutDashboard" | "SquarePlus" | "Palette" | "Contrast" | "Files"
+  | "Settings" | "ShoppingCart" | "UserRound" | "CalendarDays";
 
 export interface EmptySuggestion {
   icon: EmptyIcon;
@@ -89,8 +90,8 @@ const review = (name: string): EmptySuggestion => ({
   prompt: `Revisa «${name}»: jerarquía, contraste, espaciado y copy. Corrige lo que falle.`,
 });
 
-/** Ideas según contexto y modo (spec 009 · A, tabla). El máximo son 4. */
-export function emptySuggestions(ctx: EmptyContext, role: AgentRole = ctx.role): EmptySuggestion[] {
+/** Ideas según contexto y modo (spec 009 · A, tabla). El máximo son 4. `seed` rota las ideas de un lienzo vacío. */
+export function emptySuggestions(ctx: EmptyContext, role: AgentRole = ctx.role, seed = 0): EmptySuggestion[] {
   const N = ctx.name ?? "";
   const P = ctx.page || "Página 1";
   const K = ctx.count ?? 0;
@@ -141,13 +142,26 @@ export function emptySuggestions(ctx: EmptyContext, role: AgentRole = ctx.role):
       { icon: "Palette", title: "Pasar a variables", description: "Colores y tipografía", prompt: `Pasa los colores y la tipografía de «${P}» a variables y úsalas.` },
     ];
   }
-  // Página vacía, selección sin enviar o sin documento: ideas para empezar de cero.
-  return [
-    { icon: "LogIn", title: "Login móvil", description: "Con el estilo Jav", prompt: "Diseña una pantalla de login móvil con el estilo Jav." },
-    { icon: "LayoutTemplate", title: "Landing de producto", description: "Con el kit shadcn", prompt: "Crea una landing de producto con el kit shadcn." },
-    { icon: "Footprints", title: "Onboarding", description: "3 pasos para una app de finanzas", prompt: "Diseña un onboarding de 3 pasos para una app de finanzas." },
-    { icon: "LayoutDashboard", title: "Dashboard", description: "Tarjetas de métricas y tabla", prompt: "Diseña un dashboard con tarjetas de métricas y una tabla de actividad." },
-  ];
+  // Página vacía, selección sin enviar o sin documento: ideas para empezar de cero, que rotan con `seed`.
+  return rotate(FRESH, seed, 4);
+}
+
+/** Ideas para un lienzo vacío. Concretas y sin depender de un kit: el agente elige el estilo del documento. */
+const FRESH: EmptySuggestion[] = [
+  { icon: "LogIn", title: "Login móvil", description: "Con el estilo Jav", prompt: "Diseña una pantalla de login móvil con el estilo Jav." },
+  { icon: "LayoutTemplate", title: "Landing de producto", description: "Hero, precios y preguntas", prompt: "Diseña una landing de producto con hero, precios y preguntas frecuentes." },
+  { icon: "Footprints", title: "Onboarding", description: "3 pasos para una app de finanzas", prompt: "Diseña un onboarding de 3 pasos para una app de finanzas." },
+  { icon: "LayoutDashboard", title: "Dashboard", description: "Tarjetas de métricas y tabla", prompt: "Diseña un dashboard con tarjetas de métricas y una tabla de actividad." },
+  { icon: "Settings", title: "Ajustes de cuenta", description: "Perfil, avisos y seguridad", prompt: "Diseña una pantalla de ajustes de cuenta con perfil, notificaciones y seguridad." },
+  { icon: "ShoppingCart", title: "Carrito de compra", description: "Resumen y pago en un paso", prompt: "Diseña un carrito de compra móvil con resumen del pedido y pago en un paso." },
+  { icon: "UserRound", title: "Perfil público", description: "Avatar, datos y actividad", prompt: "Diseña un perfil público de usuario con avatar, datos clave y actividad reciente." },
+  { icon: "CalendarDays", title: "Reservas", description: "Calendario y horas libres", prompt: "Diseña una pantalla de reservas con calendario semanal y horas disponibles." },
+];
+
+/** `count` ideas seguidas desde `seed` (en bloques de `count`), dando la vuelta a la lista. */
+function rotate<T>(list: readonly T[], seed: number, count: number): T[] {
+  const start = ((Math.trunc(seed) * count) % list.length + list.length) % list.length;
+  return Array.from({ length: Math.min(count, list.length) }, (_, i) => list[(start + i) % list.length]!);
 }
 
 /** Lo que el chat vacío necesita saber del modo grupo del compositor (spec 021): modo, nº de agentes y rondas de crítica. */

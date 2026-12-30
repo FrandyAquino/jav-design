@@ -110,7 +110,7 @@ export function createLiteralCollector(doc: JavDocument, tokens: TokenIndex, rgb
     const side = typeof node.width === "number" && typeof node.height === "number" ? Math.min(node.width, node.height) : Infinity;
     for (const value of radii) if (typeof value === "number" && value > 0 && value * 2 < side) { const token = tokens.radius.get(value); if (token) push(literalTokens, `$${token}`, node.id); }
     for (const use of colorUses(node)) {
-      if (isToken(use.value)) continue;
+      if (isToken(use.value) || use.literal) continue;
       const key = rgbKey(resolveValue(doc, use.value, modes));
       if (!key) continue;
       const token = tokens.colors.get(key);

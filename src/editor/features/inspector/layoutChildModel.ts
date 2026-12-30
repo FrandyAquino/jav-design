@@ -2,6 +2,7 @@ import { CONSTRAINTS_X, CONSTRAINTS_Y, isFreeChild } from "../../../core/model/l
 import { layoutParentOf } from "../../../core/model/slots.ts";
 import { locate } from "../../../core/model/tree.ts";
 import type { ConstraintX, ConstraintY, JavDocument, NodeProps } from "../../../core/model/types.ts";
+import { evalNumberExpr } from "../../lib/numberExpr.ts";
 
 // Lógica pura de cómo se coloca una capa dentro de su padre (spec 015 · D5): posición absoluta, restricciones y mín./máx.
 
@@ -54,8 +55,10 @@ export function limitsPatch(node: LimitProps, key: LimitKey, raw: string): Limit
   const t = raw.trim();
   if (t === "") return { [key]: null };
   if (t.startsWith("$")) return null;
-  const n = Number(t);
-  if (!Number.isFinite(n) || n < 0) return null;
+  // Aritmética como en el resto de campos numéricos (`*2`, `+=8`, `120*2`) sobre el límite actual.
+  const current = node[key];
+  const n = evalNumberExpr(t, typeof current === "number" ? current : null);
+  if (n === null || n < 0) return null;
   const patch: LimitsPatch = { [key]: n };
   const pair = PAIR[key];
   const other = node[pair];

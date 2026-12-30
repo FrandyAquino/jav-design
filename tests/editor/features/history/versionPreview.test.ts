@@ -26,3 +26,14 @@ test("código y vista explican páginas que solo existen en una versión", () =>
   doc.pages[0].children = [{ id: "frame", type: "frame", width: 300, height: 200 }];
   assert.match(versionCode(doc, doc.pages[0].id, () => null), /export function Frame/);
 });
+
+test("una página vacía se explica en su lado y el fondo es el de esa versión", () => {
+  const doc = blankDocument("Base"), id = doc.pages[0].id;
+  assert.match(versionPreview(doc, id, () => null, 0.5), /está vacía en esta versión/);
+  assert.match(versionCode(doc, id, () => null), /está vacía en esta versión/);
+  doc.variables = { fondo: { type: "color", value: "#101010" } };
+  doc.pages[0].background = "$fondo";
+  assert.match(versionPreview(doc, id, () => null, 0.5), /background:#101010\}/);
+  doc.pages[0].background = "#eeeeee";
+  assert.match(versionPreview(doc, id, () => null, 0.5), /background:#eeeeee\}/);
+});

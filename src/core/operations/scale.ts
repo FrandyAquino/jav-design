@@ -3,11 +3,11 @@
  * radios, sombras, espaciados y descendientes) con un factor uniforme desde un ancla.
  */
 import type { Bounds } from "./edit.ts";
-import { MAX_CREATED_PER_BATCH, MAX_OPS_PER_BATCH } from "./limits.ts";
+import { MAX_CREATED_PER_BATCH, MAX_OPS_EDITOR } from "./limits.ts";
 import type { Op } from "./ops.ts";
 import { countNodes } from "./batchReport.ts";
 import { cloneDocumentData } from "../model/clone.ts";
-import { compactFill, compactShadows, compactStrokes, MAX_BLUR, paintsOf, shadowsOf, strokesOf } from "../model/paints.ts";
+import { compactFill, compactShadows, compactStrokes, MAX_BLUR, paintsOf, shadowsOf, strokesOf, maxTextureSize, TEXTURE_DEFAULTS } from "../model/paints.ts";
 import { MAX_COORD } from "../model/vector.ts";
 import { isFreeChild } from "../model/layout.ts";
 import { layoutParentOf, slotHostId } from "../model/slots.ts";
@@ -134,6 +134,14 @@ export function scaleNodeProps(doc: JavDocument, node: JavNode, f: number, modes
 
   const paints = paintsOf(node.fill);
   const scaledPaints = paints.map(paint => {
+    // Las medidas de los rayos son grados: no dependen del tamaño.
+    if (paint.type === "texture" && paint.texture !== "rays") {
+      const base = TEXTURE_DEFAULTS[paint.texture];
+      const measure = (n: number, min: number, max = 400) => Math.min(max, Math.max(min, round2(n * f)));
+      const size = measure(paint.size ?? base.size, 1, maxTextureSize(paint.texture));
+      if (paint.texture === "grain" || paint.texture === "checker") return { ...paint, size };
+      return { ...paint, size, weight: measure(paint.weight ?? base.weight, 0.5) };
+    }
     if (!("tile" in paint) || !paint.tile) return paint;
     const dimension = (n: number) => Math.min(MAX_COORD, Math.max(1, round2(n * f)));
     const [w, h] = paint.tile;
@@ -348,11 +356,11 @@ export function scalePatches(
 }
 
 /**
- * Lote «Escalar»: UNA op por capa elegida, para que un frame grande quepa en un lote (`MAX_OPS_PER_BATCH`)
+ * Lote «Escalar»: UNA op por capa elegida, para que un frame grande quepa en un lote (`MAX_OPS_EDITOR`)
  * y ⌘Z lo deshaga de una vez. Si solo cambia la propia capa, `update`; si cambia algún descendiente,
  * `replace` con el subárbol ya escalado y los MISMOS ids (la op libera los del subárbol anterior y
  * materializa el nuevo; cuenta para `MAX_CREATED_PER_BATCH`). Mismas reglas que `scalePatches`.
- * Más de `MAX_OPS_PER_BATCH` capas elegidas no caben en un lote: `chunkScaleOps` los reparte.
+ * Más de `MAX_OPS_EDITOR` capas elegidas no caben en un lote: `chunkScaleOps` los reparte.
  */
 export function scaleOps(
   doc: JavDocument,
@@ -399,8 +407,8 @@ export function opsFromPlan(doc: JavDocument, plan: ScalePlan): Op[] {
 const createdBy = (op: Op): number => (op.op === "replace" ? countNodes(op.node as JavNode) : 0);
 
 /**
- * Reparte las ops de «Escalar» en lotes de ≤ `MAX_OPS_PER_BATCH` ops y ≤ `MAX_CREATED_PER_BATCH` nodos
- * creados, en orden. Lo normal es un lote; con más de 40 capas elegidas (o subárboles enormes) salen
+ * Reparte las ops de «Escalar» en lotes de ≤ `MAX_OPS_EDITOR` ops y ≤ `MAX_CREATED_PER_BATCH` nodos
+ * creados, en orden. Lo normal es un lote; con más capas elegidas que el tope (o subárboles enormes) salen
  * varios y ⌘Z deshace uno cada vez. Una sola capa de más de `MAX_CREATED_PER_BATCH` nodos queda sola
  * en su lote y el servidor la rechaza (el editor muestra el error): no se puede escalar de una vez.
  */
@@ -410,7 +418,7 @@ export function chunkScaleOps(ops: Op[]): Op[][] {
   let created = 0;
   for (const op of ops) {
     const n = createdBy(op);
-    if (lot.length && (lot.length >= MAX_OPS_PER_BATCH || created + n > MAX_CREATED_PER_BATCH)) {
+    if (lot.length && (lot.length >= MAX_OPS_EDITOR || created + n > MAX_CREATED_PER_BATCH)) {
       out.push(lot);
       lot = [];
       created = 0;

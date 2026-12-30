@@ -1,0 +1,2213 @@
+{
+  "mode": "capture",
+  "dpr": 1,
+  "errors": [],
+  "blocked": [],
+  "webkit": "27.2",
+  "result": {
+    "variant": "base",
+    "nativeDpr": 1,
+    "emulatedCaptureDpr": [
+      1,
+      2
+    ],
+    "roots": 5,
+    "counts": {
+      "intercepted": 72,
+      "uploads": 67
+    },
+    "summary": {
+      "cold": {
+        "n": 30,
+        "median": 81.5,
+        "p95": 97,
+        "max": 107
+      },
+      "repeat": {
+        "n": 30,
+        "median": 83.5,
+        "p95": 94,
+        "max": 143
+      },
+      "feedback": {
+        "n": 60,
+        "median": 7,
+        "p95": 13,
+        "max": 13
+      },
+      "toBlob": {
+        "n": 30,
+        "median": 21,
+        "p95": 35,
+        "max": 46
+      },
+      "upload": {
+        "n": 60,
+        "median": 6,
+        "p95": 29,
+        "max": 206
+      },
+      "clickToIntercept": {
+        "n": 60,
+        "median": 103.5,
+        "p95": 119,
+        "max": 293
+      },
+      "withoutCapture": {
+        "n": 6,
+        "median": 0,
+        "max": 1
+      },
+      "reusedPairs": 0,
+      "fallbacks": 0
+    },
+    "checks": {
+      "coldUnder350": true,
+      "repeatUnder100": true,
+      "feedbackUnder100": true,
+      "reuse": false,
+      "canonicalParity": false,
+      "canonicalFallback": false,
+      "noLateUpload": false
+    },
+    "warmups": [
+      {
+        "revisionLabel": 0,
+        "scale": 1,
+        "cold": {
+          "status": "queued",
+          "sendMs": 157,
+          "feedbackMs": 13,
+          "captureMs": 115,
+          "uploadMs": 26,
+          "timing": null,
+          "toBlobMs": [
+            4
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39073,
+            "ink": [
+              160,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "79f7ff07e5af5cd75065c0c4e700890178ba397643dac9ad65295f24840eb84f",
+            "rgba": "334ac0c347530a0c41c5b447cecc6662a21eda0733c9ccb25f16f37d8eff3258",
+            "title": "ffbae4f8a08268faa4cfdd82bf2a485c4f25e6f7edabf7993ca63ad672ab7270"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 71,
+          "feedbackMs": 4,
+          "captureMs": 46,
+          "uploadMs": 20,
+          "timing": null,
+          "toBlobMs": [
+            4
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39073,
+            "ink": [
+              160,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "79f7ff07e5af5cd75065c0c4e700890178ba397643dac9ad65295f24840eb84f",
+            "rgba": "334ac0c347530a0c41c5b447cecc6662a21eda0733c9ccb25f16f37d8eff3258",
+            "title": "ffbae4f8a08268faa4cfdd82bf2a485c4f25e6f7edabf7993ca63ad672ab7270"
+          }
+        }
+      },
+      {
+        "revisionLabel": 1,
+        "scale": 2,
+        "cold": {
+          "status": "queued",
+          "sendMs": 113,
+          "feedbackMs": 8,
+          "captureMs": 96,
+          "uploadMs": 7,
+          "timing": null,
+          "toBlobMs": [
+            34
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102470,
+            "ink": [
+              638,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "607a2938c1d159fa0ff1c95ed630c0e8ff3add4e1dbb23e433bb819d7b6c8459",
+            "rgba": "a5c902342d2e74566794b5cf5cd816d7510fa2d99314cc82878c38981ebe68ae",
+            "title": "bf7a939f89922590f8a05bade13f522178c98069e2470ebebd5dfb1fc99877b6"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 90,
+          "feedbackMs": 13,
+          "captureMs": 54,
+          "uploadMs": 21,
+          "timing": null,
+          "toBlobMs": [
+            13
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102470,
+            "ink": [
+              638,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "607a2938c1d159fa0ff1c95ed630c0e8ff3add4e1dbb23e433bb819d7b6c8459",
+            "rgba": "a5c902342d2e74566794b5cf5cd816d7510fa2d99314cc82878c38981ebe68ae",
+            "title": "bf7a939f89922590f8a05bade13f522178c98069e2470ebebd5dfb1fc99877b6"
+          }
+        }
+      }
+    ],
+    "pairs": [
+      {
+        "revisionLabel": 2,
+        "scale": 1,
+        "cold": {
+          "status": "queued",
+          "sendMs": 96,
+          "feedbackMs": 4,
+          "captureMs": 86,
+          "uploadMs": 5,
+          "timing": null,
+          "toBlobMs": [
+            25
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39063,
+            "ink": [
+              164,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "c285d36aa8f6414818b40e5f7416d13598d4df2b59db879a7562651938539d7a",
+            "rgba": "17641ce3607e8d216d9e24ce10892e7b0b85a4b83c75acd2b7b23974b96b3f9f",
+            "title": "b83c7b6aaadc472c9bffff9902df5bd0a2167d9b305c9b41a5de6eca2f1c8374"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 74,
+          "feedbackMs": 9,
+          "captureMs": 44,
+          "uploadMs": 19,
+          "timing": null,
+          "toBlobMs": [
+            4
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39063,
+            "ink": [
+              164,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "c285d36aa8f6414818b40e5f7416d13598d4df2b59db879a7562651938539d7a",
+            "rgba": "17641ce3607e8d216d9e24ce10892e7b0b85a4b83c75acd2b7b23974b96b3f9f",
+            "title": "b83c7b6aaadc472c9bffff9902df5bd0a2167d9b305c9b41a5de6eca2f1c8374"
+          }
+        }
+      },
+      {
+        "revisionLabel": 3,
+        "scale": 2,
+        "cold": {
+          "status": "queued",
+          "sendMs": 115,
+          "feedbackMs": 9,
+          "captureMs": 79,
+          "uploadMs": 25,
+          "timing": null,
+          "toBlobMs": [
+            17
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102502,
+            "ink": [
+              688,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "2841cfa820e883024f2a0a00eab6bcdf3331fc6dfb8fd64b49a6f56b52a001fe",
+            "rgba": "e091f53ad4db249c70c02a8571e7dc9432e67cf6213f0aa1b0eacebc3277a419",
+            "title": "a0fd7d07b68fd922c13a9f44f88fe8abc1ea10a13483b697799134e9ca4e30c1"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 81,
+          "feedbackMs": 4,
+          "captureMs": 54,
+          "uploadMs": 21,
+          "timing": null,
+          "toBlobMs": [
+            12
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102502,
+            "ink": [
+              688,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "2841cfa820e883024f2a0a00eab6bcdf3331fc6dfb8fd64b49a6f56b52a001fe",
+            "rgba": "e091f53ad4db249c70c02a8571e7dc9432e67cf6213f0aa1b0eacebc3277a419",
+            "title": "a0fd7d07b68fd922c13a9f44f88fe8abc1ea10a13483b697799134e9ca4e30c1"
+          }
+        }
+      },
+      {
+        "revisionLabel": 4,
+        "scale": 1,
+        "cold": {
+          "status": "queued",
+          "sendMs": 105,
+          "feedbackMs": 6,
+          "captureMs": 73,
+          "uploadMs": 23,
+          "timing": null,
+          "toBlobMs": [
+            3
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39038,
+            "ink": [
+              160,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "67c74eea2177e822497bb756c8e073dfaa5c7cfcc9726996de8ff96622691c79",
+            "rgba": "3a4d89e330b2e592de95533e5003688dd69dff586d248fb6e0c885750c0be924",
+            "title": "74dc45aa63be7a5375bfd6c3d5a7e73bef1324f464566539867d3b2a533d799e"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 76,
+          "feedbackMs": 9,
+          "captureMs": 45,
+          "uploadMs": 20,
+          "timing": null,
+          "toBlobMs": [
+            5
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39038,
+            "ink": [
+              160,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "67c74eea2177e822497bb756c8e073dfaa5c7cfcc9726996de8ff96622691c79",
+            "rgba": "3a4d89e330b2e592de95533e5003688dd69dff586d248fb6e0c885750c0be924",
+            "title": "74dc45aa63be7a5375bfd6c3d5a7e73bef1324f464566539867d3b2a533d799e"
+          }
+        }
+      },
+      {
+        "revisionLabel": 5,
+        "scale": 2,
+        "cold": {
+          "status": "queued",
+          "sendMs": 109,
+          "feedbackMs": 6,
+          "captureMs": 75,
+          "uploadMs": 26,
+          "timing": null,
+          "toBlobMs": [
+            14
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102856,
+            "ink": [
+              704,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "9d42e4da32c866416bd4d126f47a31c541bf5a7e57e3cc70cc52dc1f6d52b170",
+            "rgba": "01eee2ecb8db8181711b74c8111fb0ad71fe691eabba96eea70d0f61d8f8be08",
+            "title": "f1ac1eac4127d98cc7472bd70f7116dcdc8b8cbcd203bbe64ddfe716e0bac830"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 80,
+          "feedbackMs": 3,
+          "captureMs": 54,
+          "uploadMs": 21,
+          "timing": null,
+          "toBlobMs": [
+            12
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102856,
+            "ink": [
+              704,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "9d42e4da32c866416bd4d126f47a31c541bf5a7e57e3cc70cc52dc1f6d52b170",
+            "rgba": "01eee2ecb8db8181711b74c8111fb0ad71fe691eabba96eea70d0f61d8f8be08",
+            "title": "f1ac1eac4127d98cc7472bd70f7116dcdc8b8cbcd203bbe64ddfe716e0bac830"
+          }
+        }
+      },
+      {
+        "revisionLabel": 6,
+        "scale": 1,
+        "cold": {
+          "status": "queued",
+          "sendMs": 100,
+          "feedbackMs": 8,
+          "captureMs": 87,
+          "uploadMs": 4,
+          "timing": null,
+          "toBlobMs": [
+            26
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39246,
+            "ink": [
+              168,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "48d16f322ddefa594d53cfd614abe0a1c93faef502ca38e369b891e107aedf8c",
+            "rgba": "09c215c06841e1fbcc96a753545acdb58071aba7ddc6e85d574d6b8a83e0acb4",
+            "title": "d1a6a02c6a3c52e8e2e69d64a718821a4e0b74bf593c356f8158264ae43b937e"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 76,
+          "feedbackMs": 10,
+          "captureMs": 44,
+          "uploadMs": 20,
+          "timing": null,
+          "toBlobMs": [
+            4
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39246,
+            "ink": [
+              168,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "48d16f322ddefa594d53cfd614abe0a1c93faef502ca38e369b891e107aedf8c",
+            "rgba": "09c215c06841e1fbcc96a753545acdb58071aba7ddc6e85d574d6b8a83e0acb4",
+            "title": "d1a6a02c6a3c52e8e2e69d64a718821a4e0b74bf593c356f8158264ae43b937e"
+          }
+        }
+      },
+      {
+        "revisionLabel": 7,
+        "scale": 2,
+        "cold": {
+          "status": "queued",
+          "sendMs": 110,
+          "feedbackMs": 7,
+          "captureMs": 97,
+          "uploadMs": 5,
+          "timing": null,
+          "toBlobMs": [
+            35
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102691,
+            "ink": [
+              662,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "65b74a8c4c6afdbe6c665162902d4fe7ce34cd04d6cc5832fa89ac25a16d33f7",
+            "rgba": "68eb3d1f975dd5153a40e0a4cc780752b0254693b987e4ed5a668e00f9c732a6",
+            "title": "326076c23ae4a79d6f3d91c9df4b573c8c8f6a0d74b1e4abc89e8ea9ea2471e2"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 102,
+          "feedbackMs": 4,
+          "captureMs": 91,
+          "uploadMs": 5,
+          "timing": null,
+          "toBlobMs": [
+            33
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102691,
+            "ink": [
+              662,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "65b74a8c4c6afdbe6c665162902d4fe7ce34cd04d6cc5832fa89ac25a16d33f7",
+            "rgba": "68eb3d1f975dd5153a40e0a4cc780752b0254693b987e4ed5a668e00f9c732a6",
+            "title": "326076c23ae4a79d6f3d91c9df4b573c8c8f6a0d74b1e4abc89e8ea9ea2471e2"
+          }
+        }
+      },
+      {
+        "revisionLabel": 8,
+        "scale": 1,
+        "cold": {
+          "status": "queued",
+          "sendMs": 100,
+          "feedbackMs": 8,
+          "captureMs": 64,
+          "uploadMs": 27,
+          "timing": null,
+          "toBlobMs": [
+            5
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39248,
+            "ink": [
+              169,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "5c87e3628410b72006c200a41147f8383651183985546f5c362e9fca924ebd32",
+            "rgba": "a2f7b2405bcd3ab30f47f2e361b7fc57866124954b685fa0d9bee9a2dc8149b6",
+            "title": "97c8cbb98358f4f8d4a40d041651674886c49bb71b22afa2107d90d50856257a"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 100,
+          "feedbackMs": 8,
+          "captureMs": 85,
+          "uploadMs": 5,
+          "timing": null,
+          "toBlobMs": [
+            26
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39248,
+            "ink": [
+              169,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "5c87e3628410b72006c200a41147f8383651183985546f5c362e9fca924ebd32",
+            "rgba": "a2f7b2405bcd3ab30f47f2e361b7fc57866124954b685fa0d9bee9a2dc8149b6",
+            "title": "97c8cbb98358f4f8d4a40d041651674886c49bb71b22afa2107d90d50856257a"
+          }
+        }
+      },
+      {
+        "revisionLabel": 9,
+        "scale": 2,
+        "cold": {
+          "status": "queued",
+          "sendMs": 111,
+          "feedbackMs": 7,
+          "captureMs": 78,
+          "uploadMs": 25,
+          "timing": null,
+          "toBlobMs": [
+            13
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102949,
+            "ink": [
+              719,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "37ffea9e9f1c999e7507a0cfe23ee39c87fd9eaf3c4387ad4603fa18f50701ac",
+            "rgba": "096a76f46e4d00df432cbd0cd2f9a06f8f3c44130775d68c00a15e46b535f087",
+            "title": "9eb66c9b15a1b755b48168633fb7b4448655d1d536c0649dc8bdc214a1870390"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 293,
+          "feedbackMs": 11,
+          "captureMs": 73,
+          "uploadMs": 206,
+          "timing": null,
+          "toBlobMs": [
+            15
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102949,
+            "ink": [
+              719,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "37ffea9e9f1c999e7507a0cfe23ee39c87fd9eaf3c4387ad4603fa18f50701ac",
+            "rgba": "096a76f46e4d00df432cbd0cd2f9a06f8f3c44130775d68c00a15e46b535f087",
+            "title": "9eb66c9b15a1b755b48168633fb7b4448655d1d536c0649dc8bdc214a1870390"
+          }
+        }
+      },
+      {
+        "revisionLabel": 10,
+        "scale": 1,
+        "cold": {
+          "status": "queued",
+          "sendMs": 107,
+          "feedbackMs": 6,
+          "captureMs": 75,
+          "uploadMs": 24,
+          "timing": null,
+          "toBlobMs": [
+            4
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39090,
+            "ink": [
+              150,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "2ca8ed155af7ea4f7e164e6e52293843d1d9a1a5a1bdc2a07b8f1cbfe9fa9a8f",
+            "rgba": "0031f069549a27570921c12e501728b1fe0b848235f375574be49f72ef78bf2e",
+            "title": "43e95abaf9c0c6649bcfb7950e916220d54f720d5b402be5c68669e34ac71cfa"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 104,
+          "feedbackMs": 9,
+          "captureMs": 87,
+          "uploadMs": 7,
+          "timing": null,
+          "toBlobMs": [
+            26
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39090,
+            "ink": [
+              150,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "2ca8ed155af7ea4f7e164e6e52293843d1d9a1a5a1bdc2a07b8f1cbfe9fa9a8f",
+            "rgba": "0031f069549a27570921c12e501728b1fe0b848235f375574be49f72ef78bf2e",
+            "title": "43e95abaf9c0c6649bcfb7950e916220d54f720d5b402be5c68669e34ac71cfa"
+          }
+        }
+      },
+      {
+        "revisionLabel": 11,
+        "scale": 2,
+        "cold": {
+          "status": "queued",
+          "sendMs": 103,
+          "feedbackMs": 6,
+          "captureMs": 72,
+          "uploadMs": 24,
+          "timing": null,
+          "toBlobMs": [
+            11
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102488,
+            "ink": [
+              593,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "d8ffd8457c4efe0012b1cba089d0b0de06b496ab658233509964e9551f9d0b48",
+            "rgba": "bbec8f9b032f50ff950ad616e09077928e516d22d25a7de152a4c939ebe90186",
+            "title": "8403eb766ecee6696586cd59260ccd2a43aa92b5313a9ff0adc0194a319db9c7"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 103,
+          "feedbackMs": 4,
+          "captureMs": 94,
+          "uploadMs": 4,
+          "timing": null,
+          "toBlobMs": [
+            35
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102488,
+            "ink": [
+              593,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "d8ffd8457c4efe0012b1cba089d0b0de06b496ab658233509964e9551f9d0b48",
+            "rgba": "bbec8f9b032f50ff950ad616e09077928e516d22d25a7de152a4c939ebe90186",
+            "title": "8403eb766ecee6696586cd59260ccd2a43aa92b5313a9ff0adc0194a319db9c7"
+          }
+        }
+      },
+      {
+        "revisionLabel": 12,
+        "scale": 1,
+        "cold": {
+          "status": "queued",
+          "sendMs": 119,
+          "feedbackMs": 6,
+          "captureMs": 107,
+          "uploadMs": 5,
+          "timing": null,
+          "toBlobMs": [
+            46
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 38914,
+            "ink": [
+              154,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "3f92374034964d9e202dbefce2f21e416c11f4746f9b806dd89564774499afb3",
+            "rgba": "da03db4db12a38009bc35729b2d51977cfcbfc11bd138014ffc707cc84eb7d96",
+            "title": "0ad50cd41209dcc5d5109facd6a54f4411ba8a3bcd13b0a77581303a7f1216c8"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 97,
+          "feedbackMs": 9,
+          "captureMs": 83,
+          "uploadMs": 4,
+          "timing": null,
+          "toBlobMs": [
+            25
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 38914,
+            "ink": [
+              154,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "3f92374034964d9e202dbefce2f21e416c11f4746f9b806dd89564774499afb3",
+            "rgba": "da03db4db12a38009bc35729b2d51977cfcbfc11bd138014ffc707cc84eb7d96",
+            "title": "0ad50cd41209dcc5d5109facd6a54f4411ba8a3bcd13b0a77581303a7f1216c8"
+          }
+        }
+      },
+      {
+        "revisionLabel": 13,
+        "scale": 2,
+        "cold": {
+          "status": "queued",
+          "sendMs": 106,
+          "feedbackMs": 6,
+          "captureMs": 93,
+          "uploadMs": 5,
+          "timing": null,
+          "toBlobMs": [
+            33
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102558,
+            "ink": [
+              643,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "caef58f94c661a2d96d260eb7b891b49050d5efb0b7ce7505a0e6b957fc9a9bd",
+            "rgba": "7fea4d9d4b90989a2923daaca862c4849439e9668518396297248c6c5a431b78",
+            "title": "ab7ff5c12bc2419c36f0110e7a0b6b35a53927302c12bbf2ba1adec24cc79503"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 106,
+          "feedbackMs": 6,
+          "captureMs": 91,
+          "uploadMs": 7,
+          "timing": null,
+          "toBlobMs": [
+            34
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102558,
+            "ink": [
+              643,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "caef58f94c661a2d96d260eb7b891b49050d5efb0b7ce7505a0e6b957fc9a9bd",
+            "rgba": "7fea4d9d4b90989a2923daaca862c4849439e9668518396297248c6c5a431b78",
+            "title": "ab7ff5c12bc2419c36f0110e7a0b6b35a53927302c12bbf2ba1adec24cc79503"
+          }
+        }
+      },
+      {
+        "revisionLabel": 14,
+        "scale": 1,
+        "cold": {
+          "status": "queued",
+          "sendMs": 107,
+          "feedbackMs": 13,
+          "captureMs": 86,
+          "uploadMs": 6,
+          "timing": null,
+          "toBlobMs": [
+            26
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 38911,
+            "ink": [
+              150,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "69670640b4281146d010ea337b057a9816b3d70fe48d4c4716c97667cc6a0604",
+            "rgba": "bf3588f405b9740261c549206c8fc855a212b60dab29433c08b594fa345db206",
+            "title": "43c3ee2125bf2ea487db14319db11523fba29603030324feaebbb3347d22905c"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 127,
+          "feedbackMs": 13,
+          "captureMs": 83,
+          "uploadMs": 29,
+          "timing": null,
+          "toBlobMs": [
+            26
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 38911,
+            "ink": [
+              150,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "69670640b4281146d010ea337b057a9816b3d70fe48d4c4716c97667cc6a0604",
+            "rgba": "bf3588f405b9740261c549206c8fc855a212b60dab29433c08b594fa345db206",
+            "title": "43c3ee2125bf2ea487db14319db11523fba29603030324feaebbb3347d22905c"
+          }
+        }
+      },
+      {
+        "revisionLabel": 15,
+        "scale": 2,
+        "cold": {
+          "status": "queued",
+          "sendMs": 103,
+          "feedbackMs": 3,
+          "captureMs": 92,
+          "uploadMs": 6,
+          "timing": null,
+          "toBlobMs": [
+            34
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102940,
+            "ink": [
+              659,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "3be2f765ba51b459b38ee3d0ea25553cf029fc58b94f8fd6fc218024d436c988",
+            "rgba": "00e7c7a6c54016af577bf5127982679ca97bafa7e44a280aca39dbc530bd440a",
+            "title": "4b391e91ad4adfcb0d9aca19a1f4ad53753fe19e5ccbe1c1b7a41e75a3dcd641"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 104,
+          "feedbackMs": 4,
+          "captureMs": 70,
+          "uploadMs": 28,
+          "timing": null,
+          "toBlobMs": [
+            14
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102940,
+            "ink": [
+              659,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "3be2f765ba51b459b38ee3d0ea25553cf029fc58b94f8fd6fc218024d436c988",
+            "rgba": "00e7c7a6c54016af577bf5127982679ca97bafa7e44a280aca39dbc530bd440a",
+            "title": "4b391e91ad4adfcb0d9aca19a1f4ad53753fe19e5ccbe1c1b7a41e75a3dcd641"
+          }
+        }
+      },
+      {
+        "revisionLabel": 16,
+        "scale": 1,
+        "cold": {
+          "status": "queued",
+          "sendMs": 99,
+          "feedbackMs": 6,
+          "captureMs": 86,
+          "uploadMs": 6,
+          "timing": null,
+          "toBlobMs": [
+            25
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39127,
+            "ink": [
+              158,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "7765a7d7652c6f7cc92fe7ac47783f82713b37afff33178d74e6214367928bff",
+            "rgba": "45449068e98209461d068f2af0f40ff5ee27aa8b0d29872c63127e627880cd68",
+            "title": "bd05659a6d418cc5f29acd47ee042584811f94cb588485611cceed5f52f65b1d"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 99,
+          "feedbackMs": 9,
+          "captureMs": 83,
+          "uploadMs": 5,
+          "timing": null,
+          "toBlobMs": [
+            25
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39127,
+            "ink": [
+              158,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "7765a7d7652c6f7cc92fe7ac47783f82713b37afff33178d74e6214367928bff",
+            "rgba": "45449068e98209461d068f2af0f40ff5ee27aa8b0d29872c63127e627880cd68",
+            "title": "bd05659a6d418cc5f29acd47ee042584811f94cb588485611cceed5f52f65b1d"
+          }
+        }
+      },
+      {
+        "revisionLabel": 17,
+        "scale": 2,
+        "cold": {
+          "status": "queued",
+          "sendMs": 112,
+          "feedbackMs": 9,
+          "captureMs": 75,
+          "uploadMs": 27,
+          "timing": null,
+          "toBlobMs": [
+            14
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102725,
+            "ink": [
+              617,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "c09358fd66c0797d7ced9ebce720cf25cdd725ec908bccb4c6f35ef1b9ebb26f",
+            "rgba": "2b7b9bb307280bd9ea1bf74d25315c15ecc01b6550a0062502b74d6739371141",
+            "title": "5f4b149c865f7cede9128087b15bcc5cf9086dc4469c16f1a729a05eb75bda20"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 106,
+          "feedbackMs": 6,
+          "captureMs": 94,
+          "uploadMs": 4,
+          "timing": null,
+          "toBlobMs": [
+            34
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102725,
+            "ink": [
+              617,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "c09358fd66c0797d7ced9ebce720cf25cdd725ec908bccb4c6f35ef1b9ebb26f",
+            "rgba": "2b7b9bb307280bd9ea1bf74d25315c15ecc01b6550a0062502b74d6739371141",
+            "title": "5f4b149c865f7cede9128087b15bcc5cf9086dc4469c16f1a729a05eb75bda20"
+          }
+        }
+      },
+      {
+        "revisionLabel": 18,
+        "scale": 1,
+        "cold": {
+          "status": "queued",
+          "sendMs": 98,
+          "feedbackMs": 9,
+          "captureMs": 64,
+          "uploadMs": 24,
+          "timing": null,
+          "toBlobMs": [
+            3
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39116,
+            "ink": [
+              159,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "b7a7be5fd14047732405acde710e2c70b3909447c17b4e84e53e7f0c4420a17a",
+            "rgba": "6cb1f68a93f52ca7d70eba1d33ea816894dd58ca8be014f130efeb0da774c844",
+            "title": "1cbdc096cd956aa4a81f68e709fb28387d4293bfe6abc8b0463933b506ce2c10"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 105,
+          "feedbackMs": 7,
+          "captureMs": 72,
+          "uploadMs": 24,
+          "timing": null,
+          "toBlobMs": [
+            5
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39116,
+            "ink": [
+              159,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "b7a7be5fd14047732405acde710e2c70b3909447c17b4e84e53e7f0c4420a17a",
+            "rgba": "6cb1f68a93f52ca7d70eba1d33ea816894dd58ca8be014f130efeb0da774c844",
+            "title": "1cbdc096cd956aa4a81f68e709fb28387d4293bfe6abc8b0463933b506ce2c10"
+          }
+        }
+      },
+      {
+        "revisionLabel": 19,
+        "scale": 2,
+        "cold": {
+          "status": "queued",
+          "sendMs": 107,
+          "feedbackMs": 7,
+          "captureMs": 92,
+          "uploadMs": 5,
+          "timing": null,
+          "toBlobMs": [
+            33
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 103015,
+            "ink": [
+              674,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "b4fbbbefd9985b90787db12a4247ef0d75c29aa419fec6bd52acdd753e9807d8",
+            "rgba": "5a97894ea9711eb4006835bfa8cc8ac70f27fbc29d144216a3303901ebae910d",
+            "title": "fbd5c87b1b56ca95ba28d54da9fdeb3b61b41868b885ea611595eba5f8d6af52"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 102,
+          "feedbackMs": 4,
+          "captureMs": 91,
+          "uploadMs": 6,
+          "timing": null,
+          "toBlobMs": [
+            34
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 103015,
+            "ink": [
+              674,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "b4fbbbefd9985b90787db12a4247ef0d75c29aa419fec6bd52acdd753e9807d8",
+            "rgba": "5a97894ea9711eb4006835bfa8cc8ac70f27fbc29d144216a3303901ebae910d",
+            "title": "fbd5c87b1b56ca95ba28d54da9fdeb3b61b41868b885ea611595eba5f8d6af52"
+          }
+        }
+      },
+      {
+        "revisionLabel": 20,
+        "scale": 1,
+        "cold": {
+          "status": "queued",
+          "sendMs": 97,
+          "feedbackMs": 5,
+          "captureMs": 85,
+          "uploadMs": 5,
+          "timing": null,
+          "toBlobMs": [
+            25
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39108,
+            "ink": [
+              164,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "b37493dc64a61d7fea5b79b67b0fd8b63518d84645aa09f6bb245233b2080279",
+            "rgba": "037c902b6322582e2c565086b3516cf00c70eb0d682ca119ff7f9441288bd802",
+            "title": "ca309f4dec8a263bcbe99842a1cf06e1f7578a63d5794612f35475730b2a32a5"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 102,
+          "feedbackMs": 13,
+          "captureMs": 82,
+          "uploadMs": 5,
+          "timing": null,
+          "toBlobMs": [
+            26
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39108,
+            "ink": [
+              164,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "b37493dc64a61d7fea5b79b67b0fd8b63518d84645aa09f6bb245233b2080279",
+            "rgba": "037c902b6322582e2c565086b3516cf00c70eb0d682ca119ff7f9441288bd802",
+            "title": "ca309f4dec8a263bcbe99842a1cf06e1f7578a63d5794612f35475730b2a32a5"
+          }
+        }
+      },
+      {
+        "revisionLabel": 21,
+        "scale": 2,
+        "cold": {
+          "status": "queued",
+          "sendMs": 109,
+          "feedbackMs": 9,
+          "captureMs": 92,
+          "uploadMs": 6,
+          "timing": null,
+          "toBlobMs": [
+            33
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102767,
+            "ink": [
+              640,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "6fdb486a41c857c9362694f68655bcb18e900045d7b6e06c2c65ee2bc8ed30c1",
+            "rgba": "950326c1ba947948ed8ec08746377876c6d82a50a4e0b5c0c6b387cdb167db68",
+            "title": "3d70c6e9010a25ddd119be170a6d4f39b7909c050b94f1316e10006af76a85d3"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 105,
+          "feedbackMs": 8,
+          "captureMs": 90,
+          "uploadMs": 5,
+          "timing": null,
+          "toBlobMs": [
+            33
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102767,
+            "ink": [
+              640,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "6fdb486a41c857c9362694f68655bcb18e900045d7b6e06c2c65ee2bc8ed30c1",
+            "rgba": "950326c1ba947948ed8ec08746377876c6d82a50a4e0b5c0c6b387cdb167db68",
+            "title": "3d70c6e9010a25ddd119be170a6d4f39b7909c050b94f1316e10006af76a85d3"
+          }
+        }
+      },
+      {
+        "revisionLabel": 22,
+        "scale": 1,
+        "cold": {
+          "status": "queued",
+          "sendMs": 101,
+          "feedbackMs": 7,
+          "captureMs": 86,
+          "uploadMs": 7,
+          "timing": null,
+          "toBlobMs": [
+            26
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 38942,
+            "ink": [
+              168,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "8dba7b9e174332a16791d3057c06c60a914d9d6fdb54e35d66ad6525af370e9e",
+            "rgba": "abf5ada67150da52825c871e31367460017ab35344adbe054d07ec50c858292d",
+            "title": "bbcadaa218438c35d845db23231ff82f68d52368ec3405f4acfb5ae01864c20d"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 103,
+          "feedbackMs": 13,
+          "captureMs": 84,
+          "uploadMs": 5,
+          "timing": null,
+          "toBlobMs": [
+            26
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 38942,
+            "ink": [
+              168,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "8dba7b9e174332a16791d3057c06c60a914d9d6fdb54e35d66ad6525af370e9e",
+            "rgba": "abf5ada67150da52825c871e31367460017ab35344adbe054d07ec50c858292d",
+            "title": "bbcadaa218438c35d845db23231ff82f68d52368ec3405f4acfb5ae01864c20d"
+          }
+        }
+      },
+      {
+        "revisionLabel": 23,
+        "scale": 2,
+        "cold": {
+          "status": "queued",
+          "sendMs": 105,
+          "feedbackMs": 4,
+          "captureMs": 95,
+          "uploadMs": 5,
+          "timing": null,
+          "toBlobMs": [
+            34
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102817,
+            "ink": [
+              690,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "17a3c52f53003ca534e15e158c8db7768ed41141519356a680606623ee046c9d",
+            "rgba": "1db233da3b776e7301aa10435ab4454e43fd21709a84a817a1fd6762cfa83a76",
+            "title": "add630f569397fbb9a2723c7b48f8b44ba92c1782ff4a03d2d88200c9892612e"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 106,
+          "feedbackMs": 7,
+          "captureMs": 91,
+          "uploadMs": 6,
+          "timing": null,
+          "toBlobMs": [
+            33
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102817,
+            "ink": [
+              690,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "17a3c52f53003ca534e15e158c8db7768ed41141519356a680606623ee046c9d",
+            "rgba": "1db233da3b776e7301aa10435ab4454e43fd21709a84a817a1fd6762cfa83a76",
+            "title": "add630f569397fbb9a2723c7b48f8b44ba92c1782ff4a03d2d88200c9892612e"
+          }
+        }
+      },
+      {
+        "revisionLabel": 24,
+        "scale": 1,
+        "cold": {
+          "status": "queued",
+          "sendMs": 106,
+          "feedbackMs": 8,
+          "captureMs": 67,
+          "uploadMs": 30,
+          "timing": null,
+          "toBlobMs": [
+            4
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 38929,
+            "ink": [
+              164,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "2428f3eb8bb9718ff2d63a7695ad2b4ba820f8fb439304f09c8d21874a99dce3",
+            "rgba": "78b8af925824e8ab10b090cb07629775b831b2a194ecf9624afc3886a0105a98",
+            "title": "0999132b142588c8f66960fc2dc6069772bffc50324169a3e97efcc701e034ea"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 100,
+          "feedbackMs": 10,
+          "captureMs": 83,
+          "uploadMs": 5,
+          "timing": null,
+          "toBlobMs": [
+            25
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 38929,
+            "ink": [
+              164,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "2428f3eb8bb9718ff2d63a7695ad2b4ba820f8fb439304f09c8d21874a99dce3",
+            "rgba": "78b8af925824e8ab10b090cb07629775b831b2a194ecf9624afc3886a0105a98",
+            "title": "0999132b142588c8f66960fc2dc6069772bffc50324169a3e97efcc701e034ea"
+          }
+        }
+      },
+      {
+        "revisionLabel": 25,
+        "scale": 2,
+        "cold": {
+          "status": "queued",
+          "sendMs": 106,
+          "feedbackMs": 3,
+          "captureMs": 75,
+          "uploadMs": 26,
+          "timing": null,
+          "toBlobMs": [
+            14
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 103188,
+            "ink": [
+              706,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "65ddb379219ed4d0c7e4d715a66680fe7ec590a2686863a0f01ff967efe4369c",
+            "rgba": "36840d10d97e748c0e00a62603ed1bdf4697251c2e664606c356e0e7af2fccd5",
+            "title": "d74bb3d89f5ac9bd1da8426308e2e2de1bbabec61fe355d6caa7e2db492a0372"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 102,
+          "feedbackMs": 4,
+          "captureMs": 90,
+          "uploadMs": 6,
+          "timing": null,
+          "toBlobMs": [
+            33
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 103188,
+            "ink": [
+              706,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "65ddb379219ed4d0c7e4d715a66680fe7ec590a2686863a0f01ff967efe4369c",
+            "rgba": "36840d10d97e748c0e00a62603ed1bdf4697251c2e664606c356e0e7af2fccd5",
+            "title": "d74bb3d89f5ac9bd1da8426308e2e2de1bbabec61fe355d6caa7e2db492a0372"
+          }
+        }
+      },
+      {
+        "revisionLabel": 26,
+        "scale": 1,
+        "cold": {
+          "status": "queued",
+          "sendMs": 102,
+          "feedbackMs": 9,
+          "captureMs": 66,
+          "uploadMs": 26,
+          "timing": null,
+          "toBlobMs": [
+            4
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39143,
+            "ink": [
+              172,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "3bb825069ecd45be5c2bbbaad9d8d3ebe25b7b3168186b3d2761d4f172074907",
+            "rgba": "a6742f759c86d9b529639fa6e57e90dfa213f3ac9c8288c68394d2509f960af3",
+            "title": "0b039d1087a8df825b1ae707c8a15cc59658e6e0afdf1cecfa1f4e285a60a905"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 96,
+          "feedbackMs": 6,
+          "captureMs": 83,
+          "uploadMs": 5,
+          "timing": null,
+          "toBlobMs": [
+            26
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39143,
+            "ink": [
+              172,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "3bb825069ecd45be5c2bbbaad9d8d3ebe25b7b3168186b3d2761d4f172074907",
+            "rgba": "a6742f759c86d9b529639fa6e57e90dfa213f3ac9c8288c68394d2509f960af3",
+            "title": "0b039d1087a8df825b1ae707c8a15cc59658e6e0afdf1cecfa1f4e285a60a905"
+          }
+        }
+      },
+      {
+        "revisionLabel": 27,
+        "scale": 2,
+        "cold": {
+          "status": "queued",
+          "sendMs": 106,
+          "feedbackMs": 7,
+          "captureMs": 72,
+          "uploadMs": 25,
+          "timing": null,
+          "toBlobMs": [
+            12
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102990,
+            "ink": [
+              664,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "cd3b9933dd79ec1a16284592d0c8c316f4592785b34ec8bb831151819bf89d11",
+            "rgba": "e11597ebf4d3a269afa0aa04ee050b5604c6921504b683a99774c1c8bcdb0436",
+            "title": "112ebe66ddba4911b6a8a5af4bd7c7a16b6244f22739c99b491f487ce6baad42"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 102,
+          "feedbackMs": 3,
+          "captureMs": 92,
+          "uploadMs": 5,
+          "timing": null,
+          "toBlobMs": [
+            35
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102990,
+            "ink": [
+              664,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "cd3b9933dd79ec1a16284592d0c8c316f4592785b34ec8bb831151819bf89d11",
+            "rgba": "e11597ebf4d3a269afa0aa04ee050b5604c6921504b683a99774c1c8bcdb0436",
+            "title": "112ebe66ddba4911b6a8a5af4bd7c7a16b6244f22739c99b491f487ce6baad42"
+          }
+        }
+      },
+      {
+        "revisionLabel": 28,
+        "scale": 1,
+        "cold": {
+          "status": "queued",
+          "sendMs": 109,
+          "feedbackMs": 11,
+          "captureMs": 91,
+          "uploadMs": 6,
+          "timing": null,
+          "toBlobMs": [
+            25
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39142,
+            "ink": [
+              173,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "b66e2e478d4f939ff099cb636ef117c32272b893f0aa2e1a16fc081d9315d656",
+            "rgba": "e435d586d3e4aea2323778bd0ac89068a9830e50d3cee6763f074847e4370287",
+            "title": "4a7a6f9fb6ce6e7b486cacfcb36cd15ed5c35ef9a5b35be8ba517fd06f0fb7fd"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 94,
+          "feedbackMs": 6,
+          "captureMs": 83,
+          "uploadMs": 4,
+          "timing": null,
+          "toBlobMs": [
+            25
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39142,
+            "ink": [
+              173,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "b66e2e478d4f939ff099cb636ef117c32272b893f0aa2e1a16fc081d9315d656",
+            "rgba": "e435d586d3e4aea2323778bd0ac89068a9830e50d3cee6763f074847e4370287",
+            "title": "4a7a6f9fb6ce6e7b486cacfcb36cd15ed5c35ef9a5b35be8ba517fd06f0fb7fd"
+          }
+        }
+      },
+      {
+        "revisionLabel": 29,
+        "scale": 2,
+        "cold": {
+          "status": "queued",
+          "sendMs": 115,
+          "feedbackMs": 8,
+          "captureMs": 72,
+          "uploadMs": 32,
+          "timing": null,
+          "toBlobMs": [
+            14
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 103262,
+            "ink": [
+              721,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "02cc8985699a3240578e95fabb8b3b35f853a4d662786fb5ee57204def689959",
+            "rgba": "e52941470d89b3c63ae8ce9dfbda29f467ccff76349ef25fe83541c9dff50b72",
+            "title": "6541a30c8f63f316f1030da8b2ba03d5ccbeadbbcd7a532e812b5100a14ad5bf"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 106,
+          "feedbackMs": 6,
+          "captureMs": 92,
+          "uploadMs": 6,
+          "timing": null,
+          "toBlobMs": [
+            33
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 103262,
+            "ink": [
+              721,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "02cc8985699a3240578e95fabb8b3b35f853a4d662786fb5ee57204def689959",
+            "rgba": "e52941470d89b3c63ae8ce9dfbda29f467ccff76349ef25fe83541c9dff50b72",
+            "title": "6541a30c8f63f316f1030da8b2ba03d5ccbeadbbcd7a532e812b5100a14ad5bf"
+          }
+        }
+      },
+      {
+        "revisionLabel": 30,
+        "scale": 1,
+        "cold": {
+          "status": "queued",
+          "sendMs": 99,
+          "feedbackMs": 9,
+          "captureMs": 84,
+          "uploadMs": 5,
+          "timing": null,
+          "toBlobMs": [
+            25
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39090,
+            "ink": [
+              162,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "0a0a7ac34100f389070007d03562cd286a8cb8f1901b313a1a934ee9a27f9992",
+            "rgba": "759d14d30868f04e6fceb7338efafb3bb56225c6abea2291ab2664bff1c6ba75",
+            "title": "afdb2ba2e7bc0f4a547507f6654ee3f856d1bd134a18eaedb47e93f0074e23c8"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 162,
+          "feedbackMs": 12,
+          "captureMs": 143,
+          "uploadMs": 4,
+          "timing": null,
+          "toBlobMs": [
+            25
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 720,
+            "height": 496,
+            "bytes": 39090,
+            "ink": [
+              162,
+              153,
+              167,
+              165,
+              163
+            ],
+            "png": "0a0a7ac34100f389070007d03562cd286a8cb8f1901b313a1a934ee9a27f9992",
+            "rgba": "759d14d30868f04e6fceb7338efafb3bb56225c6abea2291ab2664bff1c6ba75",
+            "title": "afdb2ba2e7bc0f4a547507f6654ee3f856d1bd134a18eaedb47e93f0074e23c8"
+          }
+        }
+      },
+      {
+        "revisionLabel": 31,
+        "scale": 2,
+        "cold": {
+          "status": "queued",
+          "sendMs": 107,
+          "feedbackMs": 8,
+          "captureMs": 71,
+          "uploadMs": 27,
+          "timing": null,
+          "toBlobMs": [
+            12
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102928,
+            "ink": [
+              631,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "6d13ee2e41afa3860ceefaebbf2ac1eb0001714e80c1c54f70f277107f140217",
+            "rgba": "35040ac299ab25aec4d421302f871c8623329d3b42b14a389bcd64fb49074302",
+            "title": "0bc30a64e65245fe9d6a928cc90b71b8588e94f9d7e4196de91b7bb295c43f8b"
+          }
+        },
+        "repeat": {
+          "status": "queued",
+          "sendMs": 103,
+          "feedbackMs": 5,
+          "captureMs": 88,
+          "uploadMs": 7,
+          "timing": null,
+          "toBlobMs": [
+            32
+          ],
+          "uploads": 1,
+          "attachments": 1,
+          "source": "selection",
+          "image": {
+            "width": 1440,
+            "height": 992,
+            "bytes": 102928,
+            "ink": [
+              631,
+              572,
+              636,
+              622,
+              635
+            ],
+            "png": "6d13ee2e41afa3860ceefaebbf2ac1eb0001714e80c1c54f70f277107f140217",
+            "rgba": "35040ac299ab25aec4d421302f871c8623329d3b42b14a389bcd64fb49074302",
+            "title": "0bc30a64e65245fe9d6a928cc90b71b8588e94f9d7e4196de91b7bb295c43f8b"
+          }
+        }
+      }
+    ],
+    "canonical": [
+      {
+        "scale": 1,
+        "status": "queued",
+        "sendMs": 593,
+        "feedbackMs": 10,
+        "captureMs": 570,
+        "uploadMs": 12,
+        "timing": null,
+        "toBlobMs": [
+          26
+        ],
+        "uploads": 1,
+        "attachments": 1,
+        "source": "selection",
+        "image": {
+          "width": 720,
+          "height": 496,
+          "bytes": 40174,
+          "ink": [
+            153,
+            138,
+            151,
+            147,
+            147
+          ],
+          "png": "312ab9f02582af3a296203bde423e385ab85b91834f40e7844730f30b0e13533",
+          "rgba": "e8276bbaa81659d062c2d45498fb92fef6d9d42643fefb3728552e32efbdce94",
+          "title": "e1595b93093d57ad9f30de6058853ec625577b5d13e65423abfe257663469931",
+          "diff": {
+            "changedChannels": 52068,
+            "max": 183,
+            "mean": 1.739516129032258
+          }
+        }
+      },
+      {
+        "scale": 2,
+        "status": "queued",
+        "sendMs": 563,
+        "feedbackMs": 4,
+        "captureMs": 529,
+        "uploadMs": 29,
+        "timing": null,
+        "toBlobMs": [
+          14
+        ],
+        "uploads": 1,
+        "attachments": 1,
+        "source": "selection",
+        "image": {
+          "width": 1440,
+          "height": 992,
+          "bytes": 102738,
+          "ink": [
+            694,
+            607,
+            653,
+            640,
+            645
+          ],
+          "png": "e123101f1e271f18070f0876d7f627b3d0eeb8c453e3182538ca76beaca14d28",
+          "rgba": "c1cfca058c1771d795f83e91dd98fdbc3be72db387c3c2a727c5d28c8a97916b",
+          "title": "914b3905ad35859f6ab151d211f5d9ed3208243801d066a58bcfd736412f5d14",
+          "diff": {
+            "changedChannels": 113091,
+            "max": 161,
+            "mean": 0.6868258568548387
+          }
+        }
+      }
+    ],
+    "off": [
+      {
+        "status": "queued",
+        "sendMs": 0,
+        "feedbackMs": null,
+        "captureMs": null,
+        "uploadMs": null,
+        "timing": null,
+        "toBlobMs": [],
+        "uploads": 0,
+        "attachments": 0
+      },
+      {
+        "status": "queued",
+        "sendMs": 0,
+        "feedbackMs": null,
+        "captureMs": null,
+        "uploadMs": null,
+        "timing": null,
+        "toBlobMs": [],
+        "uploads": 0,
+        "attachments": 0
+      },
+      {
+        "status": "queued",
+        "sendMs": 0,
+        "feedbackMs": null,
+        "captureMs": null,
+        "uploadMs": null,
+        "timing": null,
+        "toBlobMs": [],
+        "uploads": 0,
+        "attachments": 0
+      },
+      {
+        "status": "queued",
+        "sendMs": 0,
+        "feedbackMs": null,
+        "captureMs": null,
+        "uploadMs": null,
+        "timing": null,
+        "toBlobMs": [],
+        "uploads": 0,
+        "attachments": 0
+      },
+      {
+        "status": "queued",
+        "sendMs": 1,
+        "feedbackMs": null,
+        "captureMs": null,
+        "uploadMs": null,
+        "timing": null,
+        "toBlobMs": [],
+        "uploads": 0,
+        "attachments": 0
+      },
+      {
+        "status": "queued",
+        "sendMs": 0,
+        "feedbackMs": null,
+        "captureMs": null,
+        "uploadMs": null,
+        "timing": null,
+        "toBlobMs": [],
+        "uploads": 0,
+        "attachments": 0
+      }
+    ],
+    "cancel": {
+      "status": "cancelled",
+      "feedbackMs": 7,
+      "captureMs": 82,
+      "uploadMs": 133,
+      "timing": null,
+      "toBlobMs": [
+        15
+      ],
+      "uploads": 1
+    }
+  }
+}

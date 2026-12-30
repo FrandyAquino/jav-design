@@ -1,8 +1,11 @@
+import { panelField } from "../../ui/panelControls.ts";
+import { DialogClose } from "../../ui/DialogClose.tsx";
+import { FileField } from "../../ui/FileField.tsx";
 import { useEffect, useRef, useState } from "react";
 import { PLUGIN_LIMITS, PluginSchema, type PluginInfo, type PluginPermission } from "../../../core/plugins/plugin.ts";
 import { pluginList, pluginRequest, type PluginRequest } from "../../services/pluginsClient.ts";
 import { useEditor } from "../../state/store.ts";
-const field = "w-full rounded-md border border-line bg-field px-3 py-2 text-sm";
+const field = `${panelField} w-full`;
 const button = "rounded-md border border-line px-3 py-2 text-sm disabled:opacity-40";
 const labels: Record<PluginPermission, string> = { "document:read": "Leer el diseño (sin datos privados)", "design:write": "Modificar el diseño" };
 export function PluginsPanel({ docId, close, request }: { docId: string; close: () => void; request: PluginRequest }) {
@@ -42,10 +45,10 @@ export function PluginsPanel({ docId, close, request }: { docId: string; close: 
       e.stopPropagation(); if (e.key === "Escape" && !busy) close();
       if (e.key === "Tab" && dialog.current) { const controls = [...dialog.current.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),select:not(:disabled)')]; const index = controls.indexOf(document.activeElement as HTMLElement); if (controls.length && ((e.shiftKey && index <= 0) || (!e.shiftKey && index === controls.length - 1))) { e.preventDefault(); controls[e.shiftKey ? controls.length - 1 : 0]?.focus(); } }
     }}>
-      <div className="flex items-center justify-between border-b border-line px-5 py-3"><h2 id="plugins-title" className="font-semibold">Plugins</h2><button type="button" disabled={busy} onClick={close} className={button}>Cerrar</button></div>
+      <div className="flex items-center justify-between border-b border-line px-5 py-3"><h2 id="plugins-title" className="font-semibold">Plugins</h2><DialogClose label="Cerrar plugins" disabled={busy} onClose={close} /></div>
       <div className="space-y-4 overflow-y-auto p-5">
         <p className="text-sm text-muted">Instala un archivo de plugin Jav. Se ejecuta aislado, sin red ni acceso a tus archivos. Los permisos se aprueban para cada ejecución.</p>
-        <label className="block text-sm">Instalar plugin (.json)<input className={`${field} mt-1`} type="file" accept=".json,application/json" disabled={busy || !connected} onChange={e => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ""; void install(file); }} /></label>
+        <FileField label="Instalar plugin (.json)" accept=".json,application/json" disabled={busy || !connected} onFile={file => void install(file)} />
         {items.length ? <label className="block text-sm">Plugin<select className={`${field} mt-1`} value={selected} disabled={busy} onChange={e => setSelected(e.target.value)}><option value="">Elige un plugin</option>{items.map(p => <option value={p.id} key={p.id}>{p.name}</option>)}</select></label> : <p className="text-sm text-muted">No hay plugins instalados.</p>}
         {plugin ? <>
           <p className="break-all text-xs text-muted">API {plugin.apiVersion} · SHA-256 {plugin.hash}</p>

@@ -66,13 +66,13 @@ test("⌘' / Ctrl+' alterna el ajuste a píxeles (también en español); sin mod
   assert.ok(repeatsOnce("editor.togglePixelSnap"));
 });
 
-test("⇧R alterna reglas; R sola es Rectángulo y ⇧⌘R es del navegador", () => {
+test("⇧R alterna reglas; R sola es Rectángulo y ⇧⌘R pega para reemplazar", () => {
   assert.deepEqual(fires(us("KeyR", { shift: true })), ["editor.toggleRulers"]);
   assert.deepEqual(fires(us("KeyR")), ["tool.rect"]);
-  assert.deepEqual(fires(us("KeyR", { shift: true, meta: true })), []);
+  assert.deepEqual(fires(us("KeyR", { shift: true, meta: true })), ["editor.pasteReplace"]);
 });
 
-test("zoom por teclado (#50): ⌘0/Ctrl+0 y ⇧0 al 100 %, ⇧1 encuadra, ⇧2 la selección; 0 suelto y ⌥⌘0 nada", () => {
+test("zoom por teclado (#50): ⌘0/Ctrl+0 y ⇧0 al 100 %, ⇧1 encuadra, ⇧2 la selección; 0 suelto es opacidad y ⌥⌘0 nada", () => {
   assert.deepEqual(fires(us("Digit0", { meta: true })), ["editor.zoom100"]);
   assert.deepEqual(fires(us("Digit0", { ctrl: true }, "windows"), "windows"), ["editor.zoom100"]);
   assert.deepEqual(fires(raw({ key: "=", code: "Digit0", keyCode: 48, shiftKey: true }), "windows"), ["editor.zoom100"], "⇧0 por código");
@@ -80,7 +80,7 @@ test("zoom por teclado (#50): ⌘0/Ctrl+0 y ⇧0 al 100 %, ⇧1 encuadra, ⇧2 l
   assert.deepEqual(fires(us("Digit2", { shift: true })), ["editor.zoomSelection"]);
   assert.deepEqual(fires(us("Equal", { meta: true })), ["editor.zoomIn"]);
   assert.deepEqual(fires(us("Minus", { ctrl: true }, "windows"), "windows"), ["editor.zoomOut"]);
-  assert.deepEqual(fires(us("Digit0")), []);
+  assert.deepEqual(fires(us("Digit0")), ["editor.opacity"]);
   assert.deepEqual(fires(us("Digit0", { meta: true, alt: true })), []);
   assert.ok(!repeatsOnce("editor.zoomIn") && !repeatsOnce("editor.zoomOut"), "el zoom repite con la tecla mantenida");
 });
@@ -150,8 +150,8 @@ test("frente/fondo en Windows (decisión del dueño): Ctrl+Mayús+] y Ctrl+Mayú
   assert.deepEqual(fires(raw({ key: "]", code: "BracketRight", ctrlKey: true, altKey: true }), "windows"), [], "Ctrl+Alt+] ya no es «Traer al frente» en Windows");
   // Ctrl+] sigue siendo «Subir una capa» y ya no acepta Mayús de más (el alias accidental que chocaría con el frente).
   // En español esa tecla escribe «+»: el emparejador reconoce también «Acercar» (⌘+), pero TanStack elige la
-  // coincidencia física (puntuación 2·3+1 frente a 2·3) y solo se ejecuta «Subir una capa», como el orden del manejador
-  // antiguo. `scripts/check-editor-hotkeys.ts` lo comprueba en Chrome (un lote y el zoom sin cambiar).
+  // coincidencia física (puntuación 2·3+1 frente a 2·3), así que la acción de «Subir una capa» mira lo que escribe la
+  // tecla y acerca. `scripts/check-editor-hotkeys.ts` lo comprueba en Chrome (zoom y ningún lote).
   assert.deepEqual(fires(raw({ key: "+", code: "BracketRight", ctrlKey: true }), "windows"), ["editor.forward", "editor.zoomIn"]);
   assert.deepEqual(fires(raw({ key: "`", code: "BracketLeft", ctrlKey: true }), "windows"), ["editor.backward"]);
   // Mac y Linux conservan ⌥⌘] / Ctrl+Alt+].
@@ -174,4 +174,29 @@ test("frente/fondo: lo que enseñan la ayuda, el menú y la paleta coincide con 
   assert.deepEqual(row("windows"), ["Shift+Meta+]", "Shift+Meta+["]);
   assert.deepEqual(row("mac"), ["Alt+Meta+]", "Alt+Meta+["]);
   assert.deepEqual(row("linux"), ["Alt+Meta+]", "Alt+Meta+["]);
+});
+
+test("alinear y repartir: ⌥ + letra alinea; ⌃⌥H/V reparten solo en Mac, donde ⌃⌥V no pega el estilo", () => {
+  for (const [code, id] of [["KeyA", "editor.alignLeft"], ["KeyH", "editor.alignHCenter"], ["KeyD", "editor.alignRight"], ["KeyW", "editor.alignTop"], ["KeyV", "editor.alignVCenter"], ["KeyS", "editor.alignBottom"]] as const) {
+    assert.deepEqual(fires(us(code, { alt: true })), [id]);
+    assert.deepEqual(fires(us(code, { alt: true }), "mac", "interact"), []);
+  }
+  assert.deepEqual(fires(us("KeyH", { ctrl: true, alt: true })), ["editor.distributeH"]);
+  assert.deepEqual(fires(us("KeyV", { ctrl: true, alt: true })), ["editor.distributeV"]);
+  assert.deepEqual(fires(us("KeyV", { meta: true, alt: true })), ["editor.pasteStyle"]);
+  assert.deepEqual(fires(us("KeyV", { ctrl: true, alt: true }, "windows"), "windows"), ["editor.pasteStyle"]);
+  assert.deepEqual(fires(us("KeyH", { ctrl: true, alt: true }, "windows"), "windows"), []);
+});
+
+test("documentos y vista: ⌃Tab, ⇧⌘T y ⇧⌘\\ valen también en Interactuar; Tab, ⇧I y C solo editando", () => {
+  for (const tool of ["select", "interact"]) {
+    assert.deepEqual(fires(us("Tab", { ctrl: true }), "mac", tool), ["editor.previousDocument"]);
+    assert.deepEqual(fires(us("KeyT", { meta: true, shift: true }), "mac", tool), ["editor.reopenDocument"]);
+    assert.deepEqual(fires(us("Backslash", { meta: true, shift: true }), "mac", tool), ["editor.toggleChatWide"]);
+  }
+  for (const [e, id] of [[us("Tab"), "editor.nextSibling"], [us("Tab", { shift: true }), "editor.prevSibling"], [us("KeyI", { shift: true }), "editor.toggleLive"], [us("KeyC"), "editor.eyedropper"], [us("Enter", { shift: true }), "editor.selectContainer"]] as const) {
+    assert.deepEqual(fires(e), [id]);
+    assert.deepEqual(fires(e, "mac", "interact"), []);
+  }
+  assert.equal(keyboardCommand("editor.previousDocument").typing, "allow");
 });

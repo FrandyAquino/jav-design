@@ -4,6 +4,7 @@ import type { ChatThread } from "../../core/agents/chat.ts";
 import type { GroupRecoveryAction } from "../../core/editorProtocol.ts";
 import { newGroupId, type LaunchSpec, type ThreadGroup } from "../../core/agents/group.ts";
 import { parseDirections, parsePlan, parseReview, PLAN_ATTEMPTS, type Direction, type OrchestraPlan } from "../../core/agents/orchestra.ts";
+import { seedBlock, seedsFor, type SeedMemory } from "../../core/agents/artDirection.ts";
 import type { JudgeLink } from "../../core/agents/variants.ts";
 import { locate } from "../../core/model/tree.ts";
 import type { DocStore } from "../storage/documents.ts";
@@ -73,6 +74,10 @@ export interface OrchestraDeps {
   checkRoom(n: number): void;
   /** Quita contenedores reservados que se quedaron sin agente (una a una cortada). */
   dropZones(docId: string, zoneIds: readonly string[], hashes: Record<string, string>): Promise<void>;
+  /** Terminado «un solo diseño»: quita los huecos de reserva y deja cada parte con su nombre. */
+  settle?(docId: string, parts: readonly { id: string; label: string }[]): Promise<void>;
+  /** Direcciones de arte sorteadas (sin ella, el coordinador parte de cero). */
+  seeds?: SeedMemory;
   /** Una a una terminó (o se cortó): el juez automático vuelve a mirar. */
   sequenceEnded(groupId: string): void;
 }
@@ -103,7 +108,7 @@ const errText = (err: unknown) => (err instanceof Error ? err.message : String(e
 /** Lo pendiente se canceló («Detener todos») mientras esperaba en la cola: no es un error que enseñar. */
 const CANCELLED = "orquestación cancelada";
 /** Estados con los que el orquestador ya no tiene nada pendiente (los de `LEAD_STATUS`). */
-const LEAD_FINAL = [/^Trabajo terminado/, /^Detenido/, /^Tiempo agotado/, /^No se pudo/, /^Orquestación (detenida|interrumpida)/, /^Direcciones listas/, /^No se pudieron leer las direcciones/];
+const LEAD_FINAL = [/^Trabajo terminado/, /^Detenido/, /^Tiempo agotado/, /^No se pudo/, /^(Orquestación|Reparto) (detenid|interrumpid)[ao]/, /^Direcciones listas/, /^No se pudieron leer las direcciones/];
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 export function createOrchestra(deps: OrchestraDeps): Orchestra {
@@ -216,7 +221,7 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
     persist();
     await deps.enqueue(() => {
       if (!alive(st)) throw new Error(CANCELLED);
-      return deps.launch(raw, st.origin, st.options, { groupId: st.groupId, extras });
+      return deps.launch(raw, st.origin, st.options, { groupId: st.groupId, extras, plan });
     });
     st.launched = true;
     delete st.effect;
@@ -251,12 +256,33 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
     finish(st);
   }
 
+  /** Trabajo terminado. El retoque final de los contenedores es un extra: si falla, el diseño ya está. */
+  function complete(st: LeadState) {
+    const list = members(st.groupId);
+    if (st.spec.target?.kind === "design" && list.length && deps.settle) {
+      void deps.enqueue(() => deps.settle!(list[0]!.group!.docId, list.map((t) => ({ id: t.group!.zoneId, label: t.group!.part ?? "" }))))
+        .catch((err) => console.error("[jav] no se pudieron ajustar los contenedores del diseño:", errText(err)));
+    }
+    finish(st, LEAD_STATUS.done);
+  }
+
+  /** Dirección sorteada para el coordinador: una sola para todo el reparto. */
+  const artOf = (spec: LaunchSpec): string => {
+    if (!deps.seeds) return "";
+    return seedBlock(deps.seeds.next(isRecord(spec.agents[0]?.settings) && spec.agents[0]!.settings.experiment === true ? "experiment" : "base"));
+  };
+  /** Un punto de partida por variación; en layout no hace falta (cambia la disposición, no el lenguaje). */
+  const seedLines = (spec: LaunchSpec): string[] =>
+    deps.seeds && spec.variant && spec.variant.axis !== "layout"
+      ? seedsFor(spec.agents.length, spec.variant.axis === "creative" ? "experiment" : "base", deps.seeds.next).map((s) => `${s.world.name} (${s.world.look}; ${s.type.display}; ${s.composition.text}).`)
+      : [];
+
   /** Todos los agentes de Repartir terminaron: reintento de los fallidos (una vez) o revisión. */
   async function onGroupIdle(st: LeadState) {
     if (!alive(st) || !st.launched || st.sending || paused.has(st.groupId)) return;
     const list = members(st.groupId);
     if (!list.length || list.some((t) => t.status === "running")) return;
-    if (st.phase === "fixing") return finish(st, LEAD_STATUS.done);
+    if (st.phase === "fixing") return complete(st);
     if (st.phase !== "work") return;
     const failed = list.filter((t) => runState(t) === "error" && !st.retried.has(t.id));
     // Marcados antes de esperar: un evento de en medio no los reintenta dos veces.
@@ -269,7 +295,7 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
       for (const t of failed) {
         if (!alive(st)) return;
         const why = t.items.findLast((i) => i.kind === "error")?.text ?? "";
-        const ok = await submitTo(t, `El orquestador te pide reintentar tu parte: el turno anterior falló («${why.slice(0, 300)}»). Retoma desde lo que ya está en tu contenedor.`).then(() => true, () => false);
+        const ok = await submitTo(t, `El coordinador te pide reintentar tu parte: el turno anterior falló («${why.slice(0, 300)}»). Retoma desde lo que ya está en tu contenedor.`).then(() => true, () => false);
         if (ok) started++;
       }
     } finally {
@@ -281,6 +307,8 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
     if (started) return;
     if (!alive(st)) return;
     if (list.every((t) => runState(t) === "stopped")) return finish(st, LEAD_STATUS.stopped);
+    // La revisión final cuesta otro turno del coordinador y otro de cada corregido: solo si la persona la pidió.
+    if (!(st.spec.review && st.spec.review > 0)) return complete(st);
     st.phase = "review";
     const reviewMembers = members(st.groupId).map((t) => ({
       name: t.agentName ?? "",
@@ -296,7 +324,7 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
   async function afterReview(st: LeadState, text: string) {
     const list = members(st.groupId);
     const fixes = parseReview(text, list.map((t) => t.agentName ?? "").filter(Boolean));
-    if (!fixes.length) return finish(st, LEAD_STATUS.done);
+    if (!fixes.length) return complete(st);
     st.phase = "fixing";
     let sent = 0;
     const failed: string[] = [];
@@ -310,7 +338,7 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
         if (!t || t.status === "running") continue;
         try {
           // Texto de otro modelo que leyó el documento: va delimitado, como dato.
-          await submitTo(t, `Corrección del orquestador: «${f.message}»`);
+          await submitTo(t, `Corrección del coordinador: «${f.message}»`);
           sent++;
         } catch (err) {
           // Un agente que ya no puede trabajar (tope, conversación borrada) no bloquea a los demás.
@@ -324,7 +352,7 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
     }
     note(st, LEAD_STATUS.fixes(sent));
     if (failed.length) note(st, LEAD_STATUS.fixFailed(failed.join("; ")));
-    if (!sent || !members(st.groupId).some((t) => t.status === "running")) finish(st, LEAD_STATUS.done);
+    if (!sent || !members(st.groupId).some((t) => t.status === "running")) complete(st);
   }
 
   /** Mensaje del orquestador a un agente en su propia sesión (conserva su zona y reglas de grupo). */
@@ -428,7 +456,7 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
       lead = runner.createRecoveryMarker({ groupId, origin: st.origin, provider: first.provider, settings: first.settings, task: st.spec.task || "Recuperación de variaciones" });
       st.cancelOnly = true;
     }
-    if (st.cancelOnly) uncertain(groupId, "No se confirmó el inicio del orquestador. Solo se puede cancelar lo pendiente.");
+    if (st.cancelOnly) uncertain(groupId, "No se confirmó el inicio del coordinador. Solo se puede cancelar lo pendiente.");
     st.leadId = lead.id;
     if (st.effect === "launch" && members(groupId).length !== (st.plan?.parts.length ?? st.spec.agents.length))
       uncertain(groupId, "Reserva o lanzamiento de resultado desconocido. Conserva lo hecho y cancela lo pendiente; no se repetirá el lote.");
@@ -492,8 +520,8 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
         const v = st.spec.variant;
         if (v && !locate(doc, v.sourceId)) throw new Error("La selección original ya no existe");
         const prompt = st.phase === "directions" && v
-          ? directorBrief({ sourceId: v.sourceId, sourceName: sourceNameOf(locate(doc, v.sourceId)!.node), axis: v.axis, n: st.spec.agents.length, task: st.spec.task, sequential: !!v.sequential })
-          : planBrief({ task: st.spec.task, agents: st.spec.agents.length, target: st.spec.target ?? { kind: "screens", preset: "desktop" } });
+          ? directorBrief({ sourceId: v.sourceId, sourceName: sourceNameOf(locate(doc, v.sourceId)!.node), axis: v.axis, n: st.spec.agents.length, task: st.spec.task, sequential: !!v.sequential, seeds: seedLines(st.spec) })
+          : planBrief({ task: st.spec.task, agents: st.spec.agents.length, target: st.spec.target ?? { kind: "screens", preset: "desktop" }, art: artOf(st.spec) });
         await leadTurn(st, prompt, st.phase === "directions" ? LEAD_VISIBLE.directions : LEAD_VISIBLE.plan);
       }
     } catch (err) {
@@ -538,14 +566,14 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
         const doc = await deps.store.get(docId);
         const found = locate(doc, variants.sourceId);
         if (!found) throw new Error("La selección ya no existe");
-        prompt = directorBrief({ sourceId: variants.sourceId, sourceName: sourceNameOf(found.node), axis: variants.axis, n: spec.agents.length, task: spec.task, sequential: !!variants.sequential });
+        prompt = directorBrief({ sourceId: variants.sourceId, sourceName: sourceNameOf(found.node), axis: variants.axis, n: spec.agents.length, task: spec.task, sequential: !!variants.sequential, seeds: seedLines(spec) });
       } else {
-        prompt = planBrief({ task: spec.task, agents: spec.agents.length, target: spec.target ?? { kind: "screens", preset: "desktop" } });
+        prompt = planBrief({ task: spec.task, agents: spec.agents.length, target: spec.target ?? { kind: "screens", preset: "desktop" }, art: artOf(spec) });
       }
       const all = [...runner.threads.values()];
       const groupId = newGroupId(deps.now(), [...all.map((t) => t.group?.id ?? t.judge?.groupId ?? ""), ...leads.keys()].filter(Boolean));
       const [name] = runner.reserveNames(1, undefined);
-      if (!name) throw new Error("no hay nombres libres para el orquestador");
+      if (!name) throw new Error("no hay nombres libres para el coordinador");
       const visible = spec.task.trim() || (variants ? LEAD_VISIBLE.directions : LEAD_VISIBLE.plan);
       const st: LeadState = {
         groupId,
@@ -566,7 +594,7 @@ export function createOrchestra(deps: OrchestraDeps): Orchestra {
       try { persist(); } catch (err) { leads.delete(groupId); runner.releaseNames([name]); throw err; }
       let thread: ChatThread;
       try {
-        thread = await runner.sendJudge({ provider: lead0.provider, settings: lead0.settings, prompt: visible }, { groupId, origin, lead: true }, name, prompt);
+        thread = await runner.sendJudge({ provider: lead0.provider, settings: lead0.settings, prompt: visible, ...(spec.withSelection !== undefined ? { withSelection: spec.withSelection } : {}) }, { groupId, origin, lead: true }, name, prompt);
       } catch (err) {
         leads.delete(groupId);
         persistConfirmed();

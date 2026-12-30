@@ -84,6 +84,15 @@ export const INSTANCE_PROPS: (keyof NodeProps)[] = [
   "semantic", "alt",
 ];
 
+/** Aspecto que una instancia puede cambiar en su propia raíz: lo que quita «Restablecer cambios» además de sus overrides. */
+export const INSTANCE_LOOK = ["opacity", "fill", "stroke", "radius", "shadow", "blendMode", "blur", "backdropBlur", "clip", "overflow", "layout", "gap", "padding", "align", "justify", "wrap"] as const satisfies readonly (keyof NodeProps)[];
+
+/** ¿La instancia cambia algo de su componente, sin contar su sitio y su tamaño? */
+export function instanceChanged(node: JavNode): boolean {
+  const has = (v: unknown) => !!v && typeof v === "object" && Object.keys(v).length > 0;
+  return has(node.overrides) || has(node.propValues) || INSTANCE_LOOK.some((key) => node[key] !== undefined);
+}
+
 /** Props de la raíz del componente que describen su sitio en *su* padre: la instancia no las hereda. */
 const NOT_INHERITED: (keyof NodeProps)[] = ["absolute", "constraintX", "constraintY"];
 
@@ -123,6 +132,14 @@ export interface ExpansionOptions {
 function inertInstance(n: JavNode): JavNode {
   const { ref: _ref, overrides: _overrides, children: _children, ...rest } = n;
   return { ...rest, type: "frame" };
+}
+
+/** Sitio, tamaño y giro con los que se ve una capa: una instancia toma de su componente lo que no tiene propio. */
+export function placedGeometry(doc: JavDocument, node: JavNode, component: (id: string) => JavNode | undefined = (id) => locate(doc, id)?.node): Pick<JavNode, "x" | "y" | "width" | "height" | "rotation"> {
+  if (node.type !== "instance" || !node.ref) return node;
+  const whole = node.x !== undefined && node.y !== undefined && node.width !== undefined && node.height !== undefined;
+  const { x, y, width, height, rotation } = (whole ? null : expandInstance(doc, node, 0, { component })) ?? node;
+  return { x, y, width, height, rotation: rotation ?? component(node.ref)?.rotation };
 }
 
 /**

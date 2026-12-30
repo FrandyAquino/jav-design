@@ -1,0 +1,77 @@
+{
+  "mode": "minimap",
+  "dpr": 1,
+  "errors": [],
+  "blocked": [],
+  "webkit": "27.2",
+  "first": {
+    "visible": true,
+    "roots": 5000,
+    "kind": "canvas",
+    "width": 180,
+    "height": 95,
+    "css": [
+      180,
+      95
+    ],
+    "ink": 17100,
+    "color": "#3c3e47",
+    "draws": 5000
+  },
+  "navigation": {
+    "pre": {
+      "x": 8230.1279296875,
+      "y": -946.813720703125,
+      "zoom": 2.225541,
+      "width": 778,
+      "height": 832
+    },
+    "post": {
+      "x": 6492.9853515625,
+      "y": -60119.18359375,
+      "zoom": 2.225541,
+      "width": 778,
+      "height": 832
+    },
+    "click": {
+      "x": 914,
+      "y": 816
+    },
+    "error": 0.000506035525617443
+  },
+  "other": {
+    "visible": true,
+    "roots": 5000,
+    "kind": "canvas",
+    "width": 180,
+    "height": 95,
+    "css": [
+      180,
+      95
+    ],
+    "ink": 17100,
+    "color": "#c4c5cb",
+    "draws": 10000
+  },
+  "edited": {
+    "visible": true,
+    "roots": 5000,
+    "kind": "canvas",
+    "width": 180,
+    "height": 95,
+    "css": [
+      180,
+      95
+    ],
+    "ink": 7319,
+    "color": "#c4c5cb",
+    "draws": 15000
+  },
+  "result": {
+    "fallback": {
+      "visible": true,
+      "roots": 5000,
+      "kind": "svg"
+    }
+  }
+}

@@ -210,14 +210,14 @@ test("parseLaunchSpec variantes: número de agentes, origen, destino y encargo",
   assert.throws(() => parseLaunchSpec({ ...variantsBase, task: 42 }), /Escribe el encargo/);
   assert.throws(() => parseLaunchSpec({ ...variantsBase, task: "x".repeat(20_001) }), /demasiado largo/);
 
-  // Encargo vacío permitido; judge por defecto true; eje por defecto layout; sin destino.
+  // Encargo vacío permitido; judge por defecto false (la comparación se pide); eje por defecto layout; sin destino.
   const spec = parseLaunchSpec(variantsBase);
   assert.equal("target" in spec, false);
   assert.deepEqual(spec, {
     mode: "variants",
     task: "",
     agents: [{ provider: "claude" }, { provider: "codex" }],
-    variant: { sourceId: "h1", axis: "layout", judge: true },
+    variant: { sourceId: "h1", axis: "layout", judge: false },
   });
   assert.equal(parseLaunchSpec({ ...variantsBase, task: "   " }).task, "");
   assert.equal(parseLaunchSpec({ ...variantsBase, task: null }).task, "");

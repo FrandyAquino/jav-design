@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { locate } from "../../../core/model/tree.ts";
 import { pageRoots } from "../../lib/doc.ts";
 import { useEditor } from "../../state/store.ts";
@@ -6,12 +6,13 @@ import { Hash, Type } from "lucide-react";
 import { countLayers } from "./layerWindow.ts";
 import styles from "./LayersTree.module.css";
 import { useDeferredSelection } from "../../state/deferredSelection.ts";
-import { filterLayers } from "./layerFilter.ts";
+import { revealLayer } from "../../state/actions.ts";
+import { filterLayers, nextMatch } from "./layerFilter.ts";
 import { LayerRow, type RowNav } from "./LayerRow.tsx";
 import { LayerSearch } from "./LayerSearch.tsx";
 import { firstMatchRowId, isOpen, neighborFocus, pathTo, tabbableRowId } from "./layerTreeModel.ts";
-import { resetLayerQuery, syncLayerDocument, useDnd, useLayerQuery, useTreeFocus } from "./layerTreeState.ts";
-import { flattenLayers, navAction, revealScrollTop, ROW_HEIGHT, TREE_PAD, treeHeight, windowRange } from "./layerWindow.ts";
+import { layerRange, resetLayerQuery, syncLayerDocument, useDnd, useLayerQuery, useTreeFocus } from "./layerTreeState.ts";
+import { flattenLayers, indentStep, navAction, revealScrollTop, ROW_HEIGHT, TREE_PAD, treeHeight, windowRange } from "./layerWindow.ts";
 
 const rowIn = (tree: HTMLElement | null, id: string) => tree?.querySelector<HTMLElement>(`[data-layer-id="${CSS.escape(id)}"]`) ?? null;
 
@@ -73,13 +74,21 @@ export function LayersTree() {
   }, [pageId]);
 
   const rows = useMemo(() => flattenLayers(doc, roots, open, filter), [doc, roots, open, filter]);
+  const step = useMemo(() => indentStep(rows), [rows]);
   const visible = useMemo(() => rows.map((r) => r.node.id), [rows]);
   const indexOf = useMemo(() => new Map(visible.map((id, i) => [id, i])), [visible]);
   const tabbableId = tabbableRowId(visible, focusId, selection);
+  layerRange.visible = visible;
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
   const indexRef = useRef(indexOf);
   indexRef.current = indexOf;
+
+  /** Enter / ⇧Enter en el buscador: elige la coincidencia siguiente o anterior y la lleva a la vista en el lienzo. */
+  const stepMatch = (dir: 1 | -1) => {
+    const next = nextMatch(visible, filter?.matches, useEditor.getState().selection[0], dir);
+    if (next) revealLayer(next);
+  };
 
   /** Lleva la fila `id` a la vista con el modelo (también si no está montada) y la monta en este render. */
   const revealRow = useCallback((id: string) => {
@@ -176,7 +185,7 @@ export function LayersTree() {
   const noMatches = !empty && filter?.matchCount === 0;
   return (
     <>
-      {!empty && <LayerSearch treeId={treeId} result={filter} onLeaveDown={() => focusRow(filter ? firstMatchRowId(rows) : tabbableId)} />}
+      {!empty && <LayerSearch treeId={treeId} result={filter} onStep={stepMatch} onLeaveDown={() => focusRow(filter ? firstMatchRowId(rows) : tabbableId)} />}
       <div
         ref={treeRef}
         id={treeId}
@@ -195,9 +204,9 @@ export function LayersTree() {
           });
         }}
         hidden={empty || noMatches}
-        className="@container min-h-0 flex-1 overflow-y-auto outline-none"
+        className="@container min-h-0 flex-1 overflow-x-hidden overflow-y-auto outline-none"
       >
-        <div role="none" className="relative" style={{ height: treeHeight(rows.length) }}>
+        <div role="none" className="relative" style={{ height: treeHeight(rows.length), "--layer-step": step } as CSSProperties}>
           {mounted.map((i) => {
             const r = rows[i]!;
             return <LayerRow key={r.node.id} row={r} index={i} top={TREE_PAD + i * ROW_HEIGHT} tabbable={r.node.id === tabbableId} filter={filter} onNav={onNav} />;

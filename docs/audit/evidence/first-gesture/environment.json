@@ -1,0 +1,254 @@
+[
+  {
+    "utc": "19:26:50",
+    "run": "new1",
+    "artifact": "newStress.json",
+    "idlePercent": 0,
+    "lowPowerMode": 0
+  },
+  {
+    "utc": "19:27:11",
+    "run": "new1",
+    "artifact": "newStress.json",
+    "idlePercent": null,
+    "lowPowerMode": 0
+  },
+  {
+    "utc": "19:27:49",
+    "run": "old1",
+    "artifact": "oldStress.json",
+    "idlePercent": 0,
+    "lowPowerMode": 0
+  },
+  {
+    "utc": "19:28:09",
+    "run": "old1",
+    "artifact": "oldStress.json",
+    "idlePercent": null,
+    "lowPowerMode": 0
+  },
+  {
+    "utc": "19:29:09",
+    "run": "old2",
+    "artifact": "old1.json",
+    "idlePercent": 79,
+    "lowPowerMode": 0
+  },
+  {
+    "utc": "19:29:19",
+    "run": "old2",
+    "artifact": "old1.json",
+    "idlePercent": null,
+    "lowPowerMode": 0
+  },
+  {
+    "utc": "19:29:20",
+    "run": "new2",
+    "artifact": "new1.json",
+    "idlePercent": 79,
+    "lowPowerMode": 0
+  },
+  {
+    "utc": "19:29:30",
+    "run": "new2",
+    "artifact": "new1.json",
+    "idlePercent": null,
+    "lowPowerMode": 0
+  },
+  {
+    "utc": "19:29:30",
+    "run": "new3",
+    "artifact": "new2.json",
+    "idlePercent": 83,
+    "lowPowerMode": 0
+  },
+  {
+    "utc": "19:29:40",
+    "run": "new3",
+    "artifact": "new2.json",
+    "idlePercent": null,
+    "lowPowerMode": 0
+  },
+  {
+    "utc": "19:29:40",
+    "run": "old3",
+    "artifact": "old2.json",
+    "idlePercent": 85,
+    "lowPowerMode": 0
+  },
+  {
+    "utc": "19:29:50",
+    "run": "old3",
+    "artifact": "old2.json",
+    "idlePercent": null,
+    "lowPowerMode": 0
+  },
+  {
+    "utc": "19:29:51",
+    "run": "old4",
+    "artifact": "old3.json",
+    "idlePercent": 85,
+    "lowPowerMode": 0
+  },
+  {
+    "utc": "19:30:00",
+    "run": "old4",
+    "artifact": "old3.json",
+    "idlePercent": null,
+    "lowPowerMode": 0
+  },
+  {
+    "utc": "19:30:01",
+    "run": "new4",
+    "artifact": "new3.json",
+    "idlePercent": 86,
+    "lowPowerMode": 0
+  },
+  {
+    "utc": "19:30:11",
+    "run": "new4",
+    "artifact": "new3.json",
+    "idlePercent": null,
+    "lowPowerMode": 0
+  },
+  {
+    "utc": "19:30:11",
+    "run": "probeNew",
+    "artifact": null,
+    "idlePercent": 79,
+    "lowPowerMode": 0
+  },
+  {
+    "utc": "19:30:23",
+    "run": "probeNew",
+    "artifact": null,
+    "idlePercent": null,
+    "lowPowerMode": 0
+  },
+  {
+    "utc": "19:30:23",
+    "run": "probeOld",
+    "artifact": null,
+    "idlePercent": 66,
+    "lowPowerMode": 0
+  },
+  {
+    "utc": "19:30:34",
+    "run": "probeOld",
+    "artifact": null,
+    "idlePercent": null,
+    "lowPowerMode": 0
+  },
+  {
+    "utc": "19:30:35",
+    "run": "new5",
+    "artifact": "new4.json",
+    "idlePercent": 71,
+    "lowPowerMode": 0
+  },
+  {
+    "utc": "19:30:45",
+    "run": "new5",
+    "artifact": "new4.json",
+    "idlePercent": null,
+    "lowPowerMode": 0
+  },
+  {
+    "utc": "19:30:45",
+    "run": "old5",
+    "artifact": "old4.json",
+    "idlePercent": 75,
+    "lowPowerMode": 0
+  },
+  {
+    "utc": "19:30:56",
+    "run": "old5",
+    "artifact": "old4.json",
+    "idlePercent": null,
+    "lowPowerMode": 0
+  },
+  {
+    "utc": "19:30:56",
+    "run": "norm1",
+    "artifact": null,
+    "idlePercent": 78,
+    "lowPowerMode": 0
+  },
+  {
+    "utc": "19:31:24",
+    "run": "norm1",
+    "artifact": null,
+    "idlePercent": null,
+    "lowPowerMode": 0
+  },
+  {
+    "utc": "19:31:24",
+    "run": "norm2",
+    "artifact": null,
+    "idlePercent": 79,
+    "lowPowerMode": 0
+  },
+  {
+    "utc": "19:31:52",
+    "run": "norm2",
+    "artifact": null,
+    "idlePercent": null,
+    "lowPowerMode": 0
+  },
+  {
+    "utc": "19:31:52",
+    "run": "wk2",
+    "artifact": null,
+    "idlePercent": 74,
+    "lowPowerMode": 0
+  },
+  {
+    "utc": "19:32:28",
+    "run": "wk2",
+    "artifact": null,
+    "idlePercent": null,
+    "lowPowerMode": 0
+  },
+  {
+    "utc": "19:32:29",
+    "run": "diag2",
+    "artifact": null,
+    "idlePercent": 80,
+    "lowPowerMode": 0
+  },
+  {
+    "utc": "19:32:56",
+    "run": "diag2",
+    "artifact": null,
+    "idlePercent": null,
+    "lowPowerMode": 0
+  },
+  {
+    "utc": "19:32:57",
+    "run": "off2",
+    "artifact": null,
+    "idlePercent": 76,
+    "lowPowerMode": 0
+  },
+  {
+    "utc": "19:33:25",
+    "run": "off2",
+    "artifact": null,
+    "idlePercent": null,
+    "lowPowerMode": 0
+  },
+  {
+    "utc": "19:33:25",
+    "run": "tasks2",
+    "artifact": null,
+    "idlePercent": 76,
+    "lowPowerMode": 0
+  },
+  {
+    "utc": "19:35:52",
+    "run": "tasks2",
+    "artifact": null,
+    "idlePercent": null,
+    "lowPowerMode": 0
+  }
+]

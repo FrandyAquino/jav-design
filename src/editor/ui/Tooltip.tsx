@@ -21,7 +21,7 @@ import { isMac, keepSuppressed, placeTooltip, suppressedAfterBlur, tipDescribes,
  * centrado en vertical (opciones de menú cuyo tooltip taparía a sus vecinas); si no cabe, vuelve a arriba/abajo.
  *
  * Comportamiento: 400 ms de hover; si había uno visible hace < 300 ms, el siguiente sale al instante y sin
- * animación (warm-up). Con foco de teclado (:focus-visible) sale sin esperar. Clic, cualquier tecla, scroll,
+ * animación (warm-up). Con foco de teclado (Tab o flechas) sale sin esperar; si el foco lo pone un diálogo al abrirse, no. Clic, cualquier tecla, scroll,
  * rueda o abrir un Popover lo ocultan; el mismo elemento no vuelve a mostrarlo hasta que el puntero o el foco lo
  * dejan. Esc lo cierra pero no consume la tecla: un tooltip no es una capa y Esc sigue haciendo lo suyo. Si cambia
  * `data-tip` mientras se ve, el texto se actualiza. Nunca sale sobre el contenido del lienzo (`[data-jav-id]`), ni
@@ -31,6 +31,10 @@ import { isMac, keepSuppressed, placeTooltip, suppressedAfterBlur, tipDescribes,
  */
 
 const DELAY = 400;
+/** Teclas con las que la persona recorre controles. */
+/** Margen para que el foco llegue tras la tecla (algunos componentes lo mueven en el siguiente cuadro). */
+const STEP_MS = 100;
+const STEPS: ReadonlySet<string> = new Set(["Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"]);
 
 const sideOf = (attr: string | null): Side => (attr === "bottom" || attr === "right" ? attr : "top");
 const WARM = 300;
@@ -115,6 +119,8 @@ export function TooltipLayer() {
     let shown: HTMLElement | null = null;
     let described: HTMLElement | null = null; // elemento al que la capa añadió su id en aria-describedby
     let lastHide = 0;
+    let stepTimer: ReturnType<typeof setTimeout> | undefined;
+    let stepped = false; // el foco lo mueve la persona (Tab, flechas), no un diálogo que se abre
     let timer = 0;
     let attrObserver: MutationObserver | null = null;
     let treeObserver: MutationObserver | null = null;
@@ -216,6 +222,9 @@ export function TooltipLayer() {
     const onFocusIn = (e: FocusEvent) => {
       const t = e.target as HTMLElement;
       if (!(t instanceof HTMLElement)) return;
+      // Una pulsación, un foco: el siguiente ya no es suyo.
+      const byKey = stepped;
+      stepped = false;
       if (t.matches(TYPING)) {
         // Escribir es dejar el elemento: al volver con Mayús+Tab el tooltip sale otra vez.
         suppressed = keepSuppressed(suppressed, null, true);
@@ -226,7 +235,7 @@ export function TooltipLayer() {
       // Solo cuenta si el destino es el enfocado o una etiqueta que lo envuelve (ColorInput).
       const target = el && (el === t || (el.contains(t) && !el.matches(INTERACTIVE))) ? el : null;
       if (!target) suppressed = keepSuppressed(suppressed, null);
-      if (!t.matches(":focus-visible")) return;
+      if (!t.matches(":focus-visible") || !byKey) return;
       // Dentro de un menú, recorrer con flechas no llena de tooltips: solo el motivo de una opción no disponible o un texto cortado.
       const quietMenu = t.closest('[role="menu"]') && t.getAttribute("aria-disabled") !== "true" && !truncated(t);
       if (!target || quietMenu) {
@@ -242,12 +251,19 @@ export function TooltipLayer() {
       if (via === "focus" && owner === armed) disarm();
     };
     const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Shift") {
+        stepped = STEPS.has(e.key);
+        // La marca vale para el foco que mueve esta pulsación: un foco posterior lo pone la aplicación, no la persona.
+        clearTimeout(stepTimer);
+        if (stepped) stepTimer = setTimeout(() => { stepped = false; }, STEP_MS);
+      }
       if (["Shift", "Meta", "Control", "Alt", "CapsLock"].includes(e.key)) return;
       // Cualquier tecla oculta; Esc incluido, sin consumirla (no es una capa).
       if (armed) suppressed = armed;
       hide();
     };
     const onDown = () => {
+      stepped = false;
       if (armed) suppressed = armed;
       hide();
     };
@@ -270,6 +286,7 @@ export function TooltipLayer() {
     window.addEventListener("resize", onAway);
     window.addEventListener("blur", onAway);
     return () => {
+      clearTimeout(stepTimer);
       disarm();
       hideImpl = null;
       document.removeEventListener("pointerover", onOver, true);

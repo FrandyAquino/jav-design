@@ -1,7 +1,7 @@
-import { CircleDot, Image as ImageIcon, ImagePlus, MoveDownRight, RotateCw, Square, Upload } from "lucide-react";
-import { useRef, useState, type ClipboardEvent, type DragEvent, type ReactElement } from "react";
+import { CircleDot, Grip, Image as ImageIcon, ImagePlus, MoveDownRight, RotateCw, Square, Upload, Waves } from "lucide-react";
+import { lazy, Suspense, useRef, useState, type ClipboardEvent, type DragEvent, type ReactElement } from "react";
 import { isCssGradient } from "../../../core/model/paints.ts";
-import { isSafeColor } from "../../../core/model/safe.ts";
+import { isSafeColor, typedColor } from "../../../core/model/safe.ts";
 import { paintPreviewCss } from "../../../core/render/paint.ts";
 import { resolveValue } from "../../../core/render/resolve.ts";
 import type { BlendMode, GradientPaint, ImageFit, ImagePaint, NumValue, Paint, ThemeModes } from "../../../core/model/types.ts";
@@ -9,9 +9,13 @@ import { showError } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { ColorInput, NumberInput, Segmented, SelectInput, useDraft } from "../../ui/fields.tsx";
 import { Popover } from "../../ui/Popover.tsx";
-import { GradientEditor } from "./GradientEditor.tsx";
 import { parseCssGradient } from "./gradientModel.ts";
 import { BLEND_OPTIONS, convertPaint, DEFAULT_PAINT_COLOR, FIT_OPTIONS, IMAGE_ERRORS, imageError, imageMime, PAINT_TYPE_LABELS, type PaintType } from "./paintModel.ts";
+
+/** Se descargan al abrir la primera capa de su tipo: no pesan en el arranque. */
+const GradientEditor = lazy(() => import("./GradientEditor.tsx").then((m) => ({ default: m.GradientEditor })));
+const TextureBody = lazy(() => import("./TextureBody.tsx").then((m) => ({ default: m.TextureBody })));
+const ShaderBody = lazy(() => import("./ShaderBody.tsx"));
 
 export type PaintChange = (p: Paint, opts?: { preview?: boolean }) => void;
 
@@ -20,6 +24,8 @@ const TYPE_ICONS: Record<PaintType, ReactElement> = {
   linear: <MoveDownRight size={12} aria-hidden />,
   radial: <CircleDot size={12} aria-hidden />,
   angular: <RotateCw size={12} aria-hidden />,
+  texture: <Grip size={12} aria-hidden />,
+  shader: <Waves size={12} aria-hidden />,
   image: <ImageIcon size={12} aria-hidden />,
 };
 const TYPE_OPTIONS = (Object.keys(PAINT_TYPE_LABELS) as PaintType[]).map((t) => ({ value: t, label: TYPE_ICONS[t], title: PAINT_TYPE_LABELS[t] }));
@@ -68,7 +74,7 @@ export function PaintPopover({
   otherImages?: number;
 }) {
   return (
-    <Popover role="dialog" label={`Relleno ${index + 1}`} align="left" className="w-[264px] max-w-[calc(100vw-16px)] p-0" trigger={trigger}>
+    <Popover role="dialog" label={`Relleno ${index + 1}`} align="left" className="w-[308px] max-w-[calc(100vw-16px)] p-0" trigger={trigger}>
       {() => <PaintBody key={index} paint={paint} modes={modes} onChange={onChange} otherImages={otherImages} />}
     </Popover>
   );
@@ -90,7 +96,7 @@ function PaintBody({ paint, modes, onChange, otherImages }: { paint: Paint | nul
       return;
     }
     setPendingImage(false);
-    if (!paint) return onChange({ type: t, ...(t === "solid" ? { color: DEFAULT_PAINT_COLOR } : { stops: [{ color: DEFAULT_PAINT_COLOR, position: 0 }, { color: "transparent", position: 1 }] }) } as Paint);
+    if (!paint) return onChange({ type: t, ...(t === "solid" ? { color: DEFAULT_PAINT_COLOR } : t === "texture" ? { texture: "dots" } : t === "shader" ? { shader: "mesh" } : { stops: [{ color: DEFAULT_PAINT_COLOR, position: 0 }, { color: "transparent", position: 1 }] }) } as Paint);
     const next = convertPaint(paint, t);
     if (next && next !== paint) onChange(next);
   };
@@ -124,19 +130,24 @@ function PaintBody({ paint, modes, onChange, otherImages }: { paint: Paint | nul
             allowEmpty={false}
             modes={modes}
             onCommit={(v) => {
-              const c = (v ?? "").trim();
+              const c = v ?? "";
               if (!c || c === paint.color) return;
               if (isSafeColor(c)) onChange({ ...paint, color: c });
               else showError(`«${c}» no es un color válido: usa un hex (#FF7A45), rgb() o una $variable.`);
             }}
           />
+        ) : paint?.type === "texture" ? (
+          <Suspense fallback={<div className="h-40" aria-busy="true" />}><TextureBody paint={paint} modes={modes} onChange={onChange} /></Suspense>
+        ) : paint?.type === "shader" ? (
+          <Suspense fallback={<div className="h-72" aria-busy="true" />}><ShaderBody paint={paint} onChange={onChange} /></Suspense>
         ) : paint ? (
-          <GradientEditor paint={paint as GradientPaint} modes={modes} onChange={(p, opts) => onChange(p, opts)} />
+          <Suspense fallback={<div className="h-40" aria-busy="true" />}><GradientEditor paint={paint as GradientPaint} modes={modes} onChange={(p, opts) => onChange(p, opts)} /></Suspense>
         ) : null}
         {paint && !(paint.type === "solid" && solidIsCss(doc, paint.color, modes)) && !(pendingImage && paint.type !== "image") && (
           <NumberInput
             label="Opacidad"
             title="Opacidad de la capa en %"
+            percent
             value={pct(paint.opacity)}
             onCommit={(v) => {
               const next = withOpacity(paint, v);
@@ -174,7 +185,7 @@ function CssBody({ paint, modes, onChange }: { paint: Extract<Paint, { type: "so
   const css = paint.color.startsWith("$") ? String(resolveValue(doc, paint.color, modes) ?? "") : paint.color;
   const parsed = parseCssGradient(css);
   const draft = useDraft(paint.color, (v) => {
-    const c = v.trim();
+    const c = typedColor(v);
     if (!c) return;
     if (!isSafeColor(c)) return setInvalid(true);
     setInvalid(false);

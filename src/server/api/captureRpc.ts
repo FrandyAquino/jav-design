@@ -15,7 +15,7 @@ import {
 import { CAPTURE_WARNING_CODES, CAPTURE_WARNINGS } from "../../core/web/captureCopy.ts";
 import { WEB_LIMITS, type WebNode } from "../../core/web/webTree.ts";
 import { CaptureError, captureErrorMessage, NOT_OWNER_MESSAGE, type LiveCaptureResult, type LiveCaptureSession } from "../web/captureSource.ts";
-import { WebCommitError, type RasterCommit, type WebCommit } from "./webCommit.ts";
+import { pinWebFrame, WebCommitError, type RasterCommit, type WebCommit } from "./webCommit.ts";
 import { IMPORT_WEB_RESULT_KEYS, type ImportWebResult } from "./webRpc.ts";
 
 /**
@@ -53,6 +53,10 @@ export interface CaptureTakeRequest {
   componentize?: boolean;
   /** «Como imagen»: una imagen fija de la región en vez de capas. Ausente = capas. */
   output?: CaptureOutput;
+  /** Frame web vivo: con «Como imagen», la imagen pasa a ser el relleno de este frame (un paso de deshacer). */
+  fillFrame?: string;
+  /** Dirección guardada con la que se abrió la web viva: el frame tiene que conservarla. Obligatoria con `fillFrame`. */
+  fillFrameUrl?: string;
 }
 
 /**
@@ -103,6 +107,8 @@ export interface CaptureRpcDeps {
   commit: WebCommit;
   /** «Como imagen»: `createRasterCommit(...)`. Sin él, pedir imagen falla con `convert`. */
   commitRaster?: RasterCommit;
+  /** Lector del documento: fija la dirección del frame web que recibirá la imagen. Sin él, `fillFrame` se rechaza. */
+  docOf?: Parameters<typeof pinWebFrame>[0];
   /** El `findSpace` de `createRpc`. */
   findSpace: (p: Params) => Promise<unknown>;
   /** false con `JAV_WEB_IMPORT=0` (lo lee main.ts del entorno del servidor). */
@@ -367,6 +373,9 @@ export function createCaptureRpc(deps: CaptureRpcDeps) {
     if (!session.takeImage || !commitRaster) throw new CaptureError("convert");
     const { signal } = hooks;
     const { docId, pageId } = target;
+    // Los píxeles son de la dirección que el frame tiene ahora: si otra persona la cambia durante la toma, no se guardan.
+    const fillFrameWeb = req.fillFrame ? await pinWebFrame(deps.docOf, target, req.fillFrame, req.fillFrameUrl) : undefined;
+    assertCurrent();
     const [shot, spot] = await Promise.all([
       session.takeImage(owner, { region: req.region, ...(req.operationId ? { operationId: req.operationId } : {}), ...(req.targetKey ? { targetKey: req.targetKey } : {}) }, {
         signal,
@@ -386,6 +395,7 @@ export function createCaptureRpc(deps: CaptureRpcDeps) {
         name: `${captureName(host, raster.w, raster.h)} · Imagen`,
         label: CAPTURE_WEB_LABEL,
         placement: { docId, page: pageId, x: finite(spot?.x) ? spot.x : 0, y: finite(spot?.y) ? spot.y : 0 },
+        ...(req.fillFrame ? { fillFrame: req.fillFrame, fillFrameWeb } : {}),
         agent: EDITOR_SIGNATURE,
         origin: host,
         device: "desktop",

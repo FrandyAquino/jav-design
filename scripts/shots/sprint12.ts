@@ -1,6 +1,6 @@
+import { clickHeaderAction } from "./headerActions.ts";
 import type { S8Ctx, S8State } from "./sprint8Present.ts";
 import type { Page } from "./page.ts";
-import { clickHeaderAction } from "./headerActions.ts";
 
 async function input(p: Page, selector: string, value: string) {
   await p.eval(`(()=>{const el=document.querySelector(${JSON.stringify(selector)});if(!el)throw new Error('Missing input');const proto=el.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(proto,'value').set.call(el,${JSON.stringify(value)});el.dispatchEvent(new Event('input',{bubbles:true}));})()`);

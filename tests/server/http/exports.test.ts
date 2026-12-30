@@ -26,14 +26,17 @@ beforeEach(async () => {
   await store.activate(await store.create("Prueba", "blank"));
   const rpc = createRpc(store, bridge, new AttachmentStore(dir));
   await rpc.batch({ ops: [{ op: "insert", node: { type: "frame", id: "hero", name: "Hero", width: 100, height: 80 } }] });
-  const handler = createExportHandler(rpc, store);
+  const handler = createExportHandler(rpc, store, { isAllowedOrigin: origin => origin === base });
   server = createServer((req, res) => {
-    handler(res, new URL(req.url ?? "/", "http://127.0.0.1")).catch(() => {
+    handler(req, res, new URL(req.url ?? "/", "http://127.0.0.1")).catch(() => {
       res.writeHead(500);
       res.end();
     });
   });
-  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  await new Promise<void>((r, reject) => {
+    server.once("error", reject);
+    server.listen(Number(process.env.JAV_HTTP_EXPORT_TEST_PORT ?? 0), "127.0.0.1", r);
+  });
   const address = server.address();
   base = `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
 });
@@ -44,7 +47,7 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-const get = (q: string) => fetch(`${base}/api/export?${q}`);
+const get = (q: string, headers?: Record<string, string>) => fetch(`${base}/api/export?${q}`, { headers });
 
 test('descarga React conserva avisos de fallback Code Connect como comentarios seguros',async()=>{
   const rpc=createRpc(store,bridge,new AttachmentStore(dir));
@@ -79,6 +82,33 @@ test("export: un solo destino sigue descargando", async () => {
   assert.equal((await get(`format=html&page=${encodeURIComponent(store.activePage())}`)).status, 200);
   // `node=` vacío cuenta como ausente.
   assert.equal((await get(`format=html&node=&page=${encodeURIComponent(store.activePage())}`)).status, 200);
+});
+
+test("la descarga HTML adapta un frame solo por petición explícita; el RPC conserva su salida", async () => {
+  const rpc = createRpc(store, bridge, new AttachmentStore(dir));
+  const { html } = await rpc.exportHtml({ id: "hero" }) as { html: string };
+  assert.equal(await (await get("format=html&node=hero")).text(), html);
+  assert.doesNotMatch(html, /100cqw/);
+  const fitted = await get(`format=html&node=hero&fitFrame=1&docId=${store.active}`, { "x-jav-client": "editor" });
+  assert.equal(fitted.status, 200);
+  assert.match(await fitted.text(), /atan2\(100cqw, 100px\)/);
+});
+
+test("una descarga del editor conserva docId aunque otro documento tenga la misma capa activa", async () => {
+  const original = store.active;
+  await store.activate(await store.create("Otro documento", "blank"));
+  const rpc = createRpc(store, bridge, new AttachmentStore(dir));
+  await rpc.batch({ ops: [{ op: "insert", node: { type: "frame", id: "hero", name: "Otro frame", width: 300, height: 300 } }] });
+  const html = `format=html&node=hero&fitFrame=1&docId=${original}`;
+  assert.equal((await get(html)).status, 403);
+  assert.equal((await get(html, { "x-jav-client": "editor", "sec-fetch-site": "cross-site" })).status, 403);
+  const headers = { "x-jav-client": "editor", origin: base };
+  const expected = await get(html, headers);
+  assert.equal(expected.status, 200);
+  assert.match(await expected.text(), /atan2\(100cqw, 100px\)/);
+  const react = await get(`format=react&node=hero&docId=${original}`, headers);
+  assert.match(await react.text(), /export function Hero\(/);
+  assert.ok(Number(react.headers.get("content-length")) > 0);
 });
 
 test("sitio: descarga index.html y exige la identidad explícita del documento", async () => {

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { WebSocket } from "ws";
 import type { AgentRunner } from "../../../src/server/agents/runner.ts";
 import { DOCUMENT_ERRORS, DocumentActionError, type DocumentRpc } from "../../../src/server/api/documentRpc.ts";
+import { EDITOR_ORIGIN } from "../../../src/server/api/editorOrigin.ts";
 import type { Rpc } from "../../../src/server/api/rpc.ts";
 import type { EditorHub } from "../../../src/server/editor/hub.ts";
 import { createEditorMessageHandler, type EditorMessage } from "../../../src/server/editor/messages.ts";
@@ -175,8 +176,9 @@ test("undo/redo del WS pasan por el RPC (mismo candado) con el documento visible
   await handle(ws, msg({ type: "undo", docId: "a", agent: "Nova" }));
   await handle(ws, msg({ type: "redo" }));
   assert.deepEqual(calls, [
-    { method: "undo", params: { docId: "a", agent: "Tú" } },
-    { method: "redo", params: { docId: "a", agent: "Tú" } },
+    // La marca de origen (C12) solo la pone el WS del editor: un deshacer de la persona puede recuperar un frame web.
+    { method: "undo", params: { docId: "a", agent: "Tú", [EDITOR_ORIGIN]: true } },
+    { method: "redo", params: { docId: "a", agent: "Tú", [EDITOR_ORIGIN]: true } },
   ]);
 });
 

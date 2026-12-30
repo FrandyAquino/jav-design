@@ -123,10 +123,12 @@ export interface Camera {
 
 /** Sensibilidad del zoom con la rueda: `exp(-deltaY × 0,01)` (sin invertir, rueda abajo = alejar). */
 const ZOOM_PER_PX = 0.01;
+/** Un evento cambia el zoom un 25 % como mucho: una muesca de ratón (100–120 px) lo triplicaba. El pellizco del trackpad manda pasos menores. */
+const MAX_ZOOM_PX = 22;
 
 /** Factor del zoom con la rueda; `invert` (Ajustes generales) solo cambia el signo, no la magnitud. */
 export function wheelZoomFactor(deltaY: number, invert: boolean): number {
-  return Math.exp((invert ? 1 : -1) * deltaY * ZOOM_PER_PX);
+  return Math.exp((invert ? 1 : -1) * Math.max(-MAX_ZOOM_PX, Math.min(MAX_ZOOM_PX, deltaY)) * ZOOM_PER_PX);
 }
 
 /**

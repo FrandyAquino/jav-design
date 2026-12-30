@@ -4,7 +4,7 @@ import { menuTemplate, type MenuActions } from "../../desktop/menu.ts";
 
 describe("menú de escritorio · Capturar web (spec 066 · F2-T12)", () => {
   const noop = () => {};
-  const base: MenuActions = { newDocument: noop, open: noop, importWeb: noop, revealDocuments: noop, exportReact: noop, exportHtml: noop, undo: noop, redo: noop };
+  const base: MenuActions = { newDocument: noop, open: noop, importWeb: noop, revealDocuments: noop, exportReact: noop, exportHtml: noop, undo: noop, redo: noop, closeTab: noop };
   const fileItems = (t: ReturnType<typeof menuTemplate>) => {
     const file = t.find((m) => m.label === "Archivo");
     return Array.isArray(file?.submenu) ? file.submenu : [];
@@ -36,6 +36,21 @@ describe("menú de escritorio · Capturar web (spec 066 · F2-T12)", () => {
     const entry = fileItems(menuTemplate("darwin", false, { ...base, importWeb: () => void imports++ })).find((i) => i.label === "Importar web…");
     (entry?.click as (() => void) | undefined)?.();
     assert.equal(imports, 1);
+  });
+
+  it("⌘W cierra la pestaña y ⇧⌘W la ventana, en las tres plataformas y sin atajos repetidos", () => {
+    for (const platform of ["darwin", "win32", "linux"] as const) {
+      let calls = 0;
+      const items = fileItems(menuTemplate(platform, false, { ...base, closeTab: () => void calls++ }));
+      const tab = items.find((i) => i.label === "Cerrar pestaña");
+      assert.equal(tab?.accelerator, "CmdOrCtrl+W");
+      assert.equal(tab?.role, undefined);
+      (tab?.click as (() => void) | undefined)?.();
+      assert.equal(calls, 1, platform);
+      assert.equal(items.find((i) => i.role === "close")?.accelerator, "Shift+CmdOrCtrl+W");
+      const keys = items.flatMap((i) => i.accelerator ?? []);
+      assert.equal(new Set(keys).size, keys.length);
+    }
   });
 
   it("main.ts lanza el evento fijo `jav:capture-web` (cadena literal, sin preload ni IPC)", async () => {

@@ -101,6 +101,7 @@ export const anthropicAdapter: ProtocolAdapter = {
               out.push({ type: "text", text: delta.text });
             } else if (delta.type === "input_json_delta" && typeof delta.partial_json === "string") {
               json.set(index!, (json.get(index!) ?? "") + delta.partial_json);
+              out.push({ type: "args", index: index!, name: String(b.name ?? ""), json: json.get(index!)! });
             } else if (delta.type === "thinking_delta" && typeof delta.thinking === "string") {
               b.thinking = String(b.thinking ?? "") + delta.thinking;
             } else if (delta.type === "signature_delta" && typeof delta.signature === "string") {

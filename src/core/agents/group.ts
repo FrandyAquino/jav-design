@@ -97,7 +97,9 @@ export interface LaunchAgent {
   style?: string;
 }
 
-export type LaunchTarget = { kind: "screens"; preset: ScreenPreset } | { kind: "sections"; parentId: string };
+export type LaunchTarget = { kind: "screens"; preset: ScreenPreset } | { kind: "sections"; parentId: string }
+  /** Un frame raíz nuevo que contiene la parte de cada agente: todos trabajan en el mismo diseño. */
+  | { kind: "design"; preset: ScreenPreset };
 
 /** Misma forma que `AttachmentInput` del runner (core no puede importar del servidor). */
 export interface LaunchAttachment {
@@ -174,12 +176,13 @@ function cleanBy(raw: unknown, max = BY_MAX): string {
 function parseTarget(raw: unknown, mode: GroupMode): LaunchTarget {
   if (raw === undefined || raw === null) return { kind: "screens", preset: "desktop" };
   if (!isRecord(raw)) throw new Error("destino no válido: usa pantallas nuevas o secciones de un frame");
-  if (raw.kind === "screens") {
+  if (raw.kind === "screens" || raw.kind === "design") {
+    if (raw.kind === "design" && mode !== "split") throw new Error("Un solo diseño solo sirve para repartir; para comparar usa pantallas nuevas");
     const preset = raw.preset ?? "desktop";
     if (typeof preset !== "string" || !Object.hasOwn(SCREEN_PRESETS, preset)) {
       throw new Error(`tamaño de pantalla desconocido "${String(preset).slice(0, 20)}": usa desktop, tablet o mobile`);
     }
-    return { kind: "screens", preset: preset as ScreenPreset };
+    return { kind: raw.kind, preset: preset as ScreenPreset };
   }
   if (raw.kind === "sections") {
     // Repartir por secciones solo tiene sentido con una parte por agente.
@@ -187,7 +190,7 @@ function parseTarget(raw: unknown, mode: GroupMode): LaunchTarget {
     if (!isNodeIdParam(raw.parentId)) throw new Error("Para repartir por secciones elige un frame con auto layout vertical");
     return { kind: "sections", parentId: raw.parentId };
   }
-  throw new Error(`destino desconocido "${String(raw.kind).slice(0, 20)}": usa "screens" o "sections"`);
+  throw new Error(`destino desconocido "${String(raw.kind).slice(0, 20)}": usa "design", "screens" o "sections"`);
 }
 
 function parseAttachments(raw: unknown): LaunchAttachment[] | undefined {
@@ -220,7 +223,7 @@ function parseLaunchVariant(raw: unknown): NonNullable<LaunchSpec["variant"]> {
   if (typeof axis !== "string" || !AXES.includes(axis as VariantAxis)) {
     throw new Error(`eje desconocido "${String(axis).slice(0, 20)}": usa "layout", "style" o "creative"`);
   }
-  const judge = raw.judge ?? true;
+  const judge = raw.judge ?? false;
   if (typeof judge !== "boolean") throw new Error("judge no válido: usa true o false");
   const out: NonNullable<LaunchSpec["variant"]> = { sourceId: raw.sourceId, axis: axis as VariantAxis, judge };
   if (raw.auto === true) out.auto = true;
@@ -471,6 +474,8 @@ export function planContainers(input: PlanContainersInput): { ops: Op[]; ids: st
       ops.push(input.page ? { op: "insert", parent: null, page: input.page, node } : { op: "insert", parent: null, node });
       x += width + CONTAINER_GAP;
     }
+  } else if (target.kind === "design") {
+    throw new Error("planContainers: un solo diseño usa planDesignContainers");
   } else {
     const parent = input.parent;
     if (!parent || parent.id !== target.parentId || parent.type !== "frame" || parent.layout !== "vertical") {

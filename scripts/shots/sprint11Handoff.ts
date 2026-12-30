@@ -1,5 +1,6 @@
 import type { S8Ctx, S8State } from './sprint8Present.ts';
 import type { Page } from './page.ts';
+import { clickHeaderAction } from './headerActions.ts';
 
 async function fill(p:Page,selector:string,value:string) {
   await p.eval(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});e.scrollIntoView({block:'center'});Object.getOwnPropertyDescriptor(e instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:HTMLInputElement.prototype,'value').set.call(e,${JSON.stringify(value)});e.dispatchEvent(new Event('input',{bubbles:true}));})()`);
@@ -40,7 +41,7 @@ export function statesSprint11Handoff(ctx:S8Ctx):Record<string,S8State> {
       await shotAs(p,'handoff-dev-hover');
       await p.click('[data-layer-id="handoff-title"]');await fill(p,'textarea[aria-label="Anotación dev"]','H1 accesible con nombre claro');await p.clickText('Guardar entrega');await p.wait(250);
       await p.hover('[data-jav-world] [data-jav-id="handoff-copy"]');await p.wait(150);
-      expect(name,await p.eval<boolean>(`document.querySelector('[data-jav-dev-panel]').textContent.includes('Título · text')`),'la selección fija código y entrega aunque cambie el hover');
+      expect(name,await p.eval<boolean>(`document.querySelector('[data-jav-dev-panel]').textContent.includes('Título · Texto')`),'la selección fija código y entrega aunque cambie el hover');
       const read=await rpc<{nodes:{devAnnotation:string}[]}>('getNodes',{docId,ids:['handoff-title']});
       expect(name,read.nodes[0]?.devAnnotation==='H1 accesible con nombre claro','edición UI persistida por batch confirmado');
       await p.move(0,0);await p.click('[data-layer-id="handoff-component"]');
@@ -76,7 +77,7 @@ export function statesSprint11Handoff(ctx:S8Ctx):Record<string,S8State> {
     }},
     'handoff-versions':{about:'Dos versiones privadas, visual y código sin restaurar',timeout:120000,run:async p=>{
       const name='handoff-versions',docId=await seed(p);
-      await p.click('[aria-label="Historial y versiones"]');await p.wait(250);
+      await clickHeaderAction(p,'Documento','Historial y versiones');await p.wait(250);
       await fill(p,'input[aria-label="Nombre de la versión nueva"]','Antes del encargo');await p.clickText('Guardar');await p.wait(250);
       await rpc('batch',{docId,ops:[{op:'update',id:'handoff-title',props:{text:'Entrega lista',fill:'#dc2626'}}]});await p.wait(450);
       await fill(p,'input[aria-label="Nombre de la versión nueva"]','Después del encargo');await p.clickText('Guardar');await p.wait(250);

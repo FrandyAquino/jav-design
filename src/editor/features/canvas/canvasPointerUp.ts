@@ -1,13 +1,21 @@
+import { readableInk } from "../../state/readableInk.ts";
+import { blockMoves, expectedHome } from "./dropTarget.ts";
+import { clearGhost, commitDrop, movedAway, resetDropProbe } from "./dropPreview.ts";
+import { finishTextEditing } from "../../state/textEditing.ts";
+import { duplicateAndSelect } from "../../state/selectCopies.ts";
+import { startPanInertia } from "./panInertia.ts";
+import { isWebFrameRoot, startWebLive } from "../../state/webFrame.ts";
 import { preciseStack, releasePreviews } from "./overviewHit.ts";
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import { newId } from "../../../core/model/id.ts";
 import { isNoteNode, noteTextOf } from "../../../core/model/note.ts";
 import { collectIds, locate } from "../../../core/model/tree.ts";
-import { reorderIndex } from "../../../core/operations/edit.ts";
+import { findResolvedInEditor, locateInEditor } from "../../lib/documentLookup.ts";
 import type { Op } from "../../../core/operations/ops.ts";
 import { opsFromPatches } from "../../../core/operations/patchOps.ts";
-import { isLocked, unlockedPath } from "../../lib/doc.ts";
-import { idPath, nodeEl } from "../../lib/dom.ts";
+import { isLocked } from "../../lib/doc.ts";
+import { layoutSize, nodeEl } from "../../lib/dom.ts";
+import { adoptOps, layersAround } from "./frameAround.ts";
 import { sendOps } from "../../services/net.ts";
 import { openCanvasLink } from "../../state/interactActions.ts";
 import { commitScale } from "../../state/scaleActions.ts";
@@ -16,11 +24,12 @@ import { endCanvasGesture, isCanvasGestureCurrent } from "../../state/canvasGest
 import { isZoomDrag, zoomToRect, zoomToolClick } from "../../lib/camera.ts";
 import { activeRound, clearFeedback, type CanvasCtl } from "./canvasController.ts";
 import type { Drag } from "./canvasDrag.ts";
-import { newNode, pick } from "./canvasNodes.ts";
-import { deepTargetPath, hitPathsAt, isDeepPick, layersUnder } from "./deepSelect.ts";
+import { altDuplicateOps, newNode, pick } from "./canvasNodes.ts";
+import { canvasTargetPath, hitPathsAt, isDeepPick, layersUnder } from "./deepSelect.ts";
 import { scaleCommit } from "./groupDrag.ts";
 import { isClick, linkAction } from "./interactModel.ts";
-import { drawnShape } from "./penModel.ts";
+import { hugFromHandle } from "./hugHandle.ts";
+import { boxToLocal, drawnShape, isBoxTool, shapeBox, toLocal } from "./penModel.ts";
 import { containerChildren, doubleClickNext } from "./slotPick.ts";
 import { createNote } from "../whiteboard/whiteboard.ts";
 
@@ -30,20 +39,27 @@ function createNode(d: Extract<Drag, { kind: "create" }>, e: ReactPointerEvent) 
   if (!state.doc) return;
   const round = activeRound();
   if (d.tool === "note") return createNote(d.start, d.current, round);
-  const w = round(Math.abs(d.current.x - d.start.x));
-  const h = round(Math.abs(d.current.y - d.start.y));
+  const boxed = isBoxTool(d.tool);
+  const box = shapeBox(d.start, d.current, boxed ? { shift: e.shiftKey, alt: e.altKey } : { shift: false, alt: false });
+  const w = round(box.w);
+  const h = round(box.h);
   const size = w > 4 && h > 4 ? { w, h } : null;
   const id = newId(collectIds(state.doc));
   // Polígono, estrella, línea y flecha (D9); las de siempre siguen con `newNode`.
   const shape = drawnShape(state.doc, d, { shift: e.shiftKey, alt: e.altKey }, state.camera.zoom);
   const node = { ...(shape ?? newNode(d.tool, state.doc, size)), id } as Record<string, unknown>;
-  if (!shape && !d.flow) {
-    const x = size ? Math.min(d.start.x, d.current.x) : d.start.x;
-    const y = size ? Math.min(d.start.y, d.current.y) : d.start.y;
-    node.x = round(x - d.origin.x);
-    node.y = round(y - d.origin.y);
+  if (d.tool === "text") node.color = readableInk(state.doc, d.parent);
+  // En auto layout la capa entra en el flujo, salvo con ⌥: desde el centro pide un sitio exacto.
+  const placed = d.flow && boxed && e.altKey && !!size;
+  if (placed) node.absolute = true;
+  if (!shape && (!d.flow || placed)) {
+    const { x, y } = size ? boxToLocal(d, box) : toLocal(d, d.start);
+    node.x = round(x);
+    node.y = round(y);
   }
-  sendOps([{ op: "insert", parent: d.parent, node }], "Crear");
+  const at = { x: Number(node.x ?? 0), y: Number(node.y ?? 0) };
+  const adopted = d.tool === "frame" && size && !d.flow ? adoptOps(layersAround(state.doc, state.pageId, d.parent, { ...at, w: size.w, h: size.h }, layoutSize), id, at) : [];
+  sendOps([{ op: "insert", parent: d.parent, node }, ...adopted], "Crear");
   state.setTool("select");
   state.setSelection([id]);
   if (d.tool === "text") setTimeout(() => useEditor.getState().setEditingText(id), 60);
@@ -70,11 +86,17 @@ export function canvasPointerUp(ctl: CanvasCtl, e: ReactPointerEvent<HTMLDivElem
   ctl.drag.current = null;
   endCanvasGesture(d?.previewToken);
   clearFeedback(ctl);
-  if (!current) { state.setPatches({}); return; }
+  const homes = d && (d.kind === "move" || d.kind === "reorder") ? d.homes : null;
+  const drop = d && (d.kind === "move" || d.kind === "reorder") && d.moved && !(d.kind === "move" && e.altKey) ? d.drop : null;
+  if (d && (d.kind === "move" || d.kind === "reorder") && d.drop) state.setHover(null);
+  if (!current || (d && (d.kind === "move" || d.kind === "reorder") && d.moved && state.doc && movedAway(state.doc, d))) { clearGhost(); state.setPatches({}); return; }
+  if (drop && homes && state.doc && commitDrop(ctl, state.doc, drop, homes)) return;
+  clearGhost();
   if (!d || !state.doc) return;
 
   // Interactuar: un clic sin arrastrar sobre un enlace avisa; el lienzo nunca navega (D6).
   if (d.kind === "pan" && d.link && isClick(d.start, { x: e.clientX, y: e.clientY })) openCanvasLink(linkAction(d.link));
+  else if (d.kind === "pan") startPanInertia(d.samples, e.timeStamp);
   else if (d.kind === "zoom") finishZoom(ctl, d, e.altKey);
   else if (d.kind === "marquee") {
     releasePreviews();
@@ -82,11 +104,20 @@ export function canvasPointerUp(ctl: CanvasCtl, e: ReactPointerEvent<HTMLDivElem
     // ⌘clic sin mover: la selección por niveles (con Mayús alterna).
     const p = d.pending;
     if (p) state.setSelection(p.shift ? (d.prev.includes(p.picked) ? d.prev.filter((s) => s !== p.picked) : [...d.prev, p.picked]) : [p.picked]);
+  } else if (d.kind === "move" && !d.moved && d.unselect) {
+    state.setSelection(state.selection.filter((s) => s !== d.unselect));
   } else if ((d.kind === "move" || d.kind === "reorder") && !d.moved && d.clickTarget) {
     if (d.kind === "reorder") state.setPatches({});
-    if (locate(state.doc, d.clickTarget)) state.setSelection([d.clickTarget]);
+    if (locateInEditor(state.doc, d.clickTarget) || findResolvedInEditor(state.doc, d.clickTarget)) state.setSelection([d.clickTarget]);
+  } else if (d.kind === "move" && d.moved && e.altKey) {
+    // ⌥ al soltar: la copia va donde se soltó y el original vuelve a su sitio (un lote, un ⌘Z). Queda elegida la copia.
+    const plan = altDuplicateOps(state.doc, state.patches);
+    state.setPatches({});
+    if (plan.ops.length) {
+      void duplicateAndSelect(plan.ops, "Duplicar");
+    }
   } else if (d.kind === "move" && d.moved) {
-    const ops: Op[] = Object.entries(state.patches).map(([id, props]) => ({ op: "update", id, props }));
+    const ops: Op[] = Object.entries(state.patches).map(([id, { x, y }]) => ({ op: "update", id, props: { x, y }, ...expectedHome(d.homes, id) }));
     if (ops.length) sendOps(ops, "Mover");
   } else if (d.kind === "resize" || d.kind === "group-resize") {
     // Un clic sin mover (< 2 px) no envía nada.
@@ -104,17 +135,19 @@ export function canvasPointerUp(ctl: CanvasCtl, e: ReactPointerEvent<HTMLDivElem
     state.setPatches({});
     if (!d.moved || d.index === null) return;
     const siblings = containerChildren(state.doc, d.parent);
-    const from = siblings.findIndex((s) => s.id === d.id);
-    // Otro actor pudo cambiarla de contenedor mientras el puntero estaba quieto.
-    if (from < 0) return;
-    const index = reorderIndex(siblings, d.id, d.index);
-    if (index !== from) sendOps([{ op: "move", id: d.id, parent: d.parent, index }], "Reordenar");
+    // Otro actor pudo cambiarlas de contenedor mientras el puntero estaba quieto.
+    if (!d.ids.every((id) => siblings.some((s) => s.id === id))) return;
+    const ops = blockMoves(siblings.map((s) => s.id), d.ids, d.index).map(({ id, index }): Op => ({ op: "move", id, parent: d.parent, index, ...expectedHome(d.homes, id) }));
+    if (ops.length) sendOps(ops, "Reordenar");
   } else if (d.kind === "create") createNode(d, e);
 }
 
 /** Cancela el gesto sin confirmar: Escape, cancelación o pérdida de captura del puntero. */
 export function cancelGesture(ctl: CanvasCtl) {
   const drag = ctl.drag.current;
+  resetDropProbe();
+  clearGhost();
+  if ((drag?.kind === "move" || drag?.kind === "reorder") && drag.drop) useEditor.getState().setHover(null);
   if (drag?.kind === "marquee") releasePreviews();
   const token = drag?.previewToken;
   ctl.drag.current = null;
@@ -132,16 +165,18 @@ export function canvasContextMenu(ctl: CanvasCtl, e: ReactMouseEvent) {
   const under = preciseStack(e.clientX, e.clientY)[0];
   if (under?.closest("[data-jav-ignore]")) return;
   if (state.tool !== "select" && state.tool !== "scale") state.setTool("select");
-  if (state.editingText) state.setEditingText(null);
+  finishTextEditing();
   const label = under?.closest<HTMLElement>("[data-jav-label]");
-  // ⌃clic en Mac es el clic derecho, no el modificador de niveles.
+  // ⌃clic en Mac es el clic derecho, no el modificador de la selección profunda.
   const deep = isDeepPick(e);
   const hits = label ? [] : hitPathsAt(e.clientX, e.clientY);
-  const path = label ? unlockedPath(state.doc, [label.dataset.javLabel!]) : deep ? deepTargetPath(state.doc, hits) : unlockedPath(state.doc, idPath(under));
+  const path = canvasTargetPath(state.doc, label?.dataset.javLabel ?? null, hits);
   if (path.length === 0) state.setSelection([]);
   else {
     const picked = pick(state.doc, path, state.selection, deep);
-    if (!state.selection.includes(picked)) state.setSelection([picked]);
+    // Con varias elegidas, el menú es de todas: pulsar sobre el contenido de una no deshace la selección.
+    const onGroup = !deep && state.selection.length > 1 && path.some((id) => state.selection.includes(id));
+    if (!onGroup && !state.selection.includes(picked)) state.setSelection([picked]);
   }
   // «Seleccionar capa»: todas las capas elegibles bajo el puntero, también las tapadas por otras.
   const { layers, more } = layersUnder(state.doc, hits);
@@ -151,8 +186,19 @@ export function canvasContextMenu(ctl: CanvasCtl, e: ReactMouseEvent) {
 export function canvasDoubleClick(e: ReactMouseEvent) {
   const state = useEditor.getState();
   if (!state.doc || (state.tool !== "select" && state.tool !== "scale")) return;
-  // El pointer capture hace que e.target sea el viewport; se busca el nodo bajo el cursor.
-  const path = unlockedPath(state.doc, idPath(preciseStack(e.clientX, e.clientY)[0] ?? null));
+  // Sobre un tirador, el doble clic ajusta la capa a su contenido; nunca entra en ella.
+  const handle = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-jav-handle]")?.dataset.javHandle;
+  if (handle) {
+    const id = state.selection.length === 1 ? state.selection[0]! : null;
+    const props = id ? hugFromHandle(state.doc, id, handle) : null;
+    if (props) sendOps([{ op: "update", id: id!, props }], "Ajustar al contenido");
+    return;
+  }
+  // El pointer capture hace que e.target sea el viewport; se busca el nodo bajo el cursor con la misma ruta del clic
+  // (las bloqueadas se atraviesan). Sobre una etiqueta o el chrome del lienzo, el doble clic no entra en nada.
+  const under = preciseStack(e.clientX, e.clientY)[0];
+  if (under?.closest("[data-jav-label], [data-jav-ignore]")) return;
+  const path = canvasTargetPath(state.doc, null, hitPathsAt(e.clientX, e.clientY));
   if (!path.length) return;
   const current = state.selection[0];
   // Nota adhesiva elegida: doble clic escribe en su texto y la nota sigue elegida (Esc vuelve a ella).
@@ -160,6 +206,11 @@ export function canvasDoubleClick(e: ReactMouseEvent) {
   const noteText = note && isNoteNode(note) ? noteTextOf(note) : undefined;
   if (noteText && !isLocked(state.doc, noteText.id)) {
     state.setEditingText(noteText.id);
+    return;
+  }
+  // Frame web: doble clic lo vuelve vivo (la web real, en su sitio). Nunca se carga sin este gesto.
+  if (path.length === 1 && isWebFrameRoot(path[0]!)) {
+    startWebLive(path[0]!);
     return;
   }
   const inPath = !!current && path.includes(current);

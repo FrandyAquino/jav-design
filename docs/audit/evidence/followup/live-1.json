@@ -1,0 +1,713 @@
+{
+  "mode": "live",
+  "dpr": 1,
+  "errors": [],
+  "blocked": [],
+  "webkit": "27.2",
+  "burst": {
+    "ticks": [
+      {
+        "tick": 88,
+        "time": 1645
+      }
+    ],
+    "uniqueSeq": 50,
+    "ended": 25,
+    "before": 1,
+    "after": 26,
+    "selected": [
+      "f4"
+    ]
+  },
+  "matrix": {
+    "lost": 0,
+    "timings": [
+      {
+        "count": 5,
+        "agent": "Prueba",
+        "id": "802513df-59a1-468e-8582-f5226384d4df",
+        "ms": 6,
+        "doneMs": 6
+      },
+      {
+        "count": 12,
+        "agent": "Prueba",
+        "id": "e35160d2-7474-4a1e-8fbd-247ce73c5f06",
+        "ms": 11,
+        "doneMs": 11
+      },
+      {
+        "count": 1,
+        "agent": "Prueba",
+        "id": "1fbfe3d5-b883-4d8d-b549-e0079c10e1ba",
+        "ms": 14,
+        "doneMs": 14
+      },
+      {
+        "count": 5,
+        "agent": "Prueba",
+        "id": "2ccb11a3-dc61-4b0d-b704-9049f140c314",
+        "ms": 19,
+        "doneMs": 19
+      },
+      {
+        "count": 12,
+        "agent": "Prueba",
+        "id": "bb1e977c-1048-4087-a431-9c8349a860b6",
+        "ms": 14,
+        "doneMs": 14
+      },
+      {
+        "count": 1,
+        "agent": "Prueba",
+        "id": "c6e4b22e-b7b3-4dce-b30c-3b4eb4ffa182",
+        "ms": 18,
+        "doneMs": 18
+      },
+      {
+        "count": 5,
+        "agent": "Prueba",
+        "id": "2ea01365-4143-4196-ae8c-7de1b9ec6633",
+        "ms": 16,
+        "doneMs": 16
+      },
+      {
+        "count": 12,
+        "agent": "Prueba",
+        "id": "bc773ad9-cfb0-4b92-aba8-88ef2bc561cc",
+        "ms": 13,
+        "doneMs": 13
+      },
+      {
+        "count": 1,
+        "agent": "Prueba",
+        "id": "c558955f-010c-4005-a51a-8aec9b172318",
+        "ms": 19,
+        "doneMs": 19
+      },
+      {
+        "count": 5,
+        "agent": "Prueba",
+        "id": "6a9b052b-2649-4b96-b4de-b02cb5a434d8",
+        "ms": 13,
+        "doneMs": 13
+      },
+      {
+        "count": 12,
+        "agent": "Prueba",
+        "id": "ed89bccd-69c4-416f-b360-99edc08d59c3",
+        "ms": 14,
+        "doneMs": 14
+      },
+      {
+        "count": 1,
+        "agent": "Prueba",
+        "id": "08a4993e-bce5-48ba-8366-7c0ab7620265",
+        "ms": 15,
+        "doneMs": 15
+      },
+      {
+        "count": 5,
+        "agent": "Prueba",
+        "id": "1258ae6f-df24-46ec-bef0-8ea736f72385",
+        "ms": 14,
+        "doneMs": 14
+      },
+      {
+        "count": 12,
+        "agent": "Prueba",
+        "id": "2448c8b3-c730-48a2-97c7-cfbfe52523bd",
+        "ms": 15,
+        "doneMs": 15
+      },
+      {
+        "count": 1,
+        "agent": "Prueba",
+        "id": "d9715dc7-76b4-4fa9-a400-d63643682113",
+        "ms": 18,
+        "doneMs": 18
+      },
+      {
+        "count": 5,
+        "agent": "Prueba",
+        "id": "f0681059-6291-4f28-81e5-451716e496ac",
+        "ms": 14,
+        "doneMs": 14
+      },
+      {
+        "count": 12,
+        "agent": "Prueba",
+        "id": "a02d5eef-1e6b-4a95-b79e-37c53ab06e32",
+        "ms": 14,
+        "doneMs": 14
+      },
+      {
+        "count": 1,
+        "agent": "Prueba",
+        "id": "2940ea14-4c0c-40f5-a0bc-2305cfeffd45",
+        "ms": 19,
+        "doneMs": 18
+      },
+      {
+        "count": 5,
+        "agent": "Prueba",
+        "id": "e33f75b7-cae3-47c4-a341-7abd21ee859b",
+        "ms": 16,
+        "doneMs": 16
+      },
+      {
+        "count": 12,
+        "agent": "Prueba",
+        "id": "0ae5f9dd-1c1c-408f-a537-eb1b1f90a50c",
+        "ms": 14,
+        "doneMs": 14
+      },
+      {
+        "count": 1,
+        "agent": "Prueba",
+        "id": "96d2f8ec-c4fd-4402-b967-86f221b040f5",
+        "ms": 14,
+        "doneMs": 14
+      },
+      {
+        "count": 5,
+        "agent": "Prueba",
+        "id": "540f976c-1482-4cbe-b41f-448b6b4e95a4",
+        "ms": 15,
+        "doneMs": 15
+      },
+      {
+        "count": 12,
+        "agent": "Prueba",
+        "id": "7a538559-9c20-4156-8d8f-8c522325072e",
+        "ms": 15,
+        "doneMs": 15
+      },
+      {
+        "count": 1,
+        "agent": "Prueba",
+        "id": "67795b9e-7b3c-4449-9e7c-b0f6f12270e6",
+        "ms": 14,
+        "doneMs": 14
+      },
+      {
+        "count": 5,
+        "agent": "Prueba",
+        "id": "3ef705b8-75ba-49a7-aa3e-d07221a34a54",
+        "ms": 15,
+        "doneMs": 15
+      },
+      {
+        "count": 12,
+        "agent": "Prueba",
+        "id": "a9b19697-b065-4c30-a20e-bc868c8bd5ac",
+        "ms": 14,
+        "doneMs": 14
+      },
+      {
+        "count": 1,
+        "agent": "Prueba",
+        "id": "c254ac5c-7ee9-457e-aef2-d5418ba3eb16",
+        "ms": 15,
+        "doneMs": 15
+      },
+      {
+        "count": 5,
+        "agent": "Prueba",
+        "id": "7b31cd3e-d093-4d72-b776-7d74b04d6c37",
+        "ms": 18,
+        "doneMs": 18
+      },
+      {
+        "count": 12,
+        "agent": "Prueba",
+        "id": "f558df71-1b69-4f97-b99e-b4acdaf1b49b",
+        "ms": 15,
+        "doneMs": 15
+      },
+      {
+        "count": 1,
+        "agent": "Prueba",
+        "id": "f07c3054-2b33-4f82-ab31-146fd6c5304b",
+        "ms": 18,
+        "doneMs": 18
+      },
+      {
+        "count": 5,
+        "agent": "Prueba",
+        "id": "7c68e13a-7708-4664-85b5-f4599f7d9ecd",
+        "ms": 15,
+        "doneMs": 15
+      },
+      {
+        "count": 12,
+        "agent": "Prueba",
+        "id": "c8223a49-56fb-4e5e-86ee-296fc7b57ab0",
+        "ms": 14,
+        "doneMs": 14
+      },
+      {
+        "count": 1,
+        "agent": "Prueba",
+        "id": "318fc296-d6c5-47f5-b820-c1566c575d71",
+        "ms": 19,
+        "doneMs": 19
+      },
+      {
+        "count": 5,
+        "agent": "Prueba",
+        "id": "bacc7162-e817-4fcf-b9f1-3db02568926d",
+        "ms": 15,
+        "doneMs": 15
+      },
+      {
+        "count": 12,
+        "agent": "Prueba",
+        "id": "0b009282-4d21-48fc-a30b-9f6ea6930a71",
+        "ms": 14,
+        "doneMs": 14
+      },
+      {
+        "count": 1,
+        "agent": "Prueba",
+        "id": "09ecb4af-1763-4dbf-95ef-6d4c60b2b88c",
+        "ms": 18,
+        "doneMs": 18
+      },
+      {
+        "count": 5,
+        "agent": "Prueba",
+        "id": "2603fe3b-75a7-498a-b813-6e94001f0e06",
+        "ms": 15,
+        "doneMs": 15
+      },
+      {
+        "count": 12,
+        "agent": "Prueba",
+        "id": "47f611d1-ad3b-41d8-a760-aa5f8e2622ce",
+        "ms": 14,
+        "doneMs": 14
+      },
+      {
+        "count": 1,
+        "agent": "Prueba",
+        "id": "7f95db85-0d61-469c-8609-d1c6e16b75cb",
+        "ms": 19,
+        "doneMs": 19
+      },
+      {
+        "count": 5,
+        "agent": "Prueba",
+        "id": "99721fb4-aabe-403c-aa98-b93b94adadc5",
+        "ms": 14,
+        "doneMs": 14
+      },
+      {
+        "count": 12,
+        "agent": "Prueba",
+        "id": "6cd29c31-8bd1-424c-b939-93cf891830f1",
+        "ms": 14,
+        "doneMs": 14
+      },
+      {
+        "count": 1,
+        "agent": "Prueba",
+        "id": "dca93076-4772-4e47-88a8-f4f0a3a552c2",
+        "ms": 20,
+        "doneMs": 20
+      },
+      {
+        "count": 5,
+        "agent": "Prueba",
+        "id": "d9a574f4-7e9a-4871-93ee-c667aa22a43a",
+        "ms": 13,
+        "doneMs": 13
+      },
+      {
+        "count": 12,
+        "agent": "Prueba",
+        "id": "efcb1905-681c-4531-bb96-f1fb8d2026b4",
+        "ms": 14,
+        "doneMs": 14
+      },
+      {
+        "count": 1,
+        "agent": "Prueba",
+        "id": "ab6111e3-3035-4f0c-a417-9a1e3dc80de5",
+        "ms": 18,
+        "doneMs": 18
+      },
+      {
+        "count": 5,
+        "agent": "Prueba",
+        "id": "b18e500c-306e-48dc-a04d-fa0ff5bc8463",
+        "ms": 14,
+        "doneMs": 14
+      },
+      {
+        "count": 12,
+        "agent": "Prueba",
+        "id": "abf623d1-fbf9-4b98-ae35-2fec7e840983",
+        "ms": 15,
+        "doneMs": 15
+      },
+      {
+        "count": 1,
+        "agent": "Prueba",
+        "id": "a062975d-9c6c-42fb-9abc-1b2b98701e06",
+        "ms": 19,
+        "doneMs": 19
+      },
+      {
+        "count": 5,
+        "agent": "Prueba",
+        "id": "44c3e618-a7d4-4dea-8276-3a6eb2bd74d9",
+        "ms": 14,
+        "doneMs": 14
+      },
+      {
+        "count": 12,
+        "agent": "Prueba",
+        "id": "1c878883-39f1-4cdd-b044-5b6d02cbfeb5",
+        "ms": 15,
+        "doneMs": 15
+      },
+      {
+        "count": 1,
+        "agent": "Prueba",
+        "id": "0be15bd5-3b13-419d-9c42-a5007501da43",
+        "ms": 18,
+        "doneMs": 18
+      },
+      {
+        "count": 5,
+        "agent": "Prueba",
+        "id": "459c066e-147f-46fc-abe7-c07a932371e4",
+        "ms": 14,
+        "doneMs": 14
+      },
+      {
+        "count": 12,
+        "agent": "Prueba",
+        "id": "ec86151a-bfa7-473c-93fc-38a485ca8b92",
+        "ms": 14,
+        "doneMs": 14
+      },
+      {
+        "count": 1,
+        "agent": "Prueba",
+        "id": "38e98f5d-fc72-49cd-a47b-58c6d2b29895",
+        "ms": 18,
+        "doneMs": 18
+      },
+      {
+        "count": 5,
+        "agent": "Prueba",
+        "id": "878d0b03-f8fa-4d40-b862-ae5c4418d2c3",
+        "ms": 16,
+        "doneMs": 16
+      },
+      {
+        "count": 12,
+        "agent": "Prueba",
+        "id": "70fed819-717b-49ee-9aec-6be0a4d9d1dd",
+        "ms": 14,
+        "doneMs": 14
+      },
+      {
+        "count": 1,
+        "agent": "Prueba",
+        "id": "c9bbfacd-a449-427b-b091-595be8847332",
+        "ms": 18,
+        "doneMs": 18
+      },
+      {
+        "count": 5,
+        "agent": "Prueba",
+        "id": "5c6fa417-3476-4ec3-af7f-69a64eea017d",
+        "ms": 14,
+        "doneMs": 14
+      },
+      {
+        "count": 12,
+        "agent": "Prueba",
+        "id": "21600d1a-ca82-4662-b134-78d604d2c5d5",
+        "ms": 14,
+        "doneMs": 14
+      },
+      {
+        "count": 1,
+        "agent": "Prueba",
+        "id": "c148eb55-d3a8-4310-aa90-877b6c663d79",
+        "ms": 19,
+        "doneMs": 19
+      }
+    ],
+    "pending": 0
+  },
+  "sessions": {
+    "labels": [
+      [
+        "f2",
+        "●Doble · Lectura completada",
+        "outside"
+      ],
+      [
+        "f3",
+        "●Doble · 2 · Lectura completada",
+        "outside"
+      ]
+    ],
+    "remaining": [
+      "f0"
+    ],
+    "timings": [
+      {
+        "count": 1,
+        "agent": "Doble",
+        "id": "18966031-cb05-4d1b-9285-65d05eaa4338",
+        "ms": 19,
+        "doneMs": 19
+      },
+      {
+        "count": 1,
+        "agent": "Doble",
+        "id": "87383ff6-172d-41e7-8f4e-aa3aa6482a74",
+        "ms": 14,
+        "doneMs": 14
+      },
+      {
+        "count": 1,
+        "agent": "Doble",
+        "id": "bcdf2a3e-2c24-4e58-a0d6-2ed81448872a",
+        "ms": 18,
+        "doneMs": 18
+      },
+      {
+        "count": 1,
+        "agent": "Doble",
+        "id": "f65fcf0d-8783-4fbb-86a3-4a3194ce48d3",
+        "ms": 16,
+        "doneMs": 16
+      },
+      {
+        "count": 1,
+        "agent": "Doble",
+        "id": "c664b7ba-f024-4d94-87e8-c45134a45058",
+        "ms": 14,
+        "doneMs": 14
+      },
+      {
+        "count": 1,
+        "agent": "Doble",
+        "id": "6f44cfa3-cf55-4f7d-bebb-c8fb86a475d9",
+        "ms": 19,
+        "doneMs": 19
+      },
+      {
+        "count": 1,
+        "agent": "Doble",
+        "id": "604749c0-feac-4ba4-b1b1-5bdc26a00715",
+        "ms": 14,
+        "doneMs": 13
+      },
+      {
+        "count": 1,
+        "agent": "Doble",
+        "id": "462516f1-aa46-4535-83eb-6a8b18fb6489",
+        "ms": 18,
+        "doneMs": 18
+      },
+      {
+        "count": 1,
+        "agent": "Doble",
+        "id": "663040a4-e5d9-4af8-a003-a3cbbe4a90a0",
+        "ms": 14,
+        "doneMs": 14
+      },
+      {
+        "count": 1,
+        "agent": "Doble",
+        "id": "6160eb9b-5e06-4ee4-970b-b7d4e0590503",
+        "ms": 19,
+        "doneMs": 19
+      },
+      {
+        "count": 1,
+        "agent": "Doble",
+        "id": "ba5b4e3f-25bb-4bfe-9294-41fc072053a4",
+        "ms": 14,
+        "doneMs": 14
+      },
+      {
+        "count": 1,
+        "agent": "Doble",
+        "id": "2a715809-3b73-46fd-9a6b-1e386f9feea2",
+        "ms": 18,
+        "doneMs": 18
+      },
+      {
+        "count": 1,
+        "agent": "Doble",
+        "id": "6163154f-1e82-41f8-be4f-815a5a5e82f9",
+        "ms": 16,
+        "doneMs": 16
+      },
+      {
+        "count": 1,
+        "agent": "Doble",
+        "id": "89502a19-a069-41f6-9e66-9bb3a04e18f4",
+        "ms": 12,
+        "doneMs": 12
+      },
+      {
+        "count": 1,
+        "agent": "Doble",
+        "id": "7204d72f-27fe-4c73-aba6-be48845be6cb",
+        "ms": 15,
+        "doneMs": 15
+      },
+      {
+        "count": 1,
+        "agent": "Doble",
+        "id": "d097df87-7aff-471b-8496-aac20c990a43",
+        "ms": 14,
+        "doneMs": 14
+      },
+      {
+        "count": 1,
+        "agent": "Doble",
+        "id": "edf1f144-1872-4ca5-addb-b703e08836ea",
+        "ms": 14,
+        "doneMs": 14
+      },
+      {
+        "count": 1,
+        "agent": "Doble",
+        "id": "a2775c0c-4f26-4538-b5f9-ffa1dbde7428",
+        "ms": 18,
+        "doneMs": 18
+      },
+      {
+        "count": 1,
+        "agent": "Doble",
+        "id": "8df02ef3-2979-46b9-907b-24803c132e05",
+        "ms": 14,
+        "doneMs": 14
+      },
+      {
+        "count": 1,
+        "agent": "Doble",
+        "id": "32dff145-d449-46cb-acb4-d5ad0383aac7",
+        "ms": 17,
+        "doneMs": 17
+      },
+      {
+        "count": 1,
+        "agent": "Doble",
+        "id": "6557ea69-8848-49fc-9121-6c5cd2829724",
+        "ms": 15,
+        "doneMs": 15
+      },
+      {
+        "count": 1,
+        "agent": "Doble",
+        "id": "4232a418-8a79-4bd3-9e43-b11c82277bfd",
+        "ms": 19,
+        "doneMs": 18
+      },
+      {
+        "count": 1,
+        "agent": "Doble",
+        "id": "17aeda5a-9918-4537-839b-abc5c0244825",
+        "ms": 14,
+        "doneMs": 14
+      },
+      {
+        "count": 1,
+        "agent": "Doble",
+        "id": "01440df1-e296-4ec3-b490-4a965cf6cf54",
+        "ms": 19,
+        "doneMs": 19
+      },
+      {
+        "count": 1,
+        "agent": "Doble",
+        "id": "3eabbd62-ea00-4cf2-84d3-b5056e022ae7",
+        "ms": 15,
+        "doneMs": 15
+      },
+      {
+        "count": 1,
+        "agent": "Doble",
+        "id": "c6c517c3-206a-43e5-b4ea-b0803ab2e99a",
+        "ms": 14,
+        "doneMs": 14
+      },
+      {
+        "count": 1,
+        "agent": "Doble",
+        "id": "003a478c-742e-415a-86c5-5acb65f3f48c",
+        "ms": 15,
+        "doneMs": 15
+      },
+      {
+        "count": 1,
+        "agent": "Doble",
+        "id": "08370866-37ea-4072-aa7d-40466a8261eb",
+        "ms": 17,
+        "doneMs": 17
+      },
+      {
+        "count": 1,
+        "agent": "Doble",
+        "id": "2795fbe3-1e62-412d-9c6b-772e3656c799",
+        "ms": 14,
+        "doneMs": 14
+      },
+      {
+        "count": 1,
+        "agent": "Doble",
+        "id": "4acc186a-f769-4838-8f4f-6016e800948c",
+        "ms": 18,
+        "doneMs": 18
+      }
+    ]
+  },
+  "search": {
+    "hits": 5,
+    "targets": [
+      "f0",
+      "f1",
+      "f2",
+      "f3",
+      "f4"
+    ],
+    "empty": []
+  },
+  "capture": {
+    "layout": {
+      "visible": 4,
+      "titles": 12,
+      "collisions": 0,
+      "animated": 12,
+      "pointer": "none",
+      "external": true
+    },
+    "static": true,
+    "match": true,
+    "clean": "e1ccb98539241b896b0e8c138cb88258de8e84a35143167acd623a8b26dea381",
+    "withMarks": "e1ccb98539241b896b0e8c138cb88258de8e84a35143167acd623a8b26dea381"
+  },
+  "reconnect": {
+    "rejected": true,
+    "residual": [],
+    "restored": true,
+    "newTargets": [
+      "f2"
+    ]
+  },
+  "result": {
+    "complete": true
+  }
+}

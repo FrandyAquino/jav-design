@@ -1,14 +1,21 @@
-import { Check, ChevronDown, type LucideIcon } from "lucide-react";
+import { Check, ChevronDown, Pipette, type LucideIcon } from "lucide-react";
 import { Children, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { typedColor } from "../../core/model/safe.ts";
+import { isPaintableColor, pickerHex } from "../lib/color.ts";
 import { resolveColor } from "../../core/render/resolve.ts";
 import type { NumValue, Size, ThemeModes } from "../../core/model/types.ts";
+import { EYEDROPPER_UNSUPPORTED, cancelEyedropper, currentScope, eyedropperNotice, eyedropperSupported, pickScreenColor } from "../state/eyedropper.ts";
+import { sameScope } from "../lib/eyedropperModel.ts";
 import { useEditor } from "../state/store.ts";
+import { inUndoGesture, newUndoGesture, repeatedGesture } from "../state/undoGesture.ts";
 import { Popover } from "./Popover.tsx";
+import { activeScrub } from "./scrub.ts";
+import { ScrubLabel } from "./ScrubLabel.tsx";
 import { Switch as ArcSwitch } from "./arc/switch/switch.tsx";
 import inputStyles from "./arc/input/input.module.css";
 import ArcSegmentedControl from "./arc/segmented-control/segmented-control.tsx";
 import { draftAfterBlur, nextDraft, type DraftCommit } from "./fieldDraft.ts";
-import { numberCommit, parseNumberDraft, stepDraft, type StepKey } from "./numberDraft.ts";
+import { numberCommit, numberEachCommit, parseNumberDraft, parseNumberExpr, stepDraft, type StepKey } from "./numberDraft.ts";
 export { draftAfterBlur, type DraftCommit } from "./fieldDraft.ts";
 
 /**
@@ -73,6 +80,8 @@ export function useDraft(value: string, onCommit: DraftCommit, options?: { step?
   const baseRef = useRef(value);
   const focusedRef = useRef(false);
   const pendingRef = useRef<string | null>(null);
+  // Los pasos seguidos de ↑/↓ de una misma visita al campo son un solo Deshacer; una pausa empieza otro.
+  const gestureRef = useRef<string | null>(null);
   const setDraft = (next: string) => {
     draftRef.current = next;
     setDraftState(next);
@@ -88,6 +97,7 @@ export function useDraft(value: string, onCommit: DraftCommit, options?: { step?
     onChange: (e: { target: { value: string } }) => setDraft(e.target.value),
     onFocus: () => {
       focusedRef.current = true;
+      gestureRef.current = null;
       baseRef.current = draftRef.current;
     },
     onBlur: () => {
@@ -113,7 +123,9 @@ export function useDraft(value: string, onCommit: DraftCommit, options?: { step?
         requestAnimationFrame(() => (e.target as HTMLElement).blur());
       }
       if ((e.key === "ArrowUp" || e.key === "ArrowDown") && options?.step) {
-        const stepped = options.step(draftRef.current, e.key, { shift: e.shiftKey, alt: e.altKey });
+        const scrub = activeScrub();
+        let stepped: string | null = draftRef.current;
+        for (let i = 0; i < (scrub?.steps ?? 1) && stepped !== null; i++) stepped = options.step(stepped, e.key, { shift: e.shiftKey, alt: e.altKey });
         if (stepped === null) return;
         // ↑/↓ son del campo: ni mueven el cursor al extremo ni la capa en el canvas.
         e.preventDefault();
@@ -122,7 +134,8 @@ export function useDraft(value: string, onCommit: DraftCommit, options?: { step?
         // enviar; un borrador escrito a mano («0» y ↓) sí se confirma.
         if (stepped === draftRef.current && draftRef.current === baseRef.current) return;
         // El paso se confirma aunque vuelva al valor guardado (↑ y ↓ antes de la primera confirmación).
-        const accepted = (options.stepCommit ?? onCommit)(stepped) !== false;
+        const text = stepped;
+        const accepted = inUndoGesture(scrub?.gesture ?? repeatedGesture((gestureRef.current ??= newUndoGesture())), () => (options.stepCommit ?? onCommit)(text)) !== false;
         const shown = accepted ? stepped : value;
         pendingRef.current = accepted ? stepped : null;
         baseRef.current = shown;
@@ -133,31 +146,36 @@ export function useDraft(value: string, onCommit: DraftCommit, options?: { step?
 }
 
 /** Campo con etiqueta corta a la izquierda: una letra (X, W, T) o una palabra (Gap, Opacidad); `title` va como tooltip. */
-export function Field({ label, title, children }: { label: string; title?: string; children: ReactNode }) {
+export function Field({ label, title, scrub = false, children }: { label: string; title?: string; /** Campo numérico: arrastrar la etiqueta cambia el valor. */ scrub?: boolean; children: ReactNode }) {
   return (
     <label className="flex min-w-0 items-center gap-1.5" data-tip={title}>
-      <span className="min-w-4 shrink-0 text-[11px] text-muted">{label}</span>
+      {scrub ? <ScrubLabel className="min-w-4 shrink-0 text-[11px] text-muted">{label}</ScrubLabel> : <span className="min-w-4 shrink-0 text-[11px] text-muted">{label}</span>}
       {children}
     </label>
   );
 }
 
+const PlainMark = ({ className, children }: { hidden?: boolean; className: string; children: ReactNode }) => <span aria-hidden className={className}>{children}</span>;
+
 /**
  * Campo hundido con el prefijo dentro (Pen ha4WG · «Field»): letra (X, W), icono 12 o nada a la izquierda y sufijo
  * opcional («gap»). Prefijo y sufijo son decorativos: el control de dentro lleva su propio nombre accesible.
  */
-export function BoxField({ prefix, icon: Icon, suffix, title, className = "", children }: {
+export function BoxField({ prefix, icon: Icon, suffix, title, className = "", scrub = false, children }: {
   prefix?: string;
   icon?: LucideIcon;
   suffix?: string;
   title?: string;
   className?: string;
+  /** Campo numérico: arrastrar el prefijo o el icono cambia el valor. */
+  scrub?: boolean;
   children: ReactNode;
 }) {
+  const Mark = scrub ? ScrubLabel : PlainMark;
   return (
     <label className={`jav-box ${className}`} data-tip={title}>
-      {Icon && <Icon size={12} aria-hidden className="jav-box-icon" />}
-      {prefix && <span aria-hidden className="jav-box-prefix">{prefix}</span>}
+      {Icon && <Mark hidden className="jav-box-icon"><Icon size={12} aria-hidden /></Mark>}
+      {prefix && <Mark hidden className="jav-box-prefix">{prefix}</Mark>}
       {children}
       {suffix && <span aria-hidden className="jav-box-suffix">{suffix}</span>}
     </label>
@@ -187,13 +205,13 @@ export function TextInput({
   return <input className={large ? `${inputClass} jav-field-large` : inputClass} placeholder={placeholder} aria-label={ariaLabel} {...draft} />;
 }
 
-export function TextArea({ value, onCommit }: { value: string; onCommit: (v: string) => void }) {
-  return <textarea rows={3} className={`${inputClass} h-auto resize-y py-1.5 leading-snug`} {...useDraft(value, onCommit)} />;
+export function TextArea({ value, onCommit, ariaLabel }: { value: string; onCommit: (v: string) => void; ariaLabel?: string }) {
+  return <textarea aria-label={ariaLabel} className={`${inputClass} jav-field-text`} {...useDraft(value, onCommit)} />;
 }
 
 /** ↑/↓ de un campo numérico (`stepDraft`). */
-const numberStep = (stored: string, fallback?: string, bounds?: { min?: number; max?: number }): DraftStep => (draft, key, mods) =>
-  stepDraft(draft, stored, fallback, key, mods, bounds);
+const numberStep = (stored: string, fallback?: string, bounds?: { min?: number; max?: number }, percentField?: boolean): DraftStep => (draft, key, mods) =>
+  stepDraft(draft, stored, fallback, key, mods, bounds, { percentField });
 
 /** Atributos de `spinbutton`: `aria-valuenow` solo cuando lo mostrado es un número (no una `$variable`). */
 const spinProps = (draft: string, min?: number) => {
@@ -213,6 +231,8 @@ export function NumberInput({
   clearable = false,
   min,
   max,
+  percent = false,
+  perLayer,
 }: {
   label: string;
   value: NumValue | undefined;
@@ -230,27 +250,41 @@ export function NumberInput({
   /** Límites de ↑/↓ (lo que el consumidor acota igualmente al guardar, p. ej. opacidad 0–100). */
   min?: number;
   max?: number;
+  /** El campo ya es un porcentaje (opacidad): un «%» final se descarta en vez de calcular sobre el valor actual. */
+  percent?: boolean;
+  /**
+   * Varias capas con valores distintos (campo en «Mixto»): una operación relativa (`*2`, `+=8`) se calcula con el
+   * valor de cada capa y `commit` recibe un número por capa, en el mismo orden, para guardarlos en un solo lote.
+   */
+  perLayer?: { current: readonly (number | null | undefined)[]; commit: (values: number[]) => unknown };
 }) {
   const stored = value === undefined ? "" : String(value);
   const draft = useDraft(
     stored,
     (v) => {
+      if (perLayer && stored === "") {
+        const each = numberEachCommit(v, perLayer.current, { percentField: percent });
+        if (each === false) return false;
+        // Ya se aplicó con el valor de cada capa: se consume para que otro foco+blur no la repita sobre los nuevos.
+        if (each) return perLayer.commit(each) === false ? false : "consumida";
+      }
       // Texto que no es un número completo (o vacío sin `clearable`) se rechaza y el campo vuelve al guardado.
-      const next = numberCommit(v, stored, clearable);
+      // Admite aritmética (`120*2`, `*2`, `+=8`, `50%`) sobre el valor guardado; una `$variable` se conserva.
+      const next = numberCommit(v, stored, clearable, { percentField: percent });
       return next !== undefined && onCommit(next) !== false;
     },
-    { step: numberStep(stored, placeholder, { min, max }), stepCommit: (v) => onCommit(Number(v)) !== false },
+    { step: numberStep(stored, placeholder, { min, max }, percent), stepCommit: (v) => onCommit(Number(v)) !== false },
   );
   const spin = spinProps(draft.value, min);
   if (box) {
     return (
-      <BoxField prefix={icon ? undefined : label} icon={icon} suffix={suffix} title={title}>
+      <BoxField prefix={icon ? undefined : label} icon={icon} suffix={suffix} title={title} scrub>
         <input aria-label={label} placeholder={placeholder} inputMode="decimal" {...spin} {...draft} />
       </BoxField>
     );
   }
   return (
-    <Field label={label} title={title}>
+    <Field label={label} title={title} scrub>
       <input className={`${inputClass} tabular-nums`} placeholder={placeholder} inputMode="decimal" {...spin} {...draft} />
     </Field>
   );
@@ -280,7 +314,7 @@ export function SizeInput({
   const draft = useDraft(
     shown,
     (v) => {
-      const n = parseNumberDraft(v);
+      const n = parseNumberExpr(v, Number(shown));
       if (n === null || n < 0 || String(n) === shown) return false;
       onCommit(n);
     },
@@ -304,7 +338,7 @@ export function SizeInput({
   if (box) {
     return (
       <div className="flex min-w-0 items-center gap-1.5">
-        <BoxField prefix={label} className={mode !== "fixed" ? "jav-box-computed" : ""}>
+        <BoxField scrub prefix={label} className={mode !== "fixed" ? "jav-box-computed" : ""}>
           <input aria-label={label} inputMode="decimal" {...spin} {...draft} />
         </BoxField>
         <label className="jav-box jav-box-select" data-tip={tip}>
@@ -317,7 +351,7 @@ export function SizeInput({
     );
   }
   return (
-    <Field label={label}>
+    <Field label={label} scrub>
       <div className="flex min-w-0 flex-1 items-center gap-1">
         <input className={`${inputClass} tabular-nums ${mode !== "fixed" ? "text-muted" : ""}`} inputMode="decimal" {...spin} {...draft} />
         <div className="relative shrink-0">
@@ -343,6 +377,8 @@ export function ColorInput({
   allowEmpty = true,
   placeholder = "Sin color",
   modes,
+  binding,
+  bindingLostNotice = "Lo que se estaba pintando cambió mientras se elegía el color: no se pintó nada.",
 }: {
   value: string | undefined;
   onCommit: (v: string | null) => void;
@@ -350,12 +386,49 @@ export function ColorInput({
   placeholder?: string;
   /** Modos de tema del nodo: la muestra resuelve `$variable` en ellos (sin modos, los predeterminados). */
   modes?: ThemeModes;
+  /**
+   * Identidad de lo que edita este campo más allá de la selección (p. ej. la parada de un degradado, que se
+   * direcciona por índice). Si cambia mientras el cuentagotas está abierto, se cancela con aviso y no se pinta.
+   */
+  binding?: string;
+  bindingLostNotice?: string;
 }) {
   const doc = useEditor((s) => s.doc)!;
   const resolved = value ? resolveColor(doc, value, modes) : undefined;
-  const isHex = !!resolved && /^#[0-9a-f]{6}$/i.test(resolved);
+  const hex = pickerHex(resolved);
   const colorVars = Object.entries(doc.variables).filter(([, v]) => v.type === "color");
-  const draft = useDraft(value ?? "", (v) => void onCommit(v.trim() || (allowEmpty ? null : "#000000")));
+  const draft = useDraft(value ?? "", (v) => {
+    const color = typedColor(v);
+    if (color && !isPaintableColor(color)) return false;
+    onCommit(color || (allowEmpty ? null : "#000000"));
+  });
+  // El cuentagotas termina mucho después del clic: confirma con el `onCommit` de AHORA (que parte del valor actual del
+  // campo, no del de entonces) y solo si este campo sigue montado en el mismo documento, página y selección.
+  const latestCommit = useRef(onCommit);
+  latestCommit.current = onCommit;
+  const picking = useRef(false);
+  const latestBinding = useRef(binding);
+  const pickBinding = useRef<string | undefined>(undefined);
+  useEffect(() => () => {
+    if (picking.current) cancelEyedropper();
+    picking.current = false;
+  }, []);
+  useEffect(() => {
+    latestBinding.current = binding;
+    if (picking.current && pickBinding.current !== binding) {
+      cancelEyedropper();
+      eyedropperNotice(bindingLostNotice);
+    }
+  }, [binding, bindingLostNotice]);
+  const pipette = async () => {
+    const scope = currentScope();
+    picking.current = true;
+    pickBinding.current = latestBinding.current;
+    const hex = await pickScreenColor(scope);
+    picking.current = false;
+    // Defensa: el aviso ya salió al cambiar, pero un color que llegue a la vez no debe pintar otra parada.
+    if (hex && sameScope(scope, currentScope()) && pickBinding.current === latestBinding.current) latestCommit.current(hex);
+  };
   return (
     <div className="flex min-w-0 items-center gap-1.5">
       <label className="relative size-7 shrink-0 cursor-pointer overflow-hidden rounded-md border border-line bg-checker has-[:focus-visible]:outline-focus">
@@ -366,11 +439,22 @@ export function ColorInput({
           aria-label="Elegir color"
           data-tip="Elegir color"
           className="absolute inset-0 cursor-pointer opacity-0"
-          value={isHex ? resolved : "#5b4bff"}
+          value={hex ?? "#5b4bff"}
           onChange={(e) => onCommit(e.target.value)}
         />
       </label>
-      <input className={`${inputClass} font-mono text-[11px]`} placeholder={placeholder} {...draft} />
+      <input aria-label="Color: hexadecimal o variable" className={`${inputClass} font-mono text-[11px]`} placeholder={placeholder} {...draft} />
+      {/* Cuentagotas: el color de cualquier punto de la pantalla va a ESTE campo (no a la selección entera). */}
+      <button
+        type="button"
+        aria-label="Cuentagotas"
+        aria-disabled={eyedropperSupported() ? undefined : true}
+        data-tip={eyedropperSupported() ? "Cuentagotas (Esc cancela)" : EYEDROPPER_UNSUPPORTED}
+        onClick={() => void pipette()}
+        className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-md text-muted outline-none transition-colors duration-150 hover:bg-field hover:text-fg focus-visible:outline-focus aria-disabled:cursor-not-allowed aria-disabled:opacity-50 motion-reduce:transition-none"
+      >
+        <Pipette size={13} aria-hidden />
+      </button>
       {colorVars.length > 0 && (
         <select
           className="h-7 w-7 shrink-0 cursor-pointer appearance-none rounded-md border border-transparent bg-field text-center text-[12px] text-muted outline-none transition-colors duration-150 hover:border-line hover:text-fg focus-visible:border-focus motion-reduce:transition-none"

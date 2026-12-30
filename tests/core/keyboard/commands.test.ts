@@ -62,9 +62,9 @@ test("cada acorde tiene una tecla lógica o una física, nunca las dos, y `match
   }
 });
 
-test("solo comandos sin tecla en una plataforma la dejan vacía a propósito (Salir en Mac es un rol nativo)", () => {
+test("solo comandos sin tecla en una plataforma la dejan vacía a propósito (Salir en Mac es un rol nativo; repartir solo tiene tecla en Mac)", () => {
   const empty = commands.flatMap((c) => KEY_PLATFORMS.filter((p) => bindingsFor(c, p).length === 0).map((p) => `${c.id}@${p}`));
-  assert.deepEqual(empty, ["native.quit@mac"]);
+  assert.deepEqual(empty, ["editor.distributeH@windows", "editor.distributeH@linux", "editor.distributeV@windows", "editor.distributeV@linux", "native.quit@mac"]);
 });
 
 test("`primary` = ⌘ o Ctrl en cualquier sistema: dos alternativas exactas, la del sistema primero", () => {

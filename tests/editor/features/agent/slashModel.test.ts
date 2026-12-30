@@ -78,7 +78,7 @@ test("slashView: la skill del usuario que choca con una de Jav sale en «Tuyas»
 
 test("slashView: sin skills propias el pie invita a crear una; nombres raros no rompen ids", () => {
   const view = slashView({ skills: catalog.skills.filter((s) => s.source === "jav"), dir: "/home/leo/x", errors: [] }, "");
-  assert.equal(view.footer.text, "Aún no tienes skills propias. Crea una en ~/x/<nombre>/SKILL.md");
+  assert.equal(view.footer.text, "Crea tus skills en ~/x/<nombre>/SKILL.md");
   const odd = slashView({ skills: [], dir: "", errors: [{ name: "../Mal nombre", message: "nombre no válido" }] }, "");
   assert.match(odd.options[0]!.id, /^slash-error-[a-z0-9_-]+-0$/i);
   assert.equal(odd.footer.copyPath, null);

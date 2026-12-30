@@ -25,6 +25,12 @@ function balanced(v: string): boolean {
 }
 
 /** Color CSS seguro: `$variable`, hex, nombre, función de color o degradado sin recursos externos. */
+/** Color escrito a mano: un hex sin «#» (como en Figma) lo recibe; lo demás queda igual. */
+export const typedColor = (raw: string): string => {
+  const c = raw.trim();
+  return /^(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(c) ? `#${c}` : c;
+};
+
 export function isSafeColor(value: string): boolean {
   const v = value.trim();
   if (v.length === 0 || v.length > 300) return false;

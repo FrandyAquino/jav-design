@@ -1,7 +1,8 @@
-import { Fragment, useMemo, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { createLayerNameSelector } from "./layerNameSelector.ts";
 import { parseMarkdown } from "./markdown.ts";
 import { useEditor } from "../../state/store.ts";
+import { locateInEditor } from "../../lib/documentLookup.ts";
 import { Markdown } from "./Messages.tsx";
 
 export const ID_LEAD = /^([\w/-]+)(?: · ([\s\S]*))?$/;
@@ -20,20 +21,50 @@ function useHiddenId(id: string): boolean {
   return GENERATED_ID.test(id) && name === null;
 }
 
+/** Lleva la capa a la vista: cambia de página si hace falta, la selecciona y encuadra. */
+function revealLayer(id: string) {
+  const s = useEditor.getState();
+  const page = s.doc ? locateInEditor(s.doc, id)?.page.id : undefined;
+  if (page && page !== s.pageId) s.setPage(page);
+  s.setHover(null);
+  s.setSelection([id]);
+  s.requestFit([id]);
+}
+
 export function LayerChip({ id, name }: { id: string; name: string }) {
-  const label = `Seleccionar «${name}» en el lienzo`;
+  const label = `Mostrar «${name}» en el lienzo`;
+  const lit = useRef(false);
+  const hover = (on: boolean) => {
+    const s = useEditor.getState();
+    lit.current = on;
+    if (on) s.setHover(id);
+    else if (s.hover === id) s.setHover(null);
+  };
+  // Si el chip desaparece con el puntero encima (streaming, cambio de hilo), no deja la caja colgada en el lienzo.
+  useEffect(() => () => { if (lit.current && useEditor.getState().hover === id) useEditor.getState().setHover(null); }, [id]);
   return (
     <button
+      type="button"
       data-tip={label}
       aria-label={label}
-      onClick={() => useEditor.getState().setSelection([id])}
-      className="mx-px inline-flex max-w-full items-baseline rounded-md bg-accent/15 px-1.5 font-medium text-accent-soft transition-colors duration-150 hover:bg-accent/25 motion-reduce:transition-none"
+      onClick={() => revealLayer(id)}
+      onPointerEnter={() => hover(true)}
+      onPointerLeave={() => hover(false)}
+      onFocus={() => hover(true)}
+      onBlur={() => hover(false)}
+      className="jav-layer-chip"
     >
       <span className="truncate">{name}</span>
     </button>
   );
 }
 
+/** «@Capa» de un mensaje enviado: chip con el nombre actual, o solo el texto si la capa ya no existe o es de otro documento. */
+export function MentionChip({ id, name, docId }: { id: string; name: string; docId?: string }) {
+  const now = useLayerName(id);
+  const here = useEditor((s) => s.docId === docId);
+  return now && here ? <LayerChip id={id} name={now} /> : <>@{name}</>;
+}
 
 /** Markdown mínimo: párrafos, listas (con viñeta o numeradas), encabezados, **negrita**, `código` y bloques ```. */
 export function renderMarkdown(text: string): ReactNode {

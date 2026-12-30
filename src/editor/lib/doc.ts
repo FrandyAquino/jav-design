@@ -1,3 +1,4 @@
+import { isVariantSet } from "../../core/model/componentVariants.ts";
 import { isFreeChild } from "../../core/model/layout.ts";
 import { pageById } from "../../core/model/pages.ts";
 import { layoutParentOf } from "../../core/model/slots.ts";
@@ -44,6 +45,14 @@ export const NODE_TYPE_LABEL: Record<JavNode["type"], string> = {
   star: "Estrella",
 };
 
+/** Qué es una capa para el inspector: un conjunto de variantes y sus variantes son frames, pero no se nombran así. */
+export function nodeKindLabel(node: JavNode): string {
+  if (isVariantSet(node)) return "Conjunto de variantes";
+  if (node.reusable && node.variant) return "Variante";
+  if (node.web) return "Frame web";
+  return NODE_TYPE_LABEL[node.type] ?? node.type;
+}
+
 /** Nombre visible de una capa: su nombre o, si no tiene, su tipo en español. */
 export function layerName(node: JavNode): string {
   return node.name || NODE_TYPE_LABEL[node.type] || "Capa";
@@ -65,6 +74,17 @@ export function unlockedPath(doc: JavDocument, path: string[]): string[] {
 
 export function isLocked(doc: JavDocument, id: string): boolean {
   return isLockedInEditor(doc, id);
+}
+
+/** Sin las capas que ya van dentro de otra elegida: moverlas o duplicarlas por su cuenta lo haría dos veces. */
+export function topLayers(doc: JavDocument, ids: readonly string[]): string[] {
+  const chosen = new Set(ids);
+  return ids.filter((id) => {
+    const cut = id.indexOf("/");
+    if (cut > 0 && chosen.has(id.slice(0, cut))) return false;
+    for (let up = locateInEditor(doc, cut > 0 ? id.slice(0, cut) : id)?.parent; up; up = locateInEditor(doc, up.id)?.parent) if (chosen.has(up.id)) return false;
+    return true;
+  });
 }
 
 /** Posición (x/y en unidades del canvas, redondeada) de una caja en pantalla respecto a la de su nuevo contenedor. */

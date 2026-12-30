@@ -1,4 +1,4 @@
-import { apply, groupResizeRect, invert, resizeAnchor, resizeBox, type Box, type GroupItem, type Handle, type Mat2 } from "../../../core/model/transform.ts";
+import { apply, flipPatch, groupResizeRect, invert, resizeAcross, resizeAnchor, resizeBox, type Box, type GroupItem, type Handle, type Mat2, type TransformProps } from "../../../core/model/transform.ts";
 import { clampSize, sizeLimits, type SizeLimits } from "../../../core/model/layout.ts";
 import type { JavDocument, NodeProps } from "../../../core/model/types.ts";
 import type { Bounds } from "../../../core/operations/edit.ts";
@@ -7,7 +7,7 @@ import { isAbsolute } from "../../lib/doc.ts";
 import { isLockedInEditor, locateInEditor } from "../../lib/documentLookup.ts";
 import { linearMatrixOf, nodeEl } from "../../lib/dom.ts";
 import type { WorldGuide, WorldRect } from "./snap.ts";
-import { childPatches, constraintCtxOf, handleSign, isIdentity, parentMatrix, resizePatch, snapDelta, snapEdgesFor, withoutSize, worldRectOfEl, type ConstraintCtx, type Mods, type Point, type ResizeDrag, type SnapFn } from "./transformDrag.ts";
+import { MIRRORED, childPatches, constraintCtxOf, handleSign, isIdentity, parentMatrix, resizePatch, snapDelta, snapEdgesFor, withoutSize, worldRectOfEl, type ConstraintCtx, type Mods, type Point, type ResizeDrag, type SnapFn } from "./transformDrag.ts";
 
 /**
  * Arrastres de varias capas a la vez y de la herramienta Escala (spec 014 · D6, D7). Las cuentas son puras
@@ -21,8 +21,12 @@ export type GroupResizeDrag = {
   /** Caja común (unión de las AABB visuales) en el mundo al empezar. */
   box: WorldRect;
   /** `limits` y `constraints` (spec 015 · D7): mín./máx. de la capa y, si es un frame con hijos libres, su contexto. */
-  items: { id: string; item: GroupItem; limits?: SizeLimits; constraints?: ConstraintCtx | null }[];
+  items: { id: string; item: GroupItem; limits?: SizeLimits; constraints?: ConstraintCtx | null; turn?: Turn }[];
 };
+
+/** Lo que cambia en una capa cuando la selección cruza al otro lado: su giro y, si tiene dibujo propio, su volteo. */
+type Turn = { t: TransformProps; mirrors: boolean };
+type Crossed = { x: boolean; y: boolean };
 
 export type ScaleDrag = {
   kind: "scale";
@@ -88,15 +92,18 @@ export function startGroupResize(doc: JavDocument, ids: string[], handle: Handle
     if (!el) continue;
     const r = worldRectOfEl(el);
     rects.push(r);
+    const toParent = invert(parentMatrix(el));
     items.push({
       id,
       item: {
         box: { x: node.x ?? 0, y: node.y ?? 0, w: el.offsetWidth, h: el.offsetHeight },
         center: { x: r.x + r.w / 2, y: r.y + r.h / 2 },
         A: linearMatrixOf(el),
-        toParent: invert(parentMatrix(el)),
+        toParent,
         absolute: isAbsolute(doc, id),
       },
+      // Dentro de un padre girado el espejo de la pantalla no es el de sus ejes: ahí solo se recoloca.
+      ...(isIdentity(toParent) ? { turn: { t: { rotation: node.rotation, flipX: node.flipX, flipY: node.flipY }, mirrors: MIRRORED.has(node.type) } } : {}),
       limits: sizeLimits(node),
       constraints: constraintCtxOf(doc, id, el),
     });
@@ -106,15 +113,15 @@ export function startGroupResize(doc: JavDocument, ids: string[], handle: Handle
 }
 
 /** Caja común nueva (enteros, como `resizeBox`) con modificadores e imán; los ejes que no toca el tirador se conservan. */
-export function groupBoxAt(d: Pick<GroupResizeDrag, "box" | "handle" | "start">, world: Point, mods: Mods, snap?: SnapFn, round?: (v: number) => number): { box: WorldRect; guides: WorldGuide[] } {
+export function groupBoxAt(d: Pick<GroupResizeDrag, "box" | "handle" | "start">, world: Point, mods: Mods, snap?: SnapFn, round?: (v: number) => number, across = false): { box: WorldRect; guides: WorldGuide[]; crossed: Crossed } {
   let delta = { x: world.x - d.start.x, y: world.y - d.start.y };
   let guides: WorldGuide[] = [];
   if (snap && !mods.noSnap) {
-    const s = snapDelta(d.box, d.handle, delta, mods, snap);
+    const s = snapDelta(d.box, d.handle, delta, mods, snap, across);
     delta = s.delta;
     guides = s.guides;
   }
-  const r = resizeBox(d.box, {}, d.handle, delta, { absolute: true, keepRatio: mods.shift, fromCenter: mods.alt, round });
+  const { patch: r, crossed } = (across ? resizeAcross : resizeWithin)(d.box, {}, d.handle, delta, { absolute: true, keepRatio: mods.shift, fromCenter: mods.alt, round });
   const box = { x: r.x ?? d.box.x, y: r.y ?? d.box.y, w: r.width ?? d.box.w, h: r.height ?? d.box.h };
   // `resizeBox` redondea a enteros: un eje que no se movió conserva la caja común sin redondear, o cada
   // capa recibiría un factor ≠ 1 en ese eje (y un texto hug o un hijo fill pasarían a tamaño fijo).
@@ -122,22 +129,37 @@ export function groupBoxAt(d: Pick<GroupResizeDrag, "box" | "handle" | "start">,
     if (delta.x === 0) Object.assign(box, { x: d.box.x, w: d.box.w });
     if (delta.y === 0) Object.assign(box, { y: d.box.y, h: d.box.h });
   }
-  return { box, guides };
+  return { box, guides, crossed };
 }
+
+const resizeWithin: typeof resizeAcross = (...args) => ({ patch: resizeBox(...args), crossed: { x: false, y: false } });
 
 /** Recorta un tamaño a los límites de la capa (claves cortas de `sizeLimits`). */
 const clampTo = (l: SizeLimits, axis: "width" | "height", v: number): number =>
   Math.max(1, clampSize({ minWidth: l.minW, maxWidth: l.maxW, minHeight: l.minH, maxHeight: l.maxH }, axis, v));
+
+/** Espejo de una capa en cada eje cruzado: gira al revés y, si tiene dibujo propio, se voltea. */
+function turnPatch({ t, mirrors }: Turn, crossed: Crossed): Partial<NodeProps> {
+  if (!crossed.x && !crossed.y) return {};
+  // Cada eje cambia el signo del giro: cruzar los dos lo deja como estaba.
+  const rotation = crossed.x !== crossed.y ? flipPatch(t, "x").rotation : (t.rotation ?? null);
+  const out: Record<string, unknown> = {};
+  if ((rotation ?? 0) !== (t.rotation ?? 0)) out.rotation = rotation;
+  if (mirrors && crossed.x) out.flipX = !t.flipX;
+  if (mirrors && crossed.y) out.flipY = !t.flipY;
+  return out as Partial<NodeProps>;
+}
 
 /**
  * Patches de cada capa para una caja común nueva (`groupResizeRect`); las que no cambian no salen. El tamaño se
  * recorta a mín./máx. manteniendo el centro (spec 015 · D7, aproximado) y cada frame con hijos libres añade los
  * patches de constraints de sus descendientes; un grupo, los de escala de su contenido y nada de width/height.
  */
-export function groupPatchesFor(items: GroupResizeDrag["items"], from: WorldRect, to: WorldRect, round: (v: number) => number = Math.round): Record<string, Partial<NodeProps>> {
+export function groupPatchesFor(items: GroupResizeDrag["items"], from: WorldRect, to: WorldRect, round: (v: number) => number = Math.round, crossed: Crossed = { x: false, y: false }): Record<string, Partial<NodeProps>> {
   const patches: Record<string, Partial<NodeProps>> = {};
-  for (const { id, item, limits, constraints } of items) {
-    const p = groupResizeRect(item, from, to, round);
+  for (const { id, item, limits, constraints, turn } of items) {
+    const p: Partial<NodeProps> & ReturnType<typeof groupResizeRect> = groupResizeRect(item, from, to, round, crossed);
+    if (turn) Object.assign(p, turnPatch(turn, crossed));
     if (limits) {
       for (const [axis, pos] of [["width", "x"], ["height", "y"]] as const) {
         const v = p[axis];
@@ -165,8 +187,9 @@ export function groupResizePatches(
   snap?: SnapFn,
   round?: (v: number) => number,
 ): { patches: Record<string, Partial<NodeProps>>; box: WorldRect; guides: WorldGuide[] } {
-  const { box, guides } = groupBoxAt(d, world, mods, snap, round);
-  return { patches: groupPatchesFor(d.items, d.box, box, round), box, guides };
+  // En auto layout el flujo coloca las capas: no hay otro lado al que pasar.
+  const { box, guides, crossed } = groupBoxAt(d, world, mods, snap, round, d.items.every((i) => i.item.absolute));
+  return { patches: groupPatchesFor(d.items, d.box, box, round, crossed), box, guides };
 }
 
 // ---------- Escala (D7) ----------
@@ -309,7 +332,7 @@ export function scalePreview(
 }
 
 /**
- * Ops del lote «Escalar» con el último factor (f = 1 → sin ops; más de 40 capas: `chunkScaleOps`), sobre el
+ * Ops del lote «Escalar» con el último factor (f = 1 → sin ops; por encima del tope: `chunkScaleOps`), sobre el
  * documento ACTUAL: los `replace` llevan el subárbol entero, y planificar sobre la copia del inicio del arrastre
  * desharía lo que otro (un agente, otra pestaña) cambió mientras tanto. La geometría (`bounds`, `toParent`)
  * sigue siendo la del inicio: si alguien mueve la capa durante el arrastre, la posición sale de esa instantánea.

@@ -10,13 +10,14 @@
  * `--doc` mide una copia de un documento propio: se lee una vez y se escribe solo en la carpeta temporal del
  * harness. El informe guarda recuentos, nunca contenido ni la ruta. `--css` inyecta una hoja para probar una
  * hipótesis antes de tocar el código. `--profile` añade las 25 funciones con más tiempo propio (muestreo de CPU) a
- * los escenarios indicados.
+ * los escenarios indicados. `--geometry` ejecuta solo commit-text con atribución de cajas, sin latencias.
  */
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { ROOT, freePort, sleep, startSession, until, type Page } from './benchmark/harness.ts';
 import { pagesFixture } from './benchmark/pagesFixture.ts';
+import { measureGeometry } from './benchmark/geometryReads.ts';
 import { mixedRenderEditFixture } from './benchmark/renderEditFixture.ts';
 import { validateDocument } from '../src/core/model/schema.ts';
 import { walk } from '../src/core/model/tree.ts';
@@ -27,7 +28,11 @@ const flag = (name: string) => process.argv.includes(`--${name}`);
 const docPath = arg('doc');
 const fixtureName = docPath ? 'doc' : arg('fixture') ?? 'pages';
 const targetZoom = arg('zoom') === undefined ? 1.2 : Number(arg('zoom'));
-const only = arg('only')?.split(',');
+const geometry = flag('geometry');
+if (geometry && (flag('profile') || flag('enforce') || (flag('only') && arg('only') !== 'commit-text'))) {
+  throw new Error('--geometry requiere una corrida independiente de commit-text, sin --profile ni --enforce');
+}
+const only = geometry ? ['commit-text'] : arg('only')?.split(',');
 const dev = flag('dev');
 
 let doc: JavDocument;
@@ -140,7 +145,7 @@ try {
   }
   await until(() => page.evaluate(`!document.querySelector('[data-jav-icon-pending]') && document.fonts.status === 'loaded'`));
   await sleep(1500);
-  trace = await tracer(session.debugPort);
+  if (!geometry) trace = await tracer(session.debugPort);
 
   const vp = await page.evaluate<{ x: number; y: number; w: number; h: number }>(`(()=>{const r=document.querySelector('[data-jav-world]').parentElement.getBoundingClientRect();return {x:r.left,y:r.top,w:r.width,h:r.height}})()`);
   const cx = vp.x + vp.w / 2, cy = vp.y + vp.h / 2;
@@ -161,6 +166,13 @@ try {
   async function scenario(name: string, run: () => Promise<Record<string, unknown> | void>) {
     if (only && !only.includes(name)) return;
     await page.evaluate(twoFrames);
+    if (geometry) {
+      report.geometry = await measureGeometry(page, async () => {
+        await run();
+        await page.evaluate(twoFrames);
+      });
+      return;
+    }
     await page.evaluate(`(()=>{window.__f=[];let last=performance.now();window.__on=true;const t=()=>{const n=performance.now();window.__f.push(n-last);last=n;if(window.__on)requestAnimationFrame(t)};requestAnimationFrame(t)})()`);
     await trace?.start();
     const profile = (arg('profile') ?? '').split(',').includes(name);
@@ -253,6 +265,7 @@ try {
   // Lotes desde fuera (como un agente): reflow de texto y solo color. Mide el coste del cliente por commit.
   const textId = await page.evaluate<string | null>(`(()=>{const vp=document.querySelector('[data-jav-world]').parentElement.getBoundingClientRect();for(const el of document.querySelectorAll('[data-jav-world] [data-jav-type="text"]')){const r=el.getBoundingClientRect();if(r.width>120&&r.left>vp.left&&r.top>vp.top+50&&r.bottom<vp.bottom)return el.getAttribute('data-jav-id')}return null})()`);
   report.commitTarget = textId;
+  if (geometry && !textId) throw new Error('Falta un texto visible para medir commit-text');
   if (textId) {
     const rectReads = `window.__rr=0;if(!window.__rrOn){window.__rrOn=1;const o=Element.prototype.getBoundingClientRect;Element.prototype.getBoundingClientRect=function(){window.__rr++;return o.call(this)}}`;
     for (const [name, props] of [
@@ -260,14 +273,20 @@ try {
       ['commit-color', (i: number) => ({ color: i % 2 ? '#111111' : '#222222' })],
     ] as const) {
       await scenario(name, async () => {
-        await page.evaluate(rectReads);
+        if (!geometry) await page.evaluate(rectReads);
         const server: number[] = [];
         for (let i = 0; i < 20; i++) {
           const t0 = performance.now();
-          await session.rpc('batch', { ops: [{ op: 'update', id: textId, props: props(i) }] });
+          const update = props(i);
+          await session.rpc('batch', { ops: [{ op: 'update', id: textId, props: update }] });
           server.push(performance.now() - t0);
+          if (geometry && 'text' in update) {
+            const selector = `'[data-jav-world] [data-jav-id="' + CSS.escape(${JSON.stringify(textId)}) + '"]'`;
+            await until(() => page.evaluate(`document.querySelector(${selector})?.textContent === ${JSON.stringify(update.text)}`), 5000, 5);
+          }
           await page.evaluate(twoFrames);
         }
+        if (geometry) return;
         server.sort((a, b) => a - b);
         return { commits: 20, rpcMedianMs: Math.round(server[10]! * 10) / 10, rectReadsPerCommit: Math.round((await page.evaluate<number>('window.__rr')) / 20) };
       });
@@ -297,9 +316,11 @@ const budgets = [
   { name: 'commit (texto): hilo principal del cliente ≤ 16 ms', value: commitClient('commit-text'), max: 16 },
   { name: 'commit (color): hilo principal del cliente ≤ 16 ms', value: commitClient('commit-color'), max: 16 },
 ].map((b) => ({ ...b, value: b.value === null ? null : Math.round(b.value * 100) / 100, ok: b.value === null ? null : b.value <= b.max }));
-report.results = results;
-report.budgets = budgets;
-for (const b of budgets) process.stderr.write(`${b.ok === null ? '·' : b.ok ? '✓' : '✗'} ${b.name}: ${b.value ?? 'sin dato'}\n`);
+if (!geometry) {
+  report.results = results;
+  report.budgets = budgets;
+  for (const b of budgets) process.stderr.write(`${b.ok === null ? '·' : b.ok ? '✓' : '✗'} ${b.name}: ${b.value ?? 'sin dato'}\n`);
+}
 if (arg('out')) await writeFile(resolve(arg('out')!), JSON.stringify(report, null, 2) + '\n');
 console.log(JSON.stringify(report, null, 2));
 if (flag('enforce') && budgets.some((b) => b.ok === false)) process.exit(1);

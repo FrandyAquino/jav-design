@@ -6,7 +6,7 @@ import {
   type ClipboardPayload,
   alignBlocker,
   alignOps,
-  arrangeOps,
+  alignToParentOps, arrangeOps, flowStepOps,
   detachOps,
   distributeOps,
   groupOps,
@@ -16,8 +16,8 @@ import {
   reorderIndex,
   ungroupOps,
 } from "../../../src/core/operations/edit.ts";
-import { applyOps } from "../../../src/core/operations/ops.ts";
-import { starterDocument } from "../../../src/core/library/starter.ts";
+import { applyOps, type Op } from "../../../src/core/operations/ops.ts";
+import { blankDocument, starterDocument } from "../../../src/core/library/starter.ts";
 import { locate } from "../../../src/core/model/tree.ts";
 import type { JavDocument, JavNode } from "../../../src/core/model/types.ts";
 import { apply, nodeMatrix } from "../../../src/core/model/transform.ts";
@@ -499,4 +499,34 @@ test("pegar dentro de un grupo: libre, con desplazamiento", () => {
   const last = locate(next, "g")!.node.children!.at(-1)!;
   assert.deepEqual([last.x, last.y], [24, 24]);
   assert.throws(() => pasteOps(doc, payload, "a"), /frame o un grupo/);
+});
+
+test("flowStepOps: la flecha cambia el orden en un auto layout y salta lo que no ocupa sitio", () => {
+  const kid = (id: string, extra = {}) => ({ id, type: "rect", width: 10, height: 10, ...extra });
+  const doc = applyOps(blankDocument("Flujo"), [
+    { op: "insert", parent: null, node: { id: "v", type: "frame", layout: "vertical", children: [kid("a"), kid("oculta", { visible: false }), kid("libre", { absolute: true }), kid("b"), kid("c")] } },
+    { op: "insert", parent: null, node: { id: "n", type: "frame", children: [kid("z")] } },
+  ] as Op[]).doc;
+  const after = (ids: string[], dx: number, dy: number) => {
+    const ops = flowStepOps(doc, ids, dx, dy);
+    return ops && applyOps(doc, ops).doc.pages[0]!.children[0]!.children!.filter((n) => n.visible !== false && !n.absolute).map((n) => n.id).join("");
+  };
+  assert.equal(after(["a"], 0, 1), "bac");
+  assert.equal(after(["b"], 0, -1), "bac");
+  assert.equal(after(["a", "b"], 0, 1), "cab");
+  assert.equal(after(["b", "c"], 0, -1), "bca");
+  // Solo viaja la elegida, atada a su contenedor: si otra persona se llevó la hermana, nadie la trae de vuelta.
+  assert.deepEqual(flowStepOps(doc, ["a"], 0, 1)?.map((op) => op.op === "move" && [op.id, op.expectedParent]), [["a", "v"]]);
+  // En el extremo no hace nada; en la otra dirección, libre o sin flujo, no es cosa suya.
+  assert.deepEqual(flowStepOps(doc, ["a"], 0, -1), []);
+  assert.equal(flowStepOps(doc, ["a"], 1, 0), null);
+  assert.equal(flowStepOps(doc, ["libre"], 0, 1), null);
+  assert.equal(flowStepOps(doc, ["z"], 0, 1), null);
+  assert.equal(flowStepOps(doc, ["a", "z"], 0, 1), null);
+});
+
+test("alignToParentOps: una sola capa se alinea con el frame que la contiene", () => {
+  const doc = applyOps(blankDocument("Alinear"), [{ op: "insert", parent: null, node: { id: "f", type: "frame", width: 400, height: 300, children: [{ id: "a", type: "rect", x: 10, y: 20, width: 100, height: 50 }] } }] as Op[]).doc;
+  const at = (mode: Parameters<typeof alignToParentOps>[4]) => (alignToParentOps(doc, "a", undefined, { w: 400, h: 300 }, mode)[0] as { props: unknown } | undefined)?.props;
+  assert.deepEqual(["left", "hcenter", "right", "top", "vcenter", "bottom"].map((m) => at(m as "left")), [{ x: 0 }, { x: 150 }, { x: 300 }, { y: 0 }, { y: 125 }, { y: 250 }]);
 });

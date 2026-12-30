@@ -2,7 +2,7 @@ import { getFontEmbedCSS } from "html-to-image";
 import { embedImages } from "html-to-image/es/embed-images.js";
 import { embedResources } from "html-to-image/es/embed-resources.js";
 import { checkCanvasDimensions } from "html-to-image/es/util.js";
-import { loadImage, releaseCanvas, releaseImage, type RasterOptions } from "./rasterize.ts";
+import { loadImage, releaseCanvas, releaseImage, selectionLayoutScale, type RasterOptions } from "./rasterize.ts";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const HTML_NS = "http://www.w3.org/1999/xhtml";
@@ -137,9 +137,11 @@ export async function selectionRasterCanvas(node: HTMLElement, options: Selectio
   for (const prop of INHERITED) clone.style.setProperty(prop, inherited.getPropertyValue(prop));
   const custom = Array.from(inherited).filter(prop => prop.startsWith("--")).map(prop => [prop, inherited.getPropertyValue(prop)] as const);
   const svg = doc.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("width", String(options.width));
-  svg.setAttribute("height", String(options.height));
-  svg.setAttribute("viewBox", `0 0 ${options.width} ${options.height}`);
+  const scale = selectionLayoutScale(options, inherited);
+  const width = options.width * scale, height = options.height * scale;
+  svg.setAttribute("width", String(width));
+  svg.setAttribute("height", String(height));
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
   mirrorTheme(doc.documentElement, svg);
   for (const [prop, value] of custom) svg.style.setProperty(prop, value);
   const foreign = doc.createElementNS(SVG_NS, "foreignObject");
@@ -147,6 +149,7 @@ export async function selectionRasterCanvas(node: HTMLElement, options: Selectio
   const body = doc.createElementNS(HTML_NS, "body");
   mirrorTheme(doc.body, body);
   body.style.cssText = `margin:0!important;padding:0!important;position:static!important;width:${options.width}px!important;height:${options.height}px!important;overflow:hidden!important;background:transparent!important`;
+  if (scale !== 1) body.style.zoom = String(scale);
   // No pasar signal a resourceToDataURL: esa librería convierte AbortError en una imagen vacía cacheada.
   // La espera sí se cancela; una descarga compartida tardía solo puede completar su caché, nunca la captura.
   // embedImages crea varias promesas por descendiente. Las regiones que solo

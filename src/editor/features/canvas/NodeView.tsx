@@ -1,3 +1,4 @@
+import { WebFrameFace } from "./WebFrameFace.tsx";
 import { fixedOverviewFrame, overviewOf, type TextRows, type RectBatch } from "./overviewModel.ts";
 import { registerPreview, openedPreview } from "./overviewHit.ts";
 import { canContainSubtree } from './subtreeContainment.ts';
@@ -111,6 +112,7 @@ export const NodeView = memo(function CanvasNode({ node, parentLayout, instance,
   return (
     <div {...attrs}>
       {layers?.map((css, i) => <div key={i} aria-hidden="true" data-jav-paint="" style={css as CSSProperties} />)}
+      {n.type === "frame" && n.web && <WebFrameFace node={n} />}
       {own === inherited ? children : <ThemeModesContext.Provider value={own}>{children}</ThemeModesContext.Provider>}
       {codeSurface && <ActiveCodeSurface nodeId={n.id} />}
     </div>

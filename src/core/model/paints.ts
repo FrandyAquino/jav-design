@@ -2,7 +2,8 @@
  * Normalizadores y compactadores de `fill`, `stroke` y `shadow`. Las tres props aceptan la forma de siempre
  * (un color, un objeto) o una lista (la primera, ARRIBA): nadie fuera de aquí debería inspeccionar la forma cruda.
  */
-import type { Fill, GradientPaint, GradientStop, NodeProps, Paint, PaintProps, Shadow, SolidPaint, Stroke } from "./types.ts";
+import { effectiveIndexes, SHADER_DEFAULTS } from "./shaders.ts";
+import type { Fill, GradientPaint, GradientStop, NodeProps, Paint, PaintProps, Shader, Shadow, SolidPaint, Stroke, Texture } from "./types.ts";
 
 export const MAX_FILLS = 8;
 export const MAX_IMAGE_FILLS = 4;
@@ -10,6 +11,20 @@ export const MAX_STOPS = 16;
 export const MAX_STROKES = 4;
 export const MAX_SHADOWS = 8;
 export const MAX_BLUR = 250;
+
+/** Paso y grosor de cada trama si no se indican (px; en `rays`, grados). */
+export const TEXTURE_DEFAULTS: Readonly<Record<Texture, { size: number; weight: number }>> = {
+  grain: { size: 1, weight: 1 },
+  dots: { size: 16, weight: 3 },
+  grid: { size: 32, weight: 1 },
+  lines: { size: 12, weight: 2 },
+  checker: { size: 24, weight: 24 },
+  rays: { size: 20, weight: 10 },
+  rings: { size: 24, weight: 2 },
+};
+
+/** Paso máximo: por encima de 40 el grano son manchas y el render ya no lo distingue. */
+export const maxTextureSize = (texture: Texture): number => (texture === "grain" ? 40 : 400);
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
@@ -108,6 +123,8 @@ export interface ColorUse {
   /** Ruta dentro del valor de la prop (`[]` = la prop entera es el color). */
   path: (string | number)[];
   value: string;
+  /** Solo admite un literal (paleta de un sombreador): no se puede cambiar por una variable. */
+  literal?: true;
 }
 
 /** Cada color usado (fill, paradas, bordes, sombras, color) con su ruta, para pageStyles y búsquedas. */
@@ -119,8 +136,16 @@ export function colorUses(node: Pick<NodeProps, "color"> & PaintProps): ColorUse
   const paint = (p: unknown, base: (string | number)[]) => {
     if (typeof p === "string") return add("fill", base, p);
     if (!isObject(p)) return;
-    if (p.type === "solid") add("fill", [...base, "color"], p.color);
-    else if (Array.isArray(p.stops)) {
+    if (p.type === "solid" || p.type === "texture") add("fill", [...base, "color"], p.color);
+    else if (p.type === "shader") {
+      // La paleta que se pinta: la de fábrica si no hay otra y, en los de dos tintas, solo los dos colores que salen.
+      const shader = p.shader as Shader;
+      const palette: readonly unknown[] = Array.isArray(p.colors) && p.colors.length ? p.colors : (SHADER_DEFAULTS[shader] ?? []);
+      for (const i of effectiveIndexes(shader, palette.length)) {
+        const c = palette[i];
+        if (typeof c === "string") uses.push({ prop: "fill", path: [...base, "colors", i], value: c, literal: true });
+      }
+    } else if (Array.isArray(p.stops)) {
       p.stops.forEach((s: unknown, i: number) =>
         typeof s === "string" ? add("fill", [...base, "stops", i], s) : isObject(s) && add("fill", [...base, "stops", i, "color"], s.color),
       );

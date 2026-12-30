@@ -29,7 +29,7 @@ export function normalizeNotes(raw: string): { text: string; trimmed: boolean } 
 export function notesOps(slideId: string, saved: string, draft: string): { ops: Op[]; trimmed: boolean } {
   const { text, trimmed } = normalizeNotes(draft);
   if (text === saved || speakerNotesProblem(text)) return { ops: [], trimmed: false };
-  return { ops: [{ op: "update", id: slideId, props: { speakerNotes: text === "" ? null : text } }], trimmed };
+  return { ops: [{ op: "update", id: slideId, props: { speakerNotes: text === "" ? null : text }, expectedSpeakerNotes: saved }], trimmed };
 }
 
 /** «4.620 / 5.000» desde 4500; null antes. */

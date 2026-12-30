@@ -14,6 +14,11 @@ import type { RegistryPreviewView, RegistrySubscriptionView } from '../../core/r
 import type { DocStore } from '../storage/documents.ts';
 import type { Exclusive } from '../api/docLocks.ts';
 import type { RegistryStore, RegistrySubscription, RegistryStoredRevision } from './store.ts';
+import { assertWebFrameOrigin } from '../api/editorOrigin.ts';
+import { WEB_FRAME_AGENT_MESSAGE } from '../../core/model/webFrame.ts';
+
+/** C12: el contenido de un registry (red, conversión, sincronización automática) nunca pone ni cambia un frame web. */
+const NO_EDITOR_ORIGIN = Object.freeze({});
 
 export function registryDocumentHash(doc: JavDocument): string {
   const copy = cloneDocumentData(doc); copy.meta.updatedAt = ''; copy.meta.createdAt = ''; if (copy.library) copy.library.publishedAt = '';
@@ -169,6 +174,8 @@ export class RegistryService {
       if (!acceptPartial && p.kit.items.some(i => i.compatibility !== 'compatible')) throw new Error('Revisa y acepta los elementos parciales u omitidos antes de importar.');
       if (p.view.conflicts.length) throw new Error('Resuelve los conflictos del kit antes de aplicar.');
       validateSynced(p.view.document);
+      // Primera instalación: un kit de un registry es dato remoto y nunca trae direcciones de frame web (C12).
+      if (!p.subscription) assertWebFrameOrigin(NO_EDITOR_ORIGIN, { pages: [] }, p.view.document);
       const { storage, documents, exclusive } = this.deps;
       const now = new Date().toISOString();
       let s = p.subscription;
@@ -196,6 +203,7 @@ export class RegistryService {
         if (p.view.changed && registryDocumentHash(current.doc) !== registryDocumentHash(p.view.document)) {
           const intent = { id: randomUUID(), subscriptionId: s!.id, docId: s!.docId, beforeHash: registryDocumentHash(current.doc), afterHash: registryDocumentHash(p.view.document), revisionHash: p.kit.hash, beforeRevisionHash: s!.installedHash, createdAt: now };
           await storage.prepareIntent(intent); guard();
+          assertWebFrameOrigin(NO_EDITOR_ORIGIN, current.doc, p.view.document);
           if (!await documents.commitIf(s!.docId, current.doc, p.view.document, { agent, summary: 'Sincronizar registry', nodeIds: [] })) throw new Error('El kit cambió durante la sincronización.');
           await documents.flush(); await storage.reconcileIntent(intent.id, registryDocumentHash(await documents.get(s!.docId)));
         }
@@ -212,10 +220,11 @@ export class RegistryService {
             if (current.revision !== c.revision || current.doc !== c.before) throw new Error('El documento cambió.');
             if (!c.plan.changed) return;
             validateSynced(c.plan.document);
+            assertWebFrameOrigin(NO_EDITOR_ORIGIN, current.doc, c.plan.document);
             if (!await documents.commitIf(c.docId, current.doc, c.plan.document, { agent, summary: 'Actualizar kit de registry', nodeIds: [] })) throw new Error('El documento cambió.');
             await documents.flush();
           }); results.push({ docId: c.docId, ok: true, changed: c.plan.changed });
-        } catch { results.push({ docId: c.docId, ok: false, error: 'El documento cambió o no pudo guardarse; vuelve a comprobar.' }); }
+        } catch (err) { results.push({ docId: c.docId, ok: false, error: err instanceof Error && err.message === WEB_FRAME_AGENT_MESSAGE ? WEB_FRAME_AGENT_MESSAGE : 'El documento cambió o no pudo guardarse; vuelve a comprobar.' }); }
       }
       return { ok: true, subscriptionId: s.id, docId: s.docId, libraryId: s.libraryId, consumers: results };
     } finally { this.writing = false; }
@@ -269,6 +278,8 @@ export class RegistryService {
     await this.deps.exclusive(docId, async () => {
       guard();
       if (this.deps.documents.headRevision(sub.docId) !== source.revision || this.deps.documents.headRevision(docId) !== snapshot.revision) throw new Error('La librería o el documento cambió.');
+      // C12: solo `jav_library` desde el WS del editor (`EDITOR_ORIGIN` en `params`) copia o cambia un frame web.
+      assertWebFrameOrigin(params, snapshot.doc, plan.document);
       if (plan.changed && !await this.deps.documents.commitIf(docId, snapshot.doc, plan.document, { agent: signatureOf(params), summary: 'Actualizar kit de registry', nodeIds: [] })) throw new Error('El documento cambió.');
       if (plan.changed) await this.deps.documents.flush();
     });

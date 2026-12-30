@@ -1,4 +1,5 @@
-import type { JavDocument, JavNode, ThemeModes } from "../../core/model/types.ts";
+import { shaderCss } from "../../core/render/shader.ts";
+import type { ShaderPaint, JavDocument, JavNode, ThemeModes } from "../../core/model/types.ts";
 import { isDocumentId } from "../../core/model/documentName.ts";
 import { expandInstance, resolveValue } from "../../core/render/resolve.ts";
 import { applyTheme, defaultModes } from "../../core/render/theme.ts";
@@ -79,6 +80,13 @@ export async function renderHomePreview(input: JavDocument, preferred?: string, 
     if (value && typeof value === "object") {
       const out = Object.fromEntries(Object.entries(value).filter(([name]) => name !== "href").map(([name, item]) => [name, clean(item, modes, depth + 1, name)]).filter(([, item]) => item !== undefined));
       if (out.type === "image" && out.src === undefined && key !== "") return undefined;
+      // Un sombreador ocupa poco en el documento y mucho en el HTML: se cobra lo que va a generar.
+      // El oculto no se pinta y el que no cabe se omite sin gastar lo que queda para el resto del contenido.
+      if (out.type === "shader" && key === "fill" && out.visible !== false) {
+        const cost = shaderCss(out as unknown as ShaderPaint)?.length ?? 0;
+        if (stringBytes + cost > 420_000) { limited = true; return undefined; }
+        stringBytes += cost;
+      }
       return out;
     }
     return value;
@@ -140,8 +148,9 @@ export async function renderHomePreview(input: JavDocument, preferred?: string, 
   signal?.throwIfAborted();
   const body = inlineLucide(exportHtmlCode(doc, { ids: [root.id] }, false, "none", icons), icons);
   const html = `<!doctype html>\n<html lang="es"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${HOME_PREVIEW_CSP}"><meta name="referrer" content="no-referrer"><title>${escapeHtml(input.name)}</title><style>/*JAV_PREVIEW_FONT*/*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden}body{font-family:Inter,Arial,sans-serif;background:#f4f3ef}a{pointer-events:none}</style></head><body>${body}</body></html>`;
+  if (Buffer.byteLength(html) > MAX_HTML) return { ...base, html: null, width, height, empty: false, limited: true };
   const check = validateShareHtml(html, { responsive: true, tables: true });
-  if (Buffer.byteLength(html) > MAX_HTML || check.remote || check.problems.length) return { ...base, html: null, width, height, empty: false, limited: true };
+  if (check.remote || check.problems.length) return { ...base, html: null, width, height, empty: false, limited: true };
   return { ...base, html, width, height, empty: false, limited };
 }
 

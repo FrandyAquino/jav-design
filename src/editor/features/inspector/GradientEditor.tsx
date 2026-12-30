@@ -22,6 +22,7 @@ import {
   rotate90,
   setStopColor,
   stepFor,
+  stopBinding,
   stopValueText,
 } from "./gradientModel.ts";
 
@@ -244,9 +245,9 @@ export function GradientEditor({ paint, modes, onChange }: { paint: GradientPain
 
       {stop && (
         <div className="flex min-w-0 flex-col gap-2">
-          <ColorInput value={stop.color} allowEmpty={false} modes={modes} onCommit={onStopColor} />
+          <ColorInput value={stop.color} allowEmpty={false} modes={modes} onCommit={onStopColor} binding={stopBinding(paint.type, stops, sel)} bindingLostNotice="La parada cambió mientras se elegía el color: no se pintó nada." />
           <div className="grid grid-cols-[minmax(0,1fr)_24px_24px] items-center gap-1.5">
-            <NumberInput label="Posición" title="Posición de la parada en %" value={pctOf(stop.position)} onCommit={onPosition} />
+            <NumberInput label="Posición" title="Posición de la parada en %" percent value={pctOf(stop.position)} onCommit={onPosition} />
             <IconButton title="Añadir parada" disabled={addBlocker} onClick={addInLargestGap}>
               <Plus size={12} aria-hidden />
             </IconButton>
@@ -290,14 +291,14 @@ export function GradientEditor({ paint, modes, onChange }: { paint: GradientPain
 
       {paint.type !== "linear" && (
         <Grid>
-          <NumberInput label="X" title="Centro horizontal" value={pctOf(center[0])} onCommit={(v) => setPair("center", 0, v, 1)} />
-          <NumberInput label="Y" title="Centro vertical" value={pctOf(center[1])} onCommit={(v) => setPair("center", 1, v, 1)} />
+          <NumberInput label="X" title="Centro horizontal en % de la caja" percent value={pctOf(center[0])} onCommit={(v) => setPair("center", 0, v, 1)} />
+          <NumberInput label="Y" title="Centro vertical en % de la caja" percent value={pctOf(center[1])} onCommit={(v) => setPair("center", 1, v, 1)} />
         </Grid>
       )}
       {isRadial && (
         <Grid>
-          <NumberInput label="Ancho" title="Radio horizontal en % de la caja" value={pctOf(size[0])} onCommit={(v) => setPair("size", 0, v, 4)} />
-          <NumberInput label="Alto" title="Radio vertical en % de la caja" value={pctOf(size[1])} onCommit={(v) => setPair("size", 1, v, 4)} />
+          <NumberInput label="Ancho" title="Radio horizontal en % de la caja" percent value={pctOf(size[0])} onCommit={(v) => setPair("size", 0, v, 4)} />
+          <NumberInput label="Alto" title="Radio vertical en % de la caja" percent value={pctOf(size[1])} onCommit={(v) => setPair("size", 1, v, 4)} />
         </Grid>
       )}
     </div>

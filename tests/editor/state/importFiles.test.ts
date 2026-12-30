@@ -1,3 +1,4 @@
+import { planSvgBatch } from "../../../src/editor/state/svgBatch.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SVG_LIMITS } from "../../../src/core/model/svgXml.ts";
@@ -8,7 +9,6 @@ import {
   errorPrefix,
   importToast,
   pastedSvgText,
-  planSvgBatch,
   readSvgFiles,
   splitSvgFiles,
   type FileLike,

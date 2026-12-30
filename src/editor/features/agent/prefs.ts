@@ -1,9 +1,11 @@
 import type { AgentProvider, AgentRole } from "../../../core/agents/chat.ts";
-import { defaultSettings, type AgentSettings } from "../../../core/agents/settings.ts";
+import { CAPABILITIES, defaultSettings, type AgentSettings } from "../../../core/agents/settings.ts";
 import { DEFAULT_MULTI, normalizeMulti, type MultiPrefs } from "./launchModel.ts";
 import { normalizeSettings } from "./modes.ts";
 
 const PREFS_KEY = "jav.agent.prefs";
+/** 2: la crítica automática y el juez de variantes pasan a ser opcionales (apagados); el rol ya no se recuerda. */
+const PREFS_VERSION = 2;
 export interface Prefs {
   provider: AgentProvider;
   role: AgentRole;
@@ -18,6 +20,8 @@ export interface Prefs {
    * juez automático y qué hacer con las demás al elegir. Las partes y direcciones no se guardan.
    */
   multi: MultiPrefs;
+  /** Modo Experimento: el agente recibe una dirección de arte arriesgada y distinta cada vez. Apagado de serie. */
+  experiment: boolean;
   /** Avisos al terminar un encargo, en la app y del sistema (spec 022 · D3). Apagada, no avisa por ningún sitio. */
   notify: boolean;
   /** Adjuntar al enviar una captura de la selección (spec 022 · D6). Solo actúa con `withSelection`. */
@@ -27,18 +31,26 @@ export interface Prefs {
 const DEFAULT_PREFS: Prefs = {
   provider: "claude",
   role: "designer",
-  review: 1,
+  review: 0,
   withSelection: true,
   agentNames: "",
   multi: { ...DEFAULT_MULTI },
+  experiment: false,
   notify: true,
   captureSelection: true,
   settings: { claude: defaultSettings("claude"), codex: defaultSettings("codex"), api: defaultSettings("api") },
 };
 
+/** El modelo que venía de serie pasa una vez al vigente; otro elegido a mano se respeta. */
+const upgraded = (settings: AgentSettings | undefined): AgentSettings | undefined =>
+  settings?.model === "claude-opus-5-5" ? { ...settings, model: CAPABILITIES.claude.defaultModel } : settings;
+
 export function loadPrefs(): Prefs {
   try {
-    const saved = JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as Partial<Prefs> & { model?: string };
+    const { version, ...raw } = JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as Partial<Prefs> & { model?: string; version?: number };
+    // Antes la revisión venía encendida de serie: lo guardado entonces no es una elección, así que se apaga una vez.
+    const fresh = version === PREFS_VERSION;
+    const saved = fresh ? raw : { ...raw, review: DEFAULT_PREFS.review, multi: { ...(raw.multi ?? DEFAULT_MULTI), judge: DEFAULT_MULTI.judge } };
     const provider: AgentProvider = saved.provider === "codex" || saved.provider === "api" ? saved.provider : "claude";
     // Preferencias anteriores solo guardaban `model` del proveedor elegido.
     const legacy = (p: AgentProvider) => (p === provider ? saved.model : undefined);
@@ -46,14 +58,15 @@ export function loadPrefs(): Prefs {
       ...DEFAULT_PREFS,
       ...saved,
       provider,
-      // UI y UX ya no se eligen: el Diseñador los cubre.
-      role: saved.role === "critic" ? "critic" : "designer",
+      // «Solo revisar» vale para el mensaje en curso: una sesión nueva siempre empieza con el Diseñador.
+      role: "designer",
       multi: normalizeMulti(saved.multi),
+      experiment: saved.experiment === true,
       notify: typeof saved.notify === "boolean" ? saved.notify : DEFAULT_PREFS.notify,
       captureSelection: typeof saved.captureSelection === "boolean" ? saved.captureSelection : DEFAULT_PREFS.captureSelection,
       agentNames: typeof saved.agentNames === "string" ? saved.agentNames.slice(0, 2000) : "",
       settings: {
-        claude: normalizeSettings("claude", saved.settings?.claude, legacy("claude")),
+        claude: normalizeSettings("claude", fresh ? saved.settings?.claude : upgraded(saved.settings?.claude), legacy("claude")),
         codex: normalizeSettings("codex", saved.settings?.codex, legacy("codex")),
         api: normalizeSettings("api", saved.settings?.api),
       },
@@ -65,7 +78,7 @@ export function loadPrefs(): Prefs {
 
 export function savePrefs(prefs: Prefs) {
   try {
-    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ ...prefs, role: "designer", version: PREFS_VERSION }));
   } catch {
     // Sin almacenamiento disponible.
   }

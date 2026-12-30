@@ -66,8 +66,8 @@ const doc = docOf([
 test("lanzador: borrador inicial con lo recordado", () => {
   const d = draftOf("split", 3);
   assert.equal(d.rows.length, 3);
-  assert.ok(d.rows.every((r) => key(r) === "claude:claude-opus-5-5" && r.part === ""));
-  assert.deepEqual(multiPrefsOf(d), { mode: "split", count: 3, preset: "desktop", axis: "layout", judge: true, pickAction: "archive", sequential: null, team: false });
+  assert.ok(d.rows.every((r) => key(r) === "claude:claude-opus-5-6" && r.part === ""));
+  assert.deepEqual(multiPrefsOf(d), { mode: "split", count: 3, preset: "desktop", axis: "layout", judge: false, pickAction: "archive", sequential: null, team: false });
 });
 
 test("lanzador: setCount entre 1 y 6, añade al final y quita las últimas", () => {
@@ -89,9 +89,9 @@ test("lanzador: en Lado a lado el modelo añadido no repite mientras haya libres
   const d = draftOf("compare", 6);
   const keys = d.rows.map(key);
   assert.equal(new Set(keys).size, 6);
-  assert.equal(keys[0], "claude:claude-opus-5-5");
+  assert.equal(keys[0], "claude:claude-opus-5-6");
   // El siguiente al de la última fila en el catálogo.
-  assert.equal(keys[1], "claude:claude-sonnet-5-5");
+  assert.equal(keys[1], "claude:claude-sonnet-5-6");
   assert.equal(keys[2], "claude:claude-haiku-5-5");
 });
 
@@ -113,11 +113,11 @@ test("lanzador: pasar a Lado a lado con el mismo modelo en todas las filas diver
   assert.equal(d.rows[1]!.part, "Precios");
   // Con modelos ya distintos no se toca nada.
   const custom = setRowModel(draftOf("split", 2), 1, "codex", "gpt-6-luna");
-  assert.deepEqual(setMode(custom, "compare", both).rows.map(key), ["claude:claude-opus-5-5", "codex:gpt-6-luna"]);
+  assert.deepEqual(setMode(custom, "compare", both).rows.map(key), ["claude:claude-opus-5-6", "codex:gpt-6-luna"]);
 });
 
 test("lanzador: setRowModel conserva el esfuerzo solo si el proveedor lo admite", () => {
-  let d = setRowModel(draftOf("split", 1), 0, "claude", "claude-opus-5-5", "max");
+  let d = setRowModel(draftOf("split", 1), 0, "claude", "claude-opus-5-6", "max");
   assert.equal(d.rows[0]!.effort, "max");
   d = setRowModel(d, 0, "codex", "gpt-6.1-sol");
   assert.equal(d.rows[0]!.effort, null);
@@ -136,19 +136,21 @@ test("lanzador: setPart recorta a 80", () => {
 
 test("destino: «Secciones dentro de «X»» solo con un frame vertical seleccionado y en Repartir", () => {
   const values = (sel: string[], mode: "split" | "compare" = "split") => targetOptions(doc, sel, mode).map((o) => o.value);
-  assert.deepEqual(values([]), ["desktop", "tablet", "mobile"]);
-  assert.deepEqual(values(["landing"]), ["sections", "desktop", "tablet", "mobile"]);
+  // Repartir ofrece primero «Un solo diseño» (un frame nuevo con una parte por agente) y después pantallas nuevas.
+  assert.deepEqual(values([]), ["design-desktop", "design-tablet", "design-mobile", "desktop", "tablet", "mobile"]);
+  assert.deepEqual(values(["landing"]), ["sections", "design-desktop", "design-tablet", "design-mobile", "desktop", "tablet", "mobile"]);
   assert.equal(targetOptions(doc, ["landing"], "split")[0]!.label, "Secciones dentro de «Landing»");
   assert.deepEqual(targetOptions(doc, ["landing"], "split")[0]!.target, { kind: "sections", parentId: "landing" });
-  assert.deepEqual(values(["hero"]), ["sections", "desktop", "tablet", "mobile"]);
+  assert.deepEqual(values(["hero"]), ["sections", "design-desktop", "design-tablet", "design-mobile", "desktop", "tablet", "mobile"]);
   assert.deepEqual(values(["landing"], "compare"), ["desktop", "tablet", "mobile"]);
-  assert.deepEqual(values(["landing", "hero"]), ["desktop", "tablet", "mobile"]);
-  assert.deepEqual(values(["row"]), ["desktop", "tablet", "mobile"]);
-  assert.deepEqual(values(["free"]), ["desktop", "tablet", "mobile"]);
-  assert.deepEqual(values(["r1"]), ["desktop", "tablet", "mobile"]);
-  assert.deepEqual(values(["nope"]), ["desktop", "tablet", "mobile"]);
-  assert.equal(targetOptions(null, ["landing"], "split").length, 3);
-  assert.equal(targetOptions(doc, [], "split")[0]!.label, "Pantallas nuevas · Escritorio 1440");
+  assert.deepEqual(values(["landing", "hero"]), ["design-desktop", "design-tablet", "design-mobile", "desktop", "tablet", "mobile"]);
+  assert.deepEqual(values(["row"]), ["design-desktop", "design-tablet", "design-mobile", "desktop", "tablet", "mobile"]);
+  assert.deepEqual(values(["free"]), ["design-desktop", "design-tablet", "design-mobile", "desktop", "tablet", "mobile"]);
+  assert.deepEqual(values(["r1"]), ["design-desktop", "design-tablet", "design-mobile", "desktop", "tablet", "mobile"]);
+  assert.deepEqual(values(["nope"]), ["design-desktop", "design-tablet", "design-mobile", "desktop", "tablet", "mobile"]);
+  assert.equal(targetOptions(null, ["landing"], "split").length, 6);
+  assert.equal(targetOptions(doc, [], "split")[0]!.label, "Un solo diseño · Escritorio 1440");
+  assert.equal(targetOptions(doc, [], "split")[3]!.label, "Pantallas nuevas · Escritorio 1440");
 });
 
 test("destino: secciones por defecto mientras se ofrezcan; elegir una pantalla la recuerda", () => {
@@ -156,14 +158,14 @@ test("destino: secciones por defecto mientras se ofrezcan; elegir una pantalla l
   const withSections = targetOptions(doc, ["landing"], "split");
   const screens = targetOptions(doc, [], "split");
   assert.equal(selectedTarget(d, withSections).value, "sections");
-  assert.equal(selectedTarget(d, screens).value, "desktop");
+  assert.equal(selectedTarget(d, screens).value, "design-desktop");
   const mobile = setTarget(d, "mobile");
   assert.equal(selectedTarget(mobile, withSections).value, "mobile");
   assert.equal(mobile.preset, "mobile");
   const sections = setTarget(mobile, "sections");
   assert.equal(selectedTarget(sections, withSections).value, "sections");
-  // Si la selección cambia y ya no se ofrecen, vuelve a la pantalla recordada.
-  assert.equal(selectedTarget(sections, screens).value, "mobile");
+  // Si la selección cambia y ya no se ofrecen, vuelve a «Un solo diseño» con el tamaño recordado.
+  assert.equal(selectedTarget(sections, screens).value, "design-mobile");
 });
 
 const ctx = (over: Partial<LaunchContext> = {}): LaunchContext => ({
@@ -298,7 +300,7 @@ test("prefs multi: normalización", () => {
   assert.deepEqual(normalizeMulti({ axis: "color", judge: "sí", pickAction: "rm", sequential: "sí" }), DEFAULT_MULTI);
   assert.equal(normalizeMulti({ axis: "creative" }).axis, "creative");
   assert.equal(normalizeMulti({ sequential: true }).sequential, true);
-  assert.equal(normalizeMulti({ mode: "variants", count: 9 }).count, 5);
+  assert.equal(normalizeMulti({ mode: "variants", count: 9 }).count, 6);
   assert.deepEqual(normalizeMulti({ count: "4" }), DEFAULT_MULTI);
 });
 
@@ -314,20 +316,20 @@ const vdoc = docOf([
 const variantsOf = (count = 3, axis: "layout" | "style" = "layout", applied: string | null = null) =>
   initialDraft({ mode: "variants", count, preset: "desktop", axis }, claudeBase, both, { appliedStyle: applied });
 
-test("variantes: setMode conserva 1, setCount 1…5 y contador con sus motivos", () => {
+test("variantes: setMode conserva 1, setCount 1…6 y contador con sus motivos", () => {
   const one = draftOf("split", 1);
   const v = setMode(one, "variants", both);
   assert.equal(v.mode, "variants");
   assert.equal(v.rows.length, 1);
   assert.equal(setCount(v, 0, both).rows.length, 1);
-  assert.equal(setCount(v, 9, both).rows.length, 5);
+  assert.equal(setCount(v, 9, both).rows.length, 6);
   assert.equal(key(setCount(v, 2, both).rows[1]!), key(v.rows[0]!));
   assert.equal(countDownBlocker(v), "Mínimo 1 variación");
   assert.equal(countDownBlocker(setCount(v, 3, both)), null);
-  assert.equal(countUpBlocker(setCount(v, 5, both)), "Máximo 5 variaciones");
+  assert.equal(countUpBlocker(setCount(v, 6, both)), "Máximo 6 variaciones");
   assert.equal(countUpBlocker(draftOf("split", 6)), "Máximo 6 agentes");
-  // Pasar de 6 agentes a variaciones recorta a 5.
-  assert.equal(setMode(draftOf("split", 6), "variants", both).rows.length, 5);
+  // Pasar de 6 agentes a variaciones las conserva.
+  assert.equal(setMode(draftOf("split", 6), "variants", both).rows.length, 6);
   // Recordado en variantes con count 1: una sola variación.
   assert.equal(initialDraft({ mode: "variants", count: 1, preset: "desktop" }, claudeBase, both).rows.length, 1);
   // Volver a Repartir conserva las filas.
@@ -354,7 +356,7 @@ test("variantes: dirección recortada, juez y textos", () => {
   const d = setDirection(variantsOf(), 0, "x".repeat(200));
   assert.equal(d.rows[0]!.direction.length, 80);
   assert.equal(setJudge(d, false).judge, false);
-  assert.equal(variantsOf().judge, true);
+  assert.equal(variantsOf().judge, false);
   assert.equal(directionPlaceholder(1), "Dos columnas");
   assert.equal(directionAriaLabel(0), "Dirección de la variante 1");
   assert.equal(styleAriaLabel(2), "Estilo de la variante 3");
@@ -364,7 +366,7 @@ test("variantes: dirección recortada, juez y textos", () => {
   assert.match(taskPlaceholder("variants"), /^Qué buscas en las variantes \(opcional\)/);
   assert.equal(modeHelp("variants", { id: "hero", name: "Hero" }), "Cada agente parte de una copia de «Hero» y explora otra dirección.");
   assert.equal(modeHelp("variants", { problem: "Selecciona un frame para pedir variantes" }), "Selecciona un frame para pedir variantes");
-  assert.equal(modeHelp("split"), "Un orquestador divide el encargo y cada agente diseña una parte en su propio frame.");
+  assert.equal(modeHelp("split"), "Un coordinador divide el encargo y cada agente diseña su parte del mismo diseño.");
 });
 
 test("variantSource: selección vacía o múltiple, texto, instancia, maestro, grande y válido", () => {
@@ -441,5 +443,5 @@ test("toLaunchSpec en variantes: variant con sourceSize, direcciones limpias, si
   const back = toLaunchSpec(setAxis(manual, "layout"), { ...specInput(s), source: { id: "hero" } });
   assert.ok(back.agents.every((a) => a.style === undefined));
   assert.equal(multiPrefsOf(s, { pickAction: "delete" }).pickAction, "delete");
-  assert.deepEqual(multiPrefsOf(s), { mode: "variants", count: 2, preset: "desktop", axis: "style", judge: true, pickAction: "archive", sequential: null, team: false });
+  assert.deepEqual(multiPrefsOf(s), { mode: "variants", count: 2, preset: "desktop", axis: "style", judge: false, pickAction: "archive", sequential: null, team: false });
 });

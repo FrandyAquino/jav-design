@@ -1,0 +1,21 @@
+/* Burbujas de actividad con el chat cerrado: avatares de 32 px bajo el botón que reabre el panel derecho. */
+.jav-agent-bubbles { position: absolute; top: 56px; right: 14px; z-index: 30; display: flex; flex-direction: column; gap: 6px; animation: jav-bubbles-in var(--duration-normal, 200ms) var(--ease-standard, ease) both; }
+@keyframes jav-bubbles-in { from { opacity: 0; transform: translateX(4px); } }
+.jav-agent-bubble { position: relative; display: grid; width: 32px; height: 32px; place-items: center; padding: 0; border: 1px solid var(--shell-border); border-radius: 50%; background: var(--shell-sheet); box-shadow: 0 4px 14px var(--shell-menu-drop); cursor: pointer; transition: transform var(--duration-fast, 120ms) var(--ease-standard, ease); }
+.jav-agent-bubble:hover { transform: scale(1.06); }
+.jav-agent-bubble:active { transform: scale(.96); }
+.jav-agent-bubble:focus-visible { outline: 1px solid var(--focus-outline); outline-offset: 2px; }
+.jav-agent-bubble-face { display: grid; width: 24px; height: 24px; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--bubble) 18%, transparent); color: var(--bubble); font-size: 12px; font-weight: 600; line-height: 1; }
+.jav-agent-bubble-state { position: absolute; right: -1px; bottom: -1px; display: grid; width: 12px; height: 12px; place-items: center; border: 2px solid var(--shell-sheet); border-radius: 50%; background: var(--shell-faint); color: #fff; }
+.jav-agent-bubble[data-state="running"] .jav-agent-bubble-state { background: var(--bubble); animation: jav-bubble-pulse 1.6s var(--ease-standard, ease) infinite; } /* motion: latido continuo mientras trabaja */
+.jav-agent-bubble[data-state="done"] .jav-agent-bubble-state { background: var(--shell-ok); }
+.jav-agent-bubble[data-state="error"] .jav-agent-bubble-state { background: var(--shell-danger); }
+@keyframes jav-bubble-pulse { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) {
+  .jav-agent-bubbles, .jav-agent-bubble-state { animation: none !important; }
+  .jav-agent-bubble { transition: none; }
+  .jav-agent-bubble:is(:hover, :active) { transform: none; }
+}
+body[data-jav-motion="reduce"] :is(.jav-agent-bubbles, .jav-agent-bubble-state) { animation: none !important; }
+body[data-jav-motion="reduce"] .jav-agent-bubble { transition: none; transform: none; }
+@media (forced-colors: active) { .jav-agent-bubble { border-color: ButtonText; box-shadow: none; } }

@@ -22,6 +22,7 @@ import {
   type ZoomLimits,
 } from "../lib/presentCamera.ts";
 import { keepSlides } from "../lib/presentInk.ts";
+import { NO_SCROLL, scrollNav, type Scroll, type ScrollMetrics } from "../lib/presentScroll.ts";
 import {
   GOTO_IDLE_MS,
   GOTO_MAX_DIGITS,
@@ -54,6 +55,8 @@ export function createPresentSession(deps: SessionDeps) {
   let tickTimer: unknown = null;
   let gotoTimer: unknown = null;
   let frame: unknown = null;
+  /** Métricas de desplazamiento por ventana (`reportScroll`); el teclado usa la de la vista más grande. */
+  const metrics = new Map<string, ScrollMetrics>();
 
   function set(patch: Partial<PresentSession>): void {
     state = { ...state, ...patch };
@@ -76,9 +79,17 @@ export function createPresentSession(deps: SessionDeps) {
       presenterView: state.view === "presenter",
       timerRunning: state.timer.startedAt !== null,
       zoomPct: zoomPct ?? 100,
+      frameFit: state.frameFit,
     };
     const text = announcementFor(cmd, ctx);
     if (text !== null) say(text);
+  }
+
+  /** La vista más alta manda (la del público suele ser la proyectada). */
+  function scrollMetrics(): ScrollMetrics | null {
+    let best: ScrollMetrics | null = null;
+    for (const m of metrics.values()) if (!best || m.pageH * m.scale > best.pageH * best.scale) best = m;
+    return best;
   }
 
   const ink = createInk({
@@ -234,6 +245,8 @@ export function createPresentSession(deps: SessionDeps) {
       transition.cancel();
       lastSlideId = slide.id;
       ink.cancelStroke();
+      // Cada frame empieza arriba, como una página nueva.
+      if (state.scroll.x !== 0 || state.scroll.y !== 0) set({ scroll: NO_SCROLL });
       const base = baseRect();
       lastBase = base;
       if (state.mode === "tour" && base) {
@@ -384,9 +397,21 @@ export function createPresentSession(deps: SessionDeps) {
   function run(cmd: PresenterCommand): void {
     if (!active) return;
     switch (cmd.kind) {
-      case "nav":
-        navigate(cmd.action);
+      case "nav": {
+        // Un frame más alto que la pantalla se desplaza antes de pasar al siguiente (D: pantalla completa de un frame).
+        const m = cmd.step && state.mode === "slides" && state.camera === null && (cmd.action === "next" || cmd.action === "prev") ? scrollMetrics() : null;
+        const next = m ? scrollNav(state.scroll, m, cmd.action as "next" | "prev", cmd.step!) : null;
+        if (next) set({ scroll: next });
+        else navigate(cmd.action);
         break;
+      }
+      case "frameFit": {
+        stopAnimation();
+        transition.cancel();
+        set({ frameFit: state.frameFit === "fit" ? "actual" : "fit", camera: null });
+        announceCmd(cmd);
+        break;
+      }
       case "digit": {
         if (state.goto.length >= GOTO_MAX_DIGITS) break;
         if (gotoTimer !== null) deps.clearTimeout(gotoTimer);
@@ -458,12 +483,13 @@ export function createPresentSession(deps: SessionDeps) {
     extendStroke: (p: { x: number; y: number }, minDist: number): void => ink.extendStroke(p, minDist),
     endStroke: (): void => ink.endStroke(),
 
-    zoomAtPointer(at: { x: number; y: number }, factor: number): void {
+    /** `from`: lo que se ve ahora si el frame se estaba desplazando (sin él, la caja encajada). */
+    zoomAtPointer(at: { x: number; y: number }, factor: number, from0?: WorldRect): void {
       const b = boxes();
       if (!active || !b) return;
       transition.cancel();
       stopAnimation();
-      const from = state.camera ?? b.base;
+      const from = state.camera ?? from0 ?? b.base;
       set({ camera: settle(zoomRect(from, at, factor, b.limits), b.base) });
     },
 
@@ -473,6 +499,18 @@ export function createPresentSession(deps: SessionDeps) {
       if (!active || !b || !state.camera) return;
       stopAnimation();
       set({ camera: settle(panRect(state.camera, d, b.limits), b.base) });
+    },
+
+    /** Desplaza el frame (mundo, ya acotado por la ventana que lo pide). */
+    setScroll(p: Scroll): void {
+      if (!active) return;
+      if (p.x !== state.scroll.x || p.y !== state.scroll.y) set({ scroll: p });
+    },
+
+    /** Cada escenario interactivo dice cuánto puede desplazar; null al desmontarse o si el frame cabe. */
+    reportScroll(key: string, m: ScrollMetrics | null): void {
+      if (m) metrics.set(key, m);
+      else metrics.delete(key);
     },
 
     resetTimer(): void {

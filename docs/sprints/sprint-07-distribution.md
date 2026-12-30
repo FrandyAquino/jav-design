@@ -237,6 +237,12 @@ que abrirlas se anuncia (`devtools: true`) y bloquea el CDP **aunque Electron 44
 la página y los estados de carga no tienen comprobación propia en el script (sí en `npm test` con puente simulado).
 
 
+### Frame web vivo en el lienzo
+
+La vista integrada también puede vivir encima de un frame web del lienzo (`host: "canvas"` en `state/capture.ts`). Es la misma sesión, red (`captureNet`), permisos y aislamiento: solo cambia quién publica el rectángulo (`WebFrameLayer` en vez de `CaptureViewSlot`), que lleva `canvas: true`. Con esa marca, `desktop/captureView.ts` intercepta Esc antes que la página, devuelve el foco al editor y el puente avisa `canvasEscape` (contador en `capture:state`). La escala `"frame"` (`previewZoom`) emula el ancho del dispositivo y escala la vista al tamaño del frame en pantalla (0,05–4). La vista se oculta (rectángulo vacío) si no cabe entera en el lienzo, si el frame no es visible o si la cruza un menú, diálogo, lista o el chrome marcado con `data-jav-chrome`. Detalle en `docs/sprints/editor-features.md`.
+
+Acreditación nativa: `npx tsx scripts/check-desktop-capture.ts --web-frame` (app real con documentos, `userData` y perfil temporales; fixture local `/web-frame.html`; capturas `web-frame-*.png` en `.factory/desktop-capture/`). Resultado del 2026-12-30, macOS, Electron 44.10.0: 24/24. Crear el frame no pide nada; la web carga solo tras «Interactuar» (≈ 340 ms); `frameUrl` canónica; rectángulo publicado = caja del frame (±1 px) con `canvas: true`; ancho lógico 390 a escala 1, 1,251 y 0,8 siguiendo el zoom; scroll dentro de la página; un menú contextual que pisa el frame la oculta y al cerrarlo con Esc vuelve sin salir del modo vivo; «Captura» sustituye el relleno del frame sin cambiar la preferencia del lateral; Esc con el teclado en la página sale y la página no lo recibe; reabrir el documento no pide nada y enseña la captura.
+
 ### Perfil del navegador integrado
 
 Electron entrega al proceso hijo el directorio `browser-history` de su propio `userData`. El bloqueo de instancia única permite un único escritor por perfil. El servidor retira la ruta del entorno antes de lanzar otras herramientas. El historial nativo solo se consulta en el WebSocket de la ventana de escritorio y las pestañas web mantienen un historial independiente en memoria.

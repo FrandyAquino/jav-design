@@ -104,7 +104,41 @@ export interface ImagePaint extends PaintBase {
   /** Punto de alineación del ajuste, en fracciones de la caja. */
   position?: [number, number];
 }
-export type Paint = SolidPaint | GradientPaint | ImagePaint;
+export const TEXTURES = ["grain", "dots", "grid", "lines", "checker", "rays", "rings"] as const;
+export type Texture = (typeof TEXTURES)[number];
+/** Trama generada (sin imagen): deja ver lo que hay debajo entre sus marcas. Medidas en px CSS; en `rays`, en grados. */
+export interface TexturePaint extends PaintBase {
+  type: "texture";
+  texture: Texture;
+  /** Color de las marcas. `$variable` vale en todas menos en `grain` (va dentro de un SVG). Ausente = negro. */
+  color?: string;
+  /** Paso de la repetición (en `grain`, tamaño del grano). Ausente = `TEXTURE_DEFAULTS`. */
+  size?: number;
+  /** Grosor de la línea, el rayo o el anillo, o diámetro del punto. `grain` y `checker` no lo usan. */
+  weight?: number;
+  /** Grados: dirección de `lines`, giro de `rays`. */
+  angle?: number;
+  /** Centro de `rays` y `rings` en fracción de la caja. Ausente = [0.5, 0.5]. */
+  center?: [number, number];
+}
+export const SHADERS = ["mesh", "aurora", "smoke", "marble", "liquid", "silk", "waves", "contour", "caustics", "ink", "halftone", "holo"] as const;
+export type Shader = (typeof SHADERS)[number];
+/** Superficie generada (`core/render/shader.ts`): cubre la caja y, con el mismo `seed`, sale siempre igual. */
+export interface ShaderPaint extends PaintBase {
+  type: "shader";
+  shader: Shader;
+  /** De 2 a 6 colores `#rrggbb` (van dentro de un SVG: sin `$variable`). Ausente = `SHADER_DEFAULTS`. */
+  colors?: string[];
+  /** Tamaño del dibujo, de 0,25 a 4. Ausente = 1. */
+  scale?: number;
+  /** De 0 a 1: contraste, deformación o número de líneas, según cuál sea. Ausente = 0,5. */
+  intensity?: number;
+  /** Grados. En `halftone`, el de la trama. */
+  angle?: number;
+  /** Variante, de 0 a 9999. Ausente = 1. */
+  seed?: number;
+}
+export type Paint = SolidPaint | GradientPaint | ImagePaint | TexturePaint | ShaderPaint;
 /** Forma simple (color / degradado CSS / $variable), una capa o una lista. En listas, el índice 0 es la capa de ARRIBA. */
 export type Fill = string | Paint | (string | Paint)[];
 
@@ -221,7 +255,7 @@ export interface NodeProps {
   lineHeight?: NumValue;
   /** Px, o `$variable`. */
   letterSpacing?: NumValue;
-  textAlign?: "left" | "center" | "right";
+  textAlign?: "left" | "center" | "right" | "justify";
   fontStyle?: "normal" | "italic";
   textDecoration?: "none" | "underline" | "line-through";
   textTransform?: "none" | "uppercase" | "lowercase" | "capitalize";
@@ -272,6 +306,8 @@ export interface NodeProps {
   code?: import("./codeLayer.ts").CodeLayer;
   prototype?: import("./prototype.ts").PrototypeLink[];
   speakerNotes?: string;
+  /** Solo frame: frame web (URL canónica y dispositivo). Dato inerte: nunca se carga solo; no va en overrides. */
+  web?: import("./webFrame.ts").WebFrame;
   /** Solo frame raíz de «Importar web» (U10): recibo acotado, dato inerte. No se pinta, no se exporta, no va en overrides. */
   importReceipt?: import("./importReceipt.ts").ImportReceipt;
   /** Instrucciones de implementación, sin conversación ni efectos en el render. */

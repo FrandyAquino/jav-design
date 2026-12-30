@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type { WebSocket } from "ws";
 import { blankDocument } from "../../../src/core/library/starter.ts";
+import { EDITOR_ORIGIN } from "../../../src/server/api/editorOrigin.ts";
 import type { AgentRunner } from "../../../src/server/agents/runner.ts";
 import { createRpc, type EditorBridge, type Rpc } from "../../../src/server/api/rpc.ts";
 import type { EditorHub } from "../../../src/server/editor/hub.ts";
@@ -53,7 +54,7 @@ test("doc:import llama al RPC con exactamente {content, name, agent: Tú} aunque
   const { handle, calls } = make(async () => ({ id: "d1", active: "d1", dropped: [] }));
   const { ws, sent } = socket();
   await handle(ws, msg({ agent: "Nova · Diseño", docId: "otro", chat: true, group: { id: "g1" }, readOnly: false }));
-  assert.deepEqual(calls, [{ content: "{}", name: "proyecto", agent: "Tú" }]);
+  assert.deepEqual(calls, [{ content: "{}", name: "proyecto", agent: "Tú", [EDITOR_ORIGIN]: true }]);
   assert.deepEqual(sent, [{ type: "doc:imported", ref: "r1", ok: true, id: "d1", name: "Guardado", dropped: [], droppedCount: 0 }]);
 });
 

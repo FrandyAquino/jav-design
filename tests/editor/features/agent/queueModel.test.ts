@@ -21,13 +21,13 @@ test("queueView: nada en cola no pinta; en cola y en pausa con sus textos", () =
   const img = { id: "a".repeat(32), type: "png", width: 1, height: 1, bytes: 1, name: "x.png", source: "upload" } as const;
   const view = queueView({ agentName: "Nova", queue: [q("q1", "Haz el\nlogin"), q("q2", "Y el móvil", { skill: "movil", attachments: [img, img] })] })!;
   assert.equal(view.header, "En cola · 2");
-  assert.equal(view.help, "Se envían al terminar. ⌘↵ interrumpe y envía ya.");
+  assert.equal(view.help, "⌘↵ envía ya");
   assert.deepEqual(view.rows.map((r) => [r.index, r.text, r.images, r.skill]), [[1, "Haz el login", 0, undefined], [2, "Y el móvil", 2, "movil"]]);
   assert.equal(view.rows[0]!.tip, "Haz el\nlogin");
   assert.equal(view.rows[1]!.tip, null);
   assert.equal(view.rows[0]!.sendNowLabel, "Interrumpir a Nova y enviar este ya");
   assert.equal(view.full, false);
-  assert.equal(queueView({ queue: [q("q1", "x")] }, { mac: false })!.help, "Se envían al terminar. Ctrl+↵ interrumpe y envía ya.");
+  assert.equal(queueView({ queue: [q("q1", "x")] }, { mac: false })!.help, "Ctrl+↵ envía ya");
 
   const paused = queueView({ queuePaused: true, queue: [q("q1", "x"), q("q2", "y")] })!;
   assert.equal(paused.header, "En pausa · 2");

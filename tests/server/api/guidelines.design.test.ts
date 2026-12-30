@@ -46,11 +46,10 @@ test("mcp.ts: batch usa el resumen y las instrucciones llevan el bucle de verifi
   assert.match(shot, /Si falta evidencia vigente, dilo en la entrega/);
   const start = MCP.indexOf("instructions:");
   const instructions = MCP.slice(start, MCP.indexOf("},", start));
-  for (const part of ["jav_get_state", "'workflow'", "'ui-craft'", "'anti-slop'", "jav_batch_design", "jav_screenshot", "jav_audit_design", "'critique'"])
+  for (const part of ["jav_get_state", "jav_batch_design", "jav_screenshot", "jav_audit_design", "no un paso obligatorio", "sin guías ni capturas"])
     assert.ok(instructions.includes(part), part);
-  assert.match(instructions, /agrupar secciones compatibles.*límites atómicos/);
+  assert.match(instructions, /sección a sección \(15–60 capas por lote\)/);
   assert.match(instructions, /jav_screenshot y jav_audit_design de cada frame raíz modificado/);
-  assert.match(instructions, /Captura secciones si la pantalla es larga o compleja/);
 });
 
 test("workflow apunta al oficio y a la auditoría antes de entregar", () => {

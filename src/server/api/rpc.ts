@@ -1,6 +1,7 @@
 import { JavValidationError } from "../../core/model/schema.ts";
 import { createProposalPreviewRpc, type ProposalIdentity, type ProposalRenderer } from "./proposalPreview.ts";
 import { isDeepStrictEqual } from "node:util";
+import { applyLenient, type LenientContext } from "../../core/operations/lenientOps.ts";
 import { createDocumentDelta } from "../../core/operations/documentDelta.ts";
 import { readNodeData, nodeDataTextMatches } from "../../core/model/dataRead.ts";
 import { EDITOR_CONTEXT, type EditorContextScope, type EditorView } from "../collaboration/context.ts";
@@ -31,7 +32,7 @@ import { cloneDocumentData } from "../../core/model/clone.ts";
 import { exportReact, exportReactMany } from "../../core/export/exportReact.ts";
 import { importKit, kitById, KITS, missingKits } from "../../core/library/kits.ts";
 import { clip, countNodes, describeBatch } from "../../core/operations/batchReport.ts";
-import { applyOps, pageNotFoundMessage, type Op, type BatchResult } from "../../core/operations/ops.ts";
+import { aliasesIn, applyOps, pageNotFoundMessage, reservesAlias, type Op, type BatchResult } from "../../core/operations/ops.ts";
 import { pageById, pageOf, resolvePage } from "../../core/model/pages.ts";
 import { parseVariable, reservedKeyMessage, reservedSegment, THEME_ID_MESSAGE, ThemeAxisInputSchema } from "../../core/model/schema.ts";
 import { isSafeThemeId } from "../../core/model/safe.ts";
@@ -60,6 +61,8 @@ import { guidelines } from "./guidelines.ts";
 import { createStyleRpc } from "./styles.ts";
 import { createGuards, shortName, type GuardSources } from "./guards.ts";
 import { signatureOf } from "../../core/agents/signature.ts";
+import { createAliasMemory } from "./aliasMemory.ts";
+import { assertWebFrameOrigin, fromEditor, webHistoryGuard } from "./editorOrigin.ts";
 import { createSvgRpc } from "./svgRpc.ts";
 import { createLibraryRpc } from "./libraryRpc.ts";
 import { libraryPageOf, linkOf } from "../../core/library/shared.ts";
@@ -85,6 +88,9 @@ import { conciseBudget, conciseNode, conciseTokens, detailOf } from "./conciseVi
  * - sin `id`: captura la página `page` entera (unión de sus raíces; `context` no aplica).
  * - `expand: true` (solo con `id` y `context` 0): despliega los frames con scroll del nodo (spec 017 · D10).
  */
+/** Id de gesto que agrupa pasos de Deshacer de la persona. */
+const GESTURE_RE = /^[\w-]{1,64}$/;
+
 export interface EditorBridge {
   connected(): boolean;
   nativeConnected?(): boolean;
@@ -462,9 +468,16 @@ export interface RpcOptions extends GuardSources {
   exclusive?: Exclusive;
   /** Sprint 7 · R7: `runner.isChatAgent` para `importDocument` (camino estricto). Sin él, solo cuenta `chat: true`. */
   isChatAgent?: (agent: string) => boolean;
+  /** `runner.chatOwnerOf`: dueño de los alias entre lotes. Sin él, o si devuelve null, no se recuerdan. */
+  chatOwnerOf?: (agent: string) => string | null;
+  /** Recibe el preparador de lotes en memoria (mismas reglas que `batch`, zona incluida) para las vistas previas. */
+  onBatchPreview?: (preview: BatchPreview) => void;
   /** Sprint 7 · R7: `runner.documentsAllowedOf` (permiso «Documentos» del chat en el RPC). Sin él, no se comprueba. */
   documentsAllowedOf?: (agent: string) => boolean;
 }
+
+/** Aplica un lote en memoria con las reglas de `batch`, sin confirmar nada. */
+export type BatchPreview = (before: JavDocument, docId: string, agent: string, batch: { ops: Op[]; variables?: unknown; page?: string }) => JavDocument;
 
 /** Ids aleatorios de reserva para pruebas (main.ts pasa uno criptográfico). */
 const mathRandomId = (alphabet: string, length: number) =>
@@ -673,8 +686,11 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
     };
   };
 
+  const aliases = createAliasMemory();
+  /** La conversación, no su nombre: otra con el mismo nombre, o un cliente externo que firme igual, no la hereda. */
+  const aliasOwner = (p: Params, agent: string) => (p.chat === true ? options.chatOwnerOf?.(agent) ?? null : null);
   /** Misma validación atómica para confirmar o previsualizar; no escribe en el store. */
-  const prepareBatch = (before: JavDocument, ops: Op[], p: Params, id: string, agent: string, maxCreated?: number) => {
+  const prepareBatch = (before: JavDocument, ops: Op[], p: Params, id: string, agent: string, maxCreated?: number, owner = aliasOwner(p, agent)) => {
     let doc = before;
     // Variables y temas del mismo lote (crear una variable y usarla, un eje y ponerlo en un frame):
     // un solo commit, un solo paso de deshacer. Mismas reglas que setVariables (alias, ciclos, ejes).
@@ -691,11 +707,18 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       doc = patched.doc;
       varWarnings.push(...patched.warnings);
     }
-    const page = pageFor(doc, id, p);
+    const known = aliases.of(id, owner);
+    // `page: "@landing"` del lote: página creada por esta conversación en uno anterior.
+    const alias = typeof p.page === "string" && p.page.startsWith("@") ? p.page.slice(1) : null;
+    const earlierPage = alias !== null && known.earlier && Object.hasOwn(known.earlier, alias) && !reservesAlias(aliasesIn(ops), alias) ? pageById(doc, known.earlier[alias]!) : undefined;
+    const page = earlierPage ?? pageFor(doc, id, p);
     // Un intercambio de tokens puede cambiar solo variables/temas; conserva el mismo commit y candado.
     const result: BatchResult = patch && Array.isArray(ops) && ops.length === 0
       ? {doc, bindings:{}, changed:[], warnings:[], entries:[], pages:[]}
-      : applyOps(doc, ops, { page: page.id, ...(maxCreated !== undefined ? { maxCreated } : {}) });
+      : applyOps(doc, ops, { page: page.id, editor: fromEditor(p), ...known, ...(maxCreated !== undefined ? { maxCreated } : {}) });
+    // Frame web: solo la persona pone o cambia una dirección, desde el WebSocket del editor (`EDITOR_ORIGIN`, un
+    // símbolo que ningún cliente JSON puede mandar). Ningún agente, tampoco duplicando ni con una firma parecida.
+    assertWebFrameOrigin(p, before, result.doc);
     if (zone) {
       // Se compara con el documento de antes de todo el lote (variables incluidas); sin commit si algo se sale.
       const violators = zoneViolations(before, result.doc, result.changed, zone.zoneId);
@@ -704,6 +727,21 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
 
     return { result, page, varWarnings };
   };
+  /** Variables (las del propio lote mandan) y tamaños con los que se entiende un interlineado escrito en px. */
+  const lenientContext = (doc: JavDocument, variables: unknown): LenientContext => ({
+    number: (name) => {
+      const own = variables && typeof variables === "object" && Object.hasOwn(variables, name) ? (variables as Record<string, { value?: unknown }>)[name]?.value : undefined;
+      const value = own ?? (Object.hasOwn(doc.variables, name) ? doc.variables[name]?.value : undefined);
+      return typeof value === "number" ? value : undefined;
+    },
+    fontSize: (nodeId) => locate(doc, nodeId)?.node.fontSize,
+  });
+  // La vista previa pasa los mismos controles que el lote: solo lectura, documento del grupo y zona (en prepareBatch).
+  options.onBatchPreview?.((before, id, agent, { ops, variables, page }) => {
+    const groupDoc = guards.groupDocFor(agent);
+    if (guards.isReadOnly(agent) || (groupDoc !== null && groupDoc !== id)) throw new Error("vista previa fuera de su documento");
+    return applyLenient(ops, (tried) => prepareBatch(before, tried, { chat: true, ...(variables ? { variables } : {}), ...(page ? { page } : {}) } as Params, id, agent), lenientContext(before, variables)).result.result.doc;
+  });
 
   const designContext = createDesignContext({store,bridge,guards,options,exclusive,icons:iconResolverFor,receipts:options.handoffReceipts,onHandoff:options.onHandoffReceipt});
   const rpc: Rpc = {
@@ -805,11 +843,12 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       // Sprint 7 · R7: agentes (MCP, chat) por el contrato estricto; la persona (WS «Tú», CLI) como siempre.
       if (isAgentImport(p, options.isChatAgent)) {
         return importDocumentForAgent(
-          { store, readOnlyOf: guards.isReadOnly, groupDocOf: guards.groupDocFor, isChatAgent: options.isChatAgent, documentsAllowedOf: options.documentsAllowedOf },
+          { store, readOnlyOf: guards.isReadOnly, groupDocOf: guards.groupDocFor, isChatAgent: options.isChatAgent, documentsAllowedOf: options.documentsAllowedOf, dropWeb: true },
           p,
         );
       }
-      const { id, dropped } = await store.importDocument(str(p.content, "content"), str(p.name, "name"));
+      // C12: solo el `doc:import` del editor (`EDITOR_ORIGIN`) conserva las direcciones de frames web.
+      const { id, dropped } = await store.importDocument(str(p.content, "content"), str(p.name, "name"), { dropWeb: !fromEditor(p) });
       await store.activate(id);
       return { id, active: id, dropped };
     },
@@ -957,6 +996,8 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
       refuseReadOnly(p);
       const id = docId(p);
       const agent = signatureOf(p);
+      // Se fija al entrar: reasignar el nombre a mitad del lote no cambia de quién son los alias.
+      const owner = aliasOwner(p, agent);
       await assertGroupDoc(agent, id);
       // Adjuntos antes de leer el documento: un error descarta el lote entero y la E/S
       // no queda entre la lectura y el commit.
@@ -983,7 +1024,11 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
           scopedOps = [{ ...insert, node: { ...root, name } }];
           web.onRootName(name);
         }
-        const { result, page, varWarnings } = prepareBatch(staged, scopedOps, p, id, agent, maxCreated);
+        // Lotes de un modelo (`lenient`, lo pone el MCP): un desliz de una propiedad se corrige o se quita con aviso.
+        const attempt = p.lenient === true
+          ? applyLenient(scopedOps, (tried) => prepareBatch(staged, tried, p, id, agent, maxCreated, owner), lenientContext(staged, p.variables))
+          : { result: prepareBatch(staged, scopedOps, p, id, agent, maxCreated, owner), dropped: [] as string[] };
+        const { result, page, varWarnings } = attempt.result;
         await p[BATCH_RESULT_GUARD]?.(before, result.doc);
         const intent = typeof p.intent === "string" && p.intent ? `${p.intent} · ` : "";
         const { summary, created } = describeBatch(result.doc, result.entries, result.bindings);
@@ -1006,9 +1051,12 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
           summary: intent + feedSummary(result.doc, result.entries, result.bindings),
           nodeIds: effective,
           pageId: feedPage(result.doc, effective, result.pages, page.id),
+          // Solo la persona agrupa sus pasos: un agente no puede esconder cambios dentro de otro Deshacer.
+          ...(fromEditor(p) && typeof p.gesture === "string" && GESTURE_RE.test(p.gesture) ? { gesture: p.gesture } : {}),
         }, web?.signal, pen ?? web?.assertCurrent, web?.verifySelection);
         if (!committed) throw new Error("El documento cambió antes de confirmar el lote.");
-        const warnings = [...varWarnings, ...result.warnings, ...fontWarnings(result.doc, ops), ...fillOnTextWarnings(result.doc, ops)];
+        aliases.remember(id, owner, result.bindings);
+        const warnings = [...attempt.dropped, ...varWarnings, ...result.warnings, ...fontWarnings(result.doc, ops), ...fillOnTextWarnings(result.doc, ops)];
         return { summary, created, bindings: result.bindings, changed: result.changed, warnings, pages: result.pages,
           ...(differs ? { effectiveChanged: effective } : {}), ...(unchanged ? { unchanged: true } : {}) };
       });
@@ -1306,7 +1354,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
         refuseHistory(agent, id);
         if (!(await store.fileInfo(id))?.regular) return false;
         await store.get(id);
-        return store.undo(id, agent);
+        return store.undo(id, agent, webHistoryGuard(p));
       }) };
     },
 
@@ -1319,7 +1367,7 @@ export function createRpc(store: DocStore, bridge: EditorBridge, attachments: At
         refuseHistory(agent, id);
         if (!(await store.fileInfo(id))?.regular) return false;
         await store.get(id);
-        return store.redo(id, agent);
+        return store.redo(id, agent, webHistoryGuard(p));
       }) };
     },
 

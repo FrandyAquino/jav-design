@@ -13,10 +13,6 @@ import {
   readyToEdit,
 } from "../../../../src/editor/features/whiteboard/whiteboardModel.ts";
 
-const k = (key: string, code: string, m: Partial<{ metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; repeat: boolean }> = {}) => ({
-  key, code, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...m,
-});
-
 test("pizarra: herramientas pertinentes (Nota sí; Pluma, Escala e Interactuar no)", () => {
   for (const t of ["select", "note", "text", "frame", "rect", "arrow", "hand", "zoom"] as const) assert.ok(isBoardTool(t), t);
   for (const t of ["pen", "scale", "interact"] as const) assert.equal(isBoardTool(t), false, t);

@@ -381,7 +381,10 @@ export function createCaptureBridge(deps: CaptureBridgeDeps): CaptureBridge {
           if (view === v && picking && !lockInput && now() >= escapePendingUntil) sendText({ t: "pointer", phase, x, y });
         },
         onEscape: () => {
-          if (view !== v || !picking || now() < escapePendingUntil) return;
+          if (view !== v) return;
+          // Sin «Elegir elemento», solo llega en un frame web vivo del lienzo (la vista ya devolvió el foco al editor).
+          if (!picking) return void sendText({ t: "canvasEscape" });
+          if (now() < escapePendingUntil) return;
           if (nativePicking) escapePendingUntil = now() + 300;
           else setPicking(false);
           sendText({ t: "pickEscape" });
@@ -493,7 +496,7 @@ export function createCaptureBridge(deps: CaptureBridgeDeps): CaptureBridge {
         const r = rec(m.rect);
         if (!isCoord(r.x) || !isCoord(r.y) || !isCoord(r.w) || !isCoord(r.h)) return log("puente:vista");
         const parked = m.parked === true && r.w === 0 && r.h === 0;
-        return queueRect({ x: r.x, y: r.y, w: r.w, h: r.h, ...(parked && { parked: true }) });
+        return queueRect({ x: r.x, y: r.y, w: r.w, h: r.h, ...(parked && { parked: true }), ...(m.canvas === true && { canvas: true }) });
       }
       case "device":
         // La emulación la aplica el servidor por CDP (`Emulation.setDeviceMetricsOverride`); aquí solo se valida.

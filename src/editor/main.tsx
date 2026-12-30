@@ -4,6 +4,7 @@ import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./app/App.tsx";
+import { ErrorBoundary } from "./ui/ErrorBoundary.tsx";
 import { connect } from "./services/net.ts";
 
 // Solo presentación: no otorga permisos ni identifica un origen de confianza.
@@ -15,9 +16,11 @@ connect();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    {/* Proveedor único de atajos (TanStack Hotkeys); los ámbitos se anidan dentro (`app/EditorHotkeys.tsx`, Inicio). */}
-    <HotkeysProvider>
-      <App />
-    </HotkeysProvider>
+    <ErrorBoundary part="el editor" className="fixed inset-0 bg-canvas">
+      {/* Proveedor único de atajos (TanStack Hotkeys); los ámbitos se anidan dentro (`app/EditorHotkeys.tsx`, Inicio). */}
+      <HotkeysProvider>
+        <App />
+      </HotkeysProvider>
+    </ErrorBoundary>
   </StrictMode>,
 );

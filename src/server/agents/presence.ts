@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { treeIndex, PAGE_OWNER } from "../../core/model/treeIndex.ts";
 import { expandInstance } from "../../core/render/resolve.ts";
 import type { BeginRead } from "../api/readPresence.ts";
-import { EDITOR_SIGNATURE } from "../../core/agents/signature.ts";
+import { isPersonSignature } from "../../core/agents/signature.ts";
 import { SCAN_TIMEOUT_MS, SCAN_RESULT_MS, MAX_PRESENCE_ENTRIES, PRESENCE_READ_MS, PRESENCE_WRITE_MS, presenceKey, presenceSessionId, type PresenceEntry } from "../../core/editorProtocol.ts";
 import type { JavDocument, JavNode } from "../../core/model/types.ts";
 import { pageOf, resolvePage } from "../../core/model/pages.ts";
@@ -158,7 +158,7 @@ export function createPresenceReporter(store: DocStore, emit: (entry: PresenceEn
 
   const beginRead: BeginRead = (method, params, { doc, docId, pageId, ids, teamRef }) => {
     const agent = typeof params.agent === "string" ? params.agent.slice(0, 60) : "";
-    if (!agent || agent === EDITOR_SIGNATURE || !hooks) return;
+    if (!agent || isPersonSignature(agent) || !hooks) return;
     const sessionId = params.chat === true ? undefined : presenceSessionId(params.presenceSessionId);
     const initial = scanTargets(doc, ids.length || method === "searchNodes" ? ids : roots(doc, pageId, method === "screenshot"));
     const finishTeam = params.chat === true ? hooks.team?.(agent, method, docId, initial.nodeIds, teamRef) : undefined;
@@ -198,7 +198,7 @@ export function createPresenceReporter(store: DocStore, emit: (entry: PresenceEn
     const action = ACTIONS[method];
     if (hooks && READ_ACTIONS.has(action)) return;
     // "Tú" es el propio editor: no se pinta un cursor para el usuario.
-    if (!agent || agent === EDITOR_SIGNATURE || !hasPresenceAction(method)) return;
+    if (!agent || isPersonSignature(agent) || !hasPresenceAction(method)) return;
     if (result && typeof result === "object" && "unchanged" in result && result.unchanged === true) return;
     const changed = result && typeof result === "object"
       ? "effectiveChanged" in result ? strings(result.effectiveChanged)

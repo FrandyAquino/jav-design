@@ -18,6 +18,8 @@ export interface MenuActions {
   exportHtml: () => void;
   undo: () => void;
   redo: () => void;
+  /** ⌘W: cierra el documento a la vista si hay otros en las pestañas; con uno solo, la ventana. */
+  closeTab: () => void;
   /** Solo Nightly: Archivo › «Importar desde Jav Design…» (lee la carpeta de producción, nunca escribe en ella). */
   importFromProduction?: () => void;
 }
@@ -41,9 +43,13 @@ export function menuTemplate(platform: NodeJS.Platform, dev: boolean, actions: M
         },
       ]
     : [];
+  const closing: MenuItemConstructorOptions[] = [
+    { label: "Cerrar pestaña", accelerator: "CmdOrCtrl+W", click: actions.closeTab },
+    { role: "close", label: "Cerrar ventana", accelerator: "Shift+CmdOrCtrl+W" },
+  ];
   const fileEnd: MenuItemConstructorOptions[] = mac
-    ? [{ role: "close", label: "Cerrar ventana" }]
-    : [{ role: "close", label: "Cerrar ventana" }, { role: "quit", label: "Salir", accelerator: "Ctrl+Q" }];
+    ? closing
+    : [...closing, { role: "quit", label: "Salir", accelerator: "Ctrl+Q" }];
   return [
     ...appMenu,
     {

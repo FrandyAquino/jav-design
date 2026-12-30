@@ -96,7 +96,7 @@ export function filterLayers(roots: readonly JavNode[], query: LayerQuery): Laye
     const hit =
       (query.kind === "any" || layerKindOf(node) === query.kind) &&
       stateMatches(node, query.state) &&
-      (!needle || foldText(layerLabel(node)).includes(needle));
+      (!needle || foldText(layerLabel(node)).includes(needle) || foldText(node.text ?? "").includes(needle) || foldText(node.id) === needle);
     if (hit) matches.add(node.id);
     if (hit || kept) keep.add(node.id);
     return hit || kept;
@@ -108,4 +108,13 @@ export function filterLayers(roots: readonly JavNode[], query: LayerQuery): Laye
 export function layerFilterStatus(r: LayerFilterResult): string {
   const of = `${r.total} ${r.total === 1 ? "capa" : "capas"}`;
   return r.matchCount === 0 ? `Sin coincidencias en ${of}` : `${r.matchCount} de ${of}`;
+}
+
+/** Coincidencia siguiente (o anterior) a la elegida en el orden de las filas, dando la vuelta. */
+export function nextMatch(visible: readonly string[], matches: ReadonlySet<string> | undefined, current: string | undefined, dir: 1 | -1): string | undefined {
+  const ids = visible.filter((id) => matches?.has(id));
+  if (!ids.length) return undefined;
+  const at = current ? ids.indexOf(current) : -1;
+  if (at < 0) return dir === 1 ? ids[0] : ids.at(-1);
+  return ids[(at + dir + ids.length) % ids.length];
 }

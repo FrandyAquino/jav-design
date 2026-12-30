@@ -532,3 +532,53 @@ test("transiciones: reduced motion, tour, none y fin cancelan el trabajo pendien
   t.s.end();
   assert.equal(t.frames.size, 0);
 });
+
+test("pantalla completa de un frame alto: ↓ y espacio desplazan hasta el final y luego cambian; A alterna 100 % y cada frame empieza arriba", () => {
+  const t = setup();
+  t.s.begin({ mode: "slides", presenterView: false });
+  // Sin métricas (el frame cabe), ↓ cambia de diapositiva como siempre.
+  t.s.run({ kind: "nav", action: "next", step: "line" });
+  assert.equal(index(t), 1);
+  t.s.run({ kind: "nav", action: "prev", step: "line" });
+  assert.equal(index(t), 0);
+  // Una ventana mide 1000 px de mundo de alto visible y puede desplazar 2000.
+  t.s.reportScroll("a", { max: { x: 0, y: 2000 }, pageH: 1000, scale: 1 });
+  t.s.run({ kind: "nav", action: "next", step: "line" });
+  assert.equal(index(t), 0, "↓ desplaza, no cambia");
+  assert.equal(t.s.get().scroll.y, 80);
+  t.s.run({ kind: "nav", action: "next", step: "page" });
+  assert.equal(t.s.get().scroll.y, 80 + 850);
+  t.s.run({ kind: "nav", action: "next", step: "page" });
+  t.s.run({ kind: "nav", action: "next", step: "page" });
+  assert.equal(t.s.get().scroll.y, 2000, "acotado al final");
+  t.s.run({ kind: "nav", action: "prev", step: "line" });
+  assert.equal(t.s.get().scroll.y, 1920);
+  t.s.setScroll({ x: 0, y: 2000 });
+  t.s.run({ kind: "nav", action: "next", step: "page" });
+  assert.equal(index(t), 1, "en el final, la tecla pasa al siguiente frame");
+  assert.deepEqual(t.s.get().scroll, { x: 0, y: 0 }, "el frame nuevo empieza arriba");
+  // → no desplaza nunca.
+  t.s.run({ kind: "nav", action: "next" });
+  assert.equal(index(t), 2);
+  assert.equal(t.s.get().frameFit, "fit");
+  t.s.run({ kind: "frameFit" });
+  assert.equal(t.s.get().frameFit, "actual");
+  assert.equal(t.s.get().announce, "Tamaño real, 100 %");
+  t.s.run({ kind: "frameFit" });
+  assert.equal(t.s.get().frameFit, "fit");
+  t.s.reportScroll("a", null);
+  t.s.run({ kind: "nav", action: "prev", step: "line" });
+  assert.equal(index(t), 1, "sin métricas vuelve a navegar");
+});
+
+test("con zoom de la presentación, las flechas navegan aunque el frame desplace; zoomAtPointer parte de lo visible", () => {
+  const t = setup();
+  t.s.begin({ mode: "slides", presenterView: false });
+  t.s.reportScroll("a", { max: { x: 0, y: 2000 }, pageH: 1000, scale: 1 });
+  t.s.zoomAtPointer({ x: 500, y: 300 }, 2, { x: 0, y: 200, w: 1000, h: 300 });
+  const cam = t.s.get().camera;
+  assert.ok(cam && cam.w === 500, "acerca desde lo que se veía");
+  assert.ok(cam!.y >= 0 && cam!.y < 300);
+  t.s.run({ kind: "nav", action: "next", step: "line" });
+  assert.equal(index(t), 1);
+});

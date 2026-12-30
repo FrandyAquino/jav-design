@@ -154,3 +154,38 @@ test("aceptado con la edición cerrada: la base es lo confirmado, lo enviado o n
   assert.deepEqual(acceptedBase({ text: "Ajeno", runs: undefined }, sent, false), { saved: sent, reliable: true });
   assert.equal(acceptedBase({ text: "Ajeno", runs: undefined }, sent, true).reliable, false);
 });
+
+const EMPTY = { text: "", runs: undefined };
+const texts = (): JavDocument => {
+  const text = (id: string, value = "Hola") => ({ id, type: "text", text: value });
+  return applyOps(blankDocument("Vacíos"), [
+    { op: "insert", parent: null, node: { id: "f", type: "frame", children: [text("a"), text("vacio", "")] } },
+    { op: "insert", parent: null, node: { id: "n", type: "frame", note: true, children: [text("b")] } },
+    { op: "insert", parent: null, node: { id: "c", type: "frame", reusable: true, children: [{ id: "d", type: "frame", children: [text("e")] }, { id: "hueco", type: "frame", slot: {} }] } },
+    { op: "insert", parent: null, node: { id: "k", type: "instance", ref: "c" } },
+    { op: "insert", parent: "k/hueco", node: text("s") },
+  ] as Parameters<typeof applyOps>[1]).doc;
+};
+
+test("al cerrar, un texto que se queda vacío se borra, salvo en una nota, un componente, una instancia o un slot", () => {
+  const d = texts();
+  const saved = { text: "Hola", runs: undefined };
+  const plan = planTextSave(d, "a", { text: "  ", runs: undefined }, saved, true)!;
+  assert.equal(plan.deletes, true);
+  assert.deepEqual(plan.ops, [{ op: "update", id: "a", expectedTextRuns: textRunsKey("Hola", undefined), props: {} }, { op: "delete", id: "a" }]);
+  assert.equal(confirmedState(applyOps(d, plan.ops).doc, "a"), null);
+  // Creado y nunca escrito: también se borra.
+  assert.equal(planTextSave(d, "vacio", EMPTY, EMPTY, true)?.deletes, true);
+  for (const id of ["b", "e", "k/e", "s"]) assert.deepEqual(planTextSave(d, id, EMPTY, saved, true)?.ops.map((op) => op.op), ["update"], id);
+  // Mientras se sigue editando no se borra nada.
+  assert.equal(planTextSave(d, "a", EMPTY, saved)?.deletes, undefined);
+  assert.equal(planTextSave(d, "vacio", EMPTY, EMPTY), null);
+});
+
+test("un texto vacío que otra ventana rellenó no se borra: se ve antes de enviar o lo rechaza la guarda", () => {
+  const d = texts();
+  const plan = planTextSave(d, "vacio", EMPTY, EMPTY, true)!;
+  const other = applyOps(d, [{ op: "update", id: "vacio", props: { text: "De otra ventana" } }]).doc;
+  assert.throws(() => applyOps(other, plan.ops), /cambió mientras lo editabas/);
+  assert.equal(planTextSave(other, "vacio", EMPTY, EMPTY, true), null);
+});

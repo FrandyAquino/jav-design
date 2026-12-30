@@ -1,0 +1,128 @@
+{
+  "node": "v24.22.2",
+  "workers": 5,
+  "warmupPairs": 5,
+  "note": "Totales de cinco prompts. Lecturas simuladas locales de la tarjeta y ancestros sin geometría. Sin MCP, proveedor, navegador ni red.",
+  "fixtures": [
+    {
+      "nodes": 69,
+      "minimalBaseChars": 11463,
+      "base": {
+        "promptBytes": 77049,
+        "contextBytes": 63715,
+        "maxContextChars": 12679,
+        "simulatedReads": 5,
+        "simulatedReadBytes": 4567,
+        "buildMs": {
+          "n": 30,
+          "median": 0.1494585000000086,
+          "p95": 0.22008299999998826,
+          "worst": 0.4656659999999988
+        }
+      },
+      "scope": {
+        "promptBytes": 23899,
+        "contextBytes": 10565,
+        "maxContextChars": 2106,
+        "simulatedReads": 5,
+        "simulatedReadBytes": 4567,
+        "buildMs": {
+          "n": 30,
+          "median": 0.2199590000000029,
+          "p95": 0.32766700000001947,
+          "worst": 0.6602500000000191
+        }
+      }
+    },
+    {
+      "nodes": 205,
+      "minimalBaseChars": 26485,
+      "base": {
+        "promptBytes": 152591,
+        "contextBytes": 139255,
+        "maxContextChars": 27703,
+        "simulatedReads": 5,
+        "simulatedReadBytes": 4590,
+        "buildMs": {
+          "n": 30,
+          "median": 0.31414600000000803,
+          "p95": 0.3841249999999832,
+          "worst": 0.41929199999998445
+        }
+      },
+      "scope": {
+        "promptBytes": 25552,
+        "contextBytes": 12216,
+        "maxContextChars": 2444,
+        "simulatedReads": 5,
+        "simulatedReadBytes": 4590,
+        "buildMs": {
+          "n": 30,
+          "median": 0.2381250000000108,
+          "p95": 0.28070900000000165,
+          "worst": 0.2823750000000018
+        }
+      }
+    },
+    {
+      "nodes": 681,
+      "minimalBaseChars": 291,
+      "base": {
+        "promptBytes": 16258,
+        "contextBytes": 2920,
+        "maxContextChars": 583,
+        "simulatedReads": 20,
+        "simulatedReadBytes": 6464,
+        "buildMs": {
+          "n": 30,
+          "median": 0.9213960000000156,
+          "p95": 0.9925000000000068,
+          "worst": 0.9943749999999909
+        }
+      },
+      "scope": {
+        "promptBytes": 31228,
+        "contextBytes": 17890,
+        "maxContextChars": 3565,
+        "simulatedReads": 5,
+        "simulatedReadBytes": 4605,
+        "buildMs": {
+          "n": 30,
+          "median": 0.34620850000001724,
+          "p95": 0.41858400000000984,
+          "worst": 0.42724999999995816
+        }
+      }
+    },
+    {
+      "nodes": 1905,
+      "minimalBaseChars": 291,
+      "base": {
+        "promptBytes": 16260,
+        "contextBytes": 2920,
+        "maxContextChars": 583,
+        "simulatedReads": 20,
+        "simulatedReadBytes": 6488,
+        "buildMs": {
+          "n": 30,
+          "median": 2.558895999999976,
+          "p95": 2.8747920000000136,
+          "worst": 2.8773749999999723
+        }
+      },
+      "scope": {
+        "promptBytes": 45821,
+        "contextBytes": 32481,
+        "maxContextChars": 6476,
+        "simulatedReads": 5,
+        "simulatedReadBytes": 4623,
+        "buildMs": {
+          "n": 30,
+          "median": 0.7012500000000159,
+          "p95": 1.373041999999998,
+          "worst": 2.1865830000000415
+        }
+      }
+    }
+  ]
+}

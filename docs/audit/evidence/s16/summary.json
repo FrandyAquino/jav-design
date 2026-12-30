@@ -1,0 +1,97 @@
+{
+  "individual": {
+    "longest": {
+      "n": 20,
+      "median": 1594.3336455,
+      "p95": 2601.3469589999995,
+      "worst": 2732.9407499999998
+    },
+    "elements": {
+      "n": 20,
+      "median": 30400,
+      "p95": 30400,
+      "worst": 30400
+    }
+  },
+  "compact": {
+    "longest": {
+      "n": 20,
+      "median": 479.485708,
+      "p95": 709.2418749999999,
+      "worst": 1139.864875
+    },
+    "elements": {
+      "n": 20,
+      "median": 6080,
+      "p95": 6080,
+      "worst": 6080
+    }
+  },
+  "taskReduction": 0.6992563574422792,
+  "elementReduction": 0.8,
+  "openingPass": true,
+  "parity": [
+    {
+      "dpr": 1,
+      "samePixels": true,
+      "maxDeltaCssPx": 0
+    },
+    {
+      "dpr": 2,
+      "samePixels": true,
+      "maxDeltaCssPx": 0
+    }
+  ],
+  "decodedImages": 6,
+  "initialPngBytesEqual": false,
+  "webkit": {
+    "n": 1935,
+    "median": 17,
+    "p95": 18,
+    "max": 61
+  },
+  "firefox": {
+    "initial": {
+      "n": 71,
+      "p95": 41.74000000000001,
+      "max": 50
+    },
+    "runs": [
+      {
+        "n": 2375,
+        "median": 8.340000000003783,
+        "p95": 32.85999999999967,
+        "max": 166
+      },
+      {
+        "n": 2533,
+        "median": 8.359999999999673,
+        "p95": 33.34000000000378,
+        "max": 141.67999999999302
+      }
+    ],
+    "off": {
+      "n": 2690,
+      "median": 9.149999999999636,
+      "p95": 50.379999999999654,
+      "max": 225.61999999999534
+    }
+  },
+  "minimap": {
+    "shown": {
+      "n": 1157,
+      "median": 8.340000000000146,
+      "p95": 25.740000000000236,
+      "max": 141.76000000000204
+    },
+    "hidden": {
+      "n": 1224,
+      "median": 8.340000000000146,
+      "p95": 17.039999999997235,
+      "max": 134.1800000000003
+    }
+  },
+  "referencePanPass": true,
+  "firefoxPanPass": false,
+  "parityOK": true
+}

@@ -392,8 +392,11 @@ test("navegación de la barra: puertos de Jav y nombres que resuelven a loopback
   }
   assert.equal(session.view().blocked, "other");
   assert.ok(!d.views.some((v) => v.op === "navigate"), "nada bloqueado llega al escritorio");
-  assert.deepEqual(await session.navigate(who, "https://example.com/a b"), { ok: true });
+  const sent = await session.navigate(who, "https://example.com/a b");
+  assert.equal(sent.ok, true);
   await waitFor(() => d.views.some((v) => v.op === "navigate"));
+  // El acuse lleva la orden que se envió a la vista (la que luego informa `navigationId`).
+  assert.equal(sent.ok && sent.navigationId, (d.views.find((v) => v.op === "navigate") as { requestId?: number }).requestId);
   assert.deepEqual(d.views.filter((v) => v.op === "navigate").map((v) => v.url), ["https://example.com/a%20b"]);
   assert.equal(session.view().blocked, undefined);
   // Solo el dueño.

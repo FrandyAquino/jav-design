@@ -1,12 +1,12 @@
 import { Suspense, lazy, useEffect, useMemo, useState, type KeyboardEvent } from "react";
-import { SquareDashed, TextAlignCenter, TextAlignEnd, TextAlignStart, Trash2 } from "lucide-react";
+import { SquareDashed, TextAlignCenter, TextAlignEnd, TextAlignJustify, TextAlignStart, Trash2 } from "lucide-react";
 import type { BlendMode, NodeProps } from "../../../core/model/types.ts";
 import { maskProblem } from "../../../core/operations/mask.ts";
 import { maskKeys, applyAsMask } from "../../state/maskActions.ts";
 import { nodeEl } from "../../lib/dom.ts";
 import { locateInEditor } from "../../lib/documentLookup.ts";
 import { deleteSelection } from "../../state/actions.ts";
-import { commitSizeMany, updateMany } from "../../state/constraintActions.ts";
+import { commitSizeMany, updateEach, updateMany } from "../../state/constraintActions.ts";
 import { useEditor } from "../../state/store.ts";
 import { ColorInput, Field, Grid, NumberInput, Section, Segmented, SelectInput } from "../../ui/fields.tsx";
 import { AlignRow } from "./AlignRow.tsx";
@@ -74,6 +74,11 @@ export function MultiInspector({ ids: selected }: { ids: string[] }) {
   const align = sharedValue(nodes, "textAlign");
 
   const size = (axis: "width" | "height") => (v: unknown) => typeof v === "number" && commitSizeMany(ids, axis, v);
+  // «Mixto» + operación relativa (`*2`): cada capa parte de su propio valor y todo sale en un solo lote.
+  const numbers = (key: "x" | "y" | "fontSize") => nodes.map((n) => (typeof n[key] === "number" ? (n[key] as number) : undefined));
+  const each = (key: "x" | "y" | "fontSize") => ({ current: numbers(key), commit: (values: number[]) => updateEach(ids, key, values) });
+  const eachSize = (axis: "width" | "height", current: (number | undefined)[]) => ({ current, commit: (values: number[]) => commitSizeMany(ids, axis, values) });
+  const opacities = nodes.map((n) => Math.round((n.opacity ?? 1) * 100));
 
   return (
     <div className="animate-fade-in motion-reduce:animate-none">
@@ -96,13 +101,13 @@ export function MultiInspector({ ids: selected }: { ids: string[] }) {
       <Section title="Posición y tamaño">
         {sections.position && (
           <Grid>
-            <NumberInput label="X" value={shown(x)} placeholder={placeholderOf(x)} onCommit={(v) => typeof v === "number" && set({ x: v })} />
-            <NumberInput label="Y" value={shown(y)} placeholder={placeholderOf(y)} onCommit={(v) => typeof v === "number" && set({ y: v })} />
+            <NumberInput label="X" value={shown(x)} placeholder={placeholderOf(x)} perLayer={each("x")} onCommit={(v) => typeof v === "number" && set({ x: v })} />
+            <NumberInput label="Y" value={shown(y)} placeholder={placeholderOf(y)} perLayer={each("y")} onCommit={(v) => typeof v === "number" && set({ y: v })} />
           </Grid>
         )}
         <Grid>
-          <NumberInput label="W" value={shown(w)} placeholder={placeholderOf(w)} onCommit={size("width")} />
-          <NumberInput label="H" value={shown(h)} placeholder={placeholderOf(h)} onCommit={size("height")} />
+          <NumberInput label="W" value={shown(w)} placeholder={placeholderOf(w)} perLayer={eachSize("width", els.map((el) => el?.offsetWidth))} onCommit={size("width")} />
+          <NumberInput label="H" value={shown(h)} placeholder={placeholderOf(h)} perLayer={eachSize("height", els.map((el) => el?.offsetHeight))} onCommit={size("height")} />
         </Grid>
         <RotationField value={rotation} onCommit={(deg) => set({ rotation: rotationProp(deg) })} />
       </Section>
@@ -115,6 +120,7 @@ export function MultiInspector({ ids: selected }: { ids: string[] }) {
               title="Radio de las cuatro esquinas"
               value={radius === MIXED || Array.isArray(radius) ? undefined : radius}
               placeholder={radius === MIXED ? MIXED_LABEL : "0"}
+              perLayer={{ current: nodes.map((n) => (typeof n.radius === "number" ? n.radius : undefined)), commit: (values) => updateEach(ids, "radius", values) }}
               onCommit={(v) => v !== null && set({ radius: v })}
             />
           )}
@@ -123,6 +129,10 @@ export function MultiInspector({ ids: selected }: { ids: string[] }) {
             title="Opacidad en %"
             value={opacity === MIXED ? undefined : Math.round((opacity ?? 1) * 100)}
             placeholder={placeholderOf(opacity)}
+            min={0}
+            max={100}
+            percent
+            perLayer={{ current: opacities, commit: (values) => { const next = values.map(opacityPatch); return next.every((n) => n !== undefined) && updateEach(ids, "opacity", next); } }}
             onCommit={(v) => {
               if (typeof v !== "number") return;
               const next = opacityPatch(v);
@@ -173,6 +183,7 @@ export function MultiInspector({ ids: selected }: { ids: string[] }) {
               title="Tamaño de la fuente"
               value={shown(fontSize)}
               placeholder={placeholderOf(fontSize)}
+              perLayer={each("fontSize")}
               onCommit={(v) => v !== null && set({ fontSize: v })}
             />
             <Field label="Peso" title="Peso de la fuente">
@@ -197,6 +208,7 @@ export function MultiInspector({ ids: selected }: { ids: string[] }) {
               { value: "left", label: <TextAlignStart size={12} aria-hidden />, title: "Izquierda" },
               { value: "center", label: <TextAlignCenter size={12} aria-hidden />, title: "Centro" },
               { value: "right", label: <TextAlignEnd size={12} aria-hidden />, title: "Derecha" },
+              { value: "justify", label: <TextAlignJustify size={12} aria-hidden />, title: "Justificado" },
             ]}
           />
         </Section>
@@ -226,7 +238,7 @@ function RotationField({ value, onCommit }: { value: number | typeof MIXED; onCo
   };
   const confirm = () => {
     if (draft === shownText) return;
-    const parsed = parseRotation(draft);
+    const parsed = parseRotation(draft, mixed ? undefined : value);
     if (parsed === null) return setDraft(shownText);
     setDraft(formatRotation(parsed));
     write(parsed);
@@ -241,7 +253,7 @@ function RotationField({ value, onCommit }: { value: number | typeof MIXED; onCo
       // ↑/↓ son del campo: no mueven las capas en el canvas.
       e.preventDefault();
       e.stopPropagation();
-      const base = parseRotation(draft) ?? (mixed ? null : value);
+      const base = parseRotation(draft, mixed ? undefined : value) ?? (mixed ? null : value);
       if (base === null) return;
       const next = stepRotation(base, e.key, e.shiftKey);
       setDraft(formatRotation(next));

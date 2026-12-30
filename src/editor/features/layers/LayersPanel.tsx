@@ -90,7 +90,7 @@ export function LayersPanel() {
           ))}
         </TabsList>
         {tab === "layers" && (
-          <span className={styles.count} title={`${count} capas en la raíz de la página`}>
+          <span className={styles.count} title={`${count} ${count === 1 ? "capa" : "capas"} en la raíz de la página`}>
             {count}
           </span>
         )}

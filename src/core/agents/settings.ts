@@ -37,6 +37,11 @@ export interface AgentSettings {
    * (Claude ↔ Codex), porque un juez tiende a favorecer a su propia familia. Ausente = `other` si está instalada.
    */
   criticProvider?: CriticProviderPref;
+  /**
+   * Modo Experimento: el turno que diseña recibe una dirección de arte arriesgada elegida por el servidor. Ausente =
+   * false; `parseSettings` solo lo escribe cuando es true. No cambia permisos ni herramientas.
+   */
+  experiment?: true;
   /** Destino y modelo de la API al preparar el encargo. No contiene claves. */
   apiTarget?: string;
 }
@@ -67,12 +72,15 @@ export interface ProviderCapabilities {
 export const CAPABILITIES: Record<AgentProvider, ProviderCapabilities> = {
   claude: {
     models: [
-      { id: "claude-fable-5-1", label: "Fable 5.1", hint: "El más capaz, más lento y caro" },
-      { id: "claude-opus-5-5", label: "Opus 5.5", hint: "Máxima calidad para diseño" },
-      { id: "claude-sonnet-5-5", label: "Sonnet 5.5", hint: "Equilibrado" },
+      { id: "claude-fable-5-2", label: "Fable 5.2", hint: "El más capaz, más lento y caro" },
+      { id: "claude-opus-5-6", label: "Opus 5.6", hint: "Máxima calidad para diseño" },
+      { id: "claude-sonnet-5-6", label: "Sonnet 5.6", hint: "Equilibrado" },
       { id: "claude-haiku-5-5", label: "Haiku 5.5", hint: "Rápido y económico", supportsEffort: false },
+      { id: "claude-opus-5-5", label: "Opus 5.5", hint: "Versión anterior" },
+      { id: "claude-sonnet-5-5", label: "Sonnet 5.5", hint: "Versión anterior" },
+      { id: "claude-fable-5-1", label: "Fable 5.1", hint: "Versión anterior" },
     ],
-    defaultModel: "claude-opus-5-5",
+    defaultModel: "claude-opus-5-6",
     efforts: [
       { id: "low", label: "Bajo" },
       { id: "medium", label: "Medio" },
@@ -85,9 +93,13 @@ export const CAPABILITIES: Record<AgentProvider, ProviderCapabilities> = {
   codex: {
     models: [
       { id: "", label: "Codex por defecto", hint: "Tu modelo de Codex" },
-      { id: "gpt-6-astra", label: "GPT-6 Astra", hint: "Razonamiento profundo", contextTokens: 258_400 },
-      { id: "gpt-6.1-sol", label: "GPT-6.1 Sol", hint: "Equilibrado", contextTokens: 475_000 },
+      { id: "gpt-6.3-astra", label: "GPT-6.3 Astra", hint: "Razonamiento profundo", contextTokens: 258_400 },
+      { id: "gpt-6.2-sol", label: "GPT-6.2 Sol", hint: "Equilibrado", contextTokens: 475_000 },
+      { id: "gpt-6.1-terra", label: "GPT-6.1 Terra", hint: "Buen ojo para lo visual", contextTokens: 475_000 },
       { id: "gpt-6-luna", label: "GPT-6 Luna", hint: "Rápido y económico", contextTokens: 258_400 },
+      { id: "gpt-6.2-astra", label: "GPT-6.2 Astra", hint: "Versión anterior", contextTokens: 258_400 },
+      { id: "gpt-6-astra", label: "GPT-6 Astra", hint: "Versión anterior", contextTokens: 258_400 },
+      { id: "gpt-6.1-sol", label: "GPT-6.1 Sol", hint: "Versión anterior", contextTokens: 475_000 },
     ],
     defaultModel: "",
     efforts: [
@@ -109,7 +121,7 @@ export const CAPABILITIES: Record<AgentProvider, ProviderCapabilities> = {
 };
 
 /** Alias antiguos (conversaciones guardadas antes del catálogo). */
-const LEGACY_MODELS: Record<string, string> = { sonnet: "claude-sonnet-5-5", opus: "claude-opus-5-5", haiku: "claude-haiku-5-5" };
+const LEGACY_MODELS: Record<string, string> = { sonnet: "claude-sonnet-5-6", opus: "claude-opus-5-6", haiku: "claude-haiku-5-5" };
 
 /** Ventana de contexto del catálogo (`contextTokens`) o `undefined` si no se conoce. */
 export function modelContextTokens(provider: AgentProvider, model: string | undefined): number | undefined {
@@ -160,6 +172,7 @@ export function parseSettings(provider: AgentProvider, raw: unknown, legacyModel
     permissions: { level, export: p.export === true, remoteImages: p.remoteImages === true, ...(p.assets === true ? { assets: true } : {}) },
     budgetUsd,
     ...(provider === "api" && input.apiTarget ? { apiTarget: input.apiTarget } : {}),
+    ...(input.experiment === true ? { experiment: true as const } : {}),
     ...(critic === "same" || critic === "other" ? { criticProvider: critic } : {}),
   };
 }
@@ -192,21 +205,33 @@ export function crossCriticSettings(critic: AgentProvider, designer: AgentSettin
   };
 }
 
-/** Esfuerzo de los turnos que diseñan cuando la persona no eligió uno (null = por defecto). */
-export const DESIGN_DEFAULT_EFFORT: Partial<Record<AgentProvider, string>> = { claude: "high" };
+/**
+ * Esfuerzo de los turnos que diseñan cuando la persona no eligió uno (null = por defecto). Opus piensa mucho más que los
+ * demás al mismo nivel: medido con el mismo encargo, en `medium` tarda más de un minuto en empezar a dibujar y en `low`
+ * medio, con una calidad parecida.
+ */
+export const DESIGN_DEFAULT_EFFORT: Partial<Record<AgentProvider, string>> = { claude: "medium", codex: "medium" };
 
 /**
- * Esfuerzo efectivo de un turno: el elegido por la persona; si no eligió, `high` solo en el turno de diseño de un
- * chat individual de Claude (no Crítico, plan, agentes en paralelo/variantes ni equipos, que pueden ser hasta 6 a la
- * vez, ni modelos sin esfuerzo), y si no, el del modelo (null).
+ * Esfuerzo efectivo de un turno: el elegido por la persona; si no eligió, uno contenido en los turnos de diseño, también
+ * en paralelo (el de fábrica del modelo es más alto y tarda el doble en empezar a dibujar). Crítico, plan y modelos sin
+ * esfuerzo: el del modelo (null).
  */
-export function effectiveEffort(provider: AgentProvider, settings: AgentSettings, role: AgentRole, planning = false, grouped = false): string | null {
+export function effectiveEffort(provider: AgentProvider, settings: AgentSettings, role: AgentRole, planning = false): string | null {
   const model = Object.hasOwn(LEGACY_MODELS, settings.model) ? LEGACY_MODELS[settings.model]! : settings.model;
   if (CAPABILITIES[provider].models.find((m) => m.id === model)?.supportsEffort === false) return null;
   if (settings.effort) return settings.effort;
-  if (role === "critic" || planning || grouped) return null;
-  const effort = DESIGN_DEFAULT_EFFORT[provider];
+  if (role === "critic" || planning) return null;
+  const effort = provider === "claude" && /opus|fable/.test(settings.model) ? "low" : DESIGN_DEFAULT_EFFORT[provider];
   return effort && CAPABILITIES[provider].efforts.some((e) => e.id === effort) ? effort : null;
+}
+
+/**
+ * Ajustes del coordinador: reparte, no diseña, y hasta que responde no dibuja nadie. Esfuerzo bajo si la persona no
+ * eligió uno y nunca por encima de medio.
+ */
+export function leadSettings(settings: AgentSettings): AgentSettings {
+  return { ...settings, effort: settings.effort && settings.effort !== "low" ? "medium" : "low" };
 }
 
 // ── Herramientas por permiso (catálogo en tools.ts) ──────────────────

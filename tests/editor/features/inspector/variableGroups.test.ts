@@ -32,10 +32,22 @@ test("groupRows: conserva el orden del documento (la escala de mayor a menor no 
   );
 });
 
-test("barWidth: proporcional al mayor del grupo (56 → 46 px, 40 → 33, 12 → 10) y nunca menos de 2", () => {
+test("groupRows: el mismo grupo de dos colecciones no se mezcla y la cabecera dice de cuál es", () => {
+  const rows = [num("jav.radius.sm", 4), num("radius.sm", 8), num("jav.radius.lg", 16), num("jav.space.sm", 4)];
+  assert.deepEqual(
+    groupRows(rows).map((g) => [g.title, g.key, g.rows.map(([n]) => n)]),
+    [
+      ["jav.radius", "radius", ["jav.radius.sm", "jav.radius.lg"]],
+      ["radius", "radius", ["radius.sm"]],
+      ["space", "space", ["jav.space.sm"]],
+    ],
+  );
+});
+
+test("barWidth: proporcional al mayor del grupo (56 → 38 px, 40 → 27, 12 → 8) y nunca menos de 2", () => {
   const max = groupMax([num("a", 56), num("b", 12)]);
   assert.equal(max, 56);
-  assert.deepEqual([56, 40, 14, 12].map((v) => barWidth(v, max)), [46, 33, 12, 10]);
+  assert.deepEqual([56, 40, 14, 12].map((v) => barWidth(v, max)), [38, 27, 10, 8]);
   assert.equal(barWidth(0, max), 2);
   assert.equal(barWidth(5, 0), 2);
 });

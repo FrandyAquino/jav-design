@@ -35,7 +35,7 @@ export type LogicalKeyName =
 export type PhysicalCodeName =
   | `Key${Letter}`
   | `Digit${Digit}`
-  | "Backslash" | "BracketLeft" | "BracketRight" | "Quote" | "Space";
+  | "Backslash" | "BracketLeft" | "BracketRight" | "Quote" | "Space" | "Period" | "Comma";
 
 /**
  * Una combinación: UNA tecla (lógica o física, nunca las dos) y sus modificadores EXACTOS (lo que no se pone, no

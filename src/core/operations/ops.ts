@@ -12,14 +12,14 @@ import { codeLayerExpected, codeLayerProblem } from "../model/codeLayer.ts";
 import { prototypeBatchProblem, remapPrototype } from "../model/prototype.ts";
 import { slideTransitionProblem } from "../model/slideTransition.ts";
 import { OP_NAMES } from "./opNames.ts";
-import { MAX_CREATED_IMPORT_LANE, MAX_CREATED_PER_BATCH, MAX_OPS_PER_BATCH, MAX_REPEAT } from "./limits.ts";
+import { MAX_CREATED_IMPORT_LANE, MAX_CREATED_PER_BATCH, MAX_OPS_EDITOR, MAX_OPS_PER_BATCH, MAX_REPEAT } from "./limits.ts";
 import { libraryLockProblem } from "../library/shared.ts";
 import { BOOLEAN_OPERATIONS, booleanNode, type BooleanOperation } from "./boolean.ts";
 import { countNodes, labelOf, type NodeLabel, type OpEntry, type PageLabel } from "./batchReport.ts";
 import { cloneDocumentData } from "../model/clone.ts";
 import { emptyIconWarning, iconWarning } from "../render/icons.ts";
 import { iconSetOf, isIconSet } from "../render/iconSets.ts";
-import { expandInstance, findResolved } from "../render/resolve.ts";
+import { expandInstance, findResolved, placedGeometry } from "../render/resolve.ts";
 import { groupPropProblem, isGroup, normalizeGroups } from "../model/group.ts";
 import { newId } from "../model/id.ts";
 import { MAX_PAGES, pageById, pageNameError, copyPageName, resolvePage } from "../model/pages.ts";
@@ -31,12 +31,14 @@ import { cropMaskPropProblem, normalizeMasks, withoutMask } from "../model/mask.
 import { layoutGridProblem, parsePageGuides } from "../model/canvasGuides.ts";
 import { notePropProblem } from "../model/note.ts";
 import { speakerNotesPropProblem } from "../model/speakerNotes.ts";
+import { webFramePropProblem } from "../model/webFrame.ts";
 import { devHandoffKey, devHandoffPropProblem } from '../model/devHandoff.ts';
 import { checkCodeConnect } from '../model/codeConnect.ts';
-import { checkSlots, clearSlotsOf, flatSlotIndex, parseSlotRef, slotLabel, slotsOf } from "../model/slots.ts";
+import { checkSlots, clearSlotsOf, flatSlotIndex, parseSlotRef, slotLabel, slotsOf, slotsOfComponent } from "../model/slots.ts";
 import { componentCycleMessage, componentCycles } from "../model/componentCycles.ts";
 import { checkVariantSets, setOfVariant } from "../model/componentVariants.ts";
-import { checkComponentProps } from "../model/componentProps.ts";
+import { checkComponentProps, componentUses } from "../model/componentProps.ts";
+import { geometryKey } from "../model/transform.ts";
 import { interactiveComponentIds } from "../model/interactiveStates.ts";
 import { applySetInstance } from "./instanceOps.ts";
 import { batchFeatures, changedSourcePages, cowDocument, onOwnedRoots, touchedPages } from "./cowDocument.ts";
@@ -50,10 +52,10 @@ import { batchFeatures, changedSourcePages, cowDocument, onOwnedRoots, touchedPa
  */
 export type Op =
   | { op: "insert"; parent?: string | null; page?: string; index?: number; node: unknown; as?: string }
-  | { op: "update"; id: string; props: unknown; expectedText?: string; expectedScope?: { page: string; root: string }; expectedPathText?: string; expectedChart?: string; expectedTable?: string; expectedVariantSet?: string; expectedResponsive?: string; expectedCodeLayer?: string; expectedDev?: string; expectedRequirements?: string; expectedCodeConnect?: string; expectedTextRuns?: string }
+  | { op: "update"; id: string; props: unknown; expectedText?: string; expectedScope?: { page: string; root: string }; expectedRequirements?: string; expectedTextRuns?: string; expectedPathText?: string; expectedSpeakerNotes?: string; expectedChart?: string; expectedTable?: string; expectedVariantSet?: string; expectedResponsive?: string; expectedCodeLayer?: string; expectedDev?: string; expectedCodeConnect?: string; expectedWeb?: string; expectedParent?: string | null; expectedPage?: string; /** Ninguna instancia usa este componente (quitarle «Reutilizable» las dejaría vacías). */ expectedUnused?: true }
   | { op: "replace"; id: string; node: unknown; as?: string }
   | { op: "delete"; id: string }
-  | { op: "move"; id: string; parent?: string | null; page?: string; index?: number }
+  | { op: "move"; id: string; parent?: string | null; page?: string; index?: number; expectedParent?: string | null; expectedPage?: string; expectedGeometry?: string }
   | { op: "duplicate"; id: string; parent?: string | null; page?: string; index?: number; props?: unknown; overrides?: unknown; as?: string }
   | { op: "repeat"; id: string; parent?: string | null; page?: string; index?: number; items: unknown }
   | { op: "addPage"; name: string; index?: number; as?: string }
@@ -81,6 +83,13 @@ export interface ApplyOptions {
    * carril de importación; un entero fuera de 1…`MAX_CREATED_IMPORT_LANE` es un error, nunca un tope mayor.
    */
   maxCreated?: number;
+  /** Lote de la persona desde el editor: hasta `MAX_OPS_EDITOR` ops en vez de `MAX_OPS_PER_BATCH`. */
+  editor?: boolean;
+  /**
+   * Alias → id de lotes anteriores del mismo agente. Solo se miran si este lote no define ese alias en ningún sitio:
+   * usar antes de tiempo un alias propio sigue siendo un error, nunca otra capa con el mismo nombre.
+   */
+  earlier?: Readonly<Record<string, string>>;
 }
 
 export interface BatchResult {
@@ -115,6 +124,32 @@ export function pageNotFoundMessage(ref: unknown): string {
   return `página "${String(ref)}" no existe; usa el id o el nombre que da jav_get_state`;
 }
 
+/** Página y contenedor (como `containerRefOf`) de las capas con condición de sitio, en una sola pasada por el documento y solo si alguna la lleva. */
+function homeLookup(source: JavDocument, ops: readonly Op[]): (id: string) => { page: string; container: string | null; node: JavNode } | null {
+  let homes: Map<string, { page: string; container: string | null; node: JavNode }> | null = null;
+  return (id) => {
+    if (!homes) {
+      homes = new Map();
+      const wanted = new Set<unknown>(ops.map((op) => ((op?.op === "move" || op?.op === "update") && (op.expectedParent !== undefined || op.expectedPage !== undefined || (op.op === "move" && op.expectedGeometry !== undefined)) ? op.id : null)));
+      const components = new Map<string, JavNode>();
+      const found: { node: JavNode; parent: JavNode | null; page: string }[] = [];
+      for (const page of source.pages) walk(page.children, (node, parent) => {
+        if (node.reusable) components.set(node.id, node);
+        if (wanted.has(node.id)) found.push({ node, parent, page: page.id });
+      });
+      const slots = new Map<string, Set<string>>();
+      const containerOf = (node: JavNode, parent: JavNode | null): string | null => {
+        if (parent?.type !== "instance" || !parent.ref || typeof node.slotOf !== "string") return parent?.id ?? null;
+        let valid = slots.get(parent.ref);
+        if (!valid) slots.set(parent.ref, (valid = new Set(slotsOfComponent(components.get(parent.ref)).map((s) => s.id))));
+        return valid.has(node.slotOf) ? `${parent.id}/${node.slotOf}` : parent.id;
+      };
+      for (const { node, parent, page } of found) homes.set(node.id, { page, container: containerOf(node, parent), node });
+    }
+    return homes.get(id) ?? null;
+  };
+}
+
 /**
  * Guarda de alcance de los escenarios (U8), en el mismo lote que `expectedText`: la raíz sigue siendo un frame de
  * primer nivel de esa página y el texto es descendiente propio suyo, sin pasar por instancias.
@@ -136,10 +171,31 @@ function textMatches(node: JavNode | null | undefined, expected: unknown): boole
 export function applyOps(source: JavDocument, ops: Op[], opts: ApplyOptions = {}): BatchResult {
   const maxCreated = maxCreatedOf(opts.maxCreated);
   if (!Array.isArray(ops) || ops.length === 0) throw new JavValidationError("ops debe ser un arreglo no vacío");
-  if (ops.length > MAX_OPS_PER_BATCH) {
-    throw new JavValidationError(`máximo ${MAX_OPS_PER_BATCH} operaciones por lote; divide el trabajo`);
+  const maxOps = opts.editor === true ? MAX_OPS_EDITOR : MAX_OPS_PER_BATCH;
+  if (ops.length > maxOps) {
+    throw new JavValidationError(`máximo ${maxOps} operaciones por lote; divide el trabajo`);
   }
+  const homeOf = homeLookup(source, ops);
+  const looked = new Map<string, JavNode | undefined>();
+  const componentOf = (id: string) => {
+    if (!looked.has(id)) looked.set(id, locate(source, id)?.node);
+    return looked.get(id);
+  };
   ops.forEach((op,index)=>{
+    if (op?.op === "update" && op.expectedWeb !== undefined) {
+      // También la página: el frame pudo pasar a otra (o dejar de ser raíz) conservando su dirección.
+      const page = opts.page === undefined ? source.pages[0] : resolvePage(source, opts.page);
+      const node = page?.children.find((n) => n.id === op.id);
+      if (!node || !dataValueMatches(node.web, op.expectedWeb)) throw new JavOpError(index, "El frame web cambió mientras la web estaba abierta (otra dirección u otro sitio). Se conserva como está.");
+    }
+    // La página también: dos capas raíz de páginas distintas tienen el mismo padre (`null`).
+    if ((op?.op === "move" || op?.op === "update") && (op.expectedParent !== undefined || op.expectedPage !== undefined || (op.op === "move" && op.expectedGeometry !== undefined))) {
+      const found = typeof op.id === "string" ? homeOf(op.id) : null;
+      const moved = !found || (op.expectedParent !== undefined && found.container !== op.expectedParent) || (op.expectedPage !== undefined && found.page !== op.expectedPage) ||
+        (op.op === "move" && op.expectedGeometry !== undefined && geometryKey(placedGeometry(source, found.node, componentOf)) !== op.expectedGeometry);
+      if (moved) throw new JavOpError(index, "Otra persona movió la capa a otro sitio mientras la arrastrabas. Se queda donde la dejó.");
+    }
+    if (op?.op === "update" && op.expectedUnused && componentUses(source, op.id) > 0) throw new JavOpError(index, "Alguien acaba de usar este componente: sigue siendo reutilizable. Desvincula antes sus instancias.");
     if (op?.op === "update" && op.expectedScope !== undefined && !inTextScope(source, op.id, op.expectedScope)) throw new JavOpError(index, "El texto quedó fuera de su raíz. Revisa el escenario y vuelve a aplicarlo.");
     if (op?.op === "update" && op.expectedText !== undefined && !textMatches(findResolved(source, op.id), op.expectedText)) throw new JavOpError(index, "El texto cambió. Revisa el escenario y vuelve a aplicarlo.");
     if (op?.op === "update" && op.expectedTextRuns !== undefined) {
@@ -147,6 +203,7 @@ export function applyOps(source: JavDocument, ops: Op[], opts: ApplyOptions = {}
       if (node?.type !== "text" || textRunsKey(node.text, node.textRuns) !== op.expectedTextRuns) throw new JavOpError(index, "El texto cambió mientras lo editabas.");
     }
     if (op?.op === "update" && op.expectedPathText !== undefined && !dataValueMatches(findResolved(source, op.id)?.pathText, op.expectedPathText)) throw new JavOpError(index, "El texto del trayecto cambió. Conserva el borrador y vuelve a abrirlo.");
+    if (op?.op === "update" && op.expectedSpeakerNotes !== undefined && (findResolved(source, op.id)?.speakerNotes ?? "") !== op.expectedSpeakerNotes) throw new JavOpError(index, "Otra persona cambió estas notas mientras escribías.");
     if (op?.op === "update" && op.expectedChart !== undefined && !dataValueMatches(findResolved(source, op.id)?.chart, op.expectedChart)) throw new JavOpError(index, "Los datos cambiaron. Conserva el borrador y vuelve a abrirlo.");
     if (op?.op === "update" && op.expectedTable !== undefined && !dataValueMatches(findResolved(source, op.id)?.table, op.expectedTable)) throw new JavOpError(index, "La tabla cambió. Conserva el borrador y vuelve a abrirlo.");
     if(op?.op==='update' && op.expectedResponsive!==undefined){const node=typeof op.id==='string'?responsiveEditable(source,op.id):null;if(typeof op.expectedResponsive!=='string'||!node||responsiveExpected(node)!==op.expectedResponsive)throw new JavOpError(index,'La capa cambió mientras editabas responsive. Conserva el borrador y vuelve a abrirlo.');}
@@ -176,6 +233,7 @@ export function applyOps(source: JavDocument, ops: Op[], opts: ApplyOptions = {}
     opIndex: 0,
     defaultPage: start.id,
     pages: [],
+    ...(opts.earlier ? { earlier: opts.earlier, ops } : {}),
   };
   ops.forEach((op, i) => {
     ctx.opIndex = i;
@@ -272,6 +330,42 @@ interface Ctx {
   defaultPage: string;
   /** Páginas tocadas por ops de página, para BatchResult.pages. */
   pages: string[];
+  /** Alias de lotes anteriores y las ops de este, para no confundirlos (`ApplyOptions.earlier`). */
+  earlier?: Readonly<Record<string, string>>;
+  ops?: readonly Op[];
+  /** Alias que define el lote, calculados una vez (`definesAlias`). */
+  ownAliases?: Set<string>;
+}
+
+/** Alias que define este lote en cualquier op o nodo anidado. */
+export function aliasesIn(ops: readonly Op[]): Set<string> {
+  const found = new Set<string>();
+  const stack: unknown[] = [...ops];
+  while (stack.length) {
+    const value = stack.pop();
+    if (!value || typeof value !== "object") continue;
+    const as = (value as { as?: unknown }).as;
+    if (typeof as === "string") found.add(as);
+    stack.push(...Object.values(value));
+  }
+  return found;
+}
+
+/** ¿Lo define este lote? `card` reserva también `card.titulo`: `duplicate` y `repeat` crean esos alias de sus hijos. */
+function definesAlias(ctx: Ctx, alias: string): boolean {
+  return reservesAlias((ctx.ownAliases ??= aliasesIn(ctx.ops ?? [])), alias);
+}
+
+/** `own`: alias de un lote (`aliasesIn`). */
+export function reservesAlias(own: ReadonlySet<string>, alias: string): boolean {
+  if (own.has(alias)) return true;
+  for (let dot = alias.indexOf("."); dot >= 0; dot = alias.indexOf(".", dot + 1)) if (own.has(alias.slice(0, dot))) return true;
+  return false;
+}
+
+function earlierId(ctx: Ctx, alias: string): string | undefined {
+  const id = ctx.earlier && Object.hasOwn(ctx.earlier, alias) ? ctx.earlier[alias] : undefined;
+  return id && ctx.taken.has(id) && !definesAlias(ctx, alias) ? id : undefined;
 }
 
 function mark(ctx: Ctx, id: string) {
@@ -343,6 +437,8 @@ function assertSafeKey(key: string) {
 
 function bind(ctx: Ctx, alias: string, id: string) {
   assertSafeKey(alias);
+  // Redefinir `card`, de este lote o de uno anterior, olvida los hijos de la copia anterior (`card.titulo`).
+  if (Object.hasOwn(ctx.bindings, alias) || (ctx.earlier && Object.hasOwn(ctx.earlier, alias))) for (const key of Object.keys(ctx.bindings)) if (key.startsWith(`${alias}.`)) delete ctx.bindings[key];
   ctx.bindings[alias] = id;
 }
 
@@ -353,7 +449,7 @@ function ref(ctx: Ctx, id: string): string {
   }
   const alias = id.slice(1);
   assertSafeKey(alias);
-  const bound = Object.hasOwn(ctx.bindings, alias) ? ctx.bindings[alias] : undefined;
+  const bound = Object.hasOwn(ctx.bindings, alias) ? ctx.bindings[alias] : earlierId(ctx, alias);
   if (!bound) throw new Error(`alias "${id}" no definido en este lote`);
   return bound;
 }
@@ -376,10 +472,17 @@ function countCreated(ctx: Ctx) {
 
 // ---------- Páginas ----------
 
-/** Página por referencia del lote: `@alias`, id o nombre. */
+/** Página creada por el mismo agente en un lote anterior, si sigue ahí. */
+function earlierPage(doc: JavDocument, ctx: Ctx, value: string): JavPage | undefined {
+  const alias = value.startsWith("@") ? value.slice(1) : null;
+  const id = alias !== null && !Object.hasOwn(ctx.bindings, alias) ? earlierId(ctx, alias) : undefined;
+  return id ? pageById(doc, id) : undefined;
+}
+
+/** Página por referencia del lote: `@alias` (también de un lote anterior), id o nombre. */
 function pageRef(doc: JavDocument, ctx: Ctx, value: unknown): JavPage {
   if (typeof value === "string" && value.startsWith("@")) assertSafeKey(value.slice(1));
-  const page = typeof value === "string" ? resolvePage(doc, value, ctx.bindings) : undefined;
+  const page = typeof value === "string" ? resolvePage(doc, value, ctx.bindings) ?? earlierPage(doc, ctx, value) : undefined;
   if (!page) throw new Error(pageNotFoundMessage(value));
   return page;
 }
@@ -784,7 +887,12 @@ function makeCopy(doc: JavDocument, ctx: Ctx, original: JavNode, spec: CopySpec,
       bound = `${instId}/${target.child}`;
     }
     checkPatchIcons(ctx, patch, bound);
-    if (spec.as) bind(ctx, `${spec.as}.${key.startsWith("@") ? key.slice(1) : key}`, bound);
+    if (spec.as) {
+      // Sin `bind`: un hijo `a` no debe olvidar a su hermano `a.b`; la copia ya limpió los anteriores.
+      const child = `${spec.as}.${key.startsWith("@") ? key.slice(1) : key}`;
+      assertSafeKey(child);
+      ctx.bindings[child] = bound;
+    }
   }
   remapPrototype([copy], map);
   remapMotion([copy], map);
@@ -800,7 +908,7 @@ function makeCopy(doc: JavDocument, ctx: Ctx, original: JavNode, spec: CopySpec,
  * tipos, las de vector); `null` las limpia y se acepta, salvo `paths: null` en un path (se quedaría sin forma).
  */
 function assertGroupProps(node: JavNode, props: Record<string, unknown>, where: string) {
-  const cropMask = dataNodeProblem(node.type, props) ?? cropMaskPropProblem(node.type, props) ?? layoutGridProblem(node.type, props) ?? notePropProblem(node.type, props) ?? speakerNotesPropProblem(node.type, props) ?? devHandoffPropProblem(node.type, props) ?? devRequirementsPropProblem(node.type, props) ?? slideTransitionProblem(node.type, props) ?? importReceiptPropProblem(node.type, props);
+  const cropMask = dataNodeProblem(node.type, props) ?? cropMaskPropProblem(node.type, props) ?? layoutGridProblem(node.type, props) ?? notePropProblem(node.type, props) ?? speakerNotesPropProblem(node.type, props) ?? webFramePropProblem(node.type, props) ?? devHandoffPropProblem(node.type, props) ?? devRequirementsPropProblem(node.type, props) ?? slideTransitionProblem(node.type, props) ?? importReceiptPropProblem(node.type, props);
   if (cropMask) throw new Error(`${where}: ${cropMask}`);
   const problem = isGroup(node) ? groupPropProblem(props) : vectorPropProblem(node.type, withoutMask(props));
   if (problem) throw new Error(`${where}: ${problem}`);

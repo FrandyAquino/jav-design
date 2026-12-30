@@ -18,7 +18,7 @@ test("el menú de una capa agrupa familias en submenús sin perder ninguna acci�
   const top = grouped.flat().length;
   assert.ok(top <= flat.flat().length - 10, `debe haber bastantes menos filas: ${top} de ${flat.flat().length}`);
   const names = labels(grouped).flat();
-  for (const sub of ["Seleccionar ▸", "Agrupar y envolver ▸", "Voltear ▸", "Orden ▸", "Copiar y exportar ▸", "Agente ▸"]) assert.ok(names.includes(sub), `falta ${sub}: ${names.join(" | ")}`);
+  for (const sub of ["Seleccionar ▸", "Agrupar y envolver ▸", "Voltear y girar ▸", "Orden ▸", "Copiar y exportar ▸", "Agente ▸"]) assert.ok(names.includes(sub), `falta ${sub}: ${names.join(" | ")}`);
   for (const plain of ["Copiar", "Pegar", "Duplicar", "Renombrar", "Borrar"]) assert.ok(names.includes(plain));
   const order = grouped.flat().find((e) => e.kind === "submenu" && e.id === "order") as Extract<MenuEntry, { kind: "submenu" }>;
   assert.deepEqual(actions(order.items), ["front", "forward", "backward", "back"]);

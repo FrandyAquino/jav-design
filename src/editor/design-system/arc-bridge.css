@@ -92,7 +92,9 @@ body[data-jav-theme="dark"][data-accent] {
   border-color: var(--jav-glass-border);
   box-shadow: var(--jav-glass-shadow);
 }
-.jav-popover[data-state], .jav-editor-dialog[data-state] { background: var(--jav-menu-surface); }
+.jav-popover[data-state] { background: var(--jav-menu-surface); }
+/* Un diálogo no lleva desenfoque detrás: con cristal se leía el lienzo a través del texto. */
+.jav-editor-dialog[data-state] { background: var(--shell-sheet); }
 @supports (backdrop-filter: blur(1px)) {
   .jav-glass-surface, .jav-popover[data-state] {
     backdrop-filter: blur(var(--jav-glass-blur));
@@ -127,6 +129,12 @@ body[data-jav-theme="dark"][data-accent] {
   padding: 6px;
   overflow-y: auto;
   z-index: 80;
+}
+/* Modelo, esfuerzo y permisos caben sin desplazarse; en ventanas bajas se desplaza el menú entero, no una lista dentro de otra. */
+.jav-popover[data-state].jav-documents-popover { display: flex; flex-direction: column; max-height: min(720px, var(--radix-popover-content-available-height, 80vh)); }
+.jav-popover[data-state].jav-model-popover { max-height: min(620px, var(--radix-popover-content-available-height, 80vh)); }
+@media (max-height: 800px) {
+  .jav-model-popover .jav-am-list { max-height: none; }
 }
 .jav-popover[data-state] :where([role^="menuitem"]) {
   min-height: 30px;

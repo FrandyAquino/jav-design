@@ -1,6 +1,28 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { canvasPngBlob, loadImage, paintRasterLayer } from "../../../src/editor/services/rasterize.ts";
+import { canvasPngBlob, loadImage, paintRasterLayer, restoreFontSizes } from "../../../src/editor/services/rasterize.ts";
+
+test("la reserva de selección conserva tamaños fraccionarios y respeta contenido generado y SVG", () => {
+  const node = (localName: string, fontSize: string, ...children: Element[]) =>
+    ({ localName, style: { fontSize }, children }) as unknown as HTMLElement;
+  const original = node("div", "16px", node("span", "12.75px"), node("svg", "12px", node("text", "8px")), node("canvas", "12px"));
+  const span = node("span", "11.9px"), generated = node("style", "10px");
+  const svgText = node("text", "1em"), image = node("img", "11.9px");
+  const clone = node("div", "15.9px", span, node("svg", "11.9px", svgText), image, generated);
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "getComputedStyle");
+  Object.defineProperty(globalThis, "getComputedStyle", { value: (el: HTMLElement) => el.style, configurable: true });
+  try {
+    restoreFontSizes(original, clone);
+    assert.equal(clone.style.fontSize, "16px");
+    assert.equal(span.style.fontSize, "12.75px");
+    assert.equal(svgText.style.fontSize, "1em");
+    assert.equal(image.style.fontSize, "11.9px");
+    assert.equal(generated.style.fontSize, "10px");
+  } finally {
+    if (previous) Object.defineProperty(globalThis, "getComputedStyle", previous);
+    else Reflect.deleteProperty(globalThis, "getComputedStyle");
+  }
+});
 
 test("una capa cancelada no serializa más DOM ni modifica lo ya pintado", async () => {
   const abort = new AbortController();

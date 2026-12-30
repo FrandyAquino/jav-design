@@ -2,6 +2,28 @@
 
 Las huellas de `checks.json` identifican los scripts usados en cada medición histórica. Después de medir, se hicieron explícitas las referencias a las API de Node en `wave3-capture.mjs`, `wave4-scan.mjs`, `wave5-live.mjs` y `wave6-wire.mjs`. El control de reconexión de la ola 5 conserva el socket vigente en `editor.socket`. Se mantienen las huellas originales de los informes.
 
+## Ola 7 · Solo Node
+
+Usar dos copias desechables con las mismas dependencias locales, una de `0e8d2310` y otra del candidato. Aislar HOME, TMPDIR y JAV_PRIVATE_DIR. Node 24.22.2. Copiar solo `wave7-lifecycle.mjs` a la misma subcarpeta en la base. Desde el candidato, con `BASE` apuntando a la raíz absoluta de la copia anterior, ejecutar cada banco por separado.
+
+```bash
+node --import tsx docs/audit/benchmarks/wave7-geometry.mjs "$BASE" .
+NODE_ENV=production node --import tsx docs/audit/benchmarks/wave7-scan.mjs "$BASE"
+(cd "$BASE" && NODE_ENV=production node --import tsx docs/audit/benchmarks/wave7-lifecycle.mjs --base)
+NODE_ENV=production node --import tsx docs/audit/benchmarks/wave7-lifecycle.mjs
+node --import tsx docs/audit/benchmarks/wave7-labels.mjs
+```
+
+El primero separa atribución de tiempos. El segundo alterna reservas y comprueba el marcado estático del candidato. El tercero monta el componente con React DOM sobre el árbol XML de `@xmldom/xmldom` ya presente en el lockfile. Inyecta cajas y cuadros sintéticos en un proceso de prueba. El último mide solo la colocación de etiquetas con obstáculos precalculados. [Límites y resultados](../WAVE_7_RESULTS.md).
+
+### Matriz gráfica pendiente
+
+Los siguientes bancos abren un navegador y quedan fuera de la ejecución autorizada en esta ola. Para una sesión con permiso, usar una copia aislada, editor compilado, perfiles temporales, sin proveedores y sin `JAV_BENCH_DESKTOP`. Preparar `out/` antes de escribir los informes.
+
+- Atribución separada mediante `scripts/benchmark-interactions.ts --geometry --out out/text-geometry.json` y `scripts/benchmark-multi-selection.ts --geometry --roots 400 --out out/marquee-geometry.json`. Usar `--dev` para obtener ubicaciones de fuentes en vez de posiciones de bundle. Se exige cobertura mínima del 90 %.
+- Medir en producción sin la sonda. Comparar `scripts/benchmark-interactions.ts --only commit-text --profile commit-text` y `scripts/benchmark-multi-selection.ts --roots 400` en 20 pares alternos de base y candidato. Separar los perfiles del ensayo de latencia. Contrastar rotación, cambio de fuente, scroll anidado y edición durante arrastre.
+- Con `node --import tsx scripts/qa-agent-scan.ts --matrix --dpr 1` y después `--dpr 2`, conservar las muestras y capturas de cada pasada antes de la siguiente. La matriz correlaciona inicio y cierre por llamada con el conjunto final de contornos. Una lectura rápida puede acabar antes de que se pinte su fase activa. La captura retenida prueba el estado activo por separado. Complementar con `live.mjs` observando `data-agent-outline` para continuidad y `data-agent-scan` para lectura activa, viewport pequeño y los escenarios de equipos de `ui-shots`.
+
 ## Ola 6 · Solo Node
 
 Usar dos copias desechables, una de la base con las olas 1–5 y otra con la sexta. Node 24.22.2 y dependencias locales. Aislar HOME, TMPDIR y JAV_PRIVATE_DIR. No usar perfiles personales, credenciales ni proveedores externos. Ejecutar las cargas una por vez. Los controles de esta ola no inician navegador ni Electron. La compilación de escritorio solo genera archivos en la copia de prueba.

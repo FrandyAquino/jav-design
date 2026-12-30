@@ -46,3 +46,11 @@ test("rotationOf y rotationProp: 0 quita la clave", () => {
   assert.equal(rotationProp(360), null);
   assert.equal(rotationProp(30), 30);
 });
+
+// ↑/↓ con una operación sin confirmar: se parte de ella, con el ángulo actual como base (antes se descartaba).
+test("parseRotation con el ángulo actual resuelve la relativa escrita antes de dar el paso", () => {
+  assert.equal(parseRotation("+=15", 30), 45);
+  assert.equal(parseRotation("*2", 30), 60);
+  assert.equal(parseRotation("+=15"), null);
+  assert.equal(stepRotation(parseRotation("+=15", 30) ?? 30, "ArrowUp", false), 46);
+});

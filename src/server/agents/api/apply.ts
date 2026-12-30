@@ -26,6 +26,8 @@ export function applyApiEvent(thread: ChatThread, ev: ApiTurnEvent, role: AgentR
       if (state.item.text.length < MAX_ITEM_TEXT) state.item.text = (state.item.text + ev.text).slice(0, MAX_ITEM_TEXT);
       return true;
     }
+    case "tool_args":
+      return true;
     case "message_end":
       if (state.item) {
         state.item.text = state.item.text.trim();

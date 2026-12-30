@@ -42,13 +42,15 @@ test("hijo de instancia: solo mirar; contenedor según parentOf", () => {
   assert.equal(item(menu, "zoomSelection")!.disabled, undefined);
 });
 
-test("voltear: dos opciones tras auto layout, con sus atajos; deshabilitadas si todo está bloqueado", () => {
+test("voltear y girar: tras auto layout, con sus atajos; deshabilitadas si todo está bloqueado", () => {
   const doc = starterDocument();
   const menu = buildMenu(doc, ["cta"], noParent, true);
   const group = menu.find((s) => s.some((i) => i.action === "autoLayout"))!;
-  assert.deepEqual(group.slice(-2).map((i) => [i.action, i.label, i.keys]), [
+  assert.deepEqual(group.slice(-4).map((i) => [i.action, i.label, i.keys]), [
     ["flipH", "Voltear en horizontal", "Shift+H"],
     ["flipV", "Voltear en vertical", "Shift+V"],
+    ["rotateRight", "Girar 90° a la derecha", undefined],
+    ["rotateLeft", "Girar 90° a la izquierda", undefined],
   ]);
   assert.equal(item(menu, "flipH")!.disabled, undefined);
   // Dentro de una instancia también se puede (override).
@@ -232,9 +234,14 @@ test("exportar imagen: con cualquier selección, también varias capas e hijos d
 test("copiar como HTML: tras «Copiar como React», con ⌘⌥C y disponible con varias capas e hijos de instancia", () => {
   const doc = starterDocument();
   for (const sel of [["cta"], ["cta", "stat-1"], ["cta/btn-label"]]) {
-    const html = item(buildMenu(doc, sel, noParent, true), "copyHtml")!;
+    const menu = buildMenu(doc, sel, noParent, true);
+    const html = item(menu, "copyHtml")!;
     assert.deepEqual([html.label, html.keys, html.disabled], ["Copiar como HTML", "Alt+Meta+C", undefined]);
+    assert.equal(item(menu, "copyHtmlTailwind")?.disabled, html.disabled);
+    assert.equal(item(menu, "copyTailwindCss")?.disabled, html.disabled);
   }
+  const stale = buildMenu(doc, ["capa-que-ya-no-existe"], noParent, true);
+  for (const action of ["copyHtml", "copyHtmlTailwind", "copyTailwindCss"] as const) assert.ok(item(stale, action)?.disabled);
   const section = buildMenu(doc, ["cta"], noParent, true).find((s) => s.some((i) => i.action === "copyReact"))!;
   const at = section.findIndex((i) => i.action === "copyReact");
   assert.equal(section[at + 1]!.action, "copyHtml");
@@ -252,4 +259,19 @@ test("rueda: dentro del menú o de un submenú no lo cierra; fuera, sí", () => 
   assert.equal(isOutsideMenu(canvas, [fake(root)]), true);
   // Sin raíz montada todo es «fuera».
   assert.equal(isOutsideMenu(option, [null]), true);
+});
+
+test("un frame raíz ofrece pantalla completa e interactuar; un hijo, no", () => {
+  const doc = starterDocument();
+  const root = doc.pages[0]!.children.find((n) => n.type === "frame" && !n.note)!;
+  const menu = buildMenu(doc, [root.id], noParent, true);
+  assert.equal(item(menu, "presentFrame")?.label, "Pantalla completa");
+  assert.equal(item(menu, "presentFrame")?.keys, "Meta+Enter");
+  assert.equal(item(menu, "liveFrame")?.keys, "Shift+I");
+  const child = root.children?.[0];
+  if (child) {
+    const inner = buildMenu(doc, [child.id], () => root.id, true);
+    assert.equal(item(inner, "presentFrame"), undefined);
+    assert.equal(item(inner, "liveFrame"), undefined);
+  }
 });

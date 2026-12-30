@@ -27,8 +27,8 @@ const INPUT =
 /** `SelectInput` sobre `bg-panel` (su disparador es `bg-field`). */
 const ON_PANEL = "[&_[aria-haspopup]]:bg-panel";
 
-export const ADVANCED_HELP_SPLIT = "Si escribes la parte de un agente, escribe la de todos: entonces no reparte el orquestador.";
-export const ADVANCED_HELP_VARIANTS = "Si escribes una dirección, el orquestador deja de escribir las de las variaciones.";
+export const ADVANCED_HELP_SPLIT = "Si escribes la parte de un agente, escribe la de todos: entonces no reparte el coordinador.";
+export const ADVANCED_HELP_VARIANTS = "Si escribes una dirección, el coordinador deja de escribir las de las variaciones.";
 export const ADVANCED_HELP_COMPARE = "Elige el modelo de cada versión.";
 
 /**
@@ -80,7 +80,7 @@ export function ExecutionAdvanced({ draft, onDraft, targets, threads, settings, 
                   maxLength={PART_MAX}
                   aria-label={partAriaLabel(i)}
                   aria-invalid={invalid.has(i) || undefined}
-                  placeholder="Parte: la define el orquestador"
+                  placeholder="Parte: la define el coordinador"
                   onChange={(e) => onDraft(setPart(draft, i, e.target.value))}
                   onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && (e.preventDefault(), onSubmit())}
                   className={`${INPUT} flex-1`}

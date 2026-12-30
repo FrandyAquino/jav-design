@@ -21,3 +21,9 @@ export function mapBounds(boxes: MapBox[], viewport: MapBox): MapBox {
   return { x, y, w: Math.max(1, Math.max(...all.map(b => b.x + b.w)) - x + px), h: Math.max(1, Math.max(...all.map(b => b.y + b.h)) - y + py) };
 }
 export const mapPoint = (bounds: MapBox, x: number, y: number) => ({ x: bounds.x + x * bounds.w, y: bounds.y + y * bounds.h });
+
+/** La unidad extra del ráster deja sitio para los trazos de tamaño cero del borde derecho e inferior. */
+export function mapTransform(extent: MapBox, bounds: MapBox) {
+  const x = (extent.x - bounds.x) / bounds.w, y = (extent.y - bounds.y) / bounds.h;
+  return `translate(${x * 100}%, ${y * 100}%) scale(${(extent.w + 1) / bounds.w}, ${(extent.h + 1) / bounds.h})`;
+}

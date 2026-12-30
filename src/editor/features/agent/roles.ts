@@ -20,13 +20,21 @@ export function runningRole(threads: Record<string, ChatThread>): AgentRole | nu
 export const SUGGESTIONS: Record<AgentRole, string[]> = {
   designer: [
     "Diseña una pantalla de login móvil con el estilo Jav",
-    "Crea una landing de producto con el kit shadcn",
+    "Diseña una landing de producto con hero, precios y preguntas frecuentes",
     "Añade a la selección sus estados vacío, carga y error",
   ],
-  ui: ["Diseña una pantalla de login móvil con el estilo Jav", "Crea una landing de producto con el kit shadcn"],
+  ui: ["Diseña una pantalla de login móvil con el estilo Jav", "Diseña una landing de producto con hero, precios y preguntas frecuentes"],
   ux: ["Diseña un onboarding de 3 pasos para una app de finanzas", "Añade a la selección sus estados vacío, carga y error"],
   critic: ["Critica la pantalla seleccionada", "Revisa todo el documento y lista los problemas"],
 };
+
+/** Rol con el que se muestra un hilo: el Coordinador es de solo lectura como el Crítico, pero no critica. */
+export function roleLabelIn(role: AgentRole, thread: Pick<ChatThread, "judge"> | undefined): string {
+  return role === "critic" && thread?.judge?.lead ? "Coordinador" : roleInfo(role).label;
+}
+/** Tono con el que se pinta: el Coordinador no lleva el color de la crítica. */
+export const roleStyleIn = (role: AgentRole, thread: Pick<ChatThread, "judge"> | undefined) =>
+  ROLE_STYLE[role === "critic" && thread?.judge?.lead ? "ux" : role];
 
 export const roleInfo = (id: AgentRole) => ROLES.find((r) => r.id === id)!;
 /** Abreviatura del rol en la píldora cuando el compositor es estrecho. */

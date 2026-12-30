@@ -1,3 +1,4 @@
+import { svgUrl } from "./svgUrl.ts";
 import { mapImageSrc, mapRejectedSrc } from "./srcMapper.ts";
 import type { RenderResources } from "./resources.ts";
 /**
@@ -6,8 +7,9 @@ import type { RenderResources } from "./resources.ts";
  * modos del nodo; React escribe `var(--color-…)`). Todo número sale redondeado y todo color validado.
  */
 import { blendOf, px } from "./cssPrimitives.ts";
-import { isCssGradient, MAX_BLUR, paintsOf, shadowsOf, stopsOf, strokesOf } from "../model/paints.ts";
-import { GRADIENT_COLOR_SPACES, type GradientPaint, type ImageCrop, type JavNode, type Paint, type PaintProps, type Shadow, type Stroke, type StrokeSide, type ThemeModes } from "../model/types.ts";
+import { shaderCss } from "./shader.ts";
+import { isCssGradient, MAX_BLUR, paintsOf, shadowsOf, stopsOf, strokesOf, maxTextureSize, TEXTURE_DEFAULTS } from "../model/paints.ts";
+import { GRADIENT_COLOR_SPACES, type GradientPaint, type ImageCrop, type JavNode, type Paint, type PaintProps, type Shadow, type Stroke, type StrokeSide, type TexturePaint, type ThemeModes } from "../model/types.ts";
 import { MAX_COORD } from "../model/vector.ts";
 import { isSafeSrc } from "../model/safe.ts";
 import { cropBackground, isValidCrop } from "../model/crop.ts";
@@ -81,6 +83,40 @@ export function gradientCss(p: GradientPaint, fmt: ColorFormat, opacity = 1): st
   return `linear-gradient(${angleOf(p.angle, 180)}deg${space}, ${stops})`;
 }
 
+const GRAIN_TILE = 240;
+/** Grano: ruido de un filtro SVG en `data:` (sin red), con el color fijo y la transparencia al azar. */
+function grainCss(color: string, size: number, opacity: number): string {
+  const hex = /^#[0-9a-f]{6}$/i.test(color) ? color : "#000000";
+  const [r, g, b] = [1, 3, 5].map((i) => round(parseInt(hex.slice(i, i + 2), 16) / 255));
+  const row = [2.4, 0, 0, 0, -0.95].map((n) => round(n * opacity * 100) / 100).join(" ");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${GRAIN_TILE}" height="${GRAIN_TILE}"><filter id="g" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">` +
+    `<feTurbulence type="fractalNoise" baseFrequency="${round(0.8 / size)}" numOctaves="2" stitchTiles="stitch"/><feColorMatrix values="0 0 0 0 ${r} 0 0 0 0 ${g} 0 0 0 0 ${b} ${row}"/></filter>` +
+    `<rect width="100%" height="100%" filter="url(#g)"/></svg>`;
+  return `${svgUrl(svg)} 0 0 / ${GRAIN_TILE}px ${GRAIN_TILE}px repeat border-box`;
+}
+
+/** Trama como una sola capa de `background`: un degradado repetido (o el grano). El medio píxel suaviza el borde. */
+export function textureCss(p: TexturePaint, fmt: ColorFormat, opacity = 1): string | null {
+  if (!Object.hasOwn(TEXTURE_DEFAULTS, p.texture)) return null;
+  const base = TEXTURE_DEFAULTS[p.texture];
+  const s = round(clamp(finite(p.size, base.size), 1, maxTextureSize(p.texture)));
+  if (p.texture === "grain") return grainCss(p.color ?? "#000000", s, opacity);
+  // Sin grosor propio, el del tipo en proporción al paso; nunca tan grueso que tape todo.
+  const w = round(clamp(finite(p.weight, base.weight), 0.5, Math.max(0.5, s * 0.95)));
+  const c = withOpacity(stopColor(p.color ?? "#000000", fmt), opacity);
+  const [cx, cy] = pairOf(p.center, 0, 1);
+  const at = `${pct(cx)} ${pct(cy)}`;
+  const cell = (n: number) => `0 0 / ${px(n)} ${px(n)} repeat border-box`;
+  switch (p.texture) {
+    case "dots": return `radial-gradient(circle at 50% 50%, ${c} ${px(round(w / 2))}, transparent ${px(round(w / 2 + 0.5))}) ${cell(s)}`;
+    case "grid": return `conic-gradient(from 90deg at ${px(w)} ${px(w)}, transparent 90deg, ${c} 0deg) ${cell(s)}`;
+    case "checker": return `conic-gradient(${c} 25%, transparent 0% 50%, ${c} 0% 75%, transparent 0%) ${cell(s * 2)}`;
+    case "lines": return `repeating-linear-gradient(${angleOf(p.angle, 45)}deg, ${c} 0px ${px(w)}, transparent ${px(round(w + 0.5))} ${px(s)})`;
+    case "rays": return `repeating-conic-gradient(from ${angleOf(p.angle, 0)}deg at ${at}, ${c} 0deg ${w}deg, transparent ${round(w + 0.1)}deg ${s}deg)`;
+    case "rings": return `repeating-radial-gradient(circle at ${at}, ${c} 0px ${px(w)}, transparent ${px(round(w + 0.5))} ${px(s)})`;
+  }
+}
+
 const FIT_SIZE: Record<string, string> = { cover: "cover", contain: "contain", stretch: "100% 100%" };
 
 export function imagePositionCss(position: unknown): string {
@@ -128,6 +164,10 @@ export function paintLayerCss(paint: Paint, fmt: ColorFormat, srcOk: (s: string)
       const src = typeof paint.src === "string" ? srcOk(paint.src) : undefined;
       return src ? imageLayer(src, paint.fit, paint.position) : null;
     }
+    case "texture":
+      return textureCss(paint, fmt, o);
+    case "shader":
+      return shaderCss(paint, o);
     default:
       return null;
   }

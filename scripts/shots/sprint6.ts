@@ -82,7 +82,7 @@ export const FIXTURE: N[] = [
   {
     id: "s6-home", type: "frame", name: "Pantalla Inicio", x: 0, y: 0, width: 480, height: 640, layout: "vertical", gap: 8, padding: 16, fill: "#FFFFFF",
     children: [
-      { id: "s6-header", type: "frame", name: "Cabecera", width: "fill", height: 80, layout: "horizontal", gap: 8, children: [text("s6-title", "Título principal"), { id: "s6-menu", type: "icon", name: "Menú", icon: "menu", width: 20, height: 20 }, text("s6-sub", "Leyenda oculta", { visible: false })] },
+      { id: "s6-header", type: "frame", name: "Cabecera", width: "fill", height: 80, layout: "horizontal", gap: 8, children: [text("s6-title", "Título principal", { text: "Bienvenida" }), { id: "s6-menu", type: "icon", name: "Menú", icon: "menu", width: 20, height: 20 }, text("s6-sub", "Leyenda oculta", { visible: false })] },
       {
         id: "s6-cards", type: "frame", name: "Tarjetas", width: "fill", height: 200, layout: "vertical", gap: 8,
         children: [{ id: "s6-card1", type: "frame", name: "Tarjeta Única", width: "fill", height: 60, children: [text("s6-price", "Precio Ñandú")] }, rect("s6-bg", "Fondo", { locked: true, width: 100, height: 40 })],

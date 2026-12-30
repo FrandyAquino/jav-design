@@ -313,8 +313,8 @@ export const isNativeShell = (userAgent: string | undefined): boolean => !!userA
  * - lateral reservado (`preparing`): ventana nativa abriendo, o abierta pero sin la fuente confirmada todavía;
  * - flotante: Chrome externo confirmado, navegadores sin pista nativa, y navegador cerrado/caído/con error (Reabrir).
  */
-export function capturePresentation(s: Pick<CaptureState, "bar" | "browser" | "embedded" | "sourceKnown">, native: boolean): CapturePresentation {
-  if (s.bar !== "shown") return "none";
+export function capturePresentation(s: Pick<CaptureState, "bar" | "browser" | "embedded" | "sourceKnown"> & { host?: CaptureState["host"] }, native: boolean): CapturePresentation {
+  if (s.bar !== "shown" || s.host === "canvas") return "none";
   if (s.browser === "open" && s.embedded) return "docked";
   if (native && !s.sourceKnown && (s.browser === "opening" || s.browser === "open")) return "preparing";
   return "floating";

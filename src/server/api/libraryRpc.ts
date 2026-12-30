@@ -21,6 +21,7 @@ import { clip } from "../../core/operations/batchReport.ts";
 import { CLIPBOARD_MARK, type Bounds, type ClipboardPayload } from "../../core/operations/edit.ts";
 import { clipboardExtras, planPaste } from "../../core/operations/pastePlan.ts";
 import { locate, walk } from "../../core/model/tree.ts";
+import { assertWebFrameOrigin, editorOriginOf } from "./editorOrigin.ts";
 import type { JavDocument, JavNode, LibraryLink, VariableConflictMode } from "../../core/model/types.ts";
 import type { DocStore } from "../storage/documents.ts";
 import { MAX_LIBRARY_FILE_BYTES, type LibraryEntry, type LibraryIndex } from "../storage/libraries.ts";
@@ -277,8 +278,10 @@ export function createLibraryRpc(deps: LibraryRpcDeps) {
     conflicts: plan.conflicts.map((c) => c.name),
   });
 
-  const commitPlan = async (id: string, before: JavDocument, plan: SyncPlan, agent: string, noRemote: boolean) => {
+  const commitPlan = async (id: string, before: JavDocument, plan: SyncPlan, agent: string, noRemote: boolean, p: Params) => {
     validateSynced(plan.doc);
+    // C12: sincronizar una librería no trae ni cambia direcciones de frames web salvo desde el editor.
+    assertWebFrameOrigin(p, before, plan.doc);
     if (noRemote && addsRemote(before, plan.doc)) throw new LibraryError(LIBRARY_REMOTE_MESSAGE);
     await store.commit(id, plan.doc, { agent, summary: plan.summary, nodeIds: plan.changed });
   };
@@ -375,7 +378,7 @@ export function createLibraryRpc(deps: LibraryRpcDeps) {
             const n = plan.conflicts.length;
             throw new LibraryConflictError(`${n === 1 ? "1 variable" : `${n} variables`} de «${label(entry.name)}» ya ${n === 1 ? "existe" : "existen"} en este documento con otro valor`, plan.conflicts);
           }
-          await commitPlan(id, consumer, plan, agent, noRemote);
+          await commitPlan(id, consumer, plan, agent, noRemote, p);
           return result(action, plan);
         });
       }
@@ -387,7 +390,7 @@ export function createLibraryRpc(deps: LibraryRpcDeps) {
           const consumer = await store.get(id);
           const link = pickLink(consumer, query);
           const plan = planUnlink(consumer, link.id);
-          await commitPlan(id, consumer, plan, agent, false);
+          await commitPlan(id, consumer, plan, agent, false, p);
           return result(action, plan);
         });
       }
@@ -414,7 +417,7 @@ export function createLibraryRpc(deps: LibraryRpcDeps) {
         const plan = action === "reconnect" ? planRelink(consumer, link.id, source, { now }) : planUpdate(consumer, source, link.id, { now });
         const nextLink = plan.doc.libraries?.find(l => l.id === source.doc.library?.id);
         if (nextLink) { if (source.registryBase) nextLink.registryBase = source.registryBase; else delete nextLink.registryBase; }
-        await commitPlan(id, consumer, plan, agent, noRemote);
+        await commitPlan(id, consumer, plan, agent, noRemote, p);
         return result(action, plan);
       });
     },
@@ -461,6 +464,7 @@ export function createLibraryRpc(deps: LibraryRpcDeps) {
         ...(plan.themes && Object.keys(plan.themes).length ? { themes: plan.themes } : {}),
         docId: id,
         agent,
+        ...editorOriginOf(p),
         ...(typeof p.page === "string" && p.page ? { page: p.page } : {}),
         intent: `Copiar de «${label(source.name)}»`,
       })) as { summary?: string; created?: unknown; warnings?: string[] };

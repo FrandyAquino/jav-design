@@ -15,7 +15,7 @@ export interface PageColor {
   variable: string | null;
   resolved: string;
   /** Un uso por capa y prop; `value` es el literal tal cual en esa prop (al unir muestras puede ser otro). */
-  uses: { id: string; prop: ColorProp; value: string }[];
+  uses: { id: string; prop: ColorProp; value: string; literal?: true }[];
 }
 
 export interface PageFont {
@@ -29,7 +29,7 @@ export interface PageFont {
 const PROP_ORDER: Record<ColorProp, number> = { fill: 0, color: 1, stroke: 2, shadow: 3 };
 
 /** Usos de color propios de un nodo, ya filtrados y ordenados. Los nodos son inmutables: caché por identidad. */
-type NodeColorUse = { prop: ColorProp; raw: string; value: string; key: string };
+type NodeColorUse = { prop: ColorProp; raw: string; value: string; key: string; literal?: true };
 const nodeColorUses = new WeakMap<JavNode, NodeColorUse[]>();
 function colorUsesOf(n: JavNode): NodeColorUse[] {
   const cached = nodeColorUses.get(n);
@@ -40,10 +40,10 @@ function colorUsesOf(n: JavNode): NodeColorUse[] {
     const raw = use.value;
     if (!raw.trim() || !isSafeColor(raw)) continue;
     // Dos paradas del mismo color en un relleno son un solo uso de la capa.
-    const key = `${use.prop}\u0000${raw}`;
+    const key = `${use.prop}\u0000${raw}${use.literal ? "\u0000literal" : ""}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push({ prop: use.prop, raw, value: raw.trim(), key });
+    out.push({ prop: use.prop, raw, value: raw.trim(), key, ...(use.literal && { literal: true }) });
   }
   nodeColorUses.set(n, out);
   return out;
@@ -79,7 +79,7 @@ export function pageColors(doc: RenderResources, page: Pick<JavPage, 'children'>
         entry = { value: use.value, variable, resolved: resolveColor(doc, use.value) ?? use.value, uses: [] };
         byValue.set(use.value, entry);
       }
-      entry.uses.push({ id: n.id, prop: use.prop, value: use.raw });
+      entry.uses.push({ id: n.id, prop: use.prop, value: use.raw, ...(use.literal && { literal: true }) });
     }
   });
   return [...byValue.values()].sort((a, b) => Number(!!a.variable) - Number(!!b.variable) || b.uses.length - a.uses.length);
@@ -126,6 +126,7 @@ export function replaceColorOps(doc: JavDocument, color: PageColor, variable: st
   const ref = `$${variable}`;
   const byId = new Map<string, Record<string, unknown>>();
   for (const use of color.uses) {
+    if (use.literal) continue;
     const node = locate(doc, use.id)?.node;
     if (!node) continue;
     const props = byId.get(use.id) ?? {};
@@ -136,7 +137,7 @@ export function replaceColorOps(doc: JavDocument, color: PageColor, variable: st
   return [...byId].filter(([, props]) => Object.keys(props).length > 0).map(([id, props]) => ({ op: "update" as const, id, props }));
 }
 
-/** Color con su hex opaco (null: variable, degradado o con transparencia: no se ofrece crear variable). */
+/** Color con su hex opaco (null: variable, degradado, con transparencia o solo en sombreadores: no se ofrece crear variable). */
 export type PageSwatch = PageColor & { hex: string | null };
 
 /**
@@ -157,6 +158,7 @@ export function mergeSwatches(colors: PageColor[], hexOf: (css: string) => strin
     if (hex) byHex.set(hex, swatch);
     out.push(swatch);
   }
+  for (const s of out) if (s.uses.every((u) => u.literal)) s.hex = null;
   // Al unir, un grupo puede haber ganado usos: se reordena dentro de cada bloque (sueltos y variables).
   return out.sort((a, b) => Number(!!a.variable) - Number(!!b.variable) || b.uses.length - a.uses.length);
 }

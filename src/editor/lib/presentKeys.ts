@@ -48,7 +48,10 @@ export const GOTO_IDLE_MS = 2000;
 export const GOTO_MAX_DIGITS = 3;
 
 export type PresenterCommand =
-  | { kind: "nav"; action: "next" | "prev" | "first" | "last" }
+  /** `step`: la tecla también desplaza un frame más alto que la pantalla (flecha = línea, página/espacio = página). */
+  | { kind: "nav"; action: "next" | "prev" | "first" | "last"; step?: "line" | "page" }
+  /** «Ajustar» ↔ «100 %» del frame en pantalla. */
+  | { kind: "frameFit" }
   | { kind: "digit"; digit: string }
   | { kind: "goto" }
   | { kind: "tool"; tool: "laser" | "draw" | "spotlight" }
@@ -72,7 +75,15 @@ const LETTER_COMMANDS: Record<string, PresenterCommand> = {
   v: { kind: "toggleView" },
   p: { kind: "toggleTimer" },
   f: { kind: "fullscreen" },
+  a: { kind: "frameFit" },
 };
+
+/** Qué desplaza una tecla de navegación en un frame alto: ↑/↓ una línea; Re Pág/Av Pág y espacio, una página. */
+function navStep(key: string): "line" | "page" | undefined {
+  if (key === "ArrowDown" || key === "ArrowUp") return "line";
+  if (key === "PageDown" || key === "PageUp" || key === " " || key === "Spacebar") return "page";
+  return undefined;
+}
 
 /**
  * Comando de una tecla dentro de la presentación, o null si no es suya. Con ⌘/Ctrl/⌥ no hay comando (salvo Esc): esas
@@ -88,7 +99,10 @@ export function presenterCommand(e: PresenterKey & { code?: string }, gotoPendin
   if (e.key === "+" || e.key === "=") return { kind: "zoom", dir: "in" };
   if (e.key === "-" || e.key === "_") return { kind: "zoom", dir: "out" };
   const nav = presenterAction(e);
-  if (nav && nav !== "exit") return { kind: "nav", action: nav };
+  if (nav && nav !== "exit") {
+    const step = nav === "next" || nav === "prev" ? navStep(e.key) : undefined;
+    return step ? { kind: "nav", action: nav, step } : { kind: "nav", action: nav };
+  }
   return LETTER_COMMANDS[e.key.toLowerCase()] ?? null;
 }
 
@@ -118,6 +132,8 @@ export interface AnnounceCtx {
   timerRunning: boolean;
   /** Zoom resultante en porcentaje (100 = encajado). */
   zoomPct: number;
+  /** Encaje del frame tras el comando. */
+  frameFit?: "fit" | "actual";
 }
 
 const TOOL_ON: Record<"laser" | "draw" | "spotlight", string> = {
@@ -143,6 +159,8 @@ export function announcementFor(cmd: PresenterCommand, ctx: AnnounceCtx): string
       return `Zoom ${Math.round(ctx.zoomPct)} %`;
     case "fit":
       return "Vista completa";
+    case "frameFit":
+      return ctx.frameFit === "actual" ? "Tamaño real, 100 %" : "Ajustar a la pantalla";
     default:
       return null;
   }

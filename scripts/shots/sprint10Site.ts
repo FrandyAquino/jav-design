@@ -66,7 +66,7 @@ export function statesSprint10Site(ctx: S8Ctx): Record<string, S8State> {
         expect(name, result.network === 0 && result.icons > 0, "sin recursos de red y con icono SVG");
         await shotAs(p, `site-${width}`);
       }
-      await p.viewport(); await p.send("Page.navigate", { url: `http://localhost:${ctx.port}` }); await p.wait(500); await p.tab("Código");
+      await p.viewport(); await p.send("Page.navigate", { url: `http://localhost:${ctx.port}/?view=editor` }); await p.wait(500); await p.tab("Código");
       await p.click('[data-layer-id="site-title"]'); await p.wait(150);
       expect(name, await p.eval<boolean>(`[...document.querySelectorAll('button')].find(e=>e.textContent==='Descargar sitio estático')?.disabled===true`), "un hijo no publica otro alcance por accidente");
       ctx.notes[name] = "Chromium aislado: descarga UI, archivo offline a 1440/768/390, cero ops; MCP stdio real crea carpeta y rechaza reemplazo. No acredita Electron/Safari/Firefox.";

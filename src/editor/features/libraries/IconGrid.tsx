@@ -245,7 +245,7 @@ export function IconGrid({ query, onCount }: { query: string; onCount: (active: 
       <>
         <div
           ref={gridRef}
-          role="listbox"
+          role="listbox" data-jav-inline-list=""
           aria-label="Iconos"
           onKeyDown={onKeyDown}
           onFocus={() => setFocused(true)}

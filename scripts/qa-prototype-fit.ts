@@ -68,7 +68,7 @@ async function play(id: string) {
   await clickSel(`[data-layer-id="${id}"]`); await sleep(150);
   await clickSel('[aria-label="Más acciones"]'); await sleep(150);
   await clickSel('[role="menuitem"][aria-label="Diseñar"]'); await sleep(150);
-  await clickSel('[role="menuitem"][aria-label="Jugar prototipo"]');
+  await clickSel('[role="menuitem"][aria-label="Reproducir prototipo"]');
   await until(() => ev<boolean>(`!!document.querySelector('${PLAYER} [data-active="true"] [data-jav-id]')`), 10_000); await sleep(250);
 }
 function assertFit(label: string, f: Fit, expectScaled: boolean) {

@@ -29,6 +29,7 @@ function RenameField({ page, onDone: done }: { page: JavPage; onDone: (byKeyboar
     done(byKeyboard);
   };
   const [value, setValue] = useState(page.name);
+  const [before] = useState(page.name);
   const [error, setError] = useState<string | null>(null);
   const errorId = useId();
   useEffect(() => {
@@ -41,7 +42,7 @@ function RenameField({ page, onDone: done }: { page: JavPage; onDone: (byKeyboar
     const doc = useEditor.getState().doc;
     const next = value.trim();
     // Vacío o sin cambios: vuelve al nombre anterior sin error.
-    if (!doc || !next || next === page.name) return onDone(byKeyboard);
+    if (!doc || !next || next === before || next === page.name) return onDone(byKeyboard);
     const err = uiNameError(next, doc, page.id);
     if (err) {
       setError(err);

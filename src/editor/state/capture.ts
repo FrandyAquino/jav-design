@@ -40,6 +40,7 @@ import {
   type CaptureResult,
   type CaptureTakeEvent,
   type CaptureTakeHandle,
+  type CaptureNavigated,
   type CaptureView,
   type CaptureViewRect,
 } from "../services/captureClient.ts";
@@ -61,9 +62,28 @@ export interface CaptureTarget {
 
 export interface CaptureState {
   bar: "hidden" | "shown";
+  /**
+   * Quién enseña la vista: el lateral del navegador (`panel`) o un frame web vivo del lienzo (`canvas`, que publica
+   * su propio rectángulo). Con `canvas` no se pinta ni el lateral ni la barra flotante.
+   */
+  host: "panel" | "canvas";
   browser: CaptureBrowserState;
   /** Host + ruta de la pestaña (para la barra); nunca query ni fragmento. */
   url: string | null;
+  /**
+   * Dirección confirmada por la navegación en la forma canónica de un frame web (`origen + ruta`), o null. Es la que
+   * se guarda al salir de un frame vivo; `url` es solo la etiqueta (sin esquema y recortada).
+   */
+  frameUrl: string | null;
+  /** Contador de Esc en la página de un frame web vivo (lo sube el escritorio): el frame sale cuando cambia. */
+  canvasEscape: number;
+  /** Orden de navegación a la que pertenecen `url` y `frameUrl` (el escritorio la sube con cada navegación pedida). */
+  navigationId: number | null;
+  /**
+   * Orden del último acuse de navegación (`capture:navigated`), o null desde que empieza otra. El acuse puede llegar
+   * antes que el estado de la página nueva: `frameUrl` solo es de esa navegación con `navigationId >= navAck`.
+   */
+  navAck: number | null;
   readiness: CaptureReadiness | null;
   uncertain: CaptureTarget | null;
   recovery: "waiting" | "checking" | "review";
@@ -148,6 +168,7 @@ export interface CaptureState {
 
 export type CaptureEvent =
   | { type: "show" }
+  | { type: "host"; host: CaptureState["host"] }
   | { type: "hide" }
   | { type: "opening" }
   | { type: "opened"; notice?: string | null }
@@ -157,7 +178,7 @@ export type CaptureEvent =
   | { type: "field"; region?: unknown; delayMs?: unknown; componentize?: unknown; prepareOffscreen?: unknown; output?: unknown }
   | { type: "pageProposal"; proposal: CaptureState["pageProposal"] }
   | { type: "commitPage"; target: CaptureTarget; now: number }
-  | { type: "take"; target: CaptureTarget; now: number }
+  | { type: "take"; target: CaptureTarget; now: number; immediate?: boolean }
   | { type: "countdown"; seconds: number }
   | { type: "ghost"; ghost: CaptureGhost }
   | { type: "progress"; step: CaptureStep; now: number; preparation?: PagePreparationProgress }
@@ -165,7 +186,7 @@ export type CaptureEvent =
   | { type: "cancelRequested" }
   | { type: "uncertain"; target: CaptureTarget; recovery: CaptureState["recovery"] }
   | { type: "reconciled" }
-  | { type: "failed"; error: string; code: CaptureErrorCode | null; stale?: boolean; target?: CaptureTarget }
+  | { type: "failed"; error: string; code: CaptureErrorCode | null; stale?: boolean; target?: CaptureTarget; noRetry?: boolean }
   | { type: "canceled" }
   | { type: "disconnected" }
   | { type: "docChanged"; docId: string }
@@ -180,7 +201,7 @@ export type CaptureEvent =
   | { type: "addressDiscard" }
   | { type: "addressProblem"; url: string; message: string }
   | { type: "navigateStart"; url?: string; stop?: boolean }
-  | { type: "navigated"; blocked: CaptureBlockKind | null }
+  | { type: "navigated"; blocked: CaptureBlockKind | null; navigationId?: number }
   | { type: "navFailed"; error: string; code: CaptureErrorCode | null }
   | { type: "device"; device: unknown }
   | { type: "folder"; label: string | null }
@@ -196,8 +217,13 @@ const ECHO_MS = 5000;
 
 export const INITIAL_CAPTURE_STATE: CaptureState = Object.freeze({
   bar: "hidden",
+  host: "panel",
   browser: "closed",
   url: null,
+  frameUrl: null,
+  canvasEscape: 0,
+  navigationId: null,
+  navAck: null,
   readiness: null,
   uncertain: null,
   recovery: "waiting",
@@ -255,6 +281,9 @@ export const INITIAL_CAPTURE_STATE: CaptureState = Object.freeze({
 /** Lo que vive mientras vive la vista integrada: se borra al cerrar el navegador, al perder el socket o al borrar datos. */
 const NO_EMBED = {
   readiness: null,
+  frameUrl: null,
+  navigationId: null,
+  navAck: null,
   retry: null,
   source: "headed",
   sourceKnown: false,
@@ -306,8 +335,10 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
   switch (e.type) {
     case "show":
       return { ...s, bar: "shown" };
+    case "host":
+      return s.host === e.host ? s : { ...s, host: e.host };
     case "hide":
-      return { ...s, ...IDLE, bar: "hidden", interrupted: false, error: null, errorCode: null, blocked: null, picking: false, address: null, addressProblem: null, notice: null, suggestOpen: false, suggestActive: -1 };
+      return { ...s, ...IDLE, bar: "hidden", host: "panel", interrupted: false, error: null, errorCode: null, blocked: null, picking: false, address: null, addressProblem: null, notice: null, suggestOpen: false, suggestActive: -1 };
     case "opening":
       // La barra nace con la apertura (un solo cambio): la presentación (lateral o flotante) se decide en `capturePresentation`.
       return { ...s, ...NO_EMBED, bar: "shown", browser: "opening", interrupted: false, error: null, errorCode: null, pendingRemember: null, notice: null };
@@ -354,6 +385,9 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
         picking: embedded && !changed && s.picking,
         loading: embedded && v.loading === true,
         loadError: embedded ? (v.loadError ?? null) : null,
+        frameUrl: embedded ? v.frameUrl ?? null : null,
+        navigationId: embedded ? v.navigationId ?? null : null,
+        canvasEscape: embedded && typeof v.canvasEscape === "number" ? v.canvasEscape : s.canvasEscape,
         ...(embedded ? {} : { folderLabel: null, navigating: false, suggestOpen: false, suggestActive: -1, parenting: false }),
         // Sin elegido (navegó, otra página): una subida pendiente ya no vale; su respuesta tardía se ignora.
         ...(embedded && (changed || ended || (v.picked !== true && s.picked && !s.picking)) ? { parenting: false } : {}),
@@ -377,7 +411,7 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
       return { ...s, ...IDLE, pageProposal: null, phase: "running", step: "insert", target: e.target, startedAt: e.now };
     case "take":
       if (busy(s) || s.picking || s.uncertain || captureSourceBlocked(s)) return s;
-      return s.delayMs > 0
+      return s.delayMs > 0 && !e.immediate
         ? { ...s, retry: null, phase: "countdown", step: null, startedAt: null, seconds: s.delayMs / 1000, target: e.target, ghost: null, error: null, errorCode: null }
         : { ...s, retry: null, phase: "running", step: "snapshot", startedAt: e.now, seconds: null, target: e.target, ghost: null, error: null, errorCode: null };
     case "countdown":
@@ -398,7 +432,7 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
     case "done":
       return busy(s) ? { ...s, ...IDLE } : s;
     case "failed":
-      return { ...s, ...IDLE, error: e.error, errorCode: e.code, retry: (s.target ?? e.target) && !e.stale ? { region: s.region, key: s.activeKey ?? undefined, generation: s.readiness?.generation, target: (s.target ?? e.target)! } : null };
+      return { ...s, ...IDLE, error: e.error, errorCode: e.code, retry: (s.target ?? e.target) && !e.stale && !e.noRetry ? { region: s.region, key: s.activeKey ?? undefined, generation: s.readiness?.generation, target: (s.target ?? e.target)! } : null };
     case "canceled":
       return busy(s) ? { ...s, ...IDLE } : s;
     case "disconnected": {
@@ -454,11 +488,11 @@ function step(s: CaptureState, e: CaptureEvent): CaptureState {
     case "navigateStart":
       if (!s.embedded || s.browser !== "open") return s;
       if (e.stop) return { ...s, navigating: true, suggestOpen: false, suggestActive: -1 };
-      return { ...s, retry: null, blocked: null, picking: false, parenting: false, picked: null, activeKey: null, candidate: null, pickedPath: [], pickedKeys: [], omittedAfter: undefined, navigating: true, error: null, errorCode: null, loadError: null, suggestOpen: false, suggestActive: -1, ...(e.url !== undefined ? { address: e.url, addressProblem: null } : {}) };
+      return { ...s, retry: null, blocked: null, picking: false, parenting: false, picked: null, activeKey: null, candidate: null, pickedPath: [], pickedKeys: [], omittedAfter: undefined, navigating: true, navAck: null, error: null, errorCode: null, loadError: null, suggestOpen: false, suggestActive: -1, ...(e.url !== undefined ? { address: e.url, addressProblem: null } : {}) };
     case "navigated":
       if (!s.navigating) return s;
       // Bloqueada: el campo conserva lo escrito y la barra enseña el aviso de bloqueo.
-      return e.blocked ? { ...s, navigating: false, blocked: e.blocked } : { ...s, navigating: false, address: null, addressProblem: null };
+      return e.blocked ? { ...s, navigating: false, blocked: e.blocked } : { ...s, navigating: false, navAck: e.navigationId ?? null, address: null, addressProblem: null };
     case "navFailed":
       return s.navigating ? { ...s, navigating: false, error: e.error, errorCode: e.code } : s;
     case "device":
@@ -614,11 +648,21 @@ const listeners = new Set<() => void>();
 let job: CaptureTakeHandle | null = null;
 let proposalAttempt: Attempt | null = null;
 let proposalTimer: ReturnType<typeof setTimeout> | null = null;
-type Attempt = { operationId: string; receipt?: string; lookup?: symbol; cancelReason?: "manual" | "source" | "destination"; target: CaptureTarget };
+type Attempt = {
+  operationId: string; receipt?: string; lookup?: symbol; cancelReason?: "manual" | "source" | "destination"; target: CaptureTarget;
+  /** Frame web vivo: la imagen es su relleno; `settled` avisa del desenlace (true = guardada). */
+  fillFrame?: string;
+  settled?: (ok: boolean) => void;
+};
 let attempt: Attempt | null = null;
 let navSequence = 0;
 
-function reportCapture(result: CaptureResult, target: CaptureTarget, cancelRequested = false): void {
+function reportCapture(result: CaptureResult, target: CaptureTarget, cancelRequested = false, fillFrame?: string): void {
+  if (fillFrame) {
+    // Relleno de un frame web: el frame ya está a la vista; sin seleccionar ni encuadrar.
+    pushToast({ message: "Captura guardada en el frame web", tip: "Se puede deshacer en un paso.", tone: "info", actions: [], duration: 3000, group: CAPTURE_TOAST_GROUP });
+    return;
+  }
   const toast = captureSuccessToast(result);
   if (cancelRequested) toast.message += ". La captura se insertó antes de cancelarla.";
   toast.tip = [toast.tip, "La importación se puede deshacer en un paso."].filter(Boolean).join("\n");
@@ -643,10 +687,10 @@ function finishCaptureFailure(current: Attempt, err: unknown): void {
     return;
   }
   if (errorCode(err) === "disconnected") {
-    dispatch({ type: "failed", error: "La conexión se perdió antes de insertar la captura.", code: null });
+    dispatch({ type: "failed", error: "La conexión se perdió antes de insertar la captura.", code: null, ...(current.fillFrame ? { noRetry: true } : {}) });
     return;
   }
-  dispatch({ type: "failed", error: errorText(err), code: errorCode(err) });
+  dispatch({ type: "failed", error: errorText(err), code: errorCode(err), ...(current.fillFrame ? { noRetry: true } : {}) });
 }
 
 function recoverAttempt(): void {
@@ -666,7 +710,9 @@ function recoverAttempt(): void {
       if (attempt !== current || current.lookup !== lookup) return;
       attempt = null;
       dispatch({ type: "reconciled" });
-      reportCapture(result, current.target, !!current.cancelReason);
+      // Un relleno de frame web que el servidor ya guardó se informa como tal y cierra su espera (`settled`).
+      reportCapture(result, current.target, !!current.cancelReason, current.fillFrame);
+      current.settled?.(true);
     },
     (err: unknown) => {
       if (attempt !== current || current.lookup !== lookup) return;
@@ -678,6 +724,7 @@ function recoverAttempt(): void {
         attempt = null;
         dispatch({ type: "reconciled" });
         finishCaptureFailure(current, err);
+        current.settled?.(false);
       }
     },
   );
@@ -757,7 +804,7 @@ const errorCode = (err: unknown) => (err instanceof CaptureRequestError ? err.co
 let openSeq = 0;
 let historySeq = 0;
 
-function requestOpen(): void {
+function requestOpen(embedded = false): void {
   if (state.browser === "opening" || state.browser === "open") return;
   if (!useEditor.getState().connected) {
     dispatch({ type: "show" });
@@ -766,10 +813,56 @@ function requestOpen(): void {
   }
   const seq = ++openSeq;
   dispatch({ type: "opening" });
-  captureClient.open().then(
+  captureClient.open(embedded ? { embedded: true } : {}).then(
     (reply) => seq === openSeq && dispatch({ type: "opened", notice: reply?.notice ?? null }),
     (err: unknown) => seq === openSeq && dispatch({ type: "openFailed", error: errorText(err), code: errorCode(err) }),
   );
+}
+
+/**
+ * Frame web vivo (escritorio): la misma sesión de la vista integrada, sin lateral; el frame publica el rectángulo.
+ * Devuelve false sin conexión. La red, los permisos y el aislamiento son los de siempre (no cambia nada en el puente).
+ */
+export function openCaptureOnCanvas(): number {
+  if (!useEditor.getState().connected) return 0;
+  const token = ++canvasSeq;
+  canvasOwner = token;
+  dispatch({ type: "host", host: "canvas" });
+  // Solo la vista integrada: sin puente el servidor responde `noEmbed` en vez de abrir Chrome con ventana.
+  if (state.browser === "open" || state.browser === "opening") dispatch({ type: "show" });
+  requestOpen(true);
+  return token;
+}
+
+/**
+ * Turno del frame web que abrió la vista en el lienzo (`openCaptureOnCanvas`): navegar, guardar la dirección y cerrar
+ * solo valen para ese turno. Otro frame, el lateral o un cierre ajeno (que devuelve `host` a `panel`) lo invalidan.
+ */
+let canvasSeq = 0;
+let canvasOwner = 0;
+export function ownsCaptureCanvas(token: number): boolean {
+  return token !== 0 && token === canvasOwner && state.host === "canvas";
+}
+
+/** Cierra la vista solo si sigue siendo del frame `token` (un frame que se desmonta nunca cierra la de otro). */
+export function closeCaptureFor(token: number): void {
+  if (!ownsCaptureCanvas(token)) return;
+  canvasOwner = 0;
+  closeCapture();
+}
+
+/** Abre una dirección ya comprobada en la vista integrada (frame web vivo). */
+export function navigateCaptureTo(url: string): boolean {
+  if (!canNavigate()) return false;
+  return navigateTo(url, javPortsHere());
+}
+
+/** Texto de la barra del frame web: dirección o búsqueda, como «Dirección» del navegador integrado. */
+export function submitCaptureText(text: string): boolean {
+  if (!canNavigate()) return false;
+  const intent = addressIntent(text);
+  if (intent.kind === "empty") return false;
+  return intent.kind === "url" ? navigateTo(intent.url, javPortsHere()) : searchFor(intent.query);
 }
 
 /** «Capturar web…»: abre el navegador (si no lo está ya) y muestra la barra en el mismo cambio de estado. */
@@ -809,7 +902,7 @@ export function setCaptureField(patch: { region?: CaptureRegionKind; delayMs?: C
  * «Capturar». Devuelve false si no se envió nada (sin conexión, sin página o ya en curso). El documento y la
  * página activos quedan fijados aquí: el servidor fija los mismos del socket dueño.
  */
-export function takeCapture(region = state.region, pane?: number): boolean {
+export function takeCapture(region = state.region, pane?: number, frame?: { fillFrame: string; fillFrameUrl: string; settled?: (ok: boolean) => void }): boolean {
   const editor = useEditor.getState();
   if (state.phase !== "idle" || state.browser !== "open" || !state.url || !editor.connected || !editor.docId) return false;
   // Vista integrada: ni con DevTools abiertas, ni eligiendo, ni «Elemento» sin elemento (el servidor también lo rechaza).
@@ -819,14 +912,17 @@ export function takeCapture(region = state.region, pane?: number): boolean {
   if (pane !== undefined && (!proposalId || region !== "page")) return false;
   if (proposalId && pane === undefined) return false;
   const target = { docId: editor.docId, pageId: editor.pageId };
-  const current: Attempt = { operationId: crypto.randomUUID(), target };
-  const imageOutput = state.output === "image" && state.embedded && pane === undefined;
+  if (frame && (region !== "viewport" || pane !== undefined || !state.embedded)) return false;
+  const current: Attempt = { operationId: crypto.randomUUID(), target, ...(frame ? { fillFrame: frame.fillFrame, settled: frame.settled } : {}) };
+  // Un frame web siempre «Como imagen», solo en esta toma: la preferencia del lateral no cambia.
+  const imageOutput = !!frame || (state.output === "image" && state.embedded && pane === undefined);
   const handle = captureClient.take({
     operationId: current.operationId, expectedGeneration: state.readiness?.generation,
     expectedDocId: target.docId, expectedPageId: target.pageId, region,
     targetKey: region === "element" ? state.activeKey ?? undefined : undefined,
     // «Como imagen» solo existe en la vista integrada; con Chrome externo se importan capas y la preferencia queda.
-    delayMs: state.delayMs, componentize: state.componentize, output: imageOutput ? "image" : "layers",
+    delayMs: frame ? 0 : state.delayMs, componentize: state.componentize, output: imageOutput ? "image" : "layers",
+    ...(frame ? { fillFrame: frame.fillFrame, fillFrameUrl: frame.fillFrameUrl } : {}),
     prepareOffscreen: region === "page" && !imageOutput && state.prepareOffscreen,
     pane, proposalId: pane !== undefined ? proposalId : undefined,
   }, event => captureEvent(handle, current, event));
@@ -835,10 +931,11 @@ export function takeCapture(region = state.region, pane?: number): boolean {
     return false;
   }
   if (proposalId) clearPageProposal();
-  dispatch({ type: "field", region });
+  // La región es parámetro de la toma; solo las del lateral la recuerdan (un frame web no cambia «Lo visible»).
+  if (!frame) dispatch({ type: "field", region });
   job = handle;
   attempt = current;
-  dispatch({ type: "take", target, now: Date.now() });
+  dispatch({ type: "take", target, now: Date.now(), ...(frame ? { immediate: true } : {}) });
   settleTake(handle, current);
   return true;
 }
@@ -877,7 +974,8 @@ function settleTake(handle: CaptureTakeHandle, current: Attempt): void {
         return;
       }
       dispatch({ type: "done" });
-      reportCapture(result, target, !!current.cancelReason);
+      reportCapture(result, target, !!current.cancelReason, current.fillFrame);
+      current.settled?.(true);
     },
     (err: unknown) => {
       if (job !== handle) return;
@@ -889,6 +987,7 @@ function settleTake(handle: CaptureTakeHandle, current: Attempt): void {
       }
       attempt = null;
       finishCaptureFailure(current, err);
+      current.settled?.(false);
     },
   );
 }
@@ -942,7 +1041,7 @@ export function cancelCapture(reason: NonNullable<Attempt["cancelReason"]> = "ma
 
 /** Rectángulo de la zona de la vista (px CSS); `w = h = 0` la oculta. Se agrupa a uno por fotograma. */
 export function publishCaptureViewRect(rect: CaptureViewRect): void {
-  viewRects.publish(rect);
+  viewRects.publish(state.host === "canvas" ? { ...rect, canvas: true } : rect);
 }
 
 /** «Elegir elemento»: el elemento que la persona pulse en la vista rellena la región «Elemento». */
@@ -1017,12 +1116,12 @@ function javPortsHere(): ReadonlySet<number> {
 }
 
 /** Respuesta de una navegación pedida desde la barra (dirección, búsqueda o historial). */
-function navigationReply(promise: Promise<{ blocked: CaptureBlockKind | null }>, refreshHistory: boolean): void {
+function navigationReply(promise: Promise<CaptureNavigated>, refreshHistory: boolean): void {
   const seq = ++navSequence;
   promise.then(
     (reply) => {
       if (seq !== navSequence) return;
-      dispatch({ type: "navigated", blocked: reply.blocked });
+      dispatch({ type: "navigated", blocked: reply.blocked, ...(reply.navigationId !== undefined ? { navigationId: reply.navigationId } : {}) });
       if (refreshHistory) void loadCaptureHistory().catch(() => {});
     },
     (err: unknown) => {
@@ -1193,8 +1292,9 @@ export async function setCaptureZoom(mode: PreviewZoom): Promise<void> {
   catch (err) { pushToast({ message: errorText(err), tone: "info", duration: 5000, actions: [], group: CAPTURE_TOAST_GROUP }); }
 }
 
-export function setCaptureDevice(device: WebDevice): Promise<boolean> {
-  if (!isWebDevice(device) || !state.embedded || state.browser !== "open" || busy(state) || device === state.device) return Promise.resolve(false);
+/** `force`: lo manda aunque el editor crea que ya es ese (el frame web lo compara con el ancho que informa la vista). */
+export function setCaptureDevice(device: WebDevice, force = false): Promise<boolean> {
+  if (!isWebDevice(device) || !state.embedded || state.browser !== "open" || busy(state) || (device === state.device && !force)) return Promise.resolve(false);
   return captureClient.device(device).then(
     () => {
       dispatch({ type: "device", device });

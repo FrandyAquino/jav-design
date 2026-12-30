@@ -73,13 +73,13 @@ const hero = {
 test("Repartir con orquestador: plan de solo lectura → agentes con su encargo → revisión → corrección en su sesión", async () => {
   await setup(async ({ runner, launcher }) => {
     const three = { provider: "claude" };
-    const res = await launcher.launch({ mode: "split", orchestrate: true, task: "Landing de una app de notas", agents: [three, three, three] }, "editor");
+    const res = await launcher.launch({ mode: "split", orchestrate: true, review: 1, task: "Landing de una app de notas", agents: [three, three, three] }, "editor");
     assert.deepEqual(res.agents, []);
     const lead = runner.threads.get(res.leadThreadId!)!;
     assert.deepEqual(lead.judge, { groupId: res.groupId, origin: "editor", lead: true });
     assert.equal(lead.settings?.permissions.level, "read");
     assert.equal(runner.readOnlyOf(`${lead.agentName} · Crítico`), true);
-    assert.match(runner.lastStdin(lead.id), /Orquestador · reparte el trabajo entre como mucho 3 agentes/);
+    assert.match(runner.lastStdin(lead.id), /Coordinador · reparte el trabajo entre 3 agentes/);
     assert.equal(runner.runningGrouped(), 1);
 
     // Plan con 2 partes (menos agentes de los pedidos).
@@ -89,7 +89,7 @@ test("Repartir con orquestador: plan de solo lectura → agentes con su encargo 
     assert.deepEqual(team.map((t) => t.group!.part), ["Cabecera", "Precios"]);
     assert.ok(statuses(lead).some((s) => /Plan listo · 2 agentes/.test(s)));
     const brief = runner.lastStdin(team[0]!.id);
-    assert.match(brief, /Encargo del orquestador para tu parte: «Hero con CTA»/);
+    assert.match(brief, /Encargo del coordinador para tu parte: «Hero con CTA»/);
     assert.match(brief, /Decisiones compartidas/);
     assert.match(brief, /Landing de una app de notas/);
     assert.equal((await launcher.status(res.groupId)).running, 2);
@@ -107,7 +107,7 @@ test("Repartir con orquestador: plan de solo lectura → agentes con su encargo 
     finish(runner, lead.id, `Casi.\n${json({ fixes: [{ name: team[1]!.agentName, message: "Alinea los precios" }] })}`);
     await settle();
     assert.equal(team[1]!.status, "running");
-    assert.match(runner.lastStdin(team[1]!.id), /Corrección del orquestador: «Alinea los precios»/);
+    assert.match(runner.lastStdin(team[1]!.id), /Corrección del coordinador: «Alinea los precios»/);
     assert.equal(team[0]!.status, "idle");
     finish(runner, team[1]!.id, "Alineado");
     await settle();
@@ -118,7 +118,7 @@ test("Repartir con orquestador: plan de solo lectura → agentes con su encargo 
 
 test("Repartir: plan ilegible dos veces → no se lanza a nadie; detener al orquestador corta", async () => {
   await setup(async ({ runner, launcher }) => {
-    const res = await launcher.launch({ mode: "split", orchestrate: true, task: "Algo", agents: [{ provider: "claude" }, { provider: "claude" }] }, "editor");
+    const res = await launcher.launch({ mode: "split", orchestrate: true, review: 1, task: "Algo", agents: [{ provider: "claude" }, { provider: "claude" }] }, "editor");
     finish(runner, res.leadThreadId!, "no sé");
     await settle();
     assert.match(runner.lastStdin(res.leadThreadId!), /no se pudo usar/);
@@ -143,7 +143,7 @@ test("Variaciones automáticas: el orquestador escribe las direcciones del frame
     const team = members(runner, res.groupId);
     assert.deepEqual(team.map((t) => t.group!.direction), ["Señalética", "Revista"]);
     assert.equal(team[0]!.group!.variant!.axis, "creative");
-    assert.match(runner.lastStdin(team[0]!.id), /Dirección del orquestador: «Como un cartel de metro»/);
+    assert.match(runner.lastStdin(team[0]!.id), /Dirección del coordinador: «Como un cartel de metro»/);
 
     const fallback = await launcher.launch({ mode: "variants", task: "", agents, variant: { sourceId: "h1", axis: "layout", judge: false, auto: true } }, "editor");
     finish(runner, fallback.leadThreadId!, "x");
@@ -180,7 +180,7 @@ test("Una a una: se lanza de una en una sabiendo las anteriores; el Crítico esp
 
 test("Detener desde un agente externo no toca al orquestador de la persona; status cuenta al orquestador", async () => {
   await setup(async ({ runner, launcher }) => {
-    const res = await launcher.launch({ mode: "split", orchestrate: true, task: "Algo", agents: [{ provider: "claude" }, { provider: "claude" }] }, "editor");
+    const res = await launcher.launch({ mode: "split", orchestrate: true, review: 1, task: "Algo", agents: [{ provider: "claude" }, { provider: "claude" }] }, "editor");
     assert.throws(() => launcher.stopGroup(res.groupId, { origin: "mcp" }), /Ese grupo no existe/);
     await assert.rejects(launcher.status(res.groupId, 0, "mcp"), /Ese grupo no existe/);
     assert.equal(runner.threads.get(res.leadThreadId!)!.status, "running");
@@ -194,7 +194,7 @@ test("Detener desde un agente externo no toca al orquestador de la persona; stat
 
 test("«Detener todos» durante el plan en cola no lanza a nadie después", async () => {
   await setup(async ({ runner, launcher }) => {
-    const res = await launcher.launch({ mode: "split", orchestrate: true, task: "Algo", agents: [{ provider: "claude" }] }, "editor");
+    const res = await launcher.launch({ mode: "split", orchestrate: true, review: 1, task: "Algo", agents: [{ provider: "claude" }] }, "editor");
     finish(runner, res.leadThreadId!, json({ parts: [{ name: "Cabecera", brief: "x" }] }));
     // En el mismo tick, antes de que corra la cola del lanzador.
     launcher.stopGroup(res.groupId);
@@ -225,7 +225,7 @@ test("Una a una: el nombre del agente es el de su contenedor; «Detener todos» 
 
 test("Reinicio: el orquestador que quedó a medias lo avisa una vez; el terminado no", async () => {
   await setup(async ({ runner, rpc, store, launcher }) => {
-    const res = await launcher.launch({ mode: "split", orchestrate: true, task: "Algo", agents: [{ provider: "claude" }, { provider: "claude" }] }, "editor");
+    const res = await launcher.launch({ mode: "split", orchestrate: true, review: 1, task: "Algo", agents: [{ provider: "claude" }, { provider: "claude" }] }, "editor");
     finish(runner, res.leadThreadId!, json({ parts: [{ name: "Cabecera", brief: "x" }] }));
     await settle();
     const done = await launcher.launch({ mode: "split", orchestrate: true, task: "Otra", agents: [{ provider: "claude" }] }, "editor");
@@ -237,7 +237,7 @@ test("Reinicio: el orquestador que quedó a medias lo avisa una vez; el terminad
     // «Reinicio»: otro lanzador sobre los mismos hilos (las fases en memoria se perdieron).
     const again = createLauncher({ runner, rpc, store, timers, now: () => 3_000_000 });
     const again2 = createLauncher({ runner, rpc, store, timers, now: () => 3_000_001 });
-    const interrupted = (id: string) => statuses(runner.threads.get(id)!).filter((s) => /interrumpida/.test(s)).length;
+    const interrupted = (id: string) => statuses(runner.threads.get(id)!).filter((s) => /interrumpid/.test(s)).length;
     assert.equal(interrupted(res.leadThreadId!), 1);
     assert.equal(interrupted(done.leadThreadId!), 0);
     again.dispose();
@@ -261,7 +261,7 @@ async function restart(store: DocStore, first: TestRunner, old: ReturnType<typeo
 
 test("reinicio de trabajo: recuperación explícita revisa lo actual sin repetir los agentes", async () => {
   await setup(async ({ runner, launcher, store }) => {
-    const res = await launcher.launch({ mode: "split", orchestrate: true, task: "Algo", agents: [{ provider: "claude" }] }, "editor");
+    const res = await launcher.launch({ mode: "split", orchestrate: true, review: 1, task: "Algo", agents: [{ provider: "claude" }] }, "editor");
     finish(runner, res.leadThreadId!, json({ parts: [{ name: "Cabecera", brief: "x" }] }));
     await settle();
     const next = await restart(store, runner, launcher);
@@ -305,7 +305,7 @@ test("reinicio de secuencia: solo lanza la siguiente y cancelar conserva copias 
 test("reserva de resultado desconocido se puede cancelar pero no repetir", async () => {
   await setup(async ({ runner, launcher, store }) => {
     const { readFile, writeFile } = await import("node:fs/promises");
-    const res = await launcher.launch({ mode: "split", orchestrate: true, task: "Algo", agents: [{ provider: "claude" }] }, "editor");
+    const res = await launcher.launch({ mode: "split", orchestrate: true, review: 1, task: "Algo", agents: [{ provider: "claude" }] }, "editor");
     const file = join(store.dir, ".orchestra.json");
     const saved = JSON.parse(await readFile(file, "utf8"));
     saved.leads[0].phase = "work";
@@ -354,7 +354,7 @@ test("secuencia con inicio confirmado y recibo perdido reconcilia por zona sin r
 test("caída entre intención e identidad: reconcilia el hilo o crea marcador de lectura cancelable", async () => {
   await setup(async ({ runner, launcher, store }) => {
     const { readFile, writeFile } = await import("node:fs/promises");
-    const res = await launcher.launch({ mode: "split", orchestrate: true, task: "Algo", agents: [{ provider: "claude" }] }, "editor");
+    const res = await launcher.launch({ mode: "split", orchestrate: true, review: 1, task: "Algo", agents: [{ provider: "claude" }] }, "editor");
     const file = join(store.dir, ".orchestra.json");
     const saved = JSON.parse(await readFile(file, "utf8"));
     saved.leads[0].leadId = "";
@@ -388,7 +388,7 @@ test("grupo confirmado con fallo al guardar recibo queda visible y no se relanza
   await setup(async ({ runner, launcher, store }) => {
     const { renameSync, mkdirSync, rmSync } = await import("node:fs");
     const file = join(store.dir, ".orchestra.json");
-    const res = await launcher.launch({ mode: "split", orchestrate: true, task: "Algo", agents: [{ provider: "claude" }] }, "editor");
+    const res = await launcher.launch({ mode: "split", orchestrate: true, review: 1, task: "Algo", agents: [{ provider: "claude" }] }, "editor");
     let failed = false;
     const breakReceipt = (t: ChatThread) => {
       if (!failed && t.group?.id === res.groupId && t.status === "running") {

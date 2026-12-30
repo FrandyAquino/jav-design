@@ -404,6 +404,34 @@ test("#24: dos avisos en la misma conexión se conservan juntos y se cierran por
   assert.deepEqual(useDocNotice.getState().notices, []);
 });
 
+test("los destellos y las lecturas no sobreviven al cierre, la reconexión ni el desmontaje", (t) => {
+  dispose();
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  openDocument();
+  const post = () => {
+    const entry = { agent: "Nova", actor: "agent", docId: "d1", nodeIds: ["a"], pageId: "page-1", frameId: "a", action: "Leyendo" };
+    socket().receive({ type: "activity", entry });
+    socket().receive({ type: "presence", entry: { ...entry, reading: true, scan: { method: "screenshot", id: "shot", phase: "start" } } });
+    assert.equal(useEditor.getState().flash.a.agent, "Nova");
+    assert.equal(Object.values(useEditor.getState().presence)[0].reading, true);
+  };
+  const empty = () => {
+    assert.deepEqual(useEditor.getState().flash, {});
+    assert.deepEqual(useEditor.getState().presence, {});
+  };
+  post();
+  const old = socket();
+  old.onclose?.();
+  empty();
+  t.mock.timers.tick(1200);
+  assert.notEqual(socket(), old);
+  socket().onopen?.();
+  empty();
+  post();
+  dispose();
+  empty();
+});
+
 test("B2: solo la actividad con actor `agent` destella; persona, sistema y entradas sin actor no", () => {
   useEditor.setState({ flash: {}, activity: [] });
   const entry = (id: number, agent: string, actor: string | undefined, node: string) =>

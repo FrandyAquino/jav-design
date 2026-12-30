@@ -15,6 +15,7 @@ import { VERSION_SNAPSHOT_MAX_BYTES, VERSION_SNAPSHOT_TOO_LARGE, type VersionSna
 import { copyName, documentNameProblem } from "../../core/model/documentName.ts";
 import { nextPageName, pageById } from "../../core/model/pages.ts";
 import { collectIds } from "../../core/model/tree.ts";
+import { stripWebFrames } from "../../core/model/webFrame.ts";
 import { jsonDepthExceeds, MAX_IMPORT_JSON_DEPTH } from "../../core/model/docImport.ts";
 import { repairDocument, validateDocument } from "../../core/model/schema.ts";
 import { applyVariablesPatch, type ThemeAxisInput } from "../../core/model/themes.ts";
@@ -42,6 +43,9 @@ import { COMPILE_FROM_CHARS, ensureCompiledNodeSchema } from "./compiledSchemas.
 import { docText, DocumentSerializer, type DocumentSerializerOptions } from "./docSerializer.ts";
 import type { HistoryEntryRecord, HistoryIndex, VersionRecord, WarningRecord } from "./historyIndex.ts";
 
+/** Revisa un paso de deshacer/rehacer (`current` → `target`) antes de aplicarlo; lanza para rechazarlo. */
+export type HistoryAccept = (current: JavDocument, target: JavDocument) => void;
+
 export interface Activity {
   id: number;
   at: string;
@@ -57,6 +61,8 @@ export interface CommitInfo {
   summary: string;
   nodeIds: string[];
   pageId?: string;
+  /** Pasos seguidos de un mismo gesto de la persona: comparten un Deshacer. */
+  gesture?: string;
 }
 
 /**
@@ -219,6 +225,8 @@ export class DocStore extends EventEmitter {
   /** Bloquea vínculos nuevos mientras se deshace la importación y descarta planes tardíos tras borrarla. */
   private undoneLibraries = new Set<string>();
   private undoStack = new Map<string, HistoryEntry[]>();
+  /** Gesto de la persona que aún puede sumar lotes a su paso de Deshacer, y el documento que dejó. */
+  private readonly openGesture = new Map<string, { gesture: string; agent: string; head: JavDocument }>();
   private redoStack = new Map<string, HistoryEntry[]>();
   /** Sprint 7 · archivos del historial (`.jav-history/`). */
   private history: HistoryFiles;
@@ -618,7 +626,7 @@ export class DocStore extends EventEmitter {
    * Importa un .jav de fuera (doble clic, Archivo › Abrir): lo valida (reparando valores inválidos)
    * y lo guarda como documento nuevo, sin pisar ninguno existente. Devuelve el id.
    */
-  async importDocument(raw: string, fallbackName: string): Promise<{ id: string; dropped: string[] }> {
+  async importDocument(raw: string, fallbackName: string, options: { dropWeb?: boolean } = {}): Promise<{ id: string; dropped: string[] }> {
     if (raw.length > MAX_DOCUMENT_FILE_BYTES) throw new Error(`el archivo es demasiado grande (máx. ${MAX_DOCUMENT_FILE_BYTES / (1024 * 1024)} MB)`);
     let parsed: JavDocument;
     try {
@@ -633,6 +641,8 @@ export class DocStore extends EventEmitter {
       dropped = repairDocument(parsed);
       validateDocument(parsed, fallbackName);
     }
+    // C12: fuera del editor, un `.jav` no trae direcciones de frames web (las pone solo la persona).
+    if (options.dropWeb) dropped.push(...stripWebFrames(parsed));
     const name = typeof parsed.name === "string" && parsed.name.trim() ? parsed.name.trim().slice(0, 120) : fallbackName;
     parsed.name = name;
     // Spec 032 · S5: un .jav importado nunca entra como librería (su id podría suplantar a otra de la carpeta).
@@ -809,6 +819,7 @@ export class DocStore extends EventEmitter {
     this.loading.delete(id);
     this.metadata.delete(id);
     this.undoStack.delete(id);
+    this.openGesture.delete(id);
     this.redoStack.delete(id);
     this.persisted.delete(id);
     this.freshHistory.delete(id);
@@ -1025,7 +1036,13 @@ export class DocStore extends EventEmitter {
     if (this.removing.has(id)) throw new Error(`el documento "${id}" se está borrando`);
     this.assertNewLibraryLinks(next, prev);
     const undo = this.undoStack.get(id) ?? [];
-    undo.push({ doc: prev, hash: this.knownHash.get(prev), agent: info.agent, summary: info.summary, at: new Date().toISOString() });
+    // El paso ya abierto por este gesto guarda el documento de antes de empezarlo: no se añade otro. Solo si nada ha
+    // pasado desde su último lote: ni otro cambio ni un viaje por el historial.
+    const open = this.openGesture.get(id);
+    const continues = undo.length > 0 && info.gesture !== undefined && open?.gesture === info.gesture && open.agent === info.agent && open.head === prev;
+    if (info.gesture === undefined) this.openGesture.delete(id);
+    else this.openGesture.set(id, { gesture: info.gesture, agent: info.agent, head: next });
+    if (!continues) undo.push({ doc: prev, hash: this.knownHash.get(prev), agent: info.agent, summary: info.summary, at: new Date().toISOString() });
     if (undo.length > HISTORY_LIMIT) undo.shift();
     this.undoStack.set(id, undo);
     this.redoStack.set(id, []);
@@ -1045,12 +1062,13 @@ export class DocStore extends EventEmitter {
     }
   }
 
-  undo(id: string, agent: string): boolean {
-    return this.travel(id, this.undoStack, this.redoStack, agent, "Deshacer");
+  /** `accept` (opcional) revisa el paso antes de consumirlo: si lanza, el paso vuelve a su pila y nada cambia. */
+  undo(id: string, agent: string, accept?: HistoryAccept): boolean {
+    return this.travel(id, this.undoStack, this.redoStack, agent, "Deshacer", accept);
   }
 
-  redo(id: string, agent: string): boolean {
-    return this.travel(id, this.redoStack, this.undoStack, agent, "Rehacer");
+  redo(id: string, agent: string, accept?: HistoryAccept): boolean {
+    return this.travel(id, this.redoStack, this.undoStack, agent, "Rehacer", accept);
   }
 
   /**
@@ -1063,6 +1081,7 @@ export class DocStore extends EventEmitter {
     to: Map<string, HistoryEntry[]>,
     agent: string,
     label: string,
+    accept?: HistoryAccept,
   ): boolean {
     if (this.removing.has(id)) return false;
     const stack = from.get(id);
@@ -1081,7 +1100,13 @@ export class DocStore extends EventEmitter {
         stack.push(entry);
         return false;
       }
+      try { accept?.(current, target); }
+      catch (err) {
+        stack.push(entry);
+        throw err;
+      }
       if (lost) this.addWarning(id, "step-lost");
+      this.openGesture.delete(id);
       const other = to.get(id) ?? [];
       other.push({ doc: current, hash: this.knownHash.get(current), agent: entry.agent, summary: entry.summary, at: entry.at });
       to.set(id, other);

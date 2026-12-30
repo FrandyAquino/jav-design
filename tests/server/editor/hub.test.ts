@@ -130,3 +130,36 @@ test("dos MCP homónimos mantienen la identidad entre lectura y commit real", as
   assert.equal(events[3].participant, events[5].participant);
   assert.notEqual(events[0].participant, events[3].participant);
 });
+
+test("confirmar Deshacer espera a que esta ventana reciba el cambio aunque lleguen más ediciones, y si no llega lo dice", async () => {
+  const { source, hub } = fixture();
+  const one = socket();
+  hub.add(one.ws); await hub.sendDoc(one.ws); hub.subscribe(one.ws, 1, 1, 1);
+  // Siete ediciones más mientras se publica: cada uno aplaza el envío.
+  let bumps = 7;
+  source.get = async function () { if (bumps-- > 0) source.emit("change", "a", source.doc); return this.doc; };
+  source.emit("change", "a", source.doc);
+  const before = one.sent.length;
+  assert.equal(await hub.publishTo(one.ws, "a"), true);
+  assert.ok(one.sent.slice(before).some((m) => /^doc(:delta)?$/.test(JSON.parse(m).type)));
+  source.get = async function () { source.emit("change", "a", source.doc); return this.doc; };
+  source.emit("change", "a", source.doc);
+  assert.equal(await hub.publishTo(one.ws, "a", 40), false);
+  source.get = async function () { return this.doc; };
+});
+
+test("confirmar Deshacer no espera más del plazo ni da por visto otro documento", async () => {
+  const { source, hub } = fixture();
+  const one = socket();
+  hub.add(one.ws); await hub.sendDoc(one.ws); hub.subscribe(one.ws, 1, 1, 1);
+  source.emit("change", "a", source.doc);
+  let release!: () => void;
+  const held = new Promise<void>((done) => { release = done; });
+  source.get = async function () { await held; return this.doc; };
+  assert.equal(await hub.publishTo(one.ws, "a", 30), false);
+  source.emit("change", "a", source.doc);
+  const waiting = hub.publishTo(one.ws, "a", 500);
+  source.active = "b"; source.emit("active", "b");
+  release();
+  assert.equal(await waiting, false);
+});

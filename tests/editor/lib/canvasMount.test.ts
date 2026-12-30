@@ -93,3 +93,29 @@ test("measuredRootBox: solo la caja del mismo objeto nodo que se midió, y una c
   mount.publishMeasuredBoxes(new Map());
   assert.equal(mount.measuredRootBox(node), null);
 });
+
+test("la reserva de presencia cambia de lote sin soltar f0 ni las capturas independientes", async () => {
+  const detach = mount.attachCanvas();
+  const retain = mount.retainCanvasIds();
+  const capture = mount.materialize({ ids: ["export"] });
+  const seen: string[][] = [];
+  const off = mount.subscribeMount(() => seen.push([...mount.mountRequest().ids]));
+  try {
+    retain(["f0"]);
+    retain(["f0", "f1", "f2", "f3", "f4"]);
+    retain(["f4", "f3", "f2", "f1", "f0", "f0"]);
+    retain(["f0"]);
+    assert.deepEqual(seen, [["export", "f0"], ["export", "f0", "f1", "f2", "f3", "f4"], ["export", "f0"]]);
+    retain([]);
+    retain([]);
+    assert.equal(seen.length, 4);
+    assert.deepEqual(seen.at(-1), ["export"]);
+    mount.reportMounted(mount.mountRequest().version);
+  } finally {
+    off();
+    retain([]);
+    detach();
+    (await capture)();
+  }
+  assert.equal(mount.mountRequest().ids.size, 0);
+});

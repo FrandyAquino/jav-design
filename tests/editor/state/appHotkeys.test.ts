@@ -67,7 +67,7 @@ test("«⌘ o Ctrl en cualquier sistema» sigue explícito: ⌃Z en Mac y Win+Z 
 test("modificadores exactos: Mayús o ⌥ de más no disparan el comando sin ellos", () => {
   assert.deepEqual(fired("editor", usEvent("KeyD", { meta: true, shift: true }, "mac"), "mac"), []);
   assert.deepEqual(fired("editor", usEvent("KeyD", { ctrl: true, alt: true }, "windows"), "windows"), []);
-  assert.deepEqual(fired("editor", usEvent("Backslash", { ctrl: true, shift: true }, "linux"), "linux"), []);
+  assert.deepEqual(fired("editor", usEvent("Backslash", { ctrl: true, shift: true }, "linux"), "linux"), ["editor.toggleChatWide"], "⇧ es otro comando, no los paneles");
   assert.deepEqual(fired("editor", usEvent("KeyF", { shift: true }, "mac"), "mac"), [], "⇧F no es la herramienta Frame");
   assert.deepEqual(fired("editor", usEvent("KeyH", { shift: true }, "mac"), "mac"), ["editor.flipH"]);
   assert.deepEqual(fired("editor", usEvent("KeyZ", { meta: true, shift: true }, "mac"), "mac"), ["editor.redo"]);
@@ -97,8 +97,9 @@ test("AZERTY (Windows): las letras lógicas siguen la distribución y las físic
   // Fila de números: Ctrl+à (posición 0) es el 100 % aunque `key` no sea «0». El manejador actual mira `e.key === "0"`
   // y no lo reconoce: es una de las diferencias de `parity.test.ts`.
   assert.deepEqual(fired("editor", ev({ key: "à", code: "Digit0", keyCode: 48, ctrlKey: true }), "windows"), ["editor.zoom100"]);
-  // ⇧1 en AZERTY escribe «1»: ajustar a pantalla va por código.
-  assert.deepEqual(fired("editor", ev({ key: "1", code: "Digit1", keyCode: 49, shiftKey: true }), "windows"), ["editor.fit"]);
+  // ⇧1 en AZERTY escribe «1»: ajustar a pantalla va por código. La opacidad también reconoce el «1», pero con dos
+  // coincidencias TanStack ejecuta la física.
+  assert.deepEqual(fired("editor", ev({ key: "1", code: "Digit1", keyCode: 49, shiftKey: true }), "windows"), ["editor.opacity", "editor.fit"]);
 });
 
 test("Dvorak (Mac): ⌘D sigue la letra D; ⌘E (aplanar) sigue la posición E", () => {

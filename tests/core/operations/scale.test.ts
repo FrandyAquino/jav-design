@@ -5,6 +5,7 @@ import { MAX_BLUR } from "../../../src/core/model/paints.ts";
 import { locate } from "../../../src/core/model/tree.ts";
 import type { JavDocument, JavNode } from "../../../src/core/model/types.ts";
 import { applyOps, MAX_CREATED_PER_BATCH, MAX_OPS_PER_BATCH, type Op } from "../../../src/core/operations/ops.ts";
+import { MAX_OPS_EDITOR } from "../../../src/core/operations/limits.ts";
 import { chunkScaleOps, SCALE_MAX, SCALE_MIN, scaleNodeProps, scaleOps, scalePatches } from "../../../src/core/operations/scale.ts";
 import { defaultModes } from "../../../src/core/render/theme.ts";
 import { resolveNumber } from "../../../src/core/render/resolve.ts";
@@ -340,19 +341,20 @@ test("frame con más de 40 descendientes: un solo lote que pasa applyOps y se de
   assert.deepEqual(chunkScaleOps(r.ops), [r.ops]);
 });
 
-test("chunkScaleOps: ≤ 40 ops y ≤ MAX_CREATED_PER_BATCH nodos creados por lote, en orden", () => {
-  const rects = Array.from({ length: 45 }, (_, i) => ({ id: `r${i}`, type: "rect", x: i * 10, y: 0, width: 4, height: 4 }));
-  const doc = applyOps(docWith(...rects.slice(0, 40)), rects.slice(40).map((node) => ({ op: "insert", node }) as Op)).doc;
+test("chunkScaleOps: ≤ MAX_OPS_EDITOR ops y ≤ MAX_CREATED_PER_BATCH nodos creados por lote, en orden", () => {
+  const rects = Array.from({ length: MAX_OPS_EDITOR + 5 }, (_, i) => ({ id: `r${i}`, type: "rect", x: i * 10, y: 0, width: 4, height: 4 }));
+  const doc = starterDocument();
+  doc.pages[0]!.children.push(...(rects as JavNode[]));
   const ids = rects.map((r) => r.id);
   const bounds = Object.fromEntries(rects.map((r) => [r.id, { x: r.x, y: 0, w: 4, h: 4 }]));
   const r = scaleOps(doc, ids, bounds, { x: 0, y: 0 }, 2, identity);
-  assert.equal(r.ops.length, 45);
+  assert.equal(r.ops.length, MAX_OPS_EDITOR + 5);
   const lots = chunkScaleOps(r.ops);
-  assert.deepEqual(lots.map((l) => l.length), [40, 5]);
+  assert.deepEqual(lots.map((l) => l.length), [MAX_OPS_EDITOR, 5]);
   assert.deepEqual(lots.flat(), r.ops);
   let d = doc;
-  for (const lot of lots) d = applyOps(d, lot).doc;
-  assert.equal(locate(d, "r44")!.node.width, 8);
+  for (const lot of lots) d = applyOps(d, lot, { editor: true }).doc;
+  assert.equal(locate(d, `r${MAX_OPS_EDITOR + 4}`)!.node.width, 8);
   // Por nodos creados: dos replace de 1500 nodos no caben juntos.
   const big = (id: string) => ({ op: "replace", id, node: { id, type: "frame", children: Array.from({ length: 1499 }, (_, i) => ({ id: `${id}-${i}`, type: "rect" })) } }) as Op;
   assert.ok(1500 * 2 > MAX_CREATED_PER_BATCH);

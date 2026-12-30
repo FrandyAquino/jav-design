@@ -63,7 +63,7 @@ function paintLabel(node: JavNode): string {
   const first = paintsOf(node.fill)[0];
   if (!first) return NONE;
   if (first.type === "solid") return first.color;
-  return first.type === "image" ? "imagen" : "degradado";
+  return first.type === "image" ? "imagen" : first.type === "texture" ? "textura" : first.type === "shader" ? "sombreador" : "degradado";
 }
 
 function strokeLabel(node: JavNode): string {

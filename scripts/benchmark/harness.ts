@@ -80,6 +80,8 @@ export interface SessionOptions {
   /** Bootstrap de fixtures que instrumentan el servidor de pruebas. */
   serverEntry?: string;
   serverEnv?: NodeJS.ProcessEnv;
+  /** Descarga fuentes de Google (solo para juzgar diseños de agentes reales; los bancos van sin red). */
+  onlineFonts?: boolean;
 }
 
 export async function startSession(opts: SessionOptions): Promise<Session> {
@@ -129,7 +131,7 @@ export async function startSession(opts: SessionOptions): Promise<Session> {
     for (const [id, doc] of Object.entries(opts.docs)) await writeFile(join(docsDir, `${id}.jav`), JSON.stringify(doc));
     const env: NodeJS.ProcessEnv = {
       ...(opts.serverEnv ?? process.env), JAV_PORT: String(port), JAV_DOCS_DIR: docsDir, JAV_PRIVATE_DIR: join(tmp, "private"),
-      JAV_FONTS_OFFLINE: "1", JAV_FONTS_CACHE_DIR: join(tmp, "fonts"), JAV_SPAWN: "0", JAV_WEB_IMPORT: "0",
+      JAV_FONTS_OFFLINE: opts.onlineFonts ? "0" : "1", JAV_FONTS_CACHE_DIR: join(tmp, "fonts"), JAV_SPAWN: "0", JAV_WEB_IMPORT: "0",
     };
     env.JAV_DIST_DIR = distDir;
     children.push(spawn(process.execPath, ["--import", "tsx", opts.serverEntry ?? "src/server/main.ts"], { cwd: resolve(opts.serverRoot ?? ROOT), env, stdio: "ignore", detached: process.platform !== "win32" }));

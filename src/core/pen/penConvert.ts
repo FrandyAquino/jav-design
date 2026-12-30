@@ -6,6 +6,8 @@
  * `penText` textos). Los módulos devuelven props y aquí se fusionan; ninguno recorre hijos.
  * Todo es dato hostil: se lee con los lectores de `penShared.ts`.
  */
+import { WEB_FRAME_PLACEHOLDER_FILL, webFrameAddress, webFrameSize } from "../model/webFrame.ts";
+import type { WebDevice } from "../web/devices.ts";
 import type { NodeInput } from "../model/schema.ts";
 import type { Size } from "../model/types.ts";
 import { oneLine } from "../model/text.ts";
@@ -24,6 +26,8 @@ export const PEN_CONVERT_WARN = {
   rotateAuto: "Capas giradas con tamaño automático (texto o contenido): su posición es aproximada.",
   groupEffects: "Los efectos (sombras, desenfoques) de los grupos de Pen no se traducen: en Jav un grupo no pinta.",
   vectorSize: "Un vector con tamaño automático usa medidas fijas en Jav. Revisa su tamaño.",
+  webAddress: "Una web de Pen llega sin dirección: Jav solo guarda direcciones http(s) públicas o locales, no archivos.",
+  webRedacted: "Una web de Pen tenía un enlace privado: se guardó solo su sitio.",
 } as const;
 
 /** Props comunes a todos los tipos: nombre, visibilidad, opacidad y posición. */
@@ -67,6 +71,28 @@ function transform(out: NodeInput, raw: PenObj, parent: PenParentLayout, ctx: Pe
     else if (!box) ctx.warn(PEN_CONVERT_WARN.rotateAuto);
   }
   Object.assign(out, t);
+}
+
+/**
+ * Web viva de Pen → frame web de Jav: dirección saneada (`webFrameAddress`: sin consulta, fragmento ni rutas privadas)
+ * y dispositivo. Nada se carga al pegar. El zoom y el desplazamiento de la página no se guardan en Jav.
+ */
+function penBrowser(raw: PenObj, w: Size | undefined, h: Size | undefined, ctx: PenCtx): Partial<NodeInput> {
+  const id = str(raw.deviceId) ?? "";
+  const width = typeof w === "number" ? w : 0;
+  const device: WebDevice = id.startsWith("phone") ? "mobile" : id.startsWith("tablet") ? "tablet"
+    : id || !width || width > 900 ? "desktop" : width > 500 ? "tablet" : "mobile";
+  const size = webFrameSize(device);
+  const box = { type: "frame" as const, layout: "none" as const, width: w === undefined || w === "hug" ? size.width : w, height: h === undefined || h === "hug" ? size.height : h, clip: true };
+  const url = str(raw.url)?.trim();
+  // Sin esquema es un archivo junto al documento de Pen: Jav no lo tiene.
+  const address = url && /^https?:\/\//i.test(url) ? webFrameAddress(url) : null;
+  if (!address) {
+    ctx.warn(PEN_CONVERT_WARN.webAddress);
+    return box;
+  }
+  if (address.redacted) ctx.warn(PEN_CONVERT_WARN.webRedacted);
+  return { ...box, web: { url: address.url, device } };
 }
 
 /** Un nodo de Pen y su subárbol. `parent`: layout del padre (null = raíz o grupo, se coloca con x/y). */
@@ -124,6 +150,9 @@ function convert(raw: unknown, parent: PenParentLayout, parentCtx: PenCtx, conta
       Object.assign(out, penIcon(raw, ctx), { width: fixedOr(w, 24), height: fixedOr(h, 24) }, penEffects(raw, ctx));
       transform(out, raw, parent, ctx);
       return out;
+    case "browser":
+      Object.assign(out, penBrowser(raw, w, h, ctx));
+      break;
     case "note": {
       // La nota es un frame libre con su texto: se coloca como cualquier capa y no lleva pintura de Pen.
       const note = penNote(raw, ctx);
@@ -133,7 +162,7 @@ function convert(raw: unknown, parent: PenParentLayout, parentCtx: PenCtx, conta
       return out;
     }
     default:
-      // PEN-TODO(penConvert): `ref` (Pen suele expandir las instancias al copiar), `browser`.
+      // PEN-TODO(penConvert): `ref` (Pen suele expandir las instancias al copiar).
       return warnUnsupported(type, ctx);
   }
 
@@ -158,8 +187,11 @@ function convert(raw: unknown, parent: PenParentLayout, parentCtx: PenCtx, conta
     if (asset && !useRaster) ctx.warn(`Para conservar el fondo de Pen, incluye ${asset} sin las capas de encima en la carpeta de imágenes.`);
     Object.assign(out, penPaintProps(painted, ctx, box ? { w: box.w, h: box.h } : { w: out.width, h: out.height }));
   }
+  // Pen no pinta fondo en una web; sin captura todavía, el hueco de Jav necesita uno para leerse.
+  if (type === "browser") out.fill ??= WEB_FRAME_PLACEHOLDER_FILL;
   if (out.type === "frame" || out.type === "rect") {
-    const r = penCornerRadius(raw, ctx);
+    // Las webs de Pen llevan 16 de fábrica.
+    const r = penCornerRadius(raw, ctx) ?? (type === "browser" && raw.cornerRadius === undefined ? 16 : undefined);
     if (r !== undefined) out.radius = r;
   }
   transform(out, raw, parent, ctx);

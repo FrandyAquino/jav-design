@@ -140,6 +140,10 @@ export interface CaptureView {
    * el editor: `captureStateMessage*` solo copia sus campos.
    */
   href?: string | null;
+  /** Esc en la página de un frame web vivo (contador de la sesión del escritorio; solo crece). */
+  canvasEscape?: number;
+  /** Orden de navegación (creciente) a la que corresponde la página informada: liga `href` a su navegación. */
+  navigationId?: number;
 }
 
 export interface LiveCaptureRequest {

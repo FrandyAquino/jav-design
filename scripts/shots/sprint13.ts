@@ -67,7 +67,7 @@ export function statesSprint13({ rpc, expect, shotAs }: S8Ctx): Record<string, S
       await shotAs(p,'s13-branch-last-page'); await p.key('Escape');
     } },
     's13-share': { about: 'Snapshot con analíticas y estado cero honesto', timeout: 120000, run: async p => {
-      const id = await seed(p); await rpc('batch', {docId:id,ops:[{op:'delete',id:'s13-title'}]}); await p.click('[aria-label="Compartir snapshot"]'); await p.wait(400);
+      const id = await seed(p); await rpc('batch', {docId:id,ops:[{op:'delete',id:'s13-title'}]}); await clickHeaderAction(p, 'Documento', 'Compartir snapshot'); await p.wait(400);
       await p.eval(`(()=>{const label=Array.from(document.querySelectorAll('label')).find(l=>l.textContent.includes('estadísticas'));if(!label)throw Error('No existe opt-in');label.querySelector('input').click();})()`);
       await p.clickText('Crear snapshot'); await p.wait(3000);
       await p.clickText('Ver estadísticas'); await p.wait(400);
@@ -89,7 +89,7 @@ export function statesSprint13({ rpc, expect, shotAs }: S8Ctx): Record<string, S
       await p.clickText('Ejecutar'); await until(p, `document.querySelector('[aria-labelledby="plugins-title"] button').disabled===false`);
       expect('s13-plugins', await p.eval<boolean>(`document.querySelector('[aria-labelledby="plugins-title"]').textContent.includes('Lectura autorizada')`), 'plugin real completa con lectura autorizada');
       await shotAs(p, 's13-plugin-executed');
-      await p.clickText('Cerrar');
+      await p.click('[aria-label="Cerrar plugins"]');
     } },
   };
 }

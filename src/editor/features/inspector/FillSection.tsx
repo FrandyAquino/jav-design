@@ -1,13 +1,14 @@
 import { GripVertical, Minus, Plus } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { paintsOf } from "../../../core/model/paints.ts";
-import { isSafeColor } from "../../../core/model/safe.ts";
+import { typedColor } from "../../../core/model/safe.ts";
+import { isPaintableColor } from "../../lib/color.ts";
 import { paintPreviewCss } from "../../../core/render/paint.ts";
 import type { Fill, JavNode, NodeProps, Paint, PaintProps, SolidPaint, ThemeModes } from "../../../core/model/types.ts";
 import { sendOps } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { Section, useDraft } from "../../ui/fields.tsx";
-import { parseNumberDraft } from "../../ui/numberDraft.ts";
+import { parseNumberExpr } from "../../ui/numberDraft.ts";
 import { EyeButton, IconButton } from "./InspectorControls.tsx";
 import { PaintPopover } from "./PaintPopover.tsx";
 import { FOCUS_ROW, useRemoveFocus } from "./removeFocus.ts";
@@ -274,9 +275,9 @@ function RowValue({ row, onColor, open }: { row: FillRow; onColor: (c: string) =
 function SolidValue({ value, label, onCommit }: { value: string; label: string; onCommit: (c: string) => void }) {
   const [invalid, setInvalid] = useState(false);
   const draft = useDraft(label, (v) => {
-    const c = v.trim();
+    const c = typedColor(v);
     if (!c || c === value || c === label) return setInvalid(false);
-    if (!isSafeColor(c)) return setInvalid(true);
+    if (!isPaintableColor(c)) return setInvalid(true);
     setInvalid(false);
     onCommit(c);
   });
@@ -300,7 +301,7 @@ function SolidValue({ value, label, onCommit }: { value: string; label: string; 
 function OpacityInput({ value, onCommit }: { value: number; onCommit: (n: number) => void }) {
   // Lo que no cambia el valor guardado (vacío, texto, «12abc», 150 con 100 ya puesto) vuelve a mostrar el guardado.
   const draft = useDraft(String(value), (raw) => {
-    const n = parseNumberDraft(raw);
+    const n = parseNumberExpr(raw, value, { percentField: true });
     if (n === null) return false;
     const clamped = Math.round(Math.min(100, Math.max(0, n)));
     if (clamped === value) return false;

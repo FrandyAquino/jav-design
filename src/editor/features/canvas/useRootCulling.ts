@@ -10,6 +10,7 @@ import { OVERVIEW_ZOOM, largePage } from "./overviewModel.ts";
 import { measureRoot } from "./cullMeasure.ts";
 import {
   createInteractionPins,
+  createMountCandidates,
   createValidity,
   cullGeometry,
   depsFor,
@@ -175,20 +176,23 @@ export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, ro
     return ids.length ? new Set([...basePinned, ...ids]) : basePinned;
   }, [basePinned, interactionKey]);
 
-  const mounted = useMemo((): ReadonlySet<string> | null => {
-    if (!enabled || !doc || request.full) return null;
+  const candidatesFor = useMemo(createMountCandidates, [roots]);
+  const { mounted, candidates } = useMemo(() => {
+    if (!enabled || !doc || request.full) return { mounted: null, candidates: roots };
     // El layout effect mide antes de la primera pintura. No montar miles de raíces de paso
     // cuando todavía no hay tamaño. Una solicitud explícita sí debe resolverse en este commit.
     const first = !size || size.docId !== docId || size.pageId !== pageId;
-    if (first && detailEnabled && typeof window !== "undefined" && largePage(roots) && !request.ids.size && !request.regions.length) return pinned;
-    if (!size || !size.w || !size.h) return null;
-    return mountedRoots({
+    if (first && detailEnabled && typeof window !== "undefined" && largePage(roots) && !request.ids.size && !request.regions.length) return { mounted: pinned, candidates: roots };
+    if (!size || !size.w || !size.h) return { mounted: null, candidates: roots };
+    const input = {
       roots, bounds: geometry.bounds, keep: geometry.keep, pinned, inner,
       outer: viewBox(camera, size.w, size.h, OUTER_MARGIN),
       regions: request.regions,
       previous: previous.current,
-    });
-  }, [enabled, detailEnabled, doc, docId, pageId, roots, geometry, pinned, inner, camera, size, request]);
+    };
+    const candidates = candidatesFor(input);
+    return { mounted: mountedRoots({ ...input, roots: candidates }), candidates };
+  }, [enabled, detailEnabled, doc, docId, pageId, roots, geometry, pinned, inner, camera, size, request, candidatesFor]);
 
   // Lo último pintado: la medida diferida lee esto, nunca el estado de un render todavía sin confirmar.
   const latest = useRef({ doc, roots, byId, rootOf, patches, previewRoot });
@@ -281,5 +285,5 @@ export function useRootCulling(viewportRef: RefObject<HTMLDivElement | null>, ro
     reportMounted(request.version);
   });
 
-  return { mounted, overview, pinned };
+  return { mounted, candidates, overview, pinned };
 }

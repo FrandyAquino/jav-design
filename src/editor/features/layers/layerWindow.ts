@@ -84,6 +84,21 @@ export function windowRange(count: number, scrollTop: number, viewport: number, 
   return { start: Math.max(0, Math.min(count, first - overscan)), end: Math.max(0, Math.min(count, last + overscan)) };
 }
 
+/** Sangría por nivel cuando el árbol cabe holgado. */
+export const INDENT = 16;
+/** Ancho que toda fila conserva para plegar, icono, nombre (o renombrar) y los dos botones, además de la sangría. */
+export const ROW_RESERVE = 126;
+
+/**
+ * Sangría por nivel como longitud CSS (`cqw` = ancho del árbol): INDENT mientras quepa y, si no, el hueco repartido
+ * entre los niveles desplegados. Así el árbol nunca necesita scroll horizontal y cada nivel se sigue distinguiendo.
+ */
+export function indentStep(rows: readonly { depth: number }[]): string {
+  let deepest = 0;
+  for (const row of rows) if (row.depth > deepest) deepest = row.depth;
+  return `min(${INDENT}px, max(0px, 100cqw - ${ROW_RESERVE}px) / ${Math.max(1, deepest)})`;
+}
+
 export const treeHeight = (count: number) => (count > 0 ? TREE_PAD * 2 + count * ROW_HEIGHT : 0);
 
 /** scrollTop mínimo que deja la fila `index` entera a la vista (o el actual si ya lo está). */

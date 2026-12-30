@@ -81,7 +81,7 @@ export async function performReplace(
   job: { scope: ReceiptScope; target: string },
   read: () => Promise<ArrayBuffer>,
   current: () => { doc: JavDocument | null; docId: string | null },
-  send: (input: { docId: string; page: string; ops: Op[]; intent: string }) => Promise<void>,
+  send: (input: { docId: string; page: string; ops: Op[]; intent: string }) => Promise<unknown>,
 ): Promise<{ ok: true } | { error: string }> {
   let bytes: Uint8Array;
   try {

@@ -1,6 +1,9 @@
+import { currentUndoGesture } from "../state/undoGesture.ts";
 import { parseTaskChangeSummary, type TaskChangeSummary } from "../../core/operations/revertSummary.ts";
 import { isAgentActivity } from "../../core/agents/activityActor.ts";
 import { receiveDocNotice } from "../state/docNotice.ts";
+import { cancelPendingClose } from "../state/pendingClose.ts";
+import { finishPendingDrawing } from "../state/pendingDrawing.ts";
 import { applyThreadDelta, reconcileThreadSnapshot, type ThreadDelta } from "../../core/agents/threadDelta.ts";
 import type { TeamWsRequest, TeamResponse, TeamStateEvent } from '../../core/agents/teamProtocol.ts';
 import { withActiveEntry } from "../lib/activeCatalog.ts";
@@ -12,10 +15,11 @@ import { treeIndex } from "../../core/model/treeIndex.ts";
 import { responsiveEdit, responsiveRoot } from "../../core/model/responsive.ts";
 import { useResponsive } from "../state/responsive.ts";
 import {
-  isEditorDocumentEdit, MAX_IMPORT_DROPPED, MAX_IMPORT_MESSAGE_BYTES, MAX_PENDING_CAPTURES,
+  fitsSocket, isEditorDocumentEdit, MAX_IMPORT_DROPPED, MAX_PENDING_CAPTURES,
   WEB_IMPORT_STEPS, NATIVE_RENDERER_QUERY, nativeRendererId,
   type PresenceEvent, type Delivery, type DocumentSaveStatus,
   type DocumentAction, type QueueAction, type WebImportStep,
+  TRAVEL_LOST,
 } from "../../core/editorProtocol.ts";
 import type { CommitReceipt, JournalMessage } from "../../core/agents/activityJournal.ts";
 import { createActivityStream } from "./activityStream.ts";
@@ -23,7 +27,7 @@ import { receiveCommit } from "./editableFrame.ts";
 import { presenceExpiry, receivePresence } from "./agentPresence.ts";
 import type { AgentSettings, ProviderCapabilities } from "../../core/agents/settings.ts";
 import { historyChanged, setHistoryTransport, type HistoryRequest } from "../state/history.ts";
-import { setShareTransport, type ShareRequest } from "../state/share.ts";
+import { setShareTransport, sharesChanged, type ShareRequest } from "../state/share.ts";
 import { handleApiProvidersReply, setApiProvidersTransport } from "../state/apiProviders.ts";
 import type { LaunchSpec } from "../../core/agents/group.ts";
 import { EXTERNAL_SIGNATURE } from "../../core/agents/signature.ts";
@@ -43,6 +47,7 @@ import { MAX_UNITS_LISTED, MAX_USE_UNITS, type LibraryUnit } from "../../core/li
 import { MAX_FONTS } from "../../core/model/fontInfo.ts";
 import type { LinkState, LinkStatus } from "../../core/library/sync.ts";
 import type { ThemeAxisInput } from "../../core/model/themes.ts";
+import { clearDrafts, draftViewFor, receiveDraft } from "../state/drafts.ts";
 import { enterPage, useEditor, type ActivityEntry, type AgentPresence, type DocInfo, type SkillsState } from "../state/store.ts";
 import { endCanvasGesture, patchesForIncomingDocument } from "../state/canvasGesture.ts";
 import { pushToast } from "../state/toasts.ts";
@@ -65,7 +70,7 @@ type ServerMessage = JournalMessage | TeamResponse | TeamStateEvent | {type:'tea
   | { type: "human:peers"; peers: HumanPeer[] }
   | ({ type: "code:result"; ref: string } & Record<string, unknown>)
   | { type: "doc:confirmed"; ref: string; ok: boolean; revision?: string; sequence?: number; error?: string }
-  | { type: "ops:result"; ref: string; ok: boolean; error?: string }
+  | { type: "ops:result"; ref: string; ok: boolean; error?: string; ids?: Record<string, string> }
   | { type: "pen:result"; ref: string; ok: boolean; error?: string; warnings?: string[] }
   | { type: "screenshot:cancel"; reqId: number }
   | ({ type: "share:result"; ref: string } & Record<string, unknown>)
@@ -94,6 +99,8 @@ type ServerMessage = JournalMessage | TeamResponse | TeamStateEvent | {type:'tea
   | { type: "agent:thread"; thread: ChatThread; revision?: number }
   | { type: "agent:thread-delta"; id: string; baseRevision: number; revision: number; delta: ThreadDelta }
   | { type: "agent:removed"; id: string }
+  // Vista previa de lo que un agente escribe: la valida `receiveDraft`.
+  | { type: "agent:draft"; threadId?: unknown; docId?: unknown; delta?: unknown; settled?: unknown }
   | { type: "agent:started"; ref: string; threadId: string }
   | { type: "agent:queue-result"; ref: string; ok: boolean; error?: string }
   | { type: "agent:group-recovery-result"; ref: string; ok: boolean; error?: string }
@@ -117,6 +124,7 @@ type ServerMessage = JournalMessage | TeamResponse | TeamStateEvent | {type:'tea
   | ({ type: "library:list"; ref: string; ok?: unknown; error?: unknown } & Record<string, unknown>)
   | ({ type: "library:done"; ref: string; ok?: unknown; error?: unknown } & Record<string, unknown>)
   | { type: "library:changed"; id?: unknown; docId?: unknown }
+  | { type: "share:changed"; id?: unknown }
   | ({ type: AssetServerType } & Record<string, unknown>)
   | ({ type: "assets:run"; reqId: number } & Record<string, unknown>)
   | ({ type: CaptureServerType } & Record<string, unknown>);
@@ -284,40 +292,72 @@ export async function confirmDocumentRevision(docId: string): Promise<{ revision
   return { revision, sequence };
 }
 
-function send(message: { type: string; [key: string]: unknown }) {
+function send(message: { type: string; [key: string]: unknown }): boolean {
+  const json = JSON.stringify(message);
+  if (!fitsSocket(json)) {
+    showError(TOO_BIG_CHANGE);
+    return false;
+  }
   noteDocumentEdit(message.type, message as Record<string, unknown>);
-  if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+  if (socket?.readyState === WebSocket.OPEN) socket.send(json);
+  return true;
 }
+const TOO_BIG_CHANGE = "El cambio pesa demasiado para enviarlo de una vez (más de 24 MB, casi siempre por imágenes repetidas). Hazlo con menos capas.";
 
 /**
  * Ops sobre la página activa del editor (el servidor la usa para insertar en la raíz y validar).
  * `variables` se aplica antes de las ops en el mismo commit: crear una variable y usarla se deshace de una vez.
  */
-export const sendOps = (ops: Op[], intent?: string, variables?: Record<string, Variable | null>, target?: { docId: string; page: string }) => {
-  const state=useEditor.getState(), preview=useResponsive.getState().preview;
-  if(preview?.docId===state.docId && state.doc && locate(state.doc,preview.rootId)?.node.responsive?.enabled && locate(state.doc,preview.rootId)?.page.id===state.pageId && (!target || target.docId===state.docId)) {
-    try { ops=ops.map(op=>{
-      if(op.op==='update' && op.expectedResponsive!==undefined)return op;
-      if(op.op==='update' && responsiveRoot(state.doc!,op.id)?.id===preview.rootId)return responsiveEdit(state.doc!,op.id,preview.profile,op.props as Record<string,unknown>);
-      if(op.op==='update')return op;
-      throw new Error('Sal de responsive para editar la estructura del documento.');
-    }); } catch(error){showError(String(error));return;}
-  }
+export const sendOps = (ops: Op[], intent?: string, variables?: Record<string, Variable | null>, target?: { docId: string; page: string }): boolean => {
+  const state = useEditor.getState();
+  const guarded = guardResponsiveOps(ops, target);
+  if (!guarded) return false;
+  ops = guarded;
   const page = target?.page ?? state.pageId;
   // #15: siempre el documento que muestra la ventana; el servidor rechaza un lote sin él.
   const docId = target?.docId ?? state.docId;
-  send({ type: "ops", ops, intent, ...(docId ? { docId } : {}), ...(page ? { page } : {}), ...(variables ? { variables } : {}) });
+  const gesture = currentUndoGesture();
+  return send({ type: "ops", ops, intent, ...(docId ? { docId } : {}), ...(page ? { page } : {}), ...(variables ? { variables } : {}), ...(gesture ? { gesture } : {}) });
 };
 
-/** Guardados explícitos: el borrador solo se cierra tras el commit confirmado. */
 /**
  * U9 · el lote se envió pero no se sabe si se aplicó (sin respuesta a tiempo o conexión perdida después de enviarlo).
  * Distinto de un rechazo explícito del servidor (`Error`) y de «sin conexión» (no se llegó a enviar).
  */
 export class UnknownSaveOutcome extends Error {}
 
-export function sendConfirmedOps(input: { docId: string; page: string; ops: Op[]; intent: string; variables?: unknown; themes?: unknown; expectedVariables?: string; expectedThemes?: string }): Promise<void> {
-  return request<void>('ops', input, {
+/**
+ * Con la vista previa responsive activa solo se pueden editar propiedades: las ops de estructura (insertar, borrar,
+ * mover…) se rechazan y las `update` de la raíz responsive se reescriben al perfil. `null` = rechazado (ya avisado).
+ * Lo comparten todos los envíos de lotes del editor: ninguno debe saltarse esta guarda.
+ */
+export function guardResponsiveOps(ops: Op[], target?: { docId: string; page: string }): Op[] | null {
+  const state = useEditor.getState(), preview = useResponsive.getState().preview;
+  if (!(preview?.docId === state.docId && state.doc && locate(state.doc, preview.rootId)?.node.responsive?.enabled && locate(state.doc, preview.rootId)?.page.id === state.pageId && (!target || target.docId === state.docId))) return ops;
+  try {
+    return ops.map((op) => {
+      if (op.op === "update" && op.expectedResponsive !== undefined) return op;
+      if (op.op === "update" && responsiveRoot(state.doc!, op.id)?.id === preview.rootId) {
+        // La condición de sitio del arrastre sigue valiendo para la op reescrita.
+        const { expectedParent, expectedPage } = op;
+        return { ...responsiveEdit(state.doc!, op.id, preview.profile, op.props as Record<string, unknown>), ...(expectedParent !== undefined && { expectedParent }), ...(expectedPage !== undefined && { expectedPage }) };
+      }
+      if (op.op === "update") return op;
+      throw new Error("Sal de responsive para editar la estructura del documento.");
+    });
+  } catch (error) {
+    showError(String(error));
+    return null;
+  }
+}
+
+/** Guardados explícitos: el borrador solo se cierra tras el commit confirmado. Devuelve el id que recibió cada alias `as`. */
+export function sendConfirmedOps(input: { docId: string; page: string; ops: Op[]; intent: string; variables?: unknown; themes?: unknown; expectedVariables?: string; expectedThemes?: string }): Promise<Record<string, string>> {
+  const gesture = currentUndoGesture();
+  if (gesture) input = { ...input, gesture } as typeof input;
+  // Con el sobre que añade `request` (tipo y referencia).
+  if (!fitsSocket(JSON.stringify({ ...input, type: "ops", ref: "x".repeat(64) }))) return Promise.reject(new Error(TOO_BIG_CHANGE));
+  return request<Record<string, string>>('ops', input, {
     kind: 'ops', timeoutMs: 30_000,
     late: () => new UnknownSaveOutcome('No se confirmó el guardado. Revisa el documento antes de reintentar.'),
     lost: () => new UnknownSaveOutcome('Se perdió la conexión antes de confirmar el guardado.'),
@@ -328,11 +368,14 @@ export function sendConfirmedOps(input: { docId: string; page: string; ops: Op[]
  * Spec 032 · D10: ops + parche de variables **y ejes** en un solo lote (un commit, un ⌘Z). Lo usa pegar entre
  * documentos (T6); el servidor vuelve a validarlo todo (`applyOps` + zod + `applyVariablesPatch`).
  */
-export const sendOpsPatch = (ops: Op[], intent: string, patch: { variables?: Record<string, Variable>; themes?: Record<string, ThemeAxisInput> }) => {
+export const sendOpsPatch = (ops: Op[], intent: string, patch: { variables?: Record<string, Variable>; themes?: Record<string, ThemeAxisInput> }): boolean => {
   const { docId, pageId: page } = useEditor.getState();
+  const guarded = guardResponsiveOps(ops);
+  if (!guarded) return false;
+  ops = guarded;
   const variables = patch.variables && Object.keys(patch.variables).length ? patch.variables : undefined;
   const themes = patch.themes && Object.keys(patch.themes).length ? patch.themes : undefined;
-  send({ type: "ops", ops, intent, ...(docId ? { docId } : {}), ...(page ? { page } : {}), ...(variables ? { variables } : {}), ...(themes ? { themes } : {}) });
+  return send({ type: "ops", ops, intent, ...(docId ? { docId } : {}), ...(page ? { page } : {}), ...(variables ? { variables } : {}), ...(themes ? { themes } : {}) });
 };
 /** Cuánto se espera el eco `{type:"page"}` de un cambio de página local antes de volver a aceptar la del servidor. */
 const PAGE_ECHO_MS = 2000;
@@ -381,17 +424,56 @@ const boundProps = (props: Record<string, unknown>) => (props.visible === null ?
  */
 export const refreshCatalog = () => send({ type: "doc:catalog" });
 if (typeof window !== "undefined") window.addEventListener("focus", refreshCatalog);
-export const undo = () => send({ type: "undo", docId: useEditor.getState().docId });
-export const redo = () => send({ type: "redo", docId: useEditor.getState().docId });
-export const openDocument = (id: string) => send({ type: "open", id });
+/** Deshacer o Rehacer pedido y sin confirmar: `false` si no se sabe qué pasó con él. */
+let travel: Promise<boolean> | null = null;
+const sendTravel = (type: "undo" | "redo") => {
+  const pending: Promise<boolean> = request(type, { docId: useEditor.getState().docId }, {
+    kind: "ops", timeoutMs: 15_000,
+    late: () => new Error(TRAVEL_LOST), lost: () => new Error(TRAVEL_LOST), offline: () => new Error(TRAVEL_LOST),
+  }).then(() => true, (error: Error) => error.message !== TRAVEL_LOST);
+  travel = pending;
+  void pending.then(() => { if (travel === pending) travel = null; });
+};
+export const undo = () => sendTravel("undo");
+export const redo = () => sendTravel("redo");
+/** Ejecuta `run` cuando ya se ve el último Deshacer o Rehacer: lo que se planea sobre el documento de antes puede no caber en el de después. */
+export function afterTravel(run: () => void): void {
+  if (!travel) return run();
+  const { docId, pageId } = useEditor.getState();
+  const here = () => { const now = useEditor.getState(); return now.docId === docId && now.pageId === pageId; };
+  void travel.then((known) => {
+    if (!here()) return;
+    if (!known) return showError(TRAVEL_LOST);
+    // El delta llega antes que la confirmación, salvo que se esté pidiendo el documento entero.
+    if (!awaitingSnapshot) return run();
+    const stop = useEditor.subscribe((s, prev) => { if (s.doc === prev.doc && s.docId === docId) return; stop(); if (here()) run(); });
+  });
+}
+export function openDocument(id: string): boolean {
+  cancelPendingClose();
+  // Sin conexión no se abre nada: el trazado a medias sigue donde estaba.
+  if (socket?.readyState !== WebSocket.OPEN) return false;
+  // Lo que esté a medio trazar se guarda en el documento que se deja.
+  finishPendingDrawing();
+  return send({ type: "open", id });
+}
 export const createDocument = (name: string, template: string) => send({ type: "create", name, template });
-export const importKit = (kit: string, includeDemo = true) => send({ type: "kit", kit, includeDemo });
+export const importKit = (kit: string, includeDemo = true) => {
+  const { docId, pageId: page } = useEditor.getState();
+  return send({ type: "kit", kit, includeDemo, ...(docId ? { docId } : {}), ...(page ? { page } : {}) });
+};
 /**
  * Parche de variables y temas en un solo commit (se deshace de una vez). `themes`: `idEje → { name, modes }`
- * con la lista de modos completa y ordenada, o `null` para borrar el eje.
+ * con la lista de modos completa y ordenada, o `null` para borrar el eje. `docId`: el documento donde se eligió el
+ * cambio, si se envía con retraso. Sin conexión avisa y devuelve `false`.
  */
-export const setVariables = (variables?: Record<string, Variable | null>, themes?: Record<string, ThemeAxisInput | null>) =>
-  send({ type: "variables", ...(variables ? { variables } : {}), ...(themes ? { themes } : {}) });
+export const setVariables = (variables?: Record<string, Variable | null>, themes?: Record<string, ThemeAxisInput | null>, docId = useEditor.getState().docId): boolean => {
+  if (socket?.readyState !== WebSocket.OPEN) {
+    showError("Sin conexión: el cambio de variables no se ha guardado. Vuelve a intentarlo al reconectar.");
+    return false;
+  }
+  return send({ type: "variables", ...(docId ? { docId } : {}), ...(variables ? { variables } : {}), ...(themes ? { themes } : {}) });
+};
 let humanCursor: { x: number; y: number } | null = null;
 let homeVisible = true;
 let humanSentAt = 0;
@@ -505,7 +587,7 @@ export async function sendPenEdit(docId: string, page: string, edit:
     throw new Error("Sal de responsive antes de pegar desde Pen.");
   }
   const json = JSON.stringify({ ref: REF_SLOT, docId, page, ...edit, ...(edit.type === "pen:images" ? { revision: documentRevision } : {}) });
-  if (json.length > MAX_IMPORT_MESSAGE_BYTES || new TextEncoder().encode(json).byteLength > MAX_IMPORT_MESSAGE_BYTES) {
+  if (!fitsSocket(json)) {
     throw new Error("El pegado de Pen supera los 24 MiB. Copia menos secciones.");
   }
   noteDocumentEdit(edit.type);
@@ -520,7 +602,7 @@ export function requestHomeSystem(input: HomeSystemRequest): Promise<HomeSystemR
   const ws = socket;
   if (ws?.readyState !== WebSocket.OPEN) return Promise.reject(new Error(OFFLINE));
   const json = JSON.stringify({ type: "home-system:request", ref: REF_SLOT, request: input });
-  if (json.length > MAX_IMPORT_MESSAGE_BYTES || new TextEncoder().encode(json).byteLength > MAX_IMPORT_MESSAGE_BYTES) {
+  if (!fitsSocket(json)) {
     return Promise.reject(new Error("El archivo supera el máximo de 24 MB por solicitud."));
   }
   return requests.start<HomeSystemReply>({
@@ -542,7 +624,7 @@ export function importDocumentText(content: string, name: string): Promise<Impor
   // El tamaño se mide antes de registrar la petición; el `ref` (36 caracteres) ocupa el hueco reservado.
   const json = JSON.stringify({ type: "doc:import", ref: REF_SLOT, name, content });
   // Cada unidad UTF-16 da al menos un byte: si ya se pasa en caracteres, no hace falta codificarlo.
-  if (json.length > MAX_IMPORT_MESSAGE_BYTES || new TextEncoder().encode(json).byteLength > MAX_IMPORT_MESSAGE_BYTES) {
+  if (!fitsSocket(json)) {
     return Promise.reject(new Error("es demasiado grande para enviarlo al servidor (máx. 24 MB)"));
   }
   return requests.start<ImportedDocument>(
@@ -1344,6 +1426,17 @@ function rejectPending() {
   captureClient.disconnected();
 }
 
+/**
+ * El Coordinador ya repartió: si la persona seguía mirando su conversación, pasa a la del primer agente, que es quien
+ * diseña. Solo con el hilo nuevo (nunca al reconectar) y sin robar el foco si eligió otra conversación.
+ */
+function followFirstMember(before: Record<string, ChatThread>, thread: ChatThread) {
+  if (before[thread.id] || !thread.group || thread.group.index !== 0 || thread.status !== "running") return;
+  const s = useEditor.getState();
+  const current = s.activeThread ? s.threads[s.activeThread] : undefined;
+  if (current?.judge?.lead && current.judge.groupId === thread.group.id) s.setActiveThread(thread.id);
+}
+
 function openThread(threadId: string | undefined) {
   if (!threadId) return;
   const state = useEditor.getState();
@@ -1353,6 +1446,9 @@ function openThread(threadId: string | undefined) {
 /** Aprueba (y ejecuta) o descarta el plan que propuso el agente. */
 export const decidePlan = (threadId: string, approve: boolean, note = "") => send({ type: "agent:plan", threadId, approve, note });
 export const removeThread = (threadId: string) => send({ type: "agent:remove", threadId });
+/** Cambia el nombre de una conversación; vacío vuelve al título automático. */
+/** `was`: título que se estaba viendo; si otra ventana lo cambió mientras tanto, el servidor no lo pisa. */
+export const renameThread = (threadId: string, title: string, was: string) => send({ type: "agent:rename", threadId, title, was });
 
 export function showError(message: string) {
   useEditor.setState({ error: message });
@@ -1437,6 +1533,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       const moved = switched || page !== state.pageId;
       useEditor.setState({
         doc: msg.doc,
+        draftView: draftViewFor(msg.doc, msg.id),
         saveStatus: msg.saveStatus ?? null,
         documents: withActiveEntry(msg.documents, msg.id, msg.doc),
         patches: patchesForIncomingDocument(msg.id, page, msg.doc, state.patches),
@@ -1483,7 +1580,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
         documentRevision = msg.revision;
         if (batchTraceEnabled && !measured) receiveCommit(doc, msg.receipt, documentRevision, state.timeline?.session);
         const missingPage = !doc.pages.some(p => p.id === state.pageId);
-        useEditor.setState({ doc, documents: withActiveEntry(msg.documents ?? state.documents, msg.id, doc), saveStatus: msg.saveStatus ?? null, patches: patchesForIncomingDocument(msg.id, missingPage ? doc.pages[0]?.id ?? '' : state.pageId, doc, state.patches), ...(missingPage ? enterPage(state, state.docId, doc.pages[0]?.id ?? '') : {}) });
+        useEditor.setState({ doc, draftView: draftViewFor(doc, msg.id), documents: withActiveEntry(msg.documents ?? state.documents, msg.id, doc), saveStatus: msg.saveStatus ?? null, patches: patchesForIncomingDocument(msg.id, missingPage ? doc.pages[0]?.id ?? '' : state.pageId, doc, state.patches), ...(missingPage ? enterPage(state, state.docId, doc.pages[0]?.id ?? '') : {}) });
         if (missingPage) { clearHumanCursor(); publishHuman(); }
         if (measured) {
           const { commit } = measured;
@@ -1555,6 +1652,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       if (validThreadRevision(msg.revision)) threadRevisions.set(msg.thread.id, msg.revision);
       else threadRevisions.delete(msg.thread.id);
       useEditor.setState({ threads: { ...state.threads, [msg.thread.id]: reconcileThreadSnapshot(state.threads[msg.thread.id], msg.thread) } });
+      followFirstMember(state.threads, msg.thread);
       return;
     case "agent:thread-delta": {
       if (threadResyncs.has(msg.id)) return;
@@ -1572,6 +1670,9 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
       }
       return;
     }
+    case "agent:draft":
+      receiveDraft(msg);
+      return;
     case "agent:removed": {
       threadRevisions.delete(msg.id);
       threadResyncs.delete(msg.id);
@@ -1711,7 +1812,7 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
         { ok: false, error: new Error(msg.error || "No se pudo aplicar el cambio de Pen.") }, "pen");
       return;
     case 'ops:result':
-      requests.settle(msg.ref, msg.ok ? {ok:true, value:undefined} : {ok:false, error:new Error(msg.error ?? 'No se pudo guardar.')}, 'ops');
+      requests.settle(msg.ref, msg.ok ? {ok:true, value:msg.ids ?? {}} : {ok:false, error:new Error(msg.error ?? 'No se pudo guardar.')}, 'ops');
       return;
     case "history:result":
       requests.settle(msg.ref, { ok: true, value: msg }, "history");
@@ -1766,6 +1867,9 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
         requests.settle(msg.ref, { ok: false, error: new LibraryRequestError(replyText(msg.error) ?? "El servidor rechazó la acción.", parseVariableConflicts(msg.conflicts)) }, "library:action");
       } else requests.settle(msg.ref, { ok: true, value: parseLibraryDone(msg) }, "library:action");
       return;
+    case "share:changed":
+      sharesChanged(msg.id);
+      return;
     case "library:changed": {
       const id = replyText(msg.id, 64);
       if (!id) return;
@@ -1809,6 +1913,8 @@ function onMessage(msg: ServerMessage, ws: WebSocket) {
     case "error":
       // Si falló el cambio de página (el servidor cita su id) no llegará su eco; otros errores no lo tocan.
       if (pendingPage && typeof msg.message === "string" && msg.message.includes(`"${pendingPage.page}"`)) pendingPage = null;
+      // Un ⌘W cuyo destino no se abrió no quita después la pestaña de origen.
+      cancelPendingClose();
       // El prefijo «op[n]: » es para agentes que envían lotes; a la persona solo le sirve el motivo.
       showError(msg.message.replace(/\bop\[\d+\]:\s*/g, ""));
       return;
@@ -1919,7 +2025,8 @@ export function connect() {
       setApiProvidersTransport(null);
       clearTimeout(snapshotTimer);
       clearTimeout(presenceTimer);
-      useEditor.setState({ connected: false, nativeDocumentFiles: false, presence: {} });
+      useEditor.setState({ connected: false, nativeDocumentFiles: false, presence: {}, flash: {} });
+      clearDrafts();
       useTeams.setState({ presence: [] });
       rejectPending();
       retry = setTimeout(open, 1200);
@@ -1944,7 +2051,8 @@ export function connect() {
       useHumanPresence.setState({ self: null, peers: [] });
       setApiProvidersTransport(null);
       socket = null;
-      useEditor.setState({ connected: false, nativeDocumentFiles: false, presence: {} });
+      useEditor.setState({ connected: false, nativeDocumentFiles: false, presence: {}, flash: {} });
+      clearDrafts();
       useTeams.setState({ presence: [] });
     }
   };

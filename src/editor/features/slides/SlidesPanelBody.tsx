@@ -155,7 +155,7 @@ export function SlidesPanelBody({ doc, pageId, slides }: { doc: JavDocument | nu
           </div>
           <div
             ref={listRef}
-            role="listbox"
+            role="listbox" data-jav-inline-list=""
             aria-label="Diapositivas"
             aria-describedby="slides-help"
             className="flex min-h-0 shrink flex-col gap-1.5 overflow-y-auto p-0.5"

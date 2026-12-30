@@ -1,11 +1,11 @@
 import { prefersReducedMotion } from "../../state/editorPreferences.ts";
 import { ArrowDown } from "lucide-react";
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { AgentRole, ChatItem, ChatThread } from "../../../core/agents/chat.ts";
 import { PlanCard } from "./AgentSettings.tsx";
 import { CheckpointBar } from "./CheckpointBar.tsx";
 import { checkpointAnchors } from "./checkpointModel.ts";
-import { Message, RoleHeader, ToolGroup, Working, groupTools } from "./Messages.tsx";
+import { LiveLine, Message, RoleHeader, ToolGroup, groupTools } from "./Messages.tsx";
 import arcChat from '../../ui/arc/blocks/ai-chat/chat.module.css';
 
 const scrollMemory = new Map<string, { top: number; following: boolean }>();
@@ -87,8 +87,18 @@ export const Conversation = memo(function Conversation({ thread }: { thread: Cha
   const isNew = (i: ChatItem) => !seen.current.ids.has(i.id) && (!i.at || Date.now() - Date.parse(i.at) < 5000);
   const anchors = useMemo(() => checkpointAnchors(thread.items, thread.checkpoints), [thread.items, thread.checkpoints]);
   const entries = useMemo(() => groupTools(thread.items), [thread.items]);
+  const lead = !!thread.judge?.lead;
+  // Reintentar: solo el último error de una conversación normal ya parada, con el último encargo de la persona.
+  const retryItem = useMemo(() => {
+    if (thread.judge || thread.group || thread.status === "running" || thread.items.at(-1)?.kind !== "error") return null;
+    const last = thread.items.findLast((i) => i.kind === "user");
+    return last?.text.trim() ? last : null;
+  }, [thread.items, thread.judge, thread.group, thread.status]);
+  const lastId = thread.items.at(-1)?.id;
+  const retry = useCallback(() => {
+    if (retryItem) window.dispatchEvent(new CustomEvent("jav:retry", { detail: retryItem }));
+  }, [retryItem]);
   let lastRole: AgentRole | null = null;
-  let lastUserRole: AgentRole | null = null;
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
     <div
@@ -116,31 +126,34 @@ export const Conversation = memo(function Conversation({ thread }: { thread: Cha
         stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
         setAway(!stick.current);
       }}
-      className={`${arcChat.scroller} min-h-0 flex-1 px-4 py-4 outline-none`}
+      className={`${arcChat.scroller} jav-conversation min-h-0 flex-1 outline-none`}
     >
-      <div ref={content} className={`${arcChat.thread} jav-conversation-content`}>
+      <div ref={content} className="jav-conversation-content">
         {entries.map((entry) => {
           const first = Array.isArray(entry) ? entry[0]! : entry;
           const last = Array.isArray(entry) ? entry.at(-1)! : entry;
           const bars = anchors.get(last.id);
-          const role = first.role ?? "ui";
-          // Encabezado de rol cuando cambia quién habla (los mensajes del usuario lo reinician).
-          const header = first.kind !== "user" && first.kind !== "status" && role !== lastRole;
-          lastRole = first.kind === "user" ? null : first.kind === "status" ? lastRole : role;
-          // "para <rol>" solo cuando el usuario cambia de destinatario.
-          const showTarget = first.kind === "user" && role !== lastUserRole;
-          if (first.kind === "user") lastUserRole = role;
+          const role = first.role ?? "designer";
+          // Solo se nombra a quien no es el Diseñador (Crítico, Coordinador, UX), y solo cuando cambia de voz.
+          const speaks = first.kind === "assistant";
+          const header = speaks && role !== "designer" && role !== "ui" && role !== lastRole;
+          if (speaks) lastRole = role;
+          else if (first.kind === "user") lastRole = null;
           return (
-            <div key={first.id} className={`flex flex-col gap-2.5 ${isNew(first) ? "animate-fade-in motion-reduce:animate-none" : ""}`}>
-              {header && <RoleHeader role={role} />}
-              {Array.isArray(entry) ? <ToolGroup items={entry} /> : <Message item={entry} showTarget={showTarget} />}
+            <div key={first.id} className={`jav-entry ${isNew(first) ? "animate-fade-in motion-reduce:animate-none" : ""}`} data-kind={first.kind}>
+              {header && <RoleHeader role={role} thread={thread} />}
+              {Array.isArray(entry) ? (
+                <ToolGroup items={entry} />
+              ) : (
+                <Message item={entry} lead={lead && entry.role === "critic"} onRetry={retryItem && entry.id === lastId ? retry : undefined} />
+              )}
               {bars?.map((cp) => (
                 <CheckpointBar key={cp.id} thread={thread} checkpoint={cp} animate={!seenCheckpoints.current.ids.has(cp.id)} />
               ))}
             </div>
           );
         })}
-        {thread.status === "running" && <Working thread={thread} />}
+        {thread.status === "running" && <LiveLine thread={thread} />}
         <PlanCard key={`${thread.id}-${thread.pendingPlan?.task ?? ''}`} thread={thread} />
       </div>
     </div>
@@ -148,7 +161,7 @@ export const Conversation = memo(function Conversation({ thread }: { thread: Cha
       {away && (
         <button
           onClick={toBottom}
-          className="absolute bottom-2 left-1/2 flex h-7 -translate-x-1/2 animate-fade-in items-center gap-1.5 rounded-full border border-line bg-panel-hi/95 px-3 text-[11.5px] whitespace-nowrap text-fg shadow-lg shadow-black/40 backdrop-blur-sm transition-colors duration-150 hover:bg-field motion-reduce:animate-none motion-reduce:transition-none"
+          className="jav-to-bottom animate-fade-in motion-reduce:animate-none"
         >
           <ArrowDown size={12} />
           {thread.status === "running" ? "Nuevos mensajes" : "Ir al final"}

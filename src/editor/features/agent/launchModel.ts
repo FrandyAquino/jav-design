@@ -5,7 +5,7 @@
  *
  * Las funciones que cambian el borrador devuelven uno nuevo (inmutables, aptas para `useState`).
  */
-import type { AgentProvider, ChatThread } from "../../../core/agents/chat.ts";
+import { isCliProvider, type AgentProvider, type ChatThread } from "../../../core/agents/chat.ts";
 import {
   MAX_GROUP_AGENTS,
   MAX_RUNNING_GROUP_AGENTS,
@@ -33,7 +33,8 @@ import { teamBlocker, type TeamContext } from "./teamLaunch.ts";
 
 export const MIN_AGENTS = 1;
 /** Variaciones de «Explorar variaciones» (spec 065 · D1): 1…5 (los agentes del grupo llegan a 6). */
-export const MAX_EXPLORE = 5;
+export const MAX_EXPLORE = MAX_GROUP_AGENTS;
+const MAX_TEAM = 5;
 export { DIRECTION_MAX, MAX_GROUP_AGENTS, MIN_VARIANTS, PART_MAX };
 
 /**
@@ -53,7 +54,7 @@ export interface MultiPrefs {
   team: boolean;
 }
 
-export const DEFAULT_MULTI: MultiPrefs = { mode: "split", count: 3, preset: "desktop", axis: "layout", judge: true, pickAction: "archive", sequential: null, team: false };
+export const DEFAULT_MULTI: MultiPrefs = { mode: "split", count: 3, preset: "desktop", axis: "layout", judge: false, pickAction: "archive", sequential: null, team: false };
 
 /**
  * Un agente del lanzador: su modelo (y esfuerzo); en Repartir, su parte; en Variantes, su dirección (Layout) o
@@ -73,10 +74,10 @@ export interface LaunchRow {
 
 /**
  * Dónde van los contenedores. `null` = lo de por defecto: «Secciones dentro de «X»» si se ofrece (Repartir con
- * un frame con auto layout vertical seleccionado), si no pantallas nuevas con `preset`. Elegir secciones
+ * un frame con auto layout vertical seleccionado), si no «Un solo diseño» con `preset` (Repartir) o pantallas nuevas. Elegir secciones
  * explícitamente se mantiene mientras se ofrezcan; si deja de ofrecerse, vuelve a pantallas.
  */
-export type TargetChoice = "sections" | "screens" | null;
+export type TargetChoice = "sections" | "design" | "screens" | null;
 
 export interface LaunchDraft {
   mode: GroupMode;
@@ -98,6 +99,11 @@ export interface LaunchDraft {
   team: boolean;
   /** Modo y nº de agentes a los que vuelve «Explorar variaciones: No» (null: Repartir con 1). */
   back: { mode: "split" | "compare"; count: number; team?: boolean } | null;
+  /**
+   * Lo preparó el texto del mensaje: se va si se borra la petición, y `auto` también si el texto deja de ser claro
+   * (`accepted`: lo confirmó la persona). Al tocar el lanzador deja de serlo.
+   */
+  fromText?: "auto" | "accepted";
 }
 
 /** Modelo del catálogo (los dos proveedores en orden: Claude y luego Codex). */
@@ -126,8 +132,8 @@ const clampCount = (n: number, min: number = MIN_AGENTS, max: number = MAX_GROUP
 
 /** Mínimo de filas del modo (1 en todos desde la spec 065: se puede explorar una sola variación). */
 export const minCount = (mode: GroupMode) => (mode === "variants" ? MIN_VARIANTS : MIN_AGENTS);
-/** Máximo de filas del modo: 5 variaciones, 6 agentes. */
-export const maxCount = (mode: GroupMode, team = false) => (mode === "variants" || team ? MAX_EXPLORE : MAX_GROUP_AGENTS);
+/** Máximo de filas del modo: 6 variaciones o agentes; 5 en un equipo coordinado. */
+export const maxCount = (mode: GroupMode, team = false) => (mode === "variants" ? MAX_EXPLORE : team ? MAX_TEAM : MAX_GROUP_AGENTS);
 
 /**
  * Siguiente estilo para una fila de Estilo: el primero del catálogo (en orden) que no sea el aplicado al
@@ -177,17 +183,19 @@ export function initialDraft(
   catalog: readonly CatalogModel[],
   options: { appliedStyle?: string | null } = {},
 ): LaunchDraft {
+  // Un grupo solo lo forman Claude y Codex: con un perfil por API elegido se parte del primer modelo instalado.
+  const own = isCliProvider(base.provider) ? { provider: base.provider, model: base.settings.model } : nextCompareModel([], catalog);
   const first: LaunchRow = {
-    provider: base.provider,
-    model: base.settings.model,
-    effort: keepEffort(base.provider, base.settings.effort),
+    provider: own.provider,
+    model: own.model,
+    effort: keepEffort(own.provider, base.settings.effort),
     part: "",
     direction: "",
     style: "",
   };
   const axis: VariantAxis = multi.axis === "style" || multi.axis === "creative" ? multi.axis : "layout";
   const appliedStyle = options.appliedStyle ?? null;
-  let draft: LaunchDraft = { mode: multi.mode, rows: [first], preset: multi.preset, where: null, axis, judge: multi.judge !== false, appliedStyle, sequential: multi.sequential ?? null, team: multi.team === true && multi.mode === "split", back: null };
+  let draft: LaunchDraft = { mode: multi.mode, rows: [first], preset: multi.preset, where: null, axis, judge: multi.judge === true, appliedStyle, sequential: multi.sequential ?? null, team: multi.team === true && multi.mode === "split", back: null };
   if (draft.mode === "variants" && axis === "style") draft = { ...draft, rows: [{ ...first, style: nextVariantStyle([], appliedStyle) }] };
   draft = setCount(draft, multi.count, catalog);
   return draft;
@@ -333,7 +341,7 @@ export function setRowModel(draft: LaunchDraft, index: number, provider: AgentPr
   return { ...draft, rows };
 }
 
-export type TargetValue = "sections" | ScreenPreset;
+export type TargetValue = "sections" | ScreenPreset | `design-${ScreenPreset}`;
 
 export interface TargetOption {
   value: TargetValue;
@@ -342,32 +350,41 @@ export interface TargetOption {
 }
 
 const PRESET_ORDER: ScreenPreset[] = ["desktop", "tablet", "mobile"];
+const DESIGN_VALUE = /^design-(desktop|tablet|mobile)$/;
+
+export const designLabel = (preset: ScreenPreset) => `Un solo diseño · ${SCREEN_PRESETS[preset].label} ${SCREEN_PRESETS[preset].width}`;
 
 export const screenLabel = (preset: ScreenPreset) => `Pantallas nuevas · ${SCREEN_PRESETS[preset].label} ${SCREEN_PRESETS[preset].width}`;
 
 /**
- * Opciones de «Dónde». En Repartir, con exactamente un frame con auto layout vertical seleccionado, primero
+ * Opciones de «Dónde». Repartir empieza por «Un solo diseño»: un frame nuevo en el que cada agente hace su parte. Con exactamente un frame con auto layout vertical seleccionado, antes va
  * «Secciones dentro de «Landing»». Usa `locate` (no `findResolved`): dentro de una instancia no se insertan hijos.
  */
 export function targetOptions(doc: JavDocument | null, selection: readonly string[], mode: GroupMode): TargetOption[] {
   const screens = PRESET_ORDER.map((preset): TargetOption => ({ value: preset, label: screenLabel(preset), target: { kind: "screens", preset } }));
-  if (mode !== "split" || !doc || selection.length !== 1) return screens;
+  if (mode !== "split") return screens;
+  const all = [...PRESET_ORDER.map((preset): TargetOption => ({ value: `design-${preset}`, label: designLabel(preset), target: { kind: "design", preset } })), ...screens];
+  if (!doc || selection.length !== 1) return all;
   const node = locate(doc, selection[0]!)?.node;
-  if (!node || node.type !== "frame" || node.layout !== "vertical") return screens;
-  return [{ value: "sections", label: `Secciones dentro de «${trimName(layerName(node))}»`, target: { kind: "sections", parentId: node.id } }, ...screens];
+  if (!node || node.type !== "frame" || node.layout !== "vertical") return all;
+  return [{ value: "sections", label: `Secciones dentro de «${trimName(layerName(node))}»`, target: { kind: "sections", parentId: node.id } }, ...all];
 }
 
 /** Opción elegida ahora (ver `TargetChoice`). */
 export function selectedTarget(draft: LaunchDraft, options: readonly TargetOption[]): TargetOption {
   const sections = options.find((o) => o.value === "sections");
-  if (sections && draft.where !== "screens") return sections;
+  if (sections && (draft.where === null || draft.where === "sections")) return sections;
+  const design = draft.where !== "screens" && options.find((o) => o.value === `design-${draft.preset}`);
+  if (design) return design;
   return options.find((o) => o.value === draft.preset) ?? options.find((o) => o.value !== "sections")!;
 }
 
 /** Elige en «Dónde». Una pantalla también pasa a ser el tamaño recordado. */
 export function setTarget(draft: LaunchDraft, value: TargetValue): LaunchDraft {
   if (value === "sections") return { ...draft, where: "sections" };
-  return { ...draft, preset: value, where: "screens" };
+  const design = DESIGN_VALUE.exec(value);
+  if (design) return { ...draft, preset: design[1] as ScreenPreset, where: "design" };
+  return { ...draft, preset: value as ScreenPreset, where: "screens" };
 }
 
 export const MODE_OPTIONS: { value: GroupMode; label: string }[] = [
@@ -381,7 +398,7 @@ export const MODE_OPTIONS: { value: GroupMode; label: string }[] = [
  * él, el motivo. Sin `source` (aún no calculado) habla de «la selección».
  */
 export function modeHelp(mode: GroupMode, source?: VariantSource | null): string {
-  if (mode === "split") return "Un orquestador divide el encargo y cada agente diseña una parte en su propio frame.";
+  if (mode === "split") return "Un coordinador divide el encargo y cada agente diseña su parte del mismo diseño.";
   if (mode === "compare") return "Todos hacen el mismo encargo, cada uno en su frame, para comparar.";
   if (source === undefined) return "Cada agente parte de una copia de la selección y explora otra dirección.";
   const problem = sourceProblem(source);
@@ -392,7 +409,7 @@ export const taskPlaceholder = (mode: GroupMode, team = false) =>
   team
     ? "Describe qué mejorar del frame; un coordinador reparte las tareas…"
     : mode === "split"
-    ? "Describe el encargo completo; el orquestador lo reparte entre los agentes…"
+    ? "Describe el encargo completo; el coordinador lo reparte entre los agentes…"
     : mode === "compare"
       ? "Describe lo que quieres comparar…"
       : "Qué buscas en las variantes (opcional): p. ej. más clara en móvil…";
@@ -492,6 +509,8 @@ export interface ToLaunchSpecInput {
   settings: Partial<Record<AgentProvider, Pick<AgentSettings, "budgetUsd">>>;
   options: readonly TargetOption[];
   review?: number;
+  /** Modo Experimento: cada agente recibe su propia dirección de arte arriesgada. */
+  experiment?: boolean;
   withSelection?: boolean;
   attachments?: LaunchAttachment[];
   agentNames?: string;
@@ -528,6 +547,7 @@ export function toLaunchSpec(draft: LaunchDraft, input: ToLaunchSpecInput): Laun
         plan: false,
         permissions: { ...permissions },
         budgetUsd: CAPABILITIES[r.provider].supportsBudget ? (input.settings[r.provider]?.budgetUsd ?? null) : null,
+        ...(input.experiment ? { experiment: true as const } : {}),
       };
       if (draft.mode === "split") return orchestrate ? { provider: r.provider, settings } : { provider: r.provider, settings, part: cleanPart(r.part) };
       if (draft.mode === "variants") {

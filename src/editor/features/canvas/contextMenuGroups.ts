@@ -27,10 +27,10 @@ const GROUPS: readonly GroupDef[] = [
   { id: "layers", label: "Seleccionar capa", actions: ["selectLayer"] },
   { id: "select", label: "Seleccionar", actions: ["selectParent", "selectChildren", "selectSimilar"] },
   { id: "arrange", label: "Agrupar y envolver", actions: ["group", "wrapFrame", "ungroup", "autoLayout"] },
-  { id: "flip", label: "Voltear", actions: ["flipH", "flipV"] },
+  { id: "flip", label: "Voltear y girar", actions: ["flipH", "flipV", "rotateRight", "rotateLeft"] },
   { id: "boolean", label: "Operaciones booleanas", actions: ["union", "subtract", "intersect", "exclude"] },
   { id: "order", label: "Orden", actions: ["front", "forward", "backward", "back"] },
-  { id: "export", label: "Copiar y exportar", actions: ["copyPng", "copyReact", "copyHtml", "exportImage"] },
+  { id: "export", label: "Copiar y exportar", actions: ["copyPng", "copySvg", "copyReact", "copyHtml", "copyHtmlTailwind", "copyTailwindCss", "exportImage"] },
   { id: "agent", label: "Agente", actions: ["requestVariants", "pickVariant", "askAgent"] },
 ];
 

@@ -96,9 +96,12 @@ function collectSlots(comp: JavNode): SlotInfo[] {
 
 /** Slots válidos del componente en orden de documento (sin entrar en componentes anidados). [] si no es componente. */
 export function slotsOf(doc: JavDocument, compId: string): SlotInfo[] {
-  const comp = locate(doc, compId)?.node;
-  if (!comp || !comp.reusable) return [];
-  return collectSlots(comp);
+  return slotsOfComponent(locate(doc, compId)?.node);
+}
+
+/** `slotsOf` con el componente ya localizado. */
+export function slotsOfComponent(comp: JavNode | undefined): SlotInfo[] {
+  return comp?.reusable ? collectSlots(comp) : [];
 }
 
 /**

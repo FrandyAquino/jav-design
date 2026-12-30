@@ -619,6 +619,17 @@ async function revealEditorDocument(id: string, requestedAt: number) {
   await win.webContents.executeJavaScript(`window.dispatchEvent(new CustomEvent("jav:open-editor", { detail: { docId: ${JSON.stringify(id)}, requestedAt: ${Number(requestedAt)} } }))`).catch(() => {});
 }
 
+/** ⌘W cierra la pestaña del documento; si el editor no tiene otra a la que ir (o no responde), la ventana. */
+async function closeTab() {
+  const focused = BrowserWindow.getFocusedWindow();
+  if (focused && focused !== win) return focused.close();
+  if (!win || win.isDestroyed()) return;
+  const target = win;
+  const handled = !target.webContents.isLoading()
+    && await target.webContents.executeJavaScript('!window.dispatchEvent(new CustomEvent("jav:close-tab", { cancelable: true }))').catch(() => false);
+  if (handled !== true && !target.isDestroyed()) target.close();
+}
+
 /** Deshacer/rehacer: en un campo de texto actúan sobre el texto; si no, sobre el documento. */
 async function undoRedo(kind: "undo" | "redo") {
   const contents = win?.webContents;
@@ -714,6 +725,7 @@ function buildMenu() {
     exportHtml: run(exportHtmlFile),
     undo: run(() => undoRedo("undo")),
     redo: run(() => undoRedo("redo")),
+    closeTab: run(closeTab),
     ...(identity.channel === "nightly" ? { importFromProduction: run(importFromProduction) } : {}),
   }, identity.productName);
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));

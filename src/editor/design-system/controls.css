@@ -1,10 +1,16 @@
 /* Primitivas del chrome. Ningún selector alcanza el contenido de los documentos. */
+/* Un diálogo recibe el foco para el teclado, pero no se enmarca: el aro es de los controles. */
+[role="dialog"][tabindex="-1"]:focus, dialog:focus { outline: none; }
+
 @utility outline-focus {
   outline: 1px solid var(--focus-outline);
 }
 @utility border-focus {
   border-color: var(--focus-outline);
 }
+
+/* Casillas y radios nativos del chrome con el color de la app, no con el azul del sistema. */
+:where(input[type="checkbox"], input[type="radio"]) { accent-color: var(--color-accent); }
 
 @layer components {
   .jav-field {

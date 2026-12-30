@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { exportCode } from '../../../src/core/export/code.ts';
+import { exportDocumentTheme } from '../../../src/core/export/exportReact.ts';
 import { responsiveFixture } from '../../../scripts/shots/sprint10ResponsiveFixture.ts';
 import { prepareResponsiveExport } from '../../../src/core/export/responsive.ts';
 import { ensureIconCatalogs, preloadIconGlyphs } from '../../../src/core/render/iconSets.ts';
@@ -25,6 +26,19 @@ test('selection export excludes other web CSS and responsive typography font usa
 test('responsive Tailwind preserves live color tokens across theme switches',async()=>{
  const {exportReact}=await import('../../../src/core/export/exportReact.ts');const doc=responsiveFixture();doc.pages[0]!.children[0]!.children=doc.pages[0]!.children[0]!.children!.filter(n=>n.type!=='icon'&&n.id!=='r-icons');
  const out=exportReact(doc,'r-web');assert.match(out.css,/color:var\(--color-ink\)!important/);assert.match(out.css,/data-theme-modo/);assert.match(out.css,/#7c3aed/);
+});
+
+test('el tema compartido reúne los perfiles de los destinos sin incluir otras pantallas', () => {
+ const doc = responsiveFixture();
+ doc.pages[0]!.children.push(
+  { id: 'selected', type: 'frame', width: 100, fill: '#1a2b3c', responsive: { enabled: true } },
+  { id: 'unrelated', type: 'frame', width: 100, fill: '#aabbcc', responsive: { enabled: true } },
+ );
+ const { css } = exportDocumentTheme(doc, ['r-web', 'selected']);
+ assert.equal((css.match(/@theme/g) ?? []).length, 1);
+ assert.match(css, /@media \(width < 768px\)/);
+ assert.match(css, /#1a2b3c/);
+ assert.doesNotMatch(css, /#aabbcc/);
 });
 
 test('responsive selection starts at its own origin in every profile',()=>{

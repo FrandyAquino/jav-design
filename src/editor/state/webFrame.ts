@@ -1,0 +1,425 @@
+// Frame web en el lienzo: crear, cambiar dirección y dispositivo, volverlo vivo y sus acciones. El documento solo
+// guarda datos inertes (`web: { url, device }`); que la web cargue siempre exige un gesto de la persona aquí. El modo
+// vivo es estado efímero de esta ventana: nunca va al documento, al WebSocket como dato del documento ni a disco.
+import { hasPendingDrawing } from "./pendingDrawing.ts";
+import { create } from "zustand";
+import { collectIds, locate, type Located } from "../../core/model/tree.ts";
+import { newId } from "../../core/model/id.ts";
+import { WEB_FRAME_PLACEHOLDER_FILL, webFrameAddress, webFrameName, webFrameOf, webFrameSize, webFrameUrl, type WebFrame } from "../../core/model/webFrame.ts";
+import type { JavDocument, JavNode } from "../../core/model/types.ts";
+import { addressIntent } from "../../core/web/captureSearch.ts";
+import { isWebDevice, type WebDevice } from "../../core/web/devices.ts";
+import { WebUrlError, browserTabProblem, normalizeUrlInput, parseWebUrl } from "../../core/web/urlPolicy.ts";
+import { importWeb, sendConfirmedOps, sendOps, WebImportCanceled } from "../services/net.ts";
+import { getCapture, takeCapture, type CaptureState } from "./capture.ts";
+import { presentFrame } from "./presentation.ts";
+import { rootBoxes } from "../lib/canvasMount.ts";
+import { pageRoots } from "../lib/doc.ts";
+import { currentTarget } from "./selectCopies.ts";
+import { useEditor } from "./store.ts";
+import { viewCenter } from "./viewArea.ts";
+import { pushToast } from "./toasts.ts";
+import { editorJavPorts, webErrorText } from "./webImport.ts";
+
+export const WEB_FRAME_TOAST_GROUP = "web-frame";
+export const WEB_FRAME_SEARCH_LIVE = "Para buscar, interactúa con la web (doble clic) y escribe en la barra";
+export const WEB_FRAME_OFFLINE = "Sin conexión con el servidor Jav";
+export const WEB_FRAME_REDACTED = "Se guardó solo el sitio: la ruta parecía un enlace privado";
+
+export interface WebLive {
+  docId: string;
+  pageId: string;
+  rootId: string;
+  /** Dirección guardada en el documento con la que se abrió este turno: al guardar algo, el frame tiene que conservarla. */
+  url: string;
+  /** Turno de este modo vivo: lo que llegue de un turno anterior (dirección, captura) no se aplica. */
+  generation: number;
+  /** Saliendo: se guarda la imagen de lo visible como relleno antes de cerrar la vista. */
+  exiting?: boolean;
+  /** Pantalla completa interactiva (escritorio con vista integrada). */
+  presenting?: boolean;
+  /**
+   * Orden de la primera navegación de esta apertura ya acusada por el servidor. Hasta entonces (y mientras la página
+   * informada sea de una orden anterior, p. ej. la del frame que usó antes la pestaña) no hay dirección confirmada,
+   * la vista no se enseña y no se captura.
+   */
+  navigation?: number;
+  /** El servidor dijo que esta ventana no tiene vista integrada: «Pantalla completa» presenta la captura guardada. */
+  unavailable?: boolean;
+}
+
+interface WebFrameStore {
+  live: WebLive | null;
+  /** «Nuevo frame web»: el cuadro para escribir la dirección (herramienta Web, paleta). */
+  prompt: boolean;
+  /** Reproducir en el lienzo en curso (por frame). */
+  importing: string | null;
+}
+
+export const useWebFrame = create<WebFrameStore>(() => ({ live: null, prompt: false, importing: null }));
+
+export function openWebFramePrompt(): void {
+  useWebFrame.setState({ prompt: true });
+}
+
+export function closeWebFramePrompt(): void {
+  if (useWebFrame.getState().prompt) useWebFrame.setState({ prompt: false });
+}
+
+const capitalize = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
+const javPorts = () => editorJavPorts(typeof location === "undefined" ? undefined : location);
+
+/** Problema local de lo escrito como dirección, o null. Texto que no es una dirección se trata como búsqueda. */
+export function webFrameAddressProblem(raw: string): string | null {
+  const intent = addressIntent(raw);
+  if (intent.kind === "empty") return capitalize(new WebUrlError("empty").message);
+  if (intent.kind === "search") return WEB_FRAME_SEARCH_LIVE;
+  try {
+    parseWebUrl(normalizeUrlInput(intent.url), javPorts());
+  } catch (err) {
+    if (err instanceof WebUrlError) return capitalize(err.message);
+    throw err;
+  }
+  return webFrameUrl(intent.url) ? null : capitalize(new WebUrlError("invalid").message);
+}
+
+/**
+ * Dirección que se guarda de lo escrito (origen + ruta). Una ruta privada (invitación, recuperación, token…) se reduce
+ * al origen y se dice: el `.jav` se comparte y no puede llevar el secreto de un enlace.
+ */
+function storedAddress(raw: string): string | null {
+  const intent = addressIntent(raw);
+  const address = intent.kind === "url" ? webFrameAddress(intent.url) : null;
+  if (address?.redacted) pushToast({ message: WEB_FRAME_REDACTED, hint: "Navega hasta esa página con la web viva.", tone: "info", actions: [], duration: 5000, group: WEB_FRAME_TOAST_GROUP });
+  return address?.url ?? null;
+}
+
+/**
+ * «Abrir en una pestaña»: lo mismo que `webFrameAddressProblem` más las clases de dirección (`browserTabProblem`):
+ * un literal link-local, reservado, de red privada o 0.0.0.0 nunca se abre, aunque el puerto sea uno normal.
+ */
+export function webFrameTabProblem(url: string): string | null {
+  const local = webFrameAddressProblem(url);
+  if (local) return local;
+  const problem = browserTabProblem(url, javPorts());
+  return problem ? capitalize(new WebUrlError(problem).message) : null;
+}
+
+/** Abre la dirección en una pestaña nueva sin referencia ni `opener`, solo si `webFrameTabProblem` no dice nada. */
+export function openWebFrameTab(url: string, open: (url: string, target: string, features: string) => unknown = (u, t, f) => window.open(u, t, f)): boolean {
+  if (webFrameTabProblem(url)) return false;
+  open(url, "_blank", "noopener,noreferrer");
+  return true;
+}
+
+/** Frame web elegido (exactamente uno) en la página actual. */
+export function selectedWebFrame(): { node: JavNode; web: WebFrame } | null {
+  const s = useEditor.getState();
+  if (!s.doc || s.selection.length !== 1) return null;
+  const node = pageRoots(s.doc, s.pageId).find((n) => n.id === s.selection[0]);
+  const web = webFrameOf(node);
+  return node && web ? { node, web } : null;
+}
+
+const WEB_SPOT_GAP = 80;
+
+/**
+ * Sitio para un frame nuevo sin tapar lo que hay: centrado en la vista si ese hueco está libre; si no, a la derecha de
+ * todo, a la altura de la raíz más cercana al borde. `moved`: quedó fuera de la vista y hay que ir hasta él.
+ */
+export function freeWebSpot(doc: JavDocument, pageId: string, size: { width: number; height: number }, center: { x: number; y: number }): { x: number; y: number; moved: boolean } {
+  const boxes = [...rootBoxes(doc, pageId).values()];
+  const x = center.x - size.width / 2, y = center.y - size.height / 2;
+  const g = WEB_SPOT_GAP / 2;
+  if (!boxes.some((b) => b.x < x + size.width + g && b.x + b.w > x - g && b.y < y + size.height + g && b.y + b.h > y - g)) return { x, y, moved: false };
+  const last = boxes.reduce((a, b) => (b.x + b.w > a.x + a.w ? b : a));
+  return { x: last.x + last.w + WEB_SPOT_GAP, y: last.y, moved: true };
+}
+
+/**
+ * Crea un frame web (herramienta Web, paleta, pegar una dirección). Devuelve el problema si lo escrito no vale; el
+ * servidor vuelve a validar la dirección y la firma. No carga nada: el frame enseña su hueco hasta que se active.
+ */
+export function createWebFrame(raw: string, device: WebDevice = "desktop", at?: { x: number; y: number }): string | null {
+  const s = useEditor.getState();
+  if (!s.doc) return "No hay documento abierto";
+  if (!s.connected) return WEB_FRAME_OFFLINE;
+  const problem = webFrameAddressProblem(raw);
+  if (problem) return problem;
+  const url = storedAddress(raw);
+  if (!url) return capitalize(new WebUrlError("invalid").message);
+  const size = webFrameSize(device);
+  const free = at ? null : freeWebSpot(s.doc, s.pageId, size, viewCenter());
+  const spot = at ?? free!;
+  const id = newId(collectIds(s.doc));
+  sendOps([{
+    op: "insert",
+    node: {
+      id,
+      type: "frame",
+      name: webFrameName(url),
+      x: Math.round(spot.x),
+      y: Math.round(spot.y),
+      width: size.width,
+      height: size.height,
+      clip: true,
+      fill: WEB_FRAME_PLACEHOLDER_FILL,
+      web: { url, device },
+      children: [],
+    },
+  } as never], "Frame web");
+  s.setTool("select");
+  s.setSelection([id]);
+  revealWhenPresent(id, !!free?.moved);
+  return null;
+}
+
+/** Cambia la dirección guardada (una dirección: la búsqueda solo vale con la web viva). */
+export function setWebFrameUrl(id: string, raw: string, target?: { docId: string; page: string }, compare = false): string | null {
+  const s = useEditor.getState();
+  const node = s.doc ? (target ? pageRoots(s.doc, target.page).find((n) => n.id === id) : locate(s.doc, id)?.node) : undefined;
+  const web = webFrameOf(node);
+  if (!node || !web) return "El frame ya no existe";
+  const problem = webFrameAddressProblem(raw);
+  if (problem) return problem;
+  const url = storedAddress(raw);
+  if (!url) return capitalize(new WebUrlError("invalid").message);
+  if (url === web.url) return null;
+  // El nombre sigue al host solo si era el automático.
+  const rename = node.name === undefined || node.name === webFrameName(web.url);
+  sendOps([{ op: "update", id, props: { web: { ...web, url }, ...(rename ? { name: webFrameName(url) } : {}) }, ...(compare ? { expectedWeb: JSON.stringify(node.web) } : {}) } as never], "Dirección del frame web", undefined, target);
+  return null;
+}
+
+/**
+ * Al salir: guarda la dirección a la que llegó la persona en el frame dueño del turno. `url` es la confirmada por la
+ * navegación en forma canónica (`frameUrl` del estado de captura: origen + ruta), nunca la etiqueta de la barra. Solo
+ * si la ventana sigue en el mismo documento y el frame sigue siendo un frame web raíz de esa página: una copia con
+ * los mismos ids en otro documento nunca se toca.
+ */
+export function syncWebFrameUrl(owner: Pick<WebLive, "docId" | "pageId" | "rootId" | "url">, url: string | null): boolean {
+  if (!url || webFrameUrl(url) !== url) return false;
+  const s = useEditor.getState();
+  if (!s.doc || s.docId !== owner.docId || !s.connected) return false;
+  const web = webFrameOf(pageRoots(s.doc, owner.pageId).find((n) => n.id === owner.rootId));
+  // Si alguien cambió la dirección guardada mientras la web estaba viva, gana su edición (el servidor lo vuelve a comprobar: `expectedWeb`).
+  if (!web || web.url !== owner.url || web.url === url) return false;
+  return setWebFrameUrl(owner.rootId, url, { docId: owner.docId, page: owner.pageId }, true) === null;
+}
+
+/** Dispositivo: cambia el ancho y el alto del frame al del dispositivo (un solo lote, un ⌘Z). */
+export function setWebFrameDevice(id: string, device: WebDevice): void {
+  if (!isWebDevice(device)) return;
+  const s = useEditor.getState();
+  const web = webFrameOf(s.doc ? locate(s.doc, id)?.node : undefined);
+  if (!web || web.device === device) return;
+  sendOps([{ op: "update", id, props: { web: { ...web, device }, ...webFrameSize(device) } } as never], "Dispositivo del frame web");
+}
+
+export function startWebLive(id: string): boolean {
+  const s = useEditor.getState();
+  const node = s.doc ? pageRoots(s.doc, s.pageId).find((n) => n.id === id) : undefined;
+  const web = webFrameOf(node);
+  if (!web) return false;
+  if (s.tool !== "select") s.setTool("select");
+  if (!(s.selection.length === 1 && s.selection[0] === id)) s.setSelection([id]);
+  s.setHover(null);
+  useWebFrame.setState({ live: { docId: s.docId, pageId: s.pageId, rootId: id, url: web.url, generation: ++liveGeneration } });
+  return true;
+}
+
+let liveGeneration = 0;
+
+/** Sale del modo vivo al momento (cambio de documento, sin conexión, frame borrado): sin guardar imagen. */
+export function stopWebLive(): void {
+  if (useWebFrame.getState().live) useWebFrame.setState({ live: null });
+}
+
+/** Fija la primera navegación acusada de la apertura `generation` (una vez; un turno anterior no cuenta). */
+export function confirmWebLiveNavigation(generation: number, navigationId: number): void {
+  const live = useWebFrame.getState().live;
+  if (!live || live.generation !== generation || live.navigation !== undefined || !Number.isSafeInteger(navigationId)) return;
+  useWebFrame.setState({ live: { ...live, navigation: navigationId } });
+}
+
+/** Esta apertura no tiene vista integrada (lo dijo el servidor): sin web viva; la pantalla completa usa la captura. */
+export function markWebLiveUnavailable(generation: number): void {
+  const live = useWebFrame.getState().live;
+  if (!live || live.generation !== generation || live.unavailable) return;
+  useWebFrame.setState({ live: { ...live, unavailable: true } });
+}
+
+/**
+ * ¿Es la página que informa la vista de esta apertura (su última navegación acusada o una posterior)? Cada navegación
+ * nueva desde la barra sube el mínimo con su acuse: entre el acuse y su estado, la página informada es la anterior.
+ */
+export function webLivePageReady(live: Pick<WebLive, "navigation"> | null | undefined, c: Pick<CaptureState, "navigationId" | "navAck">): boolean {
+  return live?.navigation !== undefined && c.navigationId !== null && c.navigationId >= Math.max(live.navigation, c.navAck ?? 0);
+}
+
+/** Dirección confirmada que se guardaría al salir: solo de una página cargada de esta apertura, nunca la anterior. */
+export function confirmedFrameUrl(live: Pick<WebLive, "navigation"> | null | undefined, c: Pick<CaptureState, "navigationId" | "navAck" | "navigating" | "loading" | "loadError" | "blocked" | "frameUrl">): string | null {
+  if (!webLivePageReady(live, c) || c.navigating || c.loading || c.loadError || c.blocked) return null;
+  return c.frameUrl;
+}
+
+/** Plazo para guardar la imagen al salir: pasado, se sale igual (y se dice). */
+export const WEB_FRAME_EXIT_MS = 8000;
+export const WEB_FRAME_SNAPSHOT_FAILED = "No se pudo guardar la imagen de la web en el frame";
+export const WEB_FRAME_SNAPSHOT_UNCERTAIN = "Todavía no se sabe si la imagen se guardó en el frame";
+
+/** ¿Puede la vista integrada sacar ahora una imagen de lo visible, y es la página de esta apertura? */
+function canSnapshot(live: WebLive): boolean {
+  const c = getCapture();
+  return c.host === "canvas" && c.embedded && c.browser === "open" && !!c.url && c.phase === "idle" && !c.navigating && !c.loading && !c.loadError && !c.devtools && webLivePageReady(live, c);
+}
+
+/**
+ * «Captura» (barra) y salir del modo vivo: la imagen de lo visible pasa a ser el relleno del frame (un lote, un ⌘Z),
+ * así el frame enseña la web sin cargar nada. Resuelve true si se guardó; un fallo se dice con un aviso.
+ */
+export function snapshotWebFrame(owner: WebLive): Promise<boolean> {
+  const s = useEditor.getState();
+  if (s.docId !== owner.docId || s.pageId !== owner.pageId || !canSnapshot(owner)) return Promise.resolve(false);
+  return new Promise<boolean>((resolve) => {
+    let done = false;
+    const finish = (ok: boolean, late = false) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      if (!ok) {
+        const c = getCapture();
+        // Plazo agotado o respuesta perdida: el servidor pudo guardarla; el recibo lo confirma después (y lo dice) sin
+        // repetir la toma. Solo un rechazo recibido es un fallo.
+        if (late || c.uncertain) pushToast({ message: WEB_FRAME_SNAPSHOT_UNCERTAIN, hint: "Se comprobará con el servidor sin repetir la captura.", tone: "info", actions: [], duration: 5000, group: WEB_FRAME_TOAST_GROUP });
+        else pushToast({ message: WEB_FRAME_SNAPSHOT_FAILED, ...(c.error ? { hint: c.error } : {}), tone: "info", actions: [], duration: 5000, group: WEB_FRAME_TOAST_GROUP });
+      }
+      resolve(ok);
+    };
+    const timer = setTimeout(() => finish(false, true), WEB_FRAME_EXIT_MS);
+    if (!takeCapture("viewport", undefined, { fillFrame: owner.rootId, fillFrameUrl: owner.url, settled: finish })) finish(false);
+  });
+}
+
+/**
+ * Volver a editar (Esc, clic fuera, botón): con la vista integrada, primero guarda la imagen de lo visible en el
+ * frame y después cierra. Sin vista (navegador, Chrome externo, cargando) sale al momento.
+ */
+export function exitWebLive(): void {
+  const live = useWebFrame.getState().live;
+  if (!live || live.exiting) return;
+  if (live.presenting) return setWebPresenting(false);
+  if (!canSnapshot(live)) return stopWebLive();
+  useWebFrame.setState({ live: { ...live, exiting: true } });
+  void snapshotWebFrame(live).finally(() => {
+    if (useWebFrame.getState().live?.generation === live.generation) stopWebLive();
+  });
+}
+
+/**
+ * Pantalla completa interactiva del frame vivo (escritorio). Sin vista integrada no hay web que presentar: se sale
+ * del modo vivo y se presenta el frame con su captura guardada (su relleno), como en el navegador.
+ */
+export function setWebPresenting(on: boolean): void {
+  const live = useWebFrame.getState().live;
+  if (!live || live.exiting || !!live.presenting === on) return;
+  if (on && live.unavailable) {
+    stopWebLive();
+    presentFrame(live.rootId);
+    return;
+  }
+  useWebFrame.setState({ live: { ...live, presenting: on } });
+}
+
+/** ¿Es `id` un frame web raíz de la página actual? (doble clic, menú contextual). */
+export function isWebFrameRoot(id: string): boolean {
+  const s = useEditor.getState();
+  return !!s.doc && !!webFrameOf(pageRoots(s.doc, s.pageId).find((n) => n.id === id));
+}
+
+/**
+ * «Reproducir en el lienzo»: la importación de siempre (capas editables, Chrome aislado sin sesión) con la dirección
+ * y el dispositivo del frame; el resultado se coloca a su derecha. Dos pasos de deshacer: importar y colocar.
+ */
+export function reproduceWebFrame(id: string): boolean {
+  const s = useEditor.getState();
+  const node = s.doc ? locate(s.doc, id)?.node : undefined;
+  const web = webFrameOf(node);
+  if (!node || !web || useWebFrame.getState().importing) return false;
+  if (!s.connected) {
+    pushToast({ message: WEB_FRAME_OFFLINE, tone: "info", actions: [], duration: 4000, group: WEB_FRAME_TOAST_GROUP });
+    return false;
+  }
+  useWebFrame.setState({ importing: id });
+  // El resultado se coloca en la página donde se pidió, aunque la persona ya mire otra; allí ni se elige ni se encuadra nada.
+  const from = { docId: s.docId, page: s.pageId };
+  const chosen = s.selection.join();
+  const handle = importWeb({ url: web.url, device: web.device }, () => {});
+  const place = { x: (typeof node.x === "number" ? node.x : 0) + (typeof node.width === "number" ? node.width : 0) + 80, y: typeof node.y === "number" ? node.y : 0 };
+  handle.promise.then(
+    (result) => {
+      useWebFrame.setState({ importing: null });
+      pushToast({ message: `Web reproducida en el lienzo · ${result.nodes === 1 ? "1 capa" : `${result.nodes} capas`}`, tone: "info", actions: [], duration: 4000, group: WEB_FRAME_TOAST_GROUP });
+      whenPresent(result.id, () => {
+        // Si otra persona ya la movió de página o la metió en un frame, el servidor rechaza la colocación.
+        const op = { op: "update", id: result.id, props: place, expectedPage: from.page, expectedParent: null } as never;
+        // Se elige y se encuadra con la colocación confirmada, y solo si la persona sigue donde lo pidió, sin otra
+        // selección ni nada a medio escribir. Rechazada o sin respuesta, la web queda donde llegó y no se toca la vista.
+        sendConfirmedOps({ docId: from.docId, page: from.page, ops: [op], intent: "Colocar web reproducida" }).then(() => {
+          whenPresent(result.id, () => {
+            const st = useEditor.getState();
+            if (st.pageId !== from.page || st.selection.join() !== chosen || isBusyEditing(st)) return;
+            st.setSelection([result.id]);
+            st.requestFit([id, result.id]);
+          }, from, true, (found) => !found.parent && found.node.x === place.x && found.node.y === place.y);
+        }, () => {});
+      }, from, true);
+    },
+    (err: unknown) => {
+      useWebFrame.setState({ importing: null });
+      if (err instanceof WebImportCanceled) return;
+      const reason = err instanceof Error && err.message ? err.message : String(err);
+      pushToast({ message: webErrorText(reason), tone: "info", actions: [], duration: 8000, group: WEB_FRAME_TOAST_GROUP });
+    },
+  );
+  return true;
+}
+
+/** Texto, trazado, vista previa de un gesto o un campo con foco: cambiar la selección o la cámara lo interrumpiría. */
+function isBusyEditing(s: ReturnType<typeof useEditor.getState>): boolean {
+  const field = typeof document === "undefined" ? null : document.activeElement;
+  return !!s.editingText || !!s.pathEdit || hasPendingDrawing() || Object.keys(s.patches).length > 0
+    || !!field?.matches("input, textarea, select, [contenteditable='true']");
+}
+
+/**
+ * Espera a que llegue la capa. Si la persona cambia de documento o de página antes, ya no se la lleva de vuelta.
+ * `anyPage`: basta con seguir en el documento (la página de destino está fijada). `when`: condición extra sobre la capa.
+ */
+function whenPresent(id: string, fn: () => void, from = currentTarget(), anyPage = false, when: (found: Located) => boolean = () => true): void {
+  const gone = () => { const st = useEditor.getState(); return st.docId !== from.docId || (!anyPage && st.pageId !== from.page); };
+  const ready = () => { const d = useEditor.getState().doc, found = d ? locate(d, id) : null; return !!found && found.page.id === from.page && when(found); };
+  if (gone()) return;
+  if (ready()) return fn();
+  let off = () => {};
+  const timer = setTimeout(() => off(), 5000);
+  off = useEditor.subscribe((st, prev) => {
+    const left = gone();
+    if (!left && (st.doc === prev.doc || !ready())) return;
+    clearTimeout(timer);
+    off();
+    if (left) return;
+    fn();
+  });
+}
+
+function revealWhenPresent(id: string, fit: boolean): void {
+  whenPresent(id, () => { if (fit) useEditor.getState().requestFit([id]); });
+}
+
+/** Primera dirección válida de un texto pegado (una sola línea, solo http(s) explícito): null si no lo es. */
+export function pastedWebUrl(text: string): string | null {
+  const s = text.trim();
+  if (!s || s.length > 2048 || /\s/.test(s) || !/^https?:\/\//i.test(s)) return null;
+  return webFrameAddressProblem(s) ? null : s;
+}

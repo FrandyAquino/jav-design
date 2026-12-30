@@ -1,5 +1,15 @@
 # Auditoría de Jav Design
 
+**S12 · 29 de diciembre.** [Comparación del contexto de equipo](S12_RESULTS.md). El banco local verifica 20 pares de tareas. La evaluación de OpenAI sigue pendiente de acceso a la API de texto.
+
+**S16 · 29 de diciembre.** [Primer gesto verificado en Firefox](S16_RESULTS.md#primer-gesto-en-firefox). Los cuatro controles de referencia registraron p95 entre 16,66 y 16,68 ms. Con la CPU saturada persisten pausas. El [tracker](SESSION_TRACKER.md) registra 18 sesiones verificadas y S12 bloqueada.
+
+**29 de diciembre.** [Correcciones y comprobaciones de las seis sesiones](FOLLOWUP.md). Se verificaron S08, S09, S11, S13 y S18 en el entorno local. La medición de S16 se completó posteriormente.
+
+**Validación final · 26 de diciembre.** [Resultados de las 13 sesiones en WebKit](FINAL_VALIDATION.md) · [Estado de las 19 sesiones](SESSION_TRACKER.md) · [Pruebas reproducibles](benchmarks/final/README.md). Se verificaron seis sesiones adicionales.
+
+**Ola 7 · 24 de diciembre.** [Geometría y señales de escaneo](WAVE_7_RESULTS.md). La reserva de destinos conserva los frames comunes. Se instrumentaron los bancos de geometría sin incorporar una caché. Pendientes la comprobación visual y los presupuestos de navegador.
+
 **Ola 6 · 22 de diciembre.** [Vista lejana y arranque del MCP web](WAVE_6_RESULTS.md). El primer uso de herramientas se verificó con procesos MCP reales y proveedores simulados. La prueba de composición de React deja pendiente el rendimiento en pantalla.
 
 **Ola 5 · 22 de diciembre.** [Historial de agentes, persistencia y revisión](WAVE_5_RESULTS.md). Se mantuvo el guardado actual tras medir la alternativa. Los controles visuales siguen pendientes.

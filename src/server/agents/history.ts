@@ -1,6 +1,7 @@
 import { TeamTargetSchema } from "../../core/agents/team.ts";
 import { readRecoveryFile, writeRecoveryFile, writeRecoveryFileAsync } from "./chatRecoveryStorage.ts";
-import { ATTACHMENT_ID, MAX_QUEUE, MAX_ATTACHMENTS, MAX_REVIEW_ROUNDS, threadTitle, type AgentProvider, type ChatThread } from "../../core/agents/chat.ts";
+import { oneLine } from "../../core/model/text.ts";
+import { ATTACHMENT_ID, MAX_QUEUE, MAX_ATTACHMENTS, MAX_REVIEW_ROUNDS, THREAD_TITLE_MAX, threadTitle, type AgentProvider, type ChatThread } from "../../core/agents/chat.ts";
 import { parseJudgeLink, parseThreadGroup } from "../../core/agents/group.ts";
 import { groupSettings, parseSettings } from "../../core/agents/settings.ts";
 import { parseUsage } from "../../core/agents/usage.ts";
@@ -117,7 +118,12 @@ export function restoreThread(t: ChatThread & { sessionId?: string }): ChatThrea
     if (i.attachments) i.attachments = Array.isArray(i.attachments) ? i.attachments.filter((a) => ATTACHMENT_ID.test(a?.id ?? "")) : undefined;
   }
   const first = t.items.find((i) => i.kind === "user");
-  if (first) t.title = threadTitle(first.text);
+  const named = t.renamed === true && typeof t.title === "string" ? oneLine(t.title, THREAD_TITLE_MAX) : "";
+  if (named) t.title = named;
+  else {
+    delete t.renamed;
+    if (first) t.title = threadTitle(first.text);
+  }
   closeOpenItems(t);
   return t;
 }

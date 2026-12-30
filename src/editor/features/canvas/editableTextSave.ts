@@ -1,3 +1,5 @@
+import { isNoteNode } from "../../../core/model/note.ts";
+import { locate, walk } from "../../../core/model/tree.ts";
 import { textRunsKey, type TextRun } from "../../../core/model/textRuns.ts";
 import { findResolved } from "../../../core/render/resolve.ts";
 import type { JavDocument } from "../../../core/model/types.ts";
@@ -19,15 +21,35 @@ const sameRuns = (a: readonly TextRun[] | undefined, b: readonly TextRun[] | und
 export const sameState = (a: TextState, b: TextState) => a.text === b.text && sameRuns(a.runs, b.runs);
 
 /**
+ * ¿Se borra la capa si su texto queda vacío? Quedaría invisible y sin sitio donde pulsarla. Se conserva en una nota, en
+ * una instancia (también si su raíz o su slot es el texto) y dentro de un componente, donde otras capas pueden depender de ella.
+ */
+function deletableWhenEmpty(doc: JavDocument, id: string): boolean {
+  const found = id.includes("/") ? null : locate(doc, id);
+  if (found?.node.type !== "text" || (found.parent && isNoteNode(found.parent))) return false;
+  let kept = false;
+  walk(found.page.children, (n) => { if (n.reusable || n.type === "instance") walk([n], (inner) => { if (inner.id === id) kept = true; }); });
+  return !kept;
+}
+
+/**
  * Ops de un guardado o null si no hay cambios, con la guarda `expectedTextRuns` de lo último confirmado. Los tramos
  * van siempre explícitos (`[]` en un override = sin formato): se guarda lo que la persona ve. Un texto vinculado
  * escribe la propiedad (`boundEditOps`) con una guarda vacía sobre la capa y nunca guarda tramos (el formato
  * vinculado es del componente). Nada aquí predice el resultado: lo confirmado se lee después del documento
  * sincronizado (`confirmedState`), porque solo esa revisión refleja cambios ajenos del componente.
+ *
+ * `closing`: la edición termina. Solo entonces un texto vacío borra su capa, con la misma guarda en el mismo lote: si
+ * otra ventana o un agente escribió ahí mientras tanto, lo suyo se queda.
  */
-export function planTextSave(doc: JavDocument | null, id: string, draft: TextState, saved: TextState): { ops: Op[]; intent: string } | null {
-  if (sameState(draft, saved)) return null;
+export function planTextSave(doc: JavDocument | null, id: string, draft: TextState, saved: TextState, closing = false): { ops: Op[]; intent: string; deletes?: true } | null {
   const expectedTextRuns = textRunsKey(saved.text, saved.runs);
+  if (closing && !draft.text.trim() && doc && deletableWhenEmpty(doc, id)) {
+    // Vacío al entrar y rellenado por otro: no hay nada que borrar ni que guardar.
+    if (sameState(draft, saved) && confirmedState(doc, id)?.text.trim()) return null;
+    return { intent: "Borrar texto vacío", ops: [{ op: "update", id, expectedTextRuns, props: {} }, { op: "delete", id }], deletes: true };
+  }
+  if (sameState(draft, saved)) return null;
   const bound = doc ? boundEditOps(doc, id, { text: draft.text }) : null;
   if (bound) {
     if (draft.text === saved.text) return null;

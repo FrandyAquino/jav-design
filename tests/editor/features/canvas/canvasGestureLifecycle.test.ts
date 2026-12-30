@@ -58,7 +58,7 @@ test("cancelar la reordenación retira la opacidad provisional sin cambiar el do
   const saved = useEditor.getState();
   try {
     useEditor.setState({ patches: { child: { opacity: 0.4 } } });
-    const ctl = controller({ kind: "reorder", id: "child", parent: "frame", horizontal: false, start: { x: 0, y: 0 }, moved: true, index: 1 });
+    const ctl = controller({ kind: "reorder", ids: ["child"], parent: "frame", horizontal: false, start: { x: 0, y: 0 }, client: { x: 0, y: 0 }, pointerType: "mouse", moved: true, index: 1, homes: new Map([["child", { page: "page", parent: "frame" }]]) });
     cancelGesture(ctl);
     assert.equal(ctl.drag.current, null);
     assert.deepEqual(useEditor.getState().patches, {});

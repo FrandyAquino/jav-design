@@ -1,9 +1,10 @@
 import { TransitionLayer } from "./TransitionLayer.tsx";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { JavNode } from "../../../core/model/types.ts";
 import { pageRoots } from "../../lib/doc.ts";
 import { toWorld, visibleRoots, type WorldRect } from "../../lib/presentCamera.ts";
 import { slidesOf } from "../../lib/slides.ts";
+import { clampScroll, scrollView, visibleWorld, type ScrollView } from "../../lib/presentScroll.ts";
 import { currentPreferences } from "../../state/editorPreferences.ts";
 import {
   beginStroke,
@@ -11,7 +12,9 @@ import {
   extendStroke,
   getPresentSession,
   panBy,
+  reportPresentScroll,
   runPresenterCommand,
+  setPresentScroll,
   setPointer,
   usePresentSession,
   zoomAtPointer,
@@ -80,13 +83,20 @@ export function PresentStage({ interactive, advanceOnClick = true, className = "
   const camera = usePresentSession((s) => s.camera);
   const transition = usePresentSession((s) => s.transition);
   const tool = usePresentSession((s) => s.tool);
+  const frameFit = usePresentSession((s) => s.frameFit);
+  const scroll = usePresentSession((s) => s.scroll);
+  const stageKey = useId();
   const ref = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ w: 0, h: 0 });
   const [dragging, setDragging] = useState(false);
 
   const baseBox = useMemo(() => stageBox(doc, pageId, slideId, mode), [doc, pageId, slideId, mode]);
   const box = mode === "slides" ? transitionStageBox(baseBox, transition) : baseBox;
-  const fit = stageFit(camera, box, view);
+  // Pantalla completa de un frame: uno alto se ajusta al ancho y se desplaza; «100 %» usa píxeles reales. Sin zoom
+  // propio de la presentación (cámara null); con él, manda la cámara de siempre.
+  const scrolled: ScrollView | null = mode === "slides" && camera === null && box && view.w > 0 ? scrollView(box.slide, view, frameFit, scroll) : null;
+  const fit = scrolled ? scrolled.fit : stageFit(camera, box, view);
+  const canScroll = !!scrolled && (scrolled.max.x > 0 || scrolled.max.y > 0);
 
   const slideNode = useMemo(
     () => (mode === "slides" && slideId ? pageRoots(doc, pageId).find((n) => n.id === slideId) : undefined),
@@ -105,8 +115,18 @@ export function PresentStage({ interactive, advanceOnClick = true, className = "
   }, [roots, visibleKey]);
 
   // Lo último que vio el render, para los manejadores nativos (no se re-suscriben en cada fotograma).
-  const latest = useRef<{ box: StageBox | null; view: { w: number; h: number }; advance: boolean }>({ box, view, advance: advanceOnClick });
-  latest.current = { box, view, advance: advanceOnClick };
+  const latest = useRef<{ box: StageBox | null; view: { w: number; h: number }; advance: boolean; scrolled: ScrollView | null; canScroll: boolean }>({ box, view, advance: advanceOnClick, scrolled, canScroll });
+  latest.current = { box, view, advance: advanceOnClick, scrolled, canScroll };
+
+  // El teclado de la sesión desplaza con lo que mide cada ventana (flechas = línea, espacio y páginas = página).
+  const maxX = canScroll ? scrolled!.max.x : 0;
+  const maxY = canScroll ? scrolled!.max.y : 0;
+  const scale = scrolled?.scale ?? 1;
+  useEffect(() => {
+    if (!interactive) return;
+    reportPresentScroll(stageKey, maxX > 0 || maxY > 0 ? { max: { x: maxX, y: maxY }, pageH: view.h / scale, scale } : null);
+    return () => reportPresentScroll(stageKey, null);
+  }, [interactive, stageKey, maxX, maxY, scale, view.h]);
 
   // Tamaño propio, con el ResizeObserver de la ventana a la que pertenece el nodo.
   useEffect(() => {
@@ -130,7 +150,14 @@ export function PresentStage({ interactive, advanceOnClick = true, className = "
     let pan = { x: 0, y: 0 };
     let frame = 0;
 
-    const fitNow = () => stageFit(getPresentSession().camera, latest.current.box, latest.current.view);
+    const fitNow = () => latest.current.scrolled && !getPresentSession().camera ? latest.current.scrolled.fit : stageFit(getPresentSession().camera, latest.current.box, latest.current.view);
+    /** Desplaza el frame en pantalla (px de pantalla), acotado a lo que mide esta ventana. */
+    const scrollScreen = (dx: number, dy: number) => {
+      const sv = latest.current.scrolled;
+      if (!sv || !latest.current.canScroll) return;
+      const s = getPresentSession().scroll;
+      setPresentScroll(clampScroll({ x: s.x + dx / sv.scale, y: s.y + dy / sv.scale }, sv.max));
+    };
     const local = (e: { clientX: number; clientY: number }) => {
       const r = el.getBoundingClientRect();
       return { x: e.clientX - r.left, y: e.clientY - r.top };
@@ -142,7 +169,9 @@ export function PresentStage({ interactive, advanceOnClick = true, className = "
       frame = 0;
       const fit = fitNow();
       if (pan.x || pan.y) {
-        panBy({ x: -pan.x / fit.scale, y: -pan.y / fit.scale });
+        // Sin zoom, arrastrar un frame alto lo desplaza (dedo o ratón, como una página).
+        if (getPresentSession().camera) panBy({ x: -pan.x / fit.scale, y: -pan.y / fit.scale });
+        else scrollScreen(-pan.x, -pan.y);
         pan = { x: 0, y: 0 };
       }
       const p = pending;
@@ -184,11 +213,12 @@ export function PresentStage({ interactive, advanceOnClick = true, className = "
     const onMove = (e: PointerEvent) => {
       const p = local(e);
       if (press?.kind === "tap" && press.id === e.pointerId) {
+        const movable = !!getPresentSession().camera || latest.current.canScroll;
         if (!press.moved && Math.hypot(p.x - press.x, p.y - press.y) > CLICK_SLOP) {
           press.moved = true;
-          if (getPresentSession().camera) setDragging(true);
+          if (movable) setDragging(true);
         }
-        if (press.moved && getPresentSession().camera) {
+        if (press.moved && movable) {
           pan = { x: pan.x + p.x - press.lastX, y: pan.y + p.y - press.lastY };
           schedule();
         }
@@ -232,10 +262,19 @@ export function PresentStage({ interactive, advanceOnClick = true, className = "
         // ⌘/Ctrl + rueda o pellizco (llega con ctrlKey): al puntero, 1:1 y sin animar. Nunca el zoom del navegador.
         e.preventDefault();
         const { dy } = normalizeDelta(e, false);
-        zoomAtPointer(toWorld(fit, local(e)), wheelZoomFactor(dy, currentPreferences().invertZoom));
+        // Desde lo que se ve: con un frame desplazado, el zoom no salta a la caja entera.
+        const from = latest.current.scrolled && !getPresentSession().camera ? visibleWorld(fit, latest.current.view) : undefined;
+        zoomAtPointer(toWorld(fit, local(e)), wheelZoomFactor(dy, currentPreferences().invertZoom), from);
         return;
       }
-      if (!getPresentSession().camera) return;
+      if (!getPresentSession().camera) {
+        // Rueda o trackpad sobre un frame que no cabe: desplazamiento real, 1:1 con el gesto.
+        if (!latest.current.canScroll) return;
+        e.preventDefault();
+        const d = normalizeDelta(e, e.shiftKey);
+        scrollScreen(d.dx, d.dy);
+        return;
+      }
       e.preventDefault();
       const d = normalizeDelta(e, e.shiftKey);
       panBy({ x: d.dx / fit.scale, y: d.dy / fit.scale });
@@ -265,7 +304,7 @@ export function PresentStage({ interactive, advanceOnClick = true, className = "
     };
   }, [interactive]);
 
-  const cursor = interactive ? stageCursor(tool, camera !== null, dragging) : "";
+  const cursor = interactive ? stageCursor(tool, camera !== null || canScroll, dragging) : "";
 
   return (
     <div

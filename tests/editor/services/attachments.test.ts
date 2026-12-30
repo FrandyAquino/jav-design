@@ -8,6 +8,7 @@ import {
   captureTraySnapshot,
   isTraySnapshotCurrent,
   detachTray,
+  moveTray,
   setDraft,
   consumeDraft,
   draftSnapshot,
@@ -181,4 +182,15 @@ test('#32 confirmar un lanzamiento solo vacía el texto enviado desde su bandeja
   const again = draftSnapshot();
   consumeDraft(again);
   assert.equal(useTray.getState().draft, '');
+});
+
+test("moveTray: lleva texto e imágenes juntos y no pisa un destino ocupado", () => {
+  const a = { key: "a", name: "A", attachment }, b = { key: "b", name: "B", attachment };
+  useTray.setState({ current: "h1", draft: "Texto A", items: [a], drafts: { h1: "Texto A" }, trays: { h1: [a], new: [b] } });
+  assert.equal(moveTray("h1", "new"), false);
+  assert.deepEqual(useTray.getState().trays, { h1: [a], new: [b] });
+  useTray.setState({ trays: { h1: [a] } });
+  assert.equal(moveTray("h1", "new"), true);
+  assert.deepEqual([useTray.getState().trays, useTray.getState().drafts, useTray.getState().draft], [{ new: [a] }, { new: "Texto A" }, ""]);
+  useTray.setState({ current: "new", draft: "", items: [], drafts: {}, trays: {} });
 });

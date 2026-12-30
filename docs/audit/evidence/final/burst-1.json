@@ -1,0 +1,612 @@
+{
+  "mode": "burst",
+  "dpr": 1,
+  "errors": [],
+  "blocked": [],
+  "webkit": "27.2",
+  "samples": [
+    {
+      "target": "f11",
+      "ms": 19,
+      "frames": [
+        "f10",
+        null,
+        "f11"
+      ],
+      "changes": [
+        {
+          "id": null,
+          "tick": 93
+        },
+        {
+          "id": "f11",
+          "tick": 94
+        }
+      ],
+      "ends": 25,
+      "unique": 25,
+      "seqs": 50,
+      "contiguous": true,
+      "sameTickChanges": 0
+    },
+    {
+      "target": "f10",
+      "ms": 20,
+      "frames": [
+        "f11",
+        null,
+        "f10"
+      ],
+      "changes": [
+        {
+          "id": null,
+          "tick": 96
+        },
+        {
+          "id": "f10",
+          "tick": 97
+        }
+      ],
+      "ends": 25,
+      "unique": 25,
+      "seqs": 50,
+      "contiguous": true,
+      "sameTickChanges": 0
+    },
+    {
+      "target": "f11",
+      "ms": 17,
+      "frames": [
+        "f10",
+        null,
+        "f11"
+      ],
+      "changes": [
+        {
+          "id": null,
+          "tick": 99
+        },
+        {
+          "id": "f11",
+          "tick": 100
+        }
+      ],
+      "ends": 25,
+      "unique": 25,
+      "seqs": 50,
+      "contiguous": true,
+      "sameTickChanges": 0
+    },
+    {
+      "target": "f10",
+      "ms": 20,
+      "frames": [
+        "f11",
+        null,
+        "f10"
+      ],
+      "changes": [
+        {
+          "id": null,
+          "tick": 102
+        },
+        {
+          "id": "f10",
+          "tick": 103
+        }
+      ],
+      "ends": 25,
+      "unique": 25,
+      "seqs": 50,
+      "contiguous": true,
+      "sameTickChanges": 0
+    },
+    {
+      "target": "f11",
+      "ms": 24,
+      "frames": [
+        "f10",
+        null,
+        "f11"
+      ],
+      "changes": [
+        {
+          "id": null,
+          "tick": 105
+        },
+        {
+          "id": "f11",
+          "tick": 106
+        }
+      ],
+      "ends": 25,
+      "unique": 25,
+      "seqs": 50,
+      "contiguous": true,
+      "sameTickChanges": 0
+    },
+    {
+      "target": "f10",
+      "ms": 19,
+      "frames": [
+        "f11",
+        null,
+        "f10"
+      ],
+      "changes": [
+        {
+          "id": null,
+          "tick": 108
+        },
+        {
+          "id": "f10",
+          "tick": 109
+        }
+      ],
+      "ends": 25,
+      "unique": 25,
+      "seqs": 50,
+      "contiguous": true,
+      "sameTickChanges": 0
+    },
+    {
+      "target": "f11",
+      "ms": 19,
+      "frames": [
+        "f10",
+        null,
+        "f11"
+      ],
+      "changes": [
+        {
+          "id": null,
+          "tick": 111
+        },
+        {
+          "id": "f11",
+          "tick": 112
+        }
+      ],
+      "ends": 25,
+      "unique": 25,
+      "seqs": 50,
+      "contiguous": true,
+      "sameTickChanges": 0
+    },
+    {
+      "target": "f10",
+      "ms": 20,
+      "frames": [
+        "f11",
+        null,
+        "f10"
+      ],
+      "changes": [
+        {
+          "id": null,
+          "tick": 114
+        },
+        {
+          "id": "f10",
+          "tick": 115
+        }
+      ],
+      "ends": 25,
+      "unique": 25,
+      "seqs": 50,
+      "contiguous": true,
+      "sameTickChanges": 0
+    },
+    {
+      "target": "f11",
+      "ms": 20,
+      "frames": [
+        "f10",
+        null,
+        "f11"
+      ],
+      "changes": [
+        {
+          "id": null,
+          "tick": 117
+        },
+        {
+          "id": "f11",
+          "tick": 118
+        }
+      ],
+      "ends": 25,
+      "unique": 25,
+      "seqs": 50,
+      "contiguous": true,
+      "sameTickChanges": 0
+    },
+    {
+      "target": "f10",
+      "ms": 21,
+      "frames": [
+        "f11",
+        null,
+        "f10"
+      ],
+      "changes": [
+        {
+          "id": null,
+          "tick": 120
+        },
+        {
+          "id": "f10",
+          "tick": 121
+        }
+      ],
+      "ends": 25,
+      "unique": 25,
+      "seqs": 50,
+      "contiguous": true,
+      "sameTickChanges": 0
+    },
+    {
+      "target": "f11",
+      "ms": 23,
+      "frames": [
+        "f10",
+        null,
+        "f11"
+      ],
+      "changes": [
+        {
+          "id": null,
+          "tick": 123
+        },
+        {
+          "id": "f11",
+          "tick": 124
+        }
+      ],
+      "ends": 25,
+      "unique": 25,
+      "seqs": 50,
+      "contiguous": true,
+      "sameTickChanges": 0
+    },
+    {
+      "target": "f10",
+      "ms": 22,
+      "frames": [
+        "f11",
+        null,
+        "f10"
+      ],
+      "changes": [
+        {
+          "id": null,
+          "tick": 126
+        },
+        {
+          "id": "f10",
+          "tick": 127
+        }
+      ],
+      "ends": 25,
+      "unique": 25,
+      "seqs": 50,
+      "contiguous": true,
+      "sameTickChanges": 0
+    },
+    {
+      "target": "f11",
+      "ms": 22,
+      "frames": [
+        "f10",
+        null,
+        "f11"
+      ],
+      "changes": [
+        {
+          "id": null,
+          "tick": 129
+        },
+        {
+          "id": "f11",
+          "tick": 130
+        }
+      ],
+      "ends": 25,
+      "unique": 25,
+      "seqs": 50,
+      "contiguous": true,
+      "sameTickChanges": 0
+    },
+    {
+      "target": "f10",
+      "ms": 22,
+      "frames": [
+        "f11",
+        null,
+        "f10"
+      ],
+      "changes": [
+        {
+          "id": null,
+          "tick": 132
+        },
+        {
+          "id": "f10",
+          "tick": 133
+        }
+      ],
+      "ends": 25,
+      "unique": 25,
+      "seqs": 50,
+      "contiguous": true,
+      "sameTickChanges": 0
+    },
+    {
+      "target": "f11",
+      "ms": 21,
+      "frames": [
+        "f10",
+        null,
+        "f11"
+      ],
+      "changes": [
+        {
+          "id": null,
+          "tick": 135
+        },
+        {
+          "id": "f11",
+          "tick": 136
+        }
+      ],
+      "ends": 25,
+      "unique": 25,
+      "seqs": 50,
+      "contiguous": true,
+      "sameTickChanges": 0
+    },
+    {
+      "target": "f10",
+      "ms": 22,
+      "frames": [
+        "f11",
+        null,
+        "f10"
+      ],
+      "changes": [
+        {
+          "id": null,
+          "tick": 138
+        },
+        {
+          "id": "f10",
+          "tick": 139
+        }
+      ],
+      "ends": 25,
+      "unique": 25,
+      "seqs": 50,
+      "contiguous": true,
+      "sameTickChanges": 0
+    },
+    {
+      "target": "f11",
+      "ms": 21,
+      "frames": [
+        "f10",
+        null,
+        "f11"
+      ],
+      "changes": [
+        {
+          "id": null,
+          "tick": 141
+        },
+        {
+          "id": "f11",
+          "tick": 142
+        }
+      ],
+      "ends": 25,
+      "unique": 25,
+      "seqs": 50,
+      "contiguous": true,
+      "sameTickChanges": 0
+    },
+    {
+      "target": "f10",
+      "ms": 25,
+      "frames": [
+        "f11",
+        null,
+        "f10"
+      ],
+      "changes": [
+        {
+          "id": null,
+          "tick": 144
+        },
+        {
+          "id": "f10",
+          "tick": 145
+        }
+      ],
+      "ends": 25,
+      "unique": 25,
+      "seqs": 50,
+      "contiguous": true,
+      "sameTickChanges": 0
+    },
+    {
+      "target": "f11",
+      "ms": 22,
+      "frames": [
+        "f10",
+        null,
+        "f11"
+      ],
+      "changes": [
+        {
+          "id": null,
+          "tick": 147
+        },
+        {
+          "id": "f11",
+          "tick": 148
+        }
+      ],
+      "ends": 25,
+      "unique": 25,
+      "seqs": 50,
+      "contiguous": true,
+      "sameTickChanges": 0
+    },
+    {
+      "target": "f10",
+      "ms": 20,
+      "frames": [
+        "f11",
+        null,
+        "f10"
+      ],
+      "changes": [
+        {
+          "id": null,
+          "tick": 150
+        },
+        {
+          "id": "f10",
+          "tick": 151
+        }
+      ],
+      "ends": 25,
+      "unique": 25,
+      "seqs": 50,
+      "contiguous": true,
+      "sameTickChanges": 0
+    },
+    {
+      "target": "f11",
+      "ms": 25,
+      "frames": [
+        "f10",
+        null,
+        "f11"
+      ],
+      "changes": [
+        {
+          "id": null,
+          "tick": 153
+        },
+        {
+          "id": "f11",
+          "tick": 154
+        }
+      ],
+      "ends": 25,
+      "unique": 25,
+      "seqs": 50,
+      "contiguous": true,
+      "sameTickChanges": 0
+    },
+    {
+      "target": "f10",
+      "ms": 21,
+      "frames": [
+        "f11",
+        null,
+        "f10"
+      ],
+      "changes": [
+        {
+          "id": null,
+          "tick": 156
+        },
+        {
+          "id": "f10",
+          "tick": 157
+        }
+      ],
+      "ends": 25,
+      "unique": 25,
+      "seqs": 50,
+      "contiguous": true,
+      "sameTickChanges": 0
+    },
+    {
+      "target": "f11",
+      "ms": 23,
+      "frames": [
+        "f10",
+        null,
+        "f11"
+      ],
+      "changes": [
+        {
+          "id": null,
+          "tick": 159
+        },
+        {
+          "id": "f11",
+          "tick": 160
+        }
+      ],
+      "ends": 25,
+      "unique": 25,
+      "seqs": 50,
+      "contiguous": true,
+      "sameTickChanges": 0
+    },
+    {
+      "target": "f10",
+      "ms": 24,
+      "frames": [
+        "f11",
+        null,
+        "f10"
+      ],
+      "changes": [
+        {
+          "id": null,
+          "tick": 162
+        },
+        {
+          "id": "f10",
+          "tick": 163
+        }
+      ],
+      "ends": 25,
+      "unique": 25,
+      "seqs": 50,
+      "contiguous": true,
+      "sameTickChanges": 0
+    },
+    {
+      "target": "f11",
+      "ms": 22,
+      "frames": [
+        "f10",
+        null,
+        "f11"
+      ],
+      "changes": [
+        {
+          "id": null,
+          "tick": 165
+        },
+        {
+          "id": "f11",
+          "tick": 166
+        }
+      ],
+      "ends": 25,
+      "unique": 25,
+      "seqs": 50,
+      "contiguous": true,
+      "sameTickChanges": 0
+    }
+  ],
+  "result": {
+    "history": "Actividad de agentes · 100"
+  }
+}

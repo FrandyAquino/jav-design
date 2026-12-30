@@ -1,3 +1,4 @@
+import { rotatedAabb } from "../model/transform.ts";
 import { textSegments, type TextRun } from "../model/textRuns.ts";
 import { tableMarkup } from "./table.ts";
 import { pathTextHtml } from "./pathText.ts";
@@ -296,6 +297,24 @@ export function fontHead(doc: JavDocument, roots: { node: JavNode; modes: ThemeM
   return lines.join("\n");
 }
 
+/** Desplazamiento de la caja visible de una capa girada respecto a su x/y (la caja sin girar). */
+function visualBox(n: JavNode): { x: number; y: number } {
+  if (!n.rotation || typeof n.width !== "number" || typeof n.height !== "number") return { x: 0, y: 0 };
+  const b = rotatedAabb(n.width, n.height, n.rotation);
+  return { x: (n.width - b.w) / 2, y: (n.height - b.h) / 2 };
+}
+
+/** Posición, tamaño y giro que se ven: una instancia hereda de su componente lo que no tiene propio. */
+const seen = (doc: JavDocument, n: JavNode): JavNode => (n.type === "instance" ? expandInstance(doc, n) ?? n : n);
+
+/** Raíces de una página en un documento web: a la izquierda o por encima del origen no se puede llegar con el scroll, así que todas se corren lo justo. */
+function reachable(doc: JavDocument, children: readonly JavNode[]): JavNode[] {
+  const shown = children.map((n) => seen(doc, n));
+  const edge = (key: "x" | "y") => Math.min(0, ...shown.filter((n) => n.visible !== false).map((n) => (n[key] ?? 0) + visualBox(n)[key]));
+  const dx = edge("x"), dy = edge("y");
+  return dx || dy ? children.map((n, i) => ({ ...n, x: (shown[i]!.x ?? 0) - dx, y: (shown[i]!.y ?? 0) - dy })) : [...children];
+}
+
 export type HtmlTarget = string | { id?: string; page?: string };
 
 /**
@@ -304,7 +323,8 @@ export type HtmlTarget = string | { id?: string; page?: string };
  * - `{ page }`: las raíces de esa página (id o nombre sin distinguir mayúsculas).
  * - Sin destino: la primera página.
  */
-export function exportHtml(doc: JavDocument, target?: HtmlTarget, layers: LayerAttrs = NO_LAYER_ATTRS, icons?: IconResolver): string {
+export function exportHtml(doc: JavDocument, target?: HtmlTarget, layers: LayerAttrs = NO_LAYER_ATTRS, icons?: IconResolver,
+  options?: { fitFrame?: boolean }): string {
   const originalDoc = doc;
   const responsiveExport = prepareResponsiveExport(doc, typeof target==='string'?[target]:target?.id?[target.id]:(target?.page?resolvePage(doc,target.page):doc.pages[0])?.children.map(n=>n.id)??[]);
   doc = responsiveExport.doc;
@@ -319,19 +339,36 @@ export function exportHtml(doc: JavDocument, target?: HtmlTarget, layers: LayerA
     const found = locate(doc, nodeId);
     if (!found) throw new Error(`nodo "${nodeId}" no existe`);
     // El nodo exportado se coloca en el origen, sin importar dónde viva en el canvas.
-    const placed = { ...found.node, x: 0, y: 0 };
+    const box = visualBox(seen(doc, found.node));
+    const placed = { ...found.node, x: 0 - box.x, y: 0 - box.y };
     background = resolveColor(doc, found.page.background) ?? background;
     const layout = parentLayoutOf(found.parent) === "root" ? "root" : "none";
     // Un nodo suelto se pinta con los modos que hereda en el documento (un hijo de un frame oscuro, en oscuro).
     const inherited = found.parent ? modesAt(doc, found.parent.id) : defaultModes(doc);
-    body = render(doc, placed, layout, "    ", inherited, false, layers, use, responsiveExport);
     roots = [{ node: placed, modes: inherited }];
+    // Un frame fijo conserva su composición. En pantallas estrechas se ajusta la
+    // escala de diseño completa; con breakpoints sigue mandando su CSS adaptable.
+    const size = typeof placed.width === "number" ? Math.round(placed.width * 1000) / 1000 : 0;
+    if (options?.fitFrame && placed.type === "frame" && !placed.responsive?.enabled && !Object.keys(placed.breakpoints ?? {}).length &&
+      !responsiveExport.ids.has(placed.id) && Number.isFinite(size) && size > 0) {
+      // El frame entra en el flujo para que también se ajuste su altura.
+      const frame = { ...placed, x: undefined, y: undefined, absolute: undefined };
+      const content = render(doc, frame, "vertical", "      ", inherited, false, layers, use, responsiveExport);
+      body = `    <div style="container-type:inline-size;overflow-x:auto">
+      <div style="position:relative;width:${size}px;zoom:min(1, tan(atan2(100cqw, ${size}px)))">
+${content}
+      </div>
+    </div>`;
+    } else {
+      body = render(doc, placed, layout, "    ", inherited, false, layers, use, responsiveExport);
+    }
   } else {
     const page = pageRef === undefined ? doc.pages[0] : resolvePage(doc, pageRef);
     if (!page) throw new Error(`página "${pageRef}" no existe; usa el id o el nombre que da jav_get_state`);
     title = `${doc.name} · ${page.name}`;
     background = resolveColor(doc, page.background) ?? background;
-    body = [`    <!-- Página: ${htmlComment(page.name)} -->`, ...page.children.map((n) => render(doc, n, "root", "    ", defaultModes(doc), false, layers, use, responsiveExport))].join("\n");
+    const children = reachable(doc, page.children);
+    body = [`    <!-- Página: ${htmlComment(page.name)} -->`, ...children.map((n) => render(doc, n, "root", "    ", defaultModes(doc), false, layers, use, responsiveExport))].join("\n");
     roots = page.children.map((node) => ({ node, modes: defaultModes(doc) }));
   }
   // Fusión del nodo solo dentro de lo exportado, no con el fondo del body (D7). Sin `blendMode`, el HTML de siempre.
@@ -432,7 +469,7 @@ export function exportHtmlCode(doc: JavDocument, target: CodeTarget, fullDocumen
   let out: string;
   if (page) {
     // Una página conserva sus posiciones: un contenedor posicionado para que las raíces `absolute` se coloquen en él.
-    const body = page.children.map((n) => draw(n, "root", "  ", defaultModes(doc))).join("\n");
+    const body = reachable(doc, page.children).map((n) => draw(n, "root", "  ", defaultModes(doc))).join("\n");
     out = `<div style="position:relative">\n${body}\n</div>\n`;
   } else if (roots.length === 1) {
     out = `${draw(inFlow(roots[0].node), "vertical", "", roots[0].modes)}\n`;

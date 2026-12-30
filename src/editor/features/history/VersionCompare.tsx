@@ -1,3 +1,4 @@
+import { panelField } from "../../ui/panelControls.ts";
 import { useEffect, useMemo, useState } from "react";
 import { compareLines, compareVersions, type ComparedLine, type VersionSnapshot } from "../../../core/model/versionCompare.ts";
 import type { VersionInfo } from "../../../core/model/history.ts";
@@ -12,6 +13,7 @@ interface Pair { before: VersionSnapshot; after: VersionSnapshot; icons: IconRes
 interface LoadedPair extends Pair { docId: string; beforeId: string; afterId: string; liveDoc: JavDocument | null }
 const KIND = { added: "Añadida", removed: "Eliminada", changed: "Modificada" } as const;
 const FIELD: Record<string, string> = { position: "posición/orden", name: "nombre", variables: "variables", themes: "temas", fonts: "fuentes" };
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const fieldText = (value: string) => FIELD[value] ?? value;
 
 export default function VersionCompare({ versions }: { versions: VersionInfo[] }) {
@@ -75,7 +77,7 @@ export default function VersionCompare({ versions }: { versions: VersionInfo[] }
     {loading && <p role="status" className="text-[12px] text-muted">Leyendo versiones…</p>}
     {error && <div role="alert" className="text-[12px] text-danger">{error} <button className="underline" onClick={() => setAttempt(v => v + 1)}>Reintentar</button></div>}
     {pair && diff && <>
-      <p role="status" className="text-[12px] text-fg">{diff.nodes.length} capas, {diff.pages.length} páginas y {diff.document.length} propiedades del documento cambiadas.</p>
+      <p role="status" className="text-[12px] text-fg">{count(diff.nodes.length, "capa", "capas")}, {count(diff.pages.length, "página", "páginas")} y {count(diff.document.length, "propiedad", "propiedades")} del documento con cambios.</p>
       <details className="text-[12px] text-muted-hi">
         <summary className="cursor-pointer">Ver lista de cambios</summary>
         <ul className="max-h-40 overflow-auto py-2 pl-4">
@@ -86,9 +88,9 @@ export default function VersionCompare({ versions }: { versions: VersionInfo[] }
         </ul>
       </details>
       <div className="flex flex-wrap items-end gap-3">
-        <label className="flex min-w-0 flex-1 flex-col gap-1 text-[11px] text-muted">Página<select aria-label="Página a comparar" value={selectedPage} onChange={e => setPageId(e.target.value)} className="h-8 min-w-0 rounded border border-line bg-field px-2 text-fg">{pages.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+        <label className="flex min-w-0 flex-1 flex-col gap-1 text-[11px] text-muted">Página<select aria-label="Página a comparar" value={selectedPage} onChange={e => setPageId(e.target.value)} className={panelField}>{pages.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
         <div role="group" aria-label="Vista de comparación" className="flex gap-1">{(["visual", "code"] as const).map(v => <button type="button" key={v} aria-pressed={mode === v} onClick={() => setMode(v)} className={`h-8 rounded px-3 text-[12px] ${mode === v ? "bg-accent text-white" : "bg-field text-fg"}`}>{v === "visual" ? "Visual" : "Código"}</button>)}</div>
-        {mode === "visual" && <label className="flex flex-col gap-1 text-[11px] text-muted">Zoom<select aria-label="Zoom de comparación" value={zoom} onChange={e => setZoom(Number(e.target.value))} className="h-8 rounded border border-line bg-field px-2 text-fg">{[0.25, 0.5, 1].map(v => <option key={v} value={v}>{v * 100}%</option>)}</select></label>}
+        {mode === "visual" && <label className="flex flex-col gap-1 text-[11px] text-muted">Zoom<select aria-label="Zoom de comparación" value={zoom} onChange={e => setZoom(Number(e.target.value))} className={panelField}>{[0.25, 0.5, 1].map(v => <option key={v} value={v}>{v * 100}%</option>)}</select></label>}
       </div>
       {output?.error && <p role="alert" className="text-[12px] text-danger">{output.error}</p>}
       <div className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2">
@@ -104,7 +106,7 @@ export default function VersionCompare({ versions }: { versions: VersionInfo[] }
 }
 
 function VersionSelect({ label, value, set, versions, current = false }: { label: string; value: string; set: (value: string) => void; versions: VersionInfo[]; current?: boolean }) {
-  return <label className="flex min-w-0 flex-col gap-1 text-[11px] text-muted">{label}<select aria-label={`Versión ${label.toLowerCase()}`} value={value} onChange={e => set(e.target.value)} className="h-8 min-w-0 rounded border border-line bg-field px-2 text-[12px] text-fg">
+  return <label className="flex min-w-0 flex-col gap-1 text-[11px] text-muted">{label}<select aria-label={`Versión ${label.toLowerCase()}`} value={value} onChange={e => set(e.target.value)} className={panelField}>
     {current ? <option value="">Documento actual</option> : <option value="" disabled>Elige una versión</option>}
     {versions.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
   </select></label>;

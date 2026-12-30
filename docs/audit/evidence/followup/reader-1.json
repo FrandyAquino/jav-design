@@ -1,0 +1,58 @@
+{
+  "mode": "reader",
+  "dpr": 1,
+  "errors": [],
+  "blocked": [],
+  "webkit": "27.2",
+  "digest": "b4061c65555449bf9fefbda7775b19abe4304b6243eaf1cc290707f4ad185bf1",
+  "review": [
+    "polite: Revisando · ronda 1"
+  ],
+  "same": [],
+  "focus": true,
+  "approved": [
+    "polite: Completado · ronda 1"
+  ],
+  "traversal": [
+    "Equipo",
+    "Verificar cinco secciones",
+    "button, Ocultar equipo terminado",
+    "status",
+    "Completado",
+    "· ronda",
+    "1",
+    "end of status",
+    "Tareas por estado",
+    "term",
+    "Entregadas para revisión",
+    "end of term",
+    "definition",
+    "0",
+    "end of definition",
+    "term",
+    "Aprobadas",
+    "end of term",
+    "definition",
+    "5",
+    "end of definition",
+    "term",
+    "En curso",
+    "end of term",
+    "definition",
+    "0",
+    "end of definition",
+    "term",
+    "Bloqueadas",
+    "end of term",
+    "definition",
+    "0",
+    "end of definition",
+    "end, Tareas por estado",
+    "list, Participantes"
+  ],
+  "accessibility": "- region \"Equipo\":\n  - text: Equipo Verificar cinco secciones\n  - button \"Ocultar equipo terminado\"\n  - status: Completado · ronda 1\n  - term: Entregadas para revisión\n  - definition: \"0\"\n  - term: Aprobadas\n  - definition: \"5\"\n  - term: En curso\n  - definition: \"0\"\n  - term: Bloqueadas\n  - definition: \"0\"\n  - list \"Participantes\":\n    - listitem:\n      - button \"Abrir chat de Luna\" [disabled]: Luna Trabajador\n    - listitem:\n      - button \"Abrir chat de Ciro\" [disabled]: Ciro Trabajador\n    - listitem:\n      - button \"Abrir chat de Sol\" [disabled]: Sol Trabajador\n    - listitem:\n      - button \"Abrir chat de Mara\" [disabled]: Mara Trabajador\n    - listitem:\n      - button \"Abrir chat de Teo\" [disabled]: Teo Trabajador\n  - button \"Detalles 5 tareas\"",
+  "result": {
+    "reader": "@guidepup/virtual-screen-reader 0.36.0",
+    "complete": true
+  }
+}

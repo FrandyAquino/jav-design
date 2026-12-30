@@ -1,4 +1,5 @@
 /** Isolated Sprint 9 fixtures. Run only through ui-shots --blank-docs; no user documents/providers. */
+import { clickHeaderAction } from "./headerActions.ts";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "./page.ts";
@@ -59,14 +60,14 @@ export function statesSprint9Prototype(ctx: S8Ctx): Record<string, S8State> {
         await p.eval(`document.querySelector('[role="separator"][aria-label="Ancho del panel derecho"]').focus()`);
         await p.key("Home", "Home", 36); await p.wait(120);
         await p.eval(`document.querySelector('select[aria-label="Destino del prototipo"]').scrollIntoView({block:'center'})`);
-        expect(name, await p.eval<boolean>(`(()=>{const a=document.querySelector('select[aria-label="Destino del prototipo"]'),panel=document.querySelector('aside[aria-label="Panel derecho"]');return !!a&&Math.round(panel.getBoundingClientRect().width)===320&&a.getBoundingClientRect().right<=panel.getBoundingClientRect().right;})()`), "selector cabe dentro del panel");
+        expect(name, await p.eval<boolean>(`(()=>{const a=document.querySelector('select[aria-label="Destino del prototipo"]'),panel=document.querySelector('aside[aria-label="Panel derecho"]');return !!a&&Math.round(panel.getBoundingClientRect().width)===330&&a.getBoundingClientRect().right<=panel.getBoundingClientRect().right;})()`), "selector cabe dentro del panel");
         await shotAs(p, "prototype-inspector-draft");
         await p.clickText("Guardar enlace"); await p.wait(350);
         const read = await rpc<{ nodes: { links: { targetId: string }[] }[] }>("getPrototypeLinks", { docId: id, id: "proto-a" });
         expect(name, read.nodes[0]?.links[0]?.targetId === "proto-b", "UI confirma enlace real por WS/batch");
         await ctx.takeOps(p);
         const before = JSON.stringify(await rpc("getNodes", { docId: id, ids: ["proto-a", "proto-b", "proto-c"], depth: 8 }));
-        await p.click('button[aria-label="Jugar prototipo"]'); await p.wait(400);
+        await clickHeaderAction(p, "Diseñar", "Reproducir prototipo"); await p.wait(400);
         expect(name, await active(p, "proto-a"), "inicio desde seleccionado");
         await p.click(`${ACTIVE} [data-jav-id="proto-open"]`); await p.wait(100);
         expect(name, await active(p, "proto-c"), "hijo click prevalece; overlay activo"); await shotAs(p, "prototype-overlay");
@@ -95,21 +96,21 @@ export function statesSprint9Prototype(ctx: S8Ctx): Record<string, S8State> {
         await p.wait(200); await ctx.takeOps(p);
         const camera = await p.eval<string>(`document.querySelector('[data-jav-world]').style.transform`);
         const selection = JSON.stringify((await rpc<{ selection: string[] }>("getState", { docId: id })).selection);
-        await p.click('button[aria-label="Jugar prototipo"]'); await p.wait(250);
+        await clickHeaderAction(p, "Diseñar", "Reproducir prototipo"); await p.wait(250);
         await p.eval(`document.querySelector(${JSON.stringify(PLAYER)}).requestFullscreen=()=>Promise.reject(new Error('fixture: fullscreen denied'))`);
         await p.clickText("Pantalla completa"); await p.wait(100);
         expect(name, await p.eval<boolean>(`document.querySelector(${JSON.stringify(PLAYER)})?.textContent.includes('Pantalla completa no disponible')`), "rechazo fullscreen mantiene reproductor y aviso/reintento");
         await shotAs(p, "prototype-fullscreen-rejection-simulated");
         await p.clickText("Salir");
-        expect(name, await p.eval<boolean>(`document.activeElement?.getAttribute('aria-label')==='Jugar prototipo'`), "restaura foco");
+        expect(name, await p.eval<boolean>(`document.activeElement?.getAttribute('aria-label')==='Más acciones'`), "restaura foco");
         expect(name, camera === await p.eval<string>(`document.querySelector('[data-jav-world]').style.transform`), "cámara conservada");
         expect(name, selection === JSON.stringify((await rpc<{ selection: string[] }>("getState", { docId: id })).selection), "selección conservada");
-        await p.click('button[aria-label="Jugar prototipo"]'); await p.wait(200);
+        await clickHeaderAction(p, "Diseñar", "Reproducir prototipo"); await p.wait(200);
         await p.click(`${ACTIVE} [data-jav-id="proto-a"]`); await p.move(2, 2);
         await rpc("batch", { docId: id, ops: [{ op: "update", id: "proto-title", props: { text: "Revisión nueva" } }] });
         await p.wait(1700);
         expect(name, !await p.eval<boolean>(`!!document.querySelector(${JSON.stringify(PLAYER)})`), "revisión cierra sesión y timer pendiente");
-        await p.click('button[aria-label="Jugar prototipo"]'); await p.wait(200);
+        await clickHeaderAction(p, "Diseñar", "Reproducir prototipo"); await p.wait(200);
         await rpc("createDocument", { name: "S9 Otro documento aislado", template: "blank" }); await p.wait(250);
         expect(name, !await p.eval<boolean>(`!!document.querySelector(${JSON.stringify(PLAYER)})`), "cambio de documento cierra sesión");
         expect(name, (await ctx.takeOps(p)).length === 0, "reproducir/cerrar/invalidate no envía ops");

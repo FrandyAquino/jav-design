@@ -64,7 +64,7 @@ export function statesU12Semantics(ctx: S8Ctx): Record<string, S8State> {
             await p.viewport(...(narrow ? [960, 760] as const : []));
             await p.reload();
             await p.eval(`document.body.dataset.javTheme = ${JSON.stringify(theme)}`);
-            await p.eval(`(() => { for (const side of ["left", "right"]) [...document.querySelectorAll('[data-panel-toggle="' + side + '"]')].find((b) => b.getAttribute("aria-expanded") === "false" && b.getClientRects().length)?.click(); })()`);
+            await p.eval(`(() => { [...document.querySelectorAll('[data-panel-toggle]')].find((b) => b.getAttribute("aria-expanded") === "false" && b.getClientRects().length)?.click(); })()`);
             ctx.expect(name, await until(p, `!!document.querySelector('[data-layer-id="u12-title"]')`), "la capa aparece en Capas");
 
             // Texto llamado «Nav» dentro de «Botón comprar»: sin semántica deducida.

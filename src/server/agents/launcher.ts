@@ -1,7 +1,7 @@
 import type { AgentProvider, ChatThread } from "../../core/agents/chat.ts";
 import type { PickAction } from "../../core/agents/variants.ts";
 import type { GroupRecoveryAction } from "../../core/editorProtocol.ts";
-import { EDITOR_SIGNATURE, EXTERNAL_SIGNATURE } from "../../core/agents/signature.ts";
+import { EDITOR_SIGNATURE, EXTERNAL_SIGNATURE, isPersonSignature } from "../../core/agents/signature.ts";
 import {
   BY_MAX,
   CONTAINER_GAP,
@@ -20,11 +20,14 @@ import {
   type LaunchSpec,
   type ThreadGroup,
 } from "../../core/agents/group.ts";
+import { branchCount, columnOf, planDesignContainers, settleDesignOps } from "../../core/agents/arrange.ts";
+import { seedBlock, type SeedMemory } from "../../core/agents/artDirection.ts";
+import type { OrchestraPlan } from "../../core/agents/orchestra.ts";
 import { groupSettings, parseSettings, type AgentSettings } from "../../core/agents/settings.ts";
 import type { Zone } from "../../core/agents/zones.ts";
 import { newId } from "../../core/model/id.ts";
 import { collectIds, locate } from "../../core/model/tree.ts";
-import type { JavDocument } from "../../core/model/types.ts";
+import type { JavDocument, Variable } from "../../core/model/types.ts";
 import type { DocStore } from "../storage/documents.ts";
 import { groupBrief } from "./prompts.ts";
 import type { AgentRunner } from "./runner.ts";
@@ -83,6 +86,8 @@ export interface LauncherDeps {
   /** Reloj en ms (ids de grupo y `deadline`). */
   now?: () => number;
   timers?: LauncherTimers;
+  /** Direcciones de arte sorteadas; sin ella, los encargos van sin punto de partida. */
+  seeds?: SeedMemory;
   /** Tras cada lanzamiento correcto (main.ts difunde `agent:group` si `origin === "mcp"`). */
   onLaunch?: (event: LaunchEvent) => void;
 }
@@ -126,6 +131,8 @@ export interface InternalLaunch {
   groupId?: string;
   /** Bloque extra del brief de cada agente (encargo o dirección del orquestador). */
   extras?: readonly (string | undefined)[];
+  /** Plan del coordinador: colocación, fondo y variables de «un solo diseño». */
+  plan?: OrchestraPlan;
 }
 
 export interface LaunchEvent {
@@ -197,7 +204,7 @@ const cleanSignature = (raw: unknown): string =>
 const externalSignature = (raw: unknown): string => {
   const by = cleanSignature(raw);
   const bare = by.normalize("NFC").split(" · ")[0]!.trim().toLocaleLowerCase("es");
-  return by && bare !== EDITOR_SIGNATURE.toLocaleLowerCase("es") ? by : EXTERNAL_SIGNATURE;
+  return by && bare !== EDITOR_SIGNATURE.toLocaleLowerCase("es") && !isPersonSignature(by) ? by : EXTERNAL_SIGNATURE;
 };
 
 const realTimers: LauncherTimers = {
@@ -385,6 +392,12 @@ export function createLauncher(deps: LauncherDeps): Launcher {
         },
       });
     },
+    ...(deps.seeds ? { seeds: deps.seeds } : {}),
+    settle: async (docId, parts) => {
+      const doc = await store.get(docId);
+      const ops = settleDesignOps(parts.map((p) => ({ ...p, node: locate(doc, p.id)?.node })));
+      if (ops.length) await rpcCall("batch", { docId, ops, intent: "Unir las partes del diseño", agent: EDITOR_SIGNATURE });
+    },
     sequenceEnded: (groupId) => flow.recheck(groupId),
     checkRoom: (n) => {
       const running = runner.runningGrouped();
@@ -413,6 +426,23 @@ export function createLauncher(deps: LauncherDeps): Launcher {
     for (const a of spec.agents) {
       if (!available.has(a.provider)) throw new Error(a.provider === "codex" ? "Codex no está instalado" : "Claude Code no está instalado");
     }
+  };
+
+  /**
+   * Dirección de arte de cada agente. Repartir: la misma para todos (es una sola pieza), salvo que el coordinador ya
+   * la fijara. Lado a lado: una distinta por agente. Variantes: solo en el eje creativo o en modo Experimento, y si
+   * el coordinador no escribió ya las direcciones.
+   */
+  const memberArt = (spec: LaunchSpec, settings: readonly AgentSettings[], internal: InternalLaunch): string[] => {
+    const { seeds } = deps;
+    if (!seeds || internal.extras) return [];
+    const kind = (i: number) => (settings[i]?.experiment ? "experiment" as const : "base" as const);
+    if (spec.mode === "split") {
+      const shared = seedBlock(seeds.next(kind(0)));
+      return spec.agents.map(() => shared);
+    }
+    if (spec.mode === "compare") return spec.agents.map((_, i) => seedBlock(seeds.next(kind(i))));
+    return spec.agents.map((_, i) => (spec.variant?.axis === "creative" || settings[i]?.experiment ? seedBlock(seeds.next("experiment")) : ""));
   };
 
   async function doLaunch(raw: unknown, origin: LaunchOrigin, options: LaunchOptions, internal: InternalLaunch = {}): Promise<LaunchResult> {
@@ -449,6 +479,9 @@ export function createLauncher(deps: LauncherDeps): Launcher {
     const launched: ChatThread[] = [];
     /** Contenedores del lote confirmado: si algo falla después, hay que quitarlos. */
     let zoneIds: string[] | undefined;
+    /** «Un solo diseño»: raíz que contiene todos los contenedores y variables que aporta el plan. */
+    let designRoot: string | undefined;
+    let sharedVariables: Record<string, Variable> | undefined;
     try {
       const all = [...runner.threads.values()];
       const colors = pickColorSlots(all.filter((t) => t.group && t.status === "running").map((t) => t.group!.color), n);
@@ -468,16 +501,45 @@ export function createLauncher(deps: LauncherDeps): Launcher {
       } else {
         const target = spec.target ?? { kind: "screens", preset: "desktop" };
         let plan: ReturnType<typeof planContainers>;
-        if (target.kind === "screens") {
+        const freeSpace = async () => {
           const space = (await rpcCall("findSpace", { docId, gap: CONTAINER_GAP })) as { x?: unknown; page?: unknown };
           const x = typeof space?.x === "number" && Number.isFinite(space.x) ? space.x : 0;
-          const page = typeof space?.page === "string" ? space.page : undefined;
-          plan = planContainers({ target, labels, names, ids: ids(doc, n), rightEdge: x - CONTAINER_GAP, ...(page ? { page } : {}) });
+          return { x, ...(typeof space?.page === "string" ? { page: space.page } : {}) };
+        };
+        if (target.kind === "screens") {
+          const { x, ...page } = await freeSpace();
+          plan = planContainers({ target, labels, names, ids: ids(doc, n), rightEdge: x - CONTAINER_GAP, ...page });
+        } else if (target.kind === "design") {
+          const lead = internal.plan?.parts.length === n ? internal.plan : undefined;
+          const layout = lead?.layout ?? columnOf(n);
+          const all = ids(doc, n + 1 + branchCount(layout));
+          const frameIds = all.slice(n);
+          designRoot = frameIds[0];
+          plan = {
+            ids: all.slice(0, n),
+            ops: planDesignContainers({
+              preset: target.preset, title: lead?.name ?? "Diseño", labels, names, layout, ids: all.slice(0, n), frameIds,
+              ...(await freeSpace()), ...(lead ? { widths: lead.parts.map((p) => p.width) } : {}), ...(lead?.background ? { background: lead.background } : {}),
+            }),
+          };
         } else {
           const parent = locate(doc, target.parentId)?.node;
           plan = planContainers({ target, labels, names, ids: ids(doc, n), rightEdge: 0, ...(parent ? { parent } : {}) });
         }
-        await rpcCall("batch", { docId, ops: plan.ops, intent: `Reservar ${n} ${n === 1 ? "contenedor" : "contenedores"}`, agent: signer });
+        // Las variables del plan entran con el marco: todos dibujan ya con ellas. Nunca pisan las que hay, tampoco una
+        // creada mientras se preparaba el lote: si cambiaron, se vuelve a mirar.
+        const tokens = target.kind === "design" ? Object.entries(internal.plan?.tokens ?? {}) : [];
+        for (let attempt = 0; ; attempt++) {
+          const { variables } = tokens.length ? await store.get(docId) : doc;
+          const fresh = tokens.filter(([name]) => !Object.hasOwn(variables, name));
+          sharedVariables = fresh.length ? Object.fromEntries(fresh) : undefined;
+          try {
+            await rpcCall("batch", { docId, ops: plan.ops, ...(sharedVariables ? { variables: sharedVariables, expectedVariables: JSON.stringify(variables) } : {}), intent: designRoot ? "Preparar el diseño" : `Reservar ${n} ${n === 1 ? "contenedor" : "contenedores"}`, agent: signer });
+            break;
+          } catch (err) {
+            if (!sharedVariables || attempt >= 3 || !(err instanceof Error) || !err.message.startsWith("Las variables cambiaron")) throw err;
+          }
+        }
         zoneIds = plan.ids;
       }
       const task = vplan ? vplan.task : spec.task;
@@ -485,6 +547,7 @@ export function createLauncher(deps: LauncherDeps): Launcher {
       const zones: Zone[] = zoneIds.map((zoneId, i) => ({ zoneId, name: containerName(names[i]!, labels[i]!) }));
       const deadline = origin === "mcp" ? new Date(now() + MCP_AGENT_MINUTES * 60_000).toISOString() : undefined;
       const prepared: PreparedMember[] = [];
+      const art = memberArt(spec, settings, internal);
       for (let i = 0; i < n; i++) {
         const agent = spec.agents[i]!;
         const group: ThreadGroup = {
@@ -510,7 +573,7 @@ export function createLauncher(deps: LauncherDeps): Launcher {
           settings: settings[i]!,
           group,
           name: names[i]!,
-          brief: extra ? `${base}\n${extra}` : base,
+          brief: [base, extra, art[i]].filter(Boolean).join("\n"),
           task,
           review,
           ...(spec.withSelection !== undefined ? { withSelection: spec.withSelection } : {}),
@@ -553,7 +616,7 @@ export function createLauncher(deps: LauncherDeps): Launcher {
         clearDeadline(t.id);
         runner.remove(t.id);
       }
-      const reservedIds = zoneIds;
+      const reservedIds = designRoot ? [designRoot] : zoneIds;
       let cleaned = true;
       try {
         const left = await store.get(docId);

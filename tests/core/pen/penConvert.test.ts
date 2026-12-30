@@ -152,3 +152,23 @@ test("pen: efectos de iconos se traducen; los de grupos se avisan", () => {
   assert.deepEqual([icon!.shadow, icon!.blur], [{ x: 0, y: 2, blur: 4, color: "#00000040" }, 2]);
   assert.ok(insert(node).doc);
 });
+
+test("web de Pen: frame web con dispositivo, tamaño y radio de fábrica; sin dirección válida, aviso y hueco", () => {
+  const paste = (raw: object) => penToPasteNode([{ type: "browser", ...raw }], { x: 0, y: 0 });
+  const free = paste({ url: "https://pen.dev", width: 1200, height: 700 });
+  assert.deepEqual(free.node.web, { url: "https://pen.dev/", device: "desktop" });
+  assert.equal(free.node.width, 1200);
+  assert.equal(free.node.radius, 16);
+  assert.equal(free.node.fill, "#e4e4e7");
+  assert.deepEqual(free.warnings, []);
+  insert(free.node);
+  assert.equal(paste({ url: "https://pen.dev", deviceId: "tablet-landscape", width: 1024 }).node.web?.device, "tablet");
+  assert.equal(paste({ url: "https://pen.dev", width: 390, cornerRadius: 0 }).node.web?.device, "mobile");
+  assert.equal(paste({ url: "https://pen.dev" }).node.width, 1440, "sin tamaño, el del dispositivo");
+  for (const url of [undefined, "", "./demo.html", "file:///etc/passwd", "javascript:alert(1)", "https://u:p@pen.dev/", "http://127.0.0.1:4573/"]) {
+    const bad = paste({ url, width: 800, height: 600 });
+    assert.equal(bad.node.web, undefined, String(url));
+    assert.equal(bad.node.type, "frame");
+    assert.deepEqual(bad.warnings, [PEN_CONVERT_WARN.webAddress]);
+  }
+});

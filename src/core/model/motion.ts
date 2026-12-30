@@ -112,6 +112,12 @@ export function motionEase(
       return t;
   }
 }
+/** Keyframe nuevo en medio de una pista: el valor que se ve en ese instante, y un tramo en `hold` sigue parado hasta el siguiente. */
+export function insertedKeyframe(track: MotionTrack, timeMs: number): MotionTrack["keyframes"][number] {
+  const before = track.keyframes.findLast((k) => k.timeMs <= timeMs);
+  return { timeMs, value: motionValue(track, timeMs), easing: before?.easing === "hold" ? "hold" : "linear" };
+}
+
 export function motionValue(
   track: MotionTrack,
   timeMs: number,

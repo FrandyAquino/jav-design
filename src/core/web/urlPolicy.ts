@@ -133,8 +133,10 @@ export function classifyIp(ip: string): AddressClass {
   if (zeros(0, 4) && g[4] === 0xffff && g[5] === 0) return v4From(g[6]!, g[7]!); // ::ffff:0:0:0/96 (SIIT)
   if (g[0] === 0x64 && g[1] === 0xff9b && zeros(2, 6)) return v4From(g[6]!, g[7]!); // NAT64
   if (g[0] === 0x2002) return v4From(g[1]!, g[2]!); // 6to4
-  // Teredo esconde una IPv4 ofuscada; NAT64 local y documentación no son destinos web.
-  if (g[0] === 0x2001 && (g[1] === 0 || g[1] === 0xdb8)) return "reserved";
+  // 2001::/23 son asignaciones de protocolo de la IETF (Teredo esconde una IPv4 ofuscada, 2001:2::/48 es de pruebas,
+  // ORCHID…); 2001:db8::/32 y 3fff::/20, documentación. Ninguna es un destino web. NAT64 local, tampoco.
+  if (g[0] === 0x2001 && (g[1]! < 0x200 || g[1] === 0xdb8)) return "reserved";
+  if (g[0] === 0x3fff && g[1]! < 0x1000) return "reserved";
   if (g[0] === 0x64 && g[1] === 0xff9b) return "reserved";
   const top = g[0]!;
   if ((top & 0xffc0) === 0xfe80) return "linkLocal";
@@ -288,4 +290,23 @@ export function parseWebUrl(raw: string, javPorts: ReadonlySet<number>): WebTarg
 /** Solo para la dirección escrita en el navegador. El servidor y Electron validan la navegación real. */
 export function parseCaptureAddress(raw: string, editorPorts: ReadonlySet<number>): WebTarget {
   return parseTarget(raw, editorPorts, "navigation");
+}
+
+/**
+ * Abrir una dirección del documento en una pestaña del navegador de la persona (frame web sin vista integrada). El
+ * documento es dato hostil y esa pestaña no pasa por `netPolicy`: además de la sintaxis y los puertos, un literal
+ * solo vale si es público o loopback (fuera de los puertos de Jav). Link-local, reservadas, red privada y 0.0.0.0
+ * nunca: sin DNS no se sabe más, y un nombre se deja al navegador como cualquier enlace.
+ */
+export function browserTabProblem(raw: string, javPorts: ReadonlySet<number>): WebUrlProblem | null {
+  let target: WebTarget;
+  try {
+    target = parseWebUrl(normalizeUrlInput(raw), javPorts);
+  } catch (err) {
+    if (err instanceof WebUrlError) return err.problem;
+    throw err;
+  }
+  const cls = target.literal;
+  if (cls === null || cls === "public" || cls === "loopback") return null;
+  return cls === "unspecified" ? "unspecified" : "forbidden";
 }

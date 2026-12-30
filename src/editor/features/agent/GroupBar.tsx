@@ -100,7 +100,7 @@ export function GroupBar({ threads, activeThreadId, onOpen, onStop, onStopAll, .
   };
 
   return (
-    <div className="@container border-b border-line px-2 py-1.5 animate-fade-in motion-reduce:animate-none">
+    <div className="jav-group-bar @container animate-fade-in motion-reduce:animate-none">
       <div
         role="region"
         aria-label={running ? `${summary} · ${running}` : summary}
@@ -147,7 +147,7 @@ export function GroupBar({ threads, activeThreadId, onOpen, onStop, onStopAll, .
                   lead.threadId === activeThreadId ? "bg-panel-hi text-fg" : "text-muted-hi hover:bg-field hover:text-fg"
                 }`}
               >
-                <span aria-hidden className="size-2 shrink-0 rounded-full bg-role-critic" />
+                <span aria-hidden className="size-2 shrink-0 rounded-full bg-role-ux" />
                 <span className="shrink-0 font-medium">{LEAD_TITLE}</span>
                 <StateIcon state={lead.state} />
               </button>
@@ -206,7 +206,7 @@ export function GroupBar({ threads, activeThreadId, onOpen, onStop, onStopAll, .
               {view.members.map((m, i) =>
                 m.state === "running" ? <StopButton key={m.threadId} label={stopMemberLabel(m.name)} order={i * 2 + 1} onClick={() => onStop(m.threadId)} /> : null,
               )}
-              {lead?.state === "running" && <StopButton label="Detener al orquestador" order={-1} onClick={() => onStop(lead.threadId)} />}
+              {lead?.state === "running" && <StopButton label="Detener al coordinador" order={-1} onClick={() => onStop(lead.threadId)} />}
               {judge?.state === "running" && (
                 <StopButton label="Detener al Crítico" order={judgeOrder + 1} onClick={() => onStop(judge.threadId)} />
               )}

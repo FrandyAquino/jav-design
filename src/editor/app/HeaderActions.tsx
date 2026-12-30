@@ -10,6 +10,7 @@ import { openShare } from '../state/share.ts';
 import { useEditor } from '../state/store.ts';
 import { useDrawing } from '../state/drawing.ts';
 import { toggleWhiteboard, useWhiteboard } from '../features/whiteboard/whiteboard.ts';
+import { launchCreativeTools, launchMotion, launchPrototype } from '../features/commands/launchers.ts';
 import { OFFLINE, viewActionReasons } from '../features/commands/commandCatalog.ts';
 import { SETTINGS_MENU_LABEL } from '../features/assets/providerSettingsModel.ts';
 import { GENERAL_SETTINGS_MENU_LABEL, GENERAL_SETTINGS_TIP } from '../features/settings/generalSettingsModel.ts';
@@ -63,18 +64,9 @@ export function HeaderActions({ onCollaboration }: { onCollaboration: (panel: Co
     data-tip="Más acciones · Documento, diseño y ajustes" className={styles.shellButton}><MoreHorizontal size={15} aria-hidden /></Button>}>
     {closeRoot => <>
       <Category label="Diseñar" icon={Sparkles} closeRoot={closeRoot}>{choose => <>
-        <Action icon={Sparkles} label="Herramientas IA" onClick={() => choose(() => {
-          const opener = headerActionsTrigger(), id = useEditor.getState().docId;
-          void import('../features/creative/launcher.tsx').then(m => { if (useEditor.getState().docId === id) m.openCreativeTools(opener); });
-        })} />
-        <Action icon={Spline} label="Motion" onClick={() => choose(() => {
-          const opener = headerActionsTrigger(), snapshot = useEditor.getState();
-          void import('../features/motion/launcher.tsx').then(m => { if (useEditor.getState().doc === snapshot.doc) m.openMotion(opener); });
-        })} />
-        <Action icon={Play} label="Jugar prototipo" onClick={() => choose(() => {
-          const opener = headerActionsTrigger(), snapshot = useEditor.getState();
-          void import('../features/prototype/launcher.tsx').then(m => { const now = useEditor.getState(); if (now.doc === snapshot.doc && now.docId === snapshot.docId) m.playPrototype(opener); });
-        })} />
+        <Action icon={Sparkles} label="Herramientas IA" onClick={() => choose(() => launchCreativeTools(headerActionsTrigger()))} />
+        <Action icon={Spline} label="Motion" onClick={() => choose(() => launchMotion(headerActionsTrigger()))} />
+        <Action icon={Play} label="Reproducir prototipo" onClick={() => choose(() => launchPrototype(headerActionsTrigger()))} />
       </>}</Category>
       <Category label="Documento" icon={FilePlus2} closeRoot={closeRoot}>{choose => <>
         {!isIdeCanvas() && <Action icon={FilePlus2} label="Nuevo documento" newDocument disabled={!connected} detail={!connected ? OFFLINE : undefined} onClick={() => choose(() => openNewDocument(headerActionsTrigger()))} />}

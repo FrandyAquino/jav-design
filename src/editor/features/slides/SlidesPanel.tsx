@@ -1,8 +1,9 @@
 import { FileDown } from "lucide-react";
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useMemo } from "react";
 import { activePage } from "../../lib/doc.ts";
 import { slidesOf } from "../../lib/slides.ts";
-import { downloadPresentationPdf } from "../../state/exportImage.ts";
+import { openExportDialog } from "../../services/exportDialogState.ts";
+import { presentationBlocked, SLIDE_SCALE } from "../../state/exportImageModel.ts";
 import { useEditor } from "../../state/store.ts";
 import { PresentMenu } from "./PresentMenu.tsx";
 
@@ -15,18 +16,8 @@ export function SlidesPanel() {
   const doc = useEditor((s) => s.doc);
   const pageId = useEditor((s) => activePage(s)?.id ?? "");
   const slides = useMemo(() => (doc && pageId ? slidesOf(doc, pageId) : []), [doc, pageId]);
-  const [exporting, setExporting] = useState(false);
   const empty = slides.length === 0;
-
-  const pdf = async () => {
-    if (exporting) return;
-    setExporting(true);
-    try {
-      await downloadPresentationPdf(pageId);
-    } finally {
-      setExporting(false);
-    }
-  };
+  const pdfBlocked = presentationBlocked(slides.length);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
@@ -35,9 +26,9 @@ export function SlidesPanel() {
         <PresentMenu pageId={pageId} empty={empty} />
         <button
           type="button"
-          onClick={() => void pdf()}
-          disabled={empty || exporting}
-          data-tip={empty ? "Crea un frame para exportar" : exporting ? "Exportando la presentación…" : "Descargar la presentación en PDF"}
+          onClick={() => openExportDialog({ scope: "frames", format: "pdf", scale: SLIDE_SCALE })}
+          disabled={pdfBlocked !== null}
+          data-tip={pdfBlocked ?? "Exportar la presentación en PDF"}
           className="jav-btn h-[34px]"
         >
           <FileDown size={13} aria-hidden="true" />

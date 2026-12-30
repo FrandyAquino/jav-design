@@ -87,6 +87,10 @@ export const MAX_WS_MESSAGE_BYTES = 25 * MiB;
  */
 export const MAX_IMPORT_MESSAGE_BYTES = 24 * MiB;
 
+/** ¿Cabe este mensaje ya serializado? En UTF-8 cada unidad ocupa de 1 a 3 bytes: solo se codifica lo dudoso. */
+export const fitsSocket = (json: string): boolean =>
+  json.length * 3 <= MAX_IMPORT_MESSAGE_BYTES || (json.length <= MAX_IMPORT_MESSAGE_BYTES && new TextEncoder().encode(json).byteLength <= MAX_IMPORT_MESSAGE_BYTES);
+
 /** Valores descartados que devuelve `doc:imported` (un `.jav` con miles de valores rotos no da una respuesta enorme). */
 export const MAX_IMPORT_DROPPED = 50;
 
@@ -156,10 +160,12 @@ export const CAPTURE_BLOCK_KINDS: readonly CaptureBlockKind[] = Object.freeze(["
 /** Códigos de error de la captura. Al editor solo llegan como los textos fijos de `core/web/captureCopy.ts`. */
 export type CaptureErrorCode =
   | "disabled" | "chromeMissing" | "noPage" | "notHttp" | "pageTooBig" | "closedDuring" | "busy"
-  | "notOwner" | "otherOwner" | "profileLocked" | "convert" | "tooComplex" | "batch" | "canceled" | "timeout" | "stale" | "disconnected";
+  | "notOwner" | "otherOwner" | "profileLocked" | "convert" | "tooComplex" | "batch" | "canceled" | "timeout" | "stale" | "disconnected"
+  | "noEmbed";
 export const CAPTURE_ERROR_CODES: readonly CaptureErrorCode[] = Object.freeze([
   "disabled", "chromeMissing", "noPage", "notHttp", "pageTooBig", "closedDuring", "busy",
   "notOwner", "otherOwner", "profileLocked", "convert", "tooComplex", "batch", "canceled", "timeout", "stale", "disconnected",
+  "noEmbed",
 ]);
 
 /**
@@ -197,6 +203,7 @@ export const LIVE_CAPTURE_LIMITS = Object.freeze({
 //   capture:openFolder {ref}                      → capture:folder {ref, ok, label?}
 //   capture:state gana {source, embedded, canBack, canForward, picked, devtools} cuando el servidor tiene puente
 //   capture:opened gana `notice` (texto fijo) si el renderer nativo no tiene vista integrada
+//   capture:open {embedded: true} (frame web del lienzo): sin vista integrada responde `noEmbed` y no abre nada
 
 // ── Navegador integrado (spec 066 · «Navegador integrado», tras la fase 4). Mismo canal y mismas reglas: solo el WS
 // del editor, campo a campo, firmado «Tú»; nunca RPC, MCP ni `ImportWebResult` (C8). ──
@@ -253,6 +260,9 @@ export const CAPTURE_NAV_OPS: readonly CaptureNavOp[] = Object.freeze(["back", "
 
 /** Aviso de `capture:opened` cuando el renderer nativo no tiene puente y se usa Chrome con ventana (se fija aquí). */
 export const CAPTURE_EMBED_UNAVAILABLE = "La vista integrada no está disponible; se usará una ventana de Chrome.";
+
+/** Deshacer o Rehacer cuyo resultado aún no se ha visto en esta ventana. */
+export const TRAVEL_LOST = "No se confirmó Deshacer: espera a ver el documento y vuelve a pegar.";
 
 /** Identidad opaca de una miga del inspector nativo; solo se usa con el socket dueño. */
 export const isInspectionKey = (v: unknown): v is string => typeof v === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v);

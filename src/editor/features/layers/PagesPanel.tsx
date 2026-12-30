@@ -4,7 +4,6 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "re
 import { MAX_PAGES } from "../../../core/model/pages.ts";
 import { activePage } from "../../lib/doc.ts";
 import { useEditor } from "../../state/store.ts";
-import { PanelToggle } from "../../ui/PanelToggle.tsx";
 import { visiblePages } from "../libraries/sharedLibrariesModel.ts";
 import { createPage } from "./pageActions.ts";
 import { DeleteDialog, PageMenu } from "./PageFloating.tsx";
@@ -147,10 +146,9 @@ export function PagesPanel() {
         >
           <Plus size={15} aria-hidden />
         </button>
-        <PanelToggle side="left" />
       </div>
       {open && (
-        <div id={listId} role="listbox" aria-label="Páginas" aria-orientation="vertical" className={styles.pageList}>
+        <div id={listId} role="listbox" data-jav-inline-list="" aria-label="Páginas" aria-orientation="vertical" className={styles.pageList}>
           {pages.map((p, i) => (
             <PageRow key={p.id} page={p} index={i} total={pages.length} active={p.id === active} tabbable={p.id === tabbableId} agents={busy.out.get(p.id) ?? []} />
           ))}

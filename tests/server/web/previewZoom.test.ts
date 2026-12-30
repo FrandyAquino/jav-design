@@ -67,3 +67,26 @@ test("un cambio de alto conserva el zoom elegido (no vuelve a «Ajustar»)", asy
   assert.equal(preview.mode, 100);
   assert.deepEqual([calls.at(-1)!.scale, calls.at(-1)!.height], [1, 750]);
 });
+
+test("frame web: la escala sigue al frame en pantalla en los dos sentidos con el ancho del dispositivo", async () => {
+  const calls: Record<string, unknown>[] = [];
+  const conn = { closed: () => false, cdp: { send: async (_: string, p: Record<string, unknown>) => { calls.push(p); return {}; } } } as unknown as DesktopConnection;
+  const preview = createPreviewZoom();
+  // Frame de 1440×900 a 50 %: 720×450 en pantalla.
+  preview.bounds({ width: 720, height: 450 });
+  await preview.apply(conn, "desktop", "frame");
+  assert.deepEqual(calls.at(-1), { width: 1440, height: 900, scale: 0.5, mobile: false, deviceScaleFactor: 0 });
+  assert.deepEqual(preview.state("desktop"), { mode: "frame", scale: 0.5, width: 1440 });
+  assert.deepEqual(preview.point(360, 225), { x: 720, y: 450 });
+  // A 200 %: más de 1, mismo ancho lógico (nunca se re-maqueta a lo ancho del panel).
+  preview.bounds({ width: 2880, height: 1800 });
+  assert.ok(preview.needsFit("desktop"));
+  await preview.apply(conn, "desktop", "frame");
+  assert.deepEqual(calls.at(-1), { width: 1440, height: 900, scale: 2, mobile: false, deviceScaleFactor: 0 });
+  // Topes.
+  preview.bounds({ width: 1440 * 9, height: 900 * 9 });
+  await preview.apply(conn, "desktop", "frame");
+  assert.equal(preview.state("desktop")?.scale, 4);
+  // Solo moverse (mismo tamaño) no pide encajar.
+  assert.equal(preview.needsFit("desktop"), false);
+});

@@ -109,3 +109,12 @@ test("ida y vuelta por validateDocument; repairDocument la suelta donde no vale"
   assert.equal(locate(repaired, "ok")!.node.speakerNotes, "bien");
   assert.equal(locate(repaired, "r")!.node.width, 10);
 });
+
+test("guardar sobre unas notas que otra persona cambió se rechaza en vez de pisarlas", () => {
+  const doc = applyOps(deck(), [{ op: "update", id: "s1", props: { speakerNotes: "Original" } }]).doc;
+  const mine = { op: "update" as const, id: "s1", props: { speakerNotes: "Mías" }, expectedSpeakerNotes: "Original" };
+  const theirs = applyOps(doc, [{ op: "update", id: "s1", props: { speakerNotes: "Suyas" }, expectedSpeakerNotes: "Original" }]).doc;
+  assert.throws(() => applyOps(theirs, [mine]), /Otra persona cambió estas notas/);
+  assert.equal(locate(applyOps(doc, [mine]).doc, "s1")!.node.speakerNotes, "Mías");
+  assert.throws(() => applyOps(doc, [{ op: "update", id: "s1", props: { speakerNotes: "x" }, expectedSpeakerNotes: "" }]), /Otra persona/);
+});

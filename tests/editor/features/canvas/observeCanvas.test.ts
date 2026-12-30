@@ -94,6 +94,9 @@ test("geometry observation is idle, coalesced, deadline-driven and disposable", 
   assert.equal(frames.size, 0, "no idle polling");
   useEditor.setState({ error: "unrelated chat/notification change" });
   assert.equal(frames.size, 0);
+  dispose.invalidate();
+  dispose.invalidate();
+  assert.equal(frames.size, 1, "cambiar destinos sin tocar el mundo programa un único cuadro");
   useEditor.getState().setCamera({ x: 2, y: 3, zoom: 1 });
   resize();
   mutate([]);
@@ -109,6 +112,7 @@ test("geometry observation is idle, coalesced, deadline-driven and disposable", 
   assert.equal(calls, 3);
   resize();
   dispose();
+  dispose.invalidate();
   assert.equal(frames.size, 0);
   useEditor.getState().setCamera({ x: 4, y: 5, zoom: 1 });
   fonts.dispatchEvent(new Event("loadingdone"));
@@ -145,9 +149,13 @@ test("un scroll dentro del mundo invalida una vez por frame", (t) => {
   const viewport = Object.assign(new EventTarget(), { querySelector: () => world }) as unknown as HTMLElement;
   const frame = () => { const pending = [...frames.values()]; frames.clear(); pending.forEach((cb) => cb(0)); };
   let calls = 0;
-  const dispose = observeCanvas(viewport, () => { calls++; });
+  const dispose = observeCanvas(viewport, () => { calls++; }, { watchPresence: false });
   frame();
   assert.equal(calls, 1);
+  const presence = useEditor.getState().presence;
+  useEditor.setState({ presence: { ...presence } });
+  useEditor.setState({ presence });
+  assert.equal(frames.size, 0, "el overlay que ya midió en layout no repite la medida por presencia");
   assert.deepEqual(listeners.find((l) => l.type === "scroll")?.options, { capture: true, passive: true });
   for (let i = 0; i < 20; i++) world.dispatchEvent(new Event("scroll"));
   assert.equal(frames.size, 1, "20 eventos de scroll, un solo frame pendiente");

@@ -3,6 +3,7 @@ import type { SlideTransitionState } from "./presentSessionTransition.ts";
 // los importa de `presentationSession.ts`.
 import type { JavDocument } from "../../core/model/types.ts";
 import type { WorldRect } from "../lib/presentCamera.ts";
+import { NO_SCROLL, type FrameFit, type Scroll } from "../lib/presentScroll.ts";
 import type { InkStroke, LaserPoint } from "../lib/presentInk.ts";
 import type { TimerState } from "../lib/presentTimer.ts";
 import type { PresentTool } from "../lib/presentKeys.ts";
@@ -19,6 +20,10 @@ export interface PresentSession {
   tool: PresentTool;
   /** null = encajada en la diapositiva (o en su `tourRect`). Durante un viaje o un zoom es el rectángulo vivo. */
   camera: WorldRect | null;
+  /** «Ajustar» (un frame alto va al ancho y se desplaza) o «100 %». Efímero, como todo lo de la sesión. */
+  frameFit: FrameFit;
+  /** Desplazamiento del frame actual en unidades del mundo (`lib/presentScroll.ts`); vuelve a 0 al cambiar de frame. */
+  scroll: Scroll;
   transition: SlideTransitionState | null;
   ink: InkStroke[];
   laser: LaserPoint[];
@@ -40,6 +45,8 @@ export const IDLE: PresentSession = {
   view: "audience",
   tool: "none",
   camera: null,
+  frameFit: "fit",
+  scroll: NO_SCROLL,
   transition: null,
   ink: [],
   laser: [],

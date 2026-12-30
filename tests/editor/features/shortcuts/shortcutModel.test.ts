@@ -15,7 +15,7 @@ test("El catálogo inicial de Pen cubre todas las letras reales de herramienta y
   assert.deepEqual(main.groups.map(group => group.items.length), [9, 7, 7, 6]);
   assert.equal(main.total, 29);
   assert.equal(full.groups.length, 10);
-  assert.equal(full.total, 81);
+  assert.equal(full.total, 97);
   const tools = main.groups[0]!.items;
   const keys = highlightedKeys(tools, findShortcuts(main, ""));
   // Letras reales de herramienta: las del registro (`core/keyboard`), sin modificadores; Espacio también sale de ahí
@@ -81,4 +81,10 @@ test("Atajos lista el 100 % con ⌘0 y ⇧0, y ⇧1 sigue siendo Ajustar a panta
   assert.deepEqual(lookup("⌘0", full).items.map(item => item.label), ["Zoom al 100 %"]);
   assert.equal(lookup("tamaño real", windows.full).items[0]?.chips[0]?.text, "Ctrl+0");
   assert.ok(lookup("ajustar a pantalla", full).items.some(item => item.chips.some(chip => chip.text === "⇧1")));
+});
+
+test("Pegar para reemplazar y el cuentagotas están en la ayuda completa, con su combinación", () => {
+  assert.deepEqual(lookup("reemplazar", full).keys, ["Shift", "Meta", "R"]);
+  assert.deepEqual(lookup("cuentagotas", full).keys, ["C"]);
+  assert.deepEqual(lookup("reemplazar").items, []);
 });
